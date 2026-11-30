@@ -229,8 +229,11 @@ class BusinessRuntimeStore(private val dir: File) {
     companion object {
         const val BUSINESS_RUNTIME_FILE: String = "business-runtime.json"
 
-        /** school knownIds 上限（与前台 500 对齐，防无限增长）。 */
-        const val KNOWN_IDS_CAP: Int = 500
+        /** school knownIds 上限：支持 portal（最多 500）与 chaoxing（最多 500）双 provider 共存不互相挤出（#1382）。 */
+        const val KNOWN_IDS_CAP: Int = 1000
+
+        /** 单一 provider 的 knownIds 独立保底配额（与教务单页 500 对齐）。 */
+        const val KNOWN_IDS_PER_PROVIDER_CAP: Int = 500
 
         /** school 去重兜底 keys 上限（有界）。 */
         const val NOTIFIED_KEYS_CAP: Int = 500

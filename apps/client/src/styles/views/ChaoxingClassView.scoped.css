@@ -184,6 +184,8 @@
   margin: 0;
   flex: 1 1 200px;
   min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* 离线降级横幅（E5/#1150）：列表/班级信息来自本地快照时提示 */
