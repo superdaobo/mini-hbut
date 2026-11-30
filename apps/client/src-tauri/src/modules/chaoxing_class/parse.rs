@@ -196,8 +196,16 @@ pub(super) fn looks_like_antispider_url(url: &str) -> bool {
 /// 响应 HTML 是否为超星反爬人机校验页（#1381）
 pub(super) fn looks_like_antispider_html(html: &str) -> bool {
     let h = html.to_ascii_lowercase();
+    // 强特征优先命中（antispiderShowVerify 等）
     if h.contains("antispidershowverify") || h.contains("antispider") {
         return true;
+    }
+    // 宽松中文校验词：排除明确登录页与已含课程入班域的正常页，避免误伤 SSO 重桥接或正常解析
+    if looks_like_login_html(html) {
+        return false;
+    }
+    if h.contains("courseid") && (h.contains("clazzid") || h.contains("classid")) {
+        return false;
     }
     (html.contains("滑动完成拼图")
         || html.contains("访问过于频繁")
@@ -385,6 +393,13 @@ mod tests {
         ));
         assert!(looks_like_antispider_html(
             "<html><title>安全验证</title><script src='https://i.chaoxing.com/verify.js'></script></html>"
+        ));
+        // 登录页或含课程入班隐藏域的正常页不得被宽松关键词误判为反爬
+        assert!(!looks_like_antispider_html(
+            "<html><title>用户登录</title><form action='https://passport2.chaoxing.com/login'>请输入验证码</form></html>"
+        ));
+        assert!(!looks_like_antispider_html(
+            "<html><input id='courseId' value='264356359'/><input id='clazzId' value='148246853'/><script>var tip='安全验证 chaoxing';</script></html>"
         ));
         assert!(!looks_like_antispider_html(
             "<html><input id='courseId' value='264356359'/></html>"

@@ -26,24 +26,30 @@ fn is_invite_antispider_error_message(msg: &str) -> bool {
 
 fn is_invite_session_error_message(msg: &str) -> bool {
     let m = msg.to_ascii_lowercase();
-    // #1381：反爬风控或明确的业务拒绝（邀请码无效）不是会话失效，
-    // 绝不能触发 invalidate_sso_cache + 强制重桥接二次打击风控。
-    if is_invite_antispider_error_message(msg)
-        || m.contains("业务 status=false")
-        || msg.contains("邀请码无效")
-    {
+    // #1381：反爬风控绝不是会话失效，严禁触发 invalidate_sso_cache + 强制重桥接二次打击风控
+    if is_invite_antispider_error_message(msg) {
         return false;
     }
-    m.contains("非 json")
+    let has_session_signal = m.contains("非 json")
         || m.contains("未登录")
+        || m.contains("请先登录")
+        || m.contains("请登录")
         || m.contains("会话未就绪")
         || m.contains("登录页")
+        || m.contains("跳转到学习通登录")
         || m.contains("无 web 会话")
         || m.contains("无有效会话")
         || m.contains("门户 sso 未完成")
         || m.contains("已入班跳转或会话无效")
         || m.contains("<!doctype")
-        || m.contains("<html")
+        || m.contains("<html");
+    if has_session_signal {
+        return true;
+    }
+    if m.contains("业务 status=false") || msg.contains("邀请码无效") {
+        return false;
+    }
+    false
 }
 
 /// 会话诊断（不输出 cookie 明文，只输出是否有关键字段）
@@ -178,10 +184,17 @@ pub async fn preview_invite(
                     "邀请码 {} 重试后仍未返回完整课程/班级 ID（course={} clazz={}）",
                     code, p.course_id, p.clazz_id
                 ))),
-                Err(e2) => Err(err_box(format!(
-                    "学习通会话失效且重试仍失败：{}（请重新登录融合门户后重试，不是断网）",
-                    e2
-                ))),
+                Err(e2) => {
+                    let msg2 = e2.to_string();
+                    // #1381：重试后命中超星反爬校验时，直接透传反爬指引，不外包“请重登融合门户”矛盾文案
+                    if is_invite_antispider_error_message(&msg2) {
+                        return Err(e2);
+                    }
+                    Err(err_box(format!(
+                        "学习通会话失效且重试仍失败：{}（请重新登录融合门户后重试，不是断网）",
+                        msg2
+                    )))
+                }
             }
         }
     }
@@ -242,7 +255,21 @@ fn chaoxing_mooc_cookie_header(client: &HbutClient) -> String {
     dedupe_cookie_header(&[&mooc, &passport])
 }
 
-/// 将 passport2 上存在但目标域缺失的关键 Cookie 补入共享 jar，
+/// 允许跨子域同步到 `.chaoxing.com` 的学习通关键会话 Cookie 白名单（排除 `JSESSIONID`/`route` 等子域粘性 Cookie）。
+const CHAOXING_SHARED_COOKIE_ALLOWLIST: &[&str] = &[
+    "UID",
+    "_uid",
+    "fid",
+    "cx_p_token",
+    "p_auth_token",
+    "xxtenc",
+    "_d",
+    "uf",
+    "spaceFid",
+    "spaceRoleId",
+];
+
+/// 将 passport2 上存在且目标域缺失或值已过期的关键会话 Cookie 同步入共享 jar，
 /// 请求本身交由 `reqwest` 的 `cookie_provider(jar)` 自动携带单一去重 Cookie 头（#1381）。
 fn sync_missing_chaoxing_cookies_for_url(client: &HbutClient, target_url: &str) {
     let Ok(target) = Url::parse(target_url) else {
@@ -251,12 +278,12 @@ fn sync_missing_chaoxing_cookies_for_url(client: &HbutClient, target_url: &str) 
     let Ok(passport_url) = Url::parse("https://passport2.chaoxing.com") else {
         return;
     };
-    let passport = client
+    let passport_raw = client
         .cookie_jar
         .cookies(&passport_url)
         .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
         .unwrap_or_default();
-    if passport.trim().is_empty() {
+    if passport_raw.trim().is_empty() {
         return;
     }
     let existing = client
@@ -264,15 +291,23 @@ fn sync_missing_chaoxing_cookies_for_url(client: &HbutClient, target_url: &str) 
         .cookies(&target)
         .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
         .unwrap_or_default();
-    let existing_names: std::collections::HashSet<String> = existing
-        .split(';')
-        .filter_map(|p| {
-            p.trim()
-                .split_once('=')
-                .map(|(k, _)| k.trim().to_ascii_lowercase())
-        })
-        .collect();
-    for part in passport.split(';') {
+    let mut existing_map: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    for p in existing.split(';') {
+        if let Some((k, v)) = p.trim().split_once('=') {
+            let key = k.trim().to_ascii_lowercase();
+            if !key.is_empty() {
+                existing_map
+                    .entry(key)
+                    .or_insert_with(|| v.trim().to_string());
+            }
+        }
+    }
+    // passport2 的 Cookie 头中可能同时包含继承自 .chaoxing.com 的旧值和 passport2 新种的 host-only 值；
+    // 按白名单遍历全部项，若存在与目标域当前值不同的新值则优先同步它，避免旧值遮蔽新 token（#1381）。
+    let mut to_sync: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::new();
+    for part in passport_raw.split(';') {
         let trimmed = part.trim();
         let Some((name, value)) = trimmed.split_once('=') else {
             continue;
@@ -282,7 +317,26 @@ fn sync_missing_chaoxing_cookies_for_url(client: &HbutClient, target_url: &str) 
         if name.is_empty() || value.is_empty() {
             continue;
         }
-        if !existing_names.contains(&name.to_ascii_lowercase()) {
+        if !CHAOXING_SHARED_COOKIE_ALLOWLIST
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(name))
+        {
+            continue;
+        }
+        let key = name.to_ascii_lowercase();
+        let old_val = existing_map.get(&key).map(String::as_str);
+        match to_sync.get(&key) {
+            None => {
+                to_sync.insert(key, (name.to_string(), value.to_string()));
+            }
+            Some((_, chosen)) if old_val == Some(chosen.as_str()) && old_val != Some(value) => {
+                to_sync.insert(key, (name.to_string(), value.to_string()));
+            }
+            _ => {}
+        }
+    }
+    for (key, (name, value)) in to_sync {
+        if existing_map.get(&key).map(String::as_str) != Some(value.as_str()) {
             client.cookie_jar.add_cookie_str(
                 &format!("{name}={value}; Domain=.chaoxing.com; Path=/"),
                 &target,
@@ -678,6 +732,7 @@ fn extract_invite_cover_url(html: &str) -> String {
         let lower = raw.to_ascii_lowercase();
         if lower.is_empty()
             || lower.starts_with("data:")
+            || !(lower.starts_with("https://") || lower.starts_with("http://"))
             || lower.ends_with(".svg")
             || lower.contains(".svg?")
         {
@@ -686,8 +741,9 @@ fn extract_invite_cover_url(html: &str) -> String {
         [
             "close",
             "cancel",
-            "del",
             "delete",
+            "/del_",
+            "_del.",
             "error",
             "fail",
             "warn",
@@ -905,6 +961,44 @@ mod tests {
     fn business_invalid_code_is_not_classified_as_session_error() {
         let err = "[邀请码/i站getInviteCode] 业务 status=false | msg=邀请码无效或已过期";
         assert!(!is_invite_session_error_message(err));
+        // 但若业务失败文案明确提示未登录，或双路径中另一条明确跳登录页，仍允许触发会话重试
+        assert!(is_invite_session_error_message(
+            "[邀请码/i站getInviteCode] 业务 status=false | msg=请先登录"
+        ));
+        assert!(is_invite_session_error_message(
+            "[邀请码/双路径失败] mooc_path_err=入班中间页跳转到学习通登录 | icode_path_err=业务 status=false"
+        ));
+    }
+
+    #[test]
+    fn sync_missing_chaoxing_cookies_filters_allowlist_and_refreshes_value() {
+        let client = HbutClient::new();
+        let passport_url = Url::parse("https://passport2.chaoxing.com").unwrap();
+        let mooc_url = Url::parse("https://mooc1.chaoxing.com").unwrap();
+        client
+            .cookie_jar
+            .add_cookie_str("uf=old_token; Domain=.chaoxing.com; Path=/", &mooc_url);
+        client
+            .cookie_jar
+            .add_cookie_str("uf=new_token; Path=/", &passport_url);
+        client
+            .cookie_jar
+            .add_cookie_str("JSESSIONID=passport_only; Path=/", &passport_url);
+
+        sync_missing_chaoxing_cookies_for_url(&client, "https://mooc1.chaoxing.com/addcourse");
+        let mooc_header = client
+            .cookie_jar
+            .cookies(&mooc_url)
+            .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
+            .unwrap_or_default();
+        assert!(
+            mooc_header.contains("uf=new_token"),
+            "过期 token 应被新值覆盖: {mooc_header}"
+        );
+        assert!(
+            !mooc_header.contains("JSESSIONID=passport_only"),
+            "子域专有 JSESSIONID 不得扩散到 .chaoxing.com: {mooc_header}"
+        );
     }
 
     #[test]

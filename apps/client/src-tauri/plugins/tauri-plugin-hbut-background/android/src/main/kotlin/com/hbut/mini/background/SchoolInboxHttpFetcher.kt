@@ -158,17 +158,17 @@ class SchoolInboxHttpFetcher(
             if (rows != null) {
                 for (i in 0 until rows.length()) {
                     val row = rows.optJSONObject(i) ?: continue
-                    val id = row.optString("id").trim()
+                    val id = row.optCleanString("id")
                     if (id.isEmpty()) continue
-                    val dqstatus = row.optString("dqstatus").trim()
+                    val dqstatus = row.optCleanString("dqstatus")
                     val isRead = dqstatus == "1" || dqstatus.equals("read", ignoreCase = true)
                     items.add(
                         SchoolMessageItem(
                             id = "portal:tzsjx:$id",
-                            title = row.optString("title").trim(),
+                            title = row.optCleanString("title"),
                             isRead = isRead,
                             provider = "portal",
-                            createdAt = row.optString("releaseDate").trim().ifEmpty { null },
+                            createdAt = row.optCleanString("releaseDate").ifEmpty { null },
                         ),
                     )
                 }
@@ -201,15 +201,15 @@ class SchoolInboxHttpFetcher(
             if (notices != null) {
                 for (i in 0 until notices.length()) {
                     val row = notices.optJSONObject(i) ?: continue
-                    val id = row.optString("id").trim()
+                    val id = row.optCleanString("id")
                     if (id.isEmpty()) continue
-                    val rawTitle = row.optString("title").trim()
-                    val isreadFlag = row.optString("isread").trim() == "1"
+                    val rawTitle = row.optCleanString("title")
+                    val isreadFlag = row.optCleanString("isread") == "1"
                     val hasReadPrefix = rawTitle.startsWith("【已读】")
                     val isRead = isreadFlag || hasReadPrefix
                     val title = if (hasReadPrefix) rawTitle.removePrefix("【已读】").trim() else rawTitle
-                    val createdAt = row.optString("sendTime").trim()
-                        .ifEmpty { row.optString("createTime").trim() }
+                    val createdAt = row.optCleanString("sendTime")
+                        .ifEmpty { row.optCleanString("createTime") }
                         .ifEmpty { null }
                     items.add(
                         SchoolMessageItem(
@@ -227,6 +227,10 @@ class SchoolInboxHttpFetcher(
             SchoolInboxFetchResult.Failure(SchoolInboxErrorKind.PARSE_ERROR, "学习通通知 JSON 解析失败: ${e.message}")
         }
     }
+
+    /** 读取非 null 字符串（避免 Android org.json 对 JSON null 返回字面量 "null"）。 */
+    private fun JSONObject.optCleanString(key: String): String =
+        if (isNull(key)) "" else optString(key, "").trim()
 
     /** 读取 cookie 快照中的指定字段（纯函数，JVM 可测）。 */
     fun readSnapshotHeader(file: File, key: String): String {

@@ -305,6 +305,43 @@ class SchoolInboxCheckCoreTest {
         assertEquals(0, notifier.calls)
     }
 
+    @Test
+    fun `full 500 portal items plus chaoxing switch never evicts portal tail`() {
+        enableConfig()
+        syncContext()
+        val portal500 = (1..500).map { item("p$it") }
+        fetcher.result = SchoolInboxFetchResult.Response(portal500, "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+
+        val chaoxing50 = (1..50).map {
+            SchoolMessageItem("chaoxing:notice:c$it", "学习通 $it", false, "chaoxing", null)
+        }
+        fetcher.result = SchoolInboxFetchResult.Response(chaoxing50, "chaoxing")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+        assertEquals(0, notifier.calls)
+
+        // 切回满载 500 条 portal：尾部 p500 不得被挤出重推
+        fetcher.result = SchoolInboxFetchResult.Response(portal500, "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.NoNewMessages)
+        assertEquals(0, notifier.calls)
+        val savedKnown = runtime.loadFeature(BusinessFeature.SCHOOL).knownIds
+        assertTrue(savedKnown.contains("portal:tzsjx:p500"))
+        assertTrue(savedKnown.contains("chaoxing:notice:c50"))
+    }
+
+    @Test
+    fun `empty inbox baseline still notifies first arriving unread message`() {
+        enableConfig()
+        syncContext()
+        fetcher.result = SchoolInboxFetchResult.Response(emptyList(), "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("first")), "portal")
+        val outcome = runCheck0()
+        assertTrue(outcome is SchoolInboxCheckOutcome.Changed)
+        assertEquals(1, notifier.calls)
+    }
+
     // ---- 辅助 ----
 
     private class FakeSchoolFetcher : SchoolInboxDataFetcher {

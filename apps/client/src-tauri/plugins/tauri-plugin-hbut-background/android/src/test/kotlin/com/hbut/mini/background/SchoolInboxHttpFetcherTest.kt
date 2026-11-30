@@ -142,4 +142,13 @@ class SchoolInboxHttpFetcherTest {
         assertEquals("chaoxing:notice:602", response.items[1].id)
         assertEquals(true, response.items[1].isRead)
     }
+
+    @Test
+    fun `json null sendTime falls back to createTime without literal null`() {
+        val body = """{"result":1,"data":{"notices":{"list":[{"id":701,"title":"空时间测试","sendTime":null,"createTime":"2026-11-30 12:00:00","isread":0}]}}}"""
+        val result = fetcher.parseChaoxing(body, "application/json")
+        assertTrue(result is SchoolInboxFetchResult.Response)
+        val item = (result as SchoolInboxFetchResult.Response).items[0]
+        assertEquals("2026-11-30 12:00:00", item.createdAt)
+    }
 }
