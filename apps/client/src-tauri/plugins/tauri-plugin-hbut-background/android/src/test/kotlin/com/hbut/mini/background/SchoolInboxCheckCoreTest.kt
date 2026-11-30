@@ -263,6 +263,48 @@ class SchoolInboxCheckCoreTest {
         assertEquals(0, notifier.calls)
     }
 
+    @Test
+    fun `provider switch preserves known ids union and does not re-notify history`() {
+        enableConfig()
+        syncContext()
+        // 1. portal 建基线
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("old1"), item("old2")), "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+        assertEquals(0, notifier.calls)
+
+        // 2. 临时回落到 chaoxing：首次出现 chaoxing provider → 仅建基线不推历史，并保留 portal knownIds
+        fetcher.result = SchoolInboxFetchResult.Response(
+            listOf(SchoolMessageItem("chaoxing:notice:9", "学习通历史", false, "chaoxing", null)),
+            "chaoxing",
+        )
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+        assertEquals(0, notifier.calls)
+
+        // 3. 恢复回 portal：历史 old1/old2 仍在 knownIds 并集中，绝不得重推
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("old1"), item("old2")), "portal")
+        val backOutcome = runCheck0()
+        assertTrue(backOutcome is SchoolInboxCheckOutcome.NoNewMessages)
+        assertEquals(0, notifier.calls)
+    }
+
+    @Test
+    fun `shorter fetch does not shrink known ids and cause replay`() {
+        enableConfig()
+        syncContext()
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("1"), item("2")), "portal")
+        runCheck0()
+
+        // 短抓取只返回 1 条
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("1")), "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.NoNewMessages)
+        assertTrue(runtime.loadFeature(BusinessFeature.SCHOOL).knownIds.contains("portal:tzsjx:2"))
+
+        // 恢复 2 条时不重推 item 2
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("1"), item("2")), "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.NoNewMessages)
+        assertEquals(0, notifier.calls)
+    }
+
     // ---- 辅助 ----
 
     private class FakeSchoolFetcher : SchoolInboxDataFetcher {

@@ -152,18 +152,21 @@ class SchoolInboxHttpFetcher(
         }
         return try {
             val json = JSONObject(trimmed)
-            val rows = json.optJSONArray("rows") ?: json.optJSONArray("items")
+            // #1382：与 Rust parse_portal_tzsjx_payload 对齐，优先读取真实接口字段 results，兼容 rows/items
+            val rows = json.optJSONArray("results") ?: json.optJSONArray("rows") ?: json.optJSONArray("items")
             val items = ArrayList<SchoolMessageItem>()
             if (rows != null) {
                 for (i in 0 until rows.length()) {
                     val row = rows.optJSONObject(i) ?: continue
                     val id = row.optString("id").trim()
                     if (id.isEmpty()) continue
+                    val dqstatus = row.optString("dqstatus").trim()
+                    val isRead = dqstatus == "1" || dqstatus.equals("read", ignoreCase = true)
                     items.add(
                         SchoolMessageItem(
                             id = "portal:tzsjx:$id",
                             title = row.optString("title").trim(),
-                            isRead = false, // 教务 tzsjx 列表不提供可靠已读字段：一律视为未读（新到才通知，已读由 knownIds 保证不重复）
+                            isRead = isRead,
                             provider = "portal",
                             createdAt = row.optString("releaseDate").trim().ifEmpty { null },
                         ),
@@ -191,24 +194,30 @@ class SchoolInboxHttpFetcher(
                 )
             }
             val data = json.optJSONObject("data")
-            val notices = data?.optJSONArray("notices")
+            // #1382：真实接口返回 data.notices.list，同时兼容扁平数组 data.notices
+            val notices = data?.optJSONObject("notices")?.optJSONArray("list")
+                ?: data?.optJSONArray("notices")
             val items = ArrayList<SchoolMessageItem>()
             if (notices != null) {
                 for (i in 0 until notices.length()) {
                     val row = notices.optJSONObject(i) ?: continue
                     val id = row.optString("id").trim()
                     if (id.isEmpty()) continue
-                    // 已读状态：title 前缀 "【已读】"（chaoxing 语义；其余视为未读）
                     val rawTitle = row.optString("title").trim()
-                    val isRead = rawTitle.startsWith("【已读】")
-                    val title = if (isRead) rawTitle.removePrefix("【已读】").trim() else rawTitle
+                    val isreadFlag = row.optString("isread").trim() == "1"
+                    val hasReadPrefix = rawTitle.startsWith("【已读】")
+                    val isRead = isreadFlag || hasReadPrefix
+                    val title = if (hasReadPrefix) rawTitle.removePrefix("【已读】").trim() else rawTitle
+                    val createdAt = row.optString("sendTime").trim()
+                        .ifEmpty { row.optString("createTime").trim() }
+                        .ifEmpty { null }
                     items.add(
                         SchoolMessageItem(
                             id = "chaoxing:notice:$id",
                             title = title,
                             isRead = isRead,
                             provider = "chaoxing",
-                            createdAt = row.optString("createTime").trim().ifEmpty { null },
+                            createdAt = createdAt,
                         ),
                     )
                 }

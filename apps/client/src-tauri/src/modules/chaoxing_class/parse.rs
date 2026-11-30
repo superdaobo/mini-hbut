@@ -184,6 +184,28 @@ pub(super) fn looks_like_login_url(url: &str) -> bool {
         || (u.contains("/login") && u.contains("refer="))
 }
 
+/// 命中超星反爬虫/人机验证码拦截页（例如 `antispiderShowVerify.ac`）（#1381）
+pub(super) fn looks_like_antispider_url(url: &str) -> bool {
+    let u = url.to_ascii_lowercase();
+    u.contains("antispidershowverify")
+        || u.contains("antispider")
+        || u.contains("captcha.chaoxing.com")
+        || (u.contains("chaoxing.com") && u.contains("/verify/captcha"))
+}
+
+/// 响应 HTML 是否为超星反爬人机校验页（#1381）
+pub(super) fn looks_like_antispider_html(html: &str) -> bool {
+    let h = html.to_ascii_lowercase();
+    if h.contains("antispidershowverify") || h.contains("antispider") {
+        return true;
+    }
+    (html.contains("滑动完成拼图")
+        || html.contains("访问过于频繁")
+        || html.contains("安全验证")
+        || html.contains("请输入验证码"))
+        && (h.contains("chaoxing") || h.contains("verify"))
+}
+
 /// 资料列表页是否像「未加入班级 / 无权访问」（#360）
 pub(super) fn looks_like_not_joined_html(html: &str) -> bool {
     let h = html.to_ascii_lowercase();
@@ -348,5 +370,24 @@ mod tests {
         let s = short_net_err(raw);
         assert!(!s.contains("mooc2-ans"));
         assert!(s.contains("重试") || s.contains("连接"));
+    }
+
+    #[test]
+    fn detect_antispider_url_and_html() {
+        assert!(looks_like_antispider_url(
+            "http://i.chaoxing.com/antispiderShowVerify.ac?ip=1.2.3.4&sn=abc"
+        ));
+        assert!(!looks_like_antispider_url(
+            "https://mooc1.chaoxing.com/addcourse/pcqrcodemiddleview?inviteCode=18853572"
+        ));
+        assert!(looks_like_antispider_html(
+            "<!doctype html><form action='/antispiderShowVerify.ac'>安全验证</form>"
+        ));
+        assert!(looks_like_antispider_html(
+            "<html><title>安全验证</title><script src='https://i.chaoxing.com/verify.js'></script></html>"
+        ));
+        assert!(!looks_like_antispider_html(
+            "<html><input id='courseId' value='264356359'/></html>"
+        ));
     }
 }

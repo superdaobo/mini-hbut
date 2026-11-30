@@ -981,8 +981,48 @@ const checkSchoolInbox = async (
       source?: unknown
       fetchedAt?: unknown
       complete?: unknown
+      offline?: unknown
     } | null
     const items = Array.isArray(response?.items) ? response.items : []
+    const actualSource = toSafeText(response?.source).toLowerCase()
+    const expectedSource = loginMode.toLowerCase().startsWith('chaoxing') ? 'chaoxing' : 'portal'
+
+    // #1382：离线降级快照只供页面只读兜底，绝不参与新消息判定或推送
+    if (response?.offline === true) {
+      pushDebugLog('Notify', 'school inbox skipped: offline cache snapshot', 'debug', {
+        source: actualSource,
+        loginMode
+      })
+      return {
+        success: true,
+        enabled: true,
+        total: items.length,
+        triggered: 0,
+        source: actualSource || expectedSource,
+        checkedAt: toSafeText(response?.fetchedAt),
+        baseline: false,
+        reason: 'offline-snapshot'
+      }
+    }
+
+    // #1382：严格校验响应来源，防止跨来源串台击穿本渠道去重基线
+    if (actualSource && actualSource !== expectedSource) {
+      pushDebugLog(
+        'Notify',
+        `school inbox skipped: source mismatch expected=${expectedSource} actual=${actualSource}`,
+        'warn',
+        { loginMode }
+      )
+      return {
+        success: false,
+        enabled: true,
+        total: 0,
+        triggered: 0,
+        source: actualSource,
+        reason: 'source-mismatch'
+      }
+    }
+
     const state = readSchoolInboxSnapshot(sid)
     // #1106：抓取是否可信 —— 旧实现不看完整性，任何「成功但变短」的抓取都会
     // 覆盖掉已知 id，下一次完整抓取便把短缺那段整段当成新消息。
@@ -1080,8 +1120,45 @@ export const checkChaoxingInbox = async (
       source?: unknown
       fetchedAt?: unknown
       complete?: unknown
+      offline?: unknown
     } | null
     const items = Array.isArray(response?.items) ? response.items : []
+    const actualSource = toSafeText(response?.source).toLowerCase()
+
+    // #1382：离线快照不参与学习通新消息判定，避免历史快照被误判为新消息
+    if (response?.offline === true) {
+      pushDebugLog('Notify', 'chaoxing inbox skipped: offline cache snapshot', 'debug', {
+        source: actualSource
+      })
+      return {
+        success: true,
+        enabled: true,
+        total: items.length,
+        triggered: 0,
+        source: actualSource || 'chaoxing',
+        checkedAt: toSafeText(response?.fetchedAt),
+        baseline: false,
+        reason: 'offline-snapshot'
+      }
+    }
+
+    // #1382：学习通渠道只接受 chaoxing 来源，拒绝 portal 串台数据污染去重基线
+    if (actualSource && actualSource !== 'chaoxing') {
+      pushDebugLog(
+        'Notify',
+        `chaoxing inbox skipped: source mismatch expected=chaoxing actual=${actualSource}`,
+        'warn'
+      )
+      return {
+        success: false,
+        enabled: true,
+        total: 0,
+        triggered: 0,
+        source: actualSource,
+        reason: 'source-mismatch'
+      }
+    }
+
     const state = readChaoxingInboxSnapshot(sid)
     // #1106：与「学校消息」同构 —— 只有可信完整抓取才推进 initialized；
     // 学习通翻页中断（complete=false）不再把部分列表当成完整基线。

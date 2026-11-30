@@ -131,14 +131,22 @@ const teacherName = computed(() => {
   return String(p?.teacher_name || p?.teacherName || '').trim()
 })
 
+const coverFailed = ref(false)
 const coverUrl = computed(() => {
+  if (coverFailed.value) return ''
   const p = activeClass.value || preview.value
   const raw = String(p?.cover_url || p?.coverUrl || '').trim()
   if (!raw) return ''
+  // 过滤历史离线缓存中误抓的关闭叉号/非封面 icon，避免卡片显示异常叉号（#1381）
+  if (/(?:close|cancel|error|icon|logo|btn|arrow|loading|\.svg(?:\?|$))/i.test(raw)) return ''
   if (raw.startsWith('//')) return `https:${raw}`
   if (raw.startsWith('http://')) return `https://${raw.slice(7)}`
   return raw
 })
+
+const onCoverError = () => {
+  coverFailed.value = true
+}
 
 const resourceCount = computed(() => resources.value.length)
 

@@ -202,8 +202,16 @@ object SchoolInboxCheckCore {
                 current = BusinessFeatureState.empty()
             }
             val knownSet = current.knownIds.toSet()
-            val isFirstSync = current.knownIds.isEmpty()
+            val providerPrefix = "$provider:"
+            // #1382：首次同步或该 provider 首次建立基线（例如从 portal 首次回落到 chaoxing）时，
+            // 仅把当前列表并入 knownIds，绝不把异源历史消息一次性推送。
+            val hasProviderBaseline = current.knownIds.any { it.startsWith(providerPrefix) }
+            val isFirstSync = current.knownIds.isEmpty() || !hasProviderBaseline
             val allIds = items.map { it.id }.filter { it.isNotBlank() }
+            // #1382：knownIds 采用单调增并集（新 ∪ 旧），防止变短抓取或 provider 切换抹掉已知 ID
+            val mergedKnownIds = (allIds + current.knownIds)
+                .distinct()
+                .take(BusinessRuntimeStore.KNOWN_IDS_CAP)
             val now = nowRfc3339()
 
             if (isFirstSync) {
@@ -212,7 +220,7 @@ object SchoolInboxCheckCore {
                     BusinessFeature.SCHOOL,
                     current.copy(
                         scope = scope,
-                        knownIds = allIds.take(BusinessRuntimeStore.KNOWN_IDS_CAP),
+                        knownIds = mergedKnownIds,
                         knownIdsAt = now,
                         lastSuccessAt = now,
                         lastResult = RuntimeResult.BASELINED,
@@ -243,7 +251,7 @@ object SchoolInboxCheckCore {
                     store.appendEvent(event)
                     eventIds.add(event.id)
                 }
-                // 更新 knownIds（全量最新，上限 500）+ notifiedKeys（有界）
+                // 更新 knownIds（单调增并集，上限 500）+ notifiedKeys（有界）
                 val nextNotified = (current.notifiedKeys + toNotify.map { it.id })
                     .distinct()
                     .takeLast(BusinessRuntimeStore.NOTIFIED_KEYS_CAP)
@@ -251,7 +259,7 @@ object SchoolInboxCheckCore {
                     BusinessFeature.SCHOOL,
                     current.copy(
                         scope = scope,
-                        knownIds = allIds.take(BusinessRuntimeStore.KNOWN_IDS_CAP),
+                        knownIds = mergedKnownIds,
                         knownIdsAt = now,
                         lastSuccessAt = now,
                         lastResult = if (toNotify.isEmpty()) RuntimeResult.UNCHANGED else RuntimeResult.CHANGED,

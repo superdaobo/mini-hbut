@@ -544,18 +544,60 @@ impl HbutClient {
             return;
         }
 
-        // 种到所有目标域
+        // 优先写到 .chaoxing.com 共享域，避免在各子域写入 host-only Cookie 后与
+        // .chaoxing.com 域同名共存导致 Cookie 头成倍膨胀（#1381）。
+        let mut propagated = 0usize;
+        if let Ok(shared_url) = Url::parse("https://mooc1.chaoxing.com") {
+            let existing = self
+                .cookie_jar
+                .cookies(&shared_url)
+                .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
+                .unwrap_or_default();
+            let existing_names: std::collections::HashSet<String> = existing
+                .split(';')
+                .filter_map(|pair| {
+                    pair.trim()
+                        .split_once('=')
+                        .map(|(k, _)| k.trim().to_ascii_lowercase())
+                })
+                .collect();
+            for (name, value) in &collected {
+                if !existing_names.contains(&name.to_ascii_lowercase()) {
+                    let cookie_str = format!("{}={}; Domain=.chaoxing.com; Path=/", name, value);
+                    self.cookie_jar.add_cookie_str(&cookie_str, &shared_url);
+                    propagated += 1;
+                }
+            }
+        }
+        // 兜底校验各目标域是否已拿到关键 cookie，仅在缺失时补种
         for tgt in &target_urls {
             if let Ok(url) = Url::parse(tgt) {
+                let existing = self
+                    .cookie_jar
+                    .cookies(&url)
+                    .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
+                    .unwrap_or_default();
+                let existing_names: std::collections::HashSet<String> = existing
+                    .split(';')
+                    .filter_map(|pair| {
+                        pair.trim()
+                            .split_once('=')
+                            .map(|(k, _)| k.trim().to_ascii_lowercase())
+                    })
+                    .collect();
                 for (name, value) in &collected {
-                    let cookie_str = format!("{}={}; Path=/", name, value);
-                    self.cookie_jar.add_cookie_str(&cookie_str, &url);
+                    if !existing_names.contains(&name.to_ascii_lowercase()) {
+                        let cookie_str = format!("{}={}; Path=/", name, value);
+                        self.cookie_jar.add_cookie_str(&cookie_str, &url);
+                        propagated += 1;
+                    }
                 }
             }
         }
         println!(
-            "[调试] CAS→超星桥接: 已传播 {} 个关键 cookie 到 mooc1 域",
-            collected.len()
+            "[调试] CAS→超星桥接: 已同步关键 cookie collected={} added={}",
+            collected.len(),
+            propagated
         );
     }
 

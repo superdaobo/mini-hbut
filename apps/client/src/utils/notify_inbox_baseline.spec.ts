@@ -89,11 +89,17 @@ const item = (id: string, isRead = false) => ({
 })
 
 /** 组装 school_inbox_fetch 的响应；complete 缺省 = 旧版语义（视为可信）。 */
-const response = (items: unknown[], complete?: boolean) => ({
+const response = (
+  items: unknown[],
+  complete?: boolean,
+  source = 'chaoxing',
+  extra: Record<string, unknown> = {}
+) => ({
   items,
-  source: 'chaoxing',
+  source,
   fetchedAt: '2026-10-24T00:00:00Z',
-  ...(complete === undefined ? {} : { complete })
+  ...(complete === undefined ? {} : { complete }),
+  ...extra
 })
 
 const readState = (memory: MemoryStorage, key: string) =>
@@ -353,10 +359,71 @@ describe('收件箱去重基线加固（Epic #1106）', () => {
     expect(readState(memory, SCHOOL_KEY)?.schema).toBe(2)
 
     // 首次可信抓取仍走基线：不得把整表未读一次性弹出
-    inboxResponse = response([item('portal:tzsjx:a1'), item('portal:tzsjx:a2')], true)
+    inboxResponse = response([item('portal:tzsjx:a1'), item('portal:tzsjx:a2')], true, 'portal')
     const queue: unknown[] = []
     const r = await checkSchoolInbox(SID, baseSettings, queue as never)
     expect(r.baseline).toBe(true)
     expect(queue.length).toBe(0)
+  }, 30_000)
+
+  it('收到 offline 离线快照时不触发通知，也不污染去重快照（#1382）', async () => {
+    const { checkSchoolInbox, checkChaoxingInbox } = await loadChecks()
+
+    // 先建立正常基线
+    inboxResponse = response([item('c1')], true, 'chaoxing')
+    await checkChaoxingInbox(SID, baseSettings, [] as never)
+    inboxResponse = response([item('portal:tzsjx:p1')], true, 'portal')
+    await checkSchoolInbox(SID, baseSettings, [] as never)
+
+    // 离线快照里含未在基线内的历史未读消息 → 绝不得入队推送
+    const cxQueue: unknown[] = []
+    inboxResponse = response([item('c_old_1'), item('c_old_2')], true, 'chaoxing', { offline: true })
+    const cxRes = await checkChaoxingInbox(SID, baseSettings, cxQueue as never)
+    expect(cxRes.triggered).toBe(0)
+    expect(cxRes.reason).toBe('offline-snapshot')
+    expect(cxQueue.length).toBe(0)
+    expect(readState(memory, CHAOXING_KEY)?.ids).toEqual(['c1'])
+
+    const schoolQueue: unknown[] = []
+    inboxResponse = response([item('portal:tzsjx:old_exam')], true, 'portal', { offline: true })
+    const schoolRes = await checkSchoolInbox(SID, baseSettings, schoolQueue as never)
+    expect(schoolRes.triggered).toBe(0)
+    expect(schoolRes.reason).toBe('offline-snapshot')
+    expect(schoolQueue.length).toBe(0)
+    expect(readState(memory, SCHOOL_KEY)?.ids).toEqual(['portal:tzsjx:p1'])
+  }, 30_000)
+
+  it('响应 source 与渠道不匹配时直接拒绝，防止历史教务排考通知被学习通渠道群发（#1382）', async () => {
+    const { checkSchoolInbox, checkChaoxingInbox } = await loadChecks()
+
+    // 先建立学习通基线
+    inboxResponse = response([item('chaoxing:notice:1')], true, 'chaoxing')
+    await checkChaoxingInbox(SID, baseSettings, [] as never)
+
+    // 模拟串台：学习通渠道意外收到 portal 教务排考消息
+    const cxQueue: unknown[] = []
+    inboxResponse = response(
+      [item('portal:tzsjx:20251_exam'), item('portal:tzsjx:20261_exam')],
+      true,
+      'portal'
+    )
+    const cxRes = await checkChaoxingInbox(SID, baseSettings, cxQueue as never)
+    expect(cxRes.success).toBe(false)
+    expect(cxRes.triggered).toBe(0)
+    expect(cxRes.reason).toBe('source-mismatch')
+    expect(cxQueue.length).toBe(0)
+    expect(readState(memory, CHAOXING_KEY)?.ids).toEqual(['chaoxing:notice:1'])
+
+    // 反向串台：门户模式下学校消息渠道意外收到 chaoxing 消息
+    inboxResponse = response([item('portal:tzsjx:p1')], true, 'portal')
+    await checkSchoolInbox(SID, baseSettings, [] as never)
+    const schoolQueue: unknown[] = []
+    inboxResponse = response([item('chaoxing:notice:999')], true, 'chaoxing')
+    const schoolRes = await checkSchoolInbox(SID, baseSettings, schoolQueue as never)
+    expect(schoolRes.success).toBe(false)
+    expect(schoolRes.triggered).toBe(0)
+    expect(schoolRes.reason).toBe('source-mismatch')
+    expect(schoolQueue.length).toBe(0)
+    expect(readState(memory, SCHOOL_KEY)?.ids).toEqual(['portal:tzsjx:p1'])
   }, 30_000)
 })
