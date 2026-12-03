@@ -2975,6 +2975,7 @@ export const messages: Record<string, string> = {
   'identity.qr.entry.desc': '用本机相机扫描电脑网页上的登录二维码，即可在手机上完成授权。',
   'identity.qr.entry.action': '扫一扫',
   'identity.qr.entry.toast.unsupported': '当前环境不支持扫码登录，请使用「打开 Mini-HBUT」按钮',
+  'identity.qr.entry.toast.completed': '该授权请求已处理，请从网页重新发起。',
   // —— 扫码扫描器（IdentityQrScanner）——
   'identity.qr.scanner.dialog.aria': '扫一扫登录',
   'identity.qr.scanner.title': '扫一扫登录',

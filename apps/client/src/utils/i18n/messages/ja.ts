@@ -2973,6 +2973,7 @@ export const messages: Record<string, string> = {
   'identity.qr.entry.desc': 'ローカル カメラを使用してコンピュータの Web ページ上のログイン QR コードをスキャンし、携帯電話で認証を完了します。',
   'identity.qr.entry.action': 'スキャン',
   'identity.qr.entry.toast.unsupported': '現在の環境では QR コードのスキャンによるログインがサポートされていません。「Open Mini-HBUT」ボタンを使用してください。',
+  'identity.qr.entry.toast.completed': 'この認可リクエストは処理済みです。Web ページから再度開始してください。',
   // —— 扫码扫描器（IdentityQrScanner）——
   'identity.qr.scanner.dialog.aria': 'スキャンしてログインします',
   'identity.qr.scanner.title': 'スキャンしてログインします',

@@ -12,6 +12,7 @@ import type {
   useUpdateStore
 } from '../../stores'
 import type {
+  IdentityEnqueueResult,
   IdentityIntent,
   IdentityIntentPhase,
   IdentityIntentSnapshot
@@ -222,7 +223,7 @@ export interface IdentityCoordinator {
    * delivery 标记投递时机（#739）：cold-start=进程启动参数带入，warm=运行中收到
    * （缺省按 warm）；冷启动死信（过期/不存在/handoff 失效）静默丢弃，不弹阻塞结果页。
    */
-  submitIntent(intent: IdentityIntent, delivery?: DeepLinkDelivery): void
+  submitIntent(intent: IdentityIntent, delivery?: DeepLinkDelivery): IdentityEnqueueResult | null
   /**
    * 【检查 5】G7 最小入口：identity-confirm 深链（auth /authorize → minihbut://student-auth?request_id=..&nonce=..）
    * 不再被 NotificationCoordinator 静默丢弃。本任务只要求深链可解析且被接收；

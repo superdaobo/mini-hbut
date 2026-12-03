@@ -2975,6 +2975,7 @@ export const messages: Record<string, string> = {
   'identity.qr.entry.desc': 'Scan the sign-in QR code on the desktop web page with this device\'s camera to complete the authorization on your phone.',
   'identity.qr.entry.action': 'Scan',
   'identity.qr.entry.toast.unsupported': 'Scan-to-sign-in is not supported in this environment. Please use the "Open Mini-HBUT" button',
+  'identity.qr.entry.toast.completed': 'This authorization request has already been handled. Start a new one from the web page.',
   // —— QR scanner (IdentityQrScanner) ——
   'identity.qr.scanner.dialog.aria': 'Scan to sign in',
   'identity.qr.scanner.title': 'Scan to sign in',
