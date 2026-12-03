@@ -663,7 +663,7 @@ const resetFontSettings = () => {
   Object.assign(state, { ...DEFAULT_SETTINGS })
 }
 
-const applyFontSettingsSnapshot = async (raw: unknown) => {
+const applyFontSettingsSnapshot = async (raw: unknown, isCurrent = () => true) => {
   const normalized = normalizeSettings(raw)
   if (normalized.font !== 'default') {
     const cached = await ensureFontLoaded(normalized.font, false, true)
@@ -671,7 +671,7 @@ const applyFontSettingsSnapshot = async (raw: unknown) => {
       normalized.font = 'default'
     }
   }
-  Object.assign(state, normalized)
+  if (isCurrent()) Object.assign(state, normalized)
 }
 
 export {

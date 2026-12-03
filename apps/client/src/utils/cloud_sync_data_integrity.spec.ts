@@ -22,7 +22,12 @@ vi.mock('./test_account.js', async (importOriginal) => ({
   isTestAccountSession: () => false
 }))
 
-import { runAutoCloudSyncAfterLogin, runCloudSyncUpload } from './cloud_sync.js'
+import {
+  runAutoCloudSyncAfterLogin,
+  runCloudSyncDownload,
+  runCloudSyncUpload,
+  setCloudSyncActiveAccount
+} from './cloud_sync.js'
 import { recordSyncedPersonalEvents } from './cloud_sync_events.js'
 
 const sid = '2024000000'
@@ -37,6 +42,7 @@ const uploads = () => mocks.request.mock.calls.filter(([url]) => url === '/uploa
 
 beforeEach(() => {
   vi.resetAllMocks()
+  setCloudSyncActiveAccount(sid)
   const store = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     get length() { return store.size },
@@ -47,6 +53,20 @@ beforeEach(() => {
   })
 })
 afterEach(() => vi.unstubAllGlobals())
+
+it('切换账号后再切回，仍忽略上一次会话迟到的云备份', async () => {
+  let deliver!: (value: unknown) => void
+  mocks.request.mockReturnValueOnce(new Promise((resolve) => { deliver = resolve }))
+  const oldDownload = runCloudSyncDownload({
+    studentId: sid, force: true, applyPersonalEvents: false, applyCustomCourses: false
+  })
+  setCloudSyncActiveAccount('2024000001')
+  setCloudSyncActiveAccount(sid)
+  localStorage.setItem('hbu_schedule_meta', 'current-account')
+  deliver({ data: { academic: { schedule_meta: { semester: '2025-2026-1' } } } })
+  await expect(oldDownload).resolves.toMatchObject({ success: false, reason: 'session-changed' })
+  expect(localStorage.getItem('hbu_schedule_meta')).toBe('current-account')
+})
 
 describe('自定义课程完整上传', () => {
   const upload = () => runCloudSyncUpload({

@@ -141,8 +141,10 @@ export const replacePersonalEvents = async (
 }
 
 export const applySettingsFromCloud = async (
-  settings: unknown
+  settings: unknown,
+  isCurrent = () => true
 ): Promise<{ app: boolean; ui: boolean; font: boolean }> => {
+  if (!isCurrent()) return { app: false, ui: false, font: false }
   const payload = settings && typeof settings === 'object' ? (settings as Record<string, unknown>) : {}
   const appSettingsRaw = payload?.app
   const uiSettingsRaw = payload?.ui
@@ -154,7 +156,7 @@ export const applySettingsFromCloud = async (
     applyUiSettingsSnapshot(uiSettingsRaw)
   }
   if (fontSettingsRaw && typeof fontSettingsRaw === 'object') {
-    await applyFontSettingsSnapshot(fontSettingsRaw)
+    await applyFontSettingsSnapshot(fontSettingsRaw, isCurrent)
   }
   return {
     app: !!appSettingsRaw,

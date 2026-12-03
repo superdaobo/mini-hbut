@@ -23,6 +23,7 @@ import { isIOSLike as detectIOSLike } from '../platform/runtime'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { reconcileGameIdentityOnBoot } from '../utils/api.js'
 import { startNotificationMonitor, stopNotificationMonitor } from '../utils/notify_center.js'
+import { setCloudSyncActiveAccount } from '../utils/cloud_sync.js'
 import { tryWriteSnapshotFromCache } from '../utils/widget_bridge'
 import { initUsageTracker } from '../utils/usage_tracker.js'
 import { startUsageUploadScheduler, stopUsageUploadScheduler } from '../utils/usage_uploader.js'
@@ -83,6 +84,7 @@ export const useAppRuntime = () => {
   }
 
   const { state } = runtime
+  watch(state.studentId, setCloudSyncActiveAccount, { immediate: true, flush: 'sync' })
   const startup = runtime.navigation.readStartupSnapshot()
   state.currentView.value = startup.initialView
   state.activeTab.value = startup.initialTab
