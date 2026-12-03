@@ -17,7 +17,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEVICE_TOKEN_VERSION, buildDeviceTokenCanonical } from '../../src/api/app/canonical.js'
-import { verifyEd25519, signEd25519 } from '../../src/api/app/verify.js'
+import { verifyEd25519 } from '../../src/api/app/verify.js'
+import { signWithFixtureKey } from '../helpers/fixture-signing.js'
 
 interface DeviceTokenFixture {
   version: string
@@ -55,11 +56,6 @@ function loadFixture(): DeviceTokenFixture {
   return JSON.parse(fs.readFileSync(fixturePath(), 'utf8')) as DeviceTokenFixture
 }
 
-/** hex seed → base64url（Node createPrivateKey 需要 base64url 形式的 d） */
-function seedB64url(hex: string): string {
-  return Buffer.from(hex, 'hex').toString('base64url')
-}
-
 describe('#902 设备换票 canonical golden fixture（Core ↔ Rust 共享）', () => {
   const fx = loadFixture()
   const dt = fx.device_token
@@ -84,7 +80,8 @@ describe('#902 设备换票 canonical golden fixture（Core ↔ Rust 共享）',
   it('fixture 签名可被 fixture 公钥验签通过（Ed25519 确定性签名）', () => {
     expect(verifyEd25519(fx.signing_key.public_key_jwk, dt.canonical_text, dt.signature)).toBe(true)
     // Node 用同一 seed 重签 → 与 fixture 签名完全相同（Rust 侧同样断言）
-    expect(signEd25519(seedB64url(fx.signing_key.seed_hex), dt.canonical_text)).toBe(dt.signature)
+    expect(signWithFixtureKey(fx.signing_key.public_key_jwk, fx.signing_key.seed_hex, dt.canonical_text))
+      .toBe(dt.signature)
   })
 
   it('篡改任一字段 → 验签失败（canonical 绑定全部字段）', () => {

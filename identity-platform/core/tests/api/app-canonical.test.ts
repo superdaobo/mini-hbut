@@ -25,7 +25,8 @@ import {
   buildDeviceApiCanonical,
   jwkFingerprint,
 } from '../../src/api/app/canonical.js'
-import { verifyEd25519, signEd25519 } from '../../src/api/app/verify.js'
+import { verifyEd25519 } from '../../src/api/app/verify.js'
+import { signWithFixtureKey } from '../helpers/fixture-signing.js'
 
 interface GoldenFixture {
   signing_key: {
@@ -126,10 +127,11 @@ describe('#622 golden fixture（Node ↔ Rust 共享）', () => {
   })
 
   it('Node 用 fixture seed 签出的签名与 fixture 一致（Ed25519 确定性签名）', () => {
-    const seed = Buffer.from(fx.signing_key.seed_hex, 'hex').toString('base64url')
+    const seed = fx.signing_key.seed_hex
+    const publicKey = fixtureJwk(fx)
     // 与 Rust 侧 golden_rust_signature_matches_fixture 完全对称
-    expect(signEd25519(seed, fx.auth.canonical_text)).toBe(fx.auth.signature)
-    expect(signEd25519(seed, fx.enroll.canonical_text)).toBe(fx.enroll.signature)
+    expect(signWithFixtureKey(publicKey, seed, fx.auth.canonical_text)).toBe(fx.auth.signature)
+    expect(signWithFixtureKey(publicKey, seed, fx.enroll.canonical_text)).toBe(fx.enroll.signature)
   })
 
   it('fixture 签名可被 Node 验签通过（= Rust 可验 Node 签名，Node 可验 Rust 签名）', () => {
@@ -165,7 +167,7 @@ describe('#622 golden fixture（Node ↔ Rust 共享）', () => {
   })
 
   it('scope tamper：对非授权 scope 集合的签名无法通过原请求验签', () => {
-    const seed = Buffer.from(fx.signing_key.seed_hex, 'hex').toString('base64url')
+    const seed = fx.signing_key.seed_hex
     // 攻击者想多拿 student.identity：用篡改后的 scope 集合作 hash 并签名
     const evilHash = scopeHash([...fx.auth.normalized_scopes, 'student.identity'])
     const evilCanonical = buildAuthCanonical({
@@ -178,7 +180,7 @@ describe('#622 golden fixture（Node ↔ Rust 共享）', () => {
       issuedAt: fx.auth.issued_at,
       nonce: fx.auth.nonce,
     })
-    const evilSignature = signEd25519(seed, evilCanonical)
+    const evilSignature = signWithFixtureKey(fixtureJwk(fx), seed, evilCanonical)
     // 服务端用【存储快照】重算 hash 重建 canonical → 与篡改版不同 → 攻击者签名验证失败
     const serverCanonical = buildAuthCanonical({
       requestId: fx.auth.request_id,

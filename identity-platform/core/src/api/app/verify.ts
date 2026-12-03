@@ -7,10 +7,8 @@
  */
 import {
   createPublicKey,
-  createPrivateKey,
   timingSafeEqual,
   verify as nodeVerify,
-  sign as nodeSign,
   type KeyObject,
 } from 'node:crypto'
 
@@ -44,40 +42,6 @@ export function verifyEd25519(
   } catch {
     return false
   }
-}
-
-/**
- * 测试/工具用：用私钥 seed（32 字节，base64url 的 JWK d）对 canonical 字节签名，
- * 返回 base64url 编码的 64 字节签名。仅用于 golden fixture 测试，绝不在生产路径使用。
- */
-export function signEd25519(seedB64url: string, canonicalUtf8: string): string {
-  const privateKey = createPrivateKey({
-    key: {
-      kty: 'OKP',
-      crv: 'Ed25519',
-      x: publicKeyFromSeed(seedB64url),
-      d: seedB64url,
-    },
-    format: 'jwk',
-  })
-  return nodeSign(null, Buffer.from(canonicalUtf8, 'utf8'), privateKey).toString('base64url')
-}
-
-/** 由 32 字节 seed 派生公钥 x（base64url）——OKP Ed25519 公钥 = 种子点压缩 */
-function publicKeyFromSeed(seedB64url: string): string {
-  const seed = Buffer.from(seedB64url, 'base64url')
-  if (seed.length !== 32) {
-    throw new Error('seed 必须为 32 字节')
-  }
-  const privateKey = createPrivateKey({
-    key: { kty: 'OKP', crv: 'Ed25519', x: 'x'.repeat(43), d: seedB64url },
-    format: 'jwk',
-  })
-  const jwk = privateKey.export({ format: 'jwk' }) as { x?: string }
-  if (!jwk.x) {
-    throw new Error('无法导出公钥')
-  }
-  return jwk.x
 }
 
 /** constant-time 字符串比较（长度不等直接 false；hash 长度固定，无实际时序风险） */
