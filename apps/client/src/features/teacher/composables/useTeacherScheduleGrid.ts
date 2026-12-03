@@ -89,33 +89,6 @@ export const toGridCourse = (
   }
 }
 
-/** 当前周的 7 天（周一起），供网格表头显示日期。 */
-export const buildWeekDates = (anchor: Date = new Date()) => {
-  const base = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())
-  const dow = base.getDay() === 0 ? 7 : base.getDay()
-  const monday = new Date(base)
-  monday.setDate(base.getDate() - (dow - 1))
-  const labels = ['一', '二', '三', '四', '五', '六', '日']
-  return Array.from({ length: 7 }, (_, index) => {
-    const d = new Date(monday)
-    d.setDate(monday.getDate() + index)
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-      d.getDate()
-    ).padStart(2, '0')}`
-    const today = new Date()
-    return {
-      iso,
-      date: String(d.getDate()),
-      month: d.getMonth() + 1,
-      dayOfWeek: index + 1,
-      // ScheduleGrid 读的是 dayLabel / isToday（见 ScheduleGrid.vue:404/77）
-      dayLabel: labels[index],
-      label: labels[index],
-      isToday: d.toDateString() === today.toDateString()
-    }
-  })
-}
-
 export type TeacherScheduleKind = 'class' | 'room'
 
 /**

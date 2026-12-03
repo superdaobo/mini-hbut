@@ -33,6 +33,7 @@ import {
 const props = defineProps({
   weekDates: { type: Array, default: () => [] },
   currentMonth: { type: Number, default: 0 },
+  weekdaysOnly: { type: Boolean, default: false },
   selectedWeek: { type: Number, default: 0 },
   // #742a：周切换过渡方向（由 useScheduleSemester 按滑动/键盘方向设置）
   weekTransitionName: { type: String, default: 'week-slide-left' },
@@ -75,6 +76,7 @@ const TAP_MOVE_THRESHOLD_PX = 8
 const EMPTY_LAYOUT = { slots: [], overflowGroups: [] }
 
 const isTodayColumn = (dayIndex) => {
+  if (props.weekdaysOnly) return false
   const idx = Number(dayIndex) - 1
   if (idx < 0 || idx > 6) return false
   const date = props.weekDates[idx]
@@ -391,7 +393,7 @@ const openExamDetail = (raw) => {
       <!-- 日期头 -->
       <div class="date-header">
         <div class="month-col">
-          <div class="month-num">{{ currentMonth }}<span v-if="t('schedule.grid.monthSuffix')" class="month-label">{{ t('schedule.grid.monthSuffix') }}</span></div>
+          <div v-if="!weekdaysOnly" class="month-num">{{ currentMonth }}<span v-if="t('schedule.grid.monthSuffix')" class="month-label">{{ t('schedule.grid.monthSuffix') }}</span></div>
         </div>
         <div class="days-row">
           <div v-for="day in 7" :key="day" class="day-col" :class="{ 'is-today': isTodayColumn(day) }">
@@ -400,8 +402,11 @@ const openExamDetail = (raw) => {
               class="day-exam-dot"
               aria-hidden="true"
             ></span>
-            <div class="day-num">{{ weekDates[day - 1]?.date || day }}</div>
-            <div class="day-label">{{ weekDates[day - 1]?.dayLabel || '' }}</div>
+            <div v-if="weekdaysOnly" class="day-num">{{ t(`schedule.weekday.${day}`) }}</div>
+            <template v-else>
+              <div class="day-num">{{ weekDates[day - 1]?.date || day }}</div>
+              <div class="day-label">{{ weekDates[day - 1]?.dayLabel || '' }}</div>
+            </template>
           </div>
         </div>
       </div>
