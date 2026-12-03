@@ -301,7 +301,8 @@ export function shouldOfferRelease(
 function getPlatform(): string {
   const ua = navigator.userAgent.toLowerCase()
   if (ua.includes('android')) return 'android'
-  if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ios')) return 'ios'
+  if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ios') ||
+      (ua.includes('macintosh') && navigator.maxTouchPoints > 1)) return 'ios'
   if (ua.includes('win')) return 'windows'
   if (ua.includes('mac')) return 'macos'
   if (ua.includes('linux')) return 'linux'
@@ -324,6 +325,15 @@ function getAssetPatterns(platform: string): RegExp[] {
     default:
       return []
   }
+}
+
+function findPlatformAsset(release: ReleaseInfo, platform: string): ReleaseAsset | null {
+  const assets = Array.isArray(release.assets) ? release.assets : []
+  for (const pattern of getAssetPatterns(platform)) {
+    const asset = assets.find(item => pattern.test(item.name || ''))
+    if (asset) return asset
+  }
+  return null
 }
 
 const normalizePackageJsonAsRelease = (data: unknown): ReleaseInfo | null => {
@@ -513,17 +523,20 @@ const fetchJson = async (url: unknown, timeoutMs = 6000): Promise<unknown> => {
     }
   }
 
-  const resp = await withTimeout(
-    fetch(requestUrl, {
-      headers: { Accept: 'application/json' },
-      cache: 'no-store'
-    }),
-    timeoutMs
-  )
-  if (!resp.ok) {
-    throw new Error(`请求远程 JSON 失败: HTTP ${resp.status}`)
+  const controller = new AbortController()
+  try {
+    return await withTimeout((async () => {
+      const resp = await fetch(requestUrl, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal
+      })
+      if (!resp.ok) throw new Error(`请求远程 JSON 失败: HTTP ${resp.status}`)
+      return resp.json()
+    })(), timeoutMs)
+  } finally {
+    controller.abort()
   }
-  return (await resp.json()) as unknown
 }
 
 /** 给清单 URL 加缓存破坏参数，避免 EdgeOne 对 alias JSON 错误下发 long-cache */
@@ -567,12 +580,13 @@ const fetchFirstCdnManifest = async (
 
 async function fetchStableReleaseInfo(currentVersion: string): Promise<ReleaseInfo | null> {
   let cdnCandidate: ReleaseInfo | null = null
+  const platform = getPlatform()
   // EdgeOne 主站 → GitHub Pages 备用 → GitHub API
   const hit = await fetchFirstCdnManifest(STABLE_MANIFEST_URLS, 6000)
   if (hit) {
     const release = normalizeCdnManifestAsRelease(hit.manifest, hit.base)
     if (release && shouldOfferRelease(release, currentVersion, 'stable')) {
-      if (release.__staleReleaseNotes) {
+      if (release.__staleReleaseNotes || !findPlatformAsset(release, platform)) {
         cdnCandidate = release
       } else {
         return release
@@ -593,8 +607,9 @@ async function fetchStableReleaseInfo(currentVersion: string): Promise<ReleaseIn
       if (!fallback || (release.assets?.length || 0) > (fallback.assets?.length || 0)) {
         fallback = release
       }
-      if (shouldOfferRelease(release, currentVersion, 'stable')) {
-        return mergeCdnReleaseWithApiNotes(cdnCandidate, release)
+      if (shouldOfferRelease(release, currentVersion, 'stable') && findPlatformAsset(release, platform)) {
+        const merged = mergeCdnReleaseWithApiNotes(cdnCandidate, release)
+        return findPlatformAsset(merged, platform) ? merged : release
       }
     } catch {
       // try next proxy
@@ -664,7 +679,7 @@ interface BuildUpdateResult extends UpdateCheckResult {
   pending?: boolean
 }
 
-const buildUpdateResultFromRelease = (
+export const buildUpdateResultFromRelease = (
   release: ReleaseInfo,
   currentVersion: string,
   channel: UpdateChannel | string
@@ -674,7 +689,6 @@ const buildUpdateResultFromRelease = (
   const latestVersion = String(release.version || tagName).replace(/^v/, '')
   const currentText = String(currentVersion || '').replace(/^v/, '')
   const platform = getPlatform()
-  const patterns = getAssetPatterns(platform)
   const isPrerelease = preferred === 'dev' || isDevRelease(release) || isPrereleaseVersion(latestVersion)
 
   if (!shouldOfferRelease(release, currentText, preferred)) {
@@ -689,13 +703,7 @@ const buildUpdateResultFromRelease = (
     }
   }
 
-  let asset: ReleaseAsset | null = null
-  if (Array.isArray(release.assets) && release.assets.length > 0) {
-    for (const pattern of patterns) {
-      asset = release.assets.find((item) => pattern.test(item.name || '')) || null
-      if (asset) break
-    }
-  }
+  const asset = findPlatformAsset(release, platform)
 
   // 下载 tag：CDN/GH 滚动 dev 使用 dev-latest 目录名
   const downloadTag = preferred === 'dev'
@@ -710,7 +718,7 @@ const buildUpdateResultFromRelease = (
     const expectedName = buildExpectedAssetName(platform, versionForName, {
       preferDevZip: preferred === 'dev'
     })
-    if (expectedName) {
+    if (preferred === 'dev' && expectedName) {
       const downloadUrls = buildUpdateDownloadUrls(downloadTag, expectedName)
       return {
         hasUpdate: true,

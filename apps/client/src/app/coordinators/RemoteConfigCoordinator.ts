@@ -6,7 +6,7 @@ import {
   readRemoteConfigSnapshot,
   isRemoteConfigEnabled
 } from '../../utils/remote_config.js'
-import { getCurrentVersion } from '../../utils/updater.js'
+import { compareVersions, getCurrentVersion } from '../../utils/updater.js'
 import { allowsInAppGithubUpdater } from '../../config/app_store_policy'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
 import { isWebsiteDemoBuild } from '../../utils/website_demo_boot.js'
@@ -27,19 +27,9 @@ const normalizeAnnouncements = (payload: any) => ({
 const hasAnnouncementContent = (payload: ReturnType<typeof normalizeAnnouncements>) =>
   payload.pinned.length + payload.ticker.length + payload.list.length + payload.confirm.length > 0
 
-const compareVersions = (left: string, right: string) => {
-  const a = String(left || '').replace(/^v/i, '').split('.').map((part) => Number(part) || 0)
-  const b = String(right || '').replace(/^v/i, '').split('.').map((part) => Number(part) || 0)
-  const length = Math.max(a.length, b.length)
-  for (let index = 0; index < length; index += 1) {
-    if ((a[index] || 0) > (b[index] || 0)) return 1
-    if ((a[index] || 0) < (b[index] || 0)) return -1
-  }
-  return 0
-}
-
 export const createRemoteConfigCoordinator = (runtime: AppRuntime): RemoteConfigCoordinator => {
   const { state } = runtime
+  let forceUpdateCheck = 0
 
   const restoreAnnouncementSnapshot = () => {
     try {
@@ -181,6 +171,7 @@ export const createRemoteConfigCoordinator = (runtime: AppRuntime): RemoteConfig
     if (isWebsiteDemoBuild()) return
     try {
       const config = await fetchRemoteConfig()
+      const check = ++forceUpdateCheck
       state.remoteConfig.value = config
       const announcements = normalizeAnnouncements(config.announcements)
       // 远程配置快照已有权威空公告时应立即清空，不能复活撤回的公告。
@@ -199,7 +190,9 @@ export const createRemoteConfigCoordinator = (runtime: AppRuntime): RemoteConfig
       await invokeNative('set_temp_upload_endpoint', { endpoint: uploadEndpoint || null }).catch(() => {})
 
       const minVersion = String(config?.force_update?.min_version || '').trim()
-      if (minVersion && compareVersions(await getCurrentVersion(), minVersion) < 0) {
+      const requiresUpdate = Boolean(minVersion) && compareVersions(await getCurrentVersion(), minVersion) < 0
+      if (check !== forceUpdateCheck) return
+      if (requiresUpdate) {
         state.forceUpdateInfo.value = allowsInAppGithubUpdater()
           ? {
               min_version: minVersion,
@@ -214,6 +207,9 @@ export const createRemoteConfigCoordinator = (runtime: AppRuntime): RemoteConfig
               apple_app_id: ''
             }
         state.showForceUpdate.value = true
+      } else {
+        state.showForceUpdate.value = false
+        state.forceUpdateInfo.value = null
       }
       findNextBlockingAnnouncement()
     } catch (error) {

@@ -429,6 +429,8 @@ def parse_args() -> argparse.Namespace:
         parser.error(
             f"版本递增参数冲突：位置参数为 {args.bump}，选项参数为 {args.bump_flag}。"
         )
+    if args.push_only and (args.bump or args.bump_flag):
+        parser.error("--push-only 不能与递增版本参数一起使用")
 
     args.bump = args.bump_flag or args.bump or "patch"
     return args
@@ -442,7 +444,9 @@ def main() -> None:
 
     args = parse_args()
     current = get_current_version()
-    target = args.version if args.version else bump_version(current, args.bump)
+    if args.push_only and args.version and args.version != current:
+        raise ValueError(f"--push-only 不更新版本文件，目标版本必须是当前版本 {current}")
+    target = current if args.push_only else (args.version or bump_version(current, args.bump))
 
     print("=" * 60)
     print("Mini-HBUT 发布脚本（main 主线）")

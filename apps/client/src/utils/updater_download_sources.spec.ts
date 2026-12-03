@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   buildDownloadOpenUrls,
   buildUpdateDownloadUrls,
+  buildUpdateResultFromRelease,
   describeUpdateDownloadSource,
   isOfficialDownloadUrl,
   mergeCdnReleaseWithApiNotes,
@@ -12,6 +13,29 @@ import {
 } from './updater.js'
 
 const readSource = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8')
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('正式版安装包可用性', () => {
+  const release = { tag_name: 'v1.4.15', html_url: 'https://github.com/superdaobo/mini-hbut/releases/tag/v1.4.15' }
+
+  it('暂无当前平台的安装包时，等待发布而不猜测下载名', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Android' })
+    for (const assets of [[], [{ name: 'Mini-HBUT_1.4.15_x64-setup.exe' }]]) {
+      const result = buildUpdateResultFromRelease({ ...release, assets }, '1.4.14', 'stable')
+      expect(result).toMatchObject({ hasUpdate: false, pending: true, platform: 'android' })
+      expect(result.downloadUrls).toBeUndefined()
+    }
+  })
+
+  it('iPad 的桌面 UA 使用 iOS 安装包', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)', maxTouchPoints: 5 })
+    const result = buildUpdateResultFromRelease({ ...release, assets: [
+      { name: 'Mini-HBUT_1.4.15_universal.dmg' }, { name: 'Mini-HBUT_1.4.15_iOS.ipa' }
+    ] }, '1.4.14', 'stable')
+    expect(result).toMatchObject({ hasUpdate: true, platform: 'ios', assetName: 'Mini-HBUT_1.4.15_iOS.ipa' })
+  })
+})
 
 describe('update download sources', () => {
   const tag = 'v1.3.7'
