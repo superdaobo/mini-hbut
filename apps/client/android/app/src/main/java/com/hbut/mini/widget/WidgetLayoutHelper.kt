@@ -47,6 +47,11 @@ object WidgetLayoutHelper {
                 context.resources.getIdentifier("widget_login_required", "string", context.packageName)
             )
         }
+        if (snapshot.optBoolean("coverage_missing")) {
+            return context.getString(
+                context.resources.getIdentifier("widget_coverage_missing", "string", context.packageName)
+            )
+        }
         val courses = snapshot.optJSONArray("courses")
         val count = courses?.length() ?: 0
         if (count > 0) return ""

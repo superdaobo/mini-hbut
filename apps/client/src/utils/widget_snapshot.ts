@@ -281,6 +281,8 @@ export function buildWidgetScheduleIndex(params: {
     base_date: formatLocalDate(now),
     base_week_index: baseWeekIndex,
     total_weeks: totalWeeks,
+    covered_from_week: 1,
+    covered_through_week: totalWeeks,
     days,
   }
   if (parseUtcMidnightMs(startDate) != null) index.start_date = startDate
@@ -303,9 +305,10 @@ export function buildRollingWidgetScheduleIndex(params: {
   const now = params.now ?? new Date()
   const baseWeekIndex = Math.min(Math.max(Math.floor(params.baseWeekIndex) || 1, 1), 60)
   const totalWeeks = Math.min(Math.max(Math.floor(params.totalWeeks ?? 25) || 25, baseWeekIndex, 1), 60)
+  const lastCoveredWeek = Math.min(baseWeekIndex + 1, totalWeeks)
   const days: WidgetScheduleIndex['days'] = []
 
-  for (let week = baseWeekIndex; week <= Math.min(baseWeekIndex + 1, totalWeeks); week += 1) {
+  for (let week = baseWeekIndex; week <= lastCoveredWeek; week += 1) {
     for (let weekday = 1; weekday <= 7; weekday += 1) {
       const courses = extractCoursesOfDay(params.cache, week, weekday)
       if (courses.length) days.push({ week_index: week, weekday, courses })
@@ -317,6 +320,8 @@ export function buildRollingWidgetScheduleIndex(params: {
     base_date: formatLocalDate(now),
     base_week_index: baseWeekIndex,
     total_weeks: totalWeeks,
+    covered_from_week: baseWeekIndex,
+    covered_through_week: lastCoveredWeek,
     days,
   }
   const startDate = toSafeString(params.startDate)
@@ -349,7 +354,24 @@ export function resolveWeekIndexFromBase(
   const todayMonday = todayMs - (isoWeekdayForUtcMs(todayMs) - 1) * DAY_MS
   const deltaWeeks = Math.floor((todayMonday - baseMonday) / WEEK_MS)
   const maxWeek = Number.isFinite(totalWeeks) && totalWeeks >= 1 ? Math.min(Math.floor(totalWeeks), 60) : 25
-  return Math.min(Math.max(Math.floor(baseWeekIndex) + deltaWeeks, 1), maxWeek)
+  const week = Math.floor(baseWeekIndex) + deltaWeeks
+  return week >= 1 && week <= maxWeek ? week : 0
+}
+
+function isWeekCovered(index: WidgetScheduleIndex, week: number): boolean {
+  const first = index.covered_from_week
+  const last = index.covered_through_week
+  if (typeof first === 'number' && typeof last === 'number' && first >= 1 && last >= first && last <= index.total_weeks) {
+    return week >= first && week <= last
+  }
+
+  // 旧索引没有范围。发现本周、下周之外的课程，说明它是旧版整学期索引。
+  const base = index.base_week_index
+  const next = Math.min(base + 1, index.total_weeks)
+  return (base >= 1 && week >= base && week <= next) ||
+    index.days.some(({ week_index: indexedWeek }) =>
+      indexedWeek >= 1 && indexedWeek <= index.total_weeks && (indexedWeek < base || indexedWeek > next)
+    )
 }
 
 /**
@@ -373,15 +395,6 @@ export function resolveTodaySnapshotFromScheduleIndex(
     const daysSinceStart = Math.floor((todayMs - startMs) / DAY_MS)
     const rawWeekIndex = daysSinceStart >= 0 ? Math.floor(daysSinceStart / 7) + 1 : 0
     weekIndex = rawWeekIndex >= 1 && rawWeekIndex <= index.total_weeks ? rawWeekIndex : 0
-    if (weekIndex < 1) {
-      return {
-        ...snapshot,
-        date: todayDate,
-        week_index: 0,
-        weekday: getIsoWeekday(now),
-        courses: [],
-      }
-    }
   } else {
     weekIndex = resolveWeekIndexFromBase(
       index.base_date,
@@ -390,10 +403,9 @@ export function resolveTodaySnapshotFromScheduleIndex(
       index.total_weeks,
     )
   }
-  if (weekIndex < 1) return snapshot
-
   const weekday = getIsoWeekday(now)
-  const day = index.days.find(
+  const coverageMissing = weekIndex > 0 ? !isWeekCovered(index, weekIndex) : startMs == null
+  const day = coverageMissing ? undefined : index.days.find(
     (item) => item.week_index === weekIndex && item.weekday === weekday,
   )
   return {
@@ -401,6 +413,7 @@ export function resolveTodaySnapshotFromScheduleIndex(
     date: todayDate,
     week_index: weekIndex,
     weekday,
+    coverage_missing: coverageMissing,
     courses: day?.courses ? day.courses.slice() : [],
   }
 }
@@ -440,6 +453,7 @@ export function buildTodayCourseSnapshot(params: {
  * Widget 渲染分支类型
  * - login：未登录或无快照
  * - dataError：快照数据异常（版本非法、关键字段缺失、反序列化失败）
+ * - refreshRequired：当天课表不在索引覆盖范围内
  * - weekend：当日无课且为周末
  * - noCourse：当日无课且为工作日
  * - normal：正常渲染课程列表，staleHint 表示数据可能过期
@@ -447,6 +461,7 @@ export function buildTodayCourseSnapshot(params: {
 export type RenderKind =
   | { kind: 'login' }
   | { kind: 'dataError' }
+  | { kind: 'refreshRequired' }
   | { kind: 'weekend' }
   | { kind: 'noCourse' }
   | { kind: 'normal'; staleHint?: boolean }
@@ -461,8 +476,8 @@ const STALE_THRESHOLD_MS = 24 * 60 * 60 * 1000
  * 优先级（从高到低）：
  * 1. snapshot 为空 / student_id 为空 → login
  * 2. 版本非法 / 关键字段缺失 → dataError
- * 3. courses 为空 + 周末 → weekend
- * 4. courses 为空 + 工作日 → noCourse
+ * 3. 当天超出缓存覆盖范围 → refreshRequired
+ * 4. courses 为空 → weekend 或 noCourse
  * 5. 正常 → normal（附带 staleHint 如果 generated_at 超过 24h）
  */
 export function resolveRenderKind(
@@ -479,7 +494,9 @@ export function resolveRenderKind(
     return { kind: 'dataError' }
   }
 
-  // ── 3/4. courses 为空时按 weekday 区分 ──
+  if (snapshot.coverage_missing) return { kind: 'refreshRequired' }
+
+  // ── 4. courses 为空时按 weekday 区分 ──
   if (!Array.isArray(snapshot.courses) || snapshot.courses.length === 0) {
     if (snapshot.weekday === 6 || snapshot.weekday === 7) {
       return { kind: 'weekend' }

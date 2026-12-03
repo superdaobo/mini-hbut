@@ -138,4 +138,16 @@ describe('android widget contract', () => {
     expect(tauriWidget).toContain('spawn_blocking')
     expect(tauriWidget).not.toContain('shared_prefs/')
   })
+
+  it('shows a refresh message when the rolling widget index does not cover the requested date', () => {
+    const resolver = readText('android/app/src/main/java/com/hbut/mini/widget/WidgetScheduleResolver.kt')
+    const helper = readText('android/app/src/main/java/com/hbut/mini/widget/WidgetLayoutHelper.kt')
+    const renderer = readText('android/app/src/main/java/com/hbut/mini/widget/WidgetRenderer.kt')
+    expect(resolver).toContain('optInt("covered_from_week"')
+    expect(resolver).toContain('optInt("covered_through_week"')
+    expect(resolver).toContain('root.put("coverage_missing", coverageMissing)')
+    expect(helper).toContain('snapshot.optBoolean("coverage_missing")')
+    expect(helper).toContain('widget_coverage_missing')
+    expect(renderer).toContain('coverageMissing -> WidgetLayoutHelper.emptyStateMessage')
+  })
 })

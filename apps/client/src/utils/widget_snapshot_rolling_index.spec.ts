@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildRollingWidgetScheduleIndex,
   buildTodayCourseSnapshot,
+  resolveRenderKind,
   resolveTodaySnapshotFromScheduleIndex,
 } from './widget_snapshot'
 
@@ -43,6 +44,7 @@ describe('#1029 Android Widget 滚动课表索引', () => {
       cache: many, baseWeekIndex: 3, totalWeeks: 25, now
     })
     expect(index.days).toHaveLength(14)
+    expect(index).toMatchObject({ covered_from_week: 3, covered_through_week: 4 })
     expect(index.days.every((day) => day.week_index === 3 || day.week_index === 4)).toBe(true)
     expect(JSON.stringify(index).length).toBeLessThan(16 * 1024)
   })
@@ -52,5 +54,41 @@ describe('#1029 Android Widget 滚动课表索引', () => {
       cache: [course(20, 1)], baseWeekIndex: 20, totalWeeks: 20, now
     })
     expect(index.days.map((day) => day.week_index)).toEqual([20])
+  })
+
+  it('超出滚动范围需要刷新，范围内没有课程的日期仍显示无课', () => {
+    const cache = [course(3, 1), course(4, 1), course(5, 1)]
+    const index = buildRollingWidgetScheduleIndex({
+      cache, baseWeekIndex: 3, startDate: '2026-09-21', totalWeeks: 20, now
+    })
+    const snapshot = {
+      ...buildTodayCourseSnapshot({ cache, studentId: 'test', weekIndex: 3, now }),
+      schedule_index: index
+    }
+    const tuesday = new Date('2026-10-13T09:00:00+08:00')
+    expect(resolveRenderKind(resolveTodaySnapshotFromScheduleIndex(snapshot, tuesday), tuesday))
+      .toEqual({ kind: 'noCourse' })
+
+    const monday = new Date('2026-10-19T09:00:00+08:00')
+    const missed = resolveTodaySnapshotFromScheduleIndex(snapshot, monday)
+    expect(missed).toMatchObject({
+      date: '2026-10-19', week_index: 5, weekday: 1, coverage_missing: true, courses: []
+    })
+    expect(resolveRenderKind(missed, monday)).toEqual({ kind: 'refreshRequired' })
+
+    const { covered_from_week: _first, covered_through_week: _last, ...legacyIndex } = index
+    expect(resolveTodaySnapshotFromScheduleIndex({
+      ...snapshot, schedule_index: legacyIndex
+    }, monday).coverage_missing).toBe(true)
+  })
+
+  it('缺少开学锚点时，到下一周不会复用最后一个已缓存教学周的课程', () => {
+    const monday = new Date('2026-10-05T09:00:00+08:00')
+    const cache = [course(3, 1)]
+    const index = buildRollingWidgetScheduleIndex({ cache, baseWeekIndex: 3, totalWeeks: 3, now: monday })
+    const snapshot = buildTodayCourseSnapshot({ cache, studentId: 'test', weekIndex: 3, now: monday })
+    expect(resolveTodaySnapshotFromScheduleIndex(
+      { ...snapshot, schedule_index: index }, new Date('2026-10-12T09:00:00+08:00')
+    )).toMatchObject({ coverage_missing: true, courses: [] })
   })
 })
