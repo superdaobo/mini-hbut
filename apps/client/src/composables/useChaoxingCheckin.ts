@@ -17,6 +17,9 @@ import type {
 export function useChaoxingCheckin() {
   const activities = ref<CheckinActivity[]>([])
   const history = ref<CheckinLogEntry[]>([])
+  const historyLoading = ref(false)
+  const historyError = ref(false)
+  let historyRequest = 0
   const loading = ref(false)
   const sessionConnected = ref(false)
   const inflightIds = ref<Set<string>>(new Set())
@@ -146,12 +149,40 @@ export function useChaoxingCheckin() {
   }
 
   /** 获取签到历史 */
-  async function fetchHistory(limit?: number) {
-    const result = await invokeNative<CheckinLogEntry[]>('chaoxing_checkin_history', {
-      student_id: null,
-      limit: limit ?? 50
-    })
-    history.value = result
+  async function fetchHistory(limit?: number, expectedStudentId?: string) {
+    const request = ++historyRequest
+    historyLoading.value = true
+    historyError.value = false
+    try {
+      const result = await invokeNative<CheckinLogEntry[]>('chaoxing_checkin_history', {
+        limit: limit ?? 50
+      })
+      if (!Array.isArray(result)) {
+        throw new Error('签到历史响应格式异常')
+      }
+      if (expectedStudentId && result.some((row) => row.student_id !== expectedStudentId)) {
+        throw new Error('签到历史账号已切换')
+      }
+      if (request === historyRequest) {
+        history.value = result
+      }
+    } catch {
+      if (request === historyRequest) {
+        history.value = []
+        historyError.value = true
+      }
+    } finally {
+      if (request === historyRequest) {
+        historyLoading.value = false
+      }
+    }
+  }
+
+  function clearHistory() {
+    ++historyRequest
+    history.value = []
+    historyLoading.value = false
+    historyError.value = false
   }
 
   /** 解析二维码 URL，提取 active_id 和 enc */
@@ -181,6 +212,8 @@ export function useChaoxingCheckin() {
   return {
     activities,
     history,
+    historyLoading,
+    historyError,
     loading,
     sessionConnected,
     activeActivities,
@@ -193,6 +226,7 @@ export function useChaoxingCheckin() {
     submitQrcode,
     submitGesture,
     fetchHistory,
+    clearHistory,
     parseQrUrl,
     decodeQrImage,
     captureScreenQr,

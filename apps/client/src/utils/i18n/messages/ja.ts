@@ -820,6 +820,7 @@ export const messages: Record<string, string> = {
   'chaoxing.checkin.gestureFail': 'ジェスチャーによるサインインに失敗しました',
   'chaoxing.checkin.gestureSuccess': 'ジェスチャーで正常にサインインしました',
   'chaoxing.checkin.loading': 'チェックインアクティビティを取得しています...',
+  'chaoxing.checkin.historyFailed': 'チェックイン履歴を読み込めませんでした。更新して再試行してください。',
   'chaoxing.checkin.locationFail': '場所のチェックインに失敗しました',
   'chaoxing.checkin.locationSuccess': 'ロケーションチェックインが成功しました',
   'chaoxing.checkin.none': 'まだサインインアクティビティがありません',

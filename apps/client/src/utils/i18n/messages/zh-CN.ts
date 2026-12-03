@@ -822,6 +822,7 @@ export const messages: Record<string, string> = {
   'chaoxing.checkin.gestureFail': '手势签到失败',
   'chaoxing.checkin.gestureSuccess': '手势签到成功',
   'chaoxing.checkin.loading': '正在获取签到活动...',
+  'chaoxing.checkin.historyFailed': '无法读取签到历史，请刷新重试',
   'chaoxing.checkin.locationFail': '位置签到失败',
   'chaoxing.checkin.locationSuccess': '位置签到成功',
   'chaoxing.checkin.none': '暂无签到活动',

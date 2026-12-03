@@ -47,3 +47,49 @@ describe('学习通签到的 Tauri 命令参数', () => {
     ])
   })
 })
+
+describe('签到历史', () => {
+  it('用当前原生会话读取历史，并区分空记录和查询失败', async () => {
+    const checkin = useChaoxingCheckin()
+    invoke.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('read failed'))
+
+    await checkin.fetchHistory(20)
+    expect(invoke).toHaveBeenLastCalledWith('chaoxing_checkin_history', { limit: 20 })
+    expect(checkin.history.value).toEqual([])
+    expect(checkin.historyError.value).toBe(false)
+
+    await checkin.fetchHistory()
+    expect(invoke).toHaveBeenLastCalledWith('chaoxing_checkin_history', { limit: 50 })
+    expect(checkin.historyError.value).toBe(true)
+    expect(checkin.historyLoading.value).toBe(false)
+  })
+
+  it('清除旧账号的历史后忽略上一查询的迟到响应', async () => {
+    const checkin = useChaoxingCheckin()
+    let resolvePrevious: (records: unknown) => void = () => {}
+    const current = [{ student_id: 'student-current', active_id: 'activity-current' }]
+    invoke.mockImplementationOnce(() => new Promise((resolve) => {
+      resolvePrevious = resolve
+    })).mockResolvedValueOnce(current)
+
+    const previous = checkin.fetchHistory()
+    expect(checkin.historyLoading.value).toBe(true)
+    checkin.clearHistory()
+    await checkin.fetchHistory()
+    resolvePrevious([{ student_id: 'student-previous', active_id: 'activity-previous' }])
+    await previous
+
+    expect(checkin.history.value).toEqual(current)
+    expect(checkin.historyLoading.value).toBe(false)
+    expect(checkin.historyError.value).toBe(false)
+  })
+
+  it('页面和原生会话暂不同步时不展示另一个账号的记录', async () => {
+    const checkin = useChaoxingCheckin()
+    invoke.mockResolvedValueOnce([{ student_id: 'student-native', active_id: 'activity' }])
+    await checkin.fetchHistory(20, 'student-view')
+    expect(invoke).toHaveBeenLastCalledWith('chaoxing_checkin_history', { limit: 20 })
+    expect(checkin.history.value).toEqual([])
+    expect(checkin.historyError.value).toBe(true)
+  })
+})

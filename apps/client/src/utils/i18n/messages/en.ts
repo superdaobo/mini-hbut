@@ -821,6 +821,7 @@ export const messages: Record<string, string> = {
   'chaoxing.checkin.gestureFail': 'Gesture check-in failed',
   'chaoxing.checkin.gestureSuccess': 'Gesture check-in succeeded',
   'chaoxing.checkin.loading': 'Loading check-in activities...',
+  'chaoxing.checkin.historyFailed': 'Could not load check-in history. Please refresh to retry.',
   'chaoxing.checkin.locationFail': 'Location check-in failed',
   'chaoxing.checkin.locationSuccess': 'Location check-in succeeded',
   'chaoxing.checkin.none': 'No check-in activities',
