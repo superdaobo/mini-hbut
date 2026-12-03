@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import { useAutoLearning, SPEED_MODES } from '../utils/auto_learning'
 // #792：学习通域文案英文化（t() 响应式取词；SPEED_MODES 文案经 onlinelearning.speed.* 映射）
@@ -48,6 +48,8 @@ const courses = ref([])
 const selectedCourseId = ref('')
 const outline = ref([])
 const progress = ref({})
+let courseDetailRequest = 0
+onBeforeUnmount(() => { courseDetailRequest += 1 })
 const showAdvanced = ref(false)
 
 /* ── 自动学习 ── */
@@ -184,8 +186,14 @@ const loadStatusAndCourses = async ({ silent = false } = {}) => {
 }
 
 const loadCourseDetail = async (courseId) => {
+  const request = ++courseDetailRequest
   const current = courses.value.find((item) => item.id === courseId)
-  if (!current?.courseId || !current?.clazzId) return
+  if (!current?.courseId || !current?.clazzId) {
+    outline.value = []
+    progress.value = {}
+    detailLoading.value = false
+    return
+  }
   detailLoading.value = true
   error.value = ''
   try {
@@ -206,6 +214,7 @@ const loadCourseDetail = async (courseId) => {
       })
     ])
 
+    if (request !== courseDetailRequest) return
     const outlinePayload = outlineRes?.data || {}
     const progressPayload = progressRes?.data || {}
 
@@ -222,9 +231,11 @@ const loadCourseDetail = async (courseId) => {
     outline.value = sectionList.map(normalizeSection).filter((item) => item.title)
     progress.value = unwrapPayload(progressPayload) || {}
   } catch (err) {
-    error.value = safeText(err?.message || err) || t('onlinelearning.errCourseDetail')
+    if (request === courseDetailRequest) {
+      error.value = safeText(err?.message || err) || t('onlinelearning.errCourseDetail')
+    }
   } finally {
-    detailLoading.value = false
+    if (request === courseDetailRequest) detailLoading.value = false
   }
 }
 
@@ -236,6 +247,8 @@ const refreshAll = async () => {
 const selectCourse = async (courseId) => {
   if (!safeText(courseId) || courseId === selectedCourseId.value) return
   selectedCourseId.value = courseId
+  outline.value = []
+  progress.value = {}
   await loadCourseDetail(courseId)
 }
 

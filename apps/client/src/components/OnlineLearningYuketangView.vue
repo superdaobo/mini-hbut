@@ -50,10 +50,13 @@ const courses = ref([])
 const selectedCourseId = ref('')
 const outline = ref([])
 const progress = ref({})
+let courseDetailRequest = 0
 
 const showQrModal = ref(false)
 const qrSession = ref({})
 let qrPollTimer = null
+let qrGeneration = 0
+let qrPolling = false
 
 const safeText = (value) => String(value ?? '').trim()
 const safeNumber = (value, fallback = 0) => {
@@ -136,6 +139,9 @@ const sessionConnected = computed(() => {
 })
 
 const stopQrPolling = () => {
+  qrGeneration += 1
+  qrPolling = false
+  qrBusy.value = false
   if (qrPollTimer) {
     clearInterval(qrPollTimer)
     qrPollTimer = null
@@ -177,9 +183,16 @@ const loadCourses = async ({ silent = false } = {}) => {
 }
 
 const loadCourseDetail = async (courseId) => {
+  const request = ++courseDetailRequest
   const current = courses.value.find((item) => item.id === courseId)
-  if (!current?.classroomId) return
+  if (!current?.classroomId) {
+    outline.value = []
+    progress.value = {}
+    detailLoading.value = false
+    return
+  }
   detailLoading.value = true
+  error.value = ''
   try {
     const [outlineRes, progressRes] = await Promise.all([
       axios.post(`${API_BASE}/v2/yuketang/course_outline`, {
@@ -193,6 +206,7 @@ const loadCourseDetail = async (courseId) => {
       })
     ])
 
+    if (request !== courseDetailRequest) return
     const outlineData = unwrapPayload(outlineRes?.data || {})
     const sectionList = Array.isArray(outlineData?.sections)
       ? outlineData.sections
@@ -206,9 +220,11 @@ const loadCourseDetail = async (courseId) => {
     outline.value = sectionList.map(normalizeSection).filter((item) => item.title)
     progress.value = unwrapPayload(progressRes?.data || {}) || {}
   } catch (err) {
-    error.value = safeText(err?.message || err) || t('onlinelearning.errYuketangDetail')
+    if (request === courseDetailRequest) {
+      error.value = safeText(err?.message || err) || t('onlinelearning.errYuketangDetail')
+    }
   } finally {
-    detailLoading.value = false
+    if (request === courseDetailRequest) detailLoading.value = false
   }
 }
 
@@ -220,17 +236,23 @@ const refreshAll = async () => {
 const selectCourse = async (courseId) => {
   if (!safeText(courseId) || selectedCourseId.value === courseId) return
   selectedCourseId.value = courseId
+  outline.value = []
+  progress.value = {}
   await loadCourseDetail(courseId)
 }
 
 const startQrLogin = async () => {
+  if (qrBusy.value) return
+  stopQrPolling()
+  const generation = qrGeneration
   qrBusy.value = true
   error.value = ''
-  stopQrPolling()
+  showQrModal.value = false
   try {
     const res = await axios.post(`${API_BASE}/v2/yuketang/qr_login/create`, {
       student_id: props.studentId || ''
     })
+    if (generation !== qrGeneration) return
     const payload = res?.data || {}
     if (payload?.success === false) {
       throw new Error(payload?.error || t('onlinelearning.errQrCreate'))
@@ -238,23 +260,29 @@ const startQrLogin = async () => {
     qrSession.value = unwrapPayload(payload) || {}
     showQrModal.value = true
     qrPollTimer = setInterval(() => {
-      void pollQrStatus()
+      if (generation === qrGeneration) void pollQrStatus()
     }, 2500)
   } catch (err) {
-    error.value = safeText(err?.message || err) || t('onlinelearning.errQrCreate')
+    if (generation === qrGeneration) {
+      error.value = safeText(err?.message || err) || t('onlinelearning.errQrCreate')
+    }
   } finally {
-    qrBusy.value = false
+    if (generation === qrGeneration) qrBusy.value = false
   }
 }
 
 const pollQrStatus = async () => {
+  if (!showQrModal.value || qrPolling) return
   const sessionId = safeText(qrSession.value.session_id || qrSession.value.sessionId || qrSession.value.id)
   if (!sessionId) return
+  const generation = qrGeneration
+  qrPolling = true
   try {
     const res = await axios.post(`${API_BASE}/v2/yuketang/qr_login/poll`, {
       student_id: props.studentId || '',
       session_id: sessionId
     })
+    if (generation !== qrGeneration) return
     const payload = res?.data || {}
     if (payload?.success === false) {
       throw new Error(payload?.error || t('onlinelearning.errQrPoll'))
@@ -272,8 +300,11 @@ const pollQrStatus = async () => {
       stopQrPolling()
     }
   } catch (err) {
+    if (generation !== qrGeneration) return
     stopQrPolling()
     error.value = safeText(err?.message || err) || t('onlinelearning.errQrPoll')
+  } finally {
+    if (generation === qrGeneration) qrPolling = false
   }
 }
 
@@ -334,6 +365,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  courseDetailRequest += 1
   stopQrPolling()
 })
 </script>
