@@ -13,6 +13,7 @@ import {
 } from './cloud_sync_apply.js'
 import type { AcademicApplyResult } from './cloud_sync_apply.js'
 import { getCloudSyncRuntimeConfig } from './cloud_sync_config.js'
+import { mergePersonalEventsForLogin, recordSyncedPersonalEvents } from './cloud_sync_events.js'
 import { mergeCustomCourseSemesters } from './cloud_sync_snapshot.js'
 import {
   buildAutoUploadSignature,
@@ -28,8 +29,10 @@ import type { CloudSyncResult } from './cloud_sync_state.js'
 import {
   CLOUD_SYNC_BOOTSTRAP_PREFIX,
   ensureDeviceId,
+  fetchPersonalEventSnapshot,
   isValidStudentId,
   makeStudentKey,
+  normalizePersonalEventSnapshot,
   readAutoUploadMeta,
   setLastSuccessTs,
   toSafeText,
@@ -65,6 +68,7 @@ export interface CloudSyncDownloadInput {
   applyPersonalEvents?: boolean
   applyAcademic?: boolean
   skipCooldownRecord?: boolean
+  reconcilePersonalEvents?: boolean
 }
 
 export interface AutoCloudSyncInput {
@@ -143,11 +147,10 @@ export const runCloudSyncUpload = async (
       includeSettings
     })
     const payload = payloadResult?.payload || {}
-    const customCoursesMode =
-      includeCustomCourses && payloadResult?.hasCustomCourseData ? 'replace' : 'preserve'
+    const customCoursesMode = includeCustomCourses ? 'replace' : 'preserve'
     pushDebugLog(
       'CloudSync',
-      `上传策略 custom_mode=${customCoursesMode} has_courses=${payloadResult?.hasCustomCourseData ? 1 : 0}`,
+      `上传策略 custom_mode=${customCoursesMode}`,
       'debug'
     )
     const body = {
@@ -171,6 +174,9 @@ export const runCloudSyncUpload = async (
       body,
       config: cfg
     })
+    if (includePersonalEvents && Array.isArray(payload.events)) {
+      await recordSyncedPersonalEvents(sid, payload.events)
+    }
     const uploadedAt = Date.now()
     if (!skipCooldownRecord) {
       setLastSuccessTs(sid, 'upload', uploadedAt)
@@ -215,7 +221,8 @@ export const runCloudSyncDownload = async (
     applyCustomCourses = true,
     applyPersonalEvents = true,
     applyAcademic = true,
-    skipCooldownRecord = false
+    skipCooldownRecord = false,
+    reconcilePersonalEvents = false
   } = input || {}
   const sid = toSafeText(studentId)
   const safeReason = toSafeText(reason) || 'manual'
@@ -345,9 +352,26 @@ export const runCloudSyncDownload = async (
       } else if (!Array.isArray(data?.events)) {
         // section 存在但损坏时宁可失败，也不能误解释为空数组后清空本地。
         throw new Error('云端个人日程数据格式无效')
+      } else if (reconcilePersonalEvents) {
+        const remote = normalizePersonalEventSnapshot(data.events)
+        // 本地变更可能和网络下载并发，替换条件在数据库事务中判定。
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const local = await fetchPersonalEventSnapshot(sid)
+          const merged = await mergePersonalEventsForLogin(sid, local.events, remote)
+          if (!merged.changed) break
+          if (!local.revision) throw new Error('当前运行时无法安全合并个人日程')
+          const restored = await replacePersonalEvents(sid, merged.events, local.revision)
+          if (!restored.conflict) {
+            personalEventResult = { replaced: restored.replaced, applied: true }
+            break
+          }
+          if (attempt === 1) throw new Error('本地日程正在变更，已延后自动合并')
+        }
+        await recordSyncedPersonalEvents(sid, remote)
       } else {
         const restored = await replacePersonalEvents(sid, data.events)
         personalEventResult = { ...restored, applied: true }
+        await recordSyncedPersonalEvents(sid, data.events)
       }
     }
     const hasVisibilitySection = Object.prototype.hasOwnProperty.call(data || {}, 'schedule_visibility')
@@ -421,6 +445,7 @@ const autoCloudSyncInFlight: {
   studentId: '',
   promise: null
 }
+const reconciledEventStudents = new Set<string>()
 
 export const runAutoCloudSyncAfterLogin = async (
   input: AutoCloudSyncInput = {}
@@ -462,6 +487,7 @@ export const runAutoCloudSyncAfterLogin = async (
     }
 
     if (!skipDownload) {
+      reconciledEventStudents.delete(sid)
       try {
         summary.download = await runCloudSyncDownload({
           studentId: sid,
@@ -471,12 +497,19 @@ export const runAutoCloudSyncAfterLogin = async (
           applyCustomCourses: false,
           applyPersonalEvents: true,
           applyAcademic: true,
-          skipCooldownRecord: true
+          skipCooldownRecord: true,
+          reconcilePersonalEvents: true
         })
+        if (summary.download.success) reconciledEventStudents.add(sid)
       } catch (error) {
         summary.download = { success: false, error: String((error as Error | undefined)?.message || error) }
         pushDebugLog('CloudSync', `自动下载失败 student=${sid}`, 'warn', error)
       }
+    }
+
+    if (!reconciledEventStudents.has(sid)) {
+      // 不能假定旧服务会局部更新快照。下载失败时跳过整次上传。
+      return { success: false, ...summary }
     }
 
     try {

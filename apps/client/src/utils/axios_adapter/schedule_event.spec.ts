@@ -90,6 +90,23 @@ describe('日程 CRUD 成功后的提醒与变更广播', () => {
     expect(mocks.emitChanged).toHaveBeenCalledWith('2021001', 'cloud-restore')
   })
 
+  it('replace-all 快照冲突不触发提醒或恢复信号', async () => {
+    mocks.invoke.mockResolvedValueOnce({
+      success: false,
+      data: { id: '' }
+    })
+    await handleScheduleEventPost('/v2/schedule/event/replace-all', {
+      student_id: '2021001',
+      events: [],
+      expected_revision: 'read-before-local-edit'
+    })
+    expect(mocks.invoke).toHaveBeenCalledWith('replace_schedule_events', {
+      req: { student_id: '2021001', events: [], expected_revision: 'read-before-local-edit' }
+    })
+    expect(mocks.reconcile).not.toHaveBeenCalled()
+    expect(mocks.emitChanged).not.toHaveBeenCalled()
+  })
+
   it('缺少 student_id 时不触发副作用', async () => {
     await handleScheduleEventPost('/v2/schedule/event/add', { title: '复习' })
     expect(mocks.reconcile).not.toHaveBeenCalled()

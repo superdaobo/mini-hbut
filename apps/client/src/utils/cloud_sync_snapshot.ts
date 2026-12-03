@@ -424,11 +424,6 @@ const buildAcademicSnapshot = (studentId: unknown, latestGrades: unknown = []): 
   }
 }
 
-const hasNonEmptyCourseMap = (value: unknown): boolean => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  return Object.values(value as Record<string, unknown>).some((list) => Array.isArray(list) && list.length > 0)
-}
-
 const mergeCustomCourseSemesters = (customCourses: unknown): Record<string, unknown[]> => {
   if (!customCourses || typeof customCourses !== 'object' || Array.isArray(customCourses)) {
     return {}
@@ -486,7 +481,6 @@ export {
   buildRankingSnapshot,
   deriveGradeSemester,
   makeGradeFingerprint,
-  hasNonEmptyCourseMap,
   mergeCustomCourseSemesters,
   normalizeGradeItem,
   normalizePersonalInfoPayload,

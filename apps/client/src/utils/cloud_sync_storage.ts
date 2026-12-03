@@ -309,26 +309,22 @@ export const fetchSemestersForSync = async (studentId: unknown): Promise<string[
 export const fetchAllCustomCourses = async (studentId: unknown): Promise<Record<string, unknown[]>> => {
   const sid = toSafeText(studentId)
   if (!sid) return {}
-  const semesters = await fetchSemestersForSync(sid)
+  const res = await axios.post(`${API_BASE}/v2/schedule/custom/list_all`, { student_id: sid })
+  const data = res?.data && typeof res.data === 'object'
+    ? (res.data as Record<string, unknown>)
+    : {}
+  if (!data.success || !Array.isArray(data.data)) {
+    throw new Error(toSafeText(data.error) || '读取全部自定义课程失败')
+  }
   const output: Record<string, unknown[]> = {}
-  for (const semester of semesters) {
-    try {
-      const res = await axios.post(`${API_BASE}/v2/schedule/custom/list`, {
-        student_id: sid,
-        semester
-      })
-      const resData = (res?.data && typeof res.data === 'object'
-        ? (res.data as Record<string, unknown>)
-        : {})
-      if (!resData.success) continue
-      const list = Array.isArray(resData.data) ? (resData.data as unknown[]) : []
-      const normalized = list.map(normalizeCloudCourse).filter((item): item is Record<string, unknown> => item !== null)
-      if (normalized.length > 0) {
-        output[semester] = normalized
-      }
-    } catch {
-      // ignore single-semester errors
+  for (const raw of data.data) {
+    const semester = normalizeSemesterFromText(raw?.semester)
+    const course = normalizeCloudCourse(raw)
+    if (!semester || !course) {
+      // 部分读取或格式异常时不能用残缺快照覆盖已有云备份。
+      throw new Error('自定义课程数据不完整，已取消覆盖云备份')
     }
+    ;(output[semester] ??= []).push(course)
   }
   return output
 }
@@ -370,22 +366,34 @@ export const normalizeCloudPersonalEvent = (value: unknown): Record<string, unkn
  * 这里故意不把读取失败降级为 []：同步层必须区分“真实空列表”和“本地读取失败”，
  * 否则一次临时 bridge 故障可能把云端已有日程覆盖成空。
  */
-export const fetchAllPersonalEvents = async (studentId: unknown): Promise<Record<string, unknown>[]> => {
+export const fetchPersonalEventSnapshot = async (
+  studentId: unknown
+): Promise<{ events: Record<string, unknown>[]; revision: string }> => {
   const sid = toSafeText(studentId)
-  if (!sid) return []
+  if (!sid) return { events: [], revision: '' }
   const res = await axios.post(`${API_BASE}/v2/schedule/event/list-all`, {
     student_id: sid
   })
   const data = res?.data && typeof res.data === 'object'
     ? (res.data as Record<string, unknown>)
     : {}
-  if (!data.success) {
+  if (!data.success || !Array.isArray(data.data)) {
     throw new Error(toSafeText(data.error) || '读取个人日程失败')
   }
-  const list = Array.isArray(data.data) ? data.data : []
-  return list
-    .map(normalizeCloudPersonalEvent)
-    .filter((item): item is Record<string, unknown> => item !== null)
+  return { events: normalizePersonalEventSnapshot(data.data), revision: toSafeText(data.revision) }
+}
+
+export const fetchAllPersonalEvents = async (studentId: unknown): Promise<Record<string, unknown>[]> =>
+  (await fetchPersonalEventSnapshot(studentId)).events
+
+export const normalizePersonalEventSnapshot = (items: unknown[]): Record<string, unknown>[] => {
+  const ids = new Set<unknown>()
+  return items.map((raw) => {
+    const event = normalizeCloudPersonalEvent(raw)
+    if (!event || ids.has(event.id)) throw new Error('个人日程快照数据不完整')
+    ids.add(event.id)
+    return event
+  })
 }
 
 export const extractDataArray = (value: unknown): unknown[] => {

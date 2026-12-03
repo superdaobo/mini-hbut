@@ -6,7 +6,6 @@ import { setCachedData } from './api.js'
 import {
   buildAcademicSnapshot,
   buildGradeSnapshot,
-  hasNonEmptyCourseMap,
   replaceAuthoritativeGradeCaches
 } from './cloud_sync_snapshot.js'
 import {
@@ -86,7 +85,6 @@ export const buildSyncPayload = async (
   } = {}
 ): Promise<{
   payload: Record<string, unknown>
-  hasCustomCourseData: boolean
   personalEventCount: number
 }> => {
   const sid = toSafeText(studentId)
@@ -97,9 +95,7 @@ export const buildSyncPayload = async (
   const clientSnapshot = await buildClientSnapshot()
   const notifySnapshot = buildNotifySnapshot(sid)
   const settingsSnapshot = buildSettingsSnapshot()
-  const bySemester = includeCustomCourses ? await fetchAllCustomCourses(sid) : {}
-  const hasCustomCourseData = includeCustomCourses && hasNonEmptyCourseMap(bySemester)
-  const courses = hasCustomCourseData ? (pruneValue({ by_semester: bySemester }) || undefined) : undefined
+  const courses = includeCustomCourses ? await fetchAllCustomCourses(sid) : undefined
   const personalEvents = includePersonalEvents ? await fetchAllPersonalEvents(sid) : []
   const academic = includeAcademic ? (pruneValue(buildAcademicSnapshot(sid, options?.latestGrades)) || {}) : undefined
   const deviceId = ensureDeviceId()
@@ -110,7 +106,8 @@ export const buildSyncPayload = async (
     did: deviceId
   }
   if (includeSettings) payload.settings = settingsSnapshot
-  if (courses) payload.courses = courses
+  // 完整读取后确认没有自定义课程时，显式上传空映射。
+  if (courses) payload.courses = { by_semester: courses }
   // events 必须保留显式 []：空数组代表“用户当前确实没有日程”，与旧云数据缺失 section
   // 的“未知/保持本地”语义不同，不能经过 pruneValue 被删掉。
   if (includePersonalEvents) payload.events = personalEvents
@@ -121,7 +118,6 @@ export const buildSyncPayload = async (
   if (includeAcademic) payload.academic = academic || {}
   return {
     payload,
-    hasCustomCourseData,
     personalEventCount: personalEvents.length
   }
 }

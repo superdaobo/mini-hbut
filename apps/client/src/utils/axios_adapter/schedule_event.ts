@@ -88,12 +88,12 @@ export const handleScheduleEventPost = async (
     try {
       if (hasTauri) {
         const payload = await invoke('replace_schedule_events', { req: data || {} });
-        fireScheduleEventReconcile(data, 'cloud-restore');
+        if (payload?.success) fireScheduleEventReconcile(data, 'cloud-restore');
         return mockResponse(payload);
       }
       const res = await bridgePost('/schedule/event/replace-all', data || {});
       if (res?.success && res?.data) {
-        fireScheduleEventReconcile(data, 'cloud-restore');
+        if ((res.data as JsonObject).success) fireScheduleEventReconcile(data, 'cloud-restore');
         return mockResponse({ success: true, ...res.data });
       }
       return mockResponse({ success: false, error: errorMessage(res.error) || '恢复日程失败' });

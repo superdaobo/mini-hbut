@@ -116,8 +116,9 @@ export const replaceCustomCourses = async (
  */
 export const replacePersonalEvents = async (
   studentId: unknown,
-  events: unknown
-): Promise<{ replaced: number }> => {
+  events: unknown,
+  expectedRevision?: string
+): Promise<{ replaced: number; conflict?: boolean }> => {
   const sid = toSafeText(studentId)
   if (!sid) return { replaced: 0 }
   if (!Array.isArray(events)) {
@@ -125,9 +126,11 @@ export const replacePersonalEvents = async (
   }
   const res = await axios.post(`${API_BASE}/v2/schedule/event/replace-all`, {
     student_id: sid,
-    events
+    events,
+    ...(expectedRevision ? { expected_revision: expectedRevision } : {})
   })
   const data = asRecord(res?.data)
+  if (data.conflict === true) return { replaced: 0, conflict: true }
   if (!data.success) {
     throw new Error(toSafeText(data.error) || '恢复个人日程失败')
   }
