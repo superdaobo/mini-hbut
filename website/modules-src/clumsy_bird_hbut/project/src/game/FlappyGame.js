@@ -171,8 +171,12 @@ export default class FlappyGame {
       this._handleTap()
     }
 
-    this.canvas.addEventListener('pointerdown', handleInput)
-    this.canvas.addEventListener('touchstart', handleInput, { passive: false })
+    if (typeof window.PointerEvent === 'function') {
+      this.canvas.addEventListener('pointerdown', handleInput)
+    } else {
+      this.canvas.addEventListener('touchstart', handleInput, { passive: false })
+      this.canvas.addEventListener('mousedown', handleInput)
+    }
 
     // 键盘
     this._keyHandler = (e) => {
