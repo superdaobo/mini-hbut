@@ -53,20 +53,21 @@ export const createGradeCoordinator = (runtime: AppRuntime): GradeCoordinator =>
     if (!Array.isArray(grades) || !cachePayload || typeof cachePayload !== 'object') {
       return Array.isArray(grades) ? grades : []
     }
-    const byKcbh =
-      (cachePayload as Record<string, any>).by_kcbh &&
-      typeof (cachePayload as Record<string, any>).by_kcbh === 'object'
-        ? (cachePayload as Record<string, any>).by_kcbh
-        : {}
-    if (!Object.keys(byKcbh).length) return grades
+    const { by_kcbh: byKcbh, semesters } = cachePayload as Record<string, any>
+    const termMaps = Object.values(semesters || {}) as Record<string, unknown>[]
+    const teacherFor = (map: Record<string, unknown> | undefined, key: string) =>
+      normalizeGradeTeacherKey(map?.[key])
     let changed = false
     const merged = grades.map((grade) => {
       if (!grade || typeof grade !== 'object') return grade
       const record = grade as Record<string, unknown>
       const currentTeacher = String(record.course_teacher ?? record.courseTeacher ?? '').trim()
       if (currentTeacher) return grade
+      const term = normalizeGradeTeacherKey(record.term ?? record.semester ?? record.xnxq)
       for (const key of gradeTeacherKeys(record)) {
-        const teacher = String(byKcbh[key] ?? '').trim()
+        const scopedTeacher = teacherFor(semesters?.[term], key)
+        const names = new Set(termMaps.map((map) => teacherFor(map, key)).filter(Boolean))
+        const teacher = scopedTeacher || (names.size > 1 ? '' : [...names][0] || teacherFor(byKcbh, key))
         if (teacher) {
           changed = true
           return { ...record, course_teacher: teacher }
@@ -84,6 +85,7 @@ export const createGradeCoordinator = (runtime: AppRuntime): GradeCoordinator =>
       const payload = currentOnly
         ? await invoke('sync_grade_teachers_current_semester')
         : await invoke('get_grade_teacher_cache')
+      if (sid !== String(state.studentId.value || '').trim()) return null
       if (payload?.success !== false) {
         state.gradeTeacherCache.value = payload
         state.gradeTeacherCacheSid.value = sid

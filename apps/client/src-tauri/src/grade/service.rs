@@ -270,9 +270,6 @@ pub fn merge_teacher_cache_into_payload(
     let Some(data) = payload.get_mut("data").and_then(|v| v.as_array_mut()) else {
         return payload;
     };
-    let Some(by_kcbh) = cache_value.get("by_kcbh").and_then(|v| v.as_object()) else {
-        return payload;
-    };
     for item in data {
         let Some(object) = item.as_object_mut() else {
             continue;
@@ -297,13 +294,12 @@ pub fn merge_teacher_cache_into_payload(
                 keys.push(key.to_string());
             }
         }
+        let term = ["term", "semester", "xnxq"]
+            .iter()
+            .find_map(|field| object.get(*field).and_then(Value::as_str))
+            .unwrap_or_default();
         for key in keys {
-            if let Some(teacher) = by_kcbh
-                .get(&key)
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-            {
+            if let Some(teacher) = cached_grade_teacher(&cache_value, term, &key) {
                 object.insert(
                     "course_teacher".to_string(),
                     Value::String(teacher.to_string()),
@@ -362,12 +358,25 @@ fn grade_match_keys(grade: &GradeRecord) -> Vec<String> {
     keys
 }
 
+fn cached_grade_teacher<'a>(cache: &'a Value, term: &str, key: &str) -> Option<&'a str> {
+    fn teacher_for<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
+        data.get(key)?.as_str().map(str::trim).filter(|name| !name.is_empty())
+    }
+    if let Some(semesters) = cache.get("semesters").and_then(Value::as_object) {
+        if let Some(teacher) = semesters.get(term.trim()).and_then(|term| teacher_for(term, key)) {
+            return Some(teacher);
+        }
+        let mut teachers = semesters.values().filter_map(|term| teacher_for(term, key));
+        if let Some(first) = teachers.next() {
+            return teachers.all(|teacher| teacher == first).then_some(first);
+        }
+    }
+    teacher_for(cache.get("by_kcbh")?, key)
+}
+
 /// 将本地教师缓存合并进成绩（不覆盖已存在的 course_teacher）。
 fn merge_cached_grade_teachers(grades: &mut [GradeRecord], cache: Option<&Value>) {
     let Some(cache) = cache else {
-        return;
-    };
-    let Some(by_kcbh) = cache.get("by_kcbh").and_then(|v| v.as_object()) else {
         return;
     };
     for grade in grades {
@@ -381,12 +390,7 @@ fn merge_cached_grade_teachers(grades: &mut [GradeRecord], cache: Option<&Value>
             continue;
         }
         for key in grade_match_keys(grade) {
-            if let Some(teacher) = by_kcbh
-                .get(&key)
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-            {
+            if let Some(teacher) = cached_grade_teacher(cache, &grade.term, &key) {
                 grade.course_teacher = Some(teacher.to_string());
                 break;
             }
