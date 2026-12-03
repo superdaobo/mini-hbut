@@ -331,8 +331,8 @@ export default class FlappyGame {
       const pipe = this.pipes[i]
       pipe.x -= speed
 
-      // 计分：小鸟通过管道
-      if (!pipe.passed && pipe.x + pipe.width < BIRD_X) {
+      // 鸟身完全越过管道后才计分
+      if (!pipe.passed && pipe.x + pipe.width <= BIRD_X - BIRD_RADIUS) {
         pipe.passed = true
         this.score++
         this.onScoreChange?.(this.score)
