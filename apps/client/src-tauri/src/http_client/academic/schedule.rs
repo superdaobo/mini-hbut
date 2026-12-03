@@ -447,23 +447,21 @@ impl HbutClient {
                     .unwrap_or(0)
             );
 
-            let ret = json.get("ret").and_then(|v| v.as_i64()).unwrap_or(-1);
-            if ret != 0 {
-                let msg = json.get("msg").and_then(|v| v.as_str()).unwrap_or("");
-                let lower = msg.to_lowercase();
-                if ret == -1
-                    || msg.contains("该学期无课表")
-                    || msg.contains("无课表")
-                    || msg.contains("暂无")
-                    || lower.contains("no schedule")
-                {
+            let ret = json.get("ret").and_then(|v| v.as_i64());
+            if let Some(code) = ret.filter(|code| *code != 0) {
+                let msg = json.get("msg").or_else(|| json.get("message"))
+                    .and_then(|v| v.as_str()).unwrap_or("");
+                if Self::is_no_schedule_error_message(msg) {
                     return Err("该学期无课表，请切换学期".into());
                 }
-                last_schedule_error = format!("课表接口返回 ret={} msg={}", ret, msg);
+                last_schedule_error = format!("课表接口返回 ret={} msg={}", code, msg);
                 continue;
             }
 
-            return parser::parse_schedule(&json);
+            match parser::parse_schedule(&json) {
+                Ok(schedule) => return Ok(schedule),
+                Err(error) => last_schedule_error = error.to_string(),
+            }
         }
 
         let suffix = if last_schedule_error.is_empty() {

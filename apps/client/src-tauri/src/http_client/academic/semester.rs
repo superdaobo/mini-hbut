@@ -718,14 +718,11 @@ impl HbutClient {
     }
 
     pub fn is_no_schedule_error_message(message: &str) -> bool {
-        let lower = message.to_lowercase();
-        message.contains("该学期无课表")
-            || message.contains("无课表")
-            || message.contains("暂无")
-            || message.contains("ret=-1")
-            || lower.contains("no schedule")
-            || lower.contains("unknown schedule")
-            || lower.contains("schedule api")
+        matches!(
+            message.trim().trim_end_matches(['。', '.']).to_ascii_lowercase().as_str(),
+            "该学期无课表" | "该学期无课表，请切换学期" | "无课表" | "暂无课表"
+                | "当前学期暂无课表" | "暂无可用课表" | "no schedule" | "no schedule for this semester"
+        )
     }
     #[allow(unreachable_code)]
     pub(super) fn calculate_current_week(&self, calendar_data: &serde_json::Value) -> i32 {
