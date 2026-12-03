@@ -271,6 +271,22 @@ describe('SDK 提交：finish 幂等（重复 finish 不得发第二次请求）
     expect(new Set(runIds).size).toBe(2)
     game.dispose()
   })
+
+  it('重开后可查询当前局，放弃的旧局无法再次结算', async () => {
+    const router = createFetchRouter([metaRoute(), sessionRoute(), createRunRoute(), finishOk()])
+    const { game } = await createVerifiedGame(router)
+    const first = game.startRun()
+    expect(game.getActiveRun()).toBe(first)
+    const second = game.startRun({ replaceActive: true })
+    expect(game.getActiveRun()).toBe(second)
+    expect(game.getRun(first.id)).toBe(first)
+    expect(game.getRun(second.id)).toBe(second)
+    expect(first.status).toBe('abandoned')
+    expect(await first.finish(RESULT_INPUT)).toMatchObject({ success: false, reason: 'abandoned', retryable: false })
+    expect(await first.retry()).toMatchObject({ success: false, reason: 'abandoned' })
+    expect(router.callsFor(/\/finish/)).toHaveLength(0)
+    game.dispose()
+  })
 })
 
 describe('SDK 提交：重试、超时与 pending', () => {
@@ -411,6 +427,8 @@ describe('SDK 提交：重试、超时与 pending', () => {
     expect(outcome.reason).toBe('run_invalid_recreated')
     expect(outcome.recreatedRunId).toBeTruthy()
     expect(outcome.recreatedRunId).not.toBe(run.id)
+    expect(game.getActiveRun()?.id).toBe(outcome.recreatedRunId)
+    expect(game.getRun(outcome.recreatedRunId!)?.startedAt).toBe(run.startedAt)
     const runIds = router.callsFor(/\/finish/).map((call) => (call.body as { run_id: string }).run_id)
     expect(runIds[0]).toBe(run.id)
     expect(runIds[1]).toBe(outcome.recreatedRunId)

@@ -354,17 +354,20 @@ export const createEngine = (config = {}) => {
     platformContext: () => ({ ...platformContext }),
     legacyContext: () => ({ ...legacyContext }),
 
-    registerRun(run) {
+    registerRun(run, makeActive = true) {
       runs.set(run.id, run)
-      activeRun = run
+      if (makeActive) activeRun = run
       return run
     },
     getRun: (runId) => runs.get(runId) || null,
     getActiveRun: () => activeRun,
     recreateRun(oldRunId) {
       const previous = runs.get(oldRunId)
-      if (previous) previous.abandon('run_invalid_recreated')
-      const next = createRun(engine, {})
+      // 原句柄仍在结算，需要保留冻结的成绩以返回重建结果。
+      const next = engine.registerRun(
+        createRun(engine, { startedAt: previous?.startedAt }),
+        activeRun?.id === oldRunId
+      )
       telemetry.event('run.recreated', { game_id: gameId, reason: 'run_invalid' })
       return next
     },
@@ -750,7 +753,7 @@ export const createGame = (config = {}) => {
       const previous = engine.getActiveRun()
       if (previous && typeof previous.abandon === 'function') previous.abandon('replaced')
     }
-    const run = createRun(engine, { runId: options.runId, startedAt: options.startedAt })
+    const run = engine.registerRun(createRun(engine, { runId: options.runId, startedAt: options.startedAt }))
     // verified 模式下后台登记 run（T1）；失败不阻塞，finish 时会再次补登记
     if (engine.getMode() === MODES.verified) void run.ensureServerRun()
     return run

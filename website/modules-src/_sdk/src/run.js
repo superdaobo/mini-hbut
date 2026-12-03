@@ -121,6 +121,7 @@ export const createRun = (engine, options = {}) => {
 
   /** 保证服务端已创建 run（T1）；失败不抛错，由 finish/retry 再次尝试 */
   const ensureServerRun = () => {
+    if (status === RUN_STATUS.abandoned) return Promise.resolve({ ok: false, error: outcome.error })
     if (serverRunReady) return Promise.resolve({ ok: true })
     if (serverCreatePromise) return serverCreatePromise
     if (engine.getMode() !== MODES.verified || !engine.client) return Promise.resolve({ ok: false, reason: 'not_verified' })
@@ -208,6 +209,7 @@ export const createRun = (engine, options = {}) => {
       return { ok: false, error: new GamePlatformError(ERROR_CODES.AUTH_REQUIRED, { stage: 'finish' }) }
     }
     const created = await ensureServerRun()
+    if (status === RUN_STATUS.abandoned) return { ok: false, error: outcome.error }
     if (!created.ok) {
       return {
         ok: false,
@@ -257,19 +259,23 @@ export const createRun = (engine, options = {}) => {
   /** 一次完整投递（含会话恢复 / 新 run 重建 / Legacy 回退） */
   const deliverOnce = async ({ allowRecreate }) => {
     await engine.ready
+    if (status === RUN_STATUS.abandoned) return outcome
     const mode = engine.getMode()
     if (mode === MODES.standalone) return localOutcome('本轮为本地游玩，成绩未上传')
     if (mode === MODES.compatibility) return submitViaLegacy('mode_compatibility')
 
     let result = await submitViaVerified()
+    if (status === RUN_STATUS.abandoned) return outcome
     if (result.ok) return result.outcome
 
     let error = result.error
     // 会话类失败：向宿主申请新 ticket → 重建 session → 幂等重试同一 payload（§5 码 2）
     if (SESSION_RECOVERY_CODES.includes(error.code)) {
       const recovered = await engine.recoverSession(error.code)
+      if (status === RUN_STATUS.abandoned) return outcome
       if (recovered) {
         result = await submitViaVerified()
+        if (status === RUN_STATUS.abandoned) return outcome
         if (result.ok) return result.outcome
         error = result.error
       }
@@ -371,6 +377,7 @@ export const createRun = (engine, options = {}) => {
      * @param {object} [options] { internal } 内部重试标记
      */
     async finish(input = {}, options = {}) {
+      if (status === RUN_STATUS.abandoned) return outcome
       // A. 终态幂等短路：不再发任何请求
       if (isTerminal() && outcome) {
         if (options.internal === true || !input || Object.keys(input).length === 0) {
@@ -423,6 +430,7 @@ export const createRun = (engine, options = {}) => {
       inflight = (async () => {
         try {
           const result = await deliverOnce({ allowRecreate: options.internal !== true })
+          if (status === RUN_STATUS.abandoned) return outcome
           outcome = result
           // 服务端确定性拒绝（不可重试）也视为「本 run 已结束」，避免游戏无限重试同一 payload
           status = result.success || result.error?.retryable === false ? RUN_STATUS.finished : RUN_STATUS.failed
@@ -448,6 +456,7 @@ export const createRun = (engine, options = {}) => {
 
     /** 失败后手动重试：复用**同一** payload（保证 content_hash 稳定） */
     async retry() {
+      if (status === RUN_STATUS.abandoned) return outcome
       if (!prepared) {
         return failureOutcome(new GamePlatformError(ERROR_CODES.RUN_INVALID, { message: '本局还没有可重试的成绩' }))
       }
@@ -461,6 +470,11 @@ export const createRun = (engine, options = {}) => {
     abandon(reason = 'abandoned') {
       if (isTerminal()) return false
       status = RUN_STATUS.abandoned
+      lastError = new GamePlatformError(ERROR_CODES.RUN_INVALID, {
+        message: '本局已放弃，请开始新的一局',
+        stage: 'finish'
+      })
+      outcome = failureOutcome(lastError, { reason: 'abandoned' })
       prepared = null
       signature = ''
       inputFingerprint = ''
