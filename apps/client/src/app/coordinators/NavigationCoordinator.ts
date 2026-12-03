@@ -592,6 +592,7 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
   }
 
   const handleTabChange = (tab: string) => {
+    if (state.currentView.value === tab) return
     goToView(tab)
   }
 
