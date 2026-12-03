@@ -40,6 +40,11 @@ fn ensure_opac_success(
     Err(format!("{}失败: {}", action, message).into())
 }
 
+fn opac_detail_data(payload: &Value) -> Option<&Value> {
+    ensure_opac_success(payload, "查询图书详情").ok()?;
+    payload.get("data").filter(|value| !value.is_null())
+}
+
 fn to_array(input: Option<&Value>) -> Value {
     match input {
         Some(Value::Array(arr)) => Value::Array(arr.clone()),
@@ -431,22 +436,32 @@ impl HbutClient {
 
         let detail_data = detail_result
             .as_ref()
-            .and_then(|v| v.get("data").cloned())
+            .and_then(opac_detail_data)
+            .filter(|value| value.as_object().is_some_and(|object| !object.is_empty()))
+            .cloned()
             .unwrap_or(Value::Null);
 
         let holding_data = holding_result
             .as_ref()
-            .and_then(|v| v.get("data").cloned())
+            .and_then(opac_detail_data)
+            .filter(|value| value.as_object().is_some_and(|object| !object.is_empty()))
+            .cloned()
             .unwrap_or(Value::Null);
 
         let holding_items_data = holding_items_result
             .as_ref()
-            .and_then(|v| v.get("data").cloned())
+            .and_then(opac_detail_data)
+            .filter(|value| value.is_array() || value.get("list").is_some_and(Value::is_array))
+            .cloned()
             .unwrap_or(Value::Null);
+
+        if detail_data.is_null() && holding_data.is_null() && holding_items_data.is_null() {
+            return Err("图书详情和馆藏查询均未返回有效数据".into());
+        }
 
         let mut cover_url = cover_result
             .as_ref()
-            .and_then(|v| v.get("data"))
+            .and_then(opac_detail_data)
             .and_then(|v| v.as_str())
             .map(|v| v.trim())
             .filter(|v| !v.is_empty())
@@ -466,10 +481,6 @@ impl HbutClient {
             if let Ok(Some(fallback_cover)) = self.fetch_cover_from_bookcovers(isbn).await {
                 cover_url = fallback_cover;
             }
-        }
-
-        if detail_result.is_none() && holding_result.is_none() && holding_items_result.is_none() {
-            return Err("failed to fetch library detail data".into());
         }
 
         Ok(json!({
