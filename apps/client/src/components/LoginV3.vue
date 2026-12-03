@@ -771,13 +771,18 @@ const handlePasswordLogin = async () => {
 const pollPortalQrStatus = async () => {
   if (!qrUuid.value || !isPortalMode.value || !portalQrVisible.value) return
   if (qrSubmitting.value || qrPollingBusy) return
+  const seq = portalQrInitSeq
+  const uuid = qrUuid.value
+  const isCurrent = () => seq === portalQrInitSeq && uuid === qrUuid.value &&
+    isPortalMode.value && portalQrVisible.value
 
   updateQrCountdown()
   if (qrState.value === 'expired') return
 
   qrPollingBusy = true
   try {
-    const payload = await invoke('portal_qr_check_status', { uuid: qrUuid.value })
+    const payload = await invoke('portal_qr_check_status', { uuid })
+    if (!isCurrent()) return
     const code = String(payload?.status_code || '').trim()
 
     if (code === '1') {
@@ -790,7 +795,7 @@ const pollPortalQrStatus = async () => {
       qrState.value = 'scanned'
       qrStateMessage.value = t('login.qr.scanned')
       const submitted = await confirmPortalQrLogin({ allowPending: true })
-      if (submitted) return
+      if (submitted || !isCurrent()) return
     } else if (code === '3') {
       qrState.value = 'expired'
       qrStateMessage.value = t('login.qr.expired')
@@ -801,11 +806,12 @@ const pollPortalQrStatus = async () => {
       qrStateMessage.value = t('login.qr.waiting')
     }
   } catch (e) {
+    if (!isCurrent()) return
     qrState.value = 'error'
     // #984：登录链路任何环节失败都要展示可读中文，不能把 Rust / reqwest 原文直接抛给用户
     qrStateMessage.value = tr('login.qr.statusFailed', { err: friendlyLoginError(e) })
   } finally {
-    qrPollingBusy = false
+    if (seq === portalQrInitSeq) qrPollingBusy = false
   }
 
   updateQrCountdown()
@@ -815,6 +821,7 @@ const pollPortalQrStatus = async () => {
 }
 
 const initPortalQrLogin = async () => {
+  if (qrSubmitting.value) return
   if (!agreePolicy.value) {
     statusMsg.value = t('login.error.agreePolicy')
     return
@@ -831,6 +838,8 @@ const initPortalQrLogin = async () => {
   qrStateMessage.value = t('login.qr.generating')
   clearQrTimer()
   const currentSeq = ++portalQrInitSeq
+  qrPollingBusy = false
+  qrUuid.value = ''
 
   try {
     const rawPayload = await withTimeout(invoke('portal_qr_init_login', {
@@ -863,6 +872,7 @@ const initPortalQrLogin = async () => {
     updateQrCountdown()
     scheduleQrPoll()
   } catch (e) {
+    if (currentSeq !== portalQrInitSeq) return
     qrState.value = 'error'
     qrStateMessage.value = tr('login.qr.generateFailed', { err: friendlyLoginError(e) })
   }
@@ -995,7 +1005,7 @@ const pollChaoxingQrStatus = async () => {
       uuid: cxQrUuid.value,
       enc: cxQrEnc.value,
       forbidotherlogin: String(cxQrContext.value?.forbidotherlogin || '0'),
-      double_factor_login: String(cxQrContext.value?.double_factor_login || '0')
+      doubleFactorLogin: String(cxQrContext.value?.double_factor_login || '0')
     })
     pushDebugList(payload?.debug)
     const typeCode = String(payload?.type_code || '').trim()
@@ -1122,7 +1132,7 @@ const confirmChaoxingQrLogin = async () => {
         invoke('chaoxing_qr_confirm_login', {
           uuid: cxQrUuid.value,
           enc: cxQrEnc.value,
-          account_hint: chaoxingAccount.value || undefined
+          accountHint: chaoxingAccount.value || undefined
         }),
       { method: LOGIN_METHOD_CHAOXING_QR }
     )
@@ -1182,13 +1192,22 @@ watch(activeMode, (mode) => {
   emit('switchMode', mode)
 })
 
+let credentialsHydration = 0
+
 const hydrateRememberedCredentials = async (role = loginRole.value) => {
+  const hydration = ++credentialsHydration
+  const requests = []
   const savedUsername = readLoginFormAccount(role)
   const savedRemember = localStorage.getItem('hbu_remember')
   if (savedRemember !== 'false' && savedUsername) {
+    if (username.value !== savedUsername) password.value = ''
     username.value = savedUsername
-    password.value = await loadPortalRememberedPassword(savedUsername)
     rememberMe.value = true
+    const previousPassword = password.value
+    requests.push(loadPortalRememberedPassword(savedUsername).then((saved) => {
+      if (hydration === credentialsHydration && role === loginRole.value &&
+          username.value === savedUsername && password.value === previousPassword) password.value = saved
+    }))
   } else {
     // 该身份没有保存过账号：必须清空，否则会残留上一个身份的账号密码
     username.value = ''
@@ -1198,10 +1217,16 @@ const hydrateRememberedCredentials = async (role = loginRole.value) => {
   const savedCxRemember = localStorage.getItem(CHAOXING_REMEMBER_KEY)
   const savedCxAccount = localStorage.getItem(CHAOXING_ACCOUNT_KEY)
   if (savedCxRemember !== 'false' && savedCxAccount) {
+    if (chaoxingAccount.value !== savedCxAccount) chaoxingPassword.value = ''
     chaoxingAccount.value = savedCxAccount
-    chaoxingPassword.value = await loadChaoxingRememberedPassword(savedCxAccount)
     rememberMe.value = true
+    const previousPassword = chaoxingPassword.value
+    requests.push(loadChaoxingRememberedPassword(savedCxAccount).then((saved) => {
+      if (hydration === credentialsHydration && chaoxingAccount.value === savedCxAccount &&
+          chaoxingPassword.value === previousPassword) chaoxingPassword.value = saved
+    }))
   }
+  await Promise.all(requests)
 }
 
 onMounted(async () => {
@@ -1228,6 +1253,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  credentialsHydration += 1
   if (cooldownTimer !== null) window.clearTimeout(cooldownTimer)
   clearQrTimer()
   clearCxQrTimer()
