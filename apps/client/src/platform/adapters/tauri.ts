@@ -254,6 +254,7 @@ export const tauriBridge: PlatformBridge = {
       const mod = await import('tauri-plugin-keep-screen-on-api')
       if (typeof mod.keepScreenOn === 'function') {
         await mod.keepScreenOn(enable)
+        desktopKeepAliveActive = enable
         return true
       }
       return false
@@ -269,20 +270,14 @@ export const tauriBridge: PlatformBridge = {
   },
 
   async setAggressiveKeepAlive(enable: boolean): Promise<KeepAliveState> {
-    let ok = true
-    try {
-      ok = await this.keepScreenOn(!!enable)
-    } catch {
-      ok = false
-    }
-    desktopKeepAliveActive = !!enable && ok
+    const ok = await this.keepScreenOn(enable)
     return {
       supported: true,
       active: desktopKeepAliveActive,
       source: 'tauri',
-      reason: enable
-        ? (ok ? '桌面端已启用前台保活策略' : '桌面端启用保活失败')
-        : '桌面端已关闭前台保活策略'
+      reason: ok
+        ? (enable ? '桌面端已启用前台保活策略' : '桌面端已关闭前台保活策略')
+        : '桌面端屏幕常亮设置失败'
     }
   },
 

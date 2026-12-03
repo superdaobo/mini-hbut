@@ -743,8 +743,12 @@ const handleBackgroundToggle = async () => {
       return
     }
     const result = await disableBackgroundPowerLock()
-    backgroundLockEnabled.value = false
-    backgroundLockSource.value = result.source.join(' + ')
+    if (result.disabled) {
+      backgroundLockEnabled.value = false
+      backgroundLockSource.value = result.source.join(' + ')
+    } else {
+      await refreshRuntimeStates()
+    }
   }
 }
 
