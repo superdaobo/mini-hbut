@@ -125,8 +125,7 @@ def generate_icons(source_path: str):
     # 生成 ICO 文件 (Windows)
     print("\n📦 生成 Windows ICO...")
     ico_sizes = [16, 24, 32, 48, 64, 128, 256]
-    ico_images = [resize_image(img, s) for s in ico_sizes]
-    ico_images[0].save(
+    img.save(
         ICONS_DIR / "icon.ico",
         format='ICO',
         sizes=[(s, s) for s in ico_sizes]
@@ -160,21 +159,13 @@ def generate_icons(source_path: str):
     # 生成 iOS 图标
     print("\n📦 生成 iOS 图标...")
     for size in IOS_SIZES:
-        int_size = int(size)
-        icon = resize_image(img, int_size)
-        
-        # 1x
-        icon.save(IOS_ICONS_DIR / f"AppIcon-{int_size}x{int_size}@1x.png")
-        
-        # 2x
-        icon_2x = resize_image(img, int_size * 2)
-        icon_2x.save(IOS_ICONS_DIR / f"AppIcon-{int_size}x{int_size}@2x.png")
-        
-        # 3x
-        icon_3x = resize_image(img, int_size * 3)
-        icon_3x.save(IOS_ICONS_DIR / f"AppIcon-{int_size}x{int_size}@3x.png")
-        
-        print(f"  ✅ {int_size}x{int_size} (@1x, @2x, @3x)")
+        # iPad Pro 的 83.5pt 图标只有 @2x 槽位，文件名与 Xcode 一致。
+        scales = (2,) if size == 83.5 else (1, 2, 3)
+        for scale in scales:
+            pixels = int(size * scale)
+            name = f"AppIcon-{size:g}x{size:g}@{scale}x.png"
+            resize_image(img, pixels).save(IOS_ICONS_DIR / name)
+            print(f"  ✅ {name} ({pixels}px)")
     
     print("\n✅ 所有图标生成完成!")
     print(f"📁 输出目录: {ICONS_DIR}")
