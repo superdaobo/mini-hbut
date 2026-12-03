@@ -534,6 +534,7 @@ pub fn run() {
             transport::tauri::system::push_runtime_log,
             transport::tauri::system::get_runtime_diag,
             transport::tauri::system::open_external_url,
+            transport::tauri::system::open_android_battery_settings,
             modules::school_website_embed::school_website_embed_open,
             modules::school_website_embed::school_website_embed_resize,
             modules::school_website_embed::school_website_embed_close,

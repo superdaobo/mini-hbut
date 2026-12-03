@@ -296,6 +296,14 @@ export const tauriBridge: PlatformBridge = {
   },
 
   async openBatteryOptimizationSettings() {
+    if (isAndroidLikeUA()) {
+      try {
+        await invokeNative('open_android_battery_settings')
+        return true
+      } catch {
+        return false
+      }
+    }
     return tryOpenDesktopPowerSettings()
   },
 
