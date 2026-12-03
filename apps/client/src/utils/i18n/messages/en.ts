@@ -2476,6 +2476,7 @@ export const messages: Record<string, string> = {
   'venue.toast.reserveSuccess': 'Booked successfully',
   'venue.toast.selectSlotFirst': 'Select a slot first',
   'venue.toast.slotBooked': 'This slot is already booked',
+  'venue.toast.slotOverlap': 'This slot overlaps with your selection',
   'venue.toast.slotUnavailable': 'This slot is unavailable',
   'venue.user.fallbackName': 'Student',
   // —— Common actions (#790: notification domain) ——

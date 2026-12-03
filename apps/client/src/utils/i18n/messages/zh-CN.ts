@@ -2477,6 +2477,7 @@ export const messages: Record<string, string> = {
   'venue.toast.reserveSuccess': '预约成功',
   'venue.toast.selectSlotFirst': '请先选择时段',
   'venue.toast.slotBooked': '该时段已预约',
+  'venue.toast.slotOverlap': '该时段与已选时段重叠',
   'venue.toast.slotUnavailable': '该时段不可约',
   'venue.user.fallbackName': '同学',
   // —— 通用操作（#790：通知消息域）——
