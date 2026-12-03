@@ -9,10 +9,9 @@
  * 生产环境 destructive 操作必须按 AgentDock 风险确认流程单独确认。
  */
 import path from 'node:path'
-import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import pg from 'pg'
-import { runMigrations } from '../db/migrate.js'
+import { rollbackMigrations, runMigrations } from '../db/migrate.js'
 import { createPgExecutor } from '../db/types.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -25,27 +24,25 @@ async function main(): Promise<void> {
     console.error('[migrate] IDENTITY_DATABASE_URL 未配置，退出（fail closed）')
     process.exit(1)
   }
+  if (action !== 'up' && action !== 'rollback') {
+    console.error(`[migrate] 未知动作：${action}（支持 up / rollback）`)
+    process.exit(2)
+  }
 
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 5 })
   try {
-    const sql = createPgExecutor(pool)
+    if (action === 'rollback') {
+      console.warn('[migrate] ⚠️ 危险操作：完整回滚将删除身份业务表及数据')
+    }
+    const names = await createPgExecutor(pool).withTransaction(async (tx) => {
+      // 事务锁与 SQL 共用连接，防止 up 与 rollback 交错。
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext('mini-hbut-identity-migrations'))")
+      return action === 'up' ? runMigrations(tx, MIGRATIONS_DIR) : rollbackMigrations(tx, MIGRATIONS_DIR)
+    })
     if (action === 'up') {
-      const applied = await runMigrations(sql, MIGRATIONS_DIR)
-      if (applied.length === 0) {
-        console.log('[migrate] 无待应用 migration，数据库已是最新')
-      } else {
-        console.log(`[migrate] 已应用：${applied.join(', ')}`)
-      }
-    } else if (action === 'rollback') {
-      console.warn('[migrate] ⚠️ 危险操作：执行 rollback_0001.sql 将删除全部业务表')
-      const body = await readFile(path.join(MIGRATIONS_DIR, 'rollback_0001.sql'), 'utf8')
-      await sql.withTransaction(async (tx) => {
-        await tx.query(body)
-      })
-      console.log('[migrate] rollback 完成')
+      console.log(names.length ? `[migrate] 已应用：${names.join(', ')}` : '[migrate] 无待应用 migration，数据库已是最新')
     } else {
-      console.error(`[migrate] 未知动作：${action}（支持 up / rollback）`)
-      process.exit(2)
+      console.log(names.length ? `[migrate] 已回滚：${names.join(', ')}` : '[migrate] 无可回滚 migration')
     }
   } finally {
     await pool.end()
