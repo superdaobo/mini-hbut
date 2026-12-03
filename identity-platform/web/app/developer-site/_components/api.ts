@@ -1,23 +1,14 @@
 /**
  * 客户端 API 助手（同源 fetch 到 /api/v1/developer/*）。
- *  - 统一错误映射：401 → 跳登录；其余错误码 → 中文提示；
+ *  - 统一错误映射：错误码 → 中文提示；
  *  - 禁止 localStorage：登录态/令牌只存在于 HttpOnly cookie，本模块不落任何存储。
  * P4-4（mini-hbut#1219）：自建注册表退役 —— 写助手（createApp/updateApp/
  * deleteApp/addRedirectUri/removeRedirectUri/putScopes/submitApp/rotateSecret/
- * revokeApp）移除；只保留只读查询（fetchMe/fetchApps/fetchApp/fetchScopes）。
+ * revokeApp）移除；只保留只读查询。
  */
 'use client'
 
-import type {
-  DeveloperAppDetailDTO,
-  DeveloperAppSummaryDTO,
-  DeveloperDTO,
-} from '@/lib/developer/contract'
-
-export interface MeResult {
-  developer: DeveloperDTO
-  csrf_token: string
-}
+import type { DeveloperAppDetailDTO, DeveloperAppSummaryDTO } from '@/lib/developer/contract'
 
 /** 错误码 → 中文提示（与服务端 DeveloperApiErrorCode 对应） */
 export function errorMessage(code: string, fallback?: string): string {
@@ -72,19 +63,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ClientApiError(res.status, code, errorMessage(code, message))
   }
   return (await res.json()) as T
-}
-
-/** 当前开发者 + CSRF（页面挂载时调用；401 直接跳登录） */
-export async function fetchMe(): Promise<MeResult> {
-  try {
-    return await request<MeResult>('/api/v1/developer/me')
-  } catch (err) {
-    if (err instanceof ClientApiError && err.status === 401) {
-      window.location.href = '/login'
-      throw err
-    }
-    throw err
-  }
 }
 
 export async function fetchApps(): Promise<DeveloperAppSummaryDTO[]> {

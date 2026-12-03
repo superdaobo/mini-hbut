@@ -39,6 +39,30 @@ test('应用列表：展示名称/client_id/类型/状态', async ({ page }) => 
   await expect(page.getByText('已启用')).toBeVisible()
 })
 
+test('应用详情：资料服务不可用不阻塞详情，详情失败后可重试', async ({ page }) => {
+  await page.route('**/api/v1/developer/me', (route) => route.fulfill({
+    status: 503,
+    json: { error: 'internal' },
+  }))
+  let detailRecovered = false
+  await page.route('**/api/v1/developer/apps/app_e2e_existing', async (route) => {
+    if (!detailRecovered) {
+      await route.fulfill({ status: 503, json: { error: 'internal' } })
+      return
+    }
+    await route.fulfill({
+      json: { app: { ...mockBackend.apps[0], updated_at: new Date().toISOString() } },
+    })
+  })
+
+  await page.goto('http://developer.example.test:3100/apps/app_e2e_existing')
+  await expect(page.getByRole('alert').filter({ hasText: '服务暂时不可用，请稍后重试' })).toBeVisible()
+  detailRecovered = true
+  await page.getByRole('button', { name: '重试' }).click()
+  await expect(page.getByRole('heading', { name: '课程表助手' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '概览' })).toBeVisible()
+})
+
 test('创建草稿：填表提交后出现在列表（含敏感 scope 用途理由）', async ({ page }) => {
   await page.goto('http://developer.example.test:3100/apps/new')
   await expect(page.getByRole('heading', { name: '创建应用' })).toBeVisible()
