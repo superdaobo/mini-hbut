@@ -218,7 +218,8 @@ export const isNoiseMessage = (value) => {
 export const isAiUnauthorizedText = (value) => {
   const text = String(value || '').trim().toLowerCase()
   if (!text) return false
-  return text.includes('请求未授权') || text.includes('unauthorized') || text.includes('401')
+  return /^(?:http\s+401(?:\s+unauthorized)?|401\s*[:：-]?\s*unauthorized)[.!。]?$/.test(text) ||
+    /^(?:unauthorized|请求未授权)(?:[，,：:]\s*请重新登录)?[.!。]?$/.test(text)
 }
 
 export const stripCitationMarkers = (value) => {
