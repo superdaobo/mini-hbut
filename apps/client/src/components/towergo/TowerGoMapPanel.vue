@@ -90,6 +90,27 @@ const onClose = () => emit('close')
 </template>
 
 <style scoped>
+.tg-map-panel {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ui-surface, rgba(255, 255, 255, 0.88));
+}
+
+/* 地图节点位于子组件内。跟随面板的实际布局尺寸，不依赖百分比高度。 */
+.tg-map {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--ui-primary, #2563eb) 12%, transparent) 1px, transparent 1px),
+    linear-gradient(color-mix(in srgb, var(--ui-primary, #2563eb) 12%, transparent) 1px, transparent 1px),
+    color-mix(in srgb, var(--ui-surface, #fff) 72%, var(--ui-primary, #2563eb) 8%);
+  background-size: 42px 42px;
+}
+
 /* 定位 FAB：圆形，压在抽屉上方（bottom 由父组件按抽屉高度计算） */
 .tg-fab {
   position: absolute;

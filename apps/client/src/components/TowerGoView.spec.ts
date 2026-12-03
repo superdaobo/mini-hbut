@@ -87,4 +87,10 @@ describe('TowerGoView simplified contract', () => {
     expect(vue).toContain('max-height: 480px')
     expect(vue).toContain('overflow-y: auto')
   })
+
+  it('sizes the map inside its own scoped component', () => {
+    const panel = readVueContractSource('src/components/towergo/TowerGoMapPanel.vue')
+    expect(panel).toMatch(/\.tg-map-panel\s*\{[^}]*position:\s*relative;[^}]*flex:\s*1 1 auto;/)
+    expect(panel).toMatch(/\.tg-map\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/)
+  })
 })
