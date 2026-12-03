@@ -32,9 +32,13 @@ export function useChaoxingCheckin() {
   async function refresh(force = false) {
     loading.value = true
     try {
-      const result = await invokeNative<CheckinActivity[]>('chaoxing_checkin_list', {
+      const result = await invokeNative<CheckinActivity[] | { error?: string; message?: string }>('chaoxing_checkin_list', {
         forceRefresh: force
       })
+      if (!Array.isArray(result)) {
+        sessionConnected.value = false
+        throw new Error(result?.message || result?.error || '签到列表响应格式异常')
+      }
       activities.value = result
       sessionConnected.value = true
     } catch (err: unknown) {

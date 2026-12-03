@@ -421,7 +421,10 @@ const changePage = async (target) => {
   await executeSearch(target, true)
 }
 
+let detailRequest = 0
+
 const openDetail = async (book) => {
+  const request = ++detailRequest
   selectedBook.value = book
   selectedBookDetail.value = null
   detailError.value = ''
@@ -433,6 +436,7 @@ const openDetail = async (book) => {
       isbn: book?.isbn || '',
       record_id: book?.recordId ?? null
     })
+    if (request !== detailRequest) return
     const payload = res.data
     if (!payload?.success) {
       detailError.value = payload?.error || t('library.error.detailFailed')
@@ -440,13 +444,16 @@ const openDetail = async (book) => {
     }
     selectedBookDetail.value = normalizeDetailNode(payload)
   } catch (e) {
+    if (request !== detailRequest) return
     detailError.value = e?.response?.data?.error || e?.message || t('library.error.detailFailed')
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
 const closeDetail = () => {
+  detailRequest += 1
+  detailLoading.value = false
   selectedBook.value = null
   selectedBookDetail.value = null
   detailError.value = ''
