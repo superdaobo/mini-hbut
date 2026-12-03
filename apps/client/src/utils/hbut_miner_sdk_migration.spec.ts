@@ -275,7 +275,7 @@ describe('hbut_miner 迁移：接入形态与玩法零改动', () => {
     const source = read(MAIN)
     expect(source).toContain('score: state.score')
     expect(source).toContain('maxLevel: state.levelNumber || 1')
-    expect(source).toContain('moveCount: Number(state.shotCount || 0)')
+    expect(source).toContain('moveCount: state.shotCount')
     expect(source).toContain('durationMs: Math.max(0, Date.now() - run.startedAt)')
     expect(source).toContain('levelName: state.levelName || \'\'')
     expect(source).toContain('targetScore: state.targetScore || 0')

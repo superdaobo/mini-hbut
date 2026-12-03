@@ -424,6 +424,7 @@ export function createInitialMinerState(options = {}) {
     levelId: level.id,
     levelName: level.name,
     score: Number.isFinite(options.score) ? options.score : 0,
+    shotCount: options.shotCount ?? 0,
     targetScore: Number.isFinite(options.targetScore) ? options.targetScore : level.targetScore,
     timeLeftMs: Number.isFinite(options.timeLeftMs) ? options.timeLeftMs : level.timeLeftMs,
     items,
@@ -439,6 +440,7 @@ export function restartMinerGame() {
 export function fireHook(state) {
   const next = cloneState(state)
   if (next.status !== 'aiming' || next.hook.mode !== 'swinging') return next
+  next.shotCount = (next.shotCount ?? 0) + 1
   next.hook.mode = 'extending'
   next.hook.length = next.hook.baseLength
   return next
@@ -550,6 +552,7 @@ function advanceToNextLevel(state) {
 
   const nextLevelState = createInitialMinerState({
     levelIndex: nextLevelIndex,
+    shotCount: state.shotCount,
     log: [`进入第 ${nextLevelIndex + 1} 关：${LEVELS[nextLevelIndex].name}。`, ...state.log].slice(0, 5)
   })
 

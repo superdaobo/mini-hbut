@@ -24,6 +24,7 @@ export interface MinerLevel {
 
 export interface MinerGameState {
   score: number
+  shotCount: number
   targetScore: number
   timeLeftMs: number
   levelIndex: number
@@ -40,6 +41,7 @@ export type MinerGameOptions = Partial<{
   timeLeftMs: number
   levelIndex: number
   score: number
+  shotCount: number
   log: string[]
 }>
 

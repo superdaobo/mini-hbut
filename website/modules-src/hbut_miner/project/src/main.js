@@ -246,7 +246,7 @@ async function submitTerminalScore(endedReason) {
       score: state.score,
       maxLevel: state.levelNumber || 1,
       durationMs: Math.max(0, Date.now() - run.startedAt),
-      moveCount: Number(state.shotCount || 0),
+      moveCount: state.shotCount,
       endedReason,
       extra: {
         levelName: state.levelName || '',
