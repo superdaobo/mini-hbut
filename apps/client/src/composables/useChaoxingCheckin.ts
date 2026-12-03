@@ -57,7 +57,7 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_common', {
-        active_id: activeId
+        activeId
       })
     } finally {
       inflightIds.value.delete(activeId)
@@ -74,7 +74,7 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_location', {
-        active_id: activeId,
+        activeId,
         latitude: lat,
         longitude: lng,
         address: addr
@@ -91,9 +91,9 @@ export function useChaoxingCheckin() {
     name: string
   ): Promise<PhotoUploadResult> {
     return await invokeNative<PhotoUploadResult>('chaoxing_checkin_upload_photo', {
-      image_bytes: Array.from(bytes),
-      mime_type: mime,
-      file_name: name
+      imageBytes: Array.from(bytes),
+      mimeType: mime,
+      fileName: name
     })
   }
 
@@ -105,8 +105,8 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_photo', {
-        active_id: activeId,
-        object_id: objectId
+        activeId,
+        objectId
       })
     } finally {
       inflightIds.value.delete(activeId)
@@ -121,7 +121,7 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_qrcode', {
-        active_id: activeId,
+        activeId,
         enc
       })
     } finally {
@@ -137,7 +137,7 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_gesture', {
-        active_id: activeId,
+        activeId,
         pattern
       })
     } finally {
@@ -162,8 +162,8 @@ export function useChaoxingCheckin() {
   /** 解码二维码图片 */
   async function decodeQrImage(bytes: Uint8Array, mime: string): Promise<QrDecodeResponse> {
     return await invokeNative<QrDecodeResponse>('chaoxing_checkin_decode_qr_image', {
-      image_bytes: Array.from(bytes),
-      mime_type: mime
+      imageBytes: Array.from(bytes),
+      mimeType: mime
     })
   }
 
