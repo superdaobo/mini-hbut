@@ -35,10 +35,11 @@ impl AcademicReadService {
             .user_info
             .as_ref()
             .map(|user| user.student_id.clone());
-        let semester_key = semester.clone().unwrap_or_else(|| "current".to_string());
+        let semester = semester.as_deref().map(str::trim).filter(|value| !value.is_empty());
+        let semester_key = semester.unwrap_or("current");
         let cache_key = uid.as_ref().map(|value| format!("{value}:{semester_key}"));
 
-        match client.fetch_exams(semester.as_deref()).await {
+        match client.fetch_exams(semester).await {
             Ok(exams) => {
                 let sync_time = Local::now().to_rfc3339();
                 let payload = json!({
@@ -63,6 +64,16 @@ impl AcademicReadService {
                         db::get_cache(self.context.db_path(), "exams_cache", key)
                     {
                         return Ok(attach_sync_time(cached, &sync_time, true));
+                    }
+                }
+                // 旧版后台将空学期缓存到「学号:」，首次升级仍可读到这份快照。
+                if semester.is_none() {
+                    if let Some(uid) = uid.as_ref() {
+                        if let Ok(Some((cached, sync_time))) =
+                            db::get_cache(self.context.db_path(), "exams_cache", &format!("{uid}:"))
+                        {
+                            return Ok(attach_sync_time(cached, &sync_time, true));
+                        }
                     }
                 }
                 Err(ApplicationError::network(error.to_string()))
