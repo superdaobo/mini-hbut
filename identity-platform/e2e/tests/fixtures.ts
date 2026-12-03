@@ -3,7 +3,7 @@
  *
  * mock 模式用 page.route 拦截 Web BFF API，内存 Map 模拟 Core 的：
  *  - AuthRequest 状态机：CREATED → WAITING_APP → APPROVED/DENIED/EXPIRED；
- *  - Developer 应用列表/创建；
+ *  - Developer 应用列表/详情；
  *  - Admin 审核队列/批准/暂停。
  *
  * 设计要点：
@@ -286,18 +286,11 @@ export function installMockRoutes(page: Page, opts: MockOptions = {}) {
       return
     }
     if (method === 'POST' && url.pathname.endsWith('/apps')) {
-      const payload = route.request().postDataJSON() as Record<string, unknown>
-      const app = {
-        id: `app_e2e_${mockBackend.apps.length + 1}`,
-        client_id: `cli_e2e_${Date.now().toString(36)}`,
-        name: payload.name ?? '未命名应用',
-        client_type: payload.client_type ?? 'web_confidential',
-        status: 'draft',
-        scopes: payload.scopes ?? ['openid'],
-        created_at: new Date().toISOString(),
-      }
-      mockBackend.apps.unshift(app)
-      await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(app) })
+      await route.fulfill({
+        status: 410,
+        headers: { 'Cache-Control': 'no-store' },
+        json: { error: 'registry_retired', message: '应用接入改由清单仓库 + PR 审核（见 manifest/README.md）' },
+      })
       return
     }
     await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not_found' }) })
