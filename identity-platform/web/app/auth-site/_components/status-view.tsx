@@ -9,8 +9,9 @@ export const PHASE_TEXT: Record<HandoffPhase, string> = {
   LOADING: '正在加载授权信息…',
   WAITING_APP: '请在 Mini-HBUT 中确认此次登录',
   APP_OPENED: '已在 Mini-HBUT 中打开，请在 App 中确认此次登录',
-  APPROVED: '授权已完成，正在返回…',
+  APPROVED: '授权已完成，正在确认返回地址…',
   REDIRECTING: '授权已完成，正在返回原应用…',
+  COMPLETED: '此次授权已处理，请手动返回原应用。',
   DENIED: '你已在 Mini-HBUT 中拒绝此次授权',
   EXPIRED: '此次登录请求已过期，请回到原应用重新发起',
   INVALID: '授权链接无效或已失效，请回到原应用重新发起登录',
@@ -30,18 +31,21 @@ export interface StatusViewProps {
 }
 
 export function StatusView({ phase, lastError, onRetry }: StatusViewProps) {
-  const text =
-    phase === 'INVALID' && lastError === 'missing_handoff'
-      ? MISSING_HANDOFF_TEXT
-      : PHASE_TEXT[phase]
+  let text = PHASE_TEXT[phase]
+  if (phase === 'INVALID' && lastError === 'missing_handoff') {
+    text = MISSING_HANDOFF_TEXT
+  } else if (phase === 'APPROVED' && lastError === 'resume') {
+    text = '暂时无法返回原应用，请重试。'
+  }
   const tone =
     phase === 'DENIED' ||
     phase === 'EXPIRED' ||
     phase === 'INVALID' ||
     phase === 'CLIENT_UNAVAILABLE' ||
-    phase === 'NETWORK_ERROR'
+    phase === 'NETWORK_ERROR' ||
+    lastError === 'resume'
       ? 'error'
-      : phase === 'APPROVED' || phase === 'REDIRECTING'
+      : phase === 'APPROVED' || phase === 'REDIRECTING' || phase === 'COMPLETED'
         ? 'ok'
         : 'info'
   const Icon =
