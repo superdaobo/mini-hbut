@@ -3,6 +3,7 @@ import { ref, onMounted, computed, watch } from 'vue'
 import { formatRelativeTime } from '../utils/time.js'
 import { invokeNative as invoke } from '../platform/native'
 import { useI18n, tf } from '../utils/app_i18n'
+import { formatLocalDate as formatCampusDate } from '../utils/widget_snapshot'
 import { TPageHeader, TEmptyState } from './templates'
 
 const props = defineProps({
@@ -204,21 +205,26 @@ watch(currentMonthTransactions, (list) => {
   }
 })
 
+const campusTransactionRange = (now = new Date()) => {
+  const endDate = formatCampusDate(now)
+  const [year, month, day] = endDate.split('-').map(Number)
+  const previousYear = year - 1
+  const lastDay = new Date(Date.UTC(previousYear, month, 0)).getUTCDate()
+  return {
+    startDate: `${previousYear}-${String(month).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`,
+    endDate
+  }
+}
+
 const initLoad = async () => {
   loading.value = true
   errorMsg.value = ''
   
   try {
-    // Auto-calculate range for last 12 months
-    const end = new Date()
-    const start = new Date()
-    start.setMonth(start.getMonth() - 12)
-    
     // Request large page size to trigger backend full caching
     // 1000 items should cover most student's yearly transactions
     const res = await invoke('fetch_transaction_history', {
-      startDate: start.toISOString().split('T')[0],
-      endDate: end.toISOString().split('T')[0],
+      ...campusTransactionRange(),
       pageNo: 1,
       pageSize: 1000 
     })
@@ -407,12 +413,8 @@ const loadBalance = async () => {
   balanceLoading.value = true
   balanceError.value = ''
   try {
-    const end = new Date()
-    const start = new Date()
-    start.setMonth(start.getMonth() - 12)
     const res = await invoke('fetch_balance_trade_list', {
-      startDate: start.toISOString().split('T')[0],
-      endDate: end.toISOString().split('T')[0],
+      ...campusTransactionRange(),
       pageNo: 1,
       pageSize: 1000,
       // 类型编码（11 消费 / 12 充值 / 13 补助）；空 = 后端默认 11,12,13
