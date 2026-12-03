@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import { fetchWithCache } from '../utils/api.js'
 import { formatRelativeTime } from '../utils/time.js'
@@ -204,11 +204,24 @@ const setExportSuccess = (message, { path = '', hint = '' } = {}) => {
   exportSuccessHint.value = String(hint || '').trim()
 }
 
-const ensureModuleSelected = () => {
-  if (selectedModules.value.length === 0) {
-    selectedModules.value = [...defaultSelected]
-  }
-}
+// 预览属于当前账号和导出条件。条件变化时立即撤销旧预览和进行中的取数结果。
+let exportRevision = 0
+watch(
+  () => [
+    props.studentId,
+    [...selectedModules.value],
+    effectiveSemesters.value,
+    rankingIncludeAll.value,
+    [...selectedTransactionMonths.value]
+  ],
+  () => {
+    exportRevision += 1
+    exportPayload.value = null
+    lastSyncTime.value = ''
+    clearExportSuccess()
+  },
+  { flush: 'sync' }
+)
 
 const safeText = (value) => {
   if (value === null || value === undefined || value === '') return '-'
@@ -222,7 +235,6 @@ const toggleModule = (moduleId) => {
   } else {
     selectedModules.value.push(moduleId)
   }
-  ensureModuleSelected()
 }
 
 const toggleSemester = (semester) => {
@@ -736,6 +748,9 @@ const fetchByModule = async (moduleId, semesterList) => {
 }
 
 const collectExportData = async () => {
+  if (preparing.value || exporting.value || !selectedModules.value.length) return
+  const revision = exportRevision
+  const moduleIds = [...selectedModules.value]
   exportError.value = ''
   clearExportSuccess()
   preparing.value = true
@@ -750,9 +765,10 @@ const collectExportData = async () => {
     }
 
     let newestSync = ''
-    for (const moduleId of selectedModules.value) {
+    for (const moduleId of moduleIds) {
+      if (revision !== exportRevision) return
       try {
-        const data = await fetchByModule(moduleId, effectiveSemesters.value)
+        const data = await fetchByModule(moduleId, payload.semesters)
         payload.modules[moduleId] = { success: true, data }
         const syncTime = data?.syncTime || ''
         if (syncTime && syncTime > newestSync) newestSync = syncTime
@@ -764,6 +780,7 @@ const collectExportData = async () => {
       }
     }
 
+    if (revision !== exportRevision) return
     exportPayload.value = payload
     lastSyncTime.value = newestSync
     setExportSuccess(t('export.result.prepared'))
@@ -823,6 +840,7 @@ const saveByCapacitor = async (fileName, blob) => {
 }
 
 const exportJson = async () => {
+  if (exporting.value || preparing.value) return
   if (!exportPayload.value) {
     await collectExportData()
   }
@@ -897,15 +915,19 @@ const renderWideCanvas = async () => {
 }
 
 const exportImage = async () => {
+  if (exporting.value || preparing.value) return
   if (!exportPayload.value) {
     await collectExportData()
   }
   if (!exportPayload.value) return
 
+  const revision = exportRevision
   exporting.value = true
   exportError.value = ''
   clearExportSuccess()
   try {
+    await nextTick()
+    if (revision !== exportRevision) return
     const canvas = await renderWideCanvas()
     const blob = await new Promise((resolve, reject) => {
       canvas.toBlob((value) => {
@@ -913,10 +935,12 @@ const exportImage = async () => {
         else reject(new Error(t('export.error.imageFailed')))
       }, 'image/png', 0.98)
     })
+    if (revision !== exportRevision) return
     const fileName = `Mini-HBUT_Export_${new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)}.png`
 
     if (isNative) {
       const dataUrl = await blobToDataUrl(blob)
+      if (revision !== exportRevision) return
       const base64 = dataUrl.split(',')[1] || ''
       const saved = await saveByTauri(fileName, 'image/png', base64, true)
       setExportSuccess(t('export.result.imageSaved'), {
@@ -1000,7 +1024,7 @@ onMounted(async () => {
         >
           <input
             type="checkbox"
-            :disabled="!requiresSemester"
+            :disabled="!requiresSemester || exporting"
             :checked="semesterChecked(sem)"
             @change="toggleSemester(sem)"
           />
@@ -1012,7 +1036,7 @@ onMounted(async () => {
     <section v-if="selectedModules.includes('ranking')" class="config-card">
       <h3>{{ t('export.ranking.title') }}</h3>
       <label class="inline-switch">
-        <input v-model="rankingIncludeAll" type="checkbox" />
+        <input v-model="rankingIncludeAll" type="checkbox" :disabled="exporting" />
         <span>{{ t('export.ranking.includeAll') }}</span>
       </label>
     </section>
@@ -1032,6 +1056,7 @@ onMounted(async () => {
           <input
             type="checkbox"
             :checked="monthChecked(item.value)"
+            :disabled="exporting"
             @change="toggleTransactionMonth(item.value)"
           />
           <span>{{ item.label }}</span>
@@ -1051,6 +1076,7 @@ onMounted(async () => {
           <input
             type="checkbox"
             :checked="selectedModules.includes(mod.id)"
+            :disabled="exporting"
             @change="toggleModule(mod.id)"
           />
           <span class="export-module-icon">{{ mod.icon }}</span>
@@ -1061,15 +1087,15 @@ onMounted(async () => {
     </section>
 
     <section class="actions-card">
-      <button class="export-btn outline" :disabled="preparing || exporting" @click="exportJson">
+      <button class="export-btn outline" :disabled="preparing || exporting || !selectedModules.length" @click="exportJson">
         <span class="material-symbols-outlined">data_object</span>
         {{ exporting ? t('export.action.processing') : t('export.action.json') }}
       </button>
-      <button class="export-btn primary" :disabled="preparing || exporting" @click="exportImage">
+      <button class="export-btn primary" :disabled="preparing || exporting || !selectedModules.length" @click="exportImage">
         <span class="material-symbols-outlined">image</span>
         {{ exporting ? t('export.action.processing') : t('export.action.image') }}
       </button>
-      <button class="export-btn outline" :disabled="preparing || exporting" @click="collectExportData">
+      <button class="export-btn outline" :disabled="preparing || exporting || !selectedModules.length" @click="collectExportData">
         {{ preparing ? t('export.action.preparing') : t('export.action.preview') }}
       </button>
     </section>
