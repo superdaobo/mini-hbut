@@ -42,4 +42,18 @@ describe('PR fast gate', () => {
     // 禁止 continue-on-error 把真实失败伪装成成功（#598 非目标）
     expect(workflow).not.toContain('continue-on-error')
   })
+
+  it.each([
+    'changes', 'test-frontend', 'test-rust', 'test-rust-windows',
+    'test-rust-macos', 'test-identity', 'secret-guard'
+  ])('checks the result of %s, including when it fails', (job) => {
+    const gate = workflow.slice(workflow.indexOf('\n  pr-gate:'))
+    const dependencies = gate.match(/needs: \[([^\]]+)\]/)?.[1].split(', ')
+    const envResults = [...gate.matchAll(/(\w+): \$\{\{ needs\.([\w-]+)\.result \}\}/g)]
+    const checkedVariables = gate.match(/for gate in (.+); do/)?.[1] ?? ''
+    expect(dependencies).toContain(job)
+    expect(envResults.find(([, variable, dependency]) => (
+      dependency === job && checkedVariables.includes(`"$${variable}"`)
+    ))).toBeDefined()
+  })
 })

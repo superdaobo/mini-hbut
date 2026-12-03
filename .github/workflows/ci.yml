@@ -350,7 +350,7 @@ jobs:
   # 与 branch protection 的 required context 大小写不匹配导致永久 BLOCKED）
   pr-gate:
     name: PR Gate
-    needs: [changes, test-frontend, test-rust, test-rust-windows, test-rust-macos, secret-guard]
+    needs: [changes, test-frontend, test-rust, test-rust-windows, test-rust-macos, test-identity, secret-guard]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -361,9 +361,10 @@ jobs:
           RUST: ${{ needs.test-rust.result }}
           RUST_WINDOWS: ${{ needs.test-rust-windows.result }}
           RUST_MACOS: ${{ needs.test-rust-macos.result }}
+          IDENTITY: ${{ needs.test-identity.result }}
           SECRET_GUARD: ${{ needs.secret-guard.result }}
         run: |
-          for gate in "$CHANGES" "$FRONTEND" "$RUST" "$RUST_WINDOWS" "$RUST_MACOS" "$SECRET_GUARD"; do
+          for gate in "$CHANGES" "$FRONTEND" "$RUST" "$RUST_WINDOWS" "$RUST_MACOS" "$IDENTITY" "$SECRET_GUARD"; do
             case "$gate" in
               success|skipped) ;;
               *)
