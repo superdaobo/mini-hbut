@@ -65,7 +65,7 @@ const mapPluginStateToContract = (state: Record<string, unknown>): BackgroundChe
       : 'ios-bgapprefresh'
     : 'desktop-foreground'
   const enabled = state.enabled === true
-  const lastRunAt = state.lastRunAt ? String(state.lastRunAt) : null
+  const lastRunAt = typeof state.lastRunAt === 'string' ? state.lastRunAt : null
   const lastRunOk = state.lastRunOk === true
   const error = state.error ? String(state.error) : undefined
   return {
@@ -74,10 +74,10 @@ const mapPluginStateToContract = (state: Record<string, unknown>): BackgroundChe
     scheduler: {
       kind,
       // 插件已配置且启用 -> ready；未启用 -> disabled（真实值，不伪造）
-      status: enabled ? 'ready' : 'disabled'
+      status: isMobile ? (enabled ? 'ready' : 'disabled') : 'unavailable'
     },
     auth: {
-      status: error ? 'expired' : lastRunAt ? 'ready' : 'unknown'
+      status: lastRunOk ? 'ready' : 'unknown'
     },
     lastAttemptAt: lastRunAt,
     lastSuccessAt: lastRunOk ? lastRunAt : null,
@@ -317,7 +317,7 @@ export const tauriBridge: PlatformBridge = {
     // #615：优先读插件真实状态（bg_get_state），插件未接入时回退静态映射。
     try {
       const state = await invokeNative<Record<string, unknown>>('plugin:hbut-background|bg_get_state')
-      if (state && typeof state === 'object' && !state.error) {
+      if (state && typeof state === 'object' && typeof state.enabled === 'boolean') {
         return mapPluginStateToContract(state)
       }
     } catch {
@@ -347,29 +347,14 @@ export const tauriBridge: PlatformBridge = {
           }
         }
       )
-      if (result && typeof result === 'object' && (result as Record<string, unknown>).error) {
-        const state = buildBackgroundCheckState()
-        return {
-          ...state,
-          enabled: !!config?.enabled,
-          lastError: String((result as Record<string, unknown>).error),
-          reason: '后台配置同步失败（native 端错误）'
-        }
-      }
-      return {
-        ...buildBackgroundCheckState(),
-        enabled: !!config?.enabled,
-        lastAttemptAt: null,
-        lastSuccessAt: null,
-        lastResult: 'unknown',
-        reason: `后台检查配置已同步（业务：${business.join(',') || '无'}）`
-      }
+      if (result?.error) throw new Error(result.error)
+      return this.getBackgroundCheckState()
     } catch (error) {
-      // 插件未注册/未接入：返回真实状态并说明配置暂未生效（#611 语义）。
-      const state = buildBackgroundCheckState()
+      const state = await this.getBackgroundCheckState()
       return {
         ...state,
-        reason: `${state.reason}；配置变更暂未生效（后台插件未接入）`
+        lastError: error instanceof Error ? error.message : String(error),
+        reason: `${state.reason}；配置变更未确认`
       }
     }
   },
