@@ -97,7 +97,10 @@ export const buildSyncPayload = async (
   const settingsSnapshot = buildSettingsSnapshot()
   const courses = includeCustomCourses ? await fetchAllCustomCourses(sid) : undefined
   const personalEvents = includePersonalEvents ? await fetchAllPersonalEvents(sid) : []
-  const academic = includeAcademic ? (pruneValue(buildAcademicSnapshot(sid, options?.latestGrades)) || {}) : undefined
+  const academicSnapshot = includeAcademic ? buildAcademicSnapshot(sid, options?.latestGrades) : undefined
+  const academic = (pruneValue(academicSnapshot) || {}) as Record<string, unknown>
+  // 已成功读取的空考试列表是快照，不同于未缓存该学期。
+  if (academicSnapshot?.exams) academic.exams = academicSnapshot.exams
   const deviceId = ensureDeviceId()
   const payload: Record<string, unknown> = {
     v: SYNC_SCHEMA_VERSION,

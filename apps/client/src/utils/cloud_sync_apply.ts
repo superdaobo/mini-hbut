@@ -9,6 +9,7 @@ import {
   extractRankingObject,
   makeGradeFingerprint,
   mergeCustomCourseSemesters,
+  normalizeExamItem,
   normalizePersonalInfoPayload,
   normalizeSchedulePayload,
   replaceAuthoritativeGradeCaches
@@ -182,6 +183,7 @@ const STUDENT_ACADEMIC_KEYS = [
   'ranking',
   'ranking_all',
   'ranking_by_semester',
+  'exams',
   'personal_info',
   'profile'
 ]
@@ -195,6 +197,31 @@ const omitStudentAcademicKeys = (
     delete copy[key]
   }
   return copy
+}
+
+const restoreExamCaches = (sid: string, exams: unknown): void => {
+  const snapshot = asRecord(exams)
+  const bySemester = asRecord(snapshot.by_semester)
+  const lists = new Map<string, unknown[]>()
+  for (const [key, list] of Object.entries(bySemester)) {
+    const semester = key === 'current' ? key : normalizeSemesterFromText(key)
+    if (semester && Array.isArray(list)) lists.set(semester, list)
+  }
+  // 旧备份只有平铺列表，按条目自带学期分组；平铺空数组不能证明哪个学期为空。
+  if (Object.keys(bySemester).length === 0) {
+    const legacyList = Array.isArray(exams) ? exams : snapshot.all
+    for (const item of toArrayOfObjects(legacyList)) {
+      const semester = normalizeSemesterFromText(item.semester || item.xnxq) || 'current'
+      const list = lists.get(semester) || []
+      list.push(item)
+      lists.set(semester, list)
+    }
+  }
+  for (const [semester, list] of lists) {
+    const normalized = list.map((exam) => normalizeExamItem(exam, semester))
+    if (normalized.some((exam) => exam === null)) continue
+    setCachedData(`exams:${sid}:${semester}`, { success: true, data: normalized, offline: true })
+  }
 }
 
 export const applyAcademicFromCloud = (
@@ -221,6 +248,7 @@ export const applyAcademicFromCloud = (
   const data = isTeacherRoleValue(readLoginRole())
     ? omitStudentAcademicKeys(rawData)
     : rawData
+  restoreExamCaches(sid, data.exams)
 
   let gradesCached = false
   let rankingCached = false
