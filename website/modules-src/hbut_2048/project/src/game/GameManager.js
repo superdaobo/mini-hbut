@@ -31,6 +31,7 @@ export class GameManager {
 
   // 继续游戏（达到 2048 后）
   keepPlaying() {
+    if (!this.won || this.over || this.keepPlayingMode) return
     this.keepPlayingMode = true
     this.actuator.continueGame()
   }
