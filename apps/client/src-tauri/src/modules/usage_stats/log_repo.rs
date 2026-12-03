@@ -232,7 +232,7 @@ pub fn get_personal_summary(conn: &Connection, student_id: &str) -> Result<Usage
         .query_row(
             "SELECT
                 COALESCE(SUM(open_count), 0),
-                COALESCE(SUM(duration_ms_total), 0),
+                COALESCE(SUM(CASE WHEN target_kind = 'app' THEN duration_ms_total ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN target_kind = 'module' THEN open_count ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN target_kind = 'view' THEN open_count ELSE 0 END), 0)
              FROM app_usage_daily_rollup
@@ -286,7 +286,7 @@ pub fn get_personal_summary(conn: &Connection, student_id: &str) -> Result<Usage
     let mut trend_stmt = conn.prepare(
         "SELECT stat_date,
                 COALESCE(SUM(open_count), 0),
-                COALESCE(SUM(duration_ms_total), 0)
+                COALESCE(SUM(CASE WHEN target_kind = 'app' THEN duration_ms_total ELSE 0 END), 0)
          FROM app_usage_daily_rollup
          WHERE student_id = ?1
            AND stat_date >= date('now', '-6 day')
