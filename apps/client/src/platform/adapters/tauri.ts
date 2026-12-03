@@ -4,28 +4,32 @@ import type {
   BackgroundCheckResult,
   BackgroundCheckState,
   BackgroundDetectedEvent,
+  BackgroundSchedulerKind,
   KeepAliveState,
   NotificationPermissionState,
   NotifyPayload,
   PlatformBridge
 } from '../types'
+import { isAndroidLike, isIOSLike } from '../runtime'
 
 let desktopKeepAliveActive = false
 
 // ---- 后台检查能力：真实平台状态映射（#609）----
 
-const isAndroidLikeUA = () => /android/i.test(String(globalThis?.navigator?.userAgent || ''))
-
-const isIOSLikeUA = () => /(iphone|ipad|ipod)/i.test(String(globalThis?.navigator?.userAgent || ''))
-
-const isMobileLikeUA = () => isAndroidLikeUA() || isIOSLikeUA()
+const backgroundSchedulerKind = (platform?: unknown): BackgroundSchedulerKind => {
+  if (platform === 'android') return 'android-workmanager'
+  if (platform === 'ios') return 'ios-bgapprefresh'
+  if (platform === 'desktop' || platform === 'web') return 'desktop-foreground'
+  if (isAndroidLike()) return 'android-workmanager'
+  return isIOSLike() ? 'ios-bgapprefresh' : 'desktop-foreground'
+}
 
 const buildBackgroundCheckState = (): BackgroundCheckState => {
   const now = new Date().toISOString()
   // 移动端（Android/iOS）：系统具备真实后台调度能力，但 #611/#612/#613 插件接入前
   // 调度器不可用，明确返回 unavailable，绝不伪造 ready。
-  if (isMobileLikeUA()) {
-    const kind = isAndroidLikeUA() ? 'android-workmanager' : 'ios-bgapprefresh'
+  const kind = backgroundSchedulerKind()
+  if (kind !== 'desktop-foreground') {
     return {
       supported: true,
       enabled: false,
@@ -58,12 +62,8 @@ const buildBackgroundCheckState = (): BackgroundCheckState => {
  */
 const mapPluginStateToContract = (state: Record<string, unknown>): BackgroundCheckState => {
   const now = new Date().toISOString()
-  const isMobile = isMobileLikeUA()
-  const kind = isMobile
-    ? isAndroidLikeUA()
-      ? 'android-workmanager'
-      : 'ios-bgapprefresh'
-    : 'desktop-foreground'
+  const kind = backgroundSchedulerKind(state.platform)
+  const isMobile = kind !== 'desktop-foreground'
   const enabled = state.enabled === true
   const lastRunAt = typeof state.lastRunAt === 'string' ? state.lastRunAt : null
   const lastRunOk = state.lastRunOk === true
@@ -296,7 +296,7 @@ export const tauriBridge: PlatformBridge = {
   },
 
   async openBatteryOptimizationSettings() {
-    if (isAndroidLikeUA()) {
+    if (isAndroidLike()) {
       try {
         await invokeNative('open_android_battery_settings')
         return true
