@@ -210,10 +210,9 @@ describe('hbut_parking 接入形态守卫（main.js 已替换 3 处调用）', (
   it('「只有通关（won）才提交」保持：唯一 finish 调用点由 status === won 守卫', () => {
     const source = read(MAIN)
     // 唯一触发点：maybeSubmitTerminal 内 won 判定（失败/进行中一律不提交）
-    expect(source).toContain("if (state.status === 'won' && state.status !== lastTerminalStatus)")
-    expect(source).toContain("void submitTerminalScore('won')")
-    expect(source).not.toContain("submitTerminalScore('lost')")
-    expect(source.match(/run\.finish\(/g)).toHaveLength(1)
+    expect(source).toContain("if (state.status !== 'won' || terminalResult) return")
+    expect(source).toContain('void submitTerminalScore(terminalResult)')
+    expect(source.match(/\.finish\(/g)).toHaveLength(1)
     // 状态机层：挪车只有 playing / won，不存在 lost 分支
     const gameSource = read(GAME)
     expect(gameSource).toContain("status: 'playing'")
