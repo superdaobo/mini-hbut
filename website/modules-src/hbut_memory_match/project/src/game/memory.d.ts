@@ -40,12 +40,14 @@ export interface MemoryGameState {
   timeLeftMs: number
   previewLeftMs: number
   moves: number
+  totalMoves: number
   matchedPairs: number
   startedAt: number
   elapsedMs: number
   score: number
   combo: number
   mistakes: number
+  totalMistakes: number
   pairs: MemoryPair[]
   allPairs: MemoryPair[]
   cards: MemoryCard[]
@@ -66,11 +68,13 @@ export type MemoryGameOptions = Partial<{
   seed: number
   shuffle: boolean
   moves: number
+  totalMoves: number
   startedAt: number
   elapsedMs: number
   score: number
   combo: number
   mistakes: number
+  totalMistakes: number
   log: string[]
 }>
 

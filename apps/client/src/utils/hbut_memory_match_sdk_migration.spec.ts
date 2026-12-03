@@ -269,13 +269,13 @@ describe('hbut_memory_match 迁移：接入形态与玩法零改动', () => {
     expect(read(ADAPTER)).toContain("gameId: 'hbut_memory_match'")
   })
 
-  it('提交数值语义逐字保留：maxLevel=levelNumber、moveCount=moves、extra{mistakes,levelIndex,combo}', () => {
+  it('提交整局配对次数和错配次数，以及终局关卡和连击', () => {
     const source = read(MAIN)
     expect(source).toContain('score: state.score')
     expect(source).toContain('maxLevel: state.levelNumber || 1')
-    expect(source).toContain('moveCount: Number(state.moves || 0)')
+    expect(source).toContain('moveCount: state.totalMoves')
     expect(source).toContain('durationMs: Math.max(0, Date.now() - run.startedAt)')
-    expect(source).toContain('mistakes: state.mistakes || 0')
+    expect(source).toContain('mistakes: state.totalMistakes')
     expect(source).toContain('levelIndex: state.levelIndex || 0')
     expect(source).toContain('combo: state.combo || 0')
   })

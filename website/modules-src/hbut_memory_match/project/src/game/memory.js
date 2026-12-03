@@ -133,6 +133,8 @@ export function createInitialMemoryState(options = {}) {
   const seed = finiteOr(options.seed, levelIndex + 1)
   const shouldShuffle = options.shuffle !== false
   const cards = shouldShuffle ? shuffleCards(builtCards, seed) : builtCards
+  const moves = finiteOr(options.moves, 0)
+  const mistakes = Math.max(0, finiteOr(options.mistakes, 0))
 
   return {
     status,
@@ -144,13 +146,15 @@ export function createInitialMemoryState(options = {}) {
     timeLimitMs: timeLeftMs,
     timeLeftMs,
     previewLeftMs,
-    moves: finiteOr(options.moves, 0),
+    moves,
+    totalMoves: finiteOr(options.totalMoves, moves),
     matchedPairs: 0,
     startedAt: Number.isFinite(options.startedAt) ? options.startedAt : 0,
     elapsedMs: Number.isFinite(options.elapsedMs) ? options.elapsedMs : 0,
     score: Math.max(0, finiteOr(options.score, 0)),
     combo: Math.max(0, finiteOr(options.combo, 0)),
-    mistakes: Math.max(0, finiteOr(options.mistakes, 0)),
+    mistakes,
+    totalMistakes: finiteOr(options.totalMistakes, mistakes),
     pairs,
     allPairs: pairSource.map(clonePair),
     cards,
@@ -210,6 +214,8 @@ function enterNextLevel(state) {
     pairs: state.allPairs,
     levelIndex: nextLevelIndex,
     score: state.score,
+    totalMoves: state.totalMoves,
+    totalMistakes: state.totalMistakes,
     seed: state.seed + 101,
     shuffle: state.shuffle
   })
@@ -224,6 +230,7 @@ function resolveSelection(state) {
   if (!first || !second) return
 
   state.moves += 1
+  state.totalMoves += 1
   if (first.pairId === second.pairId) {
     first.matched = true
     second.matched = true
@@ -237,6 +244,7 @@ function resolveSelection(state) {
   } else {
     state.pendingMismatch = [first.id, second.id]
     state.mistakes += 1
+    state.totalMistakes += 1
     state.combo = 0
     state.score = Math.max(0, state.score - MEMORY_LEVELS[state.levelIndex].mismatchPenalty)
     addLog(state, `错配 ${state.mistakes} 次：${first.label} 和 ${second.label}`)
@@ -248,7 +256,7 @@ function resolveSelection(state) {
     }
     state.status = 'won'
     state.score += Math.ceil(state.timeLeftMs / 1000) * 12
-    addLog(state, `全部通关，共 ${state.moves} 步，剩余时间已折算奖励。`)
+    addLog(state, `全部通关，共 ${state.totalMoves} 步，剩余时间已折算奖励。`)
   }
 
   return state

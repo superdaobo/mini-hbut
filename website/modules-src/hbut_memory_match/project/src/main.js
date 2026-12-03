@@ -202,10 +202,10 @@ async function submitTerminalScore(endedReason) {
       score: state.score,
       maxLevel: state.levelNumber || 1,
       durationMs: Math.max(0, Date.now() - run.startedAt),
-      moveCount: Number(state.moves || 0),
+      moveCount: state.totalMoves,
       endedReason,
       extra: {
-        mistakes: state.mistakes || 0,
+        mistakes: state.totalMistakes,
         levelIndex: state.levelIndex || 0,
         combo: state.combo || 0
       }
