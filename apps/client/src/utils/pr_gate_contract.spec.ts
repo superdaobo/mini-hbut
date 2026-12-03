@@ -26,6 +26,27 @@ describe('PR fast gate', () => {
     expect(workflow).toContain("rust: ${{ github.event_name == 'pull_request' && steps.filter.outputs.rust || 'true' }}")
   })
 
+  it('matches standalone changes to the client build or test inputs', () => {
+    const filter = workflow.match(/\n +frontend:\n([\s\S]+?)\n +rust:\n/)?.[1] ?? ''
+    const patterns = [...filter.matchAll(/- '([^']+)'/g)].map(([, pattern]) => pattern)
+    const runsFrontend = (file: string) => patterns.some((pattern) => path.posix.matchesGlob(file, pattern))
+    for (const file of [
+      'apps/client/index.html',
+      'apps/client/app-demo.html',
+      'apps/client/tsconfig.json',
+      'apps/client/tsconfig.ci.json',
+      'apps/client/vitest.ci.config.ts',
+      'apps/client/vite.website-demo.config.ts',
+      'apps/client/scripts/check-frontend-safety.mjs',
+      'apps/client/public/favicon.svg',
+      'apps/client/packages/example/package.json',
+    ]) {
+      expect(runsFrontend(file), file).toBe(true)
+    }
+    expect(runsFrontend('apps/client/src-tauri/src/lib.rs')).toBe(false)
+    expect(runsFrontend('website/src/app/layout.tsx')).toBe(false)
+  })
+
   it('provides a Windows-only cargo check without packaging an installer', () => {
     expect(workflow).toContain('test-rust-windows:')
     expect(workflow).toContain('runs-on: windows-latest')

@@ -49,9 +49,24 @@ jobs:
           filters: |
             frontend:
               - 'apps/client/src/**'
+              - 'apps/client/public/**'
+              - 'apps/client/scripts/**'
+              - 'apps/client/packages/**'
+              - 'apps/client/samples/**'
+              - 'apps/client/*.html'
+              - 'apps/client/.npmrc'
               - 'apps/client/package.json'
               - 'apps/client/package-lock.json'
+              - 'apps/client/components.json'
+              - 'apps/client/remote_config.json'
               - 'apps/client/vite.config.*'
+              - 'apps/client/vite.*.config.*'
+              - 'apps/client/vitest.config.*'
+              - 'apps/client/vitest.*.config.*'
+              - 'apps/client/tsconfig*.json'
+              - 'apps/client/postcss.config.*'
+              - 'apps/client/tailwind.config.*'
+              - 'apps/client/capacitor.config.*'
             rust:
               - 'apps/client/src-tauri/**'
             identity:
