@@ -3902,6 +3902,7 @@ export const messages: Record<string, string> = {
   'tx.weekday.5': 'Friday',
   'tx.weekday.6': 'Saturday',
   'tx.error.fetchFailed': 'Failed to load data',
+  'tx.error.incompletePages': 'Some transactions are missing. Retry to view spending and income totals.',
   'tx.error.network': 'Network request error: {msg}',
   'tx.empty': 'No transactions this month',
   'tx.refreshData': 'Refresh data',

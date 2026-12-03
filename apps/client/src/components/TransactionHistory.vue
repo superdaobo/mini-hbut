@@ -216,38 +216,56 @@ const campusTransactionRange = (now = new Date()) => {
   }
 }
 
+const loadTransactionPages = async (command, fields = {}) => {
+  const request = { ...campusTransactionRange(), ...fields, pageSize: 1000 }
+  const rows = []
+  const seenPages = new Set()
+  let offline = false
+  let syncTime = ''
+  for (let pageNo = 1; pageNo <= 100; pageNo += 1) {
+    const response = await invoke(command, { ...request, pageNo })
+    const container = response?.resultData ?? response?.data
+    const reportedCount = container?.count ?? container?.total ?? container?.totalSize ??
+      response?.count ?? response?.total ?? response?.totalSize
+    const count = reportedCount == null || reportedCount === '' ? null : Number(reportedCount)
+    const total = Number.isSafeInteger(count) && count >= 0 ? count : null
+    const parsedPage = [container?.list, container, response?.rows, response?.result, response?.list]
+      .find(Array.isArray)
+    const page = parsedPage ?? (response?.success === true && total === 0 ? [] : null)
+    if (response?.success === false || !page) {
+      throw new Error(response?.message || response?.msg || t('tx.error.fetchFailed'))
+    }
+    offline ||= !!response.offline
+    if (!syncTime || (response.sync_time && response.sync_time < syncTime)) {
+      syncTime = response.sync_time || ''
+    }
+    if (page.length) {
+      const signature = JSON.stringify(page)
+      if (seenPages.has(signature)) break
+      seenPages.add(signature)
+      rows.push(...page)
+    }
+    if (rows.length === total || (!page.length && total === null)) {
+      return { rows, offline, syncTime }
+    }
+    if (!page.length || (total !== null && rows.length > total)) break
+  }
+  throw new Error(t('tx.error.incompletePages'))
+}
+
 const initLoad = async () => {
   loading.value = true
   errorMsg.value = ''
   
   try {
-    // Request large page size to trigger backend full caching
-    // 1000 items should cover most student's yearly transactions
-    const res = await invoke('fetch_transaction_history', {
-      ...campusTransactionRange(),
-      pageNo: 1,
-      pageSize: 1000 
-    })
-
-    const isSuccess = res?.success === true || res?.code === '' || Array.isArray(res?.resultData) || Array.isArray(res?.data)
-    if (isSuccess) {
-      offline.value = !!res.offline
-      syncTime.value = res.sync_time || ''
-      const rawList = res.resultData || res.data || res.rows || res.result || res.list || []
-      rawTransactions.value = normalizeTransactions(rawList)
-      
-      // Auto-select newest month if available
-      if (availableMonths.value.length > 0) {
-        selectedMonth.value = availableMonths.value[0]
-      }
-    } else {
-      errorMsg.value = res.message || res.msg || t('tx.error.fetchFailed')
-      
-      // If valid cache exists (from backend logic), rawTransactions might still be empty if error occurred on refresh?
-      // Our backend implementation tailored cached returns on failure, so if we are here with success=false, 
-      // it means both network and cache failed (or cache empty).
-    }
+    const result = await loadTransactionPages('fetch_transaction_history')
+    offline.value = result.offline
+    syncTime.value = result.syncTime
+    rawTransactions.value = normalizeTransactions(result.rows)
+    selectedMonth.value = availableMonths.value[0] || ''
   } catch (e) {
+    rawTransactions.value = []
+    selectedMonth.value = ''
     console.error('Failed to fetch transactions:', e)
     errorMsg.value = tf('tx.error.network', { msg: e.toString() })
   } finally {
@@ -409,49 +427,31 @@ const loadBalanceTypes = async () => {
   }
 }
 
+let balanceRequest = 0
+
 const loadBalance = async () => {
+  const request = ++balanceRequest
   balanceLoading.value = true
   balanceError.value = ''
   try {
-    const res = await invoke('fetch_balance_trade_list', {
-      ...campusTransactionRange(),
-      pageNo: 1,
-      pageSize: 1000,
+    const result = await loadTransactionPages('fetch_balance_trade_list', {
       // 类型编码（11 消费 / 12 充值 / 13 补助）；空 = 后端默认 11,12,13
       tradeType: balanceType.value || ''
     })
 
-    const isSuccess =
-      res?.success === true ||
-      res?.code === '' ||
-      Array.isArray(res?.resultData) ||
-      Array.isArray(res?.resultData?.list) ||
-      Array.isArray(res?.data)
-    if (isSuccess) {
-      balanceOffline.value = !!res.offline
-      balanceSyncTime.value = res.sync_time || ''
-      // 实测：余额明细返回 `resultData: {count, list}`，消费流水才是纯数组
-      const rawList =
-        res.resultData?.list ||
-        res.resultData ||
-        res.data?.list ||
-        res.data ||
-        res.rows ||
-        res.result ||
-        res.list ||
-        []
-      balanceRaw.value = normalizeBalanceRecords(rawList)
-      if (balanceMonths.value.length > 0) {
-        balanceMonth.value = balanceMonths.value[0]
-      }
-    } else {
-      balanceError.value = res.message || res.msg || t('tx.error.fetchFailed')
-    }
+    if (request !== balanceRequest) return
+    balanceOffline.value = result.offline
+    balanceSyncTime.value = result.syncTime
+    balanceRaw.value = normalizeBalanceRecords(result.rows)
+    balanceMonth.value = balanceMonths.value[0] || ''
   } catch (e) {
+    if (request !== balanceRequest) return
+    balanceRaw.value = []
+    balanceMonth.value = ''
     console.error('Failed to fetch balance trade list:', e)
     balanceError.value = tf('tx.error.network', { msg: e.toString() })
   } finally {
-    balanceLoading.value = false
+    if (request === balanceRequest) balanceLoading.value = false
   }
 }
 

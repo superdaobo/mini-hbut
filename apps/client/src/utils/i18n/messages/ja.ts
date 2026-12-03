@@ -3900,6 +3900,7 @@ export const messages: Record<string, string> = {
   'tx.weekday.5': '金曜日',
   'tx.weekday.6': '土曜日',
   'tx.error.fetchFailed': 'データの取得に失敗しました',
+  'tx.error.incompletePages': '取引明細をすべて取得できませんでした。収支を表示するには再試行してください。',
   'tx.error.network': 'ネットワーク要求例外: {msg}',
   'tx.empty': '今月の取引記録はありません',
   'tx.refreshData': 'データを更新する',

@@ -3902,6 +3902,7 @@ export const messages: Record<string, string> = {
   'tx.weekday.5': '星期五',
   'tx.weekday.6': '星期六',
   'tx.error.fetchFailed': '获取数据失败',
+  'tx.error.incompletePages': '流水未取全，暂时无法统计收支。请重试。',
   'tx.error.network': '网络请求异常: {msg}',
   'tx.empty': '该月份暂无交易记录',
   'tx.refreshData': '刷新数据',
