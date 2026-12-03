@@ -12,6 +12,7 @@ import { registerPlugin } from '@capacitor/core'
 import { validateSnapshot } from '@/utils/widget_snapshot_schema'
 import { pushDebugLog } from '@/utils/debug_logger'
 import { isTauriRuntime, isCapacitorRuntime, invokeNative } from '@/platform/native'
+import { isIOSLike } from '@/platform/runtime'
 
 /**
  * #881：snapshot 现在可携带整学期 week/day 索引。
@@ -35,7 +36,7 @@ export type WidgetThemeMode = 'system' | 'light' | 'dark'
 /** 自定义错误，携带 code 字段便于上层判断 */
 export class WidgetBridgeError extends Error {
   constructor(
-    public readonly code: 'INVALID_SNAPSHOT' | 'SNAPSHOT_TOO_LARGE',
+    public readonly code: 'INVALID_SNAPSHOT' | 'SNAPSHOT_TOO_LARGE' | 'WIDGET_UNAVAILABLE',
     message: string,
   ) {
     super(message)
@@ -51,6 +52,8 @@ function isTauriAndroid(): boolean {
   const ua = String(globalThis?.navigator?.userAgent || '').toLowerCase()
   return ua.includes('android')
 }
+
+const isTauriIOS = () => isTauriRuntime() && isIOSLike()
 
 /** Tauri Android 实现：通过 invokeNative 写入 SharedPreferences */
 function createTauriAndroidBridge(): MiniHbutWidgetPlugin {
@@ -86,15 +89,18 @@ function createTauriAndroidBridge(): MiniHbutWidgetPlugin {
 
 // ─── No-op Proxy（桌面/Web 环境） ───────────────────────────────────────
 
-function createNoOpProxy(): MiniHbutWidgetPlugin {
+function createUnavailableProxy(error?: WidgetBridgeError): MiniHbutWidgetPlugin {
+  const operation = async () => {
+    if (error) throw error
+  }
   return {
-    writeSnapshot: () => Promise.resolve(),
-    writeElectricity: () => Promise.resolve(),
-    writeExam: () => Promise.resolve(),
-    writeThemeColor: () => Promise.resolve(),
-    writeThemeMode: () => Promise.resolve(),
-    clearSnapshot: () => Promise.resolve(),
-    requestRefresh: () => Promise.resolve(),
+    writeSnapshot: operation,
+    writeElectricity: operation,
+    writeExam: operation,
+    writeThemeColor: operation,
+    writeThemeMode: operation,
+    clearSnapshot: operation,
+    requestRefresh: operation,
     getCapabilities: () => Promise.resolve({ platform: 'unavailable', pinned: false }),
   }
 }
@@ -119,7 +125,8 @@ function getCapacitorWidgetPlugin(): MiniHbutWidgetPlugin {
 
 /**
  * 获取 Widget Bridge 单例。
- * 优先级：Tauri Android > Capacitor > No-op
+ * 根据运行时选择桥接：Tauri Android 和 Capacitor 写入原生小组件，
+ * 当前 Tauri iOS 构建缺少 WidgetKit 扩展，显式报告不可用。
  */
 export function getWidgetBridge(): MiniHbutWidgetPlugin {
   if (_bridge) return _bridge
@@ -131,6 +138,13 @@ export function getWidgetBridge(): MiniHbutWidgetPlugin {
       _debugLogged = true
     }
     _bridge = createTauriAndroidBridge()
+    return _bridge
+  }
+
+  if (isTauriIOS()) {
+    _bridge = createUnavailableProxy(
+      new WidgetBridgeError('WIDGET_UNAVAILABLE', 'WidgetKit is unavailable in this Tauri iOS build'),
+    )
     return _bridge
   }
 
@@ -149,7 +163,7 @@ export function getWidgetBridge(): MiniHbutWidgetPlugin {
     console.debug('[widget] Non-mobile environment, widget bridge is no-op')
     _debugLogged = true
   }
-  _bridge = createNoOpProxy()
+  _bridge = createUnavailableProxy()
   return _bridge
 }
 
@@ -215,7 +229,7 @@ export async function writeWidgetThemeColor(color: string): Promise<void> {
  * Kotlin 端按 "system" 渲染，与旧版行为完全一致。
  */
 export async function writeThemeMode(mode: WidgetThemeMode): Promise<void> {
-  if (isTauriAndroid()) {
+  if (isTauriAndroid() || isTauriIOS()) {
     await getWidgetBridge().writeThemeMode({ mode })
     return
   }
@@ -242,7 +256,7 @@ export async function requestRefresh(): Promise<void> {
 
 // ─── 重试逻辑 ────────────────────────────────────────────────────────────
 
-const NON_RETRYABLE_CODES = new Set(['SNAPSHOT_TOO_LARGE', 'INVALID_SNAPSHOT'])
+const NON_RETRYABLE_CODES = new Set(['SNAPSHOT_TOO_LARGE', 'INVALID_SNAPSHOT', 'WIDGET_UNAVAILABLE'])
 const RETRY_DELAYS = [250, 1000, 4000] as const
 
 /**

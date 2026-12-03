@@ -71,6 +71,24 @@ describe('getWidgetBridge', () => {
     expect(debugSpy).toHaveBeenCalledTimes(1)
     await expect(bridge.clearSnapshot()).resolves.toBeUndefined()
   })
+
+  it.each([
+    { userAgent: 'Mozilla/5.0 (iPhone)', platform: 'iPhone', maxTouchPoints: 5 },
+    { userAgent: 'Mozilla/5.0 (Macintosh)', platform: 'MacIntel', maxTouchPoints: 5 },
+  ])('reports unavailable in Tauri iOS including iPad desktop mode ($platform)', async (navigator) => {
+    const invoke = vi.fn()
+    vi.stubGlobal('navigator', navigator)
+    ;(globalThis as any).window = { __TAURI_INTERNALS__: { invoke } }
+    try {
+      const { getWidgetBridge, requestRefresh, writeSnapshotWithRetry } = await import('./widget')
+      await expect(getWidgetBridge().getCapabilities()).resolves.toEqual({ platform: 'unavailable', pinned: false })
+      await expect(writeSnapshotWithRetry(makeValidSnapshot())).rejects.toMatchObject({ code: 'WIDGET_UNAVAILABLE' })
+      await expect(requestRefresh()).rejects.toMatchObject({ code: 'WIDGET_UNAVAILABLE' })
+      expect(invoke).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe('writeSnapshot', () => {
