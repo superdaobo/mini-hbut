@@ -12,7 +12,8 @@ import {
   collectExportCenterPersonalEvents,
   personalEventTimeLabel
 } from '../features/schedule/utils/exportCenterSchedule'
-import { filterVisibleOfficialCourses } from '../utils/schedule_visibility'
+import { buildEffectiveSchedule } from '../utils/schedule_visibility'
+import { normalizeCustomCourse } from '../features/schedule/utils/course'
 import { TPageHeader } from './templates'
 
 // i18n（#794 批次 I）：响应式取词用于模板/computed，tf 用于整句插值
@@ -497,10 +498,21 @@ const fetchScheduleData = async (selected) => {
     // #871：导出中心（图片/JSON 数据导出）与课表页消费同一份有效课表，
     // 已移除的教务课程不进入导出结果；可见性按导出目标学期严格匹配。
     const semesterForVisibility = String(meta.semester || requestedSemester || '').trim()
-    const courses = sortCourses(filterVisibleOfficialCourses(
+    const customRes = await axios.post(`${API_BASE}/v2/schedule/custom/list`, {
+      student_id: props.studentId,
+      semester: semesterForVisibility
+    })
+    const customPayload = customRes.data || {}
+    if (!customPayload.success || !Array.isArray(customPayload.data)) {
+      throw new Error(customPayload.error || t('export.error.schedule'))
+    }
+    const customCourses = customPayload.data.map(item => normalizeCustomCourse(item, semesterForVisibility))
+      .filter(course => course?.name && course.weekday >= 1 && course.weekday <= 7 && course.period >= 1 && course.period <= 11)
+    const courses = sortCourses(buildEffectiveSchedule(
       props.studentId,
       semesterForVisibility,
-      Array.isArray(payload.data) ? payload.data : []
+      Array.isArray(payload.data) ? payload.data : [],
+      customCourses
     ))
     const range = resolveSemesterDateRange(String(meta.start_date || '').trim(), courses)
     if (!range) {
@@ -614,42 +626,63 @@ const fetchAcademicProgressData = async () => {
 }
 
 const fetchTrainingPlanData = async () => {
-  let options = null
+  let defaults = {}
   try {
     const optionRes = await axios.post(`${API_BASE}/v2/training_plan/options`, {
       student_id: props.studentId
     })
     const optionPayload = optionRes.data || {}
     if (optionPayload.success) {
-      options = optionPayload.options || optionPayload.data || null
+      defaults = optionPayload.defaults || {}
     }
   } catch {
     // ignore and fallback
   }
 
-  const firstValue = (arr) => (Array.isArray(arr) && arr.length ? arr[0]?.value || arr[0] || '' : '')
   const payload = {
-    grade: firstValue(options?.grade),
-    kkxq: firstValue(options?.kkxq),
-    kkyx: firstValue(options?.kkyx),
+    grade: defaults.grade || '',
+    kkxq: defaults.kkxq || '',
+    kkyx: defaults.kkyx || '',
     kkjys: '',
     kcxz: '',
     kcgs: '',
     kcbh: '',
     kcmc: '',
-    page: 1,
     page_size: 500
   }
 
-  const res = await axios.post(`${API_BASE}/v2/training_plan`, payload)
-  const data = res.data || {}
-  if (!data.success) throw new Error(data.error || t('export.error.trainingPlan'))
+  const list = []
+  let total = 0
+  let totalPages = 1
+  let offline = false
+  let syncTime = ''
+  for (let page = 1; page <= totalPages; page += 1) {
+    const res = await axios.post(`${API_BASE}/v2/training_plan`, { ...payload, page })
+    const data = res.data || {}
+    if (!data.success || !Array.isArray(data.data) || (data.page && Number(data.page) !== page)) {
+      throw new Error(data.error || t('export.error.trainingPlan'))
+    }
+    if (page === 1) {
+      total = Number(data.total) || 0
+      const reportedPages = Number(data.totalPages)
+      if (Number.isSafeInteger(reportedPages) && reportedPages > 0) {
+        totalPages = reportedPages
+      } else if (data.data.length) {
+        totalPages = Math.max(1, Math.ceil(total / data.data.length))
+      }
+    }
+    if (page > 1 && data.data.length === 0) throw new Error(t('export.error.trainingPlan'))
+    list.push(...data.data)
+    offline ||= Boolean(data.offline)
+    if (data.sync_time && (!syncTime || data.sync_time < syncTime)) syncTime = data.sync_time
+  }
+  if (list.length < total) throw new Error(t('export.error.trainingPlan'))
   return {
-    list: Array.isArray(data.data) ? data.data : [],
-    total: Number(data.total || 0),
+    list,
+    total: list.length,
     filters: payload,
-    offline: !!data.offline,
-    syncTime: data.sync_time || ''
+    offline,
+    syncTime
   }
 }
 

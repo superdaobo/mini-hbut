@@ -45,7 +45,7 @@ describe('#871 出口收口源码契约', () => {
 
   it('导出中心：图片导出/数据导出共用的 fetchScheduleData 必须过滤已移除教务课程', () => {
     const source = readSource('../components/ExportCenterView.vue')
-    expect(source).toContain('filterVisibleOfficialCourses')
+    expect(source).toContain('buildEffectiveSchedule')
   })
 
   it('通知中心课前提醒：checkClassReminder 必须过滤已移除教务课程', () => {
