@@ -111,8 +111,7 @@ impl HbutClient {
 
     /// 交易流水通用请求（消费流水 / 余额明细共用）。
     ///
-    /// 三级令牌恢复顺序：`refresh_token` → `getToken` → 一码通 token；
-    /// 列表为空时兼容 `pageNo=0` 的接口行为。
+    /// 三级令牌恢复顺序：`refresh_token` → `getToken` → 一码通 token。
     async fn post_trade_list(
         &mut self,
         query: TradeListQuery<'_>,
@@ -276,42 +275,6 @@ impl HbutClient {
                 return Err(format!("{}响应解析失败: {}, 预览: {}", label, e, preview).into());
             }
         };
-
-        // 若成功但列表为空，兼容 pageNo=0 的接口行为
-        let list_len = json
-            .get("resultData")
-            .and_then(|v| v.as_array())
-            .map(|arr| arr.len())
-            .unwrap_or(0);
-        if list_len == 0 && page_no > 0 {
-            let retry_payload = serde_json::json!({
-                "pageSize": page_size,
-                "tradeType": trade_type,
-                "fromDate": start_date,
-                "toDate": end_date,
-                "pageNo": 0
-            });
-            if let Ok(retry_resp) = self
-                .client
-                .post(url)
-                .header("Authorization", token.clone())
-                .header("token", token.clone())
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .header("Origin", "https://code.hbut.edu.cn")
-                .header("Referer", "https://code.hbut.edu.cn/")
-                .json(&retry_payload)
-                .send()
-                .await
-            {
-                let retry_text = retry_resp.text().await.unwrap_or_default();
-                if !retry_text.trim().is_empty() {
-                    if let Ok(retry_json) = serde_json::from_str::<serde_json::Value>(&retry_text) {
-                        return Ok(retry_json);
-                    }
-                }
-            }
-        }
 
         // token 失效重试
         if !json
