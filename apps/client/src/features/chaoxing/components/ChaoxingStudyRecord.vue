@@ -76,7 +76,7 @@ const pct = (value: unknown): number => Math.max(0, Math.min(100, num(value)))
 const loadTab = async (key: TabKey, force = false) => {
   if (!force && loadedTabs.value[key]) return
   const tab = tabOf(key)
-  const missing = tab.dims.filter((dim) => force || !dims.value[dim])
+  const missing = tab.dims.filter((dim) => force || !dims.value[dim] || errors.value[dim])
   if (!missing.length) {
     loadedTabs.value[key] = true
     return
@@ -91,14 +91,19 @@ const loadTab = async (key: TabKey, force = false) => {
       dimensions: missing,
       force
     })
-    if (res?.dimensions && typeof res.dimensions === 'object') {
-      dims.value = { ...dims.value, ...(res.dimensions as Record<string, Record<string, unknown>>) }
-    }
+    if (!res) throw new Error(t('chaoxing.study.loadFailed'))
+    const received = res.dimensions && typeof res.dimensions === 'object'
+      ? (res.dimensions as Record<string, Record<string, unknown>>)
+      : {}
+    const nextErrors = { ...errors.value }
+    for (const dim of Object.keys(received)) delete nextErrors[dim]
+    dims.value = { ...dims.value, ...received }
     if (res?.errors && typeof res.errors === 'object') {
-      errors.value = { ...errors.value, ...(res.errors as Record<string, string>) }
+      Object.assign(nextErrors, res.errors as Record<string, string>)
     }
-    loadedTabs.value[key] = true
-    const firstError = Object.values(errors.value)[0]
+    errors.value = nextErrors
+    loadedTabs.value[key] = tab.dims.every(dim => dims.value[dim] && !nextErrors[dim])
+    const firstError = tab.dims.map(dim => nextErrors[dim]).find(Boolean)
     if (firstError && !Object.keys(dims.value).length) error.value = String(firstError)
   } catch (e) {
     error.value = String((e as Error)?.message || e || t('chaoxing.study.loadFailed'))
@@ -132,12 +137,18 @@ const scoreData = computed(() => payloadOf('score'))
 const scoreDetail = computed(() => (scoreData.value.score as Record<string, unknown>) || {})
 const scoreWeight = computed(() => (scoreData.value.weight as Record<string, unknown>) || {})
 
-const totalScore = computed(() => num(scoreDetail.value.score))
+const totalScore = computed(() => {
+  const raw = scoreDetail.value.score
+  if (errors.value.score || (typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '') return null
+  const score = Number(raw)
+  return Number.isFinite(score) ? score : null
+})
 /** 综合评定及格线（超星默认 60，权重表里没有显式字段） */
 const PASS_LINE = 60
 
 const scoreStatus = computed(() => {
   const score = totalScore.value
+  if (score === null) return null
   if (score >= 85) return { text: t('chaoxing.study.grade.excellent'), tone: 'high' as const }
   if (score >= PASS_LINE) return { text: t('chaoxing.study.grade.good'), tone: 'mid' as const }
   return { text: t('chaoxing.study.grade.fail'), tone: 'low' as const }
@@ -380,7 +391,7 @@ const shown = (key: string, fallback = 0) => {
 watch(
   () => [activeTab.value, totalScore.value, signRate.value, weekPvTotal.value],
   () => {
-    animateNumbers({ score: totalScore.value, sign: signRate.value, weekPv: weekPvTotal.value })
+    animateNumbers({ score: totalScore.value ?? 0, sign: signRate.value, weekPv: weekPvTotal.value })
   },
   { immediate: true }
 )
@@ -458,13 +469,13 @@ onBeforeUnmount(() => {
               :stroke-width="13"
               stroke-linecap="round"
               :stroke-dasharray="RING_CIRC"
-              :stroke-dashoffset="ringOffset(shown('score', totalScore))"
+              :stroke-dashoffset="ringOffset(shown('score', totalScore ?? 0))"
             />
           </svg>
           <div class="sr-gauge__center">
-            <strong>{{ shown('score', totalScore).toFixed(1) }}</strong>
+            <strong>{{ totalScore === null ? '—' : shown('score', totalScore).toFixed(1) }}</strong>
             <span>{{ t('chaoxing.study.totalScore') }}</span>
-            <em class="sr-gauge__badge" :class="`is-${scoreStatus.tone}`">{{ scoreStatus.text }}</em>
+            <em v-if="scoreStatus" class="sr-gauge__badge" :class="`is-${scoreStatus.tone}`">{{ scoreStatus.text }}</em>
           </div>
         </div>
         <div class="sr-gauge__foot">
