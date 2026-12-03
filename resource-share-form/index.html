@@ -431,11 +431,12 @@
             id="share-form"
             name="resource-share"
             method="POST"
-            action="/success.html"
+            action="/"
             data-netlify="true"
             data-netlify-honeypot="bot-field"
           >
             <input type="hidden" name="form-name" value="resource-share" />
+            <input type="hidden" name="submission_id" value="" />
             <input type="hidden" name="form_started_at" id="form_started_at" value="" />
 
             <!--
@@ -558,6 +559,7 @@
         // 同一浏览器极短冷却，防连点；正常用户几乎无感
         const COOLDOWN_MS = 8_000
         const COOLDOWN_KEY = 'mh_resource_share_cooldown_until'
+        const REQUEST_TIMEOUT_MS = 15_000
         const form = document.getElementById('share-form')
         const startedAt = document.getElementById('form_started_at')
         const challengeEl = document.getElementById('captcha_challenge')
@@ -566,6 +568,9 @@
         const errorEl = document.getElementById('form-error')
         const submitBtn = document.getElementById('submit_btn')
         let expectedAnswer = null
+        let submitting = false
+        let previousPayload = ''
+        let submissionId = ''
 
         const now = () => Date.now()
 
@@ -601,6 +606,7 @@
         }
 
         const applyCooldownUi = () => {
+          if (submitting) return
           const left = remainingCooldown()
           if (left <= 0) {
             submitBtn.disabled = false
@@ -625,10 +631,9 @@
           answerEl.focus()
         })
 
-        form.addEventListener('submit', (event) => {
-          // 始终 JS 接管：POST 只能打到站点根路径（Netlify Forms）。
-          // 旧版 action="/success.html" 会对静态页发 POST，导致 404。
+        form.addEventListener('submit', async (event) => {
           event.preventDefault()
+          if (submitting) return
           clearError()
 
           const left = remainingCooldown()
@@ -687,46 +692,50 @@
           const nameInput = form.elements.namedItem('name')
           if (nameInput) nameInput.value = displayTitle
 
-          try {
-            localStorage.setItem(COOLDOWN_KEY, String(now() + COOLDOWN_MS))
-          } catch {
-            // ignore
-          }
-
+          submitting = true
           submitBtn.disabled = true
           submitBtn.textContent = '提交中…'
 
-          // Netlify Forms AJAX 要求：application/x-www-form-urlencoded，不能 JSON
-          const formData = new FormData(form)
-          if (!formData.get('form-name')) formData.set('form-name', 'resource-share')
-          formData.set('name', displayTitle)
-          const body = new URLSearchParams(formData).toString()
+          const controller = new AbortController()
+          const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+          let submitted = false
+          try {
+            // 相同内容重试时沿用提交编号，便于在 Netlify 表单记录中核对。
+            const body = new URLSearchParams(new FormData(form))
+            body.set('form-name', 'resource-share')
+            body.set('name', displayTitle)
+            body.delete('submission_id')
+            const payload = body.toString()
+            if (payload !== previousPayload) {
+              submissionId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) =>
+                part.toString(16).padStart(8, '0')).join('')
+              previousPayload = payload
+            }
+            body.set('submission_id', submissionId)
 
-          fetch('/', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body
-          })
-            .then(async (res) => {
-              if (res.ok || res.status === 302 || res.status === 303) {
-                goSuccess()
-                return
-              }
-              const text = await res.text().catch(() => '')
-              throw new Error(`HTTP ${res.status} ${text.slice(0, 80)}`)
+            const response = await fetch(form.action, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: body.toString(),
+              signal: controller.signal
             })
-            .catch((err) => {
-              console.error(err)
-              // 兜底：原生 POST（action=/success.html 已在表单上）
-              try {
-                form.submit()
-              } catch {
-                submitBtn.disabled = false
-                submitBtn.textContent = '提交'
-                showError('提交失败，请稍后重试')
-                newChallenge()
-              }
-            })
+            if (!response.ok) throw new Error('提交未获确认')
+            submitted = true
+            try {
+              localStorage.setItem(COOLDOWN_KEY, String(now() + COOLDOWN_MS))
+            } catch {
+              // 浏览器禁用存储时仍可完成提交。
+            }
+            goSuccess()
+          } catch {
+            showError('未收到提交确认，填写内容已保留。请稍后重试，重复提交可能产生多条记录。')
+          } finally {
+            window.clearTimeout(timeout)
+            if (!submitted) {
+              submitting = false
+              applyCooldownUi()
+            }
+          }
         })
       })()
     </script>
