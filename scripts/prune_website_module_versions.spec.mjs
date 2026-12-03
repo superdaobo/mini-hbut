@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { DEFAULT_KEEP_VERSIONS, pruneModuleDir } from './prune_website_module_versions.mjs'
 
 const writeJson = (filePath, value) => {
@@ -53,4 +55,34 @@ test('without manifest keeps newest mtime version', () => {
   assert.equal(removed, 1)
   assert.ok(fs.existsSync(newer))
   assert.equal(fs.existsSync(older), false)
+})
+
+test('after a shallow checkout, keeps the selected build and four newest published versions', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modules-prune-git-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const stage = path.join(root, 'stage')
+  const checkout = path.join(root, 'checkout')
+  fs.mkdirSync(stage)
+  const runGit = (cwd, args) => execFileSync('git', args, { cwd, stdio: 'pipe' })
+  runGit(stage, ['init', '-q'])
+  const versions = Array.from({ length: 12 }, (_, i) => `1.4.15-beta.${i + 1}`)
+  const modulePath = path.join('main', 'test-module')
+  for (const [i, version] of versions.entries()) {
+    const dir = path.join(stage, modulePath, version)
+    writeJson(path.join(dir, 'manifest.json'), { version, published_at: new Date(Date.UTC(2026, 10, i + 1)) })
+    fs.writeFileSync(path.join(dir, 'bundle.zip'), version)
+  }
+  writeJson(path.join(stage, modulePath, 'manifest.json'), { version: versions[0] })
+  runGit(stage, ['add', '.'])
+  runGit(stage, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit', '-qm', 'publish fixture'])
+  runGit(root, ['clone', '--depth', '1', '--quiet', pathToFileURL(stage).href, checkout])
+
+  const moduleDir = path.join(checkout, modulePath)
+  assert.equal(pruneModuleDir(moduleDir), 7)
+  const kept = [versions[0], ...versions.slice(-4)]
+  assert.deepEqual(fs.readdirSync(moduleDir).sort(), [...kept, 'manifest.json'].sort())
+  for (const version of kept) {
+    assert.equal(fs.readFileSync(path.join(moduleDir, version, 'bundle.zip'), 'utf8'), version)
+  }
 })
