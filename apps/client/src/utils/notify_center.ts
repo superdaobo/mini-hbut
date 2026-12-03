@@ -111,7 +111,8 @@ const setStoredSnapshot = (studentId: unknown, snapshot: NotificationSnapshot): 
 }
 
 export const runNotificationCheck = async (
-  input: NotificationCheckInput = {}
+  input: NotificationCheckInput = {},
+  isCurrent = () => true
 ): Promise<NotificationSnapshot | null> => {
   const {
     studentId,
@@ -183,12 +184,14 @@ export const runNotificationCheck = async (
     checkExams(sid, settings, queue),
     checkElectricity(sid, settings, queue, launchCheck)
   ])
+  if (!isCurrent()) return null
   const [classReminder, schoolInbox, chaoxingInbox] = await Promise.all([
     checkClassReminder(sid, settings, queue, schedule),
     checkSchoolInbox(sid, settings, queue),
     // #715：学习通通知独立渠道，与学校消息（教务）并行检测
     checkChaoxingInbox(sid, settings, queue)
   ])
+  if (!isCurrent()) return null
 
   // #610：后台静默课表刷新成功后触发系统预调度 reconcile（幂等，diff 无变化时零系统调用）
   if (schedule?.success) {
@@ -200,6 +203,7 @@ export const runNotificationCheck = async (
   }
 
   const sent = await sendQueuedNotifications(queue, allowPermissionPrompt, sid)
+  if (!isCurrent()) return null
   pushDebugLog(
     'Notify',
     `通知检查完成 queue=${queue.length} sent=${sent.length}`,
@@ -263,8 +267,9 @@ const MONITOR_CHECK_STALE_MS = 5 * 60 * 1000
 let monitorTimer: number | null = null
 let monitorLaunchTimer: number | null = null
 let monitorStudentId = ''
-/** 单飞锁的持有者代际：0 表示空闲，非 0 表示该代际的一次检查仍在途。 */
-let monitorCheckingGen = 0
+/** 每次检查单独持有锁，超时抢占时旧检查无法释放新检查的锁。 */
+let nextMonitorCheckId = 0
+let activeMonitorCheckId = 0
 /** 单飞锁的获取时刻（毫秒），用于超时抢占判定。 */
 let monitorCheckStartedAt = 0
 /** 代际令牌：stop/换账号时递增；旧代际回调与挂起步骤据此自毁。 */
@@ -299,7 +304,7 @@ const monitorCheck = async ({
   if (!monitorStudentId) return null
   // 单飞锁：检查在途时直接忽略，避免并发检查把同一批数据推送 N 次。
   // 抢占兜底：某次检查因平台调用永久挂起时不至于让监控彻底停摆。
-  const running = monitorCheckingGen !== 0
+  const running = activeMonitorCheckId !== 0
   const stale = running && Date.now() - monitorCheckStartedAt > MONITOR_CHECK_STALE_MS
   if (running && !stale) return null
   if (stale) {
@@ -307,8 +312,10 @@ const monitorCheck = async ({
   }
   const sid = monitorStudentId
   const generation = monitorGeneration
-  monitorCheckingGen = generation
+  const checkId = ++nextMonitorCheckId
+  activeMonitorCheckId = checkId
   monitorCheckStartedAt = Date.now()
+  const isCurrent = () => activeMonitorCheckId === checkId && generation === monitorGeneration
   try {
     const snapshot = await runNotificationCheck({
       studentId: sid,
@@ -316,16 +323,16 @@ const monitorCheck = async ({
       reason,
       priority,
       allowPermissionPrompt: false
-    })
+    }, isCurrent)
     // 代际校验：检查期间若发生 stop/换账号，旧代际结果不再交给新一代 UI 回调
-    if (generation === monitorGeneration && typeof monitorOnUpdate === 'function' && snapshot) {
+    if (isCurrent() && monitorOnUpdate && snapshot) {
       monitorOnUpdate(snapshot)
     }
     return snapshot
   } finally {
     // #1104：单飞锁由检查自身复位（stop 不清除）；且只释放自己持有的那把
-    if (monitorCheckingGen === generation) {
-      monitorCheckingGen = 0
+    if (activeMonitorCheckId === checkId) {
+      activeMonitorCheckId = 0
       monitorCheckStartedAt = 0
     }
   }
@@ -421,7 +428,7 @@ export const stopNotificationMonitor = async (): Promise<void> => {
   }
   await clearResumeListener()
   monitorStudentId = ''
-  // #1104：不清除单飞锁（monitorCheckingGen）——在途检查由检查自身的 finally 复位
+  // #1104：在途检查由检查自身的 finally 释放单飞锁。
   monitorOnUpdate = null
   pushDebugLog('Notify', '通知轮询已停止', 'debug')
 }
