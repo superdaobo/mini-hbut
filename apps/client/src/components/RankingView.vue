@@ -108,7 +108,9 @@ const fetchSemesters = async () => {
 const fetchRanking = async (options = {}) => {
   const requestSeq = ++rankingRequestSeq
   if (!options.forceRetry) retryCount.value = 0
-  const cacheKey = `ranking:${props.studentId}:${selectedSemester.value || 'all'}`
+  const studentId = props.studentId
+  const semester = selectedSemester.value
+  const cacheKey = `ranking:${studentId}:${semester || 'all'}`
   const staleApplied = applyStaleRankingSnapshot(cacheKey)
   if (!staleApplied && displayedRankingCacheKey.value && displayedRankingCacheKey.value !== cacheKey) {
     ranking.value = null
@@ -125,11 +127,12 @@ const fetchRanking = async (options = {}) => {
   }
 
   const doFetch = async (attempt) => {
+    if (requestSeq !== rankingRequestSeq) return
     try {
       const { data } = await fetchWithCache(cacheKey, async () => {
         const res = await axios.post(`${API_BASE}/v2/ranking`, {
-          student_id: props.studentId,
-          semester: selectedSemester.value
+          student_id: studentId,
+          semester
         })
         return res.data
       }, undefined, { forceRemote: true, priority: 'foreground' })
@@ -198,6 +201,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  rankingRequestSeq += 1
   clearRankingRealtimeRetry()
 })
 </script>

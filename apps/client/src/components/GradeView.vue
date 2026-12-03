@@ -166,8 +166,8 @@ const getScoreClass = (score) => {
   if (isNaN(num)) {
     if (/优秀/.test(text)) return 'excellent'
     if (/(良好|中等)/.test(text)) return 'good'
-    if (/(及格|合格|通过)/.test(text)) return 'pass'
     if (/(不及格|不合格|未通过)/.test(text)) return 'fail'
+    if (/(及格|合格|通过)/.test(text)) return 'pass'
     return ''
   }
   if (num >= 90) return 'excellent'
