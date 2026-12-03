@@ -166,9 +166,12 @@ const fetchMessages = async ({ force = false } = {}) => {
   }
 }
 
+let detailRequest = 0
+
 const loadDetail = async (item) => {
   if (!isTauriRuntime() || !item?.id) return
 
+  const request = ++detailRequest
   const loginMode = resolveInboxLoginMode()
 
   detailLoading.value = true
@@ -189,22 +192,25 @@ const loadDetail = async (item) => {
         uuid: item.uuid || undefined
       }
     })
+    if (request !== detailRequest) return
     if (response?.body) {
       const next = {
         ...item,
         title: String(response.title || item.title),
         body: String(response.body || item.body),
         createdAt: String(response.createdAt || response.created_at || item.createdAt),
-        isRead: !!(response.isRead ?? response.is_read ?? item.isRead),
+        isRead: selectedItem.value?.isRead || !!(response.isRead ?? response.is_read ?? item.isRead),
         source: String(response.source || item.source)
       }
       selectedItem.value = next
       items.value = items.value.map((entry) => (entry.id === next.id ? next : entry))
     }
   } catch (err) {
-    markReadHint.value = err?.message || String(err) || tLocale('notify.inbox.detailFallback')
+    if (request === detailRequest) {
+      markReadHint.value = err?.message || String(err) || tLocale('notify.inbox.detailFallback')
+    }
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
@@ -216,6 +222,7 @@ const openItem = async (item) => {
 }
 
 const closeDetail = () => {
+  detailRequest += 1
   selectedItem.value = null
   detailLoading.value = false
   markingRead.value = false
@@ -253,24 +260,29 @@ const markSelectedAsRead = async () => {
   if (!isTauriRuntime()) return
 
   const loginMode = resolveInboxLoginMode()
+  const request = detailRequest
+  const studentId = props.studentId
 
   markingRead.value = true
   markReadHint.value = ''
-  syncItemReadState(itemId, true)
-  markSchoolInboxNotified(props.studentId, itemId)
-
   try {
     const response = await invokeNative('school_inbox_mark_read', {
       loginMode,
       itemId
     })
-    if (response?.success === false) {
+    if (response?.success) {
+      if (props.studentId !== studentId) return
+      syncItemReadState(itemId, true)
+      markSchoolInboxNotified(studentId, itemId)
+    } else if (request === detailRequest) {
       markReadHint.value = String(response?.message || tLocale('notify.inbox.markReadServerFailed'))
     }
   } catch (err) {
-    markReadHint.value = err?.message || String(err) || tLocale('notify.inbox.markReadFailed')
+    if (request === detailRequest) {
+      markReadHint.value = err?.message || String(err) || tLocale('notify.inbox.markReadFailed')
+    }
   } finally {
-    markingRead.value = false
+    if (request === detailRequest) markingRead.value = false
   }
 }
 
