@@ -124,9 +124,8 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
 
       // leave/enter 过渡中子树可能短暂为空，常规检查勿判死；
       // 但长后台恢复的 strict 检查不能把冻结遗留的 transition class 永久当成“健康”。
-      // 兼容三套过渡类：name 兜底（module-fade-*）、方向类（module-fade-fwd/back-*）、Vue 基础 v-*
       const transitionActiveSelector =
-        '.v-leave-active, .v-enter-active, .module-fade-leave-active, .module-fade-enter-active, .module-fade-fwd-leave-active, .module-fade-fwd-enter-active, .module-fade-back-leave-active, .module-fade-back-enter-active'
+        '.v-leave-active, .v-enter-active, .module-fade-leave-active, .module-fade-enter-active'
       // Vue Transition 的 active class 通常挂在 transitionRoot 自身；同时保留后代检查，
       // 兼容未来容器层级变化，避免只 querySelector() 后代而漏掉根节点本身。
       const leaving =

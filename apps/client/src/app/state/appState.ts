@@ -149,10 +149,6 @@ export interface AppState {
   homeLayoutDebugForced: boolean
 
   // computed
-  viewTransitionEnterActive: ComputedRef<string | undefined>
-  viewTransitionLeaveActive: ComputedRef<string | undefined>
-  viewTransitionEnterFrom: ComputedRef<string | undefined>
-  viewTransitionLeaveTo: ComputedRef<string | undefined>
   protectedViewPromptTitle: ComputedRef<string>
   configAdminIds: ComputedRef<string[]>
   isConfigAdmin: ComputedRef<boolean>
@@ -174,35 +170,6 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
   const authRefs = storeToRefs(stores.auth)
   const gradeRefs = storeToRefs(stores.grade)
   const updateRefs = storeToRefs(stores.update)
-
-  const viewTransitionEnterActive = computed(() =>
-    navigationRefs.navDirection.value === 'back'
-      ? 'module-fade-back-enter-active'
-      : navigationRefs.navDirection.value === 'forward'
-        ? 'module-fade-fwd-enter-active'
-        : undefined
-  )
-  const viewTransitionLeaveActive = computed(() =>
-    navigationRefs.navDirection.value === 'back'
-      ? 'module-fade-back-leave-active'
-      : navigationRefs.navDirection.value === 'forward'
-        ? 'module-fade-fwd-leave-active'
-        : undefined
-  )
-  const viewTransitionEnterFrom = computed(() =>
-    navigationRefs.navDirection.value === 'back'
-      ? 'module-fade-back-enter-from'
-      : navigationRefs.navDirection.value === 'forward'
-        ? 'module-fade-fwd-enter-from'
-        : undefined
-  )
-  const viewTransitionLeaveTo = computed(() =>
-    navigationRefs.navDirection.value === 'back'
-      ? 'module-fade-back-leave-to'
-      : navigationRefs.navDirection.value === 'forward'
-        ? 'module-fade-fwd-leave-to'
-        : undefined
-  )
 
   const savedLoginMode = String(localStorage.getItem(LOGIN_METHOD_VIEW_KEY) || '').trim()
 
@@ -372,10 +339,6 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     homeLayoutDebugReport: ref(''),
     homeLayoutDebugForced,
 
-    viewTransitionEnterActive,
-    viewTransitionLeaveActive,
-    viewTransitionEnterFrom,
-    viewTransitionLeaveTo,
     protectedViewPromptTitle: computed(() =>
       getProtectedViewLabel(pendingProtectedView.value?.view)
     ),

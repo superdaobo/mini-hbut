@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import AnnouncementDetailModal from './components/AnnouncementDetailModal.vue'
 import { useAnnouncementModalNavigation } from './app/composables/useAnnouncementModalNavigation'
@@ -74,10 +75,6 @@ const {
   workspaceLayoutEditorTab,
   homeLayoutDebugExpanded,
   homeLayoutDebugReport,
-  viewTransitionEnterActive,
-  viewTransitionLeaveActive,
-  viewTransitionEnterFrom,
-  viewTransitionLeaveTo,
   protectedViewPromptTitle,
   configAdminIds,
   isConfigAdmin,
@@ -86,6 +83,13 @@ const {
   showHomeLayoutDebug,
   homeScrollRestoring
 } = state
+
+const viewEntryClass = computed(() => {
+  const direction = navDirection.value
+  if (direction === 'tab' || direction === 'forward' || direction === 'back') {
+    return `view-enter-${direction}`
+  }
+})
 
 const {
   handleNavigate,
@@ -214,17 +218,13 @@ const {
     <DemoModeBanner v-if="isLoggedIn && isTestAccountSession()" />
     <Transition
       name="module-fade"
-      :mode="navDirection === 'tab' ? undefined : 'out-in'"
-      :css="navDirection !== 'tab'"
-      :enter-active-class="viewTransitionEnterActive"
-      :leave-active-class="viewTransitionLeaveActive"
-      :enter-from-class="viewTransitionEnterFrom"
-      :leave-to-class="viewTransitionLeaveTo"
+      :mode="viewEntryClass ? undefined : 'out-in'"
+      :css="!viewEntryClass"
     >
       <div
         :key="`${currentView}:${viewRenderNonce}`"
         class="view-transition-root"
-        :class="{ 'home-scroll-restoring': homeScrollRestoring }"
+        :class="[!homeScrollRestoring && viewEntryClass, { 'home-scroll-restoring': homeScrollRestoring }]"
       >
       <!-- 首页 -->
       <Dashboard 
