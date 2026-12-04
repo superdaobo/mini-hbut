@@ -8,6 +8,7 @@ fn main() {
     let app_commands: &[&str] = &[
         "add_custom_schedule_course",
         "add_schedule_event",
+        "app_center_clear_profile_data",
         "app_center_close_all_windows",
         "app_center_fetch_catalog",
         "app_center_list_windows",

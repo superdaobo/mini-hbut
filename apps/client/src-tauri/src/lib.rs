@@ -241,6 +241,8 @@ pub fn run() {
                     app_data_path.to_string_lossy().to_string(),
                 );
             }
+            // #1409：冷启动兜底清理上次因 Windows WebView2 文件锁延迟释放而残留的应用中心旧代际容器目录。
+            modules::app_center_window::cleanup_pending_profiles_on_startup(app.handle());
             if let Ok(db_path) = app.path().resolve("grades.db", BaseDirectory::AppData) {
                 if let Some(parent) = db_path.parent() {
                     let _ = std::fs::create_dir_all(parent);
@@ -535,10 +537,11 @@ pub fn run() {
             transport::tauri::system::get_runtime_diag,
             transport::tauri::system::open_external_url,
             transport::tauri::system::open_android_battery_settings,
-            // #1251：应用中心第三方应用独立无权限子窗口（仅 main 窗口可调用，子窗口零 IPC 权限）
+            // #1251 / #1409：应用中心第三方应用独立无权限子窗口与按学号隔离持久化容器管理（仅 main 窗口可调用，子窗口零 IPC 权限）
             modules::app_center_window::app_center_open_window,
             modules::app_center_window::app_center_close_all_windows,
             modules::app_center_window::app_center_list_windows,
+            modules::app_center_window::app_center_clear_profile_data,
             modules::school_website_embed::school_website_embed_open,
             modules::school_website_embed::school_website_embed_resize,
             modules::school_website_embed::school_website_embed_close,
