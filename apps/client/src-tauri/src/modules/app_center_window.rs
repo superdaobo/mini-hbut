@@ -82,10 +82,7 @@ pub struct AppCenterClearProfileResult {
     pub deferred_cleanup: bool,
 }
 
-/// 经严格校验的 `minihbut://school-login` 深链结构。
-///
-/// 安全红线：`code` 与 `canonical_url` 为短期敏感凭据，自定义 `Debug` 强制脱敏，
-/// 避免任何日志格式化意外泄露 `code`。
+/// 经严格校验的 `minihbut://school-login` 深链结构（`Debug` 强制脱敏 `code` 与完整 URL）。
 #[derive(Clone, PartialEq, Eq)]
 pub struct SchoolLoginDeepLink {
     pub request_id: String,
@@ -93,7 +90,6 @@ pub struct SchoolLoginDeepLink {
 }
 
 impl SchoolLoginDeepLink {
-    /// 仅保留 `request_id` 前 8 位（与 `school_verify::login::short_request_id` 同口径）。
     pub fn short_request_id(&self) -> String {
         crate::school_verify::login::short_request_id(&self.request_id)
     }
@@ -291,8 +287,7 @@ fn validate_bare_https_origin_with_local(
     Err("origin 必须使用 https:// 协议".to_string())
 }
 
-/// 校验裸 HTTPS origin：`https://host[:port]`（小写 host、无 path/query/hash、无 userinfo、无 `*`；
-/// 仅 debug 构建 + `HBUT_APP_CENTER_ALLOW_LOCAL=1` 允许 `http://127.0.0.1:<port>`）。
+/// 校验裸 HTTPS origin：`https://host[:port]`（仅 debug + `HBUT_APP_CENTER_ALLOW_LOCAL=1` 放行本地端口）。
 pub fn validate_bare_https_origin(origin: &str) -> Result<String, String> {
     validate_bare_https_origin_with_local(origin, local_dev_origin_allowed())
 }
@@ -367,8 +362,7 @@ fn validate_app_launch_url_with_local(
     Ok(parsed)
 }
 
-/// 校验第三方应用启动 URL：必须合法 `https://`（无 userinfo），
-/// 且提取的 origin 精确命中非空 `allowed_origins` 白名单（空列表一律 fail closed 拒绝）。
+/// 校验第三方应用启动 URL（无 userinfo，origin 精确命中非空 `allowed_origins` 白名单）。
 pub fn validate_app_launch_url(
     launch_url: &str,
     allowed_origins: &[String],
@@ -376,11 +370,7 @@ pub fn validate_app_launch_url(
     validate_app_launch_url_with_local(launch_url, allowed_origins, local_dev_origin_allowed())
 }
 
-/// 识别并校验 `minihbut://school-login?request_id=slr_<22>&code=<22>` 深链。
-///
-/// - 拒绝超长 URL、控制字符、userinfo、非 `minihbut` scheme、非 `school-login` host、
-///   非空/非 `/` 路径、重复参数及形状不符的 `request_id` / `code`；
-/// - 返回仅含规范化最小参数的脱敏结构，供转发至 `"main"` 窗口。
+/// 识别并校验 `minihbut://school-login?request_id=slr_<22>&code=<22>` 深链并返回脱敏结构。
 pub fn extract_school_login_deeplink(raw_url: &str) -> Option<SchoolLoginDeepLink> {
     if raw_url.is_empty()
         || raw_url.len() > MAX_DEEPLINK_LEN
@@ -443,11 +433,7 @@ pub fn extract_school_login_deeplink(raw_url: &str) -> Option<SchoolLoginDeepLin
     })
 }
 
-/// 判定子窗口导航动作：
-/// - `minihbut://school-login?...`（校验通过）→ 拦截加载并转发给主窗口；
-/// - 正常 `https://`（无 userinfo，含 Casdoor OIDC / `mini.hbut.site/authorize` / 应用回调）→ 放行；
-/// - 仅 debug 本地联调且精确命中 `allowed_local_origins` 的 `http://127.0.0.1:<port>` → 放行；
-/// - 其余一切协议（`javascript:`、`file:`、`tauri:`、`data:`、明文 `http:`、非法 `minihbut:`）→ 拦截。
+/// 判定子窗口导航动作：合法 `school-login` 转发主窗，裸 `https` 放行，其余危险或未授权协议一律拦截。
 pub fn classify_window_navigation(
     nav_url: &Url,
     allowed_local_origins: &[String],
@@ -486,10 +472,7 @@ pub fn classify_window_navigation(
     }
 }
 
-/// 校验并归一化可选账号标识（#1409）：
-/// - `None` 或纯空白字符串返回 `Ok(None)`（由上层回退 `.incognito(true)` 临时模式）；
-/// - 非空时必须满足：去首尾空白后长度 `2..=64`，全 ASCII 可打印字符且不含空白或控制字符；
-/// - 任何错误消息均不回显原始输入，防敏感标识落入日志。
+/// 校验并归一化可选账号标识（空串回退 `Ok(None)`；非空须 2..=64 位无空白 ASCII，错误绝不回显输入）。
 pub fn normalize_optional_student_id(student_id: Option<&str>) -> Result<Option<String>, String> {
     let Some(raw) = student_id else {
         return Ok(None);
@@ -513,9 +496,7 @@ pub fn normalize_optional_student_id(student_id: Option<&str>) -> Result<Option<
     Ok(Some(trimmed.to_string()))
 }
 
-/// 计算学号对应的不可逆 128-bit（32 位小写十六进制）容器哈希键。
-///
-/// 公式：`SHA-256("mini-hbut-app-center-profile-v1:" + trimmed_student_id)` 前 16 字节。
+/// 计算学号对应的不可逆 128-bit（32 位小写十六进制）容器哈希键（`SHA-256` 域分离前 16 字节）。
 pub fn compute_student_profile_hash(trimmed_student_id: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(PROFILE_HASH_DOMAIN.as_bytes());
@@ -1065,6 +1046,7 @@ fn sanitize_window_title(title: &str, app_id: &str) -> String {
 #[cfg(desktop)]
 fn forward_school_login_to_main(app: &AppHandle, app_id: &str, deeplink: &SchoolLoginDeepLink) {
     // 安全红线：日志只记录脱敏后的 request_id 前缀，绝不输出 code 或完整 URL。
+    // #1410：不在拦截时无条件强抢主窗口焦点；由前端区分已记住静默批准或首次确认按需调 app_center_focus_main_window。
     log::info!(
         "app_center_window 拦截并转发 school-login app_id={} request={}",
         app_id,
@@ -1078,15 +1060,6 @@ fn forward_school_login_to_main(app: &AppHandle, app_id: &str, deeplink: &School
             "url": deeplink.canonical_url,
         }),
     );
-    if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.unminimize();
-        let _ = main_win.show();
-        let _ = main_win.set_focus();
-    } else if let Some(main_win) = app.get_window("main") {
-        let _ = main_win.unminimize();
-        let _ = main_win.show();
-        let _ = main_win.set_focus();
-    }
 }
 
 #[cfg(desktop)]
@@ -1386,6 +1359,69 @@ pub async fn app_center_list_windows(window: WebviewWindow) -> Result<Vec<String
     Ok(Vec::new())
 }
 
+/// 唤醒第三方应用窗口内桥接页立即拉取登录结果（消除最长 2 秒轮询等待）。
+pub const SCHOOL_LOGIN_POLL_WAKEUP_SCRIPT: &str =
+    "window.dispatchEvent(new Event('minihbut:poll-now')); document.dispatchEvent(new Event('visibilitychange'));";
+
+#[cfg(desktop)]
+fn focus_webview_window(target: &WebviewWindow) {
+    let _ = target.unminimize();
+    let _ = target.show();
+    let _ = target.set_focus();
+}
+
+/// 按需取消最小化并聚焦主窗口（供首次手动确认或静默自动批准失败需要人工介入时调用）。
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn app_center_focus_main_window(window: WebviewWindow) -> Result<bool, String> {
+    ensure_main_window_caller(&window)?;
+    if let Some(main_win) = window.app_handle().get_webview_window("main") {
+        focus_webview_window(&main_win);
+    } else {
+        focus_webview_window(&window);
+    }
+    Ok(true)
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn app_center_focus_main_window(window: WebviewWindow) -> Result<bool, String> {
+    ensure_main_window_caller(&window)?;
+    Ok(false)
+}
+
+/// 授权批准完成后唤醒对应 `app-center-<app_id>` 窗口桥接轮询，并在首次手动确认后按需切回应用窗口焦点。
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn app_center_complete_school_login(
+    window: WebviewWindow,
+    app_id: String,
+    focus_app_window: bool,
+) -> Result<bool, String> {
+    ensure_main_window_caller(&window)?;
+    let label = build_app_window_label(&app_id)?;
+    let Some(target) = window.app_handle().get_webview_window(&label) else {
+        return Ok(false);
+    };
+    let _ = target.eval(SCHOOL_LOGIN_POLL_WAKEUP_SCRIPT);
+    if focus_app_window {
+        focus_webview_window(&target);
+    }
+    Ok(true)
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn app_center_complete_school_login(
+    window: WebviewWindow,
+    app_id: String,
+    _focus_app_window: bool,
+) -> Result<bool, String> {
+    ensure_main_window_caller(&window)?;
+    let _valid_id = validate_app_window_id(&app_id)?;
+    Ok(false)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -1393,51 +1429,51 @@ mod tests {
 
     const VALID_REQUEST_ID: &str = "slr_AbCdEfGhIjKlMnOpQrStUv";
     const VALID_CODE: &str = "0123456789abcdefABCDEF";
+    fn simulated_lock_err(_: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "locked",
+        ))
+    }
 
     #[test]
     fn validates_app_window_id_and_label_never_equals_main() {
-        // 合法 ID（含边界长度 2 与 64，以及特殊值 "main"）
         assert_eq!(validate_app_window_id("ab").unwrap(), "ab");
         assert_eq!(validate_app_window_id("0-demo_1").unwrap(), "0-demo_1");
         let max_id = format!("a{}", "b".repeat(63));
-        assert_eq!(max_id.len(), 64);
         assert_eq!(validate_app_window_id(&max_id).unwrap(), max_id);
-
-        // 即使 app_id 是 "main"，生成的窗口 label 仍为 "app-center-main"，永不等于 "main"
         let main_label = build_app_window_label("main").unwrap();
         assert_eq!(main_label, "app-center-main");
-        assert_ne!(main_label, "main");
-        assert!(is_app_center_window_label(&main_label));
-        assert!(!is_app_center_window_label("main"));
+        assert!(is_app_center_window_label(&main_label) && !is_app_center_window_label("main"));
         assert!(!is_app_center_window_label("more-module-demo"));
 
-        // 非法 ID：过短、过长、大写、非法首字符、非法符号、路径穿越、空白
         let too_long = "a".repeat(65);
         for invalid in ["", "a", too_long.as_str(), "App1", "-abc", "_abc"]
             .into_iter()
             .chain(["ab/cd", "ab..cd", "ab cd", " ab", "ab\n", "ab.cd"])
         {
-            assert!(validate_app_window_id(invalid).is_err());
-            assert!(build_app_window_label(invalid).is_err());
+            assert!(
+                validate_app_window_id(invalid).is_err()
+                    && build_app_window_label(invalid).is_err()
+            );
         }
     }
 
     #[test]
     fn validates_bare_https_origins_strictly() {
-        assert_eq!(
-            validate_bare_https_origin_with_local("https://app.example.com", false).unwrap(),
-            "https://app.example.com"
-        );
-        assert_eq!(
-            validate_bare_https_origin_with_local("https://app.example.com:8443", false).unwrap(),
-            "https://app.example.com:8443"
-        );
-        assert_eq!(
-            validate_bare_https_origin_with_local("https://app.example.com:443", false).unwrap(),
-            "https://app.example.com"
-        );
-
-        // 默认模式拒绝 http / 通配符 / 大写 host / path / query / hash / userinfo / 空白
+        for (raw, expected) in [
+            ("https://app.example.com", "https://app.example.com"),
+            (
+                "https://app.example.com:8443",
+                "https://app.example.com:8443",
+            ),
+            ("https://app.example.com:443", "https://app.example.com"),
+        ] {
+            assert_eq!(
+                validate_bare_https_origin_with_local(raw, false).unwrap(),
+                expected
+            );
+        }
         let bad_origins = "*|https://*|https://*.example.com|http://app.example.com|\
             http://127.0.0.1:5173|https://APP.example.com|https://app.example.com/|\
             https://app.example.com/path|https://app.example.com?a=1|https://app.example.com?|\
@@ -1450,16 +1486,13 @@ mod tests {
         {
             assert!(validate_bare_https_origin_with_local(invalid, false).is_err());
         }
-
-        // debug 显式允许本地联调时仅放行 http://127.0.0.1:<port>
         assert_eq!(
             validate_bare_https_origin_with_local("http://127.0.0.1:5173", true).unwrap(),
             "http://127.0.0.1:5173"
         );
-        assert!(validate_bare_https_origin_with_local("http://127.0.0.1", true).is_err());
-        assert!(validate_bare_https_origin_with_local("http://localhost:5173", true).is_err());
-        assert!(validate_bare_https_origin_with_local("http://example.com:8080", true).is_err());
-        assert!(validate_bare_https_origin_with_local("http://127.0.0.1:5173/app", true).is_err());
+        for bad_local in "http://127.0.0.1|http://localhost:5173|http://example.com:8080|http://127.0.0.1:5173/app".split('|') {
+            assert!(validate_bare_https_origin_with_local(bad_local, true).is_err());
+        }
     }
 
     #[test]
@@ -1468,8 +1501,6 @@ mod tests {
             "https://app.example.com".to_string(),
             "https://sub.example.com:8443".to_string(),
         ];
-
-        // 精确命中白名单
         let ok_url = validate_app_launch_url_with_local(
             "https://app.example.com/home?tab=1",
             &allowlist,
@@ -1477,16 +1508,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ok_url.as_str(), "https://app.example.com/home?tab=1");
-
-        let ok_port_url = validate_app_launch_url_with_local(
+        let ok_port = validate_app_launch_url_with_local(
             "https://sub.example.com:8443/index.html",
             &allowlist,
             false,
         )
         .unwrap();
-        assert_eq!(ok_port_url.port(), Some(8443));
+        assert_eq!(ok_port.port(), Some(8443));
 
-        // 空 allowed_origins 或白名单含通配符 / path 一律 fail closed 拒绝
         assert!(
             validate_app_launch_url_with_local("https://app.example.com/", &[], false).is_err()
         );
@@ -1498,8 +1527,6 @@ mod tests {
             )
             .is_err());
         }
-
-        // 跨 origin / 跨端口 / http / userinfo / 危险 scheme 一律拒绝
         let bad_launches = "https://evil.example.com/|https://app.example.com.evil.com/|\
             https://app.example.com:8443/|http://app.example.com/|https://user:pass@app.example.com/|\
             https://app.example.com@evil.example.com/|https://@app.example.com/|javascript:alert(1)|\
@@ -1511,7 +1538,6 @@ mod tests {
             assert!(validate_app_launch_url_with_local(bad_launch, &allowlist, false).is_err());
         }
 
-        // 本地联调模式仅接受精确命中的 http://127.0.0.1:<port>
         let local_allow = vec!["http://127.0.0.1:5173".to_string()];
         assert!(validate_app_launch_url_with_local(
             "http://127.0.0.1:5173/app",
@@ -1549,27 +1575,26 @@ mod tests {
         assert_eq!(cleaned.canonical_url, valid_url);
 
         // 恶意或畸形 URL 一律拒绝
+        let (rid, cd) = (VALID_REQUEST_ID, VALID_CODE);
         let oversized = format!(
-            "minihbut://school-login?request_id={VALID_REQUEST_ID}&code={VALID_CODE}&pad={}",
+            "minihbut://school-login?request_id={rid}&code={cd}&pad={}",
             "x".repeat(MAX_DEEPLINK_LEN)
         );
-        for invalid in [
-            String::new(),
-            format!("https://school-login?request_id={VALID_REQUEST_ID}&code={VALID_CODE}"),
-            format!("javascript://school-login?request_id={VALID_REQUEST_ID}&code={VALID_CODE}"),
-            format!("minihbut://attacker:pw@school-login?request_id={VALID_REQUEST_ID}&code={VALID_CODE}"),
-            format!("minihbut://@school-login?request_id={VALID_REQUEST_ID}&code={VALID_CODE}"),
-            format!("minihbut://identity?request_id={VALID_REQUEST_ID}&code={VALID_CODE}"),
-            format!("minihbut://school-login/evil?request_id={VALID_REQUEST_ID}&code={VALID_CODE}"),
-            format!("minihbut://school-login:80?request_id={VALID_REQUEST_ID}&code={VALID_CODE}"),
-            format!("minihbut://school-login?request_id={VALID_REQUEST_ID}"),
-            format!("minihbut://school-login?code={VALID_CODE}"),
-            format!("minihbut://school-login?request_id=slr_short&code={VALID_CODE}"),
-            format!("minihbut://school-login?request_id={VALID_REQUEST_ID}&code=short"),
-            format!("minihbut://school-login?request_id={VALID_REQUEST_ID}&request_id={VALID_REQUEST_ID}&code={VALID_CODE}"),
-            oversized,
-        ] {
-            assert!(extract_school_login_deeplink(&invalid).is_none());
+        let bad_deeplinks = format!(
+            "|https://school-login?request_id={rid}&code={cd}|\
+            javascript://school-login?request_id={rid}&code={cd}|\
+            minihbut://attacker:pw@school-login?request_id={rid}&code={cd}|\
+            minihbut://@school-login?request_id={rid}&code={cd}|\
+            minihbut://identity?request_id={rid}&code={cd}|\
+            minihbut://school-login/evil?request_id={rid}&code={cd}|\
+            minihbut://school-login:80?request_id={rid}&code={cd}|\
+            minihbut://school-login?request_id={rid}|minihbut://school-login?code={cd}|\
+            minihbut://school-login?request_id=slr_short&code={cd}|\
+            minihbut://school-login?request_id={rid}&code=short|\
+            minihbut://school-login?request_id={rid}&request_id={rid}&code={cd}|{oversized}"
+        );
+        for invalid in bad_deeplinks.split('|') {
+            assert!(extract_school_login_deeplink(invalid).is_none());
         }
     }
 
@@ -1656,13 +1681,7 @@ mod tests {
 
         // 触发代际写入与延迟删除落盘，校验磁盘路径与全部 JSON 元数据均不含明文学号
         let rotated_a = rotate_profile_generations_for_clear(temp.path(), Some(sid_a)).unwrap();
-        let lock_err = || {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "locked",
-            ))
-        };
-        assert!(purge_or_defer_folders_with(temp.path(), &rotated_a, |_| lock_err()).unwrap());
+        assert!(purge_or_defer_folders_with(temp.path(), &rotated_a, simulated_lock_err).unwrap());
 
         for entry in std::fs::read_dir(temp.path().join(PROFILES_DIR_NAME)).unwrap() {
             let entry = entry.unwrap();
@@ -1683,7 +1702,6 @@ mod tests {
             compute_student_profile_hash(sid_a),
             compute_student_profile_hash(sid_b),
         );
-
         assert_eq!(current_student_generation(temp.path(), &hash_a), 0);
         let gen0_dir = prepare_persistent_profile_dir(temp.path(), &hash_a, 0).unwrap();
         std::fs::write(gen0_dir.join("Cookies"), b"sso=token_a").unwrap();
@@ -1692,13 +1710,7 @@ mod tests {
 
         let targets = rotate_profile_generations_for_clear(temp.path(), Some(sid_a)).unwrap();
         assert!(targets.contains(&hash_a) && current_student_generation(temp.path(), &hash_a) == 1);
-        let lock_err = || {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "locked",
-            ))
-        };
-        assert!(purge_or_defer_folders_with(temp.path(), &targets, |_| lock_err()).unwrap());
+        assert!(purge_or_defer_folders_with(temp.path(), &targets, simulated_lock_err).unwrap());
         assert!(gen0_dir.exists());
 
         let gen1_dir = prepare_persistent_profile_dir(temp.path(), &hash_a, 1).unwrap();
@@ -1731,16 +1743,20 @@ mod tests {
 
         let all_targets = rotate_profile_generations_for_clear(temp.path(), None).unwrap();
         assert!(all_targets.contains(&format!("{hash_a}-g1")) && all_targets.contains(&hash_b));
-        assert_eq!(current_student_generation(temp.path(), &hash_a), 2);
-        assert_eq!(current_student_generation(temp.path(), &hash_b), 1);
+        assert_eq!(
+            (
+                current_student_generation(temp.path(), &hash_a),
+                current_student_generation(temp.path(), &hash_b)
+            ),
+            (2, 1)
+        );
         let all_deferred =
             purge_or_defer_folders_with(temp.path(), &all_targets, |p| std::fs::remove_dir_all(p))
                 .unwrap();
         assert!(!all_deferred && !gen1_dir.exists() && !dir_b_gen0.exists());
 
         let mut active_scope = None;
-        let scope_a = format!("{hash_a}:g0");
-        let scope_b = format!("{hash_b}:g0");
+        let (scope_a, scope_b) = (format!("{hash_a}:g0"), format!("{hash_b}:g0"));
         assert!(update_active_scope_slot(&mut active_scope, &scope_a));
         assert!(!update_active_scope_slot(&mut active_scope, &scope_a));
         assert!(update_active_scope_slot(&mut active_scope, &scope_b));
@@ -1750,16 +1766,10 @@ mod tests {
     #[test]
     fn parses_macos_version_and_derives_rfc4122_store_identifier() {
         for supported in ["14.0", "14.6.1", "15.1", "15.0\n", "16.2.0"] {
-            assert!(
-                parse_macos_supports_persistent_data_store(supported),
-                "{supported:?}"
-            );
+            assert!(parse_macos_supports_persistent_data_store(supported));
         }
         for fallback in "13.6.9|13.0|12.7|11.7.10||  |14.x|14..1|v14.0|darwin".split('|') {
-            assert!(
-                !parse_macos_supports_persistent_data_store(fallback),
-                "{fallback:?}"
-            );
+            assert!(!parse_macos_supports_persistent_data_store(fallback));
         }
 
         let id_a_g0 = compute_macos_data_store_identifier("2024011001", 0);
@@ -1771,5 +1781,11 @@ mod tests {
         );
         assert!(id_a_g0 != id_a_g1 && id_a_g0 != id_b_g0);
         assert_eq!((id_a_g0[6] >> 4, id_a_g0[8] >> 6), (0x5, 0b10));
+    }
+
+    #[test]
+    fn wakeup_script_dispatches_poll_now_and_visibilitychange() {
+        assert!(SCHOOL_LOGIN_POLL_WAKEUP_SCRIPT.contains("minihbut:poll-now"));
+        assert!(SCHOOL_LOGIN_POLL_WAKEUP_SCRIPT.contains("visibilitychange"));
     }
 }

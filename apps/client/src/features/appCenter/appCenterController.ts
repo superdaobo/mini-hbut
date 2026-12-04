@@ -5,8 +5,8 @@
 //   - 拉取已审核应用目录（三态：remote / empty / error）；
 //   - 点击「打开应用」：校验 canLaunchApp → 桌面端调 invokeNative('app_center_open_window')，
 //     命令不可用或非桌面端平滑降级为系统浏览器 openExternal 并给出授权确认提示；
-//   - 挂载期间监听 Tauri 事件 `app-center://school-login-request`，将独立子窗口拦截的
-//     `minihbut://school-login?...` 转发给 openSchoolLogin(..., { source: 'app-center', appId, studentId })；
+//   - 生产环境由 NotificationCoordinator 全局常驻监听 `app-center://school-login-request`
+//     （避免切走页面卸载丢单或重复触发）；仅在测试显式注入 `listenSchoolLoginEvent` 时局部监听；
 //   - 同步与撤销当前学号的「已记住自动授权」偏好。
 
 import { ref, type Ref } from 'vue'
@@ -51,6 +51,7 @@ export interface AppCenterOpenWindowPayload {
   title: string
   launchUrl: string
   allowedOrigins: string[]
+  studentId?: string
 }
 
 export interface AppCenterControllerDeps {
@@ -149,15 +150,6 @@ const interpolate = (template: string, params: Record<string, string>): string =
   return out
 }
 
-const defaultListenSchoolLoginEvent = async (
-  handler: (payload: unknown) => void
-): Promise<() => void> => {
-  const eventApi = await import('@tauri-apps/api/event')
-  return eventApi.listen<unknown>(APP_CENTER_SCHOOL_LOGIN_EVENT, (event) => {
-    handler(event.payload)
-  })
-}
-
 const defaultTriggerSchoolLogin = async (
   request: SchoolLoginRequestRef,
   options: OpenSchoolLoginOptions
@@ -196,10 +188,12 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
         appId: payload.appId,
         title: payload.title,
         launchUrl: payload.launchUrl,
-        allowedOrigins: payload.allowedOrigins
+        allowedOrigins: payload.allowedOrigins,
+        studentId: String(payload.studentId ?? deps.getStudentId() ?? '').trim() || undefined
       }))
   const openExternalUrl = deps.openExternalUrl ?? openExternal
-  const listenSchoolLoginEvent = deps.listenSchoolLoginEvent ?? defaultListenSchoolLoginEvent
+  const customListenSchoolLoginEvent =
+    typeof deps.listenSchoolLoginEvent === 'function' ? deps.listenSchoolLoginEvent : null
   const triggerSchoolLogin = deps.triggerSchoolLogin ?? defaultTriggerSchoolLogin
 
   const syncRemembered = (): void => {
@@ -327,23 +321,26 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
         window.removeEventListener(REMEMBERED_APPS_CHANGED_EVENT, onRememberedChanged)
     }
 
-    const listenTask = isTauri()
-      ? listenSchoolLoginEvent(handleSchoolLoginEventPayload)
-          .then((unlisten) => {
-            if (disposed) {
-              try {
-                unlisten()
-              } catch {
-                // 忽略清理异常
+    // #1410：生产环境由 NotificationCoordinator 全局监听 app-center://school-login-request，
+    // 仅当调用方（如单元测试）显式注入 listenSchoolLoginEvent 时才挂载局部监听，避免重复消费。
+    const listenTask =
+      customListenSchoolLoginEvent && isTauri()
+        ? customListenSchoolLoginEvent(handleSchoolLoginEventPayload)
+            .then((unlisten) => {
+              if (disposed) {
+                try {
+                  unlisten()
+                } catch {
+                  // 忽略清理异常
+                }
+                return
               }
-              return
-            }
-            unlistenTauriEvent = unlisten
-          })
-          .catch(() => {
-            // 非桌面端或事件通道不可用时静默忽略
-          })
-      : Promise.resolve()
+              unlistenTauriEvent = unlisten
+            })
+            .catch(() => {
+              // 非桌面端或事件通道不可用时静默忽略
+            })
+        : Promise.resolve()
 
     await Promise.all([refreshCatalog(false), listenTask])
   }

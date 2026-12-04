@@ -25,9 +25,21 @@ vi.mock('../../platform', () => ({
   }
 }))
 
-vi.mock('../../platform/deep_link', () => ({
-  installMiniHbutDeepLinkListeners: vi.fn()
+vi.mock('../../platform/native', () => ({
+  isTauriRuntime: vi.fn(() => false)
 }))
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn(async () => () => {})
+}))
+
+vi.mock('../../platform/deep_link', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../platform/deep_link')>()
+  return {
+    ...actual,
+    installMiniHbutDeepLinkListeners: vi.fn()
+  }
+})
 
 vi.mock('../../platform/notification_actions', () => ({
   resolveNotificationActionTarget: vi.fn(() => ({ view: 'home' }))
@@ -37,17 +49,24 @@ vi.mock('../../navigation/app_navigation', () => ({
   normalizeViewName: (view: unknown) => String(view || '')
 }))
 
-vi.mock('../../features/school_login/schoolLoginStore', () => ({
-  openSchoolLogin: vi.fn(async () => {})
-}))
+vi.mock('../../features/school_login/schoolLoginStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../features/school_login/schoolLoginStore')>()
+  return {
+    ...actual,
+    openSchoolLogin: vi.fn(async () => {})
+  }
+})
 
 vi.mock('../../features/school_login/overlayHost', () => ({
   ensureSchoolLoginOverlayMounted: vi.fn()
 }))
 
+import { listen as listenTauriEvent } from '@tauri-apps/api/event'
 import { createNotificationCoordinator, msUntilNextDayCrossover } from './NotificationCoordinator'
+import { isTauriRuntime } from '../../platform/native'
 import { tryWriteSnapshotFromCache } from '../../utils/widget_bridge'
 import { installMiniHbutDeepLinkListeners } from '../../platform/deep_link'
+import { APP_CENTER_SCHOOL_LOGIN_EVENT } from '../../features/appCenter/appCenterController'
 import { openSchoolLogin } from '../../features/school_login/schoolLoginStore'
 import { ensureSchoolLoginOverlayMounted } from '../../features/school_login/overlayHost'
 
@@ -195,5 +214,84 @@ describe('goal-20 school-login 深链分发', () => {
     expect(ensureSchoolLoginOverlayMounted).toHaveBeenCalled() // 弹窗按需挂载（不改 App.vue）
     expect(runtime.identity.submitIntent).not.toHaveBeenCalled()
     expect(runtime.identity.submitConfirmIntent).not.toHaveBeenCalled()
+  })
+})
+
+// ─── #1410：全局常驻监听应用中心独立窗口 school-login 请求，切离页面不丢单 ────────
+
+describe('#1410 全局监听 app-center://school-login-request', () => {
+  const REQUEST_ID = 'slr_' + 'A'.repeat(22)
+  const CODE = 'B'.repeat(22)
+  const LOGIN_URL = `minihbut://school-login?request_id=${REQUEST_ID}&code=${CODE}`
+
+  beforeEach(() => {
+    vi.stubGlobal('window', {
+      addEventListener: vi.fn(),
+      setInterval: vi.fn(),
+      clearInterval: vi.fn(),
+      setTimeout: vi.fn()
+    })
+    vi.mocked(isTauriRuntime).mockReturnValue(true)
+    vi.mocked(listenTauriEvent).mockReset()
+    vi.mocked(openSchoolLogin).mockClear()
+    vi.mocked(ensureSchoolLoginOverlayMounted).mockClear()
+  })
+
+  afterEach(() => {
+    vi.mocked(isTauriRuntime).mockReturnValue(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('主窗口停留在 home 或 schedule 等非应用中心视图时仍稳定接收授权事件，且重复安装保持幂等', async () => {
+    let capturedListener: ((event: { payload: unknown }) => void) | null = null
+    vi.mocked(listenTauriEvent).mockImplementation((async (eventName, cb) => {
+      if (eventName === APP_CENTER_SCHOOL_LOGIN_EVENT) {
+        capturedListener = cb as (event: { payload: unknown }) => void
+      }
+      return () => {}
+    }) as typeof listenTauriEvent)
+
+    const { coordinator, state } = makeRuntime(SID)
+    state.currentView.value = 'home'
+
+    coordinator.installWidgetDeeplinkListeners()
+    coordinator.installWidgetDeeplinkListeners() // 幂等守卫：只注册一次
+    await vi.dynamicImportSettled()
+
+    expect(listenTauriEvent).toHaveBeenCalledTimes(1)
+    expect(listenTauriEvent).toHaveBeenCalledWith(
+      APP_CENTER_SCHOOL_LOGIN_EVENT,
+      expect.any(Function)
+    )
+    expect(capturedListener).not.toBeNull()
+
+    // 在 home 视图收到事件
+    capturedListener!({ payload: { appId: 'forum', url: LOGIN_URL } })
+    expect(ensureSchoolLoginOverlayMounted).toHaveBeenCalledTimes(1)
+    expect(openSchoolLogin).toHaveBeenCalledTimes(1)
+    expect(openSchoolLogin).toHaveBeenLastCalledWith(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: SID }
+    )
+
+    // 切换到 schedule 视图且账号更新后再次收到事件：实时读取最新 studentId，零丢单
+    state.currentView.value = 'schedule'
+    state.studentId.value = '2025999999'
+    const nextReqId = 'slr_' + 'C'.repeat(22)
+    capturedListener!({
+      payload: {
+        appId: 'wiki',
+        url: `minihbut://school-login?request_id=${nextReqId}&code=${CODE}`
+      }
+    })
+    expect(openSchoolLogin).toHaveBeenCalledTimes(2)
+    expect(openSchoolLogin).toHaveBeenLastCalledWith(
+      { requestId: nextReqId, code: CODE },
+      { source: 'app-center', appId: 'wiki', studentId: '2025999999' }
+    )
+
+    // 畸形事件静默忽略
+    capturedListener!({ payload: { appId: 'forum', url: 'https://evil.example/phish' } })
+    expect(openSchoolLogin).toHaveBeenCalledTimes(2)
   })
 })
