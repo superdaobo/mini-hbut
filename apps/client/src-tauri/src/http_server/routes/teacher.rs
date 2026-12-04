@@ -125,6 +125,7 @@ pub(crate) fn router() -> Router<HttpState> {
         .route("/v2/teacher/class-schedule", post(teacher_class_schedule))
         .route("/v2/teacher/room-schedule", post(teacher_room_schedule))
         .route("/v2/teacher/portal-cards", post(teacher_portal_cards))
+        .route("/v2/teacher/campus-code", post(teacher_campus_code))
         .route(
             "/v2/teacher/chaoxing-courses",
             post(teacher_chaoxing_courses),
@@ -232,6 +233,20 @@ async fn teacher_portal_cards(
     ensure_sensitive_bridge_auth(&headers, &state)?;
     service(&state)
         .fetch_portal_cards()
+        .await
+        .map(ok)
+        .map_err(map_error)
+}
+
+/// 教师端一码通校园码（#1360 只读：虚拟卡状态、刷新周期与票据只读信息）。
+async fn teacher_campus_code(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
+{
+    ensure_sensitive_bridge_auth(&headers, &state)?;
+    service(&state)
+        .fetch_campus_code()
         .await
         .map(ok)
         .map_err(map_error)

@@ -292,3 +292,11 @@ pub(crate) async fn teacher_roster_by_class_fetch(
         .await
         .map_err(map_error)
 }
+
+/// 教师端一码通校园码只读状态（#1360：含虚拟卡状态与刷新周期，严禁付款码/支付调用）。
+#[tauri::command]
+pub(crate) async fn teacher_campus_code_fetch(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    service(&state).fetch_campus_code().await.map_err(map_error)
+}

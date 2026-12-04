@@ -260,6 +260,7 @@ fn main() {
         "sync_schedule",
         "teacher_adjustment_fetch",
         "teacher_attendance_fetch",
+        "teacher_campus_code_fetch",
         "teacher_chaoxing_analytics_fetch",
         "teacher_chaoxing_courses_fetch",
         "teacher_chaoxing_monitor_fetch",

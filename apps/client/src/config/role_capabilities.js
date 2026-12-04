@@ -95,7 +95,14 @@ export const TEACHER_VIEW_IDS = new Set([
   'teacherchaoxinganalytics',
   'teacherportal',
   'teacherclassschedule',
-  'teacherroomschedule'
+  'teacherroomschedule',
+  // #1360：教师端一码通校园码只读展示（严禁付款码/支付）
+  'teachercampuscode'
+])
+
+/** 严格仅教师可访问的视图（学生/非教师身份访问也会被路由门禁显式拦截，如 #1360）。 */
+export const TEACHER_ONLY_VIEW_IDS = new Set([
+  'teachercampuscode'
 ])
 
 /**
@@ -136,18 +143,20 @@ export const TEACHER_ALLOWED_VIEW_IDS = new Set([
 /**
  * 路由级角色能力门禁。
  *
- * - 非教师身份（学生 / 未知 / 空）：返回 `true`，完全交给既有策略层
- *   （`isViewAllowed` / 每日秘钥 / 登录门禁），**学生行为零回归**。
+ * - 非教师身份（学生 / 未知 / 空）：若命中 [`TEACHER_ONLY_VIEW_IDS`]（如 #1360 教师校园码）
+ *   则显式拦截返回 `false`；其余视图返回 `true`，完全交给既有策略层（**学生行为零回归**）。
  * - 教师身份：仅当 viewId 登记在 [`TEACHER_ALLOWED_VIEW_IDS`] 时放行；
  *   未登记的新视图默认拒绝。
  *
- * @param {string} viewId 视图 id（如 `grades` / `teacherteaching`）
+ * @param {string} viewId 视图 id（如 `grades` / `teacherteaching` / `teachercampuscode`）
  * @param {string} role 当前身份（`student` / `teacher`）
  * @returns {boolean}
  */
 export const isViewAllowedForRole = (viewId, role) => {
-  if (!isTeacherRole(role)) return true
   const id = String(viewId ?? '').trim()
+  if (!isTeacherRole(role)) {
+    return !TEACHER_ONLY_VIEW_IDS.has(id)
+  }
   if (!id) return false
   return TEACHER_ALLOWED_VIEW_IDS.has(id)
 }

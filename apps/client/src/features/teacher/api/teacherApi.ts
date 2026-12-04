@@ -636,3 +636,24 @@ export const fetchTeacherRosterByClass = (
     },
     options
   )
+
+/**
+ * 教师端一码通校园码只读快照（#1360：`teacher_campus_code_fetch` / `/v2/teacher/campus-code`）。
+ *
+ * 严格只读：后端仅允许 POST 调用 `/server/user/info`、`/server/virtualCard/config`、
+ * `/server/virtualCard/getTicketInfo` 三条查询接口，严禁付款码生成或任何支付调用。
+ */
+export const fetchTeacherCampusCode = (
+  options: TeacherFetchOptions = {}
+): Promise<TeacherLoadState<TeacherRawPayload>> =>
+  runTeacherFetch<TeacherRawPayload>(
+    {
+      command: 'teacher_campus_code_fetch',
+      tauriArgs: {},
+      bridgePath: '/v2/teacher/campus-code',
+      bridgePayload: {},
+      normalize: (raw) => raw as TeacherRawPayload,
+      isEmpty: emptyWhenNoKeys
+    },
+    options
+  )

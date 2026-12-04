@@ -61,6 +61,8 @@ export const HIERARCHICAL_PARENT_VIEW_MAP: Readonly<Record<string, string>> = Ob
   teacherteaching: 'home',
   teacherexams: 'home',
   teachernotifications: 'home',
+  // #1360：教师端一码通校园码只读页返回回首页
+  teachercampuscode: 'home',
   // #905：游乐场返回回到「更多」页（与其入口层级一致）
   game_center: 'more',
   smart_orientation: 'home'
