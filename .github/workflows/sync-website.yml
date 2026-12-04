@@ -58,8 +58,8 @@ jobs:
               RELEASES_SRC="$RESTORE_DIR/dist/releases"
             fi
             if [ -n "$RELEASES_SRC" ]; then
-              mkdir -p website/public/releases
-              cp -a "$RELEASES_SRC/." website/public/releases/
+              mkdir -p website-next/public/releases
+              cp -a "$RELEASES_SRC/." website-next/public/releases/
               echo "Restored existing release directories from website-pages"
             else
               echo "website-pages has no releases, skip restore"
@@ -82,8 +82,8 @@ jobs:
               MODULES_SRC="$RESTORE_DIR/dist/modules"
             fi
             if [ -n "$MODULES_SRC" ]; then
-              mkdir -p website/public/modules
-              cp -a "$MODULES_SRC/." website/public/modules/
+              mkdir -p website-next/public/modules
+              cp -a "$MODULES_SRC/." website-next/public/modules/
               echo "Restored existing module directories from website-pages"
             else
               echo "website-pages has no modules, skip restore"
@@ -115,7 +115,7 @@ jobs:
           }
 
           TAG="${{ steps.release.outputs.TAG }}"
-          DEST="website/public/releases/${TAG}"
+          DEST="website-next/public/releases/${TAG}"
           rm -rf "$DEST"
           mkdir -p "$DEST"
           gh_download_retry "$TAG" "$DEST"
@@ -146,7 +146,7 @@ jobs:
           }
 
           if gh release view dev-latest --json tagName -q .tagName >/dev/null 2>&1; then
-            DEST="website/public/releases/dev-latest"
+            DEST="website-next/public/releases/dev-latest"
             rm -rf "$DEST"
             mkdir -p "$DEST"
             if gh_download_retry dev-latest "$DEST"; then
@@ -168,6 +168,7 @@ jobs:
       - name: Generate release manifests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_DIR: website-next/public/releases
           RELEASE_CHANNEL: main
           STABLE_TAG: ${{ steps.release.outputs.TAG }}
           SOURCE_REF: ${{ github.ref_name }}
@@ -183,7 +184,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             apps/client/package-lock.json
-            website/package-lock.json
+            website-next/package-lock.json
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -199,6 +200,8 @@ jobs:
       - name: Build website modules
         env:
           MODULE_SOURCE_CHANNEL: main
+          MODULE_SOURCE_ROOT: website/modules-src
+          MODULE_OUTPUT_ROOT: website-next/public/modules
           MODULE_BASE_URL: https://hbut.6661111.xyz/modules
         run: |
           set -euo pipefail
@@ -210,34 +213,32 @@ jobs:
           set -euo pipefail
           npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Build website Hero app demo (offline Vue)
-        working-directory: apps/client
-        run: |
-          set -euo pipefail
-          npm run build:website-demo
-
       - name: Build website (EdgeOne / custom domain)
         run: |
-          cd website
+          set -euo pipefail
+          cd website-next
+          rm -rf dist
           npm ci --prefer-offline --no-audit --no-fund
           npm run build
 
       - name: Deploy to website-pages branch (EdgeOne)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_SOURCE_DIR: website-next/dist
           DEPLOY_MESSAGE: "deploy: sync website from ${{ github.sha }}"
         run: bash scripts/ci/deploy_website_pages.sh
 
       - name: Build website (GitHub Pages /mini-hbut)
         run: |
-          cd website
+          set -euo pipefail
+          cd website-next
           rm -rf dist
-          npm ci --prefer-offline --no-audit --no-fund
-          GITHUB_PAGES=true npm run build
+          GITHUB_PAGES=true npm run build:only
 
       - name: Deploy to gh-pages branch (GitHub Pages)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_SOURCE_DIR: website-next/dist
           DEPLOY_MESSAGE: "deploy: github-pages from ${{ github.sha }}"
         run: bash scripts/ci/deploy_github_pages.sh
 

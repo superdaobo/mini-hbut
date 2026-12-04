@@ -24,6 +24,8 @@ import {
 } from '../utils/electricity_usage_ui'
 import { TPageHeader, TEmptyState } from './templates'
 import { useI18n } from '../utils/app_i18n'
+import { isTestAccountSession } from '../utils/test_account.js'
+import { resolveTestAccountHttpResponse } from '../utils/test_account_fixtures.js'
 
 const props = defineProps({
   studentId: { type: String, default: '' }
@@ -193,31 +195,95 @@ const mergeLevels = (rawData) => {
   }))
 }
 
+const isValidDormPath = (tree, path) => {
+  if (!Array.isArray(tree) || !Array.isArray(path) || path.length !== 4) return false
+  const area = findByValue(tree, path[0])
+  const building = findByValue(area?.children, path[1])
+  const level = findByValue(building?.children, path[2])
+  const room = findByValue(level?.children, path[3])
+  return Boolean(area && building && level && room)
+}
+
+const resolveDemoDefaultDormPath = (tree) => {
+  if (!Array.isArray(tree) || tree.length === 0) return []
+  const area = findByValue(tree, 'nanhu') || tree[0]
+  const building = findByValue(area?.children, 'dongyuan-1') || area?.children?.[0]
+  const levels = Array.isArray(building?.children) ? building.children : []
+  const level =
+    levels.find((l) => l?._isDual && String(l?._floorNum) === '3') ||
+    levels.find((l) => l?._isDual) ||
+    levels[0]
+  const rooms = Array.isArray(level?.children) ? level.children : []
+  const room =
+    findByValue(rooms, 'dy1-l3-302') ||
+    rooms[1] ||
+    rooms[0]
+  if (!area?.value || !building?.value || !level?.value || !room?.value) return []
+  return [
+    normalizePathValue(area.value),
+    normalizePathValue(building.value),
+    normalizePathValue(level.value),
+    normalizePathValue(room.value)
+  ]
+}
+
+const applyResolvedDormSelection = (path, { persist = false } = {}) => {
+  selectedPath.value = [...path]
+  const levelNode = currentLevel.value
+  if (levelNode?._isDual) {
+    isDualBilling.value = true
+    currentLevelMapping.value = {
+      lightLayerId: levelNode._lightLayerId,
+      acLayerId: levelNode._acLayerId
+    }
+    const roomNode = levelNode.children?.find((r) => r.value === selectedPath.value[3])
+    if (roomNode?._acRoomValue) {
+      localStorage.setItem('last_dorm_ac_room', JSON.stringify(roomNode._acRoomValue))
+    } else {
+      localStorage.removeItem('last_dorm_ac_room')
+    }
+  } else {
+    isDualBilling.value = false
+    currentLevelMapping.value = null
+    localStorage.removeItem('last_dorm_ac_room')
+  }
+  if (persist) {
+    localStorage.setItem('last_dorm_selection', JSON.stringify(selectedPath.value))
+    const labelText = roomLabelText()
+    if (labelText) {
+      localStorage.setItem('last_dorm_selection_label', labelText)
+    }
+  }
+}
+
 // 加载宿舍数据
 onMounted(async () => {
   try {
     const { data } = await fetchDormitoryDataset()
     dormData.value = mergeLevels(data?.data || [])
-    
-    // 尝试加载上次选择
+
+    // 尝试加载上次选择，并校验路径在当前数据集中有效
     const saved = localStorage.getItem('last_dorm_selection')
+    let parsedSaved = []
     if (saved) {
-      selectedPath.value = normalizeSelectionPath(JSON.parse(saved))
-      if (selectedPath.value.length === 4) {
-        // 恢复选择后同步更新空调房间映射
-        const levelNode = currentLevel.value
-        if (levelNode?._isDual) {
-          isDualBilling.value = true
-          currentLevelMapping.value = {
-            lightLayerId: levelNode._lightLayerId,
-            acLayerId: levelNode._acLayerId
-          }
-          const roomNode = levelNode.children?.find(r => r.value === selectedPath.value[3])
-          if (roomNode?._acRoomValue) {
-            localStorage.setItem('last_dorm_ac_room', JSON.stringify(roomNode._acRoomValue))
-          }
-        }
+      try {
+        parsedSaved = normalizeSelectionPath(JSON.parse(saved))
+      } catch {
+        parsedSaved = []
+      }
+    }
+    if (isValidDormPath(dormData.value, parsedSaved)) {
+      applyResolvedDormSelection(parsedSaved)
+      fetchBalance()
+      if (isTestAccountSession()) {
+        void loadUsageStats()
+      }
+    } else if (isTestAccountSession()) {
+      const defaultDemoPath = resolveDemoDefaultDormPath(dormData.value)
+      if (defaultDemoPath.length === 4) {
+        applyResolvedDormSelection(defaultDemoPath, { persist: true })
         fetchBalance()
+        void loadUsageStats()
       }
     }
   } catch (e) {
@@ -316,6 +382,14 @@ const handleSelect = (level, value) => {
 
 // 单次余额请求
 const requestBalanceOnline = async (payload, cacheKey, isCurrent) => {
+  // 演示账号：完全离线走内置夹具，不发真实请求
+  if (isTestAccountSession()) {
+    const data = resolveTestAccountHttpResponse('post', '/v2/electricity/balance', payload)
+    if (isCurrent() && data?.success && data?.offline !== true) {
+      setCachedData(cacheKey, data)
+    }
+    return { data, timestamp: Date.now() }
+  }
   const res = await axios.post(`${API_BASE}/v2/electricity/balance`, payload)
   const data = res?.data
   if (isCurrent() && data?.success && data?.offline !== true) {
@@ -750,7 +824,7 @@ const roomLabelText = () => {
 }
 
 const loadUsageStats = async () => {
-  if (!isTauriRuntime()) return
+  if (!isTauriRuntime() && !isTestAccountSession()) return
   const reqId = ++usageRequestSeq
   usageLoading.value = true
   usageError.value = ''
@@ -814,7 +888,7 @@ const loadUsageStats = async () => {
 
 // 进入页加载；切换完整房间后重新拉趋势
 onMounted(() => {
-  if (isTauriRuntime()) void loadUsageStats()
+  if (isTauriRuntime() || isTestAccountSession()) void loadUsageStats()
 })
 
 watch(

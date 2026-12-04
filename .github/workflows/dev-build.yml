@@ -1014,8 +1014,8 @@ jobs:
               RELEASES_SRC="$RESTORE_DIR/dist/releases"
             fi
             if [ -n "$RELEASES_SRC" ]; then
-              mkdir -p website/public/releases
-              cp -a "$RELEASES_SRC/." website/public/releases/
+              mkdir -p website-next/public/releases
+              cp -a "$RELEASES_SRC/." website-next/public/releases/
               echo "Restored existing release directories from website-pages"
             else
               echo "website-pages has no releases, skip restore"
@@ -1038,8 +1038,8 @@ jobs:
               MODULES_SRC="$RESTORE_DIR/dist/modules"
             fi
             if [ -n "$MODULES_SRC" ]; then
-              mkdir -p website/public/modules
-              cp -a "$MODULES_SRC/." website/public/modules/
+              mkdir -p website-next/public/modules
+              cp -a "$MODULES_SRC/." website-next/public/modules/
               echo "Restored existing module directories from website-pages"
             else
               echo "website-pages has no modules, skip restore"
@@ -1058,7 +1058,7 @@ jobs:
             echo "No stable release found, skip"
             echo "HAS_STABLE=false" >> "$GITHUB_ENV"
           else
-            DEST="website/public/releases/${TAG}"
+            DEST="website-next/public/releases/${TAG}"
             rm -rf "$DEST"
             mkdir -p "$DEST"
             gh release download "$TAG" --dir "$DEST" --pattern "Mini-HBUT_*" --clobber
@@ -1083,7 +1083,7 @@ jobs:
       - name: Copy dev assets for CDN
         run: |
           set -euo pipefail
-          LATEST_DEST="website/public/releases/dev-latest"
+          LATEST_DEST="website-next/public/releases/dev-latest"
           rm -rf "$LATEST_DEST"
           mkdir -p "$LATEST_DEST"
           cp dev-assets/* "$LATEST_DEST/"
@@ -1094,6 +1094,7 @@ jobs:
       - name: Generate release manifests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_DIR: website-next/public/releases
           RELEASE_CHANNEL: dev
           STABLE_TAG: ${{ env.STABLE_TAG }}
           BETA_VERSION: ${{ needs.meta.outputs.beta_version }}
@@ -1110,11 +1111,13 @@ jobs:
           cache: npm
           cache-dependency-path: |
             apps/client/package-lock.json
-            website/package-lock.json
+            website-next/package-lock.json
 
       - name: Build website modules (dev channel)
         env:
           MODULE_CHANNEL: dev
+          MODULE_SOURCE_ROOT: website/modules-src
+          MODULE_OUTPUT_ROOT: website-next/public/modules
           MODULE_BASE_URL: https://hbut.6661111.xyz/modules
           MODULE_VERSION: ${{ needs.meta.outputs.beta_version }}
         run: |
@@ -1127,20 +1130,17 @@ jobs:
           set -euo pipefail
           npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Build website Hero app demo (offline Vue)
-        working-directory: apps/client
-        run: |
-          set -euo pipefail
-          npm run build:website-demo
-
       - name: Build website
         run: |
-          cd website
+          set -euo pipefail
+          cd website-next
+          rm -rf dist
           npm ci --prefer-offline --no-audit --no-fund
           npm run build
 
       - name: Deploy to website-pages branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_SOURCE_DIR: website-next/dist
           DEPLOY_MESSAGE: "deploy: dev-build ${{ needs.meta.outputs.beta_version }}"
         run: bash scripts/ci/deploy_website_pages.sh
