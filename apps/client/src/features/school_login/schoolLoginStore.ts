@@ -14,6 +14,7 @@ import { reactive, readonly } from 'vue'
 
 import { invokeNative, isTauriRuntime } from '../../platform/native'
 import { parseMiniHbutDeepLink } from '../../platform/deep_link'
+import { showToast } from '../../utils/toast'
 import { isAppLoginRemembered, rememberAppLogin } from '../appCenter/rememberedApps'
 
 export type SchoolLoginPhase = 'idle' | 'loading' | 'confirm' | 'approving' | 'done' | 'denied' | 'error'
@@ -156,8 +157,18 @@ interface SchoolLoginContext {
 /** 只在模块闭包里保存，不进响应式状态（避免被 devtools / 序列化带出） */
 let current: SchoolLoginRequestRef | null = null
 let currentContext: SchoolLoginContext | null = null
+let silentInFlightRequestId: string | null = null
 
 export const schoolLoginState = readonly(state)
+
+const invokeBestEffort = (command: string, args?: Record<string, unknown>): void => {
+  try {
+    const call = args === undefined ? invokeNative(command) : invokeNative(command, args)
+    void Promise.resolve(call).catch(() => {})
+  } catch {
+    // 窗口聚焦/唤醒为体验增强，异常静默忽略
+  }
+}
 
 const resetState = (): void => {
   state.phase = 'idle'
@@ -184,22 +195,83 @@ export const setRememberAppChecked = (checked: boolean): void => {
 }
 
 /**
- * 收到登录请求（深链 / 扫码 / 粘贴 / 应用中心独立窗口）：读取请求信息并弹出确认。
- * 正在批准时忽略新请求。
+ * 收到登录请求（深链 / 扫码 / 粘贴 / 应用中心独立窗口）：读取请求信息并按来源走静默或确认弹窗流程。
+ * 正在批准、静默授权进行中，或同一 requestId 已在处理中时忽略重复投递。
  *
  * 安全红线：
  * - 外部来源（source !== 'app-center'）永远停留在 confirm 态等待用户手动确认，绝不自动同意（防钓鱼）；
- * - 仅当 source === 'app-center' 且该 (studentId, appId) 已被明确记住时，才在读完 detail 后自动确认。
+ * - 仅当 source === 'app-center' 且该 (studentId, appId) 已被明确记住时，后台静默核验批准且不抢主窗焦点。
  */
 export const openSchoolLogin = async (
   request: SchoolLoginRequestRef,
   options?: OpenSchoolLoginOptions
 ): Promise<void> => {
-  if (state.phase === 'approving') return
-  resetState()
+  if (
+    state.phase === 'approving' ||
+    silentInFlightRequestId !== null ||
+    current?.requestId === request.requestId
+  ) {
+    return
+  }
+
   const source: SchoolLoginSource = options?.source === 'app-center' ? 'app-center' : 'external'
   const appId = String(options?.appId || '').trim()
   const studentId = String(options?.studentId || '').trim()
+
+  // 仅应用中心来源且具备明确学号与应用 ID 时启用「记住此应用」逻辑
+  const eligibleForRemember =
+    source === 'app-center' && appId !== '' && studentId !== ''
+
+  // #1410：已记住的应用中心应用后台静默完成，state.phase 保持 idle，不弹确认框、不抢主窗焦点
+  if (eligibleForRemember && isAppLoginRemembered(studentId, appId)) {
+    resetState()
+    if (!isTauriRuntime()) {
+      fail(REASON_TEXT.not_in_app)
+      return
+    }
+    silentInFlightRequestId = request.requestId
+    let detail: SchoolLoginDetailPayload | null = null
+    try {
+      detail = await invokeNative<SchoolLoginDetailPayload>('identity_school_login_detail', {
+        requestId: request.requestId,
+        code: request.code
+      })
+    } catch {
+      detail = null
+    }
+    if (!detail || !detail.ok) {
+      silentInFlightRequestId = null
+      invokeBestEffort('app_center_focus_main_window')
+      fail(schoolLoginReasonText(detail?.reason || 'network_error'))
+      return
+    }
+
+    const clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
+    let approval: SchoolLoginApprovalPayload | null = null
+    try {
+      approval = await invokeNative<SchoolLoginApprovalPayload>('identity_school_login_approve', {
+        requestId: request.requestId,
+        code: request.code
+      })
+    } catch {
+      approval = null
+    }
+    silentInFlightRequestId = null
+    if (!approval || !approval.ok) {
+      invokeBestEffort('app_center_focus_main_window')
+      fail(schoolLoginReasonText(approval?.reason || 'network_error', approval?.verify?.reason))
+      return
+    }
+
+    showToast(`已自动登录「${clientName}」`, 'success')
+    invokeBestEffort('app_center_complete_school_login', {
+      appId,
+      focusAppWindow: false
+    })
+    return
+  }
+
+  resetState()
   current = { requestId: request.requestId, code: request.code }
   currentContext = { source, appId, studentId }
   state.phase = 'loading'
@@ -213,10 +285,14 @@ export const openSchoolLogin = async (
   const openedContext = currentContext
   let detail: SchoolLoginDetailPayload | null = null
   try {
-    detail = await invokeNative<SchoolLoginDetailPayload>('identity_school_login_detail', {
+    const detailTask = invokeNative<SchoolLoginDetailPayload>('identity_school_login_detail', {
       requestId: opened.requestId,
       code: opened.code
     })
+    if (openedContext.source === 'app-center') {
+      invokeBestEffort('app_center_focus_main_window')
+    }
+    detail = await detailTask
   } catch {
     detail = null
   }
@@ -230,32 +306,18 @@ export const openSchoolLogin = async (
   state.clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
   state.sharedFields = (detail.shared_fields || []).filter((field) => field in SHARED_FIELD_LABELS)
   state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
-  state.phase = 'confirm'
-
-  // 仅应用中心来源且具备明确学号与应用 ID 时启用「记住此应用」逻辑
-  const eligibleForRemember =
-    openedContext.source === 'app-center' &&
-    openedContext.appId !== '' &&
-    openedContext.studentId !== ''
-
-  if (eligibleForRemember && isAppLoginRemembered(openedContext.studentId, openedContext.appId)) {
-    state.autoApproved = true
-    state.canRememberApp = false
-    state.rememberAppChecked = false
-    await confirmSchoolLogin()
-    return
-  }
-
   state.canRememberApp = eligibleForRemember
   state.rememberAppChecked = false
   state.autoApproved = false
+  state.phase = 'confirm'
 }
 
-/** 用户点「确认登录」（或已记住的应用中心应用自动触发）：Rust 侧先学号核验再签名批准 */
+/** 用户点「确认登录」：Rust 侧先学号核验再签名批准 */
 export const confirmSchoolLogin = async (options?: { remember?: boolean }): Promise<void> => {
   if (state.phase !== 'confirm' || !current) return
   const approving = current
   const ctx = currentContext
+  const clientName = state.clientName || DEFAULT_CLIENT_NAME
   const shouldRemember = Boolean(options?.remember ?? state.rememberAppChecked)
   state.phase = 'approving'
   let result: SchoolLoginApprovalPayload | null = null
@@ -281,7 +343,18 @@ export const confirmSchoolLogin = async (options?: { remember?: boolean }): Prom
     ctx.appId !== '' &&
     ctx.studentId !== ''
   ) {
-    rememberAppLogin(ctx.studentId, ctx.appId, state.clientName)
+    rememberAppLogin(ctx.studentId, ctx.appId, clientName)
+  }
+  if (ctx?.source === 'app-center') {
+    showToast(`已确认登录「${clientName}」`, 'success')
+    resetState()
+    if (ctx.appId !== '') {
+      invokeBestEffort('app_center_complete_school_login', {
+        appId: ctx.appId,
+        focusAppWindow: true
+      })
+    }
+    return
   }
   state.verifyStatus = result.verify?.status || ''
   state.studentMasked = result.student_id_masked || ''
@@ -311,4 +384,5 @@ export const closeSchoolLogin = (): void => {
 }
 
 /** 仅供单测：当前是否还持有 code（验证关闭即清空） */
-export const __hasPendingCodeForTest = (): boolean => current !== null
+export const __hasPendingCodeForTest = (): boolean =>
+  current !== null || silentInFlightRequestId !== null

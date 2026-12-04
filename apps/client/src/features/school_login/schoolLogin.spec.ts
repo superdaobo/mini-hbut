@@ -6,8 +6,13 @@ vi.mock('../../platform/native', () => ({
   isTauriRuntime: vi.fn(() => true)
 }))
 
+vi.mock('../../utils/toast', () => ({
+  showToast: vi.fn()
+}))
+
 import { invokeNative, isTauriRuntime } from '../../platform/native'
 import { parseMiniHbutDeepLink } from '../../platform/deep_link'
+import { showToast } from '../../utils/toast'
 import { parseIdentityQr } from '../identity/qr/parseIdentityQr'
 import {
   SHARED_FIELD_LABELS,
@@ -42,6 +47,7 @@ const detailOk = {
 
 beforeEach(() => {
   mockInvoke.mockReset()
+  vi.mocked(showToast).mockReset()
   vi.mocked(isTauriRuntime).mockReturnValue(true)
   closeSchoolLogin()
 })
@@ -220,7 +226,7 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
     vi.unstubAllGlobals()
   })
 
-  it('安全红线：外部扫码/外部深链即使该应用已记住，也永远弹窗确认、绝不自动同意', async () => {
+  it('安全红线：外部扫码/外部深链即使该应用已记住，也永远弹窗确认、绝不自动同意，确认后保留 done 回执', async () => {
     rememberAppLogin('2025000001', 'forum', '校园论坛')
 
     mockInvoke.mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
@@ -234,15 +240,20 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
     // 只调了 detail，绝未自动调用 approve
     expect(mockInvoke).toHaveBeenCalledTimes(1)
 
-    // 外部来源即使强行传 remember=true 也不会写入记住列表
+    // 外部来源即使强行传 remember=true 也不会写入记住列表，且停留在 done 完成态供用户查看回执
     mockInvoke.mockResolvedValueOnce({ ok: true, status: 'approved', verify: { ok: true, status: 'reused' } })
     clearRememberedAppLogins('2025000001')
     await confirmSchoolLogin({ remember: true })
     expect(isAppLoginRemembered('2025000001', 'forum')).toBe(false)
+    expect(schoolLoginState.phase).toBe('done')
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      'app_center_complete_school_login',
+      expect.anything()
+    )
   })
 
-  it('应用中心首次登录弹出确认框，勾选记住并批准成功后写入记忆；批准失败不写入', async () => {
-    // 第一次核验失败：不应写入记住列表
+  it('应用中心首次登录拉起主窗弹出确认框，确认成功后写入记忆、自动收起遮罩并切回应用窗口唤醒轮询', async () => {
+    // 第一次核验失败：不应写入记住列表，也不应自动收起错误提示
     mockInvoke.mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
     await openSchoolLogin(
       { requestId: REQUEST_ID, code: CODE },
@@ -250,6 +261,17 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
     )
     expect(schoolLoginState.phase).toBe('confirm')
     expect(schoolLoginState.canRememberApp).toBe(true)
+    expect(mockInvoke).toHaveBeenCalledWith('app_center_focus_main_window')
+
+    // 同一 requestId 正在 confirm 期间收到重复投递应被去重忽略
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: '2025000001' }
+    )
+    expect(
+      mockInvoke.mock.calls.filter((call) => call[0] === 'identity_school_login_detail')
+    ).toHaveLength(1)
+
     setRememberAppChecked(true)
     expect(schoolLoginState.rememberAppChecked).toBe(true)
 
@@ -262,8 +284,12 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
     await confirmSchoolLogin()
     expect(schoolLoginState.phase).toBe('error')
     expect(isAppLoginRemembered('2025000001', 'forum')).toBe(false)
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      'app_center_complete_school_login',
+      expect.anything()
+    )
 
-    // 第二次勾选记住并成功：写入记忆
+    // 第二次勾选记住并成功：写入记忆、提示成功、自动收起（phase === 'idle'）并回焦唤醒应用子窗口
     mockInvoke.mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
     await openSchoolLogin(
       { requestId: REQUEST_ID, code: CODE },
@@ -277,40 +303,64 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
       verify: { ok: true, status: 'reused', cookie_sent: false }
     })
     await confirmSchoolLogin()
-    expect(schoolLoginState.phase).toBe('done')
+    expect(schoolLoginState.phase).toBe('idle')
     expect(isAppLoginRemembered('2025000001', 'forum')).toBe(true)
+    expect(showToast).toHaveBeenCalledWith('已确认登录「校园论坛」', 'success')
+    expect(mockInvoke).toHaveBeenCalledWith('app_center_complete_school_login', {
+      appId: 'forum',
+      focusAppWindow: true
+    })
+    expect(__hasPendingCodeForTest()).toBe(false)
   })
 
-  it('应用中心已记住的应用自动调用批准并进入自动授权完成态；核验失败则转入错误态', async () => {
+  it('应用中心已记住的应用全程保持 idle 静默批准且不抢主窗焦点；失败时自动聚焦主窗并转入错误态', async () => {
     rememberAppLogin('2025000001', 'forum', '校园论坛')
 
+    let resolveDetail: (value: unknown) => void = () => {}
+    let resolveApprove: (value: unknown) => void = () => {}
     mockInvoke
-      .mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 'approved',
-        student_id_masked: '2025***',
-        verify: { ok: true, status: 'reused', cookie_sent: false }
-      })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveDetail = resolve }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveApprove = resolve }))
 
+    const silentTask = openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: '2025000001' }
+    )
+    // 读取详情期间 phase 保持 idle（不弹 loading）
+    expect(schoolLoginState.phase).toBe('idle')
+    expect(__hasPendingCodeForTest()).toBe(true)
+
+    // 静默处理期间重复请求被忽略
     await openSchoolLogin(
       { requestId: REQUEST_ID, code: CODE },
       { source: 'app-center', appId: 'forum', studentId: '2025000001' }
     )
-    expect(mockInvoke).toHaveBeenNthCalledWith(1, 'identity_school_login_detail', {
-      requestId: REQUEST_ID,
-      code: CODE
-    })
-    expect(mockInvoke).toHaveBeenNthCalledWith(2, 'identity_school_login_approve', {
-      requestId: REQUEST_ID,
-      code: CODE
-    })
-    expect(schoolLoginState.phase).toBe('done')
-    expect(schoolLoginState.autoApproved).toBe(true)
-    expect(schoolLoginState.clientName).toBe('校园论坛')
-    expect(__hasPendingCodeForTest()).toBe(false)
+    expect(mockInvoke).toHaveBeenCalledTimes(1)
 
-    // 自动授权时若核验失败，进入错误态供用户查看
+    resolveDetail({ ...detailOk, client_name: '校园论坛' })
+    await Promise.resolve()
+    // 批准进行中 phase 仍保持 idle（不弹 confirm / approving）
+    expect(schoolLoginState.phase).toBe('idle')
+
+    resolveApprove({
+      ok: true,
+      status: 'approved',
+      student_id_masked: '2025***',
+      verify: { ok: true, status: 'reused', cookie_sent: false }
+    })
+    await silentTask
+
+    expect(schoolLoginState.phase).toBe('idle')
+    expect(__hasPendingCodeForTest()).toBe(false)
+    expect(showToast).toHaveBeenCalledWith('已自动登录「校园论坛」', 'success')
+    expect(mockInvoke).not.toHaveBeenCalledWith('app_center_focus_main_window')
+    expect(mockInvoke).toHaveBeenCalledWith('app_center_complete_school_login', {
+      appId: 'forum',
+      focusAppWindow: false
+    })
+
+    // 静默自动授权若核验失败：主动聚焦主窗口并进入 error 态提示用户人工处理
+    mockInvoke.mockReset()
     mockInvoke
       .mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
       .mockResolvedValueOnce({
@@ -326,6 +376,11 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
     )
     expect(schoolLoginState.phase).toBe('error')
     expect(schoolLoginState.errorText).toContain('重新登录教务系统')
+    expect(mockInvoke).toHaveBeenCalledWith('app_center_focus_main_window')
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      'app_center_complete_school_login',
+      expect.anything()
+    )
   })
 
   it('切换不同学号时记忆隔离：新学号必须重新确认，不会复用旧学号自动授权', async () => {
@@ -339,6 +394,14 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
     expect(schoolLoginState.phase).toBe('confirm')
     expect(schoolLoginState.canRememberApp).toBe(true)
     expect(schoolLoginState.autoApproved).toBe(false)
-    expect(mockInvoke).toHaveBeenCalledTimes(1)
+    expect(mockInvoke).toHaveBeenCalledWith('identity_school_login_detail', {
+      requestId: REQUEST_ID,
+      code: CODE
+    })
+    expect(mockInvoke).toHaveBeenCalledWith('app_center_focus_main_window')
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      'identity_school_login_approve',
+      expect.anything()
+    )
   })
 })

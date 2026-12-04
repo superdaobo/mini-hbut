@@ -1,5 +1,6 @@
 import type { AppRuntime, NotificationCoordinator } from '../contracts/runtime'
 import { platformBridge } from '../../platform'
+import { isTauriRuntime } from '../../platform/native'
 import {
   installMiniHbutDeepLinkListeners,
   type DeepLinkDelivery,
@@ -9,6 +10,10 @@ import { resolveNotificationActionTarget } from '../../platform/notification_act
 import { tryWriteSnapshotFromCache } from '../../utils/widget_bridge'
 import { isTestAccountSession } from '../../utils/test_account.js'
 import { normalizeViewName } from '../../navigation/app_navigation'
+import {
+  APP_CENTER_SCHOOL_LOGIN_EVENT,
+  parseAppCenterLoginEventPayload
+} from '../../features/appCenter/appCenterController'
 import { openSchoolLogin } from '../../features/school_login/schoolLoginStore'
 import { ensureSchoolLoginOverlayMounted } from '../../features/school_login/overlayHost'
 
@@ -27,6 +32,7 @@ export const msUntilNextDayCrossover = () => {
 
 export const createNotificationCoordinator = (runtime: AppRuntime): NotificationCoordinator => {
   const { state } = runtime
+  let appCenterSchoolLoginInstalled = false
 
   const stopWidgetCrossDayTimer = () => {
     if (!state.mutable.widgetCrossDayTimer) return
@@ -149,6 +155,30 @@ export const createNotificationCoordinator = (runtime: AppRuntime): Notification
     // 迁移前 NotificationCoordinator 维护独立 parseOpenUrl + Capacitor appUrlOpen 分支，
     // 现已统一收敛到 deep_link.ts，widget 与 identity 走同一 parser/dispatcher。
     void installMiniHbutDeepLinkListeners(dispatchMiniHbutDeepLink)
+
+    // #1410：应用中心独立子窗口拦截 minihbut://school-login 后派发的事件必须全局常驻监听，
+    // 确保切离 AppCenterView（如在首页/课表/我的）时绝不丢单；幂等门控防止重复注册。
+    if (!appCenterSchoolLoginInstalled && isTauriRuntime()) {
+      appCenterSchoolLoginInstalled = true
+      void (async () => {
+        try {
+          const eventApi = await import('@tauri-apps/api/event')
+          await eventApi.listen<unknown>(APP_CENTER_SCHOOL_LOGIN_EVENT, (event) => {
+            const parsed = parseAppCenterLoginEventPayload(event?.payload)
+            if (!parsed) return
+            const sid = String(state.studentId.value || '').trim()
+            ensureSchoolLoginOverlayMounted()
+            void openSchoolLogin(parsed.request, {
+              source: 'app-center',
+              appId: parsed.appId,
+              studentId: sid
+            })
+          })
+        } catch {
+          appCenterSchoolLoginInstalled = false
+        }
+      })()
+    }
   }
 
   const installNotificationActionListener = async () => {

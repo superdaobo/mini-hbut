@@ -537,11 +537,13 @@ pub fn run() {
             transport::tauri::system::get_runtime_diag,
             transport::tauri::system::open_external_url,
             transport::tauri::system::open_android_battery_settings,
-            // #1251 / #1409：应用中心第三方应用独立无权限子窗口与按学号隔离持久化容器管理（仅 main 窗口可调用，子窗口零 IPC 权限）
+            // #1251 / #1409 / #1410：应用中心第三方应用独立无权限子窗口、按学号隔离持久化容器管理与登录回焦唤醒（仅 main 窗口可调用，子窗口零 IPC 权限）
             modules::app_center_window::app_center_open_window,
             modules::app_center_window::app_center_close_all_windows,
             modules::app_center_window::app_center_list_windows,
             modules::app_center_window::app_center_clear_profile_data,
+            modules::app_center_window::app_center_focus_main_window,
+            modules::app_center_window::app_center_complete_school_login,
             modules::school_website_embed::school_website_embed_open,
             modules::school_website_embed::school_website_embed_resize,
             modules::school_website_embed::school_website_embed_close,

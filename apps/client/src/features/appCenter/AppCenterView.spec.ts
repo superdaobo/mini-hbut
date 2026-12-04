@@ -1,8 +1,22 @@
 // src/features/appCenter/AppCenterView.spec.ts
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('../../platform/native', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../platform/native')>()
+  return {
+    ...actual,
+    invokeNative: vi.fn()
+  }
+})
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn()
+}))
+
+import { listen as listenTauriEvent } from '@tauri-apps/api/event'
+import { invokeNative } from '../../platform/native'
 import {
   APP_CENTER_SCHOOL_LOGIN_EVENT,
   createAppCenterController,
@@ -44,6 +58,11 @@ const createMemoryStorage = (): RememberedAppsStorageLike => {
 }
 
 describe('AppCenterView 控制器行为', () => {
+  beforeEach(() => {
+    vi.mocked(invokeNative).mockReset()
+    vi.mocked(listenTauriEvent).mockReset()
+  })
+
   it('加载目录清晰区分 remote / empty / error 三态并支持重试', async () => {
     const loadCatalog = vi
       .fn()
@@ -222,6 +241,35 @@ describe('AppCenterView 控制器行为', () => {
     expect(extractDisplayHost('not-a-url')).toBe('')
     expect(isCasdoorApp(sampleEntry)).toBe(true)
     expect(isCasdoorApp({ source: 'external', loginMode: 'none' })).toBe(false)
+  })
+
+  it('#1410 生产模式不重复注册局部 Tauri 事件监听，且默认 openWindow 透传当前 studentId', async () => {
+    vi.mocked(invokeNative).mockResolvedValueOnce({ ok: true })
+
+    const ctrl = createAppCenterController({
+      getStudentId: () => ' 2025000001 ',
+      t: (k) => k,
+      loadCatalog: async () => ({ status: 'remote', apps: [sampleEntry] }),
+      isTauri: () => true,
+      isDesktopTauri: () => true,
+      notify: vi.fn(),
+      storage: createMemoryStorage()
+    })
+
+    await ctrl.mount()
+    // 生产路径未显式注入 listenSchoolLoginEvent 时，由 NotificationCoordinator 全局监听，不在页面内重复订阅
+    expect(listenTauriEvent).not.toHaveBeenCalled()
+
+    expect(await ctrl.launchApp(sampleEntry)).toBe('window')
+    expect(invokeNative).toHaveBeenCalledWith('app_center_open_window', {
+      appId: 'forum',
+      title: '校园论坛',
+      launchUrl: 'https://forum.hbut.site/',
+      allowedOrigins: ['https://forum.hbut.site'],
+      studentId: '2025000001'
+    })
+
+    ctrl.unmount()
   })
 })
 
