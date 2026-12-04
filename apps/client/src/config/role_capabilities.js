@@ -99,12 +99,14 @@ export const TEACHER_VIEW_IDS = new Set([
   'teacherportal',
   'teacherclassschedule',
   'teacherroomschedule',
+  // #1360：教师端一码通校园码只读展示（严禁付款码/支付）
+  'teachercampuscode',
   // #1358：教师端一码通（仅教师可访问，拦截学生）
   'teacheronecode'
 ])
 
-/** 明确拒绝非教师身份（学生 / 未知角色）访问的教师独占视图集合。 */
-export const TEACHER_ONLY_VIEW_IDS = new Set(['teacheronecode'])
+/** 严格仅教师可访问的视图集合（学生 / 非教师身份访问会被路由门禁显式拦截，如 #1360 / #1358）。 */
+export const TEACHER_ONLY_VIEW_IDS = new Set(['teachercampuscode', 'teacheronecode'])
 
 /**
  * 教师身份可访问的**共享视图**（同一份学生组件，不复制教师版）。
@@ -144,12 +146,12 @@ export const TEACHER_ALLOWED_VIEW_IDS = new Set([
 /**
  * 路由级角色能力门禁。
  *
- * - 非教师身份（学生 / 未知 / 空）：返回 `true`，完全交给既有策略层
- *   （`isViewAllowed` / 每日秘钥 / 登录门禁），**学生行为零回归**。
+ * - 非教师身份（学生 / 未知 / 空）：若命中 [`TEACHER_ONLY_VIEW_IDS`]（如 #1360 教师校园码）
+ *   则显式拦截返回 `false`；其余视图返回 `true`，完全交给既有策略层（**学生行为零回归**）。
  * - 教师身份：仅当 viewId 登记在 [`TEACHER_ALLOWED_VIEW_IDS`] 时放行；
  *   未登记的新视图默认拒绝。
  *
- * @param {string} viewId 视图 id（如 `grades` / `teacherteaching`）
+ * @param {string} viewId 视图 id（如 `grades` / `teacherteaching` / `teachercampuscode`）
  * @param {string} role 当前身份（`student` / `teacher`）
  * @returns {boolean}
  */

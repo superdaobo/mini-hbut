@@ -31,7 +31,9 @@ const props = defineProps({
   /** 要打开的学习通地址（只允许 *.chaoxing.com，后端会再校验一次） */
   url: { type: String, default: '' },
   /** 顶栏标题（课程名 / 作业名） */
-  title: { type: String, default: '' }
+  title: { type: String, default: '' },
+  /** 是否使用手机 UA（学生端默认 true；教师端 mooc2-ans 页面传 false 保留桌面布局） */
+  useMobileUa: { type: Boolean, default: true }
 })
 
 const emit = defineEmits(['close'])
@@ -145,7 +147,7 @@ const open = async (url) => {
     await invokeNative('chaoxing_embed_open', {
       url: target,
       bounds,
-      userAgent: MOBILE_UA,
+      userAgent: props.useMobileUa ? MOBILE_UA : null,
       zoom: zoom.value
     })
     startSync()

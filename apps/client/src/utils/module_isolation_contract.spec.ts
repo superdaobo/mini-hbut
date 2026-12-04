@@ -12,10 +12,16 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import {
+  SANDBOX_LOCAL,
+  SANDBOX_REMOTE_APPROVED,
+  SANDBOX_REMOTE_DENIED
+} from './more_modules/frame_sandbox'
 
 const read = (relativePath: string) => readFileSync(path.join(process.cwd(), relativePath), 'utf8')
 
 const CORE_JS = 'src/utils/more_modules/core.js'
+const FRAME_SANDBOX_TS = 'src/utils/more_modules/frame_sandbox.ts'
 const RUST_BUNDLE = 'src-tauri/src/modules/module_bundle.rs'
 const RUST_SYSTEM_ROUTES = 'src-tauri/src/http_server/routes/system.rs'
 const HOST_VIEW = 'src/components/MoreModuleHostView.vue'
@@ -68,17 +74,41 @@ describe('#1165 T04 模块内容隔离契约', () => {
     expect(contentRouter).toContain('/module_bundle/content/:channel/:module_id/:version')
   })
 
-  it('模块 iframe 带 sandbox，且不授予 top-level 导航', () => {
+  it('模块 iframe 带 sandbox 并委托 decideFrameSandbox，且严禁高危 token（#1165 T04 + #1251）', () => {
     const view = read(HOST_VIEW)
     expect(view).toContain(':sandbox="frameSandbox"')
-    const sandboxLine = /const frameSandbox = computed\(\(\) => \{[\s\S]*?\n\}\)/.exec(view)
+    const sandboxLine = /const frameSandbox = computed\(\(\) =>[\s\S]*?\n\)/.exec(view)
     expect(sandboxLine, '必须存在 frameSandbox 计算属性').not.toBeNull()
     // 去掉行注释与块注释后再断言，避免注释里提到被禁 token 造成误判
     const body = sandboxLine![0]
       .replace(/\/\/.*$/gm, '')
       .replace(/\/\*[\s\S]*?\*\//g, '')
-    expect(body).toContain('allow-same-origin')
+    expect(body).toContain('decideFrameSandbox')
+    expect(body).toContain('isLocalModuleContentOrigin')
     expect(body).not.toContain('allow-top-navigation')
+
+    // 源码与运行时双锁定：本机保持 allow-same-origin；远端硬化明确移除 allow-same-origin 且禁高危 token
+    const sandboxSrc = read(FRAME_SANDBOX_TS)
+      .replace(/\/\/.*$/gm, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(sandboxSrc).not.toContain('allow-top-navigation')
+    expect(sandboxSrc).not.toContain('allow-modals')
+    expect(sandboxSrc).not.toContain('allow-popups-to-escape-sandbox')
+
+    const localTokens = SANDBOX_LOCAL.split(/\s+/).filter(Boolean)
+    expect(localTokens).toContain('allow-same-origin')
+    expect(localTokens).not.toContain('allow-top-navigation')
+    expect(localTokens).not.toContain('allow-modals')
+    expect(localTokens).not.toContain('allow-popups-to-escape-sandbox')
+
+    const remoteTokens = SANDBOX_REMOTE_APPROVED.split(/\s+/).filter(Boolean)
+    expect(remoteTokens).not.toContain('allow-same-origin')
+    expect(remoteTokens).not.toContain('allow-top-navigation')
+    expect(remoteTokens).not.toContain('allow-top-navigation-by-user-activation')
+    expect(remoteTokens).not.toContain('allow-modals')
+    expect(remoteTokens).not.toContain('allow-popups-to-escape-sandbox')
+
+    expect(SANDBOX_REMOTE_DENIED).toBe('')
   })
 
   it('组件里不再写死 Bridge 端口，来源判定走 isLocalModuleContentOrigin', () => {

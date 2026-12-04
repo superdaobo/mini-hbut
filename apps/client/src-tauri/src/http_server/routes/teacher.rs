@@ -125,6 +125,7 @@ pub(crate) fn router() -> Router<HttpState> {
         .route("/v2/teacher/class-schedule", post(teacher_class_schedule))
         .route("/v2/teacher/room-schedule", post(teacher_room_schedule))
         .route("/v2/teacher/portal-cards", post(teacher_portal_cards))
+        .route("/v2/teacher/campus-code", post(teacher_campus_code))
         .route(
             "/v2/teacher/chaoxing-courses",
             post(teacher_chaoxing_courses),
@@ -137,6 +138,10 @@ pub(crate) fn router() -> Router<HttpState> {
         .route(
             "/v2/teacher/chaoxing-monitor",
             post(teacher_chaoxing_monitor),
+        )
+        .route(
+            "/v2/teacher/chaoxing-webview-url",
+            post(teacher_chaoxing_webview_url),
         )
         // #1358：教师端一码通（仅教师会话，严格 POST JSON）
         .route(
@@ -160,6 +165,14 @@ struct TeacherRosterRequest {
 
 #[derive(Debug, Deserialize, Default)]
 struct TeacherChaoxingRequest {
+    courseid: String,
+    clazzid: String,
+    cpi: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct TeacherChaoxingWebviewRequest {
+    target: String,
     courseid: String,
     clazzid: String,
     cpi: String,
@@ -243,6 +256,20 @@ async fn teacher_portal_cards(
         .map_err(map_error)
 }
 
+/// 教师端一码通校园码（#1360 只读：虚拟卡状态、刷新周期与票据只读信息）。
+async fn teacher_campus_code(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
+{
+    ensure_sensitive_bridge_auth(&headers, &state)?;
+    service(&state)
+        .fetch_campus_code()
+        .await
+        .map(ok)
+        .map_err(map_error)
+}
+
 /// 学习通教师侧：课程。
 async fn teacher_chaoxing_courses(
     State(state): State<HttpState>,
@@ -297,6 +324,26 @@ async fn teacher_chaoxing_monitor(
     ensure_sensitive_bridge_auth(&headers, &state)?;
     service(&state)
         .fetch_chaoxing_monitor(request.courseid, request.clazzid, request.cpi)
+        .await
+        .map(ok)
+        .map_err(map_error)
+}
+
+/// 学习通教师侧：实时解析作业 / 考试官方 WebView URL（含一次性 `enc` 票据与 `ut=t`，严禁缓存）。
+async fn teacher_chaoxing_webview_url(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Json(request): Json<TeacherChaoxingWebviewRequest>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
+{
+    ensure_sensitive_bridge_auth(&headers, &state)?;
+    service(&state)
+        .fetch_chaoxing_webview_url(
+            request.target,
+            request.courseid,
+            request.clazzid,
+            request.cpi,
+        )
         .await
         .map(ok)
         .map_err(map_error)
