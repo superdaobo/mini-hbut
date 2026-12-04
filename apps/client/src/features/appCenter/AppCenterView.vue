@@ -512,22 +512,24 @@ onBeforeUnmount(() => {
   font-size: 16px;
 }
 
-:global(html.dark) .ac-card,
-:global(html.dark) .ac-state-card,
-:global(html.dark) .ac-empty-wrap {
-  border-color: rgba(148, 163, 184, 0.18);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
-}
-
-:global(html.dark) .ac-remembered-badge {
-  background: rgba(34, 197, 94, 0.16);
-  color: #4ade80;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .ac-refresh-btn .spinning,
   .ac-spinner {
     animation: none;
   }
+}
+</style>
+
+<style>
+html.dark .app-center-view .ac-card,
+html.dark .app-center-view .ac-state-card,
+html.dark .app-center-view .ac-empty-wrap {
+  border-color: rgba(148, 163, 184, 0.18);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+}
+
+html.dark .app-center-view .ac-remembered-badge {
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
 }
 </style>

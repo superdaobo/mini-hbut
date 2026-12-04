@@ -242,6 +242,6 @@ describe('AppCenterView.vue 视图结构与安全契约', () => {
     expect(sfc).toContain("t('appCenter.action.revokeRemember')")
     expect(sfc).toContain("t('appCenter.badge.remembered')")
     expect(sfc).toContain('referrerpolicy="no-referrer"')
-    expect(sfc).toContain(':global(html.dark)')
+    expect(sfc).toContain('html.dark .app-center-view')
   })
 })
