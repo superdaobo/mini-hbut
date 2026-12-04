@@ -201,6 +201,7 @@ fn main() {
         "online_learning_list_sync_runs",
         "online_learning_overview",
         "online_learning_sync_now",
+        "open_android_battery_settings",
         "open_external_url",
         "open_file_with_system",
         "open_module_bundle_window",
