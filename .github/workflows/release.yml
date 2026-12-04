@@ -1155,19 +1155,11 @@ jobs:
           set -euo pipefail
           node scripts/build_website_modules.mjs
 
-      - name: Install client deps for Hero app demo
-        working-directory: apps/client
-        run: |
-          set -euo pipefail
-          npm ci --prefer-offline --no-audit --no-fund
-
-      - name: Build website
-        run: |
-          set -euo pipefail
-          cd website-next
-          rm -rf dist
-          npm ci --prefer-offline --no-audit --no-fund
-          npm run build
+      - name: Build and verify website
+        uses: ./.github/actions/build-website-next
+        with:
+          setup-node: "false"
+          enforce-budget: "true"
 
       - name: Deploy to website-pages branch
         env:
