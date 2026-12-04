@@ -1,0 +1,175 @@
+import { effectScope, nextTick } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { getCacheKey } from '../../../utils/api.js'
+import {
+  buildScheduleCacheKey,
+  clearScheduleRenderSnapshot,
+  readScheduleRenderSnapshot,
+  writeScheduleRenderSnapshot,
+  writeScheduleRenderSnapshotWeek
+} from '../../../utils/schedule_prefetch.js'
+import { useScheduleData } from './useScheduleData'
+import { useScheduleSemester } from './useScheduleSemester'
+
+const sid = '2025100001'
+const semester = '2026-2027-1'
+const otherSemester = '2026-2027-2'
+const baseKey = `hbu_schedule_render_snapshot_v1:${sid}`
+const weekKey = `hbu_schedule_render_week_v1:${sid}`
+const stored = new Map<string, string>()
+const storage = {
+  getItem: vi.fn((key: string) => stored.get(key) ?? null),
+  setItem: vi.fn((key: string, value: string) => stored.set(key, value)),
+  removeItem: vi.fn((key: string) => stored.delete(key))
+}
+
+const payload = (selected_week = 2, term = semester, course = '课程 A') => ({
+  semester: term,
+  selected_week,
+  updated_at: '2026-12-04T00:00:00.000Z',
+  meta: { semester: term, total_weeks: 20, current_week: 2 },
+  remote_schedule_data: Array.from({ length: 100 }, (_, i) => ({
+    id: `course-${i}`,
+    name: course,
+    weekday: 1 + i % 7,
+    period: 1 + i % 11,
+    djs: 1,
+    weeks: [2, 3]
+  }))
+})
+
+const read = (studentId = sid, term = semester) =>
+  readScheduleRenderSnapshot(studentId, term) as {
+    snapshot_revision: string
+    selected_week: number
+    remote_schedule_data: { name: string }[]
+  } | null
+
+const openSchedule = () => {
+  const scope = effectScope()
+  onTestFinished(() => scope.stop())
+  return scope.run(() => {
+    const scheduleSemester = useScheduleSemester({ isAnyOverlayOpen: () => false })
+    const data = useScheduleData({ studentId: sid }, vi.fn(), { semester: scheduleSemester })
+    return { data, ...scheduleSemester }
+  })!
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  stored.clear()
+  vi.stubGlobal('localStorage', storage)
+  vi.stubGlobal('requestAnimationFrame', vi.fn())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('课表周次快照', () => {
+  it('翻周只读写小型元数据，重新进入时恢复最后选择的周次', async () => {
+    writeScheduleRenderSnapshot(sid, payload())
+    const base = stored.get(baseKey)
+    const schedule = openSchedule()
+    expect(schedule.data.initialRenderSnapshotApplied).toBe(true)
+    expect(schedule.selectedWeek.value).toBe(2)
+    storage.getItem.mockClear()
+    storage.setItem.mockClear()
+
+    for (let week = 3; week <= 12; week += 1) {
+      schedule.selectedWeek.value = week
+      await nextTick()
+    }
+
+    expect(stored.get(baseKey)).toBe(base)
+    expect(storage.getItem).not.toHaveBeenCalledWith(baseKey)
+    expect(storage.setItem.mock.calls.map(([key]) => key)).toEqual(Array(10).fill(weekKey))
+    expect(storage.setItem.mock.calls.every(([, value]) => value.length < 200)).toBe(true)
+    expect(openSchedule().selectedWeek.value).toBe(12)
+  })
+
+  it('承接旧快照已有的周次，且不同内容的旧快照使用各自的周次', () => {
+    stored.set(baseKey, JSON.stringify({ schema_version: 1, ...payload(4) }))
+    const legacy = read()!
+    expect(legacy.selected_week).toBe(4)
+    expect(writeScheduleRenderSnapshotWeek(sid, semester, legacy.snapshot_revision, 8)).toBe(true)
+    expect(read()?.selected_week).toBe(8)
+
+    // 同学期同时间戳的旧客户端写入了新课表。
+    stored.set(baseKey, JSON.stringify({ schema_version: 1, ...payload(4, semester, '课程 B') }))
+    const replacement = read()!
+    expect(replacement.selected_week).toBe(4)
+    expect(replacement.remote_schedule_data[0].name).toBe('课程 B')
+    expect(replacement.snapshot_revision).not.toBe(legacy.snapshot_revision)
+    expect(writeScheduleRenderSnapshotWeek(sid, semester, replacement.snapshot_revision, 9)).toBe(true)
+    expect(writeScheduleRenderSnapshotWeek(sid, semester, legacy.snapshot_revision, 10)).toBe(false)
+    expect(read()?.selected_week).toBe(9)
+  })
+
+  it('只有旧接口缓存时补写一次渲染快照，后续翻周仍只写周次', async () => {
+    const { meta, remote_schedule_data } = payload()
+    stored.set(getCacheKey(buildScheduleCacheKey(sid, semester)), JSON.stringify({
+      data: { success: true, data: remote_schedule_data, meta },
+      timestamp: Date.now()
+    }))
+    const schedule = openSchedule()
+    expect(schedule.data.initialRenderSnapshotApplied).toBe(false)
+    expect(schedule.data.applyCachedScheduleImmediately(semester)).toBe(true)
+    schedule.data.initialFetchDone.value = true
+    await nextTick()
+
+    expect(read()?.selected_week).toBe(2)
+    expect(storage.setItem.mock.calls.filter(([key]) => key === baseKey)).toHaveLength(1)
+    storage.setItem.mockClear()
+    schedule.selectedWeek.value = 3
+    await nextTick()
+
+    expect(storage.setItem.mock.calls.map(([key]) => key)).toEqual([weekKey])
+    expect(openSchedule().selectedWeek.value).toBe(3)
+  })
+
+  it('隔离账号与学期，并拒绝迟到的旧组件覆盖新快照的周次', () => {
+    writeScheduleRenderSnapshot(sid, payload())
+    const revision = read()!.snapshot_revision
+    const otherSid = '2025100002'
+    writeScheduleRenderSnapshot(otherSid, payload(3))
+    expect(writeScheduleRenderSnapshotWeek(otherSid, semester, revision, 9)).toBe(false)
+    expect(writeScheduleRenderSnapshotWeek(sid, otherSemester, revision, 9)).toBe(false)
+    expect(writeScheduleRenderSnapshotWeek(sid, semester, revision, 9)).toBe(true)
+    expect(read(otherSid)?.selected_week).toBe(3)
+
+    writeScheduleRenderSnapshot(sid, payload(4))
+    const replacement = read()!
+    expect(replacement.selected_week).toBe(4)
+    expect(replacement.snapshot_revision).not.toBe(revision)
+    expect(writeScheduleRenderSnapshotWeek(sid, semester, revision, 10)).toBe(false)
+    expect(read()?.selected_week).toBe(4)
+  })
+
+  it('主快照或周次被单独淘汰后回落，清理时删除两条记录', () => {
+    writeScheduleRenderSnapshot(sid, payload())
+    const revision = read()!.snapshot_revision
+    expect(writeScheduleRenderSnapshotWeek(sid, semester, revision, 7)).toBe(true)
+    stored.delete(weekKey)
+    expect(read()?.selected_week).toBe(2)
+    expect(writeScheduleRenderSnapshotWeek(sid, semester, revision, 8)).toBe(true)
+    stored.delete(baseKey)
+    expect(read()).toBeNull()
+
+    writeScheduleRenderSnapshot(sid, payload(3))
+    expect(read()?.selected_week).toBe(3)
+    clearScheduleRenderSnapshot(sid)
+    expect(stored.has(baseKey)).toBe(false)
+    expect(stored.has(weekKey)).toBe(false)
+    expect(read()).toBeNull()
+  })
+
+  it('整份快照写入失败时继续使用上一份快照及其周次', () => {
+    writeScheduleRenderSnapshot(sid, payload())
+    const revision = read()!.snapshot_revision
+    expect(writeScheduleRenderSnapshotWeek(sid, semester, revision, 8)).toBe(true)
+    storage.setItem.mockImplementationOnce(() => { throw new Error('quota') })
+    expect(writeScheduleRenderSnapshot(sid, payload(3))).toBeNull()
+    expect(read()?.selected_week).toBe(8)
+  })
+})

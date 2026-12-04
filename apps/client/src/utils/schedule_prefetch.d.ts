@@ -11,6 +11,12 @@ export function buildScheduleCacheKey(studentId: unknown, semester?: string): st
 export function readScheduleRenderSnapshot(studentId: unknown, semester?: string): unknown
 export function hasScheduleRenderSnapshot(studentId: unknown, semester?: string): boolean
 export function writeScheduleRenderSnapshot(studentId: unknown, snapshot: unknown): unknown
+export function writeScheduleRenderSnapshotWeek(
+  studentId: unknown,
+  semester: unknown,
+  revision: string,
+  selectedWeek: number
+): boolean
 export function clearScheduleRenderSnapshot(studentId?: string): unknown
 export function isAutoScheduleLockReason(reason?: string): boolean
 export function readScheduleLockDetail(studentId?: string): unknown

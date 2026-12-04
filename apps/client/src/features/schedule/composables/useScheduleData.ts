@@ -12,6 +12,7 @@ import {
   getCachedScheduleSnapshot,
   readScheduleRenderSnapshot,
   writeScheduleRenderSnapshot,
+  writeScheduleRenderSnapshotWeek,
   writeScheduleLock
 } from '../../../utils/schedule_prefetch.js'
 import { afterScheduleRefresh } from '../../../utils/widget_bridge'
@@ -68,6 +69,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   const manageCoursesError = ref('')
   const manageExpandedSemesters = ref<Record<string, boolean>>({})
   const removedOfficialCourses = ref<any[]>([])
+  let renderSnapshotRevision = ''
 
   const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
@@ -341,8 +343,10 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     if (!hasRenderableData) return false
     const saved = writeScheduleRenderSnapshot(payload.student_id, payload) as {
       semester?: string
+      snapshot_revision?: string
     } | null
     if (!saved) return false
+    renderSnapshotRevision = String(saved.snapshot_revision || '')
     pushDebugLog(
       'Schedule',
       `课表首屏快照已写入 reason=${reason} semester=${saved.semester} courses=${courseCount}`,
@@ -358,6 +362,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     const resolvedSemester = String(saved.semester || saved.meta?.semester || '').trim()
     if (!resolvedSemester) return false
 
+    renderSnapshotRevision = String(saved.snapshot_revision || '')
     semester.semester.value = resolvedSemester
     semester.semesterDraft.value = resolvedSemester
     remoteScheduleData.value = Array.isArray(saved.remote_schedule_data) ? saved.remote_schedule_data : []
@@ -529,6 +534,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       // #633：切换学期时必须连远程课表一起清空——否则新学期请求失败/无数据时，
       // 旧学期的 remoteScheduleData 会被当成"本学期缓存"展示（误报离线横幅 + 错课表）。
       if (requestedSemester && requestedSemester !== previousSemester) {
+        renderSnapshotRevision = ''
         customScheduleData.value = []
         remoteScheduleData.value = []
         // 保留 mergeScheduleSources 显式调用：既满足 #633 的学期切换契约，
@@ -754,6 +760,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
 
   /** 会话登出：清空课表数据 */
   const handleSessionLogout = () => {
+    renderSnapshotRevision = ''
     scheduleData.value = []
     remoteScheduleData.value = []
     customScheduleData.value = []
@@ -773,11 +780,20 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     void fetchSchedule(targetSemester)
   }
 
-  // 周次切换后持久化快照（秒开缓存）
+  // 换周只保存页码，课表数据由正常的快照写入入口同步。
   watch(semester.selectedWeek, (next, prev) => {
-    if (next === prev) return
-    if (!initialFetchDone.value) return
-    persistScheduleRenderSnapshot('selected-week')
+    if (next === prev || !initialFetchDone.value) return
+    if (!renderSnapshotRevision) {
+      // 只恢复了旧接口缓存时，先补齐供下次进入使用的渲染快照。
+      persistScheduleRenderSnapshot('first-selected-week')
+      return
+    }
+    writeScheduleRenderSnapshotWeek(
+      resolveDisplayStudentId(props.studentId),
+      getFallbackSemester(),
+      renderSnapshotRevision,
+      next
+    )
   })
 
   return {
