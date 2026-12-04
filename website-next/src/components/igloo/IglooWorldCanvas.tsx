@@ -2,11 +2,13 @@
 
 import {
   Component,
+  memo,
   type CSSProperties,
   type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -324,7 +326,86 @@ type IglooSceneProps = {
   burstNonce?: number;
 };
 
-function IglooSceneContent({
+const CANVAS_STYLE: CSSProperties = { width: '100%', height: '100%', display: 'block' };
+const CANVAS_CAMERA = { position: [0, 0.36, 7.6] as [number, number, number], fov: 36, near: 0.1, far: 95 };
+const DPR_HIGH: [number, number] = [1, 1.75];
+const DPR_MEDIUM: [number, number] = [1, 1.25];
+const GL_HIGH = { antialias: true, alpha: false, stencil: false, powerPreference: 'high-performance' as const };
+const GL_MEDIUM = { antialias: false, alpha: false, stencil: false, powerPreference: 'default' as const };
+
+function handleCanvasCreated({ gl }: { gl: THREE.WebGLRenderer }) {
+  gl.toneMapping = THREE.ACESFilmicToneMapping;
+  gl.toneMappingExposure = 1.08;
+}
+
+/** Memoized studio IBL softbox environment — only re-bakes on tier/contextEpoch changes */
+const StudioEnvironment = memo(function StudioEnvironment({
+  tier,
+  contextEpoch,
+}: {
+  tier: IglooRenderTier;
+  contextEpoch: number;
+}) {
+  return (
+    <Environment key={contextEpoch} resolution={tier === 'high' ? 256 : 128} frames={1}>
+      {/* Intense white overhead key strip — carves razor-sharp specular highlights across crosses */}
+      <Lightformer
+        form="rect"
+        intensity={4.2}
+        color="#ffffff"
+        position={[0, 5.4, 2.6]}
+        rotation={[Math.PI * 0.42, 0, 0]}
+        scale={[11, 3.8, 1]}
+      />
+      {/* Crisp white left studio softbox */}
+      <Lightformer
+        form="rect"
+        intensity={3.6}
+        color="#f5f9ff"
+        position={[-6.0, 1.0, 1.8]}
+        rotation={[0, Math.PI * 0.44, 0]}
+        scale={[3.2, 10, 1]}
+      />
+      {/* Crisp white right studio softbox */}
+      <Lightformer
+        form="rect"
+        intensity={3.8}
+        color="#ffffff"
+        position={[6.0, 0.8, 1.8]}
+        rotation={[0, -Math.PI * 0.44, 0]}
+        scale={[3.2, 10, 1]}
+      />
+      {/* Cool front fill for silky clearcoat reflections on obsidian & cobalt */}
+      <Lightformer
+        form="rect"
+        intensity={1.9}
+        color="#ebf1ff"
+        position={[0, 0.5, 6.2]}
+        rotation={[0, Math.PI, 0]}
+        scale={[7.6, 4.4, 1]}
+      />
+      {/* Luminous mist backlight halo ring */}
+      <Lightformer
+        form="ring"
+        intensity={2.4}
+        color="#e8f2ff"
+        position={[0, 0.2, -5.8]}
+        scale={[6.4, 6.4, 1]}
+      />
+      {/* Electric royal-blue bottom bounce — paints signature cobalt reflections on glacier-white & obsidian */}
+      <Lightformer
+        form="rect"
+        intensity={2.6}
+        color="#1a2ffb"
+        position={[0, -5.0, 1.5]}
+        rotation={[-Math.PI * 0.44, 0, 0]}
+        scale={[10, 4.4, 1]}
+      />
+    </Environment>
+  );
+});
+
+const IglooSceneContent = memo(function IglooSceneContent({
   tier,
   contextEpoch,
   scrollProgressRef,
@@ -345,6 +426,14 @@ function IglooSceneContent({
 
   // Scene imperative refs (zero allocations in useFrame)
   const bodyGroupRefs = useRef<Array<THREE.Group | null>>([]);
+  const initializedObjectsRef = useRef<WeakSet<THREE.Object3D>>(new WeakSet());
+  const bodyRefCallbacks = useMemo(
+    () =>
+      Array.from({ length: bodyCount }, (_, idx) => (node: THREE.Group | null) => {
+        bodyGroupRefs.current[idx] = node;
+      }),
+    [bodyCount],
+  );
   const wakeRingRef = useRef<THREE.Mesh | null>(null);
   const coreHaloGroupRef = useRef<THREE.Group | null>(null);
   const coreHaloOuterRef = useRef<THREE.Mesh | null>(null);
@@ -460,6 +549,71 @@ function IglooSceneContent({
       nextTerrain.dispose();
     };
   }, [gl, tier, contextEpoch]);
+
+  // One-time initialization per mounted Three.js object (guarded by WeakSet so React re-renders
+  // NEVER reset light intensities, halo position, snow ridge height, or cross transforms)
+  useLayoutEffect(() => {
+    const seen = initializedObjectsRef.current;
+
+    if (hemiLightRef.current && !seen.has(hemiLightRef.current)) {
+      hemiLightRef.current.color.set('#eef4ff');
+      hemiLightRef.current.groundColor.set('#626b7a');
+      hemiLightRef.current.intensity = 1.15;
+      seen.add(hemiLightRef.current);
+    }
+    if (keyLightRef.current && !seen.has(keyLightRef.current)) {
+      keyLightRef.current.position.set(4.0, 5.8, 5.2);
+      keyLightRef.current.intensity = 1.85;
+      keyLightRef.current.color.set('#ffffff');
+      seen.add(keyLightRef.current);
+    }
+    if (rimLightRef.current && !seen.has(rimLightRef.current)) {
+      rimLightRef.current.position.set(-4.8, 3.4, -4.8);
+      rimLightRef.current.intensity = 1.55;
+      rimLightRef.current.color.set('#ffffff');
+      seen.add(rimLightRef.current);
+    }
+    if (bounceLightRef.current && !seen.has(bounceLightRef.current)) {
+      bounceLightRef.current.position.set(-3.2, -3.5, 3.0);
+      bounceLightRef.current.intensity = 0.64;
+      bounceLightRef.current.color.set('#6b84ff');
+      seen.add(bounceLightRef.current);
+    }
+    if (ridgeGroupRef.current && !seen.has(ridgeGroupRef.current)) {
+      ridgeGroupRef.current.position.set(0, -2.35, -1.6);
+      seen.add(ridgeGroupRef.current);
+    }
+    if (distantGroupRef.current && !seen.has(distantGroupRef.current)) {
+      distantGroupRef.current.position.set(0, -1.2, 0);
+      seen.add(distantGroupRef.current);
+    }
+    if (mistGroupRef.current && !seen.has(mistGroupRef.current)) {
+      mistGroupRef.current.position.set(0, -1.5, 0);
+      seen.add(mistGroupRef.current);
+    }
+    if (coreHaloGroupRef.current && !seen.has(coreHaloGroupRef.current)) {
+      coreHaloGroupRef.current.position.set(0, 0.12, -2.85);
+      seen.add(coreHaloGroupRef.current);
+    }
+    if (coreLightRef.current && !seen.has(coreLightRef.current)) {
+      coreLightRef.current.color.set('#eef6ff');
+      coreLightRef.current.intensity = 0.85;
+      coreLightRef.current.distance = 11.0;
+      coreLightRef.current.decay = 2;
+      coreLightRef.current.position.set(0, 0, 1.2);
+      seen.add(coreLightRef.current);
+    }
+    for (let i = 0; i < sim.bodies.length; i++) {
+      const node = bodyGroupRefs.current[i];
+      if (node && !seen.has(node)) {
+        const body = sim.bodies[i];
+        node.position.copy(body.pos);
+        node.quaternion.copy(body.quat);
+        node.scale.setScalar(body.spec.scale);
+        seen.add(node);
+      }
+    }
+  }, [terrainRes, sculptureRes, sim]);
 
   // Global passive pointer listener + cross-iframe virtual pointer bridge (zero dead zones over Vue phone)
   useEffect(() => {
@@ -971,52 +1125,51 @@ function IglooSceneContent({
       }
     }
 
-    // 8. Soft Luminous Glacial Backlit Core Halo behind the Hero / Sticky Phone
+    // 8. Soft Luminous Glacial Backlit Core Halo strictly behind all 3D crosses (calm, zero scroll jumping)
     if (coreHaloGroupRef.current) {
-      const haloTargetX =
-        px * 0.14 + (-focus1 * 1.35 + focus2 * 1.35 - focus3 * 1.35) * (1 - portrait) * shaftPresence;
-      const haloTargetY = 0.14 + Math.sin(t * 0.55) * 0.05;
-      const haloTargetZ = -1.18 - shaftPresence * 0.45 - voidT * 1.3 - insp * 1.1;
+      const haloTargetX = px * 0.12;
+      const haloTargetY = 0.12;
+      const haloTargetZ = -2.85 - voidT * 1.1 - insp * 0.9;
 
       coreHaloGroupRef.current.position.x = THREE.MathUtils.damp(
         coreHaloGroupRef.current.position.x,
         haloTargetX,
-        4.4,
+        3.2,
         dt,
       );
       coreHaloGroupRef.current.position.y = THREE.MathUtils.damp(
         coreHaloGroupRef.current.position.y,
         haloTargetY,
-        4.4,
+        3.2,
         dt,
       );
       coreHaloGroupRef.current.position.z = THREE.MathUtils.damp(
         coreHaloGroupRef.current.position.z,
         haloTargetZ,
-        4.4,
+        3.2,
         dt,
       );
     }
 
-    const haloPulse = 1 + Math.sin(t * 1.35) * 0.04;
+    const haloPulse = 1 + Math.sin(t * 0.45) * 0.015;
     if (coreHaloOuterRef.current) {
-      const sOuter = (1.0 + ex * 0.24) * haloPulse;
+      const sOuter = (1.0 + ex * 0.16) * haloPulse;
       coreHaloOuterRef.current.scale.set(sOuter, sOuter, 1);
     }
     if (coreHaloInnerRef.current) {
-      const sInner = (0.96 + ex * 0.28) * haloPulse;
+      const sInner = (0.94 + ex * 0.18) * haloPulse;
       coreHaloInnerRef.current.scale.set(sInner, sInner, 1);
     }
     if (coreLightRef.current) {
       coreLightRef.current.intensity =
-        (1.1 + ex * 1.25) * THREE.MathUtils.lerp(1.0, 0.35, darkFactor);
+        (0.85 + ex * 0.45) * THREE.MathUtils.lerp(1.0, 0.32, darkFactor);
     }
 
     // 9. Graceful Studio Material Adaptation in Dark Volumetric Void / Inspector
     if (sculptureRes) {
       const mat = sculptureRes.materials;
       const envDim = THREE.MathUtils.lerp(1.0, 0.44, darkFactor);
-      const haloDim = THREE.MathUtils.lerp(1.0, 0.16, darkFactor);
+      const haloDim = THREE.MathUtils.lerp(1.0, 0.14, darkFactor);
 
       mat.cobalt.envMapIntensity = 1.65 * envDim;
       mat.white.envMapIntensity = 1.3 * envDim;
@@ -1026,123 +1179,26 @@ function IglooSceneContent({
       mat.crystalObsidian.envMapIntensity = 1.9 * envDim;
       mat.crystalEdge.opacity = (0.4 + ex * 0.16) * THREE.MathUtils.lerp(1.0, 0.24, darkFactor);
 
-      mat.coreHaloOuter.opacity = (0.36 + ex * 0.2) * haloDim;
-      mat.coreHaloInner.opacity = (0.42 + ex * 0.28) * haloDim;
+      mat.coreHaloOuter.opacity = (0.2 + ex * 0.1) * haloDim;
+      mat.coreHaloInner.opacity = (0.22 + ex * 0.12) * haloDim;
     }
   });
 
   return (
     <>
-      {/* Procedural Lusion × Igloo Studio Softbox Environment (rebuilt on WebGL context restore) */}
-      <Environment key={contextEpoch} resolution={tier === 'high' ? 256 : 128} frames={1}>
-        {/* Intense white overhead key strip — carves razor-sharp specular highlights across crosses */}
-        <Lightformer
-          form="rect"
-          intensity={4.2}
-          color="#ffffff"
-          position={[0, 5.4, 2.6]}
-          rotation={[Math.PI * 0.42, 0, 0]}
-          scale={[11, 3.8, 1]}
-        />
-        {/* Crisp white left studio softbox */}
-        <Lightformer
-          form="rect"
-          intensity={3.6}
-          color="#f5f9ff"
-          position={[-6.0, 1.0, 1.8]}
-          rotation={[0, Math.PI * 0.44, 0]}
-          scale={[3.2, 10, 1]}
-        />
-        {/* Crisp white right studio softbox */}
-        <Lightformer
-          form="rect"
-          intensity={3.8}
-          color="#ffffff"
-          position={[6.0, 0.8, 1.8]}
-          rotation={[0, -Math.PI * 0.44, 0]}
-          scale={[3.2, 10, 1]}
-        />
-        {/* Cool front fill for silky clearcoat reflections on obsidian & cobalt */}
-        <Lightformer
-          form="rect"
-          intensity={1.9}
-          color="#ebf1ff"
-          position={[0, 0.5, 6.2]}
-          rotation={[0, Math.PI, 0]}
-          scale={[7.6, 4.4, 1]}
-        />
-        {/* Luminous mist backlight halo ring */}
-        <Lightformer
-          form="ring"
-          intensity={2.4}
-          color="#e8f2ff"
-          position={[0, 0.2, -5.8]}
-          scale={[6.4, 6.4, 1]}
-        />
-        {/* Electric royal-blue bottom bounce — paints signature cobalt reflections on glacier-white & obsidian */}
-        <Lightformer
-          form="rect"
-          intensity={2.6}
-          color="#1a2ffb"
-          position={[0, -5.0, 1.5]}
-          rotation={[-Math.PI * 0.44, 0, 0]}
-          scale={[10, 4.4, 1]}
-        />
-      </Environment>
+      {/* Procedural Lusion × Igloo Studio Softbox Environment (memoized; rebuilt only on WebGL context restore) */}
+      <StudioEnvironment tier={tier} contextEpoch={contextEpoch} />
 
-      {/* Adaptive Direct Glacial & Studio Lights (intensities & colors driven smoothly in useFrame) */}
-      <hemisphereLight
-        ref={(node) => {
-          if (node && hemiLightRef.current !== node) {
-            node.color.set('#eef4ff');
-            node.groundColor.set('#626b7a');
-            node.intensity = 1.15;
-          }
-          hemiLightRef.current = node;
-        }}
-      />
-      <directionalLight
-        ref={(node) => {
-          if (node && keyLightRef.current !== node) {
-            node.position.set(4.0, 5.8, 5.2);
-            node.intensity = 1.85;
-            node.color.set('#ffffff');
-          }
-          keyLightRef.current = node;
-        }}
-      />
-      <directionalLight
-        ref={(node) => {
-          if (node && rimLightRef.current !== node) {
-            node.position.set(-4.8, 3.4, -4.8);
-            node.intensity = 1.55;
-            node.color.set('#ffffff');
-          }
-          rimLightRef.current = node;
-        }}
-      />
-      <directionalLight
-        ref={(node) => {
-          if (node && bounceLightRef.current !== node) {
-            node.position.set(-3.2, -3.5, 3.0);
-            node.intensity = 0.64;
-            node.color.set('#6b84ff');
-          }
-          bounceLightRef.current = node;
-        }}
-      />
+      {/* Adaptive Direct Glacial & Studio Lights (initialized once via useLayoutEffect, animated smoothly in useFrame) */}
+      <hemisphereLight ref={hemiLightRef} />
+      <directionalLight ref={keyLightRef} />
+      <directionalLight ref={rimLightRef} />
+      <directionalLight ref={bounceLightRef} />
 
       {/* Exterior Glacial Mist World: Alpine Snowy Ridge, Distant Peaks, Mist Veils & Drifting Snow */}
       {terrainRes && (
         <>
-          <group
-            ref={(node) => {
-              if (node && ridgeGroupRef.current !== node) {
-                node.position.set(0, -2.35, -1.6);
-              }
-              ridgeGroupRef.current = node;
-            }}
-          >
+          <group ref={ridgeGroupRef}>
             <mesh
               geometry={terrainRes.geometries.ridge}
               material={terrainRes.materials.ridge}
@@ -1156,14 +1212,7 @@ function IglooSceneContent({
             />
           </group>
 
-          <group
-            ref={(node) => {
-              if (node && distantGroupRef.current !== node) {
-                node.position.set(0, -1.2, 0);
-              }
-              distantGroupRef.current = node;
-            }}
-          >
+          <group ref={distantGroupRef}>
             <mesh
               geometry={terrainRes.geometries.distantRidgeNear}
               material={terrainRes.materials.distantNear}
@@ -1178,14 +1227,7 @@ function IglooSceneContent({
             />
           </group>
 
-          <group
-            ref={(node) => {
-              if (node && mistGroupRef.current !== node) {
-                node.position.set(0, -1.5, 0);
-              }
-              mistGroupRef.current = node;
-            }}
-          >
+          <group ref={mistGroupRef}>
             <mesh
               geometry={terrainRes.geometries.mistPlane}
               material={terrainRes.materials.mistVeil}
@@ -1218,20 +1260,14 @@ function IglooSceneContent({
       {/* Igloo × Lusion 3D Interactive Physics Crosses & Faceted Glacial Crystal Shards */}
       {sculptureRes && (
         <>
-          {/* Soft luminous white backlit core halo behind the Hero / sticky phone */}
-          <group
-            ref={(node) => {
-              if (node && coreHaloGroupRef.current !== node) {
-                node.position.set(0, 0.14, -1.18);
-              }
-              coreHaloGroupRef.current = node;
-            }}
-          >
+          {/* Soft atmospheric glacial core halo positioned strictly behind all 3D crosses */}
+          <group ref={coreHaloGroupRef}>
             <mesh
               ref={coreHaloOuterRef}
               geometry={sculptureRes.geometries.coreHaloOuter}
               material={sculptureRes.materials.coreHaloOuter}
               position={[0, 0, -0.16]}
+              renderOrder={-2}
               dispose={null}
             />
             <mesh
@@ -1239,20 +1275,10 @@ function IglooSceneContent({
               geometry={sculptureRes.geometries.coreHaloInner}
               material={sculptureRes.materials.coreHaloInner}
               position={[0, 0, 0.02]}
+              renderOrder={-1}
               dispose={null}
             />
-            <pointLight
-              ref={(node) => {
-                if (node && coreLightRef.current !== node) {
-                  node.color.set('#eef6ff');
-                  node.intensity = 1.1;
-                  node.distance = 9.0;
-                  node.decay = 2;
-                  node.position.set(0, 0, 0.45);
-                }
-                coreLightRef.current = node;
-              }}
-            />
+            <pointLight ref={coreLightRef} />
           </group>
 
           {/* Subtle glacial/cobalt refractive cursor wake ring on the interaction plane */}
@@ -1272,14 +1298,7 @@ function IglooSceneContent({
               return (
                 <group
                   key={spec.id}
-                  ref={(node) => {
-                    if (node && bodyGroupRefs.current[idx] !== node) {
-                      node.position.copy(body.pos);
-                      node.quaternion.copy(body.quat);
-                      node.scale.setScalar(spec.scale);
-                    }
-                    bodyGroupRefs.current[idx] = node;
-                  }}
+                  ref={bodyRefCallbacks[idx]}
                   onPointerOver={handleBodyPointerOver}
                   onPointerOut={handleBodyPointerOut}
                   onClick={handleBodyClick}
@@ -1319,7 +1338,7 @@ function IglooSceneContent({
       )}
     </>
   );
-}
+});
 
 type FallbackBackdropProps = {
   scrollProgressRef: RefObject<number>;
@@ -1598,7 +1617,7 @@ function IglooFallbackBackdrop({
   );
 }
 
-export default function IglooWorldCanvas({
+const IglooWorldCanvas = memo(function IglooWorldCanvas({
   scrollProgressRef,
   exploded,
   inspectorOpen,
@@ -1639,26 +1658,19 @@ export default function IglooWorldCanvas({
     );
   }
 
-  const dpr: [number, number] = tier === 'high' ? [1, 1.75] : [1, 1.25];
+  const dpr = tier === 'high' ? DPR_HIGH : DPR_MEDIUM;
+  const glConfig = tier === 'high' ? GL_HIGH : GL_MEDIUM;
 
   return (
     <>
       <div className="fixed inset-0 z-0">
         <CanvasErrorBoundary onError={handleWebglFail}>
           <Canvas
-            style={{ width: '100%', height: '100%', display: 'block' }}
+            style={CANVAS_STYLE}
             dpr={dpr}
-            camera={{ position: [0, 0.36, 7.6], fov: 36, near: 0.1, far: 95 }}
-            gl={{
-              antialias: tier === 'high',
-              alpha: false,
-              stencil: false,
-              powerPreference: tier === 'high' ? 'high-performance' : 'default',
-            }}
-            onCreated={({ gl }) => {
-              gl.toneMapping = THREE.ACESFilmicToneMapping;
-              gl.toneMappingExposure = 1.08;
-            }}
+            camera={CANVAS_CAMERA}
+            gl={glConfig}
+            onCreated={handleCanvasCreated}
           >
             <RuntimeGuards
               contextLost={contextLost}
@@ -1688,4 +1700,6 @@ export default function IglooWorldCanvas({
       )}
     </>
   );
-}
+});
+
+export default IglooWorldCanvas;

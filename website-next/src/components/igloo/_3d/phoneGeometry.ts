@@ -881,12 +881,12 @@ export function createSculptureResources(
       depthWrite: false,
       fog: true,
     }),
-    // Soft backlit glacial core halo behind the centered Hero phone
+    // Soft backlit glacial core halo strictly behind all 3D crosses
     coreHaloOuter: new THREE.MeshBasicMaterial({
       map: textures.coreHaloOuter,
       color: '#e8f2ff',
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.2,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
@@ -896,7 +896,7 @@ export function createSculptureResources(
       map: textures.coreHaloInner,
       color: '#ffffff',
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
