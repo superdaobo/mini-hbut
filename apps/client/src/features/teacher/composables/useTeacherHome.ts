@@ -82,6 +82,7 @@ const TEACHER_MODULE_ICONS: Record<string, string> = {
     teacherportal: 'fa-table-cells-large',
     teacherclassschedule: 'fa-calendar-days',
     teacherroomschedule: 'fa-door-open',
+    teachercampuscode: 'fa-qrcode',
     // #1351：只读工作流（与视图页头 account_tree 同语义的 FA 流程图图标）
     teacherworkflow: 'fa-diagram-project',
     teacheronecode: 'fa-wallet'
@@ -103,6 +104,7 @@ const TEACHER_MODULE_ICON_COLORS: Record<string, string> = {
     teacherportal: 'bg-indigo-500',
     teacherclassschedule: 'bg-teal-500',
     teacherroomschedule: 'bg-slate-500',
+    teachercampuscode: 'bg-teal-600',
     teacherworkflow: 'bg-purple-500',
     teacheronecode: 'bg-teal-600'
 }

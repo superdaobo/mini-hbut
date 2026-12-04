@@ -232,6 +232,15 @@ export const TEACHER_FEATURE_CATALOG: ReadonlyArray<TeacherFeatureEntry> = Objec
     enabled: true,
     nameKey: 'teacher.home.item.roomSchedule'
   },
+  // #1360：教师端一码通校园码（只读状态展示，严禁付款码/支付）
+  {
+    id: 'teacher_campus_code',
+    viewId: 'teachercampuscode',
+    category: 'resource',
+    flagKey: 'teacher.feature.campus_code',
+    enabled: true,
+    nameKey: 'teacher.home.item.campusCode'
+  },
   // #1351（兼容 #1027）：教师端只读工作流（我的申请 / 待办 / 经办）入口
   {
     id: 'teacher_workflow',

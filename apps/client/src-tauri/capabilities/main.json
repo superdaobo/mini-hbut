@@ -280,6 +280,7 @@
     "allow-sync-schedule",
     "allow-teacher-adjustment-fetch",
     "allow-teacher-attendance-fetch",
+    "allow-teacher-campus-code-fetch",
     "allow-teacher-chaoxing-analytics-fetch",
     "allow-teacher-chaoxing-courses-fetch",
     "allow-teacher-chaoxing-monitor-fetch",

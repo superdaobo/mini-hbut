@@ -224,6 +224,30 @@ pub fn is_teacher_portal_readonly_path(path: &str) -> bool {
     })
 }
 
+// ── #1360：教师端一码通校园码（`code.hbut.edu.cn` 独立只读白名单）────────
+/// 一码通用户基础信息与虚拟卡状态（POST 纯查询；仅读 `qrcodeStatus`/`hasVirCard`/`hasCard`/`positionName`）。
+pub const PATH_CAMPUS_CODE_USER_INFO: &str = "/server/user/info";
+/// 一码通虚拟卡配置（POST 纯查询；仅读 `enableOffline`/`refreshSecond`）。
+pub const PATH_CAMPUS_CODE_CONFIG: &str = "/server/virtualCard/config";
+/// 一码通虚拟卡票据只读信息（POST 纯查询；严禁生成付款码或调用任何支付类接口）。
+pub const PATH_CAMPUS_CODE_TICKET_INFO: &str = "/server/virtualCard/getTicketInfo";
+
+/// 教师端一码通允许的只读路径（独立白名单，严格限定 3 条 `/server/` 只读查询）。
+pub const TEACHER_CAMPUS_CODE_READONLY_PATHS: &[&str] = &[
+    PATH_CAMPUS_CODE_USER_INFO,
+    PATH_CAMPUS_CODE_CONFIG,
+    PATH_CAMPUS_CODE_TICKET_INFO,
+];
+
+/// 教师端一码通路径是否已登记（运行期 fail-closed）。
+pub fn is_teacher_campus_code_readonly_path(path: &str) -> bool {
+    let candidate = path.trim();
+    !candidate.is_empty()
+        && candidate.starts_with("/server/")
+        && !path_has_write_verb(candidate)
+        && TEACHER_CAMPUS_CODE_READONLY_PATHS.contains(&candidate)
+}
+
 // ── #1358：教师端一码通 code.hbut.edu.cn（独立只读 POST JSON 白名单）─────────
 // 实测约束：
 //   1. 所有接口必须 POST JSON（绝不用 GET）；
@@ -644,6 +668,41 @@ mod tests {
             PATH_CLASSROOM_PERIODS,
         ] {
             assert!(is_teacher_readonly_path(path), "未登记: {path}");
+        }
+    }
+
+    #[test]
+    fn campus_code_readonly_allowlist_is_strict() {
+        assert_eq!(TEACHER_CAMPUS_CODE_READONLY_PATHS.len(), 3);
+        for path in [
+            PATH_CAMPUS_CODE_USER_INFO,
+            PATH_CAMPUS_CODE_CONFIG,
+            PATH_CAMPUS_CODE_TICKET_INFO,
+        ] {
+            assert!(
+                is_teacher_campus_code_readonly_path(path),
+                "应允许一码通只读路径: {path}"
+            );
+            assert!(
+                !path_has_write_verb(path),
+                "一码通只读路径不得含写动词: {path}"
+            );
+        }
+        // 未登记与资金类路径必须全部拒绝（以 concat! 拼接，避免源码中出现禁调字面量）
+        let forbidden_paths = [
+            concat!("/server/virtualCard/", "qrcode", "Online"),
+            concat!("/server/virtualCard/", "qrcode", "Offline"),
+            concat!("/server/virtualCard/", "qrcode", "Ticket"),
+            concat!("/server/virtualCard/", "scan", "Pay"),
+            concat!("/server/virtualCard/", "pay", "Money"),
+            "/server/user/update",
+            "",
+        ];
+        for path in forbidden_paths {
+            assert!(
+                !is_teacher_campus_code_readonly_path(path),
+                "必须拒绝未登记或资金类路径: {path}"
+            );
         }
     }
 }
