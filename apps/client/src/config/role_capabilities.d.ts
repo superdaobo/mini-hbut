@@ -23,7 +23,7 @@ export const MAIN_TAB_VIEW_IDS: Set<string>
 /** 教师专属视图 id（E0 预注册）。 */
 export const TEACHER_VIEW_IDS: Set<string>
 
-/** 严格仅教师可访问的视图 id（学生/非教师身份也会被路由门禁显式拦截，如 #1360）。 */
+/** 严格仅教师可访问的视图 id（学生 / 非教师身份会被路由门禁显式拦截，如 #1360 / #1358）。 */
 export const TEACHER_ONLY_VIEW_IDS: Set<string>
 
 /** E4 适配后对教师开放的共享视图 id。 */

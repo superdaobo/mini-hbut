@@ -15,8 +15,8 @@ use serde_json::Value;
 use super::{ApplicationContext, ApplicationError};
 use crate::http_client::academic::teacher::{
     adjustment, attendance, campus_code, class_schedule, credits, exam_affairs, exams, grade_entry,
-    not_implemented, portal_cards, profile, readonly, roster, schedule_extra, teaching, workflow,
-    workload,
+    not_implemented, one_code, portal_cards, profile, readonly, roster, schedule_extra, teaching,
+    workflow, workload,
 };
 
 #[derive(Clone)]
@@ -377,5 +377,96 @@ impl TeacherService {
         crate::modules::chaoxing_teacher::fetch_teacher_monitor(&client, &courseid, &clazzid, &cpi)
             .await
             .map_err(ApplicationError::internal)
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // #1358：教师端一码通（仅教师会话，严格 POST JSON + 独立白名单）
+    // ────────────────────────────────────────────────────────────────
+
+    /// 把快照内刷新过的一码通令牌回写至共享客户端，并落盘持久化（短暂写锁，不跨 await）。
+    async fn sync_electricity_session_back(&self, snapshot: &crate::http_client::HbutClient) {
+        let (token_opt, refresh_opt, expires_opt) = snapshot.get_electricity_session();
+        let Some(token) = token_opt.filter(|t| !t.trim().is_empty()) else {
+            return;
+        };
+        let student_id = {
+            let handle = self.context.client_handle();
+            let mut guard = handle.write().await;
+            guard.set_electricity_session(token.clone(), refresh_opt.clone(), expires_opt);
+            guard.user_info.as_ref().map(|u| u.student_id.clone())
+        };
+        if let Some(uid) = student_id {
+            let refresh_str = refresh_opt.unwrap_or_default();
+            let expires_str = expires_opt.map(|dt| dt.to_rfc3339()).unwrap_or_default();
+            let _ = crate::db::save_electricity_tokens(
+                self.context.db_path(),
+                &uid,
+                &token,
+                &refresh_str,
+                &expires_str,
+            );
+        }
+    }
+
+    /// 教师一码通总览（钱包聚合余额 / 无实体卡过滤 / 交易类型字典 / 校园通知 / 仅开放网费）。
+    pub async fn fetch_one_code_overview(&self) -> Result<Value, ApplicationError> {
+        self.ensure_teacher_session().await?;
+        for path in [
+            readonly::PATH_ONECODE_USER_INFO,
+            readonly::PATH_ONECODE_TRADE_LIST_CONFIG,
+            readonly::PATH_ONECODE_NOTICE_LIST,
+            readonly::PATH_ONECODE_UTILITIES_TYPE_LIST,
+        ] {
+            if !readonly::is_teacher_onecode_readonly_path(path) {
+                return Err(ApplicationError::internal(format!(
+                    "教师一码通路径未登记，已拒绝调用: {path}"
+                )));
+            }
+        }
+        let mut client = self.context.client_snapshot().await;
+        let result = one_code::fetch_one_code_overview_with(&mut client)
+            .await
+            .map_err(ApplicationError::internal);
+        self.sync_electricity_session_back(&client).await;
+        result
+    }
+
+    /// 教师一码通本人交易流水（余额明细 `balance` / 消费流水 `consume`，支持类型与日期筛选）。
+    pub async fn fetch_one_code_trades(
+        &self,
+        domain: Option<String>,
+        start_date: Option<String>,
+        end_date: Option<String>,
+        trade_type: Option<String>,
+        page_no: Option<i32>,
+        page_size: Option<i32>,
+    ) -> Result<Value, ApplicationError> {
+        self.ensure_teacher_session().await?;
+        for path in [
+            readonly::PATH_ONECODE_BALANCE_TRADE_LIST,
+            readonly::PATH_ONECODE_TRADE_LIST,
+        ] {
+            if !readonly::is_teacher_onecode_readonly_path(path) {
+                return Err(ApplicationError::internal(format!(
+                    "教师一码通路径未登记，已拒绝调用: {path}"
+                )));
+            }
+        }
+        let mut client = self.context.client_snapshot().await;
+        let result = one_code::fetch_one_code_trades_with(
+            &mut client,
+            one_code::TeacherOneCodeTradesQuery {
+                domain,
+                start_date,
+                end_date,
+                trade_type,
+                page_no,
+                page_size,
+            },
+        )
+        .await
+        .map_err(ApplicationError::internal);
+        self.sync_electricity_session_back(&client).await;
+        result
     }
 }

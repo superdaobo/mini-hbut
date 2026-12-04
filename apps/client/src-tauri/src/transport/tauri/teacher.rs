@@ -300,3 +300,31 @@ pub(crate) async fn teacher_campus_code_fetch(
 ) -> Result<serde_json::Value, String> {
     service(&state).fetch_campus_code().await.map_err(map_error)
 }
+
+/// 教师端一码通总览（#1358：钱包聚合余额 / 无实体卡过滤 / 通知 / 网费）。
+#[tauri::command]
+pub(crate) async fn teacher_one_code_overview_fetch(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    service(&state)
+        .fetch_one_code_overview()
+        .await
+        .map_err(map_error)
+}
+
+/// 教师端一码通本人交易流水（#1358：余额明细 / 消费流水，支持类型与日期筛选）。
+#[tauri::command]
+pub(crate) async fn teacher_one_code_trades_fetch(
+    state: State<'_, AppState>,
+    domain: Option<String>,
+    start_date: Option<String>,
+    end_date: Option<String>,
+    trade_type: Option<String>,
+    page_no: Option<i32>,
+    page_size: Option<i32>,
+) -> Result<serde_json::Value, String> {
+    service(&state)
+        .fetch_one_code_trades(domain, start_date, end_date, trade_type, page_no, page_size)
+        .await
+        .map_err(map_error)
+}

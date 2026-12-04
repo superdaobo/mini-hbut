@@ -58,6 +58,10 @@ pub(crate) mod schedule_extra;
 // #1360：教师端一码通校园码（严格只读：仅状态、配置与票据只读信息，零支付/付款码调用）。
 pub(crate) mod campus_code;
 
+// #1358：教师端一码通（严格 POST JSON，钱包分项聚合、无实体卡过滤、本人流水、校园通知、仅开放已绑定网费）。
+pub(crate) mod one_code;
+pub(crate) mod one_code_parse;
+
 /// 教师业务统一「未实现」错误（E0 stub）。
 ///
 /// ⚠️ stub 阶段**绝不返回假数据**；E2/E5/E6 用真实只读实现替换。
