@@ -571,7 +571,7 @@ const {
       <component v-else-if="currentView === 'teacherteaching'" :is="VIEW_COMPONENTS.teacherteaching" @back="handleBackToDashboard" />
       <component v-else-if="currentView === 'teacherexams'" :is="VIEW_COMPONENTS.teacherexams" @back="handleBackToDashboard" />
       <component v-else-if="currentView === 'teachernotifications'" :is="VIEW_COMPONENTS.teachernotifications" @back="handleBackToDashboard" />
-      <component v-else-if="currentView === 'teacherworkflow'" :is="VIEW_COMPONENTS.teacherworkflow" @back="handleBackToMe" />
+      <component v-else-if="currentView === 'teacherworkflow'" :is="VIEW_COMPONENTS.teacherworkflow" @back="handleBackToDashboard" />
   <!-- goal-21：教师端 11 个新视图 -->
   <component v-else-if="currentView === 'teacherattendance'" :is="VIEW_COMPONENTS.teacherattendance" @back="handleBackToDashboard" />
   <component v-else-if="currentView === 'teacherworkload'" :is="VIEW_COMPONENTS.teacherworkload" @back="handleBackToDashboard" />
