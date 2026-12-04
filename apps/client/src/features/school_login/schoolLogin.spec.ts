@@ -18,8 +18,14 @@ import {
   openSchoolLogin,
   parseSchoolLoginText,
   schoolLoginReasonText,
-  schoolLoginState
+  schoolLoginState,
+  setRememberAppChecked
 } from './schoolLoginStore'
+import {
+  clearRememberedAppLogins,
+  isAppLoginRemembered,
+  rememberAppLogin
+} from '../appCenter/rememberedApps'
 
 const REQUEST_ID = 'slr_' + 'A'.repeat(22)
 const CODE = 'B'.repeat(22)
@@ -184,5 +190,155 @@ describe('原因文案', () => {
     expect(schoolLoginReasonText('school_verify_failed', 'weird_reason')).toBe('学号核验没有通过，请稍后再试')
     expect(schoolLoginReasonText('<script>')).toBe('登录没有完成，请稍后再试')
     expect(schoolLoginReasonText(undefined)).toBe('登录没有完成，请稍后再试')
+  })
+})
+
+describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红线', () => {
+  const createLocalStorageStub = () => {
+    const map = new Map<string, string>()
+    return {
+      getItem: (k: string) => (map.has(k) ? map.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        map.set(k, String(v))
+      },
+      removeItem: (k: string) => {
+        map.delete(k)
+      },
+      clear: () => {
+        map.clear()
+      }
+    }
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageStub())
+  })
+
+  afterEach(() => {
+    clearRememberedAppLogins('2025000001')
+    clearRememberedAppLogins('2025000002')
+    vi.unstubAllGlobals()
+  })
+
+  it('安全红线：外部扫码/外部深链即使该应用已记住，也永远弹窗确认、绝不自动同意', async () => {
+    rememberAppLogin('2025000001', 'forum', '校园论坛')
+
+    mockInvoke.mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'external', appId: 'forum', studentId: '2025000001' }
+    )
+    expect(schoolLoginState.phase).toBe('confirm')
+    expect(schoolLoginState.canRememberApp).toBe(false)
+    expect(schoolLoginState.autoApproved).toBe(false)
+    // 只调了 detail，绝未自动调用 approve
+    expect(mockInvoke).toHaveBeenCalledTimes(1)
+
+    // 外部来源即使强行传 remember=true 也不会写入记住列表
+    mockInvoke.mockResolvedValueOnce({ ok: true, status: 'approved', verify: { ok: true, status: 'reused' } })
+    clearRememberedAppLogins('2025000001')
+    await confirmSchoolLogin({ remember: true })
+    expect(isAppLoginRemembered('2025000001', 'forum')).toBe(false)
+  })
+
+  it('应用中心首次登录弹出确认框，勾选记住并批准成功后写入记忆；批准失败不写入', async () => {
+    // 第一次核验失败：不应写入记住列表
+    mockInvoke.mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: '2025000001' }
+    )
+    expect(schoolLoginState.phase).toBe('confirm')
+    expect(schoolLoginState.canRememberApp).toBe(true)
+    setRememberAppChecked(true)
+    expect(schoolLoginState.rememberAppChecked).toBe(true)
+
+    mockInvoke.mockResolvedValueOnce({
+      ok: false,
+      status: 'failed',
+      reason: 'school_verify_failed',
+      verify: { ok: false, status: 'failed', reason: 'landed_on_login_page' }
+    })
+    await confirmSchoolLogin()
+    expect(schoolLoginState.phase).toBe('error')
+    expect(isAppLoginRemembered('2025000001', 'forum')).toBe(false)
+
+    // 第二次勾选记住并成功：写入记忆
+    mockInvoke.mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: '2025000001' }
+    )
+    setRememberAppChecked(true)
+    mockInvoke.mockResolvedValueOnce({
+      ok: true,
+      status: 'approved',
+      student_id_masked: '2025***',
+      verify: { ok: true, status: 'reused', cookie_sent: false }
+    })
+    await confirmSchoolLogin()
+    expect(schoolLoginState.phase).toBe('done')
+    expect(isAppLoginRemembered('2025000001', 'forum')).toBe(true)
+  })
+
+  it('应用中心已记住的应用自动调用批准并进入自动授权完成态；核验失败则转入错误态', async () => {
+    rememberAppLogin('2025000001', 'forum', '校园论坛')
+
+    mockInvoke
+      .mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 'approved',
+        student_id_masked: '2025***',
+        verify: { ok: true, status: 'reused', cookie_sent: false }
+      })
+
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: '2025000001' }
+    )
+    expect(mockInvoke).toHaveBeenNthCalledWith(1, 'identity_school_login_detail', {
+      requestId: REQUEST_ID,
+      code: CODE
+    })
+    expect(mockInvoke).toHaveBeenNthCalledWith(2, 'identity_school_login_approve', {
+      requestId: REQUEST_ID,
+      code: CODE
+    })
+    expect(schoolLoginState.phase).toBe('done')
+    expect(schoolLoginState.autoApproved).toBe(true)
+    expect(schoolLoginState.clientName).toBe('校园论坛')
+    expect(__hasPendingCodeForTest()).toBe(false)
+
+    // 自动授权时若核验失败，进入错误态供用户查看
+    mockInvoke
+      .mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 'failed',
+        reason: 'school_verify_failed',
+        verify: { ok: false, status: 'failed', reason: 'campus_cookie_required' }
+      })
+
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: '2025000001' }
+    )
+    expect(schoolLoginState.phase).toBe('error')
+    expect(schoolLoginState.errorText).toContain('重新登录教务系统')
+  })
+
+  it('切换不同学号时记忆隔离：新学号必须重新确认，不会复用旧学号自动授权', async () => {
+    rememberAppLogin('2025000001', 'forum', '校园论坛')
+    mockInvoke.mockResolvedValueOnce({ ...detailOk, client_name: '校园论坛' })
+
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: '2025000002' }
+    )
+    expect(schoolLoginState.phase).toBe('confirm')
+    expect(schoolLoginState.canRememberApp).toBe(true)
+    expect(schoolLoginState.autoApproved).toBe(false)
+    expect(mockInvoke).toHaveBeenCalledTimes(1)
   })
 })

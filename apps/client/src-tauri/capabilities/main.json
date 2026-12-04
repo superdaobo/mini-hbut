@@ -29,6 +29,7 @@
     "allow-add-custom-schedule-course",
     "allow-add-schedule-event",
     "allow-app-center-close-all-windows",
+    "allow-app-center-fetch-catalog",
     "allow-app-center-list-windows",
     "allow-app-center-open-window",
     "allow-auto-relogin-from-stored",

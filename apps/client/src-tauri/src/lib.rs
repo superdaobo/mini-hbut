@@ -765,6 +765,8 @@ pub fn run() {
             school_verify::login_command::identity_school_login_detail,
             school_verify::login_command::identity_school_login_approve,
             school_verify::login_command::identity_school_login_deny,
+            // #1253：应用中心公开目录拉取（GET /school/apps/catalog，严格白名单过滤）
+            school_verify::app_catalog::app_center_fetch_catalog,
             // P1-2（#1213）：首次登记 / 换机（新设备发起 + 旧设备批准）
             identity::commands::identity_sign_rebind,
             identity::commands::identity_enroll_v2,

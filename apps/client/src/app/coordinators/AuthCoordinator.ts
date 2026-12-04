@@ -101,6 +101,12 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     }
   }
 
+  /** #1253：登出或切号时尽力关闭应用中心全部独立子窗口，防止跨账号残留第三方登录态 */
+  const closeAppCenterWindowsSafely = () => {
+    if (!isTauriRuntime()) return
+    void invokeNative('app_center_close_all_windows').catch(() => {})
+  }
+
   /** 登录后云同步（成绩快照作为学业缓存权威输入，见 cloud_sync primeAcademicCaches） */
   const syncAfterLogin = (sid: string, grades: unknown[]) => {
     runAutoCloudSyncAfterLogin({
@@ -367,6 +373,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
       clearTestAccountRuntimeCaches()
       clearTestAccountSession()
     } else {
+      closeAppCenterWindowsSafely()
       invokeNative('logout').catch(() => {})
     }
     if (notice) {
@@ -407,6 +414,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     runtime.session.stopElectricityKeepAlive()
     runtime.session.stopJwxtRecoveryPolling()
     if (previousSid !== sid) {
+      closeAppCenterWindowsSafely()
       runLogoutCleanupSafely('游戏落盘身份清理', () => clearGameIdentityCaches(previousSid))
       clearScheduleRenderSnapshot()
       // #1061/#1065：切到别的账号时丢弃上一账号在途的教师只读请求，避免其迟到结果
