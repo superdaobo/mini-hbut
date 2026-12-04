@@ -995,6 +995,7 @@ const pollChaoxingQrStatus = async () => {
       uuid: cxQrUuid.value,
       enc: cxQrEnc.value,
       forbidotherlogin: String(cxQrContext.value?.forbidotherlogin || '0'),
+      doubleFactorLogin: String(cxQrContext.value?.double_factor_login || '0'),
       double_factor_login: String(cxQrContext.value?.double_factor_login || '0')
     })
     pushDebugList(payload?.debug)
@@ -1122,6 +1123,7 @@ const confirmChaoxingQrLogin = async () => {
         invoke('chaoxing_qr_confirm_login', {
           uuid: cxQrUuid.value,
           enc: cxQrEnc.value,
+          accountHint: chaoxingAccount.value || undefined,
           account_hint: chaoxingAccount.value || undefined
         }),
       { method: LOGIN_METHOD_CHAOXING_QR }
