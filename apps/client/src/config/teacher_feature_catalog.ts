@@ -55,7 +55,8 @@ export const TEACHER_FEATURE_CATEGORIES: ReadonlyArray<{
  * 应用内端到端联调（真机教师账号）尚未执行，见集成 PR 的「未验证项」。
  *
  * ⚠️ 未验证教师权限的模块（校园卡 / 学习通 / 校园网 / 游戏积分）**不登记**，默认拒绝。
- * ⚠️ 只读工作流（E7 #1027）本轮未实现，**不登记**。
+ * 只读工作流（E7 #1027 / #1351）已实现并登记为 `academic` 分类下的 `teacher_workflow`
+ * （仅只读展示我的申请 / 待办 / 经办，不含任何写操作）。
  */
 export const TEACHER_FEATURE_CATALOG: ReadonlyArray<TeacherFeatureEntry> = Object.freeze([
   // ── 教务系统 ────────────────────────────────────────────────
@@ -230,6 +231,15 @@ export const TEACHER_FEATURE_CATALOG: ReadonlyArray<TeacherFeatureEntry> = Objec
     flagKey: 'teacher.feature.room_schedule',
     enabled: true,
     nameKey: 'teacher.home.item.roomSchedule'
+  },
+  // #1351（兼容 #1027）：教师端只读工作流（我的申请 / 待办 / 经办）入口
+  {
+    id: 'teacher_workflow',
+    viewId: 'teacherworkflow',
+    category: 'academic',
+    flagKey: 'teacher.feature.workflow',
+    enabled: true,
+    nameKey: 'teacher.home.item.workflow'
   }
 ])
 
