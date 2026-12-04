@@ -4716,4 +4716,10 @@ export const messages: Record<string, string> = {
     'appCenter.entry.title': '应用中心',
     'appCenter.entry.subtitle': '已审核校园应用，独立窗口打开并支持统一身份授权登录',
     'appCenter.entry.badge': 'Casdoor',
+
+    // #1407：首页「推荐应用」区块与湖工游乐场首屏拆分
+    'home.recommendedApps.title': '推荐应用',
+    'home.recommendedApps.more': '更多',
+    'home.recommendedApps.moreAria': '查看全部推荐应用',
+    'home.recommendedApps.playgroundDesc': '汇集 11 款校园休闲小游戏，支持积分任务、全校排行榜与匿名漂流瓶互动',
 }
