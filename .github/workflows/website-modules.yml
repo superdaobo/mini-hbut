@@ -55,8 +55,8 @@ jobs:
               RELEASES_SRC="$RESTORE_DIR/dist/releases"
             fi
             if [ -n "$RELEASES_SRC" ]; then
-              mkdir -p website/public/releases
-              cp -a "$RELEASES_SRC/." website/public/releases/
+              mkdir -p website-next/public/releases
+              cp -a "$RELEASES_SRC/." website-next/public/releases/
               echo "Restored existing releases from website-pages"
             else
               echo "website-pages has no releases"
@@ -68,8 +68,8 @@ jobs:
               MODULES_SRC="$RESTORE_DIR/dist/modules"
             fi
             if [ -n "$MODULES_SRC" ]; then
-              mkdir -p website/public/modules
-              cp -a "$MODULES_SRC/." website/public/modules/
+              mkdir -p website-next/public/modules
+              cp -a "$MODULES_SRC/." website-next/public/modules/
               echo "Restored existing modules from website-pages"
             else
               echo "website-pages has no modules"
@@ -85,7 +85,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             apps/client/package-lock.json
-            website/package-lock.json
+            website-next/package-lock.json
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -101,6 +101,7 @@ jobs:
       - name: Generate release manifests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_DIR: website-next/public/releases
           RELEASE_CHANNEL: ${{ steps.channel.outputs.channel }}
           SOURCE_REF: ${{ github.ref_name }}
           SOURCE_SHA: ${{ github.sha }}
@@ -113,6 +114,8 @@ jobs:
         continue-on-error: true
         env:
           MODULE_SOURCE_CHANNEL: ${{ github.ref_name }}
+          MODULE_SOURCE_ROOT: website/modules-src
+          MODULE_OUTPUT_ROOT: website-next/public/modules
           MODULE_BASE_URL: https://hbut.6661111.xyz/modules
         run: |
           set -euo pipefail
@@ -154,20 +157,17 @@ jobs:
           set -euo pipefail
           npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Build website Hero app demo (offline Vue)
-        working-directory: apps/client
-        run: |
-          set -euo pipefail
-          npm run build:website-demo
-
       - name: Build website
         run: |
-          cd website
+          set -euo pipefail
+          cd website-next
+          rm -rf dist
           npm ci --prefer-offline --no-audit --no-fund
           npm run build
 
       - name: Deploy to website-pages branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_SOURCE_DIR: website-next/dist
           DEPLOY_MESSAGE: "deploy: website modules ${{ github.ref_name }} ${{ github.sha }}"
         run: bash scripts/ci/deploy_website_pages.sh

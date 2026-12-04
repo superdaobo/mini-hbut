@@ -17,7 +17,14 @@ const logoReady = ref(false)
 const buildingReady = ref(false)
 const contentReady = ref(false)
 const dotsCount = ref(0)
-const splashLogoSrc = ref('/splash/app_icon.png')
+// 原生构建 base 为 '/'、官网演示包 base 为 './'：统一用 BASE_URL 拼 splash 资源前缀，
+// 既修复 GitHub Pages / app-demo 子路径下的 404，又不会被 Vite 当成静态资源在构建期解析。
+const SPLASH_DIR = `${import.meta.env.BASE_URL}splash/`
+const SPLASH_LOGO_DEFAULT = `${SPLASH_DIR}app_icon.png`
+
+const splashLogoSrc = ref(SPLASH_LOGO_DEFAULT)
+const buildingSrc = `${SPLASH_DIR}cas_building.png`
+const bgPhoto = `url(${SPLASH_DIR}cas_bg.webp)`
 
 let dotsTimer = null
 let staggerTimer = null
@@ -38,8 +45,8 @@ const dismiss = () => {
 }
 
 const handleSplashLogoError = () => {
-  if (splashLogoSrc.value !== '/splash/app_icon.png') {
-    splashLogoSrc.value = '/splash/app_icon.png'
+  if (splashLogoSrc.value !== SPLASH_LOGO_DEFAULT) {
+    splashLogoSrc.value = SPLASH_LOGO_DEFAULT
   }
 }
 
@@ -78,7 +85,7 @@ onBeforeUnmount(() => {
     >
       <!-- 背景层 -->
       <div class="splash-bg">
-        <div class="splash-bg-image" />
+        <div class="splash-bg-image" :style="{ '--splash-photo': bgPhoto }" />
         <div class="splash-bg-overlay" />
         <div class="splash-particles">
           <span v-for="i in 20" :key="i" class="particle" :style="{ '--i': i }" />
@@ -98,7 +105,7 @@ onBeforeUnmount(() => {
 
         <!-- 建筑插画 -->
         <div class="splash-illustration" :class="{ 'illustration-enter': buildingReady }">
-          <img src="/splash/cas_building.png" alt="" class="splash-building" />
+          <img :src="buildingSrc" alt="" class="splash-building" />
         </div>
 
         <!-- 加载指示器 -->
@@ -162,7 +169,7 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   background:
-    url('/splash/cas_bg.webp') center/cover no-repeat,
+    var(--splash-photo, none) center/cover no-repeat,
     linear-gradient(145deg, #0f172a 0%, #0f4c81 42%, #1d4ed8 100%);
   animation: bgKen 20s ease-in-out infinite alternate;
   will-change: transform;

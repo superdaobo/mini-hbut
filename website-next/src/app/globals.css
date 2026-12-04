@@ -1,0 +1,587 @@
+@import 'tailwindcss';
+
+/* =========================================================
+   Mini-HBUT — Lusion Studio Design System (1:1 Palette & Rhythm)
+   - Gallery Canvas: #f0f1fa (off-white) + #ffffff (elevated / footer)
+   - Hero 3D Viewport / Showcase Frames: #14151a (charcoal, 20px radius)
+   - Immersive Dark Chapter: #000000 (obsidian, flips fixed UI to #ffffff)
+   - Next-Page Band: #0b0b12
+   - Interactive Focal Accent: #0016ec / #1a2ffb (electric royal blue)
+   ========================================================= */
+@theme {
+  /* Igloo Inc Atmospheric Glacial Mist & Volumetric Void Tokens */
+  --color-igloo-mist: #a0a5b1;
+  --color-igloo-fog: #b8bec8;
+  --color-igloo-ridge: #7c838e;
+  --color-igloo-slate: #2e333b;
+  --color-igloo-void: #14181f;
+  --color-igloo-void-glow: #262d38;
+
+  /* Lusion Surface & Neutral Scale (retained for light docs/secondary pages) */
+  --color-off-white: #f0f1fa;
+  --color-dark-white: #e4e6ef;
+  --color-surface: #ffffff;
+  --color-stage: #14151a;
+  --color-obsidian: #0b0b12;
+  --color-grey-blue: #2b2e3a;
+
+  /* Ink Scale (Light Canvas Default) */
+  --color-ink: #000000;
+  --color-ink-muted: #454a59;
+  --color-ink-subtle: #6e7485;
+
+  /* Legacy Dark Tokens (kept for dark sections / inverted theme compatibility) */
+  --color-ink-950: #000000;
+  --color-ink-900: #0b0b12;
+  --color-ink-850: #11131a;
+  --color-ink-800: #14151a;
+  --color-ink-700: #1f222c;
+  --color-ink-600: #2b2e3a;
+  --color-fg: #ffffff;
+  --color-fg-muted: #b4b9c8;
+  --color-fg-subtle: #7f8699;
+
+  /* Electric Royal Blue (Lusion signature + HBUT blue lineage) */
+  --color-blue-200: #b8c2ff;
+  --color-blue-300: #8093ff;
+  --color-blue-400: #4d64ff;
+  --color-blue-500: #1a2ffb;
+  --color-blue-600: #0016ec;
+  --color-blue-700: #071bdf;
+
+  /* Alias brand-* to electric royal blue so all existing docs/components stay cohesive */
+  --color-brand-200: #b8c2ff;
+  --color-brand-300: #8093ff;
+  --color-brand-400: #4d64ff;
+  --color-brand-500: #1a2ffb;
+  --color-brand-600: #0016ec;
+  --color-brand-700: #071bdf;
+  --color-brand-800: #051199;
+
+  /* Status accents (data semantics only) */
+  --color-ok: #12a169;
+  --color-warn: #d4890b;
+  --color-bad: #ff4c41;
+  --color-lime: #c1ff00;
+
+  /* Typography */
+  --font-sans:
+    'Inter', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC',
+    'MiSans', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-display:
+    'Inter', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC',
+    'MiSans', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+
+  /* Radii matching Lusion exact frame/card/pill metrics */
+  --radius-sm: 10px;
+  --radius-md: 15px;
+  --radius-lg: 20px;
+
+  /* Lusion Signature Easing */
+  --ease-lusion: cubic-bezier(0.4, 0, 0.1, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root {
+  --grid-pad-x: max(5vw, 20px);
+  --grid-pad-y: clamp(24px, 3.5vw, 48px);
+  --grid-gap: 2vw;
+  --cross-size: clamp(0.875rem, 1vw, 1.5rem);
+  --pill-shadow: 0 6px 10px rgb(0 0 0 / 0.04), 0 2px 4px rgb(0 0 0 / 0.04);
+}
+
+@media (min-width: 768px) {
+  :root {
+    --grid-pad-x: max(5vw, 40px);
+  }
+}
+
+/* ---------- Base Layer ---------- */
+@layer base {
+  html {
+    background: var(--color-off-white);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100svh;
+    background: var(--color-off-white);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    line-height: 1.15;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background: var(--color-blue-500);
+    color: #ffffff;
+  }
+
+  [id] {
+    scroll-margin-top: 96px;
+  }
+
+  #top,
+  #live-app,
+  #features,
+  #download,
+  #about {
+    scroll-margin-top: 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-blue-500);
+    outline-offset: 3px;
+  }
+
+  /* Custom refined scrollbar (replaces bright native Windows scrollbar) */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(0 0 0 / 0.18) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgb(0 0 0 / 0.18);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgb(0 0 0 / 0.34);
+  }
+}
+
+/* ---------- Lusion Studio Components ---------- */
+@layer components {
+  /* 12-column studio grid container (exact Lusion margins: max(5vw, 40px)) */
+  .studio-container {
+    width: 100%;
+    padding-inline: var(--grid-pad-x);
+  }
+
+  .studio-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: var(--grid-gap);
+  }
+
+  /* Legacy container alias used by docs / secondary views */
+  .container-page {
+    width: 100%;
+    max-width: 1360px;
+    margin-inline: auto;
+    padding-inline: var(--grid-pad-x);
+  }
+
+  /* Signature Lusion CSS '+' Crosshair */
+  .lusion-cross {
+    position: relative;
+    display: inline-block;
+    width: var(--cross-size);
+    height: var(--cross-size);
+    flex-shrink: 0;
+  }
+  .lusion-cross::before,
+  .lusion-cross::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    background: currentColor;
+    transform: translate(-50%, -50%);
+  }
+  .lusion-cross::before {
+    width: 100%;
+    height: max(1.5px, calc(0.125 * var(--cross-size)));
+  }
+  .lusion-cross::after {
+    height: 100%;
+    width: max(1.5px, calc(0.125 * var(--cross-size)));
+  }
+
+  /* Lusion Signature Expanding-Dot Pill CTA (White -> Electric Blue flood on hover) */
+  .lusion-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 24px 0 22px;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #000000;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    box-shadow: var(--pill-shadow);
+    cursor: pointer;
+    transition:
+      color 0.35s var(--ease-lusion),
+      transform 0.3s var(--ease-lusion),
+      box-shadow 0.3s var(--ease-lusion);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lusion-pill:active {
+    transform: scale(0.97);
+  }
+  .lusion-pill__dot {
+    position: relative;
+    z-index: 1;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: #000000;
+    flex-shrink: 0;
+    transition:
+      transform 0.45s var(--ease-lusion),
+      background-color 0.3s var(--ease-lusion);
+  }
+  .lusion-pill:hover .lusion-pill__dot {
+    background: var(--color-blue-500);
+    transform: scale(46);
+  }
+  .lusion-pill__label {
+    position: relative;
+    z-index: 2;
+    transition: transform 0.35s var(--ease-lusion);
+  }
+  .lusion-pill:hover {
+    color: #ffffff;
+  }
+  .lusion-pill:hover .lusion-pill__label {
+    transform: translateX(-8px);
+  }
+  .lusion-pill__arrow {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    opacity: 0;
+    margin-left: -10px;
+    transform: translateX(-8px);
+    transition:
+      opacity 0.3s var(--ease-lusion),
+      transform 0.35s var(--ease-lusion),
+      margin-left 0.35s var(--ease-lusion);
+  }
+  .lusion-pill:hover .lusion-pill__arrow {
+    opacity: 1;
+    margin-left: 0;
+    transform: translateX(0);
+  }
+
+  /* Dark variant of Lusion Pill (used on pure black #000 section) */
+  .lusion-pill--dark {
+    background: #ffffff;
+    color: #000000;
+    box-shadow: none;
+  }
+
+  /* Header Dark Action Pill (#2b2e3a -> #0016ec) */
+  .lusion-header-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 46px;
+    padding: 0 20px 0 22px;
+    border-radius: 999px;
+    background: var(--color-grey-blue);
+    color: #ffffff;
+    font-size: 13.5px;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    cursor: pointer;
+    transition:
+      background-color 0.3s var(--ease-lusion),
+      color 0.3s var(--ease-lusion),
+      transform 0.25s var(--ease-lusion);
+  }
+  .lusion-header-pill:hover {
+    background: var(--color-blue-600);
+    color: #ffffff;
+  }
+  .lusion-header-pill:active {
+    transform: scale(0.97);
+  }
+
+  /* Standard buttons (for Download, Docs, Search, Releases) */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 46px;
+    padding-inline: 22px;
+    border-radius: 999px;
+    font-size: 14.5px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 0.3s var(--ease-lusion),
+      color 0.3s var(--ease-lusion),
+      border-color 0.3s var(--ease-lusion),
+      transform 0.25s var(--ease-lusion);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn:active {
+    transform: scale(0.97);
+  }
+  .btn-primary {
+    background: #000000;
+    color: #ffffff;
+  }
+  .btn-primary:hover {
+    background: var(--color-blue-600);
+    color: #ffffff;
+  }
+  .btn-secondary {
+    border: 1px solid rgb(0 0 0 / 0.14);
+    color: #000000;
+    background: #ffffff;
+  }
+  .btn-secondary:hover {
+    border-color: var(--color-blue-500);
+    color: var(--color-blue-600);
+  }
+  .btn-brand {
+    background: var(--color-blue-600);
+    color: #ffffff;
+  }
+  .btn-brand:hover {
+    background: var(--color-blue-500);
+  }
+  .btn-sm {
+    height: 36px;
+    padding-inline: 16px;
+    font-size: 13.5px;
+  }
+
+  /* Dark-section button overrides */
+  .section-dark .btn-primary {
+    background: #ffffff;
+    color: #000000;
+  }
+  .section-dark .btn-primary:hover {
+    background: var(--color-blue-500);
+    color: #ffffff;
+  }
+  .section-dark .btn-secondary {
+    border-color: rgb(255 255 255 / 0.18);
+    color: #ffffff;
+    background: rgb(255 255 255 / 0.04);
+  }
+  .section-dark .btn-secondary:hover {
+    border-color: rgb(255 255 255 / 0.42);
+    background: rgb(255 255 255 / 0.1);
+    color: #ffffff;
+  }
+
+  /* Elevated Gallery Card Surface */
+  .surface {
+    background: #ffffff;
+    border: 1px solid rgb(0 0 0 / 0.06);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--pill-shadow);
+  }
+  .section-dark .surface {
+    background: #11131a;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    box-shadow: none;
+  }
+
+  /* Eyebrow & Lusion Display Typography */
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-blue-600);
+  }
+  .eyebrow::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .section-dark .eyebrow {
+    color: var(--color-blue-300);
+  }
+
+  .display-hero {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(1.45rem, 2.5vw, 2.35rem);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+  .display-giant {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(2.8rem, 9.2vw, 8.6rem);
+    line-height: 0.98;
+    letter-spacing: -0.03em;
+  }
+  .display-xl {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(2.4rem, 7.6vw, 7rem);
+    line-height: 0.98;
+    letter-spacing: -0.025em;
+  }
+  .display-lg {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: clamp(1.9rem, 4.4vw, 3.6rem);
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+  }
+  .display-md {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: clamp(1.35rem, 2.4vw, 2.1rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .lead {
+    font-size: clamp(1rem, 1.4vw, 1.3rem);
+    line-height: 1.5;
+    color: var(--color-ink-muted);
+  }
+  .section-dark .lead {
+    color: var(--color-fg-muted);
+  }
+
+  /* Scrolling Marquee Ticker (Lusion PLAY REEL band) */
+  .lusion-marquee {
+    display: flex;
+    width: max-content;
+    animation: lusion-marquee 26s linear infinite;
+  }
+
+  /* Igloo Inc Atmospheric UI Primitives */
+  .igloo-dot-grid {
+    background-image: radial-gradient(circle, rgb(255 255 255 / 0.32) 1px, transparent 1px);
+    background-size: 52px 52px;
+  }
+
+  .igloo-void-bg {
+    background:
+      radial-gradient(ellipse 70% 55% at 50% 35%, rgb(38 45 56 / 0.92) 0%, rgb(20 24 31 / 0.96) 62%, #11151c 100%);
+  }
+
+  .igloo-bracket-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 16px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: #ffffff;
+    background: rgb(255 255 255 / 0.06);
+    backdrop-filter: blur(8px);
+    transition:
+      background-color 0.28s var(--ease-lusion),
+      color 0.28s var(--ease-lusion),
+      border-color 0.28s var(--ease-lusion),
+      transform 0.2s var(--ease-lusion);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .igloo-bracket-btn::before,
+  .igloo-bracket-btn::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    transition: opacity 0.25s var(--ease-lusion);
+  }
+  .igloo-bracket-btn::before {
+    background:
+      linear-gradient(to right, currentColor 7px, transparent 7px) top left / 100% 1px no-repeat,
+      linear-gradient(to bottom, currentColor 7px, transparent 7px) top left / 1px 100% no-repeat,
+      linear-gradient(to left, currentColor 7px, transparent 7px) top right / 100% 1px no-repeat,
+      linear-gradient(to bottom, currentColor 7px, transparent 7px) top right / 1px 100% no-repeat;
+    opacity: 0.72;
+  }
+  .igloo-bracket-btn::after {
+    background:
+      linear-gradient(to right, currentColor 7px, transparent 7px) bottom left / 100% 1px no-repeat,
+      linear-gradient(to top, currentColor 7px, transparent 7px) bottom left / 1px 100% no-repeat,
+      linear-gradient(to left, currentColor 7px, transparent 7px) bottom right / 100% 1px no-repeat,
+      linear-gradient(to top, currentColor 7px, transparent 7px) bottom right / 1px 100% no-repeat;
+    opacity: 0.72;
+  }
+  .igloo-bracket-btn:hover {
+    background: rgb(255 255 255 / 0.16);
+  }
+  .igloo-bracket-btn:hover::before,
+  .igloo-bracket-btn:hover::after {
+    opacity: 1;
+  }
+  .igloo-bracket-btn:active {
+    transform: scale(0.97);
+  }
+
+  .igloo-frost-card {
+    background: rgb(20 24 31 / 0.5);
+    border: 1px solid rgb(255 255 255 / 0.24);
+    box-shadow: 0 24px 60px -24px rgb(10 14 22 / 0.36);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+  }
+
+  .igloo-void-card {
+    background: rgb(255 255 255 / 0.04);
+    border: 1px solid rgb(255 255 255 / 0.1);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+}
+
+@keyframes lusion-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+/* ---------- Reduced Motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
