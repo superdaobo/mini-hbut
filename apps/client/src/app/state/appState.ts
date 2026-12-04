@@ -318,7 +318,7 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     forceUpdateDisplayUrl,
 
     showSplash: ref(
-      import.meta.env.DEV
+      import.meta.env.DEV || String(import.meta.env.VITE_WEBSITE_DEMO || '') === '1'
         ? false
         : useUiSettings().splashEnabled !== false && !options.skipSplashForFastScheduleBoot
     ),

@@ -1,5 +1,7 @@
 import { getCachedData, setCachedData } from './api.js'
 import { invokeNative, isTauriRuntime } from '../platform/native'
+import { isTestAccountSession } from './test_account.js'
+import { getTestAccountDormitoryDataset } from './test_account_fixtures.js'
 
 const STATIC_RESOURCE_BASE = 'https://hbut.6661111.xyz/app-resources'
 const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com/superdaobo/mini-hbut/website-pages/app-resources'
@@ -179,6 +181,22 @@ export const getDormitoryManifestUrl = () => DORMITORY_MANIFEST_URL
 const GITCODE_DIRECT_URL = 'https://raw.gitcode.com/superdaobo/mini-hbut-config/raw/main/dormitory_data.json'
 
 export const fetchDormitoryDataset = async ({ forceRefresh = false } = {}) => {
+  if (isTestAccountSession()) {
+    const now = Date.now()
+    return {
+      data: {
+        success: true,
+        data: getTestAccountDormitoryDataset(),
+        version: 'demo-local',
+        sync_time: new Date(now).toISOString(),
+        source: 'test-account-demo'
+      },
+      fromCache: true,
+      timestamp: now,
+      demo: true
+    }
+  }
+
   const cached = readDormitoryCache()
 
   // ── 有缓存且非强制刷新 → 直接返回（宿舍数据只需第一次下载） ──
