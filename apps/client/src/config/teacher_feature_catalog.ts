@@ -240,6 +240,15 @@ export const TEACHER_FEATURE_CATALOG: ReadonlyArray<TeacherFeatureEntry> = Objec
     flagKey: 'teacher.feature.workflow',
     enabled: true,
     nameKey: 'teacher.home.item.workflow'
+  },
+  // #1358：教师端一码通（钱包聚合余额 / 本人流水 / 通知 / 已绑定网费）
+  {
+    id: 'teacher_one_code',
+    viewId: 'teacheronecode',
+    category: 'resource',
+    flagKey: 'teacher.feature.one_code',
+    enabled: true,
+    nameKey: 'teacher.home.item.oneCode'
   }
 ])
 

@@ -83,7 +83,8 @@ const TEACHER_MODULE_ICONS: Record<string, string> = {
     teacherclassschedule: 'fa-calendar-days',
     teacherroomschedule: 'fa-door-open',
     // #1351：只读工作流（与视图页头 account_tree 同语义的 FA 流程图图标）
-    teacherworkflow: 'fa-diagram-project'
+    teacherworkflow: 'fa-diagram-project',
+    teacheronecode: 'fa-wallet'
 }
 
 /** 教师首页专属入口的宫格底色。 */
@@ -102,7 +103,8 @@ const TEACHER_MODULE_ICON_COLORS: Record<string, string> = {
     teacherportal: 'bg-indigo-500',
     teacherclassschedule: 'bg-teal-500',
     teacherroomschedule: 'bg-slate-500',
-    teacherworkflow: 'bg-purple-500'
+    teacherworkflow: 'bg-purple-500',
+    teacheronecode: 'bg-teal-600'
 }
 
 /** 教师首页专属入口的快捷入口元数据（学生侧 QUICK_ENTRY_META 不含这些视图 id）。 */
