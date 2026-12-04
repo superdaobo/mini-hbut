@@ -251,6 +251,21 @@ pub(crate) async fn teacher_chaoxing_monitor_fetch(
         .map_err(map_error)
 }
 
+/// 学习通教师侧：实时解析作业 / 考试 WebView URL（含一次性 `enc` 票据与 `ut=t`，严禁缓存）。
+#[tauri::command]
+pub(crate) async fn teacher_chaoxing_webview_url_fetch(
+    state: State<'_, AppState>,
+    target: String,
+    courseid: String,
+    clazzid: String,
+    cpi: String,
+) -> Result<serde_json::Value, String> {
+    service(&state)
+        .fetch_chaoxing_webview_url(target, courseid, clazzid, cpi)
+        .await
+        .map_err(map_error)
+}
+
 /// 班级课表结构化数据（goal-22：应用内网格渲染，不再外跳浏览器）。
 #[tauri::command]
 pub(crate) async fn teacher_class_schedule_fetch(

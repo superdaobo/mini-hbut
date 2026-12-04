@@ -543,6 +543,11 @@ pub fn run() {
             modules::library_reserve_embed::library_reserve_embed_close,
             // #1081：iOS 无 Window::add_child → 改走 Bridge 反向代理 + iframe
             modules::library_reserve_embed::library_reserve_embed_proxy_url,
+            // P4-A（#1342）& #1361：学习通官方页面内嵌子 WebView（学生/教师复用会话注入基础设施）
+            modules::chaoxing_embed::chaoxing_embed_open,
+            modules::chaoxing_embed::chaoxing_embed_close,
+            modules::chaoxing_embed::chaoxing_embed_zoom,
+            modules::chaoxing_embed::chaoxing_embed_resize,
             // #719：冷启动校内证书探测（独立严格校验客户端，结果供「我的」页兼容模式提示）
             modules::cert_probe::probe_school_cert_status,
             // #452：长后台回前台 ensure/respawn loopback HTTP Bridge
@@ -802,6 +807,8 @@ pub fn run() {
             transport::tauri::teacher::teacher_chaoxing_analytics_fetch,
             transport::tauri::teacher::teacher_chaoxing_scores_fetch,
             transport::tauri::teacher::teacher_chaoxing_monitor_fetch,
+            // #1361：教师端学习通作业 / 考试官方 WebView URL（实时获取一次性 enc，绝不缓存）
+            transport::tauri::teacher::teacher_chaoxing_webview_url_fetch,
             // #1052：图书馆预约（超星 reserve）基础链路——应用目录 + 真实入口/凭证解析
             transport::tauri::library_reserve::library_reserve_list_apps,
             transport::tauri::library_reserve::library_reserve_resolve_entry,
