@@ -142,6 +142,12 @@ pub(crate) fn router() -> Router<HttpState> {
             "/v2/teacher/chaoxing-webview-url",
             post(teacher_chaoxing_webview_url),
         )
+        // #1358：教师端一码通（仅教师会话，严格 POST JSON）
+        .route(
+            "/v2/teacher/one-code/overview",
+            post(teacher_one_code_overview),
+        )
+        .route("/v2/teacher/one-code/trades", post(teacher_one_code_trades))
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -387,4 +393,56 @@ struct TeacherRosterByClassRequest {
     jxbid: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
+}
+
+/// 教师端一码通总览（#1358）。
+async fn teacher_one_code_overview(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
+{
+    ensure_sensitive_bridge_auth(&headers, &state)?;
+    service(&state)
+        .fetch_one_code_overview()
+        .await
+        .map(ok)
+        .map_err(map_error)
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct TeacherOneCodeTradesRequest {
+    domain: Option<String>,
+    #[serde(alias = "startDate")]
+    start_date: Option<String>,
+    #[serde(alias = "endDate")]
+    end_date: Option<String>,
+    #[serde(alias = "tradeType")]
+    trade_type: Option<String>,
+    #[serde(alias = "pageNo")]
+    page_no: Option<i32>,
+    #[serde(alias = "pageSize")]
+    page_size: Option<i32>,
+}
+
+/// 教师端一码通本人交易流水（#1358）。
+async fn teacher_one_code_trades(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    body: Option<Json<TeacherOneCodeTradesRequest>>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
+{
+    ensure_sensitive_bridge_auth(&headers, &state)?;
+    let req = body.map(|Json(req)| req).unwrap_or_default();
+    service(&state)
+        .fetch_one_code_trades(
+            req.domain,
+            req.start_date,
+            req.end_date,
+            req.trade_type,
+            req.page_no,
+            req.page_size,
+        )
+        .await
+        .map(ok)
+        .map_err(map_error)
 }
