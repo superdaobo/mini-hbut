@@ -34,6 +34,14 @@ export interface OpenApprovedAppWindowParams {
   title: string
   launchUrl: string
   allowedOrigins: readonly string[]
+  studentId?: string
+}
+
+export interface ClearApprovedAppProfileResult {
+  ok: boolean
+  closedWindows: number
+  cleared: boolean
+  deferredCleanup: boolean
 }
 
 export type OpenApprovedAppWindowResult =
@@ -280,12 +288,50 @@ export const openApprovedAppWindow = async (
   }
 
   const title = String(params.title ?? '').trim() || params.appId
-  return invokeNative<OpenApprovedAppWindowResult>('app_center_open_window', {
+  const trimmedStudentId = typeof params.studentId === 'string' ? params.studentId.trim() : ''
+  const payload: Record<string, unknown> = {
     appId: params.appId,
     title,
     launchUrl: params.launchUrl.trim(),
     allowedOrigins: [...params.allowedOrigins]
-  })
+  }
+  if (trimmedStudentId) {
+    payload.studentId = trimmedStudentId
+  }
+  return invokeNative<OpenApprovedAppWindowResult>('app_center_open_window', payload)
+}
+
+/**
+ * 销毁全部 `app-center-*` 独立窗口并清理指定学号（未传或为空时清理全部已知账号）的持久化登录容器。
+ * 非桌面 Tauri 环境下安全空操作。
+ */
+export const clearApprovedAppProfileData = async (
+  studentId?: string
+): Promise<ClearApprovedAppProfileResult> => {
+  if (!isTauriDesktopRuntime()) {
+    return {
+      ok: true,
+      closedWindows: 0,
+      cleared: false,
+      deferredCleanup: false
+    }
+  }
+  const trimmed = typeof studentId === 'string' ? studentId.trim() : ''
+  const raw = await invokeNative<Partial<ClearApprovedAppProfileResult>>(
+    'app_center_clear_profile_data',
+    {
+      studentId: trimmed || null
+    }
+  )
+  return {
+    ok: raw?.ok !== false,
+    closedWindows:
+      typeof raw?.closedWindows === 'number' && Number.isFinite(raw.closedWindows)
+        ? raw.closedWindows
+        : 0,
+    cleared: raw?.cleared === true,
+    deferredCleanup: raw?.deferredCleanup === true
+  }
 }
 
 /**

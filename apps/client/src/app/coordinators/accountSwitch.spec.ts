@@ -76,4 +76,13 @@ describe('P0 游戏落盘身份清理接线（登出 / 会话失效 / 换号）'
       "runLogoutCleanupSafely('游戏落盘身份清理', () => clearGameIdentityCaches(previousSid))"
     )
   })
+
+  it('#1409 登出与切号时联动调用 app_center_clear_profile_data 清理应用中心持久化容器并保留关窗兜底', () => {
+    const src = coordinator()
+
+    expect(src).toContain("invokeNative('app_center_clear_profile_data', {")
+    expect(src).toContain("invokeNative('app_center_close_all_windows')")
+    expect(src).toContain('closeAppCenterWindowsSafely(logoutSid)')
+    expect(src).toContain('closeAppCenterWindowsSafely(previousSid)')
+  })
 })

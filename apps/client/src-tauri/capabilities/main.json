@@ -28,6 +28,7 @@
     "window-state:default",
     "allow-add-custom-schedule-course",
     "allow-add-schedule-event",
+    "allow-app-center-clear-profile-data",
     "allow-app-center-close-all-windows",
     "allow-app-center-fetch-catalog",
     "allow-app-center-list-windows",
