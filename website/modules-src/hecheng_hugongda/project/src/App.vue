@@ -301,6 +301,7 @@
 
 <script>
 import Matter from 'matter-js'
+import { getLocalStorage } from '../../../_sdk/src/env.js'
 import { MiniHBUTGame, readLegacyModuleContext } from '../../../_sdk/src/index.js'
 import { HECHENG_HUGONGDA_ADAPTER } from './utils/game_sdk_adapter.js'
 import { appendLeaderboardErrorDetail } from './utils/leaderboard_error.js'
@@ -332,6 +333,16 @@ const REFERENCE_STAGE_HEIGHT = 600
 const LOGICAL_STAGE_WIDTH = 320
 const LOGICAL_STAGE_HEIGHT = Math.round((LOGICAL_STAGE_WIDTH / REFERENCE_STAGE_WIDTH) * REFERENCE_STAGE_HEIGHT)
 const MODULE_HOST_BRIDGE_TYPE = 'mini-hbut:module-size'
+
+const writeGameStorage = (key, value) => {
+  const storage = getLocalStorage()
+  try {
+    if (value === null) storage?.removeItem(key)
+    else storage?.setItem(key, JSON.stringify(value))
+  } catch {
+    // WebView 可能禁止存储，存档失败时继续本局。
+  }
+}
 
 const resolveModuleRuntimeVersion = () => {
   if (typeof window === 'undefined') return ''
@@ -512,11 +523,12 @@ export default {
     this.initHostLayoutBridge()
     this.initEmbeddedLayoutBridge()
     this.loadHistory()
+    // 物理场先启动，绘制阶段用文字代替仍在加载的校徽。
+    this.initGame()
     this.loadImages().then(() => {
       this.$nextTick(() => {
         this.initDimensions()
       })
-      this.initGame()
       this.scheduleHostLayoutSync()
       if (this.rankEnabled) {
         void this.loadLeaderboard(this.leaderboardScope, { silent: true })
@@ -861,7 +873,7 @@ export default {
     saveGame() {
       if (!this.engine || !this.engine.world) return
       if (this.gameOver || this.hasWon) {
-        localStorage.removeItem('hbut_current_save')
+        writeGameStorage('hbut_current_save', null)
         return
       }
 
@@ -889,12 +901,12 @@ export default {
         hasSubmittedResult: this.hasSubmittedResult
       }
 
-      localStorage.setItem('hbut_current_save', JSON.stringify(saveData))
+      writeGameStorage('hbut_current_save', saveData)
     },
 
     loadGame() {
       try {
-        const raw = localStorage.getItem('hbut_current_save')
+        const raw = getLocalStorage()?.getItem('hbut_current_save')
         if (!raw) return false
         const data = JSON.parse(raw)
         this.score = Number(data.score || 0)
@@ -931,7 +943,7 @@ export default {
         return true
       } catch (error) {
         console.error('Failed to load game', error)
-        localStorage.removeItem('hbut_current_save')
+        writeGameStorage('hbut_current_save', null)
         return false
       }
     },
@@ -960,13 +972,13 @@ export default {
       if (this.historyRecords.length > 20) {
         this.historyRecords = this.historyRecords.slice(0, 20)
       }
-      localStorage.setItem('hbut_history', JSON.stringify(this.historyRecords))
-      localStorage.removeItem('hbut_current_save')
+      writeGameStorage('hbut_history', this.historyRecords)
+      writeGameStorage('hbut_current_save', null)
     },
 
     loadHistory() {
       try {
-        const raw = localStorage.getItem('hbut_history')
+        const raw = getLocalStorage()?.getItem('hbut_history')
         if (raw) {
           this.historyRecords = JSON.parse(raw)
         }
@@ -984,7 +996,7 @@ export default {
     clearHistory() {
       if (window.confirm('确定要清空历史记录吗？')) {
         this.historyRecords = []
-        localStorage.removeItem('hbut_history')
+        writeGameStorage('hbut_history', null)
         this.scheduleHostLayoutSync()
       }
     },
@@ -1244,7 +1256,7 @@ export default {
 
     forceRestart() {
       if (this.autoSaveInterval) clearInterval(this.autoSaveInterval)
-      localStorage.removeItem('hbut_current_save')
+      writeGameStorage('hbut_current_save', null)
       this.restartGame()
       this.scheduleHostLayoutSync()
     },
@@ -1294,8 +1306,8 @@ export default {
     },
 
     dropBall() {
-      if (this.hasDropped || this.gameOver || this.hasWon) return
-      this.hasDropped = true
+      const world = this.engine?.world
+      if (!world || this.hasDropped || this.gameOver || this.hasWon) return
       const currentLevel = this.nextBallLevel
       const school = this.schools[currentLevel]
 
@@ -1308,7 +1320,8 @@ export default {
 
       ball.schoolLevel = currentLevel
       ball.dropTime = Date.now()
-      Matter.World.add(this.engine.world, ball)
+      Matter.World.add(world, ball)
+      this.hasDropped = true
 
       this.moveCount += 1
       this.bestLevelReached = Math.max(this.bestLevelReached, currentLevel)
