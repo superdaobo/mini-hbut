@@ -166,7 +166,7 @@ describe('应用中心与湖工游乐场来源感知回退闭环（#1408）', ()
     expect(moreVue).not.toContain('handleOpenAppCenter')
     // 游乐场核心转发与开局消费逻辑零回归保留
     expect(moreVue).toContain('launchPanel')
-    expect(moreVue).toContain('consumeGameCenterIntent')
+    expect(moreVue).toContain('requestedModuleId.value = consumeGameOpen() || PANEL_MODULE_ID')
     expect(moreVue).toContain('peekGameOpen')
 
     const dashboardHtml = read('src/templates/views/Dashboard.html')
