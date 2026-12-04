@@ -162,3 +162,40 @@ export const isViewAllowedForRole = (viewId, role) => {
   if (!id) return false
   return TEACHER_ALLOWED_VIEW_IDS.has(id)
 }
+
+/**
+ * 应用中心单条目角色能力门禁（#1408）：
+ *
+ * - 非法/空条目：一律拒绝（fail closed）；
+ * - 非教师身份（学生 / 未知 / 空）：内置条目校验目标视图非教师独占，其余放行；
+ * - 教师身份：
+ *   1) 凡 `source === 'casdoor'` 或 `loginMode === 'casdoor_oidc'` 的应用（底层 B1 授权强依赖学生学籍核验）一律返回 `false`；
+ *   2) 内置条目按 `entry.builtinTargetView || 'more'` 委托 `isViewAllowedForRole` 校验；
+ *   3) 免登录公共外部应用校验 `isViewAllowedForRole('app_center', role)`。
+ *
+ * @param {{ source?: unknown, loginMode?: unknown, isBuiltin?: unknown, builtinTargetView?: unknown } | null | undefined} entry
+ * @param {string} role
+ * @returns {boolean}
+ */
+export const isAppCenterEntryAllowedForRole = (entry, role) => {
+  if (!entry || typeof entry !== 'object') return false
+  const source = String(entry.source ?? '').trim().toLowerCase()
+  const loginMode = String(entry.loginMode ?? '').trim().toLowerCase()
+  const isBuiltin = Boolean(entry.isBuiltin) || source === 'builtin' || loginMode === 'builtin'
+
+  if (!isTeacherRole(role)) {
+    if (isBuiltin) {
+      return isViewAllowedForRole(entry.builtinTargetView || 'more', role)
+    }
+    return true
+  }
+
+  if (source === 'casdoor' || loginMode === 'casdoor_oidc') {
+    return false
+  }
+  if (isBuiltin) {
+    return isViewAllowedForRole(entry.builtinTargetView || 'more', role)
+  }
+  return isViewAllowedForRole('app_center', role)
+}
+

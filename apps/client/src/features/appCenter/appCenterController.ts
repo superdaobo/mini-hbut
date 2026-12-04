@@ -11,6 +11,7 @@
 
 import { ref, type Ref } from 'vue'
 
+import { isAppCenterEntryAllowedForRole } from '../../config/role_capabilities'
 import { invokeNative, isTauriDesktopRuntime, isTauriRuntime } from '../../platform/native'
 import { SCHOOL_LOGIN_CODE_PATTERN, SCHOOL_LOGIN_REQUEST_ID_PATTERN } from '../../platform/deep_link'
 import { openExternal } from '../../utils/external_link'
@@ -26,8 +27,10 @@ import {
   loadAppCenterCatalog,
   type AppCenterCatalogResult,
   type AppCenterCatalogStatus,
-  type AppCenterEntry
+  type AppCenterEntry,
+  type RecommendedAppEntry
 } from './appCatalog'
+import { BUILTIN_PLAYGROUND_APP_ID } from './useAppCenterCatalog'
 import {
   REMEMBERED_APPS_CHANGED_EVENT,
   forgetAppLogin,
@@ -56,6 +59,7 @@ export interface AppCenterOpenWindowPayload {
 
 export interface AppCenterControllerDeps {
   getStudentId: () => string
+  getRole?: () => string
   t: (key: string) => string
   loadCatalog?: () => Promise<AppCenterCatalogResult>
   isDesktopTauri?: () => boolean
@@ -102,6 +106,37 @@ export const extractDisplayHost = (launchUrl: string): string => {
 /** 判断应用是否使用校园统一身份（Casdoor）认证 */
 export const isCasdoorApp = (entry: Pick<AppCenterEntry, 'source' | 'loginMode'>): boolean =>
   entry.source === 'casdoor' || entry.loginMode === 'casdoor_oidc'
+
+const PLAYGROUND_SEARCH_ALIASES = '湖工游乐场 游乐场 小游戏 积分 漂流瓶 arcade playground'
+
+/**
+ * 应用中心列表搜索过滤（纯函数，支持多关键词与内置游乐场别名匹配）。
+ */
+export const filterAppsBySearchQuery = <T extends RecommendedAppEntry>(
+  apps: readonly T[],
+  rawQuery: string
+): T[] => {
+  const normalized = String(rawQuery || '')
+    .trim()
+    .toLowerCase()
+  if (!normalized) return [...apps]
+  const tokens = normalized.split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) return [...apps]
+
+  return apps.filter((entry) => {
+    const isBuiltin = Boolean(entry.isBuiltin) || entry.appId === BUILTIN_PLAYGROUND_APP_ID
+    const haystack = [
+      entry.name,
+      entry.description,
+      entry.appId,
+      extractDisplayHost(entry.launchUrl),
+      isBuiltin ? PLAYGROUND_SEARCH_ALIASES : ''
+    ]
+      .join(' ')
+      .toLowerCase()
+    return tokens.every((token) => haystack.includes(token))
+  })
+}
 
 /**
  * 解析独立子窗口发来的 `app-center://school-login-request` 事件载荷。
@@ -225,8 +260,14 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
     try {
       const result = await loadCatalog()
       if (disposed) return
-      apps.value = result.apps
-      status.value = result.status
+      const currentRole = deps.getRole ? deps.getRole() : undefined
+      const filteredApps =
+        currentRole !== undefined
+          ? result.apps.filter((item) => isAppCenterEntryAllowedForRole(item, currentRole))
+          : result.apps
+      apps.value = filteredApps
+      status.value =
+        result.status === 'remote' && filteredApps.length === 0 ? 'empty' : result.status
       errorReason.value = result.reason || ''
       syncRemembered()
       if (showRefreshedToast && result.status !== 'error') {
@@ -256,6 +297,10 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
   }
 
   const launchApp = async (entry: AppCenterEntry): Promise<AppCenterLaunchOutcome> => {
+    if (deps.getRole && !isAppCenterEntryAllowedForRole(entry, deps.getRole())) {
+      notify(deps.t('appCenter.toast.roleRestricted'), 'warning')
+      return 'invalid'
+    }
     if (!canLaunchApp(entry)) {
       notify(deps.t('appCenter.toast.invalidUrl'), 'error')
       return 'invalid'

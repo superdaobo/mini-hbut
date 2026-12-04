@@ -637,4 +637,16 @@
       </div>
       </Transition>
     </Teleport>
+
+    <!-- Unified Recommended App Detail Modal (#1408) -->
+    <AppDetailModal
+      :visible="Boolean(activeRecommendedApp)"
+      :entry="activeRecommendedApp"
+      :student-id="studentId"
+      :role="currentRole"
+      :session="appStoreSessionOpts()"
+      :online-verification-required="recommendedAppNeedOnlineVerify"
+      @close="closeRecommendedAppDetail"
+      @navigate="handleRecommendedAppNavigate"
+    />
   </div>

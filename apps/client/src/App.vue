@@ -100,7 +100,7 @@ const {
   handleOpenSettings,
   handleBackToDashboard,
   handleBackToMe,
-  handleBackToMoreCenter,
+  handleBackToMoreCenter, handleBackFromAppCenter, handleBackFromPlayground,
   handleRefreshGrades,
   handleTabChange,
   handleSplashDismissed,
@@ -351,7 +351,7 @@ const {
       <MoreView
         v-else-if="currentView === 'more'"
         :student-id="studentId"
-        @back="handleBackToMe"
+        @back="handleBackFromPlayground"
         @navigate="handleNavigate"
       />
 
@@ -374,7 +374,7 @@ const {
         :student-id="studentId"
         @back="handleBackToMoreCenter"
       />
-      <component v-else-if="currentView === 'app_center'" :is="VIEW_COMPONENTS.app_center" :student-id="studentId" @back="handleBackToMoreCenter" />
+      <component v-else-if="currentView === 'app_center'" :is="VIEW_COMPONENTS.app_center" :student-id="studentId" @back="handleBackFromAppCenter" @navigate="handleNavigate" />
 
       <!-- 成绩查看 -->
       <GradeView 

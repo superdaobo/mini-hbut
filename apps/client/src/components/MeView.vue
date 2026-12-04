@@ -14,6 +14,7 @@ import {
   isViewAllowed
 } from '../config/app_store_policy'
 import { isTestAccountSession, clearTestAccountSession } from '../utils/test_account.js'
+import { isViewAllowedForRole } from '../config/role_capabilities'
 import { showToast } from '../utils/toast'
 import { invokeNative } from '../platform/native'
 import { useCertProbeBanner } from '../composables/certProbe'
@@ -173,7 +174,7 @@ const handleOpenServiceStats = () => emit('navigate', 'service_stats')
 const handleOpenSchoolWebsite = () => emit('navigate', 'school_website')
 const handleOpenQuickLinks = () => emit('navigate', 'quick_links')
 const handleOpenCampusNetwork = () => emit('navigate', 'campus_network')
-const handleOpenMore = () => emit('navigate', 'more')
+const handleOpenAppCenter = () => emit('navigate', 'app_center')
 const handleOpenPrivacyData = () => emit('navigate', 'privacy_data')
 const handleOpenAuthHistory = () => emit('navigate', 'identity_auth_history')
 const isConfigAdmin = () => Array.isArray(props.configAdminIds) && props.configAdminIds.includes(props.studentId)
@@ -195,7 +196,9 @@ const showQuickLinks = computed(
 const showServiceStats = computed(
   () => props.isLoggedIn && isViewAllowed('service_stats', policySession())
 )
-const showMoreModules = computed(() => isViewAllowed('more', policySession()))
+const showAppCenter = computed(
+  () => isViewAllowed('app_center', policySession()) && isViewAllowedForRole('app_center', authStore.role)
+)
 const showConfigTool = computed(
   () => isConfigAdmin() && isViewAllowed('config', policySession())
 )
@@ -527,11 +530,11 @@ const removeAccount = async (acc) => {
         </div>
         <span class="grid-label">{{ t('me.grid.sponsor') }}</span>
       </button>
-      <button v-if="showMoreModules" class="grid-item" @click="handleOpenMore">
+      <button v-if="showAppCenter" class="grid-item" @click="handleOpenAppCenter">
         <div class="grid-icon-box" style="background: #F3E5F5;">
           <span class="material-symbols-outlined" style="color: #7B1FA2;">apps</span>
         </div>
-        <span class="grid-label">{{ t('me.grid.more') }}</span>
+        <span class="grid-label">{{ t('me.grid.appCenter') }}</span>
       </button>
     </section>
 

@@ -37,3 +37,21 @@ export const TEACHER_ALLOWED_VIEW_IDS: Set<string>
  * 教师身份仅放行登记在 TEACHER_ALLOWED_VIEW_IDS 的视图，未登记默认拒绝。
  */
 export function isViewAllowedForRole(viewId: unknown, role: unknown): boolean
+
+export interface AppCenterRoleGateEntryLike {
+  source?: unknown
+  loginMode?: unknown
+  isBuiltin?: unknown
+  builtinTargetView?: unknown
+}
+
+/**
+ * 应用中心单条目角色能力门禁（#1408）：
+ * - 非教师身份放行（内置条目校验目标视图非教师独占）；
+ * - 教师身份拦截 Casdoor OIDC 应用，内置条目按 `builtinTargetView || 'more'` 校验。
+ */
+export function isAppCenterEntryAllowedForRole(
+  entry: AppCenterRoleGateEntryLike | null | undefined,
+  role: unknown
+): boolean
+

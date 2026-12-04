@@ -41,12 +41,58 @@ import { MODULE_HOST_SESSION_KEY, HOME_SCROLL_STORAGE_KEY } from '../state/const
 import { useUiSettings } from '../../utils/ui_settings'
 import { resetBootMetrics, hasBootMetric, markBootMetric } from '../../utils/boot_metrics'
 import { writePendingGradeTeacher } from '../../utils/grade_distribution_pending'
+import { peekGameOpen } from '../../utils/game_center/pending_open'
 
 export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoordinator => {
   const { state } = runtime
   const isIOSLike = detectIOSLike()
   const isDesktopLike = detectDesktopLike()
   const hasTauri = isTauriRuntime()
+
+  // #1408：记录进入「应用中心」与「湖工游乐场」前的来源页，避免回退误入 MoreView 自动转发死循环
+  let appCenterReturnView: 'home' | 'me' = 'me'
+  let playgroundReturnView: 'home' | 'app_center' | 'me' = 'me'
+
+  const PLAYGROUND_INTERNAL_VIEWS = new Set([
+    'more',
+    'more_module_host',
+    'game_center',
+    'more_chaoxing_checkin'
+  ])
+
+  const recordSourceAwareReturnTarget = (fromView: string, targetView: string) => {
+    if (targetView === 'app_center') {
+      if (fromView === 'home') {
+        appCenterReturnView = 'home'
+      } else if (
+        fromView === 'me' ||
+        ((ME_SUB_VIEWS as readonly string[]).includes(fromView) &&
+          fromView !== 'app_center' &&
+          !PLAYGROUND_INTERNAL_VIEWS.has(fromView))
+      ) {
+        appCenterReturnView = 'me'
+      }
+      return
+    }
+    if (targetView === 'more') {
+      if (fromView === 'home') {
+        playgroundReturnView = 'home'
+      } else if (fromView === 'app_center') {
+        playgroundReturnView = 'app_center'
+      } else if (
+        fromView === 'me' ||
+        ((ME_SUB_VIEWS as readonly string[]).includes(fromView) &&
+          !PLAYGROUND_INTERNAL_VIEWS.has(fromView))
+      ) {
+        playgroundReturnView = 'me'
+      }
+    }
+  }
+
+  const isExitingPlaygroundRootPanel = () =>
+    state.currentView.value === 'more_module_host' &&
+    !peekGameOpen() &&
+    String(state.moduleHostSession.value?.module_id || '').trim() === 'more_panel'
 
   const prefetchViewComponent = (view: string) => {
     const name = normalizeViewName(view)
@@ -316,7 +362,17 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
       return
     }
     if ((ME_SUB_VIEWS as readonly string[]).includes(view)) {
-      state.activeTab.value = 'me'
+      if (view === 'app_center') {
+        state.activeTab.value = appCenterReturnView === 'home' ? 'home' : 'me'
+      } else if (view === 'more' || view === 'more_module_host') {
+        state.activeTab.value =
+          playgroundReturnView === 'home' ||
+          (playgroundReturnView === 'app_center' && appCenterReturnView === 'home')
+            ? 'home'
+            : 'me'
+      } else {
+        state.activeTab.value = 'me'
+      }
     }
     state.currentModule.value =
       view === 'more_module_host'
@@ -421,6 +477,7 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
       normalized === 'home' &&
       scrollToTop !== true &&
       (restoreScroll || returningHome)
+    recordSourceAwareReturnTarget(fromView, normalized)
     applyViewState(normalized)
     if (push) {
       pushHistorySnapshot(normalized)
@@ -475,6 +532,11 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
   const resolveParentView = (view: string) => {
     const normalized = normalizeViewName(view)
     if (!normalized || normalized === 'home') return ''
+    if (normalized === 'app_center') return appCenterReturnView
+    if (normalized === 'more') return playgroundReturnView
+    if (normalized === 'more_module_host' && isExitingPlaygroundRootPanel()) {
+      return playgroundReturnView
+    }
     if (HIERARCHICAL_PARENT_VIEW_MAP[normalized]) {
       return HIERARCHICAL_PARENT_VIEW_MAP[normalized]
     }
@@ -587,8 +649,28 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     goToView('me')
   }
 
+  const handleBackFromAppCenter = () => {
+    const target = appCenterReturnView
+    goToView(target, {
+      restoreScroll: target === 'home',
+      direction: 'back'
+    })
+  }
+
+  const handleBackFromPlayground = () => {
+    const target = playgroundReturnView
+    goToView(target, {
+      restoreScroll: target === 'home',
+      direction: 'back'
+    })
+  }
+
   const handleBackToMoreCenter = () => {
-    goToView('more')
+    if (isExitingPlaygroundRootPanel()) {
+      handleBackFromPlayground()
+      return
+    }
+    goToView('more', { direction: 'back' })
   }
 
   const handleTabChange = (tab: string) => {
@@ -818,6 +900,8 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     handleBackToDashboard,
     handleBackToMe,
     handleBackToMoreCenter,
+    handleBackFromAppCenter,
+    handleBackFromPlayground,
     handleTabChange,
     handleOpenOfficial,
     handleOpenFeedback,
