@@ -223,15 +223,30 @@ const loadTransactionPages = async (command, fields = {}) => {
   let offline = false
   let syncTime = ''
   for (let pageNo = 1; pageNo <= 100; pageNo += 1) {
-    const response = await invoke(command, { ...request, pageNo })
+    let response
+    try {
+      response = await invoke(command, { ...request, pageNo })
+    } catch (err) {
+      // 离线/降级场景：已命中前序页缓存时不再因下一页无缓存而整页清空报错
+      if (offline && pageNo > 1 && rows.length > 0) {
+        return { rows, offline: true, syncTime }
+      }
+      throw err
+    }
     const container = response?.resultData ?? response?.data
-    const reportedCount = container?.count ?? container?.total ?? container?.totalSize ??
-      response?.count ?? response?.total ?? response?.totalSize
+    // 实测 balanceTradeList 返回 { count: pageSize, totalCount, totalPage, page, list }；
+    // count 是每页条数而非总记录数，绝不能当作 total 使用。
+    const reportedCount = container?.totalCount ?? container?.total ?? container?.totalSize ??
+      response?.totalCount ?? response?.total ?? response?.totalSize
     const count = reportedCount == null || reportedCount === '' ? null : Number(reportedCount)
     const total = Number.isSafeInteger(count) && count >= 0 ? count : null
+    const reportedTotalPage = container?.totalPage ?? container?.totalPages ??
+      response?.totalPage ?? response?.totalPages
+    const parsedTotalPage = reportedTotalPage == null || reportedTotalPage === '' ? null : Number(reportedTotalPage)
+    const totalPage = Number.isSafeInteger(parsedTotalPage) && parsedTotalPage >= 0 ? parsedTotalPage : null
     const parsedPage = [container?.list, container, response?.rows, response?.result, response?.list]
       .find(Array.isArray)
-    const page = parsedPage ?? (response?.success === true && total === 0 ? [] : null)
+    const page = parsedPage ?? (response?.success === true && (total === 0 || totalPage === 0) ? [] : null)
     if (response?.success === false || !page) {
       throw new Error(response?.message || response?.msg || t('tx.error.fetchFailed'))
     }
@@ -245,7 +260,16 @@ const loadTransactionPages = async (command, fields = {}) => {
       seenPages.add(signature)
       rows.push(...page)
     }
-    if (rows.length === total || (!page.length && total === null)) {
+    const reachedTotalCount = total !== null && rows.length === total
+    const reachedTotalPage = totalPage !== null && (totalPage === 0 ? page.length === 0 : pageNo >= totalPage)
+    if (
+      reachedTotalCount ||
+      (total === null && reachedTotalPage) ||
+      (!page.length && total === null && totalPage === null)
+    ) {
+      return { rows, offline, syncTime }
+    }
+    if (offline && total === null && totalPage === null && page.length < request.pageSize) {
       return { rows, offline, syncTime }
     }
     if (!page.length || (total !== null && rows.length > total)) break

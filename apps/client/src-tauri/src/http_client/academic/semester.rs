@@ -718,21 +718,29 @@ impl HbutClient {
     }
 
     pub fn is_no_schedule_error_message(message: &str) -> bool {
+        let normalized = message
+            .trim()
+            .trim_end_matches(['。', '.'])
+            .to_ascii_lowercase();
         matches!(
-            message
-                .trim()
-                .trim_end_matches(['。', '.'])
-                .to_ascii_lowercase()
-                .as_str(),
+            normalized.as_str(),
             "该学期无课表"
                 | "该学期无课表，请切换学期"
                 | "无课表"
                 | "暂无课表"
                 | "当前学期暂无课表"
                 | "暂无可用课表"
+                | "学期暂未发布"
+                | "该学期暂未发布"
+                | "课表暂未发布"
+                | "当前学期课表暂未发布"
+                | "该学期课表暂未发布"
                 | "no schedule"
                 | "no schedule for this semester"
-        )
+        ) || normalized.contains("学期暂未发布")
+            || normalized.contains("课表暂未发布")
+            || normalized.contains("该学期无课表")
+            || normalized.contains("暂无课表")
     }
     #[allow(unreachable_code)]
     pub(super) fn calculate_current_week(&self, calendar_data: &serde_json::Value) -> i32 {
@@ -993,5 +1001,21 @@ mod calendar_week_tests {
             HbutClient::parse_calendar_date(week0, "monday"),
             Some(chrono::NaiveDate::from_ymd_opt(2026, 8, 24).unwrap())
         );
+    }
+
+    #[test]
+    fn no_schedule_error_message_matches_unpublished_semester_without_false_positives() {
+        assert!(HbutClient::is_no_schedule_error_message("学期暂未发布"));
+        assert!(HbutClient::is_no_schedule_error_message(
+            "2026-2027-2学期暂未发布。"
+        ));
+        assert!(HbutClient::is_no_schedule_error_message(
+            "该学期无课表，请切换学期"
+        ));
+        assert!(HbutClient::is_no_schedule_error_message("暂无可用课表"));
+        assert!(!HbutClient::is_no_schedule_error_message("暂无权限"));
+        assert!(!HbutClient::is_no_schedule_error_message(
+            "课表接口返回 ret=500 msg=服务异常"
+        ));
     }
 }

@@ -109,6 +109,19 @@ impl HbutClient {
         }
     }
 
+    /// 将对外 1 起始页码映射为湖工大一卡通上游的 0 起始 `pageNo`。
+    ///
+    /// 实测 `code.hbut.edu.cn/server/user/tradeList` 与 `balanceTradeList` 均以 `pageNo=0` 为第 1 页；
+    /// 对外命令、HTTP Bridge 与前端沿用 1 起始页码，按 `1 -> 0, 2 -> 1, ...` 线性映射，
+    /// 避免删掉旧的 `pageNo=0` 回退后请求第 1 页误落到第 2 页（空列表），同时也不会让空页回绕到首页。
+    pub(crate) fn to_upstream_trade_page_no(page_no: i32) -> i32 {
+        if page_no > 0 {
+            page_no - 1
+        } else {
+            0
+        }
+    }
+
     /// 交易流水通用请求（消费流水 / 余额明细共用）。
     ///
     /// 三级令牌恢复顺序：`refresh_token` → `getToken` → 一码通 token。
@@ -127,18 +140,19 @@ impl HbutClient {
         } = query;
 
         let token = self.electricity_token_with_fallback().await?;
+        let upstream_page_no = Self::to_upstream_trade_page_no(page_no);
 
         let payload = serde_json::json!({
             "pageSize": page_size,
             "tradeType": trade_type,
             "fromDate": start_date,
             "toDate": end_date,
-            "pageNo": page_no
+            "pageNo": upstream_page_no
         });
 
         println!(
-            "[调试] 获取{}: {} 到 {}, 第 {} 页",
-            label, start_date, end_date, page_no
+            "[调试] 获取{}: {} 到 {}, 第 {} 页 (upstream pageNo={})",
+            label, start_date, end_date, page_no, upstream_page_no
         );
 
         let resp = self
@@ -466,5 +480,19 @@ impl HbutClient {
         }
 
         Ok(json)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HbutClient;
+
+    #[test]
+    fn maps_one_based_trade_page_no_to_zero_based_upstream() {
+        assert_eq!(HbutClient::to_upstream_trade_page_no(-1), 0);
+        assert_eq!(HbutClient::to_upstream_trade_page_no(0), 0);
+        assert_eq!(HbutClient::to_upstream_trade_page_no(1), 0);
+        assert_eq!(HbutClient::to_upstream_trade_page_no(2), 1);
+        assert_eq!(HbutClient::to_upstream_trade_page_no(5), 4);
     }
 }
