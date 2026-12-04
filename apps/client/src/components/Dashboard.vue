@@ -881,6 +881,18 @@ const weatherData = ref({
   forecast: []
 })
 const showWeatherDetail = ref(false)
+watch(showWeatherDetail, (isOpen, _previousValue, onCleanup) => {
+  if (!isOpen) return
+  const shell = document.querySelector('.app-shell')
+  if (!(shell instanceof HTMLElement)) return
+
+  // 弹窗外的主页保持在原来的滚动位置，关闭或卸载时恢复滚动。
+  const previousOverflowY = shell.style.overflowY
+  shell.style.overflowY = 'hidden'
+  onCleanup(() => {
+    shell.style.overflowY = previousOverflowY
+  })
+})
 const forecastTemperatureBounds = computed(() => getForecastTemperatureBounds(weatherData.value.forecast))
 
 const weatherIconColor = computed(() => getWeatherIconTone(weatherData.value.condition).color)
