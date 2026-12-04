@@ -9,8 +9,6 @@
 use rusqlite::{Connection, Result};
 use std::path::{Path, PathBuf};
 
-use super::migrations::ensure_custom_schedule_color_column;
-
 /// 解析数据库路径：`HBUT_DB_PATH` 非空时优先，否则使用调用方传入路径。
 pub(crate) fn resolve_db_path<P: AsRef<Path>>(path: P) -> PathBuf {
     if let Ok(raw) = std::env::var("HBUT_DB_PATH") {
@@ -38,8 +36,6 @@ pub(crate) fn open_connection<P: AsRef<Path>>(path: P) -> Result<Connection> {
          PRAGMA journal_mode=WAL;
          PRAGMA synchronous=NORMAL;",
     )?;
-    // 幂等补列：旧库缺少 color 时不影响后续 custom_schedule CRUD
-    ensure_custom_schedule_color_column(&conn)?;
     Ok(conn)
 }
 
