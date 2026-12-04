@@ -3,14 +3,40 @@
 //! 负责：
 //! - 位置层级查询（区域/楼栋/单元）
 //! - 账户信息查询
-//! - 交易记录查询（含空响应/失效令牌兜底重试）
+//! - 交易记录查询（消费流水 / 余额明细，含空响应/失效令牌兜底重试）
+//! - 交易类型配置查询
 //! - 余额查询（占位实现）
 
 use crate::http_client::HbutClient;
 use chrono::{Duration as ChronoDuration, Utc};
 use reqwest::StatusCode;
 
+/// 一卡通交易流水端点（消费流水：`tradeType` 1/2/3）
+const TRADE_LIST_URL: &str = "https://code.hbut.edu.cn/server/user/tradeList";
+/// 一卡通余额明细端点（余额域：`tradeType` **11/12/13**，与消费流水不是同一套编码）
+const BALANCE_TRADE_LIST_URL: &str = "https://code.hbut.edu.cn/server/user/balanceTradeList";
+/// 交易类型字典端点（`{balance:true}` 拿余额域类型表）
+const TRADE_LIST_CONFIG_URL: &str = "https://code.hbut.edu.cn/server/user/tradeListConfig";
+
+/// 交易流水请求参数。
+///
+/// `tradeList` 与 `balanceTradeList` 的**协议完全一致**，只差端点与 `tradeType` 取值域，
+/// 故共用 [`HbutClient::post_trade_list`] 的整套令牌恢复逻辑。
+struct TradeListQuery<'a> {
+    /// 上游端点
+    url: &'a str,
+    /// `tradeType` 逗号串（消费流水 `1,2,3`；余额明细 `11,12,13`）
+    trade_type: &'a str,
+    /// 日志里的接口名（不含任何业务数据）
+    label: &'a str,
+    start_date: &'a str,
+    end_date: &'a str,
+    page_no: i32,
+    page_size: i32,
+}
+
 impl HbutClient {
+    /// 消费流水（`tradeList`，tradeType 1/2/3）。
     pub async fn fetch_transaction_history(
         &mut self,
         start_date: &str,
@@ -18,34 +44,102 @@ impl HbutClient {
         page_no: i32,
         page_size: i32,
     ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
-        let token = match self.ensure_electricity_token().await {
-            Ok(token) => token,
+        self.post_trade_list(TradeListQuery {
+            url: TRADE_LIST_URL,
+            trade_type: "1,2,3",
+            label: "交易记录",
+            start_date,
+            end_date,
+            page_no,
+            page_size,
+        })
+        .await
+    }
+
+    /// 余额明细（`balanceTradeList`，tradeType **11/12/13**）。
+    ///
+    /// 实测坑（goal-17 `backend-call-spec.md` §2.4）：余额域的类型编码是 11/12/13，
+    /// 传消费流水的 1/2/3 会拿到空列表；类型表由 [`Self::query_trade_list_config`] 提供。
+    pub async fn fetch_balance_trade_list(
+        &mut self,
+        start_date: &str,
+        end_date: &str,
+        page_no: i32,
+        page_size: i32,
+        trade_type: &str,
+    ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
+        // 上游 tradeType 是「逗号分隔的数字编码」；这里只放行数字与逗号，
+        // 既兼容 `11,12,13` 也兼容单类型 `11`，同时杜绝把任意串塞进请求体。
+        let sanitized: String = trade_type
+            .chars()
+            .filter(|c| c.is_ascii_digit() || *c == ',')
+            .collect();
+        let effective = if sanitized.trim_matches(',').is_empty() {
+            "11,12,13".to_string()
+        } else {
+            sanitized
+        };
+        self.post_trade_list(TradeListQuery {
+            url: BALANCE_TRADE_LIST_URL,
+            trade_type: &effective,
+            label: "余额明细",
+            start_date,
+            end_date,
+            page_no,
+            page_size,
+        })
+        .await
+    }
+
+    /// 取电费令牌；失败时用一码通 token 兜底（避免频繁触发登录）。
+    async fn electricity_token_with_fallback(
+        &mut self,
+    ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+        match self.ensure_electricity_token().await {
+            Ok(token) => Ok(token),
             Err(e) => {
                 println!("[警告] 获取电费令牌失败: {}", e);
                 if let Ok(one_code) = self.get_one_code_token().await {
                     if let Some(auth) = Self::extract_one_code_token(&one_code) {
-                        auth
-                    } else {
-                        return Err(e);
+                        return Ok(auth);
                     }
-                } else {
-                    return Err(e);
                 }
+                Err(e)
             }
-        };
+        }
+    }
 
-        let url = "https://code.hbut.edu.cn/server/user/tradeList";
+    /// 交易流水通用请求（消费流水 / 余额明细共用）。
+    ///
+    /// 三级令牌恢复顺序：`refresh_token` → `getToken` → 一码通 token；
+    /// 列表为空时兼容 `pageNo=0` 的接口行为。
+    async fn post_trade_list(
+        &mut self,
+        query: TradeListQuery<'_>,
+    ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
+        let TradeListQuery {
+            url,
+            trade_type,
+            label,
+            start_date,
+            end_date,
+            page_no,
+            page_size,
+        } = query;
+
+        let token = self.electricity_token_with_fallback().await?;
+
         let payload = serde_json::json!({
             "pageSize": page_size,
-            "tradeType": "1,2,3",
+            "tradeType": trade_type,
             "fromDate": start_date,
             "toDate": end_date,
             "pageNo": page_no
         });
 
         println!(
-            "[调试] 获取交易记录: {} 到 {}, 第 {} 页",
-            start_date, end_date, page_no
+            "[调试] 获取{}: {} 到 {}, 第 {} 页",
+            label, start_date, end_date, page_no
         );
 
         let resp = self
@@ -64,7 +158,8 @@ impl HbutClient {
         let final_url = resp.url().to_string();
         let response_text = resp.text().await.unwrap_or_default();
         println!(
-            "[调试] 交易记录响应: 状态={}, 地址={}, 长度={}",
+            "[调试] {}响应: 状态={}, 地址={}, 长度={}",
+            label,
             status,
             final_url,
             response_text.len()
@@ -78,7 +173,7 @@ impl HbutClient {
             || response_text.to_lowercase().contains("unauthorized");
 
         if should_retry {
-            println!("[警告] 交易记录响应异常，尝试刷新令牌...");
+            println!("[警告] {}响应异常，尝试刷新令牌...", label);
             if self.electricity_refresh_token.is_some() {
                 if let Ok(bundle) = self.refresh_electricity_token().await {
                     let refresh = bundle
@@ -135,7 +230,8 @@ impl HbutClient {
                 let retry_url = retry.url().to_string();
                 let retry_text = retry.text().await.unwrap_or_default();
                 println!(
-                    "[调试] 交易记录重试响应: 状态={}, 地址={}, 长度={}",
+                    "[调试] {}重试响应: 状态={}, 地址={}, 长度={}",
+                    label,
                     retry_status,
                     retry_url,
                     retry_text.len()
@@ -170,14 +266,14 @@ impl HbutClient {
         }
 
         if response_text.trim().is_empty() {
-            return Err("交易记录返回空响应".into());
+            return Err(format!("{}返回空响应", label).into());
         }
 
         let json: serde_json::Value = match serde_json::from_str(&response_text) {
             Ok(v) => v,
             Err(e) => {
                 let preview: String = response_text.chars().take(200).collect();
-                return Err(format!("交易记录响应解析失败: {}, 预览: {}", e, preview).into());
+                return Err(format!("{}响应解析失败: {}, 预览: {}", label, e, preview).into());
             }
         };
 
@@ -190,7 +286,7 @@ impl HbutClient {
         if list_len == 0 && page_no > 0 {
             let retry_payload = serde_json::json!({
                 "pageSize": page_size,
-                "tradeType": "1,2,3",
+                "tradeType": trade_type,
                 "fromDate": start_date,
                 "toDate": end_date,
                 "pageNo": 0
@@ -225,7 +321,7 @@ impl HbutClient {
         {
             let msg = json.get("message").and_then(|v| v.as_str()).unwrap_or("");
             if msg.contains("token") || msg.contains("授权") || msg.contains("Authentication") {
-                crate::hbut_debug!("[调试] 获取交易记录时令牌无效，尝试刷新...");
+                crate::hbut_debug!("[调试] 获取{}时令牌无效，尝试刷新...", label);
                 let token = self.ensure_electricity_token().await?;
                 let retry = self
                     .client
@@ -246,36 +342,71 @@ impl HbutClient {
 
         Ok(json)
     }
-    /// 电费余额接口（目前为占位实现）
-    pub async fn fetch_electricity_balance(
+
+    /// 查询交易类型字典（`{balance:true}` 拿余额域 11/12/13 的类型名）。
+    ///
+    /// 响应结构未在实测笔记里留样，前端按多别名宽松解析；失败只影响「类型」下拉，
+    /// 不影响明细列表本身。
+    pub async fn query_trade_list_config(
         &mut self,
-        _room_id: &str,
+        balance: bool,
     ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
-        let bundle = self.get_electricity_token().await?;
-        let refresh = bundle
-            .refresh_token
-            .clone()
-            .or(self.electricity_refresh_token.clone());
-        let expires_at = bundle
-            .expires_in
-            .map(|s| Utc::now() + ChronoDuration::seconds(s));
-        self.set_electricity_session(bundle.access_token.clone(), refresh, expires_at);
-        let token = bundle.access_token;
+        let token = self.electricity_token_with_fallback().await?;
+        let payload = serde_json::json!({ "balance": balance });
 
-        // 查询位置信息 (Area -> Building -> Unit -> Room)
-        // 为简化，我们假设用户已经知道 room_id 或者我们先只实现余额查询
-        // Python 版其实也需要层层查询，但这里直接构造 Account 查询
-        // room_id 格式可能是 "area-building-level-room"
-        // TODO: 完整的房间选择逻辑比较复杂，需要多次请求。
-        // 这里先实现 Account API 调用，假设 room_id 透传了必要参数
-        // 用户给的 room_id 可能只是房间号，我们需要先获取层级结构。
+        let resp = self
+            .client
+            .post(TRADE_LIST_CONFIG_URL)
+            .header("Authorization", token.clone())
+            .header("token", token.clone())
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .header("Origin", "https://code.hbut.edu.cn")
+            .header("Referer", "https://code.hbut.edu.cn/")
+            .json(&payload)
+            .send()
+            .await?;
+        let status = resp.status();
+        let response_text = resp.text().await.unwrap_or_default();
+        println!(
+            "[调试] 交易类型配置响应: 状态={}, 长度={}",
+            status,
+            response_text.len()
+        );
 
-        // 既然从前端移植，前端应该会负责层级选择（调用 get_root_areas 等），
-        // 还是说后端直接根据学号查？不，电费通常需要绑定房间。
-        // 为了 "渲染一模一样"，我们需要提供 `get_root_areas`, `get_buildings`, `get_units` 等接口。
+        if response_text.trim().is_empty() {
+            return Err("交易类型配置返回空响应".into());
+        }
 
-        // 暂时只实现 "获取所有层级" 的通用接口
-        Ok(serde_json::json!({ "token": token }))
+        let json: serde_json::Value = serde_json::from_str(&response_text)
+            .map_err(|e| format!("交易类型配置响应解析失败: {}", e))?;
+
+        // token 失效重试一次
+        if !json
+            .get("success")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+        {
+            let msg = json.get("message").and_then(|v| v.as_str()).unwrap_or("");
+            if msg.contains("token") || msg.contains("授权") || msg.contains("Authentication") {
+                let token = self.ensure_electricity_token().await?;
+                let retry = self
+                    .client
+                    .post(TRADE_LIST_CONFIG_URL)
+                    .header("Authorization", token.clone())
+                    .header("token", token)
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .header("Origin", "https://code.hbut.edu.cn")
+                    .header("Referer", "https://code.hbut.edu.cn/")
+                    .json(&payload)
+                    .send()
+                    .await?;
+                return Ok(retry.json().await?);
+            }
+        }
+
+        Ok(json)
     }
 
     /// 查询电费位置层级（区域/楼栋/单元）

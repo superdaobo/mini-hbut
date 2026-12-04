@@ -117,12 +117,10 @@ const loadMoreChaoxingCheckinView: Loader = () => import('../components/MoreChao
 const loadTransactionHistoryView: Loader = () => import('../components/TransactionHistory.vue')
 const loadCampusCodeView: Loader = () => import('../components/CampusCodeView.vue')
 const loadAiChatView: Loader = () => import('../components/AiChatView.vue')
-const loadCampusMapView: Loader = async () => {
-  const { readCampusGuideMode } = await import('../features/campus-guide/config.ts')
-  return readCampusGuideMode() === 'tencent'
-    ? import('../features/campus-guide/views/CampusGuideShell.vue')
-    : import('../components/CampusMapView.vue')
-}
+// #1372：校园地图（照片版）与校园导览（腾讯地图版）拆为两个独立模块，
+// 不再按 readCampusGuideMode() 运行时分流
+const loadCampusMapView: Loader = () => import('../components/CampusPhotoMapView.vue')
+const loadCampusGuideView: Loader = () => import('../features/campus-guide/views/CampusGuideShell.vue')
 const loadLibraryView: Loader = () => import('../components/LibraryView.vue')
 // #1055：图书馆预约（座位 / 静音仓 / 研讨室 + 我的预约），与馆藏检索 library 相互独立
 const loadLibraryReserveView: Loader = () => import('../components/LibraryReserveView.vue')
@@ -144,6 +142,17 @@ const loadTeacherTeachingView: Loader = () => import('../features/teacher/views/
 const loadTeacherExamsView: Loader = () => import('../features/teacher/views/TeacherExamsView.vue')
 const loadTeacherNotificationView: Loader = () => import('../features/teacher/views/TeacherNotificationView.vue')
 const loadTeacherWorkflowView: Loader = () => import('../features/teacher/views/TeacherWorkflowView.vue')
+const loadTeacherAttendanceView: Loader = () => import('../features/teacher/views/TeacherAttendanceView.vue')
+const loadTeacherWorkloadView: Loader = () => import('../features/teacher/views/TeacherWorkloadView.vue')
+const loadTeacherExamAffairsView: Loader = () => import('../features/teacher/views/TeacherExamAffairsView.vue')
+const loadTeacherCreditsView: Loader = () => import('../features/teacher/views/TeacherCreditsView.vue')
+const loadTeacherAdjustmentView: Loader = () => import('../features/teacher/views/TeacherAdjustmentView.vue')
+const loadTeacherRosterView: Loader = () => import('../features/teacher/views/TeacherRosterView.vue')
+const loadTeacherGradeEntryView: Loader = () => import('../features/teacher/views/TeacherGradeEntryView.vue')
+const loadTeacherChaoxingAnalyticsView: Loader = () => import('../features/teacher/views/TeacherChaoxingAnalyticsView.vue')
+const loadTeacherPortalView: Loader = () => import('../features/teacher/views/TeacherPortalView.vue')
+const loadTeacherClassScheduleView: Loader = () => import('../features/teacher/views/TeacherClassScheduleView.vue')
+const loadTeacherRoomScheduleView: Loader = () => import('../features/teacher/views/TeacherRoomScheduleView.vue')
 
 /** view key → 异步组件（AppViewHost 模板 v-if 分支使用） */
 export const VIEW_COMPONENTS: Record<string, Component> = {
@@ -184,6 +193,7 @@ export const VIEW_COMPONENTS: Record<string, Component> = {
   campus_code: createAsyncPage(loadCampusCodeView),
   ai: createAsyncPage(loadAiChatView),
   campus_map: createAsyncPage(loadCampusMapView),
+  campus_guide: createAsyncPage(loadCampusGuideView),
   library: createAsyncPage(loadLibraryView),
   library_reserve: createAsyncPage(loadLibraryReserveView),
   chaoxing_reserve: createAsyncPage(loadChaoxingReserveView),
@@ -202,7 +212,18 @@ export const VIEW_COMPONENTS: Record<string, Component> = {
   teacherteaching: createAsyncPage(loadTeacherTeachingView),
   teacherexams: createAsyncPage(loadTeacherExamsView),
   teachernotifications: createAsyncPage(loadTeacherNotificationView),
-  teacherworkflow: createAsyncPage(loadTeacherWorkflowView)
+  teacherworkflow: createAsyncPage(loadTeacherWorkflowView),
+  teacherattendance: createAsyncPage(loadTeacherAttendanceView),
+  teacherworkload: createAsyncPage(loadTeacherWorkloadView),
+  teacherexamaffairs: createAsyncPage(loadTeacherExamAffairsView),
+  teachercredits: createAsyncPage(loadTeacherCreditsView),
+  teacheradjustment: createAsyncPage(loadTeacherAdjustmentView),
+  teacherroster: createAsyncPage(loadTeacherRosterView),
+  teachergradeentry: createAsyncPage(loadTeacherGradeEntryView),
+  teacherchaoxinganalytics: createAsyncPage(loadTeacherChaoxingAnalyticsView),
+  teacherportal: createAsyncPage(loadTeacherPortalView),
+  teacherclassschedule: createAsyncPage(loadTeacherClassScheduleView),
+  teacherroomschedule: createAsyncPage(loadTeacherRoomScheduleView)
 }
 
 /** view key → loader（prefetch 使用） */
@@ -244,6 +265,7 @@ export const VIEW_PREFETCHERS: Record<string, Loader> = {
   forum: excludeHiddenViews ? noopLoader : loadForumView,
   ai: loadAiChatView,
   campus_map: loadCampusMapView,
+  campus_guide: loadCampusGuideView,
   library: loadLibraryView,
   library_reserve: loadLibraryReserveView,
   chaoxing_reserve: loadChaoxingReserveView,
@@ -262,5 +284,16 @@ export const VIEW_PREFETCHERS: Record<string, Loader> = {
   teacherteaching: loadTeacherTeachingView,
   teacherexams: loadTeacherExamsView,
   teachernotifications: loadTeacherNotificationView,
-  teacherworkflow: loadTeacherWorkflowView
+  teacherworkflow: loadTeacherWorkflowView,
+  teacherattendance: loadTeacherAttendanceView,
+  teacherworkload: loadTeacherWorkloadView,
+  teacherexamaffairs: loadTeacherExamAffairsView,
+  teachercredits: loadTeacherCreditsView,
+  teacheradjustment: loadTeacherAdjustmentView,
+  teacherroster: loadTeacherRosterView,
+  teachergradeentry: loadTeacherGradeEntryView,
+  teacherchaoxinganalytics: loadTeacherChaoxingAnalyticsView,
+  teacherportal: loadTeacherPortalView,
+  teacherclassschedule: loadTeacherClassScheduleView,
+  teacherroomschedule: loadTeacherRoomScheduleView
 }

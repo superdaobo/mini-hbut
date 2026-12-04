@@ -517,7 +517,20 @@ impl HbutClient {
             "spaceRoleId",
         ];
 
-        // 收集所有源域 cookies
+        // 收集所有源域 cookies（若同源存在共享域旧值与子域新值，优先保留与当前 mooc1 不同的最新值）
+        let mooc_existing: std::collections::HashMap<String, String> =
+            Url::parse("https://mooc1.chaoxing.com")
+                .ok()
+                .and_then(|u| self.cookie_jar.cookies(&u))
+                .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
+                .unwrap_or_default()
+                .split(';')
+                .filter_map(|pair| {
+                    pair.trim()
+                        .split_once('=')
+                        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+                })
+                .collect();
         let mut collected: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         for src in &source_urls {
@@ -528,10 +541,23 @@ impl HbutClient {
                             let pair = pair.trim();
                             if let Some((name, value)) = pair.split_once('=') {
                                 let name = name.trim();
+                                let value = value.trim();
                                 if key_names.iter().any(|k| k.eq_ignore_ascii_case(name)) {
-                                    collected
-                                        .entry(name.to_string())
-                                        .or_insert_with(|| value.trim().to_string());
+                                    let old_val = mooc_existing
+                                        .get(&name.to_ascii_lowercase())
+                                        .map(String::as_str);
+                                    match collected.get(name) {
+                                        None => {
+                                            collected.insert(name.to_string(), value.to_string());
+                                        }
+                                        Some(chosen)
+                                            if old_val == Some(chosen.as_str())
+                                                && old_val != Some(value) =>
+                                        {
+                                            collected.insert(name.to_string(), value.to_string());
+                                        }
+                                        _ => {}
+                                    }
                                 }
                             }
                         }
@@ -544,18 +570,61 @@ impl HbutClient {
             return;
         }
 
-        // 种到所有目标域
+        // 优先写到 .chaoxing.com 共享域，缺失或值更新时覆盖，避免旧/过期 token
+        // 无法被重桥接刷新，同时避免在各子域无条件写入 host-only Cookie 造成膨胀（#1381）。
+        let parse_cookie_map = |raw: &str| -> std::collections::HashMap<String, String> {
+            let mut map = std::collections::HashMap::new();
+            for pair in raw.split(';') {
+                if let Some((k, v)) = pair.trim().split_once('=') {
+                    let key = k.trim().to_ascii_lowercase();
+                    if !key.is_empty() {
+                        map.entry(key).or_insert_with(|| v.trim().to_string());
+                    }
+                }
+            }
+            map
+        };
+
+        let mut propagated = 0usize;
+        if let Ok(shared_url) = Url::parse("https://mooc1.chaoxing.com") {
+            let existing = self
+                .cookie_jar
+                .cookies(&shared_url)
+                .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
+                .unwrap_or_default();
+            let existing_map = parse_cookie_map(&existing);
+            for (name, value) in &collected {
+                let key = name.to_ascii_lowercase();
+                if existing_map.get(&key).map(String::as_str) != Some(value.as_str()) {
+                    let cookie_str = format!("{}={}; Domain=.chaoxing.com; Path=/", name, value);
+                    self.cookie_jar.add_cookie_str(&cookie_str, &shared_url);
+                    propagated += 1;
+                }
+            }
+        }
+        // 兜底校验各目标域：仅当该子域读到的值依然缺失或与新值不一致（例如既有 host-only 旧值遮蔽）时才更新
         for tgt in &target_urls {
             if let Ok(url) = Url::parse(tgt) {
+                let existing = self
+                    .cookie_jar
+                    .cookies(&url)
+                    .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
+                    .unwrap_or_default();
+                let existing_map = parse_cookie_map(&existing);
                 for (name, value) in &collected {
-                    let cookie_str = format!("{}={}; Path=/", name, value);
-                    self.cookie_jar.add_cookie_str(&cookie_str, &url);
+                    let key = name.to_ascii_lowercase();
+                    if existing_map.get(&key).map(String::as_str) != Some(value.as_str()) {
+                        let cookie_str = format!("{}={}; Path=/", name, value);
+                        self.cookie_jar.add_cookie_str(&cookie_str, &url);
+                        propagated += 1;
+                    }
                 }
             }
         }
         println!(
-            "[调试] CAS→超星桥接: 已传播 {} 个关键 cookie 到 mooc1 域",
-            collected.len()
+            "[调试] CAS→超星桥接: 已同步关键 cookie collected={} updated={}",
+            collected.len(),
+            propagated
         );
     }
 
@@ -845,6 +914,16 @@ impl HbutClient {
             .cookies(&url)
             .and_then(|c| c.to_str().ok().map(|s| s.to_string()))
             .unwrap_or_default()
+    }
+
+    /// 学号核验（goal-18）：两个教务基址的会话 cookie，合成一个干净的 `k=v; …` 请求头。
+    ///
+    /// 超星域（现行站点）排在前面：服务端先请求它，同名 cookie 必须用它的值。只读 cookie jar，
+    /// 不打印内容；裁剪与过滤规则见 `school_verify::flow::merge_cookie_headers`。
+    pub fn school_session_cookie_header(&self) -> String {
+        let primary = self.cookie_header_for_origin("https://hbut.jw.chaoxing.com");
+        let fallback = self.cookie_header_for_origin("https://jwxt.hbut.edu.cn");
+        crate::school_verify::flow::merge_cookie_headers(&[&primary, &fallback])
     }
 
     /// 获取当前 Cookie（用于前端存储/调试；保留旧 Code/Auth/Jwxt/ChaoxingJwxt 标签兼容）
