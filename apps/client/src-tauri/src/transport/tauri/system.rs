@@ -91,14 +91,26 @@ pub(crate) fn open_android_battery_settings() -> Result<(), String> {
         // 宿主持有 Context 全局引用，JNI 调用只借用。
         let context = ManuallyDrop::new(unsafe { JObject::from_raw(ctx.context().cast()) });
         let result = (|| -> jni::errors::Result<()> {
-            let action = JObject::from(env.new_string("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")?);
+            let action = JObject::from(
+                env.new_string("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")?,
+            );
             let intent = env.new_object(
                 "android/content/Intent",
                 "(Ljava/lang/String;)V",
                 &[JValue::Object(&action)],
             )?;
-            env.call_method(&intent, "addFlags", "(I)Landroid/content/Intent;", &[JValue::Int(0x1000_0000)])?;
-            env.call_method(&*context, "startActivity", "(Landroid/content/Intent;)V", &[JValue::Object(&intent)])?;
+            env.call_method(
+                &intent,
+                "addFlags",
+                "(I)Landroid/content/Intent;",
+                &[JValue::Int(0x1000_0000)],
+            )?;
+            env.call_method(
+                &*context,
+                "startActivity",
+                "(Landroid/content/Intent;)V",
+                &[JValue::Object(&intent)],
+            )?;
             Ok(())
         })();
         if env.exception_check().unwrap_or(false) {

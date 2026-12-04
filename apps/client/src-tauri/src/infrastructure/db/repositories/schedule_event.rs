@@ -756,7 +756,9 @@ mod tests {
             sample_event("dup", "ignored", "2026-09-19"),
             sample_event("dup", "ignored", "2026-09-20"),
         ];
-        assert!(replace_schedule_events_for_student(&path, "2510231000", &replacement, None).is_err());
+        assert!(
+            replace_schedule_events_for_student(&path, "2510231000", &replacement, None).is_err()
+        );
         let after = list_schedule_events_all(&path, "2510231000").unwrap();
         assert_eq!(after.len(), 1);
         assert_eq!(after[0].id, "old");
@@ -769,21 +771,24 @@ mod tests {
         let path = temp_db_path("replace_revision");
         init_db(&path).expect("init");
         let student_id = "2510231000";
-        let before = schedule_events_revision(&list_schedule_events_all(&path, student_id).unwrap());
-        add_schedule_event(
-            &path,
-            &sample_event("local-edit", student_id, "2026-09-18"),
-        )
-        .unwrap();
+        let before =
+            schedule_events_revision(&list_schedule_events_all(&path, student_id).unwrap());
+        add_schedule_event(&path, &sample_event("local-edit", student_id, "2026-09-18")).unwrap();
         let cloud = [sample_event("cloud", student_id, "2026-09-19")];
-        assert!(!replace_schedule_events_for_student(&path, student_id, &cloud, Some(&before))
-            .unwrap());
+        assert!(
+            !replace_schedule_events_for_student(&path, student_id, &cloud, Some(&before)).unwrap()
+        );
         let current = list_schedule_events_all(&path, student_id).unwrap();
         assert_eq!(current[0].id, "local-edit");
         let revision = schedule_events_revision(&current);
-        assert!(replace_schedule_events_for_student(&path, student_id, &cloud, Some(&revision))
-            .unwrap());
-        assert_eq!(list_schedule_events_all(&path, student_id).unwrap()[0].id, "cloud");
+        assert!(
+            replace_schedule_events_for_student(&path, student_id, &cloud, Some(&revision))
+                .unwrap()
+        );
+        assert_eq!(
+            list_schedule_events_all(&path, student_id).unwrap()[0].id,
+            "cloud"
+        );
         let _ = std::fs::remove_file(&path);
     }
 

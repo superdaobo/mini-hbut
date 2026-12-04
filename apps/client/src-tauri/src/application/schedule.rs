@@ -86,8 +86,13 @@ impl ScheduleService {
                     "sync_time": chrono::Local::now().to_rfc3339(),
                     "offline": false
                 });
-                for key in semester_cache_key.iter().chain(uid.iter().filter(|_| !explicit_semester)) {
-                    if let Err(error) = db::save_cache(self.context.db_path(), "schedule_cache", key, &payload) {
+                for key in semester_cache_key
+                    .iter()
+                    .chain(uid.iter().filter(|_| !explicit_semester))
+                {
+                    if let Err(error) =
+                        db::save_cache(self.context.db_path(), "schedule_cache", key, &payload)
+                    {
                         eprintln!("[application] 课表缓存写入失败: {error}");
                     }
                 }

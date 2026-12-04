@@ -35,7 +35,10 @@ impl AcademicReadService {
             .user_info
             .as_ref()
             .map(|user| user.student_id.clone());
-        let semester = semester.as_deref().map(str::trim).filter(|value| !value.is_empty());
+        let semester = semester
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
         let semester_key = semester.unwrap_or("current");
         let cache_key = uid.as_ref().map(|value| format!("{value}:{semester_key}"));
 
@@ -596,9 +599,7 @@ where
             }
             Ok(payload)
         }
-        Err(error) => {
-            cached_snapshot().ok_or_else(|| ApplicationError::network(error))
-        }
+        Err(error) => cached_snapshot().ok_or_else(|| ApplicationError::network(error)),
     }
 }
 
@@ -695,18 +696,30 @@ mod tests {
         db::save_cache(&db_path, "training_plan_cache", &key, &fresh).unwrap();
 
         let unavailable = fetch_with_cache(
-            &context, &mut snapshot, "training_plan_cache", Some(key.clone()),
+            &context,
+            &mut snapshot,
+            "training_plan_cache",
+            Some(key.clone()),
             |_| async { Ok(json!({"success": false, "error": "503"})) },
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(unavailable["offline"], true);
         assert_eq!(unavailable["data"], fresh["data"]);
 
         let expired = fetch_with_cache(
-            &context, &mut snapshot, "training_plan_cache", Some(key.clone()),
+            &context,
+            &mut snapshot,
+            "training_plan_cache",
+            Some(key.clone()),
             |_| async { Ok(json!({"success": false, "need_login": true})) },
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(expired["need_login"], true);
-        let (cached, _) = db::get_cache(&db_path, "training_plan_cache", &key).unwrap().unwrap();
+        let (cached, _) = db::get_cache(&db_path, "training_plan_cache", &key)
+            .unwrap()
+            .unwrap();
         assert_eq!(cached, fresh);
         let _ = std::fs::remove_file(db_path);
     }

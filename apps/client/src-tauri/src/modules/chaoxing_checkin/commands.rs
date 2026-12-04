@@ -96,7 +96,8 @@ where
 {
     let (sid, client_ref) = {
         let client = app_state.client.read().await;
-        let sid = student_id(&client).ok_or_else(|| err_to_string(CheckinErrorCode::SessionExpired))?;
+        let sid =
+            student_id(&client).ok_or_else(|| err_to_string(CheckinErrorCode::SessionExpired))?;
         (sid.to_owned(), client.client.clone())
     };
     let course_name = {
@@ -104,7 +105,12 @@ where
         cache
             .as_ref()
             .filter(|snapshot| snapshot.student_id == sid)
-            .and_then(|snapshot| snapshot.activities.iter().find(|item| item.active_id == active_id))
+            .and_then(|snapshot| {
+                snapshot
+                    .activities
+                    .iter()
+                    .find(|item| item.active_id == active_id)
+            })
             .map(|item| item.course_name.clone())
             .unwrap_or_default()
     };
@@ -167,7 +173,8 @@ pub async fn chaoxing_checkin_list(
     if !force_refresh {
         let cache = checkin_state.cached_activities.lock().await;
         if let Some(snapshot) = cache.as_ref() {
-            if snapshot.student_id == sid && now_ms - snapshot.timestamp_ms < ACTIVITY_CACHE_TTL_MS {
+            if snapshot.student_id == sid && now_ms - snapshot.timestamp_ms < ACTIVITY_CACHE_TTL_MS
+            {
                 return Ok(snapshot.activities.clone());
             }
         }
@@ -180,11 +187,9 @@ pub async fn chaoxing_checkin_list(
         if student_id(&client) != Some(sid.as_str()) {
             return Err(err_to_string(CheckinErrorCode::SessionExpired));
         }
-        let session_ready = crate::modules::online_learning::ensure_chaoxing_session_for_checkin(
-            &mut client,
-            &sid,
-        )
-        .await;
+        let session_ready =
+            crate::modules::online_learning::ensure_chaoxing_session_for_checkin(&mut client, &sid)
+                .await;
         if !session_ready {
             return Err(err_to_string(CheckinErrorCode::SessionExpired));
         }

@@ -360,10 +360,16 @@ fn grade_match_keys(grade: &GradeRecord) -> Vec<String> {
 
 fn cached_grade_teacher<'a>(cache: &'a Value, term: &str, key: &str) -> Option<&'a str> {
     fn teacher_for<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
-        data.get(key)?.as_str().map(str::trim).filter(|name| !name.is_empty())
+        data.get(key)?
+            .as_str()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
     }
     if let Some(semesters) = cache.get("semesters").and_then(Value::as_object) {
-        if let Some(teacher) = semesters.get(term.trim()).and_then(|term| teacher_for(term, key)) {
+        if let Some(teacher) = semesters
+            .get(term.trim())
+            .and_then(|term| teacher_for(term, key))
+        {
             return Some(teacher);
         }
         let mut teachers = semesters.values().filter_map(|term| teacher_for(term, key));

@@ -141,10 +141,24 @@ pub fn rebind_pending_identity(
                      duration_ms_total = MAX(0, duration_ms_total - ?2)
                  WHERE student_id = 'anonymous' AND stat_date = ?3
                    AND target_kind = ?4 AND target_id = ?5 AND load_mode = ?6",
-                params![open_delta, duration_delta, date, target_kind, target_id, load_mode],
+                params![
+                    open_delta,
+                    duration_delta,
+                    date,
+                    target_kind,
+                    target_id,
+                    load_mode
+                ],
             )?;
             upsert_daily_rollup(
-                &tx, student_id, &date, &target_kind, &target_id, &load_mode, open_delta, duration_delta,
+                &tx,
+                student_id,
+                &date,
+                &target_kind,
+                &target_id,
+                &load_mode,
+                open_delta,
+                duration_delta,
             )?;
         }
     }

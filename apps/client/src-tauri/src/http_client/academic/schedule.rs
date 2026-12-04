@@ -449,8 +449,11 @@ impl HbutClient {
 
             let ret = json.get("ret").and_then(|v| v.as_i64());
             if let Some(code) = ret.filter(|code| *code != 0) {
-                let msg = json.get("msg").or_else(|| json.get("message"))
-                    .and_then(|v| v.as_str()).unwrap_or("");
+                let msg = json
+                    .get("msg")
+                    .or_else(|| json.get("message"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 if Self::is_no_schedule_error_message(msg) {
                     return Err("该学期无课表，请切换学期".into());
                 }
