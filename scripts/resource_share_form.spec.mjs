@@ -4,7 +4,9 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 
 const html = readFileSync(new URL('../resource-share-form/index.html', import.meta.url), 'utf8')
-const script = html.match(/<script>([\s\S]+?)<\/script>/)[1]
+const scriptMatch = html.match(/<script>([\s\S]+?)<\/script>/i)
+assert.ok(scriptMatch, '资源分享表单缺少内联脚本')
+const script = scriptMatch[1]
 
 function createForm(fetchResult) {
   const ids = ['share-form', 'form_started_at', 'captcha_challenge', 'captcha_answer',
