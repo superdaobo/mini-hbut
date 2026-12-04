@@ -23,6 +23,9 @@ export const MAIN_TAB_VIEW_IDS: Set<string>
 /** 教师专属视图 id（E0 预注册）。 */
 export const TEACHER_VIEW_IDS: Set<string>
 
+/** 明确拒绝非教师身份（学生 / 未知角色）访问的教师独占视图集合。 */
+export const TEACHER_ONLY_VIEW_IDS: Set<string>
+
 /** E4 适配后对教师开放的共享视图 id。 */
 export const TEACHER_SHARED_VIEW_IDS: Set<string>
 
