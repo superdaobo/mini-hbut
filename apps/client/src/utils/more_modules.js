@@ -789,7 +789,13 @@ export const prepareModuleBundle = async ({ channel, moduleInfo, manifest }) => 
     })
   }
 
-  const bestOpenUrl = await pickFastestOpenUrl(openUrlCandidates)
+  // Android 直接在 WebView 加载官方发布页。原生预探测超时不影响 WebView 自身的请求。
+  const publishedUrl = safeText(manifest?.open_url)
+  const androidOpenUrl = isTauriRuntime() && isLikelyAndroidUserAgent() && manifest?.from_cache !== true &&
+    isTrustedRemoteModuleUrl(publishedUrl) && publishedUrl.startsWith(`${DEFAULT_MODULE_CDN_BASE}/`)
+    ? publishedUrl
+    : ''
+  const bestOpenUrl = androidOpenUrl || await pickFastestOpenUrl(openUrlCandidates)
   if (bestOpenUrl) {
     updateModuleState(moduleId, {
       channel: normalizeChannel(channel),

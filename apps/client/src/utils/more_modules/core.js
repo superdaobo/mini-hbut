@@ -28,6 +28,7 @@ export const DEFAULT_CHANNEL = 'main'
 export const SHARED_CHANNEL = 'latest'
 export const MODULE_CHANNELS = new Set(['main', 'dev', SHARED_CHANNEL])
 export const DEFAULT_REMOTE_JSON_TIMEOUT_MS = 4500
+const ANDROID_MODULE_JSON_TIMEOUT_MS = 10000
 export const FAST_REMOTE_RACE_TIMEOUT_MS = 2200
 export const FAST_REMOTE_OPEN_PROBE_TIMEOUT_MS = 1800
 export const CAPACITOR_MODULE_CACHE_ROOT = 'modules'
@@ -846,11 +847,11 @@ export const fetchJsonNoStore = async (url, timeoutMs = DEFAULT_REMOTE_JSON_TIME
     }
   }
 
-  const response = await fetchWithTimeout(
-    requestUrl,
-    { cache: 'no-store' },
-    timeoutMs
-  )
+  return fetchModuleJsonInWebView(requestUrl, timeoutMs)
+}
+
+const fetchModuleJsonInWebView = async (requestUrl, timeoutMs, options = {}) => {
+  const response = await fetchWithTimeout(requestUrl, { cache: 'no-store', ...options }, timeoutMs)
   if (!response.ok) {
     throw new Error(`请求失败：HTTP ${response.status}`)
   }
@@ -894,6 +895,18 @@ export const fetchJsonWithRetry = async (
   const candidates = toUniqueTextList(urlOrUrls).map((item) => toAbsoluteUrl(item))
   if (!candidates.length) {
     throw new Error('远程配置地址为空')
+  }
+  const cdnUrl = candidates[0]
+  // Android 的 WebView 可以直读官方 CDN JSON，避免先等待原生 HTTP 请求超时。
+  if (isTauriRuntime() && isLikelyAndroidUserAgent() && cdnUrl.startsWith(`${DEFAULT_MODULE_CDN_BASE}/`)) {
+    try {
+      const payload = await fetchModuleJsonInWebView(withCacheBust(cdnUrl), ANDROID_MODULE_JSON_TIMEOUT_MS, {
+        credentials: 'omit'
+      })
+      return { payload, url: cdnUrl }
+    } catch {
+      return fetchJsonFromAnyCandidate(candidates, ANDROID_MODULE_JSON_TIMEOUT_MS)
+    }
   }
   const normalizedTimeouts = toUniqueTextList(timeoutMsList)
     .map((item) => Number(item) || DEFAULT_REMOTE_JSON_TIMEOUT_MS)
