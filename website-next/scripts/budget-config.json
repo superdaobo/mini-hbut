@@ -1,0 +1,60 @@
+{
+  "$comment": "官网首屏传输体积、单文件上限、首屏禁入重依赖与 EdgeOne 缓存规则硬门禁配置（基于 #1423 + #1424 + #1425 集成实测基线设定）",
+  "budgets": {
+    "criticalFirstLoadBrotliMaxBytes": 768000,
+    "criticalFirstLoadGzipMaxBytes": 942080,
+    "no3dFirstLoadBrotliMaxBytes": 583680,
+    "maxSingleFontBytes": 61440,
+    "maxWebsiteIconSvgBytes": 4096,
+    "maxWebsiteIconPngBytes": 16384,
+    "maxFaviconIcoBytes": 16384,
+    "maxAppDemoHomeIconBytes": 12288
+  },
+  "forbiddenWebsiteChunkPatterns": [
+    "gsap",
+    "ScrollTrigger",
+    "@react-three/drei",
+    "RGBELoader",
+    "EXRLoader",
+    "GainMapLoader"
+  ],
+  "forbiddenAppDemoHtmlPatterns": [
+    "markdown-",
+    "KaTeX_",
+    "fa-solid-900",
+    "fontawesome-"
+  ],
+  "forbiddenAppDemoEntryPatterns": [
+    "KaTeX_Main",
+    "KaTeX_Math",
+    "fa-solid-900",
+    "fontawesome-free"
+  ],
+  "edgeone": {
+    "maxHeaderRules": 30,
+    "requiredImmutableSources": [
+      "/_next/static/*",
+      "/app-demo/assets/*",
+      "/app-demo/fonts/*"
+    ],
+    "requiredRevalidateHtmlSources": [
+      "/index.html",
+      "/app-demo/index.html"
+    ],
+    "requiredNoStoreCorsSources": [
+      "/releases/stable-latest.json",
+      "/releases/latest.json",
+      "/releases/dev-latest.json",
+      "/releases/active.json",
+      "/releases/channels.json",
+      "/releases/history.json",
+      "/releases/dev-latest/manifest.json",
+      "/releases/latest/manifest.json"
+    ],
+    "requiredCorsSources": [
+      "/releases/*",
+      "/app-resources/*",
+      "/modules/*"
+    ]
+  }
+}

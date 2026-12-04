@@ -16,7 +16,9 @@ GITHUB_TOKEN="${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
 DEPLOY_SOURCE_DIR="${DEPLOY_SOURCE_DIR:-website/dist}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-website-pages}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 GUARD_SCRIPT="$SCRIPT_DIR/../guard_sensitive_uploads.mjs"
+BUDGET_SCRIPT="$REPO_ROOT/website-next/scripts/check-website-budget.mjs"
 
 if [ ! -d "$DEPLOY_SOURCE_DIR" ]; then
   echo "ERROR: $DEPLOY_SOURCE_DIR not found"
@@ -30,11 +32,17 @@ fi
 
 DEPLOY="$(mktemp -d)"
 cp -r "$DEPLOY_SOURCE_DIR/." "$DEPLOY/"
-# EdgeOne 读取仓库根目录 edgeone.json；website-pages 必须带上静态构建配置，覆盖控制台里残留的 main 分支命令。
+# EdgeOne 读取仓库根目录 edgeone.json；website-pages 必须带上静态构建与强缓存配置，覆盖控制台里残留的 main 分支命令。
 if [ -f edgeone.json ]; then
   cp edgeone.json "$DEPLOY/edgeone.json"
 elif [ -f website/public/edgeone.json ]; then
   cp website/public/edgeone.json "$DEPLOY/edgeone.json"
+else
+  echo "ERROR: edgeone.json not found"
+  exit 1
+fi
+if [ -f "$BUDGET_SCRIPT" ]; then
+  node "$BUDGET_SCRIPT" --validate-edgeone-only --edgeone "$DEPLOY/edgeone.json"
 fi
 # EdgeOne 在 website-pages 分支可能执行默认 npm install；提供占位 package.json 避免 ENOENT（对齐 v1.4.2）。
 echo '{"name":"mini-hbut-website","private":true,"scripts":{"build":"echo skip"}}' > "$DEPLOY/package.json"

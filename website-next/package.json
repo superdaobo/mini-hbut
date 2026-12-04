@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "node scripts/ensure-app-demo.mjs && next dev -p 3001",
     "dev:live": "node scripts/ensure-app-demo.mjs && node scripts/dev-live.mjs",
-    "sync:app-demo": "node scripts/ensure-app-demo.mjs && node scripts/sync-app-demo.mjs",
-    "build": "node scripts/ensure-app-demo.mjs && node scripts/sync-app-demo.mjs && next build",
+    "sync:app-demo": "node scripts/ensure-app-demo.mjs && node scripts/sync-app-demo.mjs && node scripts/optimize-static-assets.mjs",
+    "verify:budget": "node scripts/check-website-budget.mjs",
+    "test:budget": "node --test scripts/check-website-budget.test.mjs",
+    "build": "npm run sync:app-demo && next build && npm run verify:budget",
     "build:only": "node scripts/ensure-app-demo.mjs && next build",
     "start": "next start -p 3001",
     "typecheck": "tsc --noEmit"

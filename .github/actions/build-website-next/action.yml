@@ -1,0 +1,91 @@
+name: Build and Verify Website (website-next)
+description: 统一执行 apps/client 演示包构建、字体子集校验、静态资源优化、Next.js 静态导出与体积/缓存硬门禁，确保 PR 门禁与 4 条官网部署流水线零漂移。
+
+inputs:
+  setup-node:
+    description: 是否由本 action 安装 Node.js（若调用方已提前配置 Node 可设为 false）
+    required: false
+    default: "true"
+  run-typecheck:
+    description: 是否在构建前执行 website-next TypeScript 类型检查
+    required: false
+    default: "false"
+  run-budget-tests:
+    description: 是否运行官网预算门禁脚本单元测试
+    required: false
+    default: "false"
+  verify-github-pages:
+    description: 是否额外执行一次 GITHUB_PAGES=true 子路径导出冒烟校验
+    required: false
+    default: "false"
+  enforce-budget:
+    description: 是否在构建后强制执行体积与缓存规则硬门禁
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js (.nvmrc)
+      if: inputs.setup-node == 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+        cache-dependency-path: |
+          apps/client/package-lock.json
+          website-next/package-lock.json
+
+    - name: Install client dependencies for /app-demo
+      shell: bash
+      working-directory: apps/client
+      run: |
+        set -euo pipefail
+        npm ci --prefer-offline --no-audit --no-fund
+
+    - name: Install website-next dependencies
+      shell: bash
+      working-directory: website-next
+      run: |
+        set -euo pipefail
+        rm -rf dist
+        npm ci --prefer-offline --no-audit --no-fund
+
+    - name: Run website budget guard unit tests
+      if: inputs.run-budget-tests == 'true'
+      shell: bash
+      working-directory: website-next
+      run: |
+        set -euo pipefail
+        npm run test:budget
+
+    - name: Typecheck website-next
+      if: inputs.run-typecheck == 'true'
+      shell: bash
+      working-directory: website-next
+      run: |
+        set -euo pipefail
+        npm run typecheck
+
+    - name: Build website-next with asset optimization and budget gate
+      shell: bash
+      working-directory: website-next
+      env:
+        ENFORCE_WEBSITE_BUDGET: ${{ inputs.enforce-budget }}
+      run: |
+        set -euo pipefail
+        if [ "$ENFORCE_WEBSITE_BUDGET" = "true" ]; then
+          npm run build
+        else
+          npm run sync:app-demo
+          npx next build
+        fi
+
+    - name: Smoke test GitHub Pages (/mini-hbut) static export
+      if: inputs.verify-github-pages == 'true'
+      shell: bash
+      working-directory: website-next
+      run: |
+        set -euo pipefail
+        rm -rf dist
+        GITHUB_PAGES=true npm run build:only

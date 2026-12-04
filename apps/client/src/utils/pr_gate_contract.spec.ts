@@ -47,6 +47,27 @@ describe('PR fast gate', () => {
     expect(runsFrontend('website/src/app/layout.tsx')).toBe(false)
   })
 
+  it('triggers test-website on website-next, edgeone.json, deploy workflows, and demo inputs (#1426)', () => {
+    expect(workflow).toContain("website: ${{ github.event_name == 'pull_request' && steps.filter.outputs.website || 'true' }}")
+    expect(workflow).toContain("if: github.event_name != 'pull_request' || needs.changes.outputs.website == 'true'")
+    const filter = workflow.match(/\n +website:\n([\s\S]+?)\n\n +(?:#|secret-guard:)/)?.[1] ?? ''
+    const patterns = [...filter.matchAll(/- '([^']+)'/g)].map(([, pattern]) => pattern)
+    const runsWebsite = (file: string) => patterns.some((pattern) => path.posix.matchesGlob(file, pattern))
+    for (const file of [
+      'website-next/src/app/page.tsx',
+      'edgeone.json',
+      'scripts/ci/deploy_website_pages.sh',
+      '.github/actions/build-website-next/action.yml',
+      '.github/workflows/sync-website.yml',
+      'apps/client/vite.website-demo.config.ts',
+      'apps/client/src/main.ts',
+    ]) {
+      expect(runsWebsite(file), file).toBe(true)
+    }
+    expect(runsWebsite('apps/client/src-tauri/src/lib.rs')).toBe(false)
+    expect(runsWebsite('website/src/app/layout.tsx')).toBe(false)
+  })
+
   it('provides a Windows-only cargo check without packaging an installer', () => {
     expect(workflow).toContain('test-rust-windows:')
     expect(workflow).toContain('runs-on: windows-latest')
@@ -65,7 +86,7 @@ describe('PR fast gate', () => {
   })
 
   it.each([
-    'changes', 'test-frontend', 'test-rust', 'test-rust-windows',
+    'changes', 'test-frontend', 'test-website', 'test-rust', 'test-rust-windows',
     'test-rust-macos', 'test-identity', 'secret-guard'
   ])('checks the result of %s, including when it fails', (job) => {
     const gate = workflow.slice(workflow.indexOf('\n  pr-gate:'))
