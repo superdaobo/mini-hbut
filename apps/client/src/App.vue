@@ -29,6 +29,7 @@ const bindAppShellRef = (el: unknown) => {
 const {
   currentView,
   activeTab,
+  navDirection,
   currentModule,
   studentId,
   userUuid,
@@ -213,7 +214,8 @@ const {
     <DemoModeBanner v-if="isLoggedIn && isTestAccountSession()" />
     <Transition
       name="module-fade"
-      mode="out-in"
+      :mode="navDirection === 'tab' ? undefined : 'out-in'"
+      :css="navDirection !== 'tab'"
       :enter-active-class="viewTransitionEnterActive"
       :leave-active-class="viewTransitionLeaveActive"
       :enter-from-class="viewTransitionEnterFrom"

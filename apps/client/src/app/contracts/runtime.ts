@@ -38,7 +38,7 @@ export interface GoToViewOptions {
   push?: boolean
   restoreScroll?: boolean
   scrollToTop?: boolean
-  direction?: 'forward' | 'back' | 'none'
+  direction?: 'forward' | 'back' | 'none' | 'tab'
 }
 
 export interface NavigationCoordinator {

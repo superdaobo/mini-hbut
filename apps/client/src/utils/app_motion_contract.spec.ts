@@ -1,7 +1,7 @@
 // 动效方向契约测试：防止导航方向逻辑回归（#527）
 // 通过读取 App.vue 源码做字符串断言，验证：
 // 1) 返回链（goToParentView / popstate fallback / 返回首页）显式传 direction: 'back'
-// 2) 视图过渡 computed 在 'none'（replace/tab）时不传自定义类（回落 name 纯淡入）
+// 2) replace 保持默认过渡，底部 Tab 切换立即显示内容。
 import { describe, it, expect } from 'vitest'
 import { readAppContractSources } from './contract_source_test'
 
@@ -25,6 +25,12 @@ describe('App.vue 视图切换方向契约', () => {
   it('replace（none 方向）不传自定义过渡类，回落 name=module-fade', () => {
     // navDirection==='none' 时 computed 返回 undefined
     expect(appVue).toMatch(/\? 'module-fade-fwd-enter-active'\s*: undefined/)
+  })
+
+  it('底部 Tab 复用正常导航并跳过页面过渡', () => {
+    expect(appVue).toMatch(/const handleTabChange = \(tab: string\) => \{[\s\S]*?goToView\(tab, \{ direction: 'tab' \}\)/)
+    expect(appVue).toContain(`:mode="navDirection === 'tab' ? undefined : 'out-in'"`)
+    expect(appVue).toContain(`:css="navDirection !== 'tab'"`)
   })
 
   it('isCurrentViewDomHealthy 过渡短路覆盖 fwd/back 方向类', () => {
