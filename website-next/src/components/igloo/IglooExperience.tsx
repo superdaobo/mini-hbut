@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import dynamic from 'next/dynamic';
 import { ArrowUpRight } from 'lucide-react';
 import HeroAutoDirector from '@/components/igloo/HeroAutoDirector';
@@ -23,6 +31,9 @@ const IglooWorldCanvas = dynamic<IglooWorldCanvasProps & { burstNonce?: number }
 );
 
 const SCRAMBLE_GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_';
+
+// SSR 安全布局副作用：客户端在首帧 paint 前同步判定桌面/移动端断点，减少 iframe 延迟挂载
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 type StageIndex = 0 | 1 | 2 | 3;
 type LayerStageIndex = 1 | 2 | 3;
@@ -295,8 +306,8 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
   const [inspectorVisible, setInspectorVisible] = useState(false);
   const [decodedCodeLine, setDecodedCodeLine] = useState('');
 
-  // 客户端断点监听（lg: >= 1024px）， hydration 安全且避免同时挂载两台 iframe
-  useEffect(() => {
+  // 客户端断点监听（lg: >= 1024px），hydration 安全且在首帧前尽早挂载唯一真机 iframe
+  useIsomorphicLayoutEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
     const sync = () => {
       isDesktopRef.current = mq.matches;
@@ -732,7 +743,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
                 className="pointer-events-none absolute -inset-10 -z-10 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.3)_0%,rgba(220,235,255,0.1)_44%,transparent_72%)] blur-2xl"
               />
 
-              {isDesktop === true ? (
+              {isDesktop === true && !inspectorStructure ? (
                 <LivePhoneViewport
                   activeView={activeView}
                   onSelectView={handlePassivePhoneSync}
@@ -820,7 +831,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
                   className="pointer-events-none absolute -inset-8 -z-10 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.3)_0%,rgba(220,235,255,0.1)_44%,transparent_72%)] blur-2xl"
                 />
 
-                {isDesktop === false ? (
+                {isDesktop === false && !inspectorStructure ? (
                   <LivePhoneViewport
                     activeView={activeView}
                     onSelectView={handlePassivePhoneSync}

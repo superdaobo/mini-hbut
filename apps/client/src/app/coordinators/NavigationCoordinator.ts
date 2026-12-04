@@ -493,7 +493,7 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     void trackViewNavigation(fromView, normalized)
   }
 
-  const goToView = (view: string, { push = true, restoreScroll = false, direction }: GoToViewOptions = {}) => {
+  const goToView = (view: string, { push = true, restoreScroll = false, scrollToTop, direction }: GoToViewOptions = {}) => {
     const normalized = normalizeViewName(view)
     if (!isViewAllowed(normalized)) {
       showToast('当前版本不可用该功能')
@@ -525,7 +525,7 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     if (!ensureProtectedViewAccess(normalized, { push, fallbackView: state.currentView.value })) {
       return false
     }
-    goToViewInternal(normalized, { push, restoreScroll, direction })
+    goToViewInternal(normalized, { push, restoreScroll, scrollToTop, direction })
     return true
   }
 
