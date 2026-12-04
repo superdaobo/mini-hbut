@@ -350,24 +350,21 @@ pub fn run() {
                     code_cookie.is_some() || auth_cookie.is_some() || jwxt_cookie.is_some();
                 let should_set_credentials = !password.is_empty();
                 let should_set_token = !token.is_empty();
-                // 即使旧 cookies 列为空，也要尝试 v2 / 文件快照
-                let has_v2 = db::load_auth_cookies_for_student(DB_FILENAME, &student_id)
-                    .map(|rows| !rows.is_empty())
-                    .unwrap_or(false);
-
-                if should_restore || has_v2 {
-                    restored_any = true;
-                }
-                if should_set_token {
-                    token_loaded = true;
-                }
-
-                if should_restore || should_set_credentials || should_set_token || has_v2 {
-                    let state = app.state::<AppState>();
-                    tauri::async_runtime::block_on(async {
-                        let mut client = state.client.write().await;
-                        // 优先 auth_cookie_v2 全域恢复（#348）
-                        client.hydrate_session_cookies_from_store(Some(&student_id));
+                token_loaded = should_set_token;
+                let state = app.state::<AppState>();
+                restored_any = tauri::async_runtime::block_on(async {
+                    let mut client = state.client.write().await;
+                    // 在会话锁内用同一批 v2 行判定并恢复，避免重复读库和解密。
+                    let cookie_rows = db::load_auth_cookies_for_student(DB_FILENAME, &student_id);
+                    let has_v2 = cookie_rows.as_ref().is_ok_and(|rows| !rows.is_empty());
+                    if should_restore || should_set_credentials || should_set_token || has_v2 {
+                        match cookie_rows {
+                            Ok(rows) if !student_id.trim().is_empty() => {
+                                client.hydrate_session_cookies_from_rows(&student_id, &rows);
+                            }
+                            // 读取失败仍沿用原有重试；空学号按原路径解析最近会话。
+                            _ => client.hydrate_session_cookies_from_store(Some(&student_id)),
+                        }
                         if should_restore {
                             let _ = client.restore_cookie_snapshot(
                                 code_cookie,
@@ -390,8 +387,9 @@ pub fn run() {
                             };
                             client.set_electricity_session(token, refresh, expires_at);
                         }
-                    });
-                }
+                    }
+                    should_restore || has_v2
+                });
             } else {
                 // 无 user_sessions 行时仍尝试 v2 / 文件快照
                 let state = app.state::<AppState>();

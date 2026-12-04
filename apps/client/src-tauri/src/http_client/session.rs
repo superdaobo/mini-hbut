@@ -1079,23 +1079,31 @@ impl HbutClient {
                     .map(|s| s.student_id)
             });
 
-        let mut restored = false;
-        if let Some(ref sid) = sid {
-            if let Ok(rows) = crate::db::load_auth_cookies_for_student(crate::DB_FILENAME, sid) {
-                if !rows.is_empty() {
-                    self.restore_auth_cookie_v2_rows(&rows);
-                    restored = true;
-                    println!(
-                        "[session] 已从 auth_cookie_v2 恢复 {} 个域 cookie student={}",
-                        rows.len(),
-                        sid
-                    );
-                }
+        if let Some(sid) = sid {
+            if let Ok(rows) = crate::db::load_auth_cookies_for_student(crate::DB_FILENAME, &sid) {
+                self.hydrate_session_cookies_from_rows(&sid, &rows);
+                return;
             }
         }
-        if !restored {
+        self.load_cookie_snapshot_from_file();
+    }
+
+    /// 复用调用方已读取的 v2 行。没有可用行时仍从文件恢复。
+    pub(crate) fn hydrate_session_cookies_from_rows(
+        &mut self,
+        student_id: &str,
+        rows: &[crate::db::AuthCookieDomainRow],
+    ) {
+        if rows.is_empty() {
             self.load_cookie_snapshot_from_file();
+            return;
         }
+        self.restore_auth_cookie_v2_rows(rows);
+        println!(
+            "[session] 已从 auth_cookie_v2 恢复 {} 个域 cookie student={}",
+            rows.len(),
+            student_id.trim()
+        );
     }
 
     fn restore_auth_cookie_v2_rows(&mut self, rows: &[crate::db::AuthCookieDomainRow]) {
@@ -1509,6 +1517,43 @@ impl HbutClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preloaded_session_cookies_keep_legacy_overlay_and_other_domains(
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut client = HbutClient::new();
+        client.reset_http_state();
+        let rows = [
+            crate::db::AuthCookieDomainRow {
+                domain: "jwxt.hbut.edu.cn".into(),
+                cookie_json: r#"[{"name":"startup_fixture","value":"saved","path":"/"}]"#.into(),
+                source: "test".into(),
+            },
+            crate::db::AuthCookieDomainRow {
+                domain: "passport2.chaoxing.com".into(),
+                cookie_json: r#"[{"name":"startup_fixture","value":"chaoxing","path":"/"}]"#.into(),
+                source: "test".into(),
+            },
+        ];
+
+        client.hydrate_session_cookies_from_rows("2026000001", &rows);
+        let jwxt_origin = "https://jwxt.hbut.edu.cn";
+        assert_eq!(
+            client.cookie_header_for_origin(jwxt_origin),
+            "startup_fixture=saved"
+        );
+
+        client.restore_cookie_snapshot(None, None, Some("startup_fixture=legacy".to_owned()))?;
+        assert_eq!(
+            client.cookie_header_for_origin(jwxt_origin),
+            "startup_fixture=legacy"
+        );
+        assert_eq!(
+            client.cookie_header_for_origin("https://passport2.chaoxing.com"),
+            "startup_fixture=chaoxing"
+        );
+        Ok(())
+    }
 
     /// #1061：切号到「没有存储密码」的账号时必须清空上一账号残留的 `last_password`。
     ///
