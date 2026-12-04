@@ -30,6 +30,7 @@ mod exams;
 mod grades;
 mod ranking;
 mod schedule;
+pub(super) use schedule::ScheduleEntryCache;
 mod semester;
 mod student_info;
 pub(crate) mod teacher;
