@@ -119,6 +119,8 @@ export type HeroAutoDirectorProps = {
   onSelectView: (view: LiveAppViewId, source: 'auto' | 'user') => void;
   /** Positioning classes applied to the inline frosted Director Bar */
   className?: string;
+  /** 首屏加载遮罩是否已揭幕；未揭幕前暂缓 boot-wait 倒计时并屏蔽遮罩期误触接管 */
+  stageRevealed?: boolean;
 };
 
 type Point = { x: number; y: number };
@@ -254,6 +256,7 @@ export default function HeroAutoDirector({
   iframeControlRef,
   onSelectView,
   className,
+  stageRevealed = true,
 }: HeroAutoDirectorProps) {
   const [mode, setMode] = useState<HeroAutoDirectorMode>('boot-wait');
   const [stepIndex, setStepIndex] = useState<number>(0);
@@ -292,6 +295,8 @@ export default function HeroAutoDirector({
   const suspended = activeStage !== 0 || inspectorOpen;
   const suspendedRef = useRef<boolean>(suspended);
   suspendedRef.current = suspended;
+  const stageRevealedRef = useRef<boolean>(stageRevealed);
+  stageRevealedRef.current = stageRevealed;
   const prevSuspendedRef = useRef<boolean>(suspended);
   const modeBeforeSuspendRef = useRef<HeroAutoDirectorMode>('boot-wait');
 
@@ -397,6 +402,7 @@ export default function HeroAutoDirector({
 
   /* ---------- 3. Instant User Takeover -> Hide Virtual Pointer & Start 12s Idle Countdown ---------- */
   const registerUserActivity = useCallback(() => {
+    if (!stageRevealedRef.current) return;
     if (suspendedRef.current) return;
     if (modeRef.current === 'manual-paused') return;
 
@@ -500,12 +506,18 @@ export default function HeroAutoDirector({
     setMode('user-idle-wait');
   }, [suspended, clearStepTimers]);
 
-  /* ---------- 5. Initial 1.3s Boot Timer After Hero & Real Vue Iframe Are Ready ---------- */
+  /* ---------- 5. Initial 1.3s Boot Timer After Stage Revealed & Real Vue Iframe Are Ready ---------- */
   useEffect(() => {
-    if (mode !== 'boot-wait' || suspended || !tabVisible || !iframeEverReady) return;
+    if (stageRevealed) {
+      pointerAnchorRef.current.initialized = false;
+    }
+  }, [stageRevealed]);
+
+  useEffect(() => {
+    if (mode !== 'boot-wait' || !stageRevealed || suspended || !tabVisible || !iframeEverReady) return;
 
     const bootId = window.setTimeout(() => {
-      if (modeRef.current !== 'boot-wait' || suspendedRef.current) return;
+      if (modeRef.current !== 'boot-wait' || !stageRevealedRef.current || suspendedRef.current) return;
       pointerAnchorRef.current.initialized = false;
       setStepIndex(0);
       setMode('playing');
@@ -514,11 +526,11 @@ export default function HeroAutoDirector({
     return () => {
       window.clearTimeout(bootId);
     };
-  }, [mode, suspended, tabVisible, iframeEverReady]);
+  }, [mode, stageRevealed, suspended, tabVisible, iframeEverReady]);
 
   /* ---------- 6. Smart 12-Second Inactivity Auto-Resume Countdown ---------- */
   useEffect(() => {
-    if (mode !== 'user-idle-wait' || suspended || !tabVisible || !iframeEverReady) return;
+    if (mode !== 'user-idle-wait' || !stageRevealed || suspended || !tabVisible || !iframeEverReady) return;
 
     if (idleDeadlineRef.current <= Date.now()) {
       idleDeadlineRef.current = Date.now() + IDLE_RESUME_MS;
@@ -548,11 +560,11 @@ export default function HeroAutoDirector({
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [mode, suspended, tabVisible, iframeEverReady]);
+  }, [mode, stageRevealed, suspended, tabVisible, iframeEverReady]);
 
   /* ---------- 7. Automated 8-Step Nous Choreography Loop ---------- */
   useEffect(() => {
-    if (mode !== 'playing' || suspended || !tabVisible || !iframeEverReady) {
+    if (mode !== 'playing' || !stageRevealed || suspended || !tabVisible || !iframeEverReady) {
       clearStepTimers();
       setCursorVisible(false);
       setCursorPressing(false);
@@ -675,7 +687,7 @@ export default function HeroAutoDirector({
     return () => {
       clearStepTimers();
     };
-  }, [mode, suspended, tabVisible, iframeEverReady, replayNonce, clearStepTimers, sleep, spawnRipple, iframeControlRef]);
+  }, [mode, stageRevealed, suspended, tabVisible, iframeEverReady, replayNonce, clearStepTimers, sleep, spawnRipple, iframeControlRef]);
 
   /* ---------- Director Bar Controls ---------- */
   const handleTogglePlayPause = useCallback(() => {
