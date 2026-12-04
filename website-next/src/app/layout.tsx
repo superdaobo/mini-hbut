@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { withBase } from '@/lib/basePath';
+import { isLiveHmrMode } from '@/lib/liveApp';
 import './globals.css';
 
 const SITE_URL = 'https://hbut.6661111.xyz';
@@ -44,8 +45,16 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  const shouldPrefetchDemoDoc = !isLiveHmrMode();
+
   return (
     <html lang="zh-CN" className="antialiased">
+      {shouldPrefetchDemoDoc ? (
+        <head>
+          {/* 同源静态模式轻量空闲预热 /app-demo 文档，不抢占首屏主资源并兼容 GITHUB_PAGES basePath */}
+          <link rel="prefetch" href={withBase('/app-demo/index.html')} as="document" />
+        </head>
+      ) : null}
       <body className="min-h-svh bg-off-white text-ink">{children}</body>
     </html>
   );

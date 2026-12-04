@@ -32,6 +32,17 @@ import {
   stepSnowParticles,
 } from './_3d/terrainGeometry';
 
+export type IglooLoadStage =
+  | 'bundle-loaded'
+  | 'canvas-ready'
+  | 'sculpture-built'
+  | 'terrain-built'
+  | 'scene-mounted'
+  | 'first-frame'
+  | 'fallback';
+
+export type IglooReadyReason = 'webgl' | 'fallback';
+
 export type IglooWorldCanvasProps = {
   scrollProgressRef: RefObject<number>;
   exploded: boolean;
@@ -39,8 +50,12 @@ export type IglooWorldCanvasProps = {
   onToggleExplode?: () => void;
   /** Optional monotonically increasing burst counter to fire an extra radial physics shockwave */
   burstNonce?: number;
-  /** 由外层 IglooExperience 预先判定的设备渲染档位；缺省时回退内部 useDeviceTier */
+  /** 外层预判定的渲染档位（high / medium）；缺省时回退内部 useDeviceTier */
   tier?: IglooRenderTier;
+  /** 上报真实加载阶段与进度（0–100） */
+  onLoadProgress?: (stage: IglooLoadStage, progress: number) => void;
+  /** WebGL 首帧真实提交或即时降级就绪时幂等通知一次 */
+  onSceneReady?: (reason: IglooReadyReason) => void;
 };
 
 // Pre-allocated atmosphere color constants (zero per-frame allocations)
@@ -326,6 +341,8 @@ type IglooSceneProps = {
   inspectorOpen: boolean;
   onToggleExplode?: () => void;
   burstNonce?: number;
+  onLoadProgress?: (stage: IglooLoadStage, progress: number) => void;
+  onSceneReady?: (reason: IglooReadyReason) => void;
 };
 
 const CANVAS_STYLE: CSSProperties = { width: '100%', height: '100%', display: 'block' };
@@ -442,6 +459,8 @@ const IglooSceneContent = memo(function IglooSceneContent({
   inspectorOpen,
   onToggleExplode,
   burstNonce,
+  onLoadProgress,
+  onSceneReady,
 }: IglooSceneProps) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
@@ -452,6 +471,16 @@ const IglooSceneContent = memo(function IglooSceneContent({
   // React 19 Strict Mode safe lifecycle: build GPU resources in useEffect, store in state, dispose on cleanup
   const [sculptureRes, setSculptureRes] = useState<SculptureResources | null>(null);
   const [terrainRes, setTerrainRes] = useState<TerrainResources | null>(null);
+
+  // 首屏真实加载进度与首帧提交就绪门控 refs（严格幂等且零每帧分配）
+  const onLoadProgressRef = useRef(onLoadProgress);
+  onLoadProgressRef.current = onLoadProgress;
+  const onSceneReadyRef = useRef(onSceneReady);
+  onSceneReadyRef.current = onSceneReady;
+  const allBodiesMountedRef = useRef(false);
+  const envWaitFramesRef = useRef(0);
+  const renderedFramesRef = useRef(0);
+  const sceneReadyNotifiedRef = useRef(false);
 
   // Scene imperative refs (zero allocations in useFrame)
   const bodyGroupRefs = useRef<Array<THREE.Group | null>>([]);
@@ -566,12 +595,21 @@ const IglooSceneContent = memo(function IglooSceneContent({
 
   // Create & dispose all procedural Three.js resources safely under React 19 Strict Mode
   useEffect(() => {
+    allBodiesMountedRef.current = false;
+    envWaitFramesRef.current = 0;
+    renderedFramesRef.current = 0;
+
     const maxAnisotropy = gl.capabilities.getMaxAnisotropy();
     const nextSculpture = createSculptureResources(tier, maxAnisotropy);
+    onLoadProgressRef.current?.('sculpture-built', 72);
     const nextTerrain = createTerrainResources(tier);
+    onLoadProgressRef.current?.('terrain-built', 84);
     setSculptureRes(nextSculpture);
     setTerrainRes(nextTerrain);
     return () => {
+      allBodiesMountedRef.current = false;
+      envWaitFramesRef.current = 0;
+      renderedFramesRef.current = 0;
       setSculptureRes(null);
       setTerrainRes(null);
       nextSculpture.dispose();
@@ -641,6 +679,22 @@ const IglooSceneContent = memo(function IglooSceneContent({
         node.scale.setScalar(body.spec.scale);
         seen.add(node);
       }
+    }
+
+    if (sculptureRes && terrainRes && sim.bodies.length > 0) {
+      let allMounted = true;
+      for (let i = 0; i < sim.bodies.length; i += 1) {
+        if (!bodyGroupRefs.current[i]) {
+          allMounted = false;
+          break;
+        }
+      }
+      allBodiesMountedRef.current = allMounted;
+      if (allMounted) {
+        onLoadProgressRef.current?.('scene-mounted', 90);
+      }
+    } else {
+      allBodiesMountedRef.current = false;
     }
   }, [terrainRes, sculptureRes, sim]);
 
@@ -1211,6 +1265,34 @@ const IglooSceneContent = memo(function IglooSceneContent({
       mat.coreHaloOuter.opacity = (0.2 + ex * 0.1) * haloDim;
       mat.coreHaloInner.opacity = (0.22 + ex * 0.12) * haloDim;
     }
+
+    // 10. WebGL 首帧真就绪门控：确认资源、全部物理体、IBL 环境光就绪并至少完成首个完整帧提交后再放行
+    if (!sceneReadyNotifiedRef.current && sculptureRes && terrainRes) {
+      let allBodiesMounted = allBodiesMountedRef.current;
+      if (!allBodiesMounted) {
+        allBodiesMounted = n > 0;
+        for (let i = 0; i < n; i += 1) {
+          if (!bodyGroupRefs.current[i]) {
+            allBodiesMounted = false;
+            break;
+          }
+        }
+        allBodiesMountedRef.current = allBodiesMounted;
+      }
+
+      if (allBodiesMounted) {
+        const envReady = state.scene.environment !== null || envWaitFramesRef.current >= 6;
+        if (!envReady) {
+          envWaitFramesRef.current += 1;
+        } else {
+          renderedFramesRef.current += 1;
+          if (renderedFramesRef.current >= 2) {
+            sceneReadyNotifiedRef.current = true;
+            onSceneReadyRef.current?.('webgl');
+          }
+        }
+      }
+    }
   });
 
   return (
@@ -1375,13 +1457,55 @@ const IglooWorldCanvas = memo(function IglooWorldCanvas({
   inspectorOpen,
   onToggleExplode,
   burstNonce,
-  tier: tierProp,
+  tier: propTier,
+  onLoadProgress,
+  onSceneReady,
 }: IglooWorldCanvasProps) {
   const detectedTier = useDeviceTier();
-  const tier = tierProp ?? detectedTier;
+  const tier = propTier ?? detectedTier;
   const [webglFailed, setWebglFailed] = useState(false);
   const [contextLost, setContextLost] = useState(false);
   const [contextEpoch, setContextEpoch] = useState(0);
+
+  const onLoadProgressRef = useRef(onLoadProgress);
+  onLoadProgressRef.current = onLoadProgress;
+  const onSceneReadyRef = useRef(onSceneReady);
+  onSceneReadyRef.current = onSceneReady;
+  const sceneReadyFiredRef = useRef(false);
+  const maxProgressRef = useRef(0);
+
+  const reportProgress = useCallback((stage: IglooLoadStage, progress: number) => {
+    if (sceneReadyFiredRef.current) return;
+    if (progress >= maxProgressRef.current) {
+      maxProgressRef.current = progress;
+      onLoadProgressRef.current?.(stage, progress);
+    }
+  }, []);
+
+  const reportReady = useCallback((reason: IglooReadyReason) => {
+    if (sceneReadyFiredRef.current) return;
+    sceneReadyFiredRef.current = true;
+    maxProgressRef.current = 100;
+    onLoadProgressRef.current?.(reason === 'webgl' ? 'first-frame' : 'fallback', 100);
+    onSceneReadyRef.current?.(reason);
+  }, []);
+
+  // 3D 画布模块挂载即上报 bundle-loaded 里程碑
+  useEffect(() => {
+    reportProgress('bundle-loaded', 45);
+  }, [reportProgress]);
+
+  const handleCreated = useCallback(
+    (state: { gl: THREE.WebGLRenderer }) => {
+      handleCanvasCreated(state);
+      reportProgress('canvas-ready', 58);
+    },
+    [reportProgress],
+  );
+
+  const handleFallbackReady = useCallback(() => {
+    reportReady('fallback');
+  }, [reportReady]);
 
   const handleWebglFail = useCallback(() => {
     setWebglFailed(true);
@@ -1408,6 +1532,7 @@ const IglooWorldCanvas = memo(function IglooWorldCanvas({
         scrollProgressRef={scrollProgressRef}
         exploded={exploded}
         inspectorOpen={inspectorOpen}
+        onReady={handleFallbackReady}
       />
     );
   }
@@ -1424,7 +1549,7 @@ const IglooWorldCanvas = memo(function IglooWorldCanvas({
             dpr={dpr}
             camera={CANVAS_CAMERA}
             gl={glConfig}
-            onCreated={handleCanvasCreated}
+            onCreated={handleCreated}
           >
             <RuntimeGuards
               contextLost={contextLost}
@@ -1439,6 +1564,8 @@ const IglooWorldCanvas = memo(function IglooWorldCanvas({
               inspectorOpen={inspectorOpen}
               onToggleExplode={onToggleExplode}
               burstNonce={burstNonce}
+              onLoadProgress={reportProgress}
+              onSceneReady={reportReady}
             />
           </Canvas>
         </CanvasErrorBoundary>
@@ -1450,6 +1577,7 @@ const IglooWorldCanvas = memo(function IglooWorldCanvas({
           scrollProgressRef={scrollProgressRef}
           exploded={exploded}
           inspectorOpen={inspectorOpen}
+          onReady={handleFallbackReady}
         />
       )}
     </>

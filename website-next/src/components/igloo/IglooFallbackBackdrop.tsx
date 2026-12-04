@@ -1,12 +1,12 @@
 'use client';
 
-import { type CSSProperties, type RefObject, useEffect, useRef } from 'react';
+import { memo, type CSSProperties, type RefObject, useEffect, useRef } from 'react';
 
 export type IglooFallbackBackdropProps = {
   scrollProgressRef: RefObject<number>;
   exploded: boolean;
   inspectorOpen: boolean;
-  /** 可选就绪回调（供首屏开场加载层在零 WebGL 降级模式下即时收尾） */
+  /** 降级背景完成首帧绘制后触发一次，用于通知首屏加载层放行 */
   onReady?: () => void;
 };
 
@@ -20,10 +20,10 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * 零 Three.js / 零 WebGL 依赖的 Igloo × Lusion 冰川降级背景层：
- * 用于低配设备、省流量模式、prefers-reduced-motion 减动效、无 WebGL2 或 WebGL 上下文丢失场景。
+ * 零 Three.js 依赖的 Igloo × Lusion 冰川静态降级背景层。
+ * 用于低配设备、saveData、prefers-reduced-motion、WebGL 不可用/上下文丢失或 3D chunk 加载失败场景。
  */
-export default function IglooFallbackBackdrop({
+const IglooFallbackBackdrop = memo(function IglooFallbackBackdrop({
   scrollProgressRef,
   exploded,
   inspectorOpen,
@@ -32,12 +32,39 @@ export default function IglooFallbackBackdrop({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const readyNotifiedRef = useRef(false);
 
+  // 首帧完成绘制后通过双 rAF + 短兜底定时器幂等触发一次 onReady（兼容 Strict Mode 与后台标签页）
   useEffect(() => {
-    const rafId = window.requestAnimationFrame(() => {
+    if (readyNotifiedRef.current) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    let fallbackTimer = 0;
+
+    const fireReady = () => {
+      if (readyNotifiedRef.current) return;
+      readyNotifiedRef.current = true;
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
       onReadyRef.current?.();
+    };
+
+    fallbackTimer = window.setTimeout(fireReady, 120);
+    raf1 = window.requestAnimationFrame(() => {
+      raf1 = 0;
+      raf2 = window.requestAnimationFrame(() => {
+        raf2 = 0;
+        fireReady();
+      });
     });
-    return () => window.cancelAnimationFrame(rafId);
+
+    return () => {
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -86,7 +113,7 @@ export default function IglooFallbackBackdrop({
         } as CSSProperties
       }
     >
-      {/* Glacial overcast daylight base */}
+      {/* 冰川漫射天光底色 */}
       <div
         className="absolute inset-0"
         style={{
@@ -95,7 +122,7 @@ export default function IglooFallbackBackdrop({
         }}
       />
 
-      {/* Dark slate-charcoal volumetric void crossfade */}
+      {/* 深色体积虚空过渡层 */}
       <div
         className="absolute inset-0 transition-opacity duration-500"
         style={{
@@ -105,10 +132,10 @@ export default function IglooFallbackBackdrop({
         }}
       />
 
-      {/* Subtle architectural dot grid */}
+      {/* 建筑点阵网格 */}
       <div className="igloo-dot-grid absolute inset-0 opacity-25" />
 
-      {/* Misty crystalline glacial mountain ridge SVG silhouette */}
+      {/* 雾化冰川雪山山脊剪影 */}
       <svg
         viewBox="0 0 1440 520"
         preserveAspectRatio="none"
@@ -136,14 +163,14 @@ export default function IglooFallbackBackdrop({
         />
       </svg>
 
-      {/* Lusion × Igloo Cobalt / Glacier-White / Obsidian Crosses & Crystal Shards Wreath */}
+      {/* Lusion × Igloo 钴蓝 / 冰川白 / 黑曜石空心十字与切面冰晶环阵 */}
       <div
         className="absolute inset-0 flex items-center justify-center transition-opacity duration-500"
         style={{
           opacity: 'calc(1 - var(--void-t) * 0.68)',
         }}
       >
-        {/* Soft luminous white backlit core halo behind centered Hero phone */}
+        {/* 中央实机背后的柔和冰川背光晕 */}
         <div
           className="absolute h-[540px] w-[540px] rounded-full transition-transform duration-500 sm:h-[680px] sm:w-[680px]"
           style={{
@@ -189,8 +216,7 @@ export default function IglooFallbackBackdrop({
             </linearGradient>
           </defs>
 
-          {/* Left Flank Sculptural Cluster */}
-          {/* Outer Left Obsidian Cross */}
+          {/* 左侧雕塑簇 */}
           <g transform="translate(152 420) rotate(-22) scale(0.84)">
             <rect x="-112" y="-36" width="224" height="72" rx="36" fill="url(#igloo-fb-obsidian)" />
             <rect x="-36" y="-112" width="72" height="224" rx="36" fill="url(#igloo-fb-obsidian)" />
@@ -198,7 +224,6 @@ export default function IglooFallbackBackdrop({
             <circle cx="0" cy="0" r="16" fill="#040509" />
           </g>
 
-          {/* Hero Left Cobalt Cross */}
           <g transform="translate(298 282) rotate(18) scale(0.92)">
             <rect x="-118" y="-38" width="236" height="76" rx="38" fill="url(#igloo-fb-cobalt)" />
             <rect x="-38" y="-118" width="76" height="236" rx="38" fill="url(#igloo-fb-cobalt)" />
@@ -206,7 +231,6 @@ export default function IglooFallbackBackdrop({
             <circle cx="0" cy="0" r="17" fill="#040509" />
           </g>
 
-          {/* Lower Left Glacier-White Cross */}
           <g transform="translate(332 544) rotate(-14) scale(0.86)">
             <rect x="-112" y="-36" width="224" height="72" rx="36" fill="url(#igloo-fb-white)" />
             <rect x="-36" y="-112" width="72" height="224" rx="36" fill="url(#igloo-fb-white)" />
@@ -214,7 +238,6 @@ export default function IglooFallbackBackdrop({
             <circle cx="0" cy="0" r="16" fill="#040509" />
           </g>
 
-          {/* Top-Left Faceted Glacier-White Crystal Shard */}
           <g transform="translate(226 144) rotate(-18)">
             <polygon
               points="0,-54 28,-12 22,26 0,56 -26,18 -20,-18"
@@ -231,8 +254,7 @@ export default function IglooFallbackBackdrop({
             />
           </g>
 
-          {/* Right Flank Sculptural Cluster */}
-          {/* Outer Right Obsidian Cross */}
+          {/* 右侧雕塑簇 */}
           <g transform="translate(1126 368) rotate(24) scale(0.84)">
             <rect x="-112" y="-36" width="224" height="72" rx="36" fill="url(#igloo-fb-obsidian)" />
             <rect x="-36" y="-112" width="72" height="224" rx="36" fill="url(#igloo-fb-obsidian)" />
@@ -240,7 +262,6 @@ export default function IglooFallbackBackdrop({
             <circle cx="0" cy="0" r="16" fill="#040509" />
           </g>
 
-          {/* Hero Right Cobalt Cross */}
           <g transform="translate(978 486) rotate(-20) scale(0.92)">
             <rect x="-118" y="-38" width="236" height="76" rx="38" fill="url(#igloo-fb-cobalt)" />
             <rect x="-38" y="-118" width="76" height="236" rx="38" fill="url(#igloo-fb-cobalt)" />
@@ -248,7 +269,6 @@ export default function IglooFallbackBackdrop({
             <circle cx="0" cy="0" r="17" fill="#040509" />
           </g>
 
-          {/* Upper Right Glacier-White Cross */}
           <g transform="translate(952 246) rotate(16) scale(0.86)">
             <rect x="-112" y="-36" width="224" height="72" rx="36" fill="url(#igloo-fb-white)" />
             <rect x="-36" y="-112" width="72" height="224" rx="36" fill="url(#igloo-fb-white)" />
@@ -256,7 +276,6 @@ export default function IglooFallbackBackdrop({
             <circle cx="0" cy="0" r="16" fill="#040509" />
           </g>
 
-          {/* Lower-Right Faceted Cobalt Crystal Shard */}
           <g transform="translate(1062 652) rotate(18)">
             <polygon
               points="0,-52 32,-4 0,52 -30,4"
@@ -268,7 +287,7 @@ export default function IglooFallbackBackdrop({
             <line x1="-30" y1="4" x2="32" y2="-4" stroke="#ffffff" strokeOpacity="0.46" strokeWidth="0.9" />
           </g>
 
-          {/* Deep Upper Crown & Lower Cradle Silhouettes (Softly Recessed) */}
+          {/* 远景上下拱冠雕塑剪影 */}
           <g transform="translate(508 112) rotate(26) scale(0.68)" opacity="0.78">
             <rect x="-104" y="-34" width="208" height="68" rx="34" fill="url(#igloo-fb-white)" />
             <rect x="-34" y="-104" width="68" height="208" rx="34" fill="url(#igloo-fb-white)" />
@@ -297,4 +316,7 @@ export default function IglooFallbackBackdrop({
       </div>
     </div>
   );
-}
+});
+
+export { IglooFallbackBackdrop };
+export default IglooFallbackBackdrop;
