@@ -22,6 +22,13 @@ export interface AppCenterEntry {
   updatedAt: number
 }
 
+/** 推荐应用统一模型（兼容首屏内置应用与远端审核上架应用） */
+export interface RecommendedAppEntry extends AppCenterEntry {
+  isBuiltin?: boolean
+  builtinTargetView?: string
+  iconKey?: string
+}
+
 export type AppCenterCatalogStatus = 'remote' | 'empty' | 'error'
 
 export interface AppCenterCatalogResult {

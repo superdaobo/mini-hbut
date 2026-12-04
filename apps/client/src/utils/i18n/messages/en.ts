@@ -4717,4 +4717,10 @@ export const messages: Record<string, string> = {
     'appCenter.entry.title': 'App Center',
     'appCenter.entry.subtitle': 'Reviewed campus apps with isolated windows and unified SSO login',
     'appCenter.entry.badge': 'Casdoor',
+
+    // #1407: Home Recommended Apps section & built-in HBUT Arcade split
+    'home.recommendedApps.title': 'Recommended Apps',
+    'home.recommendedApps.more': 'More',
+    'home.recommendedApps.moreAria': 'View all recommended apps',
+    'home.recommendedApps.playgroundDesc': '11 casual campus mini-games with points tasks, campus leaderboards, and drift bottles',
 }

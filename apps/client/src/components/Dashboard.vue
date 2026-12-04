@@ -22,13 +22,22 @@ import {
 import { buildHomeSearchSections, buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
 import { getForecastTemperatureBounds, getTemperatureColor, getTemperatureRangeStyle, getWeatherIconTone } from '../utils/weather_visuals'
 import { isTestAccountSession } from '../utils/test_account.js'
-import { filterAllowedModules, isModuleAllowed } from '../config/app_store_policy'
+import { filterAllowedModules, isModuleAllowed, isViewAllowed } from '../config/app_store_policy'
 import { homeModuleAccessSession, homeModuleDisplaySession } from '../utils/home_module_sessions'
 import { filterModulesForRole, isTeacherRole, isViewAllowedForRole } from '../config/role_capabilities'
 // 首页模块/分类/快捷入口元数据（#1021 从本文件抽出，抽取为零行为变化）
 import { BASE_MODULES, QUICK_ENTRY_META, buildModuleCategories } from '../config/dashboard_modules'
 import { useTeacherHome } from '../features/teacher/composables/useTeacherHome'
 import TeacherTodayCard from '../features/teacher/components/TeacherTodayCard.vue'
+import HomeRecommendedApps from '../features/appCenter/components/HomeRecommendedApps.vue'
+import { launchRecommendedApp, useAppCenterCatalog } from '../features/appCenter/useAppCenterCatalog'
+import {
+  buildHomeSearchSuggestionItems,
+  buildHourlyForecastEntries,
+  resolveHomeSearchIconClass,
+  resolveHomeSearchItemIcon,
+  resolveWeatherModalTheme
+} from '../features/home/dashboardSearchHelpers.js'
 import { decideHomeNavigate } from '../utils/moduleAccess'
 import { useAuthStore } from '../stores'
 import { useViewportBreakpoint } from '../composables/useViewportBreakpoint'
@@ -899,94 +908,14 @@ const weatherIconColor = computed(() => getWeatherIconTone(weatherData.value.con
 
 const getWeatherIconColor = (condition) => getWeatherIconTone(condition).color
 
-// 天气卡片动态样式（严格按照 Stitch 设计规范）
-const weatherGradientClass = computed(() => {
-  const c = weatherData.value.condition
-  if (c === '晴') return 'bg-gradient-to-br from-orange-50 to-amber-100'
-  if (c === '多云') return 'bg-gradient-to-br from-blue-50 to-indigo-50'
-  if (c === '阴') return 'bg-gradient-to-br from-slate-100 to-slate-200'
-  if (c === '小雨' || c === '中雨') return 'bg-gradient-to-br from-cyan-50 to-blue-100'
-  if (c === '大雨' || c === '雷阵雨') return 'bg-gradient-to-br from-gray-200 to-zinc-300'
-  if (c === '雪') return 'bg-gradient-to-br from-sky-50 to-indigo-100'
-  if (c === '雾') return 'bg-gradient-to-br from-stone-100 to-stone-200'
-  return 'bg-gradient-to-br from-blue-50 to-indigo-50'
-})
-
-const weatherCardClass = computed(() => 'bg-white')
-
-const weatherTextClass = computed(() => {
-  const c = weatherData.value.condition
-  if (c === '晴') return 'text-amber-900'
-  if (c === '多云') return 'text-indigo-900'
-  if (c === '阴') return 'text-slate-800'
-  if (c === '小雨' || c === '中雨') return 'text-blue-900'
-  if (c === '大雨' || c === '雷阵雨') return 'text-zinc-900'
-  if (c === '雪') return 'text-indigo-900'
-  if (c === '雾') return 'text-stone-800'
-  return 'text-indigo-900'
-})
-
-const weatherGlowClass = computed(() => {
-  const c = weatherData.value.condition
-  if (c === '晴') return 'bg-amber-300/20'
-  if (c === '多云') return 'bg-blue-300/20'
-  if (c === '阴') return 'bg-slate-400/20'
-  if (c === '小雨' || c === '中雨') return 'bg-blue-400/20'
-  if (c === '大雨' || c === '雷阵雨') return 'bg-zinc-500/20'
-  if (c === '雪') return 'bg-indigo-300/20'
-  if (c === '雾') return 'bg-stone-400/20'
-  return 'bg-blue-300/20'
-})
-
-// 温度显示颜色（Stitch 规范中各天气的强调色）
-const weatherTempClass = computed(() => {
-  const c = weatherData.value.condition
-  if (c === '晴') return 'text-amber-600'
-  if (c === '多云') return 'text-indigo-600'
-  if (c === '阴') return 'text-slate-600'
-  if (c === '小雨' || c === '中雨') return 'text-blue-600'
-  if (c === '大雨' || c === '雷阵雨') return 'text-zinc-700'
-  if (c === '雪') return 'text-indigo-600'
-  if (c === '雾') return 'text-stone-600'
-  return 'text-indigo-600'
-})
-
-// 信息胶囊文字颜色
-const weatherPillTextClass = computed(() => {
-  const c = weatherData.value.condition
-  if (c === '晴') return 'text-amber-800'
-  if (c === '多云') return 'text-indigo-800'
-  if (c === '阴') return 'text-slate-700'
-  if (c === '小雨' || c === '中雨') return 'text-blue-800'
-  if (c === '大雨' || c === '雷阵雨') return 'text-zinc-800'
-  if (c === '雪') return 'text-indigo-800'
-  if (c === '雾') return 'text-stone-700'
-  return 'text-indigo-800'
-})
-
-// 逐时预报（从 wttr.in hourly 数据生成，或 mock）
-const hourlyForecast = computed(() => {
-  if (weatherData.value.hourly && weatherData.value.hourly.length > 0) {
-    return weatherData.value.hourly
-  }
-  // 生成 mock 逐时数据（基于当前温度上下浮动）
-  const now = new Date()
-  const baseTemp = Number(weatherData.value.temp) || 25
-  const result = []
-  for (let i = 0; i < 24; i++) {
-    const h = new Date(now.getTime() + i * 3600000)
-    const hour = h.getHours()
-    // 模拟日间温度变化曲线（14点最高，5点最低）
-    const tempOffset = Math.round(Math.sin((hour - 14) * Math.PI / 12) * 5)
-    result.push({
-      time: i === 0 ? t('home.weather.now') : `${String(hour).padStart(2, '0')}:00`,
-      temp: baseTemp + tempOffset,
-      condition: weatherData.value.condition,
-      icon: weatherData.value.icon
-    })
-  }
-  return result
-})
+// 天气卡片动态样式与逐时预报（纯映射规则收口于 dashboardSearchHelpers.js）
+const weatherModalTheme = computed(() => resolveWeatherModalTheme(weatherData.value.condition))
+const weatherGradientClass = computed(() => weatherModalTheme.value.gradient)
+const weatherTextClass = computed(() => weatherModalTheme.value.text)
+const weatherGlowClass = computed(() => weatherModalTheme.value.glow)
+const weatherTempClass = computed(() => weatherModalTheme.value.temp)
+const weatherPillTextClass = computed(() => weatherModalTheme.value.pillText)
+const hourlyForecast = computed(() => buildHourlyForecastEntries(weatherData.value, t('home.weather.now')))
 
 const WEATHER_CACHE_KEY = 'dashboard:weather'
 const WEATHER_CACHE_TTL = 5 * 60 * 1000
@@ -1156,6 +1085,35 @@ const handleQuickEntryClick = (id) => {
   persistHomeFeatureTab()
   if (id === 'schedule') { emit('navigate', 'schedule'); return }
   navigateFromHome(id)
+}
+
+// === 推荐应用（#1407：SWR 缓存 + 定时/切前台动态刷新 + 湖工游乐场首屏拆分） ===
+const { visibleApps: visibleRecommendedApps } = useAppCenterCatalog({
+  role: currentRole,
+  session: homeModuleDisplaySessionOpts,
+  t
+})
+const canOpenAppCenter = computed(
+  () => isViewAllowed('app_center', homeModuleDisplaySessionOpts()) && isViewAllowedForRole('app_center', currentRole.value)
+)
+const openAppCenterFromHome = () => {
+  if (!isViewAllowed('app_center', appStoreSessionOpts()) || !isViewAllowedForRole('app_center', currentRole.value)) {
+    showToast(t('home.common.featureUnavailable'))
+    return
+  }
+  persistHomeFeatureTab()
+  emit('navigate', 'app_center')
+}
+const handleRecommendedAppSelect = (entry) => {
+  if (!entry) return
+  persistHomeFeatureTab()
+  if (entry.isBuiltin && entry.builtinTargetView) {
+    if (!isViewAllowed(entry.builtinTargetView, appStoreSessionOpts()) || !isModuleAllowed(entry.builtinTargetView, appStoreSessionOpts())) {
+      showToast(props.isLoggedIn && !authStore.sessionVerified && !isTestAccountSession() ? t('home.common.onlineVerificationRequired') : t('home.common.featureUnavailable'))
+      return
+    }
+  }
+  void launchRecommendedApp(entry, { navigate: (view) => emit('navigate', view), studentId: props.studentId, t })
 }
 
 // === 全部功能 Tab ===
@@ -1357,6 +1315,7 @@ const homeSearchSections = computed(() =>
   buildHomeSearchSections({
     query: homeSearchQuery.value,
     modules: modules.value,
+    recommendedApps: visibleRecommendedApps.value,
     courses: homeSearchCourses.value,
     notices: allNotices.value.map((notice) => ({
       ...notice,
@@ -1364,18 +1323,7 @@ const homeSearchSections = computed(() =>
     }))
   })
 )
-const homeSearchSuggestions = computed(() =>
-  quickEntryItems.value.map((item) => ({
-    type: 'service',
-    id: item.id,
-    title: item.name,
-    subtitle: item.id === 'schedule' ? t('home.search.subtitleSchedule') : t('home.search.subtitleService'),
-    target: item.id,
-    iconClass: item.icon,
-    colorClass: item.color,
-    iconColor: item.iconColor
-  }))
-)
+const homeSearchSuggestions = computed(() => buildHomeSearchSuggestionItems(quickEntryItems.value, t))
 
 const openHomeSearch = async () => {
   showHomeSearch.value = true
@@ -1394,25 +1342,20 @@ const clearHomeSearchQuery = async () => {
   homeSearchInputRef.value?.focus?.()
 }
 
-const getHomeSearchItemIcon = (item) => {
-  if (item?.type === 'course') return 'fa-calendar-day'
-  if (item?.type === 'notice') return 'fa-bullhorn'
-  const id = item?.target || item?.id
-  return item?.iconClass || featureIcons.value[id] || quickEntryMeta.value[id]?.icon || 'fa-cube'
-}
+const getHomeSearchItemIcon = (item) =>
+  resolveHomeSearchItemIcon(item, featureIcons.value, quickEntryMeta.value)
 
-const getHomeSearchIconClass = (item) => {
-  if (item?.type === 'course') return 'bg-blue-50 text-blue-500'
-  if (item?.type === 'notice') return 'bg-amber-50 text-amber-500'
-  const id = item?.target || item?.id
-  const meta = quickEntryMeta.value[id]
-  return [item?.colorClass || meta?.color || 'bg-gray-50', item?.iconColor || meta?.iconColor || 'text-gray-500']
-}
+const getHomeSearchIconClass = (item) =>
+  resolveHomeSearchIconClass(item, quickEntryMeta.value)
 
 const selectHomeSearchItem = (item) => {
   if (!item) return
   const target = item.target || item.id
   closeHomeSearch()
+  if (item.type === 'recommended_app') {
+    handleRecommendedAppSelect(item.raw)
+    return
+  }
   if (item.type === 'notice') {
     emit('open-notice', item.raw)
     return

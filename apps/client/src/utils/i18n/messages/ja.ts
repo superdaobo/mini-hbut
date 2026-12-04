@@ -4715,4 +4715,10 @@ export const messages: Record<string, string> = {
     'appCenter.entry.title': 'アプリセンター',
     'appCenter.entry.subtitle': '審査済みキャンパスアプリを独立ウィンドウで開き統合認証ログイン',
     'appCenter.entry.badge': 'Casdoor',
+
+    // #1407：ホーム「おすすめアプリ」セクションと HBUT アーケード分割
+    'home.recommendedApps.title': 'おすすめアプリ',
+    'home.recommendedApps.more': 'もっと見る',
+    'home.recommendedApps.moreAria': 'おすすめアプリをすべて見る',
+    'home.recommendedApps.playgroundDesc': '11種類のキャンパスミニゲーム、ポイントタスク、学内ランキング、ボトルメールを搭載',
 }
