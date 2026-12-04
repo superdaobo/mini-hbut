@@ -11,7 +11,7 @@ beforeEach(() => {
 })
 
 describe('学习通签到的 Tauri 命令参数', () => {
-  it('五种签到按命令绑定传递活动 ID 和各自的参数', async () => {
+  it('五种签到传递原生命令参数并兼容原有参数名', async () => {
     const checkin = useChaoxingCheckin()
     const activeId = 'test-activity'
 
@@ -22,13 +22,15 @@ describe('学习通签到的 Tauri 命令参数', () => {
     await checkin.submitGesture(activeId, 'test-pattern')
 
     expect(invoke.mock.calls).toEqual([
-      ['chaoxing_checkin_submit_common', { activeId }],
+      ['chaoxing_checkin_submit_common', { activeId, active_id: activeId }],
       ['chaoxing_checkin_submit_location', {
-        activeId, latitude: 0, longitude: 0, address: 'test-address'
+        activeId, active_id: activeId, latitude: 0, longitude: 0, address: 'test-address'
       }],
-      ['chaoxing_checkin_submit_photo', { activeId, objectId: 'test-object' }],
-      ['chaoxing_checkin_submit_qrcode', { activeId, enc: 'test-code' }],
-      ['chaoxing_checkin_submit_gesture', { activeId, pattern: 'test-pattern' }]
+      ['chaoxing_checkin_submit_photo', {
+        activeId, objectId: 'test-object', active_id: activeId, object_id: 'test-object'
+      }],
+      ['chaoxing_checkin_submit_qrcode', { activeId, active_id: activeId, enc: 'test-code' }],
+      ['chaoxing_checkin_submit_gesture', { activeId, active_id: activeId, pattern: 'test-pattern' }]
     ])
   })
 

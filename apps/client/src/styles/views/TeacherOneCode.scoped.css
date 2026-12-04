@@ -1,0 +1,154 @@
+/* TeacherOneCodeView — Academic Minimalist Blue（#1358）
+   复刻 TeacherWorkloadView / TeacherPortalView 的 Level 1 卡片、tabular-nums KPI 与暗色体系。 */
+
+.tch-onecode {
+  font-family: 'SF Pro Text', system-ui, -apple-system, 'Inter', sans-serif;
+}
+
+/* ── 卡片：Level 1 白卡 + 细描边 + 微投影 ──────────────────────────── */
+.tch-oc-card {
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  border-radius: 20px;
+  box-shadow: 0 8px 24px -4px rgba(37, 99, 235, 0.04), 0 2px 6px -1px rgba(15, 23, 42, 0.02);
+}
+
+/* ── KPI 与排版 ────────────────────────────────────────────────────── */
+.tch-oc-kpi {
+  font-size: 44px;
+  line-height: 48px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.tch-oc-num {
+  font-variant-numeric: tabular-nums;
+}
+.tch-label-caption {
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
+}
+.tch-label-micro {
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 600;
+}
+
+/* ── 钱包分项与补助提示 ────────────────────────────────────────────── */
+.tch-oc-wallet-row {
+  background: rgba(248, 250, 252, 0.9);
+  border: 1px solid rgba(226, 232, 240, 0.7);
+  border-radius: 14px;
+}
+.tch-oc-wallet-subsidy {
+  background: rgba(37, 99, 235, 0.06);
+  border-color: rgba(37, 99, 235, 0.22);
+}
+.tch-oc-subsidy-hint {
+  background: rgba(37, 99, 235, 0.06);
+  border: 1px solid rgba(37, 99, 235, 0.16);
+  border-radius: 12px;
+}
+
+/* ── 分段标签栏 & 筛选胶囊 ─────────────────────────────────────────── */
+.tch-oc-tabs {
+  background: rgba(241, 245, 249, 0.9);
+  border-radius: 16px;
+  padding: 4px;
+}
+.tch-oc-tab {
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+.tch-oc-tab-active {
+  background: #ffffff;
+  color: #2563eb;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+.tch-oc-chip {
+  border-radius: 9999px;
+  border: 1px solid rgba(203, 213, 225, 0.8);
+  background: rgba(248, 250, 252, 0.9);
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.tch-oc-chip-active {
+  background: rgba(37, 99, 235, 0.1);
+  border-color: rgba(37, 99, 235, 0.45);
+  color: #2563eb;
+}
+.tch-oc-badge-unread {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* ── 日期输入框 / 说明便签 ─────────────────────────────────────────── */
+.tch-oc-date-input {
+  border: 1px solid rgba(203, 213, 225, 0.9);
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.tch-oc-note {
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+  border-radius: 14px;
+}
+
+/* ── 暗色局部规则 ─────────────────────────────────────────────────── */
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-card {
+  background: #111827;
+  border-color: rgba(148, 163, 184, 0.14);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-wallet-row {
+  background: rgba(30, 41, 59, 0.65);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-wallet-subsidy {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(96, 165, 250, 0.32);
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-subsidy-hint {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(96, 165, 250, 0.25);
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-tabs {
+  background: rgba(30, 41, 59, 0.85);
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-tab-active {
+  background: #1f2937;
+  color: #93c5fd;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-chip {
+  background: rgba(30, 41, 59, 0.7);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-chip-active {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-date-input {
+  background: #1f2937;
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #f8fafc;
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-onecode .tch-oc-note {
+  border-color: rgba(148, 163, 184, 0.25);
+}

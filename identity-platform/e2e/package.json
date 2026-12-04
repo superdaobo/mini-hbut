@@ -11,7 +11,7 @@
     "demo-client": "node demo-client/index.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.49.1"
+    "@playwright/test": "1.65.2"
   },
   "dependencies": {
     "openid-client": "^6.8.5"

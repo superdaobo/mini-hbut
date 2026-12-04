@@ -803,6 +803,9 @@ pub fn run() {
             transport::tauri::teacher::teacher_chaoxing_analytics_fetch,
             transport::tauri::teacher::teacher_chaoxing_scores_fetch,
             transport::tauri::teacher::teacher_chaoxing_monitor_fetch,
+            // #1358：教师端一码通（钱包聚合余额 / 无实体卡过滤 / 本人流水 / 通知 / 仅网费）
+            transport::tauri::teacher::teacher_one_code_overview_fetch,
+            transport::tauri::teacher::teacher_one_code_trades_fetch,
             // #1052：图书馆预约（超星 reserve）基础链路——应用目录 + 真实入口/凭证解析
             transport::tauri::library_reserve::library_reserve_list_apps,
             transport::tauri::library_reserve::library_reserve_resolve_entry,

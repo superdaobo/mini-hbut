@@ -400,6 +400,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
                     kcbh: data.kcbh || null,
                     kcmc: data.kcmc || null,
                     page: data.page ? Number.parseInt(String(data.page), 10) : 1,
+                    pageSize: data.page_size ? Number.parseInt(String(data.page_size), 10) : 50,
                     page_size: data.page_size ? Number.parseInt(String(data.page_size), 10) : 50,
                 });
                 console.log('[Axios Adapter] Training plan courses response:', JSON.stringify(courses));

@@ -224,6 +224,63 @@ pub fn is_teacher_portal_readonly_path(path: &str) -> bool {
     })
 }
 
+// ── #1358：教师端一码通 code.hbut.edu.cn（独立只读 POST JSON 白名单）─────────
+// 实测约束：
+//   1. 所有接口必须 POST JSON（绝不用 GET）；
+//   2. 严禁调用 bllt/*、merchant/*、iotdevice/*；
+//   3. 严禁调用实体卡挂失 / 冻结 / 解绑等写型端点。
+/// 一码通用户信息与钱包余额（含 `hasCard` / `hasVirCard` / `accTypes`）。
+pub const PATH_ONECODE_USER_INFO: &str = "/server/user/info";
+/// 一码通交易类型与钱包配置字典（`{ balance: true | false }`）。
+pub const PATH_ONECODE_TRADE_LIST_CONFIG: &str = "/server/user/tradeListConfig";
+/// 一码通本人消费流水（`tradeType` 1/2/3）。
+pub const PATH_ONECODE_TRADE_LIST: &str = "/server/user/tradeList";
+/// 一码通本人余额明细（`tradeType` 11/12/13）。
+pub const PATH_ONECODE_BALANCE_TRADE_LIST: &str = "/server/user/balanceTradeList";
+/// 一码通校园通知列表。
+pub const PATH_ONECODE_NOTICE_LIST: &str = "/server/home/noticeList";
+/// 一码通水电网费类型列表（教师仅开放已绑定的网费 `broadband`）。
+pub const PATH_ONECODE_UTILITIES_TYPE_LIST: &str = "/server/utilities/typeList";
+
+/// 教师端一码通允许的只读路径（独立白名单，前缀 `/server/`，仅限 POST JSON）。
+pub const TEACHER_ONECODE_READONLY_PATHS: &[&str] = &[
+    PATH_ONECODE_USER_INFO,
+    PATH_ONECODE_TRADE_LIST_CONFIG,
+    PATH_ONECODE_TRADE_LIST,
+    PATH_ONECODE_BALANCE_TRADE_LIST,
+    PATH_ONECODE_NOTICE_LIST,
+    PATH_ONECODE_UTILITIES_TYPE_LIST,
+];
+
+/// 教师端一码通严禁触碰的路径段与写/挂失词根（#1358 硬红线）。
+pub const TEACHER_ONECODE_FORBIDDEN_PATTERNS: &[&str] = &[
+    "bllt/",
+    "/bllt",
+    "merchant/",
+    "/merchant",
+    "iotdevice/",
+    "/iotdevice",
+    "loss",
+    "freeze",
+    "unbind",
+];
+
+/// 教师端一码通路径是否已登记且未命中禁区（运行期 fail-closed）。
+pub fn is_teacher_onecode_readonly_path(path: &str) -> bool {
+    let candidate = path.trim();
+    if candidate.is_empty() || !candidate.starts_with("/server/") {
+        return false;
+    }
+    let lowered = candidate.to_ascii_lowercase();
+    if TEACHER_ONECODE_FORBIDDEN_PATTERNS
+        .iter()
+        .any(|pattern| lowered.contains(pattern))
+    {
+        return false;
+    }
+    !path_has_write_verb(candidate) && TEACHER_ONECODE_READONLY_PATHS.contains(&candidate)
+}
+
 /// 教师教务只读路径 allowlist（唯一事实源）。
 pub const TEACHER_READONLY_PATHS: &[TeacherReadonlyPath] = &[
     TeacherReadonlyPath {

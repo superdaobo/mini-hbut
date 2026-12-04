@@ -45,12 +45,13 @@ export const isTeacherRole = (role) => String(role ?? '').trim().toLowerCase() =
  * @returns {boolean}
  */
 export const isModuleVisibleForRole = (moduleId, role) => {
-  if (!isTeacherRole(role)) return true
-  return TEACHER_VISIBLE_MODULE_IDS.has(String(moduleId ?? ''))
+  const id = String(moduleId ?? '').trim()
+  if (!isTeacherRole(role)) return !TEACHER_ONLY_VIEW_IDS.has(id)
+  return TEACHER_VISIBLE_MODULE_IDS.has(id)
 }
 
 /**
- * 按身份过滤模块列表（教师模式走白名单；学生模式原样返回）。
+ * 按身份过滤模块列表（教师模式走白名单；学生模式排除教师独占视图后原样返回）。
  *
  * @template {{ id?: string }} T
  * @param {T[]} modules
@@ -59,7 +60,9 @@ export const isModuleVisibleForRole = (moduleId, role) => {
  */
 export const filterModulesForRole = (modules, role) => {
   if (!Array.isArray(modules)) return []
-  if (!isTeacherRole(role)) return modules
+  if (!isTeacherRole(role)) {
+    return modules.filter((module) => !TEACHER_ONLY_VIEW_IDS.has(String(module?.id ?? '').trim()))
+  }
   return modules.filter((module) => TEACHER_VISIBLE_MODULE_IDS.has(String(module?.id ?? '')))
 }
 
@@ -95,8 +98,13 @@ export const TEACHER_VIEW_IDS = new Set([
   'teacherchaoxinganalytics',
   'teacherportal',
   'teacherclassschedule',
-  'teacherroomschedule'
+  'teacherroomschedule',
+  // #1358：教师端一码通（仅教师可访问，拦截学生）
+  'teacheronecode'
 ])
+
+/** 明确拒绝非教师身份（学生 / 未知角色）访问的教师独占视图集合。 */
+export const TEACHER_ONLY_VIEW_IDS = new Set(['teacheronecode'])
 
 /**
  * 教师身份可访问的**共享视图**（同一份学生组件，不复制教师版）。
@@ -146,8 +154,8 @@ export const TEACHER_ALLOWED_VIEW_IDS = new Set([
  * @returns {boolean}
  */
 export const isViewAllowedForRole = (viewId, role) => {
-  if (!isTeacherRole(role)) return true
   const id = String(viewId ?? '').trim()
+  if (!isTeacherRole(role)) return !TEACHER_ONLY_VIEW_IDS.has(id)
   if (!id) return false
   return TEACHER_ALLOWED_VIEW_IDS.has(id)
 }

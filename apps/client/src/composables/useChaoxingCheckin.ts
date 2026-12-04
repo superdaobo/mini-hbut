@@ -60,7 +60,8 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_common', {
-        activeId
+        activeId,
+        active_id: activeId
       })
     } finally {
       inflightIds.value.delete(activeId)
@@ -78,6 +79,7 @@ export function useChaoxingCheckin() {
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_location', {
         activeId,
+        active_id: activeId,
         latitude: lat,
         longitude: lng,
         address: addr
@@ -109,7 +111,9 @@ export function useChaoxingCheckin() {
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_photo', {
         activeId,
-        objectId
+        objectId,
+        active_id: activeId,
+        object_id: objectId
       })
     } finally {
       inflightIds.value.delete(activeId)
@@ -125,6 +129,7 @@ export function useChaoxingCheckin() {
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_qrcode', {
         activeId,
+        active_id: activeId,
         enc
       })
     } finally {
@@ -141,6 +146,7 @@ export function useChaoxingCheckin() {
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_gesture', {
         activeId,
+        active_id: activeId,
         pattern
       })
     } finally {

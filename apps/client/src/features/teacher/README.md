@@ -21,7 +21,7 @@
 | `views/TeacherTeachingView.vue` | 我的教学（教学任务 / 教学班） | E5 #1025 |
 | `views/TeacherExamsView.vue` | 考试与监考 | E6 #1026 |
 | `views/TeacherNotificationView.vue` | 教师通知（只读） | E3 #1023 |
-| `views/TeacherWorkflowView.vue` | 只读工作流（本轮延期） | E7 #1027 |
+| `views/TeacherWorkflowView.vue` | 只读工作流（我的申请 / 待办 / 经办） | E7 #1027 / #1351 |
 | `composables/` | 各域组合函数（E1–E6 各自新增） | E1–E6 |
 | `__tests__/` | 脱敏 fixture 与契约测试 | 各 Agent |
 
@@ -41,13 +41,13 @@
 | `teacherteaching` | `views/TeacherTeachingView.vue` | E5 |
 | `teacherexams` | `views/TeacherExamsView.vue` | E6 |
 | `teachernotifications` | `views/TeacherNotificationView.vue` | E3 |
-| `teacherworkflow` | `views/TeacherWorkflowView.vue` | E7（延期） |
+| `teacherworkflow` | `views/TeacherWorkflowView.vue` | E7（#1027 / #1351 已开放） |
 
 注册点（E0 已一次改到位，**后续 Agent 不要动**）：
 
 - `src/app/viewRegistry.ts` → `VIEW_COMPONENTS` / `VIEW_PREFETCHERS`（`defineAsyncComponent` 懒加载）
 - `src/App.vue` → 视图 `v-if` 分支（通知 Tab 在教师身份下渲染 `TeacherNotificationView`）
-- `src/navigation/app_navigation.ts` → `HIERARCHICAL_PARENT_VIEW_MAP`（返回层级 = `me`）
+- `src/navigation/app_navigation.ts` → `HIERARCHICAL_PARENT_VIEW_MAP`（`teacherprofile` 返回 `me`，`teacherteaching` / `teacherexams` / `teachernotifications` / `teacherworkflow` 返回 `home`）
 
 ---
 
