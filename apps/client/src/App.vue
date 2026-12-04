@@ -332,15 +332,9 @@ const {
         @back="handleBackToMe"
       />
 
-      <SchoolWebsiteView
-        v-else-if="currentView === 'school_website' && isLoggedIn"
-        @back="handleBackToMe"
-      />
+      <SchoolWebsiteView v-else-if="currentView === 'school_website' && isLoggedIn" @back="handleBackToMe" />
 
-      <QuickLinksView
-        v-else-if="currentView === 'quick_links' && isLoggedIn"
-        @back="handleBackToMe"
-      />
+      <QuickLinksView v-else-if="currentView === 'quick_links' && isLoggedIn" @back="handleBackToMe" />
 
       <CampusNetworkView
         v-else-if="currentView === 'campus_network' && isLoggedIn"
@@ -397,7 +391,6 @@ const {
       <!-- 给分记录独立页（#1110）：复用 GradeDistributionView，不依赖成绩查询状态 -->
       <GradeDistributionPage v-else-if="currentView === 'grade_distribution'" @back="handleBackToDashboard" />
 
-      <!-- 电费查询 -->
       <!-- 电费查询 -->
       <ElectricityView 
         v-else-if="currentView === 'electricity'"
@@ -545,22 +538,13 @@ const {
       />
 
       <!-- 教学评教 -->
-      <TeachingEvalView
-        v-else-if="currentView === 'teaching_eval'"
-        @back="handleBackToDashboard"
-      />
+      <TeachingEvalView v-else-if="currentView === 'teaching_eval'" @back="handleBackToDashboard" />
 
       <!-- 教育网网费 -->
-      <BroadbandView
-        v-else-if="currentView === 'broadband'"
-        @back="handleBackToDashboard"
-      />
+      <BroadbandView v-else-if="currentView === 'broadband'" @back="handleBackToDashboard" />
 
       <!-- 运动场馆 -->
-      <SportsVenueView
-        v-else-if="currentView === 'sports_venue'"
-        @back="handleBackToDashboard"
-      />
+      <SportsVenueView v-else-if="currentView === 'sports_venue'" @back="handleBackToDashboard" />
 
       <component v-else-if="currentView === 'library_reserve'" :is="VIEW_COMPONENTS.library_reserve" :student-id="studentId" @back="handleBackToDashboard" @require-login="handleRequireLogin" @open-official="handleNavigate('chaoxing_reserve')" />
       <!-- A15：预约（内嵌超星官方预约页：座位 / 静音仓 / 研讨室） -->
@@ -585,7 +569,7 @@ const {
       <component v-else-if="currentView === 'teacherteaching'" :is="VIEW_COMPONENTS.teacherteaching" @back="handleBackToDashboard" />
       <component v-else-if="currentView === 'teacherexams'" :is="VIEW_COMPONENTS.teacherexams" @back="handleBackToDashboard" />
       <component v-else-if="currentView === 'teachernotifications'" :is="VIEW_COMPONENTS.teachernotifications" @back="handleBackToDashboard" />
-      <component v-else-if="currentView === 'teacherworkflow'" :is="VIEW_COMPONENTS.teacherworkflow" @back="handleBackToMe" />
+      <component v-else-if="currentView === 'teacherworkflow'" :is="VIEW_COMPONENTS.teacherworkflow" @back="handleBackToDashboard" />
   <!-- goal-21：教师端 11 个新视图 -->
   <component v-else-if="currentView === 'teacherattendance'" :is="VIEW_COMPONENTS.teacherattendance" @back="handleBackToDashboard" />
   <component v-else-if="currentView === 'teacherworkload'" :is="VIEW_COMPONENTS.teacherworkload" @back="handleBackToDashboard" />
@@ -598,6 +582,7 @@ const {
   <component v-else-if="currentView === 'teacherportal'" :is="VIEW_COMPONENTS.teacherportal" @back="handleBackToDashboard" />
   <component v-else-if="currentView === 'teacherclassschedule'" :is="VIEW_COMPONENTS.teacherclassschedule" @back="handleBackToDashboard" />
   <component v-else-if="currentView === 'teacherroomschedule'" :is="VIEW_COMPONENTS.teacherroomschedule" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teacheronecode'" :is="VIEW_COMPONENTS.teacheronecode" @back="handleBackToDashboard" />
       <!-- 其他模块占位 -->
       <div v-else class="coming-soon-page">
         <div class="coming-soon-content">

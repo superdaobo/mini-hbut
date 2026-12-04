@@ -155,6 +155,7 @@ const loadTeacherChaoxingAnalyticsView: Loader = () => import('../features/teach
 const loadTeacherPortalView: Loader = () => import('../features/teacher/views/TeacherPortalView.vue')
 const loadTeacherClassScheduleView: Loader = () => import('../features/teacher/views/TeacherClassScheduleView.vue')
 const loadTeacherRoomScheduleView: Loader = () => import('../features/teacher/views/TeacherRoomScheduleView.vue')
+const loadTeacherOneCodeView: Loader = () => import('../features/teacher/views/TeacherOneCodeView.vue')
 
 /** view key → 异步组件（AppViewHost 模板 v-if 分支使用） */
 export const VIEW_COMPONENTS: Record<string, Component> = {
@@ -226,7 +227,8 @@ export const VIEW_COMPONENTS: Record<string, Component> = {
   teacherchaoxinganalytics: createAsyncPage(loadTeacherChaoxingAnalyticsView),
   teacherportal: createAsyncPage(loadTeacherPortalView),
   teacherclassschedule: createAsyncPage(loadTeacherClassScheduleView),
-  teacherroomschedule: createAsyncPage(loadTeacherRoomScheduleView)
+  teacherroomschedule: createAsyncPage(loadTeacherRoomScheduleView),
+  teacheronecode: createAsyncPage(loadTeacherOneCodeView)
 }
 
 /** view key → loader（prefetch 使用） */
@@ -299,5 +301,6 @@ export const VIEW_PREFETCHERS: Record<string, Loader> = {
   teacherchaoxinganalytics: loadTeacherChaoxingAnalyticsView,
   teacherportal: loadTeacherPortalView,
   teacherclassschedule: loadTeacherClassScheduleView,
-  teacherroomschedule: loadTeacherRoomScheduleView
+  teacherroomschedule: loadTeacherRoomScheduleView,
+  teacheronecode: loadTeacherOneCodeView
 }
