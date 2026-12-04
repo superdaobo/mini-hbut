@@ -88,3 +88,25 @@ describe('MeView 开源说明富文本契约 (#862)', () => {
     }
   })
 })
+
+describe('MeView 应用中心瓷砖与门禁契约 (#1408)', () => {
+  it('将原「更多」瓷砖直接改为「应用中心」（app_center），并接入合规与角色门禁', () => {
+    const vue = source()
+
+    expect(vue).toContain("const handleOpenAppCenter = () => emit('navigate', 'app_center')")
+    expect(vue).toContain("isViewAllowed('app_center', policySession())")
+    expect(vue).toContain("isViewAllowedForRole('app_center', authStore.role)")
+    expect(vue).toContain('v-if="showAppCenter"')
+    expect(vue).toContain('@click="handleOpenAppCenter"')
+    expect(vue).toContain("t('me.grid.appCenter')")
+
+    // 旧「更多 -> more」入口已下线，不再误触自动进游乐场死循环
+    expect(vue).not.toContain('handleOpenMore')
+    expect(vue).not.toContain("t('me.grid.more')")
+
+    expect(zhMessages()).toContain("'me.grid.appCenter': '应用中心'")
+    expect(enMessages()).toContain("'me.grid.appCenter': 'App Center'")
+    expect(jaMessages()).toContain("'me.grid.appCenter': 'アプリセンター'")
+  })
+})
+

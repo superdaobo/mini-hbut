@@ -18,12 +18,14 @@ import {
 } from 'vue'
 
 import { isModuleAllowed, isViewAllowed } from '../../config/app_store_policy'
-import { isTeacherRole, isViewAllowedForRole } from '../../config/role_capabilities'
+import {
+  isAppCenterEntryAllowedForRole,
+  isViewAllowedForRole
+} from '../../config/role_capabilities'
 import { invokeNative, isTauriDesktopRuntime } from '../../platform/native'
 import { APP_LOCALE_CHANGED_EVENT, t as translate } from '../../utils/app_i18n'
 import { openExternal } from '../../utils/external_link'
 import { showToast } from '../../utils/toast'
-import { openSchoolLogin } from '../school_login/schoolLoginStore'
 import {
   canLaunchApp,
   loadAppCenterCatalog,
@@ -34,7 +36,6 @@ import {
   type AppCenterUrlOptions,
   type RecommendedAppEntry
 } from './appCatalog'
-import { subscribeAppCenterSchoolLogin } from './windowBridge'
 
 export type { RecommendedAppEntry } from './appCatalog'
 
@@ -103,6 +104,7 @@ export type RecommendedAppLaunchOutcome =
 export interface LaunchRecommendedAppDeps {
   navigate?: (view: string) => void
   studentId?: string
+  role?: string
   t?: (key: string) => string
   isDesktopTauri?: () => boolean
   openWindow?: (payload: {
@@ -110,6 +112,7 @@ export interface LaunchRecommendedAppDeps {
     title: string
     launchUrl: string
     allowedOrigins: string[]
+    studentId?: string
   }) => Promise<unknown>
   openExternalUrl?: (url: string) => Promise<boolean>
   notify?: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void
@@ -253,17 +256,17 @@ export const filterVisibleRecommendedApps = (params: {
   const tFn = params.t ?? translate
   const result: RecommendedAppEntry[] = []
 
-  // 1) 内置「湖工游乐场」门禁：App Store 合规策略（more view + module）与角色路由能力同时放行
+  // 1) 内置「湖工游乐场」门禁：App Store 合规策略（more view + module）与角色能力同时放行
+  const playground = buildBuiltinPlaygroundEntry(tFn)
   const moreAllowedByPolicy =
     session !== undefined
       ? isViewAllowed('more', session) && isModuleAllowed('more', session)
       : isViewAllowed('more') && isModuleAllowed('more')
-  const moreAllowedByRole = isViewAllowedForRole('more', role)
-  if (moreAllowedByPolicy && moreAllowedByRole) {
-    result.push(buildBuiltinPlaygroundEntry(tFn))
+  if (moreAllowedByPolicy && isAppCenterEntryAllowedForRole(playground, role)) {
+    result.push(playground)
   }
 
-  // 2) 远端已审核目录门禁：app_center 视图合规策略放行 + 教师模式过滤 Casdoor OIDC 应用
+  // 2) 远端已审核目录门禁：app_center 视图合规策略放行 + 单条目角色门禁（教师过滤 Casdoor OIDC 应用）
   const appCenterAllowedByPolicy =
     session !== undefined ? isViewAllowed('app_center', session) : isViewAllowed('app_center')
   const appCenterAllowedByRole = isViewAllowedForRole('app_center', role)
@@ -271,11 +274,10 @@ export const filterVisibleRecommendedApps = (params: {
     return result
   }
 
-  const teacherMode = isTeacherRole(role)
   const seenIds = new Set<string>(result.map((item) => item.appId))
   for (const app of params.remoteApps) {
     if (!app || seenIds.has(app.appId)) continue
-    if (teacherMode && isCasdoorCatalogApp(app)) continue
+    if (!isAppCenterEntryAllowedForRole(app, role)) continue
     seenIds.add(app.appId)
     result.push(app)
   }
@@ -302,9 +304,6 @@ let activeLoader: () => Promise<AppCenterCatalogResult> = () => loadAppCenterCat
 let activeStorageGetter: () => AppCenterCatalogStorageLike | null = resolveDefaultStorage
 let activeClock: () => number = () => Date.now()
 let activeUrlOptions: AppCenterUrlOptions | undefined
-
-let homeSchoolLoginUnlisten: (() => void) | null = null
-let latestHomeStudentId = ''
 
 const ensureHydratedFromCache = (): void => {
   if (cacheHydrated) return
@@ -439,15 +438,6 @@ const stopSharedRuntimeWatchers = (): void => {
 /** 单测专用：重置共享目录缓存状态、计时器与事件监听，保证用例间隔离确定性 */
 export const resetAppCenterCatalogForTest = (): void => {
   stopSharedRuntimeWatchers()
-  if (homeSchoolLoginUnlisten) {
-    try {
-      homeSchoolLoginUnlisten()
-    } catch {
-      // ignore
-    }
-    homeSchoolLoginUnlisten = null
-  }
-  latestHomeStudentId = ''
   activeSubscriberCount = 0
   cacheHydrated = false
   lastRefreshAttemptAtMs = 0
@@ -493,14 +483,15 @@ export const useAppCenterCatalog = (
     void sharedLocaleTick.value
     const role = String(readMaybeGetter(options.role) ?? '').trim()
     const session = readMaybeGetter(options.session)
+    const entry = buildBuiltinPlaygroundEntry(tFn)
     const allowedByPolicy =
       session !== undefined
         ? isViewAllowed('more', session) && isModuleAllowed('more', session)
         : isViewAllowed('more') && isModuleAllowed('more')
-    if (!allowedByPolicy || !isViewAllowedForRole('more', role)) {
+    if (!allowedByPolicy || !isAppCenterEntryAllowedForRole(entry, role)) {
       return null
     }
-    return buildBuiltinPlaygroundEntry(tFn)
+    return entry
   })
 
   const visibleApps = computed<RecommendedAppEntry[]>(() => {
@@ -552,33 +543,11 @@ export const useAppCenterCatalog = (
 const interpolateName = (template: string, name: string): string =>
   template.split('{name}').join(name)
 
-const ensureHomeSchoolLoginBridge = (studentId: string): void => {
-  latestHomeStudentId = String(studentId || '').trim()
-  if (homeSchoolLoginUnlisten) return
-  void subscribeAppCenterSchoolLogin(async ({ appId, requestId, code }) => {
-    try {
-      const { ensureSchoolLoginOverlayMounted } = await import('../school_login/overlayHost')
-      ensureSchoolLoginOverlayMounted()
-    } catch {
-      // 单测或非浏览器环境跳过 DOM 挂载
-    }
-    await openSchoolLogin(
-      { requestId, code },
-      {
-        source: 'app-center',
-        appId,
-        studentId: latestHomeStudentId
-      }
-    )
-  }).then((unlisten) => {
-    homeSchoolLoginUnlisten = unlisten
-  })
-}
-
 /**
- * 推荐应用默认启动处理器（#1407 直达启动；#1408 接入二级详情弹窗前作为首页与搜索的统一打开入口）：
+ * 推荐应用统一启动处理器（#1407 / #1408）：
+ * - 先经 `isAppCenterEntryAllowedForRole` 角色门禁防御校验；
  * - 内置应用（如湖工游乐场）：转发 `navigate(entry.builtinTargetView)`（如 `'more'`）；
- * - 远端已审核应用：二次校验 `canLaunchApp`，桌面 Tauri 打开独立隔离窗口，移动端/异常降级系统浏览器。
+ * - 远端已审核应用：二次校验 `canLaunchApp`，桌面 Tauri 打开独立隔离窗口（透传 `studentId`，登录事件由 `NotificationCoordinator` 全局监听），移动端/异常降级系统浏览器。
  */
 export const launchRecommendedApp = async (
   entry: RecommendedAppEntry | null | undefined,
@@ -586,19 +555,25 @@ export const launchRecommendedApp = async (
 ): Promise<RecommendedAppLaunchOutcome> => {
   if (!entry) return 'invalid'
 
+  const tFn = deps.t ?? translate
+  const notify = deps.notify ?? ((msg: string, type = 'info') => showToast(msg, type))
+
+  if (!isAppCenterEntryAllowedForRole(entry, deps.role)) {
+    notify(tFn('appCenter.toast.roleRestricted'), 'warning')
+    return 'invalid'
+  }
+
   if (entry.isBuiltin && entry.builtinTargetView) {
     deps.navigate?.(entry.builtinTargetView)
     return 'builtin'
   }
-
-  const tFn = deps.t ?? translate
-  const notify = deps.notify ?? ((msg: string, type = 'info') => showToast(msg, type))
 
   if (!canLaunchApp(entry)) {
     notify(tFn('appCenter.toast.invalidUrl'), 'error')
     return 'invalid'
   }
 
+  const trimmedStudentId = typeof deps.studentId === 'string' ? deps.studentId.trim() : ''
   const isDesktop = deps.isDesktopTauri ?? isTauriDesktopRuntime
   const openWindow =
     deps.openWindow ??
@@ -607,20 +582,19 @@ export const launchRecommendedApp = async (
         appId: payload.appId,
         title: payload.title,
         launchUrl: payload.launchUrl,
-        allowedOrigins: payload.allowedOrigins
+        allowedOrigins: payload.allowedOrigins,
+        ...(payload.studentId ? { studentId: payload.studentId } : {})
       }))
   const openExternalUrl = deps.openExternalUrl ?? openExternal
 
   if (isDesktop()) {
     try {
-      if (!deps.openWindow) {
-        ensureHomeSchoolLoginBridge(String(deps.studentId || ''))
-      }
       await openWindow({
         appId: entry.appId,
         title: entry.name,
         launchUrl: entry.launchUrl,
-        allowedOrigins: entry.allowedOrigins
+        allowedOrigins: entry.allowedOrigins,
+        ...(trimmedStudentId ? { studentId: trimmedStudentId } : {})
       })
       notify(interpolateName(tFn('appCenter.toast.openedWindow'), entry.name), 'success')
       return 'window'

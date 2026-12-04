@@ -1,70 +1,211 @@
 <!--
-  应用中心独立页面（Issue #1253）：
-  展示经管理员审核上架的校园应用目录，点击在独立隔离窗口打开，
-  并通过主 App 的「首次确认 / 可选记住此应用」弹窗完成 Casdoor OIDC 登录授权。
+  应用中心完整列表页（Issue #1253 / #1408 改版）：
+  - 接入共享动态目录 useAppCenterCatalog（内置「湖工游乐场」+ 远端已审核应用统一呈现，SWR 零闪烁）；
+  - 宽屏多列纯净网格（max-width: 960px，grid-cols-4 sm:grid-cols-5 md:grid-cols-6），
+    格内仅保留纯净「图标 + 名称」，去除按钮长条与认证徽章文字噪音；
+  - 顶部支持按应用名称/简介/域名实时搜索与手动刷新；
+  - 点击任意应用图标统一呼出二级详情弹窗 AppDetailModal。
 -->
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from 'vue'
-import { TPageHeader, TEmptyState } from '../../components/templates'
-import { useI18n } from '../../utils/app_i18n'
+import { computed, ref, type PropType } from 'vue'
+import { TEmptyState, TPageHeader } from '../../components/templates'
+import { isAppCenterEntryAllowedForRole } from '../../config/role_capabilities'
+import { useAuthStore } from '../../stores'
+import { useLocale } from '../../utils/app_i18n'
+import { showToast } from '../../utils/toast'
+import type { AppCenterCatalogStatus, RecommendedAppEntry } from './appCatalog'
+import { filterAppsBySearchQuery } from './appCenterController'
+import AppDetailModal from './components/AppDetailModal.vue'
 import {
-  createAppCenterController,
-  extractDisplayHost,
-  isCasdoorApp
-} from './appCenterController'
+  BUILTIN_PLAYGROUND_APP_ID,
+  useAppCenterCatalog,
+  type AppCenterSessionHint
+} from './useAppCenterCatalog'
 
 const props = defineProps({
-  studentId: { type: String, default: '' }
+  studentId: { type: String, default: '' },
+  role: { type: String as PropType<string | undefined>, default: undefined },
+  session: {
+    type: Object as PropType<AppCenterSessionHint | undefined>,
+    default: undefined
+  },
+  apps: {
+    type: Array as PropType<RecommendedAppEntry[] | undefined>,
+    default: undefined
+  },
+  catalogStatus: {
+    type: String as PropType<'idle' | 'loading' | AppCenterCatalogStatus | undefined>,
+    default: undefined
+  },
+  catalogLoading: {
+    type: Boolean as PropType<boolean | undefined>,
+    default: undefined
+  },
+  updatedAtMs: {
+    type: Number as PropType<number | undefined>,
+    default: undefined
+  }
 })
 
-const emit = defineEmits(['back'])
-const { t } = useI18n()
+const emit = defineEmits<{
+  (e: 'back'): void
+  (e: 'navigate', view: string): void
+}>()
 
-const controller = createAppCenterController({
-  getStudentId: () => String(props.studentId || '').trim(),
-  t
+const { t } = useLocale()
+
+const resolveActiveRole = (): string => {
+  if (typeof props.role === 'string' && props.role.trim()) {
+    return props.role.trim()
+  }
+  try {
+    const authStore = useAuthStore()
+    return authStore.isTeacher ? 'teacher' : 'student'
+  } catch {
+    return 'student'
+  }
+}
+
+const activeRole = computed<string>(() => resolveActiveRole())
+
+const sharedCatalog =
+  props.apps === undefined
+    ? useAppCenterCatalog({
+        role: activeRole,
+        session: () => props.session,
+        t
+      })
+    : null
+
+const searchQuery = ref('')
+const selectedApp = ref<RecommendedAppEntry | null>(null)
+const failedIconIds = ref<Set<string>>(new Set())
+const manualRefreshing = ref(false)
+
+const visibleCatalogApps = computed<RecommendedAppEntry[]>(() => {
+  const rawList = Array.isArray(props.apps)
+    ? props.apps
+    : sharedCatalog
+      ? sharedCatalog.visibleApps.value
+      : []
+  return rawList.filter((entry) => isAppCenterEntryAllowedForRole(entry, activeRole.value))
 })
 
-const {
-  loading,
-  status,
-  apps,
-  openingAppId,
-  isRemembered,
-  hasFailedIcon,
-  markIconFailed,
-  syncRemembered,
-  refreshCatalog,
-  launchApp,
-  revokeRemember
-} = controller
+const filteredApps = computed<RecommendedAppEntry[]>(() =>
+  filterAppsBySearchQuery(visibleCatalogApps.value, searchQuery.value)
+)
+
+const effectiveLoading = computed<boolean>(() => {
+  if (typeof props.catalogLoading === 'boolean') return props.catalogLoading
+  return Boolean(sharedCatalog?.loading.value) || manualRefreshing.value
+})
+
+const effectiveStatus = computed<'idle' | 'loading' | AppCenterCatalogStatus>(() => {
+  if (props.catalogStatus) return props.catalogStatus
+  return sharedCatalog ? sharedCatalog.status.value : 'remote'
+})
+
+const effectiveUpdatedAtMs = computed<number>(() => {
+  if (typeof props.updatedAtMs === 'number') return props.updatedAtMs
+  return sharedCatalog ? sharedCatalog.updatedAtMs.value : 0
+})
+
+const formattedSyncedAt = computed<string>(() => {
+  const ts = effectiveUpdatedAtMs.value
+  if (!Number.isFinite(ts) || ts <= 0) return ''
+  const d = new Date(ts)
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return t('appCenter.syncedAt').split('{time}').join(`${hh}:${mm}`)
+})
+
+const showInitialLoading = computed<boolean>(
+  () =>
+    visibleCatalogApps.value.length === 0 &&
+    (effectiveStatus.value === 'loading' ||
+      (effectiveLoading.value && effectiveStatus.value !== 'error'))
+)
+
+const showFullError = computed<boolean>(
+  () => visibleCatalogApps.value.length === 0 && effectiveStatus.value === 'error'
+)
+
+const showEmptyCatalog = computed<boolean>(
+  () =>
+    !showInitialLoading.value &&
+    !showFullError.value &&
+    visibleCatalogApps.value.length === 0
+)
+
+const showInlineRemoteError = computed<boolean>(
+  () => visibleCatalogApps.value.length > 0 && effectiveStatus.value === 'error'
+)
+
+const isBuiltinPlayground = (entry: RecommendedAppEntry): boolean =>
+  Boolean(entry.isBuiltin) || entry.appId === BUILTIN_PLAYGROUND_APP_ID
+
+const hasFailedIcon = (appId: string): boolean => failedIconIds.value.has(appId)
+
+const markIconFailed = (appId: string): void => {
+  if (!appId || failedIconIds.value.has(appId)) return
+  const next = new Set(failedIconIds.value)
+  next.add(appId)
+  failedIconIds.value = next
+}
 
 const appInitial = (name: string): string => {
   const trimmed = String(name || '').trim()
   return trimmed ? trimmed.slice(0, 1).toUpperCase() : 'A'
 }
 
+const openAppDetail = (entry: RecommendedAppEntry): void => {
+  if (!entry || !isAppCenterEntryAllowedForRole(entry, activeRole.value)) return
+  selectedApp.value = entry
+}
+
+const closeAppDetail = (): void => {
+  selectedApp.value = null
+}
+
+const clearSearch = (): void => {
+  searchQuery.value = ''
+}
+
+const handleDetailNavigate = (view: string): void => {
+  selectedApp.value = null
+  emit('navigate', view)
+}
+
+const triggerCatalogRefresh = async (showRefreshedToast: boolean): Promise<void> => {
+  if (!sharedCatalog || manualRefreshing.value) return
+  manualRefreshing.value = true
+  try {
+    const result = await sharedCatalog.refresh({ force: true })
+    if (showRefreshedToast && result && result.status !== 'error') {
+      showToast(t('appCenter.toast.refreshed'), 'success')
+    }
+  } finally {
+    manualRefreshing.value = false
+  }
+}
+
 const handleRefresh = (): void => {
-  void refreshCatalog(true)
+  void triggerCatalogRefresh(true)
 }
 
 const handleRetry = (): void => {
-  void refreshCatalog(false)
+  void triggerCatalogRefresh(false)
 }
 
-watch(
-  () => props.studentId,
-  () => {
-    syncRemembered()
-  }
-)
-
-onMounted(() => {
-  void controller.mount()
-})
-
-onBeforeUnmount(() => {
-  controller.unmount()
+defineExpose({
+  searchQuery,
+  selectedApp,
+  openAppDetail,
+  closeAppDetail,
+  clearSearch,
+  handleRefresh,
+  handleRetry,
+  markIconFailed
 })
 </script>
 
@@ -72,140 +213,164 @@ onBeforeUnmount(() => {
   <div class="app-center-view">
     <TPageHeader :title="t('appCenter.title')" icon="apps" show-back @back="emit('back')">
       <template #actions>
+        <span v-if="formattedSyncedAt" class="ac-synced-hint">
+          {{ formattedSyncedAt }}
+        </span>
         <button
           type="button"
           class="ac-refresh-btn"
+          data-action="refresh-catalog"
           :aria-label="t('appCenter.refreshAria')"
-          :disabled="loading"
+          :disabled="effectiveLoading"
           @click="handleRefresh"
         >
-          <span class="material-symbols-outlined" :class="{ spinning: loading }">refresh</span>
+          <span class="material-symbols-outlined" :class="{ spinning: effectiveLoading }">
+            refresh
+          </span>
         </button>
       </template>
     </TPageHeader>
 
     <div class="ac-container">
-      <!-- 顶部审核与隔离说明 -->
-      <section class="ac-intro-banner">
-        <span class="material-symbols-outlined ac-intro-icon" aria-hidden="true">verified_user</span>
-        <p class="ac-intro-text">{{ t('appCenter.intro') }}</p>
-      </section>
+      <!-- 顶部轻量搜索栏 -->
+      <div class="ac-search-bar">
+        <i class="fas fa-search ac-search-icon" aria-hidden="true"></i>
+        <input
+          v-model="searchQuery"
+          type="search"
+          class="ac-search-input"
+          data-testid="app-center-search"
+          :placeholder="t('appCenter.searchPlaceholder')"
+          :aria-label="t('appCenter.searchPlaceholder')"
+        />
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="ac-search-clear"
+          data-action="clear-search"
+          :aria-label="t('appCenter.searchClearAria')"
+          @click="clearSearch"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </div>
 
-      <!-- 状态 1：首次加载中 -->
-      <section v-if="status === 'loading'" class="ac-state-card" aria-live="polite">
+      <!-- 状态 1：首次加载中（无任何内置或缓存应用可展示时） -->
+      <section v-if="showInitialLoading" class="ac-state-card" aria-live="polite">
         <div class="ac-spinner" aria-hidden="true"></div>
         <p class="ac-state-desc">{{ t('appCenter.loading') }}</p>
       </section>
 
-      <!-- 状态 2：加载失败（网络/非2xx/畸形响应）带重试按钮 -->
-      <section v-else-if="status === 'error'" class="ac-state-card" role="alert">
+      <!-- 状态 2：完全无可用应用且远端加载失败 -->
+      <section v-else-if="showFullError" class="ac-state-card" role="alert">
         <span class="material-symbols-outlined ac-state-icon ac-state-icon--error" aria-hidden="true">
           error
         </span>
         <h2 class="ac-state-title">{{ t('appCenter.error.title') }}</h2>
         <p class="ac-state-desc">{{ t('appCenter.error.desc') }}</p>
-        <button type="button" class="ac-retry-btn" :disabled="loading" @click="handleRetry">
+        <button type="button" class="ac-retry-btn" :disabled="effectiveLoading" @click="handleRetry">
           {{ t('appCenter.error.retry') }}
         </button>
       </section>
 
-      <!-- 状态 3：暂无已审核应用（ok: true 且 apps: []） -->
-      <section v-else-if="status === 'empty'" class="ac-empty-wrap">
+      <!-- 状态 3：完全无可用应用 -->
+      <section v-else-if="showEmptyCatalog" class="ac-empty-wrap">
         <TEmptyState icon="📦" :message="t('appCenter.empty.title')">
           <p class="ac-empty-sub">{{ t('appCenter.empty.desc') }}</p>
         </TEmptyState>
       </section>
 
-      <!-- 状态 4：已审核应用卡片列表 -->
-      <section v-else class="ac-list" :aria-label="t('appCenter.title')">
-        <article v-for="entry in apps" :key="entry.appId" class="ac-card">
-          <div class="ac-card-head">
-            <div class="ac-app-avatar">
-              <img
-                v-if="entry.iconUrl && !hasFailedIcon(entry.appId)"
-                :src="entry.iconUrl"
-                :alt="entry.name"
-                loading="lazy"
-                referrerpolicy="no-referrer"
-                @error="markIconFailed(entry.appId)"
-              />
-              <span v-else class="ac-app-initial" aria-hidden="true">
-                {{ appInitial(entry.name) }}
-              </span>
-            </div>
+      <!-- 状态 4：多列纯净图标 + 名称网格 -->
+      <template v-else>
+        <!-- 存在内置或缓存应用但远端目录刷新失败时，展示克制的行内重试条 -->
+        <div v-if="showInlineRemoteError" class="ac-inline-error" role="status">
+          <span class="ac-inline-error__text">{{ t('appCenter.remoteErrorInline') }}</span>
+          <button
+            type="button"
+            class="ac-inline-error__retry"
+            :disabled="effectiveLoading"
+            @click="handleRetry"
+          >
+            {{ t('appCenter.error.retry') }}
+          </button>
+        </div>
 
-            <div class="ac-card-meta">
-              <div class="ac-title-row">
-                <h2 class="ac-app-name">{{ entry.name }}</h2>
-                <span
-                  class="ac-badge"
-                  :class="isCasdoorApp(entry) ? 'ac-badge--casdoor' : 'ac-badge--external'"
-                >
-                  {{ isCasdoorApp(entry) ? t('appCenter.badge.casdoor') : t('appCenter.badge.external') }}
+        <section v-if="filteredApps.length === 0" class="ac-empty-wrap">
+          <TEmptyState icon="🔍" :message="t('appCenter.searchEmpty')" />
+        </section>
+
+        <section v-else class="ac-grid-surface" :aria-label="t('appCenter.title')">
+          <div class="ac-grid grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6">
+            <button
+              v-for="entry in filteredApps"
+              :key="entry.appId"
+              type="button"
+              class="ac-tile group"
+              :data-app-id="entry.appId"
+              @click="openAppDetail(entry)"
+            >
+              <span
+                v-if="isBuiltinPlayground(entry)"
+                class="ac-tile__icon ac-tile__icon--playground"
+              >
+                <i class="fas fa-gamepad" aria-hidden="true"></i>
+              </span>
+              <span v-else class="ac-tile__icon ac-tile__icon--remote">
+                <img
+                  v-if="entry.iconUrl && !hasFailedIcon(entry.appId)"
+                  :src="entry.iconUrl"
+                  :alt="entry.name"
+                  loading="lazy"
+                  referrerpolicy="no-referrer"
+                  class="ac-tile__img"
+                  @error="markIconFailed(entry.appId)"
+                />
+                <span v-else class="ac-tile__initial" aria-hidden="true">
+                  {{ appInitial(entry.name) }}
                 </span>
-              </div>
-              <p class="ac-app-desc">{{ entry.description || t('appCenter.noDesc') }}</p>
-              <span v-if="extractDisplayHost(entry.launchUrl)" class="ac-app-host">
-                {{ extractDisplayHost(entry.launchUrl) }}
               </span>
-            </div>
-          </div>
 
-          <div v-if="isRemembered(entry.appId)" class="ac-remembered-row">
-            <span class="ac-remembered-badge">
-              <span class="material-symbols-outlined ac-remembered-icon" aria-hidden="true">
-                check_circle
-              </span>
-              <span>{{ t('appCenter.badge.remembered') }}</span>
-            </span>
-          </div>
-
-          <div class="ac-card-actions">
-            <button
-              type="button"
-              class="ac-btn ac-btn--primary"
-              :disabled="openingAppId === entry.appId"
-              @click="launchApp(entry)"
-            >
-              <span class="material-symbols-outlined ac-btn-icon" aria-hidden="true">open_in_new</span>
-              <span>
-                {{
-                  openingAppId === entry.appId
-                    ? t('appCenter.action.opening')
-                    : t('appCenter.action.open')
-                }}
-              </span>
-            </button>
-            <button
-              v-if="isRemembered(entry.appId)"
-              type="button"
-              class="ac-btn ac-btn--ghost"
-              @click="revokeRemember(entry)"
-            >
-              {{ t('appCenter.action.revokeRemember') }}
+              <span class="ac-tile__label">{{ entry.name }}</span>
             </button>
           </div>
-        </article>
-      </section>
+        </section>
+      </template>
     </div>
+
+    <AppDetailModal
+      :visible="Boolean(selectedApp)"
+      :entry="selectedApp"
+      :student-id="studentId"
+      :role="activeRole"
+      :session="session"
+      @close="closeAppDetail"
+      @navigate="handleDetailNavigate"
+    />
   </div>
 </template>
 
 <style scoped>
 .app-center-view {
   min-height: 100vh;
-  max-width: 560px;
-  margin: 0 auto;
+  width: 100%;
   background: var(--md-sys-color-background, var(--ui-bg, #f6fafe));
   color: var(--ui-text, #1e293b);
   padding-bottom: 96px;
 }
 
 .ac-container {
-  padding: 12px 16px 24px;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 14px 16px 28px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.ac-synced-hint {
+  font-size: 11px;
+  color: var(--ui-muted, #64748b);
+  white-space: nowrap;
 }
 
 .ac-refresh-btn {
@@ -245,34 +410,92 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 说明横幅 */
-.ac-intro-banner {
+/* 搜索栏 */
+.ac-search-bar {
+  position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
+  align-items: center;
   border-radius: 16px;
-  background: color-mix(in oklab, var(--ui-primary, #2563eb) 10%, var(--ui-surface, #ffffff) 90%);
-  border: 1px solid color-mix(in oklab, var(--ui-primary, #2563eb) 22%, transparent 78%);
+  background: var(--ui-surface, #ffffff);
+  border: 1px solid var(--ui-surface-border, rgba(148, 163, 184, 0.22));
+  box-shadow: var(--ui-shadow-soft, 0 2px 10px rgba(15, 23, 42, 0.04));
+  padding: 0 12px;
+  min-height: 44px;
 }
 
-.ac-intro-icon {
-  font-size: 20px;
-  color: var(--ui-primary, #2563eb);
+.ac-search-icon {
+  font-size: 14px;
+  color: var(--ui-muted, #94a3b8);
+  margin-right: 8px;
   flex: 0 0 auto;
-  margin-top: 1px;
 }
 
-.ac-intro-text {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
+.ac-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text, #1e293b);
+  font-size: 14px;
+  padding: 10px 0;
+  outline: none;
+}
+
+.ac-search-input::placeholder {
+  color: var(--ui-muted, #94a3b8);
+}
+
+.ac-search-clear {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--ui-muted, #94a3b8);
+  cursor: pointer;
+}
+
+.ac-search-clear:hover {
+  background: rgba(148, 163, 184, 0.14);
   color: var(--ui-text, #334155);
 }
 
-/* 加载 / 错误状态卡片 */
+.ac-search-clear .material-symbols-outlined {
+  font-size: 16px;
+}
+
+/* 行内远端错误提示 */
+.ac-inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  font-size: 12px;
+  color: #b45309;
+}
+
+.ac-inline-error__retry {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(245, 158, 11, 0.18);
+  color: #92400e;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+/* 加载 / 错误 / 空状态卡片 */
 .ac-state-card {
-  padding: 28px 20px;
+  padding: 32px 20px;
   border-radius: 20px;
   background: var(--ui-surface, #ffffff);
   border: 1px solid var(--ui-surface-border, rgba(148, 163, 184, 0.22));
@@ -330,7 +553,6 @@ onBeforeUnmount(() => {
 }
 
 .ac-empty-wrap {
-  margin-top: 8px;
   border-radius: 20px;
   background: var(--ui-surface, #ffffff);
   border: 1px solid var(--ui-surface-border, rgba(148, 163, 184, 0.22));
@@ -344,192 +566,162 @@ onBeforeUnmount(() => {
   color: var(--ui-muted, #64748b);
 }
 
-/* 应用列表与卡片 */
-.ac-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ac-card {
-  padding: 16px;
-  border-radius: 20px;
+/* 纯净多列网格容器 */
+.ac-grid-surface {
+  padding: 20px 14px;
+  border-radius: 22px;
   background: var(--ui-surface, #ffffff);
-  border: 1px solid var(--ui-surface-border, rgba(148, 163, 184, 0.22));
-  box-shadow: var(--ui-shadow-soft, 0 2px 12px rgba(0, 0, 0, 0.06));
+  border: 1px solid var(--ui-surface-border, rgba(148, 163, 184, 0.2));
+  box-shadow: var(--ui-shadow-soft, 0 2px 12px rgba(15, 23, 42, 0.04));
+}
+
+.ac-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px 10px;
+}
+
+@media (min-width: 640px) {
+  .ac-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 22px 14px;
+  }
+}
+
+@media (min-width: 768px) {
+  .ac-grid-surface {
+    padding: 24px 20px;
+  }
+
+  .ac-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 24px 16px;
+  }
+}
+
+.ac-tile {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, background 0.15s ease;
 }
 
-.ac-card-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+.ac-tile:hover {
+  background: rgba(148, 163, 184, 0.08);
 }
 
-.ac-app-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
+.ac-tile:active {
+  transform: scale(0.96);
+}
+
+.ac-tile__icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
   flex: 0 0 auto;
   overflow: hidden;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  margin-bottom: 8px;
   color: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  transition: transform 0.16s ease;
 }
 
-.ac-app-avatar img {
+.ac-tile:hover .ac-tile__icon {
+  transform: scale(1.04);
+}
+
+.ac-tile__icon--playground {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%);
+  font-size: 21px;
+}
+
+.ac-tile__icon--remote {
+  background: linear-gradient(135deg, #3b82f6 0%, #4f46e5 100%);
+}
+
+.ac-tile__img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-.ac-app-initial {
+.ac-tile__initial {
   font-size: 20px;
   font-weight: 700;
   line-height: 1;
 }
 
-.ac-card-meta {
-  flex: 1;
-  min-width: 0;
-}
-
-.ac-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.ac-app-name {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--ui-text, #1e293b);
-}
-
-.ac-badge {
-  padding: 2px 8px;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.ac-badge--casdoor {
-  background: color-mix(in oklab, var(--ui-primary, #2563eb) 14%, var(--ui-surface, #ffffff) 86%);
-  color: var(--ui-primary, #2563eb);
-}
-
-.ac-badge--external {
-  background: color-mix(in oklab, var(--ui-muted, #64748b) 16%, var(--ui-surface, #ffffff) 84%);
-  color: var(--ui-muted, #64748b);
-}
-
-.ac-app-desc {
-  margin: 4px 0 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ui-muted, #64748b);
-}
-
-.ac-app-host {
-  display: inline-block;
-  margin-top: 4px;
-  font-size: 11px;
-  color: color-mix(in oklab, var(--ui-muted, #64748b) 85%, transparent 15%);
-  word-break: break-all;
-}
-
-.ac-remembered-row {
-  display: flex;
-  align-items: center;
-}
-
-.ac-remembered-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 10px;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 600;
-  background: color-mix(in oklab, #16a34a 14%, var(--ui-surface, #ffffff) 86%);
-  color: #16a34a;
-}
-
-.ac-remembered-icon {
-  font-size: 14px;
-}
-
-.ac-card-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.ac-btn {
-  min-height: 38px;
-  padding: 8px 16px;
-  border-radius: 12px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 1px solid transparent;
-  transition: opacity 0.16s ease, transform 0.14s ease;
-}
-
-.ac-btn:active {
-  transform: scale(0.98);
-}
-
-.ac-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.ac-btn--primary {
-  background: var(--ui-primary, #2563eb);
-  color: #ffffff;
-}
-
-.ac-btn--ghost {
-  background: transparent;
-  border-color: var(--ui-surface-border, rgba(148, 163, 184, 0.36));
-  color: var(--ui-muted, #64748b);
-}
-
-.ac-btn-icon {
-  font-size: 16px;
+.ac-tile__label {
+  width: 100%;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ui-text, #334155);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ac-refresh-btn .spinning,
-  .ac-spinner {
+  .ac-spinner,
+  .ac-tile,
+  .ac-tile__icon {
     animation: none;
+    transition: none;
   }
 }
 </style>
 
 <style>
-html.dark .app-center-view .ac-card,
+html.dark .app-center-view .ac-search-bar,
+html.dark .app-center-view .ac-grid-surface,
 html.dark .app-center-view .ac-state-card,
-html.dark .app-center-view .ac-empty-wrap {
+html.dark .app-center-view .ac-empty-wrap,
+html[data-theme='graphite_night'] .app-center-view .ac-search-bar,
+html[data-theme='graphite_night'] .app-center-view .ac-grid-surface,
+html[data-theme='graphite_night'] .app-center-view .ac-state-card,
+html[data-theme='graphite_night'] .app-center-view .ac-empty-wrap {
+  background: #1e293b;
   border-color: rgba(148, 163, 184, 0.18);
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
 }
 
-html.dark .app-center-view .ac-remembered-badge {
-  background: rgba(34, 197, 94, 0.16);
-  color: #4ade80;
+html.dark .app-center-view .ac-search-input,
+html.dark .app-center-view .ac-tile__label,
+html[data-theme='graphite_night'] .app-center-view .ac-search-input,
+html[data-theme='graphite_night'] .app-center-view .ac-tile__label {
+  color: #e2e8f0;
+}
+
+html.dark .app-center-view .ac-tile:hover,
+html[data-theme='graphite_night'] .app-center-view .ac-tile:hover {
+  background: rgba(148, 163, 184, 0.12);
+}
+
+html.dark .app-center-view .ac-inline-error,
+html[data-theme='graphite_night'] .app-center-view .ac-inline-error {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.26);
+  color: #fbbf24;
+}
+
+html.dark .app-center-view .ac-inline-error__retry,
+html[data-theme='graphite_night'] .app-center-view .ac-inline-error__retry {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fde68a;
 }
 </style>

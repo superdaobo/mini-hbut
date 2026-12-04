@@ -30,7 +30,8 @@ import { BASE_MODULES, QUICK_ENTRY_META, buildModuleCategories } from '../config
 import { useTeacherHome } from '../features/teacher/composables/useTeacherHome'
 import TeacherTodayCard from '../features/teacher/components/TeacherTodayCard.vue'
 import HomeRecommendedApps from '../features/appCenter/components/HomeRecommendedApps.vue'
-import { launchRecommendedApp, useAppCenterCatalog } from '../features/appCenter/useAppCenterCatalog'
+import AppDetailModal from '../features/appCenter/components/AppDetailModal.vue'
+import { useAppCenterCatalog } from '../features/appCenter/useAppCenterCatalog'
 import {
   buildHomeSearchSuggestionItems,
   buildHourlyForecastEntries,
@@ -1104,17 +1105,11 @@ const openAppCenterFromHome = () => {
   persistHomeFeatureTab()
   emit('navigate', 'app_center')
 }
-const handleRecommendedAppSelect = (entry) => {
-  if (!entry) return
-  persistHomeFeatureTab()
-  if (entry.isBuiltin && entry.builtinTargetView) {
-    if (!isViewAllowed(entry.builtinTargetView, appStoreSessionOpts()) || !isModuleAllowed(entry.builtinTargetView, appStoreSessionOpts())) {
-      showToast(props.isLoggedIn && !authStore.sessionVerified && !isTestAccountSession() ? t('home.common.onlineVerificationRequired') : t('home.common.featureUnavailable'))
-      return
-    }
-  }
-  void launchRecommendedApp(entry, { navigate: (view) => emit('navigate', view), studentId: props.studentId, t })
-}
+const activeRecommendedApp = ref(null)
+const recommendedAppNeedOnlineVerify = computed(() => props.isLoggedIn && !authStore.sessionVerified && !isTestAccountSession())
+const handleRecommendedAppSelect = (entry) => { if (entry) activeRecommendedApp.value = entry }
+const closeRecommendedAppDetail = () => { activeRecommendedApp.value = null }
+const handleRecommendedAppNavigate = (view) => { persistHomeFeatureTab(); emit('navigate', view) }
 
 // === 全部功能 Tab ===
 // activeFeatureTab 持久化存 i18n key（home.cat.*）；旧版本存的是中文标题，读取时映射回 key
