@@ -132,6 +132,7 @@ export const TEACHER_SHARED_VIEW_IDS = new Set([
   'campus_network',
   'more',
   'more_module_host',
+  'app_center',
   'config'
 ])
 

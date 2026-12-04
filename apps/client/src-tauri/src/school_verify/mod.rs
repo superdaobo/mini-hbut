@@ -12,6 +12,8 @@
 //! - Android 无设备保险箱 → 直接 `unsupported`，前端继续走旧上报（用户决定 U2）；
 //! - 静默：任何失败只体现在返回值里，绝不弹窗、不阻塞登录。
 
+/// 应用中心公开目录拉取（#1253）：GET /school/apps/catalog，白名单过滤。
+pub mod app_catalog;
 pub mod command;
 pub mod flow;
 /// 「用 Mini-HBUT 登录」（goal-20）：扫码 / 深链 → 确认 → 先学号核验再设备签名批准。

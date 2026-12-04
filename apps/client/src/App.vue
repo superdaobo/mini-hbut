@@ -300,12 +300,9 @@ const {
         @openSettings="handleOpenSettings"
       />
 
-      <!-- 官方发布页 -->
+      <!-- 官方发布页 / 问题反馈页 / 配置管理 -->
       <OfficialView v-else-if="currentView === 'official'" @back="handleBackToMe" />
-
-      <!-- 问题反馈页 -->
       <FeedbackView v-else-if="currentView === 'feedback'" @back="handleBackToMe" />
-
       <ConfigEditor v-else-if="currentView === 'config' && isConfigAdmin" @back="handleBackToMe" />
 
       <SettingsView
@@ -377,6 +374,7 @@ const {
         :student-id="studentId"
         @back="handleBackToMoreCenter"
       />
+      <component v-else-if="currentView === 'app_center'" :is="VIEW_COMPONENTS.app_center" :student-id="studentId" @back="handleBackToMoreCenter" />
 
       <!-- 成绩查看 -->
       <GradeView 

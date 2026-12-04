@@ -19,6 +19,8 @@ export const ME_SUB_VIEWS = [
   'more',
   'more_module_host',
   'more_chaoxing_checkin',
+  // #1253：应用中心独立页（从更多中心进入）
+  'app_center',
   // Teacher Portal V2（#1019）：教师个人资料是「我的」子页；工作流（#1351）已归属首页教务分类
   'teacherprofile',
   // #905 湖工游乐场（Game Center）：更多页的一级子视图
@@ -54,6 +56,8 @@ export const HIERARCHICAL_PARENT_VIEW_MAP: Readonly<Record<string, string>> = Ob
   more: 'me',
   more_module_host: 'more',
   more_chaoxing_checkin: 'more',
+  // #1253：应用中心返回回到「更多」页
+  app_center: 'more',
   // Teacher Portal V2（#1019 / #1351）：教师视图返回层级
   teacherprofile: 'me',
   teacherworkflow: 'home',

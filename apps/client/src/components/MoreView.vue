@@ -834,6 +834,11 @@ const PANEL_MODULE_ID = 'more_panel'
 const PANEL_CATALOG_WAIT_MS = 5000
 const panelForwardFailed = ref(false)
 
+/** #1253：打开独立「应用中心」页面（审核上架应用 + 独立窗口 + Casdoor 授权确认） */
+const handleOpenAppCenter = () => {
+  emit('navigate', 'app_center')
+}
+
 const launchPanel = async () => {
   panelForwardFailed.value = false
   moduleError.value = ''
@@ -896,6 +901,27 @@ const launchPanel = async () => {
     </header>
 
     <main class="px-4 pb-6">
+      <!-- #1253：应用中心显眼入口卡片（审核上架应用 → 独立隔离窗口 + Casdoor OIDC 登录） -->
+      <button
+        type="button"
+        class="app-center-entry"
+        @click="handleOpenAppCenter"
+      >
+        <span class="app-center-entry__icon" aria-hidden="true">
+          <span class="material-symbols-outlined">apps</span>
+        </span>
+        <span class="app-center-entry__body">
+          <span class="app-center-entry__title-row">
+            <span class="app-center-entry__title">{{ t('appCenter.entry.title') }}</span>
+            <span class="app-center-entry__badge">{{ t('appCenter.entry.badge') }}</span>
+          </span>
+          <span class="app-center-entry__desc">{{ t('appCenter.entry.subtitle') }}</span>
+        </span>
+        <span class="material-symbols-outlined app-center-entry__arrow" aria-hidden="true">
+          chevron_right
+        </span>
+      </button>
+
       <section class="panel-forward" aria-live="polite">
         <span v-if="!panelForwardFailed" class="panel-forward__spinner" aria-hidden="true"></span>
         <span v-else class="panel-forward__icon" aria-hidden="true">⚠️</span>
@@ -920,6 +946,81 @@ const launchPanel = async () => {
 .more-view {
   padding-bottom: 80px;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* #1253：应用中心入口卡片（置顶显眼、亮暗模式自适应） */
+.app-center-entry {
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border: 1px solid rgba(37, 99, 235, 0.16);
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  background: var(--ui-surface, #ffffff);
+  color: var(--ui-text, #1e293b);
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.08);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.app-center-entry:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.14);
+}
+
+.app-center-entry__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+}
+
+.app-center-entry__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.app-center-entry__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-center-entry__title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ui-text, #0f172a);
+}
+
+.app-center-entry__badge {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--ui-primary, #2563eb);
+}
+
+.app-center-entry__desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-muted, #64748b);
+}
+
+.app-center-entry__arrow {
+  color: var(--ui-muted, #94a3b8);
+  flex: 0 0 auto;
 }
 
 /* #1002：面板转发骨架。居中且高度稳定（不因有无内容跳版）；失败态给明确文案与重试。 */
