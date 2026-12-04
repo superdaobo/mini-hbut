@@ -636,3 +636,73 @@ export const fetchTeacherRosterByClass = (
     },
     options
   )
+
+/** 教师一码通流水查询参数（#1358）。 */
+export interface TeacherOneCodeTradesParams {
+  /** 流水域：`'balance'`（余额明细）或 `'consume'`（消费流水）。 */
+  domain?: 'balance' | 'consume'
+  /** 起始日期（`YYYY-MM-DD`）。 */
+  startDate?: string
+  /** 截止日期（`YYYY-MM-DD`）。 */
+  endDate?: string
+  /** 交易类型编码（空串表示当前域默认全部）。 */
+  tradeType?: string
+  pageNo?: number
+  pageSize?: number
+}
+
+/**
+ * 教师端一码通总览（`teacher_one_code_overview_fetch` / `/v2/teacher/one-code/overview`）。
+ *
+ * #1358：聚合 `POST /server/user/info`（按钱包分项汇总余额 + `hasCard`/`hasVirCard`）、
+ * `tradeListConfig`、`home/noticeList` 与 `utilities/typeList`（仅开放已绑定网费）。
+ */
+export const fetchTeacherOneCodeOverview = (
+  options: TeacherFetchOptions = {}
+): Promise<TeacherLoadState<TeacherRawPayload>> =>
+  runTeacherFetch<TeacherRawPayload>(
+    {
+      command: 'teacher_one_code_overview_fetch',
+      tauriArgs: {},
+      bridgePath: '/v2/teacher/one-code/overview',
+      bridgePayload: {},
+      normalize: (raw) => raw as TeacherRawPayload,
+      isEmpty: emptyWhenNoKeys
+    },
+    options
+  )
+
+/**
+ * 教师端一码通本人交易流水（`teacher_one_code_trades_fetch` / `/v2/teacher/one-code/trades`）。
+ *
+ * #1358：仅调用 `POST /server/user/balanceTradeList` 与 `POST /server/user/tradeList`。
+ */
+export const fetchTeacherOneCodeTrades = (
+  params: TeacherOneCodeTradesParams = {},
+  options: TeacherFetchOptions = {}
+): Promise<TeacherLoadState<TeacherRawPayload>> =>
+  runTeacherFetch<TeacherRawPayload>(
+    {
+      command: 'teacher_one_code_trades_fetch',
+      tauriArgs: {
+        domain: params.domain ?? 'balance',
+        startDate: params.startDate ?? null,
+        endDate: params.endDate ?? null,
+        tradeType: params.tradeType ?? null,
+        pageNo: params.pageNo ?? 1,
+        pageSize: params.pageSize ?? 50
+      },
+      bridgePath: '/v2/teacher/one-code/trades',
+      bridgePayload: {
+        domain: params.domain ?? 'balance',
+        start_date: params.startDate ?? null,
+        end_date: params.endDate ?? null,
+        trade_type: params.tradeType ?? null,
+        page_no: params.pageNo ?? 1,
+        page_size: params.pageSize ?? 50
+      },
+      normalize: (raw) => raw as TeacherRawPayload,
+      isEmpty: emptyWhenNoKeys
+    },
+    options
+  )

@@ -26,11 +26,20 @@ import {
 import {
   TEACHER_DEFAULT_SHORTCUT_IDS,
   TEACHER_FEATURE_CATEGORIES,
-  TEACHER_FEATURE_CATALOG
+  TEACHER_FEATURE_CATALOG,
+  isTeacherFeatureEnabled
 } from '../../../config/teacher_feature_catalog'
-import { QUICK_ENTRY_META } from '../../../config/dashboard_modules'
+import {
+  BASE_MODULES,
+  MODULE_CATEGORY_DEFS,
+  QUICK_ENTRY_META
+} from '../../../config/dashboard_modules'
 import { TEACHER_ALLOWED_VIEW_IDS, TEACHER_VISIBLE_MODULE_IDS } from '../../../config/role_capabilities.js'
-import { messages } from '../../../utils/app_i18n'
+import {
+  HIERARCHICAL_PARENT_VIEW_MAP,
+  ME_SUB_VIEWS
+} from '../../../navigation/app_navigation'
+import { ensureLocaleMessages, messages } from '../../../utils/app_i18n'
 import { readVueContractSource } from '../../../utils/contract_source_test'
 
 /** 学生专属 / 未验证教师权限的模块，教师首页绝不能出现。 */
@@ -88,7 +97,7 @@ describe('useTeacherHome · 教师首页两分类（#1021）', () => {
     }
     // 教师专属视图在目录内
     expect(modules.map((module) => module.id)).toEqual(
-      expect.arrayContaining(['teacherteaching', 'teacherexams', 'teachernotifications'])
+      expect.arrayContaining(['teacherteaching', 'teacherexams', 'teachernotifications', 'teacherworkflow'])
     )
   })
 
@@ -155,7 +164,7 @@ describe('useTeacherHome · 教师默认快捷入口（#1021）', () => {
     const teacher = useTeacherHome({ role: ref('teacher') })
     const student = useTeacherHome({ role: ref('student') })
 
-    for (const id of ['teacherteaching', 'teacherexams', 'teachernotifications']) {
+    for (const id of ['teacherteaching', 'teacherexams', 'teachernotifications', 'teacherworkflow']) {
       expect(teacher.featureIcons.value[id]).toBeTruthy()
       expect(teacher.featureIconColors.value[id]).toBeTruthy()
       expect(student.featureIcons.value[id]).toBeUndefined()
@@ -302,5 +311,77 @@ describe('Dashboard 接线契约（#1021）', () => {
     expect(source).toContain('isTeacherRole(currentRole.value) ? `${currentRole.value}:${String(props.studentId || \'\').trim()}` : \'\'')
     expect(source).toContain('todayCourses.value = []')
     expect(source).toContain('homeSearchCourses.value = []')
+  })
+})
+
+describe('useTeacherHome · 只读工作流入口与导航接线（#1351 / #1027）', () => {
+  it('teacher_workflow 已在教师目录登记且归属 academic 分类，教师首页可见', () => {
+    const entry = TEACHER_FEATURE_CATALOG.find((item) => item.id === 'teacher_workflow')
+    expect(entry).toEqual({
+      id: 'teacher_workflow',
+      viewId: 'teacherworkflow',
+      category: 'academic',
+      flagKey: 'teacher.feature.workflow',
+      enabled: true,
+      nameKey: 'teacher.home.item.workflow'
+    })
+    expect(isTeacherFeatureEnabled('teacher.feature.workflow')).toBe(true)
+
+    const academicCategory = buildTeacherHomeCategories('teacher').find(
+      (category) => category.title === 'teacher.category.academic'
+    )
+    expect(academicCategory).toBeTruthy()
+    expect(academicCategory?.modules).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'teacherworkflow',
+          name: 'teacher.home.item.workflow',
+          available: true,
+          requiresLogin: true,
+          enabled: true
+        })
+      ])
+    )
+    expect(TEACHER_ALLOWED_VIEW_IDS.has('teacherworkflow')).toBe(true)
+
+    const teacherHome = useTeacherHome({ role: ref('teacher') })
+    expect(teacherHome.featureIcons.value.teacherworkflow).toBeTruthy()
+    expect(teacherHome.featureIconColors.value.teacherworkflow).toBeTruthy()
+  })
+
+  it('学生角色不可见且无法从学生首页入口访问 teacher_workflow', () => {
+    expect(buildTeacherHomeCategories('student')).toEqual([])
+    expect(buildTeacherHomeModules('student').some((module) => module.id === 'teacherworkflow')).toBe(false)
+    expect(buildTeacherHomeModules('').some((module) => module.id === 'teacherworkflow')).toBe(false)
+    expect(buildTeacherHomeModules(undefined).some((module) => module.id === 'teacherworkflow')).toBe(false)
+
+    // 学生侧首页模块与分类均不含教师工作流，且不在共享白名单内
+    expect(BASE_MODULES.some((module) => module.id === 'teacherworkflow')).toBe(false)
+    expect(MODULE_CATEGORY_DEFS.some((category) => category.ids.includes('teacherworkflow'))).toBe(false)
+    expect(TEACHER_VISIBLE_MODULE_IDS.has('teacherworkflow')).toBe(false)
+
+    const studentHome = useTeacherHome({ role: ref('student') })
+    expect(studentHome.homeModules.value).toEqual([])
+    expect(studentHome.featureIcons.value.teacherworkflow).toBeUndefined()
+    expect(studentHome.featureIconColors.value.teacherworkflow).toBeUndefined()
+  })
+
+  it('teacherworkflow 导航归属首页且 @back 返回仪表盘（不再归属「我的」子页）', () => {
+    expect((ME_SUB_VIEWS as readonly string[]).includes('teacherworkflow')).toBe(false)
+    expect(HIERARCHICAL_PARENT_VIEW_MAP.teacherworkflow).toBe('home')
+
+    const appSource = readVueContractSource('src/App.vue')
+    expect(appSource).toContain(
+      '<component v-else-if="currentView === \'teacherworkflow\'" :is="VIEW_COMPONENTS.teacherworkflow" @back="handleBackToDashboard" />'
+    )
+  })
+
+  it('teacher.home.item.workflow 在 zh-CN / en / ja 三语字典中对称存在', async () => {
+    await ensureLocaleMessages('en')
+    await ensureLocaleMessages('ja')
+
+    expect(messages['zh-CN']['teacher.home.item.workflow']).toBeTruthy()
+    expect(messages.en['teacher.home.item.workflow']).toBeTruthy()
+    expect(messages.ja['teacher.home.item.workflow']).toBeTruthy()
   })
 })

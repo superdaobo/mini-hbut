@@ -273,6 +273,8 @@ fn main() {
         "teacher_exams_fetch",
         "teacher_grade_entry_fetch",
         "teacher_notices_fetch",
+        "teacher_one_code_overview_fetch",
+        "teacher_one_code_trades_fetch",
         "teacher_portal_cards_fetch",
         "teacher_profile_fetch",
         "teacher_room_schedule_fetch",

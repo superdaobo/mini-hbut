@@ -293,6 +293,8 @@
     "allow-teacher-exams-fetch",
     "allow-teacher-grade-entry-fetch",
     "allow-teacher-notices-fetch",
+    "allow-teacher-one-code-overview-fetch",
+    "allow-teacher-one-code-trades-fetch",
     "allow-teacher-portal-cards-fetch",
     "allow-teacher-profile-fetch",
     "allow-teacher-room-schedule-fetch",
