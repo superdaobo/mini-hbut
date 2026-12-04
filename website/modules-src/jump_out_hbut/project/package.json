@@ -24,6 +24,8 @@
   },
   "overrides": {
     "postcss": "8.5.25",
-    "brace-expansion": "^2.1.7"
+    "brace-expansion": "^2.1.7",
+    "cross-spawn": "7.1.2",
+    "ws": "^8.23.1"
   }
 }

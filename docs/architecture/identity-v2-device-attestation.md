@@ -1,8 +1,15 @@
 # 身份迁移 v2 · 设备签名直证（ADR）
 
-> 状态：**已定稿（方案）**，2026-11-09
+> 状态：**已被路线 A（B1 学籍核验 + NAS Casdoor 唯一签发方）修订取代**，2026-12-04（原版 2026-11-09）
 > 取代：`docs/architecture/nas-identity-deploy-runbook.md` §14（app_attestation 上线单，**已作废**）与 2026-10-27《mini-hbut 认证系统迁移交接》§4 的"后端建号 + 后端签断言"路线
-> 依据：FDL 2026-10-31《身份平台迁 Casdoor 评估》、2026-10-21《mini 接入新架构指南》、2026-10-23《统一身份与分组标准》、2026-10-29《应用插槽规范 v2》；需求方 2026-11-09 口头定的四条约束（见 §1）
+> 修订说明（#1245 / #1246 / #1247 / #1250 / #1251 / #1253，路线 A）：
+> - **信任根升级（#1245）**：原 §1 C1/C2 认为「NAS 连不到教务、无法核验学号，只能接受首次抢占冒领」已被实测与方案 B1 取代。现改为 `mini-hbut-student-auth` 的 **B1 一次性学籍页核验**（`POST /school/verify`，客户端仅在首次绑定或复用期满时提交裁剪后的教务会话 Cookie，服务端即时向学校教务学籍页核验真实学号后立即丢弃 Cookie、永不落盘、永不写日志）+ **Ed25519 设备持有证明（PoP）**，彻底消除未核验设备首次抢占冒领；
+> - **多设备独立绑定与撤销（#1246）**：原 §3.3「单设备独占、换设备必须旧设备批准」已废弃，改为同学号下多台设备独立通过 B1 学籍核验绑定，并支持经 `POST /school/devices/list` 与 `POST /school/devices/revoke` 独立撤销任意单台设备而不影响其他设备；
+> - **NAS Casdoor 唯一签发方与两条登录路径（#1247 / #1250 / #1251 / #1253）**：
+>   1. 外部应用（扫码 / 同设备 `minihbut://school-login` 深链）→ Mini-HBUT 显式确认弹窗 → `mini-hbut-student-auth` OIDC `/authorize` 桥接签发标准 OIDC 授权码与 RS256 `id_token`（`verification_method="school_verify"`）→ 回调 **NAS Casdoor** 签发最终应用 Token；
+>   2. 应用中心内嵌入口 → 读取 NAS 审核管理面板（`/school/admin/apps` 支持同步 Casdoor 应用与手动添加外部应用，默认 `pending`，仅管理员审核 `approved` 后通过 `GET /school/apps/catalog` 下发）→ 桌面端以 **Tauri 独立无权限隐私隔离子窗口**（`app-center-*`，不在 `capabilities/main.json` 内、`.incognito(true)`）打开应用 → 触发 Casdoor 登录时在主 App 弹出首次确认框（支持按学号记住该应用、随时可撤销）→ 走完完整 NAS Casdoor 全链路。
+>
+> 以下保留 2026-11-09 历史原文供架构演进追溯。
 
 ---
 

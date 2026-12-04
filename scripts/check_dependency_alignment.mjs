@@ -73,8 +73,8 @@ for (const name of capacitorPackages) {
 }
 if (rootPackage.devDependencies?.['@capacitor/cli'] !== '6.2.2') fail('@capacitor/cli must match runtime 6.2.2')
 assertLocked(rootLock, '@capacitor/cli', '6.2.2', 'root')
-if (rootPackage.overrides?.['@capacitor/cli']?.tar !== '7.5.22') fail('Capacitor 6 CLI must override tar to patched 7.5.22')
-assertLocked(rootLock, 'tar', '7.5.22', 'root')
+if (rootPackage.overrides?.['@capacitor/cli']?.tar !== '8.1.2') fail('Capacitor 6 CLI must override tar to patched 8.1.2')
+assertLocked(rootLock, 'tar', '8.1.2', 'root')
 if (rootPackage.dependencies?.['@tauri-apps/api'] !== '2.11.1') fail('@tauri-apps/api must be pinned to 2.11.1')
 if (rootPackage.devDependencies?.['@tauri-apps/cli'] !== '2.11.4') fail('@tauri-apps/cli must be pinned to 2.11.4')
 assertLocked(rootLock, '@tauri-apps/api', '2.11.1', 'root')
