@@ -15,8 +15,8 @@ import {
 } from 'react';
 import * as THREE from 'three';
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { Environment, Lightformer } from '@react-three/drei';
 import { useDeviceTier } from '@/components/hero/stage/useDeviceTier';
+import IglooFallbackBackdrop from './IglooFallbackBackdrop';
 import {
   SCULPTURE_BODY_SPECS,
   type IglooRenderTier,
@@ -31,7 +31,6 @@ import {
   createTerrainResources,
   stepSnowParticles,
 } from './_3d/terrainGeometry';
-import IglooFallbackBackdrop from './IglooFallbackBackdrop';
 
 export type IglooLoadStage =
   | 'bundle-loaded'
@@ -358,7 +357,32 @@ function handleCanvasCreated({ gl }: { gl: THREE.WebGLRenderer }) {
   gl.toneMappingExposure = 1.08;
 }
 
-/** Memoized studio IBL softbox environment — only re-bakes on tier/contextEpoch changes */
+type SoftboxSpec = {
+  form: 'rect' | 'ring';
+  intensity: number;
+  color: string;
+  position: readonly [number, number, number];
+  rotation?: readonly [number, number, number];
+  scale: readonly [number, number, number];
+};
+
+/** 与原 drei <Lightformer> 1:1 等价的棚拍柔光箱规格 */
+const STUDIO_SOFTBOXES: readonly SoftboxSpec[] = [
+  // Intense white overhead key strip — carves razor-sharp specular highlights across crosses
+  { form: 'rect', intensity: 4.2, color: '#ffffff', position: [0, 5.4, 2.6], rotation: [Math.PI * 0.42, 0, 0], scale: [11, 3.8, 1] },
+  // Crisp white left studio softbox
+  { form: 'rect', intensity: 3.6, color: '#f5f9ff', position: [-6.0, 1.0, 1.8], rotation: [0, Math.PI * 0.44, 0], scale: [3.2, 10, 1] },
+  // Crisp white right studio softbox
+  { form: 'rect', intensity: 3.8, color: '#ffffff', position: [6.0, 0.8, 1.8], rotation: [0, -Math.PI * 0.44, 0], scale: [3.2, 10, 1] },
+  // Cool front fill for silky clearcoat reflections on obsidian & cobalt
+  { form: 'rect', intensity: 1.9, color: '#ebf1ff', position: [0, 0.5, 6.2], rotation: [0, Math.PI, 0], scale: [7.6, 4.4, 1] },
+  // Luminous mist backlight halo ring
+  { form: 'ring', intensity: 2.4, color: '#e8f2ff', position: [0, 0.2, -5.8], scale: [6.4, 6.4, 1] },
+  // Electric royal-blue bottom bounce — paints signature cobalt reflections on glacier-white & obsidian
+  { form: 'rect', intensity: 2.6, color: '#1a2ffb', position: [0, -5.0, 1.5], rotation: [-Math.PI * 0.44, 0, 0], scale: [10, 4.4, 1] },
+];
+
+/** 纯 Three.js 棚拍 IBL 柔光箱烘培（完全替代 @react-three/drei Environment/Lightformer） */
 const StudioEnvironment = memo(function StudioEnvironment({
   tier,
   contextEpoch,
@@ -366,63 +390,65 @@ const StudioEnvironment = memo(function StudioEnvironment({
   tier: IglooRenderTier;
   contextEpoch: number;
 }) {
-  return (
-    <Environment key={contextEpoch} resolution={tier === 'high' ? 256 : 128} frames={1}>
-      {/* Intense white overhead key strip — carves razor-sharp specular highlights across crosses */}
-      <Lightformer
-        form="rect"
-        intensity={4.2}
-        color="#ffffff"
-        position={[0, 5.4, 2.6]}
-        rotation={[Math.PI * 0.42, 0, 0]}
-        scale={[11, 3.8, 1]}
-      />
-      {/* Crisp white left studio softbox */}
-      <Lightformer
-        form="rect"
-        intensity={3.6}
-        color="#f5f9ff"
-        position={[-6.0, 1.0, 1.8]}
-        rotation={[0, Math.PI * 0.44, 0]}
-        scale={[3.2, 10, 1]}
-      />
-      {/* Crisp white right studio softbox */}
-      <Lightformer
-        form="rect"
-        intensity={3.8}
-        color="#ffffff"
-        position={[6.0, 0.8, 1.8]}
-        rotation={[0, -Math.PI * 0.44, 0]}
-        scale={[3.2, 10, 1]}
-      />
-      {/* Cool front fill for silky clearcoat reflections on obsidian & cobalt */}
-      <Lightformer
-        form="rect"
-        intensity={1.9}
-        color="#ebf1ff"
-        position={[0, 0.5, 6.2]}
-        rotation={[0, Math.PI, 0]}
-        scale={[7.6, 4.4, 1]}
-      />
-      {/* Luminous mist backlight halo ring */}
-      <Lightformer
-        form="ring"
-        intensity={2.4}
-        color="#e8f2ff"
-        position={[0, 0.2, -5.8]}
-        scale={[6.4, 6.4, 1]}
-      />
-      {/* Electric royal-blue bottom bounce — paints signature cobalt reflections on glacier-white & obsidian */}
-      <Lightformer
-        form="rect"
-        intensity={2.6}
-        color="#1a2ffb"
-        position={[0, -5.0, 1.5]}
-        rotation={[-Math.PI * 0.44, 0, 0]}
-        scale={[10, 4.4, 1]}
-      />
-    </Environment>
-  );
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+
+  useEffect(() => {
+    const resolution = tier === 'high' ? 256 : 128;
+    const virtualScene = new THREE.Scene();
+    const rectGeo = new THREE.PlaneGeometry(1, 1);
+    const ringGeo = new THREE.RingGeometry(0.25, 0.5, 64);
+    const materials: THREE.MeshBasicMaterial[] = [];
+
+    for (const spec of STUDIO_SOFTBOXES) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(spec.color).multiplyScalar(spec.intensity),
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      materials.push(mat);
+
+      const mesh = new THREE.Mesh(spec.form === 'ring' ? ringGeo : rectGeo, mat);
+      mesh.position.set(spec.position[0], spec.position[1], spec.position[2]);
+      mesh.scale.set(spec.scale[0], spec.scale[1], spec.scale[2]);
+      if (spec.rotation) {
+        mesh.rotation.set(spec.rotation[0], spec.rotation[1], spec.rotation[2]);
+      } else {
+        mesh.lookAt(0, 0, 0);
+      }
+      virtualScene.add(mesh);
+    }
+
+    const cubeRT = new THREE.WebGLCubeRenderTarget(resolution, {
+      type: THREE.HalfFloatType,
+    });
+    const cubeCamera = new THREE.CubeCamera(0.1, 1000, cubeRT);
+    const prevAutoClear = gl.autoClear;
+    gl.autoClear = true;
+    cubeCamera.update(gl, virtualScene);
+    gl.autoClear = prevAutoClear;
+
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const envRT = pmrem.fromCubemap(cubeRT.texture);
+
+    // 预滤波完成后立即释放临时几何、材质、6 面立方体 RT 与 PMREM 管线，仅持有最终环境贴图
+    rectGeo.dispose();
+    ringGeo.dispose();
+    for (const mat of materials) mat.dispose();
+    cubeRT.dispose();
+    pmrem.dispose();
+
+    scene.environment = envRT.texture;
+
+    return () => {
+      if (scene.environment === envRT.texture) {
+        scene.environment = null;
+      }
+      envRT.dispose();
+    };
+  }, [gl, scene, tier, contextEpoch]);
+
+  return null;
 });
 
 const IglooSceneContent = memo(function IglooSceneContent({

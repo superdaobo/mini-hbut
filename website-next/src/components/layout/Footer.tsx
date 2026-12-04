@@ -44,6 +44,8 @@ export default function Footer({ theme = 'light' }: FooterProps) {
                     alt=""
                     width={28}
                     height={28}
+                    loading="lazy"
+                    decoding="async"
                     className="size-7 shrink-0 rounded-[7px]"
                   />
                   <span className="font-display text-[17px] font-semibold tracking-[0.08em] text-white uppercase">
@@ -231,6 +233,8 @@ export default function Footer({ theme = 'light' }: FooterProps) {
                   alt=""
                   width={28}
                   height={28}
+                  loading="lazy"
+                  decoding="async"
                   className="size-7 shrink-0 rounded-[7px]"
                 />
                 <span className="font-display text-[17px] font-semibold tracking-[0.06em] text-ink uppercase">

@@ -25,7 +25,7 @@ import LivePhoneViewport, {
   type LivePhoneIframeControl,
   type ViewportPreset,
 } from '@/components/igloo/LivePhoneViewport';
-import { markHeroMeasured, scrollToId } from '@/components/SmoothScroll';
+import { dispatchPrefetchRelease, markHeroMeasured, scrollToId } from '@/components/SmoothScroll';
 import { IGLOO_STRUCTURES, type IglooStructureItem } from '@/content/home';
 import { buildLiveAppHash, subscribeLiveAppView, type LiveAppViewId } from '@/lib/liveApp';
 
@@ -754,6 +754,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
   }, []);
 
   const handleJumpDownloadFromModal = useCallback(() => {
+    dispatchPrefetchRelease();
     lastFocusRef.current = null;
     setInspectorStructure(null);
     window.requestAnimationFrame(() => scrollToId('download'));
@@ -1355,6 +1356,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
                   </button>
                   <button
                     type="button"
+                    onPointerEnter={dispatchPrefetchRelease}
                     onClick={handleJumpDownloadFromModal}
                     className="igloo-bracket-btn min-h-[42px] bg-white/[0.05] px-4 py-2.5 text-[13.5px] tracking-[0.04em] hover:bg-white/[0.15] sm:text-[12px] sm:tracking-[0.06em]"
                   >
