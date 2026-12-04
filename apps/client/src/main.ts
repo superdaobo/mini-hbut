@@ -67,6 +67,12 @@ const mountApp = () => {
 }
 
 const runDeferredInitializers = () => {
+  // 官网演示模式：跳过 350KB+ Markdown/KaTeX 引擎与原生升级迁移任务，仅加载轻量图标子集
+  if (import.meta.env.VITE_WEBSITE_DEMO === '1') {
+    void loadLocalIconFonts()
+    return
+  }
+
   const run = () => {
     // 本地图标字体（含 Material Symbols FontFace，详情页图标依赖）
     void loadLocalIconFonts()
@@ -96,12 +102,6 @@ const runDeferredInitializers = () => {
           console.warn('[Bootstrap] debug bridge init failed:', error)
         })
     }
-  }
-
-  // 官网演示：立即加载字体（详情页一进就要图标）
-  if (isWebsiteDemo) {
-    run()
-    return
   }
 
   if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {

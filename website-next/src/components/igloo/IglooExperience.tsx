@@ -1,28 +1,51 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import dynamic from 'next/dynamic';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import { ArrowUpRight } from 'lucide-react';
+import { useDeviceTier } from '@/components/hero/stage/useDeviceTier';
 import HeroAutoDirector from '@/components/igloo/HeroAutoDirector';
+import IglooFallbackBackdrop from '@/components/igloo/IglooFallbackBackdrop';
 import IglooHud from '@/components/igloo/IglooHud';
-import type { IglooWorldCanvasProps } from '@/components/igloo/IglooWorldCanvas';
+import IglooPreloader from '@/components/igloo/IglooPreloader';
+import type {
+  IglooLoadStage,
+  IglooReadyReason,
+  IglooWorldCanvasProps,
+} from '@/components/igloo/IglooWorldCanvas';
 import LivePhoneViewport, {
   type LivePhoneIframeControl,
   type ViewportPreset,
 } from '@/components/igloo/LivePhoneViewport';
-import { markHeroMeasured, scrollToId } from '@/components/SmoothScroll';
+import { dispatchPrefetchRelease, markHeroMeasured, scrollToId } from '@/components/SmoothScroll';
 import { IGLOO_STRUCTURES, type IglooStructureItem } from '@/content/home';
 import { buildLiveAppHash, subscribeLiveAppView, type LiveAppViewId } from '@/lib/liveApp';
 
-const IglooWorldCanvas = dynamic<IglooWorldCanvasProps & { burstNonce?: number }>(
-  () => import('./IglooWorldCanvas'),
-  {
-    ssr: false,
-    loading: () => <div aria-hidden="true" className="fixed inset-0 z-0 bg-[#a0a5b1]" />,
-  },
-);
+/** 首屏 3D 场景等待硬超时上限（6s–8s 区间，防止弱网/资源阻断永久死锁） */
+const PRELOADER_HARD_TIMEOUT_MS = 7000;
+
+const LOAD_STAGE_LABELS: Record<IglooLoadStage, string> = {
+  'bundle-loaded': '初始化 3D 空间',
+  'canvas-ready': '建立 WebGL 渲染管线',
+  'sculpture-built': '构建 3D 物理模型',
+  'terrain-built': '构建冰川地形与氛围',
+  'scene-mounted': '准备首帧渲染',
+  'first-frame': '场景就绪',
+  fallback: '场景就绪',
+};
 
 const SCRAMBLE_GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_';
+
+// SSR 安全布局副作用：客户端在首帧 paint 前同步判定桌面/移动端断点，减少 iframe 延迟挂载
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 type StageIndex = 0 | 1 | 2 | 3;
 type LayerStageIndex = 1 | 2 | 3;
@@ -241,6 +264,101 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
   const darkTailRef = useRef<HTMLDivElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
 
+  // 设备图形档位与首屏 3D 物理模型真就绪进场门控（低配/降级零 3D chunk 下载）
+  const deviceTier = useDeviceTier();
+  const [loadedCanvas, setLoadedCanvas] = useState<{
+    Component: ComponentType<IglooWorldCanvasProps>;
+  } | null>(null);
+  const [canvasChunkFailed, setCanvasChunkFailed] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [loadStageLabel, setLoadStageLabel] = useState('初始化冰川空间');
+  const [sceneReady, setSceneReady] = useState(false);
+  const [stageRevealed, setStageRevealed] = useState(false);
+  const sceneReadyRef = useRef(false);
+  const maxLoadProgressRef = useRef(0);
+
+  const advanceLoadProgress = useCallback((progress: number, label?: string) => {
+    if (sceneReadyRef.current) return;
+    if (progress > maxLoadProgressRef.current) {
+      maxLoadProgressRef.current = progress;
+      setLoadProgress(progress);
+    }
+    if (label) {
+      setLoadStageLabel(label);
+    }
+  }, []);
+
+  const markSceneReady = useCallback((_reason: IglooReadyReason | 'timeout') => {
+    if (sceneReadyRef.current) return;
+    sceneReadyRef.current = true;
+    maxLoadProgressRef.current = 100;
+    setLoadProgress(100);
+    setLoadStageLabel('场景就绪');
+    setSceneReady(true);
+  }, []);
+
+  const handleCanvasLoadProgress = useCallback(
+    (stage: IglooLoadStage, progress: number) => {
+      advanceLoadProgress(progress, LOAD_STAGE_LABELS[stage]);
+    },
+    [advanceLoadProgress],
+  );
+
+  const handleCanvasSceneReady = useCallback(
+    (reason: IglooReadyReason) => {
+      markSceneReady(reason);
+    },
+    [markSceneReady],
+  );
+
+  const handleFallbackReady = useCallback(() => {
+    markSceneReady('fallback');
+  }, [markSceneReady]);
+
+  const handleStageRevealed = useCallback(() => {
+    setStageRevealed(true);
+  }, []);
+
+  // 7000ms 硬超时兜底：极端弱网或 3D chunk 被阻断时必然放行揭幕，绝不永久死锁
+  useEffect(() => {
+    if (sceneReady) return;
+    const timeoutId = window.setTimeout(() => {
+      markSceneReady('timeout');
+    }, PRELOADER_HARD_TIMEOUT_MS);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [sceneReady, markSceneReady]);
+
+  // 按设备档位按需动态导入 3D 画布（tier === 'low' 零 3D chunk 下载；chunk 加载异常立即切换降级层）
+  useEffect(() => {
+    if (deviceTier === null) return;
+
+    if (deviceTier === 'low') {
+      advanceLoadProgress(60, '切换轻量静态空间');
+      return;
+    }
+
+    if (loadedCanvas || canvasChunkFailed) return;
+
+    let cancelled = false;
+    advanceLoadProgress(22, '加载 3D 渲染引擎');
+
+    import('./IglooWorldCanvas')
+      .then((mod) => {
+        if (cancelled) return;
+        setLoadedCanvas({ Component: mod.default });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCanvasChunkFailed(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [deviceTier, loadedCanvas, canvasChunkFailed, advanceLoadProgress]);
+
   // 客户端媒体查询状态：保证桌面端仅在 Sticky 舞台挂载 1 台真机，移动端仅在 Hero 挂载 1 台真机（零双 iframe）
   const [isDesktop, setIsDesktop] = useState<boolean | null>(null);
   const isDesktopRef = useRef<boolean>(false);
@@ -295,8 +413,8 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
   const [inspectorVisible, setInspectorVisible] = useState(false);
   const [decodedCodeLine, setDecodedCodeLine] = useState('');
 
-  // 客户端断点监听（lg: >= 1024px）， hydration 安全且避免同时挂载两台 iframe
-  useEffect(() => {
+  // 客户端断点监听（lg: >= 1024px），hydration 安全且在首帧前尽早挂载唯一真机 iframe
+  useIsomorphicLayoutEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
     const sync = () => {
       isDesktopRef.current = mq.matches;
@@ -636,6 +754,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
   }, []);
 
   const handleJumpDownloadFromModal = useCallback(() => {
+    dispatchPrefetchRelease();
     lastFocusRef.current = null;
     setInspectorStructure(null);
     window.requestAnimationFrame(() => scrollToId('download'));
@@ -671,17 +790,48 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
   }, [activeStage, activeView]);
 
   const hideHeroRails = activeStage > 0 || viewportMode === 'wide';
+  const LoadedWorldCanvas = loadedCanvas?.Component ?? null;
 
   return (
     <div className="relative min-h-svh w-full overflow-x-clip bg-[#a0a5b1]">
-      {/* 1. 固定全视口 3D 冰川雾气、雪山山脊与环绕晶体光环 WebGL 画布 */}
-      <IglooWorldCanvas
-        scrollProgressRef={scrollProgressRef}
-        exploded={exploded}
-        inspectorOpen={inspectorStructure !== null}
-        onToggleExplode={handleToggleExplode}
-        burstNonce={burstNonce}
+      {/* 0. 首屏冰川真进度加载遮罩（SSR 首帧即见，严格等待 3D 物理模型或降级层首帧就绪后走完 100% 揭幕） */}
+      <IglooPreloader
+        targetProgress={loadProgress}
+        ready={sceneReady}
+        stageLabel={loadStageLabel}
+        onRevealed={handleStageRevealed}
       />
+
+      {/* 1. 固定全视口 3D 冰川雾气、雪山山脊与环绕晶体光环 WebGL 画布（低配/异常零 3D chunk 降级） */}
+      {deviceTier === null ? (
+        <div aria-hidden="true" className="fixed inset-0 z-0 bg-[#A0A5B1]" />
+      ) : deviceTier === 'low' || canvasChunkFailed ? (
+        <IglooFallbackBackdrop
+          scrollProgressRef={scrollProgressRef}
+          exploded={exploded}
+          inspectorOpen={inspectorStructure !== null}
+          onReady={handleFallbackReady}
+        />
+      ) : LoadedWorldCanvas ? (
+        <LoadedWorldCanvas
+          tier={deviceTier}
+          scrollProgressRef={scrollProgressRef}
+          exploded={exploded}
+          inspectorOpen={inspectorStructure !== null}
+          onToggleExplode={handleToggleExplode}
+          burstNonce={burstNonce}
+          onLoadProgress={handleCanvasLoadProgress}
+          onSceneReady={handleCanvasSceneReady}
+        />
+      ) : sceneReady ? (
+        <IglooFallbackBackdrop
+          scrollProgressRef={scrollProgressRef}
+          exploded={exploded}
+          inspectorOpen={inspectorStructure !== null}
+        />
+      ) : (
+        <div aria-hidden="true" className="fixed inset-0 z-0 bg-[#A0A5B1]" />
+      )}
 
       {/* 2. 固定四角等宽空间 HUD */}
       <IglooHud
@@ -732,7 +882,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
                 className="pointer-events-none absolute -inset-10 -z-10 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.3)_0%,rgba(220,235,255,0.1)_44%,transparent_72%)] blur-2xl"
               />
 
-              {isDesktop === true ? (
+              {isDesktop === true && !inspectorStructure ? (
                 <LivePhoneViewport
                   activeView={activeView}
                   onSelectView={handlePassivePhoneSync}
@@ -775,6 +925,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
               activeStage={activeStage}
               inspectorOpen={inspectorStructure !== null}
               iframeReady={heroIframeReady}
+              stageRevealed={stageRevealed}
               viewportMode={viewportMode}
               iframeActivityNonce={iframeActivityNonce}
               iframeControlRef={heroIframeControlRef}
@@ -820,7 +971,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
                   className="pointer-events-none absolute -inset-8 -z-10 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.3)_0%,rgba(220,235,255,0.1)_44%,transparent_72%)] blur-2xl"
                 />
 
-                {isDesktop === false ? (
+                {isDesktop === false && !inspectorStructure ? (
                   <LivePhoneViewport
                     activeView={activeView}
                     onSelectView={handlePassivePhoneSync}
@@ -1205,6 +1356,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
                   </button>
                   <button
                     type="button"
+                    onPointerEnter={dispatchPrefetchRelease}
                     onClick={handleJumpDownloadFromModal}
                     className="igloo-bracket-btn min-h-[42px] bg-white/[0.05] px-4 py-2.5 text-[13.5px] tracking-[0.04em] hover:bg-white/[0.15] sm:text-[12px] sm:tracking-[0.06em]"
                   >

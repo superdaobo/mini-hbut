@@ -5,7 +5,7 @@
         <!-- 与「通知 / 我的」一致：整图圆形裁切，避免圆底里再嵌方框图标 -->
         <img
           class="home-logo-img"
-          src="/splash/app_icon.png"
+          :src="appIconSmUrl"
           alt="HBUT"
           width="32"
           height="32"
@@ -172,7 +172,7 @@
         <div v-else-if="todayLoading" class="text-center py-8 text-gray-400 text-sm">{{ t(todayI18n.loading) }}</div>
         <div v-else-if="todayError" class="text-center py-8 text-red-400 text-sm">{{ todayError }}</div>
         <div v-else-if="todayCourses.length === 0" class="flex flex-col items-center py-8">
-          <img src="/splash/course_done_icon.webp" class="today-empty-icon" alt="All done" />
+          <img :src="courseDoneIconUrl" class="today-empty-icon" alt="All done" />
           <span class="text-gray-400 text-sm">{{ t(todayI18n.empty) }}</span>
         </div>
 
@@ -223,7 +223,7 @@
                   <p v-else-if="course.room" class="text-xs opacity-90 flex items-center"><i class="fas fa-map-marker-alt mr-1"></i> {{ course.room }}</p>
                 </div>
                 <!-- 装饰插画必须是卡片自身子节点：挂进右侧导轨会跟随其内容盒高度而缩水 -->
-                <img src="/splash/campus_illustration.webp" class="today-course-illustration" alt="" />
+                <img :src="campusIllustrationUrl" class="today-course-illustration" alt="" />
                 <!-- Right side: countdown + button。真实 flex 列，宽度由内容自适应，不再与文本区预留宽度手动对齐。
                      -mt-3 / -mb-4 抵消卡片的 pt-3 / pb-4 使导轨与卡片同高：否则垂直居中基准会从卡片盒变成内容盒，
                      倒计时与按钮会上移 2px（改卡片纵向内边距时必须同步这里） -->

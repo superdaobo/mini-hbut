@@ -19,6 +19,8 @@ type SmartLinkProps = {
   className?: string;
   /** 点击后的回调（如关闭移动端菜单），在任意分支都会调用 */
   onNavigate?: () => void;
+  /** 是否允许 Next.js 自动预取目标路由，默认关闭以避免首屏并发拉取次级页分片 */
+  prefetch?: boolean;
   'aria-current'?: 'page' | undefined;
   'aria-label'?: string;
   tabIndex?: number;
@@ -28,7 +30,14 @@ export function isExternalHref(href: string): boolean {
   return /^https?:\/\//i.test(href);
 }
 
-export default function SmartLink({ href, children, className, onNavigate, ...aria }: SmartLinkProps) {
+export default function SmartLink({
+  href,
+  children,
+  className,
+  onNavigate,
+  prefetch = false,
+  ...aria
+}: SmartLinkProps) {
   const pathname = usePathname();
   const isHome = pathname === '/' || pathname === '';
 
@@ -55,7 +64,7 @@ export default function SmartLink({ href, children, className, onNavigate, ...ar
   };
 
   return (
-    <Link href={href} className={className} onClick={handleClick} data-smart-link="true" {...aria}>
+    <Link href={href} prefetch={prefetch} className={className} onClick={handleClick} data-smart-link="true" {...aria}>
       {children}
     </Link>
   );

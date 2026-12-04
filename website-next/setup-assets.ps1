@@ -1,23 +1,17 @@
-﻿# 从 apps/client 与原 website 目录只读复制静态资源到 website-next/public（不修改源目录）
-# 在 D:\Documents\C_learn\成绩查询\tauri-app\website-next 目录下运行：.\setup-assets.ps1
+﻿# 从原 website 目录只读复制离线发布清单与演示包到 website-next/public（不修改源目录）
+# 官网图标（public/icon.svg、public/icon.png、public/favicon.ico）由 website-next 独立维护瘦身版本，不再由 apps/client 源图覆盖。
+# 在 website-next 目录下运行：.\setup-assets.ps1
 $ErrorActionPreference = 'Stop'
 $dst = Join-Path $PSScriptRoot 'public'
-$clientPublic = Resolve-Path (Join-Path $PSScriptRoot '..\apps\client\public')
 $oldWebsitePublic = Resolve-Path (Join-Path $PSScriptRoot '..\website\public')
 
 New-Item -ItemType Directory -Force -Path $dst | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $dst 'releases') | Out-Null
-New-Item -ItemType Directory -Force -Path (Join-Path $dst 'splash') | Out-Null
 
-# 同步最新版图形化 "M" 软件图标（不再使用旧校徽）
-$mIconPng = Join-Path $clientPublic 'splash\app_icon.png'
-$mIconSvg = Join-Path $clientPublic 'favicon.svg'
-if (Test-Path $mIconPng) {
-  Copy-Item -Force $mIconPng (Join-Path $dst 'icon.png')
-  Copy-Item -Force $mIconPng (Join-Path $dst 'splash\app_icon.png')
-}
-if (Test-Path $mIconSvg) {
-  Copy-Item -Force $mIconSvg (Join-Path $dst 'icon.svg')
+# 清理历史冗余的零引用 public/splash/app_icon.png
+$legacySplashIcon = Join-Path $dst 'splash\app_icon.png'
+if (Test-Path $legacySplashIcon) {
+  Remove-Item -Force $legacySplashIcon
 }
 
 # 同步离线发布清单兜底文件

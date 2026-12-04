@@ -7,7 +7,7 @@
  *  - utils：颜色分配 / 布局合并 / 日历事件 / 导入导出 / 学期派生 / 弹窗存储 等纯函数
  * 本文件仅保留：props/emits 契约、composable 组合、事件接线、Widget 深链接与生命周期编排。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   clearScheduleLock,
   consumeScheduleSwitchPending,
@@ -23,8 +23,13 @@ import { formatRelativeTime } from '../utils/time.js'
 
 import { useAuthStore } from '../stores/auth'
 import { isTeacherRole } from '../config/role_capabilities.js'
-import TeacherClassScheduleView from '../features/teacher/views/TeacherClassScheduleView.vue'
-import TeacherRoomScheduleView from '../features/teacher/views/TeacherRoomScheduleView.vue'
+// 教师班级/教室课表按需懒加载，避免学生端及官网演示冷切周视图课表时同步拉取教师端代码
+const TeacherClassScheduleView = defineAsyncComponent(
+  () => import('../features/teacher/views/TeacherClassScheduleView.vue')
+)
+const TeacherRoomScheduleView = defineAsyncComponent(
+  () => import('../features/teacher/views/TeacherRoomScheduleView.vue')
+)
 import { useConfirmDialog } from '../features/schedule/composables/useConfirmDialog'
 import { useScheduleMenu } from '../features/schedule/composables/useScheduleMenu'
 import { useScheduleSemester } from '../features/schedule/composables/useScheduleSemester'
