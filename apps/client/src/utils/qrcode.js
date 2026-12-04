@@ -21,9 +21,9 @@ export async function qrToDataURL(text, options = {}) {
   const width = Number(options.width) > 0 ? Number(options.width) : 220
   const margin = Number.isFinite(Number(options.margin)) ? Number(options.margin) : 1
 
-  // 1) 预构建后的 qrcode（动态 import，不阻塞组件挂载）
+  // 1) 预构建后的 qrcode（动态 import，不阻塞组件挂载，由 Vite 正常打包以支持离线毫秒出图）
   try {
-    const mod = await import(/* @vite-ignore */ 'qrcode')
+    const mod = await import('qrcode')
     const api = resolveQrApi(mod)
     if (api) {
       return await api.toDataURL(payload, {

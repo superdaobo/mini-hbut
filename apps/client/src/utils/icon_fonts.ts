@@ -104,6 +104,17 @@ export const ensureMaterialSymbolsFont = (): Promise<boolean> => {
 
 /** Font Awesome + Material Symbols（详情页图标依赖后者） */
 export const loadLocalIconFonts = (): Promise<void> => {
+  // 官网离线演示包：仅加载极简 SVG Mask 图标子集 + Material Symbols，
+  // 跳过 71 KB 全量 FontAwesome CSS 与 119 KB fa-solid-900.woff2（编译期 tree-shake）
+  if (import.meta.env.VITE_WEBSITE_DEMO === '1') {
+    return Promise.all([
+      import('../styles/website-demo-fa-icons.css'),
+      ensureMaterialSymbolsFont(),
+    ]).then(() => undefined).catch((e) => {
+      console.warn('[Bootstrap] local icon fonts load failed:', e)
+    })
+  }
+
   return Promise.all([
     import('@fortawesome/fontawesome-free/css/fontawesome.css'),
     import('@fortawesome/fontawesome-free/css/solid.css'),
