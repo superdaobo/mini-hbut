@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { TEmptyState, TPageHeader } from './templates'
-import { canUseLocalModuleBridgePreview, isLocalModuleBridgePreviewUrl, isLocalModuleContentOrigin, resolveModuleHostPreviewSource } from '../utils/more_modules.js'
+import { MODULE_REMOTE_OPEN_HOSTS, canUseLocalModuleBridgePreview, isLocalModuleBridgePreviewUrl, isLocalModuleContentOrigin, resolveModuleHostPreviewSource } from '../utils/more_modules.js'
+import { decideFrameSandbox } from '../utils/more_modules/frame_sandbox'
 import {
   computeGrantedCapabilities,
   readModuleGrant,
@@ -263,23 +264,26 @@ const frameSrc = computed(() =>
 )
 
 /**
- * #1165 T04：只有**本机模块内容**（我们自己的内容服务 origin）加 sandbox。
+ * #1165 T04 + #1251：iframe sandbox 策略统一委托给 `decideFrameSandbox`。
  *
- * 远端游戏 iframe 暂不加：它们依赖 fullscreen / 输入聚焦等能力，且与宿主本就跨源；
- * 远端模块的收紧由 T07 的显式来源与能力握手处理（不在 T04 里顺手改，避免打断 11 个游戏）。
+ * - 本机模块内容（独立端口 4398）始终使用 `SANDBOX_LOCAL`；
+ * - 远端 iframe 默认不加（保持 11 个既有游戏零回归）；
+ *   当灰度开关 `VITE_ENFORCE_REMOTE_MODULE_SANDBOX=1` 开启时：
+ *   白名单远端使用 `SANDBOX_REMOTE_APPROVED`（不含 `allow-same-origin`），
+ *   未审核远端收紧为 `SANDBOX_REMOTE_DENIED`（空串，不授予脚本权限）。
  */
-const frameSandbox = computed(() => {
-  const src = safeText(frameSrc.value)
-  if (!src) return undefined
-  try {
-    return isLocalModuleContentOrigin(new URL(src).origin)
-      ? // 只给「跑脚本 + 保留自身 origin + 表单/弹窗/指针锁/下载」；导航类与弹模态类能力一律不给
-        'allow-scripts allow-same-origin allow-forms allow-popups allow-pointer-lock allow-downloads'
-      : undefined
-  } catch {
-    return undefined
-  }
-})
+const frameSandbox = computed(() =>
+  decideFrameSandbox({
+    src: safeText(frameSrc.value),
+    isLocalContentOrigin: isLocalModuleContentOrigin,
+    approvedRemoteOrigins: [
+      ...MODULE_REMOTE_OPEN_HOSTS.map((host) => `https://${host}`),
+      ...(Array.isArray(hostFlags.value.allowed_game_origins)
+        ? hostFlags.value.allowed_game_origins
+        : [])
+    ]
+  })
+)
 
 const hasEmbeddedFrameHeight = computed(() => frameContentHeight.value > 0)
 
