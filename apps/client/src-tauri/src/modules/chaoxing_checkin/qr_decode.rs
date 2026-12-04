@@ -20,25 +20,44 @@ pub fn decode_qr_image(bytes: &[u8], _mime: &str) -> Result<String, CheckinError
     decode_from_dynamic_image(&img)
 }
 
+/// 放大重试的原图尺寸上限（长边像素）：手机拍的原图本身够大，再放大只会白白占内存。
+const UPSCALE_RETRY_MAX_SIDE: u32 = 1500;
+
 /// 从 `DynamicImage` 中解码 QR 码（供 screen_capture 模块使用）。
+///
+/// 先按原图识别；识别不到时，再按 2 倍、3 倍最近邻放大后重试。
+/// 原因：网页 / 屏幕截图里每个模块只有 4–6 像素，而且常被浏览器按非整数倍缩放，rqrr 会连一个定位图案都找不到。
+/// goal-20 T09 实测：900×586 的测试网页截图原图 0 个 grid，放大 2 倍后 1 个 grid 并解码成功。
+/// 每个检测到的 grid 都会尝试解码，不只取第一个，避免误检的类定位图案挡住真正的二维码。
 pub fn decode_from_dynamic_image(img: &image::DynamicImage) -> Result<String, CheckinErrorCode> {
-    let luma = img.to_luma8();
+    if let Some(content) = decode_luma(img.to_luma8()) {
+        return Ok(content);
+    }
+    if img.width().max(img.height()) <= UPSCALE_RETRY_MAX_SIDE {
+        for scale in [2u32, 3] {
+            let upscaled = image::imageops::resize(
+                &img.to_luma8(),
+                img.width() * scale,
+                img.height() * scale,
+                image::imageops::FilterType::Nearest,
+            );
+            if let Some(content) = decode_luma(upscaled) {
+                return Ok(content);
+            }
+        }
+    }
+    Err(CheckinErrorCode::BadRequest)
+}
+
+/// 在一张灰度图里找二维码：依次尝试每个检测到的 grid，返回第一个非空内容。
+fn decode_luma(luma: image::GrayImage) -> Option<String> {
     let mut prepared = rqrr::PreparedImage::prepare(luma);
-    let grids = prepared.detect_grids();
-
-    if grids.is_empty() {
-        return Err(CheckinErrorCode::BadRequest);
-    }
-
-    let (_, content) = grids[0]
-        .decode()
-        .map_err(|_| CheckinErrorCode::BadRequest)?;
-
-    if content.is_empty() {
-        return Err(CheckinErrorCode::BadRequest);
-    }
-
-    Ok(content)
+    prepared
+        .detect_grids()
+        .iter()
+        .filter_map(|grid| grid.decode().ok())
+        .map(|(_, content)| content)
+        .find(|content| !content.is_empty())
 }
 
 #[cfg(test)]
@@ -109,6 +128,68 @@ mod unit {
 
         let result = decode_from_dynamic_image(&dynamic);
         assert_eq!(result.unwrap(), url);
+    }
+
+    /// 深色页面里白色卡片上的二维码（模块约 5.4 像素，最近邻缩放）：原图即可识别，锁定「不会误伤正常截图」。
+    fn screenshot_like(content: &str) -> image::DynamicImage {
+        let code = qrcode::QrCode::new(content.as_bytes()).unwrap();
+        let modules = code
+            .render::<image::Luma<u8>>()
+            .quiet_zone(true)
+            .module_dimensions(1, 1)
+            .build();
+        let side = (modules.width() as f32 * 5.4).round() as u32;
+        let scaled =
+            image::imageops::resize(&modules, side, side, image::imageops::FilterType::Nearest);
+        let mut page = image::GrayImage::from_pixel(900, 586, image::Luma([18u8]));
+        let card = image::GrayImage::from_pixel(side + 24, side + 24, image::Luma([255u8]));
+        image::imageops::overlay(&mut page, &card, 300, 140);
+        image::imageops::overlay(&mut page, &scaled, 312, 152);
+        image::DynamicImage::ImageLuma8(page)
+    }
+
+    #[test]
+    fn decode_qr_card_on_dark_page() {
+        let link = "minihbut://school-login?request_id=slr_AAAAAAAAAAAAAAAAAAAAAA&code=BBBBBBBBBBBBBBBBBBBBBB";
+        let img = screenshot_like(link);
+        assert_eq!(decode_from_dynamic_image(&img).unwrap(), link);
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+        assert_eq!(
+            decode_qr_image(&buf.into_inner(), "image/png").unwrap(),
+            link
+        );
+    }
+
+    #[test]
+    fn decode_real_browser_screenshot_of_the_demo_page() {
+        // goal-20 T09 实测回归：Edge 里截的测试网页（本机临时服务，请求号只在本机有效）。
+        // 原图 rqrr 找不到任何 grid，必须靠放大重试才能识别。
+        let png = include_bytes!("testdata/browser_screenshot_school_login_qr.png");
+        let img = image::load_from_memory(png).unwrap();
+        assert!(
+            decode_luma(img.to_luma8()).is_none(),
+            "原图本身就能识别时，本用例不再覆盖放大路径"
+        );
+        let content = decode_qr_image(png, "image/png").unwrap();
+        assert!(
+            content.starts_with("minihbut://school-login?request_id=slr_")
+                && content.contains("&code="),
+            "{content}"
+        );
+    }
+    #[test]
+    fn huge_images_are_not_upscaled() {
+        // 超过上限的大图不做放大重试：没有二维码就直接失败，不会分配 9 倍内存
+        let blank = image::DynamicImage::ImageLuma8(image::GrayImage::from_pixel(
+            UPSCALE_RETRY_MAX_SIDE + 1,
+            10,
+            image::Luma([255u8]),
+        ));
+        assert_eq!(
+            decode_from_dynamic_image(&blank).unwrap_err(),
+            CheckinErrorCode::BadRequest
+        );
     }
 
     #[test]
