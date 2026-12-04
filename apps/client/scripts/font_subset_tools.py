@@ -68,6 +68,42 @@ def ligature_name_map(font):
     return out
 
 
+def _prune_ligature_subtable(subtable, rev, allowed_names):
+    """裁剪单个 ligature 子表（兼容 Extension 类型 7），仅保留 allowed_names 中的连字。"""
+    if subtable is None:
+        return
+    if hasattr(subtable, "ExtSubTable"):
+        _prune_ligature_subtable(subtable.ExtSubTable, rev, allowed_names)
+        return
+    ligatures = getattr(subtable, "ligatures", None)
+    if not ligatures:
+        return
+    pruned = {}
+    for first, items in ligatures.items():
+        kept_items = []
+        for ligature in items:
+            components = [first] + list(ligature.Component)
+            text = "".join(rev.get(name, "") for name in components)
+            if text in allowed_names:
+                kept_items.append(ligature)
+        if kept_items:
+            pruned[first] = kept_items
+    subtable.ligatures = pruned
+
+
+def _prune_gsub_ligatures(font, allowed_names):
+    """在 Subsetter 闭包前先裁剪 GSUB 连字表，避免 cmap 单字符触发全量图标泄漏。"""
+    gsub = font.get("GSUB")
+    if gsub is None or gsub.table.LookupList is None:
+        return
+    rev = _reverse_cmap(font)
+    for lookup in gsub.table.LookupList.Lookup:
+        if lookup.LookupType not in (4, 7):
+            continue
+        for subtable in lookup.SubTable:
+            _prune_ligature_subtable(subtable, rev, allowed_names)
+
+
 def _font_facts(path):
     font = TTFont(path)
     ligatures = ligature_name_map(font)
@@ -125,13 +161,15 @@ def cmd_subset(args):
     # ligature 名的审计走 manifest（从 GSUB 解析），不依赖 post 表。
     options.glyph_names = False
 
-    # 顺序刻意为「先子集化、后 pin 轴」：
-    # 1) Subsetter 在**原始可变字体**上做 layout closure（rvrn / FeatureVariations
-    #    尚未被改写），字形名与源字体一致 —— 先 instancer 会把 FILL 轴的 variation
-    #    alternates（`*.fill` 字形名）内联进 GSUB，subsetter 闭包后引用到不存在于
-    #    glyf 的字形（实测 KeyError 'readiness_score.fill'）；
-    # 2) pin 轴放在子集之后：只对保留下来的少量字形做实例化，gvar 被裁剪到仅剩
-    #    FILL 轴 —— 若保留全量 gvar，子集字体会从 ~320KB 暴涨到 ~3.8MB。
+    # 顺序刻意为「先裁剪 GSUB 连字、再子集化、最后 pin 轴」：
+    # 1) #1425：Subsetter 默认 layout_closure=True，populate(text=...) 放入的 a-z_23 等单字符
+    #    会命中源字体里 4,000+ 个无关图标连字并把它们整批闭包拉进子集；因此先裁剪 GSUB 的
+    #    LigatureSubst（含 Extension Type 7），只留下本次 kept 清单中的连字规则；
+    # 2) Subsetter 在**原始可变字体**上做 layout closure（rvrn / FeatureVariations
+    #    尚未被改写），字形名与源字体一致，从而为保留图标一并保留 FILL 轴对应的实心变体字形；
+    # 3) pin 轴放在子集之后：只对保留下来的少量字形做实例化，gvar 被裁剪到仅剩
+    #    FILL 轴 —— 若保留全量 gvar，子集字体会从 ~35KB 暴涨到数 MB。
+    _prune_gsub_ligatures(source, set(kept))
     subsetter = Subsetter(options=options)
     subsetter.populate(text="".join(kept) + DEFAULT_FALLBACK_CHARS)
     subsetter.subset(source)

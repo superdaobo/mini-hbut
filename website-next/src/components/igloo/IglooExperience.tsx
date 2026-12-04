@@ -4,13 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import dynamic from 'next/dynamic';
 import { ArrowUpRight } from 'lucide-react';
 import HeroAutoDirector from '@/components/igloo/HeroAutoDirector';
+import IglooFallbackBackdrop from '@/components/igloo/IglooFallbackBackdrop';
 import IglooHud from '@/components/igloo/IglooHud';
 import type { IglooWorldCanvasProps } from '@/components/igloo/IglooWorldCanvas';
 import LivePhoneViewport, {
   type LivePhoneIframeControl,
   type ViewportPreset,
 } from '@/components/igloo/LivePhoneViewport';
-import { markHeroMeasured, scrollToId } from '@/components/SmoothScroll';
+import { useDeviceTier } from '@/components/hero/stage/useDeviceTier';
+import { dispatchPrefetchRelease, markHeroMeasured, scrollToId } from '@/components/SmoothScroll';
 import { IGLOO_STRUCTURES, type IglooStructureItem } from '@/content/home';
 import { buildLiveAppHash, subscribeLiveAppView, type LiveAppViewId } from '@/lib/liveApp';
 
@@ -234,6 +236,8 @@ function LeaderLine({ side, active }: { side: 'left' | 'right'; active: boolean 
 }
 
 export default function IglooExperience({ tailSections }: { tailSections: ReactNode }) {
+  // 外置零 3D 依赖的设备档位门控：low 档位与首帧（null）绝不下载 Three.js / R3F 分片
+  const deviceTier = useDeviceTier();
   const scrollProgressRef = useRef<number>(0);
   const spatialRef = useRef<HTMLDivElement>(null);
   const heroSectionRef = useRef<HTMLElement>(null);
@@ -636,6 +640,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
   }, []);
 
   const handleJumpDownloadFromModal = useCallback(() => {
+    dispatchPrefetchRelease();
     lastFocusRef.current = null;
     setInspectorStructure(null);
     window.requestAnimationFrame(() => scrollToId('download'));
@@ -674,14 +679,25 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
 
   return (
     <div className="relative min-h-svh w-full overflow-x-clip bg-[#a0a5b1]">
-      {/* 1. 固定全视口 3D 冰川雾气、雪山山脊与环绕晶体光环 WebGL 画布 */}
-      <IglooWorldCanvas
-        scrollProgressRef={scrollProgressRef}
-        exploded={exploded}
-        inspectorOpen={inspectorStructure !== null}
-        onToggleExplode={handleToggleExplode}
-        burstNonce={burstNonce}
-      />
+      {/* 1. 固定全视口 3D 冰川雾气、雪山山脊与环绕晶体光环画布（仅 high/medium 才动态加载 WebGL 分片） */}
+      {deviceTier === null ? (
+        <div aria-hidden="true" className="fixed inset-0 z-0 bg-[#a0a5b1]" />
+      ) : deviceTier === 'low' ? (
+        <IglooFallbackBackdrop
+          scrollProgressRef={scrollProgressRef}
+          exploded={exploded}
+          inspectorOpen={inspectorStructure !== null}
+        />
+      ) : (
+        <IglooWorldCanvas
+          tier={deviceTier}
+          scrollProgressRef={scrollProgressRef}
+          exploded={exploded}
+          inspectorOpen={inspectorStructure !== null}
+          onToggleExplode={handleToggleExplode}
+          burstNonce={burstNonce}
+        />
+      )}
 
       {/* 2. 固定四角等宽空间 HUD */}
       <IglooHud
@@ -1205,6 +1221,7 @@ export default function IglooExperience({ tailSections }: { tailSections: ReactN
                   </button>
                   <button
                     type="button"
+                    onPointerEnter={dispatchPrefetchRelease}
                     onClick={handleJumpDownloadFromModal}
                     className="igloo-bracket-btn min-h-[42px] bg-white/[0.05] px-4 py-2.5 text-[13.5px] tracking-[0.04em] hover:bg-white/[0.15] sm:text-[12px] sm:tracking-[0.06em]"
                   >

@@ -1,20 +1,23 @@
 'use client';
 
 import { useEffect, type ReactNode } from 'react';
-import Lenis from 'lenis';
-import { gsap } from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import 'lenis/dist/lenis.css';
+import type Lenis from 'lenis';
 import { BASE_PATH } from '@/lib/basePath';
-
-if (typeof window !== 'undefined') {
-  gsap.registerPlugin(ScrollTrigger);
-}
 
 /** 固定导航 72px + 16px 呼吸空间（与 globals.css 的 scroll-margin-top 保持一致） */
 const NAV_OFFSET = 88;
 
-/** 当前活动的 Lenis 实例（仅 pointer:fine 且未开启减少动态效果时存在） */
+/** 触发下载区提前预取最新稳定版元数据的全局事件名 */
+export const PREFETCH_RELEASE_EVENT = 'mh:prefetch-release';
+
+/** 通知折线以下下载区立即预取最新版本数据 */
+export function dispatchPrefetchRelease(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PREFETCH_RELEASE_EVENT));
+  }
+}
+
+/** 当前活动的 Lenis 实例（仅 pointer:fine 且未开启减少动态效果时按需动态加载） */
 let lenis: Lenis | null = null;
 
 /* ---------- Hero 测量完成信号：带 hash 首次进入时，等 Hero 定好布局再跳转 ---------- */
@@ -37,6 +40,9 @@ function prefersReducedMotion(): boolean {
 const FULL_BLEED_SECTION_IDS = new Set(['top', 'live-app', 'features', 'download', 'about']);
 
 function scrollToIdImpl(id: string, immediate: boolean): void {
+  if (/^download/i.test(id)) {
+    dispatchPrefetchRelease();
+  }
   if (typeof document === 'undefined') return;
   const el = document.getElementById(id);
   if (!el) return;
@@ -65,17 +71,21 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
     const reduced = prefersReducedMotion();
     const fine = window.matchMedia('(pointer: fine)').matches;
 
-    /* ---------- Lenis（仅桌面指针设备） ---------- */
-    let raf: ((time: number) => void) | null = null;
+    /* ---------- Lenis（仅桌面精细指针设备按需动态加载，移动端 / 减动效 0 字节开销） ---------- */
+    let disposed = false;
+    let localLenis: Lenis | null = null;
+
     if (fine && !reduced) {
-      const instance = new Lenis({ lerp: 0.1, smoothWheel: true, autoRaf: false });
-      lenis = instance;
-      instance.on('scroll', ScrollTrigger.update);
-      raf = (time: number) => {
-        instance.raf(time * 1000);
-      };
-      gsap.ticker.add(raf);
-      gsap.ticker.lagSmoothing(0);
+      void import('lenis')
+        .then(({ default: LenisCtor }) => {
+          if (disposed) return;
+          const instance = new LenisCtor({ lerp: 0.1, smoothWheel: true, autoRaf: true });
+          localLenis = instance;
+          lenis = instance;
+        })
+        .catch(() => {
+          // 动态加载失败时静默回退到浏览器原生滚动
+        });
     }
 
     /* ---------- 首页内锚点点击：交给 scrollToId ---------- */
@@ -133,7 +143,6 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
         hashDone = true;
         window.clearTimeout(hashTimer);
         lenis?.resize();
-        ScrollTrigger.refresh();
         scrollToIdImpl(initialId, true);
       };
       if (heroMeasured) {
@@ -148,17 +157,15 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
     }
 
     return () => {
+      disposed = true;
       document.removeEventListener('click', onClick, true);
       window.clearTimeout(hashTimer);
       pendingAfterMeasure = null;
       heroMeasured = false;
-      if (raf) {
-        gsap.ticker.remove(raf);
-        gsap.ticker.lagSmoothing(500, 33);
-      }
-      if (lenis) {
-        lenis.destroy();
-        lenis = null;
+      if (localLenis) {
+        localLenis.destroy();
+        if (lenis === localLenis) lenis = null;
+        localLenis = null;
       }
     };
   }, []);
