@@ -71,36 +71,40 @@
   pointer-events: none;
 }
 
-/* 新页面立即挂载，入场期间内容保持可见。 */
-.view-enter-tab {
-  animation: app-view-fade-in calc(0.16s * var(--ui-motion-scale)) var(--ui-ease-out);
+/* 视图切换动效（iOS 风格方向感知）：
+   - 前进（push）：内容从下方滑入，离开时轻微上移淡出
+   - 返回（back）：内容从上方滑入，离开时轻微下移淡出
+   保留 name="module-fade" 类名（Vue 自动生成），兼容 isCurrentViewDomHealthy 检查 */
+.module-fade-fwd-enter-active,
+.module-fade-fwd-leave-active,
+.module-fade-back-enter-active,
+.module-fade-back-leave-active {
+  transition:
+    opacity calc(var(--ui-duration-normal) * var(--ui-motion-scale)) var(--ui-ease-out),
+    transform calc(var(--ui-duration-normal) * var(--ui-motion-scale)) var(--ui-ease-out);
 }
 
-@keyframes app-view-fade-in {
-  from { opacity: 0.88; }
-  to { opacity: 1; }
+.module-fade-fwd-enter-from {
+  opacity: 0;
+  transform: translateY(14px);
 }
 
-.view-enter-forward,
-.view-enter-back {
-  animation: app-view-slide-in calc(var(--ui-duration-normal) * var(--ui-motion-scale)) var(--ui-ease-out);
+.module-fade-fwd-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
 }
 
-.view-enter-forward { --view-entry-offset: 10px; }
-.view-enter-back { --view-entry-offset: -10px; }
-
-@keyframes app-view-slide-in {
-  from {
-    opacity: 0.88;
-    transform: translateY(var(--view-entry-offset));
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.module-fade-back-enter-from {
+  opacity: 0;
+  transform: translateY(-14px);
 }
 
-/* 兜底：无方向的替换操作保持原淡入。 */
+.module-fade-back-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+/* 兜底：无方向（replace/tab 切换）保持原纯淡入，避免 class 未覆盖时硬切 */
 .module-fade-enter-active,
 .module-fade-leave-active {
   transition:
@@ -115,12 +119,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .view-enter-tab,
-  .view-enter-forward,
-  .view-enter-back {
-    animation: none;
-  }
-
+  .module-fade-fwd-enter-active,
+  .module-fade-fwd-leave-active,
+  .module-fade-back-enter-active,
+  .module-fade-back-leave-active,
   .module-fade-enter-active,
   .module-fade-leave-active {
     transition: none;
