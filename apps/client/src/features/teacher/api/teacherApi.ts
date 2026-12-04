@@ -637,6 +637,63 @@ export const fetchTeacherRosterByClass = (
     options
   )
 
+/** 学习通教师端 WebView 承载目标（只读列表页，严禁签到或任何写动作）。 */
+export type TeacherChaoxingWebTarget = 'work' | 'exam'
+
+/** 学习通教师端 WebView URL 实时解析结果（`enc` 为一次性票据，严禁缓存）。 */
+export interface TeacherChaoxingWebviewUrlData {
+  url: string
+  target: TeacherChaoxingWebTarget
+  courseId: string
+  clazzId: string
+  cpi: string
+  oneTimeTicket: boolean
+}
+
+/**
+ * 学习通教师侧：实时获取作业 / 考试官方 WebView URL（#1361）。
+ *
+ * - Tauri：`teacher_chaoxing_webview_url_fetch(target, courseid, clazzid, cpi)`
+ * - bridge：`POST /v2/teacher/chaoxing-webview-url`
+ *
+ * ⚠️ 硬约束：`enc` 是一次性消费票据，**直接走 `executeTeacherFetch`、严禁走
+ * `runTeacherSingleflight` 或任何本地缓存**，确保每次点击都实时换取最新 `enc`。
+ */
+export const fetchTeacherChaoxingWebviewUrl = (params: {
+  target: TeacherChaoxingWebTarget
+  courseid: string
+  clazzid: string
+  cpi: string
+}): Promise<TeacherLoadState<TeacherChaoxingWebviewUrlData>> =>
+  executeTeacherFetch<TeacherChaoxingWebviewUrlData>({
+    command: 'teacher_chaoxing_webview_url_fetch',
+    tauriArgs: {
+      target: params.target,
+      courseid: params.courseid,
+      clazzid: params.clazzid,
+      cpi: params.cpi
+    },
+    bridgePath: '/v2/teacher/chaoxing-webview-url',
+    bridgePayload: {
+      target: params.target,
+      courseid: params.courseid,
+      clazzid: params.clazzid,
+      cpi: params.cpi
+    },
+    normalize: (raw) => {
+      const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+      return {
+        url: asString(record.url),
+        target: (asString(record.target) === 'exam' ? 'exam' : 'work') as TeacherChaoxingWebTarget,
+        courseId: asString(record.courseId),
+        clazzId: asString(record.clazzId),
+        cpi: asString(record.cpi),
+        oneTimeTicket: Boolean(record.oneTimeTicket ?? true)
+      }
+    },
+    isEmpty: (data) => !data.url
+  })
+
 /**
  * 教师端一码通校园码只读快照（#1360：`teacher_campus_code_fetch` / `/v2/teacher/campus-code`）。
  *

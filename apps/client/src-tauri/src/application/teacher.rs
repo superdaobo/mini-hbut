@@ -379,6 +379,30 @@ impl TeacherService {
             .map_err(ApplicationError::internal)
     }
 
+    /// 学习通教师侧：实时解析作业 / 考试官方 WebView URL（含一次性 `enc` 票据与 `ut=t`，绝不缓存）。
+    pub async fn fetch_chaoxing_webview_url(
+        &self,
+        target: String,
+        courseid: String,
+        clazzid: String,
+        cpi: String,
+    ) -> Result<Value, ApplicationError> {
+        self.ensure_teacher_session().await?;
+        let parsed_target =
+            crate::modules::chaoxing_teacher::TeacherChaoxingWebTarget::parse(&target)
+                .map_err(ApplicationError::internal)?;
+        let client = self.context.client_snapshot().await;
+        crate::modules::chaoxing_teacher::fetch_teacher_webview_url(
+            &client,
+            parsed_target,
+            &courseid,
+            &clazzid,
+            &cpi,
+        )
+        .await
+        .map_err(ApplicationError::internal)
+    }
+
     // ────────────────────────────────────────────────────────────────
     // #1358：教师端一码通（仅教师会话，严格 POST JSON + 独立白名单）
     // ────────────────────────────────────────────────────────────────
