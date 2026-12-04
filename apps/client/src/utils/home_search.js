@@ -21,6 +21,15 @@ const SERVICE_ALIASES = Object.freeze({
   ai: ['AI', '助手', '校园助手']
 })
 
+const PLAYGROUND_SEARCH_ALIASES = Object.freeze([
+  '游乐场',
+  '湖工游乐场',
+  '小游戏',
+  '游戏',
+  '漂流瓶',
+  '积分'
+])
+
 const safeText = (value) => String(value ?? '').trim()
 const normalizeText = (value) => safeText(value).toLowerCase().replace(/\s+/g, '')
 const includesQuery = (value, query) => normalizeText(value).includes(query)
@@ -62,6 +71,21 @@ const scoreService = (module, query) => {
     scoreText(module?.name, query, 120),
     scoreText(module?.desc || module?.description, query, 70),
     scoreText(module?.id, query, 45),
+    ...aliases.map((alias) => scoreText(alias, query, 95))
+  )
+}
+
+const scoreRecommendedApp = (app, query) => {
+  const isBuiltinPlayground =
+    Boolean(app?.isBuiltin) || safeText(app?.appId) === 'builtin-hbut-playground'
+  const aliases = [
+    ...(Array.isArray(app?.aliases) ? app.aliases : []),
+    ...(isBuiltinPlayground ? PLAYGROUND_SEARCH_ALIASES : [])
+  ]
+  return Math.max(
+    scoreText(app?.name, query, 120),
+    scoreText(app?.description, query, 70),
+    scoreText(app?.appId, query, 45),
     ...aliases.map((alias) => scoreText(alias, query, 95))
   )
 }
@@ -197,6 +221,7 @@ const dedupeSearchItems = (items) => {
 export const buildHomeSearchSections = ({
   query = '',
   modules = [],
+  recommendedApps = [],
   courses = [],
   notices = [],
   limitPerSection = 6
@@ -216,6 +241,21 @@ export const buildHomeSearchSections = ({
       color: safeText(module?.color),
       requiresLogin: module?.requiresLogin === true,
       score: scoreService(module, normalizedQuery)
+    }))
+    .filter((item) => item.id && item.title && item.score > 0)
+    .sort(byScoreThenTitle)
+    .slice(0, limitPerSection)
+
+  const recommendedItems = (Array.isArray(recommendedApps) ? recommendedApps : [])
+    .map((app) => ({
+      type: 'recommended_app',
+      id: safeText(app?.appId),
+      title: safeText(app?.name),
+      subtitle: safeText(app?.description),
+      iconUrl: safeText(app?.iconUrl),
+      isBuiltin: Boolean(app?.isBuiltin),
+      raw: app,
+      score: scoreRecommendedApp(app, normalizedQuery)
     }))
     .filter((item) => item.id && item.title && item.score > 0)
     .sort(byScoreThenTitle)
@@ -273,6 +313,7 @@ export const buildHomeSearchSections = ({
 
   return [
     { title: '服务', items: serviceItems },
+    { title: '推荐应用', items: recommendedItems },
     { title: '课程', items: dedupedCourseItems },
     { title: '资讯', items: noticeItems }
   ].filter((section) => section.items.length > 0)
