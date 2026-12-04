@@ -93,6 +93,15 @@ const SYNC_COMMANDS = [
   },
 ] as const;
 
+const DEMO_MSG_READY = 'mini-hbut-demo:ready';
+const DEMO_MSG_NAVIGATE = 'mini-hbut-demo:navigate';
+const DEMO_MSG_VIEW_CHANGED = 'mini-hbut-demo:view-changed';
+
+const SLOW_NETWORK_HINT_MS = 5000;
+const AUTO_RETRY_TIMEOUT_MS = 22000;
+const MAX_AUTO_RETRIES = 2;
+const AUTO_RETRY_BACKOFF_MS = [800, 2000] as const;
+
 function parseHashToView(hash: string): LiveAppViewId | null {
   const clean = String(hash || '').trim();
   if (!clean) return null;
@@ -109,18 +118,27 @@ function parseHashToView(hash: string): LiveAppViewId | null {
   return null;
 }
 
-function isMobileClient(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = String(navigator.userAgent || '');
-  const platform = String(navigator.platform || '');
-  const touchPoints = navigator.maxTouchPoints || 0;
-  return /Android|iPad|iPhone|iPod/i.test(ua) || (platform === 'MacIntel' && touchPoints > 1);
+function isLocalDevHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = String(window.location.hostname || '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
 }
 
-function buildReloadUrlWithNonce(view: LiveAppViewId, nonce: number): string {
+function resolveIframeTargetOrigin(src: string): string {
+  if (typeof window === 'undefined') return '*';
+  try {
+    return new URL(src, window.location.href).origin;
+  } catch {
+    return window.location.origin;
+  }
+}
+
+/** 仅用于手动重新加载、重置或慢网静默重试；常规模块切换统一走 postMessage 无刷新路由 */
+function buildRetryUrl(view: LiveAppViewId, retrySeq: number): string {
+  if (retrySeq <= 0) return buildLiveAppUrl(view);
   const base = resolveLiveAppBaseUrl().replace(/#.*$/, '');
   const sep = base.includes('?') ? '&' : '?';
-  return `${base}${sep}_nav=${nonce}${buildLiveAppHash(view)}`;
+  return `${base}${sep}_retry=${retrySeq}${buildLiveAppHash(view)}`;
 }
 
 function parseOpaqueRgb(color: string | null | undefined): { css: string; lum: number } | null {
@@ -208,6 +226,10 @@ export default function LivePhoneViewport({
   const [status, setStatus] = useState<ProbeStatus>('probing');
   const [iframeSrc, setIframeSrc] = useState<string>('');
   const [iframeReady, setIframeReady] = useState<boolean>(false);
+  const [slowNetwork, setSlowNetwork] = useState<boolean>(false);
+  const [autoRetryCount, setAutoRetryCount] = useState<number>(0);
+  const [unavailableReason, setUnavailableReason] = useState<'missing' | 'timeout'>('timeout');
+  const [isDevGuideEligible, setIsDevGuideEligible] = useState<boolean>(() => isLiveHmrMode());
   const [probeNonce, setProbeNonce] = useState<number>(0);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const [morphing, setMorphing] = useState<boolean>(false);
@@ -215,6 +237,8 @@ export default function LivePhoneViewport({
 
   const activeViewRef = useRef<LiveAppViewId>(activeView);
   activeViewRef.current = activeView;
+  const iframeSrcRef = useRef<string>(iframeSrc);
+  iframeSrcRef.current = iframeSrc;
   const onSelectViewRef = useRef(onSelectView);
   onSelectViewRef.current = onSelectView;
   const viewportModeRef = useRef<ViewportPreset>(viewportMode);
@@ -229,8 +253,11 @@ export default function LivePhoneViewport({
   const lastSyncedViewRef = useRef<LiveAppViewId>(activeView);
   const lastNavNonceRef = useRef<number>(navNonce);
   const skipNextForwardSyncRef = useRef<boolean>(false);
-  const reloadSeqRef = useRef<number>(1);
-  const readyDelayRef = useRef<number | null>(null);
+  const handshakeReadyRef = useRef<boolean>(false);
+  const pendingViewRef = useRef<LiveAppViewId | null>(null);
+  const reloadSeqRef = useRef<number>(0);
+  const loadFallbackTimerRef = useRef<number | null>(null);
+  const autoRetryBackoffTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const morphTimerRef = useRef<number | null>(null);
   const prevViewportModeRef = useRef<ViewportPreset>(viewportMode);
@@ -426,17 +453,47 @@ export default function LivePhoneViewport({
     [cancelProgrammaticScroll],
   );
 
-  const markUnavailable = useCallback(() => {
-    cleanupIframeBridge();
-    cancelProgrammaticScroll();
-    if (readyDelayRef.current !== null) {
-      window.clearTimeout(readyDelayRef.current);
-      readyDelayRef.current = null;
+  const markUnavailable = useCallback(
+    (reason: 'missing' | 'timeout' = 'timeout') => {
+      cleanupIframeBridge();
+      cancelProgrammaticScroll();
+      if (loadFallbackTimerRef.current !== null) {
+        window.clearTimeout(loadFallbackTimerRef.current);
+        loadFallbackTimerRef.current = null;
+      }
+      if (autoRetryBackoffTimerRef.current !== null) {
+        window.clearTimeout(autoRetryBackoffTimerRef.current);
+        autoRetryBackoffTimerRef.current = null;
+      }
+      handshakeReadyRef.current = false;
+      pendingViewRef.current = null;
+      setSlowNetwork(false);
+      setIframeReady(false);
+      setUnavailableReason(reason);
+      setStatus('unavailable');
+      setIframeSrc('');
+    },
+    [cleanupIframeBridge, cancelProgrammaticScroll],
+  );
+
+  const postNavigateToIframe = useCallback((view: LiveAppViewId): boolean => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return false;
+    try {
+      const targetOrigin = resolveIframeTargetOrigin(
+        iframeSrcRef.current || resolveLiveAppBaseUrl(),
+      );
+      win.postMessage({ type: DEMO_MSG_NAVIGATE, view }, targetOrigin);
+      return true;
+    } catch {
+      return false;
     }
-    setIframeReady(false);
-    setStatus('unavailable');
-    setIframeSrc('');
-  }, [cleanupIframeBridge, cancelProgrammaticScroll]);
+  }, []);
+
+  /* 客户端判定是否处于本地开发环境（避免 SSR 水合不一致，线上访客永不展示本地 dev 命令） */
+  useEffect(() => {
+    setIsDevGuideEligible(isLocalDevHost() || isLiveHmrMode());
+  }, []);
 
   /* ---------- 0. Subtle 420ms Glass-Sheen Pulse During Phone <-> Tablet Hardware Morph ---------- */
   useEffect(() => {
@@ -593,91 +650,86 @@ export default function LivePhoneViewport({
     };
   }, [heroMode, disableTilt]);
 
-  /* ---------- 3. Probe & Load 100% Real apps/client Vue 3 App (HMR or Static /app-demo) ---------- */
+  /* ---------- 3. Direct Load for Same-Origin Static /app-demo (Probe ONLY in Cross-Origin HMR Mode) ---------- */
   useEffect(() => {
     let cancelled = false;
+    const hmr = isLiveHmrMode();
+
+    if (loadFallbackTimerRef.current !== null) {
+      window.clearTimeout(loadFallbackTimerRef.current);
+      loadFallbackTimerRef.current = null;
+    }
+    if (autoRetryBackoffTimerRef.current !== null) {
+      window.clearTimeout(autoRetryBackoffTimerRef.current);
+      autoRetryBackoffTimerRef.current = null;
+    }
+
+    handshakeReadyRef.current = false;
+    pendingViewRef.current = null;
+    setSlowNetwork(false);
+    setAutoRetryCount(0);
+    setIframeReady(false);
+
+    // 静态同源模式：彻底跳过 HEAD no-store 前置探测，挂载即刻直接渲染 iframe 消除 1 跳冷回源
+    if (!hmr) {
+      const retrySeq = probeNonce > 0 ? (reloadSeqRef.current += 1) : 0;
+      setStatus('static-vue');
+      setIframeSrc(buildRetryUrl(activeViewRef.current, retrySeq));
+      lastSyncedViewRef.current = activeViewRef.current;
+      return;
+    }
+
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 3800);
+    const timeoutId = window.setTimeout(() => controller.abort(), 5000);
 
-    const runProbe = async () => {
+    const runHmrProbe = async () => {
       setStatus('probing');
-      setIframeReady(false);
-
       const baseUrl = resolveLiveAppBaseUrl().replace(/#.*$/, '');
-      const hmr = isLiveHmrMode();
 
       try {
-        if (hmr) {
-          let sameOrigin = false;
-          try {
-            sameOrigin = new URL(baseUrl, window.location.href).origin === window.location.origin;
-          } catch {
-            sameOrigin = false;
-          }
-
-          if (sameOrigin) {
-            const res = await fetch(baseUrl, {
-              method: 'HEAD',
-              cache: 'no-store',
-              signal: controller.signal,
-            });
-            if (cancelled) return;
-            if (!res.ok) {
-              markUnavailable();
-              return;
-            }
-          } else {
-            // Cross-origin Vite HMR reachability probe: resolves when :1421 responds, rejects when offline
-            await fetch(baseUrl, {
-              method: 'GET',
-              mode: 'no-cors',
-              cache: 'no-store',
-              signal: controller.signal,
-            });
-            if (cancelled) return;
-          }
-
-          setStatus('hmr-vue');
-          setIframeSrc(buildLiveAppUrl(activeViewRef.current));
-          lastSyncedViewRef.current = activeViewRef.current;
-          return;
+        let sameOrigin = false;
+        try {
+          sameOrigin = new URL(baseUrl, window.location.href).origin === window.location.origin;
+        } catch {
+          sameOrigin = false;
         }
 
-        // Probe static compiled Vue 3 app-demo via HEAD /app-demo/index.html
-        let res = await fetch(baseUrl, {
-          method: 'HEAD',
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (res.status === 405) {
-          res = await fetch(baseUrl, {
-            method: 'GET',
+        if (sameOrigin) {
+          const res = await fetch(baseUrl, {
+            method: 'HEAD',
             cache: 'no-store',
             signal: controller.signal,
           });
-        }
-        if (cancelled) return;
-
-        const contentType = res.headers.get('content-type') || '';
-        const looksHtml = !contentType || contentType.toLowerCase().includes('html');
-
-        if (res.ok && looksHtml) {
-          setStatus('static-vue');
-          setIframeSrc(buildLiveAppUrl(activeViewRef.current));
-          lastSyncedViewRef.current = activeViewRef.current;
+          if (cancelled) return;
+          if (!res.ok) {
+            markUnavailable('missing');
+            return;
+          }
         } else {
-          markUnavailable();
+          // Cross-origin Vite HMR reachability probe: resolves when :1421 responds, rejects when offline
+          await fetch(baseUrl, {
+            method: 'GET',
+            mode: 'no-cors',
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          if (cancelled) return;
         }
+
+        const retrySeq = probeNonce > 0 ? (reloadSeqRef.current += 1) : 0;
+        setStatus('hmr-vue');
+        setIframeSrc(buildRetryUrl(activeViewRef.current, retrySeq));
+        lastSyncedViewRef.current = activeViewRef.current;
       } catch {
         if (!cancelled) {
-          markUnavailable();
+          markUnavailable('missing');
         }
       } finally {
         window.clearTimeout(timeoutId);
       }
     };
 
-    void runProbe();
+    void runHmrProbe();
 
     return () => {
       cancelled = true;
@@ -686,18 +738,125 @@ export default function LivePhoneViewport({
     };
   }, [probeNonce, markUnavailable]);
 
-  /* ---------- 4. Iframe Boot Watchdog (prevents infinite spinner if bundle fails to boot) ---------- */
+  /* ---------- 4. Slow-Network Friendly State Machine (5s Gentle Hint + 22s Silent Auto-Retry x2) ---------- */
   useEffect(() => {
-    if ((status !== 'static-vue' && status !== 'hmr-vue') || iframeReady) return;
+    if ((status !== 'static-vue' && status !== 'hmr-vue') || !iframeSrc || iframeReady) return;
 
-    const watchdog = window.setTimeout(() => {
-      markUnavailable();
-    }, 10000);
+    const slowTimer = window.setTimeout(() => {
+      setSlowNetwork(true);
+    }, SLOW_NETWORK_HINT_MS);
 
-    return () => window.clearTimeout(watchdog);
-  }, [status, iframeReady, iframeSrc, markUnavailable]);
+    const retryTimer = window.setTimeout(() => {
+      if (autoRetryCount < MAX_AUTO_RETRIES) {
+        const backoffMs = AUTO_RETRY_BACKOFF_MS[autoRetryCount] ?? 2000;
+        setSlowNetwork(true);
+        autoRetryBackoffTimerRef.current = window.setTimeout(() => {
+          autoRetryBackoffTimerRef.current = null;
+          handshakeReadyRef.current = false;
+          reloadSeqRef.current += 1;
+          setAutoRetryCount((count) => count + 1);
+          setIframeSrc(buildRetryUrl(activeViewRef.current, reloadSeqRef.current));
+        }, backoffMs);
+        return;
+      }
+      markUnavailable('timeout');
+    }, AUTO_RETRY_TIMEOUT_MS);
 
-  /* ---------- 5. Forward Sync: Host activeView / navNonce -> Real Vue 3 Iframe ---------- */
+    return () => {
+      window.clearTimeout(slowTimer);
+      window.clearTimeout(retryTimer);
+      if (loadFallbackTimerRef.current !== null) {
+        window.clearTimeout(loadFallbackTimerRef.current);
+        loadFallbackTimerRef.current = null;
+      }
+      if (autoRetryBackoffTimerRef.current !== null) {
+        window.clearTimeout(autoRetryBackoffTimerRef.current);
+        autoRetryBackoffTimerRef.current = null;
+      }
+    };
+  }, [status, iframeReady, iframeSrc, autoRetryCount, markUnavailable]);
+
+  /* ---------- 4.5. True Ready Handshake & View-Changed Bridge via Scoped postMessage ---------- */
+  useEffect(() => {
+    if (status !== 'static-vue' && status !== 'hmr-vue') return;
+
+    const onDemoMessage = (event: MessageEvent) => {
+      const frameWin = iframeRef.current?.contentWindow;
+      // 严格校验事件来源窗口，避免检视器弹窗或切换过渡期间的多实例串扰
+      if (!frameWin || event.source !== frameWin) return;
+
+      const expectedOrigin = resolveIframeTargetOrigin(
+        iframeSrcRef.current || resolveLiveAppBaseUrl(),
+      );
+      if (expectedOrigin !== '*' && event.origin !== expectedOrigin) return;
+
+      const data = event.data as Record<string, unknown> | null;
+      if (!data || typeof data !== 'object') return;
+
+      if (data.type === DEMO_MSG_READY) {
+        handshakeReadyRef.current = true;
+        if (loadFallbackTimerRef.current !== null) {
+          window.clearTimeout(loadFallbackTimerRef.current);
+          loadFallbackTimerRef.current = null;
+        }
+        if (data.theme === 'dark') {
+          setChromeTheme((prev) => (prev.isDark ? prev : DEFAULT_DARK_CHROME));
+        } else if (data.theme === 'light') {
+          setChromeTheme((prev) => (!prev.isDark ? prev : DEFAULT_LIGHT_CHROME));
+        }
+        if (status === 'static-vue') {
+          try {
+            const doc = iframeRef.current?.contentDocument;
+            const immediateTheme = readIframeChromeTheme(doc);
+            if (immediateTheme) setChromeTheme(immediateTheme);
+          } catch {
+            // Ignore cross-origin reads
+          }
+        }
+        attachIframeBridge();
+        setSlowNetwork(false);
+        setAutoRetryCount(0);
+        // 收到客户端真就绪握手即刻揭罩（无 140ms 人为延迟）
+        setIframeReady(true);
+
+        const reportedRaw = typeof data.view === 'string' ? data.view : '';
+        const reportedMapped = reportedRaw === 'me' ? 'settings' : reportedRaw;
+        const reportedView = VALID_VIEWS.has(reportedMapped as LiveAppViewId)
+          ? (reportedMapped as LiveAppViewId)
+          : null;
+
+        const pending = pendingViewRef.current;
+        pendingViewRef.current = null;
+        if (pending && pending !== reportedView) {
+          lastSyncedViewRef.current = pending;
+          postNavigateToIframe(pending);
+        } else if (reportedView) {
+          lastSyncedViewRef.current = reportedView;
+        }
+        return;
+      }
+
+      if (data.type === DEMO_MSG_VIEW_CHANGED) {
+        const raw = typeof data.view === 'string' ? data.view : '';
+        const mapped = raw === 'me' ? 'settings' : raw;
+        if (VALID_VIEWS.has(mapped as LiveAppViewId)) {
+          const nextView = mapped as LiveAppViewId;
+          if (nextView !== lastSyncedViewRef.current) {
+            lastSyncedViewRef.current = nextView;
+            skipNextForwardSyncRef.current = true;
+            onSelectViewRef.current(nextView);
+          }
+        }
+      }
+    };
+
+    window.addEventListener('message', onDemoMessage);
+    return () => {
+      window.removeEventListener('message', onDemoMessage);
+    };
+  }, [status, attachIframeBridge, postNavigateToIframe]);
+
+  /* ---------- 5. Forward Sync: Host activeView / navNonce -> Real Vue 3 Iframe (Unified Zero-Reload postMessage) ---------- */
   useEffect(() => {
     if (status !== 'static-vue' && status !== 'hmr-vue') {
       lastSyncedViewRef.current = activeView;
@@ -721,38 +880,21 @@ export default function LivePhoneViewport({
     lastNavNonceRef.current = navNonce;
     cancelProgrammaticScroll();
 
-    const targetHash = buildLiveAppHash(activeView);
-
-    // Zero-flicker same-origin desktop route switching via replaceState + PopStateEvent
-    if (status === 'static-vue' && iframeReady && !isMobileClient()) {
-      try {
-        const win = iframeRef.current?.contentWindow;
-        if (win && win.location) {
-          if (win.location.hash !== targetHash || nonceChanged) {
-            win.history.replaceState(null, '', targetHash);
-            try {
-              const PopStateCtor =
-                (win as Window & { PopStateEvent?: typeof PopStateEvent }).PopStateEvent ??
-                PopStateEvent;
-              win.dispatchEvent(new PopStateCtor('popstate'));
-            } catch {
-              win.dispatchEvent(new Event('popstate'));
-            }
-          }
-          return;
-        }
-      } catch {
-        // Cross-origin or detached window -> fall through to clean reload
-      }
+    // 桌面端与移动端统一经 postMessage 无刷新切换模块，彻底杜绝 ?_nav=N 整页重载
+    if (handshakeReadyRef.current) {
+      pendingViewRef.current = null;
+      postNavigateToIframe(activeView);
+      return;
     }
 
-    // Cross-origin HMR or mobile browser clean reload with nonce
-    reloadSeqRef.current += 1;
-    setIframeReady(false);
-    setIframeSrc(buildReloadUrlWithNonce(activeView, reloadSeqRef.current));
-  }, [activeView, navNonce, status, iframeReady, cancelProgrammaticScroll]);
+    // 若尚未收到客户端 ready 握手，缓存待切换目标视图，握手到达后立刻补发而不重载 iframe
+    pendingViewRef.current = activeView;
+    if (iframeReady) {
+      postNavigateToIframe(activeView);
+    }
+  }, [activeView, navNonce, status, iframeReady, cancelProgrammaticScroll, postNavigateToIframe]);
 
-  /* ---------- 6. Passive Reverse-Sync: Tapping Inside Real Vue App -> Host activeView ---------- */
+  /* ---------- 6. Passive Reverse-Sync Fallback: Same-Origin Hash Change -> Host activeView ---------- */
   useEffect(() => {
     if (status !== 'static-vue' || !iframeReady) return;
 
@@ -770,6 +912,7 @@ export default function LivePhoneViewport({
         const parsed = parseHashToView(win?.location.hash ?? '');
         if (parsed && parsed !== lastSyncedViewRef.current) {
           lastSyncedViewRef.current = parsed;
+          skipNextForwardSyncRef.current = true;
           onSelectViewRef.current(parsed);
         }
       } catch {
@@ -778,14 +921,10 @@ export default function LivePhoneViewport({
     };
 
     win.addEventListener('hashchange', syncFromIframe);
-    win.addEventListener('popstate', syncFromIframe);
-    const pollId = window.setInterval(syncFromIframe, 450);
 
     return () => {
-      window.clearInterval(pollId);
       try {
         win?.removeEventListener('hashchange', syncFromIframe);
-        win?.removeEventListener('popstate', syncFromIframe);
       } catch {
         // Ignore detached iframe cleanup
       }
@@ -880,27 +1019,45 @@ export default function LivePhoneViewport({
       cleanupIframeBridge();
       cancelProgrammaticScroll();
       onIframeReadyChangeRef.current?.(false);
-      if (readyDelayRef.current !== null) window.clearTimeout(readyDelayRef.current);
+      if (loadFallbackTimerRef.current !== null) {
+        window.clearTimeout(loadFallbackTimerRef.current);
+      }
+      if (autoRetryBackoffTimerRef.current !== null) {
+        window.clearTimeout(autoRetryBackoffTimerRef.current);
+      }
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (morphTimerRef.current !== null) window.clearTimeout(morphTimerRef.current);
     };
   }, [cleanupIframeBridge, cancelProgrammaticScroll]);
 
   const handleIframeLoad = useCallback(() => {
+    let domLooksRendered = false;
+
     if (status === 'static-vue') {
       try {
         const doc = iframeRef.current?.contentDocument;
         if (doc) {
+          // 忽略浏览器初始 about:blank 过渡帧
+          if (doc.URL === 'about:blank') return;
           const hasAppRoot = Boolean(doc.getElementById('app'));
           const title = String(doc.title || '');
-          if (!hasAppRoot && /404|not found/i.test(title)) {
-            markUnavailable();
+          const hasNonEmptyBody = Boolean(
+            doc.body && (doc.body.children.length > 0 || doc.body.textContent?.trim()),
+          );
+          // 仅同源确认页面是真实 404 或明确缺失 #app 挂载点才判定不可用
+          if (!hasAppRoot && (/404|not found/i.test(title) || hasNonEmptyBody)) {
+            markUnavailable('missing');
             return;
           }
+          if (!hasAppRoot) return;
           const immediateTheme = readIframeChromeTheme(doc);
           if (immediateTheme) {
             setChromeTheme(immediateTheme);
           }
+          const transitionRoot = doc.querySelector('.view-transition-root');
+          domLooksRendered = Boolean(
+            transitionRoot && transitionRoot.children.length > 0 && !doc.getElementById('native-splash'),
+          );
         }
       } catch {
         // Cross-origin: allow load
@@ -909,29 +1066,87 @@ export default function LivePhoneViewport({
 
     attachIframeBridge();
 
-    if (readyDelayRef.current !== null) {
-      window.clearTimeout(readyDelayRef.current);
-    }
-    readyDelayRef.current = window.setTimeout(() => {
-      readyDelayRef.current = null;
+    // 若已收到客户端真就绪握手或 DOM 已实际渲染首屏业务视图，立刻揭罩（零人为延迟）
+    if (handshakeReadyRef.current || domLooksRendered) {
+      if (loadFallbackTimerRef.current !== null) {
+        window.clearTimeout(loadFallbackTimerRef.current);
+        loadFallbackTimerRef.current = null;
+      }
+      setSlowNetwork(false);
+      setAutoRetryCount(0);
       setIframeReady(true);
-    }, 140);
+      return;
+    }
+
+    // 兜底：等待客户端 Vue 首屏组件渲染并发送 mini-hbut-demo:ready 握手；
+    // 若运行旧版演示包或 postMessage 未到达，则最多 1800ms 后自动揭罩（不阻塞可用性）
+    if (loadFallbackTimerRef.current !== null) {
+      window.clearTimeout(loadFallbackTimerRef.current);
+    }
+    loadFallbackTimerRef.current = window.setTimeout(() => {
+      loadFallbackTimerRef.current = null;
+      if (status === 'static-vue') {
+        try {
+          const doc = iframeRef.current?.contentDocument;
+          if (doc && !doc.getElementById('app')) return;
+          const immediateTheme = readIframeChromeTheme(doc);
+          if (immediateTheme) setChromeTheme(immediateTheme);
+        } catch {
+          // ignore
+        }
+      }
+      attachIframeBridge();
+      setSlowNetwork(false);
+      setAutoRetryCount(0);
+      setIframeReady(true);
+    }, 1800);
   }, [status, markUnavailable, attachIframeBridge]);
 
-  const handleReset = useCallback(() => {
+  const handleManualReload = useCallback(() => {
     cancelProgrammaticScroll();
+    if (loadFallbackTimerRef.current !== null) {
+      window.clearTimeout(loadFallbackTimerRef.current);
+      loadFallbackTimerRef.current = null;
+    }
+    if (autoRetryBackoffTimerRef.current !== null) {
+      window.clearTimeout(autoRetryBackoffTimerRef.current);
+      autoRetryBackoffTimerRef.current = null;
+    }
     if (status === 'unavailable' || status === 'probing') {
       setProbeNonce((n) => n + 1);
       return;
     }
-    if (readyDelayRef.current !== null) {
-      window.clearTimeout(readyDelayRef.current);
-      readyDelayRef.current = null;
-    }
+    handshakeReadyRef.current = false;
+    pendingViewRef.current = null;
     reloadSeqRef.current += 1;
+    setSlowNetwork(false);
+    setAutoRetryCount(0);
+    setIframeReady(false);
+    setIframeSrc(buildRetryUrl(activeViewRef.current, reloadSeqRef.current));
+  }, [status, cancelProgrammaticScroll]);
+
+  const handleReset = useCallback(() => {
+    cancelProgrammaticScroll();
+    if (loadFallbackTimerRef.current !== null) {
+      window.clearTimeout(loadFallbackTimerRef.current);
+      loadFallbackTimerRef.current = null;
+    }
+    if (autoRetryBackoffTimerRef.current !== null) {
+      window.clearTimeout(autoRetryBackoffTimerRef.current);
+      autoRetryBackoffTimerRef.current = null;
+    }
+    if (status === 'unavailable' || status === 'probing') {
+      setProbeNonce((n) => n + 1);
+      return;
+    }
+    handshakeReadyRef.current = false;
+    pendingViewRef.current = null;
+    reloadSeqRef.current += 1;
+    setSlowNetwork(false);
+    setAutoRetryCount(0);
     setIframeReady(false);
     lastSyncedViewRef.current = 'home';
-    setIframeSrc(buildReloadUrlWithNonce('home', reloadSeqRef.current));
+    setIframeSrc(buildRetryUrl('home', reloadSeqRef.current));
     if (activeViewRef.current !== 'home') {
       skipNextForwardSyncRef.current = true;
       onSelectViewRef.current('home');
@@ -1235,7 +1450,7 @@ export default function LivePhoneViewport({
                   referrerPolicy="no-referrer"
                   allow="clipboard-write"
                   onLoad={handleIframeLoad}
-                  onError={markUnavailable}
+                  onError={() => markUnavailable('timeout')}
                   style={{ backgroundColor: chromeTheme.topBg }}
                   className="h-full w-full border-0"
                 />
@@ -1288,91 +1503,140 @@ export default function LivePhoneViewport({
                 />
               </div>
               <p className="mt-4 text-[13.5px] font-medium text-[#1c222d] sm:text-[12.5px]">
-                正在加载 1:1 真实 Mini-HBUT 客户端…
+                {slowNetwork
+                  ? '网络较慢，正在加载真实客户端预览…'
+                  : '正在加载 1:1 真实 Mini-HBUT 客户端…'}
               </p>
               <p className="mt-1.5 font-mono text-[11px] tracking-[0.14em] text-[#5c6574] uppercase sm:text-[10px]">
-                {status === 'hmr-vue' ? 'VITE HMR // APPS/CLIENT' : 'VUE 3 // APPS/CLIENT'}
+                {slowNetwork && autoRetryCount > 0
+                  ? `RETRYING ${autoRetryCount}/${MAX_AUTO_RETRIES} // PLEASE WAIT`
+                  : status === 'hmr-vue'
+                    ? 'VITE HMR // APPS/CLIENT'
+                    : 'VUE 3 // LIVE PREVIEW'}
               </p>
+              {slowNetwork ? (
+                <button
+                  type="button"
+                  onClick={handleManualReload}
+                  className="mt-4 inline-flex min-h-[34px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#14181f]/18 bg-white/85 px-4 py-1.5 text-[12px] font-medium text-[#14181f] shadow-[0_6px_18px_rgba(20,24,31,0.1)] transition hover:border-[#14181f]/35 hover:bg-white"
+                >
+                  <RefreshCw size={12} />
+                  <span>重新加载</span>
+                </button>
+              ) : null}
             </div>
           ) : null}
 
-          {/* Honest Igloo Frosted Studio Guide Card (ONLY when /app-demo genuinely 404s or fails) */}
+          {/* Unavailable Fallback: Dev Sync Card ONLY on localhost / HMR; Clean Visitor Retry Card Online */}
           {status === 'unavailable' ? (
-            <div className="absolute inset-0 z-30 flex flex-col justify-center overflow-y-auto bg-gradient-to-b from-[#232936] via-[#181d27] to-[#12161f] px-4 pt-9 pb-5 text-white">
-              <div className="rounded-2xl border border-white/15 bg-white/[0.06] p-4 shadow-[0_18px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10">
+            isDevGuideEligible ? (
+              <div className="absolute inset-0 z-30 flex flex-col justify-center overflow-y-auto bg-gradient-to-b from-[#232936] via-[#181d27] to-[#12161f] px-4 pt-9 pb-5 text-white">
+                <div className="rounded-2xl border border-white/15 bg-white/[0.06] p-4 shadow-[0_18px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={withBase('/icon.svg')}
+                        alt=""
+                        width={22}
+                        height={22}
+                        className="size-[22px] rounded-[5px]"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-mono text-[10.5px] tracking-[0.14em] text-white/55 uppercase sm:text-[9.5px]">
+                        {'/// APP-DEMO SYNC'}
+                      </p>
+                      <h2 className="truncate text-[14.5px] font-semibold text-white sm:text-[13.5px]">
+                        待同步真实客户端演示包
+                      </h2>
+                    </div>
+                  </div>
+
+                  <p className="mt-3 text-[13px] leading-[1.65] text-white/80 sm:text-[11.5px] sm:leading-[1.6]">
+                    官网直接嵌入{' '}
+                    <code className="rounded bg-white/10 px-1 py-0.5 font-mono text-[12px] text-white sm:text-[10.5px]">
+                      apps/client
+                    </code>{' '}
+                    真实 Vue 3 软件页面（不绘制假界面），重启 dev 或运行同步命令后即可 1:1 呈现并与
+                    PR/更新实时同步：
+                  </p>
+
+                  <div className="mt-3 space-y-2">
+                    {SYNC_COMMANDS.map((item) => {
+                      const copied = copiedCmd === item.cmd;
+                      return (
+                        <button
+                          key={item.cmd}
+                          type="button"
+                          onClick={() => handleCopyCommand(item.cmd)}
+                          className="group block w-full cursor-pointer rounded-xl border border-white/12 bg-black/35 px-3 py-2 text-left transition hover:border-white/30 hover:bg-black/50"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <code className="font-mono text-[12.5px] font-medium text-emerald-300 sm:text-[11.5px]">
+                              {item.cmd}
+                            </code>
+                            <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-white/55 group-hover:text-white/90 sm:text-[10px]">
+                              {copied ? (
+                                <>
+                                  <Check size={12} className="text-emerald-300" />
+                                  <span className="text-emerald-300">已复制</span>
+                                </>
+                              ) : (
+                                <Copy size={12} />
+                              )}
+                            </span>
+                          </div>
+                          <span className="mt-1 block text-[12px] leading-snug text-white/60 sm:text-[10.5px]">
+                            {item.hint}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setProbeNonce((n) => n + 1)}
+                    className="mt-3.5 inline-flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/12 px-3 py-2 font-mono text-[12.5px] font-medium text-white transition hover:border-white/40 hover:bg-white/20 sm:text-[11.5px]"
+                  >
+                    <RefreshCw size={13} />
+                    <span>重新检测真实客户端</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-gradient-to-b from-[#232936] via-[#181d27] to-[#12161f] px-5 text-center text-white">
+                <div className="w-full max-w-[260px] rounded-2xl border border-white/15 bg-white/[0.06] p-5 shadow-[0_18px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+                  <div className="mx-auto flex size-12 items-center justify-center rounded-2xl border border-white/20 bg-white/10">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={withBase('/icon.svg')}
                       alt=""
-                      width={22}
-                      height={22}
-                      className="size-[22px] rounded-[5px]"
+                      width={26}
+                      height={26}
+                      className="size-[26px] rounded-[6px]"
                     />
                   </div>
-                  <div className="min-w-0">
-                    <p className="font-mono text-[10.5px] tracking-[0.14em] text-white/55 uppercase sm:text-[9.5px]">
-                      {'/// APP-DEMO SYNC'}
-                    </p>
-                    <h2 className="truncate text-[14.5px] font-semibold text-white sm:text-[13.5px]">
-                      待同步真实客户端演示包
-                    </h2>
-                  </div>
+                  <h2 className="mt-3.5 text-[14.5px] font-semibold text-white">
+                    {unavailableReason === 'missing' ? '预览暂时不可用' : '预览加载超时'}
+                  </h2>
+                  <p className="mt-2 text-[12.5px] leading-[1.65] text-white/75">
+                    {unavailableReason === 'missing'
+                      ? '真实客户端预览暂不可用，请稍后重新加载'
+                      : '真实客户端预览加载超时，请检查网络后重试'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleManualReload}
+                    className="mt-4 inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/30 bg-white/16 px-4 py-2.5 text-[13px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition hover:border-white/45 hover:bg-white/24"
+                  >
+                    <RefreshCw size={14} />
+                    <span>重新加载</span>
+                  </button>
                 </div>
-
-                <p className="mt-3 text-[13px] leading-[1.65] text-white/80 sm:text-[11.5px] sm:leading-[1.6]">
-                  官网直接嵌入{' '}
-                  <code className="rounded bg-white/10 px-1 py-0.5 font-mono text-[12px] text-white sm:text-[10.5px]">
-                    apps/client
-                  </code>{' '}
-                  真实 Vue 3 软件页面（不绘制假界面），重启 dev 或运行同步命令后即可 1:1 呈现并与
-                  PR/更新实时同步：
-                </p>
-
-                <div className="mt-3 space-y-2">
-                  {SYNC_COMMANDS.map((item) => {
-                    const copied = copiedCmd === item.cmd;
-                    return (
-                      <button
-                        key={item.cmd}
-                        type="button"
-                        onClick={() => handleCopyCommand(item.cmd)}
-                        className="group block w-full cursor-pointer rounded-xl border border-white/12 bg-black/35 px-3 py-2 text-left transition hover:border-white/30 hover:bg-black/50"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <code className="font-mono text-[12.5px] font-medium text-emerald-300 sm:text-[11.5px]">
-                            {item.cmd}
-                          </code>
-                          <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-white/55 group-hover:text-white/90 sm:text-[10px]">
-                            {copied ? (
-                              <>
-                                <Check size={12} className="text-emerald-300" />
-                                <span className="text-emerald-300">已复制</span>
-                              </>
-                            ) : (
-                              <Copy size={12} />
-                            )}
-                          </span>
-                        </div>
-                        <span className="mt-1 block text-[12px] leading-snug text-white/60 sm:text-[10.5px]">
-                          {item.hint}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setProbeNonce((n) => n + 1)}
-                  className="mt-3.5 inline-flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/12 px-3 py-2 font-mono text-[12.5px] font-medium text-white transition hover:border-white/40 hover:bg-white/20 sm:text-[11.5px]"
-                >
-                  <RefreshCw size={13} />
-                  <span>重新检测真实客户端</span>
-                </button>
               </div>
-            </div>
+            )
           ) : null}
         </div>
       </div>
@@ -1399,7 +1663,7 @@ export default function LivePhoneViewport({
           ) : (
             <>
               <span className="size-1.5 shrink-0 rounded-full bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.6)]" />
-              <span>等待同步 app-demo</span>
+              <span>{isDevGuideEligible ? '等待同步 app-demo' : '预览加载超时'}</span>
             </>
           )}
         </div>
@@ -1442,7 +1706,7 @@ export default function LivePhoneViewport({
         <button
           type="button"
           onClick={handleReset}
-          aria-label={status === 'unavailable' ? '重新检测真实客户端' : '重置演示页面'}
+          aria-label={status === 'unavailable' ? '重新加载真实客户端' : '重置演示页面'}
           className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full border border-white/25 bg-[#14181f]/74 px-3 py-1.5 font-mono text-[12.5px] font-medium text-white/90 shadow-[0_10px_28px_rgba(10,14,22,0.28)] backdrop-blur-md transition hover:border-white/40 hover:bg-[#14181f]/88 hover:text-white sm:text-[11.5px]"
         >
           <RotateCcw size={12} className={clsx(status === 'probing' && 'animate-spin')} />
