@@ -534,6 +534,10 @@ pub fn run() {
             transport::tauri::system::push_runtime_log,
             transport::tauri::system::get_runtime_diag,
             transport::tauri::system::open_external_url,
+            // #1251：应用中心第三方应用独立无权限子窗口（仅 main 窗口可调用，子窗口零 IPC 权限）
+            modules::app_center_window::app_center_open_window,
+            modules::app_center_window::app_center_close_all_windows,
+            modules::app_center_window::app_center_list_windows,
             modules::school_website_embed::school_website_embed_open,
             modules::school_website_embed::school_website_embed_resize,
             modules::school_website_embed::school_website_embed_close,
@@ -543,6 +547,11 @@ pub fn run() {
             modules::library_reserve_embed::library_reserve_embed_close,
             // #1081：iOS 无 Window::add_child → 改走 Bridge 反向代理 + iframe
             modules::library_reserve_embed::library_reserve_embed_proxy_url,
+            // P4-A（#1342）& #1361：学习通官方页面内嵌子 WebView（学生/教师复用会话注入基础设施）
+            modules::chaoxing_embed::chaoxing_embed_open,
+            modules::chaoxing_embed::chaoxing_embed_close,
+            modules::chaoxing_embed::chaoxing_embed_zoom,
+            modules::chaoxing_embed::chaoxing_embed_resize,
             // #719：冷启动校内证书探测（独立严格校验客户端，结果供「我的」页兼容模式提示）
             modules::cert_probe::probe_school_cert_status,
             // #452：长后台回前台 ensure/respawn loopback HTTP Bridge
@@ -800,10 +809,13 @@ pub fn run() {
             transport::tauri::teacher::teacher_class_schedule_fetch,
             transport::tauri::teacher::teacher_room_schedule_fetch,
             transport::tauri::teacher::teacher_portal_cards_fetch,
+            transport::tauri::teacher::teacher_campus_code_fetch,
             transport::tauri::teacher::teacher_chaoxing_courses_fetch,
             transport::tauri::teacher::teacher_chaoxing_analytics_fetch,
             transport::tauri::teacher::teacher_chaoxing_scores_fetch,
             transport::tauri::teacher::teacher_chaoxing_monitor_fetch,
+            // #1361：教师端学习通作业 / 考试官方 WebView URL（实时获取一次性 enc，绝不缓存）
+            transport::tauri::teacher::teacher_chaoxing_webview_url_fetch,
             // #1358：教师端一码通（钱包聚合余额 / 无实体卡过滤 / 本人流水 / 通知 / 仅网费）
             transport::tauri::teacher::teacher_one_code_overview_fetch,
             transport::tauri::teacher::teacher_one_code_trades_fetch,

@@ -6,6 +6,8 @@
 
 // 模块化设计 - 与 Python backend/modules 对应
 pub mod ai;
+// #1251：应用中心第三方应用独立无权限子窗口（incognito + 导航拦截 + school-login 转发）
+pub mod app_center_window;
 pub mod campus_network;
 // #719：冷启动校内 HTTPS 证书探测（独立严格校验客户端，不复用业务共享客户端）
 pub mod cert_probe;

@@ -17,6 +17,7 @@
 //! 4. 字段原样透传，HTML 清洗由前端 `features/teacher/utils/normalizeTeacherData.ts` 统一完成。
 
 use std::collections::HashSet;
+use std::future::Future;
 
 use serde_json::{json, Value};
 
@@ -217,14 +218,45 @@ async fn fetch_grid(
     interpret_grid_response(status, &final_url, &body)
 }
 
+/// 并发拉取监考安排与任课班级考试并按确定性优先级解包结果（#1067 / #1073）。
+///
+/// ## 架构决策：为何使用 `tokio::join!` 而非 `tokio::try_join!`
+///
+/// - **确定性错误优先级**：要求与原串行实现保持 100% 一致的错误顺序——
+///   **监考安排（`invigilation`）优先于任课班级考试（`course_exams`）**。若改用
+///   `tokio::try_join!`，两个请求同时失败时会竞态返回先完成那一方的错误，导致错误消息不确定漂移；
+/// - **代价与只读安全权衡**：使用 `tokio::join!` 的代价是首个请求失败时，
+///   第二个只读 GET 已并发发出且会等待完成（不提前取消）；鉴于两条路径均受
+///   [`readonly`] 白名单约束为无副作用只读 GET，该行为是经过决策的只读安全权衡。
+pub(crate) async fn join_exams_fetches<FI, FE>(
+    invigilation_future: FI,
+    course_exams_future: FE,
+) -> Result<(Value, Value), String>
+where
+    FI: Future<Output = Result<Value, String>>,
+    FE: Future<Output = Result<Value, String>>,
+{
+    let (invigilation_result, course_exams_result) =
+        tokio::join!(invigilation_future, course_exams_future);
+    // 确定性错误优先级：严格先解包监考安排，再解包任课班级考试（不可对调）。
+    let invigilation_payload = invigilation_result?;
+    let course_exams_payload = course_exams_result?;
+    Ok((invigilation_payload, course_exams_payload))
+}
+
 /// 拉取监考安排与任课班级考试，返回 E0 冻结载荷 `{ invigilations, exams }`。
 ///
 /// 会话由调用方通过 [`fetch_exams_with`] 传入的共享 `&HbutClient` 提供；
 /// 会话失效（快照缺失 / 过期）时返回 `expired` 错误，**绝不返回假数据**。
 ///
-/// #1067：两个独立只读 GET 默认**并发**执行（`tokio::join!`），并用与原串行实现
-/// 相同的顺序做 `?` 短路（先监考后任课考试），从而保持错误优先级与归一化不变。
-/// 设置 `HBU_TEACHER_SERIAL_FETCH=1` 可回退为串行（应对学校反爬/限频）。
+/// ## 并发语义与架构决策（#1067 / #1073）
+///
+/// 两个独立只读 GET 默认通过 [`join_exams_fetches`] 并发执行（`tokio::join!`）：
+/// - 为保持确定性错误优先级（**`invigilation` 优先于 `course_exams`**，与原串行实现一致），
+///   选用 `tokio::join!` 而非 `tokio::try_join!`；
+/// - 代价是首个失败时第二个只读 GET 已并发发出并等待完成；两个接口均受 [`readonly`]
+///   白名单约束为无副作用只读 GET，该行为是经过决策的只读安全权衡；
+/// - 设置 `HBU_TEACHER_SERIAL_FETCH=1` 可回退为串行（应对学校反爬/限频）。
 pub(crate) async fn fetch_exams_with(
     client: &HbutClient,
     semester: Option<String>,
@@ -252,43 +284,27 @@ pub(crate) async fn fetch_exams_with(
             .as_deref(),
     );
 
-    let (invigilation_result, exam_result) = if serial {
-        (
-            fetch_grid(
-                client,
-                readonly::PATH_INVIGILATION_LIST,
-                semester.as_deref(),
-                &referer,
-            )
-            .await,
-            fetch_grid(
-                client,
-                readonly::PATH_COURSE_EXAM_LIST,
-                semester.as_deref(),
-                &referer,
-            )
-            .await,
-        )
-    } else {
-        tokio::join!(
-            fetch_grid(
-                client,
-                readonly::PATH_INVIGILATION_LIST,
-                semester.as_deref(),
-                &referer,
-            ),
-            fetch_grid(
-                client,
-                readonly::PATH_COURSE_EXAM_LIST,
-                semester.as_deref(),
-                &referer,
-            ),
-        )
-    };
+    let invigilation_future = fetch_grid(
+        client,
+        readonly::PATH_INVIGILATION_LIST,
+        semester.as_deref(),
+        &referer,
+    );
+    let course_exams_future = fetch_grid(
+        client,
+        readonly::PATH_COURSE_EXAM_LIST,
+        semester.as_deref(),
+        &referer,
+    );
 
-    // 与原串行实现一致的错误优先级：先监考，再任课班级考试。
-    let invigilation_payload = invigilation_result?;
-    let exam_payload = exam_result?;
+    // 并发分支直接调用生产组合函数 `join_exams_fetches`；串行回退分支保持同样错误优先级（先监考后任课考试）。
+    let (invigilation_payload, exam_payload) = if serial {
+        let invigilation_payload = invigilation_future.await?;
+        let exam_payload = course_exams_future.await?;
+        (invigilation_payload, exam_payload)
+    } else {
+        join_exams_fetches(invigilation_future, course_exams_future).await?
+    };
 
     let invigilations = parse_invigilations(&invigilation_payload);
     let exams = parse_course_exams(&exam_payload);
@@ -479,32 +495,83 @@ mod tests {
         assert!(cookie_header_has_session(Some("JSESSIONID=abc")));
     }
 
-    /// #1067：并发改造后错误优先级必须与原串行实现一致（先监考后任课考试）。
+    /// #1067 / #1073：并发改造后错误优先级必须与原串行实现一致（先监考后任课考试）。
+    ///
+    /// 即使 `course_exams` 先返回失败、`invigilation` 延迟后才返回失败，生产组合函数
+    /// [`join_exams_fetches`] 仍必须稳定返回 `invigilation` 的错误；若有人对调
+    /// 生产函数里两个 `?` 顺序，或误将 `tokio::join!` 改为 `tokio::try_join!`，
+    /// 此测试必挂。
     #[tokio::test]
     async fn concurrent_join_preserves_sequential_error_precedence() {
-        let invigilation: Result<Value, String> = Err("invigilation-failed".to_string());
-        let exam: Result<Value, String> = Err("exam-failed".to_string());
-        let (invigilation_result, exam_result) =
-            tokio::join!(async move { invigilation }, async move { exam });
-        // 复刻 `let _ = invigilation_result?; let _ = exam_result?;` 的短路语义。
-        let err = match invigilation_result {
-            Ok(_) => exam_result.err().expect("exam 应为错误"),
-            Err(error) => error,
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+        use tokio::sync::Notify;
+
+        let exam_failed = Notify::new();
+        let exam_returned = AtomicBool::new(false);
+
+        let invigilation = async {
+            // 等待 course_exams 先完成失败，再额外延迟模拟 invigilation 响应更慢的场景。
+            exam_failed.notified().await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert!(
+                exam_returned.load(Ordering::SeqCst),
+                "exam 应先于 invigilation 返回失败"
+            );
+            Err("invigilation-failed".to_string())
         };
-        assert_eq!(err, "invigilation-failed");
+        let course_exams = async {
+            exam_returned.store(true, Ordering::SeqCst);
+            exam_failed.notify_one();
+            Err("exam-failed".to_string())
+        };
+
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            join_exams_fetches(invigilation, course_exams),
+        )
+        .await;
+        let result = match outcome {
+            Ok(res) => res,
+            Err(_) => panic!("join_exams_fetches 必须并发驱动两个 future，不应阻塞超时"),
+        };
+        assert_eq!(result, Err("invigilation-failed".to_string()));
     }
 
-    /// 监考成功时，任课考试的错误必须原样上抛。
+    /// 监考失败且任课考试成功时，直接返回监考的错误。
+    #[tokio::test]
+    async fn concurrent_join_returns_invigilation_error_when_exam_ok() {
+        let result = join_exams_fetches(async { Err("invigilation-failed".to_string()) }, async {
+            Ok(json!({ "ret": 0, "results": [{ "id": "e1" }] }))
+        })
+        .await;
+        assert_eq!(result, Err("invigilation-failed".to_string()));
+    }
+
+    /// 监考成功且任课考试失败时，任课考试的错误必须原样上抛。
     #[tokio::test]
     async fn concurrent_join_returns_exam_error_when_invigilation_ok() {
-        let invigilation: Result<Value, String> = Ok(json!({ "ret": 0 }));
-        let exam: Result<Value, String> = Err("exam-failed".to_string());
-        let (invigilation_result, exam_result) =
-            tokio::join!(async move { invigilation }, async move { exam });
-        let err = match invigilation_result {
-            Ok(_) => exam_result.err().expect("exam 应为错误"),
-            Err(error) => error,
-        };
-        assert_eq!(err, "exam-failed");
+        let result = join_exams_fetches(
+            async { Ok(json!({ "ret": 0, "results": [{ "id": "i1" }] })) },
+            async { Err("exam-failed".to_string()) },
+        )
+        .await;
+        assert_eq!(result, Err("exam-failed".to_string()));
+    }
+
+    /// 监考与任课考试都成功时，按 `(invigilation, course_exams)` 顺序返回组合载荷。
+    #[tokio::test]
+    async fn concurrent_join_returns_both_payloads_when_both_ok() {
+        let expected_invigilation = json!({ "ret": 0, "results": [{ "id": "i1" }] });
+        let expected_course_exams = json!({ "ret": 0, "results": [{ "id": "e1" }] });
+
+        let invigilation_payload = expected_invigilation.clone();
+        let course_exams_payload = expected_course_exams.clone();
+        let result = join_exams_fetches(async move { Ok(invigilation_payload) }, async move {
+            Ok(course_exams_payload)
+        })
+        .await;
+
+        assert_eq!(result, Ok((expected_invigilation, expected_course_exams)));
     }
 }

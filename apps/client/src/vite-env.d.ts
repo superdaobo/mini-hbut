@@ -28,6 +28,10 @@ interface ImportMetaEnv {
    * 非法项逐条忽略，整条全非法时回落默认列表。
    */
   readonly VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM_FALLBACKS?: string
+  /**
+   * #1251：远端模块 iframe 沙箱硬化灰度开关（`'1'` 时强制启用，默认关闭保持旧 11 个游戏零回归）。
+   */
+  readonly VITE_ENFORCE_REMOTE_MODULE_SANDBOX?: string
 }
 
 interface ImportMeta {

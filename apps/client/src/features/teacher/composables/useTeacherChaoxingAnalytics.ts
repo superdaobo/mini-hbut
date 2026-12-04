@@ -27,7 +27,9 @@ import { computed, ref } from 'vue'
 import {
   fetchTeacherChaoxingAnalytics,
   fetchTeacherChaoxingCourses,
-  fetchTeacherChaoxingMonitor
+  fetchTeacherChaoxingMonitor,
+  fetchTeacherChaoxingWebviewUrl,
+  type TeacherChaoxingWebTarget
 } from '../api/teacherApi'
 import type {
   TeacherDataErrorKind,
@@ -296,6 +298,48 @@ export const chaoxingWeekActive = (dim: unknown): number | null =>
 export const chaoxingCourseQueryable = (course: TeacherChaoxingCourse): boolean =>
   course.courseId !== '' && course.cpi !== ''
 
+/** 学习通官方网页端入口（移动端降级 / 签到统计说明跳转用）。 */
+export const TEACHER_CHAOXING_OFFICIAL_HOME = 'https://i.chaoxing.com'
+
+/** 课程是否具备打开教师端作业 / 考试 WebView 的完整三元组（courseId + classId + cpi）。 */
+export const chaoxingCourseWebviewReady = (course: TeacherChaoxingCourse): boolean =>
+  course.courseId !== '' && course.classId !== '' && course.cpi !== ''
+
+/**
+ * 前端防御校验：确认后端返回的教师 WebView URL 合法且必带 `ut=t` 与一次性 `enc`。
+ * 仅允许 `https://mooc2-ans.chaoxing.com/mooc2-ans/(work/list|exam/test)`。
+ */
+export const isValidTeacherChaoxingWebviewUrl = (
+  rawUrl: string,
+  target: TeacherChaoxingWebTarget
+): boolean => {
+  try {
+    const parsed = new URL(rawUrl.trim())
+    if (parsed.protocol !== 'https:') return false
+    if (parsed.hostname !== 'mooc2-ans.chaoxing.com') return false
+    const expectedPath = target === 'work' ? '/mooc2-ans/work/list' : '/mooc2-ans/exam/test'
+    if (parsed.pathname !== expectedPath) return false
+    if (parsed.searchParams.get('ut') !== 't') return false
+    const courseid = (parsed.searchParams.get('courseid') || '').trim()
+    const clazzid = (parsed.searchParams.get('clazzid') || '').trim()
+    const cpi = (parsed.searchParams.get('cpi') || '').trim()
+    const enc = (parsed.searchParams.get('enc') || '').trim()
+    return (
+      courseid !== '' &&
+      clazzid !== '' &&
+      cpi !== '' &&
+      /^[a-fA-F0-9]{16,64}$/.test(enc)
+    )
+  } catch {
+    return false
+  }
+}
+
+/** 实时解析教师端作业 / 考试 WebView URL 的返回结果。 */
+export type TeacherChaoxingWebviewResolveResult =
+  | { ok: true; url: string }
+  | { ok: false; errorKey: string }
+
 // ────────────────────────────────────────────────────────────────
 // 进程内快照缓存（TTL 内直读；过期先渲染后后台再验证）
 // ────────────────────────────────────────────────────────────────
@@ -512,6 +556,9 @@ export const useTeacherChaoxingAnalytics = (
   ): Promise<void> => {
     const keyChanged = selectedCourseKey.value !== course.key
     selectedCourseKey.value = course.key
+    if (keyChanged) {
+      webviewErrorKey.value = ''
+    }
     const scope = scopeKey.value
     const account = accountId.value
     const key = analyticsSnapshotKey.value
@@ -559,9 +606,13 @@ export const useTeacherChaoxingAnalytics = (
       }
       if (key) writeSnapshot(coursesSnapshots, key, { syncedAt, data })
       coursesState.value = { status: 'ready', data, error: null }
-      // 自动选中：优先保留已选课程，否则首门可查课程。
+      // 自动选中：优先保留已选课程，其次首门含完整三元组（可开 WebView）的教学班，最后回落可查课程。
       const still = data.courses.find((item) => item.key === selectedCourseKey.value)
-      const first = still ?? data.courses.find(chaoxingCourseQueryable) ?? data.courses[0]
+      const first =
+        still ??
+        data.courses.find(chaoxingCourseWebviewReady) ??
+        data.courses.find(chaoxingCourseQueryable) ??
+        data.courses[0]
       if (first) await selectCourse(first)
       return
     }
@@ -620,7 +671,9 @@ export const useTeacherChaoxingAnalytics = (
         // 快照命中也要确保有选中课程的学情（首次进入页面）。
         if (coursesState.value.status === 'ready' && !selectedCourse.value) {
           const first =
-            courses.value.find(chaoxingCourseQueryable) ?? courses.value[0]
+            courses.value.find(chaoxingCourseWebviewReady) ??
+            courses.value.find(chaoxingCourseQueryable) ??
+            courses.value[0]
           if (first) await selectCourse(first)
         }
         if (!hit.stale) return
@@ -631,6 +684,55 @@ export const useTeacherChaoxingAnalytics = (
 
   /** 重试课程列表（强制绕过缓存）。 */
   const retry = (): Promise<void> => load({ force: true })
+
+  /** 正在实时换取一次性 `enc` 的目标（用于按钮加载态；绝不缓存结果）。 */
+  const webviewOpeningTarget = ref<TeacherChaoxingWebTarget | null>(null)
+  /** 最近一次打开 WebView 解析失败的 i18n key（切课或重试时清除）。 */
+  const webviewErrorKey = ref('')
+  let webviewReqSeq = 0
+
+  const clearWebviewError = (): void => {
+    webviewErrorKey.value = ''
+  }
+
+  /**
+   * 实时换取教师端「作业 / 考试」官方 WebView URL（#1361）。
+   *
+   * ⚠️ `enc` 是一次性消费票据：本函数绝不缓存 URL 或 `enc`，也不写入任何快照 Map，
+   * 每次点击都实时向后端请求最新 `enc` 并校验 `ut=t` 与官方域名路径。
+   */
+  const resolveCourseWebviewUrl = async (
+    course: TeacherChaoxingCourse,
+    target: TeacherChaoxingWebTarget
+  ): Promise<TeacherChaoxingWebviewResolveResult> => {
+    if (!chaoxingCourseWebviewReady(course)) {
+      const errorKey = 'teacher.chaoxing.web.missingParams'
+      webviewErrorKey.value = errorKey
+      return { ok: false, errorKey }
+    }
+    const seq = ++webviewReqSeq
+    webviewOpeningTarget.value = target
+    webviewErrorKey.value = ''
+    try {
+      const result = await fetchTeacherChaoxingWebviewUrl({
+        target,
+        courseid: course.courseId,
+        clazzid: course.classId,
+        cpi: course.cpi
+      })
+      if (result.status === 'ready' && result.data) {
+        const url = result.data.url.trim()
+        if (isValidTeacherChaoxingWebviewUrl(url, target)) {
+          return { ok: true, url }
+        }
+      }
+      const errorKey = teacherChaoxingErrorKey(result.error?.kind ?? 'unknown')
+      if (seq === webviewReqSeq) webviewErrorKey.value = errorKey
+      return { ok: false, errorKey }
+    } finally {
+      if (seq === webviewReqSeq) webviewOpeningTarget.value = null
+    }
+  }
 
   /** 重试当前课程的学情（强制绕过缓存）。 */
   const retryAnalytics = async (): Promise<void> => {
@@ -656,6 +758,8 @@ export const useTeacherChaoxingAnalytics = (
     isAnalyticsLoading,
     isAnalyticsError,
     analyticsErrorKey,
+    webviewOpeningTarget,
+    webviewErrorKey,
     lastSuccessfulSyncAt,
     fromCache,
     snapshotStale,
@@ -663,6 +767,8 @@ export const useTeacherChaoxingAnalytics = (
     load,
     selectCourse,
     retry,
-    retryAnalytics
+    retryAnalytics,
+    clearWebviewError,
+    resolveCourseWebviewUrl
   }
 }

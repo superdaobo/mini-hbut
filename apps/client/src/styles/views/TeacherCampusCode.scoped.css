@@ -1,0 +1,100 @@
+/* TeacherCampusCodeView — Academic Minimalist Blue（#1360 教师端一码通校园码只读页）
+   严格只读状态卡片样式，亮色与暗色主题对齐 TeacherWorkload / TeacherPortal 风格。 */
+
+.tch-cc {
+  font-family: 'SF Pro Text', system-ui, -apple-system, 'Inter', sans-serif;
+}
+
+/* ── 主卡片：Level 1 白卡 + 细描边 + 微投影 ───────────────────────── */
+.tch-cc-card {
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  border-radius: 20px;
+  box-shadow: 0 8px 24px -4px rgba(37, 99, 235, 0.04), 0 2px 6px -1px rgba(15, 23, 42, 0.02);
+}
+
+/* ── 只读安全横幅：柔和主蓝提示，明确标识禁止支付/付款码 ──────────── */
+.tch-cc-banner {
+  background: rgba(37, 99, 235, 0.06);
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  border-radius: 16px;
+}
+
+/* ── 状态徽章与说明排版 ──────────────────────────────────────────── */
+.tch-cc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 9999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 600;
+}
+
+.tch-cc-pill--readonly {
+  background: rgba(37, 99, 235, 0.1);
+  color: rgba(29, 78, 216, 1);
+}
+
+.tch-cc-pill--active {
+  background: rgba(16, 185, 129, 0.12);
+  color: rgba(4, 120, 87, 1);
+}
+
+.tch-cc-pill--muted {
+  background: rgba(148, 163, 184, 0.16);
+  color: rgba(71, 85, 105, 1);
+}
+
+.tch-cc-metric {
+  border-radius: 14px;
+  border: 1px solid rgba(226, 232, 240, 0.7);
+}
+
+.tch-cc-empty-note {
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+}
+
+.tch-label-caption {
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
+}
+
+.tch-label-micro {
+  font-size: 10px;
+  line-height: 13px;
+  font-weight: 600;
+}
+
+/* ── 暗色主题局部覆盖 ────────────────────────────────────────────── */
+html:is(.dark, [data-theme='graphite_night']) .tch-cc .tch-cc-card {
+  background: #111827;
+  border-color: rgba(148, 163, 184, 0.16);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .tch-cc .tch-cc-banner {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(96, 165, 250, 0.28);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .tch-cc .tch-cc-pill--readonly {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+}
+
+html:is(.dark, [data-theme='graphite_night']) .tch-cc .tch-cc-pill--active {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+html:is(.dark, [data-theme='graphite_night']) .tch-cc .tch-cc-pill--muted {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+
+html:is(.dark, [data-theme='graphite_night']) .tch-cc .tch-cc-metric {
+  border-color: rgba(148, 163, 184, 0.14);
+}

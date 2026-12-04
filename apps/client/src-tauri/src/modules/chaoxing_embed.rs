@@ -480,6 +480,30 @@ mod tests {
     }
 
     #[test]
+    fn allows_teacher_mooc2_work_and_exam_urls() {
+        let work_url = "https://mooc2-ans.chaoxing.com/mooc2-ans/work/list?courseid=267998043&clazzid=157018968&cpi=446042523&enc=0123456789abcdef0123456789abcdef&ut=t";
+        let exam_url = "https://mooc2-ans.chaoxing.com/mooc2-ans/exam/test?courseid=267998043&clazzid=157018968&cpi=446042523&enc=fedcba9876543210fedcba9876543210&ut=t";
+        assert!(
+            is_allowed_chaoxing_url(work_url),
+            "教师作业 mooc2-ans URL 应被白名单放行"
+        );
+        assert!(
+            is_allowed_chaoxing_url(exam_url),
+            "教师考试 mooc2-ans URL 应被白名单放行"
+        );
+        assert!(
+            COOKIE_ORIGINS.contains(&"https://mooc2-ans.chaoxing.com"),
+            "COOKIE_ORIGINS 必须覆盖 mooc2-ans.chaoxing.com 以便自动注入会话"
+        );
+        assert!(
+            !is_allowed_chaoxing_url(
+                "https://mooc2-ans.chaoxing.com.evil.com/mooc2-ans/work/list?courseid=1&clazzid=2&cpi=3&enc=0123456789abcdef0123456789abcdef&ut=t"
+            ),
+            "伪造子域名的教师 URL 必须被拒绝"
+        );
+    }
+
+    #[test]
     fn rejects_unsafe_urls() {
         for raw in [
             // 非超星域

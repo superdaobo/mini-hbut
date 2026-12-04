@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::{ApplicationContext, ApplicationError};
 use crate::http_client::academic::teacher::{
-    adjustment, attendance, class_schedule, credits, exam_affairs, exams, grade_entry,
+    adjustment, attendance, campus_code, class_schedule, credits, exam_affairs, exams, grade_entry,
     not_implemented, one_code, portal_cards, profile, readonly, roster, schedule_extra, teaching,
     workflow, workload,
 };
@@ -302,6 +302,30 @@ impl TeacherService {
             .map_err(ApplicationError::internal)
     }
 
+    /// 教师端一码通校园码（#1360 只读：虚拟卡状态、刷新周期与票据只读信息；严禁支付/付款码调用）。
+    pub async fn fetch_campus_code(&self) -> Result<Value, ApplicationError> {
+        self.ensure_teacher_session().await?;
+        for path in readonly::TEACHER_CAMPUS_CODE_READONLY_PATHS {
+            if !readonly::is_teacher_campus_code_readonly_path(path) {
+                return Err(ApplicationError::internal(format!(
+                    "教师一码通只读路径未登记，已拒绝调用: {path}"
+                )));
+            }
+        }
+        let mut client = self.context.client_snapshot().await;
+        let result = campus_code::fetch_campus_code_with(&mut client)
+            .await
+            .map_err(ApplicationError::internal);
+        // 若期间刷新了一码通会话令牌，短持写锁同步回共享客户端（无网络 await）。
+        let (token, refresh, expires_at) = client.get_electricity_session();
+        if let Some(token) = token.filter(|t| !t.trim().is_empty()) {
+            let handle = self.context.client_handle();
+            let mut guard = handle.write().await;
+            guard.set_electricity_session(token, refresh, expires_at);
+        }
+        result
+    }
+
     /// 学习通教师侧：课程与教学班频道。
     pub async fn fetch_chaoxing_courses(&self) -> Result<Value, ApplicationError> {
         self.ensure_teacher_session().await?;
@@ -353,6 +377,30 @@ impl TeacherService {
         crate::modules::chaoxing_teacher::fetch_teacher_monitor(&client, &courseid, &clazzid, &cpi)
             .await
             .map_err(ApplicationError::internal)
+    }
+
+    /// 学习通教师侧：实时解析作业 / 考试官方 WebView URL（含一次性 `enc` 票据与 `ut=t`，绝不缓存）。
+    pub async fn fetch_chaoxing_webview_url(
+        &self,
+        target: String,
+        courseid: String,
+        clazzid: String,
+        cpi: String,
+    ) -> Result<Value, ApplicationError> {
+        self.ensure_teacher_session().await?;
+        let parsed_target =
+            crate::modules::chaoxing_teacher::TeacherChaoxingWebTarget::parse(&target)
+                .map_err(ApplicationError::internal)?;
+        let client = self.context.client_snapshot().await;
+        crate::modules::chaoxing_teacher::fetch_teacher_webview_url(
+            &client,
+            parsed_target,
+            &courseid,
+            &clazzid,
+            &cpi,
+        )
+        .await
+        .map_err(ApplicationError::internal)
     }
 
     // ────────────────────────────────────────────────────────────────

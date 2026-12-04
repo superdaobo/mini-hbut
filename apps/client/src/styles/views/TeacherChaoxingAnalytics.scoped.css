@@ -113,6 +113,81 @@
   border: 1px dashed rgba(226, 232, 240, 0.9);
 }
 
+/* ── #1361：课程官方 WebView 入口三钮与提示弹窗按钮 ───────────────── */
+.tch-cx-web-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.tch-cx-web-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background: rgba(248, 250, 252, 0.9);
+  color: rgba(15, 23, 42, 0.9);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.15s ease-out, background 0.15s ease-out, opacity 0.15s ease-out;
+}
+.tch-cx-web-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.tch-cx-web-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.tch-cx-web-btn--work {
+  background: rgba(37, 99, 235, 0.08);
+  border-color: rgba(37, 99, 235, 0.22);
+  color: rgba(29, 78, 216, 1);
+}
+.tch-cx-web-btn--exam {
+  background: rgba(2, 132, 199, 0.08);
+  border-color: rgba(2, 132, 199, 0.22);
+  color: rgba(3, 105, 161, 1);
+}
+.tch-cx-web-btn--sign {
+  background: rgba(100, 116, 139, 0.08);
+  border-color: rgba(100, 116, 139, 0.22);
+  color: rgba(51, 65, 85, 1);
+}
+.tch-cx-web-btn__label {
+  display: block;
+  word-break: keep-all;
+}
+.tch-cx-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 16px;
+  margin-top: 16px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+.tch-cx-modal-btn {
+  padding: 8px 14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(203, 213, 225, 0.9);
+  background: transparent;
+  color: rgba(51, 65, 85, 0.95);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tch-cx-modal-btn--primary {
+  border-color: transparent;
+  background: rgba(37, 99, 235, 1);
+  color: rgba(255, 255, 255, 1);
+}
+
 /* ── 暗色局部规则（token 类由 dark-mode.css 覆盖，这里只补非 token 属性）── */
 html:is(.dark, [data-theme='graphite_night']) .tch-cx .tch-cx-card,
 html:is(.dark, [data-theme='graphite_night']) .tch-cx .tch-cx-kpi {
@@ -141,4 +216,28 @@ html:is(.dark, [data-theme='graphite_night']) .tch-cx .tch-cx-role--active {
 }
 html:is(.dark, [data-theme='graphite_night']) .tch-cx .tch-cx-empty-note {
   border-color: rgba(148, 163, 184, 0.2);
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-cx .tch-cx-web-btn--work {
+  background: rgba(96, 165, 250, 0.14);
+  border-color: rgba(96, 165, 250, 0.28);
+  color: #93c5fd;
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-cx .tch-cx-web-btn--exam {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.28);
+  color: #7dd3fc;
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-cx .tch-cx-web-btn--sign {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-cx-modal-btn {
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+}
+html:is(.dark, [data-theme='graphite_night']) .tch-cx-modal-btn--primary {
+  border-color: transparent;
+  background: #2563eb;
+  color: #ffffff;
 }

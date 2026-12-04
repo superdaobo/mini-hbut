@@ -155,7 +155,26 @@ const loadTeacherChaoxingAnalyticsView: Loader = () => import('../features/teach
 const loadTeacherPortalView: Loader = () => import('../features/teacher/views/TeacherPortalView.vue')
 const loadTeacherClassScheduleView: Loader = () => import('../features/teacher/views/TeacherClassScheduleView.vue')
 const loadTeacherRoomScheduleView: Loader = () => import('../features/teacher/views/TeacherRoomScheduleView.vue')
+// #1360：教师端一码通校园码只读展示
+const loadTeacherCampusCodeView: Loader = () => import('../features/teacher/views/TeacherCampusCodeView.vue')
 const loadTeacherOneCodeView: Loader = () => import('../features/teacher/views/TeacherOneCodeView.vue')
+
+/** 返回仪表盘的教师专属视图集合（供 App.vue 统一分派，控制 App.vue 体积不超限）。 */
+export const TEACHER_DASHBOARD_VIEW_IDS: ReadonlySet<string> = new Set([
+  'teacherattendance',
+  'teacherworkload',
+  'teacherexamaffairs',
+  'teachercredits',
+  'teacheradjustment',
+  'teacherroster',
+  'teachergradeentry',
+  'teacherchaoxinganalytics',
+  'teacherportal',
+  'teacherclassschedule',
+  'teacherroomschedule',
+  'teachercampuscode',
+  'teacheronecode'
+])
 
 /** view key → 异步组件（AppViewHost 模板 v-if 分支使用） */
 export const VIEW_COMPONENTS: Record<string, Component> = {
@@ -228,6 +247,7 @@ export const VIEW_COMPONENTS: Record<string, Component> = {
   teacherportal: createAsyncPage(loadTeacherPortalView),
   teacherclassschedule: createAsyncPage(loadTeacherClassScheduleView),
   teacherroomschedule: createAsyncPage(loadTeacherRoomScheduleView),
+  teachercampuscode: createAsyncPage(loadTeacherCampusCodeView),
   teacheronecode: createAsyncPage(loadTeacherOneCodeView)
 }
 
@@ -302,5 +322,6 @@ export const VIEW_PREFETCHERS: Record<string, Loader> = {
   teacherportal: loadTeacherPortalView,
   teacherclassschedule: loadTeacherClassScheduleView,
   teacherroomschedule: loadTeacherRoomScheduleView,
+  teachercampuscode: loadTeacherCampusCodeView,
   teacheronecode: loadTeacherOneCodeView
 }

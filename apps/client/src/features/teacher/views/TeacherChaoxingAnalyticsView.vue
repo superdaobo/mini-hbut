@@ -10,12 +10,18 @@
 //   - 学习监控只显示人数，不显示名单。
 // 视觉：照抄 stitch 设计包 `_6`（Learning Analytics）+ `_1` 宫格语言，
 //   token 见 tailwind.config.ts m3Colors；自定义类见 TeacherChaoxingAnalytics.scoped.css。
-import { computed, onMounted, ref } from 'vue'
-import { TEmptyState, TPageHeader } from '../../../components/templates'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { TEmptyState, TModal, TPageHeader } from '../../../components/templates'
+import { isTauriDesktopRuntime } from '../../../platform/native'
 import { useI18n, tf } from '../../../utils/app_i18n'
+import { openExternal } from '../../../utils/external_link'
 import { useAuthStore } from '../../../stores/auth'
+import ChaoxingEmbedFrame from '../../chaoxing/components/ChaoxingEmbedFrame.vue'
+import type { TeacherChaoxingWebTarget } from '../api/teacherApi'
 import {
+  TEACHER_CHAOXING_OFFICIAL_HOME,
   chaoxingCourseQueryable,
+  chaoxingCourseWebviewReady,
   chaoxingExamAvgScore,
   chaoxingExamCount,
   chaoxingPvTotal,
@@ -49,12 +55,16 @@ const {
   isAnalyticsLoading,
   isAnalyticsError,
   analyticsErrorKey,
+  webviewOpeningTarget,
+  webviewErrorKey,
   lastSuccessfulSyncAt,
   syncStatus,
   load,
   selectCourse,
   retry,
-  retryAnalytics
+  retryAnalytics,
+  clearWebviewError,
+  resolveCourseWebviewUrl
 } = useTeacherChaoxingAnalytics({
   accountId: () => resolveTeacherAccountId(auth.studentId)
 })
@@ -157,6 +167,68 @@ const monitorHasFlagged = computed(
 
 const reload = async (): Promise<void> => { await retry() }
 
+// ── #1361：教师端学习通「作业 / 考试」WebView 承载 + 签到官方端提示 ────────
+
+interface ChaoxingEmbedHandle {
+  open: (url: string) => Promise<void>
+  close: () => Promise<void>
+}
+
+const embedRef = ref<ChaoxingEmbedHandle | null>(null)
+const embedTitle = ref('')
+/** 签到统计官方端提示弹窗开关（缺 denc/duid，绝不白屏或崩溃）。 */
+const signNoticeOpen = ref(false)
+/** 非桌面端降级说明弹窗当前目标（null = 关闭）。 */
+const fallbackModalTarget = ref<TeacherChaoxingWebTarget | null>(null)
+
+const isDesktopWebview = computed(() => isTauriDesktopRuntime())
+const selectedCourseWebviewReady = computed(
+  () => selectedCourse.value !== null && chaoxingCourseWebviewReady(selectedCourse.value)
+)
+const fallbackFeatureLabel = computed(() =>
+  fallbackModalTarget.value === 'exam'
+    ? t('teacher.chaoxing.web.examShort')
+    : t('teacher.chaoxing.web.workShort')
+)
+
+/**
+ * 打开教师端作业 / 考试官方页：
+ * - 桌面端 Tauri：每次点击先向后端实时换取最新一次性 `enc`（带 `ut=t`），
+ *   再复用 `ChaoxingEmbedFrame`（`chaoxing_embed_open`）自动注入会话打开；
+ * - 移动端 / 非桌面端：弹出友好降级说明与学习通官方网页入口，绝不白屏或崩溃。
+ */
+const openCourseWebview = async (target: TeacherChaoxingWebTarget): Promise<void> => {
+  const course = selectedCourse.value
+  if (!course || webviewOpeningTarget.value !== null) return
+  if (!isTauriDesktopRuntime()) {
+    clearWebviewError()
+    fallbackModalTarget.value = target
+    return
+  }
+  const resolved = await resolveCourseWebviewUrl(course, target)
+  if (!resolved.ok) return
+  const courseLabel = course.courseName || t('teacher.chaoxing.course.untitled')
+  const kindLabel =
+    target === 'exam'
+      ? t('teacher.chaoxing.web.examShort')
+      : t('teacher.chaoxing.web.workShort')
+  embedTitle.value = `${courseLabel} · ${kindLabel}`
+  await nextTick()
+  await embedRef.value?.open(resolved.url)
+}
+
+/** 签到说明弹窗（教师端签到统计需在学习通官方端查看）。 */
+const openSignNotice = (): void => {
+  signNoticeOpen.value = true
+}
+
+/** 在系统浏览器打开学习通官网（用于非桌面降级 / 签到说明）。 */
+const openChaoxingOfficialWeb = async (): Promise<void> => {
+  signNoticeOpen.value = false
+  fallbackModalTarget.value = null
+  await openExternal(TEACHER_CHAOXING_OFFICIAL_HOME)
+}
+
 onMounted(() => { void load() })
 </script>
 
@@ -245,6 +317,75 @@ onMounted(() => { void load() })
                 {{ examCountText }}
               </span>
               <span v-if="examKpiHint" class="tch-cx-kpi-hint">{{ examKpiHint }}</span>
+            </div>
+          </section>
+
+          <!-- #1361：课程官方入口（作业 / 考试走实时一次性 enc + 内嵌 WebView；签到给出官方端友好提示） -->
+          <section class="tch-cx-card p-4" :aria-label="t('teacher.chaoxing.web.title')">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="w-7 h-7 rounded-lg bg-surface-highlight flex items-center justify-center text-primary shrink-0">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">open_in_browser</span>
+                </div>
+                <div class="min-w-0">
+                  <h2 class="text-sm font-bold text-on-surface">{{ t('teacher.chaoxing.web.title') }}</h2>
+                  <p class="tch-label-caption text-on-surface-variant mt-0.5">{{ t('teacher.chaoxing.web.hint') }}</p>
+                </div>
+              </div>
+              <span v-if="webviewOpeningTarget"
+                class="material-symbols-outlined text-[18px] text-primary animate-spin shrink-0" aria-hidden="true">progress_activity</span>
+            </div>
+
+            <div class="tch-cx-web-grid">
+              <button
+                type="button"
+                class="tch-cx-web-btn tch-cx-web-btn--work"
+                :disabled="!selectedCourseWebviewReady || webviewOpeningTarget !== null"
+                @click="openCourseWebview('work')"
+              >
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">assignment</span>
+                <span class="tch-cx-web-btn__label">
+                  {{ webviewOpeningTarget === 'work' ? t('teacher.chaoxing.web.opening') : t('teacher.chaoxing.web.work') }}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="tch-cx-web-btn tch-cx-web-btn--exam"
+                :disabled="!selectedCourseWebviewReady || webviewOpeningTarget !== null"
+                @click="openCourseWebview('exam')"
+              >
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">quiz</span>
+                <span class="tch-cx-web-btn__label">
+                  {{ webviewOpeningTarget === 'exam' ? t('teacher.chaoxing.web.opening') : t('teacher.chaoxing.web.exam') }}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="tch-cx-web-btn tch-cx-web-btn--sign"
+                @click="openSignNotice"
+              >
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">how_to_reg</span>
+                <span class="tch-cx-web-btn__label">{{ t('teacher.chaoxing.web.signGuide') }}</span>
+              </button>
+            </div>
+
+            <p v-if="!selectedCourseWebviewReady" class="tch-label-caption text-on-surface-variant mt-2.5">
+              {{ t('teacher.chaoxing.web.missingParams') }}
+            </p>
+            <p v-else-if="!isDesktopWebview" class="tch-label-caption text-on-surface-variant mt-2.5">
+              {{ t('teacher.chaoxing.web.nonDesktopHint') }}
+            </p>
+            <p v-else class="tch-label-caption text-on-surface-variant mt-2.5">
+              {{ t('teacher.chaoxing.web.ticketHint') }}
+            </p>
+
+            <div v-if="webviewErrorKey" class="mt-2.5 flex items-center justify-between gap-2 p-2.5 rounded-lg bg-danger-soft">
+              <span class="text-xs text-danger font-semibold">{{ t(webviewErrorKey) }}</span>
+              <button type="button" class="text-xs font-bold text-danger shrink-0" @click="clearWebviewError">
+                {{ t('teacher.chaoxing.web.close') }}
+              </button>
             </div>
           </section>
 
@@ -362,6 +503,52 @@ onMounted(() => { void load() })
         :error-key="isCoursesError ? coursesErrorKey : ''"
       />
     </main>
+
+    <!-- 签到统计友好说明弹窗（#1361：缺少 denc/duid，明确提示在学习通官方端查看，绝不白屏） -->
+    <TModal
+      :visible="signNoticeOpen"
+      :title="t('teacher.chaoxing.signNotice.title')"
+      @close="signNoticeOpen = false"
+    >
+      <div class="space-y-2.5">
+        <p class="text-sm font-bold text-on-surface">
+          {{ t('teacher.chaoxing.signNotice.summary') }}
+        </p>
+        <p class="text-xs text-on-surface-variant leading-relaxed">
+          {{ t('teacher.chaoxing.signNotice.detail') }}
+        </p>
+      </div>
+      <div class="tch-cx-modal-actions">
+        <button type="button" class="tch-cx-modal-btn" @click="signNoticeOpen = false">
+          {{ t('teacher.chaoxing.web.close') }}
+        </button>
+        <button type="button" class="tch-cx-modal-btn tch-cx-modal-btn--primary" @click="openChaoxingOfficialWeb">
+          {{ t('teacher.chaoxing.web.openOfficial') }}
+        </button>
+      </div>
+    </TModal>
+
+    <!-- 非桌面端降级说明弹窗（移动端/浏览器不支持应用内嵌 WebView） -->
+    <TModal
+      :visible="fallbackModalTarget !== null"
+      :title="t('teacher.chaoxing.fallback.title')"
+      @close="fallbackModalTarget = null"
+    >
+      <p class="text-sm text-on-surface-variant leading-relaxed">
+        {{ tf('teacher.chaoxing.fallback.desc', { feature: fallbackFeatureLabel }) }}
+      </p>
+      <div class="tch-cx-modal-actions">
+        <button type="button" class="tch-cx-modal-btn" @click="fallbackModalTarget = null">
+          {{ t('teacher.chaoxing.web.close') }}
+        </button>
+        <button type="button" class="tch-cx-modal-btn tch-cx-modal-btn--primary" @click="openChaoxingOfficialWeb">
+          {{ t('teacher.chaoxing.fallback.openWeb') }}
+        </button>
+      </div>
+    </TModal>
+
+    <!-- 复用学生端已合入的 chaoxing_embed_open 会话注入子 WebView（桌面端启用，使用桌面 UA 适配教师控制台） -->
+    <ChaoxingEmbedFrame ref="embedRef" :title="embedTitle" :use-mobile-ua="false" />
   </div>
 </template>
 

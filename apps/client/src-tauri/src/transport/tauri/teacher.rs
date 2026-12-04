@@ -251,6 +251,21 @@ pub(crate) async fn teacher_chaoxing_monitor_fetch(
         .map_err(map_error)
 }
 
+/// 学习通教师侧：实时解析作业 / 考试 WebView URL（含一次性 `enc` 票据与 `ut=t`，严禁缓存）。
+#[tauri::command]
+pub(crate) async fn teacher_chaoxing_webview_url_fetch(
+    state: State<'_, AppState>,
+    target: String,
+    courseid: String,
+    clazzid: String,
+    cpi: String,
+) -> Result<serde_json::Value, String> {
+    service(&state)
+        .fetch_chaoxing_webview_url(target, courseid, clazzid, cpi)
+        .await
+        .map_err(map_error)
+}
+
 /// 班级课表结构化数据（goal-22：应用内网格渲染，不再外跳浏览器）。
 #[tauri::command]
 pub(crate) async fn teacher_class_schedule_fetch(
@@ -291,6 +306,14 @@ pub(crate) async fn teacher_roster_by_class_fetch(
         .fetch_roster_by_class(jxbid, page, page_size)
         .await
         .map_err(map_error)
+}
+
+/// 教师端一码通校园码只读状态（#1360：含虚拟卡状态与刷新周期，严禁付款码/支付调用）。
+#[tauri::command]
+pub(crate) async fn teacher_campus_code_fetch(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    service(&state).fetch_campus_code().await.map_err(map_error)
 }
 
 /// 教师端一码通总览（#1358：钱包聚合余额 / 无实体卡过滤 / 通知 / 网费）。
