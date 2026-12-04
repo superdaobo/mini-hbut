@@ -3,6 +3,7 @@ import { ref, onMounted, computed, watch } from 'vue'
 import { formatRelativeTime } from '../utils/time.js'
 import { invokeNative as invoke } from '../platform/native'
 import { useI18n, tf } from '../utils/app_i18n'
+import { formatLocalDate as formatCampusDate } from '../utils/widget_snapshot'
 import { TPageHeader, TEmptyState } from './templates'
 
 const props = defineProps({
@@ -204,44 +205,91 @@ watch(currentMonthTransactions, (list) => {
   }
 })
 
+const campusTransactionRange = (now = new Date()) => {
+  const endDate = formatCampusDate(now)
+  const [year, month, day] = endDate.split('-').map(Number)
+  const previousYear = year - 1
+  const lastDay = new Date(Date.UTC(previousYear, month, 0)).getUTCDate()
+  return {
+    startDate: `${previousYear}-${String(month).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`,
+    endDate
+  }
+}
+
+const loadTransactionPages = async (command, fields = {}) => {
+  const request = { ...campusTransactionRange(), ...fields, pageSize: 1000 }
+  const rows = []
+  const seenPages = new Set()
+  let offline = false
+  let syncTime = ''
+  for (let pageNo = 1; pageNo <= 100; pageNo += 1) {
+    let response
+    try {
+      response = await invoke(command, { ...request, pageNo })
+    } catch (err) {
+      // 离线/降级场景：已命中前序页缓存时不再因下一页无缓存而整页清空报错
+      if (offline && pageNo > 1 && rows.length > 0) {
+        return { rows, offline: true, syncTime }
+      }
+      throw err
+    }
+    const container = response?.resultData ?? response?.data
+    // 实测 balanceTradeList 返回 { count: pageSize, totalCount, totalPage, page, list }；
+    // count 是每页条数而非总记录数，绝不能当作 total 使用。
+    const reportedCount = container?.totalCount ?? container?.total ?? container?.totalSize ??
+      response?.totalCount ?? response?.total ?? response?.totalSize
+    const count = reportedCount == null || reportedCount === '' ? null : Number(reportedCount)
+    const total = Number.isSafeInteger(count) && count >= 0 ? count : null
+    const reportedTotalPage = container?.totalPage ?? container?.totalPages ??
+      response?.totalPage ?? response?.totalPages
+    const parsedTotalPage = reportedTotalPage == null || reportedTotalPage === '' ? null : Number(reportedTotalPage)
+    const totalPage = Number.isSafeInteger(parsedTotalPage) && parsedTotalPage >= 0 ? parsedTotalPage : null
+    const parsedPage = [container?.list, container, response?.rows, response?.result, response?.list]
+      .find(Array.isArray)
+    const page = parsedPage ?? (response?.success === true && (total === 0 || totalPage === 0) ? [] : null)
+    if (response?.success === false || !page) {
+      throw new Error(response?.message || response?.msg || t('tx.error.fetchFailed'))
+    }
+    offline ||= !!response.offline
+    if (!syncTime || (response.sync_time && response.sync_time < syncTime)) {
+      syncTime = response.sync_time || ''
+    }
+    if (page.length) {
+      const signature = JSON.stringify(page)
+      if (seenPages.has(signature)) break
+      seenPages.add(signature)
+      rows.push(...page)
+    }
+    const reachedTotalCount = total !== null && rows.length === total
+    const reachedTotalPage = totalPage !== null && (totalPage === 0 ? page.length === 0 : pageNo >= totalPage)
+    if (
+      reachedTotalCount ||
+      (total === null && reachedTotalPage) ||
+      (!page.length && total === null && totalPage === null)
+    ) {
+      return { rows, offline, syncTime }
+    }
+    if (offline && total === null && totalPage === null && page.length < request.pageSize) {
+      return { rows, offline, syncTime }
+    }
+    if (!page.length || (total !== null && rows.length > total)) break
+  }
+  throw new Error(t('tx.error.incompletePages'))
+}
+
 const initLoad = async () => {
   loading.value = true
   errorMsg.value = ''
   
   try {
-    // Auto-calculate range for last 12 months
-    const end = new Date()
-    const start = new Date()
-    start.setMonth(start.getMonth() - 12)
-    
-    // Request large page size to trigger backend full caching
-    // 1000 items should cover most student's yearly transactions
-    const res = await invoke('fetch_transaction_history', {
-      startDate: start.toISOString().split('T')[0],
-      endDate: end.toISOString().split('T')[0],
-      pageNo: 1,
-      pageSize: 1000 
-    })
-
-    const isSuccess = res?.success === true || res?.code === '' || Array.isArray(res?.resultData) || Array.isArray(res?.data)
-    if (isSuccess) {
-      offline.value = !!res.offline
-      syncTime.value = res.sync_time || ''
-      const rawList = res.resultData || res.data || res.rows || res.result || res.list || []
-      rawTransactions.value = normalizeTransactions(rawList)
-      
-      // Auto-select newest month if available
-      if (availableMonths.value.length > 0) {
-        selectedMonth.value = availableMonths.value[0]
-      }
-    } else {
-      errorMsg.value = res.message || res.msg || t('tx.error.fetchFailed')
-      
-      // If valid cache exists (from backend logic), rawTransactions might still be empty if error occurred on refresh?
-      // Our backend implementation tailored cached returns on failure, so if we are here with success=false, 
-      // it means both network and cache failed (or cache empty).
-    }
+    const result = await loadTransactionPages('fetch_transaction_history')
+    offline.value = result.offline
+    syncTime.value = result.syncTime
+    rawTransactions.value = normalizeTransactions(result.rows)
+    selectedMonth.value = availableMonths.value[0] || ''
   } catch (e) {
+    rawTransactions.value = []
+    selectedMonth.value = ''
     console.error('Failed to fetch transactions:', e)
     errorMsg.value = tf('tx.error.network', { msg: e.toString() })
   } finally {
@@ -403,53 +451,31 @@ const loadBalanceTypes = async () => {
   }
 }
 
+let balanceRequest = 0
+
 const loadBalance = async () => {
+  const request = ++balanceRequest
   balanceLoading.value = true
   balanceError.value = ''
   try {
-    const end = new Date()
-    const start = new Date()
-    start.setMonth(start.getMonth() - 12)
-    const res = await invoke('fetch_balance_trade_list', {
-      startDate: start.toISOString().split('T')[0],
-      endDate: end.toISOString().split('T')[0],
-      pageNo: 1,
-      pageSize: 1000,
+    const result = await loadTransactionPages('fetch_balance_trade_list', {
       // 类型编码（11 消费 / 12 充值 / 13 补助）；空 = 后端默认 11,12,13
       tradeType: balanceType.value || ''
     })
 
-    const isSuccess =
-      res?.success === true ||
-      res?.code === '' ||
-      Array.isArray(res?.resultData) ||
-      Array.isArray(res?.resultData?.list) ||
-      Array.isArray(res?.data)
-    if (isSuccess) {
-      balanceOffline.value = !!res.offline
-      balanceSyncTime.value = res.sync_time || ''
-      // 实测：余额明细返回 `resultData: {count, list}`，消费流水才是纯数组
-      const rawList =
-        res.resultData?.list ||
-        res.resultData ||
-        res.data?.list ||
-        res.data ||
-        res.rows ||
-        res.result ||
-        res.list ||
-        []
-      balanceRaw.value = normalizeBalanceRecords(rawList)
-      if (balanceMonths.value.length > 0) {
-        balanceMonth.value = balanceMonths.value[0]
-      }
-    } else {
-      balanceError.value = res.message || res.msg || t('tx.error.fetchFailed')
-    }
+    if (request !== balanceRequest) return
+    balanceOffline.value = result.offline
+    balanceSyncTime.value = result.syncTime
+    balanceRaw.value = normalizeBalanceRecords(result.rows)
+    balanceMonth.value = balanceMonths.value[0] || ''
   } catch (e) {
+    if (request !== balanceRequest) return
+    balanceRaw.value = []
+    balanceMonth.value = ''
     console.error('Failed to fetch balance trade list:', e)
     balanceError.value = tf('tx.error.network', { msg: e.toString() })
   } finally {
-    balanceLoading.value = false
+    if (request === balanceRequest) balanceLoading.value = false
   }
 }
 

@@ -10,6 +10,7 @@
     
     <!-- 占位文案 -->
     <string name="widget_no_course">今日无课</string>
+    <string name="widget_coverage_missing">请打开 Mini-HBUT 更新课表</string>
     <string name="widget_weekend">周末愉快</string>
     <string name="widget_login_required">请先在 Mini-HBUT 登录</string>
     <string name="widget_stale_hint">数据可能已过期，打开 App 刷新</string>

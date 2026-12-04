@@ -79,7 +79,9 @@ describe('StatusView：状态文案与可访问性', () => {
   it('各状态关键文案（issue 原文）', () => {
     const cases: Array<[Parameters<typeof StatusView>[0]['phase'], string]> = [
       ['APP_OPENED', '已在 Mini-HBUT 中打开'],
-      ['APPROVED', '授权已完成，正在返回'],
+      ['APPROVED', '授权已完成，正在确认返回地址'],
+      ['REDIRECTING', '授权已完成，正在返回原应用'],
+      ['COMPLETED', '此次授权已处理，请手动返回原应用'],
       ['DENIED', '你已在 Mini-HBUT 中拒绝此次授权'],
       ['EXPIRED', '此次登录请求已过期，请回到原应用重新发起'],
       ['WAITING_APP', '请在 Mini-HBUT 中确认此次登录'],
@@ -102,6 +104,7 @@ describe('StatusView：状态文案与可访问性', () => {
     const html = renderToStaticMarkup(
       <StatusView phase="APPROVED" lastError="resume" onRetry={() => undefined} />,
     )
+    expect(html).toContain('暂时无法返回原应用')
     expect(html).toContain('重新返回原应用')
     expect(html).toContain('<button')
   })

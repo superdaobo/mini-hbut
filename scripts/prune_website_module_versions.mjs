@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
  * 关键约束（#392）：
  * - 根目录 `manifest.json` 的 `version` 对应目录 **必须保留**
  * - 禁止仅用版本名字典序（`2026…` 会压过 `1.4.3-beta.xxx` 误删刚构建版本）
- * - 其余版本按 mtime 新→旧补足 KEEP_VERSIONS
+ * - 其余版本按发布清单的时间新→旧补足 KEEP_VERSIONS；旧目录没有时间时回退到 mtime
  */
 
 const MODULES_ROOT = path.resolve(process.argv[2] || 'website/dist/modules')
@@ -45,14 +45,11 @@ const listVersionDirs = (moduleDir) =>
     .filter((entry) => entry.isDirectory() && !RESERVED_DIR_NAMES.has(entry.name))
     .map((entry) => path.join(moduleDir, entry.name))
 
-const readPreferredVersion = (moduleDir) => {
-  const manifestPath = path.join(moduleDir, 'manifest.json')
+const readManifest = (directory) => {
   try {
-    if (!fs.existsSync(manifestPath)) return ''
-    const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-    return String(raw?.version || '').trim()
+    return JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'))
   } catch {
-    return ''
+    return null
   }
 }
 
@@ -71,38 +68,34 @@ const dirMtimeMs = (dirPath) => {
  */
 export const pruneModuleDir = (moduleDir, options = {}) => {
   const keepVersions = Math.max(1, Number(options.keepVersions || KEEP_VERSIONS) || 1)
-  const versionDirs = listVersionDirs(moduleDir)
+  const versionDirs = listVersionDirs(moduleDir).map((dir) => path.resolve(dir))
   if (versionDirs.length <= keepVersions) return 0
 
-  const preferredVersion = readPreferredVersion(moduleDir)
-  const preferredDir = preferredVersion ? path.resolve(path.join(moduleDir, preferredVersion)) : ''
-  const preferredExists = preferredDir && fs.existsSync(preferredDir)
-
-  const keep = new Set()
-  if (preferredExists) {
-    keep.add(preferredDir)
-  }
+  const preferredVersion = String(readManifest(moduleDir)?.version || '').trim()
+  const preferredDir = versionDirs.find((dir) => path.basename(dir) === preferredVersion)
+  const keep = new Set(preferredDir ? [preferredDir] : [])
 
   const others = versionDirs
-    .map((dir) => path.resolve(dir))
     .filter((dir) => !keep.has(dir))
-    .sort((left, right) => dirMtimeMs(right) - dirMtimeMs(left))
+    .map((dir) => {
+      const publishedAt = Date.parse(readManifest(dir)?.published_at)
+      const hasPublishedAt = Number.isFinite(publishedAt)
+      return { dir, hasPublishedAt, time: hasPublishedAt ? publishedAt : dirMtimeMs(dir) }
+    })
+    .sort((left, right) => (
+      Number(right.hasPublishedAt) - Number(left.hasPublishedAt) ||
+      right.time - left.time ||
+      (left.dir < right.dir ? -1 : Number(left.dir > right.dir))
+    ))
 
   const remainingSlots = Math.max(0, keepVersions - keep.size)
-  for (const dir of others.slice(0, remainingSlots)) {
+  for (const { dir } of others.slice(0, remainingSlots)) {
     keep.add(dir)
-  }
-
-  if (keep.size === 0) {
-    for (const dir of others.slice(0, keepVersions)) {
-      keep.add(dir)
-    }
   }
 
   let removed = 0
   for (const versionDir of versionDirs) {
-    const resolved = path.resolve(versionDir)
-    if (keep.has(resolved)) continue
+    if (keep.has(versionDir)) continue
     removeDir(versionDir)
     removed += 1
   }

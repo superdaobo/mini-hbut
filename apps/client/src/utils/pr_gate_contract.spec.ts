@@ -26,6 +26,27 @@ describe('PR fast gate', () => {
     expect(workflow).toContain("rust: ${{ github.event_name == 'pull_request' && steps.filter.outputs.rust || 'true' }}")
   })
 
+  it('matches standalone changes to the client build or test inputs', () => {
+    const filter = workflow.match(/\n +frontend:\n([\s\S]+?)\n +rust:\n/)?.[1] ?? ''
+    const patterns = [...filter.matchAll(/- '([^']+)'/g)].map(([, pattern]) => pattern)
+    const runsFrontend = (file: string) => patterns.some((pattern) => path.posix.matchesGlob(file, pattern))
+    for (const file of [
+      'apps/client/index.html',
+      'apps/client/app-demo.html',
+      'apps/client/tsconfig.json',
+      'apps/client/tsconfig.ci.json',
+      'apps/client/vitest.ci.config.ts',
+      'apps/client/vite.website-demo.config.ts',
+      'apps/client/scripts/check-frontend-safety.mjs',
+      'apps/client/public/favicon.svg',
+      'apps/client/packages/example/package.json',
+    ]) {
+      expect(runsFrontend(file), file).toBe(true)
+    }
+    expect(runsFrontend('apps/client/src-tauri/src/lib.rs')).toBe(false)
+    expect(runsFrontend('website/src/app/layout.tsx')).toBe(false)
+  })
+
   it('provides a Windows-only cargo check without packaging an installer', () => {
     expect(workflow).toContain('test-rust-windows:')
     expect(workflow).toContain('runs-on: windows-latest')
@@ -41,5 +62,19 @@ describe('PR fast gate', () => {
     expect(workflow).toContain('success|skipped')
     // 禁止 continue-on-error 把真实失败伪装成成功（#598 非目标）
     expect(workflow).not.toContain('continue-on-error')
+  })
+
+  it.each([
+    'changes', 'test-frontend', 'test-rust', 'test-rust-windows',
+    'test-rust-macos', 'test-identity', 'secret-guard'
+  ])('checks the result of %s, including when it fails', (job) => {
+    const gate = workflow.slice(workflow.indexOf('\n  pr-gate:'))
+    const dependencies = gate.match(/needs: \[([^\]]+)\]/)?.[1].split(', ')
+    const envResults = [...gate.matchAll(/(\w+): \$\{\{ needs\.([\w-]+)\.result \}\}/g)]
+    const checkedVariables = gate.match(/for gate in (.+); do/)?.[1] ?? ''
+    expect(dependencies).toContain(job)
+    expect(envResults.find(([, variable, dependency]) => (
+      dependency === job && checkedVariables.includes(`"$${variable}"`)
+    ))).toBeDefined()
   })
 })

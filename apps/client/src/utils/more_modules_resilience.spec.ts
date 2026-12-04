@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../platform/native', () => ({
-  getNativeAppVersion: vi.fn(async () => '1.4.11'),
+  getNativeAppVersion: vi.fn(async () => '1.4.15-beta.691'),
   isCapacitorRuntime: mocks.isCapacitor,
   isLikelyAndroidUserAgent: vi.fn(() => true),
   isTauriRuntime: mocks.isTauri,
@@ -20,8 +20,11 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 import {
   deleteCachedManifestSnapshot,
+  fetchModuleManifest,
+  getModuleCdnBase,
   pickFirstReachableUrl,
   readCachedManifestSnapshot,
+  resolveModuleChannel,
   writeCachedManifestSnapshot
 } from './more_modules.js'
 
@@ -41,6 +44,26 @@ describe('#883 remote module resilience', () => {
     vi.stubGlobal('localStorage', createStorage())
     mocks.isTauri.mockReturnValue(true)
     mocks.isCapacitor.mockReturnValue(false)
+  })
+
+  it('uses the installed beta channel unless the override is valid', async () => {
+    expect(await resolveModuleChannel()).toBe('dev')
+    localStorage.setItem('hbu_module_channel', 'invalid')
+    expect(await resolveModuleChannel()).toBe('dev')
+    localStorage.setItem('hbu_module_channel', 'main')
+    expect(await resolveModuleChannel()).toBe('main')
+  })
+
+  it('uses a previously cached mirror when the catalog URL is offline', async () => {
+    const relative = 'main/example/v1/manifest.json'
+    const mirror = `https://superdaobo.github.io/mini-hbut/modules/${relative}`
+    writeCachedManifestSnapshot({
+      url: mirror, module_id: 'example', version: '1', package_url: new URL('example.zip', mirror).href
+    })
+    mocks.invoke.mockRejectedValue(new Error('offline fixture'))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline fixture')))
+    const result = await fetchModuleManifest(`${getModuleCdnBase()}/${relative}`)
+    expect(result).toMatchObject({ from_cache: true, url: mirror, module_id: 'example' })
   })
 
   it('Tauri probes HTTP status and skips a 404 primary URL for a healthy fallback', async () => {

@@ -967,7 +967,7 @@ export const pickFastestOpenUrl = async (candidates = []) => {
 }
 
 export const resolveModuleChannel = async () => {
-  const overridden = normalizeChannel(localStorage.getItem('hbu_module_channel'))
+  const overridden = safeText(localStorage.getItem('hbu_module_channel')).toLowerCase()
   if (MODULE_CHANNELS.has(overridden)) return overridden
 
   let version = ''
@@ -1055,9 +1055,10 @@ export const fetchModuleManifest = async (manifestUrl, options = {}) => {
   const url = toAbsoluteUrl(manifestUrl)
   if (!url) throw new Error('模块 manifest 地址为空')
   const allowCache = options?.allowCache !== false
+  const candidates = buildRemoteUrlCandidates(url, '', 'manifest')
   try {
     const { payload, url: resolvedUrl } = await fetchJsonWithRetry(
-      buildRemoteUrlCandidates(url, '', 'manifest'),
+      candidates,
       [2800, 4500]
     )
 
@@ -1094,8 +1095,12 @@ export const fetchModuleManifest = async (manifestUrl, options = {}) => {
     writeCachedManifestSnapshot(manifest)
     return manifest
   } catch (error) {
-    const cachedManifest = allowCache ? readCachedManifestSnapshot(url) : null
-    if (cachedManifest) return cachedManifest
+    if (allowCache) {
+      for (const candidate of [url, ...candidates]) {
+        const cachedManifest = readCachedManifestSnapshot(candidate)
+        if (cachedManifest) return cachedManifest
+      }
+    }
     throw error
   }
 }

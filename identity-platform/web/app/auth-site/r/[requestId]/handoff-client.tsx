@@ -20,7 +20,6 @@ import { createBffClient, isAbortError, type BffClient } from '@/lib/auth/bff-cl
 import {
   buildIdentityDeepLink,
   parseHandoffFromHash,
-  resolveSafeRedirect,
 } from '@/lib/auth/handoff'
 import {
   handoffReducer,
@@ -252,7 +251,7 @@ export default function HandoffClient({ requestId }: { requestId: string }) {
           return
         }
         if (res.ok) {
-          dispatch({ type: 'RESUME_OK', redirectTo: res.value.redirect_to ?? null })
+          dispatch({ type: 'RESUME_OK', result: res.value })
         } else {
           dispatch({ type: 'RESUME_ERROR' })
         }
@@ -277,10 +276,7 @@ export default function HandoffClient({ requestId }: { requestId: string }) {
     if (state.phase !== 'REDIRECTING' || !state.redirectTo) {
       return
     }
-    const target = resolveSafeRedirect(state.redirectTo)
-    if (!target) {
-      return
-    }
+    const target = state.redirectTo
     // 短暂停留让用户看到"正在返回"提示，再跳转
     const id = setTimeout(() => {
       window.location.assign(target)
@@ -308,6 +304,9 @@ export default function HandoffClient({ requestId }: { requestId: string }) {
   }
   if (state.phase === 'REDIRECTING') {
     return <StatusView phase="REDIRECTING" />
+  }
+  if (state.phase === 'COMPLETED') {
+    return <StatusView phase="COMPLETED" />
   }
   if (state.phase === 'APPROVED') {
     return <StatusView phase="APPROVED" lastError={state.lastError} onRetry={state.lastError === 'resume' ? () => dispatch({ type: 'RETRY_RESUME' }) : undefined} />

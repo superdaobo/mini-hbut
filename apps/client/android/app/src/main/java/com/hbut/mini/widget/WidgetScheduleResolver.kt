@@ -61,23 +61,19 @@ object WidgetScheduleResolver {
                 totalWeeks
             )
         }
-        if (weekIndex < 1) {
-            root.put("date", dayInfo.date)
-            root.put("week_index", 0)
-            root.put("weekday", dayInfo.isoWeekday)
-            root.put("courses", JSONArray())
-            return root
+        val days = scheduleIndex.optJSONArray("days")
+        val coverageMissing = if (weekIndex > 0) {
+            !isWeekCovered(scheduleIndex, days, weekIndex, totalWeeks)
+        } else {
+            startDate == null
         }
-
-        val courses = findCourses(
-            scheduleIndex.optJSONArray("days"),
-            weekIndex,
-            dayInfo.isoWeekday
-        )
+        val courses = if (coverageMissing || weekIndex < 1) JSONArray()
+            else findCourses(days, weekIndex, dayInfo.isoWeekday)
 
         root.put("date", dayInfo.date)
         root.put("week_index", weekIndex)
         root.put("weekday", dayInfo.isoWeekday)
+        root.put("coverage_missing", coverageMissing)
         root.put("courses", courses)
         return root
     }
@@ -117,7 +113,24 @@ object WidgetScheduleResolver {
             (todayMondayMs - baseMondayMs).toDouble() / WEEK_MS
         ).toInt()
 
-        return (baseWeekIndex + deltaWeeks).coerceIn(1, totalWeeks)
+        val week = baseWeekIndex + deltaWeeks
+        return if (week in 1..totalWeeks) week else 0
+    }
+
+    private fun isWeekCovered(index: JSONObject, days: JSONArray?, week: Int, totalWeeks: Int): Boolean {
+        if (days == null) return false
+        val first = index.optInt("covered_from_week", 0)
+        val last = index.optInt("covered_through_week", 0)
+        if (first >= 1 && last in first..totalWeeks) return week in first..last
+
+        // 旧版整学期索引能包含本周和下周以外的课程；旧版滚动索引不能。
+        val base = index.optInt("base_week_index", 0)
+        val next = minOf(base + 1, totalWeeks)
+        if (base in 1..totalWeeks && week in base..next) return true
+        return (0 until days.length()).any { i ->
+            val indexedWeek = days.optJSONObject(i)?.optInt("week_index", 0) ?: 0
+            indexedWeek in 1..totalWeeks && indexedWeek !in base..next
+        }
     }
 
     private fun findCourses(

@@ -821,6 +821,7 @@ export const messages: Record<string, string> = {
   'chaoxing.checkin.gestureFail': 'Gesture check-in failed',
   'chaoxing.checkin.gestureSuccess': 'Gesture check-in succeeded',
   'chaoxing.checkin.loading': 'Loading check-in activities...',
+  'chaoxing.checkin.historyFailed': 'Could not load check-in history. Please refresh to retry.',
   'chaoxing.checkin.locationFail': 'Location check-in failed',
   'chaoxing.checkin.locationSuccess': 'Location check-in succeeded',
   'chaoxing.checkin.none': 'No check-in activities',
@@ -2476,6 +2477,7 @@ export const messages: Record<string, string> = {
   'venue.toast.reserveSuccess': 'Booked successfully',
   'venue.toast.selectSlotFirst': 'Select a slot first',
   'venue.toast.slotBooked': 'This slot is already booked',
+  'venue.toast.slotOverlap': 'This slot overlaps with your selection',
   'venue.toast.slotUnavailable': 'This slot is unavailable',
   'venue.user.fallbackName': 'Student',
   // —— Common actions (#790: notification domain) ——
@@ -2974,6 +2976,7 @@ export const messages: Record<string, string> = {
   'identity.qr.entry.desc': 'Scan the sign-in QR code on the desktop web page with this device\'s camera to complete the authorization on your phone.',
   'identity.qr.entry.action': 'Scan',
   'identity.qr.entry.toast.unsupported': 'Scan-to-sign-in is not supported in this environment. Please use the "Open Mini-HBUT" button',
+  'identity.qr.entry.toast.completed': 'This authorization request has already been handled. Start a new one from the web page.',
   // —— QR scanner (IdentityQrScanner) ——
   'identity.qr.scanner.dialog.aria': 'Scan to sign in',
   'identity.qr.scanner.title': 'Scan to sign in',
@@ -3900,6 +3903,7 @@ export const messages: Record<string, string> = {
   'tx.weekday.5': 'Friday',
   'tx.weekday.6': 'Saturday',
   'tx.error.fetchFailed': 'Failed to load data',
+  'tx.error.incompletePages': 'Some transactions are missing. Retry to view spending and income totals.',
   'tx.error.network': 'Network request error: {msg}',
   'tx.empty': 'No transactions this month',
   'tx.refreshData': 'Refresh data',

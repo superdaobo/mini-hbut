@@ -12,6 +12,7 @@ import {
   normalizePoint,
   normalizeVehicles,
   resolveTowerGoLocation,
+  resolveTowerGoStartupCenter,
   type TowerGoPoint,
   type TowerGoVehicle
 } from '../../utils/towergo_map'
@@ -643,10 +644,11 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     }
   }
 
-  const refreshBySystemLocation = async () => {
+  const refreshBySystemLocation = async ({ useCampusOutsideRange = false } = {}) => {
     locating.value = true
     try {
-      const point = await resolveTowerGoLocation({ maximumAge: 0 })
+      const position = await resolveTowerGoLocation({ maximumAge: 0 })
+      const point = useCampusOutsideRange ? resolveTowerGoStartupCenter(position) : position
       updateMapCenter(point)
       if (point.source === 'fallback') {
         mapErrors.value = ['定位不可用或偏移过大，已用校区中心查车']

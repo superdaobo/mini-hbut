@@ -19,6 +19,7 @@ import {
   isPickedValue,
   resolveTabFrom,
   stripHtml,
+  looksLikeEncodedSchedule,
   normalizeScheduleText,
   compactTeachingClassName,
   hasConflictHint,
@@ -515,8 +516,7 @@ const handleTabChange = async (tabId) => {
   activeTabId.value = safeText(tabId)
   detailIntro.value = ''
   detailTeachers.value = []
-  selectedCourse.value = null
-  showDetail.value = false
+  closeDetail()
   reconcileFilterSelection()
   await loadTabBundle()
 }
@@ -978,7 +978,10 @@ const handleHeaderRefresh = async () => {
   }
 }
 
+let detailRequest = 0
+
 const openDetail = async (course) => {
+  const request = ++detailRequest
   selectedCourse.value = course
   const cachedIntroText = normalizeDetailSourceText(course.kcjj)
   const cachedConflictHint = hasConflictHint(cachedIntroText)
@@ -1005,6 +1008,7 @@ const openDetail = async (course) => {
       axios.post(`${API_BASE}/v2/course_selection/detail_intro`, { jxbid: course.id }),
       axios.post(`${API_BASE}/v2/course_selection/detail_teacher`, { jxbid: course.id })
     ])
+    if (request !== detailRequest) return
     if (introRes.status === 'fulfilled') {
       const { data } = unwrapApiResult(introRes.value, t('selection.message.introFailed'))
       const introRaw = normalizeDetailSourceText(data.content || detailIntro.value)
@@ -1034,11 +1038,12 @@ const openDetail = async (course) => {
   } catch {
     // ignore
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
 const closeDetail = () => {
+  detailRequest += 1
   showDetail.value = false
   selectedCourse.value = null
   detailLoading.value = false

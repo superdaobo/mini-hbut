@@ -822,6 +822,7 @@ export const messages: Record<string, string> = {
   'chaoxing.checkin.gestureFail': '手势签到失败',
   'chaoxing.checkin.gestureSuccess': '手势签到成功',
   'chaoxing.checkin.loading': '正在获取签到活动...',
+  'chaoxing.checkin.historyFailed': '无法读取签到历史，请刷新重试',
   'chaoxing.checkin.locationFail': '位置签到失败',
   'chaoxing.checkin.locationSuccess': '位置签到成功',
   'chaoxing.checkin.none': '暂无签到活动',
@@ -2477,6 +2478,7 @@ export const messages: Record<string, string> = {
   'venue.toast.reserveSuccess': '预约成功',
   'venue.toast.selectSlotFirst': '请先选择时段',
   'venue.toast.slotBooked': '该时段已预约',
+  'venue.toast.slotOverlap': '该时段与已选时段重叠',
   'venue.toast.slotUnavailable': '该时段不可约',
   'venue.user.fallbackName': '同学',
   // —— 通用操作（#790：通知消息域）——
@@ -2974,6 +2976,7 @@ export const messages: Record<string, string> = {
   'identity.qr.entry.desc': '用本机相机扫描电脑网页上的登录二维码，即可在手机上完成授权。',
   'identity.qr.entry.action': '扫一扫',
   'identity.qr.entry.toast.unsupported': '当前环境不支持扫码登录，请使用「打开 Mini-HBUT」按钮',
+  'identity.qr.entry.toast.completed': '该授权请求已处理，请从网页重新发起。',
   // —— 扫码扫描器（IdentityQrScanner）——
   'identity.qr.scanner.dialog.aria': '扫一扫登录',
   'identity.qr.scanner.title': '扫一扫登录',
@@ -3900,6 +3903,7 @@ export const messages: Record<string, string> = {
   'tx.weekday.5': '星期五',
   'tx.weekday.6': '星期六',
   'tx.error.fetchFailed': '获取数据失败',
+  'tx.error.incompletePages': '流水未取全，暂时无法统计收支。请重试。',
   'tx.error.network': '网络请求异常: {msg}',
   'tx.empty': '该月份暂无交易记录',
   'tx.refreshData': '刷新数据',

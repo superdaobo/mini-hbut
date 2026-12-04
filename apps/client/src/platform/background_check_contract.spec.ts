@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { normalizeBackgroundDetectedEvent } from './types'
 
+const { invoke, keepScreenOn } = vi.hoisted(() => ({ invoke: vi.fn(), keepScreenOn: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+vi.mock('tauri-plugin-keep-screen-on-api', () => ({ keepScreenOn }))
+
 // #609 契约测试：状态映射 / unsupported 降级 / 事件模型 / 敏感数据边界
 
 const setUserAgent = (ua: string) => {
@@ -21,6 +25,8 @@ const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 describe('tauriBridge 后台检查状态映射（#609）', () => {
   afterEach(() => {
     clearUserAgent()
+    invoke.mockReset()
+    keepScreenOn.mockReset()
     vi.resetModules()
   })
 
@@ -80,6 +86,7 @@ describe('tauriBridge 后台检查状态映射（#609）', () => {
 
   it('runNow / sync / clear / consume 在未接入时返回安全降级值，不抛异常', async () => {
     setUserAgent(DESKTOP_UA)
+    invoke.mockRejectedValue(new Error('后台插件未接入'))
     const { tauriBridge } = await import('./adapters/tauri')
 
     await expect(tauriBridge.runBackgroundCheckNow()).resolves.toBe('unknown')
@@ -88,6 +95,40 @@ describe('tauriBridge 后台检查状态映射（#609）', () => {
     ).resolves.toBe(false)
     await expect(tauriBridge.clearBackgroundCheckContext()).resolves.toBe(false)
     await expect(tauriBridge.consumeBackgroundEvents(vi.fn())).resolves.toBeNull()
+  })
+
+  it('配置成功后回读原生状态，桌面型 iPad UA 仍显示最近的 iOS 调度错误', async () => {
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+    const lastAttemptAt = '2026-12-03T00:00:00Z'
+    invoke.mockResolvedValueOnce({ schema: 1, enabled: true }).mockResolvedValueOnce({
+      schema: 1,
+      platform: 'ios',
+      enabled: true,
+      lastRunAt: lastAttemptAt,
+      lastRunOk: false,
+      error: '网络超时'
+    })
+    const { tauriBridge } = await import('./adapters/tauri')
+    const state = await tauriBridge.setBackgroundCheckConfig({
+      schemaVersion: 1, enabled: true, checkGradeChanges: true,
+      checkExamChanges: false, checkSchoolInbox: false
+    })
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+      'plugin:hbut-background|bg_configure', 'plugin:hbut-background|bg_get_state'
+    ])
+    expect(state).toMatchObject({
+      supported: true, enabled: true, scheduler: { kind: 'ios-bgapprefresh', status: 'ready' },
+      lastAttemptAt, lastResult: 'network-error', lastError: '网络超时'
+    })
+  })
+
+  it('直接切换屏幕常亮后的状态与成功的原生操作一致', async () => {
+    setUserAgent(DESKTOP_UA)
+    keepScreenOn.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('fixture'))
+    const { tauriBridge } = await import('./adapters/tauri')
+    await expect(tauriBridge.keepScreenOn(true)).resolves.toBe(true)
+    await expect(tauriBridge.getAggressiveKeepAliveState()).resolves.toMatchObject({ active: true })
+    await expect(tauriBridge.setAggressiveKeepAlive(false)).resolves.toMatchObject({ active: true })
   })
 })
 

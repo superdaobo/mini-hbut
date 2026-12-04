@@ -820,6 +820,7 @@ export const messages: Record<string, string> = {
   'chaoxing.checkin.gestureFail': 'ジェスチャーによるサインインに失敗しました',
   'chaoxing.checkin.gestureSuccess': 'ジェスチャーで正常にサインインしました',
   'chaoxing.checkin.loading': 'チェックインアクティビティを取得しています...',
+  'chaoxing.checkin.historyFailed': 'チェックイン履歴を読み込めませんでした。更新して再試行してください。',
   'chaoxing.checkin.locationFail': '場所のチェックインに失敗しました',
   'chaoxing.checkin.locationSuccess': 'ロケーションチェックインが成功しました',
   'chaoxing.checkin.none': 'まだサインインアクティビティがありません',
@@ -2475,6 +2476,7 @@ export const messages: Record<string, string> = {
   'venue.toast.reserveSuccess': '予約が成功しました',
   'venue.toast.selectSlotFirst': '最初に期間を選択してください',
   'venue.toast.slotBooked': 'この時間帯は予約済みです',
+  'venue.toast.slotOverlap': '選択済みの時間帯と重複しています',
   'venue.toast.slotUnavailable': 'この期間は再スケジュールできません',
   'venue.user.fallbackName': '同級生',
   // —— 通用操作（#790：通知消息域）——
@@ -2972,6 +2974,7 @@ export const messages: Record<string, string> = {
   'identity.qr.entry.desc': 'ローカル カメラを使用してコンピュータの Web ページ上のログイン QR コードをスキャンし、携帯電話で認証を完了します。',
   'identity.qr.entry.action': 'スキャン',
   'identity.qr.entry.toast.unsupported': '現在の環境では QR コードのスキャンによるログインがサポートされていません。「Open Mini-HBUT」ボタンを使用してください。',
+  'identity.qr.entry.toast.completed': 'この認可リクエストは処理済みです。Web ページから再度開始してください。',
   // —— 扫码扫描器（IdentityQrScanner）——
   'identity.qr.scanner.dialog.aria': 'スキャンしてログインします',
   'identity.qr.scanner.title': 'スキャンしてログインします',
@@ -3898,6 +3901,7 @@ export const messages: Record<string, string> = {
   'tx.weekday.5': '金曜日',
   'tx.weekday.6': '土曜日',
   'tx.error.fetchFailed': 'データの取得に失敗しました',
+  'tx.error.incompletePages': '取引明細をすべて取得できませんでした。収支を表示するには再試行してください。',
   'tx.error.network': 'ネットワーク要求例外: {msg}',
   'tx.empty': '今月の取引記録はありません',
   'tx.refreshData': 'データを更新する',

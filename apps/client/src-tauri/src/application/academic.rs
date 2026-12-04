@@ -35,10 +35,14 @@ impl AcademicReadService {
             .user_info
             .as_ref()
             .map(|user| user.student_id.clone());
-        let semester_key = semester.clone().unwrap_or_else(|| "current".to_string());
+        let semester = semester
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let semester_key = semester.unwrap_or("current");
         let cache_key = uid.as_ref().map(|value| format!("{value}:{semester_key}"));
 
-        match client.fetch_exams(semester.as_deref()).await {
+        match client.fetch_exams(semester).await {
             Ok(exams) => {
                 let sync_time = Local::now().to_rfc3339();
                 let payload = json!({
@@ -63,6 +67,16 @@ impl AcademicReadService {
                         db::get_cache(self.context.db_path(), "exams_cache", key)
                     {
                         return Ok(attach_sync_time(cached, &sync_time, true));
+                    }
+                }
+                // 旧版后台将空学期缓存到「学号:」，首次升级仍可读到这份快照。
+                if semester.is_none() {
+                    if let Some(uid) = uid.as_ref() {
+                        if let Ok(Some((cached, sync_time))) =
+                            db::get_cache(self.context.db_path(), "exams_cache", &format!("{uid}:"))
+                        {
+                            return Ok(attach_sync_time(cached, &sync_time, true));
+                        }
                     }
                 }
                 Err(ApplicationError::network(error.to_string()))
@@ -542,7 +556,7 @@ fn warn_cache_write_error<E: std::fmt::Display>(
 
 /// 统一的「网络优先 + 缓存降级」只读路径（#578）：
 /// 1. 网络成功 → `attach_sync_time(offline=false)`；缓存写失败仅告警（降级返回网络结果）。
-/// 2. 网络失败 → 命中缓存则 `attach_sync_time(offline=true)` 返回旧快照；否则 Network 错误。
+/// 2. 网络或业务失败 → 优先返回旧快照；明确需要登录时保留原错误供上层处理。
 ///
 /// 调用方持有的是 [`ApplicationContext::client_snapshot`] 的克隆，网络 await 期间
 /// 不占用全局 RwLock，多个并发只读请求互不阻塞，也不会阻塞写型业务（如登录）。
@@ -557,7 +571,21 @@ where
     F: FnOnce(&'a mut HbutClient) -> Fut,
     Fut: Future<Output = Result<Value, String>> + 'a,
 {
+    let cached_snapshot = || {
+        let key = cache_key.as_ref()?;
+        let (cached, sync_time) = db::get_cache(context.db_path(), table, key).ok()??;
+        if cached.get("success").and_then(Value::as_bool) == Some(false) {
+            return None;
+        }
+        Some(attach_sync_time(cached, &sync_time, true))
+    };
     match network(client).await {
+        Ok(data) if data.get("success").and_then(Value::as_bool) == Some(false) => {
+            if data.get("need_login").and_then(Value::as_bool) == Some(true) {
+                return Ok(data);
+            }
+            Ok(cached_snapshot().unwrap_or(data))
+        }
         Ok(data) => {
             let sync_time = Local::now().to_rfc3339();
             let payload = attach_sync_time(data, &sync_time, false);
@@ -571,15 +599,7 @@ where
             }
             Ok(payload)
         }
-        Err(error) => {
-            if let Some(key) = cache_key.as_ref() {
-                if let Ok(Some((cached, sync_time))) = db::get_cache(context.db_path(), table, key)
-                {
-                    return Ok(attach_sync_time(cached, &sync_time, true));
-                }
-            }
-            Err(ApplicationError::network(error))
-        }
+        Err(error) => cached_snapshot().ok_or_else(|| ApplicationError::network(error)),
     }
 }
 
@@ -664,6 +684,43 @@ mod tests {
         .expect("命中缓存应降级成功");
         assert_eq!(result["offline"], true);
         assert_eq!(result["data"], json!("fresh"));
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[tokio::test]
+    async fn business_failure_preserves_last_successful_training_plan() {
+        let (context, db_path) = test_context("training_plan_failure");
+        let mut snapshot = HbutClient::new();
+        let key = "u2:courses".to_string();
+        let fresh = json!({"success": true, "data": [{"course_name": "示例"}]});
+        db::save_cache(&db_path, "training_plan_cache", &key, &fresh).unwrap();
+
+        let unavailable = fetch_with_cache(
+            &context,
+            &mut snapshot,
+            "training_plan_cache",
+            Some(key.clone()),
+            |_| async { Ok(json!({"success": false, "error": "503"})) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(unavailable["offline"], true);
+        assert_eq!(unavailable["data"], fresh["data"]);
+
+        let expired = fetch_with_cache(
+            &context,
+            &mut snapshot,
+            "training_plan_cache",
+            Some(key.clone()),
+            |_| async { Ok(json!({"success": false, "need_login": true})) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(expired["need_login"], true);
+        let (cached, _) = db::get_cache(&db_path, "training_plan_cache", &key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(cached, fresh);
         let _ = std::fs::remove_file(db_path);
     }
 

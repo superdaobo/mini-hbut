@@ -5,10 +5,9 @@
  */
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { DeveloperAppDetailDTO } from '@/lib/developer/contract'
-import { ClientApiError, fetchApp, fetchMe } from './api'
-import type { MeResult } from './api'
+import { ClientApiError, fetchApp } from './api'
 import { OverviewTab } from './tabs/overview'
 import { RedirectUrisTab } from './tabs/redirect-uris'
 import { ScopesTab } from './tabs/scopes'
@@ -42,31 +41,12 @@ type TabId = (typeof TABS)[number]['id']
 
 export function AppDetail({ appId }: { appId: string }) {
   const [app, setApp] = useState<DeveloperAppDetailDTO | null>(null)
-  const [me, setMe] = useState<MeResult | null>(null)
   const [tab, setTab] = useState<TabId>('overview')
   const [error, setError] = useState<string | null>(null)
-
-  const reload = useCallback(async () => {
-    try {
-      const detail = await fetchApp(appId)
-      setApp(detail)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof ClientApiError ? err.message : '加载失败')
-    }
-  }, [appId])
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let alive = true
-    fetchMe()
-      .then((m) => {
-        if (alive) {
-          setMe(m)
-        }
-      })
-      .catch(() => {
-        // 401 已在 fetchMe 内跳登录
-      })
     fetchApp(appId)
       .then((detail) => {
         if (alive) {
@@ -74,23 +54,38 @@ export function AppDetail({ appId }: { appId: string }) {
         }
       })
       .catch((err) => {
-        if (alive) {
-          setError(err instanceof ClientApiError ? err.message : '加载失败')
+        if (!alive) {
+          return
         }
+        if (err instanceof ClientApiError && err.status === 401) {
+          window.location.href = '/login'
+          return
+        }
+        setError(err instanceof ClientApiError ? err.message : '加载失败')
       })
     return () => {
       alive = false
     }
-  }, [appId])
+  }, [appId, attempt])
 
   if (error) {
-    return <div className="dev-error">{error}</div>
+    return (
+      <div>
+        <p className="dev-error" role="alert">{error}</p>
+        <button type="button" className="dev-btn" onClick={() => {
+          setError(null)
+          setAttempt((current) => current + 1)
+        }}>
+          重试
+        </button>
+      </div>
+    )
   }
-  if (!app || !me) {
+  if (!app) {
     return <div className="dev-empty">加载中…</div>
   }
 
-  const tabProps = { app, me, reload }
+  const tabProps = { app }
 
   return (
     <div>

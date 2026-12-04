@@ -165,6 +165,36 @@ export function createStableBoard(size = BOARD_SIZE, random = Math.random) {
   return board
 }
 
+function hasLegalMove(board) {
+  const size = board.length
+  const canMatch = (a, b) =>
+    board[a.row][a.col] !== board[b.row][b.col] && findMatches(swapCells(board, a, b)).length > 0
+
+  for (let row = 0; row < size; row += 1) {
+    for (let col = 0; col < size; col += 1) {
+      const cell = { row, col }
+      if (col + 1 < size && canMatch(cell, { row, col: col + 1 })) return true
+      if (row + 1 < size && canMatch(cell, { row: row + 1, col })) return true
+    }
+  }
+  return false
+}
+
+function createPlayableBoard(size, random) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const board = createStableBoard(size, random)
+    if (!findMatches(board).length && hasLegalMove(board)) return board
+  }
+
+  // 兜底棋盘没有现成三连，交换前两行的第二格即可形成一次横向三连。
+  const board = Array.from({ length: size }, (_, row) =>
+    Array.from({ length: size }, (_, col) => TYPE_IDS[(row + 2 * col) % TYPE_IDS.length])
+  )
+  board[0][2] = board[0][0]
+  board[1][1] = board[0][0]
+  return board
+}
+
 /**
  * 尝试交换：必须相邻且交换后产生至少一组匹配，否则回弹。
  */
@@ -188,13 +218,14 @@ export function trySwap(board, a, b, random = Math.random) {
 }
 
 export function createInitialMatch3State(options = {}) {
-  const size = Math.trunc(options.size || BOARD_SIZE)
+  // 三连至少需要三行三列。
+  const size = Math.max(3, Math.trunc(options.size || BOARD_SIZE))
   const seed = Number.isFinite(options.seed) ? options.seed : Date.now() % 100000
   const random = createSeededRandom(seed)
   return {
     status: 'playing',
     size,
-    board: createStableBoard(size, random),
+    board: createPlayableBoard(size, random),
     score: 0,
     movesLeft: Math.trunc(options.movesLeft || MOVE_LIMIT),
     moveLimit: Math.trunc(options.movesLeft || MOVE_LIMIT),
@@ -279,6 +310,9 @@ export function selectCell(state, row, col) {
   if (movesLeft <= 0) {
     next = { ...next, status: 'lost' }
     next = addLog(next, `步数用尽，最终得分 ${next.score}。`)
+  } else if (findMatches(next.board).length || !hasLegalMove(next.board)) {
+    next = { ...next, board: createPlayableBoard(state.size, random) }
+    next = addLog(next, '棋盘已重新排列，得分和剩余步数保留。')
   }
   return next
 }

@@ -309,11 +309,12 @@ impl HbutClient {
         let json: serde_json::Value = response.json().await?;
 
         // 解析 jqgrid 格式响应
-        let results = json
-            .get("results")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
+        let Some(results) = json.get("results").and_then(|v| v.as_array()) else {
+            return Ok(serde_json::json!({
+                "success": false,
+                "error": "培养方案课程响应缺少有效的 results 列表"
+            }));
+        };
         let total = json.get("total").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
         let total_pages = json.get("totalPages").and_then(|v| v.as_i64()).unwrap_or(1) as i32;
         let current_page = json

@@ -42,10 +42,12 @@ object WidgetRenderer {
             java.time.LocalDate.now()
         }
         val outdated = snapshot != null && snapshotDate != today
+        val coverageMissing = snapshot?.optBoolean("coverage_missing") == true
         val courses = if (outdated) JSONArray() else snapshot?.optJSONArray("courses")
         val courseCount = courses?.length() ?: 0
         val emptyMessage = when {
             outdated -> "课程数据已过期，请打开应用刷新"
+            coverageMissing -> WidgetLayoutHelper.emptyStateMessage(context, snapshot)
             snapshot != null && WidgetLayoutHelper.isStale(snapshot) && courseCount == 0 ->
                 "课表可能已变化，请打开应用更新"
             else -> WidgetLayoutHelper.emptyStateMessage(context, snapshot)
@@ -139,7 +141,7 @@ object WidgetRenderer {
                 views.setTextViewText(overflowId, "+${courseCount - capacity} 节")
                 views.setTextColor(overflowId, themeColor)
                 views.setViewVisibility(overflowId, View.VISIBLE)
-            } else if (stale) {
+            } else if (stale && !coverageMissing) {
                 // #759：跨天旧快照显示「数据更新于 X月X日」，其余陈旧沿用通用提示
                 val staleText = if (outdated && date.isNotEmpty()) {
                     WidgetLayoutHelper.outdatedHint(context, date)

@@ -1,6 +1,9 @@
 <script setup>
 import { computed } from 'vue'
 import { TEmptyState, TStatusBadge } from '../templates'
+import { useLocale } from '../../utils/app_i18n'
+
+const { t } = useLocale()
 
 const props = defineProps({
   entries: { type: Array, default: () => [] }
@@ -36,7 +39,7 @@ const resultLabel = (result) => {
 
 const formatTime = (ts) => {
   if (!ts) return ''
-  const d = new Date(ts * 1000)
+  const d = new Date(ts)
   const month = d.getMonth() + 1
   const day = d.getDate()
   const hh = String(d.getHours()).padStart(2, '0')
@@ -55,7 +58,7 @@ const sortedEntries = computed(() => {
     <div v-else class="history-list__items">
       <div v-for="entry in sortedEntries" :key="`${entry.active_id}-${entry.submitted_at}`" class="history-item glass-card">
         <div class="history-item__head">
-          <span class="history-item__course">{{ entry.course_name }}</span>
+          <span class="history-item__course">{{ entry.course_name || t('schedule.global.unknownCourse') }}</span>
           <TStatusBadge :type="resultBadgeType(entry.result)" :text="resultLabel(entry.result)" />
         </div>
         <div class="history-item__meta">

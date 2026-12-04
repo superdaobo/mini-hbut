@@ -2,10 +2,10 @@
  * 授权接力页状态机（纯 reducer，可单测）。
  *
  * 页面状态流转：
- *   LOADING → WAITING_APP → APP_OPENED → APPROVED → REDIRECTING
+ *   LOADING → WAITING_APP → APP_OPENED → APPROVED → REDIRECTING / COMPLETED
  *   │            │             │           │
  *   └─ 任一网络失败 → NETWORK_ERROR（自动退避重试，非终态，恢复后回到原阶段）
- *   终态：REDIRECTING / DENIED / EXPIRED / INVALID / CLIENT_UNAVAILABLE
+ *   终态：REDIRECTING / COMPLETED / DENIED / EXPIRED / INVALID / CLIENT_UNAVAILABLE
  *   APPROVED 是半终态：轮询停止，但允许 resume 相关事件（RESUME_OK/RESUME_ERROR/RETRY_RESUME）。
  *
  * 正确性约定（issue #630）：
@@ -13,7 +13,8 @@
  *  - 硬终态后任何事件都是 no-op（重复 resume / 重复 status 不产生任何副作用）；
  *  - 本状态机不含任何网络调用，便于纯函数测试。
  */
-import type { CoreRequestStatus, RequestDetailDTO } from '@/lib/core-client/contract'
+import type { CoreRequestStatus, RequestDetailDTO, ResumeResultDTO } from '@/lib/core-client/contract'
+import { resolveSafeRedirect } from './handoff'
 
 export type HandoffPhase =
   | 'LOADING'
@@ -21,6 +22,7 @@ export type HandoffPhase =
   | 'APP_OPENED'
   | 'APPROVED'
   | 'REDIRECTING'
+  | 'COMPLETED'
   | 'DENIED'
   | 'EXPIRED'
   | 'INVALID'
@@ -63,13 +65,14 @@ export type HandoffEvent =
   | { type: 'NETWORK_ERROR' }
   | { type: 'RETRY' }
   | { type: 'EXPIRE_LOCAL' }
-  | { type: 'RESUME_OK'; redirectTo: string | null }
+  | { type: 'RESUME_OK'; result: ResumeResultDTO }
   | { type: 'RESUME_ERROR' }
   | { type: 'RETRY_RESUME' }
 
 /** 硬终态：状态机不再接受任何事件 */
 export const TERMINAL_PHASES: ReadonlySet<HandoffPhase> = new Set([
   'REDIRECTING',
+  'COMPLETED',
   'DENIED',
   'EXPIRED',
   'INVALID',
@@ -104,8 +107,16 @@ export function handoffReducer(state: HandoffState, event: HandoffEvent): Handof
   // APPROVED（半终态）：轮询已停，只接受 resume 相关事件
   if (state.phase === 'APPROVED') {
     switch (event.type) {
-      case 'RESUME_OK':
-        return { ...state, phase: 'REDIRECTING', redirectTo: event.redirectTo, lastError: null }
+      case 'RESUME_OK': {
+        const target = resolveSafeRedirect(event.result.redirect_to)
+        if (target) {
+          return { ...state, phase: 'REDIRECTING', redirectTo: target, lastError: null }
+        }
+        if (event.result.status === 'already_resumed' && !event.result.redirect_to) {
+          return { ...state, phase: 'COMPLETED', lastError: null }
+        }
+        return { ...state, lastError: 'resume' }
+      }
       case 'RESUME_ERROR':
         return { ...state, lastError: 'resume' }
       case 'RETRY_RESUME':

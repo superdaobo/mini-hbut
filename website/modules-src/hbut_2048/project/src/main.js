@@ -91,7 +91,7 @@ function buildUI() {
         <div class="game-message" style="display:none">
           <p class="message-text"></p>
           <div class="message-actions">
-            <button id="keep-playing-button" class="btn btn-keep">继续挑战</button>
+            <button id="keep-playing-button" class="btn btn-keep" hidden>继续挑战</button>
             <button class="btn btn-retry" onclick="document.getElementById('restart-button').click()">再来一局</button>
           </div>
         </div>

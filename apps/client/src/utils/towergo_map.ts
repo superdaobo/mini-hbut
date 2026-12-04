@@ -31,6 +31,10 @@ export const HBUT_LOCATION: TowerGoPoint = {
   longitude: 114.313
 }
 
+/** 首次打开校园出行时，校外用户默认浏览校区。手动定位仍使用实际位置。 */
+export const resolveTowerGoStartupCenter = (position: TowerGoPoint): TowerGoPoint =>
+  position.outOfRange ? { ...HBUT_LOCATION, source: 'fallback' } : position
+
 /**
  * #490 对齐小程序：默认只对「地图中心」发起单次 eBikeLocation，不再整区网格打爆。
  * 下列 SCAN_* 网格常量仅保留给 createServiceAreaScanPoints 遗留工具/测试，主路径勿用。

@@ -31,9 +31,12 @@ const openScanner = (): void => {
 }
 
 /** 提交授权意图：与 Deep Link 同一 coordinator 入口（去重/队列提示由内部处理） */
-const submitIntent = (requestId: string, handoff: string): void => {
-  if (!props.identity) return
-  props.identity.submitIntent({ requestId, handoff, arrivedAt: Date.now() })
+const submitIntent = (requestId: string, handoff: string): boolean => {
+  const result = props.identity?.submitIntent({ requestId, handoff, arrivedAt: Date.now() })
+  if (result?.accepted === false && result.reason === 'recently-completed') {
+    showToast(t('identity.qr.entry.toast.completed'), 'warning')
+  }
+  return result?.accepted ?? false
 }
 
 const closeScanner = (): void => {

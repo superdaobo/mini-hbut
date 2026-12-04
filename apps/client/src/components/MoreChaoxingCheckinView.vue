@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 // #792：学习通域文案英文化（t() 响应式取词）
 import { useLocale } from '../utils/app_i18n'
 import { TEmptyState, TPageHeader, TSection } from './templates'
@@ -14,7 +14,7 @@ import { useChaoxingCheckin } from '../composables/useChaoxingCheckin'
 
 const { t } = useLocale()
 
-defineProps({
+const props = defineProps({
   studentId: { type: String, default: '' }
 })
 
@@ -23,6 +23,8 @@ const emit = defineEmits(['back'])
 const {
   activities,
   history,
+  historyError,
+  historyLoading,
   loading,
   sessionConnected,
   activeActivities,
@@ -35,6 +37,7 @@ const {
   submitQrcode,
   submitGesture,
   fetchHistory,
+  clearHistory,
   parseQrUrl,
   decodeQrImage,
   captureScreenQr,
@@ -150,12 +153,15 @@ const handleQrSubmit = async (enc) => {
 
 const handleShowHistory = async () => {
   showTab.value = 'history'
-  try {
-    await fetchHistory()
-  } catch {
-    // 静默处理
-  }
+  await fetchHistory(undefined, props.studentId)
 }
+
+watch(() => props.studentId, () => {
+  clearHistory()
+  if (showTab.value === 'history') {
+    void fetchHistory(undefined, props.studentId)
+  }
+}, { flush: 'sync' })
 
 onMounted(async () => {
   try {
@@ -170,7 +176,7 @@ onMounted(async () => {
   <div class="more-chaoxing-checkin-view">
     <TPageHeader :title="t('chaoxing.checkin.title')" @back="emit('back')">
       <template #actions>
-        <button class="icon-btn" :disabled="refreshing" @click="handleRefresh">↻</button>
+        <button class="icon-btn" :disabled="showTab === 'history' ? historyLoading : refreshing" @click="showTab === 'history' ? handleShowHistory() : handleRefresh()">↻</button>
       </template>
     </TPageHeader>
 
@@ -241,7 +247,9 @@ onMounted(async () => {
 
       <!-- 历史记录 -->
       <template v-if="showTab === 'history'">
-        <CheckinHistoryList :entries="history" />
+        <TEmptyState v-if="historyLoading" type="loading" />
+        <TEmptyState v-else-if="historyError" type="error" :message="t('chaoxing.checkin.historyFailed')" />
+        <CheckinHistoryList v-else :entries="history" />
       </template>
     </div>
 

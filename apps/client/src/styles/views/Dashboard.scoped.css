@@ -219,6 +219,16 @@
   box-sizing: border-box;
 }
 
+.weather-detail-overlay {
+  padding-block: max(16px, var(--app-safe-top, 0px)) max(16px, var(--app-safe-bottom, 0px));
+}
+
+.weather-detail-panel {
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* #1089：首页绿点通知中心。一级面板固定位置并内部滚动，不挤压今日安排。 */
 .home-notice-overlay {
   position: fixed;

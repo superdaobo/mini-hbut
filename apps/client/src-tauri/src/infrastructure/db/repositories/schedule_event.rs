@@ -8,8 +8,9 @@
 //! 隐私约束：本模块不打印 `title` / `note` 内容，错误信息只描述字段合法性问题。
 
 use rand::Rng;
-use rusqlite::{params, OptionalExtension, Result};
+use rusqlite::{params, Connection, OptionalExtension, Result, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 use super::super::connection::open_connection;
@@ -294,6 +295,13 @@ pub fn list_schedule_events_all<P: AsRef<Path>>(
     student_id: &str,
 ) -> Result<Vec<ScheduleEventRecord>> {
     let conn = open_connection(path)?;
+    list_schedule_events_for_student(&conn, student_id)
+}
+
+fn list_schedule_events_for_student(
+    conn: &Connection,
+    student_id: &str,
+) -> Result<Vec<ScheduleEventRecord>> {
     let mut stmt = conn.prepare(
         "SELECT id, student_id, title, date, start_time, end_time, location, note, color,
                 reminder_minutes, created_at, updated_at
@@ -309,6 +317,12 @@ pub fn list_schedule_events_all<P: AsRef<Path>>(
     Ok(result)
 }
 
+/// 对有序的账号日程快照计算版本，用于恢复前校验本地是否有新修改。
+pub fn schedule_events_revision(events: &[ScheduleEventRecord]) -> String {
+    let bytes = serde_json::to_vec(events).expect("日程快照字段可序列化");
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 /// 原子替换某个学生的全部个人日程。
 ///
 /// 云同步下载必须区分“section 缺失（保留本地）”与“section 明确为空（清空本地）”。
@@ -320,9 +334,16 @@ pub fn replace_schedule_events_for_student<P: AsRef<Path>>(
     path: P,
     student_id: &str,
     events: &[ScheduleEventRecord],
-) -> Result<()> {
+    expected_revision: Option<&str>,
+) -> Result<bool> {
     let mut conn = open_connection(path)?;
-    let tx = conn.transaction()?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(expected) = expected_revision {
+        let current = list_schedule_events_for_student(&tx, student_id)?;
+        if schedule_events_revision(&current) != expected {
+            return Ok(false);
+        }
+    }
     tx.execute(
         "DELETE FROM personal_events WHERE student_id = ?1",
         params![student_id],
@@ -351,7 +372,8 @@ pub fn replace_schedule_events_for_student<P: AsRef<Path>>(
             ])?;
         }
     }
-    tx.commit()
+    tx.commit()?;
+    Ok(true)
 }
 
 pub fn get_schedule_event<P: AsRef<Path>>(
@@ -694,7 +716,9 @@ mod tests {
             sample_event("new-a-1", "ignored", "2026-09-19"),
             sample_event("new-a-2", "ignored", "2026-09-20"),
         ];
-        replace_schedule_events_for_student(&path, "2510231000", &replacement).unwrap();
+        assert!(
+            replace_schedule_events_for_student(&path, "2510231000", &replacement, None).unwrap()
+        );
 
         let a = list_schedule_events_all(&path, "2510231000").unwrap();
         assert_eq!(
@@ -708,7 +732,7 @@ mod tests {
             vec!["keep-b"]
         );
 
-        replace_schedule_events_for_student(&path, "2510231000", &[]).unwrap();
+        assert!(replace_schedule_events_for_student(&path, "2510231000", &[], None).unwrap());
         assert!(list_schedule_events_all(&path, "2510231000")
             .unwrap()
             .is_empty());
@@ -732,10 +756,39 @@ mod tests {
             sample_event("dup", "ignored", "2026-09-19"),
             sample_event("dup", "ignored", "2026-09-20"),
         ];
-        assert!(replace_schedule_events_for_student(&path, "2510231000", &replacement).is_err());
+        assert!(
+            replace_schedule_events_for_student(&path, "2510231000", &replacement, None).is_err()
+        );
         let after = list_schedule_events_all(&path, "2510231000").unwrap();
         assert_eq!(after.len(), 1);
         assert_eq!(after[0].id, "old");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn guarded_replace_preserves_changes_made_after_reading() {
+        std::env::remove_var("HBUT_DB_PATH");
+        let path = temp_db_path("replace_revision");
+        init_db(&path).expect("init");
+        let student_id = "2510231000";
+        let before =
+            schedule_events_revision(&list_schedule_events_all(&path, student_id).unwrap());
+        add_schedule_event(&path, &sample_event("local-edit", student_id, "2026-09-18")).unwrap();
+        let cloud = [sample_event("cloud", student_id, "2026-09-19")];
+        assert!(
+            !replace_schedule_events_for_student(&path, student_id, &cloud, Some(&before)).unwrap()
+        );
+        let current = list_schedule_events_all(&path, student_id).unwrap();
+        assert_eq!(current[0].id, "local-edit");
+        let revision = schedule_events_revision(&current);
+        assert!(
+            replace_schedule_events_for_student(&path, student_id, &cloud, Some(&revision))
+                .unwrap()
+        );
+        assert_eq!(
+            list_schedule_events_all(&path, student_id).unwrap()[0].id,
+            "cloud"
+        );
         let _ = std::fs::remove_file(&path);
     }
 

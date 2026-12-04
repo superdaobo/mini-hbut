@@ -171,8 +171,12 @@ export default class FlappyGame {
       this._handleTap()
     }
 
-    this.canvas.addEventListener('pointerdown', handleInput)
-    this.canvas.addEventListener('touchstart', handleInput, { passive: false })
+    if (typeof window.PointerEvent === 'function') {
+      this.canvas.addEventListener('pointerdown', handleInput)
+    } else {
+      this.canvas.addEventListener('touchstart', handleInput, { passive: false })
+      this.canvas.addEventListener('mousedown', handleInput)
+    }
 
     // 键盘
     this._keyHandler = (e) => {
@@ -327,8 +331,8 @@ export default class FlappyGame {
       const pipe = this.pipes[i]
       pipe.x -= speed
 
-      // 计分：小鸟通过管道
-      if (!pipe.passed && pipe.x + pipe.width < BIRD_X) {
+      // 鸟身完全越过管道后才计分
+      if (!pipe.passed && pipe.x + pipe.width <= BIRD_X - BIRD_RADIUS) {
         pipe.passed = true
         this.score++
         this.onScoreChange?.(this.score)

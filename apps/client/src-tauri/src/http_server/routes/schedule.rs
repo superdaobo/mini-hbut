@@ -1291,7 +1291,8 @@ async fn schedule_event_list_all(
         .collect::<Vec<serde_json::Value>>();
     Ok(ok(serde_json::json!({
         "success": true,
-        "data": data
+        "data": data,
+        "revision": db::schedule_events_revision(&list)
     })))
 }
 
@@ -1355,14 +1356,26 @@ async fn schedule_event_replace_all(
         });
     }
 
-    db::replace_schedule_events_for_student(DB_FILENAME, sid.as_str(), records.as_slice())
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "数据库错误",
-                e.to_string(),
-            )
-        })?;
+    let applied = db::replace_schedule_events_for_student(
+        DB_FILENAME,
+        sid.as_str(),
+        records.as_slice(),
+        req.expected_revision.as_deref(),
+    )
+    .map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "数据库错误",
+            e.to_string(),
+        )
+    })?;
+    if !applied {
+        return Ok(ok(serde_json::json!({
+            "success": false,
+            "conflict": true,
+            "error": "本地日程已更新，请重试"
+        })));
+    }
     Ok(ok(serde_json::json!({
         "success": true,
         "replaced": records.len()

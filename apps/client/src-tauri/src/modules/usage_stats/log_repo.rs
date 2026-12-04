@@ -67,25 +67,26 @@ fn upsert_daily_rollup(
     Ok(())
 }
 
-fn apply_event_rollup(conn: &Connection, event: &UsageEventInput) -> Result<()> {
-    let stat_date = stat_date_from_ms(event.occurred_at);
-    let event_type = event.event_type.as_str();
+fn event_rollup_deltas(event_type: &str, duration_ms: i64) -> (i64, i64) {
     let open_delta = if matches!(event_type, "view_open" | "module_open" | "app_foreground") {
         1
     } else {
         0
     };
-    let duration_delta = if event.duration_ms > 0
-        && matches!(event_type, "view_close" | "module_close" | "app_background")
-    {
-        event.duration_ms
+    let duration_delta = if matches!(event_type, "view_close" | "module_close" | "app_background") {
+        duration_ms.max(0)
     } else {
         0
     };
+    (open_delta, duration_delta)
+}
+
+fn apply_event_rollup(conn: &Connection, event: &UsageEventInput) -> Result<()> {
+    let (open_delta, duration_delta) = event_rollup_deltas(&event.event_type, event.duration_ms);
     upsert_daily_rollup(
         conn,
         &event.student_id,
-        &stat_date,
+        &stat_date_from_ms(event.occurred_at),
         &event.target_kind,
         &event.target_id,
         &event.load_mode,
@@ -117,6 +118,50 @@ pub fn rebind_pending_identity(
     device_id: &str,
 ) -> Result<usize> {
     let tx = conn.unchecked_transaction()?;
+    {
+        let mut statement = tx.prepare(
+            "SELECT occurred_at, event_type, duration_ms, target_kind, target_id, load_mode
+             FROM app_usage_events
+             WHERE device_id = ?1 AND uploaded_at IS NULL AND student_id = 'anonymous'",
+        )?;
+        let mut rows = statement.query([device_id])?;
+        while let Some(row) = rows.next()? {
+            let date = stat_date_from_ms(row.get(0)?);
+            let event_type: String = row.get(1)?;
+            let (open_delta, duration_delta) = event_rollup_deltas(&event_type, row.get(2)?);
+            if open_delta == 0 && duration_delta == 0 {
+                continue;
+            }
+            let target_kind: String = row.get(3)?;
+            let target_id: String = row.get(4)?;
+            let load_mode: String = row.get(5)?;
+            tx.execute(
+                "UPDATE app_usage_daily_rollup
+                 SET open_count = MAX(0, open_count - ?1),
+                     duration_ms_total = MAX(0, duration_ms_total - ?2)
+                 WHERE student_id = 'anonymous' AND stat_date = ?3
+                   AND target_kind = ?4 AND target_id = ?5 AND load_mode = ?6",
+                params![
+                    open_delta,
+                    duration_delta,
+                    date,
+                    target_kind,
+                    target_id,
+                    load_mode
+                ],
+            )?;
+            upsert_daily_rollup(
+                &tx,
+                student_id,
+                &date,
+                &target_kind,
+                &target_id,
+                &load_mode,
+                open_delta,
+                duration_delta,
+            )?;
+        }
+    }
     let mut changed = 0usize;
     changed += tx.execute(
         "UPDATE app_usage_events
@@ -145,7 +190,8 @@ pub fn rebind_pending_identity(
 }
 
 pub fn append_event(conn: &Connection, event: &UsageEventInput) -> Result<()> {
-    conn.execute(
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
         "INSERT INTO app_usage_events (
             event_id, student_id, device_id, event_type, target_kind, target_id,
             load_mode, launch_mode, duration_ms, app_version, runtime, platform,
@@ -168,9 +214,9 @@ pub fn append_event(conn: &Connection, event: &UsageEventInput) -> Result<()> {
             event.occurred_at,
         ],
     )?;
-    apply_event_rollup(conn, event)?;
-    cleanup_old_events(conn, &event.student_id)?;
-    Ok(())
+    apply_event_rollup(&tx, event)?;
+    cleanup_old_events(&tx, &event.student_id)?;
+    tx.commit()
 }
 
 pub fn append_session(conn: &Connection, session: &UsageSessionInput) -> Result<()> {
@@ -232,7 +278,7 @@ pub fn get_personal_summary(conn: &Connection, student_id: &str) -> Result<Usage
         .query_row(
             "SELECT
                 COALESCE(SUM(open_count), 0),
-                COALESCE(SUM(duration_ms_total), 0),
+                COALESCE(SUM(CASE WHEN target_kind = 'app' THEN duration_ms_total ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN target_kind = 'module' THEN open_count ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN target_kind = 'view' THEN open_count ELSE 0 END), 0)
              FROM app_usage_daily_rollup
@@ -286,7 +332,7 @@ pub fn get_personal_summary(conn: &Connection, student_id: &str) -> Result<Usage
     let mut trend_stmt = conn.prepare(
         "SELECT stat_date,
                 COALESCE(SUM(open_count), 0),
-                COALESCE(SUM(duration_ms_total), 0)
+                COALESCE(SUM(CASE WHEN target_kind = 'app' THEN duration_ms_total ELSE 0 END), 0)
          FROM app_usage_daily_rollup
          WHERE student_id = ?1
            AND stat_date >= date('now', '-6 day')

@@ -17,5 +17,5 @@ export default async function DeveloperAppDetailPage({
   if (!id) {
     return <div className="dev-error">缺少应用 ID</div>
   }
-  return <AppDetail appId={id} />
+  return <AppDetail key={id} appId={id} />
 }

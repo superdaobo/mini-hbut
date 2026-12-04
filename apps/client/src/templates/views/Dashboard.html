@@ -457,8 +457,8 @@
 
     <!-- Weather Detail Modal (iOS 26 Style, Stitch Design) -->
     <Teleport to="body">
-      <div v-if="showWeatherDetail" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/30 backdrop-blur-md" @click.self="showWeatherDetail = false">
-        <div class="w-[92%] max-w-sm rounded-[28px] overflow-hidden shadow-2xl animate-scale-in bg-white">
+      <div v-if="showWeatherDetail" class="weather-detail-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/30 backdrop-blur-md" @click.self="showWeatherDetail = false">
+        <div class="weather-detail-panel w-[92%] max-w-sm rounded-[28px] scrollbar-hide shadow-2xl animate-scale-in bg-white">
           <!-- Top section with gradient -->
           <div class="p-6 pb-5 relative rounded-t-[28px]" :class="weatherGradientClass">
             <div class="absolute top-0 right-0 w-40 h-40 rounded-full blur-3xl -mr-12 -mt-12 pointer-events-none" :class="weatherGlowClass"></div>
@@ -467,7 +467,7 @@
                 <p class="text-sm opacity-70" :class="weatherPillTextClass">{{ t('home.weather.district') }}</p>
                 <h3 class="font-bold text-2xl mt-1" :class="weatherTextClass">{{ weatherData.condition }}</h3>
               </div>
-              <button class="w-8 h-8 rounded-full bg-black/10 flex items-center justify-center" @click="showWeatherDetail = false">
+              <button type="button" class="w-8 h-8 rounded-full bg-black/10 flex items-center justify-center" :aria-label="t('common.close')" @click="showWeatherDetail = false">
                 <i class="fas fa-times" :class="weatherTextClass"></i>
               </button>
             </div>

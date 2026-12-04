@@ -19,7 +19,7 @@ export interface WidgetScheduleDay {
 }
 
 /**
- * #881：整学期 Widget 索引。
+ * Widget 课表索引，可覆盖整学期或连续的部分教学周。
  * App 端预计算最终有效课表，Android 仅按日期选择 week/day。
  */
 export interface WidgetScheduleIndex {
@@ -28,6 +28,8 @@ export interface WidgetScheduleIndex {
   base_date: string
   base_week_index: number
   total_weeks: number
+  covered_from_week?: number
+  covered_through_week?: number
   days: WidgetScheduleDay[]
 }
 
@@ -41,6 +43,8 @@ export interface TodayCourseSnapshot {
   courses: WidgetCourse[]
   /** #881：旧版 Widget 忽略，新版原生端跨天时据此重算 courses。 */
   schedule_index?: WidgetScheduleIndex
+  /** 解析后的日期不在缓存覆盖范围内。 */
+  coverage_missing?: boolean
 }
 
 export type WidgetCapability = 'android-appwidget' | 'ios-widgetkit' | 'unavailable'

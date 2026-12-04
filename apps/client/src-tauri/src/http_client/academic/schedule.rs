@@ -447,23 +447,24 @@ impl HbutClient {
                     .unwrap_or(0)
             );
 
-            let ret = json.get("ret").and_then(|v| v.as_i64()).unwrap_or(-1);
-            if ret != 0 {
-                let msg = json.get("msg").and_then(|v| v.as_str()).unwrap_or("");
-                let lower = msg.to_lowercase();
-                if ret == -1
-                    || msg.contains("该学期无课表")
-                    || msg.contains("无课表")
-                    || msg.contains("暂无")
-                    || lower.contains("no schedule")
-                {
+            let ret = json.get("ret").and_then(|v| v.as_i64());
+            if let Some(code) = ret.filter(|code| *code != 0) {
+                let msg = json
+                    .get("msg")
+                    .or_else(|| json.get("message"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if Self::is_no_schedule_error_message(msg) {
                     return Err("该学期无课表，请切换学期".into());
                 }
-                last_schedule_error = format!("课表接口返回 ret={} msg={}", ret, msg);
+                last_schedule_error = format!("课表接口返回 ret={} msg={}", code, msg);
                 continue;
             }
 
-            return parser::parse_schedule(&json);
+            match parser::parse_schedule(&json) {
+                Ok(schedule) => return Ok(schedule),
+                Err(error) => last_schedule_error = error.to_string(),
+            }
         }
 
         let suffix = if last_schedule_error.is_empty() {
@@ -903,34 +904,48 @@ impl HbutClient {
         let data: serde_json::Value = response.json().await?;
 
         // 解析并格式化返回数据
-        let mut classrooms = vec![];
-        if let Some(arr) = data.as_array() {
-            for room in arr {
-                // 如果指定了教︽ゼ，进行筛?
-                if !building_str.is_empty() {
-                    let jxlmc = room.get("jxlmc").and_then(|v| v.as_str()).unwrap_or("");
-                    if !jxlmc.to_lowercase().contains(&building_str.to_lowercase()) {
-                        continue;
-                    }
-                }
-
-                classrooms.push(serde_json::json!({
-                    "id": room.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-                    "name": room.get("jsmc").and_then(|v| v.as_str()).unwrap_or(""),
-                    "code": room.get("jsbh").and_then(|v| v.as_str()).unwrap_or(""),
-                    "building": room.get("jxlmc").and_then(|v| v.as_str()).unwrap_or(""),
-                    "campus": room.get("xqmc").and_then(|v| v.as_str()).unwrap_or(""),
-                    "seats": room.get("zdskrnrs").and_then(|v| v.as_i64()).unwrap_or(0),
-                    "floor": room.get("szlc").and_then(|v| v.as_str()).unwrap_or(""),
-                    "type": room.get("jslx").and_then(|v| v.as_str()).unwrap_or(""),
-                    "department": room.get("jsglbmmc").and_then(|v| v.as_str()).unwrap_or(""),
-                    // 学生链路**沿用既有语义**：`jyzt == "0"` → 「可用」，否则「已占用」。
-                    // 注意：`jyzt` 在**教师**资源目录 `getZyKjs` 里恒为 "1"（属资源属性），
-                    // 但那是教师接口的实测结论，**不可外推**到学生接口 `mobile/jsxx`。
-                    // 学生接口本轮未探测，故此处不做新推断，与改动前逐字保持一致。
-                    "status": if room.get("jyzt").and_then(|v| v.as_str()) == Some("0") { "可用" } else { "已占用" }
-                }));
+        let rooms = data.as_array().or_else(|| {
+            let success = data.get("success").and_then(|value| value.as_bool());
+            let ret = data.get("ret").and_then(|value| value.as_i64());
+            if success == Some(false) || ret.is_some_and(|code| code != 0) {
+                return None;
             }
+            if success == Some(true) || ret == Some(0) {
+                return data.get("data").and_then(|value| value.as_array());
+            }
+            None
+        });
+        let Some(rooms) = rooms.filter(|rooms| rooms.iter().all(|room| room.is_object())) else {
+            let message = data
+                .get("message")
+                .or_else(|| data.get("msg"))
+                .or_else(|| data.get("error"))
+                .and_then(|value| value.as_str())
+                .unwrap_or("教学资源接口返回了无法识别的查询结果");
+            return Ok(serde_json::json!({ "success": false, "error": message }));
+        };
+        let mut classrooms = vec![];
+        for room in rooms {
+            if !building_str.is_empty() {
+                let jxlmc = room.get("jxlmc").and_then(|v| v.as_str()).unwrap_or("");
+                if !jxlmc.to_lowercase().contains(&building_str.to_lowercase()) {
+                    continue;
+                }
+            }
+
+            classrooms.push(serde_json::json!({
+                "id": room.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+                "name": room.get("jsmc").and_then(|v| v.as_str()).unwrap_or(""),
+                "code": room.get("jsbh").and_then(|v| v.as_str()).unwrap_or(""),
+                "building": room.get("jxlmc").and_then(|v| v.as_str()).unwrap_or(""),
+                "campus": room.get("xqmc").and_then(|v| v.as_str()).unwrap_or(""),
+                "seats": room.get("zdskrnrs").and_then(|v| v.as_i64()).unwrap_or(0),
+                "floor": room.get("szlc").and_then(|v| v.as_str()).unwrap_or(""),
+                "type": room.get("jslx").and_then(|v| v.as_str()).unwrap_or(""),
+                "department": room.get("jsglbmmc").and_then(|v| v.as_str()).unwrap_or(""),
+                // 学生接口沿用 `jyzt == "0"` 表示可用，教师资源目录的字段含义不同。
+                "status": if room.get("jyzt").and_then(|v| v.as_str()) == Some("0") { "可用" } else { "已占用" }
+            }));
         }
 
         // 计算星期名和对应日期

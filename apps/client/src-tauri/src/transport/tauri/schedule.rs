@@ -163,6 +163,8 @@ pub struct ReplaceScheduleEventsRequest {
     pub student_id: String,
     #[serde(default)]
     pub events: Vec<SyncScheduleEventInput>,
+    #[serde(default)]
+    pub expected_revision: Option<String>,
 }
 
 #[tauri::command]
@@ -613,7 +615,8 @@ pub(crate) async fn list_schedule_events_all(
         .collect::<Vec<serde_json::Value>>();
     Ok(serde_json::json!({
         "success": true,
-        "data": data
+        "data": data,
+        "revision": db::schedule_events_revision(&list)
     }))
 }
 
@@ -667,8 +670,20 @@ pub(crate) async fn replace_schedule_events(
         });
     }
 
-    db::replace_schedule_events_for_student(DB_FILENAME, sid.as_str(), records.as_slice())
-        .map_err(|e| e.to_string())?;
+    let applied = db::replace_schedule_events_for_student(
+        DB_FILENAME,
+        sid.as_str(),
+        records.as_slice(),
+        req.expected_revision.as_deref(),
+    )
+    .map_err(|e| e.to_string())?;
+    if !applied {
+        return Ok(serde_json::json!({
+            "success": false,
+            "conflict": true,
+            "error": "本地日程已更新，请重试"
+        }));
+    }
     Ok(serde_json::json!({
         "success": true,
         "replaced": records.len()

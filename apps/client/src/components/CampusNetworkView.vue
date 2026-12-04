@@ -60,7 +60,7 @@ const carrierOptions = computed(() =>
 const refreshProbe = async () => {
   if (!isTauriRuntime()) {
     status.value = 'unknown'
-    probeMessage.value = t('campusnet.status.probeHint')
+    probeMessage.value = tLocale('campusnet.status.probeHint')
     return
   }
   probing.value = true
@@ -102,11 +102,11 @@ const handleGatewayInput = (event) => {
 const handleLogin = async () => {
   const sid = String(account.value || props.studentId || localStorage.getItem('hbu_username') || '').trim()
   if (!sid) {
-    showToast(t('campusnet.login.errorNoStudentId'), 'error')
+    showToast(tLocale('campusnet.login.errorNoStudentId'), 'error')
     return
   }
   if (!password.value) {
-    showToast(t('campusnet.login.errorNoPassword'), 'error')
+    showToast(tLocale('campusnet.login.errorNoPassword'), 'error')
     return
   }
 

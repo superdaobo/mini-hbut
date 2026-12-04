@@ -9,6 +9,7 @@ import {
   extractRankingObject,
   makeGradeFingerprint,
   mergeCustomCourseSemesters,
+  normalizeExamItem,
   normalizePersonalInfoPayload,
   normalizeSchedulePayload,
   replaceAuthoritativeGradeCaches
@@ -116,8 +117,9 @@ export const replaceCustomCourses = async (
  */
 export const replacePersonalEvents = async (
   studentId: unknown,
-  events: unknown
-): Promise<{ replaced: number }> => {
+  events: unknown,
+  expectedRevision?: string
+): Promise<{ replaced: number; conflict?: boolean }> => {
   const sid = toSafeText(studentId)
   if (!sid) return { replaced: 0 }
   if (!Array.isArray(events)) {
@@ -125,9 +127,11 @@ export const replacePersonalEvents = async (
   }
   const res = await axios.post(`${API_BASE}/v2/schedule/event/replace-all`, {
     student_id: sid,
-    events
+    events,
+    ...(expectedRevision ? { expected_revision: expectedRevision } : {})
   })
   const data = asRecord(res?.data)
+  if (data.conflict === true) return { replaced: 0, conflict: true }
   if (!data.success) {
     throw new Error(toSafeText(data.error) || '恢复个人日程失败')
   }
@@ -138,8 +142,10 @@ export const replacePersonalEvents = async (
 }
 
 export const applySettingsFromCloud = async (
-  settings: unknown
+  settings: unknown,
+  isCurrent = () => true
 ): Promise<{ app: boolean; ui: boolean; font: boolean }> => {
+  if (!isCurrent()) return { app: false, ui: false, font: false }
   const payload = settings && typeof settings === 'object' ? (settings as Record<string, unknown>) : {}
   const appSettingsRaw = payload?.app
   const uiSettingsRaw = payload?.ui
@@ -151,7 +157,7 @@ export const applySettingsFromCloud = async (
     applyUiSettingsSnapshot(uiSettingsRaw)
   }
   if (fontSettingsRaw && typeof fontSettingsRaw === 'object') {
-    await applyFontSettingsSnapshot(fontSettingsRaw)
+    await applyFontSettingsSnapshot(fontSettingsRaw, isCurrent)
   }
   return {
     app: !!appSettingsRaw,
@@ -177,6 +183,7 @@ const STUDENT_ACADEMIC_KEYS = [
   'ranking',
   'ranking_all',
   'ranking_by_semester',
+  'exams',
   'personal_info',
   'profile'
 ]
@@ -190,6 +197,31 @@ const omitStudentAcademicKeys = (
     delete copy[key]
   }
   return copy
+}
+
+const restoreExamCaches = (sid: string, exams: unknown): void => {
+  const snapshot = asRecord(exams)
+  const bySemester = asRecord(snapshot.by_semester)
+  const lists = new Map<string, unknown[]>()
+  for (const [key, list] of Object.entries(bySemester)) {
+    const semester = key === 'current' ? key : normalizeSemesterFromText(key)
+    if (semester && Array.isArray(list)) lists.set(semester, list)
+  }
+  // 旧备份只有平铺列表，按条目自带学期分组；平铺空数组不能证明哪个学期为空。
+  if (Object.keys(bySemester).length === 0) {
+    const legacyList = Array.isArray(exams) ? exams : snapshot.all
+    for (const item of toArrayOfObjects(legacyList)) {
+      const semester = normalizeSemesterFromText(item.semester || item.xnxq) || 'current'
+      const list = lists.get(semester) || []
+      list.push(item)
+      lists.set(semester, list)
+    }
+  }
+  for (const [semester, list] of lists) {
+    const normalized = list.map((exam) => normalizeExamItem(exam, semester))
+    if (normalized.some((exam) => exam === null)) continue
+    setCachedData(`exams:${sid}:${semester}`, { success: true, data: normalized, offline: true })
+  }
 }
 
 export const applyAcademicFromCloud = (
@@ -216,6 +248,7 @@ export const applyAcademicFromCloud = (
   const data = isTeacherRoleValue(readLoginRole())
     ? omitStudentAcademicKeys(rawData)
     : rawData
+  restoreExamCaches(sid, data.exams)
 
   let gradesCached = false
   let rankingCached = false

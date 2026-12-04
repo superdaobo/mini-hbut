@@ -135,6 +135,7 @@ export class HTMLActuator {
 
     this.messageContainer.classList.add(type)
     this.messageContainer.querySelector('.message-text').textContent = message
+    this.messageContainer.querySelector('#keep-playing-button').hidden = !won
     this.messageContainer.style.display = 'flex'
   }
 

@@ -14,7 +14,7 @@ import { useForumComposer } from '../features/forum/composables/useForumComposer
 import { useForumNotice } from '../features/forum/composables/useForumNotice'
 import { useForumUserProfile } from '../features/forum/composables/useForumUserProfile'
 import { authorName, formatTime, initials } from '../features/forum/utils/format'
-import { useI18n } from '../utils/app_i18n'
+import { tf, useI18n } from '../utils/app_i18n'
 
 const props = defineProps({
   studentId: { type: String, default: '' }

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SEARCH_INDEX, searchSite } from '../src/data/site-search.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -53,7 +54,6 @@ const nextPageFor = (route) => `src/app${route}/page.tsx`;
 const docsLayout = read('src/layouts/DocsLayout.tsx');
 const docsRootLayout = read('src/app/docs/layout.tsx');
 const overview = read('src/views/docs/Overview.tsx');
-const search = read('src/views/Search.tsx');
 
 for (const [pagePath, route, label] of requiredPages) {
   expect(existsSync(path.join(root, pagePath)), `缺少页面组件: ${pagePath}`);
@@ -157,8 +157,32 @@ for (const route of [
   '/docs/security-privacy',
   '/docs/reference',
   '/docs/faq',
+  '/docs/identity-oidc',
+  '/docs/configuration',
 ]) {
-  expect(search.includes(route), `Search.tsx 站内搜索未覆盖新路由: ${route}`);
+  expect(SEARCH_INDEX.some(({ url }) => url === route), `站内搜索未覆盖新路由: ${route}`);
+}
+
+for (const { url } of SEARCH_INDEX) {
+  const page = url === '/' ? 'src/app/page.tsx' : nextPageFor(url);
+  expect(existsSync(path.join(root, page)), `搜索索引指向不存在的路由: ${url}`);
+}
+
+const exampleQueries = {
+  OIDC: '/docs/identity-oidc',
+  pkce: '/docs/identity-oidc',
+  OCR: '/docs/configuration',
+  成绩: '/docs/academic',
+  成绩查询: '/docs/academic',
+  课表: '/docs/academic',
+  课表导出: '/docs/academic',
+  安装: '/docs/quick-start',
+  下载: '/releases',
+  远程配置: '/docs/settings-data',
+  云同步: '/docs/settings-data',
+};
+for (const [query, route] of Object.entries(exampleQueries)) {
+  expect(searchSite(query).some(({ url }) => url === route), `关键词「${query}」无法找到 ${route}`);
 }
 
 const referenceIndex = read('src/views/docs/ReferenceIndex.tsx');

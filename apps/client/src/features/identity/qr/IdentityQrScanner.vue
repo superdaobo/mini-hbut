@@ -31,7 +31,7 @@ const { t } = useI18n()
 const props = defineProps<{
   visible: boolean
   /** 提交授权意图（与深链同一入口；内部处理去重/队列提示） */
-  submitIntent: (requestId: string, handoff: string) => void
+  submitIntent: (requestId: string, handoff: string) => boolean
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -48,11 +48,14 @@ const isMobile = isMobileLike()
 
 const pasteText = ref('')
 const parsing = computed(() => phase.value === 'parsing')
+let scanVersion = 0
+let submittedRequestId = ''
 
 const handleFileChange = async (event: Event): Promise<void> => {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = '' // 允许再次选择同一文件
+  if (!props.visible || parsing.value) return
   if (!file) {
     // 用户取消了系统相机/选择器：回到扫描态
     dispatch({ type: 'SUBMIT_REJECTED' })
@@ -72,19 +75,21 @@ const handleFileChange = async (event: Event): Promise<void> => {
 
 const handlePasteSubmit = async (): Promise<void> => {
   const raw = pasteText.value.trim()
-  if (!raw || parsing.value) return
+  if (!props.visible || !raw || parsing.value) return
   dispatch({ type: 'PICK_STARTED' })
   await runScanFlow(async () => raw)
 }
 
 /** 统一扫描流程：取得文本 -> 本地解析 -> 提交 coordinator */
 const runScanFlow = async (obtain: () => Promise<string | null>): Promise<void> => {
+  const version = ++scanVersion
   let raw: string | null = null
   try {
     raw = await obtain()
   } catch {
     raw = null
   }
+  if (version !== scanVersion || !props.visible) return
   if (!raw) {
     // 解码失败/环境不支持：通用文案（不回显底层错误）
     dispatch({ type: 'PARSE_INVALID' })
@@ -97,21 +102,25 @@ const runScanFlow = async (obtain: () => Promise<string | null>): Promise<void> 
     return
   }
   // 与深链同一入口：requestId/handoff 只进入 intent store 内存
-  props.submitIntent(result.link.requestId, result.link.handoff)
-  dispatch({ type: 'SUBMITTED' })
+  if (props.submitIntent(result.link.requestId, result.link.handoff)) {
+    submittedRequestId = result.link.requestId
+    dispatch({ type: 'SUBMITTED' })
+  } else {
+    dispatch({ type: 'SUBMIT_REJECTED' })
+  }
 }
 
 // ── 与 #623 Overlay 联动（只读展示状态） ────────────────────────────────────
 
 watch(
-  () => [identityUiState.approvalPhase, identityUiState.lastResult?.outcome] as const,
-  ([approvalPhase, outcome]) => {
+  () => [identityUiState.approvalPhase, identityUiState.activeRequestId, identityUiState.lastResult] as const,
+  ([approvalPhase, activeRequestId, lastResult]) => {
     if (phase.value !== 'loading_request' && phase.value !== 'approval_opened') return
-    if (approvalPhase !== 'idle') {
+    if (activeRequestId === submittedRequestId && approvalPhase !== 'idle') {
       dispatch({ type: 'APPROVAL_OPENED' })
     }
     // 过期由 Core 判定（result 页 outcome=expired）：扫描器给出明确文案
-    if (outcome === 'expired') {
+    if (lastResult?.requestId === submittedRequestId && lastResult.outcome === 'expired') {
       dispatch({ type: 'REQUEST_EXPIRED' })
     }
   }
@@ -119,24 +128,29 @@ watch(
 
 // ── 生命周期：关闭/卸载即重置（background/resume 不残留） ───────────────────
 
+const resetScan = (): void => {
+  scanVersion += 1
+  submittedRequestId = ''
+  dispatch({ type: 'RESET' })
+  pasteText.value = ''
+}
+
 watch(
   () => props.visible,
   (visible) => {
     if (visible) {
       dispatch({ type: 'OPEN' })
     } else {
-      dispatch({ type: 'RESET' })
-      pasteText.value = ''
+      resetScan()
     }
   },
   { immediate: true }
 )
 
-onBeforeUnmount(() => {
-  dispatch({ type: 'RESET' })
-})
+onBeforeUnmount(resetScan)
 
 const handleClose = (): void => {
+  resetScan()
   emit('close')
 }
 </script>

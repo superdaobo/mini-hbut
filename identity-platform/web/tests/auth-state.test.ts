@@ -24,7 +24,7 @@ describe('状态机主流程', () => {
       { type: 'STATUS', status: 'waiting_app' },
       { type: 'STATUS', status: 'app_opened' },
       { type: 'STATUS', status: 'approved' },
-      { type: 'RESUME_OK', redirectTo: 'https://course.example.com/cb?code=x' },
+      { type: 'RESUME_OK', result: { status: 'approved', redirect_to: 'https://course.example.com/cb?code=x' } },
     ])
     expect(final.phase).toBe('REDIRECTING')
     expect(final.redirectTo).toBe('https://course.example.com/cb?code=x')
@@ -123,7 +123,7 @@ describe('resume 流程（幂等与单次语义）', () => {
     const s = step(INITIAL_HANDOFF_STATE, [
       { type: 'DETAIL_OK', detail: BASE_DETAIL },
       { type: 'STATUS', status: 'approved' },
-      { type: 'RESUME_OK', redirectTo: 'https://app.example.com/cb' },
+      { type: 'RESUME_OK', result: { status: 'approved', redirect_to: 'https://app.example.com/cb' } },
     ])
     expect(s.phase).toBe('REDIRECTING')
   })
@@ -132,9 +132,9 @@ describe('resume 流程（幂等与单次语义）', () => {
     const once = step(INITIAL_HANDOFF_STATE, [
       { type: 'DETAIL_OK', detail: BASE_DETAIL },
       { type: 'STATUS', status: 'approved' },
-      { type: 'RESUME_OK', redirectTo: 'https://app.example.com/cb' },
+      { type: 'RESUME_OK', result: { status: 'already_resumed', redirect_to: 'https://app.example.com/cb' } },
     ])
-    const twice = handoffReducer(once, { type: 'RESUME_OK', redirectTo: 'https://evil.example.com/' })
+    const twice = handoffReducer(once, { type: 'RESUME_OK', result: { status: 'already_resumed' } })
     expect(twice).toEqual(once)
     // 终态后 STATUS 事件同样 no-op
     expect(handoffReducer(twice, { type: 'STATUS', status: 'denied' })).toEqual(once)
@@ -150,7 +150,10 @@ describe('resume 流程（幂等与单次语义）', () => {
     expect(failed.lastError).toBe('resume')
     const retried = handoffReducer(failed, { type: 'RETRY_RESUME' })
     expect(retried.resumeAttempt).toBe(1)
-    const done = handoffReducer(retried, { type: 'RESUME_OK', redirectTo: 'https://app.example.com/cb' })
+    const done = handoffReducer(retried, {
+      type: 'RESUME_OK',
+      result: { status: 'approved', redirect_to: 'https://app.example.com/cb' },
+    })
     expect(done.phase).toBe('REDIRECTING')
   })
 
@@ -164,7 +167,7 @@ describe('resume 流程（幂等与单次语义）', () => {
   })
 
   it('硬终态（DENIED/EXPIRED/INVALID）不再接受任何事件', () => {
-    for (const phase of ['DENIED', 'EXPIRED', 'INVALID', 'CLIENT_UNAVAILABLE'] as const) {
+    for (const phase of ['COMPLETED', 'DENIED', 'EXPIRED', 'INVALID', 'CLIENT_UNAVAILABLE'] as const) {
       const terminal = { ...INITIAL_HANDOFF_STATE, phase }
       const after = handoffReducer(terminal, { type: 'DETAIL_OK', detail: BASE_DETAIL })
       expect(after).toEqual(terminal)
@@ -181,6 +184,7 @@ describe('轮询阶段判定', () => {
     expect(isPollTerminalPhase('NETWORK_ERROR')).toBe(false)
     expect(isPollTerminalPhase('APPROVED')).toBe(true) // 轮询停，resume 单独驱动
     expect(isPollTerminalPhase('REDIRECTING')).toBe(true)
+    expect(isPollTerminalPhase('COMPLETED')).toBe(true)
     expect(isPollTerminalPhase('DENIED')).toBe(true)
     expect(isPollTerminalPhase('EXPIRED')).toBe(true)
     expect(isPollTerminalPhase('INVALID')).toBe(true)
@@ -189,14 +193,22 @@ describe('轮询阶段判定', () => {
 })
 
 describe('刷新页面场景', () => {
-  it('刷新后状态机从 INITIAL 重新初始化，可再次完成 resume（Core 幂等兜底）', () => {
+  it('重复 resume 已完成但没有回调地址时提示手动返回', () => {
     // 刷新 = 全新 reducer；hash 仍在 → 详情/状态重新拉取
     const fresh = INITIAL_HANDOFF_STATE
     const afterRefresh = step(fresh, [
       { type: 'DETAIL_OK', detail: BASE_DETAIL },
       { type: 'STATUS', status: 'approved' },
-      { type: 'RESUME_OK', redirectTo: null },
+      { type: 'RESUME_OK', result: { status: 'already_resumed' } },
     ])
-    expect(afterRefresh.phase).toBe('REDIRECTING')
+    expect(afterRefresh).toMatchObject({ phase: 'COMPLETED', redirectTo: null, lastError: null })
+  })
+
+  it('首次 resume 没有有效回调地址时保留重试入口', () => {
+    const approved = handoffReducer(INITIAL_HANDOFF_STATE, { type: 'STATUS', status: 'approved' })
+    for (const redirect_to of [undefined, 'not a callback']) {
+      expect(handoffReducer(approved, { type: 'RESUME_OK', result: { status: 'approved', redirect_to } }))
+        .toMatchObject({ phase: 'APPROVED', redirectTo: null, lastError: 'resume' })
+    }
   })
 })

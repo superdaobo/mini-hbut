@@ -26,6 +26,7 @@ import {
   resetIdentityIntentStore,
   setIdentityIntentPhase,
   subscribeIdentityIntentStore,
+  type IdentityEnqueueResult,
   type IdentityIntent,
   type IdentityIntentPhase,
   type PendingExternalIntent
@@ -492,9 +493,9 @@ export const createIdentityCoordinator = (runtime: AppRuntime): IdentityCoordina
     bootWaitTimer = setTimeout(tick, BOOT_WAIT_INTERVAL_MS)
   }
 
-  const submitIntent = (intent: IdentityIntent, delivery?: DeepLinkDelivery): void => {
-    if (!intent || typeof intent.requestId !== 'string' || intent.requestId === '') return
-    if (typeof intent.handoff !== 'string' || intent.handoff === '') return
+  const submitIntent = (intent: IdentityIntent, delivery?: DeepLinkDelivery): IdentityEnqueueResult | null => {
+    if (!intent || typeof intent.requestId !== 'string' || intent.requestId === '') return null
+    if (typeof intent.handoff !== 'string' || intent.handoff === '') return null
     // 只保留合同字段：任何 deep link 附加的展示资料（name/scope/student_id）一律丢弃
     const normalized: IdentityIntent = {
       requestId: intent.requestId,
@@ -509,7 +510,7 @@ export const createIdentityCoordinator = (runtime: AppRuntime): IdentityCoordina
       // 冷启动：shell 未就绪前只写入内存缓冲，不操作 UI；bootstrap 后统一入队
       pendingBuffer.push(normalized)
       scheduleBootWait()
-      return
+      return { accepted: true }
     }
     const result = enqueueIdentityIntent(normalized)
     if (!result.accepted) {
@@ -517,6 +518,7 @@ export const createIdentityCoordinator = (runtime: AppRuntime): IdentityCoordina
       if (result.reason === 'recently-completed') coldStartRequestIds.delete(normalized.requestId)
       else showToast(result.message, 'warning')
     }
+    return result
   }
 
   // ── 【检查 5】G7：identity-confirm 最小入口 ─────────────────────────────────

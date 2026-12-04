@@ -7,6 +7,8 @@
 //! 签到模块复用 AppState 中的 HbutClient（共享 cookie_jar），
 //! 通过 ensure_chaoxing_session_ready 确保学习通会话可用后再发起签到请求。
 
+use std::future::Future;
+
 use tokio::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -14,12 +16,13 @@ use tauri::State;
 
 use super::errors::CheckinErrorCode;
 use super::inflight::{CheckinSubmitResult, InflightRegistry, SubmitResultKind};
+use super::log_repo;
 use super::protocol::{self, CheckinActivity, PhotoUploadResult};
 use super::qr_decode;
 use super::qr_url;
 use super::screen_capture::{self, ScreenRect};
 use super::types::{self, CheckinLogEntry};
-use crate::AppState;
+use crate::{db, http_client::HbutClient, AppState, DB_FILENAME};
 
 // ─── 签到模块独立状态（不含 HTTP client，复用 AppState.client） ──────────────
 
@@ -27,8 +30,13 @@ use crate::AppState;
 /// 注意：HTTP 请求通过 AppState.client（HbutClient）发出，不使用独立 client。
 pub struct CheckinState {
     pub inflight: InflightRegistry,
-    /// 活动列表缓存：(timestamp_ms, activities)，60s TTL
-    pub cached_activities: Mutex<Option<(i64, Vec<CheckinActivity>)>>,
+    cached_activities: Mutex<Option<CachedActivities>>,
+}
+
+struct CachedActivities {
+    student_id: String,
+    timestamp_ms: i64,
+    activities: Vec<CheckinActivity>,
 }
 
 impl CheckinState {
@@ -67,6 +75,83 @@ fn err_to_string(code: CheckinErrorCode) -> String {
     super::errors::human_message(code, None)
 }
 
+fn student_id(client: &HbutClient) -> Option<&str> {
+    client
+        .user_info
+        .as_ref()
+        .map(|info| info.student_id.trim())
+        .filter(|id| !id.is_empty())
+}
+
+async fn submit_with_history<F, Fut>(
+    app_state: &AppState,
+    checkin_state: &CheckinState,
+    active_id: &str,
+    activity_type: &str,
+    submit: F,
+) -> Result<CheckinSubmitResult, String>
+where
+    F: FnOnce(reqwest::Client) -> Fut,
+    Fut: Future<Output = CheckinSubmitResult>,
+{
+    let (sid, client_ref) = {
+        let client = app_state.client.read().await;
+        let sid =
+            student_id(&client).ok_or_else(|| err_to_string(CheckinErrorCode::SessionExpired))?;
+        (sid.to_owned(), client.client.clone())
+    };
+    let course_name = {
+        let cache = checkin_state.cached_activities.lock().await;
+        cache
+            .as_ref()
+            .filter(|snapshot| snapshot.student_id == sid)
+            .and_then(|snapshot| {
+                snapshot
+                    .activities
+                    .iter()
+                    .find(|item| item.active_id == active_id)
+            })
+            .map(|item| item.course_name.clone())
+            .unwrap_or_default()
+    };
+    let key = format!("{sid}\0{active_id}");
+    Ok(checkin_state
+        .inflight
+        .run(&key, || async move {
+            let result = submit(client_ref).await;
+            let logged_result = match result.result {
+                SubmitResultKind::Success => "success",
+                SubmitResultKind::AlreadySigned => "already_signed",
+                SubmitResultKind::Failure => return result,
+            };
+            if student_id(&*app_state.client.read().await) != Some(sid.as_str()) {
+                return result;
+            }
+            let entry = CheckinLogEntry {
+                student_id: sid,
+                active_id: active_id.to_owned(),
+                activity_type: activity_type.to_owned(),
+                course_name,
+                result: logged_result.to_owned(),
+                error_code: None,
+                error_message: None,
+                submitted_at: chrono::Utc::now().timestamp_millis(),
+                // 历史不保存位置、照片、二维码或手势值。
+                payload_hash: String::new(),
+            };
+            let write = tokio::task::spawn_blocking(move || {
+                let conn = db::open_db_connection(DB_FILENAME)?;
+                log_repo::append(&conn, &entry)
+            })
+            .await;
+            if !matches!(write, Ok(Ok(()))) {
+                log::warn!("保存本地学习通签到历史失败");
+            }
+            result
+        })
+        .await)
+}
+
 // ─── 命令 1: 拉取签到活动列表 ────────────────────────────────────────────────
 
 /// 拉取签到活动列表，支持 60s 缓存。
@@ -80,13 +165,17 @@ pub async fn chaoxing_checkin_list(
     force_refresh: bool,
 ) -> Result<Vec<CheckinActivity>, String> {
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let sid = student_id(&*app_state.client.read().await)
+        .ok_or_else(|| err_to_string(CheckinErrorCode::SessionExpired))?
+        .to_owned();
 
     // 检查缓存
     if !force_refresh {
         let cache = checkin_state.cached_activities.lock().await;
-        if let Some((ts, ref activities)) = *cache {
-            if now_ms - ts < ACTIVITY_CACHE_TTL_MS {
-                return Ok(activities.clone());
+        if let Some(snapshot) = cache.as_ref() {
+            if snapshot.student_id == sid && now_ms - snapshot.timestamp_ms < ACTIVITY_CACHE_TTL_MS
+            {
+                return Ok(snapshot.activities.clone());
             }
         }
     }
@@ -95,16 +184,12 @@ pub async fn chaoxing_checkin_list(
     let client_ref = {
         let mut client = app_state.client.write().await;
         // 尝试确保学习通会话就绪
-        let student_id = client
-            .user_info
-            .as_ref()
-            .map(|u| u.student_id.clone())
-            .unwrap_or_default();
-        let session_ready = crate::modules::online_learning::ensure_chaoxing_session_for_checkin(
-            &mut client,
-            &student_id,
-        )
-        .await;
+        if student_id(&client) != Some(sid.as_str()) {
+            return Err(err_to_string(CheckinErrorCode::SessionExpired));
+        }
+        let session_ready =
+            crate::modules::online_learning::ensure_chaoxing_session_for_checkin(&mut client, &sid)
+                .await;
         if !session_ready {
             return Err(err_to_string(CheckinErrorCode::SessionExpired));
         }
@@ -119,11 +204,18 @@ pub async fn chaoxing_checkin_list(
 
     // 归一化（clazz_list 已在 list_activities 内部使用，这里传空即可）
     let activities = protocol::normalize_activities(raw_activities, &[], now_ms);
+    if student_id(&*app_state.client.read().await) != Some(sid.as_str()) {
+        return Err(err_to_string(CheckinErrorCode::SessionExpired));
+    }
 
     // 更新缓存
     {
         let mut cache = checkin_state.cached_activities.lock().await;
-        *cache = Some((now_ms, activities.clone()));
+        *cache = Some(CachedActivities {
+            student_id: sid,
+            timestamp_ms: now_ms,
+            activities: activities.clone(),
+        });
     }
 
     Ok(activities)
@@ -142,15 +234,14 @@ pub async fn chaoxing_checkin_submit_common(
         return Err(err_to_string(CheckinErrorCode::BadRequest));
     }
 
-    let client_ref = {
-        let client = app_state.client.write().await;
-        client.client.clone()
-    };
     let aid = active_id.clone();
 
-    let result = checkin_state
-        .inflight
-        .run(&active_id, || async move {
+    submit_with_history(
+        &app_state,
+        &checkin_state,
+        &active_id,
+        "normal",
+        |client_ref| async move {
             // 预签到
             let _ = protocol::pre_sign(&client_ref, &aid, "0", "0", "", "").await;
 
@@ -195,10 +286,9 @@ pub async fn chaoxing_checkin_submit_common(
                     error_code: Some(code),
                 },
             }
-        })
-        .await;
-
-    Ok(result)
+        },
+    )
+    .await
 }
 
 // ─── 命令 3: 位置签到 ────────────────────────────────────────────────────────
@@ -220,16 +310,14 @@ pub async fn chaoxing_checkin_submit_location(
         return Err(err_to_string(CheckinErrorCode::BadRequest));
     }
 
-    let client_ref = {
-        let client = app_state.client.write().await;
-        client.client.clone()
-    };
-
     let aid = active_id.clone();
 
-    let result = checkin_state
-        .inflight
-        .run(&active_id, || async move {
+    submit_with_history(
+        &app_state,
+        &checkin_state,
+        &active_id,
+        "location",
+        |client_ref| async move {
             // 预签到
             let _ = protocol::pre_sign(&client_ref, &aid, "0", "0", "", "").await;
 
@@ -274,10 +362,9 @@ pub async fn chaoxing_checkin_submit_location(
                     error_code: Some(code),
                 },
             }
-        })
-        .await;
-
-    Ok(result)
+        },
+    )
+    .await
 }
 
 // ─── 命令 4: 上传签到照片 ────────────────────────────────────────────────────
@@ -317,16 +404,14 @@ pub async fn chaoxing_checkin_submit_photo(
         return Err(err_to_string(CheckinErrorCode::BadRequest));
     }
 
-    let client_ref = {
-        let client = app_state.client.write().await;
-        client.client.clone()
-    };
-
     let aid = active_id.clone();
 
-    let result = checkin_state
-        .inflight
-        .run(&active_id, || async move {
+    submit_with_history(
+        &app_state,
+        &checkin_state,
+        &active_id,
+        "photo",
+        |client_ref| async move {
             // 预签到
             let _ = protocol::pre_sign(&client_ref, &aid, "0", "0", "", "").await;
 
@@ -371,10 +456,9 @@ pub async fn chaoxing_checkin_submit_photo(
                     error_code: Some(code),
                 },
             }
-        })
-        .await;
-
-    Ok(result)
+        },
+    )
+    .await
 }
 
 // ─── 命令 6: 二维码签到 ──────────────────────────────────────────────────────
@@ -391,16 +475,14 @@ pub async fn chaoxing_checkin_submit_qrcode(
         return Err(err_to_string(CheckinErrorCode::BadRequest));
     }
 
-    let client_ref = {
-        let client = app_state.client.write().await;
-        client.client.clone()
-    };
-
     let aid = active_id.clone();
 
-    let result = checkin_state
-        .inflight
-        .run(&active_id, || async move {
+    submit_with_history(
+        &app_state,
+        &checkin_state,
+        &active_id,
+        "qrcode",
+        |client_ref| async move {
             // QR 预签到
             match protocol::qr_pre_sign(&client_ref, &aid, &enc, "", "", "").await {
                 Ok(body) => {
@@ -430,10 +512,9 @@ pub async fn chaoxing_checkin_submit_qrcode(
                     error_code: Some(code),
                 },
             }
-        })
-        .await;
-
-    Ok(result)
+        },
+    )
+    .await
 }
 
 // ─── 命令 7: 手势签到 ────────────────────────────────────────────────────────
@@ -453,16 +534,14 @@ pub async fn chaoxing_checkin_submit_gesture(
         return Err(err_to_string(CheckinErrorCode::BadRequest));
     }
 
-    let client_ref = {
-        let client = app_state.client.write().await;
-        client.client.clone()
-    };
-
     let aid = active_id.clone();
 
-    let result = checkin_state
-        .inflight
-        .run(&active_id, || async move {
+    submit_with_history(
+        &app_state,
+        &checkin_state,
+        &active_id,
+        "gesture",
+        |client_ref| async move {
             // 手势签到（带 signCode）
             match protocol::ppt_sign_with_code(&client_ref, &aid, "", "", "", &pattern).await {
                 Ok(body) => {
@@ -492,35 +571,37 @@ pub async fn chaoxing_checkin_submit_gesture(
                     error_code: Some(code),
                 },
             }
-        })
-        .await;
-
-    Ok(result)
+        },
+    )
+    .await
 }
 
 // ─── 命令 8: 签到历史 ────────────────────────────────────────────────────────
 
 /// 查询签到历史记录。
 ///
-/// - `student_id`：学号（None 时返回空列表）
+/// 学号来自当前原生会话。
 /// - `limit`：最大返回条数
 #[tauri::command]
 pub async fn chaoxing_checkin_history(
-    student_id: Option<String>,
+    app_state: State<'_, AppState>,
     limit: u32,
 ) -> Result<Vec<CheckinLogEntry>, String> {
-    let _sid = match student_id {
-        Some(ref s) if !s.is_empty() => s.as_str(),
-        _ => return Ok(Vec::new()),
-    };
-
-    // 限制最大查询条数
-    let _limit = limit.min(200);
-
-    // 使用内存数据库路径（实际集成时从 AppState 获取 DB 连接）
-    // 当前阶段：返回空列表，待 HbutClient 集成后接入真实 DB
-    // TODO: 接入真实数据库连接
-    Ok(Vec::new())
+    let sid = student_id(&*app_state.client.read().await)
+        .ok_or_else(|| err_to_string(CheckinErrorCode::SessionExpired))?
+        .to_owned();
+    let query_sid = sid.clone();
+    let history = tokio::task::spawn_blocking(move || {
+        let conn = db::open_db_connection(DB_FILENAME)?;
+        log_repo::query_history(&conn, &query_sid, limit.min(200))
+    })
+    .await
+    .map_err(|_| "无法读取签到历史，请重试".to_string())?
+    .map_err(|_| "无法读取签到历史，请重试".to_string())?;
+    if student_id(&*app_state.client.read().await) != Some(sid.as_str()) {
+        return Err(err_to_string(CheckinErrorCode::SessionExpired));
+    }
+    Ok(history)
 }
 
 // ─── 命令 9: 解析 QR URL ─────────────────────────────────────────────────────

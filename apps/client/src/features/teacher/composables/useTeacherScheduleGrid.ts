@@ -89,33 +89,6 @@ export const toGridCourse = (
   }
 }
 
-/** 当前周的 7 天（周一起），供网格表头显示日期。 */
-export const buildWeekDates = (anchor: Date = new Date()) => {
-  const base = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())
-  const dow = base.getDay() === 0 ? 7 : base.getDay()
-  const monday = new Date(base)
-  monday.setDate(base.getDate() - (dow - 1))
-  const labels = ['一', '二', '三', '四', '五', '六', '日']
-  return Array.from({ length: 7 }, (_, index) => {
-    const d = new Date(monday)
-    d.setDate(monday.getDate() + index)
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-      d.getDate()
-    ).padStart(2, '0')}`
-    const today = new Date()
-    return {
-      iso,
-      date: String(d.getDate()),
-      month: d.getMonth() + 1,
-      dayOfWeek: index + 1,
-      // ScheduleGrid 读的是 dayLabel / isToday（见 ScheduleGrid.vue:404/77）
-      dayLabel: labels[index],
-      label: labels[index],
-      isToday: d.toDateString() === today.toDateString()
-    }
-  })
-}
-
 export type TeacherScheduleKind = 'class' | 'room'
 
 /**
@@ -133,6 +106,8 @@ export const useTeacherScheduleGrid = () => {
   const semester = ref('')
   const selectedName = ref('')
   const lastLoadedAt = ref('')
+  let request = 0
+  let selectedTarget = ''
 
   // goal-22：按周次显示（用户要求「要按周次，不是直接往上一堆」）
   // 0 = 全部周次；1..20 = 只看该周
@@ -184,10 +159,18 @@ export const useTeacherScheduleGrid = () => {
     campusId?: string | null
     displayName?: string
   }): Promise<void> => {
+    const currentRequest = ++request
+    const target = JSON.stringify([params.kind, params.encodeId, params.semester || '', params.campusId || ''])
+    if (target !== selectedTarget) {
+      selectedTarget = target
+      entries.value = []
+      selectedWeek.value = 0
+    }
     kind.value = params.kind
     if (!params.encodeId) {
       error.value = ''
       entries.value = []
+      loading.value = false
       return
     }
     loading.value = true
@@ -207,6 +190,7 @@ export const useTeacherScheduleGrid = () => {
               semester: params.semester || undefined,
               campusId: params.campusId || undefined
             })
+      if (currentRequest !== request) return
       if (state.error) {
         error.value = state.error.message || '加载失败'
         entries.value = []
@@ -217,16 +201,22 @@ export const useTeacherScheduleGrid = () => {
         ? (payload.entries as TeacherScheduleEntry[])
         : []
       semester.value = String(payload.semester || semester.value || '')
+      if (selectedWeek.value && !weekOptions.value.includes(selectedWeek.value)) selectedWeek.value = 0
       lastLoadedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
     } catch (err) {
+      if (currentRequest !== request) return
       error.value = err instanceof Error ? err.message : String(err)
       entries.value = []
     } finally {
-      loading.value = false
+      if (currentRequest === request) loading.value = false
     }
   }
 
   const reset = () => {
+    request += 1
+    selectedTarget = ''
+    selectedWeek.value = 0
+    loading.value = false
     entries.value = []
     error.value = ''
     selectedName.value = ''

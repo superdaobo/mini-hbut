@@ -75,6 +75,53 @@ pub(crate) fn open_external_url(app: tauri::AppHandle, url: String) -> Result<()
     open_external_url_impl(&app, &url)
 }
 
+#[tauri::command]
+pub(crate) fn open_android_battery_settings() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use jni::objects::{JObject, JValue};
+        use std::mem::ManuallyDrop;
+
+        let ctx = ndk_context::android_context();
+        if ctx.vm().is_null() || ctx.context().is_null() {
+            return Err("Android 上下文不可用".to_string());
+        }
+        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| e.to_string())?;
+        let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
+        // 宿主持有 Context 全局引用，JNI 调用只借用。
+        let context = ManuallyDrop::new(unsafe { JObject::from_raw(ctx.context().cast()) });
+        let result = (|| -> jni::errors::Result<()> {
+            let action = JObject::from(
+                env.new_string("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")?,
+            );
+            let intent = env.new_object(
+                "android/content/Intent",
+                "(Ljava/lang/String;)V",
+                &[JValue::Object(&action)],
+            )?;
+            env.call_method(
+                &intent,
+                "addFlags",
+                "(I)Landroid/content/Intent;",
+                &[JValue::Int(0x1000_0000)],
+            )?;
+            env.call_method(
+                &*context,
+                "startActivity",
+                "(Landroid/content/Intent;)V",
+                &[JValue::Object(&intent)],
+            )?;
+            Ok(())
+        })();
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+        return result.map_err(|e| format!("无法打开 Android 电池优化设置: {e}"));
+    }
+    #[cfg(not(target_os = "android"))]
+    Err("此平台没有 Android 电池优化设置".to_string())
+}
+
 pub(crate) fn open_external_url_impl(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     let mut target = url.trim().to_string();
     if target.is_empty() {

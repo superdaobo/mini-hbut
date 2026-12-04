@@ -810,7 +810,9 @@ const syncRemoteHistory = async () => {
   const data = unwrapApiData(resp)
   const remoteSessions = Array.isArray(data?.sessions) ? data.sessions : []
 
-  const localOnly = sessions.value.filter((item) => !item.remoteSessionId)
+  // 首页结果不代表完整远程历史，保留没有出现在这一页的本地会话。
+  const remoteIds = new Set(remoteSessions.map((item) => item.session_id).filter(Boolean))
+  const localOnly = sessions.value.filter((item) => !remoteIds.has(item.remoteSessionId))
   const merged = remoteSessions.map((remoteItem) => {
     const existing = sessions.value.find((s) => s.remoteSessionId === remoteItem.session_id)
     return makeSession({
@@ -1188,8 +1190,7 @@ const appendTextWithTyping = async (assistantMsg, text) => {
   })
 }
 
-const ensureActiveSession = async () => {
-  let active = findSession(activeSessionId.value)
+const ensureActiveSession = async (active) => {
   if (!active) {
     await startNewSession()
     active = findSession(activeSessionId.value)
@@ -1205,6 +1206,7 @@ const sendMessage = async () => {
   resetStreamStats()
   const userText = input.value.trim()
   const userAttachment = attachment.value
+  let active = findSession(activeSessionId.value)
   input.value = ''
   attachment.value = null
   isLoading.value = true
@@ -1235,7 +1237,7 @@ const sendMessage = async () => {
     }
     await ensureInitReady()
     ensureModelSelection()
-    const active = await ensureActiveSession()
+    active = await ensureActiveSession(active)
     let effectiveModel = selectedModel.value
     const payload = {
       token: token.value,
@@ -1316,8 +1318,11 @@ const sendMessage = async () => {
       }
     }
   } catch (error) {
+    if (!active) {
+      assistantMsg.content = tf('ai.error.sendFailed', { msg: String(error) })
+      return
+    }
     try {
-      const active = findSession(activeSessionId.value)
       const fallbackCandidates = buildModelCandidates(selectedModel.value)
       const fallbackModel = fallbackCandidates.find((item) => availableModelSet.value.has(normalizeModelValue(item)))
         || fallbackCandidates[0]
@@ -1354,7 +1359,8 @@ const sendMessage = async () => {
     assistantMsg.isStreaming = false
     assistantMsg.progress = ''
     isLoading.value = false
-    syncMessagesToActiveSession()
+    if (active?.id === activeSessionId.value) syncMessagesToActiveSession()
+    else if (active) active.updatedAt = Date.now()
     saveLocalHistory()
   }
 }

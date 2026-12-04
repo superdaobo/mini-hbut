@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, computed, watch, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 import axios from 'axios'
 import { setCachedData, fetchWithCache } from '../utils/api.js'
 import { qrToDataURL } from '../utils/qrcode.js'
@@ -315,10 +315,10 @@ const handleSelect = (level, value) => {
 }
 
 // 单次余额请求
-const requestBalanceOnline = async (payload, cacheKey) => {
+const requestBalanceOnline = async (payload, cacheKey, isCurrent) => {
   const res = await axios.post(`${API_BASE}/v2/electricity/balance`, payload)
   const data = res?.data
-  if (data?.success && data?.offline !== true) {
+  if (isCurrent() && data?.success && data?.offline !== true) {
     setCachedData(cacheKey, data)
   }
   return { data, timestamp: Date.now() }
@@ -344,37 +344,60 @@ const parseLayerIds = (levelValue) => {
   return { lightLayerId: levelValue, acLayerId: null }
 }
 
+let balanceRequest = 0
+watch(
+  () => [props.studentId, ...selectedPath.value],
+  () => {
+    balanceRequest += 1
+    balanceData.value = null
+    acBalanceData.value = null
+    isDualBilling.value = false
+    offline.value = false
+    syncTime.value = ''
+    errorMsg.value = ''
+    loading.value = false
+  },
+  { flush: 'sync' }
+)
+onBeforeUnmount(() => { balanceRequest += 1 })
+
 const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
   if (selectedPath.value.length !== 4) return
-  
+  const request = ++balanceRequest
+  const isCurrent = () => request === balanceRequest
   loading.value = true
   if (retryCount === 0) errorMsg.value = ''
 
+  const studentId = props.studentId
   const [area_id, building_id, layer_id, room_id] = selectedPath.value
   const { lightLayerId, acLayerId } = parseLayerIds(layer_id)
   const hasDual = !!(lightLayerId && acLayerId)
+  const room = currentLevel.value?.children?.find(r => r.value === room_id)
+  const acRoomValue = room?._acRoomValue
+  const widgetRoomLabel = [currentArea.value?.label, currentBuilding.value?.label,
+    currentLevel.value?.label, room?.label].map(label => String(label || '').trim()).filter(Boolean).join(' / ')
+  const realLightLayerId = lightLayerId || layer_id
+  const lightCacheKey = `electricity:${studentId}:${area_id}-${building_id}-${realLightLayerId}-${room_id}`
+  let retrying = false
 
   try {
     // 照明查询（或唯一查询）
-    const realLightLayerId = lightLayerId || layer_id
-    // 照明房间 value 已包含正确 layer_id（合并时保留了照明层的 children）
-    const lightCacheKey = `electricity:${props.studentId}:${area_id}-${building_id}-${realLightLayerId}-${room_id}`
-    
     const lightPayload = {
       area_id,
       building_id,
       layer_id: realLightLayerId,
       room_id,
-      student_id: props.studentId
+      student_id: studentId
     }
     
     const lightResult = forceNetwork
-      ? await requestBalanceOnline(lightPayload, lightCacheKey)
+      ? await requestBalanceOnline(lightPayload, lightCacheKey, isCurrent)
       : await fetchWithCache(lightCacheKey, async () => {
           const res = await axios.post(`${API_BASE}/v2/electricity/balance`, lightPayload)
           return res.data
         })
 
+    if (!isCurrent()) return
     if (lightResult.data?.success) {
       balanceData.value = lightResult.data
       offline.value = lightResult.data?.offline === true
@@ -384,14 +407,6 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
       const widgetQuantity = Number(lightResult.data?.quantity)
       if (Number.isFinite(widgetQuantity) && widgetQuantity >= 0 && lightResult.data?.offline !== true) {
         const sourceTimestamp = Number(lightResult.timestamp)
-        // #1029：桌面小组件要展示人类可读的房间名（校区/楼栋/楼层/房间），
-        // 不能把 selectedPath 的内部 ID 直接拼进快照（101 / merged_1_254_ / …）。
-        const widgetRoomLabel = [
-          currentArea.value?.label || '',
-          currentBuilding.value?.label || '',
-          currentLevel.value?.label || '',
-          currentLevel.value?.children?.find(r => r.value === selectedPath.value[3])?.label || ''
-        ].map(label => String(label).trim()).filter(Boolean).join(' / ')
         writeElectricityToWidget({
           quantity: widgetQuantity,
           room: widgetRoomLabel,
@@ -416,31 +431,29 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
     // 空调查询（仅双计费）
     if (hasDual) {
       isDualBilling.value = true
-      // 从合并后的房间节点获取空调端的完整 room value
-      const roomNode = currentLevel.value?.children?.find(r => r.value === room_id)
-      const acRoomValue = roomNode?._acRoomValue
       if (!acRoomValue) {
         // 该房间没有空调计费
         acBalanceData.value = null
       } else {
-        const acCacheKey = `electricity:${props.studentId}:${area_id}-${building_id}-${acLayerId}-${acRoomValue}`
+        const acCacheKey = `electricity:${studentId}:${area_id}-${building_id}-${acLayerId}-${acRoomValue}`
       
         const acPayload = {
           area_id,
           building_id,
           layer_id: acLayerId,
           room_id: acRoomValue,
-          student_id: props.studentId
+          student_id: studentId
         }
       
         try {
           const acResult = forceNetwork
-            ? await requestBalanceOnline(acPayload, acCacheKey)
+            ? await requestBalanceOnline(acPayload, acCacheKey, isCurrent)
             : await fetchWithCache(acCacheKey, async () => {
                 const res = await axios.post(`${API_BASE}/v2/electricity/balance`, acPayload)
                 return res.data
               })
 
+          if (!isCurrent()) return
           if (acResult.data?.success) {
             acBalanceData.value = acResult.data
           } else {
@@ -452,7 +465,7 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
             }
           }
         } catch {
-          acBalanceData.value = null
+          if (isCurrent()) acBalanceData.value = null
         }
       }
     } else {
@@ -460,35 +473,35 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
       acBalanceData.value = null
     }
   } catch (e) {
+    if (!isCurrent()) return
     // 诊断日志：console 面向开发者；为满足零 CJK 契约（字符串字面量不豁免）统一英文
     console.error('[Electricity] balance query failed:', e)
 
-    if ((e.response && (e.response.status === 502 || e.response.status === 504)) || e.message.includes('Network Error')) {
+    if (e?.response?.status === 502 || e?.response?.status === 504 || String(e?.message || '').includes('Network Error')) {
       if (retryCount < maxRetry.value) {
+        retrying = true
         errorMsg.value = tf('electricity.error.retrying', { n: retryCount + 1, max: maxRetry.value })
         setTimeout(() => {
-          fetchBalance({ retryCount: retryCount + 1, forceNetwork })
+          if (isCurrent()) void fetchBalance({ retryCount: retryCount + 1, forceNetwork })
         }, retryDelayMs.value)
         return
       } else {
         errorMsg.value = t('electricity.error.serverTimeout')
       }
     } else {
-      const cacheKey = `electricity:${props.studentId}:${selectedPath.value.join('-')}`
-      const cached = getStaleCache(cacheKey)
+      const cached = getStaleCache(lightCacheKey)
       if (cached?.data) {
         balanceData.value = cached.data
         offline.value = true
         syncTime.value = cached.data?.sync_time || new Date(cached.timestamp).toLocaleString()
         errorMsg.value = ''
       } else {
-        errorMsg.value = e.message || t('electricity.error.network')
+        errorMsg.value = e?.message || t('electricity.error.network')
         balanceData.value = null
       }
     }
   } finally {
-    // 重试等待期间保持 loading：按当前语言的「正在重试」整句判断
-    if (!String(errorMsg.value || '').includes(t('electricity.error.retrying').split('{')[0])) {
+    if (isCurrent() && !retrying) {
       loading.value = false
     }
   }

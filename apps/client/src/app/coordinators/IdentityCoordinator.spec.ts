@@ -96,8 +96,11 @@ describe('IdentityCoordinator: 冷启动 / 热启动调度', () => {
 
   it('duplicate 链接去重并提示（不覆盖当前请求）', () => {
     const coordinator = createIdentityCoordinator(makeRuntime(true))
-    coordinator.submitIntent(makeIntent('ar_1111111111111111'))
-    coordinator.submitIntent(makeIntent('ar_1111111111111111'))
+    expect(coordinator.submitIntent(makeIntent('ar_1111111111111111'))).toEqual({ accepted: true })
+    expect(coordinator.submitIntent(makeIntent('ar_1111111111111111'))).toMatchObject({
+      accepted: false,
+      reason: 'duplicate'
+    })
     expect(getIdentityIntentSnapshot().active?.requestId).toBe('ar_1111111111111111')
     expect(getIdentityIntentSnapshot().queue).toEqual([])
     expect(showToast).toHaveBeenCalledTimes(1)
@@ -112,7 +115,10 @@ describe('IdentityCoordinator: 冷启动 / 热启动调度', () => {
     // 前 4 个全部接受（1 active + 3 排队）
     expect(getIdentityIntentSnapshot().queue).toHaveLength(3)
     expect(showToast).not.toHaveBeenCalled()
-    coordinator.submitIntent(makeIntent('ar_4444444444444444'))
+    expect(coordinator.submitIntent(makeIntent('ar_4444444444444444'))).toMatchObject({
+      accepted: false,
+      reason: 'queue-full'
+    })
     expect(getIdentityIntentSnapshot().queue).toHaveLength(3)
     expect(showToast).toHaveBeenCalledTimes(1)
     expect(showToast).toHaveBeenCalledWith('已有多个待处理授权，请先完成当前请求', 'warning')

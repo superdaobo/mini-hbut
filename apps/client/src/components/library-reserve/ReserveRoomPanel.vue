@@ -23,7 +23,7 @@
  * `reserveNum` 为房间数（单选固定 1），`cycleType=0`，`wfwEngineEnc` 传空串。
  * 日期 / 时段**不能**直接以 `date/startTime/endTime` 透传（服务端会当作无时段拒绝）。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { invokeNative } from '../../platform/native'
 import { showToast } from '../../utils/toast'
 import { useLocale, tf } from '../../utils/app_i18n'
@@ -328,6 +328,10 @@ const hasNotice = computed(
 /** 提交 ── */
 const confirmVisible = ref(false)
 const submitting = ref(false)
+let roomSelection = 0
+let settingRequest = 0
+let occupancyRequest = 0
+onBeforeUnmount(() => { roomSelection += 1 })
 
 /** 拉取预约项约束（失败不阻断浏览，仅降级展示） */
 const loadConstraints = async () => {
@@ -387,23 +391,28 @@ const loadRooms = async () => {
  * 否则给出明确提示而不是盲目提交。
  */
 const loadRoomSetting = async (itemId) => {
+  const selection = roomSelection
+  const request = ++settingRequest
+  const isCurrent = () => selection === roomSelection && request === settingRequest
   intervalSlots.value = []
   settingError.value = ''
+  settingLoading.value = Boolean(itemId)
   if (!itemId) return
-  settingLoading.value = true
   try {
     const res = await invokeNative('library_reserve_item_setting', {
       req: { app: props.app, item_id: Number(itemId) }
     })
+    if (!isCurrent()) return
     intervalSlots.value = normalizeRoomIntervalSlots(res?.intervals)
     if (!intervalSlots.value.length) {
       settingError.value = t('library.reserve.booking.settingEmpty')
     }
   } catch (e) {
+    if (!isCurrent()) return
     const failure = parseReserveFailure(e)
     settingError.value = failureText(failure)
   } finally {
-    settingLoading.value = false
+    if (isCurrent()) settingLoading.value = false
   }
 }
 
@@ -422,12 +431,15 @@ const resetCellSelection = () => {
  * 顺带用响应里的服务端时间 `serverNow` 校准「今天已过去的时段」。
  */
 const loadRoomOccupancy = async (itemId) => {
+  const selection = roomSelection
+  const request = ++occupancyRequest
+  const isCurrent = () => selection === roomSelection && request === occupancyRequest
   occupancyUsed.value = null
   occupancyError.value = ''
   occupancyUnkeyed.value = 0
   occupancyLoaded.value = false
+  occupancyLoading.value = Boolean(itemId)
   if (!itemId) return
-  occupancyLoading.value = true
   try {
     const range = occupancyRange()
     const res = await invokeNative('library_reserve_item_occupancy', {
@@ -438,6 +450,7 @@ const loadRoomOccupancy = async (itemId) => {
         end_time: range.end
       }
     })
+    if (!isCurrent()) return
     const view = normalizeRoomOccupancy(res)
     occupancyUsed.value = view.used
     occupancyUnkeyed.value = view.unkeyed
@@ -445,16 +458,19 @@ const loadRoomOccupancy = async (itemId) => {
     // 服务端时钟：优先于 best-effort 的顶层解析（房间接口契约并未提供该字段）
     if (view.clock) serverClock.value = view.clock
   } catch (e) {
+    if (!isCurrent()) return
     const failure = parseReserveFailure(e)
     occupancyError.value = failureText(failure)
   } finally {
-    occupancyLoading.value = false
+    if (isCurrent()) occupancyLoading.value = false
   }
 }
 
 /** 选择房间（网格来自该房间自带的 intervals；真实时段 ID 与实时占用另拉） */
 const selectRoom = (view) => {
+  roomSelection += 1
   selectedRoomKey.value = view.key
+  confirmVisible.value = false
   resetCellSelection()
   void loadRoomSetting(view.room.itemId)
   void loadRoomOccupancy(view.room.itemId)
@@ -462,14 +478,18 @@ const selectRoom = (view) => {
 
 /** 返回房间列表 */
 const backToList = () => {
+  roomSelection += 1
   selectedRoomKey.value = ''
+  confirmVisible.value = false
   resetCellSelection()
   intervalSlots.value = []
   settingError.value = ''
+  settingLoading.value = false
   occupancyUsed.value = null
   occupancyError.value = ''
   occupancyUnkeyed.value = 0
   occupancyLoaded.value = false
+  occupancyLoading.value = false
 }
 
 /** 表单值变更（子组件回抛） */
@@ -499,10 +519,17 @@ const requestSubmit = () => {
 
 /** 确认后真正提交（官方 `reserve/multiple/submit` 契约，2026-10-19 实测） */
 const confirmSubmit = async () => {
+  if (submitting.value) return
+  const selection = roomSelection
   const room = selectedRoom.value
   const cell = selectedCell.value
   if (!room || !cell) {
     confirmVisible.value = false
+    return
+  }
+  if (settingLoading.value || occupancyLoading.value || !occupancyKnown.value) {
+    confirmVisible.value = false
+    showToast(t('library.reserve.booking.occupancyUnknown'), 'warning')
     return
   }
   // 真实时段 ID 必须命中：拿不到就别提交（服务端会当作「无时段」拒绝）
@@ -545,6 +572,7 @@ const confirmSubmit = async () => {
     }
 
     const res = await invokeNative('library_reserve_submit', { req })
+    if (selection !== roomSelection) return
     confirmVisible.value = false
     showToast(res?.message || t('library.reserve.toast.submitSuccess'), 'success')
     resetCellSelection()
@@ -552,6 +580,7 @@ const confirmSubmit = async () => {
     // （刚提交成功的时段必须立刻变成「已满/已约」，否则用户会重复点选）
     await Promise.all([loadRooms(), loadRoomOccupancy(room.itemId)])
   } catch (e) {
+    if (selection !== roomSelection) return
     confirmVisible.value = false
     const failure = parseReserveFailure(e)
     // 网络失败与业务失败给出不同文案与停留时长

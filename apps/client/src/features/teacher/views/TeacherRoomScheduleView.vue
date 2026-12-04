@@ -17,7 +17,7 @@ import { resolveTeacherAccountId } from '../utils/teacher_scope'
 import { teacherSemesterOptions } from '../utils/teacher_semesters'
 import TeacherSyncBar from '../components/TeacherSyncBar.vue'
 import ScheduleGrid from '../../../features/schedule/components/ScheduleGrid.vue'
-import { buildWeekDates, useTeacherScheduleGrid } from '../composables/useTeacherScheduleGrid'
+import { useTeacherScheduleGrid } from '../composables/useTeacherScheduleGrid'
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const emit = defineEmits<{ back: [] }>()
@@ -91,7 +91,6 @@ const isBuildingActive = (name: string): boolean => buildingFilter.value === nam
 // ── 课表网格（goal-22：选中教室后页内渲染，零浏览器外跳）──
 const scheduleGrid = useTeacherScheduleGrid()
 const activeRoom = ref<TeacherScheduleRoom | null>(null)
-const weekDates = buildWeekDates()
 const activeTitle = computed(() => activeRoom.value?.roomName || activeRoom.value?.roomNo || '')
 const activeCourseCount = computed(() => scheduleGrid.visibleCourses.value.length)
 const activeIsEmpty = computed(
@@ -277,8 +276,7 @@ onBeforeUnmount(() => {
             <p class="tch-rs-label-micro">{{ t('teacher.schedule.room.noCourses') }}</p>
           </div>
           <ScheduleGrid v-else
-            :week-dates="weekDates"
-            :current-month="weekDates[0]?.month || 1"
+            weekdays-only
             :selected-week="0"
             :get-courses-for-day="scheduleGrid.getCoursesForDay"
             :get-course-style="scheduleGrid.getCourseStyleFor"

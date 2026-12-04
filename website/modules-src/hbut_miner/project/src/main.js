@@ -30,6 +30,7 @@ let run = sdkGame.startRun()
 let lastTerminalStatus = ''
 let retryAvailable = false // 仅 SDK 判定 retryable 的失败才给「点此重试」入口
 let currentLeaderboardScope = launchContext.className ? 'class' : 'school'
+let leaderboardRequestId = 0
 
 function syncViewport() {
   const viewportHeight = window.visualViewport?.height || window.innerHeight || document.documentElement.clientHeight
@@ -246,7 +247,7 @@ async function submitTerminalScore(endedReason) {
       score: state.score,
       maxLevel: state.levelNumber || 1,
       durationMs: Math.max(0, Date.now() - run.startedAt),
-      moveCount: Number(state.shotCount || 0),
+      moveCount: state.shotCount,
       endedReason,
       extra: {
         levelName: state.levelName || '',
@@ -299,12 +300,14 @@ function setupLeaderboard() {
 }
 
 async function loadLeaderboard(scope) {
+  const requestId = ++leaderboardRequestId
   const content = document.getElementById('leaderboard-content')
   if (!content) return
   content.innerHTML = '<div class="leaderboard-loading">加载中...</div>'
   try {
     // SDK 统一榜单读取：verified 走 V2 榜，compatibility 走经典榜，失败自动降级
     const data = await sdkGame.leaderboard({ scope, limit: 20 })
+    if (requestId !== leaderboardRequestId) return
     const list = data.entries || []
     if (!data.success) {
       content.innerHTML = '<div class="leaderboard-empty"></div>'
@@ -328,6 +331,7 @@ async function loadLeaderboard(scope) {
       })
       .join('')}</div>`
   } catch (error) {
+    if (requestId !== leaderboardRequestId) return
     // 异常文本只允许经 textContent 写入，避免 error.message 被当作 HTML 解释（CodeQL js/xss-through-exception）
     content.innerHTML = '<div class="leaderboard-error"></div>'
     const errorBox = content.firstElementChild

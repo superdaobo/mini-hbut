@@ -381,7 +381,7 @@ const parsePropfindXml = (xmlText, targetPath) => {
     const contentLength = Number(textByLocalName(prop || node, 'getcontentlength') || 0)
     const modified = textByLocalName(prop || node, 'getlastmodified')
     const isDir = !!(prop && prop.getElementsByTagNameNS('*', 'collection').length > 0)
-    const fallbackName = decodeURIComponent(path.split('/').filter(Boolean).pop() || '')
+    const fallbackName = path.split('/').filter(Boolean).pop() || ''
     const name = display || fallbackName || (isDir ? t('resource.type.unnamedDir') : t('resource.type.unnamedFile'))
     parsed.push({
       name,

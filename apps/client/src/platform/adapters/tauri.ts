@@ -4,28 +4,32 @@ import type {
   BackgroundCheckResult,
   BackgroundCheckState,
   BackgroundDetectedEvent,
+  BackgroundSchedulerKind,
   KeepAliveState,
   NotificationPermissionState,
   NotifyPayload,
   PlatformBridge
 } from '../types'
+import { isAndroidLike, isIOSLike } from '../runtime'
 
 let desktopKeepAliveActive = false
 
 // ---- 后台检查能力：真实平台状态映射（#609）----
 
-const isAndroidLikeUA = () => /android/i.test(String(globalThis?.navigator?.userAgent || ''))
-
-const isIOSLikeUA = () => /(iphone|ipad|ipod)/i.test(String(globalThis?.navigator?.userAgent || ''))
-
-const isMobileLikeUA = () => isAndroidLikeUA() || isIOSLikeUA()
+const backgroundSchedulerKind = (platform?: unknown): BackgroundSchedulerKind => {
+  if (platform === 'android') return 'android-workmanager'
+  if (platform === 'ios') return 'ios-bgapprefresh'
+  if (platform === 'desktop' || platform === 'web') return 'desktop-foreground'
+  if (isAndroidLike()) return 'android-workmanager'
+  return isIOSLike() ? 'ios-bgapprefresh' : 'desktop-foreground'
+}
 
 const buildBackgroundCheckState = (): BackgroundCheckState => {
   const now = new Date().toISOString()
   // 移动端（Android/iOS）：系统具备真实后台调度能力，但 #611/#612/#613 插件接入前
   // 调度器不可用，明确返回 unavailable，绝不伪造 ready。
-  if (isMobileLikeUA()) {
-    const kind = isAndroidLikeUA() ? 'android-workmanager' : 'ios-bgapprefresh'
+  const kind = backgroundSchedulerKind()
+  if (kind !== 'desktop-foreground') {
     return {
       supported: true,
       enabled: false,
@@ -58,14 +62,10 @@ const buildBackgroundCheckState = (): BackgroundCheckState => {
  */
 const mapPluginStateToContract = (state: Record<string, unknown>): BackgroundCheckState => {
   const now = new Date().toISOString()
-  const isMobile = isMobileLikeUA()
-  const kind = isMobile
-    ? isAndroidLikeUA()
-      ? 'android-workmanager'
-      : 'ios-bgapprefresh'
-    : 'desktop-foreground'
+  const kind = backgroundSchedulerKind(state.platform)
+  const isMobile = kind !== 'desktop-foreground'
   const enabled = state.enabled === true
-  const lastRunAt = state.lastRunAt ? String(state.lastRunAt) : null
+  const lastRunAt = typeof state.lastRunAt === 'string' ? state.lastRunAt : null
   const lastRunOk = state.lastRunOk === true
   const error = state.error ? String(state.error) : undefined
   return {
@@ -74,10 +74,10 @@ const mapPluginStateToContract = (state: Record<string, unknown>): BackgroundChe
     scheduler: {
       kind,
       // 插件已配置且启用 -> ready；未启用 -> disabled（真实值，不伪造）
-      status: enabled ? 'ready' : 'disabled'
+      status: isMobile ? (enabled ? 'ready' : 'disabled') : 'unavailable'
     },
     auth: {
-      status: error ? 'expired' : lastRunAt ? 'ready' : 'unknown'
+      status: lastRunOk ? 'ready' : 'unknown'
     },
     lastAttemptAt: lastRunAt,
     lastSuccessAt: lastRunOk ? lastRunAt : null,
@@ -254,6 +254,7 @@ export const tauriBridge: PlatformBridge = {
       const mod = await import('tauri-plugin-keep-screen-on-api')
       if (typeof mod.keepScreenOn === 'function') {
         await mod.keepScreenOn(enable)
+        desktopKeepAliveActive = enable
         return true
       }
       return false
@@ -269,20 +270,14 @@ export const tauriBridge: PlatformBridge = {
   },
 
   async setAggressiveKeepAlive(enable: boolean): Promise<KeepAliveState> {
-    let ok = true
-    try {
-      ok = await this.keepScreenOn(!!enable)
-    } catch {
-      ok = false
-    }
-    desktopKeepAliveActive = !!enable && ok
+    const ok = await this.keepScreenOn(enable)
     return {
       supported: true,
       active: desktopKeepAliveActive,
       source: 'tauri',
-      reason: enable
-        ? (ok ? '桌面端已启用前台保活策略' : '桌面端启用保活失败')
-        : '桌面端已关闭前台保活策略'
+      reason: ok
+        ? (enable ? '桌面端已启用前台保活策略' : '桌面端已关闭前台保活策略')
+        : '桌面端屏幕常亮设置失败'
     }
   },
 
@@ -296,6 +291,14 @@ export const tauriBridge: PlatformBridge = {
   },
 
   async openBatteryOptimizationSettings() {
+    if (isAndroidLike()) {
+      try {
+        await invokeNative('open_android_battery_settings')
+        return true
+      } catch {
+        return false
+      }
+    }
     return tryOpenDesktopPowerSettings()
   },
 
@@ -309,7 +312,7 @@ export const tauriBridge: PlatformBridge = {
     // #615：优先读插件真实状态（bg_get_state），插件未接入时回退静态映射。
     try {
       const state = await invokeNative<Record<string, unknown>>('plugin:hbut-background|bg_get_state')
-      if (state && typeof state === 'object' && !state.error) {
+      if (state && typeof state === 'object' && typeof state.enabled === 'boolean') {
         return mapPluginStateToContract(state)
       }
     } catch {
@@ -339,29 +342,14 @@ export const tauriBridge: PlatformBridge = {
           }
         }
       )
-      if (result && typeof result === 'object' && (result as Record<string, unknown>).error) {
-        const state = buildBackgroundCheckState()
-        return {
-          ...state,
-          enabled: !!config?.enabled,
-          lastError: String((result as Record<string, unknown>).error),
-          reason: '后台配置同步失败（native 端错误）'
-        }
-      }
-      return {
-        ...buildBackgroundCheckState(),
-        enabled: !!config?.enabled,
-        lastAttemptAt: null,
-        lastSuccessAt: null,
-        lastResult: 'unknown',
-        reason: `后台检查配置已同步（业务：${business.join(',') || '无'}）`
-      }
+      if (result?.error) throw new Error(result.error)
+      return this.getBackgroundCheckState()
     } catch (error) {
-      // 插件未注册/未接入：返回真实状态并说明配置暂未生效（#611 语义）。
-      const state = buildBackgroundCheckState()
+      const state = await this.getBackgroundCheckState()
       return {
         ...state,
-        reason: `${state.reason}；配置变更暂未生效（后台插件未接入）`
+        lastError: error instanceof Error ? error.message : String(error),
+        reason: `${state.reason}；配置变更未确认`
       }
     }
   },

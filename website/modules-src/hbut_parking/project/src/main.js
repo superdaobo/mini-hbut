@@ -26,9 +26,10 @@ const launchContext = readLegacyModuleContext({ gameId: MODULE_ID })
 let state = createInitialParkingState({ levelIndex: 0 })
 // run 生命周期由 SDK 管理（run_id 生成、幂等、降级、pending 重试）
 let run = sdkGame.startRun()
-let lastTerminalStatus = ''
+let terminalResult = null
 let lastSubmitUiStatus = ''
 let currentLeaderboardScope = launchContext.className ? 'class' : 'school'
+let leaderboardRequestId = 0
 
 function syncViewport() {
   const viewportHeight = window.visualViewport?.height || window.innerHeight || document.documentElement.clientHeight
@@ -63,8 +64,8 @@ function durationMs() {
 }
 
 function liveScore() {
-  return computeParkingScore({
-    clearedLevels: state.clearedLevels + (state.status === 'won' ? 0 : 0),
+  return terminalResult?.score ?? computeParkingScore({
+    clearedLevels: state.clearedLevels,
     totalSteps: state.totalSteps,
     durationMs: durationMs()
   })
@@ -78,11 +79,7 @@ function statusTitle() {
 
 function statusDetail() {
   if (state.status === 'won') {
-    return `通关 ${state.clearedLevels} 关 · 得分 ${computeParkingScore({
-      clearedLevels: state.clearedLevels,
-      totalSteps: state.totalSteps,
-      durationMs: durationMs()
-    })}`
+    return `通关 ${state.clearedLevels} 关 · 得分 ${liveScore()}`
   }
   return `${state.levelName} · 步数 ${state.totalSteps} · 实时分 ${liveScore()}`
 }
@@ -135,33 +132,28 @@ function applySubmitOutcome(outcome) {
   showSubmitStatus('failed', outcome?.retryable ? '上传失败，点此重试' : '本局成绩仅本地保留')
 }
 
-async function submitTerminalScore(endedReason) {
+async function submitTerminalScore(result) {
   if (!rankEnabled) return
-  // durationMs 只取一次并复用：score 公式与 duration_ms 字段必须来自同一时刻（旧代码调用了两次）
-  const duration = durationMs()
+  const submittedRun = run
   showSubmitStatus('uploading')
   try {
     // 只有通关（won）会走到这里；一个 run 只允许一份 payload，重复 finish 不发第二次请求
-    const outcome = await run.finish({
-      score: computeParkingScore({
-        clearedLevels: state.clearedLevels,
-        totalSteps: state.totalSteps,
-        durationMs: duration
-      }),
+    const outcome = await submittedRun.finish({
+      score: result.score,
       maxLevel: state.clearedLevels || state.levelNumber || 1,
-      durationMs: duration,
+      durationMs: result.durationMs,
       moveCount: state.totalSteps,
-      endedReason,
+      endedReason: 'won',
       extra: {
         clearedLevels: state.clearedLevels,
         totalSteps: state.totalSteps,
         levelIndex: state.levelIndex
       }
     })
-    applySubmitOutcome(outcome)
+    if (submittedRun === run) applySubmitOutcome(outcome)
   } catch (error) {
     console.warn('[hbut_parking] rank submit failed', error?.code || error)
-    showSubmitStatus('failed')
+    if (submittedRun === run) showSubmitStatus('failed')
   }
 }
 
@@ -209,12 +201,14 @@ function setupLeaderboard() {
 }
 
 async function loadLeaderboard(scope) {
+  const requestId = ++leaderboardRequestId
   const content = document.getElementById('leaderboard-content')
   if (!content) return
   content.innerHTML = '<div class="leaderboard-loading">加载中...</div>'
   try {
     // SDK 统一榜单读取：verified 走 V2 榜，compatibility 走经典榜，失败自动降级
     const data = await sdkGame.leaderboard({ scope, limit: 20 })
+    if (requestId !== leaderboardRequestId) return
     const list = data.entries || []
     if (!data.success && data.message) {
       content.innerHTML = '<div class="leaderboard-empty"></div>'
@@ -236,6 +230,7 @@ async function loadLeaderboard(scope) {
       })
       .join('')}</div>`
   } catch (error) {
+    if (requestId !== leaderboardRequestId) return
     // 异常文本只允许经 textContent 写入，避免 error.message 被当作 HTML 解释（CodeQL js/xss-through-exception）
     content.innerHTML = '<div class="leaderboard-error"></div>'
     const errorBox = content.firstElementChild
@@ -244,10 +239,17 @@ async function loadLeaderboard(scope) {
 }
 
 function maybeSubmitTerminal() {
-  if (state.status === 'won' && state.status !== lastTerminalStatus) {
-    lastTerminalStatus = state.status
-    void submitTerminalScore('won')
+  if (state.status !== 'won' || terminalResult) return
+  const duration = durationMs()
+  terminalResult = {
+    durationMs: duration,
+    score: computeParkingScore({
+      clearedLevels: state.clearedLevels,
+      totalSteps: state.totalSteps,
+      durationMs: duration
+    })
   }
+  void submitTerminalScore(terminalResult)
 }
 
 function afterChange() {
@@ -407,7 +409,7 @@ function render() {
     state = restartParkingGame()
     // 新一局 = 新 run_id（旧 run 未结算的成绩随旧 run 丢弃，与既有行为一致）
     run = sdkGame.startRun({ replaceActive: true })
-    lastTerminalStatus = ''
+    terminalResult = null
     lastSubmitUiStatus = ''
     showSubmitStatus('')
     afterChange()

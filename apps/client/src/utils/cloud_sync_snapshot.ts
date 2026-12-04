@@ -381,9 +381,11 @@ const buildExamSnapshot = (studentId: unknown): {
   const seen = new Set<string>()
   entries.forEach((entry) => {
     const sem = toSafeText(entry.semester) || 'current'
-    const list = toArrayOfObjects(extractDataArray(entry.data))
+    const payload = entry.data as Record<string, unknown> | null
+    const list = Array.isArray(payload) ? payload : payload?.success === true ? payload.data : undefined
+    if (!Array.isArray(list)) return
     const normalized = list.map((item) => normalizeExamItem(item, sem)).filter((item): item is Record<string, unknown> => item !== null)
-    if (!normalized.length) return
+    if (list.length !== normalized.length) return
     bySemester[sem] = normalized
     normalized.forEach((item) => {
       const fp = stableStringify({
@@ -400,10 +402,7 @@ const buildExamSnapshot = (studentId: unknown): {
       all.push(item)
     })
   })
-  return (pruneValue({
-    all,
-    by_semester: bySemester
-  }) as { all: Array<Record<string, unknown>>; by_semester: Record<string, Array<Record<string, unknown>>> }) || { all: [], by_semester: {} }
+  return { all, by_semester: bySemester }
 }
 
 const buildAcademicSnapshot = (studentId: unknown, latestGrades: unknown = []): Record<string, unknown> => {
@@ -417,16 +416,11 @@ const buildAcademicSnapshot = (studentId: unknown, latestGrades: unknown = []): 
     grades_by_semester: gradesSnapshot.bySemester,
     ranking: rankingSnapshot.current || {},
     ranking_by_semester: rankingSnapshot.bySemester,
-    exams: examSnapshot,
+    ...(Object.keys(examSnapshot.by_semester).length ? { exams: examSnapshot } : {}),
     personal_info: buildPersonalInfoSnapshot(sid),
     schedule_meta: scheduleMeta && typeof scheduleMeta === 'object' ? scheduleMeta : {},
     schedule: buildScheduleSnapshot(sid)
   }
-}
-
-const hasNonEmptyCourseMap = (value: unknown): boolean => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  return Object.values(value as Record<string, unknown>).some((list) => Array.isArray(list) && list.length > 0)
 }
 
 const mergeCustomCourseSemesters = (customCourses: unknown): Record<string, unknown[]> => {
@@ -486,7 +480,6 @@ export {
   buildRankingSnapshot,
   deriveGradeSemester,
   makeGradeFingerprint,
-  hasNonEmptyCourseMap,
   mergeCustomCourseSemesters,
   normalizeGradeItem,
   normalizePersonalInfoPayload,

@@ -117,7 +117,7 @@ export function computeCameraOffsetY({
 function makeBlock({ left, width, layerIndex, perfect = false }) {
   return {
     left: finiteOr(left, (WORLD_WIDTH - BASE_BLOCK_WIDTH) / 2),
-    width: Math.max(2, finiteOr(width, BASE_BLOCK_WIDTH)),
+    width: finiteOr(width, BASE_BLOCK_WIDTH),
     layerIndex: Math.max(0, Math.trunc(finiteOr(layerIndex, 0))),
     label: layerLabel(layerIndex),
     perfect: !!perfect

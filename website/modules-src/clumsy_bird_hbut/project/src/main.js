@@ -195,6 +195,7 @@ async function retrySubmit() {
 
 // ========== 排行榜展示 ==========
 let currentScope = 'class'
+let leaderboardRequestId = 0
 
 function openLeaderboard() {
   const overlay = document.getElementById('leaderboard-overlay')
@@ -210,6 +211,7 @@ function closeLeaderboard() {
 }
 
 async function loadLeaderboard(scope) {
+  const requestId = ++leaderboardRequestId
   currentScope = scope
   const content = document.getElementById('leaderboard-content')
   if (!content) return
@@ -230,6 +232,7 @@ async function loadLeaderboard(scope) {
   try {
     // SDK 统一榜单读取：verified 走 V2 榜，compatibility 走经典榜，失败自动降级
     const result = await sdkGame.leaderboard({ scope, limit: 20 })
+    if (requestId !== leaderboardRequestId) return
     const list = result.entries || []
 
     if (!result.success) {
@@ -277,6 +280,7 @@ async function loadLeaderboard(scope) {
       : ''
     content.innerHTML = `<ul class="rank-list">${html}</ul>${myRankHtml}`
   } catch (err) {
+    if (requestId !== leaderboardRequestId) return
     console.warn('排行榜加载失败:', err)
     content.innerHTML = `<div class="leaderboard-error">加载失败，点击重试</div>`
     content.querySelector('.leaderboard-error')?.addEventListener('click', () => {

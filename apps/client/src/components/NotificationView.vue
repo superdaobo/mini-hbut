@@ -743,8 +743,12 @@ const handleBackgroundToggle = async () => {
       return
     }
     const result = await disableBackgroundPowerLock()
-    backgroundLockEnabled.value = false
-    backgroundLockSource.value = result.source.join(' + ')
+    if (result.disabled) {
+      backgroundLockEnabled.value = false
+      backgroundLockSource.value = result.source.join(' + ')
+    } else {
+      await refreshRuntimeStates()
+    }
   }
 }
 
@@ -804,33 +808,32 @@ const handleTestNotification = async () => {
     await ensureAndroidChannel()
     const testId = Math.floor(Date.now() % 2147483000)
 
-    try {
-      const ok = await platformBridge.sendLocalNotification({
-        id: testId,
+    let sent = await platformBridge.sendLocalNotification({
+      id: testId,
+      channelId: 'hbut-default',
+      title: 'Mini-HBUT',
+      body: tLocale('notify.test.body')
+    }).catch((error) => {
+      if (isTauriRuntime() && isAclDeniedError(error)) return false
+      throw error
+    })
+    if (!sent && currentRuntime.value === 'capacitor') {
+      sent = await platformBridge.sendLocalNotification({
+        id: testId + 1,
         channelId: 'hbut-default',
         title: 'Mini-HBUT',
-        body: tLocale('notify.test.body')
+        body: tLocale('notify.test.bodyRetry')
       })
-      if (!ok && currentRuntime.value === 'capacitor') {
-        const retryOk = await platformBridge.sendLocalNotification({
-          id: testId + 1,
-          channelId: 'hbut-default',
-          title: 'Mini-HBUT',
-          body: tLocale('notify.test.bodyRetry')
-        })
-        if (!retryOk) {
-          throw new Error(tLocale('notify.test.mobileFailed'))
-        }
-      }
-      if (!ok && isTauriRuntime()) {
-        await invoke('send_test_notification_native', {
-          title: 'Mini-HBUT',
-          body: tLocale('notify.test.bodyRust')
-        })
-      }
-    } catch (notifyError) {
-      if (!isAclDeniedError(notifyError)) throw notifyError
+      if (!sent) throw new Error(tLocale('notify.test.mobileFailed'))
     }
+    if (!sent && isTauriRuntime()) {
+      await invoke('send_test_notification_native', {
+        title: 'Mini-HBUT',
+        body: tLocale('notify.test.bodyRust')
+      })
+      sent = true
+    }
+    if (!sent) throw new Error(tLocale('notify.msg.testNotSent'))
 
     statusMessage.value = tLocale('notify.msg.testSent')
   } catch (error) {
@@ -841,7 +844,10 @@ const handleTestNotification = async () => {
   }
 }
 
+let notificationViewActive = true
+
 onMounted(async () => {
+  window.addEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
   currentRuntime.value = getRuntime()
   updateSettingsFromStorage()
   selectedPath.value = readLocalDormSelection()
@@ -849,27 +855,32 @@ onMounted(async () => {
 
   try {
     const { data } = await fetchDormitoryDataset()
+    if (!notificationViewActive) return
     dormData.value = Array.isArray(data?.data) ? data.data : []
   } catch {
+    if (!notificationViewActive) return
     dormData.value = []
   }
 
   await updatePermissionState(false)
+  if (!notificationViewActive) return
   await ensureAndroidChannel()
+  if (!notificationViewActive) return
   await refreshRuntimeStates()
+  if (!notificationViewActive) return
 
   // #616：移动端不再自动启动前台服务保活（已退役）；桌面端保留 keep-screen-on
   if (enableBackground.value && isTauriRuntime() && !isAndroidLike() && !isIOSLike()) {
     const result = await enableBackgroundPowerLock()
+    if (!notificationViewActive) return
     backgroundLockEnabled.value = result.enabled
     backgroundLockSource.value = result.source.join(' + ')
     keepAliveReason.value = result.enabled ? '' : tLocale('notify.msg.keepAliveInactive')
   }
-
-  window.addEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
 })
 
 onBeforeUnmount(() => {
+  notificationViewActive = false
   clearNotificationLayoutLongPress()
   stopNotificationLayoutDrag()
   stopNotificationCollisionFxLoop()

@@ -37,6 +37,9 @@ const half = ref(0)
 const selectDate = ref('')
 const weekList = ref([])
 const placeDetailList = ref([])
+const detailLoading = ref(false)
+const detailReady = ref(false)
+let detailRequest = 0
 const costDesc = ref('')
 const enablePay = ref('1')
 const followNum = ref(0)
@@ -93,20 +96,22 @@ const bootstrap = async () => {
 }
 
 const openStadium = async (item, halfVal = 0) => {
-  if (String(item?.stadiumType) === '2' && halfVal === 0 && arguments.length < 2) {
-    // 半场选择：简单二次确认
-    // 默认全场 half=0；半场 half 由用户再点
-  }
+  if (acting.value) return
   selectedStadium.value = item
   half.value = halfVal
-  cart.value = []
+  weekList.value = []
   tab.value = 'detail'
   await loadDetail()
 }
 
 const loadDetail = async () => {
   if (!selectedStadium.value || !token.value) return
-  acting.value = true
+  // 只展示最近一次场馆、日期和场型查询的时段。
+  const request = ++detailRequest
+  detailLoading.value = true
+  detailReady.value = false
+  placeDetailList.value = []
+  cart.value = []
   error.value = ''
   try {
     const sid = selectedStadium.value?.id ?? selectedStadium.value?.stadiumId
@@ -117,25 +122,28 @@ const loadDetail = async () => {
       selectDate: String(selectDate.value || todayStr()).trim(),
       half: Number(half.value) || 0
     })
+    if (request !== detailRequest) return
     const data = res?.data || {}
     weekList.value = Array.isArray(data.weekList) ? data.weekList : []
     placeDetailList.value = Array.isArray(data.placeDetailList) ? data.placeDetailList : []
     costDesc.value = data.costDesc || ''
     enablePay.value = String(data.enablePay ?? '1')
     followNum.value = Number(data.followNum || 0)
+    detailReady.value = true
   } catch (e) {
+    if (request !== detailRequest) return
     error.value = String(e?.message || e || t('venue.error.loadCourtsFailed'))
     showToast(error.value)
   } finally {
-    acting.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
 const onPickDate = async (d) => {
+  if (acting.value) return
   const date = d?.date || d?.selectDate || d
   if (!date) return
   selectDate.value = String(date)
-  cart.value = []
   await loadDetail()
 }
 
@@ -148,6 +156,7 @@ const slotClass = (slot) => {
 }
 
 const toggleSlot = (placeWrap, slot, index) => {
+  if (!detailReady.value || acting.value) return
   const place = placeWrap?.place || placeWrap
   const list = placeWrap?.placeList || []
   if (!place || !slot) return
@@ -178,6 +187,11 @@ const toggleSlot = (placeWrap, slot, index) => {
     next.isActive = false
     return
   }
+  if (cart.value.some(c => c.placeId === place.id &&
+    (c.list?.includes(slot.dateStr) || c.list?.includes(next.dateStr)))) {
+    showToast(t('venue.toast.slotOverlap'))
+    return
+  }
 
   const price = Number(slot?.price?.price ?? slot?.price ?? 0)
   cart.value.push({
@@ -194,6 +208,7 @@ const toggleSlot = (placeWrap, slot, index) => {
 }
 
 const submitReserve = async () => {
+  if (!detailReady.value || acting.value) return
   if (enablePay.value === '0') {
     showToast(t('venue.toast.bookingClosed'))
     return
@@ -209,7 +224,7 @@ const submitReserve = async () => {
       roleId: roleId.value || null,
       payload: {
         totalPrice: totalPriceFen.value,
-        stadiumId: selectedStadium.value.id,
+        stadiumId: selectedStadium.value.id ?? selectedStadium.value.stadiumId,
         reserveDate: selectDate.value,
         detailList: cart.value,
         followUserList: []
@@ -301,6 +316,10 @@ const cancelOrder = async (order) => {
 }
 
 const backFromDetail = () => {
+  if (acting.value) return
+  detailRequest += 1
+  detailReady.value = false
+  detailLoading.value = false
   tab.value = 'home'
   selectedStadium.value = null
   cart.value = []
@@ -392,7 +411,7 @@ onMounted(bootstrap)
         <p v-if="costDesc" class="cost">{{ costDesc }}</p>
         <p v-if="error" class="err">{{ error }}</p>
 
-        <div v-if="acting && !placeDetailList.length" class="hint">{{ t('venue.loading.slots') }}</div>
+        <div v-if="detailLoading" class="hint">{{ t('venue.loading.slots') }}</div>
 
         <div v-for="(wrap, wi) in placeDetailList" :key="wi" class="place-block">
           <h4>{{ wrap.place?.name || wrap.name || tr('venue.place.fallback', { n: wi + 1 }) }}</h4>
