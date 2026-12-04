@@ -170,6 +170,8 @@ export const useAppRuntime = () => {
     handleBackToDashboard: runtime.navigation.handleBackToDashboard,
     handleBackToMe: runtime.navigation.handleBackToMe,
     handleBackToMoreCenter: runtime.navigation.handleBackToMoreCenter,
+    handleBackFromAppCenter: runtime.navigation.handleBackFromAppCenter,
+    handleBackFromPlayground: runtime.navigation.handleBackFromPlayground,
     handleRefreshGrades: runtime.grade.handleRefreshGrades,
     handleTabChange: runtime.navigation.handleTabChange,
     handleSplashDismissed,

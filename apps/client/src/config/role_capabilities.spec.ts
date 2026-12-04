@@ -6,10 +6,17 @@ import {
   TEACHER_VIEW_IDS,
   TEACHER_VISIBLE_MODULE_IDS,
   filterModulesForRole,
+  isAppCenterEntryAllowedForRole,
   isModuleVisibleForRole,
   isTeacherRole,
   isViewAllowedForRole
 } from './role_capabilities.js'
+import {
+  isModuleAllowed,
+  isViewAllowed,
+  setAppStoreBuildOverrideForTests,
+  setAppStoreSessionOverrideForTests
+} from './app_store_policy'
 
 /** 首页真实模块清单（与 Dashboard.vue 的 baseModules id 对齐）。 */
 const ALL_MODULE_IDS = [
@@ -231,6 +238,66 @@ describe('role_capabilities · 路由级角色门禁（#1019）', () => {
       for (const id of set) {
         expect(TEACHER_ALLOWED_VIEW_IDS.has(id)).toBe(true)
       }
+    }
+  })
+})
+
+describe('role_capabilities · 应用中心单条目与合规门禁（#1408）', () => {
+  const casdoorApp = { source: 'casdoor', loginMode: 'casdoor_oidc' }
+  const oidcOnlyApp = { source: 'external', loginMode: 'casdoor_oidc' }
+  const publicApp = { source: 'public', loginMode: 'none' }
+  const builtinPlayground = {
+    source: 'builtin',
+    loginMode: 'builtin',
+    isBuiltin: true,
+    builtinTargetView: 'more'
+  }
+  const builtinStudentOnly = {
+    source: 'builtin',
+    loginMode: 'builtin',
+    isBuiltin: true,
+    builtinTargetView: 'grades'
+  }
+
+  it('学生/默认身份放行 Casdoor、外部免登录应用与内置游乐场，拒绝空对象', () => {
+    for (const role of ['student', '', undefined]) {
+      expect(isAppCenterEntryAllowedForRole(casdoorApp, role)).toBe(true)
+      expect(isAppCenterEntryAllowedForRole(oidcOnlyApp, role)).toBe(true)
+      expect(isAppCenterEntryAllowedForRole(publicApp, role)).toBe(true)
+      expect(isAppCenterEntryAllowedForRole(builtinPlayground, role)).toBe(true)
+      expect(isAppCenterEntryAllowedForRole(builtinStudentOnly, role)).toBe(true)
+    }
+    expect(isAppCenterEntryAllowedForRole(null, 'student')).toBe(false)
+    expect(isAppCenterEntryAllowedForRole(undefined, 'student')).toBe(false)
+  })
+
+  it('教师身份严格拦截需要 B1 学生学籍核验的 Casdoor 应用，放行内置游乐场与公开外部应用', () => {
+    expect(isAppCenterEntryAllowedForRole(casdoorApp, 'teacher')).toBe(false)
+    expect(isAppCenterEntryAllowedForRole(oidcOnlyApp, 'teacher')).toBe(false)
+    expect(isAppCenterEntryAllowedForRole(publicApp, 'teacher')).toBe(true)
+    expect(isAppCenterEntryAllowedForRole(builtinPlayground, 'teacher')).toBe(true)
+    expect(isAppCenterEntryAllowedForRole(builtinStudentOnly, 'teacher')).toBe(false)
+    expect(isAppCenterEntryAllowedForRole(null, 'teacher')).toBe(false)
+  })
+
+  it('App Store 合规审核模式拦截未登录与演示会话访问 app_center，真实登录后放行', () => {
+    try {
+      setAppStoreBuildOverrideForTests(true)
+
+      setAppStoreSessionOverrideForTests({ isLoggedIn: false, isDemoSession: false })
+      expect(isViewAllowed('app_center')).toBe(false)
+      expect(isModuleAllowed('app_center')).toBe(false)
+
+      setAppStoreSessionOverrideForTests({ isLoggedIn: true, isDemoSession: true })
+      expect(isViewAllowed('app_center')).toBe(false)
+      expect(isModuleAllowed('app_center')).toBe(false)
+
+      setAppStoreSessionOverrideForTests({ isLoggedIn: true, isDemoSession: false })
+      expect(isViewAllowed('app_center')).toBe(true)
+      expect(isModuleAllowed('app_center')).toBe(true)
+    } finally {
+      setAppStoreBuildOverrideForTests(null)
+      setAppStoreSessionOverrideForTests(null)
     }
   })
 })

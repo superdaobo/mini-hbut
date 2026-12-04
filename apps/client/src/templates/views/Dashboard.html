@@ -295,7 +295,7 @@
       </div>
       </div>
 
-      <!-- 右栏：快捷入口 + 所有功能（≥768 双栏时独占右列，单列时与原顺序一致） -->
+      <!-- 右栏：快捷入口 + 推荐应用 + 所有功能（≥768 双栏时独占右列，单列时与原顺序一致） -->
       <div class="home-col-right">
       <!-- Quick Entry -->
       <div class="bg-white rounded-2xl p-5 card-shadow">
@@ -320,6 +320,16 @@
             <span class="text-[11px] text-gray-600">{{ item.name }}</span>          </div>
         </div>
       </div>
+
+      <!-- Recommended Apps (#1407) -->
+      <HomeRecommendedApps
+        :apps="visibleRecommendedApps"
+        :role="currentRole"
+        :student-id="studentId"
+        :show-more-action="canOpenAppCenter"
+        @select-app="handleRecommendedAppSelect"
+        @open-more="openAppCenterFromHome"
+      />
 
       <!-- All Features -->
       <div class="bg-white rounded-2xl p-5 card-shadow home-all-features">
@@ -411,8 +421,16 @@
                   type="button"
                   @click="selectHomeSearchItem(item)"
                 >
-                  <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" :class="getHomeSearchIconClass(item)">
-                    <i class="fas" :class="getHomeSearchItemIcon(item)"></i>
+                  <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 overflow-hidden" :class="getHomeSearchIconClass(item)">
+                    <img
+                      v-if="item.type === 'recommended_app' && item.iconUrl"
+                      :src="item.iconUrl"
+                      alt=""
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                      class="w-full h-full object-cover"
+                    />
+                    <i v-else class="fas" :class="getHomeSearchItemIcon(item)"></i>
                   </span>
                   <span class="min-w-0">
                     <strong class="block text-sm text-gray-800 truncate">{{ item.title }}</strong>
@@ -432,8 +450,16 @@
                   type="button"
                   @click="selectHomeSearchItem(item)"
                 >
-                  <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" :class="getHomeSearchIconClass(item)">
-                    <i class="fas" :class="getHomeSearchItemIcon(item)"></i>
+                  <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 overflow-hidden" :class="getHomeSearchIconClass(item)">
+                    <img
+                      v-if="item.type === 'recommended_app' && item.iconUrl"
+                      :src="item.iconUrl"
+                      alt=""
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                      class="w-full h-full object-cover"
+                    />
+                    <i v-else class="fas" :class="getHomeSearchItemIcon(item)"></i>
                   </span>
                   <span class="min-w-0 flex-1">
                     <strong class="block text-sm text-gray-800 truncate">{{ item.title }}</strong>
@@ -611,4 +637,16 @@
       </div>
       </Transition>
     </Teleport>
+
+    <!-- Unified Recommended App Detail Modal (#1408) -->
+    <AppDetailModal
+      :visible="Boolean(activeRecommendedApp)"
+      :entry="activeRecommendedApp"
+      :student-id="studentId"
+      :role="currentRole"
+      :session="appStoreSessionOpts()"
+      :online-verification-required="recommendedAppNeedOnlineVerify"
+      @close="closeRecommendedAppDetail"
+      @navigate="handleRecommendedAppNavigate"
+    />
   </div>

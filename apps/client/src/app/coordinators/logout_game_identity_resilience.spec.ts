@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { createAuthCoordinator } from './AuthCoordinator'
 import { clearGameIdentityCaches } from '../../utils/api.js'
+import { invokeNative, isTauriRuntime } from '../../platform/native'
 
 vi.mock('../../platform/native', () => ({
   invokeNative: vi.fn(async () => null),
@@ -317,5 +318,40 @@ describe('F2：限制存储下游戏身份清理失败不得阻断登出 / 换�
     expect(state.onlineSessionState.value).toBe('online')
     await expect(auth.handleLogout({ manual: true })).resolves.toBeUndefined()
     expect(state.onlineSessionState.value).toBe('unknown')
+  })
+
+  it('#1409：Tauri 环境下退出登录与切号会调用 app_center_clear_profile_data 清理旧学号容器，失败时兜底关闭窗口', async () => {
+    vi.mocked(isTauriRuntime).mockReturnValue(true)
+    const { runtime, state } = makeRuntime()
+    const auth = createAuthCoordinator(runtime)
+
+    // 1. 切号（CURRENT_SID -> NEXT_SID）立即清理旧学号持久化容器
+    auth.handleAccountSwitch({ studentId: NEXT_SID, role: 'student' })
+    expect(state.studentId.value).toBe(NEXT_SID)
+    expect(invokeNative).toHaveBeenCalledWith('app_center_clear_profile_data', {
+      studentId: CURRENT_SID
+    })
+
+    // 同一账号重复触发不误清当前账号容器
+    vi.mocked(invokeNative).mockClear()
+    auth.handleAccountSwitch({ studentId: NEXT_SID, role: 'student' })
+    expect(invokeNative).not.toHaveBeenCalledWith(
+      'app_center_clear_profile_data',
+      expect.anything()
+    )
+
+    // 2. 退出登录时清理退出前学号容器；若新命令报错则平滑降级到 app_center_close_all_windows
+    vi.mocked(invokeNative).mockImplementation(async (cmd: string) => {
+      if (cmd === 'app_center_clear_profile_data') {
+        throw new Error('command unavailable')
+      }
+      return null
+    })
+    await expect(auth.handleLogout({ manual: true })).resolves.toBeUndefined()
+    await Promise.resolve()
+    expect(invokeNative).toHaveBeenCalledWith('app_center_clear_profile_data', {
+      studentId: NEXT_SID
+    })
+    expect(invokeNative).toHaveBeenCalledWith('app_center_close_all_windows')
   })
 })

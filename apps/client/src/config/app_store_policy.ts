@@ -266,6 +266,7 @@ export const APP_STORE_BLOCKED_MODULE_IDS: ReadonlySet<string> = Object.freeze(
     // 同时 remote_config 的 game_platform 块也会被 clamp（见 applyAppStoreRemoteConfigClamp），
     // 远程配置无法在 guest/demo 下把入口重新打开（编译期策略优先）。
     'game_center',
+    'app_center',
     'service_stats',
     'config',
     'school_website',

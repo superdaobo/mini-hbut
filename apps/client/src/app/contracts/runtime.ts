@@ -55,6 +55,8 @@ export interface NavigationCoordinator {
   handleBackToDashboard(): void
   handleBackToMe(): void
   handleBackToMoreCenter(): void
+  handleBackFromAppCenter(): void
+  handleBackFromPlayground(): void
   handleTabChange(tab: string): void
   handleOpenOfficial(): void
   handleOpenFeedback(): void
@@ -299,6 +301,8 @@ export interface AppHandlers {
   handleBackToDashboard: () => void
   handleBackToMe: () => void
   handleBackToMoreCenter: () => void
+  handleBackFromAppCenter: () => void
+  handleBackFromPlayground: () => void
   handleRefreshGrades: () => Promise<void>
   handleTabChange: (tab: string) => void
   handleSplashDismissed: () => void

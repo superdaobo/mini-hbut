@@ -3982,3 +3982,43 @@ html:is(.dark, [data-theme='graphite_night']) .tch-card {
   border: 1px solid rgba(148, 163, 184, 0.14);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6);
 }
+
+/* ── #1407：首页「推荐应用」卡片暗色对比度 ───────────────────────────────── */
+html.dark .home-recommended-apps .home-recommended-apps__icon--more,
+html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__icon--more {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+html.dark .home-recommended-apps .home-recommended-apps__more-btn,
+html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__more-btn {
+  color: #94a3b8;
+}
+
+html.dark .home-recommended-apps .home-recommended-apps__more-btn:hover,
+html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__more-btn:hover {
+  color: #60a5fa;
+}
+
+html.dark .home-recommended-apps .home-recommended-apps__label,
+html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__label {
+  color: #cbd5e1;
+}
+
+/* ── #1408：应用详情二级弹窗与「应用中心」网格页暗色对比度 ──────────────── */
+html.dark .app-detail-modal .app-detail-modal__sheet,
+html[data-theme='graphite_night'] .app-detail-modal .app-detail-modal__sheet,
+html.dark .app-center-view .ac-search-bar,
+html.dark .app-center-view .ac-grid-surface,
+html[data-theme='graphite_night'] .app-center-view .ac-search-bar,
+html[data-theme='graphite_night'] .app-center-view .ac-grid-surface {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+html.dark .app-detail-modal .app-detail-modal__close,
+html[data-theme='graphite_night'] .app-detail-modal .app-detail-modal__close {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+

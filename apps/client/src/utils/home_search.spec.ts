@@ -179,4 +179,51 @@ describe('home search service', () => {
       title: '图书馆讲座安排'
     })
   })
+
+  it('matches built-in playground aliases and approved remote recommended apps (#1407)', () => {
+    const searchWithApps = (query: string) =>
+      buildHomeSearchSections({
+        query,
+        modules,
+        recommendedApps: [
+          {
+            appId: 'builtin-hbut-playground',
+            name: '湖工游乐场',
+            description: '汇集 11 款校园休闲小游戏，支持积分任务、全校排行榜与匿名漂流瓶互动',
+            iconUrl: '',
+            isBuiltin: true,
+            builtinTargetView: 'more'
+          },
+          {
+            appId: 'campus-forum',
+            name: '工大社区论坛',
+            description: '校内课程评价与闲置互助',
+            iconUrl: 'https://forum.hbut.site/icon.png',
+            isBuiltin: false
+          }
+        ]
+      } as Parameters<typeof buildHomeSearchSections>[0])
+
+    for (const aliasQuery of ['湖工游乐场', '游乐场', '小游戏', '漂流瓶', '积分']) {
+      const sections = searchWithApps(aliasQuery)
+      const appSection = sections.find((section) => section.title === '推荐应用')
+      expect(appSection?.items[0]).toMatchObject({
+        type: 'recommended_app',
+        id: 'builtin-hbut-playground',
+        title: '湖工游乐场',
+        isBuiltin: true
+      })
+    }
+
+    const remoteSections = searchWithApps('闲置互助')
+    const remoteAppSection = remoteSections.find((section) => section.title === '推荐应用')
+    expect(remoteAppSection?.items[0]).toMatchObject({
+      type: 'recommended_app',
+      id: 'campus-forum',
+      title: '工大社区论坛',
+      subtitle: '校内课程评价与闲置互助',
+      iconUrl: 'https://forum.hbut.site/icon.png',
+      isBuiltin: false
+    })
+  })
 })

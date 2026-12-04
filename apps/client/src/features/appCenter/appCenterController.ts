@@ -5,12 +5,13 @@
 //   - 拉取已审核应用目录（三态：remote / empty / error）；
 //   - 点击「打开应用」：校验 canLaunchApp → 桌面端调 invokeNative('app_center_open_window')，
 //     命令不可用或非桌面端平滑降级为系统浏览器 openExternal 并给出授权确认提示；
-//   - 挂载期间监听 Tauri 事件 `app-center://school-login-request`，将独立子窗口拦截的
-//     `minihbut://school-login?...` 转发给 openSchoolLogin(..., { source: 'app-center', appId, studentId })；
+//   - 生产环境由 NotificationCoordinator 全局常驻监听 `app-center://school-login-request`
+//     （避免切走页面卸载丢单或重复触发）；仅在测试显式注入 `listenSchoolLoginEvent` 时局部监听；
 //   - 同步与撤销当前学号的「已记住自动授权」偏好。
 
 import { ref, type Ref } from 'vue'
 
+import { isAppCenterEntryAllowedForRole } from '../../config/role_capabilities'
 import { invokeNative, isTauriDesktopRuntime, isTauriRuntime } from '../../platform/native'
 import { SCHOOL_LOGIN_CODE_PATTERN, SCHOOL_LOGIN_REQUEST_ID_PATTERN } from '../../platform/deep_link'
 import { openExternal } from '../../utils/external_link'
@@ -26,8 +27,10 @@ import {
   loadAppCenterCatalog,
   type AppCenterCatalogResult,
   type AppCenterCatalogStatus,
-  type AppCenterEntry
+  type AppCenterEntry,
+  type RecommendedAppEntry
 } from './appCatalog'
+import { BUILTIN_PLAYGROUND_APP_ID } from './useAppCenterCatalog'
 import {
   REMEMBERED_APPS_CHANGED_EVENT,
   forgetAppLogin,
@@ -51,10 +54,12 @@ export interface AppCenterOpenWindowPayload {
   title: string
   launchUrl: string
   allowedOrigins: string[]
+  studentId?: string
 }
 
 export interface AppCenterControllerDeps {
   getStudentId: () => string
+  getRole?: () => string
   t: (key: string) => string
   loadCatalog?: () => Promise<AppCenterCatalogResult>
   isDesktopTauri?: () => boolean
@@ -101,6 +106,37 @@ export const extractDisplayHost = (launchUrl: string): string => {
 /** 判断应用是否使用校园统一身份（Casdoor）认证 */
 export const isCasdoorApp = (entry: Pick<AppCenterEntry, 'source' | 'loginMode'>): boolean =>
   entry.source === 'casdoor' || entry.loginMode === 'casdoor_oidc'
+
+const PLAYGROUND_SEARCH_ALIASES = '湖工游乐场 游乐场 小游戏 积分 漂流瓶 arcade playground'
+
+/**
+ * 应用中心列表搜索过滤（纯函数，支持多关键词与内置游乐场别名匹配）。
+ */
+export const filterAppsBySearchQuery = <T extends RecommendedAppEntry>(
+  apps: readonly T[],
+  rawQuery: string
+): T[] => {
+  const normalized = String(rawQuery || '')
+    .trim()
+    .toLowerCase()
+  if (!normalized) return [...apps]
+  const tokens = normalized.split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) return [...apps]
+
+  return apps.filter((entry) => {
+    const isBuiltin = Boolean(entry.isBuiltin) || entry.appId === BUILTIN_PLAYGROUND_APP_ID
+    const haystack = [
+      entry.name,
+      entry.description,
+      entry.appId,
+      extractDisplayHost(entry.launchUrl),
+      isBuiltin ? PLAYGROUND_SEARCH_ALIASES : ''
+    ]
+      .join(' ')
+      .toLowerCase()
+    return tokens.every((token) => haystack.includes(token))
+  })
+}
 
 /**
  * 解析独立子窗口发来的 `app-center://school-login-request` 事件载荷。
@@ -149,15 +185,6 @@ const interpolate = (template: string, params: Record<string, string>): string =
   return out
 }
 
-const defaultListenSchoolLoginEvent = async (
-  handler: (payload: unknown) => void
-): Promise<() => void> => {
-  const eventApi = await import('@tauri-apps/api/event')
-  return eventApi.listen<unknown>(APP_CENTER_SCHOOL_LOGIN_EVENT, (event) => {
-    handler(event.payload)
-  })
-}
-
 const defaultTriggerSchoolLogin = async (
   request: SchoolLoginRequestRef,
   options: OpenSchoolLoginOptions
@@ -196,10 +223,12 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
         appId: payload.appId,
         title: payload.title,
         launchUrl: payload.launchUrl,
-        allowedOrigins: payload.allowedOrigins
+        allowedOrigins: payload.allowedOrigins,
+        studentId: String(payload.studentId ?? deps.getStudentId() ?? '').trim() || undefined
       }))
   const openExternalUrl = deps.openExternalUrl ?? openExternal
-  const listenSchoolLoginEvent = deps.listenSchoolLoginEvent ?? defaultListenSchoolLoginEvent
+  const customListenSchoolLoginEvent =
+    typeof deps.listenSchoolLoginEvent === 'function' ? deps.listenSchoolLoginEvent : null
   const triggerSchoolLogin = deps.triggerSchoolLogin ?? defaultTriggerSchoolLogin
 
   const syncRemembered = (): void => {
@@ -231,8 +260,14 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
     try {
       const result = await loadCatalog()
       if (disposed) return
-      apps.value = result.apps
-      status.value = result.status
+      const currentRole = deps.getRole ? deps.getRole() : undefined
+      const filteredApps =
+        currentRole !== undefined
+          ? result.apps.filter((item) => isAppCenterEntryAllowedForRole(item, currentRole))
+          : result.apps
+      apps.value = filteredApps
+      status.value =
+        result.status === 'remote' && filteredApps.length === 0 ? 'empty' : result.status
       errorReason.value = result.reason || ''
       syncRemembered()
       if (showRefreshedToast && result.status !== 'error') {
@@ -262,6 +297,10 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
   }
 
   const launchApp = async (entry: AppCenterEntry): Promise<AppCenterLaunchOutcome> => {
+    if (deps.getRole && !isAppCenterEntryAllowedForRole(entry, deps.getRole())) {
+      notify(deps.t('appCenter.toast.roleRestricted'), 'warning')
+      return 'invalid'
+    }
     if (!canLaunchApp(entry)) {
       notify(deps.t('appCenter.toast.invalidUrl'), 'error')
       return 'invalid'
@@ -327,23 +366,26 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
         window.removeEventListener(REMEMBERED_APPS_CHANGED_EVENT, onRememberedChanged)
     }
 
-    const listenTask = isTauri()
-      ? listenSchoolLoginEvent(handleSchoolLoginEventPayload)
-          .then((unlisten) => {
-            if (disposed) {
-              try {
-                unlisten()
-              } catch {
-                // 忽略清理异常
+    // #1410：生产环境由 NotificationCoordinator 全局监听 app-center://school-login-request，
+    // 仅当调用方（如单元测试）显式注入 listenSchoolLoginEvent 时才挂载局部监听，避免重复消费。
+    const listenTask =
+      customListenSchoolLoginEvent && isTauri()
+        ? customListenSchoolLoginEvent(handleSchoolLoginEventPayload)
+            .then((unlisten) => {
+              if (disposed) {
+                try {
+                  unlisten()
+                } catch {
+                  // 忽略清理异常
+                }
+                return
               }
-              return
-            }
-            unlistenTauriEvent = unlisten
-          })
-          .catch(() => {
-            // 非桌面端或事件通道不可用时静默忽略
-          })
-      : Promise.resolve()
+              unlistenTauriEvent = unlisten
+            })
+            .catch(() => {
+              // 非桌面端或事件通道不可用时静默忽略
+            })
+        : Promise.resolve()
 
     await Promise.all([refreshCatalog(false), listenTask])
   }

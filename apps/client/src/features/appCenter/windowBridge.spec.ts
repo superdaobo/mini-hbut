@@ -229,6 +229,46 @@ describe('windowBridge: 原生命令调用与事件订阅', () => {
     })
   })
 
+  it('桌面 Tauri 环境：openApprovedAppWindow 在传入非空 studentId 时透传去首尾空白的学号，空串则省略', async () => {
+    nativeControl.isTauri = true
+    nativeControl.isDesktopTauri = true
+    nativeControl.invokeNative.mockResolvedValue({
+      ok: true,
+      windowLabel: 'app-center-campus_forum',
+      reused: false
+    })
+
+    const { openApprovedAppWindow } = await import('./windowBridge')
+    await openApprovedAppWindow({
+      appId: 'campus_forum',
+      title: '校园论坛',
+      launchUrl: 'https://forum.example.com/home',
+      allowedOrigins: ['https://forum.example.com'],
+      studentId: ' 2024011001 '
+    })
+    expect(nativeControl.invokeNative).toHaveBeenNthCalledWith(1, 'app_center_open_window', {
+      appId: 'campus_forum',
+      title: '校园论坛',
+      launchUrl: 'https://forum.example.com/home',
+      allowedOrigins: ['https://forum.example.com'],
+      studentId: '2024011001'
+    })
+
+    await openApprovedAppWindow({
+      appId: 'campus_forum',
+      title: '校园论坛',
+      launchUrl: 'https://forum.example.com/home',
+      allowedOrigins: ['https://forum.example.com'],
+      studentId: '   '
+    })
+    expect(nativeControl.invokeNative).toHaveBeenNthCalledWith(2, 'app_center_open_window', {
+      appId: 'campus_forum',
+      title: '校园论坛',
+      launchUrl: 'https://forum.example.com/home',
+      allowedOrigins: ['https://forum.example.com']
+    })
+  })
+
   it('非桌面环境：openApprovedAppWindow 返回 external_browser 降级且不调用原生命令', async () => {
     nativeControl.isTauri = true
     nativeControl.isDesktopTauri = false
@@ -293,6 +333,56 @@ describe('windowBridge: 原生命令调用与事件订阅', () => {
     expect(await mod.listApprovedAppWindows()).toEqual(['app-center-a', 'app-center-b'])
     expect(nativeControl.invokeNative).toHaveBeenNthCalledWith(1, 'app_center_close_all_windows')
     expect(nativeControl.invokeNative).toHaveBeenNthCalledWith(2, 'app_center_list_windows')
+  })
+
+  it('clearApprovedAppProfileData：非桌面安全空操作，桌面端转发 studentId 或 null', async () => {
+    const mod = await import('./windowBridge')
+    expect(await mod.clearApprovedAppProfileData('2024011001')).toEqual({
+      ok: true,
+      closedWindows: 0,
+      cleared: false,
+      deferredCleanup: false
+    })
+    expect(nativeControl.invokeNative).not.toHaveBeenCalled()
+
+    nativeControl.isTauri = true
+    nativeControl.isDesktopTauri = true
+    nativeControl.invokeNative
+      .mockResolvedValueOnce({
+        ok: true,
+        closedWindows: 2,
+        cleared: true,
+        deferredCleanup: false
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        closedWindows: 0,
+        cleared: true,
+        deferredCleanup: true
+      })
+
+    expect(await mod.clearApprovedAppProfileData(' 2024011001 ')).toEqual({
+      ok: true,
+      closedWindows: 2,
+      cleared: true,
+      deferredCleanup: false
+    })
+    expect(await mod.clearApprovedAppProfileData('   ')).toEqual({
+      ok: true,
+      closedWindows: 0,
+      cleared: true,
+      deferredCleanup: true
+    })
+    expect(nativeControl.invokeNative).toHaveBeenNthCalledWith(
+      1,
+      'app_center_clear_profile_data',
+      { studentId: '2024011001' }
+    )
+    expect(nativeControl.invokeNative).toHaveBeenNthCalledWith(
+      2,
+      'app_center_clear_profile_data',
+      { studentId: null }
+    )
   })
 
   it('subscribeAppCenterSchoolLogin：非 Tauri 环境安全空操作', async () => {
