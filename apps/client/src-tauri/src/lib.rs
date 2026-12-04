@@ -29,6 +29,8 @@ pub mod runtime_log;
 pub mod secret_envelope;
 // #1044：学期目录（学期键↔序号、按日期推算、最近学期列表），全校课表与日历页共用口径
 pub(crate) mod semester_catalog;
+// goal-18：学号核验（新版本客户端 → student-auth /school/verify；cookie 只在 Rust 侧）
+pub mod school_verify;
 pub mod transport;
 pub mod utils;
 
@@ -624,7 +626,6 @@ pub fn run() {
             transport::tauri::academic::fetch_training_plan_options,
             transport::tauri::academic::fetch_training_plan_jys,
             transport::tauri::academic::fetch_training_plan_courses,
-            transport::tauri::academic::fetch_calendar,
             transport::tauri::academic::fetch_calendar_data,
             transport::tauri::academic::fetch_academic_progress,
             transport::tauri::qxzkb::fetch_qxzkb_options,
@@ -686,10 +687,11 @@ pub fn run() {
             transport::tauri::academic::fetch_library_dict,
             transport::tauri::academic::search_library_books,
             transport::tauri::academic::fetch_library_book_detail,
-            transport::tauri::electricity::electricity_query_location,
             transport::tauri::electricity::electricity_query_account,
             transport::tauri::electricity::refresh_electricity_token,
             transport::tauri::electricity::fetch_transaction_history,
+            transport::tauri::electricity::fetch_balance_trade_list,
+            transport::tauri::electricity::fetch_trade_list_config,
             transport::tauri::electricity::campus_code_fetch_config,
             transport::tauri::electricity::campus_code_fetch_qrcode,
             transport::tauri::electricity::campus_code_fetch_order_status,
@@ -748,6 +750,11 @@ pub fn run() {
             // P1-1（#1212）：设备密钥对 v2 canonical 的正式签名路径
             identity::commands::identity_build_v2_canonical,
             identity::commands::identity_sign_canonical,
+            // goal-18：学号核验（桌面 / iOS；Android 返回 unsupported）
+            school_verify::command::identity_school_verify,
+            school_verify::login_command::identity_school_login_detail,
+            school_verify::login_command::identity_school_login_approve,
+            school_verify::login_command::identity_school_login_deny,
             // P1-2（#1213）：首次登记 / 换机（新设备发起 + 旧设备批准）
             identity::commands::identity_sign_rebind,
             identity::commands::identity_enroll_v2,
@@ -776,6 +783,25 @@ pub fn run() {
             transport::tauri::teacher::teacher_teaching_fetch,
             transport::tauri::teacher::teacher_exams_fetch,
             transport::tauri::teacher::teacher_notices_fetch,
+            // goal-21：教师端新增只读命令（考勤/工作量/工作流/考试事务/学分/
+            // 调停补/名册/成绩录入/课表列表/门户卡/学习通教师侧 4 条）
+            transport::tauri::teacher::teacher_attendance_fetch,
+            transport::tauri::teacher::teacher_workload_fetch,
+            transport::tauri::teacher::teacher_workflow_fetch,
+            transport::tauri::teacher::teacher_exam_affairs_fetch,
+            transport::tauri::teacher::teacher_credits_fetch,
+            transport::tauri::teacher::teacher_adjustment_fetch,
+            transport::tauri::teacher::teacher_roster_fetch,
+            transport::tauri::teacher::teacher_roster_by_class_fetch,
+            transport::tauri::teacher::teacher_grade_entry_fetch,
+            transport::tauri::teacher::teacher_schedule_lists_fetch,
+            transport::tauri::teacher::teacher_class_schedule_fetch,
+            transport::tauri::teacher::teacher_room_schedule_fetch,
+            transport::tauri::teacher::teacher_portal_cards_fetch,
+            transport::tauri::teacher::teacher_chaoxing_courses_fetch,
+            transport::tauri::teacher::teacher_chaoxing_analytics_fetch,
+            transport::tauri::teacher::teacher_chaoxing_scores_fetch,
+            transport::tauri::teacher::teacher_chaoxing_monitor_fetch,
             // #1052：图书馆预约（超星 reserve）基础链路——应用目录 + 真实入口/凭证解析
             transport::tauri::library_reserve::library_reserve_list_apps,
             transport::tauri::library_reserve::library_reserve_resolve_entry,
@@ -809,6 +835,10 @@ pub fn run() {
             // #1054：座位预约提交（快速预约链路：验证码 + 提交随机串 + 提交）
             transport::tauri::library_reserve::library_reserve_seat_submit_prepare,
             transport::tauri::library_reserve::library_reserve_seat_submit,
+            transport::tauri::chaoxing::chaoxing_fetch_exams_all_courses,
+            transport::tauri::chaoxing::chaoxing_fetch_study_record,
+            transport::tauri::chaoxing::chaoxing_fetch_works_all_courses,
+            transport::tauri::chaoxing::chaoxing_resolve_task_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -166,7 +166,8 @@ const {
   transactions: TransactionHistory,
   campus_code: CampusCodeView,
   ai: AiChatView,
-  campus_map: CampusMapView,
+  campus_map: CampusPhotoMapView,
+  campus_guide: CampusGuideShell,
   library: LibraryView,
   resource_share: ResourceShareView,
   chaoxing_class: ChaoxingClassView,
@@ -205,6 +206,7 @@ const {
         'ai-full': currentView === 'ai',
         'schedule-full': currentView === 'schedule',
         'module-host-full': currentView === 'more_module_host',
+        'map-full': currentView === 'towergo' || currentView === 'campus_guide',
         'ios-safe': isIOSLike
       }"
     >
@@ -252,7 +254,7 @@ const {
         :widget-period="widgetDeeplinkPeriod"
         @back="handleBackToDashboard"
         @logout="handleLogout"
-        @open-exams="handleNavigate('exams')"
+        @open-exams="handleNavigate('exams')" @open-grade-distribution="handleNavigate({ view: 'grade_distribution', payload: $event })"
         @widget-deeplink-consumed="widgetDeeplinkDate = ''; widgetDeeplinkPeriod = 0"
       />
 
@@ -511,13 +513,10 @@ const {
         @back="handleBackToDashboard"
       />
 
-      <!-- 校园地图 -->
-      <CampusMapView
-        v-else-if="currentView === 'campus_map'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
+      <component
+        v-else-if="currentView === 'campus_map' || currentView === 'campus_guide'"
+        :is="currentView === 'campus_map' ? CampusPhotoMapView : CampusGuideShell"
+        :student-id="studentId" @back="handleBackToDashboard" />
 
       <!-- 图书查询 -->
       <LibraryView
@@ -598,6 +597,18 @@ const {
       <component v-else-if="currentView === 'teacherexams'" :is="VIEW_COMPONENTS.teacherexams" @back="handleBackToDashboard" />
       <component v-else-if="currentView === 'teachernotifications'" :is="VIEW_COMPONENTS.teachernotifications" @back="handleBackToDashboard" />
       <component v-else-if="currentView === 'teacherworkflow'" :is="VIEW_COMPONENTS.teacherworkflow" @back="handleBackToMe" />
+  <!-- goal-21：教师端 11 个新视图 -->
+  <component v-else-if="currentView === 'teacherattendance'" :is="VIEW_COMPONENTS.teacherattendance" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teacherworkload'" :is="VIEW_COMPONENTS.teacherworkload" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teacherexamaffairs'" :is="VIEW_COMPONENTS.teacherexamaffairs" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teachercredits'" :is="VIEW_COMPONENTS.teachercredits" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teacheradjustment'" :is="VIEW_COMPONENTS.teacheradjustment" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teacherroster'" :is="VIEW_COMPONENTS.teacherroster" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teachergradeentry'" :is="VIEW_COMPONENTS.teachergradeentry" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teacherchaoxinganalytics'" :is="VIEW_COMPONENTS.teacherchaoxinganalytics" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teacherportal'" :is="VIEW_COMPONENTS.teacherportal" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teacherclassschedule'" :is="VIEW_COMPONENTS.teacherclassschedule" @back="handleBackToDashboard" />
+  <component v-else-if="currentView === 'teacherroomschedule'" :is="VIEW_COMPONENTS.teacherroomschedule" @back="handleBackToDashboard" />
       <!-- 其他模块占位 -->
       <div v-else class="coming-soon-page">
         <div class="coming-soon-content">

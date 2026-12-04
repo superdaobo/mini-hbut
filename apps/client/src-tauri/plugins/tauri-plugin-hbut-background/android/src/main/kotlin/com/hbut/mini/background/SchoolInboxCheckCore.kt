@@ -202,8 +202,23 @@ object SchoolInboxCheckCore {
                 current = BusinessFeatureState.empty()
             }
             val knownSet = current.knownIds.toSet()
-            val isFirstSync = current.knownIds.isEmpty()
+            val providerPrefix = "$provider:"
+            // #1382：首次同步或该 provider 首次建立基线（例如从 portal 首次回落到 chaoxing）时，
+            // 仅把当前列表并入 knownIds，绝不把异源历史消息一次性推送；
+            // 若同 provider 此前曾成功同步过空收件箱（current.provider == provider && knownIdsAt != null），
+            // 则视为已建基线，避免首封新消息被吞。
+            val hasProviderBaseline = current.knownIds.any { it.startsWith(providerPrefix) } ||
+                (current.provider == provider && current.knownIdsAt != null)
+            val isFirstSync = (current.knownIds.isEmpty() && current.knownIdsAt == null) || !hasProviderBaseline
             val allIds = items.map { it.id }.filter { it.isNotBlank() }
+            // #1382：按 provider 独立配额（单 provider 上限 500，总计 1000）做单调增并集，
+            // 防止一方满载或切换 provider 时把另一方尾部已知 ID 挤出导致历史重推或丢基线。
+            val mergedKnownIds = mergeKnownIdsByProvider(
+                newIds = allIds,
+                oldIds = current.knownIds,
+                perProviderCap = BusinessRuntimeStore.KNOWN_IDS_PER_PROVIDER_CAP,
+                totalCap = BusinessRuntimeStore.KNOWN_IDS_CAP,
+            )
             val now = nowRfc3339()
 
             if (isFirstSync) {
@@ -212,7 +227,7 @@ object SchoolInboxCheckCore {
                     BusinessFeature.SCHOOL,
                     current.copy(
                         scope = scope,
-                        knownIds = allIds.take(BusinessRuntimeStore.KNOWN_IDS_CAP),
+                        knownIds = mergedKnownIds,
                         knownIdsAt = now,
                         lastSuccessAt = now,
                         lastResult = RuntimeResult.BASELINED,
@@ -243,7 +258,7 @@ object SchoolInboxCheckCore {
                     store.appendEvent(event)
                     eventIds.add(event.id)
                 }
-                // 更新 knownIds（全量最新，上限 500）+ notifiedKeys（有界）
+                // 更新 knownIds（单调增并集，上限 500）+ notifiedKeys（有界）
                 val nextNotified = (current.notifiedKeys + toNotify.map { it.id })
                     .distinct()
                     .takeLast(BusinessRuntimeStore.NOTIFIED_KEYS_CAP)
@@ -251,7 +266,7 @@ object SchoolInboxCheckCore {
                     BusinessFeature.SCHOOL,
                     current.copy(
                         scope = scope,
-                        knownIds = allIds.take(BusinessRuntimeStore.KNOWN_IDS_CAP),
+                        knownIds = mergedKnownIds,
                         knownIdsAt = now,
                         lastSuccessAt = now,
                         lastResult = if (toNotify.isEmpty()) RuntimeResult.UNCHANGED else RuntimeResult.CHANGED,
@@ -271,6 +286,34 @@ object SchoolInboxCheckCore {
                 }
             }
         }
+    }
+
+    /** 按 provider 独立配额做 knownIds 单调增并集，避免一方满载/切换挤出另一方已知 ID（#1382）。 */
+    internal fun mergeKnownIdsByProvider(
+        newIds: List<String>,
+        oldIds: List<String>,
+        perProviderCap: Int = BusinessRuntimeStore.KNOWN_IDS_PER_PROVIDER_CAP,
+        totalCap: Int = BusinessRuntimeStore.KNOWN_IDS_CAP,
+    ): List<String> {
+        val buckets = LinkedHashMap<String, MutableList<String>>()
+        val seen = HashSet<String>()
+        for (id in newIds + oldIds) {
+            if (id.isBlank() || !seen.add(id)) continue
+            val providerKey = id.substringBefore(':', missingDelimiterValue = "")
+            val list = buckets.getOrPut(providerKey) { ArrayList() }
+            if (list.size < perProviderCap) {
+                list.add(id)
+            }
+        }
+        val merged = ArrayList<String>(seen.size.coerceAtMost(totalCap))
+        for (list in buckets.values) {
+            for (id in list) {
+                if (merged.size >= totalCap) break
+                merged.add(id)
+            }
+            if (merged.size >= totalCap) break
+        }
+        return merged
     }
 
     /** 构造单条 school_message 事件（不保存完整正文；title 有长度上限）。 */

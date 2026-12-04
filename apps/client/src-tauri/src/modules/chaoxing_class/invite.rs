@@ -10,22 +10,46 @@ use crate::http_client::HbutClient;
 
 use super::parse::{
     clip_for_log, err_box, extract_from_url, extract_hidden, extract_js_or_attr,
-    extract_text_class, looks_like_html_document, looks_like_login_html, looks_like_login_url,
-    normalize_url, now_ms, DynError,
+    extract_text_class, looks_like_antispider_html, looks_like_antispider_url,
+    looks_like_html_document, looks_like_login_html, looks_like_login_url, normalize_url, now_ms,
+    DynError,
 };
 use super::session::probe_class_accessible;
 
+fn is_invite_antispider_error_message(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    m.contains("antispider")
+        || msg.contains("反爬校验")
+        || msg.contains("反爬人机校验")
+        || msg.contains("人机校验")
+}
+
 fn is_invite_session_error_message(msg: &str) -> bool {
     let m = msg.to_ascii_lowercase();
-    m.contains("非 json")
+    // #1381：反爬风控绝不是会话失效，严禁触发 invalidate_sso_cache + 强制重桥接二次打击风控
+    if is_invite_antispider_error_message(msg) {
+        return false;
+    }
+    let has_session_signal = m.contains("非 json")
         || m.contains("未登录")
+        || m.contains("请先登录")
+        || m.contains("请登录")
         || m.contains("会话未就绪")
         || m.contains("登录页")
+        || m.contains("跳转到学习通登录")
+        || m.contains("无 web 会话")
+        || m.contains("无有效会话")
+        || m.contains("门户 sso 未完成")
+        || m.contains("已入班跳转或会话无效")
         || m.contains("<!doctype")
-        || m.contains("<html")
-        || m.contains("mooc1")
-        || m.contains("getinvitecode")
-        || m.contains("[邀请码")
+        || m.contains("<html");
+    if has_session_signal {
+        return true;
+    }
+    if m.contains("业务 status=false") || msg.contains("邀请码无效") {
+        return false;
+    }
+    false
 }
 
 /// 会话诊断（不输出 cookie 明文，只输出是否有关键字段）
@@ -64,6 +88,23 @@ fn invite_err(path: &str, reason: &str, client: &HbutClient, extra: Option<&str>
         )
     };
     println!("[chaoxing][invite-error] {}", msg);
+    err_box(msg)
+}
+
+/// 超星反爬人机校验专用错误：不归类为会话失效，引导切换网络或稍后再试（#1381）
+fn invite_antispider_err(path: &str, client: &HbutClient, extra: Option<&str>) -> DynError {
+    let diag = invite_session_diag(client);
+    let extra = extra.unwrap_or("").trim();
+    let msg = if extra.is_empty() {
+        format!(
+            "[{path}][邀请码/反爬校验] 超星学习通触发反爬人机校验，当前网络/出口 IP 需验证。请切换网络（如 Wi-Fi/蜂窝流量互换）或稍后再试，无需反复重登融合门户。 | 诊断: {diag}"
+        )
+    } else {
+        format!(
+            "[{path}][邀请码/反爬校验] 超星学习通触发反爬人机校验，当前网络/出口 IP 需验证。请切换网络（如 Wi-Fi/蜂窝流量互换）或稍后再试，无需反复重登融合门户。 | {extra} | 诊断: {diag}"
+        )
+    };
+    println!("[chaoxing][invite-antispider] {}", msg);
     err_box(msg)
 }
 
@@ -143,16 +184,46 @@ pub async fn preview_invite(
                     "邀请码 {} 重试后仍未返回完整课程/班级 ID（course={} clazz={}）",
                     code, p.course_id, p.clazz_id
                 ))),
-                Err(e2) => Err(err_box(format!(
-                    "学习通会话失效且重试仍失败：{}（请重新登录融合门户后重试，不是断网）",
-                    e2
-                ))),
+                Err(e2) => {
+                    let msg2 = e2.to_string();
+                    // #1381：重试后命中超星反爬校验时，直接透传反爬指引，不外包“请重登融合门户”矛盾文案
+                    if is_invite_antispider_error_message(&msg2) {
+                        return Err(e2);
+                    }
+                    Err(err_box(format!(
+                        "学习通会话失效且重试仍失败：{}（请重新登录融合门户后重试，不是断网）",
+                        msg2
+                    )))
+                }
             }
         }
     }
 }
 
-/// 合并 passport2 + i.chaoxing.com 的 Cookie，显式带到邀请码请求
+/// 合并多个来源的 Cookie 串并按名称去重（靠前优先），避免同名重复导致请求头膨胀（#1381）。
+fn dedupe_cookie_header(headers: &[&str]) -> String {
+    let mut seen = std::collections::HashSet::new();
+    let mut pairs = Vec::new();
+    for raw in headers {
+        for part in raw.split(';') {
+            let trimmed = part.trim();
+            let Some((name, value)) = trimmed.split_once('=') else {
+                continue;
+            };
+            let name = name.trim();
+            let value = value.trim();
+            if name.is_empty() || value.is_empty() {
+                continue;
+            }
+            if seen.insert(name.to_ascii_lowercase()) {
+                pairs.push(format!("{name}={value}"));
+            }
+        }
+    }
+    pairs.join("; ")
+}
+
+/// 合并 passport2 + i.chaoxing.com 的 Cookie（已去重，供诊断与补缺）
 fn chaoxing_i_cookie_header(client: &HbutClient) -> String {
     let passport = client
         .cookie_jar
@@ -167,11 +238,7 @@ fn chaoxing_i_cookie_header(client: &HbutClient) -> String {
         .cookies(&Url::parse("https://i.chaoxing.com").unwrap())
         .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
         .unwrap_or_default();
-    [passport, i]
-        .into_iter()
-        .filter(|s| !s.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join("; ")
+    dedupe_cookie_header(&[&i, &passport])
 }
 
 fn chaoxing_mooc_cookie_header(client: &HbutClient) -> String {
@@ -185,11 +252,97 @@ fn chaoxing_mooc_cookie_header(client: &HbutClient) -> String {
         .cookies(&Url::parse("https://mooc1.chaoxing.com").unwrap())
         .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
         .unwrap_or_default();
-    [passport, mooc]
-        .into_iter()
-        .filter(|s| !s.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join("; ")
+    dedupe_cookie_header(&[&mooc, &passport])
+}
+
+/// 允许跨子域同步到 `.chaoxing.com` 的学习通关键会话 Cookie 白名单（排除 `JSESSIONID`/`route` 等子域粘性 Cookie）。
+const CHAOXING_SHARED_COOKIE_ALLOWLIST: &[&str] = &[
+    "UID",
+    "_uid",
+    "fid",
+    "cx_p_token",
+    "p_auth_token",
+    "xxtenc",
+    "_d",
+    "uf",
+    "spaceFid",
+    "spaceRoleId",
+];
+
+/// 将 passport2 上存在且目标域缺失或值已过期的关键会话 Cookie 同步入共享 jar，
+/// 请求本身交由 `reqwest` 的 `cookie_provider(jar)` 自动携带单一去重 Cookie 头（#1381）。
+fn sync_missing_chaoxing_cookies_for_url(client: &HbutClient, target_url: &str) {
+    let Ok(target) = Url::parse(target_url) else {
+        return;
+    };
+    let Ok(passport_url) = Url::parse("https://passport2.chaoxing.com") else {
+        return;
+    };
+    let passport_raw = client
+        .cookie_jar
+        .cookies(&passport_url)
+        .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
+        .unwrap_or_default();
+    if passport_raw.trim().is_empty() {
+        return;
+    }
+    let existing = client
+        .cookie_jar
+        .cookies(&target)
+        .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
+        .unwrap_or_default();
+    let mut existing_map: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    for p in existing.split(';') {
+        if let Some((k, v)) = p.trim().split_once('=') {
+            let key = k.trim().to_ascii_lowercase();
+            if !key.is_empty() {
+                existing_map
+                    .entry(key)
+                    .or_insert_with(|| v.trim().to_string());
+            }
+        }
+    }
+    // passport2 的 Cookie 头中可能同时包含继承自 .chaoxing.com 的旧值和 passport2 新种的 host-only 值；
+    // 按白名单遍历全部项，若存在与目标域当前值不同的新值则优先同步它，避免旧值遮蔽新 token（#1381）。
+    let mut to_sync: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::new();
+    for part in passport_raw.split(';') {
+        let trimmed = part.trim();
+        let Some((name, value)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let value = value.trim();
+        if name.is_empty() || value.is_empty() {
+            continue;
+        }
+        if !CHAOXING_SHARED_COOKIE_ALLOWLIST
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(name))
+        {
+            continue;
+        }
+        let key = name.to_ascii_lowercase();
+        let old_val = existing_map.get(&key).map(String::as_str);
+        match to_sync.get(&key) {
+            None => {
+                to_sync.insert(key, (name.to_string(), value.to_string()));
+            }
+            Some((_, chosen)) if old_val == Some(chosen.as_str()) && old_val != Some(value) => {
+                to_sync.insert(key, (name.to_string(), value.to_string()));
+            }
+            _ => {}
+        }
+    }
+    for (key, (name, value)) in to_sync {
+        if existing_map.get(&key).map(String::as_str) != Some(value.as_str()) {
+            client.cookie_jar.add_cookie_str(
+                &format!("{name}={value}; Domain=.chaoxing.com; Path=/"),
+                &target,
+            );
+        }
+    }
 }
 
 /// Path A：i.chaoxing.com getInviteCode（需要 i 站 Web 会话，FYSSO 后常失败）
@@ -197,10 +350,11 @@ async fn fetch_invite_via_icode_api(
     client: &mut HbutClient,
     code: &str,
 ) -> Result<InvitePreview, DynError> {
-    let cookie = chaoxing_i_cookie_header(client);
-    let mut req = client
+    let target = "https://i.chaoxing.com/base/getInviteCode";
+    sync_missing_chaoxing_cookies_for_url(client, target);
+    let req = client
         .client
-        .post("https://i.chaoxing.com/base/getInviteCode")
+        .post(target)
         .header("Referer", "https://i.chaoxing.com/")
         .header("Origin", "https://i.chaoxing.com")
         .header("X-Requested-With", "XMLHttpRequest")
@@ -210,9 +364,6 @@ async fn fetch_invite_via_icode_api(
             "User-Agent",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
         );
-    if !cookie.is_empty() {
-        req = req.header("Cookie", &cookie);
-    }
     let resp = req
         .body(format!(
             "invitecode={}&_t={}",
@@ -232,6 +383,17 @@ async fn fetch_invite_via_icode_api(
 
     let status = resp.status();
     let final_url = resp.url().to_string();
+    if looks_like_antispider_url(&final_url) {
+        return Err(invite_antispider_err(
+            "邀请码/i站getInviteCode",
+            client,
+            Some(&format!(
+                "http_status={} final_url={}",
+                status,
+                clip_for_log(&final_url, 100)
+            )),
+        ));
+    }
     if looks_like_login_url(&final_url) {
         return Err(invite_err(
             "邀请码/i站getInviteCode",
@@ -253,6 +415,19 @@ async fn fetch_invite_via_icode_api(
             Some(&format!("err={}", e)),
         )
     })?;
+
+    if looks_like_antispider_html(&body) {
+        return Err(invite_antispider_err(
+            "邀请码/i站getInviteCode",
+            client,
+            Some(&format!(
+                "http_status={} final_url={} body_len={}",
+                status,
+                clip_for_log(&final_url, 80),
+                body.len()
+            )),
+        ));
+    }
 
     if looks_like_login_html(&body) || looks_like_html_document(&body) {
         return Err(invite_err(
@@ -333,8 +508,9 @@ async fn fetch_invite_via_mooc_middleview(
     client: &mut HbutClient,
     code: &str,
 ) -> Result<InvitePreview, DynError> {
+    // #1381：无 `enc` 签名参数时不得传 `&checkEnc=1`，否则服务端开启 enc 校验会直接拒掉
     let middle = format!(
-        "https://mooc1.chaoxing.com/addcourse/pcqrcodemiddleview?inviteCode={}&checkEnc=1",
+        "https://mooc1.chaoxing.com/addcourse/pcqrcodemiddleview?inviteCode={}",
         urlencoding::encode(code)
     );
     println!("[chaoxing] 邀请码 mooc1 中间页路径: {}", middle);
@@ -347,12 +523,8 @@ async fn fetch_and_parse_middle_page(
     middle: &str,
     referer: &str,
 ) -> Result<InvitePreview, DynError> {
-    let cookie = if middle.contains("mooc1.chaoxing.com") {
-        chaoxing_mooc_cookie_header(client)
-    } else {
-        chaoxing_i_cookie_header(client)
-    };
-    let mut req = client
+    sync_missing_chaoxing_cookies_for_url(client, middle);
+    let req = client
         .client
         .get(middle)
         .header("Referer", referer)
@@ -364,9 +536,6 @@ async fn fetch_and_parse_middle_page(
             "User-Agent",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
         );
-    if !cookie.is_empty() {
-        req = req.header("Cookie", cookie);
-    }
     let path_tag = if middle.contains("mooc1.chaoxing.com") {
         "邀请码/mooc1中间页"
     } else {
@@ -383,6 +552,17 @@ async fn fetch_and_parse_middle_page(
 
     let http_status = page.status();
     let page_url = page.url().to_string();
+    if looks_like_antispider_url(&page_url) {
+        return Err(invite_antispider_err(
+            path_tag,
+            client,
+            Some(&format!(
+                "http_status={} final_url={}",
+                http_status,
+                clip_for_log(&page_url, 100)
+            )),
+        ));
+    }
     if looks_like_login_url(&page_url) {
         return Err(invite_err(
             path_tag,
@@ -405,6 +585,19 @@ async fn fetch_and_parse_middle_page(
             Some(&format!("err={}", e)),
         )
     })?;
+
+    if looks_like_antispider_html(&html) {
+        return Err(invite_antispider_err(
+            path_tag,
+            client,
+            Some(&format!(
+                "http_status={} final_url={} body_len={}",
+                http_status,
+                clip_for_log(&page_url, 80),
+                html.len()
+            )),
+        ));
+    }
 
     if looks_like_login_html(&html) {
         return Err(invite_err(
@@ -515,14 +708,7 @@ fn parse_invite_middle_html(
     if teacher_name.is_empty() {
         teacher_name = extract_text_class(html, "teacher");
     }
-    let cover = {
-        let re = Regex::new(r#"(?i)<img[^>]+src=["']([^"']+)["']"#).ok();
-        re.and_then(|r| {
-            r.captures(html)
-                .and_then(|c| c.get(1).map(|m| m.as_str().trim().to_string()))
-        })
-        .unwrap_or_default()
-    };
+    let cover = extract_invite_cover_url(html);
 
     Ok(InvitePreview {
         invite_code: code.to_string(),
@@ -535,6 +721,72 @@ fn parse_invite_middle_html(
         addclz_timestamp,
         middle_url: middle.to_string(),
     })
+}
+
+/// 从入班中间页提取有效课程封面图，过滤关闭叉号、按钮图标、占位图等非封面 `<img>`（#1381）。
+fn extract_invite_cover_url(html: &str) -> String {
+    let Ok(re) = Regex::new(r#"(?i)<img[^>]+src\s*=\s*["']([^"']+)["']"#) else {
+        return String::new();
+    };
+    let is_excluded = |raw: &str| -> bool {
+        let lower = raw.to_ascii_lowercase();
+        if lower.is_empty()
+            || lower.starts_with("data:")
+            || !(lower.starts_with("https://") || lower.starts_with("http://"))
+            || lower.ends_with(".svg")
+            || lower.contains(".svg?")
+        {
+            return true;
+        }
+        [
+            "close",
+            "cancel",
+            "delete",
+            "/del_",
+            "_del.",
+            "error",
+            "fail",
+            "warn",
+            "icon",
+            "logo",
+            "btn",
+            "arrow",
+            "loading",
+            "spinner",
+            "qrcode",
+            "qr_",
+            "default_head",
+            "/images/common/",
+        ]
+        .iter()
+        .any(|kw| lower.contains(kw))
+    };
+    let is_preferred_cover = |raw: &str| -> bool {
+        let lower = raw.to_ascii_lowercase();
+        lower.contains("ananas.chaoxing.com")
+            || lower.contains("photo.chaoxing.com")
+            || lower.contains("cover")
+            || lower.contains("course")
+            || lower.contains("star3/")
+    };
+
+    let mut fallback = String::new();
+    for cap in re.captures_iter(html) {
+        let Some(m) = cap.get(1) else {
+            continue;
+        };
+        let src = normalize_url(m.as_str());
+        if is_excluded(&src) {
+            continue;
+        }
+        if is_preferred_cover(&src) {
+            return src;
+        }
+        if fallback.is_empty() {
+            fallback = src;
+        }
+    }
+    fallback
 }
 
 async fn fetch_invite_preview_online(
@@ -562,6 +814,21 @@ async fn fetch_invite_preview_online(
         Ok(p) => Ok(p),
         Err(e_api) => {
             let api_err = e_api.to_string();
+            // #1381：任一路径触发超星反爬校验时，按反爬风控返回，不再误导重登门户或重试 SSO
+            if is_invite_antispider_error_message(&mooc_err)
+                || is_invite_antispider_error_message(&api_err)
+            {
+                return Err(invite_antispider_err(
+                    "邀请码/双路径失败",
+                    client,
+                    Some(&format!(
+                        "invite_code_len={} mooc_path_err={} | icode_path_err={}",
+                        code.len(),
+                        clip_for_log(&mooc_err, 220),
+                        clip_for_log(&api_err, 220)
+                    )),
+                ));
+            }
             // 双路径失败：合并两条路径的详细错误，便于用户反馈 / 调试面板
             Err(invite_err(
                 "邀请码/双路径失败",
@@ -674,4 +941,104 @@ async fn submit_participate(
         "preview": preview,
         "raw": payload,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn antispider_error_is_not_classified_as_session_error() {
+        let err = "[邀请码/双路径失败][邀请码/反爬校验] 超星学习通触发反爬人机校验 | final_url=http://i.chaoxing.com/antispiderShowVerify.ac?ip=1.2.3.4";
+        assert!(is_invite_antispider_error_message(err));
+        assert!(
+            !is_invite_session_error_message(err),
+            "反爬校验不得误判为会话失效，避免触发强制重登重试"
+        );
+    }
+
+    #[test]
+    fn business_invalid_code_is_not_classified_as_session_error() {
+        let err = "[邀请码/i站getInviteCode] 业务 status=false | msg=邀请码无效或已过期";
+        assert!(!is_invite_session_error_message(err));
+        // 但若业务失败文案明确提示未登录，或双路径中另一条明确跳登录页，仍允许触发会话重试
+        assert!(is_invite_session_error_message(
+            "[邀请码/i站getInviteCode] 业务 status=false | msg=请先登录"
+        ));
+        assert!(is_invite_session_error_message(
+            "[邀请码/双路径失败] mooc_path_err=入班中间页跳转到学习通登录 | icode_path_err=业务 status=false"
+        ));
+    }
+
+    #[test]
+    fn sync_missing_chaoxing_cookies_filters_allowlist_and_refreshes_value() {
+        let client = HbutClient::new();
+        let passport_url = Url::parse("https://passport2.chaoxing.com").unwrap();
+        let mooc_url = Url::parse("https://mooc1.chaoxing.com").unwrap();
+        client
+            .cookie_jar
+            .add_cookie_str("uf=old_token; Domain=.chaoxing.com; Path=/", &mooc_url);
+        client
+            .cookie_jar
+            .add_cookie_str("uf=new_token; Path=/", &passport_url);
+        client
+            .cookie_jar
+            .add_cookie_str("JSESSIONID=passport_only; Path=/", &passport_url);
+
+        sync_missing_chaoxing_cookies_for_url(&client, "https://mooc1.chaoxing.com/addcourse");
+        let mooc_header = client
+            .cookie_jar
+            .cookies(&mooc_url)
+            .and_then(|v| v.to_str().ok().map(|s| s.to_string()))
+            .unwrap_or_default();
+        assert!(
+            mooc_header.contains("uf=new_token"),
+            "过期 token 应被新值覆盖: {mooc_header}"
+        );
+        assert!(
+            !mooc_header.contains("JSESSIONID=passport_only"),
+            "子域专有 JSESSIONID 不得扩散到 .chaoxing.com: {mooc_header}"
+        );
+    }
+
+    #[test]
+    fn real_session_error_triggers_retry() {
+        assert!(is_invite_session_error_message(
+            "[邀请码/i站getInviteCode] 接口返回 HTML 而非 JSON（常见：门户 FYSSO 后 i.chaoxing.com 无 Web 会话）"
+        ));
+        assert!(is_invite_session_error_message(
+            "[邀请码/mooc1中间页] 入班中间页跳转到学习通登录（门户 SSO 未完成到学习通域）"
+        ));
+    }
+
+    #[test]
+    fn dedupe_cookie_header_removes_duplicates_and_prefers_first() {
+        let merged = dedupe_cookie_header(&[
+            "UID=100; uf=mooc_val; cx_p_token=tok1",
+            "UID=100; uf=passport_val; fid=2345; cx_p_token=tok2",
+        ]);
+        assert_eq!(merged, "UID=100; uf=mooc_val; cx_p_token=tok1; fid=2345");
+    }
+
+    #[test]
+    fn extract_invite_cover_url_skips_close_icons_and_picks_course_cover() {
+        let html = r#"
+            <img src="https://mooc1.chaoxing.com/images/close_btn.png" />
+            <img src="/static/icon_error.svg" />
+            <img src="//p.ananas.chaoxing.com/star3/240_130c/abc123.jpg" />
+        "#;
+        assert_eq!(
+            extract_invite_cover_url(html),
+            "https://p.ananas.chaoxing.com/star3/240_130c/abc123.jpg"
+        );
+    }
+
+    #[test]
+    fn extract_invite_cover_url_returns_empty_when_only_icons_present() {
+        let html = r#"
+            <img src="https://mooc1.chaoxing.com/images/close.png" />
+            <img src="https://mooc1.chaoxing.com/images/common/error_x.png" />
+        "#;
+        assert_eq!(extract_invite_cover_url(html), "");
+    }
 }

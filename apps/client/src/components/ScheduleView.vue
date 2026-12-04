@@ -21,6 +21,10 @@ import { CLOUD_SYNC_UPDATED_EVENT } from '../utils/cloud_sync.js'
 import { pushDebugLog } from '../utils/debug_logger'
 import { formatRelativeTime } from '../utils/time.js'
 
+import { useAuthStore } from '../stores/auth'
+import { isTeacherRole } from '../config/role_capabilities.js'
+import TeacherClassScheduleView from '../features/teacher/views/TeacherClassScheduleView.vue'
+import TeacherRoomScheduleView from '../features/teacher/views/TeacherRoomScheduleView.vue'
 import { useConfirmDialog } from '../features/schedule/composables/useConfirmDialog'
 import { useScheduleMenu } from '../features/schedule/composables/useScheduleMenu'
 import { useScheduleSemester } from '../features/schedule/composables/useScheduleSemester'
@@ -69,7 +73,7 @@ const props = defineProps({
   widgetPeriod: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['back', 'logout', 'widget-deeplink-consumed', 'open-exams'])
+const emit = defineEmits(['back', 'logout', 'widget-deeplink-consumed', 'open-exams', 'open-grade-distribution'])
 
 // ============ 组合式状态（按依赖顺序实例化） ============
 const confirmDialog = useConfirmDialog()
@@ -153,6 +157,23 @@ const eventDetail = useScheduleEventDetail({
 })
 // 考试详情（只读 surface）：点考试卡或列顶/列底 indicator 时打开
 const showExamDetail = ref(false)
+
+// goal-22：课表 Tab 的教师三档（学生身份恒为 'mine' 且不显示 Tab）
+const authStore = useAuthStore()
+const isTeacherUser = computed(() => isTeacherRole(authStore.role))
+const teacherScheduleScope = ref('mine')
+const teacherScopeOptions = computed(() =>
+  isTeacherUser.value
+    ? [
+        { id: 'mine', labelKey: 'teacher.schedule.scope.mine' },
+        { id: 'class', labelKey: 'teacher.schedule.scope.class' },
+        { id: 'room', labelKey: 'teacher.schedule.scope.room' }
+      ]
+    : []
+)
+const onTeacherScopeChange = (id: string) => {
+  teacherScheduleScope.value = id
+}
 const selectedExam = ref<any>(null)
 
 const handleOpenExamDetail = (raw: any) => {
@@ -230,6 +251,7 @@ const {
   semester,
   semesterDraft,
   currentWeek,
+  weekOfToday,
   selectedWeek,
   totalWeeks,
 
@@ -273,6 +295,11 @@ const {
 } = data
 // 详情
 const { showDetail, selectedCourse, detailActionError } = detail
+// #1321：课程详情教师快捷跳转给分记录 —— 先关闭详情弹窗，再把 payload 转发给父层
+const handleOpenGradeDistribution = (payload: { teacher: string }) => {
+  showDetail.value = false
+  emit('open-grade-distribution', payload)
+}
 // 编辑
 const {
   courseDialogSemester,
@@ -724,6 +751,7 @@ onBeforeUnmount(() => {
   >
     <!-- 头部导航 -->
     <ScheduleTopbar
+        v-if="teacherScheduleScope === 'mine'"
       :semester="semester"
       :selected-week="selectedWeek"
       :total-weeks="totalWeeks"
@@ -731,8 +759,36 @@ onBeforeUnmount(() => {
       @toggle-menu="handleToggleMenu"
     />
 
+    <!-- goal-22：教师三档（我的课表 / 班级课表 / 教室课表）——学生身份不渲染 -->
+    <div v-if="teacherScopeOptions.length > 1" class="teacher-scope-tabs">
+      <button
+        v-for="opt in teacherScopeOptions"
+        :key="opt.id"
+        type="button"
+        class="teacher-scope-tab"
+        :class="{ 'teacher-scope-tab--active': teacherScheduleScope === opt.id }"
+        :aria-pressed="teacherScheduleScope === opt.id"
+        @click="onTeacherScopeChange(opt.id)"
+      >
+        {{ t(opt.labelKey) }}
+      </button>
+    </div>
+
+    <!-- 班级 / 教室档：复用独立页（embedded 模式，不渲染页头） -->
+    <TeacherClassScheduleView
+      v-if="teacherScheduleScope === 'class'"
+      embedded
+      @back="teacherScheduleScope = 'mine'"
+    />
+    <TeacherRoomScheduleView
+      v-else-if="teacherScheduleScope === 'room'"
+      embedded
+      @back="teacherScheduleScope = 'mine'"
+    />
+
     <!-- 抽屉：学期/样式/课程管理/同步/导出 -->
     <ScheduleDrawer
+        v-if="teacherScheduleScope === 'mine'"
       :show-menu="showMenu"
       :semester-options="semesterOptions"
       :semester-draft="semesterDraft"
@@ -787,6 +843,7 @@ onBeforeUnmount(() => {
       :vacation-notice="vacationNotice"
       :error-msg="errorMsg"
       :current-week="currentWeek"
+      :has-current-week="weekOfToday > 0"
       :selected-week="selectedWeek"
       :term-start-notice="termStart.termStartNotice.value"
       @jump-current="jumpToCurrentWeek"
@@ -794,6 +851,7 @@ onBeforeUnmount(() => {
 
     <!-- 课表主体 -->
     <ScheduleGrid
+        v-if="teacherScheduleScope === 'mine'"
       :week-dates="weekDates"
       :current-month="currentMonth"
       :selected-week="selectedWeek"
@@ -825,6 +883,7 @@ onBeforeUnmount(() => {
       @delete-custom-course="editor.deleteCustomCourse"
       @remove-official-course="editor.removeOfficialCourse"
       @copy-detail="detail.copySelectedCourseDetail"
+      @open-grade-distribution="handleOpenGradeDistribution"
     />
 
     <!-- 添加/修改课程弹窗 -->
@@ -987,6 +1046,22 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   padding-top: 0;
   position: relative;
+  /* 滑动翻周时禁止浏览器把日期文字当作文本选中（否则会画出默认蓝色选区）；
+     子组件里的课程表单输入框由下方 :deep() 规则单独恢复可选中 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 恢复输入类元素的可选中：课程表单的 input/textarea 位于子组件（ScheduleAddArrangementDialog 等）内，
+   带子组件的 scoped 属性，普通后代选择器跨不到，必须用 :deep()。
+   Chrome 中祖先 user-select: none 不影响 input 内部文字选中，但 Safari/WKWebView 历史上会继承，
+   此规则为 iOS 兜底。 */
+.schedule-view :deep(input),
+.schedule-view :deep(textarea),
+.schedule-view :deep([contenteditable='true']) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* 语义化占位（原 semester-badge 无对应 DOM，保留选择器兼容外部样式覆盖） */
@@ -1057,5 +1132,38 @@ onBeforeUnmount(() => {
     --topbar-height: 42px;
     --date-header-height: 44px;
   }
+}
+
+/* goal-22：课表 Tab 的教师三档 */
+.teacher-scope-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 4px;
+  overflow-x: auto;
+}
+.teacher-scope-tab {
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(71, 85, 105);
+  background: rgba(226, 232, 240, 0.6);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.teacher-scope-tab--active {
+  color: #ffffff;
+  background: rgb(37, 99, 235);
+}
+html:is(.dark, [data-theme='graphite_night']) .teacher-scope-tab {
+  color: rgb(148, 163, 184);
+  background: rgba(51, 65, 85, 0.6);
+}
+html:is(.dark, [data-theme='graphite_night']) .teacher-scope-tab--active {
+  color: #ffffff;
+  background: rgb(37, 99, 235);
+}
+.tch-embedded {
+  padding-bottom: 8px;
 }
 </style>
