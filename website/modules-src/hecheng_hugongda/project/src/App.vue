@@ -332,6 +332,7 @@ const REFERENCE_STAGE_WIDTH = 360
 const REFERENCE_STAGE_HEIGHT = 600
 const LOGICAL_STAGE_WIDTH = 320
 const LOGICAL_STAGE_HEIGHT = Math.round((LOGICAL_STAGE_WIDTH / REFERENCE_STAGE_WIDTH) * REFERENCE_STAGE_HEIGHT)
+const MIN_EMBEDDED_STAGE_SCALE = 0.55
 const MODULE_HOST_BRIDGE_TYPE = 'mini-hbut:module-size'
 
 const writeGameStorage = (key, value) => {
@@ -672,16 +673,24 @@ export default {
     },
 
     initDimensions() {
-      const fallbackWidth = Math.max(280, window.innerWidth - 20)
-      const areaWidth = this.$refs.gameArea?.clientWidth || fallbackWidth
-      const nextViewportWidth = Math.max(280, Math.min(areaWidth, LOGICAL_STAGE_WIDTH))
-      const nextScale = nextViewportWidth / LOGICAL_STAGE_WIDTH
+      const gameArea = this.$refs.gameArea
+      const areaWidth = gameArea?.clientWidth || Math.max(1, window.innerWidth - 20)
+      let nextScale = Math.min(1, areaWidth / LOGICAL_STAGE_WIDTH)
+
+      if (this.embeddedHostRuntime && gameArea) {
+        const container = this.$el.getBoundingClientRect()
+        const area = gameArea.getBoundingClientRect()
+        const chromeHeight = (area.top - container.top) + (container.bottom - area.bottom)
+        const availableHeight = window.innerHeight - chromeHeight
+        // 保留物理尺寸。极矮窗口允许滚动，避免棋盘和触控目标缩得太小。
+        nextScale = Math.min(nextScale, Math.max(MIN_EMBEDDED_STAGE_SCALE, availableHeight / LOGICAL_STAGE_HEIGHT))
+      }
 
       this.canvasWidth = LOGICAL_STAGE_WIDTH
       this.canvasHeight = LOGICAL_STAGE_HEIGHT
-      this.stageScale = Number.isFinite(nextScale) && nextScale > 0 ? nextScale : 1
-      this.stageViewportWidth = Math.round(this.canvasWidth * this.stageScale)
-      this.stageViewportHeight = Math.round(this.canvasHeight * this.stageScale)
+      this.stageScale = nextScale
+      this.stageViewportWidth = Math.ceil(this.canvasWidth * this.stageScale)
+      this.stageViewportHeight = Math.ceil(this.canvasHeight * this.stageScale)
       const radius = this.schools[this.nextBallLevel]?.radius || 0
       this.dropX = Math.max(radius, Math.min(this.canvasWidth - radius, this.dropX || this.canvasWidth / 2))
       this.deathLineY = 120
