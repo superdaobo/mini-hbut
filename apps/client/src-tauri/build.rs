@@ -8,6 +8,7 @@ fn main() {
     let app_commands: &[&str] = &[
         "add_custom_schedule_course",
         "add_schedule_event",
+        "app_center_fetch_catalog",
         "auto_relogin_from_stored",
         "backup_database_now",
         "bridge_session_token",

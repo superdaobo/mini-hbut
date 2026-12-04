@@ -11,7 +11,8 @@ import {
   closeSchoolLogin,
   confirmSchoolLogin,
   denySchoolLogin,
-  schoolLoginState as s
+  schoolLoginState as s,
+  setRememberAppChecked
 } from './schoolLoginStore'
 
 const visible = computed(() => s.phase !== 'idle')
@@ -23,6 +24,15 @@ const verifyText = computed(() =>
       : ''
 )
 const fieldLabels = computed(() => s.sharedFields.map((field) => SHARED_FIELD_LABELS[field] || field))
+
+const handleRememberChange = (event: Event): void => {
+  const input = event.target as HTMLInputElement | null
+  setRememberAppChecked(Boolean(input?.checked))
+}
+
+const handleConfirmClick = (): void => {
+  void confirmSchoolLogin()
+}
 </script>
 
 <template>
@@ -46,19 +56,32 @@ const fieldLabels = computed(() => s.sharedFields.map((field) => SHARED_FIELD_LA
           </ul>
           <p class="school-login-warn">只在你自己刚发起登录时才确认；别人发给你的二维码不要确认。</p>
           <p v-if="s.expiresIn > 0" class="school-login-muted">请求将在 {{ Math.ceil(s.expiresIn / 60) }} 分钟内过期</p>
+          <label v-if="s.canRememberApp" class="school-login-remember">
+            <input
+              type="checkbox"
+              :checked="s.rememberAppChecked"
+              @change="handleRememberChange"
+            />
+            <span>记住此应用，下次从应用中心打开时自动同意（可随时在应用中心撤销）</span>
+          </label>
           <div class="school-login-actions">
             <button type="button" class="school-login-btn secondary" @click="denySchoolLogin">拒绝</button>
-            <button type="button" class="school-login-btn primary" @click="confirmSchoolLogin">确认登录</button>
+            <button type="button" class="school-login-btn primary" @click="handleConfirmClick">确认登录</button>
           </div>
         </section>
 
         <section v-else-if="s.phase === 'approving'" class="school-login-body">
-          <p class="school-login-muted">正在核验学号并用设备签名确认…</p>
+          <p v-if="s.autoApproved" class="school-login-muted">
+            已记住「{{ s.clientName }}」，正在自动核验并授权登录…
+          </p>
+          <p v-else class="school-login-muted">正在核验学号并用设备签名确认…</p>
           <p class="school-login-muted">首次在这台设备上使用时需要向学校核验，可能要等几秒。</p>
         </section>
 
         <section v-else-if="s.phase === 'done'" class="school-login-body">
-          <p class="school-login-ok">已确认登录</p>
+          <p class="school-login-ok">
+            {{ s.autoApproved ? `已为 ${s.clientName} 自动授权` : '已确认登录' }}
+          </p>
           <p v-if="s.studentMasked">学号 {{ s.studentMasked }}</p>
           <p v-if="verifyText" class="school-login-muted">{{ verifyText }}</p>
           <p class="school-login-muted">回到发起登录的网页即可看到结果。</p>
@@ -146,6 +169,25 @@ const fieldLabels = computed(() => s.sharedFields.map((field) => SHARED_FIELD_LA
 .school-login-fields {
   margin: 4px 0 8px;
   padding-left: 20px;
+}
+
+.school-login-remember {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--ui-primary, #2563eb) 8%, var(--card-bg, var(--ui-surface, #fff)) 92%);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary, var(--ui-text, #1d2430));
+  cursor: pointer;
+}
+
+.school-login-remember input {
+  margin-top: 3px;
+  flex: 0 0 auto;
 }
 
 .school-login-actions {

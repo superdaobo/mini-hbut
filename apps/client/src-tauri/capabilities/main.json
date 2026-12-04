@@ -28,6 +28,7 @@
     "window-state:default",
     "allow-add-custom-schedule-course",
     "allow-add-schedule-event",
+    "allow-app-center-fetch-catalog",
     "allow-auto-relogin-from-stored",
     "allow-backup-database-now",
     "allow-bridge-session-token",

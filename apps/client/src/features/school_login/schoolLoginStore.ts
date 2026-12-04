@@ -14,8 +14,18 @@ import { reactive, readonly } from 'vue'
 
 import { invokeNative, isTauriRuntime } from '../../platform/native'
 import { parseMiniHbutDeepLink } from '../../platform/deep_link'
+import { isAppLoginRemembered, rememberAppLogin } from '../appCenter/rememberedApps'
 
 export type SchoolLoginPhase = 'idle' | 'loading' | 'confirm' | 'approving' | 'done' | 'denied' | 'error'
+
+/** 登录触发来源：只有 app-center 来源允许「记住此应用」及自动授权；external 永远必须手动确认 */
+export type SchoolLoginSource = 'external' | 'app-center'
+
+export interface OpenSchoolLoginOptions {
+  source?: SchoolLoginSource
+  appId?: string
+  studentId?: string
+}
 
 export interface SchoolLoginRequestRef {
   requestId: string
@@ -60,6 +70,12 @@ export interface SchoolLoginState {
   verifyStatus: string
   studentMasked: string
   errorText: string
+  /** 仅来自应用中心且具备有效 appId/studentId 时展示「记住此应用」选项 */
+  canRememberApp: boolean
+  /** 确认弹窗中「记住此应用」勾选态 */
+  rememberAppChecked: boolean
+  /** 本次授权是否命中已记住应用并自动触发批准 */
+  autoApproved: boolean
 }
 
 /** 契约 §10 共享字段的中文名（确认弹窗逐项列出） */
@@ -125,11 +141,21 @@ const state = reactive<SchoolLoginState>({
   expiresIn: 0,
   verifyStatus: '',
   studentMasked: '',
-  errorText: ''
+  errorText: '',
+  canRememberApp: false,
+  rememberAppChecked: false,
+  autoApproved: false
 })
+
+interface SchoolLoginContext {
+  source: SchoolLoginSource
+  appId: string
+  studentId: string
+}
 
 /** 只在模块闭包里保存，不进响应式状态（避免被 devtools / 序列化带出） */
 let current: SchoolLoginRequestRef | null = null
+let currentContext: SchoolLoginContext | null = null
 
 export const schoolLoginState = readonly(state)
 
@@ -141,6 +167,9 @@ const resetState = (): void => {
   state.verifyStatus = ''
   state.studentMasked = ''
   state.errorText = ''
+  state.canRememberApp = false
+  state.rememberAppChecked = false
+  state.autoApproved = false
 }
 
 const fail = (text: string): void => {
@@ -148,17 +177,40 @@ const fail = (text: string): void => {
   state.errorText = text
 }
 
-/** 收到登录请求（深链 / 扫码 / 粘贴）：读取请求信息并弹出确认。正在批准时忽略新请求。 */
-export const openSchoolLogin = async (request: SchoolLoginRequestRef): Promise<void> => {
+/** 更新确认框里的「记住此应用」勾选态（仅应用中心来源可用） */
+export const setRememberAppChecked = (checked: boolean): void => {
+  if (!state.canRememberApp) return
+  state.rememberAppChecked = Boolean(checked)
+}
+
+/**
+ * 收到登录请求（深链 / 扫码 / 粘贴 / 应用中心独立窗口）：读取请求信息并弹出确认。
+ * 正在批准时忽略新请求。
+ *
+ * 安全红线：
+ * - 外部来源（source !== 'app-center'）永远停留在 confirm 态等待用户手动确认，绝不自动同意（防钓鱼）；
+ * - 仅当 source === 'app-center' 且该 (studentId, appId) 已被明确记住时，才在读完 detail 后自动确认。
+ */
+export const openSchoolLogin = async (
+  request: SchoolLoginRequestRef,
+  options?: OpenSchoolLoginOptions
+): Promise<void> => {
   if (state.phase === 'approving') return
   resetState()
+  const source: SchoolLoginSource = options?.source === 'app-center' ? 'app-center' : 'external'
+  const appId = String(options?.appId || '').trim()
+  const studentId = String(options?.studentId || '').trim()
   current = { requestId: request.requestId, code: request.code }
+  currentContext = { source, appId, studentId }
   state.phase = 'loading'
   if (!isTauriRuntime()) {
+    current = null
+    currentContext = null
     fail(REASON_TEXT.not_in_app)
     return
   }
   const opened = current
+  const openedContext = currentContext
   let detail: SchoolLoginDetailPayload | null = null
   try {
     detail = await invokeNative<SchoolLoginDetailPayload>('identity_school_login_detail', {
@@ -170,6 +222,8 @@ export const openSchoolLogin = async (request: SchoolLoginRequestRef): Promise<v
   }
   if (current !== opened) return // 期间被关闭或换成了别的请求
   if (!detail || !detail.ok) {
+    current = null
+    currentContext = null
     fail(schoolLoginReasonText(detail?.reason || 'network_error'))
     return
   }
@@ -177,12 +231,32 @@ export const openSchoolLogin = async (request: SchoolLoginRequestRef): Promise<v
   state.sharedFields = (detail.shared_fields || []).filter((field) => field in SHARED_FIELD_LABELS)
   state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
   state.phase = 'confirm'
+
+  // 仅应用中心来源且具备明确学号与应用 ID 时启用「记住此应用」逻辑
+  const eligibleForRemember =
+    openedContext.source === 'app-center' &&
+    openedContext.appId !== '' &&
+    openedContext.studentId !== ''
+
+  if (eligibleForRemember && isAppLoginRemembered(openedContext.studentId, openedContext.appId)) {
+    state.autoApproved = true
+    state.canRememberApp = false
+    state.rememberAppChecked = false
+    await confirmSchoolLogin()
+    return
+  }
+
+  state.canRememberApp = eligibleForRemember
+  state.rememberAppChecked = false
+  state.autoApproved = false
 }
 
-/** 用户点「确认登录」：Rust 侧先学号核验再签名批准 */
-export const confirmSchoolLogin = async (): Promise<void> => {
+/** 用户点「确认登录」（或已记住的应用中心应用自动触发）：Rust 侧先学号核验再签名批准 */
+export const confirmSchoolLogin = async (options?: { remember?: boolean }): Promise<void> => {
   if (state.phase !== 'confirm' || !current) return
   const approving = current
+  const ctx = currentContext
+  const shouldRemember = Boolean(options?.remember ?? state.rememberAppChecked)
   state.phase = 'approving'
   let result: SchoolLoginApprovalPayload | null = null
   try {
@@ -195,9 +269,19 @@ export const confirmSchoolLogin = async (): Promise<void> => {
   }
   if (current !== approving) return
   current = null // 批准请求已发出：code 不再需要
+  currentContext = null
   if (!result || !result.ok) {
     fail(schoolLoginReasonText(result?.reason || 'network_error', result?.verify?.reason))
     return
+  }
+  // 只有批准成功后且确属应用中心来源，才写入「记住此应用」偏好
+  if (
+    shouldRemember &&
+    ctx?.source === 'app-center' &&
+    ctx.appId !== '' &&
+    ctx.studentId !== ''
+  ) {
+    rememberAppLogin(ctx.studentId, ctx.appId, state.clientName)
   }
   state.verifyStatus = result.verify?.status || ''
   state.studentMasked = result.student_id_masked || ''
@@ -209,6 +293,7 @@ export const denySchoolLogin = async (): Promise<void> => {
   if (state.phase !== 'confirm' || !current) return
   const denying = current
   current = null
+  currentContext = null
   state.phase = 'denied'
   try {
     await invokeNative('identity_school_login_deny', { requestId: denying.requestId, code: denying.code })
@@ -221,6 +306,7 @@ export const denySchoolLogin = async (): Promise<void> => {
 export const closeSchoolLogin = (): void => {
   if (state.phase === 'approving') return
   current = null
+  currentContext = null
   resetState()
 }
 

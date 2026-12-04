@@ -19,6 +19,8 @@ export const ME_SUB_VIEWS = [
   'more',
   'more_module_host',
   'more_chaoxing_checkin',
+  // #1253：应用中心独立页（从更多中心进入）
+  'app_center',
   // Teacher Portal V2（#1019）：教师个人资料 / 工作流是「我的」子页
   'teacherprofile',
   'teacherworkflow',
@@ -55,6 +57,8 @@ export const HIERARCHICAL_PARENT_VIEW_MAP: Readonly<Record<string, string>> = Ob
   more: 'me',
   more_module_host: 'more',
   more_chaoxing_checkin: 'more',
+  // #1253：应用中心返回回到「更多」页
+  app_center: 'more',
   // Teacher Portal V2（#1019）：教师视图返回层级
   teacherprofile: 'me',
   teacherworkflow: 'me',

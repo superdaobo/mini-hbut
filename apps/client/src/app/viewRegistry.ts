@@ -111,6 +111,8 @@ const loadQuickLinksView: Loader = () => import('../components/QuickLinksView.vu
 const loadCampusNetworkView: Loader = () => import('../components/CampusNetworkView.vue')
 const loadMoreView: Loader = () => import('../components/MoreView.vue')
 const loadMoreModuleHostView: Loader = () => import('../components/MoreModuleHostView.vue')
+// #1253：应用中心独立页面（审核上架应用 + 独立窗口 + Casdoor 授权）
+const loadAppCenterView: Loader = () => import('../features/appCenter/AppCenterView.vue')
 // #905：湖工游乐场（Game Center）
 const loadGameCenterView: Loader = () => import('../components/GameCenterView.vue')
 const loadMoreChaoxingCheckinView: Loader = () => import('../components/MoreChaoxingCheckinView.vue')
@@ -187,6 +189,7 @@ export const VIEW_COMPONENTS: Record<string, Component> = {
   campus_network: createAsyncPage(loadCampusNetworkView),
   more: createAsyncPage(loadMoreView),
   more_module_host: createAsyncPage(loadMoreModuleHostView),
+  app_center: createAsyncPage(loadAppCenterView),
   game_center: createAsyncPage(loadGameCenterView),
   more_chaoxing_checkin: createAsyncPage(loadMoreChaoxingCheckinView),
   transactions: createAsyncPage(loadTransactionHistoryView),
@@ -245,6 +248,7 @@ export const VIEW_PREFETCHERS: Record<string, Loader> = {
   campus_network: loadCampusNetworkView,
   more: loadMoreView,
   more_module_host: loadMoreModuleHostView,
+  app_center: loadAppCenterView,
   game_center: loadGameCenterView,
   more_chaoxing_checkin: loadMoreChaoxingCheckinView,
   grades: loadGradeView,
