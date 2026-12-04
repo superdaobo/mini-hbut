@@ -14,6 +14,7 @@
 //!    `features/teacher/utils/normalizeTeacherData.ts` 统一清洗（单一清洗入口）。
 
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 
 use serde_json::{json, Value};
 
@@ -263,15 +264,44 @@ fn teacher_fetch_serial_enabled() -> bool {
     parse_serial_fetch_flag(std::env::var(SERIAL_FETCH_ENV).ok().as_deref())
 }
 
+/// 并发拉取教学任务与教学班并按确定性优先级解包结果（#1067 / #1073）。
+///
+/// ## 架构决策：为何使用 `tokio::join!` 而非 `tokio::try_join!`
+///
+/// - **确定性错误优先级**：要求与原串行实现保持 100% 一致的错误顺序——
+///   **教学任务（`tasks`）优先于教学班（`classes`）**。若改用 `tokio::try_join!`，
+///   两个请求同时失败时会竞态返回先完成那一方的错误，导致错误消息不确定漂移；
+/// - **代价与只读安全权衡**：使用 `tokio::join!` 的代价是首个请求失败时，
+///   第二个只读 GET 已并发发出且会等待完成（不提前取消）；鉴于两条路径均受
+///   [`readonly`] 白名单约束为无副作用只读 GET，该行为是经过决策的只读安全权衡。
+pub(crate) async fn join_teaching_fetches<FT, FC>(
+    tasks_future: FT,
+    classes_future: FC,
+) -> Result<(Value, Value), String>
+where
+    FT: Future<Output = Result<Value, String>>,
+    FC: Future<Output = Result<Value, String>>,
+{
+    let (tasks_result, classes_result) = tokio::join!(tasks_future, classes_future);
+    // 确定性错误优先级：严格先解包 tasks，再解包 classes（不可对调）。
+    let tasks_payload = tasks_result?;
+    let classes_payload = classes_result?;
+    Ok((tasks_payload, classes_payload))
+}
+
 /// 拉取教学任务与我的教学班，返回 E0 冻结载荷 `{ tasks, classes }`。
 ///
 /// 会话由调用方通过 [`fetch_teaching_with`] 传入的共享 `&HbutClient` 提供；
 /// 会话失效时接口会重定向登录页，被归一为「会话已过期」错误而非假数据。
 ///
-/// #1067：两个只读 GET 互相独立，默认**并发**执行（`tokio::join!`）。
-/// 用 `join!` 而非 `try_join!` 是为了**严格保持原有错误优先级**：
-/// 先 `tasks?` 再 `classes?`，与原串行实现完全一致（tasks 失败时错误消息不变）。
-/// 设置 `HBU_TEACHER_SERIAL_FETCH=1` 可回退为串行。
+/// ## 并发语义与架构决策（#1067 / #1073）
+///
+/// 两个只读 GET 互相独立，默认通过 [`join_teaching_fetches`] 并发执行（`tokio::join!`）：
+/// - 为保持确定性错误优先级（**`tasks` 优先于 `classes`**，与原串行实现完全一致），
+///   选用 `tokio::join!` 而非 `tokio::try_join!`；
+/// - 代价是首个失败时第二个只读 GET 已并发发出并等待完成；两个接口均受 [`readonly`]
+///   白名单约束为无副作用只读 GET，该行为是经过决策的只读安全权衡；
+/// - 设置 `HBU_TEACHER_SERIAL_FETCH=1` 可回退为串行（应对学校反爬/限频）。
 pub(crate) async fn fetch_teaching_with(
     client: &HbutClient,
     semester: Option<String>,
@@ -290,43 +320,27 @@ pub(crate) async fn fetch_teaching_with(
 
     let referer = format!("{}/admin/", client.jwxt_base_url());
 
-    // 并发或串行取得两个独立只读响应；错误优先级与原实现一致（tasks 优先）。
-    let (tasks_result, classes_result) = if teacher_fetch_serial_enabled() {
-        (
-            fetch_grid(
-                client,
-                readonly::PATH_TEACHING_TASKS,
-                semester.as_deref(),
-                &referer,
-            )
-            .await,
-            fetch_grid(
-                client,
-                readonly::PATH_TEACHING_CLASSES,
-                semester.as_deref(),
-                &referer,
-            )
-            .await,
-        )
-    } else {
-        tokio::join!(
-            fetch_grid(
-                client,
-                readonly::PATH_TEACHING_TASKS,
-                semester.as_deref(),
-                &referer,
-            ),
-            fetch_grid(
-                client,
-                readonly::PATH_TEACHING_CLASSES,
-                semester.as_deref(),
-                &referer,
-            ),
-        )
-    };
+    let tasks_future = fetch_grid(
+        client,
+        readonly::PATH_TEACHING_TASKS,
+        semester.as_deref(),
+        &referer,
+    );
+    let classes_future = fetch_grid(
+        client,
+        readonly::PATH_TEACHING_CLASSES,
+        semester.as_deref(),
+        &referer,
+    );
 
-    let tasks_payload = tasks_result?;
-    let classes_payload = classes_result?;
+    // 并发分支直接调用生产组合函数 `join_teaching_fetches`；串行回退分支保持同样错误优先级（tasks 优先）。
+    let (tasks_payload, classes_payload) = if teacher_fetch_serial_enabled() {
+        let tasks_payload = tasks_future.await?;
+        let classes_payload = classes_future.await?;
+        (tasks_payload, classes_payload)
+    } else {
+        join_teaching_fetches(tasks_future, classes_future).await?
+    };
 
     let tasks = parse_teaching_tasks(&tasks_payload);
     let classes = parse_teaching_classes(&classes_payload);
@@ -528,33 +542,84 @@ mod tests {
         assert!(parse_serial_fetch_flag(Some("Yes")));
     }
 
-    /// #1067：并发改造后错误优先级必须与原串行实现一致（先 tasks 后 classes）。
+    /// #1067 / #1073：并发改造后错误优先级必须与原串行实现一致（先 tasks 后 classes）。
+    ///
+    /// 即使 `classes` 先返回失败、`tasks` 延迟后才返回失败，生产组合函数
+    /// [`join_teaching_fetches`] 仍必须稳定返回 `tasks` 的错误；若有人对调
+    /// 生产函数里两个 `?` 顺序，或误将 `tokio::join!` 改为 `tokio::try_join!`，
+    /// 此测试必挂。
     #[tokio::test]
     async fn concurrent_join_preserves_sequential_error_precedence() {
-        let tasks: Result<Value, String> = Err("tasks-failed".to_string());
-        let classes: Result<Value, String> = Err("classes-failed".to_string());
-        let (tasks_result, classes_result) =
-            tokio::join!(async move { tasks }, async move { classes });
-        // 复刻 `let _ = tasks_result?; let _ = classes_result?;` 的短路语义。
-        let err = match tasks_result {
-            Ok(_) => classes_result.err().expect("classes 应为错误"),
-            Err(error) => error,
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+        use tokio::sync::Notify;
+
+        let classes_failed = Notify::new();
+        let classes_returned = AtomicBool::new(false);
+
+        let tasks = async {
+            // 等待 classes 先完成失败，再额外延迟模拟 tasks 响应更慢的场景。
+            classes_failed.notified().await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert!(
+                classes_returned.load(Ordering::SeqCst),
+                "classes 应先于 tasks 返回失败"
+            );
+            Err("tasks-failed".to_string())
         };
-        assert_eq!(err, "tasks-failed");
+        let classes = async {
+            classes_returned.store(true, Ordering::SeqCst);
+            classes_failed.notify_one();
+            Err("classes-failed".to_string())
+        };
+
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            join_teaching_fetches(tasks, classes),
+        )
+        .await;
+        let result = match outcome {
+            Ok(res) => res,
+            Err(_) => panic!("join_teaching_fetches 必须并发驱动两个 future，不应阻塞超时"),
+        };
+        assert_eq!(result, Err("tasks-failed".to_string()));
     }
 
-    /// tasks 成功时，classes 的错误必须原样上抛。
+    /// tasks 失败且 classes 成功时，直接返回 tasks 的错误。
+    #[tokio::test]
+    async fn concurrent_join_returns_tasks_error_when_classes_ok() {
+        let result = join_teaching_fetches(async { Err("tasks-failed".to_string()) }, async {
+            Ok(json!({ "ret": 0, "results": [{ "id": "c1" }] }))
+        })
+        .await;
+        assert_eq!(result, Err("tasks-failed".to_string()));
+    }
+
+    /// tasks 成功且 classes 失败时，classes 的错误必须原样上抛。
     #[tokio::test]
     async fn concurrent_join_returns_classes_error_when_tasks_ok() {
-        let tasks: Result<Value, String> = Ok(json!({ "ret": 0 }));
-        let classes: Result<Value, String> = Err("classes-failed".to_string());
-        let (tasks_result, classes_result) =
-            tokio::join!(async move { tasks }, async move { classes });
-        let err = match tasks_result {
-            Ok(_) => classes_result.err().expect("classes 应为错误"),
-            Err(error) => error,
-        };
-        assert_eq!(err, "classes-failed");
+        let result = join_teaching_fetches(
+            async { Ok(json!({ "ret": 0, "results": [{ "id": "t1" }] })) },
+            async { Err("classes-failed".to_string()) },
+        )
+        .await;
+        assert_eq!(result, Err("classes-failed".to_string()));
+    }
+
+    /// tasks 与 classes 都成功时，按 `(tasks, classes)` 顺序返回组合载荷。
+    #[tokio::test]
+    async fn concurrent_join_returns_both_payloads_when_both_ok() {
+        let expected_tasks = json!({ "ret": 0, "results": [{ "id": "t1", "jxbid": "JX-1" }] });
+        let expected_classes = json!({ "ret": 0, "results": [{ "id": "c1", "jxbid": "JX-1" }] });
+
+        let tasks_payload = expected_tasks.clone();
+        let classes_payload = expected_classes.clone();
+        let result = join_teaching_fetches(async move { Ok(tasks_payload) }, async move {
+            Ok(classes_payload)
+        })
+        .await;
+
+        assert_eq!(result, Ok((expected_tasks, expected_classes)));
     }
 
     /// 模拟一次只读 I/O 往返（仅用于本地并发测量，不触网）。
@@ -588,7 +653,9 @@ mod tests {
             serial.push(started.elapsed().as_secs_f64() * 1000.0);
 
             let started = Instant::now();
-            let (_a, _b) = tokio::join!(simulated_io(IO), simulated_io(IO));
+            let (_a, _b) = join_teaching_fetches(simulated_io(IO), simulated_io(IO))
+                .await
+                .expect("simulated io");
             parallel.push(started.elapsed().as_secs_f64() * 1000.0);
         }
 
