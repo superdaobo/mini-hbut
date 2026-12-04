@@ -19,12 +19,26 @@ interface ExposedHomeRecommendedApps {
   markIconFailed: (appId: string) => void
 }
 
-const stripTags = (html: string): string =>
-  html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+const extractVisibleText = (html: string): string => {
+  let out = ''
+  let i = 0
+  while (i < html.length) {
+    if (html.startsWith('<!--', i)) {
+      const endComment = html.indexOf('-->', i + 4)
+      i = endComment >= 0 ? endComment + 3 : html.length
+      continue
+    }
+    if (html[i] === '<') {
+      const endTag = html.indexOf('>', i + 1)
+      out += ' '
+      i = endTag >= 0 ? endTag + 1 : html.length
+      continue
+    }
+    out += html[i]
+    i += 1
+  }
+  return out.replace(/\s+/g, ' ').trim()
+}
 
 const renderComponent = async (props: Record<string, unknown>) => {
   const app = createSSRApp({
@@ -33,7 +47,7 @@ const renderComponent = async (props: Record<string, unknown>) => {
   const html = await renderToString(app)
   return {
     html,
-    text: stripTags(html)
+    text: extractVisibleText(html)
   }
 }
 
