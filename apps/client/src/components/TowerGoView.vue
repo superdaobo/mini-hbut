@@ -110,7 +110,7 @@ onMounted(async () => {
   suppressMapWorkerError()
   await nextTick()
   await initMap()
-  await refreshBySystemLocation()
+  await refreshBySystemLocation({ useCampusOutsideRange: true })
   startRefreshTimer()
 })
 
@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
       :format-distance="formatDistance"
       :sheet-clearance="sheetClearance"
       @map-ready="onMapReady"
-      @locate="refreshBySystemLocation"
+      @locate="refreshBySystemLocation()"
       @navigate="startNavigateToSelected"
       @close="stopNavigateToSelected"
     >
@@ -208,7 +208,7 @@ onBeforeUnmount(() => {
             {{ Number(lastFetchCenter.longitude).toFixed(5) }}
           </p>
           <div class="tg-status-actions">
-            <button type="button" :disabled="locating" @click="refreshBySystemLocation">
+            <button type="button" :disabled="locating" @click="refreshBySystemLocation()">
               <span class="material-symbols-outlined">my_location</span>
               {{ locating ? '定位中' : '重新定位' }}
             </button>

@@ -11,6 +11,7 @@ import {
   normalizePoint,
   normalizeVehicles,
   resolveTowerGoLocation,
+  resolveTowerGoStartupCenter,
   scanCellKey,
   wgs84ToGcj02
 } from './towergo_map'
@@ -39,6 +40,15 @@ describe('towergo map utilities', () => {
     })
 
     expect(fallback).toEqual({ ...HBUT_LOCATION, source: 'fallback' })
+  })
+
+  it('starts at campus for an out-of-range fix and preserves an in-range fix', () => {
+    const near = { latitude: 30.482, longitude: 114.313, source: 'system' as const }
+    const far = { latitude: 45.5, longitude: -122.6, source: 'system' as const, outOfRange: true }
+
+    expect(resolveTowerGoStartupCenter(near)).toBe(near)
+    expect(resolveTowerGoStartupCenter(far)).toEqual({ ...HBUT_LOCATION, source: 'fallback' })
+    expect(far.source).toBe('system')
   })
 
   it('keeps the real position but marks outOfRange when drifting beyond the campus threshold', async () => {
