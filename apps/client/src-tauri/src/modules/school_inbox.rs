@@ -671,17 +671,20 @@ pub async fn fetch_school_inbox_ex(
         }
     }
 
-    // #1148：「网络优先 + 缓存降级」（对照 application/academic.rs 的 offline 语义）。
-    // 180s 内存缓存（上方）保持热路径不动；SQLite 缓存键 = 学号，未登录/缺学号不写不降级。
+    // #1148 / #1382：「网络优先 + 缓存降级」。
+    // SQLite 缓存键必须同时包含 source 与学号（`{source}:{student_id}`），
+    // 与上方内存缓存保持一致，杜绝 portal 与 chaoxing 互相覆写、跨来源串台。
     let sqlite_key = client
         .user_info
         .as_ref()
         .map(|u| u.student_id.trim().to_string())
-        .filter(|v| !v.is_empty());
-    let resp = fetch_school_inbox_with_cache(crate::DB_FILENAME, sqlite_key, client, |client| {
-        fetch_inbox_network(client, use_chaoxing, source, force)
-    })
-    .await?;
+        .filter(|v| !v.is_empty())
+        .map(|sid| inbox_sqlite_cache_key(source, &sid));
+    let resp =
+        fetch_school_inbox_with_cache(crate::DB_FILENAME, sqlite_key, source, client, |client| {
+            fetch_inbox_network(client, use_chaoxing, source, force)
+        })
+        .await?;
     // 只有在线网络结果写回内存热缓存；离线快照不进内存缓存（避免掩盖网络恢复）
     if !matches!(resp.offline, Some(true)) {
         if let Ok(mut guard) = inbox_cache().lock() {
@@ -691,13 +694,20 @@ pub async fn fetch_school_inbox_ex(
     Ok(resp)
 }
 
-/// 校邮列表「网络优先 + 缓存降级」编排（#1148，对照 application/academic.rs 的 offline 语义）：
+/// 构造校邮列表 SQLite 持久缓存键：按来源（`portal` / `chaoxing`）与学号隔离（#1382）。
+fn inbox_sqlite_cache_key(source: &str, student_id: &str) -> String {
+    format!("{}:{}", source.trim(), student_id.trim())
+}
+
+/// 校邮列表「网络优先 + 缓存降级」编排（#1148 / #1382，对照 application/academic.rs 的 offline 语义）：
 /// - 网络成功 → 写快照入 SQLite 缓存（写失败仅告警、不拖垮网络结果，#578 语义），返回网络结果；
-/// - 网络失败 → 命中缓存则返回旧快照（附 `offline=true` + `sync_time`，结构沿用在线响应形）；
+/// - 网络失败 → 命中同来源缓存则返回旧快照（附 `offline=true` + `sync_time`，结构沿用在线响应形）；
+///   若快照 `source` 与 `expected_source` 不一致，视为未命中并原样返回错误，严防跨来源串台；
 /// - 网络失败且未命中缓存 → 原样返回错误。
 async fn fetch_school_inbox_with_cache<'a, F, Fut>(
     db_path: &str,
     cache_key: Option<String>,
+    expected_source: &str,
     client: &'a mut HbutClient,
     network: F,
 ) -> Result<SchoolInboxResponse, String>
@@ -722,7 +732,7 @@ where
             Ok(resp)
         }
         Err(message) => {
-            // 网络失败：尝试读取旧快照（DB 读失败视同未命中，返回原网络错误）
+            // 网络失败：尝试读取旧快照（DB 读失败或来源不匹配视同未命中，返回原网络错误）
             if let Some(key) = &cache_key {
                 if let Ok(Some((cached, sync_time))) =
                     crate::db::get_cache(db_path, SCHOOL_INBOX_CACHE_TABLE, key)
@@ -730,6 +740,13 @@ where
                     // 命中：返回旧快照并标记 offline + 更新时间
                     let mut snapshot: SchoolInboxResponse = serde_json::from_value(cached)
                         .map_err(|e| format!("校邮缓存快照解析失败: {e}"))?;
+                    if !expected_source.is_empty() && snapshot.source != expected_source {
+                        eprintln!(
+                            "[school_inbox] 忽略来源不匹配的离线缓存 key={key} expected={expected_source} actual={}",
+                            snapshot.source
+                        );
+                        return Err(message);
+                    }
                     snapshot.offline = Some(true);
                     snapshot.sync_time = Some(sync_time);
                     return Ok(snapshot);
@@ -1526,9 +1543,11 @@ mod tests {
     async fn inbox_list_network_success_writes_cache_snapshot() {
         let path = temp_inbox_db("list_ok");
         let mut client = crate::http_client::HbutClient::new();
+        let cache_key = inbox_sqlite_cache_key("portal", "2510231001");
         let resp = fetch_school_inbox_with_cache(
             path.as_os_str().to_str().expect("路径应可转字符串"),
-            Some("2510231001".to_string()),
+            Some(cache_key.clone()),
+            "portal",
             &mut client,
             move |_| async { Ok(sample_inbox_response("portal")) },
         )
@@ -1538,10 +1557,9 @@ mod tests {
         assert_eq!(resp.sync_time, None);
 
         // 缓存应已写入快照（roundtrip 读回）
-        let (cached, sync_time) =
-            crate::db::get_cache(&path, SCHOOL_INBOX_CACHE_TABLE, "2510231001")
-                .expect("读缓存失败")
-                .expect("缓存应存在");
+        let (cached, sync_time) = crate::db::get_cache(&path, SCHOOL_INBOX_CACHE_TABLE, &cache_key)
+            .expect("读缓存失败")
+            .expect("缓存应存在");
         let snapshot: SchoolInboxResponse =
             serde_json::from_value(cached).expect("快照应可解析为响应结构");
         assert_eq!(snapshot.source, "portal");
@@ -1555,10 +1573,12 @@ mod tests {
     async fn inbox_list_network_failure_with_cache_returns_offline_snapshot() {
         let path = temp_inbox_db("list_offline");
         let mut client = crate::http_client::HbutClient::new();
+        let cache_key = inbox_sqlite_cache_key("chaoxing", "2510231002");
         // 先一次网络成功写入缓存
         fetch_school_inbox_with_cache(
             path.as_os_str().to_str().expect("路径应可转字符串"),
-            Some("2510231002".to_string()),
+            Some(cache_key.clone()),
+            "chaoxing",
             &mut client,
             move |_| async { Ok(sample_inbox_response("chaoxing")) },
         )
@@ -1567,9 +1587,10 @@ mod tests {
         // 网络失败 → 降级返回旧快照
         let resp = fetch_school_inbox_with_cache(
             path.as_os_str().to_str().expect("路径应可转字符串"),
-            Some("2510231002".to_string()),
+            Some(cache_key),
+            "chaoxing",
             &mut client,
-            |_client| async { Err("教务通知请求失败: connection refused".to_string()) },
+            |_client| async { Err("学习通通知请求失败: connection refused".to_string()) },
         )
         .await
         .expect("命中缓存应降级成功");
@@ -1587,13 +1608,61 @@ mod tests {
         let mut client = crate::http_client::HbutClient::new();
         let result = fetch_school_inbox_with_cache(
             path.as_os_str().to_str().expect("路径应可转字符串"),
-            Some("2510231003".to_string()),
+            Some(inbox_sqlite_cache_key("chaoxing", "2510231003")),
+            "chaoxing",
             &mut client,
             |_client| async { Err("学习通通知请求失败: connection refused".to_string()) },
         )
         .await;
         let message = result.expect_err("无缓存时应返回原错误");
         assert!(message.contains("connection refused"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// #1382 回归：portal 与 chaoxing 缓存键按 source 严格隔离，互不串台；
+    /// 即使相同 key 下存在异源脏快照，离线降级也会拒绝返回。
+    #[tokio::test]
+    async fn inbox_list_cache_isolates_portal_and_chaoxing_sources() {
+        let path = temp_inbox_db("list_source_isolation");
+        let db_str = path.as_os_str().to_str().expect("路径应可转字符串");
+        let mut client = crate::http_client::HbutClient::new();
+        let sid = "2510231099";
+
+        // 1. portal 写入缓存
+        fetch_school_inbox_with_cache(
+            db_str,
+            Some(inbox_sqlite_cache_key("portal", sid)),
+            "portal",
+            &mut client,
+            move |_| async { Ok(sample_inbox_response("portal")) },
+        )
+        .await
+        .expect("portal 写入应成功");
+
+        // 2. chaoxing 拉取失败 → 绝不得读到 portal 的离线快照
+        let cx_err = fetch_school_inbox_with_cache(
+            db_str,
+            Some(inbox_sqlite_cache_key("chaoxing", sid)),
+            "chaoxing",
+            &mut client,
+            |_| async { Err("学习通会话未就绪".to_string()) },
+        )
+        .await
+        .expect_err("chaoxing 无自身缓存时不得回落到 portal 快照");
+        assert!(cx_err.contains("学习通会话未就绪"));
+
+        // 3. 即使强制向同一 key 读出异源脏快照，expected_source 校验也会兜底拦截
+        let mismatch_err = fetch_school_inbox_with_cache(
+            db_str,
+            Some(inbox_sqlite_cache_key("portal", sid)),
+            "chaoxing",
+            &mut client,
+            |_| async { Err("学习通超时".to_string()) },
+        )
+        .await
+        .expect_err("异源快照必须被拒绝");
+        assert!(mismatch_err.contains("学习通超时"));
+
         let _ = std::fs::remove_file(&path);
     }
 

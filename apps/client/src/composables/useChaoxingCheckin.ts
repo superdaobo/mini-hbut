@@ -53,6 +53,7 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_common', {
+        activeId,
         active_id: activeId
       })
     } finally {
@@ -70,6 +71,7 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_location', {
+        activeId,
         active_id: activeId,
         latitude: lat,
         longitude: lng,
@@ -87,9 +89,9 @@ export function useChaoxingCheckin() {
     name: string
   ): Promise<PhotoUploadResult> {
     return await invokeNative<PhotoUploadResult>('chaoxing_checkin_upload_photo', {
-      image_bytes: Array.from(bytes),
-      mime_type: mime,
-      file_name: name
+      imageBytes: Array.from(bytes),
+      mimeType: mime,
+      fileName: name
     })
   }
 
@@ -101,6 +103,8 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_photo', {
+        activeId,
+        objectId,
         active_id: activeId,
         object_id: objectId
       })
@@ -117,6 +121,7 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_qrcode', {
+        activeId,
         active_id: activeId,
         enc
       })
@@ -133,6 +138,7 @@ export function useChaoxingCheckin() {
     inflightIds.value.add(activeId)
     try {
       return await invokeNative<CheckinSubmitResponse>('chaoxing_checkin_submit_gesture', {
+        activeId,
         active_id: activeId,
         pattern
       })
@@ -144,7 +150,7 @@ export function useChaoxingCheckin() {
   /** 获取签到历史 */
   async function fetchHistory(limit?: number) {
     const result = await invokeNative<CheckinLogEntry[]>('chaoxing_checkin_history', {
-      student_id: null,
+      studentId: null,
       limit: limit ?? 50
     })
     history.value = result
@@ -158,8 +164,8 @@ export function useChaoxingCheckin() {
   /** 解码二维码图片 */
   async function decodeQrImage(bytes: Uint8Array, mime: string): Promise<QrDecodeResponse> {
     return await invokeNative<QrDecodeResponse>('chaoxing_checkin_decode_qr_image', {
-      image_bytes: Array.from(bytes),
-      mime_type: mime
+      imageBytes: Array.from(bytes),
+      mimeType: mime
     })
   }
 

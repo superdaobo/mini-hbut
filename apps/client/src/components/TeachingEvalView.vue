@@ -86,7 +86,7 @@ const openItem = async (item) => {
   form.value = null
   try {
     if (!isTauriRuntime()) return
-    const res = await invokeNative('teaching_eval_form', { eval_id: item.id })
+    const res = await invokeNative('teaching_eval_form', { evalId: item.id, eval_id: item.id })
     form.value = res || null
   } catch (e) {
     showToast(String(e?.message || e || t('eval.error.formFailed')))
@@ -116,8 +116,10 @@ const doSubmit = async () => {
   try {
     fillFullScore()
     const res = await invokeNative('teaching_eval_submit', {
+      evalId: selected.value.id,
       eval_id: selected.value.id,
       answers: form.value?.questions || [],
+      quickFullScore: true,
       quick_full_score: true
     })
     if (res?.success === false) throw new Error(res?.message || t('eval.error.submitFailed'))

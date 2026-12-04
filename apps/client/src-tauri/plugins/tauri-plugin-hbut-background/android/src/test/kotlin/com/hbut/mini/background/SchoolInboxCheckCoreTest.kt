@@ -263,6 +263,85 @@ class SchoolInboxCheckCoreTest {
         assertEquals(0, notifier.calls)
     }
 
+    @Test
+    fun `provider switch preserves known ids union and does not re-notify history`() {
+        enableConfig()
+        syncContext()
+        // 1. portal 建基线
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("old1"), item("old2")), "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+        assertEquals(0, notifier.calls)
+
+        // 2. 临时回落到 chaoxing：首次出现 chaoxing provider → 仅建基线不推历史，并保留 portal knownIds
+        fetcher.result = SchoolInboxFetchResult.Response(
+            listOf(SchoolMessageItem("chaoxing:notice:9", "学习通历史", false, "chaoxing", null)),
+            "chaoxing",
+        )
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+        assertEquals(0, notifier.calls)
+
+        // 3. 恢复回 portal：历史 old1/old2 仍在 knownIds 并集中，绝不得重推
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("old1"), item("old2")), "portal")
+        val backOutcome = runCheck0()
+        assertTrue(backOutcome is SchoolInboxCheckOutcome.NoNewMessages)
+        assertEquals(0, notifier.calls)
+    }
+
+    @Test
+    fun `shorter fetch does not shrink known ids and cause replay`() {
+        enableConfig()
+        syncContext()
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("1"), item("2")), "portal")
+        runCheck0()
+
+        // 短抓取只返回 1 条
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("1")), "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.NoNewMessages)
+        assertTrue(runtime.loadFeature(BusinessFeature.SCHOOL).knownIds.contains("portal:tzsjx:2"))
+
+        // 恢复 2 条时不重推 item 2
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("1"), item("2")), "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.NoNewMessages)
+        assertEquals(0, notifier.calls)
+    }
+
+    @Test
+    fun `full 500 portal items plus chaoxing switch never evicts portal tail`() {
+        enableConfig()
+        syncContext()
+        val portal500 = (1..500).map { item("p$it") }
+        fetcher.result = SchoolInboxFetchResult.Response(portal500, "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+
+        val chaoxing50 = (1..50).map {
+            SchoolMessageItem("chaoxing:notice:c$it", "学习通 $it", false, "chaoxing", null)
+        }
+        fetcher.result = SchoolInboxFetchResult.Response(chaoxing50, "chaoxing")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+        assertEquals(0, notifier.calls)
+
+        // 切回满载 500 条 portal：尾部 p500 不得被挤出重推
+        fetcher.result = SchoolInboxFetchResult.Response(portal500, "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.NoNewMessages)
+        assertEquals(0, notifier.calls)
+        val savedKnown = runtime.loadFeature(BusinessFeature.SCHOOL).knownIds
+        assertTrue(savedKnown.contains("portal:tzsjx:p500"))
+        assertTrue(savedKnown.contains("chaoxing:notice:c50"))
+    }
+
+    @Test
+    fun `empty inbox baseline still notifies first arriving unread message`() {
+        enableConfig()
+        syncContext()
+        fetcher.result = SchoolInboxFetchResult.Response(emptyList(), "portal")
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.Baselined)
+
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("first")), "portal")
+        val outcome = runCheck0()
+        assertTrue(outcome is SchoolInboxCheckOutcome.Changed)
+        assertEquals(1, notifier.calls)
+    }
+
     // ---- 辅助 ----
 
     private class FakeSchoolFetcher : SchoolInboxDataFetcher {

@@ -224,7 +224,7 @@
           <div class="cx-welcome-card">
             <div class="cx-welcome-badge">{{ t('chaoxing.class.welcomeBadge') }}</div>
             <div v-if="coverUrl" class="cx-welcome-cover">
-              <img :src="coverUrl" alt="" />
+              <img :src="coverUrl" alt="" referrerpolicy="no-referrer" @error="onCoverError" />
             </div>
             <div v-else class="cx-welcome-icon">
               <span class="material-symbols-outlined fill">cloud</span>
@@ -441,7 +441,7 @@
         <div class="cx-dialog-backdrop" @click="markDeclined" />
         <div class="cx-dialog">
           <div class="cx-dialog-cover" :class="{ empty: !coverUrl }">
-            <img v-if="coverUrl" :src="coverUrl" alt="" />
+            <img v-if="coverUrl" :src="coverUrl" alt="" referrerpolicy="no-referrer" @error="onCoverError" />
             <span v-else class="material-symbols-outlined fill">menu_book</span>
           </div>
           <p class="cx-dialog-kicker">{{ needsRejoin ? t('chaoxing.class.joinKickerRejoin') : t('chaoxing.class.joinKicker') }}</p>
