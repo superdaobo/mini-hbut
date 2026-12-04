@@ -364,9 +364,10 @@ jobs:
           rm -f dist/favicon.svg
           echo "Removed dist/favicon.svg"
 
-      - name: Build Android APK (arm64, mobile-slim)
+      - name: Build Android APK (arm64, mobile-slim+bridge)
         working-directory: apps/client
-        run: npx tauri android build --target aarch64 --config '{"build":{"features":["mobile-slim"]}}'
+        # #1368：Android 也编入 bridge，与 Release 保持一致（数据链路走 loopback 4399）
+        run: npx tauri android build --target aarch64 --config '{"build":{"features":["mobile-slim","bridge"]}}'
         env:
           NDK_HOME: ${{ env.NDK_HOME }}
           ANDROID_NDK_HOME: ${{ env.NDK_HOME }}
@@ -852,7 +853,11 @@ jobs:
 
   build-linux:
     needs: [source, meta, smoke-fast-build]
-    runs-on: ubuntu-latest
+    # ⚠️ 必须钉 24.04，不要用 ubuntu-latest：GitHub 已在 2026-11-19~20 把 ubuntu-latest
+    # 滚到 26.04(resolute)，系统 PipeWire 升到 1.6.2，导致 libspa-sys 0.8.0 的 bindgen
+    # 把 spa_pod_builder 生成空结构体（只剩 _address）→ libspa 编译报 E0609，Linux 包构建失败。
+    # 解除条件：xcap 升到 0.9.x（依赖 pipewire 0.10 / libspa-sys 0.10.1，已加 clang_macro_fallback）。
+    runs-on: ubuntu-24.04
     steps:
       - name: Download source artifact
         uses: actions/download-artifact@v4
@@ -991,7 +996,7 @@ jobs:
             --title "测试版 ${BETA_VERSION}" \
             --notes "自动构建的测试版本 \`${BETA_VERSION}\`，仅用于开发测试。
 
-          **构建时间**: $(date -u '+%Y-%m-%d %H:%M UTC')
+          **构建时间**: $(date -u -d '+8 hours' '+%Y-%m-%d %H:%M')（北京时间，UTC+8）
           **Commit**: ${GITHUB_SHA::7}
 
           > ⚠️ 此版本为自动生成的开发测试版，可能存在未完成的功能或已知问题。" \

@@ -1,0 +1,27 @@
+{
+  "module_id": "demo",
+  "version": "1.0.0",
+  "release_seq": 3,
+  "channel": "main",
+  "module_name": "示例",
+  "entry_path": "index.html",
+  "package_sha256": "97de32a2d88d2e918f55839eda5786ec254ec26383c7404e597d0a064ef76af3",
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [
+    "school.schedule"
+  ],
+  "publisher_key_id": "dev-test-1",
+  "package_url": "",
+  "package_size": 0,
+  "open_url": "",
+  "schema_version": 1,
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "dev-test-1",
+    "value": "dEZE9UDkeSEFIdRK1uP5QcCw6uHQBn3BfL7yF-xTQXkjtP4kPBcAXMbUDvdgCb2IwfzqQs--zwOILQ1syXZaDw"
+  }
+}

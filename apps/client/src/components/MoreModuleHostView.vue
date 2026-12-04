@@ -1,7 +1,20 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { TEmptyState, TPageHeader } from './templates'
-import { canUseLocalModuleBridgePreview, isLocalModuleBridgePreviewUrl, resolveModuleHostPreviewSource } from '../utils/more_modules.js'
+import { canUseLocalModuleBridgePreview, isLocalModuleBridgePreviewUrl, isLocalModuleContentOrigin, resolveModuleHostPreviewSource } from '../utils/more_modules.js'
+import {
+  computeGrantedCapabilities,
+  readModuleGrant,
+  writeModuleGrant
+} from '../utils/more_modules/grants'
+import {
+  MODULE_FETCH_REQUEST_TYPE,
+  buildModuleFetchResponse,
+  moduleFetchErrorText,
+  normalizeModuleFetchMessage,
+  parseModuleFetchError
+} from '../utils/module_controlled_request'
+import { invokeNative } from '../platform/native'
 import { openExternal } from '../utils/external_link'
 import { pushDebugLog } from '../utils/debug_logger'
 import { isIOSLike } from '../platform/runtime'
@@ -249,6 +262,25 @@ const frameSrc = computed(() =>
   )
 )
 
+/**
+ * #1165 T04：只有**本机模块内容**（我们自己的内容服务 origin）加 sandbox。
+ *
+ * 远端游戏 iframe 暂不加：它们依赖 fullscreen / 输入聚焦等能力，且与宿主本就跨源；
+ * 远端模块的收紧由 T07 的显式来源与能力握手处理（不在 T04 里顺手改，避免打断 11 个游戏）。
+ */
+const frameSandbox = computed(() => {
+  const src = safeText(frameSrc.value)
+  if (!src) return undefined
+  try {
+    return isLocalModuleContentOrigin(new URL(src).origin)
+      ? // 只给「跑脚本 + 保留自身 origin + 表单/弹窗/指针锁/下载」；导航类与弹模态类能力一律不给
+        'allow-scripts allow-same-origin allow-forms allow-popups allow-pointer-lock allow-downloads'
+      : undefined
+  } catch {
+    return undefined
+  }
+})
+
 const hasEmbeddedFrameHeight = computed(() => frameContentHeight.value > 0)
 
 const clearLoadingGuardTimer = () => {
@@ -360,6 +392,122 @@ const resetFrameState = () => {
   }, 4500)
 }
 
+/**
+ * #1167 T06：模块受控请求的宿主侧处理。
+ *
+ * - 只有「通过验签 + 已登记」的实例能取数（登记值来自 T05 结果，模块无法伪造）；
+ * - 模块只能发参数值，能力/宿主/路径由 Rust 白名单决定；
+ * - 响应按 request_id 原样回投，错误归一成 `{code,message}` 后附三语文案。
+ */
+const moduleInstanceId = ref('')
+const moduleInstanceTrusted = ref(false)
+
+const ensureModuleInstance = () => {
+  if (!moduleInstanceId.value) {
+    moduleInstanceId.value = `inst_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+  }
+  return moduleInstanceId.value
+}
+
+const registerModuleInstance = async () => {
+  const instanceId = ensureModuleInstance()
+  const requested = Array.isArray(props.session?.permissions)
+    ? props.session.permissions.filter((item) => typeof item === 'string')
+    : []
+  moduleInstanceTrusted.value = props.session?.trusted === true
+  // ⛳ G-F：模块更新不得悄悄扩权 —— 只授予「历史已同意 ∩ 新清单」，
+  // 新声明出来的能力先挂起（needsConsent），等同意流程（T11/T13 的 permission_epoch）。
+  const previous = readModuleGrant(moduleId.value)
+  const { granted, needsConsent } = computeGrantedCapabilities(previous, requested, {
+    firstInstall: previous === null
+  })
+  if (previous === null) writeModuleGrant(moduleId.value, granted)
+  if (needsConsent.length) {
+    pushDebugLog('ModuleHost', '模块申请了新增能力，等待同意', 'warn', { needsConsent })
+  }
+  try {
+    await invokeNative('module_instance_register', {
+      request: {
+        instanceId,
+        accountScope: safeText(authStore.verifiedStudentId),
+        // trusted 只是**声明值**：Rust 会用缓存里已验签的清单重新判定并覆盖它
+        //（2026-11-06 真机整改：先前会因为会话归一化丢掉该字段而导致受控请求全被拒）。
+        trusted: moduleInstanceTrusted.value,
+        capabilities: granted,
+        moduleId: moduleId.value,
+        channel: safeText(moduleChannel.value) || 'main',
+        version: safeText(moduleVersion.value)
+      }
+    })
+  } catch (error) {
+    pushDebugLog('ModuleHost', '模块实例登记失败', 'warn', { error: safeText(error?.message || error) })
+  }
+}
+
+const unregisterModuleInstance = () => {
+  const instanceId = moduleInstanceId.value
+  if (!instanceId) return
+  moduleInstanceId.value = ''
+  void invokeNative('module_instance_unregister', { instanceId }).catch(() => {})
+}
+
+const handleModuleFetchMessage = async (event) => {
+  const frameWindow = frameRef.value?.contentWindow
+  if (!frameWindow || event.source !== frameWindow) return
+  if (!isGameFrameOriginAllowed(event.origin, frameAllowedOrigins.value)) return
+  const payload = event?.data
+  if (!payload || payload.type !== MODULE_FETCH_REQUEST_TYPE) return
+
+  const request = normalizeModuleFetchMessage(payload)
+  if (!request) {
+    pushDebugLog('ModuleHost', '丢弃形状非法的受控请求', 'warn', {})
+    return
+  }
+  const reply = (message) => {
+    // 投递前确认窗口与来源未变化，避免把结果送进已导航的新文档
+    if (frameRef.value?.contentWindow !== frameWindow) return
+    try {
+      frameWindow.postMessage(message, event.origin)
+    } catch {
+      // 宿主拒绝投递时不记录任何含个人信息的日志
+    }
+  }
+
+  // 只在**明确不可信**时本地拦截；未知（字段缺失/未加载完）交给 Rust 判定，
+  // 避免「前端不知道」被当成「不可信」而静默断掉整条取数链路。
+  if (props.session?.trusted === false) {
+    const error = parseModuleFetchError('MODULE_NOT_TRUSTED: 模块未通过发布者验签')
+    reply(buildModuleFetchResponse(request.request_id, { ok: false, error }))
+    return
+  }
+  try {
+    const result = await invokeNative('module_session_fetch', {
+      request: {
+        instance_id: ensureModuleInstance(),
+        request_id: request.request_id,
+        capability: request.capability,
+        account_scope: safeText(authStore.verifiedStudentId),
+        query: request.query || {},
+        form: request.form || {},
+        timeout_ms: request.timeout_ms
+      }
+    })
+    reply(
+      buildModuleFetchResponse(request.request_id, {
+        ok: true,
+        status: Number(result?.status) || 0,
+        content_type: safeText(result?.content_type),
+        body: safeText(result?.body)
+      })
+    )
+  } catch (error) {
+    const payloadError = parseModuleFetchError(error)
+    pushDebugLog('ModuleHost', '受控请求被拒绝', 'warn', { code: payloadError.code })
+    reply(buildModuleFetchResponse(request.request_id, { ok: false, error: payloadError }))
+    moduleFetchErrorText(payloadError)
+  }
+}
+
 const handleFrameSizeMessage = (event) => {
   const frameWindow = frameRef.value?.contentWindow
   const payload = event?.data
@@ -420,7 +568,8 @@ const handlePanelPointsRequestMessage = async (event) => {
     const validPath = /\/(?:modules|module_bundle\/content)\/[^/]+\/more_panel\/[^/]+\//.test(url.pathname)
     isOfficialPanel = validPath && (
       expectedOrigin === 'https://hbut.6661111.xyz' ||
-      (expectedOrigin === 'http://127.0.0.1:4399' && isLocalModuleBridgePreviewUrl(currentSrc))
+      // #1165 T04：本机模块内容已迁到独立端口，不能再用写死的 4399
+      (isLocalModuleContentOrigin(expectedOrigin) && isLocalModuleBridgePreviewUrl(currentSrc))
     )
   } catch {
     return
@@ -534,19 +683,58 @@ const evaluateGameTrustPolicy = () =>
  * 必须先经 `createGatedTicketRequest` 判定；判定不通过时本函数**不会被调用**（零请求）。
  */
 const requestLaunchTicket = async () => {
+  const apiBase = hostFlags.value.api_base
+  publishGameDiag({ event: 'ticket_request_started', api_base: apiBase })
   const result = await fetchGameLaunchTicket({
     gameId: moduleId.value,
-    apiBase: hostFlags.value.api_base,
+    apiBase,
     idempotencyKey: ''
+  })
+  publishGameDiag({
+    event: 'ticket_platform_result',
+    ticket_present: !!result.ticket,
+    error_code: result.error && result.error.code ? String(result.error.code) : ''
   })
   if (!result.ticket) return null
   return { ticket: result.ticket, expiresAt: result.expiresAt }
+}
+
+/**
+ * DEV 专用握手/取票诊断写入（生产不挂全局）。
+ *
+ * 真机排查事实：游戏 SDK 与宿主桥两侧都不打 console，`ticket` 为空时**完全无法归因**
+ * （可能是握手、origin 白名单、会话、产品开关、取票渠道、AT 缺失或平台失败）。
+ * 这里把每个关键判定写进 `globalThis.__HBUT_GAME_BRIDGE_DIAG__`，供 `/debug/frontend-eval`
+ * 或 CDP 读回。
+ */
+const publishGameDiag = (entry) => {
+  if (!import.meta.env.DEV) return
+  try {
+    if (!Array.isArray(globalThis.__HBUT_GAME_BRIDGE_DIAG__)) globalThis.__HBUT_GAME_BRIDGE_DIAG__ = []
+    if (globalThis.__HBUT_GAME_BRIDGE_DIAG__.length > 200) {
+      globalThis.__HBUT_GAME_BRIDGE_DIAG__.splice(0, globalThis.__HBUT_GAME_BRIDGE_DIAG__.length - 200)
+    }
+    globalThis.__HBUT_GAME_BRIDGE_DIAG__.push(Object.assign({ module_id: moduleId.value, at: Date.now() }, entry))
+  } catch {
+    // 诊断失败不影响握手/取票
+  }
 }
 
 /** 创建（或重建）宿主桥：iframe remount / origin 白名单变化时必须整体替换 */
 const rebuildHostBridge = () => {
   hostBridge?.dispose()
   const policy = evaluateGameTrustPolicy()
+  // DEV 诊断：闸门结论与失败原因（没有它时「票据为空」无法归因）
+  publishGameDiag({
+    event: 'trust_policy',
+    verified_eligible: policy.verifiedEligible,
+    reasons: policy.reasons,
+    origin: policy.origin,
+    allowlist: policy.allowlist,
+    config_origins: hostFlags.value.allowed_game_origins,
+    verified_flag: hostFlags.value.game_verified_session_enabled === true,
+    session_verified: sessionVerified.value
+  })
   hostBridge = createModuleHostBridge({
     moduleId: moduleId.value,
     frameWindow: frameRef.value?.contentWindow || null,
@@ -558,7 +746,9 @@ const rebuildHostBridge = () => {
     // 判定通过才落到真实取票（失败仍按协议 §6.2.3 降级 compatibility/standalone）。
     requestTicket: createGatedTicketRequest({
       resolvePolicy: evaluateGameTrustPolicy,
-      requestTicket: requestLaunchTicket
+      requestTicket: requestLaunchTicket,
+      // 被闸门拒绝时留痕（此前无 onDenied → 真机上「发过请求但没结果」查不出原因）
+      onDenied: (reason) => publishGameDiag({ event: 'ticket_denied', reason })
     }),
     onMode: (mode) => {
       gameRuntimeMode.value = mode
@@ -580,6 +770,9 @@ const tryClassicFallback = () => {
 
 const reloadFrame = () => {
   if (!ready.value) return
+  // #1168 T07：导航/重载即新实例 —— 旧实例立刻作废（在途取数随 Rust 侧实例注销而失败），
+  // 新文档 onload 后再重新登记，避免「旧文档继续借用新实例」。
+  unregisterModuleInstance()
   frameKey.value += 1
   resetFrameState()
 }
@@ -591,6 +784,8 @@ const handleLoad = () => {
   loadError.value = ''
   // iframe 完成加载后 contentWindow 才可用：在此重建宿主桥（来源白名单同步刷新）
   rebuildHostBridge()
+  // #1168 T07：新文档加载完成时重新登记实例（旧实例已在 reload/地址变化时注销）
+  void registerModuleInstance()
   pushDebugLog('ModuleHost', `iframe onload 触发`, 'info', {
     src: frameSrc.value?.slice(0, 120),
     hasHeight: frameContentHeight.value > 0
@@ -637,7 +832,9 @@ const handleError = () => {
 
 watch(
   () => previewUrl.value,
-  () => {
+  (next, previous) => {
+    // #1168 T07：地址变化 = 换实例（旧上下文不得继续持有受控请求能力）
+    if (previous && next !== previous) unregisterModuleInstance()
     remoteFirstActive.value = true
     frameKey.value += 1
     resetFrameState()
@@ -653,6 +850,20 @@ watch(
 watch(sessionVerified, () => {
   rebuildHostBridge()
 })
+
+/**
+ * #1167 T06：账号切换后清空全部模块实例 —— 在途受控请求与旧实例一并作废，
+ * 避免旧账号的模块继续用新账号的会话取数。
+ */
+watch(
+  () => safeText(authStore.verifiedStudentId),
+  (next, previous) => {
+    if (!previous || next === previous) return
+    moduleInstanceTrusted.value = false
+    moduleInstanceId.value = ''
+    void invokeNative('module_instances_clear', {}).catch(() => {})
+  }
+)
 
 /**
  * 会话恢复策略 A（协议 §6.2.3）：resume 前由**宿主重新申请 ticket**并更新 iframe URL，
@@ -720,20 +931,24 @@ const handleAppEmbedResumeEvent = async (event) => {
 }
 
 onMounted(() => {
+  window.addEventListener('message', handleModuleFetchMessage)
   window.addEventListener('message', handleFrameSizeMessage)
   window.addEventListener('message', handleHostBridgeMessage)
   window.addEventListener('message', handleOpenModuleMessage)
   window.addEventListener('message', handlePanelPointsRequestMessage)
   window.addEventListener('hbu-embed-resume', handleAppEmbedResumeEvent)
   void loadHostFlags()
+  void registerModuleInstance()
 })
 
 onBeforeUnmount(() => {
+  unregisterModuleInstance()
   clearLoadingGuardTimer()
   clearFrameSizeHintTimer()
   clearCapacitorFallbackTimer()
   hostBridge?.dispose()
   hostBridge = null
+  window.removeEventListener('message', handleModuleFetchMessage)
   window.removeEventListener('message', handleFrameSizeMessage)
   window.removeEventListener('message', handleHostBridgeMessage)
   window.removeEventListener('message', handleOpenModuleMessage)
@@ -786,6 +1001,7 @@ onBeforeUnmount(() => {
           class="module-frame"
           :class="{ 'module-frame--content': hasEmbeddedFrameHeight }"
           :src="frameSrc"
+          :sandbox="frameSandbox"
           allowfullscreen
           allow="cross-origin-isolated; clipboard-write"
           referrerpolicy="no-referrer-when-downgrade"

@@ -11,7 +11,11 @@ pub mod campus_network;
 pub mod cert_probe;
 pub mod chaoxing_checkin;
 pub mod chaoxing_class;
+// P4-A（#1342）：学习通官方页面内嵌子 WebView（应用内打开且已自动登录）
+pub mod chaoxing_embed;
 pub mod chaoxing_sso;
+// goal-21 T04c：学习通**教师侧**只读查询（ut=t 语义，与 online_learning 的学生侧互不影响）
+pub mod chaoxing_teacher;
 pub mod classroom;
 pub mod course_selection;
 pub mod electricity;
@@ -27,6 +31,9 @@ pub mod library_reserve_embed;
 // #1081：图书馆预约 · 官方页 Bridge 反向代理（iOS 无 add_child，改走「代理 + iframe」）
 pub mod library_reserve_proxy;
 pub mod module_bundle;
+pub mod module_instance_registry;
+pub mod module_manifest;
+pub mod module_session_fetch;
 pub mod notification;
 pub mod one_code;
 pub mod online_learning;

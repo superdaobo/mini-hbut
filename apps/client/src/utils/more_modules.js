@@ -93,9 +93,26 @@ import {
   resolveModuleChannel,
   normalizeCatalogModule,
   fetchModuleCatalog,
-  fetchModuleManifest
+  fetchModuleManifest,
+  moduleSigningErrorKey,
+  isTrustedRemoteModuleUrl,
+  isDevLoopbackModuleUrl,
+  MODULE_REMOTE_OPEN_HOSTS
 } from './more_modules/core.js'
+import { t } from './app_i18n'
 export {
+  // #1168 T07：远端嵌入白名单
+  isTrustedRemoteModuleUrl,
+  isDevLoopbackModuleUrl,
+  MODULE_REMOTE_OPEN_HOSTS,
+  // #1166 T05：签名类错误码 → i18n key
+  MODULE_SIGNING_ERROR_CODES,
+  extractModuleSigningErrorCode,
+  moduleSigningErrorKey,
+  // #1165 T04：模块内容独立 origin 的判定（HostView 用它替代写死的 4399）
+  isLocalModuleContentOrigin,
+  getModuleContentOrigin,
+  MODULE_CONTENT_PORT,
   isLocalModuleBridgePreviewUrl,
   canUseLocalModuleBridgePreview,
   getLocalModuleState,
@@ -167,6 +184,13 @@ const prepareCapacitorLocalModuleBundle = async ({
   packageUrls,
   openUrlCandidates
 }) => {
+  // #1166 T05/G-E：Capacitor 本地打包路径**没有发布者验签**（JS 侧只比 sha256，且可缺省），
+  // 会让「安装模块」绕过 Rust 的 Ed25519 校验。Capacitor 是历史资产、不在三端构建内
+  // （Windows/macOS/Android/iOS 均为 Tauri），因此这里 fail closed：仅 DEV 构建保留，
+  // 正式产物一律拒绝安装，避免出现「另一条能装未签名模块」的通道。
+  if (!import.meta.env?.DEV) {
+    throw new Error('MODULE_INSTALL_UNSUPPORTED_PLATFORM: 当前平台不支持安装模块包')
+  }
   const { unzipSync } = await import('fflate')
   const { Filesystem, Directory } = await import('@capacitor/filesystem')
   const requestedEntryPath = normalizeRelativeModulePath(manifest?.entry_path, 'index.html')
@@ -460,8 +484,17 @@ export const resolveModuleHostPreviewSource = (payload = {}, options = {}) => {
     !isLocalModuleBridgePreviewUrl(rawPreviewUrl) &&
     (!isCapacitorRuntime() || previewMode === PREVIEW_MODE_REMOTE)
   ) {
-    resolvedPreviewUrl = rawPreviewUrl
-    sourceKind = PREVIEW_MODE_REMOTE
+    // #1168 T07：Tauri 下远端嵌入必须来自白名单 host（否则等于绕过验签执行远端代码）。
+    // DEV 构建额外允许回环地址（本地静态 CDN 真机验证用）；生产语义不变。
+    const devLoopbackAllowed =
+      import.meta.env.DEV && isDevLoopbackModuleUrl(rawPreviewUrl)
+    if (isTauriRuntime() && !isTrustedRemoteModuleUrl(rawPreviewUrl) && !devLoopbackAllowed) {
+      resolvedPreviewUrl = ''
+      sourceKind = 'invalid'
+    } else {
+      resolvedPreviewUrl = rawPreviewUrl
+      sourceKind = PREVIEW_MODE_REMOTE
+    }
   } else if (
     openUrl &&
     !isLocalModuleBridgePreviewUrl(openUrl) &&
@@ -683,7 +716,10 @@ export const prepareModuleBundle = async ({ channel, moduleInfo, manifest }) => 
             packageUrls,
             packageSha256: safeText(manifest?.package_sha256),
             minCompatibleVersion: safeText(manifest?.min_compatible_version),
-            entryPath: safeText(manifest?.entry_path || 'index.html')
+            entryPath: safeText(manifest?.entry_path || 'index.html'),
+            // #1166 T05：把原始清单（含 signature）交给 Rust 验签；
+            // 缺签名时 Rust 按签名策略处理（release 拒绝 / debug 降级为 trusted=false）。
+            manifest: manifest || null
           }
         },
         `模块本地准备 ${moduleId}`
@@ -734,7 +770,10 @@ export const prepareModuleBundle = async ({ channel, moduleInfo, manifest }) => 
         local_ready: true
       }
     } catch (error) {
-      throw new Error(safeText(error?.message || error) || '模块本地准备失败')
+      const raw = safeText(error?.message || error)
+      // #1166 T05：签名/清单类错误给用户可读文案（原文里带 MODULE_* 前缀）
+      const key = moduleSigningErrorKey(raw)
+      throw new Error((key && t(key)) || raw || '模块本地准备失败')
     }
   }
 

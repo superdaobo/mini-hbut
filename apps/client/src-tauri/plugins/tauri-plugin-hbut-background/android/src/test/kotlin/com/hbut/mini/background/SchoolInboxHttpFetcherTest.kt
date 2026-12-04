@@ -115,4 +115,40 @@ class SchoolInboxHttpFetcherTest {
         assertTrue(result is SchoolInboxFetchResult.Failure)
         assertEquals(SchoolInboxErrorKind.PARSE_ERROR, (result as SchoolInboxFetchResult.Failure).kind)
     }
+
+    @Test
+    fun `portal parse supports results array and dqstatus read flag`() {
+        val body = """{"total":2,"results":[{"id":"201","title":"20251期末考试排考通知","releaseDate":"2025-12-20","dqstatus":"1"},{"id":"202","title":"新排考通知","releaseDate":"2026-11-30","dqstatus":"0"}]}"""
+        val result = fetcher.parsePortal(isLoginRedirect = false, body = body, contentType = "application/json")
+        assertTrue(result is SchoolInboxFetchResult.Response)
+        val response = result as SchoolInboxFetchResult.Response
+        assertEquals(2, response.items.size)
+        assertEquals("portal:tzsjx:201", response.items[0].id)
+        assertEquals(true, response.items[0].isRead)
+        assertEquals("portal:tzsjx:202", response.items[1].id)
+        assertEquals(false, response.items[1].isRead)
+    }
+
+    @Test
+    fun `chaoxing parse supports nested notices list and isread flag`() {
+        val body = """{"result":1,"data":{"notices":{"list":[{"id":601,"title":"课程通知","sendTime":"2026-11-30 10:00:00","isread":0},{"id":602,"title":"历史通知","sendTime":"2026-09-01 08:00:00","isread":1}]}}}"""
+        val result = fetcher.parseChaoxing(body, "application/json")
+        assertTrue(result is SchoolInboxFetchResult.Response)
+        val response = result as SchoolInboxFetchResult.Response
+        assertEquals(2, response.items.size)
+        assertEquals("chaoxing:notice:601", response.items[0].id)
+        assertEquals(false, response.items[0].isRead)
+        assertEquals("2026-11-30 10:00:00", response.items[0].createdAt)
+        assertEquals("chaoxing:notice:602", response.items[1].id)
+        assertEquals(true, response.items[1].isRead)
+    }
+
+    @Test
+    fun `json null sendTime falls back to createTime without literal null`() {
+        val body = """{"result":1,"data":{"notices":{"list":[{"id":701,"title":"空时间测试","sendTime":null,"createTime":"2026-11-30 12:00:00","isread":0}]}}}"""
+        val result = fetcher.parseChaoxing(body, "application/json")
+        assertTrue(result is SchoolInboxFetchResult.Response)
+        val item = (result as SchoolInboxFetchResult.Response).items[0]
+        assertEquals("2026-11-30 12:00:00", item.createdAt)
+    }
 }

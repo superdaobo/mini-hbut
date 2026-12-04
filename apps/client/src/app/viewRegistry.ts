@@ -5,7 +5,7 @@
  * AppViewHost 与 NavigationCoordinator（prefetch）共同取用。
  * 保持 view → 组件路径映射不变（行为兼容）。
  */
-import { defineAsyncComponent, type Component } from 'vue'
+import { defineAsyncComponent, defineComponent, h, type Component } from 'vue'
 
 type Loader = () => Promise<any>
 
@@ -15,8 +15,68 @@ type Loader = () => Promise<any>
 const excludeHiddenViews = import.meta.env.VITE_EXCLUDE_HIDDEN_VIEWS === '1'
 const noopLoader: Loader = () => Promise.resolve()
 
+const retriedLoaders = new WeakSet<Loader>()
+const retryOnce = (loader: Loader, _error: unknown, retry: () => void, fail: (e?: unknown) => void) => {
+  if (retriedLoaders.has(loader)) {
+    fail(_error)
+    return
+  }
+  retriedLoaders.add(loader)
+  retry()
+}
+
+/**
+ * 异步视图加载失败时的兜底页（#1301）。
+ *
+ * 之前某个视图 import 抛错（如 chat-model 缺导入）会让整页只剩背景色、没有返回入口；
+ * 这里给出可读提示 + 返回按钮，避免「打开即卡死」的观感。
+ */
+const AsyncViewError = defineComponent({
+  name: 'AsyncViewError',
+  emits: ['back'],
+  setup(_props, { emit }) {
+    return () =>
+      h('div', { class: 'async-view-error p-8 text-center', role: 'alert' }, [
+        h('p', { class: 'mb-4 text-sm text-slate-500 dark:text-slate-400' }, '页面加载失败，请返回重试'),
+        h('div', { class: 'flex items-center justify-center gap-3' }, [
+          h(
+            'button',
+            {
+              type: 'button',
+              class:
+                'rounded-full border border-slate-300 px-5 py-2 text-sm dark:border-slate-600 dark:text-slate-200',
+              onClick: () => emit('back')
+            },
+            '返回'
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class:
+                'rounded-full border border-slate-300 px-5 py-2 text-sm dark:border-slate-600 dark:text-slate-200',
+              // WeakSet 保证每个 loader 只自动重试一次；这里给用户显式恢复入口
+              onClick: () => window.location.reload()
+            },
+            '重新加载'
+          )
+        ])
+      ])
+  }
+})
+
 const createAsyncPage = (loader: Loader): Component =>
-  defineAsyncComponent({ loader: loader as () => Promise<Component>, delay: 0, suspensible: false })
+  defineAsyncComponent({
+    loader: loader as () => Promise<Component>,
+    delay: 0,
+    suspensible: false,
+    errorComponent: AsyncViewError,
+    onError(error, retry, fail) {
+      // 只自动重试一次（chunk 网络抖动），其余交给兜底 UI
+      retryOnce(loader, error, retry, fail)
+    }
+  })
+
 
 const loadDashboardView: Loader = () => import('../components/Dashboard.vue')
 const loadGradeView: Loader = () => import('../components/GradeView.vue')
@@ -57,12 +117,10 @@ const loadMoreChaoxingCheckinView: Loader = () => import('../components/MoreChao
 const loadTransactionHistoryView: Loader = () => import('../components/TransactionHistory.vue')
 const loadCampusCodeView: Loader = () => import('../components/CampusCodeView.vue')
 const loadAiChatView: Loader = () => import('../components/AiChatView.vue')
-const loadCampusMapView: Loader = async () => {
-  const { readCampusGuideMode } = await import('../features/campus-guide/config.ts')
-  return readCampusGuideMode() === 'tencent'
-    ? import('../features/campus-guide/views/CampusGuideShell.vue')
-    : import('../components/CampusMapView.vue')
-}
+// #1372：校园地图（照片版）与校园导览（腾讯地图版）拆为两个独立模块，
+// 不再按 readCampusGuideMode() 运行时分流
+const loadCampusMapView: Loader = () => import('../components/CampusPhotoMapView.vue')
+const loadCampusGuideView: Loader = () => import('../features/campus-guide/views/CampusGuideShell.vue')
 const loadLibraryView: Loader = () => import('../components/LibraryView.vue')
 // #1055：图书馆预约（座位 / 静音仓 / 研讨室 + 我的预约），与馆藏检索 library 相互独立
 const loadLibraryReserveView: Loader = () => import('../components/LibraryReserveView.vue')
@@ -84,6 +142,17 @@ const loadTeacherTeachingView: Loader = () => import('../features/teacher/views/
 const loadTeacherExamsView: Loader = () => import('../features/teacher/views/TeacherExamsView.vue')
 const loadTeacherNotificationView: Loader = () => import('../features/teacher/views/TeacherNotificationView.vue')
 const loadTeacherWorkflowView: Loader = () => import('../features/teacher/views/TeacherWorkflowView.vue')
+const loadTeacherAttendanceView: Loader = () => import('../features/teacher/views/TeacherAttendanceView.vue')
+const loadTeacherWorkloadView: Loader = () => import('../features/teacher/views/TeacherWorkloadView.vue')
+const loadTeacherExamAffairsView: Loader = () => import('../features/teacher/views/TeacherExamAffairsView.vue')
+const loadTeacherCreditsView: Loader = () => import('../features/teacher/views/TeacherCreditsView.vue')
+const loadTeacherAdjustmentView: Loader = () => import('../features/teacher/views/TeacherAdjustmentView.vue')
+const loadTeacherRosterView: Loader = () => import('../features/teacher/views/TeacherRosterView.vue')
+const loadTeacherGradeEntryView: Loader = () => import('../features/teacher/views/TeacherGradeEntryView.vue')
+const loadTeacherChaoxingAnalyticsView: Loader = () => import('../features/teacher/views/TeacherChaoxingAnalyticsView.vue')
+const loadTeacherPortalView: Loader = () => import('../features/teacher/views/TeacherPortalView.vue')
+const loadTeacherClassScheduleView: Loader = () => import('../features/teacher/views/TeacherClassScheduleView.vue')
+const loadTeacherRoomScheduleView: Loader = () => import('../features/teacher/views/TeacherRoomScheduleView.vue')
 
 /** view key → 异步组件（AppViewHost 模板 v-if 分支使用） */
 export const VIEW_COMPONENTS: Record<string, Component> = {
@@ -124,6 +193,7 @@ export const VIEW_COMPONENTS: Record<string, Component> = {
   campus_code: createAsyncPage(loadCampusCodeView),
   ai: createAsyncPage(loadAiChatView),
   campus_map: createAsyncPage(loadCampusMapView),
+  campus_guide: createAsyncPage(loadCampusGuideView),
   library: createAsyncPage(loadLibraryView),
   library_reserve: createAsyncPage(loadLibraryReserveView),
   chaoxing_reserve: createAsyncPage(loadChaoxingReserveView),
@@ -142,7 +212,18 @@ export const VIEW_COMPONENTS: Record<string, Component> = {
   teacherteaching: createAsyncPage(loadTeacherTeachingView),
   teacherexams: createAsyncPage(loadTeacherExamsView),
   teachernotifications: createAsyncPage(loadTeacherNotificationView),
-  teacherworkflow: createAsyncPage(loadTeacherWorkflowView)
+  teacherworkflow: createAsyncPage(loadTeacherWorkflowView),
+  teacherattendance: createAsyncPage(loadTeacherAttendanceView),
+  teacherworkload: createAsyncPage(loadTeacherWorkloadView),
+  teacherexamaffairs: createAsyncPage(loadTeacherExamAffairsView),
+  teachercredits: createAsyncPage(loadTeacherCreditsView),
+  teacheradjustment: createAsyncPage(loadTeacherAdjustmentView),
+  teacherroster: createAsyncPage(loadTeacherRosterView),
+  teachergradeentry: createAsyncPage(loadTeacherGradeEntryView),
+  teacherchaoxinganalytics: createAsyncPage(loadTeacherChaoxingAnalyticsView),
+  teacherportal: createAsyncPage(loadTeacherPortalView),
+  teacherclassschedule: createAsyncPage(loadTeacherClassScheduleView),
+  teacherroomschedule: createAsyncPage(loadTeacherRoomScheduleView)
 }
 
 /** view key → loader（prefetch 使用） */
@@ -184,6 +265,7 @@ export const VIEW_PREFETCHERS: Record<string, Loader> = {
   forum: excludeHiddenViews ? noopLoader : loadForumView,
   ai: loadAiChatView,
   campus_map: loadCampusMapView,
+  campus_guide: loadCampusGuideView,
   library: loadLibraryView,
   library_reserve: loadLibraryReserveView,
   chaoxing_reserve: loadChaoxingReserveView,
@@ -202,5 +284,16 @@ export const VIEW_PREFETCHERS: Record<string, Loader> = {
   teacherteaching: loadTeacherTeachingView,
   teacherexams: loadTeacherExamsView,
   teachernotifications: loadTeacherNotificationView,
-  teacherworkflow: loadTeacherWorkflowView
+  teacherworkflow: loadTeacherWorkflowView,
+  teacherattendance: loadTeacherAttendanceView,
+  teacherworkload: loadTeacherWorkloadView,
+  teacherexamaffairs: loadTeacherExamAffairsView,
+  teachercredits: loadTeacherCreditsView,
+  teacheradjustment: loadTeacherAdjustmentView,
+  teacherroster: loadTeacherRosterView,
+  teachergradeentry: loadTeacherGradeEntryView,
+  teacherchaoxinganalytics: loadTeacherChaoxingAnalyticsView,
+  teacherportal: loadTeacherPortalView,
+  teacherclassschedule: loadTeacherClassScheduleView,
+  teacherroomschedule: loadTeacherRoomScheduleView
 }

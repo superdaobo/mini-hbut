@@ -9,6 +9,8 @@ import { resolveNotificationActionTarget } from '../../platform/notification_act
 import { tryWriteSnapshotFromCache } from '../../utils/widget_bridge'
 import { isTestAccountSession } from '../../utils/test_account.js'
 import { normalizeViewName } from '../../navigation/app_navigation'
+import { openSchoolLogin } from '../../features/school_login/schoolLoginStore'
+import { ensureSchoolLoginOverlayMounted } from '../../features/school_login/overlayHost'
 
 /** 导出供单测：计算距离下一个「00:01」（Asia/Shanghai）的毫秒数 */
 export const msUntilNextDayCrossover = () => {
@@ -91,6 +93,29 @@ export const createNotificationCoordinator = (runtime: AppRuntime): Notification
       runAfterBoot(() => handleNavigatePayload({ view: link.view, source: link.source }))
       return
     }
+    // P2-4：union 新增了 `identity-callback`（OIDC 授权码回调），它不是 #619 的授权意图，
+    // 不交给 IdentityCoordinator 的 submitIntent（其消费方属 OIDC 流程，UI 接线在后续任务）。
+    // 【检查 5】G7：`identity-confirm`（auth /authorize → minihbut://student-auth?request_id=..&nonce=..）
+    // 不再被丢弃：交给 IdentityCoordinator 的最小入口 submitConfirmIntent（UI 接线在后续任务）。
+    if (link.kind === 'identity-confirm') {
+      runtime.identity.submitConfirmIntent?.(
+        {
+          requestId: link.requestId,
+          nonce: link.nonce,
+          arrivedAt: Date.now()
+        },
+        delivery
+      )
+      return
+    }
+    // goal-20：新认证测试应用（minihbut://school-login）→ 独立的确认弹窗，与 identity 授权互不影响
+    if (link.kind === 'school-login') {
+      // 不经过 runAfterBoot（它最多等 5 秒）：弹窗与状态都不依赖启动流程，冷启动慢也不会丢掉这次登录
+      ensureSchoolLoginOverlayMounted()
+      void openSchoolLogin({ requestId: link.requestId, code: link.code })
+      return
+    }
+    if (link.kind !== 'identity') return
     // identity：交给 IdentityCoordinator（内部处理冷启动缓冲、队列调度与 #739 死信降级）
     runtime.identity.submitIntent(
       {

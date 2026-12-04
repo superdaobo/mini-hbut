@@ -40,6 +40,7 @@ import { isDesktopLike as detectDesktopLike, isIOSLike as detectIOSLike } from '
 import { MODULE_HOST_SESSION_KEY, HOME_SCROLL_STORAGE_KEY } from '../state/constants'
 import { useUiSettings } from '../../utils/ui_settings'
 import { resetBootMetrics, hasBootMetric, markBootMetric } from '../../utils/boot_metrics'
+import { writePendingGradeTeacher } from '../../utils/grade_distribution_pending'
 
 export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoordinator => {
   const { state } = runtime
@@ -111,7 +112,15 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
       manifest_checked_at: String(raw.manifest_checked_at || raw.manifestCheckedAt || '').trim(),
       // #905：启动来源（'classic' | 'game_center'）。宿主据此走远程 HTTPS 优先 + 会话恢复取票；
       // 缺省 'classic' 保证旧持久化 session 行为完全不变（零破坏）。
-      launch_surface: String(raw.launch_surface || raw.launchSurface || 'classic').trim() || 'classic'
+      launch_surface: String(raw.launch_surface || raw.launchSurface || 'classic').trim() || 'classic',
+      // #1169 真机整改：这里是**字段白名单**，先前没有 trusted/permissions，导致宿主视图
+      // 拿不到它们（真机上表现为受控请求被本地 `MODULE_NOT_TRUSTED` 全拦）。
+      // 注意：它们只是**声明值**，真正判定信任的是 Rust（登记实例时用缓存里已验签的清单
+      // 重新验签并覆盖），前端伪造 trusted=true 不会获得任何能力。
+      trusted: raw.trusted === true,
+      permissions: Array.isArray(raw.permissions)
+        ? raw.permissions.filter((item) => typeof item === 'string')
+        : []
     }
   }
 
@@ -540,6 +549,15 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
 
   const handleNavigate = async (target: unknown) => {
     const normalized = normalizeNavigateTarget(target)
+    // #1321：给分记录的教师一次性预填（GradeDistributionView 挂载时消费并立即查询）。
+    // 在 goToView 之前写入；若导航被登录/权限拦截，预填会随 TTL 过期失效，无副作用。
+    if (normalized.view === 'grade_distribution') {
+      const payload = normalized.payload as Record<string, unknown> | null
+      const teacher = payload?.teacher
+      if (typeof teacher === 'string' && teacher.trim()) {
+        writePendingGradeTeacher(teacher)
+      }
+    }
     if (normalized.view === 'more_module_host') {
       const session = persistModuleHostSession((normalized.payload as Record<string, unknown>) || {})
       const repairedSession = await repairModuleHostSession(session)

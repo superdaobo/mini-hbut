@@ -23,9 +23,14 @@ use crate::{db, QxzkbQuery, DB_FILENAME};
 
 // ────────────────────────────────────────────────────────────
 #[derive(Debug, Deserialize)]
+/// `/cache/get` 查询参数。
+///
+/// 用 `Option` 而不是必填：axum 的参数提取发生在 handler 之前，必填字段缺失会直接
+/// 返回 400，**早于 `ensure_local_cache_auth`**，导致未带凭据的请求拿到 400 而不是 401
+/// （2026-11-06 真机发现）。改成可选后由 handler 在鉴权之后自行校验空值。
 struct CacheGetQuery {
-    table: String,
-    key: String,
+    table: Option<String>,
+    key: Option<String>,
 }
 
 // ────────────────────────────────────────────────────────────
@@ -158,6 +163,11 @@ async fn module_bundle_content(
 }
 
 // ────────────────────────────────────────────────────────────
+/// 模块内容响应的 CSP（#1166 T05）。
+///
+/// 只允许同源脚本：签名清单证明的是「这个包」，包内若再拼远端脚本就等于绕过验签。
+pub(crate) const MODULE_CONTENT_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; media-src 'self' blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' tauri://localhost https://tauri.localhost http://localhost:* http://127.0.0.1:*";
+
 async fn serve_module_bundle_file(
     state: HttpState,
     channel: String,
@@ -195,6 +205,13 @@ async fn serve_module_bundle_file(
     response
         .headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // #1166 T05：模块内容自身的 CSP —— 已签名产物不得再加载未受验证的远端脚本。
+    // 允许同源脚本与内联（现有模块多为打包产物），禁止 object/base 与顶层表单提交；
+    // frame-ancestors 只允许宿主（tauri 协议）与开发态 localhost。
+    response.headers_mut().insert(
+        "content-security-policy",
+        HeaderValue::from_static(MODULE_CONTENT_CSP),
+    );
     response
 }
 
@@ -207,8 +224,8 @@ async fn cache_get(
 {
     ensure_local_cache_auth(&headers, &state)?;
 
-    let table = req.table.trim();
-    let key = req.key.trim();
+    let table = req.table.as_deref().unwrap_or_default().trim();
+    let key = req.key.as_deref().unwrap_or_default().trim();
     if table.is_empty() || key.is_empty() {
         return Err(err(
             StatusCode::BAD_REQUEST,
@@ -458,20 +475,6 @@ async fn fetch_library_book_detail(
 }
 
 // ────────────────────────────────────────────────────────────
-async fn electricity_query_location(
-    State(state): State<HttpState>,
-    Json(req): Json<ElectricityRequest>,
-) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
-{
-    let mut client = state.client.write().await;
-    client
-        .query_electricity_location(req.payload)
-        .await
-        .map(ok)
-        .map_err(|e| err(StatusCode::BAD_REQUEST, "业务错误", e.to_string()))
-}
-
-// ────────────────────────────────────────────────────────────
 async fn electricity_query_account(
     State(state): State<HttpState>,
     Json(req): Json<ElectricityRequest>,
@@ -556,11 +559,15 @@ async fn campus_code_order_status(
 
 // GENERATED DOMAIN ROUTERS — 路由协议由原始 method+path 清单生成。
 
-pub(crate) fn router() -> Router<HttpState> {
+/// #1165 T04：模块静态内容的**独立 Router**，只由模块内容端口监听。
+///
+/// 关键点：
+/// - 这里**没有** `bridge_access_middleware`，也没有 CORS 层 —— 它只提供公开的静态资源；
+/// - 业务 API（含 `/module_bundle/prepare`、成绩、Cookie 导出）仍在 Bridge 端口，
+///   两者 **origin 不同**，模块页面即使发同源请求也读不到桥响应；
+/// - 除这两条路由外一律 404（没有默认 fallback，不留旁路）。
+pub(crate) fn module_content_router() -> Router<HttpState> {
     Router::new()
-        .route("/health", get(health))
-        .route("/module_bundle/prepare", post(module_bundle_prepare))
-        .route("/module_bundle/open", post(module_bundle_open))
         .route(
             "/module_bundle/content/:channel/:module_id/:version",
             get(module_bundle_content_index),
@@ -569,6 +576,13 @@ pub(crate) fn router() -> Router<HttpState> {
             "/module_bundle/content/:channel/:module_id/:version/*path",
             get(module_bundle_content),
         )
+}
+
+pub(crate) fn router() -> Router<HttpState> {
+    Router::new()
+        .route("/health", get(health))
+        .route("/module_bundle/prepare", post(module_bundle_prepare))
+        .route("/module_bundle/open", post(module_bundle_open))
         .route("/cache/get", get(cache_get))
         .route("/qxzkb/options", get(fetch_qxzkb_options))
         .route("/qxzkb/jcinfo", post(fetch_qxzkb_jcinfo))
@@ -578,10 +592,6 @@ pub(crate) fn router() -> Router<HttpState> {
         .route("/library/dict", post(fetch_library_dict))
         .route("/library/search", post(search_library_books))
         .route("/library/detail", post(fetch_library_book_detail))
-        .route(
-            "/electricity_query_location",
-            post(electricity_query_location),
-        )
         .route(
             "/electricity_query_account",
             post(electricity_query_account),

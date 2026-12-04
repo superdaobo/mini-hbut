@@ -1,0 +1,28 @@
+{
+  "module_id": "account_security",
+  "version": "1.0.0",
+  "release_seq": 1,
+  "channel": "main",
+  "module_name": "账号安全概览",
+  "entry_path": "index.html",
+  "package_sha256": "77897a0bfaa7c08f4bef3e5db46e425d7b40ad23710ee8149782d1c759ed06e7",
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [
+    "school.portal_client_ip",
+    "school.portal_page_view"
+  ],
+  "publisher_key_id": "dev-test-1",
+  "package_url": "http://127.0.0.1:8899/modules/account_security-1.0.0/bundle.zip",
+  "package_size": 0,
+  "open_url": "",
+  "schema_version": 1,
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "dev-test-1",
+    "value": "QTVIDMctjvS7FlqK7CTAy2nrQ1NkNjsdfIFcui7igqnaR1HXI-XBW0QlRpfz8BOSw5F2ugTM64XFltJiCBFdDQ"
+  }
+}

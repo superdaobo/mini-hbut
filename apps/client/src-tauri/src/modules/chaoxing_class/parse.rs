@@ -139,14 +139,22 @@ pub(super) fn normalize_url(raw: &str) -> String {
 
 pub(super) fn looks_like_login_html(html: &str) -> bool {
     let h = html.to_ascii_lowercase();
-    h.contains("passport2.chaoxing.com")
+    // 明确的登录页特征（任一命中即可判定）
+    if h.contains("passport2.chaoxing.com")
         || h.contains("用户登录")
         || h.contains("id=\"loginname\"")
         || h.contains("name=\"uname\"")
-        || (h.contains("login")
-            && h.contains("password")
-            && h.contains("fid")
-            && !h.contains("courseid"))
+    {
+        return true;
+    }
+    // 宽松组合需要排除资料列表页：页面脚本里同样可能出现 login/password/fid 字样（#1296）
+    let looks_like_datalist =
+        h.contains("databody_td") || h.contains("dataname") || h.contains("dataid");
+    h.contains("login")
+        && h.contains("password")
+        && h.contains("fid")
+        && !h.contains("courseid")
+        && !looks_like_datalist
 }
 
 /// getInviteCode 等接口应返回 JSON；HTML 文档视为会话失效（#375）
@@ -174,6 +182,36 @@ pub(super) fn looks_like_login_url(url: &str) -> bool {
     u.contains("passport2.chaoxing.com")
         || u.contains("authserver/login")
         || (u.contains("/login") && u.contains("refer="))
+}
+
+/// 命中超星反爬虫/人机验证码拦截页（例如 `antispiderShowVerify.ac`）（#1381）
+pub(super) fn looks_like_antispider_url(url: &str) -> bool {
+    let u = url.to_ascii_lowercase();
+    u.contains("antispidershowverify")
+        || u.contains("antispider")
+        || u.contains("captcha.chaoxing.com")
+        || (u.contains("chaoxing.com") && u.contains("/verify/captcha"))
+}
+
+/// 响应 HTML 是否为超星反爬人机校验页（#1381）
+pub(super) fn looks_like_antispider_html(html: &str) -> bool {
+    let h = html.to_ascii_lowercase();
+    // 强特征优先命中（antispiderShowVerify 等）
+    if h.contains("antispidershowverify") || h.contains("antispider") {
+        return true;
+    }
+    // 宽松中文校验词：排除明确登录页与已含课程入班域的正常页，避免误伤 SSO 重桥接或正常解析
+    if looks_like_login_html(html) {
+        return false;
+    }
+    if h.contains("courseid") && (h.contains("clazzid") || h.contains("classid")) {
+        return false;
+    }
+    (html.contains("滑动完成拼图")
+        || html.contains("访问过于频繁")
+        || html.contains("安全验证")
+        || html.contains("请输入验证码"))
+        && (h.contains("chaoxing") || h.contains("verify"))
 }
 
 /// 资料列表页是否像「未加入班级 / 无权访问」（#360）
@@ -310,6 +348,16 @@ mod tests {
         assert!(!looks_like_login_html(
             r#"<input id="courseId" value="1" /><div class="course-name">x</div>"#
         ));
+        // #1296：资料列表页含 login/password/fid 字样（脚本/隐藏域）时不得误判为登录页
+        let datalist = r##"
+            <html><head><script>var login=1; var passwordField=1; jQuery("#fid")</script></head>
+            <body><ul class="dataBody_td" id="1" dataid="9" dataname="大一"></ul></body></html>
+        "##;
+        assert!(!looks_like_login_html(datalist));
+        // 真正的登录页（passport2 域名）仍然命中
+        assert!(looks_like_login_html(
+            r#"<form action="https://passport2.chaoxing.com/login"><input name="uname"></form>"#
+        ));
     }
 
     #[test]
@@ -330,5 +378,31 @@ mod tests {
         let s = short_net_err(raw);
         assert!(!s.contains("mooc2-ans"));
         assert!(s.contains("重试") || s.contains("连接"));
+    }
+
+    #[test]
+    fn detect_antispider_url_and_html() {
+        assert!(looks_like_antispider_url(
+            "http://i.chaoxing.com/antispiderShowVerify.ac?ip=1.2.3.4&sn=abc"
+        ));
+        assert!(!looks_like_antispider_url(
+            "https://mooc1.chaoxing.com/addcourse/pcqrcodemiddleview?inviteCode=18853572"
+        ));
+        assert!(looks_like_antispider_html(
+            "<!doctype html><form action='/antispiderShowVerify.ac'>安全验证</form>"
+        ));
+        assert!(looks_like_antispider_html(
+            "<html><title>安全验证</title><script src='https://i.chaoxing.com/verify.js'></script></html>"
+        ));
+        // 登录页或含课程入班隐藏域的正常页不得被宽松关键词误判为反爬
+        assert!(!looks_like_antispider_html(
+            "<html><title>用户登录</title><form action='https://passport2.chaoxing.com/login'>请输入验证码</form></html>"
+        ));
+        assert!(!looks_like_antispider_html(
+            "<html><input id='courseId' value='264356359'/><input id='clazzId' value='148246853'/><script>var tip='安全验证 chaoxing';</script></html>"
+        ));
+        assert!(!looks_like_antispider_html(
+            "<html><input id='courseId' value='264356359'/></html>"
+        ));
     }
 }

@@ -21,6 +21,10 @@ import { CLOUD_SYNC_UPDATED_EVENT } from '../utils/cloud_sync.js'
 import { pushDebugLog } from '../utils/debug_logger'
 import { formatRelativeTime } from '../utils/time.js'
 
+import { useAuthStore } from '../stores/auth'
+import { isTeacherRole } from '../config/role_capabilities.js'
+import TeacherClassScheduleView from '../features/teacher/views/TeacherClassScheduleView.vue'
+import TeacherRoomScheduleView from '../features/teacher/views/TeacherRoomScheduleView.vue'
 import { useConfirmDialog } from '../features/schedule/composables/useConfirmDialog'
 import { useScheduleMenu } from '../features/schedule/composables/useScheduleMenu'
 import { useScheduleSemester } from '../features/schedule/composables/useScheduleSemester'
@@ -34,6 +38,8 @@ import { useScheduleSync } from '../features/schedule/composables/useScheduleSyn
 import { useScheduleTermStart } from '../features/schedule/composables/useScheduleTermStart'
 // #833 Wave2：个人日程（数据层 + 统一「添加安排」编辑器）
 import { useScheduleEventData } from '../features/schedule/composables/useScheduleEventData'
+// 考试叠加层：教务考试安排只读叠加到课表（与「考试安排」页共享数据与缓存）
+import { useScheduleExamData } from '../features/schedule/composables/useScheduleExamData'
 import { useScheduleEvents } from '../features/schedule/composables/useScheduleEvents'
 // #1029：日程 CRUD 后把「今日日程」同步到桌面小组件
 import { writeTodayEventsToWidget } from '../utils/widget_bridge'
@@ -54,6 +60,8 @@ import ScheduleCourseDetail from '../features/schedule/components/ScheduleCourse
 import ScheduleAddArrangementDialog from '../features/schedule/components/ScheduleAddArrangementDialog.vue'
 // #838：日程详情 surface（与课程详情业务类型分离）
 import ScheduleEventDetail from '../features/schedule/components/ScheduleEventDetail.vue'
+// 考试详情（只读：课程 / 时间 / 考场 / 座位号）
+import ScheduleExamDetail from '../features/schedule/components/ScheduleExamDetail.vue'
 import ScheduleCourseImportDialog from '../features/schedule/components/ScheduleCourseImportDialog.vue'
 import ScheduleManageCoursesDialog from '../features/schedule/components/ScheduleManageCoursesDialog.vue'
 import ScheduleWeekPicker from '../features/schedule/components/ScheduleWeekPicker.vue'
@@ -65,7 +73,7 @@ const props = defineProps({
   widgetPeriod: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['back', 'logout', 'widget-deeplink-consumed'])
+const emit = defineEmits(['back', 'logout', 'widget-deeplink-consumed', 'open-exams', 'open-grade-distribution'])
 
 // ============ 组合式状态（按依赖顺序实例化） ============
 const confirmDialog = useConfirmDialog()
@@ -86,6 +94,9 @@ const detail = useScheduleDetail({ data, semester: semesterApi })
 const editor = useScheduleEditor({ props, data, semester: semesterApi, detail, menu, confirmDialog })
 // #833 Wave2：当前周个人日程数据层（按 weekDates 区间拉取；含切周竞态令牌与失败降级）
 const eventData = useScheduleEventData({ props, semester: semesterApi })
+// 考试叠加层：与「考试安排」页同接口同缓存 key（exams:{学号}:{学期}），
+// 整学期只拉一次、切周本地过滤；失败静默降级，不影响课表可用性。
+const examData = useScheduleExamData({ props, semester: semesterApi })
 // #833 Wave2：日程草稿与 CRUD；变更成功后重拉当前周日程，保证网格即时同步
 const events = useScheduleEvents({
   props,
@@ -144,6 +155,44 @@ const eventDetail = useScheduleEventDetail({
     showArrangement.value = true
   }
 })
+// 考试详情（只读 surface）：点考试卡或列顶/列底 indicator 时打开
+const showExamDetail = ref(false)
+
+// goal-22：课表 Tab 的教师三档（学生身份恒为 'mine' 且不显示 Tab）
+const authStore = useAuthStore()
+const isTeacherUser = computed(() => isTeacherRole(authStore.role))
+const teacherScheduleScope = ref('mine')
+const teacherScopeOptions = computed(() =>
+  isTeacherUser.value
+    ? [
+        { id: 'mine', labelKey: 'teacher.schedule.scope.mine' },
+        { id: 'class', labelKey: 'teacher.schedule.scope.class' },
+        { id: 'room', labelKey: 'teacher.schedule.scope.room' }
+      ]
+    : []
+)
+const onTeacherScopeChange = (id: string) => {
+  teacherScheduleScope.value = id
+}
+const selectedExam = ref<any>(null)
+
+const handleOpenExamDetail = (raw: any) => {
+  if (!raw) return
+  selectedExam.value = raw
+  showExamDetail.value = true
+}
+
+const closeExamDetail = () => {
+  showExamDetail.value = false
+  selectedExam.value = null
+}
+
+/** 考试详情 →「查看全部考试」：关闭详情并交给顶层导航到考试安排页 */
+const handleOpenAllExams = () => {
+  closeExamDetail()
+  emit('open-exams')
+}
+
 const io = useScheduleIO({ props, data, semester: semesterApi, editor, confirmDialog })
 // #815：AI 课表导入（Parser / Merge / Conflict / Colors / Commit 编排）
 const importApi = useScheduleImport({ props, data, semester: semesterApi, editor })
@@ -173,6 +222,7 @@ const anyOverlayOpen = computed(() => {
     menu.showMenu.value ||
     detail.showDetail.value ||
     eventDetail.showEventDetail.value ||
+    showExamDetail.value ||
     showArrangement.value ||
     editor.showAddCourse.value ||
     editor.showManageCourses.value ||
@@ -201,6 +251,7 @@ const {
   semester,
   semesterDraft,
   currentWeek,
+  weekOfToday,
   selectedWeek,
   totalWeeks,
 
@@ -244,6 +295,11 @@ const {
 } = data
 // 详情
 const { showDetail, selectedCourse, detailActionError } = detail
+// #1321：课程详情教师快捷跳转给分记录 —— 先关闭详情弹窗，再把 payload 转发给父层
+const handleOpenGradeDistribution = (payload: { teacher: string }) => {
+  showDetail.value = false
+  emit('open-grade-distribution', payload)
+}
 // 编辑
 const {
   courseDialogSemester,
@@ -695,6 +751,7 @@ onBeforeUnmount(() => {
   >
     <!-- 头部导航 -->
     <ScheduleTopbar
+        v-if="teacherScheduleScope === 'mine'"
       :semester="semester"
       :selected-week="selectedWeek"
       :total-weeks="totalWeeks"
@@ -702,8 +759,36 @@ onBeforeUnmount(() => {
       @toggle-menu="handleToggleMenu"
     />
 
+    <!-- goal-22：教师三档（我的课表 / 班级课表 / 教室课表）——学生身份不渲染 -->
+    <div v-if="teacherScopeOptions.length > 1" class="teacher-scope-tabs">
+      <button
+        v-for="opt in teacherScopeOptions"
+        :key="opt.id"
+        type="button"
+        class="teacher-scope-tab"
+        :class="{ 'teacher-scope-tab--active': teacherScheduleScope === opt.id }"
+        :aria-pressed="teacherScheduleScope === opt.id"
+        @click="onTeacherScopeChange(opt.id)"
+      >
+        {{ t(opt.labelKey) }}
+      </button>
+    </div>
+
+    <!-- 班级 / 教室档：复用独立页（embedded 模式，不渲染页头） -->
+    <TeacherClassScheduleView
+      v-if="teacherScheduleScope === 'class'"
+      embedded
+      @back="teacherScheduleScope = 'mine'"
+    />
+    <TeacherRoomScheduleView
+      v-else-if="teacherScheduleScope === 'room'"
+      embedded
+      @back="teacherScheduleScope = 'mine'"
+    />
+
     <!-- 抽屉：学期/样式/课程管理/同步/导出 -->
     <ScheduleDrawer
+        v-if="teacherScheduleScope === 'mine'"
       :show-menu="showMenu"
       :semester-options="semesterOptions"
       :semester-draft="semesterDraft"
@@ -758,6 +843,7 @@ onBeforeUnmount(() => {
       :vacation-notice="vacationNotice"
       :error-msg="errorMsg"
       :current-week="currentWeek"
+      :has-current-week="weekOfToday > 0"
       :selected-week="selectedWeek"
       :term-start-notice="termStart.termStartNotice.value"
       @jump-current="jumpToCurrentWeek"
@@ -765,6 +851,7 @@ onBeforeUnmount(() => {
 
     <!-- 课表主体 -->
     <ScheduleGrid
+        v-if="teacherScheduleScope === 'mine'"
       :week-dates="weekDates"
       :current-month="currentMonth"
       :selected-week="selectedWeek"
@@ -774,11 +861,13 @@ onBeforeUnmount(() => {
       :get-courses-for-day="grid.getCoursesForDay"
       :get-course-style="grid.getCourseCardStyle"
       :get-events-for-day="eventData.getEventsForDay"
+      :get-exams-for-day="examData.getExamsForDay"
       :view-mode="scheduleViewMode"
       :selection-reset-nonce="gridSelectionResetNonce"
       :is-widget-highlighted="grid.isWidgetHighlighted"
       @open-detail="detail.openDetail"
       @open-event-detail="handleOpenEventDetail"
+      @open-exam-detail="handleOpenExamDetail"
       @confirm-blank-selection="handleConfirmBlankSelection"
     />
 
@@ -794,6 +883,7 @@ onBeforeUnmount(() => {
       @delete-custom-course="editor.deleteCustomCourse"
       @remove-official-course="editor.removeOfficialCourse"
       @copy-detail="detail.copySelectedCourseDetail"
+      @open-grade-distribution="handleOpenGradeDistribution"
     />
 
     <!-- 添加/修改课程弹窗 -->
@@ -807,6 +897,14 @@ onBeforeUnmount(() => {
       @close="eventDetail.closeEventDetail"
       @edit="eventDetail.requestEditEvent"
       @delete="eventDetail.requestDeleteEvent"
+    />
+
+    <!-- 考试详情（只读）：「查看全部考试」由 App 顶层导航到考试安排页 -->
+    <ScheduleExamDetail
+      :show="showExamDetail"
+      :exam="selectedExam"
+      @close="closeExamDetail"
+      @open-all-exams="handleOpenAllExams"
     />
 
     <!-- #836：统一「添加安排」弹窗（创建态可切 课程|日程；编辑态类型锁定） -->
@@ -948,6 +1046,22 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   padding-top: 0;
   position: relative;
+  /* 滑动翻周时禁止浏览器把日期文字当作文本选中（否则会画出默认蓝色选区）；
+     子组件里的课程表单输入框由下方 :deep() 规则单独恢复可选中 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 恢复输入类元素的可选中：课程表单的 input/textarea 位于子组件（ScheduleAddArrangementDialog 等）内，
+   带子组件的 scoped 属性，普通后代选择器跨不到，必须用 :deep()。
+   Chrome 中祖先 user-select: none 不影响 input 内部文字选中，但 Safari/WKWebView 历史上会继承，
+   此规则为 iOS 兜底。 */
+.schedule-view :deep(input),
+.schedule-view :deep(textarea),
+.schedule-view :deep([contenteditable='true']) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* 语义化占位（原 semester-badge 无对应 DOM，保留选择器兼容外部样式覆盖） */
@@ -1018,5 +1132,38 @@ onBeforeUnmount(() => {
     --topbar-height: 42px;
     --date-header-height: 44px;
   }
+}
+
+/* goal-22：课表 Tab 的教师三档 */
+.teacher-scope-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 4px;
+  overflow-x: auto;
+}
+.teacher-scope-tab {
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(71, 85, 105);
+  background: rgba(226, 232, 240, 0.6);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.teacher-scope-tab--active {
+  color: #ffffff;
+  background: rgb(37, 99, 235);
+}
+html:is(.dark, [data-theme='graphite_night']) .teacher-scope-tab {
+  color: rgb(148, 163, 184);
+  background: rgba(51, 65, 85, 0.6);
+}
+html:is(.dark, [data-theme='graphite_night']) .teacher-scope-tab--active {
+  color: #ffffff;
+  background: rgb(37, 99, 235);
+}
+.tch-embedded {
+  padding-bottom: 8px;
 }
 </style>

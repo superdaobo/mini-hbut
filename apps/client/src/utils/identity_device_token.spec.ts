@@ -17,11 +17,15 @@ import {
   setIdentityAccessTokenProvider
 } from './identity_access_token'
 import {
+  DEFAULT_STUDENT_ID_CLAIM,
+  DEFAULT_STUDENT_ID_CLAIM_FALLBACKS,
   IDENTITY_DEVICE_TOKEN_LOGIN_EVENT,
   IDENTITY_DEVICE_TOKEN_LOGOUT_EVENT,
   createIdentityDeviceTokenProvider,
   decodeAccessTokenStudentId,
+  decodeStudentIdFromPayload,
   installIdentityDeviceTokenProvider,
+  resolveStudentIdClaimPolicy,
   type DeviceTokenNativePayload
 } from './identity_device_token'
 import { IDENTITY_DEVICE_ID_KEY } from '../features/identity/identityStore'
@@ -29,6 +33,9 @@ import { IDENTITY_DEVICE_ID_KEY } from '../features/identity/identityStore'
 const DEVICE_ID = '0198a1b2c3d4e5f6a7b8c9d0'
 const STUDENT_ID = '2023010101'
 const OTHER_STUDENT_ID = '2023010199'
+// #1171 T13：默认 fixture 携带 canonical issuer（与 identityIssuers.PRODUCTION_CANONICAL_ISSUER 同源）
+const CANONICAL_ISSUER = 'https://id.xn--vhq74jc2fzpchter27a.com'
+const EVIL_ISSUER = 'https://evil.example.com'
 
 /** 构造三段式假 JWT（payload 可指定 claims）；签名段只是占位（本模块不验签） */
 const makeJwt = (claims: Record<string, unknown>): string => {
@@ -43,6 +50,7 @@ const makeJwt = (claims: Record<string, unknown>): string => {
 
 const okPayload = (claims: Record<string, unknown> = {}): DeviceTokenNativePayload => ({
   access_token: makeJwt({
+    iss: CANONICAL_ISSUER,
     aud: 'mini-hbut-hf-api',
     scope: 'game.read game.play',
     hbut_student_id: STUDENT_ID,
@@ -260,6 +268,50 @@ describe('#902 设备换票 provider', () => {
     expect(await matched.getAccessToken()).toBe(okPayload().access_token)
   })
 
+  it('#1171 T13：未知 issuer 显式拒绝：换票返回 null，可读错误含实际 issuer 且不含完整令牌', async () => {
+    const reports: string[] = []
+    const provider = createIdentityDeviceTokenProvider({
+      invoke: makeInvoke(async () => okPayload({ iss: EVIL_ISSUER })),
+      isTauri: () => true,
+      report: (message) => reports.push(message)
+    })
+    expect(await provider.getAccessToken()).toBeNull()
+    expect(reports.length).toBe(1)
+    expect(reports[0]).toContain(EVIL_ISSUER)
+    expect(reports[0]).toContain('拒绝')
+    const token = okPayload({ iss: EVIL_ISSUER }).access_token
+    expect(reports[0]).not.toContain(token)
+  })
+
+  it('#1171 T13：缺少 iss claim 同样拒绝（不得降级为不校验）', async () => {
+    const reports: string[] = []
+    // 构造缺 iss 的令牌（payload 里没有 iss claim）
+    const noIss = makeJwt({
+      aud: 'mini-hbut-hf-api',
+      hbut_student_id: STUDENT_ID
+    })
+    const missing = createIdentityDeviceTokenProvider({
+      invoke: makeInvoke(async () => ({
+        access_token: noIss,
+        token_type: 'Bearer',
+        expires_in: 900,
+        expires_at: '2026-09-27T10:15:00.000Z'
+      })),
+      isTauri: () => true,
+      report: (message) => reports.push(message)
+    })
+    expect(await missing.getAccessToken()).toBeNull()
+    expect(reports.join('|')).toContain('拒绝')
+  })
+
+  it('#1171 T13：canonical issuer 正常通过（既有成功路径不受影响）', async () => {
+    const provider = createIdentityDeviceTokenProvider({
+      invoke: makeInvoke(async () => okPayload()),
+      isTauri: () => true
+    })
+    expect(await provider.getAccessToken()).toBe(okPayload().access_token)
+  })
+
   it('绝不写任何 storage（AT 仅内存；只允许读取 device_id / 会话学号）', async () => {
     const invoke = makeInvoke()
     installIdentityDeviceTokenProvider({ invoke, isTauri: () => true })
@@ -289,5 +341,127 @@ describe('#902 设备换票 provider', () => {
     expect(invoke).toHaveBeenCalledTimes(2)
     const args = invoke.mock.calls[0]?.[1] as Record<string, unknown>
     expect(Object.keys(args).sort()).toEqual(['baseUrl', 'deviceId'])
+  })
+})
+
+// ── P2-6（#1210）：claim 名可配置（策略解析 + payload 取号回归） ─────────────────
+// 规格 §2.1：默认行为零变化（不设 env 时 hbut_student_id 命中结果与原先一致）；
+// env 非法时不抛错（忽略并回落默认）；`decodeAccessTokenStudentId` 内部改走策略。
+describe('P2-6（#1210）claim 名策略：学号 claim 名可配置', () => {
+  beforeEach(() => {
+    // 两个 env 显式重置为空（= 未设 → 默认策略）；避免 env 桩跨用例泄漏
+    vi.stubEnv('VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM', '')
+    vi.stubEnv('VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM_FALLBACKS', '')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('默认：不设 env 时策略 = hbut_student_id + 默认回退链，且 hbut_student_id 命中', () => {
+    expect(DEFAULT_STUDENT_ID_CLAIM).toBe('hbut_student_id')
+    expect([...DEFAULT_STUDENT_ID_CLAIM_FALLBACKS]).toEqual(['oauth_OIDC_id', 'student_id'])
+    const policy = resolveStudentIdClaimPolicy()
+    expect(policy.primary).toBe('hbut_student_id')
+    expect(policy.fallbacks).toEqual(['oauth_OIDC_id', 'student_id'])
+    // 默认命中（与既有行为一致：payload 的 hbut_student_id 原样取出）
+    expect(decodeStudentIdFromPayload({ hbut_student_id: STUDENT_ID })).toBe(STUDENT_ID)
+  })
+
+  it('改 env 主名为 oauth_OIDC_id：命中 oauth_OIDC_id（证明配置生效）', () => {
+    vi.stubEnv('VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM', 'oauth_OIDC_id')
+    const policy = resolveStudentIdClaimPolicy()
+    expect(policy.primary).toBe('oauth_OIDC_id')
+    // 主名从回退链中剔除（去重）
+    expect(policy.fallbacks).toEqual(['student_id'])
+    // 策略取号 + 既有入口 decodeAccessTokenStudentId 内部都改走策略
+    expect(decodeStudentIdFromPayload({ oauth_OIDC_id: STUDENT_ID })).toBe(STUDENT_ID)
+    const token = makeJwt({ iss: CANONICAL_ISSUER, oauth_OIDC_id: STUDENT_ID })
+    expect(decodeAccessTokenStudentId(token)).toBe(STUDENT_ID)
+  })
+
+  it('回退链：主名缺失时按序尝试 oauth_OIDC_id → student_id；多值同时存在时主名优先', () => {
+    // 主名缺失 → 第一个回退命中
+    expect(decodeStudentIdFromPayload({ oauth_OIDC_id: '2023010102' })).toBe('2023010102')
+    // 前一个缺失 → 第二个回退命中
+    expect(decodeStudentIdFromPayload({ student_id: '2023010103' })).toBe('2023010103')
+    // 全部候选都有值 → 主名优先（顺序正确）
+    expect(
+      decodeStudentIdFromPayload({
+        hbut_student_id: '2023010101',
+        oauth_OIDC_id: '2023010102',
+        student_id: '2023010103'
+      })
+    ).toBe('2023010101')
+  })
+
+  it('全部缺失返回 ""；非对象 payload 也返回 ""（绝不抛错）', () => {
+    expect(decodeStudentIdFromPayload({})).toBe('')
+    expect(decodeStudentIdFromPayload({ other_claim: 'x' })).toBe('')
+    for (const bad of [undefined, null, 'str', 42, ['arr']]) {
+      expect(decodeStudentIdFromPayload(bad)).toBe('')
+    }
+    // 纯空白字符串视为缺失（按策略回退到下一个候选）
+    expect(
+      decodeStudentIdFromPayload({ hbut_student_id: '   ', oauth_OIDC_id: '2023010104' })
+    ).toBe('2023010104')
+  })
+
+  it('非法 env：主名非法 → 忽略并回落默认；回退全非法 → 忽略并回落默认（不抛错）', () => {
+    // 主名含 / 与空白、回退含非法项 —— 均不匹配 ^[A-Za-z_][A-Za-z0-9_.]{0,63}$
+    vi.stubEnv('VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM', '../x')
+    vi.stubEnv('VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM_FALLBACKS', '../y,bad name')
+    const policy = resolveStudentIdClaimPolicy() // 必须不抛
+    expect(policy.primary).toBe(DEFAULT_STUDENT_ID_CLAIM)
+    expect(policy.fallbacks).toEqual([...DEFAULT_STUDENT_ID_CLAIM_FALLBACKS])
+    // 解码行为回落默认策略（hbut_student_id 仍命中）
+    expect(decodeStudentIdFromPayload({ hbut_student_id: STUDENT_ID })).toBe(STUDENT_ID)
+
+    // 混合列表：合法项保留、非法项逐条忽略（顺序不变）
+    vi.stubEnv('VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM', '')
+    vi.stubEnv('VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM_FALLBACKS', 'oauth_OIDC_id,../z,student_id')
+    const mixed = resolveStudentIdClaimPolicy()
+    expect(mixed.primary).toBe('hbut_student_id')
+    expect(mixed.fallbacks).toEqual(['oauth_OIDC_id', 'student_id'])
+  })
+
+  it('与既有 decodeAccessTokenStudentId 行为一致：默认 env 下 hbut_student_id 命中 / 非法输入返回空串', () => {
+    // 默认 env：与旧实现同输入同输出（hbut_student_id 命中结果不变）
+    expect(decodeAccessTokenStudentId(makeJwt({ hbut_student_id: STUDENT_ID }))).toBe(STUDENT_ID)
+    // 非法输入返回 '' 不抛（既有用例语义保持不变）
+    for (const bad of ['', 'not-a-jwt', 'a.b', 'a.b.c.d', 'x.y.z']) {
+      expect(decodeAccessTokenStudentId(bad)).toBe('')
+    }
+    // 缺 iss 的令牌同样能取学号（本函数只解码，不验签/不校验 issuer）
+    expect(decodeAccessTokenStudentId(makeJwt({ hbut_student_id: STUDENT_ID }))).toBe(STUDENT_ID)
+  })
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 复核 O-2/O-3 回归：claim 名校验与 ocr 同口径（拒 `..`）+ 非默认名告警一次
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('claim 名校验（O-2）与非默认名告警（O-3）', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it("含 '..' 的 claim 名被拒绝并回落默认", () => {
+    vi.stubEnv('VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM', 'x..y')
+    const policy = resolveStudentIdClaimPolicy()
+    expect(policy.primary).toBe('hbut_student_id')
+    expect(policy.fallbacks).not.toContain('x..y')
+  })
+
+  it('非默认主名生效且只告警一次', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubEnv('VITE_HBUT_IDENTITY_STUDENT_ID_CLAIM', 'oauth_OIDC_id')
+    const first = resolveStudentIdClaimPolicy()
+    const second = resolveStudentIdClaimPolicy()
+    expect(first.primary).toBe('oauth_OIDC_id')
+    expect(second.primary).toBe('oauth_OIDC_id')
+    const related = warn.mock.calls.filter((c) => String(c[0]).includes('学号 claim 名'))
+    expect(related.length).toBeLessThanOrEqual(1)
   })
 })

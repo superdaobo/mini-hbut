@@ -47,6 +47,113 @@ export const isAbsoluteHttpUrl = (url) => /^https?:\/\//i.test(safeText(url))
 export const isLocalModuleBridgePreviewUrl = (url) =>
   /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/module_bundle\/content\//i.test(safeText(url))
 
+/**
+ * #1165 T04：模块静态内容独立端口（与业务 Bridge 端口不同 origin）。
+ * 默认 4398，与 Rust 侧 `module_bundle::module_content_port()` 的默认值保持一致；
+ * 生产构建若改了端口，需要同时改 `tauri.conf.json` 的 `frame-src`。
+ */
+export const MODULE_CONTENT_PORT = 4398
+
+/** 模块内容 origin（用于来源比较，不含末尾斜杠）。 */
+export const getModuleContentOrigin = () => `http://127.0.0.1:${MODULE_CONTENT_PORT}`
+
+/**
+ * #1168 T07：允许「直接内嵌」的远端 host 白名单（与模块 CDN 同源）。
+ *
+ * 背景：目录条目可以给任意 `open_url`，而宿主会直接把它当嵌入地址 —— 这等于绕过
+ * `module_bundle` 与发布者验签去执行一段远端代码。G-E 检查把这条列为必须收紧的旁路。
+ * 规则：Tauri 运行时，非本机模块内容的绝对 http(s) 地址只有在**白名单 host** 内才允许
+ * 直接嵌入；其它地址一律丢弃（回退到本机已签名包或报不可用）。
+ */
+export const MODULE_REMOTE_OPEN_HOSTS = Object.freeze(['hbut.6661111.xyz'])
+
+/** 解析 URL 的 host（无协议 / 非法 → ''）。 */
+const urlHost = (url) => {
+  const text = safeText(url)
+  if (!text) return ''
+  try {
+    return new URL(text).hostname.toLowerCase()
+  } catch {
+    return ''
+  }
+}
+
+/** 远程 open_url 是否可信（白名单 host + https + 无 userinfo）。 */
+export const isTrustedRemoteModuleUrl = (url) => {
+  const text = safeText(url)
+  if (!isAbsoluteHttpUrl(text)) return false
+  try {
+    const parsed = new URL(text)
+    // 带用户名/密码的 URL（`https://evil@good.host/`）一律拒绝：host 看着对，实际是可伪造的跳板
+    if (parsed.username || parsed.password) return false
+    if (parsed.protocol !== 'https:') return false
+    if (parsed.hostname.toLowerCase() !== parsed.hostname) return false
+    return MODULE_REMOTE_OPEN_HOSTS.includes(parsed.hostname.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
+/**
+ * DEV 构建下的**回环地址豁免**（仅用于真机/本地验证真实 CDN 流程）。
+ *
+ * 背景：`isTrustedRemoteModuleUrl` 要求 https + 固定白名单 host，因此用本地静态 CDN
+ * （`http://127.0.0.1:<port>/...`）跑游戏中心时，远端嵌入会被判 `invalid`，
+ * 真实面板与游戏包就永远加载不了（无法验证游戏链路）。
+ *
+ * 安全边界（必须保持）：
+ * - 只在 **DEV** 构建生效（调用点用 `import.meta.env.DEV` 门控），生产/Release 一律不豁免；
+ * - 只豁免**回环**主机（`127.0.0.1` / `localhost` / `[::1]`），且不带 userinfo；
+ * - 只是「允许嵌入」，不涉及任何能力/验签：模块内容仍然跑在 sandbox iframe 里，
+ *   受控请求仍走 Rust 的能力登记表与实例信任。
+ */
+export const isDevLoopbackModuleUrl = (url) => {
+  const text = safeText(url)
+  if (!isAbsoluteHttpUrl(text)) return false
+  try {
+    const parsed = new URL(text)
+    if (parsed.username || parsed.password) return false
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1'
+  } catch {
+    return false
+  }
+}
+
+/** #1166 T05：模块签名/清单类错误码（Rust 返回，形如 `CODE: 细节`）。 */
+export const MODULE_SIGNING_ERROR_CODES = Object.freeze([
+  'MODULE_SIGNATURE_MISSING',
+  'MODULE_SIGNATURE_INVALID',
+  'MODULE_SIGNATURE_ALG_UNSUPPORTED',
+  'MODULE_PUBLISHER_KEY_UNKNOWN',
+  'MODULE_MANIFEST_INVALID',
+  'MODULE_PROTOCOL_UNSUPPORTED',
+  'MODULE_RELEASE_REPLAY'
+])
+
+/**
+ * 从错误消息里解出签名类错误码（大小写敏感，取首个 `CODE:` 前缀）。
+ * 非签名类错误返回 ''，调用方原样展示原文。
+ */
+export const extractModuleSigningErrorCode = (message) => {
+  const text = safeText(message)
+  const matched = MODULE_SIGNING_ERROR_CODES.find(
+    (code) => text === code || text.startsWith(`${code}:`) || text.startsWith(`${code} `)
+  )
+  return matched || ''
+}
+
+/** 对应的 i18n key（无匹配返回 ''）。 */
+export const moduleSigningErrorKey = (message) => {
+  const code = extractModuleSigningErrorCode(message)
+  return code ? `more.moduleSigning.${code}` : ''
+}
+
+/** 判断一个 origin 是否是「本机模块内容服务」的 origin。 */
+export const isLocalModuleContentOrigin = (origin) =>
+  safeText(origin).replace(/\/$/, '') === getModuleContentOrigin()
+
 export const canUseLocalModuleBridgePreview = () => isTauriRuntime() && !isLikelyAndroidUserAgent()
 
 export const describeError = (error) => {
