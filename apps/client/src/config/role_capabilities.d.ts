@@ -23,7 +23,7 @@ export const MAIN_TAB_VIEW_IDS: Set<string>
 /** 教师专属视图 id（E0 预注册）。 */
 export const TEACHER_VIEW_IDS: Set<string>
 
-/** 明确拒绝非教师身份（学生 / 未知角色）访问的教师独占视图集合。 */
+/** 严格仅教师可访问的视图 id（学生 / 非教师身份会被路由门禁显式拦截，如 #1360 / #1358）。 */
 export const TEACHER_ONLY_VIEW_IDS: Set<string>
 
 /** E4 适配后对教师开放的共享视图 id。 */
@@ -33,7 +33,7 @@ export const TEACHER_SHARED_VIEW_IDS: Set<string>
 export const TEACHER_ALLOWED_VIEW_IDS: Set<string>
 
 /**
- * 路由级角色能力门禁：非教师身份一律放行（学生零回归）；
+ * 路由级角色能力门禁：非教师身份对 `TEACHER_ONLY_VIEW_IDS` 显式拦截，其余放行；
  * 教师身份仅放行登记在 TEACHER_ALLOWED_VIEW_IDS 的视图，未登记默认拒绝。
  */
 export function isViewAllowedForRole(viewId: unknown, role: unknown): boolean

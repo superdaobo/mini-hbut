@@ -55,6 +55,9 @@ pub(crate) mod portal_cards;
 pub(crate) mod roster;
 pub(crate) mod schedule_extra;
 
+// #1360：教师端一码通校园码（严格只读：仅状态、配置与票据只读信息，零支付/付款码调用）。
+pub(crate) mod campus_code;
+
 // #1358：教师端一码通（严格 POST JSON，钱包分项聚合、无实体卡过滤、本人流水、校园通知、仅开放已绑定网费）。
 pub(crate) mod one_code;
 pub(crate) mod one_code_parse;

@@ -8,6 +8,9 @@ fn main() {
     let app_commands: &[&str] = &[
         "add_custom_schedule_course",
         "add_schedule_event",
+        "app_center_close_all_windows",
+        "app_center_list_windows",
+        "app_center_open_window",
         "auto_relogin_from_stored",
         "backup_database_now",
         "bridge_session_token",
@@ -264,6 +267,7 @@ fn main() {
         "sync_schedule",
         "teacher_adjustment_fetch",
         "teacher_attendance_fetch",
+        "teacher_campus_code_fetch",
         "teacher_chaoxing_analytics_fetch",
         "teacher_chaoxing_courses_fetch",
         "teacher_chaoxing_monitor_fetch",
