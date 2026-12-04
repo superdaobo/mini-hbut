@@ -149,3 +149,13 @@ test('edgeone.json 缺强缓存、缺 /releases no-store、超 30 条规则或�
   assert.ok(errors.some((e) => e.includes('X-Frame-Options: DENY')));
   assert.ok(errors.some((e) => e.includes('stable-latest.json')));
 });
+
+test('edgeone.json 特例规则排在通配规则之前时硬门禁明确阻断', () => {
+  const config = JSON.parse(fs.readFileSync(realConfigPath, 'utf8'));
+  const edgeone = JSON.parse(fs.readFileSync(realEdgeOnePath, 'utf8'));
+  const wildcardIdx = edgeone.headers.findIndex((r) => r.source === '/releases/*');
+  const [wildcardRule] = edgeone.headers.splice(wildcardIdx, 1);
+  edgeone.headers.push(wildcardRule);
+  const errors = validateEdgeOneConfig(edgeone, config.edgeone);
+  assert.ok(errors.some((e) => e.includes('规则顺序错误') && e.includes('/releases/stable-latest.json')));
+});

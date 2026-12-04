@@ -80,6 +80,7 @@ export function validateEdgeOneConfig(edgeoneConfig, edgeonePolicy) {
   }
 
   const ruleBySource = new Map();
+  const indexBySource = new Map();
   for (let i = 0; i < rules.length; i += 1) {
     const rule = rules[i];
     if (!rule || typeof rule.source !== 'string' || !rule.source.startsWith('/')) {
@@ -105,6 +106,7 @@ export function validateEdgeOneConfig(edgeoneConfig, edgeonePolicy) {
       }
     }
     ruleBySource.set(rule.source, findHeaderMap(rule));
+    indexBySource.set(rule.source, i);
   }
 
   for (const src of edgeonePolicy?.requiredImmutableSources ?? []) {
@@ -157,6 +159,26 @@ export function validateEdgeOneConfig(edgeoneConfig, edgeonePolicy) {
     const hdr = ruleBySource.get(src);
     if (!hdr || hdr.get('access-control-allow-origin') !== '*') {
       errors.push(`edgeone.json "${src}" 必须配置 Access-Control-Allow-Origin: *`);
+    }
+  }
+
+  // EdgeOne Pages 按 headers 数组顺序自上而下合并，后匹配的同名 header 覆盖前者：
+  // 精确特例规则必须排在对应通配规则之后，防止 /releases/* 的 max-age=600 反向覆盖 no-store。
+  const precedenceChecks = [
+    ...(edgeonePolicy?.requiredNoStoreCorsSources ?? []).map((specific) => ({
+      wildcard: '/releases/*',
+      specific,
+    })),
+    { wildcard: '/app-resources/*', specific: '/app-resources/dormitory/manifest.json' },
+    { wildcard: '/modules/*', specific: '/modules/catalog.json' },
+  ];
+  for (const { wildcard, specific } of precedenceChecks) {
+    if (indexBySource.has(wildcard) && indexBySource.has(specific)) {
+      if (indexBySource.get(specific) < indexBySource.get(wildcard)) {
+        errors.push(
+          `edgeone.json 规则顺序错误: 特例 "${specific}" 必须排在通配 "${wildcard}" 之后，否则同名 Cache-Control 会被通配覆盖`,
+        );
+      }
     }
   }
 
