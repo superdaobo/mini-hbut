@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { AppHandlers, AppRuntime } from './contracts/runtime'
-import { KEEP_ALIVE_VIEW_NAMES, resolveActiveViewDescriptor, type AppViewState } from './viewHostResolver'
+import {
+  KEEP_ALIVE_VIEW_NAMES,
+  buildKeepAliveSessionKey,
+  resolveActiveViewDescriptor,
+  type AppViewState
+} from './viewHostResolver'
 
 const props = defineProps<{
   state: AppViewState
@@ -17,6 +22,19 @@ const activeView = computed(() =>
     runtime: props.runtime,
     onDashboardAnnouncementOpen: props.onDashboardAnnouncementOpen
   })
+)
+
+/**
+ * #1445：把账号、登录态与强制重建序号绑定到 KeepAlive 自身 key。
+ * 切号 / 登出 / 异常恢复时直接卸载整棵 KeepAlive 子树，确保旧账号缓存实例全部触发 onBeforeUnmount，
+ * 避免仅改子组件 key 时旧实例仍滞留在 KeepAlive LRU 缓存中继续响应全局事件。
+ */
+const keepAliveSessionKey = computed(() =>
+  buildKeepAliveSessionKey(
+    props.state.studentId.value,
+    props.state.isLoggedIn.value,
+    props.state.viewRenderNonce.value
+  )
 )
 
 const transitionEnterActive = computed(() => props.state.viewTransitionEnterActive.value)
@@ -40,14 +58,31 @@ const currentModule = computed(() => props.state.currentModule.value)
       :enter-from-class="transitionEnterFrom"
       :leave-to-class="transitionLeaveTo"
     >
-      <KeepAlive :include="KEEP_ALIVE_VIEW_NAMES" :max="4">
+      <KeepAlive
+        :key="keepAliveSessionKey"
+        :include="KEEP_ALIVE_VIEW_NAMES"
+        :max="4"
+      >
+        <!-- 高频单根主 Tab 直接进入 KeepAlive 缓存 -->
         <component
-          v-if="activeView"
+          v-if="activeView && activeView.cacheable"
           :is="activeView.component"
-          :key="activeView.key"
+          :key="activeView.viewId"
           v-bind="activeView.props"
           v-on="activeView.listeners"
         />
+        <!-- 非缓存视图统一由单根元素包裹，确保含顶级 Teleport 的多根页面（如 SettingsView）正常播放 Transition 动画 -->
+        <div
+          v-else-if="activeView"
+          :key="activeView.key"
+          class="view-page-frame"
+        >
+          <component
+            :is="activeView.component"
+            v-bind="activeView.props"
+            v-on="activeView.listeners"
+          />
+        </div>
         <div v-else key="__coming_soon__" class="coming-soon-page">
           <div class="coming-soon-content">
             <div class="emoji">🚧</div>
@@ -70,6 +105,11 @@ const currentModule = computed(() => props.state.currentModule.value)
 .view-transition-root.home-scroll-restoring {
   opacity: 0;
   pointer-events: none;
+}
+
+.view-page-frame {
+  width: 100%;
+  min-height: 100%;
 }
 
 .module-fade-fwd-enter-active,
@@ -112,6 +152,26 @@ const currentModule = computed(() => props.state.currentModule.value)
 .module-fade-leave-to {
   opacity: 0;
   transform: translateY(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .module-fade-fwd-enter-active,
+  .module-fade-fwd-leave-active,
+  .module-fade-back-enter-active,
+  .module-fade-back-leave-active,
+  .module-fade-enter-active,
+  .module-fade-leave-active {
+    transition: none;
+  }
+
+  .module-fade-fwd-enter-from,
+  .module-fade-fwd-leave-to,
+  .module-fade-back-enter-from,
+  .module-fade-back-leave-to,
+  .module-fade-enter-from,
+  .module-fade-leave-to {
+    transform: none;
+  }
 }
 
 .coming-soon-page {

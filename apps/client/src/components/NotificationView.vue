@@ -882,14 +882,18 @@ onMounted(async () => {
 })
 
 onActivated(() => {
-  // #1445：KeepAlive 切回通知 Tab 时轻量同步本地设置与最近通知快照
+  // #1445：KeepAlive 切回通知 Tab 时恢复快照事件监听并同步本地状态
   notificationViewActive = true
+  window.removeEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
+  window.addEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
   updateSettingsFromStorage()
   selectedPath.value = readLocalDormSelection()
   snapshot.value = getLastNotifySnapshot(props.studentId) || null
 })
 
 onDeactivated(() => {
+  notificationViewActive = false
+  window.removeEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
   clearNotificationLayoutLongPress()
   stopNotificationLayoutDrag()
   stopNotificationCollisionFxLoop()

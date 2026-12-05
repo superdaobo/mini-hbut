@@ -79,6 +79,12 @@ const STANDARD_ME_PLAIN_VIEWS = new Set([
   'teacherprofile'
 ])
 
+export const buildKeepAliveSessionKey = (
+  studentId: string,
+  isLoggedIn: boolean,
+  viewRenderNonce: number
+): string => `${studentId || 'guest'}:${isLoggedIn ? '1' : '0'}:${viewRenderNonce}`
+
 export const buildViewCacheKey = (
   viewId: string,
   studentId: string,
@@ -89,8 +95,7 @@ export const buildViewCacheKey = (
   if (!cacheable) {
     return `${viewId}:${viewRenderNonce}`
   }
-  const sessionScope = `${studentId || 'guest'}:${isLoggedIn ? '1' : '0'}:${viewRenderNonce}`
-  return `${viewId}:${sessionScope}`
+  return `${viewId}:${buildKeepAliveSessionKey(studentId, isLoggedIn, viewRenderNonce)}`
 }
 
 export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDescriptor | null => {

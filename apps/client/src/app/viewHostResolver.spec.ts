@@ -1,8 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import {
+  BaseTransition,
+  KeepAlive,
+  createRenderer,
+  defineComponent,
+  h,
+  nextTick,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref
+} from 'vue'
+import { readContractSource } from '../utils/contract_source_test'
 import type { AppHandlers, AppRuntime } from './contracts/runtime'
 import {
   KEEP_ALIVE_VIEW_NAMES,
+  buildKeepAliveSessionKey,
   buildViewCacheKey,
   resolveActiveViewDescriptor,
   type AppViewState
@@ -142,5 +156,135 @@ describe('viewHostResolver (#1445)', () => {
 
   it('未知视图回退 null 以展示 coming-soon 占位', () => {
     expect(resolveActiveViewDescriptor(createMockContext({ currentView: 'unknown_future_view' }))).toBeNull()
+  })
+
+  it('Codex review 回归守卫：KeepAlive 按账号会话 key 整树销毁、停用解绑全局监听、全屏布局 :deep 穿透、reduced-motion 与多根过渡包装', () => {
+    // 1. P1：KeepAlive 自身绑定会话 key，切号/登出/nonce 变化必须触发整棵 KeepAlive 卸载
+    expect(buildKeepAliveSessionKey('A', true, 0)).not.toBe(buildKeepAliveSessionKey('B', true, 0))
+    expect(buildKeepAliveSessionKey('A', true, 0)).not.toBe(buildKeepAliveSessionKey('A', false, 0))
+    expect(buildKeepAliveSessionKey('A', true, 0)).not.toBe(buildKeepAliveSessionKey('A', true, 1))
+
+    const hostSource = readContractSource('src/app/AppViewHost.vue')
+    expect(hostSource).toContain(':key="keepAliveSessionKey"')
+    expect(hostSource).toContain('class="view-page-frame"')
+
+    // 2. P1：ScheduleView / Dashboard / NotificationView 在 onDeactivated 彻底解绑全局监听
+    const scheduleSource = readContractSource('src/components/ScheduleView.vue')
+    expect(scheduleSource).toMatch(/onDeactivated\(\(\) => \{[\s\S]*?detachScheduleGlobalListeners\(\)/)
+    expect(scheduleSource).toMatch(/detachScheduleGlobalListeners[\s\S]*?hbu-session-online/)
+    expect(scheduleSource).toMatch(/detachScheduleGlobalListeners[\s\S]*?visibilitychange/)
+
+    const dashboardSource = readContractSource('src/components/Dashboard.vue')
+    expect(dashboardSource).toMatch(/onDeactivated\(\(\) => \{[\s\S]*?detachDashboardGlobalListeners\(\)/)
+
+    const notifySource = readContractSource('src/components/NotificationView.vue')
+    expect(notifySource).toMatch(/onDeactivated\(\(\) => \{[\s\S]*?removeEventListener\(NOTIFY_SNAPSHOT_EVENT/)
+
+    // 3. P1：App.scoped.css 全屏页面规则必须通过 :deep(...) 穿透 AppViewHost 作用域
+    const appCss = readContractSource('src/styles/views/App.scoped.css')
+    expect(appCss).toContain('.app-shell.schedule-full > .view-transition-root :deep(> .schedule-view)')
+    expect(appCss).toContain('.app-shell.ai-full > .view-transition-root :deep(.ai-view)')
+    expect(appCss).toContain('.app-shell.module-host-full > .view-transition-root :deep(.more-module-host-view)')
+    expect(appCss).toContain('.app-shell.map-full > .view-transition-root :deep(.towergo-view)')
+    expect(appCss).toContain('.app-shell.map-full > .view-transition-root :deep(.campus-guide-shell)')
+
+    // 4. P2：AppViewHost 自身作用域覆盖 prefers-reduced-motion: reduce（同时关闭 transition 与 transform）
+    expect(hostSource).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?transition:\s*none/)
+    expect(hostSource).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?transform:\s*none/)
+  })
+
+  it('Vue 运行时实测：KeepAlive 绑定 keepAliveSessionKey 后，切号立即卸载旧账号全部缓存实例且切回不复用旧实例', async () => {
+    const events: string[] = []
+    let instanceSeq = 0
+    const makeTab = (name: string) =>
+      defineComponent({
+        name,
+        props: { sid: { type: String, required: true } },
+        setup(props) {
+          const id = `${name}@${props.sid}#${++instanceSeq}`
+          onMounted(() => events.push(`mount:${id}`))
+          onBeforeUnmount(() => events.push(`unmount:${id}`))
+          onActivated(() => events.push(`act:${id}`))
+          onDeactivated(() => events.push(`deact:${id}`))
+          return () => h('div', id)
+        }
+      })
+
+    const ScheduleView = makeTab('ScheduleView')
+    const MeView = makeTab('MeView')
+    const currentView = ref<'schedule' | 'me'>('schedule')
+    const studentId = ref('A')
+
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(
+            BaseTransition,
+            {},
+            {
+              default: () =>
+                h(
+                  KeepAlive,
+                  {
+                    key: buildKeepAliveSessionKey(studentId.value, true, 0),
+                    include: ['ScheduleView', 'MeView'],
+                    max: 4
+                  },
+                  {
+                    default: () =>
+                      currentView.value === 'schedule'
+                        ? h(ScheduleView, { key: 'schedule', sid: studentId.value })
+                        : h(MeView, { key: 'me', sid: studentId.value })
+                  }
+                )
+            }
+          )
+      }
+    })
+
+    const noop = () => {}
+    const { createApp } = createRenderer<
+      { parent: unknown },
+      { parent: unknown }
+    >({
+      patchProp: noop,
+      insert: (el, parent) => {
+        el.parent = parent
+      },
+      remove: (el) => {
+        el.parent = null
+      },
+      createElement: () => ({ parent: null }),
+      createText: () => ({ parent: null }),
+      createComment: () => ({ parent: null }),
+      setText: noop,
+      setElementText: noop,
+      parentNode: (el) => (el.parent as { parent: unknown } | null) ?? null,
+      nextSibling: () => null
+    })
+
+    createApp(Host).mount({ parent: null })
+    await nextTick()
+    expect(events).toContain('mount:ScheduleView@A#1')
+
+    // 同账号切换 Tab：ScheduleView@A#1 进入缓存（仅 deactivated，不卸载）
+    currentView.value = 'me'
+    await nextTick()
+    expect(events).toContain('deact:ScheduleView@A#1')
+    expect(events).not.toContain('unmount:ScheduleView@A#1')
+
+    // 切号 A -> B：整棵 KeepAlive 卸载，旧账号 A 的 ScheduleView#1 与 MeView#2 均必须立即 unmount
+    studentId.value = 'B'
+    await nextTick()
+    expect(events).toContain('unmount:ScheduleView@A#1')
+    expect(events).toContain('unmount:MeView@A#2')
+
+    // 再切回 A 并打开课表：必须是全新实例，绝不复用已卸载的 #1
+    currentView.value = 'schedule'
+    await nextTick()
+    studentId.value = 'A'
+    await nextTick()
+    const freshScheduleMount = events.find((e) => e.startsWith('mount:ScheduleView@A#') && e !== 'mount:ScheduleView@A#1')
+    expect(freshScheduleMount).toBeTruthy()
   })
 })

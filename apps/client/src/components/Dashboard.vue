@@ -1313,6 +1313,21 @@ const handleContentClick = async (e) => { const target = e.target.closest('a'); 
 const attachCardSpotlight = () => { const cards = document.querySelectorAll('.module-card'); cards.forEach((card) => { const handleMove = (event) => { const rect = card.getBoundingClientRect(); const x = event.clientX - rect.left; const y = event.clientY - rect.top; card.style.setProperty('--hover-x', `${x}px`); card.style.setProperty('--hover-y', `${y}px`) }; card.addEventListener('mousemove', handleMove); cardListeners.push({ card, handleMove }) }) }
 const detachCardSpotlight = () => { cardListeners.forEach(({ card, handleMove }) => { card.removeEventListener('mousemove', handleMove) }); cardListeners.length = 0 }
 
+const detachDashboardGlobalListeners = () => {
+  window.removeEventListener('focus', syncNowTick)
+  window.removeEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
+  window.removeEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
+  document.removeEventListener('visibilitychange', handleVisibilityRefresh)
+}
+
+const attachDashboardGlobalListeners = () => {
+  detachDashboardGlobalListeners()
+  window.addEventListener('focus', syncNowTick)
+  window.addEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
+  window.addEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
+  document.addEventListener('visibilitychange', handleVisibilityRefresh)
+}
+
 onMounted(() => {
   refreshLoginMethod()
   loadQuickEntries()
@@ -1320,23 +1335,23 @@ onMounted(() => {
   attachCardSpotlight()
   syncNowTick()
   clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
-  window.addEventListener('focus', syncNowTick)
-  window.addEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
-  window.addEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
-  document.addEventListener('visibilitychange', handleVisibilityRefresh)
+  attachDashboardGlobalListeners()
 })
 
 onActivated(() => {
-  // #1445：KeepAlive 切回首页时恢复时钟定时器，并轻量同步时间与快捷入口
+  // #1445：KeepAlive 切回首页时恢复时钟与全局监听，并轻量同步时间、快捷入口与今日课表
+  attachDashboardGlobalListeners()
   syncNowTick()
   loadQuickEntries()
+  fetchTodayCourses()
   if (!clockTimer) {
     clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
   }
 })
 
 onDeactivated(() => {
-  // #1445：切离首页时暂停后台定时器与拖拽态，降低非活跃 Tab CPU/动画开销
+  // #1445：切离首页时暂停后台定时器、全局监听与拖拽态，降低非活跃 Tab 开销并防止串扰
+  detachDashboardGlobalListeners()
   clearHomeLayoutLongPress()
   stopHomeLayoutDrag()
   stopHomeCollisionFxLoop()
@@ -1349,10 +1364,7 @@ onBeforeUnmount(() => {
   stopHomeLayoutDrag()
   stopHomeCollisionFxLoop()
   if (clockTimer) { window.clearInterval(clockTimer); clockTimer = null }
-  window.removeEventListener('focus', syncNowTick)
-  window.removeEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
-  window.removeEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
-  document.removeEventListener('visibilitychange', handleVisibilityRefresh)
+  detachDashboardGlobalListeners()
 })
 
 watch(() => [props.studentId, props.isLoggedIn], () => { refreshLoginMethod(); nowTick.value = Date.now(); fetchTodayCourses() }, { immediate: true })

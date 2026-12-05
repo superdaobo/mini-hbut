@@ -593,7 +593,19 @@ watch(
 )
 
 // ============ 生命周期 ============
-onMounted(async () => {
+// #1445：将全局事件监听收敛到对称的 attach / detach，确保 KeepAlive 停用与卸载时彻底解绑，
+// 避免非活跃或旧账号课表实例继续响应 hbu-session-online / visibilitychange / 云同步等全局事件。
+const detachScheduleGlobalListeners = () => {
+  window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
+  window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
+  window.removeEventListener('hbu-session-online', data.handleSessionOnline)
+  window.removeEventListener('hbu-session-logout', data.handleSessionLogout)
+  document.removeEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
+  document.removeEventListener('visibilitychange', termStart.handleForegroundVisibility)
+}
+
+const attachScheduleGlobalListeners = () => {
+  detachScheduleGlobalListeners()
   window.addEventListener('keydown', semesterApi.handleWeekKeydown)
   window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
   window.addEventListener('hbu-session-online', data.handleSessionOnline)
@@ -601,6 +613,10 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
   // #750：回前台轻量重探（提前窗口内检查新学期发布状态，60s 节流）
   document.addEventListener('visibilitychange', termStart.handleForegroundVisibility)
+}
+
+onMounted(async () => {
+  attachScheduleGlobalListeners()
   sync.refreshCloudSyncCooldown()
   sync.ensureCloudSyncCooldownTimer()
   void data.fetchSemesterOptions()
@@ -732,24 +748,26 @@ onMounted(async () => {
 })
 
 onActivated(() => {
-  // #1445：KeepAlive 切回课表时恢复键盘周切换监听
-  window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
-  window.addEventListener('keydown', semesterApi.handleWeekKeydown)
+  // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器
+  attachScheduleGlobalListeners()
+  sync.refreshCloudSyncCooldown()
+  sync.ensureCloudSyncCooldownTimer()
 })
 
 onDeactivated(() => {
-  // #1445：离开课表时解绑全局 keydown，避免其他页面按键误切课表周次
-  window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
+  // #1445：停用课表时落盘快照并解绑全部全局监听/计时器，杜绝后台串扰
+  data.persistScheduleRenderSnapshot('component-deactivated')
+  detachScheduleGlobalListeners()
+  sync.clearCloudSyncCooldownTimer()
+  if (widgetHighlightTimer) {
+    clearTimeout(widgetHighlightTimer)
+    widgetHighlightTimer = null
+  }
 })
 
 onBeforeUnmount(() => {
   data.persistScheduleRenderSnapshot('component-unmount')
-  window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
-  window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
-  window.removeEventListener('hbu-session-online', data.handleSessionOnline)
-  window.removeEventListener('hbu-session-logout', data.handleSessionLogout)
-  document.removeEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
-  document.removeEventListener('visibilitychange', termStart.handleForegroundVisibility)
+  detachScheduleGlobalListeners()
   sync.clearCloudSyncCooldownTimer()
   if (widgetHighlightTimer) {
     clearTimeout(widgetHighlightTimer)

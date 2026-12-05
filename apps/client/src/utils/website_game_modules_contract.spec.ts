@@ -326,7 +326,7 @@ describe('website 游戏模块集成契约', () => {
       /\.app-shell\.module-host-full\s*>\s*\.view-transition-root\s*{[\s\S]*?height:\s*100%/
     )
     expect(appSource).toMatch(
-      /\.app-shell\.module-host-full\s*>\s*\.view-transition-root\s*>\s*\.more-module-host-view\s*{[\s\S]*?height:\s*100% !important/
+      /\.app-shell\.module-host-full\s*>\s*\.view-transition-root\s+:deep\(\.more-module-host-view\)\s*{[\s\S]*?height:\s*100% !important/
     )
 
     expect(hostSource).not.toContain(':style="frameShellStyle"')
