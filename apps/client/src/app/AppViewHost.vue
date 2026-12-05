@@ -63,7 +63,6 @@ const currentModule = computed(() => props.state.currentModule.value)
         :include="KEEP_ALIVE_VIEW_NAMES"
         :max="4"
       >
-        <!-- 高频单根主 Tab 直接进入 KeepAlive 缓存 -->
         <component
           v-if="activeView && activeView.cacheable"
           :is="activeView.component"
@@ -71,7 +70,6 @@ const currentModule = computed(() => props.state.currentModule.value)
           v-bind="activeView.props"
           v-on="activeView.listeners"
         />
-        <!-- 非缓存视图统一由单根元素包裹，确保含顶级 Teleport 的多根页面（如 SettingsView）正常播放 Transition 动画 -->
         <div
           v-else-if="activeView"
           :key="activeView.key"

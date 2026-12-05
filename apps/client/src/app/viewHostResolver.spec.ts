@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { compileTemplate, parse } from '@vue/compiler-sfc'
 import {
   BaseTransition,
   KeepAlive,
@@ -191,6 +192,25 @@ describe('viewHostResolver (#1445)', () => {
     // 4. P2：AppViewHost 自身作用域覆盖 prefers-reduced-motion: reduce（同时关闭 transition 与 transform）
     expect(hostSource).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?transition:\s*none/)
     expect(hostSource).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?transform:\s*none/)
+
+    // 5. P1：KeepAlive 内部禁止放置 HTML 注释（Vite dev 模式会保留注释为 Comment VNode 导致 KeepAlive 报多子节点白屏）
+    const keepAliveBlock = hostSource.match(/<KeepAlive[\s\S]*?<\/KeepAlive>/)?.[0] ?? ''
+    expect(keepAliveBlock).toBeTruthy()
+    expect(keepAliveBlock).not.toContain('<!--')
+    const parsedHost = parse(hostSource)
+    const devCompiled = compileTemplate({
+      source: parsedHost.descriptor.template?.content || '',
+      filename: 'AppViewHost.vue',
+      id: 'app-view-host-dev-check',
+      compilerOptions: { comments: true }
+    })
+    expect(devCompiled.errors).toEqual([])
+    expect(devCompiled.code).not.toContain('_createCommentVNode(')
+
+    // 6. P2：ScheduleView 重新激活时检测会话已恢复在线则补一次静默刷新，防止错过离线期间的 hbu-session-online
+    expect(scheduleSource).toMatch(
+      /onActivated\(\(\) => \{[\s\S]*?offline\.value[\s\S]*?authStore\.onlineSessionState === 'online'[\s\S]*?data\.handleSessionOnline\(\)/
+    )
   })
 
   it('Vue 运行时实测：KeepAlive 绑定 keepAliveSessionKey 后，切号立即卸载旧账号全部缓存实例且切回不复用旧实例', async () => {
