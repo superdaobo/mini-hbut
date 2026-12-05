@@ -66,9 +66,9 @@ pub struct OidcSessionStore {
 }
 
 impl OidcSessionStore {
-    /// 生产实例：OS Keyring（`mini-hbut-identity-oidc` / `session`）。
+    /// 生产实例：OS Keyring（`mini-hbut-identity-oidc` / `session`，内置透明分片规避 Windows 2560B 上限）。
     pub fn real() -> Self {
-        Self::with_keyring(Box::new(RealKeyring::with_account(
+        Self::with_keyring(Box::new(RealKeyring::chunked(
             OIDC_KEYRING_SERVICE,
             OIDC_KEYRING_ACCOUNT,
         )))
@@ -269,5 +269,203 @@ mod tests {
             ..test_session()
         };
         assert_eq!(short.student_id_masked(), "***");
+    }
+
+    /// 模拟 Windows Credential Manager `CRED_MAX_CREDENTIAL_BLOB_SIZE = 2560` 字节硬上限
+    ///（`keyring-rs` 在 Windows 上按 UTF-16LE 写入：单条超过 2560 字节即拒写）。
+    #[derive(Clone, Default)]
+    struct CappedMultiKeyring {
+        entries: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+        max_utf16_bytes: usize,
+    }
+
+    struct CappedAccountHandle {
+        account: String,
+        inner: CappedMultiKeyring,
+    }
+
+    impl KeyringLike for CappedAccountHandle {
+        fn get_secret(&self) -> Result<Option<String>, String> {
+            let guard = self.inner.entries.lock().unwrap();
+            Ok(guard.get(&self.account).cloned())
+        }
+
+        fn set_secret(&self, value: &str) -> Result<(), String> {
+            let utf16_bytes = value.encode_utf16().count() * 2;
+            if utf16_bytes > self.inner.max_utf16_bytes {
+                return Err(format!(
+                    "Platform secure storage failure: blob too large ({utf16_bytes} > {})",
+                    self.inner.max_utf16_bytes
+                ));
+            }
+            let mut guard = self.inner.entries.lock().unwrap();
+            guard.insert(self.account.clone(), value.to_string());
+            Ok(())
+        }
+
+        fn delete_secret(&self) -> Result<(), String> {
+            let mut guard = self.inner.entries.lock().unwrap();
+            guard.remove(&self.account);
+            Ok(())
+        }
+    }
+
+    impl CappedMultiKeyring {
+        fn new(max_utf16_bytes: usize) -> Self {
+            Self {
+                entries: std::sync::Arc::new(std::sync::Mutex::new(
+                    std::collections::HashMap::new(),
+                )),
+                max_utf16_bytes,
+            }
+        }
+
+        fn chunked(&self, base_account: &str) -> crate::identity::keyring::ChunkedKeyring {
+            let backing = self.clone();
+            crate::identity::keyring::ChunkedKeyring::new(
+                base_account.to_string(),
+                crate::identity::keyring::MAX_KEYRING_CHUNK_UTF16_UNITS,
+                std::sync::Arc::new(move |acct: &str| {
+                    Box::new(CappedAccountHandle {
+                        account: acct.to_string(),
+                        inner: backing.clone(),
+                    })
+                }),
+            )
+        }
+
+        fn keys(&self) -> Vec<String> {
+            let guard = self.entries.lock().unwrap();
+            let mut ks: Vec<String> = guard.keys().cloned().collect();
+            ks.sort();
+            ks
+        }
+    }
+
+    fn large_casdoor_session() -> OidcSession {
+        // 真实 Casdoor RS256 AT(~900B) + RT(~900B) + id_token(~900B) + 中文姓名 > 2800 字符（UTF-16LE > 5600B）
+        OidcSession {
+            access_token: format!(
+                "eyJhbGciOiJSUzI1NiIsImtpZCI6ImNlcnQtYnVpbHQtaW4ifQ.{}.sig",
+                "A".repeat(920)
+            ),
+            refresh_token: Some(format!(
+                "eyJhbGciOiJSUzI1NiIsImtpZCI6ImNlcnQtYnVpbHQtaW4ifQ.{}.rt",
+                "B".repeat(920)
+            )),
+            id_token: format!(
+                "eyJhbGciOiJSUzI1NiIsImtpZCI6ImNlcnQtYnVpbHQtaW4ifQ.{}.id",
+                "C".repeat(920)
+            ),
+            student_id: "2024123456".to_string(),
+            student_name: Some("湖工大测试同学😀".to_string()),
+            exp: 2_000_000_000,
+            iat: 1_999_999_000,
+            issuer: "https://sso.hbut.site".to_string(),
+            client_id: "cc01db4714095dde0677".to_string(),
+        }
+    }
+
+    #[test]
+    fn large_casdoor_session_roundtrips_under_windows_2560_byte_cap() {
+        let backing = CappedMultiKeyring::new(2560);
+        let store = OidcSessionStore::with_keyring(Box::new(backing.chunked("session")));
+        let big = large_casdoor_session();
+
+        store
+            .save(&big)
+            .expect("真实体积 Casdoor 会话应经分片成功写入 2560B 上限后端");
+        let keys = backing.keys();
+        assert!(keys.contains(&"session".to_string()));
+        assert!(keys.contains(&"session#0".to_string()));
+        assert!(keys.contains(&"session#1".to_string()));
+        assert!(
+            keys.len() >= 4,
+            "应拆分为主清单 + 至少 3 个分片，实得 {keys:?}"
+        );
+
+        let loaded = store
+            .load()
+            .expect("分片读取不应失败")
+            .expect("应还原完整会话");
+        assert_eq!(loaded.access_token, big.access_token);
+        assert_eq!(loaded.refresh_token, big.refresh_token);
+        assert_eq!(loaded.id_token, big.id_token);
+        assert_eq!(loaded.student_name, big.student_name);
+        assert_eq!(loaded.student_id, big.student_id);
+
+        // 缩容写回小会话时必须清理旧的多余分片
+        let small = test_session();
+        store.save(&small).expect("小会话覆盖写入应成功");
+        assert_eq!(backing.keys(), vec!["session".to_string()]);
+        assert_eq!(
+            store.load().unwrap().unwrap().access_token,
+            small.access_token
+        );
+
+        // 重新写回大会话，再测试 delete 原子清空主清单与全部分片零残留
+        store.save(&big).expect("重新写入大会话应成功");
+        assert!(backing.keys().len() >= 4);
+        store.delete().expect("退出/切号删除应成功");
+        assert!(
+            backing.keys().is_empty(),
+            "删除后不得残留任何分片：{:?}",
+            backing.keys()
+        );
+        assert!(store.load().unwrap().is_none());
+    }
+
+    #[test]
+    fn tampered_or_missing_chunk_self_heals_and_clears_all_chunks() {
+        let backing = CappedMultiKeyring::new(2560);
+        let store = OidcSessionStore::with_keyring(Box::new(backing.chunked("session")));
+        let big = large_casdoor_session();
+        store.save(&big).expect("写入应成功");
+
+        // 篡改其中一个分片 → SHA-256 校验失败，load 必须自愈清掉全部条目并返回 None
+        {
+            let mut guard = backing.entries.lock().unwrap();
+            if let Some(v) = guard.get_mut("session#1") {
+                v.push('X');
+            }
+        }
+        assert!(store.load().expect("损坏自愈不应报错").is_none());
+        assert!(backing.keys().is_empty(), "篡改分片自愈后必须清零全部条目");
+
+        // 再次写入后删除某一分片模拟半写入丢失 → 同样自愈清零
+        store.save(&big).expect("二次写入应成功");
+        {
+            let mut guard = backing.entries.lock().unwrap();
+            guard.remove("session#0");
+        }
+        assert!(store.load().expect("缺片自愈不应报错").is_none());
+        assert!(backing.keys().is_empty(), "缺片自愈后必须清零全部条目");
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn real_chunked_keyring_handles_real_sized_casdoor_session() {
+        // 使用隔离测试 account，绝不碰生产 `session` 条目
+        let acct = format!("qa-chunked-test-{}", std::process::id());
+        let store = OidcSessionStore::with_keyring(Box::new(RealKeyring::chunked(
+            OIDC_KEYRING_SERVICE,
+            &acct,
+        )));
+        let big = large_casdoor_session();
+        let save_res = store.save(&big);
+        let load_res = if save_res.is_ok() {
+            store.load()
+        } else {
+            Ok(None)
+        };
+        let del_res = store.delete();
+        save_res.expect("真实 OS Keyring 分片写入 3KB Casdoor 会话必须成功");
+        let loaded = load_res
+            .expect("真实 OS Keyring 分片读取必须成功")
+            .expect("应读回完整会话");
+        assert_eq!(loaded.access_token, big.access_token);
+        assert_eq!(loaded.refresh_token, big.refresh_token);
+        assert_eq!(loaded.student_name, big.student_name);
+        del_res.expect("清理测试分片必须成功");
     }
 }
