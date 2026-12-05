@@ -32,6 +32,10 @@ import { resetBridgeSessionToken } from './bridge_auth'
 // P2-5（#1209）：OIDC 会话域统一清理（复用 oidcFlow 的 invoke 封装与 kind 折叠）
 import { oidcLogout } from '../features/identity/oidc/oidcFlow'
 import { isTauriRuntime } from '../platform/native'
+import {
+  resetSilentIdentityBootstrapState,
+  trackPendingIdentityClear
+} from './identity_silent_session'
 
 /** 清理 Identity 域（新凭据）：内存 AT + 在途 get/refresh 任务，一并丢弃 */
 export const clearIdentitySessionCredential = (): void => {
@@ -55,21 +59,27 @@ export const clearLegacySessionCredential = (): void => {
  */
 export const clearOidcSessionCredential = async (): Promise<void> => {
   if (!isTauriRuntime()) return
-  try {
-    // oidcLogout 内部已折叠所有错误为稳定 kind（不抛）；此处 await 仅作时序收口
-    await oidcLogout()
-  } catch {
-    // best-effort：清理失败不得影响既有两域清理（登出后不得复用，内存域已同步清空）
-  }
+  const task = (async () => {
+    try {
+      // oidcLogout 内部已折叠所有错误为稳定 kind（不抛）；此处 await 仅作时序收口
+      await oidcLogout()
+    } catch {
+      // best-effort：清理失败不得影响既有两域清理（登出后不得复用，内存域已同步清空）
+    }
+  })()
+  // 登记在途清理，防止紧随其后的登录/切号静默建号与旧登出清理并发覆盖 keyring
+  trackPendingIdentityClear(task)
+  await task
 }
 
 /**
- * 登出 / 切号统一入口：三个凭据域一次清干净（幂等）。
- * ① Identity AT（内存，同步）② bridge 令牌（内存，同步）③ OIDC 会话（keyring，异步 best-effort）。
+ * 登出 / 切号统一入口：三个凭据域 + 静默建号状态一次清干净（幂等）。
+ * ① 静默建号代际/在途状态（同步）② Identity AT（内存，同步）③ bridge 令牌（内存，同步）④ OIDC 会话（keyring，异步 best-effort）。
  */
 export const clearAllSessionCredentials = (): void => {
+  resetSilentIdentityBootstrapState()
   clearIdentitySessionCredential()
   clearLegacySessionCredential()
-  // ③ OIDC 会话：异步 best-effort 清理（绝不抛；失败也不影响已同步清完的 ①②）
+  // ④ OIDC 会话：异步 best-effort 清理（绝不抛；失败也不影响已同步清完的 ①②③）
   void clearOidcSessionCredential()
 }

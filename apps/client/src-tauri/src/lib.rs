@@ -790,6 +790,8 @@ pub fn run() {
             identity::oidc_commands::identity_oidc_await_callback,
             identity::oidc_commands::identity_oidc_session_status,
             identity::oidc_commands::identity_oidc_logout,
+            // #1442：无感静默 Casdoor 建号/换票（仅 main 窗口可调用）
+            identity::silent_session::identity_silent_bootstrap,
             // P0-7：身份 v2 DEV 签名自检缝（生产 fail closed：仅 debug 构建且
             // 环境变量 MINI_HBUT_IDENTITY_V2_DEV=1 时可用；命令存在但拒绝服务）
             identity::v2_dev_seam::identity_v2_dev_sign_selfcheck,

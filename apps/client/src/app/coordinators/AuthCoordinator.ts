@@ -43,6 +43,11 @@ import { clearTeacherSnapshotScope } from '../../features/teacher/cache/teacherS
 import { clearTeacherFetchInFlight } from '../../features/teacher/api/teacherApi'
 import { normalizePortalAccountId } from '../../utils/portal_account.js'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
+import { clearAllSessionCredentials } from '../../utils/session_credentials'
+import {
+  resetSilentIdentityBootstrapState,
+  triggerSilentIdentityBootstrap
+} from '../../utils/identity_silent_session'
 
 /** 登录后成绩补拉的等待上限：超时以空快照兜底继续云同步，不无限等待 */
 const LOGIN_GRADES_TIMEOUT_MS = 20 * 1000
@@ -183,6 +188,10 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
       } catch {
         // 事件派发失败不影响登录主流程
       }
+      // #1442：学生真实登录后后台静默建号/换票（零弹窗、不阻塞首页；会自动等待前序清理收口）
+      if (!isTestAccountSession() && !isTeacherRoleValue(state.role.value)) {
+        void triggerSilentIdentityBootstrap(state.studentId.value, 'login-success')
+      }
     }
     // 跳转到 Dashboard 显示所有模块
     runtime.navigation.applyViewState('home')
@@ -310,15 +319,23 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
       // 逐项尽力而为，确保「登出收口」（学号置空 / 回到首页）不被清理异常打断。
       runLogoutCleanupSafely('用户级缓存清理', () => clearUserScopedCaches(logoutSid))
       runLogoutCleanupSafely('课表渲染快照清理', () => clearScheduleRenderSnapshot(logoutSid))
-      window.dispatchEvent(new CustomEvent('hbu-session-logout', {
-        detail: { studentId: logoutSid, manual: true }
-      }))
       // #610：手动登出 = 取消该系统预调度提醒（确定的产品会话策略）；
       // 自动登出（会话过期）不清除，恢复后提醒仍有效。
       void clearRemindersForLogout(logoutSid).catch((e) => {
         console.warn('[Reminder] 登出清理预调度提醒失败:', e)
       })
     }
+
+    // #1442：无论手动或自动登出（manual:false），必须无条件清理静默建号状态 + 全域凭据（AT/bridge/keyring OIDC）并广播登出事件
+    runLogoutCleanupSafely('统一身份凭据清理', () => {
+      resetSilentIdentityBootstrapState()
+      clearAllSessionCredentials()
+    })
+    runLogoutCleanupSafely('登出事件派发', () => {
+      window.dispatchEvent(new CustomEvent('hbu-session-logout', {
+        detail: { studentId: logoutSid, manual }
+      }))
+    })
 
     // P0：游戏落盘身份必须在**每次**登出时清理（手动登出已由 clearUserScopedCaches 覆盖，
     // 这里补齐会话失效的自动登出路径）。登出后学号归零，但设备级的 `<gameId>_rank_context_v1`
@@ -419,6 +436,18 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     runtime.session.stopElectricityKeepAlive()
     runtime.session.stopJwxtRecoveryPolling()
     if (previousSid !== sid) {
+      if (previousSid) {
+        // #1442：切号立即同步清理旧账号内存 AT、bridge 令牌、静默建号状态与 keyring OIDC 会话，彻底防串号
+        runLogoutCleanupSafely('切号清理旧身份凭据', () => {
+          resetSilentIdentityBootstrapState()
+          clearAllSessionCredentials()
+        })
+        runLogoutCleanupSafely('切号派发旧会话登出事件', () => {
+          window.dispatchEvent(new CustomEvent('hbu-session-logout', {
+            detail: { studentId: previousSid, manual: false, reason: 'account-switch' }
+          }))
+        })
+      }
       closeAppCenterWindowsSafely(previousSid)
       runLogoutCleanupSafely('游戏落盘身份清理', () => clearGameIdentityCaches(previousSid))
       clearScheduleRenderSnapshot()
@@ -490,6 +519,8 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
           setUsageTrackingStudentId('')
           return
         }
+        // #1442：学生新账号在线确认后后台静默建号/换票（同号单飞，不与 hbu-session-online 重复发请求）
+        void triggerSilentIdentityBootstrap(sid, 'account-switch')
         runtime.session.startElectricityKeepAlive()
         void runtime.grade.handleRefreshGrades()
         startNotificationMonitor({ studentId: sid }).catch((e) => {

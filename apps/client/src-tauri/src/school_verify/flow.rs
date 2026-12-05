@@ -148,6 +148,22 @@ pub fn resolve_base(allow_local: bool, local_base: Option<&str>) -> String {
     SCHOOL_VERIFY_ORIGIN.to_string()
 }
 
+/// 当前构建与环境是否允许本机回环调试地址（Release 永远返回 false）。
+pub fn allow_local_school_verify() -> bool {
+    cfg!(debug_assertions)
+        && std::env::var(ALLOW_LOCAL_ENV)
+            .map(|v| v.trim() == "1")
+            .unwrap_or(false)
+}
+
+/// 统一解析学号核验 / 静默会话服务基址（Release 钉死 `https://mini.hbut.site`）。
+pub fn resolve_school_verify_base() -> String {
+    resolve_base(
+        allow_local_school_verify(),
+        std::env::var(LOCAL_BASE_ENV).ok().as_deref(),
+    )
+}
+
 // ── 教务 cookie：合并两个基址的会话项并裁剪（与服务端 build_forward_cookie_header 同口径）────
 
 fn is_cookie_name(name: &str) -> bool {
@@ -209,7 +225,7 @@ fn joined_len(pairs: &[(String, String)]) -> usize {
 
 // ── 响应解析（只认契约内的字段与取值；不把服务端任意文本透传给前端）──────────────────────
 
-fn sanitize_reason(value: Option<&Value>) -> String {
+pub fn sanitize_reason(value: Option<&Value>) -> String {
     let text = value.and_then(Value::as_str).unwrap_or_default();
     let ok = !text.is_empty()
         && text.len() <= 64
@@ -272,7 +288,7 @@ fn success_from(status: u16, body: &Value, cookie_sent: bool) -> Option<SchoolVe
     })
 }
 
-fn is_hex_nonce(value: &str) -> bool {
+pub fn is_hex_nonce(value: &str) -> bool {
     value.len() == 32
         && value
             .chars()

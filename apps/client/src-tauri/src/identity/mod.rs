@@ -23,6 +23,7 @@ pub mod oidc_loopback;
 pub mod oidc_session;
 pub mod rebind_sign;
 pub mod sign_canonical;
+pub mod silent_session;
 pub mod v2_dev_seam;
 pub mod v2_flow;
 pub mod v2_service_client;
