@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "module_id": "jump_out_hbut",
+  "module_name": "跳出湖工大",
+  "version": "20261205052418-aabe2b4",
+  "package_url": "https://hbut.6661111.xyz/modules/main/jump_out_hbut/20261205052418-aabe2b4/bundle.zip",
+  "package_sha256": "a0b7138ba14c3169ce5f597f6de3856476203295247315632b6132bca91b1625",
+  "package_size": 182038,
+  "entry_path": "index.html",
+  "published_at": "2026-12-05T05:24:30.227Z",
+  "release_notes": "跳出湖工大模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/main/jump_out_hbut/20261205052418-aabe2b4/site/index.html",
+  "channel": "main",
+  "published_channel": "main",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1
+}

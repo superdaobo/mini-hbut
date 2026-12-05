@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_gomoku",
+  "module_name": "湖工五子棋",
+  "version": "20261205044734-6872fb5",
+  "package_url": "https://hbut.6661111.xyz/modules/main/hbut_gomoku/20261205044734-6872fb5/bundle.zip",
+  "package_sha256": "67867b1aa3d5be9d7d545a16a4a0e5d3c4cb1901db3a4d5ba6a17caba84474f9",
+  "package_size": 25130,
+  "entry_path": "index.html",
+  "published_at": "2026-12-05T04:47:38.589Z",
+  "release_notes": "湖工五子棋模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/main/hbut_gomoku/20261205044734-6872fb5/site/index.html",
+  "channel": "main",
+  "published_channel": "main",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "module_id": "clumsy_bird_hbut",
+  "module_name": "笨鸟先飞",
+  "version": "20261205044734-6872fb5",
+  "package_url": "https://hbut.6661111.xyz/modules/dev/clumsy_bird_hbut/20261205044734-6872fb5/bundle.zip",
+  "package_sha256": "44e87e359cc8162bd1c143e9f362250095a8247d2156e6f68c543d769271b9af",
+  "package_size": 29290,
+  "entry_path": "index.html",
+  "published_at": "2026-12-05T04:47:36.239Z",
+  "release_notes": "笨鸟先飞模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/dev/clumsy_bird_hbut/20261205044734-6872fb5/site/index.html",
+  "channel": "dev",
+  "published_channel": "dev",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1
+}

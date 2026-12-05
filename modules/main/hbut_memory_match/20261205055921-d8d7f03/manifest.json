@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_memory_match",
+  "module_name": "湖工记忆牌",
+  "version": "20261205055921-d8d7f03",
+  "package_url": "https://hbut.6661111.xyz/modules/main/hbut_memory_match/20261205055921-d8d7f03/bundle.zip",
+  "package_sha256": "948801806da3ada98d2b58f52c4a7579918251907b285be5e666cfc0d9647099",
+  "package_size": 31106,
+  "entry_path": "index.html",
+  "published_at": "2026-12-05T05:59:27.347Z",
+  "release_notes": "湖工记忆牌模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/main/hbut_memory_match/20261205055921-d8d7f03/site/index.html",
+  "channel": "main",
+  "published_channel": "main",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1
+}

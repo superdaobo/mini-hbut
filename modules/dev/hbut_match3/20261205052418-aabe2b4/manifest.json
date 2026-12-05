@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_match3",
+  "module_name": "湖工消消乐",
+  "version": "20261205052418-aabe2b4",
+  "package_url": "https://hbut.6661111.xyz/modules/dev/hbut_match3/20261205052418-aabe2b4/bundle.zip",
+  "package_sha256": "ac327475998aeed0bbc279edf21ce71f37d483efeb474c013ee3862bb394cb30",
+  "package_size": 31039,
+  "entry_path": "index.html",
+  "published_at": "2026-12-05T05:24:22.484Z",
+  "release_notes": "湖工消消乐：7x7 交换三消、重力连锁与排行榜",
+  "open_url": "https://hbut.6661111.xyz/modules/dev/hbut_match3/20261205052418-aabe2b4/site/index.html",
+  "channel": "dev",
+  "published_channel": "dev",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1
+}

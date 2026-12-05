@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "module_id": "hecheng_hugongda",
+  "module_name": "合成湖工大",
+  "version": "20261205052418-aabe2b4",
+  "package_url": "https://hbut.6661111.xyz/modules/main/hecheng_hugongda/20261205052418-aabe2b4/bundle.zip",
+  "package_sha256": "fdf7f6c0e39ff5ef2ee113a7887fbcb3a5bc900efb1603e1a87f35e987f59b0f",
+  "package_size": 516957,
+  "entry_path": "index.html",
+  "published_at": "2026-12-05T05:24:28.043Z",
+  "release_notes": "合成湖工大模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/main/hecheng_hugongda/20261205052418-aabe2b4/site/index.html",
+  "channel": "main",
+  "published_channel": "main",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1
+}
