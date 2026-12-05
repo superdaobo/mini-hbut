@@ -6,6 +6,7 @@ import Toast from './components/Toast.vue'
 import SplashScreen from './components/SplashScreen.vue'
 import DemoModeBanner from './components/DemoModeBanner.vue'
 import WorkspaceLayoutEditor from './components/WorkspaceLayoutEditor.vue'
+import ViewErrorBoundary from './components/ViewErrorBoundary.vue'
 import AppShell from './shell/AppShell.vue'
 import IdentityApprovalOverlay from './features/identity/components/IdentityApprovalOverlay.vue'
 import { VIEW_COMPONENTS, TEACHER_DASHBOARD_VIEW_IDS } from './app/viewRegistry'
@@ -223,6 +224,12 @@ const {
         :key="`${currentView}:${viewRenderNonce}`"
         class="view-transition-root"
         :class="{ 'home-scroll-restoring': homeScrollRestoring }"
+      >
+      <ViewErrorBoundary
+        :view-key="`${currentView}:${viewRenderNonce}`"
+        :view-name="currentView"
+        @retry="viewRenderNonce += 1"
+        @back-home="handleBackToDashboard"
       >
       <!-- 首页 -->
       <Dashboard 
@@ -580,6 +587,7 @@ const {
           <button @click="handleBackToDashboard">返回仪表盘</button>
         </div>
       </div>
+      </ViewErrorBoundary>
       </div>
     </Transition>
     </main>

@@ -172,4 +172,27 @@ describe('课表周次快照', () => {
     expect(writeScheduleRenderSnapshot(sid, payload(3))).toBeNull()
     expect(read()?.selected_week).toBe(8)
   })
+
+  it('跨周后旧快照静态停留在第 1 周时，重新进入课表自动定位到今日真实当前周 (#1435)', () => {
+    vi.useFakeTimers()
+    try {
+      // 模拟今天为 2026-10-05，开学日 2026-08-31 → 应为第 6 周
+      vi.setSystemTime(new Date(2026, 9, 5, 10, 0, 0))
+      writeScheduleRenderSnapshot(sid, {
+        ...payload(1),
+        meta: {
+          semester,
+          start_date: '2026-08-31',
+          total_weeks: 20,
+          current_week: 1
+        }
+      })
+      const schedule = openSchedule()
+      expect(schedule.data.initialRenderSnapshotApplied).toBe(true)
+      expect(schedule.currentWeek.value).toBe(6)
+      expect(schedule.selectedWeek.value).toBe(6)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
