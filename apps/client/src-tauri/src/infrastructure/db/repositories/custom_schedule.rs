@@ -1,10 +1,18 @@
 //! 自定义课程表仓储（custom_schedule_courses）。
 
-use rusqlite::{params, OptionalExtension, Result};
+use rusqlite::{params, Connection, OptionalExtension, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 use super::super::connection::open_connection;
+use super::super::migrations::ensure_custom_schedule_color_column;
+
+fn open_custom_schedule_connection(path: impl AsRef<Path>) -> Result<Connection> {
+    let conn = open_connection(path)?;
+    // 直接访问未初始化的旧课表库时，仍需补齐颜色列。
+    ensure_custom_schedule_color_column(&conn)?;
+    Ok(conn)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CustomScheduleCourseRecord {
@@ -53,7 +61,7 @@ pub fn add_custom_schedule_course<P: AsRef<Path>>(
     path: P,
     course: &CustomScheduleCourseRecord,
 ) -> Result<()> {
-    let conn = open_connection(path)?;
+    let conn = open_custom_schedule_connection(path)?;
     let weeks_json = serde_json::to_string(&course.weeks).unwrap_or_else(|_| "[]".to_string());
     let color = normalize_course_color(Some(course.color.as_str())).unwrap_or_default();
     conn.execute(
@@ -106,7 +114,7 @@ pub fn list_custom_schedule_courses<P: AsRef<Path>>(
     student_id: &str,
     semester: &str,
 ) -> Result<Vec<CustomScheduleCourseRecord>> {
-    let conn = open_connection(path)?;
+    let conn = open_custom_schedule_connection(path)?;
     let mut stmt = conn.prepare(
         "SELECT id, student_id, semester, name, teacher, room, weekday, period, djs, weeks_json, color, created_at, updated_at
          FROM custom_schedule_courses
@@ -126,7 +134,7 @@ pub fn list_all_custom_schedule_courses<P: AsRef<Path>>(
     path: P,
     student_id: &str,
 ) -> Result<Vec<CustomScheduleCourseRecord>> {
-    let conn = open_connection(path)?;
+    let conn = open_custom_schedule_connection(path)?;
     let mut stmt = conn.prepare(
         "SELECT id, student_id, semester, name, teacher, room, weekday, period, djs, weeks_json, color, created_at, updated_at
          FROM custom_schedule_courses
@@ -147,7 +155,7 @@ pub fn get_custom_schedule_course<P: AsRef<Path>>(
     student_id: &str,
     course_id: &str,
 ) -> Result<Option<CustomScheduleCourseRecord>> {
-    let conn = open_connection(path)?;
+    let conn = open_custom_schedule_connection(path)?;
     conn.query_row(
         "SELECT id, student_id, semester, name, teacher, room, weekday, period, djs, weeks_json, color, created_at, updated_at
          FROM custom_schedule_courses
@@ -165,7 +173,7 @@ pub fn update_custom_schedule_course_weeks<P: AsRef<Path>>(
     course_id: &str,
     weeks: &[i32],
 ) -> Result<usize> {
-    let conn = open_connection(path)?;
+    let conn = open_custom_schedule_connection(path)?;
     let weeks_json = serde_json::to_string(weeks).unwrap_or_else(|_| "[]".to_string());
     conn.execute(
         "UPDATE custom_schedule_courses
@@ -179,7 +187,7 @@ pub fn update_custom_schedule_course<P: AsRef<Path>>(
     path: P,
     course: &CustomScheduleCourseRecord,
 ) -> Result<usize> {
-    let conn = open_connection(path)?;
+    let conn = open_custom_schedule_connection(path)?;
     let weeks_json = serde_json::to_string(&course.weeks).unwrap_or_else(|_| "[]".to_string());
     let color = normalize_course_color(Some(course.color.as_str())).unwrap_or_default();
     conn.execute(
@@ -216,7 +224,7 @@ pub fn delete_custom_schedule_course<P: AsRef<Path>>(
     student_id: &str,
     course_id: &str,
 ) -> Result<usize> {
-    let conn = open_connection(path)?;
+    let conn = open_custom_schedule_connection(path)?;
     conn.execute(
         "DELETE FROM custom_schedule_courses WHERE student_id = ?1 AND id = ?2",
         params![student_id, course_id],
@@ -317,5 +325,54 @@ mod tests {
         assert_eq!(plain_loaded.color, "");
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn custom_schedule_access_migrates_legacy_color_without_init_db() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("legacy.db");
+        Connection::open(&path)
+            .expect("open legacy database")
+            .execute_batch(
+                "CREATE TABLE custom_schedule_courses (
+                    id TEXT PRIMARY KEY, student_id TEXT, semester TEXT,
+                    name TEXT, teacher TEXT, room TEXT,
+                    weekday INTEGER, period INTEGER, djs INTEGER, weeks_json TEXT,
+                    created_at TEXT, updated_at TEXT
+                );
+                INSERT INTO custom_schedule_courses VALUES (
+                    'legacy', 'student', '2025-2026-1', '旧课程', '', '',
+                    1, 2, 1, '[1,2]', '2026-01-01', '2026-01-01'
+                );",
+            )
+            .expect("create course in legacy schema");
+
+        {
+            let conn = open_connection(&path).expect("open generic connection");
+            let color_columns: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM pragma_table_info('custom_schedule_courses') WHERE name = 'color'",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("check legacy schema");
+            assert_eq!(color_columns, 0);
+        }
+
+        let mut course = get_custom_schedule_course(&path, "student", "legacy")
+            .expect("read legacy course")
+            .expect("preserve course");
+        assert_eq!(course.color, "");
+        assert_eq!(course.weeks, vec![1, 2]);
+        course.color = "#AbC".to_string();
+        assert_eq!(
+            update_custom_schedule_course(&path, &course).expect("write color"),
+            1
+        );
+
+        let saved = list_custom_schedule_courses(&path, "student", "2025-2026-1")
+            .expect("read migrated courses");
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].color, "#aabbcc");
     }
 }

@@ -15,6 +15,80 @@ use super::classroom_teacher::{
 use super::teacher::readonly as teacher_readonly;
 use crate::parser;
 use chrono::{Datelike, Duration, NaiveDate, Timelike};
+use std::sync::Mutex;
+use std::time::Instant;
+
+const SCHEDULE_API_PATHS: [&str; 3] = [
+    "/admin/xsd/pkgl/xskb/sdpkkbList",
+    "/admin/pkgl/xskb/sdpkkbList",
+    "/admin//xsd/pkgl/xskb/sdpkkbList",
+];
+const SCHEDULE_ENTRY_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+type ScheduleResult = (Vec<ScheduleCourse>, i32);
+type ScheduleError = Box<dyn std::error::Error + Send + Sync>;
+
+#[derive(Clone, PartialEq, Eq)]
+struct ScheduleEntryKey {
+    student: String,
+    semester: String,
+    base: String,
+}
+
+#[derive(Clone)]
+struct ScheduleEntry {
+    xhid: String,
+    referer: String,
+    api_path: &'static str,
+}
+
+#[derive(Clone)]
+struct CachedScheduleEntry {
+    key: ScheduleEntryKey,
+    entry: ScheduleEntry,
+    verified_at: Instant,
+}
+
+/// 客户端快照共用最近一次验证过的课表入口，重建会话时换用独立缓存。
+#[derive(Clone, Default)]
+pub(in crate::http_client) struct ScheduleEntryCache(Arc<Mutex<Option<CachedScheduleEntry>>>);
+
+impl ScheduleEntryCache {
+    fn lookup(&self, key: &ScheduleEntryKey) -> Option<CachedScheduleEntry> {
+        let slot = self.0.lock().ok()?;
+        slot.as_ref()
+            .filter(|cached| {
+                &cached.key == key && cached.verified_at.elapsed() < SCHEDULE_ENTRY_TTL
+            })
+            .cloned()
+    }
+
+    fn remember(&self, key: ScheduleEntryKey, entry: ScheduleEntry) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(CachedScheduleEntry {
+                key,
+                entry,
+                verified_at: Instant::now(),
+            });
+        }
+    }
+
+    fn discard(&self, rejected: &CachedScheduleEntry) {
+        if let Ok(mut slot) = self.0.lock() {
+            if slot.as_ref().is_some_and(|cached| {
+                cached.key == rejected.key && cached.verified_at == rejected.verified_at
+            }) {
+                *slot = None;
+            }
+        }
+    }
+}
+
+enum ScheduleRequestError {
+    LoginRequired,
+    NoSchedule,
+    Rejected(String),
+}
 
 /// 学生空教室查询路径（POST 表单，移动端链路）。
 pub(crate) const STUDENT_CLASSROOM_QUERY_PATH: &str = "/admin/pkgl/jyjs/mobile/jsxx";
@@ -249,231 +323,265 @@ impl HbutClient {
     pub async fn fetch_schedule(
         &self,
         semester: Option<&str>,
-    ) -> Result<(Vec<ScheduleCourse>, i32), Box<dyn std::error::Error + Send + Sync>> {
-        // 1. ????????
+    ) -> Result<ScheduleResult, ScheduleError> {
         let semester = match semester.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(s) => s.to_string(),
-            None => {
-                let context = self.resolve_schedule_context(None).await;
-                context
-                    .get("semester")
-                    .and_then(|v| v.as_str())
-                    .map(|v| v.trim().to_string())
-                    .filter(|v| !v.is_empty())
-                    .unwrap_or_else(crate::semester_catalog::current_semester_by_date)
-            }
-        };
-        println!("[调试] 课表学期: {}", semester);
-
-        // 2. 自动探测课表入口并提取 xhid（兼容 jwxt / 学习通两种路径）
-        let base = self.academic_base_url();
-        let referer_index = format!("{}/admin/index.html", base);
-        let xhid_candidates = vec![
-            format!(
-                "{}/admin/xsd/pkgl/xskb/queryKbForXsd?xnxq={}",
-                base, semester
-            ),
-            format!(
-                "{}/admin//xsd/pkgl/xskb/queryKbForXsd?xnxq={}",
-                base, semester
-            ),
-            format!("{}/admin/pkgl/xskb/queryKbForXsd?xnxq={}", base, semester),
-            format!("{}/admin/xsd/pkgl/xskb/queryKbForXsd", base),
-            format!("{}/admin/pkgl/xskb/queryKbForXsd", base),
-        ];
-
-        let mut xhid = String::new();
-        let mut xhid_referer = String::new();
-        let mut schedule_path_hint = String::new();
-        let mut xhid_last_error = String::new();
-        let mut chaoxing_repaired = false;
-
-        for xhid_url in xhid_candidates {
-            println!("[调试] 尝试获取 xhid：{}", xhid_url);
-            let resp = match self
-                .client
-                .get(&xhid_url)
-                .header("Referer", &referer_index)
-                .send()
+            Some(semester) => semester.to_owned(),
+            None => self
+                .resolve_schedule_context(None)
                 .await
-            {
-                Ok(v) => v,
-                Err(e) => {
-                    xhid_last_error = format!("请求失败: {}", e);
-                    continue;
-                }
-            };
+                .get("semester")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|semester| !semester.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(crate::semester_catalog::current_semester_by_date),
+        };
+        self.fetch_schedule_for_semester(self.academic_base_url(), &semester)
+            .await
+    }
 
-            let status = resp.status();
-            let final_url = resp.url().to_string();
-            let html = match resp.text().await {
-                Ok(v) => v,
-                Err(e) => {
-                    xhid_last_error = format!("读取响应失败: {}", e);
-                    continue;
-                }
-            };
-            println!(
-                "[调试] xhid 页面状态: {} url={} len={}",
-                status,
-                final_url,
-                html.len()
-            );
+    async fn fetch_schedule_for_semester(
+        &self,
+        base: &str,
+        semester: &str,
+    ) -> Result<ScheduleResult, ScheduleError> {
+        self.fetch_schedule_for_semester_with_repair(base, semester, || {
+            self.ensure_chaoxing_academic_session()
+        })
+        .await
+    }
 
-            if looks_like_academic_login_url(&final_url) {
-                if self.prefer_chaoxing_jwxt
-                    && !chaoxing_repaired
-                    && self.ensure_chaoxing_academic_session().await
-                {
-                    chaoxing_repaired = true;
-                    println!("[调试] 课表 xhid 请求命中登录页，已补票后重试");
-                    continue;
+    async fn fetch_schedule_for_semester_with_repair<F, Fut>(
+        &self,
+        base: &str,
+        semester: &str,
+        mut repair_session: F,
+    ) -> Result<ScheduleResult, ScheduleError>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = bool>,
+    {
+        let cache_key = self.user_info.as_ref().and_then(|user| {
+            let student = user.student_id.trim();
+            (self.is_logged_in && !user.role.is_teacher() && !student.is_empty()).then(|| {
+                ScheduleEntryKey {
+                    student: student.to_owned(),
+                    semester: semester.to_owned(),
+                    base: base.to_owned(),
                 }
-                return Err("会话已过期，请重新登录".into());
+            })
+        });
+        if let Some(cached) = cache_key
+            .as_ref()
+            .and_then(|key| self.schedule_entries.lookup(key))
+        {
+            let cached_result = self
+                .request_schedule(base, semester, &cached.entry, cached.entry.api_path)
+                .await;
+            if let Ok(schedule) = cached_result {
+                if !schedule.0.is_empty() {
+                    return Ok(schedule);
+                }
             }
-            if !status.is_success() {
-                xhid_last_error = format!("状态码异常: {}", status);
-                continue;
-            }
+            // 学校可能更新入口，也可能对失效 xhid 返回空课表。重新探测一次。
+            self.schedule_entries.discard(&cached);
+        }
 
-            if let Some(found) = Self::extract_xhid_from_html(&html) {
-                xhid = found;
-                xhid_referer = final_url;
-                if html.contains("/admin/xsd/pkgl/xskb/sdpkkbList") {
-                    schedule_path_hint = "/admin/xsd/pkgl/xskb/sdpkkbList".to_string();
-                } else if html.contains("/admin//xsd/pkgl/xskb/sdpkkbList") {
-                    schedule_path_hint = "/admin//xsd/pkgl/xskb/sdpkkbList".to_string();
-                } else {
-                    schedule_path_hint = "/admin/pkgl/xskb/sdpkkbList".to_string();
+        let mut repaired = false;
+        let mut entry = self
+            .discover_schedule_entry_with_repair(base, semester, &mut repaired, &mut repair_session)
+            .await?;
+        let preferred_path = entry.api_path;
+        let paths = std::iter::once(preferred_path).chain(
+            SCHEDULE_API_PATHS
+                .into_iter()
+                .filter(|path| *path != preferred_path),
+        );
+        let mut last_error = String::new();
+        for path in paths {
+            loop {
+                match self.request_schedule(base, semester, &entry, path).await {
+                    Ok(schedule) => {
+                        if !schedule.0.is_empty() {
+                            if let Some(key) = cache_key {
+                                entry.api_path = path;
+                                self.schedule_entries.remember(key, entry);
+                            }
+                        }
+                        return Ok(schedule);
+                    }
+                    Err(ScheduleRequestError::LoginRequired) => {
+                        if self.prefer_chaoxing_jwxt && !repaired && repair_session().await {
+                            repaired = true;
+                            // 补票成功后显式原地重试当前课表接口，避免跳过唯一有效的首选路径。
+                            continue;
+                        }
+                        return Err("会话已过期，请重新登录".into());
+                    }
+                    Err(ScheduleRequestError::NoSchedule) => {
+                        return Err("该学期无课表，请切换学期".into());
+                    }
+                    Err(ScheduleRequestError::Rejected(error)) => {
+                        last_error = error;
+                        break;
+                    }
                 }
-                break;
-            } else {
-                xhid_last_error = "页面中未提取到 xhid".to_string();
             }
         }
 
-        if xhid.is_empty() {
-            let suffix = if xhid_last_error.is_empty() {
-                String::new()
-            } else {
-                format!("（{}）", xhid_last_error)
-            };
-            return Err(format!("无法获取学号ID (xhid){}，请重新登录后重试", suffix).into());
-        }
+        let suffix = if last_error.is_empty() {
+            String::new()
+        } else {
+            format!("（{last_error}）")
+        };
+        Err(format!("课表接口请求失败{suffix}").into())
+    }
 
-        if xhid_referer.is_empty() {
-            xhid_referer = format!(
-                "{}/admin/xsd/pkgl/xskb/queryKbForXsd?xnxq={}",
-                base, semester
-            );
-        }
-        if schedule_path_hint.is_empty() {
-            schedule_path_hint = "/admin/xsd/pkgl/xskb/sdpkkbList".to_string();
-        }
-
-        println!("[调试] 已获取 xhid: {}", xhid);
-
-        // 3. 获取课表 API（多路径兜底）
-        let mut schedule_url_candidates = vec![
-            format!("{}{}", base, schedule_path_hint),
-            format!("{}/admin/xsd/pkgl/xskb/sdpkkbList", base),
-            format!("{}/admin/pkgl/xskb/sdpkkbList", base),
-            format!("{}/admin//xsd/pkgl/xskb/sdpkkbList", base),
+    async fn discover_schedule_entry_with_repair<F, Fut>(
+        &self,
+        base: &str,
+        semester: &str,
+        repaired: &mut bool,
+        repair_session: &mut F,
+    ) -> Result<ScheduleEntry, ScheduleError>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = bool>,
+    {
+        let referer_index = format!("{base}/admin/index.html");
+        let xhid_candidates = [
+            format!("/admin/xsd/pkgl/xskb/queryKbForXsd?xnxq={semester}"),
+            format!("/admin//xsd/pkgl/xskb/queryKbForXsd?xnxq={semester}"),
+            format!("/admin/pkgl/xskb/queryKbForXsd?xnxq={semester}"),
+            "/admin/xsd/pkgl/xskb/queryKbForXsd".to_owned(),
+            "/admin/pkgl/xskb/queryKbForXsd".to_owned(),
         ];
-        schedule_url_candidates.dedup();
 
+        let mut last_error = String::new();
+        for path in xhid_candidates {
+            loop {
+                let response = match self
+                    .client
+                    .get(format!("{base}{path}"))
+                    .header("Referer", &referer_index)
+                    .send()
+                    .await
+                {
+                    Ok(response) => response,
+                    Err(error) => {
+                        last_error = format!("请求失败: {error}");
+                        break;
+                    }
+                };
+                let status = response.status();
+                let referer = response.url().to_string();
+                let html = match response.text().await {
+                    Ok(html) => html,
+                    Err(error) => {
+                        last_error = format!("读取响应失败: {error}");
+                        break;
+                    }
+                };
+
+                if looks_like_academic_login_url(&referer) {
+                    if self.prefer_chaoxing_jwxt && !*repaired && repair_session().await {
+                        *repaired = true;
+                        // 补票成功后显式重试当前候选入口，避免直接跳过首个有效路径。
+                        continue;
+                    }
+                    return Err("会话已过期，请重新登录".into());
+                }
+                if !status.is_success() {
+                    last_error = format!("状态码异常: {status}");
+                    break;
+                }
+
+                if let Some(xhid) = Self::extract_xhid_from_html(&html) {
+                    let api_path = if html.contains(SCHEDULE_API_PATHS[0]) {
+                        SCHEDULE_API_PATHS[0]
+                    } else if html.contains(SCHEDULE_API_PATHS[2]) {
+                        SCHEDULE_API_PATHS[2]
+                    } else {
+                        SCHEDULE_API_PATHS[1]
+                    };
+                    return Ok(ScheduleEntry {
+                        xhid,
+                        referer,
+                        api_path,
+                    });
+                }
+                last_error = "页面中未提取到 xhid".to_owned();
+                break;
+            }
+        }
+
+        let suffix = if last_error.is_empty() {
+            String::new()
+        } else {
+            format!("（{last_error}）")
+        };
+        Err(format!("无法获取学号ID (xhid){suffix}，请重新登录后重试").into())
+    }
+
+    async fn request_schedule(
+        &self,
+        base: &str,
+        semester: &str,
+        entry: &ScheduleEntry,
+        path: &str,
+    ) -> Result<ScheduleResult, ScheduleRequestError> {
         let params = [
-            ("xnxq", semester.as_str()),
-            ("xhid", &xhid),
+            ("xnxq", semester),
+            ("xhid", entry.xhid.as_str()),
             ("xqdm", "1"),
             ("zdzc", ""),
             ("zxzc", ""),
             ("xskbxslx", "0"),
         ];
-
-        let mut last_schedule_error = String::new();
-        for schedule_url in schedule_url_candidates {
-            println!("[调试] 获取课表：{}", schedule_url);
-            let response = match self
-                .client
-                .get(&schedule_url)
-                .query(&params)
-                .header("X-Requested-With", "XMLHttpRequest")
-                .header("Accept", "application/json, text/javascript, */*; q=0.01")
-                .header("Referer", &xhid_referer)
-                .send()
-                .await
-            {
-                Ok(v) => v,
-                Err(e) => {
-                    last_schedule_error = format!("请求失败: {}", e);
-                    continue;
-                }
-            };
-
-            let status = response.status();
-            let final_url = response.url().to_string();
-            println!("[调试] 课表响应状态: {}, 地址: {}", status, final_url);
-
-            if looks_like_academic_login_url(&final_url) {
-                if self.prefer_chaoxing_jwxt
-                    && !chaoxing_repaired
-                    && self.ensure_chaoxing_academic_session().await
-                {
-                    chaoxing_repaired = true;
-                    println!("[调试] 课表接口命中登录页，已补票后重试");
-                    continue;
-                }
-                return Err("会话已过期，请重新登录".into());
+        let response = self
+            .client
+            .get(format!("{base}{path}"))
+            .query(&params)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Accept", "application/json, text/javascript, */*; q=0.01")
+            .header("Referer", &entry.referer)
+            .send()
+            .await
+            .map_err(|error| ScheduleRequestError::Rejected(format!("请求失败: {error}")))?;
+        if looks_like_academic_login_url(response.url().as_str()) {
+            return Err(ScheduleRequestError::LoginRequired);
+        }
+        let status = response.status();
+        if !status.is_success() {
+            return Err(ScheduleRequestError::Rejected(format!(
+                "状态码异常: {status}"
+            )));
+        }
+        let json: serde_json::Value = response.json().await.map_err(|error| {
+            ScheduleRequestError::Rejected(format!("课表 JSON 解析失败: {error}"))
+        })?;
+        if let Some(code) = json
+            .get("ret")
+            .and_then(|value| value.as_i64())
+            .filter(|code| *code != 0)
+        {
+            let msg = json
+                .get("msg")
+                .or_else(|| json.get("message"))
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            if Self::is_no_schedule_error_message(msg) {
+                return Err(ScheduleRequestError::NoSchedule);
             }
-            if !status.is_success() {
-                last_schedule_error = format!("状态码异常: {}", status);
-                continue;
-            }
-
-            let json: serde_json::Value = match response.json().await {
-                Ok(v) => v,
-                Err(e) => {
-                    last_schedule_error = format!("课表 JSON 解析失败: {}", e);
-                    continue;
-                }
-            };
-            println!(
-                "[调试] 课表响应: ret={}, data count={}",
-                json.get("ret").and_then(|v| v.as_i64()).unwrap_or(-1),
-                json.get("data")
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.len())
-                    .unwrap_or(0)
-            );
-
-            let ret = json.get("ret").and_then(|v| v.as_i64());
-            if let Some(code) = ret.filter(|code| *code != 0) {
-                let msg = json
-                    .get("msg")
-                    .or_else(|| json.get("message"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                if Self::is_no_schedule_error_message(msg) {
-                    return Err("该学期无课表，请切换学期".into());
-                }
-                last_schedule_error = format!("课表接口返回 ret={} msg={}", code, msg);
-                continue;
-            }
-
-            match parser::parse_schedule(&json) {
-                Ok(schedule) => return Ok(schedule),
-                Err(error) => last_schedule_error = error.to_string(),
-            }
+            return Err(ScheduleRequestError::Rejected(format!(
+                "课表接口返回 ret={code} msg={msg}"
+            )));
         }
 
-        let suffix = if last_schedule_error.is_empty() {
-            String::new()
-        } else {
-            format!("（{}）", last_schedule_error)
-        };
-        Err(format!("课表接口请求失败{}", suffix).into())
+        parser::parse_schedule(&json)
+            .map_err(|error| ScheduleRequestError::Rejected(error.to_string()))
     }
+
     /// 获取学期列表（current 按校历 + 假期策略自动解析）
     pub async fn fetch_semesters(
         &self,
@@ -1427,6 +1535,292 @@ impl HbutClient {
             }
             Err(_) => TeacherWeekDates::Transport("响应不是 JSON".to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod schedule_entry_tests {
+    use super::*;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const SEMESTER: &str = "2026-2027-1";
+    const ENTRY_PATH: &str = "/admin/xsd/pkgl/xskb/queryKbForXsd";
+
+    fn student_client() -> HbutClient {
+        let mut client = HbutClient::new();
+        client.reset_http_state();
+        client.is_logged_in = true;
+        client.user_info = Some(UserInfo {
+            student_id: "fixture-student".to_owned(),
+            ..UserInfo::default()
+        });
+        client
+    }
+
+    fn fixture_key(base: &str) -> ScheduleEntryKey {
+        ScheduleEntryKey {
+            student: "fixture-student".to_owned(),
+            semester: SEMESTER.to_owned(),
+            base: base.to_owned(),
+        }
+    }
+
+    fn fixture_entry(base: &str, xhid: &str) -> ScheduleEntry {
+        ScheduleEntry {
+            xhid: xhid.to_owned(),
+            referer: format!("{base}{ENTRY_PATH}?xnxq={SEMESTER}"),
+            api_path: SCHEDULE_API_PATHS[0],
+        }
+    }
+
+    async fn mount_valid_schedule(server: &MockServer) {
+        Mock::given(method("GET"))
+            .and(path(ENTRY_PATH))
+            .and(query_param("xnxq", SEMESTER))
+            .respond_with(ResponseTemplate::new(200).set_body_string(format!(
+                r#"<input id="xhid" value="fixture-current"><script src="{}"></script>"#,
+                SCHEDULE_API_PATHS[0]
+            )))
+            .expect(1)
+            .mount(server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(SCHEDULE_API_PATHS[0]))
+            .and(query_param("xhid", "fixture-current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "ret": 0,
+                "data": [{"kcmc": "测试课程", "xingqi": 1, "djc": 1, "tmc": "教师"}]
+            })))
+            .expect(2)
+            .mount(server)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn schedule_entry_is_reused_by_client_snapshots_without_storing_courses() {
+        let server = MockServer::start().await;
+        mount_valid_schedule(&server).await;
+        let client = student_client();
+        let base = server.uri();
+        for snapshot in [client.clone(), client.clone()] {
+            let schedule = snapshot
+                .fetch_schedule_for_semester(&base, SEMESTER)
+                .await
+                .unwrap();
+            assert_eq!(schedule.0[0].name, "测试课程");
+        }
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn empty_response_for_cached_entry_is_verified_with_a_fresh_entry() {
+        let server = MockServer::start().await;
+        mount_valid_schedule(&server).await;
+        let client = student_client();
+        let base = server.uri();
+        client
+            .schedule_entries
+            .remember(fixture_key(&base), fixture_entry(&base, "fixture-expired"));
+        Mock::given(method("GET"))
+            .and(path(SCHEDULE_API_PATHS[0]))
+            .and(query_param("xhid", "fixture-expired"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "ret": 0, "data": []
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        for _ in 0..2 {
+            let schedule = client
+                .fetch_schedule_for_semester(&base, SEMESTER)
+                .await
+                .unwrap();
+            assert_eq!(schedule.0[0].name, "测试课程");
+        }
+        server.verify().await;
+    }
+
+    #[test]
+    fn schedule_entry_expires_and_remains_scoped_to_identity_term_origin_and_session() {
+        let base = "https://example.invalid";
+        let mut client = student_client();
+        let key = fixture_key(base);
+        client
+            .schedule_entries
+            .remember(key.clone(), fixture_entry(base, "fixture"));
+        assert!(client.schedule_entries.lookup(&key).is_some());
+        for other in [
+            ScheduleEntryKey {
+                student: "other".to_owned(),
+                ..key.clone()
+            },
+            ScheduleEntryKey {
+                semester: "2026-2027-2".to_owned(),
+                ..key.clone()
+            },
+            fixture_key("https://other.invalid"),
+        ] {
+            assert!(client.schedule_entries.lookup(&other).is_none());
+        }
+        let old_snapshot = client.clone();
+        client.reset_http_state();
+        assert!(client.schedule_entries.lookup(&key).is_none());
+        assert!(old_snapshot.schedule_entries.lookup(&key).is_some());
+        old_snapshot
+            .schedule_entries
+            .0
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .verified_at = Instant::now() - SCHEDULE_ENTRY_TTL;
+        assert!(old_snapshot.schedule_entries.lookup(&key).is_none());
+    }
+
+    #[tokio::test]
+    async fn chaoxing_session_repair_retries_the_preferred_schedule_path() {
+        let server = MockServer::start().await;
+        let base = server.uri();
+        let login_url = format!("{base}/admin/login");
+        let preferred_path = SCHEDULE_API_PATHS[1];
+
+        // 入口页面不含 xsd 路径，因此首选接口收敛为 /admin/pkgl/xskb/sdpkkbList。
+        Mock::given(method("GET"))
+            .and(path(ENTRY_PATH))
+            .and(query_param("xnxq", SEMESTER))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(r#"<input id="xhid" value="xh-repair">"#),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/admin/login"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("login"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        // 首选接口第 1 次跳登录页，补票后原地重试第 2 次返回正常课表。
+        Mock::given(method("GET"))
+            .and(path(preferred_path))
+            .and(query_param("xhid", "xh-repair"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", login_url))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(preferred_path))
+            .and(query_param("xhid", "xh-repair"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "ret": 0,
+                "data": [{"kcmc": "补票重试课程", "xingqi": 2, "djc": 3, "tmc": "李老师"}]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        for other_path in [SCHEDULE_API_PATHS[0], SCHEDULE_API_PATHS[2]] {
+            Mock::given(method("GET"))
+                .and(path(other_path))
+                .respond_with(ResponseTemplate::new(404))
+                .expect(0)
+                .mount(&server)
+                .await;
+        }
+
+        let mut client = student_client();
+        client.prefer_chaoxing_jwxt = true;
+        let repair_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let repair_calls_clone = repair_calls.clone();
+
+        let schedule = client
+            .fetch_schedule_for_semester_with_repair(&base, SEMESTER, move || {
+                let counter = repair_calls_clone.clone();
+                async move {
+                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    true
+                }
+            })
+            .await
+            .expect("补票成功后应显式重试当前首选课表接口");
+
+        assert_eq!(repair_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(schedule.0[0].name, "补票重试课程");
+        assert_eq!(
+            client
+                .schedule_entries
+                .lookup(&fixture_key(&base))
+                .expect("成功入口应写入缓存")
+                .entry
+                .api_path,
+            preferred_path
+        );
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn chaoxing_session_repair_retries_the_same_discovery_candidate() {
+        let server = MockServer::start().await;
+        let base = server.uri();
+        let login_url = format!("{base}/admin/login");
+
+        Mock::given(method("GET"))
+            .and(path("/admin/login"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("login"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(ENTRY_PATH))
+            .and(query_param("xnxq", SEMESTER))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", login_url))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(ENTRY_PATH))
+            .and(query_param("xnxq", SEMESTER))
+            .respond_with(ResponseTemplate::new(200).set_body_string(format!(
+                r#"<input id="xhid" value="xh-disc"><script src="{}"></script>"#,
+                SCHEDULE_API_PATHS[0]
+            )))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(SCHEDULE_API_PATHS[0]))
+            .and(query_param("xhid", "xh-disc"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "ret": 0,
+                "data": [{"kcmc": "入口补票课程", "xingqi": 4, "djc": 1, "tmc": "王老师"}]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let mut client = student_client();
+        client.prefer_chaoxing_jwxt = true;
+        let repair_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let repair_calls_clone = repair_calls.clone();
+
+        let schedule = client
+            .fetch_schedule_for_semester_with_repair(&base, SEMESTER, move || {
+                let counter = repair_calls_clone.clone();
+                async move {
+                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    true
+                }
+            })
+            .await
+            .expect("发现入口命中登录页补票后应原地重试同一入口");
+
+        assert_eq!(repair_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(schedule.0[0].name, "入口补票课程");
+        server.verify().await;
     }
 }
 

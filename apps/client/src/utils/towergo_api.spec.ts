@@ -4,7 +4,8 @@ import {
   buildTowerGoRequestInit,
   createTowerGoStorage,
   normalizeTowerGoResult,
-  redactForLog
+  redactForLog,
+  towerGoApi
 } from './towergo_api'
 
 describe('towergo api contract', () => {
@@ -77,6 +78,25 @@ describe('towergo api contract', () => {
       authExpired: true,
       msg: '登录过期'
     })
+  })
+
+  it('forwards the cancellation signal to fetch without adding it to the signed payload', async () => {
+    const cancellation = new AbortController()
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response('{"code":"00000"}'))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      await towerGoApi.fence.nearFence(30, 114, { serviceId: 'fixture' }, { signal: cancellation.signal })
+      const [, init] = fetchMock.mock.calls[0]
+      expect(init.signal).toBe(cancellation.signal)
+      expect(JSON.parse(String(init.body))).toMatchObject({ serviceId: 'fixture' })
+      expect(JSON.parse(String(init.body))).not.toHaveProperty('signal')
+
+      cancellation.abort()
+      await towerGoApi.fence.nearFence(30, 114, { serviceId: 'fixture' }, { signal: cancellation.signal })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('keeps http status when upstream returns a non-json body', async () => {

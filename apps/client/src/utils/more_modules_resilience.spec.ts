@@ -23,6 +23,7 @@ import {
   fetchModuleManifest,
   getModuleCdnBase,
   pickFirstReachableUrl,
+  prepareModuleBundle,
   readCachedManifestSnapshot,
   resolveModuleChannel,
   writeCachedManifestSnapshot
@@ -64,6 +65,26 @@ describe('#883 remote module resilience', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline fixture')))
     const result = await fetchModuleManifest(`${getModuleCdnBase()}/${relative}`)
     expect(result).toMatchObject({ from_cache: true, url: mirror, module_id: 'example' })
+  })
+
+  it('opens a fresh official Android module through the WebView without native probes', async () => {
+    const url = `${getModuleCdnBase()}/main/more_panel/manifest.json`
+    const entry = `${getModuleCdnBase()}/main/more_panel/release/site/index.html`
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      module_id: 'more_panel', version: '1', package_url: '1/bundle.zip', open_url: entry
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const manifest = await fetchModuleManifest(url)
+    const prepared = await prepareModuleBundle({ channel: 'main', manifest })
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining(url), expect.objectContaining({ credentials: 'omit' }))
+    expect(prepared).toMatchObject({ launch_mode: 'remote', preview_url: entry })
+    expect(mocks.invoke).not.toHaveBeenCalled()
+
+    mocks.invoke.mockResolvedValue({ status: 404, ok: false })
+    await expect(prepareModuleBundle({ manifest: { ...manifest, from_cache: true } }))
+      .rejects.toMatchObject({ code: 'MODULE_REMOTE_UNAVAILABLE' })
   })
 
   it('Tauri probes HTTP status and skips a 404 primary URL for a healthy fallback', async () => {

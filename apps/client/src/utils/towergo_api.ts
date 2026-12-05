@@ -13,6 +13,7 @@ export interface TowerGoRequestOptions {
   skipAuth?: boolean
   throwOnError?: boolean
   storage?: TowerGoStorageLike
+  signal?: AbortSignal
 }
 
 export interface TowerGoResult<T = unknown> {
@@ -253,6 +254,7 @@ export const buildTowerGoRequestInit = async (
     method,
     headers
   }
+  if (options.signal) init.signal = options.signal
   if (method !== 'GET') {
     init.body = JSON.stringify(mergedData)
   }
@@ -288,10 +290,9 @@ export const towerGoRequest = async <T = unknown>(
   const relativeUrl = method === 'GET' ? appendGetQuery(url, data) : url
   const fullUrl = relativeUrl.startsWith('http') ? relativeUrl : `${resolveTowerGoBaseUrl()}${relativeUrl}`
   try {
-    const response = await bridgeFetch(
-      fullUrl,
-      await buildTowerGoRequestInit(method, url, data, options)
-    )
+    const init = await buildTowerGoRequestInit(method, url, data, options)
+    if (init.signal?.aborted) throw new DOMException('小塔出行请求已取消', 'AbortError')
+    const response = await bridgeFetch(fullUrl, init)
     const rawText = await response.text()
     let parsed: unknown = {}
     try {
@@ -410,8 +411,8 @@ export const towerGoApi = {
   },
   rent: {
     scan: (carId: string) => towerGoRequest('POST', '/client/rent/scan', { carId, carType: 0 }),
-    getNearBike: (lat: number, lng: number, options?: Record<string, unknown>) =>
-      towerGoRequest('POST', '/client/paas/device/eBikeLocation', buildLocationPayload(lat, lng, options)),
+    getNearBike: (lat: number, lng: number, payload?: Record<string, unknown>, options?: TowerGoRequestOptions) =>
+      towerGoRequest('POST', '/client/paas/device/eBikeLocation', buildLocationPayload(lat, lng, payload), options),
     getCarInfo: (carId: string) => towerGoRequest('POST', '/client/rent/getCarInfo', { carId }),
     carSearchVoice: (data: Record<string, unknown>) => towerGoRequest('POST', '/client/paas/device/carSearchVoice', data || {}),
     getRideInfo: (data: Record<string, unknown>) => towerGoRequest('POST', '/client/rent/getRideInfo', data || {}),
@@ -441,12 +442,13 @@ export const towerGoApi = {
     discount: (params?: Record<string, unknown>) => towerGoRequest('POST', '/ebike_account/discount/client/get_user_all_discount', params || {})
   },
   fence: {
-    serviceByLocation: (lat: number, lng: number) => towerGoRequest('POST', '/client/fence/serviceArea/getByLocation', { lat, lng }),
+    serviceByLocation: (lat: number, lng: number, options?: TowerGoRequestOptions) =>
+      towerGoRequest('POST', '/client/fence/serviceArea/getByLocation', { lat, lng }, options),
     fenceByServiceId: (serviceId: string) => towerGoRequest('POST', '/client/fence/serviceArea/getFenceByServiceId', { id: serviceId }),
-    nearFence: (lat: number, lng: number, options?: Record<string, unknown>) =>
-      towerGoRequest('POST', '/client/fence/serviceArea/getNearFence', buildFenceLocationPayload(lat, lng, options)),
-    nearParkingNum: (lat: number, lng: number, options?: Record<string, unknown>) =>
-      towerGoRequest('POST', '/client/fence/parking/nearParkingNum', buildFenceLocationPayload(lat, lng, options))
+    nearFence: (lat: number, lng: number, payload?: Record<string, unknown>, options?: TowerGoRequestOptions) =>
+      towerGoRequest('POST', '/client/fence/serviceArea/getNearFence', buildFenceLocationPayload(lat, lng, payload), options),
+    nearParkingNum: (lat: number, lng: number, payload?: Record<string, unknown>, options?: TowerGoRequestOptions) =>
+      towerGoRequest('POST', '/client/fence/parking/nearParkingNum', buildFenceLocationPayload(lat, lng, payload), options)
   },
   user: {
     rentCheck: (data?: Record<string, unknown>) => towerGoRequest('POST', '/client/user/rent/check', data || {}),

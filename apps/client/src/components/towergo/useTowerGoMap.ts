@@ -39,6 +39,53 @@ const toErrorMessage = (raw: unknown, fallback: string): string => {
   return fallback
 }
 
+/** 多个实例共用一层补丁，最后一个地图卸载后恢复 Worker。 */
+let activeWorkerPatch: { release: () => void; users: number } | null = null
+
+const acquireMapWorkerPatch = () => {
+  if (!activeWorkerPatch) {
+    const nativeWorker = window.Worker
+    if (!nativeWorker) return () => {}
+    const previous = Object.getOwnPropertyDescriptor(window, 'Worker')
+    const wrapped: typeof Worker = function (scriptURL: string | URL, options?: WorkerOptions) {
+      const worker = new nativeWorker(scriptURL, options)
+      const nativePost = worker.postMessage.bind(worker)
+      worker.postMessage = ((message: unknown, transfer?: Transferable[]) => {
+        try {
+          if (transfer && transfer.length) nativePost(message, transfer)
+          else nativePost(message)
+        } catch {
+          // 保持地图瓦片 Worker 的序列化兼容处理。
+        }
+      }) as typeof worker.postMessage
+      return worker
+    } as unknown as typeof Worker
+    wrapped.prototype = nativeWorker.prototype
+    try {
+      Object.defineProperty(window, 'Worker', { value: wrapped, configurable: true, writable: true })
+    } catch {
+      return () => {}
+    }
+    activeWorkerPatch = {
+      users: 0,
+      release: () => {
+        if (window.Worker !== wrapped) return
+        if (previous) Object.defineProperty(window, 'Worker', previous)
+        else Reflect.deleteProperty(window, 'Worker')
+      }
+    }
+  }
+  const patch = activeWorkerPatch
+  patch.users += 1
+  return () => {
+    patch.users -= 1
+    if (patch.users === 0) {
+      activeWorkerPatch = null
+      patch.release()
+    }
+  }
+}
+
 /**
  * 小塔出行的「地图实例 + 数据编排」组合函数（#1375 拆分自 TowerGoView.vue）。
  * 状态与逻辑仍归壳组件 TowerGoView 持有，子组件只通过 props/emits 拿数据；
@@ -67,8 +114,13 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
   const mapDataReady = ref(false)
   const routeIsStraight = ref(false)
 
+  const lifetime = new AbortController()
+  const signal = lifetime.signal
+  const requestOptions = { signal }
   let refreshTimer: number | null = null
+  let firstVehicleFetchTimer: number | null = null
   let mapErrorHandler: ((e: ErrorEvent) => void) | null = null
+  let releaseWorkerPatch: (() => void) | null = null
   let activeScanToken = 0
   /** region 拖动/缩放结束后的中心拉车防抖 */
   let regionFetchTimer: number | null = null
@@ -97,7 +149,8 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     const map = mapInstance.value
     if (!map?.on) return
     const schedule = () => {
-      if (regionFetchTimer) window.clearTimeout(regionFetchTimer)
+      if (signal.aborted) return
+      if (regionFetchTimer != null) window.clearTimeout(regionFetchTimer)
       regionFetchTimer = window.setTimeout(() => {
         regionFetchTimer = null
         void refreshVehiclesAtMapCenter()
@@ -234,14 +287,24 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     centerMarkerLayer.value.setGeometries?.([geometry])
   }
 
+  const waitForMapLayout = (delayMs: number) => new Promise<void>((resolve) => {
+    const complete = () => {
+      window.clearTimeout(timer)
+      signal.removeEventListener('abort', complete)
+      resolve()
+    }
+    const timer = window.setTimeout(complete, delayMs)
+    signal.addEventListener('abort', complete, { once: true })
+  })
+
   const initMap = async (retry = 0): Promise<void> => {
     const container = mapContainerRef.value
-    if (!container || mapInstance.value) return
+    if (signal.aborted || !container?.isConnected || mapInstance.value) return
     if (!container.offsetWidth || !container.offsetHeight) {
       // iOS 首帧容器常为 0：重试而非直接 fallback
       if (retry < 8) {
         mapScriptState.value = 'loading'
-        await new Promise((r) => window.setTimeout(r, 120 + retry * 80))
+        await waitForMapLayout(120 + retry * 80)
         return initMap(retry + 1)
       }
       mapScriptState.value = 'fallback'
@@ -252,6 +315,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     try {
       mapScriptState.value = 'loading'
       const TMap = await loadTencentMap(TOWERGO_CONFIG.qqMapKey)
+      if (signal.aborted || mapInstance.value || mapContainerRef.value !== container || !container.isConnected) return
       const center = toTMapLatLng(currentLocation.value)
       mapInstance.value = new TMap.Map(container, { center, zoom: 16, viewMode: '2D', showControl: false })
       ensureUserLocationMarker(currentLocation.value)
@@ -268,10 +332,12 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
         }
       )
       // 地图就绪后按中心单次拉车（不依赖 idle）
-      window.setTimeout(() => {
+      firstVehicleFetchTimer = window.setTimeout(() => {
+        firstVehicleFetchTimer = null
         void refreshVehiclesAtMapCenter()
       }, 600)
     } catch (error) {
+      if (signal.aborted || mapContainerRef.value !== container || !container.isConnected) return
       mapScriptState.value = 'fallback'
       mapScriptError.value = (error as Error)?.message || '地图加载失败'
       mapErrors.value = [mapScriptError.value]
@@ -284,7 +350,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
    * 清掉失败脚本与模块内 inflight 状态后再走一次 initMap，避免旧 script 残留导致永久 loading。
    */
   const retryMap = async () => {
-    if (mapScriptState.value === 'loading') return
+    if (signal.aborted || mapScriptState.value === 'loading') return
     try {
       mapInstance.value?.destroy?.()
     } catch {
@@ -382,6 +448,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
   }
 
   const selectVehicle = (vehicle: TowerGoVehicle) => {
+    if (signal.aborted) return
     selectedVehicle.value = vehicle
     if (mapInstance.value && (window as any).TMap) {
       mapInstance.value.setCenter(toTMapLatLng(vehicle))
@@ -434,6 +501,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
   }
 
   const drawRouteToVehicle = async (vehicle: TowerGoVehicle | null) => {
+    if (signal.aborted) return
     if (!vehicle || !mapInstance.value || !(window as any).TMap) {
       clearRouteLine()
       return
@@ -442,6 +510,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     // 路径规划前尽量用最新定位，避免旧起点导致路线偏移
     try {
       const fresh = await resolveTowerGoLocation({ maximumAge: 0, timeoutMs: 8000 })
+      if (signal.aborted) return
       if (fresh.source === 'system') {
         currentLocation.value = fresh
         updateMapCenter(fresh)
@@ -449,14 +518,17 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     } catch {
       // 保留 currentLocation
     }
+    if (signal.aborted) return
     const from = toTMapLatLng(currentLocation.value)
     const to = toTMapLatLng(vehicle)
     // 优先步行路网（Tauri 下走 loopback direction 代理），失败再直线示意
     try {
       const walk = await fetchWalkingRoute(
         { lat: currentLocation.value.latitude, lng: currentLocation.value.longitude },
-        { lat: vehicle.latitude, lng: vehicle.longitude }
+        { lat: vehicle.latitude, lng: vehicle.longitude },
+        requestOptions
       )
+      if (signal.aborted) return
       if (walk.polyline?.length >= 2) {
         const paths = walk.polyline.map((p) => new TMap.LatLng(p.lat, p.lng))
         paintRoutePaths(paths)
@@ -466,17 +538,19 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     } catch {
       // fall through to straight line
     }
+    if (signal.aborted) return
     paintRoutePaths([from, to])
     routeIsStraight.value = true
   }
 
   const startNavigateToSelected = () => {
-    if (!selectedVehicle.value) return
+    if (signal.aborted || !selectedVehicle.value) return
     void drawRouteToVehicle(selectedVehicle.value)
     stopLocationWatch()
     if (typeof navigator === 'undefined' || !navigator.geolocation) return
     locationWatchId = navigator.geolocation.watchPosition(
       (pos) => {
+        if (signal.aborted) return
         // 系统定位是 WGS-84，统一转 GCJ-02 再喂给腾讯图/铁塔接口，否则人/车错位
         const gcj = toGcj(pos.coords.latitude, pos.coords.longitude)
         currentLocation.value = {
@@ -512,7 +586,8 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
   const fetchNearBikesAtCenter = async (point: TowerGoPoint, sid: string) => {
     const result = await towerGoApi.rent.getNearBike(point.latitude, point.longitude, {
       serviceId: sid
-    })
+    }, requestOptions)
+    if (signal.aborted) return { ok: false, msg: '', vehicles: [] as TowerGoVehicle[] }
     const list = result.ok
       ? normalizeVehicles(result.data, currentLocation.value)
       : ([] as TowerGoVehicle[])
@@ -542,7 +617,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
 
   /** region 结束 / 定时刷新：仅按当前地图中心替换车辆列表（不网格合并） */
   const refreshVehiclesAtMapCenter = async () => {
-    if (loadingMap.value || centerFetchInFlight.value) return
+    if (signal.aborted || loadingMap.value || centerFetchInFlight.value) return
     const sid = validId(serviceId.value)
     if (!sid) return
     const center = readMapCenter() || currentLocation.value
@@ -581,7 +656,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
   }
 
   const loadMapData = async (point: TowerGoPoint = currentLocation.value) => {
-    if (loadingMap.value) return
+    if (signal.aborted || loadingMap.value) return
     activeScanToken += 1
     const token = activeScanToken
     loadingMap.value = true
@@ -590,7 +665,8 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     mapErrors.value = []
     try {
       // 第一步：按位置查服务区（免登可用），必须拿到 serviceId 才能继续
-      const service = await towerGoApi.fence.serviceByLocation(point.latitude, point.longitude)
+      const service = await towerGoApi.fence.serviceByLocation(point.latitude, point.longitude, requestOptions)
+      if (token !== activeScanToken) return
       if (!service.ok || !service.data) {
         throw new Error(service.msg || '无法识别当前服务区，请确认定位在湖工大校区内')
       }
@@ -605,8 +681,8 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
       const fetchPoint = readMapCenter() || point
       const [bikeResult, fenceResult, parkingResult] = await Promise.all([
         fetchNearBikesAtCenter(fetchPoint, sid),
-        towerGoApi.fence.nearFence(point.latitude, point.longitude, { serviceId: sid }),
-        towerGoApi.fence.nearParkingNum(point.latitude, point.longitude, { serviceId: sid })
+        towerGoApi.fence.nearFence(point.latitude, point.longitude, { serviceId: sid }, requestOptions),
+        towerGoApi.fence.nearParkingNum(point.latitude, point.longitude, { serviceId: sid }, requestOptions)
       ])
       if (token !== activeScanToken) return
 
@@ -645,9 +721,11 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
   }
 
   const refreshBySystemLocation = async ({ useCampusOutsideRange = false } = {}) => {
+    if (signal.aborted) return
     locating.value = true
     try {
       const position = await resolveTowerGoLocation({ maximumAge: 0 })
+      if (signal.aborted) return
       const point = useCampusOutsideRange ? resolveTowerGoStartupCenter(position) : position
       updateMapCenter(point)
       if (point.source === 'fallback') {
@@ -657,7 +735,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
       }
       await loadMapData(point)
     } finally {
-      locating.value = false
+      if (!signal.aborted) locating.value = false
     }
   }
 
@@ -672,6 +750,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
 
   // ── 定时刷新 ────────────────────────────────────────────────────
   const startRefreshTimer = () => {
+    if (signal.aborted) return
     stopRefreshTimer()
     refreshTimer = window.setInterval(() => {
       if (!loadingMap.value && mapContainerRef.value) void refreshCurrentArea()
@@ -679,7 +758,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
   }
 
   const stopRefreshTimer = () => {
-    if (refreshTimer) {
+    if (refreshTimer != null) {
       window.clearInterval(refreshTimer)
       refreshTimer = null
     }
@@ -687,37 +766,52 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
 
   /** 离开模块时必须调用：取消拉车、停 timer、销毁地图，避免返回主页仍卡顿。 */
   const teardownTowerGoRuntime = () => {
+    if (signal.aborted) return
+    lifetime.abort()
     activeScanToken += 1
     stopRefreshTimer()
     stopLocationWatch()
     clearRouteLine()
-    if (regionFetchTimer) {
+    if (regionFetchTimer != null) {
       window.clearTimeout(regionFetchTimer)
       regionFetchTimer = null
     }
+    if (firstVehicleFetchTimer != null) {
+      window.clearTimeout(firstVehicleFetchTimer)
+      firstVehicleFetchTimer = null
+    }
     centerFetchInFlight.value = false
     loadingMap.value = false
+    locating.value = false
     if (mapErrorHandler) {
       window.removeEventListener('error', mapErrorHandler, true)
       mapErrorHandler = null
     }
+    for (const layer of [vehicleMarkerLayer.value, centerMarkerLayer.value, fencePolygonLayer.value]) {
+      try {
+        layer?.setMap?.(null)
+      } catch {
+        // 单个图层清理失败仍要销毁其余地图资源。
+      }
+    }
+    vehicleMarkerLayer.value = null
+    centerMarkerLayer.value = null
+    fencePolygonLayer.value = null
     try {
-      vehicleMarkerLayer.value?.setMap?.(null)
-      centerMarkerLayer.value?.setMap?.(null)
-      fencePolygonLayer.value?.setMap?.(null)
-      vehicleMarkerLayer.value = null
-      centerMarkerLayer.value = null
-      fencePolygonLayer.value = null
       mapInstance.value?.destroy?.()
     } catch {
-      // ignore destroy errors
+      // 某些 SDK 状态下重复销毁会抛错。
     }
     mapInstance.value = null
+    mapContainerRef.value = null
     mapDataReady.value = false
+    releaseWorkerPatch?.()
+    releaseWorkerPatch = null
   }
 
   // 抑制腾讯地图 gljs 在 WebView 下瓦片 Worker 的 DataCloneError 控制台噪声（非阻塞功能）
   const suppressMapWorkerError = () => {
+    if (mapErrorHandler) return
     mapErrorHandler = (e: ErrorEvent) => {
       // DataCloneError 来自腾讯地图瓦片 Worker 的 postMessage，不影响地图功能
       if (e.message?.includes('could not be cloned')) {
@@ -726,42 +820,20 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
       }
     }
     window.addEventListener('error', mapErrorHandler, true)
-    // Worker 内部的 postMessage 抛出的 DataCloneError 会冒泡为 unhandled，包裹 Worker 原生 postMessage 静默吞掉
-    const nativeWorker = window.Worker
-    if (nativeWorker) {
-      const wrapped: typeof Worker = function (scriptURL: string | URL, options?: WorkerOptions) {
-        const worker = new nativeWorker(scriptURL, options)
-        const nativePost = worker.postMessage.bind(worker)
-        worker.postMessage = ((message: unknown, transfer?: Transferable[]) => {
-          try {
-            if (transfer && transfer.length) {
-              nativePost(message, transfer)
-            } else {
-              nativePost(message)
-            }
-          } catch {
-            /* 腾讯地图瓦片 Worker 序列化失败，忽略以避免控制台噪声 */
-          }
-        }) as typeof worker.postMessage
-        return worker
-      } as unknown as typeof Worker
-      wrapped.prototype = nativeWorker.prototype
-      try {
-        Object.defineProperty(window, 'Worker', { value: wrapped, configurable: true, writable: true })
-      } catch {
-        /* 某些环境不可覆盖，忽略 */
-      }
-    }
+    releaseWorkerPatch = acquireMapWorkerPatch()
   }
 
-  const restoreMapWorker = () => {
-    // Worker 覆盖仅在会话内有效，组件卸载无需还原；保留占位以便未来扩展
+  const startTowerGoRuntime = async () => {
+    if (signal.aborted) return
+    suppressMapWorkerError()
+    await initMap()
+    if (signal.aborted) return
+    await refreshBySystemLocation({ useCampusOutsideRange: true })
+    startRefreshTimer()
   }
 
-  // 兜底：若壳组件自身 onBeforeUnmount 未跑，这里也清理一次（幂等）
   onBeforeUnmount(() => {
     teardownTowerGoRuntime()
-    restoreMapWorker()
   })
 
   return {
@@ -784,7 +856,6 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     routeIsStraight,
     centerFetchInFlight,
     // actions
-    initMap,
     retryMap,
     selectVehicle,
     startNavigateToSelected,
@@ -793,9 +864,7 @@ export const useTowerGoMap = (mapContainerRef: Ref<HTMLElement | null>) => {
     refreshCurrentArea,
     refreshVehiclesAtMapCenter,
     loadMapData,
-    startRefreshTimer,
-    teardownTowerGoRuntime,
-    suppressMapWorkerError,
-    restoreMapWorker
+    startTowerGoRuntime,
+    teardownTowerGoRuntime
   }
 }

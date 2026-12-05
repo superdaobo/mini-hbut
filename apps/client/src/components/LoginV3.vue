@@ -177,7 +177,7 @@ const chaoxingPassword = ref('')
 const rememberMe = ref(true)
 const agreePolicy = ref(true)
 // #932：登录期间切走再切回时，沿用模块级单飞门的在飞状态，避免丢失「登录中」
-const loading = ref(isLoginInFlight())
+const loading = ref(!resetLoginGateIfStale() && isLoginInFlight())
 const cooldownSeconds = ref(0)
 let cooldownTimer = null
 
@@ -634,6 +634,10 @@ let resumeWatchSeq = 0
  * 复用同一请求并把结果同步到界面，避免回到空白表单或永久停留在「登录中」。
  */
 const resumeInFlightLogin = async () => {
+  if (resetLoginGateIfStale()) {
+    loading.value = false
+    return
+  }
   if (!isLoginInFlight()) return
   // 门内在飞期间读取登录方式（请求结束会在 finally 中清理该标记）
   const method = loginInFlightMethod()
@@ -717,7 +721,7 @@ const handlePasswordLogin = async () => {
     statusMsg.value = friendlyLoginError(`⚠️ 登录冷却中，请 ${cooldownSeconds.value} 秒后再试`)
     return
   }
-  if (isLoginInFlight()) {
+  if (isLoginInFlight() && !resetLoginGateIfStale()) {
     void resumeInFlightLogin()
     return
   }

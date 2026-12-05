@@ -18,7 +18,6 @@ import {
 
 export const post = async (url: string, data: JsonObject = {}, _config: JsonObject = {}) => {
     console.log('[Axios Adapter] POST request received:', url);
-    console.log('[Axios Adapter] POST data:', JSON.stringify(data));
 
     // #610：自定义课程 CRUD 成功后触发系统预调度 reconcile（课表变化后旧 pending 清理/补建）
     const fireCustomCourseReconcile = () => {

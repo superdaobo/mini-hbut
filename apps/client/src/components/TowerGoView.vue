@@ -20,9 +20,8 @@ const {
   currentLocation, selectedVehicle, vehicles, serviceId, serviceInfo, fences,
   mapErrors, mapScriptError, loadingMap, locating, lastScanAt, lastFetchCenter,
   mapScriptState, mapDataReady, routeIsStraight, centerFetchInFlight,
-  initMap, retryMap, selectVehicle, startNavigateToSelected, stopNavigateToSelected,
-  refreshBySystemLocation, refreshCurrentArea, startRefreshTimer,
-  teardownTowerGoRuntime, suppressMapWorkerError, restoreMapWorker
+  retryMap, selectVehicle, startNavigateToSelected, stopNavigateToSelected,
+  refreshBySystemLocation, refreshCurrentArea, startTowerGoRuntime
 } = useTowerGoMap(mapContainerRef)
 
 // ── UI 状态：抽屉 tab + 三档吸附 + 桌面分栏 ────────────────────────
@@ -107,17 +106,12 @@ onMounted(async () => {
   layoutMedia = typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)') : null
   syncLayoutMedia()
   layoutMedia?.addEventListener?.('change', syncLayoutMedia)
-  suppressMapWorkerError()
   await nextTick()
-  await initMap()
-  await refreshBySystemLocation({ useCampusOutsideRange: true })
-  startRefreshTimer()
+  await startTowerGoRuntime()
 })
 
 onBeforeUnmount(() => {
-  teardownTowerGoRuntime()
   layoutMedia?.removeEventListener?.('change', syncLayoutMedia)
-  restoreMapWorker()
 })
 </script>
 

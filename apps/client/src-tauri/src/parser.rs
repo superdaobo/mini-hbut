@@ -6,10 +6,17 @@
 //! - 处理时间/周次等格式转换
 
 use chrono::Datelike;
+use regex::Regex;
 use scraper::{Html, Selector};
 use serde_json::Value;
+use std::sync::LazyLock;
 
 use crate::{Classroom, Exam, Grade, Ranking, ScheduleCourse, UserInfo};
+
+static COURSE_LINK_TEXT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r">([^<]+)</a>").expect("有效的课程链接正则"));
+static COURSE_HTML_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<[^>]+>").expect("有效的课程标签正则"));
 
 pub fn parse_user_info(html: &str) -> Result<UserInfo, Box<dyn std::error::Error + Send + Sync>> {
     let document = Html::parse_document(html);
@@ -343,8 +350,6 @@ fn value_to_string(v: &Value) -> String {
 pub fn parse_schedule(
     json: &Value,
 ) -> Result<(Vec<ScheduleCourse>, i32), Box<dyn std::error::Error + Send + Sync>> {
-    let mut courses = Vec::new();
-
     // 新版 API 格式: {"ret": 0, "msg": "ok", "data": [...]}
     let items = if let Some(data) = json.get("data").and_then(|v| v.as_array()) {
         let ret = json.get("ret").and_then(|v| v.as_i64()).unwrap_or(-1);
@@ -361,10 +366,10 @@ pub fn parse_schedule(
             return Err(format!("课表 API 返回错误: ret={}, msg={}", ret, msg).into());
         }
 
-        data.clone()
+        data
     } else if let Some(kb_list) = json.get("kbList").and_then(|v| v.as_array()) {
         // 旧版 API 格式
-        kb_list.clone()
+        kb_list
     } else {
         println!(
             "[调试] 未知 schedule JSON format. Keys: {:?}",
@@ -373,9 +378,10 @@ pub fn parse_schedule(
         return Err("课表数据格式不正确".into());
     };
 
-    let current_week = infer_current_week(json, &items);
+    let current_week = infer_current_week(json, items);
 
-    for item in &items {
+    let mut courses = Vec::with_capacity(items.len());
+    for item in items {
         // 课程名称 - 新版可能包含 HTML 标签
         let raw_name = item.get("kcmc").and_then(|v| v.as_str()).unwrap_or("");
         let name = extract_text_from_html(raw_name);
@@ -554,7 +560,7 @@ pub fn parse_teacher_schedule(
     let items = json
         .get("data")
         .and_then(|v| v.as_array())
-        .cloned()
+        .map(Vec::as_slice)
         .unwrap_or_default();
     if ret != 0 {
         return Err(format!(
@@ -570,33 +576,20 @@ pub fn parse_teacher_schedule(
         items.len()
     );
 
-    let current_week = infer_current_week(json, &items);
+    let current_week = infer_current_week(json, items);
 
     // 聚合键 → 已产出的课程下标
     let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut courses: Vec<ScheduleCourse> = Vec::new();
 
-    for item in &items {
-        let text = |key: &str| -> String {
-            item.get(key)
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string()
-        };
+    for item in items {
+        let text = |key: &str| item.get(key).and_then(|v| v.as_str()).unwrap_or("");
 
-        let name = extract_text_from_html(&text("kcmc"));
+        let name = extract_text_from_html(text("kcmc"));
         if name.is_empty() {
             continue;
         }
-        // 教师：新版 `tmc`，部分接口用 `zjsname`
-        let teacher = {
-            let raw = text("tmc");
-            let raw = if raw.is_empty() { text("zjsname") } else { raw };
-            extract_text_from_html(&raw)
-        };
-        let room = extract_text_from_html(&text("croommc"));
         let room_code = text("croombh");
-        let building = text("jxlmc");
         let weekday = item.get("xingqi").and_then(|v| v.as_i64()).unwrap_or(1) as i32;
         let small_section = item.get("djc").and_then(|v| v.as_i64()).unwrap_or(1) as i32;
         let big_section = item.get("djs").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
@@ -604,24 +597,7 @@ pub fn parse_teacher_schedule(
         // 周次：`zcstr` 是展开后的周次（"8,9,10,…"），优先使用；`zc` 是紧凑写法（"8-14"）。
         let zcstr = text("zcstr");
         let zc = text("zc");
-        let weeks = parse_weeks(if zcstr.is_empty() { &zc } else { &zcstr });
-        let weeks_text = if zc.is_empty() {
-            zcstr.clone()
-        } else {
-            zc.clone()
-        };
-
-        let credit = text("xf");
-        let class_name = extract_link_texts_joined(&text("jxbzc"));
-        let class_size = {
-            let primary = text("bjrs");
-            if primary.is_empty() {
-                text("jxbrs")
-            } else {
-                primary
-            }
-        };
-        let teach_type = text("jslxmc");
+        let weeks_text = if zc.is_empty() { zcstr } else { zc };
         let zctype = text("zctype");
         let course_code = {
             let primary = text("kcbh");
@@ -649,39 +625,40 @@ pub fn parse_teacher_schedule(
             continue;
         }
 
+        // 其余字段仅用于新卡片，合并重复小节时无需解析。
+        let teacher = text("tmc");
+        let teacher = if teacher.is_empty() {
+            text("zjsname")
+        } else {
+            teacher
+        };
+        let class_size = text("bjrs");
+        let class_size = if class_size.is_empty() {
+            text("jxbrs")
+        } else {
+            class_size
+        };
+        let teach_type = text("jslxmc");
+        let pkid = text("pkid");
+
         index.insert(key, courses.len());
         courses.push(ScheduleCourse {
             // `pkid` 是排课唯一 ID；`id` 在同一次查询内所有记录相同，不可作唯一键
-            id: {
-                let pkid = text("pkid");
-                if pkid.is_empty() {
-                    text("id")
-                } else {
-                    pkid
-                }
-            },
+            id: if pkid.is_empty() { text("id") } else { pkid }.to_owned(),
             name,
-            teacher,
-            room,
-            room_code,
-            building,
+            teacher: extract_text_from_html(teacher),
+            room: extract_text_from_html(text("croommc")),
+            room_code: room_code.to_owned(),
+            building: text("jxlmc").to_owned(),
             weekday,
             period: small_section,
             djs: 1,
-            weeks,
-            weeks_text,
-            credit,
-            class_name,
-            class_size: if class_size.is_empty() {
-                None
-            } else {
-                Some(class_size)
-            },
-            teach_type: if teach_type.is_empty() {
-                None
-            } else {
-                Some(teach_type)
-            },
+            weeks: parse_weeks(if zcstr.is_empty() { zc } else { zcstr }),
+            weeks_text: weeks_text.to_owned(),
+            credit: text("xf").to_owned(),
+            class_name: extract_link_texts_joined(text("jxbzc")),
+            class_size: (!class_size.is_empty()).then(|| class_size.to_owned()),
+            teach_type: (!teach_type.is_empty()).then(|| teach_type.to_owned()),
         });
     }
 
@@ -698,18 +675,14 @@ pub fn parse_teacher_schedule(
 /// `<a …>26建筑学1</a>,<a …>26建筑学2</a>` —— [`extract_text_from_html`] 只取第一个
 /// 链接，会把第二个班级静默丢掉。
 fn extract_link_texts_joined(html_str: &str) -> String {
-    if html_str.is_empty() {
-        return String::new();
+    if !html_str.contains('<') {
+        return html_str.trim().to_owned();
     }
-    let parts: Vec<String> = regex::Regex::new(r">([^<]+)</a>")
-        .ok()
-        .map(|re| {
-            re.captures_iter(html_str)
-                .filter_map(|cap| cap.get(1).map(|m| m.as_str().trim().to_string()))
-                .filter(|text| !text.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+    let parts: Vec<_> = COURSE_LINK_TEXT
+        .captures_iter(html_str)
+        .filter_map(|cap| cap.get(1).map(|m| m.as_str().trim()))
+        .filter(|text| !text.is_empty())
+        .collect();
     if parts.is_empty() {
         return extract_text_from_html(html_str);
     }
@@ -718,21 +691,18 @@ fn extract_link_texts_joined(html_str: &str) -> String {
 
 /// 从 HTML 标签中提取纯文本（与 Python 模块一致）
 fn extract_text_from_html(html_str: &str) -> String {
-    if html_str.is_empty() {
-        return String::new();
+    if !html_str.contains('<') {
+        return html_str.trim().to_owned();
     }
     // 尝试提取 <a>...</a> 标签中的文本
-    if let Some(cap) = regex::Regex::new(r">([^<]+)</a>")
-        .ok()
-        .and_then(|re| re.captures(html_str))
+    if let Some(text) = COURSE_LINK_TEXT
+        .captures(html_str)
+        .and_then(|cap| cap.get(1))
     {
-        if let Some(m) = cap.get(1) {
-            return m.as_str().trim().to_string();
-        }
+        return text.as_str().trim().to_owned();
     }
     // 去除所有 HTML 标签
-    let re = regex::Regex::new(r"<[^>]+>").unwrap();
-    re.replace_all(html_str, "").trim().to_string()
+    COURSE_HTML_TAG.replace_all(html_str, "").trim().to_owned()
 }
 
 fn parse_weeks(weeks_str: &str) -> Vec<i32> {
@@ -1333,6 +1303,58 @@ pub fn parse_student_info_html(
         "data": info,
         "error": if !has_data { "无法获取学生信息" } else { "" }
     }))
+}
+
+#[cfg(test)]
+mod student_schedule_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn plain_links_and_nested_markup_keep_existing_text_rules() {
+        assert_eq!(extract_text_from_html("  数据结构　"), "数据结构");
+        assert_eq!(extract_text_from_html(" 1 < 2 "), "1 < 2");
+        assert_eq!(
+            extract_text_from_html("<span>张<strong>三</strong></span>"),
+            "张三"
+        );
+        let links = "<a> 第一教学班 </a>,<a> </a>,<a> 第二教学班 </a>";
+        assert_eq!(extract_text_from_html(links), "第一教学班");
+        assert_eq!(extract_link_texts_joined(links), "第一教学班,第二教学班");
+        assert_eq!(extract_link_texts_joined("<b>普通教学班</b>"), "普通教学班");
+    }
+
+    #[test]
+    fn student_schedule_supports_new_and_legacy_payloads() {
+        let modern = json!({"ret": 0, "data": [{
+            "kcmc": "<a> 软件测试 </a>", "tmc": "张三", "croommc": "<span> A101 </span>",
+            "xingqi": 3, "djc": 5, "djs": 2, "zcstr": "1,3,5", "zc": "1-5(单)"
+        }]});
+        let (courses, _) = parse_schedule(&modern).expect("解析新课表");
+        assert_eq!(courses.len(), 1);
+        let course = &courses[0];
+        assert_eq!(
+            (&*course.name, &*course.teacher, &*course.room),
+            ("软件测试", "张三", "A101")
+        );
+        assert_eq!((course.weekday, course.period, course.djs), (3, 5, 2));
+        assert_eq!(course.weeks, vec![1, 3, 5]);
+        assert_eq!(course.weeks_text, "1-5(单)");
+
+        let legacy = json!({"zc": 8, "kbList": [{
+            "kcmc": " 软件测试 ", "xm": "张三", "cdmc": "A101", "xqj": 3, "zcd": "2-6（双）"
+        }]});
+        let (courses, week) = parse_schedule(&legacy).expect("解析旧课表");
+        assert_eq!(week, 8);
+        assert_eq!(courses.len(), 1);
+        let course = &courses[0];
+        assert_eq!(
+            (&*course.name, &*course.teacher, &*course.room),
+            ("软件测试", "张三", "A101")
+        );
+        assert_eq!(course.weekday, 3);
+        assert_eq!(course.weeks, vec![2, 4, 6]);
+    }
 }
 
 #[cfg(test)]

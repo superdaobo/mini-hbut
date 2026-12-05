@@ -12,6 +12,7 @@ const SCHEDULE_SEMESTER_START_DATES_KEY = 'hbu_semester_start_dates'
 const SEMESTER_START_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const SCHEDULE_RENDER_SNAPSHOT_SCHEMA = 1
 const SCHEDULE_RENDER_SNAPSHOT_PREFIX = 'hbu_schedule_render_snapshot_v1'
+const SCHEDULE_RENDER_WEEK_PREFIX = 'hbu_schedule_render_week_v1'
 export const SCHEDULE_POPUP_PENDING_KEY = 'hbu_schedule_popup_pending'
 export const SCHEDULE_SWITCH_PENDING_KEY = 'hbu_schedule_switch_pending'
 const MAX_SEMESTER_PROBE = 8
@@ -51,8 +52,9 @@ const readJSON = (key, fallback = null) => {
 const writeJSON = (key, value) => {
   try {
     localStorage.setItem(key, JSON.stringify(value))
+    return true
   } catch {
-    // ignore
+    return false
   }
 }
 
@@ -125,6 +127,17 @@ const buildScheduleRenderSnapshotKey = (studentId) => {
   return `${SCHEDULE_RENDER_SNAPSHOT_PREFIX}:${sid}`
 }
 
+const buildScheduleRenderWeekKey = (studentId) => `${SCHEDULE_RENDER_WEEK_PREFIX}:${studentId}`
+
+// 旧版快照没有写入标识，按原始内容识别它，避免同一学期替换课表后套用旧周次。
+const getLegacySnapshotRevision = (raw) => {
+  let hash = 2166136261
+  for (let i = 0; i < raw.length; i += 1) {
+    hash = Math.imul(hash ^ raw.charCodeAt(i), 16777619)
+  }
+  return `legacy:${raw.length}:${(hash >>> 0).toString(16)}`
+}
+
 const normalizeScheduleRenderSnapshot = (raw, studentId = '', semester = '') => {
   if (!raw || typeof raw !== 'object') return null
   const sid = toSafeText(raw.student_id || studentId)
@@ -137,6 +150,7 @@ const normalizeScheduleRenderSnapshot = (raw, studentId = '', semester = '') => 
 
   return {
     schema_version: SCHEDULE_RENDER_SNAPSHOT_SCHEMA,
+    snapshot_revision: toSafeText(raw.snapshot_revision),
     student_id: sid,
     semester: sem,
     meta: raw.meta && typeof raw.meta === 'object'
@@ -164,11 +178,35 @@ const normalizeScheduleRenderSnapshot = (raw, studentId = '', semester = '') => 
   }
 }
 
-export const readScheduleRenderSnapshot = (studentId, semester = '') => {
+const readStoredScheduleRenderSnapshot = (studentId, semester) => {
   const key = buildScheduleRenderSnapshotKey(studentId)
   if (!key) return null
-  const raw = readJSON(key, null)
-  return normalizeScheduleRenderSnapshot(raw, studentId, semester)
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    const snapshot = normalizeScheduleRenderSnapshot(JSON.parse(raw), studentId, semester)
+    if (snapshot && !snapshot.snapshot_revision) {
+      snapshot.snapshot_revision = getLegacySnapshotRevision(raw)
+    }
+    return snapshot
+  } catch {
+    return null
+  }
+}
+
+const matchesScheduleRenderWeek = (record, studentId, semester, revision) =>
+  record?.student_id === studentId &&
+  record.semester === semester &&
+  record.snapshot_revision === revision
+
+export const readScheduleRenderSnapshot = (studentId, semester = '') => {
+  const snapshot = readStoredScheduleRenderSnapshot(studentId, semester)
+  if (!snapshot) return null
+  const week = readJSON(buildScheduleRenderWeekKey(snapshot.student_id))
+  if (matchesScheduleRenderWeek(week, snapshot.student_id, snapshot.semester, snapshot.snapshot_revision)) {
+    snapshot.selected_week = toPositiveInt(week.selected_week, snapshot.selected_week)
+  }
+  return snapshot
 }
 
 export const hasScheduleRenderSnapshot = (studentId, semester = '') => {
@@ -180,15 +218,42 @@ export const writeScheduleRenderSnapshot = (studentId, snapshot) => {
     {
       schema_version: SCHEDULE_RENDER_SNAPSHOT_SCHEMA,
       ...snapshot,
-      student_id: toSafeText(snapshot?.student_id || studentId)
+      student_id: toSafeText(snapshot?.student_id || studentId),
+      snapshot_revision: globalThis.crypto?.randomUUID?.() || `${Date.now()}:${Math.random()}`
     },
     studentId
   )
   if (!normalized) return null
   const key = buildScheduleRenderSnapshotKey(normalized.student_id)
-  if (!key) return null
-  writeJSON(key, normalized)
+  if (!key || !writeJSON(key, normalized)) return null
+  writeJSON(buildScheduleRenderWeekKey(normalized.student_id), {
+    student_id: normalized.student_id,
+    semester: normalized.semester,
+    snapshot_revision: normalized.snapshot_revision,
+    selected_week: normalized.selected_week
+  })
   return normalized
+}
+
+export const writeScheduleRenderSnapshotWeek = (studentId, semester, revision, selectedWeek) => {
+  const sid = toSafeText(studentId)
+  const sem = toSafeText(semester)
+  const week = toPositiveInt(selectedWeek, 0)
+  if (!sid || !sem || !revision || !week) return false
+  const key = buildScheduleRenderWeekKey(sid)
+  const saved = readJSON(key)
+  if (matchesScheduleRenderWeek(saved, sid, sem, revision)) {
+    if (saved.selected_week === week) return true
+  } else if (readStoredScheduleRenderSnapshot(sid, sem)?.snapshot_revision !== revision) {
+    // 标识缺失或被替换时，复核实际快照，避免迟到的组件覆盖新快照的周次。
+    return false
+  }
+  return writeJSON(key, {
+    student_id: sid,
+    semester: sem,
+    snapshot_revision: revision,
+    selected_week: week
+  })
 }
 
 export const clearScheduleRenderSnapshot = (studentId = '') => {
@@ -196,6 +261,7 @@ export const clearScheduleRenderSnapshot = (studentId = '') => {
   if (!key) return false
   try {
     localStorage.removeItem(key)
+    localStorage.removeItem(buildScheduleRenderWeekKey(toSafeText(studentId)))
     return true
   } catch {
     return false

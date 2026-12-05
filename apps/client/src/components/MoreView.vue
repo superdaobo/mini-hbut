@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import {
   canUseLocalModuleBridgePreview,
@@ -15,7 +15,8 @@ import {
   resolveModuleHostPreviewSource
 } from '../utils/more_modules.js'
 import { invokeNative, isTauriRuntime } from '../platform/native'
-import { fetchRemoteConfig } from '../utils/remote_config.js'
+import { fetchRemoteConfig, readRemoteConfigSnapshot } from '../utils/remote_config.js'
+import { readCachedCatalogSnapshot } from '../utils/more_modules/core.js'
 import { resolveGamePlatformApiBase, resolveGameRankApiBase } from '../utils/game_center/api'
 import { appendIdentityQueryParams } from '../utils/game_center/profile'
 import {
@@ -26,6 +27,7 @@ import { DEFAULT_GOMOKU_RELAY_API } from '../utils/game_center/base'
 import { consumeGameOpen, peekGameOpen } from '../utils/game_center/pending_open'
 import {
   buildModuleCenterCards,
+  normalizeModuleCenterEntry,
   normalizeModuleCenterChannel as normalizeChannel
 } from '../utils/module_center.js'
 import { trackModuleOpen } from '../utils/usage_tracker.js'
@@ -61,6 +63,8 @@ const moduleChannel = ref('main')
 const moduleCardsSource = ref([])
 const moduleStates = ref({})
 const moduleBusyKey = ref('')
+let viewActive = true
+onBeforeUnmount(() => { viewActive = false })
 
 /**
  * 本次启动来源标记（'classic' | 'game_center'），随 host session 传给宿主。
@@ -204,17 +208,35 @@ const readCachedStudentProfile = () => {
   return mergeStudentProfiles(empty, custom, direct, legacy)
 }
 
+let studentProfileInflight = null
+let studentProfileInflightSid = ''
+
 const ensureStudentProfile = async () => {
   const cached = readCachedStudentProfile()
   if (cached.student_id && cached.class_name) return cached
   if (!isTauriRuntime()) return cached
-  try {
-    const payload = await invokeNative('fetch_student_info')
-    const merged = mergeStudentProfiles(cached, payload)
-    return persistStudentProfile(merged)
-  } catch {
-    return cached
+  const sid = safeText(props.studentId)
+  // 同一学号在途资料请求单飞复用：避免 onMounted 预热与打开游戏并发重复调用 fetch_student_info。
+  if (studentProfileInflight && studentProfileInflightSid === sid) {
+    return studentProfileInflight
   }
+  const task = (async () => {
+    try {
+      const payload = await invokeNative('fetch_student_info')
+      const merged = mergeStudentProfiles(readCachedStudentProfile(), payload)
+      return persistStudentProfile(merged)
+    } catch {
+      return readCachedStudentProfile()
+    } finally {
+      if (studentProfileInflight === task) {
+        studentProfileInflight = null
+        studentProfileInflightSid = ''
+      }
+    }
+  })()
+  studentProfileInflight = task
+  studentProfileInflightSid = sid
+  return task
 }
 
 const resolveGameRankApi = () => {
@@ -337,7 +359,8 @@ const buildCachedManifestSnapshot = (moduleItem) => {
     entry_path: entryPath,
     min_compatible_version: safeText(local?.min_compatible_version || moduleItem?.min_compatible_version),
     channel: safeText(local?.channel || moduleItem?.channel),
-    open_url: safeText(local?.open_url || '')
+    open_url: safeText(local?.open_url || ''),
+    from_cache: true
   }
 }
 
@@ -554,7 +577,8 @@ const handleOpenRemoteModule = async (moduleItem) => {
   // 清理（幂等：有确认会话零动作、无身份键零删除），保证「模块侧拿不到任何学号 →
   // game_rank.js / SDK 判定不可提交、零 fetch」。本地游玩不受影响（不阻断打开）。
   if (!sessionVerified.value) reconcileGameIdentityOnBoot(false)
-  const profile = moduleId === 'hecheng_hugongda' ? await ensureStudentProfile() : readCachedStudentProfile()
+  // 与清单/模块准备并行拉取玩家资料；导航前显式等待，避免合成湖工大拿不到班级信息而整局禁用班级榜。
+  const profilePromise = moduleId === 'hecheng_hugongda' ? ensureStudentProfile() : null
 
   if (!safeText(moduleItem?.manifest_url)) {
     setModuleState(moduleId, {
@@ -587,10 +611,15 @@ const handleOpenRemoteModule = async (moduleItem) => {
           : t('more.msg.updatedAndOpened'),
       version: safeText(prepared.version || manifest.version)
     })
-    emitPreparedModuleNavigate(moduleItem, prepared, manifest, {
-      ...sessionMeta,
-      preview_profile: profile
-    })
+    const profile = profilePromise
+      ? await profilePromise.catch(() => readCachedStudentProfile())
+      : readCachedStudentProfile()
+    if (viewActive) {
+      emitPreparedModuleNavigate(moduleItem, prepared, manifest, {
+        ...sessionMeta,
+        preview_profile: profile || readCachedStudentProfile()
+      })
+    }
   }
 
   try {
@@ -627,7 +656,12 @@ const handleOpenRemoteModule = async (moduleItem) => {
 
       if (canUseCache) {
         try {
-          await openPreparedModule(cachedManifest, 'more.msg.verifyingCache', {}, {
+          const verifiedCache = {
+            ...cachedManifest,
+            open_url: remoteManifest.open_url || cachedManifest.open_url,
+            from_cache: remoteManifest.from_cache === true
+          }
+          await openPreparedModule(verifiedCache, 'more.msg.verifyingCache', {}, {
             manifest_url: safeText(remoteManifest.url || moduleItem.manifest_url),
             manifest_checked_at: new Date().toISOString()
           })
@@ -755,67 +789,16 @@ const loadModuleCatalog = async ({ silent = false } = {}) => {
   if (!silent) moduleLoading.value = false
 }
 
-/** 远程目录加载中的 Promise（面板入口需要等它：面板只在远程 catalog 里） */
 let catalogLoadPromise = null
-
-onMounted(async () => {
-  const preferredChannel = normalizeChannel(await resolveModuleChannel(), 'main')
-  applyModuleCards(buildModuleCenterCards({ channel: preferredChannel }), preferredChannel)
-  moduleLoading.value = false
-  void ensureStudentProfile()
-  catalogLoadPromise = loadModuleCatalog({ silent: true })
-
-  // ① 先消费「打开某个游戏」的一次性意图（总面板宫格点击 → 宿主回退到本页）：
-  //    必须优先于自动进面板，否则会立刻把用户弹回面板、永远进不去游戏。
-  if (peekGameOpen()) {
-    await ensureModuleCardsReady()
-    await consumeGameCenterIntent()
-    return
+const refreshModuleCatalog = () => {
+  if (!catalogLoadPromise) {
+    catalogLoadPromise = loadModuleCatalog({ silent: true }).finally(() => {
+      catalogLoadPromise = null
+    })
   }
-
-  // ② 否则直接进入总面板（#1002：点「更多」= 直接看到面板）
-  await launchPanel()
-})
-
-/**
- * #905：消费从湖工游乐场「游戏」Tab 传来的开局意图。
- * 必须等卡片数据就绪后再打开，否则 moduleItem 可能尚未合并远程 catalog 字段。
- */
-const consumeGameCenterIntent = async () => {
-  const pendingModuleId = consumeGameOpen()
-  if (!pendingModuleId) return
-  await ensureModuleCardsReady()
-  const target = moduleCards.value.find((item) => item.id === pendingModuleId)
-  if (!target) return
-  activeLaunchSurface.value = 'game_center'
-  try {
-    await handleModuleClick(target)
-  } finally {
-    activeLaunchSurface.value = 'classic'
-  }
+  return catalogLoadPromise
 }
 
-/** 等待首轮卡片数据可用（最多 3 秒），避免远程 catalog 未回来就丢弃意图 */
-const ensureModuleCardsReady = async () => {
-  if (moduleCards.value.length) return
-  for (let attempt = 0; attempt < 15; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    if (moduleCards.value.length) return
-  }
-}
-
-/**
- * #1002：进入湖工游乐场总面板。
- *
- * 「更多」页现在就是面板的入口页 —— 经典游戏**全部并入面板**，本页不再分类展示。
- * 面板与其它游戏同形态（远程模块），因此这里复用**同一条**打开链路
- * （`handleOpenRemoteModule`：解析清单 → 准备 bundle → 交给 App 的模块宿主），
- * 不复制任何状态机。
- *
- * 为什么要等目录：面板**只存在于远程 catalog**（内置清单是被契约冻结的 11 个经典游戏，
- * 不能混入非游戏项）。所以目录没回来就找不到面板；超时按「清单缺失」处理并给出重试，
- * 而不是无限转圈。
- */
 /**
  * 转发骨架的文案。
  *
@@ -831,29 +814,40 @@ const forwardingHint = ref(
 )
 
 const PANEL_MODULE_ID = 'more_panel'
-const PANEL_CATALOG_WAIT_MS = 5000
+const requestedModuleId = ref(PANEL_MODULE_ID)
 const panelForwardFailed = ref(false)
+const forwardingErrorTitle = computed(() => requestedModuleId.value === PANEL_MODULE_ID
+  ? t('more.panel.failed')
+  : t('more.msg.openFailed'))
 
 const launchPanel = async () => {
   panelForwardFailed.value = false
   moduleError.value = ''
   try {
-    if (catalogLoadPromise) {
-      await Promise.race([
-        catalogLoadPromise.catch(() => undefined),
-        new Promise((resolve) => setTimeout(resolve, PANEL_CATALOG_WAIT_MS))
-      ])
+    const moduleId = requestedModuleId.value
+    const isPanel = moduleId === PANEL_MODULE_ID
+    const lookup = () => moduleCards.value.find((item) => item.id === moduleId)
+    let target = lookup()
+    if (!target && isPanel) {
+      // 固定面板的清单地址可直接推导，目录在后台刷新。
+      target = normalizeModuleCenterEntry(
+        { id: PANEL_MODULE_ID, name: t('more.panel.title') },
+        0,
+        moduleChannel.value,
+        { moduleCdnBase: getModuleCdnBase() }
+      )
+    } else if (!target) {
+      await refreshModuleCatalog()
+      target = lookup()
     }
-    const target = moduleCards.value.find((item) => item.id === PANEL_MODULE_ID)
+    if (!viewActive) return
     if (!target) {
-      panelForwardFailed.value = true
-      moduleError.value = t('more.panel.missing')
-      return
+      throw new Error(t('more.msg.manifestMissing'))
     }
-    activeLaunchSurface.value = 'classic'
+    if (!isPanel) activeLaunchSurface.value = 'game_center'
     await handleModuleClick(target)
     // 打开失败时 handleOpenRemoteModule 只写模块状态、不抛错：这里读回来给出明确提示
-    const state = readModuleState(PANEL_MODULE_ID)
+    const state = readModuleState(moduleId)
     if (safeText(state?.status) === 'failed') {
       panelForwardFailed.value = true
       moduleError.value = safeText(state?.message)
@@ -861,8 +855,29 @@ const launchPanel = async () => {
   } catch (error) {
     panelForwardFailed.value = true
     moduleError.value = String((error && error.message) || error || '')
+  } finally {
+    activeLaunchSurface.value = 'classic'
   }
 }
+
+onMounted(async () => {
+  requestedModuleId.value = consumeGameOpen() || PANEL_MODULE_ID
+  const preferredChannel = normalizeChannel(await resolveModuleChannel(), 'main')
+  if (!viewActive) return
+  const config = readRemoteConfigSnapshot()?.module_center
+  const channel = normalizeChannel(config?.channel, preferredChannel)
+  const cachedCatalog = readCachedCatalogSnapshot(channel)
+  applyModuleCards(buildModuleCenterCards({
+    channel,
+    configuredModules: config?.modules,
+    catalogModules: cachedCatalog?.catalog?.modules
+  }), channel)
+  moduleLoading.value = false
+  // 进入总面板时即在后台预热玩家资料（单飞复用），既不阻塞面板首开，也能提前备好班级信息。
+  void ensureStudentProfile()
+  void refreshModuleCatalog()
+  await launchPanel()
+})
 </script>
 
 <template>
@@ -900,7 +915,7 @@ const launchPanel = async () => {
         <span v-if="!panelForwardFailed" class="panel-forward__spinner" aria-hidden="true"></span>
         <span v-else class="panel-forward__icon" aria-hidden="true">⚠️</span>
         <p class="panel-forward__text">
-          {{ panelForwardFailed ? t('more.panel.failed') : (forwardingHint || t('more.panel.loading')) }}
+          {{ panelForwardFailed ? forwardingErrorTitle : (forwardingHint || t('more.panel.loading')) }}
         </p>
         <button
           v-if="panelForwardFailed"

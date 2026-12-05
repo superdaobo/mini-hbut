@@ -208,27 +208,7 @@ const {
 
 const uiSettings = useUiSettings()
 
-const brokenImages = ref(new Set())
 const cardListeners = []
-const isMobileNoticeSwipe = ref(false)
-const isTickerInteracting = ref(false)
-let tickerResumeTimer = null
-const tickerItemsRef = ref(null)
-const tickerTranslateX = ref(0)
-const tickerTransitionMs = ref(0)
-const tickerStepWidth = ref(236)
-const tickerLoopWidth = ref(0)
-const tickerSuppressClickUntil = ref(0)
-const TICKER_AUTO_SPEED = 26 // px/s
-let tickerRafId = 0
-let tickerLastFrameTs = 0
-let tickerDragActive = false
-let tickerDragStartX = 0
-let tickerDragLastX = 0
-let tickerDragStartTranslate = 0
-let tickerDragStartAt = 0
-let noticeResizeRaf = 0
-let lastNoticeViewportWidth = 0
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 const LOGIN_METHOD_KEY = 'hbu_login_method'
 const JWXT_MODULE_ALLOWLIST = new Set([
@@ -1233,7 +1213,7 @@ const featureTabModules = computed(() => {
 const featureIconColors = teacherHome.featureIconColors
 const featureIcons = teacherHome.featureIcons
 
-// === 通知相关（保留原有逻辑） ===
+// 聚合可在首页搜索的公告。
 const noticeItems = computed(() => [...props.noticeList])
 const allNotices = computed(() => {
   const map = new Map()
@@ -1244,68 +1224,7 @@ const allNotices = computed(() => {
   })
   return [...map.values()]
 })
-const marqueeItems = computed(() => {
-  if (!allNotices.value.length) return []
-  return allNotices.value.length > 1 ? [...allNotices.value, ...allNotices.value, ...allNotices.value] : allNotices.value
-})
-const tickerItemsStyle = computed(() => ({ transform: `translate3d(${tickerTranslateX.value}px, 0, 0)`, transitionDuration: `${tickerTransitionMs.value}ms` }))
-const getTickerBaseCount = () => { const count = Number(allNotices.value.length || 0); return Number.isFinite(count) && count > 0 ? count : 0 }
-const normalizeTickerTranslate = (value) => {
-  const loopWidth = Number(tickerLoopWidth.value || 0)
-  if (loopWidth <= 0) return 0
-  const baseCount = getTickerBaseCount()
-  if (baseCount <= 1) return 0
-  const min = -loopWidth * 2
-  const max = -loopWidth
-  let x = Number(value || 0)
-  while (x <= min) x += loopWidth
-  while (x > max) x -= loopWidth
-  return x
-}
-const refreshTickerMetrics = async () => {
-  await nextTick()
-  const baseCount = getTickerBaseCount()
-  const el = tickerItemsRef.value
-  if (!el || baseCount <= 0) { tickerLoopWidth.value = 0; tickerStepWidth.value = 236; tickerTranslateX.value = 0; return }
-  const prevLoopWidth = Number(tickerLoopWidth.value || 0)
-  const firstItem = el.querySelector('.ticker-item')
-  const gap = Number.parseFloat(window.getComputedStyle(el).gap || '20') || 20
-  const width = firstItem?.getBoundingClientRect?.().width || 216
-  tickerStepWidth.value = Math.max(140, width + gap)
-  tickerLoopWidth.value = baseCount > 1 ? baseCount * tickerStepWidth.value : 0
-  if (baseCount <= 1) { tickerTranslateX.value = 0; return }
-  if (prevLoopWidth <= 0) { tickerTranslateX.value = -tickerLoopWidth.value; return }
-  tickerTranslateX.value = normalizeTickerTranslate(tickerTranslateX.value)
-}
-const pauseTickerForSwipe = () => { if (!isMobileNoticeSwipe.value || getTickerBaseCount() <= 1) return; if (tickerResumeTimer) { window.clearTimeout(tickerResumeTimer); tickerResumeTimer = null }; isTickerInteracting.value = true }
-const resumeTickerAfterSwipe = () => { if (!isMobileNoticeSwipe.value || getTickerBaseCount() <= 1) return; if (tickerResumeTimer) window.clearTimeout(tickerResumeTimer); tickerResumeTimer = window.setTimeout(() => { isTickerInteracting.value = false; tickerResumeTimer = null }, 600) }
-const onTickerTouchStart = (event) => { if (!isMobileNoticeSwipe.value || getTickerBaseCount() <= 1) return; pauseTickerForSwipe(); tickerDragActive = true; tickerTransitionMs.value = 0; tickerDragStartX = event.touches?.[0]?.clientX || 0; tickerDragLastX = tickerDragStartX; tickerDragStartTranslate = tickerTranslateX.value; tickerDragStartAt = Date.now() }
-const onTickerTouchMove = (event) => { if (!tickerDragActive) return; const currentX = event.touches?.[0]?.clientX || tickerDragLastX; tickerDragLastX = currentX; const deltaX = currentX - tickerDragStartX; const raw = tickerDragStartTranslate + deltaX; const normalized = normalizeTickerTranslate(raw); const wrapDelta = normalized - raw; if (Math.abs(wrapDelta) > 1) tickerDragStartTranslate += wrapDelta; tickerTranslateX.value = normalized }
-const onTickerTouchEnd = () => {
-  if (!tickerDragActive) return; tickerDragActive = false
-  const deltaX = tickerDragLastX - tickerDragStartX; const durationMs = Math.max(1, Date.now() - tickerDragStartAt); const distance = Math.abs(deltaX); const velocity = distance / durationMs
-  let target = tickerTranslateX.value
-  if (distance >= 8) { const inertiaOffset = Math.sign(deltaX || -1) * Math.min(260, distance * 0.36 + velocity * 190); target = tickerTranslateX.value + inertiaOffset }
-  const loopWidth = Number(tickerLoopWidth.value || 0)
-  if (loopWidth > 0) { const min = -loopWidth * 2 + 1; const max = -loopWidth; target = Math.max(min, Math.min(max, target)) }
-  const transMs = Math.min(460, Math.max(220, Math.round(180 + velocity * 260)))
-  tickerTransitionMs.value = transMs; tickerTranslateX.value = target
-  if (Math.abs(deltaX) > 10) tickerSuppressClickUntil.value = Date.now() + 240
-  window.setTimeout(() => { tickerTransitionMs.value = 0; tickerTranslateX.value = normalizeTickerTranslate(tickerTranslateX.value) }, transMs + 20)
-  resumeTickerAfterSwipe()
-}
-const startTickerLoop = () => {
-  if (tickerRafId) return; tickerLastFrameTs = 0
-  const tick = (ts) => { if (!tickerLastFrameTs) tickerLastFrameTs = ts; const dt = ts - tickerLastFrameTs; tickerLastFrameTs = ts; const canAutoMove = getTickerBaseCount() > 1 && !isTickerInteracting.value && !tickerDragActive && tickerTransitionMs.value === 0; if (canAutoMove) { const next = tickerTranslateX.value - (TICKER_AUTO_SPEED * dt) / 1000; tickerTranslateX.value = normalizeTickerTranslate(next) }; tickerRafId = window.requestAnimationFrame(tick) }
-  tickerRafId = window.requestAnimationFrame(tick)
-}
-const stopTickerLoop = () => { if (!tickerRafId) return; window.cancelAnimationFrame(tickerRafId); tickerRafId = 0; tickerLastFrameTs = 0 }
-const updateNoticeSwipeMode = (force = false) => { if (typeof window === 'undefined') return; const width = Math.max(0, Number(window.innerWidth || 0)); const mobile = !isWideViewport.value; const modeChanged = isMobileNoticeSwipe.value !== mobile; const widthDelta = Math.abs(width - lastNoticeViewportWidth); isMobileNoticeSwipe.value = mobile; lastNoticeViewportWidth = width; if (force || modeChanged || widthDelta >= 24) void refreshTickerMetrics() }
-const handleNoticeResize = () => { if (noticeResizeRaf) return; noticeResizeRaf = window.requestAnimationFrame(() => { noticeResizeRaf = 0; updateNoticeSwipeMode(false) }) }
 const noticeSummary = (notice) => notice?.summary || stripMarkdown(notice?.content || '') || t('home.notice.viewDetail')
-const hasBrokenImage = (notice) => { const key = notice?.id || notice?.title; return key ? brokenImages.value.has(key) : false }
-const handleImageError = (notice) => { const key = notice?.id || notice?.title; if (!key) return; const next = new Set(brokenImages.value); next.add(key); brokenImages.value = next }
-const openNotice = (notice) => { if (Date.now() < tickerSuppressClickUntil.value) return; emit('open-notice', notice) }
 
 // 首页搜索聚合服务、今日课程与公告，点击结果仍复用现有导航事件。
 const showHomeSearch = ref(false)
@@ -1386,10 +1305,6 @@ const handleHomeSearchKeydown = (event) => {
   }
 }
 
-const currentAnnouncementIndex = ref(0)
-let announcementTimer = null
-const startAnnouncementRotation = () => { stopAnnouncementRotation(); if (marqueeItems.value.length <= 1) return; announcementTimer = setInterval(() => { currentAnnouncementIndex.value = (currentAnnouncementIndex.value + 1) % Math.min(marqueeItems.value.length, 5) }, 3000) }
-const stopAnnouncementRotation = () => { if (announcementTimer) { clearInterval(announcementTimer); announcementTimer = null } }
 const shareLink = computed(() => 'https://hbut.6661111.xyz')
 const copyShareLink = async () => { if (shareLink.value) { await navigator.clipboard.writeText(shareLink.value); showToast(t('home.share.copied'), 'success') } }
 const getRandomGradient = (idx) => { const gradients = ['linear-gradient(135deg, #f6d365 0%, #fda085 100%)', 'linear-gradient(135deg, #84fab0 0%, #8fd3f4 100%)', 'linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%)', 'linear-gradient(135deg, #fa709a 0%, #fee140 100%)']; return gradients[idx % gradients.length] }
@@ -1401,13 +1316,9 @@ onMounted(() => {
   refreshLoginMethod()
   loadQuickEntries()
   fetchWeather()
-  updateNoticeSwipeMode(true)
-  void refreshTickerMetrics()
-  startTickerLoop()
   attachCardSpotlight()
   syncNowTick()
   clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
-  window.addEventListener('resize', handleNoticeResize)
   window.addEventListener('focus', syncNowTick)
   window.addEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
   window.addEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
@@ -1416,23 +1327,16 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   detachCardSpotlight()
-  stopTickerLoop()
-  stopAnnouncementRotation()
   clearHomeLayoutLongPress()
   stopHomeLayoutDrag()
   stopHomeCollisionFxLoop()
   if (clockTimer) { window.clearInterval(clockTimer); clockTimer = null }
-  if (tickerResumeTimer) { window.clearTimeout(tickerResumeTimer); tickerResumeTimer = null }
-  window.removeEventListener('resize', handleNoticeResize)
-  if (noticeResizeRaf) { window.cancelAnimationFrame(noticeResizeRaf); noticeResizeRaf = 0 }
   window.removeEventListener('focus', syncNowTick)
   window.removeEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
   window.removeEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
   document.removeEventListener('visibilitychange', handleVisibilityRefresh)
 })
 
-watch(() => marqueeItems.value.length, () => { tickerTransitionMs.value = 0; tickerTranslateX.value = 0; void refreshTickerMetrics() }, { immediate: true })
-watch(() => marqueeItems.value.length, (len) => { if (len > 0) startAnnouncementRotation(); else stopAnnouncementRotation() }, { immediate: true })
 watch(() => [props.studentId, props.isLoggedIn], () => { refreshLoginMethod(); nowTick.value = Date.now(); fetchTodayCourses() }, { immediate: true })
 /**
  * 教师首页：身份 / 账号切换时先清空今日授课与课程搜索，避免残留上一教师的数据

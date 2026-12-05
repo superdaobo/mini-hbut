@@ -74,6 +74,12 @@ declare module '*/schedule_prefetch.js' {
     studentId: string,
     snapshot: Record<string, unknown>
   ): { semester?: string; [key: string]: any } | null
+  export function writeScheduleRenderSnapshotWeek(
+    studentId: string,
+    semester: string,
+    revision: string,
+    selectedWeek: number
+  ): boolean
   export function isAutoScheduleLockReason(reason?: string): boolean
   export function readScheduleLockDetail(studentId?: string): {
     student_id?: string
