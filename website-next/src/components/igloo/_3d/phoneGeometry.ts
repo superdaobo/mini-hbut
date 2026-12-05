@@ -476,7 +476,7 @@ export interface SculptureMaterials {
 }
 
 export interface SculptureTextures {
-  frostNoise: THREE.CanvasTexture;
+  frostNoise: THREE.DataTexture;
   coreHaloOuter: THREE.CanvasTexture;
   coreHaloInner: THREE.CanvasTexture;
   wakeRing: THREE.CanvasTexture;
@@ -656,35 +656,35 @@ function createBeveledObeliskGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-function createFrostNoiseTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(256, 256);
-  if (ctx) {
-    const img = ctx.createImageData(256, 256);
-    const data = img.data;
-    let seed = 19477;
-    const nextRand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-    for (let y = 0; y < 256; y++) {
-      const strata = Math.sin(y * 0.16) * 10;
-      for (let x = 0; x < 256; x++) {
-        const i = (y * 256 + x) * 4;
-        const fine = (nextRand() - 0.5) * 34;
-        const frost = Math.sin(x * 0.09 + y * 0.06) * 14;
-        const v = Math.max(95, Math.min(242, Math.round(172 + fine + frost + strata)));
-        data[i] = v;
-        data[i + 1] = v;
-        data[i + 2] = v;
-        data[i + 3] = 255;
-      }
+function createFrostNoiseTexture(maxAnisotropy: number): THREE.DataTexture {
+  // 直接生成 128×128 DataTexture，免除 DOM Canvas 创建与 putImageData 像素拷贝
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  let seed = 19477;
+  const nextRand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let y = 0; y < size; y++) {
+    const strata = Math.sin(y * 0.32) * 10;
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const fine = (nextRand() - 0.5) * 34;
+      const frost = Math.sin(x * 0.18 + y * 0.12) * 14;
+      const v = Math.max(95, Math.min(242, Math.round(172 + fine + frost + strata)));
+      data[i] = v;
+      data[i + 1] = v;
+      data[i + 2] = v;
+      data[i + 3] = 255;
     }
-    ctx.putImageData(img, 0, 0);
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2.5, 2.5);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   tex.anisotropy = Math.min(Math.max(1, maxAnisotropy), 4);
   tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
@@ -692,14 +692,14 @@ function createFrostNoiseTexture(maxAnisotropy: number): THREE.CanvasTexture {
 }
 
 function createCoreHaloTexture(aspectY: number, coolTint: boolean): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(256, 256);
+  const [canvas, ctx] = makeCanvas(128, 128);
   if (ctx) {
-    ctx.clearRect(0, 0, 256, 256);
+    ctx.clearRect(0, 0, 128, 128);
     ctx.save();
-    ctx.translate(128, 128);
+    ctx.translate(64, 64);
     ctx.scale(1.0, aspectY);
-    const radius = 122 / Math.max(1, aspectY);
-    const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, radius);
+    const radius = 61 / Math.max(1, aspectY);
+    const grad = ctx.createRadialGradient(0, 0, 1, 0, 0, radius);
     if (coolTint) {
       grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.9)');
       grad.addColorStop(0.28, 'rgba(232, 243, 255, 0.58)');
@@ -729,10 +729,10 @@ function createCoreHaloTexture(aspectY: number, coolTint: boolean): THREE.Canvas
  * Transparent core transitioning into a crisp crystalline specular rim & soft cobalt outer bloom.
  */
 function createWakeRingTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(256, 256);
+  const [canvas, ctx] = makeCanvas(128, 128);
   if (ctx) {
-    ctx.clearRect(0, 0, 256, 256);
-    const grad = ctx.createRadialGradient(128, 128, 22, 128, 128, 124);
+    ctx.clearRect(0, 0, 128, 128);
+    const grad = ctx.createRadialGradient(64, 64, 11, 64, 64, 62);
     grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
     grad.addColorStop(0.42, 'rgba(130, 174, 255, 0.0)');
     grad.addColorStop(0.62, 'rgba(134, 172, 255, 0.16)');
@@ -743,7 +743,7 @@ function createWakeRingTexture(): THREE.CanvasTexture {
     grad.addColorStop(1.0, 'rgba(42, 82, 255, 0.0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(128, 128, 124, 0, Math.PI * 2);
+    ctx.arc(64, 64, 62, 0, Math.PI * 2);
     ctx.fill();
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -881,12 +881,12 @@ export function createSculptureResources(
       depthWrite: false,
       fog: true,
     }),
-    // Soft backlit glacial core halo behind the centered Hero phone
+    // Soft backlit glacial core halo strictly behind all 3D crosses
     coreHaloOuter: new THREE.MeshBasicMaterial({
       map: textures.coreHaloOuter,
       color: '#e8f2ff',
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.2,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
@@ -896,7 +896,7 @@ export function createSculptureResources(
       map: textures.coreHaloInner,
       color: '#ffffff',
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,

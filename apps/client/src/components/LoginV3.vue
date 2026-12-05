@@ -1258,6 +1258,8 @@ onMounted(async () => {
   void resumeInFlightLogin()
 })
 
+const appIconSmUrl = `${import.meta.env.BASE_URL}splash/app_icon_sm.webp`
+
 onBeforeUnmount(() => {
   credentialsHydration += 1
   if (cooldownTimer !== null) window.clearTimeout(cooldownTimer)
@@ -1270,7 +1272,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="login-container">
     <div class="logo">
-      <img class="logo-img" src="/splash/app_icon.png" alt="Mini-HBUT" />
+      <img class="logo-img" :src="appIconSmUrl" alt="Mini-HBUT" />
     </div>
     <h2>{{ t('login.title') }}</h2>
     <p class="subtitle">{{ t('login.subtitle') }}</p>

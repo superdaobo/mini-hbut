@@ -6,18 +6,17 @@
   "scripts": {
     "dev": "node scripts/ensure-app-demo.mjs && next dev -p 3001",
     "dev:live": "node scripts/ensure-app-demo.mjs && node scripts/dev-live.mjs",
-    "sync:app-demo": "node scripts/ensure-app-demo.mjs && node scripts/sync-app-demo.mjs",
-    "build": "node scripts/ensure-app-demo.mjs && node scripts/sync-app-demo.mjs && next build",
+    "sync:app-demo": "node scripts/ensure-app-demo.mjs && node scripts/sync-app-demo.mjs && node scripts/optimize-static-assets.mjs",
+    "verify:budget": "node scripts/check-website-budget.mjs",
+    "test:budget": "node --test scripts/check-website-budget.test.mjs",
+    "build": "npm run sync:app-demo && next build && npm run verify:budget",
     "build:only": "node scripts/ensure-app-demo.mjs && next build",
     "start": "next start -p 3001",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gsap/react": "^2.1.2",
-    "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.5.0",
     "clsx": "^2.1.1",
-    "gsap": "^3.15.0",
     "lenis": "^1.3.26",
     "lucide-react": "^0.562.0",
     "next": "^15.5.28",

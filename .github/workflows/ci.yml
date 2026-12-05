@@ -40,6 +40,7 @@ jobs:
       frontend: ${{ github.event_name == 'pull_request' && steps.filter.outputs.frontend || 'true' }}
       rust: ${{ github.event_name == 'pull_request' && steps.filter.outputs.rust || 'true' }}
       identity: ${{ github.event_name == 'pull_request' && steps.filter.outputs.identity || 'true' }}
+      website: ${{ github.event_name == 'pull_request' && steps.filter.outputs.website || 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -71,6 +72,29 @@ jobs:
               - 'apps/client/src-tauri/**'
             identity:
               - 'identity-platform/**'
+            website:
+              - 'website-next/**'
+              - 'edgeone.json'
+              - 'scripts/ci/deploy_website_pages.sh'
+              - 'scripts/ci/deploy_github_pages.sh'
+              - 'scripts/configure_edgeone_website_pages.mjs'
+              - '.github/actions/build-website-next/**'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/sync-website.yml'
+              - '.github/workflows/release.yml'
+              - '.github/workflows/dev-build.yml'
+              - '.github/workflows/website-modules.yml'
+              - 'apps/client/src/**'
+              - 'apps/client/public/**'
+              - 'apps/client/app-demo.html'
+              - 'apps/client/vite.config.*'
+              - 'apps/client/vite.*.config.*'
+              - 'apps/client/scripts/build_font_subset.mjs'
+              - 'apps/client/scripts/font_subset_tools.py'
+              - 'apps/client/scripts/icon_source_scan.mjs'
+              - 'apps/client/scripts/fonts/glyph-manifest.json'
+              - 'apps/client/package.json'
+              - 'apps/client/package-lock.json'
 
   # 敏感内容提交守卫（#644）：独立无条件 job，作为强制门禁。
   # CI checkout 后没有 staged 文件，旧 pre-commit 模式会空放行；改用 commit range 扫描
@@ -355,13 +379,32 @@ jobs:
         run: |
           cargo tree -i keyring -f "{p} [{f}]" | grep -q "windows-native" || { echo "::error::keyring 缺少 windows-native 后端，mock 将进入发布物"; exit 1; }
 
+  # 新版官网（website-next）构建、资源优化、EdgeOne 强缓存与体积预算硬门禁（#1426）
+  # 与 4 条官网部署流水线共用 .github/actions/build-website-next，确保零漂移与超预算直接阻断合并
+  test-website:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.website == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build, optimize, and enforce website budget gate
+        uses: ./.github/actions/build-website-next
+        with:
+          setup-node: "true"
+          run-typecheck: "true"
+          run-budget-tests: "true"
+          verify-github-pages: "true"
+          enforce-budget: "true"
+
   # 稳定名称的 PR Gate：#598 要求 required check 名称稳定，不出现永久 Pending
   # 只接受 success / skipped，任何 failure / cancelled / timed_out 都阻断合并
   # name 必须保持 "PR Gate"（job 无 name 时 check 名会变成小写 job id，
   # 与 branch protection 的 required context 大小写不匹配导致永久 BLOCKED）
   pr-gate:
     name: PR Gate
-    needs: [changes, test-frontend, test-rust, test-rust-windows, test-rust-macos, test-identity, secret-guard]
+    needs: [changes, test-frontend, test-website, test-rust, test-rust-windows, test-rust-macos, test-identity, secret-guard]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -369,13 +412,14 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           FRONTEND: ${{ needs.test-frontend.result }}
+          WEBSITE: ${{ needs.test-website.result }}
           RUST: ${{ needs.test-rust.result }}
           RUST_WINDOWS: ${{ needs.test-rust-windows.result }}
           RUST_MACOS: ${{ needs.test-rust-macos.result }}
           IDENTITY: ${{ needs.test-identity.result }}
           SECRET_GUARD: ${{ needs.secret-guard.result }}
         run: |
-          for gate in "$CHANGES" "$FRONTEND" "$RUST" "$RUST_WINDOWS" "$RUST_MACOS" "$IDENTITY" "$SECRET_GUARD"; do
+          for gate in "$CHANGES" "$FRONTEND" "$WEBSITE" "$RUST" "$RUST_WINDOWS" "$RUST_MACOS" "$IDENTITY" "$SECRET_GUARD"; do
             case "$gate" in
               success|skipped) ;;
               *)

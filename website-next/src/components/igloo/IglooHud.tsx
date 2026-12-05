@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { usePathname, useRouter } from 'next/navigation';
 import { ArrowRight, ArrowUpRight, Search, X } from 'lucide-react';
 import SmartLink from '@/components/layout/SmartLink';
-import { scrollToId } from '@/components/SmoothScroll';
+import { dispatchPrefetchRelease, scrollToId } from '@/components/SmoothScroll';
 import { GITHUB_URL, IGLOO_HUD, NAV_LINKS } from '@/content/home';
 import { withBase } from '@/lib/basePath';
 
@@ -222,10 +222,14 @@ export default function IglooHud({
             ) : (
               <>
                 <nav aria-label="快捷空间导航" className="flex items-center gap-1.5 sm:gap-2">
-                  {/* 下载（桌面 & 移动端常显） */}
+                  {/* 下载（桌面 & 移动端常显；悬停或点击即提前预取版本数据） */}
                   <button
                     type="button"
-                    onClick={() => handleScrollTarget('download')}
+                    onPointerEnter={dispatchPrefetchRelease}
+                    onClick={() => {
+                      dispatchPrefetchRelease();
+                      handleScrollTarget('download');
+                    }}
                     className={`igloo-bracket-btn min-h-[38px] px-3.5 py-2 text-[13px] tracking-[0.06em] md:min-h-0 md:px-3.5 md:py-2 md:text-[12px] ${bracketToneClass}`}
                   >
                     下载

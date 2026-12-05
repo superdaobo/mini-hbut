@@ -41,6 +41,7 @@ const openRecentCard = (view) => {
 const uiSettings = useUiSettings()
 // #790：响应式 locale + 取词函数（语言切换即时生效）
 const { t: tLocale } = useLocale()
+const appIconSmUrl = `${import.meta.env.BASE_URL}splash/app_icon_sm.webp`
 const NOTIFICATION_LAYOUT_LONG_PRESS_MS = 380
 const NOTIFICATION_LAYOUT_LONG_PRESS_DISTANCE = 14
 const NOTIFICATION_LAYOUT_SCROLL_OFFSET_PX = 18
@@ -902,7 +903,7 @@ watch(
   <div class="notification-view fade-in">
     <header class="dashboard-header">
       <div class="header-left">
-        <img class="logo-img" src="/splash/app_icon.png" alt="HBUT" />
+        <img class="logo-img" :src="appIconSmUrl" alt="HBUT" />
         <span class="header-title">Mini-HBUT</span>
       </div>
       <span class="header-pill">{{ tLocale('tab.notifications') }}</span>

@@ -31,6 +31,7 @@ const props = defineProps({
 })
 
 const loginFormKey = ref(0)
+const appIconSmUrl = `${import.meta.env.BASE_URL}splash/app_icon_sm.webp`
 watch(
   () => props.isLoggedIn,
   (loggedIn, wasLoggedIn) => {
@@ -371,7 +372,7 @@ const removeAccount = async (acc) => {
     <!-- Header -->
     <header class="dashboard-header">
       <div class="header-left">
-        <img class="logo-img" src="/splash/app_icon.png" alt="HBUT" />
+        <img class="logo-img" :src="appIconSmUrl" alt="HBUT" />
         <span class="header-title">Mini-HBUT</span>
       </div>
       <span class="header-pill">{{ t('me.title') }}</span>

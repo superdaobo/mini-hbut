@@ -21,6 +21,8 @@ import { createNotificationCoordinator } from './coordinators/NotificationCoordi
 import { createIdentityCoordinator } from './coordinators/IdentityCoordinator'
 import { isIOSLike as detectIOSLike } from '../platform/runtime'
 import { isTestAccountSession } from '../utils/test_account.js'
+import { isWebsiteDemoBuild } from '../utils/website_demo_boot.js'
+import { installWebsiteDemoBridge } from '../utils/website_demo_bridge'
 import { reconcileGameIdentityOnBoot } from '../utils/api.js'
 import { startNotificationMonitor, stopNotificationMonitor } from '../utils/notify_center.js'
 import { setCloudSyncActiveAccount } from '../utils/cloud_sync.js'
@@ -77,6 +79,8 @@ export const useAppRuntime = () => {
   // 仅当 VITE_HBUT_IDENTITY_DEVICE_TOKEN_ENABLED==='1' 时退回设备换票（显式过渡开关）。
   // 注册失败绝不阻断启动：保持未注入状态 = 调用方走 legacy 双轨。
   let identityTokenInstall: InstallIdentityTokenProviderResult | null = null
+  let cleanupWebsiteDemoBridge: (() => void) | null = null
+  let runtimeUnmounted = false
   try {
     identityTokenInstall = installIdentityTokenProvider()
   } catch (err) {
@@ -251,6 +255,10 @@ export const useAppRuntime = () => {
     }
     dismissSplash(cachedIdentity ? 'cached-identity' : 'enter-ui-first')
     state.mutable.appBootstrapped = true
+    // #1423：官网离线演示构建下安装宿主 postMessage 双向通信桥（真就绪握手 + 无刷新切页 + 空闲预取）
+    if (!runtimeUnmounted && isWebsiteDemoBuild()) {
+      cleanupWebsiteDemoBridge = installWebsiteDemoBridge(runtime)
+    }
     // #621：bootstrap 完成后冲刷冷启动深链缓冲（幂等：无缓冲时直接返回）
     runtime.identity.flushPendingIntents()
     runtime.navigation.replaceHistorySnapshot(state.currentView.value)
@@ -378,6 +386,7 @@ export const useAppRuntime = () => {
   )
 
   onBeforeUnmount(() => {
+    runtimeUnmounted = true
     setAppStoreSessionVerifier(null)
     stopUsageUploadScheduler()
     document.removeEventListener('click', handleGlobalLinkClick, true)
@@ -397,6 +406,8 @@ export const useAppRuntime = () => {
     // #902：解绑 provider 与登出/登录监听（幂等）；卸载后 getIdentityAccessToken() 回到 null
     identityTokenInstall?.uninstall()
     identityTokenInstall = null
+    cleanupWebsiteDemoBridge?.()
+    cleanupWebsiteDemoBridge = null
     if (typeof state.mutable.removeNotificationActionListener === 'function') {
       state.mutable.removeNotificationActionListener()
       state.mutable.removeNotificationActionListener = null

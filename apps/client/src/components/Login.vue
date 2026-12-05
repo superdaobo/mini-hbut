@@ -14,6 +14,7 @@ import { saveRememberedUsername, clearRememberedUsername } from '../utils/rememb
 import { useLocale } from '../utils/app_i18n'
 
 const { t } = useLocale()
+const appIconSmUrl = `${import.meta.env.BASE_URL}splash/app_icon_sm.webp`
 
 /**
  * i18n 占位符插值：将 key 字典中的 {name} 占位替换为实际值。
@@ -264,7 +265,7 @@ const handleKeyPress = (event) => {
 <template>
   <div class="login-container glass-card">
     <div class="logo">
-      <img class="logo-img" src="/splash/app_icon.png" alt="Mini-HBUT" />
+      <img class="logo-img" :src="appIconSmUrl" alt="Mini-HBUT" />
     </div>
     <h2>{{ t('login.legacy.title') }}</h2>
     

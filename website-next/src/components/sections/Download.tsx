@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { DOWNLOAD_INTRO } from '@/content/home';
-import { scrollToId } from '@/components/SmoothScroll';
+import { PREFETCH_RELEASE_EVENT, scrollToId } from '@/components/SmoothScroll';
 import { detectPlatform, type Platform } from '@/lib/releases';
 import { DOWNLOAD_COPY } from '@/components/sections/download/copy';
 import MirrorDetails from '@/components/sections/download/MirrorDetails';
@@ -25,7 +25,9 @@ function detectClientPlatform(): Platform | null {
 }
 
 export default function Download() {
-  const { state, retry } = useLatestRelease();
+  const sectionRef = useRef<HTMLElement>(null);
+  const [shouldFetch, setShouldFetch] = useState(false);
+  const { state, retry } = useLatestRelease(shouldFetch);
   // undefined = 首帧尚未检测（与服务端渲染一致，避免 hydration mismatch）
   const [detected, setDetected] = useState<Platform | null | undefined>(undefined);
   const mirrorsRef = useRef<HTMLDetailsElement>(null);
@@ -36,6 +38,45 @@ export default function Download() {
   useEffect(() => {
     setDetected(detectClientPlatform());
   }, []);
+
+  // 折线以下懒加载：仅当接近视口、直达 #download* 锚点或收到预取事件时才发起版本探测请求
+  useEffect(() => {
+    if (shouldFetch) return;
+    if (/^#download/i.test(window.location.hash)) {
+      setShouldFetch(true);
+      return;
+    }
+
+    const activate = () => setShouldFetch(true);
+    const onHashChange = () => {
+      if (/^#download/i.test(window.location.hash)) activate();
+    };
+
+    window.addEventListener('hashchange', onHashChange);
+    window.addEventListener(PREFETCH_RELEASE_EVENT, activate);
+
+    let observer: IntersectionObserver | null = null;
+    const el = sectionRef.current;
+    if (el && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            activate();
+          }
+        },
+        { rootMargin: '600px 0px 200px 0px' },
+      );
+      observer.observe(el);
+    } else {
+      activate();
+    }
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener(PREFETCH_RELEASE_EVENT, activate);
+    };
+  }, [shouldFetch]);
 
   const openMirrors = useCallback(() => {
     const el = mirrorsRef.current;
@@ -49,6 +90,7 @@ export default function Download() {
 
   return (
     <section
+      ref={sectionRef}
       id="download"
       aria-labelledby="download-title"
       data-nav-theme="dark"
