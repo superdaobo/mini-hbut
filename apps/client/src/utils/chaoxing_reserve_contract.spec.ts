@@ -20,7 +20,7 @@ import { readContractSource, readVueContractSource } from './contract_source_tes
 const view = readVueContractSource('src/components/ChaoxingReserveView.vue')
 const modules = readContractSource('src/config/dashboard_modules.ts')
 const viewRegistry = readContractSource('src/app/viewRegistry.ts')
-const app = readVueContractSource('src/App.vue')
+const resolver = readContractSource('src/app/viewHostResolver.ts')
 const uiSettings = readContractSource('src/config/ui_settings.ts')
 
 /** 三个语言的词条文件（模块名 / 描述必须三语齐备） */
@@ -103,11 +103,11 @@ describe('A15 预约模块 · 首页与路由登记', () => {
     expect(viewRegistry).toContain('chaoxing_reserve: loadChaoxingReserveView')
   })
 
-  it('App.vue 有渲染分支并透传 back / require-login', () => {
-    const branch = app.match(/currentView === 'chaoxing_reserve'[\s\S]{0,240}?\/>/)
-    expect(branch, 'App.vue 缺少 chaoxing_reserve 渲染分支').toBeTruthy()
-    expect(branch![0]).toContain('@back="handleBackToDashboard"')
-    expect(branch![0]).toContain('@require-login="handleRequireLogin"')
+  it('AppViewHost / viewHostResolver 有渲染分支并透传 back / require-login', () => {
+    const branch = resolver.match(/case 'chaoxing_reserve':[\s\S]{0,280}?\)/)
+    expect(branch, 'viewHostResolver 缺少 chaoxing_reserve 渲染分支').toBeTruthy()
+    expect(branch![0]).toContain('back: handlers.handleBackToDashboard')
+    expect(branch![0]).toContain("'require-login': handlers.handleRequireLogin")
   })
 })
 

@@ -44,13 +44,12 @@ describe('grade distribution teacher prefill contract (#1321)', () => {
     expect(block).toContain("normalized.view === 'grade_distribution'")
   })
 
-  it('App.vue 在 ScheduleView 上内联接线 open-grade-distribution', () => {
-    const source = readSource('src/App.vue')
-    const line = source
-      .split('\n')
-      .find((l) => l.includes('@open-grade-distribution'))
-    expect(line).toBeTruthy()
-    expect(line).toContain("handleNavigate({ view: 'grade_distribution'")
+  it('viewHostResolver 在 ScheduleView 上接线 open-grade-distribution', () => {
+    const source = readSource('src/app/viewHostResolver.ts')
+    const branch = source.match(/case 'schedule':[\s\S]*?\n    case '/)
+    expect(branch).toBeTruthy()
+    expect(branch![0]).toContain("'open-grade-distribution'")
+    expect(branch![0]).toContain("handleNavigate({ view: 'grade_distribution'")
   })
 
   it('ScheduleView 声明并转发 open-grade-distribution（defineEmits + 子组件绑定）', () => {

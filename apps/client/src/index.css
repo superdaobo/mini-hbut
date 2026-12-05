@@ -44,6 +44,10 @@
   --ui-muted: #475569;
   --ui-surface: rgba(255, 255, 255, 0.88);
   --ui-surface-border: rgba(148, 163, 184, 0.26);
+  --ui-card-bg: rgba(255, 255, 255, 0.94);
+  --ui-surface-elevated: #ffffff;
+  --ui-backdrop-blur: 12px;
+  --ui-backdrop-blur-strong: 16px;
   --ui-radius-scale: 1.04;
   --ui-font-scale: 1;
   --ui-space-scale: 1;
@@ -157,6 +161,20 @@ html.ios-safe {
   .modal-pop-leave-active .modal-pop-card {
     transition: none !important;
   }
+}
+
+/* #1445：低特效 / 省电流畅模式（自动检测低配 WebView 或用户手动开启）。
+   统一屏蔽大面积实时 backdrop-filter（GPU 离屏回读开销源头）并收紧动效时长。 */
+html[data-ui-effects='reduced'] {
+  --ui-backdrop-blur: 0px;
+  --ui-backdrop-blur-strong: 0px;
+  --ui-motion-scale: 0.2;
+}
+html[data-ui-effects='reduced'] *,
+html[data-ui-effects='reduced'] *::before,
+html[data-ui-effects='reduced'] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 @layer base {
   :root {

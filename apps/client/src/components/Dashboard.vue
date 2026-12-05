@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
+defineOptions({ name: 'Dashboard' })
 import axios from 'axios'
 import { fetchWithCache, getCachedData, setCachedData, DEFAULT_SWR_OPTIONS } from '../utils/api'
 import { showToast } from '../utils/toast'
@@ -1312,6 +1313,21 @@ const handleContentClick = async (e) => { const target = e.target.closest('a'); 
 const attachCardSpotlight = () => { const cards = document.querySelectorAll('.module-card'); cards.forEach((card) => { const handleMove = (event) => { const rect = card.getBoundingClientRect(); const x = event.clientX - rect.left; const y = event.clientY - rect.top; card.style.setProperty('--hover-x', `${x}px`); card.style.setProperty('--hover-y', `${y}px`) }; card.addEventListener('mousemove', handleMove); cardListeners.push({ card, handleMove }) }) }
 const detachCardSpotlight = () => { cardListeners.forEach(({ card, handleMove }) => { card.removeEventListener('mousemove', handleMove) }); cardListeners.length = 0 }
 
+const detachDashboardGlobalListeners = () => {
+  window.removeEventListener('focus', syncNowTick)
+  window.removeEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
+  window.removeEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
+  document.removeEventListener('visibilitychange', handleVisibilityRefresh)
+}
+
+const attachDashboardGlobalListeners = () => {
+  detachDashboardGlobalListeners()
+  window.addEventListener('focus', syncNowTick)
+  window.addEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
+  window.addEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
+  document.addEventListener('visibilitychange', handleVisibilityRefresh)
+}
+
 onMounted(() => {
   refreshLoginMethod()
   loadQuickEntries()
@@ -1319,10 +1335,27 @@ onMounted(() => {
   attachCardSpotlight()
   syncNowTick()
   clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
-  window.addEventListener('focus', syncNowTick)
-  window.addEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
-  window.addEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
-  document.addEventListener('visibilitychange', handleVisibilityRefresh)
+  attachDashboardGlobalListeners()
+})
+
+onActivated(() => {
+  // #1445：KeepAlive 切回首页时恢复时钟与全局监听，并轻量同步时间、快捷入口与今日课表
+  attachDashboardGlobalListeners()
+  syncNowTick()
+  loadQuickEntries()
+  fetchTodayCourses()
+  if (!clockTimer) {
+    clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
+  }
+})
+
+onDeactivated(() => {
+  // #1445：切离首页时暂停后台定时器、全局监听与拖拽态，降低非活跃 Tab 开销并防止串扰
+  detachDashboardGlobalListeners()
+  clearHomeLayoutLongPress()
+  stopHomeLayoutDrag()
+  stopHomeCollisionFxLoop()
+  if (clockTimer) { window.clearInterval(clockTimer); clockTimer = null }
 })
 
 onBeforeUnmount(() => {
@@ -1331,10 +1364,7 @@ onBeforeUnmount(() => {
   stopHomeLayoutDrag()
   stopHomeCollisionFxLoop()
   if (clockTimer) { window.clearInterval(clockTimer); clockTimer = null }
-  window.removeEventListener('focus', syncNowTick)
-  window.removeEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
-  window.removeEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
-  document.removeEventListener('visibilitychange', handleVisibilityRefresh)
+  detachDashboardGlobalListeners()
 })
 
 watch(() => [props.studentId, props.isLoggedIn], () => { refreshLoginMethod(); nowTick.value = Date.now(); fetchTodayCourses() }, { immediate: true })

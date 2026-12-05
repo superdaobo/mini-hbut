@@ -6,6 +6,8 @@
 /* ─── CSS 变量覆盖 ─── */
 html.dark {
   --ui-surface: rgba(30, 41, 59, 0.85);
+  --ui-card-bg: rgba(30, 41, 59, 0.92);
+  --ui-surface-elevated: #1e293b;
   --ui-text: #e2e8f0;
   --ui-muted: #94a3b8;
   --ui-primary: #60a5fa;
@@ -13,49 +15,46 @@ html.dark {
   --gray-100: #0f172a;
   --gray-50: #1e293b;
   color-scheme: dark;
-  background-color: #0f172a;
-  background: #0f172a !important;
+  background: #0f172a;
 }
 
 /* ─── Body 基础 ─── */
 html.dark body {
-  background: #0f172a !important;
-  background-color: #0f172a !important;
-  color: #e2e8f0 !important;
-  min-width: 100vw !important;
+  background: #0f172a;
+  color: #e2e8f0;
+  min-width: 100vw;
 }
 
 html.dark #app {
-  background: #0f172a !important;
-  background-color: #0f172a !important;
+  background: #0f172a;
   min-height: 100%;
-  min-width: 100vw !important;
+  min-width: 100vw;
 }
 
 html.dark .app-shell {
-  background: #0f172a !important;
-  background-color: #0f172a !important;
-  min-width: 100vw !important;
+  background: #0f172a;
+  min-width: 100vw;
 }
 
 /* ─── 首页 Dashboard 特殊背景 ─── */
+/* #1445：Tailwind v4 工具类位于 @layer tailwind，无层选择器天然优于层内工具类，无需 !important */
 html.dark .dashboard-root,
 html.dark .bg-\[\#f0f4f8\] {
-  background-color: #0f172a !important;
+  background-color: #0f172a;
 }
 
 html.dark .bg-\[\#f0f4f8\]\/90 {
-  background-color: rgba(15, 23, 42, 0.9) !important;
+  background-color: rgba(15, 23, 42, 0.9);
 }
 
 /* ─── 通用白色背景 → 深色 ─── */
 html.dark .bg-white {
-  background-color: #1e293b !important;
+  background-color: #1e293b;
 }
 
 html.dark .bg-gray-50,
 html.dark .bg-gray-100 {
-  background-color: #334155 !important;
+  background-color: #334155;
 }
 
 /* 快捷入口：保留各模块 Tailwind 浅色底在暗色下的分色映射（勿统一压黑） */
@@ -84,134 +83,134 @@ html.dark .quick-entry-editor-item--selected:active {
 }
 
 html.dark .bg-orange-50 {
-  background-color: rgba(249, 115, 22, 0.15) !important;
+  background-color: rgba(249, 115, 22, 0.15);
 }
 
 html.dark .bg-green-50 {
-  background-color: rgba(34, 197, 94, 0.15) !important;
+  background-color: rgba(34, 197, 94, 0.15);
 }
 
 html.dark .bg-red-50 {
-  background-color: rgba(239, 68, 68, 0.15) !important;
+  background-color: rgba(239, 68, 68, 0.15);
 }
 
 html.dark .bg-yellow-50 {
-  background-color: rgba(234, 179, 8, 0.15) !important;
+  background-color: rgba(234, 179, 8, 0.15);
 }
 
 html.dark .bg-teal-50 {
-  background-color: rgba(20, 184, 166, 0.15) !important;
+  background-color: rgba(20, 184, 166, 0.15);
 }
 
 html.dark .bg-indigo-50 {
-  background-color: rgba(99, 102, 241, 0.15) !important;
+  background-color: rgba(99, 102, 241, 0.15);
 }
 
 html.dark .bg-emerald-50 {
-  background-color: rgba(16, 185, 129, 0.15) !important;
+  background-color: rgba(16, 185, 129, 0.15);
 }
 
 html.dark .bg-cyan-50 {
-  background-color: rgba(6, 182, 212, 0.15) !important;
+  background-color: rgba(6, 182, 212, 0.15);
 }
 
 html.dark .bg-pink-50 {
-  background-color: rgba(236, 72, 153, 0.15) !important;
+  background-color: rgba(236, 72, 153, 0.15);
 }
 
 html.dark .bg-violet-50 {
-  background-color: rgba(139, 92, 246, 0.15) !important;
+  background-color: rgba(139, 92, 246, 0.15);
 }
 
 html.dark .bg-amber-50 {
-  background-color: rgba(245, 158, 11, 0.15) !important;
+  background-color: rgba(245, 158, 11, 0.15);
 }
 
 html.dark .bg-sky-50 {
-  background-color: rgba(14, 165, 233, 0.15) !important;
+  background-color: rgba(14, 165, 233, 0.15);
 }
 
 html.dark .bg-lime-50 {
-  background-color: rgba(132, 204, 22, 0.15) !important;
+  background-color: rgba(132, 204, 22, 0.15);
 }
 
 html.dark .quick-entry-icon.bg-gray-50 {
-  background-color: rgba(148, 163, 184, 0.12) !important;
+  background-color: rgba(148, 163, 184, 0.12);
 }
 
 html.dark .bg-blue-50 {
-  background-color: rgba(59, 130, 246, 0.15) !important;
+  background-color: rgba(59, 130, 246, 0.15);
 }
 
 html.dark .bg-blue-100 {
-  background-color: rgba(59, 130, 246, 0.2) !important;
+  background-color: rgba(59, 130, 246, 0.2);
 }
 
 /* ─── 通用文字颜色 ─── */
 html.dark .text-gray-900,
 html.dark .text-gray-800 {
-  color: #e2e8f0 !important;
+  color: #e2e8f0;
 }
 
 html.dark .text-gray-700,
 html.dark .text-gray-600 {
-  color: #cbd5e1 !important;
+  color: #cbd5e1;
 }
 
 html.dark .text-gray-500,
 html.dark .text-gray-400 {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 
 /* ─── Stitch 设计系统表面色 ─── */
 html.dark .bg-surface {
-  background-color: #0f172a !important;
+  background-color: #0f172a;
 }
 
 html.dark .bg-background {
-  background-color: #0f172a !important;
+  background-color: #0f172a;
 }
 
 html.dark .bg-background\/80 {
-  background-color: rgba(15, 23, 42, 0.8) !important;
+  background-color: rgba(15, 23, 42, 0.8);
 }
 
 html.dark .bg-surface\/90 {
-  background-color: rgba(15, 23, 42, 0.9) !important;
+  background-color: rgba(15, 23, 42, 0.9);
 }
 
 html.dark .bg-surface-container-lowest {
-  background-color: #1e293b !important;
+  background-color: #1e293b;
 }
 
 html.dark .bg-surface-container,
 html.dark .bg-surface-container-low {
-  background-color: #1e293b !important;
+  background-color: #1e293b;
 }
 
 html.dark .bg-surface-container-high {
-  background-color: #334155 !important;
+  background-color: #334155;
 }
 
 html.dark .bg-surface-container-highest {
-  background-color: #475569 !important;
+  background-color: #475569;
 }
 
 /* ─── 文字颜色覆盖 ─── */
 html.dark .text-on-surface {
-  color: #e2e8f0 !important;
+  color: #e2e8f0;
 }
 
 html.dark .text-on-surface-variant {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 
 html.dark .text-secondary {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 
 html.dark .text-outline {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 
 /* ─── 边框颜色 ─── */
@@ -220,7 +219,7 @@ html.dark .border-surface-container-highest,
 html.dark .border-surface-variant,
 html.dark .border-gray-100,
 html.dark .border-gray-200 {
-  border-color: rgba(148, 163, 184, 0.2) !important;
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 /* ─── 毛玻璃卡片 ─── */

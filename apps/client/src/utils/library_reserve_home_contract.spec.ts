@@ -85,9 +85,9 @@ describe('图书馆预约 · 视图与命令注册（#1055–#1057）', () => {
     expect(registry).toContain('library_reserve: loadLibraryReserveView')
   })
 
-  it('App.vue 渲染 library_reserve 分支', () => {
+  it('AppViewHost / viewHostResolver 渲染 library_reserve 分支', () => {
     const app = readAppContractSources()
-    expect(app).toContain("currentView === 'library_reserve'")
+    expect(app).toContain("case 'library_reserve':")
     expect(app).toContain('VIEW_COMPONENTS.library_reserve')
   })
 

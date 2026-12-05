@@ -9,6 +9,8 @@
  * 3. lib.rs 与 http_server.rs 的 sync_grades handler 都必须构造/调用 grade::service::GradeService
  * 4. src-tauri/src/modules/grades.rs 不得存在（成绩域已收敛到 grade/ 模块）
  * 5. 四个 ICS 函数只定义于 utils/ics.rs，两传输文件（lib.rs / http_server.rs）只 import 复用
+ * 6. #1445：禁止未引入的遗留全局样式（style.css / ui_ux_pro_max.css / overrides.css）回流
+ * 7. #1445：CSS !important 棘轮上限（只减不增，推动样式向语义化 CSS 变量收敛）
  *
  * 任一断言失败：输出清晰错误并以非零码退出。
  */
@@ -255,6 +257,57 @@ function walkFiles(dir, extensions) {
       ok = false
     }
     if (ok) pass(`${label} 仅 import 复用 utils::ics 的四个 ICS 函数（无本地定义）`)
+  }
+}
+
+// ------------------------------------------------- 6. #1445 禁止遗留全局 CSS 回流
+{
+  const retiredLegacyCss = [
+    'src/style.css',
+    'src/styles/ui_ux_pro_max.css',
+    'src/styles/overrides.css'
+  ]
+  const resurrected = retiredLegacyCss.filter((p) => existsSync(join(repoRoot, p)))
+  if (resurrected.length > 0) {
+    fail(
+      `发现已退役的遗留全局样式回流（#1445）：${resurrected.join(', ')}。请使用 src/index.css 与语义化 CSS 变量。`
+    )
+  } else {
+    pass('已退役遗留全局样式未回流（style.css / ui_ux_pro_max.css / overrides.css）')
+  }
+}
+
+// ------------------------------------------------- 7. #1445 CSS !important 棘轮守卫
+{
+  const MAX_TOTAL_IMPORTANT = 1051
+  const MAX_DARK_MODE_IMPORTANT = 964
+  const countImportant = (source) => (source.match(/!important/gi) || []).length
+
+  const cssFiles = walkFiles(join(repoRoot, 'src'), ['.css'])
+  let totalImportant = 0
+  let darkModeImportant = 0
+  for (const file of cssFiles) {
+    const count = countImportant(readFileSync(file, 'utf8'))
+    totalImportant += count
+    if (rel(file).replace(/\\/g, '/') === 'src/styles/dark-mode.css') {
+      darkModeImportant = count
+    }
+  }
+
+  if (totalImportant > MAX_TOTAL_IMPORTANT) {
+    fail(
+      `src/**/*.css 中 !important 总数已达 ${totalImportant}，超过棘轮上限 ${MAX_TOTAL_IMPORTANT}（#1445：只减不增，请优先用语义 CSS 变量替代 !important）`
+    )
+  } else {
+    pass(`CSS !important 总数守卫通过（当前 ${totalImportant} <= 上限 ${MAX_TOTAL_IMPORTANT}）`)
+  }
+
+  if (darkModeImportant > MAX_DARK_MODE_IMPORTANT) {
+    fail(
+      `src/styles/dark-mode.css 中 !important 数量已达 ${darkModeImportant}，超过棘轮上限 ${MAX_DARK_MODE_IMPORTANT}（#1445：只减不增）`
+    )
+  } else {
+    pass(`dark-mode.css !important 守卫通过（当前 ${darkModeImportant} <= 上限 ${MAX_DARK_MODE_IMPORTANT}）`)
   }
 }
 

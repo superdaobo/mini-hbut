@@ -370,10 +370,10 @@ describe('useTeacherHome · 只读工作流入口与导航接线（#1351 / #1027
     expect((ME_SUB_VIEWS as readonly string[]).includes('teacherworkflow')).toBe(false)
     expect(HIERARCHICAL_PARENT_VIEW_MAP.teacherworkflow).toBe('home')
 
-    const appSource = readVueContractSource('src/App.vue')
-    expect(appSource).toContain(
-      '<component v-else-if="currentView === \'teacherworkflow\'" :is="VIEW_COMPONENTS.teacherworkflow" @back="handleBackToDashboard" />'
-    )
+    const resolverSource = readVueContractSource('src/app/viewHostResolver.ts')
+    expect(resolverSource).toContain("'teacherworkflow'")
+    expect(resolverSource).toContain('STANDARD_DASHBOARD_PLAIN_VIEWS')
+    expect(resolverSource).toContain('back: handlers.handleBackToDashboard')
   })
 
   it('teacher.home.item.workflow 在 zh-CN / en / ja 三语字典中对称存在', async () => {

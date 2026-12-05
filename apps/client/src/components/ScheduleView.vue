@@ -7,7 +7,8 @@
  *  - utils：颜色分配 / 布局合并 / 日历事件 / 导入导出 / 学期派生 / 弹窗存储 等纯函数
  * 本文件仅保留：props/emits 契约、composable 组合、事件接线、Widget 深链接与生命周期编排。
  */
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+defineOptions({ name: 'ScheduleView' })
 import {
   clearScheduleLock,
   consumeScheduleSwitchPending,
@@ -34,6 +35,7 @@ import { useConfirmDialog } from '../features/schedule/composables/useConfirmDia
 import { useScheduleMenu } from '../features/schedule/composables/useScheduleMenu'
 import { useScheduleSemester } from '../features/schedule/composables/useScheduleSemester'
 import { useScheduleData } from '../features/schedule/composables/useScheduleData'
+import { useScheduleSessionRecovery } from '../features/schedule/composables/useScheduleSessionRecovery'
 import { useScheduleGrid } from '../features/schedule/composables/useScheduleGrid'
 import { useScheduleDetail } from '../features/schedule/composables/useScheduleDetail'
 import { useScheduleEditor } from '../features/schedule/composables/useScheduleEditor'
@@ -288,6 +290,7 @@ const {
   errorMsg,
   offline,
   offlineHint,
+  sessionExpired,
   syncTime,
   initialFetchDone,
   semesterOptions,
@@ -592,14 +595,46 @@ watch(
 )
 
 // ============ 生命周期 ============
-onMounted(async () => {
+const sessionRecovery = useScheduleSessionRecovery({
+  loading,
+  isOnline: () => authStore.sessionVerified,
+  needsRefresh: (wasOffline) =>
+    offline.value ||
+    sessionExpired.value ||
+    (wasOffline && !!errorMsg.value && data.scheduleData.value.length === 0),
+  refresh: data.handleSessionOnline
+})
+
+const handleScheduleSessionOnline = (event: Event) => {
+  const eventStudentId = (event as CustomEvent<{ studentId?: string }>).detail?.studentId
+  if (!props.studentId || (eventStudentId && eventStudentId !== props.studentId)) return
+  sessionRecovery.notifyOnline()
+}
+
+// #1445：将全局事件监听收敛到对称的 attach / detach，确保 KeepAlive 停用与卸载时彻底解绑，
+// 避免非活跃或旧账号课表实例继续响应 hbu-session-online / visibilitychange / 云同步等全局事件。
+const detachScheduleGlobalListeners = () => {
+  window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
+  window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
+  window.removeEventListener('hbu-session-online', handleScheduleSessionOnline)
+  window.removeEventListener('hbu-session-logout', data.handleSessionLogout)
+  document.removeEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
+  document.removeEventListener('visibilitychange', termStart.handleForegroundVisibility)
+}
+
+const attachScheduleGlobalListeners = () => {
+  detachScheduleGlobalListeners()
   window.addEventListener('keydown', semesterApi.handleWeekKeydown)
   window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
-  window.addEventListener('hbu-session-online', data.handleSessionOnline)
+  window.addEventListener('hbu-session-online', handleScheduleSessionOnline)
   window.addEventListener('hbu-session-logout', data.handleSessionLogout)
   document.addEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
   // #750：回前台轻量重探（提前窗口内检查新学期发布状态，60s 节流）
   document.addEventListener('visibilitychange', termStart.handleForegroundVisibility)
+}
+
+onMounted(async () => {
+  attachScheduleGlobalListeners()
   sync.refreshCloudSyncCooldown()
   sync.ensureCloudSyncCooldownTimer()
   void data.fetchSemesterOptions()
@@ -730,14 +765,29 @@ onMounted(async () => {
   // 从而禁用滑动与键盘切换周次；清理后不再弹任何学期提示。
 })
 
+onActivated(() => {
+  // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器
+  attachScheduleGlobalListeners()
+  sync.refreshCloudSyncCooldown()
+  sync.ensureCloudSyncCooldownTimer()
+  sessionRecovery.activate()
+})
+
+onDeactivated(() => {
+  sessionRecovery.deactivate()
+  // #1445：停用课表时落盘快照并解绑全部全局监听/计时器，杜绝后台串扰
+  data.persistScheduleRenderSnapshot('component-deactivated')
+  detachScheduleGlobalListeners()
+  sync.clearCloudSyncCooldownTimer()
+  if (widgetHighlightTimer) {
+    clearTimeout(widgetHighlightTimer)
+    widgetHighlightTimer = null
+  }
+})
+
 onBeforeUnmount(() => {
   data.persistScheduleRenderSnapshot('component-unmount')
-  window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
-  window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
-  window.removeEventListener('hbu-session-online', data.handleSessionOnline)
-  window.removeEventListener('hbu-session-logout', data.handleSessionLogout)
-  document.removeEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
-  document.removeEventListener('visibilitychange', termStart.handleForegroundVisibility)
+  detachScheduleGlobalListeners()
   sync.clearCloudSyncCooldownTimer()
   if (widgetHighlightTimer) {
     clearTimeout(widgetHighlightTimer)

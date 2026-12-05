@@ -176,10 +176,11 @@ describe('给分记录 · 视图与导航注册（#1110）', () => {
     expect(registry).toContain('grade_distribution: loadGradeDistributionPageView')
   })
 
-  it('App.vue 解构并渲染 grade_distribution 分支（返回回仪表盘）', () => {
+  it('AppViewHost / viewHostResolver 注册并渲染 grade_distribution 分支（返回回仪表盘）', () => {
     const app = readAppContractSources()
-    expect(app).toContain('grade_distribution: GradeDistributionPage')
-    expect(app).toContain("currentView === 'grade_distribution'")
+    expect(app).toContain('grade_distribution: createAsyncPage(loadGradeDistributionPageView)')
+    expect(app).toContain("'grade_distribution'")
+    expect(app).toContain('STANDARD_DASHBOARD_PLAIN_VIEWS')
   })
 
   it('独立页 = TPageHeader + 复用 GradeDistributionView，emit back', () => {

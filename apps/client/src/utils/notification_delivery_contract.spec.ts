@@ -293,7 +293,7 @@ describe('notification delivery contract', () => {
     // 统一经 navigate 事件交给 App 的 handleNavigate（含成绩页数据加载与门禁）
     expect(source).toContain("emit('navigate', view)")
     expect(source).toContain('notify.recent.viewDetails')
-    expect(appSource).toContain('@navigate="handleNavigate"')
+    expect(appSource).toContain('navigate: handlers.handleNavigate')
   })
 
   it('registers school inbox browse module on home dashboard and app routing', () => {
@@ -311,7 +311,7 @@ describe('notification delivery contract', () => {
 
     expect(dashboard).toContain("id: 'school_inbox'")
     expect(dashboard).toContain("'school_inbox'")
-    expect(appSource).toContain("currentView === 'school_inbox'")
+    expect(appSource).toContain("'school_inbox'")
     expect(appSource).toContain('loadSchoolInboxView')
     expect(uiSettings).toContain('HomeModuleKey')
     expect(inboxView).toContain("invokeNative('school_inbox_fetch'")

@@ -66,6 +66,13 @@ export const messages: Record<string, string> = {
   'settings.personalize.density.balanced.desc': '効率と見た目と感触のバランスをとる (推奨)',
   'settings.personalize.density.compact.label': 'コンパクト',
   'settings.personalize.density.compact.desc': '間隔を圧縮して、1 つの画面により多くのコンテンツを表示します',
+  'settings.personalize.effects.label': '視覚効果と省電力モード',
+  'settings.personalize.effects.auto.label': '自動',
+  'settings.personalize.effects.auto.desc': '端末性能に応じてぼかし効果を自動調整',
+  'settings.personalize.effects.standard.label': '標準',
+  'settings.personalize.effects.standard.desc': 'ナビゲーションやモーダルのぼかしを維持',
+  'settings.personalize.effects.reduced.label': '省電力・軽量',
+  'settings.personalize.effects.reduced.desc': 'ぼかしを無効化し旧機種での動作を軽量化',
   // —— #787 设置中心：风格套装 ——
   'settings.profile.title': 'スタイルスーツ',
   'settings.profile.mobile_focus.label': 'モバイルで効率的',

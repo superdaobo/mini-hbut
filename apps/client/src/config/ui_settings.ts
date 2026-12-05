@@ -5,6 +5,7 @@ export type NavStyle = 'floating' | 'pill' | 'compact'
 export type DensityStyle = 'comfortable' | 'balanced' | 'compact'
 export type IconStyle = 'duotone' | 'line' | 'mono'
 export type DecorStyle = 'mesh' | 'grain' | 'none'
+export type VisualEffectsMode = 'auto' | 'standard' | 'reduced'
 export type ScheduleCourseCardStyle = 'modern' | 'traditional' | 'class'
 export type ScheduleViewMode = 'all' | 'courses' | 'events'
 /**
@@ -261,6 +262,8 @@ export const SYSTEM_UI_SETTINGS = {
   scheduleConflictDisplayMode: 'merged' as ScheduleConflictDisplayMode,
   startupPage: 'home' as 'home' | 'schedule',
   splashEnabled: true,
+  // #1445：移动端 WebView 视觉特效档位（auto 按设备能力自动降级，standard 标准，reduced 省电流畅）
+  visualEffects: 'auto' as VisualEffectsMode,
   workspaceLayout: buildDefaultWorkspaceLayout(),
   profile: {
     cardStyle: 'glass' as CardStyle,

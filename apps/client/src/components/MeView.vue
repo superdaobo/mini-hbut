@@ -1,5 +1,6 @@
 <script setup>
 import { ref, nextTick, watch, computed, onMounted } from 'vue'
+defineOptions({ name: 'MeView' })
 import { openExternal } from '../utils/external_link'
 import LoginV3 from './LoginV3.vue'
 import {

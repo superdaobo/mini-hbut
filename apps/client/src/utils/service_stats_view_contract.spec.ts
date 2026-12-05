@@ -33,9 +33,9 @@ describe('service stats frontend contract', () => {
     expect(navSource).toMatch(/ME_SUB_VIEWS\s*=\s*\[[\s\S]*'service_stats'/)
     expect(navSource).toMatch(/HIERARCHICAL_PARENT_VIEW_MAP[\s\S]*service_stats:\s*'me'/)
     expect(appSource).toMatch(/VIEW_PREFETCHERS[\s\S]*service_stats:\s*loadServiceStatsView/)
-    expect(appSource).toContain('v-else-if="currentView === \'service_stats\'"')
-    expect(appSource).toContain('<ServiceStatsView')
-    expect(appSource).toContain('@back="handleBackToMe"')
+    expect(appSource).toContain("case 'service_stats':")
+    expect(appSource).toContain('VIEW_COMPONENTS.service_stats')
+    expect(appSource).toContain('back: handlers.handleBackToMe')
   })
 
   it('provides a service stats page that tolerates old /health responses', () => {

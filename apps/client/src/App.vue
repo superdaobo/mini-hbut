@@ -7,8 +7,8 @@ import SplashScreen from './components/SplashScreen.vue'
 import DemoModeBanner from './components/DemoModeBanner.vue'
 import WorkspaceLayoutEditor from './components/WorkspaceLayoutEditor.vue'
 import AppShell from './shell/AppShell.vue'
+import AppViewHost from './app/AppViewHost.vue'
 import IdentityApprovalOverlay from './features/identity/components/IdentityApprovalOverlay.vue'
-import { VIEW_COMPONENTS, TEACHER_DASHBOARD_VIEW_IDS } from './app/viewRegistry'
 import { useAppRuntime } from './app/useAppRuntime'
 // #773：底部公共导航文案接入轻量多语言（默认简体中文 + English）
 import { useLocale } from './utils/app_i18n'
@@ -16,8 +16,7 @@ import { useLocale } from './utils/app_i18n'
 // #773：响应式 locale + t，供底部 TabBar 标签使用（语言切换即时生效）
 const { t: tLocale } = useLocale()
 
-// #623：App.vue 只负责挂载 IdentityApprovalOverlay；fetch/crypto/状态机全部在
-// IdentityCoordinator 内完成（防止 App.vue 退化为上帝文件）。
+// #623 / #1445：App.vue 仅保留顶层壳、导航栏与全局弹层；主视图调度与 KeepAlive 收敛至 src/app/AppViewHost.vue。
 const { state, handlers, runtime, isIOSLike, isTestAccountSession } = useAppRuntime()
 
 // #681：装配全应用唯一滚动容器的 DOM 引用（切页回顶 / 首页滚动恢复均依赖）。
@@ -29,15 +28,8 @@ const bindAppShellRef = (el: unknown) => {
 const {
   currentView,
   activeTab,
-  currentModule,
   studentId,
-  userUuid,
   isLoggedIn,
-  isTeacher,
-  gradeData,
-  gradesOffline,
-  gradesSyncTime,
-  isLoading,
   showUpdateDialog,
   showForceUpdate,
   forceUpdateInfo,
@@ -46,23 +38,12 @@ const {
   showSplash,
   splashStatus,
   splashStatusText,
-  viewRenderNonce,
-  widgetDeeplinkDate,
-  widgetDeeplinkPeriod,
-  moduleHostSession,
-  loginMode,
   showLoginPrompt,
   showExitDialog,
   exitingApp,
   showDailyAccessDialog,
   dailyAccessInput,
   dailyAccessError,
-  jwxtMaintenanceMode,
-  jwxtMaintenanceHint,
-  jwxtMaintenanceDetail,
-  jwxtRecoveryPhase,
-  jwxtLastCheckTime,
-  announcementData,
   activeAnnouncement,
   showAnnouncementModal,
   blockingAnnouncement,
@@ -73,40 +54,16 @@ const {
   workspaceLayoutEditorTab,
   homeLayoutDebugExpanded,
   homeLayoutDebugReport,
-  viewTransitionEnterActive,
-  viewTransitionLeaveActive,
-  viewTransitionEnterFrom,
-  viewTransitionLeaveTo,
   protectedViewPromptTitle,
-  configAdminIds,
-  isConfigAdmin,
-  aiModelOptions,
   showTabBar,
-  showHomeLayoutDebug,
-  homeScrollRestoring
+  showHomeLayoutDebug
 } = state
 
 const {
-  handleNavigate,
-  handleLogout,
-  handleRequireLogin,
-  handleRetrySessionRecovery,
-  handleLoginSuccess,
-  handleSwitchLoginMode,
-  handleCheckUpdate,
-  handleOpenOfficial,
-  handleOpenFeedback,
-  handleOpenConfig,
-  handleOpenSettings,
-  handleBackToDashboard,
-  handleBackToMe,
-  handleBackToMoreCenter, handleBackFromAppCenter, handleBackFromPlayground,
-  handleRefreshGrades,
   handleTabChange,
   handleSplashDismissed,
   handleForceUpdate,
   openAnnouncement,
-  openWorkspaceLayoutEditor,
   closeWorkspaceLayoutEditor,
   closeAnnouncement,
   confirmBlockingAnnouncement,
@@ -119,8 +76,7 @@ const {
   handleDailyAccessInput,
   submitDailyAccessKey,
   cancelExitDialog,
-  confirmExitDialog,
-  handleAccountSwitch
+  confirmExitDialog
 } = handlers
 
 const {
@@ -129,57 +85,6 @@ const {
   handleAnnouncementBack,
   handleAnnouncementDismiss
 } = useAnnouncementModalNavigation({ showAnnouncementModal, openAnnouncement, closeAnnouncement })
-
-const {
-  home: Dashboard,
-  grades: GradeView,
-  grade_distribution: GradeDistributionPage,
-  electricity: ElectricityView,
-  classroom: ClassroomView,
-  schedule: ScheduleView,
-  qxzkb: GlobalScheduleView,
-  course_selection: CourseSelectionView,
-  studentinfo: StudentInfoView,
-  exams: ExamView,
-  ranking: RankingView,
-  calendar: CalendarView,
-  school_inbox: SchoolInboxView,
-  academic: AcademicProgressView,
-  training: TrainingPlanView,
-  forum: ForumView,
-  me: MeView,
-  official: OfficialView,
-  feedback: FeedbackView,
-  notifications: NotificationView,
-  config: ConfigEditor,
-  settings: SettingsView,
-  privacy_data: PrivacyDataView,
-  export_center: ExportCenterView,
-  service_stats: ServiceStatsView,
-  school_website: SchoolWebsiteView,
-  quick_links: QuickLinksView,
-  campus_network: CampusNetworkView,
-  more: MoreView,
-  more_module_host: MoreModuleHostView,
-  game_center: GameCenterView,
-  more_chaoxing_checkin: MoreChaoxingCheckinView,
-  transactions: TransactionHistory,
-  campus_code: CampusCodeView,
-  ai: AiChatView,
-  campus_map: CampusPhotoMapView,
-  campus_guide: CampusGuideShell,
-  library: LibraryView,
-  resource_share: ResourceShareView,
-  chaoxing_class: ChaoxingClassView,
-  chaoxing_hub: ChaoxingHubView,
-  chaoxing_inbox: ChaoxingInboxView,
-  teaching_eval: TeachingEvalView,
-  broadband: BroadbandView,
-  sports_venue: SportsVenueView,
-  towergo: TowerGoView,
-  smart_orientation: SmartOrientationView,
-  identity_auth_history: IdentityAuthHistoryView
-} = VIEW_COMPONENTS
 </script>
 
 <template>
@@ -211,377 +116,12 @@ const {
       }"
     >
     <DemoModeBanner v-if="isLoggedIn && isTestAccountSession()" />
-    <Transition
-      name="module-fade"
-      mode="out-in"
-      :enter-active-class="viewTransitionEnterActive"
-      :leave-active-class="viewTransitionLeaveActive"
-      :enter-from-class="viewTransitionEnterFrom"
-      :leave-to-class="viewTransitionLeaveTo"
-    >
-      <div
-        :key="`${currentView}:${viewRenderNonce}`"
-        class="view-transition-root"
-        :class="{ 'home-scroll-restoring': homeScrollRestoring }"
-      >
-      <!-- 首页 -->
-      <Dashboard 
-        v-if="currentView === 'home'"
-        :student-id="studentId"
-        :user-uuid="userUuid"
-        :is-logged-in="isLoggedIn"
-        :jwxt-maintenance="jwxtMaintenanceMode"
-        :jwxt-maintenance-hint="jwxtMaintenanceHint"
-        :jwxt-maintenance-detail="jwxtMaintenanceDetail"
-        :jwxt-recovery-phase="jwxtRecoveryPhase"
-        :jwxt-last-check-time="jwxtLastCheckTime"
-        :ticker-notices="announcementData.ticker"
-        :pinned-notices="announcementData.pinned"
-        :confirm-notices="announcementData.confirm"
-        :notice-list="announcementData.list"
-        @navigate="handleNavigate"
-        @logout="handleLogout"
-        @require-login="handleRequireLogin"
-        @retry-session-recovery="handleRetrySessionRecovery"
-        @open-notice="handleDashboardAnnouncementOpen"
-        @openSettings="openWorkspaceLayoutEditor('home')"
-      />
-      <!-- 课表（Tab） -->
-      <ScheduleView 
-        v-else-if="currentView === 'schedule'"
-        :student-id="studentId"
-        :widget-date="widgetDeeplinkDate"
-        :widget-period="widgetDeeplinkPeriod"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-        @open-exams="handleNavigate('exams')" @open-grade-distribution="handleNavigate({ view: 'grade_distribution', payload: $event })"
-        @widget-deeplink-consumed="widgetDeeplinkDate = ''; widgetDeeplinkPeriod = 0"
-      />
-
-      <!-- 全校课表 -->
-      <GlobalScheduleView
-        v-else-if="currentView === 'qxzkb'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <CourseSelectionView
-        v-else-if="currentView === 'course_selection'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 校园论坛（Tab） -->
-      <ForumView
-        v-else-if="currentView === 'forum'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @require-login="handleRequireLogin"
-      />
-
-      <!-- 个人中心（Tab） -->
-      <MeView 
-        v-else-if="currentView === 'me'"
-        :student-id="studentId"
-        :is-logged-in="isLoggedIn"
-        :login-mode="loginMode"
-        :config-admin-ids="configAdminIds"
-        @success="handleLoginSuccess"
-        @switchMode="handleSwitchLoginMode"
-        @account-switched="handleAccountSwitch"
-        @navigate="handleNavigate"
-        @logout="handleLogout"
-        @checkUpdate="handleCheckUpdate"
-        @openOfficial="handleOpenOfficial"
-        @openFeedback="handleOpenFeedback"
-        @openConfig="handleOpenConfig"
-        @openSettings="handleOpenSettings"
-      />
-
-      <!-- 官方发布页 / 问题反馈页 / 配置管理 -->
-      <OfficialView v-else-if="currentView === 'official'" @back="handleBackToMe" />
-      <FeedbackView v-else-if="currentView === 'feedback'" @back="handleBackToMe" />
-      <ConfigEditor v-else-if="currentView === 'config' && isConfigAdmin" @back="handleBackToMe" />
-
-      <SettingsView
-        v-else-if="currentView === 'settings'"
-        :identity="runtime.identity"
-        @back="handleBackToMe"
-        @openWorkspaceLayout="openWorkspaceLayoutEditor"
-      />
-
-      <PrivacyDataView
-        v-else-if="currentView === 'privacy_data'"
-        @back="handleBackToMe"
-        @logout="handleLogout"
-        @cleared="handleLogout"
-      />
-
-      <ExportCenterView
-        v-else-if="currentView === 'export_center'"
-        :student-id="studentId"
-        @back="handleBackToMe"
-        @logout="handleLogout"
-      />
-
-      <ServiceStatsView
-        v-else-if="currentView === 'service_stats'"
-        :student-id="studentId"
-        @back="handleBackToMe"
-      />
-
-      <SchoolWebsiteView v-else-if="currentView === 'school_website' && isLoggedIn" @back="handleBackToMe" />
-
-      <QuickLinksView v-else-if="currentView === 'quick_links' && isLoggedIn" @back="handleBackToMe" />
-
-      <CampusNetworkView
-        v-else-if="currentView === 'campus_network' && isLoggedIn"
-        :student-id="studentId"
-        @back="handleBackToMe"
-      />
-
-      <!-- 授权记录（id.湖北工业大学.com 本机授权历史） -->
-      <IdentityAuthHistoryView
-        v-else-if="currentView === 'identity_auth_history'"
-        @back="handleBackToMe"
-      />
-
-      <MoreView
-        v-else-if="currentView === 'more'"
-        :student-id="studentId"
-        @back="handleBackFromPlayground"
-        @navigate="handleNavigate"
-      />
-
-      <MoreModuleHostView
-        v-else-if="currentView === 'more_module_host'"
-        :session="moduleHostSession"
-        @back="handleBackToMoreCenter"
-      />
-
-      <!-- 湖工游乐场（Game Center，#905）：更多页主入口，远程 HTTPS-first -->
-      <GameCenterView
-        v-else-if="currentView === 'game_center'"
-        :student-id="studentId"
-        @back="handleBackToMoreCenter"
-        @navigate="handleNavigate"
-      />
-
-      <MoreChaoxingCheckinView
-        v-else-if="currentView === 'more_chaoxing_checkin'"
-        :student-id="studentId"
-        @back="handleBackToMoreCenter"
-      />
-      <component v-else-if="currentView === 'app_center'" :is="VIEW_COMPONENTS.app_center" :student-id="studentId" @back="handleBackFromAppCenter" @navigate="handleNavigate" />
-
-      <!-- 成绩查看 -->
-      <GradeView 
-        v-else-if="currentView === 'grades'"
-        :grades="gradeData"
-        :student-id="studentId"
-        :offline="gradesOffline"
-        :sync-time="gradesSyncTime"
-        :refreshing="isLoading"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-        @refresh="handleRefreshGrades"
-      />
-      <!-- 给分记录独立页（#1110）：复用 GradeDistributionView，不依赖成绩查询状态 -->
-      <GradeDistributionPage v-else-if="currentView === 'grade_distribution'" @back="handleBackToDashboard" />
-
-      <!-- 电费查询 -->
-      <ElectricityView 
-        v-else-if="currentView === 'electricity'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 交易记录 -->
-      <TransactionHistory 
-        v-else-if="currentView === 'transactions'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-      />
-
-      <CampusCodeView
-        v-else-if="currentView === 'campus_code'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 通知（Tab）：教师身份渲染教师通知视图，学生身份保持原 NotificationView（零行为变化） -->
-      <component v-else-if="currentView === 'notifications' && isTeacher" :is="VIEW_COMPONENTS.teachernotifications" @back="handleBackToDashboard" />
-      <NotificationView 
-        v-else-if="currentView === 'notifications'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @navigate="handleNavigate"
-        @openWorkspaceLayout="openWorkspaceLayoutEditor('notifications')"
-      />
-
-      <!-- 空教室查询 -->
-      <ClassroomView 
-        v-else-if="currentView === 'classroom'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 个人信息 -->
-      <StudentInfoView 
-        v-else-if="currentView === 'studentinfo'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 考试安排 -->
-      <ExamView 
-        v-else-if="currentView === 'exams'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 绩点排名 -->
-      <RankingView 
-        v-else-if="currentView === 'ranking'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 校历 -->
-      <CalendarView 
-        v-else-if="currentView === 'calendar'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 学校消息 -->
-      <SchoolInboxView
-        v-else-if="currentView === 'school_inbox'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 学业完成情况 -->
-      <AcademicProgressView 
-        v-else-if="currentView === 'academic'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 培养方案 -->
-      <TrainingPlanView 
-        v-else-if="currentView === 'training'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- AI 助手 -->
-      <AiChatView 
-        v-else-if="currentView === 'ai'"
-        :student-id="studentId"
-        :model-options="aiModelOptions"
-        @back="handleBackToDashboard"
-      />
-
-      <component
-        v-else-if="currentView === 'campus_map' || currentView === 'campus_guide'"
-        :is="currentView === 'campus_map' ? CampusPhotoMapView : CampusGuideShell"
-        :student-id="studentId" @back="handleBackToDashboard" />
-
-      <!-- 图书查询 -->
-      <LibraryView
-        v-else-if="currentView === 'library'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 资料分享 -->
-      <ResourceShareView
-        v-else-if="currentView === 'resource_share'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-      />
-
-      <!-- 资料分享：邀请码入班 + 班级资料 -->
-      <ChaoxingClassView
-        v-else-if="currentView === 'chaoxing_class'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-      />
-
-      <!-- 学习通：课程中心 -->
-      <ChaoxingHubView
-        v-else-if="currentView === 'chaoxing_hub'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-      />
-
-      <!-- 学习通：收件箱 -->
-      <ChaoxingInboxView
-        v-else-if="currentView === 'chaoxing_inbox'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-
-      <!-- 教学评教 -->
-      <TeachingEvalView v-else-if="currentView === 'teaching_eval'" @back="handleBackToDashboard" />
-
-      <!-- 教育网网费 -->
-      <BroadbandView v-else-if="currentView === 'broadband'" @back="handleBackToDashboard" />
-
-      <!-- 运动场馆 -->
-      <SportsVenueView v-else-if="currentView === 'sports_venue'" @back="handleBackToDashboard" />
-
-      <component v-else-if="currentView === 'library_reserve'" :is="VIEW_COMPONENTS.library_reserve" :student-id="studentId" @back="handleBackToDashboard" @require-login="handleRequireLogin" @open-official="handleNavigate('chaoxing_reserve')" />
-      <!-- A15：预约（内嵌超星官方预约页：座位 / 静音仓 / 研讨室） -->
-      <component v-else-if="currentView === 'chaoxing_reserve'" :is="VIEW_COMPONENTS.chaoxing_reserve" @back="handleBackToDashboard" @require-login="handleRequireLogin" />
-      <!-- 小塔出行 -->
-      <TowerGoView
-        v-else-if="currentView === 'towergo'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-      />
-
-      <!-- 智慧迎新 -->
-      <SmartOrientationView
-        v-else-if="currentView === 'smart_orientation'"
-        :student-id="studentId"
-        @back="handleBackToDashboard"
-        @logout="handleLogout"
-      />
-      
-      <!-- Teacher Portal V2（#1019）：教师专属视图（E2/E5/E6/E7 替换实现，注册点不变） -->
-      <component v-else-if="currentView === 'teacherprofile'" :is="VIEW_COMPONENTS.teacherprofile" @back="handleBackToMe" />
-      <component v-else-if="currentView === 'teacherteaching'" :is="VIEW_COMPONENTS.teacherteaching" @back="handleBackToDashboard" />
-      <component v-else-if="currentView === 'teacherexams'" :is="VIEW_COMPONENTS.teacherexams" @back="handleBackToDashboard" />
-      <component v-else-if="currentView === 'teachernotifications'" :is="VIEW_COMPONENTS.teachernotifications" @back="handleBackToDashboard" />
-      <component v-else-if="currentView === 'teacherworkflow'" :is="VIEW_COMPONENTS.teacherworkflow" @back="handleBackToDashboard" />
-      <component v-else-if="TEACHER_DASHBOARD_VIEW_IDS.has(currentView)" :is="VIEW_COMPONENTS[currentView]" @back="handleBackToDashboard" />
-      <!-- 其他模块占位 -->
-      <div v-else class="coming-soon-page">
-        <div class="coming-soon-content">
-          <div class="emoji">🚧</div>
-          <h2>{{ currentModule }} 模块开发中</h2>
-          <p>敬请期待...</p>
-          <button @click="handleBackToDashboard">返回仪表盘</button>
-        </div>
-      </div>
-      </div>
-    </Transition>
+    <AppViewHost
+      :state="state"
+      :handlers="handlers"
+      :runtime="runtime"
+      :on-dashboard-announcement-open="handleDashboardAnnouncementOpen"
+    />
     </main>
   </div>
 
@@ -699,7 +239,7 @@ const {
   </Transition>
 
   <!-- 版本更新对话框 -->
-  <UpdateDialog 
+  <UpdateDialog
     v-if="showUpdateDialog"
     @close="showUpdateDialog = false"
   />
@@ -750,7 +290,7 @@ const {
     </div>
   </div>
   </Transition>
-    
+
   <!-- 全局提示 -->
   <WorkspaceLayoutEditor
     :visible="showWorkspaceLayoutEditor"

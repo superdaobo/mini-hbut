@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { applyUiSettings, normalizeSettings } from './ui_settings'
+import { applyUiSettings, normalizeSettings, resolveEffectiveVisualEffects } from './ui_settings'
 
 vi.mock('./widget_bridge', () => ({
   writeWidgetThemeColor: vi.fn()
@@ -145,5 +145,48 @@ describe('applyUiSettings night mode isolation', () => {
     expect(menu.scheduleConflictDisplayMode.value).toBe('merged')
     storedRaw = JSON.parse(stored.hbu_ui_settings_v2)
     expect(storedRaw.scheduleConflictDisplayMode).toBe('merged')
+  })
+
+  it('#1445 visualEffects 仅接受 auto / standard / reduced，非法值回退 auto', () => {
+    expect(normalizeSettings({}).visualEffects).toBe('auto')
+    expect(normalizeSettings({ visualEffects: 'standard' }).visualEffects).toBe('standard')
+    expect(normalizeSettings({ visualEffects: 'reduced' }).visualEffects).toBe('reduced')
+    for (const invalid of ['off', 'high', '', null, 123, {}]) {
+      expect(normalizeSettings({ visualEffects: invalid as any }).visualEffects).toBe('auto')
+    }
+  })
+
+  it('#1445 resolveEffectiveVisualEffects 在 auto 模式下识别低配/旧版 Android WebView 与减弱动效', () => {
+    expect(resolveEffectiveVisualEffects('reduced', { deviceMemory: 16 })).toBe('reduced')
+    expect(resolveEffectiveVisualEffects('standard', { deviceMemory: 2, prefersReducedMotion: true })).toBe('standard')
+    expect(resolveEffectiveVisualEffects('auto', { prefersReducedMotion: true })).toBe('reduced')
+    expect(resolveEffectiveVisualEffects('auto', { deviceMemory: 4 })).toBe('reduced')
+    expect(resolveEffectiveVisualEffects('auto', { mobile: true, hardwareConcurrency: 4 })).toBe('reduced')
+    expect(
+      resolveEffectiveVisualEffects('auto', {
+        mobile: true,
+        deviceMemory: 8,
+        hardwareConcurrency: 8,
+        userAgent: 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/96.0.4664.45 Mobile Safari/537.36'
+      })
+    ).toBe('reduced')
+    expect(
+      resolveEffectiveVisualEffects('auto', {
+        mobile: false,
+        deviceMemory: 8,
+        hardwareConcurrency: 4,
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0'
+      })
+    ).toBe('standard')
+  })
+
+  it('#1445 applyUiSettings 在 reduced 模式下写入 data-ui-effects=reduced 并收紧模糊与动效变量', () => {
+    applyUiSettings(normalizeSettings({ visualEffects: 'reduced', motionScale: 1 }))
+
+    expect(attributes['data-ui-effects-mode']).toBe('reduced')
+    expect(attributes['data-ui-effects']).toBe('reduced')
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-backdrop-blur', '0px')
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-backdrop-blur-strong', '0px')
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-motion-scale', '0.35')
   })
 })
