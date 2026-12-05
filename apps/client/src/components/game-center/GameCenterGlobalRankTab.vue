@@ -14,9 +14,10 @@
  * - PII：只渲染契约字段 `rank / display_name / xp_total / level`，
  *   绝不渲染 student_id / sub / user_id。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GameCenterNotice from './GameCenterNotice.vue'
 import { tf, useI18n } from '../../utils/app_i18n'
+import { bindGameCenterIdentitySync } from '../../utils/game_center/identity_sync'
 import {
   GLOBAL_RANK_DEFAULT_LIMIT,
   fetchGlobalXpLeaderboard,
@@ -41,6 +42,17 @@ const loading = ref(false)
 const error = ref(null)
 const loadingMore = ref(false)
 const nextCursor = ref('')
+let requestEpoch = 0
+let disposeIdentitySync = null
+
+const resetAccountState = () => {
+  requestEpoch += 1
+  board.value = null
+  loading.value = false
+  error.value = null
+  loadingMore.value = false
+  nextCursor.value = ''
+}
 
 /** 把任意抛出物归一化为可渲染的错误视图模型（不泄漏原始异常对象） */
 const toViewError = (error) => ({
@@ -65,21 +77,22 @@ const loadBoard = async () => {
     error.value = null
     return
   }
+  const epoch = requestEpoch
   loading.value = true
   error.value = null
   try {
     const page = await fetchGlobalXpLeaderboard({ apiBase: props.apiBase, limit: props.pageSize })
-    // 等待期间闸门若被关闭（远程回滚 / 能力探测失败），丢弃本次结果
-    if (!props.leaderboardsEnabled) return
+    // 等待期间闸门若被关闭或已切号/登出，丢弃本次结果
+    if (epoch !== requestEpoch || !props.leaderboardsEnabled) return
     board.value = page
     nextCursor.value = page.nextCursor
   } catch (caught) {
-    if (!props.leaderboardsEnabled) return
+    if (epoch !== requestEpoch || !props.leaderboardsEnabled) return
     board.value = null
     nextCursor.value = ''
     error.value = toViewError(caught)
   } finally {
-    loading.value = false
+    if (epoch === requestEpoch) loading.value = false
   }
 }
 
@@ -87,6 +100,7 @@ const loadBoard = async () => {
 const loadMore = async () => {
   const cursor = nextCursor.value
   if (!cursor || loadingMore.value || loading.value) return
+  const epoch = requestEpoch
   loadingMore.value = true
   error.value = null
   try {
@@ -95,7 +109,7 @@ const loadMore = async () => {
       limit: props.pageSize,
       cursor
     })
-    if (!props.leaderboardsEnabled) return
+    if (epoch !== requestEpoch || !props.leaderboardsEnabled) return
     board.value = {
       ...(board.value || page),
       items: mergeGlobalRankRows(board.value?.items || [], page.items),
@@ -105,10 +119,11 @@ const loadMore = async () => {
     }
     nextCursor.value = page.nextCursor
   } catch (caught) {
+    if (epoch !== requestEpoch) return
     // 追加失败不清空已加载内容（只提示本次失败）
     error.value = toViewError(caught)
   } finally {
-    loadingMore.value = false
+    if (epoch === requestEpoch) loadingMore.value = false
   }
 }
 
@@ -120,7 +135,18 @@ watch(
 )
 
 onMounted(() => {
+  disposeIdentitySync = bindGameCenterIdentitySync({
+    onAccountReset: resetAccountState,
+    onIdentityReady: () => {
+      if (props.leaderboardsEnabled) void loadBoard()
+    }
+  })
   void loadBoard()
+})
+
+onBeforeUnmount(() => {
+  disposeIdentitySync?.()
+  disposeIdentitySync = null
 })
 </script>
 

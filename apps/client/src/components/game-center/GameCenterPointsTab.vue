@@ -17,9 +17,10 @@
  * （level / xp / coin / 任务进度 / reason_code / 金额 / 时间戳），
  * 绝不渲染 student_id / sub / user_id。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GameCenterNotice from './GameCenterNotice.vue'
 import { tf, useI18n } from '../../utils/app_i18n'
+import { bindGameCenterIdentitySync } from '../../utils/game_center/identity_sync'
 import {
   LEDGER_DEFAULT_LIMIT,
   dailyTaskTitleI18nKey,
@@ -64,6 +65,23 @@ const ledgerLoading = ref(false)
 const ledgerError = ref(null)
 const ledgerNextCursor = ref('')
 const ledgerLoadingMore = ref(false)
+let requestEpoch = 0
+let disposeIdentitySync = null
+
+const resetAccountState = () => {
+  requestEpoch += 1
+  wallet.value = null
+  walletLoading.value = false
+  walletError.value = null
+  tasks.value = null
+  tasksLoading.value = false
+  tasksError.value = null
+  ledgerItems.value = []
+  ledgerLoading.value = false
+  ledgerError.value = null
+  ledgerNextCursor.value = ''
+  ledgerLoadingMore.value = false
+}
 
 /** 把任意抛出物归一化为可渲染的错误视图模型（不泄漏原始异常对象） */
 const toViewError = (error) => ({
@@ -84,25 +102,26 @@ const ledgerEmpty = computed(
   () => !ledgerLoading.value && !ledgerError.value && ledgerItems.value.length === 0
 )
 
-/** 加载钱包；等待期间闸门关闭则丢弃结果（防止远程回滚后被过期响应写回） */
+/** 加载钱包；等待期间闸门关闭或切号则丢弃结果（防止回滚/切号后被过期响应写回） */
 const loadWallet = async () => {
   if (!props.walletEnabled) {
     wallet.value = null
     walletError.value = null
     return
   }
+  const epoch = requestEpoch
   walletLoading.value = true
   walletError.value = null
   try {
     const snapshot = await fetchPointsWallet({ apiBase: props.apiBase })
-    if (!props.walletEnabled) return
+    if (epoch !== requestEpoch || !props.walletEnabled) return
     wallet.value = snapshot
   } catch (error) {
-    if (!props.walletEnabled) return
+    if (epoch !== requestEpoch || !props.walletEnabled) return
     wallet.value = null
     walletError.value = toViewError(error)
   } finally {
-    walletLoading.value = false
+    if (epoch === requestEpoch) walletLoading.value = false
   }
 }
 
@@ -113,18 +132,19 @@ const loadTasks = async () => {
     tasksError.value = null
     return
   }
+  const epoch = requestEpoch
   tasksLoading.value = true
   tasksError.value = null
   try {
     const snapshot = await fetchPointsDailyTasks({ apiBase: props.apiBase })
-    if (!props.dailyTasksEnabled) return
+    if (epoch !== requestEpoch || !props.dailyTasksEnabled) return
     tasks.value = snapshot
   } catch (error) {
-    if (!props.dailyTasksEnabled) return
+    if (epoch !== requestEpoch || !props.dailyTasksEnabled) return
     tasks.value = null
     tasksError.value = toViewError(error)
   } finally {
-    tasksLoading.value = false
+    if (epoch === requestEpoch) tasksLoading.value = false
   }
 }
 
@@ -136,20 +156,21 @@ const loadLedger = async () => {
     ledgerError.value = null
     return
   }
+  const epoch = requestEpoch
   ledgerLoading.value = true
   ledgerError.value = null
   try {
     const page = await fetchPointsLedger({ apiBase: props.apiBase, limit: props.ledgerPageSize })
-    if (!props.walletEnabled) return
+    if (epoch !== requestEpoch || !props.walletEnabled) return
     ledgerItems.value = page.items
     ledgerNextCursor.value = page.nextCursor
   } catch (error) {
-    if (!props.walletEnabled) return
+    if (epoch !== requestEpoch || !props.walletEnabled) return
     ledgerItems.value = []
     ledgerNextCursor.value = ''
     ledgerError.value = toViewError(error)
   } finally {
-    ledgerLoading.value = false
+    if (epoch === requestEpoch) ledgerLoading.value = false
   }
 }
 
@@ -157,6 +178,7 @@ const loadLedger = async () => {
 const loadMoreLedger = async () => {
   const cursor = ledgerNextCursor.value
   if (!cursor || ledgerLoadingMore.value || ledgerLoading.value) return
+  const epoch = requestEpoch
   ledgerLoadingMore.value = true
   ledgerError.value = null
   try {
@@ -165,13 +187,15 @@ const loadMoreLedger = async () => {
       limit: props.ledgerPageSize,
       cursor
     })
+    if (epoch !== requestEpoch || !props.walletEnabled) return
     ledgerItems.value = mergeLedgerEntries(ledgerItems.value, page.items)
     ledgerNextCursor.value = page.nextCursor
   } catch (error) {
+    if (epoch !== requestEpoch) return
     // 追加失败不清空已加载内容（只提示本次失败，重试按钮复用 loadMoreLedger）
     ledgerError.value = toViewError(error)
   } finally {
-    ledgerLoadingMore.value = false
+    if (epoch === requestEpoch) ledgerLoadingMore.value = false
   }
 }
 
@@ -222,9 +246,22 @@ watch(
 )
 
 onMounted(() => {
+  disposeIdentitySync = bindGameCenterIdentitySync({
+    onAccountReset: resetAccountState,
+    onIdentityReady: () => {
+      void loadWallet()
+      void loadTasks()
+      void loadLedger()
+    }
+  })
   void loadWallet()
   void loadTasks()
   void loadLedger()
+})
+
+onBeforeUnmount(() => {
+  disposeIdentitySync?.()
+  disposeIdentitySync = null
 })
 </script>
 

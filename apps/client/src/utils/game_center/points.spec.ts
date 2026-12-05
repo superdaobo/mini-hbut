@@ -15,8 +15,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../identity_access_token', () => ({
   getIdentityAccessToken: vi.fn()
 }))
+vi.mock('../identity_silent_session', () => ({
+  waitForSilentIdentityBootstrap: vi.fn(async () => undefined)
+}))
 
 import { getIdentityAccessToken } from '../identity_access_token'
+import { waitForSilentIdentityBootstrap } from '../identity_silent_session'
 import { FORBIDDEN_LEADERBOARD_KEYS, UNKNOWN_PLAYER_NAME, containsForbiddenLeaderboardKey } from './leaderboard'
 import { GamePlatformError } from './api'
 import {
@@ -48,6 +52,7 @@ import {
 } from './points'
 
 const tokenMock = vi.mocked(getIdentityAccessToken)
+const waitBootstrapMock = vi.mocked(waitForSilentIdentityBootstrap)
 const fetchMock = vi.fn()
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
@@ -64,6 +69,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   tokenMock.mockReset()
   tokenMock.mockResolvedValue('test-token')
+  waitBootstrapMock.mockReset()
+  waitBootstrapMock.mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -146,6 +153,61 @@ describe('points 认证与请求形状', () => {
     await fetchPointsLedger({ apiBase: HTTPS_BASE })
     const [url] = fetchMock.mock.calls[0] as [string]
     expect(url).toContain(`limit=${LEDGER_DEFAULT_LIMIT}`)
+  })
+
+  it('#1443 初始无 AT 时等待后台静默建号，就绪后自动拿到新令牌发起请求', async () => {
+    tokenMock.mockResolvedValueOnce(null).mockResolvedValueOnce('bootstrapped-token')
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true, xp_total: 80, level: 2, coin_balance: 30 }))
+
+    const wallet = await fetchPointsWallet({ apiBase: HTTPS_BASE })
+    expect(waitBootstrapMock).toHaveBeenCalledWith(4000)
+    expect(wallet).toMatchObject({ level: 2, coinBalance: 30 })
+    const headers = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>
+    expect(headers.Authorization).toBe('Bearer bootstrapped-token')
+  })
+
+  it('#1443 服务端 401 时触发 getIdentityAccessToken(true) 单飞刷新并自动重试一次', async () => {
+    tokenMock
+      .mockResolvedValueOnce('stale-token')
+      .mockResolvedValueOnce('fresh-token')
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({ ok: false, error: { code: 'AUTH_REQUIRED', message: '令牌过期' } }, 401)
+      )
+      .mockResolvedValueOnce(jsonResponse({ ok: true, xp_total: 240, level: 5, coin_balance: 99 }))
+
+    const wallet = await fetchPointsWallet({ apiBase: HTTPS_BASE })
+    expect(tokenMock).toHaveBeenNthCalledWith(1, false)
+    expect(tokenMock).toHaveBeenNthCalledWith(2, true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(((fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>).Authorization).toBe(
+      'Bearer fresh-token'
+    )
+    expect(wallet).toMatchObject({ level: 5, coinBalance: 99 })
+  })
+
+  it('#1443 401 刷新失败或重试仍 401 时抛出错误（绝不无限重试）', async () => {
+    tokenMock.mockResolvedValueOnce('stale-token').mockResolvedValueOnce(null)
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ ok: false, error: { code: 'AUTH_REQUIRED', message: '未授权' } }, 401)
+    )
+    await expect(fetchPointsWallet({ apiBase: HTTPS_BASE })).rejects.toMatchObject({
+      code: 'AUTH_REQUIRED',
+      httpStatus: 401
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    fetchMock.mockReset()
+    tokenMock.mockReset()
+    tokenMock.mockResolvedValueOnce('stale-token').mockResolvedValueOnce('still-bad-token')
+    fetchMock.mockResolvedValue(
+      jsonResponse({ ok: false, error: { code: 'AUTH_REQUIRED', message: '仍未授权' } }, 401)
+    )
+    await expect(fetchPointsDailyTasks({ apiBase: HTTPS_BASE })).rejects.toMatchObject({
+      code: 'AUTH_REQUIRED',
+      httpStatus: 401
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
 

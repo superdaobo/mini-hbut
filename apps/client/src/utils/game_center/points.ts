@@ -19,7 +19,10 @@
  * 能力关闭（404 `FEATURE_DISABLED`）不是异常路径：调用方按 `code` 分支渲染占位文案。
  */
 
-import { getIdentityAccessToken } from '../identity_access_token'
+import {
+  executeWithIdentity401Retry,
+  resolveIdentityAccessTokenWithBootstrapWait
+} from './auth_retry'
 import {
   DEFAULT_GAME_PLATFORM_API_BASE,
   GAME_PLATFORM_PROTOCOL_VERSION,
@@ -104,16 +107,11 @@ export const requirePointsBase = (override?: unknown): string => {
 }
 
 /**
- * 取 Identity AT；provider 抛错按「未登录」降级（不把底层异常泄漏给 UI）。
+ * 取 Identity AT；首次为空时等待在途的静默建号完成后重取一次。
+ * provider 抛错按「未登录」降级（不把底层异常泄漏给 UI）。
  * 未登录不是网络故障：`retryable=false`，组件只提示登录而不展示重试按钮。
  */
-const resolveAccessToken = async (): Promise<string> => {
-  try {
-    return safeText(await getIdentityAccessToken())
-  } catch {
-    return ''
-  }
-}
+const resolveAccessToken = (): Promise<string> => resolveIdentityAccessTokenWithBootstrapWait()
 
 const pointsHeaders = (accessToken: string): Record<string, string> => {
   const headers: Record<string, string> = {
@@ -125,7 +123,8 @@ const pointsHeaders = (accessToken: string): Record<string, string> => {
 }
 
 /**
- * 带凭据 GET（钱包 / 每日任务 / 账本）：未登录直接抛 `LOCAL_AUTH_MISSING`。
+ * 带凭据 GET（钱包 / 每日任务 / 账本）：未登录直接抛 `LOCAL_AUTH_MISSING`；
+ * 服务端返回 401 时触发单飞强制刷新并自动重试一次，仍 401 则抛出错误。
  */
 const authorizedPointsGet = async <T>(path: string, options: PointsRequestOptions = {}): Promise<T> => {
   const base = requirePointsBase(options.apiBase)
@@ -135,23 +134,33 @@ const authorizedPointsGet = async <T>(path: string, options: PointsRequestOption
       retryable: false
     })
   }
-  return requestGamePlatformJson<T>(`${base}${path}`, {
-    headers: pointsHeaders(accessToken),
-    timeoutMs: options.timeoutMs
-  })
+  return executeWithIdentity401Retry(accessToken, (token) =>
+    requestGamePlatformJson<T>(`${base}${path}`, {
+      headers: pointsHeaders(token),
+      timeoutMs: options.timeoutMs
+    })
+  )
 }
 
 /**
  * 公开 GET（总榜）：认证**可选** —— 未登录也能看榜（`me` 为 null），
- * 有凭据则带上以获取本人排名（服务端验签失败会 401，绝不静默降级为匿名，故此处不做重试）。
+ * 有凭据则带上以获取本人排名；带凭据遭遇 401 时走单飞刷新重试一次（绝不静默降级为匿名）。
  */
 const publicPointsGet = async <T>(path: string, options: PointsRequestOptions = {}): Promise<T> => {
   const base = requirePointsBase(options.apiBase)
   const accessToken = await resolveAccessToken()
-  return requestGamePlatformJson<T>(`${base}${path}`, {
-    headers: pointsHeaders(accessToken),
-    timeoutMs: options.timeoutMs
-  })
+  if (!accessToken) {
+    return requestGamePlatformJson<T>(`${base}${path}`, {
+      headers: pointsHeaders(''),
+      timeoutMs: options.timeoutMs
+    })
+  }
+  return executeWithIdentity401Retry(accessToken, (token) =>
+    requestGamePlatformJson<T>(`${base}${path}`, {
+      headers: pointsHeaders(token),
+      timeoutMs: options.timeoutMs
+    })
+  )
 }
 
 // ---------------------------------------------------------------------------
