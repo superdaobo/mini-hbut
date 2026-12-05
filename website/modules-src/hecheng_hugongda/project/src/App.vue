@@ -688,7 +688,7 @@ export default {
 
       this.canvasWidth = LOGICAL_STAGE_WIDTH
       this.canvasHeight = LOGICAL_STAGE_HEIGHT
-      this.stageScale = nextScale
+      this.stageScale = Number.isFinite(nextScale) && nextScale > 0 ? nextScale : 1
       this.stageViewportWidth = Math.ceil(this.canvasWidth * this.stageScale)
       this.stageViewportHeight = Math.ceil(this.canvasHeight * this.stageScale)
       const radius = this.schools[this.nextBallLevel]?.radius || 0

@@ -208,17 +208,35 @@ const readCachedStudentProfile = () => {
   return mergeStudentProfiles(empty, custom, direct, legacy)
 }
 
+let studentProfileInflight = null
+let studentProfileInflightSid = ''
+
 const ensureStudentProfile = async () => {
   const cached = readCachedStudentProfile()
   if (cached.student_id && cached.class_name) return cached
   if (!isTauriRuntime()) return cached
-  try {
-    const payload = await invokeNative('fetch_student_info')
-    const merged = mergeStudentProfiles(cached, payload)
-    return persistStudentProfile(merged)
-  } catch {
-    return cached
+  const sid = safeText(props.studentId)
+  // 同一学号在途资料请求单飞复用：避免 onMounted 预热与打开游戏并发重复调用 fetch_student_info。
+  if (studentProfileInflight && studentProfileInflightSid === sid) {
+    return studentProfileInflight
   }
+  const task = (async () => {
+    try {
+      const payload = await invokeNative('fetch_student_info')
+      const merged = mergeStudentProfiles(readCachedStudentProfile(), payload)
+      return persistStudentProfile(merged)
+    } catch {
+      return readCachedStudentProfile()
+    } finally {
+      if (studentProfileInflight === task) {
+        studentProfileInflight = null
+        studentProfileInflightSid = ''
+      }
+    }
+  })()
+  studentProfileInflight = task
+  studentProfileInflightSid = sid
+  return task
 }
 
 const resolveGameRankApi = () => {
@@ -559,7 +577,8 @@ const handleOpenRemoteModule = async (moduleItem) => {
   // 清理（幂等：有确认会话零动作、无身份键零删除），保证「模块侧拿不到任何学号 →
   // game_rank.js / SDK 判定不可提交、零 fetch」。本地游玩不受影响（不阻断打开）。
   if (!sessionVerified.value) reconcileGameIdentityOnBoot(false)
-  if (moduleId === 'hecheng_hugongda') void ensureStudentProfile()
+  // 与清单/模块准备并行拉取玩家资料；导航前显式等待，避免合成湖工大拿不到班级信息而整局禁用班级榜。
+  const profilePromise = moduleId === 'hecheng_hugongda' ? ensureStudentProfile() : null
 
   if (!safeText(moduleItem?.manifest_url)) {
     setModuleState(moduleId, {
@@ -592,10 +611,13 @@ const handleOpenRemoteModule = async (moduleItem) => {
           : t('more.msg.updatedAndOpened'),
       version: safeText(prepared.version || manifest.version)
     })
+    const profile = profilePromise
+      ? await profilePromise.catch(() => readCachedStudentProfile())
+      : readCachedStudentProfile()
     if (viewActive) {
       emitPreparedModuleNavigate(moduleItem, prepared, manifest, {
         ...sessionMeta,
-        preview_profile: readCachedStudentProfile()
+        preview_profile: profile || readCachedStudentProfile()
       })
     }
   }
@@ -851,6 +873,8 @@ onMounted(async () => {
     catalogModules: cachedCatalog?.catalog?.modules
   }), channel)
   moduleLoading.value = false
+  // 进入总面板时即在后台预热玩家资料（单飞复用），既不阻塞面板首开，也能提前备好班级信息。
+  void ensureStudentProfile()
   void refreshModuleCatalog()
   await launchPanel()
 })
