@@ -15,6 +15,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript } from 'vue/compiler-sfc'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '../../../stores/auth'
+import { IDENTITY_SESSION_READY_EVENT } from '../../../utils/identity_silent_session'
+import { bindGameCenterIdentitySync } from '../../../utils/game_center/identity_sync'
 
 vi.mock('../../../utils/game_center/points', async (importOriginal) => {
   // 纯函数 / 常量保留真实实现（无副作用），只把四个网络函数替换为 mock
@@ -85,7 +89,7 @@ interface SetupState {
 const runSetup = (
   relative: string,
   propsValues: Record<string, unknown>
-): { state: SetupState; props: Record<string, unknown>; mount: () => void } => {
+): { state: SetupState; props: Record<string, unknown>; mount: () => void; unmount: () => void } => {
   const source = readComponent(relative)
   const { descriptor, errors } = parse(source, { filename: relative })
   if (errors.length > 0 || !descriptor.scriptSetup) {
@@ -104,6 +108,7 @@ const runSetup = (
   }
   const body = content.slice(start + startMarker.length, end)
   const onMountedHooks: Array<() => void> = []
+  const onBeforeUnmountHooks: Array<() => void> = []
   const injects: Record<string, unknown> = {
     ref,
     computed,
@@ -112,6 +117,7 @@ const runSetup = (
     nextTick,
     useI18n,
     tf,
+    bindGameCenterIdentitySync,
     fetchPointsWallet,
     fetchPointsDailyTasks,
     fetchPointsLedger,
@@ -133,7 +139,12 @@ const runSetup = (
     GameCenterNotice: { name: 'GameCenterNotice' },
     onMounted: (hook: () => void) => {
       onMountedHooks.push(hook)
-    }
+    },
+    onBeforeUnmount: (hook: () => void) => {
+      onBeforeUnmountHooks.push(hook)
+    },
+    __emit: () => {},
+    defineEmits: () => () => {}
   }
   const factory = new Function(
     ...Object.keys(injects),
@@ -146,6 +157,9 @@ const runSetup = (
     props,
     mount: () => {
       for (const hook of onMountedHooks) hook()
+    },
+    unmount: () => {
+      for (const hook of onBeforeUnmountHooks) hook()
     }
   }
 }
@@ -582,5 +596,171 @@ describe('总排行榜行为（默认请求 / 我 / 分页）', () => {
     const calls = globalRankMock.mock.calls
     const lastCall = calls[calls.length - 1]?.[0] as { cursor?: string }
     expect(lastCall.cursor).toBe('board-cursor-2')
+  })
+})
+
+describe('#1443 游乐场子 Tab 身份就绪补刷 & 切号/登出即时清空', () => {
+  const createMockWindow = () => {
+    const listeners = new Map<string, Set<EventListener>>()
+    return {
+      addEventListener: vi.fn((type: string, cb: EventListener) => {
+        if (!listeners.has(type)) listeners.set(type, new Set())
+        listeners.get(type)!.add(cb)
+      }),
+      removeEventListener: vi.fn((type: string, cb: EventListener) => {
+        listeners.get(type)?.delete(cb)
+      }),
+      dispatchEvent: vi.fn((event: Event) => {
+        for (const cb of listeners.get(event.type) || []) cb(event)
+        return true
+      }),
+      listenerCount: (type: string) => listeners.get(type)?.size ?? 0
+    }
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('GameCenterPointsTab：切号/登出立即同步清空钱包、任务、账本与错误态；匹配学号的就绪事件自动补刷', async () => {
+    const mockWindow = createMockWindow()
+    vi.stubGlobal('window', mockWindow)
+    setActivePinia(createPinia())
+    const authStore = useAuthStore()
+    authStore.establishSession({ studentId: '2024001001' })
+    authStore.onlineSessionState = 'online'
+
+    const { state, mount, unmount } = runSetup('GameCenterPointsTab.vue', {
+      apiBase: '',
+      walletEnabled: true,
+      dailyTasksEnabled: true,
+      ledgerPageSize: 20
+    })
+    mount()
+    await nextTick()
+    await nextTick()
+    expect(readValue(state, 'wallet')).toMatchObject({ coinBalance: 88 })
+    expect(readValue(state, 'tasks')).toMatchObject({ date: '2026-09-30' })
+    expect(readValue(state, 'ledgerItems')).toHaveLength(1)
+
+    // 切号 A → B：同步清空旧账号全部数据（零跨账号残留）
+    authStore.establishSession({ studentId: '2024002002' })
+    expect(readValue(state, 'wallet')).toBeNull()
+    expect(readValue(state, 'tasks')).toBeNull()
+    expect(readValue(state, 'ledgerItems')).toEqual([])
+    expect(readValue(state, 'walletError')).toBeNull()
+
+    // 迟到的旧账号 A 就绪事件 → 忽略不刷新
+    walletMock.mockClear()
+    tasksMock.mockClear()
+    ledgerMock.mockClear()
+    mockWindow.dispatchEvent(
+      new CustomEvent(IDENTITY_SESSION_READY_EVENT, { detail: { studentId: '2024001001' } })
+    )
+    expect(walletMock).not.toHaveBeenCalled()
+
+    // 新账号 B 就绪事件 → 自动补刷钱包、任务、账本
+    walletMock.mockResolvedValueOnce({ ...walletData, level: 9, coinBalance: 999 })
+    mockWindow.dispatchEvent(
+      new CustomEvent(IDENTITY_SESSION_READY_EVENT, { detail: { studentId: '2024002002' } })
+    )
+    await nextTick()
+    await nextTick()
+    expect(walletMock).toHaveBeenCalledTimes(1)
+    expect(tasksMock).toHaveBeenCalledTimes(1)
+    expect(ledgerMock).toHaveBeenCalledTimes(1)
+    expect(readValue(state, 'wallet')).toMatchObject({ level: 9, coinBalance: 999 })
+
+    // 登出事件 → 立即同步清空
+    mockWindow.dispatchEvent(new CustomEvent('hbu-session-logout', { detail: { manual: true } }))
+    expect(readValue(state, 'wallet')).toBeNull()
+    expect(readValue(state, 'tasks')).toBeNull()
+    expect(readValue(state, 'ledgerItems')).toEqual([])
+
+    unmount()
+    expect(mockWindow.listenerCount(IDENTITY_SESSION_READY_EVENT)).toBe(0)
+    expect(mockWindow.listenerCount('hbu-session-logout')).toBe(0)
+  })
+
+  it('GameCenterPointsTab：在途旧账号异步响应若在切号后才返回，必须被代际守卫丢弃绝不回写', async () => {
+    const mockWindow = createMockWindow()
+    vi.stubGlobal('window', mockWindow)
+    setActivePinia(createPinia())
+    const authStore = useAuthStore()
+    authStore.establishSession({ studentId: '2024001001' })
+    authStore.onlineSessionState = 'online'
+
+    let resolveStaleWallet!: (value: typeof walletData) => void
+    walletMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStaleWallet = resolve
+        })
+    )
+
+    const { state, mount, unmount } = runSetup('GameCenterPointsTab.vue', {
+      apiBase: '',
+      walletEnabled: true,
+      dailyTasksEnabled: false,
+      ledgerPageSize: 20
+    })
+    mount()
+    // 请求在途期间立刻切号 A → B
+    authStore.establishSession({ studentId: '2024002002' })
+    // 旧账号响应迟到落地
+    resolveStaleWallet({ ...walletData, coinBalance: 777 })
+    await nextTick()
+    await nextTick()
+
+    expect(readValue(state, 'wallet')).toBeNull()
+    unmount()
+  })
+
+  it('GameCenterGlobalRankTab & GameCenterHomeTab：登出立即清空，身份就绪后自动补刷', async () => {
+    const mockWindow = createMockWindow()
+    vi.stubGlobal('window', mockWindow)
+    setActivePinia(createPinia())
+    const authStore = useAuthStore()
+    authStore.establishSession({ studentId: '2024001001' })
+    authStore.onlineSessionState = 'online'
+
+    const rank = runSetup('GameCenterGlobalRankTab.vue', {
+      apiBase: '',
+      leaderboardsEnabled: true,
+      pageSize: 50
+    })
+    const home = runSetup('GameCenterHomeTab.vue', {
+      profile: { name: '张三', className: '软件2401', schoolName: '湖北工业大学' },
+      economyEnabled: true,
+      dailyTasksEnabled: true,
+      apiBase: '',
+      recentGames: [],
+      recommendedGames: []
+    })
+    rank.mount()
+    home.mount()
+    await nextTick()
+    await nextTick()
+    expect(readValue(rank.state, 'board')).not.toBeNull()
+    expect(readValue(home.state, 'tasks')).not.toBeNull()
+
+    // 登出：同步清空总榜与首页今日任务
+    mockWindow.dispatchEvent(new CustomEvent('hbu-session-logout', { detail: { manual: true } }))
+    expect(readValue(rank.state, 'board')).toBeNull()
+    expect(readValue(home.state, 'tasks')).toBeNull()
+
+    // 身份重新就绪：自动补刷
+    globalRankMock.mockClear()
+    tasksMock.mockClear()
+    mockWindow.dispatchEvent(
+      new CustomEvent(IDENTITY_SESSION_READY_EVENT, { detail: { studentId: '2024001001' } })
+    )
+    await nextTick()
+    await nextTick()
+    expect(globalRankMock).toHaveBeenCalledTimes(1)
+    expect(tasksMock).toHaveBeenCalledTimes(1)
+
+    rank.unmount()
+    home.unmount()
   })
 })

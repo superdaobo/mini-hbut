@@ -3,6 +3,7 @@ import { pushDebugLog } from './debug_logger'
 import { blobToDataUrl, captureElementToBlob } from './capture_service'
 import { getBootMetricsSnapshot } from './boot_metrics'
 import { applyNightModePreference } from './night_mode'
+import { MODULE_CDN_OVERRIDE_STORAGE_KEY, normalizeModuleCdnBase } from './more_modules/cdn_guard'
 
 const SCREENSHOT_EVENT_NAME = 'hbu-debug-screenshot-request'
 const OPEN_MODULE_EVENT_NAME = 'hbu-debug-open-module-request'
@@ -10,15 +11,64 @@ const NAVIGATE_EVENT_NAME = 'hbu-debug-navigate-request'
 const RESET_MORE_MODULES_EVENT_NAME = 'hbu-debug-reset-more-modules-request'
 const STATE_EVENT_NAME = 'hbu-debug-state-request'
 const MODULE_HOST_SESSION_KEY = 'hbu_more_module_host_session'
-const MODULE_CDN_OVERRIDE_STORAGE_KEY = 'hbu_debug_module_cdn_base'
-const MORE_MODULE_STORAGE_KEYS = [
+export const MORE_MODULE_STORAGE_KEYS = [
   MODULE_HOST_SESSION_KEY,
+  MODULE_CDN_OVERRIDE_STORAGE_KEY,
   'hbu_more_module_state_v1',
   'hbu_more_module_catalog_cache_v1',
   'hbu_more_module_manifest_cache_v1',
   'hbu_more_module_remote_source_rotation_v1',
   'hbu_module_channel'
-]
+] as const
+
+type StorageRemover = {
+  setItem?: (key: string, value: string) => void
+  removeItem?: (key: string) => void
+}
+
+/**
+ * 清理更多模块调试/缓存存储（含残留的 `hbu_debug_module_cdn_base`）。
+ * 仅在 DEV 构建且传入合法 http(s) URL 时才重新写入新的 CDN 覆盖项。
+ */
+export const resetMoreModuleStorageState = (
+  cdnBaseOverrideInput?: unknown,
+  options: {
+    local?: StorageRemover | null
+    session?: StorageRemover | null
+    isDev?: boolean
+  } = {}
+): { clearedKeys: readonly string[]; appliedCdnBaseOverride: string } => {
+  const local = 'local' in options ? options.local : globalThis?.localStorage
+  const session = 'session' in options ? options.session : globalThis?.sessionStorage
+  const isDev = typeof options.isDev === 'boolean' ? options.isDev : Boolean(import.meta.env?.DEV)
+
+  for (const key of MORE_MODULE_STORAGE_KEYS) {
+    try {
+      local?.removeItem?.(key)
+    } catch {
+      // ignore per-key local storage failure
+    }
+    try {
+      session?.removeItem?.(key)
+    } catch {
+      // ignore per-key session storage failure
+    }
+  }
+
+  const normalizedOverride = isDev ? normalizeModuleCdnBase(cdnBaseOverrideInput) : ''
+  if (normalizedOverride) {
+    try {
+      local?.setItem?.(MODULE_CDN_OVERRIDE_STORAGE_KEY, normalizedOverride)
+    } catch {
+      // ignore storage write failure
+    }
+  }
+
+  return {
+    clearedKeys: MORE_MODULE_STORAGE_KEYS,
+    appliedCdnBaseOverride: normalizedOverride
+  }
+}
 
 /**
  * CSS 属性值选择器转义。
@@ -498,25 +548,9 @@ export const initDebugBridgeClient = async () => {
         await sleep(260)
       }
 
-      for (const key of MORE_MODULE_STORAGE_KEYS) {
-        try {
-          localStorage.removeItem(key)
-        } catch {
-          // ignore per-key local storage failure
-        }
-        try {
-          sessionStorage.removeItem(key)
-        } catch {
-          // ignore per-key session storage failure
-        }
-      }
-
-      const cdnBaseOverride = String(payload.cdnBaseOverride || payload.cdn_base_override || '').trim()
-      if (cdnBaseOverride) {
-        localStorage.setItem(MODULE_CDN_OVERRIDE_STORAGE_KEY, cdnBaseOverride)
-      } else {
-        localStorage.removeItem(MODULE_CDN_OVERRIDE_STORAGE_KEY)
-      }
+      const { clearedKeys, appliedCdnBaseOverride } = resetMoreModuleStorageState(
+        payload.cdnBaseOverride || payload.cdn_base_override
+      )
 
       await waitForNextPaint()
       await completeResetMoreModules({
@@ -524,8 +558,8 @@ export const initDebugBridgeClient = async () => {
         success: true
       })
       pushDebugLog('DebugBridge', '模块缓存状态已清空', 'info', {
-        clearedKeys: MORE_MODULE_STORAGE_KEYS,
-        cdnBaseOverride
+        clearedKeys,
+        cdnBaseOverride: appliedCdnBaseOverride
       })
     } catch (error) {
       await completeResetMoreModules({

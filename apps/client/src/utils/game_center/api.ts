@@ -17,7 +17,10 @@
  */
 
 import { getCloudSyncRuntimeConfig } from '../cloud_sync.js'
-import { getIdentityAccessToken } from '../identity_access_token'
+import {
+  executeWithIdentity401Retry,
+  resolveIdentityAccessTokenWithBootstrapWait
+} from './auth_retry'
 import { REMOTE_CONFIG_SNAPSHOT_KEY } from '../cloud_sync_storage'
 import { markGroupFailed, markGroupSucceeded, orderCandidatesById } from '../backend_failover'
 import { normalizeBackendFailover, type BackendFailoverConfig } from '../backend_endpoints'
@@ -609,7 +612,7 @@ export const fetchGameLaunchTicket = async (options: {
   idempotencyKey?: string
   timeoutMs?: number
 }): Promise<LaunchTicketResult> => {
-  const accessToken = await getIdentityAccessToken()
+  const accessToken = await resolveIdentityAccessTokenWithBootstrapWait()
   if (!accessToken) {
     return {
       ticket: '',
@@ -621,22 +624,24 @@ export const fetchGameLaunchTicket = async (options: {
   }
   const idempotencyKey = safeText(options.idempotencyKey) || createIdempotencyKey()
   try {
-    // 幂等键在候选间复用：跨组重试不会重复签发（服务端按 Idempotency-Key 去重）
-    const payload = await withGameCandidateFailover(
-      (candidate) =>
-        requestGamePlatformJson<Record<string, unknown>>(`${candidate.apiBase}/tickets`, {
-          method: 'POST',
-          headers: gamePlatformHeaders({
-            Authorization: `Bearer ${accessToken}`,
-            'Idempotency-Key': idempotencyKey
+    // 幂等键在候选与 401 刷新重试间复用：不会重复签发（服务端按 Idempotency-Key 去重）
+    const payload = await executeWithIdentity401Retry(accessToken, (token) =>
+      withGameCandidateFailover(
+        (candidate) =>
+          requestGamePlatformJson<Record<string, unknown>>(`${candidate.apiBase}/tickets`, {
+            method: 'POST',
+            headers: gamePlatformHeaders({
+              Authorization: `Bearer ${token}`,
+              'Idempotency-Key': idempotencyKey
+            }),
+            body: {
+              protocol_version: GAME_PLATFORM_PROTOCOL_VERSION,
+              game_id: safeText(options.gameId)
+            },
+            timeoutMs: options.timeoutMs
           }),
-          body: {
-            protocol_version: GAME_PLATFORM_PROTOCOL_VERSION,
-            game_id: safeText(options.gameId)
-          },
-          timeoutMs: options.timeoutMs
-        }),
-      options.apiBase
+        options.apiBase
+      )
     )
     return {
       ticket: safeText(payload.ticket),
@@ -676,19 +681,21 @@ const authorizedGet = async <T = Record<string, unknown>>(
   apiBase?: string,
   timeoutMs = GAME_PLATFORM_REQUEST_TIMEOUT_MS
 ): Promise<T> => {
-  const accessToken = await getIdentityAccessToken()
+  const accessToken = await resolveIdentityAccessTokenWithBootstrapWait()
   if (!accessToken) {
     throw new GamePlatformError(LOCAL_ERROR_CODES.authMissing, '当前未登录，无法读取游戏数据', {
       retryable: false
     })
   }
-  return withGameCandidateFailover(
-    (candidate) =>
-      requestGamePlatformJson<T>(`${candidate.apiBase}${path}`, {
-        headers: gamePlatformHeaders({ Authorization: `Bearer ${accessToken}` }),
-        timeoutMs
-      }),
-    apiBase
+  return executeWithIdentity401Retry(accessToken, (token) =>
+    withGameCandidateFailover(
+      (candidate) =>
+        requestGamePlatformJson<T>(`${candidate.apiBase}${path}`, {
+          headers: gamePlatformHeaders({ Authorization: `Bearer ${token}` }),
+          timeoutMs
+        }),
+      apiBase
+    )
   )
 }
 
