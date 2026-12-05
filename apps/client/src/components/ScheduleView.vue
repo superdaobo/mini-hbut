@@ -289,6 +289,7 @@ const {
   errorMsg,
   offline,
   offlineHint,
+  sessionExpired,
   syncTime,
   initialFetchDone,
   semesterOptions,
@@ -748,6 +749,7 @@ onMounted(async () => {
 })
 
 let scheduleWasDeactivated = false
+let deactivatedWhileNotOnline = false
 
 onActivated(() => {
   // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器
@@ -756,19 +758,26 @@ onActivated(() => {
   sync.ensureCloudSyncCooldownTimer()
 
   // #1445：离开课表期间若同一账号在后台恢复在线，缓存中的课表因已解绑全局监听而错过 hbu-session-online；
-  // 重新激活时检查当前会话状态，若课表仍处于离线态而会话已恢复在线，则补一次静默刷新。
-  if (
-    scheduleWasDeactivated &&
-    offline.value &&
-    (authStore.onlineSessionState === 'online' || authStore.sessionVerified)
-  ) {
+  // 重新激活时检查当前会话状态：无论是有缓存离线态、无缓存会话过期态（need_login），
+  // 还是离开前未在线且当前处于无数据报错态，只要会话已恢复在线就补一次静默刷新。
+  const isSessionOnline =
+    authStore.onlineSessionState === 'online' || authStore.sessionVerified
+  const needsSessionRecovery =
+    offline.value ||
+    sessionExpired.value ||
+    (deactivatedWhileNotOnline && !!errorMsg.value && data.scheduleData.value.length === 0)
+  if (scheduleWasDeactivated && !loading.value && needsSessionRecovery && isSessionOnline) {
     data.handleSessionOnline()
   }
   scheduleWasDeactivated = false
+  deactivatedWhileNotOnline = false
 })
 
 onDeactivated(() => {
   scheduleWasDeactivated = true
+  deactivatedWhileNotOnline = !(
+    authStore.onlineSessionState === 'online' || authStore.sessionVerified
+  )
   // #1445：停用课表时落盘快照并解绑全部全局监听/计时器，杜绝后台串扰
   data.persistScheduleRenderSnapshot('component-deactivated')
   detachScheduleGlobalListeners()

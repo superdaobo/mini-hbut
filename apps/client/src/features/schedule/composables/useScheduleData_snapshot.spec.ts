@@ -1,4 +1,5 @@
 import { effectScope, nextTick } from 'vue'
+import axios from 'axios'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { getCacheKey } from '../../../utils/api.js'
 import {
@@ -171,5 +172,51 @@ describe('课表周次快照', () => {
     storage.setItem.mockImplementationOnce(() => { throw new Error('quota') })
     expect(writeScheduleRenderSnapshot(sid, payload(3))).toBeNull()
     expect(read()?.selected_week).toBe(8)
+  })
+
+  it('无缓存课表遇到 need_login 时标记 sessionExpired，且 handleSessionOnline 恢复后清除过期态 (#1445)', async () => {
+    const postSpy = vi.spyOn(axios, 'post')
+    onTestFinished(() => postSpy.mockRestore())
+
+    postSpy.mockResolvedValueOnce({
+      data: {
+        success: false,
+        need_login: true,
+        error: '会话已过期，请重新登录'
+      }
+    } as any)
+
+    const schedule = openSchedule()
+    const firstOk = await schedule.data.fetchSchedule(semester)
+    expect(firstOk).toBe(false)
+    expect(schedule.data.offline.value).toBe(false)
+    expect(schedule.data.sessionExpired.value).toBe(true)
+    expect(schedule.data.errorMsg.value).toBe('会话已过期，请重新登录')
+
+    // 模拟会话恢复在线后触发 handleSessionOnline（依次请求 query 与 custom/list）
+    const recoveredCourses = payload(2, semester, '高等数学').remote_schedule_data.slice(0, 2)
+    postSpy.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: recoveredCourses,
+        meta: { semester, total_weeks: 20, current_week: 2 }
+      }
+    } as any)
+    postSpy.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: []
+      }
+    } as any)
+
+    schedule.data.handleSessionOnline()
+    await vi.waitFor(() => {
+      expect(schedule.data.loading.value).toBe(false)
+      expect(schedule.data.scheduleData.value.length).toBeGreaterThan(0)
+    })
+
+    expect(schedule.data.sessionExpired.value).toBe(false)
+    expect(schedule.data.offline.value).toBe(false)
+    expect(schedule.data.errorMsg.value).toBe('')
   })
 })
