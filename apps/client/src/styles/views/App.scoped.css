@@ -56,10 +56,6 @@
   -webkit-user-select: text;
 }
 
-.coming-soon-content button:hover {
-  transform: scale(1.05);
-}
-
 .view-transition-root {
   width: 100%;
   min-height: 100%;
@@ -335,7 +331,8 @@
     calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px)
   );
   border-radius: 20px;
-  backdrop-filter: blur(20px);
+  backdrop-filter: blur(var(--ui-backdrop-blur-strong, 16px));
+  -webkit-backdrop-filter: blur(var(--ui-backdrop-blur-strong, 16px));
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.78));
   border: 1px solid rgba(148, 163, 184, 0.3);
   box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);

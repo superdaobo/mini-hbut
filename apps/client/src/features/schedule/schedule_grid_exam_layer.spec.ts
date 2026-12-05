@@ -16,7 +16,7 @@ const grid = readVueContractSource('src/features/schedule/components/ScheduleGri
 const card = readVueContractSource('src/features/schedule/components/ScheduleExamCard.vue')
 const detail = readVueContractSource('src/features/schedule/components/ScheduleExamDetail.vue')
 const scheduleView = readVueContractSource('src/components/ScheduleView.vue')
-const app = readVueContractSource('src/App.vue')
+const app = readVueContractSource('src/app/viewHostResolver.ts')
 
 describe('schedule grid exam overlay contract', () => {
   it('考试条目复用统一点位适配器，不在 Grid 里自建时间解析', () => {
@@ -74,6 +74,6 @@ describe('schedule grid exam overlay contract', () => {
     expect(scheduleView).toContain('@open-exam-detail="handleOpenExamDetail"')
     expect(scheduleView).toContain('<ScheduleExamDetail')
     expect(scheduleView).toContain("emit('open-exams')")
-    expect(app).toContain('@open-exams="handleNavigate(\'exams\')"')
+    expect(app).toContain("'open-exams': () => handlers.handleNavigate('exams')")
   })
 })

@@ -7,7 +7,8 @@
  *  - utils：颜色分配 / 布局合并 / 日历事件 / 导入导出 / 学期派生 / 弹窗存储 等纯函数
  * 本文件仅保留：props/emits 契约、composable 组合、事件接线、Widget 深链接与生命周期编排。
  */
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+defineOptions({ name: 'ScheduleView' })
 import {
   clearScheduleLock,
   consumeScheduleSwitchPending,
@@ -728,6 +729,17 @@ onMounted(async () => {
   void termStart.ensureTimeDrivenSemester('startup')
   // #742：学期徽章/提示弹窗 UI 已移除，原 popup 状态机会让 anyOverlayOpen 永久为真
   // 从而禁用滑动与键盘切换周次；清理后不再弹任何学期提示。
+})
+
+onActivated(() => {
+  // #1445：KeepAlive 切回课表时恢复键盘周切换监听
+  window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
+  window.addEventListener('keydown', semesterApi.handleWeekKeydown)
+})
+
+onDeactivated(() => {
+  // #1445：离开课表时解绑全局 keydown，避免其他页面按键误切课表周次
+  window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
 })
 
 onBeforeUnmount(() => {

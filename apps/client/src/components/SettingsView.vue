@@ -437,6 +437,12 @@ const densityOptions = [
   { key: 'compact', labelKey: 'settings.personalize.density.compact.label', descKey: 'settings.personalize.density.compact.desc' }
 ]
 
+const visualEffectsOptions = [
+  { key: 'auto', labelKey: 'settings.personalize.effects.auto.label', descKey: 'settings.personalize.effects.auto.desc' },
+  { key: 'standard', labelKey: 'settings.personalize.effects.standard.label', descKey: 'settings.personalize.effects.standard.desc' },
+  { key: 'reduced', labelKey: 'settings.personalize.effects.reduced.label', descKey: 'settings.personalize.effects.reduced.desc' }
+]
+
 const startupPageOptions = [
   { key: 'home', labelKey: 'settings.startup.page.home' },
   { key: 'schedule', labelKey: 'settings.startup.page.schedule' }
@@ -737,6 +743,17 @@ const setProfileOption = (field, value, label) => {
     return
   }
   uiSettings.profile[field] = value
+  flushUiSettings()
+  showToast(tr('settings.toast.optionSwitched', { label }), 'success')
+}
+
+const setVisualEffectsMode = (mode, label) => {
+  if (uiSettings.visualEffects === mode) {
+    flushUiSettings()
+    showToast(tr('settings.toast.optionActive', { label }), 'info')
+    return
+  }
+  uiSettings.visualEffects = mode
   flushUiSettings()
   showToast(tr('settings.toast.optionSwitched', { label }), 'success')
 }

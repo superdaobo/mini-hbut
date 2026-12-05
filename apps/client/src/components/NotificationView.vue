@@ -1,5 +1,6 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+defineOptions({ name: 'NotificationView' })
 import axios from 'axios'
 import { enableBackgroundPowerLock, disableBackgroundPowerLock } from '../utils/power_guard'
 import { invokeNative as invoke, isTauriRuntime } from '../platform/native'
@@ -878,6 +879,20 @@ onMounted(async () => {
     backgroundLockSource.value = result.source.join(' + ')
     keepAliveReason.value = result.enabled ? '' : tLocale('notify.msg.keepAliveInactive')
   }
+})
+
+onActivated(() => {
+  // #1445：KeepAlive 切回通知 Tab 时轻量同步本地设置与最近通知快照
+  notificationViewActive = true
+  updateSettingsFromStorage()
+  selectedPath.value = readLocalDormSelection()
+  snapshot.value = getLastNotifySnapshot(props.studentId) || null
+})
+
+onDeactivated(() => {
+  clearNotificationLayoutLongPress()
+  stopNotificationLayoutDrag()
+  stopNotificationCollisionFxLoop()
 })
 
 onBeforeUnmount(() => {

@@ -67,6 +67,13 @@ export const messages: Record<string, string> = {
   'settings.personalize.density.balanced.desc': '效率与观感平衡（推荐）',
   'settings.personalize.density.compact.label': '紧凑',
   'settings.personalize.density.compact.desc': '压缩间距，单屏显示更多内容',
+  'settings.personalize.effects.label': '渲染特效与省电降级',
+  'settings.personalize.effects.auto.label': '自动适配',
+  'settings.personalize.effects.auto.desc': '按设备性能自动关闭实时模糊',
+  'settings.personalize.effects.standard.label': '标准特效',
+  'settings.personalize.effects.standard.desc': '保留导航与弹窗毛玻璃效果',
+  'settings.personalize.effects.reduced.label': '省电流畅',
+  'settings.personalize.effects.reduced.desc': '关闭实时模糊，老旧机型更流畅',
   // —— #787 设置中心：风格套装 ——
   'settings.profile.title': '风格套装',
   'settings.profile.mobile_focus.label': '移动高效',

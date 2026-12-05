@@ -89,8 +89,8 @@ describe('campus network navigation contract', () => {
     expect(meSource).toContain('showCampusNetwork')
     expect(meSource).toContain('v-if="showCampusNetwork"')
     expect(meSource).toContain('@click="handleOpenCampusNetwork"')
-    const appSource = readFileSync(resolve(process.cwd(), 'src/App.vue'), 'utf8')
-    expect(appSource).toContain("currentView === 'campus_network' && isLoggedIn")
+    const resolverSource = readFileSync(resolve(process.cwd(), 'src/app/viewHostResolver.ts'), 'utf8')
+    expect(resolverSource).toMatch(/case 'campus_network':[\s\S]{0,120}if \(!isLoggedIn\) return null/)
   })
 
   it('adds Me page entry for campus network', () => {

@@ -36,7 +36,7 @@ describe('grade view header contract', () => {
     expect(appSource).toContain('const applyStaleGradesSnapshot = (sid: string) =>')
     expect(appSource).toContain('GRADE_CACHE_REFRESH_RETRY_MS')
     expect(appSource).toContain('scheduleGradeRealtimeRetry')
-    expect(appSource).toContain('@refresh="handleRefreshGrades"')
+    expect(appSource).toContain('refresh: handlers.handleRefreshGrades')
     expect(appSource).toContain('const handleRefreshGrades = async () =>')
     expect(appSource).toContain('fetchGradesFromAPI(state.studentId.value, {')
     expect(appSource).toContain('teacherCurrentOnly: true')

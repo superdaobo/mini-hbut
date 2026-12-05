@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
+defineOptions({ name: 'Dashboard' })
 import axios from 'axios'
 import { fetchWithCache, getCachedData, setCachedData, DEFAULT_SWR_OPTIONS } from '../utils/api'
 import { showToast } from '../utils/toast'
@@ -1323,6 +1324,23 @@ onMounted(() => {
   window.addEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
   window.addEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
   document.addEventListener('visibilitychange', handleVisibilityRefresh)
+})
+
+onActivated(() => {
+  // #1445：KeepAlive 切回首页时恢复时钟定时器，并轻量同步时间与快捷入口
+  syncNowTick()
+  loadQuickEntries()
+  if (!clockTimer) {
+    clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
+  }
+})
+
+onDeactivated(() => {
+  // #1445：切离首页时暂停后台定时器与拖拽态，降低非活跃 Tab CPU/动画开销
+  clearHomeLayoutLongPress()
+  stopHomeLayoutDrag()
+  stopHomeCollisionFxLoop()
+  if (clockTimer) { window.clearInterval(clockTimer); clockTimer = null }
 })
 
 onBeforeUnmount(() => {

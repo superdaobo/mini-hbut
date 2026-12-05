@@ -112,3 +112,75 @@ export const isDesktopLike = () => !isIOSLike() && !isAndroidLike()
  * 是否移动类设备（iOS 或 Android）。
  */
 export const isMobileLike = () => isIOSLike() || isAndroidLike()
+
+export interface DeviceCapabilityProbe {
+  prefersReducedMotion?: boolean
+  deviceMemory?: number
+  hardwareConcurrency?: number
+  userAgent?: string
+  mobile?: boolean
+}
+
+/**
+ * #1445：检测当前 WebView 是否属于低配/低特效倾向环境，供 `visualEffects: 'auto'` 降级。
+ *
+ * 命中以下任一信号即判定为需要降级：
+ * 1. 系统级「减弱动态效果」（prefers-reduced-motion: reduce）；
+ * 2. 浏览器上报设备内存 <= 4GB（Android WebView / Chromium 支持 navigator.deviceMemory）；
+ * 3. 移动端且逻辑核心数 <= 4；
+ * 4. 旧版 Android System WebView（Chrome 内核版本 < 110）。
+ */
+export const isLowCapabilityWebView = (probe?: DeviceCapabilityProbe): boolean => {
+  const prefersReducedMotion =
+    typeof probe?.prefersReducedMotion === 'boolean'
+      ? probe.prefersReducedMotion
+      : typeof globalThis.window?.matchMedia === 'function'
+        ? Boolean(globalThis.window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        : false
+  if (prefersReducedMotion) return true
+
+  const nav = globalThis.navigator as (Navigator & { deviceMemory?: number }) | undefined
+  const deviceMemory =
+    typeof probe?.deviceMemory === 'number'
+      ? probe.deviceMemory
+      : typeof nav?.deviceMemory === 'number'
+        ? nav.deviceMemory
+        : undefined
+  if (typeof deviceMemory === 'number' && Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4) {
+    return true
+  }
+
+  const ua = typeof probe?.userAgent === 'string' ? probe.userAgent : String(nav?.userAgent || '')
+  const mobile =
+    typeof probe?.mobile === 'boolean'
+      ? probe.mobile
+      : /Android|iPad|iPhone|iPod/i.test(ua) || isMobileLike()
+
+  const hardwareConcurrency =
+    typeof probe?.hardwareConcurrency === 'number'
+      ? probe.hardwareConcurrency
+      : typeof nav?.hardwareConcurrency === 'number'
+        ? nav.hardwareConcurrency
+        : undefined
+  if (
+    mobile &&
+    typeof hardwareConcurrency === 'number' &&
+    Number.isFinite(hardwareConcurrency) &&
+    hardwareConcurrency > 0 &&
+    hardwareConcurrency <= 4
+  ) {
+    return true
+  }
+
+  if (/Android/i.test(ua)) {
+    const chromeMatch = ua.match(/Chrome\/(\d+)/i)
+    if (chromeMatch) {
+      const major = Number.parseInt(chromeMatch[1], 10)
+      if (Number.isFinite(major) && major > 0 && major < 110) {
+        return true
+      }
+    }
+  }
+
+  return false
+}

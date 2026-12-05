@@ -1066,10 +1066,9 @@ onMounted(() => {
   margin: 0;
 }
 
-/* Glass List Card */
+/* #1445：95% 不透明滚动列表卡无需实时 backdrop-filter（减少老旧移动端 WebView GPU 回读开销） */
 .glass-list-card {
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.96);
   border-radius: 1.5rem;
   padding: 0.5rem;
   display: flex;

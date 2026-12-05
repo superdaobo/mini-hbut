@@ -66,6 +66,13 @@ export const messages: Record<string, string> = {
   'settings.personalize.density.balanced.desc': 'Balance of efficiency and looks (recommended)',
   'settings.personalize.density.compact.label': 'Compact',
   'settings.personalize.density.compact.desc': 'Tighter spacing, more per screen',
+  'settings.personalize.effects.label': 'Visual Effects & Power Saving',
+  'settings.personalize.effects.auto.label': 'Auto',
+  'settings.personalize.effects.auto.desc': 'Automatically disable live blur on low-spec devices',
+  'settings.personalize.effects.standard.label': 'Standard',
+  'settings.personalize.effects.standard.desc': 'Keep frosted glass blur on overlays and navigation',
+  'settings.personalize.effects.reduced.label': 'Reduced',
+  'settings.personalize.effects.reduced.desc': 'Disable live blur for smoother scrolling on older phones',
   // —— #787 Settings: style profiles ——
   'settings.profile.title': 'Style Profiles',
   'settings.profile.mobile_focus.label': 'Mobile Focus',
