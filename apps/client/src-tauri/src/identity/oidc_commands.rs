@@ -21,7 +21,7 @@ use crate::app_state::AppState;
 
 use super::models::{OidcAccessTokenInput, OidcAwaitCallbackInput, OidcCompleteInput};
 use super::oidc_core::{
-    build_authorize_url, generate_nonce, generate_pkce, generate_state,
+    build_authorize_url, generate_nonce, generate_pkce, generate_state, is_oidc_disabled,
     loopback_redirect_template_from_env, parse_callback, template_port, with_port, IdTokenClaims,
     IdTokenVerifier, OidcConfig, OidcError, PendingAuth, PendingStore, RingIdTokenVerifier,
     KIND_OIDC_CALLBACK_INVALID, KIND_OIDC_DISABLED, KIND_OIDC_ID_TOKEN_INVALID,
@@ -30,6 +30,10 @@ use super::oidc_core::{
 };
 use super::oidc_loopback::LoopbackServer;
 use super::oidc_session::{OidcSession, OidcSessionStore};
+use super::silent_session::{
+    load_session_checked, refresh_session_via_student_auth_command,
+    resolve_authoritative_student_id, SessionLookup, SilentCommandRefreshError,
+};
 use super::v2_flow::KIND_SECURE_STORAGE_UNAVAILABLE;
 use super::v2_signature::now_unix;
 
@@ -82,31 +86,17 @@ fn oidc_message(kind: &str) -> &'static str {
     }
 }
 
-/// P2-4 OIDC 命令统一返回（与既有 `FlowPayload` 同构：`ok/kind/message` + 流程字段）。
-///
-/// 说明：既有 `FlowPayload` 没有 `authorize_url`/`state` 字段，而规格 §3 冻结
-/// `identity_oidc_begin` 的返回必须含二者（且绝不含 verifier/nonce）；`models.rs`
-/// 按规格只允许追加 `OidcCompleteInput`，故本结构在本模块内定义
-/// （前端 `OidcResult` 按 snake_case → camelCase 映射）。
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct OidcFlowPayload {
     pub ok: bool,
     pub kind: String,
     pub message: String,
-    /// P2-5（#1209）：access_token——**唯一**允许交给前端的 AT 出口。
-    /// 只有 `identity_oidc_access_token` 成功时填充；begin/complete/refresh/status
-    /// 等其余命令恒为空串（前端拿到后只进 `identity_access_token.ts` 的内存缓存，
-    /// 不得落任何持久化）。
+    /// 唯一允许交给前端的 AT 出口（仅 `identity_oidc_access_token` 成功时填充）。
     pub access_token: String,
-    /// begin 成功：授权 URL（前端只允许 http/https）；其余场景为空
     pub authorize_url: String,
-    /// begin 成功：一次性 state（32 hex，前端随回调带回）；其余场景为空
     pub state: String,
-    /// 登录成功 / 会话有效：学号掩码（前 4 位 + `***`）；其余场景为空
     pub student_id_masked: String,
-    /// 过期时间（unix 秒）；0 = 无意义
     pub expires_at: i64,
-    /// `begin_loopback` 成功：实际监听的端口（0 = 不适用/未使用回退）
     pub loopback_port: u16,
 }
 
@@ -116,27 +106,29 @@ impl OidcFlowPayload {
             ok: true,
             kind: kind.to_string(),
             message: oidc_message(kind).to_string(),
-            access_token: String::new(),
-            authorize_url: String::new(),
-            state: String::new(),
-            student_id_masked: String::new(),
-            expires_at: 0,
-            loopback_port: 0,
+            ..Self::default()
         }
     }
 
-    /// 失败结果（`ok=false` + 稳定 kind + 固定文案；**不**透传服务端细节）。
     fn err(kind: &str) -> Self {
         Self {
             ok: false,
             kind: kind.to_string(),
             message: oidc_message(kind).to_string(),
-            access_token: String::new(),
-            authorize_url: String::new(),
-            state: String::new(),
-            student_id_masked: String::new(),
-            expires_at: 0,
-            loopback_port: 0,
+            ..Self::default()
+        }
+    }
+
+    fn session_ok(kind: &'static str, session: &OidcSession, include_token: bool) -> Self {
+        Self {
+            student_id_masked: session.student_id_masked(),
+            expires_at: session.exp,
+            access_token: if include_token {
+                session.access_token.clone()
+            } else {
+                String::new()
+            },
+            ..Self::ok_with(kind)
         }
     }
 }
@@ -266,7 +258,10 @@ impl JwksCache {
         now: i64,
     ) -> Result<Value, OidcError> {
         {
-            let guard = self.inner.lock().unwrap();
+            let guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some((url, fetched_at, value)) = guard.as_ref() {
                 if url == jwks_url && now - fetched_at < Self::TTL_SECONDS {
                     return Ok(value.clone());
@@ -277,11 +272,14 @@ impl JwksCache {
             .jwks_request(jwks_url)
             .await
             .map_err(|_| OidcError::Network)?;
-        if !(200..300).contains(&status) || !value.get("keys").map_or(false, |k| k.is_array()) {
-            // 端点异常：不写缓存，按网络类错误上报
+        if !(200..300).contains(&status) || !value.get("keys").is_some_and(Value::is_array) {
             return Err(OidcError::Network);
         }
-        *self.inner.lock().unwrap() = Some((jwks_url.to_string(), now, value.clone()));
+        *self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Some((jwks_url.to_string(), now, value.clone()));
         Ok(value)
     }
 }
@@ -416,41 +414,49 @@ async fn complete_impl(
     })
 }
 
-/// 校验全部通过后的唯一写库点：会话写入 keyring。
-/// 成功 → `oidc_login_ok`（只返回掩码学号 + 过期时间）；失败 → `secure_storage_unavailable`
-/// （**不**落明文文件，会话即失败，无「无令牌继续」的降级路径）。
-fn finish_login_session(session: &OidcSession, sessions: &OidcSessionStore) -> OidcFlowPayload {
+#[cfg(test)]
+fn finish_session_save(
+    kind: &'static str,
+    session: &OidcSession,
+    sessions: &OidcSessionStore,
+    include_token: bool,
+) -> OidcFlowPayload {
     match sessions.save(session) {
-        Ok(()) => {
-            let mut payload = OidcFlowPayload::ok_with(KIND_LOGIN_OK);
-            payload.student_id_masked = session.student_id_masked();
-            payload.expires_at = session.exp;
-            payload
-        }
+        Ok(()) => OidcFlowPayload::session_ok(kind, session, include_token),
         Err(_) => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
     }
 }
 
-/// session_status 核心（只读本地会话，**不联网**）：
-/// - 无会话 / 已过期 → `oidc_session_absent`（ok=true 的状态报告）；
-/// - 有效 → `oidc_session_active` + 掩码学号 + 过期时间（**不**返回任何 token）；
-/// - keyring 不可用 → `secure_storage_unavailable`（fail closed）。
-fn session_status_impl(sessions: &OidcSessionStore, now: i64) -> OidcFlowPayload {
-    match sessions.load() {
-        Err(_) => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
-        Ok(None) => OidcFlowPayload::ok_with(KIND_SESSION_ABSENT),
-        Ok(Some(session)) if session.exp > now => {
+#[cfg(test)]
+fn finish_login_session(session: &OidcSession, sessions: &OidcSessionStore) -> OidcFlowPayload {
+    finish_session_save(KIND_LOGIN_OK, session, sessions, false)
+}
+
+fn session_status_checked_impl(
+    sessions: &OidcSessionStore,
+    expected_student_id: Option<&str>,
+    now: i64,
+) -> OidcFlowPayload {
+    match load_session_checked(sessions, expected_student_id) {
+        SessionLookup::Unavailable => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
+        SessionLookup::Absent => OidcFlowPayload::ok_with(KIND_SESSION_ABSENT),
+        SessionLookup::Present(session) if session.exp > now => {
             let mut payload = OidcFlowPayload::ok_with(KIND_SESSION_ACTIVE);
             payload.student_id_masked = session.student_id_masked();
             payload.expires_at = session.exp;
             payload
         }
-        // 已过期：按未登录报告（不在此处删条目，保持状态查询只读）
-        Ok(Some(_)) => OidcFlowPayload::ok_with(KIND_SESSION_ABSENT),
+        SessionLookup::Present(_) => OidcFlowPayload::ok_with(KIND_SESSION_ABSENT),
     }
 }
 
-/// logout 核心：只清 OIDC 会话条目（**不清设备密钥**）。
+/// session_status 核心（只读本地会话，不联网；兼容无学号参数的既有单测）。
+#[cfg(test)]
+fn session_status_impl(sessions: &OidcSessionStore, now: i64) -> OidcFlowPayload {
+    session_status_checked_impl(sessions, None, now)
+}
+
+/// logout 核心：只清 OIDC 会话条目（不清设备密钥）。
 fn logout_impl(sessions: &OidcSessionStore) -> OidcFlowPayload {
     match sessions.delete() {
         Ok(()) => OidcFlowPayload::ok_with(KIND_LOGOUT_OK),
@@ -458,41 +464,15 @@ fn logout_impl(sessions: &OidcSessionStore) -> OidcFlowPayload {
     }
 }
 
-// ── P2-5（issue #1209）：refresh token 刷新 + access_token 出口 ────────────────
-
-/// 会话「仍新鲜」边距（秒）：`now + 30 < exp` 视为新鲜 → 刷新短路、**零网络**
-/// （规格 §1 第 2 步，顺序冻结）。
+/// 会话新鲜边距（秒）：`now + 30 < exp` 时刷新短路、零网络。
 const FRESH_MARGIN_SECONDS: i64 = 30;
 
-/// refresh 核心结果：
 enum RefreshOutcome {
-    /// 直接返回（会话仍新鲜 / 无会话 / 无 RT / 任何失败）：payload 已是稳定分类；
-    /// **没有**发生会话写入（fail closed：旧令牌原样保留）。
     Payload(OidcFlowPayload),
-    /// 全部校验通过：等待原子写 keyring（唯一写库点，失败 → `secure_storage_unavailable`）。
     Ready(OidcSession),
 }
 
-/// refresh 核心（规格 §1 顺序冻结）：
-/// 1. 读 keyring 会话：不可用 → `secure_storage_unavailable`（fail closed，不联网）；
-///    无会话 → `oidc_session_absent`（不联网）；
-/// 2. 仍新鲜（`now + 30 < exp`）且 `force=false` → `oidc_refresh_ok` + 原过期时间，
-///    **零网络**（transport 一次都不调用）；`force=true` 跳过本步（**仍新鲜也强制刷新**，
-///    供 `identity_oidc_access_token` 的 401 场景）；
-/// 3. 过期且无 `refresh_token` → `oidc_refresh_unavailable`（不联网）；
-/// 4. `POST {token_endpoint}`（form：`grant_type=refresh_token` / `refresh_token` / `client_id`，
-///    复用 `OidcTransport::token_request`，**不**新增 trait 方法）：
-///    网络错误 → `oidc_network`；非 2xx 或 `error` 字段存在 → `oidc_refresh_failed`
-///    （日志只记状态码类别，不透传服务端原文）；`access_token` 缺失/空 → `oidc_refresh_failed`；
-/// 5. 响应含 `id_token` → 验签（签名 + iss + aud + exp + iat + sub；**刷新场景没有 nonce**
-///    → `expected_nonce = None` 仅跳过 nonce 比对，其余校验一项不少）；
-///    失败 → `oidc_id_token_invalid`（不写会话）；
-/// 6. 组装新会话：`access_token` 用新值；`refresh_token` **响应带轮换值才替换**，否则保留旧值；
-///    `id_token` 同理；`exp` 优先级 = 响应 `expires_in`（`now + expires_in`）> 已校验
-///    id_token 的 `exp` > 旧 `exp`；`student_id` / `issuer` / `client_id` 不变；
-///    **防串号**：id_token 解析出的学号与旧会话 `student_id` 不一致 → 拒绝（不写会话）。
-///
-/// 任何失败路径**绝不写会话**，也不返回新令牌（零泄露：令牌永不进日志/错误文案）。
+/// refresh 核心：读取 keyring → 新鲜短路 → 刷新换票 → id_token 验签（无 nonce）→ 防串号。
 async fn refresh_impl(
     cfg: &OidcConfig,
     sessions: &OidcSessionStore,
@@ -600,35 +580,55 @@ async fn refresh_impl(
     })
 }
 
-/// refresh 命令的唯一写库点（测试用）：成功 → `oidc_refresh_ok`（**不含** token，只回掩码学号
-/// + 过期时间）；失败 → `secure_storage_unavailable`（新令牌不返回，也不落明文）。
+#[cfg(test)]
 fn finish_refresh(session: &OidcSession, sessions: &OidcSessionStore) -> OidcFlowPayload {
-    match sessions.save(session) {
-        Ok(()) => {
-            let mut payload = OidcFlowPayload::ok_with(KIND_REFRESH_OK);
-            payload.student_id_masked = session.student_id_masked();
-            payload.expires_at = session.exp;
-            payload
-        }
-        Err(_) => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
-    }
+    finish_session_save(KIND_REFRESH_OK, session, sessions, false)
 }
 
-/// access_token 核心结果：
+#[cfg(test)]
 enum AccessTokenOutcome {
-    /// 直接返回（payload 已分类；access_token 为空，或已为存储的 AT）。
     Payload(OidcFlowPayload),
-    /// 强制刷新校验通过：等待原子写 keyring（唯一写库点）。
     Ready(OidcSession),
 }
 
-/// access_token 核心（规格 §2.2，**唯一 AT 出口**；`force` 由入参传入）：
-/// - keyring 不可用 → `secure_storage_unavailable`（不联网）；
-/// - `force=true`：直接走完整刷新链（**仍新鲜也强制刷新**——provider 的 401 场景），
-///   任何失败 → 稳定 kind，**不返回 AT**；
-/// - `force=false`：无会话 → `oidc_session_absent`（不联网）；会话有效
-///   （`now + 30 < exp`）→ 直接返回存储的 AT（**零网络**）；已过期 → `oidc_session_absent`
-///   （不联网；需要令牌时调用方应走 `force=true`）。
+/// access_token 核心（含跨账号防串号 + 过期自动静默刷新；兼容既有单测入口）。
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+async fn access_token_checked_impl(
+    cfg: &OidcConfig,
+    sessions: &OidcSessionStore,
+    transport: &dyn OidcTransport,
+    jwks_cache: &JwksCache,
+    verifier: &dyn IdTokenVerifier,
+    expected_student_id: Option<&str>,
+    force: bool,
+    now: i64,
+) -> AccessTokenOutcome {
+    let session = match load_session_checked(sessions, expected_student_id) {
+        SessionLookup::Unavailable => {
+            return AccessTokenOutcome::Payload(OidcFlowPayload::err(
+                KIND_SECURE_STORAGE_UNAVAILABLE,
+            ))
+        }
+        SessionLookup::Absent => {
+            return AccessTokenOutcome::Payload(OidcFlowPayload::err(KIND_SESSION_ABSENT))
+        }
+        SessionLookup::Present(session) => session,
+    };
+    if !force && session.exp > now + FRESH_MARGIN_SECONDS {
+        return AccessTokenOutcome::Payload(OidcFlowPayload::session_ok(
+            KIND_REFRESH_OK,
+            &session,
+            true,
+        ));
+    }
+    match refresh_impl(cfg, sessions, transport, jwks_cache, verifier, true, now).await {
+        RefreshOutcome::Payload(payload) => AccessTokenOutcome::Payload(payload),
+        RefreshOutcome::Ready(session) => AccessTokenOutcome::Ready(session),
+    }
+}
+
+#[cfg(test)]
 async fn access_token_impl(
     cfg: &OidcConfig,
     sessions: &OidcSessionStore,
@@ -638,50 +638,18 @@ async fn access_token_impl(
     force: bool,
     now: i64,
 ) -> AccessTokenOutcome {
-    if force {
-        // 强制刷新语义：无论会话是否仍新鲜，都走完整刷新链（跳过「仍新鲜」短路）
-        return match refresh_impl(cfg, sessions, transport, jwks_cache, verifier, true, now).await {
-            RefreshOutcome::Payload(payload) => AccessTokenOutcome::Payload(payload),
-            RefreshOutcome::Ready(session) => AccessTokenOutcome::Ready(session),
-        };
-    }
-    let session = match sessions.load() {
-        Err(_) => {
-            return AccessTokenOutcome::Payload(OidcFlowPayload::err(
-                KIND_SECURE_STORAGE_UNAVAILABLE,
-            ))
-        }
-        Ok(None) => return AccessTokenOutcome::Payload(OidcFlowPayload::err(KIND_SESSION_ABSENT)),
-        Ok(Some(session)) => session,
-    };
-    if session.exp > now + FRESH_MARGIN_SECONDS {
-        // 有效会话：直接返回存储的 AT（零网络；附掩码学号 + 过期时间）
-        let mut payload = OidcFlowPayload::ok_with(KIND_REFRESH_OK);
-        payload.student_id_masked = session.student_id_masked();
-        payload.expires_at = session.exp;
-        payload.access_token = session.access_token.clone();
-        return AccessTokenOutcome::Payload(payload);
-    }
-    // 已过期：按未登录报告（不联网；强制刷新走 force 路径）
-    AccessTokenOutcome::Payload(OidcFlowPayload::err(KIND_SESSION_ABSENT))
+    access_token_checked_impl(
+        cfg, sessions, transport, jwks_cache, verifier, None, force, now,
+    )
+    .await
 }
 
-/// access_token 强制刷新成功后的唯一写库点（测试用）：成功 → `oidc_refresh_ok` 且**携带新 AT**
-/// （唯一允许交给前端的出口）；失败 → `secure_storage_unavailable`（新令牌不返回）。
+#[cfg(test)]
 fn finish_refresh_with_token(
     session: &OidcSession,
     sessions: &OidcSessionStore,
 ) -> OidcFlowPayload {
-    match sessions.save(session) {
-        Ok(()) => {
-            let mut payload = OidcFlowPayload::ok_with(KIND_REFRESH_OK);
-            payload.student_id_masked = session.student_id_masked();
-            payload.expires_at = session.exp;
-            payload.access_token = session.access_token.clone();
-            payload
-        }
-        Err(_) => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
-    }
+    finish_session_save(KIND_REFRESH_OK, session, sessions, true)
 }
 
 // ── Tauri 命令（薄包装：env 解析 → 核心实现）──────────────────────────────
@@ -722,12 +690,9 @@ pub(crate) async fn identity_oidc_complete(
     _state: State<'_, AppState>,
     input: OidcCompleteInput,
 ) -> Result<OidcFlowPayload, String> {
-    let now = now_unix();
-    let cfg = match resolve_config() {
-        Ok(cfg) => cfg,
-        Err(payload) => return Ok(payload),
-    };
-    let _ = now;
+    if let Err(payload) = resolve_config() {
+        return Ok(payload);
+    }
     finish_complete(&input.callback_url).await
 }
 
@@ -741,17 +706,12 @@ async fn finish_complete(callback_url: &str) -> Result<OidcFlowPayload, String> 
         Ok(cfg) => cfg,
         Err(payload) => return Ok(payload),
     };
-    let jwks_cache = production_jwks_cache();
-    let pending = production_pending();
-    let transport = ReqwestOidcTransport::new();
-    // 生产验签走 `RingIdTokenVerifier`（ring RS256 真验签，绝不旁路）
-    let verifier = RingIdTokenVerifier;
     match complete_impl(
         &cfg,
-        pending,
-        &transport,
-        jwks_cache,
-        &verifier,
+        production_pending(),
+        &ReqwestOidcTransport::new(),
+        production_jwks_cache(),
+        &RingIdTokenVerifier,
         callback_url,
         now,
     )
@@ -759,21 +719,7 @@ async fn finish_complete(callback_url: &str) -> Result<OidcFlowPayload, String> 
     {
         CompleteOutcome::Failure(payload) => Ok(payload),
         CompleteOutcome::Ready(session) => {
-            let masked = session.student_id_masked();
-            let exp = session.exp;
-            let sessions = OidcSessionStore::real();
-            let result = tauri::async_runtime::spawn_blocking(move || sessions.save(&session))
-                .await
-                .map_err(|e| format!("会话写入任务失败：{e}"))?;
-            Ok(match result {
-                Ok(()) => {
-                    let mut payload = OidcFlowPayload::ok_with(KIND_LOGIN_OK);
-                    payload.student_id_masked = masked;
-                    payload.expires_at = exp;
-                    payload
-                }
-                Err(_) => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
-            })
+            save_session_payload(KIND_LOGIN_OK, session, false).await
         }
     }
 }
@@ -876,18 +822,26 @@ pub(crate) async fn identity_oidc_await_callback(
     finish_complete(&callback_url).await
 }
 
-/// P2-4：查询 OIDC 会话状态（只读本地 keyring，**不联网、不返回 token**）。
+/// 查询 OIDC 会话状态（只读本地 keyring，不联网、不返回 token；自动校验当前学号防串号）。
 #[tauri::command]
-pub(crate) async fn identity_oidc_session_status() -> Result<OidcFlowPayload, String> {
+pub(crate) async fn identity_oidc_session_status(
+    state: State<'_, AppState>,
+) -> Result<OidcFlowPayload, String> {
+    if is_oidc_disabled() {
+        return Ok(OidcFlowPayload::err(KIND_OIDC_DISABLED));
+    }
+    let current_sid = resolve_authoritative_student_id(&state).await;
     let sessions = OidcSessionStore::real();
     let now = now_unix();
-    let payload = tauri::async_runtime::spawn_blocking(move || session_status_impl(&sessions, now))
-        .await
-        .map_err(|e| format!("会话读取任务失败：{e}"))?;
+    let payload = tauri::async_runtime::spawn_blocking(move || {
+        session_status_checked_impl(&sessions, current_sid.as_deref(), now)
+    })
+    .await
+    .map_err(|e| format!("会话读取任务失败：{e}"))?;
     Ok(payload)
 }
 
-/// P2-4：退出 OIDC 登录（只清本地会话条目，**不清设备密钥**）。
+/// 退出 OIDC 登录（只清本地会话条目，不清设备密钥）。
 #[tauri::command]
 pub(crate) async fn identity_oidc_logout() -> Result<OidcFlowPayload, String> {
     let sessions = OidcSessionStore::real();
@@ -897,106 +851,115 @@ pub(crate) async fn identity_oidc_logout() -> Result<OidcFlowPayload, String> {
     Ok(payload)
 }
 
-/// P2-5（issue #1209）：刷新 OIDC 会话（**默认路径**，refresh token 换票）。
-///
-/// 顺序 = keyring 读取 → 新鲜短路（**零网络**）→ 刷新换票 → id_token 校验（无 nonce）→
-/// 原子写 keyring。**任何失败都不写会话**（旧令牌原样保留，fail closed），
-/// 返回体只含稳定 kind + 掩码学号 + 过期时间（**不含** AT/RT）。
-#[tauri::command]
-pub(crate) async fn identity_oidc_refresh(
-    _state: State<'_, AppState>,
+/// 统一保存会话到 keyring 并构造脱敏返回体（仅 `include_token=true` 返回 AT）。
+async fn save_session_payload(
+    kind: &'static str,
+    session: OidcSession,
+    include_token: bool,
 ) -> Result<OidcFlowPayload, String> {
-    let now = now_unix();
-    let cfg = match resolve_config() {
-        Ok(cfg) => cfg,
-        Err(payload) => return Ok(payload),
-    };
-    let jwks_cache = production_jwks_cache();
-    let transport = ReqwestOidcTransport::new();
-    // 生产验签走 `RingIdTokenVerifier`（ring RS256 真验签，绝不旁路）
-    let verifier = RingIdTokenVerifier;
-    let sessions = OidcSessionStore::real();
-    match refresh_impl(
-        &cfg, &sessions, &transport, jwks_cache, &verifier, false, now,
-    )
-    .await
-    {
-        RefreshOutcome::Payload(payload) => Ok(payload),
-        RefreshOutcome::Ready(session) => {
-            // 唯一写库点：keyring 写入放阻塞池（绝不阻塞 async 运行时）
-            let masked = session.student_id_masked();
-            let exp = session.exp;
-            let result = tauri::async_runtime::spawn_blocking(move || sessions.save(&session))
-                .await
-                .map_err(|e| format!("会话写入任务失败：{e}"))?;
-            Ok(match result {
-                Ok(()) => {
-                    let mut payload = OidcFlowPayload::ok_with(KIND_REFRESH_OK);
-                    payload.student_id_masked = masked;
-                    payload.expires_at = exp;
-                    payload
-                }
-                Err(_) => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
-            })
-        }
-    }
+    let ok_payload = OidcFlowPayload::session_ok(kind, &session, include_token);
+    let result =
+        tauri::async_runtime::spawn_blocking(move || OidcSessionStore::real().save(&session))
+            .await
+            .map_err(|e| format!("会话写入任务失败：{e}"))?;
+    Ok(match result {
+        Ok(()) => ok_payload,
+        Err(_) => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
+    })
 }
 
-/// P2-5（issue #1209）：获取 OIDC access_token（**唯一 AT 出口**，入参 `{input:{force}}`）。
-///
-/// - **只在有有效会话时返回 AT**（前端拿到后只进 `identity_access_token.ts` 的内存缓存，
-///   不得落任何持久化）；
-/// - `force=false`：会话有效 → 直接返回存储的 AT（零网络）；无会话/已过期 →
-///   `oidc_session_absent`（不联网）；
-/// - `force=true`：先走完整刷新链（**仍新鲜也强制刷新**，供 401 场景）；
-///   成功 → 返回新 AT；任何失败 → 稳定 kind，**不返回 AT**；
-/// - `session_status` 保持不返回令牌（不变）。
-#[tauri::command]
-pub(crate) async fn identity_oidc_access_token(
-    _state: State<'_, AppState>,
-    input: OidcAccessTokenInput,
+/// 生产路径统一处理 `identity_oidc_refresh` 与 `identity_oidc_access_token`。
+async fn run_oidc_session_refresh_or_token(
+    state: &AppState,
+    force: bool,
+    include_token: bool,
 ) -> Result<OidcFlowPayload, String> {
+    if is_oidc_disabled() {
+        return Ok(OidcFlowPayload::err(KIND_OIDC_DISABLED));
+    }
     let now = now_unix();
-    let cfg = match resolve_config() {
-        Ok(cfg) => cfg,
-        Err(payload) => return Ok(payload),
+    let current_sid = resolve_authoritative_student_id(state).await;
+    let sid_for_load = current_sid.clone();
+    let lookup = tauri::async_runtime::spawn_blocking(move || {
+        load_session_checked(&OidcSessionStore::real(), sid_for_load.as_deref())
+    })
+    .await
+    .map_err(|e| format!("会话读取任务失败：{e}"))?;
+    let session = match lookup {
+        SessionLookup::Unavailable => {
+            return Ok(OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE))
+        }
+        SessionLookup::Absent => return Ok(OidcFlowPayload::err(KIND_SESSION_ABSENT)),
+        SessionLookup::Present(s) => s,
     };
-    let jwks_cache = production_jwks_cache();
-    let transport = ReqwestOidcTransport::new();
-    // 生产验签走 `RingIdTokenVerifier`（ring RS256 真验签，绝不旁路）
-    let verifier = RingIdTokenVerifier;
+    if !force && session.exp > now + FRESH_MARGIN_SECONDS {
+        return Ok(OidcFlowPayload::session_ok(
+            KIND_REFRESH_OK,
+            &session,
+            include_token,
+        ));
+    }
+    match refresh_session_via_student_auth_command(&session, now).await {
+        Ok(refreshed) => {
+            let sid_ok = refreshed.student_id == session.student_id
+                && current_sid
+                    .as_deref()
+                    .is_none_or(|expected| refreshed.student_id == expected);
+            if !sid_ok {
+                return Ok(OidcFlowPayload::err(KIND_OIDC_ID_TOKEN_INVALID));
+            }
+            return save_session_payload(KIND_REFRESH_OK, refreshed, include_token).await;
+        }
+        Err(SilentCommandRefreshError::Network) => {
+            return Ok(OidcFlowPayload::err(KIND_OIDC_NETWORK))
+        }
+        Err(SilentCommandRefreshError::Failed) => {
+            return Ok(OidcFlowPayload::err(KIND_REFRESH_FAILED))
+        }
+        Err(SilentCommandRefreshError::NotApplicable) => {}
+    }
+    let cfg = match OidcConfig::from_env() {
+        Ok(Some(c)) => c,
+        _ => match OidcConfig::from_session_fields(&session.issuer, &session.client_id) {
+            Some(c) => c,
+            None => return Ok(OidcFlowPayload::err(KIND_REFRESH_UNAVAILABLE)),
+        },
+    };
     let sessions = OidcSessionStore::real();
-    match access_token_impl(
+    let transport = ReqwestOidcTransport::new();
+    match refresh_impl(
         &cfg,
         &sessions,
         &transport,
-        jwks_cache,
-        &verifier,
-        input.force,
+        production_jwks_cache(),
+        &RingIdTokenVerifier,
+        true,
         now,
     )
     .await
     {
-        AccessTokenOutcome::Payload(payload) => Ok(payload),
-        AccessTokenOutcome::Ready(session) => {
-            let masked = session.student_id_masked();
-            let exp = session.exp;
-            let access_token = session.access_token.clone();
-            let result = tauri::async_runtime::spawn_blocking(move || sessions.save(&session))
-                .await
-                .map_err(|e| format!("会话写入任务失败：{e}"))?;
-            Ok(match result {
-                Ok(()) => {
-                    let mut payload = OidcFlowPayload::ok_with(KIND_REFRESH_OK);
-                    payload.student_id_masked = masked;
-                    payload.expires_at = exp;
-                    payload.access_token = access_token;
-                    payload
-                }
-                Err(_) => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
-            })
+        RefreshOutcome::Payload(payload) => Ok(payload),
+        RefreshOutcome::Ready(updated) => {
+            save_session_payload(KIND_REFRESH_OK, updated, include_token).await
         }
     }
+}
+
+/// 刷新 OIDC 会话（不返回 AT/RT）。
+#[tauri::command]
+pub(crate) async fn identity_oidc_refresh(
+    state: State<'_, AppState>,
+) -> Result<OidcFlowPayload, String> {
+    run_oidc_session_refresh_or_token(&state, false, false).await
+}
+
+/// 获取 OIDC access_token（唯一 AT 出口；过期/临期或 force=true 时自动静默刷新）。
+#[tauri::command]
+pub(crate) async fn identity_oidc_access_token(
+    state: State<'_, AppState>,
+    input: OidcAccessTokenInput,
+) -> Result<OidcFlowPayload, String> {
+    run_oidc_session_refresh_or_token(&state, input.force, true).await
 }
 
 // 单测拆到独立文件（见 oidc_commands_tests.rs 头部说明）；`#[path]` 让文件名不必遵循

@@ -35,6 +35,7 @@ import {
   installIdentityTokenProvider,
   type InstallIdentityTokenProviderResult
 } from '../utils/identity_token_provider'
+import { installSilentIdentityBootstrapListener } from '../utils/identity_silent_session'
 import { showToast } from '../utils/toast'
 import { setAppStoreSessionVerifier } from '../config/app_store_policy'
 import { markBootMetric } from '../utils/boot_metrics.js'
@@ -79,12 +80,21 @@ export const useAppRuntime = () => {
   // 仅当 VITE_HBUT_IDENTITY_DEVICE_TOKEN_ENABLED==='1' 时退回设备换票（显式过渡开关）。
   // 注册失败绝不阻断启动：保持未注入状态 = 调用方走 legacy 双轨。
   let identityTokenInstall: InstallIdentityTokenProviderResult | null = null
+  let silentIdentityBootstrap: { dispose: () => void } | null = null
   let cleanupWebsiteDemoBridge: (() => void) | null = null
   let runtimeUnmounted = false
   try {
     identityTokenInstall = installIdentityTokenProvider()
   } catch (err) {
     console.warn('[IdentityToken] provider 注册失败，继续使用 legacy 链路:', err)
+  }
+  try {
+    // #1442：冷启恢复/自动重登/断网恢复派发 hbu-session-online 时静默建号/换票（零修改 SessionCoordinator）
+    silentIdentityBootstrap = installSilentIdentityBootstrapListener({
+      readStudentId: () => String(stores.auth.studentId || '').trim()
+    })
+  } catch (err) {
+    console.warn('[IdentitySilent] 静默建号监听注册失败，继续降级运行:', err)
   }
 
   const { state } = runtime
@@ -406,6 +416,8 @@ export const useAppRuntime = () => {
     // #902：解绑 provider 与登出/登录监听（幂等）；卸载后 getIdentityAccessToken() 回到 null
     identityTokenInstall?.uninstall()
     identityTokenInstall = null
+    silentIdentityBootstrap?.dispose()
+    silentIdentityBootstrap = null
     cleanupWebsiteDemoBridge?.()
     cleanupWebsiteDemoBridge = null
     if (typeof state.mutable.removeNotificationActionListener === 'function') {

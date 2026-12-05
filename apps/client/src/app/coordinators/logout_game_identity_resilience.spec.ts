@@ -354,4 +354,50 @@ describe('F2：限制存储下游戏身份清理失败不得阻断登出 / 换�
     })
     expect(invokeNative).toHaveBeenCalledWith('app_center_close_all_windows')
   })
+
+  it('#1442：自动登出（manual:false）与切号均必须彻底清理 OIDC keyring 会话并广播登出事件，在线切号后静默建号', async () => {
+    vi.mocked(isTauriRuntime).mockReturnValue(true)
+    vi.mocked(invokeNative).mockImplementation(async (cmd: string) => {
+      if (cmd === 'identity_oidc_logout') {
+        return { ok: true, kind: 'oidc_logout_ok', message: '已退出登录' }
+      }
+      if (cmd === 'identity_silent_bootstrap') {
+        return { ok: true, status: 'issued', student_id: NEXT_SID, exp: 1_900_000_000 }
+      }
+      return null
+    })
+    const { runtime } = makeRuntime()
+    const auth = createAuthCoordinator(runtime)
+
+    // 1. 自动登出（manual:false）：必须调用 identity_oidc_logout 且派发 hbu-session-logout
+    await auth.handleLogout({ manual: false, reason: 'temp_session_expired' })
+    expect(invokeNative).toHaveBeenCalledWith('identity_oidc_logout')
+    expect(window.dispatchEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'hbu-session-logout',
+        detail: expect.objectContaining({ studentId: CURRENT_SID, manual: false })
+      })
+    )
+
+    // 2. 切号（CURRENT_SID -> NEXT_SID，onlineReady:true）：立即清旧号 keyring + 广播登出 + 新号静默建号
+    vi.mocked(invokeNative).mockClear()
+    vi.mocked(window.dispatchEvent).mockClear()
+    runtime.state.studentId.value = CURRENT_SID
+    auth.handleAccountSwitch({ studentId: NEXT_SID, role: 'student', onlineReady: true })
+
+    expect(invokeNative).toHaveBeenCalledWith('identity_oidc_logout')
+    expect(window.dispatchEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'hbu-session-logout',
+        detail: expect.objectContaining({
+          studentId: CURRENT_SID,
+          manual: false,
+          reason: 'account-switch'
+        })
+      })
+    )
+    await vi.waitFor(() => {
+      expect(invokeNative).toHaveBeenCalledWith('identity_silent_bootstrap')
+    })
+  })
 })
