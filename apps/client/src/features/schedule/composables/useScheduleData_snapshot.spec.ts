@@ -219,4 +219,36 @@ describe('课表周次快照', () => {
     expect(schedule.data.offline.value).toBe(false)
     expect(schedule.data.errorMsg.value).toBe('')
   })
+
+  it('并发课表请求全部结束后才解除加载状态', async () => {
+    const expired = {
+      data: { success: false, need_login: true },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config: {}
+    }
+    // 接口还有进程内缓存，这里使用独立学期保证两个请求都走模拟接口。
+    const firstSemester = '2028-2029-1'
+    const secondSemester = '2028-2029-2'
+    let finishSecond!: (value: typeof expired) => void
+    const secondResponse = new Promise<typeof expired>((resolve) => { finishSecond = resolve })
+    const postSpy = vi.spyOn(axios, 'post').mockImplementation((_url, body) => {
+      const requested = (body as { semester?: string } | undefined)?.semester
+      return requested === secondSemester ? secondResponse : Promise.resolve(expired)
+    })
+    onTestFinished(() => {
+      finishSecond(expired)
+      postSpy.mockRestore()
+    })
+    const schedule = openSchedule()
+    const first = schedule.data.fetchSchedule(firstSemester)
+    const second = schedule.data.fetchSchedule(secondSemester)
+
+    await first
+    expect(schedule.data.loading.value).toBe(true)
+    finishSecond(expired)
+    await second
+    expect(schedule.data.loading.value).toBe(false)
+  })
 })

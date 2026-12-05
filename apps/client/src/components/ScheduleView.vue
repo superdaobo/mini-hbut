@@ -35,6 +35,7 @@ import { useConfirmDialog } from '../features/schedule/composables/useConfirmDia
 import { useScheduleMenu } from '../features/schedule/composables/useScheduleMenu'
 import { useScheduleSemester } from '../features/schedule/composables/useScheduleSemester'
 import { useScheduleData } from '../features/schedule/composables/useScheduleData'
+import { useScheduleSessionRecovery } from '../features/schedule/composables/useScheduleSessionRecovery'
 import { useScheduleGrid } from '../features/schedule/composables/useScheduleGrid'
 import { useScheduleDetail } from '../features/schedule/composables/useScheduleDetail'
 import { useScheduleEditor } from '../features/schedule/composables/useScheduleEditor'
@@ -594,12 +595,28 @@ watch(
 )
 
 // ============ 生命周期 ============
+const sessionRecovery = useScheduleSessionRecovery({
+  loading,
+  isOnline: () => authStore.sessionVerified,
+  needsRefresh: (wasOffline) =>
+    offline.value ||
+    sessionExpired.value ||
+    (wasOffline && !!errorMsg.value && data.scheduleData.value.length === 0),
+  refresh: data.handleSessionOnline
+})
+
+const handleScheduleSessionOnline = (event: Event) => {
+  const eventStudentId = (event as CustomEvent<{ studentId?: string }>).detail?.studentId
+  if (!props.studentId || (eventStudentId && eventStudentId !== props.studentId)) return
+  sessionRecovery.notifyOnline()
+}
+
 // #1445：将全局事件监听收敛到对称的 attach / detach，确保 KeepAlive 停用与卸载时彻底解绑，
 // 避免非活跃或旧账号课表实例继续响应 hbu-session-online / visibilitychange / 云同步等全局事件。
 const detachScheduleGlobalListeners = () => {
   window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
   window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
-  window.removeEventListener('hbu-session-online', data.handleSessionOnline)
+  window.removeEventListener('hbu-session-online', handleScheduleSessionOnline)
   window.removeEventListener('hbu-session-logout', data.handleSessionLogout)
   document.removeEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
   document.removeEventListener('visibilitychange', termStart.handleForegroundVisibility)
@@ -609,7 +626,7 @@ const attachScheduleGlobalListeners = () => {
   detachScheduleGlobalListeners()
   window.addEventListener('keydown', semesterApi.handleWeekKeydown)
   window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
-  window.addEventListener('hbu-session-online', data.handleSessionOnline)
+  window.addEventListener('hbu-session-online', handleScheduleSessionOnline)
   window.addEventListener('hbu-session-logout', data.handleSessionLogout)
   document.addEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
   // #750：回前台轻量重探（提前窗口内检查新学期发布状态，60s 节流）
@@ -748,36 +765,16 @@ onMounted(async () => {
   // 从而禁用滑动与键盘切换周次；清理后不再弹任何学期提示。
 })
 
-let scheduleWasDeactivated = false
-let deactivatedWhileNotOnline = false
-
 onActivated(() => {
   // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器
   attachScheduleGlobalListeners()
   sync.refreshCloudSyncCooldown()
   sync.ensureCloudSyncCooldownTimer()
-
-  // #1445：离开课表期间若同一账号在后台恢复在线，缓存中的课表因已解绑全局监听而错过 hbu-session-online；
-  // 重新激活时检查当前会话状态：无论是有缓存离线态、无缓存会话过期态（need_login），
-  // 还是离开前未在线且当前处于无数据报错态，只要会话已恢复在线就补一次静默刷新。
-  const isSessionOnline =
-    authStore.onlineSessionState === 'online' || authStore.sessionVerified
-  const needsSessionRecovery =
-    offline.value ||
-    sessionExpired.value ||
-    (deactivatedWhileNotOnline && !!errorMsg.value && data.scheduleData.value.length === 0)
-  if (scheduleWasDeactivated && !loading.value && needsSessionRecovery && isSessionOnline) {
-    data.handleSessionOnline()
-  }
-  scheduleWasDeactivated = false
-  deactivatedWhileNotOnline = false
+  sessionRecovery.activate()
 })
 
 onDeactivated(() => {
-  scheduleWasDeactivated = true
-  deactivatedWhileNotOnline = !(
-    authStore.onlineSessionState === 'online' || authStore.sessionVerified
-  )
+  sessionRecovery.deactivate()
   // #1445：停用课表时落盘快照并解绑全部全局监听/计时器，杜绝后台串扰
   data.persistScheduleRenderSnapshot('component-deactivated')
   detachScheduleGlobalListeners()

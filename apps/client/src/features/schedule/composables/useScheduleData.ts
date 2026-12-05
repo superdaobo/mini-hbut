@@ -71,6 +71,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   const manageExpandedSemesters = ref<Record<string, boolean>>({})
   const removedOfficialCourses = ref<any[]>([])
   let renderSnapshotRevision = ''
+  let activeScheduleFetches = 0
 
   const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
@@ -523,7 +524,10 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
 
   /** 拉取课表（主路径） */
   const fetchSchedule = async (targetSemester = '', fetchOptions: any = {}) => {
+    activeScheduleFetches += 1
     loading.value = true
+    // 让本次课表请求接管状态，避免旧的后台重验结果覆盖会话恢复后的数据。
+    onlineRevalidateToken += 1
     semesterError.value = ''
     const persistLock = fetchOptions?.persistLock === true
     const lockReason = String(fetchOptions?.lockReason || 'schedule-fetch').trim() || 'schedule-fetch'
@@ -700,7 +704,8 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       }
       return false
     } finally {
-      loading.value = false
+      activeScheduleFetches -= 1
+      loading.value = activeScheduleFetches > 0
       initialFetchDone.value = true
       if (!hasBootMetric('schedule_snapshot_applied')) {
         markBootMetric('schedule_snapshot_applied', {
@@ -767,6 +772,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
 
   /** 会话登出：清空课表数据 */
   const handleSessionLogout = () => {
+    onlineRevalidateToken += 1
     renderSnapshotRevision = ''
     scheduleData.value = []
     remoteScheduleData.value = []

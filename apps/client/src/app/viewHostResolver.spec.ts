@@ -207,12 +207,10 @@ describe('viewHostResolver (#1445)', () => {
     expect(devCompiled.errors).toEqual([])
     expect(devCompiled.code).not.toContain('_createCommentVNode(')
 
-    // 6. P2：ScheduleView 重新激活时检测会话已恢复在线则补一次静默刷新，覆盖有缓存离线态、无缓存会话过期态（sessionExpired）及停用前未在线报错态
-    const onActivatedBlock = scheduleSource.match(/onActivated\(\(\) => \{[\s\S]*?\n\}\)/)?.[0] ?? ''
-    expect(onActivatedBlock).toContain('offline.value')
-    expect(onActivatedBlock).toContain('sessionExpired.value')
-    expect(onActivatedBlock).toContain("authStore.onlineSessionState === 'online'")
-    expect(onActivatedBlock).toContain('data.handleSessionOnline()')
+    // 6. 课表的 KeepAlive 和会话事件共用恢复逻辑，等待在途请求完成后再决定是否补刷。
+    expect(scheduleSource).toMatch(/onActivated\(\(\) => \{[\s\S]*?sessionRecovery\.activate\(\)/)
+    expect(scheduleSource).toMatch(/onDeactivated\(\(\) => \{[\s\S]*?sessionRecovery\.deactivate\(\)/)
+    expect(scheduleSource).toContain('sessionRecovery.notifyOnline()')
   })
 
   it('Vue 运行时实测：KeepAlive 绑定 keepAliveSessionKey 后，切号立即卸载旧账号全部缓存实例且切回不复用旧实例', async () => {
