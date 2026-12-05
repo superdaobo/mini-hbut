@@ -1103,7 +1103,17 @@ export const fetchModuleManifest = async (manifestUrl, options = {}) => {
       min_compatible_version: safeText(payload?.min_compatible_version || payload?.minCompatibleVersion || ''),
       published_at: safeText(payload?.published_at || ''),
       release_notes: safeText(payload?.release_notes || ''),
-      open_url: toAbsoluteUrl(payload?.open_url, resolvedUrl)
+      open_url: toAbsoluteUrl(payload?.open_url, resolvedUrl),
+      // #1436：完整保留清单签名、防回放序号与权限声明，避免前端组装后丢失导致 Rust 侧验签失败
+      ...(payload?.signature && typeof payload.signature === 'object' ? { signature: payload.signature } : {}),
+      ...(payload?.compat && typeof payload.compat === 'object' ? { compat: payload.compat } : {}),
+      ...(payload?.publisher_key_id ? { publisher_key_id: safeText(payload.publisher_key_id) } : {}),
+      ...(Number.isFinite(Number(payload?.release_seq)) ? { release_seq: Number(payload.release_seq) } : {}),
+      ...(Array.isArray(payload?.permissions) ? { permissions: payload.permissions } : {}),
+      ...(payload?.protocol_version !== undefined ? { protocol_version: payload.protocol_version } : {}),
+      ...(payload?.sdk_version ? { sdk_version: safeText(payload.sdk_version) } : {}),
+      ...(payload?.sdk_sha256 ? { sdk_sha256: safeText(payload.sdk_sha256) } : {}),
+      ...(payload?.sdk_protocol_version !== undefined ? { sdk_protocol_version: payload.sdk_protocol_version } : {})
     }
     writeCachedManifestSnapshot(manifest)
     return manifest

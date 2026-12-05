@@ -24,10 +24,10 @@ import {
 } from '../../platform/runtime'
 import { normalizeViewName } from '../../navigation/app_navigation'
 
-const VIEW_HEALTH_SELECTOR_MAP: Record<string, string> = Object.freeze({
+export const VIEW_HEALTH_SELECTOR_MAP: Record<string, string> = Object.freeze({
   home: '.dashboard-root',
   schedule: '.schedule-view',
-  classroom: '.classroom-view',
+  classroom: '.classroom-page',
   chaoxing_hub: '.cx-hub',
   more_module_host: '.more-module-host-view',
   school_website: '.school-website-view',

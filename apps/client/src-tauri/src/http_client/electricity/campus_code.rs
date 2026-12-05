@@ -202,7 +202,7 @@ impl HbutClient {
     /// 1. 401/403 → 允许重试 ? `RefreshToken` : `auth_required`
     /// 2. 5xx / 429（上游明确繁忙）→ `upstream_unavailable`
     /// 3. 其它 4xx（400/404/405…，上游明确拒绝请求）→ `business_rejected`
-    /// 4. 2xx 空正文 → `empty_response`
+    /// 4. 2xx 空正文 → 允许重试 ? `RefreshToken` : `empty_response`（#1438）
     /// 5. 2xx 非 JSON → `non_json`
     /// 6. 2xx JSON 且令牌失效 → 允许重试 ? `RefreshToken` : `auth_required`
     /// 7. 2xx JSON 且 success=false（非鉴权）→ `business_rejected`
@@ -236,8 +236,14 @@ impl HbutClient {
             ));
         }
 
-        if body.is_empty() {
-            return CampusCodeVerdict::Fail(CampusCodeError::empty_response(endpoint_name, status));
+        if body.trim().is_empty() {
+            // #1438：上游部分网关在会话失效时会返回 HTTP 200 + 空正文；
+            // 首次允许刷新令牌重试一次，若刷新后仍为空再返回明确错误。
+            return if allow_retry {
+                CampusCodeVerdict::RefreshToken
+            } else {
+                CampusCodeVerdict::Fail(CampusCodeError::empty_response(endpoint_name, status))
+            };
         }
 
         let json = match serde_json::from_str::<serde_json::Value>(body) {
@@ -288,6 +294,13 @@ impl HbutClient {
             }
         }
         Err(CampusCodeError::auth_required(endpoint_name, None))
+    }
+
+    /// 清空已失效的内存电费/一码通访问令牌缓存，避免重试继续复用刚刚失败的旧令牌（#1438）。
+    fn invalidate_cached_electricity_token(&mut self) {
+        self.electricity_token = None;
+        self.electricity_token_at = None;
+        self.electricity_token_expires_at = None;
     }
 
     async fn post_campus_code_api(
@@ -347,9 +360,13 @@ impl HbutClient {
             match Self::classify_campus_code_response(&endpoint_name, status, &body, attempt == 0) {
                 CampusCodeVerdict::Success(json) => return Ok(json),
                 CampusCodeVerdict::Fail(err) => return Err(err),
-                // 令牌失效：刷新后仅允许再请求 1 次
+                // 令牌失效：先失效旧缓存再刷新，最多再请求 1 次（#1438）
                 CampusCodeVerdict::RefreshToken => {
-                    crate::hbut_debug!("[调试] 校园码 {} 令牌失效，刷新后重试", endpoint_name);
+                    crate::hbut_debug!(
+                        "[调试] 校园码 {} 令牌失效，清理缓存并刷新后重试",
+                        endpoint_name
+                    );
+                    self.invalidate_cached_electricity_token();
                     token = self
                         .ensure_electricity_token()
                         .await
@@ -537,11 +554,30 @@ mod campus_code_tests {
     }
 
     #[test]
-    fn classify_200_empty_body_is_empty_response() {
-        let verdict = HbutClient::classify_campus_code_response("config", StatusCode::OK, "", true);
-        let err = expect_fail(verdict);
+    fn classify_200_empty_body_refreshes_first_then_fails_empty_response() {
+        // #1438：首次 200 空正文先刷新令牌重试，二次仍为空才归为 empty_response
+        let first = HbutClient::classify_campus_code_response("config", StatusCode::OK, "", true);
+        assert!(matches!(first, CampusCodeVerdict::RefreshToken));
+
+        let first_ws =
+            HbutClient::classify_campus_code_response("config", StatusCode::OK, "   \n ", true);
+        assert!(matches!(first_ws, CampusCodeVerdict::RefreshToken));
+
+        let second = HbutClient::classify_campus_code_response("config", StatusCode::OK, "", false);
+        let err = expect_fail(second);
         assert_eq!(err.kind(), "campus_code_empty_response");
         assert_eq!(err.to_string(), "校园码 config 响应为空（HTTP 200）");
+    }
+
+    #[test]
+    fn invalidate_cached_electricity_token_clears_stale_access_token() {
+        let mut client = HbutClient::new();
+        client.set_electricity_token("stale-token-value".to_string());
+        assert!(client.electricity_token.is_some());
+        client.invalidate_cached_electricity_token();
+        assert!(client.electricity_token.is_none());
+        assert!(client.electricity_token_at.is_none());
+        assert!(client.electricity_token_expires_at.is_none());
     }
 
     #[test]

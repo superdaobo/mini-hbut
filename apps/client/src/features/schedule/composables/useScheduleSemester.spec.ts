@@ -90,20 +90,22 @@ describe('useScheduleSemester #1322 weekOfToday 门控', () => {
     expect(s.selectedWeek.value).toBe(1)
   })
 
-  it('jumpToCurrentWeek：weekOfToday > 0 时 selectedWeek === currentWeek（学期内）', () => {
+  it('jumpToCurrentWeek：weekOfToday > 0 时按今日实时周次纠偏 currentWeek 并跳到该周（学期内）', () => {
     const s = makeSemester()
     const startDate = isoOf(shiftDays(-63))
     s.applyMeta(
       { start_date: startDate, total_weeks: 20, current_week: 5 },
       '2026-2027-1'
     )
+    // #1435：在学期内即使旧缓存 current_week=5，也按今日真实日期纠偏为第 10 周
     expect(s.weekOfToday.value).toBe(10)
+    expect(s.currentWeek.value).toBe(10)
     // 模拟用户翻到第 1 周后点击「回到当前周」
     s.selectedWeek.value = 1
     s.jumpToCurrentWeek()
-    expect(s.selectedWeek.value).toBe(5)
+    expect(s.selectedWeek.value).toBe(10)
     expect(s.selectedWeek.value).toBe(s.currentWeek.value)
-    // 前进方向：当前周(5) >= 选中周(1) → week-slide-left
+    // 前进方向：当前周(10) >= 选中周(1) → week-slide-left
     expect(s.weekTransitionName.value).toBe('week-slide-left')
   })
 })

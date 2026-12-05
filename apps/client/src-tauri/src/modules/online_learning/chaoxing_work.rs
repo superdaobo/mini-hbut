@@ -42,11 +42,13 @@ use crate::http_client::HbutClient;
 const CACHE_TTL: Duration = Duration::from_secs(60);
 /// 磁盘缓存「新鲜」时长：超过就后台刷新（但仍先把旧数据画出来，避免空白等 20 秒）
 const DISK_TTL_SECS: i64 = 600;
-/// 跨课程并发上限。
-///
-/// 实测（2026-11-21）：34 门课 × 4 请求 = 136 次，单请求约 1.6s；
-/// 并发 5 → 24s、并发 10 → 22s、**并发 16 → 约 14s**（上游未限流）。
-const CONCURRENCY: usize = 16;
+/// 跨课程并发上限（#1434：控制移动端与桌面端内存峰值，避免 16 并发触发 OOM / Jetsam 强杀）。
+#[cfg(any(target_os = "android", target_os = "ios"))]
+const CONCURRENCY: usize = 4;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const CONCURRENCY: usize = 6;
+/// 未匹配当前学期标签时的回退抓取课程上限，避免一次性拉取全部历史学期（34+ 门课）引发请求风暴。
+const MAX_FALLBACK_COURSES: usize = 12;
 /// 聚合结果磁盘缓存表
 const CACHE_TASKS: &str = "online_learning_tasks_cache";
 /// 单次请求超时
@@ -125,16 +127,20 @@ fn cache_slot() -> &'static Mutex<Option<CacheEntry>> {
     TASK_CACHE.get_or_init(|| Mutex::new(None))
 }
 
+fn semester_label_regex() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(r"(\d{4})\s*-\s*(\d{4})\s*第?\s*([一二1-2])")
+            .expect("valid static semester regex")
+    })
+}
+
 /// 判断某个学期标签是否「覆盖当前时间」。
 ///
 /// 上游格式是 `2026-2027第一学期` / `2025-2026第二学期`；
 /// 第一学期约 9 月–次年 1 月，第二学期约 2 月–7 月。无法解析时返回 `false`。
 fn semester_covers_now(label: &str, now: chrono::DateTime<chrono::Local>) -> bool {
-    let re = match regex::Regex::new(r"(\d{4})\s*-\s*(\d{4})\s*第?\s*([一二1-2])") {
-        Ok(re) => re,
-        Err(_) => return false,
-    };
-    let Some(cap) = re.captures(label) else {
+    let Some(cap) = semester_label_regex().captures(label) else {
         return false;
     };
     let start_year: i32 = cap
@@ -198,7 +204,7 @@ pub(crate) fn default_courses<'a>(
             })
             .cloned()
             .collect(),
-        None => courses.to_vec(),
+        None => courses.iter().take(MAX_FALLBACK_COURSES).cloned().collect(),
     }
 }
 
@@ -358,15 +364,11 @@ fn normalize_task(item: &Value, course: &CourseRef) -> Option<TaskItem> {
 }
 
 /// 单门课：取 pEnc → 拉 `behindTask` / `importWeekTask` / `work`。
-async fn collect_course(
-    client: &HbutClient,
-    http: &Client,
-    course: &CourseRef,
-) -> (Vec<TaskItem>, i64, bool) {
-    // 复用 `chaoxing_study::fetch_study_enc`：pEnc/jobEnc 有 5 分钟缓存，
-    // 刷新时不必为 34 门课各重拉一次统计首页（每次约 1.5s，是最贵的一段）。
-    let enc = match super::chaoxing_study::fetch_study_enc(
-        client,
+async fn collect_course(http: &Client, course: &CourseRef) -> (Vec<TaskItem>, i64, bool) {
+    // 复用 `chaoxing_study::fetch_study_enc_with_http`：pEnc/jobEnc 有 5 分钟缓存，
+    // 且不依赖全局 `HbutClient` 写锁。
+    let enc = match super::chaoxing_study::fetch_study_enc_with_http(
+        http,
         &course.course_id,
         &course.clazz_id,
         &course.cpi,
@@ -446,11 +448,11 @@ async fn collect_course(
     (items, finished_total, failed)
 }
 
-/// 跨课程聚合待办任务（带 60s 内存缓存）。
+/// 跨课程聚合待办任务（带 60s 内存缓存，不持有全局 `HbutClient` 锁）。
 ///
 /// 返回 `(bundle, from_cache)`。缓存键由「课程集合签名」决定：换学期/换课程会自然失效。
 pub(crate) async fn collect_pending_tasks(
-    client: &HbutClient,
+    http: &Client,
     courses: &[CourseRef],
     force: bool,
 ) -> Result<(TaskBundle, CacheMeta), DynError> {
@@ -527,11 +529,10 @@ pub(crate) async fn collect_pending_tasks(
         }
     }
 
-    let http = client.client.clone();
     let results: Vec<(Vec<TaskItem>, i64, bool)> = stream::iter(courses.iter().cloned())
         .map(|course| {
             let http = http.clone();
-            async move { collect_course(client, &http, &course).await }
+            async move { collect_course(&http, &course).await }
         })
         .buffer_unordered(CONCURRENCY)
         .collect()
@@ -617,18 +618,29 @@ pub(crate) fn summarize(items: &[TaskItem], finished_work_total: i64) -> Value {
     })
 }
 
-/// 作业清单：`eventType=work`，附带「最近截止」与统计。
-pub(crate) async fn chaoxing_fetch_works_all_courses(
+/// 短持锁阶段：准备学习通课程列表与底层 `reqwest::Client` 克隆句柄。
+///
+/// #1434：调用方拿到结果后立即释放 `state.client` 写锁，避免在长达十余秒的跨课程聚合期间阻塞全应用其他命令。
+pub(crate) async fn prepare_task_courses(
     client: &mut HbutClient,
     semester: Option<&str>,
-    force: bool,
-) -> Result<Value, DynError> {
+) -> Result<(Vec<CourseRef>, Client), DynError> {
     // ⚠️ 课程列表**不要跟着 force 刷新**：那是远程拉取（实测约 20s），
     // 而这里的 force 只表示「重新聚合待办」。课程列表由课程中心页的「刷新」负责。
     let payload = super::chaoxing_courses::chaoxing_fetch_courses(client, None, false).await?;
     let all_courses = parse_courses(&payload, None);
     let courses = default_courses(&all_courses, semester);
-    let (bundle, cache_meta) = collect_pending_tasks(client, &courses, force).await?;
+    Ok((courses, client.client.clone()))
+}
+
+/// 无锁阶段：基于已准备的课程列表与 `reqwest::Client` 聚合作业清单。
+pub(crate) async fn fetch_works_from_courses(
+    http: &Client,
+    courses: &[CourseRef],
+    semester: Option<&str>,
+    force: bool,
+) -> Result<Value, DynError> {
+    let (bundle, cache_meta) = collect_pending_tasks(http, courses, force).await?;
     let works: Vec<TaskItem> = bundle
         .items
         .iter()
@@ -666,7 +678,7 @@ pub(crate) async fn resolve_course_task(
     task_id: &str,
     event_type: &str,
 ) -> Result<Option<TaskItem>, DynError> {
-    let (items, _, failed) = collect_course(client, &client.client, course).await;
+    let (items, _, failed) = collect_course(&client.client, course).await;
     if failed && items.is_empty() {
         return Err(err_box("学习通待办接口暂时不可用，请稍后重试"));
     }
@@ -742,6 +754,23 @@ mod tests {
         let defaulted = default_courses(&courses, None);
         assert!(defaulted.len() <= courses.len());
         assert!(defaulted.iter().all(|c| c.semester != "2025-2026第二学期"));
+    }
+
+    #[test]
+    fn unmatched_semester_fallback_is_capped_to_prevent_request_storm() {
+        // #1434：未匹配到当前学期标签时，回退抓取必须受限于 MAX_FALLBACK_COURSES，不能拉爆 34+ 门历史课
+        let courses: Vec<CourseRef> = (0..34)
+            .map(|i| CourseRef {
+                course_id: format!("c-{i}"),
+                clazz_id: format!("z-{i}"),
+                cpi: "1".into(),
+                name: format!("历史课程 {i}"),
+                semester: "2020-2021第一学期".into(),
+            })
+            .collect();
+        let fallback = default_courses(&courses, None);
+        assert_eq!(fallback.len(), MAX_FALLBACK_COURSES);
+        assert!(CONCURRENCY <= 6);
     }
 
     #[test]

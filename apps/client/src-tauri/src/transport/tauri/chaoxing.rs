@@ -859,9 +859,20 @@ pub(crate) async fn chaoxing_fetch_works_all_courses(
     state: State<'_, AppState>,
     req: ChaoxingTasksRequest,
 ) -> Result<serde_json::Value, String> {
-    let mut client = state.client.write().await;
-    modules::online_learning::chaoxing_work::chaoxing_fetch_works_all_courses(
-        &mut client,
+    // #1434：仅在准备课程列表和克隆底层 HTTP 客户端时短持写锁，随后立刻释放，
+    // 避免耗时 10~20s 的跨课程网络聚合阻塞全应用其他命令。
+    let (courses, http) = {
+        let mut client = state.client.write().await;
+        modules::online_learning::chaoxing_work::prepare_task_courses(
+            &mut client,
+            req.semester.as_deref(),
+        )
+        .await
+        .map_err(|e| e.to_string())?
+    };
+    modules::online_learning::chaoxing_work::fetch_works_from_courses(
+        &http,
+        &courses,
         req.semester.as_deref(),
         req.force.unwrap_or(false),
     )
@@ -874,9 +885,18 @@ pub(crate) async fn chaoxing_fetch_exams_all_courses(
     state: State<'_, AppState>,
     req: ChaoxingTasksRequest,
 ) -> Result<serde_json::Value, String> {
-    let mut client = state.client.write().await;
-    modules::online_learning::chaoxing_exam::chaoxing_fetch_exams_all_courses(
-        &mut client,
+    let (courses, http) = {
+        let mut client = state.client.write().await;
+        modules::online_learning::chaoxing_work::prepare_task_courses(
+            &mut client,
+            req.semester.as_deref(),
+        )
+        .await
+        .map_err(|e| e.to_string())?
+    };
+    modules::online_learning::chaoxing_exam::fetch_exams_from_courses(
+        &http,
+        &courses,
         req.semester.as_deref(),
         req.force.unwrap_or(false),
     )
