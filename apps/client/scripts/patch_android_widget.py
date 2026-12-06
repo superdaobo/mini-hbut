@@ -95,6 +95,7 @@ def copy_widget_resources():
         "res/drawable/widget_background.xml",
         "res/drawable/widget_background_light.xml",
         "res/drawable/widget_background_dark.xml",
+        "res/drawable-night/widget_background.xml",
         "res/drawable-v31/widget_background.xml",
         "res/drawable/widget_preview_today_courses.xml",
         "res/drawable/widget_badge_bg.xml",

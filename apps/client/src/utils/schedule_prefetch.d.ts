@@ -1,6 +1,12 @@
 // 测试 fixture：schedule_prefetch 模块类型声明（与 schedule_prefetch.js 导出对齐）
 export const SCHEDULE_POPUP_PENDING_KEY: string
 export const SCHEDULE_SWITCH_PENDING_KEY: string
+export const SCHEDULE_CALENDAR_FIX_VERSION: string
+
+export function migrateLegacyCalendarStartDateCaches(studentId?: unknown): {
+  migrated: boolean
+  clearedKeys: string[]
+}
 
 export function buildNearestSemesterOrder(
   semesterList: unknown,

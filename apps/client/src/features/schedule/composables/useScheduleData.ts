@@ -10,6 +10,7 @@ import { fetchWithCache, DEFAULT_SWR_OPTIONS, EXTRA_LONG_TTL } from '../../../ut
 import { normalizeSemesterList, resolveCurrentSemester } from '../../../utils/semester.js'
 import {
   getCachedScheduleSnapshot,
+  migrateLegacyCalendarStartDateCaches,
   readScheduleRenderSnapshot,
   writeScheduleRenderSnapshot,
   writeScheduleRenderSnapshotWeek,
@@ -372,8 +373,19 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     // 始终从原始教务 + 自定义课程重算有效课表，避免冷启动闪回已移除课程。
     mergeCurrentScheduleSources()
 
+    const savedMetaCurrentWeek = Number(saved.meta?.current_week || 0)
     semester.applyMeta(saved.meta, resolvedSemester)
-    const nextWeek = Number(saved.selected_week || semester.currentWeek.value || 1)
+    const todayWeek = semester.weekOfToday.value
+    const rawSavedSelectedWeek = Number(saved.selected_week || 0)
+    // #1435：当今天正处于当前学期区间内，若快照保存时的 current_week 已落后于今天的真实周次
+    // （跨周，或旧版本静态缓存停留在第 1 周），优先直接定位到今日所属当前周，而非停留在旧周次。
+    const snapshotCrossedWeek =
+      todayWeek > 0 &&
+      savedMetaCurrentWeek > 0 &&
+      savedMetaCurrentWeek !== todayWeek
+    const nextWeek = snapshotCrossedWeek
+      ? todayWeek
+      : (rawSavedSelectedWeek || semester.currentWeek.value || 1)
     const safeWeek = Math.min(Math.max(nextWeek, 1), Math.max(Number(semester.totalWeeks.value || 1), 1))
     semester.selectedWeek.value = safeWeek
     syncTime.value = String(saved.sync_time || '').trim()
@@ -506,6 +518,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     const sid = resolveDisplayStudentId(props.studentId)
     const sem = String(targetSemester || semester.semester.value || semester.semesterDraft.value || '').trim()
     if (!sid) return false
+    migrateLegacyCalendarStartDateCaches(sid)
     const snapshot = readScheduleRenderSnapshot(sid, sem || '')
     if (!snapshot) return false
     return applyScheduleRenderSnapshot(snapshot, snapshotOptions)

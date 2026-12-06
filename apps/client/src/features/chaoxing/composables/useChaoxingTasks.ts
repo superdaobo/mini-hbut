@@ -62,6 +62,7 @@ export interface ChaoxingTasksApi {
   tasksError: ReturnType<typeof ref<string>>
   tasksLoaded: ReturnType<typeof ref<boolean>>
   loadTasks: (options?: { force?: boolean }) => Promise<void>
+  disposeTasks: () => void
   openWorkList: () => void
   openExamList: () => void
   resolveTaskUrl: (item: ChaoxingTaskItem) => Promise<string>
@@ -77,20 +78,31 @@ export const useChaoxingTasks = (core: ChaoxingHubCore): ChaoxingTasksApi => {
   const tasksLoading = ref(false)
   const tasksError = ref('')
   const tasksLoaded = ref(false)
+  let staleRefreshTimer: number | null = null
+
+  const clearStaleRefreshTimer = () => {
+    if (staleRefreshTimer !== null) {
+      window.clearTimeout(staleRefreshTimer)
+      staleRefreshTimer = null
+    }
+  }
 
   /** 拉取聚合清单（作业 + 考试；第二次命中后端 60s 缓存） */
   const loadTasks = async ({ force = false } = {}) => {
-    if (tasksLoading.value) return
+    if (core.mutable.disposed || tasksLoading.value) return
+    clearStaleRefreshTimer()
     tasksLoading.value = true
     tasksError.value = ''
     try {
       const workRes = await core.cxInvoke('chaoxing_fetch_works_all_courses', { force })
+      if (core.mutable.disposed) return
       if (workRes?.success === false) throw new Error(workRes?.error || '作业清单加载失败')
       works.value = Array.isArray(workRes?.items) ? (workRes.items as ChaoxingTaskItem[]) : []
       workStats.value = { ...emptyStats(), ...((workRes?.stats as ChaoxingTaskStats) || {}) }
       nearestWork.value = (workRes?.nearest as ChaoxingTaskNearest) || null
 
       const examRes = await core.cxInvoke('chaoxing_fetch_exams_all_courses', { force })
+      if (core.mutable.disposed) return
       if (examRes?.success === false) throw new Error(examRes?.error || '考试清单加载失败')
       exams.value = Array.isArray(examRes?.items) ? (examRes.items as ChaoxingTaskItem[]) : []
       examStats.value = { ...emptyStats(), ...((examRes?.stats as ChaoxingTaskStats) || {}) }
@@ -99,16 +111,23 @@ export const useChaoxingTasks = (core: ChaoxingHubCore): ChaoxingTasksApi => {
       tasksLoaded.value = true
       // 磁盘缓存已过期：先把旧数据画出来，再静默刷新一次（避免空白等 20 秒）
       const stale = Boolean(workRes?.cache_stale || examRes?.cache_stale)
-      if (stale && !force) {
-        window.setTimeout(() => {
+      if (stale && !force && !core.mutable.disposed) {
+        staleRefreshTimer = window.setTimeout(() => {
+          staleRefreshTimer = null
+          if (core.mutable.disposed) return
           void loadTasks({ force: true })
         }, 600)
       }
     } catch (e) {
+      if (core.mutable.disposed) return
       tasksError.value = String((e as Error)?.message || e || '清单加载失败')
     } finally {
       tasksLoading.value = false
     }
+  }
+
+  const disposeTasks = () => {
+    clearStaleRefreshTimer()
   }
 
   const openWorkList = () => {
@@ -156,6 +175,7 @@ export const useChaoxingTasks = (core: ChaoxingHubCore): ChaoxingTasksApi => {
     tasksError,
     tasksLoaded,
     loadTasks,
+    disposeTasks,
     openWorkList,
     openExamList,
     resolveTaskUrl

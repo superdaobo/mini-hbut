@@ -122,21 +122,36 @@ fn index_url(course_id: &str, clazz_id: &str, cpi: &str) -> String {
     format!("{STAT2_INDEX}?courseid={course_id}&clazzid={clazz_id}&cpi={cpi}&ut=s")
 }
 
-/// 从统计页 HTML 提取 32 位 pEnc（5 种写法兼容，与历史实现一致）
+/// 从统计页 HTML 提取 32 位 pEnc（5 种写法兼容，与历史实现一致；静态预编译避免循环中重复编译正则）
+fn penc_regexes() -> &'static [regex::Regex] {
+    static RE: OnceLock<Vec<regex::Regex>> = OnceLock::new();
+    RE.get_or_init(|| {
+        [
+            r#"id="pEnc"\s+value="([a-fA-F0-9]{32})""#,
+            r#"id='pEnc'\s+value='([a-fA-F0-9]{32})'"#,
+            r#"name="pEnc"\s+value="([a-fA-F0-9]{32})""#,
+            r#"pEnc["']?\s*[:=]\s*["']([a-fA-F0-9]{32})["']"#,
+            r#"pEnc=([a-fA-F0-9]{32})"#,
+        ]
+        .iter()
+        .filter_map(|pat| regex::Regex::new(pat).ok())
+        .collect()
+    })
+}
+
+fn job_enc_regex() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(r#"jobEnc\s*=\s*['"]([a-fA-F0-9]{32})['"]"#)
+            .expect("valid static jobEnc regex")
+    })
+}
+
 pub(crate) fn extract_penc(html: &str) -> String {
-    let patterns = [
-        r#"id="pEnc"\s+value="([a-fA-F0-9]{32})""#,
-        r#"id='pEnc'\s+value='([a-fA-F0-9]{32})'"#,
-        r#"name="pEnc"\s+value="([a-fA-F0-9]{32})""#,
-        r#"pEnc["']?\s*[:=]\s*["']([a-fA-F0-9]{32})["']"#,
-        r#"pEnc=([a-fA-F0-9]{32})"#,
-    ];
-    for pat in patterns {
-        if let Ok(re) = regex::Regex::new(pat) {
-            if let Some(cap) = re.captures(html) {
-                if let Some(m) = cap.get(1) {
-                    return m.as_str().to_string();
-                }
+    for re in penc_regexes() {
+        if let Some(cap) = re.captures(html) {
+            if let Some(m) = cap.get(1) {
+                return m.as_str().to_string();
             }
         }
     }
@@ -167,9 +182,9 @@ pub(crate) struct StudyEnc {
     pub index_url: String,
 }
 
-/// 取 pEnc + jobEnc（5 分钟缓存）
-pub(crate) async fn fetch_study_enc(
-    client: &HbutClient,
+/// 取 pEnc + jobEnc（5 分钟缓存；支持脱离 `HbutClient` 写锁直接复用 `reqwest::Client`）
+pub(crate) async fn fetch_study_enc_with_http(
+    http: &reqwest::Client,
     course_id: &str,
     clazz_id: &str,
     cpi: &str,
@@ -194,8 +209,7 @@ pub(crate) async fn fetch_study_enc(
         }
     }
 
-    let html = client
-        .client
+    let html = http
         .get(&url)
         .header("Referer", "https://mooc1.chaoxing.com/")
         .header("User-Agent", UA)
@@ -209,9 +223,8 @@ pub(crate) async fn fetch_study_enc(
     if penc.is_empty() {
         return Err(err_box(classify_penc_failure(&html)));
     }
-    let job_enc = regex::Regex::new(r#"jobEnc\s*=\s*['"]([a-fA-F0-9]{32})['"]"#)
-        .ok()
-        .and_then(|re| re.captures(&html))
+    let job_enc = job_enc_regex()
+        .captures(&html)
         .and_then(|c| c.get(1).map(|m| m.as_str().to_string()))
         .unwrap_or_default();
     write_cache(cache_key, json!({ "penc": penc, "jobEnc": job_enc })).await;
@@ -220,6 +233,16 @@ pub(crate) async fn fetch_study_enc(
         job_enc,
         index_url: url,
     })
+}
+
+/// 取 pEnc + jobEnc（5 分钟缓存）
+pub(crate) async fn fetch_study_enc(
+    client: &HbutClient,
+    course_id: &str,
+    clazz_id: &str,
+    cpi: &str,
+) -> Result<StudyEnc, DynError> {
+    fetch_study_enc_with_http(&client.client, course_id, clazz_id, cpi).await
 }
 
 /// 取 pEnc 与 Referer（两段式的第一步，5 分钟缓存）
