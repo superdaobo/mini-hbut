@@ -418,7 +418,7 @@ html.dark .schedule-view .modal-content {
 /* 课表 - 侧边栏/工具面板 */
 html.dark .schedule-view .sidebar,
 html.dark .schedule-view .drawer,
-html.dark .schedule-view [class*="drawer"],
+html.dark .schedule-view [class*="drawer"]:not(:where(.drawer-action)),
 html.dark .schedule-view [class*="sidebar"] {
   background: var(--ui-surface-card) !important;
   color: var(--ui-text) !important;

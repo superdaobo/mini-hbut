@@ -147,6 +147,17 @@ describe('dark mode round 2 · stage 1 (#1305)', () => {
     }
   })
 
+  it('#1445 课表抽屉兜底色不会盖过操作按钮的样式', () => {
+    const rules = parseRules(dark.replace(/\/\*[\s\S]*?\*\//g, ''))
+    const unscopedDrawerFallback =
+      /(?:^|,)\s*html\.dark\s+\.schedule-view\s+\[class\*=["']drawer["']\]\s*(?:,|$)/
+    const importantColors = /(?:^|;)\s*(?:background(?:-color)?|color)\s*:[^;]*!important/i
+
+    expect(rules.filter(({ selector, body }) =>
+      unscopedDrawerFallback.test(selector) && importantColors.test(body)
+    )).toEqual([])
+  })
+
   it('#1445 暗色基础规则不得带 !important 压死同组件的无 !important 变体规则', () => {
     const rules = parseRules(dark.replace(/\/\*[\s\S]*?\*\//g, ''))
     const parseDecls = (body: string) => {
