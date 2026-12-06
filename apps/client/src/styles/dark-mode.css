@@ -415,19 +415,24 @@ html.dark .schedule-view .modal-content {
   color: var(--ui-text);
 }
 
-/* 课表 - 侧边栏/工具面板 */
+/* 课表 - 侧边栏/工具面板（仅匹配面板容器，避免通配 [class*="drawer"] 误伤遮罩、分段高亮与按钮） */
 html.dark .schedule-view .sidebar,
 html.dark .schedule-view .drawer,
-html.dark .schedule-view [class*="drawer"]:not(:where(.drawer-action)),
+html.dark .schedule-view .drawer-panel,
 html.dark .schedule-view [class*="sidebar"] {
-  background: var(--ui-surface-card) !important;
-  color: var(--ui-text) !important;
+  background: var(--ui-surface-card);
+  color: var(--ui-text);
 }
 
 /* 课表工具面板 - 详细样式 */
 html.dark .schedule-view .drawer-panel {
   background: var(--ui-surface-card);
   border-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .schedule-view .drawer-title-icon {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
 }
 
 html.dark .schedule-view .drawer-title {

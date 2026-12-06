@@ -147,14 +147,14 @@ describe('dark mode round 2 · stage 1 (#1305)', () => {
     }
   })
 
-  it('#1445 课表抽屉兜底色不会盖过操作按钮的样式', () => {
+  it('#1445 课表抽屉兜底色不得用通配 [class*="drawer"] !important 盖过遮罩/分段高亮/操作按钮', () => {
     const rules = parseRules(dark.replace(/\/\*[\s\S]*?\*\//g, ''))
-    const unscopedDrawerFallback =
-      /(?:^|,)\s*html\.dark\s+\.schedule-view\s+\[class\*=["']drawer["']\]\s*(?:,|$)/
+    const wildcardDrawerFallback =
+      /(?:^|,)\s*html\.dark\s+\.schedule-view\s+\[class\*=["']drawer["']\]/
     const importantColors = /(?:^|;)\s*(?:background(?:-color)?|color)\s*:[^;]*!important/i
 
     expect(rules.filter(({ selector, body }) =>
-      unscopedDrawerFallback.test(selector) && importantColors.test(body)
+      wildcardDrawerFallback.test(selector) && importantColors.test(body)
     )).toEqual([])
   })
 
