@@ -133,4 +133,105 @@ describe('dark mode round 2 · stage 1 (#1305)', () => {
     const missing = lightBackgroundClasses(gridCss).filter((cls) => !darkCovers(combined, cls))
     expect(missing).toEqual([])
   })
+
+  it('#1445 校历更新时间徽标不得用浅底 !important 盖过暗色样式', () => {
+    const calendarVue = readSource('src/components/CalendarView.vue')
+    const calendarCss = calendarVue.slice(calendarVue.indexOf('<style'))
+    const updatedAtRules = parseRules(calendarCss).filter((r) =>
+      r.selector.includes('.calendar-updated-at')
+    )
+    expect(updatedAtRules.length).toBeGreaterThan(0)
+    for (const rule of updatedAtRules) {
+      expect(rule.body, rule.selector).not.toMatch(/!important/i)
+      expect(rule.body, rule.selector).not.toMatch(/background(?:-color)?:\s*#f0f4f8\s*;/i)
+    }
+  })
+
+  it('#1445 暗色基础规则不得带 !important 压死同组件的无 !important 变体规则', () => {
+    const rules = parseRules(dark.replace(/\/\*[\s\S]*?\*\//g, ''))
+    const parseDecls = (body: string) => {
+      const map = new Map<string, boolean>()
+      for (const raw of body.split(';')) {
+        const idx = raw.indexOf(':')
+        if (idx === -1) continue
+        const prop = raw.slice(0, idx).trim().toLowerCase()
+        const val = raw.slice(idx + 1).trim()
+        if (!prop || !val) continue
+        map.set(prop, /!important\s*$/i.test(val))
+      }
+      return map
+    }
+    const baseVariantPairs: Array<{ base: string; variant: string; props: string[] }> = [
+      {
+        base: 'html.dark .privacy-data-view .link-btn, html.dark .privacy-data-view .action-btn',
+        variant: 'html.dark .privacy-data-view .action-btn.danger',
+        props: ['background', 'border-color', 'color']
+      },
+      {
+        base: 'html.dark .ghost-btn, html.dark .link-btn',
+        variant: 'html.dark .privacy-data-view .link-btn, html.dark .privacy-data-view .action-btn',
+        props: ['color']
+      },
+      {
+        base: 'html.dark .schedule-view .drawer-action',
+        variant: 'html.dark .schedule-view .drawer-action.ghost',
+        props: ['background', 'border', 'color', 'box-shadow']
+      },
+      {
+        base: 'html.dark .schedule-view .drawer-action',
+        variant: 'html.dark .schedule-view .drawer-action.add-course',
+        props: ['background', 'box-shadow']
+      },
+      {
+        base: 'html.dark .detail-score',
+        variant: 'html.dark .grade-view .detail-score.excellent',
+        props: ['color']
+      },
+      {
+        base: 'html.dark .campus-network-view .toggle',
+        variant: 'html.dark .campus-network-view .toggle.on',
+        props: ['background']
+      },
+      {
+        base: 'html.dark .settings-view .debug-level',
+        variant: 'html.dark .settings-view .debug-log-item.lvl-error .debug-level',
+        props: ['background', 'color']
+      },
+      {
+        base: 'html.dark body .config-editor .tab-btn',
+        variant: 'html.dark body .config-editor .tab-btn.active',
+        props: ['background', 'color']
+      },
+      {
+        base: 'html.dark .ios26-select-item-label',
+        variant: 'html.dark .ios26-select-item.is-active .ios26-select-item-label',
+        props: ['color']
+      },
+      {
+        base: 'html.dark .offline-banner',
+        variant: 'html.dark body .calendar-view .offline-banner',
+        props: ['background', 'background-color', 'color']
+      }
+    ]
+
+    for (const pair of baseVariantPairs) {
+      const baseRule = rules.find((r) => r.selector === pair.base)
+      const variantRule = rules.find((r) => r.selector === pair.variant)
+      expect(baseRule, `missing base rule: ${pair.base}`).toBeDefined()
+      expect(variantRule, `missing variant rule: ${pair.variant}`).toBeDefined()
+      const baseDecls = parseDecls(baseRule!.body)
+      const variantDecls = parseDecls(variantRule!.body)
+      for (const prop of pair.props) {
+        const baseImp = baseDecls.get(prop) === true
+        const variantHas = variantDecls.has(prop)
+        const variantImp = variantDecls.get(prop) === true
+        if (variantHas) {
+          expect(
+            baseImp && !variantImp,
+            `${pair.base} 的 ${prop} 不应带 !important 压过 ${pair.variant}`
+          ).toBe(false)
+        }
+      }
+    }
+  })
 })

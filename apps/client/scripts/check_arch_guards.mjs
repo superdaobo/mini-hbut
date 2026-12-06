@@ -279,8 +279,8 @@ function walkFiles(dir, extensions) {
 
 // ------------------------------------------------- 7. #1445 CSS !important 棘轮守卫
 {
-  const MAX_TOTAL_IMPORTANT = 440
-  const MAX_DARK_MODE_IMPORTANT = 354
+  const MAX_TOTAL_IMPORTANT = 389
+  const MAX_DARK_MODE_IMPORTANT = 303
   const countImportant = (source) => (source.match(/!important/gi) || []).length
 
   const cssFiles = walkFiles(join(repoRoot, 'src'), ['.css'])

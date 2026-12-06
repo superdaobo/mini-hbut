@@ -34,12 +34,33 @@ export interface CloudSyncLocalStatus extends Record<string, unknown> {
 
 export const CLOUD_SYNC_UPDATED_EVENT = 'hbu-cloud-sync-updated'
 
-export interface CloudSyncDownloadRecord {
+export interface CloudSyncDownloadSummary {
+  revision: number
   updatedAt: number
-  detail: Record<string, unknown>
+  personalEventsRevision: number
+  /** null 表示全量或未指定学期；非空数组表示累计变更过的学期列表 */
+  scheduleSemesters: string[] | null
 }
 
-const latestCloudDownloadByStudent = new Map<string, CloudSyncDownloadRecord>()
+let cloudDownloadRevisionSeq = 0
+const latestCloudDownloadByStudent = new Map<string, CloudSyncDownloadSummary>()
+
+export const clearCloudSyncDownloadSummary = (studentId?: unknown): void => {
+  if (studentId === undefined || studentId === null || studentId === '') {
+    latestCloudDownloadByStudent.clear()
+    return
+  }
+  const sid = toSafeText(studentId)
+  if (sid) {
+    latestCloudDownloadByStudent.delete(sid)
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('hbu-session-logout', () => {
+    clearCloudSyncDownloadSummary()
+  })
+}
 
 const dispatchCloudSyncEvent = (detail: Record<string, unknown> = {}): void => {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
@@ -105,37 +126,53 @@ export const commitCloudSyncResult = (
     ...(payload && typeof payload === 'object' ? payload : {})
   }
   if (result.action === 'download' && result.success) {
+    // #1445：仅保留轻量单调版本号与变更摘要，绝不跨会话驻留完整备份响应载荷。
+    const prev = latestCloudDownloadByStudent.get(sid)
+    const nextRevision = ++cloudDownloadRevisionSeq
+    const personalEventsApplied =
+      (payload as any)?.personalEventsApplied?.applied === true
+    const rawSemesters = Array.isArray((payload as any)?.academicApplied?.scheduleSemesters)
+      ? ((payload as any).academicApplied.scheduleSemesters as unknown[])
+          .map((item) => toSafeText(item))
+          .filter(Boolean)
+      : []
+    const mergedSemesters =
+      !rawSemesters.length || (prev && prev.scheduleSemesters === null)
+        ? null
+        : Array.from(new Set([...(prev?.scheduleSemesters || []), ...rawSemesters]))
     latestCloudDownloadByStudent.set(sid, {
+      revision: nextRevision,
       updatedAt: now,
-      detail: eventDetail
+      personalEventsRevision: personalEventsApplied
+        ? nextRevision
+        : (prev?.personalEventsRevision ?? 0),
+      scheduleSemesters: mergedSemesters
     })
   }
   dispatchCloudSyncEvent(eventDetail)
   return saved
 }
 
-export const getLatestCloudSyncDownload = (studentId: unknown): CloudSyncDownloadRecord | null => {
+export const getLatestCloudSyncDownload = (studentId: unknown): CloudSyncDownloadSummary | null => {
   const sid = toSafeText(studentId)
   if (!sid) return null
   const inMemory = latestCloudDownloadByStudent.get(sid)
-  if (inMemory) return inMemory
+  if (inMemory) {
+    return {
+      ...inMemory,
+      scheduleSemesters: inMemory.scheduleSemesters ? [...inMemory.scheduleSemesters] : null
+    }
+  }
   const persisted = readCloudSyncStatusInternal(sid)
   const lastDownloadAt = Number(persisted?.lastDownloadAt || 0)
   if (!persisted || !persisted.lastDownloadOk || !Number.isFinite(lastDownloadAt) || lastDownloadAt <= 0) {
     return null
   }
   return {
+    revision: 0,
     updatedAt: lastDownloadAt,
-    detail: {
-      ...persisted,
-      studentId: sid,
-      action: 'download',
-      success: true,
-      updatedAt: lastDownloadAt,
-      personalEventsApplied: {
-        applied: persisted.lastDownloadApplyPersonalEvents !== false
-      }
-    }
+    personalEventsRevision: persisted.lastDownloadApplyPersonalEvents !== false ? lastDownloadAt : 0,
+    scheduleSemesters: null
   }
 }
 
@@ -153,6 +190,7 @@ export const getCloudSyncLocalStatus = (studentId: unknown): CloudSyncLocalStatu
 export const resetCloudSyncCooldownForSession = (studentId: unknown): void => {
   const sid = toSafeText(studentId)
   if (!sid || !isValidStudentId(sid)) return
+  clearCloudSyncDownloadSummary(sid)
   clearLastSuccessTs(sid, 'upload')
   clearLastSuccessTs(sid, 'download')
   clearLastSuccessTs(sid, 'manual')

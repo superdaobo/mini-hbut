@@ -290,8 +290,8 @@ html.dark .modal-overlay {
 
 html.dark .modal-card,
 html.dark .modal-content {
-  background-color: var(--ui-surface-card) !important;
-  color: var(--ui-text) !important;
+  background-color: var(--ui-surface-card);
+  color: var(--ui-text);
 }
 
 /* ─── 首页特定元素 ─── */
@@ -463,10 +463,10 @@ html.dark .schedule-view .drawer-course-group {
 
 /* 课表工具 - 按钮 */
 html.dark .schedule-view .drawer-action {
-  border: none !important;
-  color: #ffffff !important;
-  background: linear-gradient(135deg, #3b82f6, #06b6d4) !important;
-  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.22) !important;
+  border: none;
+  color: #ffffff;
+  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.22);
 }
 
 html.dark .schedule-view .drawer-action.ghost {
@@ -521,9 +521,9 @@ html.dark .schedule-view .drawer-style-chip {
 
 html.dark .schedule-view .drawer-view-chip.active,
 html.dark .schedule-view .drawer-style-chip.active {
-  color: #ffffff !important;
-  background: var(--ui-primary, #2563eb) !important;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35) !important;
+  color: #ffffff;
+  background: var(--ui-primary, #2563eb);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
 }
 
 /* 课表工具 - 提示和状态 */
@@ -712,9 +712,9 @@ html.dark .privacy-data-view .muted {
 
 html.dark .privacy-data-view .link-btn,
 html.dark .privacy-data-view .action-btn {
-  background: color-mix(in oklab, #0f172a 55%, #1e293b 45%) !important;
-  border-color: rgba(148, 163, 184, 0.22) !important;
-  color: var(--ui-text) !important;
+  background: color-mix(in oklab, #0f172a 55%, #1e293b 45%);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: var(--ui-text);
 }
 
 html.dark .privacy-data-view .action-btn.danger {
@@ -752,8 +752,8 @@ html.dark .profile-card,
 html.dark .status-card,
 html.dark .func-grid,
 html.dark .legal-card {
-  background-color: var(--ui-surface-card) !important;
-  border: 1px solid rgba(148, 163, 184, 0.15) !important;
+  background-color: var(--ui-surface-card);
+  border: 1px solid rgba(148, 163, 184, 0.15);
 }
 
 html.dark .me-view .privacy-policy-entry {
@@ -827,8 +827,8 @@ html.dark .login-container {
 
 /* ─── 离线横幅 ─── */
 html.dark .offline-banner {
-  background-color: rgba(30, 58, 138, 0.3) !important;
-  color: #93c5fd !important;
+  background-color: rgba(30, 58, 138, 0.3);
+  color: #93c5fd;
 }
 
 /* ─── 按钮 ─── */
@@ -866,7 +866,7 @@ html.dark .campus-code-view,
 html.dark .library-view,
 html.dark .resource-share-view,
 html.dark .ai-view {
-  background-color: var(--ui-bg-page) !important;
+  background-color: var(--ui-bg-page);
 }
 
 html.dark .school-inbox-page {
@@ -947,7 +947,7 @@ html.dark .glass-list-card {
 }
 
 html.dark .trans-item {
-  background: rgba(15, 23, 42, 0.6) !important;
+  background: rgba(15, 23, 42, 0.6);
 }
 
 html.dark .trans-item:hover {
@@ -970,7 +970,7 @@ html.dark .page-header {
 }
 
 html.dark .profile-card {
-  background: var(--ui-surface-card) !important;
+  background: var(--ui-surface-card);
 }
 
 html.dark .profile-gradient-bg {
@@ -1036,7 +1036,7 @@ html.dark .sync-interval-row {
 }
 
 html.dark .notify-message-card {
-  background: var(--ui-surface-card) !important;
+  background: var(--ui-surface-card);
 }
 
 html.dark .notify-message-card.unread {
@@ -1193,7 +1193,7 @@ html.dark .date-group-label {
 }
 
 html.dark .trans-item {
-  background: rgba(30, 41, 59, 0.5) !important;
+  background: rgba(30, 41, 59, 0.5);
 }
 
 html.dark .trans-item:hover {
@@ -1203,7 +1203,7 @@ html.dark .trans-item:hover {
 /* ─── 个人信息暗色补充 ─── */
 html.dark .profile-card,
 html.dark .info-card {
-  background: var(--ui-surface-card) !important;
+  background: var(--ui-surface-card);
 }
 
 html.dark .profile-name,
@@ -1262,7 +1262,7 @@ html.dark .notify-msg-time {
 html.dark .notify-type-card,
 html.dark .sync-settings-card,
 html.dark .notify-message-card {
-  background: var(--ui-surface-card) !important;
+  background: var(--ui-surface-card);
 }
 
 html.dark .notify-detail-list li {
@@ -1278,7 +1278,7 @@ html.dark .detail-sub {
 }
 
 html.dark .detail-score {
-  color: #60a5fa !important;
+  color: #60a5fa;
 }
 
 html.dark .action-btn.secondary {
@@ -1317,9 +1317,9 @@ html.dark .intro-card,
 html.dark .config-card,
 html.dark .actions-card,
 html.dark .preview-wrap {
-  background: var(--ui-surface-card) !important;
-  border-color: rgba(148, 163, 184, 0.12) !important;
-  color: var(--ui-text) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.12);
+  color: var(--ui-text);
 }
 
 html.dark .semester-chip,
@@ -1583,23 +1583,23 @@ html.dark .dialog-btn.ghost {
 
 /* ─── 设置页面 - 选项卡片 option-chip ─── */
 html.dark .option-chip {
-  background: linear-gradient(160deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.85)) !important;
-  border-color: color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.2)) !important;
-  color: var(--ui-text) !important;
+  background: linear-gradient(160deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.85));
+  border-color: color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.2));
+  color: var(--ui-text);
 }
 
 html.dark .option-chip strong {
-  color: var(--ui-text) !important;
+  color: var(--ui-text);
 }
 
 html.dark .option-chip small {
-  color: var(--ui-text-muted) !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .option-chip.active {
-  background: linear-gradient(160deg, rgba(37, 99, 235, 0.25), rgba(14, 165, 233, 0.15)) !important;
-  border-color: color-mix(in oklab, var(--ui-primary) 60%, rgba(148, 163, 184, 0.3)) !important;
-  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.2) !important;
+  background: linear-gradient(160deg, rgba(37, 99, 235, 0.25), rgba(14, 165, 233, 0.15));
+  border-color: color-mix(in oklab, var(--ui-primary) 60%, rgba(148, 163, 184, 0.3));
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.2);
 }
 
 /* ─── 设置页面 - 预设卡片 preset-card ─── */
@@ -1707,7 +1707,7 @@ html.dark .ios26-select-item.is-active {
 }
 
 html.dark .ios26-select-item-label {
-  color: var(--ios-select-text) !important;
+  color: var(--ios-select-text);
 }
 
 html.dark .ios26-select-item.is-active .ios26-select-item-label {
@@ -1748,8 +1748,8 @@ html.dark body :is(
 ) {
   background:
     radial-gradient(120% 90% at 8% 0%, rgba(37, 99, 235, 0.16), transparent 44%),
-    linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111c2f 100%) !important;
-  color: var(--ui-text) !important;
+    linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111c2f 100%);
+  color: var(--ui-text);
 }
 
 /* 校历页级背景对齐成绩查询：中性 slate，去掉蓝径向染色 */
@@ -1831,8 +1831,8 @@ html.dark body .config-editor :is(input::placeholder, textarea::placeholder) {
 }
 
 html.dark body .config-editor .tab-btn {
-  background: rgba(30, 41, 59, 0.92) !important;
-  color: #bfdbfe !important;
+  background: rgba(30, 41, 59, 0.92);
+  color: #bfdbfe;
 }
 
 html.dark body .config-editor .tab-btn.active {
@@ -1980,9 +1980,9 @@ html.dark body .ai-view :is(.back-btn, .history-btn, .new-chat-btn, .history-clo
 }
 
 html.dark body .ai-view .message-row.assistant .bubble {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
-  border: 1px solid rgba(148, 163, 184, 0.22) !important;
-  color: var(--ui-text) !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: var(--ui-text);
 }
 
 html.dark body .ai-view .message-row.user .bubble {
@@ -2268,9 +2268,9 @@ html.dark body .schedule-view :is(.topbar-semester, .day-label, .month-label, .t
   color: var(--ui-text-muted) !important;
 }
 
+html.dark body .schedule-view .schedule-topbar .menu-btn,
+html.dark body .schedule-view .week-selector .ios26-select-trigger,
 html.dark body .schedule-view :is(
-  .schedule-topbar .menu-btn,
-  .week-selector .ios26-select-trigger,
   .semester-badge-btn,
   .semester-badge-popover,
   .modal-content,
@@ -2284,10 +2284,10 @@ html.dark body .schedule-view :is(
   .manage-course-card,
   .confirm-modal
 ) {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.9)) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #e2e8f0 !important;
-  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.28) !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.9));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.28);
 }
 
 /* 课表 - 周选择器：融入顶栏，去掉方框感（#1139） */
@@ -2925,7 +2925,7 @@ html.dark .text-gray-500 {
 /* ─── 通用次要文字 / 幽灵按钮 ─── */
 html.dark .ghost-btn,
 html.dark .link-btn {
-  color: #93c5fd !important;
+  color: #93c5fd;
 }
 
 html.dark .panel-forward__text {
@@ -2986,7 +2986,7 @@ html.dark .campus-network-view .icon-btn {
 }
 
 html.dark .campus-network-view .toggle {
-  background: #475569 !important;
+  background: #475569;
 }
 
 html.dark .campus-network-view .toggle.on {
@@ -3455,8 +3455,8 @@ html.dark .settings-view .debug-scope {
 }
 
 html.dark .settings-view .debug-level {
-  background: rgba(16, 185, 129, 0.18) !important;
-  color: #6ee7b7 !important;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
 }
 
 html.dark .settings-view .debug-log-item.lvl-debug .debug-level {
@@ -3554,7 +3554,7 @@ html.dark .home-feature-tab.is-active {
    scoped 编译器降级，统一迁到全局样式。
    ═══════════════════════════════════════════════════════════════ */
 
-html[data-theme='graphite_night'] .campus-code-view {
+html[data-theme='graphite_night'] body .campus-code-view {
   background:
     radial-gradient(130% 120% at 8% 0%, rgba(37, 99, 235, 0.16), transparent 42%),
     linear-gradient(180deg, #07111f 0%, #0d1726 52%, #132132 100%);
@@ -3641,7 +3641,7 @@ html.window-resizing .ios26-select-sheet {
   transition: none !important;
 }
 
-html[data-theme='graphite_night'] .ai-view {
+html[data-theme='graphite_night'] body .ai-view {
   background:
     radial-gradient(135% 120% at 6% 0%, rgba(37, 99, 235, 0.14), transparent 42%),
     linear-gradient(180deg, #07111f 0%, #0d1726 52%, #132132 100%);
