@@ -171,7 +171,8 @@ export const getLatestCloudSyncDownload = (studentId: unknown): CloudSyncDownloa
   return {
     revision: 0,
     updatedAt: lastDownloadAt,
-    personalEventsRevision: persisted.lastDownloadApplyPersonalEvents !== false ? lastDownloadAt : 0,
+    // 页面首次加载会读本地日程，补刷只跟踪本进程应用的新变更。
+    personalEventsRevision: 0,
     scheduleSemesters: null
   }
 }
@@ -190,7 +191,6 @@ export const getCloudSyncLocalStatus = (studentId: unknown): CloudSyncLocalStatu
 export const resetCloudSyncCooldownForSession = (studentId: unknown): void => {
   const sid = toSafeText(studentId)
   if (!sid || !isValidStudentId(sid)) return
-  clearCloudSyncDownloadSummary(sid)
   clearLastSuccessTs(sid, 'upload')
   clearLastSuccessTs(sid, 'download')
   clearLastSuccessTs(sid, 'manual')
