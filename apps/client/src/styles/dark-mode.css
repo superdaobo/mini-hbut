@@ -3,36 +3,51 @@
    覆盖所有页面的背景、文字、卡片、边框等颜色
    ═══════════════════════════════════════════════════════════════ */
 
-/* ─── CSS 变量覆盖 ─── */
-html.dark {
+/* ─── 语义化主题变量（同时覆盖 html.dark 夜间模式与 graphite_night 深色预设） ─── */
+html.dark,
+html[data-theme='graphite_night'] {
+  --ui-bg-page: #0f172a;
   --ui-surface: rgba(30, 41, 59, 0.85);
+  --ui-surface-card: #1e293b;
+  --ui-surface-subtle: rgba(15, 23, 42, 0.72);
+  --ui-surface-muted: #334155;
+  --ui-surface-input: rgba(15, 23, 42, 0.7);
+  --ui-surface-border: rgba(148, 163, 184, 0.24);
+  --ui-border-subtle: rgba(148, 163, 184, 0.24);
+  --ui-border-strong: rgba(148, 163, 184, 0.36);
   --ui-card-bg: rgba(30, 41, 59, 0.92);
   --ui-surface-elevated: #1e293b;
   --ui-text: #e2e8f0;
+  --ui-text-primary: #f1f5f9;
+  --ui-text-secondary: #cbd5e1;
+  --ui-text-muted: #94a3b8;
   --ui-muted: #94a3b8;
   --ui-primary: #60a5fa;
-  --ui-bg-gradient: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
   --gray-100: #0f172a;
   --gray-50: #1e293b;
   color-scheme: dark;
-  background: #0f172a;
+}
+
+html.dark {
+  --ui-bg-gradient: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+  background: var(--ui-bg-page);
 }
 
 /* ─── Body 基础 ─── */
 html.dark body {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--ui-bg-page);
+  color: var(--ui-text);
   min-width: 100vw;
 }
 
 html.dark #app {
-  background: #0f172a;
+  background: var(--ui-bg-page);
   min-height: 100%;
   min-width: 100vw;
 }
 
 html.dark .app-shell {
-  background: #0f172a;
+  background: var(--ui-bg-page);
   min-width: 100vw;
 }
 
@@ -40,7 +55,7 @@ html.dark .app-shell {
 /* #1445：Tailwind v4 工具类位于 @layer tailwind，无层选择器天然优于层内工具类，无需 !important */
 html.dark .dashboard-root,
 html.dark .bg-\[\#f0f4f8\] {
-  background-color: #0f172a;
+  background-color: var(--ui-bg-page);
 }
 
 html.dark .bg-\[\#f0f4f8\]\/90 {
@@ -49,37 +64,37 @@ html.dark .bg-\[\#f0f4f8\]\/90 {
 
 /* ─── 通用白色背景 → 深色 ─── */
 html.dark .bg-white {
-  background-color: #1e293b;
+  background-color: var(--ui-surface-card);
 }
 
 html.dark .bg-gray-50,
 html.dark .bg-gray-100 {
-  background-color: #334155;
+  background-color: var(--ui-surface-muted);
 }
 
 /* 快捷入口：保留各模块 Tailwind 浅色底在暗色下的分色映射（勿统一压黑） */
 html.dark .quick-entry-editor-panel {
-  background-color: #1e293b !important;
-  color: #e2e8f0 !important;
+  background-color: var(--ui-surface-card);
+  color: var(--ui-text);
 }
 
 html.dark .quick-entry-editor-item {
-  border-color: transparent !important;
+  border-color: transparent;
 }
 
 html.dark .quick-entry-editor-item:hover,
 html.dark .quick-entry-editor-item:active {
-  background-color: rgba(148, 163, 184, 0.12) !important;
+  background-color: rgba(148, 163, 184, 0.12);
 }
 
 html.dark .quick-entry-editor-item--selected {
-  border-color: #3b82f6 !important;
-  background-color: rgba(59, 130, 246, 0.18) !important;
+  border-color: #3b82f6;
+  background-color: rgba(59, 130, 246, 0.18);
 }
 
 html.dark .quick-entry-editor-item--selected:hover,
 html.dark .quick-entry-editor-item--selected:active {
-  background-color: rgba(59, 130, 246, 0.24) !important;
+  background-color: rgba(59, 130, 246, 0.24);
 }
 
 html.dark .bg-orange-50 {
@@ -149,26 +164,26 @@ html.dark .bg-blue-100 {
 /* ─── 通用文字颜色 ─── */
 html.dark .text-gray-900,
 html.dark .text-gray-800 {
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html.dark .text-gray-700,
 html.dark .text-gray-600 {
-  color: #cbd5e1;
+  color: var(--ui-text-secondary);
 }
 
 html.dark .text-gray-500,
 html.dark .text-gray-400 {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 /* ─── Stitch 设计系统表面色 ─── */
 html.dark .bg-surface {
-  background-color: #0f172a;
+  background-color: var(--ui-bg-page);
 }
 
 html.dark .bg-background {
-  background-color: #0f172a;
+  background-color: var(--ui-bg-page);
 }
 
 html.dark .bg-background\/80 {
@@ -180,16 +195,16 @@ html.dark .bg-surface\/90 {
 }
 
 html.dark .bg-surface-container-lowest {
-  background-color: #1e293b;
+  background-color: var(--ui-surface-card);
 }
 
 html.dark .bg-surface-container,
 html.dark .bg-surface-container-low {
-  background-color: #1e293b;
+  background-color: var(--ui-surface-card);
 }
 
 html.dark .bg-surface-container-high {
-  background-color: #334155;
+  background-color: var(--ui-surface-muted);
 }
 
 html.dark .bg-surface-container-highest {
@@ -198,19 +213,19 @@ html.dark .bg-surface-container-highest {
 
 /* ─── 文字颜色覆盖 ─── */
 html.dark .text-on-surface {
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html.dark .text-on-surface-variant {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 html.dark .text-secondary {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 html.dark .text-outline {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 /* ─── 边框颜色 ─── */
@@ -229,30 +244,30 @@ html.dark .glass-card {
 }
 
 html.dark .glass-card-warning {
-  background: linear-gradient(135deg, rgba(127, 29, 29, 0.4) 0%, rgba(30, 41, 59, 0.9) 100%) !important;
-  border-color: rgba(239, 68, 68, 0.2) !important;
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.4) 0%, rgba(30, 41, 59, 0.9) 100%);
+  border-color: rgba(239, 68, 68, 0.2);
 }
 
 html.dark .glass-card-info {
-  background: linear-gradient(135deg, rgba(30, 58, 138, 0.4) 0%, rgba(30, 41, 59, 0.9) 100%) !important;
-  border-color: rgba(59, 130, 246, 0.2) !important;
+  background: linear-gradient(135deg, rgba(30, 58, 138, 0.4) 0%, rgba(30, 41, 59, 0.9) 100%);
+  border-color: rgba(59, 130, 246, 0.2);
 }
 
 /* ─── 卡片阴影 ─── */
 html.dark .card-shadow {
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3) !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
 }
 
 html.dark .shadow-sm {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 /* ─── 输入框 / Select ─── */
 html.dark input,
 html.dark select,
 html.dark textarea {
-  background-color: #1e293b !important;
-  color: #e2e8f0 !important;
+  background-color: var(--ui-surface-card) !important;
+  color: var(--ui-text) !important;
   border-color: rgba(148, 163, 184, 0.2) !important;
 }
 
@@ -263,34 +278,34 @@ html.dark input::placeholder {
 /* ─── 底部导航栏 ─── */
 html.dark .bottom-tab-bar,
 html.dark nav.fixed {
-  background-color: #1e293b !important;
+  background-color: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.1) !important;
 }
 
 /* ─── 弹窗 / Modal ─── */
 html.dark .modal-mask,
 html.dark .modal-overlay {
-  background-color: rgba(0, 0, 0, 0.7) !important;
+  background-color: rgba(0, 0, 0, 0.7);
 }
 
 html.dark .modal-card,
 html.dark .modal-content {
-  background-color: #1e293b !important;
-  color: #e2e8f0 !important;
+  background-color: var(--ui-surface-card) !important;
+  color: var(--ui-text) !important;
 }
 
 /* ─── 首页特定元素 ─── */
 html.dark .gradient-card {
-  background: linear-gradient(135deg, #1e40af 0%, #0e7490 100%) !important;
+  background: linear-gradient(135deg, #1e40af 0%, #0e7490 100%);
 }
 
 /* ─── 课表页面 ─── */
 html.dark .schedule-view {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page) !important;
 }
 
 html.dark .schedule-header {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page);
 }
 
 /* 课表页面 - 所有白色背景区域 */
@@ -299,7 +314,7 @@ html.dark .schedule-view [class*="schedule-body"],
 html.dark .schedule-view [class*="schedule-table"],
 html.dark .schedule-view [class*="timetable"],
 html.dark .schedule-view .bg-white {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page) !important;
 }
 
 /* 课表页面 - 周选择器（修复双重边框） */
@@ -315,9 +330,9 @@ html.dark .schedule-view .week-selector button,
 html.dark .schedule-view .week-selector [class*="select"],
 html.dark .schedule-view [class*="week-picker"],
 html.dark .schedule-view [class*="week-dropdown"] {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.2) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
   box-shadow: none !important;
 }
 
@@ -326,7 +341,7 @@ html.dark .schedule-view > header,
 html.dark .schedule-view > div:first-child,
 html.dark .schedule-view .schedule-top-bar,
 html.dark .schedule-view [class*="header"] {
-  background: #0f172a !important;
+  background: var(--ui-bg-page) !important;
 }
 
 /* 课表 - 日期行（5月 11 周一 12 周二...） */
@@ -335,9 +350,9 @@ html.dark .schedule-view .week-header,
 html.dark .schedule-view .day-header,
 html.dark .schedule-view [class*="day-col-header"],
 html.dark .schedule-view [class*="date-row"] {
-  background: #0f172a !important;
+  background: var(--ui-bg-page) !important;
   border-color: rgba(148, 163, 184, 0.1) !important;
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 /* 课表 - 日期数字和星期文字 */
@@ -361,7 +376,7 @@ html.dark .schedule-view [class*="grid-container"],
 html.dark .schedule-view [class*="courses-grid"],
 html.dark .schedule-view [class*="grid-body"],
 html.dark .schedule-view [class*="timetable-body"] {
-  background: #0f172a !important;
+  background: var(--ui-bg-page) !important;
 }
 
 /* 课表 - 网格线（增加区分度） */
@@ -373,9 +388,9 @@ html.dark .schedule-view [class*="day-column"] {
 
 /* 课表 - 今日列：去掉整列浅蓝底色，仅保留顶部日期高亮（#1139） */
 html.dark .schedule-view .day-column.is-today-column::before {
-  background: rgba(96, 165, 250, 0.04) !important;
-  border-left-color: transparent !important;
-  border-right-color: transparent !important;
+  background: rgba(96, 165, 250, 0.04);
+  border-left-color: transparent;
+  border-right-color: transparent;
 }
 
 /* 课表 - 时间列文字 */
@@ -387,17 +402,17 @@ html.dark .schedule-view [class*="period-num"] {
 
 /* 课表 - 左侧时间轴背景 */
 html.dark .schedule-view .time-axis {
-  background: #0f172a !important;
-  border-right-color: rgba(148, 163, 184, 0.12) !important;
+  background: var(--ui-bg-page);
+  border-right-color: rgba(148, 163, 184, 0.12);
 }
 
 html.dark .schedule-view .month-col {
-  background: #0f172a !important;
+  background: var(--ui-bg-page);
 }
 
 html.dark .schedule-view .modal-content {
-  background: #1e293b !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-card);
+  color: var(--ui-text);
 }
 
 /* 课表 - 侧边栏/工具面板 */
@@ -405,45 +420,45 @@ html.dark .schedule-view .sidebar,
 html.dark .schedule-view .drawer,
 html.dark .schedule-view [class*="drawer"],
 html.dark .schedule-view [class*="sidebar"] {
-  background: #1e293b !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-card) !important;
+  color: var(--ui-text) !important;
 }
 
 /* 课表工具面板 - 详细样式 */
 html.dark .schedule-view .drawer-panel {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .schedule-view .drawer-title {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .schedule-view .drawer-subtitle {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 html.dark .schedule-view .drawer-subtitle::before {
-  background: var(--ui-primary, #60a5fa) !important;
-  color: #0f172a !important;
+  background: var(--ui-primary, #60a5fa);
+  color: #0f172a;
 }
 
 /* 课表工具 - 各模块之间的分割线 */
 html.dark .schedule-view .drawer-section {
-  border-bottom: 1px solid rgba(148, 163, 184, 0.32) !important;
-  padding-bottom: 16px !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.32);
+  padding-bottom: 16px;
 }
 
 html.dark .schedule-view .drawer-actions {
-  border-top: 1px solid rgba(148, 163, 184, 0.15) !important;
-  padding-top: 12px !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.15);
+  padding-top: 12px;
 }
 
 html.dark .schedule-view .drawer-sync-group,
 html.dark .schedule-view .drawer-course-group {
-  border: 1px solid rgba(148, 163, 184, 0.28) !important;
-  border-radius: 12px !important;
-  padding: 12px !important;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 12px;
+  padding: 12px;
 }
 
 /* 课表工具 - 按钮 */
@@ -455,53 +470,53 @@ html.dark .schedule-view .drawer-action {
 }
 
 html.dark .schedule-view .drawer-action.ghost {
-  background: transparent !important;
-  border: 1px solid rgba(148, 163, 184, 0.28) !important;
-  color: #cbd5e1 !important;
-  box-shadow: none !important;
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: var(--ui-text-secondary);
+  box-shadow: none;
 }
 
 html.dark .schedule-view .drawer-action.add-course {
-  background: linear-gradient(135deg, #f97316, #ec4899) !important;
-  box-shadow: 0 10px 18px rgba(236, 72, 153, 0.26) !important;
+  background: linear-gradient(135deg, #f97316, #ec4899);
+  box-shadow: 0 10px 18px rgba(236, 72, 153, 0.26);
 }
 
 html.dark .schedule-view .drawer-action.manage-course {
-  background: linear-gradient(135deg, #8b5cf6, #2563eb) !important;
-  box-shadow: 0 10px 18px rgba(79, 70, 229, 0.22) !important;
+  background: linear-gradient(135deg, #8b5cf6, #2563eb);
+  box-shadow: 0 10px 18px rgba(79, 70, 229, 0.22);
 }
 
 html.dark .schedule-view .drawer-action.sync-upload {
-  background: linear-gradient(135deg, #0ea5e9, #2563eb) !important;
-  box-shadow: 0 10px 18px rgba(37, 99, 235, 0.24) !important;
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  box-shadow: 0 10px 18px rgba(37, 99, 235, 0.24);
 }
 
 html.dark .schedule-view .drawer-action.sync-download {
-  background: linear-gradient(135deg, #10b981, #0f766e) !important;
-  box-shadow: 0 10px 18px rgba(15, 118, 110, 0.24) !important;
+  background: linear-gradient(135deg, #10b981, #0f766e);
+  box-shadow: 0 10px 18px rgba(15, 118, 110, 0.24);
 }
 
 html.dark .schedule-view .drawer-action.sync-json-export {
-  background: linear-gradient(135deg, #6366f1, #2563eb) !important;
-  box-shadow: 0 10px 18px rgba(79, 70, 229, 0.24) !important;
+  background: linear-gradient(135deg, #6366f1, #2563eb);
+  box-shadow: 0 10px 18px rgba(79, 70, 229, 0.24);
 }
 
 html.dark .schedule-view .drawer-action.sync-json-import {
-  background: linear-gradient(135deg, #f97316, #ea580c) !important;
-  box-shadow: 0 10px 18px rgba(234, 88, 12, 0.24) !important;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  box-shadow: 0 10px 18px rgba(234, 88, 12, 0.24);
 }
 
 /* 课表工具 - 选择器 */
 html.dark .schedule-view .drawer-select {
-  background: #334155 !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-muted);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: var(--ui-text);
 }
 
 /* 课表工具 - 视图/样式切换 */
 html.dark .schedule-view .drawer-view-chip,
 html.dark .schedule-view .drawer-style-chip {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .schedule-view .drawer-view-chip.active,
@@ -515,57 +530,57 @@ html.dark .schedule-view .drawer-style-chip.active {
 html.dark .schedule-view .drawer-tip,
 html.dark .schedule-view .drawer-sync-status,
 html.dark .schedule-view .drawer-sync-cooldown {
-  color: #64748b !important;
+  color: #64748b;
 }
 
 /* 课表 - 汉堡菜单按钮 */
 html.dark .schedule-view [class*="menu-btn"],
 html.dark .schedule-view [class*="hamburger"] {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 /* 课表 - 标题文字 */
 html.dark .schedule-view h1,
 html.dark .schedule-view h2,
 html.dark .schedule-view [class*="title"] {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 /* ─── 成绩页面 ─── */
 html.dark .grade-view {
-  background-color: #0f172a !important;
-  background: #0f172a !important;
-  color: #e2e8f0 !important;
+  background-color: var(--ui-bg-page);
+  background: var(--ui-bg-page);
+  color: var(--ui-text);
 }
 
 html.dark .grade-view .grade-stitch-header {
-  background: rgba(15, 23, 42, 0.9) !important;
-  border-bottom-color: rgba(148, 163, 184, 0.16) !important;
+  background: rgba(15, 23, 42, 0.9);
+  border-bottom-color: rgba(148, 163, 184, 0.16);
 }
 
 html.dark .grade-view .grade-stitch-header h1,
 html.dark .grade-view .grade-stitch-back {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 
 html.dark .grade-view .grade-stitch-refresh {
-  color: #60a5fa !important;
+  color: #60a5fa;
 }
 
 html.dark .grade-view .grade-filter-card,
 html.dark .grade-view .search-box,
 html.dark .grade-view .select-wrap {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.16) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.16);
 }
 
 html.dark .grade-view .search-box,
 html.dark .grade-view .select-wrap {
-  background: #111827 !important;
+  background: #111827;
 }
 
 html.dark .grade-view .search-input {
   background: transparent !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .grade-view .search-input::placeholder {
@@ -578,36 +593,36 @@ html.dark .grade-view .filter-select .ios26-select-trigger {
 }
 
 html.dark .grade-view .term-header h2 {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .grade-view .term-icon {
-  background: rgba(37, 99, 235, 0.26) !important;
-  color: #93c5fd !important;
+  background: rgba(37, 99, 235, 0.26);
+  color: #93c5fd;
 }
 
 html.dark .grade-view .detail-score.excellent {
-  color: #34d399 !important;
+  color: #34d399;
 }
 
 html.dark .grade-view .detail-score.good {
-  color: #4ade80 !important;
+  color: #4ade80;
 }
 
 html.dark .grade-view .detail-score.average {
-  color: #facc15 !important;
+  color: #facc15;
 }
 
 html.dark .grade-view .detail-score.pass {
-  color: #fb923c !important;
+  color: #fb923c;
 }
 
 html.dark .grade-view .detail-score.fail {
-  color: #f87171 !important;
+  color: #f87171;
 }
 
 html.dark .grade-card {
-  background-color: #1e293b !important;
+  background-color: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.15) !important;
 }
 
@@ -616,19 +631,19 @@ html.dark .grade-view .bg-white,
 html.dark .grade-view [class*="filter"],
 html.dark .grade-view [class*="search"],
 html.dark .grade-view [class*="toolbar"] {
-  background-color: #1e293b !important;
+  background-color: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.2) !important;
 }
 
 html.dark .grade-view input,
 html.dark .grade-view select {
-  background-color: #334155 !important;
-  color: #e2e8f0 !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
+  background-color: var(--ui-surface-muted);
+  color: var(--ui-text);
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 html.dark .grade-view button {
-  border-color: rgba(148, 163, 184, 0.2) !important;
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 /* 成绩页面 - 成绩卡片文字颜色 */
@@ -637,47 +652,47 @@ html.dark .grade-view .grade-card .grade-name,
 html.dark .grade-view .grade-card h3,
 html.dark .grade-view .grade-card h4,
 html.dark .grade-view .grade-card .course-name {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .grade-view .grade-card .grade-meta,
 html.dark .grade-view .grade-card .grade-info,
 html.dark .grade-view .grade-card p,
 html.dark .grade-view .grade-card span {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 /* 成绩页面 - 统计卡片 */
 html.dark .grade-view .stat-card {
-  background: #1e293b !important;
-  border: 1px solid rgba(148, 163, 184, 0.12) !important;
+  background: var(--ui-surface-card);
+  border: 1px solid rgba(148, 163, 184, 0.12);
 }
 
 html.dark .grade-view .stat-card .stat-value,
 html.dark .grade-view .stat-card .stat-number {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 /* 成绩页面 - 筛选栏 */
 html.dark .grade-view .filter-bar {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.12) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.12);
 }
 
 /* 成绩页面 - tab 栏 */
 html.dark .grade-view .grade-tab-bar {
-  background: #1e293b !important;
+  background: var(--ui-surface-card);
 }
 
 /* 成绩页面 - 学期标签 */
 html.dark .grade-view .semester-header {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 /* ─── 隐私与数据页（#464） ─── */
 html.dark .privacy-data-view {
-  background: var(--ui-bg-gradient, linear-gradient(180deg, #0f172a 0%, #1e293b 100%)) !important;
-  color: var(--ui-text, #e2e8f0) !important;
+  background: var(--ui-bg-gradient, linear-gradient(180deg, #0f172a 0%, #1e293b 100%));
+  color: var(--ui-text, #e2e8f0);
 }
 
 html.dark .privacy-data-view .privacy-card {
@@ -699,17 +714,17 @@ html.dark .privacy-data-view .link-btn,
 html.dark .privacy-data-view .action-btn {
   background: color-mix(in oklab, #0f172a 55%, #1e293b 45%) !important;
   border-color: rgba(148, 163, 184, 0.22) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .privacy-data-view .action-btn.danger {
-  background: color-mix(in oklab, #7f1d1d 35%, #1e293b 65%) !important;
-  border-color: color-mix(in oklab, #ef4444 40%, transparent) !important;
-  color: #fca5a5 !important;
+  background: color-mix(in oklab, #7f1d1d 35%, #1e293b 65%);
+  border-color: color-mix(in oklab, #ef4444 40%, transparent);
+  color: #fca5a5;
 }
 
 html.dark .privacy-data-view .action-btn.danger .action-btn__icon {
-  color: #f87171 !important;
+  color: #f87171;
 }
 
 html.dark .privacy-data-view .status {
@@ -719,64 +734,64 @@ html.dark .privacy-data-view .status {
 }
 
 html.dark .privacy-data-view .privacy-card__icon--policy {
-  background: color-mix(in oklab, #0ea5e9 22%, #0f172a 78%) !important;
-  color: #7dd3fc !important;
+  background: color-mix(in oklab, #0ea5e9 22%, #0f172a 78%);
+  color: #7dd3fc;
 }
 
 html.dark .privacy-data-view .privacy-card__icon--control {
-  background: color-mix(in oklab, #8b5cf6 22%, #0f172a 78%) !important;
-  color: #c4b5fd !important;
+  background: color-mix(in oklab, #8b5cf6 22%, #0f172a 78%);
+  color: #c4b5fd;
 }
 
 /* ─── 我的页面 ─── */
 html.dark .me-view {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page);
 }
 
 html.dark .profile-card,
 html.dark .status-card,
 html.dark .func-grid,
 html.dark .legal-card {
-  background-color: #1e293b !important;
+  background-color: var(--ui-surface-card) !important;
   border: 1px solid rgba(148, 163, 184, 0.15) !important;
 }
 
 html.dark .me-view .privacy-policy-entry {
-  background: color-mix(in oklab, #0f172a 50%, #1e293b 50%) !important;
-  border-color: rgba(148, 163, 184, 0.22) !important;
-  color: #e2e8f0 !important;
+  background: color-mix(in oklab, #0f172a 50%, #1e293b 50%);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: var(--ui-text);
 }
 
 html.dark .me-view .privacy-policy-entry__title {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .me-view .privacy-policy-entry__desc,
 html.dark .me-view .privacy-policy-entry__chev {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .me-view .privacy-policy-entry__icon {
-  background: color-mix(in oklab, #3b82f6 22%, #0f172a 78%) !important;
-  color: #93c5fd !important;
+  background: color-mix(in oklab, #3b82f6 22%, #0f172a 78%);
+  color: #93c5fd;
 }
 
 html.dark .me-view .legal-tab:not(.active) {
-  background: #0f172a !important;
-  color: #94a3b8 !important;
+  background: var(--ui-bg-page) !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .me-view .legal-content,
 html.dark .me-view .legal-content .muted-en {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .me-view .icp-beian-link {
-  color: #64748b !important;
+  color: #64748b;
 }
 
 html.dark .me-view .icp-beian-link:active {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* 我的页面 - 功能入口卡片 */
@@ -785,29 +800,29 @@ html.dark .me-view [class*="func-card"],
 html.dark .me-view [class*="menu-item"],
 html.dark .me-view [class*="grid-item"],
 html.dark .me-view [class*="action-card"] {
-  background-color: #1e293b !important;
-  color: #e2e8f0 !important;
+  background-color: var(--ui-surface-card) !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .me-view .func-item span,
 html.dark .me-view [class*="func-card"] span,
 html.dark .me-view [class*="grid-item"] .grid-label {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary) !important;
 }
 
 /* ─── 设置页面 ─── */
 html.dark .settings-view {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page);
 }
 
 /* ─── 通知页面 ─── */
 html.dark .notification-view {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page);
 }
 
 /* ─── 登录页面 ─── */
 html.dark .login-container {
-  background-color: #1e293b !important;
+  background-color: var(--ui-surface-card) !important;
 }
 
 /* ─── 离线横幅 ─── */
@@ -835,7 +850,7 @@ html.dark body {
 
 /* ─── 页面特定覆盖（使用 min-h-screen 的页面） ─── */
 html.dark [class*="min-h-screen"] {
-  background-color: #0f172a;
+  background-color: var(--ui-bg-page);
 }
 
 html.dark .exam-page,
@@ -851,17 +866,17 @@ html.dark .campus-code-view,
 html.dark .library-view,
 html.dark .resource-share-view,
 html.dark .ai-view {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page) !important;
 }
 
 html.dark .school-inbox-page {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page);
 }
 
 html.dark .school-inbox-page .inbox-item,
 html.dark .school-inbox-page .inbox-detail-card {
-  background-color: var(--md-sys-color-surface-container-lowest, #1e293b) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
+  background-color: var(--md-sys-color-surface-container-lowest, #1e293b);
+  border-color: rgba(148, 163, 184, 0.24);
 }
 
 html.dark .school-inbox-page .inbox-item--unread {
@@ -870,7 +885,7 @@ html.dark .school-inbox-page .inbox-item--unread {
 }
 
 html.dark .school-inbox-page .inbox-detail-body--rich :is(p, div, span, li) {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .school-inbox-page .inbox-detail-body--rich :is([style*="background"], [bgcolor]) {
@@ -908,27 +923,27 @@ html.dark {
 
 /* ─── 交易记录页面 ─── */
 html.dark .trans-view {
-  background: #0f172a !important;
+  background: var(--ui-bg-page);
 }
 
 html.dark .trans-header {
-  background: rgba(15, 23, 42, 0.9) !important;
-  border-bottom-color: rgba(148, 163, 184, 0.15) !important;
+  background: rgba(15, 23, 42, 0.9);
+  border-bottom-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .month-selector-card {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .stat-card {
-  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%) !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  border-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .glass-list-card {
-  background: rgba(30, 41, 59, 0.85) !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .trans-item {
@@ -936,92 +951,92 @@ html.dark .trans-item {
 }
 
 html.dark .trans-item:hover {
-  background: rgba(51, 65, 85, 0.5) !important;
+  background: rgba(51, 65, 85, 0.5);
 }
 
 html.dark .disclaimer-card {
-  background: rgba(120, 53, 15, 0.2) !important;
-  border-color: rgba(251, 191, 36, 0.2) !important;
-  color: #fbbf24 !important;
+  background: rgba(120, 53, 15, 0.2);
+  border-color: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
 }
 
 /* ─── 个人信息页面 ─── */
 html.dark .student-info-view {
-  background: #0f172a !important;
+  background: var(--ui-bg-page);
 }
 
 html.dark .page-header {
-  background: rgba(15, 23, 42, 0.8) !important;
+  background: rgba(15, 23, 42, 0.8);
 }
 
 html.dark .profile-card {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
 }
 
 html.dark .profile-gradient-bg {
-  background: linear-gradient(to right, rgba(37, 99, 235, 0.3), rgba(14, 116, 144, 0.3)) !important;
+  background: linear-gradient(to right, rgba(37, 99, 235, 0.3), rgba(14, 116, 144, 0.3));
 }
 
 html.dark .tab-bar {
-  background: #334155 !important;
+  background: var(--ui-surface-muted);
 }
 
 html.dark .tab-item {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .tab-item.active {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   color: #60a5fa !important;
 }
 
 html.dark .info-card {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
 }
 
 html.dark .card-section-title {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
   border-bottom-color: rgba(148, 163, 184, 0.15) !important;
 }
 
 html.dark .login-card {
-  background: rgba(15, 23, 42, 0.6) !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background: rgba(15, 23, 42, 0.6);
+  border-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .access-card {
-  background: rgba(15, 23, 42, 0.6) !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background: rgba(15, 23, 42, 0.6);
+  border-color: rgba(148, 163, 184, 0.15);
 }
 
 /* ─── 通知页面 ─── */
 html.dark .notify-content {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .permission-card {
-  background: rgba(30, 58, 138, 0.3) !important;
-  border-color: rgba(96, 165, 250, 0.2) !important;
+  background: rgba(30, 58, 138, 0.3);
+  border-color: rgba(96, 165, 250, 0.2);
 }
 
 html.dark .permission-info h2 {
-  color: #93c5fd !important;
+  color: #93c5fd;
 }
 
 html.dark .notify-type-card {
-  background: #1e293b !important;
+  background: var(--ui-surface-card);
 }
 
 html.dark .sync-settings-card {
-  background: #1e293b !important;
+  background: var(--ui-surface-card);
 }
 
 html.dark .sync-interval-row {
-  border-top-color: rgba(148, 163, 184, 0.15) !important;
+  border-top-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .notify-message-card {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
 }
 
 html.dark .notify-message-card.unread {
@@ -1029,12 +1044,12 @@ html.dark .notify-message-card.unread {
 }
 
 html.dark .notify-detail-list li {
-  background: rgba(51, 65, 85, 0.5) !important;
+  background: rgba(51, 65, 85, 0.5);
 }
 
 html.dark .detail-badge {
   background: rgba(71, 85, 105, 0.5) !important;
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary) !important;
 }
 
 html.dark .detail-badge.highlight {
@@ -1043,34 +1058,34 @@ html.dark .detail-badge.highlight {
 }
 
 html.dark .action-btn.secondary {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.2) !important;
   color: #60a5fa !important;
 }
 
 html.dark .dashboard-header {
-  background: rgba(15, 23, 42, 0.9) !important;
+  background: rgba(15, 23, 42, 0.9);
 }
 
 /* 首页「所有功能」分类标签：夜间未选中态对齐法律条款标签（#1134） */
 html.dark .home-feature-tab:not(.is-active) {
-  background: #0f172a !important;
-  color: #94a3b8 !important;
+  background: var(--ui-bg-page) !important;
+  color: var(--ui-text-muted) !important;
   border-color: #1e293b !important;
 }
 
 /* ─── 设置页面 ─── */
 html.dark .settings-page-header {
-  background: rgba(15, 23, 42, 0.8) !important;
+  background: rgba(15, 23, 42, 0.8);
 }
 
 html.dark .settings-tab-bar {
-  background: rgba(15, 23, 42, 0.95) !important;
-  border-bottom-color: rgba(148, 163, 184, 0.15) !important;
+  background: rgba(15, 23, 42, 0.95);
+  border-bottom-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .settings-tab-item {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .settings-tab-item.active {
@@ -1080,22 +1095,22 @@ html.dark .settings-tab-item.active {
 
 /* ─── 导出中心页面 ─── */
 html.dark .export-page-header {
-  background: rgba(15, 23, 42, 0.8) !important;
+  background: rgba(15, 23, 42, 0.8);
 }
 
 html.dark .export-hero {
-  background: linear-gradient(135deg, #1e40af, #0e7490) !important;
+  background: linear-gradient(135deg, #1e40af, #0e7490);
 }
 
 html.dark .export-btn.outline {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
-  color: #60a5fa !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #60a5fa;
 }
 
 /* ─── 通用：header 按钮暗色 ─── */
 html.dark .header-icon-btn {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .header-icon-btn:hover {
@@ -1104,7 +1119,7 @@ html.dark .header-icon-btn:hover {
 
 html.dark .header-title,
 html.dark .header-title-center {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 /* ─── 通用：toggle switch 暗色 ─── */
@@ -1118,11 +1133,11 @@ html.dark .toggle-switch input:checked + .toggle-track {
 
 /* ─── 通用：section heading 暗色 ─── */
 html.dark .section-heading {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .config-section-title {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 /* ─── Dashboard 时间线暗色 ─── */
@@ -1136,8 +1151,8 @@ html.dark .student-info-view,
 html.dark .export-view,
 html.dark .notification-view,
 html.dark .settings-view {
-  background: #0f172a !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-bg-page);
+  color: var(--ui-text);
 }
 
 /* ─── 通用 header 暗色 ─── */
@@ -1146,35 +1161,35 @@ html.dark .page-header,
 html.dark .export-page-header,
 html.dark .settings-page-header,
 html.dark .dashboard-header {
-  background: rgba(15, 23, 42, 0.9) !important;
-  border-color: rgba(148, 163, 184, 0.1) !important;
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(148, 163, 184, 0.1);
 }
 
 html.dark .header-title,
 html.dark .header-title-center,
 html.dark .header-title {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 /* ─── 交易记录暗色补充 ─── */
 html.dark .month-selector-card,
 html.dark .stat-card,
 html.dark .glass-list-card {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.12) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.12);
 }
 
 html.dark .month-title,
 html.dark .trans-name,
 html.dark .section-title {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .month-subtitle,
 html.dark .trans-meta,
 html.dark .stat-label,
 html.dark .date-group-label {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .trans-item {
@@ -1182,58 +1197,58 @@ html.dark .trans-item {
 }
 
 html.dark .trans-item:hover {
-  background: rgba(51, 65, 85, 0.5) !important;
+  background: rgba(51, 65, 85, 0.5);
 }
 
 /* ─── 个人信息暗色补充 ─── */
 html.dark .profile-card,
 html.dark .info-card {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
 }
 
 html.dark .profile-name,
 html.dark .field-value,
 html.dark .login-value,
 html.dark .access-app-name {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .profile-id,
 html.dark .field-label,
 html.dark .login-label {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .tab-bar {
-  background: rgba(51, 65, 85, 0.5) !important;
+  background: rgba(51, 65, 85, 0.5);
 }
 
 html.dark .tab-item {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .tab-item.active {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   color: #60a5fa !important;
 }
 
 html.dark .login-card,
 html.dark .access-card {
-  background: rgba(15, 23, 42, 0.6) !important;
-  border-color: rgba(148, 163, 184, 0.12) !important;
+  background: rgba(15, 23, 42, 0.6);
+  border-color: rgba(148, 163, 184, 0.12);
 }
 
 /* ─── 通知页面暗色补充 ─── */
 html.dark .permission-card {
-  background: rgba(30, 58, 138, 0.25) !important;
-  border-color: rgba(96, 165, 250, 0.15) !important;
+  background: rgba(30, 58, 138, 0.25);
+  border-color: rgba(96, 165, 250, 0.15);
 }
 
 html.dark .permission-title,
 html.dark .notify-type-body h4,
 html.dark .sync-title,
 html.dark .notify-msg-title {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .permission-desc,
@@ -1241,25 +1256,25 @@ html.dark .notify-type-body p,
 html.dark .sync-interval-label,
 html.dark .notify-msg-text,
 html.dark .notify-msg-time {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .notify-type-card,
 html.dark .sync-settings-card,
 html.dark .notify-message-card {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
 }
 
 html.dark .notify-detail-list li {
-  background: rgba(51, 65, 85, 0.4) !important;
+  background: rgba(51, 65, 85, 0.4);
 }
 
 html.dark .detail-main {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .detail-sub {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .detail-score {
@@ -1267,19 +1282,19 @@ html.dark .detail-score {
 }
 
 html.dark .action-btn.secondary {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.15) !important;
   color: #60a5fa !important;
 }
 
 /* ─── 设置页面暗色补充 ─── */
 html.dark .settings-tab-bar {
-  background: rgba(15, 23, 42, 0.95) !important;
-  border-color: rgba(148, 163, 184, 0.1) !important;
+  background: rgba(15, 23, 42, 0.95);
+  border-color: rgba(148, 163, 184, 0.1);
 }
 
 html.dark .settings-tab-item {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .settings-tab-item.active {
@@ -1289,22 +1304,22 @@ html.dark .settings-tab-item.active {
 
 /* ─── 导出中心暗色补充 ─── */
 html.dark .export-hero {
-  background: linear-gradient(135deg, #1e40af, #0e7490) !important;
+  background: linear-gradient(135deg, #1e40af, #0e7490);
 }
 
 html.dark .export-btn.outline {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
-  color: #60a5fa !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
+  color: #60a5fa;
 }
 
 html.dark .intro-card,
 html.dark .config-card,
 html.dark .actions-card,
 html.dark .preview-wrap {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.12) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .semester-chip,
@@ -1312,7 +1327,7 @@ html.dark .month-chip,
 html.dark .export-module-item {
   background: rgba(51, 65, 85, 0.5) !important;
   border-color: rgba(148, 163, 184, 0.15) !important;
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary) !important;
 }
 
 html.dark .semester-chip.active,
@@ -1341,7 +1356,7 @@ html.dark .export-view .export-semester-tag {
 html.dark [style*="background: rgba(255, 255, 255"],
 html.dark [style*="background-color: #ffffff"],
 html.dark [style*="background: #fff"] {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1350,22 +1365,22 @@ html.dark [style*="background: #fff"] {
 
 /* ─── 我的页面 - grid-item 白色卡片 ─── */
 html.dark .grid-item {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.12) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .grid-item .grid-label {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 html.dark .grid-icon {
-  background: #334155 !important;
+  background: var(--ui-surface-muted);
 }
 
 /* 我的页面 - 功能网格图标容器（覆盖内联浅色 background） */
 html.dark .me-view .grid-icon-box {
-  background: #0f172a !important;
+  background: var(--ui-bg-page) !important;
 }
 
 /* 我的页面 - 图标颜色在暗色模式下提亮（保留各入口内联彩色） */
@@ -1391,88 +1406,88 @@ html.dark .me-view h2,
 html.dark .me-view h3,
 html.dark .me-view .student-id,
 html.dark .me-view .user-name {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 /* 我的页面 - 副文字 */
 html.dark .me-view p,
 html.dark .me-view .sub-text,
 html.dark .me-view .hint {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* 我的页面 - 登录状态文字 */
 html.dark .me-view .status-card {
-  background: #1e293b !important;
-  border: 1px solid rgba(148, 163, 184, 0.12) !important;
+  background: var(--ui-surface-card);
+  border: 1px solid rgba(148, 163, 184, 0.12);
 }
 
 html.dark .me-view .status-title {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .me-view .status-subtitle {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .me-view .status-icon {
-  color: #60a5fa !important;
+  color: #60a5fa;
 }
 
 html.dark .me-view .status-icon-box {
-  background: rgba(96, 165, 250, 0.15) !important;
+  background: rgba(96, 165, 250, 0.15);
 }
 
 /* ─── 学校官网 / 快捷链接子页 ─── */
 html.dark .school-website-view,
 html.dark .quick-links-view {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page);
 }
 
 html.dark .school-website-view .header-copy h1,
 html.dark .quick-links-view .header-copy h1,
 html.dark .quick-links-view .link-copy strong {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .school-website-view .header-kicker,
 html.dark .quick-links-view .header-kicker,
 html.dark .quick-links-view .intro,
 html.dark .quick-links-view .link-copy span {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .school-website-view .back-button,
 html.dark .school-website-view .external-button,
 html.dark .quick-links-view .back-button {
-  background: rgba(96, 165, 250, 0.15) !important;
-  color: #93c5fd !important;
+  background: rgba(96, 165, 250, 0.15);
+  color: #93c5fd;
 }
 
 html.dark .school-website-view .frame-shell,
 html.dark .quick-links-view .link-card {
-  background-color: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background-color: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .school-website-view .frame-overlay {
-  background: rgba(15, 23, 42, 0.72) !important;
-  color: #cbd5e1 !important;
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--ui-text-secondary);
 }
 
 html.dark .school-website-view .frame-message--error {
-  background: rgba(30, 41, 59, 0.96) !important;
-  color: #fecaca !important;
+  background: rgba(30, 41, 59, 0.96);
+  color: #fecaca;
 }
 
 html.dark .school-website-view .frame-message--hint {
-  background: rgba(30, 41, 59, 0.96) !important;
-  color: #cbd5e1 !important;
-  border-top-color: rgba(148, 163, 184, 0.2) !important;
+  background: rgba(30, 41, 59, 0.96);
+  color: var(--ui-text-secondary);
+  border-top-color: rgba(148, 163, 184, 0.2);
 }
 
 html.dark .quick-links-view .link-arrow {
-  color: #64748b !important;
+  color: #64748b;
 }
 
 /* ─── 课表页面 scoped 样式强制覆盖 ─── */
@@ -1480,21 +1495,21 @@ html.dark .schedule-view .schedule-grid-wrapper,
 html.dark .schedule-view .schedule-grid-container,
 html.dark .schedule-view .schedule-content,
 html.dark .schedule-view .schedule-main {
-  background: #0f172a !important;
+  background: var(--ui-bg-page);
 }
 
 /* 课表 - 日期头部行 */
 html.dark .schedule-view .date-header,
 html.dark .schedule-view .week-header,
 html.dark .schedule-view .day-header {
-  background: #0f172a !important;
-  border-color: rgba(148, 163, 184, 0.1) !important;
+  background: var(--ui-bg-page);
+  border-color: rgba(148, 163, 184, 0.1);
 }
 
 /* 课表 - 时间列 */
 html.dark .schedule-view .time-column,
 html.dark .schedule-view .time-cell {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* 课表 - 课程格子保持原色（不覆盖课程卡片的彩色背景） */
@@ -1504,13 +1519,13 @@ html.dark .grade-view .grade-header,
 html.dark .grade-view .grade-toolbar,
 html.dark .grade-view .grade-filter,
 html.dark .grade-view .grade-search {
-  background: #1e293b !important;
+  background: var(--ui-surface-card);
 }
 
 html.dark .grade-view .grade-stat-card,
 html.dark .grade-view [class*="stat-card"],
 html.dark .grade-view [class*="summary"] {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.15) !important;
 }
 
@@ -1519,13 +1534,13 @@ html.dark [style*="background: #ffffff"],
 html.dark [style*="background-color: #ffffff"],
 html.dark [style*="background: rgb(255, 255, 255)"],
 html.dark [style*="background-color: rgb(255, 255, 255)"] {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
 }
 
 /* ─── 全局：所有 scoped 组件中的 white 背景 ─── */
 html.dark [style*="background: white"],
 html.dark [style*="background-color: white"] {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
 }
 
 /* ─── 全局文字颜色兜底 ─── */
@@ -1534,31 +1549,31 @@ html.dark [style*="color: rgb(0, 0, 0)"],
 html.dark [style*="color: #111"],
 html.dark [style*="color: #1f2937"],
 html.dark [style*="color: rgb(31, 41, 55)"] {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 /* ─── 全局：确保所有页面容器背景为深色 ─── */
 html.dark .view-transition-root {
-  background: #0f172a !important;
+  background: var(--ui-bg-page) !important;
 }
 
 /* 确保 max-width 页面外部区域也是深色 */
 html.dark .app-shell {
-  background: #0f172a !important;
+  background: var(--ui-bg-page) !important;
 }
 
 html.dark .app-shell > .view-transition-root {
-  background: #0f172a !important;
+  background: var(--ui-bg-page) !important;
   min-width: 100% !important;
 }
 
 /* ─── 更多页面（MoreView）暗色适配 ─── */
 html.dark .more-view {
-  background-color: #0f172a !important;
+  background-color: var(--ui-bg-page);
 }
 
 html.dark .dialog-btn.ghost {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
   border-color: rgba(148, 163, 184, 0.2) !important;
 }
 
@@ -1570,15 +1585,15 @@ html.dark .dialog-btn.ghost {
 html.dark .option-chip {
   background: linear-gradient(160deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.85)) !important;
   border-color: color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.2)) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .option-chip strong {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .option-chip small {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .option-chip.active {
@@ -1595,21 +1610,21 @@ html.dark .preset-card {
 
 html.dark .preset-card strong,
 html.dark .preset-card .preset-name {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .preset-card .preset-tagline {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* ─── 设置页面 - 区块标题 section-head ─── */
 html.dark .settings-section .section-head h3,
 html.dark .settings-section h3 {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .option-group > label {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 /* ─── 设置页面 - 主题切换器文字修复 ─── */
@@ -1618,14 +1633,14 @@ html.dark .theme-label {
 }
 
 html.dark .theme-hint {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* ─── 设置页面 - mini-btn ─── */
 html.dark .mini-btn {
   background: rgba(30, 41, 59, 0.9) !important;
   border-color: rgba(148, 163, 184, 0.2) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .mini-btn.danger {
@@ -1637,7 +1652,7 @@ html.dark .mini-btn.danger {
 /* ─── 设置页面 - 切换按钮 toggle-btn ─── */
 html.dark .startup-page-toggle .toggle-btn {
   background: rgba(51, 65, 85, 0.6) !important;
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
   border-color: rgba(148, 163, 184, 0.15) !important;
 }
 
@@ -1676,8 +1691,8 @@ html[data-theme='graphite_night'] .ios26-select-overlay {
 }
 
 html.dark .ios26-select-sheet {
-  background: var(--ios-select-panel) !important;
-  border-color: var(--ios-select-border) !important;
+  background: var(--ios-select-panel);
+  border-color: var(--ios-select-border);
 }
 
 html.dark .ios26-select-item {
@@ -1696,7 +1711,7 @@ html.dark .ios26-select-item-label {
 }
 
 html.dark .ios26-select-item.is-active .ios26-select-item-label {
-  color: #ffffff !important;
+  color: #ffffff;
 }
 
 html.dark .ios26-select-cancel {
@@ -1715,7 +1730,7 @@ html.dark .ios26-select-text {
 }
 
 html.dark .ios26-select-overlay {
-  background: rgba(2, 6, 23, 0.6) !important;
+  background: rgba(2, 6, 23, 0.6);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1734,85 +1749,85 @@ html.dark body :is(
   background:
     radial-gradient(120% 90% at 8% 0%, rgba(37, 99, 235, 0.16), transparent 44%),
     linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111c2f 100%) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 /* 校历页级背景对齐成绩查询：中性 slate，去掉蓝径向染色 */
 html.dark body .calendar-view {
-  background: #0f172a !important;
-  background-color: #0f172a !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-bg-page);
+  background-color: var(--ui-bg-page);
+  color: var(--ui-text);
 }
 
 /* 官方发布：内嵌文档加载前不能露出大块白底 */
 html.dark body .official-view .iframe-container {
-  background: #0f172a !important;
+  background: var(--ui-bg-page);
 }
 
 html.dark body .official-view iframe {
-  background: #0f172a !important;
+  background: var(--ui-bg-page);
 }
 
 /* 反馈页 */
 html.dark body .feedback-card,
 html.dark body .feedback-card .error-item {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #e2e8f0 !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text);
 }
 
 html.dark body .feedback-card :is(h3, strong, .section-head h3, .error-meta strong) {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 
 html.dark body .feedback-card :is(p, time, .status-line, .error-meta time) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark body .feedback-card :is(.ghost-btn, .header-btn, .inline-copy-btn) {
   background: rgba(30, 41, 59, 0.92) !important;
   border-color: rgba(96, 165, 250, 0.28) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark body .feedback-card .error-details {
-  background: rgba(2, 6, 23, 0.72) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #cbd5e1 !important;
+  background: rgba(2, 6, 23, 0.72);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text-secondary);
 }
 
 html.dark body .feedback-card .section-count {
-  background: rgba(37, 99, 235, 0.24) !important;
-  color: #93c5fd !important;
+  background: rgba(37, 99, 235, 0.24);
+  color: #93c5fd;
 }
 
 /* 配置工具 */
 html.dark body .config-editor {
   background:
     radial-gradient(120% 90% at 8% 0%, rgba(124, 58, 237, 0.2), transparent 42%),
-    linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111c2f 100%) !important;
+    linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111c2f 100%);
 }
 
 html.dark body .config-editor .editor-card,
 html.dark body .config-editor .notice-editor,
 html.dark body .config-editor .markdown-preview {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #e2e8f0 !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text);
 }
 
 html.dark body .config-editor :is(h3, h4, h5, label, .notice-header h4) {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark body .config-editor :is(input, textarea) {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.28) !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--ui-text);
 }
 
 html.dark body .config-editor :is(input::placeholder, textarea::placeholder) {
-  color: #64748b !important;
+  color: #64748b;
 }
 
 html.dark body .config-editor .tab-btn {
@@ -1821,153 +1836,153 @@ html.dark body .config-editor .tab-btn {
 }
 
 html.dark body .config-editor .tab-btn.active {
-  background: #2563eb !important;
-  color: #ffffff !important;
+  background: #2563eb;
+  color: #ffffff;
 }
 
 html.dark body .config-editor .btn-secondary {
-  background: #334155 !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-muted);
+  color: var(--ui-text);
 }
 
 /* 校园码：卡片夜晚化，二维码白底保留以保证可扫 */
 html.dark body .campus-code-view :is(.mode-panel, .status-panel, .qr-panel, .order-panel) {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.3) !important;
-  color: #e2e8f0 !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.3);
+  color: var(--ui-text);
 }
 
 html.dark body .campus-code-view :is(.line .value, .meta-item strong, .order-panel h3) {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 
 html.dark body .campus-code-view :is(.line .label, .loading-block, .qr-empty, .order-panel p, .meta-item span) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark body .campus-code-view :is(.mode-chip, .meta-item, .banner.idle) {
-  background: rgba(15, 23, 42, 0.76) !important;
-  border: 1px solid rgba(148, 163, 184, 0.22) !important;
-  color: #dbeafe !important;
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #dbeafe;
 }
 
 html.dark body .campus-code-view .mode-chip.active {
-  background: linear-gradient(135deg, #2563eb 0%, #0891b2 100%) !important;
-  color: #ffffff !important;
+  background: linear-gradient(135deg, #2563eb 0%, #0891b2 100%);
+  color: #ffffff;
 }
 
 html.dark body .campus-code-view .banner.warn {
-  background: rgba(120, 53, 15, 0.34) !important;
-  border-color: rgba(251, 191, 36, 0.36) !important;
-  color: #fde68a !important;
+  background: rgba(120, 53, 15, 0.34);
+  border-color: rgba(251, 191, 36, 0.36);
+  color: #fde68a;
 }
 
 html.dark body .campus-code-view .banner.error {
-  background: rgba(127, 29, 29, 0.36) !important;
-  border-color: rgba(248, 113, 113, 0.36) !important;
-  color: #fecaca !important;
+  background: rgba(127, 29, 29, 0.36);
+  border-color: rgba(248, 113, 113, 0.36);
+  color: #fecaca;
 }
 
 html.dark body .campus-code-view .banner.success {
-  background: rgba(20, 83, 45, 0.36) !important;
-  border-color: rgba(74, 222, 128, 0.36) !important;
-  color: #bbf7d0 !important;
+  background: rgba(20, 83, 45, 0.36);
+  border-color: rgba(74, 222, 128, 0.36);
+  color: #bbf7d0;
 }
 
 /* 校历：表面/表头/当前周在暗色下可读，无死白 thead */
 html.dark body .calendar-view :is(.controls, .calendar-table, .loading, .error) {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
   box-shadow: none !important;
 }
 
 html.dark body .calendar-view .calendar-table :is(th, td) {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: var(--ui-text);
 }
 
 html.dark body .calendar-view .calendar-table thead th {
-  background: #334155 !important;
-  color: #f8fafc !important;
+  background: #334155;
+  color: #f8fafc;
 }
 
 html.dark body .calendar-view .calendar-table tbody tr.is-current :is(td, .month-cell) {
-  background: rgba(37, 99, 235, 0.24) !important;
+  background: rgba(37, 99, 235, 0.24);
 }
 
 html.dark body .calendar-view :is(.month-cell, .meta span) {
-  background: rgba(30, 41, 59, 0.95) !important;
-  color: #e2e8f0 !important;
-  border-color: rgba(96, 165, 250, 0.28) !important;
+  background: rgba(30, 41, 59, 0.95);
+  color: var(--ui-text);
+  border-color: rgba(96, 165, 250, 0.28);
 }
 
 html.dark body .calendar-view .meta span {
-  background: rgba(37, 99, 235, 0.22) !important;
-  color: #bfdbfe !important;
+  background: rgba(37, 99, 235, 0.22);
+  color: #bfdbfe;
 }
 
 html.dark body .calendar-view :is(.day-lunar, .remark-cell) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark body .calendar-view .offline-banner {
-  background: rgba(120, 53, 15, 0.4) !important;
-  border-color: rgba(251, 191, 36, 0.34) !important;
-  color: #fde68a !important;
+  background: rgba(120, 53, 15, 0.4);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fde68a;
 }
 
 /* 更多模块宿主 */
 html.dark body .more-module-host-view :is(.module-empty-card, .module-frame-shell, .module-runtime-pill, .icon-btn) {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #e2e8f0 !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text);
 }
 
 html.dark body .more-module-host-view .module-frame-shell {
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 
 html.dark body .more-module-host-view .module-loading-overlay {
-  background: rgba(15, 23, 42, 0.86) !important;
-  color: #e2e8f0 !important;
+  background: rgba(15, 23, 42, 0.86);
+  color: var(--ui-text);
 }
 
 html.dark body .more-module-host-view .module-frame {
-  background: #0f172a !important;
+  background: var(--ui-bg-page);
 }
 
 html.dark body .more-module-host-view .module-frame-hint {
-  background: rgba(37, 99, 235, 0.2) !important;
-  color: #bfdbfe !important;
+  background: rgba(37, 99, 235, 0.2);
+  color: #bfdbfe;
 }
 
 html.dark body .more-module-host-view .module-frame-error {
-  background: rgba(127, 29, 29, 0.34) !important;
-  color: #fecaca !important;
+  background: rgba(127, 29, 29, 0.34);
+  color: #fecaca;
 }
 
 /* AI 页面：连接态、历史抽屉与消息容器夜晚化 */
 html.dark body .ai-view :is(.ai-header, .stream-debug, .attachment-bar, .input-area, .history-panel, .confirm-dialog, .thinking-window) {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #dbeafe !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #dbeafe;
 }
 
 html.dark body .ai-view :is(.back-btn, .history-btn, .new-chat-btn, .history-close, .retry-btn, .confirm-cancel) {
-  background: rgba(30, 41, 59, 0.92) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #e2e8f0 !important;
+  background: rgba(30, 41, 59, 0.92);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text);
 }
 
 html.dark body .ai-view .message-row.assistant .bubble {
   background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
   border: 1px solid rgba(148, 163, 184, 0.22) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark body .ai-view .message-row.user .bubble {
@@ -1975,36 +1990,36 @@ html.dark body .ai-view .message-row.user .bubble {
 }
 
 html.dark body .ai-view :is(.status-msg, .thinking-content, .thinking-placeholder, .progress-hint, .stream-loading, .attachment-preview, .history-meta, .history-preview, .confirm-dialog p) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark body .ai-view :is(.history-title, .confirm-dialog h4, .thinking-window-title) {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 
 html.dark body .ai-view .history-item {
-  background: rgba(15, 23, 42, 0.78) !important;
-  border-color: rgba(148, 163, 184, 0.14) !important;
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(148, 163, 184, 0.14);
 }
 
 html.dark body .ai-view .history-item.active {
-  background: rgba(30, 64, 175, 0.24) !important;
-  border-color: rgba(96, 165, 250, 0.36) !important;
+  background: rgba(30, 64, 175, 0.24);
+  border-color: rgba(96, 165, 250, 0.36);
 }
 
 html.dark body .ai-view .input-area input[type='text'] {
-  background: #0f172a !important;
-  border-color: rgba(148, 163, 184, 0.28) !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-bg-page);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--ui-text);
 }
 
 html.dark body .ai-view .input-area input[type='text']::placeholder {
-  color: #64748b !important;
+  color: #64748b;
 }
 
 html.dark body .ai-view .rich-text :is(pre, code) {
   background: rgba(2, 6, 23, 0.72) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2019,15 +2034,15 @@ html.dark body :is(
 ) {
   background:
     radial-gradient(120% 90% at 8% 0%, rgba(37, 99, 235, 0.14), transparent 44%),
-    linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111827 100%) !important;
-  color: #e2e8f0 !important;
+    linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111827 100%);
+  color: var(--ui-text);
 }
 
 /* 学业情况 / 培养方案：页级中性深底，对齐成绩查询 */
 html.dark body :is(.progress-view, .training-plan-view) {
-  background: #0f172a !important;
-  background-color: #0f172a !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-bg-page);
+  background-color: var(--ui-bg-page);
+  color: var(--ui-text);
 }
 
 html.dark body :is(.progress-view, .training-plan-view) :is(
@@ -2044,18 +2059,18 @@ html.dark body :is(.progress-view, .training-plan-view) :is(
   .empty,
   .pagination button
 ) {
-  background: #1e293b !important;
+  background: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.24) !important;
   box-shadow: 0 12px 28px rgba(2, 6, 23, 0.28) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
 html.dark body :is(.progress-view, .training-plan-view) .offline-banner {
-  background: rgba(120, 53, 15, 0.4) !important;
-  border-color: rgba(251, 191, 36, 0.34) !important;
-  color: #fde68a !important;
+  background: rgba(120, 53, 15, 0.4);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fde68a;
 }
 
 html.dark body :is(.progress-view, .training-plan-view) :is(
@@ -2082,51 +2097,51 @@ html.dark body :is(.progress-view, .training-plan-view) :is(
   .controls label,
   .course-sub
 ) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark body .progress-view :is(.course-meta span, .modal-tag, .course-count, .back-btn, .modal-close),
 html.dark body .training-plan-view :is(.tag, .back-btn, .logout-btn, .close-btn, .filter-actions .ghost) {
-  background: rgba(30, 64, 175, 0.28) !important;
-  border-color: rgba(96, 165, 250, 0.28) !important;
-  color: #bfdbfe !important;
+  background: rgba(30, 64, 175, 0.28);
+  border-color: rgba(96, 165, 250, 0.28);
+  color: #bfdbfe;
 }
 
 html.dark body .progress-view .offline-banner {
-  background: rgba(127, 29, 29, 0.34) !important;
-  border-color: rgba(248, 113, 113, 0.34) !important;
-  color: #fecaca !important;
+  background: rgba(127, 29, 29, 0.34);
+  border-color: rgba(248, 113, 113, 0.34);
+  color: #fecaca;
 }
 
 html.dark body .progress-view .state-done,
 html.dark body .training-plan-view .tag.ghost {
-  background: rgba(20, 83, 45, 0.34) !important;
-  border-color: rgba(74, 222, 128, 0.32) !important;
-  color: #bbf7d0 !important;
+  background: rgba(20, 83, 45, 0.34);
+  border-color: rgba(74, 222, 128, 0.32);
+  color: #bbf7d0;
 }
 
 html.dark body .progress-view .state-todo {
-  background: rgba(127, 29, 29, 0.34) !important;
-  border-color: rgba(248, 113, 113, 0.32) !important;
-  color: #fecaca !important;
+  background: rgba(127, 29, 29, 0.34);
+  border-color: rgba(248, 113, 113, 0.32);
+  color: #fecaca;
 }
 
 html.dark body .progress-view .state-pending {
-  background: rgba(120, 53, 15, 0.34) !important;
-  border-color: rgba(251, 191, 36, 0.32) !important;
-  color: #fde68a !important;
+  background: rgba(120, 53, 15, 0.34);
+  border-color: rgba(251, 191, 36, 0.32);
+  color: #fde68a;
 }
 
 html.dark body .training-plan-view :is(.filter-grid select, .filter-grid input) {
-  background: #0f172a !important;
-  border-color: rgba(148, 163, 184, 0.28) !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-bg-page);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--ui-text);
 }
 
 html.dark body .more-shuake-view :is(.menu-group, .menu-card, .menu-item, .status-pill, .icon-btn, .run-item) {
   background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
   border-color: rgba(148, 163, 184, 0.22) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark body .more-shuake-view :is(.menu-item__body strong, .status-pill strong, .run-item__main strong) {
@@ -2134,12 +2149,12 @@ html.dark body .more-shuake-view :is(.menu-item__body strong, .status-pill stron
 }
 
 html.dark body .more-shuake-view :is(.section-title, .menu-item__body p, .menu-arrow, .status-pill span, .run-item__main p, .run-item__side span, .empty-hint) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark body .more-shuake-view :is(.menu-item__icon, .section-badge) {
-  background: rgba(30, 64, 175, 0.26) !important;
-  color: #bfdbfe !important;
+  background: rgba(30, 64, 175, 0.26);
+  color: #bfdbfe;
 }
 
 html.dark body .resource-share-view :is(
@@ -2156,52 +2171,52 @@ html.dark body .resource-share-view :is(
 ) {
   background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
   border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark body .resource-share-view :is(.module-title, .item-title, .preview-head h3) {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 
 html.dark body .resource-share-view :is(.preview-path, .item-time, .meta-size, .empty) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark body .resource-share-view :is(.count-chip, .meta-chip, .item-icon) {
-  background: rgba(30, 64, 175, 0.26) !important;
-  color: #bfdbfe !important;
+  background: rgba(30, 64, 175, 0.26);
+  color: #bfdbfe;
 }
 
 html.dark body .resource-share-view :is(.type-folder, .type-slide) {
-  background: rgba(120, 53, 15, 0.34) !important;
-  color: #fde68a !important;
+  background: rgba(120, 53, 15, 0.34);
+  color: #fde68a;
 }
 
 html.dark body .resource-share-view :is(.type-video, .type-pdf) {
-  background: rgba(127, 29, 29, 0.34) !important;
-  color: #fecaca !important;
+  background: rgba(127, 29, 29, 0.34);
+  color: #fecaca;
 }
 
 html.dark body .resource-share-view :is(.type-audio, .type-image, .type-word) {
-  background: rgba(30, 64, 175, 0.28) !important;
-  color: #bfdbfe !important;
+  background: rgba(30, 64, 175, 0.28);
+  color: #bfdbfe;
 }
 
 html.dark body .resource-share-view .type-sheet {
-  background: rgba(20, 83, 45, 0.34) !important;
-  color: #bbf7d0 !important;
+  background: rgba(20, 83, 45, 0.34);
+  color: #bbf7d0;
 }
 
 html.dark body .resource-share-view .type-text,
 html.dark body .resource-share-view .type-other {
-  background: rgba(51, 65, 85, 0.78) !important;
-  color: #cbd5e1 !important;
+  background: rgba(51, 65, 85, 0.78);
+  color: var(--ui-text-secondary);
 }
 
 html.dark body .resource-share-view :is(.pdf-viewer, .pdf-tool-btn) {
   background: #111827 !important;
   border-color: rgba(148, 163, 184, 0.26) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark body .campus-map-view :is(
@@ -2211,18 +2226,18 @@ html.dark body .campus-map-view :is(
   .map-card,
   .mini-program-code
 ) {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.28) !important;
-  color: #e2e8f0 !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.28);
+  color: var(--ui-text);
 }
 
 html.dark body .campus-map-view :is(.view-header h1, .mini-program-head h2, .map-meta h3) {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 
 html.dark body .campus-map-view :is(.intro-card, .mini-program-desc, .map-meta p) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark body .campus-map-view :is(.header-btn, .mini-program-head span) {
@@ -2232,16 +2247,16 @@ html.dark body .campus-map-view :is(.header-btn, .mini-program-head span) {
 }
 
 html.dark body .campus-map-view .map-cover {
-  background: #0f172a !important;
+  background: var(--ui-bg-page);
 }
 
 html.dark body .schedule-view {
   background: #07111f !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark body .schedule-view :is(.schedule-topbar, .date-header, .grid-body, .courses-grid, .day-column, .time-axis, .month-col) {
-  background: #0f172a !important;
+  background: var(--ui-bg-page) !important;
   border-color: rgba(148, 163, 184, 0.16) !important;
 }
 
@@ -2250,7 +2265,7 @@ html.dark body .schedule-view :is(.topbar-title, .day-num, .month-num, .week-pic
 }
 
 html.dark body .schedule-view :is(.topbar-semester, .day-label, .month-label, .time-slot, .time-start, .time-end, .semester-badge-popover-title, .semester-badge-popover-desc) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark body .schedule-view :is(
@@ -2283,30 +2298,30 @@ html.dark body .schedule-view .week-selector .ios26-select-trigger {
 }
 
 html.dark body .schedule-view :is(.menu-bar, .semester-badge-dot) {
-  box-shadow: 0 0 0 2px #0f172a !important;
+  box-shadow: 0 0 0 2px #0f172a;
 }
 
 html.dark body .schedule-view .menu-bar {
-  background: #cbd5e1 !important;
+  background: #cbd5e1;
 }
 
 html.dark body .schedule-view :is(.add-field > span, .manage-course-card-meta, .confirm-lines, .week-picker-ops button) {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark body .schedule-view :is(.manage-course-card-name, .confirm-title, .week-picker-title) {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 
 html.dark body .schedule-view :is(.drawer-view-switch, .drawer-style-switch) {
-  background: rgba(15, 23, 42, 0.78) !important;
-  border-color: #0f172a !important;
+  background: rgba(15, 23, 42, 0.78);
+  border-color: #0f172a;
 }
 
 html.dark body .schedule-view .week-cell.active {
-  background: rgba(37, 99, 235, 0.34) !important;
-  border-color: rgba(96, 165, 250, 0.5) !important;
-  color: #bfdbfe !important;
+  background: rgba(37, 99, 235, 0.34);
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #bfdbfe;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2315,30 +2330,30 @@ html.dark body .schedule-view .week-cell.active {
 
 /* ─── 全局阻断公告弹窗 ─── */
 html.dark .notice-confirm-overlay {
-  background: rgba(2, 6, 23, 0.72) !important;
+  background: rgba(2, 6, 23, 0.72);
 }
 
 html.dark .notice-confirm-card,
 html.dark .notice-modal {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.92)) !important;
-  border: 1px solid rgba(148, 163, 184, 0.22) !important;
-  color: #e2e8f0 !important;
-  box-shadow: 0 20px 45px rgba(2, 6, 23, 0.45) !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.92));
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: var(--ui-text);
+  box-shadow: 0 20px 45px rgba(2, 6, 23, 0.45);
 }
 
 html.dark .notice-confirm-title,
 html.dark .notice-modal-header h3 {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 
 html.dark .notice-confirm-content,
 html.dark .notice-modal-content,
 html.dark .notice-modal-meta {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .notice-link {
-  color: #60a5fa !important;
+  color: #60a5fa;
 }
 
 /* ─── 校园广场 Forum：覆盖组件内 --stitch-* 浅色预设 ─── */
@@ -2358,21 +2373,21 @@ html.dark .forum-view {
   --stitch-muted: #94a3b8;
   --stitch-secondary: #cbd5e1;
   --stitch-card-shadow: 0 8px 24px rgba(2, 6, 23, 0.35);
-  background: #0f172a !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-bg-page) !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .forum-phone-shell {
-  background: #111827 !important;
+  background: #111827;
 }
 
 html.dark .forum-view .forum-hero-card,
 html.dark .forum-view .empty-card,
 html.dark .forum-view .thread-card,
 html.dark .forum-view .composer-card {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.18) !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.18);
+  color: var(--ui-text);
 }
 
 html.dark .forum-view .quick-tabs {
@@ -2380,37 +2395,37 @@ html.dark .forum-view .quick-tabs {
 }
 
 html.dark .forum-view .forum-topbar {
-  background: rgba(15, 23, 42, 0.92) !important;
+  background: rgba(15, 23, 42, 0.92);
 }
 
 html.dark .forum-view .feed-meta-strip div,
 html.dark .forum-view .thread-stat-grid span {
-  background: rgba(30, 41, 59, 0.92) !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
+  background: rgba(30, 41, 59, 0.92);
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 html.dark .forum-view .feed-meta-strip span,
 html.dark .forum-view .thread-stat-grid span {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .forum-view .search-card {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 html.dark .forum-view .search-card input {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .forum-view .search-card input::placeholder {
-  color: #64748b !important;
+  color: #64748b;
 }
 
 html.dark .forum-view .empty-card p,
 html.dark .forum-view .section-copy,
 html.dark .forum-view .feed-section-head span {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* ─── 服务统计 ServiceStatsView：scoped 硬编码浅色 ─── */
@@ -2484,47 +2499,47 @@ html.dark .service-stats-view .error-banner {
 
 /* ─── 空教室筛选标签（scoped 固定色优先级问题） ─── */
 html.dark .classroom-filter-label {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 /* ─── 考试安排次要文字 ─── */
 html.dark .exam-updated-at {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* ─── 超星签到刷新按钮 ─── */
 html.dark .more-chaoxing-checkin-view .icon-btn {
-  color: #e2e8f0 !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  background: rgba(30, 41, 59, 0.88) !important;
+  color: var(--ui-text);
+  border-color: rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.88);
 }
 
 /* ─── 首页维护横幅暗色化 ─── */
 html.dark .bg-orange-50 {
-  background-color: rgba(120, 53, 15, 0.28) !important;
+  background-color: rgba(120, 53, 15, 0.28);
 }
 
 html.dark .border-orange-200 {
-  border-color: rgba(251, 146, 60, 0.28) !important;
+  border-color: rgba(251, 146, 60, 0.28);
 }
 
 html.dark .text-orange-700 {
-  color: #fdba74 !important;
+  color: #fdba74;
 }
 
 html.dark .text-orange-600 {
-  color: #fb923c !important;
+  color: #fb923c;
 }
 
 /* ─── 检查更新弹窗 UpdateDialog ─── */
 html.dark .update-dialog {
-  background: #1e293b !important;
-  color: #e2e8f0 !important;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55) !important;
+  background: var(--ui-surface-card);
+  color: var(--ui-text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
 }
 
 html.dark .update-dialog .dialog-content {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .update-dialog .checking p,
@@ -2534,43 +2549,43 @@ html.dark .update-dialog .platform-info,
 html.dark .update-dialog .up-to-date p,
 html.dark .update-dialog .up-to-date .version,
 html.dark .update-dialog .error {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .update-dialog .release-notes {
-  background: rgba(15, 23, 42, 0.72) !important;
-  border: 1px solid rgba(148, 163, 184, 0.16) !important;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 html.dark .update-dialog .release-notes h4,
 html.dark .update-dialog .source-table-header,
 html.dark .update-dialog .source-label {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .update-dialog .version-badge.current {
-  background: rgba(148, 163, 184, 0.16) !important;
+  background: rgba(148, 163, 184, 0.16);
 }
 
 html.dark .update-dialog .source-table {
-  border-color: rgba(148, 163, 184, 0.2) !important;
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 html.dark .update-dialog .source-table-header,
 html.dark .update-dialog .source-row {
-  background: rgba(15, 23, 42, 0.55) !important;
-  border-color: rgba(148, 163, 184, 0.14) !important;
+  background: rgba(15, 23, 42, 0.55);
+  border-color: rgba(148, 163, 184, 0.14);
 }
 
 html.dark .update-dialog .source-row:hover,
 html.dark .update-dialog .source-row:active {
-  background: rgba(59, 130, 246, 0.12) !important;
+  background: rgba(59, 130, 246, 0.12);
 }
 
 html.dark .update-dialog .retest-btn {
-  background: rgba(59, 130, 246, 0.14) !important;
-  border-color: rgba(96, 165, 250, 0.35) !important;
-  color: #93c5fd !important;
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #93c5fd;
 }
 
 html.dark .update-dialog .dialog-actions {
@@ -2579,58 +2594,58 @@ html.dark .update-dialog .dialog-actions {
 }
 
 html.dark .update-dialog .btn-secondary {
-  background: #334155 !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-muted);
+  color: var(--ui-text);
 }
 
 html.dark .update-dialog .download-progress {
-  background: rgba(59, 130, 246, 0.12) !important;
+  background: rgba(59, 130, 246, 0.12);
 }
 
 html.dark .update-dialog .progress-bar {
-  background: rgba(59, 130, 246, 0.22) !important;
+  background: rgba(59, 130, 246, 0.22);
 }
 
 html.dark .update-dialog .spinner {
-  border-color: rgba(148, 163, 184, 0.25) !important;
-  border-top-color: var(--ui-primary, #60a5fa) !important;
+  border-color: rgba(148, 163, 184, 0.25);
+  border-top-color: var(--ui-primary, #60a5fa);
 }
 
 html.dark .update-dialog .speed-ok {
-  background: rgba(16, 185, 129, 0.18) !important;
-  color: #6ee7b7 !important;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
 }
 
 html.dark .update-dialog .speed-slow {
-  background: rgba(245, 158, 11, 0.18) !important;
-  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
 }
 
 html.dark .update-dialog .speed-fail {
-  background: rgba(239, 68, 68, 0.18) !important;
-  color: #fca5a5 !important;
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
 }
 
 html.dark .update-dialog .speed-testing {
-  background: rgba(59, 130, 246, 0.18) !important;
-  color: #93c5fd !important;
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
 }
 
 html.dark .update-dialog .status-icon {
-  color: #93c5fd !important;
+  color: #93c5fd;
 }
 
 html.dark .update-dialog .status-icon--success {
-  color: #34d399 !important;
+  color: #34d399;
 }
 
 html.dark .update-dialog .status-icon--warn {
-  color: #fbbf24 !important;
+  color: #fbbf24;
 }
 
 /* ─── 开源说明 / 赞助弹窗（MeView modal-card 子元素） ─── */
 html.dark .modal-card h3 {
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .modal-card .intro,
@@ -2638,13 +2653,13 @@ html.dark .modal-card .label,
 html.dark .modal-card .opensource-list,
 html.dark .modal-card .opensource-list li,
 html.dark .modal-card .thanks p {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .modal-card .github-link {
-  background: rgba(15, 23, 42, 0.72) !important;
-  border: 1px solid rgba(148, 163, 184, 0.18) !important;
-  color: #93c5fd !important;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  color: #93c5fd;
 }
 
 html.dark .modal-card .thanks {
@@ -2653,51 +2668,51 @@ html.dark .modal-card .thanks {
 }
 
 html.dark .modal-card .thanks .highlight {
-  color: #93c5fd !important;
+  color: #93c5fd;
 }
 
 html.dark .modal-card .tag {
-  background: rgba(59, 130, 246, 0.22) !important;
-  color: #dbeafe !important;
+  background: rgba(59, 130, 246, 0.22);
+  color: #dbeafe;
 }
 
 html.dark .modal-card .opensource-title-icon {
-  color: #93c5fd !important;
+  color: #93c5fd;
 }
 
 /* 快捷入口课表图标：避免被首页维护横幅的 bg-orange-50 规则覆盖 */
 html.dark .quick-entry-icon.bg-orange-50 {
-  background-color: rgba(249, 115, 22, 0.15) !important;
+  background-color: rgba(249, 115, 22, 0.15);
 }
 
 /* Campus guide POI card — dark mode readable contrast */
 html.dark .campus-poi-card {
   background: rgba(30, 41, 59, 0.98) !important;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
   border: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 html.dark .campus-poi-close {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .campus-poi-head h3 {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 
 html.dark .campus-poi-head span {
-  color: #7dd3fc !important;
+  color: #7dd3fc;
 }
 
 html.dark .campus-poi-desc {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 html.dark .campus-poi-actions button {
-  background: rgba(15, 23, 42, 0.72) !important;
-  border-color: rgba(125, 211, 252, 0.28) !important;
-  color: #7dd3fc !important;
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(125, 211, 252, 0.28);
+  color: #7dd3fc;
 }
 
 html.dark .campus-poi-actions button.primary {
@@ -2707,31 +2722,31 @@ html.dark .campus-poi-actions button.primary {
 }
 
 html.dark .campus-guide-status {
-  background: rgba(30, 41, 59, 0.94) !important;
-  color: #e2e8f0 !important;
+  background: rgba(30, 41, 59, 0.94);
+  color: var(--ui-text);
 }
 
 html.dark .campus-guide-status.is-error {
-  color: #fecaca !important;
+  color: #fecaca;
 }
 
 /* ── 授权记录页（IdentityAuthHistoryView）── */
 html.dark .auth-history-view {
-  background-color: #0f172a !important;
-  color: #e2e8f0 !important;
+  background-color: var(--ui-bg-page);
+  color: var(--ui-text);
 }
 
 html.dark .history-stats-card,
 html.dark .history-item-card,
 html.dark .history-tip-card {
-  background-color: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background-color: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
 }
 
 html.dark .history-app-name,
 html.dark .tip-title,
 html.dark .stat-value--time {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .history-app-host,
@@ -2739,7 +2754,7 @@ html.dark .history-time-relative,
 html.dark .history-time-full,
 html.dark .stat-label,
 html.dark .tip-desc {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .history-app-icon {
@@ -2748,46 +2763,46 @@ html.dark .history-app-icon {
 }
 
 html.dark .history-scope-tag {
-  background: #0f172a !important;
-  color: #93c5fd !important;
+  background: var(--ui-bg-page);
+  color: #93c5fd;
 }
 
 html.dark .history-scope-tag--sensitive {
-  background: color-mix(in oklab, #ef4444 18%, #0f172a 82%) !important;
-  color: #fca5a5 !important;
+  background: color-mix(in oklab, #ef4444 18%, #0f172a 82%);
+  color: #fca5a5;
 }
 
 html.dark .history-status-badge {
-  background: color-mix(in oklab, #22c55e 18%, #0f172a 82%) !important;
-  color: #86efac !important;
+  background: color-mix(in oklab, #22c55e 18%, #0f172a 82%);
+  color: #86efac;
 }
 
 html.dark .history-test-badge {
-  background: color-mix(in oklab, #f59e0b 18%, #0f172a 82%) !important;
-  color: #fcd34d !important;
+  background: color-mix(in oklab, #f59e0b 18%, #0f172a 82%);
+  color: #fcd34d;
 }
 
 html.dark .history-item-time {
-  border-top-color: rgba(148, 163, 184, 0.18) !important;
+  border-top-color: rgba(148, 163, 184, 0.18);
 }
 
 html.dark .history-footnote {
-  color: #64748b !important;
+  color: #64748b;
 }
 
 html.dark .history-refresh-btn:active {
-  background: #0f172a !important;
+  background: var(--ui-bg-page);
 }
 
 /* ─── 选课中心：入口菜单测试阶段提示横幅 ─── */
 html.dark body .course-selection-view .course-selection-test-banner {
-  background: rgba(120, 53, 15, 0.34) !important;
-  border-color: rgba(251, 191, 36, 0.36) !important;
-  color: #fde68a !important;
+  background: rgba(120, 53, 15, 0.34);
+  border-color: rgba(251, 191, 36, 0.36);
+  color: #fde68a;
 }
 
 html.dark body .course-selection-view .course-selection-test-banner strong {
-  color: #fbbf24 !important;
+  color: #fbbf24;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2796,27 +2811,27 @@ html.dark body .course-selection-view .course-selection-test-banner strong {
 
 /* ─── 我的页：顶栏胶囊与操作按钮（原本是浅底深字） ─── */
 html.dark .header-pill {
-  background: color-mix(in oklab, #3b82f6 18%, #0f172a 82%) !important;
-  color: #93c5fd !important;
+  background: color-mix(in oklab, #3b82f6 18%, #0f172a 82%);
+  color: #93c5fd;
 }
 
 html.dark .me-view .btn-switch {
-  background: color-mix(in oklab, #6366f1 20%, #0f172a 80%) !important;
-  color: #c7d2fe !important;
+  background: color-mix(in oklab, #6366f1 20%, #0f172a 80%);
+  color: #c7d2fe;
 }
 
 html.dark .me-view .btn-logout {
-  background: color-mix(in oklab, #ef4444 18%, #0f172a 82%) !important;
-  color: #fca5a5 !important;
+  background: color-mix(in oklab, #ef4444 18%, #0f172a 82%);
+  color: #fca5a5;
 }
 
 html.dark .me-view .account-delete {
-  background: rgba(239, 68, 68, 0.16) !important;
-  color: #fca5a5 !important;
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
 }
 
 html.dark .me-view .profile-avatar {
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.42), rgba(79, 70, 229, 0.3)) !important;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.42), rgba(79, 70, 229, 0.3));
 }
 
 /* ─── 课表：课程卡按课程色做暗色染色，避免整块白卡 ─── */
@@ -2828,8 +2843,8 @@ html.dark .schedule-view .courses-grid .day-column > .course-card {
 }
 
 html.dark .schedule-view .day-col.is-today {
-  background: color-mix(in oklab, #2563eb 22%, #0f172a 78%) !important;
-  color: #93c5fd !important;
+  background: color-mix(in oklab, #2563eb 22%, #0f172a 78%);
+  color: #93c5fd;
 }
 
 html.dark .schedule-view .day-col.is-today .day-num {
@@ -2837,31 +2852,31 @@ html.dark .schedule-view .day-col.is-today .day-num {
 }
 
 html.dark .schedule-view .period-num {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* ─── 课表课程详情弹窗：标题 / 数值 / 关闭按钮 / 冲突与自定义操作 ─── */
 html.dark .modal-header h3 {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 /* 只覆盖弹窗头部里的关闭钮；LibraryView 等处的文字型 .close-btn 不在范围内 */
 html.dark .modal-header .close-btn {
-  background: #334155 !important;
-  color: #cbd5e1 !important;
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
 }
 
 html.dark .info-row .label {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .info-row .value {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .conflict-hint,
 html.dark .conflict-item-row {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 html.dark .conflict-item {
@@ -2870,23 +2885,23 @@ html.dark .conflict-item {
 }
 
 html.dark .conflict-item-title {
-  color: #fca5a5 !important;
+  color: #fca5a5;
 }
 
 html.dark .detail-action-error {
-  background: rgba(127, 29, 29, 0.32) !important;
-  border-color: rgba(248, 113, 113, 0.35) !important;
-  color: #fca5a5 !important;
+  background: rgba(127, 29, 29, 0.32);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
 }
 
 html.dark .custom-delete-btn.week {
-  background: rgba(239, 68, 68, 0.16) !important;
-  color: #fca5a5 !important;
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
 }
 
 html.dark .custom-delete-btn.edit {
-  background: rgba(37, 99, 235, 0.2) !important;
-  color: #93c5fd !important;
+  background: rgba(37, 99, 235, 0.2);
+  color: #93c5fd;
 }
 
 
@@ -2900,11 +2915,11 @@ html.dark .text-primary {
 }
 
 html.dark .bg-gray-100 {
-  background-color: #334155 !important;
+  background-color: var(--ui-surface-muted);
 }
 
 html.dark .text-gray-500 {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 /* ─── 通用次要文字 / 幽灵按钮 ─── */
@@ -2914,50 +2929,50 @@ html.dark .link-btn {
 }
 
 html.dark .panel-forward__text {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* ─── 电费 ─── */
 html.dark .electricity-page .kpi-row span,
 html.dark .electricity-page .kpi-row small,
 html.dark .electricity-page .kpi-row button {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .electricity-page .ibar-val {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary) !important;
 }
 
 html.dark .electricity-page .seg button {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .electricity-page .seg button.on {
-  background: #047857 !important;
-  color: #ffffff !important;
+  background: #047857;
+  color: #ffffff;
 }
 
 /* ─── 校园网 ─── */
 html.dark .campus-network-view .status-label,
 html.dark .campus-network-view .toggle-row small,
 html.dark .campus-network-view .option-chip small {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .campus-network-view .status-value,
 html.dark .campus-network-view .toggle-row strong,
 html.dark .campus-network-view .option-chip strong {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .campus-network-view .field > span,
 html.dark .campus-network-view .option-group > label {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 html.dark .campus-network-view .option-chip {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 html.dark .campus-network-view .option-chip.active {
@@ -2966,8 +2981,8 @@ html.dark .campus-network-view .option-chip.active {
 }
 
 html.dark .campus-network-view .icon-btn {
-  background: #334155 !important;
-  color: #cbd5e1 !important;
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
 }
 
 html.dark .campus-network-view .toggle {
@@ -2975,12 +2990,12 @@ html.dark .campus-network-view .toggle {
 }
 
 html.dark .campus-network-view .toggle.on {
-  background: #2563eb !important;
+  background: #2563eb;
 }
 
 /* ─── 学习通收件箱 ─── */
 html.dark .cx-inbox-count {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .cx-inbox-title.unread {
@@ -2989,118 +3004,118 @@ html.dark .cx-inbox-title.unread {
 
 /* ─── 学习通课程中心 ─── */
 html.dark .t-badge--success {
-  background: rgba(16, 185, 129, 0.18) !important;
-  color: #6ee7b7 !important;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
 }
 
 html.dark .sem-chip {
-  background: #1e293b !important;
-  color: #cbd5e1 !important;
+  background: var(--ui-surface-card) !important;
+  color: var(--ui-text-secondary) !important;
   border-color: rgba(148, 163, 184, 0.2) !important;
 }
 
 html.dark .cover {
-  background: #334155 !important;
+  background: var(--ui-surface-muted) !important;
 }
 
 html.dark .sem-tag {
-  background: rgba(37, 99, 235, 0.2) !important;
-  color: #93c5fd !important;
+  background: rgba(37, 99, 235, 0.2);
+  color: #93c5fd;
 }
 
 html.dark .mini-bar {
-  background: #334155 !important;
+  background: var(--ui-surface-muted) !important;
 }
 
 /* ─── 空教室 ─── */
 html.dark .classroom-period-row-label {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* ─── 成绩 / 给分记录 ─── */
 html.dark .beta-tag {
-  background: rgba(217, 119, 6, 0.2) !important;
-  color: #fcd34d !important;
+  background: rgba(217, 119, 6, 0.2);
+  color: #fcd34d;
 }
 
 html.dark .credit,
 html.dark .nature {
-  background: #334155 !important;
-  color: #cbd5e1 !important;
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
 }
 
 html.dark .grade-tab-btn.active {
-  background: #334155 !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-muted) !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .gd-mode-switch {
-  background: #1e293b !important;
+  background: var(--ui-surface-card);
 }
 
 html.dark .gd-mode-btn {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .gd-mode-btn.active {
-  background: #334155 !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-surface-muted) !important;
+  color: var(--ui-text) !important;
 }
 
 /* ─── 校园助手 ─── */
 html.dark .ai-view .debug-pill {
-  background: #334155 !important;
-  color: #cbd5e1 !important;
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
 }
 
 html.dark .ai-view .avatar {
-  background: #334155 !important;
+  background: var(--ui-surface-muted) !important;
 }
 
 html.dark .ai-view .history-delete {
-  color: #fca5a5 !important;
+  color: #fca5a5;
 }
 
 /* ─── 通知 ─── */
 html.dark .permission-manage-btn {
-  background: #1d4ed8 !important;
-  color: #ffffff !important;
+  background: #1d4ed8;
+  color: #ffffff;
 }
 
 html.dark .sync-feature-hint {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* ─── 校历 ─── */
 html.dark .day-remark.holiday {
-  color: #fca5a5 !important;
+  color: #fca5a5;
 }
 
 /* ─── 选课 ─── */
 html.dark .entry-badge-selection {
-  background: rgba(245, 158, 11, 0.2) !important;
-  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
 }
 
 html.dark .entry-badge-info {
-  background: rgba(14, 165, 233, 0.2) !important;
-  color: #7dd3fc !important;
+  background: rgba(14, 165, 233, 0.2);
+  color: #7dd3fc;
 }
 
 /* ─── 教学评教 ─── */
 html.dark .te-error {
-  color: #fca5a5 !important;
+  color: #fca5a5;
 }
 
 html.dark .te-warn {
-  color: #fcd34d !important;
+  color: #fcd34d;
 }
 
 /* ─── 图书馆 ─── */
 html.dark .search-panel,
 html.dark .result-panel {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.18) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.18);
 }
 
 html.dark .search-btn {
@@ -3115,7 +3130,7 @@ html.dark .link-icon-box {
 
 /* ─── 授权记录页脚 ─── */
 html.dark .history-footnote {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 
@@ -3123,15 +3138,15 @@ html.dark .history-footnote {
 html.dark .cx-hub .hero-row p,
 html.dark .cx-hub .stat-row span,
 html.dark .cx-hub .hint {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .classroom-page .classroom-result-meta strong {
-  color: #e2e8f0 !important;
+  color: var(--ui-text);
 }
 
 html.dark .classroom-page .classroom-result-meta span {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .cx-inbox-btn.ghost {
@@ -3140,12 +3155,12 @@ html.dark .cx-inbox-btn.ghost {
 
 html.dark .grade-view .grade-card .credit,
 html.dark .grade-view .grade-card .nature {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 html.dark .library-view .search-panel .summary,
 html.dark .library-view .empty-box {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 /* ─── #1305 小塔出行：悬浮按钮/页签/统计数字/地图版权 ─── */
@@ -3154,7 +3169,7 @@ html.dark .towergo-view .map-toolbar button,
 html.dark .towergo-view .tg-tabs button {
   background: rgba(15, 23, 42, 0.88) !important;
   border-color: rgba(148, 163, 184, 0.18) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html.dark .towergo-view .tg-tabs,
@@ -3169,7 +3184,7 @@ html.dark .towergo-view em {
 
 /* 腾讯地图 SDK 注入的版权文字（浅底主题里是深灰，暗色下不可读） */
 html.dark .logo-text {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 
@@ -3188,22 +3203,22 @@ html.dark .classroom-result-meta-time {
 }
 
 html.dark .classroom-result-meta {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 html.dark .classroom-result-meta strong {
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html.dark .ccp-entry {
-  background: #1e293b;
+  background: var(--ui-surface-card);
   border-color: #334155;
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html.dark .ccp-entry-label,
 html.dark .ccp-entry-meta {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 html.dark .ccp-sheet {
@@ -3213,17 +3228,17 @@ html.dark .ccp-sheet {
 
 html.dark .ccp-sheet-title,
 html.dark .ccp-hex {
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html.dark .ccp-secondary {
-  background: #1e293b;
+  background: var(--ui-surface-card);
   border-color: #475569;
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html.dark .ccp-preset-cell.active {
-  border-color: #e2e8f0;
+  border-color: var(--ui-text);
 }
 
 
@@ -3236,7 +3251,7 @@ html[data-theme='graphite_night'] .ios26-select-trigger {
 
 html.dark .ios26-select-overlay,
 html[data-theme='graphite_night'] .ios26-select-overlay {
-  background: rgba(2, 6, 23, 0.58) !important;
+  background: rgba(2, 6, 23, 0.58);
 }
 
 html.dark .ios26-select-sheet,
@@ -3257,49 +3272,49 @@ html.dark .connection-warning {
 }
 
 html.dark .sci-panel {
-  background: #0f172a;
+  background: var(--ui-bg-page);
   border-color: #334155;
 }
 
 html.dark .sci-title,
 html.dark .sci-item-name {
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html.dark .sci-select,
 html.dark .sci-textarea {
-  background: #1e293b;
+  background: var(--ui-surface-card);
   border-color: #334155;
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html.dark .sci-item {
-  background: #1e293b;
+  background: var(--ui-surface-card);
   border-color: #334155;
 }
 
 html.dark .sci-btn.ghost {
-  background: #1e293b;
+  background: var(--ui-surface-card);
   border-color: #475569;
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html.dark .sci-mode-switch {
-  background: #1e293b;
+  background: var(--ui-surface-card);
   border-color: #334155;
 }
 
 html.dark .sci-mode-btn {
-  color: #cbd5e1;
+  color: var(--ui-text-secondary);
 }
 
 html.dark .sci-mode-btn.active {
-  background: #334155;
+  background: var(--ui-surface-muted);
   color: #93c5fd;
 }
 
 html.dark .sci-grid-scroll {
-  background: #0f172a;
+  background: var(--ui-bg-page);
   border-color: #334155;
 }
 
@@ -3309,7 +3324,7 @@ html.dark .sci-conflict-panel {
 }
 
 html.dark .sci-conflict-course {
-  color: #f1f5f9;
+  color: var(--ui-text-primary);
 }
 
 html.dark .sci-week-note {
@@ -3317,7 +3332,7 @@ html.dark .sci-week-note {
 }
 
 html.dark .sci-item-diag {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 html.dark .sci-diag-badge--warning {
@@ -3346,7 +3361,7 @@ html.dark .sci-failed-reason {
 }
 
 html.dark .sci-failed-name {
-  color: #f1f5f9;
+  color: var(--ui-text-primary);
 }
 
 html.dark .drawer-conflict-switch {
@@ -3355,7 +3370,7 @@ html.dark .drawer-conflict-switch {
 }
 
 html.dark .drawer-conflict-chip {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 html.dark .drawer-conflict-chip.active {
@@ -3365,7 +3380,7 @@ html.dark .drawer-conflict-chip.active {
 }
 
 html.dark .drawer-conflict-hint {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 html.dark .drawer-view-switch {
@@ -3374,7 +3389,7 @@ html.dark .drawer-view-switch {
 }
 
 html.dark .drawer-view-chip {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 html.dark .drawer-view-chip.active {
@@ -3390,12 +3405,12 @@ html[data-theme='graphite_night'] .home-notice-panel {
 
 /* ─── #1305 添加日程弹窗：分段页签 / 次要说明 ─── */
 html.dark .arrangement-tabs {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 html.dark .arrangement-tab {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 html.dark .arrangement-tab.active {
@@ -3404,24 +3419,24 @@ html.dark .arrangement-tab.active {
 }
 
 html.dark .sci-desc {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .sci-field-label {
-  color: #cbd5e1 !important;
+  color: var(--ui-text-secondary);
 }
 
 /* ─── #1305 设置页：后端/安全/调试三个 tab 的浅底面板与状态胶囊 ─── */
 html.dark .settings-view .boot-diag-card,
 html.dark .settings-view .debug-log-panel {
-  background: #1e293b !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 html.dark .settings-view .boot-diag-output {
-  background: #0f172a !important;
-  border-color: rgba(148, 163, 184, 0.2) !important;
-  color: #e2e8f0 !important;
+  background: var(--ui-bg-page);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: var(--ui-text);
 }
 
 html.dark .settings-view .debug-log-item {
@@ -3431,12 +3446,12 @@ html.dark .settings-view .debug-log-item {
 
 html.dark .settings-view .debug-time,
 html.dark .settings-view .boot-diag-hint {
-  color: #94a3b8 !important;
+  color: var(--ui-text-muted);
 }
 
 html.dark .settings-view .debug-scope {
-  background: rgba(37, 99, 235, 0.2) !important;
-  color: #93c5fd !important;
+  background: rgba(37, 99, 235, 0.2);
+  color: #93c5fd;
 }
 
 html.dark .settings-view .debug-level {
@@ -3445,39 +3460,39 @@ html.dark .settings-view .debug-level {
 }
 
 html.dark .settings-view .debug-log-item.lvl-debug .debug-level {
-  background: #334155 !important;
-  color: #cbd5e1 !important;
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
 }
 
 html.dark .settings-view .debug-log-item.lvl-warn .debug-level {
-  background: rgba(245, 158, 11, 0.2) !important;
-  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
 }
 
 html.dark .settings-view .debug-log-item.lvl-error .debug-level {
-  background: rgba(239, 68, 68, 0.2) !important;
-  color: #fca5a5 !important;
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
 }
 
 html.dark .settings-view .status-pill {
-  background: rgba(37, 99, 235, 0.18) !important;
-  border-color: rgba(96, 165, 250, 0.35) !important;
-  color: #cbd5e1 !important;
+  background: rgba(37, 99, 235, 0.18);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: var(--ui-text-secondary);
 }
 
 html.dark .settings-view .cloud-sync-status-item .ok {
-  color: #86efac !important;
+  color: #86efac;
 }
 
 html.dark .settings-view .cloud-sync-status-item .error,
 html.dark .settings-view .probe-state.error {
-  color: #fca5a5 !important;
+  color: #fca5a5;
 }
 
 html.dark .settings-view .toggle-badge.inactive {
-  background: rgba(37, 99, 235, 0.2) !important;
-  border-color: rgba(96, 165, 250, 0.35) !important;
-  color: #93c5fd !important;
+  background: rgba(37, 99, 235, 0.2);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #93c5fd;
 }
 
 html.dark .settings-view .toggle-badge.active {
@@ -3487,13 +3502,13 @@ html.dark .settings-view .toggle-badge.active {
 }
 
 html.dark .settings-view .identity-device-pill {
-  background: #334155 !important;
-  color: #cbd5e1 !important;
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
 }
 
 html.dark .settings-view .debug-filter-btn {
-  background: #1e293b !important;
-  color: #94a3b8 !important;
+  background: var(--ui-surface-card);
+  color: var(--ui-text-muted);
 }
 
 html.dark .settings-view .debug-filter-btn.active {
@@ -3502,14 +3517,14 @@ html.dark .settings-view .debug-filter-btn.active {
 
 /* ─── #1305 签到页：warning 徽标浅底 ─── */
 html.dark .t-badge--warning {
-  background: rgba(245, 158, 11, 0.2) !important;
-  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
 }
 
 /* ─── #1305 Toast：白字压亮色底（light 模式本身也偏低，暗色下统一提对比） ─── */
 html.dark .toast-container.info {
-  background: rgba(30, 41, 59, 0.95) !important;
-  color: #e2e8f0 !important;
+  background: rgba(30, 41, 59, 0.95);
+  color: var(--ui-text);
 }
 
 html.dark .toast-container.success {
@@ -3518,13 +3533,13 @@ html.dark .toast-container.success {
 }
 
 html.dark .toast-container.warning {
-  background: #92400e !important;
-  color: #fef3c7 !important;
+  background: #92400e;
+  color: #fef3c7;
 }
 
 html.dark .toast-container.error {
-  background: #991b1b !important;
-  color: #fee2e2 !important;
+  background: #991b1b;
+  color: #fee2e2;
 }
 
 /* ─── #1305 首页分类页签选中态：白字压 #3b82f6 仅 3.68:1 ─── */
@@ -3543,7 +3558,7 @@ html[data-theme='graphite_night'] .campus-code-view {
   background:
     radial-gradient(130% 120% at 8% 0%, rgba(37, 99, 235, 0.16), transparent 42%),
     linear-gradient(180deg, #07111f 0%, #0d1726 52%, #132132 100%);
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html[data-theme='graphite_night'] .campus-code-view .code-header,
@@ -3551,8 +3566,8 @@ html[data-theme='graphite_night'] .campus-code-view .mode-panel,
 html[data-theme='graphite_night'] .campus-code-view .status-panel,
 html[data-theme='graphite_night'] .campus-code-view .qr-panel,
 html[data-theme='graphite_night'] .campus-code-view .order-panel {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.84)) !important;
-  border-color: color-mix(in oklab, var(--ui-primary) 28%, rgba(148, 163, 184, 0.28)) !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.84));
+  border-color: color-mix(in oklab, var(--ui-primary) 28%, rgba(148, 163, 184, 0.28));
   box-shadow:
     0 16px 34px rgba(2, 6, 23, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.04);
@@ -3562,7 +3577,7 @@ html[data-theme='graphite_night'] .campus-code-view .title-text,
 html[data-theme='graphite_night'] .campus-code-view .line .value,
 html[data-theme='graphite_night'] .campus-code-view .order-panel h3,
 html[data-theme='graphite_night'] .campus-code-view .meta-item strong {
-  color: #f8fbff !important;
+  color: #f8fbff;
 }
 
 html[data-theme='graphite_night'] .campus-code-view .header-btn,
@@ -3586,36 +3601,36 @@ html[data-theme='graphite_night'] .campus-code-view .loading-block,
 html[data-theme='graphite_night'] .campus-code-view .qr-empty,
 html[data-theme='graphite_night'] .campus-code-view .order-panel p,
 html[data-theme='graphite_night'] .campus-code-view .meta-item span {
-  color: #9fb0cb !important;
+  color: #9fb0cb;
 }
 
 html[data-theme='graphite_night'] .campus-code-view .meta-item {
-  background: linear-gradient(160deg, rgba(8, 15, 28, 0.6), rgba(15, 23, 42, 0.52)) !important;
-  border-color: color-mix(in oklab, var(--ui-primary) 18%, rgba(148, 163, 184, 0.18)) !important;
+  background: linear-gradient(160deg, rgba(8, 15, 28, 0.6), rgba(15, 23, 42, 0.52));
+  border-color: color-mix(in oklab, var(--ui-primary) 18%, rgba(148, 163, 184, 0.18));
 }
 
 html[data-theme='graphite_night'] .campus-code-view .banner.idle {
-  color: #dbe6f7 !important;
-  border-color: rgba(148, 163, 184, 0.32) !important;
-  background: rgba(15, 23, 42, 0.82) !important;
+  color: #dbe6f7;
+  border-color: rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.82);
 }
 
 html[data-theme='graphite_night'] .campus-code-view .banner.warn {
-  color: #fde68a !important;
-  border-color: rgba(251, 191, 36, 0.34) !important;
-  background: rgba(120, 53, 15, 0.3) !important;
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.34);
+  background: rgba(120, 53, 15, 0.3);
 }
 
 html[data-theme='graphite_night'] .campus-code-view .banner.error {
-  color: #fecaca !important;
-  border-color: rgba(248, 113, 113, 0.34) !important;
-  background: rgba(127, 29, 29, 0.34) !important;
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.34);
+  background: rgba(127, 29, 29, 0.34);
 }
 
 html[data-theme='graphite_night'] .campus-code-view .banner.success {
-  color: #bbf7d0 !important;
-  border-color: rgba(74, 222, 128, 0.34) !important;
-  background: rgba(20, 83, 45, 0.34) !important;
+  color: #bbf7d0;
+  border-color: rgba(74, 222, 128, 0.34);
+  background: rgba(20, 83, 45, 0.34);
 }
 
 html.window-resizing .ios26-select-trigger,
@@ -3630,7 +3645,7 @@ html[data-theme='graphite_night'] .ai-view {
   background:
     radial-gradient(135% 120% at 6% 0%, rgba(37, 99, 235, 0.14), transparent 42%),
     linear-gradient(180deg, #07111f 0%, #0d1726 52%, #132132 100%);
-  color: #e2e8f0;
+  color: var(--ui-text);
 }
 
 html[data-theme='graphite_night'] .ai-view .ai-header,
@@ -3651,14 +3666,14 @@ html[data-theme='graphite_night'] .ai-view .new-chat-btn,
 html[data-theme='graphite_night'] .ai-view .history-close,
 html[data-theme='graphite_night'] .ai-view .retry-btn,
 html[data-theme='graphite_night'] .ai-view .confirm-cancel {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.76), rgba(30, 41, 59, 0.72)) !important;
-  color: #e7f0ff !important;
-  border-color: color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.24)) !important;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.76), rgba(30, 41, 59, 0.72));
+  color: #e7f0ff;
+  border-color: color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.24));
 }
 
 html[data-theme='graphite_night'] .ai-view .debug-pill {
-  background: rgba(15, 23, 42, 0.68) !important;
-  color: #dbe6f7 !important;
+  background: rgba(15, 23, 42, 0.68);
+  color: #dbe6f7;
 }
 
 html[data-theme='graphite_night'] .ai-view .debug-pill.active,
@@ -3670,7 +3685,7 @@ html[data-theme='graphite_night'] .ai-view .thinking-window-state {
 html[data-theme='graphite_night'] .ai-view .message-row.assistant .bubble {
   background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
   border: 1px solid color-mix(in oklab, var(--ui-primary) 18%, rgba(148, 163, 184, 0.22));
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
   box-shadow: 0 10px 22px rgba(2, 6, 23, 0.24);
 }
 
@@ -3681,7 +3696,7 @@ html[data-theme='graphite_night'] .ai-view .message-row.user .bubble {
 html[data-theme='graphite_night'] .ai-view .thinking-window-title,
 html[data-theme='graphite_night'] .ai-view .history-title,
 html[data-theme='graphite_night'] .ai-view .confirm-dialog h4 {
-  color: #f8fbff !important;
+  color: #f8fbff;
 }
 
 html[data-theme='graphite_night'] .ai-view .thinking-content,
@@ -3696,8 +3711,8 @@ html[data-theme='graphite_night'] .ai-view .confirm-dialog p {
 }
 
 html[data-theme='graphite_night'] .ai-view .history-item {
-  background: rgba(15, 23, 42, 0.78) !important;
-  border-color: transparent !important;
+  background: rgba(15, 23, 42, 0.78);
+  border-color: transparent;
 }
 
 html[data-theme='graphite_night'] .ai-view .history-item.active {
@@ -3706,19 +3721,19 @@ html[data-theme='graphite_night'] .ai-view .history-item.active {
 }
 
 html[data-theme='graphite_night'] .ai-view .input-area input[type='text'] {
-  background: rgba(15, 23, 42, 0.74) !important;
-  color: #e2e8f0 !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
+  background: rgba(15, 23, 42, 0.74);
+  color: var(--ui-text);
+  border-color: rgba(148, 163, 184, 0.24);
 }
 
 html[data-theme='graphite_night'] .ai-view .input-area input[type='text']::placeholder {
-  color: #9fb0cb !important;
+  color: #9fb0cb;
 }
 
 html[data-theme='graphite_night'] .ai-view .rich-text pre,
 html[data-theme='graphite_night'] .ai-view .rich-text code {
   background: rgba(8, 15, 28, 0.72) !important;
-  color: #e2e8f0 !important;
+  color: var(--ui-text) !important;
 }
 
 html:is(.dark, [data-theme='graphite_night']) .cx-page,
@@ -3909,8 +3924,8 @@ html:is(.dark, [data-theme='graphite_night']) .cx-trail-btn:hover:not(:disabled)
 
 /* ─── #1305 管理课程弹窗：加载/空态浅底 ─── */
 html.dark .manage-course-empty {
-  background: #1e293b !important;
-  color: #94a3b8 !important;
+  background: var(--ui-surface-card);
+  color: var(--ui-text-muted);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -3929,7 +3944,7 @@ html.dark .manage-course-empty {
 /* ── 画布与层级（surface 四档） ─────────────────────────────────────── */
 html:is(.dark, [data-theme='graphite_night']) .bg-surface-canvas { background-color: #0B1120; }
 html:is(.dark, [data-theme='graphite_night']) .bg-surface-highlight { background-color: #0F1E36; }
-html:is(.dark, [data-theme='graphite_night']) .bg-surface-track { background-color: #1E293B; }
+html:is(.dark, [data-theme='graphite_night']) .bg-surface-track { background-color: var(--ui-surface-card); }
 html:is(.dark, [data-theme='graphite_night']) .bg-surface-muted { background-color: #111827; }
 
 html:is(.dark, [data-theme='graphite_night']) .border-surface-track { border-color: #1E293B; }
@@ -3986,12 +4001,12 @@ html:is(.dark, [data-theme='graphite_night']) .tch-card {
 html.dark .home-recommended-apps .home-recommended-apps__icon--more,
 html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__icon--more {
   background: rgba(148, 163, 184, 0.16);
-  color: #cbd5e1;
+  color: var(--ui-text-secondary);
 }
 
 html.dark .home-recommended-apps .home-recommended-apps__more-btn,
 html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__more-btn {
-  color: #94a3b8;
+  color: var(--ui-text-muted);
 }
 
 html.dark .home-recommended-apps .home-recommended-apps__more-btn:hover,
@@ -4001,7 +4016,7 @@ html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps_
 
 html.dark .home-recommended-apps .home-recommended-apps__label,
 html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__label {
-  color: #cbd5e1;
+  color: var(--ui-text-secondary);
 }
 
 /* ── #1408：应用详情二级弹窗与「应用中心」网格页暗色对比度 ──────────────── */
@@ -4011,13 +4026,13 @@ html.dark .app-center-view .ac-search-bar,
 html.dark .app-center-view .ac-grid-surface,
 html[data-theme='graphite_night'] .app-center-view .ac-search-bar,
 html[data-theme='graphite_night'] .app-center-view .ac-grid-surface {
-  background: #1e293b;
+  background: var(--ui-surface-card);
   border-color: rgba(148, 163, 184, 0.18);
 }
 
 html.dark .app-detail-modal .app-detail-modal__close,
 html[data-theme='graphite_night'] .app-detail-modal .app-detail-modal__close {
   background: rgba(148, 163, 184, 0.16);
-  color: #cbd5e1;
+  color: var(--ui-text-secondary);
 }
 

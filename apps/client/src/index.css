@@ -41,9 +41,19 @@
     radial-gradient(900px at 88% 84%, rgba(6, 182, 212, 0.22), transparent 56%),
     linear-gradient(146deg, #e8f0ff 0%, #e7f7ff 52%, #f2fbff 100%);
   --ui-text: #0f172a;
+  --ui-text-primary: #0f172a;
+  --ui-text-secondary: #334155;
+  --ui-text-muted: #64748b;
   --ui-muted: #475569;
+  --ui-bg-page: #f0f4f8;
   --ui-surface: rgba(255, 255, 255, 0.88);
+  --ui-surface-card: #ffffff;
+  --ui-surface-subtle: #f8fafc;
+  --ui-surface-muted: #f1f5f9;
+  --ui-surface-input: #f8fafc;
   --ui-surface-border: rgba(148, 163, 184, 0.26);
+  --ui-border-subtle: rgba(148, 163, 184, 0.25);
+  --ui-border-strong: rgba(148, 163, 184, 0.4);
   --ui-card-bg: rgba(255, 255, 255, 0.94);
   --ui-surface-elevated: #ffffff;
   --ui-backdrop-blur: 12px;
