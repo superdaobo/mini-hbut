@@ -11,12 +11,14 @@
  * 5. 四个 ICS 函数只定义于 utils/ics.rs，两传输文件（lib.rs / http_server.rs）只 import 复用
  * 6. #1445：禁止未引入的遗留全局样式（style.css / ui_ux_pro_max.css / overrides.css）回流
  * 7. #1445：CSS !important 棘轮上限（只减不增，推动样式向语义化 CSS 变量收敛）
+ * 8. #1445：生产 CSS 文件行数上限
  *
  * 任一断言失败：输出清晰错误并以非零码退出。
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { LIMITS, scanGodFileViolations } from './lib/god_file_guard.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const rel = (p) => relative(repoRoot, p)
@@ -309,6 +311,13 @@ function walkFiles(dir, extensions) {
   } else {
     pass(`dark-mode.css !important 守卫通过（当前 ${darkModeImportant} <= 上限 ${MAX_DARK_MODE_IMPORTANT}）`)
   }
+}
+
+// ------------------------------------------------- 8. #1445 CSS 文件规模守卫
+{
+  const { violations } = scanGodFileViolations(repoRoot, { cssOnly: true })
+  for (const violation of violations) fail(`CSS 文件行数守卫：${violation.message}`)
+  if (violations.length === 0) pass(`CSS 文件行数守卫通过（默认上限 ${LIMITS.css} 行）`)
 }
 
 console.log('')

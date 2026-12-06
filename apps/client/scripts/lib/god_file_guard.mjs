@@ -6,12 +6,20 @@ export const LIMITS = Object.freeze({
   'src-tauri/src/lib.rs': 1200,
   'src-tauri/src/http_server.rs': 1200,
   'src-tauri/src/db.rs': 1000,
+  // #1445：既有超限 CSS 冻结在当前行数，拆分时同步下调上限。
+  'src/styles/dark-mode.css': 4044,
+  'src/styles/views/ChaoxingClassView.scoped.css': 1248,
+  'src/styles/views/ForumView.scoped.css': 2285,
+  'src/styles/views/NotificationView.scoped.css': 1395,
+  'src/styles/views/SettingsView.scoped.css': 1506,
   vue: 1500,
+  css: 1200,
   rust: 1800,
   script: 1000,
 })
 
-const SOURCE_ROOTS = ['src', 'src-tauri/src']
+const SOURCE_ROOTS = ['src', 'src-tauri/src', 'public']
+const CODE_EXTENSIONS = ['.vue', '.rs', '.ts', '.js', '.mts', '.mjs']
 const SPECIFIC_LIMITS = new Map(Object.entries(LIMITS).filter(([key]) => key.includes('/')))
 const TEST_FILE_RE = /(?:^|\/)(?:__tests__|fixtures?)(?:\/|$)|(?:\.spec|\.test)\.[cm]?[jt]sx?$|\.d\.ts$|_fixtures?\.[cm]?[jt]s$/i
 const LOCALIZATION_DICTIONARY_RE = /^src\/utils\/i18n\/messages\/[^/]+\.ts$/i
@@ -46,6 +54,7 @@ const classifyLimit = (relativePath) => {
   if (LOCALIZATION_DICTIONARY_RE.test(relativePath)) return null
   const extension = path.extname(relativePath).toLowerCase()
   if (extension === '.vue') return { kind: 'size', limit: LIMITS.vue, scope: 'vue' }
+  if (extension === '.css') return { kind: 'size', limit: LIMITS.css, scope: 'css' }
   if (extension === '.rs') return { kind: 'size', limit: LIMITS.rust, scope: 'rust' }
   if (extension === '.ts' || extension === '.js' || extension === '.mts' || extension === '.mjs') {
     return { kind: 'size', limit: LIMITS.script, scope: 'script' }
@@ -53,7 +62,7 @@ const classifyLimit = (relativePath) => {
   return null
 }
 
-export const scanGodFileViolations = (repoRoot) => {
+export const scanGodFileViolations = (repoRoot, { cssOnly = false } = {}) => {
   const violations = []
   const metrics = []
   for (const sourceRoot of SOURCE_ROOTS) {
@@ -61,7 +70,8 @@ export const scanGodFileViolations = (repoRoot) => {
     for (const absolutePath of walkFiles(absoluteRoot)) {
       const relativePath = normalizePath(path.relative(repoRoot, absolutePath))
       const extension = path.extname(relativePath).toLowerCase()
-      if (!['.vue', '.rs', '.ts', '.js', '.mts', '.mjs'].includes(extension)) continue
+      const isCss = extension === '.css'
+      if (!isCss && (cssOnly || sourceRoot === 'public' || !CODE_EXTENSIONS.includes(extension))) continue
       const content = fs.readFileSync(absolutePath, 'utf8')
       const lines = countLines(content)
       metrics.push({ path: relativePath, lines })
@@ -78,6 +88,8 @@ export const scanGodFileViolations = (repoRoot) => {
           message: `${relativePath} 有 ${lines} 行，超过 ${limit.limit} 行上限`,
         })
       }
+
+      if (isCss) continue
 
       if (RUNTIME_FILE_RE.test(relativePath)) {
         violations.push({
@@ -124,7 +136,8 @@ export const loadDebtEntries = (debtPath) => {
 export const evaluateGodFileGuard = ({ repoRoot, debtPath, strict = false }) => {
   const { violations, metrics } = scanGodFileViolations(repoRoot)
   const debtEntries = loadDebtEntries(debtPath)
-  const debtByKey = new Map(debtEntries.map((entry) => [entry.key, entry]))
+  const registeredDebt = debtEntries.filter((entry) => !/\.css$/i.test(entry.key))
+  const debtByKey = new Map(registeredDebt.map((entry) => [entry.key, entry]))
   const unregistered = violations.filter((violation) => !debtByKey.has(violation.key))
   const violationKeys = new Set(violations.map((violation) => violation.key))
   const staleDebt = debtEntries.filter((entry) => !violationKeys.has(entry.key))
@@ -139,7 +152,7 @@ export const evaluateGodFileGuard = ({ repoRoot, debtPath, strict = false }) => 
     strict,
     errors,
     violations,
-    registeredDebt: debtEntries,
+    registeredDebt,
     metrics,
   }
 }
