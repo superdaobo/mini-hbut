@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readDarkModeCss } from './test_css_bundle'
 import { describe, expect, it } from 'vitest'
 import { readAppContractSources } from './contract_source_test'
 
@@ -110,7 +111,7 @@ describe('me quick links frontend contract', () => {
   })
 
   it('adds dark mode overrides for the new Me sub pages', () => {
-    const source = readSource('src/styles/dark-mode.css')
+    const source = readDarkModeCss()
 
     expect(source).toContain('html.dark .school-website-view')
     expect(source).toContain('html.dark .quick-links-view')

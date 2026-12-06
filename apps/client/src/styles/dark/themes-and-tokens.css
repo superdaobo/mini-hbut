@@ -1,0 +1,486 @@
+/* ═══════════════════════════════════════════════════════════════
+   #1305 收编（第二批）：`html…` 变体（含 data-theme 预设）同样被
+   scoped 编译器降级，统一迁到全局样式。
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-theme='graphite_night'] body .campus-code-view {
+  background:
+    radial-gradient(130% 120% at 8% 0%, rgba(37, 99, 235, 0.16), transparent 42%),
+    linear-gradient(180deg, #07111f 0%, #0d1726 52%, #132132 100%);
+  color: var(--ui-text);
+}
+
+html[data-theme='graphite_night'] .campus-code-view .code-header,
+html[data-theme='graphite_night'] .campus-code-view .mode-panel,
+html[data-theme='graphite_night'] .campus-code-view .status-panel,
+html[data-theme='graphite_night'] .campus-code-view .qr-panel,
+html[data-theme='graphite_night'] .campus-code-view .order-panel {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.84));
+  border-color: color-mix(in oklab, var(--ui-primary) 28%, rgba(148, 163, 184, 0.28));
+  box-shadow:
+    0 16px 34px rgba(2, 6, 23, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+html[data-theme='graphite_night'] .campus-code-view .title-text,
+html[data-theme='graphite_night'] .campus-code-view .line .value,
+html[data-theme='graphite_night'] .campus-code-view .order-panel h3,
+html[data-theme='graphite_night'] .campus-code-view .meta-item strong {
+  color: #f8fbff;
+}
+
+html[data-theme='graphite_night'] .campus-code-view .header-btn,
+html[data-theme='graphite_night'] .campus-code-view .mode-chip {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.76), rgba(30, 41, 59, 0.72)) !important;
+  color: #dbe6f7 !important;
+  border: 1px solid color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.24)) !important;
+}
+
+html[data-theme='graphite_night'] .campus-code-view .mode-chip.active {
+  color: #ffffff !important;
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--ui-primary) 86%, #1e3a8a 14%) 0%,
+    color-mix(in oklab, var(--ui-secondary) 86%, #0ea5e9 12%) 100%
+  ) !important;
+}
+
+html[data-theme='graphite_night'] .campus-code-view .line .label,
+html[data-theme='graphite_night'] .campus-code-view .loading-block,
+html[data-theme='graphite_night'] .campus-code-view .qr-empty,
+html[data-theme='graphite_night'] .campus-code-view .order-panel p,
+html[data-theme='graphite_night'] .campus-code-view .meta-item span {
+  color: #9fb0cb;
+}
+
+html[data-theme='graphite_night'] .campus-code-view .meta-item {
+  background: linear-gradient(160deg, rgba(8, 15, 28, 0.6), rgba(15, 23, 42, 0.52));
+  border-color: color-mix(in oklab, var(--ui-primary) 18%, rgba(148, 163, 184, 0.18));
+}
+
+html[data-theme='graphite_night'] .campus-code-view .banner.idle {
+  color: #dbe6f7;
+  border-color: rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.82);
+}
+
+html[data-theme='graphite_night'] .campus-code-view .banner.warn {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.34);
+  background: rgba(120, 53, 15, 0.3);
+}
+
+html[data-theme='graphite_night'] .campus-code-view .banner.error {
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.34);
+  background: rgba(127, 29, 29, 0.34);
+}
+
+html[data-theme='graphite_night'] .campus-code-view .banner.success {
+  color: #bbf7d0;
+  border-color: rgba(74, 222, 128, 0.34);
+  background: rgba(20, 83, 45, 0.34);
+}
+
+html.window-resizing .ios26-select-trigger,
+html.window-resizing .ios26-select-overlay,
+html.window-resizing .ios26-select-sheet {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+}
+
+html[data-theme='graphite_night'] body .ai-view {
+  background:
+    radial-gradient(135% 120% at 6% 0%, rgba(37, 99, 235, 0.14), transparent 42%),
+    linear-gradient(180deg, #07111f 0%, #0d1726 52%, #132132 100%);
+  color: var(--ui-text);
+}
+
+html[data-theme='graphite_night'] .ai-view .ai-header,
+html[data-theme='graphite_night'] .ai-view .stream-debug,
+html[data-theme='graphite_night'] .ai-view .attachment-bar,
+html[data-theme='graphite_night'] .ai-view .input-area,
+html[data-theme='graphite_night'] .ai-view .history-panel,
+html[data-theme='graphite_night'] .ai-view .confirm-dialog,
+html[data-theme='graphite_night'] .ai-view .thinking-window {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.84)) !important;
+  border-color: color-mix(in oklab, var(--ui-primary) 28%, rgba(148, 163, 184, 0.28)) !important;
+  color: #dbe6f7 !important;
+}
+
+html[data-theme='graphite_night'] .ai-view .back-btn,
+html[data-theme='graphite_night'] .ai-view .history-btn,
+html[data-theme='graphite_night'] .ai-view .new-chat-btn,
+html[data-theme='graphite_night'] .ai-view .history-close,
+html[data-theme='graphite_night'] .ai-view .retry-btn,
+html[data-theme='graphite_night'] .ai-view .confirm-cancel {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.76), rgba(30, 41, 59, 0.72));
+  color: #e7f0ff;
+  border-color: color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.24));
+}
+
+html[data-theme='graphite_night'] .ai-view .debug-pill {
+  background: rgba(15, 23, 42, 0.68);
+  color: #dbe6f7;
+}
+
+html[data-theme='graphite_night'] .ai-view .debug-pill.active,
+html[data-theme='graphite_night'] .ai-view .thinking-window-state {
+  background: rgba(37, 99, 235, 0.22) !important;
+  color: #bfdbfe !important;
+}
+
+html[data-theme='graphite_night'] .ai-view .message-row.assistant .bubble {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
+  border: 1px solid color-mix(in oklab, var(--ui-primary) 18%, rgba(148, 163, 184, 0.22));
+  color: var(--ui-text) !important;
+  box-shadow: 0 10px 22px rgba(2, 6, 23, 0.24);
+}
+
+html[data-theme='graphite_night'] .ai-view .message-row.user .bubble {
+  color: #08111f !important;
+}
+
+html[data-theme='graphite_night'] .ai-view .thinking-window-title,
+html[data-theme='graphite_night'] .ai-view .history-title,
+html[data-theme='graphite_night'] .ai-view .confirm-dialog h4 {
+  color: #f8fbff;
+}
+
+html[data-theme='graphite_night'] .ai-view .thinking-content,
+html[data-theme='graphite_night'] .ai-view .thinking-placeholder,
+html[data-theme='graphite_night'] .ai-view .progress-hint,
+html[data-theme='graphite_night'] .ai-view .stream-loading,
+html[data-theme='graphite_night'] .ai-view .attachment-preview,
+html[data-theme='graphite_night'] .ai-view .history-meta,
+html[data-theme='graphite_night'] .ai-view .history-preview,
+html[data-theme='graphite_night'] .ai-view .confirm-dialog p {
+  color: #9fb0cb !important;
+}
+
+html[data-theme='graphite_night'] .ai-view .history-item {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: transparent;
+}
+
+html[data-theme='graphite_night'] .ai-view .history-item.active {
+  background: rgba(30, 64, 175, 0.22) !important;
+  border-color: rgba(96, 165, 250, 0.36) !important;
+}
+
+html[data-theme='graphite_night'] .ai-view .input-area input[type='text'] {
+  background: rgba(15, 23, 42, 0.74);
+  color: var(--ui-text);
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+html[data-theme='graphite_night'] .ai-view .input-area input[type='text']::placeholder {
+  color: #9fb0cb;
+}
+
+html[data-theme='graphite_night'] .ai-view .rich-text pre,
+html[data-theme='graphite_night'] .ai-view .rich-text code {
+  background: rgba(8, 15, 28, 0.72) !important;
+  color: var(--ui-text) !important;
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-page,
+html:is(.dark, [data-theme='graphite_night']) .cx-preview-root,
+html:is(.dark, [data-theme='graphite_night']) .cx-dialog-root {
+  --cx-bg: #0e1012;
+  --cx-surface: #1a1d21;
+  --cx-surface-low: #22262b;
+  --cx-surface-high: #2c3136;
+  --cx-surface-highest: #383e44;
+  --cx-on: #f0f2f4;
+  --cx-on-var: #c4c8d4;
+  --cx-outline: #9aa0b0;
+  --cx-outline-var: #3d424a;
+  --cx-primary: #aec1ff;
+  --cx-primary-soft: #8aa4ff;
+  --cx-primary-fixed: #1e2f5c;
+  --cx-primary-on: #0b1224;
+  --cx-tertiary-fixed: #1e2a3a;
+  --cx-error: #ffb4ab;
+  --cx-error-container: #7a0f14;
+  --cx-shadow-soft: 0 12px 36px rgba(0, 0, 0, 0.45);
+  --cx-scrim: rgba(0, 0, 0, 0.62);
+  --cx-ios-label: #f5f5f7;
+  --cx-ios-secondary: rgba(235, 235, 245, 0.5);
+  --cx-ios-separator: rgba(84, 84, 88, 0.65);
+  --cx-ios-fill: rgba(120, 120, 128, 0.28);
+  --cx-ios-blue: #0a84ff;
+  --cx-glass: rgba(44, 44, 46, 0.72);
+  --cx-glass-border: rgba(255, 255, 255, 0.14);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-chip.active {
+  background: var(--cx-primary-fixed);
+  color: var(--cx-primary);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-thumb[data-kind='video'] {
+  color: #c4b5fd;
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-thumb[data-kind='image'] {
+  color: #7dd3fc;
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-btn.primary {
+  background: var(--cx-primary-soft);
+  color: var(--cx-primary-on);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-toolbar-btn.download {
+  background: var(--cx-primary-soft);
+  color: var(--cx-primary-on);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-open-method-menu {
+  box-shadow:
+    0 14px 44px rgba(0, 0, 0, 0.48),
+    0 0 0 0.5px rgba(255, 255, 255, 0.08),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-dialog {
+  box-shadow: var(--cx-shadow-soft), 0 24px 56px rgba(0, 0, 0, 0.5);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-btn.dialog-primary {
+  background: var(--cx-primary-soft);
+  color: var(--cx-primary-on);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-btn.dialog-secondary {
+  background: var(--cx-surface-high);
+  color: var(--cx-on);
+  border-color: var(--cx-outline-var);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-nimbus-head {
+  background: color-mix(in srgb, var(--cx-bg) 88%, transparent);
+  border-bottom-color: var(--cx-outline-var);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-row:hover {
+  background: var(--cx-surface-low);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-row:active {
+  background: var(--cx-surface-high);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-welcome-card {
+  background: var(--cx-surface);
+  border-color: var(--cx-outline-var);
+  box-shadow: var(--cx-shadow-soft);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-welcome-badge {
+  background: var(--cx-primary-fixed);
+  color: var(--cx-primary);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-sso-chip.ok {
+  background: color-mix(in srgb, #16a34a 18%, var(--cx-surface-low));
+  border-color: color-mix(in srgb, #16a34a 40%, var(--cx-outline-var));
+  color: #86efac;
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-sso-chip.bad {
+  background: var(--cx-error-container);
+  color: var(--cx-error);
+  border-color: color-mix(in srgb, var(--cx-error) 35%, var(--cx-outline-var));
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-alert {
+  background: var(--cx-error-container);
+  color: var(--cx-error);
+  border: 1px solid color-mix(in srgb, var(--cx-error) 30%, transparent);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-preview-sheet {
+  background: var(--cx-surface);
+  border-color: var(--cx-outline-var);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-preview-head {
+  background: var(--cx-bg);
+  border-bottom-color: var(--cx-outline-var);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-preview-body {
+  background: #0b0d10;
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-preview-toolbar {
+  background: var(--cx-surface);
+  border-top-color: var(--cx-outline-var);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-toolbar-btn {
+  background: var(--cx-surface-low);
+  border-color: var(--cx-outline-var);
+  color: var(--cx-on);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-toolbar-btn.method.open {
+  border-color: color-mix(in srgb, var(--cx-primary) 50%, var(--cx-outline-var));
+  background: color-mix(in srgb, var(--cx-primary) 14%, var(--cx-surface));
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-toolbar-btn.browser:hover:not(:disabled),
+html:is(.dark, [data-theme='graphite_night']) .cx-toolbar-btn.method:hover:not(:disabled) {
+  background: var(--cx-surface-high);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-chip {
+  background: var(--cx-surface-high);
+  color: var(--cx-on-var);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-chip.active {
+  background: var(--cx-primary-fixed);
+  color: var(--cx-primary);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-skeleton-row {
+  background: linear-gradient(
+    90deg,
+    var(--cx-surface-low) 25%,
+    var(--cx-surface-high) 50%,
+    var(--cx-surface-low) 75%
+  );
+  background-size: 200% 100%;
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-empty {
+  color: var(--cx-outline);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-secure-note {
+  color: var(--cx-outline);
+}
+
+html:is(.dark, [data-theme='graphite_night']) .cx-trail-btn:hover:not(:disabled) {
+  background: var(--cx-surface-high);
+  color: var(--cx-primary);
+}
+
+/* ─── #1305 管理课程弹窗：加载/空态浅底 ─── */
+html.dark .manage-course-empty {
+  background: var(--ui-surface-card);
+  color: var(--ui-text-muted);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   goal-21 · Academic Minimalist Blue 暗色 token 覆盖
+   ───────────────────────────────────────────────────────────────────────
+   设计包（stitch_dynamic_blue_white_interface）的 token 在亮色下由
+   Tailwind v4 经 @config 生成为**内联 hex**（`.bg-surface-canvas{background:#f8fafc}`），
+   不产出 `--color-*` 变量，因此暗色无法走变量替换，只能用类选择器覆盖。
+
+   本段为**纯追加**，不修改上方任何既有规则；同时覆盖 .dark 与
+   [data-theme='graphite_night'] 两个暗色主题（与上方既有写法一致）。
+   由于本文件是无层（unlayered）CSS，而 Tailwind utilities 在 @layer tailwind 内，
+   无层样式在层叠中恒优先，故无需 !important。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 画布与层级（surface 四档） ─────────────────────────────────────── */
+html:is(.dark, [data-theme='graphite_night']) .bg-surface-canvas { background-color: #0B1120; }
+html:is(.dark, [data-theme='graphite_night']) .bg-surface-highlight { background-color: #0F1E36; }
+html:is(.dark, [data-theme='graphite_night']) .bg-surface-track { background-color: var(--ui-surface-card); }
+html:is(.dark, [data-theme='graphite_night']) .bg-surface-muted { background-color: #111827; }
+
+html:is(.dark, [data-theme='graphite_night']) .border-surface-track { border-color: #1E293B; }
+html:is(.dark, [data-theme='graphite_night']) .border-surface-muted { border-color: #1F2937; }
+
+/* ── 强调色（accent-soft）────────────────────────────────────────────── */
+html:is(.dark, [data-theme='graphite_night']) .bg-accent-soft { background-color: rgba(37, 99, 235, 0.18); }
+html:is(.dark, [data-theme='graphite_night']) .border-accent-soft { border-color: rgba(37, 99, 235, 0.34); }
+html:is(.dark, [data-theme='graphite_night']) .text-accent-soft { color: #93C5FD; }
+
+/* ── 状态色：成功 / 危险 / 警告（暗色提亮，软底降不透明）───────────────── */
+html:is(.dark, [data-theme='graphite_night']) .bg-success { background-color: #059669; }
+html:is(.dark, [data-theme='graphite_night']) .text-success { color: #34D399; }
+html:is(.dark, [data-theme='graphite_night']) .bg-success-soft { background-color: rgba(16, 185, 129, 0.14); }
+html:is(.dark, [data-theme='graphite_night']) .text-success-soft { color: #6EE7B7; }
+
+html:is(.dark, [data-theme='graphite_night']) .bg-danger { background-color: #DC2626; }
+html:is(.dark, [data-theme='graphite_night']) .text-danger { color: #F87171; }
+html:is(.dark, [data-theme='graphite_night']) .bg-danger-soft { background-color: rgba(239, 68, 68, 0.14); }
+html:is(.dark, [data-theme='graphite_night']) .text-danger-soft { color: #FCA5A5; }
+
+html:is(.dark, [data-theme='graphite_night']) .bg-warning { background-color: #D97706; }
+html:is(.dark, [data-theme='graphite_night']) .text-warning { color: #FBBF24; }
+
+/* ── 课程身份色板（暗色提亮 10~15%，避免刺眼）─────────────────────────── */
+html:is(.dark, [data-theme='graphite_night']) .text-course-lake-blue { color: #38BDF8; }
+html:is(.dark, [data-theme='graphite_night']) .bg-course-lake-blue { background-color: #0284C7; }
+html:is(.dark, [data-theme='graphite_night']) .border-course-lake-blue { border-color: #38BDF8; }
+
+html:is(.dark, [data-theme='graphite_night']) .text-course-wisteria { color: #A78BFA; }
+html:is(.dark, [data-theme='graphite_night']) .bg-course-wisteria { background-color: #7C3AED; }
+html:is(.dark, [data-theme='graphite_night']) .border-course-wisteria { border-color: #A78BFA; }
+
+html:is(.dark, [data-theme='graphite_night']) .text-course-teal { color: #2DD4BF; }
+html:is(.dark, [data-theme='graphite_night']) .bg-course-teal { background-color: #0D9488; }
+html:is(.dark, [data-theme='graphite_night']) .border-course-teal { border-color: #2DD4BF; }
+
+html:is(.dark, [data-theme='graphite_night']) .text-course-amber { color: #FBBF24; }
+html:is(.dark, [data-theme='graphite_night']) .bg-course-amber { background-color: #B45309; }
+html:is(.dark, [data-theme='graphite_night']) .border-course-amber { border-color: #FBBF24; }
+
+html:is(.dark, [data-theme='graphite_night']) .text-course-coral { color: #FB7185; }
+html:is(.dark, [data-theme='graphite_night']) .bg-course-coral { background-color: #E11D48; }
+html:is(.dark, [data-theme='graphite_night']) .border-course-coral { border-color: #FB7185; }
+
+/* ── 卡片深度：暗色下投影改为描边 + 微光（设计包 Elevation 规则）──────── */
+html:is(.dark, [data-theme='graphite_night']) .tch-card {
+  background: #111827;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+}
+
+/* ── #1407：首页「推荐应用」卡片暗色对比度 ───────────────────────────────── */
+html.dark .home-recommended-apps .home-recommended-apps__icon--more,
+html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__icon--more {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--ui-text-secondary);
+}
+
+html.dark .home-recommended-apps .home-recommended-apps__more-btn,
+html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__more-btn {
+  color: var(--ui-text-muted);
+}
+
+html.dark .home-recommended-apps .home-recommended-apps__more-btn:hover,
+html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__more-btn:hover {
+  color: #60a5fa;
+}
+
+html.dark .home-recommended-apps .home-recommended-apps__label,
+html[data-theme='graphite_night'] .home-recommended-apps .home-recommended-apps__label {
+  color: var(--ui-text-secondary);
+}
+
+/* ── #1408：应用详情二级弹窗与「应用中心」网格页暗色对比度 ──────────────── */
+html.dark .app-detail-modal .app-detail-modal__sheet,
+html[data-theme='graphite_night'] .app-detail-modal .app-detail-modal__sheet,
+html.dark .app-center-view .ac-search-bar,
+html.dark .app-center-view .ac-grid-surface,
+html[data-theme='graphite_night'] .app-center-view .ac-search-bar,
+html[data-theme='graphite_night'] .app-center-view .ac-grid-surface {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+html.dark .app-detail-modal .app-detail-modal__close,
+html[data-theme='graphite_night'] .app-detail-modal .app-detail-modal__close {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--ui-text-secondary);
+}

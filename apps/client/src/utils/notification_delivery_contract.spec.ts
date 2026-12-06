@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { readAppContractSources, readVueContractSource } from './contract_source_test'
 
 const repoRoot = process.cwd()
+import { readDarkModeCss } from './test_css_bundle'
 const readText = (relativePath: string) =>
   fs.readFileSync(path.join(repoRoot, relativePath), 'utf8')
 
@@ -323,7 +324,7 @@ describe('notification delivery contract', () => {
     expect(libSource).toContain('school_inbox_detail_fetch')
     expect(libSource).toContain('school_inbox_mark_read')
     expect(homeSearch).toContain('school_inbox:')
-    expect(readText('src/styles/dark-mode.css')).toContain('.school-inbox-page')
+    expect(readDarkModeCss()).toContain('.school-inbox-page')
     // #1148：离线回退横幅接线——两个收件箱视图在响应 offline:true 时展示 offlineBanner
     expect(inboxView).toContain('notify.inbox.offlineBanner')
     expect(inboxView).toContain('offline.value = response?.offline === true')

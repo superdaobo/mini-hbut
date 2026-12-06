@@ -4,6 +4,7 @@ import path from 'node:path'
 import { readAppContractSources } from './contract_source_test'
 
 const repoRoot = process.cwd()
+import { readDarkModeCss } from './test_css_bundle'
 const readText = (relativePath: string) =>
   fs.readFileSync(path.join(repoRoot, relativePath), 'utf8')
 
@@ -125,7 +126,7 @@ describe('grade view header contract', () => {
 
   it('renders the grade page header and semester labels with dark-mode-safe colors', () => {
     const source = readText('src/components/GradeView.vue')
-    const darkModeSource = readText('src/styles/dark-mode.css')
+    const darkModeSource = readDarkModeCss()
 
     expect(source).toContain('class="grade-stitch-header"')
     expect(source).toContain('class="term-header"')

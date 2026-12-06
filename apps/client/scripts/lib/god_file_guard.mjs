@@ -6,14 +6,9 @@ export const LIMITS = Object.freeze({
   'src-tauri/src/lib.rs': 1200,
   'src-tauri/src/http_server.rs': 1200,
   'src-tauri/src/db.rs': 1000,
-  // #1445：既有超限 CSS 冻结在当前行数，拆分时同步下调上限。
-  'src/styles/dark-mode.css': 4044,
-  'src/styles/views/ChaoxingClassView.scoped.css': 1248,
-  'src/styles/views/ForumView.scoped.css': 2285,
-  'src/styles/views/NotificationView.scoped.css': 1395,
-  'src/styles/views/SettingsView.scoped.css': 1506,
   vue: 1500,
-  css: 1200,
+  // #1452：原 5 份超限 CSS 已完成模块化拆分，全仓 CSS 统一执行 1000 行硬上限。
+  css: 1000,
   rust: 1800,
   script: 1000,
 })

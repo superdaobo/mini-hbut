@@ -36,26 +36,25 @@ test('detects an unregistered oversized Vue file', () => {
 test('checks both scoped and public styles without including non-CSS violations in the PR guard', () => {
   const root = makeRepo()
   try {
-    writeLines(path.join(root, 'src', 'NewView.scoped.css'), 1201, '.item {}')
-    writeLines(path.join(root, 'public', 'global.css'), 1201, '.item {}')
-    writeLines(path.join(root, 'src', 'at-limit.css'), 1200, '.item {}')
-    writeLines(path.join(root, 'src', 'fixtures', 'example.css'), 1201, '.item {}')
+    writeLines(path.join(root, 'src', 'NewView.scoped.css'), LIMITS.css + 1, '.item {}')
+    writeLines(path.join(root, 'public', 'global.css'), LIMITS.css + 1, '.item {}')
+    writeLines(path.join(root, 'src', 'at-limit.css'), LIMITS.css, '.item {}')
+    writeLines(path.join(root, 'src', 'fixtures', 'example.css'), LIMITS.css + 1, '.item {}')
     writeLines(path.join(root, 'src', 'FeatureView.vue'), 1501, '<div />')
 
     const { violations } = scanGodFileViolations(root, { cssOnly: true })
     assert.deepEqual(violations.map(({ path }) => path), ['public/global.css', 'src/NewView.scoped.css'])
-    assert(violations.every(({ limit }) => limit === 1200))
+    assert(violations.every(({ limit }) => limit === LIMITS.css))
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('allows an existing CSS file at its frozen cap and rejects growth even with registered debt', () => {
+test('allows a CSS file at the global CSS cap and rejects growth even with registered debt', () => {
   const root = makeRepo()
   try {
     const relativePath = 'src/styles/dark-mode.css'
-    const limit = LIMITS[relativePath]
-    assert(limit > LIMITS.css)
+    const limit = LIMITS.css
     const filePath = path.join(root, relativePath)
     const debtPath = path.join(root, 'docs', 'architecture', 'god-file-removal', 'god_file_debt.json')
     writeLines(filePath, limit, '.item {}')
@@ -64,7 +63,7 @@ test('allows an existing CSS file at its frozen cap and rejects growth even with
     writeLines(filePath, limit + 1, '.item {}')
     fs.writeFileSync(debtPath, JSON.stringify([{
       key: `size:${relativePath}`,
-      issue: '#1445',
+      issue: '#1452',
       owner: 'test-agent',
       deadline: '2099-12-31',
     }]))

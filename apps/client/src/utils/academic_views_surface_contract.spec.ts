@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const repoRoot = process.cwd()
+import { readDarkModeCss } from './test_css_bundle'
 const readText = (relativePath: string) =>
   fs.readFileSync(path.join(repoRoot, relativePath), 'utf8')
 
@@ -64,7 +65,7 @@ describe('academic views surface polish contract (#465)', () => {
   })
 
   it('dark mode uses neutral slate page backgrounds for the three views (no blue radial wash)', () => {
-    const dark = readText('src/styles/dark-mode.css')
+    const dark = readDarkModeCss()
 
     // 页级应有独立中性深底，且不应再把 calendar/progress/training 塞进带蓝径向的 :is 组
     expect(dark).toMatch(

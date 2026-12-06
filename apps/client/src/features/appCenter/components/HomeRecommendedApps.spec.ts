@@ -1,6 +1,7 @@
 // src/features/appCenter/components/HomeRecommendedApps.spec.ts
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { readDarkModeCss } from '../../../utils/test_css_bundle'
 import { createRenderer, createSSRApp, h, ref, ssrContextKey } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it, vi } from 'vitest'
@@ -223,7 +224,7 @@ describe('首页位置顺序、暗色契约与三语对称（#1407）', () => {
 
   it('遵守暗色对比度门禁：不使用 :global(html.dark)，且浅色背景类具备 html.dark 覆盖', () => {
     const sfc = read('src/features/appCenter/components/HomeRecommendedApps.vue')
-    const darkCss = read('src/styles/dark-mode.css')
+    const darkCss = readDarkModeCss()
 
     expect(sfc).not.toMatch(/(?:::v-global|:global)\(\s*html/)
     expect(sfc).toContain('html.dark .home-recommended-apps .home-recommended-apps__icon--more')

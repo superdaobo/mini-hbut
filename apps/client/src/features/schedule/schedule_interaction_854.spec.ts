@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readDarkModeCss } from '../../utils/test_css_bundle'
 
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8')
 
@@ -8,7 +9,7 @@ const menuSource = () => read('./composables/useScheduleMenu.ts')
 const editorSource = () => read('./composables/useScheduleEditor.ts')
 const drawerSource = () => read('./components/ScheduleDrawer.vue')
 const importDialogSource = () => read('./components/ScheduleCourseImportDialog.vue')
-const darkModeSource = () => read('../../styles/dark-mode.css')
+const darkModeSource = () => readDarkModeCss()
 const zhMessagesSource = () => read('../../utils/i18n/messages/zh-CN.ts')
 
 describe('#854 schedule interaction integration contract', () => {

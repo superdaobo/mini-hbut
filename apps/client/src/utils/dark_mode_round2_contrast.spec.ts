@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { readDarkModeCss } from './test_css_bundle'
 
 /**
  * #1305 暗色二度轮调（第一批）契约：
@@ -55,7 +56,7 @@ const collectStyleSources = (dir: string, out: string[] = []): string[] => {
 }
 
 describe('dark mode round 2 · stage 1 (#1305)', () => {
-  const dark = readSource('src/styles/dark-mode.css')
+  const dark = readDarkModeCss()
   const meCss = readSource('src/components/MeView.scoped.css')
   const detailVue = readSource('src/features/schedule/components/ScheduleCourseDetail.vue')
   const gridVue = readSource('src/features/schedule/components/ScheduleGrid.vue')
@@ -84,7 +85,10 @@ describe('dark mode round 2 · stage 1 (#1305)', () => {
     const root = resolve(process.cwd(), 'src')
     const offenders = collectStyleSources(root)
       // 全局样式文件的注释里会提到这个写法，本身不参与 scoped 编译
-      .filter((file) => !file.includes('dark-mode.css'))
+      .filter((file) => {
+        const normalized = file.replace(/\\/g, '/')
+        return !normalized.endsWith('/styles/dark-mode.css') && !normalized.includes('/styles/dark/')
+      })
       .filter((file) => GLOBAL_HTML_SELECTOR.test(readFileSync(file, 'utf8')))
       .map((file) => file.replace(root, 'src'))
     expect(offenders).toEqual([])

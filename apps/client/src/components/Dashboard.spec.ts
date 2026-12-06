@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readDarkModeCss } from '../utils/test_css_bundle'
 import { readContractSource, readDashboardContractSources, readVueContractSource } from '../utils/contract_source_test'
 
 /**
@@ -23,7 +24,7 @@ describe('Dashboard quick entry defaults', () => {
 
   it('keeps per-module tinted quick-entry icon surfaces in dark mode', () => {
     const vue = source()
-    const darkCss = readFileSync(new URL('../styles/dark-mode.css', import.meta.url), 'utf8')
+    const darkCss = readDarkModeCss()
 
     expect(vue).toContain('class="quick-entry-icon w-12 h-12')
     expect(vue).toContain(':data-module="item.id"')

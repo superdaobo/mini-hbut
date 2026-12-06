@@ -1190,3 +1190,5 @@ const handleDownloadFont = async (force = false) => {
 <template src="../templates/views/SettingsView.html"></template>
 
 <style src="../styles/views/SettingsView.scoped.css" scoped></style>
+<style src="../styles/views/settings/theme-transition.scoped.css" scoped></style>
+<style src="../styles/views/settings/diagnostics-and-panels.scoped.css" scoped></style>

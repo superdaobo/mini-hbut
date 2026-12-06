@@ -1307,3 +1307,4 @@ watch(
   </div>
 </template>
 <style src="../styles/views/NotificationView.scoped.css" scoped></style>
+<style src="../styles/views/notification/legacy-and-modals.scoped.css" scoped></style>

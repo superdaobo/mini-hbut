@@ -291,8 +291,9 @@ function walkFiles(dir, extensions) {
   for (const file of cssFiles) {
     const count = countImportant(readFileSync(file, 'utf8'))
     totalImportant += count
-    if (rel(file).replace(/\\/g, '/') === 'src/styles/dark-mode.css') {
-      darkModeImportant = count
+    const normalized = rel(file).replace(/\\/g, '/')
+    if (normalized === 'src/styles/dark-mode.css' || normalized.startsWith('src/styles/dark/')) {
+      darkModeImportant += count
     }
   }
 
