@@ -163,10 +163,14 @@ async fn module_bundle_content(
 }
 
 // ────────────────────────────────────────────────────────────
-/// 模块内容响应的 CSP（#1166 T05）。
+/// 模块内容响应的 CSP（#1166 T05 + Windows/本地模块生产修复）。
 ///
-/// 只允许同源脚本：签名清单证明的是「这个包」，包内若再拼远端脚本就等于绕过验签。
-pub(crate) const MODULE_CONTENT_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; media-src 'self' blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' tauri://localhost https://tauri.localhost http://localhost:* http://127.0.0.1:*";
+/// - 只允许同源脚本：签名清单证明的是「这个包」，包内若再拼远端脚本就等于绕过验签；
+/// - `frame-ancestors` 必须完整覆盖各端 Tauri/Capacitor 正式宿主 Origin（含 Windows
+///   WebView2 的 `http://tauri.localhost`），否则本地 4398 模块页会被直接拒载；
+/// - `connect-src` 仅精确放行官方后端主域与唯一兜底域，保障本地模块模式下小游戏排行榜
+///   与五子棋实时对局可达，同时禁止向任意第三方公网域外泄数据。
+pub(crate) const MODULE_CONTENT_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; media-src 'self' blob: https:; connect-src 'self' https://mini.hbut.site https://mini-hbut-ocr-service.hf.space wss://mini.hbut.site; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' tauri://localhost http://tauri.localhost https://tauri.localhost capacitor://localhost http://localhost:* http://127.0.0.1:*";
 
 async fn serve_module_bundle_file(
     state: HttpState,
@@ -604,4 +608,71 @@ pub(crate) fn router() -> Router<HttpState> {
         .route("/campus_code/config", post(campus_code_config))
         .route("/campus_code/qrcode", post(campus_code_qrcode))
         .route("/campus_code/order_status", post(campus_code_order_status))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MODULE_CONTENT_CSP;
+
+    fn directive(name: &str) -> String {
+        MODULE_CONTENT_CSP
+            .split(';')
+            .map(str::trim)
+            .find(|part| part.starts_with(name))
+            .unwrap_or("")
+            .to_string()
+    }
+
+    #[test]
+    fn module_content_csp_allows_all_official_tauri_host_origins() {
+        let fa = directive("frame-ancestors");
+        for origin in [
+            "'self'",
+            "tauri://localhost",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+            "capacitor://localhost",
+            "http://localhost:*",
+            "http://127.0.0.1:*",
+        ] {
+            assert!(
+                fa.contains(origin),
+                "frame-ancestors 缺失官方宿主 Origin: {origin} ({fa})"
+            );
+        }
+        assert!(
+            !fa.split_whitespace().any(|tok| tok == "*"),
+            "frame-ancestors 禁止通配放开所有站点: {fa}"
+        );
+    }
+
+    #[test]
+    fn module_content_csp_connect_src_and_script_boundaries_stay_strict() {
+        let cs = directive("connect-src");
+        for allowed in [
+            "'self'",
+            "https://mini.hbut.site",
+            "https://mini-hbut-ocr-service.hf.space",
+            "wss://mini.hbut.site",
+        ] {
+            assert!(
+                cs.contains(allowed),
+                "connect-src 缺失官方游戏后端: {allowed} ({cs})"
+            );
+        }
+        assert!(
+            !cs.split_whitespace()
+                .any(|tok| tok == "*" || tok == "https:"),
+            "connect-src 不得盲目放开任意公网域名: {cs}"
+        );
+
+        let ss = directive("script-src");
+        assert!(
+            !ss.contains("https:") && !ss.contains('*'),
+            "script-src 严禁允许任意远端脚本: {ss}"
+        );
+        assert_eq!(directive("object-src"), "object-src 'none'");
+        assert_eq!(directive("base-uri"), "base-uri 'none'");
+        assert_eq!(directive("form-action"), "form-action 'none'");
+    }
 }

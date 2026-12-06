@@ -162,6 +162,7 @@ fn main() {
         "identity_sign_auth_request",
         "identity_sign_canonical",
         "identity_sign_rebind",
+        "identity_silent_bootstrap",
         "identity_v2_dev_sign_selfcheck",
         "identity_v2_service_base",
         "library_reserve_cancel",

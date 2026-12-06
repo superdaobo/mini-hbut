@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   DEBUG_SCREENSHOT_CAPTURE_TIMEOUT_MS,
+  MORE_MODULE_STORAGE_KEYS,
   escapeCssAttributeValue,
   executeDebugScreenshotRequest,
+  resetMoreModuleStorageState,
   resolveDebugScreenshotBackgroundColor
 } from './debug_bridge'
 
@@ -156,5 +158,72 @@ describe('executeDebugScreenshotRequest（页面侧截图超时保护 #975）', 
 
   it('页面侧超时窗口应小于原生侧 15 秒等待窗口', () => {
     expect(DEBUG_SCREENSHOT_CAPTURE_TIMEOUT_MS).toBeLessThan(15_000)
+  })
+})
+
+describe('#1443 resetMoreModuleStorageState（清理残留 hbu_debug_module_cdn_base）', () => {
+  const createMemStorage = (initial: Record<string, string> = {}) => {
+    const map = new Map<string, string>(Object.entries(initial))
+    return {
+      map,
+      api: {
+        setItem: vi.fn((key: string, value: string) => void map.set(key, String(value))),
+        removeItem: vi.fn((key: string) => void map.delete(key))
+      }
+    }
+  }
+
+  it('MORE_MODULE_STORAGE_KEYS 必须包含 hbu_debug_module_cdn_base', () => {
+    expect(MORE_MODULE_STORAGE_KEYS).toContain('hbu_debug_module_cdn_base')
+  })
+
+  it('未传 cdnBaseOverride 重置时同时清理 localStorage 与 sessionStorage 中的残留调试模块源', () => {
+    const local = createMemStorage({
+      hbu_debug_module_cdn_base: 'http://127.0.0.1:8899/modules',
+      hbu_more_module_state_v1: '{"more_panel":{}}'
+    })
+    const session = createMemStorage({
+      hbu_debug_module_cdn_base: 'http://127.0.0.1:8899/modules'
+    })
+
+    const result = resetMoreModuleStorageState('', {
+      local: local.api,
+      session: session.api,
+      isDev: true
+    })
+
+    expect(result.appliedCdnBaseOverride).toBe('')
+    expect(local.map.has('hbu_debug_module_cdn_base')).toBe(false)
+    expect(local.map.has('hbu_more_module_state_v1')).toBe(false)
+    expect(session.map.has('hbu_debug_module_cdn_base')).toBe(false)
+  })
+
+  it('仅在 DEV 构建且传入合法 http(s) URL 时写入新覆盖，非法值或生产构建均不写入', () => {
+    const devLocal = createMemStorage()
+    const applied = resetMoreModuleStorageState('http://127.0.0.1:8899/modules/', {
+      local: devLocal.api,
+      session: createMemStorage().api,
+      isDev: true
+    })
+    expect(applied.appliedCdnBaseOverride).toBe('http://127.0.0.1:8899/modules')
+    expect(devLocal.map.get('hbu_debug_module_cdn_base')).toBe('http://127.0.0.1:8899/modules')
+
+    const badLocal = createMemStorage({ hbu_debug_module_cdn_base: 'http://127.0.0.1:8899/modules' })
+    const rejected = resetMoreModuleStorageState('javascript:alert(1)', {
+      local: badLocal.api,
+      session: createMemStorage().api,
+      isDev: true
+    })
+    expect(rejected.appliedCdnBaseOverride).toBe('')
+    expect(badLocal.map.has('hbu_debug_module_cdn_base')).toBe(false)
+
+    const prodLocal = createMemStorage({ hbu_debug_module_cdn_base: 'http://127.0.0.1:8899/modules' })
+    const prodResult = resetMoreModuleStorageState('http://127.0.0.1:8899/modules', {
+      local: prodLocal.api,
+      session: createMemStorage().api,
+      isDev: false
+    })
+    expect(prodResult.appliedCdnBaseOverride).toBe('')
+    expect(prodLocal.map.has('hbu_debug_module_cdn_base')).toBe(false)
   })
 })

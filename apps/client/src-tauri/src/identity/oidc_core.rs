@@ -30,13 +30,13 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use url::form_urlencoded;
 
-// ── env 键与默认值（规格 §1，全部默认关闭） ──
+// ── env 键与默认值（#1442 起默认启用；仅显式设 0/false 时关闭） ──
 
-/// 总开关：未设 = 关闭（新命令一律 `oidc_disabled`，不联网、不读 keyring）。
+/// 总开关：默认开启；仅显式设为 `0` / `false` 时关闭（返回 `oidc_disabled`，不联网、不读 keyring）。
 pub const ENV_ENABLED: &str = "HBUT_IDENTITY_OIDC_ENABLED";
-/// issuer（默认生产域名，与 `v2_service_client::V2_SERVICE_ORIGIN` 同一域名）。
+/// issuer（默认生产 Casdoor 域名 `https://sso.hbut.site`）。
 pub const ENV_ISSUER: &str = "HBUT_IDENTITY_OIDC_ISSUER";
-/// OAuth2 client_id：启用时必填，空 → `oidc_misconfigured`。
+/// OAuth2 client_id：显式授权码流启用时必填，空 → `oidc_misconfigured`。
 pub const ENV_CLIENT_ID: &str = "HBUT_IDENTITY_OIDC_CLIENT_ID";
 /// 自定义 scheme 回调（默认 `minihbut://identity/callback`）。
 pub const ENV_REDIRECT_URI: &str = "HBUT_IDENTITY_OIDC_REDIRECT_URI";
@@ -47,8 +47,8 @@ pub const ENV_SCOPES: &str = "HBUT_IDENTITY_OIDC_SCOPES";
 /// 允许 `http://127.0.0.1` 作 issuer（仅 debug 构建生效；release 下忽略）。
 pub const ENV_ALLOW_INSECURE_BASE: &str = "HBUT_IDENTITY_OIDC_ALLOW_INSECURE_BASE";
 
-/// 生产 issuer（默认值）。
-pub const DEFAULT_ISSUER: &str = "https://auth.xn--vhq74jc2fzpchter27a.com";
+/// 生产 issuer（默认值：Casdoor 4.20 生产地址）。
+pub const DEFAULT_ISSUER: &str = "https://sso.hbut.site";
 /// 默认回调（自定义 scheme 深链）。
 pub const DEFAULT_REDIRECT_URI: &str = "minihbut://identity/callback";
 /// 默认 scope。
@@ -199,10 +199,22 @@ pub struct OidcConfig {
     pub redirect_uri: String,
 }
 
+/// 是否被环境变量显式关闭 OIDC（默认启用；仅 `HBUT_IDENTITY_OIDC_ENABLED` 为 `0`/`false` 时关闭）。
+pub fn is_oidc_disabled_lookup<F: Fn(&str) -> Option<String>>(lookup: &F) -> bool {
+    lookup(ENV_ENABLED)
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false"))
+        .unwrap_or(false)
+}
+
+/// 是否被当前进程环境变量显式关闭 OIDC（默认开启）。
+pub fn is_oidc_disabled() -> bool {
+    is_oidc_disabled_lookup(&|key| std::env::var(key).ok())
+}
+
 impl OidcConfig {
     /// 从 env 读取并校验：
-    /// - `HBUT_IDENTITY_OIDC_ENABLED` 未设（或非 1/true）→ `Ok(None)`（未启用）；
-    /// - 启用但 `client_id` 为空 → `Err(oidc_misconfigured)`；
+    /// - `HBUT_IDENTITY_OIDC_ENABLED` 显式为 `0`/`false` → `Ok(None)`（显式禁用）；
+    /// - 默认启用；若 `client_id` 为空 → `Err(oidc_misconfigured)`（仅影响显式授权码流）；
     /// - issuer 为 `http://` 时，仅 `cfg!(debug_assertions)` 且
     ///   `HBUT_IDENTITY_OIDC_ALLOW_INSECURE_BASE=1`（且 host 必须 127.0.0.1/localhost）
     ///   才允许，否则 `Err(oidc_misconfigured)`（release 下 `http://` 一律拒绝）。
@@ -214,10 +226,7 @@ impl OidcConfig {
     pub fn from_env_lookup<F: Fn(&str) -> Option<String>>(
         lookup: &F,
     ) -> Result<Option<Self>, OidcError> {
-        let enabled = lookup(ENV_ENABLED)
-            .map(|v| matches!(v.trim(), "1" | "true"))
-            .unwrap_or(false);
-        if !enabled {
+        if is_oidc_disabled_lookup(lookup) {
             return Ok(None);
         }
         let issuer_raw = lookup(ENV_ISSUER)
@@ -245,19 +254,41 @@ impl OidcConfig {
         }))
     }
 
-    /// 授权端点：`{issuer}/authorize`。
+    /// 授权端点（Casdoor 4.20 标准）：`{issuer}/login/oauth/authorize`。
     pub fn authorize_endpoint(&self) -> String {
-        format!("{}/authorize", self.issuer.trim_end_matches('/'))
+        format!(
+            "{}/login/oauth/authorize",
+            self.issuer.trim_end_matches('/')
+        )
     }
 
-    /// 令牌兑换端点：`{issuer}/token`。
+    /// 令牌兑换端点（Casdoor 4.20 标准）：`{issuer}/api/login/oauth/access_token`。
     pub fn token_endpoint(&self) -> String {
-        format!("{}/token", self.issuer.trim_end_matches('/'))
+        format!(
+            "{}/api/login/oauth/access_token",
+            self.issuer.trim_end_matches('/')
+        )
     }
 
-    /// JWKS 端点：`{issuer}/jwks.json`。
+    /// JWKS 端点（Casdoor 4.20 标准）：`{issuer}/.well-known/jwks`。
     pub fn jwks_uri(&self) -> String {
-        format!("{}/jwks.json", self.issuer.trim_end_matches('/'))
+        format!("{}/.well-known/jwks", self.issuer.trim_end_matches('/'))
+    }
+
+    /// 从既有 keyring 会话记录的 `issuer` / `client_id` 构造配置（无需环境变量即可刷新会话）。
+    pub fn from_session_fields(issuer_raw: &str, client_id_raw: &str) -> Option<Self> {
+        let lookup = |key: &str| std::env::var(key).ok();
+        let issuer = validate_issuer(issuer_raw.trim(), &lookup).ok()?;
+        let client_id = client_id_raw.trim();
+        if client_id.is_empty() {
+            return None;
+        }
+        Some(Self {
+            issuer,
+            client_id: client_id.to_string(),
+            scopes: DEFAULT_SCOPES.to_string(),
+            redirect_uri: DEFAULT_REDIRECT_URI.to_string(),
+        })
     }
 }
 
@@ -978,7 +1009,7 @@ mod tests {
         );
         assert_eq!(
             url,
-            "https://auth.example.com/authorize?response_type=code\
+            "https://auth.example.com/login/oauth/authorize?response_type=code\
              &client_id=minihbut-client\
              &redirect_uri=minihbut%3A%2F%2Fidentity%2Fcallback\
              &scope=openid%20profile\
@@ -1502,12 +1533,25 @@ mod tests {
     }
 
     #[test]
-    fn config_from_env_disabled_by_default() {
-        // 未设 ENABLED → Ok(None)
-        assert_eq!(OidcConfig::from_env_lookup(&|_| None), Ok(None));
-        // 非 1/true 也算未启用
+    fn config_from_env_enabled_by_default_and_can_be_disabled() {
+        // #1442：未设 ENABLED 时默认启用（缺 client_id → Misconfigured，不再被默认关闭锁死）
+        assert!(!is_oidc_disabled_lookup(&|_| None));
+        assert_eq!(
+            OidcConfig::from_env_lookup(&|_| None),
+            Err(OidcError::Misconfigured)
+        );
+        // 显式设为 0 或 false 时关闭 → Ok(None)
+        assert!(is_oidc_disabled_lookup(&env_lookup(&[(ENV_ENABLED, "0")])));
+        assert!(is_oidc_disabled_lookup(&env_lookup(&[(
+            ENV_ENABLED,
+            "false"
+        )])));
         assert_eq!(
             OidcConfig::from_env_lookup(&env_lookup(&[(ENV_ENABLED, "0")])),
+            Ok(None)
+        );
+        assert_eq!(
+            OidcConfig::from_env_lookup(&env_lookup(&[(ENV_ENABLED, "FALSE")])),
             Ok(None)
         );
     }
@@ -1520,11 +1564,12 @@ mod tests {
             OidcConfig::from_env_lookup(&lookup),
             Err(OidcError::Misconfigured)
         );
-        // 启用 + client_id → Ok（默认 issuer / 回调 / scope）
-        let lookup = env_lookup(&[(ENV_ENABLED, "1"), (ENV_CLIENT_ID, "minihbut-client")]);
+        // 不设 ENABLED 仅设 client_id → 同样启用且默认 issuer 为 Casdoor 4.20 地址
+        let lookup = env_lookup(&[(ENV_CLIENT_ID, "minihbut-client")]);
         let cfg = OidcConfig::from_env_lookup(&lookup)
             .expect("应启用")
             .expect("应有配置");
+        assert_eq!(cfg.issuer, "https://sso.hbut.site");
         assert_eq!(cfg.issuer, DEFAULT_ISSUER);
         assert_eq!(cfg.client_id, "minihbut-client");
         assert_eq!(cfg.redirect_uri, DEFAULT_REDIRECT_URI);
@@ -1624,10 +1669,13 @@ mod tests {
         };
         assert_eq!(
             cfg.authorize_endpoint(),
-            "https://auth.example.com/authorize"
+            "https://auth.example.com/login/oauth/authorize"
         );
-        assert_eq!(cfg.token_endpoint(), "https://auth.example.com/token");
-        assert_eq!(cfg.jwks_uri(), "https://auth.example.com/jwks.json");
+        assert_eq!(
+            cfg.token_endpoint(),
+            "https://auth.example.com/api/login/oauth/access_token"
+        );
+        assert_eq!(cfg.jwks_uri(), "https://auth.example.com/.well-known/jwks");
     }
 
     // ── 错误 kind/文案冻结 ───────────────────────────────────────────────────

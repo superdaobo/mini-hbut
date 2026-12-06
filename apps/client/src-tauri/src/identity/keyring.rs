@@ -4,7 +4,19 @@
 //! - 逻辑 key：service = `mini-hbut-identity` / account = `device-ed25519-v1`；
 //! - 私钥只允许存 OS secure storage；keyring 任何错误都必须向上传播（fail closed）。
 
+use std::sync::Arc;
+
+use sha2::{Digest, Sha256};
+
 use crate::identity::device_key::{KEYRING_ACCOUNT, KEYRING_SERVICE};
+
+/// Windows Credential Manager 单条目硬上限为 `CRED_MAX_CREDENTIAL_BLOB_SIZE = 2560` 字节，
+/// `keyring-rs` 在 Windows 上以 UTF-16LE 写入（2 字节 / UTF-16 码元，上限 1280 码元）。
+/// 按 900 个 UTF-16 码元（≤ 1800 字节）安全分片，为平台元数据留足余量。
+pub(crate) const MAX_KEYRING_CHUNK_UTF16_UNITS: usize = 900;
+
+/// 单条逻辑凭据允许的最大分片数（防损坏清单引发 DoS，覆盖 >14KB 令牌集合）。
+pub(crate) const MAX_KEYRING_CHUNKS: usize = 16;
 
 /// Keyring 最小操作接口（生产实现包装 keyring crate，测试可注入 fake）。
 pub trait KeyringLike: Send + Sync {
@@ -36,8 +48,239 @@ impl RealKeyring {
         }
     }
 
+    /// 创建支持透明分片的生产 Keyring（规避 Windows Credential Manager 2560 字节单条目上限）。
+    pub fn chunked(service: &str, account: &str) -> ChunkedKeyring {
+        let svc = service.to_string();
+        ChunkedKeyring::new(
+            account.to_string(),
+            MAX_KEYRING_CHUNK_UTF16_UNITS,
+            Arc::new(move |acct: &str| Box::new(RealKeyring::with_account(&svc, acct))),
+        )
+    }
+
     fn entry(&self) -> Result<keyring::Entry, String> {
         open_platform_entry(&self.service, &self.account)
+    }
+}
+
+/// 分片存储清单（写入主 account 条目，约 100 字节，远低于各 OS 单条目上限）。
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ChunkedManifest {
+    #[serde(rename = "__mini_hbut_chunked_v1")]
+    chunked_v1: bool,
+    count: usize,
+    sha256: String,
+}
+
+fn sha256_hex_str(value: &str) -> String {
+    let digest = Sha256::digest(value.as_bytes());
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn utf16_units_len(value: &str) -> usize {
+    value.chars().map(char::len_utf16).sum()
+}
+
+fn split_by_utf16_units(value: &str, max_units: usize) -> Vec<String> {
+    let cap = max_units.max(2);
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    let mut units = 0usize;
+    for ch in value.chars() {
+        let ch_units = ch.len_utf16();
+        if !current.is_empty() && units + ch_units > cap {
+            chunks.push(std::mem::take(&mut current));
+            units = 0;
+        }
+        current.push(ch);
+        units += ch_units;
+    }
+    if !current.is_empty() || chunks.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+fn parse_chunked_manifest(raw: &str) -> Option<ChunkedManifest> {
+    if !raw.contains("\"__mini_hbut_chunked_v1\"") {
+        return None;
+    }
+    let manifest: ChunkedManifest = serde_json::from_str(raw).ok()?;
+    if !manifest.chunked_v1 {
+        return None;
+    }
+    Some(manifest)
+}
+
+/// 按 account 工厂创建子条目的透明分片 Keyring：
+/// - 短值（≤ max_chunk_utf16_units）直接写主条目，100% 兼容既有单条目格式；
+/// - 长值（如真实 Casdoor RS256 AT+RT+id_token 会话 JSON）按 UTF-16 安全上限拆分至
+///   `{account}#0..#{N-1}`，主条目写入带 SHA-256 校验的紧凑清单；
+/// - 读取遇任意分片丢失/校验不通过即自愈清理并返回 `Ok(None)`；
+/// - 删除时原子清理主条目与全部子分片，防止退出登录/切号遗留孤儿分片。
+pub struct ChunkedKeyring {
+    base_account: String,
+    max_chunk_utf16_units: usize,
+    factory: Arc<dyn Fn(&str) -> Box<dyn KeyringLike> + Send + Sync>,
+}
+
+impl ChunkedKeyring {
+    pub fn new(
+        base_account: String,
+        max_chunk_utf16_units: usize,
+        factory: Arc<dyn Fn(&str) -> Box<dyn KeyringLike> + Send + Sync>,
+    ) -> Self {
+        Self {
+            base_account,
+            max_chunk_utf16_units: max_chunk_utf16_units.max(2),
+            factory,
+        }
+    }
+
+    fn main_entry(&self) -> Box<dyn KeyringLike> {
+        (self.factory)(&self.base_account)
+    }
+
+    fn chunk_entry(&self, index: usize) -> Box<dyn KeyringLike> {
+        let acct = format!("{}#{}", self.base_account, index);
+        (self.factory)(&acct)
+    }
+
+    fn previous_chunk_count(&self) -> usize {
+        match self.main_entry().get_secret() {
+            Ok(Some(raw)) => parse_chunked_manifest(&raw)
+                .map(|m| m.count.min(MAX_KEYRING_CHUNKS))
+                .unwrap_or(0),
+            _ => 0,
+        }
+    }
+
+    fn cleanup_chunks_best_effort(&self, start: usize, end: usize) {
+        for idx in start..end.min(MAX_KEYRING_CHUNKS) {
+            let _ = self.chunk_entry(idx).delete_secret();
+        }
+    }
+}
+
+impl KeyringLike for ChunkedKeyring {
+    fn get_secret(&self) -> Result<Option<String>, String> {
+        let Some(raw) = self.main_entry().get_secret()? else {
+            return Ok(None);
+        };
+        let Some(manifest) = parse_chunked_manifest(&raw) else {
+            return Ok(Some(raw));
+        };
+        if manifest.count == 0 || manifest.count > MAX_KEYRING_CHUNKS || manifest.sha256.len() != 64
+        {
+            let _ = self.delete_secret();
+            return Ok(None);
+        }
+        let mut assembled = String::new();
+        for idx in 0..manifest.count {
+            match self.chunk_entry(idx).get_secret()? {
+                Some(part) => assembled.push_str(&part),
+                None => {
+                    // 任一分片缺失 → 自愈清理避免永久脏状态
+                    let _ = self.delete_secret();
+                    return Ok(None);
+                }
+            }
+        }
+        if sha256_hex_str(&assembled) != manifest.sha256 {
+            let _ = self.delete_secret();
+            return Ok(None);
+        }
+        Ok(Some(assembled))
+    }
+
+    fn set_secret(&self, value: &str) -> Result<(), String> {
+        let old_count = self.previous_chunk_count();
+        if utf16_units_len(value) <= self.max_chunk_utf16_units {
+            self.main_entry().set_secret(value)?;
+            if old_count > 0 {
+                self.cleanup_chunks_best_effort(0, old_count);
+            }
+            return Ok(());
+        }
+
+        let chunks = split_by_utf16_units(value, self.max_chunk_utf16_units);
+        if chunks.len() > MAX_KEYRING_CHUNKS {
+            return Err(format!(
+                "凭据体积超出安全分片上限（chunks={} > {}）",
+                chunks.len(),
+                MAX_KEYRING_CHUNKS
+            ));
+        }
+
+        // 先写全部分片并逐片回读校验，任一失败即回滚清理
+        for (idx, chunk) in chunks.iter().enumerate() {
+            let entry = self.chunk_entry(idx);
+            if let Err(err) = entry.set_secret(chunk) {
+                self.cleanup_chunks_best_effort(0, idx + 1);
+                return Err(err);
+            }
+            match entry.get_secret() {
+                Ok(Some(stored)) if stored == *chunk => {}
+                Ok(_) => {
+                    self.cleanup_chunks_best_effort(0, idx + 1);
+                    return Err("分片凭据写入后回读校验失败".to_string());
+                }
+                Err(err) => {
+                    self.cleanup_chunks_best_effort(0, idx + 1);
+                    return Err(err);
+                }
+            }
+        }
+
+        let manifest = ChunkedManifest {
+            chunked_v1: true,
+            count: chunks.len(),
+            sha256: sha256_hex_str(value),
+        };
+        let manifest_json =
+            serde_json::to_string(&manifest).map_err(|e| format!("分片清单序列化失败：{e}"))?;
+        if let Err(err) = self.main_entry().set_secret(&manifest_json) {
+            self.cleanup_chunks_best_effort(0, chunks.len());
+            return Err(err);
+        }
+
+        if old_count > chunks.len() {
+            self.cleanup_chunks_best_effort(chunks.len(), old_count);
+        }
+        Ok(())
+    }
+
+    fn delete_secret(&self) -> Result<(), String> {
+        // 先读取当前分片数；若清单已损坏或不可解析，则按上限全量清扫防残留孤儿分片
+        let sweep_count = match self.main_entry().get_secret() {
+            Ok(Some(raw)) => match parse_chunked_manifest(&raw) {
+                Some(m) if m.count > 0 && m.count <= MAX_KEYRING_CHUNKS => m.count,
+                Some(_) => MAX_KEYRING_CHUNKS,
+                None => MAX_KEYRING_CHUNKS,
+            },
+            Ok(None) => MAX_KEYRING_CHUNKS,
+            Err(_) => MAX_KEYRING_CHUNKS,
+        };
+        let mut first_err: Option<String> = None;
+        if let Err(err) = self.main_entry().delete_secret() {
+            first_err = Some(err);
+        }
+        for idx in 0..sweep_count {
+            if let Err(err) = self.chunk_entry(idx).delete_secret() {
+                if first_err.is_none() {
+                    first_err = Some(err);
+                }
+            }
+        }
+        match first_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
     }
 }
 

@@ -16,7 +16,10 @@
  *    「这是正常状态而非故障」，避免两处对同一语义各写一套判定。
  */
 
-import { getIdentityAccessToken } from '../identity_access_token'
+import {
+  executeWithIdentity401Retry,
+  resolveIdentityAccessTokenWithBootstrapWait
+} from './auth_retry'
 import {
   GAME_PLATFORM_PROTOCOL_VERSION,
   GAME_PLATFORM_REQUEST_TIMEOUT_MS,
@@ -211,35 +214,30 @@ const requireDriftBase = (apiBase?: string): string => {
   return base
 }
 
-/**
- * 取 Identity AT 并组请求头；未登录 → 抛 `LOCAL_AUTH_MISSING`（UI 显示登录提示而非空白）。
- * AT 只在内存与请求头中出现，不落盘、不打印。
- */
-const requireIdentityHeaders = async (): Promise<Record<string, string>> => {
-  const token = await getIdentityAccessToken()
-  if (!token) {
-    throw new GamePlatformError(LOCAL_ERROR_CODES.authMissing, '当前未登录，无法使用漂流瓶', {
-      retryable: false
-    })
-  }
-  return {
-    Authorization: `Bearer ${token}`,
-    'X-Game-Platform-Protocol': String(GAME_PLATFORM_PROTOCOL_VERSION)
-  }
-}
+const buildIdentityHeaders = (token: string): Record<string, string> => ({
+  Authorization: `Bearer ${token}`,
+  'X-Game-Platform-Protocol': String(GAME_PLATFORM_PROTOCOL_VERSION)
+})
 
 const authorizedDriftRequest = async <T = Record<string, unknown>>(
   path: string,
   options: DriftAuthorizedOptions = {}
 ): Promise<T> => {
   const base = requireDriftBase(options.apiBase)
-  const headers = await requireIdentityHeaders()
-  return requestGamePlatformJson<T>(`${base}${path}`, {
-    method: options.method || 'GET',
-    headers: { ...headers, ...(options.headers || {}) },
-    body: options.body,
-    timeoutMs: options.timeoutMs ?? GAME_PLATFORM_REQUEST_TIMEOUT_MS
-  })
+  const accessToken = await resolveIdentityAccessTokenWithBootstrapWait()
+  if (!accessToken) {
+    throw new GamePlatformError(LOCAL_ERROR_CODES.authMissing, '当前未登录，无法使用漂流瓶', {
+      retryable: false
+    })
+  }
+  return executeWithIdentity401Retry(accessToken, (token) =>
+    requestGamePlatformJson<T>(`${base}${path}`, {
+      method: options.method || 'GET',
+      headers: { ...buildIdentityHeaders(token), ...(options.headers || {}) },
+      body: options.body,
+      timeoutMs: options.timeoutMs ?? GAME_PLATFORM_REQUEST_TIMEOUT_MS
+    })
+  )
 }
 
 /** 响应体解包：契约是顶层平铺（`{"ok":true, ...}`），`data` 仅作容错兜底 */

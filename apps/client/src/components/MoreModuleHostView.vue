@@ -39,6 +39,10 @@ import {
   appendModuleEnvQueryParams,
   resolveBuildAppVersion
 } from '../utils/game_center/module_context'
+import {
+  createModuleHostIdentitySyncController,
+  sanitizeFrameUrlForVerifiedAccount
+} from '../utils/game_center/panel_points_sync'
 
 const props = defineProps({
   session: {
@@ -50,6 +54,8 @@ const props = defineProps({
 const emit = defineEmits(['back'])
 
 const frameKey = ref(0)
+/** 身份就绪补刷或切号/登出隔离触发的安全重载计数 */
+const frameReloadNonce = ref(0)
 const frameRef = ref(null)
 const frameContentHeight = ref(0)
 const loading = ref(true)
@@ -259,8 +265,21 @@ const withHostContextParams = (url) => {
 
 const frameSrc = computed(() =>
   withFrameCacheBust(
-    withLaunchTicket(withHostContextParams(activePreviewUrl.value)),
-    [moduleChannel.value || 'main', moduleVersion.value || 'unknown', String(frameKey.value)]
+    withLaunchTicket(
+      withHostContextParams(
+        sanitizeFrameUrlForVerifiedAccount(
+          activePreviewUrl.value,
+          authStore.verifiedStudentId,
+          window.location.origin
+        )
+      )
+    ),
+    [
+      moduleChannel.value || 'main',
+      moduleVersion.value || 'unknown',
+      String(frameKey.value),
+      String(frameReloadNonce.value)
+    ]
   )
 )
 
@@ -629,6 +648,7 @@ const handlePanelPointsRequestMessage = async (event) => {
         status,
         ...data
       }, expectedOrigin)
+      panelIdentitySync.recordPanelPointsStatus(status, initialStudentId)
     } catch {
       // 宿主拒绝投递时不输出任何包含玩家信息的日志。
     }
@@ -638,10 +658,11 @@ const handlePanelPointsRequestMessage = async (event) => {
     return
   }
 
-  // 两个请求都由宿主带 Bearer 访问 NAS；绝不将 Token/原始响应发入 iframe。
+  // 两个请求都由宿主代为访问服务端；绝不将凭据或原始响应发入 iframe。
+  const apiBase = safeText(hostFlags.value.api_base) || DEFAULT_GAME_PLATFORM_API_BASE
   const [walletResult, tasksResult] = await Promise.allSettled([
-    fetchPointsWallet({ apiBase: DEFAULT_GAME_PLATFORM_API_BASE }),
-    fetchPointsDailyTasks({ apiBase: DEFAULT_GAME_PLATFORM_API_BASE })
+    fetchPointsWallet({ apiBase }),
+    fetchPointsDailyTasks({ apiBase })
   ])
   if (!sessionVerified.value || safeText(authStore.verifiedStudentId) !== initialStudentId) return
   if (walletResult.status === 'rejected') {
@@ -817,6 +838,32 @@ const reloadFrame = () => {
   resetFrameState()
 }
 
+/** 身份就绪补刷或切号/登出隔离触发的安全重载（递增 frameReloadNonce） */
+const reloadFrameForIdentitySync = () => {
+  if (!ready.value) return
+  unregisterModuleInstance()
+  frameReloadNonce.value += 1
+  resetFrameState()
+}
+
+const clearAllModuleInstances = () => {
+  moduleInstanceTrusted.value = false
+  moduleInstanceId.value = ''
+  void invokeNative('module_instances_clear', {}).catch(() => {})
+}
+
+const panelIdentitySync = createModuleHostIdentitySyncController({
+  getModuleId: () => moduleId.value,
+  getVerifiedStudentId: () => safeText(authStore.verifiedStudentId),
+  isFrameReady: () => ready.value,
+  clearLaunchTicket: () => {
+    launchTicketOverride.value = ''
+  },
+  clearModuleInstances: clearAllModuleInstances,
+  rebuildHostBridge,
+  reloadFrame: reloadFrameForIdentitySync
+})
+
 const handleLoad = () => {
   clearLoadingGuardTimer()
   clearCapacitorFallbackTimer()
@@ -892,16 +939,13 @@ watch(sessionVerified, () => {
 })
 
 /**
- * #1167 T06：账号切换后清空全部模块实例 —— 在途受控请求与旧实例一并作废，
- * 避免旧账号的模块继续用新账号的会话取数。
+ * #1167 T06 / #1443：账号切换或登出后清空模块实例、launchTicket 并重置/重载 iframe，
+ * 杜绝旧账号等级、湖工币与受控会话上下文跨账号残留。
  */
 watch(
   () => safeText(authStore.verifiedStudentId),
   (next, previous) => {
-    if (!previous || next === previous) return
-    moduleInstanceTrusted.value = false
-    moduleInstanceId.value = ''
-    void invokeNative('module_instances_clear', {}).catch(() => {})
+    panelIdentitySync.handleVerifiedStudentChange(next, previous)
   }
 )
 
@@ -977,12 +1021,14 @@ onMounted(() => {
   window.addEventListener('message', handleOpenModuleMessage)
   window.addEventListener('message', handlePanelPointsRequestMessage)
   window.addEventListener('hbu-embed-resume', handleAppEmbedResumeEvent)
+  panelIdentitySync.mount()
   void loadHostFlags()
   void registerModuleInstance()
 })
 
 onBeforeUnmount(() => {
   unregisterModuleInstance()
+  panelIdentitySync.dispose()
   clearLoadingGuardTimer()
   clearFrameSizeHintTimer()
   clearCapacitorFallbackTimer()
@@ -1036,7 +1082,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <iframe
-          :key="frameKey"
+          :key="`${frameKey}-${frameReloadNonce}`"
           ref="frameRef"
           class="module-frame"
           :class="{ 'module-frame--content': hasEmbeddedFrameHeight }"

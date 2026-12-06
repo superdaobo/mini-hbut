@@ -42,4 +42,21 @@ describe('#1016 面板积分授权边界', () => {
     expect(bridge).not.toContain('accessToken')
     expect(host).toContain("window.removeEventListener('message', handlePanelPointsRequestMessage)")
   })
+
+  it('#1443 宿主优先使用 hostFlags.api_base，并接入就绪补刷与切号/登出即时隔离（零令牌泄露）', () => {
+    const host = readHost()
+    const bridge = host.slice(
+      host.indexOf('const handlePanelPointsRequestMessage'),
+      host.indexOf('const handleOpenModuleMessage')
+    )
+    expect(bridge).toContain('hostFlags.value.api_base')
+    expect(bridge).toContain('DEFAULT_GAME_PLATFORM_API_BASE')
+    expect(bridge).toContain('panelIdentitySync.recordPanelPointsStatus')
+    expect(host).toContain('frameReloadNonce')
+    expect(host).toContain('createModuleHostIdentitySyncController')
+    expect(host).toContain('sanitizeFrameUrlForVerifiedAccount')
+    expect(host).toContain('panelIdentitySync.mount()')
+    expect(host).toContain('panelIdentitySync.dispose()')
+    expect(host).toContain('panelIdentitySync.handleVerifiedStudentChange')
+  })
 })

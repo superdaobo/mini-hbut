@@ -1186,12 +1186,12 @@ async fn refresh_keyring_unavailable_reports_secure_storage() {
     assert!(write_payload.access_token.is_empty(), "写失败不得返回令牌");
 }
 
-// access_token 1) 无会话 → oidc_session_absent（不联网，无令牌）
+// access_token 1) 无会话 → oidc_session_absent（不联网）；过期会话（force=false）→ 自动静默刷新
 #[tokio::test]
-async fn access_token_without_session_reports_absent() {
+async fn access_token_without_session_reports_absent_and_expired_auto_refreshes() {
     let cfg = test_cfg();
     let store = OidcSessionStore::with_keyring(Box::new(MemoryKeyring::new())); // 空
-    let transport = FakeOidcTransport::new();
+    let mut transport = FakeOidcTransport::new();
     let jwks_cache = JwksCache::new();
     let payload = match access_token_impl(
         &cfg,
@@ -1211,11 +1211,17 @@ async fn access_token_without_session_reports_absent() {
     assert_eq!(payload.kind, KIND_SESSION_ABSENT);
     assert!(payload.access_token.is_empty());
     assert_eq!(transport.token_calls(), 0);
-    // 过期会话 + 非强制 → 同样按未登录报告（不联网；需要令牌应走 force）
+
+    // #1442：过期会话 + force=false + 有 RT → 自动静默刷新返回新会话
     store
         .save(&test_oidc_session(T0 - 1, Some("rt-old")))
         .expect("会话写入应成功");
-    let payload2 = match access_token_impl(
+    transport.token_body = serde_json::json!({
+        "access_token": "at-auto-refreshed",
+        "refresh_token": "rt-auto-refreshed",
+        "expires_in": 3600
+    });
+    let refreshed = match access_token_impl(
         &cfg,
         &store,
         &transport,
@@ -1226,12 +1232,84 @@ async fn access_token_without_session_reports_absent() {
     )
     .await
     {
-        AccessTokenOutcome::Payload(payload) => payload,
-        AccessTokenOutcome::Ready(_) => panic!("过期会话非强制模式应按未登录报告"),
+        AccessTokenOutcome::Ready(session) => session,
+        AccessTokenOutcome::Payload(p) => {
+            panic!("过期会话非强制模式应自动静默刷新，实际 kind={}", p.kind)
+        }
     };
-    assert!(!payload2.ok);
-    assert_eq!(payload2.kind, KIND_SESSION_ABSENT);
-    assert_eq!(transport.token_calls(), 0, "非强制模式过期会话不得联网");
+    assert_eq!(refreshed.access_token, "at-auto-refreshed");
+    assert_eq!(
+        refreshed.refresh_token.as_deref(),
+        Some("rt-auto-refreshed")
+    );
+    assert_eq!(transport.token_calls(), 1, "过期会话应自动发起一次刷新");
+
+    // 过期且无 RT → oidc_refresh_unavailable（不联网）
+    store
+        .save(&test_oidc_session(T0 - 1, None))
+        .expect("会话写入应成功");
+    let no_rt_payload = match access_token_impl(
+        &cfg,
+        &store,
+        &transport,
+        &jwks_cache,
+        &FakeIdTokenVerifier::default(),
+        false,
+        T0,
+    )
+    .await
+    {
+        AccessTokenOutcome::Payload(p) => p,
+        AccessTokenOutcome::Ready(_) => panic!("无 RT 不得进入刷新写链"),
+    };
+    assert!(!no_rt_payload.ok);
+    assert_eq!(no_rt_payload.kind, KIND_REFRESH_UNAVAILABLE);
+    assert_eq!(transport.token_calls(), 1, "无 RT 不得再联网");
+}
+
+// access_token 1b) 跨账号防串号：keyring 中为旧学号会话，当前权威学号为新学号 → 立即清 keyring 并返回 absent（零网络）
+#[tokio::test]
+async fn access_token_and_status_clear_mismatched_student_session() {
+    let cfg = test_cfg();
+    let store = OidcSessionStore::with_keyring(Box::new(MemoryKeyring::new()));
+    store
+        .save(&test_oidc_session(T0 + 3600, Some("rt-old")))
+        .expect("旧学号会话写入应成功");
+    let transport = FakeOidcTransport::new();
+    let jwks_cache = JwksCache::new();
+
+    let payload = match access_token_checked_impl(
+        &cfg,
+        &store,
+        &transport,
+        &jwks_cache,
+        &FakeIdTokenVerifier::default(),
+        Some("20249999"),
+        false,
+        T0,
+    )
+    .await
+    {
+        AccessTokenOutcome::Payload(p) => p,
+        AccessTokenOutcome::Ready(_) => panic!("串号会话绝不能放行"),
+    };
+    assert!(!payload.ok);
+    assert_eq!(payload.kind, KIND_SESSION_ABSENT);
+    assert!(payload.access_token.is_empty());
+    assert_eq!(transport.token_calls(), 0);
+    assert!(store.load().unwrap().is_none(), "串号旧会话必须被立即清除");
+
+    // session_status 同口径防串号
+    store
+        .save(&test_oidc_session(T0 + 3600, Some("rt-old")))
+        .expect("旧学号会话写入应成功");
+    let status_payload = session_status_checked_impl(&store, Some("20249999"), T0);
+    assert!(status_payload.ok);
+    assert_eq!(status_payload.kind, KIND_SESSION_ABSENT);
+    assert!(
+        store.load().unwrap().is_none(),
+        "status 检测到串号也应立即清除旧会话"
+    );
 }
 
 // access_token 2) 有效会话（非强制）→ 直接返回存储 AT（零网络），expires_at 正确

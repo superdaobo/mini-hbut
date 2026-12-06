@@ -19,7 +19,7 @@
  *    本组件不复制 manifest/缓存/bundle 状态机；
  * 5. 排行榜渲染前经 PII 白名单过滤（协议 §9.3：禁止展示学号）。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { TPageHeader } from './templates'
 import GameCenterHomeTab from './game-center/GameCenterHomeTab.vue'
 import GameCenterGamesTab from './game-center/GameCenterGamesTab.vue'
@@ -53,6 +53,7 @@ import {
   normalizeLegacyLeaderboard
 } from '../utils/game_center/leaderboard'
 import { consumeGameCenterTab } from '../utils/game_center/quick_entries'
+import { bindGameCenterIdentitySync } from '../utils/game_center/identity_sync'
 
 const props = defineProps({
   studentId: { type: String, default: '' }
@@ -236,9 +237,24 @@ const loadGames = async () => {
     }))
 }
 
-/** 钱包 / Verified 榜的在途标记：能力表到位补发 + Tab 切换可能并发触发，避免重复请求 */
+/** 钱包 / Verified 榜的在途标记与账号代际：切号/登出立即递增以丢弃旧账号在途响应 */
 let walletInFlight = false
 let verifiedInFlight = false
+let accountEpoch = 0
+let disposeIdentitySync = null
+
+const resetAccountState = () => {
+  accountEpoch += 1
+  walletInFlight = false
+  verifiedInFlight = false
+  wallet.value = null
+  verifiedBoard.value = null
+  verifiedError.value = ''
+  classicBoard.value = null
+  boardError.value = ''
+  boardLoading.value = false
+  profile.value = { name: '', className: '', schoolName: '' }
+}
 
 const loadWalletIfEnabled = async () => {
   if (!economyEnabled.value) {
@@ -246,12 +262,13 @@ const loadWalletIfEnabled = async () => {
     return
   }
   if (walletInFlight) return
+  const epoch = accountEpoch
   walletInFlight = true
   try {
     const payload = await fetchGamePlayerWallet(flags.value.api_base)
-    // 等待期间闸门若被关闭（远程配置回滚 / 能力探测失败），丢弃本次结果
-    if (!economyEnabled.value) {
-      wallet.value = null
+    // 等待期间闸门关闭或已切号/登出，丢弃本次结果防串号
+    if (epoch !== accountEpoch || !economyEnabled.value) {
+      if (epoch === accountEpoch) wallet.value = null
       return
     }
     const source =
@@ -267,13 +284,14 @@ const loadWalletIfEnabled = async () => {
     }
   } catch {
     // 经济不可用不应阻塞游戏：保持隐藏，不进错误态
-    wallet.value = null
+    if (epoch === accountEpoch) wallet.value = null
   } finally {
-    walletInFlight = false
+    if (epoch === accountEpoch) walletInFlight = false
   }
 }
 
 const loadClassicBoard = async () => {
+  const epoch = accountEpoch
   boardLoading.value = true
   boardError.value = ''
   try {
@@ -287,16 +305,18 @@ const loadClassicBoard = async () => {
       schoolName: safeText(profile.value.schoolName) || '湖北工业大学',
       limit: 20
     })
+    if (epoch !== accountEpoch) return
     classicBoard.value = normalizeLegacyLeaderboard(payload, {
       gameId: selectedGameId.value,
       selfStudentId: sessionVerified.value ? safeText(props.studentId) : '',
       selfPlayerName: safeText(profile.value.name)
     })
   } catch (error) {
+    if (epoch !== accountEpoch) return
     classicBoard.value = null
     boardError.value = resolveErrorMessage(error)
   } finally {
-    boardLoading.value = false
+    if (epoch === accountEpoch) boardLoading.value = false
   }
 }
 
@@ -307,6 +327,7 @@ const loadVerifiedBoard = async () => {
     return
   }
   if (verifiedInFlight) return
+  const epoch = accountEpoch
   verifiedInFlight = true
   try {
     const payload = await fetchGameLeaderboards({
@@ -316,10 +337,12 @@ const loadVerifiedBoard = async () => {
       limit: 20,
       apiBase: flags.value.api_base
     })
-    // 等待期间闸门若被关闭（能力探测失败 / flag 回滚），丢弃本次结果
-    if (!verifiedEnabled.value) {
-      verifiedBoard.value = null
-      verifiedError.value = ''
+    // 等待期间闸门若被关闭或已切号/登出，丢弃本次结果
+    if (epoch !== accountEpoch || !verifiedEnabled.value) {
+      if (epoch === accountEpoch) {
+        verifiedBoard.value = null
+        verifiedError.value = ''
+      }
       return
     }
     verifiedBoard.value = normalizeGamePlatformLeaderboard(payload, {
@@ -328,10 +351,11 @@ const loadVerifiedBoard = async () => {
     })
     verifiedError.value = ''
   } catch (error) {
+    if (epoch !== accountEpoch) return
     verifiedBoard.value = null
     verifiedError.value = resolveErrorMessage(error)
   } finally {
-    verifiedInFlight = false
+    if (epoch === accountEpoch) verifiedInFlight = false
   }
 }
 
@@ -373,6 +397,18 @@ watch(activeTab, (next) => {
 })
 
 onMounted(async () => {
+  disposeIdentitySync = bindGameCenterIdentitySync({
+    getAccountKey: () => (sessionVerified.value ? safeText(authStore.verifiedStudentId || props.studentId) : ''),
+    extraAccountSources: [() => safeText(props.studentId)],
+    onAccountReset: () => {
+      resetAccountState()
+    },
+    onIdentityReady: () => {
+      refreshProfile()
+      if (economyEnabled.value) void loadWalletIfEnabled()
+      if (activeTab.value === 'rank' || activeTab.value === 'me') void loadBoards()
+    }
+  })
   // profile 由 refreshProfile（会话确认状态 / 学号变化的 watch）负责，这里不再直接读取缓存
   // 先用本地渠道把游戏列表渲染出来（不阻塞首屏），再拉远程配置更新能力开关
   await loadGames()
@@ -399,6 +435,11 @@ onMounted(async () => {
     }
     if (activeTab.value === 'rank' || activeTab.value === 'me') await loadBoards()
   })()
+})
+
+onBeforeUnmount(() => {
+  disposeIdentitySync?.()
+  disposeIdentitySync = null
 })
 </script>
 

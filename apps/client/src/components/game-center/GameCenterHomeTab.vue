@@ -12,9 +12,10 @@
  * 未登录 → 提示登录（不放重试按钮）；网络/服务端失败 → 中文提示 + 重试；
  * 服务端 404 FEATURE_DISABLED → 占位文案而不是错误；任务为空 → 空态提示。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GameCenterNotice from './GameCenterNotice.vue'
 import { tf, useI18n } from '../../utils/app_i18n'
+import { bindGameCenterIdentitySync } from '../../utils/game_center/identity_sync'
 import {
   dailyTaskTitleI18nKey,
   fetchPointsDailyTasks,
@@ -39,6 +40,15 @@ const { t } = useI18n()
 const tasks = ref(null)
 const tasksLoading = ref(false)
 const tasksError = ref(null)
+let requestEpoch = 0
+let disposeIdentitySync = null
+
+const resetAccountState = () => {
+  requestEpoch += 1
+  tasks.value = null
+  tasksError.value = null
+  tasksLoading.value = false
+}
 
 /** 把任意抛出物归一化为可渲染的错误视图模型（不泄漏原始异常对象，与 PointsTab 同构） */
 const toViewError = (error) => ({
@@ -52,25 +62,26 @@ const tasksFeatureDisabled = computed(() => !!tasksError.value && isPointsFeatur
 const taskItems = computed(() => (tasks.value ? tasks.value.tasks : []))
 const completedCount = computed(() => taskItems.value.filter((task) => task.completed).length)
 
-/** 加载每日任务（能力闸门未开时不发请求；等待期间闸门关闭则丢弃结果） */
+/** 加载每日任务（能力闸门未开时不发请求；等待期间闸门关闭或切号则丢弃结果） */
 const loadTasks = async () => {
   if (!props.dailyTasksEnabled) {
     tasks.value = null
     tasksError.value = null
     return
   }
+  const epoch = requestEpoch
   tasksLoading.value = true
   tasksError.value = null
   try {
     const snapshot = await fetchPointsDailyTasks({ apiBase: props.apiBase })
-    if (!props.dailyTasksEnabled) return
+    if (epoch !== requestEpoch || !props.dailyTasksEnabled) return
     tasks.value = snapshot
   } catch (error) {
-    if (!props.dailyTasksEnabled) return
+    if (epoch !== requestEpoch || !props.dailyTasksEnabled) return
     tasks.value = null
     tasksError.value = toViewError(error)
   } finally {
-    tasksLoading.value = false
+    if (epoch === requestEpoch) tasksLoading.value = false
   }
 }
 
@@ -91,7 +102,18 @@ watch(
 )
 
 onMounted(() => {
+  disposeIdentitySync = bindGameCenterIdentitySync({
+    onAccountReset: resetAccountState,
+    onIdentityReady: () => {
+      if (props.dailyTasksEnabled) void loadTasks()
+    }
+  })
   void loadTasks()
+})
+
+onBeforeUnmount(() => {
+  disposeIdentitySync?.()
+  disposeIdentitySync = null
 })
 </script>
 

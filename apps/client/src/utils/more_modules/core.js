@@ -2,8 +2,19 @@ import { getNativeAppVersion, isCapacitorRuntime, isLikelyAndroidUserAgent, isTa
 import { pushDebugLog } from '../debug_logger'
 import { isRemoteModulesAllowed } from '../../config/app_store_policy'
 import { base64ToUint8Array, uint8ArrayToBase64 } from './binary'
+import {
+  DEFAULT_MODULE_CDN_BASE, MODULE_CDN_OVERRIDE_STORAGE_KEY, deriveCatalogCdnBase,
+  extractModuleRelativePathWithBase, isLoopbackModuleCdnBase, isLoopbackModuleCdnOverrideActive,
+  isModuleCdnOverrideActive, normalizeFallbackPackageUrls, normalizeModuleCdnBase,
+  resolveModuleCdnBase, selectPrimaryModuleCandidates
+} from './cdn_guard'
 
 export { base64ToUint8Array, uint8ArrayToBase64 } from './binary'
+export {
+  DEFAULT_MODULE_CDN_BASE, MODULE_CDN_OVERRIDE_STORAGE_KEY, isLoopbackModuleCdnBase,
+  isLoopbackModuleCdnOverrideActive, isModuleCdnOverrideActive, normalizeModuleCdnBase,
+  resolveModuleCdnBase
+} from './cdn_guard'
 
 export const assertRemoteModulesAllowed = () => {
   if (!isRemoteModulesAllowed()) {
@@ -11,7 +22,6 @@ export const assertRemoteModulesAllowed = () => {
   }
 }
 
-export const DEFAULT_MODULE_CDN_BASE = 'https://hbut.6661111.xyz/modules'
 /** GitHub Pages 备用模块 CDN（与 EdgeOne 同构 /modules 路径） */
 export const GITHUB_PAGES_MODULE_CDN_BASE = 'https://superdaobo.github.io/mini-hbut/modules'
 export const GITHUB_REPO = 'superdaobo/mini-hbut'
@@ -19,7 +29,6 @@ export const GITHUB_RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}
 export const GITHUB_WEBSITE_BRANCH = 'website-pages'
 export const GITHUB_PROXY_PREFIXES = Object.freeze(['https://hk.gh-proxy.org/', 'https://gh-proxy.com/', ''])
 export const MODULE_PUBLIC_REPO_PATH = 'modules'
-export const MODULE_CDN_OVERRIDE_STORAGE_KEY = 'hbu_debug_module_cdn_base'
 export const MODULE_STATE_STORAGE_KEY = 'hbu_more_module_state_v1'
 export const MODULE_CATALOG_CACHE_STORAGE_KEY = 'hbu_more_module_catalog_cache_v1'
 export const MODULE_MANIFEST_CACHE_STORAGE_KEY = 'hbu_more_module_manifest_cache_v1'
@@ -169,26 +178,6 @@ export const describeError = (error) => {
     return String(error)
   }
 }
-
-export const resolveModuleCdnBase = () => {
-  try {
-    const override = safeText(
-      globalThis?.__HBUT_MODULE_CDN_BASE_OVERRIDE__ ||
-        globalThis?.localStorage?.getItem(MODULE_CDN_OVERRIDE_STORAGE_KEY)
-    )
-    if (override) {
-      return override.replace(/\/+$/, '')
-    }
-  } catch {
-    const override = safeText(globalThis?.__HBUT_MODULE_CDN_BASE_OVERRIDE__)
-    if (override) {
-      return override.replace(/\/+$/, '')
-    }
-  }
-  return DEFAULT_MODULE_CDN_BASE
-}
-
-export const isModuleCdnOverrideActive = () => resolveModuleCdnBase() !== DEFAULT_MODULE_CDN_BASE
 
 export const sleep = (ms = 0) =>
   new Promise((resolve) => {
@@ -543,19 +532,7 @@ export const detectModuleChannelHintFromPath = (relativePath = '') => {
 export const extractModuleRelativePath = (inputUrl) => {
   const absolute = toAbsoluteUrl(inputUrl)
   if (!absolute) return ''
-  try {
-    const pathname = new URL(absolute).pathname.replace(/\\/g, '/')
-    const markers = ['/dist/modules/', '/website/public/modules/', '/modules/']
-    for (const marker of markers) {
-      const index = pathname.toLowerCase().indexOf(marker.toLowerCase())
-      if (index >= 0) {
-        return pathname.slice(index + marker.length).replace(/^\/+/, '')
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return ''
+  return extractModuleRelativePathWithBase(absolute, resolveModuleCdnBase())
 }
 
 export const buildGithubRawUrl = (relativePath) => {
@@ -618,7 +595,8 @@ export const rotateRemoteCandidates = (items, purpose = 'remote', scope = '') =>
   return [...list.slice(startIndex), ...list.slice(0, startIndex)]
 }
 
-export const shouldRotateRemoteCandidates = (purpose = 'remote') => safeText(purpose).toLowerCase() === 'open'
+export const shouldRotateRemoteCandidates = (purpose = 'remote') =>
+  safeText(purpose).toLowerCase() === 'open' && !isLoopbackModuleCdnOverrideActive()
 
 export const finalizeRemoteCandidates = (items, purpose = 'remote', scope = '') => {
   let list = toUniqueTextList(items)
@@ -644,11 +622,13 @@ export const buildRemoteUrlCandidates = (inputUrl, preferredChannel = '', purpos
   const currentBaseUrl = buildCurrentBaseUrl(normalizedRelativePath)
   const githubPagesUrl = buildGithubPagesModuleUrl(normalizedRelativePath)
   const rawUrl = buildGithubRawUrl(normalizedRelativePath)
-  // raw.githubusercontent 可走代理；GitHub Pages 备用站可直接嵌入（无 X-Frame 代理问题）
   const githubCandidates = buildMirrorCandidateUrls(rawUrl)
-  const primaryCandidates = isModuleCdnOverrideActive()
-    ? [currentBaseUrl]
-    : [currentBaseUrl, githubPagesUrl, absolute]
+  const primaryCandidates = selectPrimaryModuleCandidates({
+    currentBaseUrl,
+    normalizedRelativePath,
+    githubPagesUrl,
+    absoluteUrl: absolute
+  })
   return finalizeRemoteCandidates(
     toUniqueTextList([...primaryCandidates, githubPagesUrl, ...githubCandidates]),
     purpose,
@@ -996,12 +976,13 @@ export const resolveModuleChannel = async () => {
   return detectChannelFromVersion(version)
 }
 
-export const normalizeCatalogModule = (item, channel) => {
+export const normalizeCatalogModule = (item, channel, cdnBaseOverride = '') => {
   const raw = item && typeof item === 'object' ? item : {}
   const id = safeText(raw.id || raw.module_id)
+  const base = normalizeModuleCdnBase(cdnBaseOverride) || resolveModuleCdnBase()
   const manifestUrl = toAbsoluteUrl(
-    raw.manifest_url || `${resolveModuleCdnBase()}/${channel}/${id}/manifest.json`,
-    `${resolveModuleCdnBase()}/${channel}/`
+    raw.manifest_url || `${base}/${channel}/${id}/manifest.json`,
+    `${base}/${channel}/`
   )
   return {
     id,
@@ -1024,15 +1005,26 @@ export const fetchModuleCatalog = async (inputChannel = '') => {
     const resolved = normalizeChannel(channel)
     if (!resolved || tried.includes(resolved)) continue
     tried.push(resolved)
-      const url = `${resolveModuleCdnBase()}/${resolved}/catalog.json`
-      try {
-        const { payload, url: resolvedUrl } = await fetchJsonWithRetry(
-          buildRemoteUrlCandidates(url, resolved, 'catalog'),
-          [2500, 4200]
-        )
+    const activeBase = resolveModuleCdnBase()
+    const url = `${activeBase}/${resolved}/catalog.json`
+    try {
+      const { payload, url: resolvedUrl } = await fetchJsonWithRetry(
+        buildRemoteUrlCandidates(url, resolved, 'catalog'),
+        [2500, 4200]
+      )
+      const fallbackBase =
+        isLoopbackModuleCdnBase(activeBase) && !isLoopbackModuleCdnBase(resolvedUrl)
+          ? deriveCatalogCdnBase(resolvedUrl, resolved)
+          : ''
+      if (fallbackBase) {
+        pushDebugLog('MoreModules', '本地调试模块源不可达，已自动回落官方线上源', 'warn', {
+          overrideBase: activeBase,
+          fallbackUrl: resolvedUrl
+        })
+      }
       const rawModules = Array.isArray(payload?.modules) ? payload.modules : []
       const modules = rawModules
-        .map((item) => normalizeCatalogModule(item, resolved))
+        .map((item) => normalizeCatalogModule(item, resolved, fallbackBase))
         .filter((item) => item.id && item.manifest_url)
         .sort((a, b) => a.order - b.order)
 
@@ -1070,11 +1062,7 @@ export const fetchModuleManifest = async (manifestUrl, options = {}) => {
   const allowCache = options?.allowCache !== false
   const candidates = buildRemoteUrlCandidates(url, '', 'manifest')
   try {
-    const { payload, url: resolvedUrl } = await fetchJsonWithRetry(
-      candidates,
-      [2800, 4500]
-    )
-
+    const { payload, url: resolvedUrl } = await fetchJsonWithRetry(candidates, [2800, 4500])
     const moduleId = safeText(payload?.module_id || payload?.id)
     const version = safeText(payload?.version)
     const packageUrl = toAbsoluteUrl(payload?.package_url, resolvedUrl)
@@ -1086,7 +1074,17 @@ export const fetchModuleManifest = async (manifestUrl, options = {}) => {
       safeText(payload?.channel) ||
       detectModuleChannelHintFromPath(extractModuleRelativePath(resolvedUrl)) ||
       detectModuleChannelHintFromPath(extractModuleRelativePath(packageUrl))
-    const packageUrls = buildRemoteUrlCandidates(packageUrl, preferredChannel, 'package')
+    const { urls: packageUrls, fellBackFromLoopback } = normalizeFallbackPackageUrls(
+      packageUrl,
+      buildRemoteUrlCandidates(packageUrl, preferredChannel, 'package'),
+      resolvedUrl
+    )
+    if (fellBackFromLoopback) {
+      pushDebugLog('MoreModules', '本地调试模块清单不可达，已自动回落官方线上源', 'warn', {
+        overrideBase: resolveModuleCdnBase(),
+        fallbackUrl: resolvedUrl
+      })
+    }
 
     const manifest = {
       url: resolvedUrl,
