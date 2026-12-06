@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { TEmptyState, TPageHeader } from './templates'
-import { MODULE_REMOTE_OPEN_HOSTS, canUseLocalModuleBridgePreview, isLocalModuleBridgePreviewUrl, isLocalModuleContentOrigin, resolveModuleHostPreviewSource } from '../utils/more_modules.js'
+import { MODULE_REMOTE_OPEN_HOSTS, canUseLocalModuleBridgePreview, isLocalModuleBridgePreviewUrl, isLocalModuleContentOrigin, probeOpenUrl, resolveModuleHostPreviewSource } from '../utils/more_modules.js'
 import { decideFrameSandbox } from '../utils/more_modules/frame_sandbox'
 import {
   computeGrantedCapabilities,
@@ -155,11 +155,14 @@ const remoteFirstUrl = computed(() => {
 })
 /** 是否仍以远端 HTTPS 地址为准（失败后可由 tryClassicFallback 关闭） */
 const remoteFirstActive = ref(true)
+/** #1436：主远端源返回 404/不可达时切换到的备用远端镜像地址 */
+const remoteFallbackOverrideUrl = ref('')
 const activePreviewUrl = computed(() => {
   if (usedCapacitorLocalFallback.value) {
     const localUrl = safeText(resolvedPreviewSource.value?.localPreviewUrl || props.session?.local_preview_url)
     if (localUrl && !isLocalModuleBridgePreviewUrl(localUrl)) return localUrl
   }
+  if (remoteFallbackOverrideUrl.value) return remoteFallbackOverrideUrl.value
   if (remoteFirstActive.value && remoteFirstUrl.value) return remoteFirstUrl.value
   return previewUrl.value
 })
@@ -386,10 +389,59 @@ const scheduleFrameSizeHint = () => {
   }, 1200)
 }
 
+let remoteProbeSeq = 0
+
+/**
+ * #1436：游乐场远端 HTTPS-first 404 自动降级探测。
+ * 浏览器 iframe 收到 HTTP 404 时触发的是 onload 而非 onerror，导致原降级链不会执行。
+ * 并发探测主源可达性；若明确不可达/404，先按候选顺序尝试备用远端镜像，再降级本地兼容包，避免裸展示 404 页面。
+ */
+const verifyRemoteFirstAvailability = async (targetUrl) => {
+  const url = safeText(targetUrl)
+  if (!url || !remoteFirstActive.value || remoteFallbackOverrideUrl.value || url !== remoteFirstUrl.value) return
+  const seq = ++remoteProbeSeq
+  try {
+    const reachable = await probeOpenUrl(url)
+    if (seq !== remoteProbeSeq) return
+    if (reachable) return
+    if (!remoteFirstActive.value || activePreviewUrl.value !== url) return
+    pushDebugLog('ModuleHost', '游乐场远端主源不可达或返回 404，触发自动降级', 'warn', {
+      src: url.slice(0, 120)
+    })
+    // 优先探测除主源外的其他受信任远端 HTTPS 备用源（适配 Android 等无本地桥场景）
+    const candidateUrls = Array.isArray(resolvedPreviewSource.value?.candidateUrls)
+      ? resolvedPreviewSource.value.candidateUrls
+      : []
+    for (const candidate of candidateUrls) {
+      const nextUrl = safeText(candidate)
+      if (!nextUrl || nextUrl === url || !/^https:\/\//i.test(nextUrl)) continue
+      const candidateOk = await probeOpenUrl(nextUrl)
+      if (seq !== remoteProbeSeq) return
+      if (candidateOk) {
+        remoteFallbackOverrideUrl.value = nextUrl
+        frameKey.value += 1
+        resetFrameState()
+        loadHint.value = '主线路不可达，已自动切换到备用线路...'
+        return
+      }
+    }
+    if (tryClassicFallback()) {
+      loadHint.value = '主线路不可达，已自动切换到备用线路...'
+      return
+    }
+    loading.value = false
+    loadError.value = '小游戏资源暂时不可用（404），请返回重试或切换线路。'
+    loadHint.value = ''
+  } catch {
+    // 探测异常时不误杀正常加载，由 iframe 自身继续处理
+  }
+}
+
 const resetFrameState = () => {
   clearLoadingGuardTimer()
   clearFrameSizeHintTimer()
   clearCapacitorFallbackTimer()
+  remoteProbeSeq += 1
   frameContentHeight.value = 0
   loading.value = ready.value
   loadError.value = ''
@@ -401,6 +453,9 @@ const resetFrameState = () => {
     ua: String(globalThis?.navigator?.userAgent || '').slice(0, 80)
   })
   if (!ready.value) return
+  if (remoteFirstActive.value && remoteFirstUrl.value && activePreviewUrl.value === remoteFirstUrl.value) {
+    void verifyRemoteFirstAvailability(remoteFirstUrl.value)
+  }
   // WebView 某些场景下 iframe load 事件可能延迟，超时后先给出明确状态。
   loadingGuardTimer = window.setTimeout(() => {
     if (!loading.value) return
@@ -887,6 +942,7 @@ watch(
     // #1168 T07：地址变化 = 换实例（旧上下文不得继续持有受控请求能力）
     if (previous && next !== previous) unregisterModuleInstance()
     remoteFirstActive.value = true
+    remoteFallbackOverrideUrl.value = ''
     frameKey.value += 1
     resetFrameState()
   },

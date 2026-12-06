@@ -121,10 +121,19 @@ const {
   tasksError,
   tasksLoaded,
   loadTasks,
+  disposeTasks,
   openWorkList,
   openExamList,
   resolveTaskUrl
 } = tasks
+
+let autoTasksTimer = null
+const clearAutoTasksTimer = () => {
+  if (autoTasksTimer !== null) {
+    window.clearTimeout(autoTasksTimer)
+    autoTasksTimer = null
+  }
+}
 
 /** 内嵌官方页（Teleport 到 body 的原生浮层宿主） */
 const embedRef = ref(null)
@@ -225,14 +234,19 @@ onMounted(() => {
   // 事件名与原生层契约保持一致：iosMemoryWarning
   window.addEventListener('iosMemoryWarning', onIosMemoryWarning)
   void loadList()
-  // 入口卡上的待做/待考数量：课程列表出来后再后台聚合，不阻塞首屏
-  window.setTimeout(() => {
+  // 入口卡上的待做/待考数量：课程列表出来后再后台聚合，不阻塞首屏（#1434：保存句柄并在卸载时清理）
+  clearAutoTasksTimer()
+  autoTasksTimer = window.setTimeout(() => {
+    autoTasksTimer = null
+    if (core.mutable.disposed) return
     if (!tasksLoaded.value && !tasksLoading.value) void loadTasks()
   }, 1200)
 })
 
 onUnmounted(() => {
   // 仅在组件卸载时置位；导航栈内 pop/jumpTo 切换不触发
+  clearAutoTasksTimer()
+  disposeTasks()
   core.dispose()
   window.removeEventListener('iosMemoryWarning', onIosMemoryWarning)
 })

@@ -3,6 +3,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { resolveNpmCliPath } from '../apps/client/scripts/npm_cli_path.mjs'
+import { loadModuleSignerFromEnv, signPublishedManifest } from './module_manifest_signer.mjs'
 
 const BASE_URL = String(process.env.MODULE_BASE_URL || 'https://hbut.6661111.xyz/modules').trim().replace(/\/+$/, '')
 const SOURCE_ROOT = path.resolve(process.env.MODULE_SOURCE_ROOT || 'website/modules-src')
@@ -240,6 +241,17 @@ const zipDirectory = (sourceDir, zipPath) => {
 const sha256File = (filePath) =>
   crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex')
 
+const MODULE_SIGNER = loadModuleSignerFromEnv(process.env)
+if (MODULE_SIGNER) {
+  console.log(
+    `[modules][signing] 已启用生产清单签名: key_id=${MODULE_SIGNER.keyId} pub=${MODULE_SIGNER.publicKeyB64Url}`
+  )
+} else {
+  console.warn(
+    '[modules][signing] 未提供 MODULE_SIGNING_PRIVATE_KEY（且未启用 MODULE_SIGNING_REQUIRED=1），本次产出未签名清单（仅限本地开发）'
+  )
+}
+
 const publishBuiltModule = ({
   outputRoot,
   publishChannel,
@@ -271,7 +283,8 @@ const publishBuiltModule = ({
   const packageUrl = `${BASE_URL}/${publishChannel}/${moduleId}/${version}/bundle.zip`
   const openUrl = `${BASE_URL}/${publishChannel}/${moduleId}/${version}/site/${entryPath}`
 
-  const manifest = {
+  const existingManifest = readJsonIfExists(path.join(moduleRootDir, 'manifest.json'))
+  let manifest = {
     schema_version: 1,
     module_id: moduleId,
     module_name: moduleName,
@@ -299,6 +312,16 @@ const publishBuiltModule = ({
     manifest.sdk_version = sdkMeta.version
     manifest.sdk_sha256 = sdkMeta.sha256
     manifest.sdk_protocol_version = sdkMeta.protocolVersion
+  }
+
+  if (MODULE_SIGNER) {
+    const signed = signPublishedManifest({
+      manifest,
+      signer: MODULE_SIGNER,
+      prevReleaseSeq: Number(existingManifest?.release_seq || 0),
+      permissions: Array.isArray(moduleMeta.permissions) ? moduleMeta.permissions : []
+    })
+    manifest = signed.manifest
   }
 
   fs.writeFileSync(path.join(versionDir, 'manifest.json'), JSON.stringify(manifest, null, 2))

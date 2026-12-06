@@ -144,12 +144,20 @@ pub struct TrustedKey {
     pub debug_only: bool,
 }
 
-pub const TRUSTED_KEYS: &[TrustedKey] = &[TrustedKey {
-    key_id: "dev-test-1",
-    // 由固定 seed 推导，见 module_manifest.rs 的单测与 scripts/sign_module_manifest.mjs 的说明。
-    public_key_b64: "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
-    debug_only: true,
-}];
+pub const TRUSTED_KEYS: &[TrustedKey] = &[
+    TrustedKey {
+        key_id: "prod-2026-01",
+        // 生产发布公钥（私钥托管于 GitHub Actions Secret `MODULE_SIGNING_PRIVATE_KEY` 与离线密钥目录）
+        public_key_b64: "yA08SFRXbNF034gUeigaT5y7MKUfJ3Kvi1wLEuulhEw",
+        debug_only: false,
+    },
+    TrustedKey {
+        key_id: "dev-test-1",
+        // 由固定 seed 推导，见 module_manifest.rs 的单测与 scripts/sign_module_manifest.mjs 的说明。
+        public_key_b64: "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        debug_only: true,
+    },
+];
 
 fn trusted_key(key_id: &str) -> Option<&'static TrustedKey> {
     TRUSTED_KEYS
@@ -505,6 +513,29 @@ mod tests {
             ensure_release_seq(&dir, "main", "demo", 0, false),
             Err(ManifestError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn prod_trust_root_is_registered_for_release_and_decodes_to_valid_ed25519_key() {
+        let prod = TRUSTED_KEYS
+            .iter()
+            .find(|item| item.key_id == "prod-2026-01")
+            .expect("生产信任根 prod-2026-01 必须存在");
+        assert!(!prod.debug_only, "生产信任根必须在 Release 构建启用");
+        let raw = general_purpose::URL_SAFE_NO_PAD
+            .decode(prod.public_key_b64.trim())
+            .expect("生产公钥必须是合法 base64url");
+        let bytes: [u8; 32] = raw.try_into().expect("Ed25519 公钥必须为 32 字节");
+        assert!(
+            VerifyingKey::from_bytes(&bytes).is_ok(),
+            "生产公钥必须是有效 Ed25519 曲线点"
+        );
+
+        let dev = TRUSTED_KEYS
+            .iter()
+            .find(|item| item.key_id == "dev-test-1")
+            .expect("dev-test-1 测试公钥应保留");
+        assert!(dev.debug_only, "测试公钥必须严格限定为 debug_only=true");
     }
 }
 #[cfg(test)]

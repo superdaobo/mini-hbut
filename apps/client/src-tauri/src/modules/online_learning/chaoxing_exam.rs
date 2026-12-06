@@ -16,24 +16,20 @@
 //!
 //! 只展示安排与倒计时，**绝不提供进入考试 / 答题 / 交卷 / 查看答卷的入口**。
 
+use reqwest::Client;
 use serde_json::{json, Value};
 
-use super::chaoxing_work::{collect_pending_tasks, parse_courses, summarize};
+use super::chaoxing_work::{collect_pending_tasks, summarize, CourseRef};
 use super::shared::{now_sync_time, DynError};
-use crate::http_client::HbutClient;
 
-/// 考试清单：`eventType=exam`，附带「最近开考」与统计。
-pub(crate) async fn chaoxing_fetch_exams_all_courses(
-    client: &mut HbutClient,
+/// 无锁阶段：基于已准备的课程列表与 `reqwest::Client` 聚合考试清单。
+pub(crate) async fn fetch_exams_from_courses(
+    http: &Client,
+    courses: &[CourseRef],
     semester: Option<&str>,
     force: bool,
 ) -> Result<Value, DynError> {
-    // ⚠️ 课程列表**不要跟着 force 刷新**：那是远程拉取（实测约 20s），
-    // 而这里的 force 只表示「重新聚合待办」。课程列表由课程中心页的「刷新」负责。
-    let payload = super::chaoxing_courses::chaoxing_fetch_courses(client, None, false).await?;
-    let all_courses = parse_courses(&payload, None);
-    let courses = super::chaoxing_work::default_courses(&all_courses, semester);
-    let (bundle, cache_meta) = collect_pending_tasks(client, &courses, force).await?;
+    let (bundle, cache_meta) = collect_pending_tasks(http, courses, force).await?;
     let exams: Vec<_> = bundle
         .items
         .iter()

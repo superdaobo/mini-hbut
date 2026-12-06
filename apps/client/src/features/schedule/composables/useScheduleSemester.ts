@@ -97,10 +97,14 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
     const parsedWeeks = Number(safeMeta.total_weeks || 0)
     totalWeeks.value = Number.isFinite(parsedWeeks) && parsedWeeks > 0 ? parsedWeeks : 25
 
+    // #1435：当开学日期有效且今天正处于本学期区间内时，按今日日期实时推算当前周，
+    // 避免跨周后沿用本地旧缓存中静态写死的第 1 周。
+    const computedWeekOfToday = resolveWeekOfToday(startDateStr.value, totalWeeks.value)
     const parsedCurrentWeek = Number(safeMeta.current_week || 0)
-    const safeWeek = Number.isFinite(parsedCurrentWeek) && parsedCurrentWeek > 0
+    const fallbackWeek = Number.isFinite(parsedCurrentWeek) && parsedCurrentWeek > 0
       ? Math.min(parsedCurrentWeek, totalWeeks.value)
       : 1
+    const safeWeek = computedWeekOfToday > 0 ? computedWeekOfToday : fallbackWeek
     currentWeek.value = safeWeek
     selectedWeek.value = safeWeek
 

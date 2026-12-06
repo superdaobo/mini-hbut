@@ -46,6 +46,7 @@ export function pickFirstReachableUrl(
   candidates: string[],
   probe?: (url: string, timeoutMs?: number) => boolean | Promise<boolean>
 ): Promise<string>
+export function probeOpenUrl(url: string, timeoutMs?: number): Promise<boolean>
 export function resolveModuleChannel(): Promise<string>
 export function fetchModuleCatalog(inputChannel?: string): Promise<unknown>
 export function fetchModuleManifest(

@@ -6,6 +6,7 @@ import Toast from './components/Toast.vue'
 import SplashScreen from './components/SplashScreen.vue'
 import DemoModeBanner from './components/DemoModeBanner.vue'
 import WorkspaceLayoutEditor from './components/WorkspaceLayoutEditor.vue'
+import ViewErrorBoundary from './components/ViewErrorBoundary.vue'
 import AppShell from './shell/AppShell.vue'
 import AppViewHost from './app/AppViewHost.vue'
 import IdentityApprovalOverlay from './features/identity/components/IdentityApprovalOverlay.vue'
@@ -38,6 +39,7 @@ const {
   showSplash,
   splashStatus,
   splashStatusText,
+  viewRenderNonce,
   showLoginPrompt,
   showExitDialog,
   exitingApp,
@@ -60,6 +62,7 @@ const {
 } = state
 
 const {
+  handleBackToDashboard,
   handleTabChange,
   handleSplashDismissed,
   handleForceUpdate,
@@ -116,12 +119,19 @@ const {
       }"
     >
     <DemoModeBanner v-if="isLoggedIn && isTestAccountSession()" />
-    <AppViewHost
-      :state="state"
-      :handlers="handlers"
-      :runtime="runtime"
-      :on-dashboard-announcement-open="handleDashboardAnnouncementOpen"
-    />
+    <ViewErrorBoundary
+      :view-key="`${currentView}:${viewRenderNonce}`"
+      :view-name="currentView"
+      @retry="viewRenderNonce += 1"
+      @back-home="handleBackToDashboard"
+    >
+      <AppViewHost
+        :state="state"
+        :handlers="handlers"
+        :runtime="runtime"
+        :on-dashboard-announcement-open="handleDashboardAnnouncementOpen"
+      />
+    </ViewErrorBoundary>
     </main>
   </div>
 

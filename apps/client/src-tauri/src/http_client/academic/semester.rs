@@ -151,8 +151,18 @@ impl HbutClient {
             .map(|v| v as i32)
     }
 
-    /// #741：跨月周拆行合并——同 zc 的多行按「字段非空补全」聚合成完整周，
+    /// 判断校历单元格值是否为有效非空值（非 null 且非空白字符串）。
+    fn is_calendar_field_present(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Null => false,
+            serde_json::Value::String(s) => !s.trim().is_empty(),
+            _ => true,
+        }
+    }
+
+    /// #741 / #1435：跨月周拆行合并——同 zc 的多行按「字段非空补全」聚合成完整周，
     /// 保证 monday/sunday 在同一行可被 `parse_calendar_date` 完整解析。
+    /// 教务真实接口每行均带齐 monday..sunday 键（空日为 `""` 或 `null`），因此不能只判 `!contains_key`。
     pub(super) fn merge_calendar_week_rows(rows: &[serde_json::Value]) -> Vec<serde_json::Value> {
         let mut groups: BTreeMap<i32, serde_json::Map<String, serde_json::Value>> = BTreeMap::new();
         for item in rows {
@@ -164,7 +174,10 @@ impl HbutClient {
             };
             let entry = groups.entry(week_no).or_default();
             for (key, value) in obj {
-                if !entry.contains_key(key) {
+                let existing_present = entry.get(key).is_some_and(Self::is_calendar_field_present);
+                if !existing_present
+                    && (Self::is_calendar_field_present(value) || !entry.contains_key(key))
+                {
                     entry.insert(key.clone(), value.clone());
                 }
             }
@@ -986,6 +999,56 @@ mod calendar_week_tests {
             HbutClient::parse_calendar_date(week1, "sunday"),
             Some(chrono::NaiveDate::from_ymd_opt(2026, 9, 6).unwrap())
         );
+    }
+
+    #[test]
+    fn cross_month_split_rows_with_empty_placeholders_keep_week_one() {
+        // #1435：真实教务接口每行都带齐 monday..sunday 键，空日值为 "" 或 null
+        let calendar_data = json!([
+            {
+                "zc": "1",
+                "ny": "2026-08",
+                "monday": "31",
+                "tuesday": "",
+                "wednesday": null,
+                "thursday": "",
+                "friday": "",
+                "saturday": "",
+                "sunday": ""
+            },
+            {
+                "zc": "1",
+                "ny": "2026-09",
+                "monday": "",
+                "tuesday": "1",
+                "wednesday": "2",
+                "thursday": "3",
+                "friday": "4",
+                "saturday": "5",
+                "sunday": "6"
+            },
+            {
+                "zc": "2",
+                "ny": "2026-09",
+                "monday": "7",
+                "tuesday": "8",
+                "wednesday": "9",
+                "thursday": "10",
+                "friday": "11",
+                "saturday": "12",
+                "sunday": "13"
+            }
+        ]);
+        let client = HbutClient::new();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 9, 8).unwrap();
+        let summary = client
+            .build_calendar_summary("2026-2027-1", &calendar_data, today)
+            .expect("应成功构建学期摘要");
+        assert_eq!(
+            summary.start_date,
+            chrono::NaiveDate::from_ymd_opt(2026, 8, 31).unwrap()
+        );
+        assert_eq!(summary.current_week, 2);
     }
 
     #[test]
