@@ -32,6 +32,7 @@ export function buildWeeklyCourseSearchEntries(options?: {
 export function buildHomeSearchSections(options?: {
   query?: string
   modules?: unknown[]
+  recommendedApps?: unknown[]
   courses?: unknown[]
   notices?: unknown[]
 }): HomeSearchSection[]

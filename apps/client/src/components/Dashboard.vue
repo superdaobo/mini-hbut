@@ -7,39 +7,28 @@ import { showToast } from '../utils/toast'
 import { openExternal } from '../utils/external_link'
 import { stripMarkdown } from '../utils/markdown_text.js'
 import { useHomeNoticeCenter } from '../features/home/useHomeNoticeCenter'
+import { useDashboardWeather } from '../features/home/useDashboardWeather'
+import { useDashboardLayoutDrag } from '../features/home/useDashboardLayoutDrag'
+import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntries'
+import { useDashboardSearch } from '../features/home/useDashboardSearch'
 import ThemeModuleIcon from './icons/ThemeModuleIcon.vue'
 import LayoutCollisionFxLayer from './LayoutCollisionFxLayer.vue'
 import SortableSurface from './SortableSurface.vue'
 import { readScheduleLockDetail } from '../utils/schedule_prefetch.js'
-import { buildDefaultWorkspaceLayout } from '../config/ui_settings'
-import { cloneWorkspaceLayout, flushUiSettings, useUiSettings } from '../utils/ui_settings'
-import { captureLayoutSlotAnchors, moveLayoutItemToIndex, resolveLayoutSlotTarget } from '../utils/layout_drag.js'
-import {
-  advanceLayoutCollisionFx,
-  createLayoutCollisionBurst,
-  resolveCollisionPalette,
-  resolveRelativeCollisionPoint
-} from '../utils/layout_collision_fx.js'
-import { buildHomeSearchSections, buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
-import { getForecastTemperatureBounds, getTemperatureColor, getTemperatureRangeStyle, getWeatherIconTone } from '../utils/weather_visuals'
+import { useUiSettings } from '../utils/ui_settings'
+import { buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
+import { getTemperatureColor, getTemperatureRangeStyle } from '../utils/weather_visuals'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { filterAllowedModules, isModuleAllowed, isViewAllowed } from '../config/app_store_policy'
 import { homeModuleAccessSession, homeModuleDisplaySession } from '../utils/home_module_sessions'
 import { filterModulesForRole, isTeacherRole, isViewAllowedForRole } from '../config/role_capabilities'
 // 首页模块/分类/快捷入口元数据（#1021 从本文件抽出，抽取为零行为变化）
-import { BASE_MODULES, QUICK_ENTRY_META, buildModuleCategories } from '../config/dashboard_modules'
+import { BASE_MODULES, buildModuleCategories } from '../config/dashboard_modules'
 import { useTeacherHome } from '../features/teacher/composables/useTeacherHome'
 import TeacherTodayCard from '../features/teacher/components/TeacherTodayCard.vue'
 import HomeRecommendedApps from '../features/appCenter/components/HomeRecommendedApps.vue'
 import AppDetailModal from '../features/appCenter/components/AppDetailModal.vue'
 import { useAppCenterCatalog } from '../features/appCenter/useAppCenterCatalog'
-import {
-  buildHomeSearchSuggestionItems,
-  buildHourlyForecastEntries,
-  resolveHomeSearchIconClass,
-  resolveHomeSearchItemIcon,
-  resolveWeatherModalTheme
-} from '../features/home/dashboardSearchHelpers.js'
 import { decideHomeNavigate } from '../utils/moduleAccess'
 import { useAuthStore } from '../stores'
 import { useViewportBreakpoint } from '../composables/useViewportBreakpoint'
@@ -220,8 +209,6 @@ const JWXT_MODULE_ALLOWLIST = new Set([
 ])
 const loginMethod = ref('')
 const isChaoxingMethod = (value) => String(value || '').trim().startsWith('chaoxing')
-const HOME_LAYOUT_LONG_PRESS_MS = 380
-const HOME_LAYOUT_LONG_PRESS_DISTANCE = 14
 
 const refreshLoginMethod = () => {
   loginMethod.value = String(localStorage.getItem(LOGIN_METHOD_KEY) || '').trim()
@@ -666,28 +653,41 @@ const modules = computed(() => {
   return filterModulesForRole(allowed, currentRole.value)
 })
 
-const homeWorkspaceRef = ref(null)
-const isHomeLayoutEditing = ref(false)
 const showAllModules = ref(false)
-const draftHomeWidgetsOrder = ref([...cloneWorkspaceLayout(uiSettings.workspaceLayout).home.widgetsOrder])
-const draftHomeModuleOrder = ref([...cloneWorkspaceLayout(uiSettings.workspaceLayout).home.moduleOrder])
-const activeHomeDragSection = ref('')
-const hoverLayoutKey = ref('')
-
-const orderedModules = computed(() => {
-  const currentOrder = isHomeLayoutEditing.value ? draftHomeModuleOrder.value : uiSettings.workspaceLayout.home.moduleOrder
-  const moduleMap = new Map(modules.value.map((item) => [item.id, item]))
-  return currentOrder.map((key) => moduleMap.get(key)).filter(Boolean)
-})
-
-const displayModules = computed(() => {
-  const first7 = orderedModules.value.slice(0, 7)
-  return [...first7, { id: '__more__', name: t('home.module.more'), iconKey: 'more', color: '#6b7280', available: true, requiresLogin: false }]
-})
-
-const homeWidgetOrder = computed(() => isHomeLayoutEditing.value ? draftHomeWidgetsOrder.value : uiSettings.workspaceLayout.home.widgetsOrder)
 const isChaoxingLogin = computed(() => isChaoxingMethod(loginMethod.value))
-const homeCollisionFx = ref([])
+
+// #1445：首页自定义拖拽布局、长按编辑与碰撞粒子动效收敛至 useDashboardLayoutDrag
+const {
+  homeWorkspaceRef,
+  isHomeLayoutEditing,
+  draftHomeWidgetsOrder,
+  draftHomeModuleOrder,
+  activeHomeDragSection,
+  hoverLayoutKey,
+  homeCollisionFx,
+  orderedModules,
+  displayModules,
+  homeWidgetOrder,
+  syncHomeLayoutDraft,
+  getModuleCardStyle,
+  stopHomeCollisionFxLoop,
+  stopHomeLayoutDrag,
+  enterHomeLayoutEdit,
+  cancelHomeLayoutEdit,
+  resetHomeLayoutEdit,
+  saveHomeLayoutEdit,
+  handleHomeDragStart,
+  handleHomeDragMove,
+  clearHomeLayoutLongPress,
+  handleHomeLayoutPressStart,
+  handleHomeLayoutPressMove,
+  handleHomeLayoutPressEnd,
+  isModuleClickSuppressed
+} = useDashboardLayoutDrag({
+  uiSettings,
+  modules,
+  t
+})
 
 // 合规 guest/demo 下学习通、一码通等整组会被滤空：不渲染空分组标题，避免误导审核员
 // （title 仅存 key，渲染时经 categoryLabel 取词；activeFeatureTab 持久化同样存 key）
@@ -708,14 +708,6 @@ const moduleCategories = computed(() => {
 })
 
 const handleCategoryModuleClick = (moduleId) => { showAllModules.value = false; navigateTo(moduleId) }
-
-let homeLayoutLongPressTimer = null
-let homeLayoutPointerStart = { x: 0, y: 0 }
-let suppressModuleClickUntil = 0
-let homeDragAnchors = []
-let homeDragTargetIndex = -1
-let homeCollisionFxRaf = 0
-let homeCollisionFxLastTs = 0
 
 const navigateTo = (moduleId) => {
   // 点击/真实路由仍受在线会话及 App Store 合规策略限制，绝不信任仅缓存的身份。
@@ -743,105 +735,6 @@ const navigateTo = (moduleId) => {
   emit('navigate', moduleId)
 }
 
-const syncHomeLayoutDraft = () => {
-  const snapshot = cloneWorkspaceLayout(uiSettings.workspaceLayout)
-  draftHomeWidgetsOrder.value = [...snapshot.home.widgetsOrder]
-  draftHomeModuleOrder.value = [...snapshot.home.moduleOrder]
-}
-
-const getModuleCardStyle = (module) => ({ '--accent-color': module.color })
-
-const getHomeCollisionPalette = (section, activeKey, targetKey = '') => {
-  if (section === 'modules') {
-    const moduleMap = new Map(modules.value.map((item) => [item.id, item]))
-    return resolveCollisionPalette(moduleMap.get(activeKey)?.color, moduleMap.get(targetKey)?.color, '#8fd6ff')
-  }
-  const widgetPalette = { module_grid: ['#5b8cff', '#7c3aed', '#c4b5fd'], today_panel: ['#22c55e', '#38bdf8', '#bef264'] }
-  return resolveCollisionPalette(widgetPalette[activeKey], widgetPalette[targetKey], '#8fd6ff')
-}
-
-const stopHomeCollisionFxLoop = () => { if (homeCollisionFxRaf) { cancelAnimationFrame(homeCollisionFxRaf); homeCollisionFxRaf = 0 }; homeCollisionFxLastTs = 0 }
-const tickHomeCollisionFx = (timestamp) => {
-  const previousTs = homeCollisionFxLastTs || timestamp
-  homeCollisionFxLastTs = timestamp
-  homeCollisionFx.value = advanceLayoutCollisionFx(homeCollisionFx.value, timestamp - previousTs)
-  if (homeCollisionFx.value.length === 0) { stopHomeCollisionFxLoop(); return }
-  homeCollisionFxRaf = requestAnimationFrame(tickHomeCollisionFx)
-}
-const ensureHomeCollisionFxLoop = () => { if (homeCollisionFxRaf) return; homeCollisionFxLastTs = performance.now(); homeCollisionFxRaf = requestAnimationFrame(tickHomeCollisionFx) }
-
-const spawnHomeCollisionFx = (section, activeKey, target) => {
-  const root = homeWorkspaceRef.value
-  const rootRect = root?.getBoundingClientRect?.()
-  if (!rootRect || !target?.rect) return
-  const sourceRect = homeDragAnchors.find((item) => item.id === activeKey)?.rect || null
-  const origin = resolveRelativeCollisionPoint({ rootRect, sourceRect, targetRect: target.rect })
-  const burst = createLayoutCollisionBurst({ x: origin.x, y: origin.y, colors: getHomeCollisionPalette(section, activeKey, target.id) })
-  homeCollisionFx.value = [...homeCollisionFx.value.slice(-48), ...burst]
-  ensureHomeCollisionFxLoop()
-}
-
-const stopHomeLayoutDrag = () => { activeHomeDragSection.value = ''; hoverLayoutKey.value = ''; homeDragAnchors = []; homeDragTargetIndex = -1 }
-const enterHomeLayoutEdit = () => { if (!isHomeLayoutEditing.value) { syncHomeLayoutDraft(); isHomeLayoutEditing.value = true; suppressModuleClickUntil = Date.now() + 180 } }
-const cancelHomeLayoutEdit = () => { stopHomeLayoutDrag(); syncHomeLayoutDraft(); isHomeLayoutEditing.value = false }
-const resetHomeLayoutEdit = () => { const defaults = buildDefaultWorkspaceLayout(); draftHomeWidgetsOrder.value = [...defaults.home.widgetsOrder]; draftHomeModuleOrder.value = [...defaults.home.moduleOrder]; showToast(t('home.layout.reset'), 'success') }
-const saveHomeLayoutEdit = () => {
-  const nextLayout = cloneWorkspaceLayout(uiSettings.workspaceLayout)
-  nextLayout.home.widgetsOrder = [...draftHomeWidgetsOrder.value]
-  nextLayout.home.moduleOrder = [...draftHomeModuleOrder.value]
-  uiSettings.workspaceLayout = nextLayout
-  flushUiSettings()
-  stopHomeLayoutDrag()
-  isHomeLayoutEditing.value = false
-  showToast(t('home.layout.saved'), 'success')
-}
-
-const handleHomeDragStart = ({ section, id }) => {
-  activeHomeDragSection.value = String(section || '')
-  hoverLayoutKey.value = String(id || '')
-  homeDragAnchors = captureLayoutSlotAnchors(homeWorkspaceRef.value, String(section || ''))
-  homeDragTargetIndex = homeDragAnchors.find((item) => item.id === String(id || ''))?.index ?? -1
-}
-
-const reorderDraftHomeLayout = (section, activeKey, targetIndex) => {
-  if (!activeKey || !Number.isFinite(Number(targetIndex))) return
-  if (section === 'widgets') { draftHomeWidgetsOrder.value = moveLayoutItemToIndex(draftHomeWidgetsOrder.value, activeKey, targetIndex); return }
-  draftHomeModuleOrder.value = moveLayoutItemToIndex(draftHomeModuleOrder.value, activeKey, targetIndex)
-}
-
-const handleHomeDragMove = ({ id, section, point }) => {
-  if (!isHomeLayoutEditing.value) return
-  const activeId = String(id || '').trim()
-  const activeSection = String(section || '').trim()
-  if (!activeId || !point || activeSection !== activeHomeDragSection.value) return
-  const target = resolveLayoutSlotTarget(homeDragAnchors, point)
-  if (!target || homeDragTargetIndex === target.index) return
-  spawnHomeCollisionFx(activeSection, activeId, target)
-  homeDragTargetIndex = target.index
-  hoverLayoutKey.value = target.id
-  reorderDraftHomeLayout(activeSection, activeId, target.index)
-}
-
-const clearHomeLayoutLongPress = () => { if (homeLayoutLongPressTimer) { window.clearTimeout(homeLayoutLongPressTimer); homeLayoutLongPressTimer = null } }
-const isTouchPointerEvent = (event) => String(event?.pointerType || '').toLowerCase() === 'touch'
-
-const handleHomeLayoutPressStart = (event) => {
-  if (isHomeLayoutEditing.value) return
-  if (!isTouchPointerEvent(event)) return
-  clearHomeLayoutLongPress()
-  homeLayoutPointerStart = { x: Number(event.clientX || 0), y: Number(event.clientY || 0) }
-  homeLayoutLongPressTimer = window.setTimeout(() => { suppressModuleClickUntil = Date.now() + 420; enterHomeLayoutEdit(); clearHomeLayoutLongPress() }, HOME_LAYOUT_LONG_PRESS_MS)
-}
-
-const handleHomeLayoutPressMove = (event) => {
-  if (!homeLayoutLongPressTimer || !isTouchPointerEvent(event)) return
-  const deltaX = Math.abs(Number(event.clientX || 0) - homeLayoutPointerStart.x)
-  const deltaY = Math.abs(Number(event.clientY || 0) - homeLayoutPointerStart.y)
-  if (deltaX > HOME_LAYOUT_LONG_PRESS_DISTANCE || deltaY > HOME_LAYOUT_LONG_PRESS_DISTANCE) clearHomeLayoutLongPress()
-}
-
-const handleHomeLayoutPressEnd = () => { clearHomeLayoutLongPress() }
-
 // 计算课程倒计时文字
 const getCourseCountdown = (course) => {
   const now = currentMinutePrecise.value
@@ -859,236 +752,54 @@ const getCourseCountdown = (course) => {
 
 const handleModuleCardClick = (moduleId) => {
   if (isHomeLayoutEditing.value) return
-  if (Date.now() < suppressModuleClickUntil) return
+  if (isModuleClickSuppressed()) return
   if (moduleId === '__more__') { showAllModules.value = true; return }
   navigateTo(moduleId)
 }
 
 const handleProfileClick = () => { emit('navigate', 'me') }
 
-// === 天气数据 ===
-const weatherData = ref({
-  temp: '--',
-  city: t('home.weather.district'),
-  condition: t('home.weather.loading'),
-  icon: 'fa-cloud',
-  humidity: 0,
-  wind: '--',
-  aqi: 0,
-  forecast: []
-})
-const showWeatherDetail = ref(false)
-let weatherScrollLockShell = null
-let weatherScrollLockPrevOverflowY = ''
+// #1445：天气数据、详情弹窗滚动锁与动态主题映射收敛至 useDashboardWeather
+const {
+  weatherData,
+  showWeatherDetail,
+  releaseWeatherScrollLock,
+  forecastTemperatureBounds,
+  weatherIconColor,
+  getWeatherIconColor,
+  weatherModalTheme,
+  weatherGradientClass,
+  weatherTextClass,
+  weatherGlowClass,
+  weatherTempClass,
+  weatherPillTextClass,
+  hourlyForecast,
+  fetchWeather
+} = useDashboardWeather(t)
 
-const releaseWeatherScrollLock = () => {
-  if (!weatherScrollLockShell) return
-  weatherScrollLockShell.style.overflowY = weatherScrollLockPrevOverflowY
-  weatherScrollLockShell = null
-  weatherScrollLockPrevOverflowY = ''
-}
-
-watch(showWeatherDetail, (isOpen, _previousValue, onCleanup) => {
-  if (!isOpen) {
-    releaseWeatherScrollLock()
-    return
-  }
-  const shell = document.querySelector('.app-shell')
-  if (!(shell instanceof HTMLElement)) return
-
-  // 弹窗外的主页保持在原来的滚动位置，关闭、停用或卸载时立即恢复滚动。
-  releaseWeatherScrollLock()
-  weatherScrollLockShell = shell
-  weatherScrollLockPrevOverflowY = shell.style.overflowY
-  shell.style.overflowY = 'hidden'
-  onCleanup(() => {
-    releaseWeatherScrollLock()
-  })
-})
-const forecastTemperatureBounds = computed(() => getForecastTemperatureBounds(weatherData.value.forecast))
-
-const weatherIconColor = computed(() => getWeatherIconTone(weatherData.value.condition).color)
-
-const getWeatherIconColor = (condition) => getWeatherIconTone(condition).color
-
-// 天气卡片动态样式与逐时预报（纯映射规则收口于 dashboardSearchHelpers.js）
-const weatherModalTheme = computed(() => resolveWeatherModalTheme(weatherData.value.condition))
-const weatherGradientClass = computed(() => weatherModalTheme.value.gradient)
-const weatherTextClass = computed(() => weatherModalTheme.value.text)
-const weatherGlowClass = computed(() => weatherModalTheme.value.glow)
-const weatherTempClass = computed(() => weatherModalTheme.value.temp)
-const weatherPillTextClass = computed(() => weatherModalTheme.value.pillText)
-const hourlyForecast = computed(() => buildHourlyForecastEntries(weatherData.value, t('home.weather.now')))
-
-const WEATHER_CACHE_KEY = 'dashboard:weather'
-const WEATHER_CACHE_TTL = 5 * 60 * 1000
-
-const loadWeatherFromCache = () => {
-  try {
-    const raw = localStorage.getItem(WEATHER_CACHE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (Date.now() - (parsed.ts || 0) > WEATHER_CACHE_TTL) return null
-    return parsed.data
-  } catch { return null }
-}
-
-const saveWeatherToCache = (data) => {
-  try { localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ ts: Date.now(), data })) } catch {}
-}
-
-// 获取天气数据（调用 Rust 后端，有 localStorage 缓存）
-const fetchWeather = async (force = false) => {
-  const cached = !force && loadWeatherFromCache()
-  if (cached) {
-    weatherData.value = cached
-    return
-  }
-  try {
-    const { invokeNative } = await import('../platform/native')
-    const data = await invokeNative('fetch_weather')
-    if (data) {
-      weatherData.value = data
-      saveWeatherToCache(data)
-    }
-  } catch (e) {
-    // console 保留中文（仅开发日志，不迁移）
-    console.warn('[Weather] 天气获取失败:', e)
-    const cachedFallback = loadWeatherFromCache()
-    if (cachedFallback) { weatherData.value = cachedFallback; return }
-    // 天气兜底数据沿用后端中文 condition 词汇表（weather_visuals 的样式匹配依赖中文条件词）
-    weatherData.value = {
-      temp: 26,
-      city: t('home.weather.district'),
-      condition: '晴',
-      icon: 'fa-sun',
-      humidity: 65,
-      wind: '东南风 3级',
-      aqi: 72,
-      forecast: [
-        { day: '明天', temp_high: 28, temp_low: 18, condition: '多云', icon: 'fa-cloud' },
-        { day: '后天', temp_high: 25, temp_low: 16, condition: '小雨', icon: 'fa-cloud-rain' },
-      ]
-    }
-  }
-}
-
-// === 快捷入口（可配置） ===
-const QUICK_ENTRY_KEY = 'hbu_quick_entry_modules'
+// #1445：可配置快捷入口（按身份分槽存储 + 策略过滤）收敛至 useDashboardQuickEntries
 const HOME_FEATURE_TAB_KEY = 'hbu_home_feature_tab'
-/** 学生端默认快捷入口 */
-const defaultQuickEntries = ['grades', 'exams', 'classroom', 'electricity', 'ranking']
-
-/**
- * 快捷入口偏好按身份分开存储：学生沿用旧 key（零迁移），教师用带后缀的 key，
- * 避免同一台设备上教师与学生互相覆盖对方的快捷入口配置。
- */
-const quickEntryStorageKey = () =>
-  isTeacherRole(currentRole.value) ? `${QUICK_ENTRY_KEY}_teacher` : QUICK_ENTRY_KEY
-
-/**
- * 该身份的默认快捷入口：
- * - 学生：原有 5 项学生专属默认值（零变化）；
- * - 教师：`teacher_feature_catalog` 的默认入口（#1021），学生默认值全部是学生专属功能，
- *   教师模式下会被角色能力表全部隐藏，必须使用教师自己的默认值。
- */
-const roleDefaultQuickEntries = () =>
-  isTeacherRole(currentRole.value) ? teacherHome.defaultShortcutIds.value : defaultQuickEntries
-
-const quickEntryIds = ref([...defaultQuickEntries])
-const showQuickEntryEditor = ref(false)
-const draftQuickEntries = ref([...defaultQuickEntries])
-
-/**
- * 按身份解析快捷入口：先滤掉当前身份**路由级不可达**的项；若全被滤掉，回落到该身份的
- * 默认项，保证教师端快捷入口不为空。
- *
- * 这里用 `isViewAllowedForRole`（路由能力）而非 `isModuleVisibleForRole`（首页宫格白名单）：
- * 教师专属视图（我的教学等）不在宫格模块白名单内，但确实允许访问。
- * 学生身份两者都恒为 true，行为零变化。
- */
-const resolveRoleQuickEntries = (ids) => {
-  const list = Array.isArray(ids) ? ids : []
-  const visible = list.filter((id) => isViewAllowedForRole(id, currentRole.value))
-  if (visible.length > 0 || !isTeacherRole(currentRole.value)) return visible
-  return [...teacherHome.defaultShortcutIds.value]
-}
-
-const loadQuickEntries = () => {
-  const key = quickEntryStorageKey()
-  try {
-    const stored = localStorage.getItem(key)
-    if (stored) {
-      const parsed = JSON.parse(stored)
-      if (Array.isArray(parsed) && parsed.length === 5) { quickEntryIds.value = parsed; return }
-    }
-  } catch (_e) { /* ignore */ }
-  quickEntryIds.value = [...roleDefaultQuickEntries()]
-}
-
-const saveQuickEntries = () => {
-  const session = homeModuleDisplaySessionOpts()
-  // 再次过滤：防止草稿残留被禁 id
-  const next = draftQuickEntries.value.filter((id) => isModuleAllowed(id, session))
-  if (next.length !== 5) {
-    showToast(t('home.quick.pickFive'))
-    return
-  }
-  quickEntryIds.value = next
-  localStorage.setItem(quickEntryStorageKey(), JSON.stringify(quickEntryIds.value))
-  showQuickEntryEditor.value = false
-  showToast(t('home.quick.updated'), 'success')
-}
-
-const openQuickEntryEditor = () => {
-  const session = homeModuleDisplaySessionOpts()
-  draftQuickEntries.value = resolveRoleQuickEntries(quickEntryIds.value)
-    .filter((id) => isModuleAllowed(id, session))
-  showQuickEntryEditor.value = true
-}
-
-const toggleDraftEntry = (id) => {
-  if (!isModuleAllowed(id, homeModuleDisplaySessionOpts())) return
-  const idx = draftQuickEntries.value.indexOf(id)
-  if (idx >= 0) { draftQuickEntries.value.splice(idx, 1) }
-  else if (draftQuickEntries.value.length < 5) { draftQuickEntries.value.push(id) }
-}
-
-/**
- * 快捷入口的图标/颜色映射（含 schedule）；name 仅存 i18n key，渲染时取词。
- * 教师身份下叠加教师专属入口（我的教学 / 考试与监考 / 教务通知），学生侧元数据表零改动。
- */
-const quickEntryMeta = computed(() =>
-  isTeacherRole(currentRole.value)
-    ? { ...QUICK_ENTRY_META, ...teacherHome.quickEntryMeta.value }
-    : QUICK_ENTRY_META
-)
-
-// 快捷入口也走策略过滤：默认含 electricity/ranking，guest/demo 不得展示被禁模块
-const quickEntryItems = computed(() => {
-  return resolveRoleQuickEntries(quickEntryIds.value)
-    .map((id) => ({ id, ...quickEntryMeta.value[id], name: t(quickEntryMeta.value[id]?.name || '') }))
-    .filter((item) => item.name && isModuleAllowed(item.id, homeModuleDisplaySessionOpts()))
+const {
+  quickEntryIds,
+  showQuickEntryEditor,
+  draftQuickEntries,
+  quickEntryMeta,
+  quickEntryItems,
+  editableQuickEntryMeta,
+  loadQuickEntries,
+  saveQuickEntries,
+  openQuickEntryEditor,
+  toggleDraftEntry,
+  handleQuickEntryClick
+} = useDashboardQuickEntries({
+  currentRole,
+  teacherHome,
+  homeModuleDisplaySessionOpts,
+  t,
+  onBeforeNavigate: () => persistHomeFeatureTab(),
+  onNavigateSchedule: () => emit('navigate', 'schedule'),
+  onNavigateModule: (id) => navigateFromHome(id)
 })
-
-/** 编辑器可选模块：同样隐藏合规收紧会话下的被禁入口 + 当前身份不可达的入口 */
-// 编辑器渲染时同样按当前语言取词（meta.name 存 key）
-const editableQuickEntryMeta = computed(() => {
-  const session = homeModuleDisplaySessionOpts()
-  return Object.fromEntries(
-    Object.entries(quickEntryMeta.value)
-      .filter(([id]) => isModuleAllowed(id, session))
-      // 教师模式下不得再列出学生专属入口，否则用户能选到保存后被过滤为空的项
-      .filter(([id]) => isViewAllowedForRole(id, currentRole.value))
-      .map(([id, meta]) => [id, { ...meta, name: t(meta.name) }])
-  )
-})
-
-const handleQuickEntryClick = (id) => {
-  persistHomeFeatureTab()
-  if (id === 'schedule') { emit('navigate', 'schedule'); return }
-  navigateFromHome(id)
-}
 
 // === 推荐应用（#1407：SWR 缓存 + 定时/切前台动态刷新 + 湖工游乐场首屏拆分） ===
 const { visibleApps: visibleRecommendedApps } = useAppCenterCatalog({
@@ -1242,84 +953,37 @@ const allNotices = computed(() => {
 })
 const noticeSummary = (notice) => notice?.summary || stripMarkdown(notice?.content || '') || t('home.notice.viewDetail')
 
-// 首页搜索聚合服务、今日课程与公告，点击结果仍复用现有导航事件。
-const showHomeSearch = ref(false)
-const homeSearchQuery = ref('')
-const homeSearchInputRef = ref(null)
-const homeSearchHasQuery = computed(() => homeSearchQuery.value.trim().length > 0)
-const homeSearchSections = computed(() =>
-  buildHomeSearchSections({
-    query: homeSearchQuery.value,
-    modules: modules.value,
-    recommendedApps: visibleRecommendedApps.value,
-    courses: homeSearchCourses.value,
-    notices: allNotices.value.map((notice) => ({
-      ...notice,
-      summary: noticeSummary(notice)
-    }))
-  })
-)
-const homeSearchSuggestions = computed(() => buildHomeSearchSuggestionItems(quickEntryItems.value, t))
-
-const openHomeSearch = async () => {
-  showHomeSearch.value = true
-  await nextTick()
-  homeSearchInputRef.value?.focus?.()
-}
-
-const closeHomeSearch = () => {
-  showHomeSearch.value = false
-  homeSearchQuery.value = ''
-}
-
-const clearHomeSearchQuery = async () => {
-  homeSearchQuery.value = ''
-  await nextTick()
-  homeSearchInputRef.value?.focus?.()
-}
-
-const getHomeSearchItemIcon = (item) =>
-  resolveHomeSearchItemIcon(item, featureIcons.value, quickEntryMeta.value)
-
-const getHomeSearchIconClass = (item) =>
-  resolveHomeSearchIconClass(item, quickEntryMeta.value)
-
-const selectHomeSearchItem = (item) => {
-  if (!item) return
-  const target = item.target || item.id
-  closeHomeSearch()
-  if (item.type === 'recommended_app') {
-    handleRecommendedAppSelect(item.raw)
-    return
-  }
-  if (item.type === 'notice') {
-    emit('open-notice', item.raw)
-    return
-  }
-  if (target === 'schedule') {
-    emit('navigate', 'schedule')
-    return
-  }
-  navigateTo(target)
-}
-
-const selectFirstHomeSearchItem = () => {
-  const firstResult = homeSearchSections.value[0]?.items?.[0]
-  const firstSuggestion = homeSearchSuggestions.value[0]
-  selectHomeSearchItem(firstResult || firstSuggestion)
-}
-
-const handleHomeSearchKeydown = (event) => {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    closeHomeSearch()
-    return
-  }
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    selectFirstHomeSearchItem()
-  }
-}
+// #1445：首页搜索浮层聚合与快捷键收敛至 useDashboardSearch
+const {
+  showHomeSearch,
+  homeSearchQuery,
+  homeSearchInputRef,
+  homeSearchHasQuery,
+  homeSearchSections,
+  homeSearchSuggestions,
+  openHomeSearch,
+  closeHomeSearch,
+  clearHomeSearchQuery,
+  getHomeSearchItemIcon,
+  getHomeSearchIconClass,
+  selectHomeSearchItem,
+  selectFirstHomeSearchItem,
+  handleHomeSearchKeydown
+} = useDashboardSearch({
+  modules,
+  visibleRecommendedApps,
+  homeSearchCourses,
+  allNotices,
+  noticeSummary,
+  quickEntryItems,
+  quickEntryMeta,
+  featureIcons,
+  t,
+  onSelectRecommendedApp: (raw) => handleRecommendedAppSelect(raw),
+  onOpenNotice: (raw) => emit('open-notice', raw),
+  onNavigateSchedule: () => emit('navigate', 'schedule'),
+  onNavigateModule: (target) => navigateTo(target)
+})
 
 const shareLink = computed(() => 'https://hbut.6661111.xyz')
 const copyShareLink = async () => { if (shareLink.value) { await navigator.clipboard.writeText(shareLink.value); showToast(t('home.share.copied'), 'success') } }

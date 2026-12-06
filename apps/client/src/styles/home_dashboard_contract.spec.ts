@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readAppContractSources, readVueContractSource } from '../utils/contract_source_test'
+import { readAppContractSources, readDashboardContractSources } from '../utils/contract_source_test'
 
 const getRuleBody = (source: string, selector: string) => {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -7,7 +7,7 @@ const getRuleBody = (source: string, selector: string) => {
 }
 
 describe('home dashboard interaction contract', () => {
-  const dashboardVue = () => readVueContractSource('src/components/Dashboard.vue')
+  const dashboardVue = () => readDashboardContractSources()
   const appVue = () => readAppContractSources()
 
   it('keeps the HBUT header and search as normal top-of-home content', () => {

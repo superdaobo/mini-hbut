@@ -40,7 +40,7 @@ import {
   ME_SUB_VIEWS
 } from '../../../navigation/app_navigation'
 import { ensureLocaleMessages, messages } from '../../../utils/app_i18n'
-import { readVueContractSource } from '../../../utils/contract_source_test'
+import { readDashboardContractSources, readVueContractSource } from '../../../utils/contract_source_test'
 
 /** 学生专属 / 未验证教师权限的模块，教师首页绝不能出现。 */
 const FORBIDDEN_TEACHER_VIEW_IDS = [
@@ -248,7 +248,7 @@ describe('useTeacherHome · 教师首页模块不越过教师模块白名单语�
 })
 
 describe('Dashboard 接线契约（#1021）', () => {
-  const dashboard = () => readVueContractSource('src/components/Dashboard.vue')
+  const dashboard = () => readDashboardContractSources()
 
   it('消费抽出的配置模块，且不再内联学生模块表 / 分类表 / 快捷入口元数据', () => {
     const source = dashboard()

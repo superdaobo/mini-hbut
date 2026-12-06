@@ -167,3 +167,53 @@ declare module '*/useSessionCredentials.js' {
   export function loadPortalStoredPassword(): Promise<Record<string, unknown> | null>
   export function loadChaoxingStoredPassword(): Promise<Record<string, unknown> | null>
 }
+
+declare module '*/chat-model.js' {
+  export const AI_BRIDGE_CANDIDATES: string[]
+  export const AI_BRIDGE_PATHS: Record<string, string>
+  export const AI_RETRY_DELAYS_MS: number[]
+  export const DEFAULT_WELCOME: string
+  export const hasTauriRuntime: boolean
+  export function makeMessage(role: string, content: string, extra?: Record<string, unknown>): any
+  export function makeSession(initial?: Record<string, unknown>): any
+  export function appendDeepSeekChunk(msg: any, text: string, enqueue: (chunk: string) => void): void
+  export function compactDisplayText(text: string): string
+  export function isDeepSeekModel(model: unknown): boolean
+  export function isNoiseMessage(text: unknown): boolean
+  export function normalizeMathText(text: string): string
+  export function normalizeStreamIncrement(snapshot: string, incoming: string): string
+  export function parseAiResponseText(raw: unknown): string
+  export function parseStreamEvents(raw: unknown): any[]
+  export function sanitizeStreamText(text: string): string
+}
+
+declare module '*/layout_drag.js' {
+  export function captureLayoutSlotAnchors(root: HTMLElement | null, section: string): any[]
+  export function moveLayoutItemToIndex(list: string[], activeKey: string, targetIndex: number): string[]
+  export function resolveLayoutSlotTarget(anchors: any[], point: { x: number; y: number }): any
+}
+
+declare module '*/layout_collision_fx.js' {
+  export function advanceLayoutCollisionFx(items: any[], dt: number): any[]
+  export function createLayoutCollisionBurst(options: Record<string, unknown>): any[]
+  export function resolveCollisionPalette(a: unknown, b: unknown, fallback: string): string[]
+  export function resolveRelativeCollisionPoint(options: Record<string, unknown>): { x: number; y: number }
+}
+
+declare module '*/dashboardSearchHelpers.js' {
+  export function buildHomeSearchSuggestionItems(quickEntries: any[], t: (key: string) => string): any[]
+  export function buildHourlyForecastEntries(weather: any, nowLabel: string): any[]
+  export function resolveHomeSearchIconClass(item: any, quickEntryMeta: Record<string, any>): string
+  export function resolveHomeSearchItemIcon(
+    item: any,
+    featureIcons: Record<string, any>,
+    quickEntryMeta: Record<string, any>
+  ): any
+  export function resolveWeatherModalTheme(condition: string): {
+    gradient: string
+    text: string
+    glow: string
+    temp: string
+    pillText: string
+  }
+}

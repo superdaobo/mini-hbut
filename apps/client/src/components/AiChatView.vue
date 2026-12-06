@@ -50,6 +50,8 @@ import {
 } from '../features/ai/chat-model.js'
 // #1163 T02：桥会话令牌统一注入（AI 走本地 bridge 时必须带凭据）
 import { bridgeFetch } from '../utils/bridge_auth'
+import { useAiSessions } from '../features/ai/useAiSessions'
+import { useAiStreaming } from '../features/ai/useAiStreaming'
 
 const props = defineProps({
   studentId: String,
@@ -71,14 +73,7 @@ const initStatus = ref('loading')
 const initError = ref('')
 
 const selectedModel = ref('qwen-max')
-const historyOpen = ref(false)
-const sessions = ref([])
-const activeSessionId = ref('')
 const messages = ref([])
-const deleteConfirmVisible = ref(false)
-const deleteConfirmLoading = ref(false)
-const deleteConfirmError = ref('')
-const pendingDeleteSessionId = ref('')
 
 const input = ref('')
 const isLoading = ref(false)
@@ -90,25 +85,6 @@ const inputBarEl = ref(null)
 const attachmentBarEl = ref(null)
 const autoScrollEnabled = ref(true)
 const skipInitialScroll = ref(true)
-const streamStats = ref({
-  active: false,
-  raw: 0,
-  delta: 0,
-  progress: 0,
-  fallback: false,
-  lastEvent: '-'
-})
-
-const resetStreamStats = () => {
-  streamStats.value = {
-    active: false,
-    raw: 0,
-    delta: 0,
-    progress: 0,
-    fallback: false,
-    lastEvent: '-'
-  }
-}
 
 let resizeObserver = null
 let viewportResizeHandler = null
@@ -210,10 +186,6 @@ const availableModelSet = computed(() => {
   }
   return set
 })
-
-const historyKey = computed(() => `hbu_ai_history_v2_${props.studentId || 'guest'}`)
-
-const findSession = (id) => sessions.value.find((item) => item.id === id)
 
 const ensureModelSelection = () => {
   const list = normalizedModelOptions.value
@@ -550,54 +522,6 @@ const requestStreamOnce = async (payload, hooks) => {
   })
 }
 
-const saveLocalHistory = () => {
-  try {
-    const active = findSession(activeSessionId.value)
-    if (active) {
-      active.messages = messages.value.slice(-200)
-      active.updatedAt = Date.now()
-      const firstUser = active.messages.find((m) => m.role === 'user' && m.content?.trim())
-      if (firstUser) active.title = firstUser.content.trim().slice(0, 20)
-      const latest = [...active.messages].reverse().find((m) => m.content?.trim())
-      active.preview = latest?.content?.slice(0, 120) || active.preview
-    }
-    localStorage.setItem(historyKey.value, JSON.stringify({
-      activeSessionId: activeSessionId.value,
-      sessions: sessions.value.slice(0, 80)
-    }))
-  } catch {
-    // ignore cache failure
-  }
-}
-
-const loadLocalHistory = () => {
-  let parsed = null
-  try {
-    parsed = JSON.parse(localStorage.getItem(historyKey.value) || 'null')
-  } catch {
-    parsed = null
-  }
-  if (parsed && Array.isArray(parsed.sessions) && parsed.sessions.length) {
-    sessions.value = parsed.sessions.map((item) => makeSession(item))
-    activeSessionId.value = parsed.activeSessionId || sessions.value[0].id
-    const active = findSession(activeSessionId.value) || sessions.value[0]
-    activeSessionId.value = active.id
-    messages.value = active.messages || [makeMessage('assistant', t('ai.welcome'))]
-    return
-  }
-  const session = makeSession()
-  sessions.value = [session]
-  activeSessionId.value = session.id
-  messages.value = session.messages
-}
-
-const syncMessagesToActiveSession = () => {
-  const active = findSession(activeSessionId.value)
-  if (!active) return
-  active.messages = messages.value
-  active.updatedAt = Date.now()
-}
-
 const handleChatScroll = () => {
   const el = chatContainer.value
   if (!el) return
@@ -745,461 +669,61 @@ const ensureInitReady = async () => {
   }
 }
 
-const createRemoteSession = async () => {
-  if (isTestAccountSession()) return ''
-  await ensureInitReady()
-  const resp = await postJson(AI_BRIDGE_PATHS.sessionNew, {
-    token: token.value,
-    blade_auth: bladeAuth.value
-  })
-  const data = unwrapApiData(resp)
-  const sessionId = data?.session_id || resp?.session_id
-  if (!sessionId) {
-    throw new Error(t('ai.error.noSessionId'))
-  }
-  return sessionId
-}
+// #1445：会话历史与流式响应消费分别收敛到 useAiSessions / useAiStreaming
+const {
+  historyOpen,
+  sessions,
+  activeSessionId,
+  deleteConfirmVisible,
+  deleteConfirmLoading,
+  deleteConfirmError,
+  historyKey,
+  findSession,
+  saveLocalHistory,
+  loadLocalHistory,
+  syncMessagesToActiveSession,
+  syncRemoteHistory,
+  selectSession,
+  startNewSession,
+  requestDeleteSession,
+  cancelDeleteSession,
+  deleteSessionConfirmed,
+  ensureActiveSession
+} = useAiSessions({
+  getStudentId: () => props.studentId,
+  token,
+  bladeAuth,
+  messages,
+  t,
+  tf,
+  ensureInitReady,
+  postJson,
+  unwrapApiData,
+  snapToLatest,
+  isDebug: AI_DEBUG
+})
 
-const loadSessionMessagesFromRemote = async (session, force = false) => {
-  if (!session?.remoteSessionId) return
-  if (session.loaded && !force) return
-  await ensureInitReady()
-  try {
-    const resp = await postJson(AI_BRIDGE_PATHS.sessionMessages, {
-      token: token.value,
-      blade_auth: bladeAuth.value,
-      session_id: session.remoteSessionId
-    })
-    const data = unwrapApiData(resp)
-    const list = data?.messages || []
-    if (Array.isArray(list) && list.length) {
-      session.messages = list.map((item) => makeMessage(
-        item.role === 'user' ? 'user' : 'assistant',
-        item.content || '',
-        {
-          createdAt: Number(item.timestamp || Date.now())
-        }
-      ))
-      session.loaded = true
-      const latest = [...session.messages].reverse().find((m) => m.content?.trim())
-      if (latest) {
-        session.preview = latest.content.slice(0, 120)
-      }
-    }
-    if (session.id === activeSessionId.value) {
-      messages.value = session.messages
-      snapToLatest()
-    }
-    saveLocalHistory()
-  } catch (error) {
-    if (AI_DEBUG) {
-      console.debug('[AI] failed to load session messages:', error)
-    }
-  }
-}
-
-const syncRemoteHistory = async () => {
-  if (isTestAccountSession()) return
-  await ensureInitReady()
-  const resp = await postJson(AI_BRIDGE_PATHS.sessionHistory, {
-    token: token.value,
-    blade_auth: bladeAuth.value,
-    current: 1,
-    size: 50
-  })
-  const data = unwrapApiData(resp)
-  const remoteSessions = Array.isArray(data?.sessions) ? data.sessions : []
-
-  // 首页结果不代表完整远程历史，保留没有出现在这一页的本地会话。
-  const remoteIds = new Set(remoteSessions.map((item) => item.session_id).filter(Boolean))
-  const localOnly = sessions.value.filter((item) => !remoteIds.has(item.remoteSessionId))
-  const merged = remoteSessions.map((remoteItem) => {
-    const existing = sessions.value.find((s) => s.remoteSessionId === remoteItem.session_id)
-    return makeSession({
-      id: existing?.id || `remote_${remoteItem.session_id}`,
-      remoteSessionId: remoteItem.session_id,
-      title: remoteItem.title || existing?.title || t('ai.default.title'),
-      preview: remoteItem.preview || existing?.preview || '',
-      updatedAt: Number(remoteItem.updated_at || existing?.updatedAt || Date.now()),
-      messages: existing?.messages,
-      loaded: existing?.loaded || false
-    })
-  })
-
-  sessions.value = [...merged, ...localOnly]
-    .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))
-    .slice(0, 80)
-
-  if (!sessions.value.length) {
-    const remoteSessionId = await createRemoteSession().catch(() => '')
-    sessions.value = [makeSession({ remoteSessionId })]
-  }
-
-  const stillActive = findSession(activeSessionId.value)
-  if (!stillActive) {
-    activeSessionId.value = sessions.value[0].id
-  }
-  const active = findSession(activeSessionId.value) || sessions.value[0]
-  activeSessionId.value = active.id
-  messages.value = active.messages
-  snapToLatest()
-  saveLocalHistory()
-  await loadSessionMessagesFromRemote(active, false)
-}
-
-const selectSession = async (id) => {
-  const target = findSession(id)
-  if (!target) return
-  activeSessionId.value = target.id
-  messages.value = target.messages || [makeMessage('assistant', DEFAULT_WELCOME)]
-  snapToLatest()
-  historyOpen.value = false
-  saveLocalHistory()
-  await loadSessionMessagesFromRemote(target, false)
-}
-
-const startNewSession = async () => {
-  let remoteSessionId = ''
-  try {
-    remoteSessionId = await createRemoteSession()
-  } catch {
-    // 允许离线新建本地会话
-  }
-  const session = makeSession({ remoteSessionId, messages: [makeMessage('assistant', t('ai.welcome'))] })
-  sessions.value.unshift(session)
-  activeSessionId.value = session.id
-  messages.value = session.messages
-  snapToLatest()
-  historyOpen.value = false
-  saveLocalHistory()
-}
-
-const requestDeleteSession = (sessionId) => {
-  pendingDeleteSessionId.value = sessionId
-  deleteConfirmVisible.value = true
-  deleteConfirmLoading.value = false
-  deleteConfirmError.value = ''
-}
-
-const cancelDeleteSession = () => {
-  if (deleteConfirmLoading.value) return
-  deleteConfirmVisible.value = false
-  deleteConfirmError.value = ''
-  pendingDeleteSessionId.value = ''
-}
-
-const deleteSessionConfirmed = async () => {
-  const sessionId = pendingDeleteSessionId.value
-  const idx = sessions.value.findIndex((item) => item.id === sessionId)
-  if (idx < 0) {
-    deleteConfirmVisible.value = false
-    pendingDeleteSessionId.value = ''
-    return
-  }
-  deleteConfirmLoading.value = true
-  deleteConfirmError.value = ''
-  const target = sessions.value[idx]
-  try {
-    if (target.remoteSessionId) {
-      await ensureInitReady()
-      await postJson(AI_BRIDGE_PATHS.sessionDelete, {
-        token: token.value,
-        blade_auth: bladeAuth.value,
-        session_id: target.remoteSessionId
-      })
-    }
-  } catch (error) {
-    deleteConfirmError.value = tf('ai.error.remoteDeleteFailed', { msg: String(error) })
-    deleteConfirmLoading.value = false
-    return
-  }
-  const wasActive = sessions.value[idx].id === activeSessionId.value
-  sessions.value.splice(idx, 1)
-  if (!sessions.value.length) {
-    sessions.value = [makeSession()]
-  }
-  if (wasActive) {
-    activeSessionId.value = sessions.value[0].id
-    messages.value = sessions.value[0].messages
-    snapToLatest()
-  }
-  saveLocalHistory()
-  deleteConfirmLoading.value = false
-  deleteConfirmVisible.value = false
-  pendingDeleteSessionId.value = ''
-}
-
-const streamChatResponse = async (payload, assistantMsg, onSession = () => {}) => {
-  const deepSeekMode = isDeepSeekModel(payload.model)
-  let doneReceived = false
-  let receivedAnyPayload = false
-  let deltaBuffer = ''
-  let flushTimer = 0
-  const flushIntervalMs = 22
-
-  const flushDeltaNow = () => {
-    if (!deltaBuffer) return
-    assistantMsg.content += deltaBuffer
-    assistantMsg.progress = ''
-    deltaBuffer = ''
-    queueAutoScroll()
-  }
-
-  const scheduleDeltaFlush = () => {
-    if (flushTimer) return
-    flushTimer = window.setTimeout(() => {
-      flushTimer = 0
-      flushDeltaNow()
-      if (!doneReceived && deltaBuffer) {
-        scheduleDeltaFlush()
-      }
-    }, flushIntervalMs)
-  }
-
-  const enqueueDelta = (text) => {
-    if (!text) return
-    deltaBuffer += text
-    if (doneReceived) {
-      flushDeltaNow()
-    } else {
-      scheduleDeltaFlush()
-    }
-  }
-
-  const enqueueDeltaSmart = (text) => {
-    const incoming = String(text || '')
-    if (!incoming) return
-    const currentSnapshot = `${assistantMsg.content}${deltaBuffer}`
-    const delta = normalizeStreamIncrement(currentSnapshot, incoming)
-    if (!delta) return
-    enqueueDelta(delta)
-  }
-
-  streamStats.value.active = true
-  streamStats.value.lastEvent = 'connect'
-  assistantMsg.modelUsed = payload.model
-  assistantMsg.thinkStreamMode = false
-  assistantMsg.streamCarry = ''
-  if (deepSeekMode) {
-    assistantMsg.showThinking = true
-  }
-  const streamAttempts = Math.max(1, AI_BRIDGE_CANDIDATES.length)
-  let lastStreamError = null
-  for (let attempt = 0; attempt < streamAttempts; attempt += 1) {
-    const controller = new AbortController()
-    try {
-      await requestStreamOnce(payload, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'text/event-stream'
-        },
-        body: JSON.stringify(payload),
-        openWhenHidden: true,
-        signal: controller.signal,
-        async onopen(response) {
-          if (!response.ok) {
-            throw new Error(tf('ai.error.streamFailed', { status: response.status }))
-          }
-        },
-        onmessage(event) {
-          const rawCount = String(event.data || '')
-            .split(/\r?\n/)
-            .map((line) => line.trim())
-            .filter(Boolean).length
-          streamStats.value.raw += Math.max(1, rawCount)
-          const parsedItems = parseStreamEvents(event.data)
-          if (!parsedItems.length) return
-          for (const parsed of parsedItems) {
-            if (parsed.event === 'done') {
-              streamStats.value.lastEvent = 'done'
-              doneReceived = true
-              flushDeltaNow()
-              controller.abort()
-              return
-            }
-            if (parsed.event === 'session') {
-              streamStats.value.lastEvent = 'session'
-              const sid = String(parsed.session_id || '').trim()
-              if (sid) onSession(sid)
-              continue
-            }
-            if (parsed.event === 'delta') {
-              receivedAnyPayload = true
-              streamStats.value.delta += 1
-              streamStats.value.lastEvent = 'delta'
-              const text = sanitizeStreamText(String(parsed.delta || ''))
-              if (text) {
-                if (deepSeekMode) {
-                  appendDeepSeekChunk(assistantMsg, text, enqueueDeltaSmart)
-                } else {
-                  enqueueDeltaSmart(text)
-                }
-              }
-              continue
-            }
-            if (parsed.event === 'thinking') {
-              receivedAnyPayload = true
-              streamStats.value.lastEvent = 'thinking'
-              const text = sanitizeStreamText(String(parsed.delta || ''))
-              if (text) {
-                if (deepSeekMode) {
-                  const delta = normalizeStreamIncrement(assistantMsg.thinking, text)
-                  if (delta) {
-                    assistantMsg.thinking += delta
-                  }
-                  assistantMsg.showThinking = true
-                } else {
-                  enqueueDeltaSmart(text)
-                }
-              }
-              continue
-            }
-            if (parsed.event === 'progress') {
-              receivedAnyPayload = true
-              streamStats.value.progress += 1
-              streamStats.value.lastEvent = 'progress'
-              const text = String(parsed.message || '')
-              assistantMsg.progress = text
-              continue
-            }
-            if (parsed.event === 'replace') {
-              receivedAnyPayload = true
-              streamStats.value.lastEvent = 'replace'
-              const text = sanitizeStreamText(String(parsed.content || ''))
-              if (text) {
-                doneReceived = false
-                deltaBuffer = ''
-                assistantMsg.content = compactDisplayText(text)
-                assistantMsg.thinking = ''
-                assistantMsg.progress = ''
-                queueAutoScroll()
-              }
-              continue
-            }
-            if (parsed.event === 'error') {
-              streamStats.value.lastEvent = 'error'
-              const streamError = new Error(String(parsed.message || t('ai.error.streamError')))
-              // 后端在 error 事件上标注 model_keyword，前端据此直接轮换模型
-              streamError.modelKeyword = Boolean(parsed.model_keyword || parsed.modelKeyword)
-              throw streamError
-            }
-          }
-        },
-        onclose() {
-          if (!doneReceived && receivedAnyPayload) {
-            doneReceived = true
-            flushDeltaNow()
-            return
-          }
-          if (!doneReceived) {
-            throw new Error(t('ai.error.streamClosed'))
-          }
-        },
-        onerror(error) {
-          if (doneReceived) return
-          throw error
-        }
-      })
-      lastStreamError = null
-      break
-    } catch (error) {
-      lastStreamError = error
-      const aborted = String(error || '').toLowerCase().includes('abort')
-      if (doneReceived || aborted) {
-        lastStreamError = null
-        break
-      }
-      const canRetry = isNetworkFetchError(error) && !receivedAnyPayload && attempt < streamAttempts - 1
-      if (!canRetry) {
-        throw error
-      }
-      rotateBridgeCandidate()
-      const retryDelay = AI_RETRY_DELAYS_MS[Math.min(attempt + 1, AI_RETRY_DELAYS_MS.length - 1)] || 200
-      await sleep(retryDelay)
-    }
-  }
-  if (lastStreamError) {
-    throw lastStreamError
-  }
-  if (flushTimer) {
-    window.clearTimeout(flushTimer)
-    flushTimer = 0
-  }
-  flushDeltaNow()
-  assistantMsg.streamCarry = ''
-  streamStats.value.active = false
-}
-
-const fallbackChatRequest = async (payload) => {
-  const normalizedPayload = {
-    token: payload?.token || '',
-    bladeAuth: payload?.bladeAuth || payload?.blade_auth || '',
-    question: payload?.question || '',
-    user_attachment: payload?.user_attachment || '',
-    model: payload?.model || selectedModel.value,
-    session_id: payload?.session_id || ''
-  }
-  try {
-    const response = await postJson(AI_BRIDGE_PATHS.chat, {
-      token: normalizedPayload.token,
-      blade_auth: normalizedPayload.bladeAuth,
-      question: normalizedPayload.question,
-      user_attachment: normalizedPayload.user_attachment || '',
-      model: normalizedPayload.model,
-      session_id: normalizedPayload.session_id || ''
-    })
-    const data = unwrapApiData(response)
-    const parsed = normalizeMathText(parseAiResponseText(data?.data ?? data))
-    if (isNoiseMessage(parsed)) return ''
-    // 非流式兜底同样会把上游 200 软错误（如「模型不可用」）当文本返回，
-    // 按错误抛出而不是展示成假答案。
-    if (isIllegalModelError(parsed)) throw new Error(parsed)
-    return parsed
-  } catch (error) {
-    if (AI_DEBUG) {
-      console.debug('[AI] bridge fallbackChat failed, fallback to invoke:', error)
-    }
-    const invokeText = await tryInvokeAiChat(normalizedPayload).catch(() => '')
-    const parsedInvoke = normalizeMathText(parseAiResponseText(invokeText))
-    if (parsedInvoke && !isNoiseMessage(parsedInvoke)) {
-      return parsedInvoke
-    }
-    throw error
-  }
-}
-
-const appendTextWithTyping = async (assistantMsg, text) => {
-  const normalized = normalizeMathText(String(text || ''))
-  if (!normalized) return
-  await new Promise((resolve) => {
-    let cursor = 0
-    const step = normalized.length > 300 ? 8 : 6
-    const tick = () => {
-      if (cursor >= normalized.length) {
-        queueAutoScroll()
-        resolve(true)
-        return
-      }
-      assistantMsg.content += normalized.slice(cursor, cursor + step)
-      cursor += step
-      queueAutoScroll()
-      window.requestAnimationFrame(tick)
-    }
-    window.requestAnimationFrame(tick)
-  })
-}
-
-const ensureActiveSession = async (active) => {
-  if (!active) {
-    await startNewSession()
-    active = findSession(activeSessionId.value)
-  }
-  if (!active.remoteSessionId) {
-    active.remoteSessionId = await createRemoteSession().catch(() => '')
-  }
-  return active
-}
+const {
+  streamStats,
+  resetStreamStats,
+  streamChatResponse,
+  fallbackChatRequest,
+  appendTextWithTyping
+} = useAiStreaming({
+  selectedModel,
+  t,
+  tf,
+  requestStreamOnce,
+  postJson,
+  tryInvokeAiChat,
+  unwrapApiData,
+  isNetworkFetchError,
+  isIllegalModelError,
+  rotateBridgeCandidate,
+  queueAutoScroll,
+  sleep,
+  isDebug: AI_DEBUG
+})
 
 const sendMessage = async () => {
   if ((!input.value.trim() && !attachment.value) || isLoading.value) return

@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { messages } from './app_i18n'
-// @ts-expect-error 纯 JS 模块无类型声明
 import { parseStreamEvents } from '../features/ai/chat-model.js'
 
 /**

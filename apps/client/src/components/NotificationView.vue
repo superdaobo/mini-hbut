@@ -848,7 +848,7 @@ const handleTestNotification = async () => {
 
 let notificationViewUnmounted = false
 let notificationInitCompleted = false
-let notificationInitPromise: Promise<void> | null = null
+let notificationInitPromise = null
 
 // #1445：区分 KeepAlive 暂时停用与真正卸载，并在切回时补全未完成的首次异步初始化（权限/渠道/后台状态）。
 const ensureNotificationRuntimeInitialized = () => {
