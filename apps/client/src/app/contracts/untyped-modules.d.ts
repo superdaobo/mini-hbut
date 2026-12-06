@@ -59,6 +59,11 @@ declare module '*/daily_access_key.js' {
 declare module '*/schedule_prefetch.js' {
   export const SCHEDULE_POPUP_PENDING_KEY: string
   export const SCHEDULE_SWITCH_PENDING_KEY: string
+  export const SCHEDULE_CALENDAR_FIX_VERSION: string
+  export function migrateLegacyCalendarStartDateCaches(studentId?: string): {
+    migrated: boolean
+    clearedKeys: string[]
+  }
   export function readScheduleRenderSnapshot(
     studentId: string,
     semester?: string

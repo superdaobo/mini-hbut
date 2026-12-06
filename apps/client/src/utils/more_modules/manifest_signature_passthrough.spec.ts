@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchModuleManifest } from './core.js'
+import { fetchModuleManifest } from '../more_modules.js'
 
 describe('fetchModuleManifest 安全元数据透传 (#1436)', () => {
   const stored = new Map<string, string>()
@@ -63,5 +63,35 @@ describe('fetchModuleManifest 安全元数据透传 (#1436)', () => {
       key_id: 'pub-2026-01',
       value: 'sig-base64url-placeholder'
     })
+  })
+
+  it('上游 release_seq 为 null 或空串时不会误写为 0', async () => {
+    for (const badSeq of [null, '', '   ', undefined]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            schema_version: 1,
+            module_id: 'hbut_2048',
+            module_name: '2048',
+            version: '1.0.0',
+            channel: 'main',
+            entry_path: 'index.html',
+            package_url: 'https://hbut.6661111.xyz/modules/main/hbut_2048/1.0.0/bundle.zip',
+            package_sha256: 'b'.repeat(64),
+            open_url: 'https://hbut.6661111.xyz/modules/main/hbut_2048/1.0.0/site/index.html',
+            release_seq: badSeq
+          })
+        })
+      )
+
+      const manifest = await fetchModuleManifest(
+        'https://hbut.6661111.xyz/modules/main/hbut_2048/manifest.json',
+        { allowCache: false }
+      )
+      expect(Object.prototype.hasOwnProperty.call(manifest, 'release_seq')).toBe(false)
+    }
   })
 })

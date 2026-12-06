@@ -13,6 +13,9 @@ const SEMESTER_START_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const SCHEDULE_RENDER_SNAPSHOT_SCHEMA = 1
 const SCHEDULE_RENDER_SNAPSHOT_PREFIX = 'hbu_schedule_render_snapshot_v1'
 const SCHEDULE_RENDER_WEEK_PREFIX = 'hbu_schedule_render_week_v1'
+// #1435：跨月第 1 周空占位符修复版本标记，升级后自动清洗旧版本可能落盘的偏移开学日缓存
+const SCHEDULE_CALENDAR_FIX_VERSION_KEY = 'hbu_schedule_calendar_fix_version'
+export const SCHEDULE_CALENDAR_FIX_VERSION = '2026-12-calendar-merge-v2'
 export const SCHEDULE_POPUP_PENDING_KEY = 'hbu_schedule_popup_pending'
 export const SCHEDULE_SWITCH_PENDING_KEY = 'hbu_schedule_switch_pending'
 const MAX_SEMESTER_PROBE = 8
@@ -76,7 +79,8 @@ export const updateStoredScheduleMeta = (meta, fallbackSemester = '') => {
       start_date: startDate,
       current_week: week,
       total_weeks: totalWeeks,
-      vacation_notice: vacationNotice
+      vacation_notice: vacationNotice,
+      calendar_fix_version: SCHEDULE_CALENDAR_FIX_VERSION
     })
   )
   return semester
@@ -118,7 +122,76 @@ export const recordSemesterStartDate = (semester, startDate) => {
   if (cached[sem] === dateText) return true
   cached[sem] = dateText
   writeJSON(SCHEDULE_SEMESTER_START_DATES_KEY, cached)
+  try {
+    localStorage.setItem(SCHEDULE_CALENDAR_FIX_VERSION_KEY, SCHEDULE_CALENDAR_FIX_VERSION)
+  } catch {
+    // 忽略存储写入异常
+  }
   return true
+}
+
+/**
+ * #1435：升级期一次性校历缓存迁移。
+ * 旧版本因 merge_calendar_week_rows 漏判空字符串占位，可能在本地持久化了错推一周的 start_date
+ * （例如 2026-09-07 而非 2026-08-31）。首次检测到未完成本版本迁移时：
+ * - 清理旧版 hbu_semester_start_dates 映射；
+ * - 保留 hbu_schedule_meta.semester（不影响 #750 锁回跳保护），仅清空旧 start_date 并打上新版本标记；
+ * - 若旧渲染快照未带新版本标记且包含旧 start_date，则失效该快照及关联接口缓存，强制按最新逻辑重拉。
+ */
+export const migrateLegacyCalendarStartDateCaches = (studentId = '') => {
+  const clearedKeys = []
+  try {
+    if (localStorage.getItem(SCHEDULE_CALENDAR_FIX_VERSION_KEY) === SCHEDULE_CALENDAR_FIX_VERSION) {
+      return { migrated: false, clearedKeys }
+    }
+
+    const startDatesMap = readJSON(SCHEDULE_SEMESTER_START_DATES_KEY, null)
+    if (startDatesMap && typeof startDatesMap === 'object' && Object.keys(startDatesMap).length > 0) {
+      localStorage.removeItem(SCHEDULE_SEMESTER_START_DATES_KEY)
+      clearedKeys.push(SCHEDULE_SEMESTER_START_DATES_KEY)
+    }
+
+    const meta = readJSON(SCHEDULE_META_KEY, null)
+    if (
+      meta &&
+      typeof meta === 'object' &&
+      meta.calendar_fix_version !== SCHEDULE_CALENDAR_FIX_VERSION &&
+      toSafeText(meta.start_date)
+    ) {
+      writeJSON(SCHEDULE_META_KEY, {
+        ...meta,
+        start_date: '',
+        calendar_fix_version: SCHEDULE_CALENDAR_FIX_VERSION
+      })
+      clearedKeys.push(`${SCHEDULE_META_KEY}.start_date`)
+    }
+
+    const sid = toSafeText(studentId)
+    if (sid) {
+      const snapshotKey = buildScheduleRenderSnapshotKey(sid)
+      const rawSnapshot = snapshotKey ? readJSON(snapshotKey, null) : null
+      const legacyStartDate = toSafeText(rawSnapshot?.meta?.start_date)
+      if (
+        rawSnapshot &&
+        rawSnapshot.calendar_fix_version !== SCHEDULE_CALENDAR_FIX_VERSION &&
+        legacyStartDate
+      ) {
+        clearScheduleRenderSnapshot(sid)
+        clearedKeys.push(snapshotKey)
+        const snapSemester = toSafeText(rawSnapshot.semester || rawSnapshot.meta?.semester)
+        const apiCacheKey = snapSemester ? getCacheKey(buildScheduleCacheKey(sid, snapSemester)) : ''
+        if (apiCacheKey && localStorage.getItem(apiCacheKey)) {
+          localStorage.removeItem(apiCacheKey)
+          clearedKeys.push(apiCacheKey)
+        }
+      }
+    }
+
+    localStorage.setItem(SCHEDULE_CALENDAR_FIX_VERSION_KEY, SCHEDULE_CALENDAR_FIX_VERSION)
+    return { migrated: clearedKeys.length > 0, clearedKeys }
+  } catch {
+    return { migrated: false, clearedKeys }
+  }
 }
 
 const buildScheduleRenderSnapshotKey = (studentId) => {
@@ -150,6 +223,7 @@ const normalizeScheduleRenderSnapshot = (raw, studentId = '', semester = '') => 
 
   return {
     schema_version: SCHEDULE_RENDER_SNAPSHOT_SCHEMA,
+    calendar_fix_version: toSafeText(raw.calendar_fix_version),
     snapshot_revision: toSafeText(raw.snapshot_revision),
     student_id: sid,
     semester: sem,
@@ -217,6 +291,7 @@ export const writeScheduleRenderSnapshot = (studentId, snapshot) => {
   const normalized = normalizeScheduleRenderSnapshot(
     {
       schema_version: SCHEDULE_RENDER_SNAPSHOT_SCHEMA,
+      calendar_fix_version: SCHEDULE_CALENDAR_FIX_VERSION,
       ...snapshot,
       student_id: toSafeText(snapshot?.student_id || studentId),
       snapshot_revision: globalThis.crypto?.randomUUID?.() || `${Date.now()}:${Math.random()}`
@@ -535,6 +610,7 @@ export const warmupScheduleForStudent = async (studentId, options = {}) => {
   if (!sid) {
     return { success: false, error: 'missing-student-id' }
   }
+  migrateLegacyCalendarStartDateCaches(sid)
   const reasonText = toSafeText(options?.reason || 'warmup')
   const existingLock = readScheduleLock(sid)
   if (existingLock && !options?.forceProbe) {

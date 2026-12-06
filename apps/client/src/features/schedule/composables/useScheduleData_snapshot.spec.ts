@@ -4,6 +4,7 @@ import { getCacheKey } from '../../../utils/api.js'
 import {
   buildScheduleCacheKey,
   clearScheduleRenderSnapshot,
+  migrateLegacyCalendarStartDateCaches,
   readScheduleRenderSnapshot,
   writeScheduleRenderSnapshot,
   writeScheduleRenderSnapshotWeek
@@ -194,5 +195,50 @@ describe('课表周次快照', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('升级后自动清理旧版无版本标记且含错误开学日(2026-09-07)的本地缓存，新版本缓存保留 (#1435)', () => {
+    const apiCacheKey = getCacheKey(buildScheduleCacheKey(sid, semester))
+    // 模拟旧版本遗留：无 calendar_fix_version 标记，且 start_date 被错算为 2026-09-07
+    stored.set('hbu_semester_start_dates', JSON.stringify({ [semester]: '2026-09-07' }))
+    stored.set(
+      'hbu_schedule_meta',
+      JSON.stringify({ semester, start_date: '2026-09-07', current_week: 1, total_weeks: 20 })
+    )
+    stored.set(
+      baseKey,
+      JSON.stringify({
+        schema_version: 1,
+        ...payload(1),
+        meta: { semester, start_date: '2026-09-07', total_weeks: 20, current_week: 1 }
+      })
+    )
+    stored.set(
+      apiCacheKey,
+      JSON.stringify({
+        data: { success: true, data: [], meta: { semester, start_date: '2026-09-07' } },
+        timestamp: Date.now()
+      })
+    )
+
+    const schedule = openSchedule()
+    // 旧错误快照应已被迁移清理，不会沿用 2026-09-07 渲染
+    expect(schedule.data.initialRenderSnapshotApplied).toBe(false)
+    expect(stored.has('hbu_semester_start_dates')).toBe(false)
+    expect(stored.has(baseKey)).toBe(false)
+    expect(stored.has(apiCacheKey)).toBe(false)
+    // meta 保留学期字段，但清空旧错 start_date
+    const migratedMeta = JSON.parse(stored.get('hbu_schedule_meta') || '{}')
+    expect(migratedMeta.semester).toBe(semester)
+    expect(migratedMeta.start_date).toBe('')
+
+    // 新版本写入的正确 2026-08-31 快照不会被再次清理
+    writeScheduleRenderSnapshot(sid, {
+      ...payload(6),
+      meta: { semester, start_date: '2026-08-31', total_weeks: 20, current_week: 6 }
+    })
+    const secondRun = migrateLegacyCalendarStartDateCaches(sid)
+    expect(secondRun.migrated).toBe(false)
+    expect(read()?.selected_week).toBe(6)
   })
 })

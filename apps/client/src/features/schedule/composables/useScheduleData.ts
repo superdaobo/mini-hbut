@@ -10,6 +10,7 @@ import { fetchWithCache, DEFAULT_SWR_OPTIONS, EXTRA_LONG_TTL } from '../../../ut
 import { normalizeSemesterList, resolveCurrentSemester } from '../../../utils/semester.js'
 import {
   getCachedScheduleSnapshot,
+  migrateLegacyCalendarStartDateCaches,
   readScheduleRenderSnapshot,
   writeScheduleRenderSnapshot,
   writeScheduleRenderSnapshotWeek,
@@ -517,6 +518,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     const sid = resolveDisplayStudentId(props.studentId)
     const sem = String(targetSemester || semester.semester.value || semester.semesterDraft.value || '').trim()
     if (!sid) return false
+    migrateLegacyCalendarStartDateCaches(sid)
     const snapshot = readScheduleRenderSnapshot(sid, sem || '')
     if (!snapshot) return false
     return applyScheduleRenderSnapshot(snapshot, snapshotOptions)

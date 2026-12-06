@@ -121,6 +121,7 @@ export {
   writeCachedManifestSnapshot,
   deleteCachedManifestSnapshot,
   pickFirstReachableUrl,
+  probeOpenUrl,
   resolveModuleChannel,
   fetchModuleCatalog,
   fetchModuleManifest

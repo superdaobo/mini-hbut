@@ -1106,7 +1106,12 @@ export const fetchModuleManifest = async (manifestUrl, options = {}) => {
       ...(payload?.signature && typeof payload.signature === 'object' ? { signature: payload.signature } : {}),
       ...(payload?.compat && typeof payload.compat === 'object' ? { compat: payload.compat } : {}),
       ...(payload?.publisher_key_id ? { publisher_key_id: safeText(payload.publisher_key_id) } : {}),
-      ...(Number.isFinite(Number(payload?.release_seq)) ? { release_seq: Number(payload.release_seq) } : {}),
+      ...(payload?.release_seq !== null &&
+      payload?.release_seq !== undefined &&
+      String(payload.release_seq).trim() !== '' &&
+      Number.isFinite(Number(payload.release_seq))
+        ? { release_seq: Number(payload.release_seq) }
+        : {}),
       ...(Array.isArray(payload?.permissions) ? { permissions: payload.permissions } : {}),
       ...(payload?.protocol_version !== undefined ? { protocol_version: payload.protocol_version } : {}),
       ...(payload?.sdk_version ? { sdk_version: safeText(payload.sdk_version) } : {}),
