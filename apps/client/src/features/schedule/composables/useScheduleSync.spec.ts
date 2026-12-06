@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 
+import { commitCloudSyncResult } from '../../../utils/cloud_sync_state'
 import { useScheduleSync } from './useScheduleSync'
 
 const makeHarness = () => {
@@ -49,5 +50,25 @@ describe('useScheduleSync personal-events refresh (#851)', () => {
     })
 
     expect(onPersonalEventsChanged).not.toHaveBeenCalled()
+  })
+
+  it('课表停用期间发生后台云下载合并个人日程后，重新激活时按最新下载记录补刷且不重复触发 (#1445)', async () => {
+    const { sync, data, onPersonalEventsChanged } = makeHarness()
+
+    // 停用期间未监听 CLOUD_SYNC_UPDATED_EVENT，直接由后台云同步提交下载结果
+    commitCloudSyncResult('2510231000', 'download', {
+      success: true,
+      reason: 'auto-login-download',
+      personalEventsApplied: { applied: true, replaced: 3 }
+    })
+
+    expect(sync.syncPendingCloudDownloadIfNeeded()).toBe(true)
+    await vi.waitFor(() => {
+      expect(data.loadCustomCourses).toHaveBeenCalledWith('2026-2027-1')
+      expect(onPersonalEventsChanged).toHaveBeenCalledTimes(1)
+    })
+
+    // 同一份下载结果已消费，再次激活不重复刷新
+    expect(sync.syncPendingCloudDownloadIfNeeded()).toBe(false)
   })
 })

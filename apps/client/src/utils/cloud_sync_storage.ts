@@ -72,9 +72,13 @@ export interface CloudSyncStatusRecord extends Record<string, unknown> {
 
 export const readCloudSyncStatusInternal = (studentId: unknown): CloudSyncStatusRecord | null => {
   const key = makeStudentKey(CLOUD_SYNC_STATUS_PREFIX, studentId)
-  if (!key) return null
-  const parsed = safeParseJson<unknown>(localStorage.getItem(key), null)
-  return parsed && typeof parsed === 'object' ? (parsed as CloudSyncStatusRecord) : null
+  if (!key || typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') return null
+  try {
+    const parsed = safeParseJson<unknown>(localStorage.getItem(key), null)
+    return parsed && typeof parsed === 'object' ? (parsed as CloudSyncStatusRecord) : null
+  } catch {
+    return null
+  }
 }
 
 export const readAutoUploadMeta = (studentId: unknown): Record<string, unknown> => {

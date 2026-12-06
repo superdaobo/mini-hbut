@@ -595,8 +595,10 @@ watch(
 )
 
 // ============ 生命周期 ============
+// #1445：将后台真源重验 revalidating 一并纳入在途态，防止重验未返回时过早消费恢复任务。
+const scheduleRequestPending = computed(() => loading.value || data.revalidating.value)
 const sessionRecovery = useScheduleSessionRecovery({
-  loading,
+  loading: scheduleRequestPending,
   isOnline: () => authStore.sessionVerified,
   needsRefresh: (wasOffline) =>
     offline.value ||
@@ -766,10 +768,11 @@ onMounted(async () => {
 })
 
 onActivated(() => {
-  // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器
+  // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器，并补读停用期间的云同步与会话恢复
   attachScheduleGlobalListeners()
   sync.refreshCloudSyncCooldown()
   sync.ensureCloudSyncCooldownTimer()
+  sync.syncPendingCloudDownloadIfNeeded()
   sessionRecovery.activate()
 })
 

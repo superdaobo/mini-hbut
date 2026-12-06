@@ -670,5 +670,6 @@ export {
   CLOUD_SYNC_UPDATED_EVENT,
   getCloudSyncCooldownState,
   getCloudSyncLocalStatus,
+  getLatestCloudSyncDownload,
   resetCloudSyncCooldownForSession
 } from './cloud_sync_state.js'

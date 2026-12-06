@@ -846,53 +846,71 @@ const handleTestNotification = async () => {
   }
 }
 
-let notificationViewActive = true
+let notificationViewUnmounted = false
+let notificationInitCompleted = false
+let notificationInitPromise: Promise<void> | null = null
 
-onMounted(async () => {
+// #1445：区分 KeepAlive 暂时停用与真正卸载，并在切回时补全未完成的首次异步初始化（权限/渠道/后台状态）。
+const ensureNotificationRuntimeInitialized = () => {
+  if (notificationInitCompleted || notificationViewUnmounted) {
+    return Promise.resolve()
+  }
+  if (notificationInitPromise) {
+    return notificationInitPromise
+  }
+  notificationInitPromise = (async () => {
+    try {
+      const { data } = await fetchDormitoryDataset()
+      if (notificationViewUnmounted) return
+      dormData.value = Array.isArray(data?.data) ? data.data : []
+    } catch {
+      if (notificationViewUnmounted) return
+      dormData.value = []
+    }
+
+    await updatePermissionState(false)
+    if (notificationViewUnmounted) return
+    await ensureAndroidChannel()
+    if (notificationViewUnmounted) return
+    await refreshRuntimeStates()
+    if (notificationViewUnmounted) return
+
+    // #616：移动端不再自动启动前台服务保活（已退役）；桌面端保留 keep-screen-on
+    if (enableBackground.value && isTauriRuntime() && !isAndroidLike() && !isIOSLike()) {
+      const result = await enableBackgroundPowerLock()
+      if (notificationViewUnmounted) return
+      backgroundLockEnabled.value = result.enabled
+      backgroundLockSource.value = result.source.join(' + ')
+      keepAliveReason.value = result.enabled ? '' : tLocale('notify.msg.keepAliveInactive')
+    }
+    notificationInitCompleted = true
+  })().finally(() => {
+    notificationInitPromise = null
+  })
+  return notificationInitPromise
+}
+
+onMounted(() => {
+  notificationViewUnmounted = false
   window.addEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
   currentRuntime.value = getRuntime()
   updateSettingsFromStorage()
   selectedPath.value = readLocalDormSelection()
   snapshot.value = getLastNotifySnapshot(props.studentId) || null
-
-  try {
-    const { data } = await fetchDormitoryDataset()
-    if (!notificationViewActive) return
-    dormData.value = Array.isArray(data?.data) ? data.data : []
-  } catch {
-    if (!notificationViewActive) return
-    dormData.value = []
-  }
-
-  await updatePermissionState(false)
-  if (!notificationViewActive) return
-  await ensureAndroidChannel()
-  if (!notificationViewActive) return
-  await refreshRuntimeStates()
-  if (!notificationViewActive) return
-
-  // #616：移动端不再自动启动前台服务保活（已退役）；桌面端保留 keep-screen-on
-  if (enableBackground.value && isTauriRuntime() && !isAndroidLike() && !isIOSLike()) {
-    const result = await enableBackgroundPowerLock()
-    if (!notificationViewActive) return
-    backgroundLockEnabled.value = result.enabled
-    backgroundLockSource.value = result.source.join(' + ')
-    keepAliveReason.value = result.enabled ? '' : tLocale('notify.msg.keepAliveInactive')
-  }
+  void ensureNotificationRuntimeInitialized()
 })
 
 onActivated(() => {
-  // #1445：KeepAlive 切回通知 Tab 时恢复快照事件监听并同步本地状态
-  notificationViewActive = true
+  // #1445：KeepAlive 切回通知 Tab 时恢复快照事件监听、同步本地状态并补全未完成的首次初始化
   window.removeEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
   window.addEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
   updateSettingsFromStorage()
   selectedPath.value = readLocalDormSelection()
   snapshot.value = getLastNotifySnapshot(props.studentId) || null
+  void ensureNotificationRuntimeInitialized()
 })
 
 onDeactivated(() => {
-  notificationViewActive = false
   window.removeEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
   clearNotificationLayoutLongPress()
   stopNotificationLayoutDrag()
@@ -900,7 +918,7 @@ onDeactivated(() => {
 })
 
 onBeforeUnmount(() => {
-  notificationViewActive = false
+  notificationViewUnmounted = true
   clearNotificationLayoutLongPress()
   stopNotificationLayoutDrag()
   stopNotificationCollisionFxLoop()

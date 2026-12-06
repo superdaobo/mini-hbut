@@ -54,6 +54,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   const { semester } = options
 
   const loading = ref(false)
+  const revalidating = ref(false)
   const scheduleData = ref<any[]>([])
   const remoteScheduleData = ref<any[]>([])
   const customScheduleData = ref<any[]>([])
@@ -73,6 +74,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   const removedOfficialCourses = ref<any[]>([])
   let renderSnapshotRevision = ''
   let activeScheduleFetches = 0
+  let activeOnlineRevalidates = 0
 
   const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
@@ -482,6 +484,8 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     const sem = String(targetSemester || semester.semester.value || semester.semesterDraft.value || '').trim()
     if (!sid) return false
     const token = ++onlineRevalidateToken
+    activeOnlineRevalidates += 1
+    revalidating.value = true
     const cacheKey = sem ? `schedule:${sid}:${sem}` : `schedule:${sid}`
     try {
       const { data } = await fetchWithCache(
@@ -517,6 +521,9 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       if (token !== onlineRevalidateToken) return false
       // 保持静默：有缓存就不恐吓；用户可手动刷新
       return false
+    } finally {
+      activeOnlineRevalidates = Math.max(0, activeOnlineRevalidates - 1)
+      revalidating.value = activeOnlineRevalidates > 0
     }
   }
 
@@ -826,6 +833,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
 
   return {
     loading,
+    revalidating,
     scheduleData,
     remoteScheduleData,
     customScheduleData,

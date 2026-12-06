@@ -34,6 +34,13 @@ export interface CloudSyncLocalStatus extends Record<string, unknown> {
 
 export const CLOUD_SYNC_UPDATED_EVENT = 'hbu-cloud-sync-updated'
 
+export interface CloudSyncDownloadRecord {
+  updatedAt: number
+  detail: Record<string, unknown>
+}
+
+const latestCloudDownloadByStudent = new Map<string, CloudSyncDownloadRecord>()
+
 const dispatchCloudSyncEvent = (detail: Record<string, unknown> = {}): void => {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
   window.dispatchEvent(new CustomEvent(CLOUD_SYNC_UPDATED_EVENT, { detail }))
@@ -91,13 +98,45 @@ export const commitCloudSyncResult = (
   patch.lastActionSource = result.source
   patch.lastCooldown = result.cooldown
   const saved = writeCloudSyncStatus(sid, patch)
-  dispatchCloudSyncEvent({
+  const eventDetail = {
     ...(saved || {}),
     ...result,
     studentId: sid,
     ...(payload && typeof payload === 'object' ? payload : {})
-  })
+  }
+  if (result.action === 'download' && result.success) {
+    latestCloudDownloadByStudent.set(sid, {
+      updatedAt: now,
+      detail: eventDetail
+    })
+  }
+  dispatchCloudSyncEvent(eventDetail)
   return saved
+}
+
+export const getLatestCloudSyncDownload = (studentId: unknown): CloudSyncDownloadRecord | null => {
+  const sid = toSafeText(studentId)
+  if (!sid) return null
+  const inMemory = latestCloudDownloadByStudent.get(sid)
+  if (inMemory) return inMemory
+  const persisted = readCloudSyncStatusInternal(sid)
+  const lastDownloadAt = Number(persisted?.lastDownloadAt || 0)
+  if (!persisted || !persisted.lastDownloadOk || !Number.isFinite(lastDownloadAt) || lastDownloadAt <= 0) {
+    return null
+  }
+  return {
+    updatedAt: lastDownloadAt,
+    detail: {
+      ...persisted,
+      studentId: sid,
+      action: 'download',
+      success: true,
+      updatedAt: lastDownloadAt,
+      personalEventsApplied: {
+        applied: persisted.lastDownloadApplyPersonalEvents !== false
+      }
+    }
+  }
 }
 
 export const getCloudSyncLocalStatus = (studentId: unknown): CloudSyncLocalStatus | null => {

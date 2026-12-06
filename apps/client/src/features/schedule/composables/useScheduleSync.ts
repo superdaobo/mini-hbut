@@ -4,8 +4,8 @@
  */
 import { computed, ref } from 'vue'
 import {
-
   getCloudSyncCooldownState,
+  getLatestCloudSyncDownload,
   runCloudSyncDownload,
   runCloudSyncUpload
 } from '../../../utils/cloud_sync.js'
@@ -36,6 +36,11 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
   const syncDownloadCooldownMs = ref(0)
   const syncStatusText = ref('')
   let syncCooldownTimer: number | null = null
+  const readInitialCloudDownloadTs = () => {
+    const sid = String(props.studentId || '').trim()
+    return sid ? (getLatestCloudSyncDownload(sid)?.updatedAt ?? 0) : 0
+  }
+  let lastAppliedCloudDownloadAt = readInitialCloudDownloadTs()
 
   const syncUploadCooldownText = computed(() => formatCooldownText(syncUploadCooldownMs.value))
   const syncDownloadCooldownText = computed(() => formatCooldownText(syncDownloadCooldownMs.value))
@@ -91,10 +96,27 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     if (!sid || !targetSid || sid !== targetSid) return
     refreshCloudSyncCooldown()
     if (detail?.action !== 'download' || !detail?.success) return
+    const updatedAt = Number(detail?.updatedAt || Date.now())
+    if (Number.isFinite(updatedAt) && updatedAt > lastAppliedCloudDownloadAt) {
+      lastAppliedCloudDownloadAt = updatedAt
+    }
     if (syncDownloading.value) return
     void refreshScheduleAfterCloudDownload(detail).catch((error) => {
       console.warn('[Schedule] cloud sync auto refresh failed:', error)
     })
+  }
+
+  /** #1445：课表停用期间移除了全局云同步监听；重新激活时按最新下载时间戳补读一次课表与个人日程 */
+  const syncPendingCloudDownloadIfNeeded = () => {
+    const sid = String(props.studentId || '').trim()
+    if (!sid || syncDownloading.value) return false
+    const latest = getLatestCloudSyncDownload(sid)
+    if (!latest || latest.updatedAt <= lastAppliedCloudDownloadAt) return false
+    lastAppliedCloudDownloadAt = latest.updatedAt
+    void refreshScheduleAfterCloudDownload(latest.detail).catch((error) => {
+      console.warn('[Schedule] cloud sync reactivation refresh failed:', error)
+    })
+    return true
   }
 
   const handleScheduleVisibilityChange = () => {
@@ -197,6 +219,10 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
         }
         return
       }
+      const latestDownload = getLatestCloudSyncDownload(sid)
+      if (latestDownload && latestDownload.updatedAt > lastAppliedCloudDownloadAt) {
+        lastAppliedCloudDownloadAt = latestDownload.updatedAt
+      }
       await refreshScheduleAfterCloudDownload(result)
       refreshCloudSyncCooldown()
       if (result?.empty) {
@@ -224,6 +250,7 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     clearCloudSyncCooldownTimer,
     ensureCloudSyncCooldownTimer,
     refreshScheduleAfterCloudDownload,
+    syncPendingCloudDownloadIfNeeded,
     handleCloudSyncUpdated,
     handleScheduleVisibilityChange,
     handleCloudSyncUpload,

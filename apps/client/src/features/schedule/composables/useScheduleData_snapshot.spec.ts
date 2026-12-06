@@ -253,6 +253,32 @@ describe('课表周次快照', () => {
     expect(schedule.data.loading.value).toBe(false)
   })
 
+  it('后台 revalidateScheduleOnline 在途期间暴露 revalidating=true，迟到 need_login 结束后提交过期态并解除在途 (#1445)', async () => {
+    const expired = {
+      data: { success: false, need_login: true, error: '会话已过期' },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config: {}
+    }
+    let finishRevalidate!: (value: typeof expired) => void
+    const pendingResp = new Promise<typeof expired>((resolve) => { finishRevalidate = resolve })
+    const postSpy = vi.spyOn(axios, 'post').mockReturnValueOnce(pendingResp as any)
+    onTestFinished(() => {
+      finishRevalidate(expired)
+      postSpy.mockRestore()
+    })
+
+    const schedule = openSchedule()
+    const promise = schedule.data.revalidateScheduleOnline('2028-2029-1')
+    expect(schedule.data.revalidating.value).toBe(true)
+
+    finishRevalidate(expired)
+    await promise
+    expect(schedule.data.revalidating.value).toBe(false)
+    expect(schedule.data.sessionExpired.value).toBe(true)
+  })
+
   it('跨周后旧快照静态停留在第 1 周时，重新进入课表自动定位到今日真实当前周 (#1435)', () => {
     vi.useFakeTimers()
     try {

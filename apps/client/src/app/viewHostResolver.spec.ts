@@ -207,10 +207,18 @@ describe('viewHostResolver (#1445)', () => {
     expect(devCompiled.errors).toEqual([])
     expect(devCompiled.code).not.toContain('_createCommentVNode(')
 
-    // 6. 课表的 KeepAlive 和会话事件共用恢复逻辑，等待在途请求完成后再决定是否补刷。
+    // 6. 课表的 KeepAlive 和会话事件共用恢复逻辑，等待在途请求（含后台重验）完成后再决定是否补刷，并补读停用期云同步。
+    expect(scheduleSource).toContain('data.revalidating.value')
+    expect(scheduleSource).toMatch(/onActivated\(\(\) => \{[\s\S]*?sync\.syncPendingCloudDownloadIfNeeded\(\)/)
     expect(scheduleSource).toMatch(/onActivated\(\(\) => \{[\s\S]*?sessionRecovery\.activate\(\)/)
     expect(scheduleSource).toMatch(/onDeactivated\(\(\) => \{[\s\S]*?sessionRecovery\.deactivate\(\)/)
     expect(scheduleSource).toContain('sessionRecovery.notifyOnline()')
+
+    // 7. PR #1450 Codex P2 回归：首页停用释放天气弹窗滚动锁、通知页区分停用与卸载并补全初始化
+    expect(dashboardSource).toMatch(/onDeactivated\(\(\) => \{[\s\S]*?showWeatherDetail\.value = false[\s\S]*?releaseWeatherScrollLock\(\)/)
+    expect(notifySource).toContain('notificationViewUnmounted')
+    expect(notifySource).toMatch(/onActivated\(\(\) => \{[\s\S]*?ensureNotificationRuntimeInitialized\(\)/)
+    expect(notifySource).toMatch(/onBeforeUnmount\(\(\) => \{[\s\S]*?notificationViewUnmounted = true/)
   })
 
   it('Vue 运行时实测：KeepAlive 绑定 keepAliveSessionKey 后，切号立即卸载旧账号全部缓存实例且切回不复用旧实例', async () => {

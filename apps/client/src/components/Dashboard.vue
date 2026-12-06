@@ -878,16 +878,31 @@ const weatherData = ref({
   forecast: []
 })
 const showWeatherDetail = ref(false)
+let weatherScrollLockShell = null
+let weatherScrollLockPrevOverflowY = ''
+
+const releaseWeatherScrollLock = () => {
+  if (!weatherScrollLockShell) return
+  weatherScrollLockShell.style.overflowY = weatherScrollLockPrevOverflowY
+  weatherScrollLockShell = null
+  weatherScrollLockPrevOverflowY = ''
+}
+
 watch(showWeatherDetail, (isOpen, _previousValue, onCleanup) => {
-  if (!isOpen) return
+  if (!isOpen) {
+    releaseWeatherScrollLock()
+    return
+  }
   const shell = document.querySelector('.app-shell')
   if (!(shell instanceof HTMLElement)) return
 
-  // 弹窗外的主页保持在原来的滚动位置，关闭或卸载时恢复滚动。
-  const previousOverflowY = shell.style.overflowY
+  // 弹窗外的主页保持在原来的滚动位置，关闭、停用或卸载时立即恢复滚动。
+  releaseWeatherScrollLock()
+  weatherScrollLockShell = shell
+  weatherScrollLockPrevOverflowY = shell.style.overflowY
   shell.style.overflowY = 'hidden'
   onCleanup(() => {
-    shell.style.overflowY = previousOverflowY
+    releaseWeatherScrollLock()
   })
 })
 const forecastTemperatureBounds = computed(() => getForecastTemperatureBounds(weatherData.value.forecast))
@@ -1350,7 +1365,9 @@ onActivated(() => {
 })
 
 onDeactivated(() => {
-  // #1445：切离首页时暂停后台定时器、全局监听与拖拽态，降低非活跃 Tab 开销并防止串扰
+  // #1445：切离首页时关闭天气弹窗并同步释放 .app-shell 共享滚动锁，暂停后台定时器、全局监听与拖拽态
+  showWeatherDetail.value = false
+  releaseWeatherScrollLock()
   detachDashboardGlobalListeners()
   clearHomeLayoutLongPress()
   stopHomeLayoutDrag()
@@ -1359,6 +1376,8 @@ onDeactivated(() => {
 })
 
 onBeforeUnmount(() => {
+  showWeatherDetail.value = false
+  releaseWeatherScrollLock()
   detachCardSpotlight()
   clearHomeLayoutLongPress()
   stopHomeLayoutDrag()
