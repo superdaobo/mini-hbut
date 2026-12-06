@@ -10,6 +10,7 @@ on:
       - "website/modules-src/**"
       - "website/public/modules/**"
       - "scripts/build_website_modules.mjs"
+      - "scripts/module_manifest_signer.mjs"
       - "scripts/build_release_manifests.mjs"
       - "scripts/prune_website_module_versions.mjs"
       - ".github/workflows/website-modules.yml"
@@ -117,6 +118,9 @@ jobs:
           MODULE_SOURCE_ROOT: website/modules-src
           MODULE_OUTPUT_ROOT: website-next/public/modules
           MODULE_BASE_URL: https://hbut.6661111.xyz/modules
+          MODULE_SIGNING_PRIVATE_KEY: ${{ secrets.MODULE_SIGNING_PRIVATE_KEY }}
+          MODULE_SIGNING_KEY_ID: prod-2026-01
+          MODULE_SIGNING_REQUIRED: "1"
         run: |
           set -euo pipefail
           mkdir -p .ci-logs

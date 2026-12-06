@@ -772,12 +772,28 @@ export const writeCachedManifestSnapshot = (manifest) => {
     package_url: safeText(manifest?.package_url),
     package_urls: toUniqueTextList(manifest?.package_urls),
     package_sha256: safeText(manifest?.package_sha256),
+    package_size: Number(manifest?.package_size || 0),
     channel: safeText(manifest?.channel),
     entry_path: safeText(manifest?.entry_path || 'index.html'),
     min_compatible_version: safeText(manifest?.min_compatible_version),
     published_at: safeText(manifest?.published_at),
     release_notes: safeText(manifest?.release_notes),
-    open_url: safeText(manifest?.open_url)
+    open_url: safeText(manifest?.open_url),
+    // 保留全部参与 Ed25519 验签的安全元数据，避免离线/弱网回落本地缓存时触发 MODULE_SIGNATURE_MISSING
+    ...(manifest?.signature && typeof manifest.signature === 'object' ? { signature: manifest.signature } : {}),
+    ...(manifest?.compat && typeof manifest.compat === 'object' ? { compat: manifest.compat } : {}),
+    ...(manifest?.publisher_key_id ? { publisher_key_id: safeText(manifest.publisher_key_id) } : {}),
+    ...(manifest?.release_seq !== null &&
+    manifest?.release_seq !== undefined &&
+    String(manifest.release_seq).trim() !== '' &&
+    Number.isFinite(Number(manifest.release_seq))
+      ? { release_seq: Number(manifest.release_seq) }
+      : {}),
+    ...(Array.isArray(manifest?.permissions) ? { permissions: manifest.permissions } : {}),
+    ...(manifest?.protocol_version !== undefined ? { protocol_version: manifest.protocol_version } : {}),
+    ...(manifest?.sdk_version ? { sdk_version: safeText(manifest.sdk_version) } : {}),
+    ...(manifest?.sdk_sha256 ? { sdk_sha256: safeText(manifest.sdk_sha256) } : {}),
+    ...(manifest?.sdk_protocol_version !== undefined ? { sdk_protocol_version: manifest.sdk_protocol_version } : {})
   }
   writeStorageJson(MODULE_MANIFEST_CACHE_STORAGE_KEY, cacheMap)
 }

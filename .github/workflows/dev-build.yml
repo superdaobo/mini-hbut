@@ -1120,6 +1120,9 @@ jobs:
           MODULE_OUTPUT_ROOT: website-next/public/modules
           MODULE_BASE_URL: https://hbut.6661111.xyz/modules
           MODULE_VERSION: ${{ needs.meta.outputs.beta_version }}
+          MODULE_SIGNING_PRIVATE_KEY: ${{ secrets.MODULE_SIGNING_PRIVATE_KEY }}
+          MODULE_SIGNING_KEY_ID: prod-2026-01
+          MODULE_SIGNING_REQUIRED: "1"
         run: |
           set -euo pipefail
           node scripts/build_website_modules.mjs
