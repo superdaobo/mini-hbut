@@ -65,6 +65,58 @@ describe('fetchModuleManifest 安全元数据透传 (#1436)', () => {
     })
   })
 
+  it('弱网回落本地 manifest 缓存时同样保留 signature / package_size / release_seq 等验签字段', async () => {
+    const manifestUrl = 'https://hbut.6661111.xyz/modules/main/more_panel/manifest.json'
+    const remotePayload = {
+      schema_version: 1,
+      module_id: 'more_panel',
+      module_name: '湖工游乐场',
+      version: '20261206040000-abcdef1',
+      channel: 'main',
+      entry_path: 'index.html',
+      package_url: 'https://hbut.6661111.xyz/modules/main/more_panel/20261206040000-abcdef1/bundle.zip',
+      package_sha256: 'c'.repeat(64),
+      package_size: 88210,
+      open_url: 'https://hbut.6661111.xyz/modules/main/more_panel/20261206040000-abcdef1/site/index.html',
+      min_compatible_version: '',
+      release_seq: 1796532000,
+      permissions: [],
+      publisher_key_id: 'prod-2026-01',
+      compat: { host_min: '', bridge_protocol: 1 },
+      signature: {
+        alg: 'ed25519',
+        key_id: 'prod-2026-01',
+        value: 'cached-sig-base64url'
+      }
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => remotePayload
+      })
+    )
+    await fetchModuleManifest(manifestUrl, { allowCache: true })
+
+    // 模拟断网，强制走 readCachedManifestSnapshot
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network offline')))
+    const cached = await fetchModuleManifest(manifestUrl, { allowCache: true })
+
+    expect(cached.from_cache).toBe(true)
+    expect(cached.package_size).toBe(88210)
+    expect(cached.release_seq).toBe(1796532000)
+    expect(cached.publisher_key_id).toBe('prod-2026-01')
+    expect(cached.permissions).toEqual([])
+    expect(cached.compat).toEqual({ host_min: '', bridge_protocol: 1 })
+    expect(cached.signature).toEqual({
+      alg: 'ed25519',
+      key_id: 'prod-2026-01',
+      value: 'cached-sig-base64url'
+    })
+  })
+
   it('上游 release_seq 为 null 或空串时不会误写为 0', async () => {
     for (const badSeq of [null, '', '   ', undefined]) {
       vi.stubGlobal(
