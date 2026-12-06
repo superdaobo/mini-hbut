@@ -107,6 +107,12 @@ export const detectRenderMode = (role, content = '') => {
   return 'markdown'
 }
 
+const makeLocalChatId = (prefix) => {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${prefix}_${Date.now()}_${suffix}`
+}
+
 export const normalizeMessage = (msg = {}) => {
   const role = msg?.role === 'user' ? 'user' : 'assistant'
   const content = sanitizeStreamText(String(msg?.content || ''))
@@ -114,7 +120,7 @@ export const normalizeMessage = (msg = {}) => {
   const runtimeStreaming = Boolean(msg?.runtimeStreaming)
   return {
     ...msg,
-    id: msg?.id || `msg_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
+    id: msg?.id || makeLocalChatId('msg'),
     role,
     content,
     thinking: sanitizeStreamText(String(msg?.thinking || '')),
@@ -151,7 +157,7 @@ export const makeSession = ({
   messages: seedMessages,
   loaded = false
 } = {}) => ({
-  id: id || `local_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
+  id: id || makeLocalChatId('local'),
   remoteSessionId,
   title,
   preview,
