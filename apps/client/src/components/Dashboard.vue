@@ -222,10 +222,11 @@ const todayLoading = ref(false)
 const todayError = ref('')
 const nowTick = ref(Date.now())
 let todayRequestToken = 0
-let activeTodayFetchCount = 0
+const activeTodayRequestTokens = new Set()
+let isDashboardUnmounted = false
 let lastTodayCoursesDateKey = ''
 let latestStaleScheduleCacheKey = ''
-const pendingSwrFreshByKey = new Map()
+const pendingSwrFreshByToken = new Map()
 let clockTimer = null
 const CLOCK_TICK_MS = 1000
 
@@ -579,8 +580,9 @@ const buildTodayCourses = (courses, currentWeek) => {
 }
 
 const fetchTodayCourses = async () => {
+  if (isDashboardUnmounted) return
   const token = ++todayRequestToken
-  activeTodayFetchCount += 1
+  activeTodayRequestTokens.add(token)
   nowTick.value = Date.now()
   let sid = ''
   let personalItems = []
@@ -588,7 +590,7 @@ const fetchTodayCourses = async () => {
     if (!props.isLoggedIn || !props.studentId) {
       lastTodayCoursesDateKey = ''
       latestStaleScheduleCacheKey = ''
-      pendingSwrFreshByKey.clear()
+      pendingSwrFreshByToken.clear()
       todayCourses.value = []
       homeSearchCourses.value = []
       todayError.value = ''
@@ -597,6 +599,7 @@ const fetchTodayCourses = async () => {
     lastTodayCoursesDateKey = getTodayIsoDate()
     sid = String(props.studentId || '').trim()
     const isSameActiveAccount = () =>
+      !isDashboardUnmounted &&
       props.isLoggedIn &&
       sid === String(props.studentId || '').trim()
     const isCurrentRequest = () =>
@@ -644,7 +647,7 @@ const fetchTodayCourses = async () => {
       todayError.value = ''
       if (isFresh) {
         latestStaleScheduleCacheKey = ''
-        pendingSwrFreshByKey.delete(cacheKey)
+        pendingSwrFreshByToken.delete(token)
       } else {
         latestStaleScheduleCacheKey = cacheKey
       }
@@ -667,11 +670,14 @@ const fetchTodayCourses = async () => {
             const currentPreferred = String(getPreferredScheduleSemester()?.semester || '').trim()
             const currentCacheKey = buildScheduleCacheKey(props.studentId, currentPreferred)
             if (currentCacheKey === cacheKey) {
-              if (activeTodayFetchCount > 0) {
-                // 较新的前台请求仍在途：绝不递增 token 打断它，只暂存同 key 的新鲜载荷供其在陈旧渲染后消费。
-                pendingSwrFreshByKey.set(cacheKey, rsp.data)
+              const latestToken = todayRequestToken
+              if (activeTodayRequestTokens.has(latestToken)) {
+                // 仅当「最新前台请求」本身仍在途时才暂存，不受已过期请求挂起状态干扰；
+                // 同步写回缓存并把新鲜载荷绑定给最新 token，绝不递增 token 打断它。
+                setCachedData(cacheKey, rsp.data)
+                pendingSwrFreshByToken.set(latestToken, { cacheKey, payload: rsp.data })
               } else if (latestStaleScheduleCacheKey === cacheKey) {
-                // 无在途前台请求，且当前界面正停留在同一 cacheKey 的陈旧缓存（因 backgroundRefreshInflight 去重所致）：
+                // 最新前台请求已结束，且当前界面正停留在同一 cacheKey 的陈旧缓存（因 backgroundRefreshInflight 去重所致）：
                 // 写回新鲜缓存并触发一次最新刷新。
                 setCachedData(cacheKey, rsp.data)
                 void fetchTodayCourses()
@@ -721,21 +727,23 @@ const fetchTodayCourses = async () => {
     }
     await applyHomeSchedulePayload(payload, customCourses, { fresh: payloadIsFresh })
     stalePaintCompleted = true
-    const queuedFresh = !payloadIsFresh ? pendingSwrFreshByKey.get(cacheKey) : null
+    const queuedEntry = !payloadIsFresh ? pendingSwrFreshByToken.get(token) : null
+    const queuedFresh = queuedEntry && queuedEntry.cacheKey === cacheKey ? queuedEntry.payload : null
     const pendingFresh = freshPayloadFromSwr || queuedFresh
     if (pendingFresh && pendingFresh !== payload && isCurrentRequest()) {
-      pendingSwrFreshByKey.delete(cacheKey)
+      pendingSwrFreshByToken.delete(token)
       await applyHomeSchedulePayload(pendingFresh, null, { fresh: true })
     }
   } catch (error) {
-    if (token !== todayRequestToken || !props.isLoggedIn || (sid && sid !== String(props.studentId || '').trim())) return
+    if (token !== todayRequestToken || isDashboardUnmounted || !props.isLoggedIn || (sid && sid !== String(props.studentId || '').trim())) return
     latestStaleScheduleCacheKey = ''
     todayCourses.value = personalItems
     homeSearchCourses.value = []
     todayError.value = personalItems.length > 0 ? '' : t(todayI18n.value.loadFailed)
   } finally {
-    activeTodayFetchCount = Math.max(0, activeTodayFetchCount - 1)
-    if (token === todayRequestToken && props.isLoggedIn && (!sid || sid === String(props.studentId || '').trim())) {
+    activeTodayRequestTokens.delete(token)
+    pendingSwrFreshByToken.delete(token)
+    if (token === todayRequestToken && !isDashboardUnmounted && props.isLoggedIn && (!sid || sid === String(props.studentId || '').trim())) {
       todayLoading.value = false
     }
   }
@@ -1166,6 +1174,10 @@ onDeactivated(() => {
 })
 
 onBeforeUnmount(() => {
+  isDashboardUnmounted = true
+  activeTodayRequestTokens.clear()
+  pendingSwrFreshByToken.clear()
+  latestStaleScheduleCacheKey = ''
   showWeatherDetail.value = false
   releaseWeatherScrollLock()
   detachCardSpotlight()

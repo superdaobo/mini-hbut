@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { ref } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { readDarkModeCss } from '../utils/test_css_bundle'
 import { readContractSource, readDashboardContractSources, readVueContractSource } from '../utils/contract_source_test'
@@ -83,9 +85,9 @@ describe('Dashboard 今日安排个人日程契约 (#850)', () => {
     expect(vue).toContain('syncNowTick({ refreshOnDateChange: false })')
     expect(vue).toContain('applyHomeSchedulePayload')
     expect(vue).toContain('freshPayloadFromSwr')
-    expect(vue).toContain('activeTodayFetchCount')
+    expect(vue).toContain('activeTodayRequestTokens')
     expect(vue).toContain('latestStaleScheduleCacheKey')
-    expect(vue).toContain('pendingSwrFreshByKey')
+    expect(vue).toContain('pendingSwrFreshByToken')
     expect(vue).toContain('currentCacheKey === cacheKey')
     expect(vue).toContain("window.addEventListener('hbu-session-online', handleHomeSessionOnline)")
     expect(vue).toContain("window.removeEventListener('hbu-session-online', handleHomeSessionOnline)")
@@ -143,5 +145,290 @@ describe('Dashboard 全局离线状态指示（E2 #1147，epic #1145）', () => 
     }
     expect(zh).toContain("'home.maint.title.deviceOffline': '当前离线',")
     expect(zh).toContain("'home.maint.hint.deviceOffline': '当前离线 · 展示本地缓存数据 · 恢复网络后自动刷新',")
+  })
+})
+
+describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
+  type Deferred<T = any> = {
+    promise: Promise<T>
+    resolve: (value: T) => void
+    reject: (error: unknown) => void
+  }
+  const deferred = <T = any>(): Deferred<T> => {
+    let resolve!: (value: T) => void
+    let reject!: (error: unknown) => void
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+  const flushMicrotasks = async (rounds = 8) => {
+    for (let i = 0; i < rounds; i += 1) {
+      await Promise.resolve()
+    }
+  }
+
+  const createHarness = (opts?: {
+    preferredSemester?: () => string
+    fetchPersonalEventsForToday?: () => Promise<any[]>
+    fetchCustomCoursesForToday?: (semester: string) => Promise<any[]>
+    axiosPost?: (url: string, body: any) => Promise<any>
+    initialStaleByKey?: Record<string, any>
+  }) => {
+    const vue = readVueContractSource('src/components/Dashboard.vue')
+    const start = vue.indexOf('const fetchTodayCourses = async () => {')
+    const end = vue.indexOf('// 模块列表（BASE_MODULES', start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const fnSource = vue.slice(start, end)
+
+    const freshCache = new Map<string, { data: any }>()
+    const staleCache = new Map<string, any>(Object.entries(opts?.initialStaleByKey || {}))
+    const backgroundInflight = new Map<string, Promise<void>>()
+    const storage = new Map<string, string>()
+
+    const todayCourses = ref<any[]>([])
+    const homeSearchCourses = ref<any[]>([])
+    const todayLoading = ref(false)
+    const todayError = ref('')
+    const nowTick = ref(Date.now())
+    const props = { isLoggedIn: true, studentId: '20230001' }
+
+    const getPreferred = opts?.preferredSemester || (() => '2025-2026-2')
+    const setCachedData = (key: string, data: any) => {
+      freshCache.set(key, { data })
+      staleCache.set(key, data)
+    }
+    const getCachedData = (key: string) => freshCache.get(key) || null
+
+    const fetchWithCache = async (key: string, fetcher: () => Promise<any>) => {
+      const fresh = getCachedData(key)
+      if (fresh) {
+        return { data: fresh.data, fromCache: true, stale: false }
+      }
+      if (staleCache.has(key)) {
+        if (!backgroundInflight.has(key)) {
+          const task = (async () => {
+            try {
+              const data = await fetcher()
+              if (data?.success && !data.offline) {
+                setCachedData(key, data)
+              }
+            } finally {
+              backgroundInflight.delete(key)
+            }
+          })()
+          backgroundInflight.set(key, task)
+        }
+        return { data: staleCache.get(key), fromCache: true, stale: true }
+      }
+      const data = await fetcher()
+      if (data?.success && !data.offline) {
+        setCachedData(key, data)
+      }
+      return { data, fromCache: false, stale: false }
+    }
+
+    const script = `
+      let todayRequestToken = 0
+      const activeTodayRequestTokens = new Set()
+      let isDashboardUnmounted = false
+      let lastTodayCoursesDateKey = ''
+      let latestStaleScheduleCacheKey = ''
+      const pendingSwrFreshByToken = new Map()
+      ${fnSource}
+      ;({
+        fetchTodayCourses,
+        getState: () => ({
+          todayRequestToken,
+          activeTokens: [...activeTodayRequestTokens],
+          latestStaleScheduleCacheKey,
+          pendingSize: pendingSwrFreshByToken.size
+        })
+      })
+    `
+
+    const ctx = {
+      props,
+      todayCourses,
+      homeSearchCourses,
+      todayLoading,
+      todayError,
+      nowTick,
+      API_BASE: '/api',
+      DEFAULT_SWR_OPTIONS: { staleWhileRevalidate: true, priority: 'foreground' },
+      todayI18n: ref({ loadFailed: 'home.today.loadFailed' }),
+      periodTimeMap: {},
+      t: (k: string) => k,
+      getTodayIsoDate: () => '2026-03-09',
+      getPreferredScheduleSemester: () => ({ semester: getPreferred() }),
+      buildScheduleCacheKey: (sid: string, sem: string) => (sem ? `schedule:${sid}:${sem}` : `schedule:${sid}`),
+      getCachedData,
+      setCachedData,
+      fetchWithCache,
+      axios: {
+        post: opts?.axiosPost || (async () => ({ data: { success: true, data: [], meta: { semester: getPreferred() } } }))
+      },
+      fetchPersonalEventsForToday: opts?.fetchPersonalEventsForToday || (async () => []),
+      buildTodayPersonalEvents: (items: any[]) => items,
+      fetchCustomCoursesForToday: opts?.fetchCustomCoursesForToday || (async () => []),
+      getCurrentWeek: () => 2,
+      isTestAccountSession: () => false,
+      readCachedScheduleMeta: () => null,
+      readCachedScheduleMetaForSemester: () => null,
+      isVacationPreviousMeta: () => false,
+      buildEffectiveSchedule: (_sid: string, _sem: string, remote: any[], custom: any[]) => [...remote, ...custom],
+      buildTodayCourses: (courses: any[]) => courses.map((c) => ({ name: c.name })),
+      mergeTodayTimelineItems: (courses: any[], events: any[]) => [...courses, ...events],
+      buildWeeklyCourseSearchEntries: ({ courses }: { courses: any[] }) => courses,
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => { storage.set(k, String(v)) }
+      }
+    }
+
+    const api = runInNewContext(script, ctx)
+    return { ...api, todayCourses, freshCache, staleCache, backgroundInflight }
+  }
+
+  it('已过期的挂起请求不会阻塞陈旧缓存去重后的最新课表刷新', async () => {
+    const key = 'schedule:20230001:2025-2026-2'
+    const stalePayload = { success: true, data: [{ name: '昨日旧课' }], meta: { semester: '2025-2026-2' } }
+    const freshPayload = { success: true, data: [{ name: '今日最新课' }], meta: { semester: '2025-2026-2' } }
+    const expiredPersonalGate = deferred<any[]>()
+    const swrGate = deferred<any>()
+    let personalCall = 0
+
+    const h = createHarness({
+      initialStaleByKey: { [key]: stalePayload },
+      fetchPersonalEventsForToday: () => {
+        personalCall += 1
+        return personalCall === 1 ? expiredPersonalGate.promise : Promise.resolve([])
+      },
+      axiosPost: () => swrGate.promise
+    })
+
+    // Req1：在个人日程阶段挂起，后续会被 Req2/Req3 取代成为“已过期请求”
+    const req1 = h.fetchTodayCourses()
+    // Req2：命中陈旧缓存并启动 SWR 后台回源，然后完成陈旧渲染
+    const req2 = h.fetchTodayCourses()
+    await req2
+    expect(h.todayCourses.value).toEqual([{ name: '昨日旧课' }])
+
+    // Req3：命中同一陈旧缓存（被 backgroundRefreshInflight 去重），并先于 SWR 完成
+    const req3 = h.fetchTodayCourses()
+    await req3
+    expect(h.todayCourses.value).toEqual([{ name: '昨日旧课' }])
+    // 此时只有已过期的 token=1 仍在挂起，最新 token=3 已结束
+    expect(h.getState().activeTokens).toEqual([1])
+
+    // SWR 回源返回最新课表：不能因过期的 Req1 挂起而漏掉刷新
+    swrGate.resolve({ data: freshPayload })
+    await flushMicrotasks()
+    expect(h.todayCourses.value).toEqual([{ name: '今日最新课' }])
+    expect(h.getState().latestStaleScheduleCacheKey).toBe('')
+
+    // 最后让已过期的 Req1 返回，不得回退或污染状态
+    expiredPersonalGate.resolve([])
+    await req1
+    expect(h.todayCourses.value).toEqual([{ name: '今日最新课' }])
+    expect(h.getState().activeTokens).toEqual([])
+    expect(h.getState().pendingSize).toBe(0)
+  })
+
+  it('旧后台结果不会打断仍在途的新前台请求，且新前台请求在陈旧渲染后可升级到最新课表', async () => {
+    const key = 'schedule:20230001:2025-2026-2'
+    const stalePayload = { success: true, data: [{ name: '陈旧课' }], meta: { semester: '2025-2026-2' } }
+    const freshPayload = { success: true, data: [{ name: '最新课' }], meta: { semester: '2025-2026-2' } }
+    const swrGate = deferred<any>()
+    const req2CustomGate = deferred<any[]>()
+    let customCall = 0
+
+    const h = createHarness({
+      initialStaleByKey: { [key]: stalePayload },
+      fetchCustomCoursesForToday: () => {
+        customCall += 1
+        return customCall === 2 ? req2CustomGate.promise : Promise.resolve([])
+      },
+      axiosPost: () => swrGate.promise
+    })
+
+    // Req1：启动 SWR 并完成陈旧渲染
+    await h.fetchTodayCourses()
+    // Req2：同 key 去重命中陈旧缓存，正停在自定义课程拉取（在途前台请求）
+    const req2 = h.fetchTodayCourses()
+    await flushMicrotasks()
+    const tokenBeforeSwr = h.getState().todayRequestToken
+
+    // Req1 的 SWR 返回：绝不能递增 token 打断 Req2
+    swrGate.resolve({ data: freshPayload })
+    await flushMicrotasks()
+    expect(h.getState().todayRequestToken).toBe(tokenBeforeSwr)
+
+    // Req2 继续完成并消费暂存的新鲜载荷
+    req2CustomGate.resolve([])
+    await req2
+    expect(h.todayCourses.value).toEqual([{ name: '最新课' }])
+    expect(h.getState().pendingSize).toBe(0)
+  })
+
+  it('无缓存并发时，旧响应先返回不会覆盖或打断仍在途的较新前台请求', async () => {
+    const olderGate = deferred<any>()
+    const newerGate = deferred<any>()
+    let queryCall = 0
+
+    const h = createHarness({
+      axiosPost: () => {
+        queryCall += 1
+        return queryCall === 1 ? olderGate.promise : newerGate.promise
+      }
+    })
+
+    const req1 = h.fetchTodayCourses()
+    await flushMicrotasks()
+    expect(queryCall).toBe(1)
+
+    const req2 = h.fetchTodayCourses()
+    await flushMicrotasks()
+    expect(queryCall).toBe(2)
+
+    olderGate.resolve({ data: { success: true, data: [{ name: '旧请求结果' }], meta: { semester: '2025-2026-2' } } })
+    await req1
+    newerGate.resolve({ data: { success: true, data: [{ name: '新请求结果' }], meta: { semester: '2025-2026-2' } } })
+    await req2
+
+    expect(h.todayCourses.value).toEqual([{ name: '新请求结果' }])
+    expect(h.getState().pendingSize).toBe(0)
+  })
+
+  it('已切到新学期后，旧学期的迟到 SWR 响应不会覆盖新学期首页课表', async () => {
+    let currentSem = '2025-2026-1'
+    const oldKey = 'schedule:20230001:2025-2026-1'
+    const newKey = 'schedule:20230001:2025-2026-2'
+    const oldSwrGate = deferred<any>()
+
+    const h = createHarness({
+      preferredSemester: () => currentSem,
+      initialStaleByKey: {
+        [oldKey]: { success: true, data: [{ name: '旧学期陈旧课' }], meta: { semester: '2025-2026-1' } },
+        [newKey]: { success: true, data: [{ name: '新学期陈旧课' }], meta: { semester: '2025-2026-2' } }
+      },
+      axiosPost: (_url, body) => {
+        if (body?.semester === '2025-2026-1') return oldSwrGate.promise
+        return Promise.resolve({
+          data: { success: true, data: [{ name: '新学期最新课' }], meta: { semester: '2025-2026-2' } }
+        })
+      }
+    })
+
+    await h.fetchTodayCourses()
+    currentSem = '2025-2026-2'
+    await h.fetchTodayCourses()
+    await flushMicrotasks()
+    expect(h.todayCourses.value).toEqual([{ name: '新学期最新课' }])
+
+    oldSwrGate.resolve({
+      data: { success: true, data: [{ name: '旧学期迟到课' }], meta: { semester: '2025-2026-1' } }
+    })
+    await flushMicrotasks()
+    expect(h.todayCourses.value).toEqual([{ name: '新学期最新课' }])
   })
 })
