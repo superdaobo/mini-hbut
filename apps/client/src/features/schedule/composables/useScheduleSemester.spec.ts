@@ -108,4 +108,37 @@ describe('useScheduleSemester #1322 weekOfToday 门控', () => {
     // 前进方向：当前周(10) >= 选中周(1) → week-slide-left
     expect(s.weekTransitionName.value).toBe('week-slide-left')
   })
+
+  it('refreshTodayDate：跨日更新 weekDates.isToday，跨周时自动推进当前周并保持手动翻周不被覆盖', () => {
+    const s = makeSemester()
+    const baseStart = new Date(2026, 8, 7) // 2026-09-07（周一）
+    s.applyMeta(
+      { start_date: isoOf(baseStart), total_weeks: 20, current_week: 1 },
+      '2026-2027-1'
+    )
+
+    // 定位到第 1 周周日（2026-09-13）
+    s.refreshTodayDate(new Date(2026, 8, 13))
+    s.currentWeek.value = 1
+    s.selectedWeek.value = 1
+    expect(s.weekOfToday.value).toBe(1)
+    expect(s.weekDates.value.find((d: any) => d.isToday)?.iso).toBe('2026-09-13')
+
+    // 跨午夜进入第 2 周周一（2026-09-14）：原本停留在当前周 → 自动推进到第 2 周且高亮今日
+    expect(s.refreshTodayDate(new Date(2026, 8, 14))).toBe(true)
+    expect(s.weekOfToday.value).toBe(2)
+    expect(s.currentWeek.value).toBe(2)
+    expect(s.selectedWeek.value).toBe(2)
+    expect(s.weekDates.value.find((d: any) => d.isToday)?.iso).toBe('2026-09-14')
+
+    // 同日重复调用返回 false
+    expect(s.refreshTodayDate(new Date(2026, 8, 14))).toBe(false)
+
+    // 用户手动翻到第 5 周后再跨周进入第 3 周：currentWeek 推进到 3，但保留用户手动查看的第 5 周
+    s.selectedWeek.value = 5
+    expect(s.refreshTodayDate(new Date(2026, 8, 21))).toBe(true)
+    expect(s.weekOfToday.value).toBe(3)
+    expect(s.currentWeek.value).toBe(3)
+    expect(s.selectedWeek.value).toBe(5)
+  })
 })

@@ -613,13 +613,20 @@ const handleScheduleSessionOnline = (event: Event) => {
   sessionRecovery.notifyOnline()
 }
 
+const handleScheduleForegroundDateSync = () => {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  semesterApi.refreshTodayDate()
+}
+
 // #1445：将全局事件监听收敛到对称的 attach / detach，确保 KeepAlive 停用与卸载时彻底解绑，
 // 避免非活跃或旧账号课表实例继续响应 hbu-session-online / visibilitychange / 云同步等全局事件。
 const detachScheduleGlobalListeners = () => {
   window.removeEventListener('keydown', semesterApi.handleWeekKeydown)
+  window.removeEventListener('focus', handleScheduleForegroundDateSync)
   window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
   window.removeEventListener('hbu-session-online', handleScheduleSessionOnline)
   window.removeEventListener('hbu-session-logout', data.handleSessionLogout)
+  document.removeEventListener('visibilitychange', handleScheduleForegroundDateSync)
   document.removeEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
   document.removeEventListener('visibilitychange', termStart.handleForegroundVisibility)
 }
@@ -627,9 +634,11 @@ const detachScheduleGlobalListeners = () => {
 const attachScheduleGlobalListeners = () => {
   detachScheduleGlobalListeners()
   window.addEventListener('keydown', semesterApi.handleWeekKeydown)
+  window.addEventListener('focus', handleScheduleForegroundDateSync)
   window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
   window.addEventListener('hbu-session-online', handleScheduleSessionOnline)
   window.addEventListener('hbu-session-logout', data.handleSessionLogout)
+  document.addEventListener('visibilitychange', handleScheduleForegroundDateSync)
   document.addEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
   // #750：回前台轻量重探（提前窗口内检查新学期发布状态，60s 节流）
   document.addEventListener('visibilitychange', termStart.handleForegroundVisibility)
@@ -769,6 +778,7 @@ onMounted(async () => {
 
 onActivated(() => {
   // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器，并补读停用期间的云同步与会话恢复
+  semesterApi.refreshTodayDate()
   attachScheduleGlobalListeners()
   sync.refreshCloudSyncCooldown()
   sync.ensureCloudSyncCooldownTimer()

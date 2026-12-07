@@ -72,6 +72,20 @@ describe('Dashboard 今日安排个人日程契约 (#850)', () => {
     expect("String(detail?.studentId || '').trim() !== String(props.studentId || '').trim()")
     expect(vue).toContain('void fetchTodayCourses()')
   })
+
+  it('首屏按实时周次推算、跨日自动重拉、SWR 回源及时刷新并响应会话恢复与云下载', () => {
+    const vue = readVueContractSource('src/components/Dashboard.vue')
+
+    expect(vue).toContain('resolveEffectiveCurrentWeek')
+    expect(vue).toContain('lastTodayCoursesDateKey')
+    expect(vue).toContain('todayKey !== lastTodayCoursesDateKey')
+    expect(vue).toContain('applyHomeSchedulePayload')
+    expect(vue).toContain('freshPayloadFromSwr')
+    expect(vue).toContain("window.addEventListener('hbu-session-online', handleHomeSessionOnline)")
+    expect(vue).toContain("window.removeEventListener('hbu-session-online', handleHomeSessionOnline)")
+    expect(vue).toContain('window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, handleHomeCloudSyncUpdated)')
+    expect(vue).toContain('window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, handleHomeCloudSyncUpdated)')
+  })
 })
 
 describe('Dashboard 全局离线状态指示（E2 #1147，epic #1145）', () => {

@@ -52,6 +52,40 @@ export const normalizeCourseCardStyle = (value: any): ScheduleCourseCardStyle =>
     : 'modern'
 }
 
+export interface ScheduleWeekMetaLike {
+  start_date?: string
+  total_weeks?: number | string
+  current_week?: number | string
+}
+
+/** 将 Date 格式化为本地时区 YYYY-MM-DD */
+export const formatLocalDateKey = (date: Date = new Date()): string => {
+  const safe = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date()
+  const yyyy = String(safe.getFullYear())
+  const mm = String(safe.getMonth() + 1).padStart(2, '0')
+  const dd = String(safe.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
+/** 按本地时区解析 YYYY-MM-DD，避免 new Date('YYYY-MM-DD') 按 UTC 午夜解析在负时区偏移一天 */
+export const parseLocalIsoDate = (dateText: string): Date | null => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateText ?? '').trim())
+  if (!m) return null
+  const year = Number(m[1])
+  const month = Number(m[2])
+  const day = Number(m[3])
+  const parsed = new Date(year, month - 1, day)
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return null
+  }
+  return parsed
+}
+
 /**
  * 今天在指定学期中的教学周次（1..totalWeeks）。
  * 今天早于开学日、晚于学期最后一天、或开学日/总周数非法时返回 0。
@@ -62,22 +96,8 @@ export const resolveWeekOfToday = (
   totalWeeks: number,
   today: Date = new Date()
 ): number => {
-  // 手动按 ISO 拆分后按本地时区构造，避免 new Date('YYYY-MM-DD') 被按 UTC 解析导致时区差一天
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(startDate ?? '').trim())
-  if (!m) return 0
-  const year = Number(m[1])
-  const month = Number(m[2])
-  const day = Number(m[3])
-  const start = new Date(year, month - 1, day)
-  // 防御 2026-02-31 这类溢出日期（构造后回滚到下一月）
-  if (
-    Number.isNaN(start.getTime()) ||
-    start.getFullYear() !== year ||
-    start.getMonth() !== month - 1 ||
-    start.getDate() !== day
-  ) {
-    return 0
-  }
+  const start = parseLocalIsoDate(startDate)
+  if (!start) return 0
 
   const safeTotal = Number(totalWeeks)
   if (!Number.isFinite(safeTotal) || safeTotal <= 0) return 0
@@ -89,6 +109,33 @@ export const resolveWeekOfToday = (
   if (diffDays < 0) return 0
   const week = Math.floor(diffDays / 7) + 1
   return week >= 1 && week <= safeTotal ? week : 0
+}
+
+/**
+ * 结合开学日期与今日实时日期推算当前教学周：
+ * 优先按 start_date + total_weeks 实时计算，避免跨周后继续沿用缓存里静态的 current_week；
+ * 仅当开学日缺失或今天不在学期区间内时，依次回退 meta.current_week / fallbackMeta.current_week / 1。
+ */
+export const resolveEffectiveCurrentWeek = (
+  meta?: ScheduleWeekMetaLike | null,
+  fallbackMeta?: ScheduleWeekMetaLike | null,
+  today: Date = new Date()
+): number => {
+  const startDate = String(meta?.start_date || fallbackMeta?.start_date || '').trim()
+  const rawTotal = Number(meta?.total_weeks || fallbackMeta?.total_weeks || 0)
+  const totalWeeks = Number.isFinite(rawTotal) && rawTotal > 0 ? Math.floor(rawTotal) : 25
+  const liveWeek = resolveWeekOfToday(startDate, totalWeeks, today)
+  if (liveWeek > 0) return liveWeek
+
+  const metaWeek = Number(meta?.current_week || 0)
+  if (Number.isFinite(metaWeek) && metaWeek > 0) {
+    return Math.min(Math.floor(metaWeek), totalWeeks)
+  }
+  const fallbackWeek = Number(fallbackMeta?.current_week || 0)
+  if (Number.isFinite(fallbackWeek) && fallbackWeek > 0) {
+    return Math.min(Math.floor(fallbackWeek), totalWeeks)
+  }
+  return 1
 }
 
 /** 全局唯一 ID 生成（轻量，避免引入依赖） */

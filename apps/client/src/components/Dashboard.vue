@@ -40,6 +40,8 @@ import {
   SCHEDULE_VISIBILITY_CHANGED_EVENT,
   buildEffectiveSchedule
 } from '../utils/schedule_visibility'
+import { CLOUD_SYNC_UPDATED_EVENT } from '../utils/cloud_sync.js'
+import { resolveEffectiveCurrentWeek } from '../features/schedule/utils/weeks'
 
 // 响应式取词：必须经 useLocale() 解构 t（locale 变化触发重渲染），不可直接 import { t }
 const { t } = useLocale()
@@ -220,6 +222,7 @@ const todayLoading = ref(false)
 const todayError = ref('')
 const nowTick = ref(Date.now())
 let todayRequestToken = 0
+let lastTodayCoursesDateKey = ''
 let clockTimer = null
 const CLOCK_TICK_MS = 1000
 
@@ -306,8 +309,28 @@ const todayBlockTitle = computed(() => {
   return t('home.today.blockNext')
 })
 
-const syncNowTick = () => { nowTick.value = Date.now() }
+const syncNowTick = () => {
+  nowTick.value = Date.now()
+  const todayKey = getTodayIsoDate()
+  if (props.isLoggedIn && props.studentId && lastTodayCoursesDateKey && todayKey !== lastTodayCoursesDateKey) {
+    void fetchTodayCourses()
+  }
+}
 const handleVisibilityRefresh = () => { if (document.visibilityState === 'visible') syncNowTick() }
+const handleHomeSessionOnline = (event) => {
+  const sid = String(props.studentId || '').trim()
+  const eventStudentId = String(event?.detail?.studentId || '').trim()
+  if (!props.isLoggedIn || !sid || (eventStudentId && eventStudentId !== sid)) return
+  void fetchTodayCourses()
+}
+const handleHomeCloudSyncUpdated = (event) => {
+  const detail = event?.detail || {}
+  const sid = String(props.studentId || '').trim()
+  if (!props.isLoggedIn || !sid) return
+  if (detail?.action && detail.action !== 'download') return
+  if (detail?.studentId && String(detail.studentId).trim() !== sid) return
+  void fetchTodayCourses()
+}
 const handleScheduleEventChanged = (event) => {
   const detail = event?.detail || {}
   if (String(detail?.studentId || '').trim() !== String(props.studentId || '').trim()) return
@@ -321,15 +344,21 @@ const handleScheduleVisibilityChanged = (event) => {
 }
 const getTodayWeekday = () => { const day = new Date(nowTick.value).getDay(); return day === 0 ? 7 : day }
 
-const getCurrentWeek = (metaWeek) => {
-  if (Number(metaWeek) > 0) return Number(metaWeek)
+const readCachedScheduleMeta = () => {
   try {
     const cachedMeta = localStorage.getItem('hbu_schedule_meta')
-    if (!cachedMeta) return 1
+    if (!cachedMeta) return null
     const parsed = JSON.parse(cachedMeta)
-    const week = Number(parsed?.current_week || 1)
-    return week > 0 ? week : 1
-  } catch (e) { return 1 }
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch (_e) { return null }
+}
+
+const getCurrentWeek = (metaOrWeek) => {
+  const cachedMeta = readCachedScheduleMeta()
+  const metaObj = metaOrWeek && typeof metaOrWeek === 'object'
+    ? metaOrWeek
+    : (Number(metaOrWeek) > 0 ? { current_week: Number(metaOrWeek) } : null)
+  return resolveEffectiveCurrentWeek(metaObj, cachedMeta, new Date(nowTick.value))
 }
 
 const getPreferredScheduleSemester = () => {
@@ -535,7 +564,15 @@ const buildTodayCourses = (courses, currentWeek) => {
 
 const fetchTodayCourses = async () => {
   const token = ++todayRequestToken
-  if (!props.isLoggedIn || !props.studentId) { todayCourses.value = []; homeSearchCourses.value = []; todayError.value = ''; return }
+  nowTick.value = Date.now()
+  if (!props.isLoggedIn || !props.studentId) {
+    lastTodayCoursesDateKey = ''
+    todayCourses.value = []
+    homeSearchCourses.value = []
+    todayError.value = ''
+    return
+  }
+  lastTodayCoursesDateKey = getTodayIsoDate()
   const sid = String(props.studentId || '').trim()
   const isCurrentRequest = () =>
     token === todayRequestToken &&
@@ -553,17 +590,53 @@ const fetchTodayCourses = async () => {
   } else {
     todayLoading.value = true
   }
+  const applyHomeSchedulePayload = async (nextPayload, fallbackCustomCourses = null) => {
+    const semesterForCustom = String(nextPayload?.meta?.semester || preferredSemester || '').trim()
+    const customCourses = Array.isArray(fallbackCustomCourses)
+      ? fallbackCustomCourses
+      : await fetchCustomCoursesForToday(semesterForCustom)
+    if (!isCurrentRequest()) return
+    const week = getCurrentWeek(nextPayload?.meta)
+    if (nextPayload?.meta && !isTestAccountSession()) {
+      const cachedMeta = readCachedScheduleMeta() || {}
+      const resolvedTotalWeeks = Number(nextPayload.meta.total_weeks || cachedMeta.total_weeks || 25)
+      localStorage.setItem('hbu_schedule_meta', JSON.stringify({
+        ...cachedMeta,
+        semester: nextPayload.meta.semester || preferredSemester || cachedMeta.semester || '',
+        start_date: nextPayload.meta.start_date || cachedMeta.start_date || '',
+        current_week: week,
+        total_weeks: Number.isFinite(resolvedTotalWeeks) && resolvedTotalWeeks > 0 ? Math.floor(resolvedTotalWeeks) : 25,
+        vacation_notice: nextPayload.meta.vacation_notice ?? cachedMeta.vacation_notice ?? ''
+      }))
+    }
+    const remoteCourses = Array.isArray(nextPayload?.data) ? nextPayload.data : []
+    // #871：首页与课表页消费同一份有效课表——已移除的教务课程不得出现在今日安排与课程搜索
+    const mergedCourses = buildEffectiveSchedule(props.studentId, semesterForCustom, remoteCourses, customCourses)
+    todayCourses.value = mergeTodayTimelineItems(buildTodayCourses(mergedCourses, week), personalItems)
+    homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses: mergedCourses, currentWeek: week, periodTimeMap })
+    todayError.value = ''
+  }
   todayError.value = ''
   try {
     let customCourses = []
     let payload = cached?.data
+    let swrUsedStaleCache = false
+    let stalePaintCompleted = false
+    let freshPayloadFromSwr = null
     if (!payload?.success) {
       const res = await fetchWithCache(cacheKey, async () => {
         const rsp = await axios.post(`${API_BASE}/v2/schedule/query`, { student_id: props.studentId, semester: preferredSemester || undefined })
+        if (rsp?.data?.success && !rsp.data.offline) {
+          freshPayloadFromSwr = rsp.data
+          if (stalePaintCompleted && swrUsedStaleCache && isCurrentRequest()) {
+            void applyHomeSchedulePayload(rsp.data)
+          }
+        }
         return rsp.data
       }, undefined, DEFAULT_SWR_OPTIONS)
+      swrUsedStaleCache = Boolean(res?.stale)
       if (!isCurrentRequest()) return
-      payload = res?.data
+      payload = freshPayloadFromSwr || res?.data
     }
     const shouldForceOnlineRetry = !!payload?.success && !!payload?.offline && isVacationPreviousMeta(payload?.meta)
     if (shouldForceOnlineRetry && sid) {
@@ -596,20 +669,11 @@ const fetchTodayCourses = async () => {
       }
       return
     }
-    if (payload?.meta) {
-      const nextWeek = Number(payload.meta.current_week || 0)
-      const persistedWeek = nextWeek > 0 ? nextWeek : getCurrentWeek()
-      if (!isTestAccountSession()) {
-        localStorage.setItem('hbu_schedule_meta', JSON.stringify({ semester: payload.meta.semester || preferredSemester || '', start_date: payload.meta.start_date || '', current_week: persistedWeek }))
-      }
+    await applyHomeSchedulePayload(payload, customCourses)
+    stalePaintCompleted = true
+    if (freshPayloadFromSwr && freshPayloadFromSwr !== payload && isCurrentRequest()) {
+      await applyHomeSchedulePayload(freshPayloadFromSwr)
     }
-    const week = getCurrentWeek(payload?.meta?.current_week)
-    const remoteCourses = Array.isArray(payload?.data) ? payload.data : []
-    // #871：首页与课表页消费同一份有效课表——已移除的教务课程不得出现在今日安排与课程搜索
-    const mergedCourses = buildEffectiveSchedule(props.studentId, semesterForCustom, remoteCourses, customCourses)
-    todayCourses.value = mergeTodayTimelineItems(buildTodayCourses(mergedCourses, week), personalItems)
-    homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses: mergedCourses, currentWeek: week, periodTimeMap })
-    todayError.value = ''
   } catch (error) {
     if (!isCurrentRequest()) return
     todayCourses.value = personalItems
@@ -994,6 +1058,8 @@ const detachCardSpotlight = () => { cardListeners.forEach(({ card, handleMove })
 
 const detachDashboardGlobalListeners = () => {
   window.removeEventListener('focus', syncNowTick)
+  window.removeEventListener('hbu-session-online', handleHomeSessionOnline)
+  window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, handleHomeCloudSyncUpdated)
   window.removeEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
   window.removeEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
   document.removeEventListener('visibilitychange', handleVisibilityRefresh)
@@ -1002,6 +1068,8 @@ const detachDashboardGlobalListeners = () => {
 const attachDashboardGlobalListeners = () => {
   detachDashboardGlobalListeners()
   window.addEventListener('focus', syncNowTick)
+  window.addEventListener('hbu-session-online', handleHomeSessionOnline)
+  window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, handleHomeCloudSyncUpdated)
   window.addEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
   window.addEventListener(SCHEDULE_VISIBILITY_CHANGED_EVENT, handleScheduleVisibilityChanged)
   document.addEventListener('visibilitychange', handleVisibilityRefresh)
