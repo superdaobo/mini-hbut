@@ -1,0 +1,546 @@
+/* ═══════════════════════════════════════════════════════════════
+   夜晚模式专项修复 v3：Forum / ServiceStats / 公告弹窗 / 局部标签
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── 全局阻断公告弹窗 ─── */
+html.dark .notice-confirm-overlay {
+  background: rgba(2, 6, 23, 0.72);
+}
+
+html.dark .notice-confirm-card,
+html.dark .notice-modal {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.92));
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: var(--ui-text);
+  box-shadow: 0 20px 45px rgba(2, 6, 23, 0.45);
+}
+
+html.dark .notice-confirm-title,
+html.dark .notice-modal-header h3 {
+  color: #f8fafc;
+}
+
+html.dark .notice-confirm-content,
+html.dark .notice-modal-content,
+html.dark .notice-modal-meta {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .notice-link {
+  color: #60a5fa;
+}
+
+/* ─── 校园广场 Forum：覆盖组件内 --stitch-* 浅色预设 ─── */
+html.dark .forum-view {
+  --stitch-primary: #60a5fa;
+  --stitch-primary-container: #2563eb;
+  --stitch-primary-fixed: rgba(37, 99, 235, 0.28);
+  --stitch-on-primary-fixed: #bfdbfe;
+  --stitch-surface: #0f172a;
+  --stitch-surface-dim: #1e293b;
+  --stitch-surface-low: #111827;
+  --stitch-surface-card: #1e293b;
+  --stitch-surface-container: #334155;
+  --stitch-border: rgba(148, 163, 184, 0.24);
+  --stitch-outline: #94a3b8;
+  --stitch-text: #e2e8f0;
+  --stitch-muted: #94a3b8;
+  --stitch-secondary: #cbd5e1;
+  --stitch-card-shadow: 0 8px 24px rgba(2, 6, 23, 0.35);
+  background: var(--ui-bg-page) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark .forum-phone-shell {
+  background: #111827;
+}
+
+html.dark .forum-view .forum-hero-card,
+html.dark .forum-view .empty-card,
+html.dark .forum-view .thread-card,
+html.dark .forum-view .composer-card {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.18);
+  color: var(--ui-text);
+}
+
+html.dark .forum-view .quick-tabs {
+  background: rgba(30, 41, 59, 0.72) !important;
+}
+
+html.dark .forum-view .forum-topbar {
+  background: rgba(15, 23, 42, 0.92);
+}
+
+html.dark .forum-view .feed-meta-strip div,
+html.dark .forum-view .thread-stat-grid span {
+  background: rgba(30, 41, 59, 0.92);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+html.dark .forum-view .feed-meta-strip span,
+html.dark .forum-view .thread-stat-grid span {
+  color: var(--ui-text-muted);
+}
+
+html.dark .forum-view .search-card {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+html.dark .forum-view .search-card input {
+  color: var(--ui-text);
+}
+
+html.dark .forum-view .search-card input::placeholder {
+  color: #64748b;
+}
+
+html.dark .forum-view .empty-card p,
+html.dark .forum-view .section-copy,
+html.dark .forum-view .feed-section-head span {
+  color: var(--ui-text-muted);
+}
+
+/* ─── 服务统计 ServiceStatsView：scoped 硬编码浅色 ─── */
+html.dark .service-stats-view {
+  background: #0f172a !important;
+  color: #e2e8f0 !important;
+}
+
+html.dark .service-stats-view .back-button,
+html.dark .service-stats-view .refresh-button {
+  background: #1e293b !important;
+  color: #e2e8f0 !important;
+  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.28) !important;
+}
+
+html.dark .service-stats-view .header-copy h1,
+html.dark .service-stats-view .status-row,
+html.dark .service-stats-view .metric-value,
+html.dark .service-stats-view .trend-title {
+  color: #f8fafc !important;
+}
+
+html.dark .service-stats-view .header-kicker,
+html.dark .service-stats-view .status-label,
+html.dark .service-stats-view .metric-label,
+html.dark .service-stats-view .status-meta span {
+  color: #94a3b8 !important;
+}
+
+html.dark .service-stats-view .status-card,
+html.dark .service-stats-view .usage-card,
+html.dark .service-stats-view .version-card,
+html.dark .service-stats-view .metric-card,
+html.dark .service-stats-view .trend-card,
+html.dark .service-stats-view .archive-item {
+  background: #1e293b !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #e2e8f0 !important;
+}
+
+/* #1297：卡片内部残留的浅底/深字（版本行、趋势项、空态、错误条、图标胶囊） */
+html.dark .service-stats-view .version-row,
+html.dark .service-stats-view .trend-item,
+html.dark .service-stats-view .empty-state {
+  background: rgba(15, 23, 42, 0.55) !important;
+}
+
+html.dark .service-stats-view .section-title,
+html.dark .service-stats-view .version-count,
+html.dark .service-stats-view .trend-head strong {
+  color: #f1f5f9 !important;
+}
+
+html.dark .service-stats-view .version-name,
+html.dark .service-stats-view .trend-head,
+html.dark .service-stats-view .empty-hint,
+html.dark .service-stats-view .empty-state,
+html.dark .service-stats-view .status-meta {
+  color: #94a3b8 !important;
+}
+
+html.dark .service-stats-view .metric-icon {
+  background: rgba(37, 99, 235, 0.22) !important;
+  color: #93c5fd !important;
+}
+
+html.dark .service-stats-view .error-banner {
+  background: rgba(127, 29, 29, 0.32) !important;
+  color: #fca5a5 !important;
+}
+
+/* ─── 空教室筛选标签（scoped 固定色优先级问题） ─── */
+html.dark .classroom-filter-label {
+  color: var(--ui-text-secondary);
+}
+
+/* ─── 考试安排次要文字 ─── */
+html.dark .exam-updated-at {
+  color: var(--ui-text-muted);
+}
+
+/* ─── 超星签到刷新按钮 ─── */
+html.dark .more-chaoxing-checkin-view .icon-btn {
+  color: var(--ui-text);
+  border-color: rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.88);
+}
+
+/* ─── 首页维护横幅暗色化 ─── */
+html.dark .bg-orange-50 {
+  background-color: rgba(120, 53, 15, 0.28);
+}
+
+html.dark .border-orange-200 {
+  border-color: rgba(251, 146, 60, 0.28);
+}
+
+html.dark .text-orange-700 {
+  color: #fdba74;
+}
+
+html.dark .text-orange-600 {
+  color: #fb923c;
+}
+
+/* ─── 检查更新弹窗 UpdateDialog ─── */
+html.dark .update-dialog {
+  background: var(--ui-surface-card);
+  color: var(--ui-text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+
+html.dark .update-dialog .dialog-content {
+  color: var(--ui-text);
+}
+html.dark .update-dialog .channel-row {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: rgba(96, 165, 250, 0.24);
+}
+html.dark .update-dialog .channel-pill {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.28);
+}
+html.dark .update-dialog .channel-pill[data-channel='dev'] {
+  background: rgba(139, 92, 246, 0.22);
+  color: #ddd6fe;
+  border-color: rgba(167, 139, 250, 0.34);
+}
+html.dark .update-dialog .install-hint { color: #fbbf24; }
+html.dark .update-dialog .version-badge.current[data-install='dev'] {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+html.dark .update-dialog .checking p,
+html.dark .update-dialog .version-badge.current,
+html.dark .update-dialog .notes-content,
+html.dark .update-dialog .platform-info,
+html.dark .update-dialog .up-to-date p,
+html.dark .update-dialog .up-to-date .version,
+html.dark .update-dialog .error { color: var(--ui-text-muted); }
+html.dark .update-dialog .release-notes {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+html.dark .update-dialog .release-notes h4,
+html.dark .update-dialog .source-table-header,
+html.dark .update-dialog .source-label { color: var(--ui-text); }
+html.dark .update-dialog .version-badge.current { background: rgba(148, 163, 184, 0.16); }
+html.dark .update-dialog .source-table { border-color: rgba(148, 163, 184, 0.2); }
+html.dark .update-dialog .source-table-header,
+html.dark .update-dialog .source-row {
+  background: rgba(15, 23, 42, 0.55);
+  border-color: rgba(148, 163, 184, 0.14);
+}
+html.dark .update-dialog .source-row:hover,
+html.dark .update-dialog .source-row:active { background: rgba(59, 130, 246, 0.12); }
+html.dark .update-dialog .retest-btn {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #93c5fd;
+}
+html.dark .update-dialog .dialog-actions {
+  background: rgba(15, 23, 42, 0.88) !important;
+  border-top-color: rgba(148, 163, 184, 0.18) !important;
+}
+html.dark .update-dialog .btn-secondary {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text);
+}
+html.dark .update-dialog .download-progress { background: rgba(59, 130, 246, 0.12); }
+html.dark .update-dialog .progress-bar { background: rgba(59, 130, 246, 0.22); }
+html.dark .update-dialog .spinner {
+  border-color: rgba(148, 163, 184, 0.25);
+  border-top-color: var(--ui-primary, #60a5fa);
+}
+html.dark .update-dialog .speed-ok { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+html.dark .update-dialog .speed-slow { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+html.dark .update-dialog .speed-fail { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+html.dark .update-dialog .speed-testing { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+html.dark .update-dialog .status-icon { color: #93c5fd; }
+html.dark .update-dialog .status-icon--success { color: #34d399; }
+html.dark .update-dialog .status-icon--warn { color: #fbbf24; }
+
+/* ─── 开源说明 / 赞助弹窗（MeView modal-card 子元素） ─── */
+html.dark .modal-card h3 {
+  color: var(--ui-text) !important;
+}
+
+html.dark .modal-card .intro,
+html.dark .modal-card .label,
+html.dark .modal-card .opensource-list,
+html.dark .modal-card .opensource-list li,
+html.dark .modal-card .thanks p {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .modal-card .github-link {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  color: #93c5fd;
+}
+
+html.dark .modal-card .thanks {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border-left-color: #60a5fa !important;
+}
+
+html.dark .modal-card .thanks .highlight {
+  color: #93c5fd;
+}
+
+html.dark .modal-card .tag {
+  background: rgba(59, 130, 246, 0.22);
+  color: #dbeafe;
+}
+
+html.dark .modal-card .opensource-title-icon {
+  color: #93c5fd;
+}
+
+/* 快捷入口课表图标：避免被首页维护横幅的 bg-orange-50 规则覆盖 */
+html.dark .quick-entry-icon.bg-orange-50 {
+  background-color: rgba(249, 115, 22, 0.15);
+}
+
+/* Campus guide POI card — dark mode readable contrast */
+html.dark .campus-poi-card {
+  background: rgba(30, 41, 59, 0.98) !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45) !important;
+  color: var(--ui-text) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+html.dark .campus-poi-close {
+  color: var(--ui-text-muted);
+}
+
+html.dark .campus-poi-head h3 {
+  color: #f8fafc;
+}
+
+html.dark .campus-poi-head span {
+  color: #7dd3fc;
+}
+
+html.dark .campus-poi-desc {
+  color: var(--ui-text-secondary);
+}
+
+html.dark .campus-poi-actions button {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(125, 211, 252, 0.28);
+  color: #7dd3fc;
+}
+
+html.dark .campus-poi-actions button.primary {
+  background: #0284c7 !important;
+  border-color: #0284c7 !important;
+  color: #fff !important;
+}
+
+html.dark .campus-guide-status {
+  background: rgba(30, 41, 59, 0.94);
+  color: var(--ui-text);
+}
+
+html.dark .campus-guide-status.is-error {
+  color: #fecaca;
+}
+
+/* ── 授权记录页（IdentityAuthHistoryView）── */
+html.dark .auth-history-view {
+  background-color: var(--ui-bg-page);
+  color: var(--ui-text);
+}
+
+html.dark .history-stats-card,
+html.dark .history-item-card,
+html.dark .history-tip-card {
+  background-color: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .history-app-name,
+html.dark .tip-title,
+html.dark .stat-value--time {
+  color: var(--ui-text);
+}
+
+html.dark .history-app-host,
+html.dark .history-time-relative,
+html.dark .history-time-full,
+html.dark .stat-label,
+html.dark .tip-desc {
+  color: var(--ui-text-muted);
+}
+
+html.dark .history-app-icon {
+  background: color-mix(in oklab, #3b82f6 22%, #0f172a 78%) !important;
+  color: #93c5fd !important;
+}
+
+html.dark .history-scope-tag {
+  background: var(--ui-bg-page);
+  color: #93c5fd;
+}
+
+html.dark .history-scope-tag--sensitive {
+  background: color-mix(in oklab, #ef4444 18%, #0f172a 82%);
+  color: #fca5a5;
+}
+
+html.dark .history-status-badge {
+  background: color-mix(in oklab, #22c55e 18%, #0f172a 82%);
+  color: #86efac;
+}
+
+html.dark .history-test-badge {
+  background: color-mix(in oklab, #f59e0b 18%, #0f172a 82%);
+  color: #fcd34d;
+}
+
+html.dark .history-item-time {
+  border-top-color: rgba(148, 163, 184, 0.18);
+}
+
+html.dark .history-footnote {
+  color: #64748b;
+}
+
+html.dark .history-refresh-btn:active {
+  background: var(--ui-bg-page);
+}
+
+/* ─── 选课中心：入口菜单测试阶段提示横幅 ─── */
+html.dark body .course-selection-view .course-selection-test-banner {
+  background: rgba(120, 53, 15, 0.34);
+  border-color: rgba(251, 191, 36, 0.36);
+  color: #fde68a;
+}
+
+html.dark body .course-selection-view .course-selection-test-banner strong {
+  color: #fbbf24;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   #1305 暗色二度轮调 · 第一批（我的页操作区 / 课表 / 课程详情弹窗）
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── 我的页：顶栏胶囊与操作按钮（原本是浅底深字） ─── */
+html.dark .header-pill {
+  background: color-mix(in oklab, #3b82f6 18%, #0f172a 82%);
+  color: #93c5fd;
+}
+
+html.dark .me-view .btn-switch {
+  background: color-mix(in oklab, #6366f1 20%, #0f172a 80%);
+  color: #c7d2fe;
+}
+
+html.dark .me-view .btn-logout {
+  background: color-mix(in oklab, #ef4444 18%, #0f172a 82%);
+  color: #fca5a5;
+}
+
+html.dark .me-view .account-delete {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+html.dark .me-view .profile-avatar {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.42), rgba(79, 70, 229, 0.3));
+}
+
+/* ─── 课表：课程卡按课程色做暗色染色，避免整块白卡 ─── */
+/* 选择器需要压过 scoped 的 `.courses-grid .day-column > .course-card[data-v]`（4 类） */
+html.dark .schedule-view .courses-grid .day-column > .course-card {
+  background: color-mix(in oklab, var(--course-text, #e2e8f0) 16%, #0f172a 84%) !important;
+  color: color-mix(in oklab, var(--course-text, #e2e8f0) 42%, #ffffff 58%) !important;
+  border-color: color-mix(in oklab, var(--course-border, #334155) 45%, #0f172a 55%) !important;
+}
+
+html.dark .schedule-view .day-col.is-today {
+  background: color-mix(in oklab, #2563eb 22%, #0f172a 78%);
+  color: #93c5fd;
+}
+
+html.dark .schedule-view .day-col.is-today .day-num {
+  color: #93c5fd !important;
+}
+
+html.dark .schedule-view .period-num {
+  color: var(--ui-text-muted);
+}
+
+/* ─── 课表课程详情弹窗：标题 / 数值 / 关闭按钮 / 冲突与自定义操作 ─── */
+html.dark .modal-header h3 {
+  color: var(--ui-text);
+}
+
+/* 只覆盖弹窗头部里的关闭钮；LibraryView 等处的文字型 .close-btn 不在范围内 */
+html.dark .modal-header .close-btn {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
+}
+
+html.dark .info-row .label {
+  color: var(--ui-text-muted);
+}
+
+html.dark .info-row .value {
+  color: var(--ui-text);
+}
+
+html.dark .conflict-hint,
+html.dark .conflict-item-row {
+  color: var(--ui-text-secondary);
+}
+
+html.dark .conflict-item {
+  background: rgba(127, 29, 29, 0.18) !important;
+  border-color: rgba(248, 113, 113, 0.35) !important;
+}
+
+html.dark .conflict-item-title {
+  color: #fca5a5;
+}
+
+html.dark .detail-action-error {
+  background: rgba(127, 29, 29, 0.32);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+html.dark .custom-delete-btn.week {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+html.dark .custom-delete-btn.edit {
+  background: rgba(37, 99, 235, 0.2);
+  color: #93c5fd;
+}

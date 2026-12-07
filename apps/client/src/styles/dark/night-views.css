@@ -1,0 +1,590 @@
+/* ═══════════════════════════════════════════════════════════════
+   夜晚模式专项修复：这些页面原先只依赖浅色预设或 data-theme 规则。
+   夜晚模式只由 html.dark 控制，因此这里直接覆盖页面级背景和表面色。
+   ═══════════════════════════════════════════════════════════════ */
+
+html.dark body :is(
+  .official-view,
+  .feedback-view,
+  .config-editor,
+  .campus-code-view,
+  .more-module-host-view,
+  .ai-view
+) {
+  background:
+    radial-gradient(120% 90% at 8% 0%, rgba(37, 99, 235, 0.16), transparent 44%),
+    linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111c2f 100%);
+  color: var(--ui-text);
+}
+
+/* 校历页级背景对齐成绩查询：中性 slate，去掉蓝径向染色 */
+html.dark body .calendar-view {
+  background: var(--ui-bg-page);
+  background-color: var(--ui-bg-page);
+  color: var(--ui-text);
+}
+
+/* 官方发布：内嵌文档加载前不能露出大块白底 */
+html.dark body .official-view .iframe-container {
+  background: var(--ui-bg-page);
+}
+
+html.dark body .official-view iframe {
+  background: var(--ui-bg-page);
+}
+
+/* 反馈页 */
+html.dark body .feedback-card,
+html.dark body .feedback-card .error-item {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text);
+}
+
+html.dark body .feedback-card :is(h3, strong, .section-head h3, .error-meta strong) {
+  color: #f8fafc;
+}
+
+html.dark body .feedback-card :is(p, time, .status-line, .error-meta time) {
+  color: var(--ui-text-muted);
+}
+
+html.dark body .feedback-card :is(.ghost-btn, .header-btn, .inline-copy-btn) {
+  background: rgba(30, 41, 59, 0.92) !important;
+  border-color: rgba(96, 165, 250, 0.28) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark body .feedback-card .error-details {
+  background: rgba(2, 6, 23, 0.72);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text-secondary);
+}
+
+html.dark body .feedback-card .section-count {
+  background: rgba(37, 99, 235, 0.24);
+  color: #93c5fd;
+}
+
+/* 配置工具 */
+html.dark body .config-editor {
+  background:
+    radial-gradient(120% 90% at 8% 0%, rgba(124, 58, 237, 0.2), transparent 42%),
+    linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111c2f 100%);
+}
+
+html.dark body .config-editor .editor-card,
+html.dark body .config-editor .notice-editor,
+html.dark body .config-editor .markdown-preview {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text);
+}
+
+html.dark body .config-editor :is(h3, h4, h5, label, .notice-header h4) {
+  color: var(--ui-text);
+}
+
+html.dark body .config-editor :is(input, textarea) {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--ui-text);
+}
+
+html.dark body .config-editor :is(input::placeholder, textarea::placeholder) {
+  color: #64748b;
+}
+
+html.dark body .config-editor .tab-btn {
+  background: rgba(30, 41, 59, 0.92);
+  color: #bfdbfe;
+}
+
+html.dark body .config-editor .tab-btn.active {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+html.dark body .config-editor .btn-secondary {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text);
+}
+
+/* 校园码：卡片夜晚化，二维码白底保留以保证可扫 */
+html.dark body .campus-code-view :is(.mode-panel, .status-panel, .qr-panel, .order-panel) {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.3);
+  color: var(--ui-text);
+}
+
+html.dark body .campus-code-view :is(.line .value, .meta-item strong, .order-panel h3) {
+  color: #f8fafc;
+}
+
+html.dark body .campus-code-view :is(.line .label, .loading-block, .qr-empty, .order-panel p, .meta-item span) {
+  color: var(--ui-text-muted);
+}
+
+html.dark body .campus-code-view :is(.mode-chip, .meta-item, .banner.idle) {
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #dbeafe;
+}
+
+html.dark body .campus-code-view .mode-chip.active {
+  background: linear-gradient(135deg, #2563eb 0%, #0891b2 100%);
+  color: #ffffff;
+}
+
+html.dark body .campus-code-view .banner.warn {
+  background: rgba(120, 53, 15, 0.34);
+  border-color: rgba(251, 191, 36, 0.36);
+  color: #fde68a;
+}
+
+html.dark body .campus-code-view .banner.error {
+  background: rgba(127, 29, 29, 0.36);
+  border-color: rgba(248, 113, 113, 0.36);
+  color: #fecaca;
+}
+
+html.dark body .campus-code-view .banner.success {
+  background: rgba(20, 83, 45, 0.36);
+  border-color: rgba(74, 222, 128, 0.36);
+  color: #bbf7d0;
+}
+
+/* 校历：表面/表头/当前周在暗色下可读，无死白 thead */
+html.dark body .calendar-view :is(.controls, .calendar-table, .loading, .error) {
+  background: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: var(--ui-text) !important;
+  box-shadow: none !important;
+}
+
+html.dark body .calendar-view .calendar-table :is(th, td) {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: var(--ui-text);
+}
+
+html.dark body .calendar-view .calendar-table thead th {
+  background: #334155;
+  color: #f8fafc;
+}
+
+html.dark body .calendar-view .calendar-table tbody tr.is-current :is(td, .month-cell) {
+  background: rgba(37, 99, 235, 0.24);
+}
+
+html.dark body .calendar-view :is(.month-cell, .meta span) {
+  background: rgba(30, 41, 59, 0.95);
+  color: var(--ui-text);
+  border-color: rgba(96, 165, 250, 0.28);
+}
+
+html.dark body .calendar-view .meta span {
+  background: rgba(37, 99, 235, 0.22);
+  color: #bfdbfe;
+}
+
+html.dark body .calendar-view :is(.day-lunar, .remark-cell) {
+  color: var(--ui-text-muted);
+}
+
+html.dark body .calendar-view .offline-banner {
+  background: rgba(120, 53, 15, 0.4);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+}
+
+/* 更多模块宿主 */
+html.dark body .more-module-host-view :is(.module-empty-card, .module-frame-shell, .module-runtime-pill, .icon-btn) {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text);
+}
+
+html.dark body .more-module-host-view .module-frame-shell {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+html.dark body .more-module-host-view .module-loading-overlay {
+  background: rgba(15, 23, 42, 0.86);
+  color: var(--ui-text);
+}
+
+html.dark body .more-module-host-view .module-frame {
+  background: var(--ui-bg-page);
+}
+
+html.dark body .more-module-host-view .module-frame-hint {
+  background: rgba(37, 99, 235, 0.2);
+  color: #bfdbfe;
+}
+
+html.dark body .more-module-host-view .module-frame-error {
+  background: rgba(127, 29, 29, 0.34);
+  color: #fecaca;
+}
+
+/* AI 页面：连接态、历史抽屉与消息容器夜晚化 */
+html.dark body .ai-view :is(.ai-header, .stream-debug, .attachment-bar, .input-area, .history-panel, .confirm-dialog, .thinking-window) {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #dbeafe;
+}
+
+html.dark body .ai-view :is(.back-btn, .history-btn, .new-chat-btn, .history-close, .retry-btn, .confirm-cancel) {
+  background: rgba(30, 41, 59, 0.92);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: var(--ui-text);
+}
+
+html.dark body .ai-view .message-row.assistant .bubble {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: var(--ui-text);
+}
+
+html.dark body .ai-view .message-row.user .bubble {
+  color: #08111f !important;
+}
+
+html.dark body .ai-view :is(.status-msg, .thinking-content, .thinking-placeholder, .progress-hint, .stream-loading, .attachment-preview, .history-meta, .history-preview, .confirm-dialog p) {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark body .ai-view :is(.history-title, .confirm-dialog h4, .thinking-window-title) {
+  color: #f8fafc;
+}
+
+html.dark body .ai-view .history-item {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+html.dark body .ai-view .history-item.active {
+  background: rgba(30, 64, 175, 0.24);
+  border-color: rgba(96, 165, 250, 0.36);
+}
+
+html.dark body .ai-view .input-area input[type='text'] {
+  background: var(--ui-bg-page);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--ui-text);
+}
+
+html.dark body .ai-view .input-area input[type='text']::placeholder {
+  color: #64748b;
+}
+
+html.dark body .ai-view .rich-text :is(pre, code) {
+  background: rgba(2, 6, 23, 0.72) !important;
+  color: var(--ui-text) !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   夜晚模式专项修复 v2：覆盖 scoped 组件里残留的固定浅色表面。
+   二维码、地图图片、PDF/图片正文保留原始亮度，避免影响功能识别。
+   ═══════════════════════════════════════════════════════════════ */
+
+html.dark body :is(
+  .more-shuake-view,
+  .resource-share-view,
+  .campus-map-view
+) {
+  background:
+    radial-gradient(120% 90% at 8% 0%, rgba(37, 99, 235, 0.14), transparent 44%),
+    linear-gradient(180deg, #07111f 0%, #0f172a 58%, #111827 100%);
+  color: var(--ui-text);
+}
+
+/* 学业情况 / 培养方案：页级中性深底，对齐成绩查询 */
+html.dark body :is(.progress-view, .training-plan-view) {
+  background: var(--ui-bg-page);
+  background-color: var(--ui-bg-page);
+  color: var(--ui-text);
+}
+
+html.dark body :is(.progress-view, .training-plan-view) :is(
+  .view-header,
+  .controls,
+  .filters,
+  .summary-item,
+  .category-card,
+  .course-card,
+  .modal-content,
+  .detail-item,
+  .loading,
+  .error,
+  .empty,
+  .pagination button
+) {
+  background: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  box-shadow: 0 12px 28px rgba(2, 6, 23, 0.28) !important;
+  color: var(--ui-text) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.dark body :is(.progress-view, .training-plan-view) .offline-banner {
+  background: rgba(120, 53, 15, 0.4);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+}
+
+html.dark body :is(.progress-view, .training-plan-view) :is(
+  h1,
+  h2,
+  h3,
+  .summary-value,
+  .course-title,
+  .detail-value,
+  .modal-top h2,
+  .modal-header h3
+) {
+  color: #f8fafc !important;
+}
+
+html.dark body :is(.progress-view, .training-plan-view) :is(
+  .summary-label,
+  .category-path,
+  .category-requirement,
+  .course-meta,
+  .course-meta span,
+  .detail-label,
+  .modal-path,
+  .controls label,
+  .course-sub
+) {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark body .progress-view :is(.course-meta span, .modal-tag, .course-count, .back-btn, .modal-close),
+html.dark body .training-plan-view :is(.tag, .back-btn, .logout-btn, .close-btn, .filter-actions .ghost) {
+  background: rgba(30, 64, 175, 0.28);
+  border-color: rgba(96, 165, 250, 0.28);
+  color: #bfdbfe;
+}
+
+html.dark body .progress-view .offline-banner {
+  background: rgba(127, 29, 29, 0.34);
+  border-color: rgba(248, 113, 113, 0.34);
+  color: #fecaca;
+}
+
+html.dark body .progress-view .state-done,
+html.dark body .training-plan-view .tag.ghost {
+  background: rgba(20, 83, 45, 0.34);
+  border-color: rgba(74, 222, 128, 0.32);
+  color: #bbf7d0;
+}
+
+html.dark body .progress-view .state-todo {
+  background: rgba(127, 29, 29, 0.34);
+  border-color: rgba(248, 113, 113, 0.32);
+  color: #fecaca;
+}
+
+html.dark body .progress-view .state-pending {
+  background: rgba(120, 53, 15, 0.34);
+  border-color: rgba(251, 191, 36, 0.32);
+  color: #fde68a;
+}
+
+html.dark body .training-plan-view :is(.filter-grid select, .filter-grid input) {
+  background: var(--ui-bg-page);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--ui-text);
+}
+
+html.dark body .more-shuake-view :is(.menu-group, .menu-card, .menu-item, .status-pill, .icon-btn, .run-item) {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark body .more-shuake-view :is(.menu-item__body strong, .status-pill strong, .run-item__main strong) {
+  color: #f8fafc !important;
+}
+
+html.dark body .more-shuake-view :is(.section-title, .menu-item__body p, .menu-arrow, .status-pill span, .run-item__main p, .run-item__side span, .empty-hint) {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark body .more-shuake-view :is(.menu-item__icon, .section-badge) {
+  background: rgba(30, 64, 175, 0.26);
+  color: #bfdbfe;
+}
+
+html.dark body .resource-share-view :is(
+  .module-header,
+  .path-card,
+  .list-card,
+  .item-card,
+  .preview-modal,
+  .preview-body,
+  .action-btn,
+  .path-btn,
+  .crumb-chip,
+  .header-btn
+) {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark body .resource-share-view :is(.module-title, .item-title, .preview-head h3) {
+  color: #f8fafc;
+}
+
+html.dark body .resource-share-view :is(.preview-path, .item-time, .meta-size, .empty) {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark body .resource-share-view :is(.count-chip, .meta-chip, .item-icon) {
+  background: rgba(30, 64, 175, 0.26);
+  color: #bfdbfe;
+}
+
+html.dark body .resource-share-view :is(.type-folder, .type-slide) {
+  background: rgba(120, 53, 15, 0.34);
+  color: #fde68a;
+}
+
+html.dark body .resource-share-view :is(.type-video, .type-pdf) {
+  background: rgba(127, 29, 29, 0.34);
+  color: #fecaca;
+}
+
+html.dark body .resource-share-view :is(.type-audio, .type-image, .type-word) {
+  background: rgba(30, 64, 175, 0.28);
+  color: #bfdbfe;
+}
+
+html.dark body .resource-share-view .type-sheet {
+  background: rgba(20, 83, 45, 0.34);
+  color: #bbf7d0;
+}
+
+html.dark body .resource-share-view .type-text,
+html.dark body .resource-share-view .type-other {
+  background: rgba(51, 65, 85, 0.78);
+  color: var(--ui-text-secondary);
+}
+
+html.dark body .resource-share-view :is(.pdf-viewer, .pdf-tool-btn) {
+  background: #111827 !important;
+  border-color: rgba(148, 163, 184, 0.26) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark body .campus-map-view :is(
+  .view-header,
+  .intro-card,
+  .mini-program-card,
+  .map-card,
+  .mini-program-code
+) {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.28);
+  color: var(--ui-text);
+}
+
+html.dark body .campus-map-view :is(.view-header h1, .mini-program-head h2, .map-meta h3) {
+  color: #f8fafc;
+}
+
+html.dark body .campus-map-view :is(.intro-card, .mini-program-desc, .map-meta p) {
+  color: var(--ui-text-muted);
+}
+
+html.dark body .campus-map-view :is(.header-btn, .mini-program-head span) {
+  background: rgba(30, 64, 175, 0.28) !important;
+  border-color: rgba(96, 165, 250, 0.28) !important;
+  color: #bfdbfe !important;
+}
+
+html.dark body .campus-map-view .map-cover {
+  background: var(--ui-bg-page);
+}
+
+html.dark body .schedule-view {
+  background: #07111f !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark body .schedule-view :is(.schedule-topbar, .date-header, .grid-body, .courses-grid, .day-column, .time-axis, .month-col) {
+  background: var(--ui-bg-page) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html.dark body .schedule-view :is(.topbar-title, .day-num, .month-num, .week-picker-title, .semester-badge-popover-value) {
+  color: #f8fafc !important;
+}
+
+html.dark body .schedule-view :is(.topbar-semester, .day-label, .month-label, .time-slot, .time-start, .time-end, .semester-badge-popover-title, .semester-badge-popover-desc) {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark body .schedule-view .schedule-topbar .menu-btn,
+html.dark body .schedule-view .week-selector .ios26-select-trigger,
+html.dark body .schedule-view :is(
+  .semester-badge-btn,
+  .semester-badge-popover,
+  .modal-content,
+  .add-course-semester,
+  .add-field input,
+  .add-field select,
+  .week-picker-trigger,
+  .week-picker-sheet,
+  .week-picker-ops button,
+  .week-cell,
+  .manage-course-card,
+  .confirm-modal
+) {
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.9));
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+  box-shadow: 0 16px 34px rgba(2, 6, 23, 0.28);
+}
+
+/* 课表 - 周选择器：融入顶栏，去掉方框感（#1139） */
+html.dark body .schedule-view .week-selector .ios26-select-trigger {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+html.dark body .schedule-view :is(.menu-bar, .semester-badge-dot) {
+  box-shadow: 0 0 0 2px #0f172a;
+}
+
+html.dark body .schedule-view .menu-bar {
+  background: #cbd5e1;
+}
+
+html.dark body .schedule-view :is(.add-field > span, .manage-course-card-meta, .confirm-lines, .week-picker-ops button) {
+  color: var(--ui-text-muted);
+}
+
+html.dark body .schedule-view :is(.manage-course-card-name, .confirm-title, .week-picker-title) {
+  color: #f8fafc;
+}
+
+html.dark body .schedule-view :is(.drawer-view-switch, .drawer-style-switch) {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: #0f172a;
+}
+
+html.dark body .schedule-view .week-cell.active {
+  background: rgba(37, 99, 235, 0.34);
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #bfdbfe;
+}

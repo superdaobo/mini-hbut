@@ -26,13 +26,13 @@ describe('smart_orientation entry + readonly wiring (#481)', () => {
     expect(view).toContain("invokeNative('smart_orientation_profile_blocks'")
   })
 
-  it('App.vue 懒加载 SmartOrientationView', () => {
+  it('AppViewHost / viewHostResolver 懒加载 SmartOrientationView', () => {
     const app = readAppContractSources()
     expect(app).toContain("const loadSmartOrientationView: Loader = () => import('../components/SmartOrientationView.vue')")
     expect(app).toContain('loadSmartOrientationView')
     expect(app).toContain('smart_orientation: loadSmartOrientationView')
-    expect(app).toContain("currentView === 'smart_orientation'")
-    expect(app).toContain('<SmartOrientationView')
+    expect(app).toContain("'smart_orientation'")
+    expect(app).toContain('STANDARD_DASHBOARD_LOGOUT_VIEWS')
   })
 
   it('navigation 映射到 home', () => {

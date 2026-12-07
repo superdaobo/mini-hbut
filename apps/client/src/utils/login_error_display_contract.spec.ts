@@ -10,10 +10,10 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const LOGIN_VIEW_SOURCE = readFileSync(
-  resolve(process.cwd(), 'src/components/LoginV3.vue'),
-  'utf8',
-)
+const LOGIN_VIEW_SOURCE = [
+  readFileSync(resolve(process.cwd(), 'src/components/LoginV3.vue'), 'utf8'),
+  readFileSync(resolve(process.cwd(), 'src/features/auth/composables/useLoginQrFlows.ts'), 'utf8')
+].join('\n')
 
 describe('登录界面错误文案契约（#984）', () => {
   it('不存在把原始错误对象直接插值到界面的写法', () => {

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readDarkModeCss } from './test_css_bundle'
 import { describe, expect, it } from 'vitest'
 import { readAppContractSources } from './contract_source_test'
 
@@ -34,8 +35,8 @@ describe('me quick links frontend contract', () => {
     expect(navSource).toContain('LOGIN_REQUIRED_ME_VIEWS')
     expect(navSource).toContain('isLoginRequiredView')
     expect(appSource).toContain('ensureLoginRequiredViewAccess')
-    expect(appSource).toContain("currentView === 'school_website' && isLoggedIn")
-    expect(appSource).toContain("currentView === 'quick_links' && isLoggedIn")
+    expect(appSource).toMatch(/case 'school_website':[\s\S]{0,80}if \(!isLoggedIn\) return null/)
+    expect(appSource).toMatch(/case 'quick_links':[\s\S]{0,80}if \(!isLoggedIn\) return null/)
   })
 
   it('registers school_website and quick_links as Me sub views in App.vue', () => {
@@ -52,11 +53,11 @@ describe('me quick links frontend contract', () => {
     expect(navSource).toMatch(/HIERARCHICAL_PARENT_VIEW_MAP[\s\S]*quick_links:\s*'me'/)
     expect(appSource).toMatch(/VIEW_PREFETCHERS[\s\S]*school_website:\s*loadSchoolWebsiteView/)
     expect(appSource).toMatch(/VIEW_PREFETCHERS[\s\S]*quick_links:\s*loadQuickLinksView/)
-    expect(appSource).toContain("v-else-if=\"currentView === 'school_website' && isLoggedIn\"")
-    expect(appSource).toContain("v-else-if=\"currentView === 'quick_links' && isLoggedIn\"")
-    expect(appSource).toContain('<SchoolWebsiteView')
-    expect(appSource).toContain('<QuickLinksView')
-    expect(appSource).toContain('@back="handleBackToMe"')
+    expect(appSource).toContain("case 'school_website':")
+    expect(appSource).toContain("case 'quick_links':")
+    expect(appSource).toContain('VIEW_COMPONENTS.school_website')
+    expect(appSource).toContain('VIEW_COMPONENTS.quick_links')
+    expect(appSource).toContain('back: handlers.handleBackToMe')
   })
 
   it('provides a school website page with iframe embed and external fallback', () => {
@@ -110,7 +111,7 @@ describe('me quick links frontend contract', () => {
   })
 
   it('adds dark mode overrides for the new Me sub pages', () => {
-    const source = readSource('src/styles/dark-mode.css')
+    const source = readDarkModeCss()
 
     expect(source).toContain('html.dark .school-website-view')
     expect(source).toContain('html.dark .quick-links-view')

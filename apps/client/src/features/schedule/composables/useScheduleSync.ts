@@ -4,8 +4,8 @@
  */
 import { computed, ref } from 'vue'
 import {
-
   getCloudSyncCooldownState,
+  getLatestCloudSyncDownload,
   runCloudSyncDownload,
   runCloudSyncUpload
 } from '../../../utils/cloud_sync.js'
@@ -36,6 +36,20 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
   const syncDownloadCooldownMs = ref(0)
   const syncStatusText = ref('')
   let syncCooldownTimer: number | null = null
+  const readInitialCloudDownloadState = () => {
+    const sid = String(props.studentId || '').trim()
+    const summary = sid ? getLatestCloudSyncDownload(sid) : null
+    return {
+      revision: summary?.revision ?? 0,
+      updatedAt: summary?.updatedAt ?? 0,
+      personalEventsRevision: summary?.personalEventsRevision ?? 0
+    }
+  }
+  const initialDownload = readInitialCloudDownloadState()
+  let lastAppliedCloudDownloadRevision = initialDownload.revision
+  let lastAppliedCloudDownloadAt = initialDownload.updatedAt
+  let lastAppliedPersonalEventsRevision = initialDownload.personalEventsRevision
+  let pendingReactivationSync: Promise<void> | null = null
 
   const syncUploadCooldownText = computed(() => formatCooldownText(syncUploadCooldownMs.value))
   const syncDownloadCooldownText = computed(() => formatCooldownText(syncDownloadCooldownMs.value))
@@ -66,22 +80,69 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     }, 1000)
   }
 
-  /** 云下载完成后刷新课表视图 */
-  const refreshScheduleAfterCloudDownload = async (syncResult: any = {}) => {
+  const markCloudDownloadApplied = (
+    summary: { revision?: number; updatedAt?: number; personalEventsRevision?: number } | null,
+    { scheduleApplied = true, personalEventsApplied = false } = {}
+  ) => {
+    if (!summary) return
+    if (scheduleApplied) {
+      const rev = Number(summary.revision || 0)
+      const ts = Number(summary.updatedAt || 0)
+      if (rev > lastAppliedCloudDownloadRevision) lastAppliedCloudDownloadRevision = rev
+      if (ts > lastAppliedCloudDownloadAt) lastAppliedCloudDownloadAt = ts
+    }
+    if (personalEventsApplied) {
+      const evRev = Number(summary.personalEventsRevision || 0)
+      if (evRev > lastAppliedPersonalEventsRevision) {
+        lastAppliedPersonalEventsRevision = evRev
+      }
+    }
+  }
+
+  /** 云下载完成后刷新课表视图与个人日程（两者解耦，互不阻断，并独立回报各自成功水线） */
+  const refreshScheduleAfterCloudDownload = async (
+    syncResult: any = {},
+    onProgress?: (progress: { scheduleRefreshed: boolean; personalEventsRefreshed: boolean }) => void
+  ) => {
     const sem = String(semester.semester.value || semester.semesterDraft.value || '').trim()
-    if (!sem) return
-    const downloadedSemesters = Array.isArray(syncResult?.academicApplied?.scheduleSemesters)
-      ? syncResult.academicApplied.scheduleSemesters.map((item: any) => String(item || '').trim()).filter(Boolean)
-      : []
-    const shouldRefreshSchedule = downloadedSemesters.length === 0 || downloadedSemesters.includes(sem)
-    const hasCached = shouldRefreshSchedule ? data.applyCachedScheduleImmediately(sem) : false
-    await data.loadCustomCourses(sem)
-    if (!hasCached && shouldRefreshSchedule) {
-      await data.fetchSchedule(sem)
+    const shouldRefreshPersonalEvents = syncResult?.personalEventsApplied?.applied === true
+    let scheduleError: unknown = null
+    let personalError: unknown = null
+    let scheduleRefreshed = false
+
+    if (sem) {
+      try {
+        const downloadedSemesters = Array.isArray(syncResult?.academicApplied?.scheduleSemesters)
+          ? syncResult.academicApplied.scheduleSemesters.map((item: any) => String(item || '').trim()).filter(Boolean)
+          : []
+        const shouldRefreshSchedule = downloadedSemesters.length === 0 || downloadedSemesters.includes(sem)
+        const hasCached = shouldRefreshSchedule ? data.applyCachedScheduleImmediately(sem) : false
+        const customOk = await data.loadCustomCourses(sem)
+        const scheduleOk =
+          !hasCached && shouldRefreshSchedule ? await data.fetchSchedule(sem) : true
+        if ((customOk as unknown) !== false && (scheduleOk as unknown) !== false) {
+          scheduleRefreshed = true
+        }
+      } catch (err) {
+        scheduleError = err
+      }
     }
-    if (syncResult?.personalEventsApplied?.applied) {
-      await onPersonalEventsChanged?.()
+
+    let personalEventsRefreshed = !shouldRefreshPersonalEvents
+    if (shouldRefreshPersonalEvents) {
+      try {
+        await onPersonalEventsChanged?.()
+        personalEventsRefreshed = true
+      } catch (err) {
+        personalError = err
+      }
     }
+
+    onProgress?.({ scheduleRefreshed, personalEventsRefreshed })
+    if (scheduleError || personalError) {
+      throw scheduleError || personalError
+    }
+    return { scheduleRefreshed, personalEventsRefreshed }
   }
 
   const handleCloudSyncUpdated = (event: any) => {
@@ -90,11 +151,54 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     const targetSid = String(detail?.studentId || '').trim()
     if (!sid || !targetSid || sid !== targetSid) return
     refreshCloudSyncCooldown()
-    if (detail?.action !== 'download' || !detail?.success) return
-    if (syncDownloading.value) return
-    void refreshScheduleAfterCloudDownload(detail).catch((error) => {
+    if (detail?.action !== 'download' || !detail?.success || detail?.empty) return
+    if (syncDownloading.value || pendingReactivationSync) return
+    const snapshot = getLatestCloudSyncDownload(sid)
+    const appliedPersonal = detail?.personalEventsApplied?.applied === true
+    void refreshScheduleAfterCloudDownload(detail, (res) => {
+      markCloudDownloadApplied(snapshot, {
+        scheduleApplied: res.scheduleRefreshed,
+        personalEventsApplied: appliedPersonal && res.personalEventsRefreshed
+      })
+    }).catch((error) => {
       console.warn('[Schedule] cloud sync auto refresh failed:', error)
     })
+  }
+
+  /** #1445：课表停用期间移除了全局云同步监听；重新激活时按单调摘要版本号补读课表与个人日程，仅在刷新成功后推进水线 */
+  const syncPendingCloudDownloadIfNeeded = () => {
+    const sid = String(props.studentId || '').trim()
+    if (!sid || syncDownloading.value || pendingReactivationSync) return false
+    const latest = getLatestCloudSyncDownload(sid)
+    if (!latest) return false
+    const hasPendingSchedule =
+      latest.revision > 0
+        ? latest.revision > lastAppliedCloudDownloadRevision
+        : latest.updatedAt > lastAppliedCloudDownloadAt
+    const hasPendingPersonalEvents =
+      latest.personalEventsRevision > lastAppliedPersonalEventsRevision
+    if (!hasPendingSchedule && !hasPendingPersonalEvents) return false
+
+    const syntheticResult = {
+      academicApplied: latest.scheduleSemesters
+        ? { scheduleSemesters: latest.scheduleSemesters }
+        : undefined,
+      personalEventsApplied: { applied: hasPendingPersonalEvents }
+    }
+    pendingReactivationSync = refreshScheduleAfterCloudDownload(syntheticResult, (res) => {
+      markCloudDownloadApplied(latest, {
+        scheduleApplied: hasPendingSchedule && res.scheduleRefreshed,
+        personalEventsApplied: hasPendingPersonalEvents && res.personalEventsRefreshed
+      })
+    })
+      .then(() => undefined)
+      .catch((error) => {
+        console.warn('[Schedule] cloud sync reactivation refresh failed:', error)
+      })
+      .finally(() => {
+        pendingReactivationSync = null
+      })
+    return true
   }
 
   const handleScheduleVisibilityChange = () => {
@@ -197,7 +301,15 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
         }
         return
       }
-      await refreshScheduleAfterCloudDownload(result)
+      const latestDownload = getLatestCloudSyncDownload(sid)
+      const applied = await refreshScheduleAfterCloudDownload(result)
+      const personalEventsAppliedFlag =
+        (result as { personalEventsApplied?: { applied?: boolean } })?.personalEventsApplied
+          ?.applied === true
+      markCloudDownloadApplied(latestDownload, {
+        scheduleApplied: applied.scheduleRefreshed,
+        personalEventsApplied: personalEventsAppliedFlag && applied.personalEventsRefreshed
+      })
       refreshCloudSyncCooldown()
       if (result?.empty) {
         showToast('云端暂无备份，已记录本次同步', 'info')
@@ -224,6 +336,7 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     clearCloudSyncCooldownTimer,
     ensureCloudSyncCooldownTimer,
     refreshScheduleAfterCloudDownload,
+    syncPendingCloudDownloadIfNeeded,
     handleCloudSyncUpdated,
     handleScheduleVisibilityChange,
     handleCloudSyncUpload,

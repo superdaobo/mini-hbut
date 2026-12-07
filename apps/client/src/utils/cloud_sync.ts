@@ -668,7 +668,9 @@ export { getCloudSyncRuntimeConfig } from './cloud_sync_config.js'
 export type { CloudSyncCooldownState, CloudSyncLocalStatus, CloudSyncResult } from './cloud_sync_state.js'
 export {
   CLOUD_SYNC_UPDATED_EVENT,
+  clearCloudSyncDownloadSummary,
   getCloudSyncCooldownState,
   getCloudSyncLocalStatus,
+  getLatestCloudSyncDownload,
   resetCloudSyncCooldownForSession
 } from './cloud_sync_state.js'

@@ -56,10 +56,6 @@
   -webkit-user-select: text;
 }
 
-.coming-soon-content button:hover {
-  transform: scale(1.05);
-}
-
 .view-transition-root {
   width: 100%;
   min-height: 100%;
@@ -185,7 +181,17 @@
   display: flex;
 }
 
-.app-shell.ai-full > .view-transition-root > .ai-view {
+.app-shell.ai-full > .view-transition-root :deep(> .view-page-frame) {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  min-height: 100%;
+  height: 100%;
+  max-height: 100%;
+  display: flex;
+}
+
+.app-shell.ai-full > .view-transition-root :deep(.ai-view) {
   width: 100%;
   min-height: 100%;
   height: 100% !important;
@@ -207,7 +213,7 @@
 }
 
 .app-shell.schedule-full > .schedule-view,
-.app-shell.schedule-full > .view-transition-root > .schedule-view {
+.app-shell.schedule-full > .view-transition-root :deep(> .schedule-view) {
   width: 100% !important;
   max-width: none !important;
   margin: 0 !important;
@@ -230,8 +236,9 @@
    （#810：同步减去外层顶部安全区占位，保证子页高度与 .app-shell 实际可视高度一致） */
 .app-shell > .dashboard,
 .app-shell > [class$='-view']:not(.schedule-view):not(.ai-view),
-.app-shell > .view-transition-root > .dashboard,
-.app-shell > .view-transition-root > [class$='-view']:not(.schedule-view):not(.ai-view) {
+.app-shell > .view-transition-root :deep(> .dashboard),
+.app-shell > .view-transition-root :deep(> [class$='-view']:not(.schedule-view):not(.ai-view)),
+.app-shell > .view-transition-root :deep(> .view-page-frame > [class$='-view']:not(.schedule-view):not(.ai-view)) {
   min-height: calc(
     var(--app-vh, 1vh) * 100 - var(--app-safe-top, 0px)
   ) !important;
@@ -241,7 +248,7 @@
 /* #810：首页模板自带 Tailwind min-h-screen（=100vh），会比扣除安全区后的
    .app-shell 可视高度多出一个 spacer 高度，造成首页底部可多滚一段；统一压平 */
 .app-shell > .dashboard.min-h-screen,
-.app-shell > .view-transition-root > .dashboard.min-h-screen {
+.app-shell > .view-transition-root :deep(> .dashboard.min-h-screen) {
   min-height: calc(
     var(--app-vh, 1vh) * 100 - var(--app-safe-top, 0px)
   ) !important;
@@ -249,22 +256,25 @@
 
 /* 宽屏兜底（#714）：未自带限宽的二级页默认限宽居中，避免宽窗口下拉满全屏。
    豁免 .dashboard-root：首页自带双栏上限（见 Dashboard.scoped.css）；
-   schedule/ai/module-host 全屏态由下方 max-width:none!important 规则接管。 */
+   schedule/ai/module-host 全屏态由下方 max-width:none 规则接管。 */
 @media (min-width: 600px) {
-  .view-transition-root > *:not(.dashboard-root) {
+  .view-transition-root > *:not(.dashboard-root),
+  .view-transition-root :deep(> *:not(.dashboard-root)) {
     max-width: 640px;
     margin-inline: auto;
   }
 }
 
 @media (min-width: 768px) {
-  .view-transition-root > *:not(.dashboard-root) {
+  .view-transition-root > *:not(.dashboard-root),
+  .view-transition-root :deep(> *:not(.dashboard-root)) {
     max-width: 720px;
   }
 }
 
 @media (min-width: 1024px) {
-  .view-transition-root > *:not(.dashboard-root) {
+  .view-transition-root > *:not(.dashboard-root),
+  .view-transition-root :deep(> *:not(.dashboard-root)) {
     max-width: 896px;
   }
 }
@@ -280,7 +290,17 @@
   display: flex;
 }
 
-.app-shell.module-host-full > .view-transition-root > .more-module-host-view {
+.app-shell.module-host-full > .view-transition-root :deep(> .view-page-frame) {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  min-height: 100%;
+  height: 100%;
+  max-height: 100%;
+  display: flex;
+}
+
+.app-shell.module-host-full > .view-transition-root :deep(.more-module-host-view) {
   width: 100%;
   min-height: 100%;
   height: 100% !important;
@@ -302,12 +322,21 @@
   display: flex;
 }
 
+.app-shell.map-full > .view-transition-root :deep(> .view-page-frame) {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  min-height: 100%;
+  height: 100%;
+  display: flex;
+}
+
 /* 校园导览外壳是 .campus-guide-shell（内部再渲染 .campus-guide-root 与子页），
    小塔出行根节点是 .towergo-view */
 /* 只解除限宽：两页根组件自带高度策略（100dvh / min-height:100%），
    这里不强写 height，避免压塌无高度约束的校园导览外壳 */
-.app-shell.map-full > .view-transition-root > .towergo-view,
-.app-shell.map-full > .view-transition-root > .campus-guide-shell {
+.app-shell.map-full > .view-transition-root :deep(.towergo-view),
+.app-shell.map-full > .view-transition-root :deep(.campus-guide-shell) {
   width: 100%;
   max-width: none !important;
   margin: 0 !important;
@@ -335,7 +364,8 @@
     calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 20px)
   );
   border-radius: 20px;
-  backdrop-filter: blur(20px);
+  backdrop-filter: blur(var(--ui-backdrop-blur-strong, 16px));
+  -webkit-backdrop-filter: blur(var(--ui-backdrop-blur-strong, 16px));
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.78));
   border: 1px solid rgba(148, 163, 184, 0.3);
   box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);

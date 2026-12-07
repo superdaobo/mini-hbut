@@ -758,10 +758,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.calendar-updated-at {
-  background: #f0f4f8 !important;
-  color: var(--ui-muted) !important;
-  border-color: var(--ui-surface-border) !important;
+.meta .calendar-updated-at {
+  background: var(--ui-surface-subtle, #f0f4f8);
+  color: var(--ui-muted);
+  border-color: var(--ui-surface-border);
 }
 
 @keyframes calendar-spin {

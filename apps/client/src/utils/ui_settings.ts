@@ -7,9 +7,10 @@ import {
   SYSTEM_UI_SETTINGS,
   UI_PRESETS
 } from '../config/ui_settings'
-import type { UiSettingsProfile, WorkspaceLayout } from '../config/ui_settings'
+import type { UiSettingsProfile, VisualEffectsMode, WorkspaceLayout } from '../config/ui_settings'
 import { isNightModeEnabled, NIGHT_MODE_CHANGED_EVENT } from './night_mode'
 import { isCustomJavaScriptAllowed } from '../config/app_store_policy'
+import { isLowCapabilityWebView, type DeviceCapabilityProbe } from '../platform/runtime'
 
 const DARK_UI_TEXT = '#e2e8f0'
 const DARK_UI_MUTED = '#94a3b8'
@@ -27,6 +28,19 @@ const SCHEDULE_VIEW_MODES = ['all', 'courses', 'events']
 // #1116：冲突显示方式只接受两个稳定值，缺失/旧配置/非法值一律回退 merged
 const SCHEDULE_CONFLICT_DISPLAY_MODES = ['merged', 'side-by-side']
 const STARTUP_PAGES = ['home', 'schedule']
+const VISUAL_EFFECTS_MODES: readonly VisualEffectsMode[] = ['auto', 'standard', 'reduced']
+
+/**
+ * #1445：把用户选择的特效模式（auto / standard / reduced）解析为实际渲染档位。
+ */
+const resolveEffectiveVisualEffects = (
+  mode: VisualEffectsMode,
+  probe?: DeviceCapabilityProbe
+): 'standard' | 'reduced' => {
+  if (mode === 'reduced') return 'reduced'
+  if (mode === 'standard') return 'standard'
+  return isLowCapabilityWebView(probe) ? 'reduced' : 'standard'
+}
 
 type UiSettingsState = typeof SYSTEM_UI_SETTINGS
 
@@ -181,6 +195,11 @@ const normalizeSettings = (raw: unknown): UiSettingsState => {
     ? merged.startupPage
     : base.startupPage
   merged.splashEnabled = typeof merged.splashEnabled === 'boolean' ? merged.splashEnabled : base.splashEnabled
+  merged.visualEffects = (VISUAL_EFFECTS_MODES as readonly string[]).includes(
+    String(merged.visualEffects || '')
+  )
+    ? (merged.visualEffects as VisualEffectsMode)
+    : base.visualEffects
   merged.profile = normalizeProfile(merged.profile)
   merged.workspaceLayout = normalizeWorkspaceLayout(merged.workspaceLayout)
   return merged
@@ -273,7 +292,12 @@ const applyUiSettings = (settings: UiSettingsState) => {
 
   // 同步主题色到 Android 小组件
   import('./widget_bridge').then(m => m.writeWidgetThemeColor(settings.primary)).catch(() => {})
-  root.style.setProperty('--ui-motion-scale', String(settings.motionScale))
+  const effectiveVisualEffects = resolveEffectiveVisualEffects(settings.visualEffects)
+  const effectiveMotionScale =
+    effectiveVisualEffects === 'reduced'
+      ? Math.min(settings.motionScale, 0.35)
+      : settings.motionScale
+  root.style.setProperty('--ui-motion-scale', String(effectiveMotionScale))
   root.style.setProperty('--ui-danger', settings.danger)
   root.style.setProperty('--ui-success', settings.success)
   root.style.setProperty('--ui-back-btn-bg', backBtnBg)
@@ -289,12 +313,24 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.style.setProperty('--glass-border', border)
   root.style.setProperty('--text-color', textColor)
 
+  const backdropBlur = effectiveVisualEffects === 'reduced' ? '0px' : '12px'
+  const backdropBlurStrong = effectiveVisualEffects === 'reduced' ? '0px' : '16px'
+  const cardBg = isDark ? 'rgba(30, 41, 59, 0.92)' : 'rgba(255, 255, 255, 0.94)'
+  const surfaceElevated = isDark ? '#1e293b' : '#ffffff'
+
+  root.style.setProperty('--ui-backdrop-blur', backdropBlur)
+  root.style.setProperty('--ui-backdrop-blur-strong', backdropBlurStrong)
+  root.style.setProperty('--ui-card-bg', cardBg)
+  root.style.setProperty('--ui-surface-elevated', surfaceElevated)
+
   root.setAttribute('data-theme', settings.preset)
   root.setAttribute('data-ui-card', settings.profile.cardStyle)
   root.setAttribute('data-ui-nav', settings.profile.navStyle)
   root.setAttribute('data-ui-density', settings.profile.density)
   root.setAttribute('data-ui-icon', settings.profile.iconStyle)
   root.setAttribute('data-ui-decor', settings.profile.decor)
+  root.setAttribute('data-ui-effects-mode', settings.visualEffects)
+  root.setAttribute('data-ui-effects', effectiveVisualEffects)
 
   applyCustomCode(settings)
 }
@@ -342,6 +378,19 @@ const initUiSettings = () => {
     window.addEventListener(NIGHT_MODE_CHANGED_EVENT, () => {
       applyUiSettings(normalizeSettings(state))
     })
+    if (typeof window.matchMedia === 'function') {
+      const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+      const onMotionPreferenceChange = () => {
+        if (state.visualEffects === 'auto') {
+          applyUiSettings(normalizeSettings(state))
+        }
+      }
+      if (typeof motionQuery.addEventListener === 'function') {
+        motionQuery.addEventListener('change', onMotionPreferenceChange)
+      } else if (typeof motionQuery.addListener === 'function') {
+        motionQuery.addListener(onMotionPreferenceChange)
+      }
+    }
   }
 
   scope = effectScope()
@@ -412,5 +461,6 @@ export {
   normalizeWorkspaceLayout,
   cloneWorkspaceLayout,
   normalizeSettings,
+  resolveEffectiveVisualEffects,
   UI_PRESETS
 }

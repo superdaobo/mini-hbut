@@ -1,4 +1,5 @@
 import { effectScope, nextTick } from 'vue'
+import axios from 'axios'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { getCacheKey } from '../../../utils/api.js'
 import {
@@ -174,6 +175,110 @@ describe('课表周次快照', () => {
     expect(read()?.selected_week).toBe(8)
   })
 
+  it('无缓存课表遇到 need_login 时标记 sessionExpired，且 handleSessionOnline 恢复后清除过期态 (#1445)', async () => {
+    const postSpy = vi.spyOn(axios, 'post')
+    onTestFinished(() => postSpy.mockRestore())
+
+    postSpy.mockResolvedValueOnce({
+      data: {
+        success: false,
+        need_login: true,
+        error: '会话已过期，请重新登录'
+      }
+    } as any)
+
+    const schedule = openSchedule()
+    const firstOk = await schedule.data.fetchSchedule(semester)
+    expect(firstOk).toBe(false)
+    expect(schedule.data.offline.value).toBe(false)
+    expect(schedule.data.sessionExpired.value).toBe(true)
+    expect(schedule.data.errorMsg.value).toBe('会话已过期，请重新登录')
+
+    // 模拟会话恢复在线后触发 handleSessionOnline（依次请求 query 与 custom/list）
+    const recoveredCourses = payload(2, semester, '高等数学').remote_schedule_data.slice(0, 2)
+    postSpy.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: recoveredCourses,
+        meta: { semester, total_weeks: 20, current_week: 2 }
+      }
+    } as any)
+    postSpy.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: []
+      }
+    } as any)
+
+    schedule.data.handleSessionOnline()
+    await vi.waitFor(() => {
+      expect(schedule.data.loading.value).toBe(false)
+      expect(schedule.data.scheduleData.value.length).toBeGreaterThan(0)
+    })
+
+    expect(schedule.data.sessionExpired.value).toBe(false)
+    expect(schedule.data.offline.value).toBe(false)
+    expect(schedule.data.errorMsg.value).toBe('')
+  })
+
+  it('并发课表请求全部结束后才解除加载状态', async () => {
+    const expired = {
+      data: { success: false, need_login: true },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config: {}
+    }
+    // 接口还有进程内缓存，这里使用独立学期保证两个请求都走模拟接口。
+    const firstSemester = '2028-2029-1'
+    const secondSemester = '2028-2029-2'
+    let finishSecond!: (value: typeof expired) => void
+    const secondResponse = new Promise<typeof expired>((resolve) => { finishSecond = resolve })
+    const postSpy = vi.spyOn(axios, 'post').mockImplementation((_url, body) => {
+      const requested = (body as { semester?: string } | undefined)?.semester
+      return requested === secondSemester ? secondResponse : Promise.resolve(expired)
+    })
+    onTestFinished(() => {
+      finishSecond(expired)
+      postSpy.mockRestore()
+    })
+    const schedule = openSchedule()
+    const first = schedule.data.fetchSchedule(firstSemester)
+    const second = schedule.data.fetchSchedule(secondSemester)
+
+    await first
+    expect(schedule.data.loading.value).toBe(true)
+    finishSecond(expired)
+    await second
+    expect(schedule.data.loading.value).toBe(false)
+  })
+
+  it('后台 revalidateScheduleOnline 在途期间暴露 revalidating=true，迟到 need_login 结束后提交过期态并解除在途 (#1445)', async () => {
+    const expired = {
+      data: { success: false, need_login: true, error: '会话已过期' },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config: {}
+    }
+    let finishRevalidate!: (value: typeof expired) => void
+    const pendingResp = new Promise<typeof expired>((resolve) => { finishRevalidate = resolve })
+    const postSpy = vi.spyOn(axios, 'post').mockReturnValueOnce(pendingResp as any)
+    onTestFinished(() => {
+      finishRevalidate(expired)
+      postSpy.mockRestore()
+    })
+
+    const schedule = openSchedule()
+    const promise = schedule.data.revalidateScheduleOnline('2028-2029-1')
+    expect(schedule.data.revalidating.value).toBe(true)
+
+    finishRevalidate(expired)
+    await promise
+    expect(schedule.data.revalidating.value).toBe(false)
+    expect(schedule.data.sessionExpired.value).toBe(true)
+  })
+
   it('跨周后旧快照静态停留在第 1 周时，重新进入课表自动定位到今日真实当前周 (#1435)', () => {
     vi.useFakeTimers()
     try {
@@ -240,5 +345,50 @@ describe('课表周次快照', () => {
     const secondRun = migrateLegacyCalendarStartDateCaches(sid)
     expect(secondRun.migrated).toBe(false)
     expect(read()?.selected_week).toBe(6)
+  })
+
+  it('并发切学期时慢的旧学期响应迟到不得覆盖新学期课表，且卸载作废后迟到响应不污染状态 (#1450)', async () => {
+    const oldSem = '2029-2030-1'
+    const newSem = '2029-2030-2'
+    let resolveOld!: (v: any) => void
+    const oldPromise = new Promise((r) => { resolveOld = r })
+    const postSpy = vi.spyOn(axios, 'post').mockImplementation((url, body: any) => {
+      if (String(url).includes('/v2/schedule/custom/list')) {
+        return Promise.resolve({ data: { success: true, data: [] } } as any)
+      }
+      if (body?.semester === oldSem) return oldPromise as any
+      return Promise.resolve({
+        data: {
+          success: true,
+          data: payload(2, newSem, '新学期课程').remote_schedule_data.slice(0, 1),
+          meta: { semester: newSem, total_weeks: 20, current_week: 2 }
+        }
+      } as any)
+    })
+    onTestFinished(() => postSpy.mockRestore())
+
+    const schedule = openSchedule()
+    const slowOld = schedule.data.fetchSchedule(oldSem)
+    const fastNew = schedule.data.fetchSchedule(newSem)
+    await fastNew
+    expect(schedule.semester.value).toBe(newSem)
+    expect(schedule.data.remoteScheduleData.value[0]?.name).toBe('新学期课程')
+
+    // 旧学期慢响应迟到返回：必须被令牌丢弃，不得回退覆盖新学期
+    resolveOld({
+      data: {
+        success: true,
+        data: payload(1, oldSem, '旧学期课程').remote_schedule_data.slice(0, 1),
+        meta: { semester: oldSem, total_weeks: 20, current_week: 1 }
+      }
+    })
+    expect(await slowOld).toBe(false)
+    expect(schedule.semester.value).toBe(newSem)
+    expect(schedule.data.remoteScheduleData.value[0]?.name).toBe('新学期课程')
+    expect(schedule.data.loading.value).toBe(false)
+
+    // 卸载作废在途请求后，后续调用立即拒绝落盘
+    schedule.data.invalidateInFlightRequests()
+    expect(await schedule.data.fetchSchedule(oldSem)).toBe(false)
   })
 })

@@ -46,6 +46,12 @@ export const readAppContractSources = () =>
     `<style scoped>\n${readContractTree('src/styles/views', /^App(?:\..+)?\.css$/)}\n</style>`
   ].join('\n')
 
+export const readDashboardContractSources = () =>
+  [
+    readVueContractSource('src/components/Dashboard.vue'),
+    readContractTree('src/features/home', /\.(?:ts|js|vue)$/)
+  ].join('\n')
+
 export const readAxiosAdapterContractSources = () =>
   [
     readContractSource('src/utils/axios_adapter.ts'),

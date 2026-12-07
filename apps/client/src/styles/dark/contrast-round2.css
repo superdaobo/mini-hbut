@@ -1,0 +1,647 @@
+/* ═══════════════════════════════════════════════════════════════
+   #1305 暗色二度轮调 · 第二批（其余页面）
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── 设计令牌：主色文字 / 灰色徽标 ─── */
+html.dark .text-primary {
+  color: #93c5fd !important;
+}
+
+html.dark .bg-gray-100 {
+  background-color: var(--ui-surface-muted);
+}
+
+html.dark .text-gray-500 {
+  color: var(--ui-text-secondary);
+}
+
+/* ─── 通用次要文字 / 幽灵按钮 ─── */
+html.dark .ghost-btn,
+html.dark .link-btn {
+  color: #93c5fd;
+}
+
+html.dark .panel-forward__text {
+  color: var(--ui-text-muted);
+}
+
+/* ─── 电费 ─── */
+html.dark .electricity-page .kpi-row span,
+html.dark .electricity-page .kpi-row small,
+html.dark .electricity-page .kpi-row button {
+  color: var(--ui-text-muted);
+}
+
+html.dark .electricity-page .ibar-val {
+  color: var(--ui-text-secondary) !important;
+}
+
+html.dark .electricity-page .seg button {
+  color: var(--ui-text-muted);
+}
+
+html.dark .electricity-page .seg button.on {
+  background: #047857;
+  color: #ffffff;
+}
+
+/* ─── 校园网 ─── */
+html.dark .campus-network-view .status-label,
+html.dark .campus-network-view .toggle-row small,
+html.dark .campus-network-view .option-chip small {
+  color: var(--ui-text-muted);
+}
+
+html.dark .campus-network-view .status-value,
+html.dark .campus-network-view .toggle-row strong,
+html.dark .campus-network-view .option-chip strong {
+  color: var(--ui-text);
+}
+
+html.dark .campus-network-view .field > span,
+html.dark .campus-network-view .option-group > label {
+  color: var(--ui-text-secondary);
+}
+
+html.dark .campus-network-view .option-chip {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+html.dark .campus-network-view .option-chip.active {
+  background: rgba(37, 99, 235, 0.22) !important;
+  border-color: #60a5fa !important;
+}
+
+html.dark .campus-network-view .icon-btn {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
+}
+
+html.dark .campus-network-view .toggle {
+  background: #475569;
+}
+
+html.dark .campus-network-view .toggle.on {
+  background: #2563eb;
+}
+
+/* ─── 学习通收件箱 ─── */
+html.dark .cx-inbox-count {
+  color: var(--ui-text-muted);
+}
+
+html.dark .cx-inbox-title.unread {
+  color: #93c5fd !important;
+}
+
+/* ─── 学习通课程中心 ─── */
+html.dark .t-badge--success {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+html.dark .sem-chip {
+  background: var(--ui-surface-card) !important;
+  color: var(--ui-text-secondary) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+}
+
+html.dark .cover {
+  background: var(--ui-surface-muted) !important;
+}
+
+html.dark .sem-tag {
+  background: rgba(37, 99, 235, 0.2);
+  color: #93c5fd;
+}
+
+html.dark .mini-bar {
+  background: var(--ui-surface-muted) !important;
+}
+
+/* ─── 空教室 ─── */
+html.dark .classroom-period-row-label {
+  color: var(--ui-text-muted);
+}
+
+/* ─── 成绩 / 给分记录 ─── */
+html.dark .beta-tag {
+  background: rgba(217, 119, 6, 0.2);
+  color: #fcd34d;
+}
+
+html.dark .credit,
+html.dark .nature {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
+}
+
+html.dark .grade-tab-btn.active {
+  background: var(--ui-surface-muted) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark .gd-mode-switch {
+  background: var(--ui-surface-card);
+}
+
+html.dark .gd-mode-btn {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .gd-mode-btn.active {
+  background: var(--ui-surface-muted) !important;
+  color: var(--ui-text) !important;
+}
+
+/* ─── 校园助手 ─── */
+html.dark .ai-view .debug-pill {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
+}
+
+html.dark .ai-view .avatar {
+  background: var(--ui-surface-muted) !important;
+}
+
+html.dark .ai-view .history-delete {
+  color: #fca5a5;
+}
+
+/* ─── 通知 ─── */
+html.dark .permission-manage-btn {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+html.dark .sync-feature-hint {
+  color: var(--ui-text-muted);
+}
+
+/* ─── 校历 ─── */
+html.dark .day-remark.holiday {
+  color: #fca5a5;
+}
+
+/* ─── 选课 ─── */
+html.dark .entry-badge-selection {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+html.dark .entry-badge-info {
+  background: rgba(14, 165, 233, 0.2);
+  color: #7dd3fc;
+}
+
+/* ─── 教学评教 ─── */
+html.dark .te-error {
+  color: #fca5a5;
+}
+
+html.dark .te-warn {
+  color: #fcd34d;
+}
+
+/* ─── 图书馆 ─── */
+html.dark .search-panel,
+html.dark .result-panel {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+html.dark .search-btn {
+  background: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+
+/* ─── 快捷链接 ─── */
+html.dark .link-icon-box {
+  background: rgba(37, 99, 235, 0.2) !important;
+}
+
+/* ─── 授权记录页脚 ─── */
+html.dark .history-footnote {
+  color: var(--ui-text-muted);
+}
+
+
+/* ─── #1305 第二批补充（按实测根类精修） ─── */
+html.dark .cx-hub .hero-row p,
+html.dark .cx-hub .stat-row span,
+html.dark .cx-hub .hint {
+  color: var(--ui-text-muted);
+}
+
+html.dark .classroom-page .classroom-result-meta strong {
+  color: var(--ui-text);
+}
+
+html.dark .classroom-page .classroom-result-meta span {
+  color: var(--ui-text-muted);
+}
+
+html.dark .cx-inbox-btn.ghost {
+  color: #93c5fd !important;
+}
+
+html.dark .grade-view .grade-card .credit,
+html.dark .grade-view .grade-card .nature {
+  color: var(--ui-text-secondary);
+}
+
+html.dark .library-view .search-panel .summary,
+html.dark .library-view .empty-box {
+  color: var(--ui-text-muted);
+}
+
+/* ─── #1305 小塔出行：悬浮按钮/页签/统计数字/地图版权 ─── */
+html.dark .towergo-view .tg-icon-btn,
+html.dark .towergo-view .map-toolbar button,
+html.dark .towergo-view .tg-tabs button {
+  background: rgba(15, 23, 42, 0.88) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark .towergo-view .tg-tabs,
+html.dark .towergo-view .tg-tabs--overlay {
+  background: rgba(15, 23, 42, 0.88) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+}
+
+html.dark .towergo-view em {
+  color: #93c5fd !important;
+}
+
+/* 腾讯地图 SDK 注入的版权文字（浅底主题里是深灰，暗色下不可读） */
+html.dark .logo-text {
+  color: var(--ui-text-muted);
+}
+
+
+/* ═══════════════════════════════════════════════════════════════
+   #1305 收编：组件里 `html.dark` 写法被 scoped 编译器降级为
+   `html.dark`（丢掉后面的选择器），规则实际从未生效。统一迁到全局样式。
+   ═══════════════════════════════════════════════════════════════ */
+
+html.dark .announcement-fullscreen-card,
+html[data-theme='graphite_night'] .announcement-fullscreen-card {
+  background: var(--ui-modal-surface, #1e293b);
+}
+
+html.dark .classroom-result-meta-time {
+  color: #64748b;
+}
+
+html.dark .classroom-result-meta {
+  color: var(--ui-text-muted);
+}
+
+html.dark .classroom-result-meta strong {
+  color: var(--ui-text);
+}
+
+html.dark .ccp-entry {
+  background: var(--ui-surface-card);
+  border-color: #334155;
+  color: var(--ui-text);
+}
+
+html.dark .ccp-entry-label,
+html.dark .ccp-entry-meta {
+  color: var(--ui-text-muted);
+}
+
+html.dark .ccp-sheet {
+  background: rgba(15, 23, 42, 0.98);
+  border-color: #334155;
+}
+
+html.dark .ccp-sheet-title,
+html.dark .ccp-hex {
+  color: var(--ui-text);
+}
+
+html.dark .ccp-secondary {
+  background: var(--ui-surface-card);
+  border-color: #475569;
+  color: var(--ui-text);
+}
+
+html.dark .ccp-preset-cell.active {
+  border-color: var(--ui-text);
+}
+
+
+html.dark .ios26-select-trigger,
+html[data-theme='graphite_night'] .ios26-select-trigger {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 5px 12px rgba(2, 6, 23, 0.14) !important;
+}
+
+html.dark .ios26-select-overlay,
+html[data-theme='graphite_night'] .ios26-select-overlay {
+  background: rgba(2, 6, 23, 0.58);
+}
+
+html.dark .ios26-select-sheet,
+html[data-theme='graphite_night'] .ios26-select-sheet,
+html.dark .ios26-select-item,
+html[data-theme='graphite_night'] .ios26-select-item {
+  box-shadow:
+    var(--ios-select-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+
+html.dark .cert-probe-warning {
+  color: #fbbf24;
+}
+
+html.dark .connection-warning {
+  color: #f87171;
+}
+
+html.dark .sci-panel {
+  background: var(--ui-bg-page);
+  border-color: #334155;
+}
+
+html.dark .sci-title,
+html.dark .sci-item-name {
+  color: var(--ui-text);
+}
+
+html.dark .sci-select,
+html.dark .sci-textarea {
+  background: var(--ui-surface-card);
+  border-color: #334155;
+  color: var(--ui-text);
+}
+
+html.dark .sci-item {
+  background: var(--ui-surface-card);
+  border-color: #334155;
+}
+
+html.dark .sci-btn.ghost {
+  background: var(--ui-surface-card);
+  border-color: #475569;
+  color: var(--ui-text);
+}
+
+html.dark .sci-mode-switch {
+  background: var(--ui-surface-card);
+  border-color: #334155;
+}
+
+html.dark .sci-mode-btn {
+  color: var(--ui-text-secondary);
+}
+
+html.dark .sci-mode-btn.active {
+  background: var(--ui-surface-muted);
+  color: #93c5fd;
+}
+
+html.dark .sci-grid-scroll {
+  background: var(--ui-bg-page);
+  border-color: #334155;
+}
+
+html.dark .sci-conflict-panel {
+  background: #3f2d0b;
+  border-color: #a16207;
+}
+
+html.dark .sci-conflict-course {
+  color: var(--ui-text-primary);
+}
+
+html.dark .sci-week-note {
+  color: #64748b;
+}
+
+html.dark .sci-item-diag {
+  color: var(--ui-text-muted);
+}
+
+html.dark .sci-diag-badge--warning {
+  background: #3f2d0b;
+  color: #fbbf24;
+}
+
+html.dark .sci-diag-badge--error {
+  background: #450a0a;
+  color: #f87171;
+}
+
+html.dark .sci-diag-badge--info {
+  background: #0c4a6e;
+  color: #7dd3fc;
+}
+
+html.dark .sci-failed {
+  background: #450a0a;
+  border-color: #7f1d1d;
+}
+
+html.dark .sci-failed-title,
+html.dark .sci-failed-reason {
+  color: #f87171;
+}
+
+html.dark .sci-failed-name {
+  color: var(--ui-text-primary);
+}
+
+html.dark .drawer-conflict-switch {
+  border-color: rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+}
+
+html.dark .drawer-conflict-chip {
+  color: var(--ui-text-muted);
+}
+
+html.dark .drawer-conflict-chip.active {
+  color: #ffffff;
+  background: var(--ui-primary, #3b82f6);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--ui-primary, #3b82f6) 38%, transparent 62%);
+}
+
+html.dark .drawer-conflict-hint {
+  color: var(--ui-text-muted);
+}
+
+html.dark .drawer-view-switch {
+  border-color: #0f172a;
+  background: rgba(15, 23, 42, 0.72);
+}
+
+html.dark .drawer-view-chip {
+  color: var(--ui-text-muted);
+}
+
+html.dark .drawer-view-chip.active {
+  color: #ffffff;
+  background: var(--ui-primary, #3b82f6);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--ui-primary, #3b82f6) 38%, transparent 62%);
+}
+
+html.dark .home-notice-panel,
+html[data-theme='graphite_night'] .home-notice-panel {
+  background: var(--ui-modal-surface, #1e293b);
+}
+
+/* ─── #1305 添加日程弹窗：分段页签 / 次要说明 ─── */
+html.dark .arrangement-tabs {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+html.dark .arrangement-tab {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .arrangement-tab.active {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+
+html.dark .sci-desc {
+  color: var(--ui-text-muted);
+}
+
+html.dark .sci-field-label {
+  color: var(--ui-text-secondary);
+}
+
+/* ─── #1305 设置页：后端/安全/调试三个 tab 的浅底面板与状态胶囊 ─── */
+html.dark .settings-view .boot-diag-card,
+html.dark .settings-view .debug-log-panel {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+html.dark .settings-view .boot-diag-output {
+  background: var(--ui-bg-page);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: var(--ui-text);
+}
+
+html.dark .settings-view .debug-log-item {
+  background: rgba(15, 23, 42, 0.55) !important;
+  border-color: rgba(148, 163, 184, 0.15) !important;
+}
+
+html.dark .settings-view .debug-time,
+html.dark .settings-view .boot-diag-hint {
+  color: var(--ui-text-muted);
+}
+
+html.dark .settings-view .debug-scope {
+  background: rgba(37, 99, 235, 0.2);
+  color: #93c5fd;
+}
+
+html.dark .settings-view .debug-level {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+html.dark .settings-view .debug-log-item.lvl-info .debug-level {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+html.dark .settings-view .debug-log-item.lvl-debug .debug-level {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
+}
+
+html.dark .settings-view .debug-log-item.lvl-warn .debug-level {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+html.dark .settings-view .debug-log-item.lvl-error .debug-level {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+html.dark .settings-view .status-pill {
+  background: rgba(37, 99, 235, 0.18);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: var(--ui-text-secondary);
+}
+
+html.dark .settings-view .cloud-sync-status-item .ok {
+  color: #86efac;
+}
+
+html.dark .settings-view .cloud-sync-status-item .error,
+html.dark .settings-view .probe-state.error {
+  color: #fca5a5;
+}
+
+html.dark .settings-view .toggle-badge.inactive {
+  background: rgba(37, 99, 235, 0.2);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #93c5fd;
+}
+
+html.dark .settings-view .toggle-badge.active {
+  background: rgba(251, 146, 60, 0.2) !important;
+  border-color: rgba(249, 115, 22, 0.4) !important;
+  color: #fdba74 !important;
+}
+
+html.dark .settings-view .identity-device-pill {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
+}
+
+html.dark .settings-view .debug-filter-btn {
+  background: var(--ui-surface-card);
+  color: var(--ui-text-muted);
+}
+
+html.dark .settings-view .debug-filter-btn.active {
+  color: #ffffff !important;
+}
+
+/* ─── #1305 签到页：warning 徽标浅底 ─── */
+html.dark .t-badge--warning {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+/* ─── #1305 Toast：白字压亮色底（light 模式本身也偏低，暗色下统一提对比） ─── */
+html.dark .toast-container.info {
+  background: rgba(30, 41, 59, 0.95);
+  color: var(--ui-text);
+}
+
+html.dark .toast-container.success {
+  background: #065f46 !important;
+  color: #d1fae5 !important;
+}
+
+html.dark .toast-container.warning {
+  background: #92400e;
+  color: #fef3c7;
+}
+
+html.dark .toast-container.error {
+  background: #991b1b;
+  color: #fee2e2;
+}
+
+/* ─── #1305 首页分类页签选中态：白字压 #3b82f6 仅 3.68:1 ─── */
+html.dark .home-feature-tab.is-active {
+  background: #1d4ed8 !important;
+  color: #ffffff !important;
+}

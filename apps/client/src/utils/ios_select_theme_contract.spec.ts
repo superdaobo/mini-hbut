@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readDarkModeCss } from './test_css_bundle'
 
 const repoRoot = process.cwd()
 const readText = (relativePath: string) =>
@@ -30,7 +31,7 @@ describe('IOSSelect theme contract', () => {
 
   it('has explicit light and dark themed states for the picker overlay', () => {
     const source = readText('src/components/IOSSelect.vue')
-    const darkModeSource = readText('src/styles/dark-mode.css')
+    const darkModeSource = readDarkModeCss()
 
     // #1305：`:global(html…)` 在 scoped 样式里会被降级，规则已迁到 dark-mode.css
     expect(darkModeSource).toMatch(
@@ -49,7 +50,7 @@ describe('IOSSelect theme contract', () => {
 
   it('does not leave thick white gutters in the dark picker sheet', () => {
     const source = readText('src/components/IOSSelect.vue')
-    const darkModeSource = readText('src/styles/dark-mode.css')
+    const darkModeSource = readDarkModeCss()
 
     expect(source).toContain('--ios-select-panel: #0f172a')
     expect(source).toContain('--ios-select-item: #1e293b')

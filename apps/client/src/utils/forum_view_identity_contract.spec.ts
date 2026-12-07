@@ -11,11 +11,12 @@ const readForumContractSources = () =>
     .replace(/\r\n?/g, '\n')
 
 describe('forum view identity contract', () => {
-  it('receives the current Tauri student id from App.vue', () => {
+  it('receives the current Tauri student id from AppViewHost / viewHostResolver', () => {
     const appSource = readAppContractSources()
 
-    expect(appSource).toContain('<ForumView')
-    expect(appSource).toContain(':student-id="studentId"')
+    expect(appSource).toContain("case 'forum':")
+    expect(appSource).toContain('VIEW_COMPONENTS.forum')
+    expect(appSource).toContain('{ studentId }')
   })
 
   it('rebuilds forum identity when the current student id changes', () => {

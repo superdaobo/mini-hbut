@@ -1,0 +1,840 @@
+/* ═══════════════════════════════════════════════════════════════
+   v4 设计系统页面暗色模式覆盖
+   覆盖 TransactionHistory / StudentInfoView / NotificationView /
+   ExportCenterView / SettingsView 中使用 CSS 变量的新样式
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── CSS 变量暗色覆盖 ─── */
+html.dark {
+  --md-sys-color-background: #0f172a;
+  --md-sys-color-surface: #1e293b;
+  --md-sys-color-surface-container-lowest: #1e293b;
+  --md-sys-color-surface-container-low: #1e293b;
+  --md-sys-color-surface-container: #334155;
+  --md-sys-color-surface-container-high: #475569;
+  --md-sys-color-surface-variant: rgba(148, 163, 184, 0.2);
+  --md-sys-color-on-surface: #e2e8f0;
+  --md-sys-color-on-surface-variant: #94a3b8;
+  --md-sys-color-on-background: #e2e8f0;
+  --md-sys-color-outline: #64748b;
+  --md-sys-color-outline-variant: rgba(148, 163, 184, 0.2);
+  --md-sys-color-primary: #60a5fa;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-fixed: rgba(30, 58, 138, 0.4);
+  --md-sys-color-primary-fixed-dim: #93c5fd;
+  --md-sys-color-on-primary-fixed-variant: #93c5fd;
+  --md-sys-color-secondary-container: #334155;
+  --md-sys-color-on-secondary-container: #cbd5e1;
+}
+
+/* ─── 交易记录页面 ─── */
+html.dark .trans-view {
+  background: var(--ui-bg-page);
+}
+
+html.dark .trans-header {
+  background: rgba(15, 23, 42, 0.9);
+  border-bottom-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .month-selector-card {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .stat-card {
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .glass-list-card {
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .trans-item {
+  background: rgba(15, 23, 42, 0.6);
+}
+
+html.dark .trans-item:hover {
+  background: rgba(51, 65, 85, 0.5);
+}
+
+html.dark .disclaimer-card {
+  background: rgba(120, 53, 15, 0.2);
+  border-color: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
+}
+
+/* ─── 个人信息页面 ─── */
+html.dark .student-info-view {
+  background: var(--ui-bg-page);
+}
+
+html.dark .page-header {
+  background: rgba(15, 23, 42, 0.8);
+}
+
+html.dark .profile-card {
+  background: var(--ui-surface-card);
+}
+
+html.dark .profile-gradient-bg {
+  background: linear-gradient(to right, rgba(37, 99, 235, 0.3), rgba(14, 116, 144, 0.3));
+}
+
+html.dark .tab-bar {
+  background: var(--ui-surface-muted);
+}
+
+html.dark .tab-item {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .tab-item.active {
+  background: var(--ui-surface-card) !important;
+  color: #60a5fa !important;
+}
+
+html.dark .info-card {
+  background: var(--ui-surface-card) !important;
+}
+
+html.dark .card-section-title {
+  color: var(--ui-text) !important;
+  border-bottom-color: rgba(148, 163, 184, 0.15) !important;
+}
+
+html.dark .login-card {
+  background: rgba(15, 23, 42, 0.6);
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .access-card {
+  background: rgba(15, 23, 42, 0.6);
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+/* ─── 通知页面 ─── */
+html.dark .notify-content {
+  color: var(--ui-text);
+}
+
+html.dark .permission-card {
+  background: rgba(30, 58, 138, 0.3);
+  border-color: rgba(96, 165, 250, 0.2);
+}
+
+html.dark .permission-info h2 {
+  color: #93c5fd;
+}
+
+html.dark .notify-type-card {
+  background: var(--ui-surface-card);
+}
+
+html.dark .sync-settings-card {
+  background: var(--ui-surface-card);
+}
+
+html.dark .sync-interval-row {
+  border-top-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .notify-message-card {
+  background: var(--ui-surface-card);
+}
+
+html.dark .notify-message-card.unread {
+  border-left-color: #60a5fa !important;
+}
+
+html.dark .notify-detail-list li {
+  background: rgba(51, 65, 85, 0.5);
+}
+
+html.dark .detail-badge {
+  background: rgba(71, 85, 105, 0.5) !important;
+  color: var(--ui-text-secondary) !important;
+}
+
+html.dark .detail-badge.highlight {
+  background: rgba(37, 99, 235, 0.2) !important;
+  color: #93c5fd !important;
+}
+
+html.dark .action-btn.secondary {
+  background: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  color: #60a5fa !important;
+}
+
+html.dark .dashboard-header {
+  background: rgba(15, 23, 42, 0.9);
+}
+
+/* 首页「所有功能」分类标签：夜间未选中态对齐法律条款标签（#1134） */
+html.dark .home-feature-tab:not(.is-active) {
+  background: var(--ui-bg-page) !important;
+  color: var(--ui-text-muted) !important;
+  border-color: #1e293b !important;
+}
+
+/* ─── 设置页面 ─── */
+html.dark .settings-page-header {
+  background: rgba(15, 23, 42, 0.8);
+}
+
+html.dark .settings-tab-bar {
+  background: rgba(15, 23, 42, 0.95);
+  border-bottom-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .settings-tab-item {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .settings-tab-item.active {
+  color: #60a5fa !important;
+  border-bottom-color: #60a5fa !important;
+}
+
+/* ─── 导出中心页面 ─── */
+html.dark .export-page-header {
+  background: rgba(15, 23, 42, 0.8);
+}
+
+html.dark .export-hero {
+  background: linear-gradient(135deg, #1e40af, #0e7490);
+}
+
+html.dark .export-btn.outline {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #60a5fa;
+}
+
+/* ─── 通用：header 按钮暗色 ─── */
+html.dark .header-icon-btn {
+  color: var(--ui-text) !important;
+}
+
+html.dark .header-icon-btn:hover {
+  background: rgba(51, 65, 85, 0.5) !important;
+}
+
+html.dark .header-title,
+html.dark .header-title-center {
+  color: var(--ui-text);
+}
+
+/* ─── 通用：toggle switch 暗色 ─── */
+html.dark .toggle-track {
+  background: #475569 !important;
+}
+
+html.dark .toggle-switch input:checked + .toggle-track {
+  background: #2563eb !important;
+}
+
+/* ─── 通用：section heading 暗色 ─── */
+html.dark .section-heading {
+  color: var(--ui-text) !important;
+}
+
+html.dark .config-section-title {
+  color: var(--ui-text);
+}
+
+/* ─── Dashboard 时间线暗色 ─── */
+html.dark .timeline-line {
+  background-color: rgba(148, 163, 184, 0.3) !important;
+}
+
+/* ─── 确保所有新页面的 scoped 背景在暗色模式下为类黑色 ─── */
+html.dark .trans-view,
+html.dark .student-info-view,
+html.dark .export-view,
+html.dark .notification-view,
+html.dark .settings-view {
+  background: var(--ui-bg-page);
+  color: var(--ui-text);
+}
+
+/* ─── 通用 header 暗色 ─── */
+html.dark .trans-header,
+html.dark .page-header,
+html.dark .export-page-header,
+html.dark .settings-page-header,
+html.dark .dashboard-header {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(148, 163, 184, 0.1);
+}
+
+html.dark .header-title,
+html.dark .header-title-center,
+html.dark .header-title {
+  color: var(--ui-text);
+}
+
+/* ─── 交易记录暗色补充 ─── */
+html.dark .month-selector-card,
+html.dark .stat-card,
+html.dark .glass-list-card {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.12);
+}
+
+html.dark .month-title,
+html.dark .trans-name,
+html.dark .section-title {
+  color: var(--ui-text) !important;
+}
+
+html.dark .month-subtitle,
+html.dark .trans-meta,
+html.dark .stat-label,
+html.dark .date-group-label {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .trans-item {
+  background: rgba(30, 41, 59, 0.5);
+}
+
+html.dark .trans-item:hover {
+  background: rgba(51, 65, 85, 0.5);
+}
+
+/* ─── 个人信息暗色补充 ─── */
+html.dark .profile-card,
+html.dark .info-card {
+  background: var(--ui-surface-card);
+}
+
+html.dark .profile-name,
+html.dark .field-value,
+html.dark .login-value,
+html.dark .access-app-name {
+  color: var(--ui-text);
+}
+
+html.dark .profile-id,
+html.dark .field-label,
+html.dark .login-label {
+  color: var(--ui-text-muted);
+}
+
+html.dark .tab-bar {
+  background: rgba(51, 65, 85, 0.5);
+}
+
+html.dark .tab-item {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .tab-item.active {
+  background: var(--ui-surface-card) !important;
+  color: #60a5fa !important;
+}
+
+html.dark .login-card,
+html.dark .access-card {
+  background: rgba(15, 23, 42, 0.6);
+  border-color: rgba(148, 163, 184, 0.12);
+}
+
+/* ─── 通知页面暗色补充 ─── */
+html.dark .permission-card {
+  background: rgba(30, 58, 138, 0.25);
+  border-color: rgba(96, 165, 250, 0.15);
+}
+
+html.dark .permission-title,
+html.dark .notify-type-body h4,
+html.dark .sync-title,
+html.dark .notify-msg-title {
+  color: var(--ui-text) !important;
+}
+
+html.dark .permission-desc,
+html.dark .notify-type-body p,
+html.dark .sync-interval-label,
+html.dark .notify-msg-text,
+html.dark .notify-msg-time {
+  color: var(--ui-text-muted);
+}
+
+html.dark .notify-type-card,
+html.dark .sync-settings-card,
+html.dark .notify-message-card {
+  background: var(--ui-surface-card);
+}
+
+html.dark .notify-detail-list li {
+  background: rgba(51, 65, 85, 0.4);
+}
+
+html.dark .detail-main {
+  color: var(--ui-text);
+}
+
+html.dark .detail-sub {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .detail-score {
+  color: #60a5fa;
+}
+
+html.dark .action-btn.secondary {
+  background: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.15) !important;
+  color: #60a5fa !important;
+}
+
+/* ─── 设置页面暗色补充 ─── */
+html.dark .settings-tab-bar {
+  background: rgba(15, 23, 42, 0.95);
+  border-color: rgba(148, 163, 184, 0.1);
+}
+
+html.dark .settings-tab-item {
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .settings-tab-item.active {
+  color: #60a5fa !important;
+  border-bottom-color: #60a5fa !important;
+}
+
+/* ─── 导出中心暗色补充 ─── */
+html.dark .export-hero {
+  background: linear-gradient(135deg, #1e40af, #0e7490);
+}
+
+html.dark .export-btn.outline {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
+  color: #60a5fa;
+}
+
+html.dark .intro-card,
+html.dark .config-card,
+html.dark .actions-card,
+html.dark .preview-wrap {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.12);
+  color: var(--ui-text);
+}
+
+html.dark .semester-chip,
+html.dark .month-chip,
+html.dark .export-module-item {
+  background: rgba(51, 65, 85, 0.5) !important;
+  border-color: rgba(148, 163, 184, 0.15) !important;
+  color: var(--ui-text-secondary) !important;
+}
+
+html.dark .semester-chip.active,
+html.dark .month-chip.active,
+html.dark .export-module-item.active {
+  background: rgba(37, 99, 235, 0.2) !important;
+  border-color: #60a5fa !important;
+  color: #93c5fd !important;
+}
+
+/* #1298：模块名/学期标签在子元素上写死了浅色主题的深色字，继承不到 item 的 color */
+html.dark .export-view .export-module-name {
+  color: #e2e8f0 !important;
+}
+
+html.dark .export-view .export-module-item.active .export-module-name {
+  color: #bfdbfe !important;
+}
+
+html.dark .export-view .export-semester-tag {
+  background: rgba(99, 102, 241, 0.3) !important;
+  color: #c7d2fe !important;
+}
+
+/* ─── 通用暗色：确保所有白色背景卡片变深 ─── */
+html.dark [style*="background: rgba(255, 255, 255"],
+html.dark [style*="background-color: #ffffff"],
+html.dark [style*="background: #fff"] {
+  background: var(--ui-surface-card) !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   全局兜底：暗色模式下所有残留白色背景强制覆盖
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── 我的页面 - grid-item 白色卡片 ─── */
+html.dark .grid-item {
+  background: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.12) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark .grid-item .grid-label {
+  color: var(--ui-text-secondary);
+}
+
+html.dark .grid-icon {
+  background: var(--ui-surface-muted);
+}
+
+/* 我的页面 - 功能网格图标容器（覆盖内联浅色 background） */
+html.dark .me-view .grid-icon-box {
+  background: var(--ui-bg-page) !important;
+}
+
+/* 我的页面 - 图标颜色在暗色模式下提亮（保留各入口内联彩色） */
+html.dark .grid-item .grid-icon .material-symbols-outlined,
+html.dark .me-view .grid-icon-box .material-symbols-outlined {
+  opacity: 1 !important;
+  filter: brightness(1.15) saturate(1.1) !important;
+}
+
+/* 我的页面 - 所有卡片区域加边框区分 */
+html.dark .me-view .glass-card,
+html.dark .me-view section,
+html.dark .me-view .profile-section,
+html.dark .me-view .status-section,
+html.dark .me-view .func-section,
+html.dark .me-view .legal-section {
+  border: 1px solid rgba(148, 163, 184, 0.12) !important;
+  border-radius: 16px;
+}
+
+/* 我的页面 - 学号文字可见 */
+html.dark .me-view h2,
+html.dark .me-view h3,
+html.dark .me-view .student-id,
+html.dark .me-view .user-name {
+  color: var(--ui-text);
+}
+
+/* 我的页面 - 副文字 */
+html.dark .me-view p,
+html.dark .me-view .sub-text,
+html.dark .me-view .hint {
+  color: var(--ui-text-muted);
+}
+
+/* 我的页面 - 登录状态文字 */
+html.dark .me-view .status-card {
+  background: var(--ui-surface-card);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+html.dark .me-view .status-title {
+  color: var(--ui-text);
+}
+
+html.dark .me-view .status-subtitle {
+  color: var(--ui-text-muted);
+}
+
+html.dark .me-view .status-icon {
+  color: #60a5fa;
+}
+
+html.dark .me-view .status-icon-box {
+  background: rgba(96, 165, 250, 0.15);
+}
+
+/* ─── 学校官网 / 快捷链接子页 ─── */
+html.dark .school-website-view,
+html.dark .quick-links-view {
+  background-color: var(--ui-bg-page);
+}
+
+html.dark .school-website-view .header-copy h1,
+html.dark .quick-links-view .header-copy h1,
+html.dark .quick-links-view .link-copy strong {
+  color: var(--ui-text);
+}
+
+html.dark .school-website-view .header-kicker,
+html.dark .quick-links-view .header-kicker,
+html.dark .quick-links-view .intro,
+html.dark .quick-links-view .link-copy span {
+  color: var(--ui-text-muted);
+}
+
+html.dark .school-website-view .back-button,
+html.dark .school-website-view .external-button,
+html.dark .quick-links-view .back-button {
+  background: rgba(96, 165, 250, 0.15);
+  color: #93c5fd;
+}
+
+html.dark .school-website-view .frame-shell,
+html.dark .quick-links-view .link-card {
+  background-color: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .school-website-view .frame-overlay {
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--ui-text-secondary);
+}
+
+html.dark .school-website-view .frame-message--error {
+  background: rgba(30, 41, 59, 0.96);
+  color: #fecaca;
+}
+
+html.dark .school-website-view .frame-message--hint {
+  background: rgba(30, 41, 59, 0.96);
+  color: var(--ui-text-secondary);
+  border-top-color: rgba(148, 163, 184, 0.2);
+}
+
+html.dark .quick-links-view .link-arrow {
+  color: #64748b;
+}
+
+/* ─── 课表页面 scoped 样式强制覆盖 ─── */
+html.dark .schedule-view .schedule-grid-wrapper,
+html.dark .schedule-view .schedule-grid-container,
+html.dark .schedule-view .schedule-content,
+html.dark .schedule-view .schedule-main {
+  background: var(--ui-bg-page);
+}
+
+/* 课表 - 日期头部行 */
+html.dark .schedule-view .date-header,
+html.dark .schedule-view .week-header,
+html.dark .schedule-view .day-header {
+  background: var(--ui-bg-page);
+  border-color: rgba(148, 163, 184, 0.1);
+}
+
+/* 课表 - 时间列 */
+html.dark .schedule-view .time-column,
+html.dark .schedule-view .time-cell {
+  color: var(--ui-text-muted);
+}
+
+/* 课表 - 课程格子保持原色（不覆盖课程卡片的彩色背景） */
+
+/* ─── 成绩页面 - 白色卡片和表单 ─── */
+html.dark .grade-view .grade-header,
+html.dark .grade-view .grade-toolbar,
+html.dark .grade-view .grade-filter,
+html.dark .grade-view .grade-search {
+  background: var(--ui-surface-card);
+}
+
+html.dark .grade-view .grade-stat-card,
+html.dark .grade-view [class*="stat-card"],
+html.dark .grade-view [class*="summary"] {
+  background: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.15) !important;
+}
+
+/* ─── 全局：所有 scoped 组件中的 #ffffff 背景 ─── */
+html.dark [style*="background: #ffffff"],
+html.dark [style*="background-color: #ffffff"],
+html.dark [style*="background: rgb(255, 255, 255)"],
+html.dark [style*="background-color: rgb(255, 255, 255)"] {
+  background: var(--ui-surface-card) !important;
+}
+
+/* ─── 全局：所有 scoped 组件中的 white 背景 ─── */
+html.dark [style*="background: white"],
+html.dark [style*="background-color: white"] {
+  background: var(--ui-surface-card) !important;
+}
+
+/* ─── 全局文字颜色兜底 ─── */
+html.dark [style*="color: #000"],
+html.dark [style*="color: rgb(0, 0, 0)"],
+html.dark [style*="color: #111"],
+html.dark [style*="color: #1f2937"],
+html.dark [style*="color: rgb(31, 41, 55)"] {
+  color: var(--ui-text) !important;
+}
+
+/* ─── 全局：确保所有页面容器背景为深色 ─── */
+html.dark .view-transition-root {
+  background: var(--ui-bg-page) !important;
+}
+
+/* 确保 max-width 页面外部区域也是深色 */
+html.dark .app-shell {
+  background: var(--ui-bg-page) !important;
+}
+
+html.dark .app-shell > .view-transition-root {
+  background: var(--ui-bg-page) !important;
+  min-width: 100% !important;
+}
+
+/* ─── 更多页面（MoreView）暗色适配 ─── */
+html.dark .more-view {
+  background-color: var(--ui-bg-page);
+}
+
+html.dark .dialog-btn.ghost {
+  color: var(--ui-text-muted) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   设置页面 SettingsView 暗色模式修复
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── 设置页面 - 选项卡片 option-chip ─── */
+html.dark .option-chip {
+  background: linear-gradient(160deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.85));
+  border-color: color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.2));
+  color: var(--ui-text);
+}
+
+html.dark .option-chip strong {
+  color: var(--ui-text);
+}
+
+html.dark .option-chip small {
+  color: var(--ui-text-muted);
+}
+
+html.dark .option-chip.active {
+  background: linear-gradient(160deg, rgba(37, 99, 235, 0.25), rgba(14, 165, 233, 0.15));
+  border-color: color-mix(in oklab, var(--ui-primary) 60%, rgba(148, 163, 184, 0.3));
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.2);
+}
+
+/* ─── 设置页面 - 预设卡片 preset-card ─── */
+html.dark .preset-card {
+  background: linear-gradient(160deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.85)) !important;
+  border-color: color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.2)) !important;
+}
+
+html.dark .preset-card strong,
+html.dark .preset-card .preset-name {
+  color: var(--ui-text) !important;
+}
+
+html.dark .preset-card .preset-tagline {
+  color: var(--ui-text-muted);
+}
+
+/* ─── 设置页面 - 区块标题 section-head ─── */
+html.dark .settings-section .section-head h3,
+html.dark .settings-section h3 {
+  color: var(--ui-text);
+}
+
+html.dark .option-group > label {
+  color: var(--ui-text-secondary);
+}
+
+/* ─── 设置页面 - 主题切换器文字修复 ─── */
+html.dark .theme-label {
+  color: #e0e0e0 !important;
+}
+
+html.dark .theme-hint {
+  color: var(--ui-text-muted);
+}
+
+/* ─── 设置页面 - mini-btn ─── */
+html.dark .mini-btn {
+  background: rgba(30, 41, 59, 0.9) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark .mini-btn.danger {
+  background: rgba(127, 29, 29, 0.4) !important;
+  border-color: rgba(239, 68, 68, 0.3) !important;
+  color: #fca5a5 !important;
+}
+
+/* ─── 设置页面 - 切换按钮 toggle-btn ─── */
+html.dark .startup-page-toggle .toggle-btn {
+  background: rgba(51, 65, 85, 0.6) !important;
+  color: var(--ui-text-muted) !important;
+  border-color: rgba(148, 163, 184, 0.15) !important;
+}
+
+html.dark .startup-page-toggle .toggle-btn.active {
+  background: var(--ui-primary) !important;
+  color: #ffffff !important;
+}
+
+/* ─── iOS 选择器暗色模式 ─── */
+html.dark .ios26-select,
+html.dark .ios26-select-overlay {
+  --ios-select-accent: #60a5fa;
+  --ios-select-accent-2: #22d3ee;
+  --ios-select-text: #e2e8f0;
+  --ios-select-muted: #94a3b8;
+  --ios-select-border: color-mix(in oklab, var(--ios-select-accent) 28%, rgba(148, 163, 184, 0.34));
+  --ios-select-trigger-bg: #111827;
+  --ios-select-panel: #0f172a;
+  --ios-select-item: #1e293b;
+  --ios-select-active: #2563eb;
+  --ios-select-shadow: 0 13px 29px rgba(2, 6, 23, 0.29);
+}
+
+html[data-theme='graphite_night'] .ios26-select,
+html[data-theme='graphite_night'] .ios26-select-overlay {
+  --ios-select-accent: #60a5fa;
+  --ios-select-accent-2: #22d3ee;
+  --ios-select-text: #e2e8f0;
+  --ios-select-muted: #94a3b8;
+  --ios-select-border: color-mix(in oklab, var(--ios-select-accent) 28%, rgba(148, 163, 184, 0.34));
+  --ios-select-trigger-bg: #111827;
+  --ios-select-panel: #0f172a;
+  --ios-select-item: #1e293b;
+  --ios-select-active: #2563eb;
+  --ios-select-shadow: 0 13px 29px rgba(2, 6, 23, 0.29);
+}
+
+html.dark .ios26-select-sheet {
+  background: var(--ios-select-panel);
+  border-color: var(--ios-select-border);
+}
+
+html.dark .ios26-select-item {
+  background: var(--ios-select-item) !important;
+  color: var(--ios-select-text) !important;
+  border-color: var(--ios-select-border) !important;
+}
+
+html.dark .ios26-select-item.is-active {
+  background: var(--ios-select-active) !important;
+  border-color: color-mix(in oklab, var(--ios-select-accent) 44%, rgba(148, 163, 184, 0.24)) !important;
+}
+
+html.dark .ios26-select-item-label {
+  color: var(--ios-select-text);
+}
+
+html.dark .ios26-select-item.is-active .ios26-select-item-label {
+  color: #ffffff;
+}
+
+html.dark .ios26-select-cancel {
+  background: var(--ios-select-panel) !important;
+  color: var(--ios-select-accent) !important;
+  border-top-color: var(--ios-select-border) !important;
+}
+
+html.dark .ios26-select-trigger {
+  background: var(--ios-select-trigger-bg) !important;
+  border-color: var(--ios-select-border) !important;
+}
+
+html.dark .ios26-select-text {
+  color: var(--ios-select-text) !important;
+}
+
+html.dark .ios26-select-overlay {
+  background: rgba(2, 6, 23, 0.6);
+}

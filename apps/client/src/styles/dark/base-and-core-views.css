@@ -1,0 +1,898 @@
+/* ═══════════════════════════════════════════════════════════════
+   Global Dark Mode Overrides (class-based: html.dark)
+   覆盖所有页面的背景、文字、卡片、边框等颜色
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── 语义化主题变量（同时覆盖 html.dark 夜间模式与 graphite_night 深色预设） ─── */
+html.dark,
+html[data-theme='graphite_night'] {
+  --ui-bg-page: #0f172a;
+  --ui-surface: rgba(30, 41, 59, 0.85);
+  --ui-surface-card: #1e293b;
+  --ui-surface-subtle: rgba(15, 23, 42, 0.72);
+  --ui-surface-muted: #334155;
+  --ui-surface-input: rgba(15, 23, 42, 0.7);
+  --ui-surface-border: rgba(148, 163, 184, 0.24);
+  --ui-border-subtle: rgba(148, 163, 184, 0.24);
+  --ui-border-strong: rgba(148, 163, 184, 0.36);
+  --ui-card-bg: rgba(30, 41, 59, 0.92);
+  --ui-surface-elevated: #1e293b;
+  --ui-text: #e2e8f0;
+  --ui-text-primary: #f1f5f9;
+  --ui-text-secondary: #cbd5e1;
+  --ui-text-muted: #94a3b8;
+  --ui-muted: #94a3b8;
+  --ui-primary: #60a5fa;
+  --gray-100: #0f172a;
+  --gray-50: #1e293b;
+  color-scheme: dark;
+}
+
+html.dark {
+  --ui-bg-gradient: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+  background: var(--ui-bg-page);
+}
+
+/* ─── Body 基础 ─── */
+html.dark body {
+  background: var(--ui-bg-page);
+  color: var(--ui-text);
+  min-width: 100vw;
+}
+
+html.dark #app {
+  background: var(--ui-bg-page);
+  min-height: 100%;
+  min-width: 100vw;
+}
+
+html.dark .app-shell {
+  background: var(--ui-bg-page);
+  min-width: 100vw;
+}
+
+/* ─── 首页 Dashboard 特殊背景 ─── */
+/* #1445：Tailwind v4 工具类位于 @layer tailwind，无层选择器天然优于层内工具类，无需 !important */
+html.dark .dashboard-root,
+html.dark .bg-\[\#f0f4f8\] {
+  background-color: var(--ui-bg-page);
+}
+
+html.dark .bg-\[\#f0f4f8\]\/90 {
+  background-color: rgba(15, 23, 42, 0.9);
+}
+
+/* ─── 通用白色背景 → 深色 ─── */
+html.dark .bg-white {
+  background-color: var(--ui-surface-card);
+}
+
+html.dark .bg-gray-50,
+html.dark .bg-gray-100 {
+  background-color: var(--ui-surface-muted);
+}
+
+/* 快捷入口：保留各模块 Tailwind 浅色底在暗色下的分色映射（勿统一压黑） */
+html.dark .quick-entry-editor-panel {
+  background-color: var(--ui-surface-card);
+  color: var(--ui-text);
+}
+
+html.dark .quick-entry-editor-item {
+  border-color: transparent;
+}
+
+html.dark .quick-entry-editor-item:hover,
+html.dark .quick-entry-editor-item:active {
+  background-color: rgba(148, 163, 184, 0.12);
+}
+
+html.dark .quick-entry-editor-item--selected {
+  border-color: #3b82f6;
+  background-color: rgba(59, 130, 246, 0.18);
+}
+
+html.dark .quick-entry-editor-item--selected:hover,
+html.dark .quick-entry-editor-item--selected:active {
+  background-color: rgba(59, 130, 246, 0.24);
+}
+
+html.dark .bg-orange-50 {
+  background-color: rgba(249, 115, 22, 0.15);
+}
+
+html.dark .bg-green-50 {
+  background-color: rgba(34, 197, 94, 0.15);
+}
+
+html.dark .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.15);
+}
+
+html.dark .bg-yellow-50 {
+  background-color: rgba(234, 179, 8, 0.15);
+}
+
+html.dark .bg-teal-50 {
+  background-color: rgba(20, 184, 166, 0.15);
+}
+
+html.dark .bg-indigo-50 {
+  background-color: rgba(99, 102, 241, 0.15);
+}
+
+html.dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.15);
+}
+
+html.dark .bg-cyan-50 {
+  background-color: rgba(6, 182, 212, 0.15);
+}
+
+html.dark .bg-pink-50 {
+  background-color: rgba(236, 72, 153, 0.15);
+}
+
+html.dark .bg-violet-50 {
+  background-color: rgba(139, 92, 246, 0.15);
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.15);
+}
+
+html.dark .bg-sky-50 {
+  background-color: rgba(14, 165, 233, 0.15);
+}
+
+html.dark .bg-lime-50 {
+  background-color: rgba(132, 204, 22, 0.15);
+}
+
+html.dark .quick-entry-icon.bg-gray-50 {
+  background-color: rgba(148, 163, 184, 0.12);
+}
+
+html.dark .bg-blue-50 {
+  background-color: rgba(59, 130, 246, 0.15);
+}
+
+html.dark .bg-blue-100 {
+  background-color: rgba(59, 130, 246, 0.2);
+}
+
+/* ─── 通用文字颜色 ─── */
+html.dark .text-gray-900,
+html.dark .text-gray-800 {
+  color: var(--ui-text);
+}
+
+html.dark .text-gray-700,
+html.dark .text-gray-600 {
+  color: var(--ui-text-secondary);
+}
+
+html.dark .text-gray-500,
+html.dark .text-gray-400 {
+  color: var(--ui-text-muted);
+}
+
+/* ─── Stitch 设计系统表面色 ─── */
+html.dark .bg-surface {
+  background-color: var(--ui-bg-page);
+}
+
+html.dark .bg-background {
+  background-color: var(--ui-bg-page);
+}
+
+html.dark .bg-background\/80 {
+  background-color: rgba(15, 23, 42, 0.8);
+}
+
+html.dark .bg-surface\/90 {
+  background-color: rgba(15, 23, 42, 0.9);
+}
+
+html.dark .bg-surface-container-lowest {
+  background-color: var(--ui-surface-card);
+}
+
+html.dark .bg-surface-container,
+html.dark .bg-surface-container-low {
+  background-color: var(--ui-surface-card);
+}
+
+html.dark .bg-surface-container-high {
+  background-color: var(--ui-surface-muted);
+}
+
+html.dark .bg-surface-container-highest {
+  background-color: #475569;
+}
+
+/* ─── 文字颜色覆盖 ─── */
+html.dark .text-on-surface {
+  color: var(--ui-text);
+}
+
+html.dark .text-on-surface-variant {
+  color: var(--ui-text-muted);
+}
+
+html.dark .text-secondary {
+  color: var(--ui-text-muted);
+}
+
+html.dark .text-outline {
+  color: var(--ui-text-muted);
+}
+
+/* ─── 边框颜色 ─── */
+html.dark .border-outline-variant,
+html.dark .border-surface-container-highest,
+html.dark .border-surface-variant,
+html.dark .border-gray-100,
+html.dark .border-gray-200 {
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+/* ─── 毛玻璃卡片 ─── */
+html.dark .glass-card {
+  background: rgba(30, 41, 59, 0.85) !important;
+  border-color: rgba(148, 163, 184, 0.15) !important;
+}
+
+html.dark .glass-card-warning {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.4) 0%, rgba(30, 41, 59, 0.9) 100%);
+  border-color: rgba(239, 68, 68, 0.2);
+}
+
+html.dark .glass-card-info {
+  background: linear-gradient(135deg, rgba(30, 58, 138, 0.4) 0%, rgba(30, 41, 59, 0.9) 100%);
+  border-color: rgba(59, 130, 246, 0.2);
+}
+
+/* ─── 卡片阴影 ─── */
+html.dark .card-shadow {
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+}
+
+html.dark .shadow-sm {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* ─── 输入框 / Select ─── */
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: var(--ui-surface-card) !important;
+  color: var(--ui-text) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+}
+
+html.dark input::placeholder {
+  color: #64748b !important;
+}
+
+/* ─── 底部导航栏 ─── */
+html.dark .bottom-tab-bar,
+html.dark nav.fixed {
+  background-color: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.1) !important;
+}
+
+/* ─── 弹窗 / Modal ─── */
+html.dark .modal-mask,
+html.dark .modal-overlay {
+  background-color: rgba(0, 0, 0, 0.7);
+}
+
+html.dark .modal-card,
+html.dark .modal-content {
+  background-color: var(--ui-surface-card);
+  color: var(--ui-text);
+}
+
+/* ─── 首页特定元素 ─── */
+html.dark .gradient-card {
+  background: linear-gradient(135deg, #1e40af 0%, #0e7490 100%);
+}
+
+/* ─── 课表页面 ─── */
+html.dark .schedule-view {
+  background-color: var(--ui-bg-page) !important;
+}
+
+html.dark .schedule-header {
+  background-color: var(--ui-bg-page);
+}
+
+/* 课表页面 - 所有白色背景区域 */
+html.dark .schedule-view [class*="schedule-grid"],
+html.dark .schedule-view [class*="schedule-body"],
+html.dark .schedule-view [class*="schedule-table"],
+html.dark .schedule-view [class*="timetable"],
+html.dark .schedule-view .bg-white {
+  background-color: var(--ui-bg-page) !important;
+}
+
+/* 课表页面 - 周选择器（修复双重边框） */
+html.dark .schedule-view .week-selector {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 课表页面 - 周选择器内部按钮（去掉白色内框） */
+html.dark .schedule-view .week-selector select,
+html.dark .schedule-view .week-selector button,
+html.dark .schedule-view .week-selector [class*="select"],
+html.dark .schedule-view [class*="week-picker"],
+html.dark .schedule-view [class*="week-dropdown"] {
+  background: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  color: var(--ui-text) !important;
+  box-shadow: none !important;
+}
+
+/* 课表 - 顶部 header 区域（标题 + 周选择器） */
+html.dark .schedule-view > header,
+html.dark .schedule-view > div:first-child,
+html.dark .schedule-view .schedule-top-bar,
+html.dark .schedule-view [class*="header"] {
+  background: var(--ui-bg-page) !important;
+}
+
+/* 课表 - 日期行（5月 11 周一 12 周二...） */
+html.dark .schedule-view .date-header,
+html.dark .schedule-view .week-header,
+html.dark .schedule-view .day-header,
+html.dark .schedule-view [class*="day-col-header"],
+html.dark .schedule-view [class*="date-row"] {
+  background: var(--ui-bg-page) !important;
+  border-color: rgba(148, 163, 184, 0.1) !important;
+  color: var(--ui-text-muted) !important;
+}
+
+/* 课表 - 日期数字和星期文字 */
+html.dark .schedule-view [class*="day-num"],
+html.dark .schedule-view [class*="day-name"],
+html.dark .schedule-view [class*="weekday"] {
+  color: #94a3b8 !important;
+}
+
+/* 课表 - 今天高亮的日期
+   注意：这里不能用 [class*="active"]（子串匹配）——翻周过渡会给容器挂上
+   week-slide-left-leave-active / *-enter-active 等 Vue 过渡类名，会被该选择器
+   误命中，导致动画期间所有日期数字整体变 #60a5fa 蓝（回归修复，#1323）。
+   今天高亮只保留 [class*="today"] 这一条。 */
+html.dark .schedule-view [class*="today"] [class*="day-num"] {
+  color: #60a5fa !important;
+}
+
+/* 课表 - 主体网格区域背景 */
+html.dark .schedule-view [class*="grid-container"],
+html.dark .schedule-view [class*="courses-grid"],
+html.dark .schedule-view [class*="grid-body"],
+html.dark .schedule-view [class*="timetable-body"] {
+  background: var(--ui-bg-page) !important;
+}
+
+/* 课表 - 网格线（增加区分度） */
+html.dark .schedule-view [class*="grid-line"],
+html.dark .schedule-view [class*="time-slot"],
+html.dark .schedule-view [class*="day-column"] {
+  border-color: rgba(148, 163, 184, 0.12) !important;
+}
+
+/* 课表 - 今日列：去掉整列浅蓝底色，仅保留顶部日期高亮（#1139） */
+html.dark .schedule-view .day-column.is-today-column::before {
+  background: rgba(96, 165, 250, 0.04);
+  border-left-color: transparent;
+  border-right-color: transparent;
+}
+
+/* 课表 - 时间列文字 */
+html.dark .schedule-view [class*="time-label"],
+html.dark .schedule-view [class*="time-cell"],
+html.dark .schedule-view [class*="period-num"] {
+  color: #64748b !important;
+}
+
+/* 课表 - 左侧时间轴背景 */
+html.dark .schedule-view .time-axis {
+  background: var(--ui-bg-page);
+  border-right-color: rgba(148, 163, 184, 0.12);
+}
+
+html.dark .schedule-view .month-col {
+  background: var(--ui-bg-page);
+}
+
+html.dark .schedule-view .modal-content {
+  background: var(--ui-surface-card);
+  color: var(--ui-text);
+}
+
+/* 课表 - 侧边栏/工具面板（仅匹配面板容器，避免通配 [class*="drawer"] 误伤遮罩、分段高亮与按钮） */
+html.dark .schedule-view .sidebar,
+html.dark .schedule-view .drawer,
+html.dark .schedule-view .drawer-panel,
+html.dark .schedule-view [class*="sidebar"] {
+  background: var(--ui-surface-card);
+  color: var(--ui-text);
+}
+
+/* 课表工具面板 - 详细样式 */
+html.dark .schedule-view .drawer-panel {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.15);
+}
+
+html.dark .schedule-view .drawer-title-icon {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+}
+
+html.dark .schedule-view .drawer-title {
+  color: var(--ui-text);
+}
+
+html.dark .schedule-view .drawer-subtitle {
+  color: var(--ui-text-secondary);
+}
+
+html.dark .schedule-view .drawer-subtitle::before {
+  background: var(--ui-primary, #60a5fa);
+  color: #0f172a;
+}
+
+/* 课表工具 - 各模块之间的分割线 */
+html.dark .schedule-view .drawer-section {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.32);
+  padding-bottom: 16px;
+}
+
+html.dark .schedule-view .drawer-actions {
+  border-top: 1px solid rgba(148, 163, 184, 0.15);
+  padding-top: 12px;
+}
+
+html.dark .schedule-view .drawer-sync-group,
+html.dark .schedule-view .drawer-course-group {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+/* 课表工具 - 按钮 */
+html.dark .schedule-view .drawer-action {
+  border: none;
+  color: #ffffff;
+  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.22);
+}
+
+html.dark .schedule-view .drawer-action.ghost {
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: var(--ui-text-secondary);
+  box-shadow: none;
+}
+
+html.dark .schedule-view .drawer-action.add-course {
+  background: linear-gradient(135deg, #f97316, #ec4899);
+  box-shadow: 0 10px 18px rgba(236, 72, 153, 0.26);
+}
+
+html.dark .schedule-view .drawer-action.manage-course {
+  background: linear-gradient(135deg, #8b5cf6, #2563eb);
+  box-shadow: 0 10px 18px rgba(79, 70, 229, 0.22);
+}
+
+html.dark .schedule-view .drawer-action.sync-upload {
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  box-shadow: 0 10px 18px rgba(37, 99, 235, 0.24);
+}
+
+html.dark .schedule-view .drawer-action.sync-download {
+  background: linear-gradient(135deg, #10b981, #0f766e);
+  box-shadow: 0 10px 18px rgba(15, 118, 110, 0.24);
+}
+
+html.dark .schedule-view .drawer-action.sync-json-export {
+  background: linear-gradient(135deg, #6366f1, #2563eb);
+  box-shadow: 0 10px 18px rgba(79, 70, 229, 0.24);
+}
+
+html.dark .schedule-view .drawer-action.sync-json-import {
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  box-shadow: 0 10px 18px rgba(234, 88, 12, 0.24);
+}
+
+/* 课表工具 - 选择器 */
+html.dark .schedule-view .drawer-select {
+  background: var(--ui-surface-muted);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: var(--ui-text);
+}
+
+/* 课表工具 - 视图/样式切换 */
+html.dark .schedule-view .drawer-view-chip,
+html.dark .schedule-view .drawer-style-chip {
+  color: var(--ui-text-muted);
+}
+
+html.dark .schedule-view .drawer-view-chip.active,
+html.dark .schedule-view .drawer-style-chip.active {
+  color: #ffffff;
+  background: var(--ui-primary, #2563eb);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+}
+
+/* 课表工具 - 提示和状态 */
+html.dark .schedule-view .drawer-tip,
+html.dark .schedule-view .drawer-sync-status,
+html.dark .schedule-view .drawer-sync-cooldown {
+  color: #64748b;
+}
+
+/* 课表 - 汉堡菜单按钮 */
+html.dark .schedule-view [class*="menu-btn"],
+html.dark .schedule-view [class*="hamburger"] {
+  color: var(--ui-text) !important;
+}
+
+/* 课表 - 标题文字 */
+html.dark .schedule-view h1,
+html.dark .schedule-view h2,
+html.dark .schedule-view [class*="title"] {
+  color: var(--ui-text) !important;
+}
+/* ─── 成绩页面 ─── */
+html.dark .grade-view {
+  background-color: var(--ui-bg-page);
+  background: var(--ui-bg-page);
+  color: var(--ui-text);
+}
+
+html.dark .grade-view .grade-stitch-header {
+  background: rgba(15, 23, 42, 0.9);
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+html.dark .grade-view .grade-stitch-header h1,
+html.dark .grade-view .grade-stitch-back {
+  color: #f8fafc;
+}
+
+html.dark .grade-view .grade-stitch-refresh {
+  color: #60a5fa;
+}
+
+html.dark .grade-view .grade-filter-card,
+html.dark .grade-view .search-box,
+html.dark .grade-view .select-wrap {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html.dark .grade-view .search-box,
+html.dark .grade-view .select-wrap {
+  background: #111827;
+}
+
+html.dark .grade-view .search-input {
+  background: transparent !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark .grade-view .search-input::placeholder {
+  color: #64748b !important;
+}
+
+html.dark .grade-view .filter-select .ios26-select-trigger {
+  background: #111827 !important;
+  color: #e2e8f0 !important;
+}
+
+html.dark .grade-view .term-header h2 {
+  color: var(--ui-text);
+}
+
+html.dark .grade-view .term-icon {
+  background: rgba(37, 99, 235, 0.26);
+  color: #93c5fd;
+}
+
+html.dark .grade-view .detail-score.excellent {
+  color: #34d399;
+}
+
+html.dark .grade-view .detail-score.good {
+  color: #4ade80;
+}
+
+html.dark .grade-view .detail-score.average {
+  color: #facc15;
+}
+
+html.dark .grade-view .detail-score.pass {
+  color: #fb923c;
+}
+
+html.dark .grade-view .detail-score.fail {
+  color: #f87171;
+}
+
+html.dark .grade-card {
+  background-color: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.15) !important;
+}
+
+/* 成绩页面 - 搜索框、筛选区域、按钮 */
+html.dark .grade-view .bg-white,
+html.dark .grade-view [class*="filter"],
+html.dark .grade-view [class*="search"],
+html.dark .grade-view [class*="toolbar"] {
+  background-color: var(--ui-surface-card) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+}
+
+html.dark .grade-view input,
+html.dark .grade-view select {
+  background-color: var(--ui-surface-muted);
+  color: var(--ui-text);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+html.dark .grade-view button {
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+/* 成绩页面 - 成绩卡片文字颜色 */
+html.dark .grade-view .grade-card .grade-score,
+html.dark .grade-view .grade-card .grade-name,
+html.dark .grade-view .grade-card h3,
+html.dark .grade-view .grade-card h4,
+html.dark .grade-view .grade-card .course-name {
+  color: var(--ui-text) !important;
+}
+
+html.dark .grade-view .grade-card .grade-meta,
+html.dark .grade-view .grade-card .grade-info,
+html.dark .grade-view .grade-card p,
+html.dark .grade-view .grade-card span {
+  color: var(--ui-text-muted) !important;
+}
+
+/* 成绩页面 - 统计卡片 */
+html.dark .grade-view .stat-card {
+  background: var(--ui-surface-card);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+html.dark .grade-view .stat-card .stat-value,
+html.dark .grade-view .stat-card .stat-number {
+  color: var(--ui-text);
+}
+
+/* 成绩页面 - 筛选栏 */
+html.dark .grade-view .filter-bar {
+  background: var(--ui-surface-card);
+  border-color: rgba(148, 163, 184, 0.12);
+}
+
+/* 成绩页面 - tab 栏 */
+html.dark .grade-view .grade-tab-bar {
+  background: var(--ui-surface-card);
+}
+
+/* 成绩页面 - 学期标签 */
+html.dark .grade-view .semester-header {
+  color: var(--ui-text);
+}
+
+/* ─── 隐私与数据页（#464） ─── */
+html.dark .privacy-data-view {
+  background: var(--ui-bg-gradient, linear-gradient(180deg, #0f172a 0%, #1e293b 100%));
+  color: var(--ui-text, #e2e8f0);
+}
+
+html.dark .privacy-data-view .privacy-card {
+  background: var(--ui-surface, rgba(30, 41, 59, 0.9)) !important;
+  border-color: var(--ui-surface-border, rgba(148, 163, 184, 0.18)) !important;
+  box-shadow: none !important;
+}
+
+html.dark .privacy-data-view .privacy-card h2,
+html.dark .privacy-data-view .privacy-card p {
+  color: var(--ui-text, #e2e8f0) !important;
+}
+
+html.dark .privacy-data-view .muted {
+  color: var(--ui-muted, #94a3b8) !important;
+}
+
+html.dark .privacy-data-view .link-btn,
+html.dark .privacy-data-view .action-btn {
+  background: color-mix(in oklab, #0f172a 55%, #1e293b 45%);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: var(--ui-text);
+}
+
+html.dark .privacy-data-view .action-btn.danger {
+  background: color-mix(in oklab, #7f1d1d 35%, #1e293b 65%);
+  border-color: color-mix(in oklab, #ef4444 40%, transparent);
+  color: #fca5a5;
+}
+
+html.dark .privacy-data-view .action-btn.danger .action-btn__icon {
+  color: #f87171;
+}
+
+html.dark .privacy-data-view .status {
+  background: color-mix(in oklab, #134e4a 45%, #1e293b 55%) !important;
+  border-color: color-mix(in oklab, #14b8a6 30%, transparent) !important;
+  color: #5eead4 !important;
+}
+
+html.dark .privacy-data-view .privacy-card__icon--policy {
+  background: color-mix(in oklab, #0ea5e9 22%, #0f172a 78%);
+  color: #7dd3fc;
+}
+
+html.dark .privacy-data-view .privacy-card__icon--control {
+  background: color-mix(in oklab, #8b5cf6 22%, #0f172a 78%);
+  color: #c4b5fd;
+}
+
+/* ─── 我的页面 ─── */
+html.dark .me-view {
+  background-color: var(--ui-bg-page);
+}
+
+html.dark .profile-card,
+html.dark .status-card,
+html.dark .func-grid,
+html.dark .legal-card {
+  background-color: var(--ui-surface-card);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+}
+
+html.dark .me-view .privacy-policy-entry {
+  background: color-mix(in oklab, #0f172a 50%, #1e293b 50%);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: var(--ui-text);
+}
+
+html.dark .me-view .privacy-policy-entry__title {
+  color: var(--ui-text);
+}
+
+html.dark .me-view .privacy-policy-entry__desc,
+html.dark .me-view .privacy-policy-entry__chev {
+  color: var(--ui-text-muted);
+}
+
+html.dark .me-view .privacy-policy-entry__icon {
+  background: color-mix(in oklab, #3b82f6 22%, #0f172a 78%);
+  color: #93c5fd;
+}
+
+html.dark .me-view .legal-tab:not(.active) {
+  background: var(--ui-bg-page) !important;
+  color: var(--ui-text-muted) !important;
+}
+
+html.dark .me-view .legal-content,
+html.dark .me-view .legal-content .muted-en {
+  color: var(--ui-text-muted);
+}
+
+html.dark .me-view .icp-beian-link {
+  color: #64748b;
+}
+
+html.dark .me-view .icp-beian-link:active {
+  color: var(--ui-text-muted);
+}
+
+/* 我的页面 - 功能入口卡片 */
+html.dark .me-view .func-item,
+html.dark .me-view [class*="func-card"],
+html.dark .me-view [class*="menu-item"],
+html.dark .me-view [class*="grid-item"],
+html.dark .me-view [class*="action-card"] {
+  background-color: var(--ui-surface-card) !important;
+  color: var(--ui-text) !important;
+}
+
+html.dark .me-view .func-item span,
+html.dark .me-view [class*="func-card"] span,
+html.dark .me-view [class*="grid-item"] .grid-label {
+  color: var(--ui-text-secondary) !important;
+}
+
+/* ─── 设置页面 ─── */
+html.dark .settings-view {
+  background-color: var(--ui-bg-page);
+}
+
+/* ─── 通知页面 ─── */
+html.dark .notification-view {
+  background-color: var(--ui-bg-page);
+}
+
+/* ─── 登录页面 ─── */
+html.dark .login-container {
+  background-color: var(--ui-surface-card) !important;
+}
+
+/* ─── 离线横幅 ─── */
+html.dark .offline-banner {
+  background-color: rgba(30, 58, 138, 0.3);
+  color: #93c5fd;
+}
+
+/* ─── 按钮 ─── */
+html.dark .btn-primary,
+html.dark button.bg-primary {
+  background-color: #2563eb !important;
+}
+
+/* ─── 滚动条（已全局隐藏，此处仅做兜底） ─── */
+
+/* 确保整个视口背景为深色 */
+html.dark {
+  overflow-x: hidden;
+}
+
+html.dark body {
+  overflow-x: hidden !important;
+}
+
+/* ─── 页面特定覆盖（使用 min-h-screen 的页面） ─── */
+html.dark [class*="min-h-screen"] {
+  background-color: var(--ui-bg-page);
+}
+
+html.dark .exam-page,
+html.dark .classroom-page,
+html.dark .ranking-page,
+html.dark .school-inbox-page,
+html.dark .elec-view,
+html.dark .trans-view,
+html.dark .export-view,
+html.dark .more-view,
+html.dark .online-view,
+html.dark .campus-code-view,
+html.dark .library-view,
+html.dark .resource-share-view,
+html.dark .ai-view {
+  background-color: var(--ui-bg-page);
+}
+
+html.dark .school-inbox-page {
+  background-color: var(--ui-bg-page);
+}
+
+html.dark .school-inbox-page .inbox-item,
+html.dark .school-inbox-page .inbox-detail-card {
+  background-color: var(--md-sys-color-surface-container-lowest, #1e293b);
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+html.dark .school-inbox-page .inbox-item--unread {
+  background: color-mix(in srgb, rgba(96, 165, 250, 0.18) 100%, #1e293b) !important;
+  border-color: rgba(96, 165, 250, 0.35) !important;
+}
+
+html.dark .school-inbox-page .inbox-detail-body--rich :is(p, div, span, li) {
+  color: var(--ui-text) !important;
+}
+
+html.dark .school-inbox-page .inbox-detail-body--rich :is([style*="background"], [bgcolor]) {
+  background: transparent !important;
+}

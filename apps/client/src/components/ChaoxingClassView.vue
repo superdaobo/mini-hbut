@@ -1334,6 +1334,7 @@ onMounted(() => {
 <template src="../templates/views/ChaoxingClassView.html"></template>
 
 <style src="../styles/views/ChaoxingClassView.scoped.css" scoped></style>
+<style src="../styles/views/chaoxing-class/modals-and-menus.scoped.css" scoped></style>
 
 <!--
   非 scoped：与全局主题桥 html[data-theme] 对齐。

@@ -54,12 +54,14 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   const { semester } = options
 
   const loading = ref(false)
+  const revalidating = ref(false)
   const scheduleData = ref<any[]>([])
   const remoteScheduleData = ref<any[]>([])
   const customScheduleData = ref<any[]>([])
   const errorMsg = ref('')
   const offline = ref(false)
   const offlineHint = ref('')
+  const sessionExpired = ref(false)
   const syncTime = ref('')
   const initialFetchDone = ref(false)
   const semesterOptions = ref<any[]>([])
@@ -71,6 +73,11 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   const manageExpandedSemesters = ref<Record<string, boolean>>({})
   const removedOfficialCourses = ref<any[]>([])
   let renderSnapshotRevision = ''
+  let activeScheduleFetches = 0
+  let activeOnlineRevalidates = 0
+  let fetchScheduleToken = 0
+  let disposed = false
+  const revalidatePendingOnline = ref(false)
 
   const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
@@ -478,8 +485,10 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   const revalidateScheduleOnline = async (targetSemester = '') => {
     const sid = String(props.studentId || '').trim()
     const sem = String(targetSemester || semester.semester.value || semester.semesterDraft.value || '').trim()
-    if (!sid) return false
+    if (!sid || disposed) return false
     const token = ++onlineRevalidateToken
+    activeOnlineRevalidates += 1
+    revalidating.value = true
     const cacheKey = sem ? `schedule:${sid}:${sem}` : `schedule:${sid}`
     try {
       const { data } = await fetchWithCache(
@@ -494,23 +503,39 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
         undefined,
         { forceRemote: true, priority: 'background', staleWhileRevalidate: false }
       )
-      if (token !== onlineRevalidateToken) return false
+      if (disposed || token !== onlineRevalidateToken) return false
       if (data?.success && !data?.offline) {
         applySchedulePayload(data, sem, { silentCachePaint: false })
         offline.value = false
         offlineHint.value = ''
+        sessionExpired.value = false
+        revalidatePendingOnline.value = false
         persistScheduleRenderSnapshot('online-revalidate')
         return true
       }
-      if (data?.need_login && (remoteScheduleData.value.length || customScheduleData.value.length)) {
-        offline.value = true
-        offlineHint.value = '当前为缓存课表，登录恢复后自动刷新。'
+      if (data?.need_login) {
+        sessionExpired.value = true
+        if (remoteScheduleData.value.length || customScheduleData.value.length) {
+          offline.value = true
+          offlineHint.value = '当前为缓存课表，登录恢复后自动刷新。'
+        }
+        return false
       }
+      // 离线/网络回退陈旧缓存时保留待补刷标记，恢复在线并切回课表后由 sessionRecovery 触发刷新
+      revalidatePendingOnline.value = true
       return false
-    } catch {
-      if (token !== onlineRevalidateToken) return false
+    } catch (err) {
+      if (disposed || token !== onlineRevalidateToken) return false
+      const status = Number((err as any)?.response?.status || (err as any)?.status || 0)
+      if (status === 401 || status === 403) {
+        sessionExpired.value = true
+      }
+      revalidatePendingOnline.value = true
       // 保持静默：有缓存就不恐吓；用户可手动刷新
       return false
+    } finally {
+      activeOnlineRevalidates = Math.max(0, activeOnlineRevalidates - 1)
+      revalidating.value = activeOnlineRevalidates > 0
     }
   }
 
@@ -531,13 +556,21 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
 
   /** 拉取课表（主路径） */
   const fetchSchedule = async (targetSemester = '', fetchOptions: any = {}) => {
+    if (disposed) return false
+    const requestToken = ++fetchScheduleToken
+    const isCurrentFetch = () => !disposed && requestToken === fetchScheduleToken
+    activeScheduleFetches += 1
     loading.value = true
+    // 让本次课表请求接管状态，避免旧的后台重验结果覆盖会话恢复后的数据。
+    onlineRevalidateToken += 1
     semesterError.value = ''
     const persistLock = fetchOptions?.persistLock === true
     const lockReason = String(fetchOptions?.lockReason || 'schedule-fetch').trim() || 'schedule-fetch'
+    const forceRemote = fetchOptions?.forceRemote === true
     const requestedSemester = String(targetSemester || semester.semester.value || semester.semesterDraft.value || '').trim()
     const previousSemester = String(semester.semester.value || '').trim()
     errorMsg.value = ''
+    sessionExpired.value = false
     // 已有登录身份：在线刷新期间不展示「登录恢复」恐吓条，结果以接口为准
     if (String(props.studentId || '').trim() && fetchOptions?.preserveOfflineBanner !== true) {
       offline.value = false
@@ -595,13 +628,18 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
           semester: requestedSemester || undefined
         })
         return res.data
-      }, undefined, DEFAULT_SWR_OPTIONS)
+      }, undefined, forceRemote ? { ...DEFAULT_SWR_OPTIONS, forceRemote: true } : DEFAULT_SWR_OPTIONS)
+
+      if (!isCurrentFetch()) return false
 
       if (data?.success) {
         // 登录态 + 缓存/SWR 命中（含 offline 标记）：静默秒开，不误报「教务暂不可用」
         const treatAsSilentCache =
           !!String(props.studentId || '').trim() &&
           (!!fromCache || !!data?.offline || !!stale)
+        if (!treatAsSilentCache) {
+          revalidatePendingOnline.value = false
+        }
         applySchedulePayload(data, requestedSemester, {
           silentCachePaint: treatAsSilentCache
         })
@@ -610,6 +648,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
           void revalidateScheduleOnline(requestedSemester || semester.semester.value)
         }
         await loadCustomCourses(requestedSemester || semester.semester.value)
+        if (!isCurrentFetch()) return false
         if (!remoteScheduleData.value.length && customScheduleData.value.length > 0) {
           errorMsg.value = ''
         }
@@ -639,6 +678,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
             emit('logout')
             return false
           }
+          sessionExpired.value = true
           if (remoteScheduleData.value.length || customScheduleData.value.length) {
             offline.value = true
             offlineHint.value = '当前为缓存课表，登录恢复后自动刷新。'
@@ -672,6 +712,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
           offlineHint.value = '当前为缓存课表，登录恢复后自动刷新。'
         }
         await loadCustomCourses(requestedSemester || semester.semester.value)
+        if (!isCurrentFetch()) return false
         const message = String(data?.error || '获取课表失败')
         errorMsg.value = (remoteScheduleData.value.length || customScheduleData.value.length)
           ? ''
@@ -682,6 +723,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
         return false
       }
     } catch (e) {
+      if (!isCurrentFetch()) return false
       console.error('获取课表异常', e)
       if (!(remoteScheduleData.value.length || customScheduleData.value.length)) {
         remoteScheduleData.value = []
@@ -697,6 +739,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
         offlineHint.value = '当前为缓存课表，连接恢复后自动刷新。'
       }
       await loadCustomCourses(requestedSemester || semester.semester.value)
+      if (!isCurrentFetch()) return false
       const message = String((e as any)?.message || '获取课表失败')
       errorMsg.value = (remoteScheduleData.value.length || customScheduleData.value.length)
         ? ''
@@ -706,21 +749,24 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       }
       return false
     } finally {
-      loading.value = false
-      initialFetchDone.value = true
-      if (!hasBootMetric('schedule_snapshot_applied')) {
-        markBootMetric('schedule_snapshot_applied', {
+      activeScheduleFetches = Math.max(0, activeScheduleFetches - 1)
+      loading.value = activeScheduleFetches > 0
+      if (isCurrentFetch()) {
+        initialFetchDone.value = true
+        if (!hasBootMetric('schedule_snapshot_applied')) {
+          markBootMetric('schedule_snapshot_applied', {
+            semester: String(requestedSemester || semester.semester.value || '').trim(),
+            courses: scheduleData.value.length,
+            applied: false,
+            reason: 'snapshot-missing'
+          })
+        }
+        markBootMetric('schedule_remote_refresh_finished', {
           semester: String(requestedSemester || semester.semester.value || '').trim(),
           courses: scheduleData.value.length,
-          applied: false,
-          reason: 'snapshot-missing'
+          offline: !!offline.value
         })
       }
-      markBootMetric('schedule_remote_refresh_finished', {
-        semester: String(requestedSemester || semester.semester.value || '').trim(),
-        courses: scheduleData.value.length,
-        offline: !!offline.value
-      })
     }
   }
 
@@ -771,14 +817,26 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     await applySemesterQuery()
   }
 
+  /** 组件卸载时作废全部在途课表/重验请求，避免切号或登出后迟到响应污染全局元信息 */
+  const invalidateInFlightRequests = () => {
+    disposed = true
+    fetchScheduleToken += 1
+    onlineRevalidateToken += 1
+    revalidatePendingOnline.value = false
+  }
+
   /** 会话登出：清空课表数据 */
   const handleSessionLogout = () => {
+    fetchScheduleToken += 1
+    onlineRevalidateToken += 1
+    revalidatePendingOnline.value = false
     renderSnapshotRevision = ''
     scheduleData.value = []
     remoteScheduleData.value = []
     customScheduleData.value = []
     offline.value = false
     offlineHint.value = ''
+    sessionExpired.value = false
     errorMsg.value = '请先登录后查看课表'
     initialFetchDone.value = true
   }
@@ -789,6 +847,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     if (!sid) return
     offline.value = false
     offlineHint.value = ''
+    sessionExpired.value = false
     const targetSemester = String(semester.semester.value || semester.semesterDraft.value || readStoredSemester() || deriveSemesterByDate()).trim()
     void fetchSchedule(targetSemester)
   }
@@ -811,12 +870,15 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
 
   return {
     loading,
+    revalidating,
+    revalidatePendingOnline,
     scheduleData,
     remoteScheduleData,
     customScheduleData,
     errorMsg,
     offline,
     offlineHint,
+    sessionExpired,
     syncTime,
     initialFetchDone,
     semesterOptions,
@@ -847,6 +909,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     onSemesterChange,
     handleSessionLogout,
     handleSessionOnline,
+    invalidateInFlightRequests,
     mergeScheduleSources: mergeCurrentScheduleSources
   }
 }

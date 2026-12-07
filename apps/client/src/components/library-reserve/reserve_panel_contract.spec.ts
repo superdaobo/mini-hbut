@@ -17,7 +17,7 @@ import { readContractSource, readVueContractSource } from '../../utils/contract_
 
 const signer = readContractSource('src/components/library-reserve/seatSigner.ts')
 
-const app = readVueContractSource('src/App.vue')
+const resolver = readContractSource('src/app/viewHostResolver.ts')
 const view = readVueContractSource('src/components/LibraryReserveView.vue')
 const panel = readVueContractSource('src/components/library-reserve/ReserveRoomPanel.vue')
 const formFields = readVueContractSource('src/components/library-reserve/ReserveFormFields.vue')
@@ -35,12 +35,10 @@ describe('P1-1 library_reserve 登录引导接线（死按钮修复）', () => {
     expect(view).toContain('@click="goLogin"')
   })
 
-  it('App.vue 的 library_reserve 分支必须绑定 @require-login（与其它需登录视图一致）', () => {
-    const line = app
-      .split('\n')
-      .find((row) => row.includes("currentView === 'library_reserve'"))
-    expect(line, '未找到 library_reserve 渲染分支').toBeTruthy()
-    expect(line).toContain('@require-login="handleRequireLogin"')
+  it('viewHostResolver 的 library_reserve 分支必须绑定 require-login（与其它需登录视图一致）', () => {
+    const branch = resolver.match(/case 'library_reserve':[\s\S]{0,360}?\n      \)/)
+    expect(branch, '未找到 library_reserve 渲染分支').toBeTruthy()
+    expect(branch![0]).toContain("'require-login': handlers.handleRequireLogin")
   })
 })
 

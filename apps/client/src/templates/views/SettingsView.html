@@ -148,6 +148,22 @@
             </button>
           </div>
         </div>
+
+        <div class="option-group">
+          <label>{{ t('settings.personalize.effects.label') }}</label>
+          <div class="chip-row">
+            <button
+              v-for="item in visualEffectsOptions"
+              :key="item.key"
+              class="option-chip"
+              :class="{ active: uiSettings.visualEffects === item.key }"
+              @click="setVisualEffectsMode(item.key, t(item.labelKey))"
+            >
+              <strong>{{ t(item.labelKey) }}</strong>
+              <small>{{ t(item.descKey) }}</small>
+            </button>
+          </div>
+        </div>
       </section>
 
       <section class="settings-section glass-card">

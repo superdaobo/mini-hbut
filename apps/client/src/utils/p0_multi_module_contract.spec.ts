@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
+import { readDarkModeCss } from './test_css_bundle'
 import { describe, expect, it } from 'vitest'
 import {
   CENTER_FETCH_DEBOUNCE_MS,
@@ -126,7 +127,7 @@ describe('P0 multi-module contracts', () => {
   })
 
   it('wires dark-mode POI contrast overrides', () => {
-    const dark = read('src/styles/dark-mode.css')
+    const dark = readDarkModeCss()
     expect(dark).toContain('html.dark .campus-poi-card')
     expect(dark).toContain('html.dark .campus-poi-head h3')
     expect(dark).toContain('color: #f8fafc')

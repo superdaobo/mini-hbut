@@ -40,7 +40,7 @@ import {
   ME_SUB_VIEWS
 } from '../../../navigation/app_navigation'
 import { ensureLocaleMessages, messages } from '../../../utils/app_i18n'
-import { readVueContractSource } from '../../../utils/contract_source_test'
+import { readDashboardContractSources, readVueContractSource } from '../../../utils/contract_source_test'
 
 /** 学生专属 / 未验证教师权限的模块，教师首页绝不能出现。 */
 const FORBIDDEN_TEACHER_VIEW_IDS = [
@@ -248,7 +248,7 @@ describe('useTeacherHome · 教师首页模块不越过教师模块白名单语�
 })
 
 describe('Dashboard 接线契约（#1021）', () => {
-  const dashboard = () => readVueContractSource('src/components/Dashboard.vue')
+  const dashboard = () => readDashboardContractSources()
 
   it('消费抽出的配置模块，且不再内联学生模块表 / 分类表 / 快捷入口元数据', () => {
     const source = dashboard()
@@ -370,10 +370,10 @@ describe('useTeacherHome · 只读工作流入口与导航接线（#1351 / #1027
     expect((ME_SUB_VIEWS as readonly string[]).includes('teacherworkflow')).toBe(false)
     expect(HIERARCHICAL_PARENT_VIEW_MAP.teacherworkflow).toBe('home')
 
-    const appSource = readVueContractSource('src/App.vue')
-    expect(appSource).toContain(
-      '<component v-else-if="currentView === \'teacherworkflow\'" :is="VIEW_COMPONENTS.teacherworkflow" @back="handleBackToDashboard" />'
-    )
+    const resolverSource = readVueContractSource('src/app/viewHostResolver.ts')
+    expect(resolverSource).toContain("'teacherworkflow'")
+    expect(resolverSource).toContain('STANDARD_DASHBOARD_PLAIN_VIEWS')
+    expect(resolverSource).toContain('back: handlers.handleBackToDashboard')
   })
 
   it('teacher.home.item.workflow 在 zh-CN / en / ja 三语字典中对称存在', async () => {

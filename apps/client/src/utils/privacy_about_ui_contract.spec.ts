@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readBundledCss } from './test_css_bundle'
 import { describe, expect, it } from 'vitest'
 
 const repoRoot = process.cwd()
@@ -90,7 +91,7 @@ describe('privacy & about Mini-HBUT UI contract (#464)', () => {
   })
 
   it('registers dark-mode readability for privacy page and about privacy entry', () => {
-    const dark = readText(darkPath)
+    const dark = readBundledCss(darkPath)
     expect(dark).toContain('html.dark .privacy-data-view')
     expect(dark).toContain('html.dark .privacy-data-view .privacy-card')
     expect(dark).toContain('html.dark .me-view .privacy-policy-entry')

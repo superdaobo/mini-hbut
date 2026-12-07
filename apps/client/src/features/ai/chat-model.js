@@ -107,6 +107,24 @@ export const detectRenderMode = (role, content = '') => {
   return 'markdown'
 }
 
+let localChatIdFallbackSeq = 0
+
+const makeLocalChatId = (prefix) => {
+  const cryptoObj = globalThis?.crypto
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = cryptoObj.getRandomValues(new Uint8Array(16))
+    const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+    return `${prefix}_${Date.now()}_${suffix}`
+  }
+  // 极端受限运行时降级：无 Web Crypto 时使用单调序列与高精度时钟拼装唯一 ID，避免抛错白屏
+  localChatIdFallbackSeq += 1
+  const hiRes =
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? Math.floor(performance.now() * 1000).toString(16)
+      : '0'
+  return `${prefix}_${Date.now()}_${localChatIdFallbackSeq.toString(16).padStart(4, '0')}${hiRes}`
+}
+
 export const normalizeMessage = (msg = {}) => {
   const role = msg?.role === 'user' ? 'user' : 'assistant'
   const content = sanitizeStreamText(String(msg?.content || ''))
@@ -114,7 +132,7 @@ export const normalizeMessage = (msg = {}) => {
   const runtimeStreaming = Boolean(msg?.runtimeStreaming)
   return {
     ...msg,
-    id: msg?.id || `msg_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
+    id: msg?.id || makeLocalChatId('msg'),
     role,
     content,
     thinking: sanitizeStreamText(String(msg?.thinking || '')),
@@ -151,7 +169,7 @@ export const makeSession = ({
   messages: seedMessages,
   loaded = false
 } = {}) => ({
-  id: id || `local_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
+  id: id || makeLocalChatId('local'),
   remoteSessionId,
   title,
   preview,

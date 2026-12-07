@@ -287,7 +287,8 @@ describe('website 游戏模块集成契约', () => {
     const registrySource = readText(path.join(repoRoot, 'src', 'app', 'viewRegistry.ts'))
     expect(registrySource).toContain('game_center: createAsyncPage(loadGameCenterView)')
     const appSource = readAppContractSources()
-    expect(appSource).toContain('game_center: GameCenterView')
+    expect(appSource).toContain("case 'game_center':")
+    expect(appSource).toContain('VIEW_COMPONENTS.game_center')
     const policySource = readText(path.join(repoRoot, 'src', 'config', 'app_store_policy.ts'))
     expect(policySource).toMatch(/APP_STORE_BLOCKED_MODULE_IDS[\s\S]*'game_center'/)
   })
@@ -325,7 +326,7 @@ describe('website 游戏模块集成契约', () => {
       /\.app-shell\.module-host-full\s*>\s*\.view-transition-root\s*{[\s\S]*?height:\s*100%/
     )
     expect(appSource).toMatch(
-      /\.app-shell\.module-host-full\s*>\s*\.view-transition-root\s*>\s*\.more-module-host-view\s*{[\s\S]*?height:\s*100% !important/
+      /\.app-shell\.module-host-full\s*>\s*\.view-transition-root\s+:deep\(\.more-module-host-view\)\s*{[\s\S]*?height:\s*100% !important/
     )
 
     expect(hostSource).not.toContain(':style="frameShellStyle"')

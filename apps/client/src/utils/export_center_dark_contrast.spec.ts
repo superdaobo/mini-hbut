@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readDarkModeCss } from './test_css_bundle'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -22,7 +23,7 @@ const ruleBody = (css: string, selector: string) => {
 
 describe('export center dark theme contrast contract (#1298)', () => {
   const scoped = readSource('src/styles/views/ExportCenterView.scoped.css')
-  const dark = readSource('src/styles/dark-mode.css')
+  const dark = readDarkModeCss()
 
   it('模块名在暗色下有显式浅色覆盖', () => {
     // 浅色主题的深色字仍在（不破坏亮色）

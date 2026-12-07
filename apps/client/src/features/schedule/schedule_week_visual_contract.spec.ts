@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readDarkModeCss as readRawDarkModeCss } from '../../utils/test_css_bundle'
 import { describe, expect, it } from 'vitest'
 
 // 源码契约测试：防止「暗色翻周动画期间日期数字整体变蓝」与「滑动选中日期文字」回归（#1323）
@@ -10,7 +11,7 @@ const readSource = (path: string) => readFileSync(resolve(process.cwd(), path), 
 // 但注释不是有效选择器，不应触发契约
 const stripCssComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
-const readDarkModeCss = () => stripCssComments(readSource('src/styles/dark-mode.css'))
+const readDarkModeCss = () => stripCssComments(readRawDarkModeCss())
 
 // 取出每个规则/预处理的「选择器段」（花括号前的文本），用于逐条扫描
 const selectorSegments = (css: string) =>

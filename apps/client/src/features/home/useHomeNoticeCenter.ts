@@ -1,7 +1,7 @@
 /**
  * #1089：将首页通知浮层交互从 Dashboard 大组件抽出，保持首页体积守卫与状态隔离。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { buildHomeNoticeEntries, type HomeNoticeEntry } from '../../utils/home_notice_center'
 
 export const HOME_NOTICE_DISMISS_EVENT = 'hbu-home-notice-dismiss'
@@ -78,18 +78,28 @@ export function useHomeNoticeCenter(
     else closeHomeNoticePanel()
   })
 
-  onMounted(() => {
-    window.addEventListener('resize', handleViewportChange)
-    window.addEventListener('keydown', handleEscape)
-    window.addEventListener(HOME_NOTICE_DISMISS_EVENT, closeHomeNoticePanel)
-    window.addEventListener('hbu-overlay-back', handleSystemBack)
-  })
-  onBeforeUnmount(() => {
+  const detachNoticeListeners = () => {
     window.removeEventListener('resize', handleViewportChange)
     window.removeEventListener('keydown', handleEscape)
     window.removeEventListener(HOME_NOTICE_DISMISS_EVENT, closeHomeNoticePanel)
     window.removeEventListener('hbu-overlay-back', handleSystemBack)
+  }
+
+  const attachNoticeListeners = () => {
+    detachNoticeListeners()
+    window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('keydown', handleEscape)
+    window.addEventListener(HOME_NOTICE_DISMISS_EVENT, closeHomeNoticePanel)
+    window.addEventListener('hbu-overlay-back', handleSystemBack)
+  }
+
+  onMounted(attachNoticeListeners)
+  onActivated(attachNoticeListeners)
+  onDeactivated(() => {
+    closeHomeNoticePanel()
+    detachNoticeListeners()
   })
+  onBeforeUnmount(detachNoticeListeners)
 
   return {
     homeNoticePanelOpen,

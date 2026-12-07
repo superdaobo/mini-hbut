@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readDarkModeCss } from './test_css_bundle'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -40,7 +41,7 @@ const cardClassesFromTemplate = (vueSource: string) => {
 
 describe('service stats dark theme contrast contract (#1297)', () => {
   const vue = readSource('src/components/ServiceStatsView.vue')
-  const dark = readSource('src/styles/dark-mode.css')
+  const dark = readDarkModeCss()
 
   it('模板里用到的每个卡片容器都在暗色样式里被覆盖', () => {
     const cards = cardClassesFromTemplate(vue)

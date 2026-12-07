@@ -312,3 +312,5 @@ const { viewedProfileLoading, viewedProfileInfo, viewedProfileStats, userProfile
 <template src="../templates/views/ForumView.html"></template>
 
 <style src="../styles/views/ForumView.scoped.css" scoped></style>
+<style src="../styles/views/forum/detail-and-polls.scoped.css" scoped></style>
+<style src="../styles/views/forum/profile-and-admin.scoped.css" scoped></style>

@@ -55,7 +55,11 @@ describe('TestFlight 演示账号接入契约', () => {
 
   it('直接 fetch 的资料分享和 AI 模块在测试账号下禁用真实网络动作', () => {
     const resourceShareSource = readVueContractSource('src/components/ResourceShareView.vue')
-    const aiChatSource = readVueContractSource('src/components/AiChatView.vue')
+    const aiChatSource = [
+      readVueContractSource('src/components/AiChatView.vue'),
+      readSource('src/features/ai/useAiSessions.ts'),
+      readSource('src/features/ai/useAiStreaming.ts')
+    ].join('\n')
     const forumApiSource = readSource('src/utils/forum_api.js')
     const fixtureSource = readSource('src/utils/test_account_fixtures.js')
     const remoteConfigSource = readSource('src/utils/remote_config.ts')

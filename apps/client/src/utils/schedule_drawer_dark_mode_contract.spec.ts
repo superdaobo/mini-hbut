@@ -1,9 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-
-const readDarkModeCss = () =>
-  readFileSync(resolve(process.cwd(), 'src/styles/dark-mode.css'), 'utf8')
+import { readDarkModeCss } from './test_css_bundle'
 
 describe('schedule drawer dark mode contract', () => {
   it('keeps step badges and drawer actions readable in dark mode', () => {

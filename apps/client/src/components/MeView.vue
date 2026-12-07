@@ -1,5 +1,6 @@
 <script setup>
-import { ref, nextTick, watch, computed, onMounted } from 'vue'
+import { ref, nextTick, watch, computed, onMounted, onDeactivated } from 'vue'
+defineOptions({ name: 'MeView' })
 import { openExternal } from '../utils/external_link'
 import LoginV3 from './LoginV3.vue'
 import {
@@ -49,7 +50,7 @@ onMounted(() => {
   ensureCertProbe()
 })
 
-const emit = defineEmits(['success', 'switchMode', 'logout', 'navigate', 'checkUpdate', 'openOfficial', 'openFeedback', 'openConfig', 'openSettings', 'account-switched'])
+const emit = defineEmits(['success', 'switchMode', 'logout', 'navigate', 'checkUpdate', 'openOfficial', 'openFeedback', 'openConfig', 'openSettings', 'account-switched', 'demo-reset'])
 
 // i18n（#794 批次 I）：响应式取词用于模板与 JS 逻辑（tf 整句插值）
 const { t } = useI18n()
@@ -215,6 +216,7 @@ const resetDemoData = () => {
       if (k && (k.startsWith('cache:') || k.includes('2026000001'))) drop.push(k)
     }
     drop.forEach((k) => localStorage.removeItem(k))
+    emit('demo-reset')
     showToast(t('me.toast.demoReset'))
   } catch {
     showToast(t('me.toast.demoResetFailed'))
@@ -365,6 +367,12 @@ const removeAccount = async (acc) => {
     switchingAccount.value = ''
   }
 }
+onDeactivated(() => {
+  // #1450：KeepAlive 切离「我的」时关闭局部弹窗，避免切回时遮罩滞留
+  showOpenSourceModal.value = false
+  showSponsorModal.value = false
+  showAccountSwitchModal.value = false
+})
 </script>
 
 <template>

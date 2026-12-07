@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { readAppContractSources } from './contract_source_test'
+import { readDarkModeCss } from './test_css_bundle'
 
 const repoRoot = process.cwd()
 const readText = (relativePath: string) =>
@@ -36,7 +37,7 @@ describe('grade view header contract', () => {
     expect(appSource).toContain('const applyStaleGradesSnapshot = (sid: string) =>')
     expect(appSource).toContain('GRADE_CACHE_REFRESH_RETRY_MS')
     expect(appSource).toContain('scheduleGradeRealtimeRetry')
-    expect(appSource).toContain('@refresh="handleRefreshGrades"')
+    expect(appSource).toContain('refresh: handlers.handleRefreshGrades')
     expect(appSource).toContain('const handleRefreshGrades = async () =>')
     expect(appSource).toContain('fetchGradesFromAPI(state.studentId.value, {')
     expect(appSource).toContain('teacherCurrentOnly: true')
@@ -125,7 +126,7 @@ describe('grade view header contract', () => {
 
   it('renders the grade page header and semester labels with dark-mode-safe colors', () => {
     const source = readText('src/components/GradeView.vue')
-    const darkModeSource = readText('src/styles/dark-mode.css')
+    const darkModeSource = readDarkModeCss()
 
     expect(source).toContain('class="grade-stitch-header"')
     expect(source).toContain('class="term-header"')

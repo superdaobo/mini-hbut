@@ -4,6 +4,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { readAppContractSources, readVueContractSource } from './contract_source_test'
+import { readDarkModeCss } from './test_css_bundle'
 
 const repoRoot = process.cwd()
 const readText = (relativePath: string) =>
@@ -293,7 +294,7 @@ describe('notification delivery contract', () => {
     // 统一经 navigate 事件交给 App 的 handleNavigate（含成绩页数据加载与门禁）
     expect(source).toContain("emit('navigate', view)")
     expect(source).toContain('notify.recent.viewDetails')
-    expect(appSource).toContain('@navigate="handleNavigate"')
+    expect(appSource).toContain('navigate: handlers.handleNavigate')
   })
 
   it('registers school inbox browse module on home dashboard and app routing', () => {
@@ -311,7 +312,7 @@ describe('notification delivery contract', () => {
 
     expect(dashboard).toContain("id: 'school_inbox'")
     expect(dashboard).toContain("'school_inbox'")
-    expect(appSource).toContain("currentView === 'school_inbox'")
+    expect(appSource).toContain("'school_inbox'")
     expect(appSource).toContain('loadSchoolInboxView')
     expect(uiSettings).toContain('HomeModuleKey')
     expect(inboxView).toContain("invokeNative('school_inbox_fetch'")
@@ -323,7 +324,7 @@ describe('notification delivery contract', () => {
     expect(libSource).toContain('school_inbox_detail_fetch')
     expect(libSource).toContain('school_inbox_mark_read')
     expect(homeSearch).toContain('school_inbox:')
-    expect(readText('src/styles/dark-mode.css')).toContain('.school-inbox-page')
+    expect(readDarkModeCss()).toContain('.school-inbox-page')
     // #1148：离线回退横幅接线——两个收件箱视图在响应 offline:true 时展示 offlineBanner
     expect(inboxView).toContain('notify.inbox.offlineBanner')
     expect(inboxView).toContain('offline.value = response?.offline === true')

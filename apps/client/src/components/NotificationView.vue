@@ -1,5 +1,6 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+defineOptions({ name: 'NotificationView' })
 import axios from 'axios'
 import { enableBackgroundPowerLock, disableBackgroundPowerLock } from '../utils/power_guard'
 import { invokeNative as invoke, isTauriRuntime } from '../platform/native'
@@ -389,6 +390,9 @@ const stopNotificationCollisionFxLoop = () => {
     notificationCollisionFxRaf = 0
   }
   notificationCollisionFxLastTs = 0
+  if (notificationCollisionFx.value.length > 0) {
+    notificationCollisionFx.value = []
+  }
 }
 
 const tickNotificationCollisionFx = (timestamp) => {
@@ -845,43 +849,125 @@ const handleTestNotification = async () => {
   }
 }
 
-let notificationViewActive = true
+let notificationViewUnmounted = false
+let notificationInitCompleted = false
+let notificationInitPromise = null
+let notificationHasDeactivated = false
+let notificationRefreshPromise = null
 
-onMounted(async () => {
+const retryDormitoryDatasetIfEmpty = async () => {
+  if (dormData.value.length > 0) return
+  try {
+    const { data } = await fetchDormitoryDataset()
+    if (notificationViewUnmounted) return
+    dormData.value = Array.isArray(data?.data) ? data.data : []
+  } catch {
+    // 离线保持空态，下次切回通知页再重试
+  }
+}
+
+// #1445：区分 KeepAlive 暂时停用与真正卸载，并在切回时补全未完成的首次异步初始化（权限/渠道/后台状态）。
+const ensureNotificationRuntimeInitialized = () => {
+  if (notificationInitCompleted || notificationViewUnmounted) {
+    return Promise.resolve()
+  }
+  if (notificationInitPromise) {
+    return notificationInitPromise
+  }
+  notificationInitPromise = (async () => {
+    try {
+      const { data } = await fetchDormitoryDataset()
+      if (notificationViewUnmounted) return
+      dormData.value = Array.isArray(data?.data) ? data.data : []
+    } catch {
+      if (notificationViewUnmounted) return
+      dormData.value = []
+    }
+
+    await updatePermissionState(false)
+    if (notificationViewUnmounted) return
+    await ensureAndroidChannel()
+    if (notificationViewUnmounted) return
+    await refreshRuntimeStates()
+    if (notificationViewUnmounted) return
+
+    // #616：移动端不再自动启动前台服务保活（已退役）；桌面端保留 keep-screen-on
+    if (enableBackground.value && isTauriRuntime() && !isAndroidLike() && !isIOSLike()) {
+      try {
+        const result = await enableBackgroundPowerLock()
+        if (notificationViewUnmounted) return
+        backgroundLockEnabled.value = result.enabled
+        backgroundLockSource.value = result.source.join(' + ')
+        keepAliveReason.value = result.enabled ? '' : tLocale('notify.msg.keepAliveInactive')
+      } catch {
+        if (notificationViewUnmounted) return
+        backgroundLockEnabled.value = false
+        keepAliveReason.value = tLocale('notify.msg.keepAliveInactive')
+      }
+    }
+    notificationInitCompleted = true
+  })().finally(() => {
+    notificationInitPromise = null
+  })
+  return notificationInitPromise
+}
+
+// #1450：KeepAlive 再次激活时轻量刷新权限、后台运行态与此前离线失败的宿舍树（单飞防重入）
+const refreshNotificationRuntimeOnActivate = () => {
+  if (notificationViewUnmounted || notificationRefreshPromise) return notificationRefreshPromise
+  notificationRefreshPromise = (async () => {
+    await retryDormitoryDatasetIfEmpty()
+    if (notificationViewUnmounted) return
+    await updatePermissionState(false)
+    if (notificationViewUnmounted) return
+    await refreshRuntimeStates()
+  })().finally(() => {
+    notificationRefreshPromise = null
+  })
+  return notificationRefreshPromise
+}
+
+onMounted(() => {
+  notificationViewUnmounted = false
   window.addEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
   currentRuntime.value = getRuntime()
   updateSettingsFromStorage()
   selectedPath.value = readLocalDormSelection()
   snapshot.value = getLastNotifySnapshot(props.studentId) || null
+  void ensureNotificationRuntimeInitialized()
+})
 
-  try {
-    const { data } = await fetchDormitoryDataset()
-    if (!notificationViewActive) return
-    dormData.value = Array.isArray(data?.data) ? data.data : []
-  } catch {
-    if (!notificationViewActive) return
-    dormData.value = []
+onActivated(() => {
+  // #1445：KeepAlive 切回通知 Tab 时恢复快照事件监听、同步本地状态并补全初始化或轻量刷新运行态
+  window.removeEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
+  window.addEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
+  updateSettingsFromStorage()
+  selectedPath.value = readLocalDormSelection()
+  snapshot.value = getLastNotifySnapshot(props.studentId) || null
+  if (!notificationInitCompleted) {
+    void ensureNotificationRuntimeInitialized()
+    return
   }
+  if (!notificationHasDeactivated) return
+  notificationHasDeactivated = false
+  void refreshNotificationRuntimeOnActivate()
+})
 
-  await updatePermissionState(false)
-  if (!notificationViewActive) return
-  await ensureAndroidChannel()
-  if (!notificationViewActive) return
-  await refreshRuntimeStates()
-  if (!notificationViewActive) return
-
-  // #616：移动端不再自动启动前台服务保活（已退役）；桌面端保留 keep-screen-on
-  if (enableBackground.value && isTauriRuntime() && !isAndroidLike() && !isIOSLike()) {
-    const result = await enableBackgroundPowerLock()
-    if (!notificationViewActive) return
-    backgroundLockEnabled.value = result.enabled
-    backgroundLockSource.value = result.source.join(' + ')
-    keepAliveReason.value = result.enabled ? '' : tLocale('notify.msg.keepAliveInactive')
+onDeactivated(() => {
+  notificationHasDeactivated = true
+  showBatteryPrompt.value = false
+  if (isNotificationLayoutEditing.value) {
+    cancelNotificationLayoutEdit()
   }
+  window.removeEventListener(NOTIFY_SNAPSHOT_EVENT, handleSnapshotEvent)
+  clearNotificationLayoutLongPress()
+  stopNotificationLayoutDrag()
+  stopNotificationCollisionFxLoop()
 })
 
 onBeforeUnmount(() => {
-  notificationViewActive = false
+  notificationViewUnmounted = true
+  showBatteryPrompt.value = false
   clearNotificationLayoutLongPress()
   stopNotificationLayoutDrag()
   stopNotificationCollisionFxLoop()
@@ -1270,3 +1356,4 @@ watch(
   </div>
 </template>
 <style src="../styles/views/NotificationView.scoped.css" scoped></style>
+<style src="../styles/views/notification/legacy-and-modals.scoped.css" scoped></style>

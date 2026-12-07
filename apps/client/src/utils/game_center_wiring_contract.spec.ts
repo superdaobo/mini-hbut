@@ -135,9 +135,9 @@ describe('game center 接线契约（#905）', () => {
     expect(registry).toContain('game_center: createAsyncPage(loadGameCenterView)')
     expect(registry).toContain('game_center: loadGameCenterView')
 
-    const app = read('src/App.vue')
-    expect(app).toContain('game_center: GameCenterView')
-    expect(app).toContain("v-else-if=\"currentView === 'game_center'\"")
+    const resolver = read('src/app/viewHostResolver.ts')
+    expect(resolver).toContain("case 'game_center':")
+    expect(resolver).toContain('VIEW_COMPONENTS.game_center')
 
     const nav = read('src/navigation/app_navigation.ts')
     expect(nav).toMatch(/ME_SUB_VIEWS\s*=\s*\[[\s\S]*'game_center'/)

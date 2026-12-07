@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-// @ts-expect-error 纯 JS 模块无类型声明；本用例只验证「模块可求值」（#1301 回归）
 import { hasTauriRuntime } from '../features/ai/chat-model.js'
 
 /**
