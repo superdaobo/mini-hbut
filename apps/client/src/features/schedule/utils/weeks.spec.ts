@@ -70,11 +70,30 @@ describe('resolveEffectiveCurrentWeek', () => {
   it('主 meta 缺少 start_date 时回落使用 fallbackMeta 的 start_date 实时推算', () => {
     expect(
       resolveEffectiveCurrentWeek(
-        { current_week: 1 },
-        { start_date: START, total_weeks: 20, current_week: 1 },
+        { semester: '2026-2027-1', current_week: 1 },
+        { semester: '2026-2027-1', start_date: START, total_weeks: 20, current_week: 1 },
         at(2026, 9, 9)
       )
     ).toBe(2)
+  })
+
+  it('新学期缺少 start_date 时绝不沿用旧学期的 start_date/total_weeks/current_week', () => {
+    // 新学期 2026-2027-2 无 start_date，仅返回 current_week=1；旧学期 2026-2027-1 在今日会算出第 3 周
+    expect(
+      resolveEffectiveCurrentWeek(
+        { semester: '2026-2027-2', current_week: 1 },
+        { semester: '2026-2027-1', start_date: START, total_weeks: 20, current_week: 3 },
+        at(2026, 9, 16)
+      )
+    ).toBe(1)
+    // 新学期无 start_date 且无 current_week 时回退 1，不借用旧学期的 current_week=8
+    expect(
+      resolveEffectiveCurrentWeek(
+        { semester: '2026-2027-2' },
+        { semester: '2026-2027-1', start_date: START, total_weeks: 20, current_week: 8 },
+        at(2026, 9, 16)
+      )
+    ).toBe(1)
   })
 
   it('今天不在学期区间内或无开学日时，按 meta → fallbackMeta → 1 回退并受 total_weeks 钳制', () => {

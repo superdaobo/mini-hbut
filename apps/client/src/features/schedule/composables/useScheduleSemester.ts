@@ -96,13 +96,16 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
           const raw = localStorage.getItem(SCHEDULE_META_KEY)
           const parsed = raw ? JSON.parse(raw) : {}
           const base = parsed && typeof parsed === 'object' ? parsed : {}
+          const sameSemesterBase =
+            !semester.value || !base.semester || base.semester === semester.value ? base : {}
           localStorage.setItem(SCHEDULE_META_KEY, JSON.stringify({
-            ...base,
-            semester: semester.value || base.semester || '',
-            start_date: startDateStr.value || base.start_date || '',
+            ...(base.calendar_fix_version ? { calendar_fix_version: base.calendar_fix_version } : {}),
+            ...sameSemesterBase,
+            semester: semester.value || sameSemesterBase.semester || '',
+            start_date: startDateStr.value || sameSemesterBase.start_date || '',
             current_week: nextWeekOfToday,
-            total_weeks: totalWeeks.value || base.total_weeks || 25,
-            vacation_notice: vacationNotice.value || base.vacation_notice || ''
+            total_weeks: totalWeeks.value || sameSemesterBase.total_weeks || 25,
+            vacation_notice: vacationNotice.value || sameSemesterBase.vacation_notice || ''
           }))
         } catch {
           // 忽略存储写入异常

@@ -53,6 +53,7 @@ export const normalizeCourseCardStyle = (value: any): ScheduleCourseCardStyle =>
 }
 
 export interface ScheduleWeekMetaLike {
+  semester?: string
   start_date?: string
   total_weeks?: number | string
   current_week?: number | string
@@ -121,8 +122,16 @@ export const resolveEffectiveCurrentWeek = (
   fallbackMeta?: ScheduleWeekMetaLike | null,
   today: Date = new Date()
 ): number => {
-  const startDate = String(meta?.start_date || fallbackMeta?.start_date || '').trim()
-  const rawTotal = Number(meta?.total_weeks || fallbackMeta?.total_weeks || 0)
+  const metaSemester = String(meta?.semester || '').trim()
+  const fallbackSemester = String(fallbackMeta?.semester || '').trim()
+  // 不同学期不得借用旧学期的 start_date / total_weeks / current_week，避免新学期缺开学日时误算周次。
+  const safeFallback =
+    metaSemester && fallbackSemester && metaSemester !== fallbackSemester
+      ? null
+      : fallbackMeta
+
+  const startDate = String(meta?.start_date || safeFallback?.start_date || '').trim()
+  const rawTotal = Number(meta?.total_weeks || safeFallback?.total_weeks || 0)
   const totalWeeks = Number.isFinite(rawTotal) && rawTotal > 0 ? Math.floor(rawTotal) : 25
   const liveWeek = resolveWeekOfToday(startDate, totalWeeks, today)
   if (liveWeek > 0) return liveWeek
@@ -131,7 +140,7 @@ export const resolveEffectiveCurrentWeek = (
   if (Number.isFinite(metaWeek) && metaWeek > 0) {
     return Math.min(Math.floor(metaWeek), totalWeeks)
   }
-  const fallbackWeek = Number(fallbackMeta?.current_week || 0)
+  const fallbackWeek = Number(safeFallback?.current_week || 0)
   if (Number.isFinite(fallbackWeek) && fallbackWeek > 0) {
     return Math.min(Math.floor(fallbackWeek), totalWeeks)
   }

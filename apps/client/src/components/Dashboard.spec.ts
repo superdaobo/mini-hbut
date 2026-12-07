@@ -77,10 +77,13 @@ describe('Dashboard 今日安排个人日程契约 (#850)', () => {
     const vue = readVueContractSource('src/components/Dashboard.vue')
 
     expect(vue).toContain('resolveEffectiveCurrentWeek')
+    expect(vue).toContain('readCachedScheduleMetaForSemester')
     expect(vue).toContain('lastTodayCoursesDateKey')
     expect(vue).toContain('todayKey !== lastTodayCoursesDateKey')
+    expect(vue).toContain('syncNowTick({ refreshOnDateChange: false })')
     expect(vue).toContain('applyHomeSchedulePayload')
     expect(vue).toContain('freshPayloadFromSwr')
+    expect(vue).toContain('latestSchedulePayloadFresh')
     expect(vue).toContain("window.addEventListener('hbu-session-online', handleHomeSessionOnline)")
     expect(vue).toContain("window.removeEventListener('hbu-session-online', handleHomeSessionOnline)")
     expect(vue).toContain('window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, handleHomeCloudSyncUpdated)')

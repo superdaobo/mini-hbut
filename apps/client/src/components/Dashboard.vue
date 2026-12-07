@@ -223,6 +223,7 @@ const todayError = ref('')
 const nowTick = ref(Date.now())
 let todayRequestToken = 0
 let lastTodayCoursesDateKey = ''
+let latestSchedulePayloadFresh = false
 let clockTimer = null
 const CLOCK_TICK_MS = 1000
 
@@ -309,13 +310,16 @@ const todayBlockTitle = computed(() => {
   return t('home.today.blockNext')
 })
 
-const syncNowTick = () => {
+const syncNowTick = (options = {}) => {
+  const { refreshOnDateChange = true } = options && typeof options === 'object' ? options : {}
   nowTick.value = Date.now()
+  if (!refreshOnDateChange) return
   const todayKey = getTodayIsoDate()
   if (props.isLoggedIn && props.studentId && lastTodayCoursesDateKey && todayKey !== lastTodayCoursesDateKey) {
     void fetchTodayCourses()
   }
 }
+const handleFocusRefresh = () => { syncNowTick() }
 const handleVisibilityRefresh = () => { if (document.visibilityState === 'visible') syncNowTick() }
 const handleHomeSessionOnline = (event) => {
   const sid = String(props.studentId || '').trim()
@@ -353,11 +357,21 @@ const readCachedScheduleMeta = () => {
   } catch (_e) { return null }
 }
 
-const getCurrentWeek = (metaOrWeek) => {
+const readCachedScheduleMetaForSemester = (targetSemester = '') => {
   const cachedMeta = readCachedScheduleMeta()
+  if (!cachedMeta) return null
+  const target = String(targetSemester || '').trim()
+  const cachedSem = String(cachedMeta.semester || '').trim()
+  if (target && cachedSem && target !== cachedSem) return null
+  return cachedMeta
+}
+
+const getCurrentWeek = (metaOrWeek, fallbackSemester = '') => {
   const metaObj = metaOrWeek && typeof metaOrWeek === 'object'
     ? metaOrWeek
     : (Number(metaOrWeek) > 0 ? { current_week: Number(metaOrWeek) } : null)
+  const targetSemester = String(metaObj?.semester || fallbackSemester || '').trim()
+  const cachedMeta = readCachedScheduleMetaForSemester(targetSemester)
   return resolveEffectiveCurrentWeek(metaObj, cachedMeta, new Date(nowTick.value))
 }
 
@@ -567,6 +581,7 @@ const fetchTodayCourses = async () => {
   nowTick.value = Date.now()
   if (!props.isLoggedIn || !props.studentId) {
     lastTodayCoursesDateKey = ''
+    latestSchedulePayloadFresh = false
     todayCourses.value = []
     homeSearchCourses.value = []
     todayError.value = ''
@@ -574,10 +589,12 @@ const fetchTodayCourses = async () => {
   }
   lastTodayCoursesDateKey = getTodayIsoDate()
   const sid = String(props.studentId || '').trim()
-  const isCurrentRequest = () =>
-    token === todayRequestToken &&
+  const isSameActiveAccount = () =>
     props.isLoggedIn &&
     sid === String(props.studentId || '').trim()
+  const isCurrentRequest = () =>
+    token === todayRequestToken &&
+    isSameActiveAccount()
   const personalItems = buildTodayPersonalEvents(await fetchPersonalEventsForToday())
   if (!isCurrentRequest()) return
   const preferredInfo = getPreferredScheduleSemester()
@@ -588,25 +605,29 @@ const fetchTodayCourses = async () => {
   if (cached?.data?.success && !cached.data.offline) {
     todayLoading.value = false
   } else {
+    latestSchedulePayloadFresh = false
     todayLoading.value = true
   }
-  const applyHomeSchedulePayload = async (nextPayload, fallbackCustomCourses = null) => {
+  const applyHomeSchedulePayload = async (nextPayload, fallbackCustomCourses = null, options = {}) => {
+    const isFresh = options?.fresh === true
     const semesterForCustom = String(nextPayload?.meta?.semester || preferredSemester || '').trim()
     const customCourses = Array.isArray(fallbackCustomCourses)
       ? fallbackCustomCourses
       : await fetchCustomCoursesForToday(semesterForCustom)
     if (!isCurrentRequest()) return
-    const week = getCurrentWeek(nextPayload?.meta)
+    const week = getCurrentWeek(nextPayload?.meta, semesterForCustom)
     if (nextPayload?.meta && !isTestAccountSession()) {
-      const cachedMeta = readCachedScheduleMeta() || {}
-      const resolvedTotalWeeks = Number(nextPayload.meta.total_weeks || cachedMeta.total_weeks || 25)
+      const rawCachedMeta = readCachedScheduleMeta() || {}
+      const sameSemesterCachedMeta = readCachedScheduleMetaForSemester(semesterForCustom) || {}
+      const resolvedTotalWeeks = Number(nextPayload.meta.total_weeks || sameSemesterCachedMeta.total_weeks || 25)
       localStorage.setItem('hbu_schedule_meta', JSON.stringify({
-        ...cachedMeta,
-        semester: nextPayload.meta.semester || preferredSemester || cachedMeta.semester || '',
-        start_date: nextPayload.meta.start_date || cachedMeta.start_date || '',
+        ...(rawCachedMeta.calendar_fix_version ? { calendar_fix_version: rawCachedMeta.calendar_fix_version } : {}),
+        ...sameSemesterCachedMeta,
+        semester: semesterForCustom,
+        start_date: String(nextPayload.meta.start_date || sameSemesterCachedMeta.start_date || '').trim(),
         current_week: week,
         total_weeks: Number.isFinite(resolvedTotalWeeks) && resolvedTotalWeeks > 0 ? Math.floor(resolvedTotalWeeks) : 25,
-        vacation_notice: nextPayload.meta.vacation_notice ?? cachedMeta.vacation_notice ?? ''
+        vacation_notice: nextPayload.meta.vacation_notice ?? sameSemesterCachedMeta.vacation_notice ?? ''
       }))
     }
     const remoteCourses = Array.isArray(nextPayload?.data) ? nextPayload.data : []
@@ -615,11 +636,13 @@ const fetchTodayCourses = async () => {
     todayCourses.value = mergeTodayTimelineItems(buildTodayCourses(mergedCourses, week), personalItems)
     homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses: mergedCourses, currentWeek: week, periodTimeMap })
     todayError.value = ''
+    latestSchedulePayloadFresh = isFresh
   }
   todayError.value = ''
   try {
     let customCourses = []
     let payload = cached?.data
+    let payloadIsFresh = Boolean(cached?.data?.success && !cached.data.offline)
     let swrUsedStaleCache = false
     let stalePaintCompleted = false
     let freshPayloadFromSwr = null
@@ -629,7 +652,12 @@ const fetchTodayCourses = async () => {
         if (rsp?.data?.success && !rsp.data.offline) {
           freshPayloadFromSwr = rsp.data
           if (stalePaintCompleted && swrUsedStaleCache && isCurrentRequest()) {
-            void applyHomeSchedulePayload(rsp.data)
+            void applyHomeSchedulePayload(rsp.data, null, { fresh: true })
+          } else if (token !== todayRequestToken && isSameActiveAccount() && !latestSchedulePayloadFresh) {
+            // 若重叠刷新被 fetchWithCache 的 backgroundRefreshInflight 去重，只渲染了旧缓存，
+            // 先写回新鲜缓存再触发一次最新刷新，避免首页停留在旧课表。
+            setCachedData(cacheKey, rsp.data)
+            void fetchTodayCourses()
           }
         }
         return rsp.data
@@ -637,6 +665,7 @@ const fetchTodayCourses = async () => {
       swrUsedStaleCache = Boolean(res?.stale)
       if (!isCurrentRequest()) return
       payload = freshPayloadFromSwr || res?.data
+      payloadIsFresh = Boolean(freshPayloadFromSwr || (!res?.stale && !res?.data?.offline))
     }
     const shouldForceOnlineRetry = !!payload?.success && !!payload?.offline && isVacationPreviousMeta(payload?.meta)
     if (shouldForceOnlineRetry && sid) {
@@ -646,6 +675,7 @@ const fetchTodayCourses = async () => {
         const onlinePayload = onlineRes?.data
         if (onlinePayload?.success && !onlinePayload?.offline) {
           payload = onlinePayload
+          payloadIsFresh = true
           const onlineSemester = String(onlinePayload?.meta?.semester || '').trim()
           if (onlineSemester) setCachedData(`schedule:${sid}:${onlineSemester}`, onlinePayload)
           setCachedData(`schedule:${sid}`, onlinePayload)
@@ -656,7 +686,8 @@ const fetchTodayCourses = async () => {
     customCourses = await fetchCustomCoursesForToday(semesterForCustom)
     if (!isCurrentRequest()) return
     if (!payload?.success) {
-      const week = getCurrentWeek()
+      latestSchedulePayloadFresh = false
+      const week = getCurrentWeek(null, semesterForCustom)
       const customItems = buildTodayCourses(customCourses, week)
       if (customItems.length > 0 || personalItems.length > 0) {
         todayCourses.value = mergeTodayTimelineItems(customItems, personalItems)
@@ -669,13 +700,14 @@ const fetchTodayCourses = async () => {
       }
       return
     }
-    await applyHomeSchedulePayload(payload, customCourses)
+    await applyHomeSchedulePayload(payload, customCourses, { fresh: payloadIsFresh })
     stalePaintCompleted = true
     if (freshPayloadFromSwr && freshPayloadFromSwr !== payload && isCurrentRequest()) {
-      await applyHomeSchedulePayload(freshPayloadFromSwr)
+      await applyHomeSchedulePayload(freshPayloadFromSwr, null, { fresh: true })
     }
   } catch (error) {
     if (!isCurrentRequest()) return
+    latestSchedulePayloadFresh = false
     todayCourses.value = personalItems
     homeSearchCourses.value = []
     todayError.value = personalItems.length > 0 ? '' : t(todayI18n.value.loadFailed)
@@ -1057,7 +1089,7 @@ const attachCardSpotlight = () => { const cards = document.querySelectorAll('.mo
 const detachCardSpotlight = () => { cardListeners.forEach(({ card, handleMove }) => { card.removeEventListener('mousemove', handleMove) }); cardListeners.length = 0 }
 
 const detachDashboardGlobalListeners = () => {
-  window.removeEventListener('focus', syncNowTick)
+  window.removeEventListener('focus', handleFocusRefresh)
   window.removeEventListener('hbu-session-online', handleHomeSessionOnline)
   window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, handleHomeCloudSyncUpdated)
   window.removeEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
@@ -1067,7 +1099,7 @@ const detachDashboardGlobalListeners = () => {
 
 const attachDashboardGlobalListeners = () => {
   detachDashboardGlobalListeners()
-  window.addEventListener('focus', syncNowTick)
+  window.addEventListener('focus', handleFocusRefresh)
   window.addEventListener('hbu-session-online', handleHomeSessionOnline)
   window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, handleHomeCloudSyncUpdated)
   window.addEventListener(SCHEDULE_EVENT_CHANGED_EVENT, handleScheduleEventChanged)
@@ -1080,7 +1112,7 @@ onMounted(() => {
   loadQuickEntries()
   fetchWeather()
   attachCardSpotlight()
-  syncNowTick()
+  syncNowTick({ refreshOnDateChange: false })
   clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
   attachDashboardGlobalListeners()
 })
@@ -1088,9 +1120,9 @@ onMounted(() => {
 onActivated(() => {
   // #1445：KeepAlive 切回首页时恢复时钟与全局监听，并轻量同步时间、快捷入口与今日课表
   attachDashboardGlobalListeners()
-  syncNowTick()
+  syncNowTick({ refreshOnDateChange: false })
   loadQuickEntries()
-  fetchTodayCourses()
+  void fetchTodayCourses()
   if (!clockTimer) {
     clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
   }
