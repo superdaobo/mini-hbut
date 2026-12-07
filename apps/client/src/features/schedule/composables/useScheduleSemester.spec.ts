@@ -162,6 +162,7 @@ describe('useScheduleSemester #1322 weekOfToday 门控', () => {
     // 模拟自动换学期：semester 已切换到 2026-2027-2，但新学期的 applyMeta 尚未到达
     s.semester.value = '2026-2027-2'
     expect(s.weekOfToday.value).toBe(0)
+    expect(s.weekDates.value).toEqual([])
 
     // 换学期途中跨周进入 2026-09-14：不得用旧学期 start_date 推进 currentWeek 或把旧 start_date 写给新学期
     expect(s.refreshTodayDate(new Date(2026, 8, 14))).toBe(true)

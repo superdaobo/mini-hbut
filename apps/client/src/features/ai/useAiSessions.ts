@@ -4,7 +4,7 @@
  */
 import { computed, ref, type Ref } from 'vue'
 import { isTestAccountSession } from '../../utils/test_account.js'
-import { AI_BRIDGE_PATHS, DEFAULT_WELCOME, makeMessage, makeSession } from './chat-model.js'
+import { AI_BRIDGE_PATHS, makeMessage, makeSession } from './chat-model.js'
 
 export interface AiSessionsOptions {
   getStudentId: () => string | undefined
@@ -85,7 +85,7 @@ export function useAiSessions(options: AiSessionsOptions) {
       messages.value = active.messages || [makeMessage('assistant', t('ai.welcome'))]
       return
     }
-    const session = makeSession()
+    const session = makeSession({ messages: [makeMessage('assistant', t('ai.welcome'))] })
     sessions.value = [session]
     activeSessionId.value = session.id
     messages.value = session.messages
@@ -113,9 +113,14 @@ export function useAiSessions(options: AiSessionsOptions) {
     return sessionId
   }
 
+  const remoteMessageLoadSeq = new Map<string, number>()
+
   const loadSessionMessagesFromRemote = async (session: any, force = false) => {
     if (!session?.remoteSessionId) return
     if (session.loaded && !force) return
+    const loadSeq = (remoteMessageLoadSeq.get(session.id) || 0) + 1
+    remoteMessageLoadSeq.set(session.id, loadSeq)
+    const beforeCount = Array.isArray(session.messages) ? session.messages.length : 0
     await ensureInitReady()
     try {
       const resp = await postJson(AI_BRIDGE_PATHS.sessionMessages, {
@@ -123,22 +128,33 @@ export function useAiSessions(options: AiSessionsOptions) {
         blade_auth: bladeAuth.value,
         session_id: session.remoteSessionId
       })
+      if (remoteMessageLoadSeq.get(session.id) !== loadSeq) return
+      const currentSession = findSession(session.id)
+      if (!currentSession) return
+      const currentMessages = Array.isArray(currentSession.messages) ? currentSession.messages : []
+      // 拉取期间用户已在该会话发送新消息或正在流式输出时，不以远端旧列表覆盖本地状态
+      if (
+        currentMessages.some((m: any) => m?.isStreaming) ||
+        currentMessages.length > beforeCount
+      ) {
+        return
+      }
       const data = unwrapApiData(resp)
       const list = data?.messages || []
       if (Array.isArray(list) && list.length) {
-        session.messages = list.map((item: any) =>
+        currentSession.messages = list.map((item: any) =>
           makeMessage(item.role === 'user' ? 'user' : 'assistant', item.content || '', {
             createdAt: Number(item.timestamp || Date.now())
           })
         )
-        session.loaded = true
-        const latest = [...session.messages].reverse().find((m: any) => m.content?.trim())
+        currentSession.loaded = true
+        const latest = [...currentSession.messages].reverse().find((m: any) => m.content?.trim())
         if (latest) {
-          session.preview = latest.content.slice(0, 120)
+          currentSession.preview = latest.content.slice(0, 120)
         }
       }
-      if (session.id === activeSessionId.value) {
-        messages.value = session.messages
+      if (currentSession.id === activeSessionId.value) {
+        messages.value = currentSession.messages
         snapToLatest()
       }
       saveLocalHistory()
@@ -202,7 +218,7 @@ export function useAiSessions(options: AiSessionsOptions) {
     const target = findSession(id)
     if (!target) return
     activeSessionId.value = target.id
-    messages.value = target.messages || [makeMessage('assistant', DEFAULT_WELCOME)]
+    messages.value = target.messages || [makeMessage('assistant', t('ai.welcome'))]
     snapToLatest()
     historyOpen.value = false
     saveLocalHistory()
@@ -241,15 +257,14 @@ export function useAiSessions(options: AiSessionsOptions) {
 
   const deleteSessionConfirmed = async () => {
     const sessionId = pendingDeleteSessionId.value
-    const idx = sessions.value.findIndex((item) => item.id === sessionId)
-    if (idx < 0) {
+    const target = sessions.value.find((item) => item.id === sessionId)
+    if (!target) {
       deleteConfirmVisible.value = false
       pendingDeleteSessionId.value = ''
       return
     }
     deleteConfirmLoading.value = true
     deleteConfirmError.value = ''
-    const target = sessions.value[idx]
     try {
       if (target.remoteSessionId) {
         await ensureInitReady()
@@ -259,25 +274,28 @@ export function useAiSessions(options: AiSessionsOptions) {
           session_id: target.remoteSessionId
         })
       }
+      // await 期间 sessions 列表可能因远端同步重排，必须按 sessionId 重新定位下标
+      const currentIdx = sessions.value.findIndex((item) => item.id === sessionId)
+      const wasActive = sessionId === activeSessionId.value
+      if (currentIdx >= 0) {
+        sessions.value.splice(currentIdx, 1)
+      }
+      if (!sessions.value.length) {
+        sessions.value = [makeSession({ messages: [makeMessage('assistant', t('ai.welcome'))] })]
+      }
+      if (wasActive || !findSession(activeSessionId.value)) {
+        activeSessionId.value = sessions.value[0].id
+        messages.value = sessions.value[0].messages
+        snapToLatest()
+      }
+      saveLocalHistory()
+      deleteConfirmVisible.value = false
+      pendingDeleteSessionId.value = ''
     } catch (error) {
       deleteConfirmError.value = tf('ai.error.remoteDeleteFailed', { msg: String(error) })
+    } finally {
       deleteConfirmLoading.value = false
-      return
     }
-    const wasActive = sessions.value[idx].id === activeSessionId.value
-    sessions.value.splice(idx, 1)
-    if (!sessions.value.length) {
-      sessions.value = [makeSession()]
-    }
-    if (wasActive) {
-      activeSessionId.value = sessions.value[0].id
-      messages.value = sessions.value[0].messages
-      snapToLatest()
-    }
-    saveLocalHistory()
-    deleteConfirmLoading.value = false
-    deleteConfirmVisible.value = false
-    pendingDeleteSessionId.value = ''
   }
 
   const ensureActiveSession = async (active: any) => {

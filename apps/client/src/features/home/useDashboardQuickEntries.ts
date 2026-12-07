@@ -74,7 +74,11 @@ export function useDashboardQuickEntries(options: DashboardQuickEntriesOptions) 
       return
     }
     quickEntryIds.value = next
-    localStorage.setItem(quickEntryStorageKey(), JSON.stringify(quickEntryIds.value))
+    try {
+      localStorage.setItem(quickEntryStorageKey(), JSON.stringify(quickEntryIds.value))
+    } catch {
+      // ignore storage quota errors
+    }
     showQuickEntryEditor.value = false
     showToast(t('home.quick.updated'), 'success')
   }

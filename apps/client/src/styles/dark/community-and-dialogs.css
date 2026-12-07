@@ -215,107 +215,74 @@ html.dark .update-dialog {
 html.dark .update-dialog .dialog-content {
   color: var(--ui-text);
 }
-
+html.dark .update-dialog .channel-row {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: rgba(96, 165, 250, 0.24);
+}
+html.dark .update-dialog .channel-pill {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.28);
+}
+html.dark .update-dialog .channel-pill[data-channel='dev'] {
+  background: rgba(139, 92, 246, 0.22);
+  color: #ddd6fe;
+  border-color: rgba(167, 139, 250, 0.34);
+}
+html.dark .update-dialog .install-hint { color: #fbbf24; }
+html.dark .update-dialog .version-badge.current[data-install='dev'] {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
 html.dark .update-dialog .checking p,
 html.dark .update-dialog .version-badge.current,
 html.dark .update-dialog .notes-content,
 html.dark .update-dialog .platform-info,
 html.dark .update-dialog .up-to-date p,
 html.dark .update-dialog .up-to-date .version,
-html.dark .update-dialog .error {
-  color: var(--ui-text-muted);
-}
-
+html.dark .update-dialog .error { color: var(--ui-text-muted); }
 html.dark .update-dialog .release-notes {
   background: rgba(15, 23, 42, 0.72);
   border: 1px solid rgba(148, 163, 184, 0.16);
 }
-
 html.dark .update-dialog .release-notes h4,
 html.dark .update-dialog .source-table-header,
-html.dark .update-dialog .source-label {
-  color: var(--ui-text);
-}
-
-html.dark .update-dialog .version-badge.current {
-  background: rgba(148, 163, 184, 0.16);
-}
-
-html.dark .update-dialog .source-table {
-  border-color: rgba(148, 163, 184, 0.2);
-}
-
+html.dark .update-dialog .source-label { color: var(--ui-text); }
+html.dark .update-dialog .version-badge.current { background: rgba(148, 163, 184, 0.16); }
+html.dark .update-dialog .source-table { border-color: rgba(148, 163, 184, 0.2); }
 html.dark .update-dialog .source-table-header,
 html.dark .update-dialog .source-row {
   background: rgba(15, 23, 42, 0.55);
   border-color: rgba(148, 163, 184, 0.14);
 }
-
 html.dark .update-dialog .source-row:hover,
-html.dark .update-dialog .source-row:active {
-  background: rgba(59, 130, 246, 0.12);
-}
-
+html.dark .update-dialog .source-row:active { background: rgba(59, 130, 246, 0.12); }
 html.dark .update-dialog .retest-btn {
   background: rgba(59, 130, 246, 0.14);
   border-color: rgba(96, 165, 250, 0.35);
   color: #93c5fd;
 }
-
 html.dark .update-dialog .dialog-actions {
   background: rgba(15, 23, 42, 0.88) !important;
   border-top-color: rgba(148, 163, 184, 0.18) !important;
 }
-
 html.dark .update-dialog .btn-secondary {
   background: var(--ui-surface-muted);
   color: var(--ui-text);
 }
-
-html.dark .update-dialog .download-progress {
-  background: rgba(59, 130, 246, 0.12);
-}
-
-html.dark .update-dialog .progress-bar {
-  background: rgba(59, 130, 246, 0.22);
-}
-
+html.dark .update-dialog .download-progress { background: rgba(59, 130, 246, 0.12); }
+html.dark .update-dialog .progress-bar { background: rgba(59, 130, 246, 0.22); }
 html.dark .update-dialog .spinner {
   border-color: rgba(148, 163, 184, 0.25);
   border-top-color: var(--ui-primary, #60a5fa);
 }
-
-html.dark .update-dialog .speed-ok {
-  background: rgba(16, 185, 129, 0.18);
-  color: #6ee7b7;
-}
-
-html.dark .update-dialog .speed-slow {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fcd34d;
-}
-
-html.dark .update-dialog .speed-fail {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
-}
-
-html.dark .update-dialog .speed-testing {
-  background: rgba(59, 130, 246, 0.18);
-  color: #93c5fd;
-}
-
-html.dark .update-dialog .status-icon {
-  color: #93c5fd;
-}
-
-html.dark .update-dialog .status-icon--success {
-  color: #34d399;
-}
-
-html.dark .update-dialog .status-icon--warn {
-  color: #fbbf24;
-}
+html.dark .update-dialog .speed-ok { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+html.dark .update-dialog .speed-slow { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+html.dark .update-dialog .speed-fail { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+html.dark .update-dialog .speed-testing { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+html.dark .update-dialog .status-icon { color: #93c5fd; }
+html.dark .update-dialog .status-icon--success { color: #34d399; }
+html.dark .update-dialog .status-icon--warn { color: #fbbf24; }
 
 /* ─── 开源说明 / 赞助弹窗（MeView modal-card 子元素） ─── */
 html.dark .modal-card h3 {

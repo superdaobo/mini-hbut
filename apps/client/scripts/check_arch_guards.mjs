@@ -51,7 +51,7 @@ function walkFiles(dir, extensions) {
       const stat = statSync(full)
       if (stat.isDirectory()) {
         results.push(...walkFiles(full, extensions))
-      } else if (extensions.some((ext) => full.endsWith(ext))) {
+      } else if (extensions.some((ext) => full.toLowerCase().endsWith(ext.toLowerCase()))) {
         results.push(full)
       }
     } catch {
@@ -281,10 +281,28 @@ function walkFiles(dir, extensions) {
 
 // ------------------------------------------------- 7. #1445 CSS !important 棘轮守卫
 {
-  const MAX_TOTAL_IMPORTANT = 387
-  const MAX_DARK_MODE_IMPORTANT = 301
-  const countImportant = (source) => (source.match(/!important/gi) || []).length
+  const MAX_TOTAL_IMPORTANT = 384
+  const MAX_DARK_MODE_IMPORTANT = 299
+  const MAX_VUE_INLINE_IMPORTANT = 64
+  const stripCssComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '')
+  const countImportant = (source) => (stripCssComments(source).match(/!important/gi) || []).length
 
+  const collectCssImportGraph = (entryFile, visited = new Set()) => {
+    const abs = resolve(entryFile)
+    if (visited.has(abs) || !existsSync(abs)) return visited
+    visited.add(abs)
+    const content = stripCssComments(readFileSync(abs, 'utf8'))
+    const baseDir = dirname(abs)
+    for (const match of content.matchAll(/@import\s+(?:url\()?\s*['"]([^'"]+)['"]\s*\)?\s*;/g)) {
+      const specifier = match[1]
+      if (specifier && specifier.startsWith('.')) {
+        collectCssImportGraph(resolve(baseDir, specifier), visited)
+      }
+    }
+    return visited
+  }
+
+  const darkModeGraph = collectCssImportGraph(join(repoRoot, 'src/styles/dark-mode.css'))
   const cssFiles = walkFiles(join(repoRoot, 'src'), ['.css'])
   let totalImportant = 0
   let darkModeImportant = 0
@@ -292,8 +310,21 @@ function walkFiles(dir, extensions) {
     const count = countImportant(readFileSync(file, 'utf8'))
     totalImportant += count
     const normalized = rel(file).replace(/\\/g, '/')
-    if (normalized === 'src/styles/dark-mode.css' || normalized.startsWith('src/styles/dark/')) {
+    if (
+      darkModeGraph.has(resolve(file)) ||
+      normalized === 'src/styles/dark-mode.css' ||
+      normalized.startsWith('src/styles/dark/')
+    ) {
       darkModeImportant += count
+    }
+  }
+
+  const vueFiles = walkFiles(join(repoRoot, 'src'), ['.vue'])
+  let vueInlineImportant = 0
+  for (const file of vueFiles) {
+    const content = readFileSync(file, 'utf8')
+    for (const match of content.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+      vueInlineImportant += countImportant(match[1])
     }
   }
 
@@ -307,10 +338,18 @@ function walkFiles(dir, extensions) {
 
   if (darkModeImportant > MAX_DARK_MODE_IMPORTANT) {
     fail(
-      `src/styles/dark-mode.css 中 !important 数量已达 ${darkModeImportant}，超过棘轮上限 ${MAX_DARK_MODE_IMPORTANT}（#1445：只减不增）`
+      `暗色样式（src/styles/dark-mode.css 及 @import 模块）中 !important 数量已达 ${darkModeImportant}，超过棘轮上限 ${MAX_DARK_MODE_IMPORTANT}（#1445：只减不增）`
     )
   } else {
-    pass(`dark-mode.css !important 守卫通过（当前 ${darkModeImportant} <= 上限 ${MAX_DARK_MODE_IMPORTANT}）`)
+    pass(`暗色样式 !important 守卫通过（当前 ${darkModeImportant} <= 上限 ${MAX_DARK_MODE_IMPORTANT}）`)
+  }
+
+  if (vueInlineImportant > MAX_VUE_INLINE_IMPORTANT) {
+    fail(
+      `src/**/*.vue 内联 <style> 中 !important 总数已达 ${vueInlineImportant}，超过棘轮上限 ${MAX_VUE_INLINE_IMPORTANT}（禁止将 !important 迁入 .vue 绕过守卫）`
+    )
+  } else {
+    pass(`Vue SFC 内联样式 !important 守卫通过（当前 ${vueInlineImportant} <= 上限 ${MAX_VUE_INLINE_IMPORTANT}）`)
   }
 }
 

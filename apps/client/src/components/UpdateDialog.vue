@@ -449,19 +449,19 @@ onMounted(() => {
   margin: 0 0 12px;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--text-secondary, #64748b);
+  color: var(--ui-text-muted, var(--text-secondary, #64748b));
 }
 .apple-message {
   margin: 12px 0 0;
   font-size: 14px;
   line-height: 1.55;
-  color: var(--text-primary, #0f172a);
+  color: var(--ui-text, var(--text-primary, #0f172a));
 }
 .apple-tf-hint {
   margin: 10px 0 0;
   font-size: 12px;
   line-height: 1.45;
-  color: var(--text-secondary, #64748b);
+  color: var(--ui-text-muted, var(--text-secondary, #64748b));
 }
 .update-dialog-overlay {
   position: fixed;
@@ -521,21 +521,22 @@ onMounted(() => {
 .channel-copy strong {
   display: block;
   font-size: 14px;
-  color: #0f172a;
+  color: var(--ui-text, #0f172a);
 }
 
 .channel-copy p {
   margin: 4px 0 0;
   font-size: 12px;
   line-height: 1.4;
-  color: #64748b;
+  color: var(--ui-text-muted, #64748b);
 }
 
 .channel-copy code {
   font-size: 11px;
   padding: 0 4px;
   border-radius: 4px;
-  background: rgba(15, 23, 42, 0.06);
+  background: var(--ui-surface-muted, rgba(15, 23, 42, 0.06));
+  color: var(--ui-text, #0f172a);
 }
 
 .channel-switch {
@@ -544,7 +545,7 @@ onMounted(() => {
   height: 28px;
   border: none;
   border-radius: 999px;
-  background: #cbd5e1;
+  background: var(--ui-border-strong, #cbd5e1);
   cursor: pointer;
   flex-shrink: 0;
   transition: background 160ms ease;

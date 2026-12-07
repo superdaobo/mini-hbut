@@ -37,8 +37,17 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
     semesterDraft.value = storedSemester
   }
 
+  const hasMatchingMeta = computed(() => {
+    const active = String(semester.value || '').trim()
+    const owner = String(metaSemester.value || '').trim()
+    // 换学期过渡期（semester 已切到新学期，但新学期尚未 applyMeta）不得用旧学期的 startDateStr / totalWeeks 推算周次。
+    if (active && owner && active !== owner) return false
+    return true
+  })
+
   /** 本周日期头（7 天） */
   const weekDates = computed(() => {
+    if (!hasMatchingMeta.value) return []
     const start = parseLocalIsoDate(startDateStr.value)
     if (!start) return []
     const daysToAdd = (selectedWeek.value - 1) * 7
@@ -70,14 +79,6 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
     if (weekDates.value.length > 0) return weekDates.value[0].month
     const todayDate = parseLocalIsoDate(todayDateKey.value) || new Date()
     return todayDate.getMonth() + 1
-  })
-
-  const hasMatchingMeta = computed(() => {
-    const active = String(semester.value || '').trim()
-    const owner = String(metaSemester.value || '').trim()
-    // 换学期过渡期（semester 已切到新学期，但新学期尚未 applyMeta）不得用旧学期的 startDateStr / totalWeeks 推算周次。
-    if (active && owner && active !== owner) return false
-    return true
   })
 
   // #1322：今天在当前学期内的教学周次；0 = 今天不在学期区间内（往期/未开学/已结束/无开学日）
@@ -173,16 +174,20 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
     selectedWeek.value = safeWeek
 
     if (!isTestAccountSession()) {
-      localStorage.setItem(SCHEDULE_META_KEY, JSON.stringify({
-        semester: resolvedSemester,
-        start_date: startDateStr.value,
-        current_week: currentWeek.value,
-        total_weeks: totalWeeks.value,
-        vacation_notice: vacationNotice.value
-      }))
-      // #750：同步「学期 → 开学日」映射，供时间驱动应选学期判定使用
-      if (resolvedSemester && startDateStr.value) {
-        recordSemesterStartDate(resolvedSemester, startDateStr.value)
+      try {
+        localStorage.setItem(SCHEDULE_META_KEY, JSON.stringify({
+          semester: resolvedSemester,
+          start_date: startDateStr.value,
+          current_week: currentWeek.value,
+          total_weeks: totalWeeks.value,
+          vacation_notice: vacationNotice.value
+        }))
+        // #750：同步「学期 → 开学日」映射，供时间驱动应选学期判定使用
+        if (resolvedSemester && startDateStr.value) {
+          recordSemesterStartDate(resolvedSemester, startDateStr.value)
+        }
+      } catch {
+        // 忽略受限存储写入异常
       }
     }
   }

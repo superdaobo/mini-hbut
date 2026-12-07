@@ -32,7 +32,7 @@ interface PageHeaderSlots {
 }
 defineSlots<PageHeaderSlots>()
 
-// Material symbol names are ASCII-only (e.g. "edit_document", "emoji_events")
+// Material symbol names are ASCII-only (e.g. "edit_document", "leaderboard")
 // Emojis contain non-ASCII characters
 const isMaterialIcon = computed(() => {
   if (!props.icon) return false

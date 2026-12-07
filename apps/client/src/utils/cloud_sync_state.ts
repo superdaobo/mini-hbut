@@ -125,8 +125,8 @@ export const commitCloudSyncResult = (
     studentId: sid,
     ...(payload && typeof payload === 'object' ? payload : {})
   }
-  if (result.action === 'download' && result.success) {
-    // #1445：仅保留轻量单调版本号与变更摘要，绝不跨会话驻留完整备份响应载荷。
+  if (result.action === 'download' && result.success && !(payload as any)?.empty) {
+    // #1445：仅保留轻量单调版本号与变更摘要，绝不跨会话驻留完整备份响应载荷，并过滤云端空备份。
     const prev = latestCloudDownloadByStudent.get(sid)
     const nextRevision = ++cloudDownloadRevisionSeq
     const personalEventsApplied =
@@ -136,10 +136,12 @@ export const commitCloudSyncResult = (
           .map((item) => toSafeText(item))
           .filter(Boolean)
       : []
-    const mergedSemesters =
-      !rawSemesters.length || (prev && prev.scheduleSemesters === null)
-        ? null
-        : Array.from(new Set([...(prev?.scheduleSemesters || []), ...rawSemesters]))
+    const hasScopedAcademic = rawSemesters.length > 0
+    const mergedSemesters = hasScopedAcademic
+      ? prev && Array.isArray(prev.scheduleSemesters)
+        ? Array.from(new Set([...prev.scheduleSemesters, ...rawSemesters]))
+        : rawSemesters
+      : null
     latestCloudDownloadByStudent.set(sid, {
       revision: nextRevision,
       updatedAt: now,

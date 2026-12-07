@@ -124,11 +124,10 @@ export const resolveEffectiveCurrentWeek = (
 ): number => {
   const metaSemester = String(meta?.semester || '').trim()
   const fallbackSemester = String(fallbackMeta?.semester || '').trim()
-  // 不同学期不得借用旧学期的 start_date / total_weeks / current_week，避免新学期缺开学日时误算周次。
-  const safeFallback =
-    metaSemester && fallbackSemester && metaSemester !== fallbackSemester
-      ? null
-      : fallbackMeta
+  // 不同学期（以及旧版缺失 semester 字段的缓存）不得借用旧学期的 start_date / total_weeks / current_week。
+  const safeFallback = metaSemester
+    ? (fallbackSemester === metaSemester ? fallbackMeta : null)
+    : fallbackMeta
 
   const startDate = String(meta?.start_date || safeFallback?.start_date || '').trim()
   const rawTotal = Number(meta?.total_weeks || safeFallback?.total_weeks || 0)

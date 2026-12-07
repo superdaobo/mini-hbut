@@ -41,6 +41,7 @@ import {
   buildEffectiveSchedule
 } from '../utils/schedule_visibility'
 import { CLOUD_SYNC_UPDATED_EVENT } from '../utils/cloud_sync.js'
+import { getScheduleInvalidationRevision } from '../utils/schedule_invalidation'
 import { resolveEffectiveCurrentWeek } from '../features/schedule/utils/weeks'
 
 // 响应式取词：必须经 useLocale() 解构 t（locale 变化触发重渲染），不可直接 import { t }
@@ -224,6 +225,8 @@ const nowTick = ref(Date.now())
 let todayRequestToken = 0
 const activeTodayRequestTokens = new Set()
 let isDashboardUnmounted = false
+let isDashboardDeactivated = false
+let lastHomeInvalidationRevision = getScheduleInvalidationRevision(props.studentId)
 let lastTodayCoursesDateKey = ''
 let latestStaleScheduleCacheKey = ''
 const pendingSwrFreshByToken = new Map()
@@ -328,13 +331,14 @@ const handleHomeSessionOnline = (event) => {
   const sid = String(props.studentId || '').trim()
   const eventStudentId = String(event?.detail?.studentId || '').trim()
   if (!props.isLoggedIn || !sid || (eventStudentId && eventStudentId !== sid)) return
-  void fetchTodayCourses()
+  // #1453：会话恢复时强制回源，避免命中离线/恢复前卡住的 backgroundRefreshInflight 去重
+  void fetchTodayCourses({ forceRemote: true })
 }
 const handleHomeCloudSyncUpdated = (event) => {
   const detail = event?.detail || {}
   const sid = String(props.studentId || '').trim()
   if (!props.isLoggedIn || !sid) return
-  if (detail?.action && detail.action !== 'download') return
+  if (detail?.action !== 'download' || !detail?.success || detail?.empty) return
   if (detail?.studentId && String(detail.studentId).trim() !== sid) return
   void fetchTodayCourses()
 }
@@ -365,7 +369,7 @@ const readCachedScheduleMetaForSemester = (targetSemester = '') => {
   if (!cachedMeta) return null
   const target = String(targetSemester || '').trim()
   const cachedSem = String(cachedMeta.semester || '').trim()
-  if (target && cachedSem && target !== cachedSem) return null
+  if (target && cachedSem !== target) return null
   return cachedMeta
 }
 
@@ -586,6 +590,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
   nowTick.value = Date.now()
   let sid = ''
   let personalItems = []
+  const prevTodayCoursesDateKey = lastTodayCoursesDateKey
   try {
     if (!props.isLoggedIn || !props.studentId) {
       lastTodayCoursesDateKey = ''
@@ -594,12 +599,14 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
       todayCourses.value = []
       homeSearchCourses.value = []
       todayError.value = ''
+      todayLoading.value = false
       return
     }
     lastTodayCoursesDateKey = getTodayIsoDate()
     sid = String(props.studentId || '').trim()
     const isSameActiveAccount = () =>
       !isDashboardUnmounted &&
+      !isDashboardDeactivated &&
       props.isLoggedIn &&
       sid === String(props.studentId || '').trim()
     const isCurrentRequest = () =>
@@ -610,7 +617,8 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
     const preferredInfo = getPreferredScheduleSemester()
     const preferredSemester = String(preferredInfo?.semester || '').trim()
     const cacheKey = buildScheduleCacheKey(props.studentId, preferredSemester)
-    const prefetchedSchedule = fetchOptions?.prefetchedSchedule
+    const forceRemote = fetchOptions?.forceRemote === true
+    const prefetchedSchedule = forceRemote ? null : fetchOptions?.prefetchedSchedule
     const hasMatchingPrefetch = Boolean(
       prefetchedSchedule &&
       prefetchedSchedule.cacheKey === cacheKey &&
@@ -618,7 +626,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
       !prefetchedSchedule.payload?.offline
     )
     // 优先用缓存或刚回源的新鲜数据立即渲染，避免空白/loading 闪烁
-    const cached = hasMatchingPrefetch ? null : getCachedData(cacheKey)
+    const cached = forceRemote || hasMatchingPrefetch ? null : getCachedData(cacheKey)
     if (hasMatchingPrefetch || (cached?.data?.success && !cached.data.offline)) {
       todayLoading.value = false
     } else {
@@ -633,18 +641,22 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
       if (!isCurrentRequest()) return
       const week = getCurrentWeek(nextPayload?.meta, semesterForCustom)
       if (nextPayload?.meta && !isTestAccountSession()) {
-        const rawCachedMeta = readCachedScheduleMeta() || {}
-        const sameSemesterCachedMeta = readCachedScheduleMetaForSemester(semesterForCustom) || {}
-        const resolvedTotalWeeks = Number(nextPayload.meta.total_weeks || sameSemesterCachedMeta.total_weeks || 25)
-        localStorage.setItem('hbu_schedule_meta', JSON.stringify({
-          ...(rawCachedMeta.calendar_fix_version ? { calendar_fix_version: rawCachedMeta.calendar_fix_version } : {}),
-          ...sameSemesterCachedMeta,
-          semester: semesterForCustom,
-          start_date: String(nextPayload.meta.start_date || sameSemesterCachedMeta.start_date || '').trim(),
-          current_week: week,
-          total_weeks: Number.isFinite(resolvedTotalWeeks) && resolvedTotalWeeks > 0 ? Math.floor(resolvedTotalWeeks) : 25,
-          vacation_notice: nextPayload.meta.vacation_notice ?? sameSemesterCachedMeta.vacation_notice ?? ''
-        }))
+        try {
+          const rawCachedMeta = readCachedScheduleMeta() || {}
+          const sameSemesterCachedMeta = readCachedScheduleMetaForSemester(semesterForCustom) || {}
+          const resolvedTotalWeeks = Number(nextPayload.meta.total_weeks || sameSemesterCachedMeta.total_weeks || 25)
+          localStorage.setItem('hbu_schedule_meta', JSON.stringify({
+            ...(rawCachedMeta.calendar_fix_version ? { calendar_fix_version: rawCachedMeta.calendar_fix_version } : {}),
+            ...sameSemesterCachedMeta,
+            semester: semesterForCustom,
+            start_date: String(nextPayload.meta.start_date || sameSemesterCachedMeta.start_date || '').trim(),
+            current_week: week,
+            total_weeks: Number.isFinite(resolvedTotalWeeks) && resolvedTotalWeeks > 0 ? Math.floor(resolvedTotalWeeks) : 25,
+            vacation_notice: nextPayload.meta.vacation_notice ?? sameSemesterCachedMeta.vacation_notice ?? ''
+          }))
+        } catch {
+          // 忽略受限存储写入异常，不阻断今日课表渲染
+        }
       }
       const remoteCourses = Array.isArray(nextPayload?.data) ? nextPayload.data : []
       // #871：首页与课表页消费同一份有效课表——已移除的教务课程不得出现在今日安排与课程搜索
@@ -665,17 +677,18 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
     let payloadIsFresh = hasMatchingPrefetch || Boolean(cached?.data?.success && !cached.data.offline)
     let swrUsedStaleCache = false
     let stalePaintCompleted = false
+    let onlineRetrySucceeded = false
     let freshPayloadFromSwr = null
     if (!payload?.success) {
       const res = await fetchWithCache(cacheKey, async () => {
         const rsp = await axios.post(`${API_BASE}/v2/schedule/query`, { student_id: props.studentId, semester: preferredSemester || undefined })
         if (rsp?.data?.success && !rsp.data.offline) {
           freshPayloadFromSwr = rsp.data
-          if (stalePaintCompleted && swrUsedStaleCache && isCurrentRequest()) {
-            void applyHomeSchedulePayload(rsp.data, null, { fresh: true })
-          } else if (token !== todayRequestToken && isSameActiveAccount()) {
-            const currentPreferred = String(getPreferredScheduleSemester()?.semester || '').trim()
-            const currentCacheKey = buildScheduleCacheKey(props.studentId, currentPreferred)
+          const currentPreferred = String(getPreferredScheduleSemester()?.semester || '').trim()
+          const currentCacheKey = buildScheduleCacheKey(props.studentId, currentPreferred)
+          if (stalePaintCompleted && swrUsedStaleCache && !onlineRetrySucceeded && isCurrentRequest() && currentCacheKey === cacheKey) {
+            void applyHomeSchedulePayload(rsp.data, null, { fresh: true }).catch(() => {})
+          } else if (swrUsedStaleCache && token !== todayRequestToken && isSameActiveAccount()) {
             if (currentCacheKey === cacheKey) {
               const latestToken = todayRequestToken
               if (activeTodayRequestTokens.has(latestToken)) {
@@ -691,7 +704,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
           }
         }
         return rsp.data
-      }, undefined, DEFAULT_SWR_OPTIONS)
+      }, undefined, forceRemote ? { ...DEFAULT_SWR_OPTIONS, forceRemote: true } : DEFAULT_SWR_OPTIONS)
       swrUsedStaleCache = Boolean(res?.stale)
       if (!isCurrentRequest()) return
       payload = freshPayloadFromSwr || res?.data
@@ -706,6 +719,8 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
         if (onlinePayload?.success && !onlinePayload?.offline) {
           payload = onlinePayload
           payloadIsFresh = true
+          onlineRetrySucceeded = true
+          swrUsedStaleCache = false
           const onlineSemester = String(onlinePayload?.meta?.semester || '').trim()
           if (onlineSemester) setCachedData(`schedule:${sid}:${onlineSemester}`, onlinePayload)
           setCachedData(`schedule:${sid}`, onlinePayload)
@@ -732,15 +747,20 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
     }
     await applyHomeSchedulePayload(payload, customCourses, { fresh: payloadIsFresh })
     stalePaintCompleted = true
-    const queuedEntry = !payloadIsFresh ? pendingSwrFreshByToken.get(token) : null
+    const queuedEntry = !payloadIsFresh && !onlineRetrySucceeded ? pendingSwrFreshByToken.get(token) : null
     const queuedFresh = queuedEntry && queuedEntry.cacheKey === cacheKey ? queuedEntry.payload : null
-    const pendingFresh = freshPayloadFromSwr || queuedFresh
+    const pendingFresh = !payloadIsFresh && !onlineRetrySucceeded ? (freshPayloadFromSwr || queuedFresh) : null
     if (pendingFresh && pendingFresh !== payload && isCurrentRequest()) {
-      pendingSwrFreshByToken.delete(token)
-      await applyHomeSchedulePayload(pendingFresh, null, { fresh: true })
+      const currentPreferred = String(getPreferredScheduleSemester()?.semester || '').trim()
+      const currentCacheKey = buildScheduleCacheKey(props.studentId, currentPreferred)
+      if (currentCacheKey === cacheKey) {
+        pendingSwrFreshByToken.delete(token)
+        await applyHomeSchedulePayload(pendingFresh, null, { fresh: true })
+      }
     }
   } catch (error) {
     if (token !== todayRequestToken || isDashboardUnmounted || !props.isLoggedIn || (sid && sid !== String(props.studentId || '').trim())) return
+    lastTodayCoursesDateKey = prevTodayCoursesDateKey
     latestStaleScheduleCacheKey = ''
     todayCourses.value = personalItems
     homeSearchCourses.value = []
@@ -748,7 +768,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
   } finally {
     activeTodayRequestTokens.delete(token)
     pendingSwrFreshByToken.delete(token)
-    if (token === todayRequestToken && !isDashboardUnmounted && props.isLoggedIn && (!sid || sid === String(props.studentId || '').trim())) {
+    if (token === todayRequestToken && !isDashboardUnmounted) {
       todayLoading.value = false
     }
   }
@@ -1146,6 +1166,19 @@ const attachDashboardGlobalListeners = () => {
   document.addEventListener('visibilitychange', handleVisibilityRefresh)
 }
 
+let hasDashboardDeactivated = false
+
+const closeDashboardOverlays = () => {
+  showWeatherDetail.value = false
+  releaseWeatherScrollLock()
+  closeHomeNoticePanel()
+  closeHomeSearch()
+  closeRecommendedAppDetail()
+  showAllModules.value = false
+  showQuickEntryEditor.value = false
+  sessionDetailOpen.value = false
+}
+
 onMounted(() => {
   refreshLoginMethod()
   loadQuickEntries()
@@ -1157,20 +1190,33 @@ onMounted(() => {
 })
 
 onActivated(() => {
-  // #1445：KeepAlive 切回首页时恢复时钟与全局监听，并轻量同步时间、快捷入口与今日课表
+  isDashboardDeactivated = false
+  // #1445：KeepAlive 切回首页时恢复时钟与全局监听，并轻量同步时间、天气（遵循 5 分钟 TTL）、快捷入口与今日课表
   attachDashboardGlobalListeners()
-  syncNowTick({ refreshOnDateChange: false })
-  loadQuickEntries()
-  void fetchTodayCourses()
   if (!clockTimer) {
     clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
+  }
+  if (!hasDashboardDeactivated) return
+  hasDashboardDeactivated = false
+  syncNowTick({ refreshOnDateChange: false })
+  loadQuickEntries()
+  void fetchWeather()
+  const latestInvalidation = getScheduleInvalidationRevision(props.studentId)
+  if (latestInvalidation > lastHomeInvalidationRevision) {
+    lastHomeInvalidationRevision = latestInvalidation
+    void fetchTodayCourses({ forceRemote: true })
+  } else {
+    void fetchTodayCourses()
   }
 })
 
 onDeactivated(() => {
-  // #1445：切离首页时关闭天气弹窗并同步释放 .app-shell 共享滚动锁，暂停后台定时器、全局监听与拖拽态
+  isDashboardDeactivated = true
+  hasDashboardDeactivated = true
+  // #1445：切离首页时关闭天气弹窗并同步释放 .app-shell 共享滚动锁，统一关闭全部弹层，暂停后台定时器、全局监听与拖拽态
   showWeatherDetail.value = false
   releaseWeatherScrollLock()
+  closeDashboardOverlays()
   detachDashboardGlobalListeners()
   clearHomeLayoutLongPress()
   stopHomeLayoutDrag()
@@ -1183,8 +1229,7 @@ onBeforeUnmount(() => {
   activeTodayRequestTokens.clear()
   pendingSwrFreshByToken.clear()
   latestStaleScheduleCacheKey = ''
-  showWeatherDetail.value = false
-  releaseWeatherScrollLock()
+  closeDashboardOverlays()
   detachCardSpotlight()
   clearHomeLayoutLongPress()
   stopHomeLayoutDrag()

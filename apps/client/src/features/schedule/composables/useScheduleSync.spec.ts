@@ -174,4 +174,35 @@ describe('useScheduleSync personal-events refresh (#851)', () => {
     expect(onPersonalEventsChanged).toHaveBeenCalledTimes(1)
     expect(sync.syncPendingCloudDownloadIfNeeded()).toBe(false)
   })
+
+  it('loadCustomCourses 返回 false 时不误推进课表水线，空备份不触发切回无意义重拉 (#1450)', async () => {
+    const studentId = '2510231004'
+    clearCloudSyncDownloadSummary(studentId)
+    const { sync, data } = makeHarness(studentId)
+
+    // 云端空备份不应写入待补刷摘要
+    commitCloudSyncResult(studentId, 'download', { success: true, empty: true })
+    expect(sync.syncPendingCloudDownloadIfNeeded()).toBe(false)
+
+    // 真实下载到达，但 loadCustomCourses 返回 false 失败：不得推进水线
+    data.loadCustomCourses.mockResolvedValueOnce(false as never)
+    commitCloudSyncResult(studentId, 'download', {
+      success: true,
+      personalEventsApplied: { applied: false, replaced: 0 }
+    })
+    expect(sync.syncPendingCloudDownloadIfNeeded()).toBe(true)
+    await vi.waitFor(() => {
+      expect(data.loadCustomCourses).toHaveBeenCalledTimes(1)
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    // 下次激活必须重新补刷，成功后水线才推进
+    data.loadCustomCourses.mockResolvedValueOnce(true as never)
+    expect(sync.syncPendingCloudDownloadIfNeeded()).toBe(true)
+    await vi.waitFor(() => {
+      expect(data.loadCustomCourses).toHaveBeenCalledTimes(2)
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(sync.syncPendingCloudDownloadIfNeeded()).toBe(false)
+  })
 })

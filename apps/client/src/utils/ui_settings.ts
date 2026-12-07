@@ -378,6 +378,19 @@ const initUiSettings = () => {
     window.addEventListener(NIGHT_MODE_CHANGED_EVENT, () => {
       applyUiSettings(normalizeSettings(state))
     })
+    if (typeof window.matchMedia === 'function') {
+      const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+      const onMotionPreferenceChange = () => {
+        if (state.visualEffects === 'auto') {
+          applyUiSettings(normalizeSettings(state))
+        }
+      }
+      if (typeof motionQuery.addEventListener === 'function') {
+        motionQuery.addEventListener('change', onMotionPreferenceChange)
+      } else if (typeof motionQuery.addListener === 'function') {
+        motionQuery.addListener(onMotionPreferenceChange)
+      }
+    }
   }
 
   scope = effectScope()

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch } from 'vue'
 import axios from 'axios'
 import { fetchRemoteConfig, applyOcrRuntimeConfig, getStoredOcrConfig } from '../utils/remote_config.js'
 import { invokeNative as invoke, isTauriRuntime } from '../platform/native'
@@ -682,6 +682,8 @@ const {
   openChaoxingQrPanel,
   closeChaoxingQrPanel,
   confirmChaoxingQrLogin,
+  pauseQrPolling,
+  resumeQrPolling,
   cleanupQrTimers
 } = useLoginQrFlows({
   agreePolicy,
@@ -840,9 +842,28 @@ onMounted(async () => {
 
 const appIconSmUrl = `${import.meta.env.BASE_URL}splash/app_icon_sm.webp`
 
+onActivated(() => {
+  window.removeEventListener('hbu-ocr-config-updated', handleOcrConfigUpdated)
+  window.addEventListener('hbu-ocr-config-updated', handleOcrConfigUpdated)
+  refreshLoginCooldown()
+  resumeQrPolling()
+})
+
+onDeactivated(() => {
+  if (cooldownTimer !== null) {
+    window.clearTimeout(cooldownTimer)
+    cooldownTimer = null
+  }
+  pauseQrPolling()
+  window.removeEventListener('hbu-ocr-config-updated', handleOcrConfigUpdated)
+})
+
 onBeforeUnmount(() => {
   credentialsHydration += 1
-  if (cooldownTimer !== null) window.clearTimeout(cooldownTimer)
+  if (cooldownTimer !== null) {
+    window.clearTimeout(cooldownTimer)
+    cooldownTimer = null
+  }
   cleanupQrTimers()
   window.removeEventListener('hbu-ocr-config-updated', handleOcrConfigUpdated)
 })

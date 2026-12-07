@@ -428,7 +428,7 @@
   text-align: center;
   padding: 0.5rem 0 1.5rem;
   font-size: 12px;
-  color: rgba(66, 71, 84, 0.6);
+  color: var(--ui-text-muted, rgba(66, 71, 84, 0.6));
 }
 
 /* Notification Detail Lists */

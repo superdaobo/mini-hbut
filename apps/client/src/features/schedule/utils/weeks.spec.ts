@@ -94,6 +94,14 @@ describe('resolveEffectiveCurrentWeek', () => {
         at(2026, 9, 16)
       )
     ).toBe(1)
+    // 旧版缓存缺少 semester 字段时，新学期也不得误借旧 start_date
+    expect(
+      resolveEffectiveCurrentWeek(
+        { semester: '2026-2027-2', current_week: 1 },
+        { start_date: START, total_weeks: 20, current_week: 5 },
+        at(2026, 9, 16)
+      )
+    ).toBe(1)
   })
 
   it('今天不在学期区间内或无开学日时，按 meta → fallbackMeta → 1 回退并受 total_weeks 钳制', () => {

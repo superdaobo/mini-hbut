@@ -552,6 +552,11 @@ html.dark .settings-view .debug-level {
   color: #6ee7b7;
 }
 
+html.dark .settings-view .debug-log-item.lvl-info .debug-level {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
 html.dark .settings-view .debug-log-item.lvl-debug .debug-level {
   background: var(--ui-surface-muted);
   color: var(--ui-text-secondary);

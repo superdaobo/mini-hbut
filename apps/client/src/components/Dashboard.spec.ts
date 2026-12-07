@@ -201,12 +201,13 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
     }
     const getCachedData = (key: string) => freshCache.get(key) || null
 
-    const fetchWithCache = async (key: string, fetcher: () => Promise<any>) => {
-      const fresh = getCachedData(key)
+    const fetchWithCache = async (key: string, fetcher: () => Promise<any>, _ttl?: any, options?: any) => {
+      const forceRemote = options?.forceRemote === true
+      const fresh = forceRemote ? null : getCachedData(key)
       if (fresh) {
         return { data: fresh.data, fromCache: true, stale: false }
       }
-      if (staleCache.has(key)) {
+      if (!forceRemote && staleCache.has(key)) {
         if (!backgroundInflight.has(key)) {
           const task = (async () => {
             try {
@@ -233,17 +234,20 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
       let todayRequestToken = 0
       const activeTodayRequestTokens = new Set()
       let isDashboardUnmounted = false
+      let isDashboardDeactivated = false
       let lastTodayCoursesDateKey = ''
       let latestStaleScheduleCacheKey = ''
       const pendingSwrFreshByToken = new Map()
       ${fnSource}
       ;({
         fetchTodayCourses,
+        setDeactivated: (value) => { isDashboardDeactivated = Boolean(value) },
         getState: () => ({
           todayRequestToken,
           activeTokens: [...activeTodayRequestTokens],
           latestStaleScheduleCacheKey,
-          pendingSize: pendingSwrFreshByToken.size
+          pendingSize: pendingSwrFreshByToken.size,
+          storedMeta: localStorage.getItem('hbu_schedule_meta')
         })
       })
     `
@@ -272,11 +276,13 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
       fetchPersonalEventsForToday: opts?.fetchPersonalEventsForToday || (async () => []),
       buildTodayPersonalEvents: (items: any[]) => items,
       fetchCustomCoursesForToday: opts?.fetchCustomCoursesForToday || (async () => []),
-      getCurrentWeek: () => 2,
+      getCurrentWeek: (meta: any) => Number(meta?.current_week || 2),
       isTestAccountSession: () => false,
       readCachedScheduleMeta: () => null,
       readCachedScheduleMetaForSemester: () => null,
-      isVacationPreviousMeta: () => false,
+      isVacationPreviousMeta: (meta: any) =>
+        String(meta?.auto_strategy || '').trim() === 'vacation_previous' ||
+        String(meta?.vacation_notice || '').includes('当前为假期'),
       buildEffectiveSchedule: (_sid: string, _sem: string, remote: any[], custom: any[]) => [...remote, ...custom],
       buildTodayCourses: (courses: any[]) => courses.map((c) => ({ name: c.name })),
       mergeTodayTimelineItems: (courses: any[], events: any[]) => [...courses, ...events],
@@ -441,5 +447,85 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
     })
     await flushMicrotasks()
     expect(h.todayCourses.value).toEqual([{ name: '新学期最新课' }])
+  })
+
+  it('假期旧学期命中 shouldForceOnlineRetry 升级新学期后，旧 SWR 迟到不得回退覆盖新学期 (#1453)', async () => {
+    const oldSem = '2025-2026-2'
+    const newSem = '2026-2027-1'
+    const oldKey = `schedule:20230001:${oldSem}`
+    const oldSwrGate = deferred<any>()
+
+    const h = createHarness({
+      preferredSemester: () => oldSem,
+      initialStaleByKey: {
+        [oldKey]: {
+          success: true,
+          offline: true,
+          data: [{ name: '假期旧课' }],
+          meta: { semester: oldSem, auto_strategy: 'vacation_previous', vacation_notice: '当前为假期' }
+        }
+      },
+      axiosPost: (_url, body) => {
+        if (body?.semester === oldSem) return oldSwrGate.promise
+        return Promise.resolve({
+          data: {
+            success: true,
+            offline: false,
+            data: [{ name: '新学期在线课' }],
+            meta: { semester: newSem, start_date: '2026-08-31', total_weeks: 20, current_week: 1 }
+          }
+        })
+      }
+    })
+
+    await h.fetchTodayCourses()
+    expect(h.todayCourses.value).toEqual([{ name: '新学期在线课' }])
+
+    // 旧学期 SWR 迟到返回：不得覆盖已升级的新学期课表与 hbu_schedule_meta
+    oldSwrGate.resolve({
+      data: {
+        success: true,
+        offline: false,
+        data: [{ name: '旧学期回源课' }],
+        meta: { semester: oldSem, start_date: '2026-03-02', total_weeks: 20, current_week: 18 }
+      }
+    })
+    await flushMicrotasks()
+    expect(h.todayCourses.value).toEqual([{ name: '新学期在线课' }])
+    expect(JSON.parse(h.getState().storedMeta || '{}').semester).toBe(newSem)
+  })
+
+  it('KeepAlive 停用期间迟到 SWR 响应不得覆写共享 hbu_schedule_meta (#1453)', async () => {
+    let currentSem = '2025-2026-1'
+    const oldKey = `schedule:20230001:${currentSem}`
+    const oldSwrGate = deferred<any>()
+
+    const h = createHarness({
+      preferredSemester: () => currentSem,
+      initialStaleByKey: {
+        [oldKey]: {
+          success: true,
+          data: [{ name: '陈旧课' }],
+          meta: { semester: '2025-2026-1', start_date: '2025-09-01', total_weeks: 20, current_week: 5 }
+        }
+      },
+      axiosPost: () => oldSwrGate.promise
+    })
+
+    await h.fetchTodayCourses()
+    // 切离首页并切到新学期
+    h.setDeactivated(true)
+    currentSem = '2025-2026-2'
+
+    oldSwrGate.resolve({
+      data: {
+        success: true,
+        data: [{ name: '旧学期迟到课' }],
+        meta: { semester: '2025-2026-1', start_date: '2025-09-01', total_weeks: 20, current_week: 8 }
+      }
+    })
+    await flushMicrotasks()
+    expect(h.todayCourses.value).toEqual([{ name: '陈旧课' }])
+    expect(JSON.parse(h.getState().storedMeta || '{}').current_week).toBe(5)
   })
 })

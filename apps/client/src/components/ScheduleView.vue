@@ -19,6 +19,7 @@ import {
   writeScheduleLock
 } from '../utils/schedule_prefetch.js'
 import { CLOUD_SYNC_UPDATED_EVENT } from '../utils/cloud_sync.js'
+import { getScheduleInvalidationRevision } from '../utils/schedule_invalidation'
 import { pushDebugLog } from '../utils/debug_logger'
 import { formatRelativeTime } from '../utils/time.js'
 
@@ -603,6 +604,7 @@ const sessionRecovery = useScheduleSessionRecovery({
   needsRefresh: (wasOffline) =>
     offline.value ||
     sessionExpired.value ||
+    data.revalidatePendingOnline.value ||
     (wasOffline && !!errorMsg.value && data.scheduleData.value.length === 0),
   refresh: data.handleSessionOnline
 })
@@ -776,20 +778,63 @@ onMounted(async () => {
   // 从而禁用滑动与键盘切换周次；清理后不再弹任何学期提示。
 })
 
+let scheduleDeactivated = false
+let lastConsumedInvalidationRevision = getScheduleInvalidationRevision(props.studentId)
+
+const isManualLogoutFlagSet = () => {
+  try {
+    return localStorage.getItem('hbu_manual_logout') === 'true'
+  } catch {
+    return false
+  }
+}
+
+// #1450：仅在仍归属当前登录会话且非手动登出时允许落盘首屏快照，防止 KeepAlive 停用态卸载回写已清数据
+const shouldPersistScheduleSnapshot = () => {
+  const sid = String(props.studentId || '').trim()
+  if (!sid || isManualLogoutFlagSet()) return false
+  return authStore.isLoggedIn && String(authStore.studentId || '').trim() === sid
+}
+
+// #1450：停用课表时关闭全部局部及 Teleport 到 body 的弹层，防止遮罩残留到其他页面
+const closeScheduleOverlays = () => {
+  menu.showMenu.value = false
+  detail.showDetail.value = false
+  eventDetail.closeEventDetail()
+  showExamDetail.value = false
+  showArrangement.value = false
+  if (editor.showAddCourse.value) editor.closeAddCourseDialog()
+  if (editor.showManageCourses.value) editor.closeManageCoursesDialog()
+  editor.showWeekPicker.value = false
+  if (importApi.showImportDialog.value) importApi.closeImportDialog()
+  if (confirmDialog.showConfirmDialog.value) confirmDialog.closeConfirmDialog()
+}
+
 onActivated(() => {
-  // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器，并补读停用期间的云同步与会话恢复
+  scheduleDeactivated = false
+  // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器，并补读停用期间的云同步、选退课失效与会话恢复
   semesterApi.refreshTodayDate()
   attachScheduleGlobalListeners()
   sync.refreshCloudSyncCooldown()
   sync.ensureCloudSyncCooldownTimer()
   sync.syncPendingCloudDownloadIfNeeded()
-  sessionRecovery.activate()
+  const latestInvalidation = getScheduleInvalidationRevision(props.studentId)
+  if (latestInvalidation > lastConsumedInvalidationRevision) {
+    lastConsumedInvalidationRevision = latestInvalidation
+    void data.fetchSchedule(semester.value || semesterDraft.value || '', { forceRemote: true })
+  } else {
+    sessionRecovery.activate()
+  }
 })
 
 onDeactivated(() => {
+  scheduleDeactivated = true
   sessionRecovery.deactivate()
+  closeScheduleOverlays()
   // #1445：停用课表时落盘快照并解绑全部全局监听/计时器，杜绝后台串扰
-  data.persistScheduleRenderSnapshot('component-deactivated')
+  if (shouldPersistScheduleSnapshot()) {
+    data.persistScheduleRenderSnapshot('component-deactivated')
+  }
   detachScheduleGlobalListeners()
   sync.clearCloudSyncCooldownTimer()
   if (widgetHighlightTimer) {
@@ -799,7 +844,11 @@ onDeactivated(() => {
 })
 
 onBeforeUnmount(() => {
-  data.persistScheduleRenderSnapshot('component-unmount')
+  data.invalidateInFlightRequests()
+  if (!scheduleDeactivated && shouldPersistScheduleSnapshot()) {
+    data.persistScheduleRenderSnapshot('component-unmount')
+  }
+  closeScheduleOverlays()
   detachScheduleGlobalListeners()
   sync.clearCloudSyncCooldownTimer()
   if (widgetHighlightTimer) {

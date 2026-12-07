@@ -7,7 +7,7 @@
     内置「湖工游乐场」隐藏所有无意义的外部链接与缓存选项，保持极致克制。
 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch, type PropType } from 'vue'
 import { isModuleAllowed, isViewAllowed } from '../../../config/app_store_policy'
 import { isAppCenterEntryAllowedForRole } from '../../../config/role_capabilities'
 import { isTauriDesktopRuntime } from '../../../platform/native'
@@ -371,7 +371,9 @@ watch(
 
 let cleanupWindowListeners: (() => void) | null = null
 
-onMounted(() => {
+const attachWindowListeners = () => {
+  cleanupWindowListeners?.()
+  cleanupWindowListeners = null
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     const onRememberedChanged = () => syncRemembered()
     window.addEventListener('keydown', handleKeydown, true)
@@ -383,12 +385,20 @@ onMounted(() => {
       window.removeEventListener(REMEMBERED_APPS_CHANGED_EVENT, onRememberedChanged)
     }
   }
-})
+}
 
-onBeforeUnmount(() => {
+const detachWindowListeners = () => {
   cleanupWindowListeners?.()
   cleanupWindowListeners = null
+}
+
+onMounted(attachWindowListeners)
+onActivated(attachWindowListeners)
+onDeactivated(() => {
+  if (isOpen.value) handleClose()
+  detachWindowListeners()
 })
+onBeforeUnmount(detachWindowListeners)
 
 defineExpose({
   handleClose,

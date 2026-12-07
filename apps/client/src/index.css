@@ -178,7 +178,7 @@ html.ios-safe {
 html[data-ui-effects='reduced'] {
   --ui-backdrop-blur: 0px;
   --ui-backdrop-blur-strong: 0px;
-  --ui-motion-scale: 0.2;
+  --ui-motion-scale: 0.35;
 }
 html[data-ui-effects='reduced'] *,
 html[data-ui-effects='reduced'] *::before,

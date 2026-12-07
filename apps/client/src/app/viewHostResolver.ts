@@ -193,7 +193,10 @@ export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDes
           openOfficial: handlers.handleOpenOfficial,
           openFeedback: handlers.handleOpenFeedback,
           openConfig: handlers.handleOpenConfig,
-          openSettings: handlers.handleOpenSettings
+          openSettings: handlers.handleOpenSettings,
+          'demo-reset': () => {
+            state.viewRenderNonce.value += 1
+          }
         },
         true
       )

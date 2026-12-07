@@ -105,6 +105,9 @@ export function useDashboardLayoutDrag(options: DashboardLayoutDragOptions) {
       homeCollisionFxRaf = 0
     }
     homeCollisionFxLastTs = 0
+    if (homeCollisionFx.value.length > 0) {
+      homeCollisionFx.value = []
+    }
   }
 
   const tickHomeCollisionFx = (timestamp: number) => {

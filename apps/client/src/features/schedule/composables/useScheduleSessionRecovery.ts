@@ -14,6 +14,7 @@ export function useScheduleSessionRecovery({
   refresh
 }: ScheduleSessionRecoveryOptions) {
   let wasOfflineWhenDeactivated: boolean | null = null
+  let pendingForceWhenDeactivated = false
   let pending: { force: boolean; wasOffline: boolean } | null = null
 
   const flushPendingRecovery = () => {
@@ -28,13 +29,15 @@ export function useScheduleSessionRecovery({
 
   const activate = () => {
     if (wasOfflineWhenDeactivated === null) return
-    pending = { force: false, wasOffline: wasOfflineWhenDeactivated }
+    pending = { force: pendingForceWhenDeactivated, wasOffline: wasOfflineWhenDeactivated }
     wasOfflineWhenDeactivated = null
+    pendingForceWhenDeactivated = false
     flushPendingRecovery()
   }
 
   const deactivate = () => {
     wasOfflineWhenDeactivated = pending?.wasOffline === true || !isOnline()
+    pendingForceWhenDeactivated = pending?.force === true
     pending = null
   }
 

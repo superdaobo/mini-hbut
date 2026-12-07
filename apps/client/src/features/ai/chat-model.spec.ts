@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeMessage, makeSession } from './chat-model.js'
 
 describe('AI chat IDs', () => {
+  afterEach(() => vi.unstubAllGlobals())
   it('generates distinct IDs with 128-bit random suffixes for new messages and sessions', () => {
     const messages = [makeMessage('user', 'first message'), makeMessage('user', 'second message')]
     const sessions = [makeSession(), makeSession()]
@@ -23,5 +24,17 @@ describe('AI chat IDs', () => {
     expect(session.id).toBe('local_1796540000000_fedcba')
     expect(session.remoteSessionId).toBe('existing-session')
     expect(session.messages[0]).toMatchObject(message)
+  })
+
+  it('falls back safely without throwing when Web Crypto getRandomValues is unavailable', () => {
+    vi.stubGlobal('crypto', {})
+    const first = makeMessage('user', 'fallback 1')
+    const second = makeMessage('user', 'fallback 2')
+    const session = makeSession()
+
+    expect(first.id).toMatch(/^msg_\d+_[0-9a-f]+$/)
+    expect(second.id).toMatch(/^msg_\d+_[0-9a-f]+$/)
+    expect(session.id).toMatch(/^local_\d+_[0-9a-f]+$/)
+    expect(first.id).not.toBe(second.id)
   })
 })

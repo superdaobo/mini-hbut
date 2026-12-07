@@ -10,11 +10,11 @@ html[data-theme='graphite_night'] body .campus-code-view {
   color: var(--ui-text);
 }
 
-html[data-theme='graphite_night'] .campus-code-view .code-header,
-html[data-theme='graphite_night'] .campus-code-view .mode-panel,
-html[data-theme='graphite_night'] .campus-code-view .status-panel,
-html[data-theme='graphite_night'] .campus-code-view .qr-panel,
-html[data-theme='graphite_night'] .campus-code-view .order-panel {
+html[data-theme='graphite_night'] body .campus-code-view .code-header,
+html[data-theme='graphite_night'] body .campus-code-view .mode-panel,
+html[data-theme='graphite_night'] body .campus-code-view .status-panel,
+html[data-theme='graphite_night'] body .campus-code-view .qr-panel,
+html[data-theme='graphite_night'] body .campus-code-view .order-panel {
   background: linear-gradient(160deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.84));
   border-color: color-mix(in oklab, var(--ui-primary) 28%, rgba(148, 163, 184, 0.28));
   box-shadow:
@@ -22,21 +22,21 @@ html[data-theme='graphite_night'] .campus-code-view .order-panel {
     inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
-html[data-theme='graphite_night'] .campus-code-view .title-text,
-html[data-theme='graphite_night'] .campus-code-view .line .value,
-html[data-theme='graphite_night'] .campus-code-view .order-panel h3,
-html[data-theme='graphite_night'] .campus-code-view .meta-item strong {
+html[data-theme='graphite_night'] body .campus-code-view .title-text,
+html[data-theme='graphite_night'] body .campus-code-view .line .value,
+html[data-theme='graphite_night'] body .campus-code-view .order-panel h3,
+html[data-theme='graphite_night'] body .campus-code-view .meta-item strong {
   color: #f8fbff;
 }
 
-html[data-theme='graphite_night'] .campus-code-view .header-btn,
-html[data-theme='graphite_night'] .campus-code-view .mode-chip {
+html[data-theme='graphite_night'] body .campus-code-view .header-btn,
+html[data-theme='graphite_night'] body .campus-code-view .mode-chip {
   background: linear-gradient(160deg, rgba(15, 23, 42, 0.76), rgba(30, 41, 59, 0.72)) !important;
   color: #dbe6f7 !important;
   border: 1px solid color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.24)) !important;
 }
 
-html[data-theme='graphite_night'] .campus-code-view .mode-chip.active {
+html[data-theme='graphite_night'] body .campus-code-view .mode-chip.active {
   color: #ffffff !important;
   background: linear-gradient(
     135deg,
@@ -45,38 +45,38 @@ html[data-theme='graphite_night'] .campus-code-view .mode-chip.active {
   ) !important;
 }
 
-html[data-theme='graphite_night'] .campus-code-view .line .label,
-html[data-theme='graphite_night'] .campus-code-view .loading-block,
-html[data-theme='graphite_night'] .campus-code-view .qr-empty,
-html[data-theme='graphite_night'] .campus-code-view .order-panel p,
-html[data-theme='graphite_night'] .campus-code-view .meta-item span {
+html[data-theme='graphite_night'] body .campus-code-view .line .label,
+html[data-theme='graphite_night'] body .campus-code-view .loading-block,
+html[data-theme='graphite_night'] body .campus-code-view .qr-empty,
+html[data-theme='graphite_night'] body .campus-code-view .order-panel p,
+html[data-theme='graphite_night'] body .campus-code-view .meta-item span {
   color: #9fb0cb;
 }
 
-html[data-theme='graphite_night'] .campus-code-view .meta-item {
+html[data-theme='graphite_night'] body .campus-code-view .meta-item {
   background: linear-gradient(160deg, rgba(8, 15, 28, 0.6), rgba(15, 23, 42, 0.52));
   border-color: color-mix(in oklab, var(--ui-primary) 18%, rgba(148, 163, 184, 0.18));
 }
 
-html[data-theme='graphite_night'] .campus-code-view .banner.idle {
+html[data-theme='graphite_night'] body .campus-code-view .banner.idle {
   color: #dbe6f7;
   border-color: rgba(148, 163, 184, 0.32);
   background: rgba(15, 23, 42, 0.82);
 }
 
-html[data-theme='graphite_night'] .campus-code-view .banner.warn {
+html[data-theme='graphite_night'] body .campus-code-view .banner.warn {
   color: #fde68a;
   border-color: rgba(251, 191, 36, 0.34);
   background: rgba(120, 53, 15, 0.3);
 }
 
-html[data-theme='graphite_night'] .campus-code-view .banner.error {
+html[data-theme='graphite_night'] body .campus-code-view .banner.error {
   color: #fecaca;
   border-color: rgba(248, 113, 113, 0.34);
   background: rgba(127, 29, 29, 0.34);
 }
 
-html[data-theme='graphite_night'] .campus-code-view .banner.success {
+html[data-theme='graphite_night'] body .campus-code-view .banner.success {
   color: #bbf7d0;
   border-color: rgba(74, 222, 128, 0.34);
   background: rgba(20, 83, 45, 0.34);
@@ -97,90 +97,90 @@ html[data-theme='graphite_night'] body .ai-view {
   color: var(--ui-text);
 }
 
-html[data-theme='graphite_night'] .ai-view .ai-header,
-html[data-theme='graphite_night'] .ai-view .stream-debug,
-html[data-theme='graphite_night'] .ai-view .attachment-bar,
-html[data-theme='graphite_night'] .ai-view .input-area,
-html[data-theme='graphite_night'] .ai-view .history-panel,
-html[data-theme='graphite_night'] .ai-view .confirm-dialog,
-html[data-theme='graphite_night'] .ai-view .thinking-window {
+html[data-theme='graphite_night'] body .ai-view .ai-header,
+html[data-theme='graphite_night'] body .ai-view .stream-debug,
+html[data-theme='graphite_night'] body .ai-view .attachment-bar,
+html[data-theme='graphite_night'] body .ai-view .input-area,
+html[data-theme='graphite_night'] body .ai-view .history-panel,
+html[data-theme='graphite_night'] body .ai-view .confirm-dialog,
+html[data-theme='graphite_night'] body .ai-view .thinking-window {
   background: linear-gradient(160deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.84)) !important;
   border-color: color-mix(in oklab, var(--ui-primary) 28%, rgba(148, 163, 184, 0.28)) !important;
   color: #dbe6f7 !important;
 }
 
-html[data-theme='graphite_night'] .ai-view .back-btn,
-html[data-theme='graphite_night'] .ai-view .history-btn,
-html[data-theme='graphite_night'] .ai-view .new-chat-btn,
-html[data-theme='graphite_night'] .ai-view .history-close,
-html[data-theme='graphite_night'] .ai-view .retry-btn,
-html[data-theme='graphite_night'] .ai-view .confirm-cancel {
+html[data-theme='graphite_night'] body .ai-view .back-btn,
+html[data-theme='graphite_night'] body .ai-view .history-btn,
+html[data-theme='graphite_night'] body .ai-view .new-chat-btn,
+html[data-theme='graphite_night'] body .ai-view .history-close,
+html[data-theme='graphite_night'] body .ai-view .retry-btn,
+html[data-theme='graphite_night'] body .ai-view .confirm-cancel {
   background: linear-gradient(160deg, rgba(15, 23, 42, 0.76), rgba(30, 41, 59, 0.72));
   color: #e7f0ff;
   border-color: color-mix(in oklab, var(--ui-primary) 24%, rgba(148, 163, 184, 0.24));
 }
 
-html[data-theme='graphite_night'] .ai-view .debug-pill {
+html[data-theme='graphite_night'] body .ai-view .debug-pill {
   background: rgba(15, 23, 42, 0.68);
   color: #dbe6f7;
 }
 
-html[data-theme='graphite_night'] .ai-view .debug-pill.active,
-html[data-theme='graphite_night'] .ai-view .thinking-window-state {
+html[data-theme='graphite_night'] body .ai-view .debug-pill.active,
+html[data-theme='graphite_night'] body .ai-view .thinking-window-state {
   background: rgba(37, 99, 235, 0.22) !important;
   color: #bfdbfe !important;
 }
 
-html[data-theme='graphite_night'] .ai-view .message-row.assistant .bubble {
+html[data-theme='graphite_night'] body .ai-view .message-row.assistant .bubble {
   background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88)) !important;
   border: 1px solid color-mix(in oklab, var(--ui-primary) 18%, rgba(148, 163, 184, 0.22));
   color: var(--ui-text) !important;
   box-shadow: 0 10px 22px rgba(2, 6, 23, 0.24);
 }
 
-html[data-theme='graphite_night'] .ai-view .message-row.user .bubble {
+html[data-theme='graphite_night'] body .ai-view .message-row.user .bubble {
   color: #08111f !important;
 }
 
-html[data-theme='graphite_night'] .ai-view .thinking-window-title,
-html[data-theme='graphite_night'] .ai-view .history-title,
-html[data-theme='graphite_night'] .ai-view .confirm-dialog h4 {
+html[data-theme='graphite_night'] body .ai-view .thinking-window-title,
+html[data-theme='graphite_night'] body .ai-view .history-title,
+html[data-theme='graphite_night'] body .ai-view .confirm-dialog h4 {
   color: #f8fbff;
 }
 
-html[data-theme='graphite_night'] .ai-view .thinking-content,
-html[data-theme='graphite_night'] .ai-view .thinking-placeholder,
-html[data-theme='graphite_night'] .ai-view .progress-hint,
-html[data-theme='graphite_night'] .ai-view .stream-loading,
-html[data-theme='graphite_night'] .ai-view .attachment-preview,
-html[data-theme='graphite_night'] .ai-view .history-meta,
-html[data-theme='graphite_night'] .ai-view .history-preview,
-html[data-theme='graphite_night'] .ai-view .confirm-dialog p {
+html[data-theme='graphite_night'] body .ai-view .thinking-content,
+html[data-theme='graphite_night'] body .ai-view .thinking-placeholder,
+html[data-theme='graphite_night'] body .ai-view .progress-hint,
+html[data-theme='graphite_night'] body .ai-view .stream-loading,
+html[data-theme='graphite_night'] body .ai-view .attachment-preview,
+html[data-theme='graphite_night'] body .ai-view .history-meta,
+html[data-theme='graphite_night'] body .ai-view .history-preview,
+html[data-theme='graphite_night'] body .ai-view .confirm-dialog p {
   color: #9fb0cb !important;
 }
 
-html[data-theme='graphite_night'] .ai-view .history-item {
+html[data-theme='graphite_night'] body .ai-view .history-item {
   background: rgba(15, 23, 42, 0.78);
   border-color: transparent;
 }
 
-html[data-theme='graphite_night'] .ai-view .history-item.active {
+html[data-theme='graphite_night'] body .ai-view .history-item.active {
   background: rgba(30, 64, 175, 0.22) !important;
   border-color: rgba(96, 165, 250, 0.36) !important;
 }
 
-html[data-theme='graphite_night'] .ai-view .input-area input[type='text'] {
+html[data-theme='graphite_night'] body .ai-view .input-area input[type='text'] {
   background: rgba(15, 23, 42, 0.74);
   color: var(--ui-text);
   border-color: rgba(148, 163, 184, 0.24);
 }
 
-html[data-theme='graphite_night'] .ai-view .input-area input[type='text']::placeholder {
+html[data-theme='graphite_night'] body .ai-view .input-area input[type='text']::placeholder {
   color: #9fb0cb;
 }
 
-html[data-theme='graphite_night'] .ai-view .rich-text pre,
-html[data-theme='graphite_night'] .ai-view .rich-text code {
+html[data-theme='graphite_night'] body .ai-view .rich-text pre,
+html[data-theme='graphite_night'] body .ai-view .rich-text code {
   background: rgba(8, 15, 28, 0.72) !important;
   color: var(--ui-text) !important;
 }

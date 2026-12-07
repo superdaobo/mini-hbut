@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import axios from 'axios'
 import { TEmptyState } from './templates'
 import { useI18n, tf } from '../utils/app_i18n'
+import { markScheduleInvalidated } from '../utils/schedule_invalidation'
 import {
   API_BASE,
   DEFAULT_FROM,
@@ -1065,6 +1066,7 @@ const submitSelect = async (course, zjxbid = '') => {
     pendingSelectCourse.value = null
     selectedChildClassId.value = ''
     showToast(safeText(data.msg) || t('selection.message.selectSuccess'), 'success')
+    markScheduleInvalidated(props.studentId, 'course-select')
     await fetchList()
     if (selectedCourse.value?.id === course.id) {
       const next = courses.value.find((item) => item.id === course.id)
@@ -1165,6 +1167,7 @@ const submitWithdraw = async (course) => {
     })
     const { data } = unwrapApiResult(res, t('selection.message.withdrawFailed'))
     showToast(safeText(data.msg) || t('selection.message.withdrawSuccess'), 'success')
+    markScheduleInvalidated(props.studentId, 'course-withdraw')
     await fetchList()
     if (selectedCourse.value?.id === course.id) {
       const next = courses.value.find((item) => item.id === course.id)

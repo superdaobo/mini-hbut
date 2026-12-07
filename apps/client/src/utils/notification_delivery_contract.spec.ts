@@ -4,9 +4,9 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { readAppContractSources, readVueContractSource } from './contract_source_test'
+import { readDarkModeCss } from './test_css_bundle'
 
 const repoRoot = process.cwd()
-import { readDarkModeCss } from './test_css_bundle'
 const readText = (relativePath: string) =>
   fs.readFileSync(path.join(repoRoot, relativePath), 'utf8')
 
