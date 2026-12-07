@@ -174,7 +174,7 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
     initialStaleByKey?: Record<string, any>
   }) => {
     const vue = readVueContractSource('src/components/Dashboard.vue')
-    const start = vue.indexOf('const fetchTodayCourses = async () => {')
+    const start = vue.indexOf('const fetchTodayCourses = async ')
     const end = vue.indexOf('// 模块列表（BASE_MODULES', start)
     expect(start).toBeGreaterThan(-1)
     expect(end).toBeGreaterThan(start)
@@ -193,7 +193,9 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
     const props = { isLoggedIn: true, studentId: '20230001' }
 
     const getPreferred = opts?.preferredSemester || (() => '2025-2026-2')
+    let setCachedCount = 0
     const setCachedData = (key: string, data: any) => {
+      setCachedCount += 1
       freshCache.set(key, { data })
       staleCache.set(key, data)
     }
@@ -286,7 +288,14 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
     }
 
     const api = runInNewContext(script, ctx)
-    return { ...api, todayCourses, freshCache, staleCache, backgroundInflight }
+    return {
+      ...api,
+      todayCourses,
+      freshCache,
+      staleCache,
+      backgroundInflight,
+      getSetCachedCount: () => setCachedCount
+    }
   }
 
   it('已过期的挂起请求不会阻塞陈旧缓存去重后的最新课表刷新', async () => {
@@ -320,11 +329,12 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
     // 此时只有已过期的 token=1 仍在挂起，最新 token=3 已结束
     expect(h.getState().activeTokens).toEqual([1])
 
-    // SWR 回源返回最新课表：不能因过期的 Req1 挂起而漏掉刷新
+    // SWR 回源返回最新课表：不能因过期的 Req1 挂起而漏掉刷新，且同一次回源仅写入一次缓存
     swrGate.resolve({ data: freshPayload })
     await flushMicrotasks()
     expect(h.todayCourses.value).toEqual([{ name: '今日最新课' }])
     expect(h.getState().latestStaleScheduleCacheKey).toBe('')
+    expect(h.getSetCachedCount()).toBe(1)
 
     // 最后让已过期的 Req1 返回，不得回退或污染状态
     expiredPersonalGate.resolve([])
@@ -363,11 +373,12 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
     await flushMicrotasks()
     expect(h.getState().todayRequestToken).toBe(tokenBeforeSwr)
 
-    // Req2 继续完成并消费暂存的新鲜载荷
+    // Req2 继续完成并消费暂存的新鲜载荷，且同一次回源仅写入一次缓存
     req2CustomGate.resolve([])
     await req2
     expect(h.todayCourses.value).toEqual([{ name: '最新课' }])
     expect(h.getState().pendingSize).toBe(0)
+    expect(h.getSetCachedCount()).toBe(1)
   })
 
   it('无缓存并发时，旧响应先返回不会覆盖或打断仍在途的较新前台请求', async () => {

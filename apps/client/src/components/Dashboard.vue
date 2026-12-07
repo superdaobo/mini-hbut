@@ -579,7 +579,7 @@ const buildTodayCourses = (courses, currentWeek) => {
   return merged
 }
 
-const fetchTodayCourses = async () => {
+const fetchTodayCourses = async (fetchOptions = {}) => {
   if (isDashboardUnmounted) return
   const token = ++todayRequestToken
   activeTodayRequestTokens.add(token)
@@ -610,9 +610,16 @@ const fetchTodayCourses = async () => {
     const preferredInfo = getPreferredScheduleSemester()
     const preferredSemester = String(preferredInfo?.semester || '').trim()
     const cacheKey = buildScheduleCacheKey(props.studentId, preferredSemester)
-    // 优先用缓存数据立即渲染，避免空白/loading 闪烁
-    const cached = getCachedData(cacheKey)
-    if (cached?.data?.success && !cached.data.offline) {
+    const prefetchedSchedule = fetchOptions?.prefetchedSchedule
+    const hasMatchingPrefetch = Boolean(
+      prefetchedSchedule &&
+      prefetchedSchedule.cacheKey === cacheKey &&
+      prefetchedSchedule.payload?.success &&
+      !prefetchedSchedule.payload?.offline
+    )
+    // 优先用缓存或刚回源的新鲜数据立即渲染，避免空白/loading 闪烁
+    const cached = hasMatchingPrefetch ? null : getCachedData(cacheKey)
+    if (hasMatchingPrefetch || (cached?.data?.success && !cached.data.offline)) {
       todayLoading.value = false
     } else {
       todayLoading.value = true
@@ -654,8 +661,8 @@ const fetchTodayCourses = async () => {
     }
     todayError.value = ''
     let customCourses = []
-    let payload = cached?.data
-    let payloadIsFresh = Boolean(cached?.data?.success && !cached.data.offline)
+    let payload = hasMatchingPrefetch ? prefetchedSchedule.payload : cached?.data
+    let payloadIsFresh = hasMatchingPrefetch || Boolean(cached?.data?.success && !cached.data.offline)
     let swrUsedStaleCache = false
     let stalePaintCompleted = false
     let freshPayloadFromSwr = null
@@ -673,14 +680,12 @@ const fetchTodayCourses = async () => {
               const latestToken = todayRequestToken
               if (activeTodayRequestTokens.has(latestToken)) {
                 // 仅当「最新前台请求」本身仍在途时才暂存，不受已过期请求挂起状态干扰；
-                // 同步写回缓存并把新鲜载荷绑定给最新 token，绝不递增 token 打断它。
-                setCachedData(cacheKey, rsp.data)
+                // 缓存写入交由 fetchWithCache/refreshCacheInBackground 统一完成，避免同一次回源重复写缓存。
                 pendingSwrFreshByToken.set(latestToken, { cacheKey, payload: rsp.data })
               } else if (latestStaleScheduleCacheKey === cacheKey) {
                 // 最新前台请求已结束，且当前界面正停留在同一 cacheKey 的陈旧缓存（因 backgroundRefreshInflight 去重所致）：
-                // 写回新鲜缓存并触发一次最新刷新。
-                setCachedData(cacheKey, rsp.data)
-                void fetchTodayCourses()
+                // 直接透传刚回源的新鲜载荷触发刷新，缓存仍由 fetchWithCache 统一写入一次。
+                void fetchTodayCourses({ prefetchedSchedule: { cacheKey, payload: rsp.data } })
               }
             }
           }
