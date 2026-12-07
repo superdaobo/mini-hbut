@@ -120,7 +120,7 @@ const {
     >
     <DemoModeBanner v-if="isLoggedIn && isTestAccountSession()" />
     <ViewErrorBoundary
-      :view-key="`${currentView}:${viewRenderNonce}`"
+      :view-key="`${currentView}:${studentId || 'guest'}:${isLoggedIn ? 1 : 0}:${viewRenderNonce}`"
       :view-name="currentView"
       @retry="viewRenderNonce += 1"
       @back-home="handleBackToDashboard"

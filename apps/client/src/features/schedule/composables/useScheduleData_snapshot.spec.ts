@@ -346,4 +346,49 @@ describe('课表周次快照', () => {
     expect(secondRun.migrated).toBe(false)
     expect(read()?.selected_week).toBe(6)
   })
+
+  it('并发切学期时慢的旧学期响应迟到不得覆盖新学期课表，且卸载作废后迟到响应不污染状态 (#1450)', async () => {
+    const oldSem = '2029-2030-1'
+    const newSem = '2029-2030-2'
+    let resolveOld!: (v: any) => void
+    const oldPromise = new Promise((r) => { resolveOld = r })
+    const postSpy = vi.spyOn(axios, 'post').mockImplementation((url, body: any) => {
+      if (String(url).includes('/v2/schedule/custom/list')) {
+        return Promise.resolve({ data: { success: true, data: [] } } as any)
+      }
+      if (body?.semester === oldSem) return oldPromise as any
+      return Promise.resolve({
+        data: {
+          success: true,
+          data: payload(2, newSem, '新学期课程').remote_schedule_data.slice(0, 1),
+          meta: { semester: newSem, total_weeks: 20, current_week: 2 }
+        }
+      } as any)
+    })
+    onTestFinished(() => postSpy.mockRestore())
+
+    const schedule = openSchedule()
+    const slowOld = schedule.data.fetchSchedule(oldSem)
+    const fastNew = schedule.data.fetchSchedule(newSem)
+    await fastNew
+    expect(schedule.semester.value).toBe(newSem)
+    expect(schedule.data.remoteScheduleData.value[0]?.name).toBe('新学期课程')
+
+    // 旧学期慢响应迟到返回：必须被令牌丢弃，不得回退覆盖新学期
+    resolveOld({
+      data: {
+        success: true,
+        data: payload(1, oldSem, '旧学期课程').remote_schedule_data.slice(0, 1),
+        meta: { semester: oldSem, total_weeks: 20, current_week: 1 }
+      }
+    })
+    expect(await slowOld).toBe(false)
+    expect(schedule.semester.value).toBe(newSem)
+    expect(schedule.data.remoteScheduleData.value[0]?.name).toBe('新学期课程')
+    expect(schedule.data.loading.value).toBe(false)
+
+    // 卸载作废在途请求后，后续调用立即拒绝落盘
+    schedule.data.invalidateInFlightRequests()
+    expect(await schedule.data.fetchSchedule(oldSem)).toBe(false)
+  })
 })

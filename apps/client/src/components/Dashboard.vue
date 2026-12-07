@@ -1007,6 +1007,19 @@ const attachDashboardGlobalListeners = () => {
   document.addEventListener('visibilitychange', handleVisibilityRefresh)
 }
 
+let hasDashboardDeactivated = false
+
+const closeDashboardOverlays = () => {
+  showWeatherDetail.value = false
+  releaseWeatherScrollLock()
+  closeHomeNoticePanel()
+  closeHomeSearch()
+  closeRecommendedAppDetail()
+  showAllModules.value = false
+  showQuickEntryEditor.value = false
+  sessionDetailOpen.value = false
+}
+
 onMounted(() => {
   refreshLoginMethod()
   loadQuickEntries()
@@ -1018,20 +1031,25 @@ onMounted(() => {
 })
 
 onActivated(() => {
-  // #1445：KeepAlive 切回首页时恢复时钟与全局监听，并轻量同步时间、快捷入口与今日课表
+  // #1445：KeepAlive 切回首页时恢复时钟与全局监听，并轻量同步时间、天气（遵循 5 分钟 TTL）、快捷入口与今日课表
   attachDashboardGlobalListeners()
-  syncNowTick()
-  loadQuickEntries()
-  fetchTodayCourses()
   if (!clockTimer) {
     clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
   }
+  if (!hasDashboardDeactivated) return
+  hasDashboardDeactivated = false
+  syncNowTick()
+  loadQuickEntries()
+  void fetchWeather()
+  void fetchTodayCourses()
 })
 
 onDeactivated(() => {
-  // #1445：切离首页时关闭天气弹窗并同步释放 .app-shell 共享滚动锁，暂停后台定时器、全局监听与拖拽态
+  hasDashboardDeactivated = true
+  // #1445：切离首页时关闭天气弹窗并同步释放 .app-shell 共享滚动锁，统一关闭全部弹层，暂停后台定时器、全局监听与拖拽态
   showWeatherDetail.value = false
   releaseWeatherScrollLock()
+  closeDashboardOverlays()
   detachDashboardGlobalListeners()
   clearHomeLayoutLongPress()
   stopHomeLayoutDrag()
@@ -1040,8 +1058,7 @@ onDeactivated(() => {
 })
 
 onBeforeUnmount(() => {
-  showWeatherDetail.value = false
-  releaseWeatherScrollLock()
+  closeDashboardOverlays()
   detachCardSpotlight()
   clearHomeLayoutLongPress()
   stopHomeLayoutDrag()

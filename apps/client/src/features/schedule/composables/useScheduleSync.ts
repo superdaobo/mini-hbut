@@ -99,11 +99,15 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     }
   }
 
-  /** 云下载完成后刷新课表视图与个人日程（两者解耦，互不阻断） */
-  const refreshScheduleAfterCloudDownload = async (syncResult: any = {}) => {
+  /** 云下载完成后刷新课表视图与个人日程（两者解耦，互不阻断，并独立回报各自成功水线） */
+  const refreshScheduleAfterCloudDownload = async (
+    syncResult: any = {},
+    onProgress?: (progress: { scheduleRefreshed: boolean; personalEventsRefreshed: boolean }) => void
+  ) => {
     const sem = String(semester.semester.value || semester.semesterDraft.value || '').trim()
     const shouldRefreshPersonalEvents = syncResult?.personalEventsApplied?.applied === true
     let scheduleError: unknown = null
+    let personalError: unknown = null
     let scheduleRefreshed = false
 
     if (sem) {
@@ -113,11 +117,12 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
           : []
         const shouldRefreshSchedule = downloadedSemesters.length === 0 || downloadedSemesters.includes(sem)
         const hasCached = shouldRefreshSchedule ? data.applyCachedScheduleImmediately(sem) : false
-        await data.loadCustomCourses(sem)
-        if (!hasCached && shouldRefreshSchedule) {
-          await data.fetchSchedule(sem)
+        const customOk = await data.loadCustomCourses(sem)
+        const scheduleOk =
+          !hasCached && shouldRefreshSchedule ? await data.fetchSchedule(sem) : true
+        if ((customOk as unknown) !== false && (scheduleOk as unknown) !== false) {
+          scheduleRefreshed = true
         }
-        scheduleRefreshed = true
       } catch (err) {
         scheduleError = err
       }
@@ -125,12 +130,17 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
 
     let personalEventsRefreshed = !shouldRefreshPersonalEvents
     if (shouldRefreshPersonalEvents) {
-      await onPersonalEventsChanged?.()
-      personalEventsRefreshed = true
+      try {
+        await onPersonalEventsChanged?.()
+        personalEventsRefreshed = true
+      } catch (err) {
+        personalError = err
+      }
     }
 
-    if (scheduleError) {
-      throw scheduleError
+    onProgress?.({ scheduleRefreshed, personalEventsRefreshed })
+    if (scheduleError || personalError) {
+      throw scheduleError || personalError
     }
     return { scheduleRefreshed, personalEventsRefreshed }
   }
@@ -141,20 +151,18 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     const targetSid = String(detail?.studentId || '').trim()
     if (!sid || !targetSid || sid !== targetSid) return
     refreshCloudSyncCooldown()
-    if (detail?.action !== 'download' || !detail?.success) return
-    if (syncDownloading.value) return
+    if (detail?.action !== 'download' || !detail?.success || detail?.empty) return
+    if (syncDownloading.value || pendingReactivationSync) return
     const snapshot = getLatestCloudSyncDownload(sid)
     const appliedPersonal = detail?.personalEventsApplied?.applied === true
-    void refreshScheduleAfterCloudDownload(detail)
-      .then((res) => {
-        markCloudDownloadApplied(snapshot, {
-          scheduleApplied: res.scheduleRefreshed,
-          personalEventsApplied: appliedPersonal && res.personalEventsRefreshed
-        })
+    void refreshScheduleAfterCloudDownload(detail, (res) => {
+      markCloudDownloadApplied(snapshot, {
+        scheduleApplied: res.scheduleRefreshed,
+        personalEventsApplied: appliedPersonal && res.personalEventsRefreshed
       })
-      .catch((error) => {
-        console.warn('[Schedule] cloud sync auto refresh failed:', error)
-      })
+    }).catch((error) => {
+      console.warn('[Schedule] cloud sync auto refresh failed:', error)
+    })
   }
 
   /** #1445：课表停用期间移除了全局云同步监听；重新激活时按单调摘要版本号补读课表与个人日程，仅在刷新成功后推进水线 */
@@ -177,13 +185,13 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
         : undefined,
       personalEventsApplied: { applied: hasPendingPersonalEvents }
     }
-    pendingReactivationSync = refreshScheduleAfterCloudDownload(syntheticResult)
-      .then((res) => {
-        markCloudDownloadApplied(latest, {
-          scheduleApplied: hasPendingSchedule && res.scheduleRefreshed,
-          personalEventsApplied: hasPendingPersonalEvents && res.personalEventsRefreshed
-        })
+    pendingReactivationSync = refreshScheduleAfterCloudDownload(syntheticResult, (res) => {
+      markCloudDownloadApplied(latest, {
+        scheduleApplied: hasPendingSchedule && res.scheduleRefreshed,
+        personalEventsApplied: hasPendingPersonalEvents && res.personalEventsRefreshed
       })
+    })
+      .then(() => undefined)
       .catch((error) => {
         console.warn('[Schedule] cloud sync reactivation refresh failed:', error)
       })

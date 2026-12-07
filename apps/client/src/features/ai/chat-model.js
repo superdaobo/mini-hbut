@@ -107,10 +107,22 @@ export const detectRenderMode = (role, content = '') => {
   return 'markdown'
 }
 
+let localChatIdFallbackSeq = 0
+
 const makeLocalChatId = (prefix) => {
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
-  const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return `${prefix}_${Date.now()}_${suffix}`
+  const cryptoObj = globalThis?.crypto
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = cryptoObj.getRandomValues(new Uint8Array(16))
+    const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+    return `${prefix}_${Date.now()}_${suffix}`
+  }
+  // 极端受限运行时降级：无 Web Crypto 时使用单调序列与高精度时钟拼装唯一 ID，避免抛错白屏
+  localChatIdFallbackSeq += 1
+  const hiRes =
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? Math.floor(performance.now() * 1000).toString(16)
+      : '0'
+  return `${prefix}_${Date.now()}_${localChatIdFallbackSeq.toString(16).padStart(4, '0')}${hiRes}`
 }
 
 export const normalizeMessage = (msg = {}) => {

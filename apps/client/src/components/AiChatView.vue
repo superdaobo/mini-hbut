@@ -706,6 +706,7 @@ const {
 const {
   streamStats,
   resetStreamStats,
+  abortActiveStream,
   streamChatResponse,
   fallbackChatRequest,
   appendTextWithTyping
@@ -967,6 +968,7 @@ watch(() => !!attachment.value, () => {
 })
 
 watch(historyKey, () => {
+  abortActiveStream()
   loadLocalHistory()
   initAiSession().then(() => syncRemoteHistory()).catch(() => {})
 })
@@ -991,6 +993,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  abortActiveStream()
   disposeViewportHooks()
 })
 </script>

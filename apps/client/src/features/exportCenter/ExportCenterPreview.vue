@@ -548,9 +548,14 @@ const normalizeCampusMaps = (cachePayload: any) => {
 </template>
 
 <style scoped>
+/* 导出预览纸张区域始终保持白底深字，防止在暗色模式下继承浅色前景色导致预览/截图发白 */
+.export-preview-inner {
+  color: #0f172a;
+}
+
 .hint-line {
   font-size: 13px;
-  color: var(--ui-muted);
+  color: #64748b;
 }
 
 .warn-text {

@@ -69,4 +69,20 @@ describe('课表会话恢复', () => {
     await nextTick()
     expect(state.refresh).toHaveBeenCalledOnce()
   })
+
+  it('激活态收到 notifyOnline 排队后离开并切回，仍保留强制补刷语义 (#1450)', async () => {
+    const state = setupRecovery()
+    state.online.value = true
+    state.expired.value = false
+    state.loading.value = true
+    state.recovery.notifyOnline()
+    state.recovery.deactivate()
+
+    state.loading.value = false
+    await nextTick()
+    expect(state.refresh).not.toHaveBeenCalled()
+
+    state.recovery.activate()
+    expect(state.refresh).toHaveBeenCalledOnce()
+  })
 })

@@ -205,6 +205,11 @@ describe('dark mode round 2 · stage 1 (#1305)', () => {
       },
       {
         base: 'html.dark .settings-view .debug-level',
+        variant: 'html.dark .settings-view .debug-log-item.lvl-info .debug-level',
+        props: ['background', 'color']
+      },
+      {
+        base: 'html.dark .settings-view .debug-level',
         variant: 'html.dark .settings-view .debug-log-item.lvl-error .debug-level',
         props: ['background', 'color']
       },
@@ -244,5 +249,18 @@ describe('dark mode round 2 · stage 1 (#1305)', () => {
         }
       }
     }
+  })
+
+  it('UpdateDialog Beta 通道、通知页状态胶囊与绩点排名顶部图标回归契约', () => {
+    expect(dark).toContain('html.dark .update-dialog .channel-row')
+    expect(dark).toContain('html.dark .update-dialog .channel-pill')
+    expect(dark).toContain("html.dark .update-dialog .channel-pill[data-channel='dev']")
+    const updateVue = readSource('src/components/UpdateDialog.vue')
+    expect(updateVue).toContain('color: var(--ui-text, #0f172a)')
+    const notifyCss = readSource('src/styles/views/NotificationView.scoped.css')
+    expect(notifyCss).not.toContain('48%, #fff 52%')
+    const rankingVue = readSource('src/components/RankingView.vue')
+    expect(rankingVue).toContain('icon="leaderboard"')
+    expect(rankingVue).not.toContain('icon="emoji_events"')
   })
 })

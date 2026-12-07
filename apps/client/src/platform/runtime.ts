@@ -154,7 +154,9 @@ export const isLowCapabilityWebView = (probe?: DeviceCapabilityProbe): boolean =
   const mobile =
     typeof probe?.mobile === 'boolean'
       ? probe.mobile
-      : /Android|iPad|iPhone|iPod/i.test(ua) || isMobileLike()
+      : typeof probe?.userAgent === 'string'
+        ? /Android|iPad|iPhone|iPod/i.test(ua)
+        : /Android|iPad|iPhone|iPod/i.test(ua) || isMobileLike()
 
   const hardwareConcurrency =
     typeof probe?.hardwareConcurrency === 'number'

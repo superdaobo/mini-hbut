@@ -3,7 +3,7 @@
  * 从 LoginV3.vue 抽离，负责二维码生成、倒计时、轮询、取消/重置与确认提交协调，
  * 具体登录成功后的会话落盘仍由调用方通过回调注入，保持职责边界清晰。
  */
-import { ref, type ComputedRef, type Ref } from 'vue'
+import { onBeforeUnmount, ref, type ComputedRef, type Ref } from 'vue'
 import { invokeNative as invoke, isTauriRuntime } from '../../../platform/native'
 import { friendlyLoginError } from '../../../utils/login_errors.js'
 
@@ -118,6 +118,8 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
   let cxQrTimer: ReturnType<typeof setTimeout> | null = null
   let cxQrPollingBusy = false
   let chaoxingQrInitSeq = 0
+  let disposed = false
+  let paused = false
 
   const clearQrTimer = () => {
     if (qrTimer) {
@@ -208,16 +210,18 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
   }
 
   const confirmPortalQrLogin = async ({ allowPending = false } = {}) => {
-    if (!qrUuid.value || qrSubmitting.value) return false
+    if (disposed || !qrUuid.value || qrSubmitting.value) return false
     qrSubmitting.value = true
     clearQrTimer()
 
     try {
       await onConfirmPortalQr(qrUuid.value)
+      if (disposed) return true
       qrState.value = 'success'
       qrStateMessage.value = t('login.qr.successSyncing')
       return true
     } catch (e) {
+      if (disposed) return false
       if (allowPending && isPortalPendingError(e)) {
         qrState.value = 'scanned'
         qrStateMessage.value = t('login.qr.scannedConfirmOnPhone')
@@ -233,12 +237,17 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
   }
 
   const pollPortalQrStatus = async () => {
-    if (!qrUuid.value || !isPortalMode.value || !portalQrVisible.value) return
+    if (disposed || paused || !qrUuid.value || !isPortalMode.value || !portalQrVisible.value) return
     if (qrSubmitting.value || qrPollingBusy) return
     const seq = portalQrInitSeq
     const uuid = qrUuid.value
     const isCurrent = () =>
-      seq === portalQrInitSeq && uuid === qrUuid.value && isPortalMode.value && portalQrVisible.value
+      !disposed &&
+      !paused &&
+      seq === portalQrInitSeq &&
+      uuid === qrUuid.value &&
+      isPortalMode.value &&
+      portalQrVisible.value
 
     updateQrCountdown()
     if (qrState.value === 'expired') return
@@ -278,6 +287,7 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
       if (seq === portalQrInitSeq) qrPollingBusy = false
     }
 
+    if (!isCurrent()) return
     updateQrCountdown()
     if (qrState.value !== 'expired' && qrState.value !== 'success') {
       scheduleQrPoll()
@@ -285,7 +295,7 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
   }
 
   const initPortalQrLogin = async () => {
-    if (qrSubmitting.value) return
+    if (disposed || qrSubmitting.value || qrState.value === 'loading') return
     if (!agreePolicy.value) {
       statusMsg.value = t('login.error.agreePolicy')
       return
@@ -295,6 +305,7 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
       return
     }
 
+    paused = false
     portalQrVisible.value = true
     statusMsg.value = ''
     qrSubmitting.value = false
@@ -313,7 +324,7 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
         20000,
         t('login.qr.initTimeout')
       )
-      if (currentSeq !== portalQrInitSeq) return
+      if (disposed || paused || currentSeq !== portalQrInitSeq) return
       const payload = normalizeInvokePayload(rawPayload)
       const uuid = pickText(payload, ['uuid', 'qr_uuid'])
       const qrImg = normalizeQrImageSource(
@@ -340,16 +351,22 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
       updateQrCountdown()
       scheduleQrPoll()
     } catch (e) {
-      if (currentSeq !== portalQrInitSeq) return
+      if (disposed || paused || currentSeq !== portalQrInitSeq) return
       qrState.value = 'error'
       qrStateMessage.value = tr('login.qr.generateFailed', { err: friendlyLoginError(e) })
     }
   }
 
   const openPortalQrPanel = async (refresh = false) => {
-    portalQrVisible.value = true
+    if (disposed) return
     if (refresh || !qrImageBase64.value || qrState.value === 'expired') {
       await initPortalQrLogin()
+      return
+    }
+    portalQrVisible.value = true
+    updateQrCountdown()
+    if (!paused && qrState.value !== 'expired' && qrState.value !== 'success') {
+      scheduleQrPoll()
     }
   }
 
@@ -359,15 +376,17 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
   }
 
   const confirmChaoxingQrLogin = async () => {
-    if (!cxQrUuid.value || !cxQrEnc.value || cxQrSubmitting.value) return
+    if (disposed || !cxQrUuid.value || !cxQrEnc.value || cxQrSubmitting.value) return
     cxQrSubmitting.value = true
     clearCxQrTimer()
 
     try {
       await onConfirmChaoxingQr(cxQrUuid.value, cxQrEnc.value)
+      if (disposed) return
       cxQrState.value = 'success'
       cxQrStateMessage.value = t('login.cx.qr.successSyncing')
     } catch (e: any) {
+      if (disposed) return
       cxQrState.value = 'error'
       cxQrStateMessage.value = tr('login.cx.qr.signInFailed', { err: friendlyLoginError(e) })
       pushDebug(`学习通扫码登录失败: ${e?.message || e}`)
@@ -377,8 +396,19 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
   }
 
   const pollChaoxingQrStatus = async () => {
-    if (!cxQrUuid.value || !cxQrEnc.value || !isChaoxingMode.value || !chaoxingQrVisible.value) return
+    if (disposed || paused || !cxQrUuid.value || !cxQrEnc.value || !isChaoxingMode.value || !chaoxingQrVisible.value) return
     if (cxQrSubmitting.value || cxQrPollingBusy) return
+    const seq = chaoxingQrInitSeq
+    const uuid = cxQrUuid.value
+    const enc = cxQrEnc.value
+    const isCurrent = () =>
+      !disposed &&
+      !paused &&
+      seq === chaoxingQrInitSeq &&
+      uuid === cxQrUuid.value &&
+      enc === cxQrEnc.value &&
+      isChaoxingMode.value &&
+      chaoxingQrVisible.value
 
     updateCxQrCountdown()
     if (cxQrState.value === 'expired') return
@@ -386,12 +416,13 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
     cxQrPollingBusy = true
     try {
       const payload = (await invoke('chaoxing_qr_check_status', {
-        uuid: cxQrUuid.value,
-        enc: cxQrEnc.value,
+        uuid,
+        enc,
         forbidotherlogin: String(cxQrContext.value?.forbidotherlogin || '0'),
         doubleFactorLogin: String(cxQrContext.value?.double_factor_login || '0'),
         double_factor_login: String(cxQrContext.value?.double_factor_login || '0')
       })) as any
+      if (!isCurrent()) return
       pushDebugList(payload?.debug)
       const typeCode = String(payload?.type_code || '').trim()
       if (payload?.should_finish_login) {
@@ -417,16 +448,18 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
         return
       } else {
         cxQrState.value = 'waiting'
-        cxQrStateMessage.value = payload?.message || t('login.cx.qr.waiting')
+        cxQrStateMessage.value = payload?.message || t('login.cx.qr.defaultHint')
       }
     } catch (e: any) {
+      if (!isCurrent()) return
       cxQrState.value = 'error'
       cxQrStateMessage.value = tr('login.cx.qr.statusFailed', { err: friendlyLoginError(e) })
       pushDebug(`学习通二维码状态失败: ${e?.message || e}`)
     } finally {
-      cxQrPollingBusy = false
+      if (seq === chaoxingQrInitSeq) cxQrPollingBusy = false
     }
 
+    if (!isCurrent()) return
     updateCxQrCountdown()
     if (cxQrState.value !== 'expired' && cxQrState.value !== 'success') {
       scheduleCxQrPoll()
@@ -434,6 +467,7 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
   }
 
   const initChaoxingQrLogin = async (preferRefresh = false) => {
+    if (disposed || cxQrSubmitting.value || cxQrState.value === 'loading') return
     if (!agreePolicy.value) {
       statusMsg.value = t('login.error.agreePolicy')
       return
@@ -443,6 +477,7 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
       return
     }
 
+    paused = false
     chaoxingQrVisible.value = true
     statusMsg.value = ''
     cxQrSubmitting.value = false
@@ -450,11 +485,12 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
     cxQrStateMessage.value = t('login.cx.qr.generating')
     clearCxQrTimer()
     const currentSeq = ++chaoxingQrInitSeq
+    cxQrPollingBusy = false
 
     try {
       const command = preferRefresh && cxQrUuid.value ? 'chaoxing_qr_refresh_login' : 'chaoxing_qr_init_login'
       const rawPayload = await withTimeout(invoke(command), 20000, t('login.cx.qr.initTimeout'))
-      if (currentSeq !== chaoxingQrInitSeq) return
+      if (disposed || paused || currentSeq !== chaoxingQrInitSeq) return
       const payload = normalizeInvokePayload(rawPayload)
       const uuid = pickText(payload, ['uuid', 'qr_uuid'])
       const enc = pickText(payload, ['enc', 'encrypt'])
@@ -485,6 +521,7 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
       scheduleCxQrPoll()
       pushDebugList(payload?.debug)
     } catch (e: any) {
+      if (disposed || paused || currentSeq !== chaoxingQrInitSeq) return
       cxQrState.value = 'error'
       cxQrStateMessage.value = tr('login.cx.qr.generateFailed', { err: friendlyLoginError(e) })
       pushDebug(`学习通二维码生成失败: ${e?.message || e}`)
@@ -492,9 +529,15 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
   }
 
   const openChaoxingQrPanel = async (refresh = false) => {
-    chaoxingQrVisible.value = true
+    if (disposed) return
     if (refresh || !cxQrImageBase64.value || cxQrState.value === 'expired') {
       await initChaoxingQrLogin(refresh || !!cxQrImageBase64.value)
+      return
+    }
+    chaoxingQrVisible.value = true
+    updateCxQrCountdown()
+    if (!paused && cxQrState.value !== 'expired' && cxQrState.value !== 'success') {
+      scheduleCxQrPoll()
     }
   }
 
@@ -503,10 +546,50 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
     resetCxQrState()
   }
 
-  const cleanupQrTimers = () => {
+  // KeepAlive 停用时暂停轮询并作废在途状态检查，保留未过期的二维码画面以便切回恢复
+  const pauseQrPolling = () => {
+    paused = true
     clearQrTimer()
     clearCxQrTimer()
+    portalQrInitSeq += 1
+    chaoxingQrInitSeq += 1
+    qrPollingBusy = false
+    cxQrPollingBusy = false
+    if (qrState.value === 'loading') {
+      portalQrVisible.value = false
+      qrState.value = 'idle'
+      qrStateMessage.value = ''
+    }
+    if (cxQrState.value === 'loading') {
+      chaoxingQrVisible.value = false
+      cxQrState.value = 'idle'
+      cxQrStateMessage.value = ''
+    }
   }
+
+  const resumeQrPolling = () => {
+    if (disposed) return
+    paused = false
+    if (portalQrVisible.value && isPortalMode.value && qrUuid.value && qrState.value !== 'success') {
+      updateQrCountdown()
+      if (qrState.value !== 'expired') scheduleQrPoll()
+    }
+    if (chaoxingQrVisible.value && isChaoxingMode.value && cxQrUuid.value && cxQrEnc.value && cxQrState.value !== 'success') {
+      updateCxQrCountdown()
+      if (cxQrState.value !== 'expired') scheduleCxQrPoll()
+    }
+  }
+
+  const cleanupQrTimers = () => {
+    disposed = true
+    paused = true
+    portalQrVisible.value = false
+    chaoxingQrVisible.value = false
+    resetQrState()
+    resetCxQrState()
+  }
+
+  onBeforeUnmount(cleanupQrTimers)
 
   return {
     portalQrVisible,
@@ -539,6 +622,8 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
     openChaoxingQrPanel,
     closeChaoxingQrPanel,
     confirmChaoxingQrLogin,
+    pauseQrPolling,
+    resumeQrPolling,
     cleanupQrTimers
   }
 }

@@ -428,7 +428,7 @@
   text-align: center;
   padding: 0.5rem 0 1.5rem;
   font-size: 12px;
-  color: rgba(66, 71, 84, 0.6);
+  color: var(--ui-text-muted, rgba(66, 71, 84, 0.6));
 }
 
 /* Notification Detail Lists */
@@ -733,13 +733,13 @@
   font-size: 12px;
   font-weight: 700;
   color: var(--ui-text);
-  background: color-mix(in oklab, var(--ui-primary-soft) 72%, #fff 28%);
-  border: 1px solid color-mix(in oklab, var(--ui-primary) 22%, transparent);
+  background: color-mix(in oklab, var(--ui-primary-soft) 72%, var(--ui-surface-card, #fff) 28%);
+  border: 1px solid color-mix(in oklab, var(--ui-primary) 26%, var(--ui-border-subtle, transparent));
 }
 
 .status-pill.soft {
-  color: var(--ui-muted);
-  background: color-mix(in oklab, var(--ui-primary-soft) 48%, #fff 52%);
+  color: var(--ui-text-secondary, var(--ui-muted));
+  background: color-mix(in oklab, var(--ui-primary-soft) 45%, var(--ui-surface-card, #fff) 55%);
 }
 
 .switch {
