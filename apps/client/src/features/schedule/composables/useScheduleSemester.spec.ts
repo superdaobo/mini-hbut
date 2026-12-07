@@ -141,4 +141,45 @@ describe('useScheduleSemester #1322 weekOfToday 门控', () => {
     expect(s.currentWeek.value).toBe(3)
     expect(s.selectedWeek.value).toBe(5)
   })
+
+  it('refreshTodayDate：自动换学期期间跨周不得混用旧学期的 start_date 推进周次或污染 hbu_schedule_meta', () => {
+    storageMap.clear()
+    const s = makeSemester()
+    s.applyMeta(
+      {
+        start_date: '2026-09-07',
+        total_weeks: 20,
+        current_week: 1,
+        vacation_notice: '旧学期提示'
+      },
+      '2026-2027-1'
+    )
+    s.refreshTodayDate(new Date(2026, 8, 13))
+    s.currentWeek.value = 1
+    s.selectedWeek.value = 1
+    const metaBeforeSwitch = storageMap.get('hbu_schedule_meta')
+
+    // 模拟自动换学期：semester 已切换到 2026-2027-2，但新学期的 applyMeta 尚未到达
+    s.semester.value = '2026-2027-2'
+    expect(s.weekOfToday.value).toBe(0)
+
+    // 换学期途中跨周进入 2026-09-14：不得用旧学期 start_date 推进 currentWeek 或把旧 start_date 写给新学期
+    expect(s.refreshTodayDate(new Date(2026, 8, 14))).toBe(true)
+    expect(s.currentWeek.value).toBe(1)
+    expect(s.selectedWeek.value).toBe(1)
+    expect(storageMap.get('hbu_schedule_meta')).toBe(metaBeforeSwitch)
+
+    // 新学期 applyMeta 到达后恢复正常追踪
+    s.applyMeta(
+      { start_date: '2026-09-14', total_weeks: 18, current_week: 1, vacation_notice: '' },
+      '2026-2027-2'
+    )
+    expect(s.refreshTodayDate(new Date(2026, 8, 21))).toBe(true)
+    expect(s.weekOfToday.value).toBe(2)
+    expect(s.currentWeek.value).toBe(2)
+    const persisted = JSON.parse(storageMap.get('hbu_schedule_meta') || '{}')
+    expect(persisted.semester).toBe('2026-2027-2')
+    expect(persisted.start_date).toBe('2026-09-14')
+    expect(persisted.current_week).toBe(2)
+  })
 })

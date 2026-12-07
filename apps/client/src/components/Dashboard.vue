@@ -222,8 +222,10 @@ const todayLoading = ref(false)
 const todayError = ref('')
 const nowTick = ref(Date.now())
 let todayRequestToken = 0
+let activeTodayFetchCount = 0
 let lastTodayCoursesDateKey = ''
-let latestSchedulePayloadFresh = false
+let latestStaleScheduleCacheKey = ''
+const pendingSwrFreshByKey = new Map()
 let clockTimer = null
 const CLOCK_TICK_MS = 1000
 
@@ -578,68 +580,76 @@ const buildTodayCourses = (courses, currentWeek) => {
 
 const fetchTodayCourses = async () => {
   const token = ++todayRequestToken
+  activeTodayFetchCount += 1
   nowTick.value = Date.now()
-  if (!props.isLoggedIn || !props.studentId) {
-    lastTodayCoursesDateKey = ''
-    latestSchedulePayloadFresh = false
-    todayCourses.value = []
-    homeSearchCourses.value = []
-    todayError.value = ''
-    return
-  }
-  lastTodayCoursesDateKey = getTodayIsoDate()
-  const sid = String(props.studentId || '').trim()
-  const isSameActiveAccount = () =>
-    props.isLoggedIn &&
-    sid === String(props.studentId || '').trim()
-  const isCurrentRequest = () =>
-    token === todayRequestToken &&
-    isSameActiveAccount()
-  const personalItems = buildTodayPersonalEvents(await fetchPersonalEventsForToday())
-  if (!isCurrentRequest()) return
-  const preferredInfo = getPreferredScheduleSemester()
-  const preferredSemester = String(preferredInfo?.semester || '').trim()
-  const cacheKey = buildScheduleCacheKey(props.studentId, preferredSemester)
-  // 优先用缓存数据立即渲染，避免空白/loading 闪烁
-  const cached = getCachedData(cacheKey)
-  if (cached?.data?.success && !cached.data.offline) {
-    todayLoading.value = false
-  } else {
-    latestSchedulePayloadFresh = false
-    todayLoading.value = true
-  }
-  const applyHomeSchedulePayload = async (nextPayload, fallbackCustomCourses = null, options = {}) => {
-    const isFresh = options?.fresh === true
-    const semesterForCustom = String(nextPayload?.meta?.semester || preferredSemester || '').trim()
-    const customCourses = Array.isArray(fallbackCustomCourses)
-      ? fallbackCustomCourses
-      : await fetchCustomCoursesForToday(semesterForCustom)
-    if (!isCurrentRequest()) return
-    const week = getCurrentWeek(nextPayload?.meta, semesterForCustom)
-    if (nextPayload?.meta && !isTestAccountSession()) {
-      const rawCachedMeta = readCachedScheduleMeta() || {}
-      const sameSemesterCachedMeta = readCachedScheduleMetaForSemester(semesterForCustom) || {}
-      const resolvedTotalWeeks = Number(nextPayload.meta.total_weeks || sameSemesterCachedMeta.total_weeks || 25)
-      localStorage.setItem('hbu_schedule_meta', JSON.stringify({
-        ...(rawCachedMeta.calendar_fix_version ? { calendar_fix_version: rawCachedMeta.calendar_fix_version } : {}),
-        ...sameSemesterCachedMeta,
-        semester: semesterForCustom,
-        start_date: String(nextPayload.meta.start_date || sameSemesterCachedMeta.start_date || '').trim(),
-        current_week: week,
-        total_weeks: Number.isFinite(resolvedTotalWeeks) && resolvedTotalWeeks > 0 ? Math.floor(resolvedTotalWeeks) : 25,
-        vacation_notice: nextPayload.meta.vacation_notice ?? sameSemesterCachedMeta.vacation_notice ?? ''
-      }))
-    }
-    const remoteCourses = Array.isArray(nextPayload?.data) ? nextPayload.data : []
-    // #871：首页与课表页消费同一份有效课表——已移除的教务课程不得出现在今日安排与课程搜索
-    const mergedCourses = buildEffectiveSchedule(props.studentId, semesterForCustom, remoteCourses, customCourses)
-    todayCourses.value = mergeTodayTimelineItems(buildTodayCourses(mergedCourses, week), personalItems)
-    homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses: mergedCourses, currentWeek: week, periodTimeMap })
-    todayError.value = ''
-    latestSchedulePayloadFresh = isFresh
-  }
-  todayError.value = ''
+  let sid = ''
+  let personalItems = []
   try {
+    if (!props.isLoggedIn || !props.studentId) {
+      lastTodayCoursesDateKey = ''
+      latestStaleScheduleCacheKey = ''
+      pendingSwrFreshByKey.clear()
+      todayCourses.value = []
+      homeSearchCourses.value = []
+      todayError.value = ''
+      return
+    }
+    lastTodayCoursesDateKey = getTodayIsoDate()
+    sid = String(props.studentId || '').trim()
+    const isSameActiveAccount = () =>
+      props.isLoggedIn &&
+      sid === String(props.studentId || '').trim()
+    const isCurrentRequest = () =>
+      token === todayRequestToken &&
+      isSameActiveAccount()
+    personalItems = buildTodayPersonalEvents(await fetchPersonalEventsForToday())
+    if (!isCurrentRequest()) return
+    const preferredInfo = getPreferredScheduleSemester()
+    const preferredSemester = String(preferredInfo?.semester || '').trim()
+    const cacheKey = buildScheduleCacheKey(props.studentId, preferredSemester)
+    // 优先用缓存数据立即渲染，避免空白/loading 闪烁
+    const cached = getCachedData(cacheKey)
+    if (cached?.data?.success && !cached.data.offline) {
+      todayLoading.value = false
+    } else {
+      todayLoading.value = true
+    }
+    const applyHomeSchedulePayload = async (nextPayload, fallbackCustomCourses = null, options = {}) => {
+      const isFresh = options?.fresh === true
+      const semesterForCustom = String(nextPayload?.meta?.semester || preferredSemester || '').trim()
+      const customCourses = Array.isArray(fallbackCustomCourses)
+        ? fallbackCustomCourses
+        : await fetchCustomCoursesForToday(semesterForCustom)
+      if (!isCurrentRequest()) return
+      const week = getCurrentWeek(nextPayload?.meta, semesterForCustom)
+      if (nextPayload?.meta && !isTestAccountSession()) {
+        const rawCachedMeta = readCachedScheduleMeta() || {}
+        const sameSemesterCachedMeta = readCachedScheduleMetaForSemester(semesterForCustom) || {}
+        const resolvedTotalWeeks = Number(nextPayload.meta.total_weeks || sameSemesterCachedMeta.total_weeks || 25)
+        localStorage.setItem('hbu_schedule_meta', JSON.stringify({
+          ...(rawCachedMeta.calendar_fix_version ? { calendar_fix_version: rawCachedMeta.calendar_fix_version } : {}),
+          ...sameSemesterCachedMeta,
+          semester: semesterForCustom,
+          start_date: String(nextPayload.meta.start_date || sameSemesterCachedMeta.start_date || '').trim(),
+          current_week: week,
+          total_weeks: Number.isFinite(resolvedTotalWeeks) && resolvedTotalWeeks > 0 ? Math.floor(resolvedTotalWeeks) : 25,
+          vacation_notice: nextPayload.meta.vacation_notice ?? sameSemesterCachedMeta.vacation_notice ?? ''
+        }))
+      }
+      const remoteCourses = Array.isArray(nextPayload?.data) ? nextPayload.data : []
+      // #871：首页与课表页消费同一份有效课表——已移除的教务课程不得出现在今日安排与课程搜索
+      const mergedCourses = buildEffectiveSchedule(props.studentId, semesterForCustom, remoteCourses, customCourses)
+      todayCourses.value = mergeTodayTimelineItems(buildTodayCourses(mergedCourses, week), personalItems)
+      homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses: mergedCourses, currentWeek: week, periodTimeMap })
+      todayError.value = ''
+      if (isFresh) {
+        latestStaleScheduleCacheKey = ''
+        pendingSwrFreshByKey.delete(cacheKey)
+      } else {
+        latestStaleScheduleCacheKey = cacheKey
+      }
+    }
+    todayError.value = ''
     let customCourses = []
     let payload = cached?.data
     let payloadIsFresh = Boolean(cached?.data?.success && !cached.data.offline)
@@ -653,11 +663,20 @@ const fetchTodayCourses = async () => {
           freshPayloadFromSwr = rsp.data
           if (stalePaintCompleted && swrUsedStaleCache && isCurrentRequest()) {
             void applyHomeSchedulePayload(rsp.data, null, { fresh: true })
-          } else if (token !== todayRequestToken && isSameActiveAccount() && !latestSchedulePayloadFresh) {
-            // 若重叠刷新被 fetchWithCache 的 backgroundRefreshInflight 去重，只渲染了旧缓存，
-            // 先写回新鲜缓存再触发一次最新刷新，避免首页停留在旧课表。
-            setCachedData(cacheKey, rsp.data)
-            void fetchTodayCourses()
+          } else if (token !== todayRequestToken && isSameActiveAccount()) {
+            const currentPreferred = String(getPreferredScheduleSemester()?.semester || '').trim()
+            const currentCacheKey = buildScheduleCacheKey(props.studentId, currentPreferred)
+            if (currentCacheKey === cacheKey) {
+              if (activeTodayFetchCount > 0) {
+                // 较新的前台请求仍在途：绝不递增 token 打断它，只暂存同 key 的新鲜载荷供其在陈旧渲染后消费。
+                pendingSwrFreshByKey.set(cacheKey, rsp.data)
+              } else if (latestStaleScheduleCacheKey === cacheKey) {
+                // 无在途前台请求，且当前界面正停留在同一 cacheKey 的陈旧缓存（因 backgroundRefreshInflight 去重所致）：
+                // 写回新鲜缓存并触发一次最新刷新。
+                setCachedData(cacheKey, rsp.data)
+                void fetchTodayCourses()
+              }
+            }
           }
         }
         return rsp.data
@@ -686,7 +705,7 @@ const fetchTodayCourses = async () => {
     customCourses = await fetchCustomCoursesForToday(semesterForCustom)
     if (!isCurrentRequest()) return
     if (!payload?.success) {
-      latestSchedulePayloadFresh = false
+      latestStaleScheduleCacheKey = ''
       const week = getCurrentWeek(null, semesterForCustom)
       const customItems = buildTodayCourses(customCourses, week)
       if (customItems.length > 0 || personalItems.length > 0) {
@@ -702,17 +721,24 @@ const fetchTodayCourses = async () => {
     }
     await applyHomeSchedulePayload(payload, customCourses, { fresh: payloadIsFresh })
     stalePaintCompleted = true
-    if (freshPayloadFromSwr && freshPayloadFromSwr !== payload && isCurrentRequest()) {
-      await applyHomeSchedulePayload(freshPayloadFromSwr, null, { fresh: true })
+    const queuedFresh = !payloadIsFresh ? pendingSwrFreshByKey.get(cacheKey) : null
+    const pendingFresh = freshPayloadFromSwr || queuedFresh
+    if (pendingFresh && pendingFresh !== payload && isCurrentRequest()) {
+      pendingSwrFreshByKey.delete(cacheKey)
+      await applyHomeSchedulePayload(pendingFresh, null, { fresh: true })
     }
   } catch (error) {
-    if (!isCurrentRequest()) return
-    latestSchedulePayloadFresh = false
+    if (token !== todayRequestToken || !props.isLoggedIn || (sid && sid !== String(props.studentId || '').trim())) return
+    latestStaleScheduleCacheKey = ''
     todayCourses.value = personalItems
     homeSearchCourses.value = []
     todayError.value = personalItems.length > 0 ? '' : t(todayI18n.value.loadFailed)
+  } finally {
+    activeTodayFetchCount = Math.max(0, activeTodayFetchCount - 1)
+    if (token === todayRequestToken && props.isLoggedIn && (!sid || sid === String(props.studentId || '').trim())) {
+      todayLoading.value = false
+    }
   }
-  finally { if (isCurrentRequest()) todayLoading.value = false }
 }
 
 // 模块列表（BASE_MODULES：name/desc 仅存 i18n key，渲染时经 moduleLabel/moduleDesc 按当前语言取词）

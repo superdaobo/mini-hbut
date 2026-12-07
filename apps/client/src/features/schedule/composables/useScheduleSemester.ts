@@ -20,6 +20,7 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
 
   const semester = ref('')
   const semesterDraft = ref('')
+  const metaSemester = ref('')
   const currentWeek = ref(0)
   const selectedWeek = ref(0)
   const totalWeeks = ref(25)
@@ -71,8 +72,17 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
     return todayDate.getMonth() + 1
   })
 
+  const hasMatchingMeta = computed(() => {
+    const active = String(semester.value || '').trim()
+    const owner = String(metaSemester.value || '').trim()
+    // 换学期过渡期（semester 已切到新学期，但新学期尚未 applyMeta）不得用旧学期的 startDateStr / totalWeeks 推算周次。
+    if (active && owner && active !== owner) return false
+    return true
+  })
+
   // #1322：今天在当前学期内的教学周次；0 = 今天不在学期区间内（往期/未开学/已结束/无开学日）
   const weekOfToday = computed(() => {
+    if (!hasMatchingMeta.value) return 0
     const todayDate = parseLocalIsoDate(todayDateKey.value) || new Date()
     return resolveWeekOfToday(startDateStr.value, totalWeeks.value, todayDate)
   })
@@ -85,23 +95,30 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
     const wasTrackingCurrentWeek =
       prevCurrentWeek > 0 && Number(selectedWeek.value || 0) === prevCurrentWeek
     todayDateKey.value = nextKey
+    const activeSemester = String(semester.value || '').trim()
+    const ownerSemester = String(metaSemester.value || '').trim()
+    // 换学期期间（semester 已更新为新学期，但 startDateStr/totalWeeks/vacationNotice 仍属于旧学期）
+    // 仅刷新今日日期，不得借旧学期元数据推进周次或覆盖 hbu_schedule_meta。
+    if (!hasMatchingMeta.value || (activeSemester && !ownerSemester)) {
+      return true
+    }
     const nextWeekOfToday = weekOfToday.value
     if (nextWeekOfToday > 0 && nextWeekOfToday !== prevCurrentWeek) {
       currentWeek.value = nextWeekOfToday
       if (wasTrackingCurrentWeek || !Number(selectedWeek.value || 0)) {
         selectedWeek.value = nextWeekOfToday
       }
-      if (!isTestAccountSession()) {
+      if (!isTestAccountSession() && ownerSemester) {
         try {
           const raw = localStorage.getItem(SCHEDULE_META_KEY)
           const parsed = raw ? JSON.parse(raw) : {}
           const base = parsed && typeof parsed === 'object' ? parsed : {}
           const sameSemesterBase =
-            !semester.value || !base.semester || base.semester === semester.value ? base : {}
+            String(base.semester || '').trim() === ownerSemester ? base : {}
           localStorage.setItem(SCHEDULE_META_KEY, JSON.stringify({
             ...(base.calendar_fix_version ? { calendar_fix_version: base.calendar_fix_version } : {}),
             ...sameSemesterBase,
-            semester: semester.value || sameSemesterBase.semester || '',
+            semester: ownerSemester,
             start_date: startDateStr.value || sameSemesterBase.start_date || '',
             current_week: nextWeekOfToday,
             total_weeks: totalWeeks.value || sameSemesterBase.total_weeks || 25,
@@ -136,6 +153,7 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
       semester.value = resolvedSemester
       semesterDraft.value = resolvedSemester
     }
+    metaSemester.value = resolvedSemester
 
     startDateStr.value = String(safeMeta.start_date || '').trim()
     vacationNotice.value = String(safeMeta.vacation_notice || '').trim()
