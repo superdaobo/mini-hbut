@@ -11,6 +11,7 @@ import {
   getModuleCdnBase,
   isLocalModuleBridgePreviewUrl,
   prepareModuleBundle,
+  readCachedManifestSnapshot,
   resolveModuleChannel,
   resolveModuleHostPreviewSource
 } from '../utils/more_modules.js'
@@ -349,17 +350,29 @@ const buildCachedManifestSnapshot = (moduleItem) => {
   const packageUrl = safeText(local?.package_url)
   const entryPath = safeText(local?.requested_entry_path || local?.entry_path || 'index.html')
   if (!version || !packageUrl || !entryPath) return null
+  // 合并本地持久化的完整 manifest 快照（含 Ed25519 signature / release_seq / compat / package_size），
+  // 避免 Release 强验签环境下缓存复用或离线回落时触发 MODULE_SIGNATURE_MISSING。
+  const persisted = readCachedManifestSnapshot(safeText(local?.manifest_url || moduleItem?.manifest_url))
+  const persistedMatches =
+    persisted &&
+    safeText(persisted.version) === version &&
+    (!safeText(local?.package_sha256) ||
+      !safeText(persisted.package_sha256) ||
+      safeText(persisted.package_sha256) === safeText(local?.package_sha256))
   return {
+    ...(persistedMatches ? persisted : {}),
+    schema_version: Number((persistedMatches ? persisted?.schema_version : undefined) || 1),
     module_id: safeText(moduleItem?.id),
     module_name: safeText(local?.module_name || moduleItem?.name || moduleItem?.module_name || moduleItem?.id),
     version,
     package_url: packageUrl,
     package_urls: Array.isArray(local?.package_urls) ? local.package_urls : [],
     package_sha256: safeText(local?.package_sha256),
+    package_size: Number((persistedMatches ? persisted?.package_size : undefined) || 0),
     entry_path: entryPath,
     min_compatible_version: safeText(local?.min_compatible_version || moduleItem?.min_compatible_version),
-    channel: safeText(local?.channel || moduleItem?.channel),
-    open_url: safeText(local?.open_url || ''),
+    channel: safeText((persistedMatches ? persisted?.channel : '') || local?.channel || moduleItem?.channel),
+    open_url: safeText((persistedMatches ? persisted?.open_url : '') || local?.open_url || ''),
     from_cache: true
   }
 }
@@ -656,8 +669,12 @@ const handleOpenRemoteModule = async (moduleItem) => {
 
       if (canUseCache) {
         try {
+          // 缓存命中时以刚拉取的完整 remoteManifest 为基底，保留其 Ed25519 signature /
+          // release_seq / compat / publisher_key_id / permissions / package_size 等全部验签字段，
+          // 消除 Release 构建下缓存复用首次触发 MODULE_SIGNATURE_MISSING 的无效失败。
           const verifiedCache = {
             ...cachedManifest,
+            ...remoteManifest,
             open_url: remoteManifest.open_url || cachedManifest.open_url,
             from_cache: remoteManifest.from_cache === true
           }
