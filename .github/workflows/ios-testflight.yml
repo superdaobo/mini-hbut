@@ -283,6 +283,11 @@ jobs:
           node scripts/patch_ios_location_usage.mjs
           node scripts/patch_ios_location_usage.mjs --check
 
+          # 确定性写入 ATS 本地回环例外（NSAllowsLocalNetworking=true，不开 NSAllowsArbitraryLoads），
+          # 保障 iOS WKWebView 内嵌访问本地 Bridge（4399）与模块内容服务（4398）不被 ATS 拦截。
+          node scripts/patch_ios_local_networking.mjs
+          node scripts/patch_ios_local_networking.mjs --check
+
           npm run build
           node scripts/check_dist_boundary.mjs
           node scripts/report_bundle_sizes.mjs
@@ -377,6 +382,16 @@ jobs:
             exit 1
           fi
           python3 scripts/check_ios_archive_deep_link.py "$PLIST" minihbut
+          python3 - "$PLIST" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as f:
+              data = plistlib.load(f)
+          ats = data.get("NSAppTransportSecurity") or {}
+          if ats.get("NSAllowsLocalNetworking") is not True:
+              print(f"::error::归档 Info.plist 缺失 NSAppTransportSecurity.NSAllowsLocalNetworking=true: {ats}", file=sys.stderr)
+              sys.exit(1)
+          print("[ios-ats] ✓ 归档 Info.plist 已确认 NSAppTransportSecurity.NSAllowsLocalNetworking=true")
+          PY
 
       - name: Export signed IPA
         id: export
