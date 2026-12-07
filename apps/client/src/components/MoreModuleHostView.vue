@@ -1,7 +1,15 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { TEmptyState, TPageHeader } from './templates'
-import { MODULE_REMOTE_OPEN_HOSTS, canUseLocalModuleBridgePreview, isLocalModuleBridgePreviewUrl, isLocalModuleContentOrigin, probeOpenUrl, resolveModuleHostPreviewSource } from '../utils/more_modules.js'
+import {
+  MODULE_REMOTE_OPEN_HOSTS,
+  canUseLocalModuleBridgePreview,
+  isLocalModuleBridgePreviewUrl,
+  isLocalModuleContentOrigin,
+  isTrustedRemoteModuleUrl,
+  probeOpenUrl,
+  resolveModuleHostPreviewSource
+} from '../utils/more_modules.js'
 import { decideFrameSandbox } from '../utils/more_modules/frame_sandbox'
 import {
   computeGrantedCapabilities,
@@ -136,27 +144,52 @@ const previewUrl = computed(() => {
   }
   return raw
 })
+/** 经过白名单校验的官方远端 HTTPS open_url（已由 Ed25519 发布签名锁定） */
+const trustedRemoteOpenUrl = computed(() => {
+  const candidates = [
+    safeText(props.session?.open_url),
+    safeText(resolvedPreviewSource.value?.openUrl),
+    ...(Array.isArray(resolvedPreviewSource.value?.candidateUrls)
+      ? resolvedPreviewSource.value.candidateUrls
+      : [])
+  ]
+  for (const candidate of candidates) {
+    if (!candidate || isLocalModuleBridgePreviewUrl(candidate)) continue
+    if (isTrustedRemoteModuleUrl(candidate)) return candidate
+  }
+  return ''
+})
 /**
  * #905 远程 HTTPS-first：游乐场发起的对局优先远端 HTTPS 站点。
- * 本地桥地址**不删除**，通过「兼容模式打开」按钮继续可用
- * （学校网页代理、模块预览、离线缓存这些非游戏业务路径完全不受影响）。
- * 仅当确实解析出远端 HTTPS 地址且与既有解析结果不同才切换，否则保持既有行为（零回归）。
+ * iOS WKWebView（tauri://localhost）对本机明文 loopback 4398 存在非特殊协议
+ * frame-ancestors / Mixed Content 拦截风险，因此 iOS 端对已验签的 `more_panel`
+ * 总面板同样优先使用受白名单与 Ed25519 签名锁定的官方 HTTPS 入口，本地 4398
+ * 保留为兼容降级路径；桌面端（Windows / macOS）保持本机 4398 优先零变化。
  */
 const remoteFirstUrl = computed(() => {
-  if (!launchedFromGameCenter.value) return ''
-  const remote = resolveGameCenterLaunchUrl({
-    resolvedPreviewUrl: resolvedPreviewSource.value?.resolvedPreviewUrl,
-    preview_url: safeText(props.session?.preview_url),
-    open_url: safeText(props.session?.open_url),
-    candidateUrls: resolvedPreviewSource.value?.candidateUrls
-  })
-  if (!remote || isLocalModuleBridgePreviewUrl(remote)) return ''
-  return remote === previewUrl.value ? '' : remote
+  if (launchedFromGameCenter.value) {
+    const remote = resolveGameCenterLaunchUrl({
+      resolvedPreviewUrl: resolvedPreviewSource.value?.resolvedPreviewUrl,
+      preview_url: safeText(props.session?.preview_url),
+      open_url: safeText(props.session?.open_url),
+      candidateUrls: resolvedPreviewSource.value?.candidateUrls
+    })
+    if (!remote || isLocalModuleBridgePreviewUrl(remote)) return ''
+    return remote === previewUrl.value ? '' : remote
+  }
+  if (isIOSLike() && moduleId.value === 'more_panel') {
+    const remote = trustedRemoteOpenUrl.value
+    if (!remote || remote === previewUrl.value) return ''
+    return remote
+  }
+  return ''
 })
 /** 是否仍以远端 HTTPS 地址为准（失败后可由 tryClassicFallback 关闭） */
 const remoteFirstActive = ref(true)
 /** #1436：主远端源返回 404/不可达时切换到的备用远端镜像地址 */
 const remoteFallbackOverrideUrl = ref('')
+/** 本地 4398 加载失败/超时后自动切往受信任官方 HTTPS 地址的防重入标记 */
+const usedTrustedRemoteFallback = ref(false)
 const activePreviewUrl = computed(() => {
   if (usedCapacitorLocalFallback.value) {
     const localUrl = safeText(resolvedPreviewSource.value?.localPreviewUrl || props.session?.local_preview_url)
@@ -164,6 +197,7 @@ const activePreviewUrl = computed(() => {
   }
   if (remoteFallbackOverrideUrl.value) return remoteFallbackOverrideUrl.value
   if (remoteFirstActive.value && remoteFirstUrl.value) return remoteFirstUrl.value
+  if (usedTrustedRemoteFallback.value && trustedRemoteOpenUrl.value) return trustedRemoteOpenUrl.value
   return previewUrl.value
 })
 const capacitorLocalFallbackUrl = computed(() => {
@@ -437,6 +471,28 @@ const verifyRemoteFirstAvailability = async (targetUrl) => {
   }
 }
 
+/**
+ * 本地 4398 模块内容在 iOS/WebView 中被内核拦截或超时未触发 load 时，
+ * 自动降级至清单中经过白名单校验的官方 HTTPS `open_url`（避免卡死白屏）。
+ * 若当前已处于「从远端降级回本地」分支，则不再切回远端以防乒乓循环。
+ */
+const tryTrustedRemoteFallback = (reason) => {
+  if (usedTrustedRemoteFallback.value) return false
+  if (remoteFirstUrl.value && !remoteFirstActive.value) return false
+  if (!isLocalModuleBridgePreviewUrl(activePreviewUrl.value)) return false
+  const remote = trustedRemoteOpenUrl.value
+  if (!remote || remote === activePreviewUrl.value) return false
+  usedTrustedRemoteFallback.value = true
+  frameKey.value += 1
+  pushDebugLog('ModuleHost', `本地模块内容${reason}，已自动切换至受信任官方 HTTPS 地址`, 'warn', {
+    from: activePreviewUrl.value.slice(0, 120),
+    to: remote.slice(0, 120)
+  })
+  resetFrameState()
+  loadHint.value = '本地加载超时，已自动切换至官方安全线路...'
+  return true
+}
+
 const resetFrameState = () => {
   clearLoadingGuardTimer()
   clearFrameSizeHintTimer()
@@ -459,12 +515,14 @@ const resetFrameState = () => {
   // WebView 某些场景下 iframe load 事件可能延迟，超时后先给出明确状态。
   loadingGuardTimer = window.setTimeout(() => {
     if (!loading.value) return
-    loading.value = false
-    loadHint.value = '模块页面已开始渲染，正在等待模块上报真实高度。'
     pushDebugLog('ModuleHost', `加载超时（4.5s），iframe 未触发 load 事件`, 'warn', {
       src: frameSrc.value?.slice(0, 120),
       previewMode: previewMode.value
     })
+    // 本地 4398 若被 WKWebView 静默拦截未触发 load，自动切往受信任官方 HTTPS 地址
+    if (tryTrustedRemoteFallback('加载超时（4.5s）')) return
+    loading.value = false
+    loadHint.value = '模块页面已开始渲染，正在等待模块上报真实高度。'
     // 同时启动连接拒绝兜底（Android 场景）
     scheduleConnectionRefusedRetry()
   }, 4500)
@@ -913,6 +971,8 @@ const handleError = () => {
   })
   // #905：游乐场 HTTPS-first 失败时，先降级回既有解析地址（兼容模式）
   if (classicFallbackUrl.value && tryClassicFallback()) return
+  // 本地 4398 加载失败时，优先自动切往受信任官方 HTTPS 地址
+  if (tryTrustedRemoteFallback('加载失败')) return
   // 连接拒绝检测：本地桥接失败时尝试降级
   const currentSrc = frameSrc.value
   if (currentSrc && currentSrc.includes('127.0.0.1')) {
@@ -922,11 +982,12 @@ const handleError = () => {
   if (tryCapacitorLocalFallback()) return
   loading.value = false
   frameContentHeight.value = 0
-  // iOS 特殊处理：提供外部浏览器打开选项（平台判断收敛到 runtime.ts）
+  // iOS 特殊处理：提供外部浏览器打开选项（优先给公网受信任 HTTPS 地址而非 127.0.0.1）
   const isIos = isIOSLike()
-  if (isIos && currentSrc && currentSrc.startsWith('http')) {
+  const externalCandidate = trustedRemoteOpenUrl.value || currentSrc
+  if (isIos && externalCandidate && externalCandidate.startsWith('http')) {
     loadError.value = '当前设备不支持嵌入加载，请点击下方按钮在浏览器中打开。'
-    externalOpenUrl.value = currentSrc
+    externalOpenUrl.value = externalCandidate
   } else {
     loadError.value =
       previewMode.value === 'capacitor-local'
@@ -943,6 +1004,7 @@ watch(
     if (previous && next !== previous) unregisterModuleInstance()
     remoteFirstActive.value = true
     remoteFallbackOverrideUrl.value = ''
+    usedTrustedRemoteFallback.value = false
     frameKey.value += 1
     resetFrameState()
   },
@@ -1006,6 +1068,7 @@ const handleAppEmbedResumeEvent = async (event) => {
   loadHint.value = ''
   externalOpenUrl.value = ''
   usedCapacitorLocalFallback.value = false
+  usedTrustedRemoteFallback.value = false
   remoteFirstActive.value = true
 
   if (usesLoopback && !bridgeOk) {

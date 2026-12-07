@@ -163,14 +163,24 @@ async fn module_bundle_content(
 }
 
 // ────────────────────────────────────────────────────────────
-/// 模块内容响应的 CSP（#1166 T05 + Windows/本地模块生产修复）。
+async fn module_content_health() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(CONTENT_TYPE, HeaderValue::from_static("application/json"))],
+        r#"{"ok":true}"#,
+    )
+}
+
+// ────────────────────────────────────────────────────────────
+/// 模块内容响应的 CSP（#1166 T05 + Windows/iOS 本地模块生产修复）。
 ///
 /// - 只允许同源脚本：签名清单证明的是「这个包」，包内若再拼远端脚本就等于绕过验签；
 /// - `frame-ancestors` 必须完整覆盖各端 Tauri/Capacitor 正式宿主 Origin（含 Windows
-///   WebView2 的 `http://tauri.localhost`），否则本地 4398 模块页会被直接拒载；
+///   WebView2 的 `http://tauri.localhost` 以及 iOS/macOS WebKit 非特殊协议匹配所需
+///   的 scheme-source `tauri:` / `capacitor:`），否则本地 4398 模块页会被直接拒载；
 /// - `connect-src` 仅精确放行官方后端主域与唯一兜底域，保障本地模块模式下小游戏排行榜
 ///   与五子棋实时对局可达，同时禁止向任意第三方公网域外泄数据。
-pub(crate) const MODULE_CONTENT_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; media-src 'self' blob: https:; connect-src 'self' https://mini.hbut.site https://mini-hbut-ocr-service.hf.space wss://mini.hbut.site; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' tauri://localhost http://tauri.localhost https://tauri.localhost capacitor://localhost http://localhost:* http://127.0.0.1:*";
+pub(crate) const MODULE_CONTENT_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; media-src 'self' blob: https:; connect-src 'self' https://mini.hbut.site https://mini-hbut-ocr-service.hf.space wss://mini.hbut.site; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' tauri: tauri://localhost http://tauri.localhost https://tauri.localhost capacitor: capacitor://localhost http://localhost:* http://127.0.0.1:*";
 
 async fn serve_module_bundle_file(
     state: HttpState,
@@ -572,6 +582,7 @@ async fn campus_code_order_status(
 /// - 除这两条路由外一律 404（没有默认 fallback，不留旁路）。
 pub(crate) fn module_content_router() -> Router<HttpState> {
     Router::new()
+        .route("/module_bundle/health", get(module_content_health))
         .route(
             "/module_bundle/content/:channel/:module_id/:version",
             get(module_bundle_content_index),
@@ -628,9 +639,11 @@ mod tests {
         let fa = directive("frame-ancestors");
         for origin in [
             "'self'",
+            "tauri:",
             "tauri://localhost",
             "http://tauri.localhost",
             "https://tauri.localhost",
+            "capacitor:",
             "capacitor://localhost",
             "http://localhost:*",
             "http://127.0.0.1:*",
@@ -674,5 +687,12 @@ mod tests {
         assert_eq!(directive("object-src"), "object-src 'none'");
         assert_eq!(directive("base-uri"), "base-uri 'none'");
         assert_eq!(directive("form-action"), "form-action 'none'");
+    }
+
+    #[tokio::test]
+    async fn module_content_health_returns_ok_json() {
+        use axum::response::IntoResponse;
+        let response = super::module_content_health().await.into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
     }
 }

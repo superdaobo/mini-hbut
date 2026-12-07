@@ -142,6 +142,118 @@ fn bridge_lifecycle() -> &'static BridgeLifecycle {
     LIFE.get_or_init(BridgeLifecycle::new)
 }
 
+/// 进程内模块内容服务（4398）生命周期：与 Bridge 同构，支持 iOS 长后台挂起后自动探测与 respawn。
+struct ModuleContentLifecycle {
+    lock: Mutex<()>,
+    shutdown_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    listening: std::sync::atomic::AtomicBool,
+    generation: std::sync::atomic::AtomicU64,
+}
+
+impl ModuleContentLifecycle {
+    fn new() -> Self {
+        Self {
+            lock: Mutex::new(()),
+            shutdown_tx: Mutex::new(None),
+            listening: std::sync::atomic::AtomicBool::new(false),
+            generation: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+}
+
+fn module_content_lifecycle() -> &'static ModuleContentLifecycle {
+    static LIFE: OnceLock<ModuleContentLifecycle> = OnceLock::new();
+    LIFE.get_or_init(ModuleContentLifecycle::new)
+}
+
+/// 探测模块静态内容服务 `/module_bundle/health`（短超时，供 ensure_http_bridge 联动恢复）。
+pub async fn probe_module_content_health() -> bool {
+    let addr = module_content_listen_addr();
+    let url = format!("http://{}/module_bundle/health", addr);
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_millis(600))
+        .no_proxy()
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    match client.get(&url).send().await {
+        Ok(resp) => resp.status().is_success(),
+        Err(_) => false,
+    }
+}
+
+async fn request_module_content_shutdown() {
+    let life = module_content_lifecycle();
+    let tx = {
+        let mut guard = life.shutdown_tx.lock().await;
+        guard.take()
+    };
+    if let Some(tx) = tx {
+        let _ = tx.send(());
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
+    life.listening
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// 确保 4398 模块静态内容服务健康；不可达时优雅关闭旧 listener 并重新 bind。
+async fn ensure_module_content_server(client: Arc<RwLock<HbutClient>>, app: AppHandle) -> bool {
+    if !is_http_bridge_enabled() {
+        return false;
+    }
+    if probe_module_content_health().await {
+        module_content_lifecycle()
+            .listening
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        return true;
+    }
+
+    let life = module_content_lifecycle();
+    let _guard = life.lock.lock().await;
+    if probe_module_content_health().await {
+        life.listening
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        return true;
+    }
+
+    let addr = module_content_listen_addr();
+    crate::runtime_log::log_warn(
+        "ModuleContent",
+        format!(
+            "[T04] 模块内容服务不可达（http://{}），尝试优雅关闭并重启",
+            addr
+        ),
+    );
+    request_module_content_shutdown().await;
+
+    let token = bridge_lifecycle()
+        .session_token
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+        .unwrap_or_else(generate_bridge_session_token);
+    let state = HttpState {
+        client,
+        local_api_key: load_local_api_public_key(),
+        bridge_token: token,
+        local_agent_token: local_token::ensure_local_agent_token(),
+        app,
+    };
+    spawn_module_content_server_force(state);
+
+    for _ in 0..10 {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        if probe_module_content_health().await {
+            life.listening
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            return true;
+        }
+    }
+    false
+}
+
 /// 探测 loopback `/health`（短超时，供 ensure 与单测复用）。
 pub async fn probe_http_bridge_health() -> bool {
     let addr = bridge_listen_addr();
@@ -248,13 +360,18 @@ pub async fn ensure_http_bridge(
         bridge_lifecycle()
             .listening
             .store(true, std::sync::atomic::Ordering::SeqCst);
+        let content_ok = ensure_module_content_server(state.client.clone(), app.clone()).await;
         return Ok(EnsureHttpBridgeResult {
             enabled: true,
             healthy: true,
             respawned: false,
             addr: addr_s,
             status: "healthy".into(),
-            detail: None,
+            detail: if content_ok {
+                None
+            } else {
+                Some("bridge healthy but module content server unreachable".into())
+            },
         });
     }
 
@@ -265,6 +382,7 @@ pub async fn ensure_http_bridge(
     if probe_http_bridge_health().await {
         life.listening
             .store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = ensure_module_content_server(state.client.clone(), app.clone()).await;
         return Ok(EnsureHttpBridgeResult {
             enabled: true,
             healthy: true,
@@ -282,7 +400,7 @@ pub async fn ensure_http_bridge(
     request_bridge_shutdown().await;
 
     let client = state.client.clone();
-    spawn_http_server(client, app);
+    spawn_http_server(client.clone(), app.clone());
 
     // 等待 bind + 首次可探
     let mut healthy = false;
@@ -293,6 +411,7 @@ pub async fn ensure_http_bridge(
             break;
         }
     }
+    let content_ok = ensure_module_content_server(client, app).await;
 
     let status = if healthy {
         "respawned"
@@ -308,8 +427,10 @@ pub async fn ensure_http_bridge(
         respawned: true,
         addr: addr_s,
         status: status.into(),
-        detail: if healthy {
-            Some("bridge respawned and /health ok".into())
+        detail: if healthy && content_ok {
+            Some("bridge and module content server respawned ok".into())
+        } else if healthy {
+            Some("bridge respawned and /health ok (module content server degraded)".into())
         } else {
             Some("respawn attempted but /health still unreachable; frontend should degrade".into())
         },
@@ -350,35 +471,98 @@ pub async fn bridge_session_token(window: tauri::WebviewWindow) -> Result<Option
 ///
 /// 与 Bridge 分离监听，只挂 `module_content_router()`（无鉴权中间件、无 CORS）：
 /// 模块页面的 origin 因此与业务 API **不同源**，同源读响应体的越权路径被浏览器本身切断。
-/// 只启动一次；进程内已有监听时直接返回（内容服务不随 Bridge respawn 重建）。
+/// 冷启动幂等启动一次；iOS 长后台挂起后由 `ensure_http_bridge` 联动探测并在失活时重新拉起。
 pub fn spawn_module_content_server(state: HttpState) {
-    static SPAWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if SPAWNED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    let life = module_content_lifecycle();
+    if life.listening.load(std::sync::atomic::Ordering::SeqCst)
+        || life.generation.load(std::sync::atomic::Ordering::SeqCst) > 0
+    {
         return;
     }
+    spawn_module_content_server_force(state);
+}
+
+fn spawn_module_content_server_force(state: HttpState) {
+    let life = module_content_lifecycle();
+    let gen = life
+        .generation
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        + 1;
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = run_module_content_server(state).await {
-            eprintln!("[T04] 模块内容服务错误: {error}");
-            SPAWNED.store(false, std::sync::atomic::Ordering::SeqCst);
+        if let Err(error) = run_module_content_server(state, gen).await {
+            eprintln!("[T04] 模块内容服务错误 (gen={}): {}", gen, error);
+            crate::runtime_log::log_error(
+                "ModuleContent",
+                format!("[T04] 模块内容服务异常退出 (gen={}): {}", gen, error),
+            );
+            module_content_lifecycle()
+                .listening
+                .store(false, std::sync::atomic::Ordering::SeqCst);
         }
     });
 }
 
 async fn run_module_content_server(
     state: HttpState,
+    generation: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let addr = module_content_listen_addr();
+    let life = module_content_lifecycle();
     let app = routes::system::module_content_router().with_state(state);
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
         Err(err) if err.kind() == ErrorKind::AddrInUse => {
-            eprintln!("[T04] 模块内容端口已被占用，模块将无法从独立 origin 加载: http://{addr}");
+            eprintln!(
+                "[T04] 模块内容端口已被占用 (gen={})，模块将无法从独立 origin 加载: http://{}",
+                generation, addr
+            );
+            crate::runtime_log::log_warn(
+                "ModuleContent",
+                format!(
+                    "[T04] 模块内容端口已被占用 (gen={}): http://{}",
+                    generation, addr
+                ),
+            );
+            life.listening
+                .store(false, std::sync::atomic::Ordering::SeqCst);
             return Ok(());
         }
         Err(err) => return Err(err.into()),
     };
-    println!("[T04] 模块内容服务监听: http://{addr}/module_bundle/content/");
-    axum::serve(listener, app).await?;
+    println!(
+        "[T04] 模块内容服务监听 (gen={}): http://{}/module_bundle/content/",
+        generation, addr
+    );
+    crate::runtime_log::log_info(
+        "ModuleContent",
+        format!(
+            "[T04] 模块内容服务监听就绪 (gen={}): http://{}/module_bundle/content/",
+            generation, addr
+        ),
+    );
+    life.listening
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    {
+        let mut slot = life.shutdown_tx.lock().await;
+        *slot = Some(shutdown_tx);
+    }
+
+    let serve = axum::serve(listener, app).with_graceful_shutdown(async move {
+        let _ = shutdown_rx.await;
+        eprintln!("[T04] 模块内容服务收到优雅关闭信号 (gen={})", generation);
+    });
+    let result = serve.await;
+    life.listening
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    {
+        let mut slot = life.shutdown_tx.lock().await;
+        if slot.is_some() {
+            *slot = None;
+        }
+    }
+    result?;
     Ok(())
 }
 
