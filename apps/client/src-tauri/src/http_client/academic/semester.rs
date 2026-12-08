@@ -386,6 +386,9 @@ impl HbutClient {
                 let status = response.status();
                 let final_url = response.url().to_string();
                 println!("[调试] 校历响应状态: {}, 地址: {}", status, final_url);
+                if looks_like_academic_maintenance_url(&final_url) {
+                    return Err("超星教务系统暂时不可用（502 维护中）".into());
+                }
                 if looks_like_academic_login_url(&final_url) {
                     // 有超星 cookie 或 prefer 时均可补票，不再只认 prefer_chaoxing_jwxt
                     if !repaired && has_cx && self.ensure_chaoxing_academic_session().await {

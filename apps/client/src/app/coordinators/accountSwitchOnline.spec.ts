@@ -248,11 +248,12 @@ describe('#1061 会话协调器接线契约', () => {
     expect(src).toContain('自动重登返回的账号与目标账号不一致，已拒绝采纳')
   })
 
-  it('学习通凭据与目标账号不一致时跳过重登', () => {
+  it('学习通凭据与目标账号不一致时跳过重登，并支持手机号绑定学号校验', () => {
     const src = source()
 
-    expect(src).toContain("String(chaoxingCreds.account || '').trim() !== targetSid")
+    expect(src).toContain('canAutoReloginChaoxingForTarget')
     expect(src).toContain('本地学习通凭据与目标账号不一致，已跳过自动重登')
+    expect(src).toContain('学习通自动登录返回的账号与目标账号不一致，已拒绝采纳')
   })
 
   it('恢复/自动重登后的电费保活按教师身份隔离', () => {

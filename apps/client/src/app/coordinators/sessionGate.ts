@@ -69,6 +69,24 @@ export const resetLoginGateIfStale = (now: number = Date.now()): boolean => {
 }
 
 /**
+ * 当前端登录提交自身的超时兜底触发（如 60s）时，显式释放已超时的单飞门，
+ * 避免 60s~90s 窗口内用户点击重试仍被挂回同一个已卡死的 promise。
+ */
+export const releaseTimedOutLoginGate = (
+  minElapsedMs: number = 0,
+  now: number = Date.now()
+): boolean => {
+  if (!inFlightPromise) return false
+  if (minElapsedMs > 0 && inFlightStartedAt > 0 && now - inFlightStartedAt < minElapsedMs) {
+    return false
+  }
+  inFlightPromise = null
+  inFlightStartedAt = 0
+  inFlightMethod = ''
+  return true
+}
+
+/**
  * 在单飞门内执行一次登录动作：
  *  - 无 in-flight：执行 fn 并持有其 promise，完成后释放（不论成败）；
  *  - 已有 in-flight 且未失联：不执行 fn，直接返回同一个 promise（复用对方结果）；

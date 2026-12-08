@@ -24,6 +24,7 @@
 
 mod academic_progress;
 mod calendar;
+mod chaoxing_kb;
 pub(crate) mod classroom_teacher;
 mod common;
 mod exams;
