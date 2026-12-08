@@ -46,6 +46,10 @@ export const messages: Record<string, string> = {
   // —— #787 Settings: personalization ——
   'settings.personalize.title': 'Interface Personalization',
   'settings.personalize.card.label': 'Card style',
+  'settings.personalize.card.liquid.label': 'Liquid Glass',
+  'settings.personalize.card.liquid.desc': 'Floating liquid dock with specular refraction',
+  'settings.personalize.card.liquid.unsupported': 'Unsupported on older devices',
+  'settings.personalize.card.liquid.unsupportedToast': 'Liquid Glass is not supported on this older device or WebView',
   'settings.personalize.card.glass.label': 'Glass card',
   'settings.personalize.card.glass.desc': 'Translucent layers, light look',
   'settings.personalize.card.solid.label': 'Solid card',

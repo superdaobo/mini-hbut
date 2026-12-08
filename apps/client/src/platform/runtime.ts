@@ -119,6 +119,99 @@ export interface DeviceCapabilityProbe {
   hardwareConcurrency?: number
   userAgent?: string
   mobile?: boolean
+  supportsBackdropFilter?: boolean
+}
+
+const supportsCssBackdropFilter = (): boolean => {
+  try {
+    const cssApi = globalThis.CSS
+    if (typeof cssApi?.supports === 'function') {
+      return (
+        cssApi.supports('backdrop-filter', 'blur(1px)') ||
+        cssApi.supports('-webkit-backdrop-filter', 'blur(1px)')
+      )
+    }
+  } catch {
+    // ignore
+  }
+  return true
+}
+
+/**
+ * 满血液态玻璃（Liquid Glass）设备兼容基线判定。
+ * 以荣耀 V30 Pro（麒麟 990 / 8GB / Android 12 / WebView 114）作为移动端最低基准线：
+ * 更老或能力不足的机型直接判定为不兼容，不开启液态玻璃。
+ */
+export const isLiquidGlassSupported = (probe?: DeviceCapabilityProbe): boolean => {
+  const backdropSupported =
+    typeof probe?.supportsBackdropFilter === 'boolean'
+      ? probe.supportsBackdropFilter
+      : supportsCssBackdropFilter()
+  if (!backdropSupported) return false
+
+  const prefersReducedMotion =
+    typeof probe?.prefersReducedMotion === 'boolean'
+      ? probe.prefersReducedMotion
+      : typeof globalThis.window?.matchMedia === 'function'
+        ? Boolean(globalThis.window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        : false
+  if (prefersReducedMotion) return false
+
+  const nav = globalThis.navigator as (Navigator & { deviceMemory?: number }) | undefined
+  const deviceMemory =
+    typeof probe?.deviceMemory === 'number'
+      ? probe.deviceMemory
+      : typeof nav?.deviceMemory === 'number'
+        ? nav.deviceMemory
+        : undefined
+  // Chromium / WebView 在 6GB~8GB 机型上可能按隐私桶上报 4 或 8，低于 4GB 视为老旧低配机直接不兼容
+  if (typeof deviceMemory === 'number' && Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory < 4) {
+    return false
+  }
+
+  const ua = typeof probe?.userAgent === 'string' ? probe.userAgent : String(nav?.userAgent || '')
+  const mobile =
+    typeof probe?.mobile === 'boolean'
+      ? probe.mobile
+      : /Android|iPad|iPhone|iPod/i.test(ua) || isMobileLike()
+
+  const hardwareConcurrency =
+    typeof probe?.hardwareConcurrency === 'number'
+      ? probe.hardwareConcurrency
+      : typeof nav?.hardwareConcurrency === 'number'
+        ? nav.hardwareConcurrency
+        : undefined
+  if (
+    mobile &&
+    typeof hardwareConcurrency === 'number' &&
+    Number.isFinite(hardwareConcurrency) &&
+    hardwareConcurrency > 0 &&
+    hardwareConcurrency < 4
+  ) {
+    return false
+  }
+
+  if (/Android/i.test(ua)) {
+    const chromeMatch = ua.match(/Chrome\/(\d+)/i)
+    if (chromeMatch) {
+      const major = Number.parseInt(chromeMatch[1], 10)
+      if (Number.isFinite(major) && major > 0 && major < 110) {
+        return false
+      }
+    }
+  }
+
+  if (/(iPhone|iPad|iPod)/i.test(ua)) {
+    const iosMatch = ua.match(/OS\s+(\d+)[_\d]*/i)
+    if (iosMatch) {
+      const major = Number.parseInt(iosMatch[1], 10)
+      if (Number.isFinite(major) && major > 0 && major < 15) {
+        return false
+      }
+    }
+  }
+
+  return true
 }
 
 /**

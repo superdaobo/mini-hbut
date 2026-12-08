@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import AnnouncementDetailModal from './components/AnnouncementDetailModal.vue'
 import { useAnnouncementModalNavigation } from './app/composables/useAnnouncementModalNavigation'
@@ -13,6 +14,9 @@ import IdentityApprovalOverlay from './features/identity/components/IdentityAppr
 import { useAppRuntime } from './app/useAppRuntime'
 // #773：底部公共导航文案接入轻量多语言（默认简体中文 + English）
 import { useLocale } from './utils/app_i18n'
+import { attachLiquidGlassPerfGuard } from './composables/useLiquidGlassPerf'
+import { useLiquidDockPhysics } from './composables/useLiquidDockPhysics'
+import { syncLiquidGlassLensFilters, unmountLiquidGlassLensFilters } from './utils/liquid_glass_lens'
 
 // #773：响应式 locale + t，供底部 TabBar 标签使用（语言切换即时生效）
 const { t: tLocale } = useLocale()
@@ -88,6 +92,66 @@ const {
   handleAnnouncementBack,
   handleAnnouncementDismiss
 } = useAnnouncementModalNavigation({ showAnnouncementModal, openAnnouncement, closeAnnouncement })
+
+const tabBarRef = ref<HTMLElement | null>(null)
+let detachLiquidPerfGuard: (() => void) | null = null
+let dockResizeObserver: ResizeObserver | null = null
+
+const {
+  isLiquidEngaged: tabLiquidEngaged,
+  isDragging: tabLiquidDragging,
+  hoveredTabIndex: tabLiquidHoverIndex,
+  onPointerDown: onTabBarPointerDown,
+  onPointerMove: onTabBarPointerMove,
+  onPointerUp: onTabBarPointerUp,
+  onPointerCancel: onTabBarPointerCancel,
+  syncInitial: syncLiquidDockInitial,
+  dispose: disposeLiquidDock
+} = useLiquidDockPhysics({
+  tabBarRef,
+  activeTab,
+  onSelectTab: (tab) => handleTabChange(tab)
+})
+
+const syncDockLensToElement = () => {
+  const el = tabBarRef.value
+  if (el && el.offsetWidth > 0 && el.offsetHeight > 0) {
+    syncLiquidGlassLensFilters(el.offsetWidth, el.offsetHeight)
+  } else {
+    syncLiquidGlassLensFilters()
+  }
+}
+
+const attachDockResizeObserver = (el: HTMLElement | null) => {
+  dockResizeObserver?.disconnect()
+  dockResizeObserver = null
+  syncDockLensToElement()
+  if (typeof ResizeObserver !== 'undefined' && el) {
+    dockResizeObserver = new ResizeObserver(() => {
+      syncDockLensToElement()
+    })
+    dockResizeObserver.observe(el)
+  }
+}
+
+watch(tabBarRef, (el) => {
+  attachDockResizeObserver(el)
+})
+
+onMounted(() => {
+  attachDockResizeObserver(tabBarRef.value)
+  syncLiquidDockInitial()
+  detachLiquidPerfGuard = attachLiquidGlassPerfGuard()
+})
+
+onBeforeUnmount(() => {
+  dockResizeObserver?.disconnect()
+  dockResizeObserver = null
+  disposeLiquidDock()
+  detachLiquidPerfGuard?.()
+  detachLiquidPerfGuard = null
+  unmountLiquidGlassLensFilters()
+})
 </script>
 
 <template>
@@ -135,8 +199,22 @@ const {
     </main>
   </div>
 
-  <nav v-if="showTabBar" class="bottom-tab-bar glass-card">
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'home' }" @click="handleTabChange('home')">
+  <nav
+    v-if="showTabBar"
+    ref="tabBarRef"
+    class="bottom-tab-bar glass-card lg-lens-bar"
+    :class="{ 'is-liquid-engaged': tabLiquidEngaged, 'is-liquid-dragging': tabLiquidDragging }"
+    @pointerdown="onTabBarPointerDown"
+    @pointermove="onTabBarPointerMove"
+    @pointerup="onTabBarPointerUp"
+    @pointercancel="onTabBarPointerCancel"
+  >
+      <span class="lg-rim-layer tab-liquid-rim-layer" aria-hidden="true" />
+      <span class="lg-frost-layer tab-liquid-frost-layer" aria-hidden="true" />
+      <span class="tab-liquid-pill" aria-hidden="true">
+        <span class="tab-liquid-pill-body" />
+      </span>
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'home', 'is-lens-hover': tabLiquidHoverIndex === 0 }" @click="handleTabChange('home')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <path d="M3 10.8L12 3l9 7.8V21a1 1 0 0 1-1 1h-5.3a1 1 0 0 1-1-1v-5h-3.4v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V10.8z" />
@@ -144,7 +222,7 @@ const {
         </span>
         <span class="tab-label">{{ tLocale('tab.home') }}</span>
       </button>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'schedule' }" @click="handleTabChange('schedule')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'schedule', 'is-lens-hover': tabLiquidHoverIndex === 1 }" @click="handleTabChange('schedule')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <rect x="3.2" y="4.5" width="17.6" height="16.3" rx="3.1" />
@@ -153,7 +231,7 @@ const {
         </span>
         <span class="tab-label">{{ tLocale('tab.schedule') }}</span>
       </button>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'notifications' }" @click="handleTabChange('notifications')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'notifications', 'is-lens-hover': tabLiquidHoverIndex === 2 }" @click="handleTabChange('notifications')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <path d="M12 3.5a5.8 5.8 0 0 0-5.8 5.8v3.2c0 .8-.2 1.6-.6 2.3L4.3 17a1.3 1.3 0 0 0 1.1 2h13.2a1.3 1.3 0 0 0 1.1-2l-1.3-2.2a4.7 4.7 0 0 1-.6-2.3V9.3A5.8 5.8 0 0 0 12 3.5z" />
@@ -162,7 +240,7 @@ const {
         </span>
         <span class="tab-label">{{ tLocale('tab.notifications') }}</span>
       </button>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'me' }" @click="handleTabChange('me')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'me', 'is-lens-hover': tabLiquidHoverIndex === 3 }" @click="handleTabChange('me')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <circle cx="12" cy="8" r="4.1" />
@@ -171,6 +249,9 @@ const {
         </span>
         <span class="tab-label">{{ tLocale('tab.me') }}</span>
       </button>
+      <span class="tab-liquid-lens-cap" aria-hidden="true">
+        <span class="tab-liquid-lens-body" />
+      </span>
   </nav>
 
   <section v-if="showHomeLayoutDebug" class="home-layout-debug-panel" aria-label="当前首页布局调试">

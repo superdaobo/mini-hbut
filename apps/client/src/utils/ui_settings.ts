@@ -10,7 +10,7 @@ import {
 import type { UiSettingsProfile, VisualEffectsMode, WorkspaceLayout } from '../config/ui_settings'
 import { isNightModeEnabled, NIGHT_MODE_CHANGED_EVENT } from './night_mode'
 import { isCustomJavaScriptAllowed } from '../config/app_store_policy'
-import { isLowCapabilityWebView, type DeviceCapabilityProbe } from '../platform/runtime'
+import { isLiquidGlassSupported, isLowCapabilityWebView, type DeviceCapabilityProbe } from '../platform/runtime'
 
 const DARK_UI_TEXT = '#e2e8f0'
 const DARK_UI_MUTED = '#94a3b8'
@@ -18,7 +18,7 @@ const DARK_UI_BG_GRADIENT = 'linear-gradient(180deg, #0f172a 0%, #1e293b 100%)'
 
 const STORAGE_KEY = 'hbu_ui_settings_v2'
 
-const CARD_STYLES = ['glass', 'solid', 'outline']
+const CARD_STYLES = ['liquid', 'glass', 'solid', 'outline']
 const NAV_STYLES = ['floating', 'pill', 'compact']
 const DENSITY_STYLES = ['comfortable', 'balanced', 'compact']
 const ICON_STYLES = ['duotone', 'line', 'mono']
@@ -40,6 +40,21 @@ const resolveEffectiveVisualEffects = (
   if (mode === 'reduced') return 'reduced'
   if (mode === 'standard') return 'standard'
   return isLowCapabilityWebView(probe) ? 'reduced' : 'standard'
+}
+
+/**
+ * 液态玻璃（Liquid Glass）最终生效态解析：
+ * - 仅在 cardStyle === 'liquid'、设备通过兼容基线且未显式开启 reduced 省电模式时生效；
+ * - 若设备不兼容（更老机型 / 无 backdrop-filter / 减弱动态效果），强制回落 off。
+ */
+const resolveEffectiveLiquidGlass = (
+  cardStyle: UiSettingsProfile['cardStyle'],
+  visualEffects: VisualEffectsMode,
+  probe?: DeviceCapabilityProbe
+): 'on' | 'off' => {
+  if (cardStyle !== 'liquid') return 'off'
+  if (visualEffects === 'reduced') return 'off'
+  return isLiquidGlassSupported(probe) ? 'on' : 'off'
 }
 
 type UiSettingsState = typeof SYSTEM_UI_SETTINGS
@@ -292,7 +307,14 @@ const applyUiSettings = (settings: UiSettingsState) => {
 
   // 同步主题色到 Android 小组件
   import('./widget_bridge').then(m => m.writeWidgetThemeColor(settings.primary)).catch(() => {})
-  const effectiveVisualEffects = resolveEffectiveVisualEffects(settings.visualEffects)
+  const liquidSupported = isLiquidGlassSupported()
+  const effectiveLiquidGlass = resolveEffectiveLiquidGlass(settings.profile.cardStyle, settings.visualEffects)
+  const rawEffectiveVisualEffects = resolveEffectiveVisualEffects(settings.visualEffects)
+  // 若设备满足液态玻璃兼容基线且用户选择了 liquid（且未手动开启 reduced），允许真实硬件 backdrop-filter 渲染
+  const effectiveVisualEffects =
+    effectiveLiquidGlass === 'on' && settings.visualEffects !== 'reduced'
+      ? 'standard'
+      : rawEffectiveVisualEffects
   const effectiveMotionScale =
     effectiveVisualEffects === 'reduced'
       ? Math.min(settings.motionScale, 0.35)
@@ -322,6 +344,9 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.style.setProperty('--ui-backdrop-blur-strong', backdropBlurStrong)
   root.style.setProperty('--ui-card-bg', cardBg)
   root.style.setProperty('--ui-surface-elevated', surfaceElevated)
+  root.style.setProperty('--lg-blur', effectiveLiquidGlass === 'on' ? '14px' : backdropBlur)
+  root.style.setProperty('--lg-blur-strong', effectiveLiquidGlass === 'on' ? '18px' : backdropBlurStrong)
+  root.style.setProperty('--lg-saturate', effectiveLiquidGlass === 'on' ? '195%' : '130%')
 
   root.setAttribute('data-theme', settings.preset)
   root.setAttribute('data-ui-card', settings.profile.cardStyle)
@@ -331,6 +356,8 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.setAttribute('data-ui-decor', settings.profile.decor)
   root.setAttribute('data-ui-effects-mode', settings.visualEffects)
   root.setAttribute('data-ui-effects', effectiveVisualEffects)
+  root.setAttribute('data-ui-liquid', effectiveLiquidGlass)
+  root.setAttribute('data-ui-liquid-supported', liquidSupported ? '1' : '0')
 
   applyCustomCode(settings)
 }
@@ -462,5 +489,7 @@ export {
   cloneWorkspaceLayout,
   normalizeSettings,
   resolveEffectiveVisualEffects,
+  resolveEffectiveLiquidGlass,
+  isLiquidGlassSupported,
   UI_PRESETS
 }

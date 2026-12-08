@@ -46,6 +46,10 @@ export const messages: Record<string, string> = {
   // —— #787 设置中心：界面个性化 ——
   'settings.personalize.title': 'インターフェースのパーソナライゼーション',
   'settings.personalize.card.label': 'カードスタイル',
+  'settings.personalize.card.liquid.label': 'リキッドグラス',
+  'settings.personalize.card.liquid.desc': 'フローティング水滴ドックと鏡面屈折ハイライト',
+  'settings.personalize.card.liquid.unsupported': '旧型端末では非対応',
+  'settings.personalize.card.liquid.unsupportedToast': 'この端末または WebView ではリキッドグラス非対応です',
   'settings.personalize.card.glass.label': 'ガラスカード',
   'settings.personalize.card.glass.desc': '半透明のレイヤリングで軽やかな印象に',
   'settings.personalize.card.solid.label': '物理カード',

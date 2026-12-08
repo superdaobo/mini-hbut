@@ -1,6 +1,6 @@
 export type UiThemeCategory = 'light' | 'dark' | 'vivid' | 'neutral'
 
-export type CardStyle = 'glass' | 'solid' | 'outline'
+export type CardStyle = 'liquid' | 'glass' | 'solid' | 'outline'
 export type NavStyle = 'floating' | 'pill' | 'compact'
 export type DensityStyle = 'comfortable' | 'balanced' | 'compact'
 export type IconStyle = 'duotone' | 'line' | 'mono'

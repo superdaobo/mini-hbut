@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { applyUiSettings, normalizeSettings, resolveEffectiveVisualEffects } from './ui_settings'
+import {
+  applyUiSettings,
+  isLiquidGlassSupported,
+  normalizeSettings,
+  resolveEffectiveLiquidGlass,
+  resolveEffectiveVisualEffects
+} from './ui_settings'
 
 vi.mock('./widget_bridge', () => ({
   writeWidgetThemeColor: vi.fn()
@@ -188,5 +194,78 @@ describe('applyUiSettings night mode isolation', () => {
     expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-backdrop-blur', '0px')
     expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-backdrop-blur-strong', '0px')
     expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-motion-scale', '0.35')
+    expect(attributes['data-ui-liquid']).toBe('off')
+  })
+
+  it('液态玻璃兼容基线放行荣耀 V30 Pro 级设备，并拒绝更老机型与缺失 backdrop-filter 环境', () => {
+    // 荣耀 V30 Pro：麒麟 990 / 8GB / 8 核 / Android 12 / Huawei WebView 114
+    expect(
+      isLiquidGlassSupported({
+        mobile: true,
+        deviceMemory: 8,
+        hardwareConcurrency: 8,
+        supportsBackdropFilter: true,
+        userAgent: 'Mozilla/5.0 (Linux; Android 12; OXF-AN10) AppleWebKit/537.36 Chrome/114.0.5735.196 Mobile Safari/537.36'
+      })
+    ).toBe(true)
+    // 部分 Android WebView 隐私桶把 6~8GB 上报为 4GB，只要核心/内核达标同样放行
+    expect(
+      isLiquidGlassSupported({
+        mobile: true,
+        deviceMemory: 4,
+        hardwareConcurrency: 8,
+        supportsBackdropFilter: true,
+        userAgent: 'Mozilla/5.0 (Linux; Android 12; OXF-AN10) AppleWebKit/537.36 Chrome/114.0.5735.196 Mobile Safari/537.36'
+      })
+    ).toBe(true)
+    // 更老机型：<4GB 内存 / 旧 WebView <110 / <4 核 / iOS 14 / 无 backdrop-filter / 减弱动态效果直接不兼容
+    expect(isLiquidGlassSupported({ mobile: true, deviceMemory: 2, hardwareConcurrency: 8, supportsBackdropFilter: true })).toBe(false)
+    expect(isLiquidGlassSupported({ mobile: true, deviceMemory: 4, hardwareConcurrency: 2, supportsBackdropFilter: true })).toBe(false)
+    expect(
+      isLiquidGlassSupported({
+        mobile: true,
+        deviceMemory: 8,
+        hardwareConcurrency: 8,
+        supportsBackdropFilter: true,
+        userAgent: 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/96.0.4664.45 Mobile Safari/537.36'
+      })
+    ).toBe(false)
+    expect(
+      isLiquidGlassSupported({
+        mobile: true,
+        supportsBackdropFilter: true,
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_8 like Mac OS X) AppleWebKit/605.1.15'
+      })
+    ).toBe(false)
+    expect(isLiquidGlassSupported({ supportsBackdropFilter: false })).toBe(false)
+    expect(isLiquidGlassSupported({ prefersReducedMotion: true, supportsBackdropFilter: true })).toBe(false)
+  })
+
+  it('resolveEffectiveLiquidGlass 与 applyUiSettings 正确写入 data-ui-liquid 状态', () => {
+    const honorProbe = {
+      mobile: true,
+      deviceMemory: 8,
+      hardwareConcurrency: 8,
+      supportsBackdropFilter: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 12; OXF-AN10) AppleWebKit/537.36 Chrome/114.0.5735.196 Mobile Safari/537.36'
+    }
+    const legacyProbe = {
+      mobile: true,
+      deviceMemory: 2,
+      hardwareConcurrency: 4,
+      supportsBackdropFilter: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 9) AppleWebKit/537.36 Chrome/89.0.4389.105 Mobile Safari/537.36'
+    }
+    expect(resolveEffectiveLiquidGlass('liquid', 'auto', honorProbe)).toBe('on')
+    expect(resolveEffectiveLiquidGlass('liquid', 'reduced', honorProbe)).toBe('off')
+    expect(resolveEffectiveLiquidGlass('liquid', 'auto', legacyProbe)).toBe('off')
+    expect(resolveEffectiveLiquidGlass('solid', 'auto', honorProbe)).toBe('off')
+
+    expect(normalizeSettings({}).profile.cardStyle).toBe('glass')
+
+    applyUiSettings(normalizeSettings({ profile: { cardStyle: 'liquid' }, visualEffects: 'auto' }))
+    expect(attributes['data-ui-card']).toBe('liquid')
+    expect(attributes['data-ui-liquid']).toBe('on')
+    expect(attributes['data-ui-liquid-supported']).toBe('1')
   })
 })

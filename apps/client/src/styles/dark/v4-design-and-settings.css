@@ -87,11 +87,11 @@ html.dark .tab-bar {
   background: var(--ui-surface-muted);
 }
 
-html.dark .tab-item {
+html.dark:not([data-ui-liquid='on']) .tab-item {
   color: var(--ui-text-muted) !important;
 }
 
-html.dark .tab-item.active {
+html.dark:not([data-ui-liquid='on']) .tab-item.active {
   background: var(--ui-surface-card) !important;
   color: #60a5fa !important;
 }
@@ -329,11 +329,11 @@ html.dark .tab-bar {
   background: rgba(51, 65, 85, 0.5);
 }
 
-html.dark .tab-item {
+html.dark:not([data-ui-liquid='on']) .tab-item {
   color: var(--ui-text-muted) !important;
 }
 
-html.dark .tab-item.active {
+html.dark:not([data-ui-liquid='on']) .tab-item.active {
   background: var(--ui-surface-card) !important;
   color: #60a5fa !important;
 }

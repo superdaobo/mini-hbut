@@ -108,7 +108,8 @@
               v-for="item in cardStyleOptions"
               :key="item.key"
               class="option-chip"
-              :class="{ active: uiSettings.profile.cardStyle === item.key }"
+              :class="{ active: uiSettings.profile.cardStyle === item.key && !item.unsupported, 'is-unsupported': item.unsupported }"
+              :aria-disabled="item.unsupported ? 'true' : undefined"
               @click="setProfileOption('cardStyle', item.key, t(item.labelKey))"
             >
               <strong>{{ t(item.labelKey) }}</strong>

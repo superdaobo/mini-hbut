@@ -47,6 +47,10 @@ export const messages: Record<string, string> = {
   // —— #787 设置中心：界面个性化 ——
   'settings.personalize.title': '界面个性化',
   'settings.personalize.card.label': '卡片风格',
+  'settings.personalize.card.liquid.label': '液态玻璃',
+  'settings.personalize.card.liquid.desc': '悬浮水滴导航与镜面折射高光',
+  'settings.personalize.card.liquid.unsupported': '当前老旧设备暂不兼容',
+  'settings.personalize.card.liquid.unsupportedToast': '当前设备硬件或 WebView 版本较旧，暂不支持液态玻璃',
   'settings.personalize.card.glass.label': '玻璃卡片',
   'settings.personalize.card.glass.desc': '半透明层叠，观感轻盈',
   'settings.personalize.card.solid.label': '实体卡片',

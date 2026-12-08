@@ -1,0 +1,284 @@
+/* ============================================================================
+   Apple iOS 26 Liquid Glass — 独立通用材质原语层（零业务耦合）
+   ----------------------------------------------------------------------------
+   本文件不包含任何页面/业务类名，可直接在任意组件或后续新页面中调用：
+
+   1. `.lg-pill`（可选 `.lg-pill-pressable`）
+      轻量悬浮液态玻璃胶囊（原生硬件柔雾，不占用底栏 SVG 折射算力，适合按钮/搜索框/筛选条）。
+   2. `.lg-sheet`
+      单层光学折射大浮层/弹窗/抽屉卡片（自动适配浅色与暗色）。
+   3. `.lg-lens-bar` + 子层 `.lg-rim-layer` & `.lg-frost-layer`
+      完整双区变模糊光学容器（外圈锐利曲面折射边 + 内部柔羽化微雾玻璃心 + 135°/315° 菲涅尔亮边）；
+      也可直接使用 `<LiquidGlassSurface variant="lens-bar">` 自动生成双层结构。
+   4. `.lg-solid-card`
+      液态玻璃体系下的底层高对比实面内容卡片（衬托上层悬浮玻璃，零滚动模糊开销）。
+
+   默认跟随全局 `html[data-ui-liquid='on']` 开关（切回毛玻璃/简约白时自动优雅回退）；
+   若需局部脱离全局开关独立启用，可追加 `.lg-force`。
+   ============================================================================ */
+
+:root {
+  /* 核心光学与动效 Token */
+  --lg-blur: 5px;
+  --lg-blur-strong: 10px;
+  --lg-saturate: 190%;
+  --lg-refract-dock: url(#lg-pill-refract);
+  --lg-refract-droplet: url(#lg-droplet-lens);
+  --lg-refract-chip: url(#lg-chip-refract);
+  --lg-refract-sheet: url(#lg-sheet-refract);
+  --lg-ease-spring: cubic-bezier(0.28, 1.32, 0.44, 1);
+  --lg-ease-press: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* 双区折射栏（.lg-lens-bar）浅色 Token */
+  --lg-lens-border: 0.5px solid rgba(255, 255, 255, 0.85);
+  --lg-lens-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 1.5px rgba(0, 0, 0, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.09),
+    0 12px 32px rgba(0, 0, 0, 0.15),
+    0 2px 6px rgba(0, 0, 0, 0.06);
+  --lg-lens-fresnel: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 255, 255, 0.78) 14%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(255, 255, 255, 0.08) 58%,
+    rgba(255, 255, 255, 0.72) 86%,
+    rgba(255, 255, 255, 0.98) 100%
+  );
+  --lg-rim-bg: rgba(255, 255, 255, 0.06);
+  --lg-rim-backdrop-webkit: blur(0.6px) saturate(1.45);
+  --lg-rim-backdrop: var(--lg-refract-dock) blur(0.4px) saturate(1.45);
+  --lg-frost-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.08) 55%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  --lg-frost-backdrop: blur(1.6px) saturate(1.25);
+
+  /* 轻量胶囊（.lg-pill）浅色 Token */
+  --lg-pill-color: #1c1c1e;
+  --lg-pill-border: 0.5px solid rgba(255, 255, 255, 0.86);
+  --lg-pill-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(255, 255, 255, 0.36) 55%,
+    rgba(255, 255, 255, 0.50) 100%
+  );
+  --lg-pill-backdrop: blur(8px) saturate(1.65) brightness(1.04);
+  --lg-pill-shadow:
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.98),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.06),
+    0 6px 18px rgba(0, 0, 0, 0.08),
+    0 1px 3px rgba(0, 0, 0, 0.04);
+
+  /* 单层折射大浮层（.lg-sheet）浅色 Token */
+  --lg-sheet-border: 1px solid rgba(255, 255, 255, 0.88);
+  --lg-sheet-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.82) 0%,
+    rgba(250, 250, 252, 0.72) 55%,
+    rgba(255, 255, 255, 0.78) 100%
+  );
+  --lg-sheet-backdrop-webkit: blur(10px) saturate(190%) brightness(1.08);
+  --lg-sheet-backdrop: blur(10px) var(--lg-refract-sheet) saturate(1.75) brightness(1.08);
+  --lg-sheet-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 1),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.05),
+    0 24px 60px rgba(0, 0, 0, 0.18),
+    0 4px 14px rgba(0, 0, 0, 0.07);
+
+  /* 底层实面内容卡（.lg-solid-card）浅色 Token */
+  --lg-solid-card-bg: #ffffff;
+  --lg-solid-card-border: 0.5px solid rgba(0, 0, 0, 0.05);
+  --lg-solid-card-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+html.dark {
+  /* 双区折射栏暗色黑晶 Token */
+  --lg-lens-border: 0.5px solid rgba(255, 255, 255, 0.18);
+  --lg-lens-shadow:
+    inset 0 0.5px 0.5px rgba(255, 255, 255, 0.30),
+    inset 0 -0.5px 1px rgba(0, 0, 0, 0.45),
+    0 14px 38px rgba(0, 0, 0, 0.58),
+    0 2px 8px rgba(0, 0, 0, 0.32);
+  --lg-lens-fresnel: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.22) 16%,
+    rgba(255, 255, 255, 0.04) 44%,
+    rgba(255, 255, 255, 0.04) 58%,
+    rgba(255, 255, 255, 0.22) 86%,
+    rgba(255, 255, 255, 0.48) 100%
+  );
+  --lg-rim-bg: rgba(255, 255, 255, 0.03);
+  --lg-rim-backdrop-webkit: blur(0.4px) saturate(1.35) brightness(1.18);
+  --lg-rim-backdrop: var(--lg-refract-dock) blur(0.35px) saturate(1.35) brightness(1.22) contrast(1.12);
+  --lg-frost-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(16, 16, 20, 0.12) 55%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  --lg-frost-backdrop: blur(1.4px) saturate(1.15) brightness(1.06);
+
+  /* 轻量胶囊暗色 Token */
+  --lg-pill-color: #f5f5f7;
+  --lg-pill-border: 0.5px solid rgba(255, 255, 255, 0.24);
+  --lg-pill-bg: linear-gradient(
+    180deg,
+    rgba(48, 48, 52, 0.52) 0%,
+    rgba(28, 28, 32, 0.36) 55%,
+    rgba(40, 40, 44, 0.48) 100%
+  );
+  --lg-pill-backdrop: blur(8px) saturate(1.55) brightness(1.06);
+  --lg-pill-shadow:
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.40),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.42),
+    0 8px 22px rgba(0, 0, 0, 0.48);
+
+  /* 单层折射大浮层暗色 Token */
+  --lg-sheet-border: 1px solid rgba(255, 255, 255, 0.24);
+  --lg-sheet-bg: linear-gradient(
+    180deg,
+    rgba(44, 44, 48, 0.76) 0%,
+    rgba(26, 26, 30, 0.68) 55%,
+    rgba(36, 36, 40, 0.74) 100%
+  );
+  --lg-sheet-backdrop-webkit: blur(10px) saturate(190%) brightness(1.02);
+  --lg-sheet-backdrop: blur(10px) var(--lg-refract-sheet) saturate(1.75) brightness(1.04);
+  --lg-sheet-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.45),
+    0 28px 68px rgba(0, 0, 0, 0.72);
+
+  /* 底层实面内容卡暗色 Token */
+  --lg-solid-card-bg: #1c1c1e;
+  --lg-solid-card-border: 0.5px solid rgba(255, 255, 255, 0.09);
+  --lg-solid-card-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* 平衡性能档自动收敛 */
+html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] {
+  --lg-refract-dock: url(#lg-pill-refract-fast);
+  --lg-blur: 4px;
+  --lg-blur-strong: 8px;
+  --lg-frost-backdrop: blur(1.4px) saturate(1.2);
+}
+
+html.dark[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] {
+  --lg-frost-backdrop: blur(1.2px) saturate(1.1);
+}
+
+/* ─── 原语 1：双区变模糊折射栏（.lg-lens-bar） ─── */
+.lg-rim-layer,
+.lg-frost-layer {
+  display: none;
+}
+
+/* 低优先级兜底定位：不覆盖业务元素的 fixed / sticky / absolute，普通容器自动成为子层定位基准 */
+:where(html[data-ui-liquid='on'] .lg-lens-bar, .lg-lens-bar.lg-force) {
+  position: relative;
+}
+
+html[data-ui-liquid='on'] .lg-lens-bar,
+.lg-lens-bar.lg-force {
+  border-radius: 999px;
+  overflow: hidden;
+  /* 不在父容器上建立 Backdrop Root，让双子层同享实时页面背景 */
+  isolation: auto;
+  border: var(--lg-lens-border);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--lg-lens-shadow);
+}
+
+/* 135° / 315° 纯白双角菲涅尔镜面折射边（inset: 0 配合 overflow: hidden 永不裁切） */
+html[data-ui-liquid='on'] .lg-lens-bar::before,
+.lg-lens-bar.lg-force::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.4px;
+  pointer-events: none;
+  z-index: 4;
+  background: var(--lg-lens-fresnel);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+html[data-ui-liquid='on'] .lg-lens-bar > .lg-rim-layer,
+.lg-lens-bar.lg-force > .lg-rim-layer {
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background: var(--lg-rim-bg);
+  -webkit-backdrop-filter: var(--lg-rim-backdrop-webkit);
+  backdrop-filter: var(--lg-rim-backdrop);
+}
+
+html[data-ui-liquid='on'] .lg-lens-bar > .lg-frost-layer,
+.lg-lens-bar.lg-force > .lg-frost-layer {
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background: var(--lg-frost-bg);
+  -webkit-backdrop-filter: var(--lg-frost-backdrop);
+  backdrop-filter: var(--lg-frost-backdrop);
+  -webkit-mask-image: var(--lg-dock-frost-mask, none);
+  -webkit-mask-size: 100% 100%;
+  mask-image: var(--lg-dock-frost-mask, none);
+  mask-size: 100% 100%;
+}
+
+/* ─── 原语 2：轻量悬浮液态玻璃胶囊（.lg-pill） ─── */
+html[data-ui-liquid='on'] .lg-pill,
+.lg-pill.lg-force {
+  color: var(--lg-pill-color);
+  border-radius: 999px;
+  border: var(--lg-pill-border);
+  background: var(--lg-pill-bg);
+  -webkit-backdrop-filter: var(--lg-pill-backdrop);
+  backdrop-filter: var(--lg-pill-backdrop);
+  box-shadow: var(--lg-pill-shadow);
+  transition: transform 0.2s var(--lg-ease-spring);
+}
+
+html[data-ui-liquid='on'] .lg-pill.lg-pill-pressable:active,
+.lg-pill.lg-force.lg-pill-pressable:active {
+  transform: scale(1.04, 0.95);
+}
+
+/* ─── 原语 3：单层光学折射大浮层/弹窗（.lg-sheet） ─── */
+html[data-ui-liquid='on'] .lg-sheet,
+.lg-sheet.lg-force {
+  border: var(--lg-sheet-border);
+  background: var(--lg-sheet-bg);
+  -webkit-backdrop-filter: var(--lg-sheet-backdrop-webkit);
+  backdrop-filter: var(--lg-sheet-backdrop);
+  box-shadow: var(--lg-sheet-shadow);
+}
+
+/* ─── 原语 4：高对比实面底层内容卡片（.lg-solid-card） ─── */
+html[data-ui-liquid='on'] .lg-solid-card,
+.lg-solid-card.lg-force {
+  border-radius: 22px;
+  background: var(--lg-solid-card-bg);
+  border: var(--lg-solid-card-border);
+  box-shadow: var(--lg-solid-card-shadow);
+}

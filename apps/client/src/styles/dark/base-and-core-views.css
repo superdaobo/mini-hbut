@@ -238,7 +238,8 @@ html.dark .border-gray-200 {
 }
 
 /* ─── 毛玻璃卡片 ─── */
-html.dark .glass-card {
+html.dark:not([data-ui-liquid='on']) .glass-card,
+html.dark[data-ui-liquid='on'] .glass-card:not(.lg-lens-bar):not(.lg-pill):not(.lg-sheet):not(.bottom-tab-bar) {
   background: rgba(30, 41, 59, 0.85) !important;
   border-color: rgba(148, 163, 184, 0.15) !important;
 }
@@ -263,7 +264,8 @@ html.dark .shadow-sm {
 }
 
 /* ─── 输入框 / Select ─── */
-html.dark input,
+html.dark:not([data-ui-liquid='on']) input,
+html.dark[data-ui-liquid='on'] input:not(.home-search-pill):not(.lg-pill),
 html.dark select,
 html.dark textarea {
   background-color: var(--ui-surface-card) !important;
@@ -276,8 +278,8 @@ html.dark input::placeholder {
 }
 
 /* ─── 底部导航栏 ─── */
-html.dark .bottom-tab-bar,
-html.dark nav.fixed {
+html.dark:not([data-ui-liquid='on']) .bottom-tab-bar,
+html.dark:not([data-ui-liquid='on']) nav.fixed {
   background-color: var(--ui-surface-card) !important;
   border-color: rgba(148, 163, 184, 0.1) !important;
 }

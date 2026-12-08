@@ -16,7 +16,7 @@
         <div class="relative flex-1">
           <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 text-sm"></i>
           <input
-            class="w-full bg-white rounded-full py-1.5 pl-8 pr-8 text-sm focus:outline-none focus:ring-1 focus:ring-blue-300 border-none shadow-sm text-gray-600 cursor-pointer"
+            class="home-search-pill w-full bg-white rounded-full py-1.5 pl-8 pr-8 text-sm focus:outline-none focus:ring-1 focus:ring-blue-300 border-none shadow-sm text-gray-600 cursor-pointer"
             :placeholder="t('home.search.placeholder')"
             type="text"
             readonly
@@ -37,7 +37,7 @@
           </h1>
           <p class="text-gray-500 text-sm mt-1">{{ t('home.greet.sub') }}</p>
         </div>
-        <div class="flex items-center space-x-4 cursor-pointer" @click="showWeatherDetail = true">
+        <div class="home-weather-pill flex items-center space-x-4 cursor-pointer" @click="showWeatherDetail = true">
           <div class="flex flex-col items-end">
             <div class="flex items-center space-x-1">
               <i class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }"></i>
@@ -378,7 +378,7 @@
         style="padding-top: calc(env(safe-area-inset-top) + 24px)"
         @click.self="closeHomeSearch"
       >
-        <div class="w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden animate-scale-in">
+        <div class="home-search-sheet w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden animate-scale-in">
           <div class="px-4 pt-4 pb-3 border-b border-gray-100">
             <div class="flex items-center gap-2">
               <div class="relative flex-1">

@@ -1,0 +1,341 @@
+/* ============================================================================
+   Apple iOS 26 Liquid Glass — Mini-HBUT 业务适配层
+   ----------------------------------------------------------------------------
+   独立通用材质原语与 Token 已抽离至 `./liquid-glass-primitives.css`：
+   后续新页面/组件可直接挂载 `.lg-pill` / `.lg-sheet` / `.lg-lens-bar`
+   或使用 `<LiquidGlassSurface>`，无需修改本文件。
+   本文件仅负责将 Mini-HBUT 现有视图结构（底栏果冻交互、首页胶囊、弹窗、画布）
+   绑定到同一套 `--lg-*` 材质原语。
+   ============================================================================ */
+
+@import './liquid-glass-primitives.css';
+
+/* ─── 1. Apple iOS 26 干净克制系统画布（衬托悬浮无色水晶玻璃） ─── */
+html[data-ui-liquid='on'] body,
+html[data-ui-liquid='on'] .dashboard-root {
+  background: #f2f2f7;
+}
+
+html.dark[data-ui-liquid='on'] body,
+html.dark[data-ui-liquid='on'] .dashboard-root {
+  background: #000000;
+}
+
+/* ─── 2. 底部悬浮 Dock 业务适配（材质与双区折射由 .lg-lens-bar 原语提供） ─── */
+html[data-ui-liquid='on'] .bottom-tab-bar.glass-card {
+  --lg-dock-pad-x: 6px;
+  --lg-dock-pad-y: 5px;
+  --lg-pill-x: 0;
+  --lg-pill-sx: 1;
+  --lg-pill-sy: 1;
+  --lg-pill-lift: 0;
+  --lg-dock-tx: 0px;
+  --lg-dock-sx: 1;
+  --lg-dock-sy: 1;
+  --lg-glint-x: 50%;
+  padding: var(--lg-dock-pad-y) var(--lg-dock-pad-x);
+  gap: 0;
+  width: min(
+    460px,
+    calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 36px)
+  );
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  /* 外层玻璃底栏响应触摸/拖曳与边缘橡皮筋的实时果冻形变 */
+  transform: translate3d(calc(-50% + var(--lg-dock-tx)), 0, 0) scale(var(--lg-dock-sx), var(--lg-dock-sy));
+  will-change: transform;
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar.glass-card:hover,
+html[data-ui-liquid='on'] .bottom-tab-bar.glass-card:focus-within {
+  transform: translate3d(calc(-50% + var(--lg-dock-tx)), 0, 0) scale(var(--lg-dock-sx), var(--lg-dock-sy));
+}
+
+/* 移除旧版毛玻璃顶部椭圆贴片，保持 .lg-lens-bar 纯净 135°/315° 菲涅尔亮边 */
+html[data-ui-liquid='on'] .bottom-tab-bar.glass-card::after,
+html.dark[data-ui-liquid='on'] .bottom-tab-bar.glass-card::after {
+  display: none;
+}
+
+/* ─── 双层水滴结构 1：静止底层克制内胶囊（z-index: 1，在图标下方） ─── */
+.bottom-tab-bar .tab-liquid-pill,
+.bottom-tab-bar .tab-liquid-lens-cap {
+  display: none;
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-liquid-pill {
+  display: block;
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: var(--lg-dock-pad-x, 6px);
+  width: calc((100% - var(--lg-dock-pad-x, 6px) * 2) / 4);
+  padding: 0 2px;
+  pointer-events: none;
+  z-index: 1;
+  will-change: transform, opacity;
+  transform: translate3d(calc(var(--lg-pill-x, 0) * 100%), 0, 0);
+  opacity: calc(1 - var(--lg-pill-lift, 0) * 0.85);
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-liquid-pill-body {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  will-change: transform;
+  transform: scale(var(--lg-pill-sx, 1), var(--lg-pill-sy, 1));
+  background: rgba(0, 0, 0, 0.068);
+  border: 0.5px solid rgba(255, 255, 255, 0.48);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.58);
+}
+
+html.dark[data-ui-liquid='on'] .bottom-tab-bar .tab-liquid-pill-body {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0.5px 0.5px rgba(255, 255, 255, 0.24);
+}
+
+/* ─── 双层水滴结构 2：交互期真·放大折射水滴透镜盖层（z-index: 3，位于图标之上） ───
+   静止时隐藏（零 GPU 开销）；按下/拖动/飞行瞬间显形，真实放大并弯折下方图标与文字 */
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-cap {
+  display: block;
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: var(--lg-dock-pad-x, 6px);
+  width: calc((100% - var(--lg-dock-pad-x, 6px) * 2) / 4);
+  padding: 0 2px;
+  pointer-events: none;
+  z-index: 3;
+  will-change: transform, opacity;
+  transform: translate3d(calc(var(--lg-pill-x, 0) * 100%), 0, 0);
+  opacity: var(--lg-pill-lift, 0);
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  position: relative;
+  overflow: hidden;
+  will-change: transform;
+  transform: scale(var(--lg-pill-sx, 1), var(--lg-pill-sy, 1));
+  background: radial-gradient(
+    120% 90% at var(--lg-glint-x, 50%) 14%,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.01) 52%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  -webkit-backdrop-filter: blur(0.5px) saturate(140%) brightness(1.04);
+  backdrop-filter: var(--lg-refract-droplet) saturate(1.55) brightness(1.06) contrast(1.04);
+  border: 0.75px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -1px 1.5px rgba(0, 0, 0, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.09),
+    0 4px 12px rgba(0, 0, 0, 0.11);
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.4px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 255, 255, 0.72) 16%,
+    rgba(255, 255, 255, 0.06) 44%,
+    rgba(255, 255, 255, 0.06) 58%,
+    rgba(255, 255, 255, 0.68) 86%,
+    rgba(255, 255, 255, 0.96) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+html.dark[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body {
+  background: radial-gradient(
+    120% 90% at var(--lg-glint-x, 50%) 14%,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.01) 52%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  -webkit-backdrop-filter: blur(0.4px) saturate(125%) brightness(1.16);
+  backdrop-filter: var(--lg-refract-droplet) saturate(1.25) brightness(1.22) contrast(1.10);
+  border: 0.5px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    inset 0 0.5px 0.5px rgba(255, 255, 255, 0.50),
+    inset 0 -0.5px 1px rgba(0, 0, 0, 0.40),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+html.dark[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body::after {
+  padding: 1.1px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.62) 0%,
+    rgba(255, 255, 255, 0.24) 18%,
+    rgba(255, 255, 255, 0.04) 44%,
+    rgba(255, 255, 255, 0.04) 58%,
+    rgba(255, 255, 255, 0.24) 86%,
+    rgba(255, 255, 255, 0.52) 100%
+  );
+}
+
+/* 底栏按钮：纯正苹果高对比配色，水滴滑过下方时对应图标微微呼应放大 */
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-item {
+  z-index: 2;
+  border-radius: 999px;
+  padding: 5px 4px;
+  color: rgba(0, 0, 0, 0.78);
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    color 0.18s ease,
+    transform 0.22s var(--lg-ease-spring);
+}
+
+html.dark[data-ui-liquid='on'] .bottom-tab-bar .tab-item {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-item.is-lens-hover {
+  transform: scale(1.08);
+  color: #007aff;
+}
+
+html.dark[data-ui-liquid='on'] .bottom-tab-bar .tab-item.is-lens-hover {
+  transform: scale(1.08);
+  color: #0a84ff;
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-item.active {
+  background: transparent;
+  box-shadow: none;
+  color: #007aff;
+  font-weight: 600;
+}
+
+html.dark[data-ui-liquid='on'] .bottom-tab-bar .tab-item.active {
+  color: #0a84ff;
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-item.active .tab-icon {
+  transform: translateY(-0.5px) scale(1.04);
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-item.active .tab-icon::after {
+  display: none;
+}
+
+/* ─── 3. 首页顶部胶囊：直接消费 --lg-pill-* 通用原语 Token ─── */
+html[data-ui-liquid='on'] .dashboard-root header .fa-search {
+  z-index: 2;
+  pointer-events: none;
+  color: rgba(60, 60, 67, 0.62);
+}
+
+html.dark[data-ui-liquid='on'] .dashboard-root header .fa-search {
+  color: rgba(235, 235, 245, 0.62);
+}
+
+html[data-ui-liquid='on'] .home-search-pill,
+html[data-ui-liquid='on'] .home-weather-pill {
+  color: var(--lg-pill-color);
+  border-radius: 999px;
+  border: var(--lg-pill-border);
+  background: var(--lg-pill-bg);
+  -webkit-backdrop-filter: var(--lg-pill-backdrop);
+  backdrop-filter: var(--lg-pill-backdrop);
+  box-shadow: var(--lg-pill-shadow);
+  transition: transform 0.2s var(--lg-ease-spring);
+}
+
+html[data-ui-liquid='on'] .home-weather-pill {
+  padding: 5px 12px;
+}
+
+html[data-ui-liquid='on'] .home-search-pill:active {
+  transform: scale(1.02, 0.96);
+}
+
+html[data-ui-liquid='on'] .home-weather-pill:active {
+  transform: scale(1.06, 0.94);
+}
+
+/* ─── 4. 单层折射弹窗 / 搜索大浮层：直接消费 --lg-sheet-* 通用原语 Token ─── */
+html[data-ui-liquid='on'] .modal-pop-card,
+html[data-ui-liquid='on'] .home-search-sheet,
+html[data-ui-liquid='on'] .home-notice-panel,
+html[data-ui-liquid='on'] .weather-detail-panel,
+html[data-ui-liquid='on'] .ios26-select-sheet {
+  border: var(--lg-sheet-border);
+  background: var(--lg-sheet-bg);
+  -webkit-backdrop-filter: var(--lg-sheet-backdrop-webkit);
+  backdrop-filter: var(--lg-sheet-backdrop);
+  box-shadow: var(--lg-sheet-shadow);
+}
+
+html[data-ui-liquid='on'] .home-search-sheet .text-gray-400 {
+  color: #52525b;
+}
+
+/* ─── 5. 底层内容区：直接消费 --lg-solid-card-* 通用原语 Token ─── */
+html[data-ui-liquid='on'] .dashboard-root .card-shadow {
+  border-radius: 22px;
+  background: var(--lg-solid-card-bg);
+  border: var(--lg-solid-card-border);
+  box-shadow: var(--lg-solid-card-shadow);
+}
+
+html[data-ui-liquid='on'] .dashboard-root .quick-entry-icon {
+  border-radius: 15px;
+}
+
+html[data-ui-liquid='on'] .dashboard-root .gradient-card button {
+  background: rgba(255, 255, 255, 0.88);
+  border: 0.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 1),
+    0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+html.dark[data-ui-liquid='on'] .dashboard-root .gradient-card button {
+  background: rgba(20, 20, 24, 0.62);
+  border: 0.5px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.34),
+    0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+html[data-ui-liquid='on'] .dashboard-root .home-area-maint {
+  background: #fff7ed;
+  border-color: rgba(251, 146, 60, 0.36);
+}
+
+html.dark[data-ui-liquid='on'] .dashboard-root .home-area-maint {
+  background: rgba(67, 20, 7, 0.72);
+  border-color: rgba(251, 146, 60, 0.34);
+}
+
+html[data-ui-liquid='on'] .demo-mode-banner {
+  border-radius: 18px;
+}
+
+/* ─── 6. 设置页「不兼容机型」禁用态外观 ─── */
+.option-chip.is-unsupported {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
