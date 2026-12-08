@@ -75,6 +75,7 @@ use crate::{parser, Exam, Grade, LoginPageInfo, ScheduleCourse, UserInfo};
 pub(crate) mod academic;
 mod ai;
 mod auth;
+mod chaoxing_account;
 mod electricity;
 mod library;
 mod qxzkb;
@@ -262,6 +263,15 @@ pub(super) fn looks_like_academic_login_url(url: &str) -> bool {
     let lower = url.to_lowercase();
     lower.contains("authserver/login")
         || (lower.contains("/admin/login") && !lower.contains("/admin/login2"))
+}
+
+/// 判断是否跳转到了超星/教务维护或错误落地页（实测 502 时服务端返回 302 → 200 `/maintenance/502.html`）。
+pub(super) fn looks_like_academic_maintenance_url(url: &str) -> bool {
+    let lower = url.to_lowercase();
+    lower.contains("/maintenance/")
+        || lower.contains("502.html")
+        || lower.contains("503.html")
+        || lower.contains("/admin/loginfailpage")
 }
 
 /// CAS 登录页判定（唯一权威入口，禁止各文件自写 `contains("authserver/login")`）。
@@ -815,6 +825,14 @@ impl HbutClient {
             self.electricity_refresh_token.clone(),
             self.electricity_token_expires_at.clone(),
         )
+    }
+
+    /// 清空内存中的电费会话令牌（学习通登录切换/隔离时使用，防跨账号/跨入口复用）。
+    pub(crate) fn clear_electricity_session(&mut self) {
+        self.electricity_token = None;
+        self.electricity_token_at = None;
+        self.electricity_refresh_token = None;
+        self.electricity_token_expires_at = None;
     }
 
     /// 彻底重置 Cookie Jar 与 HTTP 客户端，清理异常会话污染。

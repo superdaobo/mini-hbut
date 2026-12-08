@@ -113,6 +113,12 @@ impl HbutClient {
             let final_url = response.url().to_string();
             println!("[调试] 学生信息响应状态: {}, 地址: {}", status, final_url);
 
+            if looks_like_academic_maintenance_url(&final_url) {
+                return Err(
+                    "超星教务入口当前维护或异常（502），请稍后重试或使用融合门户登录".into(),
+                );
+            }
+
             if looks_like_academic_login_url(&final_url) {
                 if self.prefer_chaoxing_jwxt
                     && !repaired

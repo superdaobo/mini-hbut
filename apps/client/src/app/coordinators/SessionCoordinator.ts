@@ -39,6 +39,10 @@ import { startNotificationMonitor } from '../../utils/notify_center.js'
 import { resetCloudSyncCooldownForSession, runAutoCloudSyncAfterLogin } from '../../utils/cloud_sync.js'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
 import { maybeVerifyCampusIdentity } from '../../utils/school_verify'
+import {
+  canAutoReloginChaoxingForTarget,
+  writeChaoxingBoundSid
+} from '../../utils/chaoxing_login_helper'
 import { runExclusiveLogin, isLoginInFlight } from './sessionGate'
 import { createSessionBridge } from './sessionBridge'
 import {
@@ -267,8 +271,6 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
   const resolveAutoLoginStudentId = async (payload: Record<string, unknown>) => {
     const payloadSid = String(payload?.student_id || payload?.studentId || '').trim()
     if (isLikelyStudentId(payloadSid)) return payloadSid
-    const cachedSid = String(localStorage.getItem('hbu_username') || '').trim()
-    if (isLikelyStudentId(cachedSid)) return cachedSid
     try {
       const info = await invoke('fetch_student_info')
       const sid = String(
@@ -384,8 +386,8 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
       const chaoxingCreds = await getStoredChaoxingPassword()
       if (!chaoxingCreds) return false
       const targetSid = String(state.studentId.value || '').trim()
-      // #1061：学习通凭据必须属于目标账号，禁止用其他账号凭据重登（防串号）。
-      if (targetSid && String(chaoxingCreds.account || '').trim() !== targetSid) {
+      // #1061：学习通凭据严格 fail-closed 核对目标学号归属（支持手机号绑定学号原子键，禁止串号）。
+      if (!canAutoReloginChaoxingForTarget(String(chaoxingCreds.account || ''), targetSid)) {
         state.jwxtSessionLastError.value = '本地学习通凭据与目标账号不一致，已跳过自动重登'
         return false
       }
@@ -407,6 +409,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
           throw new Error('学习通自动登录返回的账号与目标账号不一致，已拒绝采纳')
         }
         state.studentId.value = sid
+        writeChaoxingBoundSid(String(chaoxingCreds.account || ''), sid)
         saveRememberedUsername(sid)
         await persistSessionCookies()
         return true
@@ -658,8 +661,10 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
 
   const startElectricityKeepAlive = () => {
     stopElectricityKeepAlive()
-    // 教师工号没有学生电费授权，不得启动学生专属定时任务。
+    // 教师工号与纯学习通受限会话均不持有学生门户电费授权，不得启动电费定时保活。
     if (isTeacherRoleValue(state.role.value)) return
+    const method = String(localStorage.getItem(LOGIN_METHOD_KEY) || '').trim()
+    if (method.startsWith('chaoxing_')) return
     state.mutable.electricityKeepAliveTimer = window.setInterval(async () => {
       try {
         await invoke('refresh_electricity_token')

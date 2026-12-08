@@ -714,8 +714,8 @@ pub async fn ensure_chaoxing_sso(
                 hit.has_uid = has_uid;
                 hit.has_jw = has_jw;
                 hit.from_cache = true;
-                // 短票可能已过 2h：缓存命中时后台轻量续 jw_uf（不阻塞返回）
-                if !has_jw {
+                // 短票可能已过 2h：未熔断时顺带轻量续 jw_uf（熔断期内快速跳过，不拖慢纯学习通模块）
+                if !has_jw && !HbutClient::is_jw_uf_bridge_backed_off() {
                     let _ = client.ensure_chaoxing_academic_session().await;
                 }
                 return Ok(json!({
@@ -760,8 +760,13 @@ pub async fn ensure_chaoxing_sso(
                     at_ms: now_unix_ms(),
                 };
                 mark_ready_with_ttl(diag.clone(), SSO_TTL_COOKIE_REUSE);
-                // 学习通票有效时补教务 2h 短票（jw_uf）
-                let jw_ok = client.ensure_chaoxing_academic_session().await;
+                // 学习通票有效时仅在未熔断情况下探测/续期教务 2h 短票（jw_uf）：
+                // 有效短票在 90min 软 TTL 内为 O(1) 内存返回，过期短票自动续期，教务 502 熔断期快速跳过。
+                let jw_ok = if HbutClient::is_jw_uf_bridge_backed_off() {
+                    false
+                } else {
+                    client.ensure_chaoxing_academic_session().await
+                };
                 if !sid.is_empty() {
                     client.persist_session_cookies(&sid);
                 }

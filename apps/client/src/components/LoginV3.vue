@@ -18,7 +18,6 @@ import {
   seedTestAccountCaches
 } from '../utils/test_account_fixtures.js'
 import {
-  buildChaoxingAccountKey,
   buildHbutAccountKey,
   loadChaoxingRememberedPassword,
   loadPortalRememberedPassword,
@@ -26,16 +25,23 @@ import {
   syncPortalRememberCredential
 } from '../utils/credential_storage.js'
 import {
+  CHAOXING_ACCOUNT_KEY,
+  CHAOXING_REMEMBER_KEY,
+  persistChaoxingCredentials,
+  resolveChaoxingStudentId as resolveChaoxingStudentIdHelper,
+  writeChaoxingBoundSid
+} from '../utils/chaoxing_login_helper'
+import {
   NON_OFFICIAL_DISCLAIMER_EN,
   NON_OFFICIAL_DISCLAIMER_ZH
 } from '../config/app_store_policy'
 import { saveRememberedUsername } from '../utils/remembered_username.js'
 import { normalizePortalAccountId } from '../utils/portal_account.js'
 import { normalizeLoginRole, readLoginFormAccount, readLoginRole, writeLoginFormAccount, writeLoginRole } from '../utils/login_role.js'
-import { isValidStudentId as isLikelyStudentId } from '../utils/student_id.js'
 import {
   isLoginInFlight,
   loginInFlightMethod,
+  releaseTimedOutLoginGate,
   resetLoginGateIfStale,
   runExclusiveLogin,
   waitForInFlightLogin
@@ -84,9 +90,6 @@ const LOGIN_MODE_PREF_KEY = 'hbu_login_entry_mode'
 const LOGIN_TEMP_FLAG_KEY = 'hbu_login_temporary'
 const LOGOUT_REASON_KEY = 'hbu_logout_reason'
 const TEMP_SESSION_EXPIRED_REASON = 'temp_session_expired'
-const CHAOXING_ACCOUNT_KEY = 'hbu_cx_account'
-const CHAOXING_PASSWORD_KEY = 'hbu_cx_password'
-const CHAOXING_REMEMBER_KEY = 'hbu_cx_remember'
 
 const LOGIN_MODES = [
   {
@@ -220,61 +223,13 @@ const canSubmitChaoxingPasswordLogin = computed(() => {
   return !loading.value
 })
 
-const pickStudentIdCandidate = (payload) => {
-  if (!payload || typeof payload !== 'object') return ''
-  const candidates = [
-    payload.student_id,
-    payload.studentId,
-    payload?.data?.student_id,
-    payload?.data?.studentId,
-    payload?.data?.xh,
-    payload?.xh
-  ]
-  for (const item of candidates) {
-    const sid = String(item || '').trim()
-    if (isLikelyStudentId(sid)) {
-      return sid
-    }
-  }
-  return ''
-}
-
-const resolveChaoxingStudentId = async (payload = null) => {
-  const payloadSid = pickStudentIdCandidate(payload)
-  if (payloadSid) return payloadSid
-
-  const cachedSid = String(localStorage.getItem('hbu_username') || '').trim()
-  if (isLikelyStudentId(cachedSid)) return cachedSid
-
-  if (isTauriRuntime()) {
-    try {
-      const studentInfo = await invoke('fetch_student_info')
-      const infoSid = pickStudentIdCandidate(studentInfo)
-      if (infoSid) return infoSid
-    } catch (e) {
-      pushDebug(`学习通学号解析失败(fetch_student_info): ${e.message || e}`)
-    }
-  }
-
-  try {
-    const res = await axios.post(`${API_BASE}/v2/student_info`)
-    const sid = pickStudentIdCandidate(res?.data)
-    if (sid) return sid
-  } catch (e) {
-    pushDebug(`学习通学号解析失败(v2/student_info): ${e.response?.data?.error || e.message || e}`)
-  }
-
-  const accountCandidates = [
-    String(payload?.account || '').trim(),
-    String(chaoxingAccount.value || '').trim()
-  ]
-  for (const candidate of accountCandidates) {
-    if (isLikelyStudentId(candidate)) {
-      return candidate
-    }
-  }
-  return ''
-}
+const resolveChaoxingStudentId = (payload = null) =>
+  resolveChaoxingStudentIdHelper({
+    payload,
+    accountHint: chaoxingAccount.value,
+    apiBase: API_BASE,
+    onDebug: pushDebug
+  })
 
 /**
  * 归一化登录方式标记：写入本地存储的值只会是下面几个字面量之一。
@@ -476,8 +431,10 @@ const resumeInFlightLogin = async () => {
   // 门内在飞期间读取登录方式（请求结束会在 finally 中清理该标记）
   const method = loginInFlightMethod()
   const seq = ++resumeWatchSeq
+  const isChaoxingInFlight =
+    method === LOGIN_METHOD_CHAOXING_PASSWORD || method === LOGIN_METHOD_CHAOXING_QR
   loading.value = true
-  statusMsg.value = t('login.status.signingIn')
+  statusMsg.value = isChaoxingInFlight ? t('login.error.cx.signingIn') : t('login.status.signingIn')
   try {
     // #929：等待同样带上限 —— 门内可能是已失联的死 promise，
     // 界面必须在有限时间内恢复可交互，而不是永久转圈。
@@ -488,11 +445,20 @@ const resumeInFlightLogin = async () => {
     )
     if (seq !== resumeWatchSeq || outcome === null) return
     // 按门内标注的登录方式落地，避免把扫码/学习通登录落成门户密码登录（N2）
-    await applyPortalLoginResult(normalizePortalLoginOutcome(outcome), { method })
+    if (isChaoxingInFlight) {
+      await handleChaoxingLoginSuccess(outcome, method)
+    } else {
+      await applyPortalLoginResult(normalizePortalLoginOutcome(outcome), { method })
+    }
   } catch (e) {
     if (seq !== resumeWatchSeq) return
     const errMsg = e?.response?.data?.error || e?.message || t('login.error.unknown')
     statusMsg.value = `⚠️ ${friendlyLoginError(errMsg)}`
+    if (errMsg === t('login.error.submitTimeout')) {
+      releaseTimedOutLoginGate(LOGIN_SUBMIT_TIMEOUT_MS - 1000)
+    } else {
+      resetLoginGateIfStale()
+    }
   } finally {
     if (seq === resumeWatchSeq) loading.value = false
   }
@@ -510,21 +476,13 @@ const savePortalCredentials = async ({ account, secret, remember }) => {
   }
 }
 
-const saveChaoxingCredentials = async () => {
-  if (rememberMe.value) {
-    localStorage.setItem(CHAOXING_ACCOUNT_KEY, chaoxingAccount.value)
-    localStorage.setItem(CHAOXING_REMEMBER_KEY, 'true')
-    await saveRememberedCredential(
-      buildChaoxingAccountKey(chaoxingAccount.value),
-      chaoxingPassword.value
-    )
-    localStorage.removeItem(CHAOXING_PASSWORD_KEY)
-  } else {
-    localStorage.removeItem(CHAOXING_PASSWORD_KEY)
-    localStorage.setItem(CHAOXING_REMEMBER_KEY, 'false')
-    await saveRememberedCredential(buildChaoxingAccountKey(chaoxingAccount.value), '')
-  }
-}
+const saveChaoxingCredentials = (snapshot = null) =>
+  persistChaoxingCredentials({
+    account: String(snapshot?.account ?? chaoxingAccount.value ?? '').trim(),
+    secret: String(snapshot?.secret ?? chaoxingPassword.value ?? ''),
+    remember: snapshot ? Boolean(snapshot.remember) : rememberMe.value,
+    studentId: String(snapshot?.studentId ?? '').trim()
+  })
 
 const handleTestAccountLogin = async () => {
   loading.value = true
@@ -606,25 +564,48 @@ const handlePasswordLogin = async () => {
   }
 }
 
-const handleChaoxingLoginSuccess = async (payload, modeKey) => {
+const handleChaoxingLoginSuccess = async (payload, modeKey, credentialsSnapshot = null) => {
   const sid = await resolveChaoxingStudentId(payload)
   if (!sid) {
     throw new Error(t('login.error.cx.noStudentId'))
   }
+  const credentials = credentialsSnapshot ?? {
+    account: chaoxingAccount.value,
+    secret: chaoxingPassword.value,
+    remember: rememberMe.value
+  }
   username.value = sid
   authStore.establishSession({ studentId: sid, role: 'student' })
   saveRememberedUsername(sid)
-  await saveChaoxingCredentials()
+  const effectiveAccount = String(payload?.account || credentials.account || '').trim()
+  if (modeKey === LOGIN_METHOD_CHAOXING_PASSWORD && effectiveAccount) {
+    writeChaoxingBoundSid(effectiveAccount, sid)
+  }
   applyLoginMethodStorage(modeKey)
   localStorage.removeItem('hbu_manual_logout')
   localStorage.removeItem(LOGOUT_REASON_KEY)
   markLoginOnline()
-  statusMsg.value = t('login.cx.qr.successSyncing')
+  statusMsg.value =
+    modeKey === LOGIN_METHOD_CHAOXING_QR
+      ? t('login.cx.qr.successSyncing')
+      : t('login.status.signInSuccessSyncing')
   pushDebugList(payload?.debug)
-  emit('success', [])
+  // #932：与门户登录保持一致，走应用级通道交付结果，登录期间切页也不会丢失成功事件
+  publishPortalLoginSucceeded({ studentId: sid, method: modeKey })
+  // 密钥环写入异步不阻塞登录收口（与 applyPortalLoginResult 对齐）
+  if (modeKey === LOGIN_METHOD_CHAOXING_PASSWORD) {
+    void saveChaoxingCredentials({ ...credentials, studentId: sid }).catch(() => {
+      pushDebugLog('Login', '学习通登录成功，但保存本地凭据失败', 'warn')
+    })
+  }
 }
 
 const handleChaoxingPasswordLogin = async () => {
+  if (loading.value) return
+  if (isLoginInFlight() && !resetLoginGateIfStale()) {
+    void resumeInFlightLogin()
+    return
+  }
   if (!chaoxingAccount.value || !chaoxingPassword.value) {
     statusMsg.value = t('login.error.cx.enterCredentials')
     return
@@ -638,21 +619,36 @@ const handleChaoxingPasswordLogin = async () => {
     return
   }
 
+  const credentialsSnapshot = {
+    account: chaoxingAccount.value,
+    secret: chaoxingPassword.value,
+    remember: rememberMe.value
+  }
   loading.value = true
   statusMsg.value = t('login.error.cx.signingIn')
   try {
-    const payload = await runExclusiveLogin(
-      () =>
-        invoke('chaoxing_password_login', {
-          account: chaoxingAccount.value,
-          password: chaoxingPassword.value
-        }),
-      { method: LOGIN_METHOD_CHAOXING_PASSWORD }
+    // 带前端超时兜底与失联清理，杜绝原生命令慢/失联时界面无限转圈
+    const payload = await withTimeout(
+      runExclusiveLogin(
+        () =>
+          invoke('chaoxing_password_login', {
+            account: credentialsSnapshot.account,
+            password: credentialsSnapshot.secret
+          }),
+        { method: LOGIN_METHOD_CHAOXING_PASSWORD }
+      ),
+      LOGIN_SUBMIT_TIMEOUT_MS,
+      t('login.error.submitTimeout')
     )
-    await handleChaoxingLoginSuccess(payload, 'chaoxing_password')
+    await handleChaoxingLoginSuccess(payload, LOGIN_METHOD_CHAOXING_PASSWORD, credentialsSnapshot)
   } catch (e) {
-    statusMsg.value = tr('login.error.cx.signInFailed', { err: friendlyLoginError(e.message || e) })
-    pushDebug(`学习通密码登录失败: ${e.message || e}`)
+    const rawMsg = e?.message || String(e || '')
+    statusMsg.value = tr('login.error.cx.signInFailed', { err: friendlyLoginError(rawMsg) })
+    pushDebug(`学习通密码登录失败: ${rawMsg}`)
+    if (rawMsg === t('login.error.submitTimeout')) {
+      releaseTimedOutLoginGate(LOGIN_SUBMIT_TIMEOUT_MS - 1000)
+    }
+    resetLoginGateIfStale()
   } finally {
     loading.value = false
   }
@@ -722,17 +718,29 @@ const {
     publishPortalLoginSucceeded({ studentId: sid, method: LOGIN_METHOD_PORTAL_QR })
   },
   onConfirmChaoxingQr: async (uuid, enc) => {
-    const payload = await runExclusiveLogin(
-      () =>
-        invoke('chaoxing_qr_confirm_login', {
-          uuid,
-          enc,
-          accountHint: chaoxingAccount.value || undefined,
-          account_hint: chaoxingAccount.value || undefined
-        }),
-      { method: LOGIN_METHOD_CHAOXING_QR }
-    )
-    await handleChaoxingLoginSuccess(payload, 'chaoxing_qr_temp')
+    try {
+      const payload = await withTimeout(
+        runExclusiveLogin(
+          () =>
+            invoke('chaoxing_qr_confirm_login', {
+              uuid,
+              enc,
+              accountHint: chaoxingAccount.value || undefined,
+              account_hint: chaoxingAccount.value || undefined
+            }),
+          { method: LOGIN_METHOD_CHAOXING_QR }
+        ),
+        LOGIN_SUBMIT_TIMEOUT_MS,
+        t('login.error.submitTimeout')
+      )
+      await handleChaoxingLoginSuccess(payload, LOGIN_METHOD_CHAOXING_QR)
+    } catch (e) {
+      if ((e?.message || String(e || '')) === t('login.error.submitTimeout')) {
+        releaseTimedOutLoginGate(LOGIN_SUBMIT_TIMEOUT_MS - 1000)
+      }
+      resetLoginGateIfStale()
+      throw e
+    }
   }
 })
 

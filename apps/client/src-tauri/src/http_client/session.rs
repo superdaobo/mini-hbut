@@ -20,8 +20,15 @@ use std::time::{Duration, Instant};
 
 /// 超星教务 jw_uf 实测约 2 小时；在 90 分钟内进程内视为仍新鲜，避免无谓 xxtlogin。
 const JW_UF_SOFT_TTL: Duration = Duration::from_secs(90 * 60);
+/// 超星教务桥接单请求超时（正常 0.3~2s；服务端异常时会挂满 60s 再返 500，这里严格设界避免阻塞登录与写锁）。
+const JW_UF_BRIDGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
+/// 超星教务 jw_uf 轻量探针超时。
+const JW_UF_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// 超星教务桥接因超时 / 5xx / 502 维护页失败后的进程内熔断时长（60s 内快速跳过，避免连环卡死）。
+const JW_UF_BRIDGE_BACKOFF_TTL: Duration = Duration::from_secs(60);
 
 static JW_UF_READY_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+static JW_UF_BRIDGE_BACKOFF_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn normalize_cookie_blob(raw: &str) -> String {
     raw.replace('\r', "")
@@ -163,12 +170,33 @@ impl HbutClient {
         if let Ok(mut g) = JW_UF_READY_UNTIL.lock() {
             *g = None;
         }
+        if let Ok(mut g) = JW_UF_BRIDGE_BACKOFF_UNTIL.lock() {
+            *g = None;
+        }
     }
 
     fn mark_jw_uf_soft_fresh() {
         if let Ok(mut g) = JW_UF_READY_UNTIL.lock() {
             *g = Some(Instant::now() + JW_UF_SOFT_TTL);
         }
+        if let Ok(mut g) = JW_UF_BRIDGE_BACKOFF_UNTIL.lock() {
+            *g = None;
+        }
+    }
+
+    fn mark_jw_uf_bridge_backoff() {
+        if let Ok(mut g) = JW_UF_BRIDGE_BACKOFF_UNTIL.lock() {
+            *g = Some(Instant::now() + JW_UF_BRIDGE_BACKOFF_TTL);
+        }
+    }
+
+    pub fn is_jw_uf_bridge_backed_off() -> bool {
+        JW_UF_BRIDGE_BACKOFF_UNTIL
+            .lock()
+            .ok()
+            .and_then(|g| *g)
+            .map(|until| Instant::now() < until)
+            .unwrap_or(false)
     }
 
     fn jw_uf_soft_fresh() -> bool {
@@ -188,7 +216,7 @@ impl HbutClient {
             .unwrap_or_default()
     }
 
-    fn has_chaoxing_learning_cookies(&self) -> bool {
+    pub(crate) fn has_chaoxing_learning_cookies(&self) -> bool {
         let passport = self.chaoxing_cookie_header("https://passport2.chaoxing.com");
         let i = self.chaoxing_cookie_header("https://i.chaoxing.com");
         let blob = format!("{};{}", passport, i);
@@ -199,9 +227,48 @@ impl HbutClient {
                 || blob.contains("uf="))
     }
 
-    fn has_jw_uf_pair(&self) -> bool {
+    pub(crate) fn has_jw_uf_pair(&self) -> bool {
         let jw = self.chaoxing_cookie_header("https://hbut.jw.chaoxing.com");
         jw.contains("jw_uf=") && jw.contains("username=")
+    }
+
+    /// 判断当前客户端是否持有融合门户（CAS / 校内教务 / 一码通电费）会话。
+    ///
+    /// 注意：融合门户学生登录后也会通过 `try_bridge_cas_to_chaoxing` 把 `prefer_chaoxing_jwxt`
+    /// 置为 `true`，因此不能用 `prefer_chaoxing_jwxt` 判断是否纯学习通模式；必须通过门户域
+    /// 实际认证 Cookie、电费令牌或门户内存密码来区分，确保不误杀融合门户学生的电费保活。
+    pub(crate) fn has_portal_auth_session(&self) -> bool {
+        if self
+            .electricity_token
+            .as_deref()
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false)
+            || self
+                .last_password
+                .as_deref()
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
+        {
+            return true;
+        }
+        let auth = self.chaoxing_cookie_header("https://auth.hbut.edu.cn");
+        if auth.contains("CASTGC=")
+            || auth.contains("happyVoyage=")
+            || auth.contains("MOD_AUTH_CAS=")
+            || auth.contains("JSESSIONID=")
+        {
+            return true;
+        }
+        let jwxt = self.chaoxing_cookie_header("https://jwxt.hbut.edu.cn");
+        if jwxt.contains("JSESSIONID=")
+            || jwxt.contains("route=")
+            || jwxt.contains("jw_uf=")
+            || jwxt.contains("username=")
+        {
+            return true;
+        }
+        let code = self.chaoxing_cookie_header("https://code.hbut.edu.cn");
+        code.contains("JSESSIONID=") || code.contains("SESSION=") || code.contains("token=")
     }
 
     /// 轻量探测 jw_uf 是否仍被服务端接受（比完整 xxtlogin 便宜）
@@ -212,6 +279,7 @@ impl HbutClient {
             .header("X-Requested-With", "XMLHttpRequest")
             .header("Origin", "https://hbut.jw.chaoxing.com")
             .header("Referer", "https://hbut.jw.chaoxing.com/admin/")
+            .timeout(JW_UF_PROBE_TIMEOUT)
             .send()
             .await;
         match resp {
@@ -219,7 +287,9 @@ impl HbutClient {
                 let status = r.status();
                 let final_url = r.url().to_string();
                 let _ = r.text().await;
-                status.is_success() && !super::looks_like_academic_login_url(&final_url)
+                status.is_success()
+                    && !super::looks_like_academic_login_url(&final_url)
+                    && !super::looks_like_academic_maintenance_url(&final_url)
             }
             Err(_) => false,
         }
@@ -227,18 +297,27 @@ impl HbutClient {
 
     /// 学习通登录后补齐教务票据链，确保 `hbut.jw.chaoxing.com` 接口可直接访问。
     /// 短票 jw_uf 约 2 小时：90 分钟内进程复用；过期则走 xxtlogin 轻量续期（不重登学习通）。
+    /// 当学校教务 `/admin/login2` 异常（超时 / 5xx / 502 维护页）时立即早停并进入 60s 熔断，
+    /// 避免阻塞学习通登录、全局写锁以及纯学习通模块（课程/资料/签到/通知/预约）。
     pub async fn ensure_chaoxing_academic_session(&self) -> bool {
+        self.ensure_chaoxing_academic_session_with_options(false)
+            .await
+    }
+
+    /// 支持登录收口时强制重新 `xxtlogin` 换票（跳过旧 `jw_uf` 复用，防止换号串号）。
+    pub(crate) async fn ensure_chaoxing_academic_session_with_options(
+        &self,
+        force_rebridge: bool,
+    ) -> bool {
         let has_learning = self.has_chaoxing_learning_cookies();
         if !self.prefer_chaoxing_jwxt && !has_learning {
             return false;
         }
-        // 冷启动 hydrate 出学习通 cookie 时，也允许补教务短票
-        if has_learning && !self.prefer_chaoxing_jwxt {
-            // prefer 标志可能尚未设置
-            // 不直接 mutate self（&self）；桥接路径在 try_bridge 里会 set
+        if has_learning {
+            self.propagate_chaoxing_cookies_to_mooc();
         }
 
-        if self.has_jw_uf_pair() {
+        if !force_rebridge && self.has_jw_uf_pair() {
             if Self::jw_uf_soft_fresh() {
                 return true;
             }
@@ -250,14 +329,26 @@ impl HbutClient {
             println!("[调试] 教务短票 jw_uf 已失效（约 2h），开始 xxtlogin 续期");
         }
 
+        if Self::is_jw_uf_bridge_backed_off() {
+            println!("[调试] 超星教务桥接处于 60s 熔断冷却期，快速跳过避免阻塞");
+            return false;
+        }
+
         let base_url = format!(
             "https://i.chaoxing.com/base?t={}",
             super::utils::chrono_timestamp()
         );
-        let base_resp = match self.client.get(&base_url).send().await {
+        let base_resp = match self
+            .client
+            .get(&base_url)
+            .timeout(JW_UF_BRIDGE_REQUEST_TIMEOUT)
+            .send()
+            .await
+        {
             Ok(resp) => resp,
             Err(e) => {
                 println!("[调试] 学习通补票失败：访问 base 失败: {}", e);
+                Self::mark_jw_uf_bridge_backoff();
                 return false;
             }
         };
@@ -268,6 +359,7 @@ impl HbutClient {
             Ok(text) => text,
             Err(e) => {
                 println!("[调试] 学习通补票失败：读取 base 响应失败: {}", e);
+                Self::mark_jw_uf_bridge_backoff();
                 return false;
             }
         };
@@ -289,60 +381,84 @@ impl HbutClient {
         if bridge_urls.len() <= 1 {
             println!("[调试] 学习通补票：未在首页提取到 xxtlogin 链路，使用兜底链路");
         }
+        let mut upstream_unhealthy = false;
         for (idx, bridge_url) in bridge_urls.iter().enumerate() {
             let bridge_resp = self
                 .client
                 .get(bridge_url)
                 .header("Referer", "https://i.chaoxing.com/")
+                .timeout(JW_UF_BRIDGE_REQUEST_TIMEOUT)
                 .send()
                 .await;
             match bridge_resp {
                 Ok(resp) => {
+                    let status = resp.status();
+                    let final_url = resp.url().to_string();
                     println!(
                         "[调试] 学习通补票：xxtlogin[{}] status={}, final_url={}",
                         idx + 1,
-                        resp.status(),
-                        resp.url()
+                        status,
+                        final_url
                     );
                     let _ = resp.text().await;
+                    if self.has_jw_uf_pair() {
+                        break;
+                    }
+                    if status.is_server_error()
+                        || super::looks_like_academic_maintenance_url(&final_url)
+                    {
+                        println!(
+                            "[调试] 学习通补票：xxtlogin[{}] 命中教务维护/5xx（{}），立即早停并进入熔断",
+                            idx + 1,
+                            final_url
+                        );
+                        upstream_unhealthy = true;
+                        break;
+                    }
                 }
                 Err(e) => {
                     println!("[调试] 学习通补票：xxtlogin[{}] 请求失败: {}", idx + 1, e);
+                    // 超时/连接中断表明教务 login2 上游挂起，避免再串行吃满下一条兜底链路的超时
+                    if e.is_timeout() || e.is_connect() {
+                        upstream_unhealthy = true;
+                        break;
+                    }
                 }
             }
         }
 
-        let _ = self
-            .client
-            .get("https://hbut.jw.chaoxing.com/admin/")
-            .header("Referer", "https://i.chaoxing.com/")
-            .send()
-            .await;
-        let _ = self
-            .client
-            .post("https://hbut.jw.chaoxing.com/admin/getMenuList")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .header("Origin", "https://hbut.jw.chaoxing.com")
-            .header("Referer", "https://hbut.jw.chaoxing.com/admin/")
-            .send()
-            .await;
-        let _ = self
-            .client
-            .post("https://hbut.jw.chaoxing.com/admin/xsd/pkgl/xskb/checkWfwSfpj")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .header("Origin", "https://hbut.jw.chaoxing.com")
-            .header("Referer", "https://hbut.jw.chaoxing.com/admin/")
-            .send()
-            .await;
-        let _ = self
-            .client
-            .get(&format!(
-                "https://i.chaoxing.com/base?t={}",
-                super::utils::chrono_timestamp()
-            ))
-            .header("Referer", "https://hbut.jw.chaoxing.com/admin/")
-            .send()
-            .await;
+        if upstream_unhealthy && !self.has_jw_uf_pair() {
+            Self::mark_jw_uf_bridge_backoff();
+            return false;
+        }
+
+        if self.has_jw_uf_pair() {
+            let _ = self
+                .client
+                .get("https://hbut.jw.chaoxing.com/admin/")
+                .header("Referer", "https://i.chaoxing.com/")
+                .timeout(JW_UF_PROBE_TIMEOUT)
+                .send()
+                .await;
+            let _ = self
+                .client
+                .post("https://hbut.jw.chaoxing.com/admin/getMenuList")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Origin", "https://hbut.jw.chaoxing.com")
+                .header("Referer", "https://hbut.jw.chaoxing.com/admin/")
+                .timeout(JW_UF_PROBE_TIMEOUT)
+                .send()
+                .await;
+            let _ = self
+                .client
+                .post("https://hbut.jw.chaoxing.com/admin/xsd/pkgl/xskb/checkWfwSfpj")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Origin", "https://hbut.jw.chaoxing.com")
+                .header("Referer", "https://hbut.jw.chaoxing.com/admin/")
+                .timeout(JW_UF_PROBE_TIMEOUT)
+                .send()
+                .await;
+        }
 
         let jw_url = match Url::parse("https://hbut.jw.chaoxing.com") {
             Ok(v) => v,
@@ -385,6 +501,8 @@ impl HbutClient {
         );
         if ready {
             Self::mark_jw_uf_soft_fresh();
+        } else {
+            Self::mark_jw_uf_bridge_backoff();
         }
         ready
     }
@@ -494,8 +612,8 @@ impl HbutClient {
         true
     }
 
-    /// 将关键学习通 cookies 从 passport2/i 域传播到 mooc1 域
-    fn propagate_chaoxing_cookies_to_mooc(&self) {
+    /// 将关键学习通 cookies 从 passport2/i 域传播到学习通各业务子域（mooc/签到/通知/课表/预约）
+    pub(crate) fn propagate_chaoxing_cookies_to_mooc(&self) {
         let source_urls = ["https://passport2.chaoxing.com", "https://i.chaoxing.com"];
         let target_urls = [
             "https://mooc1.chaoxing.com",
@@ -503,6 +621,10 @@ impl HbutClient {
             "https://mooc2-ans.chaoxing.com",
             "https://i.chaoxing.com",
             "https://mobilelearn.chaoxing.com",
+            "https://notice.chaoxing.com",
+            "https://kb.chaoxing.com",
+            "https://v1.chaoxing.com",
+            "https://reserve.chaoxing.com",
         ];
         let key_names: &[&str] = &[
             "UID",
@@ -661,6 +783,16 @@ impl HbutClient {
                 super::looks_like_academic_login_url(&final_url)
             );
 
+            if super::looks_like_academic_maintenance_url(&final_url) {
+                crate::hbut_auth_log!(
+                    "[Auth] fetch_user_info 命中超星教务维护/502 页 final_url={}",
+                    final_url
+                );
+                return Err(
+                    "超星教务入口当前维护或异常（502），请稍后重试或使用融合门户登录".into(),
+                );
+            }
+
             if super::looks_like_academic_login_url(&final_url) {
                 // v3: 尝试通过 /admin/caslogin 补偿会话
                 if !repaired {
@@ -754,53 +886,9 @@ impl HbutClient {
     ) -> Result<UserInfo, Box<dyn std::error::Error + Send + Sync>> {
         // 先重置会话，避免历史脏 cookie 污染。
         self.reset_http_state();
-
-        let code_url: Url = "https://code.hbut.edu.cn".parse()?;
-        let auth_url: Url = "https://auth.hbut.edu.cn".parse()?;
-        let jwxt_url: Url = JWXT_BASE_URL.parse()?;
-        let chaoxing_url: Url = CHAOXING_JWXT_BASE_URL.parse()?;
-        let has_scoped = cookies.contains("Code:")
-            || cookies.contains("Auth:")
-            || cookies.contains("Jwxt:")
-            || cookies.contains("ChaoxingJwxt:");
-
-        let add_pairs = |jar: &Arc<Jar>, target_url: &Url, domain: &str, raw: &str| {
-            for (name, value) in parse_cookie_pairs(raw) {
-                jar.add_cookie_str(
-                    &format!("{}={}; Domain={}; Path=/", name, value, domain),
-                    target_url,
-                );
-            }
-        };
-
-        if has_scoped {
-            if let Some(raw) = extract_scoped_cookie_blob(cookies, "Code") {
-                add_pairs(&self.cookie_jar, &code_url, ".hbut.edu.cn", &raw);
-            }
-            if let Some(raw) = extract_scoped_cookie_blob(cookies, "Auth") {
-                add_pairs(&self.cookie_jar, &auth_url, ".hbut.edu.cn", &raw);
-            }
-            if let Some(raw) = extract_scoped_cookie_blob(cookies, "Jwxt") {
-                add_pairs(&self.cookie_jar, &jwxt_url, ".hbut.edu.cn", &raw);
-            }
-            if let Some(raw) = extract_scoped_cookie_blob(cookies, "ChaoxingJwxt") {
-                add_pairs(&self.cookie_jar, &chaoxing_url, ".chaoxing.com", &raw);
-                self.prefer_chaoxing_jwxt = true;
-            }
-        } else {
-            add_pairs(&self.cookie_jar, &jwxt_url, ".hbut.edu.cn", cookies);
-            if cookies.contains("xxtenc=")
-                || cookies.contains("p_auth_token=")
-                || cookies.contains("cx_p_token=")
-                || cookies.contains("jw_uf=")
-            {
-                add_pairs(&self.cookie_jar, &chaoxing_url, ".chaoxing.com", cookies);
-                self.prefer_chaoxing_jwxt = true;
-            }
-        }
+        self.restore_session_cookie_blob(cookies);
 
         // 学习通补票改为按需：仅在 fetch_user_info 命中登录页时由 session 模块触发。
-
         // 验证会话并按身份取用户信息（教师/学生链路不同）
         let user_info = self.resolve_session_user_info().await?;
         self.is_logged_in = true;
@@ -818,22 +906,48 @@ impl HbutClient {
     pub async fn resolve_session_user_info(
         &self,
     ) -> Result<UserInfo, Box<dyn std::error::Error + Send + Sync>> {
+        // 学习通受限会话下，若教务短票缺失且超星教务桥接正处于 60s 熔断冷却期，
+        // 直接走学习通主站 accountManage 校验在线态，避免登录后 2.5s 保活再次卡死全局写锁。
+        if self.prefer_chaoxing_jwxt
+            && !self.has_portal_auth_session()
+            && !self.has_jw_uf_pair()
+            && Self::is_jw_uf_bridge_backed_off()
+        {
+            if let Ok(profile) = self.fetch_chaoxing_account_profile().await {
+                println!(
+                    "[调试] 超星教务熔断中，已直通学习通账号页验证在线会话 student_id={}",
+                    profile.student_id
+                );
+                return Ok(profile);
+            }
+        }
         match self.fetch_user_info().await {
             Ok(info) => Ok(info),
             Err(err) => {
-                if !err.to_string().contains("不是学生账号") {
-                    return Err(err);
+                if err.to_string().contains("不是学生账号") {
+                    let identity = self.fetch_jwxt_identity().await?;
+                    return match identity {
+                        Some(identity) => Ok(UserInfo {
+                            student_id: identity.account_id,
+                            student_name: identity.name,
+                            role: crate::IdentityRole::Teacher,
+                            ..Default::default()
+                        }),
+                        None => Err(err),
+                    };
                 }
-                let identity = self.fetch_jwxt_identity().await?;
-                match identity {
-                    Some(identity) => Ok(UserInfo {
-                        student_id: identity.account_id,
-                        student_name: identity.name,
-                        role: crate::IdentityRole::Teacher,
-                        ..Default::default()
-                    }),
-                    None => Err(err),
+                // 学习通登录会话下，若超星教务桥接 502/超时不可用，
+                // 改用学习通主站 accountManage 校验登录态，避免误判已失效并触发死循环重登。
+                if self.prefer_chaoxing_jwxt || self.has_chaoxing_learning_cookies() {
+                    if let Ok(profile) = self.fetch_chaoxing_account_profile().await {
+                        println!(
+                            "[调试] 教务用户信息暂不可用，已通过学习通账号页验证在线会话 student_id={}",
+                            profile.student_id
+                        );
+                        return Ok(profile);
+                    }
                 }
+                Err(err)
             }
         }
     }
@@ -849,8 +963,10 @@ impl HbutClient {
         self.user_info = Some(user_info.clone());
         self.save_cookie_snapshot_to_file();
 
-        // 教师会话只维护教务身份；不得因保活触发学生电费接口。
-        if !user_info.role.is_teacher() {
+        // 教师会话只维护教务身份；纯学习通受限会话不持有融合门户 CAS 会话，
+        // 仅在持有融合门户会话（含已桥接学习通的门户学生）时触发学生电费保活，
+        // 既不回归融合门户学生电费保活，也避免纯学习通会话误撞 CAS。
+        if !user_info.role.is_teacher() && self.has_portal_auth_session() {
             let _ = self.ensure_electricity_token().await;
         }
 
@@ -1444,10 +1560,14 @@ impl HbutClient {
         let auth_url: Url = "https://auth.hbut.edu.cn".parse().expect("auth url");
         let jwxt_url: Url = JWXT_BASE_URL.parse().expect("jwxt url");
         let chaoxing_url: Url = CHAOXING_JWXT_BASE_URL.parse().expect("chaoxing url");
-        let has_scoped = cookies.contains("Code:")
-            || cookies.contains("Auth:")
-            || cookies.contains("Jwxt:")
-            || cookies.contains("ChaoxingJwxt:");
+        let has_extended_scoped = Self::session_cookie_domains()
+            .iter()
+            .any(|(key, _, _)| extract_scoped_cookie_blob(cookies, key).is_some());
+        let has_scoped = has_extended_scoped
+            || extract_scoped_cookie_blob(cookies, "Code").is_some()
+            || extract_scoped_cookie_blob(cookies, "Auth").is_some()
+            || extract_scoped_cookie_blob(cookies, "Jwxt").is_some()
+            || extract_scoped_cookie_blob(cookies, "ChaoxingJwxt").is_some();
 
         let add_pairs = |jar: &Arc<Jar>, target_url: &Url, domain: &str, raw: &str| {
             for (name, value) in parse_cookie_pairs(raw) {
@@ -1459,18 +1579,45 @@ impl HbutClient {
         };
 
         if has_scoped {
+            let mut has_portal_cookie_segment = false;
             if let Some(raw) = extract_scoped_cookie_blob(cookies, "Code") {
                 add_pairs(&self.cookie_jar, &code_url, ".hbut.edu.cn", &raw);
+                has_portal_cookie_segment = true;
             }
             if let Some(raw) = extract_scoped_cookie_blob(cookies, "Auth") {
                 add_pairs(&self.cookie_jar, &auth_url, ".hbut.edu.cn", &raw);
+                has_portal_cookie_segment = true;
             }
             if let Some(raw) = extract_scoped_cookie_blob(cookies, "Jwxt") {
                 add_pairs(&self.cookie_jar, &jwxt_url, ".hbut.edu.cn", &raw);
+                has_portal_cookie_segment = true;
             }
             if let Some(raw) = extract_scoped_cookie_blob(cookies, "ChaoxingJwxt") {
                 add_pairs(&self.cookie_jar, &chaoxing_url, ".chaoxing.com", &raw);
                 self.prefer_chaoxing_jwxt = true;
+            }
+            // 同步恢复 get_cookies() 导出的学习通扩展域分段（passport/i_chaoxing/mooc1 等），
+            // 避免教务短票缺失时丢失 .chaoxing.com 长效会话；
+            // 但若同时持有融合门户 Cookie 且无 ChaoxingJwxt 段，不强行劫持教务域名到超星教务。
+            let mut has_chaoxing_ext_segment = false;
+            for (key, origin, domain) in Self::session_cookie_domains() {
+                if matches!(*key, "code" | "auth" | "jwxt" | "chaoxing_jwxt") {
+                    continue;
+                }
+                if let Some(raw) = extract_scoped_cookie_blob(cookies, key) {
+                    if let Ok(origin_url) = Url::parse(origin) {
+                        add_pairs(&self.cookie_jar, &origin_url, domain, &raw);
+                        if *domain == ".chaoxing.com" {
+                            has_chaoxing_ext_segment = true;
+                        }
+                    }
+                }
+            }
+            if has_chaoxing_ext_segment && !has_portal_cookie_segment {
+                self.prefer_chaoxing_jwxt = true;
+            }
+            if self.has_chaoxing_learning_cookies() {
+                self.propagate_chaoxing_cookies_to_mooc();
             }
         } else {
             add_pairs(&self.cookie_jar, &jwxt_url, ".hbut.edu.cn", cookies);
@@ -1481,6 +1628,7 @@ impl HbutClient {
             {
                 add_pairs(&self.cookie_jar, &chaoxing_url, ".chaoxing.com", cookies);
                 self.prefer_chaoxing_jwxt = true;
+                self.propagate_chaoxing_cookies_to_mooc();
             }
         }
     }
@@ -1605,5 +1753,39 @@ mod tests {
 
         assert_eq!(client.last_username.as_deref(), Some("29990002"));
         assert_eq!(client.last_password.as_deref(), Some("secret-of-b"));
+    }
+
+    #[test]
+    fn restore_cookie_blob_preserves_extended_chaoxing_domains() {
+        let mut client = HbutClient::new();
+        client.reset_http_state();
+        let blob =
+            "passport: UID=100000001; cx_p_token=tok123; uf=uf456 | i_chaoxing: spaceFid=25368";
+        client.restore_session_cookie_blob(blob);
+        assert!(client.prefer_chaoxing_jwxt);
+        assert!(client.has_chaoxing_learning_cookies());
+        assert!(!client.has_portal_auth_session());
+        let mooc = client.cookie_header_for_origin("https://mooc1-api.chaoxing.com");
+        assert!(mooc.contains("UID=100000001"), "mooc cookies={mooc}");
+        let kb = client.cookie_header_for_origin("https://kb.chaoxing.com");
+        assert!(kb.contains("UID=100000001"), "kb cookies={kb}");
+
+        // 融合门户会话同时带有学习通扩展域（但无 ChaoxingJwxt 段）时，不得劫持教务域名，且应保留门户电费会话判定
+        client.reset_http_state();
+        let portal_blob = "Auth: CASTGC=tgt-1 | Jwxt: JSESSIONID=jw-1 | passport: UID=100000001; cx_p_token=tok123";
+        client.restore_session_cookie_blob(portal_blob);
+        assert!(!client.prefer_chaoxing_jwxt);
+        assert!(client.has_portal_auth_session());
+        assert!(client.has_chaoxing_learning_cookies());
+    }
+
+    #[test]
+    fn jw_uf_bridge_backoff_tracks_and_clears_on_invalidate() {
+        HbutClient::invalidate_jw_uf_soft_ttl();
+        assert!(!HbutClient::is_jw_uf_bridge_backed_off());
+        HbutClient::mark_jw_uf_bridge_backoff();
+        assert!(HbutClient::is_jw_uf_bridge_backed_off());
+        HbutClient::invalidate_jw_uf_soft_ttl();
+        assert!(!HbutClient::is_jw_uf_bridge_backed_off());
     }
 }

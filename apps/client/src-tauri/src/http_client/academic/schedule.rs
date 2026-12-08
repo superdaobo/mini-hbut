@@ -324,6 +324,19 @@ impl HbutClient {
         &self,
         semester: Option<&str>,
     ) -> Result<ScheduleResult, ScheduleError> {
+        // 学习通受限会话下，若超星教务已处于 60s 熔断且无教务短票，直接走学习通原生课表，
+        // 避免先串行打 3 次校历与 5 个 xhid 入口才超时回退。
+        if self.prefer_chaoxing_jwxt
+            && !self.has_portal_auth_session()
+            && !self.has_jw_uf_pair()
+            && Self::is_jw_uf_bridge_backed_off()
+        {
+            if let Ok(fallback) = self.fetch_chaoxing_kb_schedule(semester).await {
+                if !fallback.0.is_empty() {
+                    return Ok(fallback);
+                }
+            }
+        }
         let semester = match semester.map(str::trim).filter(|s| !s.is_empty()) {
             Some(semester) => semester.to_owned(),
             None => self
@@ -336,8 +349,35 @@ impl HbutClient {
                 .map(str::to_owned)
                 .unwrap_or_else(crate::semester_catalog::current_semester_by_date),
         };
-        self.fetch_schedule_for_semester(self.academic_base_url(), &semester)
-            .await
+        let primary_result = self
+            .fetch_schedule_for_semester(self.academic_base_url(), &semester)
+            .await;
+        match primary_result {
+            Ok(res) => Ok(res),
+            Err(primary_err) => {
+                // 学习通登录态下，若超星教务入口（hbut.jw.chaoxing.com）维护/502/超时，
+                // 自动回退拉取学习通原生课表接口（kb.chaoxing.com/pc/curriculum/getMyLessons），
+                // 保证当前学期课表、今日安排与当前周次正常可用。
+                if self.prefer_chaoxing_jwxt || self.has_chaoxing_learning_cookies() {
+                    match self.fetch_chaoxing_kb_schedule(Some(&semester)).await {
+                        Ok(fallback) if !fallback.0.is_empty() => {
+                            println!(
+                                "[调试] 教务课表暂不可用（{}），已回退学习通原生课表：{} 门，当前第 {} 周",
+                                primary_err,
+                                fallback.0.len(),
+                                fallback.1
+                            );
+                            return Ok(fallback);
+                        }
+                        Ok(_) => {}
+                        Err(kb_err) => {
+                            println!("[调试] 学习通原生课表回退失败: {}", kb_err);
+                        }
+                    }
+                }
+                Err(primary_err)
+            }
+        }
     }
 
     async fn fetch_schedule_for_semester(
@@ -483,6 +523,9 @@ impl HbutClient {
                     }
                 };
 
+                if looks_like_academic_maintenance_url(&referer) {
+                    return Err("超星教务系统暂时不可用（502 维护中），请稍后再试".into());
+                }
                 if looks_like_academic_login_url(&referer) {
                     if self.prefer_chaoxing_jwxt && !*repaired && repair_session().await {
                         *repaired = true;

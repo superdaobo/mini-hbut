@@ -49,4 +49,21 @@ describe('登录成功交付通道契约（#928 / #932）', () => {
     const source = readSource('app/coordinators/AuthCoordinator.ts')
     expect(source).toContain('state.studentId.value !== sid')
   })
+
+  it('学习通密码/扫码登录具备超时兜底、失联自愈与应用级通道交付', () => {
+    const source = readSource('components/LoginV3.vue')
+    const cxPwdStart = source.indexOf('const handleChaoxingPasswordLogin')
+    const cxPwdEnd = source.indexOf('useLoginQrFlows({', cxPwdStart)
+    expect(cxPwdStart).toBeGreaterThan(-1)
+    expect(cxPwdEnd).toBeGreaterThan(cxPwdStart)
+    const cxPwdBlock = source.slice(cxPwdStart, cxPwdEnd)
+    expect(cxPwdBlock).toContain('withTimeout(')
+    expect(cxPwdBlock).toContain('LOGIN_SUBMIT_TIMEOUT_MS')
+    expect(cxPwdBlock).toContain('resetLoginGateIfStale()')
+
+    const cxSuccessStart = source.indexOf('const handleChaoxingLoginSuccess')
+    const cxSuccessBlock = source.slice(cxSuccessStart, cxPwdStart)
+    expect(cxSuccessBlock).toContain('publishPortalLoginSucceeded')
+    expect(cxSuccessBlock).toContain('writeChaoxingBoundSid')
+  })
 })
