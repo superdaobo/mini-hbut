@@ -37,6 +37,10 @@ export default mergeConfig(
     build: {
       outDir,
       emptyOutDir: true,
+      // 官网演示包直接发布至生产 CDN，任何情况下都强制压缩（禁止被 dev-build 的 MINI_HBUT_BUILD_PROFILE=dev-fast 透传关闭压缩）
+      minify: 'esbuild',
+      cssMinify: true,
+      chunkSizeWarningLimit: 900,
       // 演示包体积可略大；仍关闭 sourcemap
       sourcemap: false,
       rollupOptions: {

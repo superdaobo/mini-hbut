@@ -72,6 +72,8 @@ runs:
       working-directory: website-next
       env:
         ENFORCE_WEBSITE_BUDGET: ${{ inputs.enforce-budget }}
+        # 显式锁定官网构建 profile 为 release，阻断调用方（如 dev-build.yml）顶层 dev-fast 环境变量透传关闭压缩
+        MINI_HBUT_BUILD_PROFILE: release
       run: |
         set -euo pipefail
         if [ "$ENFORCE_WEBSITE_BUDGET" = "true" ]; then
@@ -85,6 +87,8 @@ runs:
       if: inputs.verify-github-pages == 'true'
       shell: bash
       working-directory: website-next
+      env:
+        MINI_HBUT_BUILD_PROFILE: release
       run: |
         set -euo pipefail
         rm -rf dist
