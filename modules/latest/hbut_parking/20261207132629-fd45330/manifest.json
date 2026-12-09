@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_parking",
+  "module_name": "湖工挪车",
+  "version": "20261207132629-fd45330",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/hbut_parking/20261207132629-fd45330/bundle.zip",
+  "package_sha256": "bc42ea856d894430f97daec09fa441b5e7e1578f652bb225390b8bfc963fd9c4",
+  "package_size": 30274,
+  "entry_path": "index.html",
+  "published_at": "2026-12-07T13:26:40.293Z",
+  "release_notes": "湖工挪车：Rush Hour 风格出库闯关与排行榜",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/hbut_parking/20261207132629-fd45330/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1,
+  "release_seq": 1796650000,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "tG03LJuEIuxWHyhzkN_yBOmwXagAnihyHWshLUZ3pik7uQKbStB383DEt7Z5H22W1QEjg5PJ-YKzlhVXF2G7BA"
+  }
+}

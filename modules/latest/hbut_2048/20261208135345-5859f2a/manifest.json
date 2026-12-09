@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_2048",
+  "module_name": "2048 湖工大版",
+  "version": "20261208135345-5859f2a",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/hbut_2048/20261208135345-5859f2a/bundle.zip",
+  "package_sha256": "60874599833e7e749e71e4e61d944d048e1484cf0889a181144f7269a88ac2d4",
+  "package_size": 28813,
+  "entry_path": "index.html",
+  "published_at": "2026-12-08T13:53:50.034Z",
+  "release_notes": "2048 湖工大版模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/hbut_2048/20261208135345-5859f2a/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1,
+  "release_seq": 1796738030,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "K3Lvdfwf3mYdELFyffesGoISYOccI0E9IL6wWisL9o0pMz6kG237qsAY5jv-umcB031rbybUgtu-JwS3kouWDw"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "jump_out_hbut",
+  "module_name": "跳出湖工大",
+  "version": "20261209023950-e7c8a68",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/jump_out_hbut/20261209023950-e7c8a68/bundle.zip",
+  "package_sha256": "dde0e2949a0638b636926b19930d886648fda7897644ce932876c258194f0436",
+  "package_size": 182038,
+  "entry_path": "index.html",
+  "published_at": "2026-12-09T02:40:07.647Z",
+  "release_notes": "跳出湖工大模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/jump_out_hbut/20261209023950-e7c8a68/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1,
+  "release_seq": 1796784007,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "nksgiCtvmvhnAz5QGQ9sS1fbmiTU8poOcETOts3zEdJkxBJXIhaRhC74kC0UObT_ZE-9GFtOtnZeFg4YNMBwCg"
+  }
+}

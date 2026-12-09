@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "module_id": "more_panel",
+  "module_name": "湖工游乐场总面板",
+  "version": "20261207132629-fd45330",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/more_panel/20261207132629-fd45330/bundle.zip",
+  "package_sha256": "f275d8219e5ad9aa07398265c167ca6287e36a269e4d7f62818a73e5d1467380",
+  "package_size": 5733,
+  "entry_path": "index.html",
+  "published_at": "2026-12-07T13:26:48.565Z",
+  "release_notes": "更多页总面板：积分摘要 + 游戏入口（远程内嵌，与其它游戏同形态）",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/more_panel/20261207132629-fd45330/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "main",
+  "release_seq": 1796650008,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "c8ZrL65rxGVo6bUTrGUjbDb25QqSihW8AqEvvP_TqzqQsAPyfcTfg3DJ3t_weO2WHc9Otm2jukBFINLfiHLOBg"
+  }
+}

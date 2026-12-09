@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_miner",
+  "module_name": "湖工矿工",
+  "version": "1.4.15",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/hbut_miner/1.4.15/bundle.zip",
+  "package_sha256": "d7047df75d84cf57bcc92bfd70eafd24d60f11e09b73cc3bf19dce4c775e94b3",
+  "package_size": 32007,
+  "entry_path": "index.html",
+  "published_at": "2026-12-07T13:56:07.688Z",
+  "release_notes": "湖工矿工模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/hbut_miner/1.4.15/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "f9a27c3f69fef5ba6e6ca959f352b04e3cbcc5f08cc9d3d11f9f1f2590a392a7",
+  "sdk_protocol_version": 1,
+  "release_seq": 1796651767,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "WxIYEGahApPeHaPIJjp3wxDKJp2i_RppJslsB5s7KuYJap7cBAC-8dsMtg0gMgVSxWWEfR4odgL22ybywjhsDA"
+  }
+}
