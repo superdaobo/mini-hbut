@@ -1,0 +1,1 @@
+import{a2 as n}from"./runtime-bridge-CdNW_6zp.js";import"./more-modules-CPRoXuOU.js";import"./vue-core-CHJ_-BG5.js";async function i(e){await n("plugin:keep-screen-on|keep_screen_on",{enable:e})}export{i as keepScreenOn};
