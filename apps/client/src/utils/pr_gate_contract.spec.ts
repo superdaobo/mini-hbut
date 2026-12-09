@@ -98,4 +98,17 @@ describe('PR fast gate', () => {
       dependency === job && checkedVariables.includes(`"$${variable}"`)
     ))).toBeDefined()
   })
+
+  it('locks website-next /app-demo build to minified release profile even under dev-fast', () => {
+    const demoConfig = read('apps/client/vite.website-demo.config.ts')
+    expect(demoConfig).toContain("minify: 'esbuild'")
+    expect(demoConfig).toContain('cssMinify: true')
+
+    const syncScript = read('website-next/scripts/sync-app-demo.mjs')
+    expect(syncScript).toContain("MINI_HBUT_BUILD_PROFILE: 'release'")
+    expect(syncScript).not.toContain('process.env.MINI_HBUT_BUILD_PROFILE')
+
+    const websiteAction = read('.github/actions/build-website-next/action.yml')
+    expect(websiteAction).toContain('MINI_HBUT_BUILD_PROFILE: release')
+  })
 })
