@@ -58,7 +58,9 @@ aes = "0.8"
 cbc = "0.1"
 rand = "0.8"
 thiserror = "1.0"
-rusqlite = { version = "0.41.0", features = ["bundled", "backup"] }
+rusqlite = { version = "0.41.0", features = ["bundled", "backup", "serialize"] }
+# 同目录独占临时文件，校验后以不覆盖已有文件的方式发布数据库备份。
+tempfile = "3"
 chrono = { version = "0.4.43", features = ["serde"] }
 html-escape = "0.2"
 urlencoding = "2.1"
@@ -140,7 +142,6 @@ mobile-slim = []
 proptest = "1"
 proptest-derive = "0.5"
 wiremock = "0.6"
-tempfile = "3"
 # 测试专用：qr_decode.rs 的 #[cfg(test)] 单测用 qrcode 生成 QR 图（签到解码本身用 rqrr）。
 # 不进入发布依赖图（[dependencies] 中 qrcode 仍为 optional，仅 mobile-full 启用）。
 qrcode = "0.14"

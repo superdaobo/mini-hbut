@@ -4,14 +4,13 @@
 //! - 备份是显式操作（函数或 tauri command），绝不自动恢复、绝不覆盖正式库；
 //! - 备份只写入指定的 backup 子目录，文件名带 时间戳(毫秒)+pid+进程内原子序号，
 //!   同秒/同毫秒连续或并发备份时也保证唯一；
-//! - 先写临时文件，完成后 integrity_check 通过再 rename，保证任一时刻磁盘上
+//! - 先写临时文件，完成后 integrity_check 通过再提交，保证任一时刻磁盘上
 //!   只有完整备份（原子命名）；任何失败都清理临时文件，不残留 .tmp；
 //! - 备份内容包含用户会话 cookies/令牌与本地缓存数据，属于敏感文件，用户须
 //!   妥善保护（详见 docs/architecture/phase3-convergence.md）；
 //! - 有限保留：只保留最近 `keep` 份（clamp 到 1..=BACKUP_KEEP_MAX），超出部分
 //!   按文件名（时间戳前缀）删除最旧的；
-//! - 加密备份（`backup_database_encrypted`）只把密文写入目标目录，明文 SQLite
-//!   只存在于本次调用创建的 staging 目录中，完成或失败都会清理。
+//! - 加密备份（`backup_database_encrypted`）只把密文写入目标目录，明文 SQLite 快照仅保留于内存。
 
 use chrono::Local;
 use rusqlite::{Connection, Result};
@@ -108,11 +107,35 @@ fn prune_backups(
     Ok((pruned, kept))
 }
 
+// SQLite 可能在校验时创建同名前缀的 WAL/SHM。每次操作独占短目录，
+// 失败或完成后由临时目录统一回收，绝不删除目录中已存在的用户文件。
+fn scratch_directory(parent: &Path) -> Result<tempfile::TempDir> {
+    tempfile::Builder::new()
+        .prefix(".bk-")
+        .tempdir_in(parent)
+        .map_err(io_to_rusqlite_err)
+}
+
+fn pending_file(dir: &Path, bytes: &[u8]) -> Result<tempfile::TempPath> {
+    use std::io::Write;
+    let mut file = tempfile::NamedTempFile::new_in(dir).map_err(io_to_rusqlite_err)?;
+    file.write_all(bytes).map_err(io_to_rusqlite_err)?;
+    if !bytes.is_empty() {
+        file.as_file().sync_all().map_err(io_to_rusqlite_err)?;
+    }
+    Ok(file.into_temp_path())
+}
+
+fn publish_file(temp: tempfile::TempPath, destination: &Path) -> Result<()> {
+    temp.persist_noclobber(destination)
+        .map_err(|error| io_to_rusqlite_err(error.error))
+}
+
 /// 备份数据库到 `backup_dir`（显式调用，不自动执行）。
 ///
 /// - 使用 SQLite 在线备份 API，源库无需关闭，可安全备份 WAL 模式库；
-/// - 备份文件名 `{db_stem}-{yyyyMMdd-HHmmss-fff}-{pid}-{seq}.db`，先写 `.tmp`，
-///   完整性校验通过后再 rename（原子命名），失败清理临时文件；
+/// - 备份文件名 `{db_stem}-{yyyyMMdd-HHmmss.fff}-{pid}-{seq}.db`，先写独占临时文件，
+///   完整性校验通过后再发布（不覆盖已有路径），失败清理临时文件；
 /// - `Busy/Locked` 时 sleep 有限重试（上限 20 次 × 50ms），绝不 busy-spin；
 /// - 保留最近 `keep` 份（clamp 到 1..=[`BACKUP_KEEP_MAX`]），多余旧备份被清理。
 pub fn backup_database<P: AsRef<Path>, Q: AsRef<Path>>(
@@ -143,65 +166,54 @@ pub fn backup_database<P: AsRef<Path>, Q: AsRef<Path>>(
     let seq = BACKUP_SEQ.fetch_add(1, Ordering::Relaxed);
     let final_name = format!("{stem}-{ts}-{pid}-{seq:04}.db", pid = std::process::id());
     let final_path = dir.join(&final_name);
-    let tmp_path = dir.join(format!("{final_name}.tmp"));
-
-    // 备份+校验+rename+保留策略整体执行；任何失败都清理 .tmp，避免残留
-    let result = (|| -> Result<BackupReport> {
-        {
-            // 源连接：只读打开，避免备份过程中被误写
-            let src =
-                Connection::open_with_flags(&src_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            let mut dst = Connection::open(&tmp_path)?;
-            // 目标连接同样设置 busy_timeout：备份 API 目标写锁冲突时在 SQLite 层等待
-            dst.busy_timeout(Duration::from_millis(5000))?;
-            let backup = Backup::new(&src, &mut dst)?;
-            let mut busy_attempts = 0u32;
-            loop {
-                match backup.step(100) {
-                    Ok(StepResult::Done) => break,
-                    Ok(StepResult::Busy | StepResult::Locked) => {
-                        busy_attempts += 1;
-                        if busy_attempts >= BACKUP_BUSY_MAX_ATTEMPTS {
-                            return Err(busy_timeout_error(
-                                "backup 持续 Busy/Locked，达到重试上限",
-                            ));
-                        }
-                        std::thread::sleep(Duration::from_millis(50));
+    let scratch = scratch_directory(&dir)?;
+    let tmp_path = pending_file(scratch.path(), &[])?;
+    {
+        // 源连接：只读打开，避免备份过程中被误写
+        let src =
+            Connection::open_with_flags(&src_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut dst = Connection::open(&tmp_path)?;
+        // 目标连接同样设置 busy_timeout：备份 API 目标写锁冲突时在 SQLite 层等待
+        dst.busy_timeout(Duration::from_millis(5000))?;
+        let backup = Backup::new(&src, &mut dst)?;
+        let mut busy_attempts = 0u32;
+        loop {
+            match backup.step(100) {
+                Ok(StepResult::Done) => break,
+                Ok(StepResult::Busy | StepResult::Locked) => {
+                    busy_attempts += 1;
+                    if busy_attempts >= BACKUP_BUSY_MAX_ATTEMPTS {
+                        return Err(busy_timeout_error("backup 持续 Busy/Locked，达到重试上限"));
                     }
-                    Ok(StepResult::More) => {}
-                    // StepResult 标记 #[non_exhaustive]，未来新增变体保守视为暂时性，也走有限重试
-                    Ok(_) => {
-                        busy_attempts += 1;
-                        if busy_attempts >= BACKUP_BUSY_MAX_ATTEMPTS {
-                            return Err(busy_timeout_error(
-                                "backup step 返回未知变体且反复出现，达到重试上限",
-                            ));
-                        }
-                        std::thread::sleep(Duration::from_millis(50));
-                    }
-                    Err(e) => return Err(e),
+                    std::thread::sleep(Duration::from_millis(50));
                 }
+                Ok(StepResult::More) => {}
+                // StepResult 标记 #[non_exhaustive]，未来新增变体保守视为暂时性，也走有限重试
+                Ok(_) => {
+                    busy_attempts += 1;
+                    if busy_attempts >= BACKUP_BUSY_MAX_ATTEMPTS {
+                        return Err(busy_timeout_error(
+                            "backup step 返回未知变体且反复出现，达到重试上限",
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => return Err(e),
             }
         }
-        // rename 前先校验完整性：损坏的备份绝不落地为正式备份名
-        verify_backup(&tmp_path)?;
-        // 原子命名：临时文件写完后 rename 为最终备份名（同目录，保证原子）
-        std::fs::rename(&tmp_path, &final_path).map_err(io_to_rusqlite_err)?;
-
-        // 有限保留：按文件名排序（时间戳前缀），只留最新 keep 份
-        let (pruned, kept) = prune_backups(&dir, &stem, "db", keep)?;
-        Ok(BackupReport {
-            backup_path: final_path,
-            pruned,
-            kept,
-            keep_policy: keep,
-        })
-    })();
-
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp_path);
     }
-    result
+    // rename 前先校验完整性：损坏的备份绝不落地为正式备份名
+    verify_backup(&tmp_path)?;
+    publish_file(tmp_path, &final_path)?;
+
+    // 有限保留：按文件名排序（时间戳前缀），只留最新 keep 份
+    let (pruned, kept) = prune_backups(&dir, &stem, "db", keep)?;
+    Ok(BackupReport {
+        backup_path: final_path,
+        pruned,
+        kept,
+        keep_policy: keep,
+    })
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -218,7 +230,8 @@ fn secret_to_rusqlite_err(error: crate::secret_envelope::SecretEnvelopeError) ->
 
 /// 创建带版本头与完整性认证的加密数据库备份。
 ///
-/// 明文 SQLite 只存在于本次调用创建的 staging 目录中，完成或失败都会清理。
+/// 同一个只读快照中检查完整性并序列化（含已提交的 WAL 页）。不在目标目录
+/// 落地明文，且不会在长路径下重复拼接库名、嵌套备份目录及第二个时间戳。
 pub fn backup_database_encrypted<P: AsRef<Path>, Q: AsRef<Path>>(
     db_path: P,
     backup_dir: Q,
@@ -229,51 +242,46 @@ pub fn backup_database_encrypted<P: AsRef<Path>, Q: AsRef<Path>>(
 
     static ENCRYPTED_BACKUP_SEQ: AtomicUsize = AtomicUsize::new(0);
     let keep = keep.clamp(1, BACKUP_KEEP_MAX);
-    let dir = backup_dir.as_ref().to_path_buf();
-    std::fs::create_dir_all(&dir).map_err(io_to_rusqlite_err)?;
-    let staging = dir.join(format!(
-        ".encrypted-backup-staging-{}-{}",
+    let dir = backup_dir.as_ref();
+    let source = resolve_db_path(db_path);
+    let encrypted = {
+        let mut conn =
+            Connection::open_with_flags(&source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        // 连接离开作用域即结束只读事务，包括校验或加密失败路径。
+        conn.execute_batch("BEGIN DEFERRED")?;
+        verify_connection(&conn)?;
+        let snapshot = conn.serialize(rusqlite::MAIN_DB)?;
+        crate::secret_envelope::encrypt_bytes(master_key, &snapshot)
+            .map_err(secret_to_rusqlite_err)?
+    };
+
+    std::fs::create_dir_all(dir).map_err(io_to_rusqlite_err)?;
+    let stem = source
+        .file_stem()
+        .map(|v| v.to_string_lossy().to_string())
+        .unwrap_or_else(|| "db".to_string());
+    let ts = Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
+    let name = format!(
+        "{stem}-{ts}-{}-{:04}.mhbbackup",
         std::process::id(),
         ENCRYPTED_BACKUP_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&staging).map_err(io_to_rusqlite_err)?;
+    );
+    let final_path = dir.join(name);
+    let temp = pending_file(dir, encrypted.as_bytes())?;
+    drop(encrypted);
+    // 写盘后立即做认证解密，避免损坏文件被正式命名。
+    let written = std::fs::read_to_string(&temp).map_err(io_to_rusqlite_err)?;
+    crate::secret_envelope::decrypt_bytes(master_key, &written).map_err(secret_to_rusqlite_err)?;
+    publish_file(temp, &final_path)?;
 
-    let result = (|| -> Result<EncryptedBackupReport> {
-        let plain = backup_database(db_path.as_ref(), &staging, 1)?;
-        let bytes = std::fs::read(&plain.backup_path).map_err(io_to_rusqlite_err)?;
-        let encrypted = crate::secret_envelope::encrypt_bytes(master_key, &bytes)
-            .map_err(secret_to_rusqlite_err)?;
-        let stem = db_path
-            .as_ref()
-            .file_stem()
-            .map(|value| value.to_string_lossy().to_string())
-            .unwrap_or_else(|| "db".to_string());
-        let ts = Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
-        let name = format!(
-            "{stem}-{ts}-{}-{:04}.mhbbackup",
-            std::process::id(),
-            ENCRYPTED_BACKUP_SEQ.fetch_add(1, Ordering::Relaxed)
-        );
-        let final_path = dir.join(&name);
-        let tmp_path = dir.join(format!("{name}.tmp"));
-        std::fs::write(&tmp_path, encrypted.as_bytes()).map_err(io_to_rusqlite_err)?;
-        // 写盘后立即做认证解密，避免损坏文件被正式命名。
-        let written = std::fs::read_to_string(&tmp_path).map_err(io_to_rusqlite_err)?;
-        crate::secret_envelope::decrypt_bytes(master_key, &written)
-            .map_err(secret_to_rusqlite_err)?;
-        std::fs::rename(&tmp_path, &final_path).map_err(io_to_rusqlite_err)?;
-
-        let (pruned, kept) = prune_backups(&dir, &stem, "mhbbackup", keep)?;
-        Ok(EncryptedBackupReport {
-            backup_path: final_path,
-            pruned,
-            kept,
-            keep_policy: keep,
-        })
-    })();
-
-    let _ = std::fs::remove_dir_all(&staging);
-    result
+    let (pruned, kept) = prune_backups(dir, &stem, "mhbbackup", keep)?;
+    Ok(EncryptedBackupReport {
+        backup_path: final_path,
+        pruned,
+        kept,
+        keep_policy: keep,
+    })
 }
 
 /// 将加密备份恢复到一个不存在的新路径；绝不覆盖正式数据库。
@@ -295,17 +303,16 @@ pub fn restore_encrypted_backup<P: AsRef<Path>, Q: AsRef<Path>>(
     let envelope = std::fs::read_to_string(backup_path).map_err(io_to_rusqlite_err)?;
     let bytes = crate::secret_envelope::decrypt_bytes(master_key, &envelope)
         .map_err(secret_to_rusqlite_err)?;
-    let tmp = destination.with_extension("restore.tmp");
-    let result = (|| -> Result<PathBuf> {
-        std::fs::write(&tmp, bytes).map_err(io_to_rusqlite_err)?;
-        verify_backup(&tmp)?;
-        std::fs::rename(&tmp, &destination).map_err(io_to_rusqlite_err)?;
-        Ok(destination.clone())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+    let parent = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let scratch = scratch_directory(parent)?;
+    let tmp = pending_file(scratch.path(), &bytes)?;
+    verify_backup(&tmp)?;
+    // 即使先前的 exists() 检查后其他进程创建了目标，也必须拒绝覆盖。
+    publish_file(tmp, &destination)?;
+    Ok(destination)
 }
 
 /// 列出 backup 目录中**属于指定数据库（stem）**的备份文件（按时间戳升序，即最旧在前），
@@ -330,6 +337,10 @@ pub fn verify_backup<P: AsRef<Path>>(backup_path: P) -> Result<()> {
         backup_path.as_ref(),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )?;
+    verify_connection(&conn)
+}
+
+fn verify_connection(conn: &Connection) -> Result<()> {
     let result: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
     if result.trim() == "ok" {
         Ok(())
@@ -607,6 +618,57 @@ mod tests {
             assert!(folder.is_dir());
             assert!(others.iter().all(|name| dir.join(name).is_file()));
         }
+    }
+
+    #[test]
+    fn encrypted_backup_captures_committed_wal_only_and_preserves_neighbors() {
+        let root = tempfile::tempdir().unwrap();
+        let db = root.path().join("source.db");
+        let db_conn = Connection::open(&db).unwrap();
+        db_conn
+            .execute_batch(
+                "PRAGMA page_size=8192; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+             CREATE TABLE sample(val INTEGER); INSERT INTO sample VALUES (42);
+             BEGIN IMMEDIATE; INSERT INTO sample VALUES (99);",
+            )
+            .unwrap();
+        let dir = root.path().join("backups");
+        let key = rand::random::<[u8; 32]>();
+        let report = backup_database_encrypted(&db, &dir, 2, &key).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let target = root.path().join("dest.db");
+        let neighbor = target.with_extension("restore.tmp");
+        std::fs::write(&neighbor, b"unrelated").unwrap();
+        restore_encrypted_backup(report.backup_path, &target, &key).unwrap();
+        assert_eq!(std::fs::read(&neighbor).unwrap(), b"unrelated");
+        let restored = Connection::open(target).unwrap();
+        let total: i64 = restored
+            .query_row("SELECT SUM(val) FROM sample", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(total, 42);
+    }
+
+    #[test]
+    fn publishing_refuses_to_clobber_a_racing_writer_and_cleans_temp() {
+        let root = tempfile::tempdir().unwrap();
+        let dest = root.path().join("dest.db");
+        let temp = pending_file(root.path(), b"pending").unwrap();
+        std::fs::write(&dest, b"unrelated").unwrap();
+        assert!(publish_file(temp, &dest).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"unrelated");
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn failed_snapshot_never_creates_source_or_leaks_temp() {
+        let root = tempfile::tempdir().unwrap();
+        let missing = root.path().join("missing.db");
+        let dir = root.path().join("backup");
+        let key = rand::random::<[u8; 32]>();
+        assert!(backup_database(&missing, &dir, 1).is_err());
+        assert!(backup_database_encrypted(&missing, &dir, 1, &key).is_err());
+        assert!(!missing.exists());
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
     }
 
     /// 加密备份 → 恢复：恢复目标必须不存在；错误密钥必须被拒绝。
