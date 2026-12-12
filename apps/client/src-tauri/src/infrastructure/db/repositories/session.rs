@@ -197,6 +197,14 @@ fn clean_session(path: &Path, student_id: &str, action: SessionCleanup) -> Resul
     };
     let changed = tx.execute(sql, params![sid])?;
     clear_domain_cookies(&tx, Some(sid))?;
+    if matches!(action, SessionCleanup::DeleteAccount)
+        && tx.table_exists(None, "online_learning_tasks_cache")?
+    {
+        tx.execute(
+            "DELETE FROM online_learning_tasks_cache WHERE student_id = ?1",
+            params![sid],
+        )?;
+    }
     tx.commit()?;
     Ok(changed > 0)
 }
@@ -853,6 +861,30 @@ mod tests {
             .is_empty());
         assert!(delete_user_session(&path, sid).is_err());
         assert!(get_user_session(&path, sid).unwrap().is_some());
+    }
+
+    #[test]
+    fn task_cache_survives_reopen_and_is_removed_only_for_the_deleted_account() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("learning.db");
+        init_db(&path).unwrap();
+        let table = "online_learning_tasks_cache";
+        for owner in ["first", "second"] {
+            crate::db::save_cache(&path, table, owner, &serde_json::json!({"owner": owner}))
+                .unwrap();
+        }
+        init_db(&path).unwrap();
+        let read = |owner| {
+            crate::db::get_cache(&path, table, owner)
+                .unwrap()
+                .map(|(data, _)| data)
+        };
+        assert_eq!(read("first").unwrap()["owner"], "first");
+        clear_user_session_cookies(&path, "first").unwrap();
+        assert!(read("first").is_some());
+        delete_user_session(&path, "first").unwrap();
+        assert!(read("first").is_none());
+        assert_eq!(read("second").unwrap()["owner"], "second");
     }
 
     /// #755：删除账号只删目标行（含 v2 域 cookie），其余账号不受影响；

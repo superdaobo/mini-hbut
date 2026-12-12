@@ -850,10 +850,11 @@ pub fn run() {
             // #1054：座位预约提交（快速预约链路：验证码 + 提交随机串 + 提交）
             transport::tauri::library_reserve::library_reserve_seat_submit_prepare,
             transport::tauri::library_reserve::library_reserve_seat_submit,
-            transport::tauri::chaoxing::chaoxing_fetch_exams_all_courses,
-            transport::tauri::chaoxing::chaoxing_fetch_study_record,
-            transport::tauri::chaoxing::chaoxing_fetch_works_all_courses,
-            transport::tauri::chaoxing::chaoxing_resolve_task_url,
+            transport::tauri::chaoxing::tasks::chaoxing_fetch_exams_all_courses,
+            transport::tauri::chaoxing::tasks::chaoxing_fetch_study_record,
+            transport::tauri::chaoxing::tasks::chaoxing_fetch_tasks_all_courses,
+            transport::tauri::chaoxing::tasks::chaoxing_fetch_works_all_courses,
+            transport::tauri::chaoxing::tasks::chaoxing_resolve_task_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

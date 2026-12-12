@@ -18,8 +18,8 @@ use super::shared::{
     extract_display_name_from_state, extract_meta_json, now_sync_time, parse_cookie_value,
     read_cache, record_sync_run, resolve_student_id, save_cache, summarize_course_count,
     summarize_pending_count, DynError, CACHE_CHAOXING_COURSES, CACHE_CHAOXING_OUTLINE,
-    CACHE_CHAOXING_PROGRESS, CACHE_OVERVIEW, CACHE_YUKETANG_COURSES, CACHE_YUKETANG_OUTLINE,
-    CACHE_YUKETANG_PROGRESS, PLATFORM_CHAOXING, PLATFORM_YUKETANG,
+    CACHE_CHAOXING_PROGRESS, CACHE_CHAOXING_TASKS, CACHE_OVERVIEW, CACHE_YUKETANG_COURSES,
+    CACHE_YUKETANG_OUTLINE, CACHE_YUKETANG_PROGRESS, PLATFORM_CHAOXING, PLATFORM_YUKETANG,
 };
 #[cfg(feature = "mobile-full")]
 use super::yuketang_courses::yuketang_fetch_courses;
@@ -231,6 +231,9 @@ pub fn clear_online_learning_cache(
     let clear_platform = platform.map(|item| item.trim().to_lowercase());
 
     clear_cache(CACHE_OVERVIEW, sid);
+    if clear_platform.as_deref() != Some(PLATFORM_YUKETANG) {
+        clear_cache(CACHE_CHAOXING_TASKS, sid);
+    }
     match clear_platform.as_deref() {
         Some(PLATFORM_CHAOXING) => {
             clear_cache(CACHE_CHAOXING_COURSES, &cache_key(sid, "courses"));

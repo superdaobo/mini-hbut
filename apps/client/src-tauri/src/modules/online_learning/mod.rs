@@ -17,12 +17,12 @@
 
 pub mod chaoxing_cards;
 pub mod chaoxing_courses;
-// P4-B（#1343）：作业/考试「只查不做」跨课程聚合（共用一份 60s 缓存）
-pub mod chaoxing_exam;
 pub mod chaoxing_outline;
 pub mod chaoxing_session;
 // P4-C（#1344）：学习记录（stat2 学情统计）通用取数
 pub mod chaoxing_study;
+// P4-B（#1343）：作业/考试只读聚合，共享一份账号级快照。
+pub(crate) mod chaoxing_tasks;
 pub mod chaoxing_work;
 pub mod service;
 mod shared;

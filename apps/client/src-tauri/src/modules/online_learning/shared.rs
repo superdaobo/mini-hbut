@@ -24,6 +24,7 @@ pub(crate) const PLATFORM_CHAOXING: &str = "chaoxing";
 pub(crate) const PLATFORM_YUKETANG: &str = "yuketang";
 pub(crate) const CACHE_OVERVIEW: &str = "online_learning_overview_cache";
 pub(crate) const CACHE_CHAOXING_COURSES: &str = "online_learning_chaoxing_courses_cache";
+pub(crate) const CACHE_CHAOXING_TASKS: &str = "online_learning_tasks_cache";
 pub(crate) const CACHE_CHAOXING_OUTLINE: &str = "online_learning_chaoxing_outline_cache";
 pub(crate) const CACHE_CHAOXING_PROGRESS: &str = "online_learning_chaoxing_progress_cache";
 pub(crate) const CACHE_YUKETANG_COURSES: &str = "online_learning_yuketang_courses_cache";

@@ -24,23 +24,17 @@
 //! ## 成本控制
 //!
 //! 每门课 1 次 index（取 pEnc）+ 3 次维度请求 = 4 次；34 门课 ≈ 136 次。
-//! 并发限 5 + **60 秒内存缓存**（同一学期签名命中直接返回），单课程失败不影响整体。
+//! 限制跨课程并发。单课程失败时仍展示其余结果，只有完整响应会替换上次快照。
 
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use super::shared::{err_box, DynError};
+use crate::http_client::HbutClient;
 use chrono::{Local, TimeZone};
 use futures::stream::{self, StreamExt};
 use serde_json::{json, Value};
-use tokio::sync::Mutex;
 
-use super::shared::{err_box, now_sync_time, read_cache, save_cache, DynError};
-use crate::http_client::HbutClient;
-
-/// 内存缓存时长（同一页面会话内命中）
-const CACHE_TTL: Duration = Duration::from_secs(60);
-/// 磁盘缓存「新鲜」时长：超过就后台刷新（但仍先把旧数据画出来，避免空白等 20 秒）
-const DISK_TTL_SECS: i64 = 600;
 /// 跨课程并发上限（#1434：控制移动端与桌面端内存峰值，避免 16 并发触发 OOM / Jetsam 强杀）。
 #[cfg(any(target_os = "android", target_os = "ios"))]
 const CONCURRENCY: usize = 4;
@@ -48,8 +42,6 @@ const CONCURRENCY: usize = 4;
 const CONCURRENCY: usize = 6;
 /// 未匹配当前学期标签时的回退抓取课程上限，避免一次性拉取全部历史学期（34+ 门课）引发请求风暴。
 const MAX_FALLBACK_COURSES: usize = 12;
-/// 聚合结果磁盘缓存表
-const CACHE_TASKS: &str = "online_learning_tasks_cache";
 /// 单次请求超时
 const REQ_TIMEOUT: Duration = Duration::from_secs(15);
 /// 浏览器 UA（stat2 对非常规 UA 会返回空壳）
@@ -89,41 +81,20 @@ pub(crate) struct TaskItem {
     /// 班级完成率（作业）
     pub avg_finish_rate: Option<f64>,
     /// 官方页直达链接（**带 enc 票据，可能过期，调用方需现取**）
+    #[serde(skip)]
     pub url: String,
     /// 是否已完成
     pub finished: bool,
 }
 
-/// 聚合结果的缓存元信息（前端据此决定是否后台刷新）
-#[derive(Debug, Clone, Default, serde::Serialize)]
-pub(crate) struct CacheMeta {
-    pub cached: bool,
-    /// 磁盘缓存年龄（秒）
-    pub age_seconds: i64,
-    /// 是否已超过新鲜期（前端应静默 force 刷新一次）
-    pub stale: bool,
-}
-
 /// 一次聚合的结果
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct TaskBundle {
     pub items: Vec<TaskItem>,
     /// 各课程 `work.finishCount` 之和（已完成作业数）
     pub finished_work_total: i64,
     /// 失败的课程数（诊断用）
     pub failed_courses: usize,
-}
-
-struct CacheEntry {
-    key: String,
-    at: Instant,
-    items: Vec<TaskItem>,
-    finished_work_total: i64,
-}
-
-static TASK_CACHE: OnceLock<Mutex<Option<CacheEntry>>> = OnceLock::new();
-
-fn cache_slot() -> &'static Mutex<Option<CacheEntry>> {
-    TASK_CACHE.get_or_init(|| Mutex::new(None))
 }
 
 fn semester_label_regex() -> &'static regex::Regex {
@@ -301,10 +272,12 @@ fn normalize_task(item: &Value, course: &CourseRef) -> Option<TaskItem> {
         return None;
     }
     // 已完成的不进「待做」清单
-    if item
-        .get("isFinish")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+    let finished = item.get("isFinish");
+    if finished.and_then(Value::as_bool) == Some(true)
+        || value_to_i64(finished) == Some(1)
+        || finished
+            .and_then(Value::as_str)
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
     {
         return None;
     }
@@ -362,9 +335,50 @@ fn normalize_task(item: &Value, course: &CourseRef) -> Option<TaskItem> {
     })
 }
 
-/// 单门课：取 pEnc → 拉 `behindTask` / `importWeekTask` / `work`。
-async fn collect_course(client: &HbutClient, course: &CourseRef) -> (Vec<TaskItem>, i64, bool) {
-    let http = &client.client;
+async fn task_dimension(
+    client: &HbutClient,
+    course: &CourseRef,
+    enc: &super::chaoxing_study::StudyEnc,
+    dimension: &str,
+) -> Option<Value> {
+    client
+        .client
+        .get(format!(
+            "https://stat2-ans.chaoxing.com/stat2/study-data/{dimension}"
+        ))
+        .query(&[
+            ("clazzid", course.clazz_id.as_str()),
+            ("courseid", course.course_id.as_str()),
+            ("cpi", course.cpi.as_str()),
+            ("ut", "s"),
+            ("pEnc", enc.penc.as_str()),
+        ])
+        .header("Referer", &enc.index_url)
+        .header("User-Agent", UA)
+        .timeout(REQ_TIMEOUT)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json::<Value>()
+        .await
+        .ok()
+}
+
+fn task_rows(response: &Value) -> Option<&[Value]> {
+    let data = response.get("data")?;
+    data.as_array()
+        .or_else(|| data.get("resultList")?.as_array())
+        .map(Vec::as_slice)
+}
+
+/// 点击直达链接只查待办，不必再请求整门课的完成统计。
+async fn collect_course(
+    client: &HbutClient,
+    course: &CourseRef,
+    include_counts: bool,
+) -> (Vec<TaskItem>, i64, bool) {
     let enc = match super::chaoxing_study::fetch_study_enc(
         client,
         &course.course_id,
@@ -376,159 +390,41 @@ async fn collect_course(client: &HbutClient, course: &CourseRef) -> (Vec<TaskIte
         Ok(enc) => enc,
         Err(_) => return (Vec::new(), 0, true),
     };
-    let index_url = enc.index_url.clone();
-    let penc = enc.penc.clone();
-    if penc.is_empty() {
-        // 课程未开通学情统计：不算失败，只是没有待办
-        return (Vec::new(), 0, false);
-    }
-
     let mut items = Vec::new();
-    let mut finished_total = 0i64;
     let mut failed = false;
-    for dim in ["behindTask", "importWeekTask"] {
-        let url = format!(
-            "https://stat2-ans.chaoxing.com/stat2/study-data/{dim}?clazzid={}&courseid={}&cpi={}&ut=s&pEnc={penc}",
-            course.clazz_id, course.course_id, course.cpi
-        );
-        let resp = http
-            .get(&url)
-            .header("Referer", &index_url)
-            .header("User-Agent", UA)
-            .timeout(REQ_TIMEOUT)
-            .send()
-            .await;
-        let Ok(resp) = resp else {
+    for dimension in ["behindTask", "importWeekTask"] {
+        let response = task_dimension(client, course, &enc, dimension).await;
+        let Some(rows) = response.as_ref().and_then(task_rows) else {
             failed = true;
             continue;
         };
-        let Ok(value) = resp.json::<Value>().await else {
-            continue;
-        };
-        let data = value.get("data").cloned().unwrap_or(Value::Null);
-        // behindTask.data 是数组；importWeekTask.data.resultList 是数组
-        let list = if data.is_array() {
-            data.as_array().cloned().unwrap_or_default()
-        } else {
-            data.get("resultList")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default()
-        };
-        for raw in list {
-            if let Some(task) = normalize_task(&raw, course) {
-                items.push(task);
-            }
-        }
+        items.extend(rows.iter().filter_map(|row| normalize_task(row, course)));
     }
-
-    // work 维度只取「已完成作业数」用于统计
-    let work_url = format!(
-        "https://stat2-ans.chaoxing.com/stat2/study-data/work?clazzid={}&courseid={}&cpi={}&ut=s&pEnc={penc}",
-        course.clazz_id, course.course_id, course.cpi
-    );
-    if let Ok(resp) = http
-        .get(&work_url)
-        .header("Referer", &index_url)
-        .header("User-Agent", UA)
-        .timeout(REQ_TIMEOUT)
-        .send()
-        .await
-    {
-        if let Ok(value) = resp.json::<Value>().await {
-            finished_total = value
-                .get("data")
-                .and_then(|d| value_to_i64(d.get("finishCount")))
-                .unwrap_or(0);
-        }
-    }
-
-    (items, finished_total, failed)
+    let finished = if include_counts {
+        let response = task_dimension(client, course, &enc, "work").await;
+        value_to_i64(
+            response
+                .as_ref()
+                .and_then(|v| v.pointer("/data/finishCount")),
+        )
+        .filter(|count| *count >= 0)
+    } else {
+        Some(0)
+    };
+    (
+        items,
+        finished.unwrap_or_default(),
+        failed || finished.is_none(),
+    )
 }
 
-/// 跨课程聚合待办任务（带 60s 内存缓存，不持有全局 `HbutClient` 锁）。
-///
-/// 返回 `(bundle, from_cache)`。缓存键由「课程集合签名」决定：换学期/换课程会自然失效。
+/// 每次刷新只做一轮有界并发遍历，两栏使用同一批结果。
 pub(crate) async fn collect_pending_tasks(
     client: &HbutClient,
     courses: &[CourseRef],
-    force: bool,
-) -> Result<(TaskBundle, CacheMeta), DynError> {
-    if courses.is_empty() {
-        return Ok((
-            TaskBundle {
-                items: Vec::new(),
-                finished_work_total: 0,
-                failed_courses: 0,
-            },
-            CacheMeta::default(),
-        ));
-    }
-
-    let mut signature = String::new();
-    for course in courses {
-        signature.push_str(&course.course_id);
-        signature.push(':');
-        signature.push_str(&course.clazz_id);
-        signature.push(';');
-    }
-    let key = format!("{}|{}", courses.len(), signature);
-
-    {
-        let guard = cache_slot().lock().await;
-        if let Some(entry) = guard.as_ref() {
-            if !force && entry.key == key && entry.at.elapsed() < CACHE_TTL {
-                return Ok((
-                    TaskBundle {
-                        items: entry.items.clone(),
-                        finished_work_total: entry.finished_work_total,
-                        failed_courses: 0,
-                    },
-                    CacheMeta {
-                        cached: true,
-                        age_seconds: 0,
-                        stale: false,
-                    },
-                ));
-            }
-        }
-    }
-
-    // 磁盘缓存：**先显示后刷新** —— 冷启动/隔天进来时不必等 20 秒聚合
-    if !force {
-        if let Some((cached, _sync)) = read_cache(CACHE_TASKS, &key) {
-            let at_ms = cached.get("at_ms").and_then(Value::as_i64).unwrap_or(0);
-            let age_secs = ((chrono::Local::now().timestamp_millis() - at_ms) / 1000).max(0);
-            if at_ms > 0 {
-                if let Some(items) = cached.get("items").and_then(Value::as_array) {
-                    let items: Vec<TaskItem> = items
-                        .iter()
-                        .filter_map(|item| serde_json::from_value::<TaskItem>(item.clone()).ok())
-                        .collect();
-                    let finished = cached
-                        .get("finished_work_total")
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0);
-                    let stale = age_secs > DISK_TTL_SECS;
-                    return Ok((
-                        TaskBundle {
-                            items,
-                            finished_work_total: finished,
-                            failed_courses: 0,
-                        },
-                        CacheMeta {
-                            cached: true,
-                            age_seconds: age_secs,
-                            stale,
-                        },
-                    ));
-                }
-            }
-        }
-    }
-
+) -> TaskBundle {
     let results: Vec<(Vec<TaskItem>, i64, bool)> = stream::iter(courses.iter().cloned())
-        .map(|course| async move { collect_course(client, &course).await })
+        .map(|course| async move { collect_course(client, &course, true).await })
         .buffer_unordered(CONCURRENCY)
         .collect()
         .await;
@@ -540,16 +436,19 @@ pub(crate) async fn collect_pending_tasks(
         if failed {
             failed_courses += 1;
         }
-        finished_work_total += finished;
+        finished_work_total = finished_work_total.saturating_add(finished);
         items.extend(course_items);
     }
 
-    // 去重（同 id + 同课程 + 同类型）：behindTask 与 importWeekTask 会重复给同一条任务
+    // 同一任务可同时出现在逾期和本周清单。不同班级的同号任务仍要保留。
     let mut seen = std::collections::HashSet::new();
     items.retain(|item| {
-        seen.insert(format!(
-            "{}|{}|{}",
-            item.course_id, item.event_type, item.id
+        seen.insert((
+            item.course_id.clone(),
+            item.clazz_id.clone(),
+            item.cpi.clone(),
+            item.event_type.clone(),
+            item.id.clone(),
         ))
     });
     // 按截止时间升序；没有截止时间的排最后
@@ -560,31 +459,11 @@ pub(crate) async fn collect_pending_tasks(
         (None, None) => a.name.cmp(&b.name),
     });
 
-    let bundle = TaskBundle {
-        items: items.clone(),
+    TaskBundle {
+        items,
         finished_work_total,
         failed_courses,
-    };
-    // 落磁盘缓存（下次冷启动直接出数，再后台刷新）
-    save_cache(
-        CACHE_TASKS,
-        &key,
-        &json!({
-            "at_ms": chrono::Local::now().timestamp_millis(),
-            "items": items,
-            "finished_work_total": finished_work_total,
-        }),
-    );
-    {
-        let mut guard = cache_slot().lock().await;
-        *guard = Some(CacheEntry {
-            key,
-            at: Instant::now(),
-            items,
-            finished_work_total,
-        });
     }
-    Ok((bundle, CacheMeta::default()))
 }
 
 /// 待办统计（按类型分别计数；`now_ms` 用于判定逾期）
@@ -622,48 +501,19 @@ pub(crate) async fn prepare_task_courses(
 ) -> Result<(Vec<CourseRef>, HbutClient), DynError> {
     // ⚠️ 课程列表**不要跟着 force 刷新**：那是远程拉取（实测约 20s），
     // 而这里的 force 只表示「重新聚合待办」。课程列表由课程中心页的「刷新」负责。
-    let payload = super::chaoxing_courses::chaoxing_fetch_courses(client, None, false).await?;
+    let owner = client.active_account_id().map(str::to_owned);
+    let payload =
+        super::chaoxing_courses::chaoxing_fetch_courses(client, owner.as_deref(), false).await?;
+    if payload
+        .pointer("/platform_status/connected")
+        .and_then(Value::as_bool)
+        == Some(false)
+    {
+        return Err(err_box("学习通会话未就绪，请重新加载课程"));
+    }
     let all_courses = parse_courses(&payload, None);
     let courses = default_courses(&all_courses, semester);
     Ok((courses, client.clone()))
-}
-
-/// 无锁阶段：基于已准备的课程列表与 客户端快照 聚合作业清单。
-pub(crate) async fn fetch_works_from_courses(
-    client: &HbutClient,
-    courses: &[CourseRef],
-    semester: Option<&str>,
-    force: bool,
-) -> Result<Value, DynError> {
-    let (bundle, cache_meta) = collect_pending_tasks(client, courses, force).await?;
-    let works: Vec<TaskItem> = bundle
-        .items
-        .iter()
-        .filter(|item| item.event_type == "work")
-        .cloned()
-        .collect();
-    let stats = summarize(&works, bundle.finished_work_total);
-    let nearest = works.first().map(|item| {
-        json!({
-            "name": item.name,
-            "course": item.course,
-            "deadline_text": item.deadline_text,
-        })
-    });
-    Ok(json!({
-        "success": true,
-        "items": works,
-        "stats": stats,
-        "nearest": nearest,
-        "courses": courses.len(),
-        "failed_courses": bundle.failed_courses,
-        "cached": cache_meta.cached,
-        "cache_age_seconds": cache_meta.age_seconds,
-        "cache_stale": cache_meta.stale,
-        "semester": semester.unwrap_or(""),
-        "sync_time": now_sync_time(),
-        "notice": "本页仅显示作业清单，作答请到学习通官方页",
-    }))
 }
 
 /// 单课程待办（供「点击时实时取 URL」使用：enc 票据会过期，不能缓存）。
@@ -673,7 +523,7 @@ pub(crate) async fn resolve_course_task(
     task_id: &str,
     event_type: &str,
 ) -> Result<Option<TaskItem>, DynError> {
-    let (items, _, failed) = collect_course(client, course).await;
+    let (items, _, failed) = collect_course(client, course, false).await;
     if failed && items.is_empty() {
         return Err(err_box("学习通待办接口暂时不可用，请稍后重试"));
     }
@@ -826,9 +676,22 @@ mod tests {
     }
 
     #[test]
+    fn empty_task_rows_are_distinct_from_unavailable_or_invalid_responses() {
+        assert_eq!(task_rows(&json!({"data": []})), Some([].as_slice()));
+        assert_eq!(
+            task_rows(&json!({"data": {"resultList": []}})),
+            Some([].as_slice())
+        );
+        assert!(task_rows(&json!({"data": null})).is_none());
+        assert!(task_rows(&json!({"error": "session"})).is_none());
+    }
+
+    #[test]
     fn drops_finished_and_irrelevant_types() {
-        let finished = json!({"name": "x", "eventType": "work", "isFinish": true});
-        assert!(normalize_task(&finished, &course()).is_none());
+        for flag in [json!(true), json!(1), json!("1"), json!("true")] {
+            let finished = json!({"name": "x", "eventType": "work", "isFinish": flag});
+            assert!(normalize_task(&finished, &course()).is_none());
+        }
         for other in ["job", "test", "topic", ""] {
             let raw = json!({"name": "x", "eventType": other});
             assert!(
