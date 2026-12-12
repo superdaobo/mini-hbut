@@ -37,8 +37,7 @@ pub struct ModuleBundlePrepareRequest {
     pub entry_path: String,
     #[serde(default, alias = "moduleName")]
     pub module_name: String,
-    /// #1166 T05：前端取到的原始清单（含 signature）。缺省时按 `HBUT_ALLOW_UNSIGNED_MODULES`
-    /// 决定是否允许（默认拒绝）。
+    /// 前端取到的原始清单。正式构建必须签名。
     #[serde(default)]
     pub manifest: Option<serde_json::Value>,
 }
@@ -57,6 +56,8 @@ pub struct ModuleBundlePrepareResult {
     pub source: String,
     /// #1166 T05：清单是否通过发布者验签。`false` 时模块不得获得任何敏感能力。
     pub trusted: bool,
+    /// 只返回已验签清单声明的范围，未签名预览始终为空。
+    pub permissions: Vec<String>,
     /// 通过验签时的发布者 key_id（未签名为空）。
     #[serde(skip_serializing_if = "String::is_empty")]
     pub publisher_key_id: String,
@@ -157,9 +158,10 @@ fn sanitize_storage_segment(raw: &str, field: &str) -> Result<String, String> {
     if value.is_empty() {
         return Err(format!("{} 不能为空", field));
     }
-    if !value
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+    if matches!(value, "." | "..")
+        || !value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
     {
         return Err(format!("{} 包含非法字符", field));
     }
@@ -527,7 +529,6 @@ pub async fn prepare_module_bundle(
     let version = sanitize_storage_segment(&req.version, "version")?;
     let min_compatible_version =
         sanitize_optional_storage_segment(&req.min_compatible_version, "min_compatible_version")?;
-    let requested_entry = normalize_relative_path(&req.entry_path, "index.html")?;
     let package_url = req.package_url.trim().to_string();
     let mut package_urls: Vec<String> = req
         .package_urls
@@ -550,12 +551,21 @@ pub async fn prepare_module_bundle(
     //
     // 规则（与契约 §2 一致）：
     // - 有签名且通过 → trusted=true，后续才允许把清单摘要当作授权依据；
-    // - 缺签名/错签名/未知密钥/协议不兼容 → **拒绝**；只有显式设置
-    //   `HBUT_ALLOW_UNSIGNED_MODULES=1`（仅用于迁移期，且结果 trusted=false）才放行；
+    // - 正式构建强制验签，调试预览降级为不可信。
     // - 清单声明的 module_id/version/channel/entry/摘要必须与请求一致，防止「签A装B」；
     // - `release_seq` 单调，回放旧清单被拒。
     let manifest = parse_and_verify_manifest(&cache_root, req.manifest.as_ref(), &req)?;
     let trusted = manifest.is_some();
+    let requested_entry = normalize_relative_path(
+        manifest
+            .as_ref()
+            .map_or(&req.entry_path, |item| &item.entry_path),
+        "index.html",
+    )?;
+    let permissions = manifest
+        .as_ref()
+        .map(|item| item.permissions.clone())
+        .unwrap_or_default();
     let publisher_key_id = manifest
         .as_ref()
         .and_then(|item| item.signature.as_ref().map(|sig| sig.key_id.clone()))
@@ -602,6 +612,7 @@ pub async fn prepare_module_bundle(
                     min_compatible_version,
                     source: "cache".to_string(),
                     trusted,
+                    permissions,
                     publisher_key_id: publisher_key_id.clone(),
                 });
             };
@@ -632,6 +643,7 @@ pub async fn prepare_module_bundle(
                     min_compatible_version,
                     source: "cache".to_string(),
                     trusted,
+                    permissions,
                     publisher_key_id: publisher_key_id.clone(),
                 });
             }
@@ -710,6 +722,7 @@ pub async fn prepare_module_bundle(
         min_compatible_version,
         source: "download".to_string(),
         trusted,
+        permissions,
         publisher_key_id,
     })
 }
@@ -717,7 +730,7 @@ pub async fn prepare_module_bundle(
 /// #1166 T05：解析并校验清单。
 ///
 /// - `manifest` 存在 → 解析 → 字段与请求一致 → 验签 → 协议 → 防回放；
-/// - `manifest` 缺失 → 只有显式 `HBUT_ALLOW_UNSIGNED_MODULES=1` 才放行（trusted=false）。
+/// - 缺少清单只允许调试预览，且不受信任。
 fn parse_and_verify_manifest(
     cache_root: &Path,
     raw: Option<&serde_json::Value>,
@@ -736,10 +749,12 @@ fn parse_and_verify_manifest(
 
     // 清单与请求必须是同一个模块，避免「签名有效但装错包」
     let request_channel = crate::modules::module_bundle::normalize_channel(&req.channel)?;
-    if manifest.module_id != req.module_id.trim()
-        || manifest.version != req.version.trim()
-        || normalize_channel(&manifest.channel)? != request_channel
-    {
+    if !manifest_matches(
+        &manifest,
+        &request_channel,
+        req.module_id.trim(),
+        req.version.trim(),
+    ) {
         return Err("MODULE_MANIFEST_INVALID: 清单与请求的模块标识不一致".to_string());
     }
     if manifest.package_sha256.trim().is_empty() {
@@ -791,12 +806,15 @@ fn unsigned_module_decision(
 
 /// 是否强制验签（release 构建或显式策略）。
 fn signature_policy_enforced() -> bool {
+    if !cfg!(debug_assertions) {
+        return true;
+    }
     match std::env::var("HBUT_MODULE_SIGNATURE_POLICY") {
         Ok(value) => {
             let value = value.trim().to_ascii_lowercase();
             matches!(value.as_str(), "enforce" | "strict" | "required")
         }
-        Err(_) => !cfg!(debug_assertions),
+        Err(_) => false,
     }
 }
 
@@ -811,36 +829,113 @@ fn cached_bundle_integrity_ok(bundle_path: &Path, expected_sha: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// 回读缓存里的清单并**重新验签**（供实例登记时判定信任，避免前端自报 trusted）。
-///
-/// 返回 `Some(manifest)` 仅当：缓存里存在该模块的清单、且 Ed25519 签名验证通过。
+/// 验证缓存包，或在安卓直开官方页面时离线验证签名。前端提供的身份声明无效。
 pub fn read_verified_cached_manifest(
     app: &AppHandle,
     channel: &str,
     module_id: &str,
     version: &str,
+    frame_url: &str,
+    remote_manifest: Option<serde_json::Value>,
 ) -> Option<crate::modules::module_manifest::ModuleManifest> {
-    if channel.is_empty() || module_id.is_empty() || version.is_empty() {
-        return None;
+    let channel = normalize_channel(channel).ok()?;
+    let module_id = sanitize_storage_segment(module_id, "module_id").ok()?;
+    let version = sanitize_storage_segment(version, "version").ok()?;
+    let root = module_cache_root(app).ok()?;
+    if let Some(raw) = remote_manifest {
+        return verify_remote_entry(&root, &channel, &module_id, &version, frame_url, raw);
     }
-    let cache_dir = module_cache_dir(app, channel, module_id, version).ok()?;
-    let raw = read_cache_metadata(&cache_dir)?.manifest?;
+    let cache_dir = module_cache_dir(app, &channel, &module_id, &version).ok()?;
+    let metadata = read_cache_metadata(&cache_dir)?;
+    let raw = metadata.manifest?;
     let manifest: crate::modules::module_manifest::ModuleManifest =
         serde_json::from_value(raw).ok()?;
-    match crate::modules::module_manifest::verify_manifest_signature(&manifest) {
-        Ok(()) => Some(manifest),
-        Err(_) => None,
+    if !manifest_matches(&manifest, &channel, &module_id, &version)
+        || manifest.package_sha256.trim().is_empty()
+    {
+        return None;
     }
+    crate::modules::module_manifest::verify_manifest_signature(&manifest).ok()?;
+    if !metadata
+        .package_sha256
+        .eq_ignore_ascii_case(manifest.package_sha256.trim())
+    {
+        return None;
+    }
+    let entry = normalize_relative_path(&manifest.entry_path, "index.html").ok()?;
+    let local = build_preview_url(
+        &channel,
+        &module_id,
+        &version,
+        &locate_entry_path(&cache_dir, &entry).ok()?,
+    );
+    if !matches_frame_url(frame_url, &local, &manifest.open_url) {
+        return None;
+    }
+    crate::modules::module_manifest::record_signed_release(&root, &channel, &manifest).ok()?;
+    Some(manifest)
 }
 
-/// 迁移期开关：允许未签名模块（仅显式设置时生效）。
-fn allow_unsigned_modules() -> bool {
-    std::env::var("HBUT_ALLOW_UNSIGNED_MODULES")
-        .map(|value| {
-            let value = value.trim().to_ascii_lowercase();
-            value == "1" || value == "true" || value == "yes" || value == "on"
+fn verify_remote_entry(
+    root: &Path,
+    channel: &str,
+    module_id: &str,
+    version: &str,
+    frame_url: &str,
+    raw: serde_json::Value,
+) -> Option<crate::modules::module_manifest::ModuleManifest> {
+    use crate::modules::module_manifest::{
+        record_signed_release, verify_manifest_signature, ModuleManifest,
+    };
+    let manifest: ModuleManifest = serde_json::from_value(raw).ok()?;
+    let url = reqwest::Url::parse(frame_url).ok()?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("hbut.6661111.xyz")
+        || url.port_or_known_default() != Some(443)
+        || !manifest_matches(&manifest, channel, module_id, version)
+        || manifest.package_sha256.trim().is_empty()
+        || !matches_frame_url(frame_url, "", &manifest.open_url)
+    {
+        return None;
+    }
+    verify_manifest_signature(&manifest).ok()?;
+    record_signed_release(root, channel, &manifest).ok()?;
+    Some(manifest)
+}
+
+fn manifest_matches(
+    manifest: &crate::modules::module_manifest::ModuleManifest,
+    channel: &str,
+    module_id: &str,
+    version: &str,
+) -> bool {
+    manifest.module_id == module_id
+        && manifest.version == version
+        && normalize_channel(&manifest.channel).as_deref() == Ok(channel)
+}
+
+/// 宿主会增加主题、语言与刷新参数。来源和入口路径必须来自同一个已验签包。
+fn matches_frame_url(frame_url: &str, local: &str, remote: &str) -> bool {
+    let Ok(actual) = reqwest::Url::parse(frame_url) else {
+        return false;
+    };
+    if !actual.username().is_empty() || actual.password().is_some() {
+        return false;
+    }
+    let expected = if actual.scheme() == "https" {
+        remote
+    } else {
+        local
+    };
+    let Ok(expected) = reqwest::Url::parse(expected) else {
+        return false;
+    };
+    actual.origin() == expected.origin()
+        && actual.path() == expected.path()
+        && expected.query_pairs().all(|(key, value)| {
+            let mut matches = actual.query_pairs().filter(|(name, _)| name == &key);
+            matches.next().is_some_and(|(_, v)| v == value) && matches.next().is_none()
         })
-        .unwrap_or(false)
 }
 
 /// 模块缓存根目录（`app_cache_dir/more_modules`）。
@@ -1000,7 +1095,7 @@ mod t05_signature_and_unpack_tests {
             publisher_key_id: "dev-test-1".to_string(),
             package_url: String::new(),
             package_size: 0,
-            open_url: String::new(),
+            open_url: "https://hbut.6661111.xyz/modules/demo/".to_owned(),
             schema_version: 1,
             signature: None,
         };
@@ -1034,6 +1129,65 @@ mod t05_signature_and_unpack_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         dir
+    }
+
+    #[test]
+    fn cached_permissions_are_bound_to_the_same_bundle() {
+        let sha = "b".repeat(64);
+        let manifest: ModuleManifest =
+            serde_json::from_value(signed_manifest_value(1, &sha)).unwrap();
+        let id = &manifest.module_id;
+        let version = &manifest.version;
+        let channel = normalize_channel(&manifest.channel).unwrap();
+        assert!(manifest_matches(&manifest, &channel, id, version));
+        assert!(!manifest_matches(&manifest, &channel, "other", version));
+        assert!(!manifest_matches(&manifest, &channel, id, "other"));
+        assert!(!manifest_matches(&manifest, "other", id, version));
+        for invalid in [".", "..", " .. ", "a/b", ""] {
+            assert!(sanitize_storage_segment(invalid, "version").is_err());
+        }
+    }
+
+    #[test]
+    fn direct_open_checks_identity_signature_endpoint_and_release_without_downloading() {
+        let root = temp_root("remote-permissions");
+        let url = "https://hbut.6661111.xyz/modules/demo/?lang=zh-CN";
+        let signed = signed_manifest_value(3, &"b".repeat(64));
+        let allowed = |entry: &str, raw| {
+            verify_remote_entry(&root, "main", "demo", "1.0.0", entry, raw).is_some()
+        };
+        let mut changed = signed.clone();
+        changed["permissions"] = serde_json::json!(["school.portal_client_ip"]);
+        assert!(!allowed(url, changed));
+        assert!(!allowed(
+            "https://hbut.6661111.xyz/modules/other/",
+            signed.clone()
+        ));
+        assert!(allowed(url, signed.clone()));
+        assert!(allowed(url, signed));
+        assert!(!allowed(url, signed_manifest_value(2, &"b".repeat(64))));
+        assert!(!allowed(url, signed_manifest_value(3, &"a".repeat(64))));
+        assert!(allowed(url, signed_manifest_value(4, &"a".repeat(64))));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn permissions_follow_the_verified_entry_only() {
+        let local = "http://127.0.0.1:4398/module_bundle/content/main/demo/1/index.html";
+        let remote = "https://campus.example/demo?app=1";
+        let allowed = |url: &str| matches_frame_url(url, local, remote);
+        assert!(allowed(&format!("{local}?lang=zh-CN")));
+        assert!(allowed(&format!("{remote}&theme=dark")));
+        for url in [
+            "https://other.example/demo?app=1",
+            "https://campus.example/other?app=1",
+            "https://campus.example/demo?app=2",
+            "https://campus.example/demo?app=1&app=2",
+            "http://127.0.0.1:4398/module_bundle/content/main/other/1/index.html",
+            "null",
+        ] {
+            assert!(!allowed(url));
+        }
     }
 
     #[test]

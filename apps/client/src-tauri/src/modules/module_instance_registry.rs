@@ -1,26 +1,22 @@
-//! 模块实例信任登记表（#1167 T06，供 T07 生命周期扩展）。
-//!
-//! 宿主在「准备模块 → 拿到 `trusted` 标记」时登记实例；受控请求只放行**已登记且 trusted**
-//! 的实例。这样前端无法通过伪造请求参数把未验签模块说成可信。
-//!
-//! 内存态、进程级；进程退出即清空（模块实例本身也不跨进程存活）。
+//! 受控请求只认宿主登记的授权。每次登记产生新快照，即使实例名重用也不会复活旧请求。
 
+use super::module_session_fetch::{lookup_capability, ModuleFetchError, ModuleFetchRequest};
+use reqwest::cookie::Jar;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct ModuleInstance {
     #[serde(alias = "instanceId")]
     pub instance_id: String,
+    #[serde(default, alias = "frameUrl")]
+    pub frame_url: String,
+    /// 仅用于安卓直开已签名页面，授权成功后不保留原始清单。
+    #[serde(default, alias = "remoteManifest")]
+    pub remote_manifest: Option<serde_json::Value>,
     /// 打开实例时的账号作用域（学号/身份键）。
     #[serde(default, alias = "accountScope")]
     pub account_scope: String,
-    /// 清单是否通过发布者验签（T05）。
-    ///
-    /// 注意：这是**前端声明值**，仅作参考。真正的信任判定由
-    /// `http_server::routes` 侧在登记时用缓存里的清单重新验签后覆盖（见
-    /// `module_instance_register`），避免前端自报 trusted。
-    pub trusted: bool,
     /// 允许的能力 id 集合（空 = 不允许任何受控请求）。
     #[serde(default)]
     pub capabilities: Vec<String>,
@@ -34,111 +30,235 @@ pub struct ModuleInstance {
     pub version: String,
 }
 
-fn table() -> &'static Mutex<HashMap<String, ModuleInstance>> {
-    static TABLE: OnceLock<Mutex<HashMap<String, ModuleInstance>>> = OnceLock::new();
-    TABLE.get_or_init(|| Mutex::new(HashMap::new()))
+pub(crate) struct Grant {
+    instance: ModuleInstance,
+    // 登录/退出/换号会更换 Cookie Jar。弱引用不会让旧会话继续存活。
+    session: Weak<Jar>,
 }
 
-/// 登记（同 id 覆盖）。
-pub fn register_instance(instance: ModuleInstance) {
-    let mut guard = table()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.insert(instance.instance_id.clone(), instance);
+impl Grant {
+    fn matches_session(&self, account: &str, session: &Arc<Jar>) -> bool {
+        !account.is_empty()
+            && self.instance.account_scope == account
+            && self.session.ptr_eq(&Arc::downgrade(session))
+    }
 }
 
-/// 注销（关闭实例时调用）。
-pub fn unregister_instance(instance_id: &str) {
-    let mut guard = table()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.remove(instance_id);
+#[derive(Default)]
+pub(crate) struct Registry(Mutex<HashMap<String, Arc<Grant>>>);
+
+pub(crate) fn registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(Registry::default)
 }
 
-/// 实例是否已登记且已验签。
-pub fn is_trusted_instance(instance_id: &str) -> bool {
-    let guard = table()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
-        .get(instance_id)
-        .map(|instance| instance.trusted)
-        .unwrap_or(false)
-}
+impl Registry {
+    fn entries(&self) -> MutexGuard<'_, HashMap<String, Arc<Grant>>> {
+        self.0.lock().unwrap_or_else(|err| err.into_inner())
+    }
 
-/// 该实例是否被授予某能力。
-pub fn instance_allows(instance_id: &str, capability: &str) -> bool {
-    let guard = table()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
-        .get(instance_id)
-        .map(|instance| instance.capabilities.iter().any(|item| item == capability))
-        .unwrap_or(false)
-}
+    pub(crate) fn register(
+        &self,
+        mut instance: ModuleInstance,
+        verified_permissions: Option<&[String]>,
+        account: &str,
+        session: &Arc<Jar>,
+    ) -> Result<(), ModuleFetchError> {
+        instance.instance_id = instance.instance_id.trim().to_owned();
+        let mut entries = self.entries();
+        // 重新登记失败时也要撤销旧授权。
+        entries.remove(&instance.instance_id);
+        let declared = verified_permissions.ok_or(ModuleFetchError::NotTrusted)?;
+        if instance.instance_id.is_empty()
+            || account.is_empty()
+            || instance.account_scope != account
+        {
+            return Err(ModuleFetchError::AccountSwitched);
+        }
+        // 只能取交集。空选择表示用户未同意任何能力。
+        instance
+            .capabilities
+            .retain(|cap| declared.contains(cap) && lookup_capability(cap).is_some());
+        if instance.capabilities.is_empty() {
+            return Ok(());
+        }
+        entries.insert(
+            instance.instance_id.clone(),
+            Arc::new(Grant {
+                instance,
+                session: Arc::downgrade(session),
+            }),
+        );
+        Ok(())
+    }
 
-/// 该实例的账号作用域。
-pub fn instance_account_scope(instance_id: &str) -> Option<String> {
-    let guard = table()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
-        .get(instance_id)
-        .map(|instance| instance.account_scope.clone())
-}
+    pub(crate) fn authorize(
+        &self,
+        request: &ModuleFetchRequest,
+        account: &str,
+        session: &Arc<Jar>,
+    ) -> Result<Arc<Grant>, ModuleFetchError> {
+        let grant = self
+            .entries()
+            .get(request.instance_id.trim())
+            .cloned()
+            .ok_or(ModuleFetchError::CapabilityDenied)?;
+        if request.account_scope != account || !grant.matches_session(account, session) {
+            return Err(ModuleFetchError::AccountSwitched);
+        }
+        if !grant
+            .instance
+            .capabilities
+            .iter()
+            .any(|id| id == request.capability.trim())
+        {
+            return Err(ModuleFetchError::CapabilityDenied);
+        }
+        Ok(grant)
+    }
 
-/// 清空（切账号 / 退出登录时调用）。
-pub fn clear_all() {
-    let mut guard = table()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.clear();
+    pub(crate) fn ensure_current(
+        &self,
+        grant: &Arc<Grant>,
+        account: &str,
+        session: &Arc<Jar>,
+    ) -> Result<(), ModuleFetchError> {
+        if !grant.matches_session(account, session) {
+            return Err(ModuleFetchError::AccountSwitched);
+        }
+        if !self
+            .entries()
+            .get(&grant.instance.instance_id)
+            .is_some_and(|item| Arc::ptr_eq(item, grant))
+        {
+            return Err(ModuleFetchError::CapabilityDenied);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn unregister(&self, instance_id: &str) {
+        self.entries().remove(instance_id.trim());
+    }
+
+    pub(crate) fn clear(&self) {
+        self.entries().clear();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn instance(id: &str, trusted: bool) -> ModuleInstance {
+    const IP: &str = "school.portal_client_ip";
+    const PAGE: &str = "school.portal_page_view";
+    const USER: &str = "test-owner";
+
+    fn instance(caps: &[&str]) -> ModuleInstance {
         ModuleInstance {
-            instance_id: id.to_string(),
-            account_scope: "20230001".to_string(),
-            trusted,
-            capabilities: vec!["school.portal_client_ip".to_string()],
-            module_id: "demo".to_string(),
-            channel: "main".to_string(),
-            version: "1.0.0".to_string(),
+            instance_id: "inst_a".into(),
+            frame_url: "https://example.test/demo".into(),
+            remote_manifest: None,
+            account_scope: USER.into(),
+            capabilities: caps.iter().map(|cap| cap.to_string()).collect(),
+            module_id: "demo".into(),
+            channel: "main".into(),
+            version: "1.0.0".into(),
+        }
+    }
+
+    fn request(cap: &str) -> ModuleFetchRequest {
+        ModuleFetchRequest {
+            instance_id: "inst_a".into(),
+            account_scope: USER.into(),
+            capability: cap.into(),
+            request_id: "r1".into(),
+            query: Default::default(),
+            form: Default::default(),
+            timeout_ms: None,
         }
     }
 
     #[test]
-    fn unregistered_instance_is_not_trusted() {
-        assert!(!is_trusted_instance("inst_missing"));
+    fn signed_permissions_are_a_ceiling_not_an_implicit_grant() {
+        let registry = Registry::default();
+        let jar = Arc::new(Jar::default());
+        let signed = [IP.to_owned(), PAGE.to_owned()];
+        let can = |cap| registry.authorize(&request(cap), USER, &jar).is_ok();
+        assert!(!can(IP));
+        registry
+            .register(instance(&[IP]), Some(&signed), USER, &jar)
+            .unwrap();
+        assert!(can(IP));
+        assert!(!can(PAGE));
+        registry
+            .register(instance(&[IP, PAGE]), Some(&signed[1..]), USER, &jar)
+            .unwrap();
+        assert!(!can(IP));
+        assert!(can(PAGE));
+        registry
+            .register(instance(&[]), Some(&signed), USER, &jar)
+            .unwrap();
+        assert!(!can(IP) && !can(PAGE));
     }
 
     #[test]
-    fn only_trusted_instances_pass() {
-        register_instance(instance("inst_a", true));
-        register_instance(instance("inst_b", false));
-        assert!(is_trusted_instance("inst_a"));
-        assert!(!is_trusted_instance("inst_b"));
-        unregister_instance("inst_a");
-        assert!(!is_trusted_instance("inst_a"));
+    fn missing_manifest_revokes_old_instance() {
+        let registry = Registry::default();
+        let jar = Arc::new(Jar::default());
+        registry
+            .register(instance(&[IP]), Some(&[IP.into()]), USER, &jar)
+            .unwrap();
+        assert_eq!(
+            registry.register(instance(&[IP]), None, USER, &jar),
+            Err(ModuleFetchError::NotTrusted)
+        );
+        assert!(registry.authorize(&request(IP), USER, &jar).is_err());
     }
 
     #[test]
-    fn capabilities_are_per_instance() {
-        register_instance(instance("inst_c", true));
-        assert!(instance_allows("inst_c", "school.portal_client_ip"));
-        assert!(!instance_allows("inst_c", "school.grades"));
-        assert!(!instance_allows("inst_missing", "school.portal_client_ip"));
+    fn caller_instance_and_current_session_must_match() {
+        let registry = Registry::default();
+        let jar = Arc::new(Jar::default());
+        let next = Arc::new(Jar::default());
+        let signed = [IP.to_owned()];
+        for account in ["", "other"] {
+            assert!(registry
+                .register(instance(&[IP]), Some(&signed), account, &jar)
+                .is_err());
+        }
+        registry
+            .register(instance(&[IP]), Some(&signed), USER, &jar)
+            .unwrap();
+        let grant = registry.authorize(&request(IP), USER, &jar).unwrap();
+        for account in ["", "other"] {
+            let mut req = request(IP);
+            req.account_scope = account.into();
+            assert!(registry.authorize(&req, USER, &jar).is_err());
+            assert!(registry.authorize(&req, account, &jar).is_err());
+            assert!(registry.ensure_current(&grant, account, &jar).is_err());
+        }
+        assert!(registry.authorize(&request(IP), USER, &next).is_err());
+        assert!(registry.ensure_current(&grant, USER, &next).is_err());
     }
 
     #[test]
-    fn clear_all_drops_every_instance() {
-        register_instance(instance("inst_d", true));
-        clear_all();
-        assert!(!is_trusted_instance("inst_d"));
-        assert!(instance_account_scope("inst_d").is_none());
+    fn revocation_or_same_id_registration_invalidates_in_flight_results() {
+        let registry = Registry::default();
+        let jar = Arc::new(Jar::default());
+        let start = || {
+            registry
+                .register(instance(&[IP]), Some(&[IP.into()]), USER, &jar)
+                .unwrap();
+            registry.authorize(&request(IP), USER, &jar).unwrap()
+        };
+        let pending = start();
+        assert!(registry.ensure_current(&pending, USER, &jar).is_ok());
+        let second = start();
+        assert!(registry.ensure_current(&pending, USER, &jar).is_err());
+        registry.unregister("inst_a");
+        assert!(registry.ensure_current(&second, USER, &jar).is_err());
+        let third = start();
+        registry.clear();
+        assert!(registry.ensure_current(&third, USER, &jar).is_err());
     }
 }

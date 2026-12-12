@@ -253,24 +253,72 @@ pub fn write_release_seq(
     module_id: &str,
     release_seq: u64,
 ) -> std::io::Result<()> {
-    let path = replay_store_path(app_cache_dir);
+    update_release(app_cache_dir, channel, module_id, release_seq, None)
+}
+
+/// 登记数据权限时，同序号必须是同一份已签名清单。保留旧数字字段兼容已安装客户端。
+pub(super) fn record_signed_release(
+    root: &Path,
+    channel: &str,
+    manifest: &ModuleManifest,
+) -> std::io::Result<()> {
+    let signature = manifest
+        .signature
+        .as_ref()
+        .ok_or_else(|| std::io::Error::other("missing signature"))?;
+    update_release(
+        root,
+        channel,
+        &manifest.module_id,
+        manifest.release_seq,
+        Some(&signature.value),
+    )
+}
+
+fn update_release(
+    root: &Path,
+    channel: &str,
+    module_id: &str,
+    release_seq: u64,
+    signature: Option<&str>,
+) -> std::io::Result<()> {
+    static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITER.lock().unwrap_or_else(|err| err.into_inner());
+    let path = replay_store_path(root);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut map: serde_json::Map<String, Value> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|value| value.as_object().cloned())
-        .unwrap_or_default();
+    let mut map: serde_json::Map<String, Value> = match std::fs::read(&path) {
+        Ok(raw) => serde_json::from_slice(&raw)?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(err) => return Err(err),
+    };
     let key = format!("{channel}:{module_id}");
-    let current = map.get(&key).and_then(|item| item.as_u64()).unwrap_or(0);
-    if release_seq > current {
-        map.insert(key, Value::from(release_seq));
-        let text = serde_json::to_string(&Value::Object(map))
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
-        std::fs::write(&path, text)?;
+    let seal = format!("{key}:signature");
+    let seen = map.get(&key).and_then(Value::as_u64).unwrap_or(0);
+    if let Some(signature) = signature {
+        if release_seq == 0 || release_seq < seen {
+            return Err(std::io::Error::other("stale module release"));
+        }
+        if release_seq == seen {
+            if let Some(previous) = map.get(&seal) {
+                return if previous == signature {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::other("conflicting module release"))
+                };
+            }
+        }
+        map.insert(seal, Value::from(signature));
+    } else if release_seq <= seen {
+        return Ok(());
+    } else {
+        map.remove(&seal);
     }
-    Ok(())
+    map.insert(key, Value::from(release_seq));
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, serde_json::to_vec(&map)?)?;
+    std::fs::rename(temp, path)
 }
 
 /// 防回放判定：新发布的 `release_seq` 必须 > 已见值。

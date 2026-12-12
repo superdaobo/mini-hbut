@@ -5,8 +5,9 @@
 //! 自动携带 + 上限。前端 SDK 只是转发，不允许自行发请求。
 
 use crate::app_state::AppState;
+use crate::modules::module_instance_registry::registry;
 use crate::modules::module_session_fetch::{
-    fetch_with_session, ModuleFetchRequest, ModuleFetchResponse,
+    current_account, fetch_with_session, ModuleFetchRequest, ModuleFetchResponse,
 };
 use tauri::Manager;
 
@@ -24,17 +25,10 @@ pub(crate) async fn module_session_fetch(
     if !module_fetch_allowed_for_window(window.label()) {
         return Err("MODULE_FORBIDDEN_WINDOW: 受控请求仅允许宿主主窗口发起".to_string());
     }
-    // 实例必须已由宿主登记（T07 的生命周期表；当前用实例 id 是否为空做最小校验）
     if request.instance_id.trim().is_empty() {
         return Err("MODULE_INSTANCE_REQUIRED: 缺少模块实例".to_string());
     }
-    let client = state.client.read().await;
-    let account = crate::modules::module_session_fetch::current_account(&client);
-    // 是否信任由宿主在准备模块时获得（T05 的 trusted 标记）；这里不接受前端自报，
-    // 先按「已验签实例登记表」为空时拒绝的策略：未登记实例 = 不可信。
-    let trusted =
-        crate::modules::module_instance_registry::is_trusted_instance(request.instance_id.trim());
-    fetch_with_session(&client, &account, trusted, request)
+    fetch_with_session(&state.client, request)
         .await
         .map_err(|error| error.to_string_with_code())
 }
@@ -59,51 +53,42 @@ mod tests {
 
 /// 宿主登记模块实例（#1167 T06/T07 接缝）。
 ///
-/// `trusted` / `capabilities` 由宿主根据 T05 验签结果与清单 permissions 传入；
-/// 模块自身无法调用（iframe 无 IPC，且命令只允许 main 窗口）。
+/// 签名清单限制最大权限范围，宿主只提交用户主动勾选的子集。
 #[tauri::command]
-pub(crate) fn module_instance_register(
+pub(crate) async fn module_instance_register(
     window: tauri::WebviewWindow,
-    request: crate::modules::module_instance_registry::ModuleInstance,
-) -> Result<(), String> {
+    state: tauri::State<'_, AppState>,
+    mut request: crate::modules::module_instance_registry::ModuleInstance,
+) -> Result<Vec<String>, String> {
     if !module_fetch_allowed_for_window(window.label()) {
         return Err("MODULE_FORBIDDEN_WINDOW: 实例登记仅允许宿主主窗口".to_string());
     }
     if request.instance_id.trim().is_empty() {
         return Err("MODULE_INSTANCE_REQUIRED: 实例 id 不能为空".to_string());
     }
-    // 安全要点（2026-11-06 真机整改）：**不接受前端自报的 trusted/能力**。
-    // 用缓存里那份「准备阶段已验签」的清单重新验签，并取清单声明的 permissions 与
-    // 前端申请集合的交集。前端伪造 trusted=true 也不会获得受控请求能力。
-    let mut instance = request;
     let verified = crate::modules::module_bundle::read_verified_cached_manifest(
         window.app_handle(),
-        instance.channel.trim(),
-        instance.module_id.trim(),
-        instance.version.trim(),
+        &request.channel,
+        &request.module_id,
+        &request.version,
+        &request.frame_url,
+        request.remote_manifest.take(),
     );
-    match verified {
-        Some(manifest) => {
-            let declared = manifest.permissions.clone();
-            instance.trusted = true;
-            instance.capabilities = if instance.capabilities.is_empty() {
-                declared
-            } else {
-                instance
-                    .capabilities
-                    .iter()
-                    .filter(|item| declared.iter().any(|declared_item| declared_item == *item))
-                    .cloned()
-                    .collect()
-            };
-        }
-        None => {
-            instance.trusted = false;
-            instance.capabilities.clear();
-        }
-    }
-    crate::modules::module_instance_registry::register_instance(instance);
-    Ok(())
+    request.frame_url.clear();
+    let client = state.client.read().await;
+    registry()
+        .register(
+            request,
+            verified
+                .as_ref()
+                .map(|manifest| manifest.permissions.as_slice()),
+            current_account(&client),
+            &client.cookie_jar,
+        )
+        .map_err(|error| error.to_string_with_code())?;
+    Ok(verified
+        .map(|manifest| manifest.permissions)
+        .unwrap_or_default())
 }
 
 /// 注销模块实例（关闭 / 导航 / 撤权时调用）。
@@ -115,7 +100,7 @@ pub(crate) fn module_instance_unregister(
     if !module_fetch_allowed_for_window(window.label()) {
         return Err("MODULE_FORBIDDEN_WINDOW: 实例注销仅允许宿主主窗口".to_string());
     }
-    crate::modules::module_instance_registry::unregister_instance(instance_id.trim());
+    registry().unregister(&instance_id);
     Ok(())
 }
 
@@ -125,6 +110,6 @@ pub(crate) fn module_instances_clear(window: tauri::WebviewWindow) -> Result<(),
     if !module_fetch_allowed_for_window(window.label()) {
         return Err("MODULE_FORBIDDEN_WINDOW: 实例清理仅允许宿主主窗口".to_string());
     }
-    crate::modules::module_instance_registry::clear_all();
+    registry().clear();
     Ok(())
 }

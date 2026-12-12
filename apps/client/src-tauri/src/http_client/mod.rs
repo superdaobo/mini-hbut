@@ -551,10 +551,17 @@ impl HbutClient {
     }
 
     fn build_http_client(jar: Arc<Jar>) -> Client {
-        let mut builder = Client::builder()
+        Self::campus_http_builder()
             .cookie_store(true)
             .cookie_provider(jar)
-            .redirect(reqwest::redirect::Policy::limited(10));
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .build()
+            .expect("创建 HTTP 客户端失败")
+    }
+
+    /// 仅复用校园域名的传输设置。受控请求不共享可写 Cookie Jar 和跳转策略。
+    pub(crate) fn campus_http_builder() -> reqwest::ClientBuilder {
+        let mut builder = Client::builder();
         if Self::insecure_tls_allowed() {
             builder = builder.danger_accept_invalid_certs(true);
         }
@@ -586,8 +593,6 @@ impl HbutClient {
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             )
             .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .expect("创建 HTTP 客户端失败")
     }
 
     fn dns_pin_enabled() -> bool {
