@@ -1766,7 +1766,7 @@ export const messages: Record<string, string> = {
   'home.slots.none': 'No free periods with at least 30 minutes left. Try another day.',
   'home.slots.reselect': 'The schedule has changed. Pick another period.',
   'home.agenda.overlap': 'Overlap',
-  'home.agenda.back': 'Today',
+  'home.agenda.back': 'Back to today',
   'home.agenda.peek': 'See {day}',
   'home.agenda.copyRoom': 'Copy location',
   'home.agenda.copied': 'Location copied',

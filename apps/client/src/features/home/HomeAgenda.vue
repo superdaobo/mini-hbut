@@ -114,7 +114,9 @@ watch(() => props.days[0]?.date, () => chooseDay())
 watch(() => props.layout, () => chooseDay())
 watch([showTimeline, () => props.studyAllowed], () => { finding.value = false })
 watch(() => !plan.value || failed.value, missing => {
-  if (missing && pocketTab.value === 'planner') pocketTab.value = 'pins'
+  if (!missing) return
+  finding.value = false
+  if (pocketTab.value === 'planner') pocketTab.value = 'pins'
 })
 watch(pocketTab, tab => { if (tab !== 'planner') chooseDay() })
 let leftAt = 0
