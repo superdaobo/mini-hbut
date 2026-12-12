@@ -81,7 +81,7 @@ object GradesCheckCore {
      * 先到者通知并更新 baseline，后到者命中 Unchanged，不重复通知。
      * 网络拉取/解析在锁外执行（不占用锁做 IO）。
      */
-    private val CHECK_LOCK = Any()
+    private val CHECK_LOCK = BackgroundStore.commitLock
 
     /**
      * 执行一次成绩变化检测。
@@ -112,14 +112,18 @@ object GradesCheckCore {
             return GradesCheckOutcome.NoOp
         }
         val scope = scopeOverride ?: context.scope
+        if (scope != context.scope || "grades" !in context.business ||
+            (config.scope != null && config.scope != scope)) return GradesCheckOutcome.NoOp
 
         // 3. 拉取成绩（fetcher 已做安全边界准备的最小请求；锁外执行 IO）
         val fetchResult = try {
             fetcher.fetch(scope)
         } catch (e: Exception) {
+            if (!store.isCurrent(context, "grades")) return GradesCheckOutcome.NoOp
             saveRuntimeResult(runtime, scope, RuntimeResult.NETWORK_ERROR, null, "拉取成绩异常: ${e.message}")
             return GradesCheckOutcome.NetworkError("拉取成绩异常: ${e.message}")
         }
+        if (!store.isCurrent(context, "grades")) return GradesCheckOutcome.NoOp
         val response = when (fetchResult) {
             is GradesFetchResult.Response -> fetchResult.response
             is GradesFetchResult.Failure -> {
@@ -164,6 +168,7 @@ object GradesCheckCore {
 
         // 6. baseline/diff（锁内串行化：防周期 work 与 runNow 并发对同一变化重复通知）
         return synchronized(CHECK_LOCK) {
+            if (!store.isCurrent(context, "grades")) return GradesCheckOutcome.NoOp
             // 账号隔离防御：runtime 绑定的 scope 与当前不一致（旧账号残留）-> 重置
             var current = runtime.load()
             if (current.scope != null && current.scope != scope) {
