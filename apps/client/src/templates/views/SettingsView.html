@@ -112,6 +112,7 @@
               v-for="item in cardStyleOptions"
               :key="item.key"
               class="option-chip"
+              :aria-pressed="uiSettings.profile.cardStyle === item.key && !item.unsupported"
               :class="{ active: uiSettings.profile.cardStyle === item.key && !item.unsupported, 'is-unsupported': item.unsupported }"
               :aria-disabled="item.unsupported ? 'true' : undefined"
               @click="setProfileOption('cardStyle', item.key, t(item.labelKey))"
@@ -129,6 +130,8 @@
               v-for="item in navStyleOptions"
               :key="item.key"
               class="option-chip"
+              :data-nav-option="item.key"
+              :aria-pressed="uiSettings.profile.navStyle === item.key"
               :class="{ active: uiSettings.profile.navStyle === item.key }"
               @click="setProfileOption('navStyle', item.key, t(item.labelKey))"
             >
@@ -145,6 +148,8 @@
               v-for="item in densityOptions"
               :key="item.key"
               class="option-chip"
+              :data-density-option="item.key"
+              :aria-pressed="uiSettings.profile.density === item.key"
               :class="{ active: uiSettings.profile.density === item.key }"
               @click="setProfileOption('density', item.key, t(item.labelKey))"
             >
@@ -161,6 +166,7 @@
               v-for="item in visualEffectsOptions"
               :key="item.key"
               class="option-chip"
+              :aria-pressed="uiSettings.visualEffects === item.key"
               :class="{ active: uiSettings.visualEffects === item.key }"
               @click="setVisualEffectsMode(item.key, t(item.labelKey))"
             >

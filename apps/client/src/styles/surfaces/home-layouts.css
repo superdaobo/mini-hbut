@@ -32,9 +32,6 @@ html:is(.dark,[data-theme="graphite_night"]) .dashboard-root:where([data-home-la
   --home-sky-ink: #fff;
   --home-sky-soft: #d3e5ff;
 }
-html[data-ui-density="comfortable"] .dashboard-root[data-home-layout]:not([data-home-layout="compact"]) { --home-section: 1.3rem; }
-html[data-ui-density="compact"] .dashboard-root[data-home-layout]:not([data-home-layout="compact"]) { --home-section: .66rem; }
-
 html .app-shell .dashboard-root[data-home-layout]:not([data-home-layout="compact"]) :is(.home-agenda, .home-quick-card) {
   background: transparent;
   box-shadow: none;

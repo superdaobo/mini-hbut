@@ -1,0 +1,72 @@
+/* Keep the dock's safe-area offset and the geometry used by drag physics.
+   The compact variant spends less space vertically, with a 44px touch target. */
+html[data-ui-nav='compact'] .bottom-tab-bar.glass-card {
+  --lg-dock-pad-y: 3px;
+  min-height: 52px;
+  padding-block: 3px;
+}
+html[data-ui-nav='compact'][data-ui-liquid] .bottom-tab-bar .tab-item {
+  gap: 1px;
+  padding-block: 2px;
+  min-height: 44px;
+}
+html[data-ui-nav='compact'] .bottom-tab-bar .tab-icon { height: 21px; }
+html[data-ui-nav='compact'] .bottom-tab-bar .tab-icon-svg { width: 20px; height: 20px; }
+
+/* A stronger outline follows the same moving selector as the floating style.
+   Use an equivalent static capsule when the lens is unavailable. */
+html[data-ui-nav='pill'] .bottom-tab-bar {
+  --pill-ink: var(--lg-dock-active, #084fb7);
+  --pill-tint: #b2ceff80;
+  border-radius: 999px;
+}
+html.dark[data-ui-nav='pill'] .bottom-tab-bar {
+  --pill-ink: var(--lg-dock-active, #9ed4ff);
+  --pill-tint: #356caa61;
+}
+html[data-ui-nav='pill'][data-ui-liquid='on'] .bottom-tab-bar .tab-liquid-pill-body,
+html[data-ui-nav='pill'][data-ui-liquid='off'] .bottom-tab-bar .tab-item.active {
+  background: var(--pill-tint);
+  box-shadow: inset 0 0 0 1.5px var(--pill-ink);
+  border-radius: 999px;
+}
+html[data-ui-nav='pill'][data-ui-liquid] .bottom-tab-bar .tab-item.active {
+  color: var(--pill-ink);
+  font-weight: 700;
+}
+html[data-ui-nav='pill'][data-ui-liquid='off'] .bottom-tab-bar .tab-item.active .tab-icon::after {
+  display: none;
+}
+
+/* Vary spacing only. Preserve custom type sizes, the timetable's measured
+   rows, the system insets, and the selected motion scale. */
+html[data-ui-density='comfortable'] {
+  --control-gap: 1.3rem;
+  --control-pad: 1.25rem;
+}
+html[data-ui-density='compact'] {
+  --control-gap: .66rem;
+  --control-pad: .625rem;
+}
+html[data-ui-density]:not([data-ui-density='balanced']) .dashboard-root {
+  --home-section: var(--control-gap);
+}
+html[data-ui-density]:not([data-ui-density='balanced']) .dashboard-root[data-home-layout='compact'] .dashboard-main {
+  row-gap: var(--home-section);
+}
+html[data-ui-density]:not([data-ui-density='balanced']) .dashboard-root[data-home-layout='compact'] .home-col-right > * + * {
+  margin-top: var(--home-section);
+}
+html[data-ui-density]:not([data-ui-density='balanced']) .me-view .func-grid {
+  row-gap: var(--control-gap);
+}
+html[data-ui-density]:not([data-ui-density='balanced']) .me-view .grid-item {
+  padding-block: var(--control-pad);
+}
+html[data-ui-density]:not([data-ui-density='balanced']) .settings-view .settings-section {
+  padding-block: var(--control-pad);
+  margin-bottom: var(--control-gap);
+}
+html[data-ui-density]:not([data-ui-density='balanced']) .notification-view .notify-content {
+  row-gap: var(--control-gap);
+}

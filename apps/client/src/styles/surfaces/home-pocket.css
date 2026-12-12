@@ -210,7 +210,7 @@ html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"].ha
   display: grid;
   grid-auto-flow: row;
   grid-template-columns: repeat(2,minmax(0,1fr));
-  gap: .52rem;
+  gap: calc(.52 * var(--home-section)) .52rem;
 }
 .dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list button {
   padding: .62rem .68rem;

@@ -10,6 +10,7 @@ import { verifyMaterial } from './liquid_material_smoke.mjs'
 import { verifyAgendaGestures } from './agenda_gesture_smoke.mjs'
 import { verifyOverlays } from './home_overlay_smoke.mjs'
 import { verifyHomeLayouts } from './home_layout_smoke.mjs'
+import { verifyProfiles } from './appearance_profile_smoke.mjs'
 
 const load = createRequire(process.env.PLAYWRIGHT_PACKAGE || new URL('../../../../identity-platform/e2e/package.json', import.meta.url))
 const { chromium } = load('playwright')
@@ -674,11 +675,12 @@ async function verifyOtherHomeScenarios() {
 }
 
 try {
-  const only = process.argv.find(arg => ['--agenda', '--routine', '--material', '--gestures', '--overlays', '--layouts'].includes(arg))
+  const only = process.argv.find(arg => ['--agenda', '--routine', '--material', '--gestures', '--overlays', '--layouts', '--profiles'].includes(arg))
   const morning = { ...agendaScenario, at: '2026-12-11T10:07:00+08:00' }
   if (!only || only === '--agenda') await scenario(agendaScenario, verifyAgenda)
   if (!only || only === '--routine') await scenario(morning, verifyRoutine)
   if (!only || only === '--layouts') await verifyHomeLayouts(scenario)
+  if (!only || only === '--profiles') await verifyProfiles(scenario)
   if (!only || only === '--material') await scenario(morning, verifyMaterial)
   if (!only || only === '--overlays') {
     await scenario({ ...morning, width: 320, height: 600 }, verifyOverlays)
