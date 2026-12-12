@@ -24,7 +24,7 @@ const bridge = readTree('src-tauri/src/http_server', /\.rs$/)
 const vite = read('vite.config.ts')
 const capacitor = read('capacitor.config.ts')
 const app = read('src/App.vue') + '\n' + readTree('src/app', /\.(?:ts|vue)$/)
-const ai = read('src/components/AiChatView.vue') + '\n' + readTree('src/features/ai', /\.(?:ts|vue)$/)
+const ai = read('src/features/ai/aiBridge.ts')
 const externalSmoke = read('scripts/test_bridge_http_contract.mjs')
 
 describe('Phase 2A Bridge runtime compatibility', () => {
@@ -51,10 +51,14 @@ describe('Phase 2A Bridge runtime compatibility', () => {
   it('keeps OPTIONS and event-stream request requirements in the CORS contract', () => {
     expect(bridge).toContain('Method::OPTIONS')
     expect(bridge).toContain('AllowHeaders::mirror_request()')
-    expect(ai).toContain("import { fetchEventSource } from '@microsoft/fetch-event-source'")
-    expect(ai).toContain("method: 'POST'")
-    expect(ai).toContain("headers: { 'Content-Type': 'application/json' }")
-    expect(ai).toContain('AI_BRIDGE_PATHS.stream')
+    const stream = ai.slice(ai.indexOf('const requestStreamOnce ='))
+    expect(ai).toContain('AI_BRIDGE_PATHS as paths')
+    expect(stream).toContain('base + paths.stream')
+    expect(stream).toContain('fetchEventSource(url,')
+    expect(stream).toContain("method: 'POST'")
+    expect(stream).toContain("'Content-Type': 'application/json'")
+    expect(stream).toContain("Accept: 'text/event-stream'")
+    expect(stream).toContain("bridgeFetch(url, { ...init, redirect: 'error' })")
   })
 
   it('keeps external automation on explicit Bearer authentication', () => {

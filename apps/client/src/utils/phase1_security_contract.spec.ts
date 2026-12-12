@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -34,14 +34,18 @@ describe('phase one security boundaries', () => {
 
   it('does not restore capture files in Release builds', () => {
     const lib = read('src-tauri/src/lib.rs')
-    const ai = read('src-tauri/src/http_client/ai.rs')
+    const aiRoot = 'src-tauri/src/http_client/ai'
+    const ai = [aiRoot + '.rs', ...readdirSync(aiRoot).filter(name => name.endsWith('.rs')).map(name => aiRoot + '/' + name)]
+      .map(file => read(file).split(/#\[cfg\(test\)\]\s*mod tests/)[0])
+      .join('\n')
 
     expect(lib).toMatch(/#\[cfg\(debug_assertions\)\]\s+if !restored_any/)
     expect(lib).toMatch(/#\[cfg\(debug_assertions\)\]\s+if !token_loaded/)
     expect(lib).toContain('find_file_in_parents("rust_backend_session.json", 6)')
     expect(lib).toContain('find_file_in_parents("captured_requests.json", 6)')
-    expect(ai).toMatch(/#\[cfg\(debug_assertions\)\]\s+fn find_entry_url_in_text/)
-    expect(ai).toMatch(/#\[cfg\(debug_assertions\)\]\s+\{\s+let candidate = dir\.join\("captured_requests\.json"\)/)
+    // AI 已完全移除从抓包文件恢复入口的路径，测试夹具仍覆盖旧文件存在的情况。
+    expect(ai).not.toMatch(/captured_requests|ai_entry_url_cache|find_entry_url_in_text/)
+    expect(ai).toContain('fn load_template')
   })
 
   it('requires external automation and public docs to use Bridge tokens', () => {
