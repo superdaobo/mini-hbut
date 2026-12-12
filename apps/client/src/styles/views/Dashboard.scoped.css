@@ -9,6 +9,14 @@
   overscroll-behavior: contain;
 }
 .home-search-sheet input::-webkit-search-cancel-button { display: none; }
+.home-search-overlay .home-search-sheet .text-gray-400 { color: #506584; }
+.home-search-overlay .home-search-sheet input::placeholder { color: #506584; opacity: 1; }
+:global(html:is(.dark, [data-theme="graphite_night"]) .home-search-overlay .home-search-sheet .text-gray-400) {
+  color: #c3d4ec;
+}
+:global(html:is(.dark, [data-theme="graphite_night"]) .home-search-overlay .home-search-sheet input::placeholder) {
+  color: #bccde6 !important;
+}
 .home-answer-chips {
   display: flex;
   flex-wrap: wrap;
