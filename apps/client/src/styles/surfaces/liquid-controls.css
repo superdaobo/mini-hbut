@@ -73,6 +73,41 @@ html[data-ui-appearance='liquid-glass'] .settings-view .settings-tab-bar .settin
   box-shadow: var(--lg-control-shadow);
 }
 
+/* 日期沿同一条轨道移动，文字不随指示层缩放。 */
+html[data-ui-appearance='liquid-glass'] .home-agenda .agenda-week {
+  position: relative;
+  isolation: isolate;
+  gap: 0;
+}
+html[data-ui-appearance='liquid-glass'] .home-agenda .agenda-week::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: calc(100% / var(--agenda-count, 7));
+  border-radius: 1.15rem;
+  border: 1px solid var(--lg-control-edge);
+  box-shadow: var(--lg-control-shadow);
+  background: var(--lg-reflection), var(--lg-selection);
+  transform: translateX(calc(100% * var(--agenda-index)));
+}
+html[data-ui-appearance='liquid-glass'] .home-agenda .agenda-week [aria-pressed='true'] {
+  background: transparent;
+  box-shadow: none;
+  font-weight: 700;
+  color: var(--lg-dock-active);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .agenda-week:not(.is-scrubbing)::before {
+    transition: transform .24s var(--lg-ease-spring, ease-out);
+  }
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .agenda-week.is-scrubbing::before {
+    background: radial-gradient(ellipse at 50% 0%, var(--lg-light), transparent 70%), var(--lg-selection);
+    box-shadow: inset 0 1px 1px var(--lg-light), 0 3px 10px var(--lg-press);
+  }
+}
+
 /* 光线与透镜在图标后面移动，标签不经过位移滤镜。 */
 html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar.lg-lens-bar {
   --lg-lens-fresnel:

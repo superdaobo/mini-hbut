@@ -9,6 +9,7 @@ import type { TodayPanelI18n } from '../teacher/composables/useTeacherHome'
 import TeacherTodayCard from '../teacher/components/TeacherTodayCard.vue'
 import type { AgendaDay, AgendaItem } from './agenda'
 import { planForDay } from './agendaNow'
+import { useAgendaScrub } from './useAgendaScrub'
 import AgendaDetail from './AgendaDetail.vue'
 
 const props = defineProps<{
@@ -35,7 +36,13 @@ const finishedArt = import.meta.env.BASE_URL + 'splash/course_done_icon.webp'
 const selected = ref('')
 const expanded = ref(false)
 const detail = ref<{ date: string; key: string }>()
-const plan = computed(() => planForDay(props.days, selected.value, new Date(props.minute * 60000), props.exams))
+const { preview, start, move, end, tap, navigate, cancel } = useAgendaScrub(
+  () => props.days.length, index => chooseDay(props.days[index])
+)
+const plan = computed(() => {
+  const date = preview.value === undefined ? selected.value : props.days[preview.value]?.date
+  return planForDay(props.days, date || '', new Date(props.minute * 60000), props.exams)
+})
 const primary = computed(() => plan.value?.primary)
 const offerGap = computed(() => !expanded.value && props.classroom && !!plan.value?.gap)
 const allowSuggestion = computed(() => !expanded.value && !offerGap.value && plan.value?.day === props.days[0] &&
@@ -52,6 +59,7 @@ const detailItem = computed(() => props.days.find(day => day.date === detail.val
 useModalOverlay(computed(() => !!detailItem.value), () => { detail.value = undefined })
 
 function chooseDay(day?: AgendaDay) {
+  cancel()
   selected.value = day?.date || ''
   expanded.value = false
   detail.value = undefined
@@ -71,6 +79,7 @@ function openBuilding(id: string) {
 watch(() => props.days[0]?.date, () => chooseDay())
 let leftAt = 0
 onDeactivated(() => {
+  cancel()
   detail.value = undefined
   leftAt = Date.now()
 })
@@ -130,11 +139,16 @@ const isFinished = (item: AgendaItem) => {
       {{ t(loading ? todayI18n.loading : todayI18n.empty) }}
     </div>
     <template v-else>
-      <div class="agenda-week" role="group" :aria-label="t('home.agenda.days')">
+      <div class="agenda-week" role="group" :aria-label="t('home.agenda.days')"
+           :style="{ '--agenda-index': days.indexOf(plan.day), '--agenda-count': days.length }"
+           :class="{ 'is-scrubbing': preview !== undefined }"
+           @pointermove="move" @pointerup="end" @pointercancel="end">
         <button v-for="(day, index) in days" :key="day.date" type="button"
                 :aria-label="[shortDate(day.date), weekday(day), count(day)].join(' · ')"
                 :aria-pressed="day === plan.day" :aria-current="index === 0 ? 'date' : undefined"
-                :data-day="day.date" @click="chooseDay(day)">
+                :data-day="day.date" :tabindex="day === plan.day ? 0 : -1"
+                @pointerdown="start" @lostpointercapture.self="end"
+                @click="tap($event, index)" @keydown="navigate($event, index)">
           <span>{{ index ? weekday(day) : t('home.agenda.today') }}</span>
           <strong>{{ Number(day.date.slice(-2)) }}</strong>
           <span class="day-mark" :class="{ filled: day.items.length }" aria-hidden="true"></span>

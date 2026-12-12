@@ -24,10 +24,16 @@
 .home-agenda button:focus-visible { outline: 2px solid var(--agenda-blue); outline-offset: 2px; }
 .agenda-week {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--agenda-count, 7), minmax(0, 1fr));
+  touch-action: pan-y pinch-zoom;
   gap: .125rem;
   margin: 0 -.25rem .75rem;
 }
+.agenda-week, .agenda-week button, .agenda-week button * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.agenda-week.is-scrubbing button { cursor: grabbing; }
 .agenda-week button {
   display: flex;
   flex-direction: column;

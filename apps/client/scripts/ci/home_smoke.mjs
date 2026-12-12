@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { verifyAgenda, agendaScenario } from './home_agenda_smoke.mjs'
 import { verifyRoutine } from './home_routine_smoke.mjs'
 import { verifyMaterial } from './liquid_material_smoke.mjs'
+import { verifyAgendaGestures } from './agenda_gesture_smoke.mjs'
 
 const load = createRequire(process.env.PLAYWRIGHT_PACKAGE || new URL('../../../../identity-platform/e2e/package.json', import.meta.url))
 const { chromium } = load('playwright')
@@ -671,11 +672,14 @@ async function verifyOtherHomeScenarios() {
 }
 
 try {
-  const only = process.argv.find(arg => ['--agenda', '--routine', '--material'].includes(arg))
+  const only = process.argv.find(arg => ['--agenda', '--routine', '--material', '--gestures'].includes(arg))
   const morning = { ...agendaScenario, at: '2026-12-11T10:07:00+08:00' }
   if (!only || only === '--agenda') await scenario(agendaScenario, verifyAgenda)
   if (!only || only === '--routine') await scenario(morning, verifyRoutine)
   if (!only || only === '--material') await scenario(morning, verifyMaterial)
+  if (!only || only === '--gestures') {
+    await scenario({ ...agendaScenario, width: 320, height: 600 }, verifyAgendaGestures)
+  }
   if (!only) await verifyOtherHomeScenarios()
 } finally {
   await chrome.close()
