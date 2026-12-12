@@ -3,6 +3,8 @@ import { fetchWithCache, getCacheKey, setCachedData } from './api.js'
 import { normalizeSemesterList, resolveCurrentSemester, semesterIsNewer } from './semester.js'
 import { afterScheduleRefresh } from './widget_bridge'
 import { pushDebugLog } from './debug_logger'
+import { isTestAccountSession, isTestAccountStudentId } from './test_account.js'
+import { resolveTestAccountCachePayload } from './test_account_fixtures.js'
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 const SCHEDULE_META_KEY = 'hbu_schedule_meta'
@@ -43,6 +45,7 @@ const toPositiveInt = (value, fallback = 1) => {
 
 const readJSON = (key, fallback = null) => {
   try {
+    if (isTestAccountSession()) return fallback
     const raw = localStorage.getItem(key)
     if (!raw) return fallback
     const parsed = JSON.parse(raw)
@@ -54,6 +57,7 @@ const readJSON = (key, fallback = null) => {
 
 const writeJSON = (key, value) => {
   try {
+    if (isTestAccountSession()) return false
     localStorage.setItem(key, JSON.stringify(value))
     return true
   } catch {
@@ -66,6 +70,7 @@ const readScheduleMeta = () => {
 }
 
 export const updateStoredScheduleMeta = (meta, fallbackSemester = '') => {
+  if (isTestAccountSession()) return toSafeText(meta?.semester || fallbackSemester)
   const cached = readScheduleMeta()
   const semester = toSafeText(meta?.semester || fallbackSemester || cached?.semester)
   const startDate = toSafeText(meta?.start_date || cached?.start_date)
@@ -114,6 +119,7 @@ export const readSemesterStartDates = () => {
 
 /** #750 记录单个学期开学日（仅接受 YYYY-MM-DD；非法输入忽略） */
 export const recordSemesterStartDate = (semester, startDate) => {
+  if (isTestAccountSession()) return false
   const sem = toSafeText(semester)
   const dateText = toSafeText(startDate)
   if (!sem || !SEMESTER_START_DATE_RE.test(dateText)) return false
@@ -141,6 +147,7 @@ export const recordSemesterStartDate = (semester, startDate) => {
 export const migrateLegacyCalendarStartDateCaches = (studentId = '') => {
   const clearedKeys = []
   try {
+    if (isTestAccountSession()) return { migrated: false, clearedKeys }
     if (localStorage.getItem(SCHEDULE_CALENDAR_FIX_VERSION_KEY) === SCHEDULE_CALENDAR_FIX_VERSION) {
       return { migrated: false, clearedKeys }
     }
@@ -253,6 +260,7 @@ const normalizeScheduleRenderSnapshot = (raw, studentId = '', semester = '') => 
 }
 
 const readStoredScheduleRenderSnapshot = (studentId, semester) => {
+  if (isTestAccountSession()) return null
   const key = buildScheduleRenderSnapshotKey(studentId)
   if (!key) return null
   try {
@@ -288,6 +296,7 @@ export const hasScheduleRenderSnapshot = (studentId, semester = '') => {
 }
 
 export const writeScheduleRenderSnapshot = (studentId, snapshot) => {
+  if (isTestAccountSession()) return null
   const normalized = normalizeScheduleRenderSnapshot(
     {
       schema_version: SCHEDULE_RENDER_SNAPSHOT_SCHEMA,
@@ -332,6 +341,7 @@ export const writeScheduleRenderSnapshotWeek = (studentId, semester, revision, s
 }
 
 export const clearScheduleRenderSnapshot = (studentId = '') => {
+  if (isTestAccountSession()) return false
   const key = buildScheduleRenderSnapshotKey(studentId)
   if (!key) return false
   try {
@@ -395,6 +405,7 @@ export const clearScheduleLock = (studentId = '') => {
 }
 
 export const writeScheduleLock = (studentId, semester, reason = 'manual') => {
+  if (isTestAccountSession()) return ''
   const sid = toSafeText(studentId)
   const sem = toSafeText(semester)
   if (!sid || !sem) return ''
@@ -457,6 +468,7 @@ const parseCacheEntry = (cacheKey) => {
 }
 
 export const getCachedScheduleSnapshot = (studentId, semester = '') => {
+  if (isTestAccountSession()) return null
   const sid = toSafeText(studentId)
   const sem = toSafeText(semester)
   if (!sid) return null
@@ -548,6 +560,11 @@ const normalizeSemesterPayload = (payload) => {
 // - inflight 去重：启动路径与回前台并发触发时只发一次请求。
 const probeSemesterInflight = new Map()
 
+// Stay entirely in fixtures: no migration, persisted lock, upcoming term probe or desktop widget.
+const readDemoSchedule = sid => isTestAccountStudentId(sid)
+  ? normalizeSemesterPayload(resolveTestAccountCachePayload(buildScheduleCacheKey(sid)))
+  : null
+
 export const probeSemesterSchedule = async (studentId, semester = '') => {
   const sid = toSafeText(studentId)
   const sem = toSafeText(semester)
@@ -555,6 +572,16 @@ export const probeSemesterSchedule = async (studentId, semester = '') => {
     return { ok: false, semester: sem, published: false, count: 0, startDate: '' }
   }
   const inflightKey = `${sid}:${sem}`
+  if (isTestAccountSession()) {
+    const demo = readDemoSchedule(sid)
+    if (!demo || demo.semester !== sem) {
+      return { ok: false, semester: sem, published: false, count: 0, startDate: '' }
+    }
+    return {
+      ok: true, semester: sem, published: demo.count > 0, count: demo.count,
+      startDate: demo.payload.meta.start_date, fromCache: true, payload: demo.payload
+    }
+  }
   if (probeSemesterInflight.has(inflightKey)) {
     return probeSemesterInflight.get(inflightKey)
   }
@@ -609,6 +636,10 @@ export const warmupScheduleForStudent = async (studentId, options = {}) => {
   const sid = toSafeText(studentId)
   if (!sid) {
     return { success: false, error: 'missing-student-id' }
+  }
+  if (isTestAccountSession()) {
+    const demo = readDemoSchedule(sid)
+    return demo ? { ...demo, fromCache: true, source: 'demo' } : { success: false, error: 'session-changed' }
   }
   migrateLegacyCalendarStartDateCaches(sid)
   const reasonText = toSafeText(options?.reason || 'warmup')

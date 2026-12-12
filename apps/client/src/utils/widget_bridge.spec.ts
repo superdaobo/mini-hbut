@@ -97,6 +97,20 @@ beforeEach(() => {
 })
 
 describe('#1029 Widget 电费与考试数据边界', () => {
+  it('演示账号不读取正式课表快照或下发模拟的课表、电费和考试', async () => {
+    storageMap.set('hbu_test_account_session', '1')
+    vi.mocked(writeElectricitySnapshot).mockClear()
+    vi.mocked(writeExamSnapshot).mockClear()
+    seedScheduleCache([{ name: 'fixture' }])
+    await tryWriteSnapshotFromCache(SID)
+    await afterScheduleRefresh(SID, { data: [] }, { selectedWeek: 8 })
+    await writeElectricityToWidget({ quantity: 12 })
+    await writeExamToWidget({ exams: [] })
+    expect(mockWrite).not.toHaveBeenCalled()
+    expect(writeElectricitySnapshot).not.toHaveBeenCalled()
+    expect(writeExamSnapshot).not.toHaveBeenCalled()
+  })
+
   it('电费缺失/非法/负值不向 Android 写入伪 0 度', async () => {
     const write = vi.mocked(writeElectricitySnapshot)
     write.mockClear()
