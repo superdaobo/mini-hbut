@@ -533,13 +533,9 @@ mod tests {
     fn apply_room_selection_uses_recorded_setbindroom_ok_fixture() {
         // 录制 fixture（committed）：src-tauri/tests/fixtures/swae_setbindroom_ok.json
         // 证明 rebind 成功响应形状，而非多 cmd 猜测
-        let fixture: Value = [
-            "tests/fixtures/swae_setbindroom_ok.json",
-            "../tests/fixtures/swae_setbindroom_ok.json",
-        ]
-        .iter()
-        .find_map(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/swae_setbindroom_ok.json"
+        ))
         .expect("committed setbindroom fixture must load");
         assert!(
             swae_write_response_ok(&fixture),
