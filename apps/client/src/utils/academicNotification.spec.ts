@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { refreshScheduleSilently } from './notify_center_checks'
+import { checkElectricity, refreshScheduleSilently, syncWidgetData } from './notify_center_checks'
+import { getNotifySettings } from './notify_center_util'
+import { writeElectricityToWidget, writeExamToWidget } from './widget_bridge'
 import { readScheduleLock, updateStoredScheduleMeta, writeScheduleLock } from './schedule_prefetch.js'
 
 const { post, cache } = vi.hoisted(() => ({ post: vi.fn(), cache: vi.fn() }))
@@ -70,5 +72,33 @@ describe('one term at a time across notification, timetable and dashboard update
     expect(await refreshScheduleSilently(sid)).toMatchObject({ success: false })
     expect(cache).not.toHaveBeenCalled()
     expect(meta()).toMatchObject(original)
+  })
+})
+
+describe('notification and widget meter readings', () => {
+  it.each([undefined, null, '', false, 'unavailable'])('does not create a false zero from %s', async quantity => {
+    await syncWidgetData({ electricity: { success: true, configured: true, quantity }, exams: { success: true, offline: true, upcoming: [] } })
+    expect(writeElectricityToWidget).not.toHaveBeenCalled()
+    expect(writeExamToWidget).not.toHaveBeenCalled()
+  })
+
+  it('preserves actual zero and omits an unknown second meter', async () => {
+    await syncWidgetData({ electricity: { success: true, configured: true, quantity: '0', acQuantity: null } })
+    expect(writeElectricityToWidget).toHaveBeenCalledWith(expect.objectContaining({ quantity: 0 }))
+    expect(vi.mocked(writeElectricityToWidget).mock.calls[0][0]).not.toHaveProperty('acQuantity')
+  })
+
+  it('does not re-alert after a missing reading between two real low readings', async () => {
+    store.set('last_dorm_selection', JSON.stringify(['a', 'b', 'merged_5_31_32', 'room--31-101']))
+    store.set('last_dorm_ac_room', JSON.stringify('room--32-1101'))
+    const settings = { ...getNotifySettings(), enablePowerNotice: true }
+    const queue: { title?: unknown }[] = []
+    for (const [light, ac] of [[22, 0], [22, null], [null, null], [22, 0]]) {
+      post.mockResolvedValueOnce({ data: { success: true, quantity: light } })
+        .mockResolvedValueOnce({ data: { success: true, quantity: ac } })
+      const result = await checkElectricity(sid, settings, queue)
+      expect(result.success).toBe(light !== null || ac !== null)
+    }
+    expect(queue).toHaveLength(1)
   })
 })

@@ -14,6 +14,7 @@ import { readStoredScheduleSemester, semesterIsNewer } from './semester.js'
 import { platformBridge } from '../platform'
 import { pushDebugLog } from './debug_logger'
 import { examWidgetSnapshot } from '../domain/examAgenda'
+import { meterReading } from '../domain/electricity'
 import { writeElectricityToWidget, writeExamToWidget } from './widget_bridge'
 import {
   buildCrossEndGradeSignature,
@@ -146,14 +147,15 @@ const resolveRoomLabel = (): string => {
 const syncWidgetData = async (snapshot: Record<string, unknown> | null | undefined): Promise<void> => {
   // 电费数据
   const elec = snapshot?.electricity as Record<string, unknown> | undefined
-  const widgetQuantity = Number(elec?.quantity)
+  const widgetQuantity = meterReading(elec?.quantity)
+  const acQuantity = meterReading(elec?.acQuantity)
   if (elec?.success && elec?.configured && elec?.offline !== true &&
-      Number.isFinite(widgetQuantity) && widgetQuantity >= 0) {
+      widgetQuantity !== null && widgetQuantity >= 0) {
     const roomLabel = resolveRoomLabel()
     await writeElectricityToWidget({
       quantity: widgetQuantity,
       room: roomLabel,
-      acQuantity: Number(elec.acQuantity) || 0,
+      ...(acQuantity !== null && acQuantity >= 0 ? { acQuantity } : {}),
       isLow: !!elec.isLow,
       updated_at: new Date().toISOString()
     })

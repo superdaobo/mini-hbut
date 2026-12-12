@@ -91,13 +91,14 @@ export const checkElectricity = async (
     )
     const lightData = lightRes?.data as {
       success?: boolean
+      offline?: boolean
       error?: unknown
       quantity?: unknown
       balance?: unknown
       status?: unknown
       sync_time?: unknown
     } | null
-    if (!lightData?.success) {
+    if (!lightData?.success || lightData.offline) {
       return {
         success: false,
         configured: true,
@@ -125,8 +126,8 @@ export const checkElectricity = async (
           },
           { timeout: timeoutMs }
         )
-        const acData = acRes?.data as { success?: boolean; quantity?: unknown; balance?: unknown } | null
-        if (acData?.success) {
+        const acData = acRes?.data as { success?: boolean; offline?: boolean; quantity?: unknown; balance?: unknown } | null
+        if (acData?.success && !acData.offline) {
           acQuantity = meterReading(acData.quantity)
           acBalance = meterReading(acData.balance)
         }
@@ -135,6 +136,9 @@ export const checkElectricity = async (
       }
     }
 
+    if (quantity === null && acQuantity === null) {
+      return { success: false, configured: true, selectedPath, error: t('notify.error.electricityCheck') }
+    }
     const isLightLow = quantity !== null && quantity < POWER_ALERT_THRESHOLD
     const isAcLow = acQuantity !== null && acQuantity < POWER_ALERT_THRESHOLD
     const isLow = isLightLow || isAcLow
@@ -170,8 +174,10 @@ export const checkElectricity = async (
       })
     }
 
+    // A missing meter cannot confirm recovery. Keep the previous alert deduplication state.
+    const incomplete = quantity === null || (isDual && acQuantity === null)
     writeJSON(powerStateKey, {
-      was_low: isLow,
+      was_low: isLow || (incomplete && !!state?.was_low),
       last_quantity: quantity,
       last_balance: balance,
       ac_quantity: acQuantity,
