@@ -46,6 +46,7 @@
     "test:bridge-compat": "vitest run --config vitest.ci.config.ts src/utils/phase1_security_contract.spec.ts src/utils/phase2a_bridge_runtime_contract.spec.ts",
     "test:bridge-http": "node scripts/test_bridge_http_contract.mjs",
     "test:ci": "vitest run --config vitest.ci.config.ts",
+    "test:smoke:home": "node scripts/ci/home_smoke.mjs",
     "test:debug-bridge-contract": "node scripts/test_debug_bridge_contract.mjs",
     "test:debug-ui-capture": "node ../../scripts/debug_capture_ui.mjs",
     "test:god-files": "node --test scripts/check_god_files.test.mjs",

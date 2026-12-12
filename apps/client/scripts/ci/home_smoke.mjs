@@ -1,0 +1,250 @@
+// 对构建产物执行的离线冒烟测试。复用 identity-platform/e2e 的 Playwright，无需启动后端。
+import { createRequire } from 'node:module'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const load = createRequire(process.env.PLAYWRIGHT_PACKAGE || new URL('../../../../identity-platform/e2e/package.json', import.meta.url))
+const { chromium } = load('playwright')
+const dist = resolve(process.env.CLIENT_DIST || fileURLToPath(new URL('../../dist', import.meta.url)))
+const output = process.env.SCREENSHOT_DIR
+const origin = 'http://127.0.0.1:19847'
+const chrome = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROME_PATH || undefined,
+  args: ['--disable-background-networking', '--disable-sync', '--host-resolver-rules=MAP * ~NOTFOUND']
+})
+const lens = '#mini-hbut-liquid-glass-filters'
+const settingsKey = 'hbu_ui_settings_v2'
+const labels = { 'zh-CN': '搜索服务', en: 'Search services', ja: '検索サービス' }
+
+// A fresh context per scenario. Never use a developer's browser profile or a live backend.
+async function scenario({ locale, width, height, settings, colorScheme = 'light' }, check) {
+  const context = await chrome.newContext({
+    viewport: { width, height }, locale, colorScheme,
+    timezoneId: 'Asia/Shanghai', serviceWorkers: 'block'
+  })
+  const errors = []
+  const blocked = new Set()
+  await context.route('**/*', async route => {
+    const url = new URL(route.request().url())
+    const path = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html'
+    if (url.origin !== origin || /^(api|v2)\//.test(path)) {
+      blocked.add(url.origin === origin ? 'backend' : url.host)
+      return route.abort('blockedbyclient')
+    }
+    const file = resolve(dist, path)
+    if (!file.startsWith(dist + sep) || !existsSync(file)) return route.fulfill({ status: 404, body: '' })
+    return route.fulfill({ path: file })
+  })
+  await context.addInitScript(({ settingsKey, settings, locale }) => {
+    if (window.top !== window || sessionStorage.getItem('seeded')) return
+    sessionStorage.setItem('seeded', '1')
+    localStorage.setItem('hbu_test_account_session', '1')
+    localStorage.setItem('hbu_login_method', 'test_account')
+    localStorage.setItem('hbu_username', '2026000001')
+    localStorage.setItem('hbu_demo_banner_dismissed', '1')
+    localStorage.setItem('hbu_login_temporary', '0')
+    localStorage.setItem('hbu_login_session_token', 'local-demo-fixture')
+    localStorage.setItem('hbu_app_locale', locale)
+    localStorage.setItem(settingsKey, JSON.stringify({ splashEnabled: false, ...settings }))
+  }, { settingsKey, settings, locale })
+  const page = await context.newPage()
+  page.setDefaultTimeout(6500)
+  page.on('pageerror', error => errors.push(error.message))
+  const $ = selector => page.locator(selector)
+  const waitForHome = async () => {
+    await $('.dashboard-root').waitFor()
+    await page.waitForFunction(label => document.querySelector('.home-search-pill')?.ariaLabel === label, labels[locale])
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+  }
+  const settle = async () => {
+    await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      await Promise.allSettled(document.getAnimations()
+        .filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime <= 1800)
+        .map(a => a.finished))
+    })
+  }
+  const shot = async (name, moving = false) => {
+    if (!output) return
+    if (!moving) await settle()
+    mkdirSync(output, { recursive: true })
+    await page.screenshot({ path: resolve(output, name + '.png') })
+  }
+  const checkFit = async () => {
+    const dimensions = await page.evaluate(() => {
+      const app = document.querySelector('.app-viewport')
+      const shell = document.querySelector('.app-shell')
+      return [Math.abs(app.offsetHeight - innerHeight), shell.scrollWidth - shell.clientWidth]
+    })
+    assert.ok(dimensions.every(n => n <= 1), 'viewport or horizontal overflow: ' + dimensions)
+  }
+  const tab = async (index, selector) => {
+    await $('.bottom-tab-bar .tab-item').nth(index).click()
+    await $(selector).first().waitFor()
+    await settle()
+    assert.equal(await $('.bottom-tab-bar .tab-item').nth(index).getAttribute('aria-current'), 'page')
+    await checkFit()
+  }
+  const openSettings = async () => {
+    await tab(3, '.me-view')
+    await $('.me-view .grid-item').filter({ hasText: 'settings' }).first().click()
+    await $('.appearance-picker').waitFor()
+    await settle()
+    await checkFit()
+  }
+  const waitForTheme = async (theme, active) => {
+    await page.waitForFunction(({ theme, active, lens }) => {
+      const { uiAppearance, uiLiquid } = document.documentElement.dataset
+      return uiAppearance === theme && uiLiquid === (active ? 'on' : 'off') &&
+        Boolean(document.querySelector(lens)) === active
+    }, { theme, active, lens })
+  }
+  try {
+    await page.goto(origin)
+    await waitForHome()
+    await settle()
+    await checkFit()
+    await check({ page, $, openSettings, tab, shot, settle, checkFit, waitForHome, waitForTheme })
+    assert.deepEqual(errors, [])
+    assert.deepEqual([...blocked], [], 'The offline demo must not contact external resources or a backend')
+    console.log('PASS', locale, width, height, colorScheme)
+  } catch (error) {
+    await shot('failure-' + locale, true)
+    if (errors.length) console.error(errors)
+    throw error
+  } finally {
+    await context.close()
+  }
+}
+
+async function verifyHome({ page, $, shot, settle }) {
+  await shot('home')
+  await $('.home-directory-bar button').first().click()
+  await $('.home-all-features').waitFor()
+  await shot('directory')
+  const shell = $('.app-shell')
+  assert.ok(await shell.evaluate(el => el.scrollHeight > el.clientHeight))
+  await $('.home-weather-pill').first().click()
+  await $('.weather-detail-panel').waitFor()
+  await settle()
+  const top = await shell.evaluate(el => el.scrollTop)
+  assert.equal(await shell.evaluate(el => getComputedStyle(el).overflowY), 'hidden')
+  await page.mouse.move(190, 380)
+  await page.mouse.wheel(0, 620)
+  await settle()
+  assert.equal(await shell.evaluate(el => el.scrollTop), top)
+  await shot('weather')
+  assert.equal(await page.evaluate(() => window.dispatchEvent(new CustomEvent('hbu-overlay-back', { cancelable: true }))), false)
+  await $('.weather-detail-panel').waitFor({ state: 'hidden' })
+  assert.notEqual(await shell.evaluate(el => getComputedStyle(el).overflowY), 'hidden')
+  await $('.home-search-pill').click()
+  await $('.home-answer-chips button').first().waitFor()
+  await shot('search')
+  const input = $('.home-search-sheet input')
+  await input.fill('成绩')
+  const grades = $('.home-answer b').first()
+  await grades.waitFor()
+  assert.equal(await grades.innerText(), '•••')
+  await shot('grades')
+  await $('.answer-visibility').click()
+  assert.notEqual(await grades.innerText(), '•••')
+  await page.keyboard.press('Escape')
+  await $('.home-search-sheet').waitFor({ state: 'hidden' })
+  await page.keyboard.press('Control+k')
+  await input.fill('成绩')
+  assert.equal(await grades.innerText(), '•••')
+  await page.keyboard.press('Escape')
+  await $('.home-search-sheet').waitFor({ state: 'hidden' })
+}
+
+async function verifyGlass(tools) {
+  const { page, $, shot, openSettings, waitForTheme, waitForHome, tab, settle, checkFit } = tools
+  const reloadSettingsAndReturn = async (theme, active) => {
+    // Reload retains the settings deep link. The demo is seeded only on first launch.
+    await page.reload()
+    await waitForTheme(theme, active)
+    const selected = $('[data-appearance="' + theme + '"] input')
+    await selected.waitFor()
+    assert.ok(await selected.isChecked())
+    await $('.settings-page-header button').click()
+    await $('.me-view').waitFor()
+    await tab(0, '.dashboard-root')
+    await waitForHome()
+  }
+  await waitForTheme('classic', false)
+  await verifyHome(tools)
+  await openSettings()
+  await shot('pick')
+  await $('[data-appearance="liquid-glass"] input').check()
+  await waitForTheme('liquid-glass', true)
+  await shot('pick-lg')
+  await reloadSettingsAndReturn('liquid-glass', true)
+  await shot('lg-home')
+  assert.equal(await $(lens).count(), 1)
+
+  const dock = $('.bottom-tab-bar')
+  const box = await dock.boundingBox()
+  const x = index => box.x + 6 + (box.width - 12) * ((index + .5) / 4)
+  const y = box.y + box.height / 2
+  await page.mouse.move(x(0), y)
+  await page.mouse.down()
+  await page.mouse.move(x(2), y, { steps: 12 })
+  await $('.bottom-tab-bar.is-liquid-dragging .tab-liquid-lens-body').waitFor()
+  await shot('lg-drag', true)
+  await page.mouse.up()
+  await $('.notification-view').waitFor()
+  await $('.bottom-tab-bar.is-liquid-engaged').waitFor({ state: 'hidden' })
+  assert.equal(await dock.evaluate(el => parseFloat(el.style.getPropertyValue('--lg-pill-x'))), 2)
+  await shot('lg-notifications')
+  await page.keyboard.press('Control+k')
+  await $('.home-search-sheet input').waitFor()
+  await shot('lg-search')
+  await page.keyboard.press('Escape')
+  await $('.home-search-sheet').waitFor({ state: 'hidden' })
+  await tab(1, '.schedule-view')
+  await shot('lg-schedule')
+  await tab(3, '.me-view')
+  await shot('lg-me')
+  await tab(0, '.dashboard-root')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await $('html.dark').waitFor()
+  await shot('lg-dark')
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+  await waitForTheme('liquid-glass', false)
+  await shot('lg-lightweight')
+  await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'light' })
+  await waitForTheme('liquid-glass', true)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.waitForFunction(() => Math.abs(document.querySelector('.app-viewport').offsetHeight - innerHeight) <= 1)
+  await settle()
+  await checkFit()
+  await shot('lg-wide')
+  await openSettings()
+  await $('[data-appearance="classic"] input').check()
+  await waitForTheme('classic', false)
+  await reloadSettingsAndReturn('classic', false)
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), settingsKey)
+  assert.equal(saved.profile.cardStyle, 'outline')
+  assert.equal(saved.motionScale, 1.1)
+  assert.equal(saved.splashEnabled, false)
+}
+
+try {
+  await scenario({ locale: 'zh-CN', width: 390, height: 844,
+    settings: { profile: { cardStyle: 'outline' }, motionScale: 1.1 } }, verifyGlass)
+  for (const locale of ['en', 'ja']) {
+    await scenario({ locale, width: 320, height: 655, colorScheme: locale === 'en' ? 'dark' : 'light',
+      settings: { appearanceTheme: 'liquid-glass', visualEffects: 'reduced' } },
+    async ({ openSettings, waitForTheme, shot }) => {
+      await waitForTheme('liquid-glass', false)
+      await shot('compact-' + locale)
+      await openSettings()
+      await shot('compact-picker-' + locale)
+    })
+  }
+} finally {
+  await chrome.close()
+}
