@@ -67,9 +67,6 @@ fn visit_files<R: Read + Seek>(
 }
 
 fn extract(root: &Path, mut file: File) -> Result<(), String> {
-    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_DOWNLOAD {
-        return Err("模块压缩包过大".into());
-    }
     file.rewind().map_err(|e| e.to_string())?;
     visit_files(BufReader::new(file), |relative, reader, size| {
         let output = root.join(relative);
@@ -199,6 +196,17 @@ pub(super) fn install(
     mut metadata: ModuleBundleCacheMetadata,
     finalize: impl FnOnce() -> Result<(), String>,
 ) -> Result<String, String> {
+    // DrvFS may no longer resolve metadata through an open handle after persist
+    // renames the file. Check the size first and extract from that same handle.
+    if bundle
+        .as_file()
+        .metadata()
+        .map_err(|e| format!("读取模块包大小失败: {e}"))?
+        .len()
+        > MAX_DOWNLOAD
+    {
+        return Err("模块压缩包过大".into());
+    }
     let parent = dest.parent().ok_or("模块缓存目录异常")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let workspace = tempfile::Builder::new()
