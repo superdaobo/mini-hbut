@@ -3,7 +3,7 @@ use super::{locate_entry_path, write_cache_metadata, ModuleBundleCacheMetadata, 
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, Cursor, Read, Write};
+use std::io::{self, BufReader, Cursor, Read, Seek, Write};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -23,21 +23,17 @@ pub(super) fn is_public_path(path: &str) -> bool {
         })
 }
 
-fn visit_files(
-    bytes: &[u8],
+fn visit_files<R: Read + Seek>(
+    input: R,
     mut handle: impl FnMut(&Path, &mut dyn Read, u64) -> Result<(), String>,
-) -> Result<HashSet<String>, String> {
-    if bytes.len() as u64 > MAX_DOWNLOAD {
-        return Err("模块压缩包过大".into());
-    }
+) -> Result<(), String> {
     let mut archive =
-        zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("解析模块压缩包失败: {e}"))?;
+        zip::ZipArchive::new(input).map_err(|e| format!("解析模块压缩包失败: {e}"))?;
     if archive.len() > MAX_ENTRIES {
         return Err(format!("模块压缩包条目过多（> {MAX_ENTRIES}）"));
     }
     let mut total = 0_u64;
     let mut names = HashSet::new();
-    let mut files = HashSet::new();
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
@@ -66,13 +62,15 @@ fn visit_files(
         let name = name.to_owned();
         // 实际读取量也要受限，即使归档元数据与内容不一致。
         handle(Path::new(&name), &mut entry.by_ref().take(size + 1), size)?;
-        files.insert(name);
     }
-    Ok(files)
+    Ok(())
 }
 
 fn extract(root: &Path, bytes: &[u8]) -> Result<(), String> {
-    visit_files(bytes, |relative, reader, size| {
+    if bytes.len() as u64 > MAX_DOWNLOAD {
+        return Err("模块压缩包过大".into());
+    }
+    visit_files(Cursor::new(bytes), |relative, reader, size| {
         let output = root.join(relative);
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("创建模块目录失败: {e}"))?;
@@ -93,51 +91,93 @@ fn digest(reader: &mut dyn Read) -> Result<(u64, [u8; 32]), String> {
     Ok((count, hash.finalize().into()))
 }
 
-/// 摘要只证明原始 ZIP 未变。实际加载的是解包文件，也要逐项比对，拒绝额外文件和链接。
-pub(super) fn verify_cached(root: &Path, expected: &str) -> Result<(), String> {
-    fn check_tree(
-        root: &Path,
-        dir: &Path,
-        files: &HashSet<String>,
-        budget: &mut usize,
-    ) -> Result<(), String> {
+/// 缓存只允许普通文件和目录。Windows 的联接点也是重解析点。
+fn plain_metadata(path: &Path) -> Result<fs::Metadata, String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err("缓存目录不能包含重解析点".into());
+        }
+    }
+    if !meta.is_file() && !meta.is_dir() {
+        return Err("缓存目录包含非普通文件".into());
+    }
+    Ok(meta)
+}
+
+pub(super) fn read_metadata(root: &Path) -> Option<ModuleBundleCacheMetadata> {
+    if !plain_metadata(root).ok()?.is_dir() {
+        return None;
+    }
+    let path = root.join(CACHE_META_FILE);
+    let meta = plain_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_ENTRY_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(MAX_ENTRY_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 != meta.len() {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// 先按预算枚举目录，避免递归、跟随链接或按压缩包提供的路径直接读取未知文件。
+fn index_cache(root: &Path) -> Result<HashSet<std::path::PathBuf>, String> {
+    if !plain_metadata(root)?.is_dir() {
+        return Err("缓存目录异常".into());
+    }
+    let mut files = HashSet::new();
+    let mut pending = vec![root.to_path_buf()];
+    let mut budget = MAX_ENTRIES * 4;
+    while let Some(dir) = pending.pop() {
         for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
-            let item = entry.map_err(|e| e.to_string())?;
-            let kind = item.file_type().map_err(|e| e.to_string())?;
-            let path = item.path();
-            if kind.is_symlink() || *budget == 0 {
-                return Err("缓存目录异常".into());
+            if budget == 0 {
+                return Err("缓存条目过多".into());
             }
-            *budget -= 1;
-            if kind.is_dir() {
-                check_tree(root, &path, files, budget)?;
-            } else {
-                let relative = path
-                    .strip_prefix(root)
-                    .map_err(|e| e.to_string())?
-                    .to_str()
-                    .ok_or("路径编码异常")?
-                    .replace('\\', "/");
-                if !kind.is_file()
-                    || (!files.contains(&relative)
-                        && !matches!(relative.as_str(), "bundle.zip" | CACHE_META_FILE))
-                {
-                    return Err("缓存存在未签名文件".into());
-                }
+            budget -= 1;
+            let path = entry.map_err(|e| e.to_string())?.path();
+            let meta = plain_metadata(&path)?;
+            if meta.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let relative = path.strip_prefix(root).map_err(|e| e.to_string())?;
+            if relative != Path::new(CACHE_META_FILE) && relative != Path::new("bundle.zip") {
+                files.insert(relative.to_owned());
             }
         }
-        Ok(())
     }
-    let mut archive = Vec::new();
-    File::open(root.join("bundle.zip"))
-        .map_err(|e| e.to_string())?
-        .take(MAX_DOWNLOAD + 1)
-        .read_to_end(&mut archive)
+    Ok(files)
+}
+
+/// 摘要只证明原始 ZIP 未变。复用同一文件句柄逐项核对，不把整个压缩包读入内存。
+pub(super) fn verify_cached(root: &Path, expected: &str) -> Result<(), String> {
+    let mut files = index_cache(root)?;
+    let path = root.join("bundle.zip");
+    let meta = plain_metadata(&path)?;
+    if !meta.is_file() || meta.len() > MAX_DOWNLOAD {
+        return Err("缓存压缩包异常".into());
+    }
+    let mut archive = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
+    let mut hash = Sha256::new();
+    let count = io::copy(&mut archive.by_ref().take(MAX_DOWNLOAD + 1), &mut hash)
         .map_err(|e| e.to_string())?;
-    if !super::sha256_hex(&archive).eq_ignore_ascii_case(expected) {
+    if count != meta.len() || !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected) {
         return Err("模块包摘要不匹配".into());
     }
-    let files = visit_files(&archive, |relative, reader, size| {
+    archive.rewind().map_err(|e| e.to_string())?;
+    visit_files(archive, |relative, reader, size| {
+        if !files.remove(relative) {
+            return Err("解包缓存缺少签名文件".into());
+        }
         let file = File::open(root.join(relative)).map_err(|e| e.to_string())?;
         let original = digest(reader)?;
         if original.0 != size || original != digest(&mut file.take(size + 1))? {
@@ -145,8 +185,10 @@ pub(super) fn verify_cached(root: &Path, expected: &str) -> Result<(), String> {
         }
         Ok(())
     })?;
-    let mut budget = MAX_ENTRIES * 4;
-    check_tree(root, root, &files, &mut budget)
+    if !files.is_empty() {
+        return Err("缓存存在未签名文件".into());
+    }
+    Ok(())
 }
 
 pub(super) fn install(

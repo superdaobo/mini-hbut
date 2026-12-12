@@ -282,8 +282,7 @@ fn cache_meta_path(cache_dir: &Path) -> PathBuf {
 }
 
 fn read_cache_metadata(cache_dir: &Path) -> Option<ModuleBundleCacheMetadata> {
-    let raw = fs::read_to_string(cache_meta_path(cache_dir)).ok()?;
-    serde_json::from_str::<ModuleBundleCacheMetadata>(&raw).ok()
+    archive::read_metadata(cache_dir)
 }
 
 fn write_cache_metadata(
@@ -1275,6 +1274,44 @@ mod t05_signature_and_unpack_tests {
         // 最小兼容版本不一致 → 不命中
         assert!(resolve_cached_entry_path(&root, "index.html", &"e".repeat(64), "9.9.9").is_none());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cache_validation_rejects_missing_assets_and_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("package");
+        let payload = zip_with_entries(&[("index.html", 1), ("site/js/chunk.mjs", 64 * 1024)]);
+        let sha = sha256_hex(&payload);
+        write_bundle_archive(&root, &payload).unwrap();
+        assert!(archive::verify_cached(&root, &sha.to_uppercase()).is_ok());
+        fs::remove_file(root.join("site/js/chunk.mjs")).unwrap();
+        assert!(archive::verify_cached(&root, &sha).is_err());
+
+        let bundle = fs::File::create(root.join("bundle.zip")).unwrap();
+        bundle.set_len(archive::MAX_DOWNLOAD + 1).unwrap();
+        assert!(archive::verify_cached(&root, &sha).is_err());
+        let metadata = fs::File::create(cache_meta_path(&root)).unwrap();
+        metadata.set_len(17 * 1024 * 1024).unwrap();
+        assert!(read_cache_metadata(&root).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_validation_rejects_links_even_to_matching_files() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("package");
+        let payload = zip_with_entries(&[("index.html", 1), ("assets/app.js", 7)]);
+        let sha = sha256_hex(&payload);
+        for part in ["index.html", "assets", "bundle.zip", CACHE_META_FILE] {
+            write_bundle_archive(&root, &payload).unwrap();
+            let source = root.join(part);
+            let moved = dir.path().join(part);
+            fs::rename(&source, &moved).unwrap();
+            symlink(&moved, &source).unwrap();
+            assert!(archive::verify_cached(&root, &sha).is_err());
+        }
+        assert!(read_cache_metadata(&root).is_none());
     }
 
     #[test]
