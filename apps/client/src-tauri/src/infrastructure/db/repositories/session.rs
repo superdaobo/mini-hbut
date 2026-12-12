@@ -12,7 +12,7 @@ use super::super::credential::{
     try_persist_password_to_keyring,
 };
 use super::super::migrations::ensure_user_session_columns;
-use super::auth_cookie::clear_auth_cookies;
+use super::auth_cookie::clear_domain_cookies;
 
 #[derive(Debug, Clone)]
 pub struct UserSessionData {
@@ -170,19 +170,35 @@ fn extract_display_name_hint(cookies: &str, student_id: &str) -> String {
 /// 密钥环凭据清理由上层（AuthService）统一负责：学号键密码、
 /// `hbut:` 记住密码、`secret-envelope:` 会话解密主密钥。
 pub fn delete_user_session<P: AsRef<Path>>(path: P, student_id: &str) -> Result<bool> {
-    let sid = student_id.trim().to_string();
+    clean_session(path.as_ref(), student_id, SessionCleanup::DeleteAccount)
+}
+
+/// 登出只清理会话，不创建空行、不改变最近登录顺序或其他授权。
+pub fn clear_user_session_cookies(path: impl AsRef<Path>, student_id: &str) -> Result<()> {
+    clean_session(path.as_ref(), student_id, SessionCleanup::Logout).map(|_| ())
+}
+
+enum SessionCleanup {
+    Logout,
+    DeleteAccount,
+}
+
+fn clean_session(path: &Path, student_id: &str, action: SessionCleanup) -> Result<bool> {
+    let sid = student_id.trim();
     if sid.is_empty() {
         return Ok(false);
     }
-    let conn = open_connection(&path)?;
+    let mut conn = open_connection(path)?;
     ensure_user_session_columns(&conn)?;
-    let removed_rows = conn.execute(
-        "DELETE FROM user_sessions WHERE student_id = ?1",
-        params![sid],
-    )?;
-    // 域 cookie 与该学号一并删除（幂等：无行也返回 Ok）
-    let _ = clear_auth_cookies(&path, Some(&sid));
-    Ok(removed_rows > 0)
+    let tx = conn.transaction()?;
+    let sql = match action {
+        SessionCleanup::Logout => "UPDATE user_sessions SET cookies = '' WHERE student_id = ?1",
+        SessionCleanup::DeleteAccount => "DELETE FROM user_sessions WHERE student_id = ?1",
+    };
+    let changed = tx.execute(sql, params![sid])?;
+    clear_domain_cookies(&tx, Some(sid))?;
+    tx.commit()?;
+    Ok(changed > 0)
 }
 
 /// 只读该行敏感列的「原始信封存在性」（不解密），用于切换错误归因：
@@ -811,6 +827,32 @@ mod tests {
         assert!(rows[1].has_cookies);
         assert!(!rows[0].has_credentials);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn account_delete_rolls_back_if_domain_cleanup_fails() {
+        let path = temp_db_path("rollback_delete");
+        init_db(&path).unwrap();
+        let sid = "2510230904";
+        save_user_session(&path, sid, &test_value("cookie"), "", "", None, None).unwrap();
+        let conn = open_connection(&path).unwrap();
+        conn.execute(
+            "INSERT INTO auth_cookie_v2 (student_id, domain, cookie_json) VALUES (?1, 'code.hbut.edu.cn', 'test')",
+            params![sid],
+        ).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER fail_cookie_delete BEFORE DELETE ON auth_cookie_v2
+            BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END;",
+        )
+        .unwrap();
+        assert!(clear_user_session_cookies(&path, sid).is_err());
+        assert!(!get_user_session(&path, sid)
+            .unwrap()
+            .unwrap()
+            .cookies
+            .is_empty());
+        assert!(delete_user_session(&path, sid).is_err());
+        assert!(get_user_session(&path, sid).unwrap().is_some());
     }
 
     /// #755：删除账号只删目标行（含 v2 域 cookie），其余账号不受影响；
