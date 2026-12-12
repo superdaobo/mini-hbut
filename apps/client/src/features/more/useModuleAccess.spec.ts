@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, reactive, shallowRef } from 'vue'
 import { useModuleAccess } from './useModuleAccess'
+import { createModuleClient } from '../../../samples/account_security/host.js'
+import { parsePortalValue, portalRequests } from '../../../samples/account_security/parse.js'
 
 const invoke = vi.hoisted(() => vi.fn())
 vi.mock('../../platform/native', () => ({ invokeNative: invoke }))
@@ -39,7 +41,7 @@ function setup() {
         url: 'unused', headers: { test: 'unused' }, instance_id: 'forged', account_scope: 'other'
       }
     } as MessageEvent)
-  return { access, ctx, send, postMessage, changeWindow: () => { frame.value = {} as Window } }
+  return { access, ctx, send, postMessage, frame, changeWindow: () => { frame.value = {} as Window } }
 }
 
 beforeEach(() => {
@@ -179,5 +181,53 @@ describe('微应用仅使用当前文档的明确授权', () => {
     await access.savePermissions([PAGE])
     expect(access.granted.value).toEqual([])
     expect(access.status.value).toBe('error')
+  })
+})
+
+describe('真实样例页面与宿主交互', () => {
+  it('授权之前拒绝调用，无须重载即可单独开放和撤销，查询参数符合原生能力表', async () => {
+    const { access, frame, postMessage } = setup()
+    const parentOrigin = 'http://tauri.localhost'
+    const parent = {
+      postMessage: vi.fn((data, targetOrigin) => {
+        expect(targetOrigin).toBe(parentOrigin)
+        void access.handleModuleFetchMessage({ data, origin: ORIGIN, source: frame.value } as MessageEvent)
+      })
+    }
+    const windowEvents = new EventTarget()
+    Object.assign(frame.value, {
+      parent, location: { href: ORIGIN + '/modules/demo/?host_origin=' + encodeURIComponent(parentOrigin) },
+      addEventListener: windowEvents.addEventListener.bind(windowEvents),
+      removeEventListener: windowEvents.removeEventListener.bind(windowEvents)
+    })
+    postMessage.mockImplementation((message, targetOrigin) => {
+      expect(targetOrigin).toBe(ORIGIN)
+      for (const origin of [OTHER, parentOrigin]) {
+        const data = origin === OTHER ? { ...message, ok: true, body: 'wrong origin' } : message
+        windowEvents.dispatchEvent(Object.assign(new Event('message'), { source: parent, data, origin }))
+      }
+    })
+    const client = createModuleClient(frame.value)
+    const ip = portalRequests('ip')
+    const layout = portalRequests('layout', 1700000000000)
+    expect(ip.query).toEqual({})
+    expect(layout.query._t).toBe('1700000000')
+    expect(Object.keys(layout.query).sort()).toEqual(['_t', 'lang', 'originalUrl', 'pageCode'])
+    try {
+      await access.registerModuleInstance()
+      await expect(client.request(ip.capability, ip.query)).rejects.toMatchObject({ code: 'MODULE_CAPABILITY_DENIED' })
+      await access.savePermissions([IP])
+      invoke.mockResolvedValueOnce({ ...data, body: '{"data":"192.0.2.1"}' })
+      expect(parsePortalValue(await client.request(ip.capability, ip.query), 'ip')).toBe('192.0.2.1')
+      await expect(client.request(layout.capability, layout.query)).rejects.toMatchObject({ code: 'MODULE_CAPABILITY_DENIED' })
+      await access.savePermissions([PAGE])
+      invoke.mockResolvedValueOnce({ ...data, body: '{"data":{"layoutAvailable":true}}' })
+      expect(parsePortalValue(await client.request(layout.capability, layout.query), 'layout')).toBe('已配置卡片布局')
+      await access.savePermissions([])
+      await expect(client.request(layout.capability)).rejects.toMatchObject({ code: 'MODULE_CAPABILITY_DENIED' })
+      expect(() => parsePortalValue('{"data":{"id":"private"}}', 'layout')).toThrow('没有可展示')
+    } finally {
+      client.dispose()
+    }
   })
 })

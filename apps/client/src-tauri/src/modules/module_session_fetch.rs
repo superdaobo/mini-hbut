@@ -491,10 +491,67 @@ mod tests {
     }
 
     #[test]
+    fn only_the_granted_portal_field_survives_projection() {
+        let ip = project_response(
+            "school.portal_client_ip",
+            br#"{"data":"192.0.2.1","student":"private","token":"private"}"#,
+        )
+        .unwrap();
+        assert_eq!(ip, r#"{"data":"192.0.2.1"}"#);
+        let layout = project_response("school.portal_page_view",
+            br#"{"data":{"pageContext":{"pageInfoEntity":{"cardLayout":"private","title":"private"}}}}"#).unwrap();
+        assert_eq!(layout, r#"{"data":{"layoutAvailable":true}}"#);
+        for raw in [
+            r#"{"data":"private"}"#,
+            r#"{"errcode":403,"data":"192.0.2.1"}"#,
+            "login",
+        ] {
+            assert!(project_response("school.portal_client_ip", raw.as_bytes()).is_err());
+        }
+        assert!(project_response("school.portal_page_view", br#"{"data":"private"}"#).is_err());
+        assert!(project_response("unregistered", br#"{}"#).is_err());
+    }
+
+    #[test]
     fn urlencode_escapes_non_ascii_and_reserved() {
         assert_eq!(urlencode("2024-2025"), "2024-2025");
         assert_eq!(urlencode("a b&c=中"), "a%20b%26c%3D%E4%B8%AD");
     }
+}
+
+/// 只回传当前能力明确承诺的字段。门户页面还包含个性化配置，不能透传完整 JSON。
+fn project_response(capability: &str, bytes: &[u8]) -> Result<String, ModuleFetchError> {
+    use serde_json::{json, Value};
+    let payload: Value = serde_json::from_slice(bytes).map_err(|_| ModuleFetchError::Upstream)?;
+    if payload
+        .get("errcode")
+        .is_some_and(|code| code != "0" && code != 0)
+    {
+        return Err(ModuleFetchError::Upstream);
+    }
+    let data = match capability {
+        "school.portal_client_ip" => {
+            let ip = payload
+                .get("data")
+                .and_then(Value::as_str)
+                .and_then(|text| text.trim().parse::<std::net::IpAddr>().ok())
+                .ok_or(ModuleFetchError::Upstream)?;
+            json!(ip)
+        }
+        "school.portal_page_view" => {
+            let page = payload
+                .pointer("/data/pageContext/pageInfoEntity")
+                .and_then(Value::as_object)
+                .ok_or(ModuleFetchError::Upstream)?;
+            let available = page
+                .get("cardLayout")
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty());
+            json!({ "layoutAvailable": available })
+        }
+        _ => return Err(ModuleFetchError::UnknownCapability),
+    };
+    Ok(json!({ "data": data }).to_string())
 }
 
 fn append_chunk(bytes: &mut Vec<u8>, chunk: &[u8]) -> Result<(), ModuleFetchError> {
@@ -562,6 +619,9 @@ pub async fn fetch_with_session(
     if response.status().is_redirection() {
         return Err(ModuleFetchError::TargetRejected);
     }
+    if !response.status().is_success() {
+        return Err(ModuleFetchError::Upstream);
+    }
     if response
         .content_length()
         .is_some_and(|n| n > MAX_RESPONSE_BYTES as u64)
@@ -590,13 +650,13 @@ pub async fn fetch_with_session(
     while let Some(chunk) = response.chunk().await.map_err(map_http_error)? {
         append_chunk(&mut bytes, &chunk)?;
     }
-    let body = String::from_utf8(bytes).map_err(|_| ModuleFetchError::Upstream)?;
+    let body = project_response(capability.id, &bytes)?;
     let client = state.read().await;
     registry().ensure_current(&grant, current_account(&client), &client.cookie_jar)?;
     Ok(ModuleFetchResponse {
         request_id: request.request_id,
         status,
-        content_type,
+        content_type: "application/json".to_owned(),
         body,
     })
 }

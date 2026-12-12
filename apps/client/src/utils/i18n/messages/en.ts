@@ -2204,7 +2204,7 @@ export const messages: Record<string, string> = {
   'more.permissions.checking': 'Checking app signature…',
   'more.permissions.error': 'Verification failed. No access was granted. Reload the page to retry.',
   'more.permissions.clientIp': 'View your IP address as seen by the campus portal',
-  'more.permissions.pageView': 'Read campus portal page view counts',
+  'more.permissions.pageView': 'Check whether the portal home page has a card layout',
   'more.permissions.revoke': 'Revoke all',
   'more.moduleFetch.MODULE_CAPABILITY_UNKNOWN': 'The requested data capability is not registered',
   'more.moduleFetch.MODULE_ACCOUNT_SWITCHED': 'Account changed; please reopen the module',

@@ -2203,7 +2203,7 @@ export const messages: Record<string, string> = {
   'more.permissions.checking': 'アプリの署名を確認しています…',
   'more.permissions.error': '確認に失敗しました。現在は許可されていません。ページを再読み込みしてください。',
   'more.permissions.clientIp': '学内ポータルが認識した IP アドレスの確認',
-  'more.permissions.pageView': '学内ポータルのページ閲覧数の確認',
+  'more.permissions.pageView': 'ポータルのホームにカード配置があるか確認',
   'more.permissions.revoke': 'すべて解除',
   'more.moduleFetch.MODULE_CAPABILITY_UNKNOWN': '要求されたデータ権限は未登録です',
   'more.moduleFetch.MODULE_ACCOUNT_SWITCHED': 'アカウントが切り替わりました。モジュールを開き直してください',

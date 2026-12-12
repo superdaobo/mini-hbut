@@ -1,38 +1,30 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>账号安全概览</title>
-    <link rel="stylesheet" href="./style.css" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <title>校园门户查询</title>
+    <link rel="stylesheet" href="./style.css">
   </head>
   <body>
-    <main class="wrap">
-      <header class="head">
-        <h1>账号安全概览</h1>
-        <p class="sub">仅展示当前账号的在线设备与最近登录记录；数据由宿主代取，模块不持有会话。</p>
-      </header>
-
-      <section class="card" id="online-card">
-        <div class="card-head">
-          <h2>在线设备</h2>
-          <span class="badge" id="online-badge">加载中</span>
+    <main>
+      <h1>校园门户查询</h1>
+      <p>先在右上角的「权限」勾选需要的项目。点击查询后才会读取，离开页面后授权自动失效。</p>
+      <section data-request="ip" aria-labelledby="ip-title">
+        <div>
+          <h2 id="ip-title">校园网 IP</h2>
+          <output>门户识别的网络地址</output>
         </div>
-        <div class="body" id="online-body"></div>
+        <button type="button" aria-describedby="ip-title">查询</button>
       </section>
-
-      <section class="card" id="logs-card">
-        <div class="card-head">
-          <h2>最近登录</h2>
-          <span class="badge" id="logs-badge">加载中</span>
+      <section data-request="layout" aria-labelledby="layout-title">
+        <div>
+          <h2 id="layout-title">门户首页</h2>
+          <output>是否已配置卡片布局</output>
         </div>
-        <div class="body" id="logs-body"></div>
+        <button type="button" aria-describedby="layout-title">查询</button>
       </section>
-
-      <footer class="foot">
-        <button id="refresh" type="button">刷新</button>
-        <span id="hint" class="hint"></span>
-      </footer>
     </main>
     <script type="module" src="./main.js"></script>
   </body>

@@ -2205,7 +2205,7 @@ export const messages: Record<string, string> = {
   'more.permissions.checking': '正在核验应用签名…',
   'more.permissions.error': '权限核验失败，当前未授权。请重新加载页面。',
   'more.permissions.clientIp': '查看门户识别的网络 IP 地址',
-  'more.permissions.pageView': '读取门户页面访问统计',
+  'more.permissions.pageView': '查看门户首页是否已配置卡片布局',
   'more.permissions.revoke': '全部撤销',
   'more.moduleFetch.MODULE_CAPABILITY_UNKNOWN': '该模块申请的数据能力未登记',
   'more.moduleFetch.MODULE_ACCOUNT_SWITCHED': '账号已切换，请重新打开模块',
