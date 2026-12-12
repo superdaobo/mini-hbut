@@ -1234,6 +1234,7 @@ export const messages: Record<string, string> = {
   'classroom.period.title': 'Period {n}',
   'classroom.query.idle': 'Query empty classrooms',
   'classroom.slot.caption': 'Today’s break between classes',
+  'classroom.slot.request': 'Requested periods on {date}',
   'classroom.slot.changed': 'The break has ended or the timetable returned another time. Select your periods again.',
   'classroom.slot.change': 'Edit filters',
   'classroom.query.loading': 'Querying...',

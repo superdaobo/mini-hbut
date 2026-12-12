@@ -1235,6 +1235,7 @@ export const messages: Record<string, string> = {
   'classroom.period.title': '第{n}节',
   'classroom.query.idle': '查询空教室',
   'classroom.slot.caption': '按今天的课间筛选',
+  'classroom.slot.request': '按 {date} 选定的节次查询',
   'classroom.slot.changed': '课间已结束，或教务返回的时段与所选时间不一致。请重新选择节次。',
   'classroom.slot.change': '调整筛选',
   'classroom.query.loading': '查询中...',

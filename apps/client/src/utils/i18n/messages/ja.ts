@@ -1233,6 +1233,7 @@ export const messages: Record<string, string> = {
   'classroom.period.title': 'セクション {n}',
   'classroom.query.idle': '空の教室を問い合わせる',
   'classroom.slot.caption': '今日の空き時間',
+  'classroom.slot.request': '{date} に選んだ時限で検索',
   'classroom.slot.changed': '空き時間が終わったか、教務の時間帯が一致しません。時限を選び直してください。',
   'classroom.slot.change': '条件を変更',
   'classroom.query.loading': '問い合わせ中...',

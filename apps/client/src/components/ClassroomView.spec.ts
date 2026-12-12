@@ -189,7 +189,7 @@ describe('ClassroomView 缓存与快照隔离（#1062/#1063）', () => {
   it('缓存 key 与快照都带角色', () => {
     const vue = source()
 
-    expect(vue).toContain('buildClassroomCacheKey(sid, payload, classroomRole.value)')
+    expect(vue).toContain('buildClassroomCacheKey(sid, payload, classroomRole.value, preset?.date)')
     expect(vue).toContain('classroomRoleFromMeta(data.meta)')
     expect(vue).toContain('role: String(classroomRole.value')
   })

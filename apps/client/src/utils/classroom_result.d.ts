@@ -141,7 +141,8 @@ export declare function buildClassroomQueryPayload(input?: {
 export declare function buildClassroomCacheKey(
   studentId?: string,
   payload?: Partial<ClassroomQueryPayload>,
-  role?: string
+  role?: string,
+  requestedDate?: string
 ): string
 
 export declare function classroomRoleFromMeta(meta?: Record<string, unknown> | null): string

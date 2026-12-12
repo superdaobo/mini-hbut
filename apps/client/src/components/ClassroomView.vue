@@ -337,7 +337,7 @@ const buildQueryPayload = (studentId = resolveStudentId()) =>
 const buildCurrentQueryFingerprint = (studentId = resolveStudentId()) => {
   const sid = String(studentId || '').trim()
   if (!sid) return ''
-  return buildClassroomCacheKey(sid, buildQueryPayload(sid), classroomRole.value)
+  return buildClassroomCacheKey(sid, buildQueryPayload(sid), classroomRole.value, homeSlot.value?.date)
 }
 
 const scheduleDeferredAutoRefresh = (reason = 'deferred', delayMs = CLASSROOM_DEFERRED_REFRESH_MS) => {
@@ -502,7 +502,7 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
     const payload = buildQueryPayload(sid)
     const preset = homeSlot.value
 
-    const cacheKey = buildClassroomCacheKey(sid, payload, classroomRole.value)
+    const cacheKey = buildClassroomCacheKey(sid, payload, classroomRole.value, preset?.date)
     const { data, timestamp } = await fetchWithCache(cacheKey, async () => {
 
       const res = await axios.post(`${API_BASE}/v2/classroom/query`, payload, { signal })
@@ -694,7 +694,9 @@ onBeforeUnmount(() => {
       <!-- Filter Section -->
       <div v-if="homeSlot" class="classroom-slot mx-4 flex items-center gap-2 text-sm">
         <div class="min-w-0 flex-1">
-          <span class="block text-xs text-on-surface-variant">{{ t('classroom.slot.caption') }}</span>
+          <span class="block text-xs text-on-surface-variant">
+            {{ homeSlot.week ? tr('classroom.slot.request', { date: homeSlot.date }) : t('classroom.slot.caption') }}
+          </span>
           <strong>{{ slotTime }}</strong>
         </div>
         <button type="button" class="text-sm text-primary min-h-11 px-2" @click="homeSlot = null">

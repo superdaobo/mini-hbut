@@ -234,7 +234,7 @@ export const buildClassroomQueryPayload = ({ filters = {}, studentId = '' } = {}
  * 用 `startsWith` 匹配。若把 role 插在 `classroom:` 与 `{sid}` 之间，
  * 前缀就匹配不到，该账号的空教室内存缓存会残留到进程结束。
  */
-export const buildClassroomCacheKey = (studentId, payload = {}, role = '') => {
+export const buildClassroomCacheKey = (studentId, payload = {}, role = '', requestedDate = '') => {
   const sid = String(studentId || '').trim()
   const roleKey = String(role || '').trim() || 'unknown'
   const week = payload.week ?? 'auto'
@@ -246,12 +246,14 @@ export const buildClassroomCacheKey = (studentId, payload = {}, role = '') => {
   const building = encodeURIComponent(String(payload.building || 'all'))
   const min = payload.min_seats ?? ''
   const max = payload.max_seats ?? ''
-  return `classroom:${sid}:${roleKey}:w${week}:d${weekday}:p${periods}:b${building}:s${min}-${max}`
+  // 同一教学周、星期与节次在不同学期会重复。预填查询额外按所选日隔离。
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? ':at' + requestedDate : ''
+  return `classroom:${sid}:${roleKey}:w${week}:d${weekday}:p${periods}:b${building}:s${min}-${max}${date}`
 }
 
 /** 演示环境同样使用缓存入口，按生成键的格式恢复查询，不借用真实账户数据。 */
 export function classroomQueryFromCacheKey(key) {
-  const parts = /^classroom:([^:]+):[^:]+:w(\d+|auto):d(\d+|auto):p(\d+(?:,\d+)*|auto):b([^:]+):s(\d*)-(\d*)$/.exec(String(key))
+  const parts = /^classroom:([^:]+):[^:]+:w(\d+|auto):d(\d+|auto):p(\d+(?:,\d+)*|auto):b([^:]+):s(\d*)-(\d*)(?::at\d{4}-\d\d-\d\d)?$/.exec(String(key))
   if (!parts) return null
   const [, studentId, week, weekday, periods, encoded, minSeats, maxSeats] = parts
   try {
