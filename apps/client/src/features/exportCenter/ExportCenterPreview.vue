@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { formatRelativeTime } from '../../utils/time.js'
 import { useI18n, tf } from '../../utils/app_i18n'
 import { personalEventTimeLabel } from '../schedule/utils/exportCenterSchedule'
+import { readDorm } from '../../utils/dorm_selection'
 
 interface ExportModuleMeta {
   id: string
@@ -127,24 +128,8 @@ const normalizeStudentInfoEntries = (raw: any) => {
 }
 
 const currentDormitoryLabel = () => {
-  try {
-    const raw = localStorage.getItem('last_dorm_selection')
-    if (!raw) return '-'
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed) || !parsed.length) return '-'
-    return (
-      parsed
-        .map((item) => {
-          if (!item) return ''
-          if (typeof item === 'string') return item
-          return String(item.name || item.label || item.value || '').trim()
-        })
-        .filter(Boolean)
-        .join(' / ') || '-'
-    )
-  } catch {
-    return '-'
-  }
+  const dorm = readDorm(props.studentId)
+  return dorm?.label || dorm?.path.join(' / ') || '-'
 }
 
 const normalizeClassroomRows = (cachePayload: any) => {

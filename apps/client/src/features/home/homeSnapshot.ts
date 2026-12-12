@@ -5,7 +5,8 @@ import { normalizeGradeRecords } from '../../domain/grades'
 import { readExactCachedData } from '../../utils/api'
 import { isVerifiedFree } from '../../utils/classroom_result.js'
 import { readClassroomSnapshotFor, type ClassroomRole } from '../../utils/classroom_snapshot'
-import { getDormSelection, powerStateKeyFor, readJSON, snapshotKeyFor } from '../../utils/notify_center_util'
+import { powerStateKeyFor, readJSON, snapshotKeyFor } from '../../utils/notify_center_util'
+import { readDorm } from '../../utils/dorm_selection'
 import { compareSemesterDesc, getPreferredSemesterFast } from '../../utils/semester.js'
 import { isTestAccountStudentId, TEST_ACCOUNT } from '../../utils/test_account.js'
 import { resolveTestAccountCachePayload } from '../../utils/test_account_fixtures.js'
@@ -76,15 +77,15 @@ function readMeters(sid: string, demo: boolean, read: Reader, now: number) {
     add('light', read(`electricity:${sid}:light`))
     return result
   }
-  const path = getDormSelection()
-  if (path.length !== 4) return result
+  const selected = readDorm(sid)
+  if (!selected) return result
+  const { path, acRoom } = selected
   const [area, building, layer, room] = path
   const { lightLayerId, acLayerId } = dormLayers(layer)
   if (!lightLayerId) return result
   const state = fields(readJSON(powerStateKeyFor(sid, path.join('-'))))
   add('light', read(meterCacheKey(sid, area, building, lightLayerId, room)), state)
   if (acLayerId) {
-    const acRoom = text(readJSON('last_dorm_ac_room'))
     const ac = acRoom ? read(meterCacheKey(sid, area, building, acLayerId, acRoom)) : null
     add('ac', ac, state.is_dual === true ? state : {})
   }

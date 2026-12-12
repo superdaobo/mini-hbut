@@ -6,6 +6,8 @@ describe('表号和用量', () => {
     expect(dormLayers('9')).toEqual({ lightLayerId: '9', acLayerId: null })
     expect(dormLayers('merged_5_31_32')).toEqual({ lightLayerId: '31', acLayerId: '32' })
     expect(dormLayers('merged_')).toEqual({ lightLayerId: null, acLayerId: null })
+    expect(dormLayers('merged_5_31_')).toEqual({ lightLayerId: '31', acLayerId: null })
+    expect(dormLayers('merged_5__32')).toEqual({ lightLayerId: '32', acLayerId: null })
     expect(meterCacheKey('s', 2, 3, 31, '0042')).toBe('electricity:s:2-3-31-0042')
     expect(meterCacheKey('s', 2, 3, 32, '0042')).not.toBe('electricity:s:2-3-31-0042')
   })

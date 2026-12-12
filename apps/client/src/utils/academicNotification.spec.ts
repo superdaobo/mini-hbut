@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkElectricity, checkExams, checkGrades, refreshScheduleSilently, syncWidgetData } from './notify_center_checks'
+import { saveDorm } from './dorm_selection'
 import { getNotifySettings } from './notify_center_util'
 import { writeElectricityToWidget, writeExamToWidget } from './widget_bridge'
 import { readScheduleLock, updateStoredScheduleMeta, writeScheduleLock } from './schedule_prefetch.js'
@@ -100,14 +101,34 @@ describe('cancelled notification checks', () => {
     expect(writeExamToWidget).not.toHaveBeenCalled()
   })
 
+  it('never uses an unowned legacy selection to start a lookup for another account', async () => {
+    store.set('last_dorm_selection', JSON.stringify(['a', 'b', '1', 'other']))
+    store.set('cache:electricity:other:a-b-1-other', JSON.stringify({ timestamp: 123, data: { quantity: 42 } }))
+    post.mockResolvedValue({ data: { success: true, quantity: 9 } })
+    const result = await checkElectricity(sid, getNotifySettings(), [])
+    expect(result.configured).toBe(false)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('cannot write an older room to the widget once the selection has changed', async () => {
+    store.set('last_dorm_selection', JSON.stringify(['a', 'b', '1', 'new']))
+    store.set('cache:electricity:student-a:a-b-1-new', JSON.stringify({ timestamp: 123, data: { quantity: 8 } }))
+    await syncWidgetData({
+      studentId: sid,
+      electricity: { success: true, configured: true, selectedPath: ['a', 'b', '1', 'old'], quantity: 18 }
+    })
+    expect(writeElectricityToWidget).not.toHaveBeenCalled()
+  })
+
   it('cannot publish a balance after the room selection changes', async () => {
-    store.set('last_dorm_selection', JSON.stringify(['a', 'b', '1', 'old']))
+    saveDorm(sid, ['a', 'b', '1', 'old'])
     post.mockImplementationOnce(async () => {
-      store.set('last_dorm_selection', JSON.stringify(['a', 'b', '1', 'new']))
+      saveDorm(sid, ['a', 'b', '1', 'new'])
       return { data: { success: true, quantity: 0 } }
     })
     const queue: { title?: unknown }[] = []
     expect((await checkElectricity(sid, getNotifySettings(), queue)).success).toBe(false)
+    expect(post).toHaveBeenCalledTimes(1)
     expect(queue).toEqual([])
     expect([...store.keys()].some(key => key.startsWith('hbu_notify_power_state:'))).toBe(false)
   })
@@ -127,8 +148,7 @@ describe('notification and widget meter readings', () => {
   })
 
   it('does not re-alert after a missing reading between two real low readings', async () => {
-    store.set('last_dorm_selection', JSON.stringify(['a', 'b', 'merged_5_31_32', 'room--31-101']))
-    store.set('last_dorm_ac_room', JSON.stringify('room--32-1101'))
+    saveDorm(sid, ['a', 'b', 'merged_5_31_32', 'room--31-101'], '', 'room--32-1101')
     const settings = { ...getNotifySettings(), enablePowerNotice: true }
     const queue: { title?: unknown }[] = []
     for (const [light, ac] of [[22, 0], [22, null], [null, null], [22, 0]]) {

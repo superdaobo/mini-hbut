@@ -1,10 +1,10 @@
 import { dormLayers, meterReading } from '../domain/electricity'
+import { matchesDorm, readDorm } from './dorm_selection'
 import axios from './axios_adapter.js'
 import {
   APP_BOOT_ID,
   NotifySettingsFull,
   POWER_ALERT_THRESHOLD,
-  getDormSelection,
   getRequestTimeoutMs,
   nowIso,
   powerStateKeyFor,
@@ -46,7 +46,8 @@ export const checkElectricity = async (
   isCurrent = () => true
 ): Promise<ElectricityCheckResult> => {
   const timeoutMs = getRequestTimeoutMs()
-  const selectedPath = getDormSelection()
+  const selected = readDorm(studentId)
+  const selectedPath = selected?.path ?? []
   if (selectedPath.length !== 4) {
     return {
       success: false,
@@ -56,7 +57,11 @@ export const checkElectricity = async (
     }
   }
 
-  const sameRoom = () => isCurrent() && JSON.stringify(getDormSelection()) === JSON.stringify(selectedPath)
+  const sameRoom = () => {
+    if (!isCurrent()) return false
+    const current = readDorm(studentId)
+    return matchesDorm(current, selectedPath) && current?.acRoom === selected?.acRoom
+  }
   const inactive = { success: false, configured: true, selectedPath, error: 'session-changed' }
   const [area_id, building_id, layer_id, room_id] = selectedPath
   const roomKey = selectedPath.join('-')
@@ -69,15 +74,8 @@ export const checkElectricity = async (
     return { success: false, configured: false, selectedPath, error: t('notify.electricity.noRoomSelected') }
   }
 
-  // 空调房间值从 localStorage 读取（ElectricityView 选择时已存储）
-  let acRoomValue = isDual ? toSafeText(readJSON<string>('last_dorm_ac_room', '')) : null
-  // 回退：如果未存储空调房间值，从 room_id 推导（替换 layer_id + 房间号前缀1）
-  if (isDual && !acRoomValue && acLayerId) {
-    const m = String(room_id).match(/^(.+?)--(\d+)-(\d+)$/)
-    if (m) {
-      acRoomValue = `${m[1]}--${acLayerId}-1${m[3]}`
-    }
-  }
+  // Only the campus dataset can pair an AC meter with a room.
+  const acRoomValue = isDual ? selected?.acRoom : null
 
   try {
     // 照明查询（非双计费时直接用原值）

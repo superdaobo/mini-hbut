@@ -4,8 +4,10 @@ type Id = string | number
 export function dormLayers(value: Id) {
   const level = String(value ?? '').trim()
   if (!level.startsWith('merged_')) return { lightLayerId: level, acLayerId: null }
-  const [, , light, ac] = level.split('_')
-  return { lightLayerId: light || null, acLayerId: ac || null }
+  const [, floor, light, ac] = /^merged_([^_]+)_([^_]*)_([^_]*)$/.exec(level) ?? []
+  // 某些楼只有单一类型的表。此时房间路径对应唯一的表，不要拿合并标签当表号。
+  if (!floor) return { lightLayerId: null, acLayerId: null }
+  return { lightLayerId: light || ac || null, acLayerId: light && ac ? ac : null }
 }
 
 export function meterCacheKey(studentId: string, area: Id, building: Id, layer: Id, room: Id) {

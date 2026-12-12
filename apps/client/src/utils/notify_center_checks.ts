@@ -1,3 +1,4 @@
+import { readDorm, matchesDorm, type DormSelection } from './dorm_selection'
 /**
  * notify_center 通知检查模块：课表刷新、成绩/考试/电费/上课/学校消息检查，
  * 以及通知发送、快照派发、widget 同步等副作用。编排入口在 ./notify_center.ts。
@@ -93,16 +94,11 @@ export const emitSnapshotUpdate = (snapshot: unknown): void => {
   window.dispatchEvent(new CustomEvent('hbu-notify-snapshot-updated', { detail: snapshot }))
 }
 
-const resolveRoomLabel = (): string => {
-  // 优先使用 ElectricityView 保存的标签文本
-  const savedLabel = localStorage.getItem('last_dorm_selection_label')
-  if (savedLabel && savedLabel.trim()) return savedLabel.trim()
-
-  // 降级：从宿舍数据缓存中查找标签
+const resolveRoomLabel = (dorm: DormSelection | null): string => {
+  if (!dorm) return ''
+  if (dorm.label) return dorm.label
+  const selection = dorm.path
   try {
-    const selection = readJSON<unknown[]>('last_dorm_selection', [])
-    if (!Array.isArray(selection) || selection.length !== 4) return ''
-
     const cacheRaw = localStorage.getItem('cache:static_resource:dormitory_data')
     if (!cacheRaw) return selection.join(' / ')
     const cached = JSON.parse(cacheRaw)
@@ -137,8 +133,7 @@ const resolveRoomLabel = (): string => {
 
     return labels.join(' ')
   } catch {
-    const selection = readJSON<unknown[]>('last_dorm_selection', [])
-    return Array.isArray(selection) ? selection.join('/') : ''
+    return selection.join(' / ')
   }
 }
 
@@ -154,9 +149,11 @@ const syncWidgetData = async (
   const elec = snapshot?.electricity as Record<string, unknown> | undefined
   const widgetQuantity = meterReading(elec?.quantity)
   const acQuantity = meterReading(elec?.acQuantity)
-  if (elec?.success && elec?.configured && elec?.offline !== true &&
+  const dorm = readDorm(String(snapshot?.studentId || ''))
+  const currentRoom = elec?.selectedPath == null || matchesDorm(dorm, elec.selectedPath)
+  if (currentRoom && elec?.success && elec?.configured && elec?.offline !== true &&
       widgetQuantity !== null && widgetQuantity >= 0) {
-    const roomLabel = resolveRoomLabel()
+    const roomLabel = resolveRoomLabel(dorm)
     await writeElectricityToWidget({
       quantity: widgetQuantity,
       room: roomLabel,

@@ -24,7 +24,6 @@ export const STORAGE_KEYS = {
   class: 'hbu_notify_class',
   classLeadMinutes: 'hbu_notify_class_lead_min',
   interval: 'hbu_notify_interval',
-  dormSelection: 'last_dorm_selection',
   schoolInbox: 'hbu_notify_school_inbox',
   chaoxingInbox: 'hbu_notify_chaoxing_inbox'
 }
@@ -77,13 +76,7 @@ export const nowIso = (): string => new Date().toISOString()
 
 export const toSafeText = (value: unknown): string => String(value ?? '').trim()
 
-export const normalizeDormPathValue = (value: unknown): string => {
-  if (value && typeof value === 'object') {
-    const item = value as Record<string, unknown>
-    return String(item.value ?? item.id ?? item.label ?? item.name ?? '').trim()
-  }
-  return String(value ?? '').trim()
-}
+export { getDormSelection, normalizeDormPathValue } from './dorm_selection'
 
 export const toSafeNumber = (value: unknown): number => {
   const num = Number.parseFloat(String(value ?? '').trim())
@@ -124,14 +117,6 @@ export const getTomorrowKey = (): string => {
   date.setHours(0, 0, 0, 0)
   date.setDate(date.getDate() + 1)
   return toDayKey(date)
-}
-
-export const getDormSelection = (): string[] => {
-  const parsed = readJSON<unknown[]>(STORAGE_KEYS.dormSelection, [])
-  if (!Array.isArray(parsed) || parsed.length !== 4) return []
-  return parsed
-    .map((item) => normalizeDormPathValue(item))
-    .filter((item) => item !== '')
 }
 
 export interface NotifySettingsFull extends Record<string, unknown> {

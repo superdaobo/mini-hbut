@@ -520,7 +520,7 @@ const getDemoSnapshot = (studentId) => {
 
 const restoreNotificationSnapshot = () => {
   demo.value = isTestAccountSession()
-  selectedPath.value = demo.value ? [] : getDormSelection()
+  selectedPath.value = demo.value ? [] : getDormSelection(props.studentId)
   const stored = demo.value ? getDemoSnapshot(props.studentId) : getLastNotifySnapshot(props.studentId)
   snapshot.value = selectNotificationSnapshot(props.studentId, stored, !demo.value && stored ? snapshot.value : null)
 }
@@ -529,7 +529,7 @@ const handleSnapshotEvent = (event) => {
   if (demo.value) return
   const next = selectNotificationSnapshot(props.studentId, event?.detail, snapshot.value)
   if (next === snapshot.value) return
-  selectedPath.value = getDormSelection()
+  selectedPath.value = getDormSelection(props.studentId)
   snapshot.value = next
 }
 
@@ -563,7 +563,7 @@ const runManualCheck = async () => {
     }, canPublish)
     if (!isCurrent() || !result) return
     snapshot.value = selectNotificationSnapshot(studentId, result, snapshot.value)
-    selectedPath.value = getDormSelection()
+    selectedPath.value = getDormSelection(props.studentId)
     const queuedCount = Number(result?.notifications?.queued || 0)
     const sentCount = Number(result?.notifications?.sent || 0)
     checkStatus.value =

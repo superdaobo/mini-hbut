@@ -128,7 +128,7 @@ export const runNotificationCheck = async (
   if (!isCurrent()) return null
 
   const settings = getNotifySettings()
-  const dormSelection = getDormSelection()
+  const dormSelection = getDormSelection(sid)
 
   const shouldRun =
     launchCheck || reason === 'manual' || reason === 'resume' || settings.enableBackground
