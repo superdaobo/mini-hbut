@@ -85,7 +85,7 @@ export async function verifyAgenda({ page, $, shot, settle, checkFit, waitForHom
   assert.match(await $('.classroom-slot').innerText(), /10:15.*11:50/)
   await checkFit()
   await shot('agenda-rooms')
-  await $('.classroom-slot button').click()
+  await $('.classroom-slot').getByRole('button', { name: '调整筛选' }).click()
   await $('.classroom-filter-label').first().waitFor()
   await $('.classroom-page header button').first().click()
   await waitForHome()
