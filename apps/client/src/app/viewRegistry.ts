@@ -122,6 +122,8 @@ const loadAiChatView: Loader = () => import('../components/AiChatView.vue')
 // #1372：校园地图（照片版）与校园导览（腾讯地图版）拆为两个独立模块，
 // 不再按 readCampusGuideMode() 运行时分流
 const loadCampusMapView: Loader = () => import('../components/CampusPhotoMapView.vue')
+// #1371 原入口始终是照片版地图。楼栋页仅在课程详情中由用户主动打开。
+export const CAMPUS_BUILDING_DETAIL = createAsyncPage(() => import('../components/CampusMapView.vue'))
 const loadCampusGuideView: Loader = () => import('../features/campus-guide/views/CampusGuideShell.vue')
 const loadLibraryView: Loader = () => import('../components/LibraryView.vue')
 // #1055：图书馆预约（座位 / 静音仓 / 研讨室 + 我的预约），与馆藏检索 library 相互独立

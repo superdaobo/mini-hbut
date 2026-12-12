@@ -821,6 +821,10 @@ const openStudyRoom = slot => {
   persistHomeFeatureTab()
   navigateTo('classroom', slot)
 }
+const openCampusBuilding = buildingId => {
+  persistHomeFeatureTab()
+  navigateTo('campus_map', { buildingId })
+}
 const navigateFromHome = (moduleId) => {
   persistHomeFeatureTab()
   navigateTo(moduleId)

@@ -22,7 +22,8 @@ import {
   resolveActiveViewDescriptor,
   type AppViewState
 } from './viewHostResolver'
-import { VIEW_COMPONENTS } from './viewRegistry'
+import { CAMPUS_BUILDING_DETAIL, VIEW_COMPONENTS } from './viewRegistry'
+import { applyHomeTarget } from './coordinators/homeNavigation'
 
 const createMockContext = (overrides: {
   currentView?: string
@@ -57,6 +58,7 @@ const createMockContext = (overrides: {
     isLoading: ref(false),
     aiModelOptions: ref([]),
     initialTaskList: ref(null),
+    initialBuildingId: ref(null),
     initialClassroomSlot: ref(null)
   } as unknown as AppViewState
 
@@ -89,6 +91,32 @@ const createMockContext = (overrides: {
 }
 
 describe('viewHostResolver (#1445)', () => {
+  it('拒绝向未登录和被重定向的页面写入楼栋信息', () => {
+    const { state } = createMockContext({ currentView: 'home' })
+    const payload = { buildingId: 'j1', extra: 'unrelated' }
+    applyHomeTarget(state, 'campus_map', payload)
+    expect(state.initialBuildingId.value).toBeNull()
+    state.currentView.value = 'campus_map'
+    state.isLoggedIn.value = false
+    applyHomeTarget(state, 'campus_map', payload)
+    expect(state.initialBuildingId.value).toBeNull()
+    state.isLoggedIn.value = true
+    applyHomeTarget(state, 'campus_map', payload)
+    expect(state.initialBuildingId.value).toBe('j1')
+    applyHomeTarget(state, 'campus_map', { buildingId: 'dorm-1' })
+    expect(state.initialBuildingId.value).toBeNull()
+  })
+
+  it('校园地图仅接收用户手动选择的楼栋编号，普通打开不传目标', () => {
+    const ctx = createMockContext({ currentView: 'campus_map', studentId: 'sample' })
+    expect(resolveActiveViewDescriptor(ctx)?.props).toEqual({ studentId: 'sample' })
+    expect(resolveActiveViewDescriptor(ctx)?.component).toBe(VIEW_COMPONENTS.campus_map)
+    ctx.state.initialBuildingId.value = 'j1'
+    const view = resolveActiveViewDescriptor(ctx)
+    expect(view?.props).toEqual({ studentId: 'sample', initialBuildingId: 'j1' })
+    expect(view?.component).toBe(CAMPUS_BUILDING_DETAIL)
+    expect(view?.listeners.back).toBe(ctx.handlers.handleBackToDashboard)
+  })
   it('首页课间进入空教室，只传当天节次且保留原有返回与退出处理', () => {
     const ctx = createMockContext({ currentView: 'classroom', studentId: 'sample' })
     ctx.state.initialClassroomSlot.value = { date: '2026-12-12', periods: [3, 4] }

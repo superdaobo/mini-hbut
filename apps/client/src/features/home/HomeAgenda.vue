@@ -18,6 +18,7 @@ const props = defineProps<{
   todayI18n: TodayPanelI18n
   exams: ExamTime[]
   classroom: boolean
+  campusMap: boolean
   loading: boolean
   error: string
 }>()
@@ -25,6 +26,7 @@ const emit = defineEmits<{
   retry: []
   schedule: []
   classroom: [slot: ClassroomSlot]
+  building: [id: string]
 }>()
 
 const { t, locale } = useLocale()
@@ -56,6 +58,10 @@ function inspect(day: AgendaDay, item: AgendaItem) {
 function openSchedule() {
   detail.value = undefined
   emit('schedule')
+}
+function openBuilding(id: string) {
+  detail.value = undefined
+  emit('building', id)
 }
 
 watch(() => props.days[0]?.date, () => chooseDay())
@@ -204,7 +210,8 @@ const isFinished = (item: AgendaItem) => {
       </div>
     </template>
     <AgendaDetail v-if="detail && detailItem" :item="detailItem" :date="shortDate(detail.date)"
-                  :teacher="teacher" @close="detail = undefined" @schedule="openSchedule" />
+                  :teacher="teacher" :campus-map="campusMap" @close="detail = undefined"
+                  @schedule="openSchedule" @building="openBuilding" />
   </section>
 </template>
 

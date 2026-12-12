@@ -161,6 +161,7 @@ export interface AppState {
   isConfigAdmin: ComputedRef<boolean>
   aiStudyPlan: Ref<StudyPlan | null>
   initialClassroomSlot: Ref<ClassroomSlot | null>
+  initialBuildingId: Ref<string | null>
   initialTaskList: Ref<StudyDeadline['kind'] | null>
   aiModelOptions: ComputedRef<unknown[]>
   showTabBar: ComputedRef<boolean>
@@ -260,10 +261,12 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
   // 草稿只存在于当前页面，不进入路由历史、持久化设置或会话历史。
   const aiStudyPlan = ref<StudyPlan | null>(null)
   const initialClassroomSlot = ref<ClassroomSlot | null>(null)
+  const initialBuildingId = ref<string | null>(null)
   const initialTaskList = ref<StudyDeadline['kind'] | null>(null)
   watch([navigationRefs.currentView, authRefs.studentId, authRefs.role], () => {
     aiStudyPlan.value = null
     initialClassroomSlot.value = null
+    initialBuildingId.value = null
     initialTaskList.value = null
   }, { flush: 'sync' })
   const aiModelOptions = computed(() => {
@@ -399,6 +402,7 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     aiModelOptions,
     aiStudyPlan,
     initialClassroomSlot,
+    initialBuildingId,
     initialTaskList,
     showTabBar,
     showHomeLayoutDebug: computed(

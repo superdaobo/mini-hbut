@@ -124,6 +124,7 @@
         <HomeAgenda v-if="isLoggedIn" :days="agendaDays" :minute="agendaMinute"
                     :teacher="isTeacherHome" :today-i18n="todayI18n" :exams="agendaExams"
                     :classroom="!isTeacherHome && homeTitles.has('classroom')"
+                    :campus-map="homeTitles.has('campus_map')" @building="openCampusBuilding"
                     :loading="todayLoading" :error="todayError" @classroom="openStudyRoom"
                     @retry="fetchTodayCourses({ forceRemote: true })" @schedule="$emit('navigate', 'schedule')" />
         <button v-else type="button" class="home-today-card guest-agenda bg-white rounded-2xl card-shadow"

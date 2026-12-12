@@ -6,7 +6,7 @@
  */
 import type { Component } from 'vue'
 import type { AppHandlers, AppRuntime } from './contracts/runtime'
-import { TEACHER_DASHBOARD_VIEW_IDS, VIEW_COMPONENTS } from './viewRegistry'
+import { CAMPUS_BUILDING_DETAIL, TEACHER_DASHBOARD_VIEW_IDS, VIEW_COMPONENTS } from './viewRegistry'
 
 export type AppViewState = AppRuntime['state']
 
@@ -52,7 +52,6 @@ const STANDARD_DASHBOARD_LOGOUT_VIEWS = new Set([
 
 const STANDARD_DASHBOARD_STUDENT_VIEWS = new Set([
   'transactions',
-  'campus_map',
   'campus_guide',
   'resource_share',
   'chaoxing_class',
@@ -305,6 +304,16 @@ export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDes
           back: handlers.handleBackToMoreCenter,
           navigate: handlers.handleNavigate
         }
+      )
+
+    case 'campus_map':
+      if (!state.initialBuildingId.value) {
+        return make(VIEW_COMPONENTS.campus_map, { studentId }, { back: handlers.handleBackToDashboard })
+      }
+      return make(
+        CAMPUS_BUILDING_DETAIL,
+        { studentId, initialBuildingId: state.initialBuildingId.value },
+        { back: handlers.handleBackToDashboard }
       )
 
     case 'classroom':

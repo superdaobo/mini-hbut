@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { isTestAccountSession } from '../utils/test_account.js'
+import { isAppStoreBuild } from '../config/app_store_policy'
 import { useCampusMap } from '../features/campus-map/composables/useCampusMap'
 import { getBuildingCategoryLabel } from '../features/campus-map/data/search'
+import { resolveCourseBuilding } from '../features/campus-map/data/courseBuilding'
 import { showToast } from '../utils/toast'
 import { TPageHeader } from './templates'
 import { useLocale } from '../utils/app_i18n'
@@ -20,15 +22,16 @@ const tr = (key: string, params: Record<string, unknown> = {}) => {
   return text
 }
 
-defineProps({
-  studentId: { type: String, default: '' }
+const props = defineProps({
+  studentId: { type: String, default: '' },
+  initialBuildingId: { type: String, default: null }
 })
 
 const emit = defineEmits(['back'])
 
 const mapContainerRef = ref<HTMLElement | null>(null)
 
-const localOnly = isTestAccountSession()
+const localOnly = isTestAccountSession() || isAppStoreBuild()
 const {
   loading, mapReady, errorKey, bundle, searchQuery, searchResults, selectedBuilding,
   locating, routeLoading, actionErrorKey, routeResult, loadMap, locate, selectBuilding,
@@ -39,7 +42,13 @@ const handleRefresh = async () => {
   if (await loadMap(mapContainerRef.value, true)) showToast(t('map.toast.refreshed'))
 }
 
-onMounted(() => loadMap(mapContainerRef.value))
+onMounted(async () => {
+  await loadMap(mapContainerRef.value)
+  if (!props.initialBuildingId || !bundle.value || (!mapContainerRef.value && !localOnly)) return
+  const building = resolveCourseBuilding(bundle.value.buildings, props.initialBuildingId)
+  if (building) selectBuilding(building)
+  else showToast(t('map.unknownBuilding'))
+})
 </script>
 
 <template>
