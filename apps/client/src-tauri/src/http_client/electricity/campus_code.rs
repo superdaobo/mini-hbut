@@ -571,7 +571,7 @@ mod campus_code_tests {
 
     #[test]
     fn invalidate_cached_electricity_token_clears_stale_access_token() {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.set_electricity_token("stale-token-value".to_string());
         assert!(client.electricity_token.is_some());
         client.invalidate_cached_electricity_token();

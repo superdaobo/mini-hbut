@@ -1437,7 +1437,7 @@ mod schedule_entry_tests {
     const ENTRY_PATH: &str = "/admin/xsd/pkgl/xskb/queryKbForXsd";
 
     fn student_client() -> HbutClient {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.reset_http_state();
         client.is_logged_in = true;
         client.user_info = Some(UserInfo {

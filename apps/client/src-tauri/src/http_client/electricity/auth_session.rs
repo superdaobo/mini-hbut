@@ -1594,13 +1594,13 @@ mod auth_session_tests {
 
     #[test]
     fn cached_token_none_when_unset() {
-        let client = HbutClient::new();
+        let client = HbutClient::for_test();
         assert_eq!(client.get_cached_electricity_token_fast(), None);
     }
 
     #[test]
     fn cached_token_returns_within_expiry() {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.electricity_token = Some("tok-1".to_string());
         client.electricity_token_expires_at = Some(Utc::now() + ChronoDuration::seconds(120));
         assert_eq!(
@@ -1611,7 +1611,7 @@ mod auth_session_tests {
 
     #[test]
     fn cached_token_expired_returns_none() {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.electricity_token = Some("tok-2".to_string());
         client.electricity_token_expires_at = Some(Utc::now() - ChronoDuration::seconds(30));
         assert_eq!(client.get_cached_electricity_token_fast(), None);
@@ -1619,7 +1619,7 @@ mod auth_session_tests {
 
     #[test]
     fn cached_token_falls_back_to_instant_within_ttl() {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.electricity_token = Some("tok-3".to_string());
         client.electricity_token_at = Some(std::time::Instant::now());
         assert_eq!(

@@ -625,6 +625,12 @@ impl HbutClient {
             .expect("创建 OCR 客户端失败")
     }
 
+    /// 单元测试不隐式读取磁盘上的账号快照；需要恢复场景时由测试显式提供。
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self::new_unhydrated()
+    }
+
     /// 创建默认客户端并加载历史会话快照
     pub fn new() -> Self {
         let mut instance = Self::new_unhydrated();

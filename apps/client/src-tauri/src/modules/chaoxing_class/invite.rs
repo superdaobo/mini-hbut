@@ -972,7 +972,7 @@ mod tests {
 
     #[test]
     fn sync_missing_chaoxing_cookies_filters_allowlist_and_refreshes_value() {
-        let client = HbutClient::new();
+        let client = HbutClient::for_test();
         let passport_url = Url::parse("https://passport2.chaoxing.com").unwrap();
         let mooc_url = Url::parse("https://mooc1.chaoxing.com").unwrap();
         client

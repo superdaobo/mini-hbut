@@ -25,7 +25,7 @@ async fn live_chaoxing_login_and_modules_smoke() {
     std::env::set_var("HBUT_DB_PATH", &tmp_db);
     let _ = crate::db::init_db(crate::DB_FILENAME);
 
-    let mut client = HbutClient::new();
+    let mut client = HbutClient::for_test();
     client.reset_http_state();
 
     let t0 = std::time::Instant::now();
@@ -60,7 +60,7 @@ async fn live_chaoxing_login_and_modules_smoke() {
     );
 
     let exported_cookies = client.get_cookies();
-    let mut restored_client = HbutClient::new();
+    let mut restored_client = HbutClient::for_test();
     restored_client.reset_http_state();
     let t = std::time::Instant::now();
     let restore_res = restored_client.restore_session(&exported_cookies).await;

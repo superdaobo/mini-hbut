@@ -441,7 +441,7 @@ mod tests {
             student_id: id.to_owned(),
             ..Default::default()
         };
-        let handle = Arc::new(RwLock::new(HbutClient::new()));
+        let handle = Arc::new(RwLock::new(HbutClient::for_test()));
         handle.write().await.user_info = Some(student("first"));
         let (source, uid) = grade_snapshot(handle.clone()).await;
         let service = GradeService::new(source, MockCache::default());

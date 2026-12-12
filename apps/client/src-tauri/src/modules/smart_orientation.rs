@@ -1365,7 +1365,7 @@ mod tests {
     }
 
     fn client_with_user(username: &str) -> HbutClient {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.last_username = Some(username.to_string());
         client
     }

@@ -623,7 +623,7 @@ mod tests {
         let _ = std::fs::remove_file(&db_path);
         // 建表（init_db 幂等，含各缓存表）
         db::init_db(&db_path).expect("测试数据库初始化失败");
-        let client = Arc::new(RwLock::new(HbutClient::new()));
+        let client = Arc::new(RwLock::new(HbutClient::for_test()));
         (ApplicationContext::new(client, &db_path), db_path)
     }
 
@@ -637,9 +637,9 @@ mod tests {
             std::env::temp_dir().join(format!("hbut_app_svc_blocker_{}.txt", std::process::id()));
         std::fs::write(&blocker, b"occupied").expect("写阻塞文件失败");
         let db_path = blocker.join("nested.db");
-        let client = Arc::new(RwLock::new(HbutClient::new()));
+        let client = Arc::new(RwLock::new(HbutClient::for_test()));
         let context = ApplicationContext::new(client, &db_path);
-        let mut snapshot = HbutClient::new();
+        let mut snapshot = HbutClient::for_test();
 
         let result = fetch_with_cache(
             &context,
@@ -661,7 +661,7 @@ mod tests {
     #[tokio::test]
     async fn network_failure_with_cache_returns_offline_snapshot() {
         let (context, db_path) = test_context("offline");
-        let mut snapshot = HbutClient::new();
+        let mut snapshot = HbutClient::for_test();
         // 先成功写缓存
         fetch_with_cache(
             &context,
@@ -690,7 +690,7 @@ mod tests {
     #[tokio::test]
     async fn business_failure_preserves_last_successful_training_plan() {
         let (context, db_path) = test_context("training_plan_failure");
-        let mut snapshot = HbutClient::new();
+        let mut snapshot = HbutClient::for_test();
         let key = "u2:courses".to_string();
         let fresh = json!({"success": true, "data": [{"course_name": "示例"}]});
         db::save_cache(&db_path, "training_plan_cache", &key, &fresh).unwrap();
@@ -728,7 +728,7 @@ mod tests {
     #[tokio::test]
     async fn network_failure_without_cache_returns_error() {
         let (context, db_path) = test_context("no_cache");
-        let mut snapshot = HbutClient::new();
+        let mut snapshot = HbutClient::for_test();
         let result = fetch_with_cache(
             &context,
             &mut snapshot,
@@ -749,7 +749,7 @@ mod tests {
     #[tokio::test]
     async fn concurrent_reads_keep_caches_isolated_and_do_not_block_writer() {
         let (context, db_path) = test_context("concurrent");
-        let snapshot = HbutClient::new();
+        let snapshot = HbutClient::for_test();
 
         // 并发 8 个不同 key 的只读调用，各自带 50ms 模拟网络延迟
         let mut handles = Vec::new();

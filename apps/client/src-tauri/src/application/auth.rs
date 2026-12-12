@@ -739,7 +739,7 @@ mod tests {
         let db_path = dir.join("test.db");
         let _ = std::fs::remove_file(&db_path);
         db::init_db(&db_path).expect("测试数据库初始化失败");
-        let client = Arc::new(RwLock::new(HbutClient::new()));
+        let client = Arc::new(RwLock::new(HbutClient::for_test()));
         let service = AuthService::new(ApplicationContext::new(client, &db_path));
         (service, db_path)
     }

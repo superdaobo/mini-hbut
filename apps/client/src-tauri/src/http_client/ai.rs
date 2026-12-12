@@ -257,7 +257,7 @@ mod tests {
 
     #[tokio::test]
     async fn anonymous_sessions_do_not_consult_a_previous_login() {
-        let mut client = HbutClient::new_unhydrated();
+        let mut client = HbutClient::for_test();
         assert!(client.init_ai_session().await.is_err());
         activate(&mut client, "__latest__");
         assert!(client.init_ai_session().await.is_err());
@@ -265,7 +265,7 @@ mod tests {
 
     #[tokio::test]
     async fn delayed_responses_cannot_repopulate_another_login() {
-        let mut client = HbutClient::new_unhydrated();
+        let mut client = HbutClient::for_test();
         activate(&mut client, "fixture-a");
         let old = client.clone();
         assert!(old.same_ai_session(&client));

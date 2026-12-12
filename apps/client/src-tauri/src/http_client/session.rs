@@ -1580,7 +1580,7 @@ mod tests {
 
     #[test]
     fn switching_to_account_without_power_authorization_clears_previous_tokens() {
-        let mut client = HbutClient::new_unhydrated();
+        let mut client = HbutClient::for_test();
         client.set_electricity_session(
             "fixture-token".into(),
             Some("fixture-refresh".into()),
@@ -1605,7 +1605,7 @@ mod tests {
     #[test]
     fn preloaded_session_cookies_keep_legacy_overlay_and_other_domains(
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.reset_http_state();
         let rows = [
             crate::db::AuthCookieDomainRow {
@@ -1646,7 +1646,7 @@ mod tests {
     /// （电费 keep-alive 链路）可能读到**上一账号**的密码。
     #[test]
     fn activate_saved_account_clears_stale_password_when_target_has_none() {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.set_credentials("2510230001".to_string(), "secret-of-a".to_string());
         assert_eq!(client.last_password.as_deref(), Some("secret-of-a"));
 
@@ -1673,7 +1673,7 @@ mod tests {
     /// 反向：目标账号**有**密码时必须写入该账号自己的密码（不得沿用上一账号）。
     #[test]
     fn activate_saved_account_writes_target_password_when_present() {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.set_credentials("2510230001".to_string(), "secret-of-a".to_string());
 
         client.activate_saved_account_session(
@@ -1693,7 +1693,7 @@ mod tests {
 
     #[test]
     fn restore_cookie_blob_preserves_extended_chaoxing_domains() {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.reset_http_state();
         let blob =
             "passport: UID=100000001; cx_p_token=tok123; uf=uf456 | i_chaoxing: spaceFid=25368";

@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn file_restore_for_known_account_ignores_other_or_legacy_snapshots() {
-        let mut client = HbutClient::new_unhydrated();
+        let mut client = HbutClient::for_test();
         let origin = "https://jwxt.hbut.edu.cn";
         let mut sample = serde_json::json!({"jwxt": "fixture=ok"});
         client.restore_snapshot_payload(&sample, Some("fixture-a"));
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn only_explicit_matching_session_can_produce_a_scoped_snapshot() {
-        let mut client = HbutClient::new_unhydrated();
+        let mut client = HbutClient::for_test();
         let scope = "fixture-a";
         client.user_info = Some(UserInfo {
             student_id: scope.to_owned(),

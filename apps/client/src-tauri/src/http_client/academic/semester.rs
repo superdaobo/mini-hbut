@@ -789,7 +789,7 @@ mod calendar_week_tests {
                 "sunday": "13"
             }
         ]);
-        let client = HbutClient::new();
+        let client = HbutClient::for_test();
         let today = chrono::NaiveDate::from_ymd_opt(2026, 9, 8).unwrap();
         let summary = client
             .build_calendar_summary("2026-2027-1", &calendar_data, today)
