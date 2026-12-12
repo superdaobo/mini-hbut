@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useId } from 'vue'
+import ChoiceMark from './ChoiceMark.vue'
 import { HOME_LAYOUTS, type HomeLayout } from '../../config/ui_settings'
 import { useLocale } from '../../utils/app_i18n'
 
@@ -15,7 +16,10 @@ const group = useId()
       <label v-for="option in HOME_LAYOUTS" :key="option" :data-layout-option="option">
         <input v-model="layout" type="radio" :name="group" :value="option" :aria-describedby="group + '-hint'" />
         <span class="layout-tile">
-          <span class="layout-screen" aria-hidden="true"><i></i></span>
+          <span class="layout-screen" aria-hidden="true">
+            <i></i>
+            <ChoiceMark v-if="layout === option" class="layout-current" selected />
+          </span>
           <span class="layout-caption">{{ t('home.layout.' + option) }}</span>
         </span>
       </label>
@@ -76,11 +80,16 @@ const group = useId()
   text-align: center;
   overflow-wrap: anywhere;
 }
-input:focus-visible + .layout-tile { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+input:focus-visible + .layout-tile { outline: 2px solid var(--choice-accent, #1857ce); outline-offset: 2px; }
 input:checked + .layout-tile {
-  border-color: var(--ui-primary);
-  color: var(--ui-primary);
-  box-shadow: inset 0 0 0 1px var(--ui-primary);
+  border-color: var(--choice-accent, #1857ce);
+  color: var(--choice-accent, #1857ce);
+  box-shadow: inset 0 0 0 1px var(--choice-accent, #1857ce);
+}
+.layout-current {
+  position: absolute;
+  right: 5px;
+  top: 5px;
 }
 .layout-screen {
   position: relative;
@@ -116,7 +125,11 @@ input:checked + .layout-tile {
   box-shadow: 0 9px 0 -1px #213f69;
 }
 [data-layout-option="timeline"] .layout-screen {
-  background: radial-gradient(circle 2px, #179783 96%, transparent) 10% 0 / 12% 25% #f7f9f7;
+  background:
+    radial-gradient(circle 2px at 15% 23%, #179783 96%, transparent),
+    radial-gradient(circle 2px at 15% 46%, #ff7f5e 96%, transparent),
+    radial-gradient(circle 2px at 15% 69%, #179783 96%, transparent),
+    linear-gradient(#bdd3d0, #bdd3d0) 15% 45% / 1px 58% no-repeat #f7f9f7;
 }
 [data-layout-option="timeline"] .layout-screen::before { left: 26%; height: 4px; background: #167568; }
 [data-layout-option="timeline"] i {

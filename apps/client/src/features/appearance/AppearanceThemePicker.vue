@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import ChoiceMark from './ChoiceMark.vue'
 import type { AppearanceTheme } from '../../config/ui_settings'
 import { useLocale } from '../../utils/app_i18n'
 import { useLiquidGlassState, useUiSettings } from '../../utils/ui_settings'
@@ -47,7 +48,7 @@ const hint = computed(() => {
           </span>
           <span class="sample-name">
             {{ t(choice.label) }}
-            <span class="choice-mark" aria-hidden="true"></span>
+            <ChoiceMark :selected="settings.appearanceTheme === choice.id" />
           </span>
         </span>
       </label>
@@ -107,12 +108,12 @@ const hint = computed(() => {
   background: var(--ui-surface);
 }
 .theme-option input:focus-visible + .sample-card {
-  outline: 2px solid var(--ui-primary);
+  outline: 2px solid var(--choice-accent, #1857ce);
   outline-offset: 3px;
 }
 .theme-option input:checked + .sample-card {
-  border-color: var(--ui-primary);
-  box-shadow: inset 0 0 0 1px var(--ui-primary);
+  border-color: var(--choice-accent, #1857ce);
+  box-shadow: inset 0 0 0 1px var(--choice-accent, #1857ce);
 }
 .sample-name {
   display: flex;
@@ -124,27 +125,6 @@ const hint = computed(() => {
   font-weight: 650;
   padding: 8px 5px 5px;
   overflow-wrap: anywhere;
-}
-.choice-mark {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border: 1px solid var(--ui-muted);
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-}
-.theme-option input:checked + .sample-card .choice-mark {
-  background: var(--ui-primary);
-  border-color: var(--ui-primary);
-}
-.theme-option input:checked + .sample-card .choice-mark::before {
-  content: '';
-  width: 9px;
-  height: 5px;
-  border: solid white;
-  border-width: 0 0 2px 2px;
-  transform: translateY(-1px) rotate(-45deg);
 }
 .mini-scene {
   position: relative;

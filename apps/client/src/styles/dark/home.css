@@ -1,4 +1,5 @@
 /* 首页弹层通过 Teleport 挂载，暗色变量跟随文档而非局部组件。 */
+html.dark :is(.home-layout-picker, .appearance-picker) { --choice-accent: #97caff; }
 html.dark .weather-detail-panel .weather-reading,
 html[data-theme='graphite_night'] .weather-detail-panel .weather-reading { color: var(--weather-light-ink); }
 html.dark .home-answer,
