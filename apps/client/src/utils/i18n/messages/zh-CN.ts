@@ -49,6 +49,8 @@ export const messages: Record<string, string> = {
   'settings.theme.dark.desc': '夜间模式，保护眼睛',
   'settings.theme.hint.system': '正在跟随系统深浅色自动切换',
   'settings.theme.hint.light': '白天模式，清爽明亮',
+  'settings.theme.paletteOverride': '旧版「深海石墨」配色会让界面始终保持深色。',
+  'settings.theme.restorePalette': '恢复默认配色',
   'settings.theme.hint.dark': '夜间模式已开启，保护您的眼睛',
   'settings.theme.overlay.dark': '夜间模式',
   'settings.theme.overlay.light': '白天模式',

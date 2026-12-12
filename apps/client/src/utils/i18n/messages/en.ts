@@ -48,6 +48,8 @@ export const messages: Record<string, string> = {
   'settings.theme.dark.desc': 'Night mode, easy on the eyes',
   'settings.theme.hint.system': 'Automatically switching with system light/dark',
   'settings.theme.hint.light': 'Light mode, clean and bright',
+  'settings.theme.paletteOverride': 'The legacy Graphite palette keeps the app dark in every mode.',
+  'settings.theme.restorePalette': 'Restore default colors',
   'settings.theme.hint.dark': 'Dark mode on, easy on your eyes',
   'settings.theme.overlay.dark': 'Dark mode',
   'settings.theme.overlay.light': 'Light mode',

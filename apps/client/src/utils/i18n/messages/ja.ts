@@ -48,6 +48,8 @@ export const messages: Record<string, string> = {
   'settings.theme.dark.desc': 'ナイトモード、目を保護します',
   'settings.theme.hint.system': '濃い色と薄い色を自動的に切り替えるシステムを採用',
   'settings.theme.hint.light': 'さわやかで明るいデイタイムモード',
+  'settings.theme.paletteOverride': '旧バージョンのグラファイト配色では常にダーク表示になります。',
+  'settings.theme.restorePalette': '標準の配色に戻す',
   'settings.theme.hint.dark': '目を保護するためにナイトモードがオンになっています',
   'settings.theme.overlay.dark': 'ナイトモード',
   'settings.theme.overlay.light': 'デイモード',

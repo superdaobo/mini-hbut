@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   flushUiSettings,
+  restoreDefaultPalette,
   useLiquidGlassState,
   useUiSettings
 } from '../utils/ui_settings'

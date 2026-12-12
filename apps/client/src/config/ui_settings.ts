@@ -242,6 +242,9 @@ export const UI_PRESETS: Record<string, UiPreset> = {
   }
 }
 
+export const hasUiPreset = (key: unknown): key is string =>
+  typeof key === 'string' && Object.prototype.hasOwnProperty.call(UI_PRESETS, key)
+
 export const SYSTEM_UI_SETTINGS = {
   appearanceTheme: 'classic' as AppearanceTheme,
   homeLayout: 'compact' as HomeLayout,

@@ -44,7 +44,11 @@
               <small>{{ t(item.descKey) }}</small>
             </button>
           </div>
-          <p class="theme-hint">{{ nightModeHint }}</p>
+          <div v-if="uiSettings.preset === 'graphite_night'" class="theme-hint palette-override">
+            <span>{{ t('settings.theme.paletteOverride') }}</span>
+            <button type="button" @click="restoreDefaultPalette">{{ t('settings.theme.restorePalette') }}</button>
+          </div>
+          <p v-else class="theme-hint">{{ nightModeHint }}</p>
         </div>
       </section>
 

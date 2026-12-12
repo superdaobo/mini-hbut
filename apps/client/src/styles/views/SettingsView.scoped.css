@@ -547,3 +547,19 @@
   color: var(--ui-muted);
   text-align: center;
 }
+
+.palette-override {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.55;
+}
+.palette-override button {
+  color: var(--ui-text);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  min-height: 44px;
+  font-weight: 600;
+}

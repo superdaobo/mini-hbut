@@ -12,7 +12,7 @@
  */
 
 import type { UiPreset, UiThemeCategory } from '@/config/ui_settings'
-import { UI_PRESETS } from '@/config/ui_settings'
+import { hasUiPreset, UI_PRESETS } from '@/config/ui_settings'
 import { initNightModeClass } from './night_mode'
 
 // localStorage 存储键（与 ui_settings.ts 保持一致）
@@ -148,7 +148,7 @@ export function transformPresetToAppleDesign(preset: UiPreset): Record<string, s
  * @param presetKey - 预设键名（如 'campus_blue', 'graphite_night'）
  */
 export function applyThemePreset(presetKey: string): void {
-  const preset = UI_PRESETS[presetKey]
+  const preset = hasUiPreset(presetKey) ? UI_PRESETS[presetKey] : null
 
   if (!preset) {
     console.warn(`[theme-bridge] 未知预设 "${presetKey}"，回退到 "${DEFAULT_PRESET_KEY}"`)
@@ -205,7 +205,7 @@ function readPersistedPresetKey(): string | null {
     const raw = localStorage.getItem(UI_SETTINGS_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (parsed && typeof parsed.preset === 'string' && UI_PRESETS[parsed.preset]) {
+    if (parsed && hasUiPreset(parsed.preset)) {
       return parsed.preset
     }
     return null

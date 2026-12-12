@@ -1,6 +1,7 @@
 import { effectScope, reactive, readonly, watch } from 'vue'
 import {
   buildDefaultWorkspaceLayout,
+  hasUiPreset,
   HOME_MODULE_ORDER_DEFAULT,
   HOME_LAYOUTS,
   HOME_WIDGET_ORDER_DEFAULT,
@@ -10,6 +11,7 @@ import {
 } from '../config/ui_settings'
 import type { UiSettingsProfile, VisualEffectsMode, WorkspaceLayout } from '../config/ui_settings'
 import { isNightModeEnabled, NIGHT_MODE_CHANGED_EVENT } from './night_mode'
+import { applyThemePreset } from './theme-bridge'
 import { isCustomJavaScriptAllowed } from '../config/app_store_policy'
 import {
   isLiquidGlassSupported, isLowCapabilityWebView, OPAQUE_SURFACES_QUERY, type DeviceCapabilityProbe
@@ -199,7 +201,7 @@ const normalizeSettings = (raw: unknown): UiSettingsState => {
 
   merged.appearanceTheme = raw.appearanceTheme === 'liquid-glass' ? 'liquid-glass' : 'classic'
   if (!HOME_LAYOUTS.includes(merged.homeLayout)) merged.homeLayout = base.homeLayout
-  if (!Object.prototype.hasOwnProperty.call(UI_PRESETS, merged.preset)) {
+  if (!hasUiPreset(merged.preset)) {
     merged.preset = base.preset
   }
   merged.customCss = typeof merged.customCss === 'string' ? merged.customCss : ''
@@ -288,7 +290,7 @@ const applyCustomCode = (settings: UiSettingsState) => {
 const applyUiSettings = (settings: UiSettingsState) => {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  const currentPreset = UI_PRESETS[settings.preset] || UI_PRESETS[SYSTEM_UI_SETTINGS.preset]
+  const currentPreset = UI_PRESETS[hasUiPreset(settings.preset) ? settings.preset : SYSTEM_UI_SETTINGS.preset]
   // 夜晚模式开关与暗色分类预设都应注入暗色语义 token（内联变量优先级高于 dark-mode.css）
   const isDark = currentPreset?.category === 'dark' || isNightModeEnabled()
   const textColor = isDark ? DARK_UI_TEXT : settings.text
@@ -433,21 +435,32 @@ const initUiSettings = () => {
   scope = effectScope()
   scope.run(() => {
     flushUiSettings()
+    watch(() => state.preset, applyThemePreset)
     watch(state, flushUiSettings, { deep: true })
   })
 }
 
 const useUiSettings = () => state
 
-const applyPreset = (presetKey: string) => {
+const applyPalette = (presetKey: string) => {
+  if (!hasUiPreset(presetKey)) return
   const preset = UI_PRESETS[presetKey]
-  if (!preset) return
   state.preset = presetKey
   state.primary = preset.primary
   state.secondary = preset.secondary
   state.background = preset.background
   state.text = preset.text
   state.muted = preset.muted
+  return preset
+}
+
+// A legacy dark palette overrides the light/system switch. Let the user
+// release that override without resetting their motion, spacing or layout.
+const restoreDefaultPalette = () => { applyPalette(SYSTEM_UI_SETTINGS.preset) }
+
+const applyPreset = (presetKey: string) => {
+  const preset = applyPalette(presetKey)
+  if (!preset) return
   if (typeof preset.surfaceOpacity === 'number') state.surfaceOpacity = preset.surfaceOpacity
   if (typeof preset.borderOpacity === 'number') state.borderOpacity = preset.borderOpacity
   if (typeof preset.radiusScale === 'number') state.radiusScale = preset.radiusScale
@@ -473,6 +486,7 @@ export {
   initUiSettings,
   useUiSettings,
   applyPreset,
+  restoreDefaultPalette,
   resetUiSettings,
   applyUiSettingsSnapshot,
   applyUiSettings,

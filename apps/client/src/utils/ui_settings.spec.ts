@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   applyUiSettings,
+  applyPreset,
+  restoreDefaultPalette,
+  useUiSettings,
   isLiquidGlassSupported,
   normalizeSettings,
   resolveAppearance,
@@ -90,6 +93,27 @@ describe('applyUiSettings night mode isolation', () => {
       })
     }
     expect(normalizeSettings({ preset: 'constructor' }).preset).toBe('campus_blue')
+  })
+
+  it('leaves layout, motion and night preference intact when releasing a legacy dark palette', () => {
+    const settings = useUiSettings()
+    const saved = { ...settings }
+    try {
+      applyPreset('graphite_night')
+      settings.homeLayout = 'timeline'
+      settings.motionScale = 1.1
+      settings.appearanceTheme = 'liquid-glass'
+      const previous = { ...settings }
+      restoreDefaultPalette()
+      const expected = normalizeSettings({})
+      expect(settings).toEqual({
+        ...previous, preset: expected.preset, primary: expected.primary, secondary: expected.secondary,
+        background: expected.background, text: expected.text, muted: expected.muted
+      })
+      expect(stored.hbu_theme_mode).toBeUndefined()
+    } finally {
+      Object.assign(settings, saved)
+    }
   })
 
   it('applies a reversible glass theme without altering motion, palette or personal layout', () => {
