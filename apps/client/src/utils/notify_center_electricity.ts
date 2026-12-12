@@ -1,3 +1,4 @@
+import { dormLayers, meterReading } from '../domain/electricity'
 import axios from './axios_adapter.js'
 import {
   APP_BOOT_ID,
@@ -9,7 +10,6 @@ import {
   powerStateKeyFor,
   readJSON,
   toApiUrl,
-  toSafeNumber,
   toSafeText,
   writeJSON
 } from './notify_center_util.js'
@@ -60,14 +60,10 @@ export const checkElectricity = async (
   const powerStateKey = powerStateKeyFor(studentId, roomKey)
 
   // 判断是否为双计费模式（照明+空调分开）
-  const layerStr = String(layer_id)
-  const isDual = layerStr.startsWith('merged_')
-  let lightLayerId = layer_id
-  let acLayerId: string | null = null
-  if (isDual) {
-    const parts = layerStr.split('_')
-    lightLayerId = parts[2]
-    acLayerId = parts[3]
+  const { lightLayerId, acLayerId } = dormLayers(layer_id)
+  const isDual = !!(lightLayerId && acLayerId)
+  if (!lightLayerId) {
+    return { success: false, configured: false, selectedPath, error: t('notify.electricity.noRoomSelected') }
   }
 
   // 空调房间值从 localStorage 读取（ElectricityView 选择时已存储）
@@ -87,7 +83,7 @@ export const checkElectricity = async (
       {
         area_id,
         building_id,
-        layer_id: isDual ? lightLayerId : layer_id,
+        layer_id: lightLayerId,
         room_id,
         student_id: studentId
       },
@@ -110,8 +106,8 @@ export const checkElectricity = async (
       }
     }
 
-    const quantity = toSafeNumber(lightData.quantity)
-    const balance = toSafeNumber(lightData.balance)
+    const quantity = meterReading(lightData.quantity)
+    const balance = meterReading(lightData.balance)
 
     // 空调查询（仅双计费时）
     let acQuantity: number | null = null
@@ -131,16 +127,16 @@ export const checkElectricity = async (
         )
         const acData = acRes?.data as { success?: boolean; quantity?: unknown; balance?: unknown } | null
         if (acData?.success) {
-          acQuantity = toSafeNumber(acData.quantity)
-          acBalance = toSafeNumber(acData.balance)
+          acQuantity = meterReading(acData.quantity)
+          acBalance = meterReading(acData.balance)
         }
       } catch {
         // 空调查询失败不阻塞主流程
       }
     }
 
-    const isLightLow = Number.isFinite(quantity) && quantity < POWER_ALERT_THRESHOLD
-    const isAcLow = acQuantity !== null && Number.isFinite(acQuantity) && acQuantity < POWER_ALERT_THRESHOLD
+    const isLightLow = quantity !== null && quantity < POWER_ALERT_THRESHOLD
+    const isAcLow = acQuantity !== null && acQuantity < POWER_ALERT_THRESHOLD
     const isLow = isLightLow || isAcLow
     const state = readJSON<Record<string, unknown>>(powerStateKey, {})
 
@@ -158,12 +154,12 @@ export const checkElectricity = async (
       let bodyText
       if (isDual) {
         const parts: string[] = []
-        if (isLightLow) parts.push(tf('notify.electricity.lightPart', { quantity: Number.isFinite(quantity) ? quantity.toFixed(2) : String(lightData.quantity) }))
-        if (isAcLow) parts.push(tf('notify.electricity.acPart', { quantity: acQuantity !== null && Number.isFinite(acQuantity) ? acQuantity.toFixed(2) : '?' }))
+        if (isLightLow) parts.push(tf('notify.electricity.lightPart', { quantity: quantity !== null ? quantity.toFixed(2) : String(lightData.quantity) }))
+        if (isAcLow) parts.push(tf('notify.electricity.acPart', { quantity: acQuantity !== null ? acQuantity.toFixed(2) : '?' }))
         bodyText = tf('notify.electricity.lowDualBody', { parts: parts.join(t('notify.electricity.partsJoin')), threshold: POWER_ALERT_THRESHOLD })
       } else {
         bodyText = tf('notify.electricity.lowBody', {
-          quantity: Number.isFinite(quantity) ? quantity.toFixed(2) : String(lightData.quantity),
+          quantity: quantity !== null ? quantity.toFixed(2) : String(lightData.quantity),
           threshold: POWER_ALERT_THRESHOLD
         })
       }
@@ -176,10 +172,10 @@ export const checkElectricity = async (
 
     writeJSON(powerStateKey, {
       was_low: isLow,
-      last_quantity: Number.isFinite(quantity) ? quantity : null,
-      last_balance: Number.isFinite(balance) ? balance : null,
-      ac_quantity: Number.isFinite(acQuantity) ? acQuantity : null,
-      ac_balance: Number.isFinite(acBalance) ? acBalance : null,
+      last_quantity: quantity,
+      last_balance: balance,
+      ac_quantity: acQuantity,
+      ac_balance: acBalance,
       is_dual: isDual,
       last_launch_boot:
         launchCheck && isLow && settings.enablePowerNotice ? APP_BOOT_ID : toSafeText(state?.last_launch_boot),
@@ -192,10 +188,10 @@ export const checkElectricity = async (
       success: true,
       configured: true,
       selectedPath,
-      quantity: Number.isFinite(quantity) ? quantity : null,
-      balance: Number.isFinite(balance) ? balance : null,
-      acQuantity: Number.isFinite(acQuantity) ? acQuantity : null,
-      acBalance: Number.isFinite(acBalance) ? acBalance : null,
+      quantity,
+      balance,
+      acQuantity,
+      acBalance,
       isDual,
       status: toSafeText(lightData.status),
       isLow,

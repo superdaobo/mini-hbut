@@ -1,4 +1,5 @@
 <script setup>
+import { dormLayers, meterCacheKey, meterReading } from '../domain/electricity'
 import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 import axios from 'axios'
 import { setCachedData, fetchWithCache } from '../utils/api.js'
@@ -402,21 +403,7 @@ const requestBalanceOnline = async (payload, cacheKey, isCurrent) => {
  * 解析合并楼层 value 得到真实 layer_id
  * 合并 value 格式: merged_{floorNum}_{lightLayerId}_{acLayerId}
  */
-const parseLayerIds = (levelValue) => {
-  // 先从当前选中节点获取映射
-  if (currentLevelMapping.value) {
-    return currentLevelMapping.value
-  }
-  // 从 merged value 解析
-  if (typeof levelValue === 'string' && levelValue.startsWith('merged_')) {
-    const parts = levelValue.split('_')
-    return {
-      lightLayerId: parts[2] || null,
-      acLayerId: parts[3] || null
-    }
-  }
-  return { lightLayerId: levelValue, acLayerId: null }
-}
+const parseLayerIds = (levelValue) => currentLevelMapping.value || dormLayers(levelValue)
 
 let balanceRequest = 0
 watch(
@@ -451,7 +438,7 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
   const widgetRoomLabel = [currentArea.value?.label, currentBuilding.value?.label,
     currentLevel.value?.label, room?.label].map(label => String(label || '').trim()).filter(Boolean).join(' / ')
   const realLightLayerId = lightLayerId || layer_id
-  const lightCacheKey = `electricity:${studentId}:${area_id}-${building_id}-${realLightLayerId}-${room_id}`
+  const lightCacheKey = meterCacheKey(studentId, area_id, building_id, realLightLayerId, room_id)
   let retrying = false
 
   try {
@@ -478,7 +465,7 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
       syncTime.value = lightResult.data?.sync_time || ''
       // 只同步有效余量，禁止用 NaN/缺失值伪造 0 度。
       // 缓存命中保留原来的数据时间，不把一次桌面重绘误称为联网同步。
-      const widgetQuantity = Number(lightResult.data?.quantity)
+      const widgetQuantity = meterReading(lightResult.data?.quantity)
       if (Number.isFinite(widgetQuantity) && widgetQuantity >= 0 && lightResult.data?.offline !== true) {
         const sourceTimestamp = Number(lightResult.timestamp)
         writeElectricityToWidget({
@@ -509,7 +496,7 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
         // 该房间没有空调计费
         acBalanceData.value = null
       } else {
-        const acCacheKey = `electricity:${studentId}:${area_id}-${building_id}-${acLayerId}-${acRoomValue}`
+        const acCacheKey = meterCacheKey(studentId, area_id, building_id, acLayerId, acRoomValue)
       
         const acPayload = {
           area_id,

@@ -1,3 +1,4 @@
+import { meterCacheKey, meterReading } from '../domain/electricity'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { computed, ref, watch } from 'vue'
@@ -32,7 +33,7 @@ describe('请求归属回归测试', () => {
       acBalanceData: ref(null), isDualBilling: ref(false), offline: ref(false), syncTime: ref(''),
       loading: ref(false), errorMsg: ref(''), currentArea: ref({ label: '校' }), currentBuilding: ref({ label: '楼' }),
       currentLevel: ref({ label: '层', children: [{ value: 'A', label: '房A' }, { value: 'B', label: '房B' }] }),
-      parseLayerIds: () => ({}), writeElectricityToWidget, t,
+      parseLayerIds: () => ({}), meterCacheKey, meterReading, writeElectricityToWidget, t,
       fetchWithCache: (key: string) => key.endsWith('-A') ? first.promise : second.promise
     })
     const a = fetchBalance()

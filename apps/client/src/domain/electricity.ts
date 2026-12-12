@@ -1,0 +1,22 @@
+type Id = string | number
+
+/** 普通楼层就是照明表编号，合并楼层携带照明和空调两个不同的表号。 */
+export function dormLayers(value: Id) {
+  const level = String(value ?? '').trim()
+  if (!level.startsWith('merged_')) return { lightLayerId: level, acLayerId: null }
+  const [, , light, ac] = level.split('_')
+  return { lightLayerId: light || null, acLayerId: ac || null }
+}
+
+export function meterCacheKey(studentId: string, area: Id, building: Id, layer: Id, room: Id) {
+  return `electricity:${studentId}:${area}-${building}-${layer}-${room}`
+}
+
+// 0 度是有效读数。空串、null、布尔值和损坏的缓存不应触发低电量提醒。
+export function meterReading(value: unknown): number | null {
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  const raw = String(value).trim()
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) return null
+  const result = Number(raw)
+  return Number.isFinite(result) ? result : null
+}
