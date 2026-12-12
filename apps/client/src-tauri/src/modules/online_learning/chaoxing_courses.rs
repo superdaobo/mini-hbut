@@ -1,7 +1,8 @@
 //! 学习通（Chaoxing）课程列表域：多数据源课程抓取（backclazzdata / fyportal
 //! 定制平台 / 课程文件夹）、学期标签推断，以及课程列表进度填充。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use chrono::Datelike;
@@ -13,8 +14,8 @@ use crate::http_client::HbutClient;
 use super::chaoxing_cards::json_str_field;
 use super::chaoxing_outline::fetch_chaoxing_course_progress_fast;
 use super::chaoxing_session::{
-    chaoxing_cookie_blob, ensure_chaoxing_session_ready, has_chaoxing_bridge_cookie,
-    propagate_chaoxing_key_cookies,
+    chaoxing_cookie_blob, has_chaoxing_bridge_cookie, prepare_session,
+    propagate_chaoxing_key_cookies, read_catalog, recover_catalog, CatalogPage,
 };
 use super::shared::{
     cache_key, err_box, now_sync_time, parse_cookie_value, parse_href_param, read_cache,
@@ -178,8 +179,9 @@ fn semester_from_date_str(raw: &str) -> Option<String> {
         }
     }
     // YYYY-MM-DD / YYYY/MM
-    let re = regex::Regex::new(r"(\d{4})\D+(\d{1,2})").ok()?;
-    let cap = re.captures(s)?;
+    static YEAR_MONTH: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(\d{4})\D+(\d{1,2})").expect("course start date"));
+    let cap = YEAR_MONTH.captures(s)?;
     let y: i32 = cap.get(1)?.as_str().parse().ok()?;
     let m: u32 = cap.get(2)?.as_str().parse().ok()?;
     Some(if m >= 8 || m <= 1 {
@@ -219,7 +221,6 @@ async fn fetch_chaoxing_folder_courses(
     };
 
     // API：课程夹列表（比 HTML 正则更稳；兼容 data.list / folderList 等嵌套）
-    let mut folder_api_hits = 0usize;
     for api in [
         "https://mooc1-api.chaoxing.com/mycourse/getCourseFolders?view=json",
         "https://mooc1.chaoxing.com/mooc-ans/visit/coursefolders?view=json",
@@ -237,7 +238,6 @@ async fn fetch_chaoxing_folder_courses(
         {
             if let Ok(v) = resp.json::<Value>().await {
                 let arr = extract_folder_array(&v);
-                let mut added = 0usize;
                 for item in arr {
                     let id = item
                         .get("id")
@@ -259,14 +259,7 @@ async fn fetch_chaoxing_folder_courses(
                         .and_then(|x| x.as_str())
                         .unwrap_or("")
                         .to_string();
-                    if !id.trim().is_empty() {
-                        added += 1;
-                    }
                     push_folder(id, name);
-                }
-                if added > 0 {
-                    folder_api_hits += added;
-                    println!("[调试] course folders api ok url={api} candidates={added}");
                 }
             }
         }
@@ -325,15 +318,6 @@ async fn fetch_chaoxing_folder_courses(
     folder_ids.sort_by(|a, b| a.0.cmp(&b.0));
     folder_ids.dedup_by(|a, b| a.0 == b.0);
     folder_ids.truncate(16);
-    println!(
-        "[调试] course folders resolved count={} api_hits={} ids={:?}",
-        folder_ids.len(),
-        folder_api_hits,
-        folder_ids
-            .iter()
-            .map(|(id, name)| format!("{id}:{name}"))
-            .collect::<Vec<_>>()
-    );
 
     for (folder_id, folder_name) in folder_ids {
         let body = format!("courseType=1&courseFolderId={folder_id}&superstarClass=0");
@@ -357,74 +341,67 @@ async fn fetch_chaoxing_folder_courses(
             Err(_) => continue,
         };
         let html = resp.text().await.unwrap_or_default();
-        // 课程卡片：courseid / clazzid / cpi
-        let re_card = regex::Regex::new(
-            r#"(?i)(?:courseid|courseId)=(\d+)[^"'>\s]{0,80}?(?:clazzid|classId)=(\d+)[^"'>\s]{0,80}?(?:cpi)=(\d+)"#,
+        append_folder_courses(&mut out, seen, &folder_id, &folder_name, &html);
+    }
+    Ok(out)
+}
+
+fn append_folder_courses(
+    out: &mut Vec<Value>,
+    seen: &mut HashSet<String>,
+    folder_id: &str,
+    folder_name: &str,
+    html: &str,
+) {
+    static CARD: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?i)courseid=(\d+)[^"'>\s]{0,80}?(?:clazzid|classid)=(\d+)[^"'>\s]{0,80}?cpi=(\d+)"#,
         )
-        .ok();
-        let re_name = regex::Regex::new(r#"(?i)class="[^"]*course-name[^"]*"[^>]*>([^<]{1,80})<"#)
-            .ok()
-            .or_else(|| regex::Regex::new(r#"(?i)title="([^"]{2,80})""#).ok());
-
-        let mut names: Vec<String> = Vec::new();
-        if let Some(rn) = re_name.as_ref() {
-            for cap in rn.captures_iter(&html) {
-                let n = sanitize_text(cap.get(1).map(|m| m.as_str()).unwrap_or(""));
-                if !n.is_empty() {
-                    names.push(n);
-                }
-            }
+        .expect("course folder card")
+    });
+    static NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)class="[^"]*course-name[^"]*"[^>]*>([^<]{1,80})<"#)
+            .expect("course folder name")
+    });
+    let mut names = NAME.captures_iter(html).map(|cap| sanitize_text(&cap[1]));
+    for cap in CARD.captures_iter(html) {
+        let label = names.next();
+        let course_id = cap.get(1).map(|m| m.as_str()).unwrap_or("").to_string();
+        let clazz_id = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
+        let cpi = cap.get(3).map(|m| m.as_str()).unwrap_or("").to_string();
+        let key = format!("{course_id}:{clazz_id}");
+        if course_id.is_empty() || clazz_id.is_empty() || !seen.insert(key.clone()) {
+            continue;
         }
-
-        if let Some(re) = re_card {
-            for (idx, cap) in re.captures_iter(&html).enumerate() {
-                let course_id = cap.get(1).map(|m| m.as_str()).unwrap_or("").to_string();
-                let clazz_id = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
-                let cpi = cap.get(3).map(|m| m.as_str()).unwrap_or("").to_string();
-                let key = format!("{course_id}:{clazz_id}");
-                if course_id.is_empty() || clazz_id.is_empty() || !seen.insert(key.clone()) {
-                    continue;
-                }
-                let name = names
-                    .get(idx)
-                    .cloned()
-                    .unwrap_or_else(|| format!("课程 {course_id}"));
-                let semester = if folder_id == "0" {
-                    "本学期".to_string()
-                } else if folder_name.contains("学期") || folder_name.contains("年") {
-                    folder_name.clone()
-                } else {
-                    folder_name.clone()
-                };
-                let course_url = format!(
+        let name = label
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| format!("课程 {course_id}"));
+        let semester = if folder_id == "0" {
+            "本学期"
+        } else {
+            folder_name
+        };
+        let course_url = format!(
                     "https://mooc1.chaoxing.com/mooc-ans/mycourse/studentstudycourselist?courseId={course_id}&chapterId=0&clazzid={clazz_id}&cpi={cpi}&mooc2=1&isMicroCourse=false"
                 );
-                out.push(json!({
-                    "id": key,
-                    "course_id": course_id,
-                    "clazz_id": clazz_id,
-                    "cpi": cpi,
-                    "name": name,
-                    "title": name,
-                    "teacher": "",
-                    "image_url": "",
-                    "course_url": course_url,
-                    "role_type": 3,
-                    "role_label": "student",
-                    "auto_supported": true,
-                    "semester": semester,
-                    "folder_id": folder_id,
-                    "source": "courselistdata",
-                }));
-            }
-        }
+        out.push(json!({
+            "id": key,
+            "course_id": course_id,
+            "clazz_id": clazz_id,
+            "cpi": cpi,
+            "name": name,
+            "title": name,
+            "teacher": "",
+            "image_url": "",
+            "course_url": course_url,
+            "role_type": 3,
+            "role_label": "student",
+            "auto_supported": true,
+            "semester": semester,
+            "folder_id": folder_id,
+            "source": "courselistdata",
+        }));
     }
-
-    println!(
-        "[调试] fetch_chaoxing_folder_courses done extra_courses={}",
-        out.len()
-    );
-    Ok(out)
 }
 
 /// 从课程夹 JSON 中尽量抠出 folder 数组（兼容多层嵌套）
@@ -466,12 +443,18 @@ fn extract_folder_array(v: &Value) -> Vec<Value> {
 /// - 真实 HTML 属性名是驼峰 `semesterNum`（部分场景小写），需两者兼容
 /// - 排除 value=0 的「全部」占位项（前端会自行提供「全部」tab）
 fn parse_fyportal_semester_options(html: &str) -> Vec<(String, String, String)> {
-    let re_select = regex::Regex::new(r#"(?is)<select\s+name=["']xq["'][^>]*>(.*?)</select>"#)
-        .expect("fyportal xq select regex");
-    let re_option = regex::Regex::new(
-        r#"(?i)<option\s+value="(\d+)"(?:\s+semesternum="(\d+)")?[^>]*>([^<]{2,40})</option>"#,
-    )
-    .expect("fyportal semester option regex");
+    static RE_SELECT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?is)<select\s+name=["']xq["'][^>]*>(.*?)</select>"#)
+            .expect("fyportal xq select regex")
+    });
+    let re_select = &*RE_SELECT;
+    static RE_OPTION: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?i)<option\s+value="(\d+)"(?:\s+semesternum="(\d+)")?[^>]*>([^<]{2,40})</option>"#,
+        )
+        .expect("fyportal semester option regex")
+    });
+    let re_option = &*RE_OPTION;
     let mut out = Vec::new();
     for cap in re_select.captures_iter(html) {
         let inner = cap.get(1).map(|m| m.as_str()).unwrap_or("");
@@ -504,13 +487,22 @@ fn parse_fyportal_semester_options(html: &str) -> Vec<(String, String, String)> 
 /// 解析 fyportal 课程卡片 HTML（<ul class="course-list"><li class="w_couritem ...">）
 /// 每张卡片属性：state(0进行中/1已结课)、cid、classid、personId(=cpi)、ckenc、cname、封面图
 fn parse_fyportal_course_cards(html: &str, semester_label: &str) -> Vec<Value> {
-    let re_li = regex::Regex::new(r#"(?is)<li\s+class="[^"]*w_couritem[^"]*"([^>]*)>(.*?)</li>"#)
-        .expect("fyportal course li regex");
-    let re_attr = regex::Regex::new(
-        r#"(?i)(cid|classid|personid|ckenc|kcenc|clazzenc|cname|state|source)="([^"]*)""#,
-    )
-    .expect("fyportal course attr regex");
-    let re_img = regex::Regex::new(r#"(?i)<img\s+src="([^"]*)""#).expect("fyportal img regex");
+    static RE_LI: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?is)<li\s+class="[^"]*w_couritem[^"]*"([^>]*)>(.*?)</li>"#)
+            .expect("fyportal course li regex")
+    });
+    let re_li = &*RE_LI;
+    static RE_ATTR: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?i)(cid|classid|personid|ckenc|kcenc|clazzenc|cname|state|source)="([^"]*)""#,
+        )
+        .expect("fyportal course attr regex")
+    });
+    let re_attr = &*RE_ATTR;
+    static RE_IMG: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)<img\s+src="([^"]*)""#).expect("fyportal img regex")
+    });
+    let re_img = &*RE_IMG;
     let mut out = Vec::new();
     for cap in re_li.captures_iter(html) {
         // capture(1) = li 开标签属性段（cid/classid/cname 等），capture(2) = inner HTML（封面图）
@@ -581,20 +573,18 @@ async fn fetch_fyportal_semester_options(client: &HbutClient) -> Vec<(String, St
         .await
     {
         Ok(r) => r,
-        Err(e) => {
-            crate::hbut_session_log!("ChaoxingCourses", "fyportal 学期页请求失败: {}", e);
+        Err(_) => {
+            crate::hbut_session_log!("ChaoxingCourses", "fyportal 学期页请求失败");
             return Vec::new();
         }
     };
-    let final_url = resp.url().to_string();
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     let opts = parse_fyportal_semester_options(&text);
     crate::hbut_session_log!(
         "ChaoxingCourses",
-        "fyportal 学期页 status={} final={} len={} options={}",
+        "fyportal 学期页 status={} len={} options={}",
         status.as_u16(),
-        final_url,
         text.len(),
         opts.len()
     );
@@ -625,346 +615,278 @@ async fn fetch_fyportal_courses_by_section(
         .await
     {
         Ok(r) => r,
-        Err(e) => {
-            crate::hbut_session_log!(
-                "ChaoxingCourses",
-                "fyportal 学期课程页请求失败 section={} err={}",
-                section_id,
-                e
-            );
+        Err(_) => {
+            crate::hbut_session_log!("ChaoxingCourses", "fyportal 学期课程请求失败");
             return Vec::new();
         }
     };
-    let final_url = resp.url().to_string();
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     let cards = parse_fyportal_course_cards(&text, semester_label);
     crate::hbut_session_log!(
         "ChaoxingCourses",
-        "fyportal 学期课程 section={} label={} status={} final={} len={} cards={}",
-        section_id,
-        semester_label,
+        "fyportal 学期课程 status={} len={} cards={}",
         status.as_u16(),
-        final_url,
         text.len(),
         cards.len()
     );
     cards
 }
 
-async fn fetch_chaoxing_courses_remote(client: &HbutClient) -> Result<Value, DynError> {
-    let url = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1";
-    let resp = client
-        .client
-        .get(url)
-        .header("Accept", "application/json, text/plain, */*")
-        .header("Referer", "https://i.chaoxing.com/base")
-        .send()
-        .await?;
+fn course_key(row: &Value) -> (String, String) {
+    (
+        json_str_field(row, &["course_id"]),
+        json_str_field(row, &["clazz_id"]),
+    )
+}
 
-    let status = resp.status();
-    let final_url = resp.url().to_string();
-    let text = resp.text().await?;
-    if status.is_success() {
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            if value
-                .get("status")
-                .and_then(|item| item.as_bool())
-                .is_some_and(|flag| !flag)
-            {
-                let msg = value
-                    .get("errorMsg")
-                    .and_then(|v| v.as_str())
-                    .or_else(|| value.get("msg").and_then(|v| v.as_str()))
-                    .unwrap_or("学习通会话已失效，请重新登录")
-                    .trim()
-                    .to_string();
-                return Err(err_box(msg));
-            }
-            let mut courses = Vec::new();
-            let mut seen = HashSet::new();
-            let list = value
-                .get("channelList")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .or_else(|| {
-                    value
-                        .get("data")
-                        .and_then(|data| data.get("channelList"))
-                        .and_then(|v| v.as_array())
-                        .cloned()
-                })
-                .or_else(|| value.get("courseList").and_then(|v| v.as_array()).cloned())
-                .or_else(|| {
-                    value
-                        .get("data")
-                        .and_then(|data| data.get("courseList"))
-                        .and_then(|v| v.as_array())
-                        .cloned()
-                })
-                .or_else(|| value.get("result").and_then(|v| v.as_array()).cloned())
+fn merge_semester(
+    courses: &mut Vec<Value>,
+    positions: &mut HashMap<(String, String), usize>,
+    item: Value,
+) {
+    let key = course_key(&item);
+    if let Some(&index) = positions.get(&key) {
+        // 保留 backclazzdata 的课程与选课 ID，只以网页端学期归属覆盖猜测值。
+        if let Some(label) = item
+            .get("semester")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+        {
+            courses[index]["semester"] = json!(label);
+        }
+    } else {
+        positions.insert(key, courses.len());
+        courses.push(item);
+    }
+}
+
+async fn fetch_chaoxing_courses_remote(
+    client: &HbutClient,
+    page: CatalogPage,
+) -> Result<Value, DynError> {
+    let list = match page {
+        CatalogPage::Rows(rows) => rows,
+        CatalogPage::Html(body) => return courses_from_html(&body),
+    };
+    let had_rows = !list.is_empty();
+    let mut courses = Vec::with_capacity(list.len());
+    let mut seen = HashSet::new();
+    for item in list {
+        // backclazzdata 的 channelList 结构：
+        // { cpi, key, content: { name, roletype, id(=clazzId), course: { data: [{ name, id(=courseId), teacherfactor, imageurl }] } } }
+        let content = match item.get("content") {
+            Some(c) => c,
+            None => &item, // 兼容已扁平化的格式
+        };
+        let roletype = content
+            .get("roletype")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(3);
+        // 获取课程核心数据（区分创建者 roletype=1 和学生 roletype=3）
+        let course_data = content
+            .get("course")
+            .and_then(|c| c.get("data"))
+            .and_then(|d| d.as_array())
+            .and_then(|arr| arr.first());
+        let (name, course_id, teacher, image_url) = if let Some(cd) = course_data {
+            // 学生视角：从 course.data[0] 提取
+            let n = sanitize_text(cd.get("name").and_then(|v| v.as_str()).unwrap_or(""));
+            let cid = cd
+                .get("id")
+                .map(|v| v.to_string().trim_matches('"').to_string())
                 .unwrap_or_default();
-
-            let list_len = list.len();
-            for item in list {
-                // backclazzdata 的 channelList 结构：
-                // { cpi, key, content: { name, roletype, id(=clazzId), course: { data: [{ name, id(=courseId), teacherfactor, imageurl }] } } }
-                let content = match item.get("content") {
-                    Some(c) => c,
-                    None => &item, // 兼容已扁平化的格式
-                };
-                let roletype = content
-                    .get("roletype")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(3);
-                // 获取课程核心数据（区分创建者 roletype=1 和学生 roletype=3）
-                let course_data = content
-                    .get("course")
-                    .and_then(|c| c.get("data"))
-                    .and_then(|d| d.as_array())
-                    .and_then(|arr| arr.first());
-                let (name, course_id, teacher, image_url) = if let Some(cd) = course_data {
-                    // 学生视角：从 course.data[0] 提取
-                    let n = sanitize_text(cd.get("name").and_then(|v| v.as_str()).unwrap_or(""));
-                    let cid = cd
-                        .get("id")
-                        .map(|v| v.to_string().trim_matches('"').to_string())
-                        .unwrap_or_default();
-                    let t = sanitize_text(
-                        cd.get("teacherfactor")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or(""),
-                    );
-                    let img = cd
-                        .get("imageurl")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    (n, cid, t, img)
-                } else {
-                    // 创建者视角或扁平格式
-                    let n = sanitize_text(
-                        content
-                            .get("name")
-                            .and_then(|v| v.as_str())
-                            .or_else(|| item.get("name").and_then(|v| v.as_str()))
-                            .unwrap_or(""),
-                    );
-                    let cid = content
-                        .get("id")
-                        .map(|v| v.to_string().trim_matches('"').to_string())
-                        .or_else(|| {
-                            item.get("courseid")
-                                .map(|v| v.to_string().trim_matches('"').to_string())
-                        })
-                        .unwrap_or_default();
-                    let t = sanitize_text(
-                        content
-                            .get("teacherfactor")
-                            .and_then(|v| v.as_str())
-                            .or_else(|| item.get("teacherfactor").and_then(|v| v.as_str()))
-                            .unwrap_or(""),
-                    );
-                    let img = content
-                        .get("imageurl")
-                        .and_then(|v| v.as_str())
-                        .or_else(|| item.get("imageurl").and_then(|v| v.as_str()))
-                        .unwrap_or("")
-                        .to_string();
-                    (n, cid, t, img)
-                };
-                // clazzId：学生视角从 content.id，创建者视角从 content.clazz[0].clazzId
-                let clazz_id = if roletype == 1 {
-                    content
-                        .get("clazz")
-                        .and_then(|c| c.as_array())
-                        .and_then(|arr| arr.first())
-                        .and_then(|c| c.get("clazzId"))
-                        .map(|v| v.to_string().trim_matches('"').to_string())
-                        .unwrap_or_default()
-                } else {
-                    content
-                        .get("id")
-                        .map(|v| v.to_string().trim_matches('"').to_string())
-                        .or_else(|| {
-                            item.get("clazzid")
-                                .map(|v| v.to_string().trim_matches('"').to_string())
-                        })
-                        .unwrap_or_default()
-                };
-                let cpi = item
-                    .get("cpi")
-                    .or_else(|| content.get("cpi"))
-                    .map(|v| v.to_string().trim_matches('"').to_string())
-                    .unwrap_or_default();
-                let key = format!("{}:{}", course_id, clazz_id);
-                if course_id.is_empty() || clazz_id.is_empty() || !seen.insert(key.clone()) {
-                    continue;
-                }
-                // 显示名称：优先使用班级名（含段号信息），其次课程名
-                let display_name = content
+            let t = sanitize_text(
+                cd.get("teacherfactor")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
+            );
+            let img = cd
+                .get("imageurl")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            (n, cid, t, img)
+        } else {
+            // 创建者视角或扁平格式
+            let n = sanitize_text(
+                content
                     .get("name")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let final_name = if !name.is_empty() {
-                    name.clone()
-                } else {
-                    sanitize_text(&display_name)
-                };
-                let course_url = format!(
+                    .or_else(|| item.get("name").and_then(|v| v.as_str()))
+                    .unwrap_or(""),
+            );
+            let cid = content
+                .get("id")
+                .map(|v| v.to_string().trim_matches('"').to_string())
+                .or_else(|| {
+                    item.get("courseid")
+                        .map(|v| v.to_string().trim_matches('"').to_string())
+                })
+                .unwrap_or_default();
+            let t = sanitize_text(
+                content
+                    .get("teacherfactor")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| item.get("teacherfactor").and_then(|v| v.as_str()))
+                    .unwrap_or(""),
+            );
+            let img = content
+                .get("imageurl")
+                .and_then(|v| v.as_str())
+                .or_else(|| item.get("imageurl").and_then(|v| v.as_str()))
+                .unwrap_or("")
+                .to_string();
+            (n, cid, t, img)
+        };
+        // clazzId：学生视角从 content.id，创建者视角从 content.clazz[0].clazzId
+        let clazz_id = if roletype == 1 {
+            content
+                .get("clazz")
+                .and_then(|c| c.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|c| c.get("clazzId"))
+                .map(|v| v.to_string().trim_matches('"').to_string())
+                .unwrap_or_default()
+        } else {
+            content
+                .get("id")
+                .map(|v| v.to_string().trim_matches('"').to_string())
+                .or_else(|| {
+                    item.get("clazzid")
+                        .map(|v| v.to_string().trim_matches('"').to_string())
+                })
+                .unwrap_or_default()
+        };
+        let cpi = item
+            .get("cpi")
+            .or_else(|| content.get("cpi"))
+            .map(|v| v.to_string().trim_matches('"').to_string())
+            .unwrap_or_default();
+        let key = format!("{}:{}", course_id, clazz_id);
+        if course_id.is_empty() || clazz_id.is_empty() || !seen.insert(key.clone()) {
+            continue;
+        }
+        // 显示名称：优先使用班级名（含段号信息），其次课程名
+        let display_name = content
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let final_name = if !name.is_empty() {
+            name.clone()
+        } else {
+            sanitize_text(&display_name)
+        };
+        let course_url = format!(
                     "https://mooc1.chaoxing.com/mooc-ans/mycourse/studentstudycourselist?courseId={}&chapterId=0&clazzid={}&cpi={}&mooc2=1&isMicroCourse=false",
                     course_id, clazz_id, cpi
                 );
-                // 学期标签：优先班级时间 / 课程字段
-                let semester = guess_semester_label(content, &item, course_data);
-                courses.push(json!({
-                    "id": key,
-                    "course_id": course_id,
-                    "clazz_id": clazz_id,
-                    "cpi": cpi,
-                    "name": final_name,
-                    "title": final_name,
-                    "teacher": teacher,
-                    "image_url": image_url,
-                    "course_url": course_url,
-                    "role_type": roletype,
-                    "role_label": if roletype == 1 { "teacher" } else { "student" },
-                    "auto_supported": roletype != 1,
-                    "semester": semester,
-                    "folder_id": 0,
-                    "source": "backclazzdata",
-                }));
+        // 学期标签：优先班级时间 / 课程字段
+        let semester = guess_semester_label(content, &item, course_data);
+        courses.push(json!({
+            "id": key,
+            "course_id": course_id,
+            "clazz_id": clazz_id,
+            "cpi": cpi,
+            "name": final_name,
+            "title": final_name,
+            "teacher": teacher,
+            "image_url": image_url,
+            "course_url": course_url,
+            "role_type": roletype,
+            "role_label": if roletype == 1 { "teacher" } else { "student" },
+            "auto_supported": roletype != 1,
+            "semester": semester,
+            "folder_id": 0,
+            "source": "backclazzdata",
+        }));
+    }
+
+    // fyportal 定制平台学期数据（湖工大网络教学平台）：学期下拉 + 各学期课程，
+    // 与网页端课程中心完全同源；成功时优于文件夹试探（文件夹名不是真实学期）
+    let mut fyportal_semesters: Vec<String> = Vec::new();
+    let sem_meta = fetch_fyportal_semester_options(client).await;
+    let fyportal_ok = !sem_meta.is_empty();
+    if fyportal_ok {
+        fyportal_semesters = sem_meta.iter().map(|(_, _, label)| label.clone()).collect();
+        let mut positions = courses
+            .iter()
+            .enumerate()
+            .map(|(i, row)| (course_key(row), i))
+            .collect::<HashMap<_, _>>();
+        // 逐学期请求避免服务器限流，按课程与班级索引合并。
+
+        for (section_id, _, label) in sem_meta.iter() {
+            let items = fetch_fyportal_courses_by_section(client, section_id, label).await;
+            for item in items {
+                merge_semester(&mut courses, &mut positions, item);
             }
-            println!(
-                "[调试] backclazzdata channelList={}, parsed courses={}",
-                list_len,
-                courses.len()
-            );
-
-            // fyportal 定制平台学期数据（湖工大网络教学平台）：学期下拉 + 各学期课程，
-            // 与网页端课程中心完全同源；成功时优于文件夹试探（文件夹名不是真实学期）
-            let mut fyportal_semesters: Vec<String> = Vec::new();
-            let mut fyportal_matched = 0usize;
-            let mut fyportal_added = 0usize;
-            let sem_meta = fetch_fyportal_semester_options(client).await;
-            let fyportal_ok = !sem_meta.is_empty();
-            if fyportal_ok {
-                fyportal_semesters = sem_meta.iter().map(|(_, _, label)| label.clone()).collect();
-                // 逐学期拉课程（串行：量小且避免触发风控），标记学期归属
-                for (section_id, _, label) in sem_meta.iter() {
-                    let items = fetch_fyportal_courses_by_section(client, section_id, label).await;
-                    if items.is_empty() {
-                        continue;
-                    }
-                    for c in items {
-                        let key = format!(
-                            "{}:{}",
-                            json_str_field(&c, &["course_id"]),
-                            json_str_field(&c, &["clazz_id"])
-                        );
-                        if let Some(existing) = courses.iter_mut().find(|e| {
-                            format!(
-                                "{}:{}",
-                                json_str_field(e, &["course_id"]),
-                                json_str_field(e, &["clazz_id"])
-                            ) == key
-                        }) {
-                            fyportal_matched += 1;
-                            // 以网页端学期归属覆盖猜测值
-                            existing["semester"] = c
-                                .get("semester")
-                                .cloned()
-                                .unwrap_or_else(|| json!("未分学期"));
-                        } else {
-                            fyportal_added += 1;
-                            courses.push(c);
-                        }
-                    }
-                }
-                println!(
-                    "[调试] fyportal semesters={:?} matched={} added={}",
-                    fyportal_semesters, fyportal_matched, fyportal_added
-                );
-            }
-
-            // 再拉课程文件夹（历史学期），合并去重。
-            // fyportal 学期数据可用时跳过：文件夹名不是真实学期，且 16 个试探请求拖慢加载
-            let mut folder_extra = 0usize;
-            if !fyportal_ok {
-                match fetch_chaoxing_folder_courses(client, &mut seen).await {
-                    Ok(extra) => {
-                        folder_extra = extra.len();
-                        for c in extra {
-                            courses.push(c);
-                        }
-                    }
-                    Err(e) => {
-                        println!("[调试] fetch_chaoxing_folder_courses failed: {e}");
-                    }
-                }
-            }
-
-            let mut semesters: Vec<String> = if !fyportal_semesters.is_empty() {
-                // fyportal 学期列表保持网页端顺序（最新在前）
-                fyportal_semesters
-            } else {
-                // 回退：从课程自身收集
-                courses
-                    .iter()
-                    .filter_map(|c| {
-                        c.get("semester")
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string())
-                    })
-                    .collect()
-            };
-            semesters.sort();
-            semesters.dedup();
-            // 本学期优先，其次带「年/学期」的标签
-            semesters.sort_by(|a, b| {
-                let rank = |s: &str| {
-                    if s == "本学期" {
-                        0
-                    } else if s.contains("年") || s.contains("学期") {
-                        1
-                    } else if s == "未分学期" {
-                        3
-                    } else {
-                        2
-                    }
-                };
-                rank(a).cmp(&rank(b)).then_with(|| b.cmp(a))
-            });
-
-            println!(
-                "[调试] chaoxing courses total={} folder_extra={} semesters={:?}",
-                courses.len(),
-                folder_extra,
-                semesters
-            );
-
-            let pending_count = value
-                .get("pending_count")
-                .and_then(|v| v.as_u64())
-                .or_else(|| value.get("pendingCount").and_then(|v| v.as_u64()))
-                .or_else(|| value.get("unfinishedCount").and_then(|v| v.as_u64()))
-                .unwrap_or(0) as usize;
-            return Ok(json!({
-                "success": true,
-                "courses": courses,
-                "semesters": semesters,
-                "pending_count": pending_count,
-                "folder_extra": folder_extra,
-            }));
         }
     }
 
-    if final_url.contains("/login") {
-        return Err(err_box("学习通会话已失效，请重新登录"));
+    // 再拉课程文件夹（历史学期），合并去重。
+    // fyportal 学期数据可用时跳过：文件夹名不是真实学期，且 16 个试探请求拖慢加载
+    let mut folder_extra = 0usize;
+    if !fyportal_ok {
+        match fetch_chaoxing_folder_courses(client, &mut seen).await {
+            Ok(extra) => {
+                folder_extra = extra.len();
+                for c in extra {
+                    courses.push(c);
+                }
+            }
+            Err(_) => {
+                crate::hbut_session_log!("ChaoxingCourses", "学习通文件夹请求失败");
+            }
+        }
     }
 
-    let doc = Html::parse_document(&text);
+    let mut semesters: Vec<String> = if !fyportal_semesters.is_empty() {
+        // fyportal 学期列表保持网页端顺序（最新在前）
+        fyportal_semesters
+    } else {
+        // 回退：从课程自身收集
+        courses
+            .iter()
+            .filter_map(|c| {
+                c.get("semester")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect()
+    };
+    semesters.sort();
+    semesters.dedup();
+    // 本学期优先，其次带「年/学期」的标签
+    semesters.sort_by(|a, b| {
+        let rank = |s: &str| {
+            if s == "本学期" {
+                0
+            } else if s.contains("年") || s.contains("学期") {
+                1
+            } else if s == "未分学期" {
+                3
+            } else {
+                2
+            }
+        };
+        rank(a).cmp(&rank(b)).then_with(|| b.cmp(a))
+    });
+
+    if had_rows && courses.is_empty() {
+        return Err(err_box("未解析到学习通课程"));
+    }
+    Ok(json!({
+        "success": true,
+        "courses": courses,
+        "semesters": semesters,
+        "folder_extra": folder_extra,
+    }))
+}
+
+fn courses_from_html(text: &str) -> Result<Value, DynError> {
+    let doc = Html::parse_document(text);
     let course_link_selector = selector("a[href*=\"courseid=\"]");
     let image_selector = selector("img");
     let mut courses = Vec::new();
@@ -979,7 +901,7 @@ async fn fetch_chaoxing_courses_remote(client: &HbutClient) -> Result<Value, Dyn
         let cpi = parse_href_param(href, "cpi");
         let name = sanitize_text(&link.text().collect::<Vec<_>>().join(" "));
         let uniq = format!("{}:{}:{}", course_id, clazz_id, name);
-        if name.is_empty() || !seen.insert(uniq) {
+        if course_id.is_empty() || clazz_id.is_empty() || name.is_empty() || !seen.insert(uniq) {
             continue;
         }
         let image_url = link
@@ -1162,33 +1084,40 @@ pub async fn chaoxing_fetch_courses(
         crate::hbut_session_log!("ChaoxingCourses", "强制刷新 force=true");
     }
 
-    let session_ready = ensure_chaoxing_session_ready(client, &sid).await;
-    if !session_ready {
-        if let Some((cached, sync_time)) = read_cache(CACHE_CHAOXING_COURSES, &cache_id) {
-            crate::hbut_session_log!("ChaoxingCourses", "会话未就绪，回退缓存课程");
-            timer.finish(Some(json!({ "from_cache": true, "session_ready": false })));
-            return Ok(crate::attach_sync_time(cached, &sync_time, true));
-        }
-        timer.finish(Some(json!({ "session_ready": false, "empty": true })));
-        return Ok(json!({
-            "success": true,
-            "courses": [],
-            "pending_count": 0,
-            "platform_status": {
-                "platform": PLATFORM_CHAOXING,
-                "connected": false,
-                "status": if has_chaoxing_bridge_cookie(client) { "票据待补全" } else { "未连接" },
-                "offline": false,
-                "message": if has_chaoxing_bridge_cookie(client) {
-                    "已获取教务票据，但学习通票据补全失败，请稍后重试"
-                } else {
-                    "当前没有可用的学习通会话，请先在学习通登录页完成一次登录后自动同步"
-                }
+    prepare_session(client, &sid, std::path::Path::new(crate::DB_FILENAME));
+    let response = match read_catalog(client).await {
+        Ok(None) => recover_catalog(client, &sid).await,
+        result => result,
+    };
+    let result = match response {
+        Ok(Some(page)) => fetch_chaoxing_courses_remote(client, page).await,
+        Err(error) => Err(error),
+        Ok(None) => {
+            if let Some((cached, sync_time)) = read_cache(CACHE_CHAOXING_COURSES, &cache_id) {
+                crate::hbut_session_log!("ChaoxingCourses", "会话未就绪，回退缓存课程");
+                timer.finish(Some(json!({ "from_cache": true, "session_ready": false })));
+                return Ok(crate::attach_sync_time(cached, &sync_time, true));
             }
-        }));
-    }
-
-    match fetch_chaoxing_courses_remote(client).await {
+            timer.finish(Some(json!({ "session_ready": false, "empty": true })));
+            return Ok(json!({
+                "success": true,
+                "courses": [],
+                "pending_count": 0,
+                "platform_status": {
+                    "platform": PLATFORM_CHAOXING,
+                    "connected": false,
+                    "status": if has_chaoxing_bridge_cookie(client) { "票据待补全" } else { "未连接" },
+                    "offline": false,
+                    "message": if has_chaoxing_bridge_cookie(client) {
+                        "已获取教务票据，但学习通票据补全失败，请稍后重试"
+                    } else {
+                        "当前没有可用的学习通会话，请先在学习通登录页完成一次登录后自动同步"
+                    }
+                }
+            }));
+        }
+    };
+    match result {
         Ok(payload) => {
             let raw_courses = payload
                 .get("courses")
@@ -1252,6 +1181,42 @@ pub async fn chaoxing_fetch_courses(
 #[cfg(test)]
 mod catalog_and_video_tests {
     use super::*;
+
+    #[test]
+    fn course_folders_keep_name_alignment_when_skipping_known_courses() {
+        let mut seen = HashSet::from(["2:3".to_string()]);
+        let mut rows = Vec::new();
+        append_folder_courses(
+            &mut rows,
+            &mut seen,
+            "4",
+            "上学期",
+            r#"
+        <a href="?courseId=2&clazzid=3&cpi=4"><b class="course-name">课程一</b></a>
+        <a href="?courseid=5&amp;classId=6&amp;cpi=7"><b class="course-name">课程二</b></a>
+        "#,
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["name"], "课程二");
+        assert_eq!(rows[0]["id"], "5:6");
+    }
+
+    #[test]
+    fn merges_only_matching_classes_and_indexes_new_semester_rows() {
+        let mut courses = vec![json!({"course_id":"5","clazz_id":"1","cpi":"a","semester":"未知"})];
+        let mut positions = HashMap::from([(course_key(&courses[0]), 0)]);
+        for (clazz, semester) in [("1", "春"), ("2", "冬"), ("2", "秋")] {
+            merge_semester(
+                &mut courses,
+                &mut positions,
+                json!({"course_id":"5","clazz_id":clazz,"semester":semester}),
+            );
+        }
+        assert_eq!(courses.len(), 2);
+        assert_eq!(courses[0]["cpi"], "a");
+        assert_eq!(courses[0]["semester"], "春");
+        assert_eq!(courses[1]["semester"], "秋");
+    }
 
     #[test]
     fn semester_from_date_str_covers_timestamp_and_ymd() {

@@ -1,7 +1,11 @@
 //! 学习通（Chaoxing）会话域：cookie 传播/恢复、会话探测与确保、
 //! 签到用会话准备，以及学习通 AES 参数加密。
 
+mod catalog;
+pub(crate) use catalog::{read_catalog, CatalogPage};
+
 use std::collections::HashMap;
+use std::path::Path;
 
 use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
 use base64::engine::general_purpose;
@@ -164,12 +168,12 @@ fn restore_chaoxing_cookie_blob(client: &HbutClient, cookie_blob: &str) {
 }
 
 /// 尝试从 DB 恢复超星 cookie（如果内存中无会话）
-fn try_restore_chaoxing_session(client: &HbutClient, student_id: &str) {
+fn try_restore_chaoxing_session(client: &HbutClient, student_id: &str, db_path: &Path) {
     if has_chaoxing_session(client) {
         return;
     }
     if let Ok(Some(state)) =
-        db::get_online_learning_platform_state(crate::DB_FILENAME, student_id, PLATFORM_CHAOXING)
+        db::get_online_learning_platform_state(db_path, student_id, PLATFORM_CHAOXING)
     {
         if state.connected && !state.cookie_blob.trim().is_empty() {
             restore_chaoxing_cookie_blob(client, &state.cookie_blob);
@@ -343,66 +347,14 @@ fn chaoxing_encrypt_value(raw: &str) -> Result<String, DynError> {
 
 /// 轻量探测：课程列表 API 是否可用（供 SSO 统一层使用，非 force 业务同步）
 pub async fn chaoxing_session_probe_ready(client: &HbutClient) -> bool {
-    check_chaoxing_course_api_ready(client).await
-}
-
-pub(crate) async fn check_chaoxing_course_api_ready(client: &HbutClient) -> bool {
-    let url = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1";
-    let resp = match client
-        .client
-        .get(url)
-        .header("Accept", "application/json, text/plain, */*")
-        .header("Referer", "https://i.chaoxing.com/base")
-        .send()
-        .await
-    {
-        Ok(resp) => resp,
-        Err(e) => {
-            println!("[调试] 学习通会话校验失败：课程接口请求异常: {}", e);
-            return false;
-        }
-    };
-    let final_url = resp.url().to_string();
-    if final_url.contains("/login") {
-        println!("[调试] 学习通会话校验失败：课程接口重定向到登录页");
-        return false;
-    }
-    let text = match resp.text().await {
-        Ok(text) => text,
-        Err(e) => {
-            println!("[调试] 学习通会话校验失败：课程接口读取异常: {}", e);
-            return false;
-        }
-    };
-    let payload: Value = match serde_json::from_str(&text) {
-        Ok(payload) => payload,
-        Err(_) => {
-            println!("[调试] 学习通会话校验失败：课程接口返回非 JSON");
-            return false;
-        }
-    };
-    // backclazzdata 接口成功时返回 {"result": 1, "msg": "获取成功", "channelList": [...]}
-    if json_truthy(payload.get("result")) || json_truthy(payload.get("status")) {
-        return true;
-    }
-    let error_msg = payload
-        .get("errorMsg")
-        .and_then(|v| v.as_str())
-        .or_else(|| payload.get("msg").and_then(|v| v.as_str()))
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if !error_msg.is_empty() {
-        println!("[调试] 学习通会话校验失败：{}", error_msg);
-    }
-    false
+    matches!(read_catalog(client).await, Ok(Some(_)))
 }
 
 async fn try_chaoxing_password_login(
     client: &mut HbutClient,
     account: &str,
     password: &str,
-) -> Result<(), DynError> {
+) -> Result<CatalogPage, DynError> {
     let response = client
         .client
         .get(CHAOXING_LOGIN_PAGE_URL)
@@ -530,31 +482,36 @@ async fn try_chaoxing_password_login(
     }
     client.set_chaoxing_login_mode(true);
     let _ = client.ensure_chaoxing_academic_session().await;
-    if !check_chaoxing_course_api_ready(client).await {
-        return Err(err_box("学习通课程接口仍不可用"));
+    read_catalog(client)
+        .await?
+        .ok_or_else(|| err_box("学习通课程接口仍不可用"))
+}
+
+pub(crate) fn prepare_session(client: &mut HbutClient, student_id: &str, db_path: &Path) {
+    try_restore_chaoxing_session(client, student_id, db_path);
+    if !has_chaoxing_full_session(client) {
+        let _ = seed_chaoxing_cookie_from_jwxt(client);
     }
-    Ok(())
 }
 
 pub(crate) async fn ensure_chaoxing_session_ready(
     client: &mut HbutClient,
     student_id: &str,
 ) -> bool {
-    let timer = crate::runtime_log::ScopedTimer::start("ChaoxingSession", "ensure_session_ready");
-    crate::hbut_session_log!(
-        "ChaoxingSession",
-        "开始确保学习通会话 student_id={}",
-        student_id
-    );
-    try_restore_chaoxing_session(client, student_id);
-    if !has_chaoxing_full_session(client) {
-        let _ = seed_chaoxing_cookie_from_jwxt(client);
+    prepare_session(client, student_id, Path::new(crate::DB_FILENAME));
+    match read_catalog(client).await {
+        Ok(Some(_)) => true,
+        Ok(None) => matches!(recover_catalog(client, student_id).await, Ok(Some(_))),
+        Err(_) => false,
     }
-    if check_chaoxing_course_api_ready(client).await {
-        crate::hbut_session_log!("ChaoxingSession", "会话已就绪（API 探测通过）");
-        timer.finish(Some(json!({ "path": "already_ready" })));
-        return true;
-    }
+}
+
+// 只在课程接口明确要求登录时调用。普通网络错误不进入凭据恢复流程。
+pub(crate) async fn recover_catalog(
+    client: &mut HbutClient,
+    student_id: &str,
+) -> Result<Option<CatalogPage>, DynError> {
+    let timer = crate::runtime_log::ScopedTimer::start("ChaoxingSession", "recover_catalog");
     crate::hbut_session_log!("ChaoxingSession", "API 未就绪，尝试补票/桥接/重登…");
     if has_chaoxing_full_session(client) {
         crate::hbut_session_log!(
@@ -562,19 +519,19 @@ pub(crate) async fn ensure_chaoxing_session_ready(
             "有完整 cookie，ensure_chaoxing_academic_session"
         );
         let _ = client.ensure_chaoxing_academic_session().await;
-        if check_chaoxing_course_api_ready(client).await {
+        if let Some(page) = read_catalog(client).await? {
             crate::hbut_session_log!("ChaoxingSession", "补票后 API 就绪");
             timer.finish(Some(json!({ "path": "academic_session" })));
-            return true;
+            return Ok(Some(page));
         }
     } else if has_chaoxing_bridge_cookie(client) {
         crate::hbut_session_log!("ChaoxingSession", "仅有教务桥接 cookie，补票中");
         // 仅有教务域 Cookie 时，先执行一次补票，再继续走 CAS 重建。
         let _ = client.ensure_chaoxing_academic_session().await;
-        if check_chaoxing_course_api_ready(client).await {
+        if let Some(page) = read_catalog(client).await? {
             crate::hbut_session_log!("ChaoxingSession", "教务桥接补票成功");
             timer.finish(Some(json!({ "path": "bridge_cookie" })));
-            return true;
+            return Ok(Some(page));
         }
     }
 
@@ -584,16 +541,16 @@ pub(crate) async fn ensure_chaoxing_session_ready(
         // 可能不需要 ensure_chaoxing_academic_session（该函数会访问 i.chaoxing.com/base，
         // 在 FYSSO 桥接模式下 i.chaoxing.com 不识别会话会重定向到 passport2 登录页，
         // 可能反而清除好的 cookie）
-        if check_chaoxing_course_api_ready(client).await {
+        if let Some(page) = read_catalog(client).await? {
             crate::hbut_session_log!("ChaoxingSession", "CAS 桥接后 API 就绪");
             timer.finish(Some(json!({ "path": "cas_bridge" })));
-            return true;
+            return Ok(Some(page));
         }
         let _ = client.ensure_chaoxing_academic_session().await;
-        if check_chaoxing_course_api_ready(client).await {
+        if let Some(page) = read_catalog(client).await? {
             crate::hbut_session_log!("ChaoxingSession", "CAS 桥接+补票后 API 就绪");
             timer.finish(Some(json!({ "path": "cas_bridge_academic" })));
-            return true;
+            return Ok(Some(page));
         }
     }
 
@@ -604,10 +561,10 @@ pub(crate) async fn ensure_chaoxing_session_ready(
         );
         if client.try_bridge_cas_to_chaoxing().await {
             let _ = client.ensure_chaoxing_academic_session().await;
-            if check_chaoxing_course_api_ready(client).await {
+            if let Some(page) = read_catalog(client).await? {
                 crate::hbut_session_log!("ChaoxingSession", "门户 CAS 重登桥接成功");
                 timer.finish(Some(json!({ "path": "portal_cas_relogin" })));
-                return true;
+                return Ok(Some(page));
             }
         }
     }
@@ -620,23 +577,17 @@ pub(crate) async fn ensure_chaoxing_session_ready(
             "ChaoxingSession",
             "缺少本地密码，无法执行学习通账号密码补全"
         );
-        let ok = check_chaoxing_course_api_ready(client).await;
-        timer.finish(Some(json!({ "path": "no_password", "ready": ok })));
-        return ok;
+        timer.finish(Some(json!({ "path": "no_password" })));
+        return Ok(None);
     }
     match try_chaoxing_password_login(client, student_id, &password).await {
-        Ok(_) => {
-            crate::hbut_session_log!("ChaoxingSession", "学习通账号密码补全成功（已重新登录）");
+        Ok(page) => {
             timer.finish(Some(json!({ "path": "password_relogin", "ok": true })));
-            true
+            Ok(Some(page))
         }
-        Err(e) => {
-            crate::hbut_session_log!("ChaoxingSession", "学习通账号密码补全失败: {}", e);
-            let ok = check_chaoxing_course_api_ready(client).await;
-            timer.finish(Some(
-                json!({ "path": "password_relogin", "ok": false, "ready": ok }),
-            ));
-            ok
+        Err(_) => {
+            timer.finish(Some(json!({ "path": "password_relogin", "ok": false })));
+            Ok(None)
         }
     }
 }
@@ -648,11 +599,7 @@ pub async fn ensure_chaoxing_session_for_checkin(
     client: &mut HbutClient,
     student_id: &str,
 ) -> bool {
-    eprintln!(
-        "[签到调试] ensure_chaoxing_session_for_checkin: student_id={}",
-        student_id
-    );
-    try_restore_chaoxing_session(client, student_id);
+    try_restore_chaoxing_session(client, student_id, Path::new(crate::DB_FILENAME));
     if has_chaoxing_full_session(client) {
         eprintln!("[签到调试] 学习通会话已就绪（从 DB 恢复或内存中已有）");
         propagate_chaoxing_cookies_for_checkin(client);
