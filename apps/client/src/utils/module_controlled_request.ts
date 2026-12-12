@@ -45,13 +45,14 @@ const CAPABILITY_PATTERN = /^[a-z][a-z0-9._]{2,63}$/
 const normalizeParams = (raw: unknown): Record<string, string> | null => {
   if (raw === undefined || raw === null) return {}
   if (typeof raw !== 'object' || Array.isArray(raw)) return null
-  const out: Record<string, string> = {}
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+  const entries = Object.entries(raw as Record<string, unknown>)
+  if (entries.length > 16) return null
+  const out: Record<string, string> = Object.create(null)
+  for (const [key, value] of entries) {
     if (typeof value !== 'string') return null
     if (key.length > 64 || value.length > 512) return null
     out[key] = value
   }
-  if (Object.keys(out).length > 16) return null
   return out
 }
 
@@ -97,7 +98,7 @@ export const parseModuleFetchError = (
   if (matched) {
     return { code: matched[1], message: matched[2].trim() || matched[1] }
   }
-  return { code: 'MODULE_UPSTREAM_ERROR', message: text.trim() || '请求失败' }
+  return { code: 'MODULE_UPSTREAM_ERROR', message: t('more.moduleFetch.MODULE_UPSTREAM_ERROR') }
 }
 
 /** 构造回给模块的响应消息。 */

@@ -68,6 +68,7 @@ describe('#1167 T06 受控请求协议', () => {
       message: '模块未通过发布者验签'
     })
     expect(parseModuleFetchError('TypeError: fetch failed').code).toBe('MODULE_UPSTREAM_ERROR')
+    expect(parseModuleFetchError(new Error('sensitive transport detail')).message).not.toContain('sensitive')
     expect(parseModuleFetchError('').code).toBe('MODULE_UPSTREAM_ERROR')
     // 码必须是大写 MODULE_*，其它前缀不被采信
     expect(parseModuleFetchError('module_not_trusted: x').code).toBe('MODULE_UPSTREAM_ERROR')
@@ -102,6 +103,8 @@ describe('#1167 T06 受控请求协议', () => {
     }
     const codes = [
       'MODULE_NOT_TRUSTED',
+      'MODULE_CAPABILITY_DENIED',
+      'MODULE_TARGET_REJECTED',
       'MODULE_CAPABILITY_UNKNOWN',
       'MODULE_ACCOUNT_SWITCHED',
       'MODULE_REQUEST_TIMEOUT',

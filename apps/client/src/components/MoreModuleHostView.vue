@@ -11,19 +11,9 @@ import {
   resolveModuleHostPreviewSource
 } from '../utils/more_modules.js'
 import { decideFrameSandbox } from '../utils/more_modules/frame_sandbox'
-import {
-  computeGrantedCapabilities,
-  readModuleGrant,
-  writeModuleGrant
-} from '../utils/more_modules/grants'
-import {
-  MODULE_FETCH_REQUEST_TYPE,
-  buildModuleFetchResponse,
-  moduleFetchErrorText,
-  normalizeModuleFetchMessage,
-  parseModuleFetchError
-} from '../utils/module_controlled_request'
-import { invokeNative } from '../platform/native'
+import { useI18n } from '../utils/app_i18n'
+import { useModuleAccess } from '../features/more/useModuleAccess'
+import ModulePermissions from '../features/more/ModulePermissions.vue'
 import { openExternal } from '../utils/external_link'
 import { pushDebugLog } from '../utils/debug_logger'
 import { isIOSLike } from '../platform/runtime'
@@ -50,6 +40,7 @@ import {
 import { createModuleHostIdentitySyncController } from '../utils/game_center/panel_points_sync'
 import { moduleOriginForLog, sanitizeModuleLaunchUrl } from '../utils/more_modules/launch_url'
 
+const { t } = useI18n()
 const props = defineProps({
   session: {
     type: Object,
@@ -508,121 +499,24 @@ const resetFrameState = () => {
   }, 4500)
 }
 
-/**
- * #1167 T06：模块受控请求的宿主侧处理。
- *
- * - 只有「通过验签 + 已登记」的实例能取数（登记值来自 T05 结果，模块无法伪造）；
- * - 模块只能发参数值，能力/宿主/路径由 Rust 白名单决定；
- * - 响应按 request_id 原样回投，错误归一成 `{code,message}` 后附三语文案。
- */
-const moduleInstanceId = ref('')
-const moduleInstanceTrusted = ref(false)
-
-const ensureModuleInstance = () => {
-  if (!moduleInstanceId.value) {
-    moduleInstanceId.value = `inst_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
-  }
-  return moduleInstanceId.value
-}
-
-const registerModuleInstance = async () => {
-  const instanceId = ensureModuleInstance()
-  const requested = Array.isArray(props.session?.permissions)
-    ? props.session.permissions.filter((item) => typeof item === 'string')
-    : []
-  moduleInstanceTrusted.value = props.session?.trusted === true
-  // ⛳ G-F：模块更新不得悄悄扩权 —— 只授予「历史已同意 ∩ 新清单」，
-  // 新声明出来的能力先挂起（needsConsent），等同意流程（T11/T13 的 permission_epoch）。
-  const previous = readModuleGrant(moduleId.value)
-  const { granted, needsConsent } = computeGrantedCapabilities(previous, requested, {
-    firstInstall: previous === null
-  })
-  if (previous === null) writeModuleGrant(moduleId.value, granted)
-  if (needsConsent.length) {
-    pushDebugLog('ModuleHost', '模块申请了新增能力，等待同意', 'warn', { needsConsent })
-  }
-  try {
-    await invokeNative('module_instance_register', {
-      request: {
-        instanceId,
-        accountScope: safeText(authStore.verifiedStudentId),
-        // trusted 只是**声明值**：Rust 会用缓存里已验签的清单重新判定并覆盖它
-        //（2026-11-06 真机整改：先前会因为会话归一化丢掉该字段而导致受控请求全被拒）。
-        trusted: moduleInstanceTrusted.value,
-        capabilities: granted,
-        moduleId: moduleId.value,
-        channel: safeText(moduleChannel.value) || 'main',
-        version: safeText(moduleVersion.value)
-      }
-    })
-  } catch (error) {
-    pushDebugLog('ModuleHost', '模块实例登记失败', 'warn', { error: safeText(error?.message || error) })
-  }
-}
-
-const unregisterModuleInstance = () => {
-  const instanceId = moduleInstanceId.value
-  if (!instanceId) return
-  moduleInstanceId.value = ''
-  void invokeNative('module_instance_unregister', { instanceId }).catch(() => {})
-}
-
-const handleModuleFetchMessage = async (event) => {
-  const frameWindow = frameRef.value?.contentWindow
-  if (!frameWindow || event.source !== frameWindow) return
-  if (!isGameFrameOriginAllowed(event.origin, frameAllowedOrigins.value)) return
-  const payload = event?.data
-  if (!payload || payload.type !== MODULE_FETCH_REQUEST_TYPE) return
-
-  const request = normalizeModuleFetchMessage(payload)
-  if (!request) {
-    pushDebugLog('ModuleHost', '丢弃形状非法的受控请求', 'warn', {})
-    return
-  }
-  const reply = (message) => {
-    // 投递前确认窗口与来源未变化，避免把结果送进已导航的新文档
-    if (frameRef.value?.contentWindow !== frameWindow) return
-    try {
-      frameWindow.postMessage(message, event.origin)
-    } catch {
-      // 宿主拒绝投递时不记录任何含个人信息的日志
-    }
-  }
-
-  // 只在**明确不可信**时本地拦截；未知（字段缺失/未加载完）交给 Rust 判定，
-  // 避免「前端不知道」被当成「不可信」而静默断掉整条取数链路。
-  if (props.session?.trusted === false) {
-    const error = parseModuleFetchError('MODULE_NOT_TRUSTED: 模块未通过发布者验签')
-    reply(buildModuleFetchResponse(request.request_id, { ok: false, error }))
-    return
-  }
-  try {
-    const result = await invokeNative('module_session_fetch', {
-      request: {
-        instance_id: ensureModuleInstance(),
-        request_id: request.request_id,
-        capability: request.capability,
-        account_scope: safeText(authStore.verifiedStudentId),
-        query: request.query || {},
-        form: request.form || {},
-        timeout_ms: request.timeout_ms
-      }
-    })
-    reply(
-      buildModuleFetchResponse(request.request_id, {
-        ok: true,
-        status: Number(result?.status) || 0,
-        content_type: safeText(result?.content_type),
-        body: safeText(result?.body)
-      })
-    )
-  } catch (error) {
-    const payloadError = parseModuleFetchError(error)
-    pushDebugLog('ModuleHost', '受控请求被拒绝', 'warn', { code: payloadError.code })
-    reply(buildModuleFetchResponse(request.request_id, { ok: false, error: payloadError }))
-    moduleFetchErrorText(payloadError)
-  }
-}
+const {
+  status: permissionStatus, available: availablePermissions, granted: grantedPermissions,
+  permissionsOpen, registerModuleInstance, unregisterModuleInstance, clearAllModuleInstances,
+  savePermissions, handleModuleFetchMessage
+} = useModuleAccess({
+  context: () => ({
+    moduleId: moduleId.value,
+    channel: moduleChannel.value,
+    version: moduleVersion.value,
+    frameUrl: frameSrc.value,
+    accountScope: sessionVerified.value ? safeText(authStore.verifiedStudentId) : '',
+    trusted: props.session?.trusted === true,
+    remoteManifest: props.session?.remote_manifest,
+    permissions: props.session?.permissions
+  }),
+  frame: () => frameRef.value?.contentWindow,
+  allowedOrigins: () => frameAllowedOrigins.value
+})
 
 const handleFrameSizeMessage = (event) => {
   const frameWindow = frameRef.value?.contentWindow
@@ -905,12 +799,6 @@ const reloadFrameForIdentitySync = () => {
   resetFrameState()
 }
 
-const clearAllModuleInstances = () => {
-  moduleInstanceTrusted.value = false
-  moduleInstanceId.value = ''
-  void invokeNative('module_instances_clear', {}).catch(() => {})
-}
-
 const panelIdentitySync = createModuleHostIdentitySyncController({
   getModuleId: () => moduleId.value,
   getVerifiedStudentId: () => safeText(authStore.verifiedStudentId),
@@ -1065,7 +953,6 @@ onMounted(() => {
   window.addEventListener('hbu-embed-resume', handleAppEmbedResumeEvent)
   panelIdentitySync.mount()
   void loadHostFlags()
-  void registerModuleInstance()
 })
 
 onBeforeUnmount(() => {
@@ -1089,9 +976,17 @@ onBeforeUnmount(() => {
   <div class="more-module-host-view">
     <TPageHeader :title="moduleName" @back="emit('back')">
       <template #actions>
-        <button class="icon-btn" :disabled="!ready" @click="reloadFrame">↻</button>
+        <button type="button" class="module-access-btn" aria-haspopup="dialog"
+          :aria-expanded="permissionsOpen" @click="permissionsOpen = true">
+          {{ t('more.permissions.action') }}
+          <span v-if="grantedPermissions.length">{{ grantedPermissions.length }}</span>
+        </button>
+        <button type="button" class="icon-btn" :aria-label="t('common.refresh')" :disabled="!ready" @click="reloadFrame">↻</button>
       </template>
     </TPageHeader>
+    <ModulePermissions :visible="permissionsOpen" :status="permissionStatus"
+      :available="availablePermissions" :granted="grantedPermissions"
+      @close="permissionsOpen = false" @save="savePermissions" />
 
     <div class="more-module-host-view__body">
       <div v-if="!ready" class="module-empty-card">
@@ -1151,6 +1046,26 @@ onBeforeUnmount(() => {
   flex-direction: column;
   background: var(--ui-bg-gradient);
   overflow: hidden;
+}
+
+.more-module-host-view :deep(header h1) {
+  min-width: 0;
+}
+.more-module-host-view :deep(header h1 span:last-child) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.module-access-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 6px;
+  min-height: 42px;
+  color: var(--ui-primary);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .more-module-host-view__body {
