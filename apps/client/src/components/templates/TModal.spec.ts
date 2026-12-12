@@ -1,16 +1,7 @@
 /**
  * #1064 样式契约测试：教师二级详情弹窗必须是**不透明实体底**。
  *
- * 背景：共享 TModal 容器使用 `.glass-card`，其背景取 `--ui-surface`；而 `--ui-surface`
- * 由用户「透明度」设置注入（默认 0.88/0.76，恒 < 1），深色模式与卡片皮肤还会用
- * `!important` 覆盖，导致二级详情透出底层列表。修复方式：为 TModal 引入独立的不透明
- * token `--ui-modal-surface`，并用更高优先级的选择器 + `!important` 覆盖。
- *
- * 说明：本仓库 vitest 运行在 `environment: 'node'`，且未安装 jsdom / happy-dom，
- * 因此无法在真实 DOM 上调用 `getComputedStyle`。这里改为**解析组件真实 CSS 源码**，
- * 等价地验证：① 解析后的背景色 alpha == 1（浅/深两套）；② 声明带 `!important`
- * 且编译后特异性高于 `html.dark .glass-card`，保证级联后仍为实底；
- * ③ 安全区 / 最大高度 / 滚动等关键声明存在。真实浏览器计算样式证据见 PR 说明。
+ * 保护弹窗与玻璃卡片的样式隔离。构建后的计算样式另在 home_overlay_smoke.mjs 验证。
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -69,25 +60,6 @@ function colorAlpha(value: string): number {
   throw new Error(`无法解析颜色值: ${value}`)
 }
 
-/** 简易特异性计算 [id, class/attr/pseudo, type]（本文件选择器足够简单） */
-function specificity(selector: string): [number, number, number] {
-  const s = selector.replace(/::[\w-]+/g, '')
-  const ids = (s.match(/#[\w-]+/g) || []).length
-  const classLike =
-    (s.match(/\.[\w-]+/g) || []).length +
-    (s.match(/\[[^\]]+\]/g) || []).length +
-    (s.match(/:(?!:)[\w-]+/g) || []).length
-  const typeLike = (s.match(/(^|[\s>+~])([a-zA-Z][\w-]*)/g) || []).length
-  return [ids, classLike, typeLike]
-}
-
-function compareSpecificity(a: [number, number, number], b: [number, number, number]): number {
-  for (let i = 0; i < 3; i += 1) {
-    if (a[i] !== b[i]) return a[i] - b[i]
-  }
-  return 0
-}
-
 /** 从 var(--name, fallback) 中解析出背景色：优先 token 值，回退 fallback */
 function resolveVarBackground(decl: string, tokenValue: string | null): string {
   const m = decl.match(/var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)/)
@@ -95,7 +67,6 @@ function resolveVarBackground(decl: string, tokenValue: string | null): string {
   return (tokenValue ?? (m[2] || '').trim()).trim()
 }
 
-const CONTAINER_SELECTOR = '.t-modal__overlay .t-modal__container'
 const CONTAINER_BODY = ruleBody(SCOPED_CSS, '\\.t-modal__overlay\\s+\\.t-modal__container')
 const CONTAINER_BG_DECL = declValue(CONTAINER_BODY, 'background')
 // 基础布局规则（max-height / 滚动）在无前缀的 .t-modal__container 上
@@ -151,12 +122,10 @@ describe('#1064 TModal 不透明实体底样式契约', () => {
     expect(CONTAINER_BG_DECL).not.toContain('--ui-surface,')
   })
 
-  it('级联防护：编译后（含 scoped data-v 属性）特异性高于 html.dark .glass-card', () => {
-    // Vue scoped 会给最后一个复合选择器追加 [data-v-xxx]
-    const compiled = `${CONTAINER_SELECTOR}[data-v-hash]`
-    const modalSpec = specificity(compiled)
-    const darkGlassCard = specificity('html.dark .glass-card')
-    expect(compareSpecificity(modalSpec, darkGlassCard)).toBeGreaterThan(0)
+  it('级联防护：弹窗容器不套用全局半透明卡片皮肤', () => {
+    const tag = SOURCE.match(/<div\s+class="[^"]*\bt-modal__container\b[^"]*"/)?.[0]
+    expect(tag).toBeTruthy()
+    expect(tag).not.toContain('glass-card')
   })
 
   it('iOS 安全区：遮罩内边距同时使用 env(safe-area-inset-*) 与 --app-safe-*', () => {
