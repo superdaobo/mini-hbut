@@ -11,7 +11,7 @@
 //   换取的是学校证书运维疏漏不再打断「后台成绩/考试/通知提醒」核心功能；
 // - 域判定采用严格后缀匹配（等于 hbut.edu.cn 或以 ".hbut.edu.cn" 结尾），
 //   杜绝 hbut.edu.cn.evil.com、fake-hbut.edu.cn 这类后缀混淆绕过；
-// - 无 App 进程内存状态依赖：SSLContext 惰性单例 + 双检锁线程安全，
+// - 无 App 进程内存状态依赖：SSLSocketFactory 按进程惰性初始化，线程安全，
 //   WorkManager 即使在独立进程中执行 Worker 也同样生效；不落盘、不打日志。
 // 本文件仅依赖 java.net + javax.net.ssl（JVM 单测工程可编译可测）。
 
@@ -59,23 +59,13 @@ object HbutTlsPolicy {
     /** 恒真主机名校验器（仅注入到校内域连接）。 */
     val trustAllHostnameVerifier: HostnameVerifier = HostnameVerifier { _, _ -> true }
 
-    private val contextLock = Any()
-
-    @Volatile
-    private var cachedContext: SSLContext? = null
-
-    /** 信任所有证书的 SSLContext 的 socketFactory（双检锁惰性单例；独立进程各自初始化一次）。 */
-    val trustAllSslSocketFactory: SSLSocketFactory
-        get() {
-            cachedContext?.let { return it.socketFactory }
-            synchronized(contextLock) {
-                cachedContext?.let { return it.socketFactory }
-                val context = SSLContext.getInstance("TLS")
-                context.init(null, arrayOf(trustAllManager), SecureRandom())
-                cachedContext = context
-                return context.socketFactory
-            }
-        }
+    // 部分 JDK 在每次调用 SSLContext.getSocketFactory 时创建新实例。
+    // 缓存对外返回的对象，而非仅缓存 context，保留既有域名判定和连接策略。
+    val trustAllSslSocketFactory: SSLSocketFactory by lazy {
+        val context = SSLContext.getInstance("TLS")
+        context.init(null, arrayOf(trustAllManager), SecureRandom())
+        context.socketFactory
+    }
 
     /**
      * 若连接目标为校内域则注入「信任所有证书 + 恒真主机名」；
