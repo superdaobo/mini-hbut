@@ -238,7 +238,7 @@ describe('notification delivery contract', () => {
     const notifySource =
       readText('src/utils/notify_center.ts') +
       '\n' +
-      readText('src/utils/notify_center_checks.ts') +
+      readText('src/utils/notify_center_checks.ts') + '\n' + readText('src/utils/notify_center_inbox.ts') +
       '\n' +
       readText('src/utils/notify_center_util.ts')
     const libSource = tauriTransportSources()
@@ -254,7 +254,7 @@ describe('notification delivery contract', () => {
     const notifySource =
       readText('src/utils/notify_center.ts') +
       '\n' +
-      readText('src/utils/notify_center_checks.ts') +
+      readText('src/utils/notify_center_checks.ts') + '\n' + readText('src/utils/notify_center_inbox.ts') +
       '\n' +
       readText('src/utils/notify_center_util.ts')
     const root = path.join(repoRoot, 'android/app/src/main/java/com/hbut/mini')
@@ -336,7 +336,7 @@ describe('notification delivery contract', () => {
     const notifySource =
       readText('src/utils/notify_center.ts') +
       '\n' +
-      readText('src/utils/notify_center_checks.ts')
+      readText('src/utils/notify_center_checks.ts') + '\n' + readText('src/utils/notify_center_inbox.ts')
 
     expect(notifySource).toContain('isSchoolInboxItemRead')
     expect(notifySource).toContain('is_read')
@@ -348,7 +348,7 @@ describe('notification delivery contract', () => {
   it('syncs school inbox read state into notify dedup snapshot', () => {
     const inboxView = readText('src/components/SchoolInboxView.vue')
     const notifySource =
-      readText('src/utils/notify_center.ts') + '\n' + readText('src/utils/notify_center_checks.ts')
+      readText('src/utils/notify_center.ts') + '\n' + readText('src/utils/notify_center_checks.ts') + '\n' + readText('src/utils/notify_center_inbox.ts')
 
     // 前台已读去重（markSchoolInboxNotified -> hbu_notify_school_inbox_state:*）继续生效
     expect(inboxView).toContain('markSchoolInboxNotified')

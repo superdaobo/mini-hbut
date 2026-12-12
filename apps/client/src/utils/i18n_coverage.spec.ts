@@ -75,6 +75,7 @@ const I18N_MIGRATED_FILES: string[] = [
   'components/ChaoxingInboxView.vue',
   'utils/local_reminder_scheduler.ts',
   'utils/notify_center_checks.ts',
+  'utils/notify_center_inbox.ts',
   'utils/notify_center_electricity.ts',
   'components/ElectricityView.vue',
   'components/BroadbandView.vue',
