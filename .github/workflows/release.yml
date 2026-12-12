@@ -271,7 +271,9 @@ jobs:
 
       - name: Patch Android background support
         working-directory: apps/client
-        run: python scripts/patch_android_background.py
+        run: |
+          python scripts/patch_android_background_test.py
+          python scripts/patch_android_background.py
 
       - name: Patch Android safe-area-top injection (#810)
         working-directory: apps/client
@@ -365,19 +367,10 @@ jobs:
           else:
               print(f"No patch needed for {gradle}")
 
+          # patch_android_background.py 会合并已有规则，不能仅在文件缺失时写入。
           proguard = Path("src-tauri/gen/android/app/proguard-rules.pro")
-          if not proguard.exists():
-              proguard.write_text(
-                  "# Keep Tauri bridge and WebView JS interfaces to avoid runtime issues after minify.\n"
-                  "-keep class app.tauri.** { *; }\n"
-                  "-keep class com.tauri.** { *; }\n"
-                  "-keep class androidx.webkit.** { *; }\n"
-                  "-keepclassmembers class * {\n"
-                  "    @android.webkit.JavascriptInterface <methods>;\n"
-                  "}\n",
-                  encoding="utf-8",
-              )
-              print(f"Created {proguard}")
+          if "com.hbut.mini.background.HbutBackgroundPlugin" not in proguard.read_text(encoding="utf-8"):
+              raise SystemExit("Missing R8 keep rules for background JNI")
           PY
 
       - name: Build frontend for Android

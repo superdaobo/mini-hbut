@@ -217,14 +217,14 @@ fn extract_error(json: &str) -> Option<String> {
 /// Android 分支：JNI 调用 Kotlin（仅 android target 编译；Windows 不参与构建/clippy）。
 #[cfg(target_os = "android")]
 mod android {
-    use jni::objects::{JObject, JString, JValue, JValueOwned};
+    use jni::objects::{JClass, JObject, JString, JValue, JValueOwned};
     use jni::sys::{jboolean, jobject};
     use jni::JavaVM;
 
     use crate::dto::RunSummary;
 
     /// Kotlin 插件 FQCN（android/ 目录内 HbutBackgroundPlugin object）。
-    const KOTLIN_CLASS: &str = "com/hbut/mini/background/HbutBackgroundPlugin";
+    const KOTLIN_CLASS: &str = "com.hbut.mini.background.HbutBackgroundPlugin";
 
     /// JNI 方法参数（Context 之后的可变参数，按方法签名组合）。
     enum KotlinArg {
@@ -245,39 +245,49 @@ mod android {
         let mut env = vm
             .attach_current_thread()
             .map_err(|e| format!("附加 JNI 线程失败: {e}"))?;
-        let class = env.find_class(KOTLIN_CLASS).map_err(|e| {
-            format!("找不到 Kotlin 插件类 {KOTLIN_CLASS}（骨架未集成进 app 工程）: {e}")
-        })?;
-        let context_ptr = ndk_context::android_context().context() as jobject;
-        let context = unsafe { JObject::from_raw(context_ptr) };
-
-        // jni 0.21 区分“返回值 owned”与“调用参数 borrowed”。先持有全部
-        // JObject/JString，再统一 borrow 成 JValue，避免把循环内临时对象引用塞进参数数组。
-        let mut owned_args: Vec<JValueOwned> = vec![JValueOwned::Object(context)];
-        for arg in args {
-            match arg {
-                KotlinArg::Str(s) => {
-                    let java_str = env
-                        .new_string(s)
-                        .map_err(|e| format!("构造 {method} 参数失败: {e}"))?;
-                    owned_args.push(JValueOwned::Object(java_str.into()));
-                }
-                KotlinArg::Bool(b) => owned_args.push(JValueOwned::Bool(*b as jboolean)),
-                KotlinArg::Null => owned_args.push(JValueOwned::Object(JObject::null())),
+        // Rust 调度线程由 JVM 附加，FindClass 的默认加载器可能只认识系统类。
+        // 使用 Application 的 ClassLoader，同时限制每次调用产生的 JNI 局部引用。
+        let result = env.with_local_frame(16, |env| -> jni::errors::Result<String> {
+            let context_ptr = ndk_context::android_context().context() as jobject;
+            // MainActivity 初始化的全局引用由进程持有，切勿在这里释放。
+            let app = unsafe { JObject::from_raw(context_ptr) };
+            let context = env.new_local_ref(&app)?;
+            let loader = env
+                .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+                .l()?;
+            let name = env.new_string(KOTLIN_CLASS)?;
+            let class = JClass::from(
+                env.call_method(
+                    loader,
+                    "loadClass",
+                    "(Ljava/lang/String;)Ljava/lang/Class;",
+                    &[JValue::Object(&name)],
+                )?
+                .l()?,
+            );
+            let mut owned_args = vec![JValueOwned::Object(context)];
+            for arg in args {
+                owned_args.push(match arg {
+                    KotlinArg::Str(value) => JValueOwned::Object(env.new_string(value)?.into()),
+                    KotlinArg::Bool(value) => JValueOwned::Bool(*value as jboolean),
+                    KotlinArg::Null => JValueOwned::Object(JObject::null()),
+                });
             }
-        }
-        let jargs: Vec<JValue<'_, '_>> = owned_args.iter().map(JValueOwned::borrow).collect();
-        let result = env
-            .call_static_method(class, method, signature, &jargs)
-            .map_err(|e| format!("Kotlin {method} 调用失败: {e}"))?;
-        let obj = result
-            .l()
-            .map_err(|_| format!("Kotlin {method} 返回类型异常"))?;
-        let java_string = JString::from(obj);
-        let string = env
-            .get_string(&java_string)
-            .map_err(|e| format!("读取 Kotlin {method} 返回字符串失败: {e}"))?;
-        Ok(string.to_str().unwrap_or_default().to_string())
+            let jargs: Vec<_> = owned_args.iter().map(JValueOwned::borrow).collect();
+            let value = env
+                .call_static_method(class, method, signature, &jargs)?
+                .l()?;
+            let java_string = JString::from(value);
+            let string: String = env.get_string(&java_string)?.into();
+            Ok(string)
+        });
+        result.map_err(|error| {
+            // 避免待处理 Java 异常污染下一次调度。不输出调用参数或 Java 堆栈。
+            if env.exception_check().unwrap_or(false) {
+                let _ = env.exception_clear();
+            }
+            format!("Kotlin {method} 调用失败: {error}")
+        })
     }
 
     /// 调用 Kotlin `runNow(context, scope, forceSynthetic)`，解析 JSON 摘要返回。
