@@ -320,6 +320,49 @@ async function verifyLayout({ page, $, waitForHome, shot, settle }) {
   await $('.home-all-features').waitFor({ state: 'hidden' })
 }
 
+async function verifyCourseHub({ $, waitForHome, settle, checkFit, shot }, locale) {
+  const [hub, works, exams] = {
+    'zh-CN': ['课程中心', '我的作业', '我的考试'],
+    en: ['Course Hub', 'My assignments', 'My exams'],
+    ja: ['コースセンター', '自分の課題', '自分の試験']
+  }[locale]
+  await $('.home-search-pill').click()
+  await $('.home-search-sheet input').fill('xxt')
+  await $('.home-search-sheet').getByText(hub, { exact: true }).click()
+  await $('.cx-hub .row-card.course').first().waitFor()
+  const quick = $('.cx-hub .quick-card__body')
+  await quick.nth(1).filter({ hasText: /\d\d:\d\d/ }).waitFor()
+  assert.equal(await quick.count(), 2)
+  assert.ok(await $('.cx-hub .quick-card strong').evaluateAll(titles => titles.every(title =>
+    title.offsetHeight <= parseFloat(getComputedStyle(title).lineHeight) + 1)), 'Quick title should fit on one line')
+  assert.ok(await quick.evaluateAll(rows => rows.every(row =>
+    row.scrollWidth <= row.clientWidth + 1 && /\d\d:\d\d/.test(row.textContent))))
+  assert.equal(await $('.cx-hub').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+  assert.match(await $('.cx-hub .hero').evaluate(el => getComputedStyle(el).backgroundImage), /gradient/)
+  await checkFit()
+  await shot('lg-hub-' + locale)
+  for (const [kind, title] of [['work', works], ['exam', exams]]) {
+    await $('.cx-hub .quick-card.' + kind).click()
+    const task = $('.cx-hub .task-card')
+    await task.waitFor()
+    assert.equal(await $('.cx-hub header h1').evaluate(el => el.lastChild.textContent.trim()), title)
+    assert.equal(await $('.cx-hub .notice-panel button').count(), 0)
+    await $('.cx-hub .task-head button').click()
+    await task.click()
+    await $('.t-modal__container .notice-warn').waitFor()
+    assert.equal(await $('.t-modal__container .t-modal__footer button').count(), 1)
+    await checkFit()
+    await shot('lg-hub-' + kind + '-' + locale)
+    await $('.t-modal__close').click()
+    await $('.t-modal__container').waitFor({ state: 'hidden' })
+    await $('.cx-hub header button').first().click()
+    await $('.cx-hub .quick-card.work').waitFor()
+  }
+  await $('.cx-hub header button').first().click()
+  await waitForHome()
+  await settle()
+}
+
 async function verifyQuickPages({ $, waitForHome, settle, shot, checkFit }) {
   const pages = [
     ['.grade-view', '.grade-filter-card', 'grades'],
@@ -411,6 +454,7 @@ async function verifyGlass(tools) {
   await $('html.dark').waitFor()
   await shot('lg-dark')
   await verifyQuickPages(tools)
+  await verifyCourseHub(tools, 'zh-CN')
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
   await waitForTheme('liquid-glass', false)
   await shot('lg-lightweight')
@@ -539,6 +583,7 @@ try {
       await $('.settings-page-header button').click()
       await $('.me-view').waitFor()
       await tab(0, '.dashboard-root')
+      await verifyCourseHub(tools, locale)
       await verifyStudySend(tools, locale)
     })
   }

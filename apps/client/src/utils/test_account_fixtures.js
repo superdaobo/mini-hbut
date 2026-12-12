@@ -1,6 +1,7 @@
 import { TEST_ACCOUNT, isTestAccountCredentials } from './test_account.js'
 import { buildOffsetDateYmd, demoCalendar, demoClassroomDate, demoTerm } from './demoAcademicTime'
 import { classroomQueryFromCacheKey } from './classroom_result.js'
+import { demoChaoxingTasks } from './demoChaoxing'
 
 const TEST_STUDENT_ID = TEST_ACCOUNT.studentId
 const TEST_SEMESTER = '2025-2026-1'
@@ -1477,6 +1478,15 @@ export const resolveTestAccountNativeResponse = (command, args = {}) => {
     if (name.includes('select_') || name.includes('withdraw')) return demoDisabled()
     return success({ data: {} })
   }
+  if (name === 'chaoxing_fetch_courses') {
+    return success({ ...clone(onlineLearningPayload.data), platform_status: { connected: true } })
+  }
+  if (name === 'chaoxing_fetch_course_outline') return success(clone(onlineOutlinePayload.data))
+  if (name === 'chaoxing_fetch_course_progress') return success(clone(onlineLearningPayload.data.courses[0]))
+  if (name === 'chaoxing_fetch_tasks_all_courses') return demoChaoxingTasks()
+  if (name === 'chaoxing_fetch_works_all_courses') return demoChaoxingTasks().works
+  if (name === 'chaoxing_fetch_exams_all_courses') return demoChaoxingTasks().exams
+  if (name === 'chaoxing_resolve_task_url' || name.startsWith('chaoxing_embed_')) return demoDisabled()
   if (name.startsWith('online_learning') || name.startsWith('chaoxing_') || name.startsWith('yuketang_')) {
     if (name.includes('sync') || name.includes('clear') || name.includes('report') || name.includes('heartbeat') || name.includes('qr_login')) return demoDisabled()
     return clone(onlineLearningPayload)

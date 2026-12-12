@@ -82,6 +82,7 @@ html[data-ui-appearance='liquid-glass'] .app-shell :is(
   .me-view .grid-item, .settings-section, .notify-message-card, .notify-empty, .permission-card, .sync-settings-card,
   .academic-panel, .grade-view .grade-filter-card, .grade-view .stat-card, .grade-view .grade-card,
   .calendar-view .controls, .calendar-view .calendar-table, .electricity-page .glass-card, .electricity-page .glass-card-info,
+  .cx-hub .panel, .cx-hub .quick-card, .cx-hub .row-card, .cx-hub .search-wrap, .cx-hub .task-card:not(.urgent),
   .ai-view .ai-header, .ai-view .input-area, .ai-view .study-draft, .ai-view .message-row.assistant .bubble
 ) {
   border: 1px solid var(--lg-panel-edge);
@@ -130,11 +131,25 @@ html[data-ui-appearance='liquid-glass'] .app-shell :is(
 
 /* High-contrast status chips, score colors and low-balance warnings keep their own palettes. */
 html[data-ui-appearance='liquid-glass'] .app-shell :is(
-  .grade-view, .exam-page, .classroom-page, .ranking-page, .calendar-view, .electricity-page
+  .grade-view, .exam-page, .classroom-page, .ranking-page, .calendar-view, .electricity-page, .cx-hub
 ) > header {
   background: var(--lg-header);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .cx-hub :is(.stat, .task-stats > div, .sem-chip:not(.active)) {
+  background: var(--lg-control);
+  border: 1px solid var(--lg-control-edge);
+  color: var(--lg-control-ink);
+  box-shadow: var(--lg-control-shadow);
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .cx-hub .search-wrap input {
+  background: transparent;
+  color: var(--lg-control-ink);
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .cx-hub .task-card.urgent {
+  background: linear-gradient(110deg, #ff818121, transparent), var(--lg-panel);
+  box-shadow: var(--lg-panel-shadow);
 }
 html[data-ui-appearance='liquid-glass'] .electricity-page > main {
   padding-inline: 16px;
