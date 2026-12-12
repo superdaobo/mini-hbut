@@ -120,16 +120,21 @@ const syncCapability = (source, commands) => {
   return JSON.stringify(data, null, 2) + '\n'
 }
 
+// Git 在 Windows 上可将 LF 检出为 CRLF。仅统一换行符，仍逐字符校验授权及顺序。
+export const matchesGeneratedFile = (source, generated) =>
+  source.replace(/\r\n/g, '\n') === generated
+
 const main = () => {
   const checkOnly = process.argv.includes('--check')
   const libSource = readFileSync(LIB_RS, 'utf8')
   const commands = extractCommands(libSource)
   const nextBuild = buildRsContent(commands)
-  const nextCapability = syncCapability(readFileSync(CAPABILITY, 'utf8'), commands)
+  const currentCapability = readFileSync(CAPABILITY, 'utf8')
+  const nextCapability = syncCapability(currentCapability, commands)
 
   const problems = []
-  if (readFileSync(BUILD_RS, 'utf8') !== nextBuild) problems.push('build.rs 的 APP_COMMANDS 块与 lib.rs 不一致')
-  if (readFileSync(CAPABILITY, 'utf8') !== nextCapability) problems.push('capabilities/main.json 的应用命令授权与 lib.rs 不一致')
+  if (!matchesGeneratedFile(readFileSync(BUILD_RS, 'utf8'), nextBuild)) problems.push('build.rs 的 APP_COMMANDS 块与 lib.rs 不一致')
+  if (!matchesGeneratedFile(currentCapability, nextCapability)) problems.push('capabilities/main.json 的应用命令授权与 lib.rs 不一致')
 
   if (checkOnly) {
     if (problems.length) {
