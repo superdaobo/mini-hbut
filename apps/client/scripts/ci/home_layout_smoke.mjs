@@ -63,6 +63,38 @@ async function verifyScrub({ $, page, settle }) {
   assert.equal(await dates.first().getAttribute('aria-pressed'), 'true')
 }
 
+async function verifyDirectoryTabs({ $, page, settle }) {
+  const strip = $('.home-feature-tabs')
+  const tabs = strip.getByRole('tab')
+  const panel = $('.home-feature-grid')
+  const count = await tabs.count()
+  assert.ok(count > 1)
+  const selected = strip.locator('[aria-selected="true"]')
+  const check = async index => {
+    await settle()
+    assert.equal(await strip.locator('[tabindex="0"]').count(), 1)
+    assert.equal(await selected.getAttribute('id'), await tabs.nth(index).getAttribute('id'))
+    assert.equal(await panel.getAttribute('aria-labelledby'), await selected.getAttribute('id'))
+    assert.equal(await panel.getAttribute('id'), await selected.getAttribute('aria-controls'))
+    assert.ok(await selected.evaluate(el => {
+      const box = el.parentElement.getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      return document.activeElement === el && rect.height >= 44 && rect.left >= box.left - 1 && rect.right <= box.right + 1
+    }))
+  }
+  await selected.focus()
+  await page.keyboard.press('End')
+  await check(count - 1)
+  await page.keyboard.press('ArrowRight')
+  await check(0)
+  await page.keyboard.press('ArrowLeft')
+  await check(count - 1)
+  await page.keyboard.press('Home')
+  await check(0)
+  await page.keyboard.press('Tab')
+  assert.ok(await panel.evaluate(el => el.contains(document.activeElement)))
+}
+
 async function verifySwitching(tools) {
   const { $, page, settle, shot, checkFit, waitForHome, tab } = tools
   const edit = $('.home-edit-shortcuts')
@@ -142,6 +174,7 @@ async function verifySwitching(tools) {
   assert.match(await $('.moment-title').innerText(), /软件工程导论/)
   await checkFit()
   await shot('layouts-pocket-all')
+  await verifyDirectoryTabs(tools)
   await tabs.first().click()
   assert.deepEqual(await pins(), initial)
   await $('.home-quick-list [data-module="exams"]').click()

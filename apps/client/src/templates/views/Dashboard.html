@@ -231,13 +231,17 @@
             {{ t('home.features.layout') }}
           </button>
         </div>
-        <div class="home-feature-tabs" role="tablist" :aria-label="t('home.features.tabsAria')">
+        <div ref="tabStrip" class="home-feature-tabs" role="tablist" :aria-label="t('home.features.tabsAria')"
+             @keydown="onFeatureTabKeydown">
           <button
-            v-for="cat in moduleCategories"
+            v-for="(cat, index) in moduleCategories"
             :key="cat.title"
             type="button"
             class="home-feature-tab"
             role="tab"
+            :id="featureTabId(index)"
+            :aria-controls="featurePanelId"
+            :tabindex="activeFeatureTab === cat.title ? 0 : -1"
             :aria-selected="activeFeatureTab === cat.title"
             :class="activeFeatureTab === cat.title ? 'is-active' : ''"
             @click="setActiveFeatureTab(cat.title)"
@@ -247,6 +251,9 @@
         </div>
         <div
           class="grid grid-cols-4 gap-y-6 gap-x-2 mt-4 home-feature-grid"
+          role="tabpanel"
+          :id="featurePanelId"
+          :aria-labelledby="activeTabId"
           :style="featureGridStyle"
         >
           <button

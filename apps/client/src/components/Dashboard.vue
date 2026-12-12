@@ -9,6 +9,7 @@ import { useHomeNoticeCenter } from '../features/home/useHomeNoticeCenter'
 import { weatherLabel } from '../features/home/weatherLabels'
 import { useDashboardWeather } from '../features/home/useDashboardWeather'
 import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntries'
+import { useHomeDirectoryTabs } from '../features/home/useHomeDirectoryTabs'
 import { useHomeRoutine } from '../features/home/useHomeRoutine'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'
 import { periodTimeMap } from '../domain/academicPeriods'
@@ -669,7 +670,6 @@ const {
 } = useDashboardWeather(t)
 
 // #1445：可配置快捷入口（按身份分槽存储 + 策略过滤）收敛至 useDashboardQuickEntries
-const HOME_FEATURE_TAB_KEY = 'hbu_home_feature_tab'
 const {
   showQuickEntryEditor,
   draftQuickEntries,
@@ -736,39 +736,6 @@ const handleRecommendedAppSelect = (entry) => { if (entry) activeRecommendedApp.
 const closeRecommendedAppDetail = () => { activeRecommendedApp.value = null }
 const handleRecommendedAppNavigate = (view) => { persistHomeFeatureTab(); emit('navigate', view) }
 
-// === 全部功能 Tab ===
-// activeFeatureTab 持久化存 i18n key（home.cat.*）；旧版本存的是中文标题，读取时映射回 key
-const FEATURE_TAB_KEY_MAP = { 教务服务: 'home.cat.academic', 学习通: 'home.cat.chaoxing', 一码通: 'home.cat.yimatong', 资源: 'home.cat.resource' }
-const readStoredHomeFeatureTab = () => {
-  try {
-    const stored = localStorage.getItem(HOME_FEATURE_TAB_KEY) || ''
-    return FEATURE_TAB_KEY_MAP[stored] || stored || 'home.cat.academic'
-  } catch (_e) {
-    return 'home.cat.academic'
-  }
-}
-
-const activeFeatureTab = ref(readStoredHomeFeatureTab())
-const persistHomeFeatureTab = () => {
-  try {
-    localStorage.setItem(HOME_FEATURE_TAB_KEY, activeFeatureTab.value)
-  } catch (_e) {
-    // ignore storage failure
-  }
-}
-
-// 空分组被滤掉后，若缓存 tab 指向「学习通/一码通」等，回落到首个可见分类
-watch(
-  moduleCategories,
-  (cats) => {
-    if (!cats.length) return
-    if (!cats.some((c) => c.title === activeFeatureTab.value)) {
-      activeFeatureTab.value = cats[0].title
-      persistHomeFeatureTab()
-    }
-  },
-  { immediate: true }
-)
 /** 宽屏感知（≥768px，查询串收口于 composables/useViewportBreakpoint）：驱动宫格扩列与通知交互模式 */
 const isWideViewport = useViewportBreakpoint()
 // 双栏及明确选择「快捷入口优先」时并排/顺排展示，不隐藏用户指定的首个组件。
@@ -776,74 +743,11 @@ const pocketMode = computed(() => homeLayout.value === 'pocket' && !isWideViewpo
 const pocketTab = ref('pins')
 watch([pocketMode, () => props.studentId, currentRole], () => { pocketTab.value = 'pins' })
 const searchShortcutLabel = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
-/** 所有功能宫格列数：窄屏 4 列（与 template grid-cols-4 一致），≥768 扩为 6 列（与 scoped css 同步） */
-const FEATURE_GRID_COLS = 4
-const featureGridCols = computed(() => (isWideViewport.value ? 6 : FEATURE_GRID_COLS))
+const {
+  activeFeatureTab, persistHomeFeatureTab, setActiveFeatureTab, featureGridStyle, featureTabModules,
+  featurePanelId, featureTabId, activeTabId, tabStrip, onFeatureTabKeydown
+} = useHomeDirectoryTabs(moduleCategories, isWideViewport)
 
-/**
- * 各分类模块数不同会导致宫格高度骤变：
- * 滑到底后从「教务服务」切到「学习通」时内容变矮，滚动被夹断，页面上跳。
- * 用「最满分类」的行数锁定 min-height，切换时占位稳定。
- */
-const featureGridMaxRows = computed(() => {
-  const counts = moduleCategories.value.map((c) => (Array.isArray(c.modules) ? c.modules.length : 0))
-  const maxCount = counts.length ? Math.max(...counts) : 1
-  return Math.max(1, Math.ceil(maxCount / featureGridCols.value))
-})
-
-/** 单行约 74px（图标+间距+文案），行间距 gap-y-6=24px */
-const featureGridMinHeightPx = computed(() => {
-  const rows = featureGridMaxRows.value
-  const rowBody = 74
-  const rowGap = 24
-  return rows * rowBody + Math.max(0, rows - 1) * rowGap
-})
-
-const featureGridStyle = computed(() => ({
-  minHeight: `${featureGridMinHeightPx.value}px`
-}))
-
-const readHomeShellScrollTop = () => {
-  try {
-    const shell = typeof document !== 'undefined' ? document.querySelector('.app-shell') : null
-    if (shell && typeof shell.scrollTop === 'number' && Number.isFinite(shell.scrollTop)) {
-      return Math.max(0, shell.scrollTop)
-    }
-  } catch {
-    // ignore
-  }
-  return null
-}
-
-const restoreHomeShellScrollTop = (top) => {
-  if (top == null || !Number.isFinite(top)) return
-  try {
-    const shell = typeof document !== 'undefined' ? document.querySelector('.app-shell') : null
-    if (!shell) return
-    const maxTop = Math.max(0, (shell.scrollHeight || 0) - (shell.clientHeight || 0))
-    shell.scrollTop = Math.min(Math.max(0, top), maxTop)
-  } catch {
-    // ignore
-  }
-}
-
-const setActiveFeatureTab = (title) => {
-  if (title === activeFeatureTab.value) {
-    persistHomeFeatureTab()
-    return
-  }
-  // 切换前记住滚动，避免高度变化时视口被浏览器夹断上跳
-  const prevTop = readHomeShellScrollTop()
-  activeFeatureTab.value = title
-  persistHomeFeatureTab()
-  nextTick(() => {
-    restoreHomeShellScrollTop(prevTop)
-    // 再等一帧，等 grid 完成布局
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => restoreHomeShellScrollTop(prevTop))
-    }
-  })
-}
 const openStudyRoom = slot => {
   persistHomeFeatureTab()
   navigateTo('classroom', slot)
@@ -861,10 +765,6 @@ const openHomeResult = (target, taskList) => {
   persistHomeFeatureTab()
   navigateTo(target, { taskList })
 }
-const featureTabModules = computed(() => {
-  const cat = moduleCategories.value.find(c => c.title === activeFeatureTab.value) || moduleCategories.value[0]
-  return cat ? cat.modules : []
-})
 
 // 全部功能图标底色/图标（含教师首页专属入口，见 useTeacherHome）
 const featureIconColors = teacherHome.featureIconColors
