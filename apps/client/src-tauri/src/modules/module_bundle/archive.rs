@@ -3,7 +3,7 @@ use super::{locate_entry_path, write_cache_metadata, ModuleBundleCacheMetadata, 
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, BufReader, Cursor, Read, Seek, Write};
+use std::io::{self, BufReader, Read, Seek, Write};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -66,11 +66,12 @@ fn visit_files<R: Read + Seek>(
     Ok(())
 }
 
-fn extract(root: &Path, bytes: &[u8]) -> Result<(), String> {
-    if bytes.len() as u64 > MAX_DOWNLOAD {
+fn extract(root: &Path, mut file: File) -> Result<(), String> {
+    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_DOWNLOAD {
         return Err("模块压缩包过大".into());
     }
-    visit_files(Cursor::new(bytes), |relative, reader, size| {
+    file.rewind().map_err(|e| e.to_string())?;
+    visit_files(BufReader::new(file), |relative, reader, size| {
         let output = root.join(relative);
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("创建模块目录失败: {e}"))?;
@@ -193,7 +194,7 @@ pub(super) fn verify_cached(root: &Path, expected: &str) -> Result<(), String> {
 
 pub(super) fn install(
     dest: &Path,
-    bytes: &[u8],
+    bundle: tempfile::NamedTempFile,
     requested: &str,
     mut metadata: ModuleBundleCacheMetadata,
     finalize: impl FnOnce() -> Result<(), String>,
@@ -207,13 +208,15 @@ pub(super) fn install(
     let next = workspace.path().join("next");
     let old = workspace.path().join("previous");
     fs::create_dir(&next).map_err(|e| e.to_string())?;
-    extract(&next, bytes)?;
+    let file = bundle
+        .persist(next.join("bundle.zip"))
+        .map_err(|e| format!("保存模块压缩包失败: {e}"))?;
+    extract(&next, file)?;
     let entry = locate_entry_path(&next, requested)?;
     if metadata.manifest.is_some() && entry != requested && entry != format!("site/{requested}") {
         return Err("签名入口不存在".into());
     }
     metadata.entry_path.clone_from(&entry);
-    fs::write(next.join("bundle.zip"), bytes).map_err(|e| format!("保存模块压缩包失败: {e}"))?;
     write_cache_metadata(&next, &metadata)?;
 
     // 只串行化短暂的目录切换，下载、计算摘要和解包互不阻塞。

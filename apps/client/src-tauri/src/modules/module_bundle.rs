@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 use std::fs;
 mod archive;
+mod download;
 use std::path::{Component, Path, PathBuf};
+#[cfg(desktop)]
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
@@ -214,6 +217,7 @@ fn normalize_relative_path(raw: &str, default_value: &str) -> Result<String, Str
     Ok(trimmed.to_string())
 }
 
+#[cfg(test)]
 fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|b| format!("{:02x}", b)).collect()
@@ -379,85 +383,25 @@ pub fn resolve_local_dev_module_file_from_url(raw_url: &str) -> Option<PathBuf> 
 }
 
 #[cfg(test)]
+fn test_bundle_file(dest: &Path, bytes: &[u8]) -> tempfile::NamedTempFile {
+    use std::io::Write;
+    let parent = dest.parent().unwrap();
+    fs::create_dir_all(parent).unwrap();
+    let mut file = tempfile::NamedTempFile::new_in(parent).unwrap();
+    file.write_all(bytes).unwrap();
+    file
+}
+
+#[cfg(test)]
 fn write_bundle_archive(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     archive::install(
         dest,
-        bytes,
+        test_bundle_file(dest, bytes),
         "index.html",
         ModuleBundleCacheMetadata::default(),
         || Ok(()),
     )
     .map(|_| ())
-}
-
-async fn read_download(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
-    if response
-        .content_length()
-        .is_some_and(|n| n > archive::MAX_DOWNLOAD)
-    {
-        return Err("模块压缩包过大".into());
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "读取模块压缩包失败")? {
-        if bytes.len().saturating_add(chunk.len()) as u64 > archive::MAX_DOWNLOAD {
-            return Err("模块压缩包过大".into());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
-}
-
-async fn download_bundle_bytes(package_urls: &[String]) -> Result<Vec<u8>, String> {
-    let candidates: Vec<String> = package_urls
-        .iter()
-        .map(|item| item.trim().to_string())
-        .filter(|item| !item.is_empty())
-        .collect();
-    if candidates.is_empty() {
-        return Err("模块 package_url 为空，无法准备本地包".to_string());
-    }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("创建模块下载客户端失败: {}", e))?;
-    let mut last_error = None;
-    for package_url in candidates {
-        if let Some(local_file) = resolve_local_dev_module_file_from_url(&package_url) {
-            if fs::metadata(&local_file).is_ok_and(|m| m.len() > archive::MAX_DOWNLOAD) {
-                last_error = Some("本地模块压缩包过大".into());
-                continue;
-            }
-            match fs::read(&local_file) {
-                Ok(bytes) => return Ok(bytes),
-                Err(e) => {
-                    last_error = Some(format!(
-                        "读取本地模块压缩包失败: {} ({})",
-                        e,
-                        local_file.display()
-                    ));
-                    continue;
-                }
-            }
-        }
-
-        let response = match client.get(&package_url).send().await {
-            Ok(response) => response,
-            Err(e) => {
-                last_error = Some(format!("下载模块压缩包失败: {}", e.without_url()));
-                continue;
-            }
-        };
-        let status = response.status();
-        if !status.is_success() {
-            last_error = Some(format!("下载模块压缩包失败 HTTP {}", status.as_u16()));
-            continue;
-        }
-        match read_download(response).await {
-            Ok(bytes) => return Ok(bytes),
-            Err(error) => last_error = Some(error),
-        }
-    }
-    Err(last_error.unwrap_or_else(|| "下载模块压缩包失败：没有可用下载地址".to_string()))
 }
 
 pub async fn prepare_module_bundle(
@@ -605,16 +549,9 @@ pub async fn prepare_module_bundle(
         return Err("模块 package_url 为空，无法准备本地包".to_string());
     }
 
-    let bundle_bytes = download_bundle_bytes(&package_urls).await?;
-    let actual_sha = sha256_hex(&bundle_bytes);
-    if !expected_sha.is_empty() {
-        if actual_sha != expected_sha {
-            return Err(format!(
-                "模块压缩包校验失败：期望 {}，实际 {}",
-                expected_sha, actual_sha
-            ));
-        }
-    }
+    let parent = cache_dir.parent().ok_or("模块缓存目录异常")?;
+    let size = manifest.as_ref().map_or(0, |item| item.package_size);
+    let (bundle, actual_sha) = download::fetch(parent, &package_urls, &expected_sha, size).await?;
 
     let write_dir = cache_dir.clone();
     let release_channel = channel.clone();
@@ -631,23 +568,17 @@ pub async fn prepare_module_bundle(
         release_seq: manifest.as_ref().map(|item| item.release_seq).unwrap_or(0),
     };
     let entry_path = tokio::task::spawn_blocking(move || {
-        archive::install(
-            &write_dir,
-            &bundle_bytes,
-            &requested_entry,
-            metadata,
-            || {
-                if let Some(item) = manifest.as_ref() {
-                    crate::modules::module_manifest::record_signed_release(
-                        &cache_root,
-                        &release_channel,
-                        item,
-                    )
-                    .map_err(|e| format!("保存模块发布序号失败: {e}"))?;
-                }
-                Ok(())
-            },
-        )
+        archive::install(&write_dir, bundle, &requested_entry, metadata, || {
+            if let Some(item) = manifest.as_ref() {
+                crate::modules::module_manifest::record_signed_release(
+                    &cache_root,
+                    &release_channel,
+                    item,
+                )
+                .map_err(|e| format!("保存模块发布序号失败: {e}"))?;
+            }
+            Ok(())
+        })
     })
     .await
     .map_err(|e| format!("写入模块缓存任务失败: {e}"))??;
@@ -1348,12 +1279,14 @@ mod t05_signature_and_unpack_tests {
             assert_eq!(fs::read(root.join("bundle.zip")).unwrap(), previous);
         }
         let next = zip_with_entries(&[("index.html", 12)]);
-        assert!(
-            archive::install(&root, &next, "index.html", Default::default(), || Err(
-                "stale".into()
-            ))
-            .is_err()
-        );
+        assert!(archive::install(
+            &root,
+            test_bundle_file(&root, &next),
+            "index.html",
+            Default::default(),
+            || Err("stale".into())
+        )
+        .is_err());
         assert_eq!(fs::read(root.join("bundle.zip")).unwrap(), previous);
         assert_eq!(fs::read(root.join("index.html")).unwrap(), [b'a'; 3]);
         assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 1);
