@@ -1,17 +1,13 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { fetchEventSource } from '@microsoft/fetch-event-source'
+import { createAiBridge, UnconfirmedAiDelivery } from '../features/ai/aiBridge'
 import { initMarkdownRuntime } from '../utils/markdown.js'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative } from '../platform/native'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { useI18n, tf } from '../utils/app_i18n'
 import {
   DEFAULT_WELCOME,
-  AI_BRIDGE_CANDIDATES,
   AI_BRIDGE_PATHS,
-  AI_POST_TIMEOUT_MS,
-  AI_PROBE_TIMEOUT_MS,
-  AI_RETRY_DELAYS_MS,
   AI_ALLOWED_FILE_EXTENSIONS,
   AI_UPLOAD_ACCEPT,
   AI_MAX_UPLOAD_BYTES,
@@ -49,7 +45,6 @@ import {
   isAiUnauthorizedText
 } from '../features/ai/chat-model.js'
 // #1163 T02：桥会话令牌统一注入（AI 走本地 bridge 时必须带凭据）
-import { bridgeFetch } from '../utils/bridge_auth'
 import { useAiSessions } from '../features/ai/useAiSessions'
 import { useAiStreaming } from '../features/ai/useAiStreaming'
 
@@ -127,9 +122,9 @@ const handleInputBlur = () => {
   }, 80)
 }
 
-/** 当前使用的 AI 桥候选（#1301：原本引用 chat-model 里未导出的模块级 let） */
-let activeBridgeIndex = 0
-let activeBridgeBase = AI_BRIDGE_CANDIDATES[0]
+let bridge = createAiBridge()
+const postJson = (path, body) => bridge.postJson(path, body)
+const requestStreamOnce = (payload, hooks) => bridge.requestStreamOnce(payload, hooks)
 
 const AI_DEBUG = (() => {
   try {
@@ -300,152 +295,21 @@ const unwrapApiData = (resp) => {
   return resp
 }
 
-const sleep = (ms = 0) =>
-  new Promise((resolve) => {
-    window.setTimeout(resolve, ms)
-  })
-
-const isNetworkFetchError = (error) => {
-  const text = String(error || '').toLowerCase()
-  return (
-    text.includes('failed to fetch') ||
-    text.includes('network') ||
-    text.includes('abort') ||
-    text.includes('timeout') ||
-    text.includes('load failed') ||
-    text.includes('connection')
-  )
-}
-
-const buildBridgeUrl = (path, base = activeBridgeBase) => {
-  const cleanPath = String(path || '').trim()
-  if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) return cleanPath
-  if (!cleanPath.startsWith('/')) return `${base}/${cleanPath}`
-  return `${base}${cleanPath}`
-}
-
-const rotateBridgeCandidate = () => {
-  activeBridgeIndex = (activeBridgeIndex + 1) % AI_BRIDGE_CANDIDATES.length
-  activeBridgeBase = AI_BRIDGE_CANDIDATES[activeBridgeIndex]
-  return activeBridgeBase
-}
-
-const probeBridge = async (base) => {
-  const controller = new AbortController()
-  const timeoutId = window.setTimeout(() => controller.abort(), AI_PROBE_TIMEOUT_MS)
-  try {
-    const res = await bridgeFetch(buildBridgeUrl(AI_BRIDGE_PATHS.health, base), {
-      method: 'GET',
-      signal: controller.signal
-    })
-    if (!res.ok) {
-      throw new Error(`health ${res.status}`)
-    }
-    return true
-  } finally {
-    window.clearTimeout(timeoutId)
-  }
-}
-
-const ensureBridgeAvailable = async (forceProbe = false) => {
-  const candidateOrder = []
-  for (let i = 0; i < AI_BRIDGE_CANDIDATES.length; i += 1) {
-    const idx = (activeBridgeIndex + i) % AI_BRIDGE_CANDIDATES.length
-    candidateOrder.push({ idx, base: AI_BRIDGE_CANDIDATES[idx] })
-  }
-  if (!forceProbe && candidateOrder.length) {
-    return candidateOrder[0].base
-  }
-  let lastError = null
-  for (const item of candidateOrder) {
-    try {
-      await probeBridge(item.base)
-      activeBridgeIndex = item.idx
-      activeBridgeBase = item.base
-      return item.base
-    } catch (error) {
-      lastError = error
-    }
-  }
-  throw new Error(tf('ai.error.serviceUnavailable', { msg: String(lastError || 'bridge unavailable') }))
-}
-
-const parsePostResponse = async (res) => {
-  const text = await res.text()
-  let json = null
-  try {
-    json = JSON.parse(text)
-  } catch {
-    throw new Error(text || tf('ai.error.requestFailed', { status: res.status }))
-  }
-  const extractErrorMessage = (payload) => {
-    if (!payload || typeof payload !== 'object') return ''
-    return String(
-      payload?.error?.message ||
-        payload?.error_description ||
-        payload?.message ||
-        payload?.msg ||
-        ''
-    ).trim()
-  }
-  const errorMessage = extractErrorMessage(json)
-  if (!res.ok) {
-    throw new Error(errorMessage || tf('ai.error.requestFailed', { status: res.status }))
-  }
-  if (json?.success === false) {
-    throw new Error(errorMessage || t('ai.error.requestFailedGeneric'))
-  }
-  return json
-}
-
-const postJson = async (path, body, options = {}) => {
-  if (isTestAccountSession()) {
-    return {
-      success: false,
-      demo_disabled: true,
-      error: t('ai.error.demoDisabled')
-    }
-  }
-  const retries = Number.isFinite(options?.retries) ? Math.max(0, Number(options.retries)) : 2
-  const skipProbe = options?.skipProbe === true
-  let lastError = null
-  for (let attempt = 0; attempt <= retries; attempt += 1) {
-    const delay = AI_RETRY_DELAYS_MS[Math.min(attempt, AI_RETRY_DELAYS_MS.length - 1)] || 0
-    if (delay > 0) {
-      await sleep(delay)
-    }
-    try {
-      await ensureBridgeAvailable(!skipProbe || attempt > 0)
-      const controller = new AbortController()
-      const timeoutId = window.setTimeout(() => controller.abort(), AI_POST_TIMEOUT_MS)
-      const res = await bridgeFetch(buildBridgeUrl(path), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal
-      }).finally(() => {
-        window.clearTimeout(timeoutId)
-      })
-      return await parsePostResponse(res)
-    } catch (error) {
-      lastError = error
-      if (!isNetworkFetchError(error) || attempt >= retries) {
-        throw error
-      }
-      rotateBridgeCandidate()
-    }
-  }
-  throw lastError || new Error(t('ai.error.requestFailedGeneric'))
-}
-
 const invokeAiCommand = async (command, camelArgs = undefined, snakeArgs = undefined) => {
+  const owner = bridge
+  owner.assertActive()
   try {
-    return await invokeNative(command, camelArgs)
+    const result = await invokeNative(command, camelArgs)
+    owner.assertActive()
+    return result
   } catch (firstError) {
     if (!snakeArgs || String(firstError || '').toLowerCase().includes('unknown field') === false) {
       throw firstError
     }
-    return invokeNative(command, snakeArgs)
+    owner.assertActive()
+    const result = await invokeNative(command, snakeArgs)
+    owner.assertActive()
+    return result
   }
 }
 
@@ -509,17 +373,6 @@ const applyInitPayload = (payload) => {
     dynamicModelOptions.value = data.models
   }
   ensureModelSelection()
-}
-
-const requestStreamOnce = async (payload, hooks) => {
-  await ensureBridgeAvailable(true)
-  const streamUrl = buildBridgeUrl(AI_BRIDGE_PATHS.stream)
-  return fetchEventSource(streamUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-    ...hooks
-  })
 }
 
 const handleChatScroll = () => {
@@ -626,7 +479,18 @@ const disposeViewportHooks = () => {
   windowResizeHandler = null
 }
 
-const initAiSession = async () => {
+let pendingInit = null
+const initAiSession = () => {
+  if (bridge.disposed) return Promise.resolve()
+  if (pendingInit) return pendingInit
+  const owner = bridge
+  pendingInit = initialize(owner).finally(() => {
+    if (bridge === owner) pendingInit = null
+  })
+  return pendingInit
+}
+
+const initialize = async (owner) => {
   initStatus.value = 'loading'
   initError.value = ''
   if (isTestAccountSession()) {
@@ -638,15 +502,18 @@ const initAiSession = async () => {
     return
   }
   try {
-    const resp = await postJson(AI_BRIDGE_PATHS.init, {})
+    const resp = await owner.postJson(AI_BRIDGE_PATHS.init, {})
+    if (owner.disposed) return
     applyInitPayload(resp)
     initStatus.value = 'success'
   } catch (error) {
+    if (owner.disposed) return
     if (AI_DEBUG) {
-      console.debug('[AI] bridge init failed, fallback to invoke:', error)
+      console.debug('[AI] bridge initialization failed, using native command')
     }
     try {
       const payload = await tryInvokeAiInit()
+      if (owner.disposed) return
       if (!payload) {
         throw error
       }
@@ -655,6 +522,7 @@ const initAiSession = async () => {
       initError.value = ''
       return
     } catch (invokeError) {
+      if (owner.disposed) return
       initStatus.value = 'error'
       initError.value = String(invokeError || error)
     }
@@ -662,8 +530,11 @@ const initAiSession = async () => {
 }
 
 const ensureInitReady = async () => {
+  const owner = bridge
+  owner.assertActive()
   if (initStatus.value === 'success' && token.value && bladeAuth.value) return
   await initAiSession()
+  owner.assertActive()
   if (initStatus.value !== 'success' || !token.value || !bladeAuth.value) {
     throw new Error(initError.value || t('ai.error.initFailed'))
   }
@@ -718,17 +589,16 @@ const {
   postJson,
   tryInvokeAiChat,
   unwrapApiData,
-  isNetworkFetchError,
   isIllegalModelError,
-  rotateBridgeCandidate,
   queueAutoScroll,
-  sleep,
   isDebug: AI_DEBUG
 })
 
 const sendMessage = async () => {
   if ((!input.value.trim() && !attachment.value) || isLoading.value) return
+  const owner = bridge
   resetStreamStats()
+  let fallbackStarted = false
   const userText = input.value.trim()
   const userAttachment = attachment.value
   let active = findSession(activeSessionId.value)
@@ -763,6 +633,7 @@ const sendMessage = async () => {
     await ensureInitReady()
     ensureModelSelection()
     active = await ensureActiveSession(active)
+    owner.assertActive()
     let effectiveModel = selectedModel.value
     const payload = {
       token: token.value,
@@ -772,13 +643,11 @@ const sendMessage = async () => {
       session_id: active.remoteSessionId || '',
       user_attachment: userAttachment?.url || ''
     }
-    if (AI_DEBUG) {
-      console.debug('[AI] send payload:', payload)
-    }
     const modelCandidates = buildModelCandidates(selectedModel.value)
     let streamOk = false
     let streamError = null
     for (const modelCandidate of modelCandidates) {
+      owner.assertActive()
       payload.model = modelCandidate
       effectiveModel = modelCandidate
       try {
@@ -787,6 +656,7 @@ const sendMessage = async () => {
             active.remoteSessionId = sid
           }
         })
+        if (owner.disposed) return
         streamOk = true
         break
       } catch (error) {
@@ -809,6 +679,7 @@ const sendMessage = async () => {
     assistantMsg.modelUsed = effectiveModel
     if (isAiUnauthorizedText(assistantMsg.content) || isAiUnauthorizedText(assistantMsg.progress)) {
       await initAiSession()
+      owner.assertActive()
       payload.token = token.value
       payload.blade_auth = bladeAuth.value
       assistantMsg.content = ''
@@ -825,7 +696,9 @@ const sendMessage = async () => {
         throw new Error(t('ai.error.authFailed'))
       }
     }
+    owner.assertActive()
     if (!assistantMsg.content.trim()) {
+      fallbackStarted = true
       const fallback = await fallbackChatRequest({
         token: token.value,
         bladeAuth: bladeAuth.value,
@@ -834,6 +707,7 @@ const sendMessage = async () => {
         session_id: payload.session_id,
         user_attachment: payload.user_attachment
       })
+      if (owner.disposed) return
       streamStats.value.fallback = true
       streamStats.value.lastEvent = 'fallback'
       if (fallback) {
@@ -843,7 +717,9 @@ const sendMessage = async () => {
       }
     }
   } catch (error) {
-    if (!active) {
+    if (owner.disposed) return
+    if (assistantMsg.content.trim()) return
+    if (!active || fallbackStarted || error instanceof UnconfirmedAiDelivery) {
       assistantMsg.content = tf('ai.error.sendFailed', { msg: String(error) })
       return
     }
@@ -863,6 +739,7 @@ const sendMessage = async () => {
         session_id: active?.remoteSessionId || '',
         user_attachment: userAttachment?.url || ''
       })
+      if (owner.disposed) return
       streamStats.value.fallback = true
       streamStats.value.lastEvent = 'fallback-error'
       if (fallback) {
@@ -874,20 +751,24 @@ const sendMessage = async () => {
       assistantMsg.content = tf('ai.error.sendFailed', { msg: String(fallbackError) })
     }
   } finally {
-    streamStats.value.active = false
-    assistantMsg.runtimeStreaming = false
-    assistantMsg.content = compactDisplayText(assistantMsg.content)
-    assistantMsg.thinking = compactDisplayText(assistantMsg.thinking)
-    assistantMsg.streamCarry = ''
-    assistantMsg.thinkStreamMode = false
-    assistantMsg.renderMode = detectRenderMode(assistantMsg.role, assistantMsg.content)
-    assistantMsg.isStreaming = false
-    assistantMsg.progress = ''
-    isLoading.value = false
-    if (active?.id === activeSessionId.value) syncMessagesToActiveSession()
-    else if (active) active.updatedAt = Date.now()
-    saveLocalHistory()
+    if (!owner.disposed) finalizeMessage(active, assistantMsg)
   }
+}
+
+const finalizeMessage = (active, assistantMsg) => {
+  streamStats.value.active = false
+  assistantMsg.runtimeStreaming = false
+  assistantMsg.content = compactDisplayText(assistantMsg.content)
+  assistantMsg.thinking = compactDisplayText(assistantMsg.thinking)
+  assistantMsg.streamCarry = ''
+  assistantMsg.thinkStreamMode = false
+  assistantMsg.renderMode = detectRenderMode(assistantMsg.role, assistantMsg.content)
+  assistantMsg.isStreaming = false
+  assistantMsg.progress = ''
+  isLoading.value = false
+  if (active?.id === activeSessionId.value) syncMessagesToActiveSession()
+  else if (active) active.updatedAt = Date.now()
+  saveLocalHistory()
 }
 
 const triggerUpload = () => fileInput.value?.click()
@@ -900,10 +781,9 @@ const handleFileChange = async (event) => {
     event.target.value = ''
     return
   }
-  if (initStatus.value !== 'success') {
-    await initAiSession()
-  }
+  const owner = bridge
   try {
+    await ensureInitReady()
     const ext = extractFileExtension(file.name)
     if (!AI_ALLOWED_FILE_EXTENSIONS.includes(ext)) {
       throw new Error(tf('ai.error.uploadAccept', { accept: AI_UPLOAD_ACCEPT }))
@@ -912,6 +792,7 @@ const handleFileChange = async (event) => {
       throw new Error(t('ai.error.fileTooLarge'))
     }
     const fileBase64 = await readFileAsBase64(file)
+    owner.assertActive()
     if (!fileBase64) {
       throw new Error(t('ai.error.fileEmpty'))
     }
@@ -929,8 +810,9 @@ const handleFileChange = async (event) => {
       const data = unwrapApiData(res)
       link = data?.link || data?.data?.link || ''
     } catch (error) {
+      if (owner.disposed || error instanceof UnconfirmedAiDelivery) throw error
       if (AI_DEBUG) {
-        console.debug('[AI] bridge upload failed, fallback to invoke:', error)
+        console.debug('[AI] bridge upload unavailable, using native command')
       }
       const invokeRes = await tryInvokeAiUpload({
         token: token.value,
@@ -945,9 +827,9 @@ const handleFileChange = async (event) => {
     if (!link) {
       throw new Error(t('ai.error.uploadFailed'))
     }
-    attachment.value = { name: file.name, url: link }
+    if (!owner.disposed) attachment.value = { name: file.name, url: link }
   } catch (error) {
-    window.alert(tf('ai.error.fileUploadFailed', { msg: String(error) }))
+    if (!owner.disposed) window.alert(tf('ai.error.fileUploadFailed', { msg: String(error) }))
   } finally {
     event.target.value = ''
   }
@@ -967,32 +849,44 @@ watch(() => !!attachment.value, () => {
   })
 })
 
-watch(historyKey, () => {
-  abortActiveStream()
-  loadLocalHistory()
-  initAiSession().then(() => syncRemoteHistory()).catch(() => {})
-})
-
-onMounted(async () => {
-  await initMarkdownRuntime(6000).catch(() => {})
+const restoreSessions = async () => {
+  const owner = bridge
   loadLocalHistory()
   await initAiSession()
-  if (initStatus.value === 'success') {
-    try {
-      await syncRemoteHistory()
-    } catch (error) {
-      if (AI_DEBUG) {
-        console.debug('[AI] remote history sync failed, fell back to local cache:', error)
-      }
-    }
+  if (owner.disposed || initStatus.value !== 'success') return
+  try {
+    await syncRemoteHistory()
+  } catch {
+    if (!owner.disposed && AI_DEBUG) console.debug('[AI] using local history')
   }
+}
+
+watch(historyKey, () => {
+  bridge.dispose()
+  abortActiveStream()
+  bridge = createAiBridge()
+  pendingInit = null
+  token.value = ''
+  bladeAuth.value = ''
+  input.value = ''
+  attachment.value = null
+  isLoading.value = false
+  resetStreamStats()
+  void restoreSessions()
+}, { flush: 'sync' })
+
+onMounted(() => {
+  void initMarkdownRuntime().catch(() => {})
+  void restoreSessions()
   nextTick(() => {
+    if (bridge.disposed) return
     initViewportHooks()
     snapToLatest()
   })
 })
 
 onBeforeUnmount(() => {
+  bridge.dispose()
   abortActiveStream()
   disposeViewportHooks()
 })

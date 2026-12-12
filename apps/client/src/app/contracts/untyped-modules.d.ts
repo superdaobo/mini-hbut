@@ -171,6 +171,8 @@ declare module '*/useSessionCredentials.js' {
 declare module '*/chat-model.js' {
   export const AI_BRIDGE_CANDIDATES: string[]
   export const AI_BRIDGE_PATHS: Record<string, string>
+  export const AI_POST_TIMEOUT_MS: number
+  export const AI_PROBE_TIMEOUT_MS: number
   export const AI_RETRY_DELAYS_MS: number[]
   export const DEFAULT_WELCOME: string
   export const hasTauriRuntime: boolean

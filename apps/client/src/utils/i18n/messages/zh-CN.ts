@@ -3624,6 +3624,7 @@ export const messages: Record<string, string> = {
   'ai.error.serviceUnavailable': '本地 AI 服务不可用：{msg}',
   'ai.error.requestFailed': '请求失败({status})',
   'ai.error.requestFailedGeneric': '请求失败',
+  'ai.error.unconfirmed': '未能确认请求结果，请查看会话后再决定是否重试。',
   'ai.error.demoDisabled': '演示账号不会调用外部 AI 服务',
   'ai.error.credentialMissing': 'AI 凭证缺失',
   'ai.error.noSessionId': '远端未返回 session_id',

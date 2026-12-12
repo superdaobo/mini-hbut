@@ -57,6 +57,7 @@ describe('TestFlight 演示账号接入契约', () => {
     const resourceShareSource = readVueContractSource('src/components/ResourceShareView.vue')
     const aiChatSource = [
       readVueContractSource('src/components/AiChatView.vue'),
+      readSource('src/features/ai/aiBridge.ts'),
       readSource('src/features/ai/useAiSessions.ts'),
       readSource('src/features/ai/useAiStreaming.ts')
     ].join('\n')
@@ -77,7 +78,9 @@ describe('TestFlight 演示账号接入契约', () => {
     expect(aiChatSource).toContain('buildTestAccountAiReply')
     expect(aiChatSource).toContain('if (isTestAccountSession())')
     expect(aiChatSource).toContain('token.value = \'test-account-token\'')
-    expect(aiChatSource).toMatch(/const postJson = async[\s\S]*if \(isTestAccountSession\(\)\)/)
+    expect(aiChatSource).toMatch(/const assertActive = \(\) => \{[^}]*if \(isTestAccountSession\(\)\)/)
+    expect(aiChatSource).toMatch(/const ensureBase = async \(\) => \{\s+assertActive\(\)/)
+    expect(aiChatSource).toMatch(/const postJson = async[^]*?const base = await ensureBase\(\)/)
     expect(aiChatSource).toContain('const syncRemoteHistory = async () => {')
     // #794 文案 t() 化后锚点同步更新为 i18n key
     expect(aiChatSource).toContain("t('ai.error.demoDisabled')")

@@ -29,6 +29,7 @@ describe('AI 模型不可用软错误契约（#1369）', () => {
   it('AiChatView 及拆分模块引用的 t()/tf() key 全部存在于 zh-CN 字典', () => {
     const view = [
       readSource('src/components/AiChatView.vue'),
+      readSource('src/features/ai/aiBridge.ts'),
       readSource('src/features/ai/useAiSessions.ts'),
       readSource('src/features/ai/useAiStreaming.ts')
     ].join('\n')

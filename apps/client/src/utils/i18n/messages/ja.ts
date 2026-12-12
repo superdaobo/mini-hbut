@@ -3622,6 +3622,7 @@ export const messages: Record<string, string> = {
   'ai.error.serviceUnavailable': 'ローカル AI サービスが利用できません: {msg}',
   'ai.error.requestFailed': 'リクエストが失敗しました ({status})',
   'ai.error.requestFailedGeneric': 'リクエストが失敗しました',
+  'ai.error.unconfirmed': '送信結果を確認できません。会話を確認してから再試行してください。',
   'ai.error.demoDisabled': 'デモ アカウントは外部 AI サービスを呼び出しません。',
   'ai.error.credentialMissing': 'AI 証明書がありません',
   'ai.error.noSessionId': 'リモートエンドが session_id を返しませんでした',

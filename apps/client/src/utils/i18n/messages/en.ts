@@ -3624,6 +3624,7 @@ export const messages: Record<string, string> = {
   'ai.error.serviceUnavailable': 'Local AI service unavailable: {msg}',
   'ai.error.requestFailed': 'Request failed ({status})',
   'ai.error.requestFailedGeneric': 'Request failed',
+  'ai.error.unconfirmed': 'Delivery could not be confirmed. Check the conversation before retrying.',
   'ai.error.demoDisabled': 'Demo accounts do not call external AI services',
   'ai.error.credentialMissing': 'AI credentials missing',
   'ai.error.noSessionId': 'Remote did not return session_id',
