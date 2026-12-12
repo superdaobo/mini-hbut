@@ -175,6 +175,33 @@ describe('fetchWithTimeout', () => {
 // —— fetchWithCache 维护模式分类 ——
 
 describe('fetchWithCache 维护模式分类', () => {
+  it('does not reuse a single semester as the authoritative grade list', async () => {
+    const { storage } = installStorage()
+    installWindow()
+    const api = await importApi()
+    seedStale(storage, 'grades:12:2026')
+    seedStale(storage, 'grades:123')
+    expect(api.getStaleCachedData('grades:12')).toBeNull()
+    api.clearCacheByPrefix('grades:12:')
+    expect(storage.has('cache:grades:12:2026')).toBe(false)
+    expect(storage.has('cache:grades:123')).toBe(true)
+  })
+
+  it.each(['success', 'failure'])('ignores a cancelled native %s even when transport cannot abort', async (outcome) => {
+    const { storage } = installStorage()
+    installWindow()
+    const api = await importApi()
+    const controller = new AbortController()
+    const response = api.fetchWithCache('grades:12', async () => {
+      controller.abort()
+      if (outcome === 'failure') throw new Error('Failed to fetch')
+      return { success: true, data: [] }
+    }, { forceRemote: true, signal: controller.signal })
+    await expect(response).rejects.toMatchObject({ name: 'AbortError' })
+    expect(storage.has('cache:grades:12')).toBe(false)
+    expect(storage.has(MAINTENANCE_FAIL_COUNT_KEY)).toBe(false)
+  })
+
   it('断网（TypeError: Failed to fetch）回退 stale 缓存；网络错误不置位教务维护（#587）', async () => {
     const { storage, api: storageApi } = installStorage()
     installWindow()

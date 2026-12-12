@@ -36,7 +36,7 @@ describe('cloud sync grades authority contract', () => {
         /const replaceAuthoritativeGradeCaches = \([\s\S]*?^const normalizePersonalInfoPayload/m
       )?.[0] || ''
 
-    expect(replaceBlock).toContain('clearCacheByPrefix(`grades:${sid}`)')
+    expect(replaceBlock).toContain('clearCacheByPrefix(`grades:${sid}:`)')
     expect(replaceBlock).toContain('accumulateGradeSnapshot([{ semester: \'\', list }])')
     expect(replaceBlock).toContain('setCachedData(`grades:${sid}`, { success: true, data: gradesSnapshot.all })')
     expect(replaceBlock).toContain('setCachedData(`grades:${sid}:${sem}`, { success: true, data: gradeList })')

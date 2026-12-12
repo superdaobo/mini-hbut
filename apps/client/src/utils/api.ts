@@ -26,6 +26,8 @@ export interface FetchWithCacheOptions {
   forceRemote?: boolean
   timeoutMs?: number
   cacheOfflinePayload?: boolean
+  /** Invalidate late responses even if a native fetcher cannot cancel its I/O. */
+  signal?: AbortSignal
 }
 
 export interface ApiPayload extends Record<string, unknown> {
@@ -434,7 +436,7 @@ const getBestCachedEntry = <T = unknown>(key: string): CacheEnvelope<T> | null =
   const exact = getAnyCachedEntry<T>(key)
   if (exact) return exact
   // 不可跨账号、角色、时段、宿舍或学期回退。这些缓存的键只允许精确匹配。
-  if (/^(?:classroom|electricity|ranking|exams):/.test(key)) return null
+  if (/^(?:classroom|electricity|ranking|exams|grades):/.test(key)) return null
 
   const prefixes = deriveFallbackPrefixes(key)
   for (const prefix of prefixes) {
@@ -655,7 +657,13 @@ const recordRequestMetric = (key: string, { source = 'unknown', start = Date.now
   }
 }
 
-const refreshCacheInBackground = async <T extends ApiPayload>(key: string, fetcher: () => Promise<T>, priority: string): Promise<void> => {
+function checkRequestActive(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException('Request cancelled', 'AbortError')
+}
+
+const refreshCacheInBackground = async <T extends ApiPayload>(
+  key: string, fetcher: () => Promise<T>, priority: string, signal?: AbortSignal
+): Promise<void> => {
   if (backgroundRefreshInflight.has(key)) {
     return backgroundRefreshInflight.get(key)
   }
@@ -663,6 +671,7 @@ const refreshCacheInBackground = async <T extends ApiPayload>(key: string, fetch
     const start = Date.now()
     try {
       const data = await fetcher()
+      if (signal?.aborted) return
       if (data && data.success && !data.offline) {
         setCachedData(key, data)
         if (isJwxtCacheKey(key)) {
@@ -678,6 +687,7 @@ const refreshCacheInBackground = async <T extends ApiPayload>(key: string, fetch
         })
       }
     } catch (error) {
+      if (signal?.aborted) return
       recordRequestMetric(key, {
         source: 'remote',
         start,
@@ -710,6 +720,8 @@ export async function fetchWithCache<T extends ApiPayload>(
     ttl = DEFAULT_TTL
   }
   const requestOptions: FetchWithCacheOptions = options || {}
+  const { signal } = requestOptions
+  checkRequestActive(signal)
   const priority = requestOptions.priority || 'foreground'
   const staleWhileRevalidate = !!requestOptions.staleWhileRevalidate
   const forceRemote = !!requestOptions.forceRemote
@@ -767,6 +779,7 @@ export async function fetchWithCache<T extends ApiPayload>(
     const offlineFetcher = withTimeout(fetcher, effectiveTimeout, `fetchWithCache:offline:${key}`)
     try {
       const data = await offlineFetcher()
+      checkRequestActive(signal)
       // 成功且非离线：与在线成功分支一致，写缓存后返回。
       if (data && data.success && !data.offline) {
         setCachedData(key, data)
@@ -797,6 +810,7 @@ export async function fetchWithCache<T extends ApiPayload>(
       })
       return { data, fromCache: false, timestamp: Date.now() }
     } catch (error) {
+      checkRequestActive(signal)
       // 401/403/会话失效不吞：与在线行为一致地抛出，交由上层处理登录态。
       if (isSessionInvalidError(error)) {
         recordRequestMetric(key, { source: 'remote', start: offlineStart, priority, error: errorMessage(error) })
@@ -826,7 +840,7 @@ export async function fetchWithCache<T extends ApiPayload>(
     // 成功则 refreshCacheInBackground 内部会清除 maintenanceFlag 并更新缓存，
     // 避免标志永久粘滞导致每次都显示离线；退避窗口内跳过，防止持续打后端。
     if (maintenanceMode && !forceRemote && isJwxtCacheKey(key) && !isMaintenanceBackoffActive()) {
-      refreshCacheInBackground(key, remoteFetcher, 'background').catch(() => {})
+      refreshCacheInBackground(key, remoteFetcher, 'background', signal).catch(() => {})
     }
     return { ...cached, data, fromCache: true }
   }
@@ -852,7 +866,7 @@ export async function fetchWithCache<T extends ApiPayload>(
       recordRequestMetric(key, { source: 'stale-cache', start: Date.now(), stale: true, priority })
       // 维护退避窗口内跳过后台刷新，避免弱网/故障期持续打后端；窗口外允许重试一次。
       if (!isJwxtCacheKey(key) || !isMaintenanceBackoffActive()) {
-        refreshCacheInBackground(key, remoteFetcher, 'background').catch(() => {})
+        refreshCacheInBackground(key, remoteFetcher, 'background', signal).catch(() => {})
       }
       return stale
     }
@@ -862,6 +876,7 @@ export async function fetchWithCache<T extends ApiPayload>(
   const remoteStart = Date.now()
   try {
     const data = await remoteFetcher()
+    checkRequestActive(signal)
     cacheDebug('[Cache] Fetched data for key:', `${key} success=${data?.success}`)
 
     if (data && data.success && !data.offline) {
@@ -926,6 +941,7 @@ export async function fetchWithCache<T extends ApiPayload>(
     recordRequestMetric(key, { source: 'remote', start: remoteStart, priority, error: message })
     return { data, fromCache: false, timestamp: Date.now() }
   } catch (error) {
+    checkRequestActive(signal)
     const stale = getBestCachedEntry<T>(key)
     // 401/403/会话失效不判维护、不回退缓存，交由上层处理登录态。
     const sessionInvalid = isSessionInvalidError(error)
