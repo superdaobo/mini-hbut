@@ -26,7 +26,7 @@ const rubberBand = (raw: number, min: number, max: number, range = 0.32): number
 }
 
 /**
- * Apple iOS 26 Liquid Glass Tab Bar 真实阻尼弹簧物理引擎：
+ * 底栏阻尼弹簧与拖动反馈。
  * - 按下即刻抬起水滴透镜并让外层玻璃 Dock 轻柔鼓起；
  * - 拖动期间根据真实水平速度 vx 驱动水滴「拉长/压扁 + 微倾」以及外层 Dock 的弹性跟随/边缘橡皮筋拉扯；
  * - 滑过不同 Tab 时，实时暴露 `hoveredTabIndex` 让下方图标随透镜轻柔放大；
@@ -77,6 +77,15 @@ export const useLiquidDockPhysics = (options: {
 
   let rafId = 0
   let lastTick = 0
+  let bounds: { left: number; width: number; viewport: number } | null = null
+  let styledElement: HTMLElement | null = null
+  const previous = new Map<string, string>()
+
+  const write = (el: HTMLElement, name: string, value: string) => {
+    if (previous.get(name) === value) return
+    el.style.setProperty(name, value)
+    previous.set(name, value)
+  }
 
   const isLiquidEnabled = () =>
     typeof document !== 'undefined' && document.documentElement.getAttribute('data-ui-liquid') === 'on'
@@ -84,26 +93,36 @@ export const useLiquidDockPhysics = (options: {
   const applyVarsToDom = () => {
     const el = tabBarRef.value
     if (!el) return
-    el.style.setProperty('--lg-pill-x', pos.toFixed(4))
-    el.style.setProperty('--lg-pill-sx', scaleX.toFixed(4))
-    el.style.setProperty('--lg-pill-sy', scaleY.toFixed(4))
-    el.style.setProperty('--lg-pill-lift', pressLift.toFixed(4))
-    el.style.setProperty('--lg-dock-tx', `${dockShiftX.toFixed(2)}px`)
-    el.style.setProperty('--lg-dock-sx', dockScaleX.toFixed(4))
-    el.style.setProperty('--lg-dock-sy', dockScaleY.toFixed(4))
-    el.style.setProperty('--lg-glint-x', `${glintX.toFixed(1)}%`)
+    if (el !== styledElement) {
+      previous.clear()
+      styledElement = el
+    }
+    write(el, '--lg-pill-x', pos.toFixed(4))
+    write(el, '--lg-pill-sx', scaleX.toFixed(4))
+    write(el, '--lg-pill-sy', scaleY.toFixed(4))
+    write(el, '--lg-pill-lift', pressLift.toFixed(4))
+    write(el, '--lg-dock-tx', `${dockShiftX.toFixed(2)}px`)
+    write(el, '--lg-dock-sx', dockScaleX.toFixed(4))
+    write(el, '--lg-dock-sy', dockScaleY.toFixed(4))
+    write(el, '--lg-glint-x', `${glintX.toFixed(1)}%`)
   }
 
-  const resolveRawTabFloat = (clientX: number): { raw: number; clamped: number; ratio: number } => {
-    const el = tabBarRef.value
-    if (!el) return { raw: pos, clamped: pos, ratio: 0.5 }
+  // 测量手势开始时的槽位。形变后的包围框不应成为下一帧的输入。
+  const measure = (el: HTMLElement) => {
     const rect = el.getBoundingClientRect()
+    bounds = { left: rect.left, width: rect.width, viewport: window.innerWidth }
+    return bounds
+  }
+
+  const resolveRawTabFloat = (clientX: number) => {
+    const el = tabBarRef.value
+    if (!el) return { raw: pos, clamped: pos, ratio: 0.5, tabWidth: 84 }
+    const rect = bounds?.viewport === window.innerWidth ? bounds : measure(el)
     const pad = 6
     const usable = Math.max(1, rect.width - pad * 2)
     const ratio = (clientX - rect.left - pad) / usable
-    const raw = ratio * 4 - 0.5
-    // 内部水滴位置严格锁在 [0, 3] 玻璃槽内，永不捅出外框！越界橡皮筋统一交给外层整个玻璃 Dock
-    return { raw, clamped: clamp(raw, 0, 3), ratio: clamp(ratio, 0, 1) }
+    const raw = ratio * LIQUID_TAB_KEYS.length - 0.5
+    return { raw, clamped: clamp(raw, 0, 3), ratio: clamp(ratio, 0, 1), tabWidth: Math.max(40, usable / LIQUID_TAB_KEYS.length) }
   }
 
   const stepSpring = (
@@ -145,9 +164,8 @@ export const useLiquidDockPhysics = (options: {
       ;[pressLift, velLift] = stepSpring(pressLift, velLift, 1, 360, 22, dt)
 
       // 越界拖曳时的橡皮筋拉扯统一由整个外层玻璃 Dock 承载，且按真实屏幕剩余边距硬限幅，绝不碰边/出屏
-      const el = tabBarRef.value
-      const dockW = el ? Math.max(200, el.offsetWidth) : 340
-      const sideMargin = typeof window !== 'undefined' ? Math.max(0, (window.innerWidth - dockW) / 2) : 16
+      const dockW = Math.max(200, bounds?.width || 340)
+      const sideMargin = bounds ? Math.max(0, (bounds.viewport - dockW) / 2) : 16
       const safeGutter = 4
       const maxScaleDelta = Math.min(0.026, Math.max(0, ((sideMargin - safeGutter) * 0.45 * 2) / dockW))
       const dockOver = rubberBand(rawOverEdge, 0, 0, 0.75)
@@ -162,6 +180,19 @@ export const useLiquidDockPhysics = (options: {
 
       pointerVel *= Math.exp(-14 * dt)
       applyVarsToDom()
+      if (
+        Math.abs(targetPos - pos) < 0.0015 && Math.abs(vel) < 0.004 && Math.abs(pointerVel) < 0.01 &&
+        Math.abs(scaleX - targetSX) < 0.001 && Math.abs(scaleY - targetSY) < 0.001 &&
+        Math.abs(pressLift - 1) < 0.002 && Math.abs(dockShiftX - dockPull) < 0.04 &&
+        Math.abs(dockScaleX - targetDockSX) < 0.001 && Math.abs(dockScaleY - targetDockSY) < 0.001 &&
+        Math.abs(velSX) + Math.abs(velSY) + Math.abs(velLift) < 0.015 &&
+        Math.abs(velDockX) < 0.15 && Math.abs(velDockSX) + Math.abs(velDockSY) < 0.01
+      ) {
+        // 长按稳定后保持当前外观；下次位移、松手和取消都会重新唤醒弹簧。
+        pointerVel = 0
+        rafId = lastTick = 0
+        return
+      }
       rafId = window.requestAnimationFrame(tick)
       return
     }
@@ -246,7 +277,8 @@ export const useLiquidDockPhysics = (options: {
     pointerVel = 0
     rawOverEdge = 0
 
-    const { raw, clamped, ratio } = resolveRawTabFloat(event.clientX)
+    measure(el)
+    const { raw, ratio } = resolveRawTabFloat(event.clientX)
     glintX = 20 + ratio * 60
     // 手指按在当前 Tab 或任意 Tab 上立刻抬起水滴透镜并聚焦到手指落点
     targetPos = clamp(Math.round(raw), 0, 3)
@@ -262,7 +294,6 @@ export const useLiquidDockPhysics = (options: {
     velSX += 1.4
     velSY += 1.0
     ensureLoop()
-    void clamped
   }
 
   const onPointerMove = (event: PointerEvent) => {
@@ -278,21 +309,20 @@ export const useLiquidDockPhysics = (options: {
       isDragging.value = true
     }
 
-    const { raw, clamped, ratio } = resolveRawTabFloat(event.clientX)
+    const { raw, clamped, ratio, tabWidth } = resolveRawTabFloat(event.clientX)
     glintX = 15 + ratio * 70
     if (dragMoved) {
-      const el = tabBarRef.value
-      const tabWidth = el ? Math.max(40, (el.getBoundingClientRect().width - 12) / 4) : 84
       pointerVel = (dx / tabWidth) / (dtMs / 1000)
       rawOverEdge = raw < 0 ? raw : raw > 3 ? raw - 3 : 0
       targetPos = clamped
       hoveredTabIndex.value = clamp(Math.round(raw), 0, 3)
-      ensureLoop()
     }
+    ensureLoop()
   }
 
   const finishDrag = (event: PointerEvent, commit: boolean) => {
     if (!pointerActive || pointerId !== event.pointerId) return
+    pointerActive = false
     const el = tabBarRef.value
     if (el) {
       try {
@@ -310,7 +340,7 @@ export const useLiquidDockPhysics = (options: {
     const projected = wasDrag ? raw + clamp(pointerVel * 0.045, -0.42, 0.42) : raw
     const snapped = clamp(Math.round(projected), 0, 3)
 
-    pointerActive = false
+    bounds = null
     pointerId = null
     dragMoved = false
     isDragging.value = false
@@ -362,6 +392,10 @@ export const useLiquidDockPhysics = (options: {
       rafId = 0
     }
     pointerActive = dragMoved = false
+    bounds = null
+    styledElement = null
+    previous.clear()
+    lastTick = 0
     pointerId = null
     hoveredTabIndex.value = null
     isDragging.value = isLiquidEngaged.value = false
