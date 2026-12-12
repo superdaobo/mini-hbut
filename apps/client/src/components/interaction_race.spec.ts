@@ -1,7 +1,6 @@
-import { meterCacheKey, meterReading } from '../domain/electricity'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 
 const source = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8')
@@ -22,32 +21,6 @@ const execute = (script: string, result: string, context: object) =>
   runInNewContext(`${script}\n;(${result})`, context)
 
 describe('请求归属回归测试', () => {
-  it('旧宿舍余额不会覆盖新房间，也不会写小组件', async () => {
-    const first = deferred()
-    const second = deferred()
-    const selectedPath = ref(['area', 'building', 'floor', 'A'])
-    const balanceData = ref(null)
-    const writeElectricityToWidget = vi.fn().mockResolvedValue(undefined)
-    const fetchBalance = execute(section(source('ElectricityView.vue'), 'let balanceRequest =', 'const handleBack ='), 'fetchBalance', {
-      watch, onBeforeUnmount: () => {}, props: { studentId: 'fixture' }, selectedPath, balanceData,
-      acBalanceData: ref(null), isDualBilling: ref(false), offline: ref(false), syncTime: ref(''),
-      loading: ref(false), errorMsg: ref(''), currentArea: ref({ label: '校' }), currentBuilding: ref({ label: '楼' }),
-      currentLevel: ref({ label: '层', children: [{ value: 'A', label: '房A' }, { value: 'B', label: '房B' }] }),
-      parseLayerIds: () => ({}), meterCacheKey, meterReading, writeElectricityToWidget, t,
-      fetchWithCache: (key: string) => key.endsWith('-A') ? first.promise : second.promise
-    })
-    const a = fetchBalance()
-    selectedPath.value = ['area', 'building', 'floor', 'B']
-    const b = fetchBalance()
-    second.resolve({ data: { success: true, quantity: 77 } })
-    await b
-    first.resolve({ data: { success: true, quantity: 4 } })
-    await a
-    expect(balanceData.value).toMatchObject({ quantity: 77 })
-    expect(writeElectricityToWidget).toHaveBeenCalledTimes(1)
-    expect(writeElectricityToWidget).toHaveBeenCalledWith(expect.objectContaining({ room: '校 / 楼 / 层 / 房B', quantity: 77 }))
-  })
-
   it('体育预约只使用当前日期的时段，并拒绝重叠选择', async () => {
     const first = deferred()
     const second = deferred()

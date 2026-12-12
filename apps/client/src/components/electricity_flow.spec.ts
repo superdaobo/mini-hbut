@@ -1,0 +1,210 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createRenderer, h, nextTick, proxyRefs, ref, ssrContextKey, type SetupContext } from 'vue'
+import { clearImmediate, setImmediate } from 'node:timers'
+import ElectricityView from './ElectricityView.vue'
+import { TEST_ACCOUNT } from '../utils/test_account'
+import { readDorm, saveDorm } from '../utils/dorm_selection'
+
+const { demo, lookup, balance, dataset, widget, prepare, external, makeQr } = vi.hoisted(() => ({
+  demo: { active: false }, lookup: vi.fn(), balance: vi.fn(), dataset: vi.fn(),
+  widget: vi.fn(), prepare: vi.fn(), external: vi.fn(), makeQr: vi.fn()
+}))
+vi.mock('../platform/native', () => ({ invokeNative: lookup, isTauriRuntime: () => true }))
+vi.mock('../utils/api.js', () => ({ fetchWithCache: balance, setCachedData: vi.fn() }))
+vi.mock('../utils/static_resource_cache.js', () => ({ fetchDormitoryDataset: dataset }))
+vi.mock('../utils/test_account.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../utils/test_account.js')>(), isTestAccountSession: () => demo.active
+}))
+vi.mock('../utils/widget_bridge', () => ({ writeElectricityToWidget: widget }))
+vi.mock('../utils/one_code_open.js', () => ({ prepareOneCodeAppOpen: prepare }))
+vi.mock('../utils/external_link', () => ({ openExternal: external }))
+vi.mock('../utils/qrcode.js', () => ({ qrToDataURL: makeQr }))
+vi.mock('../utils/app_settings', () => ({ useAppSettings: () => ({ retry: { electricity: 1 }, retryDelayMs: 50 }) }))
+vi.mock('../utils/toast', () => ({ showToast: vi.fn() }))
+vi.mock('../utils/axios_adapter.js', () => ({ default: { post: vi.fn() } }))
+vi.mock('./templates', () => ({ TPageHeader: {}, TEmptyState: {} }))
+
+type View = {
+  selectedRoomValue: string
+  selectedAreaValue: string
+  selectedPath: string[]
+  balanceData: unknown
+  usageStats: unknown
+  payQr: string
+  showPayQr: boolean
+  loadUsageStats: () => Promise<void>
+  togglePayQr: () => Promise<void>
+  openElectricityPay: () => Promise<void>
+}
+const renderer = createRenderer<Record<string, unknown>, Record<string, unknown>>({
+  createElement: () => ({}), createText: () => ({}), createComment: () => ({}),
+  setText() {}, setElementText() {}, insert() {}, remove() {}, patchProp() {},
+  parentNode: () => null, nextSibling: () => null
+})
+const flush = async () => {
+  await new Promise<void>(resolve => setImmediate(resolve))
+  await nextTick()
+}
+function delayed<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+const path = ['a', 'b', '1', 'r']
+const tree = { data: { data: [
+  { value: 'a', children: [{ value: 'b', children: [
+    { value: 1, children: [{ value: 'r' }, { value: 's' }] }
+  ] }] }, { value: 'new' }
+] } }
+const dispose = new Set<() => void>()
+async function mount(sid: string) {
+  const id = ref(sid)
+  let view!: View
+  const component = ElectricityView as unknown as { setup: (props: object, ctx: SetupContext) => object }
+  const wrapper = {
+    ...component,
+    setup(props: object, ctx: SetupContext) {
+      view = proxyRefs(component.setup(props, ctx)) as View
+      return () => null
+    }
+  }
+  const app = renderer.createApp({ render: () => h(wrapper, { studentId: id.value }) })
+  app.provide(ssrContextKey, {})
+  app.mount({})
+  const close = () => { if (dispose.delete(close)) app.unmount() }
+  dispose.add(close)
+  await flush()
+  return { view, id, close }
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value)
+  })
+  vi.stubGlobal('requestAnimationFrame', setImmediate)
+  vi.stubGlobal('cancelAnimationFrame', clearImmediate)
+  demo.active = false
+  dataset.mockResolvedValue(tree)
+  balance.mockResolvedValue({ data: { success: true, quantity: 42 }, timestamp: Date.now() })
+  widget.mockResolvedValue(undefined)
+  lookup.mockResolvedValue({ success: true, quantity: 9, points: [] })
+  prepare.mockResolvedValue({ openUrl: 'https://example.invalid/once' })
+  makeQr.mockResolvedValue('image')
+})
+afterEach(() => {
+  for (const close of dispose) close()
+  vi.unstubAllGlobals()
+})
+
+describe('electricity screen lifecycle', () => {
+  it('restores once, only changes the binding on direct room selection and keeps retries read-only', async () => {
+    saveDorm('A', path)
+    const { view } = await mount('A')
+    expect(lookup).toHaveBeenCalledTimes(1)
+    expect(lookup).toHaveBeenLastCalledWith('electricity_usage_stats',
+      expect.objectContaining({ roomVerify: 'r', studentId: 'A', updateBinding: false }))
+    view.selectedRoomValue = 's'
+    await flush()
+    expect(lookup).toHaveBeenCalledTimes(2)
+    expect(lookup).toHaveBeenLastCalledWith('electricity_usage_stats',
+      expect.objectContaining({ roomVerify: 's', updateBinding: true }))
+    expect(readDorm('A')?.path[3]).toBe('s')
+    await view.loadUsageStats()
+    expect(lookup).toHaveBeenLastCalledWith('electricity_usage_stats',
+      expect.objectContaining({ roomVerify: 's', updateBinding: false }))
+  })
+
+  it('discards an older reading even when its request finishes after the next room', async () => {
+    const first = delayed<object>()
+    balance.mockReturnValueOnce(first.promise)
+    saveDorm('A', path)
+    const { view } = await mount('A')
+    view.selectedRoomValue = 's'
+    await flush()
+    first.resolve({ data: { success: true, quantity: 4 } })
+    await flush()
+    expect(view.balanceData).toMatchObject({ quantity: 42 })
+    expect(widget).toHaveBeenCalledTimes(1)
+    expect(widget).toHaveBeenCalledWith(expect.objectContaining({ room: 'a / b / 1 / s', quantity: 42 }))
+  })
+
+  it('keeps browser and QR tickets separate and forgets a hidden QR', async () => {
+    const { view } = await mount('A')
+    await view.openElectricityPay()
+    expect(external).toHaveBeenCalledTimes(1)
+    expect(makeQr).not.toHaveBeenCalled()
+    await view.togglePayQr()
+    expect(view.payQr).toBe('image')
+    expect(prepare).toHaveBeenCalledTimes(2)
+    await view.togglePayQr()
+    expect(view.payQr).toBe('')
+  })
+
+  it('does not double-load the demo room, open official payments or update a real widget', async () => {
+    demo.active = true
+    const { view } = await mount(TEST_ACCOUNT.studentId)
+    expect(lookup).toHaveBeenCalledTimes(1)
+    expect(view.selectedPath).toEqual(['a', 'b', '1', 's'])
+    expect(widget).not.toHaveBeenCalled()
+    await view.openElectricityPay()
+    await view.togglePayQr()
+    expect(prepare).not.toHaveBeenCalled()
+  })
+
+  it('ignores the previous dataset, trend and balance if the account changes', async () => {
+    const old = delayed<typeof tree>()
+    dataset.mockReturnValueOnce(old.promise)
+    saveDorm('A', path)
+    const { view, id } = await mount('A')
+    id.value = 'B'
+    await flush()
+    old.resolve(tree)
+    await flush()
+    expect(lookup).toHaveBeenCalledTimes(1)
+    expect(lookup).toHaveBeenCalledWith('electricity_usage_stats', expect.objectContaining({ studentId: 'B', roomVerify: null }))
+    expect(view.selectedPath).toEqual([])
+    expect(balance).not.toHaveBeenCalled()
+    expect(widget).not.toHaveBeenCalled()
+  })
+
+  it('rejects a pending QR, balance and trend on partial selection', async () => {
+    const usage = delayed<object>()
+    const reading = delayed<object>()
+    const qr = delayed<string>()
+    lookup.mockReturnValueOnce(usage.promise)
+    balance.mockReturnValueOnce(reading.promise)
+    makeQr.mockReturnValueOnce(qr.promise)
+    saveDorm('A', path)
+    const { view } = await mount('A')
+    const paying = view.togglePayQr()
+    await flush()
+    expect(makeQr).toHaveBeenCalledTimes(1)
+    view.selectedAreaValue = 'new'
+    qr.resolve('stale')
+    usage.resolve({ success: true, quantity: 33 })
+    reading.resolve({ data: { success: true, quantity: 33 } })
+    await paying
+    await flush()
+    expect(view.usageStats).toBeNull()
+    expect(view.balanceData).toBeNull()
+    expect(widget).not.toHaveBeenCalled()
+    expect(view.payQr).toBe('')
+    expect(view.showPayQr).toBe(false)
+  })
+
+  it('never launches a late payment link after leaving the page', async () => {
+    const pending = delayed<object>()
+    prepare.mockReturnValue(pending.promise)
+    const { view, close } = await mount('A')
+    const opening = view.openElectricityPay()
+    close()
+    pending.resolve({ openUrl: 'https://example.invalid/late' })
+    await opening
+    expect(external).not.toHaveBeenCalled()
+    expect(makeQr).not.toHaveBeenCalled()
+  })
+})

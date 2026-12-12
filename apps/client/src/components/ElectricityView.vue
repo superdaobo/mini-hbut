@@ -6,14 +6,12 @@ import { normalizeDormPathValue, readDorm, saveDorm } from '../utils/dorm_select
 import { shallowRef, ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 import axios from 'axios'
 import { setCachedData, fetchWithCache } from '../utils/api.js'
-import { qrToDataURL } from '../utils/qrcode.js'
+import { useElectricityPayment } from '../features/electricity/useElectricityPayment'
 import { useAppSettings } from '../utils/app_settings'
 import { formatRelativeTime } from '../utils/time.js'
 import { fetchDormitoryDataset } from '../utils/static_resource_cache.js'
 import { writeElectricityToWidget } from '../utils/widget_bridge'
 import { invokeNative, isTauriRuntime } from '../platform/native'
-import { openExternal } from '../utils/external_link'
-import { prepareOneCodeAppOpen } from '../utils/one_code_open.js'
 import { showToast } from '../utils/toast'
 // #791：t 为 JS 逻辑内取词 / tf 整句插值（模板响应式取词用下方 useI18n 的 t）
 import { t, tf } from '../utils/app_i18n'
@@ -170,10 +168,15 @@ const requestBalanceOnline = async (payload, cacheKey, isCurrent) => {
 }
 
 let balanceRequest = 0
+let retryTimer
+const cancelBalance = () => {
+  balanceRequest += 1
+  clearTimeout(retryTimer)
+}
 watch(
   () => [props.studentId, ...selectedPath.value],
   () => {
-    balanceRequest += 1
+    cancelBalance()
     balanceData.value = null
     acBalanceData.value = null
     offline.value = false
@@ -183,12 +186,16 @@ watch(
   },
   { flush: 'sync' }
 )
-onBeforeUnmount(() => { balanceRequest += 1 })
+onBeforeUnmount(cancelBalance)
 
 const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
   if (selectedPath.value.length !== 4) return
-  const request = ++balanceRequest
-  const isCurrent = () => request === balanceRequest
+  cancelBalance()
+  const request = balanceRequest
+  const session = captureAcademicSession(props.studentId)
+  const demo = isTestAccountSession()
+  const isCurrent = () => request === balanceRequest && session.current() && demo === isTestAccountSession()
+  if (!isCurrent()) return
   loading.value = true
   if (retryCount === 0) errorMsg.value = ''
 
@@ -229,7 +236,7 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
       // 只同步有效余量，禁止用 NaN/缺失值伪造 0 度。
       // 缓存命中保留原来的数据时间，不把一次桌面重绘误称为联网同步。
       const widgetQuantity = meterReading(lightResult.data?.quantity)
-      if (Number.isFinite(widgetQuantity) && widgetQuantity >= 0 && lightResult.data?.offline !== true) {
+      if (!demo && Number.isFinite(widgetQuantity) && widgetQuantity >= 0 && lightResult.data?.offline !== true) {
         const sourceTimestamp = Number(lightResult.timestamp)
         writeElectricityToWidget({
           quantity: widgetQuantity,
@@ -296,14 +303,12 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
     }
   } catch (e) {
     if (!isCurrent()) return
-    // 诊断日志：console 面向开发者；为满足零 CJK 契约（字符串字面量不豁免）统一英文
-    console.error('[Electricity] balance query failed:', e)
 
     if (e?.response?.status === 502 || e?.response?.status === 504 || String(e?.message || '').includes('Network Error')) {
       if (retryCount < maxRetry.value) {
         retrying = true
         errorMsg.value = tf('electricity.error.retrying', { n: retryCount + 1, max: maxRetry.value })
-        setTimeout(() => {
+        retryTimer = setTimeout(() => {
           if (isCurrent()) void fetchBalance({ retryCount: retryCount + 1, forceNetwork })
         }, retryDelayMs.value)
         return
@@ -332,10 +337,8 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
 const handleBack = () => emit('back')
 const handleLogout = () => emit('logout')
 
-/** 缴电费：每次打开都重新签发未消费 tid（一次性） */
-const payLoading = ref(false)
-const showPayQr = ref(false)
-const payQr = ref('')
+const { payLoading, payDisabled, showPayQr, payQr, openElectricityPay, togglePayQr } =
+  useElectricityPayment(() => props.studentId, () => selectedPath.value)
 const usageStats = ref(null)
 const usageLoading = ref(false)
 const usageError = ref('')
@@ -517,45 +520,6 @@ const switchUsageTab = (tab) => {
   })
 }
 
-const openElectricityPay = async () => {
-  payLoading.value = true
-  try {
-    // 每次重新签发：浏览器 tid 用一次即失效。
-    // appName 为一码通系统专名（官方 navbarTitle 固定中文），字典两侧同值
-    const res = await prepareOneCodeAppOpen({ appCode: 'electric', appName: t('electricity.oneCode.appName') })
-    if (res.openUrl) {
-      await openExternal(res.openUrl)
-      // 可选扫码：同样是新鲜链接
-      try {
-        payQr.value = await qrToDataURL(res.openUrl, { width: 180 })
-      } catch {
-        payQr.value = ''
-      }
-    }
-  } catch (e) {
-    showToast(String(e?.message || e || t('electricity.pay.openFailed')))
-  } finally {
-    payLoading.value = false
-  }
-}
-
-const togglePayQr = async () => {
-  if (showPayQr.value) {
-    showPayQr.value = false
-    return
-  }
-  payLoading.value = true
-  try {
-    const res = await prepareOneCodeAppOpen({ appCode: 'electric', appName: t('electricity.oneCode.appName') })
-    payQr.value = await qrToDataURL(res.openUrl, { width: 180 })
-    showPayQr.value = true
-  } catch (e) {
-    showToast(String(e?.message || e || t('electricity.pay.qrFailed')))
-  } finally {
-    payLoading.value = false
-  }
-}
-
 const roomLabelText = () => {
   if (selectedPath.value.length < 4) return ''
   const room = currentRoom.value
@@ -570,8 +534,12 @@ const roomLabelText = () => {
 }
 
 const loadUsageStats = async ({ updateBinding = false } = {}) => {
-  if (!isTauriRuntime() && !isTestAccountSession()) return
+  const demo = isTestAccountSession()
+  if (!isTauriRuntime() && !demo) return
+  const session = captureAcademicSession(props.studentId)
+  if (!session.current()) return
   const reqId = ++usageRequestSeq
+  const isCurrent = () => reqId === usageRequestSeq && session.current() && demo === isTestAccountSession()
   usageLoading.value = true
   usageError.value = ''
   selectedBarIdx.value = -1
@@ -584,14 +552,14 @@ const loadUsageStats = async ({ updateBinding = false } = {}) => {
     const acRoomId = currentRoom.value?.acRoom
     const res = await invokeNative('electricity_usage_stats', {
       studentId: props.studentId,
-      updateBinding: updateBinding === true && !!roomId && !isTestAccountSession(),
+      updateBinding: updateBinding === true && !!roomId && !demo,
       roomPath: selectedPath.value.length ? [...selectedPath.value] : null,
       roomVerify: roomId || null,
       roomVerifyAlt: acRoomId || null,
       roomLabel: roomLabelText() || null
     })
     // 过期响应丢弃（快速连切房间）
-    if (reqId !== usageRequestSeq) return
+    if (!isCurrent()) return
     usageStats.value = res || null
     const pts = res?.points
     const monthPts = res?.month_points || res?.monthPoints
@@ -607,7 +575,7 @@ const loadUsageStats = async ({ updateBinding = false } = {}) => {
           : raw
     } else if (hasPts || hasMonth) {
       requestAnimationFrame(() => {
-        if (reqId === usageRequestSeq) chartReady.value = true
+        if (isCurrent()) chartReady.value = true
       })
     }
     // 绑定已更新时轻提示（勿当成错误）
@@ -616,11 +584,11 @@ const loadUsageStats = async ({ updateBinding = false } = {}) => {
       if (hint) showToast(hint, 'success')
     }
   } catch (e) {
-    if (reqId !== usageRequestSeq) return
+    if (!isCurrent()) return
     usageError.value = String(e?.message || e || t('electricity.usage.loadFailed'))
     usageStats.value = null
   } finally {
-    if (reqId === usageRequestSeq) {
+    if (isCurrent()) {
       usageLoading.value = false
     }
   }
@@ -630,8 +598,6 @@ watch(
   () => [props.studentId, ...selectedPath.value],
   () => {
     usageRequestSeq += 1
-    showPayQr.value = false
-    payQr.value = ''
     usageStats.value = null
     usageError.value = ''
     chartReady.value = false
@@ -775,7 +741,7 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
                   ? 'bg-primary text-on-primary shadow-md shadow-primary/20'
                   : 'bg-primary-container/10 text-primary'
               ]"
-              :disabled="payLoading"
+              :disabled="payDisabled"
               @click="openElectricityPay"
             >
               <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">account_balance_wallet</span>
@@ -831,7 +797,7 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
             <button
               type="button"
               class="flex-1 bg-primary-container/10 text-primary font-body-lg text-body-lg py-3 rounded-full flex items-center justify-center gap-2 active:scale-95 transition-transform"
-              :disabled="payLoading"
+              :disabled="payDisabled"
               @click="openElectricityPay"
             >
               <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">account_balance_wallet</span>
@@ -914,7 +880,7 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
                   ? 'bg-primary text-on-primary shadow-md shadow-primary/20'
                   : 'bg-primary-container/10 text-primary'
               ]"
-              :disabled="payLoading"
+              :disabled="payDisabled"
               @click="openElectricityPay"
             >
               <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">account_balance_wallet</span>
@@ -960,7 +926,7 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
 
         <div v-else-if="usageError && !activePoints.length" class="util-err-row">
           <span>{{ usageError }}</span>
-          <button type="button" class="link-btn" @click="loadUsageStats">{{ tLocale('electricity.usage.retry') }}</button>
+          <button type="button" class="link-btn" @click="loadUsageStats()">{{ tLocale('electricity.usage.retry') }}</button>
         </div>
 
         <template v-else-if="activePoints.length">
@@ -1034,7 +1000,7 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
               <strong>{{ usageSnapshotBalance }}<small>{{ tLocale('electricity.usage.snapshotYuan') }}</small></strong>
             </div>
           </div>
-          <button type="button" class="link-btn" @click="loadUsageStats">{{ tLocale('electricity.usage.refreshTrend') }}</button>
+          <button type="button" class="link-btn" @click="loadUsageStats()">{{ tLocale('electricity.usage.refreshTrend') }}</button>
         </div>
 
         <div v-else class="util-muted">{{ usageEmptyText }}</div>
@@ -1046,7 +1012,7 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
           <button
             type="button"
             class="pay-main"
-            :disabled="payLoading"
+            :disabled="payDisabled"
             @click="openElectricityPay"
           >
             <span class="material-symbols-outlined">bolt</span>
@@ -1055,7 +1021,8 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
           <button
             type="button"
             class="pay-side"
-            :disabled="payLoading"
+            :disabled="payDisabled"
+            :aria-label="tLocale('electricity.pay.qrAlt')"
             :aria-pressed="showPayQr"
             @click="togglePayQr"
           >
