@@ -1250,10 +1250,28 @@ mod tests {
 
     #[test]
     fn account_password_lookup_never_crosses_accounts() {
-        let (service, db_path) = test_service("pw_scope");
-        // 使用其他测试未占用的账号，避免共享密钥环（按账号键）造成误命中。
-        let sid_a = "29990011";
-        let sid_b = "29990012";
+        let _probe = credential_store::test_store::platform_probe();
+        check_account_password_isolation("pw_scope", true);
+    }
+
+    #[test]
+    fn account_password_isolation_without_system_credentials() {
+        check_account_password_isolation("pw_local", false);
+    }
+
+    fn check_account_password_isolation(tag: &str, platform: bool) {
+        let (service, db_path) = test_service(tag);
+        let key_a = format!("probe-a-{}", std::process::id());
+        let key_b = format!("probe-b-{}", std::process::id());
+        let (sid_a, sid_b) = (key_a.as_str(), key_b.as_str());
+        struct Cleanup<'a>(&'a str);
+        impl Drop for Cleanup<'_> {
+            fn drop(&mut self) {
+                credential_store::delete_password(self.0);
+                credential_store::delete_remembered_credential(&format!("hbut:{}", self.0));
+            }
+        }
+        let _cleanup = Cleanup(sid_a);
         let empty = String::new();
         let password_a = test_value("secret-a");
         db::save_user_session(
@@ -1288,7 +1306,7 @@ mod tests {
         match resolve_account_portal_password(service.context.db_path(), sid_a) {
             Some(found) => assert_eq!(found, password_a, "必须返回目标账号自身的凭据"),
             None => assert!(
-                cfg!(target_os = "linux"),
+                platform && cfg!(target_os = "linux"),
                 "本平台系统凭据存储应始终可用，目标账号凭据不得丢失"
             ),
         }

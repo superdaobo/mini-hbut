@@ -2,7 +2,38 @@
 //!
 //! 移动端若密钥环不可用，密码不落库，依赖 cookie 会话恢复。
 
+#[cfg(not(test))]
 const SERVICE: &str = "mini-hbut";
+#[cfg(test)]
+const SERVICE: &str = "mini-hbut-ci-integration-probe";
+
+// 普通单测绝不读取或写入系统账号。只有显式 OS 探针走真实后端，
+// 且使用独立服务名。线程局部隔离并行测试，不更改 keyring 全局实现。
+#[cfg(test)]
+pub(crate) mod test_store {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    type Secrets = BTreeMap<String, String>;
+    thread_local! {
+        static MEMORY: RefCell<Option<Secrets>> = const { RefCell::new(Some(BTreeMap::new())) };
+    }
+
+    pub(super) fn local<T>(op: impl FnOnce(&mut Secrets) -> T) -> Option<T> {
+        MEMORY.with_borrow_mut(|store| store.as_mut().map(op))
+    }
+
+    pub(crate) struct PlatformProbe(Option<Secrets>);
+    pub(crate) fn platform_probe() -> PlatformProbe {
+        PlatformProbe(MEMORY.replace(None))
+    }
+
+    impl Drop for PlatformProbe {
+        fn drop(&mut self) {
+            MEMORY.set(self.0.take());
+        }
+    }
+}
 const SECRET_KEY_PREFIX: &str = "secret-envelope:";
 
 /// SQLite `encrypted_password` 列中标识「密码在密钥环」的占位值。
@@ -12,6 +43,10 @@ pub const KEYRING_MARKER: &str = "__keyring__";
 pub fn save_password(student_id: &str, password: &str) -> Result<(), String> {
     let sid = student_id.trim();
     if sid.is_empty() || password.is_empty() {
+        return Ok(());
+    }
+    #[cfg(test)]
+    if test_store::local(|s| s.insert(sid.to_string(), password.to_string())).is_some() {
         return Ok(());
     }
     let entry = keyring::Entry::new(SERVICE, sid).map_err(|e| e.to_string())?;
@@ -25,6 +60,10 @@ pub fn load_password(student_id: &str) -> Option<String> {
     if sid.is_empty() {
         return None;
     }
+    #[cfg(test)]
+    if let Some(value) = test_store::local(|s| s.get(sid).cloned()) {
+        return value;
+    }
     let entry = keyring::Entry::new(SERVICE, sid).ok()?;
     entry.get_password().ok()
 }
@@ -33,6 +72,10 @@ pub fn load_password(student_id: &str) -> Option<String> {
 pub fn delete_password(student_id: &str) {
     let sid = student_id.trim();
     if sid.is_empty() {
+        return;
+    }
+    #[cfg(test)]
+    if test_store::local(|s| s.remove(sid)).is_some() {
         return;
     }
     if let Ok(entry) = keyring::Entry::new(SERVICE, sid) {
@@ -173,6 +216,7 @@ mod tests {
 
     #[test]
     fn roundtrip_password_when_keyring_available() {
+        let _probe = test_store::platform_probe();
         // #670 回归护栏：真后端写入后必须可读，任何静默丢失一律 panic。
         // 历史 bug：keyring 缺平台 feature 时静默回退零持久化 mock 存储，
         // 旧版本测试在读写不一致时静默 return，防线全空，bug 存活近两个月。
@@ -205,6 +249,7 @@ mod tests {
 
     #[test]
     fn remembered_credential_falls_back_to_student_id_key() {
+        let _probe = test_store::platform_probe();
         let sid = format!("test-fallback-{}", uuid_placeholder());
         let password = test_password("fallback-pass");
         if save_password(&sid, &password).is_err() {
@@ -212,11 +257,9 @@ mod tests {
         }
         let account_key = format!("hbut:{}", sid);
         let loaded = load_remembered_credential(&account_key);
-        if loaded.as_deref() != Some(password.as_str()) {
-            return;
-        }
         delete_password(&sid);
         delete_password(&account_key);
+        assert_eq!(loaded.as_deref(), Some(password.as_str()));
         assert!(load_remembered_credential(&account_key).is_none());
     }
 

@@ -448,7 +448,7 @@ mod tests {
         // 使用隔离测试 account，绝不碰生产 `session` 条目
         let acct = format!("qa-chunked-test-{}", std::process::id());
         let store = OidcSessionStore::with_keyring(Box::new(RealKeyring::chunked(
-            OIDC_KEYRING_SERVICE,
+            "mini-hbut-identity-oidc-ci-probe",
             &acct,
         )));
         let big = large_casdoor_session();
