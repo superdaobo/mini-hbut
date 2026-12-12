@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use chrono::Datelike;
+use hbut_domain::semester::Semester;
 use scraper::Html;
 use serde_json::{json, Value};
 
@@ -97,34 +98,30 @@ fn guess_semester_label(content: &Value, item: &Value, course_data: Option<&Valu
 
 fn semester_from_date_str(raw: &str) -> Option<String> {
     let s = raw.trim();
-    if s.is_empty() {
-        return None;
-    }
-    // 毫秒时间戳
-    if let Ok(ms) = s.parse::<i64>() {
-        if ms > 1_000_000_000_000 {
-            let secs = ms / 1000;
-            if let Some(dt) = chrono::DateTime::from_timestamp(secs, 0) {
-                let y = dt.year();
-                let m = dt.month();
-                return Some(if m >= 8 || m <= 1 {
-                    format!("{}-{} 第一学期", y, y + 1)
-                } else {
-                    format!("{}-{} 第二学期", y - 1, y)
-                });
-            }
-        }
-    }
-    // YYYY-MM-DD / YYYY/MM
-    static YEAR_MONTH: StaticPattern = StaticPattern::new(r"(\d{4})\D+(\d{1,2})");
-    let cap = YEAR_MONTH.get()?.captures(s)?;
-    let y: i32 = cap.get(1)?.as_str().parse().ok()?;
-    let m: u32 = cap.get(2)?.as_str().parse().ok()?;
-    Some(if m >= 8 || m <= 1 {
-        format!("{}-{} 第一学期", y, y + 1)
+    // 课程日期取校区民用日期。同一时刻异地设备不应得到不同的开课学期。
+    let date = if s.bytes().all(|ch| ch.is_ascii_digit()) {
+        let timestamp = s.parse::<i64>().ok()?;
+        let utc = match s.len() {
+            10 => chrono::DateTime::from_timestamp(timestamp, 0),
+            13 => chrono::DateTime::from_timestamp_millis(timestamp),
+            _ => None,
+        }?;
+        utc.with_timezone(&chrono::FixedOffset::east_opt(8 * 3600)?)
+            .date_naive()
     } else {
-        format!("{}-{} 第二学期", y - 1, y)
-    })
+        // 年月缺少日时以月初计算，非法日不能降级成合法的年月。
+        static START: StaticPattern = StaticPattern::new(
+            r"^([0-9]{4})[-/.年]([0-9]{1,2})(?:[-/.月]([0-9]{1,2})日?|月)?(?:[ T][0-9]{1,2}:[0-9]{2}.*)?$",
+        );
+        let cap = START.get()?.captures(s)?;
+        let year = cap.get(1)?.as_str().parse().ok()?;
+        let month = cap.get(2)?.as_str().parse().ok()?;
+        let day = cap.get(3).map_or("1", |m| m.as_str()).parse().ok()?;
+        chrono::NaiveDate::from_ymd_opt(year, month, day)?
+    };
+    (1000..=9998)
+        .contains(&date.year())
+        .then(|| Semester::on(date).label())
 }
 
 /// 从课程文件夹 HTML 补充历史学期课程
@@ -907,6 +904,31 @@ mod catalog_and_video_tests {
         assert_eq!(courses[0]["cpi"], "a");
         assert_eq!(courses[0]["semester"], "春");
         assert_eq!(courses[1]["semester"], "秋");
+    }
+
+    #[test]
+    fn january_and_august_dates_do_not_jump_to_next_academic_year() {
+        for (date, key) in [
+            ("2027-01-03", "2026-2027 第一学期"),
+            ("2027/2/14", "2026-2027 第一学期"),
+            ("2027年02月15日", "2026-2027 第二学期"),
+            ("2027-08-31 18:00:00", "2026-2027 第二学期"),
+            ("2027/09", "2027-2028 第一学期"),
+            ("1725120000000", "2024-2025 第一学期"),
+            ("1725120000", "2024-2025 第一学期"),
+        ] {
+            assert_eq!(semester_from_date_str(date).as_deref(), Some(key), "{date}");
+        }
+        for invalid in [
+            "2027-00",
+            "2027-13",
+            "2027-02-29",
+            "2026-2027-1",
+            "2027-101",
+            "2027-03-XX",
+        ] {
+            assert_eq!(semester_from_date_str(invalid), None, "{invalid}");
+        }
     }
 
     #[test]

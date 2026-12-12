@@ -3,37 +3,10 @@
 //! 全校课表（`qxzkb_options`）与日历/考试/导出等页面（`fetch_semesters`）共用同一口径，
 //! 避免学期列表在各模块里硬编码、随学年推进而失效（issue #1044）。
 
-use chrono::{Datelike, Local, NaiveDate};
-
-/// 学期键 → 单调序号：`起始学年 * 2 + (学期 - 1)`。
-///
-/// 例如 `2026-2027-1` → 4052、`2026-2027-2` → 4053；序号每 +1 即下一个学期，
-/// 可直接用于排序与区间生成。格式非法返回 `None`。
-pub(crate) fn semester_index(semester: &str) -> Option<i32> {
-    let mut parts = semester.trim().split('-');
-    let start_year = parts.next()?.trim().parse::<i32>().ok()?;
-    let end_year = parts.next()?.trim().parse::<i32>().ok()?;
-    let term = parts.next()?.trim().parse::<i32>().ok()?;
-    if parts.next().is_some() || end_year != start_year + 1 || !(term == 1 || term == 2) {
-        return None;
-    }
-    Some(start_year * 2 + (term - 1))
-}
-
-/// 按日期推算学期：9 月起为第一学期，3 月起（含 2 月 15 日）为第二学期。
-pub(crate) fn semester_by_date(today: NaiveDate) -> String {
-    let year = today.year();
-    let month = today.month();
-    let day = today.day();
-    let (start_year, term) = if month >= 9 {
-        (year, 1)
-    } else if month >= 3 || (month == 2 && day >= 15) {
-        (year - 1, 2)
-    } else {
-        (year - 1, 1)
-    };
-    format!("{}-{}-{}", start_year, start_year + 1, term)
-}
+use chrono::Local;
+#[cfg(test)]
+use chrono::NaiveDate;
+pub(crate) use hbut_domain::semester::{semester_by_date, semester_index};
 
 /// 按当前日期推算当前学期。
 pub(crate) fn current_semester_by_date() -> String {

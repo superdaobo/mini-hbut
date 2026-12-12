@@ -6,6 +6,7 @@ pub mod calendar;
 pub mod electricity;
 pub mod grade;
 pub mod periods;
+pub mod semester;
 pub mod weather;
 
 #[cfg(test)]

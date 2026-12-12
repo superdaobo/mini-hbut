@@ -26,10 +26,10 @@
 //! 每门课 1 次 index（取 pEnc）+ 3 次维度请求 = 4 次；34 门课 ≈ 136 次。
 //! 限制跨课程并发。单课程失败时仍展示其余结果，只有完整响应会替换上次快照。
 
-use std::sync::OnceLock;
+use hbut_domain::semester::Semester;
 use std::time::Duration;
 
-use super::shared::{err_box, DynError};
+use super::shared::{err_box, DynError, StaticPattern};
 use crate::http_client::HbutClient;
 use chrono::{Local, TimeZone};
 use futures::stream::{self, StreamExt};
@@ -97,85 +97,54 @@ pub(crate) struct TaskBundle {
     pub failed_courses: usize,
 }
 
-fn semester_label_regex() -> &'static regex::Regex {
-    static RE: OnceLock<regex::Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        regex::Regex::new(r"(\d{4})\s*-\s*(\d{4})\s*第?\s*([一二1-2])")
-            .expect("valid static semester regex")
-    })
-}
-
-/// 判断某个学期标签是否「覆盖当前时间」。
-///
-/// 上游格式是 `2026-2027第一学期` / `2025-2026第二学期`；
-/// 第一学期约 9 月–次年 1 月，第二学期约 2 月–7 月。无法解析时返回 `false`。
-fn semester_covers_now(label: &str, now: chrono::DateTime<chrono::Local>) -> bool {
-    let Some(cap) = semester_label_regex().captures(label) else {
-        return false;
+fn label_semester(label: &str) -> Option<Semester> {
+    static LABEL: StaticPattern = StaticPattern::new(
+        r"^\s*([0-9]{4})\s*[-–—]\s*([0-9]{4})\s*(?:学年)?\s*-?\s*第?\s*([一二12])\s*(?:学期)?\s*$",
+    );
+    let cap = LABEL.get()?.captures(label)?;
+    let start = cap.get(1)?.as_str().parse().ok()?;
+    let end = cap.get(2)?.as_str().parse().ok()?;
+    let term = match cap.get(3)?.as_str() {
+        "一" | "1" => 1,
+        "二" | "2" => 2,
+        _ => return None,
     };
-    let start_year: i32 = cap
-        .get(1)
-        .and_then(|m| m.as_str().parse().ok())
-        .unwrap_or(0);
-    let term = cap.get(3).map(|m| m.as_str()).unwrap_or("");
-    let first_term = matches!(term, "一" | "1");
-    use chrono::Datelike;
-    let year = now.year();
-    let month = now.month();
-    if first_term {
-        // 9–12 月属于起始年；1–2 月属于次年
-        (month >= 9 && year == start_year) || (month <= 2 && year == start_year + 1)
-    } else {
-        month >= 3 && month <= 8 && year == start_year + 1
-    }
+    Semester::from_parts(start, end, term)
 }
 
-/// 取「当前学期」标签（覆盖当前时间且课程数最多的那个）。
-fn current_semester(courses: &[CourseRef]) -> Option<String> {
-    let now = chrono::Local::now();
-    let mut best: Option<(String, usize)> = None;
-    for course in courses {
-        let label = course.semester.trim();
-        if label.is_empty() || !semester_covers_now(label, now) {
-            continue;
-        }
-        match best.as_mut() {
-            Some((name, count)) if name == label => *count += 1,
-            Some((_, count)) if *count == 0 => {
-                best = Some((label.to_string(), 1));
-            }
-            Some(_) => {}
-            None => best = Some((label.to_string(), 1)),
-        }
-    }
-    best.map(|(name, _)| name)
-}
-
-/// 默认聚合范围：当前学期 + 「未分学期」的课程（网络课/通识课通常没有学期标签）。
-///
-/// 之前把 15 个学期的 34 门课全拉一遍（136 次请求，单请求约 1.6s → 22s），
-/// 而历史学期的待办基本为空。按学期收敛后约 15 门课 / 45 次请求。
-pub(crate) fn default_courses<'a>(
-    courses: &'a [CourseRef],
-    semester: Option<&str>,
+/// 显式学期精确匹配，默认合并同一学期的不同写法以及未归类课程。
+fn courses_at(
+    courses: &[CourseRef],
+    requested: Option<&str>,
+    today: chrono::NaiveDate,
 ) -> Vec<CourseRef> {
-    if let Some(wanted) = semester.map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(wanted) = requested.map(str::trim).filter(|s| !s.is_empty()) {
         return courses
             .iter()
-            .filter(|c| c.semester == wanted)
+            .filter(|c| c.semester.trim() == wanted)
             .cloned()
             .collect();
     }
-    match current_semester(courses) {
-        Some(current) => courses
-            .iter()
-            .filter(|c| {
-                c.semester.is_empty() || c.semester == current || c.semester.contains("未分学期")
-            })
-            .cloned()
-            .collect(),
-        None => courses.iter().take(MAX_FALLBACK_COURSES).cloned().collect(),
+    let current = Semester::on(today);
+    let mut selected = Vec::new();
+    let mut has_current = false;
+    for course in courses {
+        let label = course.semester.trim();
+        let matches = label == "本学期" || label_semester(label) == Some(current);
+        has_current |= matches;
+        if matches || label.is_empty() || label.contains("未分学期") {
+            selected.push(course);
+        }
     }
+    // 找不到本学期时仍限制回退范围，避免为全部历史课程逐一发请求。
+    if !has_current {
+        return courses.iter().take(MAX_FALLBACK_COURSES).cloned().collect();
+    }
+    selected.into_iter().cloned().collect()
+}
+
+pub(crate) fn default_courses(courses: &[CourseRef], semester: Option<&str>) -> Vec<CourseRef> {
+    courses_at(courses, semester, Local::now().date_naive())
 }
 
 /// 从 `chaoxing_fetch_courses` 的响应里取课程列表（保持上游顺序）
@@ -556,15 +525,22 @@ mod tests {
 
     #[test]
     fn picks_current_semester() {
-        use chrono::TimeZone;
-        let now = chrono::Local
-            .with_ymd_and_hms(2026, 11, 21, 8, 0, 0)
-            .unwrap();
-        assert!(semester_covers_now("2026-2027第一学期", now));
-        assert!(!semester_covers_now("2025-2026第二学期", now));
-        let spring = chrono::Local.with_ymd_and_hms(2027, 4, 1, 8, 0, 0).unwrap();
-        assert!(semester_covers_now("2026-2027第二学期", spring));
-        assert!(!semester_covers_now("2026-2027第一学期", spring));
+        let first = Semester::from_parts(2026, 2027, 1);
+        for label in [
+            "2026-2027第一学期",
+            "2026-2027 学年第一学期",
+            "2026-2027-1",
+            "2026-2027 第一学期",
+        ] {
+            assert_eq!(label_semester(label), first);
+        }
+        assert_eq!(
+            label_semester("2026-2027第二学期"),
+            Semester::from_parts(2026, 2027, 2)
+        );
+        for invalid in ["2026-2028第一学期", "2026-2027-12", "2026-2027-3", ""] {
+            assert_eq!(label_semester(invalid), None);
+        }
     }
 
     #[test]
@@ -578,18 +554,22 @@ mod tests {
         };
         let courses = vec![
             mk("2026-2027第一学期"),
-            mk("2026-2027第一学期"),
+            mk("2026-2027 第一学期"),
+            mk("2026-2027-1"),
+            mk("2026-2027第二学期"),
             mk("2025-2026第二学期"),
             mk("未分学期"),
             mk(""),
         ];
-        // 只在「当前学期」口径下才有意义的断言：显式传学期时严格过滤
-        let only_current = default_courses(&courses, Some("2026-2027第一学期"));
-        assert_eq!(only_current.len(), 2);
-        // 未指定时至少不能把历史学期全拉进来
-        let defaulted = default_courses(&courses, None);
-        assert!(defaulted.len() <= courses.len());
-        assert!(defaulted.iter().all(|c| c.semester != "2025-2026第二学期"));
+        let date = |m, d| chrono::NaiveDate::from_ymd_opt(2027, m, d).unwrap();
+        let explicit = courses_at(&courses, Some("2026-2027第一学期"), date(2, 15));
+        assert_eq!(explicit.len(), 1);
+        let winter = courses_at(&courses, None, date(2, 14));
+        assert_eq!(winter.len(), 5);
+        assert!(winter.iter().all(|c| !c.semester.contains("第二学期")));
+        let spring = courses_at(&courses, None, date(2, 15));
+        assert_eq!(spring.len(), 3);
+        assert_eq!(spring[0].semester, "2026-2027第二学期");
     }
 
     #[test]
@@ -604,7 +584,11 @@ mod tests {
                 semester: "2020-2021第一学期".into(),
             })
             .collect();
-        let fallback = default_courses(&courses, None);
+        let fallback = courses_at(
+            &courses,
+            None,
+            chrono::NaiveDate::from_ymd_opt(2027, 4, 1).unwrap(),
+        );
         assert_eq!(fallback.len(), MAX_FALLBACK_COURSES);
         assert!(CONCURRENCY <= 6);
     }

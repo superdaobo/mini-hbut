@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use tokio::time::{sleep, Duration};
 
 use crate::http_client::HbutClient;
+use crate::semester_catalog::{current_semester_by_date, semester_index};
 
 type DynError = Box<dyn Error + Send + Sync>;
 
@@ -863,35 +864,12 @@ pub async fn fetch_course_selection_detail_teacher(
     })))
 }
 
-// 根据当前日期计算学期标识
-fn current_semester_by_date() -> String {
-    use chrono::{Datelike, Local};
-    let now = Local::now();
-    let year = now.year();
-    let month = now.month();
-    let day = now.day();
-    let (start, term) = if month >= 9 {
-        (year, 1)
-    } else if month >= 3 {
-        (year - 1, 2)
-    } else if month == 2 && day >= 15 {
-        (year - 1, 2)
-    } else {
-        (year - 1, 1)
-    };
-    format!("{}-{}-{}", start, start + 1, term)
-}
-
 // 生成当前学期附近的候选学期列表（倒序，最新在前）
 fn build_semester_candidates() -> Vec<String> {
     let current = current_semester_by_date();
-    let parts: Vec<&str> = current.split('-').collect();
-    if parts.len() != 3 {
+    let Some(base_idx) = semester_index(&current) else {
         return vec![current];
-    }
-    let start_year: i32 = parts[0].parse().unwrap_or(2025);
-    let term: i32 = parts[2].parse().unwrap_or(2);
-    let base_idx = start_year * 2 + (term - 1);
+    };
     let mut semesters = Vec::new();
     // 当前学期 + 往前 5 个学期
     for offset in (-5..=0).rev() {
