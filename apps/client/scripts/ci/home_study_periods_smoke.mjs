@@ -53,6 +53,13 @@ export async function verifyStudyPeriods(scenario) {
     await page.setViewportSize({ width: 320, height: 640 })
     await settle()
     assert.ok(await selectedWeek.evaluate(visibleWithinRow))
+    const periods = roomPage.locator('.classroom-period-button')
+    assert.equal(await periods.count(), 11)
+    assert.ok(await periods.evaluateAll(buttons => buttons.every(button => {
+      const panel = button.closest('.academic-panel').getBoundingClientRect()
+      const target = button.getBoundingClientRect()
+      return target.left >= panel.left && target.right <= panel.right && target.width >= 42
+    })), 'the fourth period must stay inside the narrow filter panel')
     await shot('study-visible-week')
     // A swipe to inspect an earlier week must survive unrelated changes.
     await weeks.evaluate(el => { el.scrollLeft = 0 })
@@ -73,8 +80,8 @@ export async function verifyStudyPeriods(scenario) {
     const day = roomPage.getByRole('group', { name: '星期' }).locator('[aria-pressed=true]')
     assert.equal(await day.innerText(), '周五')
     assert.ok(await day.evaluate(visibleWithinRow))
-    assert.deepEqual(await roomPage.locator('.classroom-period-button[aria-pressed=true]')
-      .evaluateAll(list => list.map(el => el.innerText.trim().slice(-1))), ['3', '4'])
+    assert.deepEqual(await periods.evaluateAll(list => list.flatMap((el, i) =>
+      el.getAttribute('aria-pressed') === 'true' ? [i + 1] : [])), [3, 4])
     assert.equal(await free.count(), 0)
     assert.equal(await result.count(), 0)
     await shot('study-filter-reset')

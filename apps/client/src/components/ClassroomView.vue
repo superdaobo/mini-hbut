@@ -871,8 +871,8 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Periods (multi-select) -->
-          <div class="flex items-start">
-            <span class="classroom-filter-label text-xs font-medium w-12 shrink-0 pt-2">{{ t('classroom.filter.period') }}</span>
+          <div class="flex flex-wrap items-start gap-y-2" role="group" :aria-label="t('classroom.filter.period')">
+            <span class="classroom-filter-label text-xs font-medium min-w-12 shrink-0 pt-2">{{ t('classroom.filter.period') }}</span>
             <div class="classroom-period-groups">
               <div
                 v-for="group in periodGroups"
@@ -1053,7 +1053,8 @@ onBeforeUnmount(() => {
 
 .classroom-period-groups {
   display: flex;
-  flex: 1;
+  /* Let the field name wrap above the grid before clipping the last period. */
+  flex: 1 1 254px;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
@@ -1061,7 +1062,7 @@ onBeforeUnmount(() => {
 
 .classroom-period-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 192px;
   align-items: center;
   gap: 8px;
 }
@@ -1070,8 +1071,8 @@ onBeforeUnmount(() => {
   color: #64748b;
   font-size: 11px;
   font-weight: 700;
-  line-height: 1;
-  text-align: right;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .classroom-period-row-buttons {
@@ -1082,6 +1083,11 @@ onBeforeUnmount(() => {
 
 .classroom-period-row:last-child .classroom-period-row-buttons {
   grid-template-columns: repeat(3, 42px);
+}
+
+@media (max-width: 319px) {
+  .classroom-period-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .classroom-period-row-buttons { grid-template-columns: repeat(auto-fit, 42px); }
 }
 
 .classroom-result-meta {
