@@ -11,6 +11,7 @@ import {
 } from './schedule_prefetch.js'
 import { platformBridge } from '../platform'
 import { pushDebugLog } from './debug_logger'
+import { examWidgetSnapshot } from '../domain/examAgenda'
 import { writeElectricityToWidget, writeExamToWidget } from './widget_bridge'
 import {
   buildCrossEndGradeSignature,
@@ -159,26 +160,9 @@ const syncWidgetData = async (snapshot: Record<string, unknown> | null | undefin
   // 考试数据
   const exams = snapshot?.exams as Record<string, unknown> | undefined
   // 只有当前学期检查成功才写入；若无未来考试，写空列表清除旧值。
-  if (exams?.success && Array.isArray(exams.upcoming)) {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const futureExams = (exams.upcoming as Array<Record<string, unknown>>)
-      .filter((e) => !e.exam_date || new Date(String(e.exam_date)) >= today)
-      .sort((a, b) => new Date(String(a.exam_date || 0)).getTime() - new Date(String(b.exam_date || 0)).getTime())
-    const first = futureExams[0]
-    const examDate = first?.exam_date ? new Date(String(first.exam_date)) : null
-    const daysLeft = examDate ? Math.ceil((examDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) : -1
-    await writeExamToWidget({
-      exams: futureExams.slice(0, 3).map((exam) => ({
-        course_name: String(exam.course_name || ''),
-        exam_date: String(exam.exam_date || ''),
-        exam_time: String(exam.exam_time || ''),
-        location: String(exam.location || ''),
-        seat_no: String(exam.seat_no || '')
-      })),
-      days_left: daysLeft,
-      updated_at: new Date().toISOString()
-    })
+  if (exams?.success && !exams.offline) {
+    const next = examWidgetSnapshot(exams.upcoming)
+    if (next) await writeExamToWidget(next)
   }
 }
 
@@ -478,8 +462,8 @@ const checkExams = async (
       { student_id: studentId, semester: '' },
       { timeout: timeoutMs }
     )
-    const data = res?.data as { success?: boolean; error?: unknown; data?: unknown } | null
-    if (!data?.success) {
+    const data = res?.data as { success?: boolean; error?: unknown; data?: unknown; offline?: boolean } | null
+    if (!data?.success || data.offline || !Array.isArray(data.data)) {
       return {
         success: false,
         total: 0,
@@ -491,7 +475,7 @@ const checkExams = async (
 
     setCachedData(`exams:${studentId}:current`, data)
 
-    const exams = Array.isArray(data.data) ? data.data : []
+    const exams = data.data
     const upcoming = pickUpcomingExams(exams, 8)
     const tomorrow = upcoming.filter((item) => item.is_tomorrow)
     const tomorrowKey = getTomorrowKeyForState()

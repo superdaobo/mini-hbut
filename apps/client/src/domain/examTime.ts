@@ -24,7 +24,7 @@ export function daysToExam(raw: unknown, now = new Date()) {
 export function examWindow(rawDay: unknown, rawTime: unknown): ExamTime | null {
   const date = examDay(rawDay)
   if (!date) return null
-  const hours = String(rawTime ?? '').match(/(?:^|[^\d])(\d{1,2}):([0-5]\d)(?:\s*[-~～—至]\s*(\d{1,2}):([0-5]\d))?/)
+  const hours = String(rawTime ?? '').match(/(?:^|[^\d])(\d{1,2}):([0-5]\d)(?:\s*[-~～—–至]\s*(\d{1,2}):([0-5]\d))?/)
   const timeAt = (h: string, m: string) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), +h, +m).getTime()
   const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime()
   const day = formatLocalDateKey(date)

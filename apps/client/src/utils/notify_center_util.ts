@@ -239,56 +239,7 @@ export const pickGradePreview = (grades: unknown, limit = 6): Array<Record<strin
   }))
 }
 
-export interface NormalizedExam {
-  course_name: string
-  exam_type: string
-  exam_date: string
-  exam_time: string
-  location: string
-  seat_no: string
-  is_tomorrow?: boolean
-}
-
-export const normalizeExam = (item: unknown): NormalizedExam => {
-  const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
-  const dateText = toSafeText(raw.exam_date || raw.date)
-  const timeText = toSafeText(raw.exam_time || raw.start_time)
-  return {
-    course_name: toSafeText(raw.course_name),
-    exam_type: toSafeText(raw.exam_type),
-    exam_date: dateText,
-    exam_time: timeText,
-    location: toSafeText(raw.location),
-    seat_no: toSafeText(raw.seat_no || raw.seat_number)
-  }
-}
-
-export const pickUpcomingExams = (exams: unknown, limit = 8): NormalizedExam[] => {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
-  const normalized = (Array.isArray(exams) ? exams : []).map(normalizeExam)
-
-  const upcoming = normalized
-    .filter((item) => {
-      const day = parseDay(item.exam_date)
-      if (!day) return true
-      return day >= today
-    })
-    .sort((a, b) => {
-      const da = parseDay(a.exam_date)
-      const db = parseDay(b.exam_date)
-      const ta = da?.getTime() || Number.MAX_SAFE_INTEGER
-      const tb = db?.getTime() || Number.MAX_SAFE_INTEGER
-      return ta - tb
-    })
-
-  const tomorrowKey = getTomorrowKey()
-  return upcoming.slice(0, limit).map((item) => ({
-    ...item,
-    is_tomorrow: toDayKey(parseDay(item.exam_date)) === tomorrowKey
-  }))
-}
+export { normalizeExam, pickUpcomingExams, type NormalizedExam } from '../domain/examAgenda'
 
 export const buildTomorrowExamSignature = (exams: unknown): string => {
   const rows = (Array.isArray(exams) ? exams : [])

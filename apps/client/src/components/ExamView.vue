@@ -4,6 +4,7 @@ import { createAcademicRequests } from '../features/academic/academicRequests'
 import { createVisibleRetry } from '../features/academic/visibleRetry'
 import axios from 'axios'
 import { daysToExam, examWindow } from '../domain/examTime'
+import { examWidgetSnapshot } from '../domain/examAgenda'
 import { fetchWithCache, getStaleCachedData } from '../utils/api.js'
 import { formatRelativeTime } from '../utils/time.js'
 import {
@@ -147,6 +148,17 @@ const processedExams = computed(() => {
 const futureCount = computed(() => processedExams.value.filter(e => !isPassed(e)).length)
 const passedCount = computed(() => processedExams.value.filter(e => isPassed(e)).length)
 
+// The timetable may open on a past term before the list of current terms arrives.
+let pendingWidget = null
+const publishExamWidget = () => {
+  if (!pendingWidget || !currentSemester.value) return
+  const { term, rows } = pendingWidget
+  pendingWidget = null
+  if (term !== currentSemester.value || selectedSemester.value !== term) return
+  const snapshot = examWidgetSnapshot(rows)
+  if (snapshot) writeExamToWidget(snapshot).catch(() => {})
+}
+
 // 获取学期列表
 const fetchSemesters = async () => {
   const request = requests.begin('terms')
@@ -162,6 +174,7 @@ const fetchSemesters = async () => {
       const sorted = normalizeSemesterList(data.semesters || [])
       semesters.value = mergeSemesterOptions(sorted, selectedSemester.value)
       currentSemester.value = resolveCurrentSemester(sorted, data.current || '')
+      publishExamWidget()
       if (!selectedSemester.value) {
         selectedSemester.value = currentSemester.value || sorted[0] || ''
         semesters.value = mergeSemesterOptions(semesters.value, selectedSemester.value)
@@ -182,6 +195,7 @@ const fetchExams = async (options = {}) => {
   if (!request.current()) return
   const sid = props.studentId
   const term = selectedSemester.value
+  pendingWidget = null
   const cacheKey = `exams:${props.studentId}:${selectedSemester.value || 'current'}`
   const staleApplied = applyStaleExamSnapshot(cacheKey)
   if (!staleApplied && displayedExamCacheKey.value && displayedExamCacheKey.value !== cacheKey) {
@@ -224,24 +238,9 @@ const fetchExams = async (options = {}) => {
       // fetchWithCache 已负责写入成功结果，不在页面重复序列化和落盘。
       if (data.offline) scheduleExamRealtimeRetry()
       else clearExamRealtimeRetry()
-      // 成功查询本学期考试后，空列表也必须同步，避免永久留下上学期考场。
-      // 用户手动查看旧学期、离线旧缓存时不应污染首页 Widget。
-      if (!data.offline && (!currentSemester.value || selectedSemester.value === currentSemester.value)) {
-        const futureExams = exams.value
-          .filter(e => !isPassed(e))
-          .sort(byStart)
-        const daysLeft = futureExams.length ? daysUntilExam(futureExams[0].exam_date) : -1
-        writeExamToWidget({
-          exams: futureExams.slice(0, 3).map(e => ({
-            course_name: e.course_name || '',
-            exam_date: e.exam_date || '',
-            exam_time: e.exam_time || '',
-            location: e.location || '',
-            seat_no: e.seat_no || ''
-          })),
-          days_left: daysLeft ?? -1,
-          updated_at: new Date().toISOString()
-        }).catch(() => {})
+      if (!data.offline) {
+        pendingWidget = { term, rows: data.data }
+        publishExamWidget()
       }
     } else {
       error.value = data?.error || t('exam.error.fetchFailed')
