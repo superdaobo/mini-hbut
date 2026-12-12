@@ -280,6 +280,7 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
       isTestAccountSession: () => false,
       readCachedScheduleMeta: () => null,
       readCachedScheduleMetaForSemester: () => null,
+      updateStoredScheduleMeta: (meta: unknown) => storage.set('hbu_schedule_meta', JSON.stringify(meta)),
       isVacationPreviousMeta: (meta: any) =>
         String(meta?.auto_strategy || '').trim() === 'vacation_previous' ||
         String(meta?.vacation_notice || '').includes('当前为假期'),

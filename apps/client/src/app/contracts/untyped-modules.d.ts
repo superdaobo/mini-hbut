@@ -71,8 +71,9 @@ declare module '*/schedule_prefetch.js' {
   export function clearScheduleRenderSnapshot(studentId?: string): void
   export function updateStoredScheduleMeta(
     meta: Record<string, unknown>,
-    fallbackSemester?: string
-  ): void
+    fallbackSemester?: string,
+    options?: { fromCache?: boolean }
+  ): string
   export function buildScheduleCacheKey(studentId: string, semester?: string): string
   export function hasScheduleRenderSnapshot(studentId: string, semester?: string): boolean
   export function writeScheduleRenderSnapshot(

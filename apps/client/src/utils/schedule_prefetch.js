@@ -70,25 +70,27 @@ const readScheduleMeta = () => {
   return readJSON(SCHEDULE_META_KEY, {})
 }
 
-export const updateStoredScheduleMeta = (meta, fallbackSemester = '') => {
+/** Only an update for the same term can inherit missing fields. An empty vacation notice clears it. */
+export const updateStoredScheduleMeta = (meta, fallbackSemester = '', { fromCache = false } = {}) => {
   if (isTestAccountSession()) return toSafeText(meta?.semester || fallbackSemester)
   const cached = readScheduleMeta()
-  const semester = toSafeText(meta?.semester || fallbackSemester || cached?.semester)
-  const startDate = toSafeText(meta?.start_date || cached?.start_date)
-  const week = toPositiveInt(meta?.current_week || cached?.current_week, 1)
-  const totalWeeks = toPositiveInt(meta?.total_weeks || cached?.total_weeks, 25)
-  const vacationNotice = toSafeText(meta?.vacation_notice || cached?.vacation_notice)
-  localStorage.setItem(
-    SCHEDULE_META_KEY,
-    JSON.stringify({
-      semester,
-      start_date: startDate,
-      current_week: week,
-      total_weeks: totalWeeks,
-      vacation_notice: vacationNotice,
-      calendar_fix_version: SCHEDULE_CALENDAR_FIX_VERSION
-    })
-  )
+  const semester = toSafeText(meta?.semester || fallbackSemester || cached.semester)
+  if (!semester) return ''
+  const same = semester === cached.semester ? cached : {}
+  const week = Number(meta?.current_week ?? same.current_week)
+  const total = toPositiveInt(meta?.total_weeks, toPositiveInt(same.total_weeks, 25))
+  const start = toSafeText(meta?.start_date || same.start_date)
+  const verified = !fromCache && SEMESTER_START_DATE_RE.test(toSafeText(meta?.start_date))
+  const next = {
+    ...same,
+    semester,
+    start_date: start,
+    current_week: Number.isInteger(week) && week >= 0 ? Math.min(week, total) : 1,
+    total_weeks: total,
+    vacation_notice: toSafeText(meta?.vacation_notice ?? same.vacation_notice),
+    calendar_fix_version: verified ? SCHEDULE_CALENDAR_FIX_VERSION : same.calendar_fix_version
+  }
+  if (Object.keys(next).some(key => next[key] !== cached[key])) writeJSON(SCHEDULE_META_KEY, next)
   return semester
 }
 
@@ -821,7 +823,7 @@ export const warmupScheduleForStudent = async (studentId, options = {}) => {
   }
 
   if (authoritative || !previousStoredSemester) {
-    selectedSemester = updateStoredScheduleMeta(picked.payload?.meta, selectedSemester)
+    selectedSemester = updateStoredScheduleMeta(picked.payload?.meta, selectedSemester, { fromCache: !authoritative })
   }
 
   // 兼容旧逻辑：同时维护学期 key 与默认 key，保证首页和通知模块读取一致。

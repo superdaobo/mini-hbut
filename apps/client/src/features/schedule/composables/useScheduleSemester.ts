@@ -5,8 +5,8 @@
  */
 import { computed, ref, watch } from 'vue'
 import { isTestAccountSession } from '../../../utils/test_account.js'
-import { recordSemesterStartDate } from '../../../utils/schedule_prefetch.js'
-import { SCHEDULE_META_KEY, getWeekDays } from '../constants'
+import { recordSemesterStartDate, updateStoredScheduleMeta } from '../../../utils/schedule_prefetch.js'
+import { getWeekDays } from '../constants'
 import { readStoredSemester } from '../utils/semester'
 import { formatLocalDateKey, parseLocalIsoDate, resolveWeekOfToday } from '../utils/weeks'
 
@@ -110,24 +110,13 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
         selectedWeek.value = nextWeekOfToday
       }
       if (!isTestAccountSession() && ownerSemester) {
-        try {
-          const raw = localStorage.getItem(SCHEDULE_META_KEY)
-          const parsed = raw ? JSON.parse(raw) : {}
-          const base = parsed && typeof parsed === 'object' ? parsed : {}
-          const sameSemesterBase =
-            String(base.semester || '').trim() === ownerSemester ? base : {}
-          localStorage.setItem(SCHEDULE_META_KEY, JSON.stringify({
-            ...(base.calendar_fix_version ? { calendar_fix_version: base.calendar_fix_version } : {}),
-            ...sameSemesterBase,
-            semester: ownerSemester,
-            start_date: startDateStr.value || sameSemesterBase.start_date || '',
-            current_week: nextWeekOfToday,
-            total_weeks: totalWeeks.value || sameSemesterBase.total_weeks || 25,
-            vacation_notice: vacationNotice.value || sameSemesterBase.vacation_notice || ''
-          }))
-        } catch {
-          // 忽略存储写入异常
-        }
+        updateStoredScheduleMeta({
+          semester: ownerSemester,
+          start_date: startDateStr.value,
+          current_week: nextWeekOfToday,
+          total_weeks: totalWeeks.value,
+          vacation_notice: vacationNotice.value
+        }, ownerSemester, { fromCache: true })
       }
     }
     return true
@@ -175,13 +164,13 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
 
     if (!isTestAccountSession()) {
       try {
-        localStorage.setItem(SCHEDULE_META_KEY, JSON.stringify({
+        updateStoredScheduleMeta({
           semester: resolvedSemester,
           start_date: startDateStr.value,
           current_week: currentWeek.value,
           total_weeks: totalWeeks.value,
           vacation_notice: vacationNotice.value
-        }))
+        }, resolvedSemester, { fromCache: true })
         // #750：同步「学期 → 开学日」映射，供时间驱动应选学期判定使用
         if (resolvedSemester && startDateStr.value) {
           recordSemesterStartDate(resolvedSemester, startDateStr.value)

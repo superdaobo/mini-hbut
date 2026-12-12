@@ -15,7 +15,7 @@ import HomeFocusList from '../features/home/HomeFocusList.vue'
 import HomeSearchAnswer from '../features/home/HomeSearchAnswer.vue'
 import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../features/home/homeCatalog'
 import { readStoredSemesterMeta as readCachedScheduleMeta } from '../utils/semester.js'
-import { readScheduleLockDetail } from '../utils/schedule_prefetch.js'
+import { readScheduleLockDetail, updateStoredScheduleMeta } from '../utils/schedule_prefetch.js'
 import { useUiSettings } from '../utils/ui_settings'
 import { buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
 import { getTemperatureColor, getTemperatureRangeStyle } from '../utils/weather_visuals'
@@ -591,22 +591,9 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
       if (!isCurrentRequest()) return
       const week = getCurrentWeek(nextPayload?.meta, semesterForCustom)
       if (nextPayload?.meta && !isTestAccountSession()) {
-        try {
-          const rawCachedMeta = readCachedScheduleMeta() || {}
-          const sameSemesterCachedMeta = readCachedScheduleMetaForSemester(semesterForCustom) || {}
-          const resolvedTotalWeeks = Number(nextPayload.meta.total_weeks || sameSemesterCachedMeta.total_weeks || 25)
-          localStorage.setItem('hbu_schedule_meta', JSON.stringify({
-            ...(rawCachedMeta.calendar_fix_version ? { calendar_fix_version: rawCachedMeta.calendar_fix_version } : {}),
-            ...sameSemesterCachedMeta,
-            semester: semesterForCustom,
-            start_date: String(nextPayload.meta.start_date || sameSemesterCachedMeta.start_date || '').trim(),
-            current_week: week,
-            total_weeks: Number.isFinite(resolvedTotalWeeks) && resolvedTotalWeeks > 0 ? Math.floor(resolvedTotalWeeks) : 25,
-            vacation_notice: nextPayload.meta.vacation_notice ?? sameSemesterCachedMeta.vacation_notice ?? ''
-          }))
-        } catch {
-          // 忽略受限存储写入异常，不阻断今日课表渲染
-        }
+        updateStoredScheduleMeta({ ...nextPayload.meta, current_week: week }, semesterForCustom, {
+          fromCache: !isFresh || !!nextPayload.offline
+        })
       }
       const remoteCourses = Array.isArray(nextPayload?.data) ? nextPayload.data : []
       // #871：首页与课表页消费同一份有效课表——已移除的教务课程不得出现在今日安排与课程搜索

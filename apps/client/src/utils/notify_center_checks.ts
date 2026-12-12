@@ -7,8 +7,10 @@ import { setCachedData } from './api.js'
 import {
   markScheduleSwitchPending,
   queueScheduleSemesterPopup,
-  readScheduleLock
+  readScheduleLock,
+  updateStoredScheduleMeta
 } from './schedule_prefetch.js'
+import { readStoredScheduleSemester, semesterIsNewer } from './semester.js'
 import { platformBridge } from '../platform'
 import { pushDebugLog } from './debug_logger'
 import { examWidgetSnapshot } from '../domain/examAgenda'
@@ -300,52 +302,42 @@ const refreshScheduleSilently = async (studentId: string): Promise<ScheduleRefre
     )
     const data = res?.data as {
       success?: boolean
+      offline?: boolean
       error?: unknown
       meta?: Record<string, unknown>
       data?: unknown
     } | null
-    if (!data?.success) {
+    if (!data?.success || data.offline || !Array.isArray(data.data)) {
       return {
         success: false,
         error: toSafeText(data?.error || t('notify.error.scheduleRefresh'))
       }
     }
     const incomingSemester = toSafeText(data?.meta?.semester)
-    const total = Array.isArray(data.data) ? data.data.length : 0
+    const total = data.data.length
     const lockedSemester = readScheduleLock(studentId)
+    const active = lockedSemester || readStoredScheduleSemester()
+    const differs = !!active && incomingSemester !== active
+    const newerPublished = total > 0 && semesterIsNewer(incomingSemester, active)
+    const hasSwitchableNewSemester = !!lockedSemester && differs && newerPublished
+    const keepActive = differs && (!!lockedSemester || !newerPublished)
 
-    setCachedData(`schedule:${studentId}`, data)
-    if (incomingSemester) {
-      setCachedData(`schedule:${studentId}:${incomingSemester}`, data)
+    if (incomingSemester) setCachedData(`schedule:${studentId}:${incomingSemester}`, data)
+    if (!keepActive) {
+      setCachedData(`schedule:${studentId}`, data)
+      if (data.meta) updateStoredScheduleMeta(data.meta, incomingSemester)
     }
-
-    const hasSwitchableNewSemester =
-      !!lockedSemester &&
-      !!incomingSemester &&
-      incomingSemester !== lockedSemester &&
-      total > 0
-
     if (hasSwitchableNewSemester) {
-      // 仅标记"下次进入课表自动切换"，避免当前会话立即抖动。
+      // Only a published, newer term can queue a switch. Reminders still belong to the active term.
       markScheduleSwitchPending(studentId, incomingSemester, 'notify-background')
       queueScheduleSemesterPopup(studentId, incomingSemester, 'new-semester')
-    } else if (data?.meta) {
-      const semesterForMeta = lockedSemester || incomingSemester
-      localStorage.setItem(
-        'hbu_schedule_meta',
-        JSON.stringify({
-          semester: semesterForMeta,
-          start_date: toSafeText(data.meta.start_date),
-          current_week: Number(data.meta.current_week || 0)
-        })
-      )
     }
 
     return {
       success: true,
       total,
-      semester: incomingSemester,
-      current_week: Number(data?.meta?.current_week || 0),
+      semester: keepActive ? active : incomingSemester,
+      current_week: keepActive ? undefined : Number(data.meta?.current_week || 0),
       locked_semester: lockedSemester,
       pending_switch: hasSwitchableNewSemester
     }
