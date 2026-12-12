@@ -38,6 +38,76 @@ pub struct BackupReport {
     pub keep_policy: usize,
 }
 
+// 历史备份名由 {stem}-{yyyyMMdd-HHmmss.fff}-{pid}-{seq}.{ext} 组成。
+// 删除时必须验证整个后缀，避免误删同名前缀的其他库、手工副本和符号链接。
+fn matches_backup_name(name: &str, stem: &str, extension: &str) -> bool {
+    let Some(suffix) = name
+        .strip_prefix(stem)
+        .and_then(|s| s.strip_prefix('-'))
+        .and_then(|s| s.strip_suffix(extension))
+        .and_then(|s| s.strip_suffix('.'))
+    else {
+        return false;
+    };
+    let mut parts = suffix.rsplitn(3, '-');
+    let (Some(seq), Some(pid), Some(time)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    seq.len() >= 4
+        && seq.bytes().all(|c| c.is_ascii_digit())
+        && seq.parse::<usize>().is_ok()
+        && pid.bytes().all(|c| c.is_ascii_digit())
+        && pid.parse::<u32>().is_ok()
+        && time.len() == 19
+        && chrono::NaiveDateTime::parse_from_str(time, "%Y%m%d-%H%M%S%.3f").is_ok()
+}
+
+fn matching_backups(dir: &Path, stem: &str, extension: &str) -> Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(io_to_rusqlite_err)? {
+        let entry = entry.map_err(io_to_rusqlite_err)?;
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| matches_backup_name(name, stem, extension))
+        {
+            continue;
+        }
+        match entry.file_type() {
+            Ok(kind) if kind.is_file() => paths.push(entry.path()),
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(io_to_rusqlite_err(error))
+            }
+            _ => {}
+        }
+    }
+    paths.sort_unstable();
+    Ok(paths)
+}
+
+fn prune_backups(
+    dir: &Path,
+    stem: &str,
+    extension: &str,
+    keep: usize,
+) -> Result<(Vec<PathBuf>, usize)> {
+    // 只串行化最终的列举和清理，不阻塞其他 SQLite 快照生成。
+    static PRUNE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = PRUNE_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+    let paths = matching_backups(dir, stem, extension)?;
+    let kept = paths.len().min(keep);
+    let count = paths.len() - kept;
+    let mut pruned = Vec::with_capacity(count);
+    for old in paths.into_iter().take(count) {
+        match std::fs::remove_file(&old) {
+            Ok(()) => pruned.push(old),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_to_rusqlite_err(error)),
+        }
+    }
+    Ok((pruned, kept))
+}
+
 /// 备份数据库到 `backup_dir`（显式调用，不自动执行）。
 ///
 /// - 使用 SQLite 在线备份 API，源库无需关闭，可安全备份 WAL 模式库；
@@ -119,28 +189,11 @@ pub fn backup_database<P: AsRef<Path>, Q: AsRef<Path>>(
         std::fs::rename(&tmp_path, &final_path).map_err(io_to_rusqlite_err)?;
 
         // 有限保留：按文件名排序（时间戳前缀），只留最新 keep 份
-        let mut candidates: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .map_err(io_to_rusqlite_err)?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .map(|n| n.starts_with(&format!("{stem}-")) && n.ends_with(".db"))
-                    .unwrap_or(false)
-            })
-            .collect();
-        candidates.sort();
-        let mut pruned = Vec::new();
-        while candidates.len() > keep {
-            let old = candidates.remove(0);
-            std::fs::remove_file(&old).map_err(io_to_rusqlite_err)?;
-            pruned.push(old);
-        }
-
+        let (pruned, kept) = prune_backups(&dir, &stem, "db", keep)?;
         Ok(BackupReport {
             backup_path: final_path,
             pruned,
-            kept: candidates.len(),
+            kept,
             keep_policy: keep,
         })
     })();
@@ -210,29 +263,11 @@ pub fn backup_database_encrypted<P: AsRef<Path>, Q: AsRef<Path>>(
             .map_err(secret_to_rusqlite_err)?;
         std::fs::rename(&tmp_path, &final_path).map_err(io_to_rusqlite_err)?;
 
-        let mut candidates: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .map_err(io_to_rusqlite_err)?
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .map(|name| {
-                        name.starts_with(&format!("{stem}-")) && name.ends_with(".mhbbackup")
-                    })
-                    .unwrap_or(false)
-            })
-            .collect();
-        candidates.sort();
-        let mut pruned = Vec::new();
-        while candidates.len() > keep {
-            let old = candidates.remove(0);
-            std::fs::remove_file(&old).map_err(io_to_rusqlite_err)?;
-            pruned.push(old);
-        }
+        let (pruned, kept) = prune_backups(&dir, &stem, "mhbbackup", keep)?;
         Ok(EncryptedBackupReport {
             backup_path: final_path,
             pruned,
-            kept: candidates.len(),
+            kept,
             keep_policy: keep,
         })
     })();
@@ -285,18 +320,7 @@ pub fn list_backups<P: AsRef<Path>, Q: AsRef<Path>>(
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "db".to_string());
-    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map_err(io_to_rusqlite_err)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.starts_with(&format!("{stem}-")) && n.ends_with(".db"))
-                .unwrap_or(false)
-        })
-        .collect();
-    out.sort();
-    Ok(out)
+    matching_backups(dir, &stem, "db")
 }
 
 /// 校验备份文件可读且未损坏：能打开并执行 PRAGMA integrity_check。
@@ -556,6 +580,33 @@ mod tests {
             .to_string_lossy()
             .starts_with("other-"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn retention_never_claims_similar_names_or_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        for extension in ["db", "mhbbackup"] {
+            let first = format!("grades-20261201-123456.000-8-0001.{extension}");
+            let last = format!("grades-20261201-123456.000-8-0002.{extension}");
+            let others = [
+                format!("grades-other-20261201-123456.000-8-0000.{extension}"),
+                format!("grades-20260000-000000.000-8-0001.{extension}"),
+                format!("grades-manual.{extension}"),
+                format!("grades-20261201-123456.000-8-custom.{extension}"),
+            ];
+            for name in others.iter().chain([&first, &last]) {
+                std::fs::write(dir.join(name), b"fixture").unwrap();
+            }
+            let folder = dir.join(format!("grades-20261201-123456.000-8-0000.{extension}"));
+            std::fs::create_dir(&folder).unwrap();
+            let (removed, kept) = prune_backups(dir, "grades", extension, 1).unwrap();
+            assert_eq!(removed, vec![dir.join(first)]);
+            assert_eq!(kept, 1);
+            assert!(dir.join(last).is_file());
+            assert!(folder.is_dir());
+            assert!(others.iter().all(|name| dir.join(name).is_file()));
+        }
     }
 
     /// 加密备份 → 恢复：恢复目标必须不存在；错误密钥必须被拒绝。
