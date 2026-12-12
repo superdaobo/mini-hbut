@@ -41,10 +41,6 @@ vi.mock('../../platform/deep_link', async (importOriginal) => {
   }
 })
 
-vi.mock('../../platform/notification_actions', () => ({
-  resolveNotificationActionTarget: vi.fn(() => ({ view: 'home' }))
-}))
-
 vi.mock('../../navigation/app_navigation', () => ({
   normalizeViewName: (view: unknown) => String(view || '')
 }))
@@ -64,6 +60,7 @@ vi.mock('../../features/school_login/overlayHost', () => ({
 import { listen as listenTauriEvent } from '@tauri-apps/api/event'
 import { createNotificationCoordinator, msUntilNextDayCrossover } from './NotificationCoordinator'
 import { isTauriRuntime } from '../../platform/native'
+import { isTestAccountSession } from '../../utils/test_account.js'
 import { tryWriteSnapshotFromCache } from '../../utils/widget_bridge'
 import { installMiniHbutDeepLinkListeners } from '../../platform/deep_link'
 import { APP_CENTER_SCHOOL_LOGIN_EVENT } from '../../features/appCenter/appCenterController'
@@ -149,6 +146,43 @@ describe('#759 小组件跨天定时器', () => {
     coordinator.scheduleWidgetCrossDayTimer()
     vi.advanceTimersByTime((24 * 3600 + 60) * 1000)
     expect(mockTryWrite).not.toHaveBeenCalled()
+  })
+})
+
+describe('Android 后台通知冷、热启动', () => {
+  beforeEach(() => {
+    vi.mocked(installMiniHbutDeepLinkListeners).mockClear()
+    vi.stubGlobal('window', { addEventListener: vi.fn(), setInterval, clearInterval, setTimeout })
+  })
+  afterEach(() => {
+    vi.mocked(installMiniHbutDeepLinkListeners).mockClear()
+    vi.mocked(isTestAccountSession).mockReturnValue(false)
+  })
+  it('冷启动等待用户恢复完成，热启动不重复入栈', () => {
+    const { coordinator, state, runtime } = makeRuntime('')
+    state.mutable.appBootstrapped = false
+    coordinator.installWidgetDeeplinkListeners()
+    const dispatch = vi.mocked(installMiniHbutDeepLinkListeners).mock.calls[0][0]
+    dispatch({ kind: 'notification', view: 'exams' }, 'cold-start')
+    vi.advanceTimersByTime(300)
+    expect(runtime.navigation.goToView).not.toHaveBeenCalled()
+    state.studentId.value = SID
+    state.mutable.appBootstrapped = true
+    vi.advanceTimersByTime(100)
+    expect(runtime.navigation.goToView).toHaveBeenCalledWith('exams', { push: true })
+    state.currentView.value = 'exams'
+    dispatch({ kind: 'notification', view: 'exams' }, 'warm')
+    expect(runtime.navigation.goToView).toHaveBeenCalledTimes(1)
+  })
+  it('退出后或演示会话忽略之前的系统通知', () => {
+    const { coordinator, state, runtime } = makeRuntime('')
+    coordinator.installWidgetDeeplinkListeners()
+    const dispatch = vi.mocked(installMiniHbutDeepLinkListeners).mock.calls[0][0]
+    dispatch({ kind: 'notification', view: 'school_inbox' }, 'warm')
+    state.studentId.value = SID
+    vi.mocked(isTestAccountSession).mockReturnValue(true)
+    dispatch({ kind: 'notification', view: 'grades' }, 'warm')
+    expect(runtime.navigation.goToView).not.toHaveBeenCalled()
   })
 })
 

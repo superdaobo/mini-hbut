@@ -6,6 +6,7 @@ const ALLOWED_NOTIFICATION_TARGETS = new Set([
   'notifications',
   'schedule',
   'grades',
+  'school_inbox',
   'exams',
   'electricity',
   'classroom',

@@ -53,6 +53,7 @@ export const SCHOOL_LOGIN_CODE_PATTERN = /^[A-Za-z0-9_-]{22}$/
 export type MiniHbutDeepLink =
   | { kind: 'widget-schedule'; date: string; period: number; source: string }
   | { kind: 'navigate'; view: 'electricity' | 'exams'; source: string }
+  | { kind: 'notification'; view: 'grades' | 'exams' | 'school_inbox' }
   | { kind: 'identity'; requestId: string; handoff: string }
   // P2-4（#1208）：OIDC 授权码+PKCE 回调；code/state 仅透传给 identity_oidc_complete，
   // 不得写入 console/存储/URL 历史（与 #621 handoff 同款短期 opaque 纪律）
@@ -129,6 +130,15 @@ export const parseMiniHbutDeepLink = (rawUrl: string): MiniHbutDeepLinkResult =>
   }
 
   const host = url.hostname
+  // 后台通知只允许固定的目标页。拒绝额外查询、片段、路径别名和任意跳转。
+  if (host === 'notification') {
+    const view = url.pathname.slice(1)
+    if ((view === 'grades' || view === 'exams' || view === 'school_inbox') &&
+        trimmed === `${MINI_HBUT_SCHEME}://notification/${view}`) {
+      return { ok: true, link: { kind: 'notification', view } }
+    }
+    return fail('invalid-url', '不支持的链接')
+  }
   if (host === 'schedule') {
     const date = url.searchParams.get('date') || ''
     const periodRaw = url.searchParams.get('period') || ''

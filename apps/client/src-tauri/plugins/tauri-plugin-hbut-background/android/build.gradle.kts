@@ -35,6 +35,7 @@ sourceSets {
             exclude("**/BusinessChecksWorker.kt")
             exclude("**/BusinessChecksScheduler.kt")
             exclude("**/BusinessNotificationSender.kt")
+            exclude("**/NotificationDestination.kt")
         }
     }
 }

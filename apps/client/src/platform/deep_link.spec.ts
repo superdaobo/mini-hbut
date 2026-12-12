@@ -3,6 +3,8 @@
 // #621 Parser contract（11 项）+ widget 生成迁移 + 监听器平台分支。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolveNotificationActionTarget } from './notification_actions'
 import {
   buildMiniHbutDeepLink,
   IDENTITY_HANDOFF_PATTERN,
@@ -24,6 +26,27 @@ const expectGenericError = (result: ReturnType<typeof parseMiniHbutDeepLink>, co
   // 通用安全消息：不得包含任何输入内容（URL / request_id / handoff 不回显）
   expect(result.error.message.length).toBeGreaterThan(0)
 }
+
+describe('Android 后台通知跳转', () => {
+  it('原生三个固定目标均能走统一深链与通知准入规则', () => {
+    const source = readFileSync('src-tauri/plugins/tauri-plugin-hbut-background/android/src/main/kotlin/' +
+      'com/hbut/mini/background/NotificationDestination.kt', 'utf8')
+    const destinations = Array.from(source.matchAll(/\w+\("([a-z_]+)", (\d+)\)/g))
+    expect(destinations.map(m => m[1])).toEqual(['grades', 'exams', 'school_inbox'])
+    expect(new Set(destinations.map(m => m[2])).size).toBe(3)
+    const template = source.match(/Uri\.parse\("([^"]+)"\)/)?.[1]
+    for (const [, view] of destinations) {
+      const result = parseMiniHbutDeepLink(template?.replace('$view', view) ?? '')
+      expect(result).toEqual({ ok: true, link: { kind: 'notification', view } })
+      if (result.ok) expect(resolveNotificationActionTarget(result.link).view).toBe(view)
+    }
+  })
+
+  it.each(['', '/settings', '/grades?extra=1', '/grades#details', '/foo/../grades',
+    '/grades/extra', '/grades/', ':8000/grades', '/%67rades'])('拒绝额外参数或未登记页面 %s', suffix => {
+    expectGenericError(parseMiniHbutDeepLink('minihbut://notification' + suffix), 'invalid-url')
+  })
+})
 
 // ─── 1. 小组件现有链接行为不变 ────────────────────────────────────────────────
 

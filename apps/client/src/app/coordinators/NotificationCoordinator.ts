@@ -85,6 +85,14 @@ export const createNotificationCoordinator = (runtime: AppRuntime): Notification
   // #621：统一深链分发（widget / identity 共用同一 parser 与监听入口）。
   // 深链解析已迁移到 src/platform/deep_link.ts；widget 保持原行为，identity 进入 IdentityCoordinator。
   const dispatchMiniHbutDeepLink = (link: MiniHbutDeepLink, delivery: DeepLinkDelivery) => {
+    if (link.kind === 'notification') {
+      runAfterBoot(() => {
+        if (!state.studentId.value || isTestAccountSession()) return
+        const { view } = resolveNotificationActionTarget(link)
+        if (state.currentView.value !== view) runtime.navigation.goToView(view, { push: true })
+      })
+      return
+    }
     if (link.kind === 'widget-schedule') {
       runAfterBoot(() =>
         handleWidgetDeeplinkPayload({
