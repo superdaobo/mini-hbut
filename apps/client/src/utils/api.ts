@@ -14,6 +14,8 @@ export interface CacheResult<T = unknown> {
   fromCache: boolean
   timestamp: number
   stale?: boolean
+  /** Caller owns the single refresh after painting this cached result. */
+  shouldRevalidate?: true
   demo?: boolean
   // P0-1（#1158）：离线且无可用 JS 缓存时，fetchWithCache 返回的标准空态标记。
   // 视图据此渲染「离线且暂无缓存数据」的可读态（common.offline.noCache），而非原始错误。
@@ -22,6 +24,8 @@ export interface CacheResult<T = unknown> {
 
 export interface FetchWithCacheOptions {
   staleWhileRevalidate?: boolean
+  /** For views that must apply the fresh response to visible state as well as the cache. */
+  revalidateByCaller?: boolean
   priority?: string
   forceRemote?: boolean
   timeoutMs?: number
@@ -840,6 +844,7 @@ export async function fetchWithCache<T extends ApiPayload>(
     // 成功则 refreshCacheInBackground 内部会清除 maintenanceFlag 并更新缓存，
     // 避免标志永久粘滞导致每次都显示离线；退避窗口内跳过，防止持续打后端。
     if (maintenanceMode && !forceRemote && isJwxtCacheKey(key) && !isMaintenanceBackoffActive()) {
+      if (requestOptions.revalidateByCaller) return { ...cached, data, fromCache: true, shouldRevalidate: true }
       refreshCacheInBackground(key, remoteFetcher, 'background', signal).catch(() => {})
     }
     return { ...cached, data, fromCache: true }
@@ -850,7 +855,9 @@ export async function fetchWithCache<T extends ApiPayload>(
     if (stale) {
       cacheDebug('[Cache] Maintenance mode stale HIT for key:', key)
       recordRequestMetric(key, { source: 'stale-cache', start: Date.now(), stale: true, priority })
+      const retry = requestOptions.revalidateByCaller && isJwxtCacheKey(key) && !isMaintenanceBackoffActive()
       return {
+        ...(retry ? { shouldRevalidate: true as const } : {}),
         data: withOfflineMeta(stale.data, stale.timestamp),
         fromCache: true,
         timestamp: stale.timestamp,
@@ -866,6 +873,7 @@ export async function fetchWithCache<T extends ApiPayload>(
       recordRequestMetric(key, { source: 'stale-cache', start: Date.now(), stale: true, priority })
       // 维护退避窗口内跳过后台刷新，避免弱网/故障期持续打后端；窗口外允许重试一次。
       if (!isJwxtCacheKey(key) || !isMaintenanceBackoffActive()) {
+        if (requestOptions.revalidateByCaller) return { ...stale, shouldRevalidate: true }
         refreshCacheInBackground(key, remoteFetcher, 'background', signal).catch(() => {})
       }
       return stale

@@ -648,13 +648,18 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       const cacheKey = requestedSemester
         ? `schedule:${props.studentId}:${requestedSemester}`
         : `schedule:${props.studentId}`
-      const { data, fromCache, stale } = await fetchWithCache(cacheKey, async () => {
+      const { data, fromCache, stale, shouldRevalidate } = await fetchWithCache(cacheKey, async () => {
         const res = await axios.post(`${API_BASE}/v2/schedule/query`, {
           student_id: sid,
           semester: requestedSemester || undefined
         }, { signal: request.signal })
         return res.data
-      }, undefined, { ...DEFAULT_SWR_OPTIONS, ...(forceRemote ? { forceRemote: true } : {}), signal: request.signal })
+      }, undefined, {
+        forceRemote,
+        staleWhileRevalidate: !forceRemote,
+        revalidateByCaller: true,
+        signal: request.signal
+      })
 
       if (!isCurrentFetch()) return false
 
@@ -663,14 +668,12 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
         const treatAsSilentCache =
           !!String(props.studentId || '').trim() &&
           (!!fromCache || !!data?.offline || !!stale)
-        if (!treatAsSilentCache) {
-          revalidatePendingOnline.value = false
-        }
+        revalidatePendingOnline.value = !!data?.offline && !shouldRevalidate
         applySchedulePayload(data, requestedSemester, {
           silentCachePaint: treatAsSilentCache
         })
-        // 若本次是陈旧/离线标记缓存，后台再拉一次真源（不阻塞、失败路径才亮条）
-        if (treatAsSilentCache && data?.offline) {
+        // 仅接管缓存层允许的补刷。维护退避和刚刚失败的真实请求均等待下次恢复。
+        if (shouldRevalidate) {
           void revalidateScheduleOnline(semester.semester.value || requestedSemester)
         }
         await loadCustomCourses(semester.semester.value || requestedSemester)
