@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readContractSource } from './contract_source_test'
+import { readContractSource, readContractTree } from './contract_source_test'
 
 const FA_NON_ICON_CLASSES = new Set([
   'fa-solid',
@@ -47,23 +47,21 @@ describe('website-demo FontAwesome 极简图标子集与瘦身契约 (#1423)', (
       'src/components/Dashboard.vue',
       'src/config/dashboard_modules.ts',
       'src/features/appCenter/components/HomeRecommendedApps.vue',
-      'src/features/home/dashboardSearchHelpers.js',
-      'src/features/home/HomeSearchAnswer.vue',
-      'src/features/home/HomeFocusList.vue',
-      'src/features/home/weatherData.ts',
       'src/components/GradeView.vue',
       'src/templates/views/SettingsView.html',
       'src/components/AnnouncementDetailModal.vue'
     ]
 
-    const requiredIcons = new Set<string>()
+    const home = readContractTree('src/features/home', /(?<!\.spec)\.(?:vue|ts|js|html)$/)
+    const requiredIcons = new Set(extractFaIconClasses(home))
     for (const file of filesToCheck) {
       for (const cls of extractFaIconClasses(readContractSource(file))) {
         requiredIcons.add(cls)
       }
     }
 
-    const missing = [...requiredIcons].filter((cls) => !subsetCss.includes(`.${cls}`))
+    const available = new Set([...subsetCss.matchAll(/\.(fa-[a-z0-9-]+)(?=\s*[,{}])/g)].map(hit => hit[1]))
+    const missing = [...requiredIcons].filter((cls) => !available.has(cls))
     expect(missing).toEqual([])
 
     // 确认 regular 线框样式均已生成专用规则
