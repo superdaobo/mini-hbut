@@ -7,7 +7,7 @@
 //! 子模块复用；学期键与序号互转、按日期推算等纯函数已收敛到 `crate::semester_catalog`。
 
 use super::super::*;
-use chrono::{Datelike, Duration, Local, NaiveDate, Weekday};
+use chrono::{Datelike, Duration, Local, NaiveDate};
 use reqwest::Url;
 use std::collections::{BTreeMap, HashSet};
 
@@ -684,118 +684,7 @@ impl HbutClient {
         item: &serde_json::Value,
         day_field: &str,
     ) -> Option<chrono::NaiveDate> {
-        let raw_day = item.get(day_field).and_then(|v| v.as_str())?;
-        if raw_day.trim().is_empty() {
-            return None;
-        }
-
-        // 优先兼容完整日期格式：2026-03-02 / 2026/03/02 / 2026-03-02 00:00:00 / RFC3339 等。
-        let parse_full_date = |value: &str| -> Option<NaiveDate> {
-            let text = value.trim();
-            if text.is_empty() {
-                return None;
-            }
-
-            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(text) {
-                return Some(dt.date_naive());
-            }
-
-            const FULL_FORMATS: [&str; 6] = [
-                "%Y-%m-%d",
-                "%Y/%m/%d",
-                "%Y.%m.%d",
-                "%Y-%m-%d %H:%M:%S",
-                "%Y/%m/%d %H:%M:%S",
-                "%Y.%m.%d %H:%M:%S",
-            ];
-            for fmt in FULL_FORMATS {
-                if let Ok(date) = NaiveDate::parse_from_str(text, fmt) {
-                    return Some(date);
-                }
-            }
-
-            let first_part = text
-                .split([' ', 'T'])
-                .find(|part| !part.trim().is_empty())
-                .unwrap_or("");
-            if first_part.len() >= 10 {
-                let candidate = &first_part[..10];
-                for fmt in ["%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d"] {
-                    if let Ok(date) = NaiveDate::parse_from_str(candidate, fmt) {
-                        return Some(date);
-                    }
-                }
-            }
-            None
-        };
-
-        if let Some(date) = parse_full_date(raw_day) {
-            return Some(date);
-        }
-
-        let ny = item.get("ny").and_then(|v| v.as_str())?; // 格式: "2024-08"
-        if ny.trim().is_empty() {
-            return None;
-        }
-
-        // 优先提取数字日期，兼容 "1"/"01"/"周一(01)" 等格式。
-        let day_digits: String = raw_day.chars().filter(|ch| ch.is_ascii_digit()).collect();
-        if day_digits.is_empty() {
-            return None;
-        }
-        let day: u32 = day_digits.parse().ok()?;
-        if day == 0 || day > 31 {
-            return None;
-        }
-
-        let (base_year, base_month) = ny.split_once('-')?;
-        let year: i32 = base_year.parse().ok()?;
-        let month: u32 = base_month.parse().ok()?;
-        if !(1..=12).contains(&month) {
-            return None;
-        }
-
-        let expected_weekday = match day_field {
-            "monday" => Some(Weekday::Mon),
-            "tuesday" => Some(Weekday::Tue),
-            "wednesday" => Some(Weekday::Wed),
-            "thursday" => Some(Weekday::Thu),
-            "friday" => Some(Weekday::Fri),
-            "saturday" => Some(Weekday::Sat),
-            "sunday" => Some(Weekday::Sun),
-            _ => None,
-        };
-
-        let shift_year_month = |base_year: i32, base_month: u32, delta: i32| -> (i32, u32) {
-            let month_index = base_year * 12 + (base_month as i32 - 1) + delta;
-            let y = month_index.div_euclid(12);
-            let m = month_index.rem_euclid(12) + 1;
-            (y, m as u32)
-        };
-
-        let mut candidates: Vec<(i32, NaiveDate)> = Vec::new();
-        for delta in [-1, 0, 1] {
-            let (candidate_year, candidate_month) = shift_year_month(year, month, delta);
-            if let Some(date) = NaiveDate::from_ymd_opt(candidate_year, candidate_month, day) {
-                candidates.push((delta.abs(), date));
-            }
-        }
-        if candidates.is_empty() {
-            return None;
-        }
-
-        if let Some(expected) = expected_weekday {
-            if let Some((_, date)) = candidates
-                .iter()
-                .filter(|(_, date)| date.weekday() == expected)
-                .min_by_key(|(distance, date)| (*distance, (date.year() - year).abs()))
-            {
-                return Some(*date);
-            }
-        }
-
-        candidates.sort_by_key(|(distance, date)| (*distance, (date.year() - year).abs()));
-        candidates.first().map(|(_, date)| *date)
+        hbut_domain::calendar::calendar_date(item, day_field)
     }
 }
 

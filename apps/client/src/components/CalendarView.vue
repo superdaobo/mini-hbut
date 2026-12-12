@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import axios from 'axios'
+import { calendarDay } from '../domain/calendarDay'
 import { fetchWithCache, getStaleCachedData, setCachedData, EXTRA_LONG_TTL } from '../utils/api.js'
 import { formatRelativeTime } from '../utils/time.js'
 import {
@@ -130,30 +131,6 @@ const isHolidayRemark = (text) => {
   return /(节|假|休|放假)/.test(text)
 }
 
-const normalizeDayNumber = (value) => {
-  if (value === null || value === undefined) return ''
-  const raw = String(value).trim()
-  if (!raw) return ''
-  const parts = raw.split(',').map(s => s.trim()).filter(Boolean)
-  const dayText = parts.length > 0 ? parts[parts.length - 1] : raw
-  const day = Number(dayText)
-  if (!Number.isFinite(day) || day <= 0) return ''
-  return String(day)
-}
-
-const buildDateFromNyDay = (ny, dayValue) => {
-  const day = normalizeDayNumber(dayValue)
-  if (!ny || !day) return null
-  const [yearText, monthText] = String(ny).split('-')
-  const year = Number(yearText)
-  const month = Number(monthText)
-  const dayNum = Number(day)
-  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(dayNum)) {
-    return null
-  }
-  return new Date(year, month - 1, dayNum)
-}
-
 const chineseLunarFormatter = (() => {
   try {
     return new Intl.DateTimeFormat('zh-CN-u-ca-chinese', {
@@ -253,9 +230,8 @@ const getMonthRemark = (item) => {
 }
 
 const buildDayCell = (item, dayKey) => {
-  const rawDate = normalizeDayNumber(item[dayKey])
+  const { label: rawDate, date: dateObj } = calendarDay(item.ny, dayKey, item[dayKey])
   const remark = getDayRemark(item, dayKey)
-  const dateObj = buildDateFromNyDay(item.ny, item[dayKey])
   const lunar = formatLunarText(dateObj)
   const computedFestival = getFestivalLabel(dateObj, lunar)
   const holiday = isHolidayRemark(remark) ? remark : computedFestival

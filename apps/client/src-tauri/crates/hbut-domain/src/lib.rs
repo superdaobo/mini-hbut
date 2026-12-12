@@ -2,6 +2,7 @@
 
 pub mod academic;
 pub mod auth;
+pub mod calendar;
 pub mod electricity;
 pub mod grade;
 pub mod periods;
