@@ -211,6 +211,15 @@ export async function verifyHomeLayouts(scenario) {
     await verifySmall(tools, 'compact', 'zh-CN')
   })
   for (const layout of styles) {
+    await scenario({ locale: 'zh-CN', width: 320, height: 640, at, settings: { ...settings, homeLayout: layout } },
+      async tools => {
+        await verifyVisibility(tools, layout, true)
+        await tools.page.setViewportSize({ width: 390, height: 774 })
+        await tools.page.waitForFunction(() =>
+          Math.abs(document.querySelector('.app-viewport').offsetHeight - innerHeight) <= 1)
+        await tools.settle()
+        await verifyVisibility(tools, layout, true)
+      })
     await scenario({ locale: 'en', width: 320, height: 600, at, colorScheme: 'dark',
       settings: { ...settings, homeLayout: layout, visualEffects: 'reduced' } },
     tools => verifySmall(tools, layout, 'en'))

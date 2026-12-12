@@ -267,6 +267,7 @@ html:is(.dark,[data-theme="graphite_night"]) .app-shell .dashboard-root[data-hom
 .dashboard-root[data-home-layout="glance"] .agenda-week { margin-block: .62rem .3rem; }
 .dashboard-root[data-home-layout="glance"] .agenda-foot { margin-top: .24rem; border-top: 1px solid var(--home-line); }
 .dashboard-root[data-home-layout="glance"] .agenda-rows { margin-top: .5rem; }
+.dashboard-root[data-home-layout="glance"] .agenda-rows + .agenda-foot { border-top: 0; }
 .dashboard-root[data-home-layout="glance"] .agenda-link { color: var(--home-accent); min-height: 44px; font-size: .875rem; }
 .dashboard-root[data-home-layout="glance"] .agenda-link:first-child { color: var(--home-muted); }
 
@@ -319,12 +320,46 @@ html[data-ui-appearance="liquid-glass"] .dashboard-root[data-home-layout="timeli
   .dashboard-root[data-home-layout="glance"] .agenda-previous { font-size: .745rem; gap: .46rem; }
   .dashboard-root[data-home-layout="glance"] .agenda-gap { padding-inline: .72rem; font-size: .852rem; }
 }
-@media (max-height: 735px) and (max-width: 767px) {
+/* Leave the dock clear of the directory on short portrait screens. Keep the
+   controls at full touch size and give up artwork and white space first. */
+@media (max-width: 767px) and (max-height: 832px) {
+  .app-shell .dashboard-root:is([data-home-layout="glance"],[data-home-layout="timeline"]) {
+    --home-section: .74rem;
+  }
+  .dashboard-root:is([data-home-layout="glance"],[data-home-layout="timeline"]) .home-quick-list {
+    margin-bottom: .64rem;
+  }
+  .dashboard-root[data-home-layout="glance"] .home-topbar {
+    min-height: clamp(7.25rem, 100vh - 41.25rem - var(--app-safe-bottom, 0px), min(43.5vw, 11rem));
+    padding-top: 1rem;
+  }
+  .dashboard-root[data-home-layout="timeline"] .home-topbar { padding-block: .94rem .65rem; }
+  .dashboard-root[data-home-layout="timeline"] .agenda-week { margin-bottom: .48rem; }
+}
+@media (max-height: 757px) and (max-width: 767px) {
   .dashboard-root[data-home-layout="glance"] .agenda-previous { display: none; }
-  .dashboard-root[data-home-layout="glance"] .home-topbar { min-height: 7.5rem; padding-top: .83rem; }
-  .dashboard-root[data-home-layout="glance"] .agenda-gap { margin-bottom: .65rem; }
+  .dashboard-root[data-home-layout="glance"] .home-topbar {
+    min-height: clamp(6.4rem, 100vh - 38rem, min(43.5vw, 9rem));
+    padding-top: .83rem;
+  }
   .dashboard-root[data-home-layout="timeline"] .home-topbar { padding-block: .75rem .42rem; }
-  .dashboard-root[data-home-layout="timeline"] .agenda-week { margin-bottom: .45rem; }
+}
+@media (max-height: 703px) and (max-width: 767px) {
+  .app-shell .dashboard-root:is([data-home-layout="glance"],[data-home-layout="timeline"]) { --home-section: .5rem; }
+  .dashboard-root[data-home-layout="glance"] .agenda-moment { padding-block: .1rem .42rem; gap: .23rem; }
+  .dashboard-root[data-home-layout="glance"] .moment-time strong { font-size: 2.79rem; }
+  .dashboard-root[data-home-layout="glance"] .agenda-week { margin-block: .28rem .14rem; }
+  .dashboard-root[data-home-layout="glance"] .agenda-gap { margin-block: .1rem; min-height: 44px; padding-block: .38rem; }
+  .dashboard-root[data-home-layout]:not([data-home-layout="compact"]) .home-directory-bar { padding-top: 0; }
+  .dashboard-root:is([data-home-layout="glance"],[data-home-layout="timeline"]) .home-quick-list { margin-bottom: .38rem; }
+}
+@media (max-height: 676px) and (max-width: 767px) {
+  .dashboard-root[data-home-layout]:not([data-home-layout="compact"]) .home-search-pill { min-height: 44px; }
+  html .app-shell .dashboard-root:is([data-home-layout="glance"],[data-home-layout="timeline"]) .home-quick-list .quick-entry-icon {
+    height: 1.95rem;
+  }
+  .dashboard-root[data-home-layout="timeline"] .home-topbar { padding-block: .5rem .23rem; }
+  .dashboard-root[data-home-layout="timeline"] .agenda-week { margin-bottom: .15rem; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   html .app-shell .dashboard-root[data-home-layout="timeline"] { --lg-control: var(--home-paper); }

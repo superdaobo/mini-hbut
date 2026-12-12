@@ -293,11 +293,36 @@ html .app-shell .dashboard-root[data-home-layout="pocket"]:not(.has-pocket) .hom
   .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar,
   .dashboard-root[data-home-layout="pocket"] .agenda-gap { --pocket-control: #1b3b87; }
 }
-@media (max-height: 730px) and (max-width: 767px) {
-  .dashboard-root[data-home-layout="pocket"].has-pocket .home-quick-card { order: 0; }
-  .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar { padding-block: .9rem .5rem; }
-  .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: 5.15rem; }
+@media (max-height: 802px) and (max-width: 767px) {
+  .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar { padding-block: 1rem .75rem; }
+  .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: clamp(5rem, 100vh - 42rem, 6.5rem); }
+  .dashboard-root[data-home-layout="pocket"] .agenda-moment { gap: .41rem; padding-bottom: .48rem; }
+  .dashboard-root[data-home-layout="pocket"].has-pocket .pocket-switch { padding-block: .75rem .56rem; }
+}
+@media (max-height: 735px) and (max-width: 767px) {
+  .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar { padding-block: .8rem .42rem; }
+  .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: clamp(3rem,100vh - 39.5rem,5.15rem); }
   .dashboard-root[data-home-layout="pocket"] .moment-title { font-size: 1.48rem; }
-  .dashboard-root[data-home-layout="pocket"] .agenda-moment { gap: .35rem; padding-bottom: .4rem; }
-  .dashboard-root[data-pocket-tab] .pocket-switch { padding-block: .75rem .56rem; }
+  .dashboard-root[data-home-layout="pocket"] .agenda-moment { gap: .35rem; padding-block: .3rem .35rem; }
+  .dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list button { padding-block: .38rem; min-height: 3.25rem; }
+}
+@media (max-height: 679px) and (max-width: 767px) {
+  .dashboard-root[data-home-layout="pocket"].has-pocket { --home-section: .72rem; }
+  .dashboard-root[data-home-layout="pocket"].has-pocket .pocket-switch { padding-block: .48rem; }
+  .dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list { grid-template-columns: repeat(3,minmax(0,1fr)); gap: .43rem; }
+  .dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list button {
+    padding: .36rem .18rem;
+    gap: .2rem;
+    flex-direction: column;
+    text-align: center;
+  }
+  .dashboard-root[data-home-layout="pocket"] .home-quick-list .quick-entry-icon { width: 2rem; height: 2rem; }
+  .dashboard-root[data-home-layout="pocket"] .quick-arrow { display: none; }
+  .dashboard-root[data-home-layout="pocket"] .home-quick-list button:last-child:nth-child(odd) { grid-column: auto; }
+}
+@media (max-height: 604px) and (max-width: 767px) {
+  .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar { padding-block: .45rem .18rem; }
+  .dashboard-root[data-home-layout="pocket"].has-pocket .pocket-switch { padding-block: .3rem; }
+  .dashboard-root[data-home-layout="pocket"] .agenda-moment { padding-block: .1rem; gap: .2rem; }
+  .dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list button { padding-block: .2rem; }
 }

@@ -195,12 +195,29 @@ const gapTime = computed(() => {
 .dayline-track { margin-top: .5rem; height: 3px; background: var(--rail); border-radius: 2px; }
 .dayline-track span { display: block; height: 100%; border-radius: inherit; background: var(--node); }
 .dayline button:focus-visible { outline: 2px solid var(--node); outline-offset: 2px; }
-@media (max-height: 735px) and (max-width: 767px) {
+@media (max-height: 832px) and (max-width: 767px) {
   .dayline-top { margin-bottom: 0; }
-  .dayline-item { padding-block: .32rem .55rem; }
-  .dayline-item.done .dayline-place { display: none; }
+  .dayline-item { padding-block: .32rem .58rem; }
   .dayline-gap { margin-bottom: .55rem; }
-  .dayline-now { margin-bottom: .3rem; }
+  .dayline-now { margin-bottom: .26rem; }
+}
+@media (max-height: 790px) and (max-width: 767px) {
+  .dayline-item.done .dayline-place { display: none; }
+  .dayline-gap { padding-block: .5rem; }
+}
+@media (max-height: 753px) and (max-width: 767px) {
+  .dayline-item { padding-block: .24rem .4rem; gap: .05rem; }
+  .dayline-now { margin-bottom: .15rem; }
+  .dayline-gap { margin-bottom: .3rem; }
+}
+@media (max-height: 703px) and (max-width: 767px) {
+  .dayline-item.done { grid-template-columns: auto 1fr; align-items: center; gap: .65rem; min-height: 44px; }
+  .dayline-item.done strong { font-size: 1rem; }
+  .dayline-item.done .dayline-time { font-size: .8125rem; }
+  .dayline-item.done .dayline-time small { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .dayline-now { height: 1.9rem; }
+  .dayline-now::before { top: 50%; }
+  .dayline-gap { padding-block: .39rem; }
 }
 @media (max-width: 365px) {
   .dayline-body { padding-left: 1.4rem; }
