@@ -620,11 +620,18 @@ impl HbutClient {
 
     /// 创建默认客户端并加载历史会话快照
     pub fn new() -> Self {
+        let mut instance = Self::new_unhydrated();
+        instance.load_cookie_snapshot_from_file();
+        instance
+    }
+
+    /// 宿主启动时等应用目录和目标账号就绪后再加载，避免混入其他账号的默认快照。
+    pub(crate) fn new_unhydrated() -> Self {
         let jar = Arc::new(Jar::default());
         let client = Self::build_http_client(Arc::clone(&jar));
         let ocr_client = Self::build_ocr_client();
 
-        let mut instance = Self {
+        Self {
             client,
             ocr_client,
             cookie_jar: jar,
@@ -660,9 +667,7 @@ impl HbutClient {
             last_relogin_failed_at: None,
             prefer_chaoxing_jwxt: false,
             schedule_entries: academic::ScheduleEntryCache::default(),
-        };
-        instance.load_cookie_snapshot_from_file();
-        instance
+        }
     }
 
     /// 设置 OCR 服务端点（允许为空，空则走默认配置）

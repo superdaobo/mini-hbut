@@ -1106,7 +1106,7 @@ impl HbutClient {
             self.is_logged_in = true;
             self.set_chaoxing_login_mode(false);
             self.user_info = Some(user_info.clone());
-            self.save_cookie_snapshot_to_file();
+            self.save_account_snapshot(&user_info.student_id);
             return Ok(user_info);
         } else {
             crate::hbut_debug!("[Auth] 服务登录成功: {}", service_url);
@@ -1429,7 +1429,7 @@ impl HbutClient {
                         self.is_logged_in = true;
                         self.set_chaoxing_login_mode(false);
                         self.user_info = Some(user_info.clone());
-                        self.save_cookie_snapshot_to_file();
+                        self.save_account_snapshot(&user_info.student_id);
                         return Ok(user_info);
                     }
                     Err(err) => {
@@ -1707,7 +1707,7 @@ impl HbutClient {
             self.is_logged_in = true;
             self.set_chaoxing_login_mode(false);
             self.user_info = Some(user_info.clone());
-            self.save_cookie_snapshot_to_file();
+            self.save_account_snapshot(&user_info.student_id);
 
             // 避免启动时触发频繁登录/验证码，SSO Token 改为按需获取
 

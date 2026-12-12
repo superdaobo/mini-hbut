@@ -336,6 +336,8 @@ impl AuthService {
             let _ = db::update_user_session_cookies_only(self.context.db_path(), &sid, "");
         }
 
+        // 后台工作进程只接收当前账号独占的 Cookie 快照，不回退上一账号。
+        client.save_account_snapshot(&sid);
         Ok(user_info)
     }
 

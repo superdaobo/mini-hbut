@@ -15,7 +15,6 @@
 
 package com.hbut.mini.background
 
-import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStream
@@ -57,15 +56,7 @@ class GradesHttpFetcher(
 
     override fun fetch(scope: String): GradesFetchResult {
         // 1. 读取会话快照；无会话 -> auth-expired（等待 App 恢复登录后 Rust 重写快照）
-        val snapshot = try {
-            if (cookieSnapshotFile.exists()) {
-                parseCookieSnapshot(cookieSnapshotFile.readText())
-            } else {
-                CookieSnapshot("", "")
-            }
-        } catch (e: Exception) {
-            CookieSnapshot("", "")
-        }
+        val snapshot = AccountSnapshot.academic(cookieSnapshotFile, scope)
         if (!snapshot.hasSession) {
             return GradesFetchResult.Failure(
                 GradesErrorKind.AUTH_EXPIRED,
@@ -117,19 +108,6 @@ class GradesHttpFetcher(
             return GradesFetchResult.Failure(GradesErrorKind.NETWORK_ERROR, "网络请求失败: ${e.message}")
         } finally {
             conn?.disconnect()
-        }
-    }
-
-    /** 解析 cookie 快照（纯函数，JVM 可测；不做任何日志输出）。 */
-    fun parseCookieSnapshot(text: String): CookieSnapshot {
-        return try {
-            val obj = JSONObject(text)
-            CookieSnapshot(
-                jwxtHeader = obj.optString("jwxt", "").trim(),
-                chaoxingJwxtHeader = obj.optString("chaoxing_jwxt", "").trim(),
-            )
-        } catch (e: Exception) {
-            CookieSnapshot("", "")
         }
     }
 

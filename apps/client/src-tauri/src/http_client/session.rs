@@ -18,6 +18,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+mod snapshot;
+
 /// 超星教务 jw_uf 实测约 2 小时；在 90 分钟内进程内视为仍新鲜，避免无谓 xxtlogin。
 const JW_UF_SOFT_TTL: Duration = Duration::from_secs(90 * 60);
 /// 超星教务桥接单请求超时（正常 0.3~2s；服务端异常时会挂满 60s 再返 500，这里严格设界避免阻塞登录与写锁）。
@@ -893,7 +895,7 @@ impl HbutClient {
         let user_info = self.resolve_session_user_info().await?;
         self.is_logged_in = true;
         self.user_info = Some(user_info.clone());
-        self.save_cookie_snapshot_to_file();
+        self.save_account_snapshot(&user_info.student_id);
 
         Ok(user_info)
     }
@@ -961,7 +963,7 @@ impl HbutClient {
         self.last_login_time = Some(std::time::Instant::now());
         self.is_logged_in = true;
         self.user_info = Some(user_info.clone());
-        self.save_cookie_snapshot_to_file();
+        self.save_account_snapshot(&user_info.student_id);
 
         // 教师会话只维护教务身份；纯学习通受限会话不持有融合门户 CAS 会话，
         // 仅在持有融合门户会话（含已桥接学习通的门户学生）时触发学生电费保活，
@@ -1179,7 +1181,7 @@ impl HbutClient {
                 eprintln!("[session] user_sessions.cookies 双写失败: {}", e);
             }
         }
-        self.save_cookie_snapshot_to_file();
+        self.save_account_snapshot(sid);
     }
 
     /// 冷启动：优先 auth_cookie_v2，再文件快照（#348）
@@ -1195,13 +1197,13 @@ impl HbutClient {
                     .map(|s| s.student_id)
             });
 
-        if let Some(sid) = sid {
-            if let Ok(rows) = crate::db::load_auth_cookies_for_student(crate::DB_FILENAME, &sid) {
-                self.hydrate_session_cookies_from_rows(&sid, &rows);
+        if let Some(sid) = sid.as_deref() {
+            if let Ok(rows) = crate::db::load_auth_cookies_for_student(crate::DB_FILENAME, sid) {
+                self.hydrate_session_cookies_from_rows(sid, &rows);
                 return;
             }
         }
-        self.load_cookie_snapshot_from_file();
+        self.load_snapshot_for(sid.as_deref());
     }
 
     /// 复用调用方已读取的 v2 行。没有可用行时仍从文件恢复。
@@ -1211,15 +1213,11 @@ impl HbutClient {
         rows: &[crate::db::AuthCookieDomainRow],
     ) {
         if rows.is_empty() {
-            self.load_cookie_snapshot_from_file();
+            self.load_snapshot_for(Some(student_id));
             return;
         }
         self.restore_auth_cookie_v2_rows(rows);
-        println!(
-            "[session] 已从 auth_cookie_v2 恢复 {} 个域 cookie student={}",
-            rows.len(),
-            student_id.trim()
-        );
+        crate::hbut_debug!("[session] 已从 auth_cookie_v2 恢复 {} 个域", rows.len());
     }
 
     fn restore_auth_cookie_v2_rows(&mut self, rows: &[crate::db::AuthCookieDomainRow]) {
@@ -1355,91 +1353,6 @@ impl HbutClient {
         Some(dir)
     }
 
-    fn cookie_snapshot_path() -> Option<PathBuf> {
-        Self::app_data_dir().map(|dir| dir.join("hbut_cookie_snapshot.json"))
-    }
-
-    fn legacy_cookie_snapshot_path() -> Option<PathBuf> {
-        std::env::current_dir()
-            .ok()
-            .map(|dir| dir.join("hbut_cookie_snapshot.json"))
-    }
-
-    /// 将 Cookie 快照写入本地文件（tmp+rename 原子写，避免写一半被读取，见 #550）
-    pub fn save_cookie_snapshot_to_file(&self) {
-        if let Some(path) = Self::cookie_snapshot_path() {
-            let payload = self.get_cookie_snapshot();
-            if let Ok(text) = serde_json::to_string(&payload) {
-                let tmp = path.with_file_name(format!(
-                    "hbut_cookie_snapshot.json.{}.tmp",
-                    std::process::id()
-                ));
-                if std::fs::write(&tmp, &text).is_ok() {
-                    if std::fs::rename(&tmp, &path).is_err() {
-                        let _ = std::fs::remove_file(&tmp);
-                    }
-                }
-            }
-        }
-    }
-
-    /// 从本地文件加载 Cookie 快照
-    pub fn load_cookie_snapshot_from_file(&mut self) {
-        let primary = Self::cookie_snapshot_path();
-        let legacy = Self::legacy_cookie_snapshot_path();
-        let path = primary
-            .as_ref()
-            .filter(|p| p.exists())
-            .cloned()
-            .or_else(|| legacy.as_ref().filter(|p| p.exists()).cloned());
-        let path = match path {
-            Some(p) => p,
-            None => return,
-        };
-        let text = match std::fs::read_to_string(&path) {
-            Ok(t) => t,
-            Err(_) => return,
-        };
-        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) {
-            // 新格式：按 session_cookie_domains 的 key 存
-            for (key, origin, domain_attr) in Self::session_cookie_domains() {
-                let raw = json.get(*key).and_then(|v| v.as_str()).unwrap_or("").trim();
-                if raw.is_empty() {
-                    continue;
-                }
-                if let Ok(url) = Url::parse(origin) {
-                    for (name, value) in parse_cookie_pairs(raw) {
-                        self.cookie_jar.add_cookie_str(
-                            &format!("{}={}; Domain={}; Path=/", name, value, domain_attr),
-                            &url,
-                        );
-                    }
-                    if domain_attr.contains("chaoxing") {
-                        self.prefer_chaoxing_jwxt = true;
-                    }
-                }
-            }
-            // 旧格式兜底
-            let code = json
-                .get("code")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            let auth = json
-                .get("auth")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            let jwxt = json
-                .get("jwxt")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            let cx = json
-                .get("chaoxing_jwxt")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            let _ = self.restore_cookie_snapshot_extended(code, auth, jwxt, cx);
-        }
-    }
-
     /// 设置离线用户上下文（用于教务维护时命中本地缓存）
     pub fn set_offline_user_context(&mut self, student_id: &str) {
         let sid = student_id.trim();
@@ -1540,9 +1453,10 @@ impl HbutClient {
             // **上一账号**残留的密码，构成跨账号凭据复用风险。
             self.last_password = None;
         }
-        println!(
-            "[调试] 账号切换：student_id={} display_name={} v2_restored={} chaoxing_mode={}",
-            sid, display_name, v2_restored, self.prefer_chaoxing_jwxt
+        crate::hbut_debug!(
+            "[session] 已切换账号，v2_restored={} chaoxing_mode={}",
+            v2_restored,
+            self.prefer_chaoxing_jwxt
         );
         self.user_info.clone().expect("user_info 已设置")
     }

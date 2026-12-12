@@ -39,8 +39,8 @@ class SchoolInboxHttpFetcher(
 
     override fun fetch(scope: String): SchoolInboxFetchResult {
         // 1. 可用性判断（诚实标记，不伪造成功）
-        val jwxtHeader = readSnapshotHeader(cookieSnapshotFile, "jwxt")
-        val noticeHeader = readSnapshotHeader(noticeCookieSnapshotFile, "cookie")
+        val jwxtHeader = readSnapshotHeader(cookieSnapshotFile, "jwxt", scope)
+        val noticeHeader = readSnapshotHeader(noticeCookieSnapshotFile, "cookie", scope)
         if (jwxtHeader.isBlank() && noticeHeader.isBlank()) {
             return SchoolInboxFetchResult.Failure(
                 SchoolInboxErrorKind.UNSUPPORTED,
@@ -233,15 +233,8 @@ class SchoolInboxHttpFetcher(
         if (isNull(key)) "" else optString(key, "").trim()
 
     /** 读取 cookie 快照中的指定字段（纯函数，JVM 可测）。 */
-    fun readSnapshotHeader(file: File, key: String): String {
-        if (!file.exists()) return ""
-        return try {
-            val obj = JSONObject(file.readText())
-            obj.optString(key, "").trim()
-        } catch (e: Exception) {
-            ""
-        }
-    }
+    fun readSnapshotHeader(file: File, key: String, scope: String): String =
+        AccountSnapshot.read(file, scope)?.header(key).orEmpty()
 
     private fun readAll(stream: InputStream): String {
         val reader = BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8))

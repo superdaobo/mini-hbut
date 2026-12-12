@@ -363,7 +363,12 @@ pub fn run() {
                     // 在会话锁内用同一批 v2 行判定并恢复，避免重复读库和解密。
                     let cookie_rows = db::load_auth_cookies_for_student(DB_FILENAME, &student_id);
                     let has_v2 = cookie_rows.as_ref().is_ok_and(|rows| !rows.is_empty());
-                    if should_restore || should_set_credentials || should_set_token || has_v2 {
+                    if should_restore
+                        || should_set_credentials
+                        || should_set_token
+                        || has_v2
+                        || !student_id.trim().is_empty()
+                    {
                         match cookie_rows {
                             Ok(rows) if !student_id.trim().is_empty() => {
                                 client.hydrate_session_cookies_from_rows(&student_id, &rows);
@@ -498,7 +503,7 @@ pub fn run() {
             crate::http_server::spawn_http_server(client, app.handle().clone());
             Ok(())
         })
-        .manage(AppState::new(HbutClient::new()))
+        .manage(AppState::new(HbutClient::new_unhydrated()))
         .manage(chaoxing_checkin_cmd::CheckinState::new())
         .invoke_handler(tauri::generate_handler![
             transport::tauri::auth::get_login_page,
