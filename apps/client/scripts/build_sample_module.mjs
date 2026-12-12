@@ -16,6 +16,7 @@
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { parseArgs } from 'node:util'
 import { buildModuleArchive } from './module_archive.mjs'
 import { buildManifest } from './sign_module_manifest.mjs'
 
@@ -24,25 +25,22 @@ const pkcs8 = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'he
 const { createPrivateKey, createPublicKey } = await import('node:crypto')
 const testKey = createPrivateKey({ key: pkcs8, format: 'der', type: 'pkcs8' })
 
-const args = new Map()
-for (let i = 2; i < process.argv.length; i += 2) {
-  const key = process.argv[i]
-  if (!key?.startsWith('--')) continue
-  args.set(key.slice(2), process.argv[i + 1])
-}
-
-if (args.has('key-file') || args.has('key-id')) {
-  throw new Error('此脚本只打包调试样例。正式签名请使用 sign_module_manifest.mjs')
-}
+const fields = ['source', 'module-id', 'name', 'permissions', 'version', 'release-seq', 'out', 'open-url', 'package-url']
+const { values: args } = parseArgs({
+  options: Object.fromEntries(fields.map((name) => [name, { type: 'string' }]))
+})
 const root = process.cwd()
-const sourceDir = path.resolve(args.get('source') || path.join(root, 'samples/account_security'))
-const moduleId = args.get('module-id') || 'account_security'
-const moduleName = args.get('name') || '校园门户查询'
-const permissions = args.get('permissions') ?? 'school.portal_client_ip,school.portal_page_view'
-const version = args.get('version') || '1.0.0'
-const releaseSeq = Number(args.get('release-seq') || 1)
-const outDir = path.resolve(args.get('out') || path.join(root, `dist-modules/${moduleId}-${version}`))
+const isSample = args.source === undefined && args['module-id'] === undefined
+const sourceDir = path.resolve(args.source ?? path.join(root, 'samples/account_security'))
+const moduleId = args['module-id'] ?? (isSample ? 'account_security' : '')
+const moduleName = args.name || (isSample ? '校园门户查询' : moduleId)
+const permissions = args.permissions ?? (isSample ? 'school.portal_client_ip,school.portal_page_view' : '')
+const version = args.version ?? '1.0.0'
+const releaseSeq = Number(args['release-seq'] ?? 1)
+const outDir = path.resolve(args.out ?? path.join(root, `dist-modules/${moduleId}-${version}`))
 
+if (args.source !== undefined && (!args.source.trim() || !moduleId)) throw new Error('请指定 --source 和 --module-id')
+if (!Number.isSafeInteger(releaseSeq) || releaseSeq < 1) throw new Error('发布序号必须为正整数')
 if (![moduleId, version].every(s => /^[a-z0-9_-][a-z0-9._-]*$/i.test(s))) {
   throw new Error('模块标识或版本格式无效')
 }
@@ -64,8 +62,8 @@ const manifestArgs = {
   permissions,
   'bridge-protocol': '1',
   'package-size': String(bundle.length),
-  'open-url': args.get('open-url') || '',
-  'package-url': args.get('package-url') || `http://127.0.0.1:8899/modules/${moduleId}-${version}/bundle.zip`
+  'open-url': args['open-url'] || '',
+  'package-url': args['package-url'] || `http://127.0.0.1:8899/modules/${moduleId}-${version}/bundle.zip`
 }
 const publicKeyB64 = createPublicKey(testKey)
   .export({ format: 'der', type: 'spki' })
