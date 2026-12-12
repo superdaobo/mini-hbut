@@ -74,11 +74,4 @@ onUnmounted(() => {
 .answer-line b { flex-shrink: 0; max-width: 48%; text-align: end; }
 .answer-foot { min-height: 2rem; gap: .35rem; }
 .answer-foot > :last-child { white-space: nowrap; }
-:global(html.dark .home-answer) {
-  --answer-line: #364b6a;
-  --answer-text: #edf5ff;
-  --answer-bg: #1c2b43;
-  --answer-accent: #95c7ff;
-  --answer-muted: #b7c7df;
-}
 </style>

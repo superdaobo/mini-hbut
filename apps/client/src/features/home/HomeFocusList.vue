@@ -110,7 +110,4 @@ watch(() => props.items, (items) => {
 }
 .focus-actions strong { padding-block: .875rem; overflow-wrap: anywhere; }
 .focus-actions button { border-top: 1px solid rgb(128 150 182 / .18); min-height: 3rem; }
-:global(html.dark .home-focus .focus-row) { --tone: #b2e8d9; --tint: #1c3739; }
-:global(html.dark .home-focus .focus-row[data-kind='exams']) { --tone: #bbd9ff; --tint: #1d3457; }
-:global(html.dark .home-focus .focus-row[data-kind='electricity']) { --tone: #ffdaa7; --tint: #413022; }
 </style>

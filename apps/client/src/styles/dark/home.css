@@ -1,0 +1,24 @@
+/* 首页弹层通过 Teleport 挂载，暗色变量跟随文档而非局部组件。 */
+html.dark .home-answer,
+html[data-theme='graphite_night'] .home-answer {
+  --answer-line: #364b6a;
+  --answer-text: #edf5ff;
+  --answer-bg: #1c2b43;
+  --answer-accent: #95c7ff;
+  --answer-muted: #b7c7df;
+}
+html.dark .home-answer-chips button,
+html[data-theme='graphite_night'] .home-answer-chips button {
+  border-color: #40516a;
+  color: #dceaff;
+}
+html.dark .home-answer-chips button:is(:active, :focus-visible),
+html[data-theme='graphite_night'] .home-answer-chips button:is(:active, :focus-visible) {
+  background-color: #243f68;
+}
+html.dark .home-focus .focus-row,
+html[data-theme='graphite_night'] .home-focus .focus-row { --tone: #b2e8d9; --tint: #1c3739; }
+html.dark .home-focus .focus-row[data-kind='exams'],
+html[data-theme='graphite_night'] .home-focus .focus-row[data-kind='exams'] { --tone: #bbd9ff; --tint: #1d3457; }
+html.dark .home-focus .focus-row[data-kind='electricity'],
+html[data-theme='graphite_night'] .home-focus .focus-row[data-kind='electricity'] { --tone: #ffdaa7; --tint: #413022; }

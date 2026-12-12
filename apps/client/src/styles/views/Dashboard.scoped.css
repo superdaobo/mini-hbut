@@ -24,10 +24,6 @@
 }
 .home-answer-chips button:focus-visible,
 .home-answer-chips button:active { background: #e5efff; color: #183f83; }
-:global(html.dark .home-answer-chips button) {
-  border-color: #40516a;
-  color: #dceaff;
-}
 
 .dashboard-root {
   padding-bottom: 80px;
