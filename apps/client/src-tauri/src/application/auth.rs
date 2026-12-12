@@ -12,7 +12,7 @@ use serde_json::json;
 use super::{ApplicationContext, ApplicationError};
 use crate::credential_store;
 use crate::db;
-use crate::http_client::HbutClient;
+use crate::http_client::{AccountTransport, HbutClient};
 use crate::IdentityRole;
 use crate::UserInfo;
 
@@ -202,11 +202,13 @@ impl AuthService {
     pub async fn logout(&self) -> Result<(), ApplicationError> {
         let handle = self.context.client_handle();
         let mut client = handle.write().await;
+        let next = AccountTransport::fresh()
+            .map_err(|_| ApplicationError::internal("无法初始化新的登录会话"))?;
         if let Some(sid) = client.active_account_id() {
             db::clear_user_session_cookies(self.context.db_path(), sid)
                 .map_err(|e| ApplicationError::storage(format!("清除登录会话失败: {e}")))?;
         }
-        client.finish_sign_out();
+        client.finish_sign_out(next);
         crate::modules::chaoxing_sso::invalidate_sso_cache();
         Ok(())
     }
@@ -303,16 +305,18 @@ impl AuthService {
         }
 
         // 3. 切换：加载该学号本地快照（纯本地注入，不发网络）
-        let user_info = client.activate_saved_account_session(
-            &sid,
-            &session.cookies,
-            &session.password,
-            &session.one_code_token,
-            &session.refresh_token,
-            &session.token_expires_at,
-            crate::IdentityRole::from_stored(&session.role),
-            &v2_rows,
-        );
+        let user_info = client
+            .activate_saved_account_session(
+                &sid,
+                &session.cookies,
+                &session.password,
+                &session.one_code_token,
+                &session.refresh_token,
+                &session.token_expires_at,
+                crate::IdentityRole::from_stored(&session.role),
+                &v2_rows,
+            )
+            .map_err(|_| ApplicationError::internal("无法初始化新的登录会话"))?;
 
         // 4. 持久化对齐（与登录成功一致）：v2 全域 + 旧列 cookies 双写、last_login 刷新；
         //    解密为空字段由 save_user_session 的「空值保留」语义兜底，绝不抹库
@@ -397,7 +401,10 @@ impl AuthService {
         }
         let handle = self.context.client_handle();
         let mut client = handle.write().await;
-        let was_active = client.active_account_id() == Some(sid.as_str());
+        let next = (client.active_account_id() == Some(sid.as_str()))
+            .then(AccountTransport::fresh)
+            .transpose()
+            .map_err(|_| ApplicationError::internal("无法初始化新的登录会话"))?;
 
         // 删除 DB 行 + v2 域 cookie（幂等）
         let removed = db::delete_user_session(self.context.db_path(), &sid)
@@ -411,8 +418,8 @@ impl AuthService {
         credential_store::delete_secret_key(&sid);
 
         // 删除的是当前活跃账号 → 同时清空登录态（与 logout 同一清理路径）
-        if was_active {
-            client.finish_sign_out();
+        if let Some(next) = next {
+            client.finish_sign_out(next);
             crate::modules::chaoxing_sso::invalidate_sso_cache();
         }
         Ok(())

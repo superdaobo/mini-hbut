@@ -252,7 +252,9 @@ mod tests {
     use crate::http_client::IdentityRole;
 
     fn activate(client: &mut HbutClient, id: &str) {
-        client.activate_saved_account_session(id, "", "", "", "", "", IdentityRole::Student, &[]);
+        client
+            .activate_saved_account_session(id, "", "", "", "", "", IdentityRole::Student, &[])
+            .unwrap();
     }
 
     #[tokio::test]

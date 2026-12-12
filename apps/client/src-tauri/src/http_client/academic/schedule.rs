@@ -1438,7 +1438,7 @@ mod schedule_entry_tests {
 
     fn student_client() -> HbutClient {
         let mut client = HbutClient::for_test();
-        client.reset_http_state();
+        client.reset_http_state().unwrap();
         client.is_logged_in = true;
         client.user_info = Some(UserInfo {
             student_id: "fixture-student".to_owned(),
@@ -1554,7 +1554,7 @@ mod schedule_entry_tests {
             assert!(client.schedule_entries.lookup(&other).is_none());
         }
         let old_snapshot = client.clone();
-        client.reset_http_state();
+        client.reset_http_state().unwrap();
         assert!(client.schedule_entries.lookup(&key).is_none());
         assert!(old_snapshot.schedule_entries.lookup(&key).is_some());
         old_snapshot

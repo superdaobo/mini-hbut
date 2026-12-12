@@ -888,7 +888,7 @@ impl HbutClient {
     ) -> Result<UserInfo, Box<dyn std::error::Error + Send + Sync>> {
         // 在独立 Cookie Jar 中验证。失败时不污染当前会话，也不携带其他账号的授权。
         let mut candidate = self.clone();
-        candidate.reset_account_memory();
+        candidate.reset_account_memory(AccountTransport::fresh()?);
         candidate.restore_session_cookie_blob(cookies);
 
         // 学习通补票改为按需：仅在 fetch_user_info 命中登录页时由 session 模块触发。
@@ -1407,10 +1407,10 @@ impl HbutClient {
         token_expires_at: &str,
         role: IdentityRole,
         v2_rows: &[crate::db::AuthCookieDomainRow],
-    ) -> UserInfo {
+    ) -> Result<UserInfo, reqwest::Error> {
         let sid = student_id.trim().to_string();
         // 1. 重置内存会话（避免旧账号脏 cookie 污染；与 restore_session 同款）
-        self.reset_account_memory();
+        self.reset_account_memory(AccountTransport::fresh()?);
         // 2. v2 全域 cookie（该学号专属；不做全局文件快照 fallback）
         let v2_restored = !v2_rows.is_empty();
         if v2_restored {
@@ -1437,23 +1437,24 @@ impl HbutClient {
         //    展示用昵称（学习通 username 段）可无损提取则优先。
         let display_name = extract_cookie_username(cookies).unwrap_or_else(|| sid.clone());
         self.is_logged_in = true;
-        self.user_info = Some(UserInfo {
+        let user = UserInfo {
             student_id: sid.clone(),
-            student_name: display_name.clone(),
+            student_name: display_name,
             college: None,
             major: None,
             class_name: None,
             grade: None,
             // 角色随会话持久化（见 `user_sessions.role`）：切换账号时无需再联网识别身份。
             role,
-        });
-        self.last_username = Some(sid.clone());
+        };
+        self.user_info = Some(user.clone());
+        self.last_username = Some(sid);
         crate::hbut_debug!(
             "[session] 已切换账号，v2_restored={} chaoxing_mode={}",
             v2_restored,
             self.prefer_chaoxing_jwxt
         );
-        self.user_info.clone().expect("user_info 已设置")
+        Ok(user)
     }
 
     /// 将保存的 cookies 串注入 cookie jar（旧列 scoped 格式兼容）。
@@ -1543,8 +1544,8 @@ impl HbutClient {
     }
 
     /// 清理仅属于上一账号的内存状态，不删除本地保存的用户记录。
-    fn reset_account_memory(&mut self) {
-        self.reset_http_state();
+    fn reset_account_memory(&mut self, next: AccountTransport) {
+        self.replace_transport(next);
         self.is_logged_in = false;
         self.user_info = None;
         self.last_login_inputs = None;
@@ -1565,8 +1566,8 @@ impl HbutClient {
     }
 
     /// 先完成指定库中的持久化清理。删除账号时记录已由同一事务删除，不再写库。
-    pub(crate) fn finish_sign_out(&mut self) {
-        self.reset_account_memory();
+    pub(crate) fn finish_sign_out(&mut self, next: AccountTransport) {
+        self.reset_account_memory(next);
         if let Some(path) = Self::cookie_snapshot_path() {
             let _ = std::fs::remove_file(path);
         }
@@ -1587,16 +1588,18 @@ mod tests {
             Some(Utc::now()),
         );
         client.ocr_telemetry_student_id = Some("fixture-a".into());
-        client.activate_saved_account_session(
-            "fixture-b",
-            "",
-            "",
-            "",
-            "",
-            "",
-            IdentityRole::Student,
-            &[],
-        );
+        client
+            .activate_saved_account_session(
+                "fixture-b",
+                "",
+                "",
+                "",
+                "",
+                "",
+                IdentityRole::Student,
+                &[],
+            )
+            .unwrap();
         assert_eq!(client.get_electricity_session(), (None, None, None));
         assert!(client.electricity_token_at.is_none());
         assert!(client.ocr_telemetry_student_id.is_none());
@@ -1606,7 +1609,7 @@ mod tests {
     fn preloaded_session_cookies_keep_legacy_overlay_and_other_domains(
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let mut client = HbutClient::for_test();
-        client.reset_http_state();
+        client.reset_http_state().unwrap();
         let rows = [
             crate::db::AuthCookieDomainRow {
                 domain: "jwxt.hbut.edu.cn".into(),
@@ -1641,7 +1644,7 @@ mod tests {
 
     /// #1061：切号到「没有存储密码」的账号时必须清空上一账号残留的 `last_password`。
     ///
-    /// `reset_http_state()` 只重置 cookie jar / http client / OCR client，不动凭据字段；
+    /// `reset_http_state()` 只重置账号相关的 cookie jar 和 http client，不动凭据字段；
     /// 若目标账号无密码时不显式清空，切号后 `refresh_session` 的学生分支
     /// （电费 keep-alive 链路）可能读到**上一账号**的密码。
     #[test]
@@ -1650,16 +1653,18 @@ mod tests {
         client.set_credentials("2510230001".to_string(), "secret-of-a".to_string());
         assert_eq!(client.last_password.as_deref(), Some("secret-of-a"));
 
-        let user = client.activate_saved_account_session(
-            "29990001",
-            "Code: CASTGC=x",
-            "",
-            "",
-            "",
-            "",
-            IdentityRole::Teacher,
-            &[],
-        );
+        let user = client
+            .activate_saved_account_session(
+                "29990001",
+                "Code: CASTGC=x",
+                "",
+                "",
+                "",
+                "",
+                IdentityRole::Teacher,
+                &[],
+            )
+            .unwrap();
 
         assert_eq!(user.student_id, "29990001");
         assert_eq!(user.role, IdentityRole::Teacher);
@@ -1676,16 +1681,18 @@ mod tests {
         let mut client = HbutClient::for_test();
         client.set_credentials("2510230001".to_string(), "secret-of-a".to_string());
 
-        client.activate_saved_account_session(
-            "29990002",
-            "Code: CASTGC=y",
-            "secret-of-b",
-            "",
-            "",
-            "",
-            IdentityRole::Student,
-            &[],
-        );
+        client
+            .activate_saved_account_session(
+                "29990002",
+                "Code: CASTGC=y",
+                "secret-of-b",
+                "",
+                "",
+                "",
+                IdentityRole::Student,
+                &[],
+            )
+            .unwrap();
 
         assert_eq!(client.last_username.as_deref(), Some("29990002"));
         assert_eq!(client.last_password.as_deref(), Some("secret-of-b"));
@@ -1694,7 +1701,7 @@ mod tests {
     #[test]
     fn restore_cookie_blob_preserves_extended_chaoxing_domains() {
         let mut client = HbutClient::for_test();
-        client.reset_http_state();
+        client.reset_http_state().unwrap();
         let blob =
             "passport: UID=100000001; cx_p_token=tok123; uf=uf456 | i_chaoxing: spaceFid=25368";
         client.restore_session_cookie_blob(blob);
@@ -1707,7 +1714,7 @@ mod tests {
         assert!(kb.contains("UID=100000001"), "kb cookies={kb}");
 
         // 融合门户会话同时带有学习通扩展域（但无 ChaoxingJwxt 段）时，不得劫持教务域名，且应保留门户电费会话判定
-        client.reset_http_state();
+        client.reset_http_state().unwrap();
         let portal_blob = "Auth: CASTGC=tgt-1 | Jwxt: JSESSIONID=jw-1 | passport: UID=100000001; cx_p_token=tok123";
         client.restore_session_cookie_blob(portal_blob);
         assert!(!client.prefer_chaoxing_jwxt);

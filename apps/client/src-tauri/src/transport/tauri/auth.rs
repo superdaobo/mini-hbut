@@ -537,7 +537,9 @@ async fn finalize_chaoxing_login(
     if fresh_passport_cookie.trim().is_empty() {
         return Err("学习通登录完成后未读取到有效 Cookie".to_string());
     }
-    client.reset_http_state();
+    client
+        .reset_http_state()
+        .map_err(|_| "无法初始化登录会话".to_string())?;
     client.clear_electricity_session();
     client.last_password = None;
     for pair in fresh_passport_cookie.split(';') {
@@ -1295,7 +1297,9 @@ pub(crate) async fn chaoxing_password_login_with_client(
     }
 
     // 密码登录前先清理旧会话状态，防止历史账号 Cookie 干扰本次登录或混入新会话。
-    client.reset_http_state();
+    client
+        .reset_http_state()
+        .map_err(|_| "无法初始化登录会话".to_string())?;
     client.clear_electricity_session();
     client.last_password = None;
     let page = load_chaoxing_login_page(client).await?;

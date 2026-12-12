@@ -1442,7 +1442,7 @@ impl HbutClient {
                             crate::hbut_debug!(
                                 "[Auth] 教务会话落地失败，执行一次定向自愈后重走正常登录"
                             );
-                            self.reset_hbut_auth_cookies();
+                            self.reset_hbut_auth_cookies()?;
                             // 重新拉取登录页：清掉认证 Cookie 后 CAS 应返回真正的登录表单
                             continue;
                         }

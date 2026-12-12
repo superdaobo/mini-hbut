@@ -231,6 +231,13 @@ pub fn run() {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
 
+    let client = match HbutClient::new_unhydrated() {
+        Ok(client) => client,
+        Err(err) => {
+            eprintln!("无法初始化网络客户端: {}", err.without_url());
+            return;
+        }
+    };
     builder
         .setup(|app| {
             // #621：Linux 始终由插件注册 scheme；Windows 仅 debug（dev）注册，生产由安装器注册。
@@ -503,7 +510,7 @@ pub fn run() {
             crate::http_server::spawn_http_server(client, app.handle().clone());
             Ok(())
         })
-        .manage(AppState::new(HbutClient::new_unhydrated()))
+        .manage(AppState::new(client))
         .manage(chaoxing_checkin_cmd::CheckinState::new())
         .invoke_handler(tauri::generate_handler![
             transport::tauri::auth::get_login_page,
