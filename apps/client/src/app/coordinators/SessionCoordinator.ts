@@ -101,8 +101,9 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
    * 防止旧账号凭据（全局记住密码 / 学习通凭据 / 最近会话）在切号后被用于
    * 恢复出错误的账号身份（串号）。目标账号为空（冷启动尚未恢复身份）时不设限。
    */
+  const targetId = () => String(state.studentId.value || '').trim() || undefined
   const matchesCurrentTarget = (userInfo: Record<string, unknown> | null | undefined) => {
-    const expected = String(state.studentId.value || '').trim()
+    const expected = targetId()
     if (!expected) return true
     const role = normalizeLoginRole(userInfo?.role)
     const actual = normalizePortalAccountId(
@@ -177,6 +178,8 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
   // ── 会话恢复 ─────────────────────────────────────────────────────────
   const tryRestoreSession = async () => {
     if (isTestAccountSession()) return restoreTestAccountSession()
+    if (isManualLogout()) return false
+    const studentId = targetId()
     const cookies = localStorage.getItem(SESSION_COOKIE_KEY)
     if (!cookies && !hasTauri) {
       try {
@@ -184,7 +187,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
         if (!snapshotRaw) return false
         const snapshot = JSON.parse(snapshotRaw)
         const info = await importCookiesViaBridge(snapshot)
-        if (info?.student_id) {
+        if (info?.student_id && !isManualLogout() && targetId() === studentId && matchesCurrentTarget(info)) {
           return applyRestoredIdentity(info)
         }
       } catch (e) {
@@ -206,13 +209,13 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
 
     try {
       const userInfo = hasTauri
-        ? await invoke('restore_session', { cookies })
+        ? await invoke('restore_session', { cookies, studentId })
         : await restoreSessionViaBridge(cookies)
-      if (userInfo?.student_id) {
-        applyRestoredIdentity(userInfo)
-        return true
+      if (userInfo?.student_id && !isManualLogout() && targetId() === studentId && matchesCurrentTarget(userInfo)) {
+        return applyRestoredIdentity(userInfo)
       }
     } catch (e) {
+      if (targetId() !== studentId) return false
       // 临时扫码会话只有在服务端明确否定认证时才能自动登出。
       // 断网、超时和未知 IO 错误均不具有“凭据过期”的证明力。
       if (isTemporaryLoginSession() && classifySessionError(e) === 'auth') {
@@ -242,7 +245,9 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
       return false
     }
     try {
-      const userInfo = await invoke('restore_latest_session')
+      const studentId = targetId()
+      const userInfo = await invoke('restore_latest_session', { studentId })
+      if (isManualLogout() || targetId() !== studentId) return false
       if (userInfo?.student_id && matchesCurrentTarget(userInfo as Record<string, unknown>)) {
         applyRestoredIdentity(userInfo)
         await persistSessionCookies()

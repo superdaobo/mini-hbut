@@ -886,6 +886,14 @@ impl HbutClient {
         &mut self,
         cookies: &str,
     ) -> Result<UserInfo, Box<dyn std::error::Error + Send + Sync>> {
+        self.restore_session_for_account(cookies, None).await
+    }
+
+    pub(crate) async fn restore_session_for_account(
+        &mut self,
+        cookies: &str,
+        expected_id: Option<&str>,
+    ) -> Result<UserInfo, Box<dyn std::error::Error + Send + Sync>> {
         // 在独立 Cookie Jar 中验证。失败时不污染当前会话，也不携带其他账号的授权。
         let mut candidate = self.clone();
         candidate.reset_account_memory(AccountTransport::fresh()?);
@@ -894,8 +902,21 @@ impl HbutClient {
         // 学习通补票改为按需：仅在 fetch_user_info 命中登录页时由 session 模块触发。
         // 验证会话并按身份取用户信息（教师/学生链路不同）
         let user_info = candidate.resolve_session_user_info().await?;
+        self.accept_restored_session(candidate, user_info, expected_id)
+    }
+
+    // Only a verified identity may replace the active jar or write an account snapshot.
+    fn accept_restored_session(
+        &mut self,
+        mut candidate: Self,
+        user_info: UserInfo,
+        expected_id: Option<&str>,
+    ) -> Result<UserInfo, Box<dyn std::error::Error + Send + Sync>> {
         if user_info.student_id.trim().is_empty() {
             return Err("恢复会话缺少账号标识".into());
+        }
+        if expected_id.is_some_and(|id| id.trim() != user_info.student_id.trim()) {
+            return Err("恢复会话的账号与目标账号不一致".into());
         }
         candidate.is_logged_in = true;
         candidate.user_info = Some(user_info.clone());
@@ -964,6 +985,14 @@ impl HbutClient {
         &mut self,
     ) -> Result<UserInfo, Box<dyn std::error::Error + Send + Sync>> {
         let user_info = self.resolve_session_user_info().await?;
+        if user_info.student_id.trim().is_empty()
+            || self.user_info.as_ref().is_some_and(|current| {
+                !current.student_id.trim().is_empty()
+                    && current.student_id.trim() != user_info.student_id.trim()
+            })
+        {
+            return Err("刷新会话的账号与当前账号不一致".into());
+        }
         // 成功登录
         self.last_login_time = Some(std::time::Instant::now());
         self.is_logged_in = true;
@@ -1165,24 +1194,24 @@ impl HbutClient {
 
     /// 将当前 jar 持久化到 DB v2 + 旧 user_sessions.cookies + 文件快照（#349/#350）
     pub fn persist_session_cookies(&self, student_id: &str) {
+        self.persist_session_cookies_in(std::path::Path::new(crate::DB_FILENAME), student_id);
+    }
+
+    pub(crate) fn persist_session_cookies_in(&self, path: &std::path::Path, student_id: &str) {
         let sid = student_id.trim();
         if sid.is_empty() {
             return;
         }
         let rows = self.export_domain_cookie_rows();
         if !rows.is_empty() {
-            if let Err(e) =
-                crate::db::upsert_auth_cookies_batch(crate::DB_FILENAME, sid, &rows, "jar")
-            {
+            if let Err(e) = crate::db::upsert_auth_cookies_batch(path, sid, &rows, "jar") {
                 eprintln!("[session] auth_cookie_v2 写入失败: {}", e);
             }
         }
         // 旧列双写：只改 cookies，避免 save_user_session 空 token 抹掉电费会话
         let legacy = self.get_cookies();
         if !legacy.trim().is_empty() {
-            if let Err(e) =
-                crate::db::update_user_session_cookies_only(crate::DB_FILENAME, sid, &legacy)
-            {
+            if let Err(e) = crate::db::update_user_session_cookies_only(path, sid, &legacy) {
                 eprintln!("[session] user_sessions.cookies 双写失败: {}", e);
             }
         }
@@ -1578,6 +1607,31 @@ impl HbutClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_cookie_cannot_commit_other_account_or_drop_current_authorization() {
+        let mut active = HbutClient::for_test();
+        active.user_info = Some(UserInfo {
+            student_id: "fixture-a".into(),
+            ..Default::default()
+        });
+        active.set_electricity_session("fixture-power".into(), None, None);
+        for received in ["fixture-b", ""] {
+            let user = UserInfo {
+                student_id: received.into(),
+                ..Default::default()
+            };
+            let candidate = HbutClient::for_test();
+            assert!(active
+                .accept_restored_session(candidate, user, Some("fixture-a"))
+                .is_err());
+            assert_eq!(active.active_account_id(), Some("fixture-a"));
+            assert_eq!(
+                active.get_electricity_session().0.as_deref(),
+                Some("fixture-power")
+            );
+        }
+    }
 
     #[test]
     fn switching_to_account_without_power_authorization_clears_previous_tokens() {

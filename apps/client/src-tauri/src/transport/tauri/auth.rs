@@ -1489,48 +1489,29 @@ pub(crate) async fn logout(state: State<'_, AppState>) -> Result<(), String> {
 pub(crate) async fn restore_session(
     state: State<'_, AppState>,
     cookies: String,
+    student_id: Option<String>,
 ) -> Result<UserInfo, String> {
     application::AuthService::new(application::ApplicationContext::new(
         state.client.clone(),
         DB_FILENAME,
     ))
-    .restore_session(&cookies)
+    .restore_for_target(Some(&cookies), student_id.as_deref())
     .await
     .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub(crate) async fn restore_latest_session(state: State<'_, AppState>) -> Result<UserInfo, String> {
-    let session = db::get_latest_user_session(DB_FILENAME)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "无可疑历史会话".to_string())?;
-
-    if session.cookies.trim().is_empty() {
-        return Err("历史会话缺少 cookies".to_string());
-    }
-
-    let mut client = state.client.write().await;
-    let user_info = client
-        .restore_session(&session.cookies)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if !session.password.is_empty() {
-        client.set_credentials(user_info.student_id.clone(), session.password);
-    }
-    if !session.one_code_token.is_empty() {
-        let expires_at = chrono::DateTime::parse_from_rfc3339(&session.token_expires_at)
-            .ok()
-            .map(|dt| dt.with_timezone(&chrono::Utc));
-        let refresh = if session.refresh_token.trim().is_empty() {
-            None
-        } else {
-            Some(session.refresh_token)
-        };
-        client.set_electricity_session(session.one_code_token, refresh, expires_at);
-    }
-
-    Ok(user_info)
+pub(crate) async fn restore_latest_session(
+    state: State<'_, AppState>,
+    student_id: Option<String>,
+) -> Result<UserInfo, String> {
+    application::AuthService::new(application::ApplicationContext::new(
+        state.client.clone(),
+        DB_FILENAME,
+    ))
+    .restore_for_target(None, student_id.as_deref())
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// 解析本地可恢复的门户凭据（DB 会话密码 + 密钥环双键），供自动重登判定。

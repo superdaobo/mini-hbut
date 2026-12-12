@@ -150,26 +150,52 @@ impl AuthService {
 
     /// 使用已验证的账号恢复其自身的密码和一码通授权。
     pub async fn restore_session(&self, cookies: &str) -> Result<UserInfo, ApplicationError> {
+        self.restore_for_target(Some(cookies), None).await
+    }
+
+    /// Keep selection, validation and activation under the same lock used by
+    /// account switches and deletion. A saved row is always scoped to its owner.
+    pub(crate) async fn restore_for_target(
+        &self,
+        supplied: Option<&str>,
+        target: Option<&str>,
+    ) -> Result<UserInfo, ApplicationError> {
         let handle = self.context.client_handle();
         let mut client = handle.write().await;
+        if let (Some(expected), Some(current)) = (target, &client.user_info) {
+            let active = current.student_id.trim();
+            if !active.is_empty() && expected.trim() != active {
+                return Err(ApplicationError::validation("恢复期间账号已切换"));
+            }
+        }
+        let saved;
+        let (cookies, expected) = match supplied {
+            Some(cookies) => (cookies, target),
+            None => {
+                let target = target.or_else(|| client.active_account_id());
+                saved = db::stored_session_cookie(self.context.db_path(), target)
+                    .map_err(|_| ApplicationError::storage("读取本地登录会话失败"))?
+                    .ok_or_else(|| ApplicationError::validation("没有可恢复的登录会话"))?;
+                (saved.1.as_str(), Some(saved.0.as_str()))
+            }
+        };
         let user_info = client
-            .restore_session(cookies)
+            .restore_session_for_account(cookies, expected)
             .await
             .map_err(|e| ApplicationError::network(e.to_string()))?;
 
         let session_opt = self.saved_session_for_restore(&user_info.student_id);
 
         // 始终先用 auth_cookie_v2 / 文件快照补全域 cookie（旧 cookies 串可能只有 4 域）
-        client.hydrate_session_cookies_from_store(Some(&user_info.student_id));
+        if let Ok(rows) =
+            db::load_auth_cookies_for_student(self.context.db_path(), &user_info.student_id)
+        {
+            client.hydrate_session_cookies_from_rows(&user_info.student_id, &rows);
+        }
 
         if let Some(session) = session_opt {
             if !session.password.is_empty() {
-                client.set_credentials(user_info.student_id.clone(), session.password.clone());
-                let _ = credential_store::save_password(&user_info.student_id, &session.password);
-                let _ = credential_store::save_remembered_credential(
-                    &format!("hbut:{}", user_info.student_id),
-                    &session.password,
-                );
+                client.set_credentials(user_info.student_id.clone(), session.password);
             } else {
                 eprintln!("[application] 会话存在但密码为空，静默 SSO 将尝试本地 DB 兜底");
             }
@@ -180,11 +206,11 @@ impl AuthService {
                 let refresh = if session.refresh_token.trim().is_empty() {
                     None
                 } else {
-                    Some(session.refresh_token.clone())
+                    Some(session.refresh_token)
                 };
-                client.set_electricity_session(session.one_code_token.clone(), refresh, expires_at);
+                client.set_electricity_session(session.one_code_token, refresh, expires_at);
             }
-            client.persist_session_cookies(&user_info.student_id);
+            client.persist_session_cookies_in(self.context.db_path(), &user_info.student_id);
         }
 
         // 身份类型回写：登录路径已写入，这里覆盖「登录时未识别、恢复时才识别」的历史行。
@@ -1304,6 +1330,22 @@ mod tests {
             classify_probe_failure("获取个人信息失败: 500"),
             ProbeFailure::Network(_)
         ));
+    }
+
+    #[tokio::test]
+    async fn late_restore_cannot_overwrite_a_completed_switch() {
+        let (service, _) = test_service("late_restore");
+        let handle = service.context.client_handle();
+        handle.write().await.user_info = Some(UserInfo {
+            student_id: "fixture-b".into(),
+            ..Default::default()
+        });
+        let result = service.restore_for_target(None, Some("fixture-a")).await;
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("恢复期间账号已切换"));
+        assert_eq!(handle.read().await.active_account_id(), Some("fixture-b"));
     }
 
     #[test]

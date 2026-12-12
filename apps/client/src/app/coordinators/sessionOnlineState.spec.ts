@@ -253,6 +253,31 @@ describe('#1043 扫码临时会话的网络异常不应被误判为登出', () =
 
 // ─── 2. 状态流转：cached_offline → recovering → online / cached_offline ─────
 
+describe('按账号恢复会话', () => {
+  it('旧 cookie 验证出的账号不一致时不替换当前身份', async () => {
+    const { coordinator, state } = makeCoordinator()
+    state.studentId.value = '2023000002'
+    storageMap.set('hbu_session_cookies', 'synthetic=1')
+    expect(await coordinator.tryRestoreSession()).toBe(false)
+    expect(state.studentId.value).toBe('2023000002')
+    expect(invokeNative).toHaveBeenCalledWith('restore_session', {
+      cookies: 'synthetic=1', studentId: '2023000002'
+    })
+  })
+
+  it('选择历史会话之前把目标账号给原生端，在等待期间切号则忽略旧结果', async () => {
+    const { coordinator, state } = makeCoordinator()
+    state.studentId.value = '2023000002'
+    vi.mocked(invokeNative).mockImplementation(async () => {
+      state.studentId.value = '2023000001'
+      return { student_id: '2023000002' }
+    })
+    expect(await coordinator.tryRestoreLatestSession()).toBe(false)
+    expect(invokeNative).toHaveBeenCalledWith('restore_latest_session', { studentId: '2023000002' })
+    expect(state.studentId.value).toBe('2023000001')
+  })
+})
+
 describe('#659 状态流转', () => {
   it('教师工号恢复成功不启动学生电费定时器、通知或云同步', async () => {
     const { coordinator, state } = makeCoordinator()
