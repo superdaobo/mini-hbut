@@ -48,6 +48,12 @@ async function scenario({ locale, width, height, settings, demo = true, colorSch
       localStorage.setItem('hbu_demo_banner_dismissed', '1')
       localStorage.setItem('hbu_login_temporary', '0')
       localStorage.setItem('hbu_login_session_token', 'local-demo-fixture')
+    } else {
+      // A teacher returning on a device that last used the student-only entry.
+      localStorage.setItem('hbu_login_role', 'teacher')
+      localStorage.setItem('hbu_login_entry_mode', 'chaoxing')
+      localStorage.setItem('hbu_remember', 'false')
+      localStorage.setItem('hbu_cx_remember', 'true')
     }
     localStorage.setItem('hbu_app_locale', locale)
     localStorage.setItem(settingsKey, JSON.stringify({ splashEnabled: false, ...settings }))
@@ -438,6 +444,22 @@ try {
       await $('.me-view input[type="password"]').first().waitFor()
       await settle()
       assert.ok(!await page.getByText('请先在个人中心登录', { exact: true }).isVisible())
+      const roles = $('.login-container .role-switch button')
+      const provider = $('.login-container .entry-switch:not(.role-switch) button')
+      const remember = $('.login-container input[type="checkbox"]').first()
+      assert.equal(await provider.count(), 0)
+      assert.equal(await $('.login-container .input-group label').first().innerText(), '工号')
+      assert.equal(await remember.isChecked(), false)
+      await roles.first().click()
+      await provider.last().waitFor()
+      assert.equal(await $('.login-container .input-group label').first().innerText(), '学习通账号')
+      assert.equal(await remember.isChecked(), true)
+      await provider.first().click()
+      assert.equal(await remember.isChecked(), false)
+      await provider.last().click()
+      await roles.last().click()
+      assert.equal(await page.evaluate(() => localStorage.getItem('hbu_login_entry_mode')), 'chaoxing')
+      assert.equal(await remember.isChecked(), false)
     })
   for (const locale of ['en', 'ja']) {
     await scenario({ locale, width: 320, height: 655, colorScheme: locale === 'en' ? 'dark' : 'light',

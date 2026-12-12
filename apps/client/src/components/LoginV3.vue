@@ -129,15 +129,17 @@ const isTeacherRole = computed(() => loginRole.value === 'teacher')
  */
 const switchRole = (role) => {
   const next = IDENTITY_ROLES.some((item) => item.key === role) ? role : 'student'
-  if (next === loginRole.value) return
+  if (next === loginRole.value || loading.value) return
   loginRole.value = next
   writeLoginRole(next)
   statusMsg.value = ''
   clearDebugLogs()
   // 教师端只支持门户账号密码；从教师端切回学生端时保留用户原先选择的模式
-  if (next === 'teacher') {
-    switchMode('portal')
-  }
+  portalQrVisible.value = false
+  chaoxingQrVisible.value = false
+  resetQrState()
+  resetCxQrState()
+  switchMode(resolveInitialMode())
   // 切换身份后必须按新身份重新预填：两个身份的账号体系不同，
   // 不能把上一个身份的账号密码留在输入框里
   void hydrateRememberedCredentials(next)
@@ -176,7 +178,15 @@ const username = ref('')
 const password = ref('')
 const chaoxingAccount = ref('')
 const chaoxingPassword = ref('')
-const rememberMe = ref(true)
+const portalRemember = ref(localStorage.getItem('hbu_remember') !== 'false')
+const chaoxingRemember = ref(localStorage.getItem(CHAOXING_REMEMBER_KEY) !== 'false')
+const rememberMe = computed({
+  get: () => activeMode.value === 'chaoxing' ? chaoxingRemember.value : portalRemember.value,
+  set: value => {
+    if (activeMode.value === 'chaoxing') chaoxingRemember.value = value
+    else portalRemember.value = value
+  }
+})
 const agreePolicy = ref(true)
 // #932：登录期间切走再切回时，沿用模块级单飞门的在飞状态，避免丢失「登录中」
 const loading = ref(!resetLoginGateIfStale() && isLoginInFlight())
@@ -764,12 +774,14 @@ watch(
     if (isTeacherRole.value) return
     const nextMode = normalizeModeKey(mode)
     if (isKnownMode(nextMode) && nextMode !== activeMode.value) {
-      activeMode.value = nextMode
+      switchMode(nextMode)
     }
   }
 )
 
 watch(activeMode, (mode) => {
+  // Teacher login uses the portal without replacing the preferred student entry.
+  if (isTeacherRole.value) return
   localStorage.setItem(LOGIN_MODE_PREF_KEY, mode)
   emit('switchMode', mode)
 })
@@ -780,14 +792,12 @@ const hydrateRememberedCredentials = async (role = loginRole.value) => {
   const hydration = ++credentialsHydration
   const requests = []
   const savedUsername = readLoginFormAccount(role)
-  const savedRemember = localStorage.getItem('hbu_remember')
-  if (savedRemember !== 'false' && savedUsername) {
+  if (portalRemember.value && savedUsername) {
     if (username.value !== savedUsername) password.value = ''
     username.value = savedUsername
-    rememberMe.value = true
     const previousPassword = password.value
     requests.push(loadPortalRememberedPassword(savedUsername).then((saved) => {
-      if (hydration === credentialsHydration && role === loginRole.value &&
+      if (hydration === credentialsHydration && role === loginRole.value && portalRemember.value &&
           username.value === savedUsername && password.value === previousPassword) password.value = saved
     }))
   } else {
@@ -796,34 +806,30 @@ const hydrateRememberedCredentials = async (role = loginRole.value) => {
     password.value = ''
   }
 
-  const savedCxRemember = localStorage.getItem(CHAOXING_REMEMBER_KEY)
-  const savedCxAccount = localStorage.getItem(CHAOXING_ACCOUNT_KEY)
-  if (savedCxRemember !== 'false' && savedCxAccount) {
+  const savedCxAccount = role === 'teacher' ? null : localStorage.getItem(CHAOXING_ACCOUNT_KEY)
+  if (chaoxingRemember.value && savedCxAccount) {
     if (chaoxingAccount.value !== savedCxAccount) chaoxingPassword.value = ''
     chaoxingAccount.value = savedCxAccount
-    rememberMe.value = true
     const previousPassword = chaoxingPassword.value
     requests.push(loadChaoxingRememberedPassword(savedCxAccount).then((saved) => {
-      if (hydration === credentialsHydration && chaoxingAccount.value === savedCxAccount &&
+      if (hydration === credentialsHydration && chaoxingRemember.value && chaoxingAccount.value === savedCxAccount &&
           chaoxingPassword.value === previousPassword) chaoxingPassword.value = saved
     }))
+  } else {
+    chaoxingAccount.value = ''
+    chaoxingPassword.value = ''
   }
   await Promise.all(requests)
 }
 
-onMounted(async () => {
-  const savedMode = normalizeModeKey(localStorage.getItem(LOGIN_MODE_PREF_KEY))
-  if (isKnownMode(savedMode) && savedMode !== activeMode.value) {
-    activeMode.value = savedMode
-  }
-
+onMounted(() => {
   const reason = String(localStorage.getItem(LOGOUT_REASON_KEY) || '').trim()
   if (reason === TEMP_SESSION_EXPIRED_REASON) {
     statusMsg.value = t('login.status.tempSessionExpired')
     localStorage.removeItem(LOGOUT_REASON_KEY)
   }
 
-  await hydrateRememberedCredentials()
+  void hydrateRememberedCredentials()
   refreshLoginCooldown()
 
   void ensureOcrEndpointReady().catch((e) => {
@@ -854,6 +860,7 @@ onDeactivated(() => {
 
 onBeforeUnmount(() => {
   credentialsHydration += 1
+  resumeWatchSeq += 1
   if (cooldownTimer !== null) {
     window.clearTimeout(cooldownTimer)
     cooldownTimer = null
