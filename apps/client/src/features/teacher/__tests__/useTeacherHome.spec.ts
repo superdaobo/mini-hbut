@@ -1,3 +1,4 @@
+import { buildHomeAgenda } from '../../home/agenda'
 /**
  * Teacher Portal V2（E1 #1021）：教师首页语义契约测试。
  *
@@ -301,8 +302,11 @@ describe('Dashboard 接线契约（#1021）', () => {
     expect(source).toContain('<TeacherTodayCard v-if="isTeacherHome" :course="course" variant="active" />')
     expect(source).toContain('<TeacherTodayCard v-if="isTeacherHome" :course="course" variant="muted" />')
     expect(source).toContain('v-else-if="course.room"')
-    expect(source).toContain('className: String(current.class_name || \'\').trim()')
-    expect(source).toContain('classSize: String(current.class_size || \'\').trim()')
+    const [day] = buildHomeAgenda({
+      today: '2026-03-09', week: 2, events: [], complete: true,
+      courses: [{ name: '编译原理', period: 2, weekday: 1, class_name: ' 一班 ', class_size: 42, room: '一教 301' }]
+    })
+    expect(day.items[0]).toMatchObject({ className: '一班', classSize: '42', room: '一教 301' })
   })
 
   it('切换账号 / 身份时清空今日授课，避免残留上一教师数据', () => {

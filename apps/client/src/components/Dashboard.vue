@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
+import { ref, shallowRef, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
 defineOptions({ name: 'Dashboard' })
 import axios from 'axios'
 import { fetchWithCache, getCachedData, setCachedData, DEFAULT_SWR_OPTIONS } from '../utils/api'
@@ -11,6 +11,8 @@ import { useDashboardWeather } from '../features/home/useDashboardWeather'
 import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntries'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'
 import { periodTimeMap } from '../domain/academicPeriods'
+import { formatLocalDateKey } from '../domain/civilDate'
+import { agendaDate, buildHomeAgenda, coursePeriodRange } from '../features/home/agenda'
 import { useHomeInsights } from '../features/home/useHomeInsights'
 import HomeFocusList from '../features/home/HomeFocusList.vue'
 import HomeSearchAnswer from '../features/home/HomeSearchAnswer.vue'
@@ -212,7 +214,8 @@ const refreshLoginMethod = () => {
   loginMethod.value = String(localStorage.getItem(LOGIN_METHOD_KEY) || '').trim()
 }
 
-const todayCourses = ref([])
+const agendaDays = shallowRef([])
+const todayCourses = shallowRef([])
 const homeSearchCourses = ref([])
 const todayLoading = ref(false)
 const todayError = ref('')
@@ -227,12 +230,6 @@ let latestStaleScheduleCacheKey = ''
 const pendingSwrFreshByToken = new Map()
 let clockTimer = null
 const CLOCK_TICK_MS = 1000
-
-const toMinutes = (timeText) => {
-  if (!timeText || !timeText.includes(':')) return 0
-  const [h, m] = timeText.split(':').map(Number)
-  return h * 60 + m
-}
 
 // 更细致的问候语（根据时间段）
 const greetingText = computed(() => {
@@ -303,8 +300,6 @@ const handleScheduleVisibilityChanged = (event) => {
   if (String(detail?.studentId || '').trim() !== String(props.studentId || '').trim()) return
   void fetchTodayCourses()
 }
-const getTodayWeekday = () => { const day = new Date(nowTick.value).getDay(); return day === 0 ? 7 : day }
-
 const readCachedScheduleMetaForSemester = (targetSemester = '') => {
   const cachedMeta = readCachedScheduleMeta()
   if (!cachedMeta) return null
@@ -344,180 +339,47 @@ const buildScheduleCacheKey = (studentId, semester) => {
   return sem ? `schedule:${sid}:${sem}` : `schedule:${sid}`
 }
 
-const toPositiveInt = (value, fallback = 0) => {
-  const num = Number(value)
-  if (!Number.isFinite(num) || num <= 0) return fallback
-  return Math.floor(num)
-}
-
-const normalizeWeeks = (weeks) => {
-  if (!Array.isArray(weeks)) return []
-  return weeks.map((item) => Number(item)).filter((item) => Number.isFinite(item) && item > 0)
-}
-
-const getCoursePeriodRange = (course) => {
-  const startPeriod = toPositiveInt(course?.period ?? course?.start_period, 0)
-  if (startPeriod < 1 || startPeriod > 11) return null
-  const endByField = toPositiveInt(course?.end_period, 0)
-  const span = Math.max(1, toPositiveInt(course?.djs ?? course?.duration, 1))
-  const computedEnd = endByField > 0 ? endByField : startPeriod + span - 1
-  const endPeriod = Math.min(11, Math.max(startPeriod, computedEnd))
-  return { startPeriod, endPeriod }
-}
-
-const getTodayCourseSignature = (course, room, teacher) => {
-  const name = String(course?.name || '').trim()
-  const className = String(course?.class_name || '').trim()
-  const building = String(course?.building || '').trim()
-  const custom = course?.is_custom ? '1' : '0'
-  return `${name}|${teacher}|${room}|${className}|${building}|${custom}`
-}
-
 const fetchCustomCoursesForToday = async (semester) => {
   const sid = String(props.studentId || '').trim()
   const sem = String(semester || '').trim()
-  if (!sid || !sem) return []
+  if (!sid || !sem) return null
   try {
     const res = await axios.post(`${API_BASE}/v2/schedule/custom/list`, { student_id: sid, semester: sem })
-    if (!res.data?.success) return []
-    const list = Array.isArray(res.data?.data) ? res.data.data : []
-    return list.filter((course) => {
-      const weekday = toPositiveInt(course?.weekday, 0)
-      const hasName = !!String(course?.name || '').trim()
-      const range = getCoursePeriodRange(course)
-      return hasName && weekday >= 1 && weekday <= 7 && !!range
+    if (!res.data?.success || !Array.isArray(res.data.data)) return null
+    return res.data.data.filter(course => {
+      const weekday = Number(course?.weekday)
+      return String(course?.name || '').trim() && weekday >= 1 && weekday <= 7 && coursePeriodRange(course)
     })
-  } catch (_error) { return [] }
+  } catch { return null }
 }
 
-const getTodayIsoDate = () => {
-  const now = new Date(nowTick.value)
-  const yyyy = String(now.getFullYear())
-  const mm = String(now.getMonth() + 1).padStart(2, '0')
-  const dd = String(now.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
-}
+const getTodayIsoDate = () => formatLocalDateKey(new Date(nowTick.value))
 
-/** 首页只取“今天”这一日的个人日程；失败时独立降级为空，不影响课程时间线。 */
-const fetchPersonalEventsForToday = async () => {
+/** 同一次本地范围查询覆盖未来七天。读取失败与确实没有日程需要分开处理。 */
+const fetchPersonalEventsForToday = async (date) => {
   const sid = String(props.studentId || '').trim()
-  if (!sid) return []
-  const date = getTodayIsoDate()
+  if (!sid) return null
   try {
     const res = await axios.post(`${API_BASE}/v2/schedule/event/list-range`, {
       student_id: sid,
       start_date: date,
-      end_date: date
+      end_date: agendaDate(date, 6)
     })
-    if (!res.data?.success) return []
-    return Array.isArray(res.data?.data) ? res.data.data : []
-  } catch (_error) {
-    return []
-  }
+    return res.data?.success && Array.isArray(res.data.data) ? res.data.data : null
+  } catch { return null }
 }
 
-const buildTodayPersonalEvents = (events) => {
-  const HH_MM_RE = /^([01]\d|2[0-3]):[0-5]\d$/
-  return (Array.isArray(events) ? events : [])
-    .map((event) => {
-      const id = String(event?.id || event?.event_id || '').trim()
-      const name = String(event?.title || '').trim()
-      const start = String(event?.start_time || event?.startTime || '').trim()
-      const end = String(event?.end_time || event?.endTime || '').trim()
-      if (!id || !name || !HH_MM_RE.test(start) || !HH_MM_RE.test(end)) return null
-      const startMinutes = toMinutes(start)
-      const endMinutes = toMinutes(end)
-      if (endMinutes <= startMinutes) return null
-      return {
-        key: `event-${id}`,
-        sourceId: id,
-        kind: 'event',
-        isEvent: true,
-        name,
-        teacher: '',
-        room: String(event?.location || '').trim(),
-        start,
-        end,
-        startMinutes,
-        endMinutes
-      }
-    })
-    .filter(Boolean)
-}
-
-const mergeTodayTimelineItems = (courseItems, eventItems) => {
-  return [...(courseItems || []), ...(eventItems || [])].sort((a, b) => {
-    return a.startMinutes - b.startMinutes ||
-      a.endMinutes - b.endMinutes ||
-      String(a.key || '').localeCompare(String(b.key || ''))
+const applyHomeAgenda = (courses, week, events, meta, complete) => {
+  const cached = isTestAccountSession() ? null : readCachedScheduleMetaForSemester(meta?.semester)
+  const days = buildHomeAgenda({
+    today: getTodayIsoDate(), week, courses, events: events || [],
+    startDate: meta?.start_date || cached?.start_date, totalWeeks: meta?.total_weeks || cached?.total_weeks,
+    vacation: isVacationPreviousMeta(meta || cached || {}), complete: complete && Array.isArray(events)
   })
-}
-
-const buildTodayCourses = (courses, currentWeek) => {
-  const safeWeek = toPositiveInt(currentWeek, 1)
-  const todayWeekday = getTodayWeekday()
-  const normalized = (courses || [])
-    .filter((course) => toPositiveInt(course?.weekday, 0) === todayWeekday)
-    .filter((course) => {
-      const weeks = normalizeWeeks(course?.weeks)
-      return weeks.length === 0 || weeks.includes(safeWeek)
-    })
-    .map((course) => {
-      const range = getCoursePeriodRange(course)
-      if (!range) return null
-      return { ...course, startPeriod: range.startPeriod, endPeriod: range.endPeriod, room: course?.room_code || course?.room || '-', teacher: course?.teacher || '-' }
-    })
-    .filter(Boolean)
-
-  const signatureCount = new Map()
-  normalized.forEach((course) => {
-    const signature = getTodayCourseSignature(course, course.room, course.teacher)
-    signatureCount.set(signature, (signatureCount.get(signature) || 0) + 1)
-  })
-
-  const daily = normalized
-    .map((course) => {
-      const signature = getTodayCourseSignature(course, course.room, course.teacher)
-      const rawSpan = Math.max(1, course.endPeriod - course.startPeriod + 1)
-      const duplicateCount = Number(signatureCount.get(signature) || 0)
-      const unitSpan = course.is_custom ? rawSpan : (duplicateCount > 1 ? 1 : rawSpan)
-      const endPeriod = Math.min(11, course.startPeriod + unitSpan - 1)
-      return { ...course, signature, rawSpan, unitSpan, endPeriod }
-    })
-    .sort((a, b) => a.startPeriod - b.startPeriod || a.endPeriod - b.endPeriod)
-
-  const merged = []
-  let index = 0
-  while (index < daily.length) {
-    const current = daily[index]
-    const room = current.room
-    const teacher = current.teacher
-    const startPeriod = current.startPeriod
-    let endPeriod = current.endPeriod
-    let nextIndex = index + 1
-    while (nextIndex < daily.length) {
-      const next = daily[nextIndex]
-      if (current.unitSpan === 1 && next.unitSpan === 1 && next.signature === current.signature && next.startPeriod === endPeriod + 1) {
-        endPeriod = next.endPeriod
-        nextIndex += 1
-      } else { break }
-    }
-    const startText = periodTimeMap[startPeriod]?.start || '--:--'
-    const endText = periodTimeMap[endPeriod]?.end || '--:--'
-    merged.push({
-      key: `${current.name}-${teacher}-${startPeriod}-${endPeriod}-${room}`,
-      kind: 'course',
-      isEvent: false,
-      name: current.name, teacher, room,
-      // 教师「今日授课」展示教学班 / 人数（学生端为空串，模板不渲染）
-      className: String(current.class_name || '').trim(),
-      classSize: String(current.class_size || '').trim(),
-      start: startText, end: endText,
-      startMinutes: toMinutes(startText), endMinutes: toMinutes(endText)
-    })
-    index = nextIndex
-  }
-  return merged
+  agendaDays.value = days
+  todayCourses.value = days[0]?.items || []
+  homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses, currentWeek: week, periodTimeMap })
+  return days.some(day => day.items.length > 0)
 }
 
 const fetchTodayCourses = async (fetchOptions = {}) => {
@@ -526,7 +388,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
   activeTodayRequestTokens.add(token)
   nowTick.value = Date.now()
   let sid = ''
-  let personalItems = []
+  let personalEvents = null
   const prevTodayCoursesDateKey = lastTodayCoursesDateKey
   try {
     if (!props.isLoggedIn || !props.studentId) {
@@ -534,12 +396,19 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
       latestStaleScheduleCacheKey = ''
       pendingSwrFreshByToken.clear()
       todayCourses.value = []
+      agendaDays.value = []
       homeSearchCourses.value = []
       todayError.value = ''
       todayLoading.value = false
       return
     }
-    lastTodayCoursesDateKey = getTodayIsoDate()
+    const requestedDate = getTodayIsoDate()
+    if (lastTodayCoursesDateKey && lastTodayCoursesDateKey !== requestedDate) {
+      agendaDays.value = []
+      todayCourses.value = []
+      homeSearchCourses.value = []
+    }
+    lastTodayCoursesDateKey = requestedDate
     sid = String(props.studentId || '').trim()
     const isSameActiveAccount = () =>
       !isDashboardUnmounted &&
@@ -549,7 +418,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
     const isCurrentRequest = () =>
       token === todayRequestToken &&
       isSameActiveAccount()
-    personalItems = buildTodayPersonalEvents(await fetchPersonalEventsForToday())
+    personalEvents = await fetchPersonalEventsForToday(requestedDate)
     if (!isCurrentRequest()) return
     const preferredInfo = getPreferredScheduleSemester()
     const preferredSemester = String(preferredInfo?.semester || '').trim()
@@ -569,10 +438,10 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
     } else {
       todayLoading.value = true
     }
-    const applyHomeSchedulePayload = async (nextPayload, fallbackCustomCourses = null, options = {}) => {
+    const applyHomeSchedulePayload = async (nextPayload, fallbackCustomCourses = undefined, options = {}) => {
       const isFresh = options?.fresh === true
       const semesterForCustom = String(nextPayload?.meta?.semester || preferredSemester || '').trim()
-      const customCourses = Array.isArray(fallbackCustomCourses)
+      const customResult = fallbackCustomCourses !== undefined
         ? fallbackCustomCourses
         : await fetchCustomCoursesForToday(semesterForCustom)
       if (!isCurrentRequest()) return
@@ -584,9 +453,10 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
       }
       const remoteCourses = Array.isArray(nextPayload?.data) ? nextPayload.data : []
       // #871：首页与课表页消费同一份有效课表——已移除的教务课程不得出现在今日安排与课程搜索
+      const customCourses = customResult || []
       const mergedCourses = buildEffectiveSchedule(props.studentId, semesterForCustom, remoteCourses, customCourses)
-      todayCourses.value = mergeTodayTimelineItems(buildTodayCourses(mergedCourses, week), personalItems)
-      homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses: mergedCourses, currentWeek: week, periodTimeMap })
+      applyHomeAgenda(mergedCourses, week, personalEvents, nextPayload.meta,
+        isFresh && !nextPayload.offline && Array.isArray(customResult) && Array.isArray(nextPayload.data))
       todayError.value = ''
       if (isFresh) {
         latestStaleScheduleCacheKey = ''
@@ -611,7 +481,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
           const currentPreferred = String(getPreferredScheduleSemester()?.semester || '').trim()
           const currentCacheKey = buildScheduleCacheKey(props.studentId, currentPreferred)
           if (stalePaintCompleted && swrUsedStaleCache && !onlineRetrySucceeded && isCurrentRequest() && currentCacheKey === cacheKey) {
-            void applyHomeSchedulePayload(rsp.data, null, { fresh: true }).catch(() => {})
+            void applyHomeSchedulePayload(rsp.data, undefined, { fresh: true }).catch(() => {})
           } else if (swrUsedStaleCache && token !== todayRequestToken && isSameActiveAccount()) {
             if (currentCacheKey === cacheKey) {
               const latestToken = todayRequestToken
@@ -657,16 +527,8 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
     if (!payload?.success) {
       latestStaleScheduleCacheKey = ''
       const week = getCurrentWeek(null, semesterForCustom)
-      const customItems = buildTodayCourses(customCourses, week)
-      if (customItems.length > 0 || personalItems.length > 0) {
-        todayCourses.value = mergeTodayTimelineItems(customItems, personalItems)
-        homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses: customCourses, currentWeek: week, periodTimeMap })
-        todayError.value = ''
-      } else {
-        todayCourses.value = []
-        homeSearchCourses.value = []
-        todayError.value = payload?.error || t(todayI18n.value.loadFailed)
-      }
+      const hasItems = applyHomeAgenda(customCourses || [], week, personalEvents, { semester: semesterForCustom }, false)
+      todayError.value = hasItems ? '' : payload?.error || t(todayI18n.value.loadFailed)
       return
     }
     await applyHomeSchedulePayload(payload, customCourses, { fresh: payloadIsFresh })
@@ -679,16 +541,15 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
       const currentCacheKey = buildScheduleCacheKey(props.studentId, currentPreferred)
       if (currentCacheKey === cacheKey) {
         pendingSwrFreshByToken.delete(token)
-        await applyHomeSchedulePayload(pendingFresh, null, { fresh: true })
+        await applyHomeSchedulePayload(pendingFresh, undefined, { fresh: true })
       }
     }
   } catch (error) {
     if (token !== todayRequestToken || isDashboardUnmounted || !props.isLoggedIn || (sid && sid !== String(props.studentId || '').trim())) return
     lastTodayCoursesDateKey = prevTodayCoursesDateKey
     latestStaleScheduleCacheKey = ''
-    todayCourses.value = personalItems
-    homeSearchCourses.value = []
-    todayError.value = personalItems.length > 0 ? '' : t(todayI18n.value.loadFailed)
+    const hasEvents = applyHomeAgenda([], 0, personalEvents, null, false)
+    todayError.value = hasEvents ? '' : t(todayI18n.value.loadFailed)
   } finally {
     activeTodayRequestTokens.delete(token)
     pendingSwrFreshByToken.delete(token)
@@ -1166,6 +1027,7 @@ onBeforeUnmount(() => {
 // 登录、切号和角色变化统一取消旧视图数据，不能只保护教师账号。
 watch([() => props.studentId, () => props.isLoggedIn, currentRole], () => {
   todayCourses.value = []
+  agendaDays.value = []
   homeSearchCourses.value = []
   todayError.value = ''
   todayExpanded.value = false
