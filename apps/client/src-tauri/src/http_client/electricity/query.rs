@@ -453,32 +453,6 @@ impl HbutClient {
             .json()
             .await
     }
-
-    /// 查询电费账户信息
-    pub async fn query_electricity_account(
-        &mut self,
-        payload: serde_json::Value,
-    ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
-        let token = self.ensure_electricity_token().await?;
-        let json = Self::read_electricity_account(&self.client, &token, &payload).await?;
-
-        // token 失效时刷新再重试一次
-        if !json
-            .get("success")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true)
-        {
-            let msg = json.get("message").and_then(|v| v.as_str()).unwrap_or("");
-            if msg.contains("token") || msg.contains("授权") || msg.contains("Authentication") {
-                let token = self.ensure_electricity_token().await?;
-                let retry_json =
-                    Self::read_electricity_account(&self.client, &token, &payload).await?;
-                return Ok(retry_json);
-            }
-        }
-
-        Ok(json)
-    }
 }
 
 #[cfg(test)]

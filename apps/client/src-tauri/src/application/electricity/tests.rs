@@ -109,3 +109,22 @@ fn token_recovery_is_reserved_for_auth_failures() {
         json!({"success": true, "message":"token"})
     )));
 }
+
+#[tokio::test]
+async fn newer_room_choices_supersede_pending_bindings_but_read_only_retries_do_not() {
+    let (_tmp, service) = fixture();
+    let mut first = service.scope(None).await.unwrap();
+    first.begin_trend(true);
+    let guard = first.binding_guard().await;
+    let mut read = service.scope(None).await.unwrap();
+    read.begin_trend(false);
+    assert!(service.check(&first).await.is_ok());
+    let mut next = service.scope(None).await.unwrap();
+    next.begin_trend(true);
+    assert!(service.check(&first).await.is_err());
+    assert!(service.check(&read).await.is_err());
+    assert!(next.selections.binding.try_lock().is_err());
+    drop(guard);
+    assert!(next.selections.binding.try_lock().is_ok());
+    assert!(service.check(&next).await.is_ok());
+}

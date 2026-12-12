@@ -431,7 +431,13 @@ pub(super) fn encrypt_password_aes(
     Ok(base64::engine::general_purpose::STANDARD.encode(encrypted))
 }
 
-/// 功能说明（待补充）
+/// Only room changes share a queue. Ordinary reads do not hold the application lock.
+#[derive(Default)]
+pub(crate) struct MeterSelections {
+    pub(crate) revision: std::sync::atomic::AtomicU64,
+    pub(crate) binding: tokio::sync::Mutex<()>,
+}
+
 #[derive(Clone)]
 pub struct HbutClient {
     pub(crate) client: Client,
@@ -441,6 +447,7 @@ pub struct HbutClient {
     // 共用同一会话的 HTTP 和原生调用共享队列。课程刷新不等待上一批的进度。
     pub(crate) chaoxing_catalog_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) chaoxing_progress_gate: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) meter_selections: Arc<MeterSelections>,
     /// 门户会话是否已登录（modules 侧桥接/业务会读取）
     pub(crate) is_logged_in: bool,
     pub user_info: Option<UserInfo>,
@@ -661,6 +668,7 @@ impl HbutClient {
             ai_session: Default::default(),
             chaoxing_catalog_gate: Default::default(),
             chaoxing_progress_gate: Default::default(),
+            meter_selections: Default::default(),
             is_logged_in: false,
             user_info: None,
             last_login_inputs: None,
@@ -880,6 +888,7 @@ impl HbutClient {
         self.ai_session = Default::default();
         self.chaoxing_catalog_gate = Default::default();
         self.chaoxing_progress_gate = Default::default();
+        self.meter_selections = Default::default();
         self.cookie_jar = next.jar;
         self.client = next.client;
         self.prefer_chaoxing_jwxt = false;

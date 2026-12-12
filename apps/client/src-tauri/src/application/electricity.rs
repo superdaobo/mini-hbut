@@ -2,6 +2,7 @@
 //! A session is tied to one login, even if a user signs back into the same account.
 
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use reqwest::{cookie::Jar, Client};
@@ -19,6 +20,8 @@ pub(crate) struct ElectricityReadService {
 pub(crate) struct MeterScope {
     pub(crate) owner: String,
     cookies: Arc<Jar>,
+    selections: Arc<crate::http_client::MeterSelections>,
+    revision: Option<u64>,
 }
 
 // Keep only the HTTP handle and the short-lived token needed by this operation.
@@ -32,7 +35,28 @@ fn changed() -> ApplicationError {
 }
 
 impl MeterScope {
+    pub(crate) fn begin_trend(&mut self, selected_by_user: bool) {
+        self.revision = Some(if selected_by_user {
+            self.selections
+                .revision
+                .fetch_add(1, Ordering::AcqRel)
+                .wrapping_add(1)
+        } else {
+            self.selections.revision.load(Ordering::Acquire)
+        });
+    }
+
+    pub(crate) async fn binding_guard(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.selections.binding.lock().await
+    }
+
     fn verify(&self, active: &HbutClient) -> Result<(), ApplicationError> {
+        if self
+            .revision
+            .is_some_and(|revision| revision != self.selections.revision.load(Ordering::Acquire))
+        {
+            return Err(ApplicationError::validation("宿舍选择已更改"));
+        }
         if active.active_account_id() != Some(self.owner.as_str())
             || !Arc::ptr_eq(&self.cookies, &active.cookie_jar)
         {
@@ -78,6 +102,8 @@ impl ElectricityReadService {
         Ok(MeterScope {
             owner: owner.to_owned(),
             cookies: active.cookie_jar.clone(),
+            selections: active.meter_selections.clone(),
+            revision: None,
         })
     }
 

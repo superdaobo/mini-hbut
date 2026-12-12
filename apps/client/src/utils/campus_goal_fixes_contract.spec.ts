@@ -58,18 +58,18 @@ describe('campus entry wiring uses decideHomeNavigate / canOpenModule', () => {
 
 describe('SWAE setbindroom production path (not guessed multi-cmd)', () => {
   it('one_code bind helper only uses setbindroom + apply_room_selection on usage path', () => {
-    const rs = read('src-tauri/src/modules/one_code.rs')
+    const rs = read('src-tauri/src/modules/one_code/electricity.rs')
     // 写接口名唯一：setbindroom（fixture 已证明）
     expect(rs).toContain('let method = "setbindroom"')
     expect(rs).toContain('try_swae_bind_room_with_response')
     expect(rs).toContain('apply_room_selection')
-    // 生产 fetch_smart_electricity_stats 在拉趋势前调用 bind + plan
     const bindFn = rs.indexOf('async fn try_swae_bind_room_with_response')
-    const fetchFn = rs.indexOf('async fn fetch_smart_electricity_stats')
     const planCall = rs.indexOf('apply_room_selection(pref, label, &prior_bound')
     expect(bindFn).toBeGreaterThan(-1)
-    expect(fetchFn).toBeGreaterThan(-1)
-    expect(planCall).toBeGreaterThan(fetchFn)
+    expect(planCall).toBeGreaterThan(bindFn)
+    expect(rs).toMatch(/if !query\.update_binding \|\| pref == prior_bound[\s\S]*?return Binding/)
+    expect(rs).toMatch(/binding\(&gateway,\s*query\)\.await[\s\S]*read_room\(&gateway,\s*query/)
+    expect(read('src-tauri/src/modules/one_code.rs')).toContain('update_binding.unwrap_or(false)')
     // 禁止已删除的多 cmd 猜测循环
     expect(rs).not.toMatch(/const METHODS:\s*&\[[^\]]*bindroom/)
     expect(rs).not.toContain('try_swae_bind_room(')
