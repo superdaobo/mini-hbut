@@ -39,48 +39,75 @@ const SECRET_KEY_PREFIX: &str = "secret-envelope:";
 /// SQLite `encrypted_password` 列中标识「密码在密钥环」的占位值。
 pub const KEYRING_MARKER: &str = "__keyring__";
 
-/// 将密码写入系统密钥环（按学号区分账户）。
+// Only these private helpers work with fully qualified vault slots. Password
+// commands can never request, overwrite or delete a session-encryption key.
+fn write_entry(slot: &str, value: &str) -> Result<(), String> {
+    #[cfg(test)]
+    if test_store::local(|s| s.insert(slot.to_string(), value.to_string())).is_some() {
+        return Ok(());
+    }
+    keyring::Entry::new(SERVICE, slot)
+        .and_then(|entry| entry.set_password(value))
+        .map_err(|e| e.to_string())
+}
+
+fn read_entry(slot: &str) -> Result<Option<String>, String> {
+    #[cfg(test)]
+    if let Some(value) = test_store::local(|s| s.get(slot).cloned()) {
+        return Ok(value);
+    }
+    match keyring::Entry::new(SERVICE, slot).and_then(|entry| entry.get_password()) {
+        Ok(value) => Ok(Some(value)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+fn remove_entry(slot: &str) -> Result<(), String> {
+    #[cfg(test)]
+    if test_store::local(|s| s.remove(slot)).is_some() {
+        return Ok(());
+    }
+    match keyring::Entry::new(SERVICE, slot).and_then(|entry| entry.delete_credential()) {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+fn account_id(raw: &str) -> Result<&str, String> {
+    let sid = raw.trim();
+    if sid.is_empty() || sid.len() > 128 || sid.contains(':') || sid.chars().any(char::is_control) {
+        return Err("账号格式无效".into());
+    }
+    Ok(sid)
+}
+
 pub fn save_password(student_id: &str, password: &str) -> Result<(), String> {
-    let sid = student_id.trim();
-    if sid.is_empty() || password.is_empty() {
+    if password.is_empty() {
         return Ok(());
     }
-    #[cfg(test)]
-    if test_store::local(|s| s.insert(sid.to_string(), password.to_string())).is_some() {
-        return Ok(());
-    }
-    let entry = keyring::Entry::new(SERVICE, sid).map_err(|e| e.to_string())?;
-    entry.set_password(password).map_err(|e| e.to_string())?;
-    Ok(())
+    write_entry(account_id(student_id)?, password)
 }
 
-/// 从密钥环读取密码；不存在或失败时返回 `None`。
 pub fn load_password(student_id: &str) -> Option<String> {
-    let sid = student_id.trim();
-    if sid.is_empty() {
-        return None;
-    }
-    #[cfg(test)]
-    if let Some(value) = test_store::local(|s| s.get(sid).cloned()) {
-        return value;
-    }
-    let entry = keyring::Entry::new(SERVICE, sid).ok()?;
-    entry.get_password().ok()
+    read_entry(account_id(student_id).ok()?).ok().flatten()
 }
 
-/// 登出或切换账号时清除密钥环中的密码。
 pub fn delete_password(student_id: &str) {
-    let sid = student_id.trim();
-    if sid.is_empty() {
-        return;
+    if let Ok(sid) = account_id(student_id) {
+        let _ = remove_entry(sid);
     }
-    #[cfg(test)]
-    if test_store::local(|s| s.remove(sid)).is_some() {
-        return;
-    }
-    if let Ok(entry) = keyring::Entry::new(SERVICE, sid) {
-        let _ = entry.delete_credential();
-    }
+}
+
+static KEY_CREATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn decode_key(encoded: &str) -> Result<[u8; 32], String> {
+    use base64::{engine::general_purpose, Engine as _};
+    general_purpose::STANDARD
+        .decode(encoded)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or_else(|| "密钥环中的敏感字段主密钥格式无效".to_string())
 }
 
 /// 返回账户级敏感字段主密钥。密钥只保存在系统密钥环，SQLite 不保存副本。
@@ -91,51 +118,37 @@ pub fn load_or_create_secret_key(student_id: &str) -> Result<[u8; 32], String> {
     use base64::{engine::general_purpose, Engine as _};
     use rand::RngCore;
 
-    let sid = student_id.trim();
-    if sid.is_empty() || sid.len() > 128 {
-        return Err("学号无效".to_string());
-    }
+    let sid = account_id(student_id)?;
     let account = format!("{SECRET_KEY_PREFIX}{sid}");
-    if let Some(encoded) = load_password(&account) {
-        if let Ok(bytes) = general_purpose::STANDARD.decode(encoded) {
-            if let Ok(key) = <[u8; 32]>::try_from(bytes.as_slice()) {
-                return Ok(key);
-            }
-        }
-        return Err("密钥环中的敏感字段主密钥格式无效".to_string());
+    // A transient read failure must not replace a key needed for existing encrypted rows.
+    let _guard = KEY_CREATION.lock().unwrap_or_else(|err| err.into_inner());
+    if let Some(encoded) = read_entry(&account)? {
+        return decode_key(&encoded);
     }
-
     let mut key = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut key);
-    save_password(&account, &general_purpose::STANDARD.encode(key))?;
-    let stored =
-        load_password(&account).ok_or_else(|| "敏感字段主密钥写入后无法读取".to_string())?;
-    let bytes = general_purpose::STANDARD
-        .decode(stored)
-        .map_err(|_| "敏感字段主密钥解码失败".to_string())?;
-    <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| "敏感字段主密钥长度无效".to_string())
+    rand::rngs::OsRng
+        .try_fill_bytes(&mut key)
+        .map_err(|_| "无法生成会话密钥")?;
+    write_entry(&account, &general_purpose::STANDARD.encode(key))?;
+    let stored = read_entry(&account)?.ok_or("敏感字段主密钥写入后无法读取")?;
+    if decode_key(&stored)? != key {
+        return Err("会话密钥回读不一致".into());
+    }
+    Ok(key)
 }
 
-/// 只读取既有敏感字段主密钥；不会静默创建。
 pub fn load_secret_key(student_id: &str) -> Option<[u8; 32]> {
-    use base64::{engine::general_purpose, Engine as _};
-
-    let sid = student_id.trim();
-    if sid.is_empty() || sid.len() > 128 {
-        return None;
-    }
-    let encoded = load_password(&format!("{SECRET_KEY_PREFIX}{sid}"))?;
-    let bytes = general_purpose::STANDARD.decode(encoded).ok()?;
-    <[u8; 32]>::try_from(bytes.as_slice()).ok()
+    let sid = account_id(student_id).ok()?;
+    let stored = read_entry(&format!("{SECRET_KEY_PREFIX}{sid}")).ok()??;
+    decode_key(&stored).ok()
 }
 
-/// 忘记账号时同时删除其敏感字段主密钥，保证多用户隔离与不可恢复删除。
+/// 仅在忘记账号时移除该账号的会话密钥。取消记住密码保留已保存的会话。
 pub fn delete_secret_key(student_id: &str) {
-    let sid = student_id.trim();
-    if sid.is_empty() {
-        return;
+    if let Ok(sid) = account_id(student_id) {
+        let _guard = KEY_CREATION.lock().unwrap_or_else(|err| err.into_inner());
+        let _ = remove_entry(&format!("{SECRET_KEY_PREFIX}{sid}"));
     }
-    delete_password(&format!("{SECRET_KEY_PREFIX}{sid}"));
 }
 
 /// 校验前端「记住密码」账户键（`hbut:` 学号 / `cx:` 学习通 / `campus:` 校园网）。
@@ -144,12 +157,13 @@ fn validate_account_key(account_key: &str) -> Result<(), String> {
     if key.is_empty() || key.len() > 128 {
         return Err("账户键无效".to_string());
     }
-    if !(key.starts_with("hbut:") || key.starts_with("cx:") || key.starts_with("campus:")) {
+    let Some(("hbut" | "cx" | "campus", id)) = key.split_once(':') else {
         return Err("账户键格式无效".to_string());
-    }
-    if !key
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-' | '.' | '@'))
+    };
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '@'))
     {
         return Err("账户键包含非法字符".to_string());
     }
@@ -159,20 +173,21 @@ fn validate_account_key(account_key: &str) -> Result<(), String> {
 /// 将「记住密码」凭据写入密钥环（Web 路径由前端本地加密兜底）。
 pub fn save_remembered_credential(account_key: &str, password: &str) -> Result<(), String> {
     validate_account_key(account_key)?;
-    save_password(account_key, password)
+    if password.is_empty() {
+        return forget_password(account_key);
+    }
+    write_entry(account_key.trim(), password)
 }
 
 /// 从密钥环读取「记住密码」凭据。
 /// 若 `hbut:` 键不存在，回退读取 DB 会话使用的纯学号键。
 pub fn load_remembered_credential(account_key: &str) -> Option<String> {
+    let account_key = account_key.trim();
     validate_account_key(account_key).ok()?;
-    if let Some(password) = load_password(account_key) {
-        return Some(password);
+    match read_entry(account_key).ok()? {
+        Some(password) => Some(password),
+        None => account_key.strip_prefix("hbut:").and_then(load_password),
     }
-    if let Some(student_id) = account_key.strip_prefix("hbut:") {
-        return load_password(student_id);
-    }
-    None
 }
 
 /// 清除密钥环中的「记住密码」凭据。
@@ -180,7 +195,17 @@ pub fn delete_remembered_credential(account_key: &str) {
     if validate_account_key(account_key).is_err() {
         return;
     }
-    delete_password(account_key);
+    let _ = remove_entry(account_key.trim());
+}
+
+pub(crate) fn forget_password(account_key: &str) -> Result<(), String> {
+    let key = account_key.trim();
+    validate_account_key(key)?;
+    let result = remove_entry(key);
+    if let Some(sid) = key.strip_prefix("hbut:") {
+        remove_entry(sid)?;
+    }
+    result
 }
 
 /// 读取 DB 会话关联的密钥环密码（学号键，无 `hbut:` 前缀）。
@@ -261,6 +286,41 @@ mod tests {
         delete_password(&account_key);
         assert_eq!(loaded.as_deref(), Some(password.as_str()));
         assert!(load_remembered_credential(&account_key).is_none());
+    }
+
+    #[test]
+    fn password_names_cannot_address_reserved_slots() {
+        let id = "fixture-account";
+        let key = load_or_create_secret_key(id).unwrap();
+        let reserved = format!("{SECRET_KEY_PREFIX}{id}");
+        assert!(load_session_password(&reserved).is_none());
+        assert!(save_password(&reserved, "invalid").is_err());
+        assert!(forget_password(&format!("hbut:{reserved}")).is_err());
+        assert!(validate_account_key("hbut:").is_err());
+        assert!(load_secret_key(id).is_some_and(|value| value == key));
+    }
+
+    #[test]
+    fn forgetting_a_password_preserves_the_database_key_until_account_deletion() {
+        let id = "fixture-account";
+        let slot = format!("hbut:{id}");
+        save_password(id, "fixture").unwrap();
+        save_remembered_credential(&slot, "fixture").unwrap();
+        let key = load_or_create_secret_key(id).unwrap();
+        forget_password(&slot).unwrap();
+        assert!(load_session_password(id).is_none());
+        assert!(load_remembered_credential(&slot).is_none());
+        assert!(load_secret_key(id).is_some_and(|value| value == key));
+        delete_secret_key(id);
+        assert!(load_secret_key(id).is_none());
+    }
+
+    #[test]
+    fn invalid_stored_key_is_not_replaced() {
+        let slot = format!("{SECRET_KEY_PREFIX}invalid-key");
+        write_entry(&slot, "invalid").unwrap();
+        assert!(load_or_create_secret_key("invalid-key").is_err());
+        assert!(read_entry(&slot).unwrap().is_some_and(|s| s == "invalid"));
     }
 
     #[test]
