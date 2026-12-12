@@ -6,10 +6,8 @@ import { isLegacyRankContextKey } from './game_center/legacy_rank_context_migrat
 import { PROFILE_STORAGE_PREFIX } from './game_center/profile'
 
 
-export interface CacheEnvelope<T = unknown> {
-  data: T
-  timestamp: number
-}
+import { getCacheKey, persistCacheEntry, readStoredEntry, type CacheEnvelope } from './local_cache_storage'
+export { getCacheKey, type CacheEnvelope }
 
 export interface CacheResult<T = unknown> {
   data: T
@@ -74,8 +72,6 @@ const DEFAULT_TTL = 5 * 60 * 1000
 const LONG_TTL = 3 * 24 * 60 * 60 * 1000
 const EXTRA_LONG_TTL = 7 * 24 * 60 * 60 * 1000
 const SHORT_TTL = 30 * 1000 // 30秒，用于需要频繁更新的数据
-const MAX_LOCAL_CACHE_ENTRIES = 220
-const MAX_LOCAL_CACHE_VALUE_BYTES = 180 * 1024
 // P0-1（#1158）：离线快速路径下 /api 上游请求的超时上限。
 // 真断网时上游通常失败很快；弱网时 10s 内拿不到也判「离线空态」，避免 30–90s 假死。
 const OFFLINE_REMOTE_TIMEOUT_MS = 10_000
@@ -120,76 +116,11 @@ const JWXT_KEY_PREFIXES = [
 
 const memoryCache = new Map<string, CacheEnvelope<unknown>>()
 
-const isQuotaExceededError = (error: unknown): boolean => {
-  const message = errorMessage(error).toLowerCase()
-  return (
-    message.includes('quota') ||
-    message.includes('exceeded the quota') ||
-    message.includes('domexception 22') ||
-    message.includes('ns_error_dom_quota_reached')
-  )
-}
-
-const shouldPersistToLocalStorage = (key: unknown, payloadText: string): boolean => {
-  const text = String(key || '')
-  // 空教室已由后端 SQLite 缓存，前端不再落 localStorage，避免配额被高频查询打满。
-  if (text.startsWith('classroom:')) return false
-  // 远程静态资源体积较大，但数量极少，允许单条缓存放宽到 2.5MB。
-  if (text.startsWith('static_resource:')) {
-    return payloadText.length <= 2.5 * 1024 * 1024
-  }
-  if (!payloadText) return true
-  return payloadText.length <= MAX_LOCAL_CACHE_VALUE_BYTES
-}
-
 const shouldPersistTestAccountPayload = (key: unknown): boolean => {
   const text = String(key || '').trim()
   if (text === 'semesters') return false
   if (text.startsWith('classroom:')) return false
   return true
-}
-
-const collectCacheEntries = (): Array<{ storageKey: string; timestamp: number }> => {
-  const entries: Array<{ storageKey: string; timestamp: number }> = []
-  for (let i = 0; i < localStorage.length; i += 1) {
-    const storageKey = localStorage.key(i)
-    if (!storageKey || !storageKey.startsWith('cache:')) continue
-    const raw = localStorage.getItem(storageKey)
-    if (!raw) continue
-    let timestamp = 0
-    try {
-      const parsed = JSON.parse(raw)
-      timestamp = Number(parsed?.timestamp) || 0
-    } catch {
-      timestamp = 0
-    }
-    entries.push({ storageKey, timestamp })
-  }
-  entries.sort((a, b) => a.timestamp - b.timestamp)
-  return entries
-}
-
-const trimLocalCacheStorage = (count = 24): void => {
-  const entries = collectCacheEntries()
-  if (!entries.length) return
-  const removeCount = Math.min(count, entries.length)
-  for (let i = 0; i < removeCount; i += 1) {
-    const storageKey = entries[i].storageKey
-    // 仅淘汰 cache: 前缀条目，会话键（hbu_session_cookies 等）不在此列。
-    if (!storageKey.startsWith('cache:')) continue
-    localStorage.removeItem(storageKey)
-  }
-}
-
-const enforceLocalCacheCountLimit = (): void => {
-  const entries = collectCacheEntries()
-  const overflow = entries.length - MAX_LOCAL_CACHE_ENTRIES
-  if (overflow <= 0) return
-  trimLocalCacheStorage(overflow)
-}
-
-export function getCacheKey(key: unknown): string {
-  return `cache:${key}`
 }
 
 // 仅清理本实例缓存（内存 + localStorage），不触发广播；广播统一走 broadcastCacheInvalidation。
@@ -410,40 +341,20 @@ export function getCachedData<T = unknown>(key: string, ttl = DEFAULT_TTL): Cach
     return { data: inMemory.data, fromCache: true, timestamp: inMemory.timestamp }
   }
 
-  const raw = localStorage.getItem(getCacheKey(key))
-  if (!raw) return null
+  const parsed = readStoredEntry<T>(key)
+  if (!parsed || now - parsed.timestamp >= ttl || asApiPayload(parsed.data).offline) return null
+  memoryCache.set(key, parsed)
+  return { data: parsed.data, fromCache: true, timestamp: parsed.timestamp }
+}
 
-  try {
-    const parsed = JSON.parse(raw) as CacheEnvelope<T>
-    if (parsed && now - parsed.timestamp < ttl) {
-      if (asApiPayload(parsed.data).offline) {
-        return null
-      }
-      memoryCache.set(key, parsed)
-      return { data: parsed.data, fromCache: true, timestamp: parsed.timestamp }
-    }
-  } catch {
-    return null
-  }
-
-  return null
+/** 仅供本地摘要按完整键读取，允许离线副本，不跨账号、学期或房间回退，也不触发请求。 */
+export function readExactCachedData<T = unknown>(key: string): CacheEnvelope<T> | null {
+  return (memoryCache.get(key) as CacheEnvelope<T> | undefined) ?? readStoredEntry<T>(key)
 }
 
 const getAnyCachedEntry = <T = unknown>(key: string): CacheEnvelope<T> | null => {
-  const inMemory = memoryCache.get(key) as CacheEnvelope<T> | undefined
-  if (inMemory?.data) {
-    return { data: inMemory.data, timestamp: Number(inMemory.timestamp) || Date.now() }
-  }
-
-  const raw = localStorage.getItem(getCacheKey(key))
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw) as CacheEnvelope<T>
-    if (!parsed?.data) return null
-    return { data: parsed.data, timestamp: Number(parsed.timestamp) || Date.now() }
-  } catch {
-    return null
-  }
+  const entry = readExactCachedData<T>(key)
+  return entry?.data ? entry : null
 }
 
 const isScheduleSemesterScopedKey = (key: unknown): boolean => {
@@ -565,39 +476,7 @@ const withOfflineMeta = <T>(data: T, timestamp: number): T => {
 export function setCachedData<T>(key: string, data: T): void {
   const payload = { data, timestamp: Date.now() }
   memoryCache.set(key, payload)
-  let payloadText = ''
-  try {
-    payloadText = JSON.stringify(payload)
-  } catch {
-    return
-  }
-
-  if (!shouldPersistToLocalStorage(key, payloadText)) {
-    return
-  }
-
-  const storageKey = getCacheKey(key)
-  try {
-    localStorage.setItem(storageKey, payloadText)
-    enforceLocalCacheCountLimit()
-    return
-  } catch (error) {
-    if (!isQuotaExceededError(error)) {
-      console.warn('[Cache] localStorage set failed:', error)
-      return
-    }
-  }
-
-  // 第一次配额失败后尝试清理旧缓存再写一次，仍失败则仅保留内存缓存。
-  try {
-    trimLocalCacheStorage(40)
-    localStorage.setItem(storageKey, payloadText)
-    enforceLocalCacheCountLimit()
-  } catch (error) {
-    if (!isQuotaExceededError(error)) {
-      console.warn('[Cache] localStorage retry set failed:', error)
-    }
-  }
+  persistCacheEntry(key, payload)
 }
 
 const isJwxtCacheKey = (key: unknown): boolean => {
