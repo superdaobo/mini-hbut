@@ -57,7 +57,7 @@ const shown = computed(() => {
 })
 const detailItem = computed(() => props.days.find(day => day.date === detail.value?.date)
   ?.items.find(item => item.key === detail.value?.key))
-useModalOverlay(computed(() => !!detailItem.value), () => { detail.value = undefined })
+useModalOverlay(computed(() => !!detailItem.value), () => { detail.value = undefined }, '.agenda-detail')
 
 function chooseDay(day?: AgendaDay) {
   cancel()

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { verifyOverlays } from './home_overlay_smoke.mjs'
 
 // 仅使用离线演示数据。覆盖真实点击、按压、取消、拖动和运行中切换显示偏好。
 export async function verifyMaterial({ page, $, shot, settle, waitForTheme, checkFit }) {
@@ -100,6 +101,7 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
         assert.ok(fill.includes('gradient') && !fill.includes('rgba('), surface + ' must stay opaque')
       }
       await shot('material-' + name)
+      await verifyOverlays({ page, $, shot, settle, checkFit }, true)
       await session.send('Emulation.setEmulatedMedia', { features: [] })
       await waitForTheme('liquid-glass', true)
     }
