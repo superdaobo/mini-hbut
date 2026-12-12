@@ -75,6 +75,12 @@ describe('account-owned assistant bridge', () => {
     }
   )
 
+  it.each([200, 503])('does not replay a write with an unreadable response (%i)', async status => {
+    fetchMock.mockResolvedValueOnce(healthy()).mockResolvedValueOnce(new Response('not JSON', { status }))
+    await expect(createAiBridge().postJson(paths.upload, {})).rejects.toBeInstanceOf(UnconfirmedAiDelivery)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('uses authenticated transport for SSE and disables automatic reconnection', async () => {
     const onmessage = vi.fn()
     const body = new Response('data: done\n\n', { headers: { 'content-type': 'text/event-stream' } })

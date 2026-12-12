@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { createAiBridge, UnconfirmedAiDelivery } from '../features/ai/aiBridge'
 import { initMarkdownRuntime } from '../utils/markdown.js'
 import { invokeNative } from '../platform/native'
@@ -552,6 +552,7 @@ const {
   findSession,
   saveLocalHistory,
   loadLocalHistory,
+  invalidateSessions,
   syncMessagesToActiveSession,
   syncRemoteHistory,
   selectSession,
@@ -611,7 +612,7 @@ const sendMessage = async () => {
   })
   messages.value.push(userMessage)
 
-  const assistantMsg = makeMessage('assistant', '', {
+  const assistantMsg = reactive(makeMessage('assistant', '', {
     isStreaming: true,
     runtimeStreaming: true,
     thinking: '',
@@ -620,7 +621,7 @@ const sendMessage = async () => {
     showThinking: isDeepSeekModel(selectedModel.value),
     thinkStreamMode: false,
     streamCarry: ''
-  })
+  }))
   messages.value.push(assistantMsg)
   forceScrollToBottom()
   syncMessagesToActiveSession()
@@ -887,6 +888,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   bridge.dispose()
+  invalidateSessions()
   abortActiveStream()
   disposeViewportHooks()
 })
