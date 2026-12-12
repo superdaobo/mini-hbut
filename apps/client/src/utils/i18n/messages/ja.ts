@@ -2669,7 +2669,8 @@ export const messages: Record<string, string> = {
   'notify.keepalive.system': 'システム',
   'notify.keepalive.disabledReason': '有効になっていません ({reason})',
   'notify.bg.unsupported': '現在の環境はバックグラウンド検出をサポートしていません',
-  'notify.bg.schedulerUnavailable': 'システム スケジューリングがまだ接続されていません (バックグラウンド検出は利用できません)',
+  'notify.bg.schedulerUnavailable': 'バックグラウンドチェックの状態を確認できません',
+  'notify.bg.schedulerDisabled': 'バックグラウンドチェックはオフです',
   'notify.bg.schedulerStatus': 'スケジュール {kind} · 最近の結果 {result}',
   'notify.bg.lastErrorSuffix': '({error})',
   // —— 课程 / 考试摘要（通知中心页展示） ——

@@ -19,6 +19,7 @@ import { createUpdateCoordinator } from './coordinators/UpdateCoordinator'
 import { createRemoteConfigCoordinator } from './coordinators/RemoteConfigCoordinator'
 import { createNotificationCoordinator } from './coordinators/NotificationCoordinator'
 import { createIdentityCoordinator } from './coordinators/IdentityCoordinator'
+import { provideBackgroundSync } from '../features/notification/useBackgroundSync'
 import { isIOSLike as detectIOSLike } from '../platform/runtime'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { isWebsiteDemoBuild } from '../utils/website_demo_boot.js'
@@ -59,6 +60,12 @@ export const useAppRuntime = () => {
   }
   // 真实在线会话是 iOS 功能策略的单一可信来源，绝不以本地记住的工号判断。
   setAppStoreSessionVerifier(() => Boolean(stores.auth.studentId && stores.auth.sessionVerified))
+  const activateBackgroundSync = provideBackgroundSync(() => ({
+    studentId: String(stores.auth.studentId || ''),
+    session: stores.auth.onlineSessionState,
+    teacher: stores.auth.isTeacher,
+    demo: isTestAccountSession()
+  }))
   const runtime = {} as AppRuntime
   runtime.stores = stores
   runtime.state = createAppState(stores)
@@ -263,6 +270,7 @@ export const useAppRuntime = () => {
     } catch (error) {
       console.warn('[Boot] local bootstrap failed:', error)
     }
+    if (!runtimeUnmounted) activateBackgroundSync()
     dismissSplash(cachedIdentity ? 'cached-identity' : 'enter-ui-first')
     state.mutable.appBootstrapped = true
     // #1423：官网离线演示构建下安装宿主 postMessage 双向通信桥（真就绪握手 + 无刷新切页 + 空闲预取）

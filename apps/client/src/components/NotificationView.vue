@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 defineOptions({ name: 'NotificationView' })
+import { useBackgroundSync } from '../features/notification/useBackgroundSync'
 import NotificationActivity from '../features/notification/NotificationActivity.vue'
 import { createNotificationChannels, isNotificationChannelAllowed } from '../features/notification/channels'
 import { selectNotificationSnapshot } from '../features/notification/notificationActivity'
@@ -66,7 +67,8 @@ const enableClassReminders = ref(true)
 const enableSchoolInboxNotices = ref(true)
 // #715：学习通通知独立渠道开关
 const enableChaoxingInboxNotices = ref(true)
-const bgNativeState = ref(null)
+const backgroundSync = useBackgroundSync()
+const bgNativeState = backgroundSync?.state ?? ref(null)
 const classLeadMinutes = ref(30)
 const checkInterval = ref(30)
 const showBatteryPrompt = ref(false)
@@ -99,6 +101,8 @@ const isAclDeniedError = (err) => {
 }
 
 const saveSettings = (key, value) => {
+  // 演示时只更新当前界面的预览，不能替真实账号开启后台检查。
+  if (demo.value) return true
   // 只写刚修改的一项。配额不足时回读旧值，不要把失败的变更同步给原生端。
   try {
     localStorage.setItem(key, String(value))
@@ -109,26 +113,10 @@ const saveSettings = (key, value) => {
     statusMessage.value = tLocale('notify.msg.saveFailed')
     return false
   }
-  if (demo.value) return true
-  // #706：同步 #609 BackgroundCheckConfig 契约到后台插件。check* 直接映射上方
-  // 通知类型开关（唯一控制面，原 per-feature 独立开关已移除）；native business
-  // 列表由适配器映射：grades/exams/school_inbox，并刷新真实状态展示。
-  void platformBridge
-    .setBackgroundCheckConfig({
-      enabled: enableBackground.value,
-      checkGradeChanges: enableGradeNotices.value,
-      checkExamChanges: enableExamReminders.value,
-      checkSchoolInbox: enableSchoolInboxNotices.value,
-      intervalMinutes: checkInterval.value,
-      schemaVersion: 1,
-      updatedAt: new Date().toISOString()
-    })
-    .then((state) => {
-      bgNativeState.value = state
-    })
-    .catch(() => {
-      // 插件未接入时适配器返回真实状态而非伪造 ready
-    })
+  // 与登录恢复/切号共用同一串行同步流程，避免较旧的回执覆盖新设置。
+  if ([STORAGE_KEYS.bg, STORAGE_KEYS.grade, STORAGE_KEYS.exam, STORAGE_KEYS.schoolInbox, STORAGE_KEYS.interval].includes(key)) {
+    void backgroundSync?.preferencesChanged()
+  }
   // #610：通知设置变化（开关/提前分钟数）后触发系统预调度 reconcile，
   // 旧 pending 按新设置准确取消/补建
   if (props.studentId) {
@@ -179,6 +167,7 @@ const bgFeatureStatusText = computed(() => {
   if (!state) return tLocale('notify.status.statusUnknown')
   if (!state?.supported) return state?.reason || tLocale('notify.bg.unsupported')
   if (state?.scheduler?.status === 'unavailable') return tLocale('notify.bg.schedulerUnavailable')
+  if (state.scheduler?.status === 'disabled') return tLocale('notify.bg.schedulerDisabled')
   const lastResult = String(state?.lastResult || 'unknown')
   const errorText = state?.lastError ? tf('notify.bg.lastErrorSuffix', { error: state.lastError }) : ''
   return tf('notify.bg.schedulerStatus', {
@@ -597,7 +586,8 @@ const refreshRuntimeStates = async () => {
   // #615：真实后台检查状态（supported/scheduler/auth/lastResult/error），
   // 不伪造 ready（#609 契约；插件未接入时如实显示 unavailable）
   try {
-    bgNativeState.value = await platformBridge.getBackgroundCheckState()
+    if (backgroundSync) await backgroundSync.refresh()
+    else bgNativeState.value = await platformBridge.getBackgroundCheckState()
   } catch {
     bgNativeState.value = null
   }
@@ -617,7 +607,7 @@ const refreshRuntimeStates = async () => {
 const handleBackgroundToggle = async () => {
   if (!saveSettings(STORAGE_KEYS.bg, enableBackground.value) || demo.value) return
   // #616：Capacitor 壳不再启动前台服务保活（已退役）。移动端真实后台调度由
-  // Tauri 插件配置（saveSettings 内 setBackgroundCheckConfig）负责；
+  // 会话与设置共用的同步流程负责；
   // Android 仍提示电池优化白名单（对 WorkManager 调度有实际影响）。
   if (currentRuntime.value === 'capacitor') {
     if (enableBackground.value && isAndroid()) {

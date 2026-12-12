@@ -2671,7 +2671,8 @@ export const messages: Record<string, string> = {
   'notify.keepalive.system': '系统',
   'notify.keepalive.disabledReason': '未启用（{reason}）',
   'notify.bg.unsupported': '当前环境不支持后台检测',
-  'notify.bg.schedulerUnavailable': '系统调度暂未接入（后台检测不可用）',
+  'notify.bg.schedulerUnavailable': '暂时无法确认后台检查状态',
+  'notify.bg.schedulerDisabled': '后台检查未开启',
   'notify.bg.schedulerStatus': '调度 {kind} · 最近结果 {result}',
   'notify.bg.lastErrorSuffix': '（{error}）',
   // —— 课程 / 考试摘要（通知中心页展示） ——

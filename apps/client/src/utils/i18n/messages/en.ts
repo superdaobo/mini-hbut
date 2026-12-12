@@ -2670,7 +2670,8 @@ export const messages: Record<string, string> = {
   'notify.keepalive.system': 'system',
   'notify.keepalive.disabledReason': 'Not enabled ({reason})',
   'notify.bg.unsupported': 'Background check not supported in this environment',
-  'notify.bg.schedulerUnavailable': 'System scheduler not connected (background check unavailable)',
+  'notify.bg.schedulerUnavailable': 'Background check status is unavailable',
+  'notify.bg.schedulerDisabled': 'Background checks are off',
   'notify.bg.schedulerStatus': 'Scheduler {kind} · last result {result}',
   'notify.bg.lastErrorSuffix': ' ({error})',
   // —— Class / exam summaries (notification center page) ——
