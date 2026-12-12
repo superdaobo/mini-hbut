@@ -127,6 +127,22 @@ function addDailyCourses(day: AgendaDay, courses: readonly unknown[]) {
   }
 }
 
+/** 检索包含本周已经过去的日期。使用和首页一致的过滤及合并规则。 */
+export function teachingWeek(courses: readonly unknown[], week: number) {
+  if (!positive(week)) return []
+  const byDay: unknown[][] = Array.from({ length: 7 }, () => [])
+  for (const course of courses) {
+    byDay[positive(field(course).weekday) - 1]?.push(course)
+  }
+  return byDay.flatMap((rows, index) => {
+    const weekday = index + 1
+    const day: AgendaDay = { date: '', weekday, week, items: [], complete: true }
+    addDailyCourses(day, rows)
+    day.items.sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes)
+    return day.items.map(item => ({ ...item, weekday }))
+  })
+}
+
 function eventMinutes(value: string) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return -1
   const [hour, minute] = value.split(':').map(Number)

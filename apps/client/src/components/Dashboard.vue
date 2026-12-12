@@ -365,7 +365,7 @@ const applyHomeAgenda = (courses, week, events, meta, complete) => {
   })
   agendaDays.value = days
   todayCourses.value = days[0]?.items || []
-  homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses, currentWeek: week, periodTimeMap })
+  homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses, currentWeek: days[0]?.week || 0, periodTimeMap })
   return days.some(day => day.items.length > 0)
 }
 

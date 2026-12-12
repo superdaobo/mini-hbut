@@ -1,4 +1,4 @@
-import { courseLocation } from '../domain/courseLocation'
+import { teachingWeek } from '../features/home/agenda'
 
 // 高频口语和拼音索引只参与匹配；显示文本来自当前语言的目录。
 const SERVICE_ALIASES = Object.freeze({
@@ -76,11 +76,6 @@ const PLAYGROUND_SEARCH_ALIASES = Object.freeze([
 
 const safeText = (value) => String(value ?? '').trim()
 const normalizeText = (value) => safeText(value).toLowerCase().replace(/\s+/g, '')
-const toPositiveInt = (value, fallback = 0) => {
-  const num = Number(value)
-  if (!Number.isFinite(num) || num <= 0) return fallback
-  return Math.floor(num)
-}
 
 const WEEKDAY_LABELS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const isOrderedCharMatch = (value, query) => {
@@ -141,114 +136,22 @@ const byScoreThenTitle = (a, b) => {
   return safeText(a.title).localeCompare(safeText(b.title), 'zh-Hans-CN')
 }
 
-const normalizeWeeks = (weeks) => {
-  if (!Array.isArray(weeks)) return []
-  return weeks.map((item) => Number(item)).filter((item) => Number.isFinite(item) && item > 0)
-}
-
-const getCoursePeriodRange = (course) => {
-  const startPeriod = toPositiveInt(course?.period ?? course?.start_period, 0)
-  if (startPeriod < 1 || startPeriod > 99) return null
-  const endByField = toPositiveInt(course?.end_period, 0)
-  const span = Math.max(1, toPositiveInt(course?.djs ?? course?.duration, 1))
-  const computedEnd = endByField > 0 ? endByField : startPeriod + span - 1
-  const endPeriod = Math.max(startPeriod, computedEnd)
-  return { startPeriod, endPeriod }
-}
-
-const resolvePeriodTime = (periodTimeMap, period, field, fallback) =>
-  safeText(periodTimeMap?.[period]?.[field] || fallback)
-
-const getWeeklyCourseSignature = (course, room, teacher, weekday) => {
-  const name = safeText(course?.name)
-  const className = safeText(course?.class_name)
-  const building = safeText(course?.building)
-  const custom = course?.is_custom ? '1' : '0'
-  return normalizeText(`${weekday}|${name}|${teacher}|${room}|${className}|${building}|${custom}`)
-}
-
 export const buildWeeklyCourseSearchEntries = ({
   courses = [],
   currentWeek = 1,
   periodTimeMap = {}
-} = {}) => {
-  const safeWeek = toPositiveInt(currentWeek, 1)
-  const normalized = (Array.isArray(courses) ? courses : [])
-    .filter((course) => {
-      const name = safeText(course?.name)
-      const weekday = toPositiveInt(course?.weekday, 0)
-      const weeks = normalizeWeeks(course?.weeks)
-      return name && weekday >= 1 && weekday <= 7 && (weeks.length === 0 || weeks.includes(safeWeek))
-    })
-    .map((course) => {
-      const range = getCoursePeriodRange(course)
-      if (!range) return null
-      const weekday = toPositiveInt(course?.weekday, 0)
-      const room = courseLocation(course) || '-'
-      const teacher = safeText(course?.teacher || '-')
-      return {
-        ...course,
-        weekday,
-        weekdayLabel: WEEKDAY_LABELS[weekday] || `周${weekday}`,
-        startPeriod: range.startPeriod,
-        endPeriod: range.endPeriod,
-        room,
-        teacher,
-        signature: getWeeklyCourseSignature(course, room, teacher, weekday)
-      }
-    })
-    .filter(Boolean)
-    .sort((a, b) =>
-      a.weekday - b.weekday ||
-      a.startPeriod - b.startPeriod ||
-      a.endPeriod - b.endPeriod ||
-      safeText(a.name).localeCompare(safeText(b.name), 'zh-Hans-CN')
-    )
-
-  const merged = []
-  let index = 0
-  while (index < normalized.length) {
-    const current = normalized[index]
-    let endPeriod = current.endPeriod
-    let nextIndex = index + 1
-    while (nextIndex < normalized.length) {
-      const next = normalized[nextIndex]
-      if (next.signature === current.signature && next.startPeriod <= endPeriod + 1) {
-        endPeriod = Math.max(endPeriod, next.endPeriod)
-        nextIndex += 1
-        continue
-      }
-      break
-    }
-
-    const startText = resolvePeriodTime(periodTimeMap, current.startPeriod, 'start', safeText(current.start))
-    const endText = resolvePeriodTime(periodTimeMap, endPeriod, 'end', safeText(current.end))
-    const dedupeKey = normalizeText([
-      safeWeek,
-      current.weekday,
-      current.name,
-      current.teacher,
-      current.room,
-      current.startPeriod,
-      endPeriod
-    ].join('|'))
-    merged.push({
-      key: `week-${safeWeek}-${current.weekday}-${current.startPeriod}-${endPeriod}-${current.name}-${current.room}-${current.teacher}`,
-      dedupeKey,
-      name: current.name,
-      room: current.room,
-      teacher: current.teacher,
-      weekday: current.weekday,
-      weekdayLabel: current.weekdayLabel,
-      startPeriod: current.startPeriod,
-      endPeriod,
-      start: startText,
-      end: endText
-    })
-    index = nextIndex
+} = {}) => teachingWeek(Array.isArray(courses) ? courses : [], Number(currentWeek)).map(item => {
+  const { name, weekday, startPeriod, endPeriod } = item
+  const room = item.room || '-'
+  const teacher = item.teacher || '-'
+  const key = `week-${currentWeek}-${weekday}-${item.key}`
+  return {
+    key, dedupeKey: key, name, room, teacher, weekday, weekdayLabel: WEEKDAY_LABELS[weekday] || `周${weekday}`,
+    startPeriod, endPeriod,
+    start: safeText(periodTimeMap?.[startPeriod]?.start || item.start),
+    end: safeText(periodTimeMap?.[endPeriod]?.end || item.end)
   }
-  return merged
-}
+})
 
 const dedupeSearchItems = (items) => {
   const map = new Map()
