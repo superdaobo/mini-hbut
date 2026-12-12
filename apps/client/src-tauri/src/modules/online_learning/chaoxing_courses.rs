@@ -8,7 +8,6 @@ pub use list::{chaoxing_fetch_courses, ChaoxingCoursesRequest};
 pub(crate) use list::{CoursePlan, CourseQuery};
 
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
 use std::time::Duration;
 
 use chrono::Datelike;
@@ -19,7 +18,7 @@ use crate::http_client::HbutClient;
 
 use super::chaoxing_cards::json_str_field;
 use super::chaoxing_session::{propagate_chaoxing_key_cookies, CatalogPage};
-use super::shared::{err_box, parse_href_param, sanitize_text, selector, DynError};
+use super::shared::{err_box, parse_href_param, sanitize_text, selector, DynError, StaticPattern};
 
 /// 从课程字段推断学期标签
 /// 注意：字段缺失时优先日期/归档态，禁止一律标成「本学期」掩盖多学期
@@ -117,9 +116,8 @@ fn semester_from_date_str(raw: &str) -> Option<String> {
         }
     }
     // YYYY-MM-DD / YYYY/MM
-    static YEAR_MONTH: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"(\d{4})\D+(\d{1,2})").expect("course start date"));
-    let cap = YEAR_MONTH.captures(s)?;
+    static YEAR_MONTH: StaticPattern = StaticPattern::new(r"(\d{4})\D+(\d{1,2})");
+    let cap = YEAR_MONTH.get()?.captures(s)?;
     let y: i32 = cap.get(1)?.as_str().parse().ok()?;
     let m: u32 = cap.get(2)?.as_str().parse().ok()?;
     Some(if m >= 8 || m <= 1 {
@@ -291,18 +289,16 @@ fn append_folder_courses(
     folder_name: &str,
     html: &str,
 ) {
-    static CARD: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r#"(?i)courseid=(\d+)[^"'>\s]{0,80}?(?:clazzid|classid)=(\d+)[^"'>\s]{0,80}?cpi=(\d+)"#,
-        )
-        .expect("course folder card")
-    });
-    static NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?i)class="[^"]*course-name[^"]*"[^>]*>([^<]{1,80})<"#)
-            .expect("course folder name")
-    });
-    let mut names = NAME.captures_iter(html).map(|cap| sanitize_text(&cap[1]));
-    for cap in CARD.captures_iter(html) {
+    static CARD: StaticPattern = StaticPattern::new(
+        r#"(?i)courseid=(\d+)[^"'>\s]{0,80}?(?:clazzid|classid)=(\d+)[^"'>\s]{0,80}?cpi=(\d+)"#,
+    );
+    static NAME: StaticPattern =
+        StaticPattern::new(r#"(?i)class="[^"]*course-name[^"]*"[^>]*>([^<]{1,80})<"#);
+    let (Some(card), Some(name)) = (CARD.get(), NAME.get()) else {
+        return;
+    };
+    let mut names = name.captures_iter(html).map(|cap| sanitize_text(&cap[1]));
+    for cap in card.captures_iter(html) {
         let label = names.next();
         let course_id = cap.get(1).map(|m| m.as_str()).unwrap_or("").to_string();
         let clazz_id = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
@@ -381,18 +377,14 @@ fn extract_folder_array(v: &Value) -> Vec<Value> {
 /// - 真实 HTML 属性名是驼峰 `semesterNum`（部分场景小写），需两者兼容
 /// - 排除 value=0 的「全部」占位项（前端会自行提供「全部」tab）
 fn parse_fyportal_semester_options(html: &str) -> Vec<(String, String, String)> {
-    static RE_SELECT: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?is)<select\s+name=["']xq["'][^>]*>(.*?)</select>"#)
-            .expect("fyportal xq select regex")
-    });
-    let re_select = &*RE_SELECT;
-    static RE_OPTION: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r#"(?i)<option\s+value="(\d+)"(?:\s+semesternum="(\d+)")?[^>]*>([^<]{2,40})</option>"#,
-        )
-        .expect("fyportal semester option regex")
-    });
-    let re_option = &*RE_OPTION;
+    static RE_SELECT: StaticPattern =
+        StaticPattern::new(r#"(?is)<select\s+name=["']xq["'][^>]*>(.*?)</select>"#);
+    static RE_OPTION: StaticPattern = StaticPattern::new(
+        r#"(?i)<option\s+value="(\d+)"(?:\s+semesternum="(\d+)")?[^>]*>([^<]{2,40})</option>"#,
+    );
+    let (Some(re_select), Some(re_option)) = (RE_SELECT.get(), RE_OPTION.get()) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for cap in re_select.captures_iter(html) {
         let inner = cap.get(1).map(|m| m.as_str()).unwrap_or("");
@@ -425,22 +417,16 @@ fn parse_fyportal_semester_options(html: &str) -> Vec<(String, String, String)> 
 /// 解析 fyportal 课程卡片 HTML（<ul class="course-list"><li class="w_couritem ...">）
 /// 每张卡片属性：state(0进行中/1已结课)、cid、classid、personId(=cpi)、ckenc、cname、封面图
 fn parse_fyportal_course_cards(html: &str, semester_label: &str) -> Vec<Value> {
-    static RE_LI: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?is)<li\s+class="[^"]*w_couritem[^"]*"([^>]*)>(.*?)</li>"#)
-            .expect("fyportal course li regex")
-    });
-    let re_li = &*RE_LI;
-    static RE_ATTR: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r#"(?i)(cid|classid|personid|ckenc|kcenc|clazzenc|cname|state|source)="([^"]*)""#,
-        )
-        .expect("fyportal course attr regex")
-    });
-    let re_attr = &*RE_ATTR;
-    static RE_IMG: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?i)<img\s+src="([^"]*)""#).expect("fyportal img regex")
-    });
-    let re_img = &*RE_IMG;
+    static RE_LI: StaticPattern =
+        StaticPattern::new(r#"(?is)<li\s+class="[^"]*w_couritem[^"]*"([^>]*)>(.*?)</li>"#);
+    static RE_ATTR: StaticPattern = StaticPattern::new(
+        r#"(?i)(cid|classid|personid|ckenc|kcenc|clazzenc|cname|state|source)="([^"]*)""#,
+    );
+    static RE_IMG: StaticPattern = StaticPattern::new(r#"(?i)<img\s+src="([^"]*)""#);
+    let (Some(re_li), Some(re_attr), Some(re_img)) = (RE_LI.get(), RE_ATTR.get(), RE_IMG.get())
+    else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for cap in re_li.captures_iter(html) {
         // capture(1) = li 开标签属性段（cid/classid/cname 等），capture(2) = inner HTML（封面图）

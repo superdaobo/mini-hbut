@@ -20,6 +20,35 @@ use crate::http_client::HbutClient;
 
 pub(crate) type DynError = Box<dyn Error + Send + Sync>;
 
+/// 仅用于写在代码中的固定模式。每个解析器按需编译一次，也缓存编译失败。
+pub(super) struct StaticPattern {
+    source: &'static str,
+    compiled: std::sync::OnceLock<Option<regex::Regex>>,
+}
+
+impl StaticPattern {
+    pub(super) const fn new(source: &'static str) -> Self {
+        Self {
+            source,
+            compiled: std::sync::OnceLock::new(),
+        }
+    }
+
+    pub(super) fn get(&self) -> Option<&regex::Regex> {
+        self.compiled
+            .get_or_init(|| regex::Regex::new(self.source).ok())
+            .as_ref()
+    }
+}
+
+#[test]
+fn invalid_patterns_are_recoverable_and_valid_patterns_are_shared() {
+    static BROKEN: StaticPattern = StaticPattern::new("(");
+    static VALID: StaticPattern = StaticPattern::new("课程");
+    assert!(BROKEN.get().is_none());
+    assert!(matches!((VALID.get(), VALID.get()), (Some(a), Some(b)) if std::ptr::eq(a,b)));
+}
+
 pub(crate) const PLATFORM_CHAOXING: &str = "chaoxing";
 pub(crate) const PLATFORM_YUKETANG: &str = "yuketang";
 pub(crate) const CACHE_OVERVIEW: &str = "online_learning_overview_cache";

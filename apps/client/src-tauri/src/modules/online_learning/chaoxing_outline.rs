@@ -2,7 +2,6 @@
 //! 任务点完成度统计，以及大纲/进度缓存入口。
 
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -12,7 +11,7 @@ use crate::http_client::HbutClient;
 
 use super::chaoxing_cards::parse_cards_attachments;
 use super::chaoxing_session::propagate_chaoxing_key_cookies;
-use super::shared::{err_box, DynError};
+use super::shared::{err_box, DynError, StaticPattern};
 
 /// 统计单个知识节点（knowledge）的任务点完成情况
 /// 返回 (任务点总数, 已完成数, 是否完整统计)
@@ -333,19 +332,17 @@ pub fn assemble_chaoxing_outline_from_html(
     cpi: &str,
     course_url: &str,
 ) -> Result<Value, DynError> {
-    static SECTION: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
+    static SECTION: StaticPattern = StaticPattern::new(
         r#"(?i)(?:posCatalog_select\s+firstLayer|firstLayer)[^>]*id="(\d+)"[\s\S]{0,500}?title="([^"]+)""#,
-    )
-    .expect("regex section")
-    });
-    static ALT_SECTION: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?i)class="[^"]*catalog_name[^"]*"[^>]*>([^<]{1,80})<"#)
-            .expect("alternate section")
-    });
+    );
+    static ALT_SECTION: StaticPattern =
+        StaticPattern::new(r#"(?i)class="[^"]*catalog_name[^"]*"[^>]*>([^<]{1,80})<"#);
 
+    let (Some(section), Some(alt_section)) = (SECTION.get(), ALT_SECTION.get()) else {
+        return Err(err_box("无法初始化学习通章节解析器"));
+    };
     let mut section_marks: Vec<(usize, String, String)> = Vec::new();
-    for cap in SECTION.captures_iter(html) {
+    for cap in section.captures_iter(html) {
         let pos = cap.get(0).map(|m| m.start()).unwrap_or(0);
         let sid = cap[1].to_string();
         let title = cap[2].trim().to_string();
@@ -354,7 +351,7 @@ pub fn assemble_chaoxing_outline_from_html(
         }
     }
     if section_marks.is_empty() {
-        for (i, cap) in ALT_SECTION.captures_iter(html).enumerate() {
+        for (i, cap) in alt_section.captures_iter(html).enumerate() {
             let title = cap[1].trim().to_string();
             if title.is_empty() {
                 continue;
@@ -581,16 +578,17 @@ impl OutlineQuery {
 pub fn extract_chaoxing_catalog_leaves(
     html: &str,
 ) -> Vec<(usize, String, String, String, String, String, bool)> {
-    static LEAF: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r#"id="cur(\d+)""#).expect("catalog leaf"));
-    static TITLE: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r#"title="\s*([^"]*?)\s*""#).expect("catalog title"));
-    static ORANGE: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r#"class="orangeNew">(\d+)<"#).expect("pending count"));
-    static ACTION: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"getTeacherAjax\('(\d+)','(\d+)','(\d+)'\)"#).expect("catalog action")
-    });
+    static LEAF: StaticPattern = StaticPattern::new(r#"id="cur(\d+)""#);
+    static TITLE: StaticPattern = StaticPattern::new(r#"title="\s*([^"]*?)\s*""#);
+    static ORANGE: StaticPattern = StaticPattern::new(r#"class="orangeNew">(\d+)<"#);
+    static ACTION: StaticPattern =
+        StaticPattern::new(r#"getTeacherAjax\('(\d+)','(\d+)','(\d+)'\)"#);
 
+    let (Some(leaf), Some(title_pattern), Some(orange), Some(action_pattern)) =
+        (LEAF.get(), TITLE.get(), ORANGE.get(), ACTION.get())
+    else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let mut push = |pos: usize, chapter: &str, block: &str, action: &regex::Captures<'_>| {
@@ -598,12 +596,12 @@ pub fn extract_chaoxing_catalog_leaves(
         if !seen.insert(knowledge_id.to_string()) {
             return;
         }
-        let title = TITLE
+        let title = title_pattern
             .captures(block)
             .and_then(|c| c.get(1).map(|m| m.as_str().trim().to_string()))
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| format!("小节 {knowledge_id}"));
-        let completed = ORANGE
+        let completed = orange
             .captures(block)
             .and_then(|c| c.get(1))
             .and_then(|m| m.as_str().parse::<u32>().ok())
@@ -620,24 +618,29 @@ pub fn extract_chaoxing_catalog_leaves(
     };
 
     // 用下一个节点作为边界。跨节点匹配会把缺少动作的标题借给下一节。
-    let mut markers = LEAF.captures_iter(html).peekable();
+    let mut markers = leaf.captures_iter(html).peekable();
     if markers.peek().is_some() {
         while let Some(marker) = markers.next() {
-            let start = marker.get(0).expect("whole marker").start();
+            let Some(hit) = marker.get(0) else {
+                continue;
+            };
+            let start = hit.start();
             let end = markers
                 .peek()
                 .and_then(|m| m.get(0))
                 .map_or(html.len(), |m| m.start());
             let block = &html[start..end];
-            if let Some(action) = ACTION.captures(block) {
+            if let Some(action) = action_pattern.captures(block) {
                 push(start, &marker[1], block, &action);
             }
         }
     } else {
         // 旧版没有节点标记。按字符截取回看窗口，避免在中文字符中间切片。
         let mut previous_end = 0;
-        for action in ACTION.captures_iter(html) {
-            let hit = action.get(0).expect("whole action");
+        for action in action_pattern.captures_iter(html) {
+            let Some(hit) = action.get(0) else {
+                continue;
+            };
             let prefix = &html[previous_end..hit.start()];
             let start = prefix.char_indices().rev().nth(399).map_or(0, |(i, _)| i);
             push(hit.start(), "", &prefix[start..], &action);
