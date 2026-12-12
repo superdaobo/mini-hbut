@@ -266,6 +266,8 @@ pub(crate) fn progress_from_outline(outline: &Value, include_nodes: bool) -> Val
         "task_total",
         "task_passed",
         "task_percent",
+        "total_nodes",
+        "completed_nodes",
         "progress_partial",
         "offline",
         "sync_time",

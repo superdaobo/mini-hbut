@@ -1,6 +1,8 @@
 //! 学习通（Chaoxing）课程列表域：多数据源课程抓取（backclazzdata / fyportal
 //! 定制平台 / 课程文件夹）、学期标签推断，以及课程列表进度填充。
 
+mod progress;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -12,7 +14,6 @@ use serde_json::{json, Value};
 use crate::http_client::HbutClient;
 
 use super::chaoxing_cards::json_str_field;
-use super::chaoxing_outline::fetch_chaoxing_course_progress_fast;
 use super::chaoxing_session::{
     chaoxing_cookie_blob, has_chaoxing_bridge_cookie, prepare_session,
     propagate_chaoxing_key_cookies, read_catalog, recover_catalog, CatalogPage,
@@ -20,69 +21,9 @@ use super::chaoxing_session::{
 use super::shared::{
     cache_key, err_box, now_sync_time, parse_cookie_value, parse_href_param, read_cache,
     resolve_student_id, sanitize_text, save_cache, save_platform_state, selector, DynError,
-    CACHE_CHAOXING_COURSES, CACHE_CHAOXING_PROGRESS, PLATFORM_CHAOXING,
+    CACHE_CHAOXING_COURSES, PLATFORM_CHAOXING,
 };
 
-fn write_chaoxing_course_progress_fields(course: &mut Value, progress: &Value) -> usize {
-    let progress_text = progress
-        .get("progress_text")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let progress_percent = progress
-        .get("progress_percent")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(0.0);
-    let pending_count = progress
-        .get("pending_count")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as usize;
-    let completed_count = progress
-        .get("completed_count")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let total_count = progress
-        .get("total_count")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-
-    if let Some(map) = course.as_object_mut() {
-        map.insert("progress_text".to_string(), json!(progress_text));
-        map.insert("progress_rate".to_string(), json!(progress_percent));
-        map.insert("progress_percent".to_string(), json!(progress_percent));
-        map.insert("pending_count".to_string(), json!(pending_count));
-        map.insert("completed_count".to_string(), json!(completed_count));
-        map.insert("total_count".to_string(), json!(total_count));
-        map.insert("auto_supported".to_string(), json!(total_count > 0));
-    }
-    pending_count
-}
-
-fn write_chaoxing_course_progress_fallback(
-    course: &mut Value,
-    role_type: u64,
-    error_text: Option<&str>,
-) -> usize {
-    let message = if role_type == 1 {
-        "教师视角课程，暂不统计学习进度"
-    } else {
-        "暂无章节任务点"
-    };
-    if let Some(map) = course.as_object_mut() {
-        map.insert("progress_text".to_string(), json!(message));
-        map.insert("progress_rate".to_string(), json!(0.0));
-        map.insert("progress_percent".to_string(), json!(0.0));
-        map.insert("pending_count".to_string(), json!(0));
-        map.insert("completed_count".to_string(), json!(0));
-        map.insert("total_count".to_string(), json!(0));
-        map.insert("auto_supported".to_string(), json!(role_type != 1));
-        if let Some(error_text) = error_text.map(str::trim).filter(|text| !text.is_empty()) {
-            map.insert("progress_error".to_string(), json!(error_text));
-        }
-    }
-    0
-}
 /// 从课程字段推断学期标签
 /// 注意：字段缺失时优先日期/归档态，禁止一律标成「本学期」掩盖多学期
 fn guess_semester_label(content: &Value, item: &Value, course_data: Option<&Value>) -> String {
@@ -945,99 +886,6 @@ fn courses_from_html(text: &str) -> Result<Value, DynError> {
         "pending_count": 0
     }))
 }
-async fn enrich_chaoxing_courses_with_progress(
-    client: &HbutClient,
-    student_id: &str,
-    courses: Vec<Value>,
-    force_refresh: bool,
-    allow_live_fetch: bool,
-) -> (Vec<Value>, usize) {
-    let mut enriched_courses = Vec::with_capacity(courses.len());
-    let mut total_pending = 0usize;
-
-    for mut course in courses {
-        let role_type = course
-            .get("role_type")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(3);
-        let course_id = course
-            .get("course_id")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let clazz_id = course
-            .get("clazz_id")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let cpi = course
-            .get("cpi")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let course_url = course
-            .get("course_url")
-            .and_then(|v| v.as_str())
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty());
-
-        if course_id.is_empty() || clazz_id.is_empty() {
-            total_pending += write_chaoxing_course_progress_fallback(
-                &mut course,
-                role_type,
-                Some("课程标识缺失"),
-            );
-            enriched_courses.push(course);
-            continue;
-        }
-
-        let cache_id = cache_key(student_id, &format!("progress:{}:{}", course_id, clazz_id));
-        let mut progress_payload = if !force_refresh {
-            read_cache(CACHE_CHAOXING_PROGRESS, &cache_id).map(|(cached, _)| cached)
-        } else {
-            None
-        };
-
-        if progress_payload.is_none() && allow_live_fetch {
-            match fetch_chaoxing_course_progress_fast(
-                client,
-                &course_id,
-                &clazz_id,
-                &cpi,
-                course_url.as_deref(),
-            )
-            .await
-            {
-                Ok(payload) => {
-                    save_cache(CACHE_CHAOXING_PROGRESS, &cache_id, &payload);
-                    progress_payload = Some(payload);
-                }
-                Err(error) => {
-                    total_pending += write_chaoxing_course_progress_fallback(
-                        &mut course,
-                        role_type,
-                        Some(&error.to_string()),
-                    );
-                    enriched_courses.push(course);
-                    continue;
-                }
-            }
-        }
-
-        if let Some(progress) = progress_payload {
-            total_pending += write_chaoxing_course_progress_fields(&mut course, &progress);
-        } else {
-            total_pending += write_chaoxing_course_progress_fallback(&mut course, role_type, None);
-        }
-        enriched_courses.push(course);
-    }
-
-    (enriched_courses, total_pending)
-}
-
 pub async fn chaoxing_fetch_courses(
     client: &mut HbutClient,
     student_id: Option<&str>,
@@ -1118,19 +966,25 @@ pub async fn chaoxing_fetch_courses(
         }
     };
     match result {
-        Ok(payload) => {
-            let raw_courses = payload
-                .get("courses")
-                .and_then(|v| v.as_array())
-                .cloned()
+        Ok(mut payload) => {
+            let raw_courses = payload["courses"]
+                .as_array_mut()
+                .map(std::mem::take)
                 .unwrap_or_default();
-            let (courses, pending_count) =
-                enrich_chaoxing_courses_with_progress(client, &sid, raw_courses, force, true).await;
+            let (courses, pending_count, progress_partial) = progress::enrich(
+                client,
+                std::path::Path::new(crate::DB_FILENAME),
+                &sid,
+                raw_courses,
+                force,
+            )
+            .await;
             let enriched = json!({
                 "success": true,
                 "courses": courses,
                 "semesters": payload.get("semesters").cloned().unwrap_or(json!([])),
                 "pending_count": pending_count,
+                "progress_partial": progress_partial,
                 "schema": 2,
                 "platform_status": {
                     "platform": PLATFORM_CHAOXING,
