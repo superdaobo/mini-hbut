@@ -104,6 +104,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('小组件课表定位', () => {
+  it('仅在进入课表后应用日期，不把被拦截的导航带到下一次打开', () => {
+    const { coordinator, state, runtime } = makeRuntime(SID)
+    const target = { date: '2026-12-15', period: '3', source: 'widget' }
+    coordinator.handleWidgetDeeplinkPayload({ ...target, date: '2026-02-30' })
+    coordinator.handleWidgetDeeplinkPayload({ ...target, source: 'other' })
+    expect(runtime.navigation.goToView).not.toHaveBeenCalled()
+    coordinator.handleWidgetDeeplinkPayload(target)
+    expect(runtime.navigation.goToView).toHaveBeenCalledWith('schedule', { push: true })
+    expect(state.widgetDeeplinkDate.value).toBe('')
+    state.currentView.value = 'schedule'
+    coordinator.handleWidgetDeeplinkPayload(target)
+    expect(state.widgetDeeplinkDate.value).toBe('2026-12-15')
+    expect(state.widgetDeeplinkPeriod.value).toBe(3)
+    coordinator.handleWidgetDeeplinkPayload({ ...target, period: -1 })
+    expect(state.widgetDeeplinkPeriod.value).toBe(0)
+  })
+})
+
 describe('#759 小组件跨天定时器', () => {
   it('按「下一个 00:01（Asia/Shanghai）」的剩余毫秒数调度', () => {
     const { coordinator } = makeRuntime(SID)

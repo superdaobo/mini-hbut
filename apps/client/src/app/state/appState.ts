@@ -263,11 +263,15 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
   const initialClassroomSlot = ref<ClassroomSlot | null>(null)
   const initialBuildingId = ref<string | null>(null)
   const initialTaskList = ref<StudyDeadline['kind'] | null>(null)
+  const widgetDeeplinkDate = ref('')
+  const widgetDeeplinkPeriod = ref(0)
   watch([navigationRefs.currentView, authRefs.studentId, authRefs.role], () => {
     aiStudyPlan.value = null
     initialClassroomSlot.value = null
     initialBuildingId.value = null
     initialTaskList.value = null
+    widgetDeeplinkDate.value = ''
+    widgetDeeplinkPeriod.value = 0
   }, { flush: 'sync' })
   const aiModelOptions = computed(() => {
     const models = remoteConfig.value?.ai_models
@@ -346,8 +350,8 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     splashRef: ref(null),
 
     viewRenderNonce: ref(0),
-    widgetDeeplinkDate: ref(''),
-    widgetDeeplinkPeriod: ref(0),
+    widgetDeeplinkDate,
+    widgetDeeplinkPeriod,
     moduleHostSession: ref({}),
     appShellRef: ref(null),
     homeScrollSnapshot: ref(0),

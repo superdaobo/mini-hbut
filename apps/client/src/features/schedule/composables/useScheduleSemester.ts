@@ -319,28 +319,9 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
     }
   }
 
-  /** 滚动到 Widget 深链接指定的日/节次位置 */
-  const scrollToWidgetTarget = (_day: number, period: number) => {
-    try {
-      const gridBody = document.querySelector('.schedule-view .grid-body')
-      if (!gridBody) return
-
-      if (period >= 1) {
-        // 滚动到对应节次行（每行约 55px 高度，基于 time-slot 高度）
-        const timeSlots = gridBody.querySelectorAll('.time-axis .time-slot')
-        const targetSlot = timeSlots[period - 1]
-        if (targetSlot) {
-          const offsetTop = (targetSlot as HTMLElement).offsetTop
-          gridBody.scrollTo({ top: Math.max(0, offsetTop - 20), behavior: 'smooth' })
-        }
-      }
-    } catch {
-      // ignore scroll errors
-    }
-  }
-
   return {
     semester,
+    hasMatchingMeta,
     semesterDraft,
     currentWeek,
     weekOfToday,
@@ -361,8 +342,7 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
     handleTouchMove,
     handleTouchEnd,
     handleWeekKeydown,
-    jumpToCurrentWeek,
-    scrollToWidgetTarget
+    jumpToCurrentWeek
   }
 }
 

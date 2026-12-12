@@ -4,6 +4,7 @@ import { useModalOverlay } from '../../composables/useModalOverlay'
 import { parseLocalIsoDate } from '../../domain/civilDate'
 import type { ExamTime } from '../../domain/examTime'
 import type { ClassroomSlot } from '../../domain/classroomSlot'
+import type { ScheduleTarget } from '../../domain/scheduleTarget'
 import { useLocale } from '../../utils/app_i18n'
 import type { TodayPanelI18n } from '../teacher/composables/useTeacherHome'
 import TeacherTodayCard from '../teacher/components/TeacherTodayCard.vue'
@@ -25,7 +26,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   retry: []
-  schedule: []
+  schedule: [target: ScheduleTarget]
   classroom: [slot: ClassroomSlot]
   building: [id: string]
 }>()
@@ -68,8 +69,10 @@ function inspect(day: AgendaDay, item: AgendaItem) {
   detail.value = { date: day.date, key: item.key }
 }
 function openSchedule() {
+  const day = detail.value?.date || plan.value?.day.date
+  const item = detailItem.value || (plan.value?.day === plan.value?.target ? primary.value : undefined)
   detail.value = undefined
-  emit('schedule')
+  if (day) emit('schedule', { date: day, period: item?.startPeriod || 0 })
 }
 function openBuilding(id: string) {
   detail.value = undefined

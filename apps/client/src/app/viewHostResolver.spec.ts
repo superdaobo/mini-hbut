@@ -39,6 +39,7 @@ const createMockContext = (overrides: {
     userUuid: ref('uuid-1'),
     isLoggedIn: ref(overrides.isLoggedIn ?? true),
     isTeacher: ref(overrides.isTeacher ?? false),
+    role: ref(overrides.isTeacher ? 'teacher' : 'student'),
     isConfigAdmin: ref(overrides.isConfigAdmin ?? false),
     viewRenderNonce: ref(overrides.viewRenderNonce ?? 0),
     jwxtMaintenanceMode: ref(false),
@@ -91,6 +92,21 @@ const createMockContext = (overrides: {
 }
 
 describe('viewHostResolver (#1445)', () => {
+  it('课表目标只保留合法日期和节次，普通跳转清理之前的定位', () => {
+    const { state } = createMockContext({ currentView: 'schedule' })
+    applyHomeTarget(state, 'schedule', { date: '2026-12-14', period: 5, name: 'ignored' })
+    expect(state.widgetDeeplinkDate.value).toBe('2026-12-14')
+    expect(state.widgetDeeplinkPeriod.value).toBe(5)
+    applyHomeTarget(state, 'schedule', { date: '2026-02-29', period: 3 })
+    expect(state.widgetDeeplinkDate.value).toBe('')
+    expect(state.widgetDeeplinkPeriod.value).toBe(0)
+    applyHomeTarget(state, 'schedule', { date: '2028-02-29', period: 3.5 })
+    expect(state.widgetDeeplinkDate.value).toBe('2028-02-29')
+    expect(state.widgetDeeplinkPeriod.value).toBe(0)
+    applyHomeTarget(state, 'schedule', null)
+    expect(state.widgetDeeplinkDate.value).toBe('')
+  })
+
   it('拒绝向未登录和被重定向的页面写入楼栋信息', () => {
     const { state } = createMockContext({ currentView: 'home' })
     const payload = { buildingId: 'j1', extra: 'unrelated' }

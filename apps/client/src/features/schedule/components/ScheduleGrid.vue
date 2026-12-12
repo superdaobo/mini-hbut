@@ -42,6 +42,7 @@ const props = defineProps({
   getCoursesForDay: { type: Function, default: () => () => [] },
   getCourseStyle: { type: Function, default: () => ({}) },
   isWidgetHighlighted: { type: Function, default: () => false },
+  highlightedDay: { type: Number, default: 0 },
   // #837：该天的事件（camelCase 领域对象）。默认返回空数组 → 未接线时零改动
   getEventsForDay: { type: Function, default: () => () => [] },
   // 考试叠加层：该天的考试（camelCase 领域对象）。默认返回空数组 → 未接线时零改动
@@ -62,6 +63,8 @@ const emit = defineEmits([
 
 // 响应式 t：语言切换后网格文案即时生效
 const { t } = useI18n()
+const body = ref(null)
+defineExpose({ body })
 
 /**
  * 时间几何以 slotHeight = 100 / MAX_PERIOD 构建：几何的 y 单位即「占网格总高的百分比」，
@@ -396,7 +399,8 @@ const openExamDetail = (raw) => {
           <div v-if="!weekdaysOnly" class="month-num">{{ currentMonth }}<span v-if="t('schedule.grid.monthSuffix')" class="month-label">{{ t('schedule.grid.monthSuffix') }}</span></div>
         </div>
         <div class="days-row">
-          <div v-for="day in 7" :key="day" class="day-col" :class="{ 'is-today': isTodayColumn(day) }">
+          <div v-for="day in 7" :key="day" class="day-col" :data-date="weekDates[day - 1]?.iso"
+               :class="{ 'is-today': isTodayColumn(day), 'is-target': day === highlightedDay }">
             <span
               v-if="hasExamOnDay(day)"
               class="day-exam-dot"
@@ -412,7 +416,7 @@ const openExamDetail = (raw) => {
       </div>
 
       <!-- 滚动区域 -->
-      <div class="grid-body">
+      <div ref="body" class="grid-body" :data-week="selectedWeek">
         <!-- 左侧时间轴 -->
         <div class="time-axis">
           <div v-for="t in timeSchedule" :key="t.p" class="time-slot">
@@ -589,6 +593,10 @@ const openExamDetail = (raw) => {
   background: #dc2626;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
   pointer-events: none;
+}
+
+.day-col.is-target {
+  box-shadow: inset 0 -3px 0 var(--ui-primary, #286ee8);
 }
 
 .day-col.is-today {

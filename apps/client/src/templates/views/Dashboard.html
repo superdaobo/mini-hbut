@@ -126,7 +126,8 @@
                     :classroom="!isTeacherHome && allowGap && focusItems.length < 2 && routineAllowed.has('classroom')"
                     :campus-map="homeTitles.has('campus_map')" @building="openCampusBuilding"
                     :loading="todayLoading" :error="todayError" @classroom="openStudyRoom"
-                    @retry="fetchTodayCourses({ forceRemote: true })" @schedule="$emit('navigate', 'schedule')" />
+                    @retry="fetchTodayCourses({ forceRemote: true })"
+                    @schedule="$emit('navigate', { view: 'schedule', payload: $event })" />
         <button v-else type="button" class="home-today-card guest-agenda bg-white rounded-2xl card-shadow"
                 @click="$emit('navigate', 'me')">
           <i class="fas fa-calendar-check text-blue-500" aria-hidden="true"></i>

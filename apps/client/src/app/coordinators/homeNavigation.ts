@@ -1,11 +1,13 @@
 import type { AppRuntime } from '../contracts/runtime'
 import { studyPlanFrom } from '../../domain/studyPlan'
 import { classroomSlotFrom } from '../../domain/classroomSlot'
+import { scheduleTargetFrom } from '../../domain/scheduleTarget'
 import { courseBuildingFrom } from '../../features/campus-map/data/courseBuilding'
 import { recordHomeService } from '../../features/home/homeRoutine'
 
 type HomeTargetState = Pick<AppRuntime['state'], 'isLoggedIn' | 'currentView' | 'role' | 'studentId' |
-  'initialBuildingId' | 'initialClassroomSlot' | 'initialTaskList' | 'aiStudyPlan'>
+  'initialBuildingId' | 'initialClassroomSlot' | 'initialTaskList' | 'aiStudyPlan' |
+  'widgetDeeplinkDate' | 'widgetDeeplinkPeriod'>
 
 // 只在准入检查通过且实际落到目标页后写入。路由历史不携带课程、搜索词或临时票据。
 export function applyHomeTarget(state: HomeTargetState, target: string, payload: unknown) {
@@ -14,6 +16,12 @@ export function applyHomeTarget(state: HomeTargetState, target: string, payload:
   if (!payload) recordHomeService(state.studentId.value, state.role.value, target)
   const data = (payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {}) as Record<string, unknown>
   switch (target) {
+    case 'schedule': {
+      const slot = scheduleTargetFrom(data)
+      state.widgetDeeplinkDate.value = slot?.date || ''
+      state.widgetDeeplinkPeriod.value = slot?.period || 0
+      break
+    }
     case 'campus_map':
       state.initialBuildingId.value = courseBuildingFrom(data)
       break
