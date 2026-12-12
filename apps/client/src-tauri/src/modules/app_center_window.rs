@@ -18,6 +18,9 @@ use std::fmt::Write as _;
 use tauri::{AppHandle, WebviewWindow};
 use url::Url;
 
+#[cfg(mobile)]
+mod mobile_browser;
+
 #[cfg(any(desktop, test))]
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1257,28 +1260,28 @@ pub async fn app_center_open_window(
     })
 }
 
-/// 移动端不支持独立无权限桌面子窗口：校验参数后返回降级指示，由上层走系统隔离浏览器。
-#[cfg(not(desktop))]
+/// 移动端由系统浏览器提供带关闭入口的浏览界面。仅传经验证的网址，绝不传递学号。
+#[cfg(mobile)]
 #[tauri::command]
 pub async fn app_center_open_window(
     window: WebviewWindow,
     app_id: String,
-    _title: String,
+    title: String,
     launch_url: String,
     allowed_origins: Vec<String>,
-    student_id: Option<String>,
 ) -> Result<AppCenterOpenWindowResult, String> {
     ensure_main_window_caller(&window)?;
-    let _valid_id = validate_app_window_id(&app_id)?;
-    let _normalized_sid = normalize_optional_student_id(student_id.as_deref())?;
-    let _url = validate_app_launch_url(&launch_url, &allowed_origins)?;
+    validate_app_window_id(&app_id)?;
+    let _ = title; // The browser shows the authenticated site origin.
+    let url = validate_app_launch_url_with_local(&launch_url, &allowed_origins, false)?;
+    let ok = mobile_browser::launch(&window, url.to_string()).await;
 
     Ok(AppCenterOpenWindowResult {
-        ok: false,
+        ok,
         window_label: None,
         reused: None,
-        fallback: Some("external_browser".to_string()),
-        reason: Some("desktop_window_unsupported".to_string()),
+        fallback: (!ok).then(|| "external_browser".to_string()),
+        reason: (!ok).then(|| "system_tab_unavailable".to_string()),
     })
 }
 

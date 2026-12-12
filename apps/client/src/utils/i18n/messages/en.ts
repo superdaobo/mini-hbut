@@ -4854,6 +4854,7 @@ export const messages: Record<string, string> = {
     'appCenter.toast.invalidUrl': 'This app URL failed security validation and cannot be opened',
     'appCenter.toast.openedWindow': 'Opened "{name}" in an isolated window',
     'appCenter.toast.fallbackExternal': 'Opened in browser. Authorization requests will be confirmed in Mini-HBUT.',
+    'appCenter.toast.tabUnavailable': 'In-app browsing is unavailable. Choose Open in browser in the app details.',
     'appCenter.toast.openFailed': 'Failed to open "{name}". Please try again later',
     'appCenter.toast.revokedRemember': 'Revoked auto-consent for "{name}"',
     'appCenter.toast.openedBrowser': 'Opened in system browser',

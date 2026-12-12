@@ -4853,6 +4853,7 @@ export const messages: Record<string, string> = {
     'appCenter.toast.invalidUrl': '该应用地址未通过安全校验，无法打开',
     'appCenter.toast.openedWindow': '已在独立窗口打开「{name}」',
     'appCenter.toast.fallbackExternal': '已在浏览器打开，授权请求将在 Mini-HBUT 中确认',
+    'appCenter.toast.tabUnavailable': '无法在应用内打开。可在详情中选择「浏览器打开」。',
     'appCenter.toast.openFailed': '无法打开「{name}」，请稍后重试',
     'appCenter.toast.revokedRemember': '已取消「{name}」的自动授权',
     'appCenter.toast.openedBrowser': '已在系统浏览器中打开',

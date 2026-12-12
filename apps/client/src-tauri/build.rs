@@ -1,4 +1,12 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rerun-if-changed=mobile/ios/ApprovedBrowser.m");
+        cc::Build::new()
+            .file("mobile/ios/ApprovedBrowser.m")
+            .flag("-fobjc-arc")
+            .compile("hbut_approved_browser");
+        println!("cargo:rustc-link-lib=framework=SafariServices");
+    }
     println!("cargo:rerun-if-changed=icons/icon.ico");
     // 应用命令声明：让 Tauri 为每个命令生成 allow-<command> / deny-<command> 权限。
     // 不声明的话，注册进 invoke_handler 的命令对**所有 webview**（含承载远程内容的

@@ -1,0 +1,44 @@
+"""Check the generated app can be patched twice without duplicating provider declarations."""
+import unittest
+import xml.etree.ElementTree as ET
+
+from patch_android_app_center import APP, BROWSER, MARKER, SERVICE, patch_gradle, patch_manifest
+
+ANDROID = "http://schemas.android.com/apk/res/android"
+
+
+class AppCenterBrowserTests(unittest.TestCase):
+    def test_adds_only_one_query_and_preserves_others(self):
+        package = '<package android:name="test.existing" />'
+        for queries in ["", "<queries/>", f"<queries>{package}</queries>"]:
+            with self.subTest(queries=queries):
+                source = f'<manifest xmlns:android="{ANDROID}">{queries}<application /></manifest>'
+                result = patch_manifest(source)
+                self.assertEqual(patch_manifest(result), result)
+                tree = ET.fromstring(result)
+                self.assertEqual(len(tree.findall("./queries")), 1)
+                self.assertEqual(len(tree.findall("./queries/intent/action")), 1)
+                self.assertEqual(tree.find("./queries/intent/action").get(f"{{{ANDROID}}}name"), SERVICE)
+                if package in source:
+                    self.assertIn(package, result)
+
+    def test_gradle_source_is_reusable_and_kept_for_jni(self):
+        original = "android { }\n"
+        patched = patch_gradle(original)
+        self.assertEqual(patch_gradle(patched), patched)
+        self.assertEqual(patched.count(BROWSER), 1)
+        self.assertIn('kotlin.srcDir("../../../mobile/android")', patched)
+        source = APP.parents[2] / "mobile/android/ApprovedBrowser.kt"
+        kotlin = source.read_text(encoding="utf-8")
+        self.assertRegex(kotlin, r"@Keep\s+object ApprovedBrowser")
+        self.assertRegex(kotlin, r"@JvmStatic\s+fun launch\(")
+
+    def test_incomplete_projects_do_not_claim_success(self):
+        with self.assertRaises(ValueError):
+            patch_gradle(MARKER)
+        with self.assertRaises(ValueError):
+            patch_manifest("<manifest/>")
+
+
+if __name__ == "__main__":
+    unittest.main()

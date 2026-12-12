@@ -4852,6 +4852,7 @@ export const messages: Record<string, string> = {
     'appCenter.toast.invalidUrl': 'このアプリ URL はセキュリティ検証に通らないため開けません',
     'appCenter.toast.openedWindow': '「{name}」を独立ウィンドウで開きました',
     'appCenter.toast.fallbackExternal': 'ブラウザで開きました。認証リクエストは Mini-HBUT で確認します',
+    'appCenter.toast.tabUnavailable': 'アプリ内で開けません。詳細から「ブラウザで開く」を選択してください。',
     'appCenter.toast.openFailed': '「{name}」を開けませんでした。しばらくしてから再試行してください',
     'appCenter.toast.revokedRemember': '「{name}」の自動承認を解除しました',
     'appCenter.toast.openedBrowser': 'システムブラウザで開きました',

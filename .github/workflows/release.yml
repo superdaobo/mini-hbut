@@ -315,7 +315,9 @@ jobs:
         working-directory: apps/client
         run: |
           python scripts/patch_android_release_test.py
+          python scripts/patch_android_app_center_test.py
           python scripts/patch_android_release.py
+          python scripts/patch_android_app_center.py
 
       - name: Build frontend for Android
         working-directory: apps/client
