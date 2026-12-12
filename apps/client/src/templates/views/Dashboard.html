@@ -1,4 +1,5 @@
-  <div class="dashboard-root antialiased mx-auto relative min-h-screen bg-[#f0f4f8]" :lang="locale">
+  <div class="dashboard-root antialiased mx-auto relative min-h-screen bg-[#f0f4f8]" :lang="locale"
+       :data-home-layout="homeLayout" :class="{ 'has-pocket': pocketMode }" :data-pocket-tab="pocketMode ? pocketTab : undefined">
     <header class="home-topbar" aria-label="Mini-HBUT">
       <div class="home-date min-w-0">
         <h1 class="text-gray-900">{{ homeDate }} <span>{{ homeWeekday }}</span></h1>
@@ -27,7 +28,7 @@
           <i class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }"></i>
           <span class="font-semibold text-gray-800">{{ weatherData.temp }}°C</span>
         </span>
-        <span class="text-xs text-gray-500">{{ weatherLabel(weatherData.condition, t) }}{{ weatherDemo ? ' · ' + t('home.answer.demo') : '' }}</span>
+        <span class="text-xs text-gray-500">{{ weatherLabel(weatherData.condition, t) }}</span>
       </button>
       <button v-else class="home-weather-pill text-xs text-gray-500" data-lg-touch type="button" :disabled="weatherLoading"
               @click="fetchWeather(true)">
@@ -122,6 +123,8 @@
 
       <div class="home-col-left">
         <HomeAgenda v-if="isLoggedIn" ref="agendaPanel" :days="agendaDays" :minute="agendaMinute"
+                    :layout="homeLayout" :pocket-mode="pocketMode" v-model:pocket-tab="pocketTab"
+                    @edit="openQuickEntryEditor" @search="openHomeSearch"
                     :teacher="isTeacherHome" :today-i18n="todayI18n" :exams="agendaExams"
                     :classroom="!isTeacherHome && allowGap && focusItems.length < 2 && routineAllowed.has('classroom')"
                     :campus-map="homeTitles.has('campus_map')" @building="openCampusBuilding"
@@ -137,15 +140,15 @@
       </div>
 
       <div class="home-col-right">
-      <button type="button" class="home-search-pill bg-white text-gray-500 shadow-sm" data-lg-touch
+      <button v-if="!pocketMode || pocketTab !== 'planner'" type="button" class="home-search-pill bg-white text-gray-500 shadow-sm" data-lg-touch
               :aria-label="t('home.search.aria')" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"
               @click="openHomeSearch">
         <i class="fas fa-search" aria-hidden="true"></i>
           <span>{{ t(isLoggedIn && homeTitles.has('electricity') ? 'home.agenda.search' : 'home.search.placeholder') }}</span>
         <kbd v-if="isWideViewport">{{ searchShortcutLabel }}</kbd>
       </button>
-      <div class="home-quick-card bg-white rounded-2xl card-shadow">
-        <div class="home-quick-head">
+      <div v-if="!pocketMode || pocketTab === 'pins'" class="home-quick-card bg-white rounded-2xl card-shadow">
+        <div v-if="!pocketMode && !inlineEditor" class="home-quick-head">
           <h3 v-if="quickEntryItems.length" class="font-bold text-lg text-gray-800">{{ t('home.quick.title') }}</h3>
           <button type="button" class="home-edit-shortcuts text-gray-500 hover:text-blue-500 transition-colors"
                   aria-haspopup="dialog" @click="openQuickEntryEditor">
@@ -153,7 +156,7 @@
             {{ t(quickEntryItems.length ? 'home.quick.edit' : 'home.quick.add') }}
           </button>
         </div>
-        <div v-if="quickEntryItems.length" class="home-quick-list">
+        <div v-if="quickEntryItems.length" class="home-quick-list" role="group" :aria-label="t('home.quick.title')">
           <button v-for="item in quickEntryItems" :key="item.id" type="button"
                   class="flex flex-col items-center cursor-pointer group min-w-0"
                   @click="handleQuickEntryClick(item.id)">
@@ -162,8 +165,20 @@
               <i class="fas text-xl" :class="[item.icon, item.iconColor]" aria-hidden="true"></i>
             </span>
             <span class="home-quick-label text-xs text-gray-600">{{ item.name }}</span>
+            <i v-if="homeLayout === 'pocket'" class="fas fa-chevron-right quick-arrow" aria-hidden="true"></i>
+          </button>
+          <button v-if="pocketMode && canOpenAppCenter" type="button" class="pocket-catalog flex items-center min-w-0"
+                  @click="openAppCenterFromHome">
+            <span class="quick-entry-icon bg-blue-50 flex items-center justify-center">
+              <i class="fas fa-cube text-xl text-blue-500" aria-hidden="true"></i>
+            </span>
+            <span class="home-quick-label">{{ t('appCenter.title') }}</span>
+            <i class="fas fa-chevron-right quick-arrow" aria-hidden="true"></i>
           </button>
         </div>
+        <button v-else-if="pocketMode" type="button" class="pocket-add" @click="openQuickEntryEditor">
+          <i class="fas fa-plus" aria-hidden="true"></i> {{ t('home.quick.add') }}
+        </button>
         <div v-if="suggested && !focusItems.length && agendaPanel?.allowSuggestion && homeTitles.has(suggested)" class="routine-hint">
           <button type="button" class="routine-action" @click="navigateFromHome(suggested)">
             <span>{{ t('home.routine.hint') }}</span>
@@ -174,8 +189,8 @@
             <i class="fas fa-times" aria-hidden="true"></i>
           </button>
         </div>
-        <div class="home-directory-bar">
-          <button type="button" class="text-gray-700" :aria-expanded="directoryExpanded" @click="toggleDirectory">
+        <div v-if="!pocketMode || (!quickEntryItems.length && canOpenAppCenter)" class="home-directory-bar">
+          <button v-if="!pocketMode" type="button" class="text-gray-700" :aria-expanded="directoryExpanded" @click="toggleDirectory">
             <i class="fas fa-th-large text-blue-500" aria-hidden="true"></i>
             {{ t('home.features.title') }}
             <i class="fas fa-chevron-right home-fold-icon text-xs text-gray-400" aria-hidden="true"></i>
@@ -184,13 +199,19 @@
             <i class="fas fa-cube text-blue-500" aria-hidden="true"></i>
             {{ t('appCenter.title') }}
           </button>
+          <button v-if="inlineEditor" type="button" class="home-edit-shortcuts"
+                  aria-haspopup="dialog" @click="openQuickEntryEditor">
+            <i class="fas fa-pencil-alt" aria-hidden="true"></i>
+            {{ t(quickEntryItems.length ? 'home.quick.edit' : 'home.quick.add') }}
+          </button>
         </div>
       </div>
 
-      <template v-if="directoryExpanded">
+      <template v-if="pocketMode ? pocketTab === 'all' : directoryExpanded">
       <!-- Recommended Apps (#1407) -->
       <HomeRecommendedApps
         :apps="visibleRecommendedApps"
+        :class="{ 'home-single-recommendation': homeLayout !== 'compact' && visibleRecommendedApps.length === 1 }"
         :role="currentRole"
         :student-id="studentId"
         :show-more-action="canOpenAppCenter"
@@ -446,6 +467,7 @@
             </button>
           </div>
           <div class="quick-entry-body">
+            <HomeLayoutPicker v-if="isLoggedIn" v-model="draftLayout" />
             <section v-if="canEditRoutine" class="routine-prefs">
               <label v-if="homeTitles.has('classroom')">
                 <span>{{ t('home.routine.gap') }}</span>

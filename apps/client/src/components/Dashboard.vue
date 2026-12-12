@@ -31,6 +31,7 @@ import { filterModulesForRole, isTeacherRole, isViewAllowedForRole } from '../co
 import { BASE_MODULES, buildModuleCategories } from '../config/dashboard_modules'
 import { useTeacherHome } from '../features/teacher/composables/useTeacherHome'
 import HomeAgenda from '../features/home/HomeAgenda.vue'
+import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
 import HomeRecommendedApps from '../features/appCenter/components/HomeRecommendedApps.vue'
 import AppDetailModal from '../features/appCenter/components/AppDetailModal.vue'
 import { useAppCenterCatalog } from '../features/appCenter/useAppCenterCatalog'
@@ -200,6 +201,9 @@ const {
 } = useHomeNoticeCenter(props, emit, sessionStatusVisual, sessionDetailOpen)
 
 const uiSettings = useUiSettings()
+const homeLayout = computed(() => props.isLoggedIn ? uiSettings.homeLayout : 'compact')
+const inlineEditor = computed(() => homeLayout.value === 'glance' || homeLayout.value === 'timeline')
+const draftLayout = ref(uiSettings.homeLayout)
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 const LOGIN_METHOD_KEY = 'hbu_login_method'
@@ -683,12 +687,16 @@ const {
   homeModuleDisplaySessionOpts,
   t,
   onBeforeNavigate: () => persistHomeFeatureTab(),
-  onPreferencesSave: () => saveRoutine(),
+  onPreferencesSave: () => {
+    saveRoutine()
+    if (props.isLoggedIn) uiSettings.homeLayout = draftLayout.value
+  },
   onNavigateSchedule: () => emit('navigate', 'schedule'),
   onNavigateModule: (id) => navigateFromHome(id)
 })
 
 const agendaPanel = ref(null)
+watch(showQuickEntryEditor, open => { if (open) draftLayout.value = uiSettings.homeLayout })
 const routineAllowed = computed(() => new Set(modules.value.filter(item =>
   isModuleAllowed(item.id, appStoreSessionOpts()) && isViewAllowedForRole(item.id, currentRole.value) &&
   decideHomeNavigate(item.id, searchModules.value, { isLoggedIn: props.isLoggedIn }).ok
@@ -762,6 +770,10 @@ watch(
 )
 /** 宽屏感知（≥768px，查询串收口于 composables/useViewportBreakpoint）：驱动宫格扩列与通知交互模式 */
 const isWideViewport = useViewportBreakpoint()
+// 双栏及明确选择「快捷入口优先」时并排/顺排展示，不隐藏用户指定的首个组件。
+const pocketMode = computed(() => homeLayout.value === 'pocket' && !isWideViewport.value && !toolsFirst.value)
+const pocketTab = ref('pins')
+watch([pocketMode, () => props.studentId, currentRole], () => { pocketTab.value = 'pins' })
 const searchShortcutLabel = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
 /** 所有功能宫格列数：窄屏 4 列（与 template grid-cols-4 一致），≥768 扩为 6 列（与 scoped css 同步） */
 const FEATURE_GRID_COLS = 4
@@ -1031,3 +1043,5 @@ watch([() => props.studentId, () => props.isLoggedIn, currentRole], () => {
 <template src="../templates/views/Dashboard.html"></template>
 
 <style src="../styles/views/Dashboard.scoped.css" scoped></style>
+<style src="../styles/surfaces/home-layouts.css"></style>
+<style src="../styles/surfaces/home-pocket.css"></style>

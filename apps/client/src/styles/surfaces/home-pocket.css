@@ -1,0 +1,295 @@
+/* 单手版。顶部只放课前要看清的文字。下方整块操作区与页面共用滚动容器。 */
+html .app-shell .dashboard-root[data-home-layout="pocket"] {
+  --tray: #f1f5ff;
+  --tray-start: #dfeaff;
+  --tray-edge: #ffffffd9;
+  --chip: #ffffffba;
+  --chip-edge: #fffd;
+  --pocket-blue: #123ba8;
+  --pocket-choice: #1359db;
+  --pocket-hero: #fff;
+  --pocket-meta: #d4e5ff;
+  --pocket-control: #ffffff18;
+  --pocket-control-edge: #d5ebff75;
+  background: var(--tray);
+}
+html:is(.dark,[data-theme="graphite_night"]) .app-shell .dashboard-root[data-home-layout="pocket"] {
+  --tray: #121d34;
+  --tray-start: #203256;
+  --tray-edge: #dfecff38;
+  --chip: #243553c9;
+  --chip-edge: #bbd9ff24;
+  --pocket-blue: #142c75;
+  --pocket-choice: #205eca;
+}
+html .app-shell .dashboard-root[data-home-layout="pocket"].has-pocket {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+  background: linear-gradient(156deg, #061e63 0, var(--pocket-blue) 42%, #6a83f0 86%);
+}
+.dashboard-root[data-home-layout="pocket"].has-pocket .dashboard-main {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+  flex: 1;
+  gap: 0;
+}
+.dashboard-root[data-home-layout="pocket"].has-pocket .dashboard-main > :not(.home-col-left,.home-col-right) {
+  margin-bottom: .75rem;
+}
+.dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar { padding-top: 1.38rem; padding-bottom: 1.13rem; }
+.dashboard-root[data-home-layout="pocket"].has-pocket .home-date h1 {
+  color: var(--pocket-hero);
+  font-size: clamp(1.4rem, 6vw, 1.8rem);
+}
+.dashboard-root[data-home-layout="pocket"].has-pocket .home-area-user,
+.dashboard-root[data-home-layout="pocket"].has-pocket .session-status-btn {
+  color: var(--pocket-meta);
+}
+.dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar {
+  --lg-control-ink: white;
+  --lg-control: var(--pocket-control);
+  --lg-control-edge: var(--pocket-control-edge);
+  --lg-control-shadow: inset 0 1px 2px #ffffff40, 0 3px 9px #0218421c;
+  --lg-reflection: linear-gradient(155deg, #ffffff1f, transparent 58%);
+  --lg-light: #ffffff38;
+}
+html .app-shell .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar :is(.home-bell,.home-weather-pill,.home-weather-pill span) { color: white; }
+html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar button:is(.home-bell,.home-weather-pill) {
+  border: 1px solid var(--pocket-control-edge);
+  background: var(--pocket-control);
+}
+.dashboard-root[data-home-layout="pocket"] .home-agenda { --hero-inset: 0rem; }
+.dashboard-root[data-home-layout="pocket"] .agenda-moment {
+  padding: .45rem var(--hero-inset) .85rem;
+  color: white;
+  background: transparent;
+  gap: .6rem;
+  border-radius: .8rem;
+}
+.dashboard-root[data-home-layout="pocket"] .moment-time {
+  color: white;
+  justify-content: start;
+  padding-left: .78rem;
+  position: relative;
+  font-size: 1rem;
+}
+.dashboard-root[data-home-layout="pocket"] .moment-time::before {
+  content: '';
+  position: absolute;
+  inset: .13rem auto .13rem 0;
+  width: .3rem;
+  border-radius: 1rem;
+  background: #81ceff;
+}
+.dashboard-root[data-home-layout="pocket"] .moment-phase {
+  order: -1;
+  margin: 0 .52rem 0 0;
+  font-size: 1rem;
+}
+.dashboard-root[data-home-layout="pocket"] .moment-end { font-size: 1rem; }
+.dashboard-root[data-home-layout="pocket"] .moment-title {
+  font-size: clamp(1.66rem, 8vw, 2.18rem);
+  letter-spacing: -.035em;
+  line-height: 1.22;
+}
+.dashboard-root[data-home-layout="pocket"] .moment-place, .dashboard-root[data-home-layout="pocket"] .moment-place i {
+  font-size: 1.06rem;
+  color: #fff;
+}
+.dashboard-root[data-home-layout="pocket"] .moment-place span + span { font-size: .95rem; color: var(--pocket-meta); }
+.dashboard-root[data-home-layout="pocket"] .moment-track { background: #ffffff36; }
+.dashboard-root[data-home-layout="pocket"] .moment-track span { background: #9beaff; }
+.dashboard-root[data-home-layout="pocket"] .agenda-gap {
+  font-size: .97rem;
+  color: white;
+  position: relative;
+  z-index: 1;
+  padding-inline: var(--hero-inset);
+  gap: .6rem;
+  justify-content: flex-start;
+}
+.dashboard-root[data-home-layout="pocket"] .agenda-gap strong { flex: 0 1 auto; }
+.dashboard-root[data-home-layout="pocket"] .agenda-gap span {
+  color: white;
+  font-size: .89rem;
+  padding: .51rem .9rem;
+  background: var(--pocket-control);
+  box-shadow: inset 0 1px 2px #fff5;
+  border: 1px solid var(--pocket-control-edge);
+  border-radius: 2rem;
+}
+.dashboard-root[data-home-layout="pocket"] .pocket-landscape {
+  height: clamp(6rem, 27vw, 10.75rem);
+  margin-inline: calc(-1 * var(--home-gutter));
+  background: url('../../features/home/campus-dusk.webp') 68% 100% / cover no-repeat;
+  mask-image: linear-gradient(transparent, #000 49%);
+  -webkit-mask-image: linear-gradient(transparent, #000 49%);
+}
+.dashboard-root[data-home-layout="pocket"] .agenda-placeholder { color: var(--pocket-meta); }
+.dashboard-root[data-home-layout="pocket"] .agenda-placeholder button { color: white; }
+.dashboard-root[data-home-layout="pocket"].has-pocket :is(.pocket-switch,.agenda-planner,.home-col-right) {
+  margin-inline: calc(-1 * var(--home-gutter));
+  padding-inline: var(--home-gutter);
+  background: var(--tray);
+}
+.dashboard-root[data-home-layout="pocket"].has-pocket .pocket-switch {
+  position: relative;
+  margin-top: -1.1rem;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  justify-content: space-between;
+  border-radius: 2.15rem 2.15rem 0 0;
+  border-top: 1px solid var(--tray-edge);
+  padding-block: 1rem .7rem;
+  background: linear-gradient(180deg, var(--tray-start), var(--tray));
+  box-shadow: inset 0 1px 2px var(--tray-edge), 0 -4px 18px #16397612;
+}
+.pocket-switch [role="group"] {
+  display: flex;
+  border-radius: 2rem;
+  padding: .17rem;
+  background: var(--chip);
+  border: 1px solid var(--chip-edge);
+  min-width: 0;
+}
+.pocket-switch button { min-height: max(44px, 2.75rem); min-width: 44px; border-radius: 2rem; }
+.pocket-switch [role="group"] button {
+  padding-inline: clamp(.6rem, 4.1vw, 1.25rem);
+  font-size: .95rem;
+  color: var(--home-ink);
+  font-weight: 630;
+}
+.pocket-switch [role="group"] button[aria-pressed="true"] {
+  --lg-control: var(--pocket-choice);
+  background: var(--pocket-choice);
+  color: white;
+  box-shadow: inset 0 1px 1px #fff6, 0 2px 6px #13398928;
+}
+.pocket-switch [role="group"] button:disabled { opacity: .6; }
+.pocket-switch .home-edit-shortcuts { flex: none; }
+.pocket-switch .pocket-search { flex: none; color: var(--home-accent); background: var(--chip); }
+.dashboard-root[data-home-layout="pocket"] .pocket-add {
+  width: 100%;
+  min-height: 3.4rem;
+  font-size: .95rem;
+  font-weight: 650;
+  border-radius: 1.25rem;
+  border: 1px dashed var(--home-line);
+  background: var(--chip);
+  color: var(--home-accent);
+}
+.dashboard-root[data-home-layout="pocket"] .home-directory-bar::before { content: none; }
+.dashboard-root[data-home-layout="pocket"] .agenda-planner { padding-block: .3rem; }
+.dashboard-root[data-home-layout="pocket"] .agenda-planner .agenda-week { margin-bottom: .25rem; }
+.dashboard-root[data-pocket-tab="planner"] .dayline-top { margin: 0; }
+.dashboard-root[data-pocket-tab="planner"] .dayline-item { padding-block: .25rem .5rem; gap: .05rem; }
+.dashboard-root[data-pocket-tab="planner"] .dayline-item.done .dayline-place { display: none; }
+.dashboard-root[data-pocket-tab="planner"] .dayline-now { height: 2.125rem; margin-bottom: .125rem; }
+.dashboard-root[data-pocket-tab="planner"] .dayline-item strong { font-size: 1.08rem; }
+.dashboard-root[data-pocket-tab="all"] .home-all-features { padding: .42rem .875rem .875rem; }
+.dashboard-root[data-pocket-tab="all"] .home-all-features__head { margin-bottom: .2rem; }
+.dashboard-root[data-home-layout="pocket"] .home-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: calc(.7 * var(--home-section));
+}
+.dashboard-root[data-home-layout="pocket"].has-pocket .home-col-right {
+  flex: 1;
+  padding-bottom: calc(5.85rem + var(--app-safe-bottom, 0px));
+}
+.dashboard-root[data-pocket-tab="planner"].has-pocket .home-col-right {
+  padding-bottom: calc(5.25rem + var(--app-safe-bottom, 0px));
+}
+.dashboard-root[data-home-layout="pocket"] .home-col-right > * { margin-top: 0; }
+.dashboard-root[data-pocket-tab="pins"] .home-quick-card { order: -1; }
+.dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list {
+  margin: 0;
+  display: grid;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .52rem;
+}
+.dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list button {
+  padding: .62rem .68rem;
+  flex-direction: row;
+  justify-content: start;
+  gap: .56rem;
+  border-radius: 1.25rem;
+  text-align: start;
+  border: 1px solid var(--chip-edge);
+  background: var(--chip);
+  min-height: 3.66rem;
+  max-width: none;
+  min-width: 0;
+}
+.dashboard-root[data-home-layout="pocket"] .home-quick-list .quick-entry-icon {
+  width: 2.34rem;
+  height: 2.34rem;
+  flex: 0 0 auto;
+  border-radius: .82rem;
+  margin: 0;
+}
+.dashboard-root[data-home-layout="pocket"] .home-quick-label { font-size: .92rem; font-weight: 630; line-height: 1.3; }
+.dashboard-root[data-home-layout="pocket"] .quick-arrow { font-size: .6rem; margin-left: auto; color: var(--home-muted); }
+.dashboard-root[data-home-layout="pocket"] .home-quick-list button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.dashboard-root[data-home-layout="pocket"] .home-directory-bar {
+  margin-top: .08rem;
+  border-top: 0;
+  padding-top: 0;
+}
+.dashboard-root[data-home-layout="pocket"] .home-col-right .home-search-pill {
+  --lg-control: #1556d6;
+  --lg-control-ink: #fff;
+  --lg-control-edge: #6697fc;
+  --lg-light: #a0cfff77;
+  --lg-press: #6698fc44;
+  --lg-reflection: linear-gradient(177deg, #ffffff38 0, #1854d800 42%, #0639bd44 94%);
+  --lg-control-shadow: inset 0 1px 2px #ffffff6b, 0 5px 12px #0636cf22;
+  min-height: 3.18rem;
+  font-weight: 600;
+  font-size: .925rem;
+  color: #fff;
+}
+html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"] .home-col-right .home-search-pill {
+  color: white;
+  background: var(--pocket-choice);
+}
+.dashboard-root[data-home-layout="pocket"] .home-search-pill i {
+  flex: none;
+  width: auto;
+  padding-inline-end: .72rem;
+  border-right: 1px solid #ffffff60;
+  box-sizing: content-box;
+}
+html .app-shell .dashboard-root[data-home-layout="pocket"]:not(.has-pocket) .home-agenda {
+  --hero-inset: 1rem;
+  border-radius: 1.65rem;
+  overflow: hidden;
+  padding-top: .7rem;
+  background: linear-gradient(160deg, #08246e, #2854ce 36%, var(--tray));
+}
+.dashboard-root[data-home-layout="pocket"]:not(.has-pocket) .pocket-landscape { margin-inline: 0; height: 6.5rem; }
+.dashboard-root[data-home-layout="pocket"]:not(.has-pocket) .agenda-planner { padding: 1rem; background: var(--tray); }
+@media (max-width: 375px), (min-width: 768px) and (max-width: 874px) {
+  .dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list button { gap: .38rem; padding: .5rem; min-height: 3.36rem; }
+  .dashboard-root[data-home-layout="pocket"] .home-quick-list .quick-entry-icon { width: 2rem; height: 2rem; }
+  .dashboard-root[data-home-layout="pocket"] .home-quick-label { font-size: .83rem; }
+  .dashboard-root[data-home-layout="pocket"] .quick-arrow { display: none; }
+  .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: 5.35rem; }
+  .pocket-switch [role="group"] button { padding-inline: .61rem; font-size: .88rem; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar,
+  .dashboard-root[data-home-layout="pocket"] .agenda-gap { --pocket-control: #1b3b87; }
+}
+@media (max-height: 730px) and (max-width: 767px) {
+  .dashboard-root[data-home-layout="pocket"].has-pocket .home-quick-card { order: 0; }
+  .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar { padding-block: .9rem .5rem; }
+  .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: 5.15rem; }
+  .dashboard-root[data-home-layout="pocket"] .moment-title { font-size: 1.48rem; }
+  .dashboard-root[data-home-layout="pocket"] .agenda-moment { gap: .35rem; padding-bottom: .4rem; }
+  .dashboard-root[data-pocket-tab] .pocket-switch { padding-block: .75rem .56rem; }
+}

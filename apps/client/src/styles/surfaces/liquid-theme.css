@@ -102,8 +102,9 @@ html[data-ui-appearance='liquid-glass'] .app-shell :is(
   background: transparent;
 }
 
+html[data-ui-appearance='liquid-glass'] .dashboard-root[data-home-layout='compact'] :is(.home-today-card, .home-quick-card),
 html[data-ui-appearance='liquid-glass'] .app-shell :is(
-  .home-today-card, .home-quick-card, .home-all-features, .profile-card, .status-card, .legal-card,
+  .home-all-features, .profile-card, .status-card, .legal-card,
   .me-view .grid-item, .settings-section, .notify-message-card, .notify-empty, .permission-card, .sync-settings-card,
   .academic-panel, .grade-view .grade-filter-card, .grade-view .stat-card, .grade-view .grade-card,
   .calendar-view .controls, .calendar-view .calendar-table, .electricity-page .glass-card, .electricity-page .glass-card-info,
@@ -117,7 +118,8 @@ html[data-ui-appearance='liquid-glass'] .app-shell :is(
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-html[data-ui-appearance='liquid-glass'] .dashboard-root :is(.home-today-card, .home-quick-card, .home-all-features),
+html[data-ui-appearance='liquid-glass'] .dashboard-root[data-home-layout='compact'] :is(.home-today-card, .home-quick-card),
+html[data-ui-appearance='liquid-glass'] .dashboard-root .home-all-features,
 html[data-ui-appearance='liquid-glass'] :is(.settings-section, .notify-message-card) {
   border-radius: calc(22px * var(--ui-radius-scale, 1));
 }

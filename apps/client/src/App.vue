@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { useLiquidGlassState } from './utils/ui_settings'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useLiquidGlassState, useUiSettings } from './utils/ui_settings'
 import UpdateDialog from './components/UpdateDialog.vue'
 import AnnouncementDetailModal from './components/AnnouncementDetailModal.vue'
 import { useAnnouncementModalNavigation } from './app/composables/useAnnouncementModalNavigation'
@@ -98,6 +98,9 @@ const {
 
 const tabBarRef = ref<HTMLElement | null>(null)
 const liquidGlass = useLiquidGlassState()
+const preferences = useUiSettings()
+const homeSurface = computed(() => currentView.value === 'home' && isLoggedIn.value
+  ? preferences.homeLayout : undefined)
 
 const {
   isLiquidEngaged: tabLiquidEngaged,
@@ -187,6 +190,7 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
     <main
       :ref="bindAppShellRef"
       class="app-shell"
+      :data-home-surface="homeSurface"
       :class="{
         'no-scroll': currentView === 'ai',
         'ai-full': currentView === 'ai',
@@ -217,6 +221,7 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
     v-if="showTabBar"
     ref="tabBarRef"
     class="bottom-tab-bar glass-card lg-lens-bar"
+    :data-home-surface="homeSurface"
     :class="{ 'is-liquid-engaged': tabLiquidEngaged, 'is-liquid-dragging': tabLiquidDragging }"
     @pointerdown="onTabBarPointerDown"
     @pointermove="onTabBarPointerMove"

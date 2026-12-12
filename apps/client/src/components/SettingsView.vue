@@ -53,6 +53,7 @@ import {
 } from '../utils/night_mode'
 // #773：轻量多语言（默认简体中文 + English），#787 起设置中心全量 sections 文案接入 t()
 import AppearanceThemePicker from '../features/appearance/AppearanceThemePicker.vue'
+import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
 import { setLocale, useLocale } from '../utils/app_i18n'
 
 // #787：轻量插值——将 {name} 等占位符替换为实际值（避免字符串拼接导致翻译错位）

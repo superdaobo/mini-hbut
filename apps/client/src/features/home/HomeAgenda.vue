@@ -10,10 +10,14 @@ import type { TodayPanelI18n } from '../teacher/composables/useTeacherHome'
 import TeacherTodayCard from '../teacher/components/TeacherTodayCard.vue'
 import type { AgendaDay, AgendaItem } from './agenda'
 import { planForDay } from './agendaNow'
-import { useAgendaScrub } from './useAgendaScrub'
+import type { HomeLayout } from '../../config/ui_settings'
+import AgendaDateRail from './AgendaDateRail.vue'
+import AgendaTimeline from './AgendaTimeline.vue'
 import AgendaDetail from './AgendaDetail.vue'
 
 const props = defineProps<{
+  layout: HomeLayout
+  pocketMode: boolean
   days: AgendaDay[]
   minute: number
   teacher: boolean
@@ -26,25 +30,45 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   retry: []
+  edit: []
+  search: []
   schedule: [target: ScheduleTarget]
   classroom: [slot: ClassroomSlot]
   building: [id: string]
 }>()
 
+const pocketTab = defineModel<'pins' | 'planner' | 'all'>('pocketTab', { default: 'pins' })
 const { t, locale } = useLocale()
 const campusArt = import.meta.env.BASE_URL + 'splash/campus_illustration.webp'
 const finishedArt = import.meta.env.BASE_URL + 'splash/course_done_icon.webp'
 const selected = ref('')
 const expanded = ref(false)
 const detail = ref<{ date: string; key: string }>()
-const { preview, start, move, end, tap, navigate, cancel } = useAgendaScrub(
-  () => props.days.length, index => chooseDay(props.days[index])
-)
+const preview = ref<number>()
+const hero = ref<HTMLElement>()
+const pinnedHeight = ref<string>()
+
+// The rail can be below a variable-height hero. Read its height once per drag
+// so the day under the finger stays put, even when the next date has no class.
+function previewDay(index?: number) {
+  if (index === undefined) pinnedHeight.value = undefined
+  else if (preview.value === undefined && hero.value) pinnedHeight.value = hero.value.offsetHeight + 'px'
+  preview.value = index
+}
+
 const plan = computed(() => {
   const date = preview.value === undefined ? selected.value : props.days[preview.value]?.date
   return planForDay(props.days, date || '', new Date(props.minute * 60000), props.exams || [])
 })
 const primary = computed(() => plan.value?.primary)
+const failed = computed(() => !!props.error && !plan.value?.day.items.length)
+const showTimeline = computed(() => props.layout === 'timeline' ||
+  (props.layout === 'pocket' && (!props.pocketMode || pocketTab.value === 'planner')))
+const previous = computed(() => {
+  const day = plan.value?.day
+  if (!day || day !== props.days[0] || !primary.value || plan.value?.mode !== 'later') return
+  return day.items.filter(isFinished).sort((a, b) => b.endMinutes - a.endMinutes)[0]
+})
 const offerGap = computed(() => !expanded.value && props.classroom && !!props.exams && !!plan.value?.gap)
 const allowSuggestion = computed(() => !expanded.value && !offerGap.value && plan.value?.day === props.days[0] &&
   !['during', 'soon'].includes(plan.value?.mode || ''))
@@ -60,13 +84,16 @@ const detailItem = computed(() => props.days.find(day => day.date === detail.val
 useModalOverlay(computed(() => !!detailItem.value), () => { detail.value = undefined }, '.agenda-detail')
 
 function chooseDay(day?: AgendaDay) {
-  cancel()
+  previewDay(undefined)
   selected.value = day?.date || ''
   expanded.value = false
   detail.value = undefined
 }
 function inspect(day: AgendaDay, item: AgendaItem) {
   detail.value = { date: day.date, key: item.key }
+}
+function findRoom() {
+  if (offerGap.value && plan.value?.gap) emit('classroom', plan.value.gap)
 }
 function openSchedule() {
   const day = detail.value?.date || plan.value?.day.date
@@ -80,9 +107,14 @@ function openBuilding(id: string) {
 }
 
 watch(() => props.days[0]?.date, () => chooseDay())
+watch(() => props.layout, () => chooseDay())
+watch(() => !plan.value || failed.value, missing => {
+  if (missing && pocketTab.value === 'planner') pocketTab.value = 'pins'
+})
+watch(pocketTab, tab => { if (tab !== 'planner') chooseDay() })
 let leftAt = 0
 onDeactivated(() => {
-  cancel()
+  previewDay(undefined)
   detail.value = undefined
   leftAt = Date.now()
 })
@@ -98,6 +130,11 @@ const dayName = (day: AgendaDay) => {
   if (day === props.days[1]) return t('home.agenda.tomorrow')
   return weekday(day)
 }
+const dayTitle = computed(() => {
+  const day = plan.value?.day
+  return day && day !== props.days[0]
+    ? t('home.layout.agendaFor').replace('{date}', shortDate(day.date)) : t('home.layout.todayPlan')
+})
 const count = (day: AgendaDay) => t('home.agenda.count').replace('{n}', String(day.items.length))
 const phase = computed(() => {
   const current = plan.value
@@ -134,7 +171,7 @@ const isFinished = (item: AgendaItem) => {
 
 <template>
   <section class="home-agenda home-today-card" :aria-label="t(todayI18n.panelTitle)">
-    <div v-if="error && !plan?.day.items.length" class="agenda-placeholder">
+    <div v-if="failed" class="agenda-placeholder">
       <span>{{ error }}</span>
       <button type="button" class="agenda-link" @click="emit('retry')">{{ t('common.retry') }}</button>
     </div>
@@ -142,59 +179,95 @@ const isFinished = (item: AgendaItem) => {
       {{ t(loading ? todayI18n.loading : todayI18n.empty) }}
     </div>
     <template v-else>
-      <div class="agenda-week" role="group" :aria-label="t('home.agenda.days')"
-           :style="{ '--agenda-index': days.indexOf(plan.day), '--agenda-count': days.length }"
-           :class="{ 'is-scrubbing': preview !== undefined }"
-           @pointermove="move" @pointerup="end" @pointercancel="end">
-        <button v-for="(day, index) in days" :key="day.date" type="button"
-                :aria-label="[shortDate(day.date), weekday(day), count(day)].join(' · ')"
-                :aria-pressed="day === plan.day" :aria-current="index === 0 ? 'date' : undefined"
-                :data-day="day.date" :tabindex="day === plan.day ? 0 : -1"
-                @pointerdown="start" @lostpointercapture.self="end"
-                @click="tap($event, index)" @keydown="navigate($event, index)">
-          <span>{{ index ? weekday(day) : t('home.agenda.today') }}</span>
-          <strong>{{ Number(day.date.slice(-2)) }}</strong>
-          <span class="day-mark" :class="{ filled: day.items.length }" aria-hidden="true"></span>
+      <AgendaDateRail v-if="layout === 'compact' || layout === 'timeline'" :days="days" :selected="plan.day"
+                      @preview="previewDay" @choose="chooseDay" />
+      <div v-if="layout !== 'timeline'" ref="hero" class="agenda-hero"
+           :class="{ 'is-previewing': pinnedHeight !== undefined }" :style="{ height: pinnedHeight }">
+        <button v-if="previous && layout === 'glance' && !expanded" class="agenda-previous" type="button" aria-haspopup="dialog"
+                @click="inspect(plan.day, previous)">
+          <i class="fas fa-check-circle" aria-hidden="true"></i>
+          <span class="prev-name">{{ previous.name }}</span>
+          <span>{{ previous.start }} – {{ previous.end }}</span>
+          <span v-if="previous.room && previous.room !== '-'" class="prev-place">{{ previous.room }}</span>
         </button>
-      </div>
-
-      <div v-if="expanded" class="agenda-list-title">
-        <strong>{{ shortDate(plan.day.date) }} · {{ count(plan.day) }}</strong>
-        <button type="button" class="agenda-link" aria-expanded="true" @click="expanded = false">
-          {{ t('home.maint.collapse') }} <i class="fas fa-chevron-right" aria-hidden="true"></i>
-        </button>
-      </div>
-      <button v-else-if="primary" type="button" class="agenda-moment" :data-mode="plan.mode"
-              aria-haspopup="dialog" @click="inspect(plan.target, primary)">
-        <img :src="campusArt" class="moment-art" alt="" draggable="false" width="720" height="280" />
-        <span class="moment-time">
-          <strong>{{ primary.start }}<span> – {{ primary.end }}</span></strong>
-          <span class="moment-phase">{{ phase }}</span>
-        </span>
-        <span class="moment-title">{{ primary.name }}</span>
-        <TeacherTodayCard v-if="teacher && !primary.isEvent" :course="primary" variant="muted" />
-        <span v-else-if="primary.room || primary.teacher" class="moment-place">
-          <span v-if="primary.room && primary.room !== '-'">
-            <i class="fas fa-map-marker-alt" aria-hidden="true"></i>{{ primary.room }}
+        <div v-if="expanded" class="agenda-list-title">
+          <strong>{{ shortDate(plan.day.date) }} · {{ count(plan.day) }}</strong>
+          <button type="button" class="agenda-link" aria-expanded="true" @click="expanded = false">
+            {{ t('home.maint.collapse') }} <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
+        <button v-else-if="primary" type="button" class="agenda-moment" :data-mode="plan.mode"
+                aria-haspopup="dialog" @click="inspect(plan.target, primary)">
+          <img v-if="layout === 'compact'" :src="campusArt" class="moment-art" alt="" draggable="false" width="720" height="280" />
+          <span class="moment-time">
+            <strong>{{ primary.start }}</strong>
+            <span class="moment-end">– {{ primary.end }}</span>
+            <span class="moment-phase">{{ phase }}</span>
           </span>
-          <span v-if="primary.teacher && primary.teacher !== '-'">{{ primary.teacher }}</span>
-        </span>
-        <span v-if="plan.mode === 'during'" class="moment-track" aria-hidden="true">
-          <span :style="{ width: progress + '%' }"></span>
-        </span>
-      </button>
-      <div v-else class="agenda-placeholder">
-        <img v-if="plan.completed" :src="finishedArt" class="today-empty-icon" alt="" width="56" height="56" />
-        <span>{{ t(plan.completed ? 'home.today.allDone' : 'home.agenda.empty') }}</span>
+          <span class="moment-title">{{ primary.name }}</span>
+          <TeacherTodayCard v-if="teacher && !primary.isEvent" :course="primary" variant="muted" />
+          <span v-else-if="primary.room || primary.teacher" class="moment-place">
+            <span v-if="primary.room && primary.room !== '-'">
+              <i class="fas fa-map-marker-alt" aria-hidden="true"></i>{{ primary.room }}
+            </span>
+            <span v-if="primary.teacher && primary.teacher !== '-'">{{ primary.teacher }}</span>
+          </span>
+          <span v-if="plan.mode === 'during'" class="moment-track" aria-hidden="true">
+            <span :style="{ width: progress + '%' }"></span>
+          </span>
+        </button>
+        <div v-else class="agenda-placeholder">
+          <img v-if="plan.completed" :src="finishedArt" class="today-empty-icon" alt="" width="56" height="56" />
+          <span>{{ t(plan.completed ? 'home.today.allDone' : plan.day.complete ? 'home.agenda.empty' : 'home.layout.unconfirmed') }}</span>
+        </div>
+
+        <button v-if="offerGap && plan.gap && (!showTimeline || pocketMode)" type="button" class="agenda-gap"
+                :data-lg-touch="layout === 'glance' ? 'segment' : undefined" @click="findRoom">
+          <i class="fas fa-door-open" aria-hidden="true"></i>
+          <strong>{{ gapLabel }}</strong>
+          <span>{{ t('home.agenda.findRoom') }} <i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+        </button>
       </div>
+    </template>
 
-      <button v-if="offerGap && plan.gap" type="button" class="agenda-gap" @click="emit('classroom', plan.gap)">
-        <i class="fas fa-door-open" aria-hidden="true"></i>
-        <strong>{{ gapLabel }}</strong>
-        <span>{{ t('home.agenda.findRoom') }} <i class="fas fa-chevron-right" aria-hidden="true"></i></span>
-      </button>
+    <template v-if="layout === 'pocket'">
+      <div class="pocket-landscape" aria-hidden="true"></div>
+      <div v-if="pocketMode" class="pocket-switch">
+        <div role="group" :aria-label="t('home.layout.menu')">
+          <button type="button" data-lg-touch="segment" :aria-pressed="pocketTab === 'pins'" @click="pocketTab = 'pins'">
+            {{ t('home.layout.pins') }}
+          </button>
+          <button type="button" data-lg-touch="segment" :aria-pressed="pocketTab === 'planner'" :disabled="!plan || failed"
+                  @click="pocketTab = 'planner'">
+            {{ t('home.layout.planner') }}
+          </button>
+          <button type="button" data-lg-touch="segment" :aria-pressed="pocketTab === 'all'" @click="pocketTab = 'all'">
+            {{ t('home.layout.all') }}
+          </button>
+        </div>
+        <button v-if="pocketTab === 'planner'" class="pocket-search" type="button" data-lg-touch="round"
+                :aria-label="t('home.search.aria')" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" @click="emit('search')">
+          <i class="fas fa-search" aria-hidden="true"></i>
+        </button>
+        <button v-else class="home-edit-shortcuts" type="button" aria-haspopup="dialog" @click="emit('edit')">
+          <i class="fas fa-pencil-alt" aria-hidden="true"></i> {{ t('home.quick.edit') }}
+        </button>
+      </div>
+    </template>
 
-      <div v-if="shown.length" class="agenda-rows">
+    <template v-if="plan && !failed">
+      <AgendaDateRail v-if="layout === 'glance'"
+                      :days="days" :selected="plan.day" @preview="previewDay" @choose="chooseDay" />
+      <div v-if="showTimeline" class="agenda-planner">
+        <AgendaDateRail v-if="layout === 'pocket'" :days="days" :selected="plan.day"
+                        @preview="previewDay" @choose="chooseDay" />
+        <AgendaTimeline :plan="plan" :today="plan.day === days[0]" :minute="minute"
+                      :teacher="teacher" :offer-gap="offerGap && !pocketMode" :gap-label="gapLabel"
+                      :day-title="dayTitle" :phase="phase" :progress="progress" :schedule-label="t(todayI18n.viewSchedule)"
+                      @today="chooseDay()" @peek="chooseDay(plan.target)" @room="findRoom"
+                        @inspect="inspect(plan.day, $event)" @schedule="openSchedule" />
+      </div>
+      <div v-if="!showTimeline && layout !== 'pocket' && shown.length" class="agenda-rows">
         <button v-for="item in shown" :key="item.key" class="agenda-row" :class="{ done: isFinished(item) }"
                 type="button" aria-haspopup="dialog" @click="inspect(plan.day, item)">
           <span class="row-time">{{ item.start }}<small v-if="expanded">{{ item.end }}</small></span>
@@ -211,7 +284,7 @@ const isFinished = (item: AgendaItem) => {
         </button>
       </div>
 
-      <div v-if="!expanded" class="agenda-foot">
+      <div v-if="!showTimeline && layout !== 'pocket' && !expanded" class="agenda-foot">
         <button v-if="plan.day.items.length > 1 || plan.completed" type="button" class="agenda-link"
                 aria-expanded="false" @click="expanded = true">
           {{ dayName(plan.day) }} · {{ count(plan.day) }}

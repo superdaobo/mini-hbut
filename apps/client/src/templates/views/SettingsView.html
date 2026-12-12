@@ -27,6 +27,7 @@
     <template v-if="activeTab === 'appearance'">
       <section class="settings-section glass-card theme-section" :aria-label="t('settings.theme.title')">
         <AppearanceThemePicker />
+        <HomeLayoutPicker v-model="uiSettings.homeLayout" />
         <!-- #757 三态外观：跟随系统 / 白天 / 夜间（沿用界面个性化的 chip 视觉） -->
         <div class="option-group">
           <label>{{ t('settings.theme.modeLabel') }}</label>
