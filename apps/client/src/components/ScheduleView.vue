@@ -725,15 +725,13 @@ onMounted(async () => {
   if (startupCached) {
     initialFetchDone.value = true
     errorMsg.value = ''
-    void data.loadCustomCourses(startupSemester)
   }
   if (lockedSemester) {
-    semester.value = lockedSemester
     semesterDraft.value = lockedSemester
-
-    const hasInstantCache = data.applyCachedScheduleImmediately(lockedSemester)
+    // 渲染快照已包含自定义课程。锁定学期仅由 fetchSchedule 在应用教务数据后读取一次。
+    const hasInstantCache = (startupCached && startupSemester === lockedSemester) ||
+      data.applyCachedScheduleImmediately(lockedSemester)
     if (hasInstantCache) {
-      void data.loadCustomCourses(lockedSemester)
       // 有缓存时先秒开，再后台刷新，避免每次进入“空白等待”。
       void data.fetchSchedule(lockedSemester)
     } else {
@@ -755,13 +753,12 @@ onMounted(async () => {
       }
       if (!current() || (initialSelection && semester.value !== initialSelection)) return
       if (warmed?.success && warmed?.semester) {
-        semester.value = warmed.semester
         semesterDraft.value = warmed.semester
         // #750：回跳保护路径返回 payload=null（保持锁定学期语义），回落 fetchSchedule 取数
         if (!data.applySchedulePayload(warmed.payload, warmed.semester)) {
           await data.fetchSchedule(warmed.semester)
         } else {
-          await data.loadCustomCourses(warmed.semester)
+          await data.loadCustomCourses(semester.value || warmed.semester)
         }
       } else {
         await data.fetchSchedule()
