@@ -7,7 +7,7 @@
 //! - [`domain`]：纯领域模型与计算（无网络、无存储依赖）。
 //! - [`service`]：共享 use-case（抓取 → 教师合并 → 缓存成功替换/失败保留 → offline 元数据）。
 
-pub mod domain;
+pub use crate::domain::grade as domain;
 pub mod service;
 
 pub use domain::{

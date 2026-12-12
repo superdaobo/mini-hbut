@@ -274,6 +274,9 @@ jobs:
           workspaces: |
             ./apps/client/src-tauri -> target
 
+      - name: Test shared domain without the application shell
+        run: cargo test --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-domain
+
       - name: Cargo test
         run: cargo test --manifest-path apps/client/src-tauri/Cargo.toml --lib
 

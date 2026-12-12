@@ -7,6 +7,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod parse;
+pub use parse::{parse_grades, GradeParseError};
+
 /// 统一成绩 DTO（规范类型）。
 ///
 /// 字段语义与既有 `Grade` DTO 完全一致（[`Grade`] 是它的兼容别名），
@@ -119,7 +122,7 @@ impl GradeRecord {
             return None;
         }
         if let Ok(score) = text.parse::<f64>() {
-            return Some(score);
+            return score.is_finite().then_some(score);
         }
         qualitative_score(text)
     }
@@ -128,25 +131,17 @@ impl GradeRecord {
     pub fn outcome(&self) -> GradeOutcome {
         let final_score = self.final_score.trim();
         let cjbj = self.cjbj.trim();
-        let combined = format!("{}|{}", final_score, cjbj);
-        if combined.contains("缺考") {
+        let contains = |text: &str| final_score.contains(text) || cjbj.contains(text);
+        if contains("缺考") {
             return GradeOutcome::Absent;
         }
-        if self.sfsq.trim() == "1" || cjbj == "2" || combined.contains("缓考") {
+        if self.sfsq.trim() == "1" || cjbj == "2" || contains("缓考") {
             return GradeOutcome::Deferred;
         }
-        if cjbj == "3"
-            || combined.contains("免修")
-            || combined.contains("免考")
-            || combined.contains("免听")
-        {
+        if cjbj == "3" || contains("免修") || contains("免考") || contains("免听") {
             return GradeOutcome::Exempt;
         }
-        if self.sfbk.trim() == "1"
-            || cjbj == "1"
-            || combined.contains("补考")
-            || combined.contains("重修")
-        {
+        if self.sfbk.trim() == "1" || cjbj == "1" || contains("补考") || contains("重修") {
             return GradeOutcome::Retake;
         }
         if final_score.is_empty() {
@@ -161,7 +156,7 @@ impl GradeRecord {
         if text.is_empty() {
             return None;
         }
-        text.parse::<f64>().ok()
+        text.parse::<f64>().ok().filter(|point| point.is_finite())
     }
 
     /// 估算绩点：数字成绩 → `score / 10 - 5`（下限 0），与前端 GradeView 一致。
@@ -188,20 +183,24 @@ impl GradeRecord {
 
 /// 提取成绩中的所有非空学期（排序去重）。
 pub fn grade_terms(grades: &[GradeRecord]) -> Vec<String> {
-    let mut terms: Vec<String> = grades
+    let mut terms: Vec<&str> = grades
         .iter()
         .map(|grade| grade.term.trim())
         .filter(|term| !term.is_empty())
-        .map(|term| term.to_string())
         .collect();
-    terms.sort();
+    terms.sort_unstable();
     terms.dedup();
-    terms
+    terms.into_iter().map(str::to_owned).collect()
 }
 
 /// 当前（最新）成绩学期。
 pub fn current_grade_semester(grades: &[GradeRecord]) -> Option<String> {
-    grade_terms(grades).into_iter().last()
+    grades
+        .iter()
+        .map(|grade| grade.term.trim())
+        .filter(|term| !term.is_empty())
+        .max()
+        .map(str::to_owned)
 }
 
 #[cfg(test)]

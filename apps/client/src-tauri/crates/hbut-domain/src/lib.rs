@@ -1,7 +1,10 @@
-//! 供不同宿主共用的教务领域数据模型与序列化契约。
+//! 供不同宿主共用的教务模型、数据清洗和计算逻辑，不直接读取网络、系统时钟或存储。
 
 pub mod academic;
 pub mod auth;
+pub mod electricity;
+pub mod grade;
+pub mod periods;
 
 #[cfg(test)]
 mod tests {
