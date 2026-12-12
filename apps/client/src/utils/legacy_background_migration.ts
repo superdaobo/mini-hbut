@@ -130,6 +130,9 @@ const tryMigrateNativePreferences = async (): Promise<void> => {
 export const migrateLegacyBackgroundState = async (): Promise<void> => {
   try {
     if (typeof localStorage === 'undefined') return
+    // The retired foreground inbox cache could be recreated after v1 migration.
+    // Remove the obsolete copy without reading it. Regular login storage is independent.
+    localStorage.removeItem('hbu_chaoxing_notice_cookie')
     if (localStorage.getItem(MIGRATED_MARKER_KEY) === '1') return
     migrateLocalStorageKeys()
     await tryMigrateNativePreferences()

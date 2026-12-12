@@ -174,19 +174,6 @@ const persistInboxSnapshot = (
 // #616：旧 Capacitor Headless 专用的 hbu_bg_* 后台预写函数已随 Headless 退役
 // 整体删除；前台去重快照（schoolInboxStateKeyFor）继续生效。
 
-const snapshotChaoxingNoticeCookie = async (loginMode: unknown): Promise<void> => {
-  const mode = toSafeText(loginMode).toLowerCase()
-  if (!mode.startsWith('chaoxing') || !isTauriRuntime()) return
-  try {
-    const cookies = await invokeNative('get_cookies')
-    if (cookies) {
-      localStorage.setItem('hbu_chaoxing_notice_cookie', String(cookies))
-    }
-  } catch {
-    // ignore
-  }
-}
-
 export interface SchoolInboxResult extends CheckResult {
   enabled: boolean
   total: number
@@ -323,7 +310,6 @@ export const checkSchoolInbox = async (
     }
 
     persistInboxSnapshot(schoolInboxStateKeyFor, sid, plan.nextState)
-    await snapshotChaoxingNoticeCookie(loginMode)
 
     pushDebugLog(
       'Notify',
@@ -458,7 +444,6 @@ export const checkChaoxingInbox = async (
     }
 
     persistInboxSnapshot(chaoxingInboxStateKeyFor, sid, plan.nextState)
-    await snapshotChaoxingNoticeCookie('chaoxing')
 
     pushDebugLog(
       'Notify',
