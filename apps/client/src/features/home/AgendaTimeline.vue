@@ -104,15 +104,6 @@ const gapTime = computed(() => {
   --pin: #fff;
   padding: .15rem .1rem;
 }
-:global(html:is(.dark, [data-theme="graphite_night"]) .dayline) {
-  --rail: #3e5c62;
-  --node: #6ed9bd;
-  --now-ink: #ffac8a;
-  --now-line: #ec916d;
-  --soft: #153936;
-  --action: #087964;
-  --pin: #11212a;
-}
 .dayline-top, .dayline-time, .dayline-gap, .dayline-place, .dayline-now {
   display: flex;
   align-items: center;

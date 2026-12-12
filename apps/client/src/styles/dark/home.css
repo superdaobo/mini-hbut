@@ -24,3 +24,27 @@ html.dark .home-focus .focus-row[data-kind='exams'],
 html[data-theme='graphite_night'] .home-focus .focus-row[data-kind='exams'] { --tone: #bbd9ff; --tint: #1d3457; }
 html.dark .home-focus .focus-row[data-kind='electricity'],
 html[data-theme='graphite_night'] .home-focus .focus-row[data-kind='electricity'] { --tone: #ffdaa7; --tint: #413022; }
+
+html.dark .home-agenda {
+  --agenda-blue: #91c5ff;
+  --agenda-green: #63debf;
+  --agenda-muted: #afc1dc;
+  --agenda-wash: linear-gradient(115deg, #1c3255, #163759 65%, #163f61);
+  --agenda-art: .21;
+  background: var(--ui-surface, #182437);
+}
+html.dark .dayline {
+  --rail: #3e5c62;
+  --node: #6ed9bd;
+  --now-ink: #ffac8a;
+  --now-line: #ec916d;
+  --soft: #153936;
+  --action: #087964;
+  --pin: #11212a;
+}
+html.dark .home-search-overlay .home-search-sheet .text-gray-400 {
+  color: #c3d4ec;
+}
+html.dark .home-search-overlay .home-search-sheet input::placeholder {
+  color: #bccde6 !important;
+}

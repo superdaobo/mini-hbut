@@ -13,14 +13,6 @@
   box-shadow: 0 4px 18px rgb(45 73 126 / .05);
   font-variant-numeric: tabular-nums;
 }
-:global(html:is(.dark, [data-theme='graphite_night']) .home-agenda) {
-  --agenda-blue: #91c5ff;
-  --agenda-green: #63debf;
-  --agenda-muted: #afc1dc;
-  --agenda-wash: linear-gradient(115deg, #1c3255, #163759 65%, #163f61);
-  --agenda-art: .21;
-  background: var(--ui-surface, #182437);
-}
 .home-agenda button:focus-visible { outline: 2px solid var(--agenda-blue); outline-offset: 2px; }
 .agenda-hero { display: flow-root; }
 .agenda-hero.is-previewing { overflow: hidden; }
