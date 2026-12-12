@@ -165,6 +165,58 @@ async function verifyHome({ page, $, shot, settle }) {
   await $('.home-search-sheet').waitFor({ state: 'hidden' })
 }
 
+async function verifyStudyDraft({ page, $, waitForHome, shot, settle, checkFit }) {
+  const draft = $('#study-draft-text')
+  const userRows = $('.message-row.user .text')
+  const open = async () => {
+    await $('.home-search-pill').click()
+    await $('.home-search-sheet input').fill('考试')
+    await $('.answer-plan').click()
+    await draft.waitFor()
+    await settle()
+    const copy = await draft.inputValue()
+    assert.match(copy, /\d\d:\d\d/)
+    assert.doesNotMatch(copy, /数据结构|计算机|二教|2026000001/)
+    assert.equal(await userRows.count(), 0, 'draft sent without confirmation')
+    await checkFit()
+  }
+  await open()
+  await shot('lg-study')
+  await draft.fill(' ')
+  assert.ok(await $('.draft-send').isDisabled())
+  await draft.fill('discard-this-draft')
+  await $('.draft-cancel').click()
+  await draft.waitFor({ state: 'hidden' })
+  assert.equal(await $('.input-area input[type="text"]').inputValue(), '')
+  assert.equal(await userRows.count(), 0)
+  await $('.ai-header .back-btn').click()
+  await waitForHome()
+  await open()
+  assert.ok(!await page.evaluate(() => JSON.stringify(localStorage).includes('discard-this-draft')))
+  await $('.draft-source').click()
+  await $('.exam-page').waitFor()
+  await draft.waitFor({ state: 'hidden' })
+  await shot('lg-exams')
+}
+
+async function verifyStudySend({ $, waitForHome, settle, checkFit, shot }, locale) {
+  await waitForHome()
+  await $('.home-search-pill').click()
+  await $('.home-search-sheet input').fill(locale === 'en' ? 'Exams' : '試験')
+  await $('.answer-plan').click()
+  await $('#study-draft-text').fill('edited ![plain text](https://example.invalid/fixture)')
+  await shot('compact-study-' + locale)
+  await $('.draft-send').click()
+  await $('.input-area input[type="text"]:enabled').waitFor()
+  await settle()
+  assert.match(await $('.message-row.user .text').innerText(), /^edited !/)
+  const replies = $('.message-row.assistant .text')
+  assert.match(await replies.last().innerText(), locale === 'en' ? /Demo accounts/ : /デモアカウント/)
+  assert.equal(await replies.locator('img').count(), 0)
+  assert.ok(await $('.send-btn').evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.clientHeight < 56))
+  await checkFit()
+}
+
 async function verifyLayout({ page, $, waitForHome, shot, settle }) {
   const list = $('.workspace-order')
   const group = name => $('[data-order-group="' + name + '"]')
@@ -306,6 +358,8 @@ async function verifyGlass(tools) {
 try {
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
     settings: { profile: { cardStyle: 'outline' }, motionScale: 1.1 } }, verifyGlass)
+  await scenario({ locale: 'zh-CN', width: 390, height: 844,
+    settings: { appearanceTheme: 'liquid-glass' } }, verifyStudyDraft)
   await scenario({ locale: 'zh-CN', width: 390, height: 844, settings: {}, demo: false },
     async ({ page, $, settle }) => {
       const notice = $('.notice-confirm-actions .btn-primary')
@@ -318,7 +372,8 @@ try {
   for (const locale of ['en', 'ja']) {
     await scenario({ locale, width: 320, height: 655, colorScheme: locale === 'en' ? 'dark' : 'light',
       settings: { appearanceTheme: 'liquid-glass', visualEffects: 'reduced' } },
-    async ({ page, $, openSettings, waitForTheme, shot }) => {
+    async tools => {
+      const { page, $, openSettings, waitForTheme, shot, tab } = tools
       await waitForTheme('liquid-glass', false)
       await shot('compact-' + locale)
       await $('.home-weather-pill').first().click()
@@ -336,6 +391,10 @@ try {
       await panel.waitFor({ state: 'hidden' })
       await openSettings()
       await shot('compact-picker-' + locale)
+      await $('.settings-page-header button').click()
+      await $('.me-view').waitFor()
+      await tab(0, '.dashboard-root')
+      await verifyStudySend(tools, locale)
     })
   }
 } finally {

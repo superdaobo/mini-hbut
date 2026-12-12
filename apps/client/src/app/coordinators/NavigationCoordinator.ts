@@ -5,6 +5,7 @@
  * popstate、关闭拦截、每日访问门禁、prefetch 与 module host 会话逻辑。
  */
 import { nextTick } from 'vue'
+import { studyPlanFrom } from '../../domain/studyPlan'
 import type { AppRuntime, GoToViewOptions, NavigationCoordinator } from '../contracts/runtime'
 import { VIEW_PREFETCHERS } from '../viewRegistry'
 import {
@@ -634,8 +635,13 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
         return
       }
     }
+    const fromHome = state.currentView.value === 'home'
     const navigated = goToView(normalized.view)
     if (!navigated) return
+    if (fromHome && normalized.view === 'ai' && state.currentView.value === 'ai' && state.isLoggedIn.value) {
+      const payload = normalized.payload as Record<string, unknown> | null
+      state.aiStudyPlan.value = studyPlanFrom(payload?.studyPlan)
+    }
     if (normalized.view === 'grades') {
       void runtime.grade.loadGradesForCurrentView()
     }

@@ -70,13 +70,14 @@ html[data-ui-appearance='liquid-glass'] .app-viewport {
   background: var(--lg-scene);
 }
 html[data-ui-appearance='liquid-glass'] .app-viewport .app-shell,
-html[data-ui-appearance='liquid-glass'] .app-shell :is(.dashboard-root, .me-view, .settings-view, .notification-view, .schedule-view) {
+html[data-ui-appearance='liquid-glass'] .app-shell :is(.dashboard-root, .me-view, .settings-view, .notification-view, .schedule-view, .ai-view) {
   background: transparent;
 }
 
 html[data-ui-appearance='liquid-glass'] .app-shell :is(
   .home-today-card, .home-quick-card, .home-all-features, .profile-card, .status-card, .legal-card,
-  .me-view .grid-item, .settings-section, .notify-message-card, .notify-empty, .permission-card, .sync-settings-card
+  .me-view .grid-item, .settings-section, .notify-message-card, .notify-empty, .permission-card, .sync-settings-card,
+  .ai-view .ai-header, .ai-view .input-area, .ai-view .study-draft, .ai-view .message-row.assistant .bubble
 ) {
   border: 1px solid var(--lg-panel-edge);
   background: var(--lg-panel);

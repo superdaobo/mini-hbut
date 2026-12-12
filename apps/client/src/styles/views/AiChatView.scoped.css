@@ -42,6 +42,7 @@
 }
 
 .ai-header {
+  border-radius: 20px;
   min-height: 58px;
   margin: 8px 14px 0;
   padding: 10px 12px;
@@ -412,7 +413,8 @@
 }
 
 .input-area input[type='text'] {
-  flex: 1;
+  flex: 1 1 0%;
+  min-width: 0;
   padding: 10px;
   border: 1px solid #ddd;
   border-radius: 20px;
@@ -421,6 +423,9 @@
 }
 
 .attach-btn, .send-btn {
+  flex: none;
+  min-height: 42px;
+  white-space: nowrap;
   background: none;
   border: none;
   cursor: pointer;
@@ -428,14 +433,16 @@
   padding: 8px;
 }
 
+.attach-btn { min-width: 40px; color: var(--ui-primary); }
+
 .send-btn {
-  color: #007bff;
+  color: var(--ui-primary);
   font-weight: 700;
   font-size: 1rem;
 }
 
 .send-btn:disabled {
-  color: #ccc;
+  color: var(--ui-text-muted, #718096);
 }
 
 .status-msg {
@@ -682,7 +689,8 @@
   .model-select {
     width: clamp(160px, 46vw, 228px);
     max-width: 56vw;
-    min-width: 160px;
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .history-backdrop {

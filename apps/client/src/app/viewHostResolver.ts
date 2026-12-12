@@ -348,9 +348,17 @@ export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDes
         VIEW_COMPONENTS.ai,
         {
           studentId,
-          modelOptions: state.aiModelOptions.value
+          modelOptions: state.aiModelOptions.value,
+          studyPlan: state.aiStudyPlan.value
         },
-        { back: handlers.handleBackToDashboard }
+        {
+          back: handlers.handleBackToDashboard,
+          'clear-study-plan': () => { state.aiStudyPlan.value = null },
+          'open-study-source': () => {
+            const plan = state.aiStudyPlan.value
+            if (plan) handlers.handleNavigate(plan.kind === 'exams' ? 'exams' : 'schedule')
+          }
+        }
       )
 
     case 'library_reserve':

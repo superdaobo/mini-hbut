@@ -46,10 +46,12 @@ import {
 } from '../features/ai/chat-model.js'
 // #1163 T02：桥会话令牌统一注入（AI 走本地 bridge 时必须带凭据）
 import { useAiSessions } from '../features/ai/useAiSessions'
+import AiStudyDraft from '../features/ai/AiStudyDraft.vue'
 import { useAiStreaming } from '../features/ai/useAiStreaming'
 
 const props = defineProps({
   studentId: String,
+  studyPlan: { type: Object, default: null },
   modelOptions: {
     type: Array,
     default: () => []
@@ -59,7 +61,7 @@ const props = defineProps({
 // i18n（#794 批次 I）：响应式取词用于模板与 JS 逻辑（tf 整句插值）
 const { t } = useI18n()
 
-defineEmits(['back'])
+const emit = defineEmits(['back', 'clear-study-plan', 'open-study-source'])
 
 const token = ref('')
 const bladeAuth = ref('')
@@ -596,7 +598,7 @@ const {
 })
 
 const sendMessage = async () => {
-  if ((!input.value.trim() && !attachment.value) || isLoading.value) return
+  if (initStatus.value !== 'success' || (!input.value.trim() && !attachment.value) || isLoading.value) return
   const owner = bridge
   resetStreamStats()
   let fallbackStarted = false
@@ -628,7 +630,7 @@ const sendMessage = async () => {
 
   try {
     if (isTestAccountSession()) {
-      await appendTextWithTyping(assistantMsg, buildTestAccountAiReply(userText))
+      await appendTextWithTyping(assistantMsg, buildTestAccountAiReply(t))
       return
     }
     await ensureInitReady()
@@ -772,6 +774,14 @@ const finalizeMessage = (active, assistantMsg) => {
   saveLocalHistory()
 }
 
+const sendStudyPrompt = (question) => {
+  if (!props.studyPlan || !question || initStatus.value !== 'success' || isLoading.value) return
+  input.value = question
+  attachment.value = null
+  emit('clear-study-plan')
+  void sendMessage()
+}
+
 const triggerUpload = () => fileInput.value?.click()
 
 const handleFileChange = async (event) => {
@@ -861,6 +871,10 @@ const restoreSessions = async () => {
     if (!owner.disposed && AI_DEBUG) console.debug('[AI] using local history')
   }
 }
+
+watch(historyOpen, (open) => {
+  if (open && props.studyPlan) emit('clear-study-plan')
+})
 
 watch(historyKey, () => {
   bridge.dispose()

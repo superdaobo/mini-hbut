@@ -32,14 +32,8 @@ export const AI_MIME_BY_EXT = {
   md: 'text/markdown'
 }
 
-export const buildTestAccountAiReply = (question = '') => {
-  const prompt = String(question || '').trim()
-  return [
-    '演示账号不会调用外部 AI 服务。',
-    prompt ? `你刚才的问题是：${prompt}` : '你可以继续输入问题查看本地演示回复。',
-    'TestFlight 审核环境下，此模块只展示界面与历史记录交互。'
-  ].join('\n\n')
-}
+// Keep demo replies offline. Never reinterpret a user's text as assistant Markdown.
+export const buildTestAccountAiReply = (t) => t('ai.demo.localReply')
 
 export const defaultModelOptions = [
   { label: 'Qwen-Plus', value: 'qwen-plus' },

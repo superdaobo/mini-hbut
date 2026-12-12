@@ -805,7 +805,7 @@ const moduleCategories = computed(() => {
   return cats.filter((c) => Array.isArray(c.modules) && c.modules.length > 0)
 })
 
-const navigateTo = (moduleId) => {
+const navigateTo = (moduleId, payload = null) => {
   // 点击/真实路由仍受在线会话及 App Store 合规策略限制，绝不信任仅缓存的身份。
   if (!isModuleAllowed(moduleId, appStoreSessionOpts()) ||
       !isViewAllowedForRole(moduleId, currentRole.value) ||
@@ -830,7 +830,7 @@ const navigateTo = (moduleId) => {
     showToast(access.reason || t('home.common.unavailable'))
     return
   }
-  emit('navigate', moduleId)
+  emit('navigate', payload ? { view: moduleId, payload } : moduleId)
 }
 
 // 计算课程倒计时文字
@@ -1090,6 +1090,11 @@ const {
   query: homeSearchQuery, sections: homeSearchSections, today: todayCourses,
   week: homeSearchCourses, clock: nowTick, t
 })
+const openStudyPlan = (studyPlan) => {
+  closeHomeSearch()
+  persistHomeFeatureTab()
+  navigateTo('ai', { studyPlan })
+}
 const searchDisplaySections = computed(() => {
   if (homeSearchHasQuery.value) return resultSections.value
   const listed = new Set(answerChips.value.map(chip => chip.id))

@@ -4,7 +4,7 @@ import type { HomeAnswer } from './homeAnswers'
 import { useLocale } from '../../utils/app_i18n'
 
 const props = defineProps<{ answer: HomeAnswer; query: string }>()
-defineEmits<{ open: [target: string] }>()
+defineEmits<{ open: [target: string]; plan: [value: NonNullable<HomeAnswer['plan']>] }>()
 const { t } = useLocale()
 const reveal = ref(false)
 const mask = () => { reveal.value = false }
@@ -24,6 +24,10 @@ onUnmounted(() => {
   <section class="home-answer">
     <div class="answer-top">
       <strong>{{ answer.title }}</strong>
+      <button v-if="answer.plan" type="button" class="answer-plan" @click="$emit('plan', answer.plan)">
+        <i class="fas fa-robot" aria-hidden="true"></i>
+        {{ t('home.answer.plan') }}
+      </button>
       <button v-if="answer.target === 'grades'" type="button" class="answer-visibility"
               :aria-pressed="reveal" @click="reveal = !reveal">
         {{ t(reveal ? 'notify.recent.hideScores' : 'notify.recent.showScores') }}
@@ -63,6 +67,16 @@ onUnmounted(() => {
   gap: .7rem;
 }
 .answer-top, .answer-foot { color: var(--answer-accent, #1e5fb4); font-size: .8125rem; }
+.answer-plan {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  padding-inline: .25rem;
+  min-height: 2.5rem;
+  text-align: end;
+  font-weight: 600;
+}
+.answer-plan i { font-size: .75rem; }
 .answer-visibility { min-height: 2.25rem; font-weight: 500; }
 .answer-open { width: 100%; text-align: start; font-size: .9375rem; color: inherit; }
 .answer-line { padding-block: .45rem; }

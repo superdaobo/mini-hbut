@@ -1,3 +1,4 @@
+import { studyPlanFrom, type StudyPlan, type StudySlot } from '../../domain/studyPlan'
 import type { HomeSearchItem } from '../../utils/home_search.js'
 import type { HomeSnapshot } from './homeSnapshot'
 
@@ -9,6 +10,7 @@ export interface AnswerLine {
 }
 
 export interface HomeAnswer {
+  plan?: StudyPlan
   target: string
   title: string
   stamp: string
@@ -67,6 +69,7 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
   let title = titles.get(target) || ''
   let at = 0
   const rows: AnswerLine[] = []
+  const slots: StudySlot[] = []
   switch (target) {
     case 'electricity': {
       for (const meter of snapshot.meters) {
@@ -82,6 +85,7 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
     case 'exams':
       at = snapshot.examAt
       for (const exam of snapshot.exams.slice(0, 2)) {
+        slots.push({ day: exam.day, time: exam.time })
         rows.push({ label: exam.name, detail: join(exam.day.slice(5), exam.time, exam.location) })
       }
       break
@@ -109,12 +113,16 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
       title = t(weekQuery ? 'home.search.courses' : nextOnly ? 'home.answer.next' : 'home.answer.today')
       for (const course of courses.slice(0, nextOnly ? 1 : 4)) {
         const weekday = weekQuery && course.weekday ? t('schedule.weekday.' + course.weekday) : ''
-        rows.push({ label: course.name, detail: join(weekday, [course.start, course.end].filter(Boolean).join('–'), course.room) })
+        const time = [course.start, course.end].filter(Boolean).join('–')
+        slots.push({ day: course.weekday, time })
+        rows.push({ label: course.name, detail: join(weekday, time, course.room) })
       }
       break
     }
   }
   if (!rows.length) return null
   const stamp = snapshot.demo ? t('home.answer.demo') : at ? join(t('home.answer.saved'), formatTime(at)) : ''
-  return { target, title, stamp, rows }
+  const kind = target === 'exams' ? 'exams' : weekQuery ? 'week' : 'today'
+  const plan = titles.has('ai') && slots.length ? studyPlanFrom({ kind, slots }) : null
+  return { target, title, stamp, rows, ...(plan ? { plan } : {}) }
 }

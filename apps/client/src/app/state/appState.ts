@@ -5,7 +5,8 @@
  * 模板中使用的名字（currentView、studentId、gradeData…）在此统一暴露，
  * App.vue / shell 组件通过 runtime.state 取用，保持模板变量名不变。
  */
-import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import type { StudyPlan } from '../../domain/studyPlan'
 import { storeToRefs } from 'pinia'
 import type { AppStores } from '../contracts/runtime'
 import type { OnlineSessionState, IdentityRole } from '../../stores/auth'
@@ -156,6 +157,7 @@ export interface AppState {
   protectedViewPromptTitle: ComputedRef<string>
   configAdminIds: ComputedRef<string[]>
   isConfigAdmin: ComputedRef<boolean>
+  aiStudyPlan: Ref<StudyPlan | null>
   aiModelOptions: ComputedRef<unknown[]>
   showTabBar: ComputedRef<boolean>
   showHomeLayoutDebug: ComputedRef<boolean>
@@ -251,6 +253,11 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     return [...merged]
   })
   const isConfigAdmin = computed(() => configAdminIds.value.includes(authRefs.studentId.value))
+  // 草稿只存在于当前页面，不进入路由历史、持久化设置或会话历史。
+  const aiStudyPlan = ref<StudyPlan | null>(null)
+  watch([navigationRefs.currentView, authRefs.studentId], () => {
+    aiStudyPlan.value = null
+  }, { flush: 'sync' })
   const aiModelOptions = computed(() => {
     const models = remoteConfig.value?.ai_models
     return Array.isArray(models) ? models : []
@@ -382,6 +389,7 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     configAdminIds,
     isConfigAdmin,
     aiModelOptions,
+    aiStudyPlan,
     showTabBar,
     showHomeLayoutDebug: computed(
       () =>

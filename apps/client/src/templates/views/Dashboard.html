@@ -390,7 +390,7 @@
                       @click="chooseAnswerChip(chip)">{{ chip.label }}</button>
             </div>
             <HomeSearchAnswer v-if="homeAnswer" :answer="homeAnswer" :query="homeSearchQuery"
-                              @open="selectHomeSearchItem({ target: $event })" />
+                              @open="selectHomeSearchItem({ target: $event })" @plan="openStudyPlan" />
             <div v-if="searchDisplaySections.length" class="space-y-5">
               <section v-for="section in searchDisplaySections" :key="section.title" class="space-y-2">
                 <p class="text-xs font-semibold text-gray-400 px-1">{{ section.title }}</p>
