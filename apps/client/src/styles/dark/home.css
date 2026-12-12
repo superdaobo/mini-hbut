@@ -46,6 +46,6 @@ html.dark .dayline {
 html.dark .home-search-overlay .home-search-sheet .text-gray-400 {
   color: #c3d4ec;
 }
-html.dark .home-search-overlay .home-search-sheet input::placeholder {
-  color: #bccde6 !important;
+html.dark .home-search-overlay .home-search-sheet {
+  --ui-placeholder-ink: #bccde6;
 }

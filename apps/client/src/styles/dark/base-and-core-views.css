@@ -274,7 +274,7 @@ html.dark textarea {
 }
 
 html.dark input::placeholder {
-  color: #64748b !important;
+  color: var(--ui-placeholder-ink, #64748b) !important;
 }
 
 /* ─── 底部导航栏 ─── */
