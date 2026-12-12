@@ -1,7 +1,8 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import axios from 'axios'
-import { fetchWithCache, getStaleCachedData, setCachedData } from '../utils/api.js'
+import { daysToExam, examWindow } from '../domain/examTime'
+import { fetchWithCache, getStaleCachedData } from '../utils/api.js'
 import { formatRelativeTime } from '../utils/time.js'
 import {
   getPreferredSemesterFast,
@@ -55,7 +56,7 @@ const applyStaleExamSnapshot = (cacheKey) => {
   if (!data?.success || !Array.isArray(data.data)) {
     return false
   }
-  exams.value = data.data || []
+  exams.value = Array.isArray(data.data) ? data.data.filter(exam => exam && typeof exam === 'object') : []
   offline.value = true
   syncTime.value = resolveExamSyncTime(data)
   displayedExamCacheKey.value = cacheKey
@@ -87,14 +88,12 @@ const initializeFastSemester = () => {
   semesters.value = mergeSemesterOptions(semesters.value, selectedSemester.value)
 }
 
-// 判断考试是否已结束
-const isPassed = (examDate) => {
-  if (!examDate) return false
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const date = new Date(examDate)
-  return date < today
-}
+// 与首页直答共用教务日历口径，时钟只驱动本地排序，不触发请求。
+const now = ref(Date.now())
+let examClock
+const timing = computed(() => new Map(exams.value.map(exam => [exam, examWindow(exam.exam_date, exam.exam_time)])))
+const isPassed = (exam) => (timing.value.get(exam)?.end ?? Infinity) <= now.value
+const byStart = (a, b) => (timing.value.get(a)?.start ?? Infinity) - (timing.value.get(b)?.start ?? Infinity)
 
 // 格式化考试时间：只保留时间部分（如 "10:00~12:00"），去掉重复的日期
 const formatExamTime = (timeStr) => {
@@ -119,15 +118,7 @@ const formatExamDate = (dateStr) => {
 }
 
 // 计算距离考试的天数
-const daysUntilExam = (examDate) => {
-  if (!examDate) return null
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const date = new Date(examDate)
-  date.setHours(0, 0, 0, 0)
-  const diff = Math.ceil((date - today) / (1000 * 60 * 60 * 24))
-  return diff
-}
+const daysUntilExam = (examDate) => daysToExam(examDate, new Date(now.value))
 
 // 获取倒计时标签
 const getCountdownLabel = (examDate) => {
@@ -148,21 +139,21 @@ const processedExams = computed(() => {
   const passed = []
   
   exams.value.forEach(exam => {
-    if (isPassed(exam.exam_date)) {
+    if (isPassed(exam)) {
       passed.push(exam)
     } else {
       future.push(exam)
     }
   })
   
-  future.sort((a, b) => new Date(a.exam_date) - new Date(b.exam_date))
-  passed.sort((a, b) => new Date(b.exam_date) - new Date(a.exam_date))
+  future.sort(byStart)
+  passed.sort((a, b) => byStart(b, a))
   
   return [...future, ...passed]
 })
 
-const futureCount = computed(() => processedExams.value.filter(e => !isPassed(e.exam_date)).length)
-const passedCount = computed(() => processedExams.value.filter(e => isPassed(e.exam_date)).length)
+const futureCount = computed(() => processedExams.value.filter(e => !isPassed(e)).length)
+const passedCount = computed(() => processedExams.value.filter(e => isPassed(e)).length)
 
 // 获取学期列表
 const fetchSemesters = async () => {
@@ -227,21 +218,18 @@ const fetchExams = async (options = {}) => {
       return
     }
     if (data?.success) {
-      exams.value = data.data || []
+      exams.value = Array.isArray(data.data) ? data.data.filter(exam => exam && typeof exam === 'object') : []
       offline.value = !!data.offline
       syncTime.value = resolveExamSyncTime(data)
       displayedExamCacheKey.value = cacheKey
-      if (!data.offline) {
-        setCachedData(cacheKey, data)
-      } else {
-        scheduleExamRealtimeRetry()
-      }
+      // fetchWithCache 已负责写入成功结果，不在页面重复序列化和落盘。
+      if (data.offline) scheduleExamRealtimeRetry()
       // 成功查询本学期考试后，空列表也必须同步，避免永久留下上学期考场。
       // 用户手动查看旧学期、离线旧缓存时不应污染首页 Widget。
       if (!data.offline && (!currentSemester.value || selectedSemester.value === currentSemester.value)) {
-        const futureExams = (data.data || [])
-          .filter(e => !isPassed(e.exam_date))
-          .sort((a, b) => new Date(a.exam_date) - new Date(b.exam_date))
+        const futureExams = exams.value
+          .filter(e => !isPassed(e))
+          .sort(byStart)
         const daysLeft = futureExams.length ? daysUntilExam(futureExams[0].exam_date) : -1
         writeExamToWidget({
           exams: futureExams.slice(0, 3).map(e => ({
@@ -281,12 +269,14 @@ const handleSemesterChange = () => {
 }
 
 onMounted(() => {
+  examClock = window.setInterval(() => { now.value = Date.now() }, 60000)
   initializeFastSemester()
   fetchExams()
   fetchSemesters()
 })
 
 onBeforeUnmount(() => {
+  window.clearInterval(examClock)
   clearExamRealtimeRetry()
 })
 </script>
@@ -360,7 +350,7 @@ onBeforeUnmount(() => {
             :key="index"
             :class="[
               'bg-surface-container-lowest rounded-2xl overflow-hidden shadow-[0_4px_15px_rgba(0,0,0,0.03)] border relative',
-              isPassed(exam.exam_date)
+              isPassed(exam)
                 ? 'border-surface-container-highest opacity-70'
                 : getCountdownLabel(exam.exam_date)
                   ? 'border-primary/10'
@@ -368,7 +358,7 @@ onBeforeUnmount(() => {
             ]"
           >
             <!-- Top Accent Line (upcoming with countdown only) -->
-            <div v-if="!isPassed(exam.exam_date) && getCountdownLabel(exam.exam_date)" class="h-1 w-full bg-gradient-to-r from-accent-gradient-start to-accent-gradient-end"></div>
+            <div v-if="!isPassed(exam) && getCountdownLabel(exam.exam_date)" class="h-1 w-full bg-gradient-to-r from-accent-gradient-start to-accent-gradient-end"></div>
 
             <div class="p-4 flex flex-col gap-3">
               <!-- Header Row -->
@@ -376,17 +366,17 @@ onBeforeUnmount(() => {
                 <div>
                   <h2 :class="[
                     'text-lg font-bold mb-1',
-                    isPassed(exam.exam_date) ? 'text-on-surface line-through decoration-outline-variant' : 'text-on-surface'
+                    isPassed(exam) ? 'text-on-surface line-through decoration-outline-variant' : 'text-on-surface'
                   ]">{{ exam.course_name }}</h2>
                   <span v-if="exam.exam_type" :class="[
                     'inline-block text-[10px] font-semibold px-2 py-0.5 rounded',
-                    isPassed(exam.exam_date)
+                    isPassed(exam)
                       ? 'bg-surface-container text-on-surface-variant'
                       : 'bg-primary-fixed text-on-primary-fixed'
                   ]">{{ exam.exam_type }}</span>
                 </div>
                 <!-- Countdown / Status Badge -->
-                <div v-if="isPassed(exam.exam_date)" class="bg-surface-container-high text-on-surface-variant text-xs font-medium px-2 py-1 rounded-full flex items-center gap-1">
+                <div v-if="isPassed(exam)" class="bg-surface-container-high text-on-surface-variant text-xs font-medium px-2 py-1 rounded-full flex items-center gap-1">
                   <span class="material-symbols-outlined text-[14px]">check_circle</span>
                   {{ t('exam.status.finished') }}
                 </div>

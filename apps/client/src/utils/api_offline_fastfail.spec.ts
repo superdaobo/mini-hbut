@@ -83,6 +83,16 @@ describe('P0-1 fetchWithCache 离线快速路径（#1158）', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it('考试换学期时不将上一学期的考场冒充本学期的离线结果', async () => {
+    const { storage } = installStorage()
+    installWindow()
+    const api = await importApi()
+    seedStale(storage, 'exams:1:2026-2027-1', { success: true, data: [{ location: 'A' }] })
+    expect(api.getStaleCachedData('exams:1:2026-2027-1')).not.toBeNull()
+    expect(api.getStaleCachedData('exams:1:2026-2027-2')).toBeNull()
+    expect(api.getStaleCachedData('exams:1:current')).toBeNull()
+  })
+
   it('离线 + stale（forceRemote 场景）→ 立即返回 stale + offline 元数据，fetcher 不被调用', async () => {
     const { storage } = installStorage()
     installWindow()

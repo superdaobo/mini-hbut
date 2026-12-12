@@ -433,8 +433,8 @@ const getAnyCachedEntryByPrefix = <T = unknown>(prefix: unknown): CacheEnvelope<
 const getBestCachedEntry = <T = unknown>(key: string): CacheEnvelope<T> | null => {
   const exact = getAnyCachedEntry<T>(key)
   if (exact) return exact
-  // 没有目标学期的排名时，不能把其他学期或全学期排名当作该学期的缓存。
-  if (/^ranking:[^:]+:[^:]+$/.test(key)) return null
+  // 没有目标学期的排名或考试时，不能把别的学期缓存当作当前学期。
+  if (/^(?:ranking|exams):[^:]+:[^:]+$/.test(key)) return null
 
   const prefixes = deriveFallbackPrefixes(key)
   for (const prefix of prefixes) {
