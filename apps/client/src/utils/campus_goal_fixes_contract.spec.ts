@@ -17,12 +17,14 @@ describe('campus entry wiring uses decideHomeNavigate / canOpenModule', () => {
       readVueContractSource('src/components/Dashboard.vue') + '\n' + read('src/config/dashboard_modules.ts')
     expect(dash).toContain("from '../utils/moduleAccess'")
     expect(dash).toContain('decideHomeNavigate')
-    const nav = dash.indexOf('const navigateTo = (moduleId)')
-    const access = dash.indexOf('decideHomeNavigate(', nav)
-    const emit = dash.indexOf("emit('navigate'", nav)
-    expect(nav).toBeGreaterThan(-1)
-    expect(access).toBeGreaterThan(nav)
+    // Limit the assertion to this function so an unrelated emit later in the file cannot pass it.
+    const nav = dash.match(/const navigateTo = \(moduleId\b[^)]*\) => \{([\s\S]*?)\r?\n\}/)?.[1] ?? ''
+    const access = nav.indexOf('decideHomeNavigate(')
+    const emit = nav.indexOf("emit('navigate'")
+    expect(access).toBeGreaterThan(-1)
     expect(emit).toBeGreaterThan(access)
+    expect(nav.slice(access, emit)).toMatch(/if \(!access\.ok\)[\s\S]*return/)
+    expect(dash).toContain("navigateTo('ai', { studyPlan })")
     // sports_venue 数据行必须 available: false（与 gate 双保险）
     expect(dash).toMatch(/id:\s*'sports_venue'[\s\S]{0,200}available:\s*false/)
   })
