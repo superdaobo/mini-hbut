@@ -53,6 +53,28 @@ describe('当前安排与日期选择', () => {
       expect(planForDay(days, today, at('09:05'), [examWindow(today, time)!])?.gap).toBeNull()
     }
   })
+
+  it('损坏的课程或个人日程不能让未确认时段被当成空档', () => {
+    const course = classAt(2)
+    const event = { id: 'a', title: '待办', date: today, start_time: '09:30', end_time: '09:50' }
+    for (const source of [
+      { ...sample, courses: [...sample.courses, { ...course, name: '' }] },
+      { ...sample, courses: [...sample.courses, { ...course, period: 0 }] },
+      { ...sample, events: [{ ...event, title: '' }] },
+      { ...sample, events: [{ ...event, start_time: '待定' }] },
+      { ...sample, events: [{ ...event, date: '' }] },
+      { ...sample, courses: [...sample.courses, { ...course, weekday: 9 }] },
+      { ...sample, courses: [{ ...classAt(1), djs: '损坏' }, classAt(3)] },
+      { ...sample, totalWeeks: -1 },
+      { ...sample, startDate: '2026-02-30' }
+    ]) {
+      const agenda = buildHomeAgenda(source)
+      expect(planForDay(agenda, today, at('09:05'), [])).toMatchObject({ primary: { name: '课程3' }, gap: null })
+    }
+    const future = buildHomeAgenda({ ...sample, events: [{ ...event, date: '2026-12-12', title: '' }] })
+    expect(planForDay(future, today, at('09:05'), [])?.gap?.periods).toEqual([2])
+    expect(future[1].complete).toBe(false)
+  })
 })
 
 describe('从首页带入的空教室筛选', () => {

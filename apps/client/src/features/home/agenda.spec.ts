@@ -32,6 +32,31 @@ describe('滚动七天安排', () => {
     expect(days.flatMap(day => day.items)).toHaveLength(4)
   })
 
+  it('显式的空周次和损坏的周次不能还原为每周上课，周次缺失的旧课表仍可用', () => {
+    const days = buildHomeAgenda({
+      ...base, courses: [
+        { ...first, weeks: [] },
+        { ...first, name: '损坏', weeks: [false, '停', -1] },
+        { ...first, name: '错周', weeks: '2,4' },
+        { ...first, name: '本周', weeks: ['1'] },
+        { ...first, name: '旧格式', period: 2 },
+        { ...first, weekday: 1, weeks: [2] }
+      ]
+    })
+    expect(days[0].items.map(item => item.name)).toEqual(['本周', '旧格式'])
+    expect(days[0].complete).toBe(false)
+    expect(days[1].complete).toBe(true)
+  })
+
+  it('同名同地点的独立排课按各自编号保留时段，兼容旧课时字段', () => {
+    const [day] = buildHomeAgenda({ ...base, courses: [
+      { ...first, id: 'a', period: 1, djs: 1 },
+      { ...first, id: 'b', period: 2, djs: 2 },
+      { ...first, id: 'c', period: 6, periods: 2 }
+    ] })
+    expect(day.items.map(item => [item.startPeriod, item.endPeriod])).toEqual([[1, 1], [2, 3], [6, 7]])
+  })
+
   it('教务重复报送总节数、跨楼课程、同一课程多时段、自定义课都保留正确时段', () => {
     const [day] = buildHomeAgenda({ ...base, courses: [
       { ...first, djs: 2 }, { ...first, period: 2, djs: 2 },
@@ -60,6 +85,8 @@ describe('滚动七天安排', () => {
     expect(agendaDate('2026-12-31', 1)).toBe('2027-01-01')
     expect(agendaDate('2028-02-28', 1)).toBe('2028-02-29')
     expect(agendaDate('2027-02-29', 1)).toBe('')
+    expect(agendaDate('2026-12-31', NaN)).toBe('')
+    expect(agendaDate('2026-12-31', Number.MAX_SAFE_INTEGER)).toBe('')
     expect(buildHomeAgenda({ ...base, today: 'oops' })).toEqual([])
   })
 })

@@ -1,12 +1,13 @@
 import { formatLocalDateKey, parseLocalIsoDate } from '../../domain/civilDate'
 import { MAX_PERIOD, periodMinutes, periodTimeMap } from '../../domain/academicPeriods'
-import { normalizeWeeks, resolveWeekOfToday } from '../schedule/utils/weeks'
+import { resolveWeekOfToday } from '../schedule/utils/weeks'
 import { courseLocation } from '../../domain/courseLocation'
 
 type Fields = Record<string, unknown>
 const text = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
 const field = (value: unknown): Fields => value && typeof value === 'object' ? value as Fields : {}
 const positive = (value: unknown) => {
+  if (typeof value !== 'number' && typeof value !== 'string') return 0
   const n = Number(value)
   return Number.isSafeInteger(n) && n > 0 ? n : 0
 }
@@ -49,21 +50,23 @@ interface AgendaSource {
 
 export const agendaDate = (today: string, offset: number) => {
   const value = parseLocalIsoDate(today)
-  if (!value) return ''
-  value.setDate(value.getDate() + offset)
+  if (!value || !Number.isSafeInteger(offset)) return ''
+  if (!Number.isFinite(value.setDate(value.getDate() + offset))) return ''
   return formatLocalDateKey(value)
 }
+
+const rawSpan = (course: Fields) => course.djs ?? course.duration ?? course.periods
 
 export function coursePeriodRange(course: Fields) {
   const startPeriod = positive(course?.period ?? course?.start_period)
   if (!startPeriod || startPeriod > MAX_PERIOD) return null
-  const span = positive(course?.djs ?? course?.duration) || 1
+  const span = positive(rawSpan(course)) || 1
   const last = positive(course?.end_period) || startPeriod + span - 1
   return { startPeriod, endPeriod: Math.min(MAX_PERIOD, Math.max(startPeriod, last)) }
 }
 
-function dailyCourses(courses: readonly unknown[], weekday: number, week: number): AgendaItem[] {
-  if (!week) return []
+function addDailyCourses(day: AgendaDay, courses: readonly unknown[]) {
+  if (!day.week) return
   const groups = new Map<string, {
     info: Pick<AgendaItem, 'name' | 'teacher' | 'room' | 'className' | 'classSize'>
     ranges: Map<number, number>
@@ -71,16 +74,31 @@ function dailyCourses(courses: readonly unknown[], weekday: number, week: number
   }>()
   for (const raw of courses) {
     const course = field(raw)
-    if (positive(course.weekday) !== weekday) continue
-    const weeks = normalizeWeeks(course.weeks)
-    if (weeks.length && !weeks.includes(week)) continue
+    const weekday = positive(course.weekday)
+    if (!weekday || weekday > 7) day.complete = false
+    if (weekday !== day.weekday) continue
+    // 兼容未携带周次字段的旧课表。显式空周次或损坏周次不能扩成每周上课。
+    if (course.weeks !== undefined) {
+      const weeks = Array.isArray(course.weeks) ? course.weeks.map(positive) : []
+      if (!weeks.length || weeks.includes(0)) day.complete = false
+      if (!weeks.includes(day.week)) continue
+    }
     const period = coursePeriodRange(course)
     const name = text(course.name)
-    if (!name || !period) continue
+    if (!name || !period) {
+      day.complete = false
+      continue
+    }
+    // 课时损坏时仍保留已知的起始节次，但不能用回退的一节课判定下一节有空。
+    const span = rawSpan(course)
+    if (course.end_period != null ? positive(course.end_period) < period.startPeriod : span != null && !positive(span)) {
+      day.complete = false
+    }
     const teacher = text(course.teacher)
     const room = courseLocation(course)
     const className = text(course.class_name)
-    const signature = JSON.stringify([name, teacher, room, className, text(course.building), !!course.is_custom])
+    const id = text(course.id) || text(course.source_id)
+    const signature = JSON.stringify([name, teacher, room, className, text(course.building), !!course.is_custom, id])
     const group = groups.get(signature) || {
       info: { name, teacher, room, className, classSize: text(course.class_size) },
       ranges: new Map<number, number>(), custom: !!course.is_custom
@@ -88,7 +106,6 @@ function dailyCourses(courses: readonly unknown[], weekday: number, week: number
     group.ranges.set(period.startPeriod, Math.max(group.ranges.get(period.startPeriod) || 0, period.endPeriod))
     groups.set(signature, group)
   }
-  const items: AgendaItem[] = []
   for (const [signature, { ranges, info, custom }] of groups) {
     const starts = [...ranges.keys()].sort((a, b) => a - b)
     for (let index = 0; index < starts.length; index += 1) {
@@ -100,7 +117,7 @@ function dailyCourses(courses: readonly unknown[], weekday: number, week: number
       }
       const stop = last === index ? ranges.get(start)! : starts[last]
       index = last
-      items.push({
+      day.items.push({
         key: signature + '-' + start + '-' + stop, kind: 'course', isEvent: false, ...info,
         startPeriod: start, endPeriod: stop,
         start: periodTimeMap[start].start, end: periodTimeMap[stop].end,
@@ -108,7 +125,6 @@ function dailyCourses(courses: readonly unknown[], weekday: number, week: number
       })
     }
   }
-  return items
 }
 
 function eventMinutes(value: string) {
@@ -117,24 +133,25 @@ function eventMinutes(value: string) {
   return hour * 60 + minute
 }
 
-function dailyEvents(events: readonly unknown[], date: string): AgendaItem[] {
-  const items: AgendaItem[] = []
+function addDailyEvents(day: AgendaDay, events: readonly unknown[]) {
   for (const raw of events) {
     const event = field(raw)
-    if (text(event.date) !== date) continue
+    if (text(event.date) !== day.date) continue
     const id = text(event.id || event.event_id)
     const name = text(event.title)
     const start = text(event.start_time || event.startTime)
     const end = text(event.end_time || event.endTime)
     const startMinutes = eventMinutes(start)
     const endMinutes = eventMinutes(end)
-    if (!id || !name || startMinutes < 0 || endMinutes <= startMinutes) continue
-    items.push({
+    if (!id || !name || startMinutes < 0 || endMinutes <= startMinutes) {
+      day.complete = false
+      continue
+    }
+    day.items.push({
       key: 'event-' + id, kind: 'event', isEvent: true, name, room: text(event.location),
       teacher: '', className: '', classSize: '', start, end, startMinutes, endMinutes
     })
   }
-  return items
 }
 
 /** 固定本地日历日而非毫秒偏移。未取得完整课表时仍展示已知项目，不推断用户有空。 */
@@ -143,18 +160,24 @@ export function buildHomeAgenda(source: AgendaSource): AgendaDay[] {
   if (!today) return []
   const weekday = today.getDay() || 7
   const start = source.startDate && parseLocalIsoDate(source.startDate) ? source.startDate : ''
-  const total = positive(source.totalWeeks) || 25
+  const baseWeek = positive(source.week)
+  const specifiedWeeks = positive(source.totalWeeks)
+  const total = specifiedWeeks || 25
+  // 无法归属某一天的异常记录会影响整段推断。能定位日期的异常只影响当天。
+  const complete = source.complete && (!source.startDate || !!start) &&
+    (source.totalWeeks == null || specifiedWeeks > 0) &&
+    source.events.every(raw => !!parseLocalIsoDate(text(field(raw).date)))
   return Array.from({ length: 7 }, (_, offset) => {
     const current = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset)
     const date = formatLocalDateKey(current)
     const dayOfWeek = current.getDay() || 7
-    const relative = positive(source.week) + Math.floor((weekday - 1 + offset) / 7)
+    const relative = baseWeek + Math.floor((weekday - 1 + offset) / 7)
     const week = source.vacation ? 0 : start ? resolveWeekOfToday(start, total, current)
-      : positive(source.week) && relative <= total ? relative : 0
-    const items = [
-      ...dailyCourses(source.courses, dayOfWeek, week),
-      ...dailyEvents(source.events, date)
-    ].sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes || a.key.localeCompare(b.key))
-    return { date, weekday: dayOfWeek, week, items, complete: source.complete && week > 0 }
+      : baseWeek && relative <= total ? relative : 0
+    const day: AgendaDay = { date, weekday: dayOfWeek, week, items: [], complete: complete && week > 0 }
+    addDailyCourses(day, source.courses)
+    addDailyEvents(day, source.events)
+    day.items.sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes || a.key.localeCompare(b.key))
+    return day
   })
 }
