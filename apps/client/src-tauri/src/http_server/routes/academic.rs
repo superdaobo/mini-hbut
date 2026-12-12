@@ -99,17 +99,11 @@ async fn sync_grades(
         .as_ref()
         .and_then(|Json(req)| req.current_only.or(req.teacher_current_only))
         .unwrap_or(false);
-    let client_handle = state.client.clone();
-    let uid = {
-        let client = client_handle.read().await;
-        client.user_info.as_ref().map(|u| u.student_id.clone())
-    };
+    let (client, uid) = crate::grade::service::grade_snapshot(state.client).await;
     // 与 Tauri sync_grades 共用同一 GradeService：抓取 → 教师合并 →
     // 成功替换缓存 → 失败保留 offline 快照，保证双通道 payload 一致。
-    let service = crate::grade::service::GradeService::new(
-        client_handle.clone(),
-        crate::grade::service::SqliteGradeCache,
-    );
+    let service =
+        crate::grade::service::GradeService::new(client, crate::grade::service::SqliteGradeCache);
     match service.sync_grades(uid.as_deref(), current_only).await {
         Ok(result) => {
             if let Some(job) = result.enrichment {

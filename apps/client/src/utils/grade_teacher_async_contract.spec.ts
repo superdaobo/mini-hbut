@@ -37,7 +37,7 @@ describe('grade teacher async enrichment contract', () => {
 
     expect(serviceSource).toContain('match self.source.fetch_grades().await')
     expect(serviceSource).toContain('merge_cached_grade_teachers')
-    expect(serviceSource).toContain('"teacher_enrichment_pending": true')
+    expect(serviceSource).toContain('"teacher_enrichment_pending": enrichment.is_some()')
     expect(serviceSource).toContain('pub fn spawn_enrichment')
   })
 

@@ -15,6 +15,23 @@ use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+/// 成绩与教师补齐任务必须沿用同一个账号快照。网络等待期间不持有全局锁，
+/// 也不会在切换账号后从新会话拉取数据写入旧账号的缓存。
+pub(crate) async fn grade_snapshot(
+    handle: Arc<RwLock<HbutClient>>,
+) -> (HbutClient, Option<String>) {
+    let client = crate::application::ApplicationContext::new(handle, crate::DB_FILENAME)
+        .client_snapshot()
+        .await;
+    let uid = client
+        .user_info
+        .as_ref()
+        .map(|user| user.student_id.trim())
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned);
+    (client, uid)
+}
+
 /// 成绩数据源抽象（生产：`HbutClient`；测试：mock）。
 ///
 /// 方法返回 `+ Send` 的 future，保证后台任务（`tauri::async_runtime::spawn`）可跨线程。
@@ -34,18 +51,36 @@ pub trait GradeSource: Send + Sync {
     > + Send;
 }
 
-impl GradeSource for Arc<RwLock<HbutClient>> {
+impl GradeSource for HbutClient {
     async fn fetch_grades(
         &self,
     ) -> Result<Vec<GradeRecord>, Box<dyn std::error::Error + Send + Sync>> {
-        self.read().await.fetch_grades().await
+        HbutClient::fetch_grades(self).await
     }
 
     async fn fetch_course_teachers(
         &self,
         semester: &str,
     ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
-        self.read().await.fetch_course_teachers(semester).await
+        HbutClient::fetch_course_teachers(self, semester).await
+    }
+}
+
+// 兼容已有客户端句柄调用方。完整同步由两种传输在入口取一次快照。
+impl GradeSource for Arc<RwLock<HbutClient>> {
+    async fn fetch_grades(
+        &self,
+    ) -> Result<Vec<GradeRecord>, Box<dyn std::error::Error + Send + Sync>> {
+        let (client, _) = grade_snapshot(Arc::clone(self)).await;
+        client.fetch_grades().await
+    }
+
+    async fn fetch_course_teachers(
+        &self,
+        semester: &str,
+    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
+        let (client, _) = grade_snapshot(Arc::clone(self)).await;
+        client.fetch_course_teachers(semester).await
     }
 }
 
@@ -137,9 +172,21 @@ impl<S: GradeSource, C: GradeCacheStore> GradeService<S, C> {
         uid: Option<&str>,
         current_only: bool,
     ) -> Result<SyncGradesResult, String> {
+        let uid = uid.map(str::trim).filter(|id| !id.is_empty());
         match self.source.fetch_grades().await {
             Ok(mut grades) => {
-                let semesters = grade_terms(&grades);
+                // 手动刷新由调用方单独补齐当前学期，不启动全量任务，也不通知前端轮询。
+                let enrichment = if !current_only {
+                    uid.and_then(|id| {
+                        let semesters = grade_terms(&grades);
+                        (!semesters.is_empty()).then(|| EnrichmentJob {
+                            student_id: id.to_owned(),
+                            semesters,
+                        })
+                    })
+                } else {
+                    None
+                };
                 if let Some(uid) = uid {
                     let teacher_cache = self.cache.load_teacher_cache(uid);
                     merge_cached_grade_teachers(&mut grades, teacher_cache.as_ref());
@@ -150,7 +197,7 @@ impl<S: GradeSource, C: GradeCacheStore> GradeService<S, C> {
                     "data": grades,
                     "sync_time": sync_time,
                     "offline": false,
-                    "teacher_enrichment_pending": true
+                    "teacher_enrichment_pending": enrichment.is_some()
                 });
                 // 成功：整表替换缓存（失败的旧快照被覆盖，远端删除能正确清理）。
                 // 缓存失败不掩盖已成功获取的远端数据，但必须可观测并在 payload 中提示。
@@ -168,14 +215,6 @@ impl<S: GradeSource, C: GradeCacheStore> GradeService<S, C> {
                         }
                     }
                 }
-                let enrichment = if !current_only && uid.is_some() && !semesters.is_empty() {
-                    Some(EnrichmentJob {
-                        student_id: uid.unwrap_or_default().to_string(),
-                        semesters,
-                    })
-                } else {
-                    None
-                };
                 Ok(SyncGradesResult {
                     payload,
                     enrichment,
@@ -264,6 +303,10 @@ pub fn merge_teacher_cache_into_payload(
     student_id: &str,
     cache: &dyn GradeCacheStore,
 ) -> Value {
+    // 本地读取（含断网回退）不会启动新任务，旧快照上的 pending 标记已失效。
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("teacher_enrichment_pending".to_owned(), Value::Bool(false));
+    }
     let Some(cache_value) = cache.load_teacher_cache(student_id) else {
         return payload;
     };
@@ -283,29 +326,17 @@ pub fn merge_teacher_cache_into_payload(
         if has_teacher {
             continue;
         }
-        let mut keys = Vec::new();
-        for field in ["kcbh", "course_code", "grade_id"] {
-            if let Some(key) = object
-                .get(field)
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-            {
-                keys.push(key.to_string());
-            }
-        }
         let term = ["term", "semester", "xnxq"]
             .iter()
             .find_map(|field| object.get(*field).and_then(Value::as_str))
             .unwrap_or_default();
-        for key in keys {
-            if let Some(teacher) = cached_grade_teacher(&cache_value, term, &key) {
-                object.insert(
-                    "course_teacher".to_string(),
-                    Value::String(teacher.to_string()),
-                );
-                break;
-            }
+        let keys = ["kcbh", "course_code", "grade_id"]
+            .map(|field| object.get(field).and_then(Value::as_str));
+        if let Some(teacher) = find_grade_teacher(&cache_value, term, keys) {
+            object.insert(
+                "course_teacher".to_string(),
+                Value::String(teacher.to_owned()),
+            );
         }
     }
     payload
@@ -334,28 +365,19 @@ fn attach_sync_time(payload: Value, sync_time: &str, offline: bool) -> Value {
     }
 }
 
-fn normalize_grade_match_key(value: Option<&str>) -> Option<String> {
-    value
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(|v| v.to_string())
-}
-
-fn grade_match_keys(grade: &GradeRecord) -> Vec<String> {
-    let mut keys = Vec::new();
-    for key in [
-        normalize_grade_match_key(grade.kcbh.as_deref()),
-        normalize_grade_match_key(grade.course_code.as_deref()),
-        normalize_grade_match_key(grade.grade_id.as_deref()),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if !keys.contains(&key) {
-            keys.push(key);
+/// 新成绩与本地快照使用相同优先级，直接借用原始字段，避免为每门课复制匹配键。
+fn find_grade_teacher<'a>(
+    cache: &'a Value,
+    term: &str,
+    keys: [Option<&str>; 3],
+) -> Option<&'a str> {
+    let keys = keys.map(|key| key.map(str::trim).filter(|value| !value.is_empty()));
+    keys.iter().enumerate().find_map(|(index, key)| {
+        if keys[..index].contains(key) {
+            return None;
         }
-    }
-    keys
+        cached_grade_teacher(cache, term, (*key)?)
+    })
 }
 
 fn cached_grade_teacher<'a>(cache: &'a Value, term: &str, key: &str) -> Option<&'a str> {
@@ -395,11 +417,13 @@ fn merge_cached_grade_teachers(grades: &mut [GradeRecord], cache: Option<&Value>
         {
             continue;
         }
-        for key in grade_match_keys(grade) {
-            if let Some(teacher) = cached_grade_teacher(cache, &grade.term, &key) {
-                grade.course_teacher = Some(teacher.to_string());
-                break;
-            }
+        let keys = [
+            grade.kcbh.as_deref(),
+            grade.course_code.as_deref(),
+            grade.grade_id.as_deref(),
+        ];
+        if let Some(teacher) = find_grade_teacher(cache, &grade.term, keys) {
+            grade.course_teacher = Some(teacher.to_owned());
         }
     }
 }
@@ -410,6 +434,28 @@ mod tests {
     use crate::grade::domain::GradeOutcome;
     use std::collections::HashMap;
     use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn changing_account_releases_the_lock_and_keeps_the_original_grade_source() {
+        let student = |id: &str| crate::domain::auth::UserInfo {
+            student_id: id.to_owned(),
+            ..Default::default()
+        };
+        let handle = Arc::new(RwLock::new(HbutClient::new()));
+        handle.write().await.user_info = Some(student("first"));
+        let (source, uid) = grade_snapshot(handle.clone()).await;
+        let service = GradeService::new(source, MockCache::default());
+        handle
+            .try_write()
+            .expect("成绩任务不能占用全局读锁")
+            .user_info = Some(student("second"));
+        assert_eq!(uid.as_deref(), Some("first"));
+        assert_eq!(
+            service.source.user_info.as_ref().unwrap().student_id,
+            "first"
+        );
+        assert_eq!(grade_snapshot(handle).await.1.as_deref(), Some("second"));
+    }
 
     #[derive(Clone)]
     struct MockSource {
@@ -611,7 +657,8 @@ mod tests {
                 "course_teacher": null
             }],
             "sync_time": "2024-01-01T00:00:00+08:00",
-            "offline": false
+            "offline": false,
+            "teacher_enrichment_pending": true
         });
         cache.grades.lock().unwrap().insert(
             "20240001".to_string(),
@@ -629,6 +676,7 @@ mod tests {
         let result = service.sync_grades(Some("20240001"), false).await.unwrap();
         assert_eq!(result.payload["success"], true);
         assert_eq!(result.payload["offline"], true);
+        assert_eq!(result.payload["teacher_enrichment_pending"], false);
         assert_eq!(result.payload["sync_time"], "2024-01-01T00:00:00+08:00");
         assert!(result.enrichment.is_none());
         let data = result.payload["data"].as_array().unwrap();
@@ -636,6 +684,7 @@ mod tests {
         // 旧快照未被覆盖：缓存仍是原 payload
         let stored = service.cache.load_grades("20240001").unwrap().0;
         assert_eq!(stored["offline"], false);
+        assert_eq!(stored["teacher_enrichment_pending"], true);
     }
 
     /// 共享用例：失败且无缓存 → 透传错误。
@@ -668,6 +717,7 @@ mod tests {
         let result = service.sync_grades(Some("20240001"), true).await.unwrap();
         assert!(result.enrichment.is_none());
         assert_eq!(result.payload["offline"], false);
+        assert_eq!(result.payload["teacher_enrichment_pending"], false);
     }
 
     /// 共享用例：未登录（无 uid）时仍可同步，但不写缓存、不产生补齐任务。
@@ -680,9 +730,45 @@ mod tests {
             },
             MockCache::default(),
         );
-        let result = service.sync_grades(None, false).await.unwrap();
-        assert!(result.enrichment.is_none());
-        assert_eq!(result.payload["offline"], false);
+        for uid in [None, Some("  ")] {
+            let result = service.sync_grades(uid, false).await.unwrap();
+            assert!(result.enrichment.is_none());
+            assert_eq!(result.payload["offline"], false);
+            assert_eq!(result.payload["teacher_enrichment_pending"], false);
+        }
+        assert!(service.cache.grades.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn malformed_response_preserves_cache_but_valid_empty_response_clears_it() {
+        for (results, offline) in [
+            (serde_json::json!([{}]), true),
+            (serde_json::json!([]), false),
+        ] {
+            let cache = MockCache::default();
+            let previous = serde_json::json!({ "data": [{ "course_name": "旧课程" }] });
+            cache.save_grades("20240001", &previous).unwrap();
+            let response = serde_json::json!({ "ret": 0, "results": results });
+            let service = GradeService::new(
+                MockSource {
+                    grades: crate::parser::parse_grades(&response)
+                        .map_err(|error| error.to_string()),
+                    teachers: HashMap::new(),
+                },
+                cache,
+            );
+            let result = service.sync_grades(Some("20240001"), false).await.unwrap();
+            assert_eq!(result.payload["offline"], offline);
+            assert_eq!(result.payload["teacher_enrichment_pending"], false);
+            assert!(result.enrichment.is_none());
+            let stored = service.cache.load_grades("20240001").unwrap().0;
+            assert_eq!(stored["data"], result.payload["data"]);
+            if offline {
+                assert_eq!(stored, previous);
+            } else {
+                assert_eq!(stored["data"], serde_json::json!([]));
+            }
+        }
     }
 
     /// 共享用例：后台教师补齐逐个学期保存。
@@ -728,6 +814,37 @@ mod tests {
         });
         let merged = merge_teacher_cache_into_payload(payload, "20240001", &cache);
         assert_eq!(merged["data"][0]["course_teacher"], "已有教师");
+    }
+
+    #[test]
+    fn live_and_cached_grades_share_term_and_key_priority() {
+        let cache = MockCache::default();
+        let teachers = serde_json::json!({
+            "semesters": {
+                "2024-2025-1": { "K001": "甲老师" },
+                "2024-2025-2": { "K001": "乙老师" }
+            },
+            "by_kcbh": { "K001": "同名课程", "1001": "丙老师" }
+        });
+        cache
+            .teachers
+            .lock()
+            .unwrap()
+            .insert("20240001".into(), teachers.clone());
+        let mut grades = vec![
+            sample_grade("2024-2025-2", Some(" K001 ")),
+            sample_grade("2025-2026-1", Some("K001")),
+            sample_grade("2025-2026-1", Some("K001")),
+        ];
+        grades[2].grade_id = None;
+        let snapshot = serde_json::json!({ "data": grades, "teacher_enrichment_pending": true });
+        let merged = merge_teacher_cache_into_payload(snapshot, "20240001", &cache);
+        merge_cached_grade_teachers(&mut grades, Some(&teachers));
+        assert_eq!(merged["data"], serde_json::json!(grades));
+        assert_eq!(merged["teacher_enrichment_pending"], false);
+        assert_eq!(grades[0].course_teacher.as_deref(), Some("乙老师"));
+        assert_eq!(grades[1].course_teacher.as_deref(), Some("丙老师"));
+        assert!(grades[2].course_teacher.is_none());
     }
 
     /// 领域语义贯通：成绩状态与绩点来源在共享 DTO 上一致计算。
