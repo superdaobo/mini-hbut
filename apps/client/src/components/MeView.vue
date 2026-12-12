@@ -376,7 +376,7 @@ onDeactivated(() => {
 </script>
 
 <template>
-  <div class="me-view">
+  <div class="me-view" :class="{ 'me-view--guest': !isLoggedIn }">
     <!-- Header -->
     <header class="dashboard-header">
       <div class="header-left">

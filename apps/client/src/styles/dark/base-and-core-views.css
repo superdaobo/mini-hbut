@@ -829,7 +829,7 @@ html.dark .notification-view {
 
 /* ─── 登录页面 ─── */
 html.dark .login-container {
-  background-color: var(--ui-surface-card) !important;
+  background-color: var(--login-surface, var(--ui-surface-card));
 }
 
 /* ─── 离线横幅 ─── */

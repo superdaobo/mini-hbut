@@ -12,6 +12,7 @@ import {
 } from '../utils/credential_storage.js'
 import { saveRememberedUsername, clearRememberedUsername } from '../utils/remembered_username.js'
 import { useLocale } from '../utils/app_i18n'
+import LoginAgreement from '../features/auth/LoginAgreement.vue'
 
 const { t } = useLocale()
 const appIconSmUrl = `${import.meta.env.BASE_URL}splash/app_icon_sm.webp`
@@ -312,16 +313,7 @@ const handleKeyPress = (event) => {
         </label>
       </div>
 
-      <div class="checkbox-group agreement">
-        <label class="checkbox-label">
-          <input type="checkbox" v-model="agreePolicy" class="real-checkbox" />
-          <span class="custom-checkbox"></span>
-          {{ t('login.agreement.prefix') }}
-          <button type="button" class="link-btn" @click="emit('showLegal', 'disclaimer')">{{ t('login.agreement.disclaimer') }}</button>
-          {{ t('login.agreement.and') }}
-          <button type="button" class="link-btn" @click="emit('showLegal', 'privacy')">{{ t('login.agreement.privacy') }}</button>
-        </label>
-      </div>
+      <LoginAgreement v-model="agreePolicy" @show-legal="emit('showLegal', $event)" />
 
       <button 
         @click="autoLogin" 
@@ -429,12 +421,6 @@ h2 {
   margin-bottom: 2rem;
 }
 
-.checkbox-group.agreement {
-  margin-top: -1rem;
-  margin-bottom: 1.5rem;
-  justify-content: flex-start;
-}
-
 .checkbox-label {
   display: flex;
   align-items: center;
@@ -447,19 +433,6 @@ h2 {
 
 .checkbox-label:hover {
   color: var(--primary-color);
-}
-
-.link-btn {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  cursor: pointer;
-  font-weight: 600;
-  padding: 0 2px;
-}
-
-.link-btn:hover {
-  text-decoration: underline;
 }
 
 .real-checkbox {

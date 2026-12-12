@@ -431,13 +431,58 @@ async function verifyGlass(tools) {
   assert.equal(saved.splashEnabled, false)
 }
 
+async function verifyLoginLayout({ page, $, settle, shot }, locale) {
+  const roles = $('.login-container .role-switch button')
+  const providers = $('.login-container .entry-switch:not(.role-switch) button')
+  const terms = $('.login-agreement input')
+  const verify = async mode => {
+    await settle()
+    const fit = await page.evaluate(() => {
+      const dock = document.querySelector('.bottom-tab-bar').getBoundingClientRect()
+      const actions = document.querySelector('.login-actions').getBoundingClientRect()
+      const terms = document.querySelector('.login-agreement').getBoundingClientRect()
+      const form = document.querySelector('.login-container')
+      return {
+        clear: actions.bottom + 4 <= dock.top,
+        ordered: terms.top >= 0 && terms.bottom <= actions.top,
+        fits: form.scrollWidth <= form.clientWidth + 1,
+        labels: [...form.querySelectorAll('.input-group input')].every(input => input.labels?.length)
+      }
+    })
+    assert.deepEqual(fit, { clear: true, ordered: true, fits: true, labels: true }, locale + '/' + mode)
+  }
+  const verifySizes = async mode => {
+    const original = page.viewportSize()
+    await verify(mode)
+    await page.setViewportSize({ width: 320, height: 568 })
+    await verify(mode + '/short')
+    await page.setViewportSize(original)
+    await settle()
+  }
+  await verifySizes('teacher')
+  await roles.first().click()
+  await providers.last().waitFor()
+  await verifySizes('chaoxing')
+  await providers.first().click()
+  await verifySizes('portal')
+  await shot('login-' + locale)
+  assert.equal(await providers.first().getAttribute('aria-pressed'), 'true')
+  const wasChecked = await terms.isChecked()
+  await terms.press('Space')
+  assert.equal(await terms.isChecked(), !wasChecked)
+  await $('.login-agreement button').last().click()
+  await $('.legal-tabs button:last-child.active').waitFor()
+  assert.equal(await terms.isChecked(), !wasChecked)
+}
+
 try {
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
     settings: { profile: { cardStyle: 'outline' }, motionScale: 1.1 } }, verifyGlass)
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
     settings: { appearanceTheme: 'liquid-glass' } }, verifyStudyDraft)
   await scenario({ locale: 'zh-CN', width: 390, height: 844, settings: {}, demo: false },
-    async ({ page, $, settle }) => {
+    async tools => {
+      const { page, $, settle } = tools
       const notice = $('.notice-confirm-actions .btn-primary')
       if (await notice.isVisible()) await notice.click()
       await $('.home-area-user button').filter({ hasText: '去登录' }).click()
@@ -460,8 +505,16 @@ try {
       await roles.last().click()
       assert.equal(await page.evaluate(() => localStorage.getItem('hbu_login_entry_mode')), 'chaoxing')
       assert.equal(await remember.isChecked(), false)
+      await verifyLoginLayout(tools, 'zh-CN')
     })
   for (const locale of ['en', 'ja']) {
+    await scenario({ locale, width: 320, height: 655, colorScheme: locale === 'en' ? 'dark' : 'light',
+      settings: { appearanceTheme: 'liquid-glass' }, demo: false }, async tools => {
+      const notice = tools.$('.notice-confirm-actions .btn-primary')
+      if (await notice.isVisible()) await notice.click()
+      await tools.tab(3, '.login-container')
+      await verifyLoginLayout(tools, locale)
+    })
     await scenario({ locale, width: 320, height: 655, colorScheme: locale === 'en' ? 'dark' : 'light',
       settings: { appearanceTheme: 'liquid-glass', visualEffects: 'reduced' } },
     async tools => {
