@@ -9,6 +9,7 @@ import { verifyRoutine } from './home_routine_smoke.mjs'
 import { verifyMaterial } from './liquid_material_smoke.mjs'
 import { verifyAgendaGestures } from './agenda_gesture_smoke.mjs'
 import { verifyOverlays } from './home_overlay_smoke.mjs'
+import { verifyHomeLayouts } from './home_layout_smoke.mjs'
 
 const load = createRequire(process.env.PLAYWRIGHT_PACKAGE || new URL('../../../../identity-platform/e2e/package.json', import.meta.url))
 const { chromium } = load('playwright')
@@ -70,7 +71,7 @@ async function scenario({ locale, width, height, settings, demo = true, colorSch
   const $ = selector => page.locator(selector)
   const waitForHome = async () => {
     await $('.dashboard-root').waitFor()
-    await page.waitForFunction(label => document.querySelector('.home-search-pill')?.ariaLabel === label, labels[locale])
+    await page.waitForFunction(label => document.querySelector('.home-search-pill, .pocket-search')?.ariaLabel === label, labels[locale])
     assert.equal(await $('html').getAttribute('lang'), locale)
     await page.evaluate(() => document.fonts.ready.then(() => true))
   }
@@ -673,10 +674,11 @@ async function verifyOtherHomeScenarios() {
 }
 
 try {
-  const only = process.argv.find(arg => ['--agenda', '--routine', '--material', '--gestures', '--overlays'].includes(arg))
+  const only = process.argv.find(arg => ['--agenda', '--routine', '--material', '--gestures', '--overlays', '--layouts'].includes(arg))
   const morning = { ...agendaScenario, at: '2026-12-11T10:07:00+08:00' }
   if (!only || only === '--agenda') await scenario(agendaScenario, verifyAgenda)
   if (!only || only === '--routine') await scenario(morning, verifyRoutine)
+  if (!only || only === '--layouts') await verifyHomeLayouts(scenario)
   if (!only || only === '--material') await scenario(morning, verifyMaterial)
   if (!only || only === '--overlays') {
     await scenario({ ...morning, width: 320, height: 600 }, verifyOverlays)
