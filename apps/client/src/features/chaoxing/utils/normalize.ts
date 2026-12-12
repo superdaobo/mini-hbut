@@ -157,12 +157,17 @@ export const normalizeCourse = (item: Record<string, unknown> = {}): ChaoxingCou
   }
 }
 
+const isComplete = (raw: Record<string, unknown>) => {
+  const flag = raw.completed ?? raw.isPassed
+  return flag === true || flag === 1 || (typeof flag === 'string' && /^(1|true)$/i.test(flag.trim()))
+}
+
 /** 小节（知识点）原始数据 → 领域模型 */
 export const normalizeKnowledge = (raw: Record<string, unknown> = {}): ChaoxingKnowledge => ({
   id: safeText(raw.id || raw.knowledge_id || raw.knowledgeId),
   knowledgeId: safeText(raw.knowledge_id || raw.knowledgeId || raw.id),
   title: safeText(raw.title || raw.name || '未命名小节'),
-  completed: !!(raw.completed || raw.isPassed),
+  completed: isComplete(raw),
   courseId: safeText(raw.course_id || raw.courseId),
   clazzId: safeText(raw.clazz_id || raw.clazzId),
   cpi: safeText(raw.cpi || ''),
@@ -184,7 +189,7 @@ export const normalizeSection = (raw: Record<string, unknown> = {}): ChaoxingSec
 }
 
 /** 任务点原始数据 → 领域模型（类型以后端 type/task_type 为准，禁止仅凭 objectId 强制 video） */
-export const normalizeTaskItem = (raw: Record<string, unknown> = {}): ChaoxingTask => {
+export const normalizeTaskItem = (raw: Record<string, unknown> = {}, index = 0): ChaoxingTask => {
   // 类型以后端 type/task_type 为准，禁止仅凭 objectId 强制 video
   const typeRaw = raw.type || raw.task_type || raw.module || ''
   const title = safeText(raw.title || raw.name || '未命名任务')
@@ -202,13 +207,14 @@ export const normalizeTaskItem = (raw: Record<string, unknown> = {}): ChaoxingTa
     raw.objectId || raw.object_id || (raw.property as Record<string, unknown>)?.objectid || (raw.property as Record<string, unknown>)?.objectId
   )
   const kind = meta.kind
+  const completed = isComplete(raw)
   return {
-    id: safeText(raw.id || raw.jobid || raw.objectId || raw.object_id || Math.random()),
+    id: safeText(raw.id ?? raw.jobid ?? raw.jobId) || objectId || `task-${index}-${title}`,
     title,
     objectId,
     jobid: safeText(raw.jobid || raw.jobId),
-    completed: !!(raw.completed || raw.isPassed),
-    status: safeText(raw.status || (raw.completed || raw.isPassed ? '已完成' : '未完成')),
+    completed,
+    status: safeText(raw.status || (completed ? '已完成' : '未完成')),
     typeMeta: meta,
     kind,
     empty_hint: !!(raw.empty_hint || raw.emptyHint)
