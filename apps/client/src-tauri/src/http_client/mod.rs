@@ -505,6 +505,7 @@ pub struct HbutClient {
     pub(super) last_relogin_failed_at: Option<std::time::Instant>,
     pub(super) prefer_chaoxing_jwxt: bool,
     schedule_entries: academic::ScheduleEntryCache,
+    calendar_terms: academic::CalendarCache,
 }
 
 impl HbutClient {
@@ -674,6 +675,7 @@ impl HbutClient {
             last_relogin_failed_at: None,
             prefer_chaoxing_jwxt: false,
             schedule_entries: academic::ScheduleEntryCache::default(),
+            calendar_terms: academic::CalendarCache::default(),
         }
     }
 
@@ -859,6 +861,7 @@ impl HbutClient {
         self.ocr_client = Self::build_ocr_client();
         self.prefer_chaoxing_jwxt = false;
         self.schedule_entries = academic::ScheduleEntryCache::default();
+        self.calendar_terms = academic::CalendarCache::default();
     }
 
     /// 定向自愈（#984 实现要求 B）：只清掉 `.hbut.edu.cn` 域的认证 Cookie
@@ -904,6 +907,7 @@ impl HbutClient {
         // 登录页参数（execution 一次性）必须重取，否则复用旧值必然失败
         self.last_login_inputs = None;
         self.schedule_entries = academic::ScheduleEntryCache::default();
+        self.calendar_terms = academic::CalendarCache::default();
         println!("[Auth] 定向自愈：已清理 .hbut.edu.cn 域认证 Cookie，保留学习通域 Cookie");
     }
 

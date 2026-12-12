@@ -24,6 +24,8 @@
 
 mod academic_progress;
 mod calendar;
+mod calendar_cache;
+pub(super) use calendar_cache::CalendarCache;
 mod chaoxing_kb;
 pub(crate) mod classroom_teacher;
 mod common;

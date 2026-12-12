@@ -15,6 +15,7 @@
 //! 因此归一化到同一 UI 数据契约无需额外字段映射。
 
 use super::super::*;
+use super::calendar_cache::{CalendarKey, TermCalendar};
 use super::teacher::readonly as teacher_readonly;
 use chrono::{Datelike, Local};
 
@@ -49,11 +50,11 @@ pub(crate) fn calendar_data_path_for_role(is_teacher: bool) -> &'static str {
 
 impl HbutClient {
     /// 获取校历数据 (与 Python calendar.py 一致)
-    #[allow(unreachable_code)]
     pub async fn fetch_calendar_data(
         &self,
         semester: Option<String>,
     ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
+        let refresh = semester.as_deref().is_some_and(|s| !s.trim().is_empty());
         let sem = match semester
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -71,26 +72,13 @@ impl HbutClient {
         };
         let today = Local::now().date_naive();
 
-        // 按真实会话角色分派：教师走 `/admin/system/zy/xlgl/getData/{学期}`，
-        // 学生走原有 `/admin/xsd/jcsj/xlgl/getData/{学期}`（前端不参与身份判定）。
-        let is_teacher = self
-            .user_info
-            .as_ref()
-            .map(|user| user.role.is_teacher())
-            .unwrap_or(false);
-        let raw_result = if is_teacher {
-            self.fetch_teacher_calendar_raw_for_semester(&sem).await
-        } else {
-            self.fetch_calendar_raw_for_semester(&sem).await
-        };
-
-        let payload = match raw_result {
-            Ok(data) => {
-                let normalized_data = Self::normalize_calendar_week_numbers(&data);
-                let summary = self.build_calendar_summary(&sem, &normalized_data, today);
+        let payload = match self.calendar_term(&sem, today, refresh).await {
+            Ok(calendar) => {
+                let summary = &calendar.summary;
+                let data = &calendar.data;
                 let current_weekday = if summary.as_ref().map(|s| s.is_in_semester).unwrap_or(false)
                 {
-                    Local::now().weekday().num_days_from_monday() as i32 + 1
+                    today.weekday().num_days_from_monday() as i32 + 1
                 } else {
                     0
                 };
@@ -107,7 +95,7 @@ impl HbutClient {
                 });
                 serde_json::json!({
                     "success": true,
-                    "data": normalized_data,
+                    "data": data,
                     "meta": meta,
                     "sync_time": chrono::Local::now().to_rfc3339()
                 })
@@ -128,63 +116,46 @@ impl HbutClient {
                 }
             }
         };
-        return Ok(payload);
-        // 1. 获取当前学期 (如果未指定) - 使用基于日期的计算
-        let sem = if let Some(s) = semester.filter(|s| !s.is_empty()) {
-            s
-        } else {
-            // 使用基于日期的学期计算（更可靠）
-            self.get_current_semester()
-                .await
-                .unwrap_or_else(|_| "2024-2025-1".to_string())
+        Ok(payload)
+    }
+
+    /// 所有校历消费者共用一次角色分派、请求与周次归一化。
+    pub(super) async fn calendar_term(
+        &self,
+        semester: &str,
+        today: chrono::NaiveDate,
+        refresh: bool,
+    ) -> Result<std::sync::Arc<TermCalendar>, String> {
+        let semester = semester.trim();
+        if !is_valid_semester_label(semester) {
+            return Err("学期参数格式非法".to_owned());
+        }
+        let teacher = self
+            .user_info
+            .as_ref()
+            .is_some_and(|user| user.role.is_teacher());
+        let key = CalendarKey {
+            semester: semester.to_owned(),
+            today,
+            teacher,
+            base: self.academic_base_url(),
         };
-
-        println!("[DEBUG] Fetching calendar for semester: {}", sem);
-
-        // 2. 获取校历数据
-        let calendar_url = format!(
-            "{}/admin/xsd/jcsj/xlgl/getData/{}",
-            self.academic_base_url(),
-            sem
-        );
-        let response = self.client.get(&calendar_url).send().await?;
-
-        let status = response.status();
-        let final_url = response.url().to_string();
-
-        if final_url.contains("authserver/login") {
-            return Ok(serde_json::json!({
-                "success": false,
-                "error": "会话已过期，请重新登录",
-                "need_login": true
-            }));
-        }
-
-        if !status.is_success() {
-            return Ok(serde_json::json!({
-                "success": false,
-                "error": format!("请求失败: {}", status)
-            }));
-        }
-
-        let data: serde_json::Value = response.json().await?;
-
-        // 计算当前周次
-        let current_week = self.calculate_current_week(&data);
-
-        // 构建元数据
-        let meta = serde_json::json!({
-            "semester": sem,
-            "current_week": current_week,
-            "total_weeks": data.as_array().map(|a| a.len()).unwrap_or(0)
-        });
-
-        Ok(serde_json::json!({
-            "success": true,
-            "data": data,
-            "meta": meta,
-            "sync_time": chrono::Local::now().to_rfc3339()
-        }))
+        self.calendar_terms
+            .resolve(key, refresh, || async {
+                let mut data = if teacher {
+                    self.fetch_teacher_calendar_raw_for_semester(semester).await
+                } else {
+                    self.fetch_calendar_raw_for_semester(semester).await
+                }
+                .map_err(|e| e.to_string())?;
+                if !data.is_array() {
+                    return Err("校历内容格式异常".to_owned());
+                }
+                Self::normalize_calendar_week_numbers(&mut data);
+                let summary = self.build_calendar_summary(semester, &data, today);
+                Ok(TermCalendar { data, summary })
+            })
+            .await
     }
 
     /// 教师校历原始数据（`/admin/system/zy/xlgl/getData/{学期}`，recon 03 §11）。
