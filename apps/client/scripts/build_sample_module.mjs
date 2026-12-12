@@ -3,25 +3,25 @@
  * 样例模块打包 + 签名（#1169 T08）。
  *
  * 产物（默认写到 `dist-modules/account_security-<version>/`）：
- *   bundle.zip      —— 模块包（index.html / main.js / parse.js / style.css）
+ *   bundle.zip      —— 模块包（index.html / main.js / host.js / parse.js / style.css）
  *   manifest.json   —— 与 Rust 逐字节一致的规范化字节 + Ed25519 签名
  *
  * 用法：
  *   node scripts/build_sample_module.mjs [--version 1.0.0] [--release-seq 1] [--out <dir>]
  *
  * 说明：
- * - 默认用**测试 seed** 签名（`dev-test-1`，只在 debug 构建被信任）；真实发布必须 `--key-file`。
- * - 打包用平台自带压缩（Windows: Compress-Archive；其它: zip），不引入新依赖。
+ * - 仅生成调试样例。正式发布使用 sign_module_manifest.mjs 和独立签名流程。
+ * - 通过现有 fflate 打包，保留嵌套资源目录，重复打包可复现。
  */
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { buildModuleArchive } from './module_archive.mjs'
 import { buildManifest } from './sign_module_manifest.mjs'
 
 const seedBytes = Buffer.alloc(32, 7)
 const pkcs8 = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seedBytes])
-const { createPrivateKey, createPublicKey, sign: cryptoSign } = await import('node:crypto')
+const { createPrivateKey, createPublicKey } = await import('node:crypto')
 const testKey = createPrivateKey({ key: pkcs8, format: 'der', type: 'pkcs8' })
 
 const args = new Map()
@@ -31,60 +31,27 @@ for (let i = 2; i < process.argv.length; i += 2) {
   args.set(key.slice(2), process.argv[i + 1])
 }
 
+if (args.has('key-file') || args.has('key-id')) {
+  throw new Error('此脚本只打包调试样例。正式签名请使用 sign_module_manifest.mjs')
+}
 const root = process.cwd()
 const sourceDir = path.resolve(args.get('source') || path.join(root, 'samples/account_security'))
 const moduleId = args.get('module-id') || 'account_security'
-const moduleName = args.get('name') || '账号安全概览'
-const permissions = args.get('permissions') || 'school.portal_client_ip,school.portal_page_view'
+const moduleName = args.get('name') || '校园门户查询'
+const permissions = args.get('permissions') ?? 'school.portal_client_ip,school.portal_page_view'
 const version = args.get('version') || '1.0.0'
 const releaseSeq = Number(args.get('release-seq') || 1)
 const outDir = path.resolve(args.get('out') || path.join(root, `dist-modules/${moduleId}-${version}`))
 
-const run = (command, commandArgs) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(command, commandArgs, { stdio: 'inherit' })
-    child.on('error', reject)
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${command} exited ${code}`))))
-  })
-
-const stat = await fs.stat(sourceDir).catch(() => null)
-if (!stat?.isDirectory()) {
-  console.error(`[sample-module] 源目录不存在: ${sourceDir}`)
-  process.exit(1)
+if (![moduleId, version].every(s => /^[a-z0-9_-][a-z0-9._-]*$/i.test(s))) {
+  throw new Error('模块标识或版本格式无效')
 }
-
-await fs.rm(outDir, { recursive: true, force: true })
-await fs.mkdir(outDir, { recursive: true })
-
+const relative = path.relative(sourceDir, outDir)
+if (!relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))) {
+  throw new Error('产物目录必须在模块源目录之外')
+}
+const bundle = await buildModuleArchive(sourceDir)
 const zipPath = path.join(outDir, 'bundle.zip')
-// 自动收集源目录里的静态文件（排除清单/说明/类型声明，它们不进包）
-const files = (await fs.readdir(sourceDir)).filter(
-  (name) =>
-    !name.startsWith('.') &&
-    !name.endsWith('.d.ts') &&
-    !['manifest.json', 'canonical.txt', 'README.md'].includes(name)
-)
-if (!files.length) {
-  console.error(`[sample-module] 源目录没有可打包文件: ${sourceDir}`)
-  process.exit(1)
-}
-const filePaths = files.map((name) => path.join(sourceDir, name))
-
-if (process.platform === 'win32') {
-  const scriptPath = path.join(outDir, 'pack.ps1')
-  const list = filePaths.map((item) => `'${item.replace(/'/g, "''")}'`).join(',')
-  await fs.writeFile(
-    scriptPath,
-    `Compress-Archive -Path ${list} -DestinationPath '${zipPath.replace(/'/g, "''")}' -Force\n`,
-    'utf8'
-  )
-  await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath])
-  await fs.rm(scriptPath, { force: true })
-} else {
-  await run('zip', ['-q', '-j', zipPath, ...filePaths])
-}
-
-const bundle = await fs.readFile(zipPath)
 const bundleSha256 = createHash('sha256').update(bundle).digest('hex')
 
 const manifestArgs = {
@@ -96,7 +63,8 @@ const manifestArgs = {
   entry: 'index.html',
   permissions,
   'bridge-protocol': '1',
-  // 扩展字段（不参与签名）：前端要求清单里有 package_url 才能下载
+  'package-size': String(bundle.length),
+  'open-url': args.get('open-url') || '',
   'package-url': args.get('package-url') || `http://127.0.0.1:8899/modules/${moduleId}-${version}/bundle.zip`
 }
 const publicKeyB64 = createPublicKey(testKey)
@@ -109,8 +77,10 @@ const { manifest, canonical } = buildManifest({
   privateKey: testKey,
   publicKeyB64
 })
-// buildManifest 内部自己签过 once；这里保证签名值与 canonical 一致（防两侧实现漂移）
-void cryptoSign
+
+// 只更新本工具产生的三个文件，绝不递归删除调用者指定的输出目录。
+await fs.mkdir(outDir, { recursive: true })
+await fs.writeFile(zipPath, bundle)
 
 await fs.writeFile(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
 // 注意：canonical 必须是**不含 signature** 的那份规范化字节（buildManifest 已返回），

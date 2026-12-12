@@ -9,7 +9,8 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { zipSync, strToU8 } from 'fflate'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -78,9 +79,9 @@ const runVerifier = (dir: string) => {
   }
 }
 
-const makeArtifact = (options: { tamperBundle?: boolean; unknownKey?: boolean } = {}) => {
+const makeArtifact = (options: { tamperBundle?: boolean; unknownKey?: boolean; zip?: Uint8Array } = {}) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'hbut-artifact-'))
-  const bundle = Buffer.from('fake-zip-bytes-for-e2e')
+  const bundle = options.zip ?? zipSync({ 'index.html': strToU8('<main>fixture</main>') })
   const sha = createHash('sha256').update(bundle).digest('hex')
   writeFileSync(path.join(dir, 'bundle.zip'), bundle)
   const manifest = signManifest(sha)
@@ -102,6 +103,39 @@ describe('#1169 T13 模块产物端到端', () => {
     try {
       const result = runVerifier(dir)
       expect(result.ok, result.output).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    ['缺少入口', zipSync({ 'asset.js': strToU8('export {}') })],
+    ['不是 ZIP', strToU8('not a zip')],
+    ['保留文件', zipSync({ 'index.html': strToU8('ok'), 'bundle.zip': strToU8('x') })]
+  ] as const)('有有效签名也要检查实际内容 (%s)', (_, zip) => {
+    const dir = makeArtifact({ zip })
+    try {
+      expect(runVerifier(dir).ok).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('样例打包保留输出目录的其他文件，可重复构建，调试密钥不得用于正式发布', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'hbut-sample-'))
+    const build = () => execFileSync(process.execPath, ['scripts/build_sample_module.mjs', '--out', dir], { cwd: CWD })
+    try {
+      const retained = path.join(dir, 'retained.txt')
+      writeFileSync(retained, 'fixture')
+      build()
+      const first = readFileSync(path.join(dir, 'bundle.zip'))
+      build()
+      expect(readFileSync(path.join(dir, 'bundle.zip'))).toEqual(first)
+      expect(readFileSync(retained, 'utf8')).toBe('fixture')
+      const result = runVerifier(dir)
+      expect(result.ok, result.output).toBe(true)
+      expect(() => execFileSync(process.execPath, ['scripts/verify_module_artifact.mjs', '--dir', dir, '--release'],
+        { cwd: CWD, stdio: 'pipe' })).toThrow()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

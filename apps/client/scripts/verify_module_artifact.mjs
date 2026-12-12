@@ -20,6 +20,7 @@
 import { createHash, createPublicKey, verify as cryptoVerify } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { archiveLimits, inspectModuleArchive } from './module_archive.mjs'
 
 const ascii = (value) => String(value ?? '')
 
@@ -113,6 +114,7 @@ const main = async () => {
   let bundle
   try {
     manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
+    if ((await fs.stat(bundlePath)).size > archiveLimits.compressed) throw new Error('压缩包超过上限')
     bundle = await fs.readFile(bundlePath)
   } catch (error) {
     console.error(`[verify-artifact] 读取产物失败: ${ascii(error.message)}`)
@@ -148,19 +150,37 @@ const main = async () => {
     }
   }
 
+  if (signature?.alg?.toLowerCase?.() !== 'ed25519' || signature?.key_id !== manifest.publisher_key_id) {
+    failures.push('签名算法或发布者与清单不匹配')
+  }
+  if (args.has('release') && signature?.key_id === 'dev-test-1') {
+    failures.push('正式发布不能使用调试签名')
+  }
+  if (manifest.package_size && manifest.package_size !== bundle.length) failures.push('package_size 与包体不符')
+
   // 3. 其它结构约束
-  if (!Number.isInteger(manifest.release_seq) || manifest.release_seq <= 0) {
+  if (!Number.isSafeInteger(manifest.release_seq) || manifest.release_seq <= 0) {
     failures.push('release_seq 必须是正整数（防回放依赖它）')
   }
   const entry = String(manifest.entry_path || '')
-  if (!entry || entry.includes('..') || entry.startsWith('/')) {
-    failures.push(`entry_path 非法: ${entry}`)
+  if (!failures.length) {
+    try {
+      inspectModuleArchive(bundle, entry)
+    } catch (error) {
+      failures.push('包内容校验失败 ' + error.message)
+    }
   }
   const expectedCapabilities = String(args.get('expect-capabilities') || '')
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
   const declared = Array.isArray(manifest.permissions) ? manifest.permissions : []
+  const registry = await fs.readFile(path.join(root, 'apps/client/src-tauri/src/modules/module_session_fetch.rs'), 'utf8')
+  const known = new Set(Array.from(registry.matchAll(/\bid:\s*"([a-z][a-z0-9._]+)"/g), match => match[1]))
+  if (!Array.isArray(manifest.permissions)) failures.push('permissions 必须是数组')
+  for (const capability of declared) {
+    if (!known.has(capability)) failures.push('宿主未登记能力 ' + capability)
+  }
   for (const capability of expectedCapabilities) {
     if (!declared.includes(capability)) failures.push(`清单未声明能力: ${capability}`)
   }
@@ -180,7 +200,7 @@ const main = async () => {
 
 /**
  * 与 Rust `ModuleManifest` 一致的字段集合：**只有这些字段参与规范化与签名**。
- * 清单里多出来的扩展字段（`package_url` / `open_url` / `package_size` …）不参与签名，
+ * package_url、open_url、package_size 与 schema_version 也参与签名。
  * 因此在计算规范化字节时必须先投影掉，否则校验结论会与运行期不一致。
  */
 const MODULE_MANIFEST_FIELDS = [
