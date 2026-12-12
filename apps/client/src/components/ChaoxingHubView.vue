@@ -91,7 +91,8 @@ const {
   filteredCourses,
   visibleCourses,
   hasMoreCourses,
-  totalPending,
+  pendingText,
+  progressStatus,
   badgeType,
   badgeText,
   listOffline,
@@ -355,8 +356,14 @@ onBeforeUnmount(() => {
           </div>
           <div class="stat-row">
             <div class="stat"><span>{{ t('chaoxing.hub.statCourses') }}</span><b>{{ filteredCourses.length }}</b></div>
-            <div class="stat"><span>{{ t('chaoxing.hub.statPending') }}</span><b>{{ totalPending }}</b></div>
+            <div class="stat" role="status">
+              <span>{{ t('chaoxing.hub.statPending') }}</span>
+              <b :aria-label="progressStatus === 'loading' ? t('chaoxing.hub.progressLoading') : undefined">{{ pendingText }}</b>
+            </div>
           </div>
+          <p v-if="progressStatus === 'partial'" class="hint" role="status">
+            {{ t('chaoxing.hub.progressPartial') }}
+          </p>
           <p v-if="error" class="err">{{ error }}</p>
           <!-- 离线降级（E5/#1150）：课程列表命中本地快照 -->
           <div v-if="listOffline" class="offline-banner" role="status">
@@ -453,9 +460,10 @@ onBeforeUnmount(() => {
               <span v-if="c.semester" class="sem-tag">{{ semesterLabel(c.semester) }}</span>
               {{ c.teacher || t('chaoxing.hub.teacherMissing') }}
             </p>
-            <div class="mini-bar">
-              <i :style="{ width: Math.min(100, c.progressRate || 0) + '%' }" />
+            <div class="mini-bar" aria-hidden="true" :style="{ visibility: c.progressUnknown ? 'hidden' : undefined }">
+              <i :style="{ width: c.progressRate + '%' }" />
             </div>
+            <small v-if="c.progressUnknown && progressStatus === 'partial'" class="hint">{{ t('chaoxing.hub.unverified') }}</small>
           </div>
           <span class="material-symbols-outlined chev">chevron_right</span>
         </button>

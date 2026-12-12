@@ -5,6 +5,7 @@ import type { ComputedRef, Ref } from 'vue'
 import { pushDebugLog } from '../../../utils/debug_logger'
 import { t } from '../../../utils/app_i18n'
 import { normalizeCourse } from '../utils/normalize'
+import { mergeCourseProgress, type ProgressStatus } from '../utils/courseProgress'
 import {
   COURSE_LOAD_MORE_STEP,
   INITIAL_COURSE_BATCH,
@@ -27,6 +28,8 @@ export interface ChaoxingCourseList {
   visibleCourses: ComputedRef<ChaoxingCourse[]>
   hasMoreCourses: ComputedRef<boolean>
   totalPending: ComputedRef<number>
+  pendingText: ComputedRef<string>
+  progressStatus: Ref<ProgressStatus>
   badgeType: ComputedRef<'success' | 'warning' | 'muted'>
   badgeText: ComputedRef<string>
   /** 离线降级（E5/#1150）：课程列表来自本地快照时 true，附缓存时间 */
@@ -73,9 +76,26 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
     () => visibleCourses.value.length < filteredCourses.value.length
   )
 
+  const progressStatus = ref<ProgressStatus>('ready')
   const totalPending = computed(() =>
-    courses.value.reduce((s, c) => s + (c.pendingCount || 0), 0)
+    filteredCourses.value.reduce((s, c) => s + (c.progressUnknown ? 0 : c.pendingCount), 0)
   )
+  const pendingText = computed(() => {
+    if (progressStatus.value === 'loading') return '…'
+    if (progressStatus.value === 'partial' && filteredCourses.value.some(c => c.progressUnknown)) {
+      return totalPending.value ? `${totalPending.value}+` : '—'
+    }
+    return String(totalPending.value)
+  })
+
+  const loadProgress = async (revision: string, force: boolean, current: () => boolean) => {
+    try {
+      const result = await core.cxInvoke('chaoxing_fetch_courses', { force, progress_for: revision })
+      if (current()) progressStatus.value = mergeCourseProgress(courses.value, revision, result)
+    } catch {
+      if (current()) progressStatus.value = 'partial'
+    }
+  }
 
   const badgeType = computed<'success' | 'warning' | 'muted'>(() => {
     if (statusMeta.value?.connected === true) return 'success'
@@ -156,6 +176,7 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
   let refreshTimer: ReturnType<typeof setTimeout> | null = null
   const invalidate = () => {
     sequence++
+    if (progressStatus.value === 'loading') progressStatus.value = 'partial'
     if (refreshTimer !== null) clearTimeout(refreshTimer)
     refreshTimer = null
   }
@@ -164,6 +185,7 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
   const resetList = () => {
     invalidate()
     courses.value = []
+    progressStatus.value = 'ready'
     semesterTabs.value = ['全部']
     activeSemester.value = '全部'
     searchQuery.value = ''
@@ -187,7 +209,7 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
     core.error.value = ''
     const t0 = Date.now()
     try {
-      const courseRes = await core.cxInvoke('chaoxing_fetch_courses', { force })
+      const courseRes = await core.cxInvoke('chaoxing_fetch_courses', { force, catalog_only: true })
       if (!current()) return
       if (courseRes?.success === false || !Array.isArray(courseRes?.courses)) {
         throw new Error(courseRes?.error || t('chaoxing.hub.loadFailed'))
@@ -225,6 +247,17 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
         list = list.slice(0, MAX_COURSE_LIST_SIZE)
       }
       courses.value = list.map(normalizeCourse).filter((c) => c.courseId && c.clazzId)
+      const deferred = courseRes.progress_deferred === true
+      progressStatus.value = courseRes.progress_partial || courses.value.some(c => c.progressUnknown)
+        ? 'partial' : 'ready'
+      if (deferred) {
+        const revision = courseRes.catalog_revision
+        courses.value.forEach(c => { c.progressUnknown = true })
+        const resume = !listOffline.value && refreshTimer === null && typeof revision === 'string' && !!revision
+        progressStatus.value = resume || refreshTimer !== null ? 'loading' : 'partial'
+        // 先显示可点击的课程。旧批次即将刷新时，不再排队读取其进度。
+        if (resume) void loadProgress(revision, force, current)
+      }
       // iOS：首帧小批渲染 + rAF 逐批递增，平滑「列表加载完成瞬间」的渲染峰值
       if (core.isIOSLikeDevice) {
         courseRenderLimit.value = Math.min(INITIAL_COURSE_BATCH, IOS_PROGRESSIVE_FIRST_BATCH)
@@ -232,9 +265,8 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
       }
       pushDebugLog(
         'ChaoxingHub',
-        `课程列表完成 count=${courses.value.length} from_cache=${!!courseRes?.from_cache} (${Date.now() - t0}ms)`,
-        'info',
-        { sync_time: courseRes?.sync_time, platform_status: courseRes?.platform_status }
+        `课程列表完成 count=${courses.value.length} cached=${!!courseRes.cached} (${Date.now() - t0}ms)`,
+        'info'
       )
 
       const fromApi = Array.isArray(courseRes?.semesters)
@@ -262,12 +294,7 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
       if (!semesterTabs.value.includes(activeSemester.value)) {
         activeSemester.value = '全部'
       }
-      pushDebugLog(
-        'ChaoxingHub',
-        `学期列表 count=${merged.length} labels=${merged.join('|') || '(空)'} folder_extra=${courseRes?.folder_extra ?? 'n/a'}`,
-        merged.length <= 1 ? 'warn' : 'info',
-        { semesters: merged, from_api: fromApi, from_courses: fromCourses }
-      )
+      pushDebugLog('ChaoxingHub', `学期列表 count=${merged.length}`, 'info')
     } catch (e) {
       if (!current()) return
       core.error.value = String((e as Error)?.message || e).trim() || t('chaoxing.hub.loadFailed')
@@ -308,6 +335,8 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
     visibleCourses,
     hasMoreCourses,
     totalPending,
+    pendingText,
+    progressStatus,
     badgeType,
     badgeText,
     listOffline,

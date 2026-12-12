@@ -147,10 +147,11 @@ export const normalizeCourse = (item: Record<string, unknown> = {}): ChaoxingCou
     teacher: safeText(raw.teacher || raw.teacher_name || raw.teacherfactor || ''),
     imageUrl: normalizeCourseCover(raw.image_url || raw.imageUrl || raw.cover || ''),
     progressText: safeText(raw.progress_text || raw.progressText || ''),
-    progressRate: safeNumber(
+    progressUnknown: raw.progress_partial === true || !!raw.progress_error,
+    progressRate: Math.max(0, Math.min(100, safeNumber(
       raw.progress_rate ?? raw.progressRate ?? raw.progress_percent ?? raw.percent
-    ),
-    pendingCount: safeNumber(raw.pending_count ?? raw.pendingCount ?? 0),
+    ))),
+    pendingCount: Math.max(0, Math.floor(safeNumber(raw.pending_count ?? raw.pendingCount ?? 0))),
     courseUrl: safeText(raw.course_url || raw.courseUrl || raw.url || ''),
     // 缺省用「未分学期」，避免全量标成「本学期」掩盖多学期问题
     semester: safeText(raw.semester || raw.term || '未分学期') || '未分学期'

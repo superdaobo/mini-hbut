@@ -19,6 +19,7 @@ export interface ChaoxingCourse {
   imageUrl: string
   progressText: string
   progressRate: number
+  progressUnknown?: boolean
   pendingCount: number
   courseUrl: string
   semester: string
