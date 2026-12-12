@@ -38,7 +38,6 @@ const STANDARD_DASHBOARD_LOGOUT_VIEWS = new Set([
   'course_selection',
   'electricity',
   'campus_code',
-  'classroom',
   'studentinfo',
   'exams',
   'ranking',
@@ -306,6 +305,13 @@ export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDes
           back: handlers.handleBackToMoreCenter,
           navigate: handlers.handleNavigate
         }
+      )
+
+    case 'classroom':
+      return make(
+        VIEW_COMPONENTS.classroom,
+        { studentId, initialSlot: state.initialClassroomSlot.value },
+        { back: handlers.handleBackToDashboard, logout: handlers.handleLogout }
       )
 
     case 'chaoxing_hub':

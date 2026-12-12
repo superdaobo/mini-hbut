@@ -56,7 +56,8 @@ const createMockContext = (overrides: {
     gradesSyncTime: ref(''),
     isLoading: ref(false),
     aiModelOptions: ref([]),
-    initialTaskList: ref(null)
+    initialTaskList: ref(null),
+    initialClassroomSlot: ref(null)
   } as unknown as AppViewState
 
   const handlers = {
@@ -88,6 +89,15 @@ const createMockContext = (overrides: {
 }
 
 describe('viewHostResolver (#1445)', () => {
+  it('首页课间进入空教室，只传当天节次且保留原有返回与退出处理', () => {
+    const ctx = createMockContext({ currentView: 'classroom', studentId: 'sample' })
+    ctx.state.initialClassroomSlot.value = { date: '2026-12-12', periods: [3, 4] }
+    const view = resolveActiveViewDescriptor(ctx)
+    expect(view?.props).toEqual({ studentId: 'sample', initialSlot: ctx.state.initialClassroomSlot.value })
+    expect(view?.listeners.back).toBe(ctx.handlers.handleBackToDashboard)
+    expect(view?.listeners.logout).toBe(ctx.handlers.handleLogout)
+  })
+
   it('课程中心只接收清单类别，返回键仍走首页', () => {
     const ctx = createMockContext({ currentView: 'chaoxing_hub', studentId: 'sample' })
     expect(resolveActiveViewDescriptor(ctx)?.props).toEqual({ studentId: 'sample', initialTaskList: null })

@@ -1,5 +1,6 @@
 <script setup>
 import { timeSchedule, periodClocks } from '../domain/academicPeriods'
+import { classroomSlotFrom, filtersForSlot, matchesClassroomSlot } from '../domain/classroomSlot'
 import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import axios from 'axios'
 import { fetchWithCache, LONG_TTL, SHORT_TTL } from '../utils/api.js'
@@ -43,7 +44,8 @@ const tr = (key, params = {}) => {
 }
 
 const props = defineProps({
-  studentId: { type: String, default: '' }
+  studentId: { type: String, default: '' },
+  initialSlot: { type: Object, default: null }
 })
 
 const emit = defineEmits(['back', 'logout'])
@@ -247,6 +249,12 @@ const emptyFilters = () => ({
 })
 
 const filters = ref(emptyFilters())
+const homeSlot = ref(null)
+const slotTime = computed(() => {
+  const periods = homeSlot.value?.periods
+  if (!periods?.length) return ''
+  return timeSchedule[periods[0] - 1].start + ' – ' + timeSchedule[periods[periods.length - 1] - 1].end
+})
 
 // 选项数据
 // 周次选项：优先使用后端返回的真实周次字典（教师链路），避免用户选中越界周次
@@ -368,7 +376,7 @@ const triggerAutoQuery = async (reason = 'auto', options = {}) => {
     : CLASSROOM_AUTO_QUERY_COOLDOWN_MS
   const snapshot = readClassroomSnapshot(sid)
   const snapshotAge = getSnapshotAgeMs(snapshot)
-  const hasFreshSnapshot = hasSuccessfulQuery.value && snapshotAge < CLASSROOM_SNAPSHOT_FRESH_MS
+  const hasFreshSnapshot = !homeSlot.value && hasSuccessfulQuery.value && snapshotAge < CLASSROOM_SNAPSHOT_FRESH_MS
 
   if (!options.force && hasFreshSnapshot) {
     console.log(`[Classroom] skip auto query (${reason}) because snapshot is fresh: ${snapshotAge}ms`)
@@ -492,6 +500,7 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
   try {
     const queryFilters = { ...filters.value, periods: [...filters.value.periods] }
     const payload = buildQueryPayload(sid)
+    const preset = homeSlot.value
 
     const cacheKey = buildClassroomCacheKey(sid, payload, classroomRole.value)
     const { data, timestamp } = await fetchWithCache(cacheKey, async () => {
@@ -509,6 +518,13 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
       return
     }
     if (data?.success && Array.isArray(data.data)) {
+      if (preset && (!classroomSlotFrom(preset) || !matchesClassroomSlot(preset, data.meta))) {
+        classrooms.value = []
+        currentMeta.value = normalizeClassroomMeta({})
+        hasSuccessfulQuery.value = false
+        errorMsg.value = t('classroom.slot.changed')
+        return
+      }
       classrooms.value = data.data
       displayLimit.value = 50 // 重置分页
       offline.value = !!data.offline
@@ -528,7 +544,8 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
         // 后端未给 meta：不猜测日期/周次，明确置空（避免显示旧快照的日期）
         currentMeta.value = normalizeClassroomMeta({})
       }
-      writeClassroomSnapshot(queryFilters, timestamp)
+      // 临时课间查询不能改写用户上次主动选的楼栋和筛选条件。
+      if (!preset) writeClassroomSnapshot(queryFilters, timestamp)
     } else {
       if (data?.need_login) {
         offline.value = true
@@ -612,7 +629,7 @@ const handleClassroomVisibilityChange = () => {
     clearAutoRefreshTimer()
     return
   }
-  if (!hasSuccessfulQuery.value) restoreClassroomSnapshot({ markOffline: false })
+  if (!homeSlot.value && !hasSuccessfulQuery.value) restoreClassroomSnapshot({ markOffline: false })
   void triggerAutoQuery('visibility-resume', { preserveResults: true })
 }
 
@@ -623,9 +640,11 @@ const cancelQueries = () => {
   loading.value = false
 }
 
-const loadClassroom = () => {
-  initLocalMeta()
-  const restored = restoreClassroomSnapshot({ markOffline: false })
+const loadClassroom = (initial = null) => {
+  homeSlot.value = classroomRole.value === 'student' ? classroomSlotFrom(initial) : null
+  if (homeSlot.value) filters.value = filtersForSlot(homeSlot.value)
+  else initLocalMeta()
+  const restored = !homeSlot.value && restoreClassroomSnapshot({ markOffline: false })
   void fetchBuildings()
   void triggerAutoQuery('open', { preserveResults: true, force: !restored })
 }
@@ -649,7 +668,7 @@ watch([resolveStudentId, classroomRole], () => {
 
 onMounted(() => {
   document.addEventListener('visibilitychange', handleClassroomVisibilityChange)
-  loadClassroom()
+  loadClassroom(props.initialSlot)
 })
 
 onBeforeUnmount(() => {
@@ -673,7 +692,16 @@ onBeforeUnmount(() => {
     <!-- Main Content -->
     <main class="flex-1 flex flex-col gap-5 pb-24">
       <!-- Filter Section -->
-      <section class="px-4 flex flex-col gap-3">
+      <div v-if="homeSlot" class="classroom-slot mx-4 flex items-center gap-2 text-sm">
+        <div class="min-w-0 flex-1">
+          <span class="block text-xs text-on-surface-variant">{{ t('classroom.slot.caption') }}</span>
+          <strong>{{ slotTime }}</strong>
+        </div>
+        <button type="button" class="text-sm text-primary min-h-11 px-2" @click="homeSlot = null">
+          {{ t('classroom.slot.change') }}
+        </button>
+      </div>
+      <section v-else class="px-4 flex flex-col gap-3">
         <!-- Quick Time Selection -->
         <div class="grid grid-cols-3 gap-2">
           <button
@@ -939,6 +967,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.classroom-slot {
+  padding: 8px 10px 8px 16px;
+  border-radius: 18px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+
 .classroom-filter-label {
   color: #334155;
 }

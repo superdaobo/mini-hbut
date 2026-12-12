@@ -6,6 +6,7 @@
  */
 import { nextTick } from 'vue'
 import { studyPlanFrom } from '../../domain/studyPlan'
+import { classroomSlotFrom } from '../../domain/classroomSlot'
 import type { AppRuntime, GoToViewOptions, NavigationCoordinator } from '../contracts/runtime'
 import { VIEW_PREFETCHERS } from '../viewRegistry'
 import {
@@ -638,6 +639,10 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     const fromHome = state.currentView.value === 'home'
     const navigated = goToView(normalized.view)
     if (!navigated) return
+    if (fromHome && normalized.view === 'classroom' && state.currentView.value === 'classroom' &&
+      state.isLoggedIn.value && state.role.value === 'student') {
+      state.initialClassroomSlot.value = classroomSlotFrom(normalized.payload)
+    }
     if (fromHome && state.currentView.value === 'chaoxing_hub' && normalized.view === 'chaoxing_hub' && state.isLoggedIn.value) {
       // 仅传清单类别。任务标识和临时跳转票据不进入导航历史。
       const task = (normalized.payload as Record<string, unknown> | null)?.taskList
