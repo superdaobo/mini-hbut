@@ -1,21 +1,11 @@
 /**
- * Apple iOS 26 Liquid Glass 双区变模糊光学引擎（Sharp Refracted Rim + Silky Frosted Core）：
- * 严格对齐官方 iOS 26 / iPadOS 26 Liquid Glass 实机光学结构：
- * 1. 外圈 6~10px 曲面玻璃斜面（`.tab-liquid-rim-layer`）：
- *    - 近零模糊（`blur(0.7px)`）+ 2x 视网膜级 `convex_squircle` 斯涅尔折射位移 + 径向 3D 弧面弯折，
- *      确保边缘线条、彩色图标与卡片划过时呈现**清晰锐利的曲面玻璃折弯**；
- *    - 滤镜内叠加 60° 方向性高光与 4.2x 内反射饱和流光（TIR Rim），零 SVG 内部模糊避免 Chromium 裁切。
- * 2. 内部平坦主体（`.tab-liquid-frost-layer`）：
- *    - 原生硬件 `backdrop-filter: blur(8px)` + 柔亮白/深灰通透底色，通过 2x 离屏 SDF 柔羽化遮罩
- *      （`--lg-dock-frost-mask`：外沿 4px 完全透明露出锐利折射边，4px→15px 丝滑羽化过渡，中心 100% 柔雾），
- *      实现与官方 iOS 26 完全一致的「外边清晰折弯、内里奶油柔雾」视觉层次。
- * 3. 按压/拖动期浮起水滴透镜（`#lg-droplet-lens`）：
- *    - 0 模糊球面凸透镜（`convex_circle`）+ 中心微放大，拖过图标时清晰放大并沿水滴圆弧折弯。
+ * WebView 的玻璃材质使用彩色位移图描出透镜边缘。
+ * 常规与平衡模式共用底栏纹理。弹层只需一张低分辨率圆角矩形图，文字始终在材质层上方。
  */
 
 const SVG_CONTAINER_ID = 'mini-hbut-liquid-glass-filters'
 
-type SurfaceKind = 'convex_squircle' | 'convex_circle'
+type SurfaceKind = 'convex_squircle' | 'convex_circle' | 'panel'
 
 interface LensFilterSpec {
   id: string
@@ -31,15 +21,16 @@ interface LensFilterSpec {
   centerMagnify?: number
 }
 
-/** 生成 2x 视网膜级圆角胶囊光滑凸面折射位移图（零锯齿、零双字翻转） */
+/** 胶囊用双倍采样，磨砂弹层只在边缘采样。 */
 const generateDisplacementMap = (spec: LensFilterSpec): string => {
   if (typeof document === 'undefined') return ''
   const cssW = Math.max(48, Math.round(spec.cssWidth))
   const cssH = Math.max(36, Math.round(spec.cssHeight))
-  const cw = Math.min(960, cssW * 2)
-  const ch = Math.min(640, cssH * 2)
+  const ratio = spec.surface === 'panel' ? 1 : 2
+  const cw = Math.min(960, cssW * ratio)
+  const ch = Math.min(640, cssH * ratio)
   const scaleY = ch / cssH
-  const r = Math.min(ch / 2, cw / 2)
+  const r = spec.surface === 'panel' ? 14 : Math.min(ch / 2, cw / 2)
   const bevel = Math.max(6, Math.min(spec.bezelWidth * scaleY, r - 1))
 
   const canvas = document.createElement('canvas')
@@ -63,20 +54,16 @@ const generateDisplacementMap = (spec: LensFilterSpec): string => {
   const by = Math.max(0, hy - r)
   const centerMag = spec.centerMagnify ?? 0
 
-  const sdf = (px: number, py: number) => {
-    const qx = Math.abs(px) - bx
-    const qy = Math.abs(py) - by
-    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r
-  }
-
   for (let y = 0; y < ch; y += 1) {
     const py = y + 0.5 - hy
     for (let x = 0; x < cw; x += 1) {
       const px = x + 0.5 - hx
-      const dist = sdf(px, py)
-      if (dist >= 0) continue
-
-      const edge = -dist
+      // 到最近圆心或直边中轴的向量同时给出距离与法线，免去逐像素四次差分。
+      const qx = Math.max(Math.abs(px) - bx, 0)
+      const qy = Math.max(Math.abs(py) - by, 0)
+      const distance = Math.sqrt(qx * qx + qy * qy)
+      if (distance >= r) continue
+      const edge = r - distance
       let dX = 0
       let dY = 0
 
@@ -86,11 +73,8 @@ const generateDisplacementMap = (spec: LensFilterSpec): string => {
           spec.surface === 'convex_circle'
             ? Math.pow(1 - u, 1.75)
             : Math.pow(1 - u, spec.curvePower)
-        const gx = sdf(px + 1, py) - sdf(px - 1, py)
-        const gy = sdf(px, py + 1) - sdf(px, py - 1)
-        const gl = Math.hypot(gx, gy) || 1
-        const nx = gx / gl
-        const ny = gy / gl
+        const nx = Math.sign(px) * qx / distance
+        const ny = Math.sign(py) * qy / distance
         const ix = (x / cw - 0.5) * 2
         dX = -nx * mag - ix * spec.radialBoost * mag
         dY = -ny * mag
@@ -154,7 +138,7 @@ const generateSpecularMap = (
 
       const dist = Math.sqrt(dSq)
       const fromSideCss = Math.max(0, (r - dist) / scaleY)
-      const op = dSq < rSq ? 1 : 1 - (dist - Math.sqrt(rSq)) / (Math.sqrt(r1Sq) - Math.sqrt(rSq))
+      const op = dSq < rSq ? 1 : 1 - (dist - r) / 2
       if (op <= 0) continue
 
       const cos = x / dist
@@ -213,10 +197,9 @@ const generateInteriorFrostMaskUrl = (
     const py = y + 0.5 - hy
     for (let x = 0; x < cw; x += 1) {
       const px = x + 0.5 - hx
-      const qx = Math.abs(px) - bx
-      const qy = Math.abs(py) - by
-      const dist =
-        Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r
+      const qx = Math.max(Math.abs(px) - bx, 0)
+      const qy = Math.max(Math.abs(py) - by, 0)
+      const dist = Math.sqrt(qx * qx + qy * qy) - r
       if (dist >= 0) continue
 
       const edge = -dist
@@ -236,21 +219,21 @@ const generateInteriorFrostMaskUrl = (
   return canvas.toDataURL('image/png')
 }
 
-const buildFilterMarkup = (spec: LensFilterSpec): string => {
+const buildFilterMarkup = (spec: LensFilterSpec, dispUrl = generateDisplacementMap(spec)): string => {
   const w = Math.max(48, Math.round(spec.cssWidth))
   const h = Math.max(36, Math.round(spec.cssHeight))
-  const dispUrl = generateDisplacementMap(spec)
-  if (!dispUrl) return ''
+  if (!dispUrl) throw new Error('Missing displacement texture')
 
   const useSpecRim = spec.specularSaturation > 0 && spec.specularOpacity > 0
   if (useSpecRim) {
     const specUrl = generateSpecularMap(w, h, spec.bezelWidth * 1.4)
+    if (!specUrl) throw new Error('Missing specular texture')
     return `
       <filter id="${spec.id}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feImage href="${dispUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="disp_map" />
+        <feImage href="${dispUrl}" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="disp_map" />
         <feDisplacementMap in="SourceGraphic" in2="disp_map" scale="${spec.refractionScale}" xChannelSelector="R" yChannelSelector="G" result="displaced" />
         <feColorMatrix in="displaced" type="saturate" values="${spec.specularSaturation}" result="displaced_sat" />
-        <feImage href="${specUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="spec_layer" />
+        <feImage href="${specUrl}" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="spec_layer" />
         <feComposite in="displaced_sat" in2="spec_layer" operator="in" result="spec_masked" />
         <feComponentTransfer in="spec_layer" result="spec_faded">
           <feFuncA type="linear" slope="${spec.specularOpacity}" />
@@ -263,7 +246,7 @@ const buildFilterMarkup = (spec: LensFilterSpec): string => {
 
   return `
     <filter id="${spec.id}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-      <feImage href="${dispUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="disp_map" />
+      <feImage href="${dispUrl}" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="disp_map" />
       <feDisplacementMap in="SourceGraphic" in2="disp_map" scale="${spec.refractionScale}" xChannelSelector="R" yChannelSelector="G" />
     </filter>
   `
@@ -272,7 +255,9 @@ const buildFilterMarkup = (spec: LensFilterSpec): string => {
 let lastDockW = 0
 let lastDockH = 0
 
-export const syncLiquidGlassLensFilters = (dockWidth = 354, dockHeight = 67): boolean => {
+let sheetFilter = ''
+
+const renderLensFilters = (dockWidth: number, dockHeight: number): boolean => {
   if (typeof document === 'undefined' || !document.body) return false
   const w = Math.max(220, Math.round(dockWidth))
   const h = Math.max(52, Math.round(dockHeight))
@@ -308,77 +293,49 @@ export const syncLiquidGlassLensFilters = (dockWidth = 354, dockHeight = 67): bo
   const dropletW = Math.max(72, Math.round((w - 12) / 4) - 4)
   const dropletH = Math.max(44, h - 8)
 
-  const filters = [
-    // 主底栏外圈折射边：18px 斜面 + scale=16（|D'(0)|≈0.89 < 1，文字自然弧弯不拉条）+ 3.6x TIR 流光边
-    buildFilterMarkup({
-      id: 'lg-pill-refract',
-      cssWidth: w,
-      cssHeight: h,
-      bezelWidth: 18,
-      curvePower: 2.0,
-      refractionScale: 16,
-      radialBoost: 0.24,
-      surface: 'convex_squircle',
-      specularSaturation: 3.6,
-      specularOpacity: 0.45
-    }),
-    // 平衡档轻量单步折射
-    buildFilterMarkup({
-      id: 'lg-pill-refract-fast',
-      cssWidth: w,
-      cssHeight: h,
-      bezelWidth: 16,
-      curvePower: 1.9,
-      refractionScale: 12,
-      radialBoost: 0.16,
-      surface: 'convex_squircle',
-      specularSaturation: 0,
-      specularOpacity: 0
-    }),
-    // 按压/拖动期「水晶放大水滴透镜」：0 模糊球面凸透镜 + 中心微放大
-    buildFilterMarkup({
-      id: 'lg-droplet-lens',
-      cssWidth: dropletW,
-      cssHeight: dropletH,
-      bezelWidth: 18,
-      curvePower: 1.8,
-      refractionScale: 18,
-      radialBoost: 0.16,
-      surface: 'convex_circle',
-      specularSaturation: 0,
-      specularOpacity: 0,
-      centerMagnify: 0.20
-    }),
-    // 顶部搜索/天气小胶囊
-    buildFilterMarkup({
-      id: 'lg-chip-refract',
-      cssWidth: 220,
-      cssHeight: 38,
-      bezelWidth: 11,
-      curvePower: 2.1,
-      refractionScale: 14,
-      radialBoost: 0.18,
-      surface: 'convex_squircle',
-      specularSaturation: 3.8,
-      specularOpacity: 0.45
-    }),
-    // 单层弹窗大面板
-    buildFilterMarkup({
-      id: 'lg-sheet-refract',
-      cssWidth: 340,
-      cssHeight: 280,
-      bezelWidth: 22,
-      curvePower: 2.1,
-      refractionScale: 16,
-      radialBoost: 0.12,
-      surface: 'convex_squircle',
-      specularSaturation: 0,
-      specularOpacity: 0
+  const dock: LensFilterSpec = {
+    id: 'lg-pill-refract', cssWidth: w, cssHeight: h, surface: 'convex_squircle',
+    bezelWidth: 16, curvePower: 2, refractionScale: 14, radialBoost: 0.18,
+    specularSaturation: 2.15, specularOpacity: 0.28
+  }
+  const map = generateDisplacementMap(dock)
+  if (!sheetFilter) {
+    sheetFilter = buildFilterMarkup({
+      id: 'lg-sheet-refract', cssWidth: 176, cssHeight: 224, surface: 'panel',
+      bezelWidth: 9, curvePower: 2, refractionScale: 10, radialBoost: 0.05,
+      specularSaturation: 0, specularOpacity: 0
     })
+  }
+  const filters = [
+    buildFilterMarkup(dock, map),
+    buildFilterMarkup({
+      ...dock, id: 'lg-pill-refract-fast', refractionScale: 10,
+      specularSaturation: 0, specularOpacity: 0
+    }, map),
+    buildFilterMarkup({
+      id: 'lg-droplet-lens', cssWidth: dropletW, cssHeight: dropletH, surface: 'convex_circle',
+      bezelWidth: 16, curvePower: 1.8, refractionScale: 15, radialBoost: 0.14,
+      specularSaturation: 0, specularOpacity: 0, centerMagnify: 0.16
+    }),
+    sheetFilter
   ].join('\n')
 
   svg.innerHTML = `<defs>${filters}</defs>`
   return true
+}
+
+export const syncLiquidGlassLensFilters = (dockWidth = 354, dockHeight = 67): boolean => {
+  if (typeof document === 'undefined' || !document.body) return false
+  try {
+    const ready = renderLensFilters(dockWidth, dockHeight)
+    if (ready) document.documentElement.removeAttribute('data-ui-lens-fallback')
+    return ready
+  } catch {
+    // 限制画布读取或显存不足时仍保留按钮、颜色和原有弹簧交互。
+    unmountLiquidGlassLensFilters()
+    document.documentElement.setAttribute('data-ui-lens-fallback', '1')
+    return false
+  }
 }
 
 export const mountLiquidGlassLensFilters = (): boolean =>
@@ -387,7 +344,9 @@ export const mountLiquidGlassLensFilters = (): boolean =>
 export const unmountLiquidGlassLensFilters = (): void => {
   lastDockW = 0
   lastDockH = 0
+  sheetFilter = ''
   if (typeof document === 'undefined') return
+  document.documentElement.removeAttribute('data-ui-lens-fallback')
   document.documentElement.style.removeProperty('--lg-dock-frost-mask')
   document.getElementById(SVG_CONTAINER_ID)?.remove()
 }

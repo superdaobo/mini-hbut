@@ -24,7 +24,6 @@
   --lg-saturate: 190%;
   --lg-refract-dock: url(#lg-pill-refract);
   --lg-refract-droplet: url(#lg-droplet-lens);
-  --lg-refract-chip: url(#lg-chip-refract);
   --lg-refract-sheet: url(#lg-sheet-refract);
   --lg-ease-spring: cubic-bezier(0.28, 1.32, 0.44, 1);
   --lg-ease-press: cubic-bezier(0.22, 1, 0.36, 1);
@@ -169,6 +168,12 @@ html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] {
 
 html.dark[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] {
   --lg-frost-backdrop: blur(1.2px) saturate(1.1);
+}
+
+html[data-ui-liquid='on'][data-ui-lens-fallback='1'] {
+  --lg-refract-dock: blur(3px);
+  --lg-refract-droplet: saturate(1);
+  --lg-refract-sheet: saturate(1);
 }
 
 /* ─── 原语 1：双区变模糊折射栏（.lg-lens-bar） ─── */

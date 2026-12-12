@@ -143,15 +143,22 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
     mountLiquidGlassLensFilters()
     return
   }
+  let pendingResize = 0
   const resize = () => {
     if (el !== tabBarRef.value || !liquidGlass.active) return
-    if (el.offsetWidth > 0 && el.offsetHeight > 0) syncLiquidGlassLensFilters(el.offsetWidth, el.offsetHeight)
+    const { offsetWidth, offsetHeight } = el
+    if (offsetWidth > 0 && offsetHeight > 0) syncLiquidGlassLensFilters(offsetWidth, offsetHeight)
   }
   syncLiquidDockInitial()
   resize()
-  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize)
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+    // 拖动桌面窗口时先让矢量滤镜按比例铺开，尺寸稳定后再生成纹理。
+    window.clearTimeout(pendingResize)
+    pendingResize = window.setTimeout(resize, 120)
+  })
   observer?.observe(el)
   cleanup(() => {
+    window.clearTimeout(pendingResize)
     observer?.disconnect()
     disposeLiquidDock()
   })
