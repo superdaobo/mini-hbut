@@ -182,7 +182,7 @@ jobs:
           python scripts/patch_android_background_test.py
           python scripts/patch_android_widget_test.py
           python scripts/patch_android_release_test.py
-          python scripts/patch_android_app_center_test.py
+          python scripts/patch_android_native_test.py
 
       - name: Production build smoke
         working-directory: apps/client

@@ -8,6 +8,8 @@
 // 2. Tauri builder / setup / 状态注册与 generate_handler 组合
 // 3. Tauri Command 按领域拆分至 transport/tauri/，此处仅组合注册，不做业务实现
 
+#[cfg(target_os = "android")]
+pub mod android_keyring;
 pub mod app_state;
 pub mod application;
 pub mod commands;
@@ -117,6 +119,8 @@ pub fn run() {
     // （首次推送日志才起算），release 构建启动期无日志时该值为 0，会让前端把「原生前置耗时」
     // 算成假的 0ms。显式标记后，`stats()` 给出的才是真正的进程启动时间与墙钟。
     runtime_log::mark_process_start();
+    #[cfg(target_os = "android")]
+    android_keyring::install();
 
     let builder = tauri::Builder::default();
 

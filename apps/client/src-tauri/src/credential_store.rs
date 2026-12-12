@@ -112,9 +112,6 @@ fn decode_key(encoded: &str) -> Result<[u8; 32], String> {
 
 /// 返回账户级敏感字段主密钥。密钥只保存在系统密钥环，SQLite 不保存副本。
 pub fn load_or_create_secret_key(student_id: &str) -> Result<[u8; 32], String> {
-    // #672：Android 无 OS keyring 后端（keyring crate 不支持），显式降级而非误导性报错
-    #[cfg(target_os = "android")]
-    return Err("云同步加密主密钥在该平台暂不支持".to_string());
     use base64::{engine::general_purpose, Engine as _};
     use rand::RngCore;
 
@@ -151,13 +148,13 @@ pub fn delete_secret_key(student_id: &str) {
     }
 }
 
-/// 校验前端「记住密码」账户键（`hbut:` 学号 / `cx:` 学习通 / `campus:` 校园网）。
+/// 校验前端「记住密码」账户键（`hbut:` 学号 / `cx:` 学习通 / `campus:` 校园网 / `forum:` 论坛）。
 fn validate_account_key(account_key: &str) -> Result<(), String> {
     let key = account_key.trim();
     if key.is_empty() || key.len() > 128 {
         return Err("账户键无效".to_string());
     }
-    let Some(("hbut" | "cx" | "campus", id)) = key.split_once(':') else {
+    let Some(("hbut" | "cx" | "campus" | "forum", id)) = key.split_once(':') else {
         return Err("账户键格式无效".to_string());
     };
     if id.is_empty()
@@ -182,11 +179,18 @@ pub fn save_remembered_credential(account_key: &str, password: &str) -> Result<(
 /// 从密钥环读取「记住密码」凭据。
 /// 若 `hbut:` 键不存在，回退读取 DB 会话使用的纯学号键。
 pub fn load_remembered_credential(account_key: &str) -> Option<String> {
+    try_load_remembered_credential(account_key).ok().flatten()
+}
+
+pub(crate) fn try_load_remembered_credential(account_key: &str) -> Result<Option<String>, String> {
     let account_key = account_key.trim();
-    validate_account_key(account_key).ok()?;
-    match read_entry(account_key).ok()? {
-        Some(password) => Some(password),
-        None => account_key.strip_prefix("hbut:").and_then(load_password),
+    validate_account_key(account_key)?;
+    match read_entry(account_key)? {
+        Some(password) => Ok(Some(password)),
+        None => match account_key.strip_prefix("hbut:") {
+            Some(sid) => read_entry(sid),
+            None => Ok(None),
+        },
     }
 }
 

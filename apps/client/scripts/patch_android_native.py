@@ -1,4 +1,4 @@
-"""Expose Android Custom Tabs in the generated Tauri app, independent of the main WebView."""
+"""Include native Android sources in the generated Tauri app and expose Custom Tabs providers."""
 
 from pathlib import Path
 import re
@@ -7,20 +7,26 @@ import xml.etree.ElementTree as ET
 APP = Path(__file__).resolve().parents[1] / "src-tauri/gen/android/app"
 SERVICE = "android.support.customtabs.action.CustomTabsService"
 BROWSER = "androidx.browser:browser:1.9.0"
-MARKER = "// mini-hbut app center browser (#1455)"
+MARKER = "// mini-hbut native services (#1455, #1456)"
+OLD_MARKER = "// mini-hbut app center browser (#1455)"
+KOTLIN = 'kotlin.srcDir("../../../mobile/android")'
+JAVA = 'java.srcDir("../../../mobile/java")'
 
 
 def patch_gradle(source: str) -> str:
+    if OLD_MARKER in source:
+        source = source.replace(OLD_MARKER, MARKER).replace(KOTLIN, KOTLIN + "\n        " + JAVA, 1)
     if MARKER in source:
-        if BROWSER not in source or "../../../mobile/android" not in source:
-            raise ValueError("Incomplete browser configuration, regenerate the Android project")
+        if not all(item in source for item in [BROWSER, KOTLIN, JAVA]):
+            raise ValueError("Incomplete native services configuration, regenerate the Android project")
         return source
     return source.rstrip() + f"""
 
 {MARKER}
 android {{
     sourceSets.getByName("main") {{
-        kotlin.srcDir("../../../mobile/android")
+        {KOTLIN}
+        {JAVA}
     }}
 }}
 dependencies {{
@@ -63,7 +69,7 @@ def main() -> None:
         original = path.read_text(encoding="utf-8")
         if updated != original:
             path.write_text(updated, encoding="utf-8")
-            print(f"Added Custom Tabs support to {path.name}")
+            print(f"Configured native Android services to {path.name}")
 
 
 if __name__ == "__main__":

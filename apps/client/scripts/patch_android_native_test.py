@@ -2,7 +2,9 @@
 import unittest
 import xml.etree.ElementTree as ET
 
-from patch_android_app_center import APP, BROWSER, MARKER, SERVICE, patch_gradle, patch_manifest
+from patch_android_native import (
+    APP, BROWSER, KOTLIN, JAVA, MARKER, OLD_MARKER, SERVICE, patch_gradle, patch_manifest,
+)
 
 ANDROID = "http://schemas.android.com/apk/res/android"
 
@@ -27,7 +29,12 @@ class AppCenterBrowserTests(unittest.TestCase):
         patched = patch_gradle(original)
         self.assertEqual(patch_gradle(patched), patched)
         self.assertEqual(patched.count(BROWSER), 1)
-        self.assertIn('kotlin.srcDir("../../../mobile/android")', patched)
+        self.assertIn(KOTLIN, patched)
+        self.assertIn(JAVA, patched)
+        prior = patched.replace(MARKER, OLD_MARKER).replace("        " + JAVA + "\n", "")
+        self.assertEqual(patch_gradle(prior), patched)
+        vault = APP.parents[2] / "mobile/java/com/hbut/mini/storage/AndroidVault.java"
+        self.assertRegex(vault.read_text(encoding="utf-8"), r"@Keep\s+public final class AndroidVault")
         source = APP.parents[2] / "mobile/android/ApprovedBrowser.kt"
         kotlin = source.read_text(encoding="utf-8")
         self.assertRegex(kotlin, r"@Keep\s+object ApprovedBrowser")
