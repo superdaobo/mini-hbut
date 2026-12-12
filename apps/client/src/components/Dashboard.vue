@@ -910,7 +910,7 @@ const {
   t,
   onSelectRecommendedApp: (raw) => handleRecommendedAppSelect(raw),
   onOpenNotice: (raw) => emit('open-notice', raw),
-  onNavigateSchedule: () => emit('navigate', 'schedule'),
+  onNavigateSchedule: (slot) => emit('navigate', slot ? { view: 'schedule', payload: slot } : 'schedule'),
   onNavigateModule: openHomeResult
 })
 
@@ -920,7 +920,7 @@ const {
 } = useHomeInsights({
   account: () => props.isLoggedIn ? String(props.studentId || '') : '',
   teacher: isTeacherHome, modules: searchModules, search: showHomeSearch,
-  query: homeSearchQuery, sections: homeSearchSections, today: todayCourses,
+  query: homeSearchQuery, sections: homeSearchSections, today: todayCourses, days: agendaDays,
   week: homeSearchCourses, clock: nowTick, t
 })
 const openStudyPlan = (studyPlan) => {

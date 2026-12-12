@@ -3,6 +3,9 @@ import type { HomeSearchItem } from '../../utils/home_search.js'
 import type { HomeSnapshot } from './homeSnapshot'
 import { deadlineDetail, deadlineLabel, formatTime } from './homeTime'
 import type { StudyDeadline } from '../../utils/study_deadlines'
+import type { ScheduleTarget } from '../../domain/scheduleTarget'
+import type { AgendaDay } from './agenda'
+import { agendaReply, parseAgendaQuestion } from './agendaQuestion'
 
 export interface AnswerLine {
   label: string
@@ -13,6 +16,7 @@ export interface AnswerLine {
 
 export interface HomeAnswer {
   taskList?: StudyDeadline['kind']
+  scheduleTarget?: ScheduleTarget
   plan?: StudyPlan
   target: string
   title: string
@@ -35,6 +39,7 @@ interface AnswerRequest {
   titles: ReadonlyMap<string, string>
   snapshot: HomeSnapshot
   today: readonly HomeCourse[]
+  days?: readonly AgendaDay[]
   week: readonly HomeCourse[]
   now: number
   t: (key: string) => string
@@ -56,6 +61,8 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
   const input = query.trim()
   const subject = subjectQuery(input)
   let target = first?.type === 'service' && Number(first.score) >= 95 ? first.target : ''
+  const question = request.days && parseAgendaQuestion(input)
+  if (question) target = 'schedule'
   const weekQuery = /本周|这周|今週|this\s*week|weekly/i.test(input)
   const grades = subject ? snapshot.grades.filter(item => plain(item.name).includes(subject)) : []
   if (subject && grades.length && !target) target = 'grades'
@@ -66,6 +73,8 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
   let title = titles.get(target) || ''
   let at = 0
   let taskList: HomeAnswer['taskList']
+  let scheduleTarget: ScheduleTarget | undefined
+  let note = ''
   const rows: AnswerLine[] = []
   const slots: StudySlot[] = []
   switch (target) {
@@ -122,6 +131,28 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
     case 'schedule': {
       const date = new Date(now)
       const minute = date.getHours() * 60 + date.getMinutes()
+      if (question && request.days) {
+        const reply = agendaReply(question, request.days, date, t)
+        if (!reply) return null
+        const isToday = reply.day === request.days[0]
+        title = reply.heading
+        scheduleTarget = { date: reply.day.date, period: reply.period }
+        const selected = reply.items.slice(0, 4)
+        if (!selected.length) rows.push({ label: reply.empty, detail: '' })
+        else if (reply.partial) note = t('home.layout.unconfirmed')
+        else if (reply.items.length > selected.length) {
+          note = t('home.answer.more').replace('{n}', String(reply.items.length - selected.length))
+        }
+        for (const item of selected) {
+          const time = item.start + '–' + item.end
+          const left = isToday && item.startMinutes <= minute && item.endMinutes > minute
+            ? t('home.course.remaining').replace('{n}', String(item.endMinutes - minute)) : ''
+          rows.push({ label: item.name, detail: join(time, item.room !== '-' ? item.room : '', left) })
+          // A future date cannot be represented by a "today" study plan.
+          if (isToday) slots.push({ time })
+        }
+        break
+      }
       const nextOnly = !input || /下一节|next\s*(course|class)|次の授業/i.test(input)
       const courses = weekQuery ? week : today.filter(item => !nextOnly || Number(item.endMinutes) > minute)
       title = t(weekQuery ? 'home.search.courses' : nextOnly ? 'home.answer.next' : 'home.answer.today')
@@ -135,8 +166,9 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
     }
   }
   if (!rows.length) return null
-  const stamp = snapshot.demo ? t('home.answer.demo') : at ? join(t('home.answer.saved'), formatTime(at)) : ''
+  const stamp = join(snapshot.demo ? t('home.answer.demo') : at ? join(t('home.answer.saved'), formatTime(at)) : '', note)
   const kind = target === 'exams' ? 'exams' : weekQuery ? 'week' : 'today'
   const plan = titles.has('ai') && slots.length ? studyPlanFrom({ kind, slots }) : null
-  return { target, title, stamp, rows, ...(taskList ? { taskList } : {}), ...(plan ? { plan } : {}) }
+  return { target, title, stamp, rows, ...(taskList ? { taskList } : {}), ...(plan ? { plan } : {}),
+    ...(scheduleTarget ? { scheduleTarget } : {}) }
 }

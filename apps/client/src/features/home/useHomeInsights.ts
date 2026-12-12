@@ -3,6 +3,7 @@ import type { HomeSearchSection } from '../../utils/home_search.js'
 import { isTestAccountSession, isTestAccountStudentId } from '../../utils/test_account.js'
 import { showToast } from '../../utils/toast'
 import { homeAnswer, type HomeCourse } from './homeAnswers'
+import type { AgendaDay } from './agenda'
 import { type HomeEntry, localizeSearchCatalog } from './homeCatalog'
 import { currentHomeSnapshot, readHomeSnapshot, type HomeScope, type HomeSnapshot } from './homeSnapshot'
 import {
@@ -18,6 +19,7 @@ interface Options {
   query: Ref<string>
   sections: Ref<HomeSearchSection[]>
   today: Ref<HomeCourse[]>
+  days: Ref<readonly AgendaDay[]>
   week: Ref<HomeCourse[]>
   clock: Ref<number>
   t: (key: string) => string
@@ -106,10 +108,19 @@ export function useHomeInsights(options: Options) {
   const answer = computed(() => {
     if (!search.value || !current.value) return null
     return homeAnswer({ query: query.value, first: sections.value[0]?.items[0], titles: titles.value,
-      today: today.value, week: week.value, snapshot: current.value, now: now.value, t })
+      days: options.days.value, today: today.value, week: week.value, snapshot: current.value, now: now.value, t })
   })
-  const chips = computed(() => ['schedule', 'electricity', 'grades', 'exams', 'classroom', 'campus_code']
-    .filter(id => titles.value.has(id)).map(id => ({ id, label: titles.value.get(id)! })))
+  const chips = computed(() => {
+    const choices = ['schedule', 'electricity', 'grades', 'exams', 'classroom', 'campus_code']
+      .filter(id => titles.value.has(id)).map(id => ({ id, label: titles.value.get(id)! }))
+    if (!titles.value.has('schedule') || !options.days.value[1]) return choices
+    const at = new Date(now.value)
+    const minute = at.getHours() * 60 + at.getMinutes()
+    const during = options.days.value[0].items.some(item =>
+      !item.isEvent && item.startMinutes <= minute && item.endMinutes > minute)
+    choices.unshift({ id: 'agenda-question', label: t(during ? 'home.ask.nextClass' : 'home.ask.tomorrow') })
+    return choices
+  })
   const resultSections = computed(() => {
     const target = answer.value?.target
     if (!target) return sections.value

@@ -4,7 +4,7 @@ import type { HomeAnswer } from './homeAnswers'
 import { useLocale } from '../../utils/app_i18n'
 
 const props = defineProps<{ answer: HomeAnswer; query: string }>()
-defineEmits<{ open: [target: string]; plan: [value: NonNullable<HomeAnswer['plan']>] }>()
+defineEmits<{ open: []; plan: [value: NonNullable<HomeAnswer['plan']>] }>()
 const { t } = useLocale()
 const reveal = ref(false)
 const mask = () => { reveal.value = false }
@@ -33,7 +33,7 @@ onUnmounted(() => {
         {{ t(reveal ? 'notify.recent.hideScores' : 'notify.recent.showScores') }}
       </button>
     </div>
-    <button type="button" class="answer-open" @click="$emit('open', answer.target)">
+    <button type="button" class="answer-open" @click="$emit('open')">
       <span v-for="(row, index) in answer.rows" :key="index" class="answer-line">
         <span class="answer-course">
           <strong>{{ row.label }}</strong>

@@ -26,7 +26,7 @@ export interface DashboardSearchOptions {
   t: (key: string) => string
   onSelectRecommendedApp: (raw: any) => void
   onOpenNotice: (raw: any) => void
-  onNavigateSchedule: () => void
+  onNavigateSchedule: (slot?: HomeAnswer['scheduleTarget']) => void
   onNavigateModule: (target: string, taskList?: HomeAnswer['taskList']) => void
 }
 
@@ -118,7 +118,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
       return
     }
     if (target === 'schedule') {
-      onNavigateSchedule()
+      onNavigateSchedule(item.scheduleTarget)
       return
     }
     onNavigateModule(target, taskList)
@@ -140,7 +140,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     if (event.key === 'Enter') {
       event.preventDefault()
       if (answer?.target && homeSearchHasQuery.value) {
-        selectHomeSearchItem({ target: answer.target }, answer.taskList)
+        selectHomeSearchItem(answer, answer.taskList)
         return
       }
       selectFirstHomeSearchItem()
