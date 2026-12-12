@@ -638,6 +638,11 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     const fromHome = state.currentView.value === 'home'
     const navigated = goToView(normalized.view)
     if (!navigated) return
+    if (fromHome && state.currentView.value === 'chaoxing_hub' && normalized.view === 'chaoxing_hub' && state.isLoggedIn.value) {
+      // 仅传清单类别。任务标识和临时跳转票据不进入导航历史。
+      const task = (normalized.payload as Record<string, unknown> | null)?.taskList
+      state.initialTaskList.value = task === 'work' || task === 'exam' ? task : null
+    }
     if (fromHome && normalized.view === 'ai' && state.currentView.value === 'ai' && state.isLoggedIn.value) {
       const payload = normalized.payload as Record<string, unknown> | null
       state.aiStudyPlan.value = studyPlanFrom(payload?.studyPlan)

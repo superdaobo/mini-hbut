@@ -6,6 +6,7 @@ import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue'
 import { localizeSearchCatalog, type HomeEntry } from './homeCatalog'
 import { useModalOverlay } from '../../composables/useModalOverlay'
 import { useSearchShortcut } from './useSearchShortcut'
+import type { HomeAnswer } from './homeAnswers'
 import { buildHomeSearchSections } from '../../utils/home_search.js'
 import {
   buildHomeSearchSuggestionItems,
@@ -26,7 +27,7 @@ export interface DashboardSearchOptions {
   onSelectRecommendedApp: (raw: any) => void
   onOpenNotice: (raw: any) => void
   onNavigateSchedule: () => void
-  onNavigateModule: (target: string) => void
+  onNavigateModule: (target: string, taskList?: HomeAnswer['taskList']) => void
 }
 
 export function useDashboardSearch(options: DashboardSearchOptions) {
@@ -104,7 +105,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const getHomeSearchIconClass = (item: any) =>
     resolveHomeSearchIconClass(item, quickEntryMeta.value)
 
-  const selectHomeSearchItem = (item: any) => {
+  const selectHomeSearchItem = (item: any, taskList?: HomeAnswer['taskList']) => {
     if (!item) return
     const target = item.target || item.id
     closeHomeSearch()
@@ -120,7 +121,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
       onNavigateSchedule()
       return
     }
-    onNavigateModule(target)
+    onNavigateModule(target, taskList)
   }
 
   const selectFirstHomeSearchItem = () => {
@@ -128,7 +129,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     if (homeSearchHasQuery.value) selectHomeSearchItem(firstResult)
   }
 
-  const handleHomeSearchKeydown = (event: KeyboardEvent, answerTarget?: string) => {
+  const handleHomeSearchKeydown = (event: KeyboardEvent, answer?: HomeAnswer | null) => {
     // 中文输入法确认候选词时会发送 Enter，不能同时跳转。
     if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
@@ -138,8 +139,8 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     }
     if (event.key === 'Enter') {
       event.preventDefault()
-      if (answerTarget && homeSearchHasQuery.value) {
-        selectHomeSearchItem({ target: answerTarget })
+      if (answer?.target && homeSearchHasQuery.value) {
+        selectHomeSearchItem({ target: answer.target }, answer.taskList)
         return
       }
       selectFirstHomeSearchItem()

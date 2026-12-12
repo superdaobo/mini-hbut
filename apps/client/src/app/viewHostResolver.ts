@@ -57,7 +57,6 @@ const STANDARD_DASHBOARD_STUDENT_VIEWS = new Set([
   'campus_guide',
   'resource_share',
   'chaoxing_class',
-  'chaoxing_hub',
   'towergo'
 ])
 
@@ -307,6 +306,13 @@ export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDes
           back: handlers.handleBackToMoreCenter,
           navigate: handlers.handleNavigate
         }
+      )
+
+    case 'chaoxing_hub':
+      return make(
+        VIEW_COMPONENTS.chaoxing_hub,
+        { studentId, initialTaskList: state.initialTaskList.value },
+        { back: handlers.handleBackToDashboard }
       )
 
     case 'more_chaoxing_checkin':

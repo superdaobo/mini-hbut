@@ -368,6 +368,17 @@ async function verifyCourseHub({ $, page, waitForHome, settle, checkFit, shot },
   assert.doesNotMatch(await due.innerText(), /需求分析练习|软件工程导论|home\.focus\./)
   await checkFit()
   await shot('lg-deadline-' + locale)
+  const verifyDirectList = async () => {
+    await $('.cx-hub .task-card').first().waitFor()
+    assert.equal(await $('.cx-hub header h1').evaluate(el => el.lastChild.textContent.trim()), works)
+    await $('.cx-hub header button').first().click()
+    await $('.cx-hub .quick-card.work').waitFor()
+    await $('.cx-hub header button').first().click()
+    await waitForHome()
+    await settle()
+  }
+  await due.locator('.focus-open').click()
+  await verifyDirectList()
   await due.locator('.focus-options').click()
   await $('.focus-actions button').first().click()
   await due.waitFor({ state: 'hidden' })
@@ -379,8 +390,11 @@ async function verifyCourseHub({ $, page, waitForHome, settle, checkFit, shot },
   assert.doesNotMatch(await $('.home-answer').innerText(), /需求分析练习|软件工程导论|home\.focus\./)
   await checkFit()
   await shot('lg-ask-deadline-' + locale)
-  await page.keyboard.press('Escape')
+  if (locale === 'zh-CN') await page.keyboard.press('Enter')
+  else await $('.home-answer .answer-open').click()
   await $('.home-search-sheet').waitFor({ state: 'hidden' })
+  await verifyDirectList()
+  await due.waitFor({ state: 'hidden' })
 }
 
 async function verifyQuickPages({ $, waitForHome, settle, shot, checkFit }) {

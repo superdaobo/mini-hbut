@@ -52,7 +52,8 @@ const tFmt = (key, params = {}) =>
  */
 
 const props = defineProps({
-  studentId: { type: String, default: '' }
+  studentId: { type: String, default: '' },
+  initialTaskList: { type: String, default: null }
 })
 const emit = defineEmits(['back'])
 
@@ -287,6 +288,8 @@ onMounted(() => {
   // 事件名与原生层契约保持一致：iosMemoryWarning
   window.addEventListener('iosMemoryWarning', onIosMemoryWarning)
   void loadList()
+  if (props.initialTaskList === 'work') openWorkList()
+  if (props.initialTaskList === 'exam') openExamList()
 })
 
 onBeforeUnmount(() => {

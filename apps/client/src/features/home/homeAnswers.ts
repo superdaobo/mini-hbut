@@ -2,6 +2,7 @@ import { studyPlanFrom, type StudyPlan, type StudySlot } from '../../domain/stud
 import type { HomeSearchItem } from '../../utils/home_search.js'
 import type { HomeSnapshot } from './homeSnapshot'
 import { deadlineDetail, deadlineLabel, formatTime } from './homeTime'
+import type { StudyDeadline } from '../../utils/study_deadlines'
 
 export interface AnswerLine {
   label: string
@@ -11,6 +12,7 @@ export interface AnswerLine {
 }
 
 export interface HomeAnswer {
+  taskList?: StudyDeadline['kind']
   plan?: StudyPlan
   target: string
   title: string
@@ -63,6 +65,7 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
 
   let title = titles.get(target) || ''
   let at = 0
+  let taskList: HomeAnswer['taskList']
   const rows: AnswerLine[] = []
   const slots: StudySlot[] = []
   switch (target) {
@@ -72,6 +75,7 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
       const onlyExam = /考试|試験|exam/i.test(input)
       for (const due of snapshot.deadlines) {
         if ((onlyWork && due.kind !== 'work') || (onlyExam && due.kind !== 'exam')) continue
+        if (onlyWork || onlyExam) taskList = due.kind
         at = at ? Math.min(at, due.sampledAt) : due.sampledAt
         rows.push({ label: deadlineLabel(due, t), detail: deadlineDetail(due, t) })
       }
@@ -130,5 +134,5 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
   const stamp = snapshot.demo ? t('home.answer.demo') : at ? join(t('home.answer.saved'), formatTime(at)) : ''
   const kind = target === 'exams' ? 'exams' : weekQuery ? 'week' : 'today'
   const plan = titles.has('ai') && slots.length ? studyPlanFrom({ kind, slots }) : null
-  return { target, title, stamp, rows, ...(plan ? { plan } : {}) }
+  return { target, title, stamp, rows, ...(taskList ? { taskList } : {}), ...(plan ? { plan } : {}) }
 }

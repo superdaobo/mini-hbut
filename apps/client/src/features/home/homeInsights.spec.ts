@@ -150,6 +150,9 @@ describe('首页本地提醒', () => {
     const data = snapshot()
     const [focus] = selectHomeFocus(data, {}, now, t)
     expect(focus.kind).toBe('chaoxing_hub')
+    expect(focus.taskList).toBe('work')
+    expect(ask('xxt', data)?.taskList).toBeUndefined()
+    expect(ask('作业', data)?.taskList).toBe('work')
     expect(focus.detail).toContain('15:30')
     expect(JSON.stringify(focus)).not.toContain(works.items[0].name)
     for (const action of ['dismiss', 'later', 'mute'] as const) {
@@ -160,6 +163,10 @@ describe('首页本地提醒', () => {
     }
     expect(ask('签到', data)).toBeNull()
     expect(ask('学习通考试', data)).toBeNull()
+    exams.items[0].deadline_ms = now + hour
+    beginDeadlineUpdate('A', false)(works, exams)
+    expect(ask('学习通考试')?.taskList).toBe('exam')
+    expect(selectHomeFocus(snapshot(), {}, now, t)[0].taskList).toBe('exam')
     for (const guard of [{ role: 'teacher' as const }, { demo: true }, { sid: 'B' }, { allowed: new Set<string>() }]) {
       expect(readHomeSnapshot({ ...scope, ...guard }, true, now).deadlines).toEqual([])
     }

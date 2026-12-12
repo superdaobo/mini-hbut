@@ -2,12 +2,14 @@ import { daysToExam } from '../../domain/examTime'
 import { POWER_ALERT_THRESHOLD } from '../../utils/notify_center_util'
 import { fresh, type HomeSnapshot } from './homeSnapshot'
 import { deadlineDetail, deadlineLabel } from './homeTime'
+import type { StudyDeadline } from '../../utils/study_deadlines'
 
 const hour = 3600000
 export const focusKinds = ['exams', 'electricity', 'chaoxing_hub', 'grades'] as const
 export type FocusKind = typeof focusKinds[number]
 export type FocusAction = 'dismiss' | 'later' | 'mute'
 export interface HomeFocus {
+  taskList?: StudyDeadline['kind']
   kind: FocusKind
   key: string
   until: number
@@ -80,7 +82,7 @@ export function selectHomeFocus(snapshot: HomeSnapshot, prefs: FocusPreferences,
 
   const due = snapshot.deadlines[0]
   if (due && fresh(due.sampledAt, now, 10 * 60000)) {
-    add({ kind: 'chaoxing_hub', key: due.kind + '-' + due.nearest, until: due.nearest,
+    add({ kind: 'chaoxing_hub', taskList: due.kind, key: due.kind + '-' + due.nearest, until: due.nearest,
       title: deadlineLabel(due, t), detail: deadlineDetail(due, t) })
   }
 

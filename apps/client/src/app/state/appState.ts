@@ -7,6 +7,7 @@
  */
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { StudyPlan } from '../../domain/studyPlan'
+import type { StudyDeadline } from '../../utils/study_deadlines'
 import { storeToRefs } from 'pinia'
 import type { AppStores } from '../contracts/runtime'
 import type { OnlineSessionState, IdentityRole } from '../../stores/auth'
@@ -158,6 +159,7 @@ export interface AppState {
   configAdminIds: ComputedRef<string[]>
   isConfigAdmin: ComputedRef<boolean>
   aiStudyPlan: Ref<StudyPlan | null>
+  initialTaskList: Ref<StudyDeadline['kind'] | null>
   aiModelOptions: ComputedRef<unknown[]>
   showTabBar: ComputedRef<boolean>
   showHomeLayoutDebug: ComputedRef<boolean>
@@ -255,8 +257,10 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
   const isConfigAdmin = computed(() => configAdminIds.value.includes(authRefs.studentId.value))
   // 草稿只存在于当前页面，不进入路由历史、持久化设置或会话历史。
   const aiStudyPlan = ref<StudyPlan | null>(null)
+  const initialTaskList = ref<StudyDeadline['kind'] | null>(null)
   watch([navigationRefs.currentView, authRefs.studentId], () => {
     aiStudyPlan.value = null
+    initialTaskList.value = null
   }, { flush: 'sync' })
   const aiModelOptions = computed(() => {
     const models = remoteConfig.value?.ai_models
@@ -390,6 +394,7 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     isConfigAdmin,
     aiModelOptions,
     aiStudyPlan,
+    initialTaskList,
     showTabBar,
     showHomeLayoutDebug: computed(
       () =>

@@ -1002,6 +1002,11 @@ const navigateFromHome = (moduleId) => {
   persistHomeFeatureTab()
   navigateTo(moduleId)
 }
+const openHomeResult = (target, taskList) => {
+  if (target !== 'chaoxing_hub' || !taskList) return navigateFromHome(target)
+  persistHomeFeatureTab()
+  navigateTo(target, { taskList })
+}
 const featureTabModules = computed(() => {
   const cat = moduleCategories.value.find(c => c.title === activeFeatureTab.value) || moduleCategories.value[0]
   return cat ? cat.modules : []
@@ -1053,7 +1058,7 @@ const {
   onSelectRecommendedApp: (raw) => handleRecommendedAppSelect(raw),
   onOpenNotice: (raw) => emit('open-notice', raw),
   onNavigateSchedule: () => emit('navigate', 'schedule'),
-  onNavigateModule: (target) => navigateFromHome(target)
+  onNavigateModule: openHomeResult
 })
 
 const {
@@ -1087,7 +1092,7 @@ const chooseAnswerChip = (chip) => {
 
 const openFocusItem = (item) => {
   if (item.kind === 'grades') silenceFocus(item, 'dismiss')
-  navigateFromHome(item.kind)
+  openHomeResult(item.kind, item.taskList)
 }
 
 const detachDashboardGlobalListeners = () => {

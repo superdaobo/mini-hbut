@@ -55,7 +55,8 @@ const createMockContext = (overrides: {
     gradesOffline: ref(false),
     gradesSyncTime: ref(''),
     isLoading: ref(false),
-    aiModelOptions: ref([])
+    aiModelOptions: ref([]),
+    initialTaskList: ref(null)
   } as unknown as AppViewState
 
   const handlers = {
@@ -87,6 +88,15 @@ const createMockContext = (overrides: {
 }
 
 describe('viewHostResolver (#1445)', () => {
+  it('课程中心只接收清单类别，返回键仍走首页', () => {
+    const ctx = createMockContext({ currentView: 'chaoxing_hub', studentId: 'sample' })
+    expect(resolveActiveViewDescriptor(ctx)?.props).toEqual({ studentId: 'sample', initialTaskList: null })
+    ctx.state.initialTaskList.value = 'exam'
+    const view = resolveActiveViewDescriptor(ctx)
+    expect(view?.props).toEqual({ studentId: 'sample', initialTaskList: 'exam' })
+    expect(view?.listeners.back).toBe(ctx.handlers.handleBackToDashboard)
+  })
+
   it('高频主 Tab（home/schedule/notifications/me）标记可 KeepAlive 且 key 绑定账号与 nonce', () => {
     expect(KEEP_ALIVE_VIEW_NAMES).toEqual(['Dashboard', 'ScheduleView', 'NotificationView', 'MeView'])
 
