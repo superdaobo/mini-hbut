@@ -11,6 +11,7 @@ import { useDashboardWeather } from '../features/home/useDashboardWeather'
 import { useDashboardLayoutDrag } from '../features/home/useDashboardLayoutDrag'
 import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntries'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'
+import { getSearchShortcuts, orderHomeModules } from '../features/home/homeCatalog'
 import ThemeModuleIcon from './icons/ThemeModuleIcon.vue'
 import LayoutCollisionFxLayer from './LayoutCollisionFxLayer.vue'
 import SortableSurface from './SortableSurface.vue'
@@ -794,7 +795,7 @@ const homeModuleDisplaySessionOpts = () =>
 const appStoreSessionOpts = () =>
   homeModuleAccessSession(props.isLoggedIn, authStore.sessionVerified, isTestAccountSession())
 
-const modules = computed(() => {
+const permittedModules = computed(() => {
   // 依赖登录态：离线恢复缓存身份后仍应展示原有模块与分类
   void props.studentId
   // 教师首页（#1021）：不能用学生白名单过滤教师专属模块；但游客/演示仍遵守合规展示范围
@@ -807,6 +808,15 @@ const modules = computed(() => {
   const allowed = filterAllowedModules(scoped, homeModuleDisplaySessionOpts())
   return filterModulesForRole(allowed, currentRole.value)
 })
+
+const modules = computed(() => orderHomeModules(
+  permittedModules.value,
+  isTeacherHome.value ? [] : uiSettings.workspaceLayout.home.moduleOrder
+))
+const searchModules = computed(() => [
+  ...modules.value,
+  ...getSearchShortcuts(currentRole.value, homeModuleDisplaySessionOpts())
+])
 
 const showAllModules = ref(false)
 const isChaoxingLogin = computed(() => isChaoxingMethod(loginMethod.value))
@@ -866,7 +876,9 @@ const handleCategoryModuleClick = (moduleId) => { showAllModules.value = false; 
 
 const navigateTo = (moduleId) => {
   // 点击/真实路由仍受在线会话及 App Store 合规策略限制，绝不信任仅缓存的身份。
-  if (!isModuleAllowed(moduleId, appStoreSessionOpts())) {
+  if (!isModuleAllowed(moduleId, appStoreSessionOpts()) ||
+      !isViewAllowedForRole(moduleId, currentRole.value) ||
+      !searchModules.value.some(item => item.id === moduleId)) {
     showToast(
       props.isLoggedIn && !authStore.sessionVerified && !isTestAccountSession()
         ? t('home.common.onlineVerificationRequired')
@@ -876,7 +888,7 @@ const navigateTo = (moduleId) => {
   }
   // 唯一准入：decideHomeNavigate（available:false / 硬禁用 sports_venue / 需登录）
   // 禁止只改 BASE_MODULES.available 却旁路打开模块
-  const access = decideHomeNavigate(moduleId, modules.value, {
+  const access = decideHomeNavigate(moduleId, searchModules.value, {
     isLoggedIn: props.isLoggedIn
   })
   if (!access.ok) {
@@ -1125,7 +1137,7 @@ const {
   selectFirstHomeSearchItem,
   handleHomeSearchKeydown
 } = useDashboardSearch({
-  modules,
+  modules: searchModules,
   visibleRecommendedApps,
   homeSearchCourses,
   allNotices,
@@ -1137,7 +1149,7 @@ const {
   onSelectRecommendedApp: (raw) => handleRecommendedAppSelect(raw),
   onOpenNotice: (raw) => emit('open-notice', raw),
   onNavigateSchedule: () => emit('navigate', 'schedule'),
-  onNavigateModule: (target) => navigateTo(target)
+  onNavigateModule: (target) => navigateFromHome(target)
 })
 
 const shareLink = computed(() => 'https://hbut.6661111.xyz')

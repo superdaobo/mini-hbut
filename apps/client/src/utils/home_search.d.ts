@@ -35,4 +35,6 @@ export function buildHomeSearchSections(options?: {
   recommendedApps?: unknown[]
   courses?: unknown[]
   notices?: unknown[]
+  sectionNames?: Partial<Record<'services' | 'apps' | 'courses' | 'notices', string>>
+  limitPerSection?: number
 }): HomeSearchSection[]

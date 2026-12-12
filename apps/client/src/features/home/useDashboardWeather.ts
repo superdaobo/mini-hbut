@@ -2,7 +2,8 @@
  * 首页天气卡片状态、详情弹窗滚动锁与数据拉取组合式函数。
  * 从 Dashboard.vue 抽离，负责本地缓存读取、Rust 后端拉取、兜底展示以及 .app-shell 滚动锁同步释放。
  */
-import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, ref } from 'vue'
+import { useHomeOverlay } from './useHomeOverlay'
 import { getForecastTemperatureBounds, getWeatherIconTone } from '../../utils/weather_visuals'
 import { buildHourlyForecastEntries, resolveWeatherModalTheme } from './dashboardSearchHelpers.js'
 
@@ -21,67 +22,7 @@ export function useDashboardWeather(t: (key: string) => string) {
     forecast: []
   })
   const showWeatherDetail = ref(false)
-  let weatherScrollLockShell: HTMLElement | null = null
-
-  const acquireWeatherScrollLock = (shell: HTMLElement) => {
-    const currentCount = Number(shell.dataset.weatherScrollLockCount || '0')
-    if (currentCount <= 0) {
-      shell.dataset.weatherScrollLockPrev = shell.style.overflowY
-      shell.style.overflowY = 'hidden'
-    }
-    shell.dataset.weatherScrollLockCount = String(currentCount + 1)
-    weatherScrollLockShell = shell
-  }
-
-  const releaseWeatherScrollLock = () => {
-    if (!weatherScrollLockShell) return
-    const shell = weatherScrollLockShell
-    weatherScrollLockShell = null
-    const nextCount = Math.max(0, Number(shell.dataset.weatherScrollLockCount || '1') - 1)
-    if (nextCount <= 0) {
-      shell.style.overflowY = shell.dataset.weatherScrollLockPrev || ''
-      delete shell.dataset.weatherScrollLockCount
-      delete shell.dataset.weatherScrollLockPrev
-    } else {
-      shell.dataset.weatherScrollLockCount = String(nextCount)
-    }
-  }
-
-  const handleWeatherKeydown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || !showWeatherDetail.value) return
-    event.preventDefault()
-    showWeatherDetail.value = false
-  }
-
-  const handleWeatherOverlayBack = (event: Event) => {
-    if (!showWeatherDetail.value) return
-    event.preventDefault()
-    showWeatherDetail.value = false
-  }
-
-  watch(showWeatherDetail, (isOpen, _previousValue, onCleanup) => {
-    if (!isOpen) {
-      releaseWeatherScrollLock()
-      return
-    }
-    const shell = document.querySelector('.app-shell')
-    if (shell instanceof HTMLElement) {
-      // 弹窗外的主页保持在原来的滚动位置，关闭、停用或卸载时立即恢复滚动。
-      releaseWeatherScrollLock()
-      acquireWeatherScrollLock(shell)
-    }
-    if (typeof window !== 'undefined') {
-      window.addEventListener('keydown', handleWeatherKeydown)
-      window.addEventListener('hbu-overlay-back', handleWeatherOverlayBack)
-    }
-    onCleanup(() => {
-      releaseWeatherScrollLock()
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('keydown', handleWeatherKeydown)
-        window.removeEventListener('hbu-overlay-back', handleWeatherOverlayBack)
-      }
-    })
-  })
+  const releaseWeatherScrollLock = useHomeOverlay(showWeatherDetail)
 
   onDeactivated(() => {
     showWeatherDetail.value = false

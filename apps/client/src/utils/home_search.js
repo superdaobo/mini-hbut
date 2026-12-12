@@ -1,28 +1,69 @@
+// 高频口语和拼音索引只参与匹配；显示文本来自当前语言的目录。
 const SERVICE_ALIASES = Object.freeze({
-  grades: ['成绩', '分数', '绩点', '绩点查询', '成绩查询'],
-  classroom: ['空教室', '教室', '自习室'],
-  electricity: ['电费', '宿舍电费', '余额'],
-  transactions: ['交易', '消费', '一卡通', '一码通'],
-  exams: ['考试', '考试安排', '考场'],
-  ranking: ['排名', '绩点排名', '专业排名'],
-  campus_code: ['校园码', '二维码', '一码通'],
-  calendar: ['校历', '日历', '学期'],
-  school_inbox: ['消息', '通知', '公告', '收件箱', '学习通消息', '教务消息'],
-  academic: ['学业', '学分', '完成度'],
-  qxzkb: ['全校课表', '课程', '排课'],
-  course_selection: ['选课', '退课', '通识课'],
-  training: ['培养方案', '方案', '课程设置'],
-  library: ['图书', '图书馆', '馆藏'],
-  campus_map: ['地图', '校园地图', '平面图', '照片'],
-  campus_guide: ['导览', '校园导览', 'POI', '景点', '导航'],
-  resource_share: ['资料', '文件', '分享', '下载'],
-  chaoxing_class: ['学习通', '超星', '邀请码', '入班', '班级资料', '课件'],
-  towergo: ['小塔', '小塔出行', '出行', '电动车', '电单车', '骑行', '骑车', '单车', '扫码用车'],
-  ai: ['AI', '助手', '校园助手']
+  grades: ['成绩', '分数', '绩点', '绩点查询', '成绩查询', '我的成绩', '我的绩点', 'gpa', 'cjcx', 'chengjichaxun', 'jd', 'jidian'],
+  grade_distribution: ['给分', '给分记录', '给分分布', '老师给分', 'gfjl', 'geifenjilu'],
+  classroom: ['空教室', '教室', '自习室', '哪有空教室', 'kjs', 'kongjiaoshi', 'zxs'],
+  electricity: ['电费', '宿舍电费', '剩余电量', '还剩多少电', '电费余额', '余额', 'dfcx', 'dianfeichaxun'],
+  transactions: ['交易', '消费', '一卡通', '一码通', '流水', 'jyjl', 'jiaoyijilu'],
+  exams: ['考试', '考试安排', '考场', '最近考试', '考试时间', 'ksap', 'kaoshianpai', 'kaochang'],
+  ranking: ['排名', '绩点排名', '专业排名', 'jdpm', 'jidianpaiming'],
+  campus_code: ['校园码', '二维码', '一码通', '亮码', '付款码', 'xym', 'xiaoyuanma', 'ymt'],
+  calendar: ['校历', '日历', '学期', 'xl', 'xiaoli'],
+  school_inbox: ['消息', '通知', '公告', '收件箱', '教务消息', 'xxxx', 'xuexiaoxiaoxi'],
+  academic: ['学业', '学分', '完成度', 'xyqk', 'xueyeqingkuang'],
+  qxzkb: ['全校课表', '课程', '排课', 'qxkb', 'quanxiaokebiao'],
+  course_selection: ['选课', '退课', '通识课', 'xkzx', 'xuankezhongxin'],
+  training: ['培养方案', '方案', '课程设置', 'pyfa', 'peiyangfangan'],
+  teaching_eval: ['评教', '教学评价', '教学评教', '老师评价', 'jxpj', 'pj', 'jiaoxuepingjiao'],
+  library: ['图书', '图书馆', '馆藏', '借书', 'tscx', 'tsg', 'tushuchaxun', 'tushuguan'],
+  library_reserve: ['座位', '占座', '图书馆预约', '静音仓', '研讨室', 'tsgyy', 'zw', 'tushuguanyuyue', 'zuowei'],
+  chaoxing_reserve: ['预约', '学习通预约', '超星预约', 'cxyy', 'yuyue'],
+  campus_map: ['地图', '校园地图', '平面图', '照片', 'xydt', 'xiaoyuanditu'],
+  campus_guide: ['导览', '校园导览', 'POI', '景点', '导航', 'xydl', 'xiaoyuandaolan'],
+  resource_share: ['资料', '文件', '分享', '下载', '网盘', 'zywp', 'ziyuanwangpan'],
+  chaoxing_class: ['学习通', '超星', '邀请码', '入班', '班级资料', '课件', 'zlfx', 'ziliaofenxiang'],
+  chaoxing_hub: ['学习通', '超星', '作业', '待办', '课程中心', '签到', 'xxt', 'kczx', 'xuexitong', 'kechengzhongxin'],
+  chaoxing_inbox: ['学习通消息', '超星通知', '学习通收件箱', 'sjx', 'shoujianxiang'],
+  broadband: ['网费', '宽带', '教育网', '网费缴纳', 'jywwf', 'wf', 'jiaoyuwangwangfei'],
+  towergo: ['小塔', '小塔出行', '出行', '电动车', '电单车', '骑行', '骑车', '单车', '扫码用车', 'xtcx', 'xiaotachuxing'],
+  ai: ['AI', '助手', '校园助手', 'xyzs', 'xiaoyuanzhushou'],
+  schedule: ['课表', '今日课表', '今天有什么课', '下一节课', '本周课表', '我的课表', 'kb', 'kebiao', 'schedule'],
+  campus_network: ['校园网', '上网', '网络认证', 'xyw', 'xiaoyuanwang', 'wifi'],
+  notifications: ['通知', '提醒', '通知设置', '消息中心', 'tz', 'tongzhi'],
+  settings: ['设置', '主题', '深色模式', '暗色', '语言', '外观', '个性化', '字体', 'sz', 'shezhi', 'theme', 'language'],
+  privacy_data: ['隐私', '清除缓存', '清理数据', 'ysysj', 'yinsi', 'cache'],
+  identity_auth_history: ['授权记录', 'sqjl', 'shouquanjilu'],
+  export_center: ['导出', 'dczx', 'daochu'],
+  school_website: ['官网', '学校官网', 'xxgw', 'guanwang'],
+  quick_links: ['快捷链接', '门户', 'kjlj', 'kuaijielianjie'],
+  service_stats: ['服务统计', 'fwtj', 'fuwutongji'],
+  app_center: ['应用中心', '应用', 'yyzx', 'yingyongzhongxin'],
+  official: ['公告动态', 'ggdt', 'gonggao'],
+  feedback: ['反馈', '意见反馈', 'yjfk', 'fankui'],
+  me: ['我的', '个人中心', 'wd', 'wode'],
+  studentinfo: ['个人信息', '资料', 'grxx', 'gerenxinxi'],
+  teacherprofile: ['教师资料', '个人信息', 'jszl', 'jiaoshiziliao'],
+  teacherteaching: ['我的教学', 'wdjx', 'wodejiaoxue'],
+  teacherexams: ['监考', 'ksyjk', 'jiankao'],
+  teachernotifications: ['教务通知', 'jwtz', 'jiaowutongzhi'],
+  teacherattendance: ['考勤', '点名', 'xskq', 'kaoqin'],
+  teacherworkload: ['工作量', 'jsgzl', 'jiaoshigongzuoliang'],
+  teacherexamaffairs: ['考试事务', 'kssw', 'kaoshishiwu'],
+  teachercredits: ['学分统计', 'xftj', 'xuefentongji'],
+  teacheradjustment: ['调课', '停课', '补课', 'ttbsq', 'tiaoke'],
+  teacherroster: ['花名册', '学生名册', 'xsmc', 'xueshengmingce'],
+  teachergradeentry: ['成绩录入', 'cjlr', 'chengjiluru'],
+  teacherchaoxinganalytics: ['学习通学情', 'xxtxq', 'xueqing'],
+  teacherportal: ['办事大厅', 'bsdt', 'banshidating'],
+  teacherclassschedule: ['班级课表', 'bjkb', 'banjikebiao'],
+  teacherroomschedule: ['教室课表', 'jskb', 'jiaoshikebiao'],
+  teachercampuscode: ['校园码', 'xym', 'xiaoyuanma'],
+  teacherworkflow: ['工作流', 'gzl', 'gongzuoliu'],
+  teacheronecode: ['一码通', 'jsymt', 'ymt', 'yimatong']
 })
 
 const PLAYGROUND_SEARCH_ALIASES = Object.freeze([
-  '游乐场',
+  '游乐场', 'ylc', 'hgylc', 'youlechang',
   '湖工游乐场',
   '小游戏',
   '游戏',
@@ -32,7 +73,6 @@ const PLAYGROUND_SEARCH_ALIASES = Object.freeze([
 
 const safeText = (value) => String(value ?? '').trim()
 const normalizeText = (value) => safeText(value).toLowerCase().replace(/\s+/g, '')
-const includesQuery = (value, query) => normalizeText(value).includes(query)
 const toPositiveInt = (value, fallback = 0) => {
   const num = Number(value)
   if (!Number.isFinite(num) || num <= 0) return fallback
@@ -65,7 +105,7 @@ const scoreText = (value, query, weight) => {
 const scoreService = (module, query) => {
   const aliases = [
     ...(Array.isArray(module?.aliases) ? module.aliases : []),
-    ...(SERVICE_ALIASES[module?.id] || [])
+    ...(Object.prototype.hasOwnProperty.call(SERVICE_ALIASES, module?.id) ? SERVICE_ALIASES[module.id] : [])
   ]
   return Math.max(
     scoreText(module?.name, query, 120),
@@ -224,6 +264,7 @@ export const buildHomeSearchSections = ({
   recommendedApps = [],
   courses = [],
   notices = [],
+  sectionNames = {},
   limitPerSection = 6
 } = {}) => {
   const normalizedQuery = normalizeText(query)
@@ -231,6 +272,7 @@ export const buildHomeSearchSections = ({
 
   // 搜索结果统一转成可点击条目，页面层只负责导航与展示。
   const serviceItems = (Array.isArray(modules) ? modules : [])
+    .filter(module => module?.available !== false && module?.enabled !== false)
     .map((module) => ({
       type: 'service',
       id: safeText(module?.id),
@@ -312,9 +354,9 @@ export const buildHomeSearchSections = ({
     .slice(0, limitPerSection)
 
   return [
-    { title: '服务', items: serviceItems },
-    { title: '推荐应用', items: recommendedItems },
-    { title: '课程', items: dedupedCourseItems },
-    { title: '资讯', items: noticeItems }
+    { title: sectionNames.services || '服务', items: serviceItems },
+    { title: sectionNames.apps || '推荐应用', items: recommendedItems },
+    { title: sectionNames.courses || '课程', items: dedupedCourseItems },
+    { title: sectionNames.notices || '资讯', items: noticeItems }
   ].filter((section) => section.items.length > 0)
 }

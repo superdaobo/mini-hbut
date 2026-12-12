@@ -378,7 +378,7 @@
         style="padding-top: calc(env(safe-area-inset-top) + 24px)"
         @click.self="closeHomeSearch"
       >
-        <div class="home-search-sheet w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden animate-scale-in">
+        <div class="home-search-sheet w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden animate-scale-in" role="dialog" aria-modal="true" :aria-label="t('home.search.aria')">
           <div class="px-4 pt-4 pb-3 border-b border-gray-100">
             <div class="flex items-center gap-2">
               <div class="relative flex-1">
@@ -386,6 +386,7 @@
                 <input
                   ref="homeSearchInputRef"
                   v-model="homeSearchQuery"
+                  :aria-label="t('home.search.aria')"
                   class="w-full bg-gray-50 rounded-2xl py-3 pl-9 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100 text-gray-800"
                   :placeholder="t('home.search.modalPlaceholder')"
                   type="search"
@@ -393,6 +394,7 @@
                 />
                 <button
                   v-if="homeSearchQuery"
+                  :aria-label="t('appCenter.searchClearAria')"
                   class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600"
                   type="button"
                   @click="clearHomeSearchQuery"

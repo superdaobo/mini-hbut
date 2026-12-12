@@ -3,6 +3,9 @@
  * 从 Dashboard.vue 抽离以保持首页组件精简清晰。
  */
 import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue'
+import { localizeSearchCatalog, type HomeEntry } from './homeCatalog'
+import { useHomeOverlay } from './useHomeOverlay'
+import { useSearchShortcut } from './useSearchShortcut'
 import { buildHomeSearchSections } from '../../utils/home_search.js'
 import {
   buildHomeSearchSuggestionItems,
@@ -11,7 +14,7 @@ import {
 } from './dashboardSearchHelpers.js'
 
 export interface DashboardSearchOptions {
-  modules: ComputedRef<any[]>
+  modules: ComputedRef<HomeEntry[]>
   visibleRecommendedApps: Ref<any[]>
   homeSearchCourses: Ref<any[]>
   allNotices: ComputedRef<any[]>
@@ -48,16 +51,26 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const homeSearchInputRef = ref<HTMLInputElement | null>(null)
   const homeSearchHasQuery = computed(() => homeSearchQuery.value.trim().length > 0)
 
+  const catalog = computed(() => localizeSearchCatalog(modules.value, t))
+  const indexedCourses = computed(() => homeSearchCourses.value.map(course => ({
+    ...course, weekdayLabel: t('schedule.weekday.' + course.weekday)
+  })))
+  const indexedNotices = computed(() => allNotices.value.map(notice => ({
+    ...notice, summary: noticeSummary(notice)
+  })))
   const homeSearchSections = computed(() =>
     buildHomeSearchSections({
       query: homeSearchQuery.value,
-      modules: modules.value,
+      modules: catalog.value,
       recommendedApps: visibleRecommendedApps.value,
-      courses: homeSearchCourses.value,
-      notices: allNotices.value.map((notice) => ({
-        ...notice,
-        summary: noticeSummary(notice)
-      }))
+      courses: indexedCourses.value,
+      notices: indexedNotices.value,
+      sectionNames: {
+        services: t('home.search.services'),
+        apps: t('home.search.apps'),
+        courses: t('home.search.courses'),
+        notices: t('home.search.notices')
+      }
     })
   )
 
@@ -75,6 +88,9 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     showHomeSearch.value = false
     homeSearchQuery.value = ''
   }
+
+  useHomeOverlay(showHomeSearch, closeHomeSearch)
+  useSearchShortcut(openHomeSearch)
 
   const clearHomeSearchQuery = async () => {
     homeSearchQuery.value = ''
@@ -110,10 +126,12 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const selectFirstHomeSearchItem = () => {
     const firstResult = homeSearchSections.value[0]?.items?.[0]
     const firstSuggestion = homeSearchSuggestions.value[0]
-    selectHomeSearchItem(firstResult || firstSuggestion)
+    selectHomeSearchItem(homeSearchHasQuery.value ? firstResult : firstSuggestion)
   }
 
   const handleHomeSearchKeydown = (event: KeyboardEvent) => {
+    // 中文输入法确认候选词时会发送 Enter，不能同时跳转。
+    if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
       event.preventDefault()
       closeHomeSearch()

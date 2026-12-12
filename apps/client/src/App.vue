@@ -14,6 +14,7 @@ import IdentityApprovalOverlay from './features/identity/components/IdentityAppr
 import { useAppRuntime } from './app/useAppRuntime'
 // #773：底部公共导航文案接入轻量多语言（默认简体中文 + English）
 import { useLocale } from './utils/app_i18n'
+import { provideSearchShortcut } from './features/home/useSearchShortcut'
 import { attachLiquidGlassPerfGuard } from './composables/useLiquidGlassPerf'
 import { useLiquidDockPhysics } from './composables/useLiquidDockPhysics'
 import { syncLiquidGlassLensFilters, unmountLiquidGlassLensFilters } from './utils/liquid_glass_lens'
@@ -133,6 +134,13 @@ const attachDockResizeObserver = (el: HTMLElement | null) => {
     dockResizeObserver.observe(el)
   }
 }
+
+provideSearchShortcut(currentView, () =>
+  showSplash.value || showUpdateDialog.value || showForceUpdate.value || showLoginPrompt.value ||
+  showExitDialog.value || showDailyAccessDialog.value || showAnnouncementModal.value ||
+  showBlockingAnnouncement.value || showWorkspaceLayoutEditor.value,
+  () => handleTabChange('home')
+)
 
 watch(tabBarRef, (el) => {
   attachDockResizeObserver(el)
