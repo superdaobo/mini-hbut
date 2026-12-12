@@ -159,6 +159,26 @@ describe('local bridge restart recovery', () => {
     expect(http.mock.calls[1][1]).not.toHaveProperty('readOnly')
   })
 
+  it('releases all waiters when a suspended WebView loses one native reply', async () => {
+    const api = await loadModule()
+    vi.useFakeTimers()
+    try {
+      let finish!: (value: string) => void
+      invokeNativeMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+        .mockResolvedValueOnce('fresh')
+      const reads = Promise.all([api.getBridgeSessionToken(), api.getBridgeSessionToken()])
+      await vi.advanceTimersByTimeAsync(2500)
+      expect(await reads).toEqual([null, null])
+      expect(await api.getBridgeSessionToken()).toBe('fresh')
+      finish('stale')
+      expect(await api.getBridgeSessionToken()).toBe('fresh')
+      expect(invokeNativeMock).toHaveBeenCalledTimes(2)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('an old credential read cannot refill the cache after reset', async () => {
     let finish!: (value: string) => void
     invokeNativeMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValueOnce('fresh')

@@ -32,8 +32,14 @@ export const getBridgeSessionToken = async (): Promise<string | null> => {
 
   const requested = generation
   inflight = (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const value = await invokeNative<string | null>(BRIDGE_SESSION_TOKEN_COMMAND)
+      // Native replies can get lost across a suspended WebView. A single lost reply
+      // must not keep every later bridge consumer waiting on the same promise.
+      const value = await Promise.race([
+        invokeNative<string | null>(BRIDGE_SESSION_TOKEN_COMMAND),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 2500) })
+      ])
       const token = typeof value === 'string' ? value.trim() : ''
       if (requested !== generation) return null
       cachedToken = token || null
@@ -42,6 +48,7 @@ export const getBridgeSessionToken = async (): Promise<string | null> => {
       // 模块窗口 / 桥未启用 / 命令缺失：一律降级为「无凭据」，不重试、不记录令牌内容。
       return null
     } finally {
+      clearTimeout(timer)
       if (requested === generation) inflight = null
     }
   })()
