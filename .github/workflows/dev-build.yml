@@ -352,6 +352,12 @@ jobs:
           PY
           grep -n "POST_NOTIFICATIONS\|WAKE_LOCK\|FOREGROUND_SERVICE\|REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" "$MANIFEST"
 
+      - name: Optimize Android package size
+        working-directory: apps/client
+        run: |
+          python scripts/patch_android_release_test.py
+          python scripts/patch_android_release.py
+
       - name: Build frontend for Android
         working-directory: apps/client
         run: npm run build
