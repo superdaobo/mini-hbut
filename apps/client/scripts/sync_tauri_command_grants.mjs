@@ -71,28 +71,26 @@ export const extractCommands = (source) => {
   return [...names].sort()
 }
 
-const buildRsContent = (commands) => {
-  const list = commands.map((name) => `        "${name}",`).join('\n')
-  // ⚠️ 生成结果必须是 **rustfmt 干净**的：CI 的 `cargo fmt --check` 会直接判定 build.rs。
-  // 标记注释要缩进到函数体层级，`try_build` 链要按 rustfmt 的折叠方式书写。
-  return `fn main() {
-    println!("cargo:rerun-if-changed=icons/icon.ico");
-    // 应用命令声明：让 Tauri 为每个命令生成 allow-<command> / deny-<command> 权限。
-    // 不声明的话，注册进 invoke_handler 的命令对**所有 webview**（含承载远程内容的
-    // 模块窗口/内嵌页）一律可见；声明后必须由 capability 显式授权。
-    // 本块由 scripts/sync_tauri_command_grants.mjs 生成，勿手改。
-    ${BEGIN}
-    let app_commands: &[&str] = &[
-${list}
-    ];
-    ${END}
-    tauri_build::try_build(
-        tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(app_commands)),
-    )
-    .expect("tauri build 失败");
-}
-`
+/** Preserve platform-specific build steps and the checkout's line endings. */
+export const syncBuildRs = (source, commands) => {
+  const lines = source.split('\n')
+  const marker = (name) => {
+    const positions = lines.flatMap((line, i) => line.trim() === name ? [i] : [])
+    if (positions.length !== 1) throw new Error(`build.rs 必须包含唯一标记 ${name}`)
+    return positions[0]
+  }
+  const start = marker(BEGIN)
+  const end = marker(END)
+  if (end <= start) throw new Error('build.rs 的 APP_COMMANDS 标记顺序错误')
+  const indent = lines[start].match(/^\s*/)[0]
+  const cr = lines[start].endsWith('\r') ? '\r' : ''
+  const body = [
+    'let app_commands: &[&str] = &[',
+    ...commands.map((name) => `    "${name}",`),
+    '];'
+  ].map(line => indent + line + cr)
+  lines.splice(start + 1, end - start - 1, ...body)
+  return lines.join('\n')
 }
 
 /**
@@ -128,12 +126,13 @@ const main = () => {
   const checkOnly = process.argv.includes('--check')
   const libSource = readFileSync(LIB_RS, 'utf8')
   const commands = extractCommands(libSource)
-  const nextBuild = buildRsContent(commands)
+  const currentBuild = readFileSync(BUILD_RS, 'utf8')
+  const nextBuild = syncBuildRs(currentBuild, commands)
   const currentCapability = readFileSync(CAPABILITY, 'utf8')
   const nextCapability = syncCapability(currentCapability, commands)
 
   const problems = []
-  if (!matchesGeneratedFile(readFileSync(BUILD_RS, 'utf8'), nextBuild)) problems.push('build.rs 的 APP_COMMANDS 块与 lib.rs 不一致')
+  if (currentBuild !== nextBuild) problems.push('build.rs 的 APP_COMMANDS 块与 lib.rs 不一致')
   if (!matchesGeneratedFile(currentCapability, nextCapability)) problems.push('capabilities/main.json 的应用命令授权与 lib.rs 不一致')
 
   if (checkOnly) {
@@ -151,8 +150,8 @@ const main = () => {
     console.log(`✅ 无需改动（${commands.length} 条命令）`)
     return
   }
-  writeFileSync(BUILD_RS, nextBuild)
-  writeFileSync(CAPABILITY, nextCapability)
+  if (currentBuild !== nextBuild) writeFileSync(BUILD_RS, nextBuild)
+  if (!matchesGeneratedFile(currentCapability, nextCapability)) writeFileSync(CAPABILITY, nextCapability)
   console.log(`✅ 已同步 ${commands.length} 条应用命令授权到 build.rs + capabilities/main.json`)
 }
 
