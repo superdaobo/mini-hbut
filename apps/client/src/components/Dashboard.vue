@@ -14,6 +14,7 @@ import { useHomeInsights } from '../features/home/useHomeInsights'
 import HomeFocusList from '../features/home/HomeFocusList.vue'
 import HomeSearchAnswer from '../features/home/HomeSearchAnswer.vue'
 import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../features/home/homeCatalog'
+import { readStoredSemesterMeta as readCachedScheduleMeta } from '../utils/semester.js'
 import { readScheduleLockDetail } from '../utils/schedule_prefetch.js'
 import { useUiSettings } from '../utils/ui_settings'
 import { buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
@@ -317,15 +318,6 @@ const handleScheduleVisibilityChanged = (event) => {
 }
 const getTodayWeekday = () => { const day = new Date(nowTick.value).getDay(); return day === 0 ? 7 : day }
 
-const readCachedScheduleMeta = () => {
-  try {
-    const cachedMeta = localStorage.getItem('hbu_schedule_meta')
-    if (!cachedMeta) return null
-    const parsed = JSON.parse(cachedMeta)
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch (_e) { return null }
-}
-
 const readCachedScheduleMetaForSemester = (targetSemester = '') => {
   const cachedMeta = readCachedScheduleMeta()
   if (!cachedMeta) return null
@@ -348,12 +340,8 @@ const getPreferredScheduleSemester = () => {
   const lockDetail = readScheduleLockDetail(props.studentId)
   const lockedSemester = String(lockDetail?.semester || '').trim()
   if (lockedSemester) return { semester: lockedSemester, source: 'lock', reason: String(lockDetail?.reason || '').trim() }
-  try {
-    const cachedMeta = localStorage.getItem('hbu_schedule_meta')
-    if (!cachedMeta) return { semester: '', source: 'none', reason: '' }
-    const parsed = JSON.parse(cachedMeta)
-    return { semester: String(parsed?.semester || '').trim(), source: 'meta', reason: '' }
-  } catch (e) { return { semester: '', source: 'none', reason: '' } }
+  const cached = readCachedScheduleMeta()
+  return { semester: String(cached?.semester || '').trim(), source: cached ? 'meta' : 'none', reason: '' }
 }
 
 const isVacationPreviousMeta = (meta = {}) => {

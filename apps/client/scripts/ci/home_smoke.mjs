@@ -328,6 +328,10 @@ async function verifyGlass(tools) {
   await page.keyboard.press('Escape')
   await $('.home-search-sheet').waitFor({ state: 'hidden' })
   await tab(1, '.schedule-view')
+  await page.waitForFunction(() => {
+    const today = document.querySelector('.schedule-view .day-col.is-today .day-num')
+    return today && Number(today.textContent) === new Date().getDate()
+  })
   await shot('lg-schedule')
   await tab(3, '.me-view')
   await shot('lg-me')

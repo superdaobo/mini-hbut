@@ -3,30 +3,11 @@
  * 原内联于 ScheduleView.vue（deriveSemesterByDate/resolveDisplayStudentId/readStoredSemester）。
  * #750：新增开学日期驱动的应选学期纯函数（resolveSemesterByStartDate）。
  */
-import { SCHEDULE_META_KEY } from '../constants'
-
-/** 按当前日期推算所在学期（9月=第一学期，3月/2月15日后=第二学期） */
-export const deriveSemesterByDate = (date = new Date()): string => {
-  const year = Number(date.getFullYear())
-  const month = Number(date.getMonth()) + 1
-  const day = Number(date.getDate())
-  let academicYearStart = year - 1
-  let term = 1
-  if (month >= 9) {
-    academicYearStart = year
-    term = 1
-  } else if (month >= 3) {
-    academicYearStart = year - 1
-    term = 2
-  } else if (month === 2 && day >= 15) {
-    academicYearStart = year - 1
-    term = 2
-  } else {
-    academicYearStart = year - 1
-    term = 1
-  }
-  return `${academicYearStart}-${academicYearStart + 1}-${term}`
-}
+export {
+  deriveSemesterByDate,
+  readStoredSemesterMeta,
+  readStoredScheduleSemester as readStoredSemester
+} from '../../../utils/semester.js'
 
 /**
  * 解析展示用学号：优先 props.studentId；主动退出后不再回退 hbu_username；
@@ -38,23 +19,6 @@ export const resolveDisplayStudentId = (studentId: string): string => {
   if (localStorage.getItem('hbu_manual_logout') === 'true') return ''
   const fallback = String(localStorage.getItem('hbu_username') || '').trim()
   return /^\d{9,10}$/.test(fallback) ? fallback : ''
-}
-
-/** 读取本地存储的学期元信息（完整 meta：semester/start_date/current_week/total_weeks 等） */
-export const readStoredSemesterMeta = (): Record<string, unknown> | null => {
-  try {
-    const raw = localStorage.getItem(SCHEDULE_META_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch {
-    return null
-  }
-}
-
-/** 读取本地存储的学期元信息中的学期键 */
-export const readStoredSemester = (): string => {
-  return String(readStoredSemesterMeta()?.semester || '').trim()
 }
 
 /**
