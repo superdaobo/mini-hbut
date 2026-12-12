@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   flushUiSettings,
-  isLiquidGlassSupported,
+  useLiquidGlassState,
   useUiSettings
 } from '../utils/ui_settings'
 import {
@@ -52,6 +52,7 @@ import {
   setNightModePreference
 } from '../utils/night_mode'
 // #773：轻量多语言（默认简体中文 + English），#787 起设置中心全量 sections 文案接入 t()
+import AppearanceThemePicker from '../features/appearance/AppearanceThemePicker.vue'
 import { setLocale, useLocale } from '../utils/app_i18n'
 
 // #787：轻量插值——将 {name} 等占位符替换为实际值（避免字符串拼接导致翻译错位）
@@ -295,8 +296,6 @@ const debugStats = computed(() => {
   return { total, errors, warns }
 })
 
-const presetEntries = computed(() => [])
-
 const toSafeText = (value) => String(value || '').trim()
 
 const formatStatusTime = (value) => {
@@ -419,22 +418,22 @@ const probeRows = computed(() => {
   ]
 })
 
-const liquidGlassSupported = isLiquidGlassSupported()
+const liquidGlass = useLiquidGlassState()
 
 // #787：选项文案改为 labelKey/descKey，渲染时经 t() 取词，locale 切换即时生效
-const cardStyleOptions = [
+const cardStyleOptions = computed(() => [
   {
     key: 'liquid',
     labelKey: 'settings.personalize.card.liquid.label',
-    descKey: liquidGlassSupported
+    descKey: liquidGlass.supported
       ? 'settings.personalize.card.liquid.desc'
       : 'settings.personalize.card.liquid.unsupported',
-    unsupported: !liquidGlassSupported
+    unsupported: !liquidGlass.supported
   },
   { key: 'glass', labelKey: 'settings.personalize.card.glass.label', descKey: 'settings.personalize.card.glass.desc' },
   { key: 'solid', labelKey: 'settings.personalize.card.solid.label', descKey: 'settings.personalize.card.solid.desc' },
   { key: 'outline', labelKey: 'settings.personalize.card.outline.label', descKey: 'settings.personalize.card.outline.desc' }
-]
+])
 
 const navStyleOptions = [
   { key: 'floating', labelKey: 'settings.personalize.nav.floating.label', descKey: 'settings.personalize.nav.floating.desc' },
@@ -748,7 +747,7 @@ const handleCopyBootDiag = async () => {
 }
 
 const setProfileOption = (field, value, label) => {
-  if (field === 'cardStyle' && value === 'liquid' && !liquidGlassSupported) {
+  if (field === 'cardStyle' && value === 'liquid' && !liquidGlass.supported) {
     showToast(t('settings.personalize.card.liquid.unsupportedToast'), 'info')
     return
   }

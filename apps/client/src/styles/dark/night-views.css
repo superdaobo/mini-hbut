@@ -516,12 +516,12 @@ html.dark body .campus-map-view .map-cover {
 }
 
 html.dark body .schedule-view {
-  background: #07111f !important;
+  background: var(--lg-shell-layer, #07111f) !important;
   color: var(--ui-text) !important;
 }
 
 html.dark body .schedule-view :is(.schedule-topbar, .date-header, .grid-body, .courses-grid, .day-column, .time-axis, .month-col) {
-  background: var(--ui-bg-page) !important;
+  background: var(--lg-schedule-layer, var(--ui-bg-page)) !important;
   border-color: rgba(148, 163, 184, 0.16) !important;
 }
 

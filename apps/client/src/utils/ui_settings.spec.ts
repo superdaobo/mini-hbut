@@ -3,6 +3,8 @@ import {
   applyUiSettings,
   isLiquidGlassSupported,
   normalizeSettings,
+  resolveAppearance,
+  useLiquidGlassState,
   resolveEffectiveLiquidGlass,
   resolveEffectiveVisualEffects
 } from './ui_settings'
@@ -64,6 +66,58 @@ describe('applyUiSettings night mode isolation', () => {
     vi.clearAllMocks()
     delete (globalThis as { document?: Document }).document
     delete (globalThis as { localStorage?: Storage }).localStorage
+  })
+
+  it('preserves the standalone dock preference for older and unknown settings', () => {
+    for (const appearanceTheme of [null, undefined, 'future', 1]) {
+      const settings = normalizeSettings({ appearanceTheme, profile: { cardStyle: 'liquid' } })
+      expect(settings.appearanceTheme).toBe('classic')
+      expect(settings.profile.cardStyle).toBe('liquid')
+      expect(resolveAppearance(settings, { supportsBackdropFilter: true })).toMatchObject({
+        active: true, fullTheme: false, lightweight: false
+      })
+    }
+    expect(normalizeSettings({ preset: 'constructor' }).preset).toBe('campus_blue')
+  })
+
+  it('applies a reversible glass theme without altering motion, palette or personal layout', () => {
+    const original = normalizeSettings({
+      background: '#ffffff', primary: '#551122', motionScale: 1.2,
+      profile: { cardStyle: 'outline', navStyle: 'compact' },
+      workspaceLayout: { home: { widgetsOrder: ['module_grid', 'today_panel'] } }
+    })
+    const glass = normalizeSettings({ ...original, appearanceTheme: 'liquid-glass' })
+    applyUiSettings(glass)
+    expect(attributes['data-ui-card']).toBe('liquid')
+    expect(attributes['data-ui-appearance']).toBe('liquid-glass')
+    expect(attributes['data-ui-liquid']).toBe('on')
+    expect(useLiquidGlassState().active).toBe(true)
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-bg-gradient', 'var(--lg-scene)')
+    const restored = normalizeSettings({ ...JSON.parse(JSON.stringify(glass)), appearanceTheme: 'classic' })
+    expect(restored).toEqual(original)
+    applyUiSettings(restored)
+    expect(attributes['data-ui-card']).toBe('outline')
+    expect(attributes['data-ui-liquid']).toBe('off')
+    expect(useLiquidGlassState().active).toBe(false)
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-bg-gradient', '#ffffff')
+  })
+
+  it.each([
+    { supportsBackdropFilter: false },
+    { deviceMemory: 2, supportsBackdropFilter: true },
+    { mobile: true, hardwareConcurrency: 2, supportsBackdropFilter: true },
+    { prefersReducedMotion: true, supportsBackdropFilter: true }
+  ])('keeps static glass and never forces refraction with %j', (probe) => {
+    const requested = normalizeSettings({ appearanceTheme: 'liquid-glass', visualEffects: 'standard' })
+    expect(resolveAppearance(requested, probe)).toMatchObject({ active: false, lightweight: true })
+  })
+
+  it('keeps the selected theme in low-power mode without a blur or active lens', () => {
+    applyUiSettings(normalizeSettings({ appearanceTheme: 'liquid-glass', visualEffects: 'reduced' }))
+    expect(attributes['data-ui-appearance']).toBe('liquid-glass')
+    expect(attributes['data-ui-liquid']).toBe('off')
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--lg-blur', '0px')
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-backdrop-blur-strong', '0px')
   })
 
   it('应用任意 UI 预设时不应改写夜晚模式类名', () => {

@@ -233,7 +233,7 @@ export const useLiquidDockPhysics = (options: {
   }
 
   const onPointerDown = (event: PointerEvent) => {
-    if (!isLiquidEnabled()) return
+    if (!isLiquidEnabled() || event.isPrimary === false || event.button !== 0 || pointerActive) return
     const el = tabBarRef.value
     if (!el) return
     event.preventDefault()
@@ -361,6 +361,14 @@ export const useLiquidDockPhysics = (options: {
       window.cancelAnimationFrame(rafId)
       rafId = 0
     }
+    pointerActive = dragMoved = false
+    pointerId = null
+    hoveredTabIndex.value = null
+    isDragging.value = isLiquidEngaged.value = false
+    vel = velSX = velSY = velDockX = velDockSX = velDockSY = velLift = pointerVel = 0
+    scaleX = scaleY = dockScaleX = dockScaleY = 1
+    rawOverEdge = pressLift = dockShiftX = 0
+    glintX = 50
   }
 
   return {

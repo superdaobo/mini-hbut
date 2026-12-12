@@ -1,0 +1,202 @@
+/*
+ * Liquid Glass is a presentation layer over the current palette and layout.
+ * A single stationary background provides detail for the dock to refract.
+ * Scrolling card lists use alpha and inset highlights, never one blur per row.
+ */
+html[data-ui-appearance='liquid-glass'] {
+  --lg-shell-layer: transparent;
+  --lg-scene:
+    radial-gradient(ellipse 95% 26% at 4% 104%, transparent 67%, #ffffff91 68%, #76ccff59 69%, transparent 82%),
+    radial-gradient(ellipse 116% 45% at 108% 116%, #92caff 12%, #bee9ffcc 59%, #ffffffa8 60%, #89dcff55 61%, transparent 74%),
+    radial-gradient(ellipse 96% 58% at -14% 70%, #a0efef99, transparent 75%),
+    radial-gradient(ellipse 72% 48% at 104% 27%, #ffddd885, transparent 78%),
+    linear-gradient(148deg, #cbeaff 0%, #e9f4ff 34%, #dde8ff 72%, #c6cfff 100%);
+  --lg-panel: linear-gradient(134deg, #ffffffdc, #ffffffaa 58%, #ffffffc9);
+  --lg-panel-edge: #ffffffc7;
+  --lg-panel-shadow:
+    inset 0 1px 0 #ffffffc9,
+    inset 0 -1px 0 #ffffff54,
+    0 6px 18px #1c579512;
+  --lg-control: #ffffff94;
+  --lg-control-ink: #214d82;
+  --lg-control-edge: #ffffffba;
+  --lg-control-shadow: inset 0 1px 0 #ffffffd9, 0 2px 9px #22569d13;
+  --lg-solid-card-bg: var(--lg-panel);
+  --lg-solid-card-border: 1px solid var(--lg-panel-edge);
+  --lg-solid-card-shadow: var(--lg-panel-shadow);
+  --lg-header: #edf6ffef;
+  --lg-dock-still: linear-gradient(146deg, #fffffff2, #edf7fff2);
+  --lg-dock-pill: linear-gradient(145deg, #ffffffa8, #aaccff66);
+  --lg-dock-ink: #183e68;
+  --lg-dock-active: #004dc5;
+  --lg-dock-shine: inset 0 1px 1px #fff, inset 0 -1px 2px #ffffff85, 0 2px 7px #2566a82e;
+  --lg-frost-bg: #f7fcffc2;
+  --lg-frost-backdrop: blur(3.5px) saturate(1.25);
+  --lg-pill-bg: var(--lg-control);
+  --lg-pill-color: var(--lg-control-ink);
+  --lg-pill-border: 1px solid var(--lg-control-edge);
+  --lg-pill-shadow: var(--lg-control-shadow);
+  --lg-sheet-bg: linear-gradient(153deg, #fbfdfff5, #eff8ffea);
+}
+
+html.dark[data-ui-appearance='liquid-glass'],
+html[data-theme='graphite_night'][data-ui-appearance='liquid-glass'] {
+  --lg-scene:
+    radial-gradient(ellipse 95% 26% at 4% 104%, transparent 67%, #87d3ff6b 68%, #15729d73 69%, transparent 82%),
+    radial-gradient(ellipse 116% 45% at 108% 116%, #103d89 12%, #28649ba8 59%, #8ce9ff77 60%, #0059aa75 61%, transparent 74%),
+    radial-gradient(ellipse 96% 58% at -14% 70%, #0b626d8c, transparent 75%),
+    radial-gradient(ellipse 72% 48% at 104% 27%, #583c706b, transparent 78%),
+    linear-gradient(148deg, #11385d, #0b172a 42%, #121933 78%, #242b57);
+  --lg-panel: linear-gradient(135deg, #213750df, #122238cc 65%, #1e2d46de);
+  --lg-panel-edge: #acd4ff2e;
+  --lg-panel-shadow: inset 0 1px 0 #c3e8ff21, inset 0 -1px 1px #a0e5ff0d, 0 6px 18px #01061829;
+  --lg-control: #223e5ac9;
+  --lg-control-ink: #d3e6ff;
+  --lg-control-edge: #c4e3ff36;
+  --lg-control-shadow: inset 0 1px 0 #b1daff21, 0 2px 9px #04152b33;
+  --lg-header: #132239f2;
+  --lg-dock-still: linear-gradient(146deg, #213c59fa, #132038fa);
+  --lg-dock-pill: linear-gradient(145deg, #b4deff40, #8abcff2e);
+  --lg-dock-ink: #e2eeff;
+  --lg-dock-active: #d3f4ff;
+  --lg-dock-shine: inset 0 1px 1px #ffffff57, inset 0 -1px 1px #ffffff1f, 0 2px 7px #040b2444;
+  --lg-frost-bg: #0e1d32cc;
+  --lg-frost-backdrop: blur(3.5px) saturate(1.16);
+  --lg-sheet-bg: linear-gradient(153deg, #20344bf7, #121e31ef);
+}
+
+html[data-ui-appearance='liquid-glass'] body,
+html[data-ui-appearance='liquid-glass'] .app-viewport {
+  background: var(--lg-scene);
+}
+html[data-ui-appearance='liquid-glass'] .app-viewport .app-shell,
+html[data-ui-appearance='liquid-glass'] .app-shell :is(.dashboard-root, .me-view, .settings-view, .notification-view, .schedule-view) {
+  background: transparent;
+}
+
+html[data-ui-appearance='liquid-glass'] .app-shell :is(
+  .home-today-card, .home-quick-card, .home-all-features, .profile-card, .status-card, .legal-card,
+  .me-view .grid-item, .settings-section, .notify-message-card, .notify-empty, .permission-card, .sync-settings-card
+) {
+  border: 1px solid var(--lg-panel-edge);
+  background: var(--lg-panel);
+  box-shadow: var(--lg-panel-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance='liquid-glass'] .dashboard-root :is(.home-today-card, .home-quick-card, .home-all-features),
+html[data-ui-appearance='liquid-glass'] :is(.settings-section, .notify-message-card) {
+  border-radius: calc(22px * var(--ui-radius-scale, 1));
+}
+
+html[data-ui-appearance='liquid-glass'] .dashboard-root .home-course-highlight {
+  background:
+    radial-gradient(ellipse 80% 98% at 25% -38%, #86dbff80, transparent 86%),
+    linear-gradient(120deg, #155ddf, #1177d9 60%, #2297cc);
+  box-shadow: inset 0 1px 1px #ffffff80, 0 5px 13px #1c5fb526;
+}
+
+html[data-ui-appearance='liquid-glass'] .app-shell :is(.home-search-pill, .home-weather-pill, .dashboard-header .header-pill) {
+  background: var(--lg-control);
+  color: var(--lg-control-ink);
+  border: 1px solid var(--lg-control-edge);
+  border-radius: 999px;
+  box-shadow: var(--lg-control-shadow);
+}
+html[data-ui-appearance='liquid-glass'] .dashboard-root .home-weather-pill {
+  padding: .45rem .9rem;
+  line-height: 1.35;
+}
+html[data-ui-appearance='liquid-glass'] .dashboard-root .quick-entry-icon,
+html[data-ui-appearance='liquid-glass'] .me-view .grid-icon-box {
+  box-shadow: inset 0 1px 1px #ffffff66, 0 2px 6px #13508b0f;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell :is(
+  .settings-page-header, .settings-tab-bar, .schedule-header
+) {
+  background: var(--lg-header);
+}
+
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar .tab-liquid-pill-body {
+  background: var(--lg-dock-pill);
+  box-shadow: var(--lg-dock-shine);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid] .bottom-tab-bar .tab-item {
+  color: var(--lg-dock-ink);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid] .bottom-tab-bar .tab-item.active {
+  color: var(--lg-dock-active);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] .bottom-tab-bar.glass-card {
+  border-radius: 999px;
+  border: 1px solid var(--lg-panel-edge);
+  --lg-glass-card-bg: var(--lg-dock-still);
+  --lg-glass-card-edge: var(--lg-panel-edge);
+  background: var(--lg-dock-still);
+  box-shadow: var(--lg-panel-shadow);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] .bottom-tab-bar .tab-item.active {
+  border-radius: 999px;
+  background: var(--lg-dock-pill);
+  box-shadow: var(--lg-dock-shine);
+}
+html[data-ui-appearance='liquid-glass'] :is(
+  .modal-pop-card, .home-search-sheet, .home-notice-panel, .weather-detail-panel, .ios26-select-sheet
+) {
+  background: var(--lg-sheet-bg);
+  border: 1px solid var(--lg-panel-edge);
+  box-shadow: var(--lg-sheet-shadow);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] :is(
+  .bottom-tab-bar.glass-card, .modal-pop-card, .home-search-sheet, .home-notice-panel,
+  .weather-detail-panel, .ios26-select-sheet, .settings-page-header, .settings-tab-bar,
+  .home-search-pill, .home-weather-pill, .schedule-header
+) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-section {
+  --lg-glass-card-bg: var(--lg-panel);
+  --lg-glass-card-edge: var(--lg-panel-edge);
+}
+html[data-ui-appearance='liquid-glass'] .me-view .func-grid {
+  background: transparent;
+  border: 0;
+}
+html[data-ui-appearance='liquid-glass'] .me-view .grid-item {
+  min-width: 0;
+  border-radius: 18px;
+}
+
+/* Keep solid contrast behind dates and text. Course colors and grid geometry
+   belong to the timetable, including custom backgrounds. */
+html[data-ui-appearance='liquid-glass'] .schedule-view .timetable-container {
+  --lg-timetable-base: transparent;
+  --lg-schedule-layer: transparent;
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view :is(.date-header, .schedule-topbar) {
+  --lg-schedule-layer: var(--lg-header);
+  background: var(--lg-schedule-layer);
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view .grid-body {
+  --lg-schedule-layer: var(--lg-panel);
+  background: var(--lg-schedule-layer);
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view .grid-body :is(.courses-grid, .day-column, .time-axis) {
+  --lg-schedule-layer: transparent;
+  background: transparent;
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view .time-end {
+  color: var(--ui-muted);
+}
+html.dark[data-ui-appearance='liquid-glass'] .schedule-view .line-row::after {
+  opacity: .21;
+}
+html.dark[data-ui-appearance='liquid-glass'] .schedule-view .period-num {
+  color: #bdd1e9;
+}
+html.dark[data-ui-appearance='liquid-glass'] .dashboard-root .home-course-highlight button,
+html.dark[data-ui-appearance='liquid-glass'] .dashboard-root .home-quick-card .text-blue-500 {
+  color: #aed9ff;
+}

@@ -240,8 +240,8 @@ html.dark .border-gray-200 {
 /* ─── 毛玻璃卡片 ─── */
 html.dark:not([data-ui-liquid='on']) .glass-card,
 html.dark[data-ui-liquid='on'] .glass-card:not(.lg-lens-bar):not(.lg-pill):not(.lg-sheet):not(.bottom-tab-bar) {
-  background: rgba(30, 41, 59, 0.85) !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background: var(--lg-glass-card-bg, rgba(30, 41, 59, 0.85)) !important;
+  border-color: var(--lg-glass-card-edge, rgba(148, 163, 184, 0.15)) !important;
 }
 
 html.dark .glass-card-warning {
@@ -303,7 +303,7 @@ html.dark .gradient-card {
 
 /* ─── 课表页面 ─── */
 html.dark .schedule-view {
-  background-color: var(--ui-bg-page) !important;
+  background-color: var(--lg-shell-layer, var(--ui-bg-page)) !important;
 }
 
 html.dark .schedule-header {
@@ -316,7 +316,7 @@ html.dark .schedule-view [class*="schedule-body"],
 html.dark .schedule-view [class*="schedule-table"],
 html.dark .schedule-view [class*="timetable"],
 html.dark .schedule-view .bg-white {
-  background-color: var(--ui-bg-page) !important;
+  background-color: var(--lg-timetable-base, var(--ui-bg-page)) !important;
 }
 
 /* 课表页面 - 周选择器（修复双重边框） */
@@ -352,7 +352,7 @@ html.dark .schedule-view .week-header,
 html.dark .schedule-view .day-header,
 html.dark .schedule-view [class*="day-col-header"],
 html.dark .schedule-view [class*="date-row"] {
-  background: var(--ui-bg-page) !important;
+  background: var(--lg-schedule-layer, var(--ui-bg-page)) !important;
   border-color: rgba(148, 163, 184, 0.1) !important;
   color: var(--ui-text-muted) !important;
 }
@@ -378,7 +378,7 @@ html.dark .schedule-view [class*="grid-container"],
 html.dark .schedule-view [class*="courses-grid"],
 html.dark .schedule-view [class*="grid-body"],
 html.dark .schedule-view [class*="timetable-body"] {
-  background: var(--ui-bg-page) !important;
+  background: var(--lg-schedule-layer, var(--ui-bg-page)) !important;
 }
 
 /* 课表 - 网格线（增加区分度） */

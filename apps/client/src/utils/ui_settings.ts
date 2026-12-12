@@ -1,4 +1,4 @@
-import { effectScope, reactive, watch } from 'vue'
+import { effectScope, reactive, readonly, watch } from 'vue'
 import {
   buildDefaultWorkspaceLayout,
   HOME_MODULE_ORDER_DEFAULT,
@@ -50,14 +50,26 @@ const resolveEffectiveVisualEffects = (
 const resolveEffectiveLiquidGlass = (
   cardStyle: UiSettingsProfile['cardStyle'],
   visualEffects: VisualEffectsMode,
-  probe?: DeviceCapabilityProbe
-): 'on' | 'off' => {
-  if (cardStyle !== 'liquid') return 'off'
-  if (visualEffects === 'reduced') return 'off'
-  return isLiquidGlassSupported(probe) ? 'on' : 'off'
-}
+  probe?: DeviceCapabilityProbe,
+  supported = isLiquidGlassSupported(probe)
+): 'on' | 'off' => cardStyle === 'liquid' && visualEffects !== 'reduced' && supported ? 'on' : 'off'
 
 type UiSettingsState = typeof SYSTEM_UI_SETTINGS
+
+// The full theme overlays appearance only. It never overwrites the user's custom
+// palette, dimensions, motion preference or the experimental dock-only style.
+const liquidState = reactive({ active: false, supported: false })
+export const useLiquidGlassState = () => readonly(liquidState)
+
+export const resolveAppearance = (settings: UiSettingsState, probe?: DeviceCapabilityProbe) => {
+  const fullTheme = settings.appearanceTheme === 'liquid-glass'
+  const cardStyle = fullTheme ? 'liquid' : settings.profile.cardStyle
+  const supported = isLiquidGlassSupported(probe)
+  const active = resolveEffectiveLiquidGlass(cardStyle, settings.visualEffects, probe, supported) === 'on'
+  const effects = active ? 'standard' : resolveEffectiveVisualEffects(settings.visualEffects, probe)
+  const lightweight = fullTheme && !active
+  return { fullTheme, active, supported, lightweight, cardStyle, effects }
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object'
@@ -182,7 +194,8 @@ const normalizeSettings = (raw: unknown): UiSettingsState => {
     workspaceLayout: normalizeWorkspaceLayout(raw.workspaceLayout)
   }
 
-  if (!UI_PRESETS[merged.preset]) {
+  merged.appearanceTheme = raw.appearanceTheme === 'liquid-glass' ? 'liquid-glass' : 'classic'
+  if (!Object.prototype.hasOwnProperty.call(UI_PRESETS, merged.preset)) {
     merged.preset = base.preset
   }
   merged.customCss = typeof merged.customCss === 'string' ? merged.customCss : ''
@@ -276,7 +289,11 @@ const applyUiSettings = (settings: UiSettingsState) => {
   const isDark = currentPreset?.category === 'dark' || isNightModeEnabled()
   const textColor = isDark ? DARK_UI_TEXT : settings.text
   const mutedColor = isDark ? DARK_UI_MUTED : settings.muted
-  const bgGradient = isDark ? DARK_UI_BG_GRADIENT : settings.background
+  const { fullTheme, active, supported, lightweight, cardStyle, effects: effectiveVisualEffects } = resolveAppearance(settings)
+  const effectiveLiquidGlass = active ? 'on' : 'off'
+  const bgGradient = fullTheme
+    ? 'var(--lg-scene)'
+    : isDark ? DARK_UI_BG_GRADIENT : settings.background
 
   const surface = isDark
     ? `rgba(15, 23, 42, ${settings.surfaceOpacity})`
@@ -307,14 +324,6 @@ const applyUiSettings = (settings: UiSettingsState) => {
 
   // 同步主题色到 Android 小组件
   import('./widget_bridge').then(m => m.writeWidgetThemeColor(settings.primary)).catch(() => {})
-  const liquidSupported = isLiquidGlassSupported()
-  const effectiveLiquidGlass = resolveEffectiveLiquidGlass(settings.profile.cardStyle, settings.visualEffects)
-  const rawEffectiveVisualEffects = resolveEffectiveVisualEffects(settings.visualEffects)
-  // 若设备满足液态玻璃兼容基线且用户选择了 liquid（且未手动开启 reduced），允许真实硬件 backdrop-filter 渲染
-  const effectiveVisualEffects =
-    effectiveLiquidGlass === 'on' && settings.visualEffects !== 'reduced'
-      ? 'standard'
-      : rawEffectiveVisualEffects
   const effectiveMotionScale =
     effectiveVisualEffects === 'reduced'
       ? Math.min(settings.motionScale, 0.35)
@@ -335,8 +344,9 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.style.setProperty('--glass-border', border)
   root.style.setProperty('--text-color', textColor)
 
-  const backdropBlur = effectiveVisualEffects === 'reduced' ? '0px' : '12px'
-  const backdropBlurStrong = effectiveVisualEffects === 'reduced' ? '0px' : '16px'
+  const omitBlur = lightweight || effectiveVisualEffects === 'reduced'
+  const backdropBlur = omitBlur ? '0px' : '12px'
+  const backdropBlurStrong = omitBlur ? '0px' : '16px'
   const cardBg = isDark ? 'rgba(30, 41, 59, 0.92)' : 'rgba(255, 255, 255, 0.94)'
   const surfaceElevated = isDark ? '#1e293b' : '#ffffff'
 
@@ -349,7 +359,8 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.style.setProperty('--lg-saturate', effectiveLiquidGlass === 'on' ? '195%' : '130%')
 
   root.setAttribute('data-theme', settings.preset)
-  root.setAttribute('data-ui-card', settings.profile.cardStyle)
+  root.setAttribute('data-ui-appearance', settings.appearanceTheme)
+  root.setAttribute('data-ui-card', cardStyle)
   root.setAttribute('data-ui-nav', settings.profile.navStyle)
   root.setAttribute('data-ui-density', settings.profile.density)
   root.setAttribute('data-ui-icon', settings.profile.iconStyle)
@@ -357,36 +368,29 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.setAttribute('data-ui-effects-mode', settings.visualEffects)
   root.setAttribute('data-ui-effects', effectiveVisualEffects)
   root.setAttribute('data-ui-liquid', effectiveLiquidGlass)
-  root.setAttribute('data-ui-liquid-supported', liquidSupported ? '1' : '0')
+  root.setAttribute('data-ui-liquid-supported', supported ? '1' : '0')
+  liquidState.supported = supported
+  liquidState.active = active
 
   applyCustomCode(settings)
 }
 
 const flushUiSettings = () => {
   const normalized = normalizeSettings(state)
-  let needsPatch = false
   const stateRecord = state as Record<string, unknown>
   for (const key of Object.keys(normalized)) {
     if (key === 'profile' || key === 'workspaceLayout') continue
     if (stateRecord[key] !== normalized[key as keyof UiSettingsState]) {
-      needsPatch = true
       stateRecord[key] = normalized[key as keyof UiSettingsState]
     }
   }
   if (!isProfileEqual(normalized.profile, state.profile)) {
-    needsPatch = true
     state.profile = { ...normalized.profile }
   }
   const nextLayoutText = JSON.stringify(normalized.workspaceLayout)
   const prevLayoutText = JSON.stringify(state.workspaceLayout)
   if (nextLayoutText !== prevLayoutText) {
-    needsPatch = true
     state.workspaceLayout = cloneWorkspaceLayout(normalized.workspaceLayout)
-  }
-  if (!needsPatch) {
-    storeSettings(normalized)
-    applyUiSettings(normalized)
-    return
   }
   storeSettings(normalized)
   applyUiSettings(normalized)
@@ -408,7 +412,7 @@ const initUiSettings = () => {
     if (typeof window.matchMedia === 'function') {
       const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
       const onMotionPreferenceChange = () => {
-        if (state.visualEffects === 'auto') {
+        if (state.visualEffects === 'auto' || state.appearanceTheme === 'liquid-glass' || state.profile.cardStyle === 'liquid') {
           applyUiSettings(normalizeSettings(state))
         }
       }
@@ -422,26 +426,8 @@ const initUiSettings = () => {
 
   scope = effectScope()
   scope.run(() => {
-    const sync = () => {
-      const normalized = normalizeSettings(state)
-      const stateRecord = state as Record<string, unknown>
-      for (const key of Object.keys(normalized)) {
-        if (key === 'profile' || key === 'workspaceLayout') continue
-        if (stateRecord[key] !== normalized[key as keyof UiSettingsState]) {
-          stateRecord[key] = normalized[key as keyof UiSettingsState]
-        }
-      }
-      if (!isProfileEqual(normalized.profile, state.profile)) {
-        state.profile = { ...normalized.profile }
-      }
-      if (JSON.stringify(normalized.workspaceLayout) !== JSON.stringify(state.workspaceLayout)) {
-        state.workspaceLayout = cloneWorkspaceLayout(normalized.workspaceLayout)
-      }
-      storeSettings(normalized)
-      applyUiSettings(normalized)
-    }
-    sync()
-    watch(state, sync, { deep: true })
+    flushUiSettings()
+    watch(state, flushUiSettings, { deep: true })
   })
 }
 

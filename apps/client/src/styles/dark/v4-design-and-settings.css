@@ -660,16 +660,16 @@ html.dark [style*="color: rgb(31, 41, 55)"] {
 
 /* ─── 全局：确保所有页面容器背景为深色 ─── */
 html.dark .view-transition-root {
-  background: var(--ui-bg-page) !important;
+  background: var(--lg-shell-layer, var(--ui-bg-page)) !important;
 }
 
 /* 确保 max-width 页面外部区域也是深色 */
 html.dark .app-shell {
-  background: var(--ui-bg-page) !important;
+  background: var(--lg-shell-layer, var(--ui-bg-page)) !important;
 }
 
 html.dark .app-shell > .view-transition-root {
-  background: var(--ui-bg-page) !important;
+  background: var(--lg-shell-layer, var(--ui-bg-page)) !important;
   min-width: 100% !important;
 }
 

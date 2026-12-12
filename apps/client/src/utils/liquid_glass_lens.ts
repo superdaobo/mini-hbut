@@ -381,7 +381,8 @@ export const syncLiquidGlassLensFilters = (dockWidth = 354, dockHeight = 67): bo
   return true
 }
 
-export const mountLiquidGlassLensFilters = (): boolean => syncLiquidGlassLensFilters()
+export const mountLiquidGlassLensFilters = (): boolean =>
+  (typeof document !== 'undefined' && !!document.getElementById(SVG_CONTAINER_ID)) || syncLiquidGlassLensFilters()
 
 export const unmountLiquidGlassLensFilters = (): void => {
   lastDockW = 0

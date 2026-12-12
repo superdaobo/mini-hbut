@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import { useLiquidGlassState } from './utils/ui_settings'
 import UpdateDialog from './components/UpdateDialog.vue'
 import AnnouncementDetailModal from './components/AnnouncementDetailModal.vue'
 import { useAnnouncementModalNavigation } from './app/composables/useAnnouncementModalNavigation'
@@ -17,7 +18,7 @@ import { useLocale } from './utils/app_i18n'
 import { provideSearchShortcut } from './features/home/useSearchShortcut'
 import { attachLiquidGlassPerfGuard } from './composables/useLiquidGlassPerf'
 import { useLiquidDockPhysics } from './composables/useLiquidDockPhysics'
-import { syncLiquidGlassLensFilters, unmountLiquidGlassLensFilters } from './utils/liquid_glass_lens'
+import { mountLiquidGlassLensFilters, syncLiquidGlassLensFilters, unmountLiquidGlassLensFilters } from './utils/liquid_glass_lens'
 
 // #773：响应式 locale + t，供底部 TabBar 标签使用（语言切换即时生效）
 const { t: tLocale } = useLocale()
@@ -95,8 +96,7 @@ const {
 } = useAnnouncementModalNavigation({ showAnnouncementModal, openAnnouncement, closeAnnouncement })
 
 const tabBarRef = ref<HTMLElement | null>(null)
-let detachLiquidPerfGuard: (() => void) | null = null
-let dockResizeObserver: ResizeObserver | null = null
+const liquidGlass = useLiquidGlassState()
 
 const {
   isLiquidEngaged: tabLiquidEngaged,
@@ -114,27 +114,6 @@ const {
   onSelectTab: (tab) => handleTabChange(tab)
 })
 
-const syncDockLensToElement = () => {
-  const el = tabBarRef.value
-  if (el && el.offsetWidth > 0 && el.offsetHeight > 0) {
-    syncLiquidGlassLensFilters(el.offsetWidth, el.offsetHeight)
-  } else {
-    syncLiquidGlassLensFilters()
-  }
-}
-
-const attachDockResizeObserver = (el: HTMLElement | null) => {
-  dockResizeObserver?.disconnect()
-  dockResizeObserver = null
-  syncDockLensToElement()
-  if (typeof ResizeObserver !== 'undefined' && el) {
-    dockResizeObserver = new ResizeObserver(() => {
-      syncDockLensToElement()
-    })
-    dockResizeObserver.observe(el)
-  }
-}
-
 provideSearchShortcut(currentView, () =>
   showSplash.value || showUpdateDialog.value || showForceUpdate.value || showLoginPrompt.value ||
   showExitDialog.value || showDailyAccessDialog.value || showAnnouncementModal.value ||
@@ -142,24 +121,41 @@ provideSearchShortcut(currentView, () =>
   () => handleTabChange('home')
 )
 
-watch(tabBarRef, (el) => {
-  attachDockResizeObserver(el)
-})
+// The sheet filters are also used on detail pages where the dock is hidden.
+// Keep them for the enabled session and resize only for an actual dock.
+watch(() => liquidGlass.active, (active, _, cleanup) => {
+  if (!active) return
+  const detach = attachLiquidGlassPerfGuard()
+  cleanup(() => {
+    detach()
+    unmountLiquidGlassLensFilters()
+    document.documentElement.removeAttribute('data-ui-liquid-perf')
+  })
+}, { immediate: true, flush: 'post' })
 
 onMounted(() => {
-  attachDockResizeObserver(tabBarRef.value)
-  syncLiquidDockInitial()
-  detachLiquidPerfGuard = attachLiquidGlassPerfGuard()
+  if (!tabBarRef.value && liquidGlass.active) mountLiquidGlassLensFilters()
 })
 
-onBeforeUnmount(() => {
-  dockResizeObserver?.disconnect()
-  dockResizeObserver = null
-  disposeLiquidDock()
-  detachLiquidPerfGuard?.()
-  detachLiquidPerfGuard = null
-  unmountLiquidGlassLensFilters()
-})
+watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
+  if (!active) return
+  if (!el) {
+    mountLiquidGlassLensFilters()
+    return
+  }
+  const resize = () => {
+    if (el !== tabBarRef.value || !liquidGlass.active) return
+    if (el.offsetWidth > 0 && el.offsetHeight > 0) syncLiquidGlassLensFilters(el.offsetWidth, el.offsetHeight)
+  }
+  syncLiquidDockInitial()
+  resize()
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize)
+  observer?.observe(el)
+  cleanup(() => {
+    observer?.disconnect()
+    disposeLiquidDock()
+  })
+}, { flush: 'post' })
 </script>
 
 <template>
@@ -216,13 +212,14 @@ onBeforeUnmount(() => {
     @pointermove="onTabBarPointerMove"
     @pointerup="onTabBarPointerUp"
     @pointercancel="onTabBarPointerCancel"
+    @lostpointercapture="onTabBarPointerCancel"
   >
       <span class="lg-rim-layer tab-liquid-rim-layer" aria-hidden="true" />
       <span class="lg-frost-layer tab-liquid-frost-layer" aria-hidden="true" />
       <span class="tab-liquid-pill" aria-hidden="true">
         <span class="tab-liquid-pill-body" />
       </span>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'home', 'is-lens-hover': tabLiquidHoverIndex === 0 }" @click="handleTabChange('home')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'home', 'is-lens-hover': tabLiquidHoverIndex === 0 }" :aria-current="activeTab === 'home' ? 'page' : undefined" @click="handleTabChange('home')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <path d="M3 10.8L12 3l9 7.8V21a1 1 0 0 1-1 1h-5.3a1 1 0 0 1-1-1v-5h-3.4v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V10.8z" />
@@ -230,7 +227,7 @@ onBeforeUnmount(() => {
         </span>
         <span class="tab-label">{{ tLocale('tab.home') }}</span>
       </button>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'schedule', 'is-lens-hover': tabLiquidHoverIndex === 1 }" @click="handleTabChange('schedule')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'schedule', 'is-lens-hover': tabLiquidHoverIndex === 1 }" :aria-current="activeTab === 'schedule' ? 'page' : undefined" @click="handleTabChange('schedule')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <rect x="3.2" y="4.5" width="17.6" height="16.3" rx="3.1" />
@@ -239,7 +236,7 @@ onBeforeUnmount(() => {
         </span>
         <span class="tab-label">{{ tLocale('tab.schedule') }}</span>
       </button>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'notifications', 'is-lens-hover': tabLiquidHoverIndex === 2 }" @click="handleTabChange('notifications')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'notifications', 'is-lens-hover': tabLiquidHoverIndex === 2 }" :aria-current="activeTab === 'notifications' ? 'page' : undefined" @click="handleTabChange('notifications')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <path d="M12 3.5a5.8 5.8 0 0 0-5.8 5.8v3.2c0 .8-.2 1.6-.6 2.3L4.3 17a1.3 1.3 0 0 0 1.1 2h13.2a1.3 1.3 0 0 0 1.1-2l-1.3-2.2a4.7 4.7 0 0 1-.6-2.3V9.3A5.8 5.8 0 0 0 12 3.5z" />
@@ -248,7 +245,7 @@ onBeforeUnmount(() => {
         </span>
         <span class="tab-label">{{ tLocale('tab.notifications') }}</span>
       </button>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'me', 'is-lens-hover': tabLiquidHoverIndex === 3 }" @click="handleTabChange('me')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'me', 'is-lens-hover': tabLiquidHoverIndex === 3 }" :aria-current="activeTab === 'me' ? 'page' : undefined" @click="handleTabChange('me')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <circle cx="12" cy="8" r="4.1" />
