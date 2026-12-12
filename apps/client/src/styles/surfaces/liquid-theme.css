@@ -224,6 +224,7 @@ html[data-ui-appearance='liquid-glass'] :is(
   box-shadow: var(--lg-sheet-shadow);
 }
 html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] :is(
+  .home-search-overlay, .home-notice-overlay, .t-modal__overlay, .weather-detail-overlay, .weather-detail-overlay [class*="backdrop-blur"],
   .bottom-tab-bar.glass-card, .modal-pop-card, .home-search-sheet, .home-notice-panel,
   .weather-detail-panel, .ios26-select-overlay, .ios26-select-sheet, .settings-page-header, .settings-tab-bar,
   .home-search-pill, .home-weather-pill, .schedule-header
