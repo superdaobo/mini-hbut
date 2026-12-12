@@ -1,5 +1,7 @@
 export type UiThemeCategory = 'light' | 'dark' | 'vivid' | 'neutral'
 export type AppearanceTheme = 'classic' | 'liquid-glass'
+export const HOME_LAYOUTS = ['glance', 'timeline', 'pocket', 'compact'] as const
+export type HomeLayout = typeof HOME_LAYOUTS[number]
 
 export type CardStyle = 'liquid' | 'glass' | 'solid' | 'outline'
 export type NavStyle = 'floating' | 'pill' | 'compact'
@@ -242,6 +244,7 @@ export const UI_PRESETS: Record<string, UiPreset> = {
 
 export const SYSTEM_UI_SETTINGS = {
   appearanceTheme: 'classic' as AppearanceTheme,
+  homeLayout: 'compact' as HomeLayout,
   preset: 'campus_blue',
   primary: UI_PRESETS.campus_blue.primary,
   secondary: UI_PRESETS.campus_blue.secondary,

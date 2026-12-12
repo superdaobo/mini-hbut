@@ -14,6 +14,18 @@ vi.mock('./widget_bridge', () => ({
 }))
 
 describe('applyUiSettings night mode isolation', () => {
+  it('keeps home layout independent from glass, workspace order and motion', () => {
+    for (const homeLayout of ['glance', 'timeline', 'pocket', 'compact']) {
+      const raw = { homeLayout, appearanceTheme: 'liquid-glass', motionScale: 1.1,
+        workspaceLayout: { home: { widgetsOrder: ['module_grid', 'today_panel'] } } }
+      const updated = normalizeSettings(normalizeSettings(raw))
+      expect(updated).toMatchObject(raw)
+      expect(normalizeSettings({ ...updated, appearanceTheme: 'classic' }).homeLayout).toBe(homeLayout)
+    }
+    expect(normalizeSettings({ homeLayout: 'unknown' }).homeLayout).toBe('compact')
+    expect(normalizeSettings({}).homeLayout).toBe('compact')
+  })
+
   let attributes: Record<string, string>
   let stored: Record<string, string>
   let mockRoot: {

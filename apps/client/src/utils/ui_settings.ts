@@ -2,6 +2,7 @@ import { effectScope, reactive, readonly, watch } from 'vue'
 import {
   buildDefaultWorkspaceLayout,
   HOME_MODULE_ORDER_DEFAULT,
+  HOME_LAYOUTS,
   HOME_WIDGET_ORDER_DEFAULT,
   NOTIFICATION_CARD_ORDER_DEFAULT,
   SYSTEM_UI_SETTINGS,
@@ -197,6 +198,7 @@ const normalizeSettings = (raw: unknown): UiSettingsState => {
   }
 
   merged.appearanceTheme = raw.appearanceTheme === 'liquid-glass' ? 'liquid-glass' : 'classic'
+  if (!HOME_LAYOUTS.includes(merged.homeLayout)) merged.homeLayout = base.homeLayout
   if (!Object.prototype.hasOwnProperty.call(UI_PRESETS, merged.preset)) {
     merged.preset = base.preset
   }
