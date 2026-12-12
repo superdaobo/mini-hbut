@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDormSelection, matchesDorm, readDorm, saveDorm } from './dorm_selection'
 import { TEST_ACCOUNT } from './test_account.js'
+import { setAcademicAccount } from '../features/academic/academicSession'
 
 const path = ['a', 'b', 'merged_5_31_32', 'r']
 const storage = new Map<string, string>()
 const save = (k: string, v: unknown) => storage.set(k, JSON.stringify(v))
 
 beforeEach(() => {
+  setAcademicAccount('')
+  setAcademicAccount(TEST_ACCOUNT.studentId)
   storage.clear()
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => storage.get(k) ?? null,
@@ -22,6 +25,9 @@ describe('account-specific dorm selection', () => {
     saveDorm('B', ['a', 'c', '1', 's'], 'two', 'extra')
     expect(readDorm('B')?.acRoom).toBe('')
     expect(readDorm(TEST_ACCOUNT.studentId)?.label).toBe('Demo')
+    expect(storage.size).toBe(2)
+    setAcademicAccount('A')
+    expect(readDorm(TEST_ACCOUNT.studentId)).toBeNull()
     expect(readDorm('A')).toEqual({ path, label: 'one', acRoom: 'cool' })
     expect(matchesDorm(readDorm('A'), path)).toBe(true)
     expect(matchesDorm(readDorm('B'), path)).toBe(false)

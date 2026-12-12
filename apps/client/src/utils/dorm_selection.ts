@@ -1,6 +1,7 @@
 import { dormLayers, meterCacheKey, meterReading } from '../domain/electricity'
 import { readStoredEntry } from './local_cache_storage'
 import { isTestAccountStudentId } from './test_account.js'
+import { captureAcademicSession } from '../features/academic/academicSession'
 
 export interface DormSelection {
   path: string[]
@@ -30,9 +31,10 @@ export function matchesDorm(selection: DormSelection | null, value: unknown): bo
   return !!selection && !!path && selection.path.every((id, index) => id === path[index])
 }
 
-function keyFor(sid: string, demo: boolean): string {
-  return demo ? 'hbu_dorm_selection_v2:demo' : `hbu_dorm_selection_v2:student:${sid}`
-}
+const keyFor = (sid: string) => `hbu_dorm_selection_v2:student:${sid}`
+
+// Demo views share a selection in memory, never reading persistent rooms.
+let preview: { dorm: DormSelection; current: () => boolean } | null = null
 
 // The old key has no owner. Only reuse meters with an independent successful
 // reading under this exact account. Resolve labels again from the campus tree.
@@ -61,10 +63,11 @@ function readLegacy(sid: string): DormSelection | null {
 
 export function readDorm(studentId: string, demo = isTestAccountStudentId(studentId)): DormSelection | null {
   const sid = String(studentId ?? '').trim()
-  if (!sid && !demo) return null
+  if (demo) return preview?.current() ? { ...preview.dorm, path: [...preview.dorm.path] } : null
+  if (!sid) return null
   try {
-    const raw = localStorage.getItem(keyFor(sid, demo))
-    if (raw == null) return demo ? null : readLegacy(sid)
+    const raw = localStorage.getItem(keyFor(sid))
+    if (raw == null) return readLegacy(sid)
     const data = JSON.parse(raw)
     const path = normalizePath(data?.path)
     if (!path) return null
@@ -84,13 +87,15 @@ export function saveDorm(
 ): boolean {
   const sid = String(studentId ?? '').trim()
   const path = normalizePath(selection)
-  if ((!sid && !demo) || !path) return false
+  if (!sid || !path) return false
   try {
-    localStorage.setItem(keyFor(sid, demo), JSON.stringify({
+    const dorm = {
       path,
       label: String(label ?? '').trim(),
       acRoom: dormLayers(path[2]).acLayerId ? normalizeDormPathValue(acRoom) : ''
-    }))
+    }
+    if (demo) preview = { dorm, current: captureAcademicSession(sid).current }
+    else localStorage.setItem(keyFor(sid), JSON.stringify(dorm))
     return true
   } catch {
     return false

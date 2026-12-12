@@ -7,6 +7,7 @@ import { isVerifiedFree } from '../../utils/classroom_result.js'
 import { readClassroomSnapshotFor, type ClassroomRole } from '../../utils/classroom_snapshot'
 import { powerStateKeyFor, readJSON, snapshotKeyFor } from '../../utils/notify_center_util'
 import { readDorm } from '../../utils/dorm_selection'
+import { usageEstimate, type UsageEstimate } from '../electricity/meterHistory'
 import { compareSemesterDesc, getPreferredSemesterFast } from '../../utils/semester.js'
 import { isTestAccountStudentId, TEST_ACCOUNT } from '../../utils/test_account.js'
 import { resolveTestAccountCachePayload } from '../../utils/test_account_fixtures.js'
@@ -25,6 +26,7 @@ type Reader = (key: string) => Cached | null
 export type HomeExam = ExamTime & { name: string; location: string }
 export type HomeMeter = {
   kind: 'light' | 'ac'
+  estimate?: UsageEstimate | null
   quantity: number | null
   balance: number | null
   timestamp: number
@@ -56,7 +58,8 @@ const empty = (demo: boolean): HomeSnapshot => ({
 // 同一表可能先后由手动查询和后台巡检更新。分别比较各表的采集时间，不把缺失值补成零。
 function readMeters(sid: string, demo: boolean, read: Reader, now: number) {
   const result: HomeMeter[] = []
-  const add = (kind: HomeMeter['kind'], input: Cached | null, state: Fields = {}) => {
+  const add = (kind: HomeMeter['kind'], key: string, state: Fields = {}) => {
+    const input = read(key)
     const at = Date.parse(text(state.updated_at))
     const power = input?.data
     const primary = input && power?.success === true && fresh(input.timestamp, now, day) ? input : null
@@ -66,28 +69,31 @@ function readMeters(sid: string, demo: boolean, read: Reader, now: number) {
     }
     if (fresh(at, now, day) && at > (primary?.timestamp || 0) &&
         (backup.quantity !== null || backup.balance !== null)) {
-      result.push({ kind, ...backup, timestamp: at })
+      result.push({ kind, ...backup, timestamp: at, estimate: usageEstimate(key, backup.quantity, at, now) })
     } else if (primary) {
       const quantity = meterReading(primary.data.quantity)
       const balance = meterReading(primary.data.balance)
-      if (quantity !== null || balance !== null) result.push({ kind, quantity, balance, timestamp: primary.timestamp })
+      if (quantity !== null || balance !== null) result.push({
+        kind, quantity, balance, timestamp: primary.timestamp,
+        estimate: primary.data.offline ? null : usageEstimate(key, quantity, primary.timestamp, now)
+      })
     }
   }
-  if (demo) {
-    add('light', read(`electricity:${sid}:light`))
+  const selected = readDorm(sid, demo)
+  if (demo && !selected) {
+    add('light', `electricity:${sid}:light`)
+    add('ac', `electricity:${sid}:dy1-ac3-302`)
     return result
   }
-  const selected = readDorm(sid)
   if (!selected) return result
   const { path, acRoom } = selected
   const [area, building, layer, room] = path
   const { lightLayerId, acLayerId } = dormLayers(layer)
   if (!lightLayerId) return result
-  const state = fields(readJSON(powerStateKeyFor(sid, path.join('-'))))
-  add('light', read(meterCacheKey(sid, area, building, lightLayerId, room)), state)
-  if (acLayerId) {
-    const ac = acRoom ? read(meterCacheKey(sid, area, building, acLayerId, acRoom)) : null
-    add('ac', ac, state.is_dual === true ? state : {})
+  const state = demo ? {} : fields(readJSON(powerStateKeyFor(sid, path.join('-'))))
+  add('light', meterCacheKey(sid, area, building, lightLayerId, room), state)
+  if (acLayerId && acRoom) {
+    add('ac', meterCacheKey(sid, area, building, acLayerId, acRoom), state.is_dual === true ? state : {})
   }
   return result
 }
@@ -168,7 +174,9 @@ export function currentHomeSnapshot(snapshot: HomeSnapshot, now: number): HomeSn
     exams: fresh(snapshot.examAt, now, 7 * day) ? snapshot.exams.filter(exam => exam.end > now) : [],
     grades: fresh(snapshot.gradeAt, now, 30 * day) ? snapshot.grades : [],
     gradeUpdateAt: fresh(snapshot.gradeUpdateAt, now, day) ? snapshot.gradeUpdateAt : 0,
-    meters: snapshot.meters.filter(meter => fresh(meter.timestamp, now, day)),
+    meters: snapshot.meters.filter(meter => fresh(meter.timestamp, now, day)).map(meter =>
+      meter.estimate && meter.estimate.until <= now ? { ...meter, estimate: null } : meter
+    ),
     rooms: rooms && (snapshot.demo || (rooms.day === formatLocalDateKey(new Date(now)) &&
       fresh(rooms.timestamp, now, 15 * 60000))) ? rooms : null
   }

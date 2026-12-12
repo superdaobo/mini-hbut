@@ -86,7 +86,11 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
         const name = meter.kind === 'ac' ? t('home.answer.ac') : t('home.answer.power')
         const energy = meter.quantity !== null ? `${meter.quantity.toFixed(2)} kWh` : ''
         const price = meter.balance !== null ? `¥${meter.balance.toFixed(2)}` : ''
-        rows.push({ label: name, detail: join(energy, price) })
+        const estimate = meter.estimate && meter.estimate.until > now ? meter.estimate : null
+        const remaining = !estimate ? '' : estimate.days < 1
+          ? t('electricity.usage.underDay')
+          : t('electricity.usage.daysLeft').replace('{n}', String(Number(estimate.days.toFixed(1))))
+        rows.push({ label: name, detail: join(energy, price, remaining) })
         // 摘要标明两只表中较早的一个时间，避免把另一只表也暗示为刚刚更新。
         at = at ? Math.min(at, meter.timestamp) : meter.timestamp
       }

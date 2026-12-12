@@ -86,6 +86,15 @@ export function selectHomeFocus(snapshot: HomeSnapshot, prefs: FocusPreferences,
       title: deadlineLabel(due, t), detail: deadlineDetail(due, t) })
   }
 
+  if (!low.length) {
+    const soon = snapshot.meters.find(meter => meter.estimate && meter.estimate.until > now && meter.estimate.days < 2)
+    if (soon?.estimate) {
+      add({ kind: 'electricity', key: 'estimate-' + soon.kind, until: soon.estimate.until,
+        title: t('home.focus.powerEstimate'),
+        detail: t(soon.kind === 'ac' ? 'home.answer.ac' : 'home.answer.power') + ' · ' + soon.quantity?.toFixed(2) + ' kWh' })
+    }
+  }
+
   if (fresh(snapshot.gradeUpdateAt, now, 24 * hour)) {
     add({ kind: 'grades', key: String(snapshot.gradeUpdateAt), until: snapshot.gradeUpdateAt + 24 * hour,
       title: t('notify.notice.gradesChanged'), detail: t('home.focus.gradeHint') })

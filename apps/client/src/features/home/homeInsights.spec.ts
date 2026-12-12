@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCacheKey } from '../../utils/api'
+import { rememberUsage } from '../electricity/meterHistory'
 import { powerStateKeyFor, snapshotKeyFor } from '../../utils/notify_center_util'
 import { getPreferredSemesterFast } from '../../utils/semester.js'
 import { TEST_ACCOUNT } from '../../utils/test_account.js'
@@ -59,6 +60,27 @@ afterEach(() => {
 })
 
 describe('本地即时查询', () => {
+  it('uses only verified, recent consumption for an early warning and never adds a second power reminder', () => {
+    const meterKey = 'electricity:A:test-b-1-light'
+    set('last_dorm_selection', ['test','b','1','light'])
+    cache(meterKey, { quantity: 15 })
+    expect(selectHomeFocus(snapshot(), {}, now, t)).toEqual([])
+    const series = { success: true, source: 'selected', room_verify: 'light', meter_verified: true,
+      points: [3, 4, 5].map(day => ({ date: '2026-05-0' + day, value: 9 })) }
+    expect(rememberUsage('A', meterKey, 'light', series, now)).toBe(true)
+    const current = snapshot()
+    expect(selectHomeFocus(current, {}, now, t).map(item => item.title)).toEqual(['home.focus.powerEstimate'])
+    expect(ask('电费')?.rows[0].detail).toContain('electricity.usage.daysLeft')
+    const expired = currentHomeSnapshot(current, now + 900_000)
+    expect(expired.meters[0].estimate).toBeNull()
+    expect(selectHomeFocus(expired, {}, now + 900_000, t)).toEqual([])
+    cache(meterKey, { quantity: 5 })
+    expect(selectHomeFocus(snapshot(), {}, now, t).map(item => item.title)).toEqual(['home.focus.lowPower'])
+    set('last_dorm_selection', ['test','b','1','other'])
+    cache('electricity:A:test-b-1-other', { quantity: 15 })
+    expect(selectHomeFocus(snapshot(), {}, now, t)).toEqual([])
+  })
+
   it('演示模式使用纯样本，不接触真实学期、寝室、账号快照或网络', () => {
     const network = vi.fn()
     vi.stubGlobal('fetch', network)
