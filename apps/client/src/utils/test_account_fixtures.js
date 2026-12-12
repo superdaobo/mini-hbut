@@ -933,16 +933,18 @@ const resolveTestAccountClassrooms = (filter = {}) => {
     ? filter.periods
     : [1, 2, 3, 4]
   return success({
-    data: clone(list),
+    data: clone(list).map(room => ({ ...room, status: '可用' })),
     sync_time: queryTime,
     meta: {
       ...demoClassroomDate(filter),
+      date_source: 'demo',
       periods,
       periods_str: `第${periods.join(',')}节`,
       total: list.length,
       loaded: list.length,
       truncated: false,
       filters_applied: true,
+      filters_verified: true,
       filter_mode: 'student_period_query',
       availability: 'period_free',
       query_time: queryTime

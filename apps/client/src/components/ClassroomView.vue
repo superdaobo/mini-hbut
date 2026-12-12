@@ -1,12 +1,18 @@
 <script setup>
 import { timeSchedule, periodClocks } from '../domain/academicPeriods'
+import { formatLocalDateKey } from '../domain/civilDate'
 import { classroomSlotFrom, filtersForSlot, matchesClassroomSlot } from '../domain/classroomSlot'
 import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import axios from 'axios'
 import { fetchWithCache, LONG_TTL, SHORT_TTL } from '../utils/api.js'
 import { createAcademicRequests } from '../features/academic/academicRequests'
+import { useClassroomDeadline } from '../features/academic/useClassroomDeadline'
 import { useAuthStore } from '../stores'
-import { buildClassroomSnapshotKey, CLASSROOM_SNAPSHOT_SCHEMA, readClassroomSnapshotFor } from '../utils/classroom_snapshot'
+import {
+  buildClassroomSnapshotKey, CLASSROOM_SNAPSHOT_SCHEMA,
+  readClassroomSnapshotFor, remainingClassroomTime
+} from '../utils/classroom_snapshot'
+import { isTestAccountStudentId } from '../utils/test_account.js'
 import { useAppSettings } from '../utils/app_settings'
 import { formatRelativeTime } from '../utils/time.js'
 import {
@@ -54,7 +60,6 @@ const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 const appSettings = useAppSettings()
 const maxRetry = computed(() => appSettings.retry.classroom)
 const retryDelayMs = computed(() => appSettings.retryDelayMs)
-const CLASSROOM_SNAPSHOT_FRESH_MS = 60 * 1000
 const CLASSROOM_AUTO_QUERY_COOLDOWN_MS = 20 * 1000
 const CLASSROOM_DEFERRED_REFRESH_MS = 2500
 
@@ -85,10 +90,31 @@ const syncTime = ref('')
  */
 const currentMeta = ref(normalizeClassroomMeta({}))
 const hasSuccessfulQuery = ref(false)
+const verifiedAt = ref(null)
+const expired = ref(false)
+const filtersChanged = ref(false)
+const revokeAvailability = () => {
+  verifiedAt.value = null
+  if (isVerifiedFree(currentMeta.value)) {
+    currentMeta.value = { ...currentMeta.value, availability: 'unknown' }
+    expired.value = true
+  }
+}
+useClassroomDeadline(() => verifiedAt.value, (reason) => {
+  if (reason === 'offline') offline.value = true
+  revokeAvailability()
+})
+const trackAvailability = (timestamp, demo) => {
+  expired.value = false
+  if (offline.value) revokeAvailability()
+  else verifiedAt.value = !demo && isVerifiedFree(currentMeta.value) ? timestamp ?? 0 : null
+}
 /** 本次结果是否为「服务端确实按时间筛选」的空闲结果（#1063 五态）。 */
 const isPeriodVerified = computed(() => isVerifiedFree(currentMeta.value))
 /** 结果可信度提示 key（资源目录 / 状态未知 / 其它）。 */
-const availabilityNoticeKey = computed(() => classroomNoticeKey(currentMeta.value))
+const availabilityNoticeKey = computed(() => expired.value || offline.value
+  ? 'classroom.availability.previous'
+  : classroomNoticeKey(currentMeta.value))
 /** 是否需要展示可信度提示。 */
 const showAvailabilityNotice = computed(() =>
   shouldShowAvailabilityNotice(currentMeta.value, hasSuccessfulQuery.value)
@@ -130,7 +156,7 @@ const queryTimeLabel = computed(() => {
 })
 /** 结果条数文案：只有 period_free 才允许说「空闲」。 */
 const resultCountLabel = computed(() =>
-  tr(classroomCountKey(currentMeta.value), {
+  filtersChanged.value ? t('classroom.filter.changed') : tr(classroomCountKey(currentMeta.value), {
     n: classroomResultCount(currentMeta.value, classrooms.value.length)
   })
 )
@@ -216,11 +242,13 @@ const applyClassroomSnapshot = (snapshot, options = {}) => {
     minSeats: String(snapshot.filters?.minSeats || '').trim(),
     maxSeats: String(snapshot.filters?.maxSeats || '').trim()
   }
-  currentMeta.value = normalizeClassroomMeta(snapshot.current_meta)
+  currentMeta.value = snapshot.current_meta
   classrooms.value = safeArray(snapshot.classrooms)
   syncTime.value = String(snapshot.sync_time || snapshot.updated_at || '').trim()
   offline.value = snapshot.offline || options?.markOffline !== false
   hasSuccessfulQuery.value = true
+  trackAvailability(snapshot.timestamp, isTestAccountStudentId(snapshot.student_id))
+  rememberFilters()
   if (options?.preserveMessage !== true) {
     errorMsg.value = ''
   }
@@ -231,11 +259,6 @@ const restoreClassroomSnapshot = (options = {}) => {
   const snapshot = readClassroomSnapshot()
   if (!snapshot) return false
   return applyClassroomSnapshot(snapshot, options)
-}
-
-const getSnapshotAgeMs = (snapshot) => {
-  const age = Date.now() - snapshot?.timestamp
-  return age >= 0 ? age : Number.POSITIVE_INFINITY
 }
 
 // 筛选条件
@@ -280,14 +303,16 @@ const fetchBuildings = async () => {
   try {
     const sid = resolveStudentId()
     if (!sid) return
-    const { data } = await fetchWithCache(`classroom:${sid}:${classroomRole.value}:buildings`, async () => {
+    const key = `classroom:${sid}:${classroomRole.value}:${formatLocalDateKey(new Date())}:buildings`
+    const { data } = await fetchWithCache(key, async () => {
       const res = await axios.get(`${API_BASE}/v2/classroom/buildings`, { signal })
 
       return res.data
     }, LONG_TTL, { signal })
     if (!request.current()) return
 
-    if (data?.success) {
+    const teacherSource = data?.meta?.source === 'teacher_resource_domain'
+    if (data?.success && teacherSource === (classroomRole.value === 'teacher')) {
       buildings.value = safeArray(data.data)
       // 教师链路：后端返回真实可选周次与全量资源目录条数（#1062/#1063）
       buildingsFromTeacherDomain.value = String(data?.meta?.source || '') === 'teacher_resource_domain'
@@ -340,6 +365,32 @@ const buildCurrentQueryFingerprint = (studentId = resolveStudentId()) => {
   return buildClassroomCacheKey(sid, buildQueryPayload(sid), classroomRole.value, homeSlot.value?.date)
 }
 
+// 编辑中的筛选条件不能被较早的响应或延时重试覆盖。只有发起查询与自动回填会更新基准。
+let queryFingerprint = ''
+const rememberFilters = () => {
+  filtersChanged.value = false
+  queryFingerprint = buildCurrentQueryFingerprint()
+}
+const editSlot = () => {
+  homeSlot.value = null
+  if (!loading.value && hasSuccessfulQuery.value) rememberFilters()
+}
+watch(() => buildCurrentQueryFingerprint(), (next) => {
+  if (!queryFingerprint || next === queryFingerprint) return
+  queryFingerprint = ''
+  clearRetryTimer()
+  clearAutoRefreshTimer()
+  requests.cancel('query')
+  loading.value = false
+  filtersChanged.value = true
+  errorMsg.value = ''
+  offline.value = false
+  verifiedAt.value = null
+  hasSuccessfulQuery.value = false
+  classrooms.value = []
+  currentMeta.value = normalizeClassroomMeta({})
+})
+
 const scheduleDeferredAutoRefresh = (reason = 'deferred', delayMs = CLASSROOM_DEFERRED_REFRESH_MS) => {
   clearAutoRefreshTimer()
   if (disposed || document.hidden) return
@@ -354,7 +405,7 @@ const scheduleDeferredAutoRefresh = (reason = 'deferred', delayMs = CLASSROOM_DE
 }
 
 const triggerAutoQuery = async (reason = 'auto', options = {}) => {
-  if (disposed || document.hidden) return false
+  if (disposed || document.hidden || filtersChanged.value) return false
   if (loading.value && !options.force) {
     console.log(`[Classroom] skip auto query while loading: ${reason}`)
     return false
@@ -374,17 +425,11 @@ const triggerAutoQuery = async (reason = 'auto', options = {}) => {
   const minIntervalMs = Number(options?.minIntervalMs) > 0
     ? Number(options.minIntervalMs)
     : CLASSROOM_AUTO_QUERY_COOLDOWN_MS
-  const snapshot = readClassroomSnapshot(sid)
-  const snapshotAge = getSnapshotAgeMs(snapshot)
-  const hasFreshSnapshot = !homeSlot.value && hasSuccessfulQuery.value && snapshotAge < CLASSROOM_SNAPSHOT_FRESH_MS
-
-  if (!options.force && hasFreshSnapshot) {
-    console.log(`[Classroom] skip auto query (${reason}) because snapshot is fresh: ${snapshotAge}ms`)
-    const delay = Math.min(
-      CLASSROOM_SNAPSHOT_FRESH_MS,
-      Math.max(CLASSROOM_DEFERRED_REFRESH_MS, CLASSROOM_SNAPSHOT_FRESH_MS - snapshotAge)
-    )
-    scheduleDeferredAutoRefresh(reason, delay)
+  const snapshot = !homeSlot.value && hasSuccessfulQuery.value ? readClassroomSnapshot(sid) : null
+  const remaining = snapshot && !offline.value && !expired.value && !snapshot.offline
+    ? remainingClassroomTime(snapshot.timestamp, Date.now()) : 0
+  if (!options.force && remaining > 0) {
+    scheduleDeferredAutoRefresh(reason, Math.max(CLASSROOM_DEFERRED_REFRESH_MS, remaining))
     return false
   }
 
@@ -492,6 +537,8 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
   if (!request.current()) return
   const { signal } = request
   loading.value = true
+  rememberFilters()
+  revokeAvailability()
   if (retryCount === 0) errorMsg.value = ''
   if (!preserveResults) {
     classrooms.value = []
@@ -502,16 +549,20 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
     const payload = buildQueryPayload(sid)
     const preset = homeSlot.value
 
-    const cacheKey = buildClassroomCacheKey(sid, payload, classroomRole.value, preset?.date)
-    const { data, timestamp } = await fetchWithCache(cacheKey, async () => {
+    const queryDay = formatLocalDateKey(new Date())
+    const cacheKey = buildClassroomCacheKey(sid, payload, classroomRole.value, preset?.date ?? queryDay)
+    const { data, timestamp, stale, demo } = await fetchWithCache(cacheKey, async () => {
 
       const res = await axios.post(`${API_BASE}/v2/classroom/query`, payload, { signal })
 
       return res.data
-    }, SHORT_TTL, { signal }) // 使用 SHORT_TTL 因为空教室数据变化频繁
+    }, SHORT_TTL, { signal, forceRemote: !isAuto || retryCount > 0 })
 
-    if (!request.current()) return
-
+    if (!request.current() || queryFingerprint !== buildCurrentQueryFingerprint()) return
+    if (formatLocalDateKey(new Date()) !== queryDay) {
+      errorMsg.value = t('classroom.slot.changed')
+      return
+    }
     const resultRole = data?.meta ? classroomRoleFromMeta(data.meta) : ''
     if (resultRole && resultRole !== classroomRole.value) {
       errorMsg.value = t('classroom.error.queryFailed')
@@ -525,14 +576,14 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
         errorMsg.value = t('classroom.slot.changed')
         return
       }
-      classrooms.value = data.data
+      classrooms.value = data.data.filter(room => room && typeof room === 'object' && !Array.isArray(room))
       displayLimit.value = 50 // 重置分页
-      offline.value = !!data.offline
-      syncTime.value = data.sync_time || ''
+      offline.value = !!data.offline || !!stale || (!demo && navigator.onLine === false)
+      syncTime.value = data.sync_time || (timestamp ? new Date(timestamp).toISOString() : '')
       hasSuccessfulQuery.value = true
       // 更新元数据：日期/周次**只**来自后端（#1062）
       if (data.meta) {
-        currentMeta.value = normalizeClassroomMeta(data.meta)
+        currentMeta.value = normalizeClassroomMeta(data.meta, { rooms: data.data, offline: offline.value, payload })
         // 同步筛选器：星期/节次仅在用户未显式选择时回填。
         // 周次**不回填**：留空即代表「本周」，由后端每次按可靠学期历重新解析，
         // 避免把某次查询的周次固化到筛选器里（#1062：日期/周次来源唯一且一致）。
@@ -544,6 +595,8 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
         // 后端未给 meta：不猜测日期/周次，明确置空（避免显示旧快照的日期）
         currentMeta.value = normalizeClassroomMeta({})
       }
+      trackAvailability(timestamp, demo)
+      rememberFilters()
       // 临时课间查询不能改写用户上次主动选的楼栋和筛选条件。
       if (!preset) writeClassroomSnapshot(queryFilters, timestamp)
     } else {
@@ -629,6 +682,7 @@ const handleClassroomVisibilityChange = () => {
     clearAutoRefreshTimer()
     return
   }
+  if (filtersChanged.value) return
   if (!homeSlot.value && !hasSuccessfulQuery.value) restoreClassroomSnapshot({ markOffline: false })
   void triggerAutoQuery('visibility-resume', { preserveResults: true })
 }
@@ -637,6 +691,8 @@ const cancelQueries = () => {
   clearRetryTimer()
   clearAutoRefreshTimer()
   requests.clear()
+  verifiedAt.value = null
+  queryFingerprint = ''
   loading.value = false
 }
 
@@ -644,6 +700,13 @@ const loadClassroom = (initial = null) => {
   homeSlot.value = classroomRole.value === 'student' ? classroomSlotFrom(initial) : null
   if (homeSlot.value) filters.value = filtersForSlot(homeSlot.value)
   else initLocalMeta()
+  rememberFilters()
+  if (initial && !homeSlot.value) {
+    filtersChanged.value = true
+    errorMsg.value = t('classroom.slot.changed')
+    void fetchBuildings()
+    return
+  }
   const restored = !homeSlot.value && restoreClassroomSnapshot({ markOffline: false })
   void fetchBuildings()
   void triggerAutoQuery('open', { preserveResults: true, force: !restored })
@@ -661,6 +724,9 @@ watch([resolveStudentId, classroomRole], () => {
   syncTime.value = ''
   offline.value = false
   hasSuccessfulQuery.value = false
+  filtersChanged.value = false
+  expired.value = false
+  homeSlot.value = null
   lastAutoQueryFingerprint = ''
   errorMsg.value = ''
   if (resolveStudentId()) loadClassroom()
@@ -699,8 +765,12 @@ onBeforeUnmount(() => {
           </span>
           <strong>{{ slotTime }}</strong>
         </div>
-        <button type="button" class="text-sm text-primary min-h-11 px-2" @click="homeSlot = null">
+        <button type="button" class="text-sm text-primary min-h-11 px-2" @click="editSlot">
           {{ t('classroom.slot.change') }}
+        </button>
+        <button type="button" class="text-primary size-11 shrink-0" :disabled="loading"
+          :aria-label="t('common.refresh')" @click="handleManualQuery">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">refresh</span>
         </button>
       </div>
       <section v-else class="px-4 flex flex-col gap-3">
@@ -779,7 +849,7 @@ onBeforeUnmount(() => {
                   'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
                   !filters.week ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
                 ]"
-              >{{ currentMeta.week ? tr('classroom.week.currentWithRange', { n: currentMeta.week }) : t('classroom.week.current') }}</button>
+              >{{ !filters.week && currentMeta.week ? tr('classroom.week.currentWithRange', { n: currentMeta.week }) : t('classroom.week.current') }}</button>
               <button
                 v-for="w in weekOptions"
                 :key="w"
@@ -842,8 +912,8 @@ onBeforeUnmount(() => {
 
           <!-- Footer: count + reset + query -->
           <div class="mt-2 flex justify-between items-center pt-3 border-t border-surface-variant">
-            <span class="text-on-surface-variant text-sm" data-testid="classroom-count-label">
-              {{ resultCountLabel }}
+            <span class="text-on-surface-variant text-sm" data-testid="classroom-count-label" aria-live="polite">
+              {{ hasSuccessfulQuery || filtersChanged ? resultCountLabel : '' }}
             </span>
             <button class="text-primary text-xs font-medium flex items-center gap-1" @click="selectTimeRange('clear'); filters.building = ''; filters.week = ''">
               <span class="material-symbols-outlined text-[16px]">filter_alt_off</span>
@@ -869,7 +939,7 @@ onBeforeUnmount(() => {
 
       <!-- 结果可信度提示（#1063 五态）：非 period_free 时明确说明结果**不代表时段空闲** -->
       <div
-        v-if="!errorMsg && showAvailabilityNotice"
+        v-if="!loading && !errorMsg && showAvailabilityNotice"
         class="mx-4 px-4 py-3 rounded-xl bg-surface-container text-on-surface-variant text-xs leading-relaxed"
         data-testid="classroom-availability-notice"
       >
@@ -878,7 +948,7 @@ onBeforeUnmount(() => {
 
       <!-- Results List -->
       <section class="px-4 flex flex-col gap-3">
-        <div v-if="hasSuccessfulQuery || classrooms.length > 0" class="classroom-result-meta" data-testid="classroom-result-meta">
+        <div v-if="hasSuccessfulQuery || classrooms.length > 0" class="classroom-result-meta" data-testid="classroom-result-meta" aria-live="polite">
           <span>{{ t('classroom.meta.datePrefix') }}<strong>{{ queryDateLabel || t('classroom.meta.dateUnknown') }}</strong></span>
           <span v-if="queryCalendarLabel">{{ queryCalendarLabel }}</span>
           <span v-if="currentMeta.periods_str">{{ currentMeta.periods_str }}</span>
@@ -897,7 +967,7 @@ onBeforeUnmount(() => {
         <!-- Classroom Cards -->
         <div
           v-for="room in displayedClassrooms"
-          :key="room.id"
+          :key="room.id || room.code || room.name"
           class="academic-panel bg-surface-container-lowest rounded-[24px] p-5 shadow-[0_4px_15px_rgba(0,0,0,0.03)] border border-outline-variant/10 flex flex-col gap-3 relative overflow-hidden"
         >
           <div class="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-success-teal/10 to-transparent rounded-bl-full pointer-events-none"></div>

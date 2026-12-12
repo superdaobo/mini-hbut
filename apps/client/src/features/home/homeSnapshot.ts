@@ -4,7 +4,7 @@ import { dormLayers, meterCacheKey, meterReading } from '../../domain/electricit
 import { normalizeGradeRecords } from '../../domain/grades'
 import { readExactCachedData } from '../../utils/api'
 import { isVerifiedFree } from '../../utils/classroom_result.js'
-import { readClassroomSnapshotFor, type ClassroomRole } from '../../utils/classroom_snapshot'
+import { readClassroomSnapshotFor, remainingClassroomTime, type ClassroomRole } from '../../utils/classroom_snapshot'
 import { powerStateKeyFor, readJSON, snapshotKeyFor } from '../../utils/notify_center_util'
 import { readDorm } from '../../utils/dorm_selection'
 import { usageEstimate, type UsageEstimate } from '../electricity/meterHistory'
@@ -100,6 +100,7 @@ function readMeters(sid: string, demo: boolean, read: Reader, now: number) {
 }
 
 function readRooms(sid: string, role: ClassroomRole, demo: boolean, read: Reader) {
+  if (!demo && typeof navigator !== 'undefined' && navigator.onLine === false) return null
   const fixture = demo ? read(`classroom:${sid}:demo`) : null
   const snapshot = demo ? null : readClassroomSnapshotFor(sid, role)
   const meta = fields(fixture?.data.meta ?? snapshot?.current_meta)
@@ -185,6 +186,6 @@ export function currentHomeSnapshot(snapshot: HomeSnapshot, now: number): HomeSn
       meter.estimate && meter.estimate.until <= now ? { ...meter, estimate: null } : meter
     ),
     rooms: rooms && (snapshot.demo || (rooms.day === formatLocalDateKey(new Date(now)) &&
-      fresh(rooms.timestamp, now, 15 * 60000))) ? rooms : null
+      remainingClassroomTime(rooms.timestamp, now) > 0)) ? rooms : null
   }
 }

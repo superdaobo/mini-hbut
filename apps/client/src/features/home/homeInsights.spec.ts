@@ -167,7 +167,13 @@ describe('本地即时查询', () => {
     expect(ask('自习室')).toBeNull()
     save('period_free')
     expect(ask('自习室')?.rows[0].detail).toContain('第3、4节')
-    expect(currentHomeSnapshot(snapshot(), now + 15 * 60000).rooms).toBeNull()
+    expect(currentHomeSnapshot(snapshot(), now + 60_000).rooms).toBeNull()
+    const key = 'hbu_classroom_snapshot_v1:A'
+    const stored = JSON.parse(local.get(key)!)
+    set(key, { ...stored, offline: true })
+    expect(ask('自习室')).toBeNull()
+    set(key, { ...stored, classrooms: [{ name: '二教101', status: '已占用' }] })
+    expect(ask('自习室')).toBeNull()
   })
   it('空查询仅显示下一项；今日和本周互不混淆', () => {
     expect(ask('')?.rows.map(item => item.label)).toEqual(['实验课'])

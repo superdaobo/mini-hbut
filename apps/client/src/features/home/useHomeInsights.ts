@@ -6,6 +6,7 @@ import { homeAnswer, type HomeCourse } from './homeAnswers'
 import type { AgendaDay } from './agenda'
 import { type HomeEntry, localizeSearchCatalog } from './homeCatalog'
 import { currentHomeSnapshot, readHomeSnapshot, type HomeScope, type HomeSnapshot } from './homeSnapshot'
+import { useClassroomDeadline } from '../academic/useClassroomDeadline'
 import {
   type FocusAction, type FocusKind, type FocusPreferences, type HomeFocus,
   focusKinds, readFocusPreferences, selectHomeFocus, suppressFocus
@@ -54,6 +55,12 @@ export function useHomeInsights(options: Options) {
     if (scope.value.demo || !sid || sid !== scope.value.sid) return
     refresh()
   }
+  useClassroomDeadline(
+    () => snapshot.value?.demo ? null : snapshot.value?.rooms?.timestamp ?? null,
+    () => {
+      if (snapshot.value?.rooms) snapshot.value = { ...snapshot.value, rooms: null }
+    }
+  )
   const start = () => {
     if (active) return
     active = true

@@ -38,26 +38,47 @@ const toFiniteNumber = (value) => {
  * 日期/周次**只**来自后端；这里不做任何本机课表（`hbu_schedule_meta`）推算，
  * 这正是「未知日期 + 第 7 周」自相矛盾的根因所在。
  */
-export const normalizeClassroomMeta = (meta = {}) => {
+export const normalizeClassroomMeta = (meta = {}, { rooms, offline, payload } = {}) => {
   const source = meta && typeof meta === 'object' ? meta : {}
   const total = toFiniteNumber(source.total)
   const loaded = toFiniteNumber(source.loaded)
   const resourceTotal = toFiniteNumber(source.resource_total)
   const week = toFiniteNumber(source.week)
+  const weekday = toFiniteNumber(source.weekday)
+  const periods = Array.isArray(source.periods) ? source.periods.map(toFiniteNumber) : []
+  let availability = classroomAvailabilityOf(source)
+  if (availability === CLASSROOM_AVAILABILITY.PERIOD_FREE) {
+    // 本页只渲染一种徽标，不能把旧接口混合返回的占用或未知行整批标绿。
+    // 教师资源域由服务端验证，不使用学生逐行状态。
+    const student = classroomRoleFromMeta(source) !== 'teacher'
+    const requireStatus = student && source.date_source === 'semester_calendar'
+    const unreliable = Array.isArray(rooms) && rooms.some(room =>
+      !room || typeof room !== 'object' || Array.isArray(room) ||
+      (student && (requireStatus || room.status !== undefined) && room.status !== '可用'))
+    const requested = payload?.periods
+    const mismatch = (payload?.week != null && payload.week !== week) ||
+      (payload?.weekday != null && payload.weekday !== weekday) ||
+      (requested?.length && (requested.length !== periods.length ||
+        requested.some((period, i) => period !== periods[i])))
+    if (offline || unreliable || mismatch) availability = CLASSROOM_AVAILABILITY.UNKNOWN
+  }
   return {
     date_str: String(source.date_str || '').trim(),
     date_iso: String(source.date_iso || '').trim(),
     date_source: String(source.date_source || '').trim(),
     // 周次 0 = 预备周（服务端把 zcStr=0 当「不过滤」）→ 不展示为「第 0 周」
     week: week === null || week <= 0 ? '' : String(week),
+    weekday,
+    periods,
+    filter_mode: String(source.filter_mode || '').trim(),
     weekday_name: String(source.weekday_name || '').trim(),
     semester: String(source.semester || '').trim(),
     query_time: String(source.query_time || '').trim(),
-    availability: String(source.availability || '').trim(),
+    availability,
     total,
     loaded,
     truncated: source.truncated === true,
-    filters_applied: source.filters_applied === true,
+    filters_applied: typeof source.filters_applied === 'boolean' ? source.filters_applied : null,
     resource_total: resourceTotal,
     periods_str: String(source.periods_str || '').trim()
   }
@@ -66,6 +87,11 @@ export const normalizeClassroomMeta = (meta = {}) => {
 /** 结果可信度状态；未知/缺失一律归为 `unknown`（保守，不宣称空闲）。 */
 export const classroomAvailabilityOf = (meta) => {
   const value = String(meta?.availability || '').trim()
+  if (value === CLASSROOM_AVAILABILITY.PERIOD_FREE &&
+      (meta.filters_verified === false || meta.filters_applied === false || meta.offline === true ||
+        (meta.date_source === 'unavailable' && classroomRoleFromMeta(meta) !== 'teacher'))) {
+    return CLASSROOM_AVAILABILITY.UNKNOWN
+  }
   const known = Object.values(CLASSROOM_AVAILABILITY)
   return known.includes(value) ? value : CLASSROOM_AVAILABILITY.UNKNOWN
 }

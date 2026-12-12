@@ -138,6 +138,38 @@ describe('normalizeClassroomMeta（日期/周次唯一来源）', () => {
   })
 })
 
+describe('同一批次的可用性证据', () => {
+  const meta = { ...META_STUDENT_PERIOD_FREE, filters_verified: true, date_source: 'semester_calendar' }
+  const rooms = [{ status: '可用' }, { status: '可用' }]
+  const payload = { week: 7, weekday: 1, periods: [9, 10, 11] }
+
+  it('有效的学生与教师结果都能二次归一，教师不读取逐行学生状态', () => {
+    const student = normalizeClassroomMeta(meta, { rooms, payload })
+    expect(isVerifiedFree(normalizeClassroomMeta(student, { rooms, payload }))).toBe(true)
+    const teacher = normalizeClassroomMeta(META_PERIOD_FREE, { rooms: [{ name: 'A' }], payload })
+    expect(isVerifiedFree(normalizeClassroomMeta(teacher, { payload }))).toBe(true)
+    expect(classroomRoleFromMeta(teacher)).toBe('teacher')
+  })
+
+  it.each([{}, null, { status: '已占用' }, { status: '状态未知' }])('拒绝不可信学生记录 %o', row => {
+    const result = normalizeClassroomMeta(meta, { rooms: [...rooms, row], payload })
+    expect(classroomBadgeKey(result)).toBe('classroom.badge.unknown')
+    expect(classroomCountKey(result)).toBe('classroom.result.unknownCount')
+  })
+
+  it.each([{ filters_verified: false }, { filters_applied: false }, { date_source: 'unavailable' }, { offline: true }])(
+    '不可用的验证结果 %o 不产生空闲徽标和空教室结论', patch => {
+      expect(isVerifiedFree({ ...meta, ...patch })).toBe(false)
+      const result = normalizeClassroomMeta({ ...meta, ...patch }, { rooms: [] })
+      expect(classroomEmptyMode({ meta: result, roomCount: 0 })).toBe('unverified-empty')
+    })
+
+  it.each([{ week: 8 }, { weekday: 3 }, { periods: [9, 11] }, { periods: [1, 2, 3] }])(
+    '请求 %o 和回包的时段应完全一致', change => {
+      expect(isVerifiedFree(normalizeClassroomMeta(meta, { rooms, payload: { ...payload, ...change } }))).toBe(false)
+    })
+})
+
 describe('五态判定（availability）', () => {
   it('只有 period_free 被认定为「已验证空闲」', () => {
     expect(classroomAvailabilityOf(META_PERIOD_FREE)).toBe(CLASSROOM_AVAILABILITY.PERIOD_FREE)

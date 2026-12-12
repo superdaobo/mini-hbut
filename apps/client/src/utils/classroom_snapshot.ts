@@ -1,6 +1,17 @@
-import { classroomRoleFromMeta, normalizeClassroomMeta } from './classroom_result.js'
+import { buildClassroomQueryPayload, classroomRoleFromMeta, normalizeClassroomMeta } from './classroom_result.js'
 
 export const CLASSROOM_SNAPSHOT_SCHEMA = 1
+export const CLASSROOM_SNAPSHOT_FRESH_MS = 60_000
+
+/** 周次留空代表本周，过了本地午夜，即使只过去几秒也不能复用昨天的判断。 */
+export function remainingClassroomTime(timestamp: number, now: number) {
+  const age = now - timestamp
+  if (!Number.isFinite(age) || age < 0 || timestamp <= 0) return 0
+  const tomorrow = new Date(timestamp)
+  tomorrow.setHours(24, 0, 0, 0)
+  return Math.max(0, Math.min(CLASSROOM_SNAPSHOT_FRESH_MS - age, tomorrow.getTime() - now))
+}
+
 export type ClassroomRole = 'student' | 'teacher'
 type Fields = Record<string, unknown>
 const isRecord = (input: unknown): input is Fields =>
@@ -22,10 +33,13 @@ export function parseClassroomSnapshot(raw: unknown, studentId: string, role: Cl
   if ((raw.role || declared) !== role || (declared && declared !== role)) return null
   const time = typeof raw.updated_at === 'string' ? Date.parse(raw.updated_at) : NaN
   if (!Number.isFinite(time) || time <= 0) return null
+  const offline = raw.offline === true
+  const payload = buildClassroomQueryPayload({ filters: raw.filters, studentId: sid })
+  const meta = normalizeClassroomMeta(raw.current_meta, { rooms: raw.classrooms, offline, payload })
   return {
-    student_id: sid, role, filters: raw.filters, current_meta: normalizeClassroomMeta(raw.current_meta),
+    student_id: sid, role, filters: raw.filters, current_meta: meta,
     classrooms: raw.classrooms.filter(isRecord), sync_time: String(raw.sync_time || ''),
-    offline: raw.offline === true, updated_at: new Date(time).toISOString(), timestamp: time
+    offline, updated_at: new Date(time).toISOString(), timestamp: time
   }
 }
 

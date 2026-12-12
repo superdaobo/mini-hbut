@@ -28,6 +28,9 @@ export type ClassroomMeta = {
   date_iso: string
   date_source: string
   week: string
+  weekday: number | null
+  periods: Array<number | null>
+  filter_mode: string
   weekday_name: string
   semester: string
   query_time: string
@@ -35,7 +38,7 @@ export type ClassroomMeta = {
   total: number | null
   loaded: number | null
   truncated: boolean
-  filters_applied: boolean
+  filters_applied: boolean | null
   resource_total: number | null
   periods_str: string
 }
@@ -76,7 +79,11 @@ export interface ClassroomBuildingOption {
 
 export type ClassroomEmptyMode = 'verified-empty' | 'unverified-empty' | 'none'
 
-export declare function normalizeClassroomMeta(meta?: Record<string, unknown> | null): ClassroomMeta
+export declare function normalizeClassroomMeta(meta?: Record<string, unknown> | null, options?: {
+  rooms?: unknown[]
+  offline?: boolean
+  payload?: Partial<ClassroomQueryPayload>
+}): ClassroomMeta
 
 export declare function classroomAvailabilityOf(meta?: ClassroomMetaInput | null): ClassroomAvailabilityValue
 
