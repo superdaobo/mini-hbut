@@ -441,6 +441,14 @@
   letter-spacing: 0.2px;
 }
 
+@media (max-width: 360px) {
+  .tab-label {
+    font-size: 11px;
+    letter-spacing: normal;
+    white-space: nowrap;
+  }
+}
+
 .home-layout-debug-panel {
   position: fixed;
   top: calc(env(safe-area-inset-top, 0px) + 12px);

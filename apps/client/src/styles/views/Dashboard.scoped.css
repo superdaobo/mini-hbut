@@ -159,6 +159,40 @@
 .quick-entry-save { position: sticky; bottom: 0; z-index: 1; }
 .home-muted { font-size: .875rem; margin-bottom: 1rem; }
 .home-muted button { padding: .55rem; }
+
+/* Leave space for the course title when the time and the translated action
+   would otherwise take almost the entire row. Keep both actions in flow. */
+@media (max-width: 385px), (min-width: 768px) and (max-width: 930px) {
+  .home-course-highlight {
+    display: grid;
+    grid-template-columns: 1.5rem 3rem minmax(0, 1fr);
+    row-gap: .625rem;
+  }
+  .home-course-details { padding-right: .625rem; }
+  .home-course-details h4 { font-size: 1rem; }
+  .home-course-actions {
+    grid-column: 2 / -1;
+    margin: 0;
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .25rem;
+  }
+  .home-course-actions > div { margin: 0; padding-right: .25rem; }
+  .home-course-actions button { padding-inline: .75rem; }
+}
+@media (max-width: 460px), (min-width: 768px) and (max-width: 940px) {
+  .dashboard-root:not([lang="zh-CN"]) .home-quick-list {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    row-gap: .625rem;
+  }
+  .dashboard-root:not([lang="zh-CN"]) .home-quick-list button {
+    flex: 1 1 30%;
+    max-width: 46%;
+  }
+}
 @media (max-width: 375px) {
   .home-topbar { gap: .4rem; padding-right: .5rem; }
   .home-brand { font-size: .9375rem; gap: .375rem; }

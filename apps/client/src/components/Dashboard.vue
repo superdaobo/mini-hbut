@@ -44,7 +44,7 @@ import { getScheduleInvalidationRevision } from '../utils/schedule_invalidation'
 import { resolveEffectiveCurrentWeek } from '../features/schedule/utils/weeks'
 
 // 响应式取词：必须经 useLocale() 解构 t（locale 变化触发重渲染），不可直接 import { t }
-const { t } = useLocale()
+const { t, locale } = useLocale()
 
 // 兼容原生构建（base='/'）与官网子路径演示包（base='./'），统一使用轻量 UI 图标避免 91KB 源图进首屏
 const SPLASH_DIR = `${import.meta.env.BASE_URL}splash/`
