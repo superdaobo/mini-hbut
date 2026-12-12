@@ -1,5 +1,7 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+import { createAcademicRequests } from '../features/academic/academicRequests'
+import { createVisibleRetry } from '../features/academic/visibleRetry'
 import axios from 'axios'
 import { daysToExam, examWindow } from '../domain/examTime'
 import { fetchWithCache, getStaleCachedData } from '../utils/api.js'
@@ -47,8 +49,7 @@ const resolveExamSyncTime = (data) => {
 }
 const lastUpdatedAt = computed(() => syncTime.value ? formatRelativeTime(syncTime.value) : t('exam.notUpdated'))
 const isInitialLoading = computed(() => loading.value && exams.value.length === 0)
-let examRequestSeq = 0
-let examRealtimeRetryTimer = null
+const requests = createAcademicRequests(() => props.studentId)
 
 const applyStaleExamSnapshot = (cacheKey) => {
   const stale = getStaleCachedData(cacheKey)
@@ -63,22 +64,13 @@ const applyStaleExamSnapshot = (cacheKey) => {
   return true
 }
 
-const clearExamRealtimeRetry = () => {
-  if (examRealtimeRetryTimer) {
-    clearTimeout(examRealtimeRetryTimer)
-    examRealtimeRetryTimer = null
-  }
-}
-
-const scheduleExamRealtimeRetry = () => {
-  clearExamRealtimeRetry()
-  examRealtimeRetryTimer = setTimeout(() => {
-    examRealtimeRetryTimer = null
-    if (offline.value) {
+const { clear: clearExamRealtimeRetry, schedule: scheduleExamRealtimeRetry } = createVisibleRetry(
+  EXAM_CACHE_REFRESH_RETRY_MS, () => {
+    if (offline.value || offlineNoCache.value) {
       fetchExams({ keepOfflineBanner: true }).catch(() => {})
     }
-  }, EXAM_CACHE_REFRESH_RETRY_MS)
-}
+  }
+)
 
 const initializeFastSemester = () => {
   const preferred = getPreferredSemesterFast()
@@ -157,12 +149,15 @@ const passedCount = computed(() => processedExams.value.filter(e => isPassed(e))
 
 // 获取学期列表
 const fetchSemesters = async () => {
+  const request = requests.begin('terms')
+  if (!request.current()) return
   const previousSemester = selectedSemester.value
   try {
     const { data } = await fetchWithCache('semesters', async () => {
-      const res = await axios.get(`${API_BASE}/v2/semesters`)
+      const res = await axios.get(`${API_BASE}/v2/semesters`, { signal: request.signal })
       return res.data
-    }, undefined, { staleWhileRevalidate: true, priority: 'foreground' })
+    }, undefined, { staleWhileRevalidate: true, priority: 'foreground', signal: request.signal })
+    if (!request.current()) return
     if (data?.success) {
       const sorted = normalizeSemesterList(data.semesters || [])
       semesters.value = mergeSemesterOptions(sorted, selectedSemester.value)
@@ -177,13 +172,16 @@ const fetchSemesters = async () => {
       }
     }
   } catch (e) {
-    console.error('failed to load semesters:', e)
+    if (request.current()) console.error('failed to load semesters:', e)
   }
 }
 
 // 获取考试安排
 const fetchExams = async (options = {}) => {
-  const requestSeq = ++examRequestSeq
+  const request = requests.begin('data')
+  if (!request.current()) return
+  const sid = props.studentId
+  const term = selectedSemester.value
   const cacheKey = `exams:${props.studentId}:${selectedSemester.value || 'current'}`
   const staleApplied = applyStaleExamSnapshot(cacheKey)
   if (!staleApplied && displayedExamCacheKey.value && displayedExamCacheKey.value !== cacheKey) {
@@ -193,7 +191,7 @@ const fetchExams = async (options = {}) => {
   loading.value = exams.value.length === 0
   refreshing.value = true
   error.value = ''
-  clearExamRealtimeRetry()
+  clearExamRealtimeRetry(!options.keepOfflineBanner)
   if (!staleApplied || !options.keepOfflineBanner) {
     offline.value = false
     syncTime.value = ''
@@ -203,17 +201,18 @@ const fetchExams = async (options = {}) => {
   try {
     const { data } = await fetchWithCache(cacheKey, async () => {
       const res = await axios.post(`${API_BASE}/v2/exams`, {
-        student_id: props.studentId,
-        semester: selectedSemester.value
-      })
+        student_id: sid,
+        semester: term
+      }, { signal: request.signal })
       return res.data
-    }, undefined, { forceRemote: true, priority: 'foreground' })
+    }, undefined, { forceRemote: true, priority: 'foreground', signal: request.signal })
     
-    if (requestSeq !== examRequestSeq) return
+    if (!request.current()) return
     // P0-1 标准离线空态（离线且无缓存）：渲染可读态，不进入原始错误分支。
     if (data?.noCache) {
       exams.value = []
       offlineNoCache.value = true
+      scheduleExamRealtimeRetry()
       error.value = ''
       return
     }
@@ -224,6 +223,7 @@ const fetchExams = async (options = {}) => {
       displayedExamCacheKey.value = cacheKey
       // fetchWithCache 已负责写入成功结果，不在页面重复序列化和落盘。
       if (data.offline) scheduleExamRealtimeRetry()
+      else clearExamRealtimeRetry()
       // 成功查询本学期考试后，空列表也必须同步，避免永久留下上学期考场。
       // 用户手动查看旧学期、离线旧缓存时不应污染首页 Widget。
       if (!data.offline && (!currentSemester.value || selectedSemester.value === currentSemester.value)) {
@@ -247,17 +247,18 @@ const fetchExams = async (options = {}) => {
       error.value = data?.error || t('exam.error.fetchFailed')
     }
   } catch (e) {
-    if (requestSeq !== examRequestSeq) return
+    if (!request.current()) return
     // P0-2（#1158）：离线时的抛出 → 可读离线态（不显示原始错误）。
     if (isDeviceOffline()) {
       exams.value = []
       offlineNoCache.value = true
+      scheduleExamRealtimeRetry()
       error.value = ''
       return
     }
     error.value = e.response?.data?.error || t('exam.error.network')
   } finally {
-    if (requestSeq === examRequestSeq) {
+    if (request.current()) {
       loading.value = false
       refreshing.value = false
     }
@@ -276,6 +277,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  requests.dispose()
   window.clearInterval(examClock)
   clearExamRealtimeRetry()
 })

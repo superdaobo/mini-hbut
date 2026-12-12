@@ -1,8 +1,10 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+import { createAcademicRequests } from '../features/academic/academicRequests'
+import { createVisibleRetry } from '../features/academic/visibleRetry'
 import axios from 'axios'
 import { calendarDay } from '../domain/calendarDay'
-import { fetchWithCache, getStaleCachedData, setCachedData, EXTRA_LONG_TTL } from '../utils/api.js'
+import { fetchWithCache, getStaleCachedData, EXTRA_LONG_TTL } from '../utils/api.js'
 import { formatRelativeTime } from '../utils/time.js'
 import {
   getPreferredSemesterFast,
@@ -41,8 +43,7 @@ const meta = ref({
   total_weeks: '',
   today: ''
 })
-let calendarRequestSeq = 0
-let calendarRealtimeRetryTimer = null
+const requests = createAcademicRequests(() => props.studentId)
 
 const resolveCalendarSyncTime = (data) => {
   const explicit = String(data?.sync_time || data?.updated_at || data?.timestamp || '').trim()
@@ -84,24 +85,13 @@ const applyStaleCalendarSnapshot = (cacheKey) => {
   return true
 }
 
-const clearCalendarRealtimeRetry = () => {
-  if (calendarRealtimeRetryTimer) {
-    clearTimeout(calendarRealtimeRetryTimer)
-    calendarRealtimeRetryTimer = null
-  }
-}
-
-const scheduleCalendarRealtimeRetry = () => {
-  clearCalendarRealtimeRetry()
-  // 会话失效不自动重试（需用户重登）；仅网络类离线短间隔再拉
-  if (sessionExpired.value) return
-  calendarRealtimeRetryTimer = setTimeout(() => {
-    calendarRealtimeRetryTimer = null
+const { clear: clearCalendarRealtimeRetry, schedule: scheduleCalendarRealtimeRetry } = createVisibleRetry(
+  CALENDAR_CACHE_REFRESH_RETRY_MS, () => {
     if (offline.value && !sessionExpired.value) {
       fetchCalendar({ keepOfflineBanner: true }).catch(() => {})
     }
-  }, CALENDAR_CACHE_REFRESH_RETRY_MS)
-}
+  }
+)
 
 const restoreStaleSyncTime = (cacheKey) => {
   if (syncTime.value) return
@@ -285,12 +275,15 @@ const calendarRows = computed(() => {
 })
 
 const fetchSemesters = async () => {
+  const request = requests.begin('terms')
+  if (!request.current()) return
   const previousSemester = selectedSemester.value
   try {
     const { data } = await fetchWithCache('semesters', async () => {
-      const res = await axios.get(`${API_BASE}/v2/semesters`)
+      const res = await axios.get(`${API_BASE}/v2/semesters`, { signal: request.signal })
       return res.data
-    }, EXTRA_LONG_TTL, { staleWhileRevalidate: true, priority: 'foreground' })
+    }, EXTRA_LONG_TTL, { staleWhileRevalidate: true, priority: 'foreground', signal: request.signal })
+    if (!request.current()) return
     if (data?.success) {
       const sorted = normalizeSemesterList(data.semesters || [])
       semesters.value = mergeSemesterOptions(sorted, selectedSemester.value)
@@ -306,7 +299,7 @@ const fetchSemesters = async () => {
       }
     }
   } catch (e) {
-    console.error('获取学期失败', e)
+    if (request.current()) console.error('获取学期失败', e)
   }
 }
 
@@ -315,7 +308,10 @@ const fetchSemesters = async () => {
  * 避免 staleWhileRevalidate 立刻标 offline 后后台失败导致 sync_time 永久粘滞（#489）。
  */
 const fetchCalendar = async (options = {}) => {
-  const requestSeq = ++calendarRequestSeq
+  const request = requests.begin('data')
+  if (!request.current()) return
+  const sid = props.studentId
+  const term = selectedSemester.value
   const cacheKey = `calendar:${props.studentId}:${selectedSemester.value || 'current'}`
   const staleApplied = applyStaleCalendarSnapshot(cacheKey)
   if (!staleApplied && displayedCalendarCacheKey.value && displayedCalendarCacheKey.value !== cacheKey) {
@@ -325,7 +321,7 @@ const fetchCalendar = async (options = {}) => {
   loading.value = calendarData.value.length === 0
   refreshing.value = true
   error.value = ''
-  clearCalendarRealtimeRetry()
+  clearCalendarRealtimeRetry(!options.keepOfflineBanner)
   if (!staleApplied || !options.keepOfflineBanner) {
     offline.value = false
     sessionExpired.value = false
@@ -335,17 +331,17 @@ const fetchCalendar = async (options = {}) => {
   try {
     const { data } = await fetchWithCache(cacheKey, async () => {
       const res = await axios.post(`${API_BASE}/v2/calendar`, {
-        student_id: props.studentId,
-        semester: selectedSemester.value
-      })
+        student_id: sid,
+        semester: term
+      }, { signal: request.signal })
       return res.data
-    }, EXTRA_LONG_TTL, { forceRemote: true, priority: 'foreground' })
+    }, EXTRA_LONG_TTL, { forceRemote: true, priority: 'foreground', signal: request.signal })
 
-    if (requestSeq !== calendarRequestSeq) return
+    if (!request.current()) return
     if (data?.success) {
       applyCalendarPayload(data, cacheKey)
       if (!data.offline) {
-        setCachedData(cacheKey, data)
+        // fetchWithCache commits the current successful response exactly once.
         clearCalendarRealtimeRetry()
       } else {
         // 后端网络兜底离线：保留缓存展示并稍后重试
@@ -388,7 +384,7 @@ const fetchCalendar = async (options = {}) => {
       error.value = data?.error || '获取校历失败'
     }
   } catch (e) {
-    if (requestSeq !== calendarRequestSeq) return
+    if (!request.current()) return
     if (calendarData.value.length > 0 || staleApplied) {
       offline.value = true
       sessionExpired.value = false
@@ -399,7 +395,7 @@ const fetchCalendar = async (options = {}) => {
       error.value = e.response?.data?.error || e.message || '网络错误，请稍后重试'
     }
   } finally {
-    if (requestSeq === calendarRequestSeq) {
+    if (request.current()) {
       loading.value = false
       refreshing.value = false
     }
@@ -417,6 +413,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  requests.dispose()
   clearCalendarRealtimeRetry()
 })
 </script>
