@@ -510,6 +510,13 @@ const initLocalMeta = () => {
   }
 }
 
+// 从跨周计划进入时，清空周次却保留原星期会查到另一日。
+// 与首次打开共用默认筛选，仍需用户点查询才请求教务。
+const resetFilters = () => {
+  filters.value = emptyFilters()
+  initLocalMeta()
+}
+
 // 自动重试期间保持 loading（错误文案以 classroom.error.warmupRetry key 标记）
 const WARMUP_RETRY_KEY = 'classroom.error.warmupRetry'
 
@@ -675,7 +682,6 @@ const selectTimeRange = (type) => {
   if (type === 'morning') filters.value.periods = [1, 2, 3, 4]
   else if (type === 'afternoon') filters.value.periods = [5, 6, 7, 8]
   else if (type === 'evening') filters.value.periods = [9, 10, 11]
-  else if (type === 'clear') filters.value.periods = []
 }
 
 const handleClassroomVisibilityChange = () => {
@@ -902,7 +908,7 @@ onBeforeUnmount(() => {
             <span class="text-on-surface-variant text-sm" data-testid="classroom-count-label" aria-live="polite">
               {{ hasSuccessfulQuery || filtersChanged ? resultCountLabel : '' }}
             </span>
-            <button class="text-primary text-xs font-medium flex items-center gap-1" @click="selectTimeRange('clear'); filters.building = ''; filters.week = ''">
+            <button type="button" class="text-primary text-xs font-medium flex items-center gap-1" @click="resetFilters">
               <span class="material-symbols-outlined text-[16px]">filter_alt_off</span>
               {{ t('classroom.filter.reset') }}
             </button>
