@@ -1,6 +1,8 @@
 //! 课程中心一次聚合，同时提供作业和考试清单（#1343、#1434）。
 //! 旧命令保留单栏响应。只记录一份完整快照，避免不同学期持续占用磁盘。
 
+use std::path::Path;
+
 use chrono::Utc;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -77,6 +79,7 @@ impl Snapshot {
 impl TaskBatch {
     pub(crate) async fn load(
         client: &HbutClient,
+        db_path: &Path,
         courses: &[CourseRef],
         force: bool,
     ) -> Result<Self, DynError> {
@@ -85,7 +88,10 @@ impl TaskBatch {
             .ok_or_else(|| err_box("请先登录"))?;
         let signature = signature(owner, courses);
         if !force && !courses.is_empty() {
-            if let Some((data, sync_time)) = super::shared::read_cache(CACHE_CHAOXING_TASKS, owner)
+            if let Some((data, sync_time)) =
+                crate::db::get_cache(db_path, CACHE_CHAOXING_TASKS, owner)
+                    .ok()
+                    .flatten()
             {
                 if let Some((snapshot, age)) =
                     Snapshot::decode(data, &signature, Utc::now().timestamp_millis())
@@ -119,15 +125,13 @@ impl TaskBatch {
     }
 
     // 在持有当前会话读锁、复核账号后调用。失败或不完整的刷新不得覆盖已知的完整数据。
-    pub(crate) fn persist(&self, owner: &str) {
+    pub(crate) fn persist(&self, db_path: &Path, owner: &str) {
         if self.cached_age.is_some() || self.courses == 0 || self.snapshot.tasks.failed_courses > 0
         {
             return;
         }
         if let Ok(data) = serde_json::to_value(&self.snapshot) {
-            if crate::db::save_cache(crate::DB_FILENAME, CACHE_CHAOXING_TASKS, owner, &data)
-                .is_err()
-            {
+            if crate::db::save_cache(db_path, CACHE_CHAOXING_TASKS, owner, &data).is_err() {
                 crate::hbut_session_log!("ChaoxingTasks", "待办快照未能写入本地缓存");
             }
         }

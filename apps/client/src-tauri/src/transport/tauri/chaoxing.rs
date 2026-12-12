@@ -47,11 +47,7 @@ pub struct ChaoxingSessionStatusRequest {
     pub student_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChaoxingCoursesRequest {
-    pub student_id: Option<String>,
-    pub force: Option<bool>,
-}
+pub use modules::online_learning::chaoxing_courses::ChaoxingCoursesRequest;
 
 pub use modules::online_learning::chaoxing_outline::OutlineQuery as ChaoxingCourseOutlineRequest;
 pub type ChaoxingCourseProgressRequest = ChaoxingCourseOutlineRequest;
@@ -601,15 +597,10 @@ pub(crate) async fn chaoxing_fetch_courses(
     state: State<'_, AppState>,
     req: ChaoxingCoursesRequest,
 ) -> Result<serde_json::Value, String> {
-    let mut client = state.client.write().await;
-    validate_chaoxing_account(&client, req.student_id.as_deref()).map_err(|e| e.to_string())?;
-    modules::online_learning::chaoxing_fetch_courses(
-        &mut client,
-        req.student_id.as_deref(),
-        req.force.unwrap_or(false),
-    )
-    .await
-    .map_err(|e| e.to_string())
+    course_service(&state)
+        .courses(&req)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

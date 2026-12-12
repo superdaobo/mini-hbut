@@ -156,7 +156,28 @@ pub(crate) fn save_platform_state(
     cookie_blob: String,
     meta: Value,
 ) {
-    let record = OnlineLearningPlatformStateRecord {
+    let record = platform_state_record(
+        student_id,
+        platform,
+        connected,
+        account_id,
+        display_name,
+        cookie_blob,
+        meta,
+    );
+    let _ = db::save_online_learning_platform_state(crate::DB_FILENAME, &record);
+}
+
+pub(crate) fn platform_state_record(
+    student_id: &str,
+    platform: &str,
+    connected: bool,
+    account_id: String,
+    display_name: String,
+    cookie_blob: String,
+    meta: Value,
+) -> OnlineLearningPlatformStateRecord {
+    OnlineLearningPlatformStateRecord {
         student_id: student_id.to_string(),
         platform: platform.to_string(),
         connected,
@@ -166,8 +187,7 @@ pub(crate) fn save_platform_state(
         meta_json: serde_json::to_string(&meta).unwrap_or_else(|_| "{}".to_string()),
         sync_time: now_sync_time(),
         updated_at: now_date_time(),
-    };
-    let _ = db::save_online_learning_platform_state(crate::DB_FILENAME, &record);
+    }
 }
 
 pub(crate) fn resolve_student_id(

@@ -492,18 +492,11 @@ pub(crate) fn summarize(items: &[TaskItem], finished_work_total: i64) -> Value {
     })
 }
 
-/// 准备课程列表与当前账号的客户端快照。
-///
-/// #1434：调用方拿到结果后立即释放 `state.client` 写锁，避免在长达十余秒的跨课程聚合期间阻塞全应用其他命令。
-pub(crate) async fn prepare_task_courses(
-    client: &mut HbutClient,
+/// 保持学期过滤和默认范围与课程中心一致，不依赖传输层锁或触发额外网络调用。
+pub(crate) fn prepare_task_courses(
+    payload: &Value,
     semester: Option<&str>,
-) -> Result<(Vec<CourseRef>, HbutClient), DynError> {
-    // ⚠️ 课程列表**不要跟着 force 刷新**：那是远程拉取（实测约 20s），
-    // 而这里的 force 只表示「重新聚合待办」。课程列表由课程中心页的「刷新」负责。
-    let owner = client.active_account_id().map(str::to_owned);
-    let payload =
-        super::chaoxing_courses::chaoxing_fetch_courses(client, owner.as_deref(), false).await?;
+) -> Result<Vec<CourseRef>, DynError> {
     if payload
         .pointer("/platform_status/connected")
         .and_then(Value::as_bool)
@@ -511,9 +504,7 @@ pub(crate) async fn prepare_task_courses(
     {
         return Err(err_box("学习通会话未就绪，请重新加载课程"));
     }
-    let all_courses = parse_courses(&payload, None);
-    let courses = default_courses(&all_courses, semester);
-    Ok((courses, client.clone()))
+    Ok(default_courses(&parse_courses(payload, None), semester))
 }
 
 /// 单课程待办（供「点击时实时取 URL」使用：enc 票据会过期，不能缓存）。

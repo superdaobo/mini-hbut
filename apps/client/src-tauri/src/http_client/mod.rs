@@ -438,6 +438,9 @@ pub struct HbutClient {
     pub(super) ocr_client: Client,
     pub(crate) cookie_jar: Arc<Jar>,
     ai_session: ai::SessionCache,
+    // 共用同一会话的 HTTP 和原生调用共享队列。课程刷新不等待上一批的进度。
+    pub(crate) chaoxing_catalog_gate: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) chaoxing_progress_gate: Arc<tokio::sync::Mutex<()>>,
     /// 门户会话是否已登录（modules 侧桥接/业务会读取）
     pub(crate) is_logged_in: bool,
     pub user_info: Option<UserInfo>,
@@ -656,6 +659,8 @@ impl HbutClient {
             ocr_client,
             cookie_jar: jar,
             ai_session: Default::default(),
+            chaoxing_catalog_gate: Default::default(),
+            chaoxing_progress_gate: Default::default(),
             is_logged_in: false,
             user_info: None,
             last_login_inputs: None,
@@ -873,6 +878,8 @@ impl HbutClient {
 
     fn replace_transport(&mut self, next: AccountTransport) {
         self.ai_session = Default::default();
+        self.chaoxing_catalog_gate = Default::default();
+        self.chaoxing_progress_gate = Default::default();
         self.cookie_jar = next.jar;
         self.client = next.client;
         self.prefer_chaoxing_jwxt = false;

@@ -1,7 +1,11 @@
 //! 学习通（Chaoxing）课程列表域：多数据源课程抓取（backclazzdata / fyportal
 //! 定制平台 / 课程文件夹）、学期标签推断，以及课程列表进度填充。
 
+mod list;
 mod progress;
+
+pub use list::{chaoxing_fetch_courses, ChaoxingCoursesRequest};
+pub(crate) use list::{CoursePlan, CourseQuery};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -14,15 +18,8 @@ use serde_json::{json, Value};
 use crate::http_client::HbutClient;
 
 use super::chaoxing_cards::json_str_field;
-use super::chaoxing_session::{
-    chaoxing_cookie_blob, has_chaoxing_bridge_cookie, prepare_session,
-    propagate_chaoxing_key_cookies, read_catalog, recover_catalog, CatalogPage,
-};
-use super::shared::{
-    cache_key, err_box, now_sync_time, parse_cookie_value, parse_href_param, read_cache,
-    resolve_student_id, sanitize_text, save_cache, save_platform_state, selector, DynError,
-    CACHE_CHAOXING_COURSES, PLATFORM_CHAOXING,
-};
+use super::chaoxing_session::{propagate_chaoxing_key_cookies, CatalogPage};
+use super::shared::{err_box, parse_href_param, sanitize_text, selector, DynError};
 
 /// 从课程字段推断学期标签
 /// 注意：字段缺失时优先日期/归档态，禁止一律标成「本学期」掩盖多学期
@@ -886,152 +883,6 @@ fn courses_from_html(text: &str) -> Result<Value, DynError> {
         "pending_count": 0
     }))
 }
-pub async fn chaoxing_fetch_courses(
-    client: &mut HbutClient,
-    student_id: Option<&str>,
-    force: bool,
-) -> Result<Value, DynError> {
-    let timer = crate::runtime_log::ScopedTimer::start("ChaoxingCourses", "fetch_courses");
-    let sid = resolve_student_id(client, student_id)?;
-    let cache_id = cache_key(&sid, "courses");
-
-    // 优先读缓存：避免每次进课程中心都走 ensure_session + 远程拉取
-    if !force {
-        if let Some((cached, sync_time)) = read_cache(CACHE_CHAOXING_COURSES, &cache_id) {
-            let count = cached
-                .get("courses")
-                .and_then(|v| v.as_array())
-                .map(|a| a.len())
-                .unwrap_or(0);
-            // schema=2：含真实学期数据（fyportal）。旧缓存（无学期）直接跳过走远程
-            let schema_ok = cached.get("schema").and_then(|v| v.as_u64()).unwrap_or(0) >= 2;
-            if count > 0 && schema_ok {
-                crate::hbut_session_log!(
-                    "ChaoxingCourses",
-                    "命中缓存 {} 门课 force=false，跳过会话探测与远程拉取",
-                    count
-                );
-                timer.finish(Some(json!({ "from_cache": true, "count": count })));
-                // 命中缓存 ≠ 离线：网络与会话都正常，只是走了本地快照。
-                // 之前标成 offline=true，界面会永远挂「离线数据」横幅（2026-11-20 修）。
-                let mut payload = crate::attach_sync_time(cached, &sync_time, false);
-                if let Some(obj) = payload.as_object_mut() {
-                    obj.insert("cached".to_string(), serde_json::Value::Bool(true));
-                }
-                return Ok(payload);
-            }
-            if count > 0 {
-                crate::hbut_session_log!(
-                    "ChaoxingCourses",
-                    "缓存 schema 过旧（无学期数据）count={}，忽略缓存走远程",
-                    count
-                );
-            }
-        }
-    } else {
-        crate::hbut_session_log!("ChaoxingCourses", "强制刷新 force=true");
-    }
-
-    prepare_session(client, &sid, std::path::Path::new(crate::DB_FILENAME));
-    let response = match read_catalog(client).await {
-        Ok(None) => recover_catalog(client, &sid).await,
-        result => result,
-    };
-    let result = match response {
-        Ok(Some(page)) => fetch_chaoxing_courses_remote(client, page).await,
-        Err(error) => Err(error),
-        Ok(None) => {
-            if let Some((cached, sync_time)) = read_cache(CACHE_CHAOXING_COURSES, &cache_id) {
-                crate::hbut_session_log!("ChaoxingCourses", "会话未就绪，回退缓存课程");
-                timer.finish(Some(json!({ "from_cache": true, "session_ready": false })));
-                return Ok(crate::attach_sync_time(cached, &sync_time, true));
-            }
-            timer.finish(Some(json!({ "session_ready": false, "empty": true })));
-            return Ok(json!({
-                "success": true,
-                "courses": [],
-                "pending_count": 0,
-                "platform_status": {
-                    "platform": PLATFORM_CHAOXING,
-                    "connected": false,
-                    "status": if has_chaoxing_bridge_cookie(client) { "票据待补全" } else { "未连接" },
-                    "offline": false,
-                    "message": if has_chaoxing_bridge_cookie(client) {
-                        "已获取教务票据，但学习通票据补全失败，请稍后重试"
-                    } else {
-                        "当前没有可用的学习通会话，请先在学习通登录页完成一次登录后自动同步"
-                    }
-                }
-            }));
-        }
-    };
-    match result {
-        Ok(mut payload) => {
-            let raw_courses = payload["courses"]
-                .as_array_mut()
-                .map(std::mem::take)
-                .unwrap_or_default();
-            let (courses, pending_count, progress_partial) = progress::enrich(
-                client,
-                std::path::Path::new(crate::DB_FILENAME),
-                &sid,
-                raw_courses,
-                force,
-            )
-            .await;
-            let enriched = json!({
-                "success": true,
-                "courses": courses,
-                "semesters": payload.get("semesters").cloned().unwrap_or(json!([])),
-                "pending_count": pending_count,
-                "progress_partial": progress_partial,
-                "schema": 2,
-                "platform_status": {
-                    "platform": PLATFORM_CHAOXING,
-                    "connected": true,
-                    "status": "已连接",
-                    "offline": false,
-                    "message": "已复用本机学习通会话"
-                }
-            });
-            save_cache(CACHE_CHAOXING_COURSES, &cache_id, &enriched);
-            crate::hbut_session_log!(
-                "ChaoxingCourses",
-                "远程拉取完成 count={} pending={}",
-                courses.len(),
-                pending_count
-            );
-            timer.finish(Some(json!({ "from_cache": false, "count": courses.len() })));
-            let display_name = client
-                .user_info
-                .as_ref()
-                .map(|item| item.student_name.clone())
-                .unwrap_or_default();
-            save_platform_state(
-                &sid,
-                PLATFORM_CHAOXING,
-                true,
-                parse_cookie_value(&chaoxing_cookie_blob(client), "UID").unwrap_or_default(),
-                display_name,
-                chaoxing_cookie_blob(client),
-                json!({
-                    "course_count": enriched.get("courses").and_then(|v| v.as_array()).map(|v| v.len()).unwrap_or(0)
-                }),
-            );
-            Ok(crate::attach_sync_time(enriched, &now_sync_time(), false))
-        }
-        Err(error) => {
-            crate::hbut_session_log!("ChaoxingCourses", "远程拉取失败: {}", error);
-            if let Some((cached, sync_time)) = read_cache(CACHE_CHAOXING_COURSES, &cache_id) {
-                timer.finish(Some(json!({ "from_cache": true, "remote_error": true })));
-                return Ok(crate::attach_sync_time(cached, &sync_time, true));
-            }
-            timer.fail(error.to_string());
-            Err(error)
-        }
-    }
-}
-
 #[cfg(test)]
 mod catalog_and_video_tests {
     use super::*;

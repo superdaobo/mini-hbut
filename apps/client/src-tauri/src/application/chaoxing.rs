@@ -1,4 +1,8 @@
-//! 课程中心的会话与缓存边界。Tauri 和本地 HTTP 共用，网络读取不持有应用写锁。
+//! 课程中心的会话与缓存边界。Tauri 和本地 HTTP 共用，课程和章节读取不持有应用写锁。
+
+#[cfg(test)]
+mod course_tests;
+mod courses;
 
 use serde_json::Value;
 

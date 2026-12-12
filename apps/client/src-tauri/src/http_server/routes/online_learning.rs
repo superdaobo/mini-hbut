@@ -156,15 +156,11 @@ async fn chaoxing_fetch_courses(
     Json(req): Json<ChaoxingCoursesRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
-    let mut client = state.client.write().await;
-    crate::modules::online_learning::chaoxing_fetch_courses(
-        &mut client,
-        req.student_id.as_deref(),
-        req.force.unwrap_or(false),
-    )
-    .await
-    .map(ok)
-    .map_err(|e| err(StatusCode::BAD_REQUEST, "业务错误", e.to_string()))
+    course_service(&state)
+        .courses(&req)
+        .await
+        .map(ok)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, "业务错误", e.to_string()))
 }
 
 // ────────────────────────────────────────────────────────────

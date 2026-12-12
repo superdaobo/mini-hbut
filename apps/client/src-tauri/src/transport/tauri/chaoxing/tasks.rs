@@ -5,11 +5,7 @@ use tauri::State;
 
 use crate::app_state::AppState;
 use crate::http_client::HbutClient;
-use crate::modules::online_learning::{
-    chaoxing_study,
-    chaoxing_tasks::{TaskBatch, TaskView},
-    chaoxing_work,
-};
+use crate::modules::online_learning::{chaoxing_study, chaoxing_tasks::TaskView, chaoxing_work};
 
 // ────────────────────────────────────────────────────────────
 // P4-B（#1343）：作业 / 考试「只查不做」清单
@@ -61,30 +57,15 @@ async fn task_list(
     req: ChaoxingTasksRequest,
     view: TaskView,
 ) -> Result<Value, String> {
-    let semester = req.semester.as_deref();
-    // 课程列表可能需要恢复 SSO。只在这个阶段持写锁，逐课取数使用同一会话的快照。
-    let (courses, snapshot) = {
-        let mut client = state.client.write().await;
-        super::validate_chaoxing_account(&client, req.student_id.as_deref())
-            .map_err(|e| e.to_string())?;
-        let prepared = chaoxing_work::prepare_task_courses(&mut client, semester)
-            .await
-            .map_err(|e| e.to_string())?;
-        super::validate_chaoxing_account(&prepared.1, req.student_id.as_deref())
-            .map_err(|e| e.to_string())?;
-        prepared
-    };
-    let batch = TaskBatch::load(&snapshot, &courses, req.force.unwrap_or(false))
+    super::course_service(state)
+        .tasks(
+            req.student_id,
+            req.semester.as_deref(),
+            req.force.unwrap_or(false),
+            view,
+        )
         .await
-        .map_err(|e| e.to_string())?;
-    {
-        let active = state.client.read().await;
-        verify_session(&snapshot, &active).map_err(|e| e.to_string())?;
-        let owner = super::validate_chaoxing_account(&active, req.student_id.as_deref())
-            .map_err(|e| e.to_string())?;
-        batch.persist(owner);
-    }
-    Ok(batch.into_response(view, semester))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
