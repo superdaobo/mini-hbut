@@ -7,7 +7,7 @@
  * - useChaoxingCourseNav：课程详情/大纲/小节任务卡/视频/文档/成绩
  * 模板与样式保持不变，命令调用与 UI 行为无回归。
  */
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { TPageHeader, TEmptyState, TStatusBadge, TModal } from './templates'
 import { showToast } from '../utils/toast'
 import ChaoxingEmbedFrame from '../features/chaoxing/components/ChaoxingEmbedFrame.vue'
@@ -120,6 +120,7 @@ const {
   tasksLoading,
   tasksError,
   tasksLoaded,
+  tasksStale,
   loadTasks,
   disposeTasks,
   openWorkList,
@@ -127,13 +128,29 @@ const {
   resolveTaskUrl
 } = tasks
 
-let autoTasksTimer = null
-const clearAutoTasksTimer = () => {
-  if (autoTasksTimer !== null) {
-    window.clearTimeout(autoTasksTimer)
-    autoTasksTimer = null
-  }
-}
+const isExamList = computed(() => current.value.level === 'examList')
+const taskItems = computed(() => isExamList.value ? exams.value : works.value)
+const taskMetrics = computed(() => isExamList.value
+  ? [
+      { label: 'chaoxing.tasks.pendingExam', value: examStats.value.pending_exam },
+      { label: 'chaoxing.tasks.dueSoon', value: examStats.value.due_within_3d },
+      { label: 'chaoxing.tasks.overdue', value: examStats.value.overdue }
+    ]
+  : [
+      { label: 'chaoxing.tasks.pending', value: workStats.value.pending_work },
+      { label: 'chaoxing.tasks.finished', value: workStats.value.finished_work },
+      { label: 'chaoxing.tasks.overdue', value: workStats.value.overdue }
+    ]
+)
+
+// 课程尚未返回时不启动第二轮取课。列表变更、手动刷新和卸载都会撤销旧定时器。
+watch([courses, refreshing, loading], ([available, busy, initial], _, onCleanup) => {
+  if (busy || initial || !available.length || tasksLoaded.value || tasksLoading.value) return
+  const timer = window.setTimeout(() => {
+    if (!core.mutable.disposed && !tasksLoaded.value && !tasksLoading.value) void loadTasks()
+  }, 1200)
+  onCleanup(() => window.clearTimeout(timer))
+})
 
 /** 内嵌官方页（Teleport 到 body 的原生浮层宿主） */
 const embedRef = ref(null)
@@ -168,12 +185,17 @@ const isUrgent = (item) => {
  * 作业/考试的直达链接带短时 `enc` 票据，点开前先对**单门课**重新取一次；
  * 取不到就回落到课程列表首页 —— 绝不在这里提供作答/交卷入口。
  */
+let opening = 0
 const openOfficial = async (item) => {
+  if (core.mutable.disposed) return
+  const request = ++opening
+  const frame = current.value
   const target = item || null
   noticeItem.value = null
   embedTitle.value = target?.course || t('chaoxing.tasks.chaoxing')
   const freshUrl = target ? await resolveTaskUrl(target) : ''
   await nextTick()
+  if (core.mutable.disposed || request !== opening || current.value !== frame) return
   await embedRef.value?.open(freshUrl || 'https://mooc1.chaoxing.com')
 }
 
@@ -219,10 +241,18 @@ const handleHeaderBack = () => pop()
 watch(
   () => props.studentId,
   () => {
+    opening++
+    disposeTasks()
+    list.resetList()
+    core.releaseMediaForFrames(stack.value)
     stack.value = [{ level: 'list' }]
-    resetCourseRenderLimit()
+    noticeItem.value = null
+    studyCourse.value = null
+    embedTitle.value = ''
+    void embedRef.value?.close()
     void loadList()
-  }
+  },
+  { flush: 'sync' }
 )
 
 watch([activeSemester, searchQuery], () => {
@@ -234,18 +264,10 @@ onMounted(() => {
   // 事件名与原生层契约保持一致：iosMemoryWarning
   window.addEventListener('iosMemoryWarning', onIosMemoryWarning)
   void loadList()
-  // 入口卡上的待做/待考数量：课程列表出来后再后台聚合，不阻塞首屏（#1434：保存句柄并在卸载时清理）
-  clearAutoTasksTimer()
-  autoTasksTimer = window.setTimeout(() => {
-    autoTasksTimer = null
-    if (core.mutable.disposed) return
-    if (!tasksLoaded.value && !tasksLoading.value) void loadTasks()
-  }, 1200)
 })
 
-onUnmounted(() => {
-  // 仅在组件卸载时置位；导航栈内 pop/jumpTo 切换不触发
-  clearAutoTasksTimer()
+onBeforeUnmount(() => {
+  opening++
   disposeTasks()
   core.dispose()
   window.removeEventListener('iosMemoryWarning', onIosMemoryWarning)
@@ -333,7 +355,9 @@ onUnmounted(() => {
             <span class="material-symbols-outlined quick-card__icon">assignment</span>
             <div class="quick-card__body">
               <strong>{{ t('chaoxing.tasks.workEntry') }}</strong>
-              <p v-if="!tasksLoaded && tasksLoading">{{ t('chaoxing.tasks.loading') }}</p>
+              <p v-if="tasksError">{{ t('chaoxing.tasks.checkFailed') }}</p>
+              <p v-else-if="!tasksLoaded">{{ t(tasksLoading ? 'chaoxing.tasks.loading' : 'chaoxing.tasks.check') }}</p>
+              <p v-else-if="tasksStale">{{ t('chaoxing.tasks.snapshot') }}</p>
               <p v-else-if="workStats.pending_work > 0">
                 {{ tFmt('chaoxing.tasks.pendingCount', { n: workStats.pending_work }) }}
                 <template v-if="nearestWork">· {{ tFmt('chaoxing.tasks.nearest', { d: nearestWork.deadline_text }) }}</template>
@@ -346,7 +370,9 @@ onUnmounted(() => {
             <span class="material-symbols-outlined quick-card__icon">quiz</span>
             <div class="quick-card__body">
               <strong>{{ t('chaoxing.tasks.examEntry') }}</strong>
-              <p v-if="!tasksLoaded && tasksLoading">{{ t('chaoxing.tasks.loading') }}</p>
+              <p v-if="tasksError">{{ t('chaoxing.tasks.checkFailed') }}</p>
+              <p v-else-if="!tasksLoaded">{{ t(tasksLoading ? 'chaoxing.tasks.loading' : 'chaoxing.tasks.check') }}</p>
+              <p v-else-if="tasksStale">{{ t('chaoxing.tasks.snapshot') }}</p>
               <p v-else-if="examStats.pending_exam > 0">
                 {{ tFmt('chaoxing.tasks.pendingExamCount', { n: examStats.pending_exam }) }}
                 <template v-if="nearestExam">· {{ tFmt('chaoxing.tasks.nearest', { d: nearestExam.deadline_text }) }}</template>
@@ -435,13 +461,14 @@ onUnmounted(() => {
         <div v-if="hasMoreCourses" ref="loadMoreSentinelRef" class="course-load-sentinel" aria-hidden="true" />
       </template>
 
-      <!-- P4-B（#1343）：我的作业（只查不做，作答请到官方页） -->
-      <template v-else-if="current.level === 'workList'">
+      <!-- P4-B（#1343）：共享一份清单模板，只查询和提醒。 -->
+      <template v-else-if="current.level === 'workList' || isExamList">
         <section class="panel task-head">
           <div class="task-stats">
-            <div><b>{{ workStats.pending_work }}</b><span>{{ t('chaoxing.tasks.pending') }}</span></div>
-            <div><b>{{ workStats.finished_work }}</b><span>{{ t('chaoxing.tasks.finished') }}</span></div>
-            <div><b>{{ workStats.overdue }}</b><span>{{ t('chaoxing.tasks.overdue') }}</span></div>
+            <div v-for="stat in taskMetrics" :key="stat.label">
+              <b>{{ tasksLoaded && !tasksError ? stat.value : '—' }}</b>
+              <span>{{ t(stat.label) }}</span>
+            </div>
           </div>
           <div class="btn-row">
             <button type="button" class="chip-btn ghost" :disabled="tasksLoading" @click="loadTasks({ force: true })">
@@ -449,22 +476,24 @@ onUnmounted(() => {
               {{ t('chaoxing.hub.refresh') }}
             </button>
           </div>
+          <p v-if="tasksError && taskItems.length" role="status" class="err">{{ tasksError }}</p>
+          <p v-else-if="tasksStale && !tasksError" role="status" class="hint">{{ t('chaoxing.tasks.snapshot') }}</p>
         </section>
 
         <TEmptyState
-          v-if="tasksLoading && !works.length"
+          v-if="tasksLoading && !taskItems.length"
           type="loading"
           :message="t('chaoxing.tasks.loading')"
         />
-        <TEmptyState v-else-if="tasksError && !works.length" type="error" :message="tasksError" />
-        <template v-else-if="works.length">
+        <TEmptyState v-else-if="tasksError && !taskItems.length" type="error" :message="tasksError" />
+        <template v-else-if="taskItems.length">
           <div class="section-head">
-            <span class="section-head__title">{{ t('chaoxing.tasks.allPending') }}</span>
-            <span class="section-head__count">{{ works.length }}</span>
+            <span class="section-head__title">{{ t(isExamList ? 'chaoxing.tasks.pendingExam' : 'chaoxing.tasks.allPending') }}</span>
+            <span class="section-head__count">{{ taskItems.length }}</span>
           </div>
           <button
-            v-for="item in works"
-            :key="item.course_id + '-' + item.id"
+            v-for="item in taskItems"
+            :key="JSON.stringify([item.course_id, item.clazz_id, item.cpi, item.id])"
             type="button"
             class="task-card"
             :class="{ urgent: isUrgent(item) }"
@@ -476,72 +505,16 @@ onUnmounted(() => {
             </div>
             <p class="task-card__course">{{ item.course }}</p>
             <div class="task-card__meta">
-              <span>{{ t('chaoxing.tasks.deadline') }} {{ item.deadline_text || '—' }}</span>
-              <span v-if="item.question_num != null">{{ tFmt('chaoxing.tasks.questionCount', { n: item.question_num }) }}</span>
-              <span v-if="item.avg_finish_rate != null">{{ tFmt('chaoxing.tasks.classRate', { n: Math.round(item.avg_finish_rate) }) }}</span>
+              <span>{{ t(isExamList ? 'chaoxing.tasks.examTime' : 'chaoxing.tasks.deadline') }} {{ item.deadline_text || '—' }}</span>
+              <span v-if="!isExamList && item.question_num != null">{{ tFmt('chaoxing.tasks.questionCount', { n: item.question_num }) }}</span>
+              <span v-if="!isExamList && item.avg_finish_rate != null">{{ tFmt('chaoxing.tasks.classRate', { n: Math.round(item.avg_finish_rate) }) }}</span>
             </div>
           </button>
         </template>
-        <TEmptyState v-else type="empty" :message="t('chaoxing.tasks.noWork')" />
+        <TEmptyState v-else type="empty" :message="t(isExamList ? 'chaoxing.tasks.noExam' : 'chaoxing.tasks.noWork')" />
 
         <section class="panel notice-panel">
-          <p>{{ t('chaoxing.tasks.workNotice') }}</p>
-          <button type="button" class="chip-btn" @click="openOfficial(null)">
-            <span class="material-symbols-outlined">open_in_new</span>
-            {{ t('chaoxing.tasks.openChaoxing') }}
-          </button>
-        </section>
-      </template>
-
-      <!-- P4-B（#1343）：我的考试（只查不做，考试请到官方页） -->
-      <template v-else-if="current.level === 'examList'">
-        <section class="panel task-head">
-          <div class="task-stats">
-            <div><b>{{ examStats.pending_exam }}</b><span>{{ t('chaoxing.tasks.pendingExam') }}</span></div>
-            <div><b>{{ examStats.due_within_3d }}</b><span>{{ t('chaoxing.tasks.dueSoon') }}</span></div>
-            <div><b>{{ examStats.overdue }}</b><span>{{ t('chaoxing.tasks.overdue') }}</span></div>
-          </div>
-          <div class="btn-row">
-            <button type="button" class="chip-btn ghost" :disabled="tasksLoading" @click="loadTasks({ force: true })">
-              <span class="material-symbols-outlined">refresh</span>
-              {{ t('chaoxing.hub.refresh') }}
-            </button>
-          </div>
-        </section>
-
-        <TEmptyState
-          v-if="tasksLoading && !exams.length"
-          type="loading"
-          :message="t('chaoxing.tasks.loading')"
-        />
-        <TEmptyState v-else-if="tasksError && !exams.length" type="error" :message="tasksError" />
-        <template v-else-if="exams.length">
-          <div class="section-head">
-            <span class="section-head__title">{{ t('chaoxing.tasks.pendingExam') }}</span>
-            <span class="section-head__count">{{ exams.length }}</span>
-          </div>
-          <button
-            v-for="item in exams"
-            :key="item.course_id + '-' + item.id"
-            type="button"
-            class="task-card exam"
-            :class="{ urgent: isUrgent(item) }"
-            @click="noticeItem = item"
-          >
-            <div class="task-card__top">
-              <strong>{{ item.name }}</strong>
-              <span v-if="remainText(item)" class="task-badge">{{ remainText(item) }}</span>
-            </div>
-            <p class="task-card__course">{{ item.course }}</p>
-            <div class="task-card__meta">
-              <span>{{ t('chaoxing.tasks.examTime') }} {{ item.deadline_text || '—' }}</span>
-            </div>
-          </button>
-        </template>
-        <TEmptyState v-else type="empty" :message="t('chaoxing.tasks.noExam')" />
-
-        <section class="panel notice-panel">
-          <p>{{ t('chaoxing.tasks.examNotice') }}</p>
+          <p>{{ t(isExamList ? 'chaoxing.tasks.examNotice' : 'chaoxing.tasks.workNotice') }}</p>
           <button type="button" class="chip-btn" @click="openOfficial(null)">
             <span class="material-symbols-outlined">open_in_new</span>
             {{ t('chaoxing.tasks.openChaoxing') }}

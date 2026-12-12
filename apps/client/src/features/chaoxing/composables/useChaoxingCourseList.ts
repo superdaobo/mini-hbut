@@ -1,8 +1,9 @@
 // 学习通课程列表领域（课程/学期筛选/搜索/分批渲染/会话状态）
 // 描述：课程列表加载、学期 Tab、搜索过滤、分批渲染与滚动自动扩展、会话状态徽章。
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 import { pushDebugLog } from '../../../utils/debug_logger'
+import { t } from '../../../utils/app_i18n'
 import { normalizeCourse } from '../utils/normalize'
 import {
   COURSE_LOAD_MORE_STEP,
@@ -34,6 +35,7 @@ export interface ChaoxingCourseList {
   courseRenderLimit: Ref<number>
   loadMoreSentinelRef: Ref<HTMLElement | null>
   loadList: (options?: { silent?: boolean; force?: boolean }) => Promise<void>
+  resetList: () => void
   loadMoreCourses: () => void
   resetCourseRenderLimit: () => void
   onIosMemoryWarning: () => void
@@ -81,9 +83,9 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
     return 'muted'
   })
   const badgeText = computed(() => {
-    if (statusMeta.value?.connected === true) return '会话可用'
-    if (courses.value.length) return '缓存/部分'
-    return '未连接'
+    if (statusMeta.value?.connected === true) return t('chaoxing.hub.connected')
+    if (courses.value.length) return t('chaoxing.hub.cached')
+    return t('chaoxing.hub.disconnected')
   })
 
   const resetCourseRenderLimit = () => {
@@ -138,55 +140,80 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
     )
   }
 
-  watch(hasMoreCourses, (hasMore) => {
-    if (!hasMore) return
+  watch([hasMoreCourses, loadMoreSentinelRef], ([more, element]) => {
+    const previous = core.mutable.loadMoreObserverTarget
+    if (previous) core.mutable.loadMoreObserver?.unobserve(previous)
+    core.mutable.loadMoreObserverTarget = null
+    if (!more || !element || core.mutable.disposed) return
     ensureLoadMoreObserver()
-    nextTick(() => {
-      const el = loadMoreSentinelRef.value
-      if (!el || !core.mutable.loadMoreObserver) return
-      if (core.mutable.loadMoreObserverTarget && core.mutable.loadMoreObserverTarget !== el) {
-        core.mutable.loadMoreObserver.unobserve(core.mutable.loadMoreObserverTarget)
-      }
-      core.mutable.loadMoreObserverTarget = el
-      core.mutable.loadMoreObserver.observe(el)
-    })
-  })
+    if (core.mutable.loadMoreObserver) {
+      core.mutable.loadMoreObserverTarget = element
+      core.mutable.loadMoreObserver.observe(element)
+    }
+  }, { flush: 'post' })
+
+  let sequence = 0
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null
+  const invalidate = () => {
+    sequence++
+    if (refreshTimer !== null) clearTimeout(refreshTimer)
+    refreshTimer = null
+  }
+  onScopeDispose(invalidate)
+
+  const resetList = () => {
+    invalidate()
+    courses.value = []
+    semesterTabs.value = ['全部']
+    activeSemester.value = '全部'
+    searchQuery.value = ''
+    statusMeta.value = {}
+    listOffline.value = false
+    listSyncTime.value = ''
+    core.loading.value = false
+    core.refreshing.value = false
+    core.error.value = ''
+    core.mutable.lastCourseAutoLoadAt = 0
+    resetCourseRenderLimit()
+  }
 
   const loadList = async ({ silent = false, force = false } = {}) => {
-    if (!silent) core.loading.value = true
-    else core.refreshing.value = true
+    if (core.mutable.disposed) return
+    invalidate()
+    const request = sequence
+    const current = () => !core.mutable.disposed && request === sequence
+    core.loading.value = !silent
+    core.refreshing.value = silent
     core.error.value = ''
     const t0 = Date.now()
-    // 首次进入 force=false 走后端缓存；显式刷新 force=true
-    const doForce = force || false
-    pushDebugLog('ChaoxingHub', `加载课程列表 silent=${silent} force=${doForce}`, 'info')
     try {
-      // 列表优先拉课程（可缓存）；会话状态并行，不阻塞有缓存时的首屏
-      const coursePromise = core.cxInvoke('chaoxing_fetch_courses', { force: doForce })
-      const statusPromise = core.cxInvoke('chaoxing_get_session_status', {}).catch((e: unknown) => ({
-        success: false,
-        error: String((e as Error)?.message || e)
-      }))
-      const [courseRes, statusRes] = await Promise.all([coursePromise, statusPromise])
-      // 组件已卸载则放弃写入任何响应式状态
-      if (core.mutable.disposed) return
-      if (courseRes?.success === false) throw new Error(courseRes?.error || '课程列表失败')
-      statusMeta.value = statusRes || {}
-      // 离线降级（E5/#1150）：后端 attach_sync_time 统一注入 offline/sync_time
-      // 注意：命中缓存不再等于离线（后端已修正），这里只认真离线
-      listOffline.value = !!courseRes?.offline
-      listSyncTime.value = String(courseRes?.sync_time || '')
-      // 缓存超过 STALE_LIST_MS 就后台静默刷新一次：避免「更新于 4 小时前」一直挂着
-      if (!doForce && courseRes?.cached) {
+      const courseRes = await core.cxInvoke('chaoxing_fetch_courses', { force })
+      if (!current()) return
+      if (courseRes?.success === false || !Array.isArray(courseRes?.courses)) {
+        throw new Error(courseRes?.error || t('chaoxing.hub.loadFailed'))
+      }
+      listOffline.value = Boolean(courseRes.offline)
+      listSyncTime.value = String(courseRes.sync_time || '')
+      // 缓存里的连接标记属于上次会话。首屏先画课程，远程验证不阻塞渲染。
+      statusMeta.value = !listOffline.value && !courseRes.cached ? courseRes.platform_status ?? {} : {}
+      if (!force && courseRes.cached && !listOffline.value) {
         const cachedAt = Date.parse(listSyncTime.value)
-        if (Number.isFinite(cachedAt) && Date.now() - cachedAt > STALE_LIST_MS) {
-          pushDebugLog('ChaoxingHub', '课程缓存已过期，后台静默刷新', 'info')
-          window.setTimeout(() => {
-            if (!core.mutable.disposed) void loadList({ silent: true, force: true })
+        if (!Number.isFinite(cachedAt) || Date.now() - cachedAt > STALE_LIST_MS || cachedAt > Date.now()) {
+          // 强制更新课程时后端已验证会话，不再单独探测。
+          refreshTimer = setTimeout(() => {
+            refreshTimer = null
+            if (current()) void loadList({ silent: true, force: true })
           }, 300)
+        } else {
+          void core.cxInvoke('chaoxing_get_session_status', {}).then(
+            (status) => {
+              if (current() && status?.success !== false) statusMeta.value = status || {}
+            },
+            () => { /* 探测失败不覆盖仍能查看的缓存 */ }
+          )
         }
       }
-      let list: Array<Record<string, unknown>> = Array.isArray(courseRes?.courses) ? courseRes.courses : []
+      let list: Array<Record<string, unknown>> = courseRes.courses
       // 数据规模防护：先记录数量摘要，超限截断，避免超大列表拖垮 iOS WebView
       pushDebugLog('ChaoxingHub', `课程原始数据 count=${list.length}`, 'info')
       if (list.length > MAX_COURSE_LIST_SIZE) {
@@ -242,14 +269,14 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
         { semesters: merged, from_api: fromApi, from_courses: fromCourses }
       )
     } catch (e) {
-      if (core.mutable.disposed) return
-      core.error.value = String((e as Error)?.message || e).trim() || '加载失败'
+      if (!current()) return
+      core.error.value = String((e as Error)?.message || e).trim() || t('chaoxing.hub.loadFailed')
     } finally {
-      if (!core.mutable.disposed) {
+      if (current()) {
         // iOS：loading 退场延后一帧，避免「列表首渲染 + 移除加载动画」同帧峰值
         if (core.isIOSLikeDevice) {
           requestAnimationFrame(() => {
-            if (core.mutable.disposed) return
+            if (!current()) return
             core.loading.value = false
             core.refreshing.value = false
           })
@@ -288,6 +315,7 @@ export const useChaoxingCourseList = (core: ChaoxingHubCore): ChaoxingCourseList
     courseRenderLimit,
     loadMoreSentinelRef,
     loadList,
+    resetList,
     loadMoreCourses,
     resetCourseRenderLimit,
     onIosMemoryWarning
