@@ -90,29 +90,4 @@ export const formatMinuteToClock = (value: any): string => {
   return `${String(hour).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
 }
 
-/** 复制文本：优先 Clipboard API，回退 textarea + execCommand */
-export const copyTextWithFallback = async (text: any): Promise<boolean> => {
-  const content = String(text || '').trim()
-  if (!content) return false
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(content)
-      return true
-    }
-  } catch {
-    // ignore
-  }
-  try {
-    const textarea = document.createElement('textarea')
-    textarea.value = content
-    textarea.style.position = 'fixed'
-    textarea.style.left = '-9999px'
-    document.body.appendChild(textarea)
-    textarea.select()
-    document.execCommand('copy')
-    document.body.removeChild(textarea)
-    return true
-  } catch {
-    return false
-  }
-}
+export { copyTextWithFallback } from '../../../utils/copy_text'
