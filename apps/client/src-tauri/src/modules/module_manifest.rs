@@ -247,6 +247,7 @@ pub fn read_release_seq(app_cache_dir: &Path, channel: &str, module_id: &str) ->
 }
 
 /// 写入已见的最大 release_seq（只增不减）。
+#[cfg(test)]
 pub fn write_release_seq(
     app_cache_dir: &Path,
     channel: &str,
