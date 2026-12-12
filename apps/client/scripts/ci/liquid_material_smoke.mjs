@@ -81,6 +81,32 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
   assert.equal(await $('.tab-item').first().getAttribute('aria-current'), 'page')
   await checkFit()
 
+  // The pinned Playwright does not expose transparency or contrast in emulateMedia.
+  const session = await page.context().newCDPSession(page)
+  try {
+    for (const [name, value] of [['prefers-contrast', 'more'], ['prefers-reduced-transparency', 'reduce']]) {
+      // Older Chromium releases may not expose the transparency media query at all.
+      if (name === 'prefers-reduced-transparency' &&
+        !await page.evaluate(() => matchMedia('(prefers-reduced-transparency: no-preference), (prefers-reduced-transparency: reduce)').matches)) {
+        console.warn('Chromium does not expose ' + name)
+        continue
+      }
+      await session.send('Emulation.setEmulatedMedia', { features: [{ name, value }] })
+      assert.equal(await page.evaluate(q => matchMedia(q).matches, '(' + name + ': ' + value + ')'), true)
+      await waitForTheme('liquid-glass', false)
+      await settle()
+      for (const surface of ['.home-agenda', '.bottom-tab-bar']) {
+        const fill = await $(surface).evaluate(el => getComputedStyle(el).backgroundImage)
+        assert.ok(fill.includes('gradient') && !fill.includes('rgba('), surface + ' must stay opaque')
+      }
+      await shot('material-' + name)
+      await session.send('Emulation.setEmulatedMedia', { features: [] })
+      await waitForTheme('liquid-glass', true)
+    }
+  } finally {
+    await session.detach()
+  }
+
   await page.emulateMedia({ colorScheme: 'dark' })
   await $('html.dark').waitFor()
   await settle()

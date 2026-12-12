@@ -106,10 +106,18 @@ describe('applyUiSettings night mode isolation', () => {
     { supportsBackdropFilter: false },
     { deviceMemory: 2, supportsBackdropFilter: true },
     { mobile: true, hardwareConcurrency: 2, supportsBackdropFilter: true },
+    { prefersOpaqueSurfaces: true, supportsBackdropFilter: true },
     { prefersReducedMotion: true, supportsBackdropFilter: true }
   ])('keeps static glass and never forces refraction with %j', (probe) => {
     const requested = normalizeSettings({ appearanceTheme: 'liquid-glass', visualEffects: 'standard' })
     expect(resolveAppearance(requested, probe)).toMatchObject({ active: false, lightweight: true })
+  })
+
+  it('does not treat higher contrast as a request to change page animations', () => {
+    const request = normalizeSettings({ appearanceTheme: 'liquid-glass', visualEffects: 'standard' })
+    expect(resolveAppearance(request, { prefersOpaqueSurfaces: true })).toMatchObject({
+      fullTheme: true, lightweight: true, active: false, effects: 'standard'
+    })
   })
 
   it('keeps the selected theme in low-power mode without a blur or active lens', () => {

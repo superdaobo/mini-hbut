@@ -37,7 +37,7 @@ export const messages: Record<string, string> = {
   'settings.theme.classicHint': '選択したカード、配色、レイアウトを使います。',
   'settings.theme.liquidHint': '下のバーを押したままスライドするとページが切り替わります。検索や天気などのボタンは指の動きに合わせて光ります。',
   'settings.theme.glassPower': '軽量表示中です。視覚効果の設定で屈折効果を有効にできます。',
-  'settings.theme.glassStatic': 'システムの設定または端末の対応状況により、軽量表示を使っています。',
+  'settings.theme.glassStatic': 'システムの表示設定や端末の性能に合わせて、軽量ガラスを使用しています。',
   'settings.theme.glassPreview': 'ホーム、ツールバー、ダイアログにガラスの質感を加え、文字は読みやすく保ちます。',
   'settings.theme.modeLabel': '外観モード',
   'settings.theme.system.label': 'システムに合わせる',

@@ -116,6 +116,7 @@ html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] {
   html[data-ui-appearance='liquid-glass'][data-ui-liquid] {
     --lg-panel: var(--lg-modal);
     --lg-control: var(--lg-fog);
+    --lg-dock-still: var(--lg-modal);
     --lg-sheet-bg: var(--lg-modal);
     --lg-header: var(--lg-fog);
     --lg-frost-bg: var(--lg-dock-still);

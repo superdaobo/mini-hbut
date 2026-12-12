@@ -38,7 +38,7 @@ export const messages: Record<string, string> = {
   'settings.theme.classicHint': '保留你选择的卡片样式、配色和布局。',
   'settings.theme.liquidHint': '按住底栏滑动切页。轻按搜索、天气等控件时，光泽会随触点移动。',
   'settings.theme.glassPower': '已启用轻量玻璃。切换「视觉特效」可恢复动态折射。',
-  'settings.theme.glassStatic': '已启用轻量玻璃。系统动态偏好或设备能力限制了实时折射。',
+  'settings.theme.glassStatic': '当前使用轻量玻璃。系统显示偏好或设备性能限制了实时折射。',
   'settings.theme.glassPreview': '首页、工具栏和弹窗使用玻璃质感，文字区保持清晰。',
   'settings.theme.modeLabel': '外观模式',
   'settings.theme.system.label': '跟随系统',

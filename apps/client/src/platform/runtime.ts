@@ -115,12 +115,17 @@ export const isMobileLike = () => isIOSLike() || isAndroidLike()
 
 export interface DeviceCapabilityProbe {
   prefersReducedMotion?: boolean
+  prefersOpaqueSurfaces?: boolean
   deviceMemory?: number
   hardwareConcurrency?: number
   userAgent?: string
   mobile?: boolean
   supportsBackdropFilter?: boolean
 }
+
+// Transparency and motion are independent preferences. Only the glass layers need
+// to be opaque when a user requests higher contrast or less transparency.
+export const OPAQUE_SURFACES_QUERY = '(prefers-reduced-transparency: reduce), (prefers-contrast: more)'
 
 const supportsCssBackdropFilter = (): boolean => {
   try {
@@ -156,6 +161,10 @@ export const isLiquidGlassSupported = (probe?: DeviceCapabilityProbe): boolean =
         ? Boolean(globalThis.window.matchMedia('(prefers-reduced-motion: reduce)').matches)
         : false
   if (prefersReducedMotion) return false
+
+  const prefersOpaqueSurfaces = probe?.prefersOpaqueSurfaces ??
+    (typeof globalThis.window?.matchMedia === 'function' && globalThis.window.matchMedia(OPAQUE_SURFACES_QUERY).matches)
+  if (prefersOpaqueSurfaces) return false
 
   const nav = globalThis.navigator as (Navigator & { deviceMemory?: number }) | undefined
   const deviceMemory =

@@ -10,7 +10,9 @@ import {
 import type { UiSettingsProfile, VisualEffectsMode, WorkspaceLayout } from '../config/ui_settings'
 import { isNightModeEnabled, NIGHT_MODE_CHANGED_EVENT } from './night_mode'
 import { isCustomJavaScriptAllowed } from '../config/app_store_policy'
-import { isLiquidGlassSupported, isLowCapabilityWebView, type DeviceCapabilityProbe } from '../platform/runtime'
+import {
+  isLiquidGlassSupported, isLowCapabilityWebView, OPAQUE_SURFACES_QUERY, type DeviceCapabilityProbe
+} from '../platform/runtime'
 
 const DARK_UI_TEXT = '#e2e8f0'
 const DARK_UI_MUTED = '#94a3b8'
@@ -410,16 +412,18 @@ const initUiSettings = () => {
       applyUiSettings(normalizeSettings(state))
     })
     if (typeof window.matchMedia === 'function') {
-      const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
-      const onMotionPreferenceChange = () => {
+      const onDisplayPreferenceChange = () => {
         if (state.visualEffects === 'auto' || state.appearanceTheme === 'liquid-glass' || state.profile.cardStyle === 'liquid') {
           applyUiSettings(normalizeSettings(state))
         }
       }
-      if (typeof motionQuery.addEventListener === 'function') {
-        motionQuery.addEventListener('change', onMotionPreferenceChange)
-      } else if (typeof motionQuery.addListener === 'function') {
-        motionQuery.addListener(onMotionPreferenceChange)
+      for (const condition of ['(prefers-reduced-motion: reduce)', OPAQUE_SURFACES_QUERY]) {
+        const query = window.matchMedia(condition)
+        if (typeof query.addEventListener === 'function') {
+          query.addEventListener('change', onDisplayPreferenceChange)
+        } else if (typeof query.addListener === 'function') {
+          query.addListener(onDisplayPreferenceChange)
+        }
       }
     }
   }

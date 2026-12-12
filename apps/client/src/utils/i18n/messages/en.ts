@@ -37,7 +37,7 @@ export const messages: Record<string, string> = {
   'settings.theme.classicHint': 'Use your preferred cards, colors and layout.',
   'settings.theme.liquidHint': 'Hold and slide along the tab bar to switch pages. Highlights follow your touch on controls like search and weather.',
   'settings.theme.glassPower': 'Lightweight glass is on. Change Visual effects to enable refraction.',
-  'settings.theme.glassStatic': 'Using lightweight glass based on system preferences and device support.',
+  'settings.theme.glassStatic': 'Lightweight glass is on. Your display preferences or device limit real-time refraction.',
   'settings.theme.glassPreview': 'Glass on the home screen, toolbars and dialogs keeps text clear.',
   'settings.theme.modeLabel': 'Appearance',
   'settings.theme.system.label': 'Follow system',
