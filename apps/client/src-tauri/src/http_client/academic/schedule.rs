@@ -6,6 +6,7 @@
 //! select 选项提取辅助。
 
 use super::super::*;
+use super::classroom_query::ClassroomQuery;
 use super::classroom_teacher::{
     classify_availability, derive_building_candidates, format_periods_csv, is_selectable_week,
     match_building_alias, parse_jqgrid_page, parse_week_dates, parse_week_dictionary,
@@ -13,9 +14,8 @@ use super::classroom_teacher::{
     JqGridParse,
 };
 use super::teacher::readonly as teacher_readonly;
-use crate::domain::periods::{format_periods_label, periods_at};
+use crate::domain::periods::format_periods_label;
 use crate::parser;
-use chrono::{Datelike, Duration, NaiveDate, Timelike};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -106,11 +106,6 @@ pub(crate) fn classroom_query_path_for_role(is_teacher: bool) -> &'static str {
     } else {
         STUDENT_CLASSROOM_QUERY_PATH
     }
-}
-
-fn auto_periods_now() -> Vec<i32> {
-    let now = chrono::Local::now();
-    periods_at(now.hour() * 60 + now.minute())
 }
 
 /// 教师空教室查询请求的 `queryFields`（与学校 `toZyKjsPage` 页面的
@@ -770,15 +765,54 @@ impl HbutClient {
         periods: Option<Vec<i32>>,
         building: Option<String>,
     ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
-        let is_teacher = self
+        let query = self
+            .prepare_classroom_query(week, weekday, periods, building)
+            .await;
+        self.fetch_prepared_classrooms(&query).await
+    }
+
+    pub(crate) async fn prepare_classroom_query(
+        &self,
+        week: Option<i32>,
+        weekday: Option<i32>,
+        periods: Option<Vec<i32>>,
+        building: Option<String>,
+    ) -> ClassroomQuery {
+        let context = self.resolve_schedule_context(None).await;
+        // #1062：教师端未选择有效周次、星期时，仍沿用原有校历默认值。
+        let teacher = self.user_info.as_ref().is_some_and(|u| u.role.is_teacher());
+        ClassroomQuery::new(
+            context,
+            chrono::Local::now(),
+            week.filter(|w| !teacher || *w > 0),
+            weekday.filter(|d| !teacher || validate_weekday(*d)),
+            periods,
+            building,
+        )
+    }
+
+    pub(crate) async fn fetch_prepared_classrooms(
+        &self,
+        query: &ClassroomQuery,
+    ) -> Result<serde_json::Value, ScheduleError> {
+        if query.week <= 0 || !validate_weekday(query.weekday) {
+            return Ok(serde_json::json!({
+                "success": false, "error_code": "invalid_week",
+                "error": "周次或星期参数无效，请重新选择"
+            }));
+        }
+        let Some(jc_str) = format_periods_csv(&query.periods) else {
+            return Ok(serde_json::json!({
+                "success": false, "error_code": "invalid_periods",
+                "error": "节次参数无效（应为 1..=11 的小节号）"
+            }));
+        };
+        if self
             .user_info
             .as_ref()
-            .map(|user| user.role.is_teacher())
-            .unwrap_or(false);
-        if is_teacher {
-            return self
-                .fetch_teacher_classrooms_query(week, weekday, periods, building)
-                .await;
+            .is_some_and(|user| user.role.is_teacher())
+        {
+            return self.fetch_teacher_classrooms_query(query, jc_str).await;
         }
 
         let classrooms_url = format!(
@@ -786,69 +820,20 @@ impl HbutClient {
             self.academic_base_url(),
             STUDENT_CLASSROOM_QUERY_PATH
         );
-
-        // 统一使用“自动学期上下文”（支持假期沿用上学期/临开学切下学期）。
-        let now = chrono::Local::now();
-        let context = self.resolve_schedule_context(None).await;
-        let semester = context
-            .get("semester")
-            .and_then(|v| v.as_str())
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| crate::semester_catalog::semester_by_date(now.date_naive()));
-        let default_week = context
-            .get("current_week")
-            .and_then(|v| v.as_i64())
-            .map(|v| v as i32)
-            .filter(|v| *v > 0)
-            .unwrap_or(1);
-        let default_weekday = context
-            .get("current_weekday")
-            .and_then(|v| v.as_i64())
-            .map(|v| v as i32)
-            .filter(|v| (1..=7).contains(v))
-            .unwrap_or_else(|| now.weekday().num_days_from_monday() as i32 + 1);
-
-        // 构建节次：
-        // - 若前端传入 periods：严格按用户选择
-        // - 若未传入：按当前时段自动选择「本时段剩余节次」（依据学校真实节次时间表）
-        let auto_periods = auto_periods_now;
-
-        let periods_vec = periods
-            .as_ref()
-            .filter(|p| !p.is_empty())
-            .cloned()
-            .unwrap_or_else(auto_periods);
-        let jc_str = periods_vec
-            .iter()
-            .map(|x| x.to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-
-        let week_val = week.unwrap_or(default_week).max(1);
-        let weekday_val = weekday.unwrap_or(default_weekday).clamp(1, 7);
-        let building_str = building.clone().unwrap_or_default();
-
-        // 使用 form 琛ㄥ格式 (涓?Python 涓€鑷?
         let params = [
-            ("zcStr", week_val.to_string()),
-            ("xqStr", weekday_val.to_string()),
+            ("zcStr", query.week.to_string()),
+            ("xqStr", query.weekday.to_string()),
             ("jcStr", jc_str.clone()),
-            ("xqdm", "1".to_string()),  // ??: 1=??
-            ("xnxq", semester.clone()), // ??????
+            ("xqdm", "1".to_string()),
+            ("xnxq", query.semester.clone()),
             ("type", "1".to_string()),
             ("jsrlMin", "".to_string()),
             ("jsrlMax", "".to_string()),
             ("jslx", "".to_string()),
             ("jsbq", "".to_string()),
             ("zylx", "".to_string()),
-            ("pxfs", "5".to_string()), // 按座位数排序
+            ("pxfs", "5".to_string()),
         ];
-
-        println!(
-            "[调试] 获取教室：{} with params: {:?}",
-            classrooms_url, params
-        );
 
         let mut repaired = false;
         let response = loop {
@@ -891,6 +876,13 @@ impl HbutClient {
         };
         let status = response.status();
 
+        if matches!(status.as_u16(), 401 | 403) {
+            return Ok(serde_json::json!({
+                "success": false,
+                "error": "没有访问空教室接口的权限",
+                "availability": ClassroomAvailability::Unauthorized.as_str()
+            }));
+        }
         if !status.is_success() {
             return Ok(serde_json::json!({
                 "success": false,
@@ -921,70 +913,7 @@ impl HbutClient {
                 .unwrap_or("教学资源接口返回了无法识别的查询结果");
             return Ok(serde_json::json!({ "success": false, "error": message }));
         };
-        let mut classrooms = vec![];
-        for room in rooms {
-            if !building_str.is_empty() {
-                let jxlmc = room.get("jxlmc").and_then(|v| v.as_str()).unwrap_or("");
-                if !jxlmc.to_lowercase().contains(&building_str.to_lowercase()) {
-                    continue;
-                }
-            }
-
-            classrooms.push(serde_json::json!({
-                "id": room.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-                "name": room.get("jsmc").and_then(|v| v.as_str()).unwrap_or(""),
-                "code": room.get("jsbh").and_then(|v| v.as_str()).unwrap_or(""),
-                "building": room.get("jxlmc").and_then(|v| v.as_str()).unwrap_or(""),
-                "campus": room.get("xqmc").and_then(|v| v.as_str()).unwrap_or(""),
-                "seats": room.get("zdskrnrs").and_then(|v| v.as_i64()).unwrap_or(0),
-                "floor": room.get("szlc").and_then(|v| v.as_str()).unwrap_or(""),
-                "type": room.get("jslx").and_then(|v| v.as_str()).unwrap_or(""),
-                "department": room.get("jsglbmmc").and_then(|v| v.as_str()).unwrap_or(""),
-                // 学生接口沿用 `jyzt == "0"` 表示可用，教师资源目录的字段含义不同。
-                "status": if room.get("jyzt").and_then(|v| v.as_str()) == Some("0") { "可用" } else { "已占用" }
-            }));
-        }
-
-        // 计算星期名和对应日期
-        let weekday_names = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-        let weekday_name = weekday_names.get(weekday_val as usize).unwrap_or(&"");
-        let query_date = context
-            .get("start_date")
-            .and_then(|v| v.as_str())
-            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
-            .map(|start| {
-                start + Duration::days(((week_val - 1) as i64) * 7 + (weekday_val - 1) as i64)
-            })
-            .unwrap_or_else(|| now.date_naive());
-
-        Ok(serde_json::json!({
-            "success": true,
-            "data": classrooms,
-            "meta": {
-                "semester": semester,
-                "date_str": query_date.format("%Y年%m月%d日").to_string(),
-                "date_iso": query_date.format("%Y-%m-%d").to_string(),
-                "week": week_val,
-                "weekday": weekday_val,
-                "weekday_name": weekday_name,
-                "periods": periods_vec,
-                "periods_str": format!("第{}节", jc_str),
-                "total": classrooms.len(),
-                // #1062/#1063 修复：学生链路**必须**显式声明结果语义与角色，否则前端
-                // `classroomAvailabilityOf` 会把「字段缺失」保守判为 `unknown`，
-                // 导致学生每次查询成功都显示「状态未知 / 请勿据此判定空闲」，
-                // 并且 `classroomRoleFromMeta` 取不到角色、缓存键丢失角色维度。
-                // 学生接口 `mobile/jsxx` 本身即按 `zcStr/xqStr/jcStr/xnxq` 时间维度查询，
-                // 沿用既有「返回集合即所选时段空闲」语义，故为 `period_free`。
-                "filter_mode": "student_period_query",
-                "availability": "period_free",
-                "query_time": chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
-                "auto_strategy": context.get("auto_strategy").cloned().unwrap_or(serde_json::json!("fallback")),
-                "is_vacation": context.get("is_vacation").cloned().unwrap_or(serde_json::json!(false)),
-                "vacation_notice": context.get("vacation_notice").cloned().unwrap_or(serde_json::json!(""))
-            },
-            "sync_time": chrono::Local::now().to_rfc3339()
-        }))
+        Ok(query.student_response(rooms, &jc_str))
     }
 
     /// 教师空教室查询（`POST /admin/system/jxzy/jsxx/getZyKjs?gridtype=jqgrid`）。
@@ -1005,11 +934,9 @@ impl HbutClient {
     ///    并以 `meta.availability` 单点暴露给前端（见 [`ClassroomAvailability`]）。
     async fn fetch_teacher_classrooms_query(
         &self,
-        week: Option<i32>,
-        weekday: Option<i32>,
-        periods: Option<Vec<i32>>,
-        building: Option<String>,
-    ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
+        query: &ClassroomQuery,
+        periods_csv: String,
+    ) -> Result<serde_json::Value, ScheduleError> {
         let path = classroom_query_path_for_role(true);
         if !teacher_readonly::is_teacher_readonly_path(path)
             || !teacher_readonly::is_teacher_query_post_allowed(path)
@@ -1017,64 +944,18 @@ impl HbutClient {
             return Err(format!("教师只读路径未登记或不允许 POST，已拒绝调用: {path}").into());
         }
 
-        let context = self.resolve_schedule_context(None).await;
-        let semester = context
-            .get("semester")
-            .and_then(|v| v.as_str())
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| {
-                crate::semester_catalog::semester_by_date(chrono::Local::now().date_naive())
-            });
-
-        // ── 参数校验（fail-closed：非法输入一律明确报错，绝不透传给服务端）──
-        let week = week
-            .filter(|w| *w > 0)
-            .or_else(|| {
-                context
-                    .get("current_week")
-                    .and_then(|v| v.as_i64())
-                    .map(|v| v as i32)
-                    .filter(|v| *v > 0)
-            })
-            .unwrap_or(1);
-        let weekday = weekday
-            .filter(|d| validate_weekday(*d))
-            .or_else(|| {
-                context
-                    .get("current_weekday")
-                    .and_then(|v| v.as_i64())
-                    .map(|v| v as i32)
-                    .filter(|d| validate_weekday(*d))
-            })
-            .unwrap_or_else(|| chrono::Local::now().weekday().num_days_from_monday() as i32 + 1);
-
-        let periods_vec = match periods.filter(|p| !p.is_empty()) {
-            Some(list) => list,
-            None => auto_periods_now(),
-        };
-        let periods_csv = match format_periods_csv(&periods_vec) {
-            Some(csv) => csv,
-            None => {
-                return Ok(serde_json::json!({
-                    "success": false,
-                    "error_code": "invalid_periods",
-                    "error": "节次参数无效（应为 1..=11 的小节号）"
-                }))
-            }
-        };
-        // 校验通过后按服务端要求排序去重，保证 meta 与实际发送一致
-        let periods_vec: Vec<i32> = periods_csv
-            .split(',')
-            .filter_map(|s| s.parse::<i32>().ok())
-            .collect();
+        let week = query.week;
+        let weekday = query.weekday;
+        let semester = &query.semester;
+        let periods_vec = &query.periods;
+        let building = &query.building;
 
         // ── 1) 周次校验 + 该周 7 天日期（一次请求同时完成两件事）──
         let (date_iso, date_str, date_source) =
-            match self.teacher_classroom_week_dates(&semester, week).await {
+            match self.teacher_classroom_week_dates(semester, week).await {
                 TeacherWeekDates::Ok(dates) => match dates.iter().find(|d| d.weekday == weekday) {
                     Some(day) => {
-                        match resolve_date_from_week_day(&semester, week, weekday, &day.raw_date) {
+                        match resolve_date_from_week_day(semester, week, weekday, &day.raw_date) {
                             Some((iso, cn)) => (iso, cn, "server_week_dates"),
                             None => (String::new(), String::new(), "unavailable"),
                         }
@@ -1143,7 +1024,7 @@ impl HbutClient {
                 "need_login": true
             }));
         }
-        if status == 401 {
+        if matches!(status, 401 | 403) {
             // 401 语义为「无该接口权限」（recon 03 §0 错误形态 2），不是会话过期；
             // 明确报错而非伪装成可重登恢复。
             return Ok(serde_json::json!({
@@ -1228,7 +1109,7 @@ impl HbutClient {
                 "weekday": weekday,
                 "weekday_name": weekday_name,
                 "periods": periods_vec,
-                "periods_str": format_periods_label(&periods_vec),
+                "periods_str": format_periods_label(periods_vec),
                 "total": page.total,
                 "loaded": loaded,
                 "truncated": truncated,
@@ -1338,7 +1219,7 @@ impl HbutClient {
         if looks_like_academic_login_url(&final_url) {
             return Err(TeacherClassroomError::NeedLogin);
         }
-        if status == 401 {
+        if matches!(status, 401 | 403) {
             return Err(TeacherClassroomError::Unauthorized);
         }
         if !status_is_success(status) {
