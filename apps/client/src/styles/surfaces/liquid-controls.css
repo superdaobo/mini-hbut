@@ -140,6 +140,9 @@ html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] .bottom-tab-bar .t
   display: none;
 }
 html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] .bottom-tab-bar {
+  --lg-rim-backdrop: var(--lg-refract-dock);
+  --lg-rim-backdrop-webkit: none;
+  --lg-rim-bg: var(--lg-control);
   --lg-frost-bg: var(--lg-dock-still);
   --lg-frost-backdrop: saturate(1);
 }

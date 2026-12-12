@@ -38,6 +38,9 @@ html[data-ui-appearance='liquid-glass'] {
   --lg-dock-shine: inset 0 1px 1px #647b9b12, inset 0 -1px 1px #fff7;
   --lg-frost-bg: linear-gradient(152deg, #ffffffdc, #f2f8ffb8 55%, #ffffffcd);
   --lg-frost-backdrop: blur(10px) saturate(1.3);
+  --lg-rim-bg: #ecf5ff44;
+  --lg-rim-backdrop-webkit: blur(2px) saturate(1.28);
+  --lg-rim-backdrop: var(--lg-refract-dock) blur(2.6px) saturate(1.28);
   --lg-lens-shadow: inset 0 1px 1px #ffffffd9, inset 0 -1px 1px #fff9, 0 6px 20px #14325726, 0 1px 3px #203a5917;
   --lg-lens-border: 1px solid #ffffff91;
   --lg-pill-bg: var(--lg-control);
@@ -79,6 +82,9 @@ html[data-theme='graphite_night'][data-ui-appearance='liquid-glass'] {
   --lg-dock-shine: inset 0 1px 1px #d3efff2e, inset 0 -1px 1px #c3e6ff1a;
   --lg-frost-bg: linear-gradient(150deg, #243650d9, #121b2ad1 60%, #223553e8);
   --lg-frost-backdrop: blur(11px) saturate(1.18);
+  --lg-rim-bg: #17253f55;
+  --lg-rim-backdrop-webkit: blur(2px) saturate(1.22);
+  --lg-rim-backdrop: var(--lg-refract-dock) blur(2.6px) saturate(1.22);
   --lg-lens-border: 1px solid #ccdeff4f;
   --lg-lens-shadow: inset 0 1px 1px #b9e4ff31, inset 0 -1px 1px #aacbff24, 0 6px 20px #0000003d;
   --lg-sheet-bg: linear-gradient(147deg, #1c2a41fa, #121d30fb);
