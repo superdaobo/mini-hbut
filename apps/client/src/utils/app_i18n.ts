@@ -17,7 +17,7 @@
  * - 开发态（import.meta.env.DEV）key 未命中任何字典时 console.warn 告警，
  *   生产构建静默（vite define 静态替换，无运行时开销）。
  */
-import { ref } from 'vue'
+import { getCurrentScope, onScopeDispose, shallowRef, triggerRef } from 'vue'
 import {
   messages,
   ensureLocaleMessages,
@@ -61,13 +61,17 @@ export { ensureLocaleMessages, isLocaleMessagesLoaded }
 
 /** 模块级当前语言（resolveLocale 保证始终合法） */
 let currentLocale: Locale = DEFAULT_LOCALE
+const activeLocale = shallowRef<Locale>(DEFAULT_LOCALE)
 
 /** 读取当前语言（模块加载时已从存储初始化） */
 export const getLocale = (): Locale => currentLocale
 
 /** 派发 locale 变更事件（字典异步就绪后需再派发一次以触发重渲染） */
 const emitLocaleChanged = (locale: Locale): void => {
-  if (typeof window === 'undefined') return
+  if (typeof window === 'undefined') {
+    updateActiveLocale(locale)
+    return
+  }
   window.dispatchEvent(
     new CustomEvent(APP_LOCALE_CHANGED_EVENT, { detail: { locale } })
   )
@@ -90,9 +94,7 @@ export const setLocale = (locale: Locale): void => {
   }
   emitLocaleChanged(next)
 
-  void ensureLocaleMessages(next).then((loaded) => {
-    if (loaded && currentLocale === next) emitLocaleChanged(next)
-  })
+  loadActiveMessages(next)
 }
 
 /**
@@ -128,37 +130,59 @@ export const tf = (key: string, params: Record<string, unknown>): string => {
   )
 }
 
-/**
- * Vue 组合函数：返回响应式 locale 与 t。
- * - locale 为 ref，监听 hbu-locale-changed 事件跟随变化（设置页切换即时生效）；
- * - 可选监听 storage 事件，实现跨标签页同步（Tauri 单窗口场景为兜底）。
- * 注意：t() 内部读模块级 currentLocale，事件先行同步再更新 ref，
- * 因此模板重渲染时 t() 已按新语言取词。
- */
+// 一份共享的响应式语言状态。首次字典加载完成后语言值没有变化，
+// 仍要让只解构 t 的模板和 computed 重新取词（包括已缓存的首页搜索）。
+const updateActiveLocale = (locale: Locale) => {
+  currentLocale = locale
+  if (activeLocale.value === locale) triggerRef(activeLocale)
+  else activeLocale.value = locale
+}
+
+const loadActiveMessages = (locale: Locale) => {
+  if (isLocaleMessagesLoaded(locale)) return
+  void ensureLocaleMessages(locale).then((loaded) => {
+    if (loaded && currentLocale === locale) emitLocaleChanged(locale)
+  })
+}
+
+const syncLocale = (event: Event) => {
+  const detail = (event as CustomEvent<{ locale?: Locale }>).detail
+  updateActiveLocale(resolveLocale(detail?.locale ?? currentLocale))
+}
+const onStorage = (event: StorageEvent) => {
+  if (event.key !== APP_LOCALE_STORAGE_KEY) return
+  updateActiveLocale(resolveLocale(event.newValue))
+  loadActiveMessages(currentLocale)
+}
+
+let subscriptions = 0
+let hasGlobalSubscriber = false
+const translateReactive = (key: string) => {
+  void activeLocale.value
+  return t(key)
+}
+
+/** 所有视图共用一对监听器，最后一个组件卸载时释放，避免反复切页不断注册。 */
 export const useLocale = () => {
-  const locale = ref<Locale>(currentLocale)
-
-  const syncLocale = (event: Event) => {
-    const detail = (event as CustomEvent<{ locale?: Locale }>).detail
-    const next = resolveLocale(detail?.locale ?? currentLocale)
-    currentLocale = next
-    locale.value = next
-  }
-
-  // 跨标签页同步（可选兜底）：storage 事件在其他标签写入时触发
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === APP_LOCALE_STORAGE_KEY) {
-      currentLocale = resolveLocale(event.newValue)
-      locale.value = currentLocale
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    if (!subscriptions && !hasGlobalSubscriber) {
+      activeLocale.value = currentLocale
+      window.addEventListener(APP_LOCALE_CHANGED_EVENT, syncLocale)
+      window.addEventListener('storage', onStorage)
+    }
+    if (getCurrentScope()) {
+      subscriptions += 1
+      onScopeDispose(() => {
+        subscriptions -= 1
+        if (subscriptions || hasGlobalSubscriber) return
+        window.removeEventListener(APP_LOCALE_CHANGED_EVENT, syncLocale)
+        window.removeEventListener('storage', onStorage)
+      })
+    } else {
+      hasGlobalSubscriber = true
     }
   }
-
-  if (typeof window !== 'undefined') {
-    window.addEventListener(APP_LOCALE_CHANGED_EVENT, syncLocale)
-    window.addEventListener('storage', onStorage)
-  }
-
-  return { locale, t }
+  return { locale: activeLocale, t: translateReactive }
 }
 
 /**
@@ -183,6 +207,5 @@ try {
 }
 
 // #993：持久化语言为非默认时预热其字典。不阻塞启动（异步），失败则保持默认语言回落。
-if (currentLocale !== DEFAULT_LOCALE) {
-  void ensureLocaleMessages(currentLocale)
-}
+activeLocale.value = currentLocale
+loadActiveMessages(currentLocale)

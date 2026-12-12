@@ -253,6 +253,34 @@ describe('app_i18n（#773 语言偏好）', () => {
     expect(viaUseI18n.t('tab.home')).toBe('Home')
   })
 
+  it('缓存视图的 computed 在字典到达后即时更新，组件之间共用并释放监听器', async () => {
+    const win = new EventTarget()
+    const add = vi.spyOn(win, 'addEventListener')
+    const remove = vi.spyOn(win, 'removeEventListener')
+    ;(globalThis as { window?: unknown }).window = win
+    const i18n = await loadModule()
+    const { computed, effectScope } = await import('vue')
+    const a = effectScope()
+    const b = effectScope()
+    const title = a.run(() => {
+      const { t } = i18n.useLocale()
+      return computed(() => t('home.module.grades'))
+    })
+    b.run(() => i18n.useLocale())
+    expect(add).toHaveBeenCalledTimes(2)
+    expect(title?.value).toBe('成绩查询')
+    i18n.setLocale('en')
+    // 先以回落字典读取一次，确保异步加载后仍能更新
+    expect(title?.value).toBe(i18n.t('home.module.grades'))
+    await i18n.ensureLocaleMessages('en')
+    expect(title?.value).toBe(i18n.messages.en['home.module.grades'])
+    expect(title?.value).not.toBe('成绩查询')
+    b.stop()
+    expect(remove).not.toHaveBeenCalled()
+    a.stop()
+    expect(remove).toHaveBeenCalledTimes(2)
+  })
+
   it('#785 t() 缺失 key：DEV 态 console.warn，且仍回落 key 本身', async () => {
     const i18n = await loadModule()
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
