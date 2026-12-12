@@ -1755,6 +1755,7 @@ export const messages: Record<string, string> = {
   'home.weather.district': '洪山区',
   'home.weather.hourly': '逐时预报',
   'home.weather.loading': '加载中',
+  'home.weather.retry': '天气暂不可用，重试',
   'home.weather.now': '现在',
   'library.cover.alt': '封面',
   'library.cover.fallback': '暂无封面',

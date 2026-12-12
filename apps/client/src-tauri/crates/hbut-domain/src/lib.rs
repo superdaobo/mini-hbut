@@ -5,6 +5,7 @@ pub mod auth;
 pub mod electricity;
 pub mod grade;
 pub mod periods;
+pub mod weather;
 
 #[cfg(test)]
 mod tests {

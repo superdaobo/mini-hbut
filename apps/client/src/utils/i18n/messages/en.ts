@@ -1754,6 +1754,7 @@ export const messages: Record<string, string> = {
   'home.weather.district': 'Hongshan District',
   'home.weather.hourly': 'Hourly forecast',
   'home.weather.loading': 'Loading',
+  'home.weather.retry': 'Retry weather',
   'home.weather.now': 'Now',
   'library.cover.alt': 'Cover',
   'library.cover.fallback': 'No cover',

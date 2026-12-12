@@ -1753,6 +1753,7 @@ export const messages: Record<string, string> = {
   'home.weather.district': '紅山区',
   'home.weather.hourly': '時間ごとの天気予報',
   'home.weather.loading': '読み込み中',
+  'home.weather.retry': '天気を再取得',
   'home.weather.now': '今',
   'library.cover.alt': 'カバー',
   'library.cover.fallback': 'まだカバーがありません',

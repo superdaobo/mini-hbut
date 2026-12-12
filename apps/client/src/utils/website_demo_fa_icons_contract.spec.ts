@@ -50,6 +50,7 @@ describe('website-demo FontAwesome 极简图标子集与瘦身契约 (#1423)', (
       'src/features/home/dashboardSearchHelpers.js',
       'src/features/home/HomeSearchAnswer.vue',
       'src/features/home/HomeFocusList.vue',
+      'src/features/home/weatherData.ts',
       'src/components/GradeView.vue',
       'src/templates/views/SettingsView.html',
       'src/components/AnnouncementDetailModal.vue'

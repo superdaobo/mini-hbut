@@ -859,6 +859,8 @@ const getCourseCountdown = (course) => {
 // #1445：天气数据、详情弹窗滚动锁与动态主题映射收敛至 useDashboardWeather
 const {
   weatherData,
+  weatherLoading,
+  weatherDemo,
   showWeatherDetail,
   releaseWeatherScrollLock,
   forecastTemperatureBounds,

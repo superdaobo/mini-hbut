@@ -39,13 +39,17 @@
                     @click="$emit('require-login')">{{ t('home.maint.goLogin') }}</button>
           </div>
         </div>
-        <button type="button" class="home-weather-pill flex flex-col items-end text-sm" aria-haspopup="dialog"
+        <button v-if="weatherData" type="button" class="home-weather-pill flex flex-col items-end text-sm" aria-haspopup="dialog"
                 @click="showWeatherDetail = true">
           <span class="flex items-center gap-1.5">
             <i class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }"></i>
             <span class="font-semibold text-gray-800">{{ weatherData.temp }}°C</span>
           </span>
-          <span class="text-xs text-gray-500">{{ weatherData.condition }}</span>
+          <span class="text-xs text-gray-500">{{ weatherData.condition }}{{ weatherDemo ? ' · ' + t('home.answer.demo') : '' }}</span>
+        </button>
+        <button v-else class="home-weather-pill text-xs text-gray-500" type="button" :disabled="weatherLoading"
+                @click="fetchWeather(true)">
+          {{ t(weatherLoading ? 'home.weather.loading' : 'home.weather.retry') }}
         </button>
       </div>
 
@@ -419,14 +423,14 @@
 
     <!-- Weather Detail Modal (iOS 26 Style, Stitch Design) -->
     <Teleport to="body">
-      <div v-if="showWeatherDetail" class="weather-detail-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/30 backdrop-blur-md" @click.self="showWeatherDetail = false">
-        <div class="weather-detail-panel w-[92%] max-w-sm rounded-[28px] scrollbar-hide shadow-2xl animate-scale-in bg-white">
+      <div v-if="showWeatherDetail && weatherData" class="weather-detail-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/30 backdrop-blur-md" @click.self="showWeatherDetail = false">
+        <div role="dialog" aria-modal="true" :aria-label="t('home.weather.district')" class="weather-detail-panel w-[92%] max-w-sm rounded-[28px] scrollbar-hide shadow-2xl animate-scale-in bg-white">
           <!-- Top section with gradient -->
           <div class="p-6 pb-5 relative rounded-t-[28px]" :class="weatherGradientClass">
             <div class="absolute top-0 right-0 w-40 h-40 rounded-full blur-3xl -mr-12 -mt-12 pointer-events-none" :class="weatherGlowClass"></div>
             <div class="flex justify-between items-start relative z-10">
               <div>
-                <p class="text-sm opacity-70" :class="weatherPillTextClass">{{ t('home.weather.district') }}</p>
+                <p class="text-sm opacity-70" :class="weatherPillTextClass">{{ t(weatherDemo ? 'home.answer.demo' : 'home.weather.district') }}</p>
                 <h3 class="font-bold text-2xl mt-1" :class="weatherTextClass">{{ weatherData.condition }}</h3>
               </div>
               <button type="button" class="w-8 h-8 rounded-full bg-black/10 flex items-center justify-center" :aria-label="t('common.close')" @click="showWeatherDetail = false">
@@ -446,14 +450,10 @@
                 <i class="fas fa-wind text-xs" :class="weatherPillTextClass"></i>
                 <span class="text-xs font-medium" :class="weatherPillTextClass">{{ weatherData.wind }}</span>
               </div>
-              <div class="bg-black/5 backdrop-blur-sm rounded-full px-3 py-1.5 flex items-center gap-1.5">
-                <i class="fas fa-smog text-xs" :class="weatherPillTextClass"></i>
-                <span class="text-xs font-medium" :class="weatherPillTextClass">AQI {{ weatherData.aqi }}</span>
-              </div>
             </div>
           </div>
           <!-- Hourly forecast (24h horizontal scroll) -->
-          <div class="bg-white px-5 pt-5 pb-4">
+          <div v-if="hourlyForecast.length" class="bg-white px-5 pt-5 pb-4">
             <h4 class="font-semibold text-sm text-gray-700 mb-3">{{ t('home.weather.hourly') }}</h4>
             <div class="flex gap-4 overflow-x-auto pb-2 scrollbar-hide">
               <div v-for="h in hourlyForecast" :key="h.time" class="flex flex-col items-center shrink-0 min-w-[48px]">
@@ -464,7 +464,7 @@
             </div>
           </div>
           <!-- Daily forecast -->
-          <div class="bg-white px-5 pt-3 pb-5 border-t border-gray-100/80">
+          <div v-if="weatherData.forecast.length" class="bg-white px-5 pt-3 pb-5 border-t border-gray-100/80">
             <h4 class="font-semibold text-sm text-gray-700 mb-3">{{ t('home.weather.daily') }}</h4>
             <div class="space-y-3">
               <div v-for="f in weatherData.forecast" :key="f.day" class="flex items-center">
