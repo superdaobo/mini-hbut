@@ -175,6 +175,13 @@ jobs:
           python scripts/regenerate_official_icons.py
           npx vitest run src/utils/windows_taskbar_icon_contract.spec.ts src/utils/ios_launcher_icon_contract.spec.ts src/utils/android_launcher_icon_contract.spec.ts
 
+      - name: Mobile package size and generated Android configuration tests
+        working-directory: apps/client
+        run: |
+          node --test scripts/report_bundle_sizes.test.mjs
+          python scripts/patch_android_background_test.py
+          python scripts/patch_android_release_test.py
+
       - name: Production build smoke
         working-directory: apps/client
         run: |

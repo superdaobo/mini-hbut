@@ -374,6 +374,8 @@ jobs:
       - name: Report Android package size
         env:
           BUNDLE_ROOT: .
+          SIZE_GATE_FILE: Mini-HBUT_${{ steps.version.outputs.VERSION }}_arm64.apk
+          SIZE_GATE_STRICT: '1'
         run: node apps/client/scripts/report_bundle_sizes.mjs
 
       - name: Upload signed APK
@@ -772,6 +774,8 @@ jobs:
         working-directory: apps/client
         env:
           BUNDLE_ROOT: .
+          SIZE_GATE_FILE: Mini-HBUT_${{ steps.version.outputs.VERSION }}_iOS.ipa
+          SIZE_GATE_STRICT: '1'
         run: node scripts/report_bundle_sizes.mjs
 
       - name: Upload iOS IPA

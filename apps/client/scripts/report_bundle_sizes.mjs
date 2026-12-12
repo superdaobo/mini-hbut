@@ -17,6 +17,11 @@ const nativeDir = process.env.NATIVE_BINARY_DIR
   : path.resolve(process.cwd(), 'src-tauri/target/release')
 const baselineDir = process.env.BASELINE_DIR ? path.resolve(process.cwd(), process.env.BASELINE_DIR) : ''
 const outFile = process.env.OUT ? path.resolve(process.cwd(), process.env.OUT) : ''
+// Match the 25 MiB file cutoff used when copying the static download site.
+const maxMobileBytes = 25 * 1024 * 1024
+const strictMobile = process.env.SIZE_GATE_STRICT === '1'
+const requestedFile = process.env.SIZE_GATE_FILE?.trim()
+const selectedFile = requestedFile ? path.resolve(process.cwd(), requestedFile) : ''
 
 const formatSize = (bytes) => `${(bytes / 1024 / 1024).toFixed(2)} MB`
 const formatBytes = (bytes) => String(bytes)
@@ -65,7 +70,7 @@ const detectArtifactKey = (fileName) => {
   if (lower.endsWith('x64-setup.exe')) return 'windows_setup'
   if (lower.endsWith('.msi')) return 'windows_msi'
   if (lower.endsWith('arm64.apk')) return 'android_apk'
-  if (lower.endsWith('_ios.ipa')) return 'ios_ipa'
+  if (lower.endsWith('_ios.ipa') || lower.endsWith('_testflight.ipa')) return 'ios_ipa'
   if (lower.endsWith('.appimage')) return 'linux_appimage'
   if (lower.endsWith('.app.zip') || lower.endsWith('universal.app.zip')) return 'mac_zip'
   if (lower.endsWith('.dmg')) return 'mac_dmg'
@@ -73,10 +78,17 @@ const detectArtifactKey = (fileName) => {
 }
 
 /** 扫描安装包：同 key 多候选时记录全部（来源可追踪），选 mtime 最新者 */
-const scanArtifacts = (rootDir) => {
+const scanArtifacts = (rootDir, exactFile = '') => {
   const artifacts = {}
-  for (const filePath of walkFiles(rootDir)) {
-    const key = detectArtifactKey(path.basename(filePath))
+  // Release jobs know the actual upload path. Never let a newer file from
+  // another job or a smaller intermediate artifact satisfy that check.
+  const files = exactFile
+    ? (fs.lstatSync(exactFile, { throwIfNoEntry: false })?.isFile() ? [exactFile] : [])
+    : walkFiles(rootDir)
+  for (const filePath of files) {
+    const key = exactFile
+      ? ({ '.apk': 'android_apk', '.ipa': 'ios_ipa' })[path.extname(filePath).toLowerCase()]
+      : detectArtifactKey(path.basename(filePath))
     if (!key) continue
     const stat = fs.statSync(filePath)
     const candidate = { path: filePath, size: stat.size, mtimeMs: stat.mtimeMs }
@@ -191,7 +203,7 @@ for (const chunk of report.dist.topChunks) {
   console.log(`[size-report] dist: ${formatSize(chunk.size)}  ${chunk.name}`)
 }
 
-const currentArtifacts = scanArtifacts(bundleRoot)
+const currentArtifacts = strictMobile && !selectedFile ? {} : scanArtifacts(bundleRoot, selectedFile)
 const baselineArtifacts = baselineDir ? scanArtifacts(baselineDir) : {}
 
 const orderedKeys = [
@@ -205,6 +217,23 @@ const orderedKeys = [
 ]
 
 report.deltas = {}
+if (strictMobile || selectedFile) {
+  const artifact = currentArtifacts.android_apk || currentArtifacts.ios_ipa
+  const sizeBytes = artifact?.current.size ?? 0
+  const reason = !selectedFile ? 'SIZE_GATE_FILE is required'
+    : !artifact ? 'expected an APK or IPA file at SIZE_GATE_FILE'
+    : sizeBytes === 0 ? 'empty mobile package'
+    : sizeBytes > maxMobileBytes ? 'mobile package exceeds the static distribution budget'
+    : ''
+  report.mobileBudget = { strict: strictMobile, path: selectedFile, sizeBytes, limitBytes: maxMobileBytes, passed: !reason, reason }
+  const usage = `[size-report] mobile: ${sizeBytes} / ${maxMobileBytes} bytes`
+  if (reason) {
+    console.error(`${usage} — ${reason}`)
+    if (strictMobile) process.exitCode = 1
+  } else {
+    console.log(usage)
+  }
+}
 for (const key of orderedKeys) {
   const artifact = currentArtifacts[key]
   if (!artifact) continue
