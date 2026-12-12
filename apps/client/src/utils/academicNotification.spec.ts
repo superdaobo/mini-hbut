@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { checkElectricity, refreshScheduleSilently, syncWidgetData } from './notify_center_checks'
+import { checkElectricity, checkExams, checkGrades, refreshScheduleSilently, syncWidgetData } from './notify_center_checks'
 import { getNotifySettings } from './notify_center_util'
 import { writeElectricityToWidget, writeExamToWidget } from './widget_bridge'
 import { readScheduleLock, updateStoredScheduleMeta, writeScheduleLock } from './schedule_prefetch.js'
@@ -72,6 +72,44 @@ describe('one term at a time across notification, timetable and dashboard update
     expect(await refreshScheduleSilently(sid)).toMatchObject({ success: false })
     expect(cache).not.toHaveBeenCalled()
     expect(meta()).toMatchObject(original)
+  })
+})
+
+describe('cancelled notification checks', () => {
+  it('rejects late responses without changing cached data or signature baselines', async () => {
+    const before = new Map(store)
+    const settings = getNotifySettings()
+    const inactive = () => false
+    post.mockResolvedValue({ data: { success: true, data: [{}], meta: { semester: term, current_week: 14 } } })
+    const results = await Promise.all([
+      refreshScheduleSilently(sid, inactive), checkGrades(sid, settings, [], inactive), checkExams(sid, settings, [], inactive)
+    ])
+    expect(results.every(result => !result.success)).toBe(true)
+    expect(cache).not.toHaveBeenCalled()
+    expect(store).toEqual(before)
+  })
+
+  it('rechecks account ownership after awaiting the first widget', async () => {
+    let active = true
+    vi.mocked(writeElectricityToWidget).mockImplementationOnce(async () => { active = false })
+    await syncWidgetData({
+      electricity: { success: true, configured: true, quantity: 14 },
+      exams: { success: true, upcoming: [] }
+    }, () => active)
+    expect(writeElectricityToWidget).toHaveBeenCalledTimes(1)
+    expect(writeExamToWidget).not.toHaveBeenCalled()
+  })
+
+  it('cannot publish a balance after the room selection changes', async () => {
+    store.set('last_dorm_selection', JSON.stringify(['a', 'b', '1', 'old']))
+    post.mockImplementationOnce(async () => {
+      store.set('last_dorm_selection', JSON.stringify(['a', 'b', '1', 'new']))
+      return { data: { success: true, quantity: 0 } }
+    })
+    const queue: { title?: unknown }[] = []
+    expect((await checkElectricity(sid, getNotifySettings(), queue)).success).toBe(false)
+    expect(queue).toEqual([])
+    expect([...store.keys()].some(key => key.startsWith('hbu_notify_power_state:'))).toBe(false)
   })
 })
 

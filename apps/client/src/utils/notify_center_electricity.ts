@@ -42,7 +42,8 @@ export const checkElectricity = async (
   studentId: string,
   settings: NotifySettingsFull,
   queue: NoticeItem[],
-  launchCheck = false
+  launchCheck = false,
+  isCurrent = () => true
 ): Promise<ElectricityCheckResult> => {
   const timeoutMs = getRequestTimeoutMs()
   const selectedPath = getDormSelection()
@@ -55,6 +56,8 @@ export const checkElectricity = async (
     }
   }
 
+  const sameRoom = () => isCurrent() && JSON.stringify(getDormSelection()) === JSON.stringify(selectedPath)
+  const inactive = { success: false, configured: true, selectedPath, error: 'session-changed' }
   const [area_id, building_id, layer_id, room_id] = selectedPath
   const roomKey = selectedPath.join('-')
   const powerStateKey = powerStateKeyFor(studentId, roomKey)
@@ -89,6 +92,7 @@ export const checkElectricity = async (
       },
       { timeout: timeoutMs }
     )
+    if (!sameRoom()) return inactive
     const lightData = lightRes?.data as {
       success?: boolean
       offline?: boolean
@@ -136,6 +140,7 @@ export const checkElectricity = async (
       }
     }
 
+    if (!sameRoom()) return inactive
     if (quantity === null && acQuantity === null) {
       return { success: false, configured: true, selectedPath, error: t('notify.error.electricityCheck') }
     }

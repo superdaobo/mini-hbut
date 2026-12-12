@@ -142,6 +142,17 @@ describe('收件箱去重基线加固（Epic #1106）', () => {
     expect(memory.getItem('hbu_chaoxing_notice_cookie')).toBeNull()
   })
 
+  it('停止检查时不提交迟到的收件箱基线', async () => {
+    const { checkChaoxingInbox, checkSchoolInbox } = await loadChecks()
+    const cancelled = () => false
+    inboxResponse = response([item('c1')], true, 'chaoxing')
+    expect((await checkChaoxingInbox(SID, baseSettings, [], cancelled)).success).toBe(false)
+    inboxResponse = response([item('p1')], true, 'portal')
+    expect((await checkSchoolInbox(SID, baseSettings, [], cancelled)).success).toBe(false)
+    expect(memory.getItem(CHAOXING_KEY)).toBeNull()
+    expect(memory.getItem(SCHOOL_KEY)).toBeNull()
+  })
+
   it('短抓取不得缩短已知 id（#1101 核心）', async () => {
     const { checkChaoxingInbox } = await loadChecks()
 

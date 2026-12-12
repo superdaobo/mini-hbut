@@ -2,6 +2,7 @@
  * notify_center：通知中心编排的真实 TypeScript 实现。
  * 检查逻辑在 ./notify_center_checks.ts，常量/工具在 ./notify_center_util.ts。
  */
+import { captureAcademicSession } from '../features/academic/academicSession'
 import { isCapacitorRuntime } from '../platform/native'
 import { getRuntime } from '../platform'
 import { pushDebugLog } from './debug_logger'
@@ -112,7 +113,7 @@ const setStoredSnapshot = (studentId: unknown, snapshot: NotificationSnapshot): 
 
 export const runNotificationCheck = async (
   input: NotificationCheckInput = {},
-  isCurrent = () => true
+  checkActive = () => true
 ): Promise<NotificationSnapshot | null> => {
   const {
     studentId,
@@ -122,7 +123,9 @@ export const runNotificationCheck = async (
     allowPermissionPrompt = false
   } = input || {}
   const sid = toSafeText(studentId)
-  if (!sid) return null
+  const session = captureAcademicSession(sid)
+  const isCurrent = () => session.current() && checkActive()
+  if (!isCurrent()) return null
 
   const settings = getNotifySettings()
   const dormSelection = getDormSelection()
@@ -172,24 +175,21 @@ export const runNotificationCheck = async (
   }
 
   const queue: Array<{ title?: unknown; body?: unknown; targetView?: unknown }> = []
-  pushDebugLog('Notify', `开始通知检查 reason=${reason} priority=${priority} launch=${launchCheck ? '1' : '0'}`, 'info', {
-    studentId: sid,
-    settings
-  })
+  pushDebugLog('Notify', `开始通知检查 reason=${reason} priority=${priority} launch=${launchCheck ? '1' : '0'}`, 'info')
 
   // 核心检查流程：课表静默刷新 + 成绩变更 + 考试提醒 + 电费实时监控。
   const [schedule, grades, exams, electricity] = await Promise.all([
-    refreshScheduleSilently(sid),
-    checkGrades(sid, settings, queue),
-    checkExams(sid, settings, queue),
-    checkElectricity(sid, settings, queue, launchCheck)
+    refreshScheduleSilently(sid, isCurrent),
+    checkGrades(sid, settings, queue, isCurrent),
+    checkExams(sid, settings, queue, isCurrent),
+    checkElectricity(sid, settings, queue, launchCheck, isCurrent)
   ])
   if (!isCurrent()) return null
   const [classReminder, schoolInbox, chaoxingInbox] = await Promise.all([
-    checkClassReminder(sid, settings, queue, schedule),
-    checkSchoolInbox(sid, settings, queue),
+    checkClassReminder(sid, settings, queue, schedule, isCurrent),
+    checkSchoolInbox(sid, settings, queue, isCurrent),
     // #715：学习通通知独立渠道，与学校消息（教务）并行检测
-    checkChaoxingInbox(sid, settings, queue)
+    checkChaoxingInbox(sid, settings, queue, isCurrent)
   ])
   if (!isCurrent()) return null
 
@@ -202,14 +202,13 @@ export const runNotificationCheck = async (
     }).catch(() => {})
   }
 
-  const sent = await sendQueuedNotifications(queue, allowPermissionPrompt, sid)
+  const sent = await sendQueuedNotifications(queue, allowPermissionPrompt, sid, isCurrent)
   if (!isCurrent()) return null
   pushDebugLog(
     'Notify',
     `通知检查完成 queue=${queue.length} sent=${sent.length}`,
     'info',
     {
-      studentId: sid,
       reason,
       classTriggered: (classReminder?.triggered as number) || 0
     }
@@ -241,7 +240,7 @@ export const runNotificationCheck = async (
   emitSnapshotUpdate(snapshot)
 
   // 同步数据到 Android 小组件
-  syncWidgetData(snapshot).catch(() => {})
+  syncWidgetData(snapshot, session.current).catch(() => {})
 
   return snapshot
 }

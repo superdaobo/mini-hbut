@@ -13,6 +13,7 @@ import {
 import { readStoredScheduleSemester, semesterIsNewer } from './semester.js'
 import { platformBridge } from '../platform'
 import { pushDebugLog } from './debug_logger'
+import { captureAcademicSession } from '../features/academic/academicSession'
 import { examWidgetSnapshot } from '../domain/examAgenda'
 import { meterReading } from '../domain/electricity'
 import { writeElectricityToWidget, writeExamToWidget } from './widget_bridge'
@@ -144,7 +145,11 @@ const resolveRoomLabel = (): string => {
 /**
  * 将通知中心的电费和考试数据同步到 Android 小组件
  */
-const syncWidgetData = async (snapshot: Record<string, unknown> | null | undefined): Promise<void> => {
+const syncWidgetData = async (
+  snapshot: Record<string, unknown> | null | undefined,
+  isCurrent = () => true
+): Promise<void> => {
+  if (!isCurrent()) return
   // 电费数据
   const elec = snapshot?.electricity as Record<string, unknown> | undefined
   const widgetQuantity = meterReading(elec?.quantity)
@@ -164,7 +169,7 @@ const syncWidgetData = async (snapshot: Record<string, unknown> | null | undefin
   // 考试数据
   const exams = snapshot?.exams as Record<string, unknown> | undefined
   // 只有当前学期检查成功才写入；若无未来考试，写空列表清除旧值。
-  if (exams?.success && !exams.offline) {
+  if (isCurrent() && exams?.success && !exams.offline) {
     const next = examWidgetSnapshot(exams.upcoming)
     if (next) await writeExamToWidget(next)
   }
@@ -243,11 +248,12 @@ const sendNoticeItem = async (
 const sendQueuedNotifications = async (
   queue: NoticeItem[],
   allowPrompt = false,
-  studentId = ''
+  studentId = '',
+  isCurrent = () => true
 ): Promise<NoticeItem[]> => {
-  if (!Array.isArray(queue) || queue.length === 0) return []
+  if (!isCurrent() || !Array.isArray(queue) || queue.length === 0) return []
   const canNotify = await ensureNotifyReady(allowPrompt)
-  if (!canNotify) return []
+  if (!canNotify || !isCurrent()) return []
 
   const sent: NoticeItem[] = []
   let index = 0
@@ -256,6 +262,7 @@ const sendQueuedNotifications = async (
   // 这些是时效性提醒，不能被收件箱的突发量挤进摘要。
   for (const notice of queue) {
     if (isInboxNotice(notice)) continue
+    if (!isCurrent()) return sent
     if (await sendNoticeItem(notice, index, studentId)) sent.push(notice)
     index += 1
   }
@@ -265,6 +272,7 @@ const sendQueuedNotifications = async (
   // 写 ledger 只会白占容量。
   const inboxNotices = queue.filter(isInboxNotice)
   for (const notice of inboxNotices.slice(0, MAX_INBOX_NOTIFY_PER_ROUND)) {
+    if (!isCurrent()) return sent
     if (await sendNoticeItem(notice, index, studentId)) sent.push(notice)
     index += 1
   }
@@ -276,6 +284,7 @@ const sendQueuedNotifications = async (
       targetView: 'notifications',
       domain: 'inbox-digest'
     }
+    if (!isCurrent()) return sent
     if (await sendNoticeItem(digest, index, '')) sent.push(digest)
   }
   return sent
@@ -290,7 +299,7 @@ export interface ScheduleRefreshResult extends CheckResult {
   error?: string
 }
 
-const refreshScheduleSilently = async (studentId: string): Promise<ScheduleRefreshResult> => {
+const refreshScheduleSilently = async (studentId: string, isCurrent = () => true): Promise<ScheduleRefreshResult> => {
   // E3 #1023：教师身份不刷新学生课表（教师课表走教师只读链路）。
   if (isTeacherNotificationContext()) {
     return { success: false, error: TEACHER_SCOPE_SKIPPED }
@@ -309,6 +318,7 @@ const refreshScheduleSilently = async (studentId: string): Promise<ScheduleRefre
       meta?: Record<string, unknown>
       data?: unknown
     } | null
+    if (!isCurrent()) return { success: false, error: 'session-changed' }
     if (!data?.success || data.offline || !Array.isArray(data.data)) {
       return {
         success: false,
@@ -362,7 +372,8 @@ export interface GradesCheckResult extends CheckResult {
 const checkGrades = async (
   studentId: string,
   settings: NotifySettingsFull,
-  queue: NoticeItem[]
+  queue: NoticeItem[],
+  isCurrent = () => true
 ): Promise<GradesCheckResult> => {
   const sid = toSafeText(studentId)
   // E3 #1023：教师身份绝不请求学生成绩（不走 /v2/quick_fetch 学生分支）。
@@ -376,8 +387,8 @@ const checkGrades = async (
       { student_id: studentId },
       { timeout: timeoutMs }
     )
-    const data = res?.data as { success?: boolean; error?: unknown; data?: unknown } | null
-    if (!data?.success) {
+    const data = res?.data as { success?: boolean; error?: unknown; data?: unknown; offline?: boolean } | null
+    if (!isCurrent() || !data?.success || data.offline || !Array.isArray(data.data)) {
       return {
         success: false,
         total: 0,
@@ -442,10 +453,13 @@ export interface ExamsCheckResult extends CheckResult {
 const checkExams = async (
   studentId: string,
   settings: NotifySettingsFull,
-  queue: NoticeItem[]
+  queue: NoticeItem[],
+  isCurrent = () => true
 ): Promise<ExamsCheckResult> => {
   const timeoutMs = getRequestTimeoutMs()
   const sid = toSafeText(studentId)
+  const session = captureAcademicSession(sid)
+  const inactive = { success: false, total: 0, upcoming: [], tomorrowCount: 0, error: 'session-changed' }
   // E3 #1023：教师身份不请求学生考试（监考提醒由 E6 数据源接入后另行处理）。
   if (isTeacherNotificationContext()) {
     return { success: false, total: 0, upcoming: [], tomorrowCount: 0, error: TEACHER_SCOPE_SKIPPED }
@@ -457,6 +471,7 @@ const checkExams = async (
       { timeout: timeoutMs }
     )
     const data = res?.data as { success?: boolean; error?: unknown; data?: unknown; offline?: boolean } | null
+    if (!isCurrent()) return inactive
     if (!data?.success || data.offline || !Array.isArray(data.data)) {
       return {
         success: false,
@@ -506,12 +521,14 @@ const checkExams = async (
     // 检测是否运行由上方通知类型开关（enableExamReminder）经 runNotificationCheck 链路统一控制。
     {
       const changeSig = await buildCrossEndExamSignature(exams)
+      if (!isCurrent()) return inactive
       const baselineKey = examsChangeBaselineKeyFor(sid)
       const prevBaseline = toSafeText(localStorage.getItem(baselineKey))
       if (changeSig && prevBaseline && prevBaseline !== changeSig) {
         const ledgerKey = await buildExamLedgerEventKey(exams)
         const alreadyNotified = !!ledgerKey && hasLedgerEntry(sid, ledgerKey)
         const nativePending = !alreadyNotified && (await hasUnconsumedPresentedEvent(sid, 'exams'))
+        if (!isCurrent()) return inactive
         if (!alreadyNotified && !nativePending) {
           queue.push({
             title: t('notify.notice.examsUpdated'),
@@ -528,15 +545,14 @@ const checkExams = async (
     }
 
     // #610 联动：完整考试同步成功后触发未来考试提醒 reconcile（幂等 diff，无变化零系统调用）。
-    if (Array.isArray(exams)) {
-      void import('./local_reminder_scheduler').then((mod) =>
-        mod.reconcileLocalReminders({
-          studentId: sid,
-          exams,
-          reason: 'notify-exams-refresh'
-        }).catch(() => {})
-      ).catch(() => {})
-    }
+    void import('./local_reminder_scheduler').then(async mod => {
+      if (!session.current()) return
+      await mod.reconcileLocalReminders({
+        studentId: sid,
+        exams,
+        reason: 'notify-exams-refresh'
+      })
+    }).catch(() => {})
 
     return {
       success: true,
@@ -576,7 +592,8 @@ const checkClassReminder = async (
   studentId: string,
   settings: NotifySettingsFull,
   queue: NoticeItem[],
-  scheduleResult: ScheduleRefreshResult | null
+  scheduleResult: ScheduleRefreshResult | null,
+  isCurrent = () => true
 ): Promise<ClassReminderResult> => {
   const sid = toSafeText(studentId)
   // E3 #1023：教师课前提醒走 local_reminder_scheduler 的教师分支，不消费学生课表。
@@ -631,6 +648,7 @@ const checkClassReminder = async (
       // ignore custom fetch error
     }
   }
+  if (!isCurrent()) return { success: false, enabled: false, totalToday: 0, triggered: 0, reason: 'session-changed' }
   const currentWeek =
     toPositiveInt(payload?.meta?.current_week, 0) ||
     toPositiveInt(readJSON<{ current_week?: number }>('hbu_schedule_meta', {})?.current_week, 1) ||

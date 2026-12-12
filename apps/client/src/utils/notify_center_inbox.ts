@@ -188,7 +188,8 @@ export interface SchoolInboxResult extends CheckResult {
 export const checkSchoolInbox = async (
   studentId: string,
   settings: NotifySettingsFull,
-  queue: NoticeItem[]
+  queue: NoticeItem[],
+  isCurrent = () => true
 ): Promise<SchoolInboxResult> => {
   const sid = toSafeText(studentId)
   // E3 #1023：教师通知由只读视图直接消费，不写入学生域去重快照 / ledger。
@@ -241,6 +242,7 @@ export const checkSchoolInbox = async (
       complete?: unknown
       offline?: unknown
     } | null
+    if (!isCurrent()) return { success: false, enabled: false, total: 0, triggered: 0, reason: 'session-changed' }
     const items = Array.isArray(response?.items) ? response.items : []
     const actualSource = toSafeText(response?.source).toLowerCase()
     const expectedSource = loginMode.toLowerCase().startsWith('chaoxing') ? 'chaoxing' : 'portal'
@@ -346,7 +348,8 @@ export const checkSchoolInbox = async (
 export const checkChaoxingInbox = async (
   studentId: string,
   settings: NotifySettingsFull,
-  queue: NoticeItem[]
+  queue: NoticeItem[],
+  isCurrent = () => true
 ): Promise<SchoolInboxResult> => {
   const sid = toSafeText(studentId)
   // E3 #1023：教师身份不使用学习通渠道（教师端不提供学习通入口）。
@@ -379,6 +382,7 @@ export const checkChaoxingInbox = async (
       complete?: unknown
       offline?: unknown
     } | null
+    if (!isCurrent()) return { success: false, enabled: false, total: 0, triggered: 0, reason: 'session-changed' }
     const items = Array.isArray(response?.items) ? response.items : []
     const actualSource = toSafeText(response?.source).toLowerCase()
 
