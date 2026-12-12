@@ -66,6 +66,8 @@ struct LibraryDetailRequest {
 // ────────────────────────────────────────────────────────────
 #[derive(Debug, Deserialize)]
 struct ElectricityRequest {
+    #[serde(default, alias = "studentId")]
+    student_id: Option<String>,
     payload: serde_json::Value,
 }
 
@@ -494,12 +496,13 @@ async fn electricity_query_account(
     Json(req): Json<ElectricityRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
-    let mut client = state.client.write().await;
-    client
-        .query_electricity_account(req.payload)
-        .await
-        .map(ok)
-        .map_err(|e| err(StatusCode::BAD_REQUEST, "业务错误", e.to_string()))
+    crate::application::electricity::ElectricityReadService::new(
+        crate::application::ApplicationContext::new(state.client, DB_FILENAME),
+    )
+    .account(req.payload, req.student_id.as_deref())
+    .await
+    .map(ok)
+    .map_err(|e| err(StatusCode::BAD_REQUEST, "业务错误", e.to_string()))
 }
 
 // ────────────────────────────────────────────────────────────

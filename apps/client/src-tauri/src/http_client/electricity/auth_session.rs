@@ -22,7 +22,7 @@ pub struct ElectricityTokenBundle {
 }
 
 impl HbutClient {
-    pub(super) fn get_cached_electricity_token_fast(&self) -> Option<String> {
+    pub(crate) fn get_cached_electricity_token_fast(&self) -> Option<String> {
         let token = self
             .electricity_token
             .clone()

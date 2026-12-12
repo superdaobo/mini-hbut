@@ -927,10 +927,14 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
             try {
                 let res: JsonObject = {};
                 if (!hasTauri) {
-                    const bridge = await bridgePost('/electricity_query_account', { payload: accountPayload });
+                    const bridge = await bridgePost('/electricity_query_account', {
+                        payload: accountPayload, student_id: data.student_id
+                    });
                     res = asRecord(unwrapBridge(bridge));
                 } else {
-                    res = await invoke<JsonObject>('electricity_query_account', { payload: accountPayload });
+                    res = await invoke<JsonObject>('electricity_query_account', {
+                        payload: accountPayload, studentId: data.student_id
+                    });
                 }
                 if (!res.success) {
                     return mockResponse({ success: false, error: res.message || res.error || '电费查询失败' });

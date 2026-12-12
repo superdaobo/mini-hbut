@@ -297,7 +297,7 @@ impl HbutClient {
     }
 
     /// 清空已失效的内存电费/一码通访问令牌缓存，避免重试继续复用刚刚失败的旧令牌（#1438）。
-    fn invalidate_cached_electricity_token(&mut self) {
+    pub(crate) fn invalidate_cached_electricity_token(&mut self) {
         self.electricity_token = None;
         self.electricity_token_at = None;
         self.electricity_token_expires_at = None;

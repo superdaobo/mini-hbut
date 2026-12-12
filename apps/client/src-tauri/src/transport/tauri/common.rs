@@ -12,24 +12,7 @@ use crate::modules;
 use crate::DB_FILENAME;
 
 pub(crate) fn persist_electricity_tokens(client: &HbutClient) {
-    let student_id = match client.user_info.as_ref() {
-        Some(info) => info.student_id.clone(),
-        None => return,
-    };
-    let (token_opt, refresh_opt, expires_opt) = client.get_electricity_session();
-    let token = match token_opt {
-        Some(t) if !t.trim().is_empty() => t,
-        _ => return,
-    };
-    let refresh_token = refresh_opt.unwrap_or_default();
-    let expires_at = expires_opt.map(|dt| dt.to_rfc3339()).unwrap_or_default();
-    let _ = db::save_electricity_tokens(
-        DB_FILENAME,
-        &student_id,
-        &token,
-        &refresh_token,
-        &expires_at,
-    );
+    crate::application::electricity::persist_tokens_at(std::path::Path::new(DB_FILENAME), client);
 }
 
 /// 登录成功后后台预热一码通 Token，避免阻塞返回用户信息。
