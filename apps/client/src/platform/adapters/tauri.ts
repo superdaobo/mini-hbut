@@ -64,7 +64,8 @@ const mapPluginStateToContract = (state: Record<string, unknown>): BackgroundChe
   const now = new Date().toISOString()
   const kind = backgroundSchedulerKind(state.platform)
   const isMobile = kind !== 'desktop-foreground'
-  const enabled = state.enabled === true
+  const hasContext = typeof state.scope === 'string' && !!state.scope.trim()
+  const enabled = isMobile && state.enabled === true && hasContext
   const lastRunAt = typeof state.lastRunAt === 'string' ? state.lastRunAt : null
   const lastRunOk = state.lastRunOk === true
   const error = state.error ? String(state.error) : undefined
@@ -73,11 +74,11 @@ const mapPluginStateToContract = (state: Record<string, unknown>): BackgroundChe
     enabled,
     scheduler: {
       kind,
-      // 插件已配置且启用 -> ready；未启用 -> disabled（真实值，不伪造）
-      status: isMobile ? (enabled ? 'ready' : 'disabled') : 'unavailable'
+      status: !isMobile || (state.enabled === true && !hasContext)
+        ? 'unavailable' : enabled ? 'ready' : 'disabled'
     },
     auth: {
-      status: lastRunOk ? 'ready' : 'unknown'
+      status: enabled && lastRunOk ? 'ready' : 'unknown'
     },
     lastAttemptAt: lastRunAt,
     lastSuccessAt: lastRunOk ? lastRunAt : null,
@@ -86,6 +87,14 @@ const mapPluginStateToContract = (state: Record<string, unknown>): BackgroundChe
     reason: error ? `最近一次后台检查异常：${error}` : `后台调度：${kind}`,
     updatedAt: now
   }
+}
+
+const backgroundBusiness = (config?: BackgroundCheckConfig) => {
+  const business: string[] = []
+  if (config?.checkGradeChanges === true) business.push('grades')
+  if (config?.checkExamChanges === true) business.push('exams')
+  if (config?.checkSchoolInbox === true) business.push('school_inbox')
+  return business
 }
 
 const normalizePermission = (value: string | undefined): NotificationPermissionState => {
@@ -325,12 +334,16 @@ export const tauriBridge: PlatformBridge = {
     // #615：把 #609 契约配置映射为插件 BackgroundConfig 并调用 bg_configure。
     // business 列表 = 三个 per-feature 开关（grades/exams/school_inbox）；
     // 插件不可用时如实返回真实状态并说明原因（不伪造 ready、不静默假成功）。
-    const business: string[] = []
-    if (config?.checkGradeChanges) business.push('grades')
-    if (config?.checkExamChanges) business.push('exams')
-    if (config?.checkSchoolInbox) business.push('school_inbox')
+    const business = backgroundBusiness(config)
     try {
-      const result = await invokeNative<{ schema?: number; error?: string }>(
+      if (!config.enabled) {
+        const state = await invokeNative<Record<string, unknown>>(
+          'plugin:hbut-background|bg_disable', { keepDiagnostics: false }
+        )
+        if (state?.schema !== 1 || state.enabled !== false) throw new Error('未能确认关闭后台检查')
+        return mapPluginStateToContract(state)
+      }
+      const result = await invokeNative<{ schema?: number; enabled?: boolean; error?: string }>(
         'plugin:hbut-background|bg_configure',
         {
           config: {
@@ -342,12 +355,17 @@ export const tauriBridge: PlatformBridge = {
           }
         }
       )
-      if (result?.error) throw new Error(result.error)
+      if (result?.schema !== 1 || result.enabled !== config.enabled || result.error) {
+        throw new Error(result?.error || '未能确认后台配置')
+      }
       return this.getBackgroundCheckState()
     } catch (error) {
       const state = await this.getBackgroundCheckState()
       return {
         ...state,
+        enabled: false,
+        scheduler: { ...state.scheduler, status: 'unavailable' },
+        auth: { status: 'unknown' },
         lastError: error instanceof Error ? error.message : String(error),
         reason: `${state.reason}；配置变更未确认`
       }
@@ -364,12 +382,9 @@ export const tauriBridge: PlatformBridge = {
     // （bg_sync_context）；插件未接入时返回 false（不伪造成功）。
     const sid = String(context?.studentId || '').trim()
     if (!sid) return false
-    const business: string[] = []
-    if (context?.config?.checkGradeChanges !== false) business.push('grades')
-    if (context?.config?.checkExamChanges !== false) business.push('exams')
-    if (context?.config?.checkSchoolInbox !== false) business.push('school_inbox')
+    const business = backgroundBusiness(context.config)
     try {
-      const result = await invokeNative<{ error?: string }>(
+      const result = await invokeNative<{ schema?: number; scope?: string; error?: string }>(
         'plugin:hbut-background|bg_sync_context',
         {
           context: {
@@ -380,7 +395,7 @@ export const tauriBridge: PlatformBridge = {
           }
         }
       )
-      return !(result && typeof result === 'object' && (result as Record<string, unknown>).error)
+      return result?.schema === 1 && result.scope === sid && !result.error
     } catch {
       return false
     }
@@ -388,11 +403,11 @@ export const tauriBridge: PlatformBridge = {
 
   async clearBackgroundCheckContext(): Promise<boolean> {
     try {
-      const result = await invokeNative<{ cleared?: boolean; error?: string }>(
+      const result = await invokeNative<{ schema?: number; cleared?: boolean; error?: string }>(
         'plugin:hbut-background|bg_clear_context',
         { scope: null }
       )
-      return !(result && typeof result === 'object' && (result as Record<string, unknown>).error)
+      return result?.schema === 1 && typeof result.cleared === 'boolean' && !result.error
     } catch {
       return false
     }

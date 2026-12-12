@@ -104,6 +104,7 @@ describe('tauriBridge 后台检查状态映射（#609）', () => {
       schema: 1,
       platform: 'ios',
       enabled: true,
+      scope: 'fixture',
       lastRunAt: lastAttemptAt,
       lastRunOk: false,
       error: '网络超时'
@@ -120,6 +121,51 @@ describe('tauriBridge 后台检查状态映射（#609）', () => {
       supported: true, enabled: true, scheduler: { kind: 'ios-bgapprefresh', status: 'ready' },
       lastAttemptAt, lastResult: 'network-error', lastError: '网络超时'
     })
+  })
+
+  it('只同步显式选择的业务，不发送登录材料，且必须收到同账号回执', async () => {
+    const { tauriBridge } = await import('./adapters/tauri')
+    const context = {
+      studentId: ' fixture ', loginMethod: 'ignore', schoolInboxState: ['ignore'],
+      config: {
+        schemaVersion: 1, enabled: true, checkGradeChanges: false,
+        checkExamChanges: true, checkSchoolInbox: false
+      }
+    }
+    for (const reply of [undefined, null, {}, { schema: 1, scope: 'other' }, { schema: 1, scope: 'fixture', error: 'fail' }]) {
+      invoke.mockResolvedValueOnce(reply)
+      expect(await tauriBridge.syncBackgroundCheckContext(context)).toBe(false)
+    }
+    invoke.mockResolvedValueOnce({ schema: 1, scope: 'fixture' })
+    expect(await tauriBridge.syncBackgroundCheckContext(context)).toBe(true)
+    expect(invoke).toHaveBeenLastCalledWith('plugin:hbut-background|bg_sync_context', {
+      context: { schema: 1, scope: 'fixture', business: ['exams'], updatedAt: expect.any(String) }
+    })
+    invoke.mockResolvedValueOnce(null).mockResolvedValueOnce({ schema: 1, cleared: false })
+    expect(await tauriBridge.clearBackgroundCheckContext()).toBe(false)
+    expect(await tauriBridge.clearBackgroundCheckContext()).toBe(true)
+  })
+
+  it('原生拒绝更新或缺少账号时不沿用旧的 ready', async () => {
+    const { tauriBridge } = await import('./adapters/tauri')
+    const old = { schema: 1, platform: 'android', enabled: true, lastRunOk: true }
+    invoke.mockResolvedValueOnce(old).mockRejectedValueOnce(new Error('failed'))
+      .mockResolvedValueOnce({ ...old, scope: 'old' })
+    expect((await tauriBridge.getBackgroundCheckState()).scheduler.status).toBe('unavailable')
+    const state = await tauriBridge.setBackgroundCheckConfig({
+      schemaVersion: 1, enabled: true, checkGradeChanges: true, checkExamChanges: true, checkSchoolInbox: false
+    })
+    expect(state).toMatchObject({ enabled: false, scheduler: { status: 'unavailable' }, auth: { status: 'unknown' } })
+  })
+
+  it('关闭时走真正的取消调度命令', async () => {
+    const { tauriBridge } = await import('./adapters/tauri')
+    invoke.mockResolvedValueOnce({ schema: 1, platform: 'android', enabled: false })
+    const state = await tauriBridge.setBackgroundCheckConfig({
+      schemaVersion: 1, enabled: false, checkGradeChanges: true, checkExamChanges: false, checkSchoolInbox: false
+    })
+    expect(invoke).toHaveBeenCalledWith('plugin:hbut-background|bg_disable', { keepDiagnostics: false })
+    expect(state.scheduler.status).toBe('disabled')
   })
 
   it('直接切换屏幕常亮后的状态与成功的原生操作一致', async () => {
