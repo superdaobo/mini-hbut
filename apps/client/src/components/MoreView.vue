@@ -327,14 +327,10 @@ const emitPreparedModuleNavigate = (moduleItem, prepared, manifest, sessionMeta 
       source: sessionPayload.source,
       preview_mode: previewMode,
       invalid_reason: invalidReason,
-      // #1167 T06：把 T05 的验签结果与清单权限带给宿主，用于登记受控请求实例。
-      // 未验签（trusted=false）时宿主只能登记「不可信实例」，受控请求会被 Rust 拒绝。
+      // 缓存包与官网直开路径都由原生层校验当前入口，授权只在文档存活期间有效。
       trusted: prepared?.trusted === true,
-      permissions: Array.isArray(prepared?.permissions)
-        ? prepared.permissions
-        : Array.isArray(sessionPayload?.permissions)
-          ? sessionPayload.permissions
-          : [],
+      remote_manifest: prepared?.remote_manifest,
+      permissions: Array.isArray(prepared?.permissions) ? prepared.permissions : [],
       // #1002：HTTPS-first 和本地预览都带相同的环境参数。
       open_url: openUrlWithContext,
       package_url: sessionPayload.package_url,

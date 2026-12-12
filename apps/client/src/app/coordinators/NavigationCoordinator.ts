@@ -165,6 +165,9 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
       // 注意：它们只是**声明值**，真正判定信任的是 Rust（登记实例时用缓存里已验签的清单
       // 重新验签并覆盖），前端伪造 trusted=true 不会获得任何能力。
       trusted: raw.trusted === true,
+      remote_manifest: raw.remote_manifest && typeof raw.remote_manifest === 'object'
+        ? raw.remote_manifest
+        : undefined,
       permissions: Array.isArray(raw.permissions)
         ? raw.permissions.filter((item) => typeof item === 'string')
         : []
@@ -173,7 +176,8 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
 
   const writeModuleHostSessionStorage = (payload: Record<string, unknown>) => {
     try {
-      localStorage.setItem(MODULE_HOST_SESSION_KEY, JSON.stringify(payload))
+      // 官网签名清单只随本次导航传递，恢复旧页面需要重新从目录启动才可授权。
+      localStorage.setItem(MODULE_HOST_SESSION_KEY, JSON.stringify({ ...payload, remote_manifest: undefined }))
     } catch {
       // ignore storage failure
     }
