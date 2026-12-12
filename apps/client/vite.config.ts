@@ -94,6 +94,9 @@ const manualChunks = (id: string) => {
   if (
     normalized.includes('/node_modules/@tauri-apps/') ||
     normalized.includes('/node_modules/@capacitor/') ||
+    // Notification routing and the module catalog share this policy. Keep it
+    // with the bridge to avoid a reverse import while locale chunks preload.
+    normalized.endsWith('/src/config/app_store_policy.ts') ||
     normalized.includes('/src/platform/')
   ) {
     return 'runtime-bridge'
@@ -143,6 +146,12 @@ export default defineConfig({
     target: 'es2020',
     chunkSizeWarningLimit: isDevFastProfile ? 1600 : 900,
     rollupOptions: {
+      onwarn(warning, warn) {
+        // A static chunk cycle can fail before the first render, even if a
+        // default-language boot never touches the lazy importer.
+        if (warning.code === 'CIRCULAR_CHUNK') throw new Error(warning.message)
+        warn(warning)
+      },
       output: {
         manualChunks
       }
