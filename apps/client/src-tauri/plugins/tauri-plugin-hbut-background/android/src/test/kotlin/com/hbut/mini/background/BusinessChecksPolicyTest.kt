@@ -10,6 +10,21 @@ import org.junit.Test
 class BusinessChecksPolicyTest {
 
     @Test
+    fun `only enqueue work groups with a selected business`() {
+        val base = BackgroundConfig(BG_SCHEMA_VERSION, true, 30, emptyList(), null)
+        for (business in listOf(emptyList(), listOf("grades"), listOf("exams"), listOf("school_inbox"),
+            listOf("grades", "exams"), listOf("unknown"))) {
+            val config = base.copy(business = business)
+            assertEquals("grades" in business, GradesCheckPolicy.periodicAction(config) == SchedulerAction.UPSERT)
+            assertEquals("exams" in business || "school_inbox" in business,
+                BusinessChecksPolicy.periodicAction(config) == BusinessSchedulerAction.UPSERT)
+            val off = config.copy(enabled = false)
+            assertEquals(SchedulerAction.CANCEL, GradesCheckPolicy.periodicAction(off))
+            assertEquals(BusinessSchedulerAction.CANCEL, BusinessChecksPolicy.periodicAction(off))
+        }
+    }
+
+    @Test
     fun `interval normalization clamps to 15-60 with default 30`() {
         assertEquals(30, BusinessChecksPolicy.normalizeInterval(null))
         assertEquals(15, BusinessChecksPolicy.normalizeInterval(5))

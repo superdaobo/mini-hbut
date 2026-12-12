@@ -46,6 +46,9 @@ object GradesCheckPolicy {
     fun decideAction(enabled: Boolean): SchedulerAction =
         if (enabled) SchedulerAction.UPSERT else SchedulerAction.CANCEL
 
+    fun periodicAction(config: BackgroundConfig): SchedulerAction =
+        decideAction(config.enabled && "grades" in config.business)
+
     /** 周期 work 是否要求网络约束（true：仅网络可用时执行，Worker 不做无效联网）。 */
     fun requiresNetwork(): Boolean = true
 
