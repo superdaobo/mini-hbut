@@ -1,6 +1,12 @@
 /* All layouts share the same schedule, service permissions and editor. The two
    reading layouts use a single surface, with glass only on interactive layers. */
-.app-shell[data-home-surface]:not([data-home-surface="compact"]) { padding-bottom: 0; }
+/* The dashboard already reserves room for the floating dock. A second
+   reservation on the shared scroller left a full blank strip after it. */
+html .app-shell[data-home-surface] { padding-bottom: 0; }
+.app-shell[data-home-surface="compact"] .dashboard-root {
+  min-height: calc(var(--app-vh, 1vh) * 100 - var(--app-safe-top, 0px));
+  padding-bottom: calc(80px + var(--app-safe-bottom, 0px));
+}
 .app-shell .dashboard-root:where([data-home-layout]:not([data-home-layout="compact"])) {
   --home-ink: #13233b;
   --home-muted: #506480;

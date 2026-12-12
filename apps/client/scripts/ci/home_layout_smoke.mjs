@@ -156,6 +156,8 @@ async function verifySwitching(tools) {
   await settle()
   await change('compact')
   assert.equal(await $('.dashboard-root').getAttribute('data-home-layout'), 'compact')
+  assert.ok(await $('.app-shell').evaluate(el => el.scrollHeight - el.clientHeight <= 1),
+    'a short day should not scroll through a second dock spacer')
   assert.deepEqual(await pins(), initial)
   await tab(1, '.schedule-view')
   assert.equal(await $('.app-shell').getAttribute('data-home-surface'), null)
@@ -191,6 +193,14 @@ async function verifySmall(tools, layout, locale) {
 export async function verifyHomeLayouts(scenario) {
   const settings = { appearanceTheme: 'liquid-glass', homeLayout: 'glance' }
   await scenario({ locale: 'zh-CN', width: 390, height: 844, at, settings }, verifySwitching)
+  await scenario({ locale: 'zh-CN', width: 320, height: 600, at,
+    settings: { homeLayout: 'compact' } }, async tools => {
+    await tools.page.evaluate(() => {
+      document.documentElement.style.setProperty('--app-safe-top', '32px')
+      document.documentElement.style.setProperty('--app-safe-bottom', '28px')
+    })
+    await verifySmall(tools, 'compact', 'zh-CN')
+  })
   for (const layout of styles) {
     await scenario({ locale: 'en', width: 320, height: 600, at, colorScheme: 'dark',
       settings: { ...settings, homeLayout: layout, visualEffects: 'reduced' } },
