@@ -97,7 +97,6 @@ html[data-ui-appearance='liquid-glass'] :is(.settings-section, .notify-message-c
   border-radius: calc(22px * var(--ui-radius-scale, 1));
 }
 
-html[data-ui-appearance='liquid-glass'] .dashboard-root .home-course-highlight,
 html[data-ui-appearance='liquid-glass'] .exam-page .exam-upcoming {
   background:
     radial-gradient(ellipse 80% 98% at 25% -38%, #86dbff80, transparent 86%),
@@ -281,7 +280,6 @@ html.dark[data-ui-appearance='liquid-glass'] .schedule-view .line-row::after {
 html.dark[data-ui-appearance='liquid-glass'] .schedule-view .period-num {
   color: #bdd1e9;
 }
-html.dark[data-ui-appearance='liquid-glass'] .dashboard-root .home-course-highlight button,
 html.dark[data-ui-appearance='liquid-glass'] .dashboard-root .home-quick-card .text-blue-500 {
   color: #aed9ff;
 }

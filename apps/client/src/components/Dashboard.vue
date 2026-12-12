@@ -29,7 +29,7 @@ import { filterModulesForRole, isTeacherRole, isViewAllowedForRole } from '../co
 // 首页模块/分类/快捷入口元数据（#1021 从本文件抽出，抽取为零行为变化）
 import { BASE_MODULES, buildModuleCategories } from '../config/dashboard_modules'
 import { useTeacherHome } from '../features/teacher/composables/useTeacherHome'
-import TeacherTodayCard from '../features/teacher/components/TeacherTodayCard.vue'
+import HomeAgenda from '../features/home/HomeAgenda.vue'
 import HomeRecommendedApps from '../features/appCenter/components/HomeRecommendedApps.vue'
 import AppDetailModal from '../features/appCenter/components/AppDetailModal.vue'
 import { useAppCenterCatalog } from '../features/appCenter/useAppCenterCatalog'
@@ -50,12 +50,6 @@ import { resolveEffectiveCurrentWeek } from '../features/schedule/utils/weeks'
 
 // 响应式取词：必须经 useLocale() 解构 t（locale 变化触发重渲染），不可直接 import { t }
 const { t, locale } = useLocale()
-
-// 兼容原生构建（base='/'）与官网子路径演示包（base='./'），统一使用轻量 UI 图标避免 91KB 源图进首屏
-const SPLASH_DIR = `${import.meta.env.BASE_URL}splash/`
-const appIconSmUrl = `${SPLASH_DIR}app_icon_sm.webp`
-const courseDoneIconUrl = `${SPLASH_DIR}course_done_icon.webp`
-const campusIllustrationUrl = `${SPLASH_DIR}campus_illustration.webp`
 
 const props = defineProps({
   studentId: { type: String, default: '' },
@@ -229,39 +223,12 @@ let lastTodayCoursesDateKey = ''
 let latestStaleScheduleCacheKey = ''
 const pendingSwrFreshByToken = new Map()
 let clockTimer = null
-const CLOCK_TICK_MS = 1000
-
-// 更细致的问候语（根据时间段）
-const greetingText = computed(() => {
-  const hour = new Date(nowTick.value).getHours()
-  if (hour >= 5 && hour < 8) return t('home.greeting.dawn')
-  if (hour >= 8 && hour < 11) return t('home.greeting.morning')
-  if (hour >= 11 && hour < 13) return t('home.greeting.noon')
-  if (hour >= 13 && hour < 17) return t('home.greeting.afternoon')
-  if (hour >= 17 && hour < 19) return t('home.greeting.dusk')
-  if (hour >= 19 && hour < 22) return t('home.greeting.evening')
-  return t('home.greeting.night')
-})
-
-const homeDate = computed(() => {
-  const now = new Date(nowTick.value)
-  return `${now.getMonth() + 1}/${now.getDate()} · ${t('schedule.weekday.' + (now.getDay() || 7))}`
-})
-
-const currentMinutePrecise = computed(() => {
-  const now = new Date(nowTick.value)
-  return now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60
-})
-
-const timelineCourses = computed(() => {
-  return todayCourses.value
-    .filter((course) => course.endMinutes > currentMinutePrecise.value)
-})
-
-const todayExpanded = ref(false)
-const visibleTodayCourses = computed(() => todayExpanded.value
-  ? todayCourses.value : timelineCourses.value.slice(0, 1))
-watch(homeDate, () => { todayExpanded.value = false })
+const agendaMinute = computed(() => Math.floor(nowTick.value / 60000))
+const homeToday = computed(() => new Date(agendaMinute.value * 60000))
+const homeDate = computed(() =>
+  new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' }).format(homeToday.value))
+const homeWeekday = computed(() => t('schedule.weekday.' + (homeToday.value.getDay() || 7)))
+const homeWeek = computed(() => agendaDays.value[0]?.week || 0)
 
 const syncNowTick = (options = {}) => {
   const { refreshOnDateChange = true } = options && typeof options === 'object' ? options : {}
@@ -272,8 +239,27 @@ const syncNowTick = (options = {}) => {
     void fetchTodayCourses()
   }
 }
-const handleFocusRefresh = () => { syncNowTick() }
-const handleVisibilityRefresh = () => { if (document.visibilityState === 'visible') syncNowTick() }
+// 只在分钟边界推进倒计时。每次按墙上时间重算，避免后台挂起后逐渐偏离整分。
+const stopDashboardClock = () => {
+  if (clockTimer !== null) window.clearTimeout(clockTimer)
+  clockTimer = null
+}
+const startDashboardClock = () => {
+  stopDashboardClock()
+  if (isDashboardDeactivated || isDashboardUnmounted || document.visibilityState === 'hidden') return
+  clockTimer = window.setTimeout(() => {
+    syncNowTick()
+    startDashboardClock()
+  }, 60000 - Date.now() % 60000)
+}
+const handleFocusRefresh = () => {
+  syncNowTick()
+  startDashboardClock()
+}
+const handleVisibilityRefresh = () => {
+  if (document.visibilityState === 'visible') handleFocusRefresh()
+  else stopDashboardClock()
+}
 const handleHomeSessionOnline = (event) => {
   const sid = String(props.studentId || '').trim()
   const eventStudentId = String(event?.detail?.studentId || '').trim()
@@ -656,21 +642,6 @@ const navigateTo = (moduleId, payload = null) => {
   emit('navigate', payload ? { view: moduleId, payload } : moduleId)
 }
 
-// 计算课程倒计时文字
-const getCourseCountdown = (course) => {
-  const now = currentMinutePrecise.value
-  if (course.startMinutes <= now && now < course.endMinutes) {
-    const remaining = Math.ceil(course.endMinutes - now)
-    return t('home.course.remaining').replace('{n}', String(remaining))
-  }
-  const minutesUntil = Math.ceil(course.startMinutes - now)
-  if (minutesUntil <= 0) return t('home.status.startingSoon')
-  if (minutesUntil < 60) return t('home.course.startsInMinutes').replace('{n}', String(minutesUntil))
-  const hours = Math.floor(minutesUntil / 60)
-  const mins = minutesUntil % 60
-  return `${t('home.course.startsInPrefix')}${hours}h${mins > 0 ? mins + 'm' : ''}`
-}
-
 // #1445：天气数据、详情弹窗滚动锁与动态主题映射收敛至 useDashboardWeather
 const {
   weatherData,
@@ -846,6 +817,10 @@ const setActiveFeatureTab = (title) => {
     }
   })
 }
+const openStudyRoom = slot => {
+  persistHomeFeatureTab()
+  navigateTo('classroom', slot)
+}
 const navigateFromHome = (moduleId) => {
   persistHomeFeatureTab()
   navigateTo(moduleId)
@@ -911,7 +886,7 @@ const {
 
 const {
   answer: homeAnswer, chips: answerChips, resultSections, focusItems, mutedKinds,
-  titles: homeTitles, silenceFocus, restoreFocus
+  titles: homeTitles, silenceFocus, restoreFocus, agendaExams
 } = useHomeInsights({
   account: () => props.isLoggedIn ? String(props.studentId || '') : '',
   teacher: isTeacherHome, modules: searchModules, search: showHomeSearch,
@@ -978,7 +953,7 @@ onMounted(() => {
   refreshLoginMethod()
   fetchWeather()
   syncNowTick({ refreshOnDateChange: false })
-  clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
+  startDashboardClock()
   attachDashboardGlobalListeners()
 })
 
@@ -986,9 +961,7 @@ onActivated(() => {
   isDashboardDeactivated = false
   // #1445：KeepAlive 切回首页时恢复时钟与全局监听，并轻量同步时间、天气（遵循 5 分钟 TTL）、快捷入口与今日课表
   attachDashboardGlobalListeners()
-  if (!clockTimer) {
-    clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
-  }
+  if (clockTimer === null) startDashboardClock()
   if (!hasDashboardDeactivated) return
   hasDashboardDeactivated = false
   syncNowTick({ refreshOnDateChange: false })
@@ -1011,7 +984,7 @@ onDeactivated(() => {
   releaseWeatherScrollLock()
   closeDashboardOverlays()
   detachDashboardGlobalListeners()
-  if (clockTimer) { window.clearInterval(clockTimer); clockTimer = null }
+  stopDashboardClock()
 })
 
 onBeforeUnmount(() => {
@@ -1020,7 +993,7 @@ onBeforeUnmount(() => {
   pendingSwrFreshByToken.clear()
   latestStaleScheduleCacheKey = ''
   closeDashboardOverlays()
-  if (clockTimer) { window.clearInterval(clockTimer); clockTimer = null }
+  stopDashboardClock()
   detachDashboardGlobalListeners()
 })
 
@@ -1030,7 +1003,6 @@ watch([() => props.studentId, () => props.isLoggedIn, currentRole], () => {
   agendaDays.value = []
   homeSearchCourses.value = []
   todayError.value = ''
-  todayExpanded.value = false
   closeDashboardOverlays()
   refreshLoginMethod()
   nowTick.value = Date.now()

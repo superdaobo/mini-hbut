@@ -117,5 +117,6 @@ export function useHomeInsights(options: Options) {
       item.type !== 'service' || item.target !== target) })).filter(section => section.items.length)
   })
 
-  return { answer, chips, resultSections, focusItems, mutedKinds, titles, silenceFocus, restoreFocus }
+  const agendaExams = computed(() => current.value?.exams || [])
+  return { answer, chips, resultSections, focusItems, mutedKinds, titles, silenceFocus, restoreFocus, agendaExams }
 }

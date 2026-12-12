@@ -38,25 +38,37 @@
   }
 }
 
-.home-topbar, .home-brand, .home-search-pill, .home-area-user, .home-connected,
+.home-topbar, .home-search-pill, .home-area-user, .home-connected,
 .session-status-btn, .home-quick-head, .home-directory-bar, .home-directory-bar button,
-.today-summary, .home-all-features__head {
+.home-all-features__head {
   display: flex;
   align-items: center;
 }
 .home-topbar {
-  gap: .875rem;
-  padding: .875rem .875rem .875rem 1rem;
+  gap: .625rem;
+  padding: 1.125rem 1rem .875rem 1.25rem;
 }
-.home-brand { gap: .5rem; font-size: 1.0625rem; font-weight: 750; white-space: nowrap; }
+.home-date { margin-right: auto; overflow-wrap: anywhere; }
+.home-date h1 { font-size: 1.625rem; line-height: 1.28; font-weight: 780; letter-spacing: -.03em; }
+.home-date h1 span { font-size: 1rem; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+.guest-agenda {
+  display: flex;
+  width: 100%;
+  gap: .75rem;
+  align-items: center;
+  padding: 1.25rem;
+  text-align: left;
+  color: var(--ui-text-muted, #52647d);
+  font-size: .875rem;
+  line-height: 1.55;
+}
+.guest-agenda span { flex: 1; }
 .home-search-pill {
   gap: .6rem;
   padding: 0 .875rem;
-  flex: 1;
+  width: 100%;
   min-width: 0;
-  min-height: 2.625rem;
-  margin-left: auto;
-  max-width: 28rem;
+  min-height: 2.875rem;
   font-size: .875rem;
   border-radius: 2rem;
 }
@@ -94,14 +106,13 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
-.home-area-user { flex-wrap: wrap; gap: 0 .875rem; font-size: .8125rem; }
-.home-area-greet { margin: .15rem .25rem 0; }
+.home-area-user { flex-wrap: wrap; gap: .25rem .65rem; min-height: 1.75rem; font-size: .8125rem; }
 .home-connected, .session-status-btn { min-height: 2rem; gap: .4rem; }
 .session-status-btn i { font-size: .625rem; }
 .home-weather-pill {
   flex-shrink: 0;
   padding: .4rem .25rem;
-  max-width: 42%;
+  max-width: 36%;
   text-align: right;
   overflow-wrap: anywhere;
 }
@@ -109,8 +120,7 @@
 .home-col-left, .dashboard-main.is-tools-first .home-col-right { order: 1; }
 .home-col-right, .dashboard-main.is-tools-first .home-col-left { order: 2; }
 .home-col-right > * + * { margin-top: 1rem; }
-.home-today-card, .home-quick-card { padding: 1rem; }
-.home-quick-card { padding-top: .75rem; padding-bottom: .375rem; }
+.home-quick-card { padding: .75rem 1rem .375rem; }
 .home-quick-head, .home-all-features__head { justify-content: space-between; gap: .5rem; }
 .home-edit-shortcuts, .home-layout-link { font-size: .8125rem; min-height: 2.375rem; }
 .home-edit-shortcuts i { margin-right: .25rem; font-size: .75rem; }
@@ -139,16 +149,6 @@
   order: 1;
 }
 .home-directory-bar button + button { order: 2; }
-.today-summary {
-  width: 100%;
-  min-height: 2.375rem;
-  gap: .875rem;
-  margin-block: .5rem -.5rem;
-  font-size: .8125rem;
-}
-.today-meter { flex: 1; height: .25rem; background: rgb(140 158 180 / .2); border-radius: 1rem; }
-.today-meter span { display: block; height: 100%; border-radius: inherit; background: #19b9a5; }
-.today-summary i { font-size: .625rem; margin-left: .125rem; }
 .quick-entry-editor-panel { overscroll-behavior: contain; }
 .quick-entry-editor-item { position: relative; min-width: 0; }
 .quick-entry-number {
@@ -166,27 +166,6 @@
 .home-muted { font-size: .875rem; margin-bottom: 1rem; }
 .home-muted button { padding: .55rem; }
 
-/* Leave space for the course title when the time and the translated action
-   would otherwise take almost the entire row. Keep both actions in flow. */
-@media (max-width: 385px), (min-width: 768px) and (max-width: 930px) {
-  .home-course-highlight {
-    display: grid;
-    grid-template-columns: 1.5rem 3rem minmax(0, 1fr);
-    row-gap: .625rem;
-  }
-  .home-course-details { padding-right: .625rem; }
-  .home-course-details h4 { font-size: 1rem; }
-  .home-course-actions {
-    grid-column: 2 / -1;
-    margin: 0;
-    flex-flow: row wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: .25rem;
-  }
-  .home-course-actions > div { margin: 0; padding-right: .25rem; }
-  .home-course-actions button { padding-inline: .75rem; }
-}
 @media (max-width: 460px), (min-width: 768px) and (max-width: 940px) {
   .dashboard-root:not([lang="zh-CN"]) .home-quick-list {
     display: flex;
@@ -201,9 +180,9 @@
 }
 @media (max-width: 375px) {
   .home-topbar { gap: .4rem; padding-right: .5rem; }
-  .home-brand { font-size: .9375rem; gap: .375rem; }
-  .home-search-pill { padding-inline: .65rem; gap: .375rem; }
-  .home-quick-card, .home-today-card { padding-inline: .75rem; }
+  .home-date h1 { font-size: 1.375rem; }
+  .home-search-pill { padding-inline: .875rem; gap: .375rem; }
+  .home-quick-card { padding-inline: .75rem; }
   .home-quick-list .quick-entry-icon { width: 2.625rem; height: 2.625rem; }
   .home-directory-bar button { gap: .35rem; font-size: .8125rem; }
   .quick-entry-editor-panel { padding-inline: 1rem; }
@@ -226,7 +205,6 @@
   .dashboard-main.is-tools-first {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   }
-  .home-area-greet,
   .home-area-maint {
     grid-column: 1 / -1;
   }
@@ -246,43 +224,6 @@
     border-radius: 24px;
     max-height: min(80vh, 640px);
   }
-}
-
-/* 与 NotificationView / MeView 的 .logo-img 一致：圆形裁切整图 */
-.home-logo-img {
-  width: 32px;
-  height: 32px;
-  object-fit: cover;
-  border-radius: 50%;
-  flex-shrink: 0;
-  display: block;
-}
-
-.today-empty-icon {
-  display: block;
-  width: 80px;
-  max-width: 80px;
-  height: auto;
-  margin-bottom: 12px;
-  aspect-ratio: 1 / 1;
-  object-fit: contain;
-  opacity: 0.8;
-  flex: 0 0 auto;
-}
-
-.today-course-illustration {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: auto;
-  max-width: none;
-  height: 100%;
-  object-fit: contain;
-  object-position: right center;
-  opacity: 0.3;
-  mix-blend-mode: overlay;
-  pointer-events: none;
 }
 
 .session-status-btn {
@@ -326,21 +267,6 @@
 
 .card-shadow {
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
-}
-
-.timeline-line {
-  position: absolute;
-  left: 11px;
-  top: 10px;
-  bottom: 40px;
-  width: 2px;
-  background-color: #e5e7eb;
-  z-index: 0;
-}
-
-.gradient-card {
-  background: linear-gradient(135deg, #5b86e5 0%, #36d1dc 100%);
-  box-shadow: 0 10px 20px rgba(54, 209, 220, 0.3);
 }
 
 /* Animations */

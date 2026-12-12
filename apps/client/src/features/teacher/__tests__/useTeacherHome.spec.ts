@@ -284,12 +284,13 @@ describe('Dashboard 接线契约（#1021）', () => {
     expect(source).toContain('{ ...QUICK_ENTRY_META, ...teacherHome.quickEntryMeta.value }')
   })
 
-  it('今日安排按角色取文案，且教师不出现「去上课」行动文案', () => {
+  it('首页按角色取文案，只从详情或日程页脚打开课表，不主动显示路线', () => {
     const source = dashboard()
 
     expect(source).toContain('const todayI18n = computed(() => teacherHome.todayI18n.value)')
     expect(source).toContain('t(todayI18n.panelTitle)')
-    expect(source).toContain("(course.isEvent || isTeacherHome) ? t(todayI18n.viewSchedule) : t(todayI18n.goToClass)")
+    expect(source).toContain("t(todayI18n.viewSchedule)")
+    expect(source).not.toContain("t(todayI18n.goToClass)")
     // 学生端原有硬编码 key 已全部改由 todayI18n 提供（教师侧映射到 teacher.* key）
     expect(source).not.toContain("t('home.today.panelTitle')")
     expect(source).not.toContain("t('home.today.empty')")
@@ -299,9 +300,11 @@ describe('Dashboard 接线契约（#1021）', () => {
   it('教师「今日授课」条目展示教学班 / 人数 / 教室，学生端保留原教室行', () => {
     const source = dashboard()
 
-    expect(source).toContain('<TeacherTodayCard v-if="isTeacherHome" :course="course" variant="active" />')
-    expect(source).toContain('<TeacherTodayCard v-if="isTeacherHome" :course="course" variant="muted" />')
-    expect(source).toContain('v-else-if="course.room"')
+    expect(source).toContain(':teacher="isTeacherHome"')
+    expect(source).toContain('<TeacherTodayCard v-if="teacher && !primary.isEvent" :course="primary"')
+    expect(source).toContain('<TeacherTodayCard v-if="teacher && !item.isEvent" :course="item"')
+    expect(source).toContain('{{ primary.room }}')
+    expect(source).toContain('{{ item.room }}')
     const [day] = buildHomeAgenda({
       today: '2026-03-09', week: 2, events: [], complete: true,
       courses: [{ name: '编译原理', period: 2, weekday: 1, class_name: ' 一班 ', class_size: 42, room: '一教 301' }]

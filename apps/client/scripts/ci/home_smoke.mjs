@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { verifyAgenda, agendaScenario } from './home_agenda_smoke.mjs'
 
 const load = createRequire(process.env.PLAYWRIGHT_PACKAGE || new URL('../../../../identity-platform/e2e/package.json', import.meta.url))
 const { chromium } = load('playwright')
@@ -20,7 +21,7 @@ const settingsKey = 'hbu_ui_settings_v2'
 const labels = { 'zh-CN': '搜索服务', en: 'Search services', ja: '検索サービス' }
 
 // A fresh context per scenario. Never use a developer's browser profile or a live backend.
-async function scenario({ locale, width, height, settings, demo = true, colorScheme = 'light' }, check) {
+async function scenario({ locale, width, height, settings, demo = true, colorScheme = 'light', at }, check) {
   const context = await chrome.newContext({
     viewport: { width, height }, locale, colorScheme,
     timezoneId: 'Asia/Shanghai', serviceWorkers: 'block'
@@ -59,6 +60,7 @@ async function scenario({ locale, width, height, settings, demo = true, colorSch
     localStorage.setItem(settingsKey, JSON.stringify({ splashEnabled: false, ...settings }))
   }, { settingsKey, settings, locale, demo })
   const page = await context.newPage()
+  if (at) await page.clock.setFixedTime(new Date(at))
   page.setDefaultTimeout(6500)
   page.on('pageerror', error => errors.push(error.message))
   const $ = selector => page.locator(selector)
@@ -590,7 +592,7 @@ async function verifyLoginLayout({ page, $, settle, shot }, locale) {
   assert.equal(await terms.isChecked(), !wasChecked)
 }
 
-try {
+async function verifyOtherHomeScenarios() {
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
     settings: { profile: { cardStyle: 'outline' }, motionScale: 1.1 } }, verifyGlass)
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
@@ -664,6 +666,11 @@ try {
       await verifyStudySend(tools, locale)
     })
   }
+}
+
+try {
+  await scenario(agendaScenario, verifyAgenda)
+  if (!process.argv.includes('--agenda')) await verifyOtherHomeScenarios()
 } finally {
   await chrome.close()
 }
