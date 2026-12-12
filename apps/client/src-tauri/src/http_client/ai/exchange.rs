@@ -15,10 +15,11 @@ fn provider_entry(json: &Value) -> Option<String> {
     {
         return Some(url.to_owned());
     }
-    json.get("token")
+    let token = json
+        .get("token")
         .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .map(|token| with_token(&default_template(), token))
+        .filter(|s| !s.trim().is_empty())?;
+    Some(with_token(&default_template()?, token))
 }
 
 pub(super) async fn get_entry_url_via_hub(
@@ -28,7 +29,7 @@ pub(super) async fn get_entry_url_via_hub(
     if access_token.trim().is_empty() {
         return Ok(None);
     }
-    let open_url = super::open_url(super::HUB, access_token);
+    let open_url = super::open_url(super::HUB, access_token)?;
     let open_resp = client.get(&open_url).send().await?;
     let mut hub_url = open_resp
         .headers()
@@ -150,7 +151,7 @@ pub(super) async fn verify_cached_ai_auth(
     if token.trim().is_empty() || blade_auth.trim().is_empty() {
         return None;
     }
-    let referer = with_token(&default_template(), token);
+    let referer = with_token(&default_template()?, token);
     let response = client
         .post("https://virtualhuman2h5.59wanmei.com/apis/virtualhuman/serverApi/config/initParam")
         .header("blade-auth", blade_auth)
@@ -274,13 +275,15 @@ pub(super) async fn follow_redirect_for_entry(
                 }
             }
         }
-        static EMBEDDED_ENTRY: LazyLock<regex::Regex> = LazyLock::new(|| {
+        static EMBEDDED_ENTRY: LazyLock<Result<regex::Regex, regex::Error>> = LazyLock::new(|| {
             regex::Regex::new(
                 r#"https://virtualhuman2h5\.59wanmei\.com/digitalPeople3/index\.html\?[^"'\s<>]*"#,
             )
-            .expect("static AI entry pattern")
         });
-        if let Some(found) = EMBEDDED_ENTRY.find(&body).filter(|m| is_entry(m.as_str())) {
+        let pattern = EMBEDDED_ENTRY
+            .as_ref()
+            .map_err(|_| "无法解析助手入口格式")?;
+        if let Some(found) = pattern.find(&body).filter(|m| is_entry(m.as_str())) {
             return Ok(Some(found.as_str().to_owned()));
         }
         break;

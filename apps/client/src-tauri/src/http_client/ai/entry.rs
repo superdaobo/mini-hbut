@@ -47,8 +47,8 @@ pub(super) fn with_token(template: &Url, token: &str) -> String {
     url.to_string()
 }
 
-pub(super) fn default_template() -> Url {
-    Url::parse(DEFAULT_TEMPLATE).expect("static AI URL")
+pub(super) fn default_template() -> Option<Url> {
+    Url::parse(DEFAULT_TEMPLATE).ok()
 }
 
 fn sanitize_template(raw: &str) -> Option<Url> {
@@ -56,7 +56,7 @@ fn sanitize_template(raw: &str) -> Option<Url> {
     if !is_endpoint(&url, ENTRY_HOST, ENTRY_PATH) {
         return None;
     }
-    let defaults = default_template();
+    let defaults = default_template()?;
     let mut result = defaults.clone();
     result.set_query(None);
     // Never trust a credential or nested redirect from a downloaded or local template.
@@ -78,7 +78,7 @@ fn sanitize_template(raw: &str) -> Option<Url> {
     Some(result)
 }
 
-pub(super) fn load_template(start: &Path) -> Url {
+pub(super) fn load_template(start: &Path) -> Option<Url> {
     for dir in start.ancestors().take(7) {
         let path = dir.join("remote_config.json");
         if !path
@@ -98,10 +98,10 @@ pub(super) fn load_template(start: &Path) -> Url {
             .and_then(|v| v.as_str())
             .and_then(sanitize_template)
         {
-            return template;
+            return Some(template);
         }
     }
-    default_template()
+    None
 }
 
 #[cfg(test)]
@@ -146,7 +146,7 @@ mod tests {
             format!(r#"{{"ai_entry_url_template":"{DEFAULT_TEMPLATE}&token=old"}}"#),
         )
         .unwrap();
-        let template = load_template(dir.path());
-        assert_eq!(template, default_template());
+        let template = load_template(dir.path()).unwrap();
+        assert_eq!(template, default_template().unwrap());
     }
 }

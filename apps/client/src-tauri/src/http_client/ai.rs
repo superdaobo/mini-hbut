@@ -28,12 +28,12 @@ struct CachedSession {
     checked: Instant,
 }
 
-fn open_url(redirect: &str, token: &str) -> String {
-    let mut url = Url::parse("https://code.hbut.edu.cn/server/third/open").expect("static URL");
+fn open_url(redirect: &str, token: &str) -> Result<String, url::ParseError> {
+    let mut url = Url::parse("https://code.hbut.edu.cn/server/third/open")?;
     url.query_pairs_mut()
         .append_pair("redirectUrl", redirect)
         .append_pair("accessToken", token);
-    url.to_string()
+    Ok(url.to_string())
 }
 
 async fn exchange_entry(client: &Client, template: &Url, entry: &str) -> Option<Auth> {
@@ -72,7 +72,7 @@ async fn exchange_campus_session(
         }
     }
     for redirect in [HUB, template.as_str()] {
-        let url = open_url(redirect, token);
+        let url = open_url(redirect, token)?;
         if let Some(entry) = follow_redirect_for_entry(direct, &url).await? {
             if let Some(result) = exchange_entry(client, template, &entry).await {
                 return Ok(Some(result));
@@ -158,11 +158,14 @@ impl HbutClient {
         }
         let template = tokio::task::spawn_blocking(|| {
             std::env::current_dir()
-                .map(|dir| load_template(&dir))
-                .unwrap_or_else(|_| default_template())
+                .ok()
+                .and_then(|dir| load_template(&dir))
         })
         .await
-        .unwrap_or_else(|_| default_template());
+        .ok()
+        .flatten()
+        .or_else(default_template)
+        .ok_or("无法解析助手入口配置")?;
         let jump_url = "https://code.hbut.edu.cn/server/auth/host/open?host=28&org=2";
         let direct_client = Client::builder()
             .cookie_store(true)
