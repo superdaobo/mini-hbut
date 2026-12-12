@@ -87,6 +87,7 @@ const emitLocaleChanged = (locale: Locale): void => {
 export const setLocale = (locale: Locale): void => {
   const next = resolveLocale(locale)
   currentLocale = next
+  if (typeof window !== 'undefined' && !subscriptions && !hasGlobalSubscriber) updateActiveLocale(next)
   try {
     localStorage.setItem(APP_LOCALE_STORAGE_KEY, next)
   } catch {
@@ -134,6 +135,9 @@ export const tf = (key: string, params: Record<string, unknown>): string => {
 // 仍要让只解构 t 的模板和 computed 重新取词（包括已缓存的首页搜索）。
 const updateActiveLocale = (locale: Locale) => {
   currentLocale = locale
+  if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang !== locale) {
+    document.documentElement.lang = locale
+  }
   if (activeLocale.value === locale) triggerRef(activeLocale)
   else activeLocale.value = locale
 }
@@ -207,5 +211,5 @@ try {
 }
 
 // #993：持久化语言为非默认时预热其字典。不阻塞启动（异步），失败则保持默认语言回落。
-activeLocale.value = currentLocale
+updateActiveLocale(currentLocale)
 loadActiveMessages(currentLocale)

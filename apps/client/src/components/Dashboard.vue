@@ -6,6 +6,7 @@ import { fetchWithCache, getCachedData, setCachedData, DEFAULT_SWR_OPTIONS } fro
 import { showToast } from '../utils/toast'
 import { stripMarkdown } from '../utils/markdown_text.js'
 import { useHomeNoticeCenter } from '../features/home/useHomeNoticeCenter'
+import { weatherLabel } from '../features/home/weatherLabels'
 import { useDashboardWeather } from '../features/home/useDashboardWeather'
 import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntries'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'

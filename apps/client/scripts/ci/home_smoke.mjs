@@ -57,6 +57,7 @@ async function scenario({ locale, width, height, settings, colorScheme = 'light'
   const waitForHome = async () => {
     await $('.dashboard-root').waitFor()
     await page.waitForFunction(label => document.querySelector('.home-search-pill')?.ariaLabel === label, labels[locale])
+    assert.equal(await $('html').getAttribute('lang'), locale)
     await page.evaluate(() => document.fonts.ready.then(() => true))
   }
   const settle = async () => {
@@ -304,9 +305,22 @@ try {
   for (const locale of ['en', 'ja']) {
     await scenario({ locale, width: 320, height: 655, colorScheme: locale === 'en' ? 'dark' : 'light',
       settings: { appearanceTheme: 'liquid-glass', visualEffects: 'reduced' } },
-    async ({ openSettings, waitForTheme, shot }) => {
+    async ({ page, $, openSettings, waitForTheme, shot }) => {
       await waitForTheme('liquid-glass', false)
       await shot('compact-' + locale)
+      await $('.home-weather-pill').first().click()
+      const panel = $('.weather-detail-panel')
+      await panel.waitFor()
+      await shot('compact-weather-' + locale)
+      const copy = await panel.innerText()
+      assert.ok(copy.includes(locale === 'en' ? 'SE Force 2' : '南東の風 風力2'))
+      assert.ok(!copy.includes('home.weather.'))
+      assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      assert.ok(await $('.weather-range').first().evaluate(el => el.clientWidth >= 20))
+      const low = await $('.weather-reading').first().evaluate(el => getComputedStyle(el).color)
+      assert.equal(low, locale === 'en' ? 'rgb(45, 212, 191)' : 'rgb(15, 118, 110)')
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'hidden' })
       await openSettings()
       await shot('compact-picker-' + locale)
     })

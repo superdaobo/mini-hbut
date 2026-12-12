@@ -98,7 +98,13 @@
 .home-area-greet { margin: .15rem .25rem 0; }
 .home-connected, .session-status-btn { min-height: 2rem; gap: .4rem; }
 .session-status-btn i { font-size: .625rem; }
-.home-weather-pill { flex-shrink: 0; padding: .4rem .25rem; }
+.home-weather-pill {
+  flex-shrink: 0;
+  padding: .4rem .25rem;
+  max-width: 42%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
 .home-col-left, .home-col-right { min-width: 0; }
 .home-col-left, .dashboard-main.is-tools-first .home-col-right { order: 1; }
 .home-col-right, .dashboard-main.is-tools-first .home-col-left { order: 2; }
@@ -410,6 +416,19 @@
   max-height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.weather-reading { color: var(--weather-ink); }
+.weather-day, .weather-summary {
+  flex: none;
+  width: 3rem;
+  overflow-wrap: anywhere;
+}
+.weather-day:lang(en) { width: 3.8rem; font-size: .75rem; }
+.weather-summary:lang(en) { width: 4.5rem; }
+@media (max-width: 360px) {
+  .weather-forecast { padding-inline: .8rem; }
+  .weather-range { margin-inline: .25rem; }
 }
 
 /* #1089：首页公告中心独立于会话状态，不挤压今日安排。 */
