@@ -46,6 +46,6 @@ describe('iOS 游乐场加载链路与缓存验签契约', () => {
 
     expect(modRs).toContain('pub async fn probe_module_content_health() -> bool')
     expect(modRs).toContain('async fn ensure_module_content_server(')
-    expect(modRs).toContain('ensure_module_content_server(state.client.clone(), app.clone()).await')
+    expect(modRs).toMatch(/tokio::join!\(\s*ensure_primary\(state\.client\.clone\(\), app\.clone\(\)\),\s*ensure_module_content_server\(state\.client\.clone\(\), app\)/)
   })
 })
