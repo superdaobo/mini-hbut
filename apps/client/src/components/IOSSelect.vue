@@ -276,7 +276,7 @@ onBeforeUnmount(() => {
   --ios-select-item: #f8fafc;
   --ios-select-active: var(--ios-select-accent);
   --ios-select-active-text: #ffffff;
-  --ios-select-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ios-select-safe-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom, 0px));
   --ios-select-shadow: 0 9px 21px rgba(15, 23, 42, 0.08);
 }
 
@@ -378,7 +378,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 12px;
+  padding: max(12px, var(--app-safe-top, 0px)) 12px calc(12px + var(--ios-select-safe-bottom));
   box-sizing: border-box;
   backdrop-filter: blur(14px) saturate(1.12);
   -webkit-backdrop-filter: blur(14px) saturate(1.12);
@@ -535,7 +535,7 @@ onBeforeUnmount(() => {
 @media (min-width: 769px) {
   .ios26-select-overlay {
     align-items: center;
-    padding: 20px;
+    padding: max(20px, var(--app-safe-top, 0px)) 20px max(20px, var(--ios-select-safe-bottom));
   }
 
   .ios26-select-sheet {
@@ -570,7 +570,7 @@ onBeforeUnmount(() => {
   }
 
   .ios26-select-overlay {
-    padding: 10px 10px calc(12px + var(--ios-select-safe-bottom));
+    padding: max(10px, var(--app-safe-top, 0px)) 10px calc(12px + var(--ios-select-safe-bottom));
   }
 }
 

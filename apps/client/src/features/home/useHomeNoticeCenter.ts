@@ -30,13 +30,11 @@ export function useHomeNoticeCenter(
     const width = Math.min(460, Math.max(240, vw - 32))
     const desiredHeight = Math.min(380, Math.max(160, vh - 80))
     const left = Math.max(16, Math.min((rect?.right ?? (vw + width) / 2) - width, vw - width - 16))
-    const top = Math.max(16, Math.min((rect?.bottom ?? 95) + 12, vh - desiredHeight - 16))
+    const preferred = Math.max(16, Math.min((rect?.bottom ?? 95) + 12, vh - desiredHeight - 16))
     homeNoticePanelStyle.value = {
       left: left + 'px',
-      top: top + 'px',
-      width: width + 'px',
-      height: Math.min(380, Math.max(100, vh - top - 16)) + 'px',
-      maxHeight: Math.max(100, vh - top - 16) + 'px'
+      '--notice-anchor': preferred + 'px',
+      width: width + 'px'
     }
   }
 
