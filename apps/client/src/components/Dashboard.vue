@@ -10,6 +10,7 @@ import { weatherLabel } from '../features/home/weatherLabels'
 import { useDashboardWeather } from '../features/home/useDashboardWeather'
 import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntries'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'
+import { periodTimeMap } from '../domain/academicPeriods'
 import { useHomeInsights } from '../features/home/useHomeInsights'
 import HomeFocusList from '../features/home/HomeFocusList.vue'
 import HomeSearchAnswer from '../features/home/HomeSearchAnswer.vue'
@@ -226,20 +227,6 @@ let latestStaleScheduleCacheKey = ''
 const pendingSwrFreshByToken = new Map()
 let clockTimer = null
 const CLOCK_TICK_MS = 1000
-
-const periodTimeMap = {
-  1: { start: '08:20', end: '09:05' },
-  2: { start: '09:10', end: '09:55' },
-  3: { start: '10:15', end: '11:00' },
-  4: { start: '11:05', end: '11:50' },
-  5: { start: '14:00', end: '14:45' },
-  6: { start: '14:50', end: '15:35' },
-  7: { start: '15:55', end: '16:40' },
-  8: { start: '16:45', end: '17:30' },
-  9: { start: '18:30', end: '19:15' },
-  10: { start: '19:20', end: '20:05' },
-  11: { start: '20:10', end: '20:55' }
-}
 
 const toMinutes = (timeText) => {
   if (!timeText || !timeText.includes(':')) return 0

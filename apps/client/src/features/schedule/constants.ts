@@ -8,6 +8,7 @@
  */
 
 import { t } from '../../utils/app_i18n'
+import { MAX_PERIOD } from '../../domain/academicPeriods'
 import type { ScheduleConflictDisplayMode, ScheduleViewMode } from '../../config/ui_settings'
 
 /**
@@ -28,7 +29,7 @@ export const getWeekDayLabels = (): string[] =>
   [1, 2, 3, 4, 5, 6, 7].map((i) => t(`schedule.weekday.${i}`))
 
 /** 每日最大节次数 */
-export const MAX_PERIOD = 11
+export { MAX_PERIOD }
 
 /** 可选节次 1..11 */
 export const periodOptions = Array.from({ length: MAX_PERIOD }, (_, i) => i + 1)
@@ -72,19 +73,7 @@ export const getConflictDisplayOptions = (): {
 ]
 
 /** 节次时间表（第 1-11 节起止时间） */
-export const timeSchedule = [
-  { p: 1, start: '08:20', end: '09:05' },
-  { p: 2, start: '09:10', end: '09:55' },
-  { p: 3, start: '10:15', end: '11:00' },
-  { p: 4, start: '11:05', end: '11:50' },
-  { p: 5, start: '14:00', end: '14:45' },
-  { p: 6, start: '14:50', end: '15:35' },
-  { p: 7, start: '15:55', end: '16:40' },
-  { p: 8, start: '16:45', end: '17:30' },
-  { p: 9, start: '18:30', end: '19:15' },
-  { p: 10, start: '19:20', end: '20:05' },
-  { p: 11, start: '20:10', end: '20:55' }
-]
+export { timeSchedule } from '../../domain/academicPeriods'
 
 /** 课表卡片主题配色（沿用 v1.2.5 风格） */
 export const courseThemes = [

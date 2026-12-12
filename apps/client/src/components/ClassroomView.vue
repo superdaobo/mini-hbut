@@ -1,4 +1,5 @@
 <script setup>
+import { timeSchedule, periodClocks } from '../domain/academicPeriods'
 import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import axios from 'axios'
 import { fetchWithCache, LONG_TTL, SHORT_TTL } from '../utils/api.js'
@@ -256,19 +257,7 @@ const weekdayOptions = [1, 2, 3, 4, 5, 6, 7].map((value) => ({
   value,
   label: t(`classroom.weekday.${value}`)
 }))
-const periodOptions = [
-  { value: 1, label: '08:20-09:05' },
-  { value: 2, label: '09:10-09:55' },
-  { value: 3, label: '10:15-11:00' },
-  { value: 4, label: '11:05-11:50' },
-  { value: 5, label: '14:00-14:45' },
-  { value: 6, label: '14:50-15:35' },
-  { value: 7, label: '15:55-16:40' },
-  { value: 8, label: '16:45-17:30' },
-  { value: 9, label: '18:30-19:15' },
-  { value: 10, label: '19:20-20:05' },
-  { value: 11, label: '20:10-20:55' }
-]
+const periodOptions = timeSchedule.map(({ p, start, end }) => ({ value: p, label: start + '-' + end }))
 const periodGroups = [
   { key: 'morning', label: t('classroom.time.morning'), periods: periodOptions.slice(0, 4) },
   { key: 'afternoon', label: t('classroom.time.afternoon'), periods: periodOptions.slice(4, 8) },
@@ -319,19 +308,7 @@ const fetchBuildings = async () => {
 
 // 节次时间表：**学校真实值**（`GET /admin/pkgl/pkglqxzkb/getJcinfo` 实测，2026-2027-1）。
 // 旧值（第1节 08:00-08:45 / 第9节 19:00-19:45 等）与学校实际不符，属展示错误，已纠正。
-const CLASS_SCHEDULE = [
-  [8, 20, 9, 5],    // 第1节
-  [9, 10, 9, 55],   // 第2节
-  [10, 15, 11, 0],  // 第3节
-  [11, 5, 11, 50],  // 第4节
-  [14, 0, 14, 45],  // 第5节
-  [14, 50, 15, 35], // 第6节
-  [15, 55, 16, 40], // 第7节
-  [16, 45, 17, 30], // 第8节
-  [18, 30, 19, 15], // 第9节
-  [19, 20, 20, 5],  // 第10节
-  [20, 10, 20, 55]  // 第11节
-]
+const CLASS_SCHEDULE = periodClocks
 
 /** 第 1..4 / 5..8 / 9..11 节分别对应上午 / 下午 / 晚上。 */
 const daypartRange = (period) => {
