@@ -117,6 +117,17 @@ describe('本地即时查询', () => {
     expect(ask('cjcx', data)?.target).toBe('grades')
     expect(getItem).not.toHaveBeenCalled()
   })
+  it('缺失、损坏或过期的考试缓存不能当作已确认空闲，仍展示有用记录', () => {
+    expect(snapshot().examsComplete).toBe(false)
+    cache('exams:A:current', { data: [] })
+    const known = snapshot()
+    expect(known.examsComplete).toBe(true)
+    expect(currentHomeSnapshot(known, now + 8 * 24 * hour).examsComplete).toBe(false)
+    cache('exams:A:current', { data: [...exams, { exam_date: 'bad' }] })
+    const partial = snapshot()
+    expect(partial.examsComplete).toBe(false)
+    expect(partial.exams).toHaveLength(2)
+  })
   it('按时间排序并过滤刚结束的考试；更新的空结果覆盖旧考场', () => {
     cache('exams:A:current', { data: exams }, now - hour)
     expect(ask('考场')?.rows.map(row => row.label)).toEqual(['今天', '明天'])

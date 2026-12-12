@@ -37,6 +37,7 @@ export interface HomeSnapshot {
   deadlines: StudyDeadline[]
   exams: HomeExam[]
   examAt: number
+  examsComplete?: boolean
   meters: HomeMeter[]
   gradeUpdateAt: number
   grades: Array<{ name: string; term: string; score: string; point: string }>
@@ -134,10 +135,13 @@ export function readHomeSnapshot(scope: HomeScope, search: boolean, now: number)
       .sort((a, b) => b.timestamp - a.timestamp)[0]
     if (cached && Array.isArray(cached.data.data)) {
       result.examAt = cached.timestamp
+      result.examsComplete = true
       for (const value of cached.data.data) {
         const exam = fields(value)
         const time = examWindow(exam.exam_date, exam.exam_time)
         const name = text(exam.course_name)
+        // 残缺记录不妨碍展示其他已知考试，但不能视为已确认无考试。
+        if (!time || (!name && time.end > now)) result.examsComplete = false
         if (time && time.end > now && name) result.exams.push({ ...time, name, location: text(exam.location) })
       }
       result.exams.sort((a, b) => a.start - b.start)
@@ -168,10 +172,13 @@ export function readHomeSnapshot(scope: HomeScope, search: boolean, now: number)
 /** 常驻或跨日的页面只重算时间边界，无须每分钟重新打开缓存。 */
 export function currentHomeSnapshot(snapshot: HomeSnapshot, now: number): HomeSnapshot {
   const rooms = snapshot.rooms
+  const hasExamData = fresh(snapshot.examAt, now, 7 * day)
   return {
     ...snapshot,
     deadlines: liveDeadlines(snapshot.deadlines, now),
-    exams: fresh(snapshot.examAt, now, 7 * day) ? snapshot.exams.filter(exam => exam.end > now) : [],
+    examAt: hasExamData ? snapshot.examAt : 0,
+    examsComplete: hasExamData && snapshot.examsComplete === true,
+    exams: hasExamData ? snapshot.exams.filter(exam => exam.end > now) : [],
     grades: fresh(snapshot.gradeAt, now, 30 * day) ? snapshot.grades : [],
     gradeUpdateAt: fresh(snapshot.gradeUpdateAt, now, day) ? snapshot.gradeUpdateAt : 0,
     meters: snapshot.meters.filter(meter => fresh(meter.timestamp, now, day)).map(meter =>

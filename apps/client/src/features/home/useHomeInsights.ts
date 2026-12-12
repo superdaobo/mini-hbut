@@ -117,6 +117,6 @@ export function useHomeInsights(options: Options) {
       item.type !== 'service' || item.target !== target) })).filter(section => section.items.length)
   })
 
-  const agendaExams = computed(() => current.value?.exams || [])
+  const agendaExams = computed(() => current.value?.examsComplete ? current.value.exams : undefined)
   return { answer, chips, resultSections, focusItems, mutedKinds, titles, silenceFocus, restoreFocus, agendaExams }
 }

@@ -18,7 +18,7 @@ const props = defineProps<{
   minute: number
   teacher: boolean
   todayI18n: TodayPanelI18n
-  exams: ExamTime[]
+  exams?: ExamTime[]
   classroom: boolean
   campusMap: boolean
   loading: boolean
@@ -42,10 +42,10 @@ const { preview, start, move, end, tap, navigate, cancel } = useAgendaScrub(
 )
 const plan = computed(() => {
   const date = preview.value === undefined ? selected.value : props.days[preview.value]?.date
-  return planForDay(props.days, date || '', new Date(props.minute * 60000), props.exams)
+  return planForDay(props.days, date || '', new Date(props.minute * 60000), props.exams || [])
 })
 const primary = computed(() => plan.value?.primary)
-const offerGap = computed(() => !expanded.value && props.classroom && !!plan.value?.gap)
+const offerGap = computed(() => !expanded.value && props.classroom && !!props.exams && !!plan.value?.gap)
 const allowSuggestion = computed(() => !expanded.value && !offerGap.value && plan.value?.day === props.days[0] &&
   !['during', 'soon'].includes(plan.value?.mode || ''))
 defineExpose({ allowSuggestion })
