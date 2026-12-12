@@ -8,7 +8,6 @@
 import type { AppRuntime, SessionCoordinator } from '../contracts/runtime'
 import {
   SESSION_COOKIE_KEY,
-  SESSION_COOKIE_TIME_KEY,
   COOKIE_SNAPSHOT_KEY,
   LOGIN_SESSION_TOKEN_KEY,
   LOGIN_METHOD_KEY,
@@ -34,7 +33,7 @@ import { setCachedData } from '../../utils/api.js'
 import { startNotificationMonitor } from '../../utils/notify_center.js'
 import { resetCloudSyncCooldownForSession, runAutoCloudSyncAfterLogin } from '../../utils/cloud_sync.js'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
-import { maybeVerifyCampusIdentity } from '../../utils/school_verify'
+import { clearSessionReference, createSessionCheckpoint, nativeSessionOwner } from './sessionCheckpoint'
 import {
   canAutoReloginChaoxingForTarget,
   writeChaoxingBoundSid
@@ -60,22 +59,6 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
 
   // ── 桥接 / Cookie ────────────────────────────────────────────────────
   const { restoreSessionViaBridge, importCookiesViaBridge } = createSessionBridge(hasTauri)
-
-  const persistSessionCookies = async () => {
-    if (isTestAccountSession()) return
-    if (!hasTauri) return
-    try {
-      const cookies = await invoke('get_cookies')
-      if (cookies) {
-        localStorage.setItem(SESSION_COOKIE_KEY, String(cookies))
-        localStorage.setItem(SESSION_COOKIE_TIME_KEY, Date.now().toString())
-        // #1307 + goal-18：新版本走学号核验（远程开关默认关、仅桌面/iOS），否则照旧上报；失败静默、不阻塞登录
-        maybeVerifyCampusIdentity(String(state.studentId.value || ''), String(cookies))
-      }
-    } catch (e) {
-      console.warn('[Session] 保存 cookies 失败:', e)
-    }
-  }
 
   // ── 会话状态判定 ─────────────────────────────────────────────────────
   /**
@@ -128,6 +111,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
   }
 
   const isManualLogout = () => localStorage.getItem('hbu_manual_logout') === 'true'
+  const { captureSession, hasSessionSource, persistSessionCookies } = createSessionCheckpoint(targetId, isManualLogout)
   const isDeviceOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
 
   // ── 测试账号 ─────────────────────────────────────────────────────────
@@ -180,7 +164,8 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
     if (isTestAccountSession()) return restoreTestAccountSession()
     if (isManualLogout()) return false
     const studentId = targetId()
-    const cookies = localStorage.getItem(SESSION_COOKIE_KEY)
+    const owner = hasTauri ? nativeSessionOwner() : undefined
+    const cookies = owner ? null : localStorage.getItem(SESSION_COOKIE_KEY)
     if (!cookies && !hasTauri) {
       try {
         const snapshotRaw = localStorage.getItem(COOKIE_SNAPSHOT_KEY)
@@ -195,7 +180,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
       }
       return false
     }
-    if (!cookies) {
+    if (!cookies && !owner) {
       // 设备明确断网且本地无 cookie 时，不能把“无法联网验证”判成临时凭据过期。
       if (isTemporaryLoginSession() && !isDeviceOffline()) {
         void runtime.auth.handleLogout({
@@ -208,11 +193,17 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
     }
 
     try {
-      const userInfo = hasTauri
-        ? await invoke('restore_session', { cookies, studentId })
-        : await restoreSessionViaBridge(cookies)
+      const userInfo = owner
+        ? await invoke('restore_latest_session', { studentId: studentId || owner })
+        : hasTauri
+          ? await invoke('restore_session', { cookies, studentId })
+          : await restoreSessionViaBridge(cookies || '')
       if (userInfo?.student_id && !isManualLogout() && targetId() === studentId && matchesCurrentTarget(userInfo)) {
-        return applyRestoredIdentity(userInfo)
+        if (!studentId && owner && userInfo.student_id !== owner) return false
+        if (!applyRestoredIdentity(userInfo)) return false
+        const stillCurrent = captureSession()
+        await persistSessionCookies()
+        return stillCurrent()
       }
     } catch (e) {
       if (targetId() !== studentId) return false
@@ -231,8 +222,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
       console.warn('[Session] 恢复会话失败，保留本地缓存以便离线展示:', e)
       // 仅在明确手动退出时清理；教务系统维护期间需要保留 cookies + 缓存兜底。
       if (isManualLogout()) {
-        localStorage.removeItem(SESSION_COOKIE_KEY)
-        localStorage.removeItem(SESSION_COOKIE_TIME_KEY)
+        clearSessionReference()
       }
     }
     return false
@@ -240,18 +230,17 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
 
   const tryRestoreLatestSession = async () => {
     if (isTestAccountSession()) return restoreTestAccountSession()
-    if (!hasTauri) return false
-    if (isManualLogout()) {
-      return false
-    }
+    // A scoped native session was already tried above. Never issue the same request twice.
+    if (!hasTauri || nativeSessionOwner() || isManualLogout()) return false
     try {
       const studentId = targetId()
       const userInfo = await invoke('restore_latest_session', { studentId })
       if (isManualLogout() || targetId() !== studentId) return false
       if (userInfo?.student_id && matchesCurrentTarget(userInfo as Record<string, unknown>)) {
-        applyRestoredIdentity(userInfo)
+        if (!applyRestoredIdentity(userInfo)) return false
+        const stillCurrent = captureSession()
         await persistSessionCookies()
-        return true
+        return stillCurrent()
       }
       // #1061：最近会话属于别的账号时不得采纳（防串号）。
       if (userInfo?.student_id) {
@@ -549,14 +538,15 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
   const refreshSessionVerified = async (options: { quiet?: boolean } = {}): Promise<boolean> => {
     void options
     if (isTestAccountSession()) return true
-    const cookies = localStorage.getItem(SESSION_COOKIE_KEY)
-    if (!cookies) return false
-    if (!hasTauri) return false
+    if (!hasTauri || !hasSessionSource()) return false
+    const stillCurrent = captureSession()
     try {
-      await invoke('refresh_session')
+      const info = await invoke('refresh_session')
+      if (!stillCurrent() || !info?.student_id || !matchesCurrentTarget(info)) return false
       await persistSessionCookies()
-      return true
+      return stillCurrent()
     } catch (e) {
+      if (!stillCurrent()) return false
       state.jwxtSessionLastError.value = formatSessionError(e)
       return false
     }
@@ -564,9 +554,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
 
   const refreshSessionSilently = async (options: { quiet?: boolean } = {}) => {
     if (isTestAccountSession()) return
-    const cookies = localStorage.getItem(SESSION_COOKIE_KEY)
-    if (!cookies) return
-    if (!hasTauri) return
+    if (!hasTauri || !hasSessionSource()) return
     // #1146 E1：设备离线时整体跳过刷新 —— 不 invoke('refresh_session')（避免 30s 空等
     // HTTP 超时），也不走失败分支（自动重登 / 恢复轮询）；网络恢复后由 online 事件
     // 触发即时恢复（attemptOnlineRecovery）
@@ -575,10 +563,13 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
       return
     }
 
+    const stillCurrent = captureSession()
     try {
-      await invoke('refresh_session')
+      const info = await invoke('refresh_session')
+      if (!stillCurrent() || !info?.student_id || !matchesCurrentTarget(info)) return
       await persistSessionCookies()
     } catch (e) {
+      if (!stillCurrent()) return
       state.jwxtSessionLastError.value = formatSessionError(e)
       const kind = classifySessionError(e)
       const temporary = isTemporaryLoginSession()
@@ -775,7 +766,6 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
             console.warn('[Notify] 恢复后启动通知监控失败:', e)
           })
         }
-        await persistSessionCookies()
         stopJwxtRecoveryPolling()
         notifySessionOnline(relogged ? 'auto-relogin' : 'session-restore')
         // 后台恢复/重登录成功后自动上传成绩和设置到云端（不含自定义课程）

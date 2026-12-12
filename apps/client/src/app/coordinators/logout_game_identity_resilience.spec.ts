@@ -177,6 +177,7 @@ describe('F2：限制存储下游戏身份清理失败不得阻断登出 / 换�
   it('学生切教师时工号与角色同时落地，在线确认前保持 recovering', async () => {
     storageMap.set('hbu_session_cookies', 'previous-student-cookie')
     storageMap.set('hbu_session_cookie_time', '1234')
+    storageMap.set('hbu_session_native_owner', 'previous-account')
     storageMap.set('hbu_training_options', '{"student":"old"}')
     const { runtime, state } = makeRuntime()
     const auth = createAuthCoordinator(runtime)
@@ -191,6 +192,7 @@ describe('F2：限制存储下游戏身份清理失败不得阻断登出 / 换�
     expect(storageMap.get('hbu_username_role')).toBe('teacher')
     expect(storageMap.get('hbu_session_cookies')).toBeUndefined()
     expect(storageMap.get('hbu_session_cookie_time')).toBeUndefined()
+    expect(storageMap.has('hbu_session_native_owner')).toBe(false)
     expect(storageMap.get('hbu_training_options')).toBeUndefined()
     await vi.waitFor(() => {
       expect(runtime.session.notifySessionOnline).toHaveBeenCalledWith('account-switch')

@@ -254,6 +254,74 @@ describe('#1043 扫码临时会话的网络异常不应被误判为登出', () =
 // ─── 2. 状态流转：cached_offline → recovering → online / cached_offline ─────
 
 describe('按账号恢复会话', () => {
+  it('原生端确认加密保存后只保留账号标记，默认不再向 WebView 请求 Cookie', async () => {
+    const { coordinator, state } = makeCoordinator()
+    state.studentId.value = '2023000001'
+    storageMap.set('hbu_session_cookies', 'legacy=1')
+    vi.mocked(invokeNative).mockImplementation(async command => {
+      if (command === 'checkpoint_session') return true
+      if (command === 'restore_latest_session') return { student_id: '2023000001' }
+      throw new Error('unexpected command')
+    })
+    await coordinator.persistSessionCookies()
+    expect(storageMap.has('hbu_session_cookies')).toBe(false)
+    expect(storageMap.get('hbu_session_native_owner')).toBe(state.studentId.value)
+    expect(vi.mocked(invokeNative).mock.calls.map(([cmd]) => cmd)).toEqual(['checkpoint_session'])
+    expect(await coordinator.tryRestoreSession()).toBe(true)
+    expect(invokeNative).toHaveBeenCalledWith('restore_latest_session', { studentId: '2023000001' })
+  })
+
+  it('没有确认证据或已换账号时，不能误删旧记录或写入恢复标记', async () => {
+    const { coordinator, state } = makeCoordinator()
+    state.studentId.value = '2023000001'
+    storageMap.set('hbu_session_cookies', 'legacy=1')
+    vi.mocked(invokeNative).mockResolvedValueOnce(false)
+    await coordinator.persistSessionCookies()
+    expect(storageMap.get('hbu_session_cookies')).toBe('legacy=1')
+    vi.mocked(invokeNative).mockImplementationOnce(async () => {
+      state.studentId.value = '2023000002'
+      return true
+    })
+    await coordinator.persistSessionCookies()
+    expect(storageMap.get('hbu_session_cookies')).toBe('legacy=1')
+    expect(storageMap.has('hbu_session_native_owner')).toBe(false)
+  })
+
+  it('本机存储暂不可用时当前会话仍能保活，不能将本次验证结果用于下一次登录', async () => {
+    const { coordinator, state } = makeCoordinator()
+    state.studentId.value = '2023000001'
+    storageMap.set('hbu_login_session_token', 'first')
+    vi.mocked(invokeNative).mockImplementation(async command => {
+      if (command === 'checkpoint_session') return false
+      if (command === 'refresh_session') return { student_id: state.studentId.value }
+      throw new Error('unexpected command')
+    })
+    await coordinator.persistSessionCookies()
+    expect(await coordinator.refreshSessionVerified()).toBe(true)
+    expect(storageMap.has('hbu_session_native_owner')).toBe(false)
+    expect(storageMap.has('hbu_session_cookies')).toBe(false)
+    vi.mocked(invokeNative).mockImplementationOnce(async () => {
+      storageMap.set('hbu_login_session_token', 'second')
+      return { student_id: state.studentId.value }
+    })
+    expect(await coordinator.refreshSessionVerified()).toBe(false)
+    expect(await coordinator.refreshSessionVerified()).toBe(false)
+    expect(vi.mocked(invokeNative).mock.calls.filter(([cmd]) => cmd === 'refresh_session')).toHaveLength(2)
+  })
+
+  it('原生恢复失败后不重复请求，不回退到旧 Cookie 或其他账号', async () => {
+    const { coordinator, state } = makeCoordinator()
+    state.studentId.value = '2023000001'
+    storageMap.set('hbu_session_native_owner', '2023000001')
+    storageMap.set('hbu_session_cookies', 'stale=1')
+    vi.mocked(invokeNative).mockRejectedValue(new Error('network timeout'))
+    expect(await coordinator.tryRestoreSession()).toBe(false)
+    expect(await coordinator.tryRestoreLatestSession()).toBe(false)
+    expect(vi.mocked(invokeNative).mock.calls).toEqual([
+      ['restore_latest_session', { studentId: '2023000001' }]
+    ])
+  })
+
   it('旧 cookie 验证出的账号不一致时不替换当前身份', async () => {
     const { coordinator, state } = makeCoordinator()
     state.studentId.value = '2023000002'

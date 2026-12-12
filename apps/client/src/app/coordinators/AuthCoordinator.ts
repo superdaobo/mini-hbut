@@ -7,7 +7,8 @@
  */
 import axios from 'axios'
 import type { AccountSwitchOutcome, AppRuntime, AuthCoordinator } from '../contracts/runtime'
-import { API_BASE, LOGIN_METHOD_VIEW_KEY, LOGIN_METHOD_KEY, LOGIN_TEMP_FLAG_KEY, LOGOUT_REASON_KEY, SESSION_COOKIE_KEY, SESSION_COOKIE_TIME_KEY, LOGIN_SESSION_TOKEN_KEY } from '../state/constants'
+import { clearSessionReference } from './sessionCheckpoint'
+import { API_BASE, LOGIN_METHOD_VIEW_KEY, LOGIN_METHOD_KEY, LOGIN_TEMP_FLAG_KEY, LOGOUT_REASON_KEY, LOGIN_SESSION_TOKEN_KEY } from '../state/constants'
 import {
   clearScheduleRenderSnapshot,
   SCHEDULE_POPUP_PENDING_KEY,
@@ -373,8 +374,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     void stopNotificationMonitor()
     runtime.session.stopJwxtRecoveryPolling()
     runtime.session.clearJwxtMaintenance()
-    localStorage.removeItem(SESSION_COOKIE_KEY)
-    localStorage.removeItem(SESSION_COOKIE_TIME_KEY)
+    clearSessionReference()
     localStorage.removeItem(LOGIN_SESSION_TOKEN_KEY)
     localStorage.removeItem(LOGIN_METHOD_KEY)
     localStorage.removeItem(LOGIN_TEMP_FLAG_KEY)
@@ -468,8 +468,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     // 前端旧账号的设备级快照不是目标账号的 cookie。验证失败时后台恢复会
     // 优先读取此键，必须先清掉，否则可能用旧账号 Cookie 悄悄恢复错号。
     // Rust DB 中各账号的加密会话不受影响；目标账号确认在线后会重新写入。
-    localStorage.removeItem(SESSION_COOKIE_KEY)
-    localStorage.removeItem(SESSION_COOKIE_TIME_KEY)
+    clearSessionReference()
     localStorage.removeItem('hbu_training_options')
     setUsageTrackingStudentId('')
     localStorage.removeItem('hbu_manual_logout')
