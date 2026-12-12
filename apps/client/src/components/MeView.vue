@@ -620,13 +620,13 @@ onDeactivated(() => {
     <button type="button" class="panda-club-entry" @click="openPandaClub">
       <span class="panda-club-entry__logo" aria-hidden="true">
         <img
-          v-show="!pandaLogoFailed"
+          v-if="!isDemoSession && !pandaLogoFailed"
           :src="PANDA_CLUB_LOGO_URL"
           alt=""
           loading="lazy"
           @error="pandaLogoFailed = true"
         />
-        <span v-if="pandaLogoFailed" class="material-symbols-outlined">groups</span>
+        <span v-else class="material-symbols-outlined">groups</span>
       </span>
       <span class="panda-club-entry__body">
         <span class="panda-club-entry__title">{{ t('me.club.panda.title') }}</span>
