@@ -39,6 +39,6 @@ export function useHomeOverlay(open: Ref<boolean>, close = () => { open.value = 
       window.removeEventListener('hbu-overlay-back', onBack)
       window.removeEventListener('keydown', onKey)
     })
-  }, { flush: 'sync' })
+  }, { flush: 'sync', immediate: true })
   return release
 }

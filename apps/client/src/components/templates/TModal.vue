@@ -25,7 +25,7 @@
   </Teleport>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 // #785：无障碍关闭标签接入轻量多语言（title 等 props 文案由调用方批次负责）
 import { useI18n } from '../../utils/app_i18n'
@@ -42,6 +42,7 @@ const props = defineProps({
 const { t } = useI18n()
 
 const emit = defineEmits(['close'])
+defineSlots<{ default?(): unknown; footer?(): unknown }>()
 
 const containerStyle = computed(() => ({ maxWidth: props.width }))
 

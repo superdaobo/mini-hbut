@@ -12,7 +12,7 @@ import { useDashboardSearch } from '../features/home/useDashboardSearch'
 import { useHomeInsights } from '../features/home/useHomeInsights'
 import HomeFocusList from '../features/home/HomeFocusList.vue'
 import HomeSearchAnswer from '../features/home/HomeSearchAnswer.vue'
-import { getSearchShortcuts, orderHomeModules } from '../features/home/homeCatalog'
+import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../features/home/homeCatalog'
 import { readScheduleLockDetail } from '../utils/schedule_prefetch.js'
 import { useUiSettings } from '../utils/ui_settings'
 import { buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
@@ -203,14 +203,7 @@ const uiSettings = useUiSettings()
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 const LOGIN_METHOD_KEY = 'hbu_login_method'
-const JWXT_MODULE_ALLOWLIST = new Set([
-  'grades', 'classroom', 'exams', 'ranking', 'calendar', 'school_inbox', 'academic',
-  'qxzkb', 'course_selection', 'training', 'teaching_eval', 'library', 'campus_map', 'campus_guide', 'resource_share',
-  'chaoxing_hub', 'chaoxing_inbox', 'chaoxing_class', 'broadband', 'sports_venue', 'towergo', 'library_reserve',
-  'chaoxing_reserve'
-])
 const loginMethod = ref('')
-const isChaoxingMethod = (value) => String(value || '').trim().startsWith('chaoxing')
 
 const refreshLoginMethod = () => {
   loginMethod.value = String(localStorage.getItem(LOGIN_METHOD_KEY) || '').trim()
@@ -764,9 +757,7 @@ const permittedModules = computed(() => {
   if (isTeacherRole(currentRole.value)) {
     return filterAllowedModules(teacherHome.homeModules.value, homeModuleDisplaySessionOpts())
   }
-  const scoped = !isChaoxingMethod(loginMethod.value)
-    ? BASE_MODULES
-    : BASE_MODULES.filter((mod) => JWXT_MODULE_ALLOWLIST.has(mod.id))
+  const scoped = scopeHomeModules(BASE_MODULES, loginMethod.value)
   const allowed = filterAllowedModules(scoped, homeModuleDisplaySessionOpts())
   return filterModulesForRole(allowed, currentRole.value)
 })

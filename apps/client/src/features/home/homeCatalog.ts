@@ -3,6 +3,19 @@ import { isTeacherRole, isViewAllowedForRole } from '../../config/role_capabilit
 import { isHomeModuleHardDisabled } from '../../utils/moduleAccess'
 import { messages } from '../../utils/app_i18n'
 
+const CHAOXING_MODULE_IDS = new Set([
+  'grades', 'classroom', 'exams', 'ranking', 'calendar', 'school_inbox', 'academic',
+  'qxzkb', 'course_selection', 'training', 'teaching_eval', 'library', 'campus_map', 'campus_guide', 'resource_share',
+  'chaoxing_hub', 'chaoxing_inbox', 'chaoxing_class', 'broadband', 'sports_venue', 'towergo', 'library_reserve',
+  'chaoxing_reserve'
+])
+
+export function scopeHomeModules<T extends { id: string }>(modules: T[], loginMethod: string) {
+  return loginMethod.trim().startsWith('chaoxing')
+    ? modules.filter(module => CHAOXING_MODULE_IDS.has(module.id))
+    : modules
+}
+
 export interface HomeEntry {
   id: string
   name: string

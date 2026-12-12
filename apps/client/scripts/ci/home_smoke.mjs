@@ -160,6 +160,71 @@ async function verifyHome({ page, $, shot, settle }) {
   await $('.home-search-sheet').waitFor({ state: 'hidden' })
 }
 
+async function verifyLayout({ page, $, waitForHome, shot, settle }) {
+  const list = $('.workspace-order')
+  const group = name => $('[data-order-group="' + name + '"]')
+  const row = key => $('[data-order-key="' + key + '"]')
+  const order = name => group(name).locator('li').evaluateAll(rows => rows.map(el => el.dataset.orderKey))
+  const open = async () => {
+    if (!await $('.home-layout-link').isVisible()) await $('.home-directory-bar button').first().click()
+    await $('.home-layout-link').click()
+    await list.waitFor()
+    await settle()
+    assert.equal(await $('.app-shell').evaluate(el => getComputedStyle(el).overflowY), 'hidden')
+    assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  }
+  const closed = async () => {
+    await list.waitFor({ state: 'hidden' })
+    assert.notEqual(await $('.app-shell').evaluate(el => getComputedStyle(el).overflowY), 'hidden')
+  }
+  const home = ['today_panel', 'module_grid']
+  await open()
+  assert.deepEqual(await order('widgets'), home)
+  await shot('layout')
+  const drag = await row('today_panel').locator('.handle').boundingBox()
+  const target = await row('module_grid').boundingBox()
+  await page.mouse.move(drag.x + 12, drag.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(drag.x + 12, target.y + target.height / 2, { steps: 8 })
+  await page.mouse.up()
+  assert.deepEqual(await order('widgets'), [...home].reverse())
+  await $('[data-order-cancel]').click()
+  await closed()
+  await open()
+  assert.deepEqual(await order('widgets'), home)
+  await row('today_panel').locator('.down').press('ArrowDown')
+  await row('grades').locator('.down').click()
+  await $('[data-workspace-tab="notifications"]').click()
+  const channels = await order('channels')
+  assert.ok(channels.includes('chaoxing_inbox') && channels.includes('school_inbox'))
+  assert.ok((await group('channels').locator('.order-title').allTextContents()).every(t => t && !t.includes('.')))
+  await group('channels').locator('.down').first().click()
+  assert.notDeepEqual(await order('channels'), channels)
+  await $('[data-order-reset]').click()
+  assert.deepEqual(await order('channels'), channels)
+  await shot('layout-channels')
+  await $('[data-order-save]').click()
+  await closed()
+  await page.reload()
+  await waitForHome()
+  await $('.dashboard-main.is-tools-first').waitFor()
+  await open()
+  assert.deepEqual(await order('widgets'), [...home].reverse())
+  assert.deepEqual((await order('home.cat.academic')).slice(0, 2), ['grade_distribution', 'grades'])
+  await $('[data-order-reset]').click()
+  assert.deepEqual(await order('widgets'), home)
+  await page.keyboard.press('Escape')
+  await closed()
+  await open()
+  assert.deepEqual(await order('widgets'), [...home].reverse())
+  await $('[data-order-reset]').click()
+  await $('[data-order-save]').click()
+  await closed()
+  await $('.dashboard-main:not(.is-tools-first)').waitFor()
+  await $('.home-directory-bar button').first().click()
+  await $('.home-all-features').waitFor({ state: 'hidden' })
+}
+
 async function verifyGlass(tools) {
   const { page, $, shot, openSettings, waitForTheme, waitForHome, tab, settle, checkFit } = tools
   const reloadSettingsAndReturn = async (theme, active) => {
@@ -176,6 +241,7 @@ async function verifyGlass(tools) {
   }
   await waitForTheme('classic', false)
   await verifyHome(tools)
+  await verifyLayout(tools)
   await openSettings()
   await shot('pick')
   await $('[data-appearance="liquid-glass"] input').check()
