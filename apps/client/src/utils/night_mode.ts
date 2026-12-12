@@ -130,6 +130,18 @@ const applyDarkClass = (enabled: boolean) => {
   } else {
     classList.remove('dark')
   }
+  // The Android host exposes this two-value port to the bundled app only.
+  // Reapply on system changes too, even when the preference stays 'system'.
+  if (typeof window !== 'undefined') {
+    const host = window as Window & {
+      HbutSystemBars?: { postMessage: (tone: 'dark' | 'light') => void }
+    }
+    try {
+      host.HbutSystemBars?.postMessage(enabled ? 'dark' : 'light')
+    } catch {
+      // A WebView being detached must not block theme changes or widget updates.
+    }
+  }
 }
 
 /** 按偏好应用 dark class + 派发变更事件 + 同步小组件；返回当前深色布尔值 */

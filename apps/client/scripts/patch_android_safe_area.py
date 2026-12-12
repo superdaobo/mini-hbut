@@ -63,6 +63,7 @@ def find_mainactivity() -> Path | None:
 PATCH_MARKER = "Mini-HBUT safe-area-top inset patch (#810)"
 UNIT_MARKER = "Mini-HBUT safe-area-top unit conversion (#826)"
 READY_MARKER = "Mini-HBUT safe-area document ready"
+THEME_MARKER = "Mini-HBUT system bar contrast"
 
 # 已插入补丁块的正则：#826 就地升级用 —— 先剥离旧块再重新注入，
 # 避免出现两份 insets listener / 两份 webView 字段声明。
@@ -91,6 +92,9 @@ REQUIRED_IMPORTS = [
     "import androidx.core.view.ViewCompat",
     "import androidx.core.view.WindowCompat",
     "import androidx.core.view.WindowInsetsCompat",
+    "import androidx.webkit.WebViewCompat",
+    "import androidx.webkit.WebViewFeature",
+    "import androidx.webkit.WebMessageCompat",
 ]
 
 INSET_LISTENER_BLOCK = '''
@@ -160,9 +164,30 @@ WEBVIEW_FIELD_BLOCK = '''
   // 持有 WebView 引用：由 WryActivity.setWebView -> onWebViewCreate 回调填充
   private var webView: android.webkit.WebView? = null
 
+  // Mini-HBUT system bar contrast. Only the local app's top frame may select a tone.
+  private fun installSystemBarContrast(wv: WebView) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    WebViewCompat.addWebMessageListener(
+      wv, "HbutSystemBars", setOf("https://tauri.localhost", "http://tauri.localhost")
+    ) { source, message, _, isMainFrame, _ ->
+      if (!isMainFrame || source !== webView || isDestroyed ||
+          message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+      val light = when (message.data) {
+        "light" -> true
+        "dark" -> false
+        else -> return@addWebMessageListener
+      }
+      val controller = WindowCompat.getInsetsController(window, window.decorView)
+      controller.isAppearanceLightStatusBars = light
+      controller.isAppearanceLightNavigationBars = light
+    }
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     this.webView = webView
+    // Older Android System WebViews may have incomplete feature support.
+    runCatching { installSystemBarContrast(webView) }
     // WebView 创建后主动注入一次（覆盖 insets 回调早于 WebView 创建的时序）
     val insets = ViewCompat.getRootWindowInsets(window.decorView)
     val statusBarTopPx = insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: lastSafeTopPx
@@ -189,7 +214,7 @@ def patch_imports(text: str) -> tuple[str, bool]:
 
 def patch_inset_listener(text: str) -> tuple[str, bool]:
     """在 onCreate 的 enableEdgeToEdge() 之后插入 insets 监听（幂等 + 旧版就地升级）。"""
-    if PATCH_MARKER in text and UNIT_MARKER in text and READY_MARKER in text:
+    if all(marker in text for marker in (PATCH_MARKER, UNIT_MARKER, READY_MARKER, THEME_MARKER)):
         return text, False
     # #826：旧版 #810 补丁不含单位换算，先剥离再重新注入，保证收敛到当前版本
     text = strip_existing_blocks(text)

@@ -184,6 +184,19 @@ describe('night mode 三态模型（#757）', () => {
     expect(mockRoot.classList.remove).toHaveBeenCalledWith('dark')
   })
 
+  it('keeps Android system icons legible on startup, OS changes and manual switches', async () => {
+    const postMessage = vi.fn()
+    Object.assign(window, { HbutSystemBars: { postMessage } })
+    const nm = await loadModule()
+    nm.initNightModeClass()
+    matchMediaStub!.emit(true)
+    nm.setNightModePreference('light')
+    expect(postMessage.mock.calls).toEqual([['light'], ['dark'], ['light']])
+    postMessage.mockImplementation(() => { throw new Error('detached') })
+    nm.setNightModePreference('dark')
+    expect(mockRoot.classList.add).toHaveBeenCalledWith('dark')
+  })
+
   it('手动 light/dark 模式不跟随系统变化', async () => {
     matchMediaStub = makeMatchMedia(false)
     const nm = await loadModule()
