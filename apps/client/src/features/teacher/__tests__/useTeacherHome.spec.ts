@@ -308,7 +308,7 @@ describe('Dashboard 接线契约（#1021）', () => {
   it('切换账号 / 身份时清空今日授课，避免残留上一教师数据', () => {
     const source = dashboard()
 
-    expect(source).toContain('isTeacherRole(currentRole.value) ? `${currentRole.value}:${String(props.studentId || \'\').trim()}` : \'\'')
+    expect(source).toContain('watch([() => props.studentId, () => props.isLoggedIn, currentRole]')
     expect(source).toContain('todayCourses.value = []')
     expect(source).toContain('homeSearchCourses.value = []')
   })

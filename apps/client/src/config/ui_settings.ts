@@ -95,7 +95,7 @@ export interface UiSettingsProfile {
   decor: DecorStyle
 }
 
-export const HOME_WIDGET_ORDER_DEFAULT = ['module_grid', 'today_panel'] as const satisfies readonly HomeWidgetKey[]
+export const HOME_WIDGET_ORDER_DEFAULT = ['today_panel', 'module_grid'] as const satisfies readonly HomeWidgetKey[]
 export const HOME_MODULE_ORDER_DEFAULT = [
   'grades',
   // #1110：给分记录独立首页模块，新装默认紧跟「成绩查询」

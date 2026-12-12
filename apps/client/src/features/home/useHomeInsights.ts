@@ -1,0 +1,121 @@
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
+import type { HomeSearchSection } from '../../utils/home_search.js'
+import { isTestAccountSession, isTestAccountStudentId } from '../../utils/test_account.js'
+import { showToast } from '../../utils/toast'
+import { homeAnswer, type HomeCourse } from './homeAnswers'
+import { type HomeEntry, localizeSearchCatalog } from './homeCatalog'
+import { currentHomeSnapshot, readHomeSnapshot, type HomeScope, type HomeSnapshot } from './homeSnapshot'
+import {
+  type FocusAction, type FocusKind, type FocusPreferences, type HomeFocus,
+  focusKinds, readFocusPreferences, selectHomeFocus, suppressFocus
+} from './homeFocus'
+
+interface Options {
+  account: () => string
+  teacher: Ref<boolean>
+  modules: Ref<HomeEntry[]>
+  search: Ref<boolean>
+  query: Ref<string>
+  sections: Ref<HomeSearchSection[]>
+  today: Ref<HomeCourse[]>
+  week: Ref<HomeCourse[]>
+  clock: Ref<number>
+  t: (key: string) => string
+}
+
+export function useHomeInsights(options: Options) {
+  const { t, modules, account, query, teacher, search, today, week, sections } = options
+  const titles = computed(() => new Map(localizeSearchCatalog(modules.value, t).map(item => [item.id, item.name])))
+  const scope = computed<HomeScope>(() => ({
+    sid: account().trim(),
+    role: teacher.value ? 'teacher' : 'student',
+    demo: isTestAccountStudentId(account()) || isTestAccountSession(),
+    allowed: new Set(titles.value.keys())
+  }))
+  const storageKey = computed(() => {
+    const { sid, role, demo } = scope.value
+    return sid ? `hbu_home_focus_v1:${role}:${demo ? 'demo' : sid}` : ''
+  })
+
+  const snapshot = shallowRef<HomeSnapshot>()
+  const preferences = shallowRef<FocusPreferences>({})
+  const now = ref(Date.now())
+  let active = false
+  const refresh = () => {
+    if (!active || document.hidden) return
+    now.value = Date.now()
+    preferences.value = readFocusPreferences(storageKey.value, now.value)
+    snapshot.value = scope.value.sid ? readHomeSnapshot(scope.value, search.value, now.value) : undefined
+  }
+  const onData = (event: Event) => {
+    const sid = (event as CustomEvent).detail?.studentId
+    if (scope.value.demo || !sid || sid !== scope.value.sid) return
+    refresh()
+  }
+  const start = () => {
+    if (active) return
+    active = true
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('hbu-notify-snapshot-updated', onData)
+    window.addEventListener('focus', refresh)
+    refresh()
+  }
+  const stop = () => {
+    active = false
+    document.removeEventListener('visibilitychange', refresh)
+    window.removeEventListener('hbu-notify-snapshot-updated', onData)
+    window.removeEventListener('focus', refresh)
+    snapshot.value = undefined
+  }
+  onMounted(start)
+  onActivated(start)
+  onDeactivated(stop)
+  onBeforeUnmount(stop)
+  watch(scope, () => {
+    snapshot.value = undefined
+    preferences.value = {}
+    refresh()
+  })
+  watch(search, (open) => {
+    if (open) refresh()
+    // 关闭搜索就丢弃私密数据，首页仅持有当前可能触发提示的字段。
+    else if (snapshot.value) snapshot.value = { ...snapshot.value, grades: [], rooms: null }
+  }, { flush: 'sync' })
+  // 复用首页时钟，不新增轮询或在每秒倒计时中反复读取存储。
+  watch(() => Math.floor(options.clock.value / 60000), () => {
+    if (active) now.value = Date.now()
+  })
+  const current = computed(() => snapshot.value && currentHomeSnapshot(snapshot.value, now.value))
+  const focusItems = computed(() => current.value ? selectHomeFocus(current.value, preferences.value, now.value, t) : [])
+  const mutedKinds = computed(() => focusKinds.filter(kind => preferences.value[kind]?.muted && titles.value.has(kind)))
+  const save = (next: FocusPreferences) => {
+    if (!storageKey.value) return
+    try {
+      localStorage.setItem(storageKey.value, JSON.stringify(next))
+      preferences.value = next
+    } catch { showToast(t('home.custom.saveFailed')) }
+  }
+  const silenceFocus = (item: HomeFocus, action: FocusAction) =>
+    save(suppressFocus(preferences.value, item, action, Date.now()))
+  const restoreFocus = (kind: FocusKind) => {
+    const next = { ...preferences.value }
+    delete next[kind]
+    save(next)
+  }
+
+  const answer = computed(() => {
+    if (!search.value || !current.value) return null
+    return homeAnswer({ query: query.value, first: sections.value[0]?.items[0], titles: titles.value,
+      today: today.value, week: week.value, snapshot: current.value, now: now.value, t })
+  })
+  const chips = computed(() => ['schedule', 'electricity', 'grades', 'exams', 'classroom', 'campus_code']
+    .filter(id => titles.value.has(id)).map(id => ({ id, label: titles.value.get(id)! })))
+  const resultSections = computed(() => {
+    const target = answer.value?.target
+    if (!target) return sections.value
+    return sections.value.map(section => ({ ...section, items: section.items.filter(item =>
+      item.type !== 'service' || item.target !== target) })).filter(section => section.items.length)
+  })
+
+  return { answer, chips, resultSections, focusItems, mutedKinds, titles, silenceFocus, restoreFocus }
+}

@@ -1,83 +1,51 @@
   <div class="dashboard-root antialiased mx-auto relative min-h-screen bg-[#f0f4f8]">
-    <!-- Header -->
-    <header class="flex items-center justify-between px-4 pt-4 pb-4">
-      <div class="flex items-center space-x-2">
-        <!-- 与「通知 / 我的」一致：整图圆形裁切，避免圆底里再嵌方框图标 -->
-        <img
-          class="home-logo-img"
-          :src="appIconSmUrl"
-          alt="HBUT"
-          width="32"
-          height="32"
-        />
-        <span class="font-bold text-lg tracking-wide text-gray-800">Mini-HBUT</span>
+    <header class="home-topbar">
+      <div class="home-brand text-gray-800">
+        <img class="home-logo-img" :src="appIconSmUrl" alt="" width="32" height="32" />
+        <span>Mini-HBUT</span>
       </div>
-      <div class="flex items-center space-x-3 flex-1 ml-4">
-        <div class="relative flex-1">
-          <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 text-sm"></i>
-          <input
-            class="home-search-pill w-full bg-white rounded-full py-1.5 pl-8 pr-8 text-sm focus:outline-none focus:ring-1 focus:ring-blue-300 border-none shadow-sm text-gray-600 cursor-pointer"
-            :placeholder="t('home.search.placeholder')"
-            type="text"
-            readonly
-            :aria-label="t('home.search.aria')"
-            @click="openHomeSearch"
-            @focus="openHomeSearch"
-          />
-        </div>
-      </div>
+      <button type="button" class="home-search-pill bg-white text-gray-500 shadow-sm"
+              :aria-label="t('home.search.aria')" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"
+              @click="openHomeSearch">
+        <i class="fas fa-search" aria-hidden="true"></i>
+        <span>{{ t(isWideViewport ? 'home.search.placeholder' : 'home.search.aria') }}</span>
+        <kbd v-if="isWideViewport">{{ searchShortcutLabel }}</kbd>
+      </button>
+      <button ref="noticeTrigger" type="button" class="home-bell text-gray-700"
+              :aria-label="t('home.notice.center')" aria-haspopup="dialog"
+              :aria-expanded="homeNoticePanelOpen" @click="toggleHomeNoticePanel">
+        <i class="far fa-bell" aria-hidden="true"></i>
+        <span v-if="homeNoticeEntries.length" class="home-bell-mark" aria-hidden="true"></span>
+      </button>
     </header>
 
-    <main class="dashboard-main px-4 pb-6">
-      <!-- Greeting & Weather -->
-      <div class="home-area-greet flex justify-between items-end">
-        <div>
-          <h1 class="text-3xl font-bold text-gray-900">
-            {{ greetingText }}
-          </h1>
-          <p class="text-gray-500 text-sm mt-1">{{ t('home.greet.sub') }}</p>
-        </div>
-        <div class="home-weather-pill flex items-center space-x-4 cursor-pointer" @click="showWeatherDetail = true">
-          <div class="flex flex-col items-end">
-            <div class="flex items-center space-x-1">
-              <i class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }"></i>
-              <span class="font-semibold text-gray-800">{{ weatherData.temp }}°C</span>
-            </div>
-            <span class="text-xs text-gray-500">{{ weatherData.condition }}</span>
+    <main class="dashboard-main px-4 pb-6" :class="{ 'is-tools-first': toolsFirst }">
+      <div class="home-area-greet flex justify-between items-center gap-2">
+        <div class="min-w-0">
+          <h1 class="text-2xl font-bold text-gray-900">{{ greetingText }}</h1>
+          <div class="home-area-user text-gray-500">
+            <span>{{ homeDate }}</span>
+            <span v-if="isLoggedIn && sessionStatusVisual === 'green'" class="home-connected">
+              <span class="session-status-dot is-green" aria-hidden="true"></span>
+              {{ t('home.session.online') }}
+            </span>
+            <button v-else-if="isLoggedIn" type="button" class="session-status-btn"
+                    :aria-expanded="sessionDetailOpen" :aria-label="sessionStatusAria" @click="onSessionStatusClick">
+              <span class="session-status-dot" :class="sessionStatusVisual === 'blink' ? 'is-blink' : 'is-red'"></span>
+              {{ t(sessionStatusVisual === 'blink' ? 'home.session.busy' : 'home.session.disconnected') }}
+              <i class="fas fa-chevron-right home-fold-icon" aria-hidden="true"></i>
+            </button>
+            <button v-else type="button" class="session-status-btn text-blue-600"
+                    @click="$emit('require-login')">{{ t('home.maint.goLogin') }}</button>
           </div>
         </div>
-      </div>
-
-      <!-- User Profile Card + 会话状态点（红/闪/绿，点开才看维护详情） -->
-      <div ref="profileCardRef" class="home-area-user bg-white rounded-2xl p-4 flex items-center justify-between gap-3 card-shadow">
-        <div class="flex items-center space-x-4 min-w-0 flex-1 cursor-pointer" @click="handleProfileClick">
-          <div class="w-14 h-14 bg-blue-100 rounded-full flex items-center justify-center text-blue-500 shrink-0">
-            <i class="fas fa-user-graduate text-2xl"></i>
-          </div>
-          <div class="min-w-0">
-            <div class="flex items-center space-x-2">
-              <h2 class="font-bold text-lg text-gray-800 truncate">{{ studentId || t('home.profile.notLoggedIn') }}</h2>
-              <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded-sm shrink-0">{{ t('home.profile.undergraduate') }}</span>
-            </div>
-            <p class="text-xs text-gray-500 mt-1 truncate">{{ userCollegeInfo }}</p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          class="session-status-btn shrink-0 flex items-center justify-center p-2 rounded-lg active:opacity-80"
-          :aria-label="sessionStatusAria"
-          :title="sessionStatusAria"
-          @click="onSessionStatusClick"
-        >
-          <span
-            class="session-status-dot"
-            :class="{
-              'is-green': sessionStatusVisual === 'green',
-              'is-red': sessionStatusVisual === 'red',
-              'is-blink': sessionStatusVisual === 'blink'
-            }"
-          />
+        <button type="button" class="home-weather-pill flex flex-col items-end text-sm" aria-haspopup="dialog"
+                @click="showWeatherDetail = true">
+          <span class="flex items-center gap-1.5">
+            <i class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }"></i>
+            <span class="font-semibold text-gray-800">{{ weatherData.temp }}°C</span>
+          </span>
+          <span class="text-xs text-gray-500">{{ weatherData.condition }}</span>
         </button>
       </div>
 
@@ -156,31 +124,34 @@
         </div>
       </div>
 
+      <HomeFocusList v-if="focusItems.length" :items="focusItems"
+                     @open="openFocusItem" @silence="silenceFocus" />
+
       <!-- 左栏：今日安排（≥768 双栏时独占左列，单列时与原顺序一致） -->
       <div class="home-col-left">
       <!-- Today's Schedule -->
-      <div class="bg-white rounded-2xl p-5 card-shadow relative">
-        <div class="flex justify-between items-center mb-5">
+      <div class="home-today-card bg-white rounded-2xl card-shadow relative">
+        <div class="flex justify-between items-center gap-2 mb-3">
           <h3 class="font-bold text-lg text-gray-800">{{ t(todayI18n.panelTitle) }}</h3>
-          <a class="text-sm text-blue-500 flex items-center cursor-pointer" @click="$emit('navigate', 'schedule')">
-            {{ t('home.today.viewAll') }} <i class="fas fa-chevron-right text-xs ml-1"></i>
-          </a>
+          <button type="button" class="text-sm text-blue-500 flex items-center cursor-pointer" @click="$emit('navigate', 'schedule')">
+            {{ t(todayI18n.viewSchedule) }} <i class="fas fa-chevron-right text-xs ml-1"></i>
+          </button>
         </div>
 
         <!-- Loading / Error / Empty states -->
         <div v-if="!isLoggedIn" class="text-center py-8 text-gray-400 text-sm">{{ t(todayI18n.loginRequired) }}</div>
         <div v-else-if="todayLoading" class="text-center py-8 text-gray-400 text-sm">{{ t(todayI18n.loading) }}</div>
         <div v-else-if="todayError" class="text-center py-8 text-red-400 text-sm">{{ todayError }}</div>
-        <div v-else-if="todayCourses.length === 0" class="flex flex-col items-center py-8">
-          <img :src="courseDoneIconUrl" class="today-empty-icon" alt="All done" />
-          <span class="text-gray-400 text-sm">{{ t(todayI18n.empty) }}</span>
+        <div v-else-if="!visibleTodayCourses.length" class="home-today-empty flex items-center justify-center gap-3 py-3">
+          <img :src="courseDoneIconUrl" class="today-empty-icon" alt="" />
+          <span class="text-gray-400 text-sm">{{ todayCourses.length ? t('home.today.allDone') : t(todayI18n.empty) }}</span>
         </div>
 
         <!-- Timeline -->
         <div v-else class="relative">
-          <div class="timeline-line" :style="{ bottom: todayCourses.length <= 1 ? '100%' : undefined }"></div>
+          <div class="timeline-line" :style="{ bottom: visibleTodayCourses.length <= 1 ? '100%' : undefined }"></div>
 
-          <div v-for="(course, idx) in todayCourses" :key="course.key" class="flex relative z-10" :class="[{ 'opacity-50': course.endMinutes <= currentMinutePrecise }, idx < todayCourses.length - 1 ? 'mb-7' : '']">
+          <div v-for="(course, idx) in visibleTodayCourses" :key="course.key" class="flex relative z-10" :class="[{ 'opacity-50': course.endMinutes <= currentMinutePrecise }, idx < visibleTodayCourses.length - 1 ? 'mb-7' : '']">
             <!-- Finished course -->
             <template v-if="course.endMinutes <= currentMinutePrecise">
               <div class="w-6 flex flex-col items-center shrink-0 pt-1">
@@ -202,7 +173,7 @@
             </template>
 
             <!-- Active / Next course (highlighted - Stitch v2 design) -->
-            <template v-else-if="idx === 0 || (todayCourses[idx - 1] && todayCourses[idx - 1].endMinutes <= currentMinutePrecise && course.endMinutes > currentMinutePrecise)">
+            <template v-else-if="course === timelineCourses[0]">
               <div class="w-full bg-gradient-to-r from-blue-500 to-blue-400 rounded-2xl pt-3 pb-4 flex shadow-lg relative overflow-hidden">
                 <!-- Decorative circle -->
                 <div class="absolute -right-8 -top-8 w-32 h-32 bg-white opacity-10 rounded-full blur-2xl"></div>
@@ -260,67 +231,55 @@
           </div>
         </div>
 
-        <!-- Status Footer -->
-        <div v-if="todayCourses.length > 0" class="mt-6 pt-4 border-t border-gray-100 flex justify-between items-center px-2">
-          <div class="flex items-center space-x-2">
-            <div class="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-500">
-              <i class="far fa-calendar-alt text-sm"></i>
-            </div>
-            <div>
-              <p class="text-[10px] text-gray-400">{{ t(todayI18n.blockTitle) }}</p>
-              <p class="text-sm font-bold text-gray-800">{{ todayCourses.length }} <span class="text-xs font-normal">{{ t(todayI18n.lessonsSuffix) }}</span></p>
-            </div>
-          </div>
-          <div class="w-px h-8 bg-gray-100"></div>
-          <div class="flex items-center space-x-2">
-            <div class="w-8 h-8 rounded-full bg-teal-50 flex items-center justify-center text-teal-500">
-              <i class="far fa-check-circle text-sm"></i>
-            </div>
-            <div>
-              <p class="text-[10px] text-gray-400">{{ t('home.today.completed') }}</p>
-              <p class="text-sm font-bold text-gray-800">{{ todayCourses.length > 0 ? Math.round((todayCourses.length - timelineCourses.length) / todayCourses.length * 100) : 0 }} <span class="text-xs font-normal">%</span></p>
-            </div>
-          </div>
-          <div class="w-px h-8 bg-gray-100"></div>
-          <div class="flex items-center space-x-2">
-            <div class="w-8 h-8 rounded-full bg-orange-50 flex items-center justify-center text-orange-500">
-              <i class="far fa-clock text-sm"></i>
-            </div>
-            <div>
-              <p class="text-[10px] text-gray-400">{{ t(todayI18n.remaining) }}</p>
-              <p class="text-sm font-bold text-gray-800">{{ timelineCourses.length }} <span class="text-xs font-normal">{{ t(todayI18n.lessonsSuffix) }}</span></p>
-            </div>
-          </div>
-        </div>
+        <button v-if="todayCourses.length > 1 || (todayCourses.length && !timelineCourses.length)"
+                type="button" class="today-summary text-gray-500" :aria-expanded="todayExpanded"
+                @click="todayExpanded = !todayExpanded">
+          <span>{{ t('home.today.completed') }} {{ todayCourses.length - timelineCourses.length }}/{{ todayCourses.length }}</span>
+          <span class="today-meter" aria-hidden="true">
+            <span :style="{ width: ((todayCourses.length - timelineCourses.length) * 100 / todayCourses.length) + '%' }"></span>
+          </span>
+          <span>{{ t(todayExpanded ? 'home.maint.collapse' : 'home.today.full') }}
+            <i class="fas fa-chevron-right home-fold-icon" aria-hidden="true"></i>
+          </span>
+        </button>
       </div>
       </div>
 
-      <!-- 右栏：快捷入口 + 推荐应用 + 所有功能（≥768 双栏时独占右列，单列时与原顺序一致） -->
       <div class="home-col-right">
-      <!-- Quick Entry -->
-      <div class="bg-white rounded-2xl p-5 card-shadow">
-        <div class="flex justify-between items-center mb-4">
-          <h3 class="font-bold text-lg text-gray-800">{{ t('home.quick.title') }}</h3>
-          <i class="fas fa-pencil-alt text-gray-400 cursor-pointer hover:text-blue-500 transition-colors" @click="openQuickEntryEditor"></i>
+      <div class="home-quick-card bg-white rounded-2xl card-shadow">
+        <div class="home-quick-head">
+          <h3 v-if="quickEntryItems.length" class="font-bold text-lg text-gray-800">{{ t('home.quick.title') }}</h3>
+          <button type="button" class="home-edit-shortcuts text-gray-500 hover:text-blue-500 transition-colors"
+                  aria-haspopup="dialog" @click="openQuickEntryEditor">
+            <i class="fas fa-pencil-alt" aria-hidden="true"></i>
+            {{ t(quickEntryItems.length ? 'home.quick.edit' : 'home.quick.add') }}
+          </button>
         </div>
-        <div class="grid grid-cols-5 gap-y-4">
-          <div
-            v-for="item in quickEntryItems"
-            :key="item.id"
-            class="flex flex-col items-center cursor-pointer group"
-            @click="handleQuickEntryClick(item.id)"
-          >
-            <div
-              class="quick-entry-icon w-12 h-12 rounded-[14px] flex items-center justify-center mb-1 group-hover:scale-105 transition-transform"
-              :class="item.color"
-              :data-module="item.id"
-            >
-              <i class="fas text-xl" :class="[item.icon, item.iconColor]"></i>
-            </div>
-            <span class="text-[11px] text-gray-600">{{ item.name }}</span>          </div>
+        <div v-if="quickEntryItems.length" class="home-quick-list">
+          <button v-for="item in quickEntryItems" :key="item.id" type="button"
+                  class="flex flex-col items-center cursor-pointer group min-w-0"
+                  @click="handleQuickEntryClick(item.id)">
+            <span class="quick-entry-icon w-12 h-12 rounded-[14px] flex items-center justify-center mb-1 group-hover:scale-105 transition-transform"
+                  :class="item.color" :data-module="item.id">
+              <i class="fas text-xl" :class="[item.icon, item.iconColor]" aria-hidden="true"></i>
+            </span>
+            <span class="home-quick-label text-xs text-gray-600">{{ item.name }}</span>
+          </button>
+        </div>
+        <div class="home-directory-bar">
+          <button type="button" class="text-gray-700" :aria-expanded="directoryExpanded" @click="toggleDirectory">
+            <i class="fas fa-th-large text-blue-500" aria-hidden="true"></i>
+            {{ t('home.features.title') }}
+            <i class="fas fa-chevron-right home-fold-icon text-xs text-gray-400" aria-hidden="true"></i>
+          </button>
+          <button v-if="canOpenAppCenter" type="button" class="text-gray-700" @click="openAppCenterFromHome">
+            <i class="fas fa-cube text-blue-500" aria-hidden="true"></i>
+            {{ t('appCenter.title') }}
+          </button>
         </div>
       </div>
 
+      <template v-if="directoryExpanded">
       <!-- Recommended Apps (#1407) -->
       <HomeRecommendedApps
         :apps="visibleRecommendedApps"
@@ -332,9 +291,12 @@
       />
 
       <!-- All Features -->
-      <div class="bg-white rounded-2xl p-5 card-shadow home-all-features">
+      <div v-if="moduleCategories.length" class="bg-white rounded-2xl p-5 card-shadow home-all-features">
         <div class="home-all-features__head">
           <h3 class="font-bold text-lg text-gray-800">{{ t('home.features.title') }}</h3>
+          <button type="button" class="home-layout-link text-blue-500" @click="$emit('openSettings')">
+            {{ t('home.features.layout') }}
+          </button>
         </div>
         <div class="home-feature-tabs" role="tablist" :aria-label="t('home.features.tabsAria')">
           <button
@@ -354,19 +316,21 @@
           class="grid grid-cols-4 gap-y-6 gap-x-2 mt-4 home-feature-grid"
           :style="featureGridStyle"
         >
-          <div
+          <button
             v-for="mod in featureTabModules"
+            type="button"
             :key="mod.id"
             class="flex flex-col items-center cursor-pointer"
             @click="navigateFromHome(mod.id)"
           >
-            <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-white mb-2 shadow-sm" :class="featureIconColors[mod.id] || 'bg-gray-400'">
+            <span class="w-12 h-12 rounded-2xl flex items-center justify-center text-white mb-2 shadow-sm" :class="featureIconColors[mod.id] || 'bg-gray-400'">
               <i class="fas text-xl" :class="featureIcons[mod.id] || 'fa-cube'"></i>
-            </div>
+            </span>
             <span class="text-xs text-gray-700 text-center">{{ moduleLabel(mod) }}</span>
-          </div>
+          </button>
         </div>
       </div>
+      </template>
       </div>
     </main>
 
@@ -390,7 +354,7 @@
                   class="w-full bg-gray-50 rounded-2xl py-3 pl-9 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100 text-gray-800"
                   :placeholder="t('home.search.modalPlaceholder')"
                   type="search"
-                  @keydown="handleHomeSearchKeydown"
+                  @keydown="handleHomeSearchKeydown($event, homeAnswer?.target)"
                 />
                 <button
                   v-if="homeSearchQuery"
@@ -412,38 +376,16 @@
             </div>
           </div>
 
-          <div class="max-h-[68vh] overflow-y-auto px-4 py-4">
-            <div v-if="!homeSearchHasQuery" class="space-y-3">
-              <p class="text-xs font-semibold text-gray-400 px-1">{{ t('home.search.frequent') }}</p>
-              <div class="grid grid-cols-2 gap-2">
-                <button
-                  v-for="item in homeSearchSuggestions"
-                  :key="item.id"
-                  class="flex items-center gap-3 rounded-2xl bg-gray-50 px-3 py-3 text-left hover:bg-blue-50 transition-colors"
-                  type="button"
-                  @click="selectHomeSearchItem(item)"
-                >
-                  <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 overflow-hidden" :class="getHomeSearchIconClass(item)">
-                    <img
-                      v-if="item.type === 'recommended_app' && item.iconUrl"
-                      :src="item.iconUrl"
-                      alt=""
-                      loading="lazy"
-                      referrerpolicy="no-referrer"
-                      class="w-full h-full object-cover"
-                    />
-                    <i v-else class="fas" :class="getHomeSearchItemIcon(item)"></i>
-                  </span>
-                  <span class="min-w-0">
-                    <strong class="block text-sm text-gray-800 truncate">{{ item.title }}</strong>
-                    <small class="block text-xs text-gray-400 truncate">{{ item.subtitle }}</small>
-                  </span>
-                </button>
-              </div>
+          <div class="home-search-content max-h-[68vh] overflow-y-auto px-4 py-4">
+            <div v-if="!homeSearchHasQuery && answerChips.length" class="home-answer-chips"
+                 role="group" :aria-label="t('home.answer.ask')">
+              <button v-for="chip in answerChips" :key="chip.id" type="button"
+                      @click="chooseAnswerChip(chip)">{{ chip.label }}</button>
             </div>
-
-            <div v-else-if="homeSearchSections.length" class="space-y-5">
-              <section v-for="section in homeSearchSections" :key="section.title" class="space-y-2">
+            <HomeSearchAnswer v-if="homeAnswer" :answer="homeAnswer" :query="homeSearchQuery"
+                              @open="selectHomeSearchItem({ target: $event })" />
+            <div v-if="searchDisplaySections.length" class="space-y-5">
+              <section v-for="section in searchDisplaySections" :key="section.title" class="space-y-2">
                 <p class="text-xs font-semibold text-gray-400 px-1">{{ section.title }}</p>
                 <button
                   v-for="item in section.items"
@@ -453,15 +395,7 @@
                   @click="selectHomeSearchItem(item)"
                 >
                   <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 overflow-hidden" :class="getHomeSearchIconClass(item)">
-                    <img
-                      v-if="item.type === 'recommended_app' && item.iconUrl"
-                      :src="item.iconUrl"
-                      alt=""
-                      loading="lazy"
-                      referrerpolicy="no-referrer"
-                      class="w-full h-full object-cover"
-                    />
-                    <i v-else class="fas" :class="getHomeSearchItemIcon(item)"></i>
+                    <i class="fas" :class="getHomeSearchItemIcon(item)"></i>
                   </span>
                   <span class="min-w-0 flex-1">
                     <strong class="block text-sm text-gray-800 truncate">{{ item.title }}</strong>
@@ -472,7 +406,7 @@
               </section>
             </div>
 
-            <div v-else class="py-10 text-center">
+            <div v-else-if="!homeAnswer && homeSearchHasQuery" class="py-10 text-center">
               <div class="w-12 h-12 mx-auto rounded-2xl bg-gray-50 flex items-center justify-center text-gray-300">
                 <i class="fas fa-search"></i>
               </div>
@@ -549,7 +483,7 @@
       </div>
     </Teleport>
 
-    <!-- #1089：绿点的远程公告浮层；二级详情继续走 App.vue 的全屏 modal。 -->
+    <!-- 公告由铃铛独立打开，详情仍走应用级弹层。 -->
     <Teleport to="body">
       <Transition name="home-notice-fade">
         <div
@@ -567,7 +501,6 @@
             <div class="home-notice-head">
               <div class="home-notice-heading">
                 <div class="home-notice-title"><i class="fas fa-bell" aria-hidden="true"></i> {{ t('home.notice.center') }}</div>
-                <div class="home-notice-online"><span class="home-notice-online-dot"></span>{{ t('home.session.connected') }}</div>
               </div>
               <button type="button" class="home-notice-close" :aria-label="t('home.notice.close')" @click="closeHomeNoticePanel">
                 <i class="fas fa-times" aria-hidden="true"></i>
@@ -599,38 +532,44 @@
     <Teleport to="body">
       <Transition name="modal-pop">
         <div v-if="showQuickEntryEditor" class="quick-entry-editor-overlay fixed inset-0 z-[200] flex items-end justify-center bg-black/40" @click.self="showQuickEntryEditor = false">
-          <div class="quick-entry-editor-panel modal-pop-card w-full max-w-md bg-white rounded-t-3xl p-6 max-h-[80vh] overflow-y-auto">
+          <div role="dialog" aria-modal="true" :aria-label="t('home.quick.editorTitle')" class="quick-entry-editor-panel modal-pop-card w-full max-w-md bg-white rounded-t-3xl p-6 max-h-[80vh] overflow-y-auto">
           <div class="flex items-center justify-between mb-4">
             <h3 class="font-bold text-lg text-gray-800">{{ t('home.quick.editorTitle') }}</h3>
-            <button class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center" @click="showQuickEntryEditor = false">
+            <button type="button" :aria-label="t('common.close')" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center" @click="showQuickEntryEditor = false">
               <i class="fas fa-times text-gray-500"></i>
             </button>
           </div>
           <p class="text-xs text-gray-500 mb-4">{{ t('home.quick.editorHint').replace('{n}', String(draftQuickEntries.length)) }}</p>
-          <div class="grid grid-cols-4 gap-3 mb-6">
-            <div
+          <section v-if="mutedKinds.length" class="home-muted text-gray-700">
+            <strong>{{ t('home.focus.restore') }}</strong>
+            <div v-for="kind in mutedKinds" :key="kind" class="flex justify-between items-center">
+              {{ homeTitles.get(kind) }}
+              <button type="button" class="text-blue-500" @click="restoreFocus(kind)">{{ t('home.focus.restoreButton') }}</button>
+            </div>
+          </section>
+          <div class="grid grid-cols-4 gap-2 mb-4">
+            <button
               v-for="(meta, id) in editableQuickEntryMeta"
+              type="button"
+              :aria-pressed="draftQuickEntries.includes(id)"
               :key="id"
               class="quick-entry-editor-item flex flex-col items-center p-2 rounded-xl cursor-pointer border-2 transition-all"
               :class="draftQuickEntries.includes(id) ? 'quick-entry-editor-item--selected' : 'border-transparent'"
               @click="toggleDraftEntry(id)"
             >
-              <div
+              <span
                 class="quick-entry-icon w-10 h-10 rounded-xl flex items-center justify-center mb-1"
                 :class="meta.color"
                 :data-module="id"
               >
                 <i class="fas" :class="[meta.icon, meta.iconColor]"></i>
-              </div>
-              <span class="text-[10px] text-gray-600 text-center">{{ meta.name }}</span>              <div v-if="draftQuickEntries.includes(id)" class="w-4 h-4 bg-blue-500 rounded-full flex items-center justify-center mt-1">
-                <i class="fas fa-check text-white text-[8px]"></i>
-              </div>
-            </div>
+              </span>
+              <span class="text-xs text-gray-600 text-center">{{ meta.name }}</span>
+              <span v-if="draftQuickEntries.includes(id)" class="quick-entry-number">{{ draftQuickEntries.indexOf(id) + 1 }}</span>
+            </button>
           </div>
-          <button
-            class="w-full py-3 rounded-xl font-bold text-white transition-all"
-            :class="draftQuickEntries.length === 5 ? 'bg-blue-500 hover:bg-blue-600' : 'bg-gray-300 cursor-not-allowed'"
-            :disabled="draftQuickEntries.length !== 5"
+          <button type="button"
+            class="quick-entry-save w-full py-3 rounded-xl font-bold text-white transition-all bg-blue-500 hover:bg-blue-600"
             @click="saveQuickEntries"
           >
             {{ t('home.common.save') }}

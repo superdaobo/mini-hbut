@@ -125,11 +125,10 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
 
   const selectFirstHomeSearchItem = () => {
     const firstResult = homeSearchSections.value[0]?.items?.[0]
-    const firstSuggestion = homeSearchSuggestions.value[0]
-    selectHomeSearchItem(homeSearchHasQuery.value ? firstResult : firstSuggestion)
+    if (homeSearchHasQuery.value) selectHomeSearchItem(firstResult)
   }
 
-  const handleHomeSearchKeydown = (event: KeyboardEvent) => {
+  const handleHomeSearchKeydown = (event: KeyboardEvent, answerTarget?: string) => {
     // 中文输入法确认候选词时会发送 Enter，不能同时跳转。
     if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
@@ -139,6 +138,10 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     }
     if (event.key === 'Enter') {
       event.preventDefault()
+      if (answerTarget && homeSearchHasQuery.value) {
+        selectHomeSearchItem({ target: answerTarget })
+        return
+      }
       selectFirstHomeSearchItem()
     }
   }

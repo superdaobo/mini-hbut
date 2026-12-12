@@ -1,3 +1,34 @@
+.home-search-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 1.25rem - env(safe-area-inset-bottom, 0px));
+}
+.home-search-content {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.home-search-sheet input::-webkit-search-cancel-button { display: none; }
+.home-answer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-bottom: 1rem;
+}
+.home-answer-chips button {
+  padding: .45rem .75rem;
+  min-height: 2.375rem;
+  border-radius: 2rem;
+  border: 1px solid #dce7f4;
+  color: #325272;
+  font-size: .8125rem;
+}
+.home-answer-chips button:focus-visible,
+.home-answer-chips button:active { background: #e5efff; color: #183f83; }
+:global(html.dark .home-answer-chips button) {
+  border-color: #40516a;
+  color: #dceaff;
+}
+
 .dashboard-root {
   padding-bottom: 80px;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -11,12 +42,135 @@
   }
 }
 
-/* 单列纵向节奏（对齐原 space-y-6=24px）：改由本文件统一管理，宽屏切换为 grid gap */
-.dashboard-main > * + * {
-  margin-top: 24px;
+.home-topbar, .home-brand, .home-search-pill, .home-area-user, .home-connected,
+.session-status-btn, .home-quick-head, .home-directory-bar, .home-directory-bar button,
+.today-summary, .home-all-features__head {
+  display: flex;
+  align-items: center;
 }
-.home-col-right > * + * {
-  margin-top: 24px;
+.home-topbar {
+  gap: .875rem;
+  padding: .875rem .875rem .875rem 1rem;
+}
+.home-brand { gap: .5rem; font-size: 1.0625rem; font-weight: 750; white-space: nowrap; }
+.home-search-pill {
+  gap: .6rem;
+  padding: 0 .875rem;
+  flex: 1;
+  min-width: 0;
+  min-height: 2.625rem;
+  margin-left: auto;
+  max-width: 28rem;
+  font-size: .875rem;
+  border-radius: 2rem;
+}
+.home-search-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-search-pill kbd {
+  font: inherit;
+  font-size: .75rem;
+  margin-left: auto;
+  white-space: nowrap;
+  border-radius: .4rem;
+  border: 1px solid rgb(130 160 202 / .3);
+  padding: .1rem .4rem;
+}
+.home-bell {
+  position: relative;
+  width: 2.625rem;
+  height: 2.625rem;
+  border-radius: 50%;
+  font-size: 1.2rem;
+  flex: none;
+}
+.home-fold-icon { transform: rotate(90deg); }
+[aria-expanded="true"] .home-fold-icon { transform: rotate(-90deg); }
+.home-bell-mark {
+  position: absolute;
+  right: .5rem;
+  top: .45rem;
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: #fb7856;
+}
+.dashboard-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.home-area-user { flex-wrap: wrap; gap: 0 .875rem; font-size: .8125rem; }
+.home-area-greet { margin: .15rem .25rem 0; }
+.home-connected, .session-status-btn { min-height: 2rem; gap: .4rem; }
+.session-status-btn i { font-size: .625rem; }
+.home-weather-pill { flex-shrink: 0; padding: .4rem .25rem; }
+.home-col-left, .home-col-right { min-width: 0; }
+.home-col-left, .dashboard-main.is-tools-first .home-col-right { order: 1; }
+.home-col-right, .dashboard-main.is-tools-first .home-col-left { order: 2; }
+.home-col-right > * + * { margin-top: 1rem; }
+.home-today-card, .home-quick-card { padding: 1rem; }
+.home-quick-card { padding-top: .75rem; padding-bottom: .375rem; }
+.home-quick-head, .home-all-features__head { justify-content: space-between; gap: .5rem; }
+.home-edit-shortcuts, .home-layout-link { font-size: .8125rem; min-height: 2.375rem; }
+.home-edit-shortcuts i { margin-right: .25rem; font-size: .75rem; }
+.home-quick-list {
+  margin: .5rem -.375rem .875rem;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: .25rem;
+}
+.home-quick-label, .home-feature-grid button, .quick-entry-editor-item { overflow-wrap: anywhere; }
+.home-directory-bar { border-top: 1px solid rgb(140 158 180 / .18); padding-top: .25rem; }
+.home-directory-bar button {
+  flex: 1;
+  min-height: 2.75rem;
+  justify-content: center;
+  gap: .5rem;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.home-directory-bar::before {
+  content: '';
+  width: 1px;
+  height: 1.125rem;
+  background: rgb(140 158 180 / .25);
+  order: 1;
+}
+.home-directory-bar button + button { order: 2; }
+.today-summary {
+  width: 100%;
+  min-height: 2.375rem;
+  gap: .875rem;
+  margin-block: .5rem -.5rem;
+  font-size: .8125rem;
+}
+.today-meter { flex: 1; height: .25rem; background: rgb(140 158 180 / .2); border-radius: 1rem; }
+.today-meter span { display: block; height: 100%; border-radius: inherit; background: #19b9a5; }
+.today-summary i { font-size: .625rem; margin-left: .125rem; }
+.quick-entry-editor-panel { overscroll-behavior: contain; }
+.quick-entry-editor-item { position: relative; min-width: 0; }
+.quick-entry-number {
+  position: absolute;
+  top: .25rem;
+  right: .25rem;
+  border-radius: 50%;
+  color: white;
+  background: #2563eb;
+  font-size: .675rem;
+  line-height: 1.125rem;
+  width: 1.125rem;
+}
+.quick-entry-save { position: sticky; bottom: 0; z-index: 1; }
+.home-muted { font-size: .875rem; margin-bottom: 1rem; }
+.home-muted button { padding: .55rem; }
+@media (max-width: 375px) {
+  .home-topbar { gap: .4rem; padding-right: .5rem; }
+  .home-brand { font-size: .9375rem; gap: .375rem; }
+  .home-search-pill { padding-inline: .65rem; gap: .375rem; }
+  .home-quick-card, .home-today-card { padding-inline: .75rem; }
+  .home-quick-list .quick-entry-icon { width: 2.625rem; height: 2.625rem; }
+  .home-directory-bar button { gap: .35rem; font-size: .8125rem; }
+  .quick-entry-editor-panel { padding-inline: 1rem; }
 }
 
 @media (min-width: 768px) {
@@ -33,11 +187,10 @@
     column-gap: 24px;
     row-gap: 24px;
   }
-  .dashboard-main > * + * {
-    margin-top: 0;
+  .dashboard-main.is-tools-first {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   }
   .home-area-greet,
-  .home-area-user,
   .home-area-maint {
     grid-column: 1 / -1;
   }
@@ -229,7 +382,7 @@
   overscroll-behavior: contain;
 }
 
-/* #1089：首页绿点通知中心。一级面板固定位置并内部滚动，不挤压今日安排。 */
+/* #1089：首页公告中心独立于会话状态，不挤压今日安排。 */
 .home-notice-overlay {
   position: fixed;
   inset: 0;
