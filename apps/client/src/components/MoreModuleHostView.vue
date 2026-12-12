@@ -42,14 +42,13 @@ import { DEFAULT_GAME_CENTER_FLAGS, resolveEffectiveGameCenterFlags } from '../u
 import { requestGameOpen } from '../utils/game_center/pending_open'
 import { fetchRemoteConfig } from '../utils/remote_config.js'
 import { useAuthStore } from '../stores/auth'
+import { isTestAccountSession } from '../utils/test_account.js'
 import {
   appendModuleEnvQueryParams,
   resolveBuildAppVersion
 } from '../utils/game_center/module_context'
-import {
-  createModuleHostIdentitySyncController,
-  sanitizeFrameUrlForVerifiedAccount
-} from '../utils/game_center/panel_points_sync'
+import { createModuleHostIdentitySyncController } from '../utils/game_center/panel_points_sync'
+import { moduleOriginForLog, sanitizeModuleLaunchUrl } from '../utils/more_modules/launch_url'
 
 const props = defineProps({
   session: {
@@ -84,8 +83,6 @@ const hostFlags = ref({ ...DEFAULT_GAME_CENTER_FLAGS })
 /** #1016：仅面板可请求脱敏积分快照，身份凭据由宿主保管。 */
 const PANEL_POINTS_REQUEST_TYPE = 'mini-hbut:more-panel:points-request'
 const PANEL_POINTS_RESPONSE_TYPE = 'mini-hbut:more-panel:points-response'
-/** 会话恢复时由宿主重新签发的 Launch Ticket（只驻留内存，绝不落盘/入日志） */
-const launchTicketOverride = ref('')
 
 /** 认证状态层（契约 C 前提③「会话已确认」的事实源；只读，不修改） */
 const authStore = useAuthStore()
@@ -99,7 +96,7 @@ const authStore = useAuthStore()
  * `unknown`，不存在「online 且 studentId 为空」的稳定态 —— 因此旧公式的额外
  * `isLoggedIn` 合取项是冗余条件，读取 store 导出即语义一致（契约 D，#963）。
  */
-const sessionVerified = computed(() => authStore.sessionVerified)
+const sessionVerified = computed(() => authStore.sessionVerified && !isTestAccountSession())
 
 /** 加载游乐场能力开关（远程配置；失败时用安全默认值，不影响既有模块行为） */
 const loadHostFlags = async () => {
@@ -261,20 +258,6 @@ const withFrameCacheBust = (url, keyParts = []) => {
   return hashPart ? `${nextUrl}#${hashPart}` : nextUrl
 }
 
-/** 会话恢复策略 A：把宿主新签发的 ticket 注入 iframe URL（渲染期拼接，不修改 session 对象） */
-const withLaunchTicket = (url) => {
-  const text = safeText(url)
-  const ticket = safeText(launchTicketOverride.value)
-  if (!text || !ticket) return text
-  try {
-    const parsed = new URL(text, window.location.origin)
-    parsed.searchParams.set('gpt', ticket)
-    return parsed.toString()
-  } catch {
-    return text
-  }
-}
-
 /**
  * P1-A / P1-B：托管页的宿主上下文注入（additive，渲染期拼接）。
  * - `app_version`：构建版本（灰度 deny 名单匹配用，必须始终注入）；
@@ -286,6 +269,9 @@ const withHostContextParams = (url) => {
   if (!text) return text
   try {
     const parsed = new URL(text, window.location.origin)
+    if (GAME_CENTER_GAME_IDS.includes(moduleId.value) || moduleId.value === 'more_panel') {
+      parsed.searchParams.set('identity_mode', 'host')
+    }
     appendModuleEnvQueryParams(parsed, {
       appVersion: resolveBuildAppVersion(),
       hostOrigin: window.location.origin,
@@ -301,15 +287,7 @@ const withHostContextParams = (url) => {
 
 const frameSrc = computed(() =>
   withFrameCacheBust(
-    withLaunchTicket(
-      withHostContextParams(
-        sanitizeFrameUrlForVerifiedAccount(
-          activePreviewUrl.value,
-          authStore.verifiedStudentId,
-          window.location.origin
-        )
-      )
-    ),
+    withHostContextParams(sanitizeModuleLaunchUrl(activePreviewUrl.value)),
     [
       moduleChannel.value || 'main',
       moduleVersion.value || 'unknown',
@@ -383,9 +361,9 @@ const scheduleFrameSizeFallback = () => {
         if (frameContentHeight.value === 800 && !loadError.value) {
           const src = frameSrc.value
           if (src && src.startsWith('http')) {
-            externalOpenUrl.value = src
+            externalOpenUrl.value = sanitizeModuleLaunchUrl(src)
             loadHint.value = 'iOS 设备可能无法嵌入显示，可尝试在浏览器中打开。'
-            pushDebugLog('ModuleHost', `iOS 白屏检测触发，提供外部打开`, 'warn', { src: src?.slice(0, 100) })
+            pushDebugLog('ModuleHost', `iOS 白屏检测触发，提供外部打开`, 'warn', { src: moduleOriginForLog(src) })
           }
         }
       }, 6000)
@@ -440,7 +418,7 @@ const verifyRemoteFirstAvailability = async (targetUrl) => {
     if (reachable) return
     if (!remoteFirstActive.value || activePreviewUrl.value !== url) return
     pushDebugLog('ModuleHost', '游乐场远端主源不可达或返回 404，触发自动降级', 'warn', {
-      src: url.slice(0, 120)
+      src: moduleOriginForLog(url)
     })
     // 优先探测除主源外的其他受信任远端 HTTPS 备用源（适配 Android 等无本地桥场景）
     const candidateUrls = Array.isArray(resolvedPreviewSource.value?.candidateUrls)
@@ -485,8 +463,8 @@ const tryTrustedRemoteFallback = (reason) => {
   usedTrustedRemoteFallback.value = true
   frameKey.value += 1
   pushDebugLog('ModuleHost', `本地模块内容${reason}，已自动切换至受信任官方 HTTPS 地址`, 'warn', {
-    from: activePreviewUrl.value.slice(0, 120),
-    to: remote.slice(0, 120)
+    from: moduleOriginForLog(activePreviewUrl.value),
+    to: moduleOriginForLog(remote)
   })
   resetFrameState()
   loadHint.value = '本地加载超时，已自动切换至官方安全线路...'
@@ -494,6 +472,8 @@ const tryTrustedRemoteFallback = (reason) => {
 }
 
 const resetFrameState = () => {
+  hostBridge?.dispose()
+  hostBridge = null
   clearLoadingGuardTimer()
   clearFrameSizeHintTimer()
   clearCapacitorFallbackTimer()
@@ -504,7 +484,7 @@ const resetFrameState = () => {
   loadHint.value = ''
   externalOpenUrl.value = ''
   pushDebugLog('ModuleHost', `iframe 开始加载`, 'info', {
-    src: frameSrc.value?.slice(0, 150),
+    src: moduleOriginForLog(frameSrc.value),
     previewMode: previewMode.value,
     ua: String(globalThis?.navigator?.userAgent || '').slice(0, 80)
   })
@@ -516,7 +496,7 @@ const resetFrameState = () => {
   loadingGuardTimer = window.setTimeout(() => {
     if (!loading.value) return
     pushDebugLog('ModuleHost', `加载超时（4.5s），iframe 未触发 load 事件`, 'warn', {
-      src: frameSrc.value?.slice(0, 120),
+      src: moduleOriginForLog(frameSrc.value),
       previewMode: previewMode.value
     })
     // 本地 4398 若被 WKWebView 静默拦截未触发 load，自动切往受信任官方 HTTPS 地址
@@ -880,6 +860,8 @@ const rebuildHostBridge = () => {
     // 契约 C：判定不通过 → 声明的 verified / economy / drift 能力一律保守 false，
     // 游戏侧据此前置隐藏入口（不得「先发请求再吞 403」）。
     features: policy.features,
+    ticketOrigin: policy.origin,
+    welcomeTicket: policy.verifiedEligible && policy.launchTicketAllowed && GAME_CENTER_GAME_IDS.includes(moduleId.value),
     // 取票唯一入口：判定不通过时零请求直接返回 null（不发 /tickets）；
     // 判定通过才落到真实取票（失败仍按协议 §6.2.3 降级 compatibility/standalone）。
     requestTicket: createGatedTicketRequest({
@@ -933,9 +915,7 @@ const panelIdentitySync = createModuleHostIdentitySyncController({
   getModuleId: () => moduleId.value,
   getVerifiedStudentId: () => safeText(authStore.verifiedStudentId),
   isFrameReady: () => ready.value,
-  clearLaunchTicket: () => {
-    launchTicketOverride.value = ''
-  },
+  clearLaunchTicket: () => hostBridge?.dispose(),
   clearModuleInstances: clearAllModuleInstances,
   rebuildHostBridge,
   reloadFrame: reloadFrameForIdentitySync
@@ -951,7 +931,7 @@ const handleLoad = () => {
   // #1168 T07：新文档加载完成时重新登记实例（旧实例已在 reload/地址变化时注销）
   void registerModuleInstance()
   pushDebugLog('ModuleHost', `iframe onload 触发`, 'info', {
-    src: frameSrc.value?.slice(0, 120),
+    src: moduleOriginForLog(frameSrc.value),
     hasHeight: frameContentHeight.value > 0
   })
   if (!frameContentHeight.value) {
@@ -966,7 +946,7 @@ const handleError = () => {
   clearCapacitorFallbackTimer()
   clearFrameSizeHintTimer()
   pushDebugLog('ModuleHost', `iframe onerror 触发`, 'error', {
-    src: frameSrc.value?.slice(0, 120),
+    src: moduleOriginForLog(frameSrc.value),
     previewMode: previewMode.value
   })
   // #905：游乐场 HTTPS-first 失败时，先降级回既有解析地址（兼容模式）
@@ -987,7 +967,7 @@ const handleError = () => {
   const externalCandidate = trustedRemoteOpenUrl.value || currentSrc
   if (isIos && externalCandidate && externalCandidate.startsWith('http')) {
     loadError.value = '当前设备不支持嵌入加载，请点击下方按钮在浏览器中打开。'
-    externalOpenUrl.value = externalCandidate
+    externalOpenUrl.value = sanitizeModuleLaunchUrl(externalCandidate)
   } else {
     loadError.value =
       previewMode.value === 'capacitor-local'
@@ -1031,21 +1011,7 @@ watch(
   }
 )
 
-/**
- * 会话恢复策略 A（协议 §6.2.3）：resume 前由**宿主重新申请 ticket**并更新 iframe URL，
- * 游戏重新兑换；旧 ticket 是否已兑换都不阻塞（策略 B 的 exchange 幂等仍由服务端保证）。
- * 契约 C：单一前置判定不通过（未登录 / origin 不在白名单 / 开关关闭）→ **零请求**保持既有 remount。
- */
-const refreshLaunchTicketForResume = async () => {
-  const policy = evaluateGameTrustPolicy()
-  if (!policy.verifiedEligible || !policy.launchTicketAllowed) return
-  const result = await fetchGameLaunchTicket({
-    gameId: moduleId.value,
-    apiBase: hostFlags.value.api_base
-  })
-  if (result.ticket) launchTicketOverride.value = result.ticket
-}
-
+// A new frame gets a new origin-checked SDK handshake. Never retain an old ticket in a URL.
 const handleAppEmbedResumeEvent = async (event) => {
   const view = String(event?.detail?.view || '')
   if (view && view !== 'more_module_host') return
@@ -1081,19 +1047,12 @@ const handleAppEmbedResumeEvent = async (event) => {
       '模块本地服务暂时不可用。可点右上角重试；或返回更多页重新进入/下载模块。'
     const raw = safeText(props.session?.open_url || props.session?.preview_url)
     if (raw && raw.startsWith('http') && !isLocalModuleBridgePreviewUrl(raw)) {
-      externalOpenUrl.value = raw
+      externalOpenUrl.value = sanitizeModuleLaunchUrl(raw)
     }
     return
   }
 
-  // #905 恢复策略 A：先换新 ticket 再 remount（失败不阻塞，仍按策略 B 幂等重放）
-  try {
-    await refreshLaunchTicketForResume()
-  } catch {
-    // 取票失败：保持既有 URL remount，由 SDK 走 compatibility/standalone 降级
-  }
-
-  // 后台恢复：强制换 key remount iframe
+  // 后台恢复后按需取票。游客或未通过来源校验时无额外请求。
   reloadFrame()
 }
 

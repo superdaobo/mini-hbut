@@ -56,6 +56,10 @@ export interface ModuleHostBridgeOptions {
   allowedOrigins: string[]
   /** 宿主能力开关（下发到 welcome.features，供游戏侧隐藏未完成能力） */
   features?: Partial<HostBridgeFeatures>
+  /** Verified SDKs can receive a short-lived grant in welcome instead of the URL. */
+  welcomeTicket?: boolean
+  /** A fallback origin may report dimensions but must never receive the active origin's grant. */
+  ticketOrigin?: string
   /** 取票回调（由组件接线到 fetchGameLaunchTicket + 合规夹紧）；失败返回空 ticket */
   requestTicket?: (input: { reason: string; requestId: string }) => Promise<HostTicketGrant | null>
   /** 游戏上报当前运行模式（verified/compatibility/standalone） */
@@ -131,6 +135,8 @@ export const createModuleHostBridge = (options: ModuleHostBridgeOptions): Module
   let ticketGranted = 0
   let lastTicketAt = 0
   let ticketInFlight: Promise<HostTicketGrant | null> | null = null
+  let welcomeTicketRequested = false
+  let welcomeTimer: ReturnType<typeof setTimeout> | undefined
   let modeReport: { mode: string; trustLevel: string } | null = null
 
   const noteRejection = (reason: string): void => {
@@ -161,15 +167,15 @@ export const createModuleHostBridge = (options: ModuleHostBridgeOptions): Module
       noteRejection('ticket_quota_exhausted')
       return null
     }
-    if (stamp - lastTicketAt < TICKET_REQUEST_COOLDOWN_MS) {
+    if (ticketGranted > 0 && stamp - lastTicketAt < TICKET_REQUEST_COOLDOWN_MS) {
       noteRejection('ticket_cooldown')
       return null
     }
     if (ticketInFlight) return ticketInFlight
     lastTicketAt = stamp
     ticketGranted += 1
-    ticketInFlight = options
-      .requestTicket({ reason, requestId })
+    const requestTicket = options.requestTicket
+    ticketInFlight = (async () => requestTicket({ reason, requestId }))()
       .then((grant) => (grant && safeText(grant.ticket) ? grant : null))
       .catch(() => null)
       .finally(() => {
@@ -210,6 +216,8 @@ export const createModuleHostBridge = (options: ModuleHostBridgeOptions): Module
 
     const requestId = safeText(payload.request_id)
     const payloadGameId = safeText(payload.game_id)
+    const mayReceiveTicket = origin !== 'null' &&
+      (options.ticketOrigin === undefined || origin === options.ticketOrigin)
 
     if (type === HOST_MESSAGE_TYPES.hello) {
       const protocolVersion = Number(payload.protocol_version)
@@ -225,27 +233,47 @@ export const createModuleHostBridge = (options: ModuleHostBridgeOptions): Module
         return
       }
       publishDiag({ event: 'hello_accepted', game_id: payloadGameId, protocol_version: protocolVersion })
-      reply(event, {
+      const welcome = (grant: HostTicketGrant | null = null) => reply(event, {
         type: HOST_MESSAGE_TYPES.welcome,
         protocol_version: HOST_PROTOCOL_VERSION,
         game_id: moduleId,
         request_id: requestId,
         features: { ...features },
+        ...(grant ? { ticket: grant.ticket } : {}),
         // 会话过期时的恢复路径：宿主支持重新签发 ticket（§6.2.3 策略 A）
         capabilities: {
-          launch_ticket: features.game_verified_session_enabled && !!options.requestTicket,
+          launch_ticket: mayReceiveTicket && features.game_verified_session_enabled && !!options.requestTicket,
           session_recovery: true
         }
       })
+      const mayIssue = mayReceiveTicket && options.welcomeTicket && !welcomeTicketRequested &&
+        features.game_verified_session_enabled && !!options.requestTicket &&
+        !!moduleId && payloadGameId === moduleId && !!requestId
+      if (mayIssue) {
+        // Leave headroom for the SDK's 1200ms handshake deadline. A slow service
+        // should not prevent local play. Never respond to a detached frame.
+        welcomeTicketRequested = true
+        const timeout = new Promise<null>(resolve => { welcomeTimer = setTimeout(() => resolve(null), 900) })
+        void Promise.race([resolveTicket('welcome', requestId), timeout]).then(grant => {
+          clearTimeout(welcomeTimer)
+          if (!disposed) welcome(grant)
+        })
+      } else {
+        welcome()
+      }
       publishDiag({
         event: 'welcome_sent',
         protocol_version: HOST_PROTOCOL_VERSION,
-        launch_ticket: features.game_verified_session_enabled && !!options.requestTicket
+        launch_ticket: mayReceiveTicket && features.game_verified_session_enabled && !!options.requestTicket
       })
       return
     }
 
     if (type === HOST_MESSAGE_TYPES.ticketRequest) {
+      if (!mayReceiveTicket) {
+        noteRejection('ticket_origin_mismatch')
+        return
+      }
       if (!requestId) {
         noteRejection('request_id_missing')
         return
@@ -288,6 +316,7 @@ export const createModuleHostBridge = (options: ModuleHostBridgeOptions): Module
     lastMode: () => modeReport,
     dispose: () => {
       disposed = true
+      clearTimeout(welcomeTimer)
       rejections.length = 0
       ticketInFlight = null
     }

@@ -35,6 +35,7 @@ import {
   normalizeModuleHostSessionPayload,
   resolveModuleHostPreviewSource
 } from '../../utils/more_modules'
+import { sanitizeModuleLaunchUrl } from '../../utils/more_modules/launch_url'
 import { exitNativeApp, getCurrentNativeWindow, isTauriRuntime } from '../../platform/native'
 import { isDesktopLike as detectDesktopLike, isIOSLike as detectIOSLike } from '../../platform/runtime'
 import { MODULE_HOST_SESSION_KEY, HOME_SCROLL_STORAGE_KEY } from '../state/constants'
@@ -112,12 +113,12 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     const sanitizedPreviewUrl =
       !canUseLocalModuleBridgePreview() && isLocalModuleBridgePreviewUrl(resolved.resolvedPreviewUrl)
         ? ''
-        : String(resolved.resolvedPreviewUrl || '').trim()
+        : sanitizeModuleLaunchUrl(resolved.resolvedPreviewUrl)
     const sanitizedLocalPreviewUrl =
       !canUseLocalModuleBridgePreview() &&
       isLocalModuleBridgePreviewUrl(String(raw.local_preview_url || raw.localPreviewUrl || resolved.localPreviewUrl || '').trim())
         ? ''
-        : String(raw.local_preview_url || raw.localPreviewUrl || resolved.localPreviewUrl || '').trim()
+        : sanitizeModuleLaunchUrl(raw.local_preview_url || raw.localPreviewUrl || resolved.localPreviewUrl)
     const bridgeBlocked =
       !canUseLocalModuleBridgePreview() && (isLocalModuleBridgePreviewUrl(rawPreviewUrl) || rawPreviewMode === 'tauri-local')
     const normalizedPreviewMode =
@@ -136,7 +137,7 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
       source: String(raw.source || '').trim(),
       preview_mode: normalizedPreviewMode,
       invalid_reason: normalizedInvalidReason,
-      open_url: String(raw.open_url || raw.openUrl || resolved.openUrl || '').trim(),
+      open_url: sanitizeModuleLaunchUrl(raw.open_url || raw.openUrl || resolved.openUrl),
       package_url: String(raw.package_url || raw.packageUrl || resolved.packageUrl || '').trim(),
       package_urls: Array.isArray(raw.package_urls)
         ? raw.package_urls

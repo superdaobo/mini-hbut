@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { appendIdentityQueryParams } from './game_center/profile'
+import { sanitizeModuleLaunchUrl } from './more_modules/launch_url'
 import {
   appendModuleEnvQueryParams,
   resolveBuildAppVersion,
@@ -47,16 +47,13 @@ const buildHostModuleUrl = (options: {
   appVersion?: unknown
   hostOrigin?: unknown
   hostLocation?: HostLocation | null
-  sessionVerified?: boolean
 }) => {
   const url = new URL(MODULE_URL)
   url.searchParams.set('from', 'mini_hbut')
   url.searchParams.set('runtime', 'remote-site')
-  appendIdentityQueryParams(
-    url,
-    { student_id: CACHED_SID, name: CACHED_NAME },
-    options.sessionVerified === true
-  )
+  url.searchParams.set('student_id', CACHED_SID)
+  url.searchParams.set('player_name', CACHED_NAME)
+  url.href = sanitizeModuleLaunchUrl(url.href)
   const applied = appendModuleEnvQueryParams(url, {
     appVersion: options.appVersion,
     hostOrigin: options.hostOrigin,

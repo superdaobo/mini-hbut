@@ -12,7 +12,7 @@
  * 加载中 / 未登录 / 失败 / 空。任何一步失败都不会让面板整块消失。
  *
  * ## 数据来源
- * - 身份与环境：宿主注入的 URL query（`student_id` / `class_name` / `app_version` 等），
+ * - 身份由宿主确认，环境由 URL query（`identity_mode` / `app_version` 等）提供，
  *   与其它模块同一套注入层（`MoreView.appendModuleContextQuery`）。
  * - 积分：已部署 NAS 的 Game Platform V2 `/me/wallet`、`/me/daily-tasks`，
  *   由 App 宿主经过受控消息桥请求（含身份认证），面板只接收脱敏展示字段。
@@ -43,9 +43,8 @@ const readContext = () => {
   const params = new URLSearchParams(window.location.search)
   const read = (key) => String(params.get(key) || '').trim()
   return {
-    studentId: read('student_id'),
-    playerName: read('player_name'),
-    className: read('class_name'),
+    hostManaged: read('identity_mode') === 'host',
+    legacySignedIn: Boolean(read('student_id')),
     appVersion: read('app_version'),
     hostOrigin: read('host_origin'),
     // 游戏平台基址：宿主可能用 `game_platform_api` 或 `api_base` 两个名字之一注入
@@ -227,14 +226,11 @@ const setHint = (id, text) => {
   if (node) node.textContent = text || ''
 }
 
-/** 渲染身份行：拿不到就明确说「未注入身份」，而不是留空让人猜 */
+/** 登录状态由宿主确认，面板无需接收或回显姓名、学号和班级。 */
 const renderIdentity = (ctx) => {
   const node = $('identity')
   if (!node) return
-  const parts = []
-  if (ctx.studentId) parts.push(ctx.studentId)
-  if (ctx.className) parts.push(ctx.className)
-  node.textContent = parts.length ? parts.join(' · ') : '未注入身份信息（游客态）'
+  node.textContent = ctx.hostManaged || ctx.legacySignedIn ? '已连接 Mini-HBUT' : '游客模式'
 }
 
 /** 以「状态」渲染积分摘要：未实现 / 未登录 / 失败 都必须有明确文案 */
@@ -291,7 +287,7 @@ const matchesHostOrigin = (eventOrigin, hostOrigin) => {
 }
 
 const loadPoints = async (ctx) => {
-  if (!ctx.studentId) {
+  if (!ctx.hostManaged && !ctx.legacySignedIn) {
     renderPointsUnavailable('登录后可查看积分')
     return
   }
@@ -322,10 +318,13 @@ const loadPoints = async (ctx) => {
     if (payload?.type !== HOST_POINTS_RESPONSE_TYPE || payload.request_id !== requestId) return
     if (!finish()) return
     if (payload.status === 'ok' && payload.wallet) {
+      setState(STATE.ready)
       renderPoints(payload.wallet, payload.tasks)
     } else if (payload.status === 'feature_disabled') {
       renderPointsUnavailable('积分功能暂未开放')
     } else if (payload.status === 'login_required') {
+      setState(STATE.guest)
+      setHint('identity', '游客模式')
       renderPointsUnavailable('登录后可查看积分')
     } else if (payload.status === 'auth_unavailable') {
       renderPointsUnavailable('积分服务需要身份授权，请稍后重试')
@@ -416,7 +415,7 @@ const main = () => {
   const ctx = readContext()
   applyTheme(ctx)
   renderIdentity(ctx)
-  setState(ctx.studentId ? STATE.ready : STATE.guest)
+  setState(ctx.legacySignedIn ? STATE.ready : STATE.guest)
   // 首帧即上报高度：宿主据此设置 iframe 尺寸，避免退化成固定高度
   startSizeReportBurst()
 

@@ -47,7 +47,9 @@ describe('game center 接线契约（#905）', () => {
     expect(host).toContain('createModuleHostBridge')
     expect(host).toContain('rebuildHostBridge')
     // 回应会话过期的恢复路径（协议 §6.2.3 策略 A）
-    expect(host).toContain('refreshLaunchTicketForResume')
+    expect(host).toContain('welcomeTicket: policy.verifiedEligible && policy.launchTicketAllowed')
+    expect(host).toContain('sanitizeModuleLaunchUrl(activePreviewUrl.value)')
+    expect(host).not.toContain('launchTicketOverride')
     expect(host).toContain('fetchGameLaunchTicket')
     // 远端失败可 retry / 切经典兼容模式
     expect(host).toContain('tryClassicFallback')

@@ -210,12 +210,18 @@ export const createEngine = (config = {}) => {
   // ---- Legacy 通道路由：template_v1（默认） / jump_out 旧协议 / 自定义 ----
   const legacyProtocol = safeText(config.legacyProtocol || config.legacy?.protocol) || 'template'
   const legacyStorageKeys = config.legacy?.storageKeys
-  const legacyContext =
-    legacyProtocol === 'jump_out'
+  // New hosts authenticate with a one-use SDK handshake. Never load or refresh an
+  // earlier account's legacy identity, even on remote origins the host cannot clear.
+  const hostManaged = params.get('identity_mode') === 'host'
+  const legacyContext = hostManaged
+    ? { gameId }
+    : legacyProtocol === 'jump_out'
       ? readJumpOutLegacyContext({ gameId, params, storage: config.storage })
       : readLegacyModuleContext({ gameId, params, storage: config.storage, storageKeys: legacyStorageKeys })
-  if (bases.rankApiInjected) legacyContext.rankApiBase = bases.legacyBase
-  if (legacyProtocol === 'template') writeLegacyModuleContext(legacyContext, { storage: config.storage, storageKeys: legacyStorageKeys })
+  if (!hostManaged && bases.rankApiInjected) legacyContext.rankApiBase = bases.legacyBase
+  if (!hostManaged && legacyProtocol === 'template') {
+    writeLegacyModuleContext(legacyContext, { storage: config.storage, storageKeys: legacyStorageKeys })
+  }
   /**
    * Legacy base 的**最终生效来源**（诊断用）：
    * 显式配置 / Host 注入 → 直接来自 resolveApiBases；
@@ -226,7 +232,7 @@ export const createEngine = (config = {}) => {
   diagnostics.api.legacy = safeText(legacyContext.rankApiBase || legacyContext.rank_api)
   diagnostics.api.sources.legacy = legacyBaseSource
 
-  const legacyCapable = () => effectiveAdapter.capabilities.legacyCompatible !== false
+  const legacyCapable = () => !hostManaged && effectiveAdapter.capabilities.legacyCompatible !== false
   const customLegacy = config.legacy && typeof config.legacy.submit === 'function' ? config.legacy : null
   const legacyChannel =
     legacyProtocol === 'jump_out'
@@ -468,7 +474,7 @@ export const createEngine = (config = {}) => {
 
     /** 同步预判能力（init 完成前也可用于渲染 UI；失败只会更保守） */
     preflightCapabilities() {
-      const ticketInfo = readLaunchTicket({ params })
+      const ticketInfo = hostManaged ? null : readLaunchTicket({ params })
       const legacyAvailable = legacyChannel.canSubmit()
       // 契约 C：verified 需要「可信 Host 握手」，iframe 外（浏览器直开）的 URL ticket
       // 不得被预判为可提交 —— 预判必须与最终判定同口径（否则 UI 会先乐观渲染 verified 入口）。
@@ -623,8 +629,8 @@ export const createEngine = (config = {}) => {
         noteReason(`registry_blocked_${safeText(applied.blocked.code).toLowerCase()}`)
       }
     }
-    // 3) Launch Ticket（URL 优先；读后立即清理 URL）
-    const ticketInfo = readLaunchTicket({ params })
+    // 3) Managed games use the authenticated host handshake. Only older hosts may use URL tickets.
+    const ticketInfo = hostManaged ? null : readLaunchTicket({ params })
     if (ticketInfo) {
       state.ticket = ticketInfo.ticket
       state.ticketSource = ticketInfo.source

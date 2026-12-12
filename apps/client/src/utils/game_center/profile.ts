@@ -1,5 +1,5 @@
 /**
- * 游乐场玩家摘要读取（#905）与模块上下文注入（P0 收口）。
+ * 游乐场玩家摘要读取（#905）。
  *
  * 只读既有本地缓存，**不新增任何持久化写入**，也不发起请求：
  * - `hbu_more_module_student_profile:<sid>`（模块中心写入）
@@ -8,24 +8,14 @@
  *
  * 注意：本模块**绝不**读取/返回学号用于展示；学号只作为查询键在调用方使用。
  *
- * 契约 D（身份收紧与游客态）：读取面与注入面都以「会话是否已确认」（`sessionVerified`，
- * 由调用方从 `stores/auth` 的单一事实源读取后显式传入）为前提；未确认一律按空档案 /
- * 零注入处理，`studentId` 的缓存身份（#355）不得用于游戏身份。
+ * 契约 D（身份收紧与游客态）：读取档案时以「会话是否已确认」（`sessionVerified`，
+ * 由调用方从 `stores/auth` 的单一事实源读取后显式传入）为前提；未确认一律按空档案处理，`studentId` 的缓存身份（#355）不得用于游戏身份。
  */
 
 export interface PlayerProfileSummary {
   name: string
   className: string
   schoolName: string
-}
-
-/** 模块注入面的身份字段（与 MoreView 的 profile 形状一致） */
-export interface ModuleContextIdentityProfile {
-  student_id?: unknown
-  name?: unknown
-  class_name?: unknown
-  major?: unknown
-  school_name?: unknown
 }
 
 const safeText = (value: unknown): string => String(value ?? '').trim()
@@ -148,46 +138,4 @@ export const readCachedPlayerProfile = (
   }
 
   return merged
-}
-
-/** iframe URL 里的身份参数（URL 参数名 → profile 字段名），顺序即注入顺序 */
-const IDENTITY_QUERY_PARAM_FIELDS = Object.freeze([
-  ['student_id', 'student_id'],
-  ['player_name', 'name'],
-  ['class_name', 'class_name'],
-  ['major', 'major'],
-  ['school_name', 'school_name']
-] as const)
-
-/**
- * 把身份字段写入 iframe URL：**只有非空字段才注入**（与 #947 对 `rank_api` 的做法同口径）。
- *
- * 调用方：`MoreView.appendModuleContextQuery`（宿主唯一的模块上下文注入点）。
- * 注入空值不会阻止模块回落到自己的 localStorage 历史值，却会让「宿主明确声明了空身份」
- * 与「宿主根本没声明」两种语义混在一起；统一改为「非空才注入」，宿主侧就不再有任何
- * 上一用户字段（哪怕是空串形态）流出到模块 URL 里。
- *
- * 契约 D（身份收紧与游客态）：`sessionVerified` 是「当前会话是否已确认」的单一事实源
- * （`stores/auth.sessionVerified` 的投影，调用方读取后传入，本模块保持纯函数）。
- * **未确认 ⇒ 一律不注入身份**（返回 `[]`），即使 profile 携带非空身份 —— 离线冷启时
- * `state.studentId` 只是 #355 的离线缓存身份，用它注入会让模块以其学号提交 Legacy Rank。
- * fail-closed：默认 `false`，调用方忘记显式传入时按游客态处理。
- *
- * @returns 实际注入的参数名（供诊断与测试断言）
- */
-export const appendIdentityQueryParams = (
-  url: URL,
-  profile: ModuleContextIdentityProfile = {},
-  sessionVerified = false
-): string[] => {
-  if (sessionVerified !== true) return []
-
-  const applied: string[] = []
-  for (const [param, field] of IDENTITY_QUERY_PARAM_FIELDS) {
-    const text = safeText(profile?.[field])
-    if (!text) continue
-    url.searchParams.set(param, text)
-    applied.push(param)
-  }
-  return applied
 }

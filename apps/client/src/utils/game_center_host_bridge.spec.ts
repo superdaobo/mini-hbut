@@ -91,6 +91,47 @@ describe('module host bridge（#905）', () => {
     expect(bridge.isActive()).toBe(true)
   })
 
+  it('only grants to the current origin and drops a delayed grant after disposal', async () => {
+    let deliver!: (value: { ticket: string }) => void
+    const requestTicket = vi.fn(() => new Promise<{ ticket: string }>(resolve => { deliver = resolve }))
+    const alternate = 'https://alternate.example'
+    const { bridge, frameWindow, calls } = createBridge({
+      features: { game_verified_session_enabled: true }, welcomeTicket: true,
+      ticketOrigin: GAME_ORIGIN, allowedOrigins: [GAME_ORIGIN, alternate], requestTicket
+    })
+    const hello = { type: HOST_MESSAGE_TYPES.hello, protocol_version: 1, game_id: 'hbut_stack', request_id: 'm' }
+    bridge.handleMessage(buildEvent(hello, { frameWindow, origin: alternate }))
+    expect(calls[0].payload).toMatchObject({ capabilities: { launch_ticket: false } })
+    bridge.handleMessage(buildEvent({ ...hello, type: HOST_MESSAGE_TYPES.ticketRequest }, { frameWindow, origin: alternate }))
+    expect(requestTicket).not.toHaveBeenCalled()
+    bridge.handleMessage(buildEvent(hello, { frameWindow }))
+    expect(requestTicket).toHaveBeenCalledTimes(1)
+    bridge.dispose()
+    deliver({ ticket: 'fixture' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(calls).toHaveLength(1)
+  })
+
+  it('falls back in time for the SDK when the service never replies', async () => {
+    vi.useFakeTimers()
+    try {
+      const { bridge, frameWindow, calls } = createBridge({
+        features: { game_verified_session_enabled: true }, welcomeTicket: true,
+        ticketOrigin: GAME_ORIGIN, requestTicket: () => new Promise(() => {})
+      })
+      bridge.handleMessage(buildEvent({
+        type: HOST_MESSAGE_TYPES.hello, protocol_version: 1, game_id: 'hbut_stack', request_id: 'slow'
+      }, { frameWindow }))
+      await vi.advanceTimersByTimeAsync(901)
+      expect(calls).toHaveLength(1)
+      expect(calls[0].payload).not.toHaveProperty('ticket')
+      expect(calls[0].payload).toMatchObject({ request_id: 'slow' })
+      bridge.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('拒绝错误 origin（同窗口冒充）且不产生任何回复', () => {
     const { bridge, frameWindow, calls } = createBridge()
     bridge.handleMessage(

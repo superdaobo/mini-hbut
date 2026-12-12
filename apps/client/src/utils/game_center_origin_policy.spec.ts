@@ -322,7 +322,8 @@ describe('契约 C 接线（MoreModuleHostView.vue 源码锚点）', () => {
 
   it('会话恢复换票同样先过判定（不通过 → 零请求）', () => {
     const source = hostSource()
-    expect(source).toContain('refreshLaunchTicketForResume')
-    expect(source).toMatch(/const policy = evaluateGameTrustPolicy\(\)[\s\S]{0,120}if \(!policy\.verifiedEligible \|\| !policy\.launchTicketAllowed\) return/)
+    expect(source).toContain('welcomeTicket: policy.verifiedEligible && policy.launchTicketAllowed')
+    expect(source).toContain('ticketOrigin: policy.origin')
+    expect(source).not.toContain("searchParams.set('gpt'")
   })
 })
