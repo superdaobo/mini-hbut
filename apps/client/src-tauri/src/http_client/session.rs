@@ -886,16 +886,21 @@ impl HbutClient {
         &mut self,
         cookies: &str,
     ) -> Result<UserInfo, Box<dyn std::error::Error + Send + Sync>> {
-        // 先重置会话，避免历史脏 cookie 污染。
-        self.reset_http_state();
-        self.restore_session_cookie_blob(cookies);
+        // 在独立 Cookie Jar 中验证。失败时不污染当前会话，也不携带其他账号的授权。
+        let mut candidate = self.clone();
+        candidate.reset_account_memory();
+        candidate.restore_session_cookie_blob(cookies);
 
         // 学习通补票改为按需：仅在 fetch_user_info 命中登录页时由 session 模块触发。
         // 验证会话并按身份取用户信息（教师/学生链路不同）
-        let user_info = self.resolve_session_user_info().await?;
-        self.is_logged_in = true;
-        self.user_info = Some(user_info.clone());
-        self.save_account_snapshot(&user_info.student_id);
+        let user_info = candidate.resolve_session_user_info().await?;
+        if user_info.student_id.trim().is_empty() {
+            return Err("恢复会话缺少账号标识".into());
+        }
+        candidate.is_logged_in = true;
+        candidate.user_info = Some(user_info.clone());
+        candidate.save_account_snapshot(&user_info.student_id);
+        *self = candidate;
 
         Ok(user_info)
     }
@@ -1405,7 +1410,7 @@ impl HbutClient {
     ) -> UserInfo {
         let sid = student_id.trim().to_string();
         // 1. 重置内存会话（避免旧账号脏 cookie 污染；与 restore_session 同款）
-        self.reset_http_state();
+        self.reset_account_memory();
         // 2. v2 全域 cookie（该学号专属；不做全局文件快照 fallback）
         let v2_restored = !v2_rows.is_empty();
         if v2_restored {
@@ -1443,16 +1448,6 @@ impl HbutClient {
             role,
         });
         self.last_username = Some(sid.clone());
-        if !password.trim().is_empty() {
-            self.last_password = Some(password.to_string());
-        } else {
-            // #1061：目标账号**没有**存储密码时必须显式清空 `last_password`。
-            // `reset_http_state()` 只重置 cookie jar / http client / OCR client，
-            // 不动凭据字段（`last_username` / `last_password`）；若此处不清理，
-            // 切号后 `refresh_session` 的学生分支（电费 keep-alive 链路）可能读到
-            // **上一账号**残留的密码，构成跨账号凭据复用风险。
-            self.last_password = None;
-        }
         crate::hbut_debug!(
             "[session] 已切换账号，v2_restored={} chaoxing_mode={}",
             v2_restored,
@@ -1547,6 +1542,18 @@ impl HbutClient {
         }
     }
 
+    /// 清理仅属于上一账号的内存状态，不删除本地保存的用户记录。
+    fn reset_account_memory(&mut self) {
+        self.reset_http_state();
+        self.is_logged_in = false;
+        self.user_info = None;
+        self.last_login_inputs = None;
+        self.last_username = None;
+        self.last_password = None;
+        self.ocr_telemetry_student_id = None;
+        self.clear_electricity_session();
+    }
+
     /// 清理会话缓存与用户信息
     pub fn clear_session(&mut self) {
         let sid = self
@@ -1554,16 +1561,7 @@ impl HbutClient {
             .as_ref()
             .map(|u| u.student_id.clone())
             .or_else(|| self.last_username.clone());
-        self.reset_http_state();
-        self.is_logged_in = false;
-        self.user_info = None;
-        self.last_login_inputs = None;
-        self.last_username = None;
-        self.last_password = None;
-        self.electricity_token = None;
-        self.electricity_token_at = None;
-        self.electricity_refresh_token = None;
-        self.electricity_token_expires_at = None;
+        self.reset_account_memory();
         // 登出清 cookie 持久化（#353）；记住密码仍保留在密钥环/DB 密码列
         if let Some(sid) = sid {
             let _ = crate::db::clear_auth_cookies(crate::DB_FILENAME, Some(&sid));
@@ -1579,6 +1577,30 @@ impl HbutClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_to_account_without_power_authorization_clears_previous_tokens() {
+        let mut client = HbutClient::new_unhydrated();
+        client.set_electricity_session(
+            "fixture-token".into(),
+            Some("fixture-refresh".into()),
+            Some(Utc::now()),
+        );
+        client.ocr_telemetry_student_id = Some("fixture-a".into());
+        client.activate_saved_account_session(
+            "fixture-b",
+            "",
+            "",
+            "",
+            "",
+            "",
+            IdentityRole::Student,
+            &[],
+        );
+        assert_eq!(client.get_electricity_session(), (None, None, None));
+        assert!(client.electricity_token_at.is_none());
+        assert!(client.ocr_telemetry_student_id.is_none());
+    }
 
     #[test]
     fn preloaded_session_cookies_keep_legacy_overlay_and_other_domains(

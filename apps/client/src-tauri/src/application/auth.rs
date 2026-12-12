@@ -136,11 +136,19 @@ impl AuthService {
         Ok(user_info)
     }
 
-    /// 使用 Cookie 字符串恢复会话，并按会话 DB 回填密码 / 一码通 Token（静默 SSO 兜底）。
-    /// 与历史 Tauri `restore_session` 行为一致：
-    /// - 优先按学号查会话，未命中则回退最近一次会话（仅当密码非空）
-    /// - 始终用 auth_cookie_v2 / 文件快照补全域 cookie
-    /// - 回填后持久化 cookie 快照
+    // 最近一次登录的账号可能与本次恢复的账号不同。缺失时只保留已验证的会话。
+    fn saved_session_for_restore(&self, student_id: &str) -> Option<db::UserSessionData> {
+        let sid = student_id.trim();
+        if sid.is_empty() {
+            return None;
+        }
+        db::get_user_session(self.context.db_path(), sid).unwrap_or_else(|_| {
+            eprintln!("[application] 无法加载当前账号的本地会话");
+            None
+        })
+    }
+
+    /// 使用已验证的账号恢复其自身的密码和一码通授权。
     pub async fn restore_session(&self, cookies: &str) -> Result<UserInfo, ApplicationError> {
         let handle = self.context.client_handle();
         let mut client = handle.write().await;
@@ -149,28 +157,7 @@ impl AuthService {
             .await
             .map_err(|e| ApplicationError::network(e.to_string()))?;
 
-        let mut session_opt =
-            match db::get_user_session(self.context.db_path(), &user_info.student_id) {
-                Ok(value) => value,
-                Err(e) => {
-                    eprintln!("[application] 加载会话凭据失败: {e}");
-                    None
-                }
-            };
-        if session_opt.is_none() {
-            if let Ok(Some(latest)) = db::get_latest_user_session(self.context.db_path()) {
-                if !latest.password.is_empty() {
-                    session_opt = Some(db::UserSessionData {
-                        cookies: latest.cookies,
-                        password: latest.password,
-                        one_code_token: latest.one_code_token,
-                        refresh_token: latest.refresh_token,
-                        token_expires_at: latest.token_expires_at,
-                        role: latest.role,
-                    });
-                }
-            }
-        }
+        let session_opt = self.saved_session_for_restore(&user_info.student_id);
 
         // 始终先用 auth_cookie_v2 / 文件快照补全域 cookie（旧 cookies 串可能只有 4 域）
         client.hydrate_session_cookies_from_store(Some(&user_info.student_id));
@@ -1246,6 +1233,19 @@ mod tests {
             classify_probe_failure("获取个人信息失败: 500"),
             ProbeFailure::Network(_)
         ));
+    }
+
+    #[test]
+    fn restored_account_never_inherits_latest_accounts_power_session() {
+        let (service, db_path) = test_service("restore_scope");
+        let token = test_value("fixture");
+        db::save_user_session(&db_path, "fixture-a", "", "", &token, None, None).expect("seed");
+        assert!(service.saved_session_for_restore("fixture-b").is_none());
+        assert!(service.saved_session_for_restore("  ").is_none());
+        let own = service
+            .saved_session_for_restore(" fixture-a ")
+            .expect("own session");
+        assert_eq!(own.one_code_token, token);
     }
 
     #[test]
