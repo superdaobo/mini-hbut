@@ -17,6 +17,7 @@ import { agendaDate, buildHomeAgenda, coursePeriodRange } from '../features/home
 import { useHomeInsights } from '../features/home/useHomeInsights'
 import HomeFocusList from '../features/home/HomeFocusList.vue'
 import HomeSearchAnswer from '../features/home/HomeSearchAnswer.vue'
+import HomeServiceIcon from '../features/home/HomeServiceIcon.vue'
 import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../features/home/homeCatalog'
 import { readStoredSemesterMeta as readCachedScheduleMeta } from '../utils/semester.js'
 import { readScheduleLockDetail, updateStoredScheduleMeta } from '../utils/schedule_prefetch.js'

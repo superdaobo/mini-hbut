@@ -162,7 +162,9 @@
                   @click="handleQuickEntryClick(item.id)">
             <span class="quick-entry-icon w-12 h-12 rounded-[14px] flex items-center justify-center mb-1 group-hover:scale-105 transition-transform"
                   :class="item.color" :data-module="item.id">
-              <i class="fas text-xl" :class="[item.icon, item.iconColor]" aria-hidden="true"></i>
+              <HomeServiceIcon :service="item.id" :legacy="homeLayout === 'compact'">
+                <i class="fas text-xl" :class="[item.icon, item.iconColor]" aria-hidden="true"></i>
+              </HomeServiceIcon>
             </span>
             <span class="home-quick-label text-xs text-gray-600">{{ item.name }}</span>
             <i v-if="homeLayout === 'pocket'" class="fas fa-chevron-right quick-arrow" aria-hidden="true"></i>
@@ -170,7 +172,7 @@
           <button v-if="pocketMode && canOpenAppCenter" type="button" class="pocket-catalog flex items-center min-w-0"
                   @click="openAppCenterFromHome">
             <span class="quick-entry-icon bg-blue-50 flex items-center justify-center">
-              <i class="fas fa-cube text-xl text-blue-500" aria-hidden="true"></i>
+              <HomeServiceIcon service="app_center" />
             </span>
             <span class="home-quick-label">{{ t('appCenter.title') }}</span>
             <i class="fas fa-chevron-right quick-arrow" aria-hidden="true"></i>
@@ -252,8 +254,12 @@
             class="flex flex-col items-center cursor-pointer"
             @click="navigateFromHome(mod.id)"
           >
-            <span class="w-12 h-12 rounded-2xl flex items-center justify-center text-white mb-2 shadow-sm" :class="featureIconColors[mod.id] || 'bg-gray-400'">
-              <i class="fas text-xl" :class="featureIcons[mod.id] || 'fa-cube'"></i>
+            <span class="w-12 h-12 rounded-2xl flex items-center justify-center text-white mb-2">
+              <HomeServiceIcon :service="mod.id" :legacy="homeLayout === 'compact'">
+                <span class="flex items-center justify-center w-full h-full rounded-2xl shadow-sm" :class="featureIconColors[mod.id] || 'bg-gray-400'">
+                  <i class="fas text-xl" :class="featureIcons[mod.id] || 'fa-cube'" aria-hidden="true"></i>
+                </span>
+              </HomeServiceIcon>
             </span>
             <span class="text-xs text-gray-700 text-center">{{ moduleLabel(mod) }}</span>
           </button>
@@ -333,7 +339,9 @@
                   @click="selectHomeSearchItem(item)"
                 >
                   <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 overflow-hidden" :class="getHomeSearchIconClass(item)">
-                    <i class="fas" :class="getHomeSearchItemIcon(item)"></i>
+                    <HomeServiceIcon :service="item.type === 'service' ? item.target : ''" :legacy="homeLayout === 'compact'">
+                      <i class="fas" :class="getHomeSearchItemIcon(item)" aria-hidden="true"></i>
+                    </HomeServiceIcon>
                   </span>
                   <span class="min-w-0 flex-1">
                     <strong class="block text-sm text-gray-800 truncate">{{ item.title }}</strong>
@@ -511,7 +519,9 @@
                   :class="meta.color"
                   :data-module="id"
                 >
-                  <i class="fas" :class="[meta.icon, meta.iconColor]"></i>
+                  <HomeServiceIcon :service="id" :legacy="draftLayout === 'compact'">
+                    <i class="fas" :class="[meta.icon, meta.iconColor]" aria-hidden="true"></i>
+                  </HomeServiceIcon>
                 </span>
                 <span class="text-xs text-gray-600 text-center">{{ meta.name }}</span>
                 <span v-if="draftQuickEntries.includes(id)" class="quick-entry-number">{{ draftQuickEntries.indexOf(id) + 1 }}</span>

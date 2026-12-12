@@ -8,6 +8,13 @@ async function verifyVisibility({ $, checkFit }, layout, firstScreen) {
   await checkFit()
   const dashboard = $('.dashboard-root')
   assert.equal(await dashboard.getAttribute('data-home-layout'), layout)
+  const icons = $('.home-quick-list .home-service-glyph')
+  assert.equal(await icons.count(), layout === 'compact' ? 0 : await $('.home-quick-list button').count())
+  assert.deepEqual(await icons.evaluateAll(nodes => nodes.filter(svg => {
+    const shape = svg.querySelector('path[stroke]')
+    return svg.getAttribute('aria-hidden') !== 'true' || !shape || shape.getTotalLength() < 10 ||
+      svg.getBoundingClientRect().width < 20 || getComputedStyle(svg).color === getComputedStyle(svg).backgroundColor
+  }).map(el => el.parentNode.dataset.module)), [])
   assert.equal(await $('.app-shell').getAttribute('data-home-surface'), layout)
   assert.doesNotMatch(await $('.home-agenda').innerText(), /导航|路线|去上课/)
   const root = await dashboard.boundingBox()
@@ -130,6 +137,7 @@ async function verifySwitching(tools) {
   assert.equal(await $('.dayline-now').count(), 0)
   await tabs.nth(2).click()
   await $('.home-feature-grid').waitFor()
+  assert.equal(await $('.home-feature-grid .home-service-glyph').count(), await $('.home-feature-grid button').count())
   assert.equal(await $('.dayline, .home-quick-card').count(), 0)
   assert.match(await $('.moment-title').innerText(), /软件工程导论/)
   await checkFit()
@@ -156,6 +164,7 @@ async function verifySwitching(tools) {
   await settle()
   await change('compact')
   assert.equal(await $('.dashboard-root').getAttribute('data-home-layout'), 'compact')
+  assert.equal(await $('.home-quick-list .home-service-glyph').count(), 0)
   assert.ok(await $('.app-shell').evaluate(el => el.scrollHeight - el.clientHeight <= 1),
     'a short day should not scroll through a second dock spacer')
   assert.deepEqual(await pins(), initial)
