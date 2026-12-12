@@ -206,6 +206,9 @@
 }
 
 .option-chip {
+  /* Chromium WebViews without color-mix() otherwise paint the current text color. */
+  border: 1px solid #c8d6ea;
+  background: var(--ui-surface, #fff);
   border: 1px solid color-mix(in oklab, var(--ui-primary) 18%, rgba(148, 163, 184, 0.32));
   background: color-mix(in oklab, var(--ui-surface) 88%, #fff 12%);
   color: var(--ui-text);
@@ -228,6 +231,9 @@
 }
 
 .option-chip.active {
+  border-color: var(--ui-primary);
+  background: #e8efff;
+  box-shadow: 0 3px 10px #2563eb24;
   border-color: color-mix(in oklab, var(--ui-primary) 72%, white);
   background: color-mix(in oklab, var(--ui-primary) 12%, #fff 88%);
   box-shadow: 0 8px 18px color-mix(in oklab, var(--ui-primary) 22%, transparent);

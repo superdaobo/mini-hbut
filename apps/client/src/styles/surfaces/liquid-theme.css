@@ -160,6 +160,37 @@ html[data-ui-appearance='liquid-glass'] .settings-view .settings-section {
   --lg-glass-card-bg: var(--lg-panel);
   --lg-glass-card-edge: var(--lg-panel-edge);
 }
+/* Join the two sticky rows without changing their scroll offsets or touch targets. */
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-page-header {
+  border-radius: 22px 22px 0 0;
+  box-shadow: inset 0 1px var(--lg-panel-edge);
+}
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-tab-bar {
+  margin: 0 0 14px;
+  border-radius: 0 0 22px 22px;
+  border-bottom-color: var(--lg-panel-edge);
+  padding: 3px 6px 6px;
+}
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-tab-item {
+  border: 0;
+  border-radius: 18px;
+  padding-block: 8px;
+  color: var(--lg-control-ink);
+}
+html[data-ui-appearance='liquid-glass'] .settings-view .option-chip {
+  border: 1px solid var(--lg-control-edge);
+  background: var(--lg-control);
+  color: var(--lg-control-ink);
+}
+html[data-ui-appearance='liquid-glass'] .settings-view :is(.settings-tab-item, .option-chip).active {
+  color: var(--lg-dock-active);
+  background: var(--lg-dock-pill);
+  box-shadow: var(--lg-dock-shine);
+  font-weight: 650;
+}
+html[data-ui-appearance='liquid-glass'] .settings-view .option-chip.active {
+  border-color: var(--lg-dock-active);
+}
 html[data-ui-appearance='liquid-glass'] .me-view .func-grid {
   background: transparent;
   border: 0;
