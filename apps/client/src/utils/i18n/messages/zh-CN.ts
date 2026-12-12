@@ -2218,6 +2218,7 @@ export const messages: Record<string, string> = {
   'more.moduleFetch.MODULE_CAPABILITY_DENIED': '请在页面右上角的权限中允许此项访问',
   'more.moduleFetch.MODULE_TARGET_REJECTED': '该请求超出了允许的访问范围',
   'more.permissions.action': '权限',
+  'more.permissions.blockedOrigin': '此模块的来源未获允许，请返回后更新模块。',
   'more.permissions.title': '校园数据权限',
   'more.permissions.available': '仅本次打开有效。刷新、离开页面或切换账号后自动撤销。',
   'more.permissions.none': '此应用无需读取校园数据。',

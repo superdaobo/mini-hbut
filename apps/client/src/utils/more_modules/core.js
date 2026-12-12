@@ -100,7 +100,7 @@ export const isTrustedRemoteModuleUrl = (url) => {
     const parsed = new URL(text)
     // 带用户名/密码的 URL（`https://evil@good.host/`）一律拒绝：host 看着对，实际是可伪造的跳板
     if (parsed.username || parsed.password) return false
-    if (parsed.protocol !== 'https:') return false
+    if (parsed.protocol !== 'https:' || parsed.port) return false
     if (parsed.hostname.toLowerCase() !== parsed.hostname) return false
     return MODULE_REMOTE_OPEN_HOSTS.includes(parsed.hostname.toLowerCase())
   } catch {

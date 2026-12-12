@@ -41,7 +41,9 @@
 否则 CORS 会回显它的 Origin，模块仍能读到 `/exports/*`、`/school-website/*` 这类公开只读响应。
 「端口分离 + 该 origin 不可信」两件事必须同时成立才算隔离。
 
-页面侧配合：`MoreModuleHostView` 对**本机模块内容**加 `sandbox`（`allow-scripts allow-same-origin allow-forms allow-popups allow-pointer-lock allow-downloads`），并把 `expectedOrigin` 判定从写死的 `4399` 改为 `isLocalModuleContentOrigin()`。CSP 的 `frame-src` 同步增加 `http://127.0.0.1:4398`。
+`MoreModuleHostView` 只挂载允许来源的页面。本机模块独立端口与跨源白名单中需要来源握手的远端页面使用 `sandbox="allow-scripts allow-same-origin"`，不发送来源页，也不授予弹窗、全屏、剪贴板或下载能力。`VITE_ENFORCE_REMOTE_MODULE_SANDBOX=1` 会把远端页面进一步限制为 `allow-scripts`，产生不透明来源。此模式下依赖精确来源校验的会话能力不应放宽。旧 Capacitor 文件兼容路径同样不继承宿主来源。
+
+宿主使用 `isLocalModuleContentOrigin()` 检查内容来源。CSP 的 `frame-src` 包含 `http://127.0.0.1:4398`。同一个内容端口上的不同包仍可能共享 Web 存储，不能依赖路径划分实现存储隔离。
 
 ## Origin 白名单
 

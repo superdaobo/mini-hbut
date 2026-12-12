@@ -2216,6 +2216,7 @@ export const messages: Record<string, string> = {
   'more.moduleFetch.MODULE_CAPABILITY_DENIED': '画面右上の「権限」でこのアクセスを許可してください',
   'more.moduleFetch.MODULE_TARGET_REJECTED': '許可されたアクセス範囲外です',
   'more.permissions.action': '権限',
+  'more.permissions.blockedOrigin': 'このモジュールの配信元は許可されていません。戻って更新してください。',
   'more.permissions.title': '学内データへのアクセス',
   'more.permissions.available': 'このページでのみ有効です。再読み込み、ページ移動、アカウント切り替えで解除されます。',
   'more.permissions.none': 'このアプリは学内データへのアクセスを求めていません。',

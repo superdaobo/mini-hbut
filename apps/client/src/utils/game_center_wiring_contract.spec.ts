@@ -55,7 +55,9 @@ describe('game center 接线契约（#905）', () => {
     expect(host).toContain('tryClassicFallback')
     expect(host).toContain('以兼容模式打开')
     // 原有安全嵌入约束不得回退
-    expect(host).toContain('referrerpolicy="no-referrer-when-downgrade"')
+    expect(host).toContain('referrerpolicy="no-referrer"')
+    expect(host).toContain('hostOrigin: window.location.origin')
+    expect(host).not.toContain('allowfullscreen')
     expect(host).toContain('loading="eager"')
     expect(host).toContain('mini-hbut:module-size')
   })

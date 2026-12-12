@@ -2217,6 +2217,7 @@ export const messages: Record<string, string> = {
   'more.moduleFetch.MODULE_CAPABILITY_DENIED': 'Allow this request in Permissions at the top of the page',
   'more.moduleFetch.MODULE_TARGET_REJECTED': 'This request is outside the permitted scope',
   'more.permissions.action': 'Permissions',
+  'more.permissions.blockedOrigin': 'This module source is not allowed. Go back and update the module.',
   'more.permissions.title': 'Campus data permissions',
   'more.permissions.available': 'Applies to this page only. Reloading, leaving or switching accounts revokes access.',
   'more.permissions.none': 'This app does not request access to campus data.',

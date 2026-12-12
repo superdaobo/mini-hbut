@@ -4,6 +4,7 @@ import { TEmptyState, TPageHeader } from './templates'
 import {
   MODULE_REMOTE_OPEN_HOSTS,
   canUseLocalModuleBridgePreview,
+  isDevLoopbackModuleUrl,
   isLocalModuleBridgePreviewUrl,
   isLocalModuleContentOrigin,
   isTrustedRemoteModuleUrl,
@@ -17,6 +18,7 @@ import ModulePermissions from '../features/more/ModulePermissions.vue'
 import { openExternal } from '../utils/external_link'
 import { pushDebugLog } from '../utils/debug_logger'
 import { isIOSLike } from '../platform/runtime'
+import { isCapacitorRuntime } from '../platform/native'
 import {
   GAME_CENTER_GAME_IDS,
   isGameFrameOriginAllowed,
@@ -200,8 +202,9 @@ const classicFallbackUrl = computed(() => {
   if (!remoteFirstActive.value || !remoteFirstUrl.value) return ''
   return previewUrl.value && previewUrl.value !== activePreviewUrl.value ? previewUrl.value : ''
 })
-const ready = computed(() => !!previewUrl.value)
+const ready = computed(() => !!previewUrl.value && !!frameSandbox.value)
 const emptyStateMessage = computed(() => {
+  if (previewUrl.value && !frameSandbox.value) return t('more.permissions.blockedOrigin')
   if (invalidReason.value === 'local-cache-missing' || previewMode.value === 'capacitor-local') {
     return '本地模块缓存缺失或入口失效，请返回更多页重新下载模块。'
   }
@@ -288,25 +291,20 @@ const frameSrc = computed(() =>
   )
 )
 
-/**
- * #1165 T04 + #1251：iframe sandbox 策略统一委托给 `decideFrameSandbox`。
- *
- * - 本机模块内容（独立端口 4398）始终使用 `SANDBOX_LOCAL`；
- * - 远端 iframe 默认不加（保持 11 个既有游戏零回归）；
- *   当灰度开关 `VITE_ENFORCE_REMOTE_MODULE_SANDBOX=1` 开启时：
- *   白名单远端使用 `SANDBOX_REMOTE_APPROVED`（不含 `allow-same-origin`），
- *   未审核远端收紧为 `SANDBOX_REMOTE_DENIED`（空串，不授予脚本权限）。
- */
+const approvedRemoteOrigins = computed(() => [
+  ...MODULE_REMOTE_OPEN_HOSTS.map((host) => `https://${host}`),
+  ...(Array.isArray(hostFlags.value.allowed_game_origins) ? hostFlags.value.allowed_game_origins : [])
+])
+
+// 空值时不挂载 iframe。开发态本机预览保留端口隔离，不能把业务桥当作静态资源。
 const frameSandbox = computed(() =>
   decideFrameSandbox({
     src: safeText(frameSrc.value),
-    isLocalContentOrigin: isLocalModuleContentOrigin,
-    approvedRemoteOrigins: [
-      ...MODULE_REMOTE_OPEN_HOSTS.map((host) => `https://${host}`),
-      ...(Array.isArray(hostFlags.value.allowed_game_origins)
-        ? hostFlags.value.allowed_game_origins
-        : [])
-    ]
+    hostOrigin: window.location.origin,
+    capacitorFile: isCapacitorRuntime(),
+    isLocalContentOrigin: (origin) => isLocalModuleContentOrigin(origin) ||
+      (import.meta.env.DEV && isDevLoopbackModuleUrl(origin) && new URL(origin).port !== '4399'),
+    approvedRemoteOrigins: approvedRemoteOrigins.value
   })
 )
 
@@ -418,6 +416,10 @@ const verifyRemoteFirstAvailability = async (targetUrl) => {
     for (const candidate of candidateUrls) {
       const nextUrl = safeText(candidate)
       if (!nextUrl || nextUrl === url || !/^https:\/\//i.test(nextUrl)) continue
+      if (!decideFrameSandbox({
+        src: nextUrl, hostOrigin: window.location.origin, isLocalContentOrigin: () => false,
+        approvedRemoteOrigins: approvedRemoteOrigins.value
+      })) continue
       const candidateOk = await probeOpenUrl(nextUrl)
       if (seq !== remoteProbeSeq) return
       if (candidateOk) {
@@ -1025,9 +1027,8 @@ onBeforeUnmount(() => {
           :class="{ 'module-frame--content': hasEmbeddedFrameHeight }"
           :src="frameSrc"
           :sandbox="frameSandbox"
-          allowfullscreen
-          allow="cross-origin-isolated; clipboard-write"
-          referrerpolicy="no-referrer-when-downgrade"
+          allow="fullscreen 'none'; clipboard-write 'none'; clipboard-read 'none'; geolocation 'none'; camera 'none'; microphone 'none'"
+          referrerpolicy="no-referrer"
           loading="eager"
           @load="handleLoad"
           @error="handleError"

@@ -16,6 +16,7 @@ describe('#1168 T07 远端嵌入白名单', () => {
   it('只信任白名单 host 的 https 地址', () => {
     expect(isTrustedRemoteModuleUrl('https://hbut.6661111.xyz/modules/main/demo/1/index.html')).toBe(true)
     expect(isTrustedRemoteModuleUrl('https://hbut.6661111.xyz/')).toBe(true)
+    expect(isTrustedRemoteModuleUrl('https://hbut.6661111.xyz:444/')).toBe(false)
     // 非白名单 host
     expect(isTrustedRemoteModuleUrl('https://evil.example/demo/index.html')).toBe(false)
     // 白名单 host 但 http（明文）

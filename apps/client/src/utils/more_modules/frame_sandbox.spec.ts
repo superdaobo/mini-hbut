@@ -21,9 +21,9 @@ const splitTokens = (sandbox: string): string[] =>
     .filter(Boolean)
 
 describe('frame_sandbox: 沙箱常量安全红线', () => {
-  it('SANDBOX_LOCAL 保持本机内容既有策略且不含导航/弹窗逃逸能力', () => {
+  it('SANDBOX_LOCAL 只保留脚本和独立来源', () => {
     expect(SANDBOX_LOCAL).toBe(
-      'allow-scripts allow-same-origin allow-forms allow-popups allow-pointer-lock allow-downloads'
+      'allow-scripts allow-same-origin'
     )
     const tokens = splitTokens(SANDBOX_LOCAL)
     expect(tokens).toContain('allow-same-origin')
@@ -31,12 +31,14 @@ describe('frame_sandbox: 沙箱常量安全红线', () => {
     expect(tokens).not.toContain('allow-top-navigation-by-user-activation')
     expect(tokens).not.toContain('allow-top-navigation-to-custom-protocols')
     expect(tokens).not.toContain('allow-modals')
+    expect(tokens).not.toContain('allow-popups')
+    expect(tokens).not.toContain('allow-downloads')
     expect(tokens).not.toContain('allow-popups-to-escape-sandbox')
   })
 
   it('SANDBOX_REMOTE_APPROVED 明确去掉 allow-same-origin 且严禁高危 token（PR #1276 P1 修复）', () => {
     expect(SANDBOX_REMOTE_APPROVED).toBe(
-      'allow-scripts allow-forms allow-popups allow-pointer-lock allow-downloads'
+      'allow-scripts'
     )
     const tokens = splitTokens(SANDBOX_REMOTE_APPROVED)
     expect(tokens).not.toContain('allow-same-origin')
@@ -44,6 +46,8 @@ describe('frame_sandbox: 沙箱常量安全红线', () => {
     expect(tokens).not.toContain('allow-top-navigation-by-user-activation')
     expect(tokens).not.toContain('allow-top-navigation-to-custom-protocols')
     expect(tokens).not.toContain('allow-modals')
+    expect(tokens).not.toContain('allow-popups')
+    expect(tokens).not.toContain('allow-downloads')
     expect(tokens).not.toContain('allow-popups-to-escape-sandbox')
   })
 
@@ -85,23 +89,30 @@ describe('frame_sandbox: decideFrameSandbox 判定分支', () => {
     ).toBe(SANDBOX_LOCAL)
   })
 
-  it('默认灰度关闭（enforced=false）：远端 iframe 返回 undefined，保证旧 11 个游戏零回归', () => {
-    expect(
-      decideFrameSandbox({
-        src: 'https://hbut.6661111.xyz/modules/main/hbut_2048/1.0.0/site/index.html',
-        isLocalContentOrigin: isLocal,
-        approvedRemoteOrigins: approved,
-        enforced: false
-      })
-    ).toBeUndefined()
-    expect(
-      decideFrameSandbox({
-        src: 'not-a-valid-url',
-        isLocalContentOrigin: isLocal,
-        approvedRemoteOrigins: approved,
-        enforced: false
-      })
-    ).toBeUndefined()
+  it('兼容模式只保留与宿主不同的已登记来源，不再使用无沙箱 iframe', () => {
+    const input = {
+      src: 'https://hbut.6661111.xyz/modules/main/tools/1.0.0/site/index.html',
+      hostOrigin: 'http://tauri.localhost', isLocalContentOrigin: isLocal,
+      approvedRemoteOrigins: approved, enforced: false
+    }
+    expect(decideFrameSandbox(input)).toBe('allow-scripts allow-same-origin')
+    expect(decideFrameSandbox({ ...input, enforced: true })).toBe(SANDBOX_REMOTE_APPROVED)
+    expect(decideFrameSandbox({ ...input, hostOrigin: 'https://hbut.6661111.xyz' })).toBe(SANDBOX_REMOTE_DENIED)
+    expect(decideFrameSandbox({ ...input, hostOrigin: undefined })).toBe(SANDBOX_REMOTE_APPROVED)
+    expect(decideFrameSandbox({ ...input, src: 'https://unapproved.example' })).toBe(SANDBOX_REMOTE_DENIED)
+    expect(decideFrameSandbox({ ...input, src: 'not-a-valid-url' })).toBe(SANDBOX_REMOTE_DENIED)
+  })
+
+  it('旧容器的本机缓存只允许特定路径，执行脚本时不继承宿主来源', () => {
+    const input = {
+      src: 'capacitor://localhost/_capacitor_file_/tools/index.html',
+      hostOrigin: 'null', isLocalContentOrigin: isLocal, capacitorFile: true
+    }
+    expect(decideFrameSandbox(input)).toBe(SANDBOX_REMOTE_APPROVED)
+    expect(decideFrameSandbox({ ...input, capacitorFile: false })).toBe(SANDBOX_REMOTE_DENIED)
+    expect(decideFrameSandbox({ ...input, src: 'capacitor://localhost/index.html' })).toBe(SANDBOX_REMOTE_DENIED)
+    expect(decideFrameSandbox({ ...input, src: 'http://localhost:4399/_capacitor_file_/index.html' }))
+      .toBe(SANDBOX_REMOTE_DENIED)
   })
 
   it('开启远端硬化（enforced=true）：命中白名单的 HTTPS 远端返回 SANDBOX_REMOTE_APPROVED', () => {
