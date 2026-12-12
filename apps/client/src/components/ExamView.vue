@@ -312,14 +312,14 @@ onBeforeUnmount(() => {
 
         <!-- Stats Bento Grid -->
         <div v-if="!isInitialLoading && exams.length > 0" class="grid grid-cols-2 gap-3">
-          <div class="bg-primary-container rounded-2xl p-4 flex flex-col justify-center items-start shadow-sm">
+          <div class="exam-upcoming bg-primary-container rounded-2xl p-4 flex flex-col justify-center items-start shadow-sm">
             <span class="text-xs font-medium text-on-primary-container/80 mb-1">{{ t('exam.upcoming') }}</span>
             <div class="flex items-baseline gap-1">
               <span class="text-3xl font-bold text-on-primary-container leading-tight">{{ futureCount }}</span>
               <span class="text-[10px] font-semibold text-on-primary-container/80">{{ t('exam.countUnit') }}</span>
             </div>
           </div>
-          <div class="bg-surface-container-lowest rounded-2xl p-4 flex flex-col justify-center items-start border border-surface-container-highest shadow-sm">
+          <div class="academic-panel bg-surface-container-lowest rounded-2xl p-4 flex flex-col justify-center items-start border border-surface-container-highest shadow-sm">
             <span class="text-xs font-medium text-on-surface-variant mb-1">{{ t('exam.passed') }}</span>
             <div class="flex items-baseline gap-1">
               <span class="text-3xl font-bold text-on-surface leading-tight">{{ passedCount }}</span>
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
             v-for="(exam, index) in processedExams"
             :key="index"
             :class="[
-              'bg-surface-container-lowest rounded-2xl overflow-hidden shadow-[0_4px_15px_rgba(0,0,0,0.03)] border relative',
+              'academic-panel bg-surface-container-lowest rounded-2xl overflow-hidden shadow-[0_4px_15px_rgba(0,0,0,0.03)] border relative',
               isPassed(exam)
                 ? 'border-surface-container-highest opacity-70'
                 : getCountdownLabel(exam.exam_date)

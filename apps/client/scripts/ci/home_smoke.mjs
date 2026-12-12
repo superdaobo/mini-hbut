@@ -314,6 +314,31 @@ async function verifyLayout({ page, $, waitForHome, shot, settle }) {
   await $('.home-all-features').waitFor({ state: 'hidden' })
 }
 
+async function verifyQuickPages({ $, waitForHome, settle, shot, checkFit }) {
+  const pages = [
+    ['.grade-view', '.grade-filter-card', 'grades'],
+    ['.exam-page', '.academic-panel', 'exam'],
+    ['.classroom-page', '.academic-panel', 'classroom'],
+    ['.electricity-page', '.glass-card', 'electricity'],
+    ['.ranking-page', '.academic-panel', 'ranking']
+  ]
+  for (const [index, [selector, panel, name]] of pages.entries()) {
+    await $('.home-quick-list > *').nth(index).click()
+    const view = $(selector)
+    const card = view.locator(panel).first()
+    await card.waitFor()
+    await settle()
+    assert.equal(await view.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', selector)
+    assert.match(await card.evaluate(el => getComputedStyle(el).backgroundImage), /gradient/, selector)
+    assert.equal(await card.evaluate(el => getComputedStyle(el).backdropFilter), 'none', selector)
+    await checkFit()
+    await shot('lg-' + name + '-night')
+    await view.locator('header button').first().click()
+    await waitForHome()
+    await settle()
+  }
+}
+
 async function verifyGlass(tools) {
   const { page, $, shot, openSettings, waitForTheme, waitForHome, tab, settle, checkFit } = tools
   const reloadSettingsAndReturn = async (theme, active) => {
@@ -371,6 +396,7 @@ async function verifyGlass(tools) {
   await page.emulateMedia({ colorScheme: 'dark' })
   await $('html.dark').waitFor()
   await shot('lg-dark')
+  await verifyQuickPages(tools)
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
   await waitForTheme('liquid-glass', false)
   await shot('lg-lightweight')

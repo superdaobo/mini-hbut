@@ -24,7 +24,7 @@
 }
 
 html.dark .electricity-page {
-  background: var(--ui-bg, #0b1220);
+  background: var(--lg-shell-layer, var(--ui-bg, #0b1220));
   color: var(--ui-text, #e2e8f0);
 }
 

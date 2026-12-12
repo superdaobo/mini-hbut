@@ -770,7 +770,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Detailed Filters -->
-        <div class="flex flex-col gap-3 bg-surface-container-lowest p-4 rounded-[24px] shadow-[0_4px_15px_rgba(0,0,0,0.03)] mt-2">
+        <div class="academic-panel flex flex-col gap-3 bg-surface-container-lowest p-4 rounded-[24px] shadow-[0_4px_15px_rgba(0,0,0,0.03)] mt-2">
           <!-- Building -->
           <div class="flex items-center">
             <span class="classroom-filter-label text-xs font-medium w-12 shrink-0">{{ t('classroom.filter.building') }}</span>
@@ -923,7 +923,7 @@ onBeforeUnmount(() => {
         <div
           v-for="room in displayedClassrooms"
           :key="room.id"
-          class="bg-surface-container-lowest rounded-[24px] p-5 shadow-[0_4px_15px_rgba(0,0,0,0.03)] border border-outline-variant/10 flex flex-col gap-3 relative overflow-hidden"
+          class="academic-panel bg-surface-container-lowest rounded-[24px] p-5 shadow-[0_4px_15px_rgba(0,0,0,0.03)] border border-outline-variant/10 flex flex-col gap-3 relative overflow-hidden"
         >
           <div class="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-success-teal/10 to-transparent rounded-bl-full pointer-events-none"></div>
           <div class="flex justify-between items-start">
@@ -942,7 +942,7 @@ onBeforeUnmount(() => {
                   data-testid="classroom-badge-unverified"
                 >{{ t(roomBadgeKey) }}</span>
               </h3>
-              <span class="text-secondary text-sm mt-1">{{ room.type || room.campus }}</span>
+              <span class="text-on-surface-variant text-sm mt-1">{{ room.type || room.campus }}</span>
             </div>
             <div class="flex flex-col items-end">
               <span class="text-primary text-xl font-bold">{{ room.seats }}</span>
@@ -1056,7 +1056,7 @@ onBeforeUnmount(() => {
 }
 
 .classroom-result-meta-time {
-  color: #94a3b8;
+  color: #475569;
   font-weight: 500;
 }
 
