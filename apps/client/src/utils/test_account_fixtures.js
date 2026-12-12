@@ -1,5 +1,6 @@
 import { TEST_ACCOUNT, isTestAccountCredentials } from './test_account.js'
 import { buildOffsetDateYmd, demoCalendar, demoClassroomDate, demoTerm } from './demoAcademicTime'
+import { classroomQueryFromCacheKey } from './classroom_result.js'
 
 const TEST_STUDENT_ID = TEST_ACCOUNT.studentId
 const TEST_SEMESTER = '2025-2026-1'
@@ -918,15 +919,19 @@ const demoClassrooms = [
 
 const resolveTestAccountClassrooms = (filter = {}) => {
   const buildingFilter = String(filter?.building || '').trim()
-  const filtered = buildingFilter && buildingFilter !== 'all'
-    ? demoClassrooms.filter((item) => item.building === buildingFilter || item.room_name.includes(buildingFilter))
-    : demoClassrooms
-  const list = filtered.length > 0 ? filtered : demoClassrooms
+  const list = demoClassrooms.filter(item => {
+    if (buildingFilter && buildingFilter !== 'all' && item.building !== buildingFilter && !item.room_name.includes(buildingFilter)) return false
+    if (filter.min_seats != null && item.seats < filter.min_seats) return false
+    if (filter.max_seats != null && item.seats > filter.max_seats) return false
+    return true
+  })
+  const queryTime = new Date().toISOString()
   const periods = Array.isArray(filter?.periods) && filter.periods.length > 0
     ? filter.periods
     : [1, 2, 3, 4]
   return success({
     data: clone(list),
+    sync_time: queryTime,
     meta: {
       ...demoClassroomDate(filter),
       periods,
@@ -937,7 +942,7 @@ const resolveTestAccountClassrooms = (filter = {}) => {
       filters_applied: true,
       filter_mode: 'student_period_query',
       availability: 'period_free',
-      query_time: TEST_SYNC_TIME
+      query_time: queryTime
     }
   })
 }
@@ -1346,16 +1351,7 @@ export const resolveTestAccountCachePayload = (key) => {
   if (text.startsWith(`training:${TEST_STUDENT_ID}:`)) return clone(trainingCoursesPayload)
   if (text.startsWith('classroom:')) {
     if (text === 'classroom:buildings' || text.endsWith(':buildings')) return clone(classroomBuildingsPayload)
-    const buildingMatch = text.match(/:b([^:]+)/)
-    let building = ''
-    if (buildingMatch && buildingMatch[1] && buildingMatch[1] !== 'all') {
-      try {
-        building = decodeURIComponent(buildingMatch[1])
-      } catch {
-        building = buildingMatch[1]
-      }
-    }
-    return resolveTestAccountClassrooms({ building })
+    return resolveTestAccountClassrooms(classroomQueryFromCacheKey(text) || {})
   }
   return null
 }

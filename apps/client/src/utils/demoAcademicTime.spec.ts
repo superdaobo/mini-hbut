@@ -11,6 +11,7 @@ import {
   seedTestAccountCaches
 } from './test_account_fixtures.js'
 import { demoCalendar, demoClassroomDate, demoTerm } from './demoAcademicTime'
+import { buildClassroomCacheKey, classroomQueryFromCacheKey } from './classroom_result.js'
 
 const sid = TEST_ACCOUNT.studentId
 
@@ -51,6 +52,34 @@ describe('offline teaching week', () => {
     const [row] = found
     expect(formatLocalDateKey(calendarDay(row.ny, field, row[field]).date!)).toBe(iso)
     expect(native('fetch_classrooms')).toMatchObject({ meta: { date_iso: iso, semester } })
+  })
+
+  it('uses the same week, weekday, periods, building and seat filters in all offline classroom routes', () => {
+    const today = parseLocalIsoDate('2026-12-31')!
+    vi.useFakeTimers()
+    vi.setSystemTime(today)
+    const query = { student_id: sid, week: 9, weekday: 1, periods: [5, 6, 7, 8], building: '第一教学楼', min_seats: 70, max_seats: 95 }
+    const key = buildClassroomCacheKey(sid, query, 'student')
+    expect(classroomQueryFromCacheKey(key)).toEqual(query)
+    const result = cached(key)
+    expect(result).toMatchObject({
+      meta: { date_iso: '2027-01-04', periods: [5, 6, 7, 8], total: 1, query_time: today.toISOString() },
+      data: [{ name: '一教 101' }]
+    })
+    expect(http('post', '/api/v2/classroom/query', query)).toEqual(result)
+    expect(native('fetch_classrooms', query)).toEqual(result)
+    expect(cached(buildClassroomCacheKey(sid, { ...query, min_seats: 96 }, 'student'))).toMatchObject({
+      meta: { total: 0 }, data: []
+    })
+  })
+
+  it('keeps long building names distinct and safely rejects truncated historical encodings', () => {
+    const keyOf = (building: string) => buildClassroomCacheKey(sid, { building }, 'student')
+    const name = '计算机科学与技术学院:西楼'
+    expect(keyOf(name)).not.toBe(keyOf('计算机科学与技术学院:东楼'))
+    expect(classroomQueryFromCacheKey(keyOf(name))).toEqual({ student_id: sid, building: name })
+    expect(classroomQueryFromCacheKey(keyOf('all'))).toEqual({ student_id: sid })
+    expect(classroomQueryFromCacheKey(keyOf('all').replace(':ball:', ':b%F0:'))).toBeNull()
   })
 
   it('computes a requested classroom weekday in the next year and ignores out-of-range input', () => {

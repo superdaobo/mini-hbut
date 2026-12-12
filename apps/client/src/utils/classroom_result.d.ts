@@ -145,3 +145,5 @@ export declare function buildClassroomCacheKey(
 ): string
 
 export declare function classroomRoleFromMeta(meta?: Record<string, unknown> | null): string
+
+export declare function classroomQueryFromCacheKey(key: string): ClassroomQueryPayload | null

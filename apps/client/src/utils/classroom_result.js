@@ -242,10 +242,27 @@ export const buildClassroomCacheKey = (studentId, payload = {}, role = '') => {
   const periods = Array.isArray(payload.periods) && payload.periods.length
     ? payload.periods.join(',')
     : 'auto'
-  const building = encodeURIComponent(String(payload.building || 'all')).slice(0, 48)
+  // 截断 URL 编码可能把两个楼栋变成同一个键，或截断 UTF-8 字符。
+  const building = encodeURIComponent(String(payload.building || 'all'))
   const min = payload.min_seats ?? ''
   const max = payload.max_seats ?? ''
   return `classroom:${sid}:${roleKey}:w${week}:d${weekday}:p${periods}:b${building}:s${min}-${max}`
+}
+
+/** 演示环境同样使用缓存入口，按生成键的格式恢复查询，不借用真实账户数据。 */
+export function classroomQueryFromCacheKey(key) {
+  const parts = /^classroom:([^:]+):[^:]+:w(\d+|auto):d(\d+|auto):p(\d+(?:,\d+)*|auto):b([^:]+):s(\d*)-(\d*)$/.exec(String(key))
+  if (!parts) return null
+  const [, studentId, week, weekday, periods, encoded, minSeats, maxSeats] = parts
+  try {
+    const building = encoded === 'all' ? '' : decodeURIComponent(encoded)
+    return buildClassroomQueryPayload({
+      studentId,
+      filters: { week, weekday, periods: periods.split(','), building, minSeats, maxSeats }
+    })
+  } catch {
+    return null
+  }
 }
 
 /** 角色标识（来自后端 meta 的 `filter_mode`，用于快照与缓存隔离）。 */

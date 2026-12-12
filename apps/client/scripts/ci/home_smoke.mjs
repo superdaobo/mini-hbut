@@ -331,6 +331,14 @@ async function verifyQuickPages({ $, waitForHome, settle, shot, checkFit }) {
     assert.equal(await view.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', selector)
     assert.match(await card.evaluate(el => getComputedStyle(el).backgroundImage), /gradient/, selector)
     assert.equal(await card.evaluate(el => getComputedStyle(el).backdropFilter), 'none', selector)
+    if (name === 'classroom') {
+      await view.getByRole('button', { name: /下午/ }).click()
+      await view.getByRole('button', { name: '第一教学楼' }).click()
+      await view.getByRole('button', { name: '查询空教室' }).click()
+      await view.locator('.classroom-result-meta').filter({ hasText: '第5,6,7,8节' }).waitFor()
+      await view.getByTestId('classroom-count-label').filter({ hasText: '3 个空教室' }).waitFor()
+      assert.equal(await view.getByTestId('classroom-badge-free').count(), 3)
+    }
     await checkFit()
     await shot('lg-' + name + '-night')
     await view.locator('header button').first().click()
