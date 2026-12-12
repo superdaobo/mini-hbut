@@ -2,6 +2,7 @@
 import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import axios from 'axios'
 import { fetchWithCache, LONG_TTL, SHORT_TTL } from '../utils/api.js'
+import { createAcademicRequests } from '../features/academic/academicRequests'
 import { useAuthStore } from '../stores'
 import { buildClassroomSnapshotKey, CLASSROOM_SNAPSHOT_SCHEMA, readClassroomSnapshotFor } from '../utils/classroom_snapshot'
 import { useAppSettings } from '../utils/app_settings'
@@ -150,10 +151,6 @@ const emptyMode = computed(() =>
 let disposed = false
 let retryTimer = null
 let autoRefreshTimer = null
-let latestRequestId = 0
-let latestBuildingRequestId = 0
-let activeQueryController = null
-let activeBuildingController = null
 let lastAutoQueryAt = 0
 let lastAutoQueryFingerprint = ''
 
@@ -178,30 +175,8 @@ const selectCurrentWeek = () => {
   filters.value.week = ''
 }
 
-const createAbortSignal = (type = 'query') => {
-  if (typeof AbortController === 'undefined') return null
-  if (type === 'query' && activeQueryController) {
-    activeQueryController.abort()
-  }
-  if (type === 'building' && activeBuildingController) {
-    activeBuildingController.abort()
-  }
-  const controller = new AbortController()
-  if (type === 'query') activeQueryController = controller
-  if (type === 'building') activeBuildingController = controller
-  return controller.signal
-}
-
-const clearAbortController = (type = 'query', signal = null) => {
-  if (type === 'query' && activeQueryController?.signal === signal) {
-    activeQueryController = null
-  }
-  if (type === 'building' && activeBuildingController?.signal === signal) {
-    activeBuildingController = null
-  }
-}
-
 const resolveStudentId = () => String(props.studentId || '').trim()
+const requests = createAcademicRequests(resolveStudentId)
 const readClassroomSnapshot = (sid = resolveStudentId()) => readClassroomSnapshotFor(sid, classroomRole.value)
 
 // 只在成功读取结果时写入，不能因为切到后台、恢复或卸载就把旧数据刷新为“刚刚”。
@@ -302,8 +277,9 @@ const periodGroups = [
 
 // 获取教学楼列表
 const fetchBuildings = async () => {
-  const requestId = ++latestBuildingRequestId
-  const signal = createAbortSignal('building')
+  const request = requests.begin('building')
+  if (!request.current()) return
+  const { signal } = request
   try {
     const sid = resolveStudentId()
     if (!sid) return
@@ -311,8 +287,8 @@ const fetchBuildings = async () => {
       const res = await axios.get(`${API_BASE}/v2/classroom/buildings`, { signal })
 
       return res.data
-    }, LONG_TTL)
-    if (disposed || requestId !== latestBuildingRequestId) return
+    }, LONG_TTL, { signal })
+    if (!request.current()) return
 
     if (data?.success) {
       buildings.value = safeArray(data.data)
@@ -337,11 +313,7 @@ const fetchBuildings = async () => {
     if (String(e?.name || '').trim() === 'CanceledError' || String(e?.message || '').includes('canceled')) {
       return
     }
-    if (!disposed && requestId === latestBuildingRequestId) {
-      buildings.value = []
-    }
-  } finally {
-    clearAbortController('building', signal)
+    if (request.current()) buildings.value = []
   }
 }
 
@@ -531,8 +503,9 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
     return
   }
   clearRetryTimer()
-  const requestId = ++latestRequestId
-  const signal = createAbortSignal('query')
+  const request = requests.begin('query')
+  if (!request.current()) return
+  const { signal } = request
   loading.value = true
   if (retryCount === 0) errorMsg.value = ''
   if (!preserveResults) {
@@ -549,9 +522,9 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
       const res = await axios.post(`${API_BASE}/v2/classroom/query`, payload, { signal })
 
       return res.data
-    }, SHORT_TTL) // 使用 SHORT_TTL 因为空教室数据变化频繁
+    }, SHORT_TTL, { signal }) // 使用 SHORT_TTL 因为空教室数据变化频繁
 
-    if (disposed || requestId !== latestRequestId) return
+    if (!request.current()) return
 
     const resultRole = data?.meta ? classroomRoleFromMeta(data.meta) : ''
     if (resultRole && resultRole !== classroomRole.value) {
@@ -595,13 +568,13 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
       errorMsg.value = data?.error || t('classroom.error.queryFailed')
     }
   } catch (e) {
-    if (disposed || requestId !== latestRequestId) return
+    if (!request.current()) return
     if (String(e?.name || '').trim() === 'CanceledError' || String(e?.message || '').includes('canceled')) {
       return
     }
 
     // 自动重试逻辑
-    if ((e.response && (e.response.status === 502 || e.response.status === 504)) || e.message.includes('Network Error')) {
+    if ([502, 504].includes(e?.response?.status) || String(e?.message || '').includes('Network Error')) {
       if (retryCount < maxRetry.value) {
         // 使用本地数据填充部分 UI，避免完全空白
         if (retryCount === 0 && !currentMeta.value.date_str) initLocalMeta()
@@ -612,7 +585,10 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
         })
         retryTimer = setTimeout(() => {
           retryTimer = null
-          if (disposed) return
+          if (!request.current() || document.hidden) {
+            if (request.current()) loading.value = false
+            return
+          }
           queryClassrooms(retryCount + 1, {
             preserveResults: true,
             reason: `${reason}:retry`,
@@ -631,11 +607,7 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
         : t('classroom.error.connectionFailed')
     }
   } finally {
-    clearAbortController('query', signal)
-    if (disposed || requestId !== latestRequestId) return
-    if (!errorMsg.value.includes(t(WARMUP_RETRY_KEY))) {
-      loading.value = false
-    }
+    if (request.current() && retryTimer === null) loading.value = false
   }
 }
 
@@ -670,12 +642,7 @@ const handleClassroomVisibilityChange = () => {
 const cancelQueries = () => {
   clearRetryTimer()
   clearAutoRefreshTimer()
-  activeQueryController?.abort()
-  activeBuildingController?.abort()
-  activeQueryController = null
-  activeBuildingController = null
-  latestRequestId += 1
-  latestBuildingRequestId += 1
+  requests.clear()
   loading.value = false
 }
 
@@ -710,6 +677,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposed = true
+  requests.dispose()
   document.removeEventListener('visibilitychange', handleClassroomVisibilityChange)
   cancelQueries()
 })

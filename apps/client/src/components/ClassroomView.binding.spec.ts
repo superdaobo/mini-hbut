@@ -20,8 +20,10 @@ describe('ClassroomView setup binding regression (#1099)', () => {
     const bindings = compileScript(descriptor, { id: 'classroom-binding-regression' }).bindings ?? {}
     const required = [
       'selectCurrentWeek',
-      'createAbortSignal',
-      'clearAbortController',
+      'createAcademicRequests',
+      'requests',
+      'cancelQueries',
+      'queryClassrooms',
       'resolveStudentId',
       'readClassroomSnapshot',
       'writeClassroomSnapshot',
