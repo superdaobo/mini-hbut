@@ -1,7 +1,7 @@
   <div class="settings-view">
     <!-- Header -->
     <header class="settings-page-header">
-      <button class="header-icon-btn" @click="emit('back')">
+      <button class="header-icon-btn" data-lg-touch="round" :aria-label="t('common.back')" @click="emit('back')">
         <span class="material-symbols-outlined">arrow_back</span>
       </button>
       <h1 class="header-title">{{ t('settings.title') }}</h1>
@@ -10,16 +10,16 @@
 
     <!-- Tabs -->
     <div class="settings-tab-bar">
-      <button class="settings-tab-item" :class="{ active: activeTab === 'appearance' }" @click="activeTab = 'appearance'">
+      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'appearance' }" @click="activeTab = 'appearance'">
         {{ t('settings.tab.appearance') }}
       </button>
-      <button class="settings-tab-item" :class="{ active: activeTab === 'backend' }" @click="activeTab = 'backend'">
+      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'backend' }" @click="activeTab = 'backend'">
         {{ t('settings.tab.backend') }}
       </button>
-      <button class="settings-tab-item" :class="{ active: activeTab === 'security' }" @click="activeTab = 'security'">
+      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'security' }" @click="activeTab = 'security'">
         {{ t('settings.tab.security') }}
       </button>
-      <button class="settings-tab-item" :class="{ active: activeTab === 'debug' }" @click="activeTab = 'debug'">
+      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'debug' }" @click="activeTab = 'debug'">
         {{ t('settings.tab.debug') }}
       </button>
     </div>

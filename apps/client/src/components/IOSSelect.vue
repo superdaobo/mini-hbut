@@ -204,6 +204,7 @@ onBeforeUnmount(() => {
     <button
       type="button"
       class="ios26-select-trigger"
+      data-lg-touch
       ref="trigger"
       aria-haspopup="dialog"
       :aria-label="title ? title + ' ' + selectedLabel : selectedLabel"

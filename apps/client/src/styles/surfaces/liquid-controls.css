@@ -1,0 +1,127 @@
+/* Liquid Glass 的前景操作层。卡片、列表和课表正文沿用各自的排版和颜色。 */
+html[data-ui-appearance='liquid-glass'] :is(button[data-lg-touch], .bottom-tab-bar .tab-item),
+html[data-ui-appearance='liquid-glass'] :is(button[data-lg-touch], .bottom-tab-bar .tab-item) * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+html[data-ui-appearance='liquid-glass'] :is(.app-shell, .t-modal__overlay, .home-search-sheet, .ios26-select-overlay) [data-lg-touch]:not([data-lg-touch="segment"]) {
+  --lg-touch-sheen: var(--lg-reflection);
+  color: var(--lg-control-ink);
+  border: 1px solid var(--lg-control-edge);
+  background: var(--lg-touch-sheen), var(--lg-control);
+  box-shadow: var(--lg-control-shadow);
+}
+html[data-ui-appearance='liquid-glass'] [data-lg-touch="round"] {
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+html[data-ui-appearance='liquid-glass'] [data-lg-touch]:focus-visible,
+html[data-ui-appearance='liquid-glass'] .bottom-tab-bar button:focus-visible {
+  outline: 2px solid var(--lg-dock-active);
+  outline-offset: -3px;
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] :is(.app-shell, .t-modal__overlay, .home-search-sheet, .ios26-select-overlay) [data-lg-touch][data-lg-lit] {
+  --lg-touch-sheen:
+    radial-gradient(ellipse 6rem 3rem at var(--lg-touch-x, 50%) var(--lg-touch-y, 50%), var(--lg-light), transparent 95%),
+    linear-gradient(var(--lg-press), var(--lg-press));
+  background: var(--lg-touch-sheen), var(--lg-control);
+  box-shadow: inset 0 1px 1px var(--lg-light), inset 0 -2px 5px var(--lg-press), 0 1px 4px #1236591f;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell header[data-lg-toolbar] {
+  background: var(--lg-header);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .campus-map-view header[data-lg-toolbar] {
+  margin: -20px -20px 0;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .campus-map-view :is(.detail-card, .results-panel, .search-input) {
+  color: var(--ui-text);
+  background: var(--lg-panel);
+  border: 1px solid var(--lg-panel-edge);
+  box-shadow: var(--lg-panel-shadow);
+}
+html[data-ui-appearance='liquid-glass'] .t-modal__overlay {
+  --ui-modal-surface: var(--lg-modal);
+  --ui-modal-surface-border: var(--lg-control-edge);
+  --ui-modal-surface-shadow: var(--lg-sheet-shadow);
+}
+html[data-ui-appearance='liquid-glass'] .t-modal__overlay .t-modal__close {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+}
+html[data-ui-appearance='liquid-glass'] .home-search-sheet .home-answer-chips button {
+  min-height: 2.625rem;
+  padding-inline: .95rem;
+}
+html[data-ui-appearance='liquid-glass'] .quick-entry-editor-panel {
+  border-radius: 1.75rem 1.75rem 0 0;
+  background: var(--lg-modal);
+}
+html[data-ui-appearance='liquid-glass'] .quick-entry-editor-panel .quick-entry-editor-item--selected {
+  background-color: var(--lg-selection);
+  border-color: var(--lg-press);
+  border-radius: 1rem;
+}
+html[data-ui-appearance='liquid-glass'] .dashboard-root .home-quick-list .quick-entry-icon {
+  box-shadow: inset 0 1px 1px var(--lg-rim), 0 1px 3px #2339550a;
+}
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-tab-bar .settings-tab-item.active {
+  background: var(--lg-reflection), var(--lg-control);
+  color: var(--lg-dock-active);
+  box-shadow: var(--lg-control-shadow);
+}
+
+/* 光线与透镜在图标后面移动，标签不经过位移滤镜。 */
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar.lg-lens-bar {
+  --lg-lens-fresnel:
+    radial-gradient(ellipse 45% 145% at var(--lg-glint-x, 45%) -14%, var(--lg-light), transparent 90%),
+    linear-gradient(145deg, var(--lg-rim), transparent 33%, transparent 70%, var(--lg-rim));
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar .tab-liquid-pill-body {
+  border-color: transparent;
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-cap {
+  z-index: 1;
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body {
+  background:
+    radial-gradient(ellipse 80% 70% at var(--lg-glint-x, 50%) 0%, var(--lg-light), transparent 90%),
+    var(--lg-dock-pill);
+  border-color: var(--lg-control-edge);
+  box-shadow: var(--lg-control-shadow);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body::after {
+  background: linear-gradient(143deg, var(--lg-light), transparent 42%, var(--lg-rim) 91%);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar .tab-item.is-lens-hover {
+  color: var(--lg-dock-active);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar.is-liquid-dragging .tab-item.active:not(.is-lens-hover) {
+  color: var(--lg-dock-ink);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] .bottom-tab-bar .tab-item.active .tab-icon::after {
+  display: none;
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] .bottom-tab-bar {
+  --lg-frost-bg: var(--lg-dock-still);
+  --lg-frost-backdrop: saturate(1);
+}
+/* Keep the still material opaque on low-power devices. */
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] {
+  --lg-sheet-bg: var(--lg-modal);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid] {
+    --lg-panel: var(--lg-modal);
+    --lg-control: var(--lg-fog);
+    --lg-sheet-bg: var(--lg-modal);
+    --lg-header: var(--lg-fog);
+    --lg-frost-bg: var(--lg-dock-still);
+    --lg-rim-bg: var(--lg-fog);
+    --lg-rim-backdrop: none;
+    --lg-rim-backdrop-webkit: none;
+    --lg-frost-backdrop: none;
+  }
+}

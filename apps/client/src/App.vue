@@ -18,6 +18,7 @@ import { useLocale } from './utils/app_i18n'
 import { provideSearchShortcut } from './features/home/useSearchShortcut'
 import { attachLiquidGlassPerfGuard } from './composables/useLiquidGlassPerf'
 import { useLiquidDockPhysics } from './composables/useLiquidDockPhysics'
+import { attachPressLight } from './features/appearance/pressLight'
 import { mountLiquidGlassLensFilters, syncLiquidGlassLensFilters, unmountLiquidGlassLensFilters } from './utils/liquid_glass_lens'
 
 // #773：响应式 locale + t，供底部 TabBar 标签使用（语言切换即时生效）
@@ -126,7 +127,9 @@ provideSearchShortcut(currentView, () =>
 watch(() => liquidGlass.active, (active, _, cleanup) => {
   if (!active) return
   const detach = attachLiquidGlassPerfGuard()
+  const releaseLight = attachPressLight()
   cleanup(() => {
+    releaseLight()
     detach()
     unmountLiquidGlassLensFilters()
     document.documentElement.removeAttribute('data-ui-liquid-perf')

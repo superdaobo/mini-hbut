@@ -21,7 +21,7 @@
                   @click="$emit('navigate', 'me')">{{ t('home.maint.goLogin') }}</button>
         </div>
       </div>
-      <button v-if="weatherData" type="button" class="home-weather-pill flex flex-col items-end text-sm" aria-haspopup="dialog"
+      <button v-if="weatherData" type="button" class="home-weather-pill flex flex-col items-end text-sm" data-lg-touch aria-haspopup="dialog"
               @click="showWeatherDetail = true">
         <span class="flex items-center gap-1.5">
           <i class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }"></i>
@@ -29,11 +29,11 @@
         </span>
         <span class="text-xs text-gray-500">{{ weatherLabel(weatherData.condition, t) }}{{ weatherDemo ? ' · ' + t('home.answer.demo') : '' }}</span>
       </button>
-      <button v-else class="home-weather-pill text-xs text-gray-500" type="button" :disabled="weatherLoading"
+      <button v-else class="home-weather-pill text-xs text-gray-500" data-lg-touch type="button" :disabled="weatherLoading"
               @click="fetchWeather(true)">
         {{ t(weatherLoading ? 'home.weather.loading' : 'home.weather.retry') }}
       </button>
-      <button ref="noticeTrigger" type="button" class="home-bell text-gray-700"
+      <button ref="noticeTrigger" type="button" class="home-bell text-gray-700" data-lg-touch="round"
               :aria-label="t('home.notice.center')" aria-haspopup="dialog"
               :aria-expanded="homeNoticePanelOpen" @click="toggleHomeNoticePanel">
         <i class="far fa-bell" aria-hidden="true"></i>
@@ -136,11 +136,11 @@
       </div>
 
       <div class="home-col-right">
-      <button type="button" class="home-search-pill bg-white text-gray-500 shadow-sm"
+      <button type="button" class="home-search-pill bg-white text-gray-500 shadow-sm" data-lg-touch
               :aria-label="t('home.search.aria')" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"
               @click="openHomeSearch">
         <i class="fas fa-search" aria-hidden="true"></i>
-        <span>{{ t(isLoggedIn ? 'home.agenda.search' : 'home.search.placeholder') }}</span>
+          <span>{{ t(isLoggedIn && homeTitles.has('electricity') ? 'home.agenda.search' : 'home.search.placeholder') }}</span>
         <kbd v-if="isWideViewport">{{ searchShortcutLabel }}</kbd>
       </button>
       <div class="home-quick-card bg-white rounded-2xl card-shadow">
@@ -286,7 +286,7 @@
           <div class="home-search-content max-h-[68vh] overflow-y-auto px-4 py-4">
             <div v-if="!homeSearchHasQuery && answerChips.length" class="home-answer-chips"
                  role="group" :aria-label="t('home.answer.ask')">
-              <button v-for="chip in answerChips" :key="chip.id" type="button"
+              <button v-for="chip in answerChips" data-lg-touch :key="chip.id" type="button"
                       @click="chooseAnswerChip(chip)">{{ chip.label }}</button>
             </div>
             <HomeSearchAnswer v-if="homeAnswer" :answer="homeAnswer" :query="homeSearchQuery"

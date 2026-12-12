@@ -202,9 +202,10 @@ const hint = computed(() => {
 }
 [data-appearance='liquid-glass'] .mini-scene {
   background:
-    radial-gradient(ellipse at 105% 3%, #fff3d1, #ffdcd477 28%, transparent 58%),
-    radial-gradient(ellipse at 0% 90%, #71b4ff, transparent 62%),
-    linear-gradient(135deg, #85f1ee, #abe6ff 45%, #b7afff);
+    radial-gradient(ellipse 75% 42% at 96% 127%, #61aaff 97%, transparent 100%),
+    radial-gradient(ellipse 67% 44% at -18% 110%, #9fa9ff 96%, transparent 100%),
+    radial-gradient(ellipse at 100% 28%, #fff1e9, transparent 55%),
+    linear-gradient(142deg, #a6dcff, #e7edfa 42%, #afd4ff);
 }
 [data-appearance='liquid-glass'] .mini-page,
 [data-appearance='liquid-glass'] .mini-dock {
@@ -215,12 +216,20 @@ const hint = computed(() => {
 [data-appearance='liquid-glass'] .mini-dock {
   border-radius: 20px;
 }
+[data-appearance='liquid-glass'] .mini-page {
+  inset-block: 8% 25%;
+  gap: 4px;
+  background: linear-gradient(140deg, #ffffffec, #f5f9ffbb);
+}
 [data-appearance='liquid-glass'] .mini-dock i:first-child {
   box-shadow: 0 0 0 3px #c3e8ff, 0 0 0 4px white, 0 2px 5px 3px #126af544;
 }
 [data-appearance='liquid-glass'] .mini-course {
-  background: linear-gradient(130deg, #2564ed, #6dcfff);
-  box-shadow: inset 0 1px 2px #ffffffad;
+  background:
+    linear-gradient(#436b96, #436b96) 14% 65% / 44% 3px no-repeat,
+    linear-gradient(#3578db, #3578db) 11% 30% / 28% 2px no-repeat,
+    linear-gradient(132deg, #e5f4ff, #b9daff);
+  box-shadow: inset 0 1px 1px #ffffffad;
 }
 @media (max-width: 360px) {
   .theme-samples { gap: 8px; }

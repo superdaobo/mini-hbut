@@ -6,63 +6,82 @@
 html[data-ui-appearance='liquid-glass'] {
   --lg-shell-layer: transparent;
   --lg-scene:
-    radial-gradient(ellipse 95% 26% at 4% 104%, transparent 67%, #ffffff91 68%, #76ccff59 69%, transparent 82%),
-    radial-gradient(ellipse 116% 45% at 108% 116%, #92caff 12%, #bee9ffcc 59%, #ffffffa8 60%, #89dcff55 61%, transparent 74%),
-    radial-gradient(ellipse 96% 58% at -14% 70%, #a0efef99, transparent 75%),
-    radial-gradient(ellipse 72% 48% at 104% 27%, #ffddd885, transparent 78%),
-    linear-gradient(148deg, #cbeaff 0%, #e9f4ff 34%, #dde8ff 72%, #c6cfff 100%);
-  --lg-panel: linear-gradient(134deg, #ffffffdc, #ffffffaa 58%, #ffffffc9);
-  --lg-panel-edge: #ffffffc7;
-  --lg-panel-shadow:
-    inset 0 1px 0 #ffffffc9,
-    inset 0 -1px 0 #ffffff54,
-    0 6px 18px #1c579512;
-  --lg-control: #ffffff94;
-  --lg-control-ink: #214d82;
-  --lg-control-edge: #ffffffba;
-  --lg-control-shadow: inset 0 1px 0 #ffffffd9, 0 2px 9px #22569d13;
+    radial-gradient(ellipse 115% 46% at 96% 125%, #2976df 32%, #75bcffb8 62%, #c5f5ff94 63%, transparent 72%),
+    radial-gradient(ellipse 108% 48% at -17% 122%, #6864cccc 27%, #a1b5ffd6 60%, #dfeeffb0 61%, transparent 71%),
+    radial-gradient(ellipse 70% 57% at 112% 35%, #ffdbbd87, transparent 76%),
+    radial-gradient(ellipse 80% 43% at 2% 8%, #b7e6ffac, transparent 85%),
+    linear-gradient(157deg, #d1e2ff, #eff5ff 40%, #e4e4f9 70%, #b3d3f9);
+  --lg-panel: linear-gradient(140deg, #ffffffef, #ffffffc7 52%, #fafcffd6);
+  --lg-panel-edge: #ffffffb0;
+  --lg-panel-shadow: inset 0 1px 0 #ffffffdc, 0 4px 18px #304e8110;
+  --lg-control: #f8fbff94;
+  --lg-control-ink: #132f56;
+  --lg-control-edge: #ffffffb8;
+  --lg-control-shadow:
+    inset 0 1px 1px #ffffffeb, inset 1px 0 1px #ffffffba, inset -1px -1px 1.5px #ffffffb5,
+    inset 0 -3px 5px #7c9dbe1f, 0 1px 2px #182f5110, 0 5px 14px #36588714;
+  --lg-light: #ffffffba;
+  --lg-reflection: linear-gradient(120deg, #fff9 0%, #fff3 18%, #fff0 52%, #fff5 92%);
+  --lg-press: #5796ed3b;
+  --lg-selection: #daebff;
+  --lg-modal: linear-gradient(140deg, #fff, #f4f8ff);
+  --lg-fog: #f0f6ff;
+  --lg-rim: #fff9;
   --lg-solid-card-bg: var(--lg-panel);
   --lg-solid-card-border: 1px solid var(--lg-panel-edge);
   --lg-solid-card-shadow: var(--lg-panel-shadow);
-  --lg-header: #edf6ffef;
-  --lg-dock-still: linear-gradient(146deg, #fffffff2, #edf7fff2);
-  --lg-dock-pill: linear-gradient(145deg, #ffffffa8, #aaccff66);
-  --lg-dock-ink: #183e68;
-  --lg-dock-active: #004dc5;
-  --lg-dock-shine: inset 0 1px 1px #fff, inset 0 -1px 2px #ffffff85, 0 2px 7px #2566a82e;
-  --lg-frost-bg: #f7fcffc2;
-  --lg-frost-backdrop: blur(3.5px) saturate(1.25);
+  --lg-header: #f3f7ffe8;
+  --lg-dock-still: linear-gradient(146deg, #fffffff5, #eff5fff9);
+  --lg-dock-pill: linear-gradient(150deg, #b7c9e24a, #7496c234);
+  --lg-dock-ink: #182335;
+  --lg-dock-active: #0051c6;
+  --lg-dock-shine: inset 0 1px 1px #647b9b12, inset 0 -1px 1px #fff7;
+  --lg-frost-bg: linear-gradient(152deg, #ffffffdc, #f2f8ffb8 55%, #ffffffcd);
+  --lg-frost-backdrop: blur(10px) saturate(1.3);
+  --lg-lens-shadow: inset 0 1px 1px #ffffffd9, inset 0 -1px 1px #fff9, 0 6px 20px #14325726, 0 1px 3px #203a5917;
+  --lg-lens-border: 1px solid #ffffff91;
   --lg-pill-bg: var(--lg-control);
   --lg-pill-color: var(--lg-control-ink);
   --lg-pill-border: 1px solid var(--lg-control-edge);
   --lg-pill-shadow: var(--lg-control-shadow);
-  --lg-sheet-bg: linear-gradient(153deg, #fbfdfff5, #eff8ffea);
+  --lg-sheet-bg: linear-gradient(145deg, #fcfdfffc, #f4f8fff7);
 }
 
 html.dark[data-ui-appearance='liquid-glass'],
 html[data-theme='graphite_night'][data-ui-appearance='liquid-glass'] {
   --lg-scene:
-    radial-gradient(ellipse 95% 26% at 4% 104%, transparent 67%, #87d3ff6b 68%, #15729d73 69%, transparent 82%),
-    radial-gradient(ellipse 116% 45% at 108% 116%, #103d89 12%, #28649ba8 59%, #8ce9ff77 60%, #0059aa75 61%, transparent 74%),
-    radial-gradient(ellipse 96% 58% at -14% 70%, #0b626d8c, transparent 75%),
-    radial-gradient(ellipse 72% 48% at 104% 27%, #583c706b, transparent 78%),
-    linear-gradient(148deg, #11385d, #0b172a 42%, #121933 78%, #242b57);
-  --lg-panel: linear-gradient(135deg, #213750df, #122238cc 65%, #1e2d46de);
-  --lg-panel-edge: #acd4ff2e;
-  --lg-panel-shadow: inset 0 1px 0 #c3e8ff21, inset 0 -1px 1px #a0e5ff0d, 0 6px 18px #01061829;
-  --lg-control: #223e5ac9;
-  --lg-control-ink: #d3e6ff;
-  --lg-control-edge: #c4e3ff36;
-  --lg-control-shadow: inset 0 1px 0 #b1daff21, 0 2px 9px #04152b33;
-  --lg-header: #132239f2;
-  --lg-dock-still: linear-gradient(146deg, #213c59fa, #132038fa);
-  --lg-dock-pill: linear-gradient(145deg, #b4deff40, #8abcff2e);
-  --lg-dock-ink: #e2eeff;
-  --lg-dock-active: #d3f4ff;
-  --lg-dock-shine: inset 0 1px 1px #ffffff57, inset 0 -1px 1px #ffffff1f, 0 2px 7px #040b2444;
-  --lg-frost-bg: #0e1d32cc;
-  --lg-frost-backdrop: blur(3.5px) saturate(1.16);
-  --lg-sheet-bg: linear-gradient(153deg, #20344bf7, #121e31ef);
+    radial-gradient(ellipse 115% 46% at 96% 125%, #384edb 21%, #256bc7a8 61%, #65b4ec7a 63%, transparent 72%),
+    radial-gradient(ellipse 108% 48% at -17% 122%, #2f177fbb 26%, #4157aece 59%, #7ea2ff7a 61%, transparent 72%),
+    radial-gradient(ellipse 76% 55% at 107% 18%, #472e644f, transparent 75%),
+    radial-gradient(ellipse 85% 56% at 0 0, #1e456da3, transparent 80%),
+    linear-gradient(155deg, #101f35, #0b1120 55%, #131e37);
+  --lg-panel: linear-gradient(145deg, #203044ea, #141f32e5 55%, #1a273be8);
+  --lg-panel-edge: #bed9ff25;
+  --lg-panel-shadow: inset 0 1px 0 #e0efff17, 0 5px 16px #01061826;
+  --lg-control: #283b56b8;
+  --lg-control-ink: #e7f0ff;
+  --lg-control-edge: #d8eaff47;
+  --lg-control-shadow:
+    inset 0 1px 1px #e0f2ff4d, inset 1px 0 1px #cae3ff1c, inset -1px -1px 1px #dbedff33,
+    inset 0 -3px 6px #2c55823d, 0 4px 12px #01091935;
+  --lg-light: #cdeeff4d;
+  --lg-reflection: linear-gradient(116deg, #def5ff1f, #bedfff05 50%, #bcdcff1a);
+  --lg-press: #66b3ff38;
+  --lg-selection: #244165;
+  --lg-modal: linear-gradient(145deg, #213149, #162337);
+  --lg-fog: #1a283d;
+  --lg-rim: #d5eeff42;
+  --lg-header: #111d30ec;
+  --lg-dock-still: linear-gradient(146deg, #20344ffb, #151f31fa);
+  --lg-dock-pill: linear-gradient(150deg, #ecf7ff2c, #cadff829);
+  --lg-dock-ink: #f1f5ff;
+  --lg-dock-active: #89d2ff;
+  --lg-dock-shine: inset 0 1px 1px #d3efff2e, inset 0 -1px 1px #c3e6ff1a;
+  --lg-frost-bg: linear-gradient(150deg, #243650d9, #121b2ad1 60%, #223553e8);
+  --lg-frost-backdrop: blur(11px) saturate(1.18);
+  --lg-lens-border: 1px solid #ccdeff4f;
+  --lg-lens-shadow: inset 0 1px 1px #b9e4ff31, inset 0 -1px 1px #aacbff24, 0 6px 20px #0000003d;
+  --lg-sheet-bg: linear-gradient(147deg, #1c2a41fa, #121d30fb);
 }
 
 html[data-ui-appearance='liquid-glass'] body,
@@ -115,7 +134,6 @@ html[data-ui-appearance='liquid-glass'] .dashboard-root .home-weather-pill {
   padding: .45rem .9rem;
   line-height: 1.35;
 }
-html[data-ui-appearance='liquid-glass'] .dashboard-root .quick-entry-icon,
 html[data-ui-appearance='liquid-glass'] .app-shell .me-view .dashboard-header {
   background: transparent;
 }

@@ -11,7 +11,7 @@
         >
           <div v-if="title || closable" class="t-modal__header">
             <h3 v-if="title" class="t-modal__title">{{ title }}</h3>
-            <button v-if="closable" class="t-modal__close" @click="$emit('close')" :aria-label="t('common.close')">✕</button>
+            <button v-if="closable" type="button" class="t-modal__close" data-lg-touch="round" @click="$emit('close')" :aria-label="t('common.close')">✕</button>
           </div>
           <div class="t-modal__body">
             <slot />

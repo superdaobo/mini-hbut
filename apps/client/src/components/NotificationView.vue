@@ -900,7 +900,7 @@ watch(
         <img class="logo-img" :src="appIconSmUrl" alt="" />
         <span class="header-title">Mini-HBUT</span>
       </div>
-      <button ref="settingsToggle" class="header-pill" type="button"
+      <button ref="settingsToggle" class="header-pill" type="button" data-lg-touch
         :aria-expanded="settingsOpen" aria-controls="notification-panel"
         @click="setSettingsOpen(!settingsOpen)">
         <span class="material-symbols-outlined" aria-hidden="true">{{ settingsOpen ? 'arrow_back' : 'settings' }}</span>
