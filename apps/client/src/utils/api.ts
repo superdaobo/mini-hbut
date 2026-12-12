@@ -530,7 +530,7 @@ const looksLikeMaintenanceIssue = (message: unknown): boolean => {
 }
 
 // 401/403 或会话失效类错误：不判维护、不回退缓存，直接交给上层处理登录态。
-const isSessionInvalidError = (error: unknown): boolean => {
+export const isSessionInvalidError = (error: unknown): boolean => {
   const record = isRecord(error) ? error : {}
   const response = isRecord(record.response) ? record.response : {}
   const status = Number(response.status ?? record.status ?? record.statusCode ?? 0)

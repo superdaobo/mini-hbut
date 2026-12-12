@@ -1,17 +1,14 @@
 <script setup>
-import { dormLayers as parseLayerIds, meterCacheKey, meterReading, LOW_METER_KWH } from '../domain/electricity'
+import { dormLayers } from '../domain/electricity'
+import { useMeterBalances } from '../features/electricity/useMeterBalances'
 import ElectricityMeterCard from '../features/electricity/ElectricityMeterCard.vue'
 import { captureAcademicSession } from '../features/academic/academicSession'
 import { demoDormPath, dormNodes, dormTree } from '../features/electricity/dormTree'
 import { normalizeDormPathValue, readDorm, saveDorm } from '../utils/dorm_selection'
 import { shallowRef, ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
-import axios from 'axios'
-import { setCachedData, fetchWithCache } from '../utils/api.js'
 import { useElectricityPayment } from '../features/electricity/useElectricityPayment'
-import { useAppSettings } from '../utils/app_settings'
 import { formatRelativeTime } from '../utils/time.js'
 import { fetchDormitoryDataset } from '../utils/static_resource_cache.js'
-import { writeElectricityToWidget } from '../utils/widget_bridge'
 import { invokeNative, isTauriRuntime } from '../platform/native'
 import { showToast } from '../utils/toast'
 // #791：t 为 JS 逻辑内取词 / tf 整句插值（模板响应式取词用下方 useI18n 的 t）
@@ -25,7 +22,6 @@ import {
 import { TPageHeader, TEmptyState } from './templates'
 import { useI18n } from '../utils/app_i18n'
 import { isTestAccountSession } from '../utils/test_account.js'
-import { resolveTestAccountHttpResponse } from '../utils/test_account_fixtures.js'
 
 const props = defineProps({
   studentId: { type: String, default: '' }
@@ -34,26 +30,11 @@ const props = defineProps({
 const emit = defineEmits(['back', 'logout'])
 
 // 状态
-const loading = ref(false)
 const dormData = shallowRef([])
 const selectedPath = ref([]) // [area_id, building_id, level_id, room_id]
-const balanceData = ref(null) // 照明 or 唯一结果
-const acBalanceData = ref(null) // 空调结果（双计费时）
-const errorMsg = ref('')
-const offline = ref(false)
-const syncTime = ref('')
-const API_BASE = import.meta.env.VITE_API_BASE || '/api'
-const appSettings = useAppSettings()
-const maxRetry = computed(() => appSettings.retry.electricity)
-const retryDelayMs = computed(() => appSettings.retryDelayMs)
 
 // #791：响应式 t —— 语言切换后模板即时生效
 const { t: tLocale } = useI18n()
-
-// 离线横幅「最后更新」整句插值（computed 保证语言切换 / syncTime 变化即时生效）
-const tfOfflineLastUpdate = computed(() =>
-  tf('electricity.offlineBanner.lastUpdate', { time: formatRelativeTime(syncTime.value) })
-)
 
 // 缴费演示提示：专名「i 湖工」经字典两侧同值保留中文（tf 在 computed 内随语言刷新）
 const tfPayDemoHint = computed(() =>
@@ -67,17 +48,27 @@ const currentLevel = computed(() => nodes.value.level)
 const currentRoom = computed(() => nodes.value.room)
 const isDualBilling = computed(() => !!currentLevel.value?.dual)
 
-const getStaleCache = (cacheKey) => {
-  try {
-    const raw = localStorage.getItem(`cache:${cacheKey}`)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (!parsed || !parsed.data) return null
-    return { data: parsed.data, timestamp: parsed.timestamp }
-  } catch (e) {
-    return null
+const meterTargets = computed(() => {
+  const [area, building, layer, room] = selectedPath.value
+  if (!room || !currentRoom.value) return []
+  const { lightLayerId, acLayerId } = dormLayers(layer)
+  if (!lightLayerId) return []
+  const targets = [{ area, building, layer: lightLayerId, room }]
+  if (acLayerId && currentRoom.value.acRoom) {
+    targets.push({ area, building, layer: acLayerId, room: currentRoom.value.acRoom })
   }
-}
+  return targets
+})
+
+const {
+  fetchBalance, balanceData, acBalanceData, primary, secondary, loading, acLoading, offline, syncTime, errorMsg
+} = useMeterBalances(() => props.studentId, meterTargets, () => [
+  currentArea.value?.label, currentBuilding.value?.label, currentLevel.value?.label, currentRoom.value?.label
+].filter(Boolean).join(' / '))
+
+const tfOfflineLastUpdate = computed(() => syncTime.value
+  ? tf('electricity.offlineBanner.lastUpdate', { time: formatRelativeTime(syncTime.value) })
+  : '')
 
 const persistSelection = () => {
   if (!currentRoom.value) return
@@ -147,191 +138,6 @@ const handleSelect = (level, value) => {
     persistSelection()
     void fetchBalance()
     void loadUsageStats({ updateBinding: true })
-  }
-}
-
-// 单次余额请求
-const requestBalanceOnline = async (payload, cacheKey, isCurrent) => {
-  // 演示账号：完全离线走内置夹具，不发真实请求
-  if (isTestAccountSession()) {
-    const data = resolveTestAccountHttpResponse('post', '/v2/electricity/balance', payload)
-    if (isCurrent() && data?.success && data?.offline !== true) {
-      setCachedData(cacheKey, data)
-    }
-    return { data, timestamp: Date.now() }
-  }
-  const res = await axios.post(`${API_BASE}/v2/electricity/balance`, payload)
-  const data = res?.data
-  if (isCurrent() && data?.success && data?.offline !== true) {
-    setCachedData(cacheKey, data)
-  }
-  return { data, timestamp: Date.now() }
-}
-
-let balanceRequest = 0
-let retryTimer
-const cancelBalance = () => {
-  balanceRequest += 1
-  clearTimeout(retryTimer)
-}
-watch(
-  () => [props.studentId, ...selectedPath.value],
-  () => {
-    cancelBalance()
-    balanceData.value = null
-    acBalanceData.value = null
-    offline.value = false
-    syncTime.value = ''
-    errorMsg.value = ''
-    loading.value = false
-  },
-  { flush: 'sync' }
-)
-onBeforeUnmount(cancelBalance)
-
-const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
-  if (selectedPath.value.length !== 4) return
-  cancelBalance()
-  const request = balanceRequest
-  const session = captureAcademicSession(props.studentId)
-  const demo = isTestAccountSession()
-  const isCurrent = () => request === balanceRequest && session.current() && demo === isTestAccountSession()
-  if (!isCurrent()) return
-  loading.value = true
-  if (retryCount === 0) errorMsg.value = ''
-
-  const studentId = props.studentId
-  const [area_id, building_id, layer_id, room_id] = selectedPath.value
-  const { lightLayerId, acLayerId } = parseLayerIds(layer_id)
-  const hasDual = !!(lightLayerId && acLayerId)
-  const room = currentLevel.value?.children?.find(r => r.value === room_id)
-  const acRoomValue = room?.acRoom
-  const widgetRoomLabel = [currentArea.value?.label, currentBuilding.value?.label,
-    currentLevel.value?.label, room?.label].map(label => String(label || '').trim()).filter(Boolean).join(' / ')
-  const realLightLayerId = lightLayerId || layer_id
-  const lightCacheKey = meterCacheKey(studentId, area_id, building_id, realLightLayerId, room_id)
-  let retrying = false
-
-  try {
-    // 照明查询（或唯一查询）
-    const lightPayload = {
-      area_id,
-      building_id,
-      layer_id: realLightLayerId,
-      room_id,
-      student_id: studentId
-    }
-    
-    const lightResult = forceNetwork
-      ? await requestBalanceOnline(lightPayload, lightCacheKey, isCurrent)
-      : await fetchWithCache(lightCacheKey, async () => {
-          const res = await axios.post(`${API_BASE}/v2/electricity/balance`, lightPayload)
-          return res.data
-        })
-
-    if (!isCurrent()) return
-    if (lightResult.data?.success) {
-      balanceData.value = lightResult.data
-      offline.value = lightResult.data?.offline === true
-      syncTime.value = lightResult.data?.sync_time || ''
-      // 只同步有效余量，禁止用 NaN/缺失值伪造 0 度。
-      // 缓存命中保留原来的数据时间，不把一次桌面重绘误称为联网同步。
-      const widgetQuantity = meterReading(lightResult.data?.quantity)
-      if (!demo && Number.isFinite(widgetQuantity) && widgetQuantity >= 0 && lightResult.data?.offline !== true) {
-        const sourceTimestamp = Number(lightResult.timestamp)
-        writeElectricityToWidget({
-          quantity: widgetQuantity,
-          room: widgetRoomLabel,
-          isLow: widgetQuantity < LOW_METER_KWH,
-          updated_at: Number.isFinite(sourceTimestamp) && sourceTimestamp > 0
-            ? new Date(sourceTimestamp).toISOString()
-            : new Date().toISOString()
-        }).catch(() => {})
-      }
-    } else {
-      const cached = getStaleCache(lightCacheKey)
-      if (cached?.data) {
-        balanceData.value = cached.data
-        offline.value = true
-        syncTime.value = cached.data?.sync_time || new Date(cached.timestamp).toLocaleString()
-      } else {
-        errorMsg.value = lightResult.data?.error || t('electricity.error.queryFailed')
-        balanceData.value = null
-      }
-    }
-
-    // 空调查询（仅双计费）
-    if (hasDual) {
-      if (!acRoomValue) {
-        // 该房间没有空调计费
-        acBalanceData.value = null
-      } else {
-        const acCacheKey = meterCacheKey(studentId, area_id, building_id, acLayerId, acRoomValue)
-      
-        const acPayload = {
-          area_id,
-          building_id,
-          layer_id: acLayerId,
-          room_id: acRoomValue,
-          student_id: studentId
-        }
-      
-        try {
-          const acResult = forceNetwork
-            ? await requestBalanceOnline(acPayload, acCacheKey, isCurrent)
-            : await fetchWithCache(acCacheKey, async () => {
-                const res = await axios.post(`${API_BASE}/v2/electricity/balance`, acPayload)
-                return res.data
-              })
-
-          if (!isCurrent()) return
-          if (acResult.data?.success) {
-            acBalanceData.value = acResult.data
-          } else {
-            const cached = getStaleCache(acCacheKey)
-            if (cached?.data) {
-              acBalanceData.value = cached.data
-            } else {
-              acBalanceData.value = null
-            }
-          }
-        } catch {
-          if (isCurrent()) acBalanceData.value = null
-        }
-      }
-    } else {
-      acBalanceData.value = null
-    }
-  } catch (e) {
-    if (!isCurrent()) return
-
-    if (e?.response?.status === 502 || e?.response?.status === 504 || String(e?.message || '').includes('Network Error')) {
-      if (retryCount < maxRetry.value) {
-        retrying = true
-        errorMsg.value = tf('electricity.error.retrying', { n: retryCount + 1, max: maxRetry.value })
-        retryTimer = setTimeout(() => {
-          if (isCurrent()) void fetchBalance({ retryCount: retryCount + 1, forceNetwork })
-        }, retryDelayMs.value)
-        return
-      } else {
-        errorMsg.value = t('electricity.error.serverTimeout')
-      }
-    } else {
-      const cached = getStaleCache(lightCacheKey)
-      if (cached?.data) {
-        balanceData.value = cached.data
-        offline.value = true
-        syncTime.value = cached.data?.sync_time || new Date(cached.timestamp).toLocaleString()
-        errorMsg.value = ''
-      } else {
-        errorMsg.value = e?.message || t('electricity.error.network')
-        balanceData.value = null
-      }
-    }
-  } finally {
-    if (isCurrent() && !retrying) {
-      loading.value = false
-    }
   }
 }
 
@@ -698,7 +504,7 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
           @pay="openElectricityPay"
           @refresh="fetchBalance({ forceNetwork: true })"
         />
-        <section v-else-if="isDualBilling && currentRoom?.acRoom" class="glass-card rounded-2xl p-5 flex items-center gap-3">
+        <section v-else-if="isDualBilling && currentRoom?.acRoom && !acLoading" class="glass-card rounded-2xl p-5 flex items-center gap-3">
           <span class="material-symbols-outlined text-outline" style="font-variation-settings: 'FILL' 0;">ac_unit</span>
           <p class="font-body-md text-body-md text-on-surface-variant">{{ tLocale('electricity.acQueryFailed') }}</p>
         </section>

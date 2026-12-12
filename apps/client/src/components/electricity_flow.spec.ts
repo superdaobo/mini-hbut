@@ -10,7 +10,7 @@ const { demo, lookup, balance, dataset, widget, prepare, external, makeQr } = vi
   widget: vi.fn(), prepare: vi.fn(), external: vi.fn(), makeQr: vi.fn()
 }))
 vi.mock('../platform/native', () => ({ invokeNative: lookup, isTauriRuntime: () => true }))
-vi.mock('../utils/api.js', () => ({ fetchWithCache: balance, setCachedData: vi.fn() }))
+vi.mock('../utils/api.js', () => ({ fetchWithCache: balance, isSessionInvalidError: () => false }))
 vi.mock('../utils/static_resource_cache.js', () => ({ fetchDormitoryDataset: dataset }))
 vi.mock('../utils/test_account.js', async importOriginal => ({
   ...await importOriginal<typeof import('../utils/test_account.js')>(), isTestAccountSession: () => demo.active
@@ -29,6 +29,9 @@ type View = {
   selectedAreaValue: string
   selectedPath: string[]
   balanceData: unknown
+  acBalanceData: unknown
+  offline: boolean
+  fetchBalance: (options?: { forceNetwork: boolean }) => Promise<void>
   usageStats: unknown
   payQr: string
   showPayQr: boolean
@@ -52,6 +55,16 @@ function delayed<T>() {
 }
 
 const path = ['a', 'b', '1', 'r']
+const dual = ['a', 'b', 'merged_2_1_2', 'light']
+const dualRoom = () => {
+  dataset.mockResolvedValue({ data: { data: [
+    { value: 'a', children: [{ value: 'b', children: [
+      { value: '1', label: '照明2层', children: [{ value: 'light', label: '201房间' }] },
+      { value: '2', label: '空调2层', children: [{ value: 'air', label: '1201房间' }] }
+    ] }] }
+  ] } })
+  saveDorm('A', dual, '201', 'air')
+}
 const tree = { data: { data: [
   { value: 'a', children: [{ value: 'b', children: [
     { value: 1, children: [{ value: 'r' }, { value: 's' }] }
@@ -101,6 +114,51 @@ afterEach(() => {
 })
 
 describe('electricity screen lifecycle', () => {
+  it('starts both meter reads together, publishes one combined widget and preserves a real zero', async () => {
+    dualRoom()
+    const first = delayed<object>()
+    const second = delayed<object>()
+    balance.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const { view } = await mount('A')
+    expect(balance.mock.calls.map(call => call[0])).toEqual(['electricity:A:a-b-1-light', 'electricity:A:a-b-2-air'])
+    second.resolve({ data: { success: true, quantity: '0.00' }, timestamp: Date.now() })
+    await flush()
+    expect(view.acBalanceData).toMatchObject({ quantity: '0.00' })
+    expect(widget).not.toHaveBeenCalled()
+    first.resolve({ data: { success: true, quantity: 64 }, timestamp: Date.now() })
+    await flush()
+    expect(widget).toHaveBeenCalledTimes(1)
+    expect(widget).toHaveBeenCalledWith(expect.objectContaining({ quantity: 64, acQuantity: 0, isLow: true }))
+  })
+
+  it('keeps an offline secondary meter marked and does not publish it as a fresh widget reading', async () => {
+    dualRoom()
+    balance.mockResolvedValueOnce({ data: { success: true, quantity: 61 }, timestamp: Date.now() })
+      .mockResolvedValueOnce({ data: { success: true, quantity: 0, offline: true }, stale: true, timestamp: 5 })
+    const { view } = await mount('A')
+    expect(view.offline).toBe(true)
+    expect(view.acBalanceData).toMatchObject({ quantity: 0 })
+    expect(widget).not.toHaveBeenCalledWith(expect.objectContaining({ acQuantity: 0 }))
+  })
+
+  it('aborts the cache write for a superseded request and releases it on unmount', async () => {
+    const pending = delayed<object>()
+    balance.mockReturnValue(pending.promise)
+    saveDorm('A', path)
+    const { view, close } = await mount('A')
+    const before = balance.mock.calls[0][2].signal as AbortSignal
+    expect(before.aborted).toBe(false)
+    view.selectedRoomValue = 's'
+    expect(before.aborted).toBe(true)
+    const next = balance.mock.calls[1][2].signal as AbortSignal
+    expect(next.aborted).toBe(false)
+    close()
+    expect(next.aborted).toBe(true)
+    pending.resolve({ data: { success: true, quantity: 7 } })
+    await flush()
+    expect(widget).not.toHaveBeenCalled()
+  })
+
   it('restores once, only changes the binding on direct room selection and keeps retries read-only', async () => {
     saveDorm('A', path)
     const { view } = await mount('A')
