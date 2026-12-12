@@ -93,7 +93,8 @@ const runDeferredInitializers = () => {
     // （老用户的测试域 base 会让「网页直开模块」继续向测试库提交成绩）。
     migrateLegacyGameRankContexts()
 
-    if (isTauriRuntime()) {
+    // 与 Rust 的 debug_assertions 和应用壳的开发导航钩子一致。发布产物不再携带桥调试客户端。
+    if (import.meta.env.DEV && isTauriRuntime()) {
       void invokeNative<{ enableBridgeTools?: boolean } | null>('get_debug_runtime_config')
         .then((config) => {
           if (!config?.enableBridgeTools) return null

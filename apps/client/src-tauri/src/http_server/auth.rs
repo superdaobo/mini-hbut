@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tower_http::cors::{AllowHeaders, AllowOrigin, CorsLayer};
 
+#[cfg(debug_assertions)]
 use crate::debug_bridge;
 
 use super::response::{err, ApiResponse};
@@ -122,6 +123,7 @@ pub(crate) fn ensure_local_cache_auth(
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 pub(crate) fn ensure_debug_bridge_enabled(
     state: &HttpState,
 ) -> Result<(), (StatusCode, Json<ApiResponse<serde_json::Value>>)> {

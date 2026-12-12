@@ -13,9 +13,11 @@ use chrono::Utc;
 use rand::Rng;
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde::Deserialize;
+#[cfg(debug_assertions)]
 use std::collections::HashMap;
 use std::time::Duration;
 
+#[cfg(debug_assertions)]
 use crate::http_server::auth::{ensure_debug_bridge_enabled, ensure_local_cache_auth};
 use crate::http_server::response::{err, ok, ApiResponse};
 use crate::http_server::state::HttpState;
@@ -63,6 +65,7 @@ struct ScheduleEventDeleteRequest {
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 #[derive(Debug, Deserialize)]
 struct DebugCustomScheduleUpsertRequest {
     student_id: String,
@@ -71,6 +74,7 @@ struct DebugCustomScheduleUpsertRequest {
     return_conflicts: Option<bool>,
 }
 
+#[cfg(debug_assertions)]
 #[derive(Debug, Deserialize)]
 struct DebugCustomScheduleCourseInput {
     id: Option<String>,
@@ -180,6 +184,7 @@ fn strip_custom_course_id(value: &str) -> String {
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 fn validate_debug_custom_schedule_course(
     student_id: &str,
     course: &DebugCustomScheduleCourseInput,
@@ -248,6 +253,7 @@ fn validate_debug_custom_schedule_course(
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 fn schedule_ranges_overlap(
     left_period: i32,
     left_span: i32,
@@ -260,6 +266,7 @@ fn schedule_ranges_overlap(
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 fn weeks_intersection(left: &[i32], right: &[i32]) -> Vec<i32> {
     let right_set = right
         .iter()
@@ -272,6 +279,7 @@ fn weeks_intersection(left: &[i32], right: &[i32]) -> Vec<i32> {
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 fn build_custom_schedule_conflicts(
     courses: &[db::CustomScheduleCourseRecord],
 ) -> Vec<serde_json::Value> {
@@ -798,6 +806,7 @@ async fn schedule_custom_update(
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 async fn debug_custom_schedule_upsert(
     State(state): State<HttpState>,
     headers: HeaderMap,
@@ -1541,6 +1550,7 @@ pub(crate) fn router() -> Router<HttpState> {
         .route("/exports/:filename", get(download_export))
 }
 
+#[cfg(debug_assertions)]
 pub(crate) fn debug_router() -> Router<HttpState> {
     Router::new().route(
         "/debug/custom_schedule/upsert",

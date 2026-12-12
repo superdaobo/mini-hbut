@@ -401,7 +401,8 @@ fn write_bundle_archive(dest_root: &Path, zip_bytes: &[u8]) -> Result<(), String
     const MAX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
     const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 
-    let cursor = Cursor::new(zip_bytes.to_vec());
+    // 解压只读原始压缩包，复用下载缓冲区，避免在移动端整包再复制一份。
+    let cursor = Cursor::new(zip_bytes);
     let mut archive =
         zip::ZipArchive::new(cursor).map_err(|e| format!("解析模块压缩包失败: {}", e))?;
     if archive.len() > MAX_ENTRIES {
@@ -1083,10 +1084,14 @@ mod t05_signature_and_unpack_tests {
     }
 
     fn zip_with_entries(entries: &[(&str, usize)]) -> Vec<u8> {
+        zip_with_method(entries, zip::CompressionMethod::Deflated)
+    }
+
+    fn zip_with_method(entries: &[(&str, usize)], method: zip::CompressionMethod) -> Vec<u8> {
         let mut buffer = std::io::Cursor::new(Vec::new());
         {
             let mut writer = zip::ZipWriter::new(&mut buffer);
-            let options = zip::write::SimpleFileOptions::default();
+            let options = zip::write::SimpleFileOptions::default().compression_method(method);
             for (name, size) in entries {
                 writer.start_file(*name, options).expect("start_file");
                 writer.write_all(&vec![b'a'; *size]).expect("write");
@@ -1118,12 +1123,27 @@ mod t05_signature_and_unpack_tests {
 
     #[test]
     fn safe_zip_with_index_html_is_extracted() {
-        let root = temp_root("safe");
-        let archive = zip_with_entries(&[("index.html", 16), ("assets/app.js", 32)]);
-        write_bundle_archive(&root, &archive).expect("extract");
-        assert!(root.join("index.html").is_file());
-        assert!(root.join("assets/app.js").is_file());
-        let _ = std::fs::remove_dir_all(&root);
+        for method in [
+            zip::CompressionMethod::Stored,
+            zip::CompressionMethod::Deflated,
+        ] {
+            let root = temp_root("safe");
+            let archive = zip_with_method(&[("index.html", 16), ("assets/app.js", 32)], method);
+            write_bundle_archive(&root, &archive).expect("extract");
+            assert_eq!(
+                std::fs::read(root.join("index.html")).expect("index"),
+                [b'a'; 16]
+            );
+            assert_eq!(
+                std::fs::read(root.join("assets/app.js")).expect("script"),
+                [b'a'; 32]
+            );
+            assert_eq!(
+                std::fs::read(root.join("bundle.zip")).expect("archive"),
+                archive
+            );
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 
     #[test]

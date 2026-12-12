@@ -5,7 +5,9 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
-use axum::routing::{any, get, post};
+#[cfg(debug_assertions)]
+use axum::routing::post;
+use axum::routing::{any, get};
 use axum::{Json, Router};
 use base64::{engine::general_purpose, Engine as _};
 use futures::StreamExt;
@@ -529,6 +531,7 @@ async fn campus_guide_proxy(
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 #[derive(Debug, Deserialize)]
 struct CampusGuideDebugProbeRequest {
     scenic_id: Option<String>,
@@ -539,6 +542,7 @@ struct CampusGuideDebugProbeRequest {
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 struct CampusGuideUpstreamProbe {
     remote_url: String,
     serialized_params: String,
@@ -550,6 +554,7 @@ struct CampusGuideUpstreamProbe {
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 async fn campus_guide_probe_upstream(
     path: &str,
     mut params: serde_json::Map<String, serde_json::Value>,
@@ -621,6 +626,7 @@ async fn campus_guide_probe_upstream(
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 fn campus_guide_debug_summarize(probe: &CampusGuideUpstreamProbe) -> serde_json::Value {
     let api_code = probe
         .parsed
@@ -656,6 +662,7 @@ fn campus_guide_debug_summarize(probe: &CampusGuideUpstreamProbe) -> serde_json:
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 async fn campus_guide_debug_probe(
     Json(req): Json<CampusGuideDebugProbeRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
@@ -699,6 +706,7 @@ async fn campus_guide_debug_probe(
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 async fn campus_guide_debug_field_matrix(
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
@@ -1273,6 +1281,7 @@ pub(crate) fn router() -> Router<HttpState> {
         .route("/proxy/video", get(chaoxing_video_proxy))
 }
 
+#[cfg(debug_assertions)]
 pub(crate) fn debug_router() -> Router<HttpState> {
     Router::new()
         .route("/campus-guide-debug/probe", post(campus_guide_debug_probe))

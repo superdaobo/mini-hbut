@@ -13,7 +13,9 @@ pub mod application;
 pub mod commands;
 pub mod credential_store;
 pub mod db;
+#[cfg(debug_assertions)]
 pub mod debug_bridge;
+mod debug_config;
 // #809：Windows dev 深链注册守卫（dev 不再劫持 HKCU minihbut 协议关联）。
 pub mod deep_link_register;
 pub mod grade;
@@ -522,14 +524,21 @@ pub fn run() {
             transport::tauri::update::download_remote_font_payload,
             transport::tauri::update::cache_remote_image,
             transport::tauri::update::save_export_file,
-            debug_bridge::get_debug_runtime_config,
-            debug_bridge::set_debug_runtime_config,
+            debug_config::get_debug_runtime_config,
+            debug_config::set_debug_runtime_config,
+            #[cfg(debug_assertions)]
             debug_bridge::set_debug_bridge_ready,
+            #[cfg(debug_assertions)]
             debug_bridge::complete_debug_screenshot,
+            #[cfg(debug_assertions)]
             debug_bridge::complete_debug_open_module,
+            #[cfg(debug_assertions)]
             debug_bridge::complete_debug_reset_more_modules,
+            #[cfg(debug_assertions)]
             debug_bridge::complete_debug_state,
+            #[cfg(debug_assertions)]
             debug_bridge::debug_frontend_eval_result,
+            #[cfg(debug_assertions)]
             debug_bridge::save_debug_capture_file,
             transport::tauri::system::get_runtime_logs,
             transport::tauri::system::clear_runtime_logs,

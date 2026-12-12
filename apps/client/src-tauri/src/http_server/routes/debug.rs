@@ -9,11 +9,10 @@ use serde::Deserialize;
 use tauri::{path::BaseDirectory, Emitter, Manager};
 
 use crate::debug_bridge::{
-    self, DebugOpenModuleBridgeError, DebugOpenModuleRequest, DebugResetMoreModulesBridgeError,
-    DebugResetMoreModulesRequest, DebugScreenshotBridgeError, DebugScreenshotRequest,
-    DebugStateBridgeError, DebugStateRequest,
+    self, take_debug_eval_result, DebugOpenModuleBridgeError, DebugOpenModuleRequest,
+    DebugResetMoreModulesBridgeError, DebugResetMoreModulesRequest, DebugScreenshotBridgeError,
+    DebugScreenshotRequest, DebugStateBridgeError, DebugStateRequest,
 };
-use crate::debug_bridge::{store_debug_eval_result, take_debug_eval_result};
 use crate::http_server::auth::{ensure_debug_bridge_enabled, ensure_sensitive_bridge_auth};
 use crate::http_server::response::{err, ok, ApiResponse};
 use crate::http_server::state::HttpState;

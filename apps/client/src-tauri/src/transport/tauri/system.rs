@@ -505,7 +505,7 @@ pub(crate) async fn get_runtime_diag(
         "has_user_info": has_user,
         "cookie": cookie_summary,
         "runtime_log": runtime_log::stats(),
-        "debug_bridge_tools": true,
+        "debug_bridge_tools": cfg!(debug_assertions),
         "time": chrono::Local::now().to_rfc3339(),
     }))
 }

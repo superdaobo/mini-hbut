@@ -1,5 +1,6 @@
+#[cfg(feature = "bridge")]
+pub(crate) use crate::debug_config::is_bridge_tools_enabled;
 use base64::{engine::general_purpose, Engine as _};
-use png::{BitDepth, ColorType, Encoder};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -23,7 +24,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, SetForegroundWindow, ShowWindow, PW_RENDERFULLCONTENT, SW_RESTORE,
 };
 
-const DEBUG_CONFIG_PATH: &str = "debug/runtime_config.json";
 const DEBUG_CAPTURE_DIR: &str = "debug-captures";
 const SCREENSHOT_EVENT_NAME: &str = "hbu-debug-screenshot-request";
 const OPEN_MODULE_EVENT_NAME: &str = "hbu-debug-open-module-request";
@@ -47,26 +47,6 @@ static RESET_MORE_MODULES_WAITERS: OnceLock<
 static STATE_WAITERS: OnceLock<
     StdMutex<HashMap<String, oneshot::Sender<Result<DebugStateResponse, String>>>>,
 > = OnceLock::new();
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DebugRuntimeConfig {
-    pub enable_bridge_tools: bool,
-    pub enable_hot_update_framework: bool,
-}
-
-impl Default for DebugRuntimeConfig {
-    fn default() -> Self {
-        Self {
-            // 开发构建默认打开 bridge，方便本机抓日志/截图
-            enable_bridge_tools: cfg!(debug_assertions)
-                || std::env::var("HBUT_DEBUG_ENABLE_BRIDGE_TOOLS")
-                    .map(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes" | "YES"))
-                    .unwrap_or(false),
-            enable_hot_update_framework: false,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -262,55 +242,6 @@ fn state_waiters(
     STATE_WAITERS.get_or_init(|| StdMutex::new(HashMap::new()))
 }
 
-fn read_env_flag(key: &str) -> Option<bool> {
-    std::env::var(key).ok().and_then(|value| {
-        let normalized = value.trim().to_ascii_lowercase();
-        match normalized.as_str() {
-            "1" | "true" | "yes" | "on" => Some(true),
-            "0" | "false" | "no" | "off" => Some(false),
-            _ => None,
-        }
-    })
-}
-
-fn resolve_debug_config_path(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .resolve(DEBUG_CONFIG_PATH, BaseDirectory::AppData)
-        .map_err(|e| format!("解析调试配置路径失败: {}", e))
-}
-
-fn load_debug_runtime_config_inner(app: &AppHandle) -> Result<DebugRuntimeConfig, String> {
-    let mut config = DebugRuntimeConfig::default();
-    let path = resolve_debug_config_path(app)?;
-    if path.exists() {
-        let raw = std::fs::read_to_string(&path).map_err(|e| format!("读取调试配置失败: {}", e))?;
-        if let Ok(parsed) = serde_json::from_str::<DebugRuntimeConfig>(&raw) {
-            config = parsed;
-        }
-    }
-    if let Some(flag) = read_env_flag("HBUT_DEBUG_ENABLE_BRIDGE_TOOLS") {
-        config.enable_bridge_tools = flag;
-    }
-    if let Some(flag) = read_env_flag("HBUT_DEBUG_ENABLE_HOT_UPDATE_FRAMEWORK") {
-        config.enable_hot_update_framework = flag;
-    }
-    Ok(config)
-}
-
-fn save_debug_runtime_config_inner(
-    app: &AppHandle,
-    config: &DebugRuntimeConfig,
-) -> Result<DebugRuntimeConfig, String> {
-    let path = resolve_debug_config_path(app)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("创建调试配置目录失败: {}", e))?;
-    }
-    let text =
-        serde_json::to_string_pretty(config).map_err(|e| format!("序列化调试配置失败: {}", e))?;
-    std::fs::write(&path, text).map_err(|e| format!("写入调试配置失败: {}", e))?;
-    Ok(config.clone())
-}
-
 fn sanitize_file_stem(raw: &str, fallback: &str) -> String {
     let mut out = raw
         .chars()
@@ -350,19 +281,6 @@ fn resolve_capture_filename(file_name: Option<&str>, mime: &str) -> String {
         name.push_str(ext);
     }
     name
-}
-
-#[tauri::command]
-pub fn get_debug_runtime_config(app: AppHandle) -> Result<DebugRuntimeConfig, String> {
-    load_debug_runtime_config_inner(&app)
-}
-
-#[tauri::command]
-pub fn set_debug_runtime_config(
-    app: AppHandle,
-    config: DebugRuntimeConfig,
-) -> Result<DebugRuntimeConfig, String> {
-    save_debug_runtime_config_inner(&app, &config)
 }
 
 #[tauri::command]
@@ -487,12 +405,6 @@ pub async fn complete_debug_state(payload: DebugStateCompletePayload) -> Result<
     };
     let _ = sender.send(result);
     Ok(true)
-}
-
-pub(crate) fn is_bridge_tools_enabled(app: &AppHandle) -> bool {
-    load_debug_runtime_config_inner(app)
-        .map(|config| config.enable_bridge_tools)
-        .unwrap_or(false)
 }
 
 pub(crate) async fn request_debug_screenshot(
@@ -667,19 +579,21 @@ fn save_debug_capture_bytes(
     Ok(file_path.to_string_lossy().to_string())
 }
 
-#[allow(dead_code)]
+#[cfg(windows)]
 fn encode_rgba_to_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+
+    // image::ImageEncoder 要求像素缓冲区长度精确匹配，异常输入须在调用前返回。
+    let size = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|area| area.checked_mul(4));
+    if rgba.is_empty() || size != Some(rgba.len()) {
+        return Err("窗口截图尺寸与像素数据不匹配".to_string());
+    }
     let mut out = Vec::new();
-    let mut encoder = Encoder::new(&mut out, width, height);
-    encoder.set_color(ColorType::Rgba);
-    encoder.set_depth(BitDepth::Eight);
-    let mut writer = encoder
-        .write_header()
-        .map_err(|e| format!("写入 PNG 头失败: {}", e))?;
-    writer
-        .write_image_data(rgba)
+    PngEncoder::new(&mut out)
+        .write_image(rgba, width, height, ExtendedColorType::Rgba8)
         .map_err(|e| format!("编码 PNG 失败: {}", e))?;
-    drop(writer);
     Ok(out)
 }
 
@@ -861,9 +775,6 @@ pub(crate) async fn request_debug_state(
 // （接口返回成功但拿不到值）。现在改为：注入脚本执行完通过 Tauri 命令回传，
 // HTTP 侧按 `requestId` 轮询取回；标题机制仅作兼容兜底。
 //
-// 放在本模块（而不是 `http_server::routes::debug`）是因为本模块不随
-// `cfg(debug_assertions)` 编译开关变化，命令注册可以无条件写在 `generate_handler!` 里，
-// 由命令体内部自行做 debug 门控。
 static DEBUG_EVAL_RESULTS: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
 > = std::sync::OnceLock::new();
@@ -921,10 +832,6 @@ pub fn debug_frontend_eval_result(
     webview: tauri::Webview,
     request: DebugEvalResultRequest,
 ) -> Result<(), String> {
-    // 生产构建直接拒绝：本命令只服务于 debug 诊断链路。
-    if !cfg!(debug_assertions) {
-        return Err("仅 debug 构建可用".to_string());
-    }
     if webview.label() != "main" {
         return Err("仅主窗口可用".to_string());
     }
@@ -940,4 +847,20 @@ pub fn debug_frontend_eval_result(
     };
     store_debug_eval_result(&payload.request_id, value);
     Ok(())
+}
+
+#[cfg(all(windows, test))]
+mod tests {
+    use super::encode_rgba_to_png;
+
+    #[test]
+    fn capture_png_round_trips_rgba_and_rejects_bad_dimensions() {
+        let pixels = [4, 8, 12, 255, 16, 20, 24, 128];
+        let png = encode_rgba_to_png(&pixels, 2, 1).expect("编码示例像素");
+        let result = image::load_from_memory(&png).expect("解码示例截图");
+        assert_eq!(result.to_rgba8().as_raw(), &pixels);
+        assert!(encode_rgba_to_png(&pixels, 1, 1).is_err());
+        assert!(encode_rgba_to_png(&[], 0, 0).is_err());
+        assert!(encode_rgba_to_png(&pixels, u32::MAX, u32::MAX).is_err());
+    }
 }
