@@ -74,6 +74,7 @@ fn main() {
         "chaoxing_report_progress",
         "chaoxing_resolve_task_url",
         "chaoxing_sso_get_diag",
+        "checkpoint_session",
         "clear_chaoxing_data",
         "clear_runtime_logs",
         "clear_widget_snapshot",

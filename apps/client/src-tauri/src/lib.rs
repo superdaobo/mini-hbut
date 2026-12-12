@@ -594,6 +594,7 @@ pub fn run() {
             transport::tauri::auth::has_restorable_credentials,
             transport::tauri::auth::auto_relogin_from_stored,
             transport::tauri::auth::set_offline_user_context,
+            transport::tauri::auth::checkpoint_session,
             transport::tauri::auth::get_cookies,
             transport::tauri::auth::refresh_session,
             transport::tauri::grades::sync_grades,

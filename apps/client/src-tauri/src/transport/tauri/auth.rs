@@ -1609,9 +1609,31 @@ pub(crate) async fn set_offline_user_context(
 }
 
 #[tauri::command]
-pub(crate) async fn get_cookies(state: State<'_, AppState>) -> Result<String, String> {
+pub(crate) async fn checkpoint_session(
+    state: State<'_, AppState>,
+    student_id: String,
+) -> Result<bool, String> {
+    application::AuthService::new(application::ApplicationContext::new(
+        state.client.clone(),
+        DB_FILENAME,
+    ))
+    .checkpoint_session(student_id)
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn get_cookies(
+    state: State<'_, AppState>,
+    student_id: Option<String>,
+) -> Result<String, String> {
     let client = state.client.read().await;
-    Ok(client.get_cookies())
+    match student_id {
+        Some(id) => client
+            .cookies_for_account(&id)
+            .ok_or_else(|| "当前登录会话不可用".to_owned()),
+        None => Ok(client.get_cookies()),
+    }
 }
 
 #[tauri::command]

@@ -1078,7 +1078,18 @@ impl HbutClient {
         crate::school_verify::flow::merge_cookie_headers(&[&primary, &fallback])
     }
 
-    /// 获取当前 Cookie（用于前端存储/调试；保留旧 Code/Auth/Jwxt/ChaoxingJwxt 标签兼容）
+    /// A stale WebView task must not save or report another account's cookie jar.
+    pub(crate) fn cookies_for_account(&self, student_id: &str) -> Option<String> {
+        let id = student_id.trim();
+        let current = self.user_info.as_ref()?.student_id.trim();
+        if !self.is_logged_in || id.is_empty() || current != id {
+            return None;
+        }
+        let cookies = self.get_cookies();
+        (!cookies.is_empty()).then_some(cookies)
+    }
+
+    /// 获取当前 Cookie（保留旧 Code/Auth/Jwxt/ChaoxingJwxt 标签兼容）
     pub fn get_cookies(&self) -> String {
         let mut all_cookies = Vec::new();
         // 旧标签（兼容 restore_session / 前端）

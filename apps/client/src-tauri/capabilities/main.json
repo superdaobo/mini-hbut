@@ -86,6 +86,7 @@
     "allow-chaoxing-report-progress",
     "allow-chaoxing-resolve-task-url",
     "allow-chaoxing-sso-get-diag",
+    "allow-checkpoint-session",
     "allow-clear-chaoxing-data",
     "allow-clear-runtime-logs",
     "allow-clear-widget-snapshot",

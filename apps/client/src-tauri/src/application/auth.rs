@@ -451,6 +451,25 @@ impl AuthService {
         Ok(())
     }
 
+    /// Keep the read guard through verification. Logout and account deletion
+    /// take the write guard and cannot race a late commit back into SQLite.
+    pub(crate) async fn checkpoint_session(
+        &self,
+        student_id: String,
+    ) -> Result<bool, ApplicationError> {
+        let client = self.context.client_handle().read_owned().await;
+        let path = self.context.db_path().to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            let cookies = client
+                .cookies_for_account(&student_id)
+                .ok_or_else(|| ApplicationError::validation("当前账号没有可保存的会话"))?;
+            db::checkpoint_session_cookie(&path, &student_id, &cookies)
+                .map_err(|_| ApplicationError::storage("无法确认本地加密会话"))
+        })
+        .await
+        .map_err(|_| ApplicationError::internal("本地会话保存任务中断"))?
+    }
+
     /// 刷新会话（保持登录态），返回最新用户信息。
     pub async fn refresh_session(&self) -> Result<UserInfo, ApplicationError> {
         let handle = self.context.client_handle();
@@ -780,6 +799,28 @@ mod tests {
     /// 运行时构造测试值，避免在测试源码中固化明文密码学值。
     fn test_value(label: &str) -> String {
         format!("{label}-{}", std::process::id())
+    }
+
+    #[tokio::test]
+    async fn checkpoint_is_account_scoped_and_cannot_revive_signed_out_cookies() {
+        let (service, path) = test_service("checkpoint");
+        let sid = "fixture-a";
+        let cookies = format!("Auth: AUTHOR=fixture-{}", std::process::id());
+        db::update_user_session_cookies_only(&path, sid, &cookies).unwrap();
+        service.switch_active_account(sid).await.unwrap();
+        assert!(service
+            .checkpoint_session("fixture-b".into())
+            .await
+            .is_err());
+        assert!(service.checkpoint_session(sid.into()).await.unwrap());
+        assert!(db::stored_session_cookie(&path, Some("fixture-b"))
+            .unwrap()
+            .is_none());
+        service.logout().await.unwrap();
+        assert!(service.checkpoint_session(sid.into()).await.is_err());
+        assert!(db::stored_session_cookie(&path, Some(sid))
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
