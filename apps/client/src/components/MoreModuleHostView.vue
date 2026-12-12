@@ -14,6 +14,7 @@ import {
 import { decideFrameSandbox } from '../utils/more_modules/frame_sandbox'
 import { useI18n } from '../utils/app_i18n'
 import { useModuleAccess } from '../features/more/useModuleAccess'
+import { useModuleDocument } from '../features/more/useModuleDocument'
 import ModulePermissions from '../features/more/ModulePermissions.vue'
 import { openExternal } from '../utils/external_link'
 import { pushDebugLog } from '../utils/debug_logger'
@@ -56,20 +57,12 @@ const frameKey = ref(0)
 /** 身份就绪补刷或切号/登出隔离触发的安全重载计数 */
 const frameReloadNonce = ref(0)
 const frameRef = ref(null)
-const frameContentHeight = ref(0)
-const loading = ref(true)
-const loadError = ref('')
-const externalOpenUrl = ref('')
-const loadHint = ref('')
+const frameDocument = useModuleDocument()
+const { loading, loadError, loadHint, externalOpenUrl } = frameDocument
 const usedCapacitorLocalFallback = ref(false)
-const usedRemoteFirst = ref(false)
 /** 游戏上报的运行模式（SDK notifyMode）：verified / compatibility / standalone */
 const gameRuntimeMode = ref('')
-/** 宿主桥拒绝记录（诊断用；不含任何 payload） */
-
-let loadingGuardTimer = null
-let frameSizeHintTimer = null
-let capacitorFallbackTimer = null
+let hostDisposed = false
 let hostBridge = null
 /** 游乐场能力开关（远程配置驱动；必须是响应式，origin 白名单与桥都要随其更新）/ */
 const hostFlags = ref({ ...DEFAULT_GAME_CENTER_FLAGS })
@@ -93,12 +86,13 @@ const sessionVerified = computed(() => authStore.sessionVerified && !isTestAccou
 
 /** 加载游乐场能力开关（远程配置；失败时用安全默认值，不影响既有模块行为） */
 const loadHostFlags = async () => {
-  try {
-    hostFlags.value = resolveEffectiveGameCenterFlags(await fetchRemoteConfig({ force: false }))
-  } catch {
-    hostFlags.value = resolveEffectiveGameCenterFlags(null)
+  let config = null
+  if (!isTestAccountSession()) {
+    try { config = await fetchRemoteConfig({ force: false }) } catch { /* 离线沿用默认值 */ }
   }
-  rebuildHostBridge()
+  if (hostDisposed) return
+  hostFlags.value = resolveEffectiveGameCenterFlags(config)
+  if (ready.value) rebuildHostBridge()
 }
 
 const safeText = (value) => String(value ?? '').trim()
@@ -106,7 +100,6 @@ const safeText = (value) => String(value ?? '').trim()
 const moduleName = computed(() => safeText(props.session?.module_name) || '远程模块')
 const moduleId = computed(() => safeText(props.session?.module_id))
 const moduleVersion = computed(() => safeText(props.session?.version))
-const minCompatibleVersion = computed(() => safeText(props.session?.min_compatible_version))
 const moduleChannel = computed(() => safeText(props.session?.channel) || 'main')
 const invalidReason = computed(() => safeText(props.session?.invalid_reason || props.session?.invalidReason))
 const resolvedPreviewSource = computed(() => resolveModuleHostPreviewSource(props.session || {}))
@@ -308,58 +301,6 @@ const frameSandbox = computed(() =>
   })
 )
 
-const hasEmbeddedFrameHeight = computed(() => frameContentHeight.value > 0)
-
-const clearLoadingGuardTimer = () => {
-  if (loadingGuardTimer) {
-    clearTimeout(loadingGuardTimer)
-    loadingGuardTimer = null
-  }
-}
-
-const clearFrameSizeHintTimer = () => {
-  if (frameSizeHintTimer) {
-    clearTimeout(frameSizeHintTimer)
-    frameSizeHintTimer = null
-  }
-}
-
-const clearCapacitorFallbackTimer = () => {
-  if (capacitorFallbackTimer) {
-    clearTimeout(capacitorFallbackTimer)
-    capacitorFallbackTimer = null
-  }
-}
-
-const scheduleFrameSizeFallback = () => {
-  // iOS WKWebView 有时不会发送 mini-hbut:module-size 消息，
-  // 超时后设置一个默认高度让 iframe 可见，避免黑屏
-  clearFrameSizeHintTimer()
-  frameSizeHintTimer = window.setTimeout(() => {
-    if (frameContentHeight.value > 0 || loadError.value) return
-    // 默认设为 800px 以保证内容可见，后续收到真实高度再调整
-    frameContentHeight.value = 800
-    loading.value = false
-    loadHint.value = '模块页面已加载，使用默认显示高度。'
-    pushDebugLog('ModuleHost', `使用默认高度 800px（模块未上报尺寸）`, 'info')
-    // iOS 额外检测：如果 iframe 内容实际为空（白屏），10 秒后提供外部打开选项
-    // 平台判断统一收敛到 src/platform/runtime.ts（单一来源）
-    const isIos = isIOSLike()
-    if (isIos) {
-      window.setTimeout(() => {
-        if (frameContentHeight.value === 800 && !loadError.value) {
-          const src = frameSrc.value
-          if (src && src.startsWith('http')) {
-            externalOpenUrl.value = sanitizeModuleLaunchUrl(src)
-            loadHint.value = 'iOS 设备可能无法嵌入显示，可尝试在浏览器中打开。'
-            pushDebugLog('ModuleHost', `iOS 白屏检测触发，提供外部打开`, 'warn', { src: moduleOriginForLog(src) })
-          }
-        }
-      }, 6000)
-    }
-  }, 3500)
-}
-
 const tryCapacitorLocalFallback = () => {
   const fallbackUrl = capacitorLocalFallbackUrl.value
   if (!fallbackUrl) return false
@@ -371,26 +312,11 @@ const tryCapacitorLocalFallback = () => {
 
 // Android 连接拒绝重试：检测到 127.0.0.1 连接失败时自动切换远程 URL
 const scheduleConnectionRefusedRetry = () => {
-  capacitorFallbackTimer = window.setTimeout(() => {
-    if (frameContentHeight.value > 0) return
-    if (usedCapacitorLocalFallback.value) return
-    const currentSrc = frameSrc.value
-    if (!currentSrc || !currentSrc.includes('127.0.0.1')) return
-    if (tryCapacitorLocalFallback()) {
-      loadHint.value = '本地桥接连接超时，切换到备用地址...'
-    }
-  }, 3000)
+  frameDocument.afterDelay(3000, () => {
+    if (!isLocalModuleBridgePreviewUrl(frameSrc.value)) return
+    if (tryCapacitorLocalFallback()) loadHint.value = t('more.host.fallback')
+  })
 }
-
-const scheduleFrameSizeHint = () => {
-  clearFrameSizeHintTimer()
-  frameSizeHintTimer = window.setTimeout(() => {
-    if (frameContentHeight.value > 0 || loadError.value) return
-    loadHint.value = '模块页面已加载，正在等待模块上报真实高度。'
-  }, 1200)
-}
-
-let remoteProbeSeq = 0
 
 /**
  * #1436：游乐场远端 HTTPS-first 404 自动降级探测。
@@ -400,10 +326,10 @@ let remoteProbeSeq = 0
 const verifyRemoteFirstAvailability = async (targetUrl) => {
   const url = safeText(targetUrl)
   if (!url || !remoteFirstActive.value || remoteFallbackOverrideUrl.value || url !== remoteFirstUrl.value) return
-  const seq = ++remoteProbeSeq
+  const current = frameDocument.capture()
   try {
     const reachable = await probeOpenUrl(url)
-    if (seq !== remoteProbeSeq) return
+    if (!current()) return
     if (reachable) return
     if (!remoteFirstActive.value || activePreviewUrl.value !== url) return
     pushDebugLog('ModuleHost', '游乐场远端主源不可达或返回 404，触发自动降级', 'warn', {
@@ -421,22 +347,20 @@ const verifyRemoteFirstAvailability = async (targetUrl) => {
         approvedRemoteOrigins: approvedRemoteOrigins.value
       })) continue
       const candidateOk = await probeOpenUrl(nextUrl)
-      if (seq !== remoteProbeSeq) return
+      if (!current()) return
       if (candidateOk) {
         remoteFallbackOverrideUrl.value = nextUrl
         frameKey.value += 1
         resetFrameState()
-        loadHint.value = '主线路不可达，已自动切换到备用线路...'
+        loadHint.value = t('more.host.fallback')
         return
       }
     }
     if (tryClassicFallback()) {
-      loadHint.value = '主线路不可达，已自动切换到备用线路...'
+      loadHint.value = t('more.host.fallback')
       return
     }
-    loading.value = false
-    loadError.value = '小游戏资源暂时不可用（404），请返回重试或切换线路。'
-    loadHint.value = ''
+    frameDocument.fail(t('more.host.unavailable'))
   } catch {
     // 探测异常时不误杀正常加载，由 iframe 自身继续处理
   }
@@ -460,22 +384,14 @@ const tryTrustedRemoteFallback = (reason) => {
     to: moduleOriginForLog(remote)
   })
   resetFrameState()
-  loadHint.value = '本地加载超时，已自动切换至官方安全线路...'
+  loadHint.value = t('more.host.fallback')
   return true
 }
 
 const resetFrameState = () => {
   hostBridge?.dispose()
   hostBridge = null
-  clearLoadingGuardTimer()
-  clearFrameSizeHintTimer()
-  clearCapacitorFallbackTimer()
-  remoteProbeSeq += 1
-  frameContentHeight.value = 0
-  loading.value = ready.value
-  loadError.value = ''
-  loadHint.value = ''
-  externalOpenUrl.value = ''
+  frameDocument.begin(ready.value)
   pushDebugLog('ModuleHost', `iframe 开始加载`, 'info', {
     src: moduleOriginForLog(frameSrc.value),
     previewMode: previewMode.value,
@@ -486,7 +402,7 @@ const resetFrameState = () => {
     void verifyRemoteFirstAvailability(remoteFirstUrl.value)
   }
   // WebView 某些场景下 iframe load 事件可能延迟，超时后先给出明确状态。
-  loadingGuardTimer = window.setTimeout(() => {
+  frameDocument.afterDelay(4500, () => {
     if (!loading.value) return
     pushDebugLog('ModuleHost', `加载超时（4.5s），iframe 未触发 load 事件`, 'warn', {
       src: moduleOriginForLog(frameSrc.value),
@@ -495,10 +411,10 @@ const resetFrameState = () => {
     // 本地 4398 若被 WKWebView 静默拦截未触发 load，自动切往受信任官方 HTTPS 地址
     if (tryTrustedRemoteFallback('加载超时（4.5s）')) return
     loading.value = false
-    loadHint.value = '模块页面已开始渲染，正在等待模块上报真实高度。'
+    loadHint.value = t('more.host.slow')
     // 同时启动连接拒绝兜底（Android 场景）
     scheduleConnectionRefusedRetry()
-  }, 4500)
+  })
 }
 
 const {
@@ -540,13 +456,8 @@ const handleFrameSizeMessage = (event) => {
   if (moduleVersion.value && nextVersion && nextVersion !== moduleVersion.value) return
 
   const nextHeight = Math.ceil(Number(payload.height) || 0)
-  if (nextHeight <= 0) return
-
-  clearLoadingGuardTimer()
-  clearFrameSizeHintTimer()
-  frameContentHeight.value = nextHeight
-  loading.value = false
-  loadHint.value = ''
+  if (!Number.isFinite(nextHeight) || nextHeight <= 0) return
+  frameDocument.visible()
 }
 
 /**
@@ -737,6 +648,8 @@ const publishGameDiag = (entry) => {
 /** 创建（或重建）宿主桥：iframe remount / origin 白名单变化时必须整体替换 */
 const rebuildHostBridge = () => {
   hostBridge?.dispose()
+  hostBridge = null
+  if (hostDisposed || !ready.value || loadError.value) return
   const policy = evaluateGameTrustPolicy()
   // DEV 诊断：闸门结论与失败原因（没有它时「票据为空」无法归因）
   publishGameDiag({
@@ -811,30 +724,32 @@ const panelIdentitySync = createModuleHostIdentitySyncController({
   reloadFrame: reloadFrameForIdentitySync
 })
 
+// 异步配置也可能改变允许的来源。不能让旧文档的权限或探测跨越这一边界。
+watch(ready, () => {
+  unregisterModuleInstance()
+  resetFrameState()
+})
+
+watch(loadError, (error) => {
+  if (!error) return
+  unregisterModuleInstance()
+  hostBridge?.dispose()
+  hostBridge = null
+}, { flush: 'sync' })
+
 const handleLoad = () => {
-  clearLoadingGuardTimer()
-  clearCapacitorFallbackTimer()
-  loading.value = false
-  loadError.value = ''
+  if (!frameDocument.visible()) return
   // iframe 完成加载后 contentWindow 才可用：在此重建宿主桥（来源白名单同步刷新）
   rebuildHostBridge()
   // #1168 T07：新文档加载完成时重新登记实例（旧实例已在 reload/地址变化时注销）
   void registerModuleInstance()
   pushDebugLog('ModuleHost', `iframe onload 触发`, 'info', {
-    src: moduleOriginForLog(frameSrc.value),
-    hasHeight: frameContentHeight.value > 0
+    src: moduleOriginForLog(frameSrc.value)
   })
-  if (!frameContentHeight.value) {
-    scheduleFrameSizeHint()
-    scheduleFrameSizeFallback()
-  }
 }
 
 const handleError = () => {
-  clearLoadingGuardTimer()
-  clearFrameSizeHintTimer()
-  clearCapacitorFallbackTimer()
-  clearFrameSizeHintTimer()
+  if (loadError.value || hostDisposed) return
   pushDebugLog('ModuleHost', `iframe onerror 触发`, 'error', {
     src: moduleOriginForLog(frameSrc.value),
     previewMode: previewMode.value
@@ -843,28 +758,12 @@ const handleError = () => {
   if (classicFallbackUrl.value && tryClassicFallback()) return
   // 本地 4398 加载失败时，优先自动切往受信任官方 HTTPS 地址
   if (tryTrustedRemoteFallback('加载失败')) return
-  // 连接拒绝检测：本地桥接失败时尝试降级
-  const currentSrc = frameSrc.value
-  if (currentSrc && currentSrc.includes('127.0.0.1')) {
-    if (tryCapacitorLocalFallback()) return
-  }
-  // 远端加载失败时尝试降级到本地 Capacitor 缓存
   if (tryCapacitorLocalFallback()) return
-  loading.value = false
-  frameContentHeight.value = 0
-  // iOS 特殊处理：提供外部浏览器打开选项（优先给公网受信任 HTTPS 地址而非 127.0.0.1）
-  const isIos = isIOSLike()
-  const externalCandidate = trustedRemoteOpenUrl.value || currentSrc
-  if (isIos && externalCandidate && externalCandidate.startsWith('http')) {
-    loadError.value = '当前设备不支持嵌入加载，请点击下方按钮在浏览器中打开。'
-    externalOpenUrl.value = sanitizeModuleLaunchUrl(externalCandidate)
-  } else {
-    loadError.value =
-      previewMode.value === 'capacitor-local'
-        ? '本地模块页面加载失败，请返回更多页重新下载后再试。'
-        : '模块页面加载失败，请返回更多页后重试。'
-  }
-  loadHint.value = ''
+  const external = isIOSLike() ? trustedRemoteOpenUrl.value : ''
+  frameDocument.fail(
+    t(external ? 'more.host.openOutside' : 'more.host.failed'),
+    external ? sanitizeModuleLaunchUrl(external) : ''
+  )
 }
 
 watch(
@@ -872,6 +771,7 @@ watch(
   (next, previous) => {
     // #1168 T07：地址变化 = 换实例（旧上下文不得继续持有受控请求能力）
     if (previous && next !== previous) unregisterModuleInstance()
+    usedCapacitorLocalFallback.value = false
     remoteFirstActive.value = true
     remoteFallbackOverrideUrl.value = ''
     usedTrustedRemoteFallback.value = false
@@ -905,7 +805,7 @@ watch(
 const handleAppEmbedResumeEvent = async (event) => {
   const view = String(event?.detail?.view || '')
   if (view && view !== 'more_module_host') return
-
+  const current = frameDocument.capture()
   const detail = event?.detail || {}
   const usesLoopback = isLocalModuleBridgePreviewUrl(safeText(previewUrl.value))
   let bridgeOk = detail.bridgeOk !== false
@@ -920,9 +820,8 @@ const handleAppEmbedResumeEvent = async (event) => {
     }
   }
 
-  loadError.value = ''
-  loadHint.value = ''
-  externalOpenUrl.value = ''
+  if (!current()) return
+  remoteFallbackOverrideUrl.value = ''
   usedCapacitorLocalFallback.value = false
   usedTrustedRemoteFallback.value = false
   remoteFirstActive.value = true
@@ -932,13 +831,7 @@ const handleAppEmbedResumeEvent = async (event) => {
     if (tryCapacitorLocalFallback()) {
       return
     }
-    loading.value = false
-    loadError.value =
-      '模块本地服务暂时不可用。可点右上角重试；或返回更多页重新进入/下载模块。'
-    const raw = safeText(props.session?.open_url || props.session?.preview_url)
-    if (raw && raw.startsWith('http') && !isLocalModuleBridgePreviewUrl(raw)) {
-      externalOpenUrl.value = sanitizeModuleLaunchUrl(raw)
-    }
+    frameDocument.fail(t('more.host.bridge'), sanitizeModuleLaunchUrl(trustedRemoteOpenUrl.value))
     return
   }
 
@@ -958,11 +851,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  hostDisposed = true
   unregisterModuleInstance()
   panelIdentitySync.dispose()
-  clearLoadingGuardTimer()
-  clearFrameSizeHintTimer()
-  clearCapacitorFallbackTimer()
   hostBridge?.dispose()
   hostBridge = null
   window.removeEventListener('message', handleModuleFetchMessage)
@@ -995,15 +886,11 @@ onBeforeUnmount(() => {
         <TEmptyState type="empty" :message="emptyStateMessage" />
       </div>
 
-      <div
-        v-else
-        class="module-frame-shell"
-        :class="{ 'module-frame-shell--content': hasEmbeddedFrameHeight }"
-      >
+      <div v-else class="module-frame-shell">
         <div v-if="loading" class="module-loading-overlay">
-          <TEmptyState type="loading" message="正在加载模块页面..." />
+          <TEmptyState type="loading" :message="loadHint || t('more.host.loading')" />
         </div>
-        <div v-if="loadError" class="module-frame-error">
+        <div v-if="loadError" class="module-frame-error" role="alert">
           {{ loadError }}
           <button class="external-open-btn" @click="reloadFrame">重试</button>
           <!-- #905：远端 HTTPS 加载失败时允许切回既有解析地址（兼容模式），不是死路 -->
@@ -1014,24 +901,19 @@ onBeforeUnmount(() => {
             在浏览器中打开
           </button>
         </div>
-        <div v-else-if="loadHint" class="module-frame-hint">
-          {{ loadHint }}
-          <button v-if="externalOpenUrl" class="external-open-btn" @click="openExternal(externalOpenUrl)">
-            在浏览器中打开
-          </button>
-        </div>
+        <div v-else-if="loadHint && !loading" class="module-frame-hint" role="status">{{ loadHint }}</div>
         <iframe
+          v-if="!loadError"
           :key="`${frameKey}-${frameReloadNonce}`"
           ref="frameRef"
           class="module-frame"
-          :class="{ 'module-frame--content': hasEmbeddedFrameHeight }"
           :src="frameSrc"
           :sandbox="frameSandbox"
           allow="fullscreen 'none'; clipboard-write 'none'; clipboard-read 'none'; geolocation 'none'; camera 'none'; microphone 'none'"
           referrerpolicy="no-referrer"
           loading="eager"
-          @load="handleLoad"
-          @error="handleError"
+          @load="$event.currentTarget === frameRef && handleLoad()"
+          @error="$event.currentTarget === frameRef && handleError()"
         ></iframe>
       </div>
     </div>
@@ -1107,12 +989,6 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
-.module-frame-shell--content {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
 .module-loading-overlay {
   position: absolute;
   inset: 0;
@@ -1120,8 +996,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.78));
+  background: color-mix(in srgb, var(--ui-surface) 85%, transparent);
   backdrop-filter: blur(6px);
 }
 
@@ -1133,11 +1008,6 @@ onBeforeUnmount(() => {
   min-height: 0;
   border: 0;
   background: transparent;
-}
-
-.module-frame--content {
-  flex: 1;
-  min-height: 0;
 }
 
 .module-frame-error,
@@ -1159,7 +1029,8 @@ onBeforeUnmount(() => {
 }
 
 .module-frame-hint {
-  background: rgba(59, 130, 246, 0.12);
+  pointer-events: none;
+  background: var(--ui-surface);
   color: color-mix(in oklab, var(--ui-primary) 78%, #1d4ed8 22%);
 }
 
