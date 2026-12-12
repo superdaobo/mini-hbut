@@ -33,6 +33,9 @@ type View = {
   offline: boolean
   fetchBalance: (options?: { forceNetwork: boolean }) => Promise<void>
   usageStats: unknown
+  activeMeter: string
+  forecast: { days: number } | null
+  switchMeter: (kind: 'light' | 'ac') => void
   payQr: string
   showPayQr: boolean
   loadUsageStats: () => Promise<void>
@@ -114,6 +117,53 @@ afterEach(() => {
 })
 
 describe('electricity screen lifecycle', () => {
+  it('switches trends on demand, uses the actual secondary layer and never binds it', async () => {
+    dualRoom()
+    const first = delayed<object>()
+    lookup.mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ success: true, quantity: 12, room_verify: 'air' })
+    const { view } = await mount('A')
+    expect(lookup).toHaveBeenCalledTimes(1)
+    expect(lookup).toHaveBeenCalledWith('electricity_usage_stats',
+      expect.objectContaining({ roomVerify: 'light', roomPath: ['a', 'b', '1', 'light'], localSnapshot: true }))
+    view.switchMeter('ac')
+    await flush()
+    expect(lookup).toHaveBeenLastCalledWith('electricity_usage_stats',
+      expect.objectContaining({ roomVerify: 'air', roomPath: ['a', 'b', '2', 'air'], updateBinding: false }))
+    first.resolve({ success: true, room_verify: 'light', quantity: 6 })
+    await flush()
+    expect(view.usageStats).toMatchObject({ room_verify: 'air', quantity: 12 })
+    view.switchMeter('light')
+    await flush()
+    expect(view.usageStats).toMatchObject({ room_verify: 'light', quantity: 6 })
+    expect(lookup).toHaveBeenCalledTimes(2)
+    expect(readDorm('A')?.path).toEqual(dual)
+  })
+
+  it('uses a matching local snapshot without another balance lookup when the trend is missing', async () => {
+    saveDorm('A', path)
+    lookup.mockResolvedValueOnce({ success: false, points: [] })
+    const { view } = await mount('A')
+    expect(view.usageStats).toMatchObject({ quantity: '42' })
+    expect(view.forecast).toBeNull()
+    expect(balance).toHaveBeenCalledTimes(1)
+  })
+
+  it('combines only the corresponding meter balance and confirmed day series', async () => {
+    dualRoom()
+    const series = [1, 2, 3].map(i => {
+      const d = new Date()
+      d.setDate(d.getDate() - i)
+      return { date: [d.getFullYear(),d.getMonth()+1,d.getDate()].join('-'), value: 4 }
+    })
+    lookup.mockResolvedValue({ success: true, source: 'selected', room_verify: 'light', meter_verified: true, points: series })
+    const { view } = await mount('A')
+    expect(view.forecast?.days).toBe(10.5)
+    view.switchMeter('ac')
+    await flush()
+    expect(view.forecast).toBeNull()
+  })
+
   it('starts both meter reads together, publishes one combined widget and preserves a real zero', async () => {
     dualRoom()
     const first = delayed<object>()

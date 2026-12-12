@@ -77,6 +77,14 @@ describe('electricity month series (#1310)', () => {
     expect(hadInvalidLabels).toBe(true)
   })
 
+  it('keeps measured zero and never replaces a valid month with an absent reading', () => {
+    const result = normalizeMonthSeries([
+      { label: '2026.10', value: 0 }, { label: '2026.10', value: null },
+      { label: '2026.11', value: '' }, { label: '2026.12', value: 'not recorded' }
+    ])
+    expect(result.points.map(point => point.value)).toEqual([0])
+  })
+
   it('滚动窗口标签以当前月结尾，供后端派生使用', () => {
     const now = new Date(2026, 10, 15)
     expect(buildRollingMonthLabels(6, now)).toEqual([

@@ -1,5 +1,6 @@
 <script setup>
-import { dormLayers } from '../domain/electricity'
+import { dormLayers, meterText } from '../domain/electricity'
+import { dailyUsage } from '../domain/meterUsage'
 import { useMeterBalances } from '../features/electricity/useMeterBalances'
 import ElectricityMeterCard from '../features/electricity/ElectricityMeterCard.vue'
 import { captureAcademicSession } from '../features/academic/academicSession'
@@ -9,19 +10,17 @@ import { shallowRef, ref, onMounted, onBeforeUnmount, computed, watch, nextTick 
 import { useElectricityPayment } from '../features/electricity/useElectricityPayment'
 import { formatRelativeTime } from '../utils/time.js'
 import { fetchDormitoryDataset } from '../utils/static_resource_cache.js'
-import { invokeNative, isTauriRuntime } from '../platform/native'
-import { showToast } from '../utils/toast'
+import { useMeterTrends } from '../features/electricity/useMeterTrends'
 // #791：t 为 JS 逻辑内取词 / tf 整句插值（模板响应式取词用下方 useI18n 的 t）
 import { t, tf } from '../utils/app_i18n'
 import { normalizeMonthSeries } from '../utils/electricity_month_series'
 import {
-  containsMisleadingRoomHint,
   isUsageSnapshotOnly,
   resolveUsageEmptyText
 } from '../utils/electricity_usage_ui'
 import { TPageHeader, TEmptyState } from './templates'
 import { useI18n } from '../utils/app_i18n'
-import { isTestAccountSession } from '../utils/test_account.js'
+import { isTestAccountSession, isTestAccountStudentId } from '../utils/test_account.js'
 
 const props = defineProps({
   studentId: { type: String, default: '' }
@@ -142,62 +141,43 @@ const handleSelect = (level, value) => {
 }
 
 const handleBack = () => emit('back')
-const handleLogout = () => emit('logout')
 
 const { payLoading, payDisabled, showPayQr, payQr, openElectricityPay, togglePayQr } =
   useElectricityPayment(() => props.studentId, () => selectedPath.value)
-const usageStats = ref(null)
-const usageLoading = ref(false)
-const usageError = ref('')
+const demoMode = computed(() => isTestAccountStudentId(props.studentId) || isTestAccountSession())
+const roomLabelText = () => {
+  if (!currentRoom.value) return ''
+  return [currentArea.value, currentBuilding.value, currentLevel.value, currentRoom.value]
+    .map(node => node?.label).filter(Boolean).join(' ')
+}
+const {
+  usageStats, usageLoading, usageError, activeMeter, forecast, bindingUnconfirmed, switchMeter, loadUsageStats
+} = useMeterTrends(() => props.studentId, meterTargets, roomLabelText, primary, secondary)
+const forecastLabel = computed(() => {
+  if (!forecast.value) return ''
+  if (forecast.value.days < 1) return tLocale('electricity.usage.underDay')
+  return tf('electricity.usage.daysLeft', { n: Number(forecast.value.days.toFixed(1)) })
+})
+const forecastRate = computed(() => forecast.value ? tf('electricity.usage.average', {
+  count: forecast.value.count, average: forecast.value.average.toFixed(2)
+}) : '')
 /** 趋势视图：week | month */
 const usageTab = ref('week')
 /** 交互选中的柱 */
 const selectedBarIdx = ref(-1)
 const chartReady = ref(false)
 
-// #737：一码通接口的周/月列表顺序不保证（月视图含电表开户以来全部月份），
-// 按标签中的数字段逐级数值比较做升序排序（如 2024-01 < 2024-10 < 2025-01），
-// 解析失败的字段保持原相对顺序（Array.sort 稳定）。
-const comparePointLabel = (a, b) => {
-  const extract = (p) =>
-    String(p?.label || p?.date || p?.fullLabel || '')
-      .match(/\d+/g)
-      ?.map(Number) ?? []
-  const na = extract(a)
-  const nb = extract(b)
-  const len = Math.max(na.length, nb.length)
-  for (let i = 0; i < len; i += 1) {
-    const va = na[i] ?? -1
-    const vb = nb[i] ?? -1
-    if (va !== vb) return va - vb
-  }
-  return 0
-}
-
-const mapPoints = (pts, short = true) => {
-  if (!Array.isArray(pts)) return []
-  return [...pts].sort(comparePointLabel).map((p) => {
-    const full = String(p?.label || p?.date || p?.fullLabel || '—')
-    const label = short
-      ? full.replace(/^\d{4}-?/, '').slice(0, 5) || full
-      : full
-    return {
-      label,
-      fullLabel: full,
-      value: Number(p?.value ?? p?.dayuse ?? 0) || 0,
-      // 缺省单位按当前语言兜底（后端有 unit 时用后端值）
-      unit: p?.unit || t('electricity.usage.kwh')
-    }
-  })
-}
-
-const weekPoints = computed(() => mapPoints(usageStats.value?.points))
+const weekPoints = computed(() =>
+  dailyUsage(usageStats.value?.points, new Date(), tLocale('electricity.usage.kwh'))
+)
 
 // #1310：月序列按月解析/去重/升序；「本月」只认当前自然月
 const monthSeries = computed(() =>
   normalizeMonthSeries(usageStats.value?.month_points || usageStats.value?.monthPoints)
 )
-const monthPoints = computed(() => monthSeries.value.points)
+const monthPoints = computed(() => monthSeries.value.points.map(point => ({
+  ...point, unit: tLocale('electricity.usage.kwh')
+})))
 const monthMissingCurrent = computed(
   () =>
     usageTab.value === 'month' &&
@@ -248,25 +228,8 @@ const periodSum = computed(() =>
   activePoints.value.reduce((s, p) => s + (Number(p.value) || 0), 0)
 )
 
-const todayUse = computed(
-  () => usageStats.value?.today_use ?? usageStats.value?.todayUse ?? null
-)
-
-const selectedRoomLabel = computed(() => {
-  if (selectedPath.value.length === 4 && currentLevel.value) {
-    const room = currentLevel.value.children?.find(
-      (r) => r.value === selectedPath.value[3]
-    )
-    const parts = [
-      currentArea.value?.label,
-      currentBuilding.value?.label,
-      currentLevel.value?.label,
-      room?.label
-    ].filter(Boolean)
-    return parts.join(' ')
-  }
-  return ''
-})
+const todayUse = computed(() => meterText(usageStats.value?.today_use ?? usageStats.value?.todayUse))
+const selectedRoomLabel = computed(roomLabelText)
 
 const displayRoomName = computed(() => {
   // 优先展示「当前选择器」房间，避免仍显示绑定 101 造成误解
@@ -299,20 +262,8 @@ const usageEmptyText = computed(() =>
   })
 )
 
-const usageSnapshotQuantity = computed(() => {
-  const q = usageStats.value?.quantity
-  if (q == null || String(q).trim() === '') return ''
-  return String(q)
-})
-
-const usageSnapshotBalance = computed(() => {
-  const b = usageStats.value?.balance
-  if (b == null || String(b).trim() === '') return ''
-  return String(b)
-})
-
-/** 换房竞态：只应用最后一次 electricity_usage_stats 结果 */
-let usageRequestSeq = 0
+const usageSnapshotQuantity = computed(() => meterText(usageStats.value?.quantity))
+const usageSnapshotBalance = computed(() => meterText(usageStats.value?.balance))
 
 const selectBar = (i) => {
   selectedBarIdx.value = i
@@ -327,92 +278,13 @@ const switchUsageTab = (tab) => {
   })
 }
 
-const roomLabelText = () => {
-  if (selectedPath.value.length < 4) return ''
-  const room = currentRoom.value
-  return [
-    currentArea.value?.label,
-    currentBuilding.value?.label,
-    currentLevel.value?.label,
-    room?.label
-  ]
-    .filter(Boolean)
-    .join(' ')
-}
-
-const loadUsageStats = async ({ updateBinding = false } = {}) => {
-  const demo = isTestAccountSession()
-  if (!isTauriRuntime() && !demo) return
-  const session = captureAcademicSession(props.studentId)
-  if (!session.current()) return
-  const reqId = ++usageRequestSeq
-  const isCurrent = () => reqId === usageRequestSeq && session.current() && demo === isTestAccountSession()
-  usageLoading.value = true
-  usageError.value = ''
+watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
   selectedBarIdx.value = -1
   chartReady.value = false
-  try {
-    const roomId =
-      selectedPath.value.length === 4
-        ? String(selectedPath.value[3] || '').trim()
-        : ''
-    const acRoomId = currentRoom.value?.acRoom
-    const res = await invokeNative('electricity_usage_stats', {
-      studentId: props.studentId,
-      updateBinding: updateBinding === true && !!roomId && !demo,
-      roomPath: selectedPath.value.length ? [...selectedPath.value] : null,
-      roomVerify: roomId || null,
-      roomVerifyAlt: acRoomId || null,
-      roomLabel: roomLabelText() || null
-    })
-    // 过期响应丢弃（快速连切房间）
-    if (!isCurrent()) return
-    usageStats.value = res || null
-    const pts = res?.points
-    const monthPts = res?.month_points || res?.monthPoints
-    const hasPts = Array.isArray(pts) && pts.length
-    const hasMonth = Array.isArray(monthPts) && monthPts.length
-    if (res?.success === false && !hasPts && !hasMonth) {
-      // 已选房时避免后端/兜底文案回落成「请先选择宿舍」；
-      // 引导语匹配逻辑（后端中文词汇表）外移至 electricity_usage_ui.containsMisleadingRoomHint
-      const raw = String(res?.message || t('electricity.usage.errorNoData'))
-      usageError.value =
-        hasSelectedRoom.value && containsMisleadingRoomHint(raw)
-          ? t('electricity.usage.errorNoTrend')
-          : raw
-    } else if (hasPts || hasMonth) {
-      requestAnimationFrame(() => {
-        if (isCurrent()) chartReady.value = true
-      })
-    }
-    // 绑定已更新时轻提示（勿当成错误）
-    if (res?.bound_updated || res?.boundUpdated) {
-      const hint = String(res?.hint || '').trim()
-      if (hint) showToast(hint, 'success')
-    }
-  } catch (e) {
-    if (!isCurrent()) return
-    usageError.value = String(e?.message || e || t('electricity.usage.loadFailed'))
-    usageStats.value = null
-  } finally {
-    if (isCurrent()) {
-      usageLoading.value = false
-    }
-  }
-}
-
-watch(
-  () => [props.studentId, ...selectedPath.value],
-  () => {
-    usageRequestSeq += 1
-    usageStats.value = null
-    usageError.value = ''
-    chartReady.value = false
-    usageLoading.value = false
-  },
-  { flush: 'sync' }
-)
-onBeforeUnmount(() => { usageRequestSeq += 1 })
+  if (usageLoading.value || !usageStats.value) return
+  const frame = requestAnimationFrame(() => { chartReady.value = true })
+  cleanup(() => cancelAnimationFrame(frame))
+}, { flush: 'sync' })
 </script>
 
 <template>
@@ -476,6 +348,12 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
             </IOSSelect>
           </div>
         </div>
+        <p v-if="!demoMode" class="mt-3 text-label-md text-on-surface-variant">
+          {{ tLocale('electricity.binding.selectHint') }}
+        </p>
+        <p v-if="bindingUnconfirmed" role="status" class="mt-2 text-label-md text-error">
+          {{ tLocale('electricity.binding.unconfirmed') }}
+        </p>
       </section>
 
       <!-- Loading State -->
@@ -531,11 +409,24 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
             <p v-if="usageSourceHint" class="bound-tag soft">{{ usageSourceHint }}</p>
           </div>
           <div class="seg">
-            <button type="button" :class="{ on: usageTab === 'week' }" @click="switchUsageTab('week')">{{ tLocale('electricity.usage.tabDay') }}</button>
-            <button type="button" :class="{ on: usageTab === 'month' }" @click="switchUsageTab('month')">{{ tLocale('electricity.usage.tabMonth') }}</button>
+            <button type="button" :aria-pressed="usageTab === 'week'" :class="{ on: usageTab === 'week' }" @click="switchUsageTab('week')">{{ tLocale('electricity.usage.tabDay') }}</button>
+            <button type="button" :aria-pressed="usageTab === 'month'" :class="{ on: usageTab === 'month' }" @click="switchUsageTab('month')">{{ tLocale('electricity.usage.tabMonth') }}</button>
           </div>
         </div>
-
+        <div v-if="meterTargets.length === 2" class="seg meter-switch" role="group" :aria-label="tLocale('electricity.usage.meter')">
+          <button type="button" :aria-pressed="activeMeter === 'light'" :class="{ on: activeMeter === 'light' }" @click="switchMeter('light')">
+            <span class="material-symbols-outlined" aria-hidden="true">lightbulb</span>
+            {{ tLocale('electricity.card.lighting') }}
+          </button>
+          <button type="button" :aria-pressed="activeMeter === 'ac'" :class="{ on: activeMeter === 'ac' }" @click="switchMeter('ac')">
+            <span class="material-symbols-outlined" aria-hidden="true">ac_unit</span>
+            {{ tLocale('electricity.card.ac') }}
+          </button>
+        </div>
+        <div v-if="forecast" role="status" class="meter-forecast">
+          <strong>{{ forecastLabel }}</strong>
+          <span>{{ forecastRate }}</span>
+        </div>
         <div v-if="usageLoading" class="util-muted pulse">{{ tLocale('electricity.usage.loadingSmart') }}</div>
 
         <div v-else-if="usageError && !activePoints.length" class="util-err-row">
@@ -565,8 +456,9 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
 
           <div
             class="ibar"
-            :class="{ ready: chartReady }"
+            :class="{ ready: chartReady, 'ibar-week': usageTab === 'week' && activePoints.length <= 7 }"
             role="listbox"
+            aria-orientation="horizontal"
             :aria-label="tLocale('electricity.usage.chartAria')"
             ref="ibarRef"
           >
@@ -578,6 +470,7 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
               role="option"
               :style="{ '--i': i }"
               :aria-selected="i === activePointIndex"
+              :aria-label="`${p.fullLabel} · ${p.value} ${p.unit}`"
               :class="{ active: i === activePointIndex }"
               @click="selectBar(i)"
             >

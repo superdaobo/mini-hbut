@@ -82,6 +82,7 @@ html[data-ui-appearance='liquid-glass'] .app-shell :is(
   .me-view .grid-item, .settings-section, .notify-message-card, .notify-empty, .permission-card, .sync-settings-card,
   .academic-panel, .grade-view .grade-filter-card, .grade-view .stat-card, .grade-view .grade-card,
   .calendar-view .controls, .calendar-view .calendar-table, .electricity-page .glass-card, .electricity-page .glass-card-info,
+  .electricity-page .util-card,
   .cx-hub .panel, .cx-hub .quick-card, .cx-hub .row-card, .cx-hub .search-wrap, .cx-hub .task-card:not(.urgent),
   .ai-view .ai-header, .ai-view .input-area, .ai-view .study-draft, .ai-view .message-row.assistant .bubble
 ) {

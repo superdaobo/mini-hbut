@@ -886,6 +886,8 @@ export const resolveTestAccountElectricityUsageStats = (args = {}) => {
   return {
     success: true,
     source: 'selected',
+    room_verify: roomVerify,
+    meter_verified: true,
     room_name: roomName,
     today_use: String(dailyValues[dailyValues.length - 1].toFixed(1)),
     points,

@@ -93,12 +93,15 @@ describe('SWAE setbindroom production path (not guessed multi-cmd)', () => {
 describe('electricity room switch trend empty-state (#488)', () => {
   it('ElectricityView reloads usage on full path and clears on partial path', () => {
     const vue = read('src/components/ElectricityView.vue')
-    expect(vue).toContain("invokeNative('electricity_usage_stats'")
-    expect(vue).toContain('roomVerify:')
+    const trends = read('src/features/electricity/useMeterTrends.ts')
+    expect(vue).toContain('useMeterTrends(')
+    expect(trends).toContain("invokeNative<Trend>('electricity_usage_stats'")
+    expect(trends).toContain('roomVerify:')
     expect(vue).toContain('void loadUsageStats()')
     // 改选中间级时清空旧房曲线，避免误导
-    expect(vue).toMatch(/selectedPath\.value\.length === 4[\s\S]*loadUsageStats/)
-    expect(vue).toContain('usageStats.value = null')
+    expect(vue).toMatch(/path\.length === 4[\s\S]*loadUsageStats\(\{ updateBinding: true/)
+    expect(trends).toContain('slots.light.value = empty()')
+    expect(trends).toContain('slots.ac.value = empty()')
     // 空态区分：不得再写死「暂无用电数据，请先选择宿舍」
     expect(vue).not.toContain('暂无用电数据，请先选择宿舍')
     expect(vue).toContain('usageEmptyText')

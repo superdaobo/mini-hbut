@@ -424,10 +424,47 @@ async function verifyQuickPages({ $, waitForHome, settle, shot, checkFit }) {
     }
     await checkFit()
     await shot('lg-' + name + '-night')
+    if (name === 'electricity') {
+      await verifyMeterChart(view, checkFit, settle, shot, 'night')
+    }
     await view.locator('header button').first().click()
     await waitForHome()
     await settle()
   }
+}
+
+async function verifyMeterChart(view, checkFit, settle, shot, suffix) {
+  const chart = view.locator('.usage-card')
+  const selectors = chart.locator('.meter-switch button')
+  const estimate = chart.locator('.meter-forecast strong')
+  await estimate.waitFor()
+  await chart.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await settle()
+  assert.equal(await selectors.count(), 2)
+  assert.equal(await selectors.first().getAttribute('aria-pressed'), 'true')
+  const light = await estimate.innerText()
+  assert.ok(light.length)
+  const values = chart.locator('.ibar-week.ready .ibar-val')
+  assert.equal(await values.count(), 7)
+  const width = await chart.locator('.ibar-week').evaluate(el => el.scrollWidth - el.clientWidth)
+  assert.ok(width <= 1, 'the full week must fit without horizontal scrolling')
+  assert.match(await chart.evaluate(el => getComputedStyle(el).backgroundImage), /gradient/)
+  await checkFit()
+  await shot('lg-meters-light-' + suffix)
+  await selectors.last().click()
+  await settle()
+  assert.equal(await selectors.last().getAttribute('aria-pressed'), 'true')
+  assert.notEqual(await estimate.innerText(), light)
+  assert.equal(await values.count(), 7)
+  await checkFit()
+  await shot('lg-meters-air-' + suffix)
+  await chart.locator('.util-card-head .seg button').last().click()
+  await settle()
+  assert.equal(await chart.locator('.ibar.ready .ibar-col').count(), 6)
+  assert.equal(await chart.locator('.ibar-week').count(), 0)
+  await selectors.first().click()
+  await settle()
+  assert.equal(await estimate.innerText(), light)
 }
 
 async function verifyGlass(tools) {
@@ -617,6 +654,12 @@ try {
       await $('.settings-page-header button').click()
       await $('.me-view').waitFor()
       await tab(0, '.dashboard-root')
+      await $('.home-quick-list > *').nth(3).click()
+      const meterView = $('.electricity-page')
+      await verifyMeterChart(meterView, tools.checkFit, tools.settle, shot, 'compact-' + locale)
+      await meterView.locator('header button').first().click()
+      await tools.waitForHome()
+      await tools.settle()
       await verifyCourseHub(tools, locale)
       await verifyStudySend(tools, locale)
     })
