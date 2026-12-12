@@ -185,6 +185,14 @@ html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"].ha
 .dashboard-root[data-home-layout="pocket"] .agenda-planner { padding-block: .3rem; }
 .dashboard-root[data-home-layout="pocket"] .agenda-planner .agenda-week { margin-bottom: .25rem; }
 .dashboard-root[data-pocket-tab="planner"] .dayline-top { margin: 0; }
+.dashboard-root[data-pocket-tab="planner"] .home-agenda.is-finding .pocket-landscape { height: 4.75rem; }
+.dashboard-root[data-pocket-tab="planner"] .dayline {
+  --node: var(--home-accent);
+  --agenda-green: var(--home-accent);
+  --soft: var(--chip);
+  --rail: var(--chip-edge);
+  --action: #1256c5;
+}
 .dashboard-root[data-pocket-tab="planner"] .dayline-item { padding-block: .25rem .5rem; gap: .05rem; }
 .dashboard-root[data-pocket-tab="planner"] .dayline-item.done .dayline-place { display: none; }
 .dashboard-root[data-pocket-tab="planner"] .dayline-now { height: 2.125rem; margin-bottom: .125rem; }

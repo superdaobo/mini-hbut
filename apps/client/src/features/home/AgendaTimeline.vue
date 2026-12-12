@@ -14,6 +14,7 @@ const props = defineProps<{
   offerGap: boolean
   gapLabel: string
   dayTitle: string
+  shortDate: string
   phase: string
   progress: number
   scheduleLabel: string
@@ -21,6 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{ inspect: [item: AgendaItem]; schedule: []; room: []; today: []; peek: [] }>()
 const { t } = useLocale()
 const showPast = ref(false)
+const finding = defineModel<boolean>('finding', { default: false })
 watch(() => props.plan.day.date, () => { showPast.value = false })
 const now = computed(() => new Date(props.minute * 60000))
 const currentMinute = computed(() => now.value.getHours() * 60 + now.value.getMinutes())
@@ -42,13 +44,21 @@ const gapTime = computed(() => {
 <template>
   <section class="dayline" :aria-label="dayTitle">
     <header class="dayline-top">
-      <h2>{{ dayTitle }}</h2>
-      <button v-if="!today" type="button" @click="emit('today')">{{ t('home.agenda.back') }}</button>
+      <h2 v-if="today">{{ finding ? t('home.slots.title') : dayTitle }}</h2>
+      <button v-else type="button" class="dayline-return" @click="emit('today')">
+        <strong>{{ shortDate }}</strong>
+        <span>{{ t('home.agenda.back') }}</span>
+      </button>
+      <button v-if="$slots.study" type="button" class="dayline-find"
+              :aria-pressed="finding" @click="finding = !finding">
+        <span>{{ t(finding ? 'home.slots.close' : 'home.slots.open') }}</span>
+      </button>
       <button type="button" @click="emit('schedule')">
         {{ scheduleLabel }} <i class="fas fa-chevron-right" aria-hidden="true"></i>
       </button>
     </header>
-    <div class="dayline-body">
+    <slot v-if="finding && $slots.study" name="study" />
+    <div v-else class="dayline-body">
       <button v-if="past.length > 2" type="button" class="dayline-history"
               :aria-expanded="showPast" @click="showPast = !showPast">
         {{ showPast ? t('home.maint.collapse') : t('home.layout.finished').replace('{n}', String(past.length)) }}
@@ -120,6 +130,17 @@ const gapTime = computed(() => {
   font-weight: 760;
 }
 .dayline-top button, .dayline-history { min-height: 44px; color: var(--agenda-green); font-weight: 650; font-size: .8125rem; }
+.dayline-top .dayline-return {
+  margin-right: auto;
+  display: grid;
+  align-content: center;
+  text-align: start;
+  line-height: 1.28;
+}
+.dayline-return strong { font-size: 1rem; color: var(--home-ink); }
+.dayline-return span { font-size: .75rem; }
+.dayline-find span { padding: .46rem .78rem; border-radius: 1.4rem; background: var(--soft); }
+.dayline-find[aria-pressed="true"] span { background: var(--action); color: white; }
 .dayline i.fa-chevron-right { font-size: .67rem; margin-left: .125rem; }
 .dayline-body { padding-left: 1.65rem; position: relative; }
 .dayline-body::before {

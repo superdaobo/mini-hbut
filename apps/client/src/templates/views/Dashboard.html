@@ -127,6 +127,8 @@
                     @edit="openQuickEntryEditor" @search="openHomeSearch"
                     :teacher="isTeacherHome" :today-i18n="todayI18n" :exams="agendaExams"
                     :classroom="!isTeacherHome && allowGap && focusItems.length < 2 && routineAllowed.has('classroom')"
+                    :study-allowed="!isTeacherHome && routineAllowed.has('classroom') && routineAllowed.has('exams')"
+                    @exams="navigateFromHome('exams')"
                     :campus-map="homeTitles.has('campus_map')" @building="openCampusBuilding"
                     :loading="todayLoading" :error="todayError" @classroom="openStudyRoom"
                     @retry="fetchTodayCourses({ forceRemote: true })"

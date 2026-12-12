@@ -13,6 +13,7 @@ import { planForDay } from './agendaNow'
 import type { HomeLayout } from '../../config/ui_settings'
 import AgendaDateRail from './AgendaDateRail.vue'
 import AgendaTimeline from './AgendaTimeline.vue'
+import AgendaStudyPeriods from './AgendaStudyPeriods.vue'
 import AgendaDetail from './AgendaDetail.vue'
 
 const props = defineProps<{
@@ -24,6 +25,7 @@ const props = defineProps<{
   todayI18n: TodayPanelI18n
   exams?: ExamTime[]
   classroom: boolean
+  studyAllowed: boolean
   campusMap: boolean
   loading: boolean
   error: string
@@ -32,6 +34,7 @@ const emit = defineEmits<{
   retry: []
   edit: []
   search: []
+  exams: []
   schedule: [target: ScheduleTarget]
   classroom: [slot: ClassroomSlot]
   building: [id: string]
@@ -43,6 +46,7 @@ const campusArt = import.meta.env.BASE_URL + 'splash/campus_illustration.webp'
 const finishedArt = import.meta.env.BASE_URL + 'splash/course_done_icon.webp'
 const selected = ref('')
 const expanded = ref(false)
+const finding = ref(false)
 const detail = ref<{ date: string; key: string }>()
 const preview = ref<number>()
 const hero = ref<HTMLElement>()
@@ -69,8 +73,8 @@ const previous = computed(() => {
   if (!day || day !== props.days[0] || !primary.value || plan.value?.mode !== 'later') return
   return day.items.filter(isFinished).sort((a, b) => b.endMinutes - a.endMinutes)[0]
 })
-const offerGap = computed(() => !expanded.value && props.classroom && !!props.exams && !!plan.value?.gap)
-const allowSuggestion = computed(() => !expanded.value && !offerGap.value && plan.value?.day === props.days[0] &&
+const offerGap = computed(() => !expanded.value && !finding.value && props.classroom && !!props.exams && !!plan.value?.gap)
+const allowSuggestion = computed(() => !expanded.value && !finding.value && !offerGap.value && plan.value?.day === props.days[0] &&
   !['during', 'soon'].includes(plan.value?.mode || ''))
 defineExpose({ allowSuggestion })
 const shown = computed(() => {
@@ -108,6 +112,7 @@ function openBuilding(id: string) {
 
 watch(() => props.days[0]?.date, () => chooseDay())
 watch(() => props.layout, () => chooseDay())
+watch([showTimeline, () => props.studyAllowed], () => { finding.value = false })
 watch(() => !plan.value || failed.value, missing => {
   if (missing && pocketTab.value === 'planner') pocketTab.value = 'pins'
 })
@@ -170,7 +175,7 @@ const isFinished = (item: AgendaItem) => {
 </script>
 
 <template>
-  <section class="home-agenda home-today-card" :aria-label="t(todayI18n.panelTitle)">
+  <section class="home-agenda home-today-card" :class="{ 'is-finding': finding }" :aria-label="t(todayI18n.panelTitle)">
     <div v-if="failed" class="agenda-placeholder">
       <span>{{ error }}</span>
       <button type="button" class="agenda-link" @click="emit('retry')">{{ t('common.retry') }}</button>
@@ -261,11 +266,17 @@ const isFinished = (item: AgendaItem) => {
       <div v-if="showTimeline" class="agenda-planner">
         <AgendaDateRail v-if="layout === 'pocket'" :days="days" :selected="plan.day"
                         @preview="previewDay" @choose="chooseDay" />
-        <AgendaTimeline :plan="plan" :today="plan.day === days[0]" :minute="minute"
+        <AgendaTimeline v-model:finding="finding" :plan="plan" :today="plan.day === days[0]" :minute="minute"
+                      :short-date="shortDate(plan.day.date)"
                       :teacher="teacher" :offer-gap="offerGap && !pocketMode" :gap-label="gapLabel"
                       :day-title="dayTitle" :phase="phase" :progress="progress" :schedule-label="t(todayI18n.viewSchedule)"
                       @today="chooseDay()" @peek="chooseDay(plan.target)" @room="findRoom"
-                        @inspect="inspect(plan.day, $event)" @schedule="openSchedule" />
+                      @inspect="inspect(plan.day, $event)" @schedule="openSchedule">
+          <template v-if="studyAllowed" #study>
+            <AgendaStudyPeriods :day="plan.day" :minute="minute" :exams="exams"
+                                @lookup="emit('classroom', $event)" @exams="emit('exams')" />
+          </template>
+        </AgendaTimeline>
       </div>
       <div v-if="!showTimeline && layout !== 'pocket' && shown.length" class="agenda-rows">
         <button v-for="item in shown" :key="item.key" class="agenda-row" :class="{ done: isFinished(item) }"
