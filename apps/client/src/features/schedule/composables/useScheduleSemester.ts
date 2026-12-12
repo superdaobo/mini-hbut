@@ -139,13 +139,17 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
     todayDateKey.value = formatLocalDateKey()
     const safeMeta = meta && typeof meta === 'object' ? meta : {}
     const resolvedSemester = String(safeMeta.semester || requestedSemester || semester.value || '').trim()
+    const nextStart = String(safeMeta.start_date || '').trim()
+    // 同一校历的缓存重验不能把正在查看的其他周拉回本周。换学期、校历调整和跟随本周时重新定位。
+    const keepSelection = hasMatchingMeta.value && !!resolvedSemester && metaSemester.value === resolvedSemester &&
+      !!nextStart && nextStart === startDateStr.value && selectedWeek.value !== currentWeek.value
     if (resolvedSemester) {
       semester.value = resolvedSemester
       semesterDraft.value = resolvedSemester
     }
     metaSemester.value = resolvedSemester
 
-    startDateStr.value = String(safeMeta.start_date || '').trim()
+    startDateStr.value = nextStart
     vacationNotice.value = String(safeMeta.vacation_notice || '').trim()
 
     const parsedWeeks = Number(safeMeta.total_weeks || 0)
@@ -160,7 +164,9 @@ export const useScheduleSemester = (options: ScheduleSemesterOptions) => {
       : 1
     const safeWeek = computedWeekOfToday > 0 ? computedWeekOfToday : fallbackWeek
     currentWeek.value = safeWeek
-    selectedWeek.value = safeWeek
+    if (!keepSelection || !Number.isInteger(selectedWeek.value) || selectedWeek.value < 1 || selectedWeek.value > totalWeeks.value) {
+      selectedWeek.value = safeWeek
+    }
 
     if (!isTestAccountSession()) {
       try {
