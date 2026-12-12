@@ -1,5 +1,6 @@
 <script setup>
-import { dormLayers as parseLayerIds, meterCacheKey, meterReading } from '../domain/electricity'
+import { dormLayers as parseLayerIds, meterCacheKey, meterReading, LOW_METER_KWH } from '../domain/electricity'
+import ElectricityMeterCard from '../features/electricity/ElectricityMeterCard.vue'
 import { captureAcademicSession } from '../features/academic/academicSession'
 import { demoDormPath, dormNodes, dormTree } from '../features/electricity/dormTree'
 import { normalizeDormPathValue, readDorm, saveDorm } from '../utils/dorm_selection'
@@ -241,7 +242,7 @@ const fetchBalance = async ({ retryCount = 0, forceNetwork = false } = {}) => {
         writeElectricityToWidget({
           quantity: widgetQuantity,
           room: widgetRoomLabel,
-          isLow: widgetQuantity < 10,
+          isLow: widgetQuantity < LOW_METER_KWH,
           updated_at: Number.isFinite(sourceTimestamp) && sourceTimestamp > 0
             ? new Date(sourceTimestamp).toISOString()
             : new Date().toISOString()
@@ -679,220 +680,27 @@ onBeforeUnmount(() => { usageRequestSeq += 1 })
         <p class="font-body-md text-body-md text-on-surface-variant">{{ tLocale('electricity.loading') }}</p>
       </div>
 
-      <!-- Results: Dual Billing Mode -->
-      <template v-else-if="balanceData && isDualBilling">
-        <!-- Lighting Billing Card (Warning style when low balance) -->
-        <section
-          :class="[
-            'rounded-2xl p-5 relative overflow-hidden',
-            parseFloat(balanceData.quantity) < 10 ? 'glass-card-warning' : 'glass-card-info'
-          ]"
-        >
-          <div class="absolute -right-4 -top-4 opacity-[0.15]">
-            <span
-              class="material-symbols-outlined text-9xl"
-              :class="parseFloat(balanceData.quantity) < 10 ? 'text-error' : 'text-primary'"
-              style="font-variation-settings: 'FILL' 1;"
-            >lightbulb</span>
-          </div>
-          <div class="flex justify-between items-start mb-4 relative z-10">
-            <div class="flex items-center gap-2">
-              <div
-                :class="[
-                  'rounded-full p-2 flex items-center justify-center',
-                  parseFloat(balanceData.quantity) < 10 ? 'bg-error-container text-error' : 'bg-primary-container/20 text-primary'
-                ]"
-              >
-                <span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">lightbulb</span>
-              </div>
-              <h3 class="font-headline-sm text-headline-sm text-on-surface">{{ tLocale('electricity.card.lighting') }}</h3>
-            </div>
-            <div
-              :class="[
-                'font-label-sm text-label-sm px-2 py-1 rounded-md flex items-center gap-1',
-                parseFloat(balanceData.quantity) < 10 ? 'bg-error/10 text-error' : 'bg-success-teal/10 text-success-teal'
-              ]"
-            >
-              <span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">
-                {{ parseFloat(balanceData.quantity) < 10 ? 'warning' : 'check_circle' }}
-              </span>
-              {{ parseFloat(balanceData.quantity) < 10 ? tLocale('electricity.status.low') : tLocale('electricity.status.normal') }}
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-4 relative z-10">
-            <div>
-              <p class="font-label-md text-label-md text-on-surface-variant mb-1">{{ tLocale('electricity.remainingKwh') }}</p>
-              <p
-                class="font-headline-lg text-headline-lg"
-                :class="parseFloat(balanceData.quantity) < 10 ? 'text-error' : 'text-primary'"
-              >{{ balanceData.quantity }}</p>
-            </div>
-            <div>
-              <p class="font-label-md text-label-md text-on-surface-variant mb-1">{{ tLocale('electricity.remainingYuan') }}</p>
-              <p class="font-headline-md text-headline-md text-on-surface mt-1">¥ {{ balanceData.balance }}</p>
-            </div>
-          </div>
-          <div class="mt-5 flex gap-3 relative z-10">
-            <button
-              type="button"
-              :class="[
-                'flex-1 font-body-lg text-body-lg py-3 rounded-full flex items-center justify-center gap-2 active:scale-95 transition-transform',
-                parseFloat(balanceData.quantity) < 10
-                  ? 'bg-primary text-on-primary shadow-md shadow-primary/20'
-                  : 'bg-primary-container/10 text-primary'
-              ]"
-              :disabled="payDisabled"
-              @click="openElectricityPay"
-            >
-              <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">account_balance_wallet</span>
-              {{ payLoading ? tLocale('electricity.pay.preparing') : parseFloat(balanceData.quantity) < 10 ? tLocale('electricity.pay.rechargeNow') : tLocale('electricity.pay.recharge') }}
-            </button>
-            <button
-              class="bg-surface-container-lowest text-primary border border-primary/20 rounded-full w-12 h-12 flex items-center justify-center active:scale-95 transition-transform shadow-sm"
-              @click="fetchBalance({ forceNetwork: true })"
-            >
-              <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">refresh</span>
-            </button>
-          </div>
-        </section>
-
-        <!-- AC Billing Card -->
-        <section v-if="acBalanceData" class="glass-card-info rounded-2xl p-5 relative overflow-hidden">
-          <div class="absolute -right-4 -top-4 opacity-[0.12]">
-            <span class="material-symbols-outlined text-9xl text-info-sky" style="font-variation-settings: 'FILL' 1;">ac_unit</span>
-          </div>
-          <div class="flex justify-between items-start mb-4 relative z-10">
-            <div class="flex items-center gap-2">
-              <div class="bg-primary-container/20 text-primary rounded-full p-2 flex items-center justify-center">
-                <span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">ac_unit</span>
-              </div>
-              <h3 class="font-headline-sm text-headline-sm text-on-surface">{{ tLocale('electricity.card.ac') }}</h3>
-            </div>
-            <div
-              :class="[
-                'font-label-sm text-label-sm px-2 py-1 rounded-md flex items-center gap-1',
-                parseFloat(acBalanceData.quantity) < 10 ? 'bg-error/10 text-error' : 'bg-success-teal/10 text-success-teal'
-              ]"
-            >
-              <span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">
-                {{ parseFloat(acBalanceData.quantity) < 10 ? 'warning' : 'check_circle' }}
-              </span>
-              {{ parseFloat(acBalanceData.quantity) < 10 ? tLocale('electricity.status.low') : tLocale('electricity.status.normal') }}
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-4 relative z-10">
-            <div>
-              <p class="font-label-md text-label-md text-on-surface-variant mb-1">{{ tLocale('electricity.remainingKwh') }}</p>
-              <p
-                class="font-headline-lg text-headline-lg"
-                :class="parseFloat(acBalanceData.quantity) < 10 ? 'text-error' : 'text-primary'"
-              >{{ acBalanceData.quantity }}</p>
-            </div>
-            <div>
-              <p class="font-label-md text-label-md text-on-surface-variant mb-1">{{ tLocale('electricity.remainingYuan') }}</p>
-              <p class="font-headline-md text-headline-md text-on-surface mt-1">¥ {{ acBalanceData.balance }}</p>
-            </div>
-          </div>
-          <div class="mt-5 flex gap-3 relative z-10">
-            <button
-              type="button"
-              class="flex-1 bg-primary-container/10 text-primary font-body-lg text-body-lg py-3 rounded-full flex items-center justify-center gap-2 active:scale-95 transition-transform"
-              :disabled="payDisabled"
-              @click="openElectricityPay"
-            >
-              <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">account_balance_wallet</span>
-              {{ payLoading ? tLocale('electricity.pay.preparing') : tLocale('electricity.pay.recharge') }}
-            </button>
-            <button
-              class="bg-surface-container-lowest text-primary border border-primary/20 rounded-full w-12 h-12 flex items-center justify-center active:scale-95 transition-transform shadow-sm"
-              @click="fetchBalance({ forceNetwork: true })"
-            >
-              <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">refresh</span>
-            </button>
-          </div>
-        </section>
-
-        <!-- AC query failed fallback -->
-        <section v-else class="glass-card rounded-2xl p-5 flex items-center gap-3">
+      <template v-else-if="balanceData || acBalanceData">
+        <ElectricityMeterCard
+          :kind="isDualBilling ? 'lighting' : 'balance'"
+          :reading="balanceData || {}"
+          :pay-disabled="payDisabled"
+          :pay-loading="payLoading"
+          @pay="openElectricityPay"
+          @refresh="fetchBalance({ forceNetwork: true })"
+        />
+        <ElectricityMeterCard
+          v-if="isDualBilling && acBalanceData"
+          kind="ac"
+          :reading="acBalanceData"
+          :pay-disabled="payDisabled"
+          :pay-loading="payLoading"
+          @pay="openElectricityPay"
+          @refresh="fetchBalance({ forceNetwork: true })"
+        />
+        <section v-else-if="isDualBilling && currentRoom?.acRoom" class="glass-card rounded-2xl p-5 flex items-center gap-3">
           <span class="material-symbols-outlined text-outline" style="font-variation-settings: 'FILL' 0;">ac_unit</span>
           <p class="font-body-md text-body-md text-on-surface-variant">{{ tLocale('electricity.acQueryFailed') }}</p>
-        </section>
-      </template>
-
-      <!-- Results: Single Billing Mode -->
-      <template v-else-if="balanceData && !isDualBilling">
-        <section
-          :class="[
-            'rounded-2xl p-5 relative overflow-hidden',
-            parseFloat(balanceData.quantity) < 10 ? 'glass-card-warning' : 'glass-card-info'
-          ]"
-        >
-          <div class="absolute -right-4 -top-4 opacity-[0.15]">
-            <span
-              class="material-symbols-outlined text-9xl"
-              :class="parseFloat(balanceData.quantity) < 10 ? 'text-error' : 'text-primary'"
-              style="font-variation-settings: 'FILL' 1;"
-            >lightbulb</span>
-          </div>
-          <div class="flex justify-between items-start mb-4 relative z-10">
-            <div class="flex items-center gap-2">
-              <div
-                :class="[
-                  'rounded-full p-2 flex items-center justify-center',
-                  parseFloat(balanceData.quantity) < 10 ? 'bg-error-container text-error' : 'bg-primary-container/20 text-primary'
-                ]"
-              >
-                <span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">lightbulb</span>
-              </div>
-              <h3 class="font-headline-sm text-headline-sm text-on-surface">{{ tLocale('electricity.card.balance') }}</h3>
-            </div>
-            <div
-              :class="[
-                'font-label-sm text-label-sm px-2 py-1 rounded-md flex items-center gap-1',
-                parseFloat(balanceData.quantity) < 10 ? 'bg-error/10 text-error' : 'bg-success-teal/10 text-success-teal'
-              ]"
-            >
-              <span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">
-                {{ parseFloat(balanceData.quantity) < 10 ? 'warning' : 'check_circle' }}
-              </span>
-              {{ balanceData.status }}
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-4 relative z-10">
-            <div>
-              <p class="font-label-md text-label-md text-on-surface-variant mb-1">{{ tLocale('electricity.remainingKwh') }}</p>
-              <p
-                class="font-headline-lg text-headline-lg"
-                :class="parseFloat(balanceData.quantity) < 10 ? 'text-error' : 'text-primary'"
-              >{{ balanceData.quantity }}</p>
-            </div>
-            <div>
-              <p class="font-label-md text-label-md text-on-surface-variant mb-1">{{ tLocale('electricity.remainingYuan') }}</p>
-              <p class="font-headline-md text-headline-md text-on-surface mt-1">¥ {{ balanceData.balance }}</p>
-            </div>
-          </div>
-          <div class="mt-5 flex gap-3 relative z-10">
-            <button
-              type="button"
-              :class="[
-                'flex-1 font-body-lg text-body-lg py-3 rounded-full flex items-center justify-center gap-2 active:scale-95 transition-transform',
-                parseFloat(balanceData.quantity) < 10
-                  ? 'bg-primary text-on-primary shadow-md shadow-primary/20'
-                  : 'bg-primary-container/10 text-primary'
-              ]"
-              :disabled="payDisabled"
-              @click="openElectricityPay"
-            >
-              <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">account_balance_wallet</span>
-              {{ payLoading ? tLocale('electricity.pay.preparing') : parseFloat(balanceData.quantity) < 10 ? tLocale('electricity.pay.rechargeNow') : tLocale('electricity.pay.recharge') }}
-            </button>
-            <button
-              class="bg-surface-container-lowest text-primary border border-primary/20 rounded-full w-12 h-12 flex items-center justify-center active:scale-95 transition-transform shadow-sm"
-              @click="fetchBalance({ forceNetwork: true })"
-            >
-              <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">refresh</span>
-            </button>
-          </div>
         </section>
       </template>
 

@@ -1,3 +1,4 @@
+import { parseMeterFields } from '../../domain/electricity';
 import { isTestAccountSession } from '../test_account.js';
 import { resolveTestAccountHttpResponse } from '../test_account_fixtures.js';
 import { handleAuthPost } from './auth';
@@ -935,21 +936,14 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
                     return mockResponse({ success: false, error: res.message || res.error || '电费查询失败' });
                 }
                 const resultData = asRecord(res.resultData);
-                const templateList = Array.isArray(resultData.templateList) ? resultData.templateList : [];
-                let balance = "0.00";
-                let quantity = "0.00";
-                templateList.forEach((rawItem: unknown) => {
-                    const item = asRecord(rawItem);
-                    if (item.code === 'balance') balance = String(item.value ?? '0.00');
-                    if (item.code === 'quantity') quantity = String(item.value ?? '0.00');
-                });
+                const { balance, quantity } = parseMeterFields(resultData.templateList);
                 const offline = !!res.offline;
                 const syncTime = res.sync_time || resultData.sync_time;
                 return mockResponse({
                     success: true,
                     balance,
                     quantity,
-                    status: resultData.utilityStatusName || "未知",
+                    status: resultData.utilityStatusName || null,
                     offline,
                     sync_time: syncTime || (offline ? '' : new Date().toISOString())
                 });

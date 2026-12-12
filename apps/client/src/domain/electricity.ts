@@ -22,3 +22,20 @@ export function meterReading(value: unknown): number | null {
   const result = Number(raw)
   return Number.isFinite(result) ? result : null
 }
+
+export const LOW_METER_KWH = 10
+
+export function meterText(value: unknown): string | null {
+  return meterReading(value) === null ? null : String(value).trim()
+}
+
+/** A successful account lookup may still omit individual readings. */
+export function parseMeterFields(template: unknown) {
+  const fields = { balance: null as string | null, quantity: null as string | null }
+  if (!Array.isArray(template)) return fields
+  for (const item of template) {
+    if (item?.code === 'balance') fields.balance = meterText(item.value)
+    if (item?.code === 'quantity') fields.quantity = meterText(item.value)
+  }
+  return fields
+}

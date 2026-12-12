@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { dormLayers, meterCacheKey, meterReading } from './electricity'
+import { dormLayers, meterCacheKey, meterReading, parseMeterFields } from './electricity'
+
+describe('electricity reading adapter', () => {
+  it('never replaces missing or invalid fields with zero', () => {
+    for (const data of [null, [], {}, [null], [{ code: 'quantity', value: false }, { code: 'balance', value: 'bad' }]]) {
+      expect(parseMeterFields(data)).toEqual({ quantity: null, balance: null })
+    }
+    expect(parseMeterFields([{ code: 'balance', value: '0.00' }])).toEqual({ quantity: null, balance: '0.00' })
+    expect(parseMeterFields([{ code: 'quantity', value: 0 }])).toEqual({ quantity: '0', balance: null })
+  })
+})
 
 describe('表号和用量', () => {
   it('同楼层不同表号各有缓存，保留原有键格式', () => {

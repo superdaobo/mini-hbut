@@ -3,6 +3,7 @@
  * 课表合并等纯逻辑。通知检查在 ./notify_center_checks.ts，编排在 ./notify_center.ts。
  */
 import { LONG_TTL, getCachedData } from './api.js'
+import { LOW_METER_KWH } from '../domain/electricity'
 import { compareSemesterDesc } from './semester.js'
 import { useAppSettings } from './app_settings'
 import { parseLocalIsoDate } from '../features/schedule/utils/weeks'
@@ -11,7 +12,7 @@ const RAW_API_BASE = import.meta.env.VITE_API_BASE || '/api'
 export const DEFAULT_CHANNEL_ID = 'hbut-default'
 export const DEFAULT_INTERVAL_MINUTES = 30
 export const MIN_INTERVAL_MINUTES = 15
-export const POWER_ALERT_THRESHOLD = 10
+export const POWER_ALERT_THRESHOLD = LOW_METER_KWH
 export const NOTIFY_LAUNCH_CHECK_DELAY_MS = 7000
 
 export const APP_BOOT_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
