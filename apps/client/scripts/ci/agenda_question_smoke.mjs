@@ -42,4 +42,61 @@ export async function verifyAgendaQuestions(scenario) {
     await tab(1, '.schedule-view')
     assert.equal(await $('.day-col.is-target, .course-card.widget-highlight').count(), 0)
   })
+  await scenario({
+    locale: 'zh-CN', width: 360, height: 776, colorScheme: 'dark', at: '2026-12-11T10:07:00+08:00',
+    settings: { appearanceTheme: 'liquid-glass', homeLayout: 'pocket' }
+  }, async ({ page, $, shot, settle }) => {
+    // Some WebViews only resize the visual viewport when the keyboard opens.
+    const resizeVisible = async (height, top, scale = 1) => {
+      await page.evaluate(({ height, top, scale }) => {
+        const vv = window.visualViewport
+        Object.defineProperties(vv, {
+          height: { configurable: true, value: height },
+          offsetTop: { configurable: true, value: top },
+          scale: { configurable: true, value: scale }
+        })
+        vv.dispatchEvent(new Event('resize'))
+        vv.dispatchEvent(new Event('scroll'))
+      }, { height, top, scale })
+      await settle()
+    }
+    await $('.home-search-pill').click()
+    const dialog = $('.home-search-sheet')
+    const input = dialog.locator('input')
+    const content = $('.home-search-content')
+    await input.waitFor()
+    await settle()
+    const inputBottom = async () => {
+      const box = await input.boundingBox()
+      return box.y + box.height
+    }
+    const base = await inputBottom()
+    assert.ok(base > 700 && base < 776)
+    await resizeVisible(337, 36)
+    const short = await dialog.boundingBox()
+    assert.ok(short.y >= 36 && short.y + short.height <= 373)
+    assert.ok(await inputBottom() > 318)
+    await shot('pocket-search-keyboard')
+    await $('.home-answer-chips button').first().click()
+    assert.equal(await input.inputValue(), '明早有课吗')
+    assert.match(await $('.home-answer').innerText(), /大学物理实验/)
+    await input.fill('a')
+    await content.evaluate(node => { node.scrollTop = node.scrollHeight })
+    assert.ok(await content.evaluate(node => node.scrollTop > 0))
+    await input.fill('下一节课')
+    assert.equal(await content.evaluate(node => node.scrollTop), 0)
+    assert.match(await $('.home-answer').innerText(), /软件工程导论/)
+    await resizeVisible(337, 36, 2)
+    assert.equal(await inputBottom(), base)
+    await resizeVisible(776, 0)
+    assert.equal(await inputBottom(), base)
+    await input.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await resizeVisible(350, 0)
+    await $('.home-search-pill').click()
+    await input.waitFor()
+    await settle()
+    assert.ok(await inputBottom() < 350)
+    await input.press('Escape')
+  })
 }

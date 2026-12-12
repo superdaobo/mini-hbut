@@ -1,8 +1,30 @@
-.home-search-overlay { padding-top: calc(var(--app-safe-top, 0px) + 24px); }
+.home-search-overlay {
+  --sheet-top: max(var(--app-safe-top, 0px), var(--viewport-inset-top, 0px));
+  --sheet-bottom: max(var(--app-safe-bottom, 0px), var(--viewport-inset-bottom, 0px));
+  padding-block: calc(var(--sheet-top) + 24px) calc(var(--sheet-bottom) + 1.25rem);
+}
 .home-search-sheet {
   display: flex;
   flex-direction: column;
-  max-height: calc(100% - 1.25rem - var(--app-safe-bottom, 0px));
+  max-height: 100%;
+}
+.home-search-field { flex: none; }
+.home-search-field .relative { min-width: 0; }
+.home-search-field .relative button { width: 2.5rem; height: 2.5rem; right: .125rem; }
+.home-search-overlay.is-pocket {
+  align-items: flex-end;
+  padding-inline: .75rem;
+  padding-block: calc(var(--sheet-top) + .625rem) calc(var(--sheet-bottom) + .625rem);
+}
+.home-search-overlay.is-pocket .home-search-sheet { flex-direction: column-reverse; }
+.home-search-overlay.is-pocket .home-search-field {
+  padding: .75rem .5rem .75rem .875rem;
+  border-width: 1px 0 0;
+}
+@media (max-width: 767px) {
+  .home-search-field input { font-size: max(1rem, 16px); }
+  .home-search-field input.pr-9 { padding-right: 2.6rem; }
+  .home-search-field button:not(.absolute) { min-height: 44px; }
 }
 .home-search-content {
   min-height: 0;
@@ -27,6 +49,22 @@
 }
 .home-answer-chips button:focus-visible,
 .home-answer-chips button:active { background: #e5efff; color: #183f83; }
+.home-search-overlay .home-answer-chips button.is-context {
+  color: white;
+  background: #1256c5;
+  border-color: #ffffff35;
+  font-weight: 600;
+}
+.home-search-overlay .home-answer-chips button.is-context:active { background: #0a429c; }
+.home-search-overlay.is-pocket .home-answer-chips button {
+  min-height: 44px;
+  min-width: 3.125rem;
+  flex-grow: 1;
+  padding-inline: .57rem;
+  overflow-wrap: anywhere;
+}
+.home-search-overlay.is-pocket .home-search-content { max-height: none; }
+.home-search-content .home-answer:last-child { margin-bottom: 0; }
 
 .dashboard-root {
   padding-bottom: 80px;

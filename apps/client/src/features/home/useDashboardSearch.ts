@@ -2,9 +2,10 @@
  * 首页统一搜索浮层组合式函数（聚合模块服务、推荐应用、本周课程与公告）。
  * 从 Dashboard.vue 抽离以保持首页组件精简清晰。
  */
-import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { localizeSearchCatalog, type HomeEntry } from './homeCatalog'
 import { useModalOverlay } from '../../composables/useModalOverlay'
+import { useVisualViewportInsets } from '../../composables/useVisualViewportInsets'
 import { useSearchShortcut } from './useSearchShortcut'
 import type { HomeAnswer } from './homeAnswers'
 import { buildHomeSearchSections } from '../../utils/home_search.js'
@@ -50,7 +51,15 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const showHomeSearch = ref(false)
   const homeSearchQuery = ref('')
   const homeSearchInputRef = ref<HTMLInputElement | null>(null)
+  const homeSearchOverlayRef = ref<HTMLElement | null>(null)
+  const homeSearchContentRef = ref<HTMLElement | null>(null)
   const homeSearchHasQuery = computed(() => homeSearchQuery.value.trim().length > 0)
+
+  useVisualViewportInsets(homeSearchOverlayRef)
+  watch(homeSearchQuery, () => {
+    // A previous long result list should never hide the next direct answer.
+    if (homeSearchContentRef.value) homeSearchContentRef.value.scrollTop = 0
+  }, { flush: 'post' })
 
   const catalog = computed(() => localizeSearchCatalog(modules.value, t))
   const indexedCourses = computed(() => homeSearchCourses.value.map(course => ({
@@ -151,6 +160,8 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     showHomeSearch,
     homeSearchQuery,
     homeSearchInputRef,
+    homeSearchOverlayRef,
+    homeSearchContentRef,
     homeSearchHasQuery,
     homeSearchSections,
     homeSearchSuggestions,

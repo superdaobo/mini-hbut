@@ -887,6 +887,8 @@ const {
   showHomeSearch,
   homeSearchQuery,
   homeSearchInputRef,
+  homeSearchOverlayRef,
+  homeSearchContentRef,
   homeSearchHasQuery,
   homeSearchSections,
   homeSearchSuggestions,
@@ -928,11 +930,14 @@ const openStudyPlan = (studyPlan) => {
   persistHomeFeatureTab()
   navigateTo('ai', { studyPlan })
 }
+const extraShortcuts = computed(() => {
+  const listed = new Set(answerChips.value.map(chip => chip.id))
+  return homeSearchSuggestions.value.filter(item => !listed.has(item.id))
+})
 const searchDisplaySections = computed(() => {
   if (homeSearchHasQuery.value) return resultSections.value
-  const listed = new Set(answerChips.value.map(chip => chip.id))
-  const items = homeSearchSuggestions.value.filter(item => !listed.has(item.id))
-  return items.length ? [{ title: t('home.search.frequent'), items }] : []
+  if (pocketMode.value || !extraShortcuts.value.length) return []
+  return [{ title: t('home.search.frequent'), items: extraShortcuts.value }]
 })
 const chooseAnswerChip = (chip) => {
   if (chip.id === 'campus_code') {

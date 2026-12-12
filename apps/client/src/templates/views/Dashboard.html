@@ -267,11 +267,13 @@
     <Teleport to="body">
       <div
         v-if="showHomeSearch"
+        ref="homeSearchOverlayRef"
         class="home-search-overlay fixed inset-0 z-[210] bg-black/35 backdrop-blur-sm flex items-start justify-center px-4"
+        :class="{ 'is-pocket': pocketMode }"
         @click.self="closeHomeSearch"
       >
         <div class="home-search-sheet w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden animate-scale-in" role="dialog" aria-modal="true" :aria-label="t('home.search.aria')">
-          <div class="px-4 pt-4 pb-3 border-b border-gray-100">
+          <div class="home-search-field px-4 pt-4 pb-3 border-b border-gray-100">
             <div class="flex items-center gap-2">
               <div class="relative flex-1">
                 <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
@@ -283,6 +285,8 @@
                   :class="homeSearchQuery ? 'pr-9' : 'pr-2'"
                   :placeholder="t('home.search.modalPlaceholder')"
                   type="search"
+                  enterkeyhint="search"
+                  autocomplete="off"
                   @keydown="handleHomeSearchKeydown($event, homeAnswer)"
                 />
                 <button
@@ -305,11 +309,16 @@
             </div>
           </div>
 
-          <div class="home-search-content max-h-[68vh] overflow-y-auto px-4 py-4">
-            <div v-if="!homeSearchHasQuery && answerChips.length" class="home-answer-chips"
+          <div ref="homeSearchContentRef" class="home-search-content max-h-[68vh] overflow-y-auto px-4 py-4">
+            <div v-if="!homeSearchHasQuery && (answerChips.length || (pocketMode && extraShortcuts.length))" class="home-answer-chips"
                  role="group" :aria-label="t('home.answer.ask')">
               <button v-for="chip in answerChips" data-lg-touch :key="chip.id" type="button"
+                      :class="{ 'is-context': chip.id === 'agenda-question' }"
                       @click="chooseAnswerChip(chip)">{{ chip.label }}</button>
+              <template v-if="pocketMode">
+                <button v-for="item in extraShortcuts" data-lg-touch :key="item.id" type="button"
+                        @click="selectHomeSearchItem(item)">{{ item.title }}</button>
+              </template>
             </div>
             <HomeSearchAnswer v-if="homeAnswer" :answer="homeAnswer" :query="homeSearchQuery"
                               @open="selectHomeSearchItem(homeAnswer, homeAnswer.taskList)" @plan="openStudyPlan" />
