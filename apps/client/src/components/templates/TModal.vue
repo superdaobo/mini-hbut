@@ -103,6 +103,8 @@ const onOverlayClick = () => {
 }
 .t-modal__title {
   margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   font-size: calc(17px * var(--ui-font-scale));
   font-weight: 800;
   color: var(--ui-text);
