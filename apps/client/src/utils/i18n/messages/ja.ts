@@ -1702,6 +1702,7 @@ export const messages: Record<string, string> = {
   'workspace.down': '下に移動',
   'workspace.empty': '並べ替え可能なチャンネルはありません',
   'home.session.online': '接続中',
+  'home.session.demo': 'オフラインデモ',
   'home.session.busy': '再接続中',
   'home.session.disconnected': '未接続',
   'home.today.allDone': '今日の予定は終了しました',

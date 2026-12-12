@@ -1704,6 +1704,7 @@ export const messages: Record<string, string> = {
   'workspace.down': '下移',
   'workspace.empty': '当前没有可排序的频道',
   'home.session.online': '已连接',
+  'home.session.demo': '离线演示',
   'home.session.busy': '重连中',
   'home.session.disconnected': '未连接',
   'home.today.allDone': '今天的安排已结束',

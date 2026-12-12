@@ -417,7 +417,7 @@ onDeactivated(() => {
     </section>
 
     <!-- Login Status Card -->
-    <section class="status-card">
+    <section v-if="!isDemoSession" class="status-card">
       <div class="status-left">
         <div class="status-icon-box">
           <span class="material-symbols-outlined status-icon">verified_user</span>

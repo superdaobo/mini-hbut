@@ -1703,6 +1703,7 @@ export const messages: Record<string, string> = {
   'workspace.down': 'Move down',
   'workspace.empty': 'No channels available to reorder',
   'home.session.online': 'Online',
+  'home.session.demo': 'Offline demo',
   'home.session.busy': 'Connecting',
   'home.session.disconnected': 'Offline',
   'home.today.allDone': 'All done for today',

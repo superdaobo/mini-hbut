@@ -25,7 +25,10 @@
           <h1 class="text-2xl font-bold text-gray-900">{{ greetingText }}</h1>
           <div class="home-area-user text-gray-500">
             <span>{{ homeDate }}</span>
-            <span v-if="isLoggedIn && sessionStatusVisual === 'green'" class="home-connected">
+            <span v-if="isLoggedIn && isTestAccountSession()" class="home-demo-status">
+              {{ t('home.session.demo') }}
+            </span>
+            <span v-else-if="isLoggedIn && sessionStatusVisual === 'green'" class="home-connected">
               <span class="session-status-dot is-green" aria-hidden="true"></span>
               {{ t('home.session.online') }}
             </span>
@@ -36,7 +39,7 @@
               <i class="fas fa-chevron-right home-fold-icon" aria-hidden="true"></i>
             </button>
             <button v-else type="button" class="session-status-btn text-blue-600"
-                    @click="$emit('require-login')">{{ t('home.maint.goLogin') }}</button>
+                    @click="$emit('navigate', 'me')">{{ t('home.maint.goLogin') }}</button>
           </div>
         </div>
         <button v-if="weatherData" type="button" class="home-weather-pill flex flex-col items-end text-sm" aria-haspopup="dialog"
@@ -121,7 +124,7 @@
             v-if="jwxtRecoveryPhase === 'need_login' || jwxtRecoveryPhase === 'failed' || sessionStatusVisual === 'red'"
             type="button"
             class="text-xs px-3 py-1.5 rounded-full bg-white border border-orange-300 text-orange-800 font-medium"
-            @click="$emit('require-login')"
+            @click="$emit('navigate', 'me')"
           >
             {{ t('home.maint.goLogin') }}
           </button>

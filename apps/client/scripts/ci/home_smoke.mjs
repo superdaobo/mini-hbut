@@ -20,7 +20,7 @@ const settingsKey = 'hbu_ui_settings_v2'
 const labels = { 'zh-CN': '搜索服务', en: 'Search services', ja: '検索サービス' }
 
 // A fresh context per scenario. Never use a developer's browser profile or a live backend.
-async function scenario({ locale, width, height, settings, colorScheme = 'light' }, check) {
+async function scenario({ locale, width, height, settings, demo = true, colorScheme = 'light' }, check) {
   const context = await chrome.newContext({
     viewport: { width, height }, locale, colorScheme,
     timezoneId: 'Asia/Shanghai', serviceWorkers: 'block'
@@ -38,18 +38,20 @@ async function scenario({ locale, width, height, settings, colorScheme = 'light'
     if (!file.startsWith(dist + sep) || !existsSync(file)) return route.fulfill({ status: 404, body: '' })
     return route.fulfill({ path: file })
   })
-  await context.addInitScript(({ settingsKey, settings, locale }) => {
+  await context.addInitScript(({ settingsKey, settings, locale, demo }) => {
     if (window.top !== window || sessionStorage.getItem('seeded')) return
     sessionStorage.setItem('seeded', '1')
-    localStorage.setItem('hbu_test_account_session', '1')
-    localStorage.setItem('hbu_login_method', 'test_account')
-    localStorage.setItem('hbu_username', '2026000001')
-    localStorage.setItem('hbu_demo_banner_dismissed', '1')
-    localStorage.setItem('hbu_login_temporary', '0')
-    localStorage.setItem('hbu_login_session_token', 'local-demo-fixture')
+    if (demo) {
+      localStorage.setItem('hbu_test_account_session', '1')
+      localStorage.setItem('hbu_login_method', 'test_account')
+      localStorage.setItem('hbu_username', '2026000001')
+      localStorage.setItem('hbu_demo_banner_dismissed', '1')
+      localStorage.setItem('hbu_login_temporary', '0')
+      localStorage.setItem('hbu_login_session_token', 'local-demo-fixture')
+    }
     localStorage.setItem('hbu_app_locale', locale)
     localStorage.setItem(settingsKey, JSON.stringify({ splashEnabled: false, ...settings }))
-  }, { settingsKey, settings, locale })
+  }, { settingsKey, settings, locale, demo })
   const page = await context.newPage()
   page.setDefaultTimeout(6500)
   page.on('pageerror', error => errors.push(error.message))
@@ -110,8 +112,8 @@ async function scenario({ locale, width, height, settings, colorScheme = 'light'
     await checkFit()
     await check({ page, $, openSettings, tab, shot, settle, checkFit, waitForHome, waitForTheme })
     assert.deepEqual(errors, [])
-    assert.deepEqual([...blocked], [], 'The offline demo must not contact external resources or a backend')
-    console.log('PASS', locale, width, height, colorScheme)
+    if (demo) assert.deepEqual([...blocked], [], 'The offline demo must not contact external resources or a backend')
+    console.log('PASS', locale, width, height, colorScheme, demo ? 'demo' : 'guest')
   } catch (error) {
     await shot('failure-' + locale, true)
     if (errors.length) console.error(errors)
@@ -122,6 +124,8 @@ async function scenario({ locale, width, height, settings, colorScheme = 'light'
 }
 
 async function verifyHome({ page, $, shot, settle }) {
+  assert.equal(await $('.home-demo-status').count(), 1)
+  assert.equal(await $('.home-area-user .session-status-btn').count(), 0)
   await shot('home')
   await $('.home-directory-bar button').first().click()
   await $('.home-all-features').waitFor()
@@ -302,6 +306,15 @@ async function verifyGlass(tools) {
 try {
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
     settings: { profile: { cardStyle: 'outline' }, motionScale: 1.1 } }, verifyGlass)
+  await scenario({ locale: 'zh-CN', width: 390, height: 844, settings: {}, demo: false },
+    async ({ page, $, settle }) => {
+      const notice = $('.notice-confirm-actions .btn-primary')
+      if (await notice.isVisible()) await notice.click()
+      await $('.home-area-user button').filter({ hasText: '去登录' }).click()
+      await $('.me-view input[type="password"]').first().waitFor()
+      await settle()
+      assert.ok(!await page.getByText('请先在个人中心登录', { exact: true }).isVisible())
+    })
   for (const locale of ['en', 'ja']) {
     await scenario({ locale, width: 320, height: 655, colorScheme: locale === 'en' ? 'dark' : 'light',
       settings: { appearanceTheme: 'liquid-glass', visualEffects: 'reduced' } },
