@@ -409,11 +409,6 @@ pub(crate) async fn fetch_teacher_monitor(
 ) -> Result<Value, String> {
     let url = format!("{CX_STAT2_BASE}/stat2/study-monitor/v2/studyList");
     let payload = cx_get(client, &url, &teacher_query(courseid, clazzid, cpi)).await?;
-    let rows = payload
-        .get("data")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
     let count = payload.get("count").and_then(Value::as_i64).unwrap_or(0);
     // ⚠️ PII：监控明细含学生标识，前端只显示人数（count），不透传逐人数据
     crate::hbut_debug!("[ChaoxingTeacher] 监控 count={count}（明细不下发）");

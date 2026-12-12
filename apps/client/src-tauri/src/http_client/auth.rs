@@ -1406,7 +1406,7 @@ impl HbutClient {
         let mut healed_once = false;
         for attempt in 0..max_retries {
             *stage = LoginStage::FetchLoginPage;
-            let mut page_info = match self.login_fetch_login_page().await {
+            let page_info = match self.login_fetch_login_page().await {
                 Ok(page) => page,
                 Err(err) => {
                     // 登录页获取/解析失败：未收到认证服务器响应，不占 60s 冷却，仅记短 backoff

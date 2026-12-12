@@ -380,7 +380,7 @@ impl HbutClient {
     }
 
     /// 查询校园码配置（在线/高能模式开关、刷新周期等）。
-    pub async fn query_campus_code_config(
+    pub(crate) async fn query_campus_code_config(
         &mut self,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value, CampusCodeError> {
@@ -391,7 +391,7 @@ impl HbutClient {
     }
 
     /// 获取校园码二维码：online=在线码，offline=高能模式（离线码）。
-    pub async fn query_campus_code_qrcode(
+    pub(crate) async fn query_campus_code_qrcode(
         &mut self,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value, CampusCodeError> {
@@ -425,7 +425,7 @@ impl HbutClient {
     }
 
     /// 查询校园码支付状态。
-    pub async fn query_campus_code_order_status(
+    pub(crate) async fn query_campus_code_order_status(
         &mut self,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value, CampusCodeError> {

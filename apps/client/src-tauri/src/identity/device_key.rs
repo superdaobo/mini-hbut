@@ -471,7 +471,7 @@ mod tests {
 
     impl KeyringLike for SelfHealKeyring {
         fn get_secret(&self) -> Result<Option<String>, String> {
-            let mut guard = self.inner.lock().map_err(|e| e.to_string())?;
+            let guard = self.inner.lock().map_err(|e| e.to_string())?;
             let first = !self
                 .corrupted_shown
                 .swap(true, std::sync::atomic::Ordering::SeqCst);
