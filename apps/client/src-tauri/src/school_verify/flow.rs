@@ -114,9 +114,9 @@ impl SchoolVerifyPayload {
     }
 }
 
-/// 设备密钥只在 Android 以外可用（keyring 无安卓后端，且禁止降级到文件；见 identity #672）。
+/// 只有注册了系统凭据后端的宿主才支持。密钥读写失败仍由 DeviceKeyStore 拒绝。
 pub fn platform_supports_device_signing(os: &str) -> bool {
-    os != "android"
+    matches!(os, "android" | "windows" | "macos" | "ios" | "linux")
 }
 
 /// 设备标识：由设备公钥指纹派生，稳定且无需另存（服务端按「学号 + 设备公钥」判定复用）。

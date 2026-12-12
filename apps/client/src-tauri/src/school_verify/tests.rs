@@ -384,9 +384,9 @@ fn base_url_is_pinned_unless_debug_loopback_is_explicitly_allowed() {
 }
 
 #[test]
-fn android_is_unsupported_everything_else_is_allowed() {
-    assert!(!platform_supports_device_signing("android"));
-    for os in ["windows", "macos", "ios", "linux"] {
+fn device_signing_requires_a_configured_os_backend() {
+    assert!(!platform_supports_device_signing("unknown"));
+    for os in ["android", "windows", "macos", "ios", "linux"] {
         assert!(platform_supports_device_signing(os), "{os}");
     }
     let out = SchoolVerifyPayload::unsupported();

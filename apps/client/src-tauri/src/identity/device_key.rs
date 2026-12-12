@@ -134,6 +134,9 @@ pub struct DeviceKeyStore {
     keyring: Box<dyn KeyringLike>,
 }
 
+// Serialize the read/create/read-back sequence across independent command handlers.
+static DEVICE_KEY_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl DeviceKeyStore {
     /// 生产实例：OS Keyring（service/account 按 #622 固定）。
     pub fn real() -> Self {
@@ -299,6 +302,9 @@ impl DeviceKeyStore {
     /// 读取密钥；不存在则生成并写入 Keyring（写后回读校验）。
     /// keyring 不可用或写回校验失败 → fail closed，不返回任何降级密钥。
     pub fn create_if_missing(&self) -> Result<DeviceKey, IdentityError> {
+        let _guard = DEVICE_KEY_WRITE
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
         if let Some(existing) = self.load()? {
             return Ok(existing);
         }
@@ -307,6 +313,14 @@ impl DeviceKeyStore {
         self.keyring
             .set_secret(&encoded)
             .map_err(IdentityError::KeyringUnavailable)?;
+        if cfg!(target_os = "android") {
+            // A committed AtomicFile is visible immediately. Never delete and
+            // rewrite an identity because of a temporary keystore read failure.
+            return self
+                .load()?
+                .filter(|stored| stored.fingerprint() == key.fingerprint())
+                .ok_or(IdentityError::KeyringWriteMismatch);
+        }
         // 写后读校验（与 credential_store::load_or_create_secret_key 的既有约定一致）。
         // Windows Credential Manager 新建条目后读取可能短暂 NoEntry（写入时序），
         // 重试最多 10 次、间隔 300ms（最长约 3s）；仍不一致才 fail closed。
@@ -382,6 +396,9 @@ impl DeviceKeyStore {
     /// 删除本地设备密钥（仅在用户确认或服务端 revoke 成功后调用）。
     /// 正常构建只有 Keyring；debug 显式测试文件存在时，即使 Keyring 删除报错也必须尝试清理测试文件。
     pub fn delete(&self) -> Result<(), IdentityError> {
+        let _guard = DEVICE_KEY_WRITE
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
         let keyring_result = self
             .keyring
             .delete_secret()

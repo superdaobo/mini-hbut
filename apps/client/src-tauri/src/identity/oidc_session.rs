@@ -68,10 +68,13 @@ pub struct OidcSessionStore {
 impl OidcSessionStore {
     /// 生产实例：OS Keyring（`mini-hbut-identity-oidc` / `session`，内置透明分片规避 Windows 2560B 上限）。
     pub fn real() -> Self {
-        Self::with_keyring(Box::new(RealKeyring::chunked(
-            OIDC_KEYRING_SERVICE,
-            OIDC_KEYRING_ACCOUNT,
-        )))
+        // One atomic encrypted file on Android. Chunking is needed only to
+        // preserve the existing format on hosts with smaller entry limits.
+        #[cfg(target_os = "android")]
+        let entry = RealKeyring::with_account(OIDC_KEYRING_SERVICE, OIDC_KEYRING_ACCOUNT);
+        #[cfg(not(target_os = "android"))]
+        let entry = RealKeyring::chunked(OIDC_KEYRING_SERVICE, OIDC_KEYRING_ACCOUNT);
+        Self::with_keyring(Box::new(entry))
     }
 
     /// 测试/注入用：自定义 KeyringLike 实现。
