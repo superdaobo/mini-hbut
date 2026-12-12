@@ -21,6 +21,7 @@ export interface DashboardQuickEntriesOptions {
   onBeforeNavigate: () => void
   onNavigateSchedule: () => void
   onNavigateModule: (id: string) => void
+  onPreferencesSave?: () => void
 }
 
 // 空数组代表用户有意收起高频栏，缺失或损坏时才回退默认值。保留旧版五项顺序。
@@ -82,7 +83,15 @@ export function useDashboardQuickEntries(options: DashboardQuickEntriesOptions) 
   const saveQuickEntries = () => {
     const next = quickEntryIdsFrom(draftQuickEntries.value, []).filter(allowed)
     try {
-      localStorage.setItem(quickEntryStorageKey(), JSON.stringify(next))
+      const key = quickEntryStorageKey()
+      const before = localStorage.getItem(key)
+      localStorage.setItem(key, JSON.stringify(next))
+      try { options.onPreferencesSave?.() }
+      catch (error) {
+        if (before === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, before)
+        throw error
+      }
     } catch {
       showToast(t('home.custom.saveFailed'))
       return

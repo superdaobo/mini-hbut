@@ -121,9 +121,9 @@
                      @open="openFocusItem" @silence="silenceFocus" />
 
       <div class="home-col-left">
-        <HomeAgenda v-if="isLoggedIn" :days="agendaDays" :minute="agendaMinute"
+        <HomeAgenda v-if="isLoggedIn" ref="agendaPanel" :days="agendaDays" :minute="agendaMinute"
                     :teacher="isTeacherHome" :today-i18n="todayI18n" :exams="agendaExams"
-                    :classroom="!isTeacherHome && homeTitles.has('classroom')"
+                    :classroom="!isTeacherHome && allowGap && focusItems.length < 2 && routineAllowed.has('classroom')"
                     :campus-map="homeTitles.has('campus_map')" @building="openCampusBuilding"
                     :loading="todayLoading" :error="todayError" @classroom="openStudyRoom"
                     @retry="fetchTodayCourses({ forceRemote: true })" @schedule="$emit('navigate', 'schedule')" />
@@ -161,6 +161,16 @@
               <i class="fas text-xl" :class="[item.icon, item.iconColor]" aria-hidden="true"></i>
             </span>
             <span class="home-quick-label text-xs text-gray-600">{{ item.name }}</span>
+          </button>
+        </div>
+        <div v-if="suggested && !focusItems.length && agendaPanel?.allowSuggestion && homeTitles.has(suggested)" class="routine-hint">
+          <button type="button" class="routine-action" @click="navigateFromHome(suggested)">
+            <span>{{ t('home.routine.hint') }}</span>
+            <strong>{{ homeTitles.get(suggested) }}</strong>
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          </button>
+          <button type="button" :aria-label="t('home.routine.hideToday')" :title="t('home.routine.hideToday')" @click="dismissRoutine">
+            <i class="fas fa-times" aria-hidden="true"></i>
           </button>
         </div>
         <div class="home-directory-bar">
@@ -435,6 +445,17 @@
             </button>
           </div>
           <p class="text-xs text-gray-500 mb-4">{{ t('home.quick.editorHint').replace('{n}', String(draftQuickEntries.length)) }}</p>
+          <section v-if="canEditRoutine" class="routine-prefs">
+            <label v-if="homeTitles.has('classroom')">
+              <span>{{ t('home.routine.gap') }}</span>
+              <input v-model="routineDraft.gap" type="checkbox" class="routine-gap" />
+            </label>
+            <label>
+              <span>{{ t('home.routine.enable') }}</span>
+              <input v-model="routineDraft.enabled" type="checkbox" class="routine-enable" aria-describedby="routine-note" />
+            </label>
+            <p id="routine-note">{{ t('home.routine.privacy') }}</p>
+          </section>
           <section v-if="mutedKinds.length" class="home-muted text-gray-700">
             <strong>{{ t('home.focus.restore') }}</strong>
             <div v-for="kind in mutedKinds" :key="kind" class="flex justify-between items-center">

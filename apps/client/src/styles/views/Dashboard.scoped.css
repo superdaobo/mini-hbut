@@ -149,6 +149,27 @@
   order: 1;
 }
 .home-directory-bar button + button { order: 2; }
+.routine-hint, .routine-action, .routine-prefs label {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-height: 2.75rem;
+  font-size: .875rem;
+}
+.routine-prefs {
+  border-block: 1px solid rgb(140 158 180 / .22);
+  margin-bottom: .8rem;
+  padding-bottom: .75rem;
+  color: var(--ui-text, #18304e);
+}
+.routine-prefs label { justify-content: space-between; }
+.routine-prefs input { width: 1.2rem; height: 1.2rem; flex: none; accent-color: #1766e6; }
+.routine-prefs p, .routine-hint { color: var(--ui-text-muted, #52647d); font-size: .8125rem; }
+.routine-hint { border-top: 1px solid rgb(140 158 180 / .18); }
+.routine-hint i { font-size: .75rem; }
+.routine-hint button + button { width: 2.75rem; min-height: 2.75rem; }
+.routine-action { flex: 1; text-align: left; flex-wrap: wrap; font-size: inherit; }
+.routine-action strong { color: var(--ui-primary, #1c58c5); overflow-wrap: anywhere; }
 .quick-entry-editor-panel { overscroll-behavior: contain; }
 .quick-entry-editor-item { position: relative; min-width: 0; }
 .quick-entry-number {

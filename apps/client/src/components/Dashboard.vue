@@ -9,6 +9,7 @@ import { useHomeNoticeCenter } from '../features/home/useHomeNoticeCenter'
 import { weatherLabel } from '../features/home/weatherLabels'
 import { useDashboardWeather } from '../features/home/useDashboardWeather'
 import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntries'
+import { useHomeRoutine } from '../features/home/useHomeRoutine'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'
 import { periodTimeMap } from '../domain/academicPeriods'
 import { formatLocalDateKey } from '../domain/civilDate'
@@ -682,8 +683,21 @@ const {
   homeModuleDisplaySessionOpts,
   t,
   onBeforeNavigate: () => persistHomeFeatureTab(),
+  onPreferencesSave: () => saveRoutine(),
   onNavigateSchedule: () => emit('navigate', 'schedule'),
   onNavigateModule: (id) => navigateFromHome(id)
+})
+
+const agendaPanel = ref(null)
+const routineAllowed = computed(() => new Set(modules.value.filter(item =>
+  isModuleAllowed(item.id, appStoreSessionOpts()) && isViewAllowedForRole(item.id, currentRole.value) &&
+  decideHomeNavigate(item.id, searchModules.value, { isLoggedIn: props.isLoggedIn }).ok
+).map(item => item.id)))
+const {
+  draft: routineDraft, canEdit: canEditRoutine, allowGap, suggested, save: saveRoutine, dismiss: dismissRoutine
+} = useHomeRoutine({
+  account: () => props.isLoggedIn ? String(props.studentId || '') : '',
+  role: currentRole, today: homeToday, editor: showQuickEntryEditor, allowed: routineAllowed, pins: quickEntryItems, t
 })
 
 // === 推荐应用（#1407：SWR 缓存 + 定时/切前台动态刷新 + 湖工游乐场首屏拆分） ===

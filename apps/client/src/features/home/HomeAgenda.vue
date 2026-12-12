@@ -37,6 +37,10 @@ const expanded = ref(false)
 const detail = ref<{ date: string; key: string }>()
 const plan = computed(() => planForDay(props.days, selected.value, new Date(props.minute * 60000), props.exams))
 const primary = computed(() => plan.value?.primary)
+const offerGap = computed(() => !expanded.value && props.classroom && !!plan.value?.gap)
+const allowSuggestion = computed(() => !expanded.value && !offerGap.value && plan.value?.day === props.days[0] &&
+  !['during', 'soon'].includes(plan.value?.mode || ''))
+defineExpose({ allowSuggestion })
 const shown = computed(() => {
   const current = plan.value
   if (!current) return []
@@ -167,7 +171,7 @@ const isFinished = (item: AgendaItem) => {
         <span>{{ t(plan.completed ? 'home.today.allDone' : 'home.agenda.empty') }}</span>
       </div>
 
-      <button v-if="!expanded && classroom && plan.gap" type="button" class="agenda-gap" @click="emit('classroom', plan.gap)">
+      <button v-if="offerGap && plan.gap" type="button" class="agenda-gap" @click="emit('classroom', plan.gap)">
         <i class="fas fa-door-open" aria-hidden="true"></i>
         <strong>{{ gapLabel }}</strong>
         <span>{{ t('home.agenda.findRoom') }} <i class="fas fa-chevron-right" aria-hidden="true"></i></span>

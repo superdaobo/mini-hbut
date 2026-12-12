@@ -23,6 +23,7 @@ import {
   isTestAccountSession
 } from '../../utils/test_account.js'
 import { getTestAccountGrades, seedTestAccountCaches } from '../../utils/test_account_fixtures.js'
+import { clearHomeRoutine } from '../../features/home/homeRoutine'
 import { clearWidgetForLogout } from '../../utils/widget_bridge'
 import { startNotificationMonitor, stopNotificationMonitor } from '../../utils/notify_center.js'
 import { ensureRememberedPasswordCached } from '../../utils/credential_storage.js'
@@ -335,6 +336,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
       resetSilentIdentityBootstrapState()
       clearAllSessionCredentials()
     })
+    runLogoutCleanupSafely('清除首页使用习惯', () => clearHomeRoutine(logoutSid))
     runLogoutCleanupSafely('登出事件派发', () => {
       window.dispatchEvent(new CustomEvent('hbu-session-logout', {
         detail: { studentId: logoutSid, manual }
@@ -446,6 +448,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
           resetSilentIdentityBootstrapState()
           clearAllSessionCredentials()
         })
+        runLogoutCleanupSafely('清除首页使用习惯', () => clearHomeRoutine(previousSid))
         runLogoutCleanupSafely('切号派发旧会话登出事件', () => {
           window.dispatchEvent(new CustomEvent('hbu-session-logout', {
             detail: { studentId: previousSid, manual: false, reason: 'account-switch' }
