@@ -437,6 +437,7 @@ pub struct HbutClient {
     pub(crate) client: Client,
     pub(super) ocr_client: Client,
     pub(crate) cookie_jar: Arc<Jar>,
+    ai_session: ai::SessionCache,
     /// 门户会话是否已登录（modules 侧桥接/业务会读取）
     pub(crate) is_logged_in: bool,
     pub user_info: Option<UserInfo>,
@@ -635,6 +636,7 @@ impl HbutClient {
             client,
             ocr_client,
             cookie_jar: jar,
+            ai_session: Default::default(),
             is_logged_in: false,
             user_info: None,
             last_login_inputs: None,
@@ -846,6 +848,7 @@ impl HbutClient {
     /// 彻底重置 Cookie Jar 与 HTTP 客户端，清理异常会话污染。
     pub(super) fn reset_http_state(&mut self) {
         let jar = Arc::new(Jar::default());
+        self.ai_session = Default::default();
         self.cookie_jar = Arc::clone(&jar);
         self.client = Self::build_http_client(jar);
         self.ocr_client = Self::build_ocr_client();

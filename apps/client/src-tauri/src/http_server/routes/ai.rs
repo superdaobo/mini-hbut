@@ -77,10 +77,17 @@ async fn ai_init(
     State(state): State<HttpState>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
-    let mut client = state.client.write().await;
+    let mut client = state.client.read().await.clone();
     let result = std::panic::AssertUnwindSafe(client.init_ai_session())
         .catch_unwind()
         .await;
+    if !client.same_ai_session(&*state.client.read().await) {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "会话已变更",
+            "请重新打开助手".to_string(),
+        ));
+    }
     match result {
         Ok(Ok((token, blade_auth))) => Ok(ok(serde_json::json!({
             "success": true,
@@ -88,21 +95,11 @@ async fn ai_init(
             "blade_auth": blade_auth
         }))),
         Ok(Err(e)) => Err(err(StatusCode::BAD_REQUEST, "业务错误", e.to_string())),
-        Err(panic) => {
-            let msg = if let Some(s) = panic.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = panic.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "unknown panic".to_string()
-            };
-            eprintln!("[HTTP] AI 初始化 panic: {}", msg);
-            Err(err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "系统错误",
-                format!("ai_init panic: {}", msg),
-            ))
-        }
+        Err(_) => Err(err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "系统错误",
+            "AI 初始化失败".to_string(),
+        )),
     }
 }
 
