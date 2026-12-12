@@ -1,3 +1,4 @@
+import { resetBridgeSessionToken } from './bridge_auth'
 import { detectRuntime } from '../platform/runtime'
 import {
   isLikelyAndroidUserAgent,
@@ -31,17 +32,14 @@ export const resolveSchoolWebsiteIframeUrl = (mode: Exclude<SchoolWebsiteEmbedMo
 const canUseTauriEmbeddedWebview = () => isTauriDesktopRuntime()
 
 export const probeSchoolWebsiteProxyReachable = async () => {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 1500)
   try {
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 1500)
     // 优先 /health（轻量）；失败再探代理路径
     const healthUrl = LOCAL_BRIDGE_BASE.replace(/\/$/, '') + '/health'
     try {
-      const health = await fetch(healthUrl, { method: 'GET', signal: controller.signal })
-      if (health.ok) {
-        window.clearTimeout(timer)
-        return true
-      }
+      const health = await fetch(healthUrl, { method: 'HEAD', signal: controller.signal })
+      if (health.ok) return true
     } catch {
       // fall through
     }
@@ -49,10 +47,11 @@ export const probeSchoolWebsiteProxyReachable = async () => {
       method: 'HEAD',
       signal: controller.signal
     })
-    window.clearTimeout(timer)
     return response.ok || response.status === 405 || response.status === 404
   } catch {
     return false
+  } finally {
+    window.clearTimeout(timer)
   }
 }
 
@@ -65,41 +64,49 @@ export type EnsureHttpBridgeResult = {
   detail?: string | null
 }
 
-/**
- * 调用原生 ensure_http_bridge（#452）：/health 不可达时尝试 respawn。
- * 非 Tauri / 命令不可用 / Android 不依赖 loopback 时返回 null。
- */
-export const invokeEnsureHttpBridge = async (): Promise<EnsureHttpBridgeResult | null> => {
-  if (!isTauriRuntime()) return null
-  // Android Release 默认不启 4399；不在此路径强依赖 bridge
-  if (isLikelyAndroidUserAgent()) {
-    return { enabled: false, healthy: false, respawned: false, status: 'disabled' }
-  }
+// Android releases also ship the bridge for maps, travel and the assistant (#1368).
+// A single resume may be reported by visibilitychange, pageshow and native events.
+let ensuring: Promise<EnsureHttpBridgeResult | null> | null = null
+const ensureNativeBridge = async (): Promise<EnsureHttpBridgeResult | null> => {
+  // WKWebView may lose an outstanding invoke reply during a long suspension.
+  // A lost reply must not permanently occupy the shared check.
+  let timer: number | undefined
+  const timeout = new Promise<null>(resolve => {
+    timer = window.setTimeout(() => resolve(null), 5000)
+  })
   try {
-    const result = await invokeNative<EnsureHttpBridgeResult>('ensure_http_bridge')
-    return result && typeof result === 'object' ? result : null
+    const check = invokeNative<EnsureHttpBridgeResult>('ensure_http_bridge').then(result => {
+      if (result?.respawned) resetBridgeSessionToken()
+      return result && typeof result === 'object' ? result : null
+    })
+    return await Promise.race([check, timeout])
   } catch {
     return null
+  } finally {
+    window.clearTimeout(timer)
   }
 }
 
-/**
- * 前台恢复时 ensure + 探测 bridge；供 App resume / 官网页 remount 使用。
- * 返回 true 表示 loopback 可用。
- */
-export const recoverSchoolWebsiteBridgeOnResume = async (): Promise<boolean> => {
+export const invokeEnsureHttpBridge = (): Promise<EnsureHttpBridgeResult | null> => {
+  if (!isTauriRuntime()) return Promise.resolve(null)
+  if (ensuring) return ensuring
+  ensuring = ensureNativeBridge().finally(() => { ensuring = null })
+  return ensuring
+}
+
+/** An explicit null means this resume has already attempted the native command. */
+export const recoverSchoolWebsiteBridgeOnResume = async (
+  result?: EnsureHttpBridgeResult | null
+): Promise<boolean> => {
   if (!isTauriRuntime()) return false
-  if (isLikelyAndroidUserAgent()) return false
-
-  // #452/#453：先让原生 ensure/respawn，再做前端 /health 探测
-  const ensured = await invokeEnsureHttpBridge()
+  const ensured = result === undefined ? await invokeEnsureHttpBridge() : result
   if (ensured?.healthy === true) return true
-  if (ensured?.enabled === false) return false
-
+  if (ensured?.enabled === false || ensured?.healthy === false) return false
+  if (isLikelyAndroidUserAgent()) return false
   return probeSchoolWebsiteProxyReachable()
 }
 
-export const resolveSchoolWebsiteEmbedMode = async (): Promise<SchoolWebsiteEmbedMode> => {
+export const resolveSchoolWebsiteEmbedMode = async (verifiedBridge?: boolean): Promise<SchoolWebsiteEmbedMode> => {
   if (canUseTauriEmbeddedWebview()) return 'tauri-webview'
 
   // Tauri Android 不走 loopback 代理，官网也无法 iframe 直连。
@@ -109,11 +116,11 @@ export const resolveSchoolWebsiteEmbedMode = async (): Promise<SchoolWebsiteEmbe
 
   // Tauri iOS：依赖 loopback Bridge + proxy-iframe。
   if (isTauriRuntime() && isLikelyIOSUserAgent()) {
-    if (await probeSchoolWebsiteProxyReachable()) return 'proxy-iframe'
+    if (verifiedBridge ?? await probeSchoolWebsiteProxyReachable()) return 'proxy-iframe'
     return 'external-open'
   }
 
-  if (await probeSchoolWebsiteProxyReachable()) return 'proxy-iframe'
+  if (verifiedBridge ?? await probeSchoolWebsiteProxyReachable()) return 'proxy-iframe'
   return 'direct-iframe'
 }
 

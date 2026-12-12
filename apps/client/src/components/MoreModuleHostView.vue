@@ -1055,7 +1055,7 @@ const handleAppEmbedResumeEvent = async (event) => {
   let bridgeOk = detail.bridgeOk !== false
 
   // #453：loopback 模块在 resume 时先 ensure bridge，再 remount
-  if (usesLoopback && canUseLocalModuleBridgePreview()) {
+  if (usesLoopback && canUseLocalModuleBridgePreview() && !detail.nativeBridgeChecked) {
     try {
       const { recoverSchoolWebsiteBridgeOnResume } = await import('../utils/school_website_embed')
       bridgeOk = await recoverSchoolWebsiteBridgeOnResume()

@@ -48,8 +48,11 @@ vi.mock('../../utils/school_website_embed.ts', () => ({
   recoverSchoolWebsiteBridgeOnResume: vi.fn(() => Promise.resolve(true)),
   invokeEnsureHttpBridge: vi.fn(() => Promise.resolve({ status: 'ok' }))
 }))
+vi.mock('../../utils/test_account.js', () => ({ isTestAccountSession: vi.fn(() => false) }))
 
 import { createLifecycleCoordinator } from './LifecycleCoordinator'
+import { invokeEnsureHttpBridge, recoverSchoolWebsiteBridgeOnResume } from '../../utils/school_website_embed'
+import { isTestAccountSession } from '../../utils/test_account.js'
 import { tryWriteSnapshotFromCache } from '../../utils/widget_bridge'
 import { isDesktopLike, isIOSLike } from '../../platform/runtime'
 import { getCurrentNativeWindow, isTauriRuntime } from '../../platform/native'
@@ -116,6 +119,9 @@ const waitForTryWrite = async (times: number) => {
 }
 
 beforeEach(() => {
+  vi.mocked(isTestAccountSession).mockReturnValue(false)
+  vi.mocked(invokeEnsureHttpBridge).mockClear()
+  vi.mocked(recoverSchoolWebsiteBridgeOnResume).mockClear()
   mockTryWrite.mockClear()
   vi.mocked(isDesktopLike).mockReturnValue(false)
   mockIsIOSLike.mockReturnValue(false)
@@ -193,6 +199,32 @@ it('continues ignoring mobile viewport jitter', () => {
   Object.defineProperty(root, 'clientHeight', { configurable: true, value: 806 })
   coordinator.scheduleViewportUpdate()
   expect(root.style.setProperty).not.toHaveBeenCalledWith('--app-vh', expect.anything())
+})
+
+describe('loopback recovery on resume', () => {
+  it('skips short home transitions and never wakes the bridge in demo mode', async () => {
+    makeRuntime('').coordinator.handleAppResume()
+    vi.mocked(isTestAccountSession).mockReturnValue(true)
+    makeRuntime('', 60_000).coordinator.handleAppResume()
+    await vi.dynamicImportSettled()
+    expect(invokeEnsureHttpBridge).not.toHaveBeenCalled()
+  })
+
+  it('shares a verified result with the active embed', async () => {
+    mockIsTauriRuntime.mockReturnValue(true)
+    const result = { healthy: true, enabled: true, respawned: true, status: 'started' }
+    vi.mocked(invokeEnsureHttpBridge).mockResolvedValueOnce(result)
+    const { state, coordinator } = makeRuntime('')
+    Object.assign(state.mutable, { resumePendingSnapshot: { view: 'school_website' } })
+    coordinator.handleAppResume('visibilitychange')
+    coordinator.handleAppResume('pageshow')
+    await vi.waitFor(() => expect(recoverSchoolWebsiteBridgeOnResume).toHaveBeenCalledWith(result))
+    expect(invokeEnsureHttpBridge).toHaveBeenCalledTimes(1)
+    expect(window.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'hbu-embed-resume',
+      detail: expect.objectContaining({ nativeBridgeChecked: true, bridgeOk: true, view: 'school_website' })
+    }))
+  })
 })
 
 describe('#759 回前台补写小组件快照', () => {

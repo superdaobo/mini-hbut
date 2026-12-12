@@ -105,12 +105,15 @@ const cleanupEmbed = async () => {
   }
 }
 
-const mountEmbed = async () => {
+const mountEmbed = async (verifiedBridge = undefined) => {
   const container = frameShellRef.value
-  if (!container) return
+  if (!container || leaving.value) return
 
   await cleanupEmbed()
-  embedMode.value = await resolveSchoolWebsiteEmbedMode()
+  if (leaving.value) return
+  const mode = await resolveSchoolWebsiteEmbedMode(verifiedBridge)
+  if (leaving.value || frameShellRef.value !== container) return
+  embedMode.value = mode
 
   if (embedMode.value === 'external-open') {
     // Tauri Android 固定 external-open：文案不提「桥接」（平台判断收敛到 runtime.ts）
@@ -132,7 +135,8 @@ const mountEmbed = async () => {
           loadError.value = message
         }
       })
-      embedCleanup = mounted.cleanup
+      if (leaving.value || frameShellRef.value !== container) await mounted.cleanup()
+      else embedCleanup = mounted.cleanup
       return
     } catch {
       loading.value = false
@@ -145,19 +149,29 @@ const mountEmbed = async () => {
 }
 
 /** 后台恢复：ensure bridge → 再 remount iframe / native embed（#453） */
-const remountAfterResume = async (eventDetail = null) => {
+let remounting = null
+const remountAfterResume = (eventDetail = null) => {
+  if (leaving.value) return Promise.resolve()
+  if (remounting) return remounting
+  remounting = recoverEmbed(eventDetail).finally(() => { remounting = null })
+  return remounting
+}
+
+const recoverEmbed = async (eventDetail) => {
   loading.value = true
   loadError.value = ''
   loadHint.value = ''
-  try {
-    const { recoverSchoolWebsiteBridgeOnResume } = await import('../utils/school_website_embed')
-    await recoverSchoolWebsiteBridgeOnResume()
-  } catch {
-    // ensure 失败仍继续 remount，由 resolveSchoolWebsiteEmbedMode 决定降级
+  let verifiedBridge = eventDetail?.nativeBridgeChecked ? eventDetail.bridgeOk : undefined
+  if (verifiedBridge === undefined) {
+    try {
+      const { recoverSchoolWebsiteBridgeOnResume } = await import('../utils/school_website_embed')
+      if (await recoverSchoolWebsiteBridgeOnResume()) verifiedBridge = true
+    } catch {
+      // 无原生结果时由 resolveSchoolWebsiteEmbedMode 决定降级
+    }
   }
-  await cleanupEmbed()
   await nextTick()
-  await mountEmbed()
+  await mountEmbed(verifiedBridge)
   // forceFallback 且仍 external-open：保证用户看到可操作出口（已有重试/外开按钮）
   if (eventDetail?.forceFallback && embedMode.value === 'external-open' && !loadError.value) {
     showBridgeUnavailable('bridge')
@@ -199,14 +213,6 @@ const handleBack = async () => {
   }, 120)
 }
 
-const handleVisibilityForEmbed = () => {
-  if (document.hidden || leaving.value) return
-  // 仅在已有错误或 proxy 模式时自动恢复，避免无意义重载
-  if (loadError.value || embedMode.value === 'proxy-iframe') {
-    void remountAfterResume()
-  }
-}
-
 const handleAppEmbedResumeEvent = (event) => {
   if (leaving.value) return
   // 必须明确是 school_website：空 detail 时禁止 remount（会把已关闭的子 WebView 又拉起来）
@@ -216,13 +222,13 @@ const handleAppEmbedResumeEvent = (event) => {
 }
 
 onMounted(() => {
-  document.addEventListener('visibilitychange', handleVisibilityForEmbed)
+  // LifecycleCoordinator handles visibilitychange as well as native resume signals.
   window.addEventListener('hbu-embed-resume', handleAppEmbedResumeEvent)
-  void nextTick().then(() => mountEmbed())
+  remounting = nextTick().then(() => mountEmbed()).finally(() => { remounting = null })
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', handleVisibilityForEmbed)
+  leaving.value = true
   window.removeEventListener('hbu-embed-resume', handleAppEmbedResumeEvent)
   void cleanupEmbed().finally(() => {
     void forceCloseSchoolWebsiteEmbed()

@@ -22,6 +22,9 @@ import {
   isIOSLike as detectIOSLike
 } from '../../platform/runtime'
 import { normalizeViewName } from '../../navigation/app_navigation'
+import { isTestAccountSession } from '../../utils/test_account.js'
+
+const bridgeViews = new Set(['school_website', 'more_module_host', 'ai', 'campus_map', 'campus_guide', 'towergo'])
 
 export const VIEW_HEALTH_SELECTOR_MAP: Record<string, string> = Object.freeze({
   home: '.dashboard-root',
@@ -263,6 +266,7 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
   }
 
   const recoverEmbeddedWebAfterResume = async (targetView: string, idleMs = 0) => {
+    if (isTestAccountSession() || (idleMs < 8000 && !bridgeViews.has(targetView))) return
     try {
       const {
         recoverSchoolWebsiteBridgeOnResume,
@@ -275,13 +279,16 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
       } catch {
         ensureResult = null
       }
-      const bridgeOk = await recoverSchoolWebsiteBridgeOnResume()
+      // The native command already probes both listeners. Share its outcome with the
+      // embedded view instead of running the same recovery up to three times.
+      const bridgeOk = await recoverSchoolWebsiteBridgeOnResume(ensureResult)
       // 挂后台超过 8s 或 bridge 曾不可达：对官网 / 模块宿主发自定义事件强制 remount
       if (idleMs >= 8000 || !bridgeOk || targetView === 'school_website' || targetView === 'more_module_host') {
         window.dispatchEvent(new CustomEvent('hbu-embed-resume', {
           detail: {
             view: targetView,
             bridgeOk,
+            nativeBridgeChecked: typeof ensureResult?.healthy === 'boolean' || (hasTauri && ensureResult === null),
             idleMs,
             source: 'app-resume',
             ensureStatus: ensureResult?.status || null,
