@@ -4,7 +4,7 @@ const settings = { appearanceTheme: 'liquid-glass', homeLayout: 'timeline' }
 const screen = { locale: 'zh-CN', width: 390, height: 844, at: '2026-12-11T10:07:00+08:00', settings }
 
 export async function verifyStudyPeriods(scenario) {
-  await scenario(screen, async ({ $, shot, settle, checkFit, waitForHome }) => {
+  await scenario(screen, async ({ $, shot, settle, checkFit, waitForHome, page }) => {
     const dates = $('.agenda-week button')
     const period = n => $('.study-group [data-period="' + n + '"]')
     const selected = () => $('.study-group [aria-pressed="true"]').evaluateAll(list => list.map(el => +el.dataset.period))
@@ -41,9 +41,25 @@ export async function verifyStudyPeriods(scenario) {
     await roomPage.getByRole('button', { name: '刷新' }).last().click()
     await free.first().waitFor()
     await roomPage.getByRole('button', { name: '调整筛选' }).click()
+    const weeks = roomPage.getByRole('group', { name: '周次' })
+    const selectedWeek = weeks.locator('button[aria-pressed=true]')
+    const visibleWithinRow = el => {
+      const parent = el.parentElement.getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      return rect.left >= parent.left - 1 && rect.right <= parent.right + 1
+    }
+    assert.equal(await selectedWeek.innerText(), '第9周')
+    assert.ok(await selectedWeek.evaluate(visibleWithinRow))
+    await page.setViewportSize({ width: 320, height: 640 })
+    await settle()
+    assert.ok(await selectedWeek.evaluate(visibleWithinRow))
+    await shot('study-visible-week')
+    // A swipe to inspect an earlier week must survive unrelated changes.
+    await weeks.evaluate(el => { el.scrollLeft = 0 })
     // 下周的查询结果不能被当作当前周次；编辑后也不能把旧的空闲判断留在页面上。
     assert.equal(await roomPage.getByText('本周(第9周)').count(), 0)
     await roomPage.getByRole('button', { name: /下午/ }).click()
+    assert.equal(await weeks.evaluate(el => el.scrollLeft), 0)
     assert.equal(await free.count(), 0)
     assert.equal(await result.count(), 0)
     await roomPage.getByRole('button', { name: '查询空教室' }).click()
@@ -51,6 +67,7 @@ export async function verifyStudyPeriods(scenario) {
     assert.match(await result.innerText(), /2026-12-15[\s\S]*第5,6,7,8节/)
     await $('.classroom-page header button').first().click()
     await waitForHome()
+    await page.setViewportSize({ width: screen.width, height: screen.height })
     await settle()
     assert.equal(await dates.nth(4).getAttribute('aria-pressed'), 'true')
     await $('.dayline-return').click()

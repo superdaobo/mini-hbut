@@ -34,6 +34,7 @@ import {
   shouldShowAvailabilityNotice
 } from '../utils/classroom_result.js'
 import { TPageHeader, TEmptyState } from './templates'
+import HorizontalChoices from './ui/HorizontalChoices.vue'
 import { useLocale } from '../utils/app_i18n'
 
 const { t } = useLocale()
@@ -284,15 +285,15 @@ const slotTime = computed(() => {
 // 被服务端静默忽略（实测非法 zcStr 会返回全量资源目录）。
 const weekOptions = computed(() => resolveWeekOptions(remoteWeekOptions.value))
 // 星期标签经 t() 取词（key 形如 classroom.weekday.1~7），保证语言切换即时生效
-const weekdayOptions = [1, 2, 3, 4, 5, 6, 7].map((value) => ({
+const weekdayOptions = computed(() => [1, 2, 3, 4, 5, 6, 7].map((value) => ({
   value,
   label: t(`classroom.weekday.${value}`)
-}))
+})))
 const periodOptions = timeSchedule.map(({ p, start, end }) => ({ value: p, label: start + '-' + end }))
 const periodGroups = [
-  { key: 'morning', label: t('classroom.time.morning'), periods: periodOptions.slice(0, 4) },
-  { key: 'afternoon', label: t('classroom.time.afternoon'), periods: periodOptions.slice(4, 8) },
-  { key: 'evening', label: t('classroom.time.evening'), periods: periodOptions.slice(8, 11) }
+  { key: 'morning', labelKey: 'classroom.time.morning', periods: periodOptions.slice(0, 4) },
+  { key: 'afternoon', labelKey: 'classroom.time.afternoon', periods: periodOptions.slice(4, 8) },
+  { key: 'evening', labelKey: 'classroom.time.evening', periods: periodOptions.slice(8, 11) }
 ]
 
 // 获取教学楼列表
@@ -819,63 +820,48 @@ onBeforeUnmount(() => {
           <!-- Building -->
           <div class="flex items-center">
             <span class="classroom-filter-label text-xs font-medium w-12 shrink-0">{{ t('classroom.filter.building') }}</span>
-            <div class="flex overflow-x-auto no-scrollbar gap-2 pb-1">
+            <HorizontalChoices v-slot="{ choice }" :label="t('classroom.filter.building')">
               <button
                 @click="filters.building = ''"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  !filters.building ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
+                v-bind="choice(!filters.building)"
               >{{ t('classroom.filter.all') }}</button>
               <button
                 v-for="b in buildings.filter(b => b.code)"
                 :key="b.code"
                 @click="filters.building = buildingQueryValue(b)"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  filters.building === buildingQueryValue(b) ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
+                v-bind="choice(filters.building === buildingQueryValue(b))"
               >{{ displayBuildingName(b.name) }}</button>
-            </div>
+            </HorizontalChoices>
           </div>
 
           <!-- Week -->
           <div class="flex items-center">
             <span class="classroom-filter-label text-xs font-medium w-12 shrink-0">{{ t('classroom.filter.week') }}</span>
-            <div class="flex overflow-x-auto no-scrollbar gap-2 pb-1">
+            <HorizontalChoices v-slot="{ choice }" :label="t('classroom.filter.week')">
               <button
                 @click="selectCurrentWeek"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  !filters.week ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
+                v-bind="choice(!filters.week)"
               >{{ !filters.week && currentMeta.week ? tr('classroom.week.currentWithRange', { n: currentMeta.week }) : t('classroom.week.current') }}</button>
               <button
                 v-for="w in weekOptions"
                 :key="w"
                 @click="filters.week = w"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  Number(filters.week) === w ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
+                v-bind="choice(Number(filters.week) === w)"
               >{{ tr('classroom.week.nth', { n: w }) }}</button>
-            </div>
+            </HorizontalChoices>
           </div>
 
           <!-- Day -->
           <div class="flex items-center">
             <span class="classroom-filter-label text-xs font-medium w-12 shrink-0">{{ t('classroom.filter.weekday') }}</span>
-            <div class="flex overflow-x-auto no-scrollbar gap-2 pb-1">
+            <HorizontalChoices v-slot="{ choice }" :label="t('classroom.filter.weekday')">
               <button
                 v-for="w in weekdayOptions"
                 :key="w.value"
                 @click="filters.weekday = w.value"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  Number(filters.weekday) === w.value ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
+                v-bind="choice(Number(filters.weekday) === w.value)"
               >{{ w.label }}</button>
-            </div>
+            </HorizontalChoices>
           </div>
 
           <!-- Periods (multi-select) -->
@@ -887,12 +873,13 @@ onBeforeUnmount(() => {
                 :key="group.key"
                 class="classroom-period-row"
               >
-                <span class="classroom-period-row-label">{{ group.label }}</span>
+                <span class="classroom-period-row-label">{{ t(group.labelKey) }}</span>
                 <div class="classroom-period-row-buttons">
                   <button
                     v-for="p in group.periods"
                     :key="p.value"
                     @click="togglePeriod(p.value)"
+                    :aria-pressed="filters.periods.includes(p.value)"
                     :aria-label="tr('classroom.period.aria', { n: p.value })"
                     :title="tr('classroom.period.title', { n: p.value })"
                     :class="[
