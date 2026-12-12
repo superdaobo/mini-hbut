@@ -90,7 +90,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     homeSearchQuery.value = ''
   }
 
-  useModalOverlay(showHomeSearch, closeHomeSearch)
+  useModalOverlay(showHomeSearch, closeHomeSearch, '.home-search-sheet')
   useSearchShortcut(openHomeSearch)
 
   const clearHomeSearchQuery = async () => {
@@ -131,7 +131,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
 
   const handleHomeSearchKeydown = (event: KeyboardEvent, answer?: HomeAnswer | null) => {
     // 中文输入法确认候选词时会发送 Enter，不能同时跳转。
-    if (event.isComposing || event.keyCode === 229) return
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
       event.preventDefault()
       closeHomeSearch()

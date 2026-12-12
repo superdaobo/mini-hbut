@@ -43,7 +43,7 @@ export function useHomeNoticeCenter(
   const closeHomeNoticePanel = () => {
     homeNoticePanelOpen.value = false
   }
-  useModalOverlay(homeNoticePanelOpen, closeHomeNoticePanel)
+  useModalOverlay(homeNoticePanelOpen, closeHomeNoticePanel, '.home-notice-panel')
   const toggleHomeNoticePanel = () => {
     sessionDetailOpen.value = false
     if (!homeNoticePanelOpen.value) positionHomeNoticePanel()

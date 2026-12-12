@@ -18,7 +18,7 @@ export function useDashboardWeather(t: (key: string) => string) {
   const weatherDemo = ref(false)
   let sequence = 0
   const showWeatherDetail = ref(false)
-  const releaseWeatherScrollLock = useModalOverlay(showWeatherDetail)
+  const releaseWeatherScrollLock = useModalOverlay(showWeatherDetail, undefined, '.weather-detail-panel')
 
   onDeactivated(() => {
     showWeatherDetail.value = false

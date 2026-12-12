@@ -40,7 +40,7 @@ export function useDashboardQuickEntries(options: DashboardQuickEntriesOptions) 
   const quickEntryIds = ref<string[]>([])
   const showQuickEntryEditor = ref(false)
   const draftQuickEntries = ref<string[]>([])
-  useModalOverlay(showQuickEntryEditor)
+  useModalOverlay(showQuickEntryEditor, undefined, '.quick-entry-editor-panel')
 
   const quickEntryMeta = computed<Record<string, QuickEntryMeta>>(() => {
     const base = isTeacherRole(currentRole.value)
