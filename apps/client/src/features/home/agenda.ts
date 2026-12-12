@@ -1,6 +1,7 @@
 import { formatLocalDateKey, parseLocalIsoDate } from '../../domain/civilDate'
 import { MAX_PERIOD, periodMinutes, periodTimeMap } from '../../domain/academicPeriods'
 import { normalizeWeeks, resolveWeekOfToday } from '../schedule/utils/weeks'
+import { courseLocation } from '../../domain/courseLocation'
 
 type Fields = Record<string, unknown>
 const text = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
@@ -77,7 +78,7 @@ function dailyCourses(courses: readonly unknown[], weekday: number, week: number
     const name = text(course.name)
     if (!name || !period) continue
     const teacher = text(course.teacher)
-    const room = text(course.room_code) || text(course.room)
+    const room = courseLocation(course)
     const className = text(course.class_name)
     const signature = JSON.stringify([name, teacher, room, className, text(course.building), !!course.is_custom])
     const group = groups.get(signature) || {

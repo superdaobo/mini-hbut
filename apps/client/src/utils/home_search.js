@@ -1,3 +1,5 @@
+import { courseLocation } from '../domain/courseLocation'
+
 // 高频口语和拼音索引只参与匹配；显示文本来自当前语言的目录。
 const SERVICE_ALIASES = Object.freeze({
   grades: ['成绩', '分数', '绩点', '绩点查询', '成绩查询', '我的成绩', '我的绩点', 'gpa', 'cjcx', 'chengjichaxun', 'jd', 'jidian'],
@@ -182,7 +184,7 @@ export const buildWeeklyCourseSearchEntries = ({
       const range = getCoursePeriodRange(course)
       if (!range) return null
       const weekday = toPositiveInt(course?.weekday, 0)
-      const room = safeText(course?.room_code || course?.room || '-')
+      const room = courseLocation(course) || '-'
       const teacher = safeText(course?.teacher || '-')
       return {
         ...course,
