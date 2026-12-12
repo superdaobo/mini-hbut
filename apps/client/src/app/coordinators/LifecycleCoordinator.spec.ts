@@ -51,7 +51,7 @@ vi.mock('../../utils/school_website_embed.ts', () => ({
 
 import { createLifecycleCoordinator } from './LifecycleCoordinator'
 import { tryWriteSnapshotFromCache } from '../../utils/widget_bridge'
-import { isIOSLike } from '../../platform/runtime'
+import { isDesktopLike, isIOSLike } from '../../platform/runtime'
 import { getCurrentNativeWindow, isTauriRuntime } from '../../platform/native'
 
 const mockTryWrite = vi.mocked(tryWriteSnapshotFromCache)
@@ -117,6 +117,7 @@ const waitForTryWrite = async (times: number) => {
 
 beforeEach(() => {
   mockTryWrite.mockClear()
+  vi.mocked(isDesktopLike).mockReturnValue(false)
   mockIsIOSLike.mockReturnValue(false)
   mockIsTauriRuntime.mockReturnValue(false)
   mockGetCurrentNativeWindow.mockResolvedValue(null)
@@ -155,7 +156,43 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+it('updates the desktop shell once after a drag, including a final one-pixel resize', () => {
+  vi.useFakeTimers()
+  vi.mocked(isDesktopLike).mockReturnValue(true)
+  window.setTimeout = globalThis.setTimeout
+  window.clearTimeout = globalThis.clearTimeout
+  const { coordinator } = makeRuntime(SID)
+  const root = document.documentElement
+  let previous = '6.55px'
+  root.style.getPropertyValue = () => previous
+  Object.defineProperty(root, 'clientHeight', { configurable: true, value: 760 })
+  coordinator.handleViewportResize()
+  vi.advanceTimersByTime(100)
+  Object.defineProperty(root, 'clientHeight', { configurable: true, value: 800 })
+  coordinator.handleViewportResize()
+  vi.advanceTimersByTime(179)
+  expect(root.style.setProperty).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(root.style.setProperty).toHaveBeenCalledExactlyOnceWith('--app-vh', '8px')
+  previous = '8px'
+  Object.defineProperty(root, 'clientHeight', { configurable: true, value: 801 })
+  coordinator.handleViewportResize()
+  vi.advanceTimersByTime(180)
+  expect(root.style.setProperty).toHaveBeenLastCalledWith('--app-vh', '8.01px')
+})
+
+it('continues ignoring mobile viewport jitter', () => {
+  mockIsIOSLike.mockReturnValue(true)
+  const { coordinator } = makeRuntime(SID)
+  const root = document.documentElement
+  root.style.getPropertyValue = () => '8px'
+  Object.defineProperty(root, 'clientHeight', { configurable: true, value: 806 })
+  coordinator.scheduleViewportUpdate()
+  expect(root.style.setProperty).not.toHaveBeenCalledWith('--app-vh', expect.anything())
 })
 
 describe('#759 回前台补写小组件快照', () => {

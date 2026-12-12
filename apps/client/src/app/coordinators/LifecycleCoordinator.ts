@@ -18,7 +18,6 @@ import { pushDebugLog } from '../../utils/debug_logger'
 import { getHardReloadCountInWindow, recordHardReload } from '../../utils/hard_reload_guard'
 import { resetLoginGateIfStale } from './sessionGate'
 import {
-  isAndroidLike as detectAndroidLike,
   isDesktopLike as detectDesktopLike,
   isIOSLike as detectIOSLike
 } from '../../platform/runtime'
@@ -41,7 +40,6 @@ const NATIVE_RESUME_SOURCES = new Set(['tauri-window-focus', 'capacitor-appState
 export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordinator => {
   const { state, stores } = runtime
   const isIOSLike = detectIOSLike()
-  const isAndroidLike = detectAndroidLike()
   const isDesktopLike = detectDesktopLike()
   const hasTauri = isTauriRuntime()
   const isCapacitor = isCapacitorRuntime()
@@ -57,8 +55,9 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
     if (!viewportHeight) return
     const nextVh = viewportHeight * 0.01
     const prevVh = Number.parseFloat(document.documentElement.style.getPropertyValue('--app-vh'))
-    // 忽略小于约 10px 的抖动（0.1vh * 100），避免页面进入后瞬时缩放
-    if (Number.isFinite(prevVh) && Math.abs(prevVh - nextVh) < 0.1) return
+    // Mobile browser chrome and keyboards can transiently move by a few pixels.
+    // A settled desktop window, however, can really be resized by a single pixel.
+    if (Number.isFinite(prevVh) && Math.abs(prevVh - nextVh) < (isDesktopLike ? 0.001 : 0.1)) return
     document.documentElement.style.setProperty('--app-vh', `${nextVh}px`)
   }
 
@@ -234,14 +233,7 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
   }
 
   const scheduleViewportUpdate = () => {
-    // 桌面端避免频繁重算 vh 导致“进入后瞬间缩放”；
-    // 移动端仍保留实时同步（地址栏/刘海安全区会变化）。
-    if (!isIOSLike && !isAndroidLike) {
-      const hasVh = !!document.documentElement.style.getPropertyValue('--app-vh')
-      updateNativeSafeAreaFallback()
-      if (!hasVh) updateViewportUnit()
-      return
-    }
+    if (isDesktopLike && state.mutable.desktopResizePerfTimer) return
     updateNativeSafeAreaFallback()
     updateViewportUnit()
   }
@@ -256,11 +248,13 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
     state.mutable.desktopResizePerfTimer = window.setTimeout(() => {
       root.classList.remove('window-resizing')
       state.mutable.desktopResizePerfTimer = null
+      updateViewportUnit()
     }, 180)
   }
 
   const handleViewportResize = () => {
     markDesktopWindowResizing()
+    if (isDesktopLike) return
     if (state.mutable.viewportResizeRaf) return
     state.mutable.viewportResizeRaf = window.requestAnimationFrame(() => {
       state.mutable.viewportResizeRaf = 0
