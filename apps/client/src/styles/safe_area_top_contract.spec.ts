@@ -184,6 +184,13 @@ class MainActivity : TauriActivity() {
       const patched = readFileSync(ktPath, 'utf8')
       expect(patched.match(/#810\) BEGIN/g)).toHaveLength(3)
       expect(patched).toContain('injectSafeAreaTop')
+      // onWebViewCreate can target the initial blank document before app navigation.
+      expect(patched).toContain("location.protocol === 'about:'")
+      expect(patched).toContain("document.readyState === 'loading'")
+      expect(patched).toContain('revision != safeAreaRevision')
+      expect(patched).toContain('attempt < 20')
+      expect(patched).toContain('ViewCompat.requestApplyInsets')
+      expect(patched).not.toContain('postDelayed({ injectSafeAreaTop(statusBarTopPx) }')
       expect(patched.match(/private var webView/g)).toHaveLength(1)
       expect(patched).toContain("setProperty('--android-safe-top'")
       // #826：patch 产物必须带 density 单位换算，且 raw px 不得直接进入 CSS
