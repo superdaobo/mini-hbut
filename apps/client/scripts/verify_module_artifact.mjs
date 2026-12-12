@@ -37,10 +37,11 @@ const rawEd25519PublicKey = (base64Url) => {
 
 const main = async () => {
   const { values: args } = parseArgs({ options: {
-    dir: { type: 'string' }, release: { type: 'boolean' }, 'expect-capabilities': { type: 'string' }
+    dir: { type: 'string' }, release: { type: 'boolean' }, 'expect-capabilities': { type: 'string' },
+    visual: { type: 'boolean' }, screenshots: { type: 'string' }
   } })
-  if (!args.dir?.trim()) {
-    console.error('[verify-artifact] 用法: --dir <产物目录> [--release] [--expect-capabilities a,b]')
+  if (!args.dir?.trim() || (args.screenshots !== undefined && (!args.visual || !args.screenshots.trim()))) {
+    console.error('[verify-artifact] 用法: --dir <产物目录> [--release] [--expect-capabilities a,b] [--visual [--screenshots <目录>]]')
     return 2
   }
   const contract = await readModuleHostContract()
@@ -105,7 +106,12 @@ const main = async () => {
   const entry = String(manifest.entry_path || '')
   if (!failures.length) {
     try {
-      inspectModuleArchive(bundle, entry)
+      const assets = inspectModuleArchive(bundle, entry, { readAssets: args.visual })
+      if (args.visual) {
+        const { inspectModuleLayout } = await import('./ci/module_visual.mjs')
+        const reports = await inspectModuleLayout({ assets, entry, screenshots: args.screenshots })
+        notes.push(...reports)
+      }
     } catch (error) {
       failures.push('包内容校验失败 ' + error.message)
     }

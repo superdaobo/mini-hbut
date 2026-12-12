@@ -52,6 +52,7 @@
     "test:god-files": "node --test scripts/check_god_files.test.mjs",
     "test:hot-update-framework": "node scripts/test_hot_update_framework.mjs",
     "test:more-module-bridge": "node scripts/test_more_module_bridge.mjs",
+    "module:preflight": "node scripts/verify_module_artifact.mjs",
     "test:pbt": "vitest run -t \"Property\"",
     "test:resource-share-network": "node scripts/test_resource_share_network.mjs",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",

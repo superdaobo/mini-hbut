@@ -57,21 +57,31 @@ export async function buildModuleArchive(sourceDir) {
   return zipSync(entries, { level: 6, mtime: new Date(2000, 0, 1) })
 }
 
-export function inspectModuleArchive(bundle, entryPath) {
+export function inspectModuleArchive(bundle, entryPath, { readAssets = false } = {}) {
   if (bundle.byteLength > archiveLimits.compressed) throw new Error('压缩包超过上限')
   const check = createBudget()
-  let hasEntry = false
-  // 不展开未知文件。先检查中央目录中的文件名和大小，再只读取入口，避免预检占用整包解压内存。
-  const files = unzipSync(bundle, {
+  const sizes = new Map()
+  // 先遍历完整中央目录再解压。普通预检只读取入口，双主题检查需要整包静态资源。
+  unzipSync(bundle, {
     filter(file) {
       check(file.name, file.originalSize)
       if (file.compression !== 0 && file.compression !== 8) throw new Error('压缩方式不受支持')
-      if (file.name !== entryPath) return false
-      hasEntry = true
-      return true
+      if (!file.name.endsWith('/')) sizes.set(file.name, file.originalSize)
+      return false
     }
   })
-  if (!hasEntry || !files[entryPath]?.length || !entryPath.endsWith('.html')) {
+  if (!sizes.get(entryPath) || !entryPath.endsWith('.html')) {
     throw new Error('压缩包缺少有效 HTML 入口 ' + entryPath)
   }
+  const files = unzipSync(bundle, {
+    filter: file => (readAssets || file.name === entryPath) && sizes.has(file.name)
+  })
+  const assets = new Map()
+  for (const [name, size] of sizes) {
+    if (readAssets || name === entryPath) {
+      if (!Object.hasOwn(files, name) || files[name]?.byteLength !== size) throw new Error('解压长度不符 ' + name)
+      assets.set(name, files[name])
+    }
+  }
+  return assets
 }
