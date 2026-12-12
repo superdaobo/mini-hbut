@@ -595,7 +595,9 @@ pub(crate) fn module_content_router() -> Router<HttpState> {
 
 pub(crate) fn router() -> Router<HttpState> {
     Router::new()
-        .route("/health", get(health))
+        // A liveness probe must not queue behind login's write lock. GET still returns
+        // the full session-aware payload for callers that need it.
+        .route("/health", get(health).head(|| async { StatusCode::OK }))
         .route("/module_bundle/prepare", post(module_bundle_prepare))
         .route("/module_bundle/open", post(module_bundle_open))
         .route("/cache/get", get(cache_get))

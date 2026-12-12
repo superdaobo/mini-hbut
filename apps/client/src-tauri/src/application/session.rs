@@ -13,10 +13,16 @@ impl SessionService {
     }
 
     pub async fn health(&self) -> Value {
-        let client = self.context.client_snapshot().await;
+        let logged_in = self
+            .context
+            .client_handle()
+            .read()
+            .await
+            .user_info
+            .is_some();
         json!({
             "success": true,
-            "logged_in": client.user_info.is_some()
+            "logged_in": logged_in
         })
     }
 
