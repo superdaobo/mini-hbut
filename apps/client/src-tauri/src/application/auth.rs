@@ -197,12 +197,16 @@ impl AuthService {
         Ok(user_info)
     }
 
-    /// 登出：仅清理内存会话并失效学习通 SSO 缓存；
+    /// 登出清除当前账号在本库的登录 Cookie、内存会话和学习通 SSO 缓存。
     /// 保留密钥环中的「记住密码」与会话密码，供下次自动登录/表单回填。
     pub async fn logout(&self) -> Result<(), ApplicationError> {
         let handle = self.context.client_handle();
         let mut client = handle.write().await;
-        client.clear_session();
+        if let Some(sid) = client.active_account_id() {
+            db::clear_user_session_cookies(self.context.db_path(), sid)
+                .map_err(|e| ApplicationError::storage(format!("清除登录会话失败: {e}")))?;
+        }
+        client.finish_sign_out();
         crate::modules::chaoxing_sso::invalidate_sso_cache();
         Ok(())
     }
@@ -249,6 +253,17 @@ impl AuthService {
         &self,
         student_id: &str,
     ) -> Result<UserInfo, ApplicationError> {
+        let handle = self.context.client_handle();
+        let mut client = handle.write().await;
+        self.activate_saved_account(&mut client, student_id)
+    }
+
+    // 读取、注入与回写持有同一把会话锁，防止已删除的账号由等待中的切号请求重新写回。
+    fn activate_saved_account(
+        &self,
+        client: &mut HbutClient,
+        student_id: &str,
+    ) -> Result<UserInfo, ApplicationError> {
         let sid = student_id.trim().to_string();
         if sid.is_empty() {
             return Err(ApplicationError::validation("学号不能为空"));
@@ -288,8 +303,6 @@ impl AuthService {
         }
 
         // 3. 切换：加载该学号本地快照（纯本地注入，不发网络）
-        let handle = self.context.client_handle();
-        let mut client = handle.write().await;
         let user_info = client.activate_saved_account_session(
             &sid,
             &session.cookies,
@@ -342,7 +355,9 @@ impl AuthService {
         student_id: &str,
     ) -> Result<SwitchAccountOnlineResult, ApplicationError> {
         // 1) 本地账号激活（沿用既有语义；失败即返回错误，且不影响其他账号）
-        let activated = self.switch_active_account(student_id).await?;
+        let handle = self.context.client_handle();
+        let mut client = handle.write().await;
+        let activated = self.activate_saved_account(&mut client, student_id)?;
         let target_id = activated.student_id.trim().to_string();
         let target_role = activated.role;
 
@@ -350,8 +365,6 @@ impl AuthService {
         let password = resolve_account_portal_password(self.context.db_path(), &target_id);
 
         // 3) 在线验证 + 必要重登（写型业务：短时持写锁，与 login/restore 语义一致）
-        let handle = self.context.client_handle();
-        let mut client = handle.write().await;
         let result = resolve_online_switch(&mut *client, &target_id, target_role, password).await;
 
         // 4) 在线就绪后对齐持久化（v2 域 Cookie + 旧列 + 权威角色），与登录成功一致
@@ -382,24 +395,9 @@ impl AuthService {
         if sid.is_empty() {
             return Err(ApplicationError::validation("学号不能为空"));
         }
-        let exists = db::get_user_session(self.context.db_path(), &sid)
-            .map_err(|e| ApplicationError::storage(format!("读取账号会话失败: {e}")))?
-            .is_some();
-        if !exists {
-            return Err(ApplicationError::validation("该账号不存在或已被删除"));
-        }
-
-        // 判断是否当前活跃账号（内存 user_info 或最近登录用户名命中）
-        let was_active = {
-            let handle = self.context.client_handle();
-            let client = handle.read().await;
-            client
-                .user_info
-                .as_ref()
-                .map(|u| u.student_id == sid)
-                .unwrap_or(false)
-                || client.last_username.as_deref() == Some(sid.as_str())
-        };
+        let handle = self.context.client_handle();
+        let mut client = handle.write().await;
+        let was_active = client.active_account_id() == Some(sid.as_str());
 
         // 删除 DB 行 + v2 域 cookie（幂等）
         let removed = db::delete_user_session(self.context.db_path(), &sid)
@@ -414,9 +412,7 @@ impl AuthService {
 
         // 删除的是当前活跃账号 → 同时清空登录态（与 logout 同一清理路径）
         if was_active {
-            let handle = self.context.client_handle();
-            let mut client = handle.write().await;
-            client.clear_session();
+            client.finish_sign_out();
             crate::modules::chaoxing_sso::invalidate_sso_cache();
         }
         Ok(())
@@ -917,6 +913,74 @@ mod tests {
         );
         drop(guard);
         let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[tokio::test]
+    async fn logout_removes_only_this_sessions_cookies_from_the_selected_database() {
+        let (service, db_path) = test_service("logout_rows");
+        let sid = "2510230901";
+        let other = "2510230902";
+        for id in [sid, other] {
+            db::save_user_session(
+                &db_path,
+                id,
+                &test_value("cookie"),
+                "",
+                &test_value("power"),
+                None,
+                None,
+            )
+            .unwrap();
+            db::upsert_auth_cookies_batch(
+                &db_path,
+                id,
+                &[(
+                    "code.hbut.edu.cn".into(),
+                    r#"[{"name":"a","value":"fixture"}]"#.into(),
+                )],
+                "test",
+            )
+            .unwrap();
+        }
+        service.switch_active_account(sid).await.unwrap();
+        service.logout().await.unwrap();
+        let current = db::get_user_session(&db_path, sid).unwrap().unwrap();
+        assert!(current.cookies.is_empty());
+        assert_eq!(current.one_code_token, test_value("power"));
+        assert!(db::load_auth_cookies_for_student(&db_path, sid)
+            .unwrap()
+            .is_empty());
+        assert!(!db::get_user_session(&db_path, other)
+            .unwrap()
+            .unwrap()
+            .cookies
+            .is_empty());
+        assert!(!db::load_auth_cookies_for_student(&db_path, other)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn deletion_waits_for_exclusive_session_access_before_touching_storage() {
+        let (service, db_path) = test_service("delete_waits_for_writer");
+        let sid = "2510230903";
+        db::save_user_session(&db_path, sid, &test_value("cookie"), "", "", None, None).unwrap();
+        service.switch_active_account(sid).await.unwrap();
+        let handle = service.context.client_handle();
+        let reader = handle.read().await;
+        let deletion = service.delete_saved_account(sid);
+        tokio::pin!(deletion);
+        // Poll once with a reader active. Deletion must wait before any persistent write.
+        tokio::select! {
+            biased;
+            _ = &mut deletion => panic!("deletion must wait for the session lock"),
+            _ = tokio::task::yield_now() => {}
+        }
+        assert!(db::get_user_session(&db_path, sid).unwrap().is_some());
+        drop(reader);
+        deletion.await.unwrap();
+        assert!(db::get_user_session(&db_path, sid).unwrap().is_none());
+        assert!(handle.read().await.user_info.is_none());
     }
 
     #[tokio::test]

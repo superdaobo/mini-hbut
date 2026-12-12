@@ -716,15 +716,19 @@ impl HbutClient {
         let response = match self.client.get(&login_url).send().await {
             Ok(resp) => resp,
             Err(first_err) => {
-                println!("[警告] 获取登录页失败，尝试清理会话后重试: {}", first_err);
-                self.clear_session();
+                // 短暂断网不能视为登出，也不能清除当前账号持久化的会话。
+                let first_err = first_err.without_url();
+                log::warn!("获取登录页失败，稍后重试: {first_err}");
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
                 self.client
                     .get(&login_url)
                     .send()
                     .await
                     .map_err(|retry_err| {
-                        format!("获取登录页失败: {}; 重试仍失败: {}", first_err, retry_err)
+                        format!(
+                            "获取登录页失败: {first_err}; 重试仍失败: {}",
+                            retry_err.without_url()
+                        )
                     })?
             }
         };

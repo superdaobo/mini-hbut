@@ -1554,19 +1554,19 @@ impl HbutClient {
         self.clear_electricity_session();
     }
 
-    /// 清理会话缓存与用户信息
-    pub fn clear_session(&mut self) {
-        let sid = self
-            .user_info
+    /// 已验证身份优先。登录表单上的输入不能让一个账号的操作清空另一个账号。
+    pub(crate) fn active_account_id(&self) -> Option<&str> {
+        self.user_info
             .as_ref()
-            .map(|u| u.student_id.clone())
-            .or_else(|| self.last_username.clone());
+            .map(|u| u.student_id.as_str())
+            .or(self.last_username.as_deref())
+            .map(str::trim)
+            .filter(|sid| !sid.is_empty())
+    }
+
+    /// 先完成指定库中的持久化清理。删除账号时记录已由同一事务删除，不再写库。
+    pub(crate) fn finish_sign_out(&mut self) {
         self.reset_account_memory();
-        // 登出清 cookie 持久化（#353）；记住密码仍保留在密钥环/DB 密码列
-        if let Some(sid) = sid {
-            let _ = crate::db::clear_auth_cookies(crate::DB_FILENAME, Some(&sid));
-            let _ = crate::db::update_user_session_cookies_only(crate::DB_FILENAME, &sid, "");
-        }
         if let Some(path) = Self::cookie_snapshot_path() {
             let _ = std::fs::remove_file(path);
         }

@@ -867,7 +867,7 @@ impl HbutClient {
     /// 定向自愈（#984 实现要求 B）：只清掉 `.hbut.edu.cn` 域的认证 Cookie
     /// （CAS / 教务 / 门户 / 一码通 共用该域），保留学习通域（`.chaoxing.com`）Cookie。
     ///
-    /// 与 `clear_session()` 的区别（后者是登出语义，会连带清 DB 持久化 Cookie 与快照）：
+    /// 与登出的区别（后者会连带清 DB 持久化 Cookie 与快照）：
     /// - 不动任何业务缓存（成绩 / 课表 / 用户信息）；
     /// - 不动数据库里的凭据与记住的密码；
     /// - 不重置 `is_logged_in` / `user_info`。
