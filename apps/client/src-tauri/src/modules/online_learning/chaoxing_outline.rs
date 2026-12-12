@@ -2,6 +2,7 @@
 //! 任务点完成度统计，以及大纲/进度缓存入口。
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -314,15 +315,19 @@ pub fn assemble_chaoxing_outline_from_html(
     cpi: &str,
     course_url: &str,
 ) -> Result<Value, DynError> {
-    let re_section = regex::Regex::new(
+    static SECTION: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
         r#"(?i)(?:posCatalog_select\s+firstLayer|firstLayer)[^>]*id="(\d+)"[\s\S]{0,500}?title="([^"]+)""#,
     )
-    .expect("regex section");
-    let re_section_alt =
-        regex::Regex::new(r#"(?i)class="[^"]*catalog_name[^"]*"[^>]*>([^<]{1,80})<"#).ok();
+    .expect("regex section")
+    });
+    static ALT_SECTION: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)class="[^"]*catalog_name[^"]*"[^>]*>([^<]{1,80})<"#)
+            .expect("alternate section")
+    });
 
     let mut section_marks: Vec<(usize, String, String)> = Vec::new();
-    for cap in re_section.captures_iter(html) {
+    for cap in SECTION.captures_iter(html) {
         let pos = cap.get(0).map(|m| m.start()).unwrap_or(0);
         let sid = cap[1].to_string();
         let title = cap[2].trim().to_string();
@@ -331,18 +336,16 @@ pub fn assemble_chaoxing_outline_from_html(
         }
     }
     if section_marks.is_empty() {
-        if let Some(re) = re_section_alt.as_ref() {
-            for (i, cap) in re.captures_iter(html).enumerate() {
-                let title = cap[1].trim().to_string();
-                if title.is_empty() {
-                    continue;
-                }
-                section_marks.push((
-                    cap.get(0).map(|m| m.start()).unwrap_or(0),
-                    format!("sec{i}"),
-                    title,
-                ));
+        for (i, cap) in ALT_SECTION.captures_iter(html).enumerate() {
+            let title = cap[1].trim().to_string();
+            if title.is_empty() {
+                continue;
             }
+            section_marks.push((
+                cap.get(0).map(|m| m.start()).unwrap_or(0),
+                format!("sec{i}"),
+                title,
+            ));
         }
     }
 
@@ -383,12 +386,6 @@ pub fn assemble_chaoxing_outline_from_html(
             }),
         ));
     }
-
-    println!(
-        "[调试] 章节解析: sections={} leaves={}",
-        section_marks.len(),
-        leaves.len()
-    );
 
     if leaves.is_empty() {
         return Err(err_box(
@@ -591,81 +588,67 @@ pub async fn chaoxing_fetch_course_progress(
 pub fn extract_chaoxing_catalog_leaves(
     html: &str,
 ) -> Vec<(usize, String, String, String, String, String, bool)> {
-    let re_leaf = regex::Regex::new(
-        r#"id="cur(\d+)"[\s\S]{0,2500}?getTeacherAjax\('(\d+)','(\d+)','(\d+)'\)"#,
-    )
-    .expect("regex leaf");
-    let re_leaf_title = regex::Regex::new(r#"title="\s*([^"]*?)\s*""#).expect("regex leaf title");
-    let re_orange = regex::Regex::new(r#"class="orangeNew">(\d+)<"#).expect("regex orangeNew");
+    static LEAF: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r#"id="cur(\d+)""#).expect("catalog leaf"));
+    static TITLE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r#"title="\s*([^"]*?)\s*""#).expect("catalog title"));
+    static ORANGE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r#"class="orangeNew">(\d+)<"#).expect("pending count"));
+    static ACTION: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"getTeacherAjax\('(\d+)','(\d+)','(\d+)'\)"#).expect("catalog action")
+    });
+
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for cap in re_leaf.captures_iter(html) {
-        let pos = cap.get(0).map(|m| m.start()).unwrap_or(0);
-        let cur_id = cap[1].to_string();
-        let course_id = cap[2].to_string();
-        let clazz_id = cap[3].to_string();
-        let knowledge_id = cap[4].to_string();
-        if !seen.insert(knowledge_id.clone()) {
-            continue;
+    let mut push = |pos: usize, chapter: &str, block: &str, action: &regex::Captures<'_>| {
+        let knowledge_id = &action[3];
+        if !seen.insert(knowledge_id.to_string()) {
+            return;
         }
-        let end = html[pos + 1..]
-            .find(r#"id="cur"#)
-            .map(|p| pos + 1 + p)
-            .unwrap_or((pos + 1200).min(html.len()));
-        let block = &html[pos..end];
-        let title = re_leaf_title
+        let title = TITLE
             .captures(block)
             .and_then(|c| c.get(1).map(|m| m.as_str().trim().to_string()))
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| format!("小节 {knowledge_id}"));
-        // 完成状态：orangeNew 数字 = 该节点未完成任务点数；0 = 已完成
-        let completed = re_orange
+        let completed = ORANGE
             .captures(block)
             .and_then(|c| c.get(1))
             .and_then(|m| m.as_str().parse::<u32>().ok())
-            .map(|n| n == 0)
-            .unwrap_or(false);
+            == Some(0);
         out.push((
             pos,
-            knowledge_id,
+            knowledge_id.to_string(),
             title,
-            course_id,
-            clazz_id,
-            cur_id,
+            action[1].to_string(),
+            action[2].to_string(),
+            chapter.to_string(),
             completed,
         ));
-    }
-    if out.is_empty() {
-        let re_ajax =
-            regex::Regex::new(r#"getTeacherAjax\('(\d+)','(\d+)','(\d+)'\)"#).expect("ajax");
-        for cap in re_ajax.captures_iter(html) {
-            let pos = cap.get(0).map(|m| m.start()).unwrap_or(0);
-            let knowledge_id = cap[3].to_string();
-            if !seen.insert(knowledge_id.clone()) {
-                continue;
+    };
+
+    // 用下一个节点作为边界。跨节点匹配会把缺少动作的标题借给下一节。
+    let mut markers = LEAF.captures_iter(html).peekable();
+    if markers.peek().is_some() {
+        while let Some(marker) = markers.next() {
+            let start = marker.get(0).expect("whole marker").start();
+            let end = markers
+                .peek()
+                .and_then(|m| m.get(0))
+                .map_or(html.len(), |m| m.start());
+            let block = &html[start..end];
+            if let Some(action) = ACTION.captures(block) {
+                push(start, &marker[1], block, &action);
             }
-            let window_start = pos.saturating_sub(400);
-            let window = &html[window_start..pos.min(html.len())];
-            let title = re_leaf_title
-                .captures(window)
-                .and_then(|c| c.get(1).map(|m| m.as_str().trim().to_string()))
-                .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| format!("小节 {knowledge_id}"));
-            let completed = re_orange
-                .captures(window)
-                .and_then(|c| c.get(1))
-                .and_then(|m| m.as_str().parse::<u32>().ok())
-                .map(|n| n == 0)
-                .unwrap_or(false);
-            out.push((
-                pos,
-                knowledge_id,
-                title,
-                cap[1].to_string(),
-                cap[2].to_string(),
-                String::new(),
-                completed,
-            ));
+        }
+    } else {
+        // 旧版没有节点标记。按字符截取回看窗口，避免在中文字符中间切片。
+        let mut previous_end = 0;
+        for action in ACTION.captures_iter(html) {
+            let hit = action.get(0).expect("whole action");
+            let prefix = &html[previous_end..hit.start()];
+            let start = prefix.char_indices().rev().nth(399).map_or(0, |(i, _)| i);
+            push(hit.start(), "", &prefix[start..], &action);
+            previous_end = hit.end();
         }
     }
     out
@@ -704,6 +687,46 @@ mod catalog_and_video_tests {
     #[test]
     fn empty_html_has_no_leaves() {
         assert!(extract_chaoxing_catalog_leaves("<html></html>").is_empty());
+    }
+
+    #[test]
+    fn last_leaf_can_end_inside_a_multibyte_character() {
+        let start = r#"id="cur17" title="中文课" onclick="getTeacherAjax('5','8','7')""#;
+        let html = format!(
+            "{start}{}中{}",
+            " ".repeat(1199 - start.len()),
+            "课".repeat(10)
+        );
+        let leaves = extract_chaoxing_catalog_leaves(&html);
+        assert_eq!(leaves[0].2, "中文课");
+    }
+
+    #[test]
+    fn legacy_course_without_a_marker_can_follow_chinese_text() {
+        let html = format!("{}getTeacherAjax('1','2','3')", "学".repeat(201));
+        let leaves = extract_chaoxing_catalog_leaves(&html);
+        assert_eq!(leaves[0].1, "3");
+    }
+
+    #[test]
+    fn an_empty_node_cannot_claim_the_following_nodes_action() {
+        let html = r#"<div id="cur1" title="无任务"></div>
+        <div id="cur2" title="有任务" onclick="getTeacherAjax('1','2','3')"></div>"#;
+        let leaves = extract_chaoxing_catalog_leaves(html);
+        assert_eq!(leaves.len(), 1);
+        assert_eq!(leaves[0].2, "有任务");
+        assert_eq!(leaves[0].5, "2");
+    }
+
+    #[test]
+    fn parses_an_entire_term_of_synthetic_catalogs() {
+        let html = (0..20).map(|idx| format!(
+            r#"<div id="cur{idx}" title="节次{idx}" onclick="getTeacherAjax('11','22','{idx}')"><span class="orangeNew">0</span></div>"#
+        )).collect::<Vec<_>>().join("\n");
+        for _ in 0..34 {
+            let outline = assemble_chaoxing_outline_from_html(&html, "11", "22", "1", "").unwrap();
+            assert_eq!(outline["completed_count"], 20);
+        }
     }
 
     #[test]
