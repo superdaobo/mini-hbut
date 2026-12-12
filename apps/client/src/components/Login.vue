@@ -132,16 +132,16 @@ const handleOcrConfigUpdated = () => {
   refreshOcrMode(String(localCfg.endpoint || '').trim())
 }
 
-// 保存凭据到 localStorage
+// 原生端由系统凭据存储接管。
 const saveCredentials = async () => {
   if (rememberMe.value) {
     saveRememberedUsername(username.value)
     localStorage.setItem('hbu_remember', 'true')
-    await saveRememberedCredential(
+    const stored = await saveRememberedCredential(
       buildHbutAccountKey(username.value),
       password.value
     )
-    localStorage.removeItem('hbu_credentials')
+    if (stored) localStorage.removeItem('hbu_credentials')
   } else {
     clearRememberedUsername()
     localStorage.removeItem('hbu_credentials')

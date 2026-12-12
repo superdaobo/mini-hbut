@@ -8,7 +8,7 @@ export function buildChaoxingAccountKey(account: string): string
 export function buildCampusAccountKey(username: string): string
 export function rememberPortalPasswordInMemory(studentId: string, password: string): void
 export function peekPortalPasswordInMemory(studentId: string): string | null
-export function saveRememberedCredential(accountKey: string, password: string): Promise<void>
+export function saveRememberedCredential(accountKey: string, password: string): Promise<boolean>
 export function loadRememberedCredential(accountKey: string): Promise<string | null>
 export function deleteRememberedCredential(accountKey: string): Promise<void>
 export function migrateLegacyCredential(options: Record<string, unknown>): Promise<unknown>

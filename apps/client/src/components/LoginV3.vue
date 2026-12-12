@@ -18,10 +18,8 @@ import {
   seedTestAccountCaches
 } from '../utils/test_account_fixtures.js'
 import {
-  buildHbutAccountKey,
   loadChaoxingRememberedPassword,
   loadPortalRememberedPassword,
-  saveRememberedCredential,
   syncPortalRememberCredential
 } from '../utils/credential_storage.js'
 import {
@@ -401,7 +399,7 @@ const applyPortalLoginResult = async (result, { method = LOGIN_METHOD_PORTAL_PAS
   // 本地凭据保存不影响会话成功反馈；即使用户切页，快照仍独立完成。
   void (async () => {
     try {
-      await savePortalCredentials(credentials)
+      localStorage.setItem('hbu_remember', String(credentials.remember))
       await syncPortalRememberCredential({
         username: credentials.account,
         studentId: sid,
@@ -461,18 +459,6 @@ const resumeInFlightLogin = async () => {
     }
   } finally {
     if (seq === resumeWatchSeq) loading.value = false
-  }
-}
-
-const savePortalCredentials = async ({ account, secret, remember }) => {
-  if (remember) {
-    localStorage.setItem('hbu_remember', 'true')
-    await saveRememberedCredential(buildHbutAccountKey(account), secret)
-    localStorage.removeItem('hbu_credentials')
-  } else {
-    localStorage.removeItem('hbu_credentials')
-    localStorage.setItem('hbu_remember', 'false')
-    await saveRememberedCredential(buildHbutAccountKey(account), '')
   }
 }
 

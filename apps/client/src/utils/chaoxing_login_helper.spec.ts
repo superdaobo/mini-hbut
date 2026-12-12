@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { invokeMock, isTauriMock, saveCredMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
   isTauriMock: vi.fn(() => true),
-  saveCredMock: vi.fn(async () => {})
+  saveCredMock: vi.fn(async () => true)
 }))
 
 vi.mock('../platform/native', () => ({
