@@ -86,7 +86,7 @@ url = "2"
 # `rust_crypto` 后端——后者引入的 `rsa` crate 带未修复的 RUSTSEC-2023-0071 Marvin 时序侧信道）。
 # `ring` 本就在依赖树中（rustls 使用），此处仅声明为直接依赖，不新增 crate。
 ring = "0.17"
-# keyring 基础行不带任何平台 feature：保证无原生后端的平台（如 Android）也能编译通过；
+# Android 由 android_keyring 在宿主启动前注册 AndroidKeyStore 后端，其余平台使用对应 feature。
 # 各平台真正的持久化后端在下方 [target.*] 段按 target 启用
 # （#669：keyring v3 缺平台 feature 时会静默回退「零持久化」mock 存储，写入假成功）。
 keyring = "3"
@@ -146,6 +146,10 @@ wiremock = "0.6"
 # 测试专用：qr_decode.rs 的 #[cfg(test)] 单测用 qrcode 生成 QR 图（签到解码本身用 rqrr）。
 # 不进入发布依赖图（[dependencies] 中 qrcode 仍为 optional，仅 mobile-full 启用）。
 qrcode = "0.14"
+
+[[example]]
+name = "android_storage_probe"
+crate-type = ["cdylib"]
 
 [workspace]
 members = ["crates/hbut-domain", "crates/hbut-android-runtime", "plugins/tauri-plugin-hbut-background"]
