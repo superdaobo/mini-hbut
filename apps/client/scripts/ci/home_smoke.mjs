@@ -197,6 +197,38 @@ async function verifyStudyDraft({ page, $, waitForHome, shot, settle, checkFit }
   await $('.exam-page').waitFor()
   await draft.waitFor({ state: 'hidden' })
   await shot('lg-exams')
+  await verifySemesterPicker({ page, $, shot, settle })
+}
+
+async function verifySemesterPicker({ page, $, shot, settle }) {
+  const trigger = $('.exam-page .ios26-select-trigger')
+  const shell = $('.app-shell')
+  const overflow = () => shell.evaluate(el => getComputedStyle(el).overflowY)
+  const before = await overflow()
+  const dialog = page.getByRole('dialog', { name: '选择学期' })
+  assert.equal(await $('.exam-page').getByText('arrow_drop_down').count(), 0)
+  await trigger.click()
+  await dialog.waitFor()
+  await settle()
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'true')
+  assert.equal(await overflow(), 'hidden')
+  assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)))
+  await shot('lg-terms')
+  const top = await shell.evaluate(el => el.scrollTop)
+  await page.mouse.move(120, 90)
+  await page.mouse.wheel(0, 400)
+  await settle()
+  assert.equal(await shell.evaluate(el => el.scrollTop), top)
+  assert.equal(await page.evaluate(() => window.dispatchEvent(new Event('hbu-overlay-back', { cancelable: true }))), false)
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await overflow(), before)
+  assert.ok(await trigger.evaluate(el => document.activeElement === el))
+  await page.keyboard.press('Enter')
+  await dialog.waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false')
+  assert.equal(await overflow(), before)
 }
 
 async function verifyStudySend({ $, waitForHome, settle, checkFit, shot }, locale) {

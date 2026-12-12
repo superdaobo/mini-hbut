@@ -1,6 +1,7 @@
 import { watch, type Ref } from 'vue'
 
-// 旧首页和新首页可能在转场时短暂共用一个滚动容器，最后一个弹层关闭后才还原。
+// 转场和嵌套弹层共用滚动容器。最后一层关闭才解锁，返回键只交给最上层。
+const layers: symbol[] = []
 const locks = new WeakMap<HTMLElement, { count: number; previous: string }>()
 function lockScroll(shell: HTMLElement) {
   const lock = locks.get(shell) || { count: 0, previous: shell.style.overflowY }
@@ -14,7 +15,7 @@ function lockScroll(shell: HTMLElement) {
   }
 }
 
-export function useHomeOverlay(open: Ref<boolean>, close = () => { open.value = false }) {
+export function useModalOverlay(open: Ref<boolean>, close = () => { open.value = false }) {
   let unlock: (() => void) | undefined
   const release = () => {
     unlock?.()
@@ -22,22 +23,27 @@ export function useHomeOverlay(open: Ref<boolean>, close = () => { open.value = 
   }
   watch(open, (visible, _, cleanup) => {
     if (!visible || typeof document === 'undefined') return
-    const shell = document.querySelector<HTMLElement>('.app-shell')
+    const layer = Symbol()
+    layers.push(layer)
+    const shell = document.querySelector<HTMLElement>('.app-shell') || document.body
     if (shell) unlock = lockScroll(shell)
     const onBack = (event: Event) => {
-      if (event.defaultPrevented || document.querySelector('.announcement-fullscreen-overlay')) return
+      if (event.defaultPrevented || layers[layers.length - 1] !== layer) return
+      if (document.querySelector('.announcement-fullscreen-overlay, .notice-confirm-overlay')) return
       event.preventDefault()
       close()
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) onBack(event)
     }
-    window.addEventListener('hbu-overlay-back', onBack)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('hbu-overlay-back', onBack, true)
+    window.addEventListener('keydown', onKey, true)
     cleanup(() => {
+      const index = layers.indexOf(layer)
+      if (index >= 0) layers.splice(index, 1)
       release()
-      window.removeEventListener('hbu-overlay-back', onBack)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('hbu-overlay-back', onBack, true)
+      window.removeEventListener('keydown', onKey, true)
     })
   }, { flush: 'sync', immediate: true })
   return release

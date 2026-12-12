@@ -5,7 +5,7 @@ import { buildTeacherHomeModules } from '../teacher/composables/useTeacherHome'
 import { ensureLocaleMessages, messages } from '../../utils/app_i18n'
 import { buildHomeSearchSections } from '../../utils/home_search'
 import { getSearchShortcuts, localizeSearchCatalog, orderHomeModules } from './homeCatalog'
-import { useHomeOverlay } from './useHomeOverlay'
+import { useModalOverlay } from '../../composables/useModalOverlay'
 import { isSearchShortcut } from './useSearchShortcut'
 
 const student = [...BASE_MODULES, ...getSearchShortcuts('student', { isLoggedIn: true })]
@@ -72,8 +72,13 @@ describe('搜索快捷键与浮层共用锁', () => {
     const a = ref(false)
     const b = ref(false)
     const scope = effectScope()
-    scope.run(() => { useHomeOverlay(a); useHomeOverlay(b) })
+    scope.run(() => { useModalOverlay(a); useModalOverlay(b) })
     a.value = true
+    b.value = true
+    expect(win.dispatchEvent(new Event('hbu-overlay-back', { cancelable: true }))).toBe(false)
+    expect(b.value).toBe(false)
+    expect(a.value).toBe(true)
+    expect(shell.style.overflowY).toBe('hidden')
     b.value = true
     a.value = false
     expect(shell.style.overflowY).toBe('hidden')

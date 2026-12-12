@@ -229,12 +229,11 @@ onBeforeUnmount(() => {
           <IOSSelect
             v-model="selectedSemester"
             @change="handleSemesterChange"
-            class="w-full appearance-none bg-surface-container-lowest border-none shadow-[0_4px_15px_rgba(0,0,0,0.03)] rounded-xl py-3 px-4 text-base font-medium text-on-surface pr-10 focus:ring-2 focus:ring-primary focus:outline-none"
+            :title="t('schedule.drawer.section.semester')"
           >
             <option value="">{{ t('ranking.allSemesters') }}</option>
             <option v-for="sem in semesters" :key="sem" :value="sem">{{ sem }}</option>
           </IOSSelect>
-          <span class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none">expand_more</span>
         </div>
       </section>
 

@@ -4,7 +4,7 @@
  */
 import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue'
 import { localizeSearchCatalog, type HomeEntry } from './homeCatalog'
-import { useHomeOverlay } from './useHomeOverlay'
+import { useModalOverlay } from '../../composables/useModalOverlay'
 import { useSearchShortcut } from './useSearchShortcut'
 import { buildHomeSearchSections } from '../../utils/home_search.js'
 import {
@@ -89,7 +89,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     homeSearchQuery.value = ''
   }
 
-  useHomeOverlay(showHomeSearch, closeHomeSearch)
+  useModalOverlay(showHomeSearch, closeHomeSearch)
   useSearchShortcut(openHomeSearch)
 
   const clearHomeSearchQuery = async () => {

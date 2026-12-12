@@ -6,7 +6,7 @@ import { showToast } from '../../utils/toast'
 import type { HomeModuleSession } from '../../utils/home_module_sessions'
 import type { useTeacherHome } from '../teacher/composables/useTeacherHome'
 import type { HomeEntry } from './homeCatalog'
-import { useHomeOverlay } from './useHomeOverlay'
+import { useModalOverlay } from '../../composables/useModalOverlay'
 
 const QUICK_ENTRY_KEY = 'hbu_quick_entry_modules'
 const defaultQuickEntries = ['grades', 'exams', 'classroom', 'electricity', 'ranking']
@@ -39,7 +39,7 @@ export function useDashboardQuickEntries(options: DashboardQuickEntriesOptions) 
   const quickEntryIds = ref<string[]>([])
   const showQuickEntryEditor = ref(false)
   const draftQuickEntries = ref<string[]>([])
-  useHomeOverlay(showQuickEntryEditor)
+  useModalOverlay(showQuickEntryEditor)
 
   const quickEntryMeta = computed<Record<string, QuickEntryMeta>>(() => {
     const base = isTeacherRole(currentRole.value)

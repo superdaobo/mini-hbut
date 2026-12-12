@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useLocale } from '../../utils/app_i18n'
-import { useHomeOverlay } from './useHomeOverlay'
+import { useModalOverlay } from '../../composables/useModalOverlay'
 import type { FocusAction, HomeFocus } from './homeFocus'
 
 const props = defineProps<{ items: HomeFocus[] }>()
@@ -22,7 +22,7 @@ const choose = (action: FocusAction) => {
   if (selected.value) emit('silence', selected.value, action)
   close()
 }
-useHomeOverlay(editing, close)
+useModalOverlay(editing, close)
 watch(() => props.items, (items) => {
   const current = selected.value
   if (current && !items.some(item => item.key === current.key && item.kind === current.kind)) close()

@@ -9,7 +9,7 @@ import { useLocale } from '../utils/app_i18n'
 import { homeModuleDisplaySession } from '../utils/home_module_sessions'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { createNotificationChannels, isNotificationChannelAllowed } from '../features/notification/channels'
-import { useHomeOverlay } from '../features/home/useHomeOverlay'
+import { useModalOverlay } from '../composables/useModalOverlay'
 import { getEditableModuleGroups, replaceVisibleOrder } from '../features/home/workspaceOrder'
 import WorkspaceOrderList from '../features/home/WorkspaceOrderList.vue'
 
@@ -89,7 +89,7 @@ const save = () => {
   emit('close')
 }
 
-useHomeOverlay(toRef(props, 'visible'), cancel)
+useModalOverlay(toRef(props, 'visible'), cancel)
 watch(() => props.visible, async visible => {
   if (!visible) return
   touched.clear()

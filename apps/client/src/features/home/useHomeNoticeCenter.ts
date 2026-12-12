@@ -2,7 +2,7 @@
  * #1089：将首页通知浮层交互从 Dashboard 大组件抽出，保持首页体积守卫与状态隔离。
  */
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import { useHomeOverlay } from './useHomeOverlay'
+import { useModalOverlay } from '../../composables/useModalOverlay'
 import { buildHomeNoticeEntries, type HomeNoticeEntry } from '../../utils/home_notice_center'
 
 export const HOME_NOTICE_DISMISS_EVENT = 'hbu-home-notice-dismiss'
@@ -43,7 +43,7 @@ export function useHomeNoticeCenter(
   const closeHomeNoticePanel = () => {
     homeNoticePanelOpen.value = false
   }
-  useHomeOverlay(homeNoticePanelOpen, closeHomeNoticePanel)
+  useModalOverlay(homeNoticePanelOpen, closeHomeNoticePanel)
   const toggleHomeNoticePanel = () => {
     sessionDetailOpen.value = false
     if (!homeNoticePanelOpen.value) positionHomeNoticePanel()

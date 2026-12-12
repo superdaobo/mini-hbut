@@ -303,11 +303,10 @@ onBeforeUnmount(() => {
       <section class="flex flex-col gap-3">
         <!-- Semester Dropdown -->
         <div class="flex items-center justify-between">
-          <div class="relative bg-surface-container-lowest rounded-lg border border-outline-variant shadow-sm px-3 py-2 flex items-center gap-2 cursor-pointer active:scale-95 transition-transform">
-            <IOSSelect v-model="selectedSemester" @change="handleSemesterChange" class="appearance-none bg-transparent border-none text-sm text-on-surface font-medium pr-6 focus:outline-none">
+          <div class="min-w-0 max-w-full active:scale-95 transition-transform">
+            <IOSSelect v-model="selectedSemester" :title="t('schedule.drawer.section.semester')" @change="handleSemesterChange">
               <option v-for="sem in semesters" :key="sem" :value="sem">{{ sem }}</option>
             </IOSSelect>
-            <span class="material-symbols-outlined text-outline absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-base">arrow_drop_down</span>
           </div>
         </div>
 

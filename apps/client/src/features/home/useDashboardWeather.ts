@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, onDeactivated, ref, shallowRef } from 'vue'
 import { isTestAccountSession } from '../../utils/test_account.js'
 import { parseWeather, sampleWeather, type WeatherData } from './weatherData'
-import { useHomeOverlay } from './useHomeOverlay'
+import { useModalOverlay } from '../../composables/useModalOverlay'
 import { getForecastTemperatureBounds, getWeatherIconTone } from '../../utils/weather_visuals'
 import { buildHourlyForecastEntries, resolveWeatherModalTheme } from './dashboardSearchHelpers.js'
 
@@ -18,7 +18,7 @@ export function useDashboardWeather(t: (key: string) => string) {
   const weatherDemo = ref(false)
   let sequence = 0
   const showWeatherDetail = ref(false)
-  const releaseWeatherScrollLock = useHomeOverlay(showWeatherDetail)
+  const releaseWeatherScrollLock = useModalOverlay(showWeatherDetail)
 
   onDeactivated(() => {
     showWeatherDetail.value = false
