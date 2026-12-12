@@ -1,9 +1,10 @@
 import { daysToExam } from '../../domain/examTime'
 import { POWER_ALERT_THRESHOLD } from '../../utils/notify_center_util'
 import { fresh, type HomeSnapshot } from './homeSnapshot'
+import { deadlineDetail, deadlineLabel } from './homeTime'
 
 const hour = 3600000
-export const focusKinds = ['exams', 'electricity', 'grades'] as const
+export const focusKinds = ['exams', 'electricity', 'chaoxing_hub', 'grades'] as const
 export type FocusKind = typeof focusKinds[number]
 export type FocusAction = 'dismiss' | 'later' | 'mute'
 export interface HomeFocus {
@@ -75,6 +76,12 @@ export function selectHomeFocus(snapshot: HomeSnapshot, prefs: FocusPreferences,
       title: t('home.focus.lowPower'),
       detail: low.map(m => t(m.kind === 'ac' ? 'home.answer.ac' : 'home.answer.power') +
         ' ' + m.quantity?.toFixed(2) + ' kWh').join(' · ') })
+  }
+
+  const due = snapshot.deadlines[0]
+  if (due && fresh(due.sampledAt, now, 10 * 60000)) {
+    add({ kind: 'chaoxing_hub', key: due.kind + '-' + due.nearest, until: due.nearest,
+      title: deadlineLabel(due, t), detail: deadlineDetail(due, t) })
   }
 
   if (fresh(snapshot.gradeUpdateAt, now, 24 * hour)) {

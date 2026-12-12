@@ -41,6 +41,7 @@ import { saveRememberedUsername, getRememberedUsername } from '../../utils/remem
 import { isTeacherRoleValue, normalizeLoginRole, writeLoginFormAccount } from '../../utils/login_role'
 // #1061/#1065：登出 / 切号时必须丢弃教师只读快照与在途请求，避免跨账号残留
 import { clearTeacherSnapshotScope } from '../../features/teacher/cache/teacherSnapshotStore'
+import { resetStudyDeadlines } from '../../utils/study_deadlines'
 import { clearTeacherFetchInFlight } from '../../features/teacher/api/teacherApi'
 import { normalizePortalAccountId } from '../../utils/portal_account.js'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
@@ -175,6 +176,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
       console.warn('[Auth] 登录结果无有效账号，已拒绝跳转首页')
       return
     }
+    resetStudyDeadlines()
     state.gradeData.value = Array.isArray(data) ? data : []
     state.studentId.value = sid
     state.gradeTeacherCache.value = null
@@ -305,6 +307,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     const reason = String(payload.reason || '').trim()
     const notice = String(payload.notice || '').trim()
     const logoutSid = String(state.studentId.value || localStorage.getItem('hbu_username') || '').trim()
+    resetStudyDeadlines()
     const wasTestAccountSession = isTestAccountSession()
 
     if (!wasTestAccountSession) {
@@ -429,6 +432,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     const isCurrent = () => accountSwitchEpoch === epoch
       && state.studentId.value === sid && state.role.value === role
     const previousSid = String(state.studentId.value || '').trim()
+    resetStudyDeadlines()
 
     // 先停止旧账号后台任务，避免其迟到的学生通知/电费刷新污染教师新会话。
     stopNotificationMonitor()

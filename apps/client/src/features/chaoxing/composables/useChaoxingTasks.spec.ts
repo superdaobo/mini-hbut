@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deferred } from '../../../testing/deferred'
 import { useChaoxingTasks, type ChaoxingTaskItem } from './useChaoxingTasks'
 import type { ChaoxingHubCore } from './useChaoxingHubCore'
+import { demoChaoxingTasks } from '../../../utils/demoChaoxing'
+import { readStudyDeadlines, resetStudyDeadlines } from '../../../utils/study_deadlines'
 
 const createMockCore = (cxInvoke: ReturnType<typeof vi.fn>): ChaoxingHubCore =>
   ({
@@ -22,6 +24,7 @@ describe('useChaoxingTasks 卸载清理与防竞态 (#1434)', () => {
   })
 
   afterEach(() => {
+    resetStudyDeadlines()
     vi.useRealTimers()
   })
 
@@ -36,6 +39,24 @@ describe('useChaoxingTasks 卸载清理与防竞态 (#1434)', () => {
     })
     return { success: true, works: section('work'), exams: section('exam') }
   }
+
+  it('退出课程页保留可信摘要，新一轮失败或注销则不再显示', async () => {
+    const pending = deferred()
+    const invoke = vi.fn().mockResolvedValueOnce(demoChaoxingTasks())
+      .mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(pending.promise)
+    const core = { ...createMockCore(invoke), studentId: 'A', demo: true }
+    const tasks = useChaoxingTasks(core)
+    await tasks.loadTasks()
+    tasks.disposeTasks()
+    expect(readStudyDeadlines('A', true, Date.now())).toHaveLength(1)
+    await tasks.loadTasks()
+    expect(readStudyDeadlines('A', true, Date.now())).toEqual([])
+    const stale = tasks.loadTasks({ force: true })
+    resetStudyDeadlines()
+    pending.resolve(demoChaoxingTasks())
+    await stale
+    expect(readStudyDeadlines('A', true, Date.now())).toEqual([])
+  })
 
   it('手动刷新只遍历一次，作业和考试一起更新', async () => {
     const cxInvoke = vi.fn().mockResolvedValue(batch())

@@ -7,7 +7,7 @@ import type { FocusAction, HomeFocus } from './homeFocus'
 const props = defineProps<{ items: HomeFocus[] }>()
 const emit = defineEmits<{ open: [item: HomeFocus]; silence: [item: HomeFocus, action: FocusAction] }>()
 const { t } = useLocale()
-const icons = { exams: 'fa-file-alt', electricity: 'fa-bolt', grades: 'fa-award' }
+const icons = { exams: 'fa-file-alt', electricity: 'fa-bolt', grades: 'fa-award', chaoxing_hub: 'fa-tasks' }
 const selected = ref<HomeFocus>()
 const editing = ref(false)
 const close = () => {
@@ -75,6 +75,7 @@ watch(() => props.items, (items) => {
   color: var(--tone);
 }
 .focus-row[data-kind='exams'] { --tone: #2356a6; --tint: #e4efff; }
+.focus-row[data-kind='chaoxing_hub'] { --tone: #4d3e9b; --tint: #eeeaff; }
 .focus-row[data-kind='electricity'] { --tone: #8f4b16; --tint: #fff0d8; }
 .focus-open {
   display: flex;

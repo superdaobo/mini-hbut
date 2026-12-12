@@ -1,6 +1,7 @@
 import { studyPlanFrom, type StudyPlan, type StudySlot } from '../../domain/studyPlan'
 import type { HomeSearchItem } from '../../utils/home_search.js'
 import type { HomeSnapshot } from './homeSnapshot'
+import { deadlineDetail, deadlineLabel, formatTime } from './homeTime'
 
 export interface AnswerLine {
   label: string
@@ -39,12 +40,6 @@ interface AnswerRequest {
 
 const join = (...items: (string | undefined)[]) => items.filter(Boolean).join(' · ')
 const plain = (value: string) => value.toLowerCase().replace(/[\s（）()]/g, '')
-const formatTime = (timestamp: number) => {
-  const date = new Date(timestamp)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return pad(date.getMonth() + 1) + '/' + pad(date.getDate()) + ' ' +
-    pad(date.getHours()) + ':' + pad(date.getMinutes())
-}
 
 function subjectQuery(input: string) {
   const normalized = plain(input)
@@ -71,6 +66,17 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
   const rows: AnswerLine[] = []
   const slots: StudySlot[] = []
   switch (target) {
+    case 'chaoxing_hub': {
+      if (/签到|簽到|check[- ]?in/i.test(input)) return null
+      const onlyWork = /作业|作業|課題|assignment|homework/i.test(input)
+      const onlyExam = /考试|試験|exam/i.test(input)
+      for (const due of snapshot.deadlines) {
+        if ((onlyWork && due.kind !== 'work') || (onlyExam && due.kind !== 'exam')) continue
+        at = at ? Math.min(at, due.sampledAt) : due.sampledAt
+        rows.push({ label: deadlineLabel(due, t), detail: deadlineDetail(due, t) })
+      }
+      break
+    }
     case 'electricity': {
       for (const meter of snapshot.meters) {
         const name = meter.kind === 'ac' ? t('home.answer.ac') : t('home.answer.power')

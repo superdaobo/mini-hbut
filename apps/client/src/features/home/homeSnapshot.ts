@@ -9,6 +9,7 @@ import { getDormSelection, powerStateKeyFor, readJSON, snapshotKeyFor } from '..
 import { compareSemesterDesc, getPreferredSemesterFast } from '../../utils/semester.js'
 import { isTestAccountStudentId, TEST_ACCOUNT } from '../../utils/test_account.js'
 import { resolveTestAccountCachePayload } from '../../utils/test_account_fixtures.js'
+import { liveDeadlines, readStudyDeadlines, type StudyDeadline } from '../../utils/study_deadlines'
 
 const hour = 3600000
 const day = 24 * hour
@@ -30,6 +31,7 @@ export type HomeMeter = {
 
 export interface HomeSnapshot {
   demo: boolean
+  deadlines: StudyDeadline[]
   exams: HomeExam[]
   examAt: number
   meters: HomeMeter[]
@@ -47,7 +49,7 @@ export interface HomeScope {
 }
 
 const empty = (demo: boolean): HomeSnapshot => ({
-  demo, exams: [], examAt: 0, meters: [], gradeUpdateAt: 0, grades: [], gradeAt: 0, rooms: null
+  demo, deadlines: [], exams: [], examAt: 0, meters: [], gradeUpdateAt: 0, grades: [], gradeAt: 0, rooms: null
 })
 
 // 同一表可能先后由手动查询和后台巡检更新。分别比较各表的采集时间，不把缺失值补成零。
@@ -114,6 +116,9 @@ export function readHomeSnapshot(scope: HomeScope, search: boolean, now: number)
     ? key => ({ data: fields(resolveTestAccountCachePayload(key)), timestamp: now })
     : key => readExactCachedData<Fields>(key)
 
+  if (role === 'student' && allowed.has('chaoxing_hub')) {
+    result.deadlines = readStudyDeadlines(sid, demo, now)
+  }
   if (allowed.has('exams')) {
     const semester = demo ? '' : getPreferredSemesterFast(new Date(now))
     const cached = [semester, 'current'].filter(Boolean).map(term => read(`exams:${sid}:${term}`))
@@ -158,6 +163,7 @@ export function currentHomeSnapshot(snapshot: HomeSnapshot, now: number): HomeSn
   const rooms = snapshot.rooms
   return {
     ...snapshot,
+    deadlines: liveDeadlines(snapshot.deadlines, now),
     exams: fresh(snapshot.examAt, now, 7 * day) ? snapshot.exams.filter(exam => exam.end > now) : [],
     grades: fresh(snapshot.gradeAt, now, 30 * day) ? snapshot.grades : [],
     gradeUpdateAt: fresh(snapshot.gradeUpdateAt, now, day) ? snapshot.gradeUpdateAt : 0,

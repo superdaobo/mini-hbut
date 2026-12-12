@@ -6,6 +6,7 @@
 // 一次聚合，作业与考试两个视图。点击后才解析临时跳转地址。
 import { ref, type Ref } from 'vue'
 import { t } from '../../../utils/app_i18n'
+import { beginDeadlineUpdate } from '../../../utils/study_deadlines'
 import type { ChaoxingHubCore } from './useChaoxingHubCore'
 
 /** 一条待办（作业或考试） */
@@ -108,7 +109,9 @@ export const useChaoxingTasks = (core: ChaoxingHubCore): ChaoxingTasksApi => {
   const loadTasks = async ({ force = false } = {}) => {
     if (core.mutable.disposed || tasksLoading.value) return
     const request = ++sequence
-    const current = () => !core.mutable.disposed && request === sequence
+    const owner = core.studentId
+    const publish = beginDeadlineUpdate(owner, core.demo)
+    const current = () => !core.mutable.disposed && request === sequence && owner === core.studentId
     clearStaleRefreshTimer()
     tasksLoading.value = true
     tasksError.value = ''
@@ -119,6 +122,7 @@ export const useChaoxingTasks = (core: ChaoxingHubCore): ChaoxingTasksApi => {
         throw new Error('invalid task list')
       }
       const { works: workRes, exams: examRes } = batch
+      publish(workRes, examRes)
       const partial = (workRes.failed_courses ?? 0) > 0 || (examRes.failed_courses ?? 0) > 0
       if (partial && complete) {
         tasksError.value = t('chaoxing.tasks.retained')

@@ -3,6 +3,8 @@ import { getCacheKey } from '../../utils/api'
 import { powerStateKeyFor, snapshotKeyFor } from '../../utils/notify_center_util'
 import { getPreferredSemesterFast } from '../../utils/semester.js'
 import { TEST_ACCOUNT } from '../../utils/test_account.js'
+import { demoChaoxingTasks } from '../../utils/demoChaoxing'
+import { beginDeadlineUpdate, resetStudyDeadlines } from '../../utils/study_deadlines'
 import { buildHomeSearchSections } from '../../utils/home_search'
 import { homeAnswer } from './homeAnswers'
 import { readFocusPreferences, selectHomeFocus, suppressFocus } from './homeFocus'
@@ -16,6 +18,7 @@ const set = (key: string, data: unknown) => local.set(key, JSON.stringify(data))
 const cache = (key: string, data: object, timestamp = now) =>
   set(getCacheKey(key), { data: { success: true, ...data }, timestamp })
 const titles = new Map(Object.entries({
+  chaoxing_hub: '课程中心',
   grades: '成绩查询', schedule: '课表', classroom: '空教室', electricity: '电费', exams: '考试安排'
 }))
 const modules = [...titles].map(([id, name]) => ({ id, name }))
@@ -48,6 +51,7 @@ beforeEach(() => {
   vi.setSystemTime(now)
 })
 afterEach(() => {
+  resetStudyDeadlines()
   local.clear()
   getItem.mockClear()
   vi.useRealTimers()
@@ -140,6 +144,42 @@ describe('本地即时查询', () => {
 })
 
 describe('首页本地提醒', () => {
+  it('作业截止只提示当前学生，支持直答、稍后、关闭和静默，不挤掉更紧急的考试和低电量', () => {
+    const { works, exams } = demoChaoxingTasks(now)
+    beginDeadlineUpdate('A', false)(works, exams)
+    const data = snapshot()
+    const [focus] = selectHomeFocus(data, {}, now, t)
+    expect(focus.kind).toBe('chaoxing_hub')
+    expect(focus.detail).toContain('15:30')
+    expect(JSON.stringify(focus)).not.toContain(works.items[0].name)
+    for (const action of ['dismiss', 'later', 'mute'] as const) {
+      expect(selectHomeFocus(data, suppressFocus({}, focus, action, now), now, t)).toEqual([])
+    }
+    for (const input of ['xxt', '作业什么时候交', 'homework', '課題の締切']) {
+      expect(ask(input, data)?.rows[0]).toEqual({ label: focus.title, detail: focus.detail })
+    }
+    expect(ask('签到', data)).toBeNull()
+    expect(ask('学习通考试', data)).toBeNull()
+    for (const guard of [{ role: 'teacher' as const }, { demo: true }, { sid: 'B' }, { allowed: new Set<string>() }]) {
+      expect(readHomeSnapshot({ ...scope, ...guard }, true, now).deadlines).toEqual([])
+    }
+    expect(currentHomeSnapshot(data, now + 600000).deadlines).toEqual([])
+    setHot()
+    expect(selectHomeFocus(snapshot(), {}, now, t).map(i => i.kind)).toEqual(['exams', 'electricity'])
+  })
+
+  it('演示账号只读取刚打开的演示任务，提醒和直答不走真实缓存或网络', () => {
+    const network = vi.fn()
+    vi.stubGlobal('fetch', network)
+    const { works, exams } = demoChaoxingTasks(now)
+    beginDeadlineUpdate(TEST_ACCOUNT.studentId, true)(works, exams)
+    const data = readHomeSnapshot({ ...scope, demo: true }, true, now)
+    expect(ask('作业', data)?.stamp).toBe('home.answer.demo')
+    expect(data.deadlines[0].count).toBe(1)
+    expect(getItem).not.toHaveBeenCalled()
+    expect(network).not.toHaveBeenCalled()
+  })
+
   it('有上限、无占位，随考试结束、充电和更新过期而消失', () => {
     expect(selectHomeFocus(snapshot(), {}, now, t)).toEqual([])
     setHot()

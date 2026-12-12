@@ -23,6 +23,8 @@ export interface ChaoxingHubMutable {
 }
 
 export interface ChaoxingHubCore {
+  readonly studentId: string
+  readonly demo: boolean
   mutable: ChaoxingHubMutable
   stack: Ref<ChaoxingStackFrame[]>
   current: ComputedRef<ChaoxingStackFrame>
@@ -232,6 +234,8 @@ export const createChaoxingHubCore = (props: ChaoxingHubProps, emit: (event: 'ba
   }
 
   return {
+    get studentId() { return props.studentId.trim() },
+    get demo() { return isTestAccountSession() },
     mutable,
     stack,
     current,

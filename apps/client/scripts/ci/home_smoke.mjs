@@ -320,7 +320,7 @@ async function verifyLayout({ page, $, waitForHome, shot, settle }) {
   await $('.home-all-features').waitFor({ state: 'hidden' })
 }
 
-async function verifyCourseHub({ $, waitForHome, settle, checkFit, shot }, locale) {
+async function verifyCourseHub({ $, page, waitForHome, settle, checkFit, shot }, locale) {
   const [hub, works, exams] = {
     'zh-CN': ['课程中心', '我的作业', '我的考试'],
     en: ['Course Hub', 'My assignments', 'My exams'],
@@ -361,6 +361,26 @@ async function verifyCourseHub({ $, waitForHome, settle, checkFit, shot }, local
   await $('.cx-hub header button').first().click()
   await waitForHome()
   await settle()
+  const due = $('.focus-row[data-kind="chaoxing_hub"]')
+  await due.waitFor()
+  assert.ok(await $('.home-focus .focus-row').count() <= 2)
+  assert.match(await due.innerText(), /\d\d:\d\d/)
+  assert.doesNotMatch(await due.innerText(), /需求分析练习|软件工程导论|home\.focus\./)
+  await checkFit()
+  await shot('lg-deadline-' + locale)
+  await due.locator('.focus-options').click()
+  await $('.focus-actions button').first().click()
+  await due.waitFor({ state: 'hidden' })
+  // 静默仅作用于提醒，主动查询仍可直答，不显示作业原文。
+  await $('.home-search-pill').click()
+  await $('.home-search-sheet input').fill({ 'zh-CN': '作业什么时候交', en: 'homework', ja: '課題の締切' }[locale])
+  await $('.home-answer .answer-line').waitFor()
+  assert.match(await $('.home-answer').innerText(), /\d\d:\d\d/)
+  assert.doesNotMatch(await $('.home-answer').innerText(), /需求分析练习|软件工程导论|home\.focus\./)
+  await checkFit()
+  await shot('lg-ask-deadline-' + locale)
+  await page.keyboard.press('Escape')
+  await $('.home-search-sheet').waitFor({ state: 'hidden' })
 }
 
 async function verifyQuickPages({ $, waitForHome, settle, shot, checkFit }) {
