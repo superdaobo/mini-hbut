@@ -1,15 +1,17 @@
 # Liquid Glass 客户端重构
 
-对照版本为 `feat/liquid-glass-ui` 的 `f11792f5`。本轮覆盖班级课表、课程可见性、后台成绩解析和本地提醒。[总体议题 #1456](https://github.com/superdaobo/mini-hbut/issues/1456)
+最新的交互取舍、复现步骤和测试边界见[三版首页与验证记录](home-variants-review.md)。相关工作分别对应[首页与开放平台 #1455](https://github.com/superdaobo/mini-hbut/issues/1455)和[端侧架构 #1456](https://github.com/superdaobo/mini-hbut/issues/1456)。这两项总议题仍有后续工作。
+
+下文保留早期班级课表、课程可见性、后台成绩解析和本地提醒的对照数据。早期对照版本为 `feat/liquid-glass-ui` 的 `f11792f5`。
 
 ## 维护边界
 
-- Rust 的 `apps/client/src-tauri/crates/hbut-domain` 提供 8 个教务与身份数据类型，只依赖 Serde。主程序以 Cargo 路径依赖引用它。新宿主可以单独编译这个库，现有 Tauri 命令和旧缓存继续使用原来的 JSON 字段。
+- Rust 的 `apps/client/src-tauri/crates/hbut-domain` 覆盖教务、身份、日历、电耗、成绩、节次、学期和天气。仅依赖 serde、serde_json 和关闭默认特性的 chrono。网络、系统时钟与存储由宿主负责。主程序以 Cargo 路径依赖引用它。现有 Tauri 命令和旧缓存继续使用原来的 JSON 字段。
 - Vue 组件处理交互。班级课表的解析、排序和按周筛选集中在 `globalClassSchedule.ts`。切换班级或更新原始数据时重建索引，只保留当前班级。首页、课表、小组件和提醒继续共用同一个课程可见性入口。
 - iOS 与 Android 的后台成绩解析器仍是两份原生实现。两套测试现读取同一个 `contract-fixtures/grades-response.json` 并核对同一冻结签名。学校响应格式变化时，先把变化写进共享样本。未来把解析器也移入 Rust 可以从这个契约起步。
 - 本地提醒区分“系统确认队列为空”和“平台不能可靠读取队列”。只有前者可以作为补建依据。修改登记、取消和切号逻辑时，需要覆盖失败重试和操作次序。
 
-## 关闭动画的课表测量
+## 历史课表测量（仅测量时关闭动画）
 
 使用 Chromium 158，视口 412 × 915，运行真实 Vue 组件的生产构建。向两版提供相同的合成教务响应，在 16 周之间来回切换，每组每版预热 30 次并记录 120 次点击。计时从点击到 DOM 中的周标签和课程卡片已更新，逐周核对显示内容与顺序。单位为毫秒。
 
@@ -38,7 +40,7 @@ Liquid Glass 基线继承了门户登录失去响应后恢复操作、登录成�
 
 Linux x86-64 的优化构建使用约 10 KiB 的合成 HTML 和项目中的多单位账号样本。每种输入预热 20 次，测量 300 次，重复两轮。仅解析学习通账号页的两轮中位数为 0.15–0.21 毫秒。手机端的端到端耗时需用真机日志记录。
 
-## 验收边界
+## 早期验收记录（截至 44032c0）
 
 前端可执行 `npm run typecheck`、`npm run build` 和 `npm run test:ci`。Rust 工作区可执行 `cargo test --locked -p hbut-domain` 和 `cargo check --locked --lib`。原生后台的签名样本需在 Swift 和 Kotlin 两端同时验证。
 

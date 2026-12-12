@@ -1,0 +1,68 @@
+# 首页三种布局与端侧验证记录
+
+本次评审以 `refactor/liquid-glass-core` 的 `44032c0` 为起点，应用代码截至 `5c62937`。涉及[首页、搜索与开放平台 #1455](https://github.com/superdaobo/mini-hbut/issues/1455)及[后端与移动端 #1456](https://github.com/superdaobo/mini-hbut/issues/1456)的部分工作。旧版性能基准另见[重构记录](liquid-glass-refactor.md)。
+
+## 先试三个学生常做的操作
+
+可在「首页 → 编辑 → 首页样式」选好后保存，也可在「我的 → 设置中心 → 外观」选择界面主题、首页样式及明暗模式。默认仍为经典外观和简约首页。首页布局、材质和动画独立保存。试完能单独换回任一项。
+
+| 首页 | 适合的时刻 | 检查方法 |
+| --- | --- | --- |
+| 此刻 `glance` | 走到楼下，想知道下一节在哪 | 看当前或下一堂的起止时间、楼栋和教室。左右滑日期，点课程看详情，或搜「明早有课吗」。只有手动点楼栋信息才会进入位置相关功能。 |
+| 日程 `timeline` | 两堂课之间有空，想找自习室 | 选「找空档」，在七天内选日期和连续节次，然后查空教室。核对查询日期、周次、节次。返回仍能接着挑，调整筛选时选中项自动可见，重置回到今天的默认时段。 |
+| 单手 `pocket` | 拿着书走路，只能用一只手 | 在下半屏切换常用、日程和全部。搜「电费」或 `dianfei`，在有两块电表时检查两行摘要。安卓按返回应先收起键盘，再收起搜索。 |
+
+建议先评审日程版。它把个人安排、连续空档和查教室接在同一次操作里。对经常只看下一节的同学，此刻版的信息更集中。三者共用底层数据与页面跳转，保留首页、课表、通知、我的四个主入口。校园导航不占用首屏推荐。
+
+## 代码边界
+
+- `src/features/home/agenda.ts` 整理七天内的课程和个人日程，`agendaNow.ts` 判断当前焦点，`agendaQuestion.ts` 只处理能识别的短问句。通用搜索继续覆盖名称、拼音和别名。桌面主页面支持 Ctrl / Cmd + K，输入、弹层和编辑状态下让出快捷键。
+- `studyPeriods.ts` 结合课表、日程和考试，剔除冲突与剩余不足半小时的节次。午间、晚间和课间已有安排会隔开连续时段。数据不足时不推断空闲。个人有空只代表可以发起查询。
+- `src/domain/classroomSlot.ts` 核对日期、周次和连续节次。只有用户主动查找才向学校请求空教室，结果还需校验教务响应中的日期和节次。缓存按账号、角色、日期和筛选隔离，修改筛选、过期或断网时撤下失效结果。跨页传入的条件只影响本次查询。
+- `homeRoutine.ts` 的分时段推荐默认关闭。启用后仅在本机保留近 14 天、四个时段内白名单服务是否用过。过去至少三个不同日期且近七天用过才有机会推荐。跳过已固定和当天同时段用过的服务，不记录查询内容、定位或精确访问时间。暂停推荐、关闭记录与退出账号分别处理。
+- Liquid Glass 用在底栏、天气、搜索和浮层等交互区域，内容区优先保持文字对比度。保留拖动和回弹，稳定后停止逐帧改写样式，共用可复用的折射纹理。新布局支持经典外观。开屏动画沿用原来的资源与时序。
+- Android 键盘适配集中在 `scripts/patch_android_safe_area.py` 和对应的前端搜索层。[Android WebView 窗口边衬说明](https://developer.android.com/develop/ui/views/layout/webapps/understand-window-insets)解释了宿主与网页重复处理键盘高度的风险。原生返回按可见层级分发，关闭后释放监听。
+- `src-tauri/crates/hbut-domain` 提供不读取宿主状态的业务计算。教务、学习通、电表等请求复用会话及必要的进行中任务，阻止切号后的旧结果回写。Android 凭据通过 Keystore 保护。后台工作、模块授权和应用安装各有独立校验边界。通知页先显示近期动态，配置放在二级页面。
+
+## 本地复现
+
+在已安装项目依赖的环境，从 `apps/client` 执行。下方使用 POSIX shell 写法，Windows PowerShell 可用 `$env:变量名='值'` 设置对应环境变量。
+
+```sh
+npm run typecheck
+npm run typecheck:js-sfc
+npm run check:architecture
+npm run check:god-files:strict
+npm run check:module-platform
+npm run check:dependency-alignment
+TZ=Asia/Shanghai npm run test:ci -- --maxWorkers=5 --testTimeout=15000 --hookTimeout=15000
+VITE_EXCLUDE_HIDDEN_VIEWS=1 MINI_HBUT_BUILD_PROFILE=release npm run build
+node scripts/ci/home_smoke.mjs
+node --test scripts/report_bundle_sizes.test.mjs
+python scripts/patch_android_background_test.py
+python scripts/patch_android_widget_test.py
+python scripts/patch_android_release_test.py
+python scripts/patch_android_native_test.py
+cd src-tauri
+cargo fmt --all -- --check
+cargo test --locked -p hbut-domain
+cargo test --locked -p tauri-plugin-hbut-background
+```
+
+`home_smoke.mjs` 默认使用 `identity-platform/e2e` 的 Playwright 和已安装的 Chromium。可用 `PLAYWRIGHT_PACKAGE` 指向另一份已装好 Playwright 的 package.json，用 `CHROME_PATH` 指定浏览器，用 `SCREENSHOT_DIR` 保存截图。不传参数运行全部场景。排查时单独传入 `--layouts`、`--agenda`、`--gestures`、`--study`、`--questions`、`--profiles`、`--routine`、`--material` 或 `--overlays` 中的一项。
+
+## 本轮结果及范围
+
+| 对象 | 本地结果 |
+| --- | --- |
+| 客户端 | 509 个文件、5,301 项测试通过。类型、JS 单文件组件、架构、严格行数、319 条命令授权、依赖对齐和构建产物检查通过。客户端生产构建及官网演示构建通过。 |
+| 浏览器 | 30 个场景通过，涵盖中文、英语、日语、访客、演示账号、明暗模式和窄屏，最窄 320 px。 |
+| Rust | 领域库通过 33 项，后台插件通过 54 项。Windows 和 WSL Linux 主库各通过 1,199 项，各有 3 项忽略，分别过滤 5 和 4 项。格式检查通过，Linux Clippy 完成，仍有警告。 |
+| Android | 后台 Kotlin 测试 169 项通过。四组原生生成脚本测试 12 项、包体量报告测试 4 项通过。ARM64 Release 在 Android 14 x86_64 隔离模拟器通过 ARM 转译启动。用内置演示数据检查三种布局、重新启动保留外观、日期滑动、天气弹层、跨周教室筛选、软键盘、通知设置和逐层返回。 |
+| 身份平台 | core 351 项、web 288 项测试通过。 |
+
+Windows 构建机无创建符号链接权限。Tauri 编译完 ARM64 Release 库后，在生成的 Android 工程中复制相同的原生库，离线交给 Gradle 组装并使用独立测试包名及本地签名。此路径未验证从头到尾的一条 Tauri 命令，也未使用发行密钥。
+
+同一构建的两份未签名 APK 分别为 27,472,554 和 13,450,162 字节，启用原生库压缩后减少 51.04%。解压后 628 个条目中仅 AndroidManifest.xml 内容不同，原生库的 SHA-256 相同。签名后 ARM64 测试 APK 为 13,508,795 字节，低于 26,214,400 字节的检查阈值。安装后的占用、启动时间、耗电和绘制帧率需要另测。
+
+本轮使用合成数据，未验证学生真实登录、学校实时结果、老手机帧率、iOS 实机或锁屏通知送达。移动端仍保留部分桥接依赖。完整的第三方应用托管、所有宿主的物理解耦和跨平台后台投递不在此次验收结论内。
