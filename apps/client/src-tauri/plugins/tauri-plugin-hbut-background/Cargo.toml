@@ -29,7 +29,7 @@ log = "0.4"
 # 仅在 android target 编译，Windows/桌面构建不引入。
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
-ndk-context = "0.1"
+hbut-android-runtime = { path = "../../crates/hbut-android-runtime" }
 
 [dev-dependencies]
 tempfile = "3"

@@ -8,56 +8,19 @@
 #[cfg(target_os = "android")]
 mod android {
     use jni::objects::{JObject, JValue};
-    use std::mem::ManuallyDrop;
 
     const PREFS_NAME: &str = "mini_hbut_widget";
 
-    // ndk_context 保存的是由宿主持有的 GlobalRef。绝不能把它当成临时 LocalRef
-    // drop；即使某个 JNI 调用提前失败，也必须保持原始引用归宿主所有。
     pub(super) fn run(entries: Option<&[(&str, &str)]>, refresh: bool) -> Result<(), String> {
-        let ctx = ndk_context::android_context();
-        if ctx.vm().is_null() || ctx.context().is_null() {
-            return Err("Widget Android VM/Context 未初始化".to_string());
-        }
-        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }
-            .map_err(|e| format!("获取 Widget Android VM 失败: {e}"))?;
-        let mut env = vm
-            .attach_current_thread()
-            .map_err(|e| format!("附加 Widget JNI 线程失败: {e}"))?;
-        let borrowed_context =
-            ManuallyDrop::new(unsafe { JObject::from_raw(ctx.context().cast()) });
-
-        let result = (|| {
-            // 统一拿 ApplicationContext，避免异步命令留住可能正在销毁的 Activity。
-            let context = env
-                .call_method(
-                    &*borrowed_context,
-                    "getApplicationContext",
-                    "()Landroid/content/Context;",
-                    &[],
-                )
-                .and_then(|v| v.l())
-                .map_err(|e| format!("读取 ApplicationContext 失败: {e}"))?;
-            if context.is_null() {
-                return Err("Widget ApplicationContext 为空".to_string());
-            }
+        hbut_android_runtime::with_context(|env, context| {
             if let Some(pairs) = entries {
-                write_preferences(&mut env, &context, pairs)?;
+                write_preferences(env, context, pairs)?;
             }
             if refresh {
-                send_refresh_broadcasts(&mut env, &context)?;
+                send_refresh_broadcasts(env, context)?;
             }
             Ok(())
-        })();
-
-        // JavaException 若不清理，会污染当前 JNI 附加线程的后续调用。
-        if env.exception_check().unwrap_or(false) {
-            let _ = env.exception_clear();
-            return Err(result
-                .err()
-                .unwrap_or_else(|| "Widget 原生调用发生 Java 异常".to_string()));
-        }
-        result
+        })
     }
 
     fn write_preferences(

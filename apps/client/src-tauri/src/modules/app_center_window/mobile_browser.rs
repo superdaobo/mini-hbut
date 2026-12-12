@@ -38,22 +38,14 @@ fn open_custom_tab(
     activity: &jni::objects::JObject<'_>,
     address: &str,
 ) -> bool {
-    use jni::objects::{JClass, JValue};
+    use jni::objects::JValue;
 
     let result = env.with_local_frame(12, |env| -> jni::errors::Result<bool> {
-        let loader = env
-            .call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
-            .l()?;
-        let name = env.new_string("com.hbut.mini.appcenter.ApprovedBrowser")?;
-        let class = JClass::from(
-            env.call_method(
-                loader,
-                "loadClass",
-                "(Ljava/lang/String;)Ljava/lang/Class;",
-                &[JValue::Object(&name)],
-            )?
-            .l()?,
-        );
+        let class = hbut_android_runtime::load_class(
+            env,
+            activity,
+            "com.hbut.mini.appcenter.ApprovedBrowser",
+        )?;
         let url = env.new_string(address)?;
         env.call_static_method(
             class,

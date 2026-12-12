@@ -122,7 +122,7 @@ keyring = { version = "3", features = ["sync-secret-service"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
-ndk-context = "0.1"
+hbut-android-runtime = { path = "crates/hbut-android-runtime" }
 
 [features]
 # 默认仅核心集：custom-protocol。本地/桌面构建经 tauri.conf.json build.features 追加 mobile-full+bridge；
@@ -148,7 +148,7 @@ wiremock = "0.6"
 qrcode = "0.14"
 
 [workspace]
-members = ["crates/hbut-domain", "plugins/tauri-plugin-hbut-background"]
+members = ["crates/hbut-domain", "crates/hbut-android-runtime", "plugins/tauri-plugin-hbut-background"]
 resolver = "2"
 
 [lints.clippy]

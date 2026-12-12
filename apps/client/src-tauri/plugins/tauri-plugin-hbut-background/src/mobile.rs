@@ -217,9 +217,8 @@ fn extract_error(json: &str) -> Option<String> {
 /// Android 分支：JNI 调用 Kotlin（仅 android target 编译；Windows 不参与构建/clippy）。
 #[cfg(target_os = "android")]
 mod android {
-    use jni::objects::{JClass, JObject, JString, JValue, JValueOwned};
-    use jni::sys::{jboolean, jobject};
-    use jni::JavaVM;
+    use jni::objects::{JObject, JString, JValueOwned};
+    use jni::sys::jboolean;
 
     use crate::dto::RunSummary;
 
@@ -237,34 +236,9 @@ mod android {
     /// 通用 JNI 调用：调用 Kotlin 静态方法（返回 JSON 字符串）。
     /// 覆盖本插件全部方法签名：runNow/configure/disable/syncContext/clearContext。
     fn call_kotlin(method: &str, signature: &str, args: &[KotlinArg]) -> Result<String, String> {
-        let vm_ptr = ndk_context::android_context()
-            .vm()
-            .cast::<jni::sys::JavaVM>();
-        let vm = unsafe { JavaVM::from_raw(vm_ptr) }
-            .map_err(|e| format!("获取 Android JavaVM 失败: {e}"))?;
-        let mut env = vm
-            .attach_current_thread()
-            .map_err(|e| format!("附加 JNI 线程失败: {e}"))?;
-        // Rust 调度线程由 JVM 附加，FindClass 的默认加载器可能只认识系统类。
-        // 使用 Application 的 ClassLoader，同时限制每次调用产生的 JNI 局部引用。
-        let result = env.with_local_frame(16, |env| -> jni::errors::Result<String> {
-            let context_ptr = ndk_context::android_context().context() as jobject;
-            // MainActivity 初始化的全局引用由进程持有，切勿在这里释放。
-            let app = unsafe { JObject::from_raw(context_ptr) };
-            let context = env.new_local_ref(&app)?;
-            let loader = env
-                .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
-                .l()?;
-            let name = env.new_string(KOTLIN_CLASS)?;
-            let class = JClass::from(
-                env.call_method(
-                    loader,
-                    "loadClass",
-                    "(Ljava/lang/String;)Ljava/lang/Class;",
-                    &[JValue::Object(&name)],
-                )?
-                .l()?,
-            );
+        hbut_android_runtime::call(|env, app| {
+            let class = hbut_android_runtime::load_class(env, app, KOTLIN_CLASS)?;
+            let context = env.new_local_ref(app)?;
             let mut owned_args = vec![JValueOwned::Object(context)];
             for arg in args {
                 owned_args.push(match arg {
@@ -280,14 +254,8 @@ mod android {
             let java_string = JString::from(value);
             let string: String = env.get_string(&java_string)?.into();
             Ok(string)
-        });
-        result.map_err(|error| {
-            // 避免待处理 Java 异常污染下一次调度。不输出调用参数或 Java 堆栈。
-            if env.exception_check().unwrap_or(false) {
-                let _ = env.exception_clear();
-            }
-            format!("Kotlin {method} 调用失败: {error}")
         })
+        .map_err(|error| format!("Kotlin {method} 调用失败: {error}"))
     }
 
     /// 调用 Kotlin `runNow(context, scope, forceSynthetic)`，解析 JSON 摘要返回。
