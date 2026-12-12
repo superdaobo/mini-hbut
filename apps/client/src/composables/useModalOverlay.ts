@@ -1,4 +1,5 @@
 import { queuePostFlushCb, watch, type Ref } from 'vue'
+import { retainOverlayBack } from '../platform/overlayBack'
 
 // 转场和嵌套弹层共用滚动容器。最后一层关闭才解锁，返回键只交给最上层。
 const layers: symbol[] = []
@@ -82,12 +83,14 @@ export function useModalOverlay(open: Ref<boolean>, close = () => { open.value =
       if (panel?.isConnected && topLayer() === layer && !systemModalOpen()) focusInside(panel, event)
     }
     window.addEventListener('hbu-overlay-back', onBack, true)
+    const releaseBack = retainOverlayBack()
     window.addEventListener('keydown', onKey, true)
     cleanup(() => {
       const wasTop = topLayer() === layer
       const index = layers.indexOf(layer)
       if (index >= 0) layers.splice(index, 1)
       release()
+      releaseBack()
       window.removeEventListener('hbu-overlay-back', onBack, true)
       window.removeEventListener('keydown', onKey, true)
       if (!wasTop || open.value || !trigger || trigger === document.body) return

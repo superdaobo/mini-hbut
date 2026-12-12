@@ -1,4 +1,5 @@
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { retainOverlayBack } from '../../platform/overlayBack'
 
 /**
  * #1089：公告来源导航。一级列表在全屏详情背后继续挂载，
@@ -26,7 +27,7 @@ export function useAnnouncementModalNavigation(options: {
     if (dismissHomePanel) window.dispatchEvent(new Event('hbu-home-notice-dismiss'))
   }
   const handleSystemBack = (event: Event) => {
-    if (!options.showAnnouncementModal.value) return
+    if (event.defaultPrevented || !options.showAnnouncementModal.value) return
     event.preventDefault()
     if (announcementFromHomePanel.value) handleAnnouncementBack()
     else handleAnnouncementDismiss()
@@ -37,6 +38,9 @@ export function useAnnouncementModalNavigation(options: {
     event.stopImmediatePropagation()
     handleAnnouncementDismiss()
   }
+  watch(() => options.showAnnouncementModal.value, (open, _, cleanup) => {
+    if (open) cleanup(retainOverlayBack())
+  }, { immediate: true, flush: 'sync' })
   onMounted(() => {
     window.addEventListener('keydown', handleAnnouncementEscape, true)
     window.addEventListener('hbu-overlay-back', handleSystemBack)

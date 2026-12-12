@@ -13,6 +13,7 @@ import { enableBackgroundPowerLock, disableBackgroundPowerLock } from '../utils/
 import { invokeNative as invoke, isTauriRuntime } from '../platform/native'
 import { getRuntime, platformBridge } from '../platform'
 import { isAndroidLike, isIOSLike } from '../platform/runtime'
+import { retainOverlayBack } from '../platform/overlayBack'
 import { buildDefaultWorkspaceLayout } from '../config/ui_settings'
 import { cloneWorkspaceLayout, flushUiSettings, useUiSettings } from '../utils/ui_settings'
 import { captureLayoutSlotAnchors, moveLayoutItemToIndex, resolveLayoutSlotTarget } from '../utils/layout_drag.js'
@@ -765,7 +766,9 @@ watch([settingsOpen, notificationHasDeactivated], ([open, inactive], _previous, 
   if (!open || inactive) return
   window.addEventListener('keydown', handleSettingsBack)
   window.addEventListener('hbu-overlay-back', handleSettingsBack)
+  const releaseBack = retainOverlayBack()
   onCleanup(() => {
+    releaseBack()
     window.removeEventListener('keydown', handleSettingsBack)
     window.removeEventListener('hbu-overlay-back', handleSettingsBack)
   })
