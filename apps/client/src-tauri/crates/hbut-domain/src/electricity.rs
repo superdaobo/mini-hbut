@@ -23,7 +23,7 @@ pub fn map_day_points(week: &[Value]) -> Vec<Value> {
                 .or_else(|| p.get("used"))
                 .or_else(|| p.get("power"))
                 .cloned()
-                .unwrap_or(json!(0));
+                .unwrap_or(Value::Null);
             json!({
                 "label": label,
                 "date": label,
@@ -72,7 +72,7 @@ fn month_entry_value(p: &Value) -> Value {
         .or_else(|| p.get("yl"))
         .or_else(|| p.get("value"))
         .cloned()
-        .unwrap_or(json!(0))
+        .unwrap_or(Value::Null)
 }
 
 fn month_points_with_labels(month: &[Value], labels: &[(i32, u32)]) -> Vec<Value> {
@@ -242,5 +242,12 @@ mod tests {
         assert_eq!(points[0]["value"], 0);
         assert_eq!(points[1]["date"], "10-21");
         assert_eq!(points[1]["value"], 4.5);
+    }
+
+    #[test]
+    fn missing_energy_readings_are_not_measured_zeroes() {
+        let missing = [json!({"date":"2026-11-02","yearmonth":"202611"})];
+        assert!(map_day_points(&missing)[0]["value"].is_null());
+        assert!(normalize_month_entries(&missing, 2026, 11).0[0]["value"].is_null());
     }
 }
