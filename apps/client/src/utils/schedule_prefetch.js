@@ -5,6 +5,7 @@ import { afterScheduleRefresh } from './widget_bridge'
 import { pushDebugLog } from './debug_logger'
 import { isTestAccountSession, isTestAccountStudentId } from './test_account.js'
 import { resolveTestAccountCachePayload } from './test_account_fixtures.js'
+import { captureAcademicSession } from '../features/academic/academicSession'
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 const SCHEDULE_META_KEY = 'hbu_schedule_meta'
@@ -530,7 +531,7 @@ export const buildNearestSemesterOrder = (semesterList, anchorSemester = '') => 
   return order
 }
 
-const querySchedule = async (studentId, semester = '') => {
+const querySchedule = async (studentId, semester, signal) => {
   const sid = toSafeText(studentId)
   const sem = toSafeText(semester)
   const key = buildScheduleCacheKey(sid, sem)
@@ -539,9 +540,9 @@ const querySchedule = async (studentId, semester = '') => {
     const res = await axios.post(`${API_BASE}/v2/schedule/query`, {
       student_id: sid,
       semester: sem || undefined
-    })
+    }, { signal })
     return res.data
-  })
+  }, { signal })
   return { key, data, fromCache: !!fromCache, stale: !!stale, semester: sem }
 }
 
@@ -571,7 +572,10 @@ export const probeSemesterSchedule = async (studentId, semester = '') => {
   if (!sid || !sem) {
     return { ok: false, semester: sem, published: false, count: 0, startDate: '' }
   }
-  const inflightKey = `${sid}:${sem}`
+  const session = captureAcademicSession(sid)
+  const inactive = { ok: false, semester: sem, published: false, count: 0, startDate: '' }
+  if (!session.current()) return inactive
+  const inflightKey = `${session.generation}:${sid}:${sem}`
   if (isTestAccountSession()) {
     const demo = readDemoSchedule(sid)
     if (!demo || demo.semester !== sem) {
@@ -587,7 +591,8 @@ export const probeSemesterSchedule = async (studentId, semester = '') => {
   }
   const task = (async () => {
     try {
-      const queryResult = await querySchedule(sid, sem)
+      const queryResult = await querySchedule(sid, sem, session.signal)
+      if (!session.current()) return inactive
       const payload = queryResult?.data
       if (payload?.need_login) {
         return { ok: false, semester: sem, published: false, count: 0, startDate: '', needLogin: true }
@@ -637,9 +642,12 @@ export const warmupScheduleForStudent = async (studentId, options = {}) => {
   if (!sid) {
     return { success: false, error: 'missing-student-id' }
   }
+  const session = captureAcademicSession(sid)
+  const inactive = { success: false, error: 'session-changed' }
+  if (!session.current()) return inactive
   if (isTestAccountSession()) {
     const demo = readDemoSchedule(sid)
-    return demo ? { ...demo, fromCache: true, source: 'demo' } : { success: false, error: 'session-changed' }
+    return demo ? { ...demo, fromCache: true, source: 'demo' } : inactive
   }
   migrateLegacyCalendarStartDateCaches(sid)
   const reasonText = toSafeText(options?.reason || 'warmup')
@@ -666,9 +674,9 @@ export const warmupScheduleForStudent = async (studentId, options = {}) => {
   let currentSemester = ''
   try {
     const semesterRes = await fetchWithCache('semesters', async () => {
-      const res = await axios.get(`${API_BASE}/v2/semesters`)
+      const res = await axios.get(`${API_BASE}/v2/semesters`, { signal: session.signal })
       return res.data
-    })
+    }, { signal: session.signal })
     const semesterData = semesterRes?.data
     if (semesterData?.success) {
       semesterList = normalizeSemesterList(semesterData?.semesters || [])
@@ -678,6 +686,7 @@ export const warmupScheduleForStudent = async (studentId, options = {}) => {
     semesterList = []
   }
 
+  if (!session.current()) return inactive
   const anchorSemester = resolveCurrentSemester(
     semesterList,
     preferredSemester || currentSemester || cachedSemester
@@ -704,10 +713,12 @@ export const warmupScheduleForStudent = async (studentId, options = {}) => {
 
     let queryResult = null
     try {
-      queryResult = await querySchedule(sid, semester)
+      queryResult = await querySchedule(sid, semester, session.signal)
     } catch {
+      if (!session.current()) return inactive
       continue
     }
+    if (!session.current()) return inactive
     const payload = queryResult?.data
     if (payload?.need_login) {
       return { success: false, need_login: true, error: 'need-login' }
@@ -752,7 +763,7 @@ export const warmupScheduleForStudent = async (studentId, options = {}) => {
 
   if (!picked) {
     try {
-      const fallback = await querySchedule(sid, '')
+      const fallback = await querySchedule(sid, '', session.signal)
       const normalized = normalizeSemesterPayload(fallback?.data)
       if (normalized) {
         picked = {
@@ -768,6 +779,7 @@ export const warmupScheduleForStudent = async (studentId, options = {}) => {
     }
   }
 
+  if (!session.current()) return inactive
   if (!picked?.payload?.success) {
     return {
       success: false,

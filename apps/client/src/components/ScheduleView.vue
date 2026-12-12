@@ -8,6 +8,7 @@
  * 本文件仅保留：props/emits 契约、composable 组合、事件接线、Widget 深链接与生命周期编排。
  */
 import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { captureAcademicSession } from '../features/academic/academicSession'
 defineOptions({ name: 'ScheduleView' })
 import {
   clearScheduleLock,
@@ -646,7 +647,11 @@ const attachScheduleGlobalListeners = () => {
   document.addEventListener('visibilitychange', termStart.handleForegroundVisibility)
 }
 
+let startupDisposed = false
 onMounted(async () => {
+  const startupAccount = props.studentId
+  const session = captureAcademicSession(startupAccount)
+  const current = () => !startupDisposed && startupAccount === props.studentId && session.current()
   attachScheduleGlobalListeners()
   sync.refreshCloudSyncCooldown()
   sync.ensureCloudSyncCooldownTimer()
@@ -736,6 +741,7 @@ onMounted(async () => {
     }
   } else if (props.studentId) {
     const probeAndRefresh = async () => {
+      const initialSelection = semester.value
       const warmed = await warmupScheduleForStudent(props.studentId, {
         forceProbe: true,
         reason: 'first-enter',
@@ -747,6 +753,7 @@ onMounted(async () => {
         semester?: string
         payload?: any
       }
+      if (!current() || (initialSelection && semester.value !== initialSelection)) return
       if (warmed?.success && warmed?.semester) {
         semester.value = warmed.semester
         semesterDraft.value = warmed.semester
@@ -773,7 +780,7 @@ onMounted(async () => {
   }
   // #750：时间驱动学期决策（异步，不阻塞首屏）：进入提前窗口 → 探测新学期发布状态，
   // 已发布自动切换（term-start 锁定），未发布保持旧学期 + 顶部横幅提示。
-  void termStart.ensureTimeDrivenSemester('startup')
+  if (current()) void termStart.ensureTimeDrivenSemester('startup')
   // #742：学期徽章/提示弹窗 UI 已移除，原 popup 状态机会让 anyOverlayOpen 永久为真
   // 从而禁用滑动与键盘切换周次；清理后不再弹任何学期提示。
 })
@@ -844,6 +851,7 @@ onDeactivated(() => {
 })
 
 onBeforeUnmount(() => {
+  startupDisposed = true
   data.invalidateInFlightRequests()
   if (!scheduleDeactivated && shouldPersistScheduleSnapshot()) {
     data.persistScheduleRenderSnapshot('component-unmount')

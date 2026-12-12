@@ -27,6 +27,7 @@ import { installWebsiteDemoBridge } from '../utils/website_demo_bridge'
 import { reconcileGameIdentityOnBoot } from '../utils/api.js'
 import { startNotificationMonitor, stopNotificationMonitor } from '../utils/notify_center.js'
 import { setCloudSyncActiveAccount } from '../utils/cloud_sync.js'
+import { setAcademicAccount } from '../features/academic/academicSession'
 import { tryWriteSnapshotFromCache } from '../utils/widget_bridge'
 import { initUsageTracker } from '../utils/usage_tracker.js'
 import { startUsageUploadScheduler, stopUsageUploadScheduler } from '../utils/usage_uploader.js'
@@ -106,6 +107,7 @@ export const useAppRuntime = () => {
 
   const { state } = runtime
   watch(state.studentId, setCloudSyncActiveAccount, { immediate: true, flush: 'sync' })
+  watch(state.studentId, setAcademicAccount, { immediate: true, flush: 'sync' })
   const startup = runtime.navigation.readStartupSnapshot()
   state.currentView.value = startup.initialView
   state.activeTab.value = startup.initialTab
@@ -405,6 +407,7 @@ export const useAppRuntime = () => {
 
   onBeforeUnmount(() => {
     runtimeUnmounted = true
+    setAcademicAccount('')
     setAppStoreSessionVerifier(null)
     stopUsageUploadScheduler()
     document.removeEventListener('click', handleGlobalLinkClick, true)
