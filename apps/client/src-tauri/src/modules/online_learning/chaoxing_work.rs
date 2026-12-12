@@ -31,7 +31,6 @@ use std::time::{Duration, Instant};
 
 use chrono::{Local, TimeZone};
 use futures::stream::{self, StreamExt};
-use reqwest::Client;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
@@ -364,11 +363,10 @@ fn normalize_task(item: &Value, course: &CourseRef) -> Option<TaskItem> {
 }
 
 /// 单门课：取 pEnc → 拉 `behindTask` / `importWeekTask` / `work`。
-async fn collect_course(http: &Client, course: &CourseRef) -> (Vec<TaskItem>, i64, bool) {
-    // 复用 `chaoxing_study::fetch_study_enc_with_http`：pEnc/jobEnc 有 5 分钟缓存，
-    // 且不依赖全局 `HbutClient` 写锁。
-    let enc = match super::chaoxing_study::fetch_study_enc_with_http(
-        http,
+async fn collect_course(client: &HbutClient, course: &CourseRef) -> (Vec<TaskItem>, i64, bool) {
+    let http = &client.client;
+    let enc = match super::chaoxing_study::fetch_study_enc(
+        client,
         &course.course_id,
         &course.clazz_id,
         &course.cpi,
@@ -452,7 +450,7 @@ async fn collect_course(http: &Client, course: &CourseRef) -> (Vec<TaskItem>, i6
 ///
 /// 返回 `(bundle, from_cache)`。缓存键由「课程集合签名」决定：换学期/换课程会自然失效。
 pub(crate) async fn collect_pending_tasks(
-    http: &Client,
+    client: &HbutClient,
     courses: &[CourseRef],
     force: bool,
 ) -> Result<(TaskBundle, CacheMeta), DynError> {
@@ -530,10 +528,7 @@ pub(crate) async fn collect_pending_tasks(
     }
 
     let results: Vec<(Vec<TaskItem>, i64, bool)> = stream::iter(courses.iter().cloned())
-        .map(|course| {
-            let http = http.clone();
-            async move { collect_course(&http, &course).await }
-        })
+        .map(|course| async move { collect_course(client, &course).await })
         .buffer_unordered(CONCURRENCY)
         .collect()
         .await;
@@ -618,29 +613,29 @@ pub(crate) fn summarize(items: &[TaskItem], finished_work_total: i64) -> Value {
     })
 }
 
-/// 短持锁阶段：准备学习通课程列表与底层 `reqwest::Client` 克隆句柄。
+/// 准备课程列表与当前账号的客户端快照。
 ///
 /// #1434：调用方拿到结果后立即释放 `state.client` 写锁，避免在长达十余秒的跨课程聚合期间阻塞全应用其他命令。
 pub(crate) async fn prepare_task_courses(
     client: &mut HbutClient,
     semester: Option<&str>,
-) -> Result<(Vec<CourseRef>, Client), DynError> {
+) -> Result<(Vec<CourseRef>, HbutClient), DynError> {
     // ⚠️ 课程列表**不要跟着 force 刷新**：那是远程拉取（实测约 20s），
     // 而这里的 force 只表示「重新聚合待办」。课程列表由课程中心页的「刷新」负责。
     let payload = super::chaoxing_courses::chaoxing_fetch_courses(client, None, false).await?;
     let all_courses = parse_courses(&payload, None);
     let courses = default_courses(&all_courses, semester);
-    Ok((courses, client.client.clone()))
+    Ok((courses, client.clone()))
 }
 
-/// 无锁阶段：基于已准备的课程列表与 `reqwest::Client` 聚合作业清单。
+/// 无锁阶段：基于已准备的课程列表与 客户端快照 聚合作业清单。
 pub(crate) async fn fetch_works_from_courses(
-    http: &Client,
+    client: &HbutClient,
     courses: &[CourseRef],
     semester: Option<&str>,
     force: bool,
 ) -> Result<Value, DynError> {
-    let (bundle, cache_meta) = collect_pending_tasks(http, courses, force).await?;
+    let (bundle, cache_meta) = collect_pending_tasks(client, courses, force).await?;
     let works: Vec<TaskItem> = bundle
         .items
         .iter()
@@ -678,7 +673,7 @@ pub(crate) async fn resolve_course_task(
     task_id: &str,
     event_type: &str,
 ) -> Result<Option<TaskItem>, DynError> {
-    let (items, _, failed) = collect_course(&client.client, course).await;
+    let (items, _, failed) = collect_course(client, course).await;
     if failed && items.is_empty() {
         return Err(err_box("学习通待办接口暂时不可用，请稍后重试"));
     }

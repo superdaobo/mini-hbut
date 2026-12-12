@@ -16,20 +16,20 @@
 //!
 //! 只展示安排与倒计时，**绝不提供进入考试 / 答题 / 交卷 / 查看答卷的入口**。
 
-use reqwest::Client;
+use crate::http_client::HbutClient;
 use serde_json::{json, Value};
 
 use super::chaoxing_work::{collect_pending_tasks, summarize, CourseRef};
 use super::shared::{now_sync_time, DynError};
 
-/// 无锁阶段：基于已准备的课程列表与 `reqwest::Client` 聚合考试清单。
+/// 无锁阶段：基于已准备的课程列表与 客户端快照 聚合考试清单。
 pub(crate) async fn fetch_exams_from_courses(
-    http: &Client,
+    client: &HbutClient,
     courses: &[CourseRef],
     semester: Option<&str>,
     force: bool,
 ) -> Result<Value, DynError> {
-    let (bundle, cache_meta) = collect_pending_tasks(http, courses, force).await?;
+    let (bundle, cache_meta) = collect_pending_tasks(client, courses, force).await?;
     let exams: Vec<_> = bundle
         .items
         .iter()

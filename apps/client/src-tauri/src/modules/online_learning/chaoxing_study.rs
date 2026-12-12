@@ -23,18 +23,17 @@
 //! pEnc 与各维度结果都缓存 **5 分钟**：同一课程在 6 个 Tab 之间切换不会重复打上游，
 //! 也不会因为缓存过久拿到过期凭证。
 
-use std::collections::HashMap;
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+mod cache;
 
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use cache::Slot;
 use serde_json::{json, Value};
-use tokio::sync::Mutex;
 
 use super::shared::{err_box, now_sync_time, DynError};
 use crate::http_client::HbutClient;
 
-/// 结果缓存时长
-const CACHE_TTL: Duration = Duration::from_secs(300);
 const REQ_TIMEOUT: Duration = Duration::from_secs(20);
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 const STAT2_INDEX: &str = "https://stat2-ans.chaoxing.com/study-data/index";
@@ -81,36 +80,6 @@ pub const STUDY_RECORD_DEFAULT_DIMENSIONS: [&str; 7] = [
     "point",
     "weekPv",
 ];
-
-struct CacheEntry {
-    at: Instant,
-    value: Value,
-}
-
-static STUDY_CACHE: OnceLock<Mutex<HashMap<String, CacheEntry>>> = OnceLock::new();
-
-fn cache_slot() -> &'static Mutex<HashMap<String, CacheEntry>> {
-    STUDY_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-async fn read_cache(key: &str) -> Option<Value> {
-    let guard = cache_slot().lock().await;
-    guard
-        .get(key)
-        .filter(|entry| entry.at.elapsed() < CACHE_TTL)
-        .map(|entry| entry.value.clone())
-}
-
-async fn write_cache(key: String, value: Value) {
-    let mut guard = cache_slot().lock().await;
-    guard.insert(
-        key,
-        CacheEntry {
-            at: Instant::now(),
-            value,
-        },
-    );
-}
 
 /// 维度名是否受支持
 pub(crate) fn is_supported_dimension(dimension: &str) -> bool {
@@ -182,16 +151,16 @@ pub(crate) struct StudyEnc {
     pub index_url: String,
 }
 
-/// 取 pEnc + jobEnc（5 分钟缓存；支持脱离 `HbutClient` 写锁直接复用 `reqwest::Client`）
-pub(crate) async fn fetch_study_enc_with_http(
-    http: &reqwest::Client,
+/// 取 pEnc + jobEnc。只有同一会话的相同选课记录可以复用。
+pub(crate) async fn fetch_study_enc(
+    client: &HbutClient,
     course_id: &str,
     clazz_id: &str,
     cpi: &str,
 ) -> Result<StudyEnc, DynError> {
     let url = index_url(course_id, clazz_id, cpi);
-    let cache_key = format!("enc:{course_id}:{clazz_id}");
-    if let Some(cached) = read_cache(&cache_key).await {
+    let slot = Slot::for_course(client, course_id, clazz_id, cpi, "enc");
+    if let Some(cached) = slot.get() {
         let penc = cached
             .get("penc")
             .and_then(Value::as_str)
@@ -209,7 +178,8 @@ pub(crate) async fn fetch_study_enc_with_http(
         }
     }
 
-    let html = http
+    let html = client
+        .client
         .get(&url)
         .header("Referer", "https://mooc1.chaoxing.com/")
         .header("User-Agent", UA)
@@ -227,22 +197,12 @@ pub(crate) async fn fetch_study_enc_with_http(
         .captures(&html)
         .and_then(|c| c.get(1).map(|m| m.as_str().to_string()))
         .unwrap_or_default();
-    write_cache(cache_key, json!({ "penc": penc, "jobEnc": job_enc })).await;
+    slot.put(json!({ "penc": penc, "jobEnc": job_enc }));
     Ok(StudyEnc {
         penc,
         job_enc,
         index_url: url,
     })
-}
-
-/// 取 pEnc + jobEnc（5 分钟缓存）
-pub(crate) async fn fetch_study_enc(
-    client: &HbutClient,
-    course_id: &str,
-    clazz_id: &str,
-    cpi: &str,
-) -> Result<StudyEnc, DynError> {
-    fetch_study_enc_with_http(&client.client, course_id, clazz_id, cpi).await
 }
 
 /// 取 pEnc 与 Referer（两段式的第一步，5 分钟缓存）
@@ -277,9 +237,9 @@ pub(crate) async fn fetch_dimension(
     if !is_supported_dimension(dimension) {
         return Err(err_box(format!("不支持的学情维度: {dimension}")));
     }
-    let cache_key = format!("dim:{course_id}:{clazz_id}:{dimension}");
+    let slot = Slot::for_course(client, course_id, clazz_id, cpi, dimension);
     if !force {
-        if let Some(cached) = read_cache(&cache_key).await {
+        if let Some(cached) = slot.get() {
             return Ok(cached);
         }
     }
@@ -311,7 +271,7 @@ pub(crate) async fn fetch_dimension(
         err_box(hint)
     })?;
 
-    write_cache(cache_key, value.clone()).await;
+    slot.put(value.clone());
     Ok(value)
 }
 
@@ -384,9 +344,9 @@ pub(crate) async fn fetch_task_summary(
     cpi: &str,
     force: bool,
 ) -> Result<Value, DynError> {
-    let cache_key = format!("dim:{course_id}:{clazz_id}:{DIM_TASK_SUMMARY}");
+    let slot = Slot::for_course(client, course_id, clazz_id, cpi, DIM_TASK_SUMMARY);
     if !force {
-        if let Some(cached) = read_cache(&cache_key).await {
+        if let Some(cached) = slot.get() {
             return Ok(cached);
         }
     }
@@ -414,7 +374,7 @@ pub(crate) async fn fetch_task_summary(
         return Err(err_box("章节任务点统计页不可用（可能需要重新登录学习通）"));
     }
     let summary = parse_task_summary(&text);
-    write_cache(cache_key, summary.clone()).await;
+    slot.put(summary.clone());
     Ok(summary)
 }
 
@@ -427,9 +387,9 @@ async fn fetch_html_stat(
     dimension: &str,
     force: bool,
 ) -> Result<Value, DynError> {
-    let cache_key = format!("dim:{course_id}:{clazz_id}:{dimension}");
+    let slot = Slot::for_course(client, course_id, clazz_id, cpi, dimension);
     if !force {
-        if let Some(cached) = read_cache(&cache_key).await {
+        if let Some(cached) = slot.get() {
             return Ok(cached);
         }
     }
@@ -464,7 +424,7 @@ async fn fetch_html_stat(
         DIM_EXAM_SUMMARY => parse_exam_summary(&text),
         _ => parse_overall_summary(&text),
     };
-    write_cache(cache_key, value.clone()).await;
+    slot.put(value.clone());
     Ok(value)
 }
 
