@@ -1383,7 +1383,7 @@ export const resolveTestAccountCachePayload = (key) => {
   if (text.startsWith(`training:jys:${TEST_STUDENT_ID}`)) return success({ data: clone(trainingOptionsPayload.options.kkjys) })
   if (text.startsWith(`training:${TEST_STUDENT_ID}:`)) return clone(trainingCoursesPayload)
   if (text.startsWith('classroom:')) {
-    if (text === 'classroom:buildings') return clone(classroomBuildingsPayload)
+    if (text === 'classroom:buildings' || text.endsWith(':buildings')) return clone(classroomBuildingsPayload)
     const buildingMatch = text.match(/:b([^:]+)/)
     let building = ''
     if (buildingMatch && buildingMatch[1] && buildingMatch[1] !== 'all') {

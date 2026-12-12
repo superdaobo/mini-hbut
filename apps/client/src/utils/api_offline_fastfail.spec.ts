@@ -83,6 +83,21 @@ describe('P0-1 fetchWithCache 离线快速路径（#1158）', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['classroom:1:student:w4:d1:p1', 'classroom:1:student:w4:d1:p2'],
+    ['classroom:1:teacher:w4:d1:p1', 'classroom:1:student:w4:d1:p1'],
+    ['classroom:1:student:buildings', 'classroom:1:teacher:buildings'],
+    ['electricity:1:a-b-c-103', 'electricity:1:a-b-c-104'],
+    ['electricity:11:a-b-c-103', 'electricity:1:a-b-c-103']
+  ])('单独隔离不同筛选条件与表号 %s / %s', async (source, target) => {
+    const { storage } = installStorage()
+    installWindow()
+    const api = await importApi()
+    seedStale(storage, source, { success: true, data: [1] })
+    expect(api.getStaleCachedData(source)).not.toBeNull()
+    expect(api.getStaleCachedData(target)).toBeNull()
+  })
+
   it('考试换学期时不将上一学期的考场冒充本学期的离线结果', async () => {
     const { storage } = installStorage()
     installWindow()

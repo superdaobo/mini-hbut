@@ -1,7 +1,9 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import axios from 'axios'
-import { fetchWithCache, LONG_TTL, SHORT_TTL, DEFAULT_TTL } from '../utils/api.js'
+import { fetchWithCache, LONG_TTL, SHORT_TTL } from '../utils/api.js'
+import { useAuthStore } from '../stores'
+import { buildClassroomSnapshotKey, CLASSROOM_SNAPSHOT_SCHEMA, readClassroomSnapshotFor } from '../utils/classroom_snapshot'
 import { useAppSettings } from '../utils/app_settings'
 import { formatRelativeTime } from '../utils/time.js'
 import {
@@ -48,8 +50,6 @@ const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 const appSettings = useAppSettings()
 const maxRetry = computed(() => appSettings.retry.classroom)
 const retryDelayMs = computed(() => appSettings.retryDelayMs)
-const CLASSROOM_SNAPSHOT_SCHEMA = 1
-const CLASSROOM_SNAPSHOT_PREFIX = 'hbu_classroom_snapshot_v1'
 const CLASSROOM_SNAPSHOT_FRESH_MS = 60 * 1000
 const CLASSROOM_AUTO_QUERY_COOLDOWN_MS = 20 * 1000
 const CLASSROOM_DEFERRED_REFRESH_MS = 2500
@@ -103,8 +103,9 @@ const resourceTotal = ref(null)
  * #1063：师生候选列表与结果来源必须同域，因此筛选值的语义也必须按角色切换。
  */
 const buildingsFromTeacherDomain = ref(false)
-/** 当前结果所属角色（来自后端 `meta.filter_mode`），用于快照隔离。 */
-const classroomRole = ref('')
+// 首次请求前就要隔离师生，收到结果时再用服务端声明校验。
+const authStore = useAuthStore()
+const classroomRole = computed(() => authStore.isTeacher ? 'teacher' : 'student')
 
 /** 当前角色下该楼栋应提交给后端的值。 */
 const buildingQueryValue = (building) =>
@@ -200,48 +201,11 @@ const clearAbortController = (type = 'query', signal = null) => {
   }
 }
 
-const resolveStudentId = () => {
-  const sid = String(props.studentId || '').trim()
-  if (sid) return sid
-  return String(localStorage.getItem('hbu_username') || '').trim()
-}
+const resolveStudentId = () => String(props.studentId || '').trim()
+const readClassroomSnapshot = (sid = resolveStudentId()) => readClassroomSnapshotFor(sid, classroomRole.value)
 
-const buildClassroomSnapshotKey = (studentId) => {
-  const sid = String(studentId || '').trim()
-  if (!sid) return ''
-  return `${CLASSROOM_SNAPSHOT_PREFIX}:${sid}`
-}
-
-const readClassroomSnapshot = (studentId = '') => {
-  const sid = String(studentId || resolveStudentId() || '').trim()
-  const key = buildClassroomSnapshotKey(sid)
-  if (!key) return null
-  try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (Number(parsed?.schema_version || 0) !== CLASSROOM_SNAPSHOT_SCHEMA) return null
-    if (String(parsed?.student_id || '').trim() !== sid) return null
-    return {
-      schema_version: CLASSROOM_SNAPSHOT_SCHEMA,
-      student_id: sid,
-      filters: parsed?.filters && typeof parsed.filters === 'object'
-        ? parsed.filters
-        : {},
-      current_meta: parsed?.current_meta && typeof parsed.current_meta === 'object'
-        ? parsed.current_meta
-        : {},
-      classrooms: safeArray(parsed?.classrooms),
-      sync_time: String(parsed?.sync_time || '').trim(),
-      offline: !!parsed?.offline,
-      updated_at: String(parsed?.updated_at || '').trim()
-    }
-  } catch {
-    return null
-  }
-}
-
-const writeClassroomSnapshot = (reason = 'unknown') => {
+// 只在成功读取结果时写入，不能因为切到后台、恢复或卸载就把旧数据刷新为“刚刚”。
+const writeClassroomSnapshot = (queryFilters, timestamp) => {
   const sid = resolveStudentId()
   const key = buildClassroomSnapshotKey(sid)
   if (!sid || !key || !hasSuccessfulQuery.value) return false
@@ -251,14 +215,13 @@ const writeClassroomSnapshot = (reason = 'unknown') => {
       student_id: sid,
       // 角色一并落盘：师生走完全不同的空教室数据源，恢复时据此丢弃跨角色快照
       role: String(classroomRole.value || '').trim(),
-      filters: { ...filters.value },
+      filters: queryFilters,
       current_meta: { ...currentMeta.value },
       classrooms: safeArray(classrooms.value),
       sync_time: String(syncTime.value || '').trim(),
       offline: !!offline.value,
-      updated_at: new Date().toISOString()
+      updated_at: new Date(timestamp).toISOString()
     }))
-    console.log('[Classroom] snapshot saved:', reason)
     return true
   } catch {
     return false
@@ -276,10 +239,9 @@ const applyClassroomSnapshot = (snapshot, options = {}) => {
     maxSeats: String(snapshot.filters?.maxSeats || '').trim()
   }
   currentMeta.value = normalizeClassroomMeta(snapshot.current_meta)
-  classroomRole.value = String(snapshot.role || '').trim() || classroomRoleFromMeta(snapshot.current_meta)
   classrooms.value = safeArray(snapshot.classrooms)
   syncTime.value = String(snapshot.sync_time || snapshot.updated_at || '').trim()
-  offline.value = options?.markOffline !== false
+  offline.value = snapshot.offline || options?.markOffline !== false
   hasSuccessfulQuery.value = true
   if (options?.preserveMessage !== true) {
     errorMsg.value = ''
@@ -293,21 +255,13 @@ const restoreClassroomSnapshot = (options = {}) => {
   return applyClassroomSnapshot(snapshot, options)
 }
 
-const parseSnapshotTimestamp = (snapshot) => {
-  const raw = String(snapshot?.updated_at || snapshot?.sync_time || '').trim()
-  if (!raw) return 0
-  const ts = Date.parse(raw)
-  return Number.isFinite(ts) ? ts : 0
-}
-
 const getSnapshotAgeMs = (snapshot) => {
-  const ts = parseSnapshotTimestamp(snapshot)
-  if (!ts) return Number.POSITIVE_INFINITY
-  return Math.max(0, Date.now() - ts)
+  const age = Date.now() - snapshot?.timestamp
+  return age >= 0 ? age : Number.POSITIVE_INFINITY
 }
 
 // 筛选条件
-const filters = ref({
+const emptyFilters = () => ({
   week: '',
   weekday: '',
   periods: [], // 选中的节次
@@ -315,6 +269,8 @@ const filters = ref({
   minSeats: '',
   maxSeats: ''
 })
+
+const filters = ref(emptyFilters())
 
 // 选项数据
 // 周次选项：优先使用后端返回的真实周次字典（教师链路），避免用户选中越界周次
@@ -349,14 +305,15 @@ const fetchBuildings = async () => {
   const requestId = ++latestBuildingRequestId
   const signal = createAbortSignal('building')
   try {
-    console.log('[Classroom] Fetching buildings...')
-    const { data } = await fetchWithCache('classroom:buildings', async () => {
+    const sid = resolveStudentId()
+    if (!sid) return
+    const { data } = await fetchWithCache(`classroom:${sid}:${classroomRole.value}:buildings`, async () => {
       const res = await axios.get(`${API_BASE}/v2/classroom/buildings`, { signal })
-      console.log('[Classroom] Buildings API response:', res.data)
+
       return res.data
     }, LONG_TTL)
     if (disposed || requestId !== latestBuildingRequestId) return
-    console.log('[Classroom] Buildings data:', data)
+
     if (data?.success) {
       buildings.value = safeArray(data.data)
       // 教师链路：后端返回真实可选周次与全量资源目录条数（#1062/#1063）
@@ -364,9 +321,9 @@ const fetchBuildings = async () => {
       remoteWeekOptions.value = normalizeRemoteWeeks(data?.meta?.weeks)
       const total = Number(data?.meta?.resource_total)
       resourceTotal.value = Number.isFinite(total) && total > 0 ? total : null
-      console.log('[Classroom] Buildings loaded:', buildings.value.length)
+
     } else {
-      console.error('[Classroom] Buildings failed:', data)
+
       buildings.value = []
       remoteWeekOptions.value = []
       resourceTotal.value = null
@@ -380,7 +337,6 @@ const fetchBuildings = async () => {
     if (String(e?.name || '').trim() === 'CanceledError' || String(e?.message || '').includes('canceled')) {
       return
     }
-    console.error('获取教学楼失败', e)
     if (!disposed && requestId === latestBuildingRequestId) {
       buildings.value = []
     }
@@ -582,22 +538,28 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
   if (!preserveResults) {
     classrooms.value = []
   }
-  
+
   try {
+    const queryFilters = { ...filters.value, periods: [...filters.value.periods] }
     const payload = buildQueryPayload(sid)
-    console.log(`[Classroom] queryClassrooms reason=${reason} retry=${retryCount} payload:`, JSON.stringify(payload))
+
     const cacheKey = buildClassroomCacheKey(sid, payload, classroomRole.value)
-    const { data } = await fetchWithCache(cacheKey, async () => {
-      console.log('[Classroom] Making API call for classrooms')
+    const { data, timestamp } = await fetchWithCache(cacheKey, async () => {
+
       const res = await axios.post(`${API_BASE}/v2/classroom/query`, payload, { signal })
-      console.log('[Classroom] API response:', res.data)
+
       return res.data
     }, SHORT_TTL) // 使用 SHORT_TTL 因为空教室数据变化频繁
-    
+
     if (disposed || requestId !== latestRequestId) return
 
-    if (data?.success) {
-      classrooms.value = safeArray(data.data)
+    const resultRole = data?.meta ? classroomRoleFromMeta(data.meta) : ''
+    if (resultRole && resultRole !== classroomRole.value) {
+      errorMsg.value = t('classroom.error.queryFailed')
+      return
+    }
+    if (data?.success && Array.isArray(data.data)) {
+      classrooms.value = data.data
       displayLimit.value = 50 // 重置分页
       offline.value = !!data.offline
       syncTime.value = data.sync_time || ''
@@ -605,7 +567,6 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
       // 更新元数据：日期/周次**只**来自后端（#1062）
       if (data.meta) {
         currentMeta.value = normalizeClassroomMeta(data.meta)
-        classroomRole.value = classroomRoleFromMeta(data.meta)
         // 同步筛选器：星期/节次仅在用户未显式选择时回填。
         // 周次**不回填**：留空即代表「本周」，由后端每次按可靠学期历重新解析，
         // 避免把某次查询的周次固化到筛选器里（#1062：日期/周次来源唯一且一致）。
@@ -617,7 +578,7 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
         // 后端未给 meta：不猜测日期/周次，明确置空（避免显示旧快照的日期）
         currentMeta.value = normalizeClassroomMeta({})
       }
-      writeClassroomSnapshot('query-success')
+      writeClassroomSnapshot(queryFilters, timestamp)
     } else {
       if (data?.need_login) {
         offline.value = true
@@ -638,14 +599,13 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
     if (String(e?.name || '').trim() === 'CanceledError' || String(e?.message || '').includes('canceled')) {
       return
     }
-    console.error('查询异常', e)
-    
+
     // 自动重试逻辑
     if ((e.response && (e.response.status === 502 || e.response.status === 504)) || e.message.includes('Network Error')) {
       if (retryCount < maxRetry.value) {
         // 使用本地数据填充部分 UI，避免完全空白
         if (retryCount === 0 && !currentMeta.value.date_str) initLocalMeta()
-        
+
         errorMsg.value = tr(WARMUP_RETRY_KEY, {
           cur: retryCount + 1,
           max: maxRetry.value
@@ -700,71 +660,58 @@ const selectTimeRange = (type) => {
 
 const handleClassroomVisibilityChange = () => {
   if (document.hidden) {
-    writeClassroomSnapshot('app-hidden')
     clearAutoRefreshTimer()
     return
   }
-  if (restoreClassroomSnapshot({ markOffline: false })) {
-    void triggerAutoQuery('visibility-resume', {
-      preserveResults: true,
-      minIntervalMs: CLASSROOM_AUTO_QUERY_COOLDOWN_MS
-    })
-  }
+  if (!hasSuccessfulQuery.value) restoreClassroomSnapshot({ markOffline: false })
+  void triggerAutoQuery('visibility-resume', { preserveResults: true })
 }
 
-watch(
-  () => props.studentId,
-  (nextSid, prevSid) => {
-    const next = String(nextSid || '').trim()
-    const prev = String(prevSid || '').trim()
-    if (!next || next === prev) return
-    clearAutoRefreshTimer()
-    if (!restoreClassroomSnapshot({ markOffline: false })) {
-      void triggerAutoQuery('student-id-change', {
-        preserveResults: true,
-        force: true
-      })
-      return
-    }
-    void triggerAutoQuery('student-id-change', {
-      preserveResults: true,
-      force: true
-    })
-  }
-)
+const cancelQueries = () => {
+  clearRetryTimer()
+  clearAutoRefreshTimer()
+  activeQueryController?.abort()
+  activeBuildingController?.abort()
+  activeQueryController = null
+  activeBuildingController = null
+  latestRequestId += 1
+  latestBuildingRequestId += 1
+  loading.value = false
+}
 
-onMounted(async () => {
-  initLocalMeta() // 先初始化本地时间显示，包括自动选择节次
-  document.addEventListener('visibilitychange', handleClassroomVisibilityChange)
+const loadClassroom = () => {
+  initLocalMeta()
   const restored = restoreClassroomSnapshot({ markOffline: false })
-  const buildingsTask = fetchBuildings()
-  if (restored) {
-    void triggerAutoQuery('mounted-with-snapshot', {
-      preserveResults: true,
-      force: true
-    })
-  } else {
-    void triggerAutoQuery('mounted-no-snapshot', {
-      preserveResults: true,
-      force: true
-    })
-  }
-  await Promise.allSettled([buildingsTask])
+  void fetchBuildings()
+  void triggerAutoQuery('open', { preserveResults: true, force: !restored })
+}
+
+watch([resolveStudentId, classroomRole], () => {
+  cancelQueries()
+  buildings.value = []
+  remoteWeekOptions.value = []
+  resourceTotal.value = null
+  buildingsFromTeacherDomain.value = false
+  currentMeta.value = normalizeClassroomMeta({})
+  classrooms.value = []
+  filters.value = emptyFilters()
+  syncTime.value = ''
+  offline.value = false
+  hasSuccessfulQuery.value = false
+  lastAutoQueryFingerprint = ''
+  errorMsg.value = ''
+  if (resolveStudentId()) loadClassroom()
+})
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', handleClassroomVisibilityChange)
+  loadClassroom()
 })
 
 onBeforeUnmount(() => {
-  writeClassroomSnapshot('component-unmount')
   disposed = true
   document.removeEventListener('visibilitychange', handleClassroomVisibilityChange)
-  clearRetryTimer()
-  clearAutoRefreshTimer()
-  activeQueryController?.abort?.()
-  activeBuildingController?.abort?.()
-  activeQueryController = null
-  activeBuildingController = null
-  // 使所有未完成请求结果失效
-  latestRequestId += 1
-  latestBuildingRequestId += 1
+  cancelQueries()
 })
 </script>
 
