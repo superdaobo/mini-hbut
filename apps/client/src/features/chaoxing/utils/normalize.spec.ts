@@ -20,6 +20,11 @@ import {
 } from './normalize'
 
 describe('chaoxing normalize 基础工具', () => {
+  it('任务点核验失败时，不将章节页估算的已完成状态当成准确信息', () => {
+    expect(normalizeKnowledge({ completed: true, progress_partial: true }))
+      .toMatchObject({ completed: false, progressUnknown: true })
+  })
+
   it('任务与章节使用相同的完成标记，字符串 0 和 false 仍是未完成', () => {
     for (const flag of [0, '0', false, 'false', ' FALSE ']) {
       expect(normalizeKnowledge({ completed: flag }).completed).toBe(false)

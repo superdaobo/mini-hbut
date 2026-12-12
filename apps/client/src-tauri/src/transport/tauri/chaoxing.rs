@@ -9,18 +9,12 @@ use crate::modules;
 
 pub(crate) mod tasks;
 
-fn validate_chaoxing_account<'a>(
-    client: &'a HbutClient,
-    requested: Option<&str>,
-) -> Result<&'a str, String> {
-    let owner = client.active_account_id().ok_or("请先登录")?;
-    if requested
-        .map(str::trim)
-        .is_some_and(|id| !id.is_empty() && id != owner)
-    {
-        return Err("当前账号已切换，请重新加载学习通".into());
-    }
-    Ok(owner)
+use crate::application::chaoxing::validate_chaoxing_account;
+
+fn course_service(state: &AppState) -> crate::application::chaoxing::ChaoxingReadService {
+    crate::application::chaoxing::ChaoxingReadService::new(
+        crate::application::ApplicationContext::new(state.client.clone(), crate::DB_FILENAME),
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,25 +53,8 @@ pub struct ChaoxingCoursesRequest {
     pub force: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChaoxingCourseOutlineRequest {
-    pub student_id: Option<String>,
-    pub course_id: String,
-    pub clazz_id: String,
-    pub cpi: String,
-    pub course_url: Option<String>,
-    pub force: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChaoxingCourseProgressRequest {
-    pub student_id: Option<String>,
-    pub course_id: String,
-    pub clazz_id: String,
-    pub cpi: String,
-    pub course_url: Option<String>,
-    pub force: Option<bool>,
-}
+pub use modules::online_learning::chaoxing_outline::OutlineQuery as ChaoxingCourseOutlineRequest;
+pub type ChaoxingCourseProgressRequest = ChaoxingCourseOutlineRequest;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChaoxingLaunchUrlRequest {
@@ -366,7 +343,7 @@ pub(crate) async fn chaoxing_get_session_status(
     req: ChaoxingSessionStatusRequest,
 ) -> Result<serde_json::Value, String> {
     let mut client = state.client.write().await;
-    validate_chaoxing_account(&client, req.student_id.as_deref())?;
+    validate_chaoxing_account(&client, req.student_id.as_deref()).map_err(|e| e.to_string())?;
     modules::online_learning::chaoxing_get_session_status(&mut client, req.student_id.as_deref())
         .await
         .map_err(|e| e.to_string())
@@ -625,7 +602,7 @@ pub(crate) async fn chaoxing_fetch_courses(
     req: ChaoxingCoursesRequest,
 ) -> Result<serde_json::Value, String> {
     let mut client = state.client.write().await;
-    validate_chaoxing_account(&client, req.student_id.as_deref())?;
+    validate_chaoxing_account(&client, req.student_id.as_deref()).map_err(|e| e.to_string())?;
     modules::online_learning::chaoxing_fetch_courses(
         &mut client,
         req.student_id.as_deref(),
@@ -640,8 +617,8 @@ pub(crate) async fn chaoxing_fetch_course_outline(
     state: State<'_, AppState>,
     req: ChaoxingCourseOutlineRequest,
 ) -> Result<serde_json::Value, String> {
-    let mut client = state.client.write().await;
-    modules::online_learning::chaoxing_fetch_course_outline(&mut client, &req)
+    course_service(&state)
+        .outline(&req)
         .await
         .map_err(|e| e.to_string())
 }
@@ -651,8 +628,8 @@ pub(crate) async fn chaoxing_fetch_course_progress(
     state: State<'_, AppState>,
     req: ChaoxingCourseProgressRequest,
 ) -> Result<serde_json::Value, String> {
-    let mut client = state.client.write().await;
-    modules::online_learning::chaoxing_fetch_course_progress(&mut client, &req)
+    course_service(&state)
+        .progress(&req)
         .await
         .map_err(|e| e.to_string())
 }

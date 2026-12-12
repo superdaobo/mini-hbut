@@ -48,18 +48,11 @@ pub struct ChaoxingResolveTaskRequest {
     pub event_type: String,
 }
 
-fn verify_session(snapshot: &HbutClient, active: &HbutClient) -> Result<(), String> {
-    if snapshot.active_account_id() != active.active_account_id()
-        || !std::sync::Arc::ptr_eq(&snapshot.cookie_jar, &active.cookie_jar)
-    {
-        return Err("学习通会话已变更，请刷新后重试".into());
-    }
-    Ok(())
-}
+use crate::application::chaoxing::verify_session;
 
 async fn read_snapshot(state: &AppState, requested: Option<&str>) -> Result<HbutClient, String> {
     let client = state.client.read().await;
-    super::validate_chaoxing_account(&client, requested)?;
+    super::validate_chaoxing_account(&client, requested).map_err(|e| e.to_string())?;
     Ok(client.clone())
 }
 
@@ -72,11 +65,13 @@ async fn task_list(
     // 课程列表可能需要恢复 SSO。只在这个阶段持写锁，逐课取数使用同一会话的快照。
     let (courses, snapshot) = {
         let mut client = state.client.write().await;
-        super::validate_chaoxing_account(&client, req.student_id.as_deref())?;
+        super::validate_chaoxing_account(&client, req.student_id.as_deref())
+            .map_err(|e| e.to_string())?;
         let prepared = chaoxing_work::prepare_task_courses(&mut client, semester)
             .await
             .map_err(|e| e.to_string())?;
-        super::validate_chaoxing_account(&prepared.1, req.student_id.as_deref())?;
+        super::validate_chaoxing_account(&prepared.1, req.student_id.as_deref())
+            .map_err(|e| e.to_string())?;
         prepared
     };
     let batch = TaskBatch::load(&snapshot, &courses, req.force.unwrap_or(false))
@@ -84,8 +79,9 @@ async fn task_list(
         .map_err(|e| e.to_string())?;
     {
         let active = state.client.read().await;
-        verify_session(&snapshot, &active)?;
-        let owner = super::validate_chaoxing_account(&active, req.student_id.as_deref())?;
+        verify_session(&snapshot, &active).map_err(|e| e.to_string())?;
+        let owner = super::validate_chaoxing_account(&active, req.student_id.as_deref())
+            .map_err(|e| e.to_string())?;
         batch.persist(owner);
     }
     Ok(batch.into_response(view, semester))
@@ -131,7 +127,7 @@ pub(crate) async fn chaoxing_resolve_task_url(
     };
     let result =
         chaoxing_work::resolve_course_task(&client, &course, &req.task_id, &req.event_type).await;
-    verify_session(&client, &*state.client.read().await)?;
+    verify_session(&client, &*state.client.read().await).map_err(|e| e.to_string())?;
     match result {
         Ok(Some(item)) => Ok(serde_json::json!({
             "success": true,
@@ -187,28 +183,6 @@ pub(crate) async fn chaoxing_fetch_study_record(
     )
     .await
     .map_err(|e| e.to_string());
-    verify_session(&client, &*state.client.read().await)?;
+    verify_session(&client, &*state.client.read().await).map_err(|e| e.to_string())?;
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::validate_chaoxing_account;
-    use super::*;
-
-    #[test]
-    fn a_response_requires_the_same_account_and_live_cookie_jar() {
-        let mut client = HbutClient::new().unwrap();
-        assert!(validate_chaoxing_account(&client, Some("first")).is_err());
-        client.last_username = Some("first".into());
-        assert_eq!(validate_chaoxing_account(&client, None).unwrap(), "first");
-        assert!(validate_chaoxing_account(&client, Some("second")).is_err());
-        let snapshot = client.clone();
-        assert!(verify_session(&snapshot, &client).is_ok());
-        client.last_username = Some("second".into());
-        assert!(verify_session(&snapshot, &client).is_err());
-        let mut next_login = HbutClient::new().unwrap();
-        next_login.last_username = Some("first".into());
-        assert!(verify_session(&snapshot, &next_login).is_err());
-    }
 }

@@ -1,7 +1,7 @@
 //! 学习通（Chaoxing）课程大纲/进度域：章节目录叶子提取、大纲组装、
 //! 任务点完成度统计，以及大纲/进度缓存入口。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -11,11 +11,8 @@ use serde_json::{json, Value};
 use crate::http_client::HbutClient;
 
 use super::chaoxing_cards::parse_cards_attachments;
-use super::chaoxing_session::{ensure_chaoxing_session_ready, propagate_chaoxing_key_cookies};
-use super::shared::{
-    cache_key, err_box, now_sync_time, read_cache, resolve_student_id, save_cache, DynError,
-    CACHE_CHAOXING_OUTLINE, CACHE_CHAOXING_PROGRESS,
-};
+use super::chaoxing_session::propagate_chaoxing_key_cookies;
+use super::shared::{err_box, DynError};
 
 /// 统计单个知识节点（knowledge）的任务点完成情况
 /// 返回 (任务点总数, 已完成数, 是否完整统计)
@@ -53,6 +50,7 @@ async fn chaoxing_node_completion(
             .timeout(Duration::from_secs(12))
             .send()
             .await
+            .and_then(reqwest::Response::error_for_status)
         {
             Ok(r) => r,
             Err(_) => {
@@ -60,15 +58,12 @@ async fn chaoxing_node_completion(
                 break;
             }
         };
-        let html = resp.text().await.unwrap_or_default();
-        let atts = parse_cards_attachments(&html);
-        if atts.is_empty() {
-            // 首页为空：可能是无任务点或页面结构异常；保守标记不完整
-            if num == 0 {
-                ok = false;
-            }
-            break;
-        }
+        let Ok(html) = resp.text().await else {
+            return (total, passed, false);
+        };
+        let Some(atts) = parse_cards_attachments(&html) else {
+            return (total, passed, false);
+        };
         total += atts.len();
         passed += atts
             .iter()
@@ -77,6 +72,10 @@ async fn chaoxing_node_completion(
         // 一页未满说明没有下一页
         if atts.len() < 30 {
             break;
+        }
+        if num == 5 {
+            // 到达页数上限且末页仍满，不能假定剩余任务点已全部完成。
+            ok = false;
         }
     }
     (total, passed, ok)
@@ -89,102 +88,142 @@ async fn enrich_outline_with_task_completion(
     course_id: &str,
     clazz_id: &str,
     cpi: &str,
-    mut outline: Value,
+    outline: Value,
 ) -> Value {
-    let nodes = outline
+    let knowledge_ids = outline
         .get("nodes")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let knowledge_ids: Vec<String> = nodes
-        .iter()
-        .filter_map(|n| {
-            n.get("knowledge_id")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-        })
-        .collect();
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|node| node.get("knowledge_id")?.as_str())
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect::<HashSet<_>>();
     if knowledge_ids.is_empty() {
         return outline;
     }
-    // 并发拉取每个节点的任务点完成状态（限流避免触发风控）
-    let tasks: Vec<_> = knowledge_ids
-        .iter()
-        .map(|kid| {
-            let cid = course_id.to_string();
-            let clz = clazz_id.to_string();
-            let cp = cpi.to_string();
-            let k = kid.clone();
-            async move { chaoxing_node_completion(client, &cid, &clz, &k, &cp).await }
+    // 不重复获取同一知识节点。大纲顺序由 sections 决定，网络响应可乱序完成。
+    let completion = futures::stream::iter(knowledge_ids)
+        .map(|kid| async move {
+            let totals = chaoxing_node_completion(client, course_id, clazz_id, &kid, cpi).await;
+            (kid, totals)
         })
-        .collect();
-    let results: Vec<(usize, usize, bool)> =
-        futures::stream::iter(tasks).buffered(6).collect().await;
+        .buffer_unordered(6)
+        .collect::<HashMap<_, _>>()
+        .await;
+    apply_completion(outline, &completion)
+}
 
-    let mut completion: std::collections::HashMap<String, (usize, usize, bool)> =
-        std::collections::HashMap::new();
-    for (kid, res) in knowledge_ids.iter().zip(results.iter()) {
-        completion.insert(kid.clone(), *res);
-    }
-
-    // 全量统计失败（如会话失效）时回退到章节页 orangeNew 估算，避免进度归零误导
-    let any_ok = results.iter().any(|(_, _, ok)| *ok);
-    if !any_ok {
+fn apply_completion(
+    mut outline: Value,
+    completion: &HashMap<String, (usize, usize, bool)>,
+) -> Value {
+    if !completion.values().any(|(_, _, ok)| *ok) {
+        // 无可靠的任务点统计，保留原始章节进度，并标明口径。
+        outline["progress_partial"] = json!(true);
+        for node in outline
+            .get_mut("nodes")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            node["progress_partial"] = json!(true);
+        }
+        sync_section_progress(&mut outline);
         return outline;
     }
 
-    let mut completed_count = 0usize;
+    let mut completed_nodes = 0usize;
     let mut task_total = 0usize;
     let mut task_passed = 0usize;
-    if let Some(arr) = outline.get_mut("nodes").and_then(|v| v.as_array_mut()) {
-        for node in arr.iter_mut() {
-            let kid = node
-                .get("knowledge_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let (total, passed, ok) = completion.get(&kid).copied().unwrap_or((0, 0, false));
-            // 节点完成：统计完整且有任务点且全部通过（无任务点/未完整统计不算完成，避免误报）
-            let done = ok && total > 0 && passed == total;
-            node["completed"] = json!(done);
-            node["task_total"] = json!(total);
-            node["task_passed"] = json!(passed);
-            if done {
-                completed_count += 1;
-            }
-            if ok {
-                task_total += total;
-                task_passed += passed;
-            }
+    let mut partial = false;
+    let mut total_nodes = 0usize;
+    for node in outline
+        .get_mut("nodes")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        total_nodes += 1;
+        let id = node
+            .get("knowledge_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let (total, passed, ok) = completion.get(id).copied().unwrap_or_default();
+        let done = ok && total > 0 && passed == total;
+        node["completed"] = json!(done);
+        node["task_total"] = json!(total);
+        node["task_passed"] = json!(passed);
+        node["progress_partial"] = json!(!ok);
+        if done {
+            completed_nodes += 1;
+        }
+        if ok {
+            task_total += total;
+            task_passed += passed;
+        } else {
+            partial = true;
         }
     }
-    // 课程级统计采用「任务点粒度」（与网页端 unfinishCount/publishJobNum 口径一致）
+    let percent = if task_total == 0 {
+        0.0
+    } else {
+        task_passed as f64 * 100.0 / task_total as f64
+    };
     outline["completed_count"] = json!(task_passed);
     outline["total_count"] = json!(task_total);
     outline["pending_count"] = json!(task_total.saturating_sub(task_passed));
     outline["task_total"] = json!(task_total);
     outline["task_passed"] = json!(task_passed);
-    outline["task_percent"] = json!(if task_total == 0 {
-        0.0
-    } else {
-        task_passed as f64 * 100.0 / task_total as f64
-    });
-    outline["progress_percent"] = json!(if task_total == 0 {
-        0.0
-    } else {
-        task_passed as f64 * 100.0 / task_total as f64
-    });
-    outline["progress_text"] = json!(format!("已完成 {} / {}", task_passed, task_total));
-    outline["completed_nodes"] = json!(completed_count);
-    outline["total_nodes"] = json!(outline
-        .get("nodes")
-        .and_then(|v| v.as_array())
-        .map(|a| a.len())
-        .unwrap_or(0));
+    outline["task_percent"] = json!(percent);
+    outline["progress_percent"] = json!(percent);
+    outline["progress_partial"] = json!(partial);
+    outline["progress_text"] = json!(format!("已完成 {task_passed} / {task_total}"));
+    outline["completed_nodes"] = json!(completed_nodes);
+    outline["total_nodes"] = json!(total_nodes);
+    sync_section_progress(&mut outline);
     outline
 }
+
+/// 旧快照只更新了 nodes。把同一知识点的状态同步给 UI 实际使用的 sections[].tasks。
+pub(crate) fn sync_section_progress(outline: &mut Value) {
+    let Some(data) = outline.as_object_mut() else {
+        return;
+    };
+    let Some(mut sections) = data.remove("sections") else {
+        return;
+    };
+    if let Some(nodes) = data.get("nodes").and_then(Value::as_array) {
+        let by_id: HashMap<_, _> = nodes
+            .iter()
+            .filter_map(|node| Some((node.get("knowledge_id")?.as_str()?, node)))
+            .collect();
+        for section in sections.as_array_mut().into_iter().flatten() {
+            for task in section
+                .get_mut("tasks")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                let Some(node) = task
+                    .get("knowledge_id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| by_id.get(id))
+                else {
+                    continue;
+                };
+                for key in ["completed", "task_total", "task_passed", "progress_partial"] {
+                    if let Some(value) = node.get(key) {
+                        task[key] = value.clone();
+                    }
+                }
+            }
+        }
+    }
+    data.insert("sections".into(), sections);
+}
 /// 列表页快速进度估算（仅解析章节页 orangeNew，不发 knowledge/cards 请求）
-/// 用于课程列表批量展示；详情页用 fetch_chaoxing_course_progress_remote（任务点精确）
+/// 只用于列表展示，不能写进详情页的准确进度。
 pub(crate) async fn fetch_chaoxing_course_progress_fast(
     client: &HbutClient,
     course_id: &str,
@@ -194,78 +233,52 @@ pub(crate) async fn fetch_chaoxing_course_progress_fast(
 ) -> Result<Value, DynError> {
     let outline =
         fetch_chaoxing_outline_remote(client, course_id, clazz_id, cpi, course_url).await?;
-    let nodes = outline
-        .get("nodes")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let total_count = nodes.len();
-    let completed_count = nodes
-        .iter()
-        .filter(|item| {
-            item.get("completed")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-        })
-        .count();
-    Ok(json!({
-        "success": true,
-        "course_id": course_id,
-        "clazz_id": clazz_id,
-        "cpi": cpi,
-        "total_count": total_count,
-        "completed_count": completed_count,
-        "pending_count": total_count.saturating_sub(completed_count),
-        "progress_percent": if total_count == 0 { 0.0 } else { completed_count as f64 * 100.0 / total_count as f64 },
-        "progress_text": format!("已完成 {} / {}", completed_count, total_count),
-        "nodes": nodes
-    }))
+    Ok(progress_from_outline(&outline, false))
 }
-async fn fetch_chaoxing_course_progress_remote(
-    client: &HbutClient,
-    course_id: &str,
-    clazz_id: &str,
-    cpi: &str,
-    course_url: Option<&str>,
-) -> Result<Value, DynError> {
-    let outline =
-        fetch_chaoxing_outline_remote(client, course_id, clazz_id, cpi, course_url).await?;
-    // 任务点级精确统计（isPassed），替代 orangeNew 估算
-    let outline =
-        enrich_outline_with_task_completion(client, course_id, clazz_id, cpi, outline).await;
-    let nodes = outline
-        .get("nodes")
-        .and_then(|v| v.as_array())
-        .cloned()
+
+/// 同一大纲同时为旧进度接口和新详情页供数，禁止按章节估算覆盖任务点统计。
+pub(crate) fn progress_from_outline(outline: &Value, include_nodes: bool) -> Value {
+    let completed = outline
+        .get("completed_count")
+        .and_then(Value::as_u64)
         .unwrap_or_default();
-    let task_total = outline
-        .get("task_total")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as usize;
-    let task_passed = outline
-        .get("task_passed")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as usize;
-    let task_percent = if task_total == 0 {
+    let total = outline
+        .get("total_count")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let percent = if total == 0 {
         0.0
     } else {
-        task_passed as f64 * 100.0 / task_total as f64
+        completed as f64 * 100.0 / total as f64
     };
-    Ok(json!({
+    let mut result = json!({
         "success": true,
-        "course_id": course_id,
-        "clazz_id": clazz_id,
-        "cpi": cpi,
-        "total_count": task_total,
-        "completed_count": task_passed,
-        "pending_count": task_total.saturating_sub(task_passed),
-        "task_total": task_total,
-        "task_passed": task_passed,
-        "task_percent": task_percent,
-        "progress_percent": task_percent,
-        "progress_text": format!("已完成 {} / {}", task_passed, task_total),
-        "nodes": nodes
-    }))
+        "course_id": outline["course_id"],
+        "clazz_id": outline["clazz_id"],
+        "cpi": outline["cpi"],
+        "total_count": total,
+        "completed_count": completed,
+        "pending_count": total.saturating_sub(completed),
+        "progress_percent": percent,
+        "progress_text": format!("已完成 {completed} / {total}"),
+    });
+    for key in [
+        "task_total",
+        "task_passed",
+        "task_percent",
+        "progress_partial",
+        "offline",
+        "sync_time",
+        "cached",
+    ] {
+        if let Some(value) = outline.get(key) {
+            result[key] = value.clone();
+        }
+    }
+    if include_nodes {
+        result["nodes"] = outline.get("nodes").cloned().unwrap_or_else(|| json!([]));
+    }
+    result
 }
 async fn fetch_chaoxing_outline_remote(
     client: &HbutClient,
@@ -297,8 +310,11 @@ async fn fetch_chaoxing_outline_remote(
             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         )
         .header("Referer", "https://mooc1.chaoxing.com/visit/interaction")
+        .timeout(Duration::from_secs(15))
         .send()
-        .await?;
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|_| err_box("学习通课程大纲暂时不可用，请稍后重试"))?;
     let final_url = resp.url().to_string();
     let html = resp.text().await?;
     if final_url.contains("/login") {
@@ -515,72 +531,47 @@ pub fn assemble_chaoxing_outline_from_html(
         "course_url": course_url
     }))
 }
-pub async fn chaoxing_fetch_course_outline(
-    client: &mut HbutClient,
-    req: &crate::ChaoxingCourseOutlineRequest,
-) -> Result<Value, DynError> {
-    let sid = resolve_student_id(client, req.student_id.as_deref())?;
-    let _ = ensure_chaoxing_session_ready(client, &sid).await;
-    let course_id = req.course_id.trim();
-    let clazz_id = req.clazz_id.trim();
-    if course_id.is_empty() || clazz_id.is_empty() {
-        return Err(err_box("course_id 和 clazz_id 不能为空"));
-    }
-    let cpi = req.cpi.trim();
-    let cache_id = cache_key(&sid, &format!("outline:{}:{}", course_id, clazz_id));
-    if !req.force.unwrap_or(false) {
-        if let Some((cached, sync_time)) = read_cache(CACHE_CHAOXING_OUTLINE, &cache_id) {
-            return Ok(crate::attach_sync_time(cached, &sync_time, true));
-        }
-    }
-    match fetch_chaoxing_outline_remote(client, course_id, clazz_id, cpi, req.course_url.as_deref())
-        .await
-    {
-        Ok(payload) => {
-            // 任务点级精确完成状态（isPassed）：修复「二级显示完成但三级任务未看完」
-            let payload =
-                enrich_outline_with_task_completion(client, course_id, clazz_id, cpi, payload)
-                    .await;
-            save_cache(CACHE_CHAOXING_OUTLINE, &cache_id, &payload);
-            Ok(crate::attach_sync_time(payload, &now_sync_time(), false))
-        }
-        Err(error) => {
-            if let Some((cached, sync_time)) = read_cache(CACHE_CHAOXING_OUTLINE, &cache_id) {
-                return Ok(crate::attach_sync_time(cached, &sync_time, true));
-            }
-            Err(error)
-        }
-    }
+/// 传输层共享大纲和进度参数。同一班级不同选课记录不能复用缓存。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct OutlineQuery {
+    pub student_id: Option<String>,
+    pub course_id: String,
+    pub clazz_id: String,
+    #[serde(default)]
+    pub cpi: String,
+    pub course_url: Option<String>,
+    pub force: Option<bool>,
 }
-pub async fn chaoxing_fetch_course_progress(
-    client: &mut HbutClient,
-    req: &crate::ChaoxingCourseProgressRequest,
-) -> Result<Value, DynError> {
-    let sid = resolve_student_id(client, req.student_id.as_deref())?;
-    let _ = ensure_chaoxing_session_ready(client, &sid).await;
-    let course_id = req.course_id.trim();
-    let clazz_id = req.clazz_id.trim();
-    let cpi_value = req.cpi.clone();
-    let force_refresh = req.force.unwrap_or(false);
-    if course_id.is_empty() || clazz_id.is_empty() {
-        return Err(err_box("course_id 和 clazz_id 不能为空"));
+
+impl OutlineQuery {
+    pub(crate) fn matches(&self, outline: &Value) -> bool {
+        outline.get("course_id").and_then(Value::as_str) == Some(self.course_id.trim())
+            && outline.get("clazz_id").and_then(Value::as_str) == Some(self.clazz_id.trim())
+            && outline.get("cpi").and_then(Value::as_str) == Some(self.cpi.trim())
+            && outline
+                .get("sections")
+                .and_then(Value::as_array)
+                .is_some_and(|rows| !rows.is_empty())
+            && outline
+                .get("nodes")
+                .and_then(Value::as_array)
+                .is_some_and(|rows| !rows.is_empty())
     }
-    let cache_id = cache_key(&sid, &format!("progress:{}:{}", course_id, clazz_id));
-    if !force_refresh {
-        if let Some((cached, sync_time)) = read_cache(CACHE_CHAOXING_PROGRESS, &cache_id) {
-            return Ok(crate::attach_sync_time(cached, &sync_time, true));
-        }
+
+    pub(crate) async fn fetch(&self, client: &HbutClient) -> Result<Value, DynError> {
+        let course_id = self.course_id.trim();
+        let clazz_id = self.clazz_id.trim();
+        let cpi = self.cpi.trim();
+        let outline = fetch_chaoxing_outline_remote(
+            client,
+            course_id,
+            clazz_id,
+            cpi,
+            self.course_url.as_deref(),
+        )
+        .await?;
+        Ok(enrich_outline_with_task_completion(client, course_id, clazz_id, cpi, outline).await)
     }
-    let payload = fetch_chaoxing_course_progress_remote(
-        client,
-        course_id,
-        clazz_id,
-        &cpi_value,
-        req.course_url.as_deref(),
-    )
-    .await?;
-    save_cache(CACHE_CHAOXING_PROGRESS, &cache_id, &payload);
-    Ok(crate::attach_sync_time(payload, &now_sync_time(), false))
 }
 /// 从章节页 HTML 提取 knowledge 叶子（纯函数）
 /// 返回 (pos, knowledge_id, title, course_id, clazz_id, chapter_cur_id, completed)
@@ -656,6 +647,38 @@ pub fn extract_chaoxing_catalog_leaves(
 #[cfg(test)]
 mod catalog_and_video_tests {
     use super::*;
+
+    #[test]
+    fn chapter_task_flags_and_totals_follow_the_same_completion_data() {
+        let nodes = json!([
+            {"knowledge_id":"a", "completed":true},
+            {"knowledge_id":"b", "completed":false},
+            {"knowledge_id":"c", "completed":true}
+        ]);
+        let outline = json!({
+            "nodes": nodes, "sections": [{"tasks": nodes}],
+            "total_count": 3, "completed_count": 2
+        });
+        let fallback = apply_completion(outline.clone(), &HashMap::new());
+        assert_eq!(fallback["progress_partial"], true);
+        assert_eq!(fallback["completed_count"], 2);
+        assert!(fallback.get("task_total").is_none());
+        let completion = HashMap::from([
+            ("a".to_owned(), (3, 2, true)),
+            ("b".to_owned(), (1, 1, true)),
+            ("c".to_owned(), (3, 3, false)),
+        ]);
+        let updated = apply_completion(outline, &completion);
+        assert_eq!(updated["nodes"], updated["sections"][0]["tasks"]);
+        assert_eq!(updated["task_total"], 4);
+        assert_eq!(updated["task_passed"], 3);
+        assert_eq!(updated["completed_nodes"], 1);
+        assert_eq!(updated["progress_partial"], true);
+        assert_eq!(updated["nodes"][0]["completed"], false);
+        assert_eq!(updated["nodes"][1]["completed"], true);
+        assert_eq!(updated["nodes"][2]["completed"], false);
+        assert_eq!(updated["nodes"][2]["progress_partial"], true);
+    }
 
     #[test]
     fn extract_leaves_from_realistic_html() {

@@ -25,7 +25,7 @@ pub mod chaoxing_study;
 pub(crate) mod chaoxing_tasks;
 pub mod chaoxing_work;
 pub mod service;
-mod shared;
+pub(crate) mod shared;
 #[cfg(feature = "mobile-full")]
 pub mod yuketang_courses;
 #[cfg(feature = "mobile-full")]
@@ -40,10 +40,7 @@ pub use chaoxing_session::{
 
 // 学习通课程 / 大纲 / 进度
 pub use chaoxing_courses::chaoxing_fetch_courses;
-pub use chaoxing_outline::{
-    assemble_chaoxing_outline_from_html, chaoxing_fetch_course_outline,
-    chaoxing_fetch_course_progress, extract_chaoxing_catalog_leaves,
-};
+pub use chaoxing_outline::{assemble_chaoxing_outline_from_html, extract_chaoxing_catalog_leaves};
 
 // 学习通课程内容（卡片 / 视频 / 成绩 / 打开链接）
 pub use chaoxing_cards::{

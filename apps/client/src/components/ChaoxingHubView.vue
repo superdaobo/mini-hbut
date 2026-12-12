@@ -564,7 +564,10 @@ onBeforeUnmount(() => {
               {{ t('chaoxing.hub.refresh') }}
             </button>
           </div>
-          <p v-if="current.progress?.progress_text" class="hint">
+          <p v-if="current.progress?.partial" class="hint" role="status">
+            {{ t('chaoxing.hub.incomplete') }}
+          </p>
+          <p v-else-if="current.progress?.progress_text" class="hint">
             {{ current.progress.progress_text }}
           </p>
         </section>
@@ -640,7 +643,7 @@ onBeforeUnmount(() => {
               <strong>{{ k.title }}</strong>
               <div class="menu-item__meta">
                 <span class="dot" :class="k.completed ? 'ok' : ''">
-                  {{ k.completed ? t('chaoxing.hub.done') : t('chaoxing.hub.undone') }}
+                  {{ k.progressUnknown ? t('chaoxing.hub.unverified') : t(k.completed ? 'chaoxing.hub.done' : 'chaoxing.hub.undone') }}
                 </span>
               </div>
             </div>

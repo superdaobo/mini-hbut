@@ -997,6 +997,8 @@ export const messages: Record<string, string> = {
   'chaoxing.hub.loadMoreRemaining': '{n} courses not shown yet',
   'chaoxing.hub.loading': 'Loading…',
   'chaoxing.hub.myCourses': 'My courses',
+  'chaoxing.hub.incomplete': 'Some progress is unavailable. Refresh the chapters to try again.',
+  'chaoxing.hub.unverified': 'Unverified',
   'chaoxing.hub.allTerms': 'All',
   'chaoxing.hub.unassigned': 'No term',
   'chaoxing.hub.myWorks': 'My assignments',

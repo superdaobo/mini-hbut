@@ -996,6 +996,8 @@ export const messages: Record<string, string> = {
   'chaoxing.hub.loadMoreRemaining': '残り {n} 科目',
   'chaoxing.hub.loading': '読み込み中…',
   'chaoxing.hub.myCourses': '履修科目',
+  'chaoxing.hub.incomplete': '一部の進捗を確認できません。章を更新して再試行してください。',
+  'chaoxing.hub.unverified': '未確認',
   'chaoxing.hub.allTerms': 'すべて',
   'chaoxing.hub.unassigned': '学期未設定',
   'chaoxing.hub.myWorks': '自分の課題',

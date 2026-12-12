@@ -145,6 +145,12 @@ async fn chaoxing_get_session_status(
 }
 
 // ────────────────────────────────────────────────────────────
+fn course_service(state: &HttpState) -> crate::application::chaoxing::ChaoxingReadService {
+    crate::application::chaoxing::ChaoxingReadService::new(
+        crate::application::ApplicationContext::new(state.client.clone(), crate::DB_FILENAME),
+    )
+}
+
 async fn chaoxing_fetch_courses(
     State(state): State<HttpState>,
     Json(req): Json<ChaoxingCoursesRequest>,
@@ -167,8 +173,8 @@ async fn chaoxing_fetch_course_outline(
     Json(req): Json<ChaoxingCourseOutlineRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
-    let mut client = state.client.write().await;
-    crate::modules::online_learning::chaoxing_fetch_course_outline(&mut client, &req)
+    course_service(&state)
+        .outline(&req)
         .await
         .map(ok)
         .map_err(|e| err(StatusCode::BAD_REQUEST, "业务错误", e.to_string()))
@@ -180,8 +186,8 @@ async fn chaoxing_fetch_course_progress(
     Json(req): Json<ChaoxingCourseProgressRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
-    let mut client = state.client.write().await;
-    crate::modules::online_learning::chaoxing_fetch_course_progress(&mut client, &req)
+    course_service(&state)
+        .progress(&req)
         .await
         .map(ok)
         .map_err(|e| err(StatusCode::BAD_REQUEST, "业务错误", e.to_string()))

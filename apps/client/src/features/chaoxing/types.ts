@@ -26,6 +26,7 @@ export interface ChaoxingCourse {
 
 /** 小节（知识点） */
 export interface ChaoxingKnowledge {
+  progressUnknown?: boolean
   id: string
   knowledgeId: string
   title: string

@@ -998,6 +998,8 @@ export const messages: Record<string, string> = {
   'chaoxing.hub.loadMoreRemaining': '剩余 {n} 门未展示',
   'chaoxing.hub.loading': '加载中…',
   'chaoxing.hub.myCourses': '我的课程',
+  'chaoxing.hub.incomplete': '部分小节进度未能核实，请刷新章节后重试。',
+  'chaoxing.hub.unverified': '待确认',
   'chaoxing.hub.allTerms': '全部',
   'chaoxing.hub.unassigned': '未分学期',
   'chaoxing.hub.myWorks': '我的作业',

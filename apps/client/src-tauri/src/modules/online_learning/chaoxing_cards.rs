@@ -13,48 +13,15 @@ use super::shared::{err_box, read_json_response, DynError};
 
 /// 从 knowledge/cards 页 HTML 提取 attachments 数组（任务点列表）
 /// 容错解析：mArg 整体可能含 JS 语法，只提取 `"attachments":[...]` 数组
-pub(crate) fn parse_cards_attachments(html: &str) -> Vec<Value> {
-    let marker = "\"attachments\":";
-    let Some(marker_pos) = html.find(marker) else {
-        return Vec::new();
-    };
-    let after = &html[marker_pos + marker.len()..];
-    let Some(arr_start_rel) = after.find('[') else {
-        return Vec::new();
-    };
-    let arr_start = marker_pos + marker.len() + arr_start_rel;
-    let bytes = html.as_bytes();
-    // bracket 深度：arr 自身 `[` 计入（从 0 开始，遇 `[` +1）；跟踪 [] 配对避免内嵌数组提前截断
-    let mut depth_bracket = 0i32;
-    let mut in_str = false;
-    let mut i = arr_start;
-    while i < bytes.len() {
-        let c = bytes[i];
-        if in_str {
-            if c == b'\\' {
-                i += 2;
-                continue;
-            }
-            if c == b'"' {
-                in_str = false;
-            }
-        } else {
-            match c {
-                b'"' => in_str = true,
-                b'[' => depth_bracket += 1,
-                b']' => {
-                    depth_bracket -= 1;
-                    if depth_bracket == 0 {
-                        let arr_text = &html[arr_start..=i];
-                        return serde_json::from_str(arr_text).unwrap_or_default();
-                    }
-                }
-                _ => {}
-            }
-        }
-        i += 1;
-    }
-    Vec::new()
+pub(crate) fn parse_cards_attachments(html: &str) -> Option<Vec<Value>> {
+    // 仅解析字段紧跟的第一个 JSON 值。空数组是可靠的零任务，缺字段或截断则是未知。
+    let marker = r#""attachments""#;
+    let tail = html
+        .match_indices(marker)
+        .find_map(|(index, _)| html[index + marker.len()..].trim_start().strip_prefix(':'))?;
+    let mut values = serde_json::Deserializer::from_str(tail).into_iter::<Vec<Value>>();
+    let items = values.next()?.ok()?;
+    items.iter().all(Value::is_object).then_some(items)
 }
 #[cfg(feature = "mobile-full")]
 pub fn chaoxing_get_launch_url(req: &crate::ChaoxingLaunchUrlRequest) -> Result<Value, DynError> {
@@ -1039,7 +1006,7 @@ mod attachment_tests {
             {"otherInfo":"nodeId_1-cpi_1","isPassed":false,"type":"video","property":{"name":"a.mp4"}},
             {"otherInfo":"nodeId_2-cpi_1","isPassed":true,"type":"document","job":true}
         ],"coursename":"x"};</html>"#;
-        let atts = parse_cards_attachments(html);
+        let atts = parse_cards_attachments(html).unwrap();
         assert_eq!(atts.len(), 2);
         assert!(!atts[0]["isPassed"].as_bool().unwrap_or(true));
         assert!(atts[1]["isPassed"].as_bool().unwrap_or(false));
@@ -1050,12 +1017,23 @@ mod attachment_tests {
     fn parse_cards_attachments_handles_escaped_and_no_marker() {
         // 含转义引号与嵌套
         let html = r#"<html>mArg = {"attachments":[{"otherInfo":"a\"b","isPassed":true}]};</html>"#;
-        let atts = parse_cards_attachments(html);
+        let atts = parse_cards_attachments(html).unwrap();
         assert_eq!(atts.len(), 1);
         assert!(atts[0]["isPassed"].as_bool().unwrap_or(false));
         // 无 attachments 标记
-        assert!(parse_cards_attachments("<html>mArg = {};</html>").is_empty());
-        assert!(parse_cards_attachments("").is_empty());
+        assert!(parse_cards_attachments("<html>mArg = {};</html>").is_none());
+        assert!(parse_cards_attachments("").is_none());
+    }
+
+    #[test]
+    fn empty_task_pages_and_unreadable_pages_are_different() {
+        assert_eq!(
+            parse_cards_attachments(r#"{"attachments" : [], "other": [1]}"#),
+            Some(vec![])
+        );
+        assert!(parse_cards_attachments(r#"{"attachments":null,"other":[{}]}"#).is_none());
+        assert!(parse_cards_attachments(r#"{"attachments":[{}"#).is_none());
+        assert!(parse_cards_attachments(r#"{"attachments":[null]}"#).is_none());
     }
 
     #[test]
@@ -1065,7 +1043,7 @@ mod attachment_tests {
             {"otherInfo":"n1","isPassed":false,"jumpTimePointList":[],"randomFaceCaptureTimeList":[],"type":"video"},
             {"otherInfo":"n2","isPassed":true,"type":"document"}
         ]};</html>"#;
-        let atts = parse_cards_attachments(html);
+        let atts = parse_cards_attachments(html).unwrap();
         assert_eq!(atts.len(), 2, "内嵌数组不应导致提前截断: {:?}", atts);
         assert!(!atts[0]["isPassed"].as_bool().unwrap_or(true));
         assert!(atts[1]["isPassed"].as_bool().unwrap_or(false));
