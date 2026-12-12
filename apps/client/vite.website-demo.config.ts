@@ -21,7 +21,7 @@ export default mergeConfig(
       alias: [
         {
           // 官网演示模式无原生桌面小组件，替换为空桩避免 33 KB widget_bridge 进入首屏预加载
-          find: /^(?:\.\.?\/)+utils\/widget_bridge(?:\.ts)?$/,
+          find: /^(?:\.\/|(?:\.\.?\/)+utils\/)widget_bridge(?:\.ts)?$/,
           replacement: path.resolve(rootDir, 'src/utils/website_demo_widget_stub.ts'),
         },
         {

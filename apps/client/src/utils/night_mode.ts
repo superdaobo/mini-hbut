@@ -1,3 +1,5 @@
+import { syncWidgetThemeMode } from './widgetAppearance'
+
 /**
  * 深浅色模式（#757 三态模型：跟随系统 / 白天 / 夜间）。
  *
@@ -101,27 +103,6 @@ const dispatchNightModeChanged = (enabled: boolean) => {
   }
 }
 
-/**
- * #757 跨线协作：把应用当前模式同步给小组件（线B在 widget_bridge 预留
- * writeWidgetThemeMode）。动态 import + 静默吞错：模块加载失败或线B代码
- * 未合并（函数尚不存在）时不得影响主流程。
- */
-const syncWidgetThemeMode = (mode: NightModePreference) => {
-  if (typeof window === 'undefined') return
-  import('./widget_bridge')
-    .then((mod) => {
-      const bridge = mod as unknown as {
-        writeWidgetThemeMode?: (mode: NightModePreference) => void
-      }
-      if (typeof bridge.writeWidgetThemeMode === 'function') {
-        bridge.writeWidgetThemeMode(mode)
-      }
-    })
-    .catch(() => {
-      // widget_bridge 加载失败（环境不支持/依赖缺失）：静默忽略
-    })
-}
-
 const applyDarkClass = (enabled: boolean) => {
   if (typeof document === 'undefined') return
   const classList = document.documentElement.classList
@@ -149,7 +130,7 @@ const applyNightModeInternal = (mode: NightModePreference): boolean => {
   const enabled = resolveNightModeDark(mode)
   applyDarkClass(enabled)
   dispatchNightModeChanged(enabled)
-  syncWidgetThemeMode(mode)
+  void syncWidgetThemeMode(mode)
   return enabled
 }
 

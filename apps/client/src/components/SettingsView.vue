@@ -47,8 +47,6 @@ import {
 import { formatBootDiagnosticsReport } from '../utils/boot_diagnostics'
 import {
   getNightModePreference,
-  initNightModeClass,
-  isNightModeEnabled,
   resolveNightModeDark,
   setNightModePreference
 } from '../utils/night_mode'
@@ -120,7 +118,6 @@ const nightModeOptions = [
   { key: 'dark', labelKey: 'settings.theme.dark.label', descKey: 'settings.theme.dark.desc' }
 ]
 const nightModePreference = ref(getNightModePreference())
-const isDarkMode = ref(isNightModeEnabled())
 const themeTransitioning = ref(false)
 const themeTransitionType = ref('') // 'to-dark' or 'to-light'
 
@@ -141,8 +138,7 @@ const setNightMode = (mode) => {
   // 延迟切换实际主题，让动画先播放
   setTimeout(() => {
     nightModePreference.value = mode
-    isDarkMode.value = setNightModePreference(mode)
-    flushUiSettings()
+    setNightModePreference(mode)
   }, 400)
 
   // 动画结束后移除遮罩
@@ -151,13 +147,6 @@ const setNightMode = (mode) => {
     themeTransitionType.value = ''
   }, 1200)
 }
-
-// 初始化时读取偏好（含旧版二态键 hbu_dark_mode 的一次性迁移）与当前生效状态
-const initDarkMode = () => {
-  nightModePreference.value = getNightModePreference()
-  isDarkMode.value = initNightModeClass()
-}
-initDarkMode()
 
 const downloadingFont = ref(false)
 const showFontModal = ref(false)
@@ -754,23 +743,19 @@ const setProfileOption = (field, value, label) => {
     return
   }
   if (uiSettings.profile[field] === value) {
-    flushUiSettings()
     showToast(tr('settings.toast.optionActive', { label }), 'info')
     return
   }
   uiSettings.profile[field] = value
-  flushUiSettings()
   showToast(tr('settings.toast.optionSwitched', { label }), 'success')
 }
 
 const setVisualEffectsMode = (mode, label) => {
   if (uiSettings.visualEffects === mode) {
-    flushUiSettings()
     showToast(tr('settings.toast.optionActive', { label }), 'info')
     return
   }
   uiSettings.visualEffects = mode
-  flushUiSettings()
   showToast(tr('settings.toast.optionSwitched', { label }), 'success')
 }
 
@@ -783,7 +768,6 @@ const handleApplyProfile = (profile) => {
       uiSettings.profile[k] = v
     })
   }
-  flushUiSettings()
   showToast(tr('settings.toast.profileApplied', { label: t(profile.labelKey) }), 'success')
 }
 

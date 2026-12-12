@@ -12,6 +12,7 @@ import {
 import type { UiSettingsProfile, VisualEffectsMode, WorkspaceLayout } from '../config/ui_settings'
 import { isNightModeEnabled, NIGHT_MODE_CHANGED_EVENT } from './night_mode'
 import { applyThemePreset } from './theme-bridge'
+import { syncWidgetThemeColor } from './widgetAppearance'
 import { isCustomJavaScriptAllowed } from '../config/app_store_policy'
 import {
   isLiquidGlassSupported, isLowCapabilityWebView, OPAQUE_SURFACES_QUERY, type DeviceCapabilityProbe
@@ -328,8 +329,6 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.style.setProperty('--ui-font-scale', String(settings.fontScale))
   root.style.setProperty('--ui-space-scale', String(settings.spaceScale))
 
-  // 同步主题色到 Android 小组件
-  import('./widget_bridge').then(m => m.writeWidgetThemeColor(settings.primary)).catch(() => {})
   const effectiveMotionScale =
     effectiveVisualEffects === 'reduced'
       ? Math.min(settings.motionScale, 0.35)
@@ -435,6 +434,7 @@ const initUiSettings = () => {
   scope = effectScope()
   scope.run(() => {
     flushUiSettings()
+    watch(() => state.primary, syncWidgetThemeColor, { immediate: true })
     watch(() => state.preset, applyThemePreset)
     watch(state, flushUiSettings, { deep: true })
   })

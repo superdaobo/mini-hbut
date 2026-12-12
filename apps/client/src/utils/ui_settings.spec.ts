@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
+  initUiSettings,
   applyUiSettings,
   applyPreset,
   restoreDefaultPalette,
@@ -12,9 +13,8 @@ import {
   resolveEffectiveVisualEffects
 } from './ui_settings'
 
-vi.mock('./widget_bridge', () => ({
-  writeWidgetThemeColor: vi.fn()
-}))
+const syncWidgetThemeColor = vi.hoisted(() => vi.fn())
+vi.mock('./widgetAppearance', () => ({ syncWidgetThemeColor, syncWidgetThemeMode: vi.fn() }))
 
 describe('applyUiSettings night mode isolation', () => {
   it('keeps home layout independent from glass, workspace order and motion', () => {
@@ -79,6 +79,7 @@ describe('applyUiSettings night mode isolation', () => {
 
   afterEach(() => {
     vi.clearAllMocks()
+    vi.unstubAllGlobals()
     delete (globalThis as { document?: Document }).document
     delete (globalThis as { localStorage?: Storage }).localStorage
   })
@@ -365,5 +366,30 @@ describe('applyUiSettings night mode isolation', () => {
     expect(attributes['data-ui-card']).toBe('liquid')
     expect(attributes['data-ui-liquid']).toBe('on')
     expect(attributes['data-ui-liquid-supported']).toBe('1')
+  })
+
+  it('does not refresh the widget when only the home layout, density or transparency changes', async () => {
+    const { nextTick } = await import('vue')
+    const events: Record<string, () => void> = {}
+    vi.stubGlobal('window', {
+      addEventListener: vi.fn(),
+      matchMedia: (key: string) => ({
+        matches: false, addEventListener: (_: string, fn: () => void) => { events[key] = fn }
+      })
+    })
+    initUiSettings()
+    const settings = useUiSettings()
+    expect(syncWidgetThemeColor.mock.calls[0]?.[0]).toBe(settings.primary)
+    settings.homeLayout = 'timeline'
+    await nextTick()
+    settings.profile.density = 'compact'
+    settings.appearanceTheme = 'liquid-glass'
+    await nextTick()
+    Object.values(events).forEach(notify => notify())
+    expect(syncWidgetThemeColor).toHaveBeenCalledTimes(1)
+    settings.primary = '#224466'
+    await nextTick()
+    expect(syncWidgetThemeColor).toHaveBeenCalledTimes(2)
+    expect(syncWidgetThemeColor.mock.calls[1]?.[0]).toBe('#224466')
   })
 })
