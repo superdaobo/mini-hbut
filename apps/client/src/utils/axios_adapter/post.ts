@@ -319,26 +319,17 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/classroom/query')) {
             try {
-                console.log('[Axios Adapter] Classroom query with data:', data);
-                if (!hasTauri) {
-                    const res = await bridgePost('/fetch_classrooms', {
-                        week: data.week || null,
-                        weekday: data.weekday || null,
-                        periods: data.periods || null,
-                        building: data.building || null,
-                    });
-                    return mockResponse(unwrapBridge(res));
-                }
-                const classrooms = await invoke('fetch_classrooms', {
+                const filters = {
                     week: data.week || null,
                     weekday: data.weekday || null,
                     periods: data.periods || null,
                     building: data.building || null,
-                });
-                console.log('[Axios Adapter] Classroom response:', classrooms);
-                return mockResponse(classrooms);
+                };
+                const result = hasTauri
+                    ? await invoke('fetch_classrooms', filters)
+                    : unwrapBridge(await bridgePost('/fetch_classrooms', filters));
+                return mockResponse(result);
             } catch (err) {
-                console.error('[Axios Adapter] Classroom error:', err);
                 return mockResponse({ success: false, error: errorMessage(err) });
             }
         }
