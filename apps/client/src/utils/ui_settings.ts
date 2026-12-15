@@ -201,7 +201,9 @@ const normalizeSettings = (raw: unknown): UiSettingsState => {
   }
 
   merged.appearanceTheme = raw.appearanceTheme === 'liquid-glass' ? 'liquid-glass' : 'classic'
-  if (!HOME_LAYOUTS.includes(merged.homeLayout)) merged.homeLayout = base.homeLayout
+  // 旧版日程首页已经下线。只迁移布局，保留用户的动效、常用项和主题。
+  if (raw.homeLayout === 'timeline') merged.homeLayout = 'glance'
+  else if (!HOME_LAYOUTS.includes(merged.homeLayout)) merged.homeLayout = base.homeLayout
   if (!hasUiPreset(merged.preset)) {
     merged.preset = base.preset
   }

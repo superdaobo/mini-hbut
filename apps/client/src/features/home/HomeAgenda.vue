@@ -66,8 +66,7 @@ const plan = computed(() => {
 })
 const primary = computed(() => plan.value?.primary)
 const failed = computed(() => !!props.error && !plan.value?.day.items.length)
-const showTimeline = computed(() => props.layout === 'timeline' ||
-  (props.layout === 'pocket' && (!props.pocketMode || pocketTab.value === 'planner')))
+const showPlanner = computed(() => props.layout === 'pocket' && (!props.pocketMode || pocketTab.value === 'planner'))
 const previous = computed(() => {
   const day = plan.value?.day
   if (!day || day !== props.days[0] || !primary.value || plan.value?.mode !== 'later') return
@@ -112,7 +111,7 @@ function openBuilding(id: string) {
 
 watch(() => props.days[0]?.date, () => chooseDay())
 watch(() => props.layout, () => chooseDay())
-watch([showTimeline, () => props.studyAllowed], () => { finding.value = false })
+watch([showPlanner, () => props.studyAllowed], () => { finding.value = false })
 watch(() => !plan.value || failed.value, missing => {
   if (!missing) return
   finding.value = false
@@ -186,9 +185,9 @@ const isFinished = (item: AgendaItem) => {
       {{ t(loading ? todayI18n.loading : todayI18n.empty) }}
     </div>
     <template v-else>
-      <AgendaDateRail v-if="layout === 'compact' || layout === 'timeline'" :days="days" :selected="plan.day"
+      <AgendaDateRail v-if="layout === 'compact'" :days="days" :selected="plan.day"
                       @preview="previewDay" @choose="chooseDay" />
-      <div v-if="layout !== 'timeline'" ref="hero" class="agenda-hero"
+      <div ref="hero" class="agenda-hero"
            :class="{ 'is-previewing': pinnedHeight !== undefined }" :style="{ height: pinnedHeight }">
         <button v-if="previous && layout === 'glance' && !expanded" class="agenda-previous" type="button" aria-haspopup="dialog"
                 @click="inspect(plan.day, previous)">
@@ -228,7 +227,7 @@ const isFinished = (item: AgendaItem) => {
           <span>{{ t(plan.completed ? 'home.today.allDone' : plan.day.complete ? 'home.agenda.empty' : 'home.layout.unconfirmed') }}</span>
         </div>
 
-        <button v-if="offerGap && plan.gap && (!showTimeline || pocketMode)" type="button" class="agenda-gap"
+        <button v-if="offerGap && plan.gap && (!showPlanner || pocketMode)" type="button" class="agenda-gap"
                 :data-lg-touch="layout === 'glance' ? 'segment' : undefined" @click="findRoom">
           <i class="fas fa-door-open" aria-hidden="true"></i>
           <strong>{{ gapLabel }}</strong>
@@ -263,8 +262,8 @@ const isFinished = (item: AgendaItem) => {
     </template>
 
     <template v-if="plan && !failed">
-      <div v-if="showTimeline" class="agenda-planner">
-        <AgendaDateRail v-if="layout === 'pocket'" :days="days" :selected="plan.day"
+      <div v-if="showPlanner" class="agenda-planner">
+        <AgendaDateRail :days="days" :selected="plan.day"
                         @preview="previewDay" @choose="chooseDay" />
         <AgendaTimeline v-model:finding="finding" :plan="plan" :today="plan.day === days[0]" :minute="minute"
                       :short-date="shortDate(plan.day.date)"
@@ -278,7 +277,7 @@ const isFinished = (item: AgendaItem) => {
           </template>
         </AgendaTimeline>
       </div>
-      <div v-if="!showTimeline && layout !== 'pocket' && shown.length" class="agenda-rows">
+      <div v-if="layout !== 'pocket' && shown.length" class="agenda-rows">
         <button v-for="item in shown" :key="item.key" class="agenda-row" :class="{ done: isFinished(item) }"
                 type="button" aria-haspopup="dialog" @click="inspect(plan.day, item)">
           <span class="row-time">{{ item.start }}<small v-if="expanded">{{ item.end }}</small></span>
@@ -295,7 +294,7 @@ const isFinished = (item: AgendaItem) => {
         </button>
       </div>
 
-      <div v-if="!showTimeline && layout !== 'pocket' && !expanded" class="agenda-foot">
+      <div v-if="layout !== 'pocket' && !expanded" class="agenda-foot">
         <button v-if="plan.day.items.length > 1 || plan.completed" type="button" class="agenda-link"
                 aria-expanded="false" @click="expanded = true">
           {{ dayName(plan.day) }} · {{ count(plan.day) }}

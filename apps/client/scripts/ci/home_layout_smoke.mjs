@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-const styles = ['glance', 'timeline', 'pocket']
+const styles = ['glance', 'pocket']
 const option = name => '[data-layout-option="' + name + '"] input'
 const at = '2026-12-11T10:07:00+08:00'
 
@@ -110,6 +110,8 @@ async function verifySwitching(tools) {
     await edit.click()
     await panel.waitFor()
     await settle()
+    assert.deepEqual(await panel.locator('[data-layout-option]').evaluateAll(nodes =>
+      nodes.map(node => node.dataset.layoutOption)), ['glance', 'pocket', 'compact'])
     await picker(name).check()
     assert.ok(await picker(name).isChecked())
     if (confirm) await save.click()
@@ -133,27 +135,6 @@ async function verifySwitching(tools) {
   await $('.agenda-link[aria-expanded="true"]').click()
   await change('pocket', false)
   assert.equal((await settings()).homeLayout, 'glance')
-  await change('timeline')
-  await verifyVisibility(tools, 'timeline', true)
-  await shot('layouts-timeline')
-  assert.deepEqual(await pins(), initial)
-  assert.equal(await $('.dayline-item.done').count(), 1)
-  assert.equal(await $('.dayline-now time').innerText(), '10:07')
-  assert.match(await $('.dayline-gap').innerText(), /3–4/)
-  await $('.dayline-gap').click()
-  await $('.classroom-result-meta').filter({ hasText: '第3,4节' }).waitFor()
-  await $('.classroom-page header button').first().click()
-  await waitForHome()
-  await settle()
-  await $('.dayline-item').last().click()
-  await $('.agenda-detail').waitFor()
-  assert.match(await $('.agenda-detail').innerText(), /二教 205/)
-  await page.keyboard.press('Escape')
-  await $('.agenda-detail').waitFor({ state: 'hidden' })
-  await $('.agenda-week button').nth(2).click()
-  assert.equal(await $('.dayline-now, .dayline-gap').count(), 0)
-  await $('.dayline-top button').first().click()
-  assert.equal(await $('.dayline-now').count(), 1)
   await change('pocket')
   await verifyVisibility(tools, 'pocket', true)
   await shot('layouts-pocket')
@@ -164,6 +145,19 @@ async function verifySwitching(tools) {
   await $('.dayline').waitFor()
   assert.equal(await $('.home-quick-card, .dayline-gap').count(), 0)
   assert.equal(await $('.agenda-gap').count(), 1)
+  assert.equal(await $('.dayline-item.done').count(), 1)
+  assert.equal(await $('.dayline-now time').innerText(), '10:07')
+  assert.match(await $('.agenda-gap').innerText(), /3–4/)
+  await $('.agenda-gap').click()
+  await $('.classroom-result-meta').filter({ hasText: '第3,4节' }).waitFor()
+  await $('.classroom-page header button').first().click()
+  await waitForHome()
+  await settle()
+  await $('.dayline-item').last().click()
+  await $('.agenda-detail').waitFor()
+  assert.match(await $('.agenda-detail').innerText(), /二教 205/)
+  await page.keyboard.press('Escape')
+  await $('.agenda-detail').waitFor({ state: 'hidden' })
   await verifyScrub(tools)
   await shot('layouts-pocket-day')
   await $('.pocket-search').click()
@@ -252,6 +246,11 @@ export async function verifyHomeLayouts(scenario) {
       await link.click()
       assert.equal(await $('.agenda-moment').getAttribute('data-mode'), 'preview')
       assert.equal(await $('.agenda-week').count(), 0)
+    })
+  await scenario({ locale: 'zh-CN', width: 390, height: 844, at, settings: { ...settings, homeLayout: 'timeline' } },
+    async tools => {
+      await verifyVisibility(tools, 'glance', true)
+      assert.equal(await tools.$('.agenda-week').count(), 0)
     })
   await scenario({ locale: 'zh-CN', width: 320, height: 600, at,
     settings: { homeLayout: 'compact' } }, async tools => {

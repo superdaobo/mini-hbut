@@ -16,7 +16,6 @@
 .home-agenda button:focus-visible { outline: 2px solid var(--agenda-blue); outline-offset: 2px; }
 .agenda-hero { display: flow-root; }
 .agenda-hero.is-previewing { overflow: hidden; }
-.agenda-hero.is-previewing .agenda-previous { display: none; }
 .agenda-moment {
   isolation: isolate;
   position: relative;

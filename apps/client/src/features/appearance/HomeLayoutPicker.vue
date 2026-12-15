@@ -44,7 +44,7 @@ const group = useId()
 }
 .layout-samples {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(.325rem, 2vw, .75rem);
   max-width: 36.25rem;
 }
@@ -123,18 +123,6 @@ input:checked + .layout-tile {
 [data-layout-option="glance"] i {
   top: 45%; height: 9%; right: 47%; background: #2660cd;
   box-shadow: 0 9px 0 -1px #213f69;
-}
-[data-layout-option="timeline"] .layout-screen {
-  background:
-    radial-gradient(circle 2px at 15% 23%, #179783 96%, transparent),
-    radial-gradient(circle 2px at 15% 46%, #ff7f5e 96%, transparent),
-    radial-gradient(circle 2px at 15% 69%, #179783 96%, transparent),
-    linear-gradient(#bdd3d0, #bdd3d0) 15% 45% / 1px 58% no-repeat #f7f9f7;
-}
-[data-layout-option="timeline"] .layout-screen::before { left: 26%; height: 4px; background: #167568; }
-[data-layout-option="timeline"] i {
-  left: 26%; height: 13%; top: 36%; background: #b0e5db;
-  box-shadow: 0 15px 0 -2px #4f7077;
 }
 [data-layout-option="pocket"] .layout-screen {
   background: #ecf3ff url('../home/campus-dusk.webp') 75% 0 / auto 48% no-repeat;

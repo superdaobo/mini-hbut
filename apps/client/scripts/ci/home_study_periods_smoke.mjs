@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 
-const settings = { appearanceTheme: 'liquid-glass', homeLayout: 'timeline' }
+const settings = { appearanceTheme: 'liquid-glass', homeLayout: 'pocket' }
 const screen = { locale: 'zh-CN', width: 390, height: 844, at: '2026-12-11T10:07:00+08:00', settings }
 
 export async function verifyStudyPeriods(scenario) {
   await scenario(screen, async ({ $, shot, settle, checkFit, waitForHome, page }) => {
+    await $('.pocket-switch [role=group] button').nth(1).click()
     const dates = $('.agenda-week button')
     const period = n => $('.study-group [data-period="' + n + '"]')
     const selected = () => $('.study-group [aria-pressed="true"]').evaluateAll(list => list.map(el => +el.dataset.period))
@@ -99,7 +100,7 @@ export async function verifyStudyPeriods(scenario) {
     await $('.dayline-now').waitFor()
     await checkFit()
   })
-  await scenario({ ...screen, settings: { ...settings, homeLayout: 'pocket' }, colorScheme: 'dark',
+  await scenario({ ...screen, colorScheme: 'dark',
     at: '2026-12-11T22:15:00+08:00' }, async ({ $, shot, settle, checkFit }) => {
     const tabs = $('.pocket-switch [role=group] button')
     await tabs.nth(1).click()

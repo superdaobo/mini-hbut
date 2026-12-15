@@ -73,7 +73,7 @@ html:is(.dark,[data-theme="graphite_night"])[data-ui-icon="mono"] .home-service-
   --glyph-fill: #304158;
 }
 html:is([data-ui-icon="mono"],[data-ui-icon="line"]) .home-service-glyph path[fill] { display: none; }
-.dashboard-root:is([data-home-layout="glance"],[data-home-layout="timeline"]) .home-quick-list .home-service-glyph {
+.dashboard-root[data-home-layout="glance"] .home-quick-list .home-service-glyph {
   width: 1.7rem;
   height: 1.7rem;
   padding: 0;

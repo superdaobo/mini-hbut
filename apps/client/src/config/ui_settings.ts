@@ -1,6 +1,6 @@
 export type UiThemeCategory = 'light' | 'dark' | 'vivid' | 'neutral'
 export type AppearanceTheme = 'classic' | 'liquid-glass'
-export const HOME_LAYOUTS = ['glance', 'timeline', 'pocket', 'compact'] as const
+export const HOME_LAYOUTS = ['glance', 'pocket', 'compact'] as const
 export type HomeLayout = typeof HOME_LAYOUTS[number]
 
 export type CardStyle = 'liquid' | 'glass' | 'solid' | 'outline'

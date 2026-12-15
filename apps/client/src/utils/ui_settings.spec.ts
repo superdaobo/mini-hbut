@@ -18,7 +18,7 @@ vi.mock('./widgetAppearance', () => ({ syncWidgetThemeColor, syncWidgetThemeMode
 
 describe('applyUiSettings night mode isolation', () => {
   it('keeps home layout independent from glass, workspace order and motion', () => {
-    for (const homeLayout of ['glance', 'timeline', 'pocket', 'compact']) {
+    for (const homeLayout of ['glance', 'pocket', 'compact']) {
       const raw = { homeLayout, appearanceTheme: 'liquid-glass', motionScale: 1.1,
         workspaceLayout: { home: { widgetsOrder: ['module_grid', 'today_panel'] } } }
       const updated = normalizeSettings(normalizeSettings(raw))
@@ -27,6 +27,14 @@ describe('applyUiSettings night mode isolation', () => {
     }
     expect(normalizeSettings({ homeLayout: 'unknown' }).homeLayout).toBe('compact')
     expect(normalizeSettings({}).homeLayout).toBe('compact')
+  })
+
+  it('migrates the retired timeline without resetting other preferences', () => {
+    const raw = { homeLayout: 'timeline', appearanceTheme: 'liquid-glass', motionScale: 1.1,
+      workspaceLayout: { home: { widgetsOrder: ['module_grid', 'today_panel'] } } }
+    const migrated = normalizeSettings(raw)
+    expect(migrated).toMatchObject({ ...raw, homeLayout: 'glance' })
+    expect(normalizeSettings(migrated)).toEqual(migrated)
   })
 
   let attributes: Record<string, string>
@@ -101,7 +109,7 @@ describe('applyUiSettings night mode isolation', () => {
     const saved = { ...settings }
     try {
       applyPreset('graphite_night')
-      settings.homeLayout = 'timeline'
+      settings.homeLayout = 'glance'
       settings.motionScale = 1.1
       settings.appearanceTheme = 'liquid-glass'
       const previous = { ...settings }
@@ -380,7 +388,7 @@ describe('applyUiSettings night mode isolation', () => {
     initUiSettings()
     const settings = useUiSettings()
     expect(syncWidgetThemeColor.mock.calls[0]?.[0]).toBe(settings.primary)
-    settings.homeLayout = 'timeline'
+    settings.homeLayout = 'pocket'
     await nextTick()
     settings.profile.density = 'compact'
     settings.appearanceTheme = 'liquid-glass'

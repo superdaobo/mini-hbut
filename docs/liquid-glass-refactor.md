@@ -1,6 +1,6 @@
 # Liquid Glass 客户端重构
 
-最新的交互取舍、复现步骤和测试边界见[三版首页与验证记录](home-variants-review.md)。相关工作分别对应[首页与开放平台 #1455](https://github.com/superdaobo/mini-hbut/issues/1455)和[端侧架构 #1456](https://github.com/superdaobo/mini-hbut/issues/1456)。这两项总议题仍有后续工作。
+最新的交互取舍、复现步骤和测试边界见[首页布局与验证记录](home-variants-review.md)。相关工作分别对应[首页与开放平台 #1455](https://github.com/superdaobo/mini-hbut/issues/1455)和[端侧架构 #1456](https://github.com/superdaobo/mini-hbut/issues/1456)。这两项总议题仍有后续工作。
 
 下文保留早期班级课表、课程可见性、后台成绩解析和本地提醒的对照数据。早期对照版本为 `feat/liquid-glass-ui` 的 `f11792f5`。
 

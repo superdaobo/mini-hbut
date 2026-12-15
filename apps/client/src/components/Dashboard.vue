@@ -204,7 +204,7 @@ const {
 
 const uiSettings = useUiSettings()
 const homeLayout = computed(() => props.isLoggedIn ? uiSettings.homeLayout : 'compact')
-const inlineEditor = computed(() => homeLayout.value === 'glance' || homeLayout.value === 'timeline')
+const inlineEditor = computed(() => homeLayout.value === 'glance')
 const draftLayout = ref(uiSettings.homeLayout)
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
