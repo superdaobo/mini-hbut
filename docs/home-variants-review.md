@@ -1,6 +1,6 @@
 # 首页布局与端侧验证记录
 
-本次评审以 `refactor/liquid-glass-core` 的 `44032c0` 为起点，应用代码截至 `5c62937`。涉及[首页、搜索与开放平台 #1455](https://github.com/superdaobo/mini-hbut/issues/1455)及[后端与移动端 #1456](https://github.com/superdaobo/mini-hbut/issues/1456)的部分工作。旧版性能基准另见[重构记录](liquid-glass-refactor.md)。
+本次评审以 `refactor/liquid-glass-core` 的 `44032c0` 为起点，首页与交互验收版本为 `e79b3b6`。涉及[首页、搜索与开放平台 #1455](https://github.com/superdaobo/mini-hbut/issues/1455)及[后端与移动端 #1456](https://github.com/superdaobo/mini-hbut/issues/1456)的部分工作。旧版性能基准另见[重构记录](liquid-glass-refactor.md)。
 
 ## 两种首页与原有简约模式
 
@@ -50,7 +50,22 @@ cargo test --locked -p tauri-plugin-hbut-background
 
 `home_smoke.mjs` 默认使用 `identity-platform/e2e` 的 Playwright 和已安装的 Chromium。可用 `PLAYWRIGHT_PACKAGE` 指向另一份已装好 Playwright 的 package.json，用 `CHROME_PATH` 指定浏览器，用 `SCREENSHOT_DIR` 保存截图。不传参数运行全部场景。排查时单独传入 `--layouts`、`--agenda`、`--gestures`、`--study`、`--questions`、`--profiles`、`--routine`、`--material` 或 `--overlays` 中的一项。
 
-## 本轮结果及范围
+## 首页与液态玻璃验收（e79b3b6）
+
+「此刻」只保留当前关注的课程，点今天的计数才展开余下安排。原单手版的页面层级、日程和搜索保持原样。外观选择器只有此刻、单手、简约。已删除布局的旧设置只在读取时迁移。
+
+参考 [Apple 材质指南](https://developer.apple.com/design/human-interface-guidelines/materials) 和 [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/)。透明底栏透出原页面的颜色，边缘亮度随背景调整。按下时高光从触点扩散，横向拖动预览落点，松手确认，移出或中断会回到当前项。天气和通知浮层沿用原有开合动画。没有增加默认显示的校园导航入口。
+
+| 检查 | 结果 |
+| --- | --- |
+| 客户端 | 509 个文件的 5,318 项测试通过。类型、JS 单文件组件、架构、严格行数、命令权限与依赖检查通过。 |
+| 浏览器 | 29 个场景通过。涵盖中、英、日三种语言、明暗主题、320 px 窄屏、触摸中断、搜索和浮层。 |
+| Android | Android 14 模拟器，WebView 113，以内置演示数据检查了独立 ARM64 测试包和免登录预览包。测试了展开与收起、保存后重启、底栏切页与取消、跨日手势、天气浮层阻止主页滚动、关闭后恢复滚动以及系统返回。 |
+| 跟手动画 | Chromium 中以 16 ms 为步长输入相同的 32 个采样点。按压进度达到 20% 从 48 ms 变为 16 ms，达到 90% 从 144 ms 变为 112 ms。拖动平均位置偏差从 22.44 降到 7.01 CSS px。 |
+
+时间步进测试用于比较动画曲线。它没有测到手机上的输入延迟、GPU 耗时或帧率。WebView 只能近似系统材质，实际表现取决于底下的内容、滤镜支持和系统辅助功能。此轮离线测试没有覆盖 iOS 真机、老安卓真机或真实教务数据。
+
+## 历史基线（5c62937）
 
 | 对象 | 本地结果 |
 | --- | --- |
