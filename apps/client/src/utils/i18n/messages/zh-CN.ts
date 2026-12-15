@@ -258,7 +258,7 @@ export const messages: Record<string, string> = {
   'settings.debug.log.probeRunStart': '开始功能测速：目标数={count}，超时={timeout}ms',
   'settings.debug.log.probeRunDone': '功能测速完成，目标数={count}，超时={timeout}ms',
   'settings.debug.log.applyBackend': '应用后端配置：useRemote={value}',
-  'settings.debug.log.cloudSyncConfig': 'CloudSync 配置 endpoint={endpoint} secret_ref={ref} upload_cooldown={up}s download_cooldown={down}s',
+  'settings.debug.log.cloudSyncConfig': '云同步冷却时间，上传 {up} 秒，下载 {down} 秒',
   'settings.debug.log.applyBackendOk': '后端配置应用成功',
   'settings.debug.log.applyBackendFail': '后端配置应用失败',
   'settings.debug.log.switchSource': '切换配置源：{source}',

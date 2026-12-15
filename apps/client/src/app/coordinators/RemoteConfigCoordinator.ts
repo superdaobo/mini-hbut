@@ -10,6 +10,7 @@ import { compareVersions, getCurrentVersion } from '../../utils/updater.js'
 import { allowsInAppGithubUpdater } from '../../config/app_store_policy'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
 import { isWebsiteDemoBuild } from '../../utils/website_demo_boot.js'
+import { applyRemoteScheduleUploadEndpoint } from '../../utils/schedule_upload_endpoint'
 import { openExternal, isHttpLink } from '../../utils/external_link'
 import {
   ANNOUNCEMENT_CONFIRM_KEY,
@@ -185,8 +186,7 @@ export const createRemoteConfigCoordinator = (runtime: AppRuntime): RemoteConfig
       await applyOcrRuntimeConfig(config)
       window.dispatchEvent(new CustomEvent('hbu-ocr-config-updated'))
       const uploadEndpoint = String(config?.temp_file_server?.schedule_upload_endpoint || '').trim()
-      if (uploadEndpoint) localStorage.setItem('hbu_temp_upload_endpoint', uploadEndpoint)
-      else localStorage.removeItem('hbu_temp_upload_endpoint')
+      if (isRemoteConfigEnabled()) applyRemoteScheduleUploadEndpoint(uploadEndpoint)
       await invokeNative('set_temp_upload_endpoint', { endpoint: uploadEndpoint || null }).catch(() => {})
 
       const minVersion = String(config?.force_update?.min_version || '').trim()

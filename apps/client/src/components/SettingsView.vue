@@ -20,6 +20,7 @@ import {
   useFontSettings
 } from '../utils/font_settings'
 import { applyOcrRuntimeConfig, getStoredOcrConfig } from '../utils/remote_config'
+import { getScheduleUploadEndpoint } from '../utils/schedule_upload_endpoint'
 // 后端域唯一权威（契约 docs/architecture/backend-endpoints-contract.md §9）
 import { PRIMARY_BACKEND_ORIGIN } from '../utils/backend_endpoints'
 import {
@@ -71,8 +72,6 @@ const props = defineProps({
 })
 
 const REMOTE_CONFIG_MODE_EVENT = 'hbu-remote-config-mode-changed'
-const REMOTE_UPLOAD_ENDPOINT_KEY = 'hbu_temp_upload_endpoint'
-const REMOTE_CONFIG_SNAPSHOT_KEY = 'hbu_remote_config_snapshot'
 const DEFAULT_OCR_ENDPOINT = `${PRIMARY_BACKEND_ORIGIN}/api/ocr/recognize`
 const LOCAL_HOST_PATTERN =
   /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/i
@@ -286,8 +285,6 @@ const debugStats = computed(() => {
   return { total, errors, warns }
 })
 
-const toSafeText = (value) => String(value || '').trim()
-
 const formatStatusTime = (value) => {
   const ts = Number(value || 0)
   if (!Number.isFinite(ts) || ts <= 0) return '—'
@@ -310,30 +307,6 @@ const refreshCloudSyncStatus = () => {
   cloudSyncStatusUpdatedAt.value = new Date().toLocaleString()
 }
 
-const readSnapshotUploadEndpoint = () => {
-  try {
-    const raw = localStorage.getItem(REMOTE_CONFIG_SNAPSHOT_KEY)
-    if (!raw) return ''
-    const snapshot = JSON.parse(raw)
-    return toSafeText(
-      snapshot?.temp_file_server?.schedule_upload_endpoint ||
-        snapshot?.resource_share?.temp_upload_endpoint
-    )
-  } catch {
-    return ''
-  }
-}
-
-const getEffectiveUploadEndpoint = (backend) => {
-  const localValue = toSafeText(backend?.tempUploadEndpoint)
-  if (!backend?.useRemoteConfig) return localValue
-  return (
-    toSafeText(localStorage.getItem(REMOTE_UPLOAD_ENDPOINT_KEY)) ||
-    readSnapshotUploadEndpoint() ||
-    localValue
-  )
-}
-
 const normalizeProbeTarget = (value) => {
   const text = String(value || '').trim()
   if (!text) return ''
@@ -346,7 +319,7 @@ const normalizeProbeTarget = (value) => {
 const probeRows = computed(() => {
   const backend = appSettings.backend || {}
   const stored = getStoredOcrConfig()
-  const uploadEndpoint = getEffectiveUploadEndpoint(backend)
+  const uploadEndpoint = getScheduleUploadEndpoint()
   const cloudSyncConfig = getCloudSyncRuntimeConfig()
   const cloudSyncEndpoint = cloudSyncConfig.enabled
     ? normalizeProbeTarget(cloudSyncConfig.endpoint || DEFAULT_CLOUD_SYNC_ENDPOINT)
@@ -731,31 +704,16 @@ const handleApplyBackendSettings = async ({ silent = false, emitModeEvent = fals
     })
     window.dispatchEvent(new CustomEvent('hbu-ocr-config-updated'))
 
-    const uploadEndpoint = String(appSettings.backend.tempUploadEndpoint || '').trim()
-    const useRemoteConfig = appSettings.backend.useRemoteConfig
-    const shouldWriteUploadEndpoint = !!uploadEndpoint || !useRemoteConfig
-
-    if (shouldWriteUploadEndpoint) {
-      if (uploadEndpoint) {
-        localStorage.setItem(REMOTE_UPLOAD_ENDPOINT_KEY, uploadEndpoint)
-      } else {
-        localStorage.removeItem(REMOTE_UPLOAD_ENDPOINT_KEY)
-      }
-    }
-
-    if (isTauriApp && shouldWriteUploadEndpoint) {
+    if (isTauriApp && !appSettings.backend.useRemoteConfig) {
+      const uploadEndpoint = getScheduleUploadEndpoint()
       await invokeNative('set_temp_upload_endpoint', { endpoint: uploadEndpoint || null })
     }
 
-    const cloudSyncEndpoint = String(appSettings.backend.cloudSyncEndpoint || '').trim()
-    const cloudSyncSecretRef = String(appSettings.backend.cloudSyncSecretRef || '').trim()
     const cloudSyncUploadCooldown = Number(appSettings.backend.moduleParams.cloudSyncUploadCooldownSec || 120)
     const cloudSyncDownloadCooldown = Number(appSettings.backend.moduleParams.cloudSyncDownloadCooldownSec || 10)
     pushDebugLog(
       'Settings',
       tr('settings.debug.log.cloudSyncConfig', {
-        endpoint: cloudSyncEndpoint || '(remote/default)',
-        ref: cloudSyncSecretRef || '(remote/default)',
         up: cloudSyncUploadCooldown,
         down: cloudSyncDownloadCooldown
       }),

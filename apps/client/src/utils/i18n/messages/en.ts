@@ -257,7 +257,7 @@ export const messages: Record<string, string> = {
   'settings.debug.log.probeRunStart': 'Connectivity test started: targets={count}, timeout={timeout}ms',
   'settings.debug.log.probeRunDone': 'Connectivity test done: targets={count}, timeout={timeout}ms',
   'settings.debug.log.applyBackend': 'Applying backend config: useRemote={value}',
-  'settings.debug.log.cloudSyncConfig': 'CloudSync config endpoint={endpoint} secret_ref={ref} upload_cooldown={up}s download_cooldown={down}s',
+  'settings.debug.log.cloudSyncConfig': 'Cloud sync cooldowns, upload {up}s, download {down}s',
   'settings.debug.log.applyBackendOk': 'Backend config applied',
   'settings.debug.log.applyBackendFail': 'Backend config apply failed',
   'settings.debug.log.switchSource': 'Config source switched: {source}',

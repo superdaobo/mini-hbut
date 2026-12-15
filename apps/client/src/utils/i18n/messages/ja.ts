@@ -257,7 +257,7 @@ export const messages: Record<string, string> = {
   'settings.debug.log.probeRunStart': '関数速度テストの開始: ターゲット番号 = {count}、タイムアウト = {timeout}ms',
   'settings.debug.log.probeRunDone': '機能速度テストが完了しました。ターゲット番号 = {count}、タイムアウト = {timeout}ms',
   'settings.debug.log.applyBackend': 'アプリケーション バックエンド構成: useRemote={value}',
-  'settings.debug.log.cloudSyncConfig': 'CloudSync 構成エンドポイント={endpoint} Secret_ref={ref} Upload_cooldown={up}s download_cooldown={down}s',
+  'settings.debug.log.cloudSyncConfig': 'クラウド同期待機時間、アップロード {up}秒、ダウンロード {down}秒',
   'settings.debug.log.applyBackendOk': 'バックエンド構成が正常に適用されました',
   'settings.debug.log.applyBackendFail': 'バックエンド構成アプリケーションが失敗しました',
   'settings.debug.log.switchSource': 'スイッチ構成ソース: {source}',
