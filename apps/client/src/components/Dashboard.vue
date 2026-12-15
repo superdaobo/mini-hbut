@@ -588,8 +588,9 @@ const searchModules = computed(() => [
   ...getSearchShortcuts(currentRole.value, homeModuleDisplaySessionOpts())
 ])
 
-// 与布局编辑器共用同一份顺序。完整目录仅在需要时挂载，保留喜欢经典展开布局的选择。
-const toolsFirst = computed(() => uiSettings.workspaceLayout.home.widgetsOrder[0] === 'module_grid')
+// 简约首页可以交换两块内容。切换到此刻或单手时保留排序偏好，但不拆开课程和操作区。
+const toolsFirst = computed(() => homeLayout.value === 'compact' &&
+  uiSettings.workspaceLayout.home.widgetsOrder[0] === 'module_grid')
 const directoryStorageKey = computed(() => 'hbu_home_directory_v1:' + currentRole.value)
 const directoryExpanded = ref(false)
 watch(directoryStorageKey, (key) => {
@@ -738,8 +739,8 @@ const handleRecommendedAppNavigate = (view) => { persistHomeFeatureTab(); emit('
 
 /** 宽屏感知（≥768px，查询串收口于 composables/useViewportBreakpoint）：驱动宫格扩列与通知交互模式 */
 const isWideViewport = useViewportBreakpoint()
-// 双栏及明确选择「快捷入口优先」时并排/顺排展示，不隐藏用户指定的首个组件。
-const pocketMode = computed(() => homeLayout.value === 'pocket' && !isWideViewport.value && !toolsFirst.value)
+// 宽屏改用双栏，窄屏的单手首页始终提供常用、日程和全部三个入口。
+const pocketMode = computed(() => homeLayout.value === 'pocket' && !isWideViewport.value)
 const pocketTab = ref('pins')
 watch([pocketMode, () => props.studentId, currentRole], () => { pocketTab.value = 'pins' })
 const searchShortcutLabel = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'

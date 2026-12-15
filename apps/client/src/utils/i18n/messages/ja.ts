@@ -1722,7 +1722,7 @@ export const messages: Record<string, string> = {
   'workspace.help': '左のハンドルをドラッグするか、矢印で並べ替えて保存します。',
   'workspace.home': 'ホーム',
   'workspace.notifications': '通知',
-  'workspace.widgets': 'ホームのセクション',
+  'workspace.widgets': 'シンプルホームの表示順',
   'workspace.moduleGroup': 'ショートカットと機能一覧',
   'workspace.channels': '通知チャンネル',
   'workspace.notifyHelp': '並べ替えても通知のオン・オフは変わりません。',

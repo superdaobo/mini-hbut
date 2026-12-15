@@ -20,6 +20,11 @@ async function verifyVisibility({ $, checkFit }, layout, firstScreen) {
   const root = await dashboard.boundingBox()
   const bar = await $('.bottom-tab-bar').boundingBox()
   const search = await $('.home-search-pill').boundingBox()
+  if (styles.includes(layout)) {
+    const moment = await $('.agenda-moment').boundingBox()
+    assert.ok(moment.y + moment.height <= search.y, layout + ' must show the class before search')
+    assert.equal(await $('.pocket-switch [role="group"] button').count(), layout === 'pocket' ? 3 : 0)
+  }
   const controls = await $('.home-quick-list button, .home-directory-bar button, .pocket-switch button').evaluateAll(nodes =>
     nodes.map(n => [n.innerText, n.offsetWidth, n.offsetHeight, n.getBoundingClientRect().bottom]))
   assert.ok(controls.length >= 5)
@@ -235,6 +240,25 @@ async function verifySmall(tools, layout, locale) {
 export async function verifyHomeLayouts(scenario) {
   const settings = { appearanceTheme: 'liquid-glass', homeLayout: 'glance' }
   await scenario({ locale: 'zh-CN', width: 390, height: 844, at, settings }, verifySwitching)
+  // A previously reordered Compact home must not move the class below search or detach Pocket's switcher.
+  const widgetsOrder = ['module_grid', 'today_panel']
+  for (const homeLayout of styles) {
+    await scenario({ locale: 'zh-CN', width: 396, height: 758, at: '2026-12-11T19:44:00+08:00',
+      settings: { ...settings, homeLayout, workspaceLayout: { home: { widgetsOrder } } } }, async tools => {
+      const { $, page, shot, settle } = tools
+      await shot('tools-first-' + homeLayout)
+      await verifyVisibility(tools, homeLayout, true)
+      assert.equal(await $('.agenda-week, .agenda-row').count(), 0)
+      await $('.home-edit-shortcuts').click()
+      await $('.home-layout-picker').waitFor()
+      await $(option('compact')).check()
+      await $('.quick-entry-save').click()
+      await settle()
+      await $('.dashboard-main.is-tools-first').waitFor()
+      assert.deepEqual(await page.evaluate(() =>
+        JSON.parse(localStorage.getItem('hbu_ui_settings_v2')).workspaceLayout.home.widgetsOrder), widgetsOrder)
+    })
+  }
   // 周六有两项安排。即使没有横排日期，也能从预告回到今天，且不用默认展开全天。
   await scenario({ locale: 'zh-CN', width: 390, height: 844, at: '2026-12-11T22:15:00+08:00', settings },
     async ({ $ }) => {

@@ -1724,7 +1724,7 @@ export const messages: Record<string, string> = {
   'workspace.help': '按住左侧手柄拖动，或用箭头排序。保存后生效。',
   'workspace.home': '首页',
   'workspace.notifications': '通知',
-  'workspace.widgets': '首页板块',
+  'workspace.widgets': '简约首页的板块顺序',
   'workspace.moduleGroup': '快捷入口与功能目录',
   'workspace.channels': '通知频道',
   'workspace.notifyHelp': '仅调整频道顺序，不修改提醒开关。',

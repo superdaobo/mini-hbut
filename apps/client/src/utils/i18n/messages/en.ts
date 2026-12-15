@@ -1723,7 +1723,7 @@ export const messages: Record<string, string> = {
   'workspace.help': 'Drag a handle or use the arrows to reorder. Save to apply.',
   'workspace.home': 'Home',
   'workspace.notifications': 'Notifications',
-  'workspace.widgets': 'Home sections',
+  'workspace.widgets': 'Section order for Compact home',
   'workspace.moduleGroup': 'Shortcuts and directory',
   'workspace.channels': 'Notification channels',
   'workspace.notifyHelp': 'Changing the order leaves reminders on or off as set.',
