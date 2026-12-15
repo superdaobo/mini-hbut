@@ -1,4 +1,4 @@
-//! 一次性确定请求与缓存共用的查询时段。逐行状态仅适用于学生 mobile/jsxx。
+//! 一次性确定请求与缓存共用的查询时段。校历不可靠时仅展示教室信息。
 
 use super::calendar::is_valid_semester_label;
 use super::classroom_teacher::{cjk_digits_to_ascii, validate_weekday, ClassroomAvailability};
@@ -13,6 +13,8 @@ pub(crate) struct ClassroomQuery {
     pub weekday: i32,
     pub periods: Vec<i32>,
     pub building: Option<String>,
+    /// 仅由当前学生的楼栋目录解析，前端保留原来的楼名筛选语义。
+    pub building_code: Option<String>,
     context: Value,
 }
 
@@ -60,6 +62,7 @@ impl ClassroomQuery {
             weekday,
             periods,
             building,
+            building_code: None,
             context,
         }
     }
@@ -95,60 +98,52 @@ impl ClassroomQuery {
             .filter(|date| *date <= end)
     }
 
+    /// getKxjscx 按选中节次的交集返回教室。jyzt 在相同教室切换时段时保持不变，
+    /// 不能继续套用旧移动接口的逐行判断。仅在全部分页通过校验后调用。
     pub(super) fn student_response(&self, rows: &[Value], periods_csv: &str) -> Value {
         let date = self.student_date();
         let building = self.building.as_deref().map(student_building_key);
-        let mut available = Vec::new();
-        let mut unknown = Vec::new();
+        let mut rooms = Vec::with_capacity(rows.len());
         let mut unverified = 0_usize;
         for row in rows {
             let name = field(row, "jsmc");
-            let room_building = field(row, "jxlmc");
-            if building
-                .as_ref()
-                .is_some_and(|key| *key != student_building_key(room_building))
-            {
-                if room_building.is_empty() {
-                    unverified += 1;
-                }
-                continue;
-            }
-            let status = student_room_status(row.get("jyzt"));
-            if status == StudentRoomStatus::Occupied {
-                continue;
-            }
             let code = field(row, "jsbh");
+            let room_building = field(row, "jxlmc");
             if name.is_empty() && code.is_empty() {
                 unverified += 1;
                 continue;
             }
-            let confirmed = date.is_some() && status == StudentRoomStatus::Available;
-            let room = json!({
+            // 旧快照可能仅保存简称，或教室请求先于楼栋目录返回。
+            if let Some(target) = &building {
+                if room_building.is_empty() && self.building_code.is_none() {
+                    unverified += 1;
+                    continue;
+                }
+                if !room_building.is_empty() && *target != student_building_key(room_building) {
+                    if self.building_code.is_some() {
+                        unverified += 1;
+                    }
+                    continue;
+                }
+            }
+            rooms.push(json!({
                 "id": field(row, "id"),
                 "name": if name.is_empty() { code } else { name },
                 "code": code,
                 "building": room_building,
                 "campus": field(row, "xqmc"),
-                "seats": row.get("zdskrnrs").and_then(Value::as_i64).unwrap_or(0),
+                "seats": row.get("zdskrnrs").and_then(Value::as_u64).unwrap_or(0),
                 "floor": field(row, "szlc"),
                 "type": field(row, "jslx"),
                 "department": field(row, "jsglbmmc"),
-                "status": if confirmed { "可用" } else { "状态未知" }
-            });
-            if confirmed {
-                available.push(room);
-            } else {
-                unverified += 1;
-                unknown.push(room);
-            }
+                "status": if date.is_some() { "可用" } else { "状态未知" }
+            }));
         }
 
-        // 整个列表共用同一枚徽标。未知行不能混进已确认列表，也不能被解释成零间空教室。
-        let (rooms, availability) = if date.is_some() && (!available.is_empty() || unverified == 0)
-        {
-            (available, ClassroomAvailability::PeriodFree)
+        let availability = if date.is_some() && (!rooms.is_empty() || unverified == 0) {
+            ClassroomAvailability::PeriodFree
         } else {
-            (unknown, ClassroomAvailability::Unknown)
+            ClassroomAvailability::Unknown
         };
         let weekday_names = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
         let weekday_name = weekday_names
@@ -188,7 +183,7 @@ impl ClassroomQuery {
 
 /// 学生端筛选值可能来自内置简称，也可能来自教务下拉框。
 /// 只合并完整的数字楼名，避免「3教」命中「13教」或「3教实训楼」。
-fn student_building_key(name: &str) -> String {
+pub(crate) fn student_building_key(name: &str) -> String {
     let compact: String = name.chars().filter(|c| !c.is_whitespace()).collect();
     let digits = cjk_digits_to_ascii(&compact);
     for suffix in ["号教学楼", "号教学", "号楼", "教学楼", "教", "号", ""] {
@@ -206,23 +201,6 @@ fn field<'a>(row: &'a Value, key: &str) -> &'a str {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .trim()
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum StudentRoomStatus {
-    Available,
-    Occupied,
-    Unknown,
-}
-
-fn student_room_status(value: Option<&Value>) -> StudentRoomStatus {
-    match value {
-        Some(Value::String(s)) if s.trim() == "0" => StudentRoomStatus::Available,
-        Some(Value::String(s)) if s.trim() == "1" => StudentRoomStatus::Occupied,
-        Some(Value::Number(n)) if n.as_f64() == Some(0.0) => StudentRoomStatus::Available,
-        Some(Value::Number(n)) if n.as_f64() == Some(1.0) => StudentRoomStatus::Occupied,
-        _ => StudentRoomStatus::Unknown,
-    }
 }
 
 #[cfg(test)]
@@ -325,53 +303,39 @@ mod tests {
     }
 
     #[test]
-    fn students_only_get_explicit_zeroes_as_available() {
+    fn student_time_grid_does_not_drop_rooms_by_borrowing_flag() {
         let result = requested().student_response(
             &[
-                json!({"jsmc":"101","jyzt":0}),
-                json!({"jsmc":"102","jyzt":" 0 "}),
-                json!({"jsmc":"103","jyzt":"1"}),
-                json!({"jsmc":"104","jyzt":1}),
-                json!({"jsmc":"105"}),
-                json!({"jsmc":"106","jyzt":2}),
+                json!({"jsmc":"101","jyzt":"0"}),
+                json!({"jsmc":"102","jyzt":"1"}),
+                json!({"jsmc":"103"}),
             ],
             "1,2",
         );
-        assert_eq!(result["meta"]["availability"], "period_free");
-        assert_eq!(result["meta"]["total"], 2);
-        assert_eq!(result["meta"]["unverified_count"], 2);
-        assert_eq!(result["data"][0]["name"], "101");
-        assert_eq!(result["data"][1]["name"], "102");
-        assert_eq!(result["data"][1]["status"], "可用");
+        assert_eq!(result["meta"]["total"], 3);
+        assert_eq!(result["meta"]["filters_verified"], true);
+        assert!(result["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["status"] == "可用"));
     }
 
     #[test]
-    fn unknown_rows_are_neither_occupied_nor_a_verified_empty_result() {
-        for room in [
-            json!({"jsmc":"101"}),
-            json!({"jsmc":"101","jyzt":false}),
-            json!({"jsmc":"101","jyzt":null}),
-            json!({"jsmc":"101","jyzt":"2"}),
-            json!({"jsmc":"101","jyzt":" "}),
-            json!({"jsmc":"101","jyzt":-1}),
-        ] {
-            let result =
-                requested().student_response(&[room, json!({"jsmc":"102","jyzt":1})], "1,2");
-            assert_eq!(result["meta"]["availability"], "unknown");
-            assert_eq!(result["meta"]["filters_verified"], false);
-            assert_eq!(result["meta"]["total"], 1);
-            assert_eq!(result["data"][0]["status"], "状态未知");
-        }
-        for rows in [
-            vec![],
-            vec![
-                json!({"jsmc":"101","jyzt":1}),
-                json!({"jsmc":"102","jyzt":"1"}),
-            ],
-        ] {
-            let result = requested().student_response(&rows, "1,2");
-            assert_eq!(result["meta"]["availability"], "period_free");
-            assert_eq!(result["data"], json!([]));
-        }
+    fn only_a_complete_valid_empty_result_is_verified_empty() {
+        let mut query = requested();
+        assert_eq!(
+            query.student_response(&[], "1,2")["meta"]["availability"],
+            "period_free"
+        );
+        query.building = Some("四教".to_owned());
+        let missing = query.student_response(&[json!({"jsmc":"101"})], "1,2");
+        assert_eq!(missing["meta"]["availability"], "unknown");
+        assert_eq!(missing["meta"]["unverified_count"], 1);
+        query.context["auto_strategy"] = json!("fallback");
+        assert_eq!(
+            query.student_response(&[], "1,2")["meta"]["availability"],
+            "unknown"
+        );
     }
 }

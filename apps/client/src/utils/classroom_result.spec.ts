@@ -75,7 +75,7 @@ const META_UNKNOWN = {
 }
 
 /**
- * 学生链路 meta（`POST /admin/pkgl/jyjs/mobile/jsxx`）。
+ * 学生链路 meta（`POST /admin/xsd/pkgl/kjscx/getKxjscx`）。
  *
  * 回归护栏（#1060 集成审查 P0）：学生分支曾**不输出** `availability` / `filter_mode`，
  * 导致前端把「字段缺失」保守判为 `unknown`，学生每次查询成功都会看到

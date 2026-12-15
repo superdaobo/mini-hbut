@@ -245,11 +245,15 @@ impl AcademicReadService {
     ) -> Result<Value, ApplicationError> {
         let mut client = self.context.client_snapshot().await;
         // #1062/#1063：同一份校历与节次同时决定请求、缓存键和回包校验。
-        let query = client
+        let mut query = client
             .prepare_classroom_query(week, weekday, periods, building)
             .await;
         let account = client.user_info.as_ref();
         let teacher = account.is_some_and(|user| user.role.is_teacher());
+        if !teacher {
+            query.building_code =
+                classroom::cached_building_code(self.context.db_path(), account, &query);
+        }
         let key = classroom::rooms_key(account, &query);
         let request = &query;
         let data = fetch_with_cache(

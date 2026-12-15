@@ -1,9 +1,7 @@
 //! 课表与空教室查询、学期列表。
 //!
 //! 课表（`fetch_schedule`）与学期列表（`fetch_semesters`）依赖
-//! semester 子模块的校历上下文；空教室查询（`fetch_classroom_buildings`、
-//! `fetch_classrooms_query`、`fetch_classrooms`）复用 common 子模块的
-//! select 选项提取辅助。
+//! semester 子模块的校历上下文。学生空教室页面与查询由 classroom_student 处理。
 
 use super::super::*;
 use super::classroom_query::ClassroomQuery;
@@ -91,12 +89,11 @@ enum ScheduleRequestError {
     Rejected(String),
 }
 
-/// 学生空教室查询路径（POST 表单，移动端链路）。
-pub(crate) const STUDENT_CLASSROOM_QUERY_PATH: &str = "/admin/pkgl/jyjs/mobile/jsxx";
+use super::classroom_student::QUERY_PATH as STUDENT_CLASSROOM_QUERY_PATH;
 
 /// 按会话角色选择空教室查询路径（教师 / 学生）。
 ///
-/// - 学生：`POST /admin/pkgl/jyjs/mobile/jsxx`（按周次/星期/节次/教学楼筛选）
+/// - 学生：`POST /admin/xsd/pkgl/kjscx/getKxjscx`（按周次/星期/节次/教学楼筛选）
 /// - 教师：`POST /admin/system/jxzy/jsxx/getZyKjs?gridtype=jqgrid`
 ///   （recon 09 §1：学校 `toZyKjsPage` 页面自身即 `mtype:"post"` + jqGrid `postData`，
 ///   携带 `xnxq/zcStr/xqStr/jcStr/type/jxldm` 等**时间维度**筛选字段）
@@ -499,7 +496,7 @@ impl HbutClient {
     /// 拉取空教室教学楼列表（按**真实会话角色**严格分派）。
     ///
     /// #1063：教师与学生的数据源必须严格区分。
-    /// 教师**不允许**回退到学生相关的 `queryForXsd` 页面，也不允许回退到静态内置列表
+    /// 教师**不允许**回退到学生查询页面，也不允许回退到静态内置列表
     /// （那会向用户展示「有权限不明」的楼栋并假装成功）。
     pub async fn fetch_classroom_buildings(
         &self,
@@ -512,7 +509,7 @@ impl HbutClient {
         if is_teacher {
             return self.fetch_teacher_classroom_buildings().await;
         }
-        self.fetch_student_classroom_buildings().await
+        Ok(self.fetch_student_classroom_buildings().await)
     }
 
     /// 教师空教室教学楼候选（#1063）。
@@ -635,126 +632,10 @@ impl HbutClient {
             .unwrap_or_default()
     }
 
-    /// 学生空教室教学楼（沿用既有 `queryForXsd` 页面解析 + 内置兜底，学生行为不变）。
-    async fn fetch_student_classroom_buildings(
-        &self,
-    ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
-        // 静态兜底：解析失败时仍保证空教室功能可用。
-        let fallback_buildings = vec![
-            serde_json::json!({"code": "", "name": "全部教学楼"}),
-            serde_json::json!({"code": "4教", "name": "4教"}),
-            serde_json::json!({"code": "5教", "name": "5教"}),
-            serde_json::json!({"code": "6教", "name": "6教"}),
-            serde_json::json!({"code": "8教", "name": "8教"}),
-            serde_json::json!({"code": "2教", "name": "2教"}),
-            serde_json::json!({"code": "3教", "name": "3教"}),
-            serde_json::json!({"code": "艺术楼", "name": "艺术楼"}),
-            serde_json::json!({"code": "电气学院楼", "name": "电气学院楼"}),
-        ];
-
-        let url = format!(
-            "{}/admin/system/jxzy/jsxx/queryForXsd",
-            self.academic_base_url()
-        );
-        println!("[调试] 获取空教室教学楼列表: {}", url);
-
-        let mut repaired = false;
-        let response = loop {
-            let response = self
-                .client
-                .get(&url)
-                .header(
-                    "Accept",
-                    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                )
-                .send()
-                .await?;
-            let final_url = response.url().to_string();
-            if looks_like_academic_login_url(&final_url) {
-                if self.prefer_chaoxing_jwxt
-                    && !repaired
-                    && self.ensure_chaoxing_academic_session().await
-                {
-                    repaired = true;
-                    println!("[调试] 空教室教学楼请求命中登录页，已补票后重试");
-                    continue;
-                }
-                println!("[调试] 空教室教学楼请求登录失效，回退内置列表");
-                return Ok(serde_json::json!({
-                    "success": true,
-                    "data": fallback_buildings,
-                    "fallback": true,
-                    "error": "会话已过期，已回退内置教学楼列表"
-                }));
-            }
-            break response;
-        };
-
-        if !response.status().is_success() {
-            println!(
-                "[调试] 空教室教学楼页面请求失败: {}，回退内置列表",
-                response.status()
-            );
-            return Ok(serde_json::json!({
-                "success": true,
-                "data": fallback_buildings,
-                "fallback": true,
-                "error": format!("请求失败: {}，已回退内置教学楼列表", response.status())
-            }));
-        }
-
-        let html = response.text().await?;
-        let option_items = self.extract_select_options_by_name_or_id(&html, "jxldm");
-        let mut buildings = vec![serde_json::json!({"code": "", "name": "全部教学楼"})];
-        let mut seen_names: HashSet<String> = HashSet::new();
-        for item in option_items {
-            let value = item
-                .get("value")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let name = item
-                .get("label")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            if name.is_empty() || name == "请选择" || name == "全部" || name == "全部教学楼"
-            {
-                continue;
-            }
-            if !seen_names.insert(name.clone()) {
-                continue;
-            }
-            buildings.push(serde_json::json!({
-                "code": value,
-                "name": name
-            }));
-        }
-
-        if buildings.len() <= 1 {
-            println!("[调试] 空教室教学楼解析失败，回退内置列表");
-            return Ok(serde_json::json!({
-                "success": true,
-                "data": fallback_buildings,
-                "fallback": true,
-                "error": "教学楼解析失败，已回退内置教学楼列表"
-            }));
-        }
-
-        println!("[调试] 空教室教学楼解析成功: {} 项", buildings.len() - 1);
-
-        Ok(serde_json::json!({
-            "success": true,
-            "data": buildings
-        }))
-    }
-
     /// 按条件查空教室
     ///
     /// 师生共用同一 UI（`ClassroomView`），但按**真实会话角色**分派：
-    /// - 学生：`POST /admin/pkgl/jyjs/mobile/jsxx`（按周次/星期/节次/教学楼筛选）
+    /// - 学生：`POST /admin/xsd/pkgl/kjscx/getKxjscx`（按周次/星期/节次/教学楼筛选）
     /// - 教师：`POST /admin/system/jxzy/jsxx/getZyKjs?gridtype=jqgrid`
     ///   （recon 09 实测支持 `zcStr/xqStr/jcStr/type/xnxq/jxldm`，见
     ///   [`HbutClient::fetch_teacher_classrooms_query`]）
@@ -815,105 +696,7 @@ impl HbutClient {
             return self.fetch_teacher_classrooms_query(query, jc_str).await;
         }
 
-        let classrooms_url = format!(
-            "{}{}",
-            self.academic_base_url(),
-            STUDENT_CLASSROOM_QUERY_PATH
-        );
-        let params = [
-            ("zcStr", query.week.to_string()),
-            ("xqStr", query.weekday.to_string()),
-            ("jcStr", jc_str.clone()),
-            ("xqdm", "1".to_string()),
-            ("xnxq", query.semester.clone()),
-            ("type", "1".to_string()),
-            ("jsrlMin", "".to_string()),
-            ("jsrlMax", "".to_string()),
-            ("jslx", "".to_string()),
-            ("jsbq", "".to_string()),
-            ("zylx", "".to_string()),
-            ("pxfs", "5".to_string()),
-        ];
-
-        let mut repaired = false;
-        let response = loop {
-            let response = self
-                .client
-                .post(&classrooms_url)
-                .header(
-                    "Content-Type",
-                    "application/x-www-form-urlencoded; charset=UTF-8",
-                )
-                .header("X-Requested-With", "XMLHttpRequest")
-                .header("Origin", self.academic_base_url())
-                .header(
-                    "Referer",
-                    format!(
-                        "{}/admin/pkgl/jyjs/mobile/jysq?kjy=0&role=&cpdx=",
-                        self.academic_base_url()
-                    ),
-                )
-                .form(&params)
-                .send()
-                .await?;
-            let final_url = response.url().to_string();
-            if looks_like_academic_login_url(&final_url) {
-                if self.prefer_chaoxing_jwxt
-                    && !repaired
-                    && self.ensure_chaoxing_academic_session().await
-                {
-                    repaired = true;
-                    println!("[调试] 空教室请求命中登录页，已补票后重试");
-                    continue;
-                }
-                return Ok(serde_json::json!({
-                    "success": false,
-                    "error": "会话已过期，请重新登录",
-                    "need_login": true
-                }));
-            }
-            break response;
-        };
-        let status = response.status();
-
-        if matches!(status.as_u16(), 401 | 403) {
-            return Ok(serde_json::json!({
-                "success": false,
-                "error": "没有访问空教室接口的权限",
-                "availability": ClassroomAvailability::Unauthorized.as_str()
-            }));
-        }
-        if !status.is_success() {
-            return Ok(serde_json::json!({
-                "success": false,
-                "error": format!("请求失败: {}", status)
-            }));
-        }
-
-        let data: serde_json::Value = response.json().await?;
-
-        // 解析并格式化返回数据
-        let rooms = data.as_array().or_else(|| {
-            let success = data.get("success").and_then(|value| value.as_bool());
-            let ret = data.get("ret").and_then(|value| value.as_i64());
-            if success == Some(false) || ret.is_some_and(|code| code != 0) {
-                return None;
-            }
-            if success == Some(true) || ret == Some(0) {
-                return data.get("data").and_then(|value| value.as_array());
-            }
-            None
-        });
-        let Some(rooms) = rooms.filter(|rooms| rooms.iter().all(|room| room.is_object())) else {
-            let message = data
-                .get("message")
-                .or_else(|| data.get("msg"))
-                .or_else(|| data.get("error"))
-                .and_then(|value| value.as_str())
-                .unwrap_or("教学资源接口返回了无法识别的查询结果");
-            return Ok(serde_json::json!({ "success": false, "error": message }));
-        };
-        Ok(query.student_response(rooms, &jc_str))
+        Ok(self.student_classrooms(query, &jc_str).await)
     }
 
     /// 教师空教室查询（`POST /admin/system/jxzy/jsxx/getZyKjs?gridtype=jqgrid`）。

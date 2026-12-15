@@ -26,8 +26,7 @@ const SCHEDULE_RS = 'src-tauri/src/http_client/academic/schedule.rs'
  *
  * 为什么需要切片：`schedule.rs` 同时承载学生与教师两条空教室链路，而 #1063 的
  * 「不得用 `jyzt`/`sfqy` 推断占用、不得硬编码可用/已占用」只对**教师**分支成立
- * （实测依据来自教师接口 `getZyKjs`）。学生链路 `mobile/jsxx` 的 `jyzt` 语义是
- * 改动前既有行为、且学生接口本轮未探测，整文件断言会误伤它。
+ * （实测依据来自教师接口 `getZyKjs`）。学生端使用自己的空教室时间筛选接口。
  */
 const teacherClassroomSource = (source: string) => {
   const start = source.indexOf('async fn fetch_teacher_classrooms_query')
@@ -82,9 +81,6 @@ describe('teacher academic query contract（Rust 角色分派）', () => {
     // #1063：**教师分支**不得用 `jyzt`/`sfqy` 推断逐时段占用（实测 `jyzt` 在教师资源目录里
     // 恒为 "1"，属「能否借用」类资源属性，不是占用证据），也不得硬编码「可用/已占用」。
     //
-    // ⚠️ 断言必须**只作用于教师分支**：学生链路 `mobile/jsxx` 的 `jyzt` 语义是改动前
-    // 既有行为（`jyzt=="0" → 可用 / 否则 已占用`），学生接口本轮未探测，不得据教师实测外推，
-    // 故学生分支按原样保留。整文件断言会误伤该既有行为（#1060 集成审查）。
     const teacherSource = teacherClassroomSource(source)
     expect(teacherSource).not.toContain('get("jyzt")')
     expect(teacherSource).not.toContain('get("sfqy")')
@@ -99,8 +95,12 @@ describe('teacher academic query contract（Rust 角色分派）', () => {
     const source = read(SCHEDULE_RS)
     // 教师楼栋候选来自同一资源域（getZyKjs 返回教室去重）
     expect(source).toContain('derive_building_candidates(&page.results)')
-    // 角色分派：学生走 queryForXsd 解析 + 内置兜底；教师不得复用
-    expect(source).toContain('fn fetch_student_classroom_buildings')
+    const student = read('src-tauri/src/http_client/academic/classroom_student.rs')
+    expect(student).toContain('fn fetch_student_classroom_buildings')
+    expect(student).toContain('/admin/xsd/pkgl/kjscx/kjscx')
+    expect(student).toContain('/admin/xsd/pkgl/kjscx/getKxjscx')
+    expect(student).not.toContain('getZyKjs')
+    expect(read('src-tauri/src/http_client/academic/classroom_query.rs')).not.toContain('get("jyzt")')
     expect(source).toContain('fn fetch_teacher_classroom_buildings')
     expect(source).toContain('self.fetch_teacher_classroom_buildings().await')
     expect(source).toContain('self.fetch_student_classroom_buildings().await')

@@ -14,11 +14,31 @@ fn scope(user: Option<&UserInfo>, day: NaiveDate) -> Option<String> {
     if id.is_empty() {
         return None;
     }
-    Some(format!("{}:{id}:classroom:v2:{day}", user.role.as_str()))
+    let version = if user.role.is_teacher() { "v2" } else { "v3" };
+    Some(format!(
+        "{}:{id}:classroom:{version}:{day}",
+        user.role.as_str()
+    ))
 }
 
 pub(super) fn buildings_key(user: Option<&UserInfo>, day: NaiveDate) -> Option<String> {
     Some(format!("{}:buildings", scope(user, day)?))
+}
+
+/// 使用当前账号当天已经加载的学生目录，不为选楼额外请求一次教务页面。
+pub(super) fn cached_building_code(
+    db_path: &std::path::Path,
+    user: Option<&UserInfo>,
+    query: &ClassroomQuery,
+) -> Option<String> {
+    let name = query.building.as_deref()?;
+    if user?.role.is_teacher() {
+        return None;
+    }
+    let key = buildings_key(user, query.today)?;
+    let (catalog, _) = crate::db::get_cache(db_path, BUILDINGS_TABLE, &key).ok()??;
+    let list = checked_buildings(catalog, false);
+    crate::http_client::academic::classroom_student::building_code(list["data"].as_array()?, name)
 }
 
 pub(super) fn rooms_key(user: Option<&UserInfo>, query: &ClassroomQuery) -> Option<String> {
@@ -38,12 +58,10 @@ pub(super) fn denies_fallback(table: &str, data: &Value) -> bool {
     matches!(table, BUILDINGS_TABLE | ROOMS_TABLE)
         && (data["availability"] == "unauthorized"
             || data["meta"]["availability"] == "unauthorized"
-            || data["error_code"]
-                .as_str()
-                .is_some_and(|code| {
-                    code.starts_with("invalid_")
-                        || matches!(code, "classroom_rejected" | "classroom_response")
-                }))
+            || data["error_code"].as_str().is_some_and(|code| {
+                code.starts_with("invalid_")
+                    || matches!(code, "classroom_rejected" | "classroom_response")
+            }))
 }
 
 fn mismatched_source() -> Value {
