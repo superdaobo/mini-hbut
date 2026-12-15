@@ -1,168 +1,139 @@
-//! 教学评教（#439）
-//!
-//! - UI：一键满分 + 确认 / 不再询问已由前端实现
-//! - 协议：教管一体化 list/form/submit 待 MCP 抓包；当前返回友好空态
-//! - 纯函数：满分答案填充可单测，便于协议对接后直接复用
+//! 学生评教（#439）。只读取「我评价的」及其课程进度，填写和提交在超星官方页面完成。
+//! 参见 docs/protocol/teaching-eval.md。
 
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+mod http;
+#[cfg(test)]
+mod tests;
 
 use crate::http_client::HbutClient;
+use serde::{Deserialize, Serialize, Serializer};
+use std::time::Duration;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TeachingEvalListResponse {
-    pub success: bool,
-    pub protocol_ready: bool,
-    pub items: Vec<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EvalError {
+    NeedLogin,
+    Denied,
+    SessionChanged,
+    Unavailable,
+    InvalidResponse,
+    NotFound,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TeachingEvalFormResponse {
-    pub success: bool,
-    pub eval_id: String,
-    pub questions: Vec<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
+pub(crate) fn check_student(client: &HbutClient, requested: Option<&str>) -> Result<(), EvalError> {
+    let user = client.user_info.as_ref().ok_or(EvalError::NeedLogin)?;
+    let account = user.student_id.trim();
+    if !client.is_logged_in || account.is_empty() {
+        return Err(EvalError::NeedLogin);
+    }
+    if user.role.is_teacher() {
+        return Err(EvalError::Denied);
+    }
+    if requested.is_some_and(|id| id.trim() != account) {
+        return Err(EvalError::SessionChanged);
+    }
+    Ok(())
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TeachingEvalSubmitResponse {
-    pub success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
+// 问卷编号在 JavaScript 中保留为字符串，避免超过 Number 安全整数范围。
+fn serialize_id<S: Serializer>(id: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(id)
 }
 
-/// 默认主观题短评（与前端 TeachingEvalView 保持一致语义）
-pub const DEFAULT_COMMENT_TEMPLATE: &str = "认真负责，收获很大。";
+// 只反序列化界面所需字段。问卷开放状态与个人完成状态是两个独立维度。
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "camelCase"))]
+struct Survey {
+    #[serde(
+        rename(deserialize = "questionnaireId"),
+        serialize_with = "serialize_id"
+    )]
+    id: u64,
+    title: String,
+    questionnaire_type: Option<i32>,
+    evaluate_obj_type: Option<i32>,
+    already_type: Option<i32>,
+    granter_type: Option<i32>,
+    questionnaire_status: Option<i32>,
+    is_stop_send: Option<i32>,
+    has_finished: Option<i32>,
+    submit_count: Option<u32>,
+    total_grant_count: Option<u32>,
+    start_time: Option<String>,
+    end_time: Option<String>,
+}
 
-/// 将题目列表填为满分 / 默认评语。`kind` 支持 score/rate/text。
-pub fn apply_full_score_answers(questions: &[Value], comment_template: &str) -> Vec<Value> {
-    questions
-        .iter()
-        .map(|q| {
-            let mut obj = q.clone();
-            let kind = obj
-                .get("kind")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            match kind.as_str() {
-                "score" | "rate" => {
-                    let max = obj
-                        .get("max_score")
-                        .and_then(|v| v.as_f64())
-                        .or_else(|| {
-                            obj.get("max_score")
-                                .and_then(|v| v.as_i64())
-                                .map(|n| n as f64)
-                        })
-                        .unwrap_or(10.0);
-                    if let Some(map) = obj.as_object_mut() {
-                        map.insert("value".into(), json!(max));
-                    }
-                }
-                "text" => {
-                    let empty = obj
-                        .get("value")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.trim().is_empty())
-                        .unwrap_or(true);
-                    if empty {
-                        if let Some(map) = obj.as_object_mut() {
-                            map.insert("value".into(), json!(comment_template));
-                        }
-                    }
-                }
-                _ => {}
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "camelCase"))]
+struct Subject {
+    course_name: Option<String>,
+    already_name: Option<String>,
+    teacher_name: Option<String>,
+    is_audit: Option<i32>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "camelCase"))]
+struct Target {
+    #[serde(skip_serializing)]
+    grant_id: u64,
+    submit_status: Option<i32>,
+    already_object: Option<Subject>,
+}
+
+#[derive(Serialize)]
+struct Detail {
+    #[serde(serialize_with = "serialize_id")]
+    eval_id: u64,
+    targets: Vec<Target>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct EvaluationData {
+    items: Vec<Survey>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<Detail>,
+}
+
+fn survey_id(input: &str) -> Result<u64, EvalError> {
+    let id = input.parse::<u64>().map_err(|_| EvalError::NotFound)?;
+    if id == 0 || input != id.to_string() {
+        return Err(EvalError::NotFound);
+    }
+    Ok(id)
+}
+
+impl http::Api<'_> {
+    async fn query(&self, selected: Option<u64>) -> Result<EvaluationData, EvalError> {
+        let items = self.read_all(None, |item: &Survey| item.id).await?;
+        if items.iter().any(|item| item.title.trim().is_empty()) {
+            return Err(EvalError::InvalidResponse);
+        }
+        // 只查询当前会话“我评价的”中存在的问卷。同步带回新列表，从官网返回后无需单独刷新列表。
+        let detail = if let Some(eval_id) = selected {
+            if !items.iter().any(|item| item.id == eval_id) {
+                return Err(EvalError::NotFound);
             }
-            obj
-        })
-        .collect()
-}
-
-/// 待评列表。协议未对接：空列表 + 友好 message，不 panic。
-pub async fn list_evals(client: &HbutClient) -> TeachingEvalListResponse {
-    let _ = client;
-    // TODO: MCP 抓包后对接教管一体化学生评教 list API（见 docs/protocol/teaching-eval.md）
-    TeachingEvalListResponse {
-        success: true,
-        protocol_ready: false,
-        items: vec![],
-        message: Some(
-            "评教协议待对接：请在开放评教时段使用官方入口；后续版本将补齐列表与提交。".to_string(),
-        ),
-    }
-}
-
-pub async fn fetch_form(client: &HbutClient, eval_id: &str) -> TeachingEvalFormResponse {
-    let _ = client;
-    let questions = vec![
-        json!({
-            "id": "q1",
-            "kind": "score",
-            "title": "总体评分（协议占位）",
-            "max_score": 10,
-            "value": 0
-        }),
-        json!({
-            "id": "q2",
-            "kind": "text",
-            "title": "意见建议（协议占位）",
-            "value": ""
-        }),
-    ];
-    TeachingEvalFormResponse {
-        success: true,
-        eval_id: eval_id.to_string(),
-        questions: apply_full_score_answers(&questions, DEFAULT_COMMENT_TEMPLATE),
-        message: Some("当前为占位表单，提交将返回未对接提示。".to_string()),
-    }
-}
-
-pub async fn submit_eval(
-    client: &HbutClient,
-    eval_id: &str,
-    _answers: &[Value],
-    _quick_full_score: bool,
-) -> TeachingEvalSubmitResponse {
-    let _ = (client, eval_id);
-    TeachingEvalSubmitResponse {
-        success: false,
-        message: Some("评教提交协议尚未对接，请暂用教管一体化官方「学生评教」。".to_string()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn full_score_fills_max_and_default_comment() {
-        let qs = vec![
-            json!({"id":"q1","kind":"score","max_score":5,"value":1}),
-            json!({"id":"q2","kind":"text","value":""}),
-            json!({"id":"q3","kind":"text","value":"已有内容"}),
-        ];
-        let out = apply_full_score_answers(&qs, DEFAULT_COMMENT_TEMPLATE);
-        assert_eq!(out[0]["value"], json!(5.0));
-        assert_eq!(out[1]["value"], json!(DEFAULT_COMMENT_TEMPLATE));
-        assert_eq!(out[2]["value"], json!("已有内容"));
-    }
-
-    #[test]
-    fn submit_without_protocol_is_friendly_failure() {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build();
-        // 不依赖 HbutClient 真机：直接构造响应语义
-        let resp = TeachingEvalSubmitResponse {
-            success: false,
-            message: Some("评教提交协议尚未对接".into()),
+            let targets = self
+                .read_all(Some(eval_id), |item: &Target| item.grant_id)
+                .await?;
+            Some(Detail { eval_id, targets })
+        } else {
+            None
         };
-        assert!(!resp.success);
-        assert!(resp.message.as_deref().unwrap_or("").contains("未对接"));
-        let _ = rt; // keep tokio optional
+        Ok(EvaluationData { items, detail })
     }
+}
+
+pub(crate) async fn query(
+    client: &HbutClient,
+    requested: Option<&str>,
+    eval_id: Option<&str>,
+) -> Result<EvaluationData, EvalError> {
+    check_student(client, requested)?;
+    let selected = eval_id.map(survey_id).transpose()?;
+    let api = http::Api::new(client)?;
+    tokio::time::timeout(Duration::from_secs(20), api.query(selected))
+        .await
+        .map_err(|_| EvalError::Unavailable)?
 }

@@ -1,279 +1,133 @@
-<script setup>
-/**
- * 教学评教 — 列表/表单 + 一键满分并提交（确认 / 不再询问）
- * Issue: #439
- */
-import { computed, onMounted, ref } from 'vue'
-import { invokeNative, isTauriRuntime } from '../platform/native'
-import { showToast } from '../utils/toast'
-import { useI18n, tf } from '../utils/app_i18n'
-import { openExternal } from '../utils/external_link'
-import { TPageHeader, TEmptyState, TModal } from './templates'
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useModalOverlay } from '../composables/useModalOverlay'
+import {
+  OFFICIAL_EVAL_URL, evaluationProgress, surveyState, targetState, type EvaluationTarget
+} from '../features/academic/teachingEvaluation'
+import { useTeachingEvaluation } from '../features/academic/useTeachingEvaluation'
+import { tf, useI18n } from '../utils/app_i18n'
+import { TEmptyState, TModal, TPageHeader } from './templates'
 
-const emit = defineEmits(['back'])
-
-// i18n（#794 批次 I）
+const props = defineProps<{ studentId: string }>()
+defineEmits<{ back: [] }>()
 const { t } = useI18n()
-const SKIP_KEY = 'hbu_teaching_eval_skip_confirm'
-// 默认评语模板（数据格式值：随表单提交到教务，必须为中文原文，\u 转义通过 CJK 扫描）
-const COMMENT_TEMPLATE = '\u8ba4\u771f\u8d1f\u8d23\uff0c\u6536\u83b7\u5f88\u5927\u3002'
+const {
+  items, selected, targets, loading, error, opening, openFailed, select, close, refresh, openOfficial
+} = useTeachingEvaluation(() => props.studentId.trim())
 
-const loading = ref(false)
-const submitting = ref(false)
-const error = ref('')
-const items = ref([])
-const selected = ref(null)
-const form = ref(null)
-const showConfirm = ref(false)
-const skipConfirm = ref(false)
-const protocolReady = ref(true)
+const detailOpen = computed(() => !!selected.value)
+useModalOverlay(detailOpen, close, '.te-detail')
 
-const pending = computed(() => items.value.filter((i) => i.status !== 'done'))
-const done = computed(() => items.value.filter((i) => i.status === 'done'))
-
-// #1336 P3-A：后端 `modules/teaching_eval.rs` 目前是桩（list/form/submit 均无真实 HTTP，
-// `protocol_ready` 恒 false、提交恒 success=false）。在协议对接前，页面明确标注「暂未支持」
-// 并给出官方入口，避免用户对着占位题目白点提交。
-const OFFICIAL_EVAL_URL = 'https://jwxt.hbut.edu.cn/admin/?loginType=1'
-
-const openOfficialEval = async () => {
-  try {
-    await openExternal(OFFICIAL_EVAL_URL)
-  } catch (e) {
-    showToast(String(e?.message || e || t('eval.error.loadFailed')))
-  }
-}
-
-const loadSkip = () => {
-  try {
-    skipConfirm.value = localStorage.getItem(SKIP_KEY) === '1'
-  } catch {
-    skipConfirm.value = false
-  }
-}
-
-const saveSkip = (value) => {
-  try {
-    if (value) localStorage.setItem(SKIP_KEY, '1')
-    else localStorage.removeItem(SKIP_KEY)
-  } catch {
-    /* ignore */
-  }
-  skipConfirm.value = !!value
-}
-
-const fetchList = async () => {
-  loading.value = true
-  error.value = ''
-  try {
-    if (!isTauriRuntime()) throw new Error(t('eval.error.clientOnly'))
-    const res = await invokeNative('teaching_eval_list', {})
-    protocolReady.value = res?.protocol_ready !== false
-    items.value = Array.isArray(res?.items) ? res.items : []
-    if (res?.message && !items.value.length) {
-      error.value = String(res.message)
-    }
-  } catch (e) {
-    error.value = String(e?.message || e || t('eval.error.loadFailed'))
-    protocolReady.value = false
-  } finally {
-    loading.value = false
-  }
-}
-
-const openItem = async (item) => {
-  selected.value = item
-  form.value = null
-  try {
-    if (!isTauriRuntime()) return
-    const res = await invokeNative('teaching_eval_form', { evalId: item.id, eval_id: item.id })
-    form.value = res || null
-  } catch (e) {
-    showToast(String(e?.message || e || t('eval.error.formFailed')))
-  }
-}
-
-const fillFullScore = () => {
-  if (!form.value?.questions) return
-  form.value = {
-    ...form.value,
-    questions: form.value.questions.map((q) => {
-      if (q.kind === 'score' || q.kind === 'rate') {
-        return { ...q, value: q.max_score ?? 10 }
-      }
-      if (q.kind === 'text' && (!q.value || !String(q.value).trim())) {
-        return { ...q, value: COMMENT_TEMPLATE }
-      }
-      return q
-    })
-  }
-  showToast(t('eval.toast.fullScoreFilled'))
-}
-
-const doSubmit = async () => {
-  if (!selected.value) return
-  submitting.value = true
-  try {
-    fillFullScore()
-    const res = await invokeNative('teaching_eval_submit', {
-      evalId: selected.value.id,
-      eval_id: selected.value.id,
-      answers: form.value?.questions || [],
-      quickFullScore: true,
-      quick_full_score: true
-    })
-    if (res?.success === false) throw new Error(res?.message || t('eval.error.submitFailed'))
-    showToast(t('eval.toast.submitted'))
-    selected.value = null
-    form.value = null
-    await fetchList()
-  } catch (e) {
-    showToast(String(e?.message || e || t('eval.error.submitFailed')))
-  } finally {
-    submitting.value = false
-    showConfirm.value = false
-  }
-}
-
-const onQuickSubmit = () => {
-  if (skipConfirm.value) {
-    void doSubmit()
-    return
-  }
-  showConfirm.value = true
-}
-
-const confirmSubmit = (remember) => {
-  if (remember) saveSkip(true)
-  void doSubmit()
-}
-
-const resetSkipPreference = () => {
-  saveSkip(false)
-  showToast(t('eval.toast.confirmRestored'))
-}
-
-onMounted(() => {
-  loadSkip()
-  void fetchList()
+const sections = computed(() => {
+  const rows = items.value.map(item => ({
+    item, state: surveyState(item), progress: evaluationProgress(item),
+    kind: item.questionnaire_type === 1 ? 'survey' : item.questionnaire_type === 2 ? 'teaching' : 'other'
+  }))
+  const pending = rows.filter(row => row.state === 'pending')
+  return [
+    { label: 'pending', rows: pending },
+    { label: pending.length ? 'others' : 'all', rows: rows.filter(row => row.state !== 'pending') }
+  ].filter(section => section.rows.length)
 })
+
+function subjectLines({ already_object: subject }: EvaluationTarget) {
+  const course = subject?.course_name?.trim()
+  const teacher = subject?.teacher_name?.trim() || subject?.already_name?.trim()
+  return { title: course || teacher, subtitle: course && teacher !== course ? teacher : '' }
+}
+
+const entries = computed(() => targets.value.map(row => ({
+  ...subjectLines(row), state: targetState(row)
+})))
 </script>
 
 <template>
   <div class="te-page">
-    <TPageHeader
-      :title="t('eval.title')"
-      :subtitle="selected ? selected.title : t('eval.subtitle.pending')"
-      @back="selected ? ((selected = null), (form = null)) : emit('back')"
-    />
-
-    <div class="te-body">
-      <div class="te-toolbar">
-        <button type="button" class="te-btn" :disabled="loading" @click="fetchList">
-          {{ loading ? t('eval.action.refreshing') : t('common.refresh') }}
-        </button>
-        <button v-if="skipConfirm" type="button" class="te-btn ghost" @click="resetSkipPreference">
-          {{ t('eval.action.resetSkip') }}
-        </button>
-      </div>
-
-      <p v-if="error" class="te-error">{{ error }}</p>
-
-      <!-- #1336 P3-A：后端评教协议未对接（protocol_ready=false）时，明确告知「暂未支持」
-           并提供官方入口；不再展示占位题目与可点提交，避免用户白点后失败。 -->
-      <section v-if="!protocolReady" class="card-surface te-unsupported">
-        <h3 class="te-title">{{ t('eval.unsupported.title') }}</h3>
-        <p class="te-meta">{{ t('eval.unsupported.body') }}</p>
-        <div class="te-actions">
-          <button type="button" class="te-btn primary" @click="openOfficialEval">
-            {{ t('eval.unsupported.openOfficial') }}
-          </button>
-        </div>
-      </section>
-
-      <template v-else-if="!selected">
-        <h3 class="te-h">{{ tf('eval.list.pending', { n: pending.length }) }}</h3>
-        <TEmptyState
-          v-if="!loading && !pending.length"
-          type="empty"
-          :message="t('eval.list.emptyPending')"
-        />
+    <TPageHeader :title="t('eval.title')" @back="$emit('back')">
+      <template #actions>
         <button
-          v-for="item in pending"
-          :key="item.id"
-          type="button"
-          class="card-surface te-row"
-          @click="openItem(item)"
+          type="button" class="te-refresh" :disabled="loading" data-lg-touch="round"
+          :aria-label="t('common.refresh')" @click="refresh"
         >
-          <div class="te-title">{{ item.title || item.course_name || t('eval.list.taskFallback') }}</div>
-          <div class="te-meta">{{ item.teacher || item.teacher_name || '' }} · {{ t('eval.list.pendingMeta') }}</div>
-        </button>
-
-        <h3 class="te-h">{{ tf('eval.list.done', { n: done.length }) }}</h3>
-        <button
-          v-for="item in done"
-          :key="item.id"
-          type="button"
-          class="card-surface te-row muted"
-          @click="openItem(item)"
-        >
-          <div class="te-title">{{ item.title || item.course_name || t('eval.list.taskFallback') }}</div>
-          <div class="te-meta">{{ t('eval.list.doneMeta') }}</div>
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
         </button>
       </template>
+    </TPageHeader>
 
-      <section v-else class="card-surface">
-        <h3 class="te-title">{{ selected.title || selected.course_name }}</h3>
-        <p class="te-meta">{{ selected.teacher || selected.teacher_name }}</p>
+    <div class="te-body">
+      <div class="te-intro">
+        <span>{{ t('eval.allTerms') }}</span>
+        <button type="button" class="te-link" :disabled="opening" @click="openOfficial">
+          {{ t('eval.official') }}
+          <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
+        </button>
+      </div>
+      <p v-if="openFailed && !selected" class="te-error" role="alert">
+        {{ t('eval.error.open') }} <span class="te-url">{{ OFFICIAL_EVAL_URL }}</span>
+      </p>
 
-        <div v-if="form?.questions?.length" class="te-form">
-          <div v-for="(q, idx) in form.questions" :key="q.id || idx" class="te-q">
-            <div class="te-q-title">{{ idx + 1 }}. {{ q.title || q.label }}</div>
-            <input
-              v-if="q.kind === 'score' || q.kind === 'rate'"
-              v-model.number="q.value"
-              type="number"
-              :min="0"
-              :max="q.max_score || 10"
-              class="te-input"
-            />
-            <textarea
-              v-else-if="q.kind === 'text'"
-              v-model="q.value"
-              class="te-input te-textarea"
-              rows="3"
-            />
-            <p v-else class="te-meta">{{ tf('eval.form.questionType', { kind: q.kind || t('eval.form.kind.unknown') }) }}</p>
-          </div>
-        </div>
-        <TEmptyState v-else type="empty" :message="t('eval.form.empty')" />
+      <TEmptyState v-if="loading && !selected" type="loading" role="status" />
+      <TEmptyState v-else-if="error && !selected" type="error" :message="t('eval.error.' + error)" role="alert">
+        <button v-if="error !== 'client_only'" type="button" class="te-link" @click="refresh">
+          {{ t('common.retry') }}
+        </button>
+      </TEmptyState>
+      <TEmptyState v-else-if="!items.length" :message="t('eval.empty')" role="status" />
 
-        <div class="te-actions">
-          <button type="button" class="te-btn" @click="fillFullScore">{{ t('eval.action.fullScore') }}</button>
-          <button
-            type="button"
-            class="te-btn primary"
-            :disabled="submitting"
-            @click="onQuickSubmit"
-          >
-            {{ submitting ? t('eval.action.submitting') : t('eval.action.quickSubmit') }}
-          </button>
-        </div>
+      <section v-for="section in sections" :key="section.label" class="te-section">
+        <h2>{{ t('eval.' + section.label) }} <span>{{ section.rows.length }}</span></h2>
+        <button
+          v-for="{ item, state, progress, kind } in section.rows" :key="item.id" type="button"
+          class="te-row" aria-haspopup="dialog" @click="select(item)"
+        >
+          <span class="te-line">
+            <span class="te-kind">{{ t('eval.' + kind) }}</span>
+            <span class="te-badge" :data-state="state">{{ t('eval.status.' + state) }}</span>
+          </span>
+          <strong class="te-name">{{ item.title }}</strong>
+          <span v-if="state === 'upcoming' && item.start_time" class="te-date">
+            {{ tf('eval.starts', { time: item.start_time }) }}
+          </span>
+          <span v-else-if="item.end_time" class="te-date">{{ tf('eval.due', { time: item.end_time }) }}</span>
+          <span v-if="progress" class="te-progress">
+            <span class="te-track" aria-hidden="true">
+              <span :style="{ width: (100 * progress.count / progress.total) + '%' }"></span>
+            </span>
+            <span>{{ tf('eval.progress', progress) }}</span>
+          </span>
+        </button>
       </section>
     </div>
 
-    <TModal :visible="showConfirm" :title="t('eval.confirm.title')" @close="showConfirm = false">
-      <p>{{ t('eval.confirm.text') }}</p>
-      <label class="te-check">
-        <input v-model="skipConfirm" type="checkbox" />
-        {{ t('eval.confirm.noMoreAsk') }}
-      </label>
-      <div class="te-actions">
-        <button type="button" class="te-btn" @click="showConfirm = false">{{ t('common.cancel') }}</button>
-        <button type="button" class="te-btn primary" @click="confirmSubmit(skipConfirm)">
-          {{ t('eval.confirm.submit') }}
-        </button>
+    <TModal :visible="detailOpen" :title="selected?.title" width="480px" @close="close">
+      <div class="te-detail">
+        <TEmptyState v-if="loading" type="loading" role="status" />
+        <p v-else-if="error" class="te-error" role="alert">{{ t('eval.error.' + error) }}</p>
+        <p v-else-if="!entries.length" class="te-help">{{ t('eval.emptyTargets') }}</p>
+        <ul v-else class="te-targets" tabindex="0" :aria-label="selected?.title">
+          <li v-for="(entry, index) in entries" :key="index" class="te-line">
+            <div class="te-subject">
+              <strong>{{ entry.title || tf('eval.target', { n: index + 1 }) }}</strong>
+              <span v-if="entry.subtitle">{{ entry.subtitle }}</span>
+            </div>
+            <span class="te-badge" :data-state="entry.state">{{ t('eval.status.' + entry.state) }}</span>
+          </li>
+        </ul>
+        <p v-if="openFailed" class="te-error" role="alert">
+          {{ t('eval.error.open') }} <span class="te-url">{{ OFFICIAL_EVAL_URL }}</span>
+        </p>
+        <p v-else-if="selected && surveyState(selected) === 'pending'" class="te-help">{{ t('eval.instructions') }}</p>
       </div>
+
+      <template #footer>
+        <button type="button" class="te-refresh" data-lg-touch="round" :disabled="loading" :aria-label="t('common.refresh')" @click="refresh">
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+        </button>
+        <button type="button" class="te-visit" :disabled="opening" @click="openOfficial">
+          {{ t(selected && surveyState(selected) === 'pending' ? 'eval.fill' : 'eval.view') }}
+          <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
+        </button>
+      </template>
     </TModal>
   </div>
 </template>
@@ -281,136 +135,109 @@ onMounted(() => {
 <style scoped>
 .te-page {
   min-height: 100%;
-  background: #f6fafe;
-  color: #1e293b;
-  padding-bottom: 104px;
+  color: var(--ui-text);
+  padding-bottom: calc(96px + var(--app-safe-bottom, 0px));
 }
 .te-body {
-  padding: 12px 16px 0;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 0 var(--ui-space-md);
+}
+.te-intro, .te-line, .te-progress, .te-section h2 {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.te-toolbar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.te-btn {
-  border: 1px solid var(--ui-border, #d0d7e2);
-  background: var(--ui-surface, #fff);
-  color: var(--ui-text, #0f172a);
-  border-radius: 10px;
-  padding: 8px 12px;
-  font-size: 13px;
-}
-.te-btn.primary {
-  background: #7c3aed;
-  border-color: #7c3aed;
-  color: #fff;
-}
-.te-btn.ghost {
-  background: transparent;
-}
-.te-error {
-  color: #dc2626;
-  font-size: 13px;
-}
-.te-warn {
-  color: #b45309;
-  font-size: 13px;
-}
-/* #1336 P3-A：协议未对接时的「暂未支持」提示卡 */
-.te-unsupported {
-  border-left: 3px solid #f59e0b;
-  padding: 16px;
-}
-.te-unsupported .te-title {
-  margin: 0 0 6px;
-}
-.te-unsupported .te-meta {
-  margin: 0 0 12px;
-  line-height: 1.6;
-}
-.te-h {
-  margin: 8px 0 4px;
-  font-size: 14px;
-}
-.card-surface {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 12px;
-  text-align: left;
-  color: inherit;
-  box-shadow: 0 4px 15px rgba(15, 23, 42, 0.04);
-}
-.te-row {
-  width: 100%;
-  cursor: pointer;
-}
-.te-row.muted {
-  opacity: 0.85;
-}
-.te-title {
-  font-weight: 600;
-  font-size: 14px;
-}
-.te-meta {
-  font-size: 12px;
-  color: var(--ui-muted, #64748b);
-  margin-top: 4px;
-}
-.te-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 12px;
-}
-.te-q-title {
-  font-size: 13px;
-  margin-bottom: 6px;
-}
-.te-input {
-  width: 100%;
-  border: 1px solid var(--ui-border, #d0d7e2);
-  border-radius: 8px;
-  padding: 8px;
-  background: var(--ui-bg, #fff);
-  color: inherit;
-}
-.te-textarea {
-  resize: vertical;
-}
-.te-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 14px;
-}
-.te-check {
-  display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  margin: 12px 0;
-  font-size: 13px;
+  gap: var(--ui-space-sm);
 }
-html.dark .te-page {
-  background: var(--ui-bg, #0b1220);
-  color: var(--ui-text, #e2e8f0);
+.te-intro, .te-kind, .te-date, .te-help, .te-subject span, .te-progress {
+  color: var(--ui-muted);
+  font-size: calc(13px * var(--ui-font-scale));
 }
-html.dark .card-surface {
-  background: var(--ui-surface, #111827);
-  border-color: #334155;
+.te-refresh, .te-link, .te-visit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+  color: color-mix(in srgb, var(--ui-primary) 48%, var(--ui-text));
 }
-html.dark .te-btn {
-  background: #1e293b;
-  border-color: #334155;
-  color: #e2e8f0;
+.te-refresh { min-width: 44px; border-radius: 50%; }
+.te-link .material-symbols-outlined, .te-visit .material-symbols-outlined { font-size: 17px; }
+.te-visit {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-primary);
+  color: white;
 }
-html.dark .te-btn.primary {
-  background: #7c3aed;
-  border-color: #7c3aed;
-  color: #fff;
+button:disabled { opacity: 0.55; }
+.te-section { margin-top: var(--ui-space-sm); }
+.te-section + .te-section { margin-top: var(--ui-space-lg); }
+.te-section h2 {
+  justify-content: flex-start;
+  font-size: calc(16px * var(--ui-font-scale));
+  font-weight: 700;
 }
+.te-section h2 span { font-size: 0.86em; color: var(--ui-muted); }
+.te-row {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin-top: var(--ui-space-sm);
+  padding: var(--ui-space-md);
+  border: 1px solid var(--ui-surface-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.te-row:active { background: var(--ui-primary-soft); }
+.te-name { font-size: calc(16px * var(--ui-font-scale)); line-height: 1.45; }
+.te-badge {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  color: var(--ui-muted);
+  background: var(--ui-surface-muted);
+  border-radius: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
+  font-weight: 600;
+}
+.te-badge:is([data-state="pending"], [data-state="draft"], [data-state="unrated"]) {
+  background: var(--ui-primary-soft);
+  color: var(--ui-text-secondary);
+  color: color-mix(in srgb, var(--ui-primary) 48%, var(--ui-text));
+}
+.te-badge:is([data-state="submitted"], [data-state="done"])::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--ui-success);
+  vertical-align: 0.12em;
+}
+.te-progress { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.te-track { flex: 1; height: 5px; border-radius: 8px; background: var(--ui-border-subtle); }
+.te-track span { display: block; height: 100%; background: var(--ui-primary); border-radius: inherit; }
+.te-targets {
+  max-height: 40vh;
+  max-height: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  margin: 0;
+}
+.te-targets li { padding: 10px 0; }
+.te-targets li + li { border-top: 1px solid var(--ui-border-subtle); }
+.te-subject { display: grid; min-width: 0; overflow-wrap: anywhere; font-size: calc(14px * var(--ui-font-scale)); }
+.te-help, .te-error { margin: 12px 0 0; line-height: 1.55; }
+.te-error, .te-body :deep(.t-state--error .t-state__message) {
+  color: var(--ui-text-secondary);
+  color: color-mix(in srgb, var(--ui-danger) 52%, var(--ui-text));
+  opacity: 1;
+}
+.te-url { display: block; user-select: text; overflow-wrap: anywhere; color: var(--ui-text); }
 </style>

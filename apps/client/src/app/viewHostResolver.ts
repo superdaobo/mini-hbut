@@ -51,6 +51,7 @@ const STANDARD_DASHBOARD_LOGOUT_VIEWS = new Set([
 ])
 
 const STANDARD_DASHBOARD_STUDENT_VIEWS = new Set([
+  'teaching_eval',
   'transactions',
   'campus_guide',
   'resource_share',
@@ -60,7 +61,6 @@ const STANDARD_DASHBOARD_STUDENT_VIEWS = new Set([
 
 const STANDARD_DASHBOARD_PLAIN_VIEWS = new Set([
   'grade_distribution',
-  'teaching_eval',
   'broadband',
   'sports_venue',
   'teacherteaching',

@@ -92,6 +92,16 @@ const createMockContext = (overrides: {
 }
 
 describe('viewHostResolver (#1445)', () => {
+  it('评教列表绑定当前学生账号，切号后能丢弃上个账号的响应', () => {
+    const ctx = createMockContext({ currentView: 'teaching_eval', studentId: 'first' })
+    const first = resolveActiveViewDescriptor(ctx)
+    expect(first?.props.studentId).toBe('first')
+    expect(first?.cacheable).toBe(false)
+    expect(first?.listeners.back).toBe(ctx.handlers.handleBackToDashboard)
+    ctx.state.studentId.value = 'second'
+    expect(resolveActiveViewDescriptor(ctx)?.props.studentId).toBe('second')
+  })
+
   it('课表目标只保留合法日期和节次，普通跳转清理之前的定位', () => {
     const { state } = createMockContext({ currentView: 'schedule' })
     applyHomeTarget(state, 'schedule', { date: '2026-12-14', period: 5, name: 'ignored' })
