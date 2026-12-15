@@ -2,7 +2,7 @@
 import { timeSchedule, periodClocks } from '../domain/academicPeriods'
 import { formatLocalDateKey } from '../domain/civilDate'
 import { classroomSlotFrom, filtersForSlot, matchesClassroomSlot } from '../domain/classroomSlot'
-import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
+import { ref, shallowRef, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import axios from 'axios'
 import { fetchWithCache, LONG_TTL, SHORT_TTL } from '../utils/api.js'
 import { createAcademicRequests } from '../features/academic/academicRequests'
@@ -77,7 +77,8 @@ const displayBuildingName = (name) => {
 // 状态
 const loading = ref(false)
 const buildings = ref([])
-const classrooms = ref([])
+// 全校查询常有上千条。结果只整体替换，避免渲染与离线保存时深度代理每间教室。
+const classrooms = shallowRef([])
 const displayLimit = ref(50) // 初始显示 50 条，避免大量 DOM 导致卡顿
 const errorMsg = ref('')
 const offline = ref(false)
@@ -235,6 +236,7 @@ const writeClassroomSnapshot = (queryFilters, timestamp) => {
 
 const applyClassroomSnapshot = (snapshot, options = {}) => {
   if (!snapshot) return false
+  displayLimit.value = 50
   filters.value = {
     week: String(snapshot.filters?.week || '').trim(),
     weekday: String(snapshot.filters?.weekday || '').trim(),

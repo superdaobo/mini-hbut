@@ -199,9 +199,11 @@ impl Grid {
             return Err(QueryError::Rejected);
         }
         let total = count(&data["total"]).ok_or(QueryError::Unexpected)?;
-        let pages = count(&data["totalPages"])
-            .ok_or(QueryError::Unexpected)?
-            .max(1);
+        let pages = match count(&data["totalPages"]) {
+            Some(0) if total == 0 => 1,
+            Some(n) if n > 0 => n,
+            _ => return Err(QueryError::Unexpected),
+        };
         let current = count(&data["page"]).ok_or(QueryError::Unexpected)?;
         let Value::Array(rows) = data["results"].take() else {
             return Err(QueryError::Unexpected);
@@ -247,14 +249,23 @@ pub(crate) async fn rooms(
     base: &str,
     filters: &Filters<'_>,
 ) -> Result<Vec<Value>, QueryError> {
+    let fetch = |page| response_text(filters.request(client, base, page), QUERY_PATH);
     let mut grid = Grid::default();
-    for page in 1..=MAX_PAGES {
-        let body = response_text(filters.request(client, base, page), QUERY_PATH).await?;
-        if grid.append(page, filters, &body)? {
-            return Ok(grid.rows);
+    if grid.append(1, filters, &fetch(1).await?)? {
+        return Ok(grid.rows);
+    }
+    // 首屏验证页数后才继续。剩余页最多两个在途，请求可以乱序完成，校验和合并仍按页码。
+    let (_, pages) = grid.expected.ok_or(QueryError::Unexpected)?;
+    for page in (2..=pages).step_by(2) {
+        if page == pages {
+            grid.append(page, filters, &fetch(page).await?)?;
+        } else {
+            let (first, second) = tokio::try_join!(fetch(page), fetch(page + 1))?;
+            grid.append(page, filters, &first)?;
+            grid.append(page + 1, filters, &second)?;
         }
     }
-    Err(QueryError::Unexpected)
+    Ok(grid.rows)
 }
 
 impl HbutClient {

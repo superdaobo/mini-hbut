@@ -142,6 +142,39 @@ async fn student_requests_use_student_menu_and_follow_jqgrid_page_numbers() {
 }
 
 #[tokio::test]
+async fn later_pages_merge_in_order_and_one_failed_page_discards_the_partial_list() {
+    let client = Client::builder().no_proxy().build().unwrap();
+    for failed in [false, true] {
+        let server = MockServer::start().await;
+        for n in 1..=3 {
+            let mut data = page(n, &n.to_string());
+            data["total"] = json!(3);
+            data["totalPages"] = json!(3);
+            let response = if n == 3 && failed {
+                ResponseTemplate::new(403).set_delay(std::time::Duration::from_millis(15))
+            } else {
+                ResponseTemplate::new(200).set_body_json(data).set_delay(
+                    std::time::Duration::from_millis(if n == 2 { 60 } else { 0 }),
+                )
+            };
+            Mock::given(method("POST"))
+                .and(path(QUERY_PATH))
+                .and(body_string_contains(format!("page.pn={n}")))
+                .respond_with(response)
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let result = rooms(&client, &server.uri(), &sample()).await;
+        if failed {
+            assert_eq!(result, Err(QueryError::Denied));
+        } else {
+            assert_eq!(result.unwrap(), vec![room("1"), room("2"), room("3")]);
+        }
+    }
+}
+
+#[tokio::test]
 async fn errors_are_classified_without_exposing_the_server_body() {
     let client = Client::builder().no_proxy().build().unwrap();
     for (status, body, expected) in [
