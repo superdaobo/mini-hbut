@@ -75,6 +75,70 @@ describe('liquid dock interaction', () => {
     expect(Number(css.get('--lg-pill-lift'))).toBe(0)
     expect(dock.isLiquidEngaged.value).toBe(false)
   })
+  it.each([8, 16, 32])('tracks a drag and a reversal without crossing a slot boundary at %d ms frames', async dt => {
+    const { dock, e, step, css, frames, select, bounds } = setup()
+    const pos = () => Number(css.get('--lg-pill-x'))
+    dock.onPointerDown(e(0))
+    expect(Number(css.get('--lg-pill-lift'))).toBeGreaterThan(0)
+    // 用 480ms 拖动三格。正常滑动期间绝不能提前切页。
+    for (let t = dt; t <= 480; t += dt) {
+      const finger = t / 160
+      dock.onPointerMove(e(finger))
+      step(1, dt)
+      expect(pos()).toBeLessThanOrEqual(finger + .001)
+      expect(finger - pos()).toBeLessThan(.14)
+    }
+    expect(select).not.toHaveBeenCalled()
+    dock.onPointerMove(e(1.13))
+    step(96 / dt, dt)
+    expect(pos()).toBeCloseTo(1.13, 2)
+    expect(dock.hoveredTabIndex.value).toBe(1)
+    dock.onPointerUp(e(1.13))
+    await nextTick()
+    expect(dock.hoveredTabIndex.value).toBeNull()
+    expect(select.mock.calls).toEqual([['schedule']])
+    step(300, dt)
+    expect(pos()).toBe(1)
+    expect(frames.size).toBe(0)
+    expect(bounds).toHaveBeenCalledTimes(1)
+  })
+  it('tracks the local contact even during a stationary hold and clears it on cancel', () => {
+    const { dock, e, css, step, frames } = setup()
+    const read = (name: string) => Number.parseFloat(css.get('--lg-' + name)!)
+    dock.onPointerDown(e(.26, 2, 800))
+    step()
+    expect(read('lens-light')).toBeGreaterThan(50)
+    expect(read('glint-x')).toBeLessThan(25)
+    expect(read('lens-y')).toBeGreaterThan(0)
+    expect(frames.size).toBe(0)
+    dock.onPointerMove(e(.26, 2, 760))
+    step()
+    expect(read('lens-y')).toBeLessThan(0)
+    expect(read('lens-y')).toBeGreaterThanOrEqual(-1.6)
+    dock.onPointerCancel(e(.26))
+    step()
+    expect(read('lens-y')).toBe(0)
+    expect(read('lens-light')).toBe(43)
+    expect(read('glint-x')).toBe(50)
+    expect(frames.size).toBe(0)
+  })
+  it('keeps tap travel and lift consistent at the same elapsed time across refresh rates', () => {
+    const samples = [8, 16, 32].map(dt => {
+      const { dock, e, step, css } = setup()
+      dock.onPointerDown(e(2))
+      step(96 / dt, dt)
+      const press = [Number(css.get('--lg-pill-x')), Number(css.get('--lg-pill-lift'))]
+      dock.onPointerUp(e(2))
+      step(96 / dt, dt)
+      const travel = Number(css.get('--lg-pill-x'))
+      dock.dispose()
+      return [...press, travel]
+    })
+    for (let i = 0; i < samples[0].length; i++) {
+      const values = samples.map(sample => sample[i])
+      expect(Math.max(...values) - Math.min(...values)).toBeLessThan(.045)
+    }
+  })
   it('cancels an overshoot and ignores secondary pointers', () => {
     const { dock, step, select, e, css } = setup()
     dock.onPointerDown(e(0))
@@ -149,9 +213,13 @@ describe('liquid dock interaction', () => {
     expect(frames.size).toBe(0)
     setProperty.mockClear()
     dock.syncInitial()
-    expect(setProperty).toHaveBeenCalledTimes(8)
+    const keys = [
+      'pill-x', 'pill-sx', 'pill-sy', 'pill-lift', 'dock-tx',
+      'dock-sx', 'dock-sy', 'glint-x', 'lens-light', 'lens-y'
+    ].map(key => '--lg-' + key)
+    expect(setProperty.mock.calls.map(([name]) => name)).toEqual(keys)
     dock.syncInitial()
-    expect(setProperty).toHaveBeenCalledTimes(8)
+    expect(setProperty).toHaveBeenCalledTimes(keys.length)
   })
   it('leaves platform click handling intact in static mode', () => {
     const { dock, frames, e, select } = setup(false)
