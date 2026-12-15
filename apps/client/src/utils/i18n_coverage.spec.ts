@@ -135,16 +135,14 @@ const clientSrcRoot = resolve(process.cwd(), 'src')
 /**
  * 剥离注释后返回逐行内容（保持行号）。
  * .vue 文件同时包含模板区（HTML 注释）与脚本区（JS 注释），两类注释都要剥离：
- * 先整段移除 <!-- --> 与 [JS 块注释]，再逐行截断 // 行注释。
+ * 用空格遮盖 HTML 与 JS 块注释，保留换行和两侧文本的间隔，再逐行截断 // 行注释。
  * 注意 // 截断对 "https://" 字符串的误伤：截断只会丢弃 CJK 检查范围，
  * 且 URL 中不含 CJK，不会产生假阴性/假阳性风险（URL 出现中文本身也该被查出）。
  */
 const stripComments = (source: string): string[] => {
-  let text = source
-  // 整段移除 HTML 注释（.html 全文与 .vue 模板区）
-  text = text.replace(/<!--[\s\S]*?-->/g, '')
-  // 整段移除 JS 块注释（.ts/.js 全文与 .vue 脚本区）
-  text = text.replace(/\/\*[\s\S]*?\*\//g, '')
+  const text = source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, block =>
+    block.replace(/[^\r\n]/g, ' ')
+  )
   // 再逐行截断行注释
   return text.split('\n').map((line) => {
     const idx = line.indexOf('//')
@@ -153,6 +151,11 @@ const stripComments = (source: string): string[] => {
 }
 
 describe('i18n 完整性契约（#785，#784 各批次共同看守）', () => {
+  it('多行注释保留行号，注释两侧的斜杠不会拼成行注释', () => {
+    const lines = stripComments('<!-- 甲\n乙 -->\n/<!-- 丙 -->/中文\n/* 丁\n戊 */结束')
+    expect(lines.map(line => line.trim())).toEqual(['', '', expect.stringMatching(/^\/ +\/中文$/), '', '结束'])
+  })
+
   it('测试 3：白名单内文件必须存在（防止文件改名/删除后白名单腐化）', () => {
     expect(I18N_MIGRATED_FILES.length).toBeGreaterThan(0)
 

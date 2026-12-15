@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { classCourseDetail, classScheduleForWeek, prepareClassSchedule } from './globalClassSchedule'
 
-const strip = (s: unknown) => String(s).replace(/<[^>]+>/g, '').trim()
+// 只模拟这条课名的转换，验证周视图使用注入的文本处理结果。
+const courseText = (value: unknown) => value === '<b>力学</b>' ? '力学' : String(value).trim()
 const prepare = (rows: Record<string, unknown>[]) =>
-  prepareClassSchedule(rows, strip, () => '未知课程', 12)
+  prepareClassSchedule(rows, courseText, () => '未知课程', 12)
 
 describe('全校课表的班级周视图', () => {
   it('按周挑选匹配的原始行，再稳定排序和去重；始终显示不带周次的课段', () => {
