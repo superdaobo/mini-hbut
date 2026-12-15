@@ -28,8 +28,9 @@ import {
 } from '../utils/game_center/launch'
 import { createModuleHostBridge } from '../utils/game_center/host_bridge'
 import { fetchGameLaunchTicket } from '../utils/game_center/api'
-import { DEFAULT_GAME_PLATFORM_API_BASE } from '../utils/game_center/base'
-import { fetchPointsWallet, fetchPointsDailyTasks } from '../utils/game_center/points'
+import { isOfficialPanel } from '../features/more/panelPoints'
+import { usePlaygroundPanel } from '../features/more/usePlaygroundPanel'
+import PlaygroundPanel from '../features/more/PlaygroundPanel.vue'
 import { createGatedTicketRequest, resolveGameTrustPolicy } from '../utils/game_center/origin_policy'
 import { DEFAULT_GAME_CENTER_FLAGS, resolveEffectiveGameCenterFlags } from '../utils/game_center/flags'
 import { requestGameOpen } from '../utils/game_center/pending_open'
@@ -389,6 +390,7 @@ const tryTrustedRemoteFallback = (reason) => {
 }
 
 const resetFrameState = () => {
+  panel.reset()
   hostBridge?.dispose()
   hostBridge = null
   frameDocument.begin(ready.value)
@@ -457,7 +459,14 @@ const handleFrameSizeMessage = (event) => {
 
   const nextHeight = Math.ceil(Number(payload.height) || 0)
   if (!Number.isFinite(nextHeight) || nextHeight <= 0) return
-  frameDocument.visible()
+  if (!frameDocument.visible()) return
+  if (moduleId.value === 'more_panel' && nextModuleId === moduleId.value &&
+      panel.useLocalPanel(event.origin, payload.identity_mode)) {
+    // 旧版未发起积分握手，卸载该文档并撤销它的权限。兼容界面不接收任何远程脚本。
+    unregisterModuleInstance()
+    hostBridge?.dispose()
+    hostBridge = null
+  }
 }
 
 /**
@@ -483,72 +492,19 @@ const handlePanelPointsRequestMessage = async (event) => {
   if (!/^panel_[a-z0-9_]{8,70}$/i.test(requestId)) return
 
   const currentSrc = frameSrc.value
-  let expectedOrigin = ''
-  let isOfficialPanel = false
-  try {
-    const url = new URL(currentSrc)
-    expectedOrigin = url.origin
-    const validPath = /\/(?:modules|module_bundle\/content)\/[^/]+\/more_panel\/[^/]+\//.test(url.pathname)
-    isOfficialPanel = validPath && (
-      expectedOrigin === 'https://hbut.6661111.xyz' ||
-      // #1165 T04：本机模块内容已迁到独立端口，不能再用写死的 4399
-      (isLocalModuleContentOrigin(expectedOrigin) && isLocalModuleBridgePreviewUrl(currentSrc))
-    )
-  } catch {
-    return
-  }
-  if (!isOfficialPanel || event.origin !== expectedOrigin) return
+  const expectedOrigin = event.origin
+  if (!isOfficialPanel(currentSrc, expectedOrigin)) return
   if (!isGameFrameOriginAllowed(event.origin, frameAllowedOrigins.value)) return
-
-  const initialStudentId = safeText(authStore.verifiedStudentId)
-  const reply = (status, data = {}) => {
-    // 保留原来的窗口与来源，避免 await 后页面被导航到新文档。
-    if (frameRef.value?.contentWindow !== frameWindow || frameSrc.value !== currentSrc) return
-    if (safeText(authStore.verifiedStudentId) !== initialStudentId) return
-    try {
-      frameWindow.postMessage({
-        type: PANEL_POINTS_RESPONSE_TYPE,
-        request_id: requestId,
-        status,
-        ...data
-      }, expectedOrigin)
-      panelIdentitySync.recordPanelPointsStatus(status, initialStudentId)
-    } catch {
-      // 宿主拒绝投递时不输出任何包含玩家信息的日志。
-    }
-  }
-  if (!sessionVerified.value || !initialStudentId) {
-    reply('login_required')
-    return
-  }
-
-  // 两个请求都由宿主代为访问服务端；绝不将凭据或原始响应发入 iframe。
-  const apiBase = safeText(hostFlags.value.api_base) || DEFAULT_GAME_PLATFORM_API_BASE
-  const [walletResult, tasksResult] = await Promise.allSettled([
-    fetchPointsWallet({ apiBase }),
-    fetchPointsDailyTasks({ apiBase })
-  ])
-  if (!sessionVerified.value || safeText(authStore.verifiedStudentId) !== initialStudentId) return
-  if (walletResult.status === 'rejected') {
-    const error = walletResult.reason
-    const status = Number(error?.httpStatus || 0)
-    const code = safeText(error?.code)
-    reply(
-      status === 401 || code === 'LOCAL_AUTH_MISSING' ? 'auth_unavailable' :
-      code === 'FEATURE_DISABLED' || status === 404 ? 'feature_disabled' :
-      status === 403 ? 'auth_unavailable' : 'network_error'
-    )
-    return
-  }
-
-  const wallet = walletResult.value
-  const tasks = tasksResult.status === 'fulfilled' ? tasksResult.value.tasks : null
-  reply('ok', {
-    wallet: { level: wallet.level, coin_balance: wallet.coinBalance },
-    tasks: Array.isArray(tasks)
-      ? { completed: tasks.filter((task) => task.completed === true).length, total: tasks.length }
-      : null
-  })
+  const current = frameDocument.capture()
+  const result = await panel.request()
+  if (!result || !current() || frameRef.value?.contentWindow !== frameWindow || frameSrc.value !== currentSrc) return
+  try {
+    frameWindow.postMessage({
+      type: PANEL_POINTS_RESPONSE_TYPE,
+      request_id: requestId,
+      ...result
+    }, expectedOrigin)
+  } catch { /* 文档已退出 */ }
 }
 
 /**
@@ -568,6 +524,10 @@ const handleOpenModuleMessage = (event) => {
     return
   }
   const targetModuleId = safeText(payload.moduleId || payload.module_id)
+  openGame(targetModuleId)
+}
+
+const openGame = (targetModuleId) => {
   // 空值不处理；也不允许面板要求「打开自己」（会形成自嵌套）
   if (!targetModuleId || targetModuleId === moduleId.value) return
   if (!requestGameOpen(targetModuleId)) return
@@ -649,7 +609,7 @@ const publishGameDiag = (entry) => {
 const rebuildHostBridge = () => {
   hostBridge?.dispose()
   hostBridge = null
-  if (hostDisposed || !ready.value || loadError.value) return
+  if (hostDisposed || !ready.value || loadError.value || localPanel.value) return
   const policy = evaluateGameTrustPolicy()
   // DEV 诊断：闸门结论与失败原因（没有它时「票据为空」无法归因）
   publishGameDiag({
@@ -699,6 +659,7 @@ const tryClassicFallback = () => {
 
 const reloadFrame = () => {
   if (!ready.value) return
+  if (localPanel.value) return panel.refresh()
   // #1168 T07：导航/重载即新实例 —— 旧实例立刻作废（在途取数随 Rust 侧实例注销而失败），
   // 新文档 onload 后再重新登记，避免「旧文档继续借用新实例」。
   unregisterModuleInstance()
@@ -709,15 +670,28 @@ const reloadFrame = () => {
 /** 身份就绪补刷或切号/登出隔离触发的安全重载（递增 frameReloadNonce） */
 const reloadFrameForIdentitySync = () => {
   if (!ready.value) return
+  if (localPanel.value) return panel.refresh()
   unregisterModuleInstance()
   frameReloadNonce.value += 1
   resetFrameState()
 }
 
+const panelAccount = computed(() =>
+  moduleId.value === 'more_panel' && sessionVerified.value && !authStore.isTeacher
+    ? safeText(authStore.verifiedStudentId) : ''
+)
+const panel = usePlaygroundPanel({
+  source: () => frameSrc.value,
+  account: () => panelAccount.value,
+  apiBase: () => safeText(hostFlags.value.api_base),
+  record: (status, account) => panelIdentitySync.recordPanelPointsStatus(status, account)
+})
+const { local: localPanel, snapshot: panelSnapshot } = panel
 const panelIdentitySync = createModuleHostIdentitySyncController({
   getModuleId: () => moduleId.value,
   getVerifiedStudentId: () => safeText(authStore.verifiedStudentId),
   isFrameReady: () => ready.value,
+  isPanelReading: panel.reading,
   clearLaunchTicket: () => hostBridge?.dispose(),
   clearModuleInstances: clearAllModuleInstances,
   rebuildHostBridge,
@@ -886,6 +860,14 @@ onBeforeUnmount(() => {
         <TEmptyState type="empty" :message="emptyStateMessage" />
       </div>
 
+      <PlaygroundPanel
+        v-else-if="localPanel"
+        :src="frameSrc"
+        :snapshot="panelSnapshot"
+        :online="!!panelAccount"
+        @open="openGame"
+        @retry="panel.refresh"
+      />
       <div v-else class="module-frame-shell">
         <div v-if="loading" class="module-loading-overlay">
           <TEmptyState type="loading" :message="loadHint || t('more.host.loading')" />

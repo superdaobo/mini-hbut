@@ -33,6 +33,28 @@ const createEventBus = () => {
 }
 
 describe('#1443 createModuleHostIdentitySyncController（总面板补刷 & 切号隔离）', () => {
+  it('补认证派发的就绪事件不重载正在等待同一次认证的面板，登出仍立即隔离', () => {
+    const bus = createEventBus()
+    const reloadFrame = vi.fn()
+    const controller = createModuleHostIdentitySyncController({
+      getModuleId: () => MORE_PANEL_MODULE_ID,
+      getVerifiedStudentId: () => '2024001001',
+      isFrameReady: () => true,
+      isPanelReading: () => true,
+      clearLaunchTicket: vi.fn(),
+      clearModuleInstances: vi.fn(),
+      rebuildHostBridge: vi.fn(),
+      reloadFrame,
+      eventTarget: bus
+    })
+    controller.mount()
+    bus.dispatch(new CustomEvent(IDENTITY_SESSION_READY_EVENT, { detail: { studentId: '2024001001' } }))
+    expect(reloadFrame).not.toHaveBeenCalled()
+    bus.dispatch(new CustomEvent(SESSION_LOGOUT_EVENT))
+    expect(reloadFrame).toHaveBeenCalledTimes(1)
+    controller.dispose()
+  })
+
   it('more_panel 回复 auth_unavailable 后收到匹配学号的就绪事件 → 触发安全重载，且同学号至多补刷 1 次防死循环', () => {
     const bus = createEventBus()
     let studentId = '2024001001'

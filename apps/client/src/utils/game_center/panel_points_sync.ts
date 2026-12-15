@@ -38,6 +38,7 @@ export interface ModuleHostIdentitySyncDeps {
   getModuleId: () => string
   getVerifiedStudentId: () => string
   isFrameReady: () => boolean
+  isPanelReading?: () => boolean
   clearLaunchTicket: () => void
   clearModuleInstances: () => void
   rebuildHostBridge: () => void
@@ -114,7 +115,7 @@ export const createModuleHostIdentitySyncController = (
 
     const currentModuleId = safeText(deps.getModuleId())
     if (currentModuleId === MORE_PANEL_MODULE_ID) {
-      if (!deps.isFrameReady()) return false
+      if (!deps.isFrameReady() || deps.isPanelReading?.()) return false
       // 已成功拿到当前学号积分，或服务端明确关闭积分能力 → 不打扰用户重载
       if (lastPanelPointsStatus === 'ok' && lastPanelPointsStudentId === currentSid) return false
       if (lastPanelPointsStatus === 'feature_disabled') return false

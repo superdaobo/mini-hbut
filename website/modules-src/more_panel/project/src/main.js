@@ -44,7 +44,6 @@ const readContext = () => {
   const read = (key) => String(params.get(key) || '').trim()
   return {
     hostManaged: read('identity_mode') === 'host',
-    legacySignedIn: Boolean(read('student_id')),
     appVersion: read('app_version'),
     hostOrigin: read('host_origin'),
     // 游戏平台基址：宿主可能用 `game_platform_api` 或 `api_base` 两个名字之一注入
@@ -174,6 +173,7 @@ const reportModuleSize = () => {
         type: HOST_SIZE_MESSAGE_TYPE,
         moduleId: MODULE_ID,
         module_id: MODULE_ID,
+        identity_mode: 'host',
         // 必须是**模块构建版本**（与宿主 session 里的 version 一致），
         // 发 app_version 会被宿主的版本校验丢弃
         version: resolveModuleVersionFromUrl(),
@@ -230,7 +230,7 @@ const setHint = (id, text) => {
 const renderIdentity = (ctx) => {
   const node = $('identity')
   if (!node) return
-  node.textContent = ctx.hostManaged || ctx.legacySignedIn ? '已连接 Mini-HBUT' : '游客模式'
+  node.textContent = ctx.hostOrigin && window.parent !== window ? '正在确认身份…' : '请在 Mini-HBUT 中打开'
 }
 
 /** 以「状态」渲染积分摘要：未实现 / 未登录 / 失败 都必须有明确文案 */
@@ -287,19 +287,32 @@ const matchesHostOrigin = (eventOrigin, hostOrigin) => {
 }
 
 const loadPoints = async (ctx) => {
-  if (!ctx.hostManaged && !ctx.legacySignedIn) {
-    renderPointsUnavailable('登录后可查看积分')
-    return
-  }
-  if (!ctx.gamePlatformApi) {
+  if (!ctx.hostManaged && !ctx.gamePlatformApi) {
+    setState(STATE.unavailable)
+    setHint('identity', '尚未连接 Mini-HBUT')
     renderPointsUnavailable('积分服务未配置，暂不可用')
     return
   }
   if (!ctx.hostOrigin || window.parent === window) {
+    setState(STATE.unavailable)
     renderPointsUnavailable('请在 Mini-HBUT App 中查看积分')
     return
   }
 
+  const retry = $('points-retry')
+  retry.hidden = true
+  setState(STATE.booting)
+  setHint('points-hint', '正在读取积分…')
+  const failure = text => {
+    setState(STATE.failed)
+    setHint('identity', '已连接 Mini-HBUT')
+    renderPointsUnavailable(text)
+    retry.hidden = false
+  }
+  const disconnected = () => {
+    failure('积分加载失败，请稍后重试（请确认 App 已更新）')
+    setHint('identity', '未收到应用回复')
+  }
   // #1016：子 iframe 绝不持有 Identity AT，不再直接 GET 受保护的 /me/wallet。
   // 只请求宿主返回脱敏数值。request_id 防止旧帧/旧响应覆盖当前登录者。
   const requestId = `panel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`
@@ -319,22 +332,25 @@ const loadPoints = async (ctx) => {
     if (!finish()) return
     if (payload.status === 'ok' && payload.wallet) {
       setState(STATE.ready)
+      setHint('identity', '已连接 Mini-HBUT')
       renderPoints(payload.wallet, payload.tasks)
     } else if (payload.status === 'feature_disabled') {
+      setState(STATE.unavailable)
+      setHint('identity', '已连接 Mini-HBUT')
       renderPointsUnavailable('积分功能暂未开放')
     } else if (payload.status === 'login_required') {
       setState(STATE.guest)
       setHint('identity', '游客模式')
       renderPointsUnavailable('登录后可查看积分')
     } else if (payload.status === 'auth_unavailable') {
-      renderPointsUnavailable('积分服务需要身份授权，请稍后重试')
+      failure('积分服务暂时未能验证身份，请重试。')
     } else {
-      renderPointsUnavailable('积分加载失败，请稍后重试')
+      failure('积分加载失败，请稍后重试')
     }
   }
   window.addEventListener('message', onPointsResponse)
   timer = setTimeout(() => {
-    if (finish()) renderPointsUnavailable('积分加载失败，请稍后重试（请确认 App 已更新）')
+    if (finish()) disconnected()
   }, 15000)
 
   try {
@@ -342,7 +358,7 @@ const loadPoints = async (ctx) => {
     const target = /^https?:\/\//i.test(ctx.hostOrigin) ? ctx.hostOrigin : '*'
     window.parent.postMessage({ type: HOST_POINTS_REQUEST_TYPE, request_id: requestId }, target)
   } catch {
-    if (finish()) renderPointsUnavailable('积分加载失败，请稍后重试')
+    if (finish()) disconnected()
   }
 }
 
@@ -415,7 +431,11 @@ const main = () => {
   const ctx = readContext()
   applyTheme(ctx)
   renderIdentity(ctx)
-  setState(ctx.legacySignedIn ? STATE.ready : STATE.guest)
+  $('points-retry').addEventListener('click', () => {
+    if ($('points-retry').hidden) return
+    renderIdentity(ctx)
+    void loadPoints(ctx)
+  })
   // 首帧即上报高度：宿主据此设置 iframe 尺寸，避免退化成固定高度
   startSizeReportBurst()
 

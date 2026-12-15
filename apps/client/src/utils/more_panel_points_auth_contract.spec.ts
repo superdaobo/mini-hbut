@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 const appRoot = process.cwd()
 const readHost = () => fs.readFileSync(path.join(appRoot, 'src/components/MoreModuleHostView.vue'), 'utf8')
+const readPoints = () => fs.readFileSync(path.join(appRoot, 'src/features/more/panelPoints.ts'), 'utf8')
 const readPanel = () =>
   fs.readFileSync(path.join(appRoot, '../../website/modules-src/more_panel/project/src/main.js'), 'utf8')
 
@@ -20,6 +21,9 @@ describe('#1016 面板积分授权边界', () => {
     expect(load).not.toContain('Authorization')
     expect(panel).toContain('wallet?.coin_balance')
     expect(panel).toContain('tasks.tasks.filter')
+    expect(panel).not.toContain("read('student_id')")
+    expect(panel).toContain("identity_mode: 'host'")
+    expect(panel.match(/setState\(STATE\.guest\)/g)).toHaveLength(1)
   })
 
   it('宿主校验子框来源、模块路径、在线会话，且切号后丢弃异步响应', () => {
@@ -30,14 +34,16 @@ describe('#1016 面板积分授权边界', () => {
     )
     expect(bridge).toContain("moduleId.value !== 'more_panel'")
     expect(bridge).toContain('event.source !== frameWindow')
-    expect(bridge).toContain('event.origin !== expectedOrigin')
+    expect(bridge).toContain('isOfficialPanel(currentSrc, expectedOrigin)')
+    expect(readPoints()).toContain('origin !== url.origin')
     expect(bridge).toContain('isGameFrameOriginAllowed')
-    expect(bridge).toContain('sessionVerified.value')
-    expect(bridge).toContain('authStore.verifiedStudentId')
+    expect(host).toContain('sessionVerified.value && !authStore.isTeacher')
+    expect(host).toContain('authStore.verifiedStudentId')
     expect(bridge).toContain('frameSrc.value !== currentSrc')
-    expect(bridge).toContain('fetchPointsWallet')
-    expect(bridge).toContain('fetchPointsDailyTasks')
-    expect(bridge).toContain('coin_balance: wallet.coinBalance')
+    expect(bridge).toContain('await panel.request()')
+    expect(readPoints()).toContain('fetchPointsWallet')
+    expect(readPoints()).toContain('fetchPointsDailyTasks')
+    expect(readPoints()).toContain('coin_balance: wallet.value.coinBalance')
     expect(bridge).not.toContain('Authorization:')
     expect(bridge).not.toContain('accessToken')
     expect(host).toContain("window.removeEventListener('message', handlePanelPointsRequestMessage)")
@@ -45,13 +51,9 @@ describe('#1016 面板积分授权边界', () => {
 
   it('#1443 宿主优先使用 hostFlags.api_base，并接入就绪补刷与切号/登出即时隔离（零令牌泄露）', () => {
     const host = readHost()
-    const bridge = host.slice(
-      host.indexOf('const handlePanelPointsRequestMessage'),
-      host.indexOf('const handleOpenModuleMessage')
-    )
-    expect(bridge).toContain('hostFlags.value.api_base')
-    expect(bridge).toContain('DEFAULT_GAME_PLATFORM_API_BASE')
-    expect(bridge).toContain('panelIdentitySync.recordPanelPointsStatus')
+    expect(host).toContain('hostFlags.value.api_base')
+    expect(readPoints()).toContain('DEFAULT_GAME_PLATFORM_API_BASE')
+    expect(host).toContain('panelIdentitySync.recordPanelPointsStatus')
     expect(host).toContain('frameReloadNonce')
     expect(host).toContain('createModuleHostIdentitySyncController')
     expect(host).toContain('sanitizeModuleLaunchUrl(activePreviewUrl.value)')
