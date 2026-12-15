@@ -59,3 +59,32 @@ export function apiRequest(
   options?: { method?: string; body?: unknown },
   retries?: number,
 ): Promise<any>
+
+export function createBetaGroupBuildsLinkageBody(buildId: string): {
+  data: Array<{ type: string; id: string }>
+}
+
+export function isTransientBetaGroupAssignError(err: unknown): boolean
+export function isBuildNotFoundError(err: unknown): boolean
+export function isAlreadySubmittedOrAssignedError(err: unknown): boolean
+
+export function addBuildToBetaGroupWithRetry(
+  requestFn: (pathname: string, options?: { method?: string; body?: unknown }) => Promise<any>,
+  options: {
+    buildId: string
+    group: { id: string; attributes?: { name?: string } }
+    sleepFn?: (ms: number) => Promise<void>
+    delaysMs?: number[]
+    log?: (msg: string) => void
+  },
+): Promise<{ endpoint: string; attempts: number; alreadyAssigned?: boolean }>
+
+export function submitBetaAppReviewWithRetry(
+  requestFn: (pathname: string, options?: { method?: string; body?: unknown }) => Promise<any>,
+  options: {
+    buildId: string
+    sleepFn?: (ms: number) => Promise<void>
+    delaysMs?: number[]
+    log?: (msg: string) => void
+  },
+): Promise<{ submitted: boolean; alreadySubmitted?: boolean; attempts: number }>

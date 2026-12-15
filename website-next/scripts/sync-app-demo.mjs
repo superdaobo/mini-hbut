@@ -76,7 +76,8 @@ if (isWin) {
     env: {
       ...process.env,
       VITE_WEBSITE_DEMO: '1',
-      MINI_HBUT_BUILD_PROFILE: process.env.MINI_HBUT_BUILD_PROFILE || 'standard',
+      // 官网演示包始终走生产压缩口径，阻断 dev-build 顶层 MINI_HBUT_BUILD_PROFILE=dev-fast 透传导致关闭 minify 触发预算超标
+      MINI_HBUT_BUILD_PROFILE: 'release',
     },
   });
 } else {
@@ -86,7 +87,8 @@ if (isWin) {
     env: {
       ...process.env,
       VITE_WEBSITE_DEMO: '1',
-      MINI_HBUT_BUILD_PROFILE: process.env.MINI_HBUT_BUILD_PROFILE || 'standard',
+      // 官网演示包始终走生产压缩口径，阻断 dev-build 顶层 MINI_HBUT_BUILD_PROFILE=dev-fast 透传导致关闭 minify 触发预算超标
+      MINI_HBUT_BUILD_PROFILE: 'release',
     },
   });
 }

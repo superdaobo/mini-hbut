@@ -482,24 +482,146 @@ async function assignExportCompliance(token, { appId, buildId, mode }) {
   }
 }
 
-/**
- * 把构建加入测试组。Apple 侧「可分配外部组」状态依赖出口合规声明生效，
- * 存在秒级同步延迟：422 not externally assignable 时延迟重试一次。
- */
-async function addBuildToBetaGroup(token, { buildId, group }) {
-  const join = () =>
-    apiRequest(token, `/builds/${encodeURIComponent(buildId)}/relationships/betaGroups`, {
-      method: 'POST',
-      body: { data: [{ type: 'betaGroups', id: group.id }] },
-    })
-  try {
-    await join()
-  } catch (err) {
-    if (!/not in an externally assignable state/i.test(err.message)) throw err
-    console.log('⏳ 构建暂不可分配外部组（出口合规声明可能仍在生效中），15 秒后重试一次…')
-    await sleep(15_000)
-    await join()
+/** 把 build 关联到 betaGroup 的反向 linkage 请求体（POST /betaGroups/{groupId}/relationships/builds）。 */
+export function createBetaGroupBuildsLinkageBody(buildId) {
+  return {
+    data: [{ type: 'builds', id: buildId }],
   }
+}
+
+/** 判定加入测试组时是否为 ASC 最终一致性/瞬时状态错误（适合退避重试）。 */
+export function isTransientBetaGroupAssignError(err) {
+  const msg = String(err?.message || err || '')
+  return (
+    /not in an externally assignable state/i.test(msg) ||
+    /HTTP 404\b/i.test(msg) ||
+    /NOT_FOUND/i.test(msg) ||
+    /HTTP 429\b/i.test(msg) ||
+    /HTTP 5\d\d\b/i.test(msg) ||
+    /STATE_ERROR/i.test(msg)
+  )
+}
+
+/** 判定是否为 HTTP 404 / NOT_FOUND（可能命中 ASC 刚 PATCH build 后的副本同步滞后）。 */
+export function isBuildNotFoundError(err) {
+  const msg = String(err?.message || err || '')
+  return /HTTP 404\b/i.test(msg) || /NOT_FOUND/i.test(msg)
+}
+
+/** 判定是否属于「已关联/已提交审核」类幂等冲突，可安全视为成功。 */
+export function isAlreadySubmittedOrAssignedError(err) {
+  const msg = String(err?.message || err || '')
+  return (
+    /ALREADY_EXISTS/i.test(msg) ||
+    /already\s+(?:in|added|assigned|submitted|exists)/i.test(msg) ||
+    /ENTITY_ERROR\.RELATIONSHIP\.INVALID.*already/i.test(msg)
+  )
+}
+
+/**
+ * 把构建加入测试组（带渐进退避重试与反向端点兜底，支持依赖注入便于单测）。
+ *
+ * 背景：实测 2026-12-08 run 48075013992 在 PATCH usesNonExemptEncryption=false 后 1.8s
+ * 立即 POST /builds/{id}/relationships/betaGroups 时，ASC 返回瞬时 HTTP 404 NOT_FOUND。
+ * 处理策略：
+ *  1. 优先调用 POST /builds/{buildId}/relationships/betaGroups；
+ *  2. 遇到 HTTP 404 时立即尝试反向官方端点 POST /betaGroups/{groupId}/relationships/builds；
+ *  3. 若仍命中 404 / 422 not externally assignable / 429 / 5xx，按退避序列重试最多 5 次；
+ *  4. 若命中已关联冲突则按幂等成功返回。
+ */
+export async function addBuildToBetaGroupWithRetry(
+  requestFn,
+  {
+    buildId,
+    group,
+    sleepFn = sleep,
+    delaysMs = [10_000, 15_000, 20_000, 30_000, 30_000],
+    log = console.log,
+  },
+) {
+  const forwardPath = `/builds/${encodeURIComponent(buildId)}/relationships/betaGroups`
+  const forwardBody = { data: [{ type: 'betaGroups', id: group.id }] }
+  const reversePath = `/betaGroups/${encodeURIComponent(group.id)}/relationships/builds`
+  const reverseBody = createBetaGroupBuildsLinkageBody(buildId)
+
+  let lastError
+  for (let attempt = 0; attempt <= delaysMs.length; attempt++) {
+    try {
+      await requestFn(forwardPath, { method: 'POST', body: forwardBody })
+      return { endpoint: 'builds->betaGroups', attempts: attempt + 1 }
+    } catch (err) {
+      if (isAlreadySubmittedOrAssignedError(err)) {
+        return { endpoint: 'builds->betaGroups', attempts: attempt + 1, alreadyAssigned: true }
+      }
+      lastError = err
+
+      // 正向端点报 404 时立即补试官方反向端点 POST /betaGroups/{groupId}/relationships/builds
+      if (isBuildNotFoundError(err)) {
+        try {
+          await requestFn(reversePath, { method: 'POST', body: reverseBody })
+          return { endpoint: 'betaGroups->builds', attempts: attempt + 1 }
+        } catch (revErr) {
+          if (isAlreadySubmittedOrAssignedError(revErr)) {
+            return { endpoint: 'betaGroups->builds', attempts: attempt + 1, alreadyAssigned: true }
+          }
+          lastError = revErr
+        }
+      }
+
+      if (!isTransientBetaGroupAssignError(lastError) || attempt >= delaysMs.length) {
+        throw lastError
+      }
+      const waitMs = delaysMs[attempt]
+      log(
+        `⏳ 构建加入测试组遇到瞬时状态异常（${lastError.message}），${Math.round(waitMs / 1000)} 秒后重试（${attempt + 1}/${delaysMs.length}）…`,
+      )
+      await sleepFn(waitMs)
+    }
+  }
+  throw lastError
+}
+
+/**
+ * 提交 Beta App Review（对 ASC 瞬时 404/429/5xx 做有限退避重试，已提交冲突按幂等成功处理）。
+ */
+export async function submitBetaAppReviewWithRetry(
+  requestFn,
+  { buildId, sleepFn = sleep, delaysMs = [10_000, 15_000, 20_000], log = console.log },
+) {
+  const body = {
+    data: {
+      type: 'betaAppReviewSubmissions',
+      relationships: { build: { data: { type: 'builds', id: buildId } } },
+    },
+  }
+  let lastError
+  for (let attempt = 0; attempt <= delaysMs.length; attempt++) {
+    try {
+      await requestFn('/betaAppReviewSubmissions', { method: 'POST', body })
+      return { submitted: true, attempts: attempt + 1 }
+    } catch (err) {
+      if (isAlreadySubmittedOrAssignedError(err)) {
+        return { submitted: true, alreadySubmitted: true, attempts: attempt + 1 }
+      }
+      lastError = err
+      if (!isTransientBetaGroupAssignError(err) || attempt >= delaysMs.length) {
+        throw err
+      }
+      const waitMs = delaysMs[attempt]
+      log(
+        `⏳ 提交 Beta App Review 遇到瞬时状态异常（${err.message}），${Math.round(waitMs / 1000)} 秒后重试（${attempt + 1}/${delaysMs.length}）…`,
+      )
+      await sleepFn(waitMs)
+    }
+  }
+  throw lastError
+}
+
+async function addBuildToBetaGroup(token, { buildId, group }) {
+  return addBuildToBetaGroupWithRetry(
+    (pathname, options) => apiRequest(token, pathname, options),
+    { buildId, group },
+  )
 }
 
 async function main() {
@@ -588,16 +710,15 @@ async function main() {
 
   if (needsBetaReview) {
     try {
-      await apiRequest(token, '/betaAppReviewSubmissions', {
-        method: 'POST',
-        body: {
-          data: {
-            type: 'betaAppReviewSubmissions',
-            relationships: { build: { data: { type: 'builds', id: buildId } } },
-          },
-        },
-      })
-      console.log('✅ 已提交 Beta App Review，等待审核通过后外部测试员可见')
+      const reviewRes = await submitBetaAppReviewWithRetry(
+        (pathname, options) => apiRequest(token, pathname, options),
+        { buildId },
+      )
+      if (reviewRes.alreadySubmitted) {
+        console.log('✅ 该构建此前已提交过 Beta App Review，无需重复提交')
+      } else {
+        console.log('✅ 已提交 Beta App Review，等待审核通过后外部测试员可见')
+      }
     } catch (err) {
       // 常见原因：Beta 测试信息（联系邮箱/隐私政策）未配置完整，或已有待审核提交
       console.warn(`⚠️ 提交 Beta App Review 失败（不影响内部测试）：${err.message}`)

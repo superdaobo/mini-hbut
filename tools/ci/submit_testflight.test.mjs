@@ -6,19 +6,25 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+  addBuildToBetaGroupWithRetry,
   buildWhatsNew,
   createAppEncryptionDeclarationBody,
   createAppEncryptionDeclarationGetPath,
   createAppEncryptionDeclarationLookupPath,
   createBetaBuildLocalizationBody,
+  createBetaGroupBuildsLinkageBody,
   createBetaGroupsLookupPath,
   createBuildEncryptionDeclarationLinkageBody,
   createBuildExemptionPatchBody,
   createJwt,
   createPrereleaseBuildsPath,
   createPrereleaseLookupPath,
+  isAlreadySubmittedOrAssignedError,
+  isBuildNotFoundError,
+  isTransientBetaGroupAssignError,
   parseTestAccount,
   selectBetaGroups,
+  submitBetaAppReviewWithRetry,
 } from './submit_testflight.mjs'
 
 /** 构造 betaGroups 资源对象（与 ASC 响应结构对齐的最小形态）。 */
@@ -168,4 +174,120 @@ test('parseTestAccount 从源码提取账号', () => {
 test('parseTestAccount 缺字段返回 null', () => {
   assert.equal(parseTestAccount('export const X = { username: "a" }'), null)
   assert.equal(parseTestAccount(''), null)
+})
+
+test('createBetaGroupBuildsLinkageBody 与瞬时错误判定覆盖 ASC 404/422/5xx', () => {
+  assert.deepEqual(createBetaGroupBuildsLinkageBody('b-117'), {
+    data: [{ type: 'builds', id: 'b-117' }],
+  })
+  assert.equal(
+    isTransientBetaGroupAssignError(
+      new Error('App Store Connect API POST /builds/x/relationships/betaGroups 失败（HTTP 404）：NOT_FOUND'),
+    ),
+    true,
+  )
+  assert.equal(isBuildNotFoundError(new Error('HTTP 404: NOT_FOUND')), true)
+  assert.equal(
+    isTransientBetaGroupAssignError(new Error('not in an externally assignable state')),
+    true,
+  )
+  assert.equal(isTransientBetaGroupAssignError(new Error('HTTP 403 FORBIDDEN')), false)
+  assert.equal(isAlreadySubmittedOrAssignedError(new Error('ENTITY_ERROR.ALREADY_EXISTS')), true)
+})
+
+test('addBuildToBetaGroupWithRetry 在正向 404 时立即尝试反向端点并在瞬时 404 后重试成功', async () => {
+  const calls = []
+  const slept = []
+  let seq = 0
+  const fakeReq = async (pathname, opts) => {
+    calls.push({ pathname, opts })
+    seq += 1
+    // 第 1 次正向 404 → 第 2 次反向也 404 → 退避等待 → 第 3 次正向 404 → 第 4 次反向成功
+    if (seq <= 3) {
+      throw new Error(`App Store Connect API POST ${pathname} 失败（HTTP 404）：NOT_FOUND`)
+    }
+    return { ok: true }
+  }
+  const result = await addBuildToBetaGroupWithRetry(fakeReq, {
+    buildId: 'b-117',
+    group: { id: 'g-ext', attributes: { name: '外部组' } },
+    sleepFn: async (ms) => {
+      slept.push(ms)
+    },
+    delaysMs: [10, 20],
+    log: () => {},
+  })
+  assert.equal(result.endpoint, 'betaGroups->builds')
+  assert.equal(result.attempts, 2)
+  assert.deepEqual(slept, [10])
+  assert.equal(calls[0].pathname, '/builds/b-117/relationships/betaGroups')
+  assert.equal(calls[1].pathname, '/betaGroups/g-ext/relationships/builds')
+  assert.equal(calls[3].pathname, '/betaGroups/g-ext/relationships/builds')
+})
+
+test('addBuildToBetaGroupWithRetry 遇到不可重试 403 直接失败，遇到已存在视为幂等成功', async () => {
+  await assert.rejects(
+    () =>
+      addBuildToBetaGroupWithRetry(
+        async () => {
+          throw new Error('App Store Connect API POST 失败（HTTP 403）：FORBIDDEN')
+        },
+        {
+          buildId: 'b-117',
+          group: { id: 'g-ext' },
+          sleepFn: async () => {},
+          delaysMs: [10],
+          log: () => {},
+        },
+      ),
+    /HTTP 403/,
+  )
+
+  const idempotent = await addBuildToBetaGroupWithRetry(
+    async () => {
+      throw new Error('HTTP 409: ALREADY_EXISTS')
+    },
+    {
+      buildId: 'b-117',
+      group: { id: 'g-ext' },
+      sleepFn: async () => {},
+      delaysMs: [10],
+      log: () => {},
+    },
+  )
+  assert.equal(idempotent.alreadyAssigned, true)
+})
+
+test('submitBetaAppReviewWithRetry 对瞬时 404 退避重试并对已提交冲突幂等放行', async () => {
+  let n = 0
+  const slept = []
+  const ok = await submitBetaAppReviewWithRetry(
+    async () => {
+      n += 1
+      if (n === 1) throw new Error('HTTP 404: NOT_FOUND')
+      return {}
+    },
+    {
+      buildId: 'b-117',
+      sleepFn: async (ms) => slept.push(ms),
+      delaysMs: [5, 10],
+      log: () => {},
+    },
+  )
+  assert.equal(ok.submitted, true)
+  assert.equal(ok.attempts, 2)
+  assert.deepEqual(slept, [5])
+
+  const dup = await submitBetaAppReviewWithRetry(
+    async () => {
+      throw new Error('HTTP 409: ALREADY_EXISTS')
+    },
+    {
+      buildId: 'b-117',
+      sleepFn: async () => {},
+      delaysMs: [5],
+      log: () => {},
+    },
+  )
+  assert.equal(dup.alreadySubmitted, true)
 })
