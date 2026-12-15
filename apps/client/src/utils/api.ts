@@ -4,8 +4,6 @@ import { resolveTestAccountCachePayload } from './test_account_fixtures.js'
 import { withTimeout } from './fetch_timeout.js'
 import { isLegacyRankContextKey } from './game_center/legacy_rank_context_migration'
 import { PROFILE_STORAGE_PREFIX } from './game_center/profile'
-
-
 import { getCacheKey, persistCacheEntry, readStoredEntry, type CacheEnvelope } from './local_cache_storage'
 export { getCacheKey, type CacheEnvelope }
 
