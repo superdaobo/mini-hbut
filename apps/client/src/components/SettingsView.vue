@@ -449,37 +449,6 @@ const startupPageOptions = [
   { key: 'schedule', labelKey: 'settings.startup.page.schedule' }
 ]
 
-const interactionProfiles = [
-  {
-    key: 'mobile_focus',
-    labelKey: 'settings.profile.mobile_focus.label',
-    descKey: 'settings.profile.mobile_focus.desc',
-    patch: { radiusScale: 1.12, fontScale: 1.03, spaceScale: 1.08, motionScale: 0.9 },
-    profile: { cardStyle: 'solid', navStyle: 'compact', density: 'compact', iconStyle: 'line', decor: 'none' }
-  },
-  {
-    key: 'immersive_read',
-    labelKey: 'settings.profile.immersive_read.label',
-    descKey: 'settings.profile.immersive_read.desc',
-    patch: { radiusScale: 1.1, fontScale: 1.02, spaceScale: 1.04, motionScale: 1.0 },
-    profile: { cardStyle: 'glass', navStyle: 'floating', density: 'comfortable', iconStyle: 'duotone', decor: 'grain' }
-  },
-  {
-    key: 'minimal',
-    labelKey: 'settings.profile.minimal.label',
-    descKey: 'settings.profile.minimal.desc',
-    patch: { radiusScale: 0.92, fontScale: 0.95, spaceScale: 0.9, motionScale: 0.85 },
-    profile: { cardStyle: 'outline', navStyle: 'compact', density: 'compact', iconStyle: 'mono', decor: 'none' }
-  },
-  {
-    key: 'classic',
-    labelKey: 'settings.profile.classic.label',
-    descKey: 'settings.profile.classic.desc',
-    patch: { radiusScale: 1.0, fontScale: 1.0, spaceScale: 1.0, motionScale: 1.0 },
-    profile: { cardStyle: 'solid', navStyle: 'pill', density: 'balanced', iconStyle: 'duotone', decor: 'mesh' }
-  }
-]
-
 const withCacheBust = (url) => {
   const text = String(url || '').trim()
   if (!text) return ''
@@ -757,18 +726,6 @@ const setVisualEffectsMode = (mode, label) => {
   }
   uiSettings.visualEffects = mode
   showToast(tr('settings.toast.optionSwitched', { label }), 'success')
-}
-
-const handleApplyProfile = (profile) => {
-  Object.entries(profile.patch).forEach(([k, v]) => {
-    uiSettings[k] = v
-  })
-  if (profile.profile) {
-    Object.entries(profile.profile).forEach(([k, v]) => {
-      uiSettings.profile[k] = v
-    })
-  }
-  showToast(tr('settings.toast.profileApplied', { label: t(profile.labelKey) }), 'success')
 }
 
 const handleApplyBackendSettings = async ({ silent = false, emitModeEvent = false } = {}) => {

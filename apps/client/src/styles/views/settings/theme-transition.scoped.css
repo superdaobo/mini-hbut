@@ -239,34 +239,6 @@
   box-shadow: 0 8px 18px color-mix(in oklab, var(--ui-primary) 22%, transparent);
 }
 
-.profile-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 8px;
-}
-
-.profile-card {
-  border: 1px solid color-mix(in oklab, var(--ui-primary) 20%, rgba(148, 163, 184, 0.34));
-  background: color-mix(in oklab, var(--ui-surface) 86%, #fff 14%);
-  color: var(--ui-text);
-  border-radius: 12px;
-  padding: 12px;
-  text-align: left;
-  cursor: pointer;
-  display: grid;
-  gap: 6px;
-}
-
-.profile-card strong {
-  font-size: 14px;
-}
-
-.profile-card span {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-muted);
-}
-
 .font-actions {
   display: flex;
   flex-wrap: wrap;

@@ -178,21 +178,6 @@
       </section>
 
       <section class="settings-section glass-card">
-        <h3>{{ t('settings.profile.title') }}</h3>
-        <div class="profile-grid">
-          <button
-            v-for="profile in interactionProfiles"
-            :key="profile.key"
-            class="profile-card"
-            @click="handleApplyProfile(profile)"
-          >
-            <strong>{{ t(profile.labelKey) }}</strong>
-            <span>{{ t(profile.descKey) }}</span>
-          </button>
-        </div>
-      </section>
-
-      <section class="settings-section glass-card">
         <h3>{{ t('settings.font.title') }}</h3>
         <div class="font-actions">
           <button class="font-btn btn-ripple" :class="{ active: fontSettings.font === 'default' }" @click="handleSelectFont('default')">
