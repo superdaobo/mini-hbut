@@ -33,14 +33,17 @@ pub(super) fn rooms_key(user: Option<&UserInfo>, query: &ClassroomQuery) -> Opti
     Some(format!("{scope}:{filters}"))
 }
 
-/// 明确拒绝访问、非法参数时，保留上游失败语义，不能用旧快照掩盖。
+/// 明确拒绝、非法参数和无法核验的响应不能用旧快照掩盖。断网仍可查看上次结果。
 pub(super) fn denies_fallback(table: &str, data: &Value) -> bool {
     matches!(table, BUILDINGS_TABLE | ROOMS_TABLE)
         && (data["availability"] == "unauthorized"
             || data["meta"]["availability"] == "unauthorized"
             || data["error_code"]
                 .as_str()
-                .is_some_and(|code| code.starts_with("invalid_")))
+                .is_some_and(|code| {
+                    code.starts_with("invalid_")
+                        || matches!(code, "classroom_rejected" | "classroom_response")
+                }))
 }
 
 fn mismatched_source() -> Value {

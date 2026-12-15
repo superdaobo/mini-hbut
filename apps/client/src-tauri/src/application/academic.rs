@@ -662,6 +662,8 @@ mod tests {
             json!({"success":false,"need_login":true}),
             json!({"success":false,"availability":"unauthorized"}),
             json!({"success":false,"error_code":"invalid_week"}),
+            json!({"success":false,"error_code":"classroom_rejected"}),
+            json!({"success":false,"error_code":"classroom_response"}),
         ] {
             let error = failure.clone();
             let result = fetch_with_cache(

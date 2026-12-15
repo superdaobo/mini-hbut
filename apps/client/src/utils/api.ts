@@ -74,6 +74,14 @@ const errorMessage = (error: unknown): string => {
 
 const asApiPayload = (value: unknown): ApiPayload => (isRecord(value) ? value : {})
 
+const classroomRejectsFallback = (key: string, data: ApiPayload): boolean => {
+  if (!key.startsWith('classroom:') || data.success !== false) return false
+  const code = String(data.error_code ?? '')
+  return data.need_login === true || data.availability === 'unauthorized' ||
+    (isRecord(data.meta) && data.meta.availability === 'unauthorized') ||
+    code.startsWith('invalid_') || code === 'classroom_rejected' || code === 'classroom_response'
+}
+
 const DEFAULT_TTL = 5 * 60 * 1000
 const LONG_TTL = 3 * 24 * 60 * 60 * 1000
 const EXTRA_LONG_TTL = 7 * 24 * 60 * 60 * 1000
@@ -917,6 +925,7 @@ export async function fetchWithCache<T extends ApiPayload>(
     const shouldFallback =
       !!stale &&
       !sessionInvalid &&
+      !classroomRejectsFallback(key, asApiPayload(data)) &&
       (
         maintenanceMode ||
         (

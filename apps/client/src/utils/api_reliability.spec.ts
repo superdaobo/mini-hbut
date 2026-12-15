@@ -275,6 +275,27 @@ describe('fetchWithCache 维护模式分类', () => {
     expect(result.data.offline).toBeUndefined()
   })
 
+  it('手动刷新空教室时，维护标记不能让旧结果覆盖明确的业务失败', async () => {
+    const { storage } = installStorage()
+    installWindow()
+    const api = await importApi()
+    const key = 'classroom:example:student:weekday'
+    api.setCachedData(key, { success: true, data: [{ name: '101', status: '可用' }] })
+    storage.set(MAINTENANCE_KEY, '1')
+    for (const reason of [
+      { need_login: true },
+      { availability: 'unauthorized' },
+      { error_code: 'invalid_week' },
+      { error_code: 'classroom_rejected' },
+      { error_code: 'classroom_response' }
+    ]) {
+      const failure = { success: false, ...reason }
+      const result = await api.fetchWithCache(key, async () => failure, 1000, { forceRemote: true })
+      expect(result.data).toEqual(failure)
+      expect(result.fromCache).toBe(false)
+    }
+  })
+
   it('401 不判维护、不回退缓存，直接抛出交给上层', async () => {
     const { storage, api: storageApi } = installStorage()
     installWindow()
