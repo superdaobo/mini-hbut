@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { deflateSync } from 'node:zlib'
 
 const repoRoot = process.cwd()
@@ -55,7 +55,7 @@ const runReport = (env) => {
   const stdout = execFileSync(process.execPath, [scriptPath], {
     cwd: repoRoot,
     encoding: 'utf8',
-    env: { ...process.env, ...env }
+    env: { ...process.env, SIZE_GATE_STRICT: '', SIZE_GATE_FILE: '', ...env }
   })
   const jsonPath = env.OUT
   const json = JSON.parse(fs.readFileSync(path.resolve(repoRoot, env.OUT), 'utf8'))
@@ -118,6 +118,54 @@ test('zip 包内归因：解析 APK 条目与类别聚合', () => {
     assert.equal(libCategory.uncompressedSize, 200_000)
     const assetsCategory = apkReport.package.categories.find((c) => c.category === 'assets')
     assert.equal(assetsCategory.uncompressedSize, 50_000)
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('direct package budgets check the upload itself, including the exact 25 MiB boundary', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'size-report-budget-'))
+  try {
+    const limit = 25 * 1024 * 1024
+    const run = (name, strict = true) => {
+      const out = path.join(tmp, 'report.json')
+      const result = spawnSync(process.execPath, [scriptPath], {
+        cwd: tmp,
+        encoding: 'utf8',
+        env: {
+          ...process.env, SIZE_GATE_FILE: name, SIZE_GATE_STRICT: strict ? '1' : '',
+          BUNDLE_ROOT: tmp, OUT: out, DIST_DIR: 'no-dist', NATIVE_BINARY_DIR: 'no-native',
+          BASELINE_DIR: ''
+        }
+      })
+      assert.ifError(result.error)
+      return { status: result.status, report: JSON.parse(fs.readFileSync(out, 'utf8')) }
+    }
+    for (const [name, key] of [['app_arm64.apk', 'android_apk'], ['app_iOS.ipa', 'ios_ipa']]) {
+      const file = path.join(tmp, name)
+      fs.writeFileSync(file, '')
+      fs.truncateSync(file, limit)
+      const exact = run(name)
+      assert.equal(exact.status, 0)
+      assert.equal(exact.report.mobileBudget.limitBytes, limit)
+      assert.equal(exact.report.artifacts[key].sizeBytes, limit)
+      fs.truncateSync(file, limit + 1)
+      fs.writeFileSync(path.join(tmp, 'newer_' + name), 'small')
+      const large = run(name)
+      assert.equal(large.status, 1)
+      assert.equal(large.report.mobileBudget.passed, false)
+      assert.equal(large.report.artifacts[key].sizeBytes, limit + 1)
+      assert.equal(path.basename(large.report.artifacts[key].path), name)
+      assert.equal(run(name, false).status, 0)
+    }
+    fs.writeFileSync(path.join(tmp, 'empty.apk'), '')
+    fs.writeFileSync(path.join(tmp, 'wrong.zip'), 'wrong')
+    for (const file of ['', 'missing.apk', 'empty.apk', 'wrong.zip']) {
+      assert.equal(run(file).status, 1, file)
+    }
+    const ipa = path.join(tmp, 'app_TestFlight.ipa')
+    fs.writeFileSync(ipa, 'testflight')
+    assert.equal(run(ipa, false).report.artifacts.ios_ipa.sizeBytes, 10)
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }

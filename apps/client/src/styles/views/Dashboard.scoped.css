@@ -1,3 +1,71 @@
+.home-search-overlay {
+  --sheet-top: max(var(--app-safe-top, 0px), var(--viewport-inset-top, 0px));
+  --sheet-bottom: max(var(--app-safe-bottom, 0px), var(--viewport-inset-bottom, 0px));
+  padding-block: calc(var(--sheet-top) + 24px) calc(var(--sheet-bottom) + 1.25rem);
+}
+.home-search-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+.home-search-field { flex: none; }
+.home-search-field .relative { min-width: 0; }
+.home-search-field .relative button { width: 2.5rem; height: 2.5rem; right: .125rem; }
+.home-search-overlay.is-pocket {
+  align-items: flex-end;
+  padding-inline: .75rem;
+  padding-block: calc(var(--sheet-top) + .625rem) calc(var(--sheet-bottom) + .625rem);
+}
+.home-search-overlay.is-pocket .home-search-sheet { flex-direction: column-reverse; }
+.home-search-overlay.is-pocket .home-search-field {
+  padding: .75rem .5rem .75rem .875rem;
+  border-width: 1px 0 0;
+}
+@media (max-width: 767px) {
+  .home-search-field input { font-size: max(1rem, 16px); }
+  .home-search-field input.pr-9 { padding-right: 2.6rem; }
+  .home-search-field button:not(.absolute) { min-height: 44px; }
+}
+.home-search-content {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.home-search-sheet input::-webkit-search-cancel-button { display: none; }
+.home-search-overlay .home-search-sheet .text-gray-400 { color: #506584; }
+.home-search-overlay .home-search-sheet input::placeholder { color: #506584; opacity: 1; }
+.home-answer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-bottom: 1rem;
+}
+.home-answer-chips button {
+  padding: .45rem .75rem;
+  min-height: 2.375rem;
+  border-radius: 2rem;
+  border: 1px solid #dce7f4;
+  color: #325272;
+  font-size: .8125rem;
+}
+.home-answer-chips button:focus-visible,
+.home-answer-chips button:active { background: #e5efff; color: #183f83; }
+.home-search-overlay .home-answer-chips button.is-context {
+  color: white;
+  background: #1256c5;
+  border-color: #ffffff35;
+  font-weight: 600;
+}
+.home-search-overlay .home-answer-chips button.is-context:active { background: #0a429c; }
+.home-search-overlay.is-pocket .home-answer-chips button {
+  min-height: 44px;
+  min-width: 3.125rem;
+  flex-grow: 1;
+  padding-inline: .57rem;
+  overflow-wrap: anywhere;
+}
+.home-search-overlay.is-pocket .home-search-content { max-height: none; }
+.home-search-content .home-answer:last-child { margin-bottom: 0; }
+
 .dashboard-root {
   padding-bottom: 80px;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -11,12 +79,195 @@
   }
 }
 
-/* 单列纵向节奏（对齐原 space-y-6=24px）：改由本文件统一管理，宽屏切换为 grid gap */
-.dashboard-main > * + * {
-  margin-top: 24px;
+.home-topbar, .home-search-pill, .home-area-user, .home-connected,
+.session-status-btn, .home-quick-head, .home-directory-bar, .home-directory-bar button,
+.home-all-features__head {
+  display: flex;
+  align-items: center;
 }
-.home-col-right > * + * {
-  margin-top: 24px;
+.home-topbar {
+  gap: .625rem;
+  padding: 1.125rem 1rem .875rem 1.25rem;
+}
+.home-date { margin-right: auto; overflow-wrap: anywhere; }
+.home-date h1 { font-size: 1.625rem; line-height: 1.28; font-weight: 780; letter-spacing: -.03em; }
+.home-date h1 span { font-size: 1rem; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+.guest-agenda {
+  display: flex;
+  width: 100%;
+  gap: .75rem;
+  align-items: center;
+  padding: 1.25rem;
+  text-align: left;
+  color: var(--ui-text-muted, #52647d);
+  font-size: .875rem;
+  line-height: 1.55;
+}
+.guest-agenda span { flex: 1; }
+.home-search-pill {
+  gap: .6rem;
+  padding: 0 .875rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.875rem;
+  font-size: .875rem;
+  border-radius: 2rem;
+}
+.home-search-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-search-pill kbd {
+  font: inherit;
+  font-size: .75rem;
+  margin-left: auto;
+  white-space: nowrap;
+  border-radius: .4rem;
+  border: 1px solid rgb(130 160 202 / .3);
+  padding: .1rem .4rem;
+}
+.home-bell {
+  position: relative;
+  width: 2.625rem;
+  height: 2.625rem;
+  border-radius: 50%;
+  font-size: 1.2rem;
+  flex: none;
+}
+.home-fold-icon { transform: rotate(90deg); }
+[aria-expanded="true"] .home-fold-icon { transform: rotate(-90deg); }
+.home-bell-mark {
+  position: absolute;
+  right: .5rem;
+  top: .45rem;
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: #fb7856;
+}
+.dashboard-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.home-area-user { flex-wrap: wrap; gap: .25rem .65rem; min-height: 1.75rem; font-size: .8125rem; }
+.home-connected, .session-status-btn { min-height: 2rem; gap: .4rem; }
+.session-status-btn i { font-size: .625rem; }
+.home-weather-pill {
+  flex-shrink: 0;
+  padding: .4rem .25rem;
+  max-width: 36%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.home-col-left, .home-col-right { min-width: 0; }
+.home-col-left, .dashboard-main.is-tools-first .home-col-right { order: 1; }
+.home-col-right, .dashboard-main.is-tools-first .home-col-left { order: 2; }
+.home-col-right > * + * { margin-top: 1rem; }
+.home-quick-card { padding: .75rem 1rem .375rem; }
+.home-quick-head, .home-all-features__head { justify-content: space-between; gap: .5rem; }
+.home-edit-shortcuts, .home-layout-link { font-size: .8125rem; min-height: 2.375rem; }
+.home-edit-shortcuts i { margin-right: .25rem; font-size: .75rem; }
+.home-quick-list {
+  margin: .5rem -.375rem .875rem;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: .25rem;
+}
+.home-quick-label, .home-feature-grid button, .quick-entry-editor-item { overflow-wrap: anywhere; }
+.home-directory-bar { border-top: 1px solid rgb(140 158 180 / .18); padding-top: .25rem; }
+.home-directory-bar button {
+  flex: 1;
+  min-height: 2.75rem;
+  justify-content: center;
+  gap: .5rem;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.home-directory-bar::before {
+  content: '';
+  width: 1px;
+  height: 1.125rem;
+  background: rgb(140 158 180 / .25);
+  order: 1;
+}
+.home-directory-bar button + button { order: 2; }
+.routine-hint, .routine-action, .routine-prefs label {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-height: 2.75rem;
+  font-size: .875rem;
+}
+.routine-prefs {
+  border-block: 1px solid rgb(140 158 180 / .22);
+  margin-bottom: .8rem;
+  padding-bottom: .75rem;
+  color: var(--ui-text, #18304e);
+}
+.routine-prefs label { justify-content: space-between; }
+.routine-prefs input { width: 1.2rem; height: 1.2rem; flex: none; accent-color: #1766e6; }
+.routine-prefs p, .routine-hint { color: var(--ui-text-muted, #52647d); font-size: .8125rem; }
+.routine-hint { border-top: 1px solid rgb(140 158 180 / .18); }
+.routine-hint i { font-size: .75rem; }
+.routine-hint button + button { width: 2.75rem; min-height: 2.75rem; }
+.routine-action { flex: 1; text-align: left; flex-wrap: wrap; font-size: inherit; }
+.routine-action strong { color: var(--ui-primary, #1c58c5); overflow-wrap: anywhere; }
+.quick-entry-editor-overlay {
+  padding-top: max(12px, var(--app-safe-top, 0px));
+}
+.quick-entry-editor-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: min(86vh, 100%);
+  overflow: hidden;
+  padding-top: 1rem;
+  padding-bottom: max(1.125rem, calc(var(--app-safe-bottom, 0px) + .5rem));
+}
+.quick-entry-header, .quick-entry-save { flex-shrink: 0; }
+.quick-entry-close { height: 44px; width: 44px; }
+.quick-entry-body {
+  min-height: 0;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+  padding: 0 .28rem;
+  margin: .25rem -.28rem .875rem;
+  scrollbar-width: thin;
+}
+.quick-entry-editor-item { position: relative; min-width: 0; }
+.quick-entry-number {
+  position: absolute;
+  top: .25rem;
+  right: .25rem;
+  border-radius: 50%;
+  color: white;
+  background: #2563eb;
+  font-size: .675rem;
+  line-height: 1.125rem;
+  width: 1.125rem;
+}
+.quick-entry-save { min-height: 44px; }
+.home-muted { font-size: .875rem; margin-bottom: 1rem; }
+.home-muted button { padding: .55rem; }
+
+@media (max-width: 460px), (min-width: 768px) and (max-width: 940px) {
+  .dashboard-root:not([lang="zh-CN"]) .home-quick-list {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    row-gap: .625rem;
+  }
+  .dashboard-root:not([lang="zh-CN"]) .home-quick-list button {
+    flex: 1 1 30%;
+    max-width: 46%;
+  }
+}
+@media (max-width: 375px) {
+  .home-topbar { gap: .4rem; padding-right: .5rem; }
+  .home-date h1 { font-size: 1.375rem; }
+  .home-search-pill { padding-inline: .875rem; gap: .375rem; }
+  .home-quick-card { padding-inline: .75rem; }
+  .home-quick-list .quick-entry-icon { width: 2.625rem; height: 2.625rem; }
+  .home-directory-bar button { gap: .35rem; font-size: .8125rem; }
+  .quick-entry-editor-panel { padding-inline: 1rem; }
 }
 
 @media (min-width: 768px) {
@@ -33,11 +284,9 @@
     column-gap: 24px;
     row-gap: 24px;
   }
-  .dashboard-main > * + * {
-    margin-top: 0;
+  .dashboard-main.is-tools-first {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   }
-  .home-area-greet,
-  .home-area-user,
   .home-area-maint {
     grid-column: 1 / -1;
   }
@@ -50,50 +299,14 @@
   /* 快捷入口编辑面板：底部动作面板 → 居中卡（IOSSelect 同款范式） */
   .quick-entry-editor-overlay {
     align-items: center;
-    padding: 24px;
+    padding: max(24px, var(--app-safe-top, 0px)) 24px max(24px, var(--app-safe-bottom, 0px));
   }
   .quick-entry-editor-panel {
     max-width: 480px;
     border-radius: 24px;
-    max-height: min(80vh, 640px);
+    max-height: min(80vh, 640px, 100%);
+    padding-bottom: 1.5rem;
   }
-}
-
-/* 与 NotificationView / MeView 的 .logo-img 一致：圆形裁切整图 */
-.home-logo-img {
-  width: 32px;
-  height: 32px;
-  object-fit: cover;
-  border-radius: 50%;
-  flex-shrink: 0;
-  display: block;
-}
-
-.today-empty-icon {
-  display: block;
-  width: 80px;
-  max-width: 80px;
-  height: auto;
-  margin-bottom: 12px;
-  aspect-ratio: 1 / 1;
-  object-fit: contain;
-  opacity: 0.8;
-  flex: 0 0 auto;
-}
-
-.today-course-illustration {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: auto;
-  max-width: none;
-  height: 100%;
-  object-fit: contain;
-  object-position: right center;
-  opacity: 0.3;
-  mix-blend-mode: overlay;
-  pointer-events: none;
 }
 
 .session-status-btn {
@@ -139,21 +352,6 @@
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
 }
 
-.timeline-line {
-  position: absolute;
-  left: 11px;
-  top: 10px;
-  bottom: 40px;
-  width: 2px;
-  background-color: #e5e7eb;
-  z-index: 0;
-}
-
-.gradient-card {
-  background: linear-gradient(135deg, #5b86e5 0%, #36d1dc 100%);
-  box-shadow: 0 10px 20px rgba(54, 209, 220, 0.3);
-}
-
 /* Animations */
 @keyframes scale-in {
   from { transform: scale(0.9); opacity: 0; }
@@ -192,7 +390,8 @@
 }
 .home-feature-tab {
   flex: 0 0 auto;
-  max-width: 7.5rem;
+  min-height: 44px;
+  max-width: min(88%, 14rem);
   scroll-snap-align: start;
   border: 1px solid #e5e7eb;
   background: #f9fafb;
@@ -206,6 +405,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.home-feature-tab:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
 }
 .home-feature-tab.is-active {
   background: #3b82f6;
@@ -229,7 +432,20 @@
   overscroll-behavior: contain;
 }
 
-/* #1089：首页绿点通知中心。一级面板固定位置并内部滚动，不挤压今日安排。 */
+.weather-reading { color: var(--weather-ink); }
+.weather-day, .weather-summary {
+  flex: none;
+  width: 3rem;
+  overflow-wrap: anywhere;
+}
+.weather-day:lang(en) { width: 3.8rem; font-size: .75rem; }
+.weather-summary:lang(en) { width: 4.5rem; }
+@media (max-width: 360px) {
+  .weather-forecast { padding-inline: .8rem; }
+  .weather-range { margin-inline: .25rem; }
+}
+
+/* #1089：首页公告中心独立于会话状态，不挤压今日安排。 */
 .home-notice-overlay {
   position: fixed;
   inset: 0;
@@ -241,6 +457,9 @@
 }
 .home-notice-panel {
   position: fixed;
+  --notice-top: max(var(--notice-anchor, 16px), var(--app-safe-top, 0px));
+  top: var(--notice-top);
+  height: min(380px, calc(100% - var(--notice-top) - max(16px, var(--app-safe-bottom, 0px))));
   display: flex;
   flex-direction: column;
   min-height: 0;

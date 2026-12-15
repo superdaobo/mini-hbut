@@ -19,6 +19,7 @@ import { createUpdateCoordinator } from './coordinators/UpdateCoordinator'
 import { createRemoteConfigCoordinator } from './coordinators/RemoteConfigCoordinator'
 import { createNotificationCoordinator } from './coordinators/NotificationCoordinator'
 import { createIdentityCoordinator } from './coordinators/IdentityCoordinator'
+import { provideBackgroundSync } from '../features/notification/useBackgroundSync'
 import { isIOSLike as detectIOSLike } from '../platform/runtime'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { isWebsiteDemoBuild } from '../utils/website_demo_boot.js'
@@ -26,6 +27,7 @@ import { installWebsiteDemoBridge } from '../utils/website_demo_bridge'
 import { reconcileGameIdentityOnBoot } from '../utils/api.js'
 import { startNotificationMonitor, stopNotificationMonitor } from '../utils/notify_center.js'
 import { setCloudSyncActiveAccount } from '../utils/cloud_sync.js'
+import { setAcademicAccount } from '../features/academic/academicSession'
 import { tryWriteSnapshotFromCache } from '../utils/widget_bridge'
 import { initUsageTracker } from '../utils/usage_tracker.js'
 import { startUsageUploadScheduler, stopUsageUploadScheduler } from '../utils/usage_uploader.js'
@@ -59,6 +61,12 @@ export const useAppRuntime = () => {
   }
   // 真实在线会话是 iOS 功能策略的单一可信来源，绝不以本地记住的工号判断。
   setAppStoreSessionVerifier(() => Boolean(stores.auth.studentId && stores.auth.sessionVerified))
+  const activateBackgroundSync = provideBackgroundSync(() => ({
+    studentId: String(stores.auth.studentId || ''),
+    session: stores.auth.onlineSessionState,
+    teacher: stores.auth.isTeacher,
+    demo: isTestAccountSession()
+  }))
   const runtime = {} as AppRuntime
   runtime.stores = stores
   runtime.state = createAppState(stores)
@@ -99,6 +107,7 @@ export const useAppRuntime = () => {
 
   const { state } = runtime
   watch(state.studentId, setCloudSyncActiveAccount, { immediate: true, flush: 'sync' })
+  watch(state.studentId, setAcademicAccount, { immediate: true, flush: 'sync' })
   const startup = runtime.navigation.readStartupSnapshot()
   state.currentView.value = startup.initialView
   state.activeTab.value = startup.initialTab
@@ -263,6 +272,7 @@ export const useAppRuntime = () => {
     } catch (error) {
       console.warn('[Boot] local bootstrap failed:', error)
     }
+    if (!runtimeUnmounted) activateBackgroundSync()
     dismissSplash(cachedIdentity ? 'cached-identity' : 'enter-ui-first')
     state.mutable.appBootstrapped = true
     // #1423：官网离线演示构建下安装宿主 postMessage 双向通信桥（真就绪握手 + 无刷新切页 + 空闲预取）
@@ -397,6 +407,7 @@ export const useAppRuntime = () => {
 
   onBeforeUnmount(() => {
     runtimeUnmounted = true
+    setAcademicAccount('')
     setAppStoreSessionVerifier(null)
     stopUsageUploadScheduler()
     document.removeEventListener('click', handleGlobalLinkClick, true)

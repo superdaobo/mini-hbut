@@ -1542,7 +1542,7 @@ mod tests {
     #[tokio::test]
     async fn inbox_list_network_success_writes_cache_snapshot() {
         let path = temp_inbox_db("list_ok");
-        let mut client = crate::http_client::HbutClient::new();
+        let mut client = crate::http_client::HbutClient::for_test();
         let cache_key = inbox_sqlite_cache_key("portal", "2510231001");
         let resp = fetch_school_inbox_with_cache(
             path.as_os_str().to_str().expect("路径应可转字符串"),
@@ -1572,7 +1572,7 @@ mod tests {
     #[tokio::test]
     async fn inbox_list_network_failure_with_cache_returns_offline_snapshot() {
         let path = temp_inbox_db("list_offline");
-        let mut client = crate::http_client::HbutClient::new();
+        let mut client = crate::http_client::HbutClient::for_test();
         let cache_key = inbox_sqlite_cache_key("chaoxing", "2510231002");
         // 先一次网络成功写入缓存
         fetch_school_inbox_with_cache(
@@ -1605,7 +1605,7 @@ mod tests {
     #[tokio::test]
     async fn inbox_list_network_failure_without_cache_returns_error() {
         let path = temp_inbox_db("list_no_cache");
-        let mut client = crate::http_client::HbutClient::new();
+        let mut client = crate::http_client::HbutClient::for_test();
         let result = fetch_school_inbox_with_cache(
             path.as_os_str().to_str().expect("路径应可转字符串"),
             Some(inbox_sqlite_cache_key("chaoxing", "2510231003")),
@@ -1625,7 +1625,7 @@ mod tests {
     async fn inbox_list_cache_isolates_portal_and_chaoxing_sources() {
         let path = temp_inbox_db("list_source_isolation");
         let db_str = path.as_os_str().to_str().expect("路径应可转字符串");
-        let mut client = crate::http_client::HbutClient::new();
+        let mut client = crate::http_client::HbutClient::for_test();
         let sid = "2510231099";
 
         // 1. portal 写入缓存

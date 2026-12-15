@@ -1,4 +1,12 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rerun-if-changed=mobile/ios/ApprovedBrowser.m");
+        cc::Build::new()
+            .file("mobile/ios/ApprovedBrowser.m")
+            .flag("-fobjc-arc")
+            .compile("hbut_approved_browser");
+        println!("cargo:rustc-link-lib=framework=SafariServices");
+    }
     println!("cargo:rerun-if-changed=icons/icon.ico");
     // 应用命令声明：让 Tauri 为每个命令生成 allow-<command> / deny-<command> 权限。
     // 不声明的话，注册进 invoke_handler 的命令对**所有 webview**（含承载远程内容的
@@ -53,6 +61,7 @@ fn main() {
         "chaoxing_fetch_courses",
         "chaoxing_fetch_exams_all_courses",
         "chaoxing_fetch_study_record",
+        "chaoxing_fetch_tasks_all_courses",
         "chaoxing_fetch_works_all_courses",
         "chaoxing_get_knowledge_cards",
         "chaoxing_get_launch_url",
@@ -66,6 +75,7 @@ fn main() {
         "chaoxing_report_progress",
         "chaoxing_resolve_task_url",
         "chaoxing_sso_get_diag",
+        "checkpoint_session",
         "clear_chaoxing_data",
         "clear_runtime_logs",
         "clear_widget_snapshot",

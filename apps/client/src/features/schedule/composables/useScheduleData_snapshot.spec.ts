@@ -1,7 +1,7 @@
 import { effectScope, nextTick } from 'vue'
 import axios from 'axios'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { getCacheKey } from '../../../utils/api.js'
+import { clearCacheByPrefix, DEFAULT_TTL, getCacheKey, setCachedData } from '../../../utils/api.js'
 import {
   buildScheduleCacheKey,
   clearScheduleRenderSnapshot,
@@ -65,10 +65,135 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clearCacheByPrefix(`schedule:${sid}`)
+  clearCacheByPrefix('semesters')
   vi.unstubAllGlobals()
 })
 
 describe('课表周次快照', () => {
+  const response = <T>(data: T) => ({ data, status: 200, statusText: 'OK', headers: {}, config: {} })
+  const customResponse = (name: string) => response({
+    success: true, data: name ? [{ name, weekday: 1, period: 1, weeks: [2] }] : []
+  })
+  const aborted = (signal: unknown) => signal instanceof AbortSignal && signal.aborted
+
+  const seedScheduleCache = () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - DEFAULT_TTL - 1)
+    setCachedData(`schedule:${sid}:${semester}`, {
+      success: true, meta: { semester }, data: [payload().remote_schedule_data[0]]
+    })
+    now.mockRestore()
+  }
+
+  it('过期缓存立即显示，只有页面发起一次后台重验并回填新课表', async () => {
+    seedScheduleCache()
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    const post = vi.spyOn(axios, 'post').mockImplementation(async url => {
+      if (url.endsWith('/custom/list')) return customResponse('')
+      await pending
+      return response({ success: true, meta: { semester }, data: [payload(2, semester, '新课表').remote_schedule_data[0]] })
+    })
+    onTestFinished(() => { finish(); post.mockRestore() })
+    const { data } = openSchedule()
+    await data.fetchSchedule(semester)
+    expect(data.remoteScheduleData.value[0]?.name).toBe('课程 A')
+    expect(data.revalidating.value).toBe(true)
+    expect(post.mock.calls.filter(([url]) => url.endsWith('/query'))).toHaveLength(1)
+    finish()
+    await vi.waitFor(() => expect(data.revalidating.value).toBe(false))
+    expect(data.remoteScheduleData.value[0]?.name).toBe('新课表')
+  })
+
+  it('教务维护退避期间只读旧课表，用户强制刷新失败也不立即再次回源', async () => {
+    seedScheduleCache()
+    stored.set('hbu_jwxt_maintenance', '1')
+    stored.set('hbu_jwxt_maintenance_fail_time', String(Date.now()))
+    const post = vi.spyOn(axios, 'post').mockImplementation(async url =>
+      url.endsWith('/custom/list') ? customResponse('') : response({ success: false, error: 'timeout' })
+    )
+    onTestFinished(() => post.mockRestore())
+    const { data } = openSchedule()
+    await data.fetchSchedule(semester)
+    expect(post.mock.calls.filter(([url]) => url.endsWith('/query'))).toHaveLength(0)
+    expect(data.remoteScheduleData.value[0]?.name).toBe('课程 A')
+    await data.fetchSchedule(semester, { forceRemote: true })
+    expect(post.mock.calls.filter(([url]) => url.endsWith('/query'))).toHaveLength(1)
+    expect(data.remoteScheduleData.value[0]?.name).toBe('课程 A')
+    expect(data.revalidatePendingOnline.value).toBe(true)
+  })
+
+  it('在有快照时每次刷新只读取一次自定义课程，后续编辑仍能刷新', async () => {
+    writeScheduleRenderSnapshot(sid, payload())
+    const post = vi.spyOn(axios, 'post').mockImplementation(async url =>
+      url.endsWith('/custom/list') ? customResponse('第一门') : response({ success: true, data: [], meta: { semester } })
+    )
+    onTestFinished(() => post.mockRestore())
+    const { data } = openSchedule()
+    expect(data.initialRenderSnapshotApplied).toBe(true)
+    await data.fetchSchedule(semester, { forceRemote: true })
+    expect(post.mock.calls.filter(([url]) => url.endsWith('/custom/list'))).toHaveLength(1)
+    post.mockResolvedValueOnce(customResponse('修改后'))
+    await data.loadCustomCourses(semester)
+    expect(data.customScheduleData.value[0]?.name).toBe('修改后')
+  })
+
+  it('后一次读取优先，暂时失败保留本学期自定义课程，成功的空列表才清除', async () => {
+    let finish!: (response: ReturnType<typeof customResponse>) => void
+    const pending = new Promise<ReturnType<typeof customResponse>>(resolve => { finish = resolve })
+    const post = vi.spyOn(axios, 'post')
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(customResponse('新课程'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(customResponse(''))
+    onTestFinished(() => post.mockRestore())
+    const schedule = openSchedule()
+    schedule.semester.value = semester
+    const first = schedule.data.loadCustomCourses()
+    await schedule.data.loadCustomCourses()
+    expect(aborted(post.mock.calls[0]?.[2]?.signal)).toBe(true)
+    finish(customResponse('旧课程'))
+    expect(await first).toBe(false)
+    expect(await schedule.data.loadCustomCourses()).toBe(false)
+    expect(schedule.data.customScheduleData.value[0]?.name).toBe('新课程')
+    expect(await schedule.data.loadCustomCourses()).toBe(true)
+    expect(schedule.data.customScheduleData.value).toEqual([])
+  })
+
+  it('切换学期时不把缓存的自定义课程并入下一学期', async () => {
+    const { data } = openSchedule()
+    data.applyScheduleRenderSnapshot({ ...payload(), custom_schedule_data: customResponse('第一学期').data.data })
+    expect(data.customScheduleData.value).toHaveLength(1)
+    data.applySchedulePayload({ success: true, data: [], meta: { semester: otherSemester } })
+    expect(data.customScheduleData.value).toEqual([])
+    expect(data.scheduleData.value).toEqual([])
+  })
+
+  it.each(['handleSessionLogout', 'invalidateInFlightRequests'] as const)('%s 后拦截迟到的管理页与学期请求', async close => {
+    let finish!: (response: ReturnType<typeof customResponse>) => void
+    const pending = new Promise<ReturnType<typeof customResponse>>(resolve => { finish = resolve })
+    const post = vi.spyOn(axios, 'post').mockReturnValue(pending)
+    const get = vi.spyOn(axios, 'get').mockImplementation(async () => {
+      await pending
+      return response({ success: true, semesters: [semester], current: semester })
+    })
+    onTestFinished(() => { post.mockRestore(); get.mockRestore() })
+    const schedule = openSchedule()
+    schedule.semester.value = semester
+    const { data } = schedule
+    const reads = [data.loadAllCustomCourses(), data.loadCustomCourses(), data.fetchSemesterOptions()]
+    await vi.waitFor(() => expect(get).toHaveBeenCalled())
+    data[close]()
+    expect(post.mock.calls.map(([, , config]) => aborted(config?.signal))).toEqual([true, true])
+    expect(aborted(get.mock.calls[0]?.[1]?.signal)).toBe(true)
+    finish(customResponse('迟到的课程'))
+    await Promise.all(reads)
+    expect(data.allCustomCourses.value).toEqual([])
+    expect(data.customScheduleData.value).toEqual([])
+    expect(data.semesterOptions.value).toEqual([])
+    expect(read()).toBeFalsy()
+  })
+
   it('翻周只读写小型元数据，重新进入时恢复最后选择的周次', async () => {
     writeScheduleRenderSnapshot(sid, payload())
     const base = stored.get(baseKey)

@@ -8,22 +8,17 @@
 import type { AppRuntime, SessionCoordinator } from '../contracts/runtime'
 import {
   SESSION_COOKIE_KEY,
-  SESSION_COOKIE_TIME_KEY,
   COOKIE_SNAPSHOT_KEY,
   LOGIN_SESSION_TOKEN_KEY,
   LOGIN_METHOD_KEY,
   LOGIN_TEMP_FLAG_KEY,
   LOGOUT_REASON_KEY,
   TEMP_SESSION_EXPIRED_REASON,
-  JWXT_MAINTENANCE_KEY,
-  JWXT_MAINTENANCE_TIME_KEY,
-  JWXT_MAINTENANCE_HINT_KEY,
-  JWXT_MAINTENANCE_DETAIL_KEY,
-  JWXT_MAINTENANCE_PHASE_KEY,
   SESSION_REFRESH_INTERVAL,
   ELECTRICITY_REFRESH_INTERVAL,
   JWXT_RECOVERY_INTERVAL
 } from '../state/constants'
+import { createJwxtMaintenance } from './jwxtMaintenance'
 import { saveRememberedUsername, getRememberedUsername } from '../../utils/remembered_username'
 import { isValidStudentId } from '../../utils/student_id.js'
 import { isTeacherRoleValue, normalizeLoginRole } from '../../utils/login_role.js'
@@ -38,7 +33,7 @@ import { setCachedData } from '../../utils/api.js'
 import { startNotificationMonitor } from '../../utils/notify_center.js'
 import { resetCloudSyncCooldownForSession, runAutoCloudSyncAfterLogin } from '../../utils/cloud_sync.js'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
-import { maybeVerifyCampusIdentity } from '../../utils/school_verify'
+import { clearSessionReference, createSessionCheckpoint, nativeSessionOwner } from './sessionCheckpoint'
 import {
   canAutoReloginChaoxingForTarget,
   writeChaoxingBoundSid
@@ -65,22 +60,6 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
   // ── 桥接 / Cookie ────────────────────────────────────────────────────
   const { restoreSessionViaBridge, importCookiesViaBridge } = createSessionBridge(hasTauri)
 
-  const persistSessionCookies = async () => {
-    if (isTestAccountSession()) return
-    if (!hasTauri) return
-    try {
-      const cookies = await invoke('get_cookies')
-      if (cookies) {
-        localStorage.setItem(SESSION_COOKIE_KEY, String(cookies))
-        localStorage.setItem(SESSION_COOKIE_TIME_KEY, Date.now().toString())
-        // #1307 + goal-18：新版本走学号核验（远程开关默认关、仅桌面/iOS），否则照旧上报；失败静默、不阻塞登录
-        maybeVerifyCampusIdentity(String(state.studentId.value || ''), String(cookies))
-      }
-    } catch (e) {
-      console.warn('[Session] 保存 cookies 失败:', e)
-    }
-  }
-
   // ── 会话状态判定 ─────────────────────────────────────────────────────
   /**
    * 会话恢复/自动重登链的**统一收口**：写入学号与登录身份。
@@ -105,8 +84,9 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
    * 防止旧账号凭据（全局记住密码 / 学习通凭据 / 最近会话）在切号后被用于
    * 恢复出错误的账号身份（串号）。目标账号为空（冷启动尚未恢复身份）时不设限。
    */
+  const targetId = () => String(state.studentId.value || '').trim() || undefined
   const matchesCurrentTarget = (userInfo: Record<string, unknown> | null | undefined) => {
-    const expected = String(state.studentId.value || '').trim()
+    const expected = targetId()
     if (!expected) return true
     const role = normalizeLoginRole(userInfo?.role)
     const actual = normalizePortalAccountId(
@@ -131,6 +111,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
   }
 
   const isManualLogout = () => localStorage.getItem('hbu_manual_logout') === 'true'
+  const { captureSession, hasSessionSource, persistSessionCookies } = createSessionCheckpoint(targetId, isManualLogout)
   const isDeviceOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
 
   // ── 测试账号 ─────────────────────────────────────────────────────────
@@ -181,14 +162,17 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
   // ── 会话恢复 ─────────────────────────────────────────────────────────
   const tryRestoreSession = async () => {
     if (isTestAccountSession()) return restoreTestAccountSession()
-    const cookies = localStorage.getItem(SESSION_COOKIE_KEY)
+    if (isManualLogout()) return false
+    const studentId = targetId()
+    const owner = hasTauri ? nativeSessionOwner() : undefined
+    const cookies = owner ? null : localStorage.getItem(SESSION_COOKIE_KEY)
     if (!cookies && !hasTauri) {
       try {
         const snapshotRaw = localStorage.getItem(COOKIE_SNAPSHOT_KEY)
         if (!snapshotRaw) return false
         const snapshot = JSON.parse(snapshotRaw)
         const info = await importCookiesViaBridge(snapshot)
-        if (info?.student_id) {
+        if (info?.student_id && !isManualLogout() && targetId() === studentId && matchesCurrentTarget(info)) {
           return applyRestoredIdentity(info)
         }
       } catch (e) {
@@ -196,7 +180,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
       }
       return false
     }
-    if (!cookies) {
+    if (!cookies && !owner) {
       // 设备明确断网且本地无 cookie 时，不能把“无法联网验证”判成临时凭据过期。
       if (isTemporaryLoginSession() && !isDeviceOffline()) {
         void runtime.auth.handleLogout({
@@ -209,14 +193,20 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
     }
 
     try {
-      const userInfo = hasTauri
-        ? await invoke('restore_session', { cookies })
-        : await restoreSessionViaBridge(cookies)
-      if (userInfo?.student_id) {
-        applyRestoredIdentity(userInfo)
-        return true
+      const userInfo = owner
+        ? await invoke('restore_latest_session', { studentId: studentId || owner })
+        : hasTauri
+          ? await invoke('restore_session', { cookies, studentId })
+          : await restoreSessionViaBridge(cookies || '')
+      if (userInfo?.student_id && !isManualLogout() && targetId() === studentId && matchesCurrentTarget(userInfo)) {
+        if (!studentId && owner && userInfo.student_id !== owner) return false
+        if (!applyRestoredIdentity(userInfo)) return false
+        const stillCurrent = captureSession()
+        await persistSessionCookies()
+        return stillCurrent()
       }
     } catch (e) {
+      if (targetId() !== studentId) return false
       // 临时扫码会话只有在服务端明确否定认证时才能自动登出。
       // 断网、超时和未知 IO 错误均不具有“凭据过期”的证明力。
       if (isTemporaryLoginSession() && classifySessionError(e) === 'auth') {
@@ -232,8 +222,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
       console.warn('[Session] 恢复会话失败，保留本地缓存以便离线展示:', e)
       // 仅在明确手动退出时清理；教务系统维护期间需要保留 cookies + 缓存兜底。
       if (isManualLogout()) {
-        localStorage.removeItem(SESSION_COOKIE_KEY)
-        localStorage.removeItem(SESSION_COOKIE_TIME_KEY)
+        clearSessionReference()
       }
     }
     return false
@@ -241,16 +230,17 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
 
   const tryRestoreLatestSession = async () => {
     if (isTestAccountSession()) return restoreTestAccountSession()
-    if (!hasTauri) return false
-    if (isManualLogout()) {
-      return false
-    }
+    // A scoped native session was already tried above. Never issue the same request twice.
+    if (!hasTauri || nativeSessionOwner() || isManualLogout()) return false
     try {
-      const userInfo = await invoke('restore_latest_session')
+      const studentId = targetId()
+      const userInfo = await invoke('restore_latest_session', { studentId })
+      if (isManualLogout() || targetId() !== studentId) return false
       if (userInfo?.student_id && matchesCurrentTarget(userInfo as Record<string, unknown>)) {
-        applyRestoredIdentity(userInfo)
+        if (!applyRestoredIdentity(userInfo)) return false
+        const stillCurrent = captureSession()
         await persistSessionCookies()
-        return true
+        return stillCurrent()
       }
       // #1061：最近会话属于别的账号时不得采纳（防串号）。
       if (userInfo?.student_id) {
@@ -548,14 +538,15 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
   const refreshSessionVerified = async (options: { quiet?: boolean } = {}): Promise<boolean> => {
     void options
     if (isTestAccountSession()) return true
-    const cookies = localStorage.getItem(SESSION_COOKIE_KEY)
-    if (!cookies) return false
-    if (!hasTauri) return false
+    if (!hasTauri || !hasSessionSource()) return false
+    const stillCurrent = captureSession()
     try {
-      await invoke('refresh_session')
+      const info = await invoke('refresh_session')
+      if (!stillCurrent() || !info?.student_id || !matchesCurrentTarget(info)) return false
       await persistSessionCookies()
-      return true
+      return stillCurrent()
     } catch (e) {
+      if (!stillCurrent()) return false
       state.jwxtSessionLastError.value = formatSessionError(e)
       return false
     }
@@ -563,9 +554,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
 
   const refreshSessionSilently = async (options: { quiet?: boolean } = {}) => {
     if (isTestAccountSession()) return
-    const cookies = localStorage.getItem(SESSION_COOKIE_KEY)
-    if (!cookies) return
-    if (!hasTauri) return
+    if (!hasTauri || !hasSessionSource()) return
     // #1146 E1：设备离线时整体跳过刷新 —— 不 invoke('refresh_session')（避免 30s 空等
     // HTTP 超时），也不走失败分支（自动重登 / 恢复轮询）；网络恢复后由 online 事件
     // 触发即时恢复（attemptOnlineRecovery）
@@ -574,10 +563,13 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
       return
     }
 
+    const stillCurrent = captureSession()
     try {
-      await invoke('refresh_session')
+      const info = await invoke('refresh_session')
+      if (!stillCurrent() || !info?.student_id || !matchesCurrentTarget(info)) return
       await persistSessionCookies()
     } catch (e) {
+      if (!stillCurrent()) return
       state.jwxtSessionLastError.value = formatSessionError(e)
       const kind = classifySessionError(e)
       const temporary = isTemporaryLoginSession()
@@ -774,7 +766,6 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
             console.warn('[Notify] 恢复后启动通知监控失败:', e)
           })
         }
-        await persistSessionCookies()
         stopJwxtRecoveryPolling()
         notifySessionOnline(relogged ? 'auto-relogin' : 'session-restore')
         // 后台恢复/重登录成功后自动上传成绩和设置到云端（不含自定义课程）
@@ -842,131 +833,12 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
   }
 
   // ── JWXT 维护状态 ────────────────────────────────────────────────────
-  const formatCheckTime = (ts = Date.now()) => {
-    try {
-      return new Date(ts).toLocaleString()
-    } catch {
-      return ''
-    }
-  }
-
-  const normalizeRecoveryPhase = (phase: unknown, fallback = 'maintenance') => {
-    const p = String(phase || '').trim()
-    if (['idle', 'recovering', 'failed', 'need_login', 'maintenance'].includes(p)) return p
-    return fallback
-  }
-
-  const markJwxtMaintenance = (hint = '', options: Record<string, unknown> = {}) => {
-    if (!state.studentId.value && !options.force) return
-    const detail = String(options.detail || state.jwxtSessionLastError.value || '').trim()
-    const phase = normalizeRecoveryPhase(options.phase, detail ? 'failed' : 'maintenance')
-    // #659：维护/恢复相位与在线会话状态联动
-    if (phase === 'recovering') {
-      state.onlineSessionState.value = 'recovering'
-    } else if (phase === 'need_login') {
-      state.onlineSessionState.value = 'needs_login'
-    } else if (phase === 'failed') {
-      // 在线会话明确未恢复：只要本地身份仍在，就如实标记「缓存离线」
-      state.onlineSessionState.value = state.studentId.value ? 'cached_offline' : 'unknown'
-    }
-    state.jwxtMaintenanceMode.value = true
-    state.jwxtLastCheckTime.value = formatCheckTime()
-    state.jwxtMaintenanceHint.value = hint || '教务系统正在维护或暂时不可用，当前为缓存数据。'
-    state.jwxtMaintenanceDetail.value = detail
-    state.jwxtRecoveryPhase.value = phase
-    if (detail) state.jwxtSessionLastError.value = detail
-    try {
-      localStorage.setItem(JWXT_MAINTENANCE_KEY, '1')
-      localStorage.setItem(JWXT_MAINTENANCE_TIME_KEY, String(Date.now()))
-      if (state.jwxtMaintenanceHint.value) {
-        localStorage.setItem(JWXT_MAINTENANCE_HINT_KEY, state.jwxtMaintenanceHint.value)
-      }
-      if (detail) {
-        localStorage.setItem(JWXT_MAINTENANCE_DETAIL_KEY, detail.slice(0, 800))
-      }
-      localStorage.setItem(JWXT_MAINTENANCE_PHASE_KEY, phase)
-    } catch {
-      // ignore
-    }
-  }
-
-  /**
-   * #962：维护态清理与会话确认**解耦**。
-   *
-   * 默认（无 `confirmOnline`）：只清理维护态展示与 localStorage，**绝不改动
-   * `onlineSessionState`** —— `cached_offline`（离线缓存身份）在没有真实网络验证
-   * （登录成功 / cookie 恢复成功 / 会话刷新成功）时必须保持原状，等待恢复链的
-   * `notifySessionOnline` 确认；`online` 的所有写入点都必须可追溯到「会话确认」信号
-   * （issue #962 验收标准）。此前「本地有学号且非 unknown 即升级 online」的推导已收紧：
-   * 它会把 `cached_offline` 无验证升级为「会话已确认」，与教务维护解除这一无关事件耦合。
-   *
-   * `confirmOnline: true` 仅用于**已伴随真实登录成功**的内部调用点
-   * （refreshSessionSilently 的后台重登成功分支 —— 该分支没有后续 notifySessionOnline）；
-   * 其余登录/恢复成功路径一律由 `notifySessionOnline` 显式写入 `online`。
-   *
-   * 例外（保留 #659 登出收口语义）：身份已清空（登出）→ 回到 `unknown`。
-   */
-  const clearJwxtMaintenance = (options: { confirmOnline?: boolean } = {}) => {
-    if (options.confirmOnline === true) {
-      if (state.studentId.value && state.onlineSessionState.value !== 'unknown') {
-        state.onlineSessionState.value = 'online'
-      }
-    }
-    if (!state.studentId.value) {
-      state.onlineSessionState.value = 'unknown'
-    }
-    state.jwxtMaintenanceMode.value = false
-    state.jwxtMaintenanceHint.value = ''
-    state.jwxtLastCheckTime.value = ''
-    state.jwxtMaintenanceDetail.value = ''
-    state.jwxtSessionLastError.value = ''
-    state.jwxtRecoveryPhase.value = 'idle'
-    try {
-      localStorage.removeItem(JWXT_MAINTENANCE_KEY)
-      localStorage.removeItem(JWXT_MAINTENANCE_TIME_KEY)
-      localStorage.removeItem(JWXT_MAINTENANCE_HINT_KEY)
-      localStorage.removeItem(JWXT_MAINTENANCE_DETAIL_KEY)
-      localStorage.removeItem(JWXT_MAINTENANCE_PHASE_KEY)
-    } catch {
-      // ignore
-    }
-  }
-
-  const notifySessionOnline = (source = 'recovery') => {
-    if (!state.studentId.value) return
-    // #659：会话在线信号是「在线会话已建立」的权威状态源
-    state.onlineSessionState.value = 'online'
-    clearJwxtMaintenance()
-    window.dispatchEvent(new CustomEvent('hbu-session-online', {
-      detail: {
-        studentId: state.studentId.value,
-        source
-      }
-    }))
-  }
-
-  const syncJwxtMaintenanceFromStorage = () => {
-    const active = localStorage.getItem(JWXT_MAINTENANCE_KEY) === '1'
-    if (!active) {
-      state.jwxtMaintenanceMode.value = false
-      state.jwxtMaintenanceHint.value = ''
-      state.jwxtLastCheckTime.value = ''
-      state.jwxtMaintenanceDetail.value = ''
-      state.jwxtRecoveryPhase.value = 'idle'
-      return
-    }
-
-    state.jwxtMaintenanceMode.value = true
-    const hint = String(localStorage.getItem(JWXT_MAINTENANCE_HINT_KEY) || '').trim()
-    state.jwxtMaintenanceHint.value = hint || '教务系统正在维护或暂时不可用，当前为缓存数据。'
-    state.jwxtMaintenanceDetail.value = String(localStorage.getItem(JWXT_MAINTENANCE_DETAIL_KEY) || '').trim()
-    state.jwxtRecoveryPhase.value = normalizeRecoveryPhase(
-      localStorage.getItem(JWXT_MAINTENANCE_PHASE_KEY),
-      'maintenance'
-    )
-    const ts = Number(localStorage.getItem(JWXT_MAINTENANCE_TIME_KEY) || Date.now())
-    state.jwxtLastCheckTime.value = formatCheckTime(ts)
-  }
+  const {
+    markJwxtMaintenance,
+    clearJwxtMaintenance,
+    notifySessionOnline,
+    syncJwxtMaintenanceFromStorage
+  } = createJwxtMaintenance(state)
 
   const handleJwxtMaintenanceEvent = (event: unknown) => {
     const detail = (event as { detail?: Record<string, unknown> })?.detail || {}

@@ -6,9 +6,9 @@ import { HBUT_STACK_ADAPTER } from '../../../../website/modules-src/hbut_stack/p
 import { GAME_CENTER_GAME_IDS } from './game_center/launch'
 import {
   PROFILE_STORAGE_PREFIX,
-  readCachedPlayerProfile,
-  type ModuleContextIdentityProfile
+  readCachedPlayerProfile
 } from './game_center/profile'
+import { sanitizeModuleLaunchUrl } from './more_modules/launch_url'
 import { createFetchRouter } from './_sdk_test_harness'
 
 /**
@@ -20,8 +20,7 @@ import { createFetchRouter } from './_sdk_test_harness'
  *
  * 本文件全部用**真实函数**驱动（不做源码文本断言）：
  * 1. `readCachedPlayerProfile`：无会话 → 空档案（不得合并任何游戏上下文身份）；
- * 2. `appendIdentityQueryParams`（MoreView.appendModuleContextQuery 的真实注入点）：无会话 →
- *    URL 不含任何身份参数（非空才注入）；
+ * 2. #1455：清除旧模块链接里的明文身份，保留其他环境参数；
  * 3. `clearGameIdentityCaches` / `clearUserScopedCaches`：游戏落盘身份被清、无关键保留；
  * 4. 端到端：登出清理后无会话打开模块（Legacy 模板模块 + SDK 模块）→ 不会得到上一用户学号、
  *    不会以其身份提交（零提交请求）；
@@ -29,15 +28,7 @@ import { createFetchRouter } from './_sdk_test_harness'
  *    模块链路同样零身份零提交；有会话零动作，**缓存身份不豁免清理（P2-1 复验收口）**，
  *    重复执行零删除零写入（幂等）。
  *
- * 写法说明：`appendIdentityQueryParams` / `clearGameIdentityCaches` / `reconcileGameIdentityOnBoot`
- * 是本次新增导出，修复前不存在，因此对新导出用**动态 import + 类型断言**访问（修复前测试文件仍能
- * 加载并逐条断言失败，而不是整文件因缺导出而报错）——与 `hbut_gomoku_relay_rebind_contract.spec.ts`
- * 同一写法。
- *
- * 契约 D（第十轮 Phase 0）叠加（不删除既有语义）：`readCachedPlayerProfile` /
- * `appendIdentityQueryParams` 增加「会话是否已确认」参数（fail-closed，默认 false）——本文件中
- * 需要「有会话」语义的用例显式传 `true`（有会话 = 会话已确认）；无会话 / 游客态语义与断言保持
- * 不变。契约 D 的游客态端到端、单一事实源与接线护栏见 `game_center_guest_identity.spec.ts`。
+ * 游客态与已登录态都不得在模块 URL 中保留身份，登录用户仍可在宿主读取摘要。
  */
 
 const PREVIOUS_SID = '20240001'
@@ -122,20 +113,8 @@ const setSearch = (search = '') => {
 }
 
 /** 动态取新增导出（修复前不存在 → 断言失败而不是加载失败） */
-const loadProfileModule = async (): Promise<Record<string, any>> =>
-  (await import('./game_center/profile')) as unknown as Record<string, any>
-
 const loadApiModule = async (): Promise<Record<string, any>> =>
   (await import('./api.js')) as unknown as Record<string, any>
-
-const requireAppendIdentityQueryParams = async () => {
-  const mod = await loadProfileModule()
-  const fn = mod.appendIdentityQueryParams as
-    | ((url: URL, profile: ModuleContextIdentityProfile, sessionVerified?: boolean) => string[])
-    | undefined
-  expect(typeof fn, 'appendIdentityQueryParams 必须是可用的真实函数（P0-3）').toBe('function')
-  return fn!
-}
 
 const requireClearGameIdentityCaches = async () => {
   const api = await loadApiModule()
@@ -151,26 +130,15 @@ const requireReconcileGameIdentityOnBoot = async () => {
   return fn!
 }
 
-/**
- * 宿主模块 URL 的测试替身：**身份部分走真实函数** `appendIdentityQueryParams`
- * （MoreView.appendModuleContextQuery 的注入点），其余按宿主既有语义补 from / runtime / rank_api。
- * 用于端到端模拟「宿主在无会话时打开模块」的最终 URL。
- *
- * 契约 D：`sessionVerified` 模拟「当前会话是否已确认」；默认 false（游客态）—— 调用方
- * 需要「会话已确认」语义时必须显式传 true（不得用学号非空代替）。
- */
+/** 模拟导航记录中可能遗留的旧链接。 */
 const buildHostModuleSearch = async (options: {
   moduleId: string
   rawUrl: string
-  profile: ModuleContextIdentityProfile
   rankApiBase?: string
-  sessionVerified?: boolean
 }) => {
-  const appendIdentityQueryParams = await requireAppendIdentityQueryParams()
-  const url = new URL(options.rawUrl)
+  const url = new URL(sanitizeModuleLaunchUrl(options.rawUrl))
   url.searchParams.set('from', 'mini_hbut')
   url.searchParams.set('runtime', 'remote-site')
-  appendIdentityQueryParams(url, options.profile, options.sessionVerified === true)
   if (options.rankApiBase) url.searchParams.set('rank_api', options.rankApiBase)
   return url
 }
@@ -185,7 +153,6 @@ const expectNoIdentityModuleChain = async (runTag: string) => {
     await buildHostModuleSearch({
       moduleId: 'hbut_2048',
       rawUrl: GAME_URL,
-      profile: readCachedPlayerProfile('', GAME_CENTER_GAME_IDS),
       rankApiBase: RANK_API_BASE
     })
   ).searchParams
@@ -209,7 +176,6 @@ const expectNoIdentityModuleChain = async (runTag: string) => {
     await buildHostModuleSearch({
       moduleId: 'hbut_stack',
       rawUrl: 'https://games.example/hbut_stack/index.html',
-      profile: readCachedPlayerProfile('', GAME_CENTER_GAME_IDS),
       rankApiBase: RANK_API_BASE
     })
   ).searchParams
@@ -310,86 +276,21 @@ describe('P0-1 无会话（学号为空）不得读取/合并任何游戏上下�
   })
 })
 
-describe('P0-3 空身份不注入（appendIdentityQueryParams 非空才注入）', () => {
-  let storage: ReturnType<typeof createStorage>
-
-  beforeEach(() => {
-    storage = createStorage()
-    vi.stubGlobal('localStorage', storage.api)
-    setSearch('')
-    seedPreviousUserIdentity()
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    vi.restoreAllMocks()
-  })
-
-  /** 宿主 iframe URL：先有 from/runtime/rank_api，再由真实注入函数处理身份（契约 D：默认游客态） */
-  const hostUrl = async (profile: Record<string, unknown>, sessionVerified = false) => {
-    const appendIdentityQueryParams = await requireAppendIdentityQueryParams()
-    const url = new URL(GAME_URL)
-    url.searchParams.set('from', 'mini_hbut')
-    url.searchParams.set('runtime', 'remote-site')
-    url.searchParams.set('rank_api', RANK_API_BASE)
-    const applied = appendIdentityQueryParams(url, profile, sessionVerified)
-    return { url, applied }
-  }
-
-  it('无会话档案（readCachedPlayerProfile("")）→ URL 不含任何身份参数', async () => {
-    const profile = readCachedPlayerProfile('', GAME_CENTER_GAME_IDS)
-    const { url, applied } = await hostUrl({
-      student_id: '',
-      name: profile.name,
-      class_name: profile.className,
-      major: '',
-      school_name: profile.schoolName
-    })
-
-    expect(applied).toEqual([])
-    for (const key of ['student_id', 'player_name', 'class_name', 'major', 'school_name']) {
-      expect(url.searchParams.has(key), `空身份不得注入 ${key}`).toBe(false)
-    }
-    // 非身份参数仍照常注入（零破坏）
+describe('P0-3 / #1455 模块链接移除旧身份', () => {
+  it.each(['', CURRENT_SID, PREVIOUS_SID])('不将新旧账户的明文身份带进模块（%s）', async sid => {
+    const stale = new URL(GAME_URL)
+    stale.searchParams.set('student_id', sid)
+    stale.searchParams.set('player_name', sid ? PREVIOUS_NAME : '')
+    stale.searchParams.set('class_name', PREVIOUS_CLASS)
+    stale.searchParams.set('school_name', '湖北工业大学')
+    stale.searchParams.set('major', '电气工程')
+    const url = await buildHostModuleSearch({ moduleId: 'hbut_2048', rawUrl: stale.href, rankApiBase: RANK_API_BASE })
+    expect([...url.searchParams.keys()]).toEqual(['from', 'runtime', 'rank_api'])
     expect(url.searchParams.get('from')).toBe('mini_hbut')
     expect(url.searchParams.get('runtime')).toBe('remote-site')
     expect(url.searchParams.get('rank_api')).toBe(RANK_API_BASE)
-  })
-
-  it('部分字段为空 → 只注入非空字段；绝不携带上一用户残值', async () => {
-    const { url, applied } = await hostUrl(
-      { student_id: CURRENT_SID, name: '', class_name: '', major: '' },
-      true
-    )
-    expect(applied).toEqual(['student_id'])
-    expect(url.searchParams.get('student_id')).toBe(CURRENT_SID)
-    expect(url.searchParams.has('player_name')).toBe(false)
-    expect(url.searchParams.has('class_name')).toBe(false)
-    expect(url.searchParams.has('major')).toBe(false)
-    expect(url.searchParams.has('school_name')).toBe(false)
-    expect(url.toString()).not.toContain(PREVIOUS_NAME)
-  })
-
-  it('登录态下身份字段照常注入（回归护栏：收紧空值不影响正常展示链路）', async () => {
-    localStorage.setItem(
-      `${PROFILE_STORAGE_PREFIX}${CURRENT_SID}`,
-      JSON.stringify({ name: '当前用户', class_name: '电气2402', school_name: '湖北工业大学' })
-    )
-    const profile = readCachedPlayerProfile(CURRENT_SID, GAME_CENTER_GAME_IDS, true)
-    const { url, applied } = await hostUrl(
-      {
-        student_id: CURRENT_SID,
-        name: profile.name,
-        class_name: profile.className,
-        major: '电气工程',
-        school_name: profile.schoolName
-      },
-      true
-    )
-    expect(applied).toEqual(['student_id', 'player_name', 'class_name', 'major', 'school_name'])
-    expect(url.searchParams.get('student_id')).toBe(CURRENT_SID)
-    expect(url.searchParams.get('player_name')).toBe('当前用户')
-    expect(url.searchParams.get('class_name')).toBe('电气2402')
+    expect(url.href).not.toContain(PREVIOUS_SID)
+    expect(url.href).not.toContain(CURRENT_SID)
   })
 })
 
@@ -504,7 +405,6 @@ describe('P0 端到端：登出清理 + 无会话打开模块 → 不会得到�
     const parsed = await buildHostModuleSearch({
       moduleId: 'hbut_2048',
       rawUrl: GAME_URL,
-      profile: readCachedPlayerProfile('', GAME_CENTER_GAME_IDS),
       rankApiBase: RANK_API_BASE
     })
     expect(parsed.searchParams.has('student_id')).toBe(false)
@@ -524,7 +424,6 @@ describe('P0 端到端：登出清理 + 无会话打开模块 → 不会得到�
       await buildHostModuleSearch({
         moduleId: 'hbut_stack',
         rawUrl: 'https://games.example/hbut_stack/index.html',
-        profile: readCachedPlayerProfile('', GAME_CENTER_GAME_IDS),
         rankApiBase: RANK_API_BASE
       })
     ).searchParams
@@ -583,7 +482,7 @@ describe('P0-4 启动期收口：异常终止（强杀/崩溃）后的残留通�
     await expectNoIdentityModuleChain('p0_4')
   })
 
-  it('有会话冷启动 → 落盘上下文不被清理，展示与注入语义不变（回归护栏）', async () => {
+  it('有会话冷启动 → 落盘上下文不被清理，保留宿主展示但不再外传', async () => {
     const reconcileGameIdentityOnBoot = await requireReconcileGameIdentityOnBoot()
     reconcileGameIdentityOnBoot(true)
 
@@ -600,22 +499,10 @@ describe('P0-4 启动期收口：异常终止（强杀/崩溃）后的残留通�
     expect(profile.name).toBe(PREVIOUS_NAME)
     expect(profile.className).toBe(PREVIOUS_CLASS)
 
-    // 注入语义不变
-    const appendIdentityQueryParams = await requireAppendIdentityQueryParams()
-    const url = new URL(GAME_URL)
-    const applied = appendIdentityQueryParams(
-      url,
-      {
-        student_id: PREVIOUS_SID,
-        name: profile.name,
-        class_name: profile.className,
-        school_name: profile.schoolName
-      },
-      true
-    )
-    expect(applied).toContain('student_id')
-    expect(url.searchParams.get('student_id')).toBe(PREVIOUS_SID)
-    expect(url.searchParams.get('player_name')).toBe(PREVIOUS_NAME)
+    const stale = new URL(GAME_URL)
+    stale.searchParams.set('student_id', PREVIOUS_SID)
+    stale.searchParams.set('player_name', profile.name)
+    expect(sanitizeModuleLaunchUrl(stale.href)).toBe(GAME_URL)
   })
 
   /**

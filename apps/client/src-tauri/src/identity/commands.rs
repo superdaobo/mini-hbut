@@ -110,9 +110,6 @@ pub(crate) async fn identity_device_status() -> Result<DeviceStatusPayload, Stri
 /// 获取本机设备公钥（无私钥材料；首次调用自动创建密钥并写入 keyring）。
 #[tauri::command]
 pub(crate) async fn identity_get_public_key() -> Result<PublicKeyPayload, String> {
-    // #672：Android 无 OS keyring 后端（keyring crate 不支持），显式降级而非误导性报错
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份注册，敬请期待后续版本".to_string());
     let store = real_store();
     let key = store.create_if_missing().map_err(|e| e.to_string())?;
     Ok(PublicKeyPayload {
@@ -135,9 +132,6 @@ pub(crate) async fn identity_enroll_device(
     device_name: String,
     handoff: String,
 ) -> Result<EnrollPayload, String> {
-    // #672：Android 无 OS keyring 后端（keyring crate 不支持），显式降级而非误导性报错
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份注册，敬请期待后续版本".to_string());
     let base_url = resolve_identity_core_base_url(&base_url).map_err(|e| e.to_string())?;
     let device_name = device_name.trim().to_string();
     if device_name.is_empty() || device_name.chars().count() > 64 {
@@ -218,9 +212,6 @@ pub(crate) async fn identity_enroll_device(
 pub(crate) async fn identity_sign_auth_request(
     input: SignAuthRequestInput,
 ) -> Result<SignedApproval, String> {
-    // #672：Android 无 OS keyring 后端（keyring crate 不支持），显式降级而非误导性报错
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份注册，敬请期待后续版本".to_string());
     let store = real_store();
     let key = store
         .load()
@@ -249,9 +240,6 @@ pub(crate) async fn identity_revoke_current_device_local(
     base_url: Option<String>,
     device_id: Option<String>,
 ) -> Result<(), String> {
-    // #672：Android 无 OS keyring 后端（keyring crate 不支持），显式降级而非误导性报错
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份注册，敬请期待后续版本".to_string());
     let store = real_store();
     let base_url = base_url
         .map(|b| b.trim().to_string())
@@ -437,9 +425,6 @@ pub(crate) async fn identity_device_token(
     base_url: String,
     device_id: String,
 ) -> Result<DeviceTokenPayload, String> {
-    // #672：Android 无 OS keyring 后端（keyring crate 不支持），显式降级而非误导性报错
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份注册，敬请期待后续版本".to_string());
     let base_url = resolve_identity_core_base_url(&base_url).map_err(|e| e.to_string())?;
     let device_id = device_id.trim().to_string();
     if device_id.is_empty() {
@@ -690,10 +675,6 @@ pub(crate) async fn identity_build_v2_canonical(
     state: State<'_, AppState>,
     input: BuildCanonicalInput,
 ) -> Result<BuildCanonicalPayload, String> {
-    // #672：Android 无 OS keyring 后端（本命令本身不需要 keyring，但保持一致的功能闸门语义）
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份签名，敬请期待后续版本".to_string());
-
     let device_id = input.device_id.trim().to_string();
     if !is_valid_device_id(&device_id) {
         return Err(IdentityError::InvalidInput(
@@ -764,10 +745,6 @@ pub(crate) async fn identity_build_v2_canonical(
 pub(crate) async fn identity_sign_canonical(
     input: SignCanonicalInput,
 ) -> Result<SignedCanonicalPayload, String> {
-    // #672：Android 无 OS keyring 后端（keyring crate 不支持），显式降级而非误导性报错
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份签名，敬请期待后续版本".to_string());
-
     let device_id = input.device_id.trim().to_string();
     if !is_valid_device_id(&device_id) {
         return Err(IdentityError::InvalidInput(
@@ -909,11 +886,6 @@ async fn load_device_key() -> Result<DeviceKey, IdentityError> {
 pub(crate) async fn identity_sign_rebind(
     input: SignRebindInput,
 ) -> Result<SignedCanonicalPayload, String> {
-    // #672：Android 无 OS keyring 后端
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份签名，敬请期待后续版本".to_string());
-
-    #[cfg(not(target_os = "android"))]
     {
         let device_id = input.device_id.trim().to_string();
         if !is_valid_device_id(&device_id) {
@@ -963,11 +935,6 @@ pub(crate) async fn identity_enroll_v2(
     state: State<'_, AppState>,
     input: EnrollV2Input,
 ) -> Result<FlowPayload, String> {
-    // #672：Android 无 OS keyring 后端
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份注册，敬请期待后续版本".to_string());
-
-    #[cfg(not(target_os = "android"))]
     {
         let device_id = input.device_id.trim().to_string();
         if !is_valid_device_id(&device_id) {
@@ -1049,11 +1016,6 @@ pub(crate) async fn identity_enroll_v2(
 pub(crate) async fn identity_rebind_request_v2(
     input: RebindRequestV2Input,
 ) -> Result<FlowPayload, String> {
-    // #672：Android 无 OS keyring 后端
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份签名，敬请期待后续版本".to_string());
-
-    #[cfg(not(target_os = "android"))]
     {
         let device_id = input.device_id.trim().to_string();
         if !is_valid_device_id(&device_id) {
@@ -1129,11 +1091,6 @@ pub(crate) async fn identity_rebind_request_v2(
 pub(crate) async fn identity_rebind_approve_v2(
     input: RebindApproveV2Input,
 ) -> Result<FlowPayload, String> {
-    // #672：Android 无 OS keyring 后端
-    #[cfg(target_os = "android")]
-    return Err("该平台暂不支持设备身份签名，敬请期待后续版本".to_string());
-
-    #[cfg(not(target_os = "android"))]
     {
         let base = match v2_service_base(input.service_base.as_deref()) {
             Ok(v) => v,

@@ -1,5 +1,7 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue'
+import { useModalOverlay } from '../composables/useModalOverlay'
+import { useI18n } from '../utils/app_i18n'
 
 defineOptions({ inheritAttrs: false })
 
@@ -14,7 +16,7 @@ const props = defineProps({
   },
   placeholder: {
     type: String,
-    default: '请选择'
+    default: ''
   },
   title: {
     type: String,
@@ -29,9 +31,12 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'change'])
 
 const nativeSelectRef = ref(null)
+const trigger = ref(null)
+const sheet = ref(null)
+const dialogId = useId()
+const { t } = useI18n()
 const open = ref(false)
 const optionList = ref([])
-let lastBodyOverflow = ''
 let optionObserver = null
 
 const asComparableValue = (value) => {
@@ -83,7 +88,8 @@ const selectedOption = computed(() => {
   return optionList.value.find((option) => asComparableValue(option.value) === target) || null
 })
 
-const selectedLabel = computed(() => selectedOption.value?.label || props.placeholder)
+const selectedLabel = computed(() => selectedOption.value?.label || props.placeholder || t('select.placeholder'))
+const dialogTitle = computed(() => props.title || t('select.title'))
 
 const syncNativeSelectValue = () => {
   const el = nativeSelectRef.value
@@ -105,22 +111,30 @@ const closePicker = () => {
 const openPicker = async () => {
   if (props.disabled) return
   await nextTick()
+  if (!trigger.value?.isConnected || props.disabled) return
   refreshOptionsFromNative()
   if (!optionList.value.length) return
   open.value = true
 }
 
 const selectOption = (option) => {
-  if (!option || option.disabled) return
+  if (!option || option.disabled || props.disabled || !open.value) return
   const value = parseOutgoingValue(option.value)
   emit('update:modelValue', value)
   emitChangeEvent(value)
   closePicker()
 }
 
-const handleKeydown = (event) => {
-  if (event.key === 'Escape') {
-    closePicker()
+// 列表可滚动时，限制 Tab 在当前弹层内，保留原生按钮的 Enter / 空格行为。
+const cycleFocus = (event) => {
+  const buttons = sheet.value?.querySelectorAll('button:not(:disabled)')
+  if (!buttons?.length) return
+  const first = buttons[0]
+  const last = buttons[buttons.length - 1]
+  if (event.target === (event.shiftKey ? first : last)) {
+    event.preventDefault()
+    const target = event.shiftKey ? last : first
+    target.focus()
   }
 }
 
@@ -147,54 +161,29 @@ const connectOptionObserver = () => {
   })
 }
 
-watch(
-  () => props.modelValue,
-  async () => {
-    await nextTick()
-    syncNativeSelectValue()
-    refreshOptionsFromNative()
-  },
-  { immediate: true }
-)
+watch(() => props.modelValue, syncNativeSelectValue, { flush: 'post' })
 
-watch(open, (value) => {
-  if (typeof document === 'undefined') return
-  if (value) {
-    lastBodyOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    window.addEventListener('keydown', handleKeydown)
+useModalOverlay(open)
+watch(() => props.disabled, disabled => { if (disabled) closePicker() })
+watch(open, visible => {
+  if (!visible) {
+    if (trigger.value?.isConnected) trigger.value.focus({ preventScroll: true })
     return
   }
-  document.body.style.overflow = lastBodyOverflow || ''
-  window.removeEventListener('keydown', handleKeydown)
-})
+  const active = sheet.value?.querySelector('.is-active:not(:disabled)') || sheet.value?.querySelector('button:not(:disabled)')
+  active?.focus()
+}, { flush: 'post' })
+onDeactivated(closePicker)
 
-onMounted(async () => {
-  await nextTick()
+watch(nativeSelectRef, () => {
   refreshOptionsFromNative()
   syncNativeSelectValue()
   connectOptionObserver()
-})
-
-watch(
-  () => nativeSelectRef.value,
-  async () => {
-    await nextTick()
-    refreshOptionsFromNative()
-    syncNativeSelectValue()
-    connectOptionObserver()
-  }
-)
+}, { flush: 'post' })
 
 onBeforeUnmount(() => {
   closePicker()
   disconnectOptionObserver()
-  if (typeof document !== 'undefined') {
-    document.body.style.overflow = lastBodyOverflow || ''
-  }
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('keydown', handleKeydown)
-  }
 })
 </script>
 
@@ -215,6 +204,12 @@ onBeforeUnmount(() => {
     <button
       type="button"
       class="ios26-select-trigger"
+      data-lg-touch
+      ref="trigger"
+      aria-haspopup="dialog"
+      :aria-label="title ? title + ' ' + selectedLabel : selectedLabel"
+      :aria-expanded="open"
+      :aria-controls="open ? dialogId : undefined"
       :disabled="disabled"
       @click="openPicker"
     >
@@ -239,9 +234,9 @@ onBeforeUnmount(() => {
         class="ios26-select-overlay"
         @click.self="closePicker"
       >
-        <div class="ios26-select-sheet" role="dialog" aria-modal="true">
+        <div :id="dialogId" ref="sheet" class="ios26-select-sheet" role="dialog" aria-modal="true" :aria-label="dialogTitle" @keydown.tab="cycleFocus">
           <div class="ios26-select-handle" />
-          <div class="ios26-select-title">{{ title || '选择选项' }}</div>
+          <div class="ios26-select-title">{{ dialogTitle }}</div>
           <div class="ios26-select-list">
             <button
               v-for="option in optionList"
@@ -253,13 +248,14 @@ onBeforeUnmount(() => {
                 'is-disabled': option.disabled
               }"
               :disabled="option.disabled"
+              :aria-pressed="asComparableValue(option.value) === asComparableValue(modelValue)"
               @click="selectOption(option)"
             >
-              <span class="ios26-select-item-label">{{ option.label || '未命名选项' }}</span>
+              <span class="ios26-select-item-label">{{ option.label || t('select.unnamed') }}</span>
               <span class="ios26-select-item-check" aria-hidden="true">✓</span>
             </button>
           </div>
-          <button type="button" class="ios26-select-cancel" @click="closePicker">取消</button>
+          <button type="button" class="ios26-select-cancel" @click="closePicker">{{ t('common.cancel') }}</button>
         </div>
       </div>
     </transition>
@@ -280,7 +276,7 @@ onBeforeUnmount(() => {
   --ios-select-item: #f8fafc;
   --ios-select-active: var(--ios-select-accent);
   --ios-select-active-text: #ffffff;
-  --ios-select-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ios-select-safe-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom, 0px));
   --ios-select-shadow: 0 9px 21px rgba(15, 23, 42, 0.08);
 }
 
@@ -382,7 +378,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 12px;
+  padding: max(12px, var(--app-safe-top, 0px)) 12px calc(12px + var(--ios-select-safe-bottom));
   box-sizing: border-box;
   backdrop-filter: blur(14px) saturate(1.12);
   -webkit-backdrop-filter: blur(14px) saturate(1.12);
@@ -426,6 +422,7 @@ onBeforeUnmount(() => {
 .ios26-select-list {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 2px 10px 10px;
   background: var(--ios-select-panel);
 }
@@ -538,7 +535,7 @@ onBeforeUnmount(() => {
 @media (min-width: 769px) {
   .ios26-select-overlay {
     align-items: center;
-    padding: 20px;
+    padding: max(20px, var(--app-safe-top, 0px)) 20px max(20px, var(--ios-select-safe-bottom));
   }
 
   .ios26-select-sheet {
@@ -573,7 +570,7 @@ onBeforeUnmount(() => {
   }
 
   .ios26-select-overlay {
-    padding: 10px 10px calc(12px + var(--ios-select-safe-bottom));
+    padding: max(10px, var(--app-safe-top, 0px)) 10px calc(12px + var(--ios-select-safe-bottom));
   }
 }
 

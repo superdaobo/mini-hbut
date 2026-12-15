@@ -79,7 +79,7 @@ object ExamsCheckCore {
     const val EVENT_KIND = "exams_changed"
 
     /** 进程内串行化锁：防并发 runCheck 对同一变化重复通知（与 GradesCheckCore 同模式）。 */
-    private val CHECK_LOCK = Any()
+    private val CHECK_LOCK = BackgroundStore.commitLock
 
     /**
      * 执行一次考试安排变化检测。
@@ -112,29 +112,35 @@ object ExamsCheckCore {
             return ExamsCheckOutcome.NoOp
         }
         val scope = scopeOverride ?: context.scope
+        if (scope != context.scope || "exams" !in context.business ||
+            (config.scope != null && config.scope != scope)) return ExamsCheckOutcome.NoOp
 
         // 3. 最小冷却：窗口内跳过（不联网，防 runNow/周期/重复调度连环请求）
-        val state = runtime.loadFeature(BusinessFeature.EXAMS)
-        if (cooldownMs > 0 && state.lastAttemptAt != null && withinCooldown(state.lastAttemptAt, cooldownMs)) {
-            runtime.saveFeature(
-                BusinessFeature.EXAMS,
-                state.copy(scope = scope, lastResult = BusinessRuntimeStore.RESULT_COOLDOWN),
-            )
-            return ExamsCheckOutcome.Cooldown
-        }
+        synchronized(CHECK_LOCK) {
+            if (!store.isCurrent(context, "exams")) return ExamsCheckOutcome.NoOp
+            val state = runtime.loadFeature(BusinessFeature.EXAMS)
+                .takeIf { it.scope == scope } ?: BusinessFeatureState.empty().copy(scope = scope)
+            if (cooldownMs > 0 && state.lastAttemptAt != null && withinCooldown(state.lastAttemptAt, cooldownMs)) {
+                runtime.saveFeature(
+                    BusinessFeature.EXAMS,
+                    state.copy(scope = scope, lastResult = BusinessRuntimeStore.RESULT_COOLDOWN),
+                )
+                return ExamsCheckOutcome.Cooldown
+            }
 
-        // 4. 标记尝试时间（冷却依据；锁外写，失败不阻断检查）。
-        // 注意：此处不得重绑 scope——scope 一致性检查在 baseline diff 阶段完成，
-        // 提前重绑会让旧账号状态被误认为「同账号」而跳过重置。
-        runtime.saveFeature(BusinessFeature.EXAMS, state.copy(lastAttemptAt = nowRfc3339()))
+            // 只沿用当前账号的冷却时间。切号时上方已丢弃旧基线，不会重新绑定旧记录。
+            runtime.saveFeature(BusinessFeature.EXAMS, state.copy(lastAttemptAt = nowRfc3339()))
+        }
 
         // 5. 拉取考试（fetcher 已做安全边界准备的最小请求）
         val fetchResult = try {
             fetcher.fetch(scope)
         } catch (e: Exception) {
+            if (!store.isCurrent(context, "exams")) return ExamsCheckOutcome.NoOp
             saveResult(runtime, BusinessFeature.EXAMS, scope, RuntimeResult.NETWORK_ERROR, null, null, "拉取考试异常: ${e.message}")
             return ExamsCheckOutcome.NetworkError("拉取考试异常: ${e.message}")
         }
+        if (!store.isCurrent(context, "exams")) return ExamsCheckOutcome.NoOp
         val response = when (fetchResult) {
             is ExamsFetchResult.Response -> fetchResult.response
             is ExamsFetchResult.Failure -> {
@@ -179,6 +185,7 @@ object ExamsCheckCore {
 
         // 7. baseline/diff（锁内串行化：防周期 work 与 runNow 并发对同一变化重复通知）
         return synchronized(CHECK_LOCK) {
+            if (!store.isCurrent(context, "exams")) return ExamsCheckOutcome.NoOp
             // 账号隔离防御：runtime 绑定的 scope 与当前不一致（旧账号残留）-> 重置
             var current = runtime.loadFeature(BusinessFeature.EXAMS)
             if (current.scope != null && current.scope != scope) {

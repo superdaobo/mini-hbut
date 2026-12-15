@@ -45,6 +45,24 @@ const shiftDays = (n: number): Date => {
 const makeSemester = () => useScheduleSemester({ isAnyOverlayOpen: () => false })
 
 describe('useScheduleSemester #1322 weekOfToday 门控', () => {
+  it('同学期重验保留主动选周，超界、校历修订及切换学期重新定位', () => {
+    const s = makeSemester()
+    const meta = { start_date: isoOf(shiftDays(-7)), semester: '2026-2027-1', total_weeks: 20 }
+    s.applyMeta(meta)
+    expect(s.selectedWeek.value).toBe(2)
+    s.selectedWeek.value = 8
+    s.applyMeta({ ...meta, current_week: 1 })
+    expect(s.selectedWeek.value).toBe(8)
+    s.applyMeta({ ...meta, total_weeks: 7 })
+    expect(s.selectedWeek.value).toBe(2)
+    s.selectedWeek.value = 6
+    s.applyMeta({ ...meta, semester: '2026-2027-2' })
+    expect(s.selectedWeek.value).toBe(2)
+    s.selectedWeek.value = 6
+    s.applyMeta({ ...meta, semester: '2026-2027-2', start_date: isoOf(shiftDays(-21)) })
+    expect(s.selectedWeek.value).toBe(4)
+  })
+
   it('今天落在学期区间内 → weekOfToday > 0（动态构造：开学=今天-63 天，总 20 周）', () => {
     const s = makeSemester()
     const startDate = isoOf(shiftDays(-63))

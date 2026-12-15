@@ -5,6 +5,7 @@
  * popstate、关闭拦截、每日访问门禁、prefetch 与 module host 会话逻辑。
  */
 import { nextTick } from 'vue'
+import { applyHomeTarget } from './homeNavigation'
 import type { AppRuntime, GoToViewOptions, NavigationCoordinator } from '../contracts/runtime'
 import { VIEW_PREFETCHERS } from '../viewRegistry'
 import {
@@ -35,6 +36,7 @@ import {
   normalizeModuleHostSessionPayload,
   resolveModuleHostPreviewSource
 } from '../../utils/more_modules'
+import { sanitizeModuleLaunchUrl } from '../../utils/more_modules/launch_url'
 import { exitNativeApp, getCurrentNativeWindow, isTauriRuntime } from '../../platform/native'
 import { isDesktopLike as detectDesktopLike, isIOSLike as detectIOSLike } from '../../platform/runtime'
 import { MODULE_HOST_SESSION_KEY, HOME_SCROLL_STORAGE_KEY } from '../state/constants'
@@ -112,12 +114,12 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     const sanitizedPreviewUrl =
       !canUseLocalModuleBridgePreview() && isLocalModuleBridgePreviewUrl(resolved.resolvedPreviewUrl)
         ? ''
-        : String(resolved.resolvedPreviewUrl || '').trim()
+        : sanitizeModuleLaunchUrl(resolved.resolvedPreviewUrl)
     const sanitizedLocalPreviewUrl =
       !canUseLocalModuleBridgePreview() &&
       isLocalModuleBridgePreviewUrl(String(raw.local_preview_url || raw.localPreviewUrl || resolved.localPreviewUrl || '').trim())
         ? ''
-        : String(raw.local_preview_url || raw.localPreviewUrl || resolved.localPreviewUrl || '').trim()
+        : sanitizeModuleLaunchUrl(raw.local_preview_url || raw.localPreviewUrl || resolved.localPreviewUrl)
     const bridgeBlocked =
       !canUseLocalModuleBridgePreview() && (isLocalModuleBridgePreviewUrl(rawPreviewUrl) || rawPreviewMode === 'tauri-local')
     const normalizedPreviewMode =
@@ -136,7 +138,7 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
       source: String(raw.source || '').trim(),
       preview_mode: normalizedPreviewMode,
       invalid_reason: normalizedInvalidReason,
-      open_url: String(raw.open_url || raw.openUrl || resolved.openUrl || '').trim(),
+      open_url: sanitizeModuleLaunchUrl(raw.open_url || raw.openUrl || resolved.openUrl),
       package_url: String(raw.package_url || raw.packageUrl || resolved.packageUrl || '').trim(),
       package_urls: Array.isArray(raw.package_urls)
         ? raw.package_urls
@@ -164,6 +166,9 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
       // 注意：它们只是**声明值**，真正判定信任的是 Rust（登记实例时用缓存里已验签的清单
       // 重新验签并覆盖），前端伪造 trusted=true 不会获得任何能力。
       trusted: raw.trusted === true,
+      remote_manifest: raw.remote_manifest && typeof raw.remote_manifest === 'object'
+        ? raw.remote_manifest
+        : undefined,
       permissions: Array.isArray(raw.permissions)
         ? raw.permissions.filter((item) => typeof item === 'string')
         : []
@@ -172,7 +177,8 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
 
   const writeModuleHostSessionStorage = (payload: Record<string, unknown>) => {
     try {
-      localStorage.setItem(MODULE_HOST_SESSION_KEY, JSON.stringify(payload))
+      // 官网签名清单只随本次导航传递，恢复旧页面需要重新从目录启动才可授权。
+      localStorage.setItem(MODULE_HOST_SESSION_KEY, JSON.stringify({ ...payload, remote_manifest: undefined }))
     } catch {
       // ignore storage failure
     }
@@ -629,8 +635,10 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
         return
       }
     }
+    const fromHome = state.currentView.value === 'home'
     const navigated = goToView(normalized.view)
     if (!navigated) return
+    if (fromHome) applyHomeTarget(state, normalized.view, normalized.payload)
     if (normalized.view === 'grades') {
       void runtime.grade.loadGradesForCurrentView()
     }

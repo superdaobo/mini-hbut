@@ -224,6 +224,6 @@ describe('P0 multi-module contracts', () => {
     expect(school).toContain("t('web.error.embedUnavailable')")
     expect(more).toContain('recoverSchoolWebsiteBridgeOnResume')
     expect(more).toContain('tryCapacitorLocalFallback')
-    expect(more).toContain('模块本地服务暂时不可用')
+    expect(more).toContain("frameDocument.fail(t('more.host.bridge')")
   })
 })

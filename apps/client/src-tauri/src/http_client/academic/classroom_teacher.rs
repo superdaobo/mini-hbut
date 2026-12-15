@@ -396,7 +396,7 @@ pub fn normalize_building_key(name: &str) -> Option<String> {
 /// 中文数字（含十位组合）→ 阿拉伯数字；非数字字符原样保留。
 ///
 /// 支持 `三` → `3`、`十三` → `13`、`二十` → `20`、`二十一` → `21`、`十` → `10`。
-fn cjk_digits_to_ascii(input: &str) -> String {
+pub(super) fn cjk_digits_to_ascii(input: &str) -> String {
     let digit = |c: char| -> Option<u32> {
         Some(match c {
             '零' | '〇' => 0,

@@ -5,6 +5,7 @@
 import { nextTick, ref } from 'vue'
 import axios from 'axios'
 import { showToast } from '../../../utils/toast'
+import { getScheduleUploadEndpoint } from '../../../utils/schedule_upload_endpoint'
 import { DEFAULT_COURSE_COLOR } from '../../../utils/course_color'
 import {
   copyTextWithFallback
@@ -347,7 +348,7 @@ export const useScheduleIO = (options: ScheduleIOOptions) => {
         return
       }
 
-      const uploadEndpoint = String(localStorage.getItem('hbu_temp_upload_endpoint') || '').trim()
+      const uploadEndpoint = getScheduleUploadEndpoint()
       const payload: any = {
         student_id: props.studentId,
         semester: semester.semester.value,

@@ -8,7 +8,6 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.HttpURLConnection
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
@@ -67,7 +66,7 @@ class HbutTlsPolicyTest {
 
     @Test
     fun `trust-all is injected into hbut connections only`() {
-        val internalConn: HttpURLConnection = newConnection("https://jwxt.hbut.edu.cn/admin")
+        val internalConn = newConnection("https://jwxt.hbut.edu.cn/admin")
         try {
             HbutTlsPolicy.applyIfHbutHost(internalConn)
             assertSame(
@@ -84,7 +83,7 @@ class HbutTlsPolicyTest {
             internalConn.disconnect()
         }
 
-        val externalConn: HttpURLConnection = newConnection("https://notice.chaoxing.com/apis")
+        val externalConn = newConnection("https://notice.chaoxing.com/apis")
         try {
             HbutTlsPolicy.applyIfHbutHost(externalConn)
             assertNotSame(

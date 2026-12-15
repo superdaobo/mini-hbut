@@ -7,6 +7,7 @@ export interface SemesterOption {
 
 export function compareSemesterDesc(a: string, b: string): number
 export function normalizeSemesterList(list: unknown[]): SemesterOption[]
+export function readStoredSemesterMeta(): Record<string, unknown> | null
 export function readStoredScheduleSemester(): string
 export function deriveSemesterByDate(date?: Date): string
 export function getPreferredSemesterFast(date?: Date): string

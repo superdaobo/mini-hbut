@@ -15,11 +15,10 @@ import {
   resolveModuleChannel,
   resolveModuleHostPreviewSource
 } from '../utils/more_modules.js'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { sanitizeModuleLaunchUrl } from '../utils/more_modules/launch_url'
 import { fetchRemoteConfig, readRemoteConfigSnapshot } from '../utils/remote_config.js'
 import { readCachedCatalogSnapshot } from '../utils/more_modules/core.js'
 import { resolveGamePlatformApiBase, resolveGameRankApiBase } from '../utils/game_center/api'
-import { appendIdentityQueryParams } from '../utils/game_center/profile'
 import {
   appendModuleEnvQueryParams,
   resolveBuildAppVersion
@@ -49,13 +48,11 @@ const tr = (key, params = {}) => {
   return text
 }
 
-const props = defineProps({
+defineProps({
   studentId: { type: String, default: '' }
 })
 
 const emit = defineEmits(['back', 'navigate'])
-
-const STUDENT_PROFILE_STORAGE_PREFIX = 'hbu_more_module_student_profile:'
 
 const moduleLoading = ref(true)
 
@@ -78,20 +75,9 @@ const activeLaunchSurface = ref('classic')
 
 const safeText = (value) => String(value ?? '').trim()
 
-/**
- * 契约 D（身份收紧与游客态）：游戏模块身份注入以「会话是否已确认（verified）」为唯一前提。
- * 事实源是认证状态层的 `sessionVerified`（见 stores/auth.ts），**不得**用 `studentId` 非空
- * 代替 —— 离线冷启时它可能只是 #355 的离线缓存身份（上一用户落盘）。
- */
+// 会话尚未确认时清理旧版经典榜缓存。新链接只含环境信息，身份由宿主握手确认。
 const authStore = useAuthStore()
 const sessionVerified = computed(() => authStore.sessionVerified === true)
-const safeParseJson = (raw, fallback = null) => {
-  try {
-    return JSON.parse(raw || '')
-  } catch {
-    return fallback
-  }
-}
 const safeNumber = (value, fallback = 0) => {
   const num = Number(value)
   return Number.isFinite(num) ? num : fallback
@@ -118,127 +104,6 @@ const CONTEXT_AWARE_GAME_MODULE_IDS = new Set([
   // 缺 catalog_url 时面板经 bridge 预览无法推导游戏清单地址。
   'more_panel'
 ])
-
-const buildStudentProfileStorageKey = (studentId) => {
-  const sid = safeText(studentId || props.studentId)
-  return sid ? `${STUDENT_PROFILE_STORAGE_PREFIX}${sid}` : ''
-}
-
-const buildEmptyStudentProfile = (studentId = '') => ({
-  student_id: safeText(studentId || props.studentId),
-  name: '',
-  class_name: '',
-  major: '',
-  school_name: '湖北工业大学'
-})
-
-const extractStudentProfilePayload = (payload) => {
-  if (!payload || typeof payload !== 'object') return {}
-  return payload?.data && typeof payload.data === 'object' ? payload.data : payload
-}
-
-const normalizeStudentProfile = (payload, fallbackStudentId = '') => {
-  const source = extractStudentProfilePayload(payload)
-  return {
-    student_id: safeText(
-      source?.student_id ||
-        source?.studentId ||
-        source?.xh ||
-        source?.XH ||
-        fallbackStudentId ||
-        props.studentId
-    ),
-    name: safeText(
-      source?.name || source?.student_name || source?.studentName || source?.xm || source?.XM
-    ),
-    class_name: safeText(
-      source?.class_name ||
-        source?.className ||
-        source?.class ||
-        source?.bjmc ||
-        source?.BJMC
-    ),
-    major: safeText(source?.major || source?.major_name || source?.majorName || source?.zymc),
-    school_name: safeText(source?.school_name || source?.schoolName) || '湖北工业大学'
-  }
-}
-
-const mergeStudentProfiles = (...profiles) => {
-  const merged = buildEmptyStudentProfile()
-  for (const item of profiles) {
-    const profile = normalizeStudentProfile(item, merged.student_id || props.studentId)
-    if (!profile.student_id && !profile.name && !profile.class_name && !profile.major) continue
-    merged.student_id = merged.student_id || profile.student_id
-    merged.name = merged.name || profile.name
-    merged.class_name = merged.class_name || profile.class_name
-    merged.major = merged.major || profile.major
-    merged.school_name = merged.school_name || profile.school_name || '湖北工业大学'
-  }
-  return merged
-}
-
-const persistStudentProfile = (profile) => {
-  const normalized = normalizeStudentProfile(profile, props.studentId)
-  const sid = safeText(normalized.student_id || props.studentId)
-  if (!sid) return normalized
-  const storageKey = buildStudentProfileStorageKey(sid)
-  if (storageKey) {
-    localStorage.setItem(storageKey, JSON.stringify(normalized))
-  }
-  return normalized
-}
-
-const unwrapCachedStudentProfilePayload = (payload) => {
-  if (!payload || typeof payload !== 'object') return payload
-  return payload?.data && typeof payload.data === 'object' ? payload.data : payload
-}
-
-const readCachedStudentProfile = () => {
-  const sid = safeText(props.studentId)
-  const empty = buildEmptyStudentProfile(sid)
-  const storageKey = buildStudentProfileStorageKey(sid)
-  const custom = storageKey ? safeParseJson(localStorage.getItem(storageKey), null) : null
-  if (!sid) return mergeStudentProfiles(empty, custom)
-  // setCachedData 会把学生信息写成 { data, timestamp } 包装结构，这里需要先拆包。
-  const direct = unwrapCachedStudentProfilePayload(
-    safeParseJson(localStorage.getItem(`cache:studentinfo:${sid}`), null)
-  )
-  const legacy = unwrapCachedStudentProfilePayload(
-    safeParseJson(localStorage.getItem(`cache:student_info:${sid}`), null)
-  )
-  return mergeStudentProfiles(empty, custom, direct, legacy)
-}
-
-let studentProfileInflight = null
-let studentProfileInflightSid = ''
-
-const ensureStudentProfile = async () => {
-  const cached = readCachedStudentProfile()
-  if (cached.student_id && cached.class_name) return cached
-  if (!isTauriRuntime()) return cached
-  const sid = safeText(props.studentId)
-  // 同一学号在途资料请求单飞复用：避免 onMounted 预热与打开游戏并发重复调用 fetch_student_info。
-  if (studentProfileInflight && studentProfileInflightSid === sid) {
-    return studentProfileInflight
-  }
-  const task = (async () => {
-    try {
-      const payload = await invokeNative('fetch_student_info')
-      const merged = mergeStudentProfiles(readCachedStudentProfile(), payload)
-      return persistStudentProfile(merged)
-    } catch {
-      return readCachedStudentProfile()
-    } finally {
-      if (studentProfileInflight === task) {
-        studentProfileInflight = null
-        studentProfileInflightSid = ''
-      }
-    }
-  })()
-  studentProfileInflight = task
-  studentProfileInflightSid = sid
-  return task
-}
 
 const resolveGameRankApi = () => {
   // 统一走 utils/game_center/api 的解析（云同步同源派生 → 默认源），保证与游乐场一致
@@ -272,21 +137,17 @@ const INCOMPATIBLE_CACHE_MESSAGE_KEY = 'more.msg.incompatibleCache'
 const appendModuleContextQuery = (
   moduleId,
   rawUrl,
-  profile = readCachedStudentProfile(),
   runtimeTag = 'module-host'
 ) => {
-  const previewUrl = safeText(rawUrl)
+  const previewUrl = sanitizeModuleLaunchUrl(rawUrl)
   if (!previewUrl || !CONTEXT_AWARE_GAME_MODULE_IDS.has(moduleId)) return previewUrl
 
   try {
     const url = new URL(previewUrl, window.location.origin)
     url.searchParams.set('from', 'mini_hbut')
     url.searchParams.set('runtime', safeText(runtimeTag) || 'module-host')
-    // P0：身份字段**非空才注入**（实现见 utils/game_center/profile.appendIdentityQueryParams）——
-    // 未登录 / 字段缺失时宿主不再输出任何上一用户字段，也不输出空值形态的身份参数。
-    // 契约 D：会话未确认（离线冷启 / 恢复中）⇒ 一律不注入身份，即使缓存里仍有上一用户的
-    // 学号 / 姓名 / 班级（`studentId` 的缓存身份不得用于游戏身份）。
-    appendIdentityQueryParams(url, profile, sessionVerified.value)
+    // #1455：模块不得用设备上一个账号的旧排行榜档案填补当前身份。
+    url.searchParams.set('identity_mode', 'host')
     // #911 P1-⑤：无环境兼容的 base 时**不注入**该参数（而不是注入空值）。
     // 注入空值会被游戏侧 pickText 判为缺省 → 回落 localStorage 里的历史值，
     // 等于重新打开「已落盘的测试域」这条通道；不注入则 SDK 判定未配置 → standalone。
@@ -429,7 +290,6 @@ const emitPreparedModuleNavigate = (moduleItem, prepared, manifest, sessionMeta 
         return candidate
       })()
     ),
-    sessionMeta?.preview_profile || readCachedStudentProfile(),
     runtimeTag
   )
   // 与 preview_url 同源的 open_url（带同一套注入参数）——见下方 sessionPayload.open_url 的注释
@@ -437,9 +297,8 @@ const emitPreparedModuleNavigate = (moduleItem, prepared, manifest, sessionMeta 
     appendModuleContextQuery(
       moduleId,
       safeText(sessionPayload.open_url),
-      sessionMeta?.preview_profile || readCachedStudentProfile(),
       runtimeTag
-    ) || safeText(sessionPayload.open_url)
+    )
 
   const invalidReason = safeText(
     sessionPayload.invalid_reason ||
@@ -468,25 +327,17 @@ const emitPreparedModuleNavigate = (moduleItem, prepared, manifest, sessionMeta 
       source: sessionPayload.source,
       preview_mode: previewMode,
       invalid_reason: invalidReason,
-      // #1167 T06：把 T05 的验签结果与清单权限带给宿主，用于登记受控请求实例。
-      // 未验签（trusted=false）时宿主只能登记「不可信实例」，受控请求会被 Rust 拒绝。
+      // 缓存包与官网直开路径都由原生层校验当前入口，授权只在文档存活期间有效。
       trusted: prepared?.trusted === true,
-      permissions: Array.isArray(prepared?.permissions)
-        ? prepared.permissions
-        : Array.isArray(sessionPayload?.permissions)
-          ? sessionPayload.permissions
-          : [],
-      // #1002 回归修复：宿主对「游乐场发起」的对局会走 HTTPS-first ——
-      // `launch_surface==='game_center'` 时 `resolveGameCenterLaunchUrl` 会返回远端
-      // `open_url` 原文并**整体丢弃**挂在 `preview_url` 上的注入参数（身份 / rank_api）。
-      // 结果是游戏内排行榜报「当前没有登录信息，无法读取排行榜」。
-      // 因此 open_url 必须携带**同一套**上下文，否则「最终加载哪个 URL」决定了身份在不在。
+      remote_manifest: prepared?.remote_manifest,
+      permissions: Array.isArray(prepared?.permissions) ? prepared.permissions : [],
+      // #1002：HTTPS-first 和本地预览都带相同的环境参数。
       open_url: openUrlWithContext,
       package_url: sessionPayload.package_url,
       package_urls: sessionPayload.package_urls,
       entry_path: sessionPayload.entry_path,
       resolved_entry_path: safeText(sessionPayload.resolved_entry_path || resolvedSource.resolvedEntryPath),
-      local_preview_url: safeText(sessionPayload.local_preview_url || resolvedSource.localPreviewUrl),
+      local_preview_url: sanitizeModuleLaunchUrl(sessionPayload.local_preview_url || resolvedSource.localPreviewUrl),
       site_root_path: safeText(sessionPayload.site_root_path || resolvedSource.siteRootPath),
       bundle_zip_path: safeText(sessionPayload.bundle_zip_path || resolvedSource.bundleZipPath),
       cache_dir: sessionPayload.cache_dir,
@@ -590,8 +441,6 @@ const handleOpenRemoteModule = async (moduleItem) => {
   // 清理（幂等：有确认会话零动作、无身份键零删除），保证「模块侧拿不到任何学号 →
   // game_rank.js / SDK 判定不可提交、零 fetch」。本地游玩不受影响（不阻断打开）。
   if (!sessionVerified.value) reconcileGameIdentityOnBoot(false)
-  // 与清单/模块准备并行拉取玩家资料；导航前显式等待，避免合成湖工大拿不到班级信息而整局禁用班级榜。
-  const profilePromise = moduleId === 'hecheng_hugongda' ? ensureStudentProfile() : null
 
   if (!safeText(moduleItem?.manifest_url)) {
     setModuleState(moduleId, {
@@ -624,15 +473,7 @@ const handleOpenRemoteModule = async (moduleItem) => {
           : t('more.msg.updatedAndOpened'),
       version: safeText(prepared.version || manifest.version)
     })
-    const profile = profilePromise
-      ? await profilePromise.catch(() => readCachedStudentProfile())
-      : readCachedStudentProfile()
-    if (viewActive) {
-      emitPreparedModuleNavigate(moduleItem, prepared, manifest, {
-        ...sessionMeta,
-        preview_profile: profile || readCachedStudentProfile()
-      })
-    }
+    if (viewActive) emitPreparedModuleNavigate(moduleItem, prepared, manifest, sessionMeta)
   }
 
   try {
@@ -890,8 +731,6 @@ onMounted(async () => {
     catalogModules: cachedCatalog?.catalog?.modules
   }), channel)
   moduleLoading.value = false
-  // 进入总面板时即在后台预热玩家资料（单飞复用），既不阻塞面板首开，也能提前备好班级信息。
-  void ensureStudentProfile()
   void refreshModuleCatalog()
   await launchPanel()
 })

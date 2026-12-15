@@ -9,7 +9,7 @@
  * 2. **游戏宿主桥同步**：当挂载的是小游戏 iframe 时，收到匹配的 `hbu-identity-session-ready`
  *    后仅重建宿主桥（`rebuildHostBridge`），不重载中断对局，确保后续可正常签发 launch ticket；
  * 3. **切号/登出即时隔离**：监听 `verifiedStudentId` 变更（非空→空、A→B）与 `hbu-session-logout`，
- *    立即清空 `launchTicketOverride`、重置积分状态与补刷记录、注销模块实例并重载 iframe，
+ *    立即撤销旧握手、重置积分状态与补刷记录、注销模块实例并重载 iframe，
  *    同步剥离 iframe URL 中残留的旧账号身份参数，彻底杜绝跨账号串数据；
  * 4. **零泄露**：绝不接触或记录任何 token，事件 detail 只校验学号归属。
  */
@@ -32,50 +32,13 @@ export type PanelPointsStatus =
   | 'error'
   | null
 
-const STALE_IDENTITY_QUERY_KEYS = [
-  'student_id',
-  'player_name',
-  'class_name',
-  'major',
-  'school_name',
-  'gpt',
-  'ticket'
-] as const
-
 const safeText = (value: unknown): string => String(value ?? '').trim()
-
-/**
- * 切号/登出防御：若待加载 iframe URL 里仍嵌有不属于当前已验证账号的身份参数或一次性票据，
- * 立即剥离，防止旧 `props.session.preview_url` 在切号/登出重载时把旧账号上下文带进新帧。
- */
-export const sanitizeFrameUrlForVerifiedAccount = (
-  url: unknown,
-  verifiedStudentId: unknown,
-  baseOrigin = 'https://hbut.6661111.xyz'
-): string => {
-  const text = safeText(url)
-  if (!text) return ''
-  try {
-    const parsed = new URL(text, baseOrigin)
-    const currentSid = safeText(verifiedStudentId)
-    const urlSid = safeText(parsed.searchParams.get('student_id'))
-    const hasTicket = parsed.searchParams.has('gpt') || parsed.searchParams.has('ticket')
-    const hasMismatchIdentity = Boolean(urlSid) && urlSid !== currentSid
-    const hasGuestTicket = !currentSid && hasTicket
-    if (!hasMismatchIdentity && !hasGuestTicket) return text
-    for (const key of STALE_IDENTITY_QUERY_KEYS) {
-      parsed.searchParams.delete(key)
-    }
-    return parsed.toString()
-  } catch {
-    return text
-  }
-}
 
 export interface ModuleHostIdentitySyncDeps {
   getModuleId: () => string
   getVerifiedStudentId: () => string
   isFrameReady: () => boolean
+  isPanelReading?: () => boolean
   clearLaunchTicket: () => void
   clearModuleInstances: () => void
   rebuildHostBridge: () => void
@@ -152,7 +115,7 @@ export const createModuleHostIdentitySyncController = (
 
     const currentModuleId = safeText(deps.getModuleId())
     if (currentModuleId === MORE_PANEL_MODULE_ID) {
-      if (!deps.isFrameReady()) return false
+      if (!deps.isFrameReady() || deps.isPanelReading?.()) return false
       // 已成功拿到当前学号积分，或服务端明确关闭积分能力 → 不打扰用户重载
       if (lastPanelPointsStatus === 'ok' && lastPanelPointsStudentId === currentSid) return false
       if (lastPanelPointsStatus === 'feature_disabled') return false

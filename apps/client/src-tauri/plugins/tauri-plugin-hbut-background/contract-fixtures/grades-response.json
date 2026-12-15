@@ -1,0 +1,13 @@
+{
+  "ret": 0,
+  "msg": "ok",
+  "results": [
+    {"kcmc": "[C101] 高等数学A", "kcxzmc": "必修", "xf": "5", "zhcj": 92},
+    {"kcmc": "大学英语", "kcxz": "必修", "xf": 3, "zhcj": 85},
+    {"kcmc": "体育", "kcxzmc": null, "kcxz": "必修", "xf": "1", "zhcj": " ", "cj": "优秀"},
+    {"kcmc": null, "zhcj": 100},
+    {"zhcj": 78},
+    null,
+    "invalid row"
+  ]
+}

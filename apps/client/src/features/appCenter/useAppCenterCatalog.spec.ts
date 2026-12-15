@@ -446,6 +446,47 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     scope.stop()
   })
 
+  it('移动端只向系统标签页传递经过校验的入口，不携带桌面账户信息', async () => {
+    const openWindow = vi.fn().mockResolvedValue({ ok: true })
+    const openExternalUrl = vi.fn()
+    const outcome = await launchRecommendedApp(casdoorForumApp, {
+      isMobileTauri: () => true,
+      isDesktopTauri: () => true,
+      studentId: 'sample-local-account',
+      openWindow, openExternalUrl
+    })
+
+    expect(outcome).toBe('browser-tab')
+    expect(openWindow).toHaveBeenCalledWith({
+      appId: casdoorForumApp.appId,
+      title: casdoorForumApp.name,
+      launchUrl: casdoorForumApp.launchUrl,
+      allowedOrigins: casdoorForumApp.allowedOrigins
+    })
+    expect(openExternalUrl).not.toHaveBeenCalled()
+  })
+
+  it('系统标签页不可用时等待用户主动打开浏览器，拒绝未批准的初始来源', async () => {
+    const openWindow = vi.fn()
+      .mockResolvedValueOnce({ ok: false, fallback: 'external_browser' })
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce(undefined)
+    const openExternalUrl = vi.fn()
+    const notify = vi.fn()
+    const deps = {
+      isMobileTauri: () => true, openWindow, openExternalUrl, notify, t: (key: string) => key
+    }
+    for (let i = 0; i < 3; i++) {
+      expect(await launchRecommendedApp(casdoorForumApp, deps)).toBe('failed')
+      expect(notify).toHaveBeenLastCalledWith('appCenter.toast.tabUnavailable', 'warning')
+    }
+    expect(await launchRecommendedApp({
+      ...casdoorForumApp, launchUrl: 'https://not-in-catalog.invalid/'
+    }, deps)).toBe('invalid')
+    expect(openWindow).toHaveBeenCalledTimes(3)
+    expect(openExternalUrl).not.toHaveBeenCalled()
+  })
+
   it('launchRecommendedApp 区分内置游乐场直达导航与远端桌面窗口/系统浏览器降级', async () => {
     const navigate = vi.fn()
     const openWindow = vi.fn().mockResolvedValueOnce({ ok: true })

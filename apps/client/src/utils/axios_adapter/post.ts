@@ -1,3 +1,4 @@
+import { parseMeterFields } from '../../domain/electricity';
 import { isTestAccountSession } from '../test_account.js';
 import { resolveTestAccountHttpResponse } from '../test_account_fixtures.js';
 import { handleAuthPost } from './auth';
@@ -318,26 +319,17 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/classroom/query')) {
             try {
-                console.log('[Axios Adapter] Classroom query with data:', data);
-                if (!hasTauri) {
-                    const res = await bridgePost('/fetch_classrooms', {
-                        week: data.week || null,
-                        weekday: data.weekday || null,
-                        periods: data.periods || null,
-                        building: data.building || null,
-                    });
-                    return mockResponse(unwrapBridge(res));
-                }
-                const classrooms = await invoke('fetch_classrooms', {
+                const filters = {
                     week: data.week || null,
                     weekday: data.weekday || null,
                     periods: data.periods || null,
                     building: data.building || null,
-                });
-                console.log('[Axios Adapter] Classroom response:', classrooms);
-                return mockResponse(classrooms);
+                };
+                const result = hasTauri
+                    ? await invoke('fetch_classrooms', filters)
+                    : unwrapBridge(await bridgePost('/fetch_classrooms', filters));
+                return mockResponse(result);
             } catch (err) {
-                console.error('[Axios Adapter] Classroom error:', err);
                 return mockResponse({ success: false, error: errorMessage(err) });
             }
         }
@@ -926,30 +918,27 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
             try {
                 let res: JsonObject = {};
                 if (!hasTauri) {
-                    const bridge = await bridgePost('/electricity_query_account', { payload: accountPayload });
+                    const bridge = await bridgePost('/electricity_query_account', {
+                        payload: accountPayload, student_id: data.student_id
+                    });
                     res = asRecord(unwrapBridge(bridge));
                 } else {
-                    res = await invoke<JsonObject>('electricity_query_account', { payload: accountPayload });
+                    res = await invoke<JsonObject>('electricity_query_account', {
+                        payload: accountPayload, studentId: data.student_id
+                    });
                 }
                 if (!res.success) {
                     return mockResponse({ success: false, error: res.message || res.error || '电费查询失败' });
                 }
                 const resultData = asRecord(res.resultData);
-                const templateList = Array.isArray(resultData.templateList) ? resultData.templateList : [];
-                let balance = "0.00";
-                let quantity = "0.00";
-                templateList.forEach((rawItem: unknown) => {
-                    const item = asRecord(rawItem);
-                    if (item.code === 'balance') balance = String(item.value ?? '0.00');
-                    if (item.code === 'quantity') quantity = String(item.value ?? '0.00');
-                });
+                const { balance, quantity } = parseMeterFields(resultData.templateList);
                 const offline = !!res.offline;
                 const syncTime = res.sync_time || resultData.sync_time;
                 return mockResponse({
                     success: true,
                     balance,
                     quantity,
-                    status: resultData.utilityStatusName || "未知",
+                    status: resultData.utilityStatusName || null,
                     offline,
                     sync_time: syncTime || (offline ? '' : new Date().toISOString())
                 });

@@ -55,6 +55,10 @@ const toPosix = (value: string) => value.replace(/\\/g, '/')
 
 const manualChunks = (id: string) => {
   const normalized = toPosix(id)
+  // 官网只用 Web 桥，保留原生 SDK 的动态导入，避免整包随 runtime-bridge 预加载。
+  if (process.env.VITE_WEBSITE_DEMO === '1' && /\/node_modules\/@(?:tauri-apps|capacitor)\//.test(normalized)) {
+    return undefined
+  }
   if (normalized.includes('/node_modules/vue/') || normalized.includes('/node_modules/@vue/') || normalized.includes('/node_modules/pinia/') || normalized.includes('/node_modules/vue-router/')) {
     return 'vue-core'
   }
@@ -94,6 +98,9 @@ const manualChunks = (id: string) => {
   if (
     normalized.includes('/node_modules/@tauri-apps/') ||
     normalized.includes('/node_modules/@capacitor/') ||
+    // Notification routing and the module catalog share this policy. Keep it
+    // with the bridge to avoid a reverse import while locale chunks preload.
+    normalized.endsWith('/src/config/app_store_policy.ts') ||
     normalized.includes('/src/platform/')
   ) {
     return 'runtime-bridge'
@@ -143,6 +150,12 @@ export default defineConfig({
     target: 'es2020',
     chunkSizeWarningLimit: isDevFastProfile ? 1600 : 900,
     rollupOptions: {
+      onwarn(warning, warn) {
+        // A static chunk cycle can fail before the first render, even if a
+        // default-language boot never touches the lazy importer.
+        if (warning.code === 'CIRCULAR_CHUNK') throw new Error(warning.message)
+        warn(warning)
+      },
       output: {
         manualChunks
       }

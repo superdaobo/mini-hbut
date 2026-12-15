@@ -1,3 +1,31 @@
+/** 受控请求只返回 IP 或布局状态。默认不渲染未知字段。 */
+export function portalRequests(kind, now = Date.now()) {
+  if (kind === 'ip') return { capability: 'school.portal_client_ip', query: {} }
+  if (kind !== 'layout') throw new Error('未知的门户查询')
+  return {
+    capability: 'school.portal_page_view',
+    query: {
+      _t: String(Math.floor(now / 1000)),
+      pageCode: '',
+      originalUrl: encodeURIComponent('https://e.hbut.edu.cn/stu/index.html#/'),
+      lang: 'zh_CN'
+    }
+  }
+}
+
+export function parsePortalValue(text, kind) {
+  let payload
+  try { payload = JSON.parse(text) } catch { throw new Error('门户返回格式有误') }
+  if (isFailurePayload(payload)) throw new Error('门户服务暂时不可用')
+  const data = payload?.data
+  if (kind === 'ip' && typeof data === 'string' && /^[0-9a-f.:]{2,45}$/i.test(data)) return data
+  if (kind === 'layout' && typeof data?.layoutAvailable === 'boolean') {
+    return data.layoutAvailable ? '已配置卡片布局' : '未配置卡片布局'
+  }
+  throw new Error('没有可展示的门户数据')
+}
+
+// 兼容既有示例的列表解析导出。当前受控接口不返回设备或登录列表。
 /**
  * 「账号安全概览」样例模块的解析层（#1169 T08）。
  *

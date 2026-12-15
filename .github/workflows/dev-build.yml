@@ -352,6 +352,14 @@ jobs:
           PY
           grep -n "POST_NOTIFICATIONS\|WAKE_LOCK\|FOREGROUND_SERVICE\|REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" "$MANIFEST"
 
+      - name: Optimize Android package size
+        working-directory: apps/client
+        run: |
+          python scripts/patch_android_release_test.py
+          python scripts/patch_android_native_test.py
+          python scripts/patch_android_release.py
+          python scripts/patch_android_native.py
+
       - name: Build frontend for Android
         working-directory: apps/client
         run: npm run build
@@ -405,6 +413,8 @@ jobs:
       - name: Report Android package size
         env:
           BUNDLE_ROOT: .
+          SIZE_GATE_FILE: Mini-HBUT_${{ needs.meta.outputs.beta_version }}_arm64.apk
+          SIZE_GATE_STRICT: '1'
         run: node apps/client/scripts/report_bundle_sizes.mjs
 
       - name: Upload Android artifact
@@ -840,6 +850,8 @@ jobs:
         working-directory: apps/client
         env:
           BUNDLE_ROOT: .
+          SIZE_GATE_FILE: Mini-HBUT_${{ needs.meta.outputs.beta_version }}_iOS.ipa
+          SIZE_GATE_STRICT: '1'
         run: node scripts/report_bundle_sizes.mjs
 
       - name: Upload iOS artifact

@@ -1,15 +1,15 @@
+import { dormLayers, meterReading } from '../domain/electricity'
+import { matchesDorm, readDorm } from './dorm_selection'
 import axios from './axios_adapter.js'
 import {
   APP_BOOT_ID,
   NotifySettingsFull,
   POWER_ALERT_THRESHOLD,
-  getDormSelection,
   getRequestTimeoutMs,
   nowIso,
   powerStateKeyFor,
   readJSON,
   toApiUrl,
-  toSafeNumber,
   toSafeText,
   writeJSON
 } from './notify_center_util.js'
@@ -42,10 +42,12 @@ export const checkElectricity = async (
   studentId: string,
   settings: NotifySettingsFull,
   queue: NoticeItem[],
-  launchCheck = false
+  launchCheck = false,
+  isCurrent = () => true
 ): Promise<ElectricityCheckResult> => {
   const timeoutMs = getRequestTimeoutMs()
-  const selectedPath = getDormSelection()
+  const selected = readDorm(studentId)
+  const selectedPath = selected?.path ?? []
   if (selectedPath.length !== 4) {
     return {
       success: false,
@@ -55,30 +57,25 @@ export const checkElectricity = async (
     }
   }
 
+  const sameRoom = () => {
+    if (!isCurrent()) return false
+    const current = readDorm(studentId)
+    return matchesDorm(current, selectedPath) && current?.acRoom === selected?.acRoom
+  }
+  const inactive = { success: false, configured: true, selectedPath, error: 'session-changed' }
   const [area_id, building_id, layer_id, room_id] = selectedPath
   const roomKey = selectedPath.join('-')
   const powerStateKey = powerStateKeyFor(studentId, roomKey)
 
   // 判断是否为双计费模式（照明+空调分开）
-  const layerStr = String(layer_id)
-  const isDual = layerStr.startsWith('merged_')
-  let lightLayerId = layer_id
-  let acLayerId: string | null = null
-  if (isDual) {
-    const parts = layerStr.split('_')
-    lightLayerId = parts[2]
-    acLayerId = parts[3]
+  const { lightLayerId, acLayerId } = dormLayers(layer_id)
+  const isDual = !!(lightLayerId && acLayerId)
+  if (!lightLayerId) {
+    return { success: false, configured: false, selectedPath, error: t('notify.electricity.noRoomSelected') }
   }
 
-  // 空调房间值从 localStorage 读取（ElectricityView 选择时已存储）
-  let acRoomValue = isDual ? toSafeText(readJSON<string>('last_dorm_ac_room', '')) : null
-  // 回退：如果未存储空调房间值，从 room_id 推导（替换 layer_id + 房间号前缀1）
-  if (isDual && !acRoomValue && acLayerId) {
-    const m = String(room_id).match(/^(.+?)--(\d+)-(\d+)$/)
-    if (m) {
-      acRoomValue = `${m[1]}--${acLayerId}-1${m[3]}`
-    }
-  }
+  // Only the campus dataset can pair an AC meter with a room.
+  const acRoomValue = isDual ? selected?.acRoom : null
 
   try {
     // 照明查询（非双计费时直接用原值）
@@ -87,21 +84,23 @@ export const checkElectricity = async (
       {
         area_id,
         building_id,
-        layer_id: isDual ? lightLayerId : layer_id,
+        layer_id: lightLayerId,
         room_id,
         student_id: studentId
       },
       { timeout: timeoutMs }
     )
+    if (!sameRoom()) return inactive
     const lightData = lightRes?.data as {
       success?: boolean
+      offline?: boolean
       error?: unknown
       quantity?: unknown
       balance?: unknown
       status?: unknown
       sync_time?: unknown
     } | null
-    if (!lightData?.success) {
+    if (!lightData?.success || lightData.offline) {
       return {
         success: false,
         configured: true,
@@ -110,8 +109,8 @@ export const checkElectricity = async (
       }
     }
 
-    const quantity = toSafeNumber(lightData.quantity)
-    const balance = toSafeNumber(lightData.balance)
+    const quantity = meterReading(lightData.quantity)
+    const balance = meterReading(lightData.balance)
 
     // 空调查询（仅双计费时）
     let acQuantity: number | null = null
@@ -129,18 +128,22 @@ export const checkElectricity = async (
           },
           { timeout: timeoutMs }
         )
-        const acData = acRes?.data as { success?: boolean; quantity?: unknown; balance?: unknown } | null
-        if (acData?.success) {
-          acQuantity = toSafeNumber(acData.quantity)
-          acBalance = toSafeNumber(acData.balance)
+        const acData = acRes?.data as { success?: boolean; offline?: boolean; quantity?: unknown; balance?: unknown } | null
+        if (acData?.success && !acData.offline) {
+          acQuantity = meterReading(acData.quantity)
+          acBalance = meterReading(acData.balance)
         }
       } catch {
         // 空调查询失败不阻塞主流程
       }
     }
 
-    const isLightLow = Number.isFinite(quantity) && quantity < POWER_ALERT_THRESHOLD
-    const isAcLow = acQuantity !== null && Number.isFinite(acQuantity) && acQuantity < POWER_ALERT_THRESHOLD
+    if (!sameRoom()) return inactive
+    if (quantity === null && acQuantity === null) {
+      return { success: false, configured: true, selectedPath, error: t('notify.error.electricityCheck') }
+    }
+    const isLightLow = quantity !== null && quantity < POWER_ALERT_THRESHOLD
+    const isAcLow = acQuantity !== null && acQuantity < POWER_ALERT_THRESHOLD
     const isLow = isLightLow || isAcLow
     const state = readJSON<Record<string, unknown>>(powerStateKey, {})
 
@@ -158,12 +161,12 @@ export const checkElectricity = async (
       let bodyText
       if (isDual) {
         const parts: string[] = []
-        if (isLightLow) parts.push(tf('notify.electricity.lightPart', { quantity: Number.isFinite(quantity) ? quantity.toFixed(2) : String(lightData.quantity) }))
-        if (isAcLow) parts.push(tf('notify.electricity.acPart', { quantity: acQuantity !== null && Number.isFinite(acQuantity) ? acQuantity.toFixed(2) : '?' }))
+        if (isLightLow) parts.push(tf('notify.electricity.lightPart', { quantity: quantity !== null ? quantity.toFixed(2) : String(lightData.quantity) }))
+        if (isAcLow) parts.push(tf('notify.electricity.acPart', { quantity: acQuantity !== null ? acQuantity.toFixed(2) : '?' }))
         bodyText = tf('notify.electricity.lowDualBody', { parts: parts.join(t('notify.electricity.partsJoin')), threshold: POWER_ALERT_THRESHOLD })
       } else {
         bodyText = tf('notify.electricity.lowBody', {
-          quantity: Number.isFinite(quantity) ? quantity.toFixed(2) : String(lightData.quantity),
+          quantity: quantity !== null ? quantity.toFixed(2) : String(lightData.quantity),
           threshold: POWER_ALERT_THRESHOLD
         })
       }
@@ -174,12 +177,14 @@ export const checkElectricity = async (
       })
     }
 
+    // A missing meter cannot confirm recovery. Keep the previous alert deduplication state.
+    const incomplete = quantity === null || (isDual && acQuantity === null)
     writeJSON(powerStateKey, {
-      was_low: isLow,
-      last_quantity: Number.isFinite(quantity) ? quantity : null,
-      last_balance: Number.isFinite(balance) ? balance : null,
-      ac_quantity: Number.isFinite(acQuantity) ? acQuantity : null,
-      ac_balance: Number.isFinite(acBalance) ? acBalance : null,
+      was_low: isLow || (incomplete && !!state?.was_low),
+      last_quantity: quantity,
+      last_balance: balance,
+      ac_quantity: acQuantity,
+      ac_balance: acBalance,
       is_dual: isDual,
       last_launch_boot:
         launchCheck && isLow && settings.enablePowerNotice ? APP_BOOT_ID : toSafeText(state?.last_launch_boot),
@@ -192,10 +197,10 @@ export const checkElectricity = async (
       success: true,
       configured: true,
       selectedPath,
-      quantity: Number.isFinite(quantity) ? quantity : null,
-      balance: Number.isFinite(balance) ? balance : null,
-      acQuantity: Number.isFinite(acQuantity) ? acQuantity : null,
-      acBalance: Number.isFinite(acBalance) ? acBalance : null,
+      quantity,
+      balance,
+      acQuantity,
+      acBalance,
       isDual,
       status: toSafeText(lightData.status),
       isLow,

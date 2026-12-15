@@ -4,6 +4,7 @@
  */
 import { timeSchedule } from '../constants'
 import { getCourseEndPeriod, mergeDailyCourses } from './layout'
+import { formatLocalDateKey, parseLocalIsoDate } from './weeks'
 
 /** 某一周某一天的课程列表（合并连续同名课程后），与原 getCoursesForDayAndWeek 一致 */
 export const getCoursesForDayAndWeek = (
@@ -35,12 +36,10 @@ export const createTimestampSuffix = (): string => {
 /** 某一周某一天的 ISO 日期；startDateStr 为空返回 null */
 export const getDateForWeekDay = (startDateStr: string, weekNumber: number, weekday: number): string | null => {
   if (!startDateStr) return null
-  const base = new Date(startDateStr)
+  // 开学日是校历日期，不能按 UTC 午夜换算；带时间的旧输入仍按其时区解析。
+  const base = parseLocalIsoDate(startDateStr) ?? new Date(startDateStr)
   base.setDate(base.getDate() + (weekNumber - 1) * 7 + (weekday - 1))
-  const yyyy = base.getFullYear()
-  const mm = String(base.getMonth() + 1).padStart(2, '0')
-  const dd = String(base.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
+  return Number.isNaN(base.getTime()) ? null : formatLocalDateKey(base)
 }
 
 /** 构建单门课的事件对象（复用一周/一学期两处公共逻辑） */

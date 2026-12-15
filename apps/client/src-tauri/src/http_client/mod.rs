@@ -68,7 +68,10 @@ use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
 use base64::Engine;
 use rand::Rng;
 
-use crate::{parser, Exam, Grade, LoginPageInfo, ScheduleCourse, UserInfo};
+use crate::domain::academic::{Exam, ScheduleCourse};
+use crate::domain::auth::{IdentityRole, LoginPageInfo, UserInfo};
+use crate::grade::domain::Grade;
+use crate::parser;
 
 // Teacher Portal V2（#1019）：academic 需对 crate 可见，供 application::TeacherService
 // 复用教师只读路径 allowlist（http_client::academic::teacher::readonly）。
@@ -428,12 +431,23 @@ pub(super) fn encrypt_password_aes(
     Ok(base64::engine::general_purpose::STANDARD.encode(encrypted))
 }
 
-/// 功能说明（待补充）
+/// Only room changes share a queue. Ordinary reads do not hold the application lock.
+#[derive(Default)]
+pub(crate) struct MeterSelections {
+    pub(crate) revision: std::sync::atomic::AtomicU64,
+    pub(crate) binding: tokio::sync::Mutex<()>,
+}
+
 #[derive(Clone)]
 pub struct HbutClient {
     pub(crate) client: Client,
     pub(super) ocr_client: Client,
     pub(crate) cookie_jar: Arc<Jar>,
+    ai_session: ai::SessionCache,
+    // 共用同一会话的 HTTP 和原生调用共享队列。课程刷新不等待上一批的进度。
+    pub(crate) chaoxing_catalog_gate: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) chaoxing_progress_gate: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) meter_selections: Arc<MeterSelections>,
     /// 门户会话是否已登录（modules 侧桥接/业务会读取）
     pub(crate) is_logged_in: bool,
     pub user_info: Option<UserInfo>,
@@ -501,6 +515,27 @@ pub struct HbutClient {
     pub(super) last_relogin_failed_at: Option<std::time::Instant>,
     pub(super) prefer_chaoxing_jwxt: bool,
     schedule_entries: academic::ScheduleEntryCache,
+    calendar_terms: academic::CalendarCache,
+}
+
+/// Construct before replacing either field, including before a destructive DB operation.
+pub(crate) struct AccountTransport {
+    client: Client,
+    jar: Arc<Jar>,
+}
+
+impl AccountTransport {
+    pub(crate) fn fresh() -> Result<Self, reqwest::Error> {
+        Self::with_jar(Arc::new(Jar::default()))
+    }
+
+    fn with_jar(jar: Arc<Jar>) -> Result<Self, reqwest::Error> {
+        let client = HbutClient::campus_http_builder()
+            .cookie_provider(Arc::clone(&jar))
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .build()?;
+        Ok(Self { client, jar })
+    }
 }
 
 impl HbutClient {
@@ -514,8 +549,9 @@ impl HbutClient {
         if self.prefer_chaoxing_jwxt {
             return CHAOXING_JWXT_BASE_URL;
         }
-        let chaoxing_url =
-            reqwest::Url::parse(CHAOXING_JWXT_BASE_URL).expect("invalid CHAOXING_JWXT_BASE_URL");
+        let Ok(chaoxing_url) = reqwest::Url::parse(CHAOXING_JWXT_BASE_URL) else {
+            return JWXT_BASE_URL;
+        };
         let has_chaoxing_cookie = match self.cookie_jar.cookies(&chaoxing_url) {
             Some(v) => v
                 .to_str()
@@ -546,11 +582,9 @@ impl HbutClient {
         self.academic_base_url()
     }
 
-    fn build_http_client(jar: Arc<Jar>) -> Client {
-        let mut builder = Client::builder()
-            .cookie_store(true)
-            .cookie_provider(jar)
-            .redirect(reqwest::redirect::Policy::limited(10));
+    /// 仅复用校园域名的传输设置。受控请求不共享可写 Cookie Jar 和跳转策略。
+    pub(crate) fn campus_http_builder() -> reqwest::ClientBuilder {
+        let mut builder = Client::builder();
         if Self::insecure_tls_allowed() {
             builder = builder.danger_accept_invalid_certs(true);
         }
@@ -582,8 +616,6 @@ impl HbutClient {
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             )
             .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .expect("创建 HTTP 客户端失败")
     }
 
     fn dns_pin_enabled() -> bool {
@@ -603,28 +635,40 @@ impl HbutClient {
     /// - 因此产品决策为：校内官方业务域名在**任何时候都必须可访问**，
     ///   Release 与 Debug 构建行为保持一致，无条件放行，不再读取环境变量或构建开关。
     /// - 风险缓解：请求目标 URL 均硬编码为校内官方域名，且 OCR 等第三方通道
-    ///   （`build_ocr_client()`、`identity/*` 等）仍保留严格校验，不受本策略影响。
+    ///   （OCR 客户端、`identity/*` 等）仍保留严格校验，不受本策略影响。
     pub(crate) fn insecure_tls_allowed() -> bool {
         true
     }
 
-    fn build_ocr_client() -> Client {
-        Client::builder()
-            .timeout(std::time::Duration::from_secs(5))
-            .build()
-            .expect("创建 OCR 客户端失败")
+    /// 单元测试不隐式读取磁盘上的账号快照；需要恢复场景时由测试显式提供。
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self::new_unhydrated().unwrap()
     }
 
     /// 创建默认客户端并加载历史会话快照
-    pub fn new() -> Self {
-        let jar = Arc::new(Jar::default());
-        let client = Self::build_http_client(Arc::clone(&jar));
-        let ocr_client = Self::build_ocr_client();
+    pub fn new() -> Result<Self, reqwest::Error> {
+        let mut instance = Self::new_unhydrated()?;
+        instance.load_cookie_snapshot_from_file();
+        Ok(instance)
+    }
 
-        let mut instance = Self {
+    /// 宿主启动时等应用目录和目标账号就绪后再加载，避免混入其他账号的默认快照。
+    pub(crate) fn new_unhydrated() -> Result<Self, reqwest::Error> {
+        let AccountTransport { client, jar } = AccountTransport::fresh()?;
+        // No cookies or credentials in the OCR client. Its connection pool can survive a switch.
+        let ocr_client = Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()?;
+
+        Ok(Self {
             client,
             ocr_client,
             cookie_jar: jar,
+            ai_session: Default::default(),
+            chaoxing_catalog_gate: Default::default(),
+            chaoxing_progress_gate: Default::default(),
+            meter_selections: Default::default(),
             is_logged_in: false,
             user_info: None,
             last_login_inputs: None,
@@ -657,9 +701,8 @@ impl HbutClient {
             last_relogin_failed_at: None,
             prefer_chaoxing_jwxt: false,
             schedule_entries: academic::ScheduleEntryCache::default(),
-        };
-        instance.load_cookie_snapshot_from_file();
-        instance
+            calendar_terms: academic::CalendarCache::default(),
+        })
     }
 
     /// 设置 OCR 服务端点（允许为空，空则走默认配置）
@@ -836,19 +879,27 @@ impl HbutClient {
     }
 
     /// 彻底重置 Cookie Jar 与 HTTP 客户端，清理异常会话污染。
-    pub(super) fn reset_http_state(&mut self) {
-        let jar = Arc::new(Jar::default());
-        self.cookie_jar = Arc::clone(&jar);
-        self.client = Self::build_http_client(jar);
-        self.ocr_client = Self::build_ocr_client();
+    pub(super) fn reset_http_state(&mut self) -> Result<(), reqwest::Error> {
+        self.replace_transport(AccountTransport::fresh()?);
+        Ok(())
+    }
+
+    fn replace_transport(&mut self, next: AccountTransport) {
+        self.ai_session = Default::default();
+        self.chaoxing_catalog_gate = Default::default();
+        self.chaoxing_progress_gate = Default::default();
+        self.meter_selections = Default::default();
+        self.cookie_jar = next.jar;
+        self.client = next.client;
         self.prefer_chaoxing_jwxt = false;
         self.schedule_entries = academic::ScheduleEntryCache::default();
+        self.calendar_terms = academic::CalendarCache::default();
     }
 
     /// 定向自愈（#984 实现要求 B）：只清掉 `.hbut.edu.cn` 域的认证 Cookie
     /// （CAS / 教务 / 门户 / 一码通 共用该域），保留学习通域（`.chaoxing.com`）Cookie。
     ///
-    /// 与 `clear_session()` 的区别（后者是登出语义，会连带清 DB 持久化 Cookie 与快照）：
+    /// 与登出的区别（后者会连带清 DB 持久化 Cookie 与快照）：
     /// - 不动任何业务缓存（成绩 / 课表 / 用户信息）；
     /// - 不动数据库里的凭据与记住的密码；
     /// - 不重置 `is_logged_in` / `user_info`。
@@ -856,7 +907,7 @@ impl HbutClient {
     /// 用途：出现「CAS 看似有状态但教务落在 `/admin/login`」时做一次最小范围修复，
     /// 之后重新拉取新鲜 CAS 登录页参数再提交用户本次密码。
     /// **调用方必须限制次数（最多一次）**，避免形成无限重试。
-    pub(super) fn reset_hbut_auth_cookies(&mut self) {
+    pub(super) fn reset_hbut_auth_cookies(&mut self) -> Result<(), reqwest::Error> {
         const CHAOXING_ORIGINS: &[&str] = &[
             "https://passport2.chaoxing.com",
             "https://i.chaoxing.com",
@@ -883,12 +934,15 @@ impl HbutClient {
                 jar.add_cookie_str(&format!("{}; Domain=.chaoxing.com; Path=/", pair), &url);
             }
         }
-        self.cookie_jar = Arc::clone(&jar);
-        self.client = Self::build_http_client(jar);
+        let next = AccountTransport::with_jar(jar)?;
+        self.cookie_jar = next.jar;
+        self.client = next.client;
         // 登录页参数（execution 一次性）必须重取，否则复用旧值必然失败
         self.last_login_inputs = None;
         self.schedule_entries = academic::ScheduleEntryCache::default();
+        self.calendar_terms = academic::CalendarCache::default();
         println!("[Auth] 定向自愈：已清理 .hbut.edu.cn 域认证 Cookie，保留学习通域 Cookie");
+        Ok(())
     }
 
     /// 登录频率控制：至少间隔 60 秒，降低 CAS 风控风险。

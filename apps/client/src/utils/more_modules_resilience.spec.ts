@@ -3,13 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   isTauri: vi.fn(() => true),
+  isAndroid: vi.fn(() => true),
   isCapacitor: vi.fn(() => false)
 }))
 
 vi.mock('../platform/native', () => ({
   getNativeAppVersion: vi.fn(async () => '1.4.15-beta.691'),
   isCapacitorRuntime: mocks.isCapacitor,
-  isLikelyAndroidUserAgent: vi.fn(() => true),
+  isLikelyAndroidUserAgent: mocks.isAndroid,
   isTauriRuntime: mocks.isTauri,
   toNativeFileSrc: vi.fn((value: string) => value)
 }))
@@ -44,6 +45,7 @@ describe('#883 remote module resilience', () => {
     vi.clearAllMocks()
     vi.stubGlobal('localStorage', createStorage())
     mocks.isTauri.mockReturnValue(true)
+    mocks.isAndroid.mockReturnValue(true)
     mocks.isCapacitor.mockReturnValue(false)
   })
 
@@ -85,6 +87,31 @@ describe('#883 remote module resilience', () => {
     mocks.invoke.mockResolvedValue({ status: 404, ok: false })
     await expect(prepareModuleBundle({ manifest: { ...manifest, from_cache: true } }))
       .rejects.toMatchObject({ code: 'MODULE_REMOTE_UNAVAILABLE' })
+  })
+
+  it('keeps only signed native permissions when preparing a local module', async () => {
+    mocks.isAndroid.mockReturnValue(false)
+    const manifest = { module_id: 'demo', version: '1', permissions: ['school.portal_page_view'] }
+    for (const trusted of [true, false]) {
+      mocks.invoke.mockResolvedValueOnce({
+        trusted, permissions: ['school.portal_client_ip'], source: 'cache',
+        preview_url: 'http://127.0.0.1:4398/module_bundle/content/main/demo/1/index.html'
+      })
+      await expect(prepareModuleBundle({ channel: 'main', manifest })).resolves.toMatchObject({
+        trusted, permissions: trusted ? ['school.portal_client_ip'] : []
+      })
+    }
+  })
+
+  it('passes an Android signed declaration for native verification without presuming trust', async () => {
+    const manifest = {
+      module_id: 'demo', version: '1', open_url: `${getModuleCdnBase()}/main/demo/index.html`,
+      permissions: ['school.portal_client_ip'], signature: { value: 'fixture' }
+    }
+    const prepared = await prepareModuleBundle({ channel: 'main', manifest })
+    expect(prepared).toMatchObject({ remote_manifest: manifest, permissions: manifest.permissions })
+    expect(prepared).not.toMatchObject({ trusted: true })
+    expect(mocks.invoke).not.toHaveBeenCalled()
   })
 
   it('Tauri probes HTTP status and skips a 404 primary URL for a healthy fallback', async () => {

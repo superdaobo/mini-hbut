@@ -22,9 +22,8 @@ import {
   isAppCenterEntryAllowedForRole,
   isViewAllowedForRole
 } from '../../config/role_capabilities'
-import { invokeNative, isTauriDesktopRuntime } from '../../platform/native'
+import { launchApprovedApp, type AppCenterLaunchOutcome, type AppLaunchServices } from './appLaunch'
 import { APP_LOCALE_CHANGED_EVENT, t as translate } from '../../utils/app_i18n'
-import { openExternal } from '../../utils/external_link'
 import { showToast } from '../../utils/toast'
 import {
   canLaunchApp,
@@ -94,27 +93,13 @@ export interface UseAppCenterCatalogReturn {
   stop: () => void
 }
 
-export type RecommendedAppLaunchOutcome =
-  | 'builtin'
-  | 'window'
-  | 'external'
-  | 'invalid'
-  | 'failed'
+export type RecommendedAppLaunchOutcome = 'builtin' | AppCenterLaunchOutcome
 
-export interface LaunchRecommendedAppDeps {
+export interface LaunchRecommendedAppDeps extends AppLaunchServices {
   navigate?: (view: string) => void
   studentId?: string
   role?: string
   t?: (key: string) => string
-  isDesktopTauri?: () => boolean
-  openWindow?: (payload: {
-    appId: string
-    title: string
-    launchUrl: string
-    allowedOrigins: string[]
-    studentId?: string
-  }) => Promise<unknown>
-  openExternalUrl?: (url: string) => Promise<boolean>
   notify?: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void
 }
 
@@ -540,15 +525,7 @@ export const useAppCenterCatalog = (
   }
 }
 
-const interpolateName = (template: string, name: string): string =>
-  template.split('{name}').join(name)
-
-/**
- * 推荐应用统一启动处理器（#1407 / #1408）：
- * - 先经 `isAppCenterEntryAllowedForRole` 角色门禁防御校验；
- * - 内置应用（如湖工游乐场）：转发 `navigate(entry.builtinTargetView)`（如 `'more'`）；
- * - 远端已审核应用：二次校验 `canLaunchApp`，桌面 Tauri 打开独立隔离窗口（透传 `studentId`，登录事件由 `NotificationCoordinator` 全局监听），移动端/异常降级系统浏览器。
- */
+/** 角色校验先于内置导航和外部应用启动。 */
 export const launchRecommendedApp = async (
   entry: RecommendedAppEntry | null | undefined,
   deps: LaunchRecommendedAppDeps = {}
@@ -568,51 +545,10 @@ export const launchRecommendedApp = async (
     return 'builtin'
   }
 
-  if (!canLaunchApp(entry)) {
-    notify(tFn('appCenter.toast.invalidUrl'), 'error')
-    return 'invalid'
-  }
-
-  const trimmedStudentId = typeof deps.studentId === 'string' ? deps.studentId.trim() : ''
-  const isDesktop = deps.isDesktopTauri ?? isTauriDesktopRuntime
-  const openWindow =
-    deps.openWindow ??
-    ((payload) =>
-      invokeNative('app_center_open_window', {
-        appId: payload.appId,
-        title: payload.title,
-        launchUrl: payload.launchUrl,
-        allowedOrigins: payload.allowedOrigins,
-        ...(payload.studentId ? { studentId: payload.studentId } : {})
-      }))
-  const openExternalUrl = deps.openExternalUrl ?? openExternal
-
-  if (isDesktop()) {
-    try {
-      await openWindow({
-        appId: entry.appId,
-        title: entry.name,
-        launchUrl: entry.launchUrl,
-        allowedOrigins: entry.allowedOrigins,
-        ...(trimmedStudentId ? { studentId: trimmedStudentId } : {})
-      })
-      notify(interpolateName(tFn('appCenter.toast.openedWindow'), entry.name), 'success')
-      return 'window'
-    } catch {
-      // 独立窗口不可用时平滑回落到外部浏览器
-    }
-  }
-
-  try {
-    const ok = await openExternalUrl(entry.launchUrl)
-    if (ok) {
-      notify(tFn('appCenter.toast.fallbackExternal'), 'info')
-      return 'external'
-    }
-  } catch {
-    // 统一在下方提示打开失败
-  }
-
-  notify(interpolateName(tFn('appCenter.toast.openFailed'), entry.name), 'error')
-  return 'failed'
+  return launchApprovedApp(entry, {
+    ...deps,
+    notify,
+    t: tFn,
+    desktopStudentId: () => deps.studentId
+  })
 }

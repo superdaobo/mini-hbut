@@ -6,18 +6,20 @@
  * - 只驻留内存（模块级变量），**绝不**写入 localStorage / sessionStorage / IndexedDB /
  *   URL / 日志 / 子页面，也不挂到 `window` 上供其他 origin 读取；
  * - 非 Tauri 运行时（纯浏览器预览、测试环境）一律返回 `null`，调用方走无桥降级路径；
- * - 401 时清缓存：Bridge 可能已 respawn 换过令牌，下次调用重新取。
+ * - 仅当本地接入层明确拒绝旧令牌，且原生层确认已轮换时，允许只读操作重试一次。
  */
 
 import { invokeNative, isTauriRuntime } from '../platform/native'
 
 const BRIDGE_SESSION_TOKEN_COMMAND = 'bridge_session_token'
 
+let generation = 0
 let cachedToken: string | null = null
 let inflight: Promise<string | null> | null = null
 
 /** 仅供测试与 401 后的重取使用；不得暴露给业务代码随意调用。 */
 export const resetBridgeSessionToken = (): void => {
+  generation++
   cachedToken = null
   inflight = null
 }
@@ -28,18 +30,26 @@ export const getBridgeSessionToken = async (): Promise<string | null> => {
   if (cachedToken) return cachedToken
   if (inflight) return inflight
 
+  const requested = generation
   inflight = (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const value = await invokeNative<string | null>(BRIDGE_SESSION_TOKEN_COMMAND)
+      // Native replies can get lost across a suspended WebView. A single lost reply
+      // must not keep every later bridge consumer waiting on the same promise.
+      const value = await Promise.race([
+        invokeNative<string | null>(BRIDGE_SESSION_TOKEN_COMMAND),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 2500) })
+      ])
       const token = typeof value === 'string' ? value.trim() : ''
-      cachedToken = token ? token : null
+      if (requested !== generation) return null
+      cachedToken = token || null
       return cachedToken
     } catch {
       // 模块窗口 / 桥未启用 / 命令缺失：一律降级为「无凭据」，不重试、不记录令牌内容。
-      cachedToken = null
       return null
     } finally {
-      inflight = null
+      clearTimeout(timer)
+      if (requested === generation) inflight = null
     }
   })()
 
@@ -62,23 +72,59 @@ const asHeaderRecord = (headers: HeadersInit | undefined): Record<string, string
   return { ...(headers as Record<string, string>) }
 }
 
+const authorized = (headers: HeadersInit | undefined, token: string | null) => {
+  const base = asHeaderRecord(headers)
+  if (!token) return base
+  // Avoid duplicate Authorization after conversion from a Headers object with lowercase keys.
+  for (const name of Object.keys(base)) {
+    if (name.toLowerCase() === 'authorization') delete base[name]
+  }
+  return { ...base, Authorization: `Bearer ${token}` }
+}
+
 /** 在给定 headers 上补充 Bridge 凭据（无令牌时原样返回）。 */
 export const withBridgeAuthHeaders = async (
   headers: HeadersInit | undefined
 ): Promise<Record<string, string>> => {
-  const base = asHeaderRecord(headers)
-  const token = await getBridgeSessionToken()
-  if (!token) return base
-  return { ...base, Authorization: `Bearer ${token}` }
+  return authorized(headers, await getBridgeSessionToken())
 }
 
-/**
- * 访问本地 Bridge 的统一入口：自动补凭据；401 时清缓存（不自动重试，由调用方决定）。
- * 媒体类子资源（`<video src>`/`<img src>`）无法走这里，另行按 T02 契约 R4 处理。
- */
-export const bridgeFetch = async (url: string, init: RequestInit = {}): Promise<Response> => {
-  const headers = await withBridgeAuthHeaders(init.headers)
-  const response = await fetch(url, { ...init, headers })
-  if (response.status === 401) resetBridgeSessionToken()
-  return response
+const localBridgeUrl = (url: string) => {
+  try {
+    const target = new URL(url)
+    return target.protocol === 'http:' && target.port === '4399' &&
+      (target.hostname === '127.0.0.1' || target.hostname === 'localhost') &&
+      !target.username && !target.password
+  } catch {
+    return false
+  }
+}
+
+export type BridgeRequest = RequestInit & {
+  /** Only for POST endpoints which read existing data and have no side effects. */
+  readOnly?: boolean
+}
+
+export const bridgeFetch = async (url: string, init: BridgeRequest = {}): Promise<Response> => {
+  const { readOnly, ...options } = init
+  if (!localBridgeUrl(url) || !isTauriRuntime()) return fetch(url, options)
+  const send = (token: string | null) => fetch(url, { ...options, headers: authorized(options.headers, token) })
+  const token = await getBridgeSessionToken()
+  const response = await send(token)
+  if (response.status !== 401) return response
+
+  // A late rejection of an old request must not evict a newer token or its in-flight read.
+  if (token && cachedToken === token) resetBridgeSessionToken()
+  const method = (options.method || 'GET').toUpperCase()
+  const repeatable = method === 'GET' || method === 'HEAD' ||
+    (method === 'POST' && readOnly === true && typeof options.body === 'string')
+  if (!repeatable || options.signal?.aborted || response.headers?.get('x-hbut-bridge-session') !== 'rejected') {
+    return response
+  }
+  const refreshed = await getBridgeSessionToken()
+  if (!refreshed || token === refreshed || options.signal?.aborted) return response
+  void response.body?.cancel().catch(() => {})
+  const retry = await send(refreshed)
+  if (retry.status === 401 && cachedToken === refreshed) resetBridgeSessionToken()
+  return retry
 }

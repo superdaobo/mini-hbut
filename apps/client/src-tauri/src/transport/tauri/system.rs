@@ -80,17 +80,7 @@ pub(crate) fn open_android_battery_settings() -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
         use jni::objects::{JObject, JValue};
-        use std::mem::ManuallyDrop;
-
-        let ctx = ndk_context::android_context();
-        if ctx.vm().is_null() || ctx.context().is_null() {
-            return Err("Android 上下文不可用".to_string());
-        }
-        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| e.to_string())?;
-        let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-        // 宿主持有 Context 全局引用，JNI 调用只借用。
-        let context = ManuallyDrop::new(unsafe { JObject::from_raw(ctx.context().cast()) });
-        let result = (|| -> jni::errors::Result<()> {
+        return hbut_android_runtime::call(|env, context| {
             let action = JObject::from(
                 env.new_string("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")?,
             );
@@ -106,17 +96,14 @@ pub(crate) fn open_android_battery_settings() -> Result<(), String> {
                 &[JValue::Int(0x1000_0000)],
             )?;
             env.call_method(
-                &*context,
+                context,
                 "startActivity",
                 "(Landroid/content/Intent;)V",
                 &[JValue::Object(&intent)],
             )?;
             Ok(())
-        })();
-        if env.exception_check().unwrap_or(false) {
-            let _ = env.exception_clear();
-        }
-        return result.map_err(|e| format!("无法打开 Android 电池优化设置: {e}"));
+        })
+        .map_err(|e| format!("无法打开 Android 电池优化设置: {e}"));
     }
     #[cfg(not(target_os = "android"))]
     Err("此平台没有 Android 电池优化设置".to_string())
@@ -505,7 +492,7 @@ pub(crate) async fn get_runtime_diag(
         "has_user_info": has_user,
         "cookie": cookie_summary,
         "runtime_log": runtime_log::stats(),
-        "debug_bridge_tools": true,
+        "debug_bridge_tools": cfg!(debug_assertions),
         "time": chrono::Local::now().to_rfc3339(),
     }))
 }

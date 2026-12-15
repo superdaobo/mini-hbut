@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { appendIdentityQueryParams } from './game_center/profile'
+import { sanitizeModuleLaunchUrl } from './more_modules/launch_url'
 
 /**
  * P1-A（复验修复）：宿主必须把**可被服务端匹配的版本串**注入模块 URL。
@@ -13,7 +13,7 @@ import { appendIdentityQueryParams } from './game_center/profile'
  * 本文件用**真实注入函数**驱动（不做行为替身）：
  * 1. `appendModuleEnvQueryParams`（MoreView / MoreModuleHostView 共用的注入实现）——
  *    `app_version` / `host_origin` 非空才注入，且**与登录态无关**（版本与宿主来源都不是身份）；
- * 2. 与真实身份注入函数 `appendIdentityQueryParams`（契约 D）叠加：游客态版本照注入、身份零注入；
+ * 2. 与链接清理函数 `sanitizeModuleLaunchUrl` 叠加：游客态版本照注入、身份零注入；
  * 3. 接线护栏：两个宿主注入点都必须读取构建期版本 `import.meta.env.VITE_APP_VERSION`
  *    （vite.config.ts 注入 `pkg.version`）与自身 `window.location.origin`。
  *
@@ -62,8 +62,6 @@ const buildHostModuleUrl = async (
   options: {
     appVersion?: unknown
     hostOrigin?: unknown
-    sessionVerified?: boolean
-    profile?: Record<string, unknown>
   } = {}
 ) => {
   const { appendModuleEnvQueryParams } = await requireModuleContextApi()
@@ -71,11 +69,9 @@ const buildHostModuleUrl = async (
   url.searchParams.set('from', 'mini_hbut')
   url.searchParams.set('runtime', 'remote-site')
   url.searchParams.set('rank_api', RANK_API_BASE)
-  appendIdentityQueryParams(
-    url,
-    options.profile || { student_id: CACHED_SID, name: CACHED_NAME },
-    options.sessionVerified === true
-  )
+  url.searchParams.set('student_id', CACHED_SID)
+  url.searchParams.set('player_name', CACHED_NAME)
+  url.href = sanitizeModuleLaunchUrl(url.href)
   const applied = appendModuleEnvQueryParams(url, {
     appVersion: options.appVersion,
     hostOrigin: options.hostOrigin
@@ -112,7 +108,6 @@ describe('P1-A 宿主模块 URL：版本串与宿主 origin 必须始终注入',
     const { url, applied } = await buildHostModuleUrl({
       appVersion: resolveBuildAppVersion(),
       hostOrigin: 'https://app.example',
-      sessionVerified: false
     })
     expect(applied).toEqual(['app_version', 'host_origin'])
     expect(url.searchParams.get('app_version')).toBe('1.4.11')

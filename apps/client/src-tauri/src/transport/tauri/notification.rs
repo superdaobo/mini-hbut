@@ -51,16 +51,9 @@ pub(crate) async fn send_local_notification_native(
 
 /// 系统预调度本地通知（#610）：把未来某个时刻的课程/考试提醒登记给操作系统。
 ///
-/// 调研结论（铁证见下方 schedule_serialization_format_probe 测试）：
-/// tauri-plugin-notification 2.3.3 的 Rust `Schedule::At` 序列化输出固定为
-/// `yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSSZ`（9 位小数 + offset），而 Android 端
-/// `NotificationSchedule.kt` 的 Jackson pattern 与 iOS 端 `Notification.swift` 的
-/// DateFormatter 均要求 `yyyy-MM-dd'T'HH:mm:ss.SSS'Z'`：
-/// - Android：Jackson 自定义 pattern 解析失败后会回退到标准 ISO-8601 解析，可解析 9 位小数；
-/// - iOS：DateFormatter 无回退，必然返回 invalidDate，schedule 会整体失败。
-/// 因此 iOS 端本命令会返回明确错误；Android 端依赖 Jackson 回退解析，需真机确认。
-///
-/// 参数 at_epoch_secs 为 UTC epoch 秒（绝对时刻，不受设备时区影响）。
+/// 参数 at_epoch_secs 是绝对时间。通知插件 2.3.3 的 iOS 日期格式器把末尾 Z
+/// 当成字面字符，并使用设备时区。非 UTC 设备可能错时触发，或将近期提醒判为过去。
+/// 上游跟踪：https://github.com/tauri-apps/plugins-workspace/issues/3256
 #[tauri::command]
 pub(crate) async fn schedule_local_notification_native(
     app: tauri::AppHandle,
@@ -297,13 +290,7 @@ fn map_notification_permission_state(state: tauri_plugin_notification::Permissio
 
 #[cfg(test)]
 mod schedule_format_tests {
-    // 调研事实锁定（#610）：
-    // tauri-plugin-notification 2.3.3 的 Rust Schedule::At 序列化输出固定为
-    // `yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSSZ`（9 位小数），与移动端
-    // `yyyy-MM-dd'T'HH:mm:ss.SSS'Z'` 解析 pattern 不兼容：
-    // - Android（Jackson）自定义 pattern 失败后可回退标准 ISO-8601 解析；
-    // - iOS（DateFormatter）无回退，schedule 必失败（invalidDate）。
-    // 若插件升级修复序列化格式，此测试将失败，需重新评估 iOS 端可行性。
+    // 此测试只验证 Rust 插件的序列化格式，移动端投递另需系统测试。
     #[test]
     fn locks_plugin_schedule_serialization_format() {
         let inputs = ["2026-08-20T07:30:00.000Z", "2026-08-20T07:30:00.123Z"];
@@ -314,7 +301,6 @@ mod schedule_format_tests {
             let schedule = serde_json::from_value::<tauri_plugin_notification::Schedule>(value)
                 .unwrap_or_else(|e| panic!("schedule deserialize failed for {input}: {e}"));
             let out = serde_json::to_string(&schedule).unwrap();
-            // 断言 Rust 序列化输出始终为 9 位小数秒（移动端 pattern 无法直接匹配）
             assert!(
                 out.contains(".000000000Z") || out.contains(".123000000Z"),
                 "unexpected serialized schedule: {out}"

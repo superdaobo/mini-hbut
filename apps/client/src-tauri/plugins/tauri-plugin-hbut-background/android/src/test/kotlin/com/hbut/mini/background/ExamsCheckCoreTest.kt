@@ -324,12 +324,55 @@ class ExamsCheckCoreTest {
         return ExamSignatureV1.compute(records)
     }
 
+    @Test
+    fun `discard an in-flight response after switch or opt-out`() {
+        enableConfig()
+        syncContext()
+        respond(examsBody("数学" to mathExam))
+        fetcher.onFetch = {
+            enableConfig("s2")
+            syncContext("s2")
+        }
+        assertTrue(runCheck0() is ExamsCheckOutcome.NoOp)
+        assertTrue(runtime.loadFeature(BusinessFeature.EXAMS).baselineSignature == null)
+        assertEquals(0, notifier.calls)
+        assertTrue(store.loadEvents().isEmpty())
+        fetcher.onFetch = { enableConfig("s2", emptyList()) }
+        assertTrue(runCheck0() is ExamsCheckOutcome.NoOp)
+        assertTrue(runtime.loadFeature(BusinessFeature.EXAMS).baselineSignature == null)
+    }
+
+    @Test
+    fun `explicit scope cannot impersonate another account`() {
+        enableConfig()
+        syncContext()
+        val outcome = ExamsCheckCore.runCheck(store, runtime, fetcher, notifier, scopeOverride = "s2")
+        assertTrue(outcome is ExamsCheckOutcome.NoOp)
+        assertTrue(!fetcher.called)
+    }
+
+    @Test
+    fun `an old account cooldown never delays the new account`() {
+        enableConfig()
+        syncContext()
+        respond(examsBody("数学" to mathExam))
+        runCheck0()
+        enableConfig("s2")
+        syncContext("s2")
+        fetcher.called = false
+        ExamsCheckCore.runCheck(store, runtime, fetcher, notifier, cooldownMs = 300000)
+        assertTrue(fetcher.called)
+        assertEquals("s2", runtime.loadFeature(BusinessFeature.EXAMS).scope)
+    }
+
     private class FakeExamsFetcher : ExamsDataFetcher {
+        var onFetch: () -> Unit = {}
         var result: ExamsFetchResult = ExamsFetchResult.Failure(GradesErrorKind.NETWORK_ERROR, "未设置")
         var called = false
 
         override fun fetch(scope: String): ExamsFetchResult {
             called = true
+            onFetch()
             return result
         }
     }

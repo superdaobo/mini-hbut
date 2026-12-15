@@ -17,12 +17,14 @@ describe('campus entry wiring uses decideHomeNavigate / canOpenModule', () => {
       readVueContractSource('src/components/Dashboard.vue') + '\n' + read('src/config/dashboard_modules.ts')
     expect(dash).toContain("from '../utils/moduleAccess'")
     expect(dash).toContain('decideHomeNavigate')
-    const nav = dash.indexOf('const navigateTo = (moduleId)')
-    const access = dash.indexOf('decideHomeNavigate(', nav)
-    const emit = dash.indexOf("emit('navigate'", nav)
-    expect(nav).toBeGreaterThan(-1)
-    expect(access).toBeGreaterThan(nav)
+    // Limit the assertion to this function so an unrelated emit later in the file cannot pass it.
+    const nav = dash.match(/const navigateTo = \(moduleId\b[^)]*\) => \{([\s\S]*?)\r?\n\}/)?.[1] ?? ''
+    const access = nav.indexOf('decideHomeNavigate(')
+    const emit = nav.indexOf("emit('navigate'")
+    expect(access).toBeGreaterThan(-1)
     expect(emit).toBeGreaterThan(access)
+    expect(nav.slice(access, emit)).toMatch(/if \(!access\.ok\)[\s\S]*return/)
+    expect(dash).toContain("navigateTo('ai', { studyPlan })")
     // sports_venue 数据行必须 available: false（与 gate 双保险）
     expect(dash).toMatch(/id:\s*'sports_venue'[\s\S]{0,200}available:\s*false/)
   })
@@ -56,18 +58,18 @@ describe('campus entry wiring uses decideHomeNavigate / canOpenModule', () => {
 
 describe('SWAE setbindroom production path (not guessed multi-cmd)', () => {
   it('one_code bind helper only uses setbindroom + apply_room_selection on usage path', () => {
-    const rs = read('src-tauri/src/modules/one_code.rs')
+    const rs = read('src-tauri/src/modules/one_code/electricity.rs')
     // 写接口名唯一：setbindroom（fixture 已证明）
     expect(rs).toContain('let method = "setbindroom"')
     expect(rs).toContain('try_swae_bind_room_with_response')
     expect(rs).toContain('apply_room_selection')
-    // 生产 fetch_smart_electricity_stats 在拉趋势前调用 bind + plan
     const bindFn = rs.indexOf('async fn try_swae_bind_room_with_response')
-    const fetchFn = rs.indexOf('async fn fetch_smart_electricity_stats')
     const planCall = rs.indexOf('apply_room_selection(pref, label, &prior_bound')
     expect(bindFn).toBeGreaterThan(-1)
-    expect(fetchFn).toBeGreaterThan(-1)
-    expect(planCall).toBeGreaterThan(fetchFn)
+    expect(planCall).toBeGreaterThan(bindFn)
+    expect(rs).toMatch(/if !query\.update_binding \|\| pref == prior_bound[\s\S]*?return Binding/)
+    expect(rs).toMatch(/binding\(&gateway,\s*query\)\.await[\s\S]*read_room\(&gateway,\s*query/)
+    expect(read('src-tauri/src/modules/one_code.rs')).toContain('update_binding.unwrap_or(false)')
     // 禁止已删除的多 cmd 猜测循环
     expect(rs).not.toMatch(/const METHODS:\s*&\[[^\]]*bindroom/)
     expect(rs).not.toContain('try_swae_bind_room(')
@@ -91,12 +93,15 @@ describe('SWAE setbindroom production path (not guessed multi-cmd)', () => {
 describe('electricity room switch trend empty-state (#488)', () => {
   it('ElectricityView reloads usage on full path and clears on partial path', () => {
     const vue = read('src/components/ElectricityView.vue')
-    expect(vue).toContain("invokeNative('electricity_usage_stats'")
-    expect(vue).toContain('roomVerify:')
+    const trends = read('src/features/electricity/useMeterTrends.ts')
+    expect(vue).toContain('useMeterTrends(')
+    expect(trends).toContain("invokeNative<Trend>('electricity_usage_stats'")
+    expect(trends).toContain('roomVerify:')
     expect(vue).toContain('void loadUsageStats()')
     // 改选中间级时清空旧房曲线，避免误导
-    expect(vue).toMatch(/selectedPath\.value\.length === 4[\s\S]*loadUsageStats/)
-    expect(vue).toContain('usageStats.value = null')
+    expect(vue).toMatch(/path\.length === 4[\s\S]*loadUsageStats\(\{ updateBinding: true/)
+    expect(trends).toContain('slots.light.value = empty()')
+    expect(trends).toContain('slots.ac.value = empty()')
     // 空态区分：不得再写死「暂无用电数据，请先选择宿舍」
     expect(vue).not.toContain('暂无用电数据，请先选择宿舍')
     expect(vue).toContain('usageEmptyText')

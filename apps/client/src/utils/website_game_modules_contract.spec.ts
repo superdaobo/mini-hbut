@@ -197,7 +197,9 @@ describe('website 游戏模块集成契约', () => {
   it('宿主 iframe 使用安全嵌入约束，并能从 manifest 推导远端 open_url', () => {
     const hostSource = readText(path.join(repoRoot, 'src', 'components', 'MoreModuleHostView.vue'))
     expect(hostSource).toContain('<iframe')
-    expect(hostSource).toContain('referrerpolicy="no-referrer-when-downgrade"')
+    expect(hostSource).toContain('referrerpolicy="no-referrer"')
+    expect(hostSource).toContain("clipboard-write 'none'")
+    expect(hostSource).toContain("fullscreen 'none'")
     expect(hostSource).toContain('loading="eager"')
     expect(hostSource).toContain('mini-hbut:module-size')
     // #905：iframe 消息必须校验 event.origin（旧实现只看 event.source）

@@ -52,24 +52,22 @@ describe('Dashboard quick entry defaults', () => {
 })
 
 describe('Dashboard 今日安排个人日程契约 (#850)', () => {
-  it('按今天的绝对日期读取个人日程并与课程合并排序', () => {
+  it('从今天开始一次读取七天日程，交给共享日程表按日期合并', () => {
     const vue = source()
 
     expect(vue).toContain('/v2/schedule/event/list-range')
     expect(vue).toContain('start_date: date')
-    expect(vue).toContain('end_date: date')
-    expect(vue).toContain('buildTodayPersonalEvents')
-    expect(vue).toContain('mergeTodayTimelineItems')
-    expect(vue).toContain("kind: 'event'")
-    expect(vue).toContain('a.startMinutes - b.startMinutes')
+    expect(vue).toContain('end_date: agendaDate(date, 6)')
+    expect(vue).toContain('const days = buildHomeAgenda(')
+    expect(vue).toContain('todayCourses.value = days[0]?.items')
   })
 
   it('日程接口失败独立降级，且 CRUD/云恢复信号会刷新当前账号的今日安排', () => {
     const vue = source()
 
     expect(vue).toContain('fetchPersonalEventsForToday')
-    expect(vue).toContain('catch (_error) {')
-    expect(vue).toContain('return []')
+    expect(vue).toContain('events: events || []')
+    expect(vue).toContain('complete: complete && Array.isArray(events)')
     expect(vue).toContain('SCHEDULE_EVENT_CHANGED_EVENT')
     expect("String(detail?.studentId || '').trim() !== String(props.studentId || '').trim()")
     expect(vue).toContain('void fetchTodayCourses()')
@@ -255,6 +253,7 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
     const ctx = {
       props,
       todayCourses,
+      agendaDays: ref([]),
       homeSearchCourses,
       todayLoading,
       todayError,
@@ -274,19 +273,21 @@ describe('Dashboard 今日课表 SWR 并发竞态回归 (#1453)', () => {
         post: opts?.axiosPost || (async () => ({ data: { success: true, data: [], meta: { semester: getPreferred() } } }))
       },
       fetchPersonalEventsForToday: opts?.fetchPersonalEventsForToday || (async () => []),
-      buildTodayPersonalEvents: (items: any[]) => items,
+      applyHomeAgenda: (courses: any[], _week: number, events: any[] | null) => {
+        todayCourses.value = [...courses.map(c => ({ name: c.name })), ...(events || [])]
+        homeSearchCourses.value = courses
+        return todayCourses.value.length > 0
+      },
       fetchCustomCoursesForToday: opts?.fetchCustomCoursesForToday || (async () => []),
       getCurrentWeek: (meta: any) => Number(meta?.current_week || 2),
       isTestAccountSession: () => false,
       readCachedScheduleMeta: () => null,
       readCachedScheduleMetaForSemester: () => null,
+      updateStoredScheduleMeta: (meta: unknown) => storage.set('hbu_schedule_meta', JSON.stringify(meta)),
       isVacationPreviousMeta: (meta: any) =>
         String(meta?.auto_strategy || '').trim() === 'vacation_previous' ||
         String(meta?.vacation_notice || '').includes('当前为假期'),
       buildEffectiveSchedule: (_sid: string, _sem: string, remote: any[], custom: any[]) => [...remote, ...custom],
-      buildTodayCourses: (courses: any[]) => courses.map((c) => ({ name: c.name })),
-      mergeTodayTimelineItems: (courses: any[], events: any[]) => [...courses, ...events],
-      buildWeeklyCourseSearchEntries: ({ courses }: { courses: any[] }) => courses,
       localStorage: {
         getItem: (k: string) => storage.get(k) ?? null,
         setItem: (k: string, v: string) => { storage.set(k, String(v)) }

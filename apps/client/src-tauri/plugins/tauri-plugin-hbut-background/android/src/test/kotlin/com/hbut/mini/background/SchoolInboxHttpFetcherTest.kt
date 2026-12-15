@@ -33,21 +33,21 @@ class SchoolInboxHttpFetcherTest {
 
     @Test
     fun `missing snapshot files return empty header`() {
-        assertEquals("", fetcher.readSnapshotHeader(cookieFile, "jwxt"))
-        assertEquals("", fetcher.readSnapshotHeader(noticeFile, "cookie"))
+        assertEquals("", fetcher.readSnapshotHeader(cookieFile, "jwxt", "fixture-a"))
+        assertEquals("", fetcher.readSnapshotHeader(noticeFile, "cookie", "fixture-a"))
     }
 
     @Test
     fun `corrupt snapshot returns empty header`() {
         cookieFile.writeText("{broken")
-        assertEquals("", fetcher.readSnapshotHeader(cookieFile, "jwxt"))
+        assertEquals("", fetcher.readSnapshotHeader(cookieFile, "jwxt", "fixture-a"))
     }
 
     @Test
     fun `snapshot header is read correctly`() {
-        cookieFile.writeText("""{"jwxt":"JSESSIONID=abc","chaoxing_jwxt":"xxtenc=xyz"}""")
-        assertEquals("JSESSIONID=abc", fetcher.readSnapshotHeader(cookieFile, "jwxt"))
-        assertEquals("xxtenc=xyz", fetcher.readSnapshotHeader(cookieFile, "chaoxing_jwxt"))
+        cookieFile.writeText("""{"accountHash":"06ada57c26aa5cf429e9f2c0a99e3e4a42daecd45fc4c955d7c1399ab4227ae8","jwxt":"JSESSIONID=abc","chaoxing_jwxt":"xxtenc=xyz"}""")
+        assertEquals("JSESSIONID=abc", fetcher.readSnapshotHeader(cookieFile, "jwxt", "fixture-a"))
+        assertEquals("xxtenc=xyz", fetcher.readSnapshotHeader(cookieFile, "chaoxing_jwxt", "fixture-a"))
     }
 
     // ---- portal 解析（与 Rust parse_portal_tzsjx_payload 最小字段对齐） ----

@@ -2,7 +2,12 @@
  * 首页统一搜索浮层组合式函数（聚合模块服务、推荐应用、本周课程与公告）。
  * 从 Dashboard.vue 抽离以保持首页组件精简清晰。
  */
-import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { localizeSearchCatalog, type HomeEntry } from './homeCatalog'
+import { useModalOverlay } from '../../composables/useModalOverlay'
+import { useVisualViewportInsets } from '../../composables/useVisualViewportInsets'
+import { useSearchShortcut } from './useSearchShortcut'
+import type { HomeAnswer } from './homeAnswers'
 import { buildHomeSearchSections } from '../../utils/home_search.js'
 import {
   buildHomeSearchSuggestionItems,
@@ -11,7 +16,7 @@ import {
 } from './dashboardSearchHelpers.js'
 
 export interface DashboardSearchOptions {
-  modules: ComputedRef<any[]>
+  modules: ComputedRef<HomeEntry[]>
   visibleRecommendedApps: Ref<any[]>
   homeSearchCourses: Ref<any[]>
   allNotices: ComputedRef<any[]>
@@ -22,8 +27,8 @@ export interface DashboardSearchOptions {
   t: (key: string) => string
   onSelectRecommendedApp: (raw: any) => void
   onOpenNotice: (raw: any) => void
-  onNavigateSchedule: () => void
-  onNavigateModule: (target: string) => void
+  onNavigateSchedule: (slot?: HomeAnswer['scheduleTarget']) => void
+  onNavigateModule: (target: string, taskList?: HomeAnswer['taskList']) => void
 }
 
 export function useDashboardSearch(options: DashboardSearchOptions) {
@@ -46,18 +51,36 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const showHomeSearch = ref(false)
   const homeSearchQuery = ref('')
   const homeSearchInputRef = ref<HTMLInputElement | null>(null)
+  const homeSearchOverlayRef = ref<HTMLElement | null>(null)
+  const homeSearchContentRef = ref<HTMLElement | null>(null)
   const homeSearchHasQuery = computed(() => homeSearchQuery.value.trim().length > 0)
 
+  useVisualViewportInsets(homeSearchOverlayRef)
+  watch(homeSearchQuery, () => {
+    // A previous long result list should never hide the next direct answer.
+    if (homeSearchContentRef.value) homeSearchContentRef.value.scrollTop = 0
+  }, { flush: 'post' })
+
+  const catalog = computed(() => localizeSearchCatalog(modules.value, t))
+  const indexedCourses = computed(() => homeSearchCourses.value.map(course => ({
+    ...course, weekdayLabel: t('schedule.weekday.' + course.weekday)
+  })))
+  const indexedNotices = computed(() => allNotices.value.map(notice => ({
+    ...notice, summary: noticeSummary(notice)
+  })))
   const homeSearchSections = computed(() =>
     buildHomeSearchSections({
       query: homeSearchQuery.value,
-      modules: modules.value,
+      modules: catalog.value,
       recommendedApps: visibleRecommendedApps.value,
-      courses: homeSearchCourses.value,
-      notices: allNotices.value.map((notice) => ({
-        ...notice,
-        summary: noticeSummary(notice)
-      }))
+      courses: indexedCourses.value,
+      notices: indexedNotices.value,
+      sectionNames: {
+        services: t('home.search.services'),
+        apps: t('home.search.apps'),
+        courses: t('home.search.courses'),
+        notices: t('home.search.notices')
+      }
     })
   )
 
@@ -76,6 +99,9 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     homeSearchQuery.value = ''
   }
 
+  useModalOverlay(showHomeSearch, closeHomeSearch, '.home-search-sheet')
+  useSearchShortcut(openHomeSearch)
+
   const clearHomeSearchQuery = async () => {
     homeSearchQuery.value = ''
     await nextTick()
@@ -88,7 +114,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const getHomeSearchIconClass = (item: any) =>
     resolveHomeSearchIconClass(item, quickEntryMeta.value)
 
-  const selectHomeSearchItem = (item: any) => {
+  const selectHomeSearchItem = (item: any, taskList?: HomeAnswer['taskList']) => {
     if (!item) return
     const target = item.target || item.id
     closeHomeSearch()
@@ -101,19 +127,20 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
       return
     }
     if (target === 'schedule') {
-      onNavigateSchedule()
+      onNavigateSchedule(item.scheduleTarget)
       return
     }
-    onNavigateModule(target)
+    onNavigateModule(target, taskList)
   }
 
   const selectFirstHomeSearchItem = () => {
     const firstResult = homeSearchSections.value[0]?.items?.[0]
-    const firstSuggestion = homeSearchSuggestions.value[0]
-    selectHomeSearchItem(firstResult || firstSuggestion)
+    if (homeSearchHasQuery.value) selectHomeSearchItem(firstResult)
   }
 
-  const handleHomeSearchKeydown = (event: KeyboardEvent) => {
+  const handleHomeSearchKeydown = (event: KeyboardEvent, answer?: HomeAnswer | null) => {
+    // 中文输入法确认候选词时会发送 Enter，不能同时跳转。
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
       event.preventDefault()
       closeHomeSearch()
@@ -121,6 +148,10 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     }
     if (event.key === 'Enter') {
       event.preventDefault()
+      if (answer?.target && homeSearchHasQuery.value) {
+        selectHomeSearchItem(answer, answer.taskList)
+        return
+      }
       selectFirstHomeSearchItem()
     }
   }
@@ -129,6 +160,8 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     showHomeSearch,
     homeSearchQuery,
     homeSearchInputRef,
+    homeSearchOverlayRef,
+    homeSearchContentRef,
     homeSearchHasQuery,
     homeSearchSections,
     homeSearchSuggestions,

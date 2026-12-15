@@ -10,6 +10,7 @@ androidx.work:work-runtime-ktx 依赖会丢失，导致 CI 构建的 APK 不含�
 本脚本在 `npm run tauri android init` 之后、构建之前执行，幂等追加：
 1. android { sourceSets { main { kotlin.srcDir(...) } } } —— 直接编译插件 Kotlin 源码
 2. dependencies { implementation("androidx.work:work-runtime-ktx:2.9.0") } —— Worker 调度依赖
+3. R8 规则 —— 保留 JNI 按名称加载的入口和 WorkManager 通过反射创建的 Worker
 
 相对路径语义与本地 #612 一致：本模块目录为 src-tauri/gen/android/app，
 ../../../ = src-tauri，因此 srcDir 指向 ../../../plugins/tauri-plugin-hbut-background/android/src/main/kotlin。
@@ -31,6 +32,45 @@ GRADLE_CANDIDATES = [
 KOTLIN_SRC_DIR_MARKER = "tauri-plugin-hbut-background/android/src/main/kotlin"
 WORK_RUNTIME_DEP_MARKER = "androidx.work:work-runtime-ktx"
 WORK_RUNTIME_VERSION = "2.9.0"
+
+R8_BEGIN = "# BEGIN mini-hbut background (#1456)"
+R8_END = "# END mini-hbut background"
+BACKGROUND_KEEP_RULES = """-keep class com.hbut.mini.MainActivity {
+    native <methods>;
+}
+-keep class com.hbut.mini.background.HbutBackgroundPlugin {
+    public static *** *(...);
+}
+-keep class com.hbut.mini.background.GradesCheckWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class com.hbut.mini.background.BusinessChecksWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}"""
+
+
+def patch_background_rules(path: Path) -> bool:
+    """保留生成工程已有规则。重复执行时只更新自身管理的部分。"""
+    # 与全新生成的空工程保持兼容。已有模板保留其自己的 Tauri 规则。
+    text = path.read_text(encoding="utf-8") if path.exists() else (
+        "-keep class app.tauri.** { *; }\n"
+        "-keep class com.tauri.** { *; }\n"
+        "-keep class androidx.webkit.** { *; }\n"
+    )
+    block = f"{R8_BEGIN}\n{BACKGROUND_KEEP_RULES}\n{R8_END}"
+    if R8_BEGIN in text or R8_END in text:
+        if text.count(R8_BEGIN) != 1 or text.count(R8_END) != 1 or text.index(R8_END) < text.index(R8_BEGIN):
+            raise ValueError(f"Ambiguous background keep rules in {path}")
+        updated = text[:text.index(R8_BEGIN)] + block + text[text.index(R8_END) + len(R8_END):]
+    else:
+        updated = text + ("\n" if text else "") + block + "\n"
+    if updated == text:
+        return False
+    path.write_text(updated, encoding="utf-8")
+    return True
 
 
 def patch_source_sets(text: str, is_kts: bool) -> tuple[str, bool]:
@@ -103,6 +143,8 @@ def main() -> int:
         print("  [ADD] sourceSets.main.kotlin.srcDir -> tauri-plugin-hbut-background kotlin")
     if dependency_added:
         print(f"  [ADD] implementation('androidx.work:work-runtime-ktx:{WORK_RUNTIME_VERSION}')")
+    if patch_background_rules(gradle_path.parent / "proguard-rules.pro"):
+        print("  [ADD] background JNI and worker R8 rules")
     return 0
 
 

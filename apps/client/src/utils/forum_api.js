@@ -1,6 +1,8 @@
 import { isTestAccountSession } from './test_account.js'
 import { resolveTestAccountForumResponse } from './test_account_fixtures.js'
 import { encryptData, decryptData } from './encryption.js'
+import { isTauriRuntime } from '../platform/native'
+import { readNativeCredential, saveNativeCredential } from './nativeCredential'
 import { getIdentityAccessToken } from './identity_access_token.js'
 // 后端端点组解析（契约 §4）：论坛通道与云同步/游戏共用同一候选来源
 import { PRIMARY_BACKEND_ORIGIN, buildChannelEndpointList } from './backend_endpoints'
@@ -143,14 +145,17 @@ export const writeForumProfile = (studentId, profile = {}) => {
  * 管理员口令加密持久化（设备本地密钥 AES-CBC，见 encryption.js）。
  * 空值清除密文；加密失败时宁可不落盘，也绝不回退明文。
  *
- * 安全边界说明：设备密钥与密文同存于 localStorage，本机制只降低静态
- * 备份/扫描泄露风险，不是 XSS 安全边界（页面内脚本仍可同时读取两者）。
+ * 原生端只使用系统凭据存储。网页端的加密缓存不能保护已被注入脚本的页面。
  */
 export const saveForumAdminSecret = async (studentId, secret) => {
   const sid = toText(studentId).trim()
   if (!sid || typeof localStorage === 'undefined') return
   const key = `${ADMIN_SECRET_CACHE_KEY_PREFIX}${encodeCachePart(sid)}`
   const value = toText(secret).trim()
+  if (isTauriRuntime()) {
+    await saveNativeCredential(`forum:${sid}`, value, key)
+    return
+  }
   try {
     if (!value) {
       localStorage.removeItem(key)
@@ -168,6 +173,12 @@ export const loadForumAdminSecret = async (studentId) => {
   const sid = toText(studentId).trim()
   if (!sid || typeof localStorage === 'undefined') return ''
   const key = `${ADMIN_SECRET_CACHE_KEY_PREFIX}${encodeCachePart(sid)}`
+  if (isTauriRuntime()) {
+    return readNativeCredential(`forum:${sid}`, key, async raw => {
+      const decrypted = await decryptData(raw)
+      return toText(decrypted?.admin_secret || '').trim()
+    })
+  }
   try {
     const raw = localStorage.getItem(key)
     if (!raw) return ''

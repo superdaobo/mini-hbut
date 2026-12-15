@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tower_http::cors::{AllowHeaders, AllowOrigin, CorsLayer};
 
+#[cfg(debug_assertions)]
 use crate::debug_bridge;
 
 use super::response::{err, ApiResponse};
@@ -122,6 +123,7 @@ pub(crate) fn ensure_local_cache_auth(
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg(debug_assertions)]
 pub(crate) fn ensure_debug_bridge_enabled(
     state: &HttpState,
 ) -> Result<(), (StatusCode, Json<ApiResponse<serde_json::Value>>)> {
@@ -565,7 +567,15 @@ pub(crate) async fn bridge_access_middleware(
     ) {
         BridgeAccessDecision::Allow => next.run(request).await,
         BridgeAccessDecision::Unauthorized => {
-            bridge_auth_error(StatusCode::UNAUTHORIZED, "缺少有效 Bridge 令牌").into_response()
+            let mut rejection =
+                bridge_auth_error(StatusCode::UNAUTHORIZED, "缺少有效 Bridge 令牌").into_response();
+            // Only the pre-dispatch gate may mark a stale bridge session. A downstream
+            // school service's 401 must not make the client replay a request.
+            rejection.headers_mut().insert(
+                "x-hbut-bridge-session",
+                HeaderValue::from_static("rejected"),
+            );
+            rejection
         }
         BridgeAccessDecision::ForbiddenOrigin => {
             bridge_auth_error(StatusCode::FORBIDDEN, "请求 Origin 不在 Bridge 白名单")
@@ -659,6 +669,9 @@ pub(crate) fn bridge_cors_layer() -> CorsLayer {
             Method::OPTIONS,
         ])
         .allow_headers(AllowHeaders::mirror_request())
+        .expose_headers([reqwest::header::HeaderName::from_static(
+            "x-hbut-bridge-session",
+        )])
 }
 
 // ────────────────────────────────────────────────────────────

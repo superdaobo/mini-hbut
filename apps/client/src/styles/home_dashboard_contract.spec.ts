@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readAppContractSources, readDashboardContractSources } from '../utils/contract_source_test'
+import { readAppContractSources, readDashboardContractSources, readVueContractSource } from '../utils/contract_source_test'
 
 const getRuleBody = (source: string, selector: string) => {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -10,7 +10,7 @@ describe('home dashboard interaction contract', () => {
   const dashboardVue = () => readDashboardContractSources()
   const appVue = () => readAppContractSources()
 
-  it('keeps the HBUT header and search as normal top-of-home content', () => {
+  it('keeps the date and search within the normal scroll flow', () => {
     const source = dashboardVue()
     const rootRule = getRuleBody(source, '.dashboard-root')
 
@@ -27,27 +27,23 @@ describe('home dashboard interaction contract', () => {
   })
 
   it('renders the empty schedule icon at a stable aspect ratio', () => {
-    const source = dashboardVue()
+    const source = readVueContractSource('src/features/home/HomeAgenda.vue')
     const emptyIconRule = getRuleBody(source, '.today-empty-icon')
 
     expect(source).toContain('class="today-empty-icon"')
     expect(emptyIconRule).toContain('aspect-ratio: 1 / 1')
     expect(emptyIconRule).toContain('object-fit: contain')
-    expect(emptyIconRule).toContain('flex: 0 0 auto')
+    expect(emptyIconRule).toContain('height: auto')
   })
 
-  it('lets the active course illustration fill the card height and clip only at the card edge', () => {
-    const source = dashboardVue()
-    const illustrationRule = getRuleBody(source, '.today-course-illustration')
-
-    expect(source).toContain('class="today-course-illustration"')
-    expect(illustrationRule).toContain('object-fit: contain')
-    expect(illustrationRule).toContain('object-position: right center')
-    expect(illustrationRule).toContain('height: 100%')
-    expect(illustrationRule).toContain('width: auto')
-    expect(illustrationRule).toContain('max-width: none')
-    expect(illustrationRule).toContain('top: 0')
-    expect(illustrationRule).toContain('bottom: 0')
+  it('preserves the campus artwork aspect, behind the course and within the pressable area', () => {
+    const source = readVueContractSource('src/features/home/HomeAgenda.vue')
+    const illustrationRule = getRuleBody(source, '.moment-art')
+    expect(source).toContain('class="moment-art"')
+    expect(illustrationRule).toContain('height: auto')
+    expect(illustrationRule).toContain('pointer-events: none')
+    expect(illustrationRule).toContain('z-index: -1')
+    expect(getRuleBody(source, '.agenda-moment')).toContain('overflow: hidden')
     expect(source).not.toContain('campus_illustration.webp" class="absolute inset-0 w-full h-full object-cover')
   })
 

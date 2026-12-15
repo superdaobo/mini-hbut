@@ -2,18 +2,39 @@
  * 官网 Hero 嵌入用离线演示包构建配置。
  * 输出到 website/public/app-demo，base 使用相对路径以兼容 /app-demo 与 /mini-hbut/app-demo。
  */
-import { defineConfig, mergeConfig } from 'vite'
+import { defineConfig, mergeConfig, normalizePath } from 'vite'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import baseConfig from './vite.config'
+import { messages } from './src/utils/i18n/messages/zh-CN'
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
 const outDir = path.resolve(rootDir, '../../website/public/app-demo')
+const dictionary = normalizePath(path.resolve(rootDir, 'src/utils/i18n/messages/zh-CN.ts'))
+
+// 只拆官网演示包。首页、全局弹层和服务标题同步可用，其他页面首次打开时补齐。
+const homeNamespaces = [
+  'home', 'tab', 'app', 'workspace', 'splash', 'common', 'select', 'identity', 'notify',
+  'appCenter', 'teacher.home', 'teacher.category', 'me.grid', 'reminder', 'update',
+  'smartOrientation', 'classroom', 'electricity', 'map', 'official', 'config', 'campusnet',
+  'schedule.weekPicker', 'schedule.weekday'
+]
+const neededOnHome = (key: string) =>
+  key.endsWith('.title') || homeNamespaces.some(namespace => key.startsWith(namespace + '.'))
 
 export default mergeConfig(
   baseConfig,
   defineConfig({
     base: './',
+    plugins: [{
+      name: 'website-demo-messages',
+      load(id) {
+        if (id !== dictionary && id !== dictionary + '?demo-views') return
+        const initial = id === dictionary
+        const entries = Object.entries(messages).filter(([key]) => neededOnHome(key) === initial)
+        return `export const messages = ${JSON.stringify(Object.fromEntries(entries))}`
+      }
+    }],
     define: {
       'import.meta.env.VITE_WEBSITE_DEMO': JSON.stringify('1'),
     },
@@ -21,7 +42,7 @@ export default mergeConfig(
       alias: [
         {
           // 官网演示模式无原生桌面小组件，替换为空桩避免 33 KB widget_bridge 进入首屏预加载
-          find: /^(?:\.\.?\/)+utils\/widget_bridge(?:\.ts)?$/,
+          find: /^(?:\.\/|(?:\.\.?\/)+utils\/)widget_bridge(?:\.ts)?$/,
           replacement: path.resolve(rootDir, 'src/utils/website_demo_widget_stub.ts'),
         },
         {

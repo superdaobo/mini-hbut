@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { periodClocks, periodMinutes, timeSchedule } from '../domain/academicPeriods'
 
 const source = () => readFileSync(new URL('./ClassroomView.vue', import.meta.url), 'utf8')
 
@@ -167,9 +168,17 @@ describe('ClassroomView 节次时间表（学校实测值）', () => {
   it('使用 getJcinfo 实测的真实节次时间', () => {
     const vue = source()
 
-    expect(vue).toContain('[8, 20, 9, 5]') // 第1节 8:20-9:05
-    expect(vue).toContain('[18, 30, 19, 15]') // 第9节 18:30-19:15
-    expect(vue).toContain("label: '18:30-19:15'")
+    expect(vue).toContain('const CLASS_SCHEDULE = periodClocks')
+    expect(vue).toContain('const periodOptions = timeSchedule.map(')
+    expect(periodClocks[0]).toEqual([8, 20, 9, 5])
+    expect(periodClocks[8]).toEqual([18, 30, 19, 15])
+    expect(timeSchedule[8]).toEqual({ p: 9, start: '18:30', end: '19:15' })
+    expect(periodMinutes).toHaveLength(11)
+    for (const [index, item] of periodMinutes.entries()) {
+      expect(item.period).toBe(index + 1)
+      expect(item.end - item.start).toBe(45)
+      if (index) expect(item.start).toBeGreaterThan(periodMinutes[index - 1].end)
+    }
     // 旧硬编码（与学校实际不符）必须消失
     expect(vue).not.toContain('[8, 0, 8, 45]')
     expect(vue).not.toContain("label: '19:00-19:45'")
@@ -180,7 +189,8 @@ describe('ClassroomView 缓存与快照隔离（#1062/#1063）', () => {
   it('缓存 key 与快照都带角色', () => {
     const vue = source()
 
-    expect(vue).toContain('buildClassroomCacheKey(sid, payload, classroomRole.value)')
+    expect(vue).toContain('buildClassroomCacheKey(sid, payload, classroomRole.value, preset?.date ?? queryDay)')
+    expect(vue).toContain('const queryDay = formatLocalDateKey(new Date())')
     expect(vue).toContain('classroomRoleFromMeta(data.meta)')
     expect(vue).toContain('role: String(classroomRole.value')
   })

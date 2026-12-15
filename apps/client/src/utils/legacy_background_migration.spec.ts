@@ -70,6 +70,19 @@ describe('migrateLegacyBackgroundState（#616 旧 Capacitor 后台状态迁移�
     expect(memory.storage.getItem('hbu_bg_school_inbox_state:20260001')).toBeNull()
   })
 
+  it('旧通知副本在完成过迁移的设备上也只移除不读取', async () => {
+    const key = 'hbu_chaoxing_notice_cookie'
+    memory.storage.setItem('hbu_legacy_bg_migrated_v1', '1')
+    memory.storage.setItem(key, 'test-only')
+    memory.storage.setItem('hbu_login_method', 'chaoxing')
+    const read = vi.spyOn(memory.storage, 'getItem')
+    const { migrateLegacyBackgroundState } = await loadModule()
+    await migrateLegacyBackgroundState()
+    expect(read).not.toHaveBeenCalledWith(key)
+    expect(memory.store.has(key)).toBe(false)
+    expect(memory.store.get('hbu_login_method')).toBe('chaoxing')
+  })
+
   it('幂等：重复执行不覆盖新 config、不残留旧键', async () => {
     memory.storage.setItem('hbu_bg_enabled', '1')
     memory.storage.setItem('hbu_notify_bg', 'false')

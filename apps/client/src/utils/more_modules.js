@@ -751,6 +751,10 @@ export const prepareModuleBundle = async ({ channel, moduleInfo, manifest }) => 
       return {
         ready: true,
         launch_mode: safeText(prepared?.source) === 'cache' ? 'cache' : 'in_app',
+        trusted: prepared?.trusted === true,
+        permissions: prepared?.trusted === true && Array.isArray(prepared.permissions)
+          ? prepared.permissions.filter((item) => typeof item === 'string')
+          : [],
         version: safeText(prepared?.version || manifest?.version),
         package_url: packageUrl,
         package_urls: packageUrls,
@@ -798,6 +802,12 @@ export const prepareModuleBundle = async ({ channel, moduleInfo, manifest }) => 
     : ''
   const bestOpenUrl = androidOpenUrl || await pickFastestOpenUrl(openUrlCandidates)
   if (bestOpenUrl) {
+    // 直开的官网页没有本地包。仅把带签名的原始声明传给宿主，Rust 验签前不标为可信。
+    const remoteManifest = isTauriRuntime() && bestOpenUrl === publishedUrl &&
+      isTrustedRemoteModuleUrl(publishedUrl) && manifest?.signature &&
+      Array.isArray(manifest.permissions) && manifest.permissions.length
+      ? manifest
+      : null
     updateModuleState(moduleId, {
       channel: normalizeChannel(channel),
       version: safeText(manifest?.version),
@@ -816,6 +826,7 @@ export const prepareModuleBundle = async ({ channel, moduleInfo, manifest }) => 
     return {
       ready: true,
       launch_mode: 'remote',
+      ...(remoteManifest ? { remote_manifest: remoteManifest, permissions: remoteManifest.permissions } : {}),
       version: safeText(manifest?.version),
       open_url: bestOpenUrl,
       preview_url: bestOpenUrl,

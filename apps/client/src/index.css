@@ -186,6 +186,15 @@ html[data-ui-effects='reduced'] *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+/* 高对比度和减少透明度独立于动画设置，含 Teleport 到 body 的遮罩。 */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html[data-ui-effects] *,
+  html[data-ui-effects] *::before,
+  html[data-ui-effects] *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
 @layer base {
   :root {
     --background: 0 0% 100%;

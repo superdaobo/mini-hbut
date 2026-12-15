@@ -477,7 +477,8 @@ fn unsupported_results_are_explicit() {
         SchoolLoginDenial::unsupported().status,
         LOGIN_STATUS_UNSUPPORTED
     );
-    assert!(!platform_supports_device_signing("android"));
+    assert!(!platform_supports_device_signing("unknown"));
+    assert!(platform_supports_device_signing("android"));
 }
 
 // ── 手动端到端（默认忽略；CI 不跑）──────────────────────────────────────────────────

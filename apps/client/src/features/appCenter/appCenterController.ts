@@ -3,8 +3,7 @@
 // Issue #1253：应用中心独立页面的控制器逻辑（纯 TypeScript，不依赖 DOM）。
 // 职责：
 //   - 拉取已审核应用目录（三态：remote / empty / error）；
-//   - 点击「打开应用」：校验 canLaunchApp → 桌面端调 invokeNative('app_center_open_window')，
-//     命令不可用或非桌面端平滑降级为系统浏览器 openExternal 并给出授权确认提示；
+//   - 推荐区和详情页共用应用启动校验。移动端保留应用内浏览与手动外部打开两种操作。
 //   - 生产环境由 NotificationCoordinator 全局常驻监听 `app-center://school-login-request`
 //     （避免切走页面卸载丢单或重复触发）；仅在测试显式注入 `listenSchoolLoginEvent` 时局部监听；
 //   - 同步与撤销当前学号的「已记住自动授权」偏好。
@@ -12,10 +11,10 @@
 import { ref, type Ref } from 'vue'
 
 import { isAppCenterEntryAllowedForRole } from '../../config/role_capabilities'
-import { invokeNative, isTauriDesktopRuntime, isTauriRuntime } from '../../platform/native'
+import { isTauriRuntime } from '../../platform/native'
 import { SCHOOL_LOGIN_CODE_PATTERN, SCHOOL_LOGIN_REQUEST_ID_PATTERN } from '../../platform/deep_link'
-import { openExternal } from '../../utils/external_link'
 import { showToast } from '../../utils/toast'
+import { launchApprovedApp, type AppCenterLaunchOutcome, type AppLaunchServices } from './appLaunch'
 import {
   openSchoolLogin,
   parseSchoolLoginText,
@@ -23,7 +22,6 @@ import {
   type SchoolLoginRequestRef
 } from '../school_login/schoolLoginStore'
 import {
-  canLaunchApp,
   loadAppCenterCatalog,
   type AppCenterCatalogResult,
   type AppCenterCatalogStatus,
@@ -41,31 +39,20 @@ import {
 /** 独立子窗口拦截到 minihbut://school-login 深链时向主窗口派发的 Tauri 事件名 */
 export const APP_CENTER_SCHOOL_LOGIN_EVENT = 'app-center://school-login-request'
 
+export type { AppCenterLaunchOutcome, AppCenterOpenWindowPayload } from './appLaunch'
 export type AppCenterViewStatus = 'loading' | AppCenterCatalogStatus
-export type AppCenterLaunchOutcome = 'window' | 'external' | 'invalid' | 'failed'
 
 export interface ParsedAppCenterLoginEvent {
   request: SchoolLoginRequestRef
   appId: string
 }
 
-export interface AppCenterOpenWindowPayload {
-  appId: string
-  title: string
-  launchUrl: string
-  allowedOrigins: string[]
-  studentId?: string
-}
-
-export interface AppCenterControllerDeps {
+export interface AppCenterControllerDeps extends AppLaunchServices {
   getStudentId: () => string
   getRole?: () => string
   t: (key: string) => string
   loadCatalog?: () => Promise<AppCenterCatalogResult>
-  isDesktopTauri?: () => boolean
   isTauri?: () => boolean
-  openWindow?: (payload: AppCenterOpenWindowPayload) => Promise<unknown>
-  openExternalUrl?: (url: string) => Promise<boolean>
   listenSchoolLoginEvent?: (handler: (payload: unknown) => void) => Promise<() => void>
   triggerSchoolLogin?: (
     request: SchoolLoginRequestRef,
@@ -214,19 +201,7 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
 
   const notify = deps.notify ?? ((msg: string, type = 'info') => showToast(msg, type))
   const loadCatalog = deps.loadCatalog ?? (() => loadAppCenterCatalog())
-  const isDesktopTauri = deps.isDesktopTauri ?? isTauriDesktopRuntime
   const isTauri = deps.isTauri ?? isTauriRuntime
-  const openWindow =
-    deps.openWindow ??
-    ((payload: AppCenterOpenWindowPayload) =>
-      invokeNative('app_center_open_window', {
-        appId: payload.appId,
-        title: payload.title,
-        launchUrl: payload.launchUrl,
-        allowedOrigins: payload.allowedOrigins,
-        studentId: String(payload.studentId ?? deps.getStudentId() ?? '').trim() || undefined
-      }))
-  const openExternalUrl = deps.openExternalUrl ?? openExternal
   const customListenSchoolLoginEvent =
     typeof deps.listenSchoolLoginEvent === 'function' ? deps.listenSchoolLoginEvent : null
   const triggerSchoolLogin = deps.triggerSchoolLogin ?? defaultTriggerSchoolLogin
@@ -280,50 +255,19 @@ export const createAppCenterController = (deps: AppCenterControllerDeps): AppCen
     }
   }
 
-  const fallbackToExternalBrowser = async (
-    entry: AppCenterEntry
-  ): Promise<AppCenterLaunchOutcome> => {
-    try {
-      const ok = await openExternalUrl(entry.launchUrl)
-      if (ok) {
-        notify(deps.t('appCenter.toast.fallbackExternal'), 'info')
-        return 'external'
-      }
-    } catch {
-      // 外部打开失败统一提示
-    }
-    notify(interpolate(deps.t('appCenter.toast.openFailed'), { name: entry.name }), 'error')
-    return 'failed'
-  }
-
   const launchApp = async (entry: AppCenterEntry): Promise<AppCenterLaunchOutcome> => {
     if (deps.getRole && !isAppCenterEntryAllowedForRole(entry, deps.getRole())) {
       notify(deps.t('appCenter.toast.roleRestricted'), 'warning')
       return 'invalid'
     }
-    if (!canLaunchApp(entry)) {
-      notify(deps.t('appCenter.toast.invalidUrl'), 'error')
-      return 'invalid'
-    }
     if (openingAppId.value === entry.appId) return 'window'
     openingAppId.value = entry.appId
     try {
-      if (isDesktopTauri()) {
-        try {
-          await openWindow({
-            appId: entry.appId,
-            title: entry.name,
-            launchUrl: entry.launchUrl,
-            allowedOrigins: entry.allowedOrigins
-          })
-          notify(interpolate(deps.t('appCenter.toast.openedWindow'), { name: entry.name }), 'success')
-          return 'window'
-        } catch {
-          // 独立窗口命令未注册（并行任务未合入或受限环境）时平滑降级到系统浏览器
-          return await fallbackToExternalBrowser(entry)
-        }
-      }
-      return await fallbackToExternalBrowser(entry)
+      return await launchApprovedApp(entry, {
+        ...deps,
+        notify,
+        desktopStudentId: deps.openWindow ? undefined : deps.getStudentId
+      })
     } finally {
       if (!disposed && openingAppId.value === entry.appId) {
         openingAppId.value = ''

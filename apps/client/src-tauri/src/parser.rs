@@ -11,7 +11,9 @@ use scraper::{Html, Selector};
 use serde_json::Value;
 use std::sync::LazyLock;
 
-use crate::{Classroom, Exam, Grade, Ranking, ScheduleCourse, UserInfo};
+use crate::domain::academic::{Classroom, Exam, Ranking, ScheduleCourse};
+use crate::domain::auth::UserInfo;
+use crate::grade::domain::Grade;
 
 static COURSE_LINK_TEXT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r">([^<]+)</a>").expect("有效的课程链接正则"));
@@ -166,184 +168,9 @@ pub fn parse_user_info(html: &str) -> Result<UserInfo, Box<dyn std::error::Error
     })
 }
 
-/// 解析成绩数据
+/// 维持既有宿主错误类型，解析与字段归一化集中在独立领域层。
 pub fn parse_grades(json: &Value) -> Result<Vec<Grade>, Box<dyn std::error::Error + Send + Sync>> {
-    let mut grades = Vec::new();
-
-    // 新版 API 格式: {"ret": 0, "msg": "ok", "results": [...], "total": n}
-    let items = if let Some(results) = json.get("results").and_then(|v| v.as_array()) {
-        // 检查 API 返回状态
-        let ret = json.get("ret").and_then(|v| v.as_i64()).unwrap_or(-1);
-        let msg = json.get("msg").and_then(|v| v.as_str()).unwrap_or("");
-
-        println!(
-            "[调试] Grades API ret={}, msg={}, results count={}",
-            ret,
-            msg,
-            results.len()
-        );
-
-        if ret != 0 {
-            return Err(format!("成绩 API 返回错误: ret={}, msg={}", ret, msg).into());
-        }
-
-        results.clone()
-    } else if let Some(items) = json.get("items").and_then(|v| v.as_array()) {
-        // 旧版 API 格式: {"items": [...]}
-        items.clone()
-    } else {
-        println!(
-            "[调试] 未知 grades JSON format. Keys: {:?}",
-            json.as_object().map(|o| o.keys().collect::<Vec<_>>())
-        );
-        return Err("成绩数据格式不正确".into());
-    };
-
-    for item in &items {
-        // 学期 - 新版格式使用 xnxq，旧版格式使用 xnmmc + xqmmc
-        let term = if let Some(xnxq) = item.get("xnxq").and_then(|v| v.as_str()) {
-            xnxq.to_string()
-        } else {
-            format!(
-                "{}-{}",
-                item.get("xnmmc").and_then(|v| v.as_str()).unwrap_or(""),
-                item.get("xqmmc").and_then(|v| v.as_str()).unwrap_or("")
-            )
-        };
-
-        // 学分
-        let course_credit = extract_number_field(item, &["xf"]);
-
-        // 成绩 - 新版使用 zhcj（综合成绩），旧版使用 cj
-        let final_score = if let Some(v) = item.get("zhcj") {
-            value_to_string(v)
-        } else {
-            extract_number_field(item, &["cj"])
-        };
-
-        // 获得学分 - 新版使用 hdxf，旧版使用 jd
-        let earned_credit = extract_number_field(item, &["hdxf", "jd"]);
-
-        // 课程名称 - 可能包含前缀 [xxx]
-        let mut course_name = item
-            .get("kcmc")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        if let Some(idx) = course_name.find(']') {
-            course_name = course_name[idx + 1..].to_string();
-        }
-
-        // 课程性质 - 新版使用 kcxz（代码），旧版使用 kcxzmc（文本）
-        let course_nature_code = item
-            .get("kcxz")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let course_nature = if course_nature_code.is_empty() {
-            item.get("kcxzmc")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string()
-        } else {
-            course_nature_code.clone()
-        };
-
-        // 教师 - 新版使用 cjlrjsxm，旧版使用 jsxm
-        let teacher = item
-            .get("cjlrjsxm")
-            .or_else(|| item.get("jsxm"))
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
-
-        // 课程号 - 可能教务系统不返回
-        let grade_id = item
-            .get("id")
-            .and_then(|v| match v {
-                Value::String(s) => Some(s.trim().to_string()),
-                Value::Number(n) => Some(n.to_string()),
-                _ => None,
-            })
-            .filter(|s| !s.is_empty());
-
-        let course_code = item
-            .get("kch")
-            .or_else(|| item.get("kcbh"))
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
-
-        // 课程编号 (kcbh)，用于关联已选课程数据
-        let kcbh = item
-            .get("kcbh")
-            .or_else(|| item.get("kch"))
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
-
-        // 学分绩点
-        let xfjd = extract_number_field(item, &["xfjd", "fxcj"]);
-        // 关键状态字段：补考/缓考/成绩标记
-        let sfbk = item
-            .get("sfbk")
-            .map(value_to_string)
-            .unwrap_or_else(String::new);
-        let sfsq = item
-            .get("sfsq")
-            .map(value_to_string)
-            .unwrap_or_else(String::new);
-        let cjbj = item
-            .get("cjbj")
-            .map(value_to_string)
-            .unwrap_or_else(String::new);
-
-        let grade = Grade {
-            term,
-            course_name,
-            grade_id,
-            course_code,
-            course_nature,
-            course_nature_code,
-            course_credit,
-            final_score,
-            earned_credit,
-            xfjd,
-            sfbk,
-            sfsq,
-            cjbj,
-            teacher,
-            kcbh,
-            course_teacher: None,
-        };
-        grades.push(grade);
-    }
-
-    println!("[调试] 已解析 {} grades", grades.len());
-    Ok(grades)
-}
-
-// 辅助函数：提取数字字段（可能是字符串或数字）
-fn extract_number_field(item: &Value, keys: &[&str]) -> String {
-    for key in keys {
-        if let Some(v) = item.get(*key) {
-            return value_to_string(v);
-        }
-    }
-    "0".to_string()
-}
-
-// 辅助函数：将 JSON 值转换为字符串
-fn value_to_string(v: &Value) -> String {
-    if let Some(s) = v.as_str() {
-        s.to_string()
-    } else if let Some(n) = v.as_f64() {
-        n.to_string()
-    } else if let Some(n) = v.as_i64() {
-        n.to_string()
-    } else {
-        "".to_string()
-    }
+    crate::domain::grade::parse_grades(json).map_err(Into::into)
 }
 
 /// 解析课表数据

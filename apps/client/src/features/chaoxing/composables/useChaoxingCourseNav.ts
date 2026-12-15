@@ -1,5 +1,6 @@
 // 学习通课程中心导航领域（课程详情/章/小节/任务点/视频/文档/成绩）
 // 描述：多级导航动作：打开课程大纲、小节任务卡、视频状态、文档预览、成绩组成。
+import { watch } from 'vue'
 import { showToast } from '../../../utils/toast'
 import { isTauriRuntime } from '../../../platform/native'
 import {
@@ -30,8 +31,27 @@ export interface ChaoxingCourseNav {
 }
 
 export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav => {
-  const openCourse = async (course: ChaoxingCourse, { force = false } = {}) => {
+  // 模块内切层也会废弃未完成请求，防止旧响应把用户带回上一门课。
+  let sequence = 0
+  watch(core.stack, () => {
+    sequence++
+    core.pageLoading.value = false
+  }, { flush: 'sync' })
+
+  const beginNavigation = () => {
+    const id = ++sequence
+    const origin = core.current.value
     core.pageLoading.value = true
+    return {
+      current: () => !core.mutable.disposed && id === sequence && core.current.value === origin,
+      finish: () => {
+        if (!core.mutable.disposed && id === sequence) core.pageLoading.value = false
+      }
+    }
+  }
+
+  const openCourse = async (course: ChaoxingCourse, { force = false } = {}) => {
+    const request = beginNavigation()
     try {
       // 默认走缓存；仅点「刷新章节」时 force
       const outlineRes = await core.cxInvoke('chaoxing_fetch_course_outline', {
@@ -41,7 +61,7 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         course_url: course.courseUrl || '',
         force: !!force
       })
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       if (outlineRes?.success === false) throw new Error(outlineRes?.error || '大纲失败')
 
       let sectionList: Array<Record<string, unknown>> = Array.isArray(outlineRes?.sections)
@@ -56,7 +76,11 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         level: 'course',
         course,
         sections,
-        progress: {}
+        // 大纲和任务点统计来自同一次取数，避免再下载整门课程。
+        progress: {
+          progress_text: safeText(outlineRes?.progress_text) || course.progressText,
+          partial: outlineRes?.progress_partial === true
+        }
       }
       // 刷新时替换当前课程层，避免栈叠加
       if (core.current.value.level === 'course') {
@@ -66,30 +90,11 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         core.push(frame)
       }
 
-      // 进度后台拉取，不阻塞进入章列表
-      void core
-        .cxInvoke('chaoxing_fetch_course_progress', {
-          course_id: course.courseId,
-          clazz_id: course.clazzId,
-          cpi: course.cpi || '',
-          course_url: course.courseUrl || '',
-          force: false
-        })
-        .then((progressRes) => {
-          // 组件已卸载则放弃后台进度回填
-          if (core.mutable.disposed) return
-          const top = core.stack.value[core.stack.value.length - 1]
-          if (top?.level === 'course' && top.course?.courseId === course.courseId) {
-            top.progress = progressRes || {}
-            core.stack.value = [...core.stack.value.slice(0, -1), { ...top }]
-          }
-        })
-        .catch(() => {})
     } catch (e) {
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       showToast(safeText((e as Error)?.message || e) || '打开课程失败')
     } finally {
-      if (!core.mutable.disposed) core.pageLoading.value = false
+      request.finish()
     }
   }
 
@@ -98,7 +103,7 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
   }
 
   const openKnowledge = async (course: ChaoxingCourse, section: ChaoxingSection, knowledge: ChaoxingKnowledge) => {
-    core.pageLoading.value = true
+    const request = beginNavigation()
     try {
       // 优先用小节自带 course/clazz（大纲解析结果更准）
       const courseId = knowledge.courseId || course.courseId
@@ -111,7 +116,7 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         knowledge_id: kid,
         cpi
       })
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       if (res?.success === false) throw new Error(res?.error || '任务点加载失败')
       const list = Array.isArray(res?.tasks)
         ? res.tasks
@@ -136,22 +141,22 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         }
       })
     } catch (e) {
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       showToast(safeText((e as Error)?.message || e) || '打开小节失败')
     } finally {
-      if (!core.mutable.disposed) core.pageLoading.value = false
+      request.finish()
     }
   }
 
   const openScore = async (course: ChaoxingCourse) => {
-    core.pageLoading.value = true
+    const request = beginNavigation()
     try {
       const res = await core.cxInvoke('chaoxing_fetch_course_score', {
         course_id: course.courseId,
         clazz_id: course.clazzId,
         cpi: course.cpi || ''
       })
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       if (res?.success === false) throw new Error(res?.error || res?.message || '成绩加载失败')
       // 若已在成绩页则替换，避免栈叠加
       if (core.current.value.level === 'score') {
@@ -161,7 +166,7 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         core.push({ level: 'score', course, score: res })
       }
     } catch (e) {
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       const msg = safeText((e as Error)?.message || e) || '成绩加载失败'
       if (msg.includes('Unknown POST endpoint')) {
         showToast('成绩接口未就绪，请完全退出应用后重新打开')
@@ -171,7 +176,7 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         showToast(msg)
       }
     } finally {
-      if (!core.mutable.disposed) core.pageLoading.value = false
+      request.finish()
     }
   }
 
@@ -186,7 +191,7 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
       showToast('该任务没有可播放资源')
       return
     }
-    core.pageLoading.value = true
+    const request = beginNavigation()
     core.videoError.value = ''
     core.videoSrcIndex.value = 0
     try {
@@ -194,7 +199,7 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         object_id: task.objectId,
         fid: safeText(meta?.fid || '0')
       })
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       if (res?.success === false) throw new Error(res?.error || '视频状态失败')
       const st = res?.data && typeof res.data === 'object' ? res.data : res
       // 直链经本地代理播放（绕过 cldisk Referer 防盗链）；官方 ananas 播放器
@@ -202,6 +207,7 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
       const playUrls = await Promise.all(
         collectPlayUrls(st, res || {}).map((u) => toVideoProxyUrl(u, isTauriRuntime()))
       )
+      if (!request.current()) return
       if (!playUrls.length) {
         throw new Error(
           st.status && st.status !== 'success'
@@ -222,10 +228,10 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         duration: safeNumber(st.duration)
       })
     } catch (e) {
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       showToast(safeText((e as Error)?.message || e) || '视频打开失败')
     } finally {
-      if (!core.mutable.disposed) core.pageLoading.value = false
+      request.finish()
     }
   }
 
@@ -241,13 +247,13 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
       showToast(`文档「${task.title}」无可预览资源（缺少 objectId）`)
       return
     }
-    core.pageLoading.value = true
+    const request = beginNavigation()
     try {
       const res = await core.cxInvoke('chaoxing_get_video_status', {
         object_id: task.objectId,
         fid: safeText(meta?.fid || '0')
       })
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       if (res?.success === false) throw new Error(res?.error || '文档状态失败')
       const st = res?.data && typeof res.data === 'object' ? res.data : res
       const docUrls = collectDocUrls(st, res || {})
@@ -273,11 +279,11 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
         fileType: safeText(st.fileType || st.filetype || task.typeMeta?.text || '文档')
       })
     } catch (e) {
-      if (core.mutable.disposed) return
+      if (!request.current()) return
       const msg = safeText((e as Error)?.message || e) || '文档打开失败'
       showToast(`文档预览失败：${msg}`)
     } finally {
-      if (!core.mutable.disposed) core.pageLoading.value = false
+      request.finish()
     }
   }
 

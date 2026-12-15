@@ -1,6 +1,6 @@
 # 模块受控请求内核（T06 / #1167）
 
-> 2026-11-05。实现：`modules/module_session_fetch.rs`（准入与执行）、`modules/module_instance_registry.rs`（实例信任）、
+> 实现见 `modules/module_session_fetch.rs`（准入与执行）、`modules/module_instance_registry.rs`（实例信任）、
 > `transport/tauri/module_fetch.rs`（Tauri 命令入口）。
 
 ## 一、原则
@@ -53,7 +53,7 @@
 
 | 可以 | 不可以 |
 |---|---|
-| 参数**值**（如 `t=1700000000`） | URL、host、path、method |
+| 参数**值**（如 `_t=1700000000`） | URL、host、path、method |
 | 登记过的参数**键** | 未登记的键（直接拒绝，`MODULE_PARAM_REJECTED`） |
 | 期望超时（会被夹到 ≤15s） | 任何请求头（Cookie / Origin / Referer / UA 全由 Rust 决定） |
 
@@ -68,28 +68,29 @@
 | 表单体 | 4 KB | `MODULE_PARAM_REJECTED` |
 | 请求超时 | 默认 10s，上限 15s | `MODULE_REQUEST_TIMEOUT` |
 | 全局并发 | 4（进程级信号量） | `MODULE_TOO_MANY_REQUESTS` |
-| 账号切换 | 请求携带的 `account_scope` ≠ 当前会话 | `MODULE_ACCOUNT_SWITCHED` |
+| 账号切换 | 缺失或不匹配的会话、账号或请求范围 | `MODULE_ACCOUNT_SWITCHED` |
+| 撤销或未同意 | 已签名但当前文档未获此项授权 | `MODULE_CAPABILITY_DENIED` |
 | 未验签模块 | `trusted=false` | `MODULE_NOT_TRUSTED` |
 
-响应头只保留 `content-type / cache-control / date / etag`，`Set-Cookie` 一律丢弃。
+只接收 JSON 成功响应，不跟随重定向，不接受对宿主 Cookie 的修改。响应统一标记为 `application/json`，按能力仅保留 `{"data":"<IP>"}` 或 `{"data":{"layoutAvailable":true}}`。完整门户页面配置不向模块开放。
 
 ## 五、错误码（前端可做三语文案）
 
-`MODULE_CAPABILITY_UNKNOWN`、`MODULE_NOT_TRUSTED`、`MODULE_TARGET_REJECTED`、`MODULE_PARAM_REJECTED`、
+`MODULE_CAPABILITY_UNKNOWN`、`MODULE_CAPABILITY_DENIED`、`MODULE_NOT_TRUSTED`、`MODULE_TARGET_REJECTED`、`MODULE_PARAM_REJECTED`、
 `MODULE_ACCOUNT_SWITCHED`、`MODULE_REQUEST_TIMEOUT`、`MODULE_RESPONSE_TOO_LARGE`、
 `MODULE_TOO_MANY_REQUESTS`、`MODULE_UPSTREAM_ERROR`、`MODULE_FORBIDDEN_WINDOW`、`MODULE_INSTANCE_REQUIRED`。
 
-## 六、测试
+## 六、生命周期
+
+页面加载后，具备已确认账号的宿主以空选择核验声明。桌面包回读已验签清单，安卓官网直开复核签名和入口，二者都检查模块、渠道、版本、发布序号与当前 URL。首次打开及刷新后均无默认授权，旧的全局同意记录不再使用。用户在顶栏「权限」面板勾选所需能力。撤权、重载、退出或切换账号时，旧实例及其未返回的结果失效。仅限当前文档，不会给其他应用持久授权。
+
+## 七、测试
+
+在 `apps/client` 目录执行前端测试，在 `src-tauri` 目录执行 Rust 测试。
 
 ```bash
-cd apps/client/src-tauri
-cargo test --lib module_session_fetch   # 11 条：能力登记/未登记键/CRLF/GET 带表单/URL 拼接/超时夹取/并发/响应头过滤
-cargo test --lib module_instance_registry  # 4 条：未登记不可信、只信 trusted、能力按实例隔离、clear_all
-cargo test --lib module_fetch          # 2 条：只有 main 窗口可发起
+npm run test:ci -- useModuleAccess module_controlled_request module_artifact_pipeline
+cd src-tauri
+cargo test --lib modules::module_
+cargo test --lib transport::tauri::module_fetch
 ```
-
-## 七、留给 T07
-
-1. 实例生命周期：`register_instance` / `unregister_instance` 要接到「打开 → 关闭/导航/切账号/撤权」上（当前只在准备模块时登记）；
-2. 切账号时调用 `module_instance_registry::clear_all()`；
-3. 宿主 SDK 的能力握手要把 `instance_id` / `request_id` 与之对齐（当前只定义了协议字段）。

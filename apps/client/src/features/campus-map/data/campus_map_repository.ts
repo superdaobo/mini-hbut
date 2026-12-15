@@ -80,11 +80,13 @@ const buildFallbackBundle = (reason: string): CampusMapBundle => ({
 
 export interface FetchCampusMapOptions {
   forceRefresh?: boolean
+  localOnly?: boolean
 }
 
 export const fetchCampusMapDataset = async ({
-  forceRefresh = false
+  forceRefresh = false, localOnly = false
 }: FetchCampusMapOptions = {}): Promise<CampusMapBundle> => {
+  if (localOnly) return buildFallbackBundle('')
   const cached = readBundleCache()
   if (!forceRefresh && cached?.data?.buildings?.length) {
     return {

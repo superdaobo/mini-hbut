@@ -6,7 +6,7 @@
  */
 import type { Component } from 'vue'
 import type { AppHandlers, AppRuntime } from './contracts/runtime'
-import { TEACHER_DASHBOARD_VIEW_IDS, VIEW_COMPONENTS } from './viewRegistry'
+import { CAMPUS_BUILDING_DETAIL, TEACHER_DASHBOARD_VIEW_IDS, VIEW_COMPONENTS } from './viewRegistry'
 
 export type AppViewState = AppRuntime['state']
 
@@ -38,7 +38,6 @@ const STANDARD_DASHBOARD_LOGOUT_VIEWS = new Set([
   'course_selection',
   'electricity',
   'campus_code',
-  'classroom',
   'studentinfo',
   'exams',
   'ranking',
@@ -52,18 +51,16 @@ const STANDARD_DASHBOARD_LOGOUT_VIEWS = new Set([
 ])
 
 const STANDARD_DASHBOARD_STUDENT_VIEWS = new Set([
+  'teaching_eval',
   'transactions',
-  'campus_map',
   'campus_guide',
   'resource_share',
   'chaoxing_class',
-  'chaoxing_hub',
   'towergo'
 ])
 
 const STANDARD_DASHBOARD_PLAIN_VIEWS = new Set([
   'grade_distribution',
-  'teaching_eval',
   'broadband',
   'sports_venue',
   'teacherteaching',
@@ -309,6 +306,30 @@ export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDes
         }
       )
 
+    case 'campus_map':
+      if (!state.initialBuildingId.value) {
+        return make(VIEW_COMPONENTS.campus_map, { studentId }, { back: handlers.handleBackToDashboard })
+      }
+      return make(
+        CAMPUS_BUILDING_DETAIL,
+        { studentId, initialBuildingId: state.initialBuildingId.value },
+        { back: handlers.handleBackToDashboard }
+      )
+
+    case 'classroom':
+      return make(
+        VIEW_COMPONENTS.classroom,
+        { studentId, initialSlot: state.initialClassroomSlot.value },
+        { back: handlers.handleBackToDashboard, logout: handlers.handleLogout }
+      )
+
+    case 'chaoxing_hub':
+      return make(
+        VIEW_COMPONENTS.chaoxing_hub,
+        { studentId, initialTaskList: state.initialTaskList.value },
+        { back: handlers.handleBackToDashboard }
+      )
+
     case 'more_chaoxing_checkin':
       return make(
         VIEW_COMPONENTS.more_chaoxing_checkin,
@@ -348,9 +369,17 @@ export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDes
         VIEW_COMPONENTS.ai,
         {
           studentId,
-          modelOptions: state.aiModelOptions.value
+          modelOptions: state.aiModelOptions.value,
+          studyPlan: state.aiStudyPlan.value
         },
-        { back: handlers.handleBackToDashboard }
+        {
+          back: handlers.handleBackToDashboard,
+          'clear-study-plan': () => { state.aiStudyPlan.value = null },
+          'open-study-source': () => {
+            const plan = state.aiStudyPlan.value
+            if (plan) handlers.handleNavigate(plan.kind === 'exams' ? 'exams' : 'schedule')
+          }
+        }
       )
 
     case 'library_reserve':

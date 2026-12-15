@@ -13,7 +13,12 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use super::module_instance_registry::registry;
+use crate::http_client::HbutClient;
+use reqwest::cookie::CookieStore;
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+use tokio::sync::RwLock;
 
 /// 单次请求的最大响应体（字节）。超过直接失败，不截断 —— 截断会让模块拿到半个 JSON。
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
@@ -48,15 +53,6 @@ pub struct ModuleCapability {
 pub enum Method {
     Get,
     Post,
-}
-
-impl Method {
-    fn as_str(self) -> &'static str {
-        match self {
-            Method::Get => "GET",
-            Method::Post => "POST",
-        }
-    }
 }
 
 /// 能力登记表。
@@ -126,14 +122,13 @@ pub struct ModuleFetchResponse {
     pub status: u16,
     pub content_type: String,
     pub body: String,
-    /// 是否发生了账号切换（在途结果作废时直接返回错误，这里恒为 false）。
-    pub account_scope: String,
 }
 
 /// 错误（对外只暴露码与安全文案）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModuleFetchError {
     UnknownCapability,
+    CapabilityDenied,
     NotTrusted,
     TargetRejected,
     ParamRejected(String),
@@ -141,13 +136,14 @@ pub enum ModuleFetchError {
     Timeout,
     ResponseTooLarge { limit: usize },
     TooManyRequests,
-    Upstream(String),
+    Upstream,
 }
 
 impl ModuleFetchError {
     pub fn code(&self) -> &'static str {
         match self {
             ModuleFetchError::UnknownCapability => "MODULE_CAPABILITY_UNKNOWN",
+            ModuleFetchError::CapabilityDenied => "MODULE_CAPABILITY_DENIED",
             ModuleFetchError::NotTrusted => "MODULE_NOT_TRUSTED",
             ModuleFetchError::TargetRejected => "MODULE_TARGET_REJECTED",
             ModuleFetchError::ParamRejected(_) => "MODULE_PARAM_REJECTED",
@@ -155,13 +151,14 @@ impl ModuleFetchError {
             ModuleFetchError::Timeout => "MODULE_REQUEST_TIMEOUT",
             ModuleFetchError::ResponseTooLarge { .. } => "MODULE_RESPONSE_TOO_LARGE",
             ModuleFetchError::TooManyRequests => "MODULE_TOO_MANY_REQUESTS",
-            ModuleFetchError::Upstream(_) => "MODULE_UPSTREAM_ERROR",
+            ModuleFetchError::Upstream => "MODULE_UPSTREAM_ERROR",
         }
     }
 
     pub fn message(&self) -> String {
         match self {
             ModuleFetchError::UnknownCapability => "模块请求的能力未登记".to_string(),
+            ModuleFetchError::CapabilityDenied => "未授权此能力或授权已撤销".to_string(),
             ModuleFetchError::NotTrusted => "模块未通过发布者验签，不允许发起受控请求".to_string(),
             ModuleFetchError::TargetRejected => "目标地址不在该能力的允许范围内".to_string(),
             ModuleFetchError::ParamRejected(reason) => format!("请求参数被拒绝: {reason}"),
@@ -171,7 +168,7 @@ impl ModuleFetchError {
                 format!("响应体超过上限（{limit} 字节）")
             }
             ModuleFetchError::TooManyRequests => "模块请求过于频繁，请稍后重试".to_string(),
-            ModuleFetchError::Upstream(_) => "上游请求失败".to_string(),
+            ModuleFetchError::Upstream => "上游请求失败".to_string(),
         }
     }
 
@@ -226,8 +223,8 @@ pub fn validate_request(
         }
         validate_param_value(key, value)?;
         // 时间戳类参数只允许数字，避免下游把它当路径/协议拼接
-        if key == "t" && !value.chars().all(|ch| ch.is_ascii_digit()) {
-            return Err(ModuleFetchError::ParamRejected("t 只能是数字".to_string()));
+        if key == "_t" && (value.is_empty() || !value.chars().all(|ch| ch.is_ascii_digit())) {
+            return Err(ModuleFetchError::ParamRejected("_t 只能是数字".to_string()));
         }
         query.push((key.clone(), value.clone()));
     }
@@ -475,9 +472,44 @@ mod tests {
     }
 
     #[test]
-    fn response_size_limit_is_declared() {
-        // 文档化断言：上限存在且不为 0（真正的超限在 fetch 层判断）
-        assert!(MAX_RESPONSE_BYTES > 0 && MAX_RESPONSE_BYTES <= 4 * 1024 * 1024);
+    fn response_limit_is_enforced_before_appending_the_next_chunk() {
+        let mut bytes = vec![0; MAX_RESPONSE_BYTES - 2];
+        append_chunk(&mut bytes, b"ab").unwrap();
+        assert_eq!(bytes.len(), MAX_RESPONSE_BYTES);
+        let error = append_chunk(&mut bytes, b"c").unwrap_err();
+        assert_eq!(error.code(), "MODULE_RESPONSE_TOO_LARGE");
+        assert_eq!(bytes.len(), MAX_RESPONSE_BYTES);
+    }
+
+    #[test]
+    fn rejects_invalid_timestamp_in_the_registered_parameter() {
+        for value in ["", "foo", "1.23"] {
+            let mut req = request("school.portal_page_view");
+            req.query.insert("_t".to_owned(), value.to_owned());
+            assert!(validate_request(&req).is_err());
+        }
+    }
+
+    #[test]
+    fn only_the_granted_portal_field_survives_projection() {
+        let ip = project_response(
+            "school.portal_client_ip",
+            br#"{"data":"192.0.2.1","student":"private","token":"private"}"#,
+        )
+        .unwrap();
+        assert_eq!(ip, r#"{"data":"192.0.2.1"}"#);
+        let layout = project_response("school.portal_page_view",
+            br#"{"data":{"pageContext":{"pageInfoEntity":{"cardLayout":"private","title":"private"}}}}"#).unwrap();
+        assert_eq!(layout, r#"{"data":{"layoutAvailable":true}}"#);
+        for raw in [
+            r#"{"data":"private"}"#,
+            r#"{"errcode":403,"data":"192.0.2.1"}"#,
+            "login",
+        ] {
+            assert!(project_response("school.portal_client_ip", raw.as_bytes()).is_err());
+        }
+        assert!(project_response("school.portal_page_view", br#"{"data":"private"}"#).is_err());
+        assert!(project_response("unregistered", br#"{}"#).is_err());
     }
 
     #[test]
@@ -487,56 +519,117 @@ mod tests {
     }
 }
 
-/// 实际执行受控请求（#1167 T06）。
-///
-/// 调用方必须是**宿主**（主窗口），模块自身拿不到 `HbutClient`：
-/// - `trusted=false` 直接拒绝（未验签模块不得取数）；
-/// - 账号作用域与当前会话不一致 → `MODULE_ACCOUNT_SWITCHED`（切账号后在途请求作废）；
-/// - Cookie 由 reqwest `Jar` 自动携带；响应头只保留安全子集。
+/// 只回传当前能力明确承诺的字段。门户页面还包含个性化配置，不能透传完整 JSON。
+fn project_response(capability: &str, bytes: &[u8]) -> Result<String, ModuleFetchError> {
+    use serde_json::{json, Value};
+    let payload: Value = serde_json::from_slice(bytes).map_err(|_| ModuleFetchError::Upstream)?;
+    if payload
+        .get("errcode")
+        .is_some_and(|code| code != "0" && code != 0)
+    {
+        return Err(ModuleFetchError::Upstream);
+    }
+    let data = match capability {
+        "school.portal_client_ip" => {
+            let ip = payload
+                .get("data")
+                .and_then(Value::as_str)
+                .and_then(|text| text.trim().parse::<std::net::IpAddr>().ok())
+                .ok_or(ModuleFetchError::Upstream)?;
+            json!(ip)
+        }
+        "school.portal_page_view" => {
+            let page = payload
+                .pointer("/data/pageContext/pageInfoEntity")
+                .and_then(Value::as_object)
+                .ok_or(ModuleFetchError::Upstream)?;
+            let available = page
+                .get("cardLayout")
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty());
+            json!({ "layoutAvailable": available })
+        }
+        _ => return Err(ModuleFetchError::UnknownCapability),
+    };
+    Ok(json!({ "data": data }).to_string())
+}
+
+fn append_chunk(bytes: &mut Vec<u8>, chunk: &[u8]) -> Result<(), ModuleFetchError> {
+    if chunk.len() > MAX_RESPONSE_BYTES.saturating_sub(bytes.len()) {
+        return Err(ModuleFetchError::ResponseTooLarge {
+            limit: MAX_RESPONSE_BYTES,
+        });
+    }
+    bytes.extend_from_slice(chunk);
+    Ok(())
+}
+
+fn map_http_error(error: reqwest::Error) -> ModuleFetchError {
+    if error.is_timeout() {
+        ModuleFetchError::Timeout
+    } else {
+        ModuleFetchError::Upstream
+    }
+}
+
+/// 仅连接能力表中的固定端点。不要自动跟随门户跳转，也不允许响应修改宿主的 Cookie。
+fn controlled_http() -> Result<&'static reqwest::Client, ModuleFetchError> {
+    static HTTP: OnceLock<Result<reqwest::Client, ModuleFetchError>> = OnceLock::new();
+    HTTP.get_or_init(|| {
+        HbutClient::campus_http_builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(map_http_error)
+    })
+    .as_ref()
+    .map_err(Clone::clone)
+}
+
+/// 只在发起请求与交付结果时持有读锁。网络耗时不会阻塞退出登录或账号切换。
 pub async fn fetch_with_session(
-    client: &crate::http_client::HbutClient,
-    current_account: &str,
-    trusted: bool,
+    state: &RwLock<HbutClient>,
     request: ModuleFetchRequest,
 ) -> Result<ModuleFetchResponse, ModuleFetchError> {
-    if !trusted {
-        return Err(ModuleFetchError::NotTrusted);
-    }
-    let requested_scope = request.account_scope.trim().to_string();
-    if !requested_scope.is_empty() && !current_account.trim().is_empty() {
-        if requested_scope != current_account.trim() {
-            return Err(ModuleFetchError::AccountSwitched);
-        }
-    }
-
     let (capability, query, form) = validate_request(&request)?;
-    let url = build_target_url(capability, &query);
-    let timeout = clamp_timeout(request.timeout_ms);
-    let guard = ConcurrencyGuard::acquire().ok_or(ModuleFetchError::TooManyRequests)?;
-    let http = client.http_client();
-
-    let mut builder = match capability.method {
-        Method::Get => http.get(&url),
-        Method::Post => {
-            let pairs: Vec<(String, String)> = form.clone();
-            http.post(&url).form(&pairs)
-        }
+    let url = reqwest::Url::parse(&build_target_url(capability, &query))
+        .map_err(|_| ModuleFetchError::TargetRejected)?;
+    let (grant, cookie) = {
+        let client = state.read().await;
+        let grant = registry().authorize(&request, current_account(&client), &client.cookie_jar)?;
+        (grant, client.cookie_jar.cookies(&url))
     };
-    builder = builder
-        .timeout(timeout)
+    let _guard = ConcurrencyGuard::acquire().ok_or(ModuleFetchError::TooManyRequests)?;
+    let http = controlled_http()?;
+    let mut builder = match capability.method {
+        Method::Get => http.get(url),
+        Method::Post => http.post(url).form(&form),
+    };
+    if let Some(mut cookie) = cookie {
+        cookie.set_sensitive(true);
+        builder = builder.header(reqwest::header::COOKIE, cookie);
+    }
+    let mut response = builder
+        .timeout(clamp_timeout(request.timeout_ms))
         .header(reqwest::header::ACCEPT, "application/json, text/plain, */*")
         .header(reqwest::header::REFERER, capability.referer)
         .header("X-Requested-With", "XMLHttpRequest")
-        // 明确不带模块可控的头：Cookie/Origin/User-Agent 均由 Rust 侧决定
-        ;
-    let response = builder.send().await.map_err(|error| {
-        if error.is_timeout() {
-            ModuleFetchError::Timeout
-        } else {
-            ModuleFetchError::Upstream(error.to_string())
-        }
-    })?;
-    drop(guard);
+        .send()
+        .await
+        .map_err(map_http_error)?;
+    if response.status().is_redirection() {
+        return Err(ModuleFetchError::TargetRejected);
+    }
+    if !response.status().is_success() {
+        return Err(ModuleFetchError::Upstream);
+    }
+    if response
+        .content_length()
+        .is_some_and(|n| n > MAX_RESPONSE_BYTES as u64)
+    {
+        return Err(ModuleFetchError::ResponseTooLarge {
+            limit: MAX_RESPONSE_BYTES,
+        });
+    }
 
     let status = response.status().as_u16();
     let content_type = response
@@ -544,31 +637,34 @@ pub async fn fetch_with_session(
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
-        .to_string();
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| ModuleFetchError::Upstream(error.to_string()))?;
-    if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err(ModuleFetchError::ResponseTooLarge {
-            limit: MAX_RESPONSE_BYTES,
-        });
+        .to_owned();
+    // 两项能力都只允许 JSON。避免把门户重登页面作为课程数据交给模块。
+    if !content_type
+        .split(';')
+        .next()
+        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
+    {
+        return Err(ModuleFetchError::Upstream);
     }
-    let body = String::from_utf8_lossy(&bytes).to_string();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(map_http_error)? {
+        append_chunk(&mut bytes, &chunk)?;
+    }
+    let body = project_response(capability.id, &bytes)?;
+    let client = state.read().await;
+    registry().ensure_current(&grant, current_account(&client), &client.cookie_jar)?;
     Ok(ModuleFetchResponse {
         request_id: request.request_id,
         status,
-        content_type,
+        content_type: "application/json".to_owned(),
         body,
-        account_scope: requested_scope,
     })
 }
 
-/// 当前账号（用于账号切换判定）。
-pub fn current_account(client: &crate::http_client::HbutClient) -> String {
+pub(crate) fn current_account(client: &HbutClient) -> &str {
     client
         .user_info
         .as_ref()
-        .map(|info| info.student_id.clone())
+        .map(|info| info.student_id.trim())
         .unwrap_or_default()
 }

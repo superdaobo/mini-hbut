@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   flushUiSettings,
+  restoreDefaultPalette,
   useUiSettings
 } from '../utils/ui_settings'
 import {
@@ -19,6 +20,7 @@ import {
   useFontSettings
 } from '../utils/font_settings'
 import { applyOcrRuntimeConfig, getStoredOcrConfig } from '../utils/remote_config'
+import { getScheduleUploadEndpoint } from '../utils/schedule_upload_endpoint'
 // 后端域唯一权威（契约 docs/architecture/backend-endpoints-contract.md §9）
 import { PRIMARY_BACKEND_ORIGIN } from '../utils/backend_endpoints'
 import {
@@ -45,12 +47,12 @@ import {
 import { formatBootDiagnosticsReport } from '../utils/boot_diagnostics'
 import {
   getNightModePreference,
-  initNightModeClass,
-  isNightModeEnabled,
   resolveNightModeDark,
   setNightModePreference
 } from '../utils/night_mode'
 // #773：轻量多语言（默认简体中文 + English），#787 起设置中心全量 sections 文案接入 t()
+import AppearanceThemePicker from '../features/appearance/AppearanceThemePicker.vue'
+import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
 import { setLocale, useLocale } from '../utils/app_i18n'
 
 // #787：轻量插值——将 {name} 等占位符替换为实际值（避免字符串拼接导致翻译错位）
@@ -70,8 +72,6 @@ const props = defineProps({
 })
 
 const REMOTE_CONFIG_MODE_EVENT = 'hbu-remote-config-mode-changed'
-const REMOTE_UPLOAD_ENDPOINT_KEY = 'hbu_temp_upload_endpoint'
-const REMOTE_CONFIG_SNAPSHOT_KEY = 'hbu_remote_config_snapshot'
 const DEFAULT_OCR_ENDPOINT = `${PRIMARY_BACKEND_ORIGIN}/api/ocr/recognize`
 const LOCAL_HOST_PATTERN =
   /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/i
@@ -116,7 +116,6 @@ const nightModeOptions = [
   { key: 'dark', labelKey: 'settings.theme.dark.label', descKey: 'settings.theme.dark.desc' }
 ]
 const nightModePreference = ref(getNightModePreference())
-const isDarkMode = ref(isNightModeEnabled())
 const themeTransitioning = ref(false)
 const themeTransitionType = ref('') // 'to-dark' or 'to-light'
 
@@ -137,8 +136,7 @@ const setNightMode = (mode) => {
   // 延迟切换实际主题，让动画先播放
   setTimeout(() => {
     nightModePreference.value = mode
-    isDarkMode.value = setNightModePreference(mode)
-    flushUiSettings()
+    setNightModePreference(mode)
   }, 400)
 
   // 动画结束后移除遮罩
@@ -147,13 +145,6 @@ const setNightMode = (mode) => {
     themeTransitionType.value = ''
   }, 1200)
 }
-
-// 初始化时读取偏好（含旧版二态键 hbu_dark_mode 的一次性迁移）与当前生效状态
-const initDarkMode = () => {
-  nightModePreference.value = getNightModePreference()
-  isDarkMode.value = initNightModeClass()
-}
-initDarkMode()
 
 const downloadingFont = ref(false)
 const showFontModal = ref(false)
@@ -294,10 +285,6 @@ const debugStats = computed(() => {
   return { total, errors, warns }
 })
 
-const presetEntries = computed(() => [])
-
-const toSafeText = (value) => String(value || '').trim()
-
 const formatStatusTime = (value) => {
   const ts = Number(value || 0)
   if (!Number.isFinite(ts) || ts <= 0) return '—'
@@ -320,30 +307,6 @@ const refreshCloudSyncStatus = () => {
   cloudSyncStatusUpdatedAt.value = new Date().toLocaleString()
 }
 
-const readSnapshotUploadEndpoint = () => {
-  try {
-    const raw = localStorage.getItem(REMOTE_CONFIG_SNAPSHOT_KEY)
-    if (!raw) return ''
-    const snapshot = JSON.parse(raw)
-    return toSafeText(
-      snapshot?.temp_file_server?.schedule_upload_endpoint ||
-        snapshot?.resource_share?.temp_upload_endpoint
-    )
-  } catch {
-    return ''
-  }
-}
-
-const getEffectiveUploadEndpoint = (backend) => {
-  const localValue = toSafeText(backend?.tempUploadEndpoint)
-  if (!backend?.useRemoteConfig) return localValue
-  return (
-    toSafeText(localStorage.getItem(REMOTE_UPLOAD_ENDPOINT_KEY)) ||
-    readSnapshotUploadEndpoint() ||
-    localValue
-  )
-}
-
 const normalizeProbeTarget = (value) => {
   const text = String(value || '').trim()
   if (!text) return ''
@@ -356,7 +319,7 @@ const normalizeProbeTarget = (value) => {
 const probeRows = computed(() => {
   const backend = appSettings.backend || {}
   const stored = getStoredOcrConfig()
-  const uploadEndpoint = getEffectiveUploadEndpoint(backend)
+  const uploadEndpoint = getScheduleUploadEndpoint()
   const cloudSyncConfig = getCloudSyncRuntimeConfig()
   const cloudSyncEndpoint = cloudSyncConfig.enabled
     ? normalizeProbeTarget(cloudSyncConfig.endpoint || DEFAULT_CLOUD_SYNC_ENDPOINT)
@@ -418,13 +381,6 @@ const probeRows = computed(() => {
   ]
 })
 
-// #787：选项文案改为 labelKey/descKey，渲染时经 t() 取词，locale 切换即时生效
-const cardStyleOptions = [
-  { key: 'glass', labelKey: 'settings.personalize.card.glass.label', descKey: 'settings.personalize.card.glass.desc' },
-  { key: 'solid', labelKey: 'settings.personalize.card.solid.label', descKey: 'settings.personalize.card.solid.desc' },
-  { key: 'outline', labelKey: 'settings.personalize.card.outline.label', descKey: 'settings.personalize.card.outline.desc' }
-]
-
 const navStyleOptions = [
   { key: 'floating', labelKey: 'settings.personalize.nav.floating.label', descKey: 'settings.personalize.nav.floating.desc' },
   { key: 'pill', labelKey: 'settings.personalize.nav.pill.label', descKey: 'settings.personalize.nav.pill.desc' },
@@ -446,37 +402,6 @@ const visualEffectsOptions = [
 const startupPageOptions = [
   { key: 'home', labelKey: 'settings.startup.page.home' },
   { key: 'schedule', labelKey: 'settings.startup.page.schedule' }
-]
-
-const interactionProfiles = [
-  {
-    key: 'mobile_focus',
-    labelKey: 'settings.profile.mobile_focus.label',
-    descKey: 'settings.profile.mobile_focus.desc',
-    patch: { radiusScale: 1.12, fontScale: 1.03, spaceScale: 1.08, motionScale: 0.9 },
-    profile: { cardStyle: 'solid', navStyle: 'compact', density: 'compact', iconStyle: 'line', decor: 'none' }
-  },
-  {
-    key: 'immersive_read',
-    labelKey: 'settings.profile.immersive_read.label',
-    descKey: 'settings.profile.immersive_read.desc',
-    patch: { radiusScale: 1.1, fontScale: 1.02, spaceScale: 1.04, motionScale: 1.0 },
-    profile: { cardStyle: 'glass', navStyle: 'floating', density: 'comfortable', iconStyle: 'duotone', decor: 'grain' }
-  },
-  {
-    key: 'minimal',
-    labelKey: 'settings.profile.minimal.label',
-    descKey: 'settings.profile.minimal.desc',
-    patch: { radiusScale: 0.92, fontScale: 0.95, spaceScale: 0.9, motionScale: 0.85 },
-    profile: { cardStyle: 'outline', navStyle: 'compact', density: 'compact', iconStyle: 'mono', decor: 'none' }
-  },
-  {
-    key: 'classic',
-    labelKey: 'settings.profile.classic.label',
-    descKey: 'settings.profile.classic.desc',
-    patch: { radiusScale: 1.0, fontScale: 1.0, spaceScale: 1.0, motionScale: 1.0 },
-    profile: { cardStyle: 'solid', navStyle: 'pill', density: 'balanced', iconStyle: 'duotone', decor: 'mesh' }
-  }
 ]
 
 const withCacheBust = (url) => {
@@ -738,37 +663,20 @@ const handleCopyBootDiag = async () => {
 
 const setProfileOption = (field, value, label) => {
   if (uiSettings.profile[field] === value) {
-    flushUiSettings()
     showToast(tr('settings.toast.optionActive', { label }), 'info')
     return
   }
   uiSettings.profile[field] = value
-  flushUiSettings()
   showToast(tr('settings.toast.optionSwitched', { label }), 'success')
 }
 
 const setVisualEffectsMode = (mode, label) => {
   if (uiSettings.visualEffects === mode) {
-    flushUiSettings()
     showToast(tr('settings.toast.optionActive', { label }), 'info')
     return
   }
   uiSettings.visualEffects = mode
-  flushUiSettings()
   showToast(tr('settings.toast.optionSwitched', { label }), 'success')
-}
-
-const handleApplyProfile = (profile) => {
-  Object.entries(profile.patch).forEach(([k, v]) => {
-    uiSettings[k] = v
-  })
-  if (profile.profile) {
-    Object.entries(profile.profile).forEach(([k, v]) => {
-      uiSettings.profile[k] = v
-    })
-  }
-  flushUiSettings()
-  showToast(tr('settings.toast.profileApplied', { label: t(profile.labelKey) }), 'success')
 }
 
 const handleApplyBackendSettings = async ({ silent = false, emitModeEvent = false } = {}) => {
@@ -796,31 +704,16 @@ const handleApplyBackendSettings = async ({ silent = false, emitModeEvent = fals
     })
     window.dispatchEvent(new CustomEvent('hbu-ocr-config-updated'))
 
-    const uploadEndpoint = String(appSettings.backend.tempUploadEndpoint || '').trim()
-    const useRemoteConfig = appSettings.backend.useRemoteConfig
-    const shouldWriteUploadEndpoint = !!uploadEndpoint || !useRemoteConfig
-
-    if (shouldWriteUploadEndpoint) {
-      if (uploadEndpoint) {
-        localStorage.setItem(REMOTE_UPLOAD_ENDPOINT_KEY, uploadEndpoint)
-      } else {
-        localStorage.removeItem(REMOTE_UPLOAD_ENDPOINT_KEY)
-      }
-    }
-
-    if (isTauriApp && shouldWriteUploadEndpoint) {
+    if (isTauriApp && !appSettings.backend.useRemoteConfig) {
+      const uploadEndpoint = getScheduleUploadEndpoint()
       await invokeNative('set_temp_upload_endpoint', { endpoint: uploadEndpoint || null })
     }
 
-    const cloudSyncEndpoint = String(appSettings.backend.cloudSyncEndpoint || '').trim()
-    const cloudSyncSecretRef = String(appSettings.backend.cloudSyncSecretRef || '').trim()
     const cloudSyncUploadCooldown = Number(appSettings.backend.moduleParams.cloudSyncUploadCooldownSec || 120)
     const cloudSyncDownloadCooldown = Number(appSettings.backend.moduleParams.cloudSyncDownloadCooldownSec || 10)
     pushDebugLog(
       'Settings',
       tr('settings.debug.log.cloudSyncConfig', {
-        endpoint: cloudSyncEndpoint || '(remote/default)',
-        ref: cloudSyncSecretRef || '(remote/default)',
         up: cloudSyncUploadCooldown,
         down: cloudSyncDownloadCooldown
       }),

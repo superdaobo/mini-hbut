@@ -3,6 +3,8 @@
 import { computed, nextTick, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 import { invokeNative, isTauriRuntime } from '../../../platform/native'
+import { useLocale } from '../../../utils/app_i18n'
+import { isTestAccountSession } from '../../../utils/test_account.js'
 import { isIOSLike } from '../../../platform/runtime'
 import { pieGradientOf, scoreSlicesOf } from '../utils/normalize'
 import type { ChaoxingStackFrame, ScoreSlice } from '../types'
@@ -21,6 +23,8 @@ export interface ChaoxingHubMutable {
 }
 
 export interface ChaoxingHubCore {
+  readonly studentId: string
+  readonly demo: boolean
   mutable: ChaoxingHubMutable
   stack: Ref<ChaoxingStackFrame[]>
   current: ComputedRef<ChaoxingStackFrame>
@@ -82,43 +86,25 @@ export const createChaoxingHubCore = (props: ChaoxingHubProps, emit: (event: 'ba
 
   const current = computed(() => stack.value[stack.value.length - 1] || { level: 'list' })
 
-  const breadcrumbs = computed(() => {
-    const items: Array<{ key: string; label: string }> = []
-    for (const frame of stack.value) {
-      if (frame.level === 'list') items.push({ key: 'list', label: '课程' })
-      else if (frame.level === 'course')
-        items.push({ key: 'course', label: frame.course?.title || '课程' })
-      else if (frame.level === 'section')
-        items.push({ key: 'section', label: frame.section?.title || '章' })
-      else if (frame.level === 'knowledge')
-        items.push({ key: 'knowledge', label: frame.knowledge?.title || '小节' })
-      else if (frame.level === 'score') items.push({ key: 'score', label: '成绩' })
-      // P4-B（#1343）：作业 / 考试清单（只查不做）
-      else if (frame.level === 'workList') items.push({ key: 'workList', label: '作业' })
-      else if (frame.level === 'examList') items.push({ key: 'examList', label: '考试' })
-      else if (frame.level === 'study') items.push({ key: 'study', label: '学习记录' })
-      else if (frame.level === 'video')
-        items.push({ key: 'video', label: frame.task?.title || '视频' })
-      else if (frame.level === 'document')
-        items.push({ key: 'document', label: frame.task?.title || '文档' })
+  const { t } = useLocale()
+  const frameLabel = (frame: ChaoxingStackFrame, short = false) => {
+    switch (frame.level) {
+      case 'course': return frame.course?.title || t('chaoxing.hub.statCourses')
+      case 'section': return frame.section?.title || t('chaoxing.hub.chapter')
+      case 'knowledge': return frame.knowledge?.title || t('chaoxing.hub.knowledge')
+      case 'score': return t('chaoxing.hub.scoreComposition')
+      case 'workList': return t(short ? 'chaoxing.hub.weightWork' : 'chaoxing.hub.myWorks')
+      case 'examList': return t(short ? 'chaoxing.hub.weightTest' : 'chaoxing.hub.myExams')
+      case 'study': return t('chaoxing.hub.studyRecord')
+      case 'video': return frame.task?.title || t('chaoxing.hub.weightVideo')
+      case 'document': return frame.task?.title || t('chaoxing.hub.docFallback')
+      default: return t(short ? 'chaoxing.hub.statCourses' : 'home.module.chaoxing_hub')
     }
-    return items
-  })
-
-  const pageTitle = computed(() => {
-    const c = current.value
-    if (c.level === 'list') return '课程中心'
-    if (c.level === 'course') return c.course?.title || '课程'
-    if (c.level === 'section') return c.section?.title || '章节'
-    if (c.level === 'knowledge') return c.knowledge?.title || '任务'
-    if (c.level === 'score') return '成绩组成'
-    if (c.level === 'workList') return '我的作业'
-    if (c.level === 'examList') return '我的考试'
-    if (c.level === 'study') return '学习记录'
-    if (c.level === 'video') return c.task?.title || '视频'
-    if (c.level === 'document') return c.task?.title || '文档'
-    return '课程中心'
-  })
+  }
+  const breadcrumbs = computed(() =>
+    stack.value.map(frame => ({ key: frame.level, label: frameLabel(frame, true) }))
+  )
+  const pageTitle = computed(() => frameLabel(current.value))
 
   const activeVideoSrc = computed(() => {
     const urls = current.value?.playUrls || []
@@ -134,7 +120,8 @@ export const createChaoxingHubCore = (props: ChaoxingHubProps, emit: (event: 'ba
    * 切勿同时传 clazz_id + clazzId：Rust #[serde(alias)] 会报 duplicate field。
    */
   const cxInvoke = async (cmd: string, body: Record<string, unknown> = {}) => {
-    if (!isTauriRuntime()) throw new Error('请在客户端内使用')
+    if (mutable.disposed) throw new Error('页面已关闭')
+    if (!isTauriRuntime() && !isTestAccountSession()) throw new Error('请在客户端内使用')
     const raw: Record<string, unknown> = { student_id: props.studentId || '', ...body }
     // 规范化：camelCase → snake_case，并删除 camel 别名，避免重复键
     const map: Array<[string, string]> = [
@@ -247,6 +234,8 @@ export const createChaoxingHubCore = (props: ChaoxingHubProps, emit: (event: 'ba
   }
 
   return {
+    get studentId() { return props.studentId.trim() },
+    get demo() { return isTestAccountSession() },
     mutable,
     stack,
     current,

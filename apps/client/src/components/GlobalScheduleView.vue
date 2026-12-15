@@ -6,6 +6,7 @@ import { TPageHeader, TEmptyState } from './templates'
 // #788 i18n：文案经 useI18n 响应式取词（locale 变化自动重渲染）
 import { useI18n } from '../utils/app_i18n'
 import { tf } from '../features/schedule/utils/i18n_text'
+import { prepareClassSchedule, classScheduleForWeek, classCourseDetail } from '../features/schedule/utils/globalClassSchedule'
 import { useAuthStore } from '../stores/auth'
 
 const props = defineProps({
@@ -19,7 +20,7 @@ const emit = defineEmits(['back', 'logout'])
 const authStore = useAuthStore()
 
 // 响应式 t：语言切换后本页全部文案即时生效
-const { t } = useI18n()
+const { locale, t } = useI18n()
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
@@ -38,52 +39,6 @@ const selectedClassId = ref(null) // 选中的教学班 ID（进入三级页面�
 const classSearchKeyword = ref('') // 教学班搜索关键词
 const allResults = ref([]) // 全量查询结果（用于教学班聚合）
 const loadingAll = ref(false) // 全量加载中
-
-// 星期映射（sksjdd 为教务系统原始中文格式，正则按数据格式解析而非 UI 文案；
-// 中文字符以 \uXXXX 转义书写：是数据格式契约而非展示文案，i18n_coverage 扫描按转义豁免）
-const WEEKDAY_MAP = { '\u4e00': 1, '\u4e8c': 2, '\u4e09': 3, '\u56db': 4, '\u4e94': 5, '\u516d': 6, '\u65e5': 7, '\u5929': 7 }
-
-// 解析 sksjdd: "第14-17周 星期二 9-10节【3-001】" → [{ weeks, weekday, startNode, endNode, room }]
-const parseSksjdd = (raw) => {
-  if (!raw || typeof raw !== 'string') return []
-  const segments = []
-  // 按换行或分号拆分多段
-  const parts = raw.split(/[;\n]/).map(s => s.trim()).filter(Boolean)
-  for (const part of parts) {
-    // 匹配周次: 第X-Y周 / 第1,3,5周 / 第1-4,6-12周（教务原始数据格式，\u 转义见 WEEKDAY_MAP 注释）
-    const weekMatch = part.match(/\u7b2c([\d,，、\-]+)\u5468/)
-    const weeks = []
-    if (weekMatch) {
-      const weekExpr = String(weekMatch[1] || '')
-      const chunks = weekExpr.split(/[,，、]/).map(item => item.trim()).filter(Boolean)
-      for (const chunk of chunks) {
-        const rangeMatch = chunk.match(/^(\d+)(?:-(\d+))?$/)
-        if (!rangeMatch) continue
-        const wStart = parseInt(rangeMatch[1], 10)
-        const wEnd = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : wStart
-        if (!Number.isFinite(wStart) || !Number.isFinite(wEnd)) continue
-        const [startWeek, endWeek] = wStart <= wEnd ? [wStart, wEnd] : [wEnd, wStart]
-        for (let w = startWeek; w <= endWeek; w += 1) {
-          weeks.push(w)
-        }
-      }
-    }
-    // 匹配星期（教务原始数据格式）
-    const dayMatch = part.match(/\u661f\u671f([\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u65e5\u5929])/)
-    const weekday = dayMatch ? (WEEKDAY_MAP[dayMatch[1]] || 0) : 0
-    // 匹配节次: X-Y节 或 X节（教务原始数据格式）
-    const periodMatch = part.match(/(\d+)(?:-(\d+))?\u8282/)
-    const startNode = periodMatch ? parseInt(periodMatch[1]) : 0
-    const endNode = periodMatch && periodMatch[2] ? parseInt(periodMatch[2]) : startNode
-    // 匹配教室: 【xxx】
-    const roomMatch = part.match(/[【\[](.*?)[】\]]/)
-    const room = roomMatch ? roomMatch[1] : ''
-    if (weekday && startNode) {
-      segments.push({ weeks, weekday, startNode, endNode, room })
-    }
-  }
-  return segments
-}
 
 // 课表配色（复用 ScheduleView 的 courseThemes）
 const courseThemes = [
@@ -169,20 +124,6 @@ const pickAutoWeek = (weeks) => {
   if (normalized.includes(preferredWeek)) return preferredWeek
   const nextWeek = normalized.find(week => week >= preferredWeek)
   return nextWeek || normalized[normalized.length - 1]
-}
-
-const collectWeeksFromRows = (rows) => {
-  const weekSet = new Set()
-  for (const row of Array.isArray(rows) ? rows : []) {
-    const segments = parseSksjdd(row?.sksjdd || '')
-    for (const seg of segments) {
-      for (const week of seg.weeks || []) {
-        const normalized = toPositiveInt(week, 0)
-        if (normalized > 0) weekSet.add(normalized)
-      }
-    }
-  }
-  return [...weekSet].sort((a, b) => a - b)
 }
 
 const formatWeekRanges = (weeks) => {
@@ -463,74 +404,25 @@ const selectedClass = computed(() => {
   return adminClasses.value.find(c => c.name === selectedClassId.value) || null
 })
 
-// 班级课表的所有周次（从 sksjdd 解析）
-const classAllWeeks = computed(() => {
-  const cls = selectedClass.value
-  if (!cls) return []
-  return collectWeeksFromRows(cls.courses)
+// 只保留当前班级的索引；换班级或刷新查询后由 computed 替换。
+const unknownCourseName = computed(() => {
+  // t() 读模块内的当前语言，显式订阅以刷新已缓存的缺省课程名称。
+  void locale.value
+  return t('schedule.global.unknownCourse')
 })
+const preparedClass = computed(() => {
+  const cls = selectedClass.value
+  if (!cls) return null
+  return prepareClassSchedule(cls.courses, stripHtml, () => unknownCourseName.value, courseThemes.length)
+})
+const classAllWeeks = computed(() => preparedClass.value?.weeks || [])
 
 // 当前选择的周次
 const selectedWeek = ref(1)
 
-// 班级课表数据: 按选中周次过滤，构建 byDay[1..7]
-const classScheduleData = computed(() => {
-  const cls = selectedClass.value
-  if (!cls) return {}
-  const week = selectedWeek.value
-  const byDay = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] }
-
-  const nameColorMap = new Map()
-  let colorIdx = 0
-
-  for (const row of cls.courses) {
-    const kcmc = stripHtml(row.kcmc || t('schedule.global.unknownCourse'))
-    const skjs = stripHtml(row.skjs || '')
-    const segments = parseSksjdd(row.sksjdd || '')
-
-    if (!nameColorMap.has(kcmc)) {
-      nameColorMap.set(kcmc, colorIdx++ % courseThemes.length)
-    }
-    const ci = nameColorMap.get(kcmc)
-
-    for (const seg of segments) {
-      // 按周次过滤
-      if (seg.weeks.length > 0 && !seg.weeks.includes(week)) continue
-      const span = seg.endNode - seg.startNode + 1
-      const detailRow = {
-        ...row,
-        kcmc,
-        skjs,
-        skdd: seg.room || row.skdd,
-        schooltime: formatSegmentText(seg),
-        sksjdd: formatSegmentText(seg)
-      }
-      byDay[seg.weekday]?.push({
-        name: kcmc,
-        teacher: skjs,
-        room: seg.room,
-        period: seg.startNode,
-        djs: span,
-        weeks: seg.weeks,
-        colorIndex: ci,
-        _detailRow: detailRow,
-        _uid: `${kcmc}-${seg.weekday}-${seg.startNode}-${seg.endNode}`,
-      })
-    }
-  }
-
-  for (let day = 1; day <= 7; day++) {
-    byDay[day].sort((a, b) => a.period - b.period)
-    const seen = new Set()
-    byDay[day] = byDay[day].filter(c => {
-      const key = `${c.name}|${c.teacher}|${c.period}|${c.djs}|${c.room}`
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-  }
-  return byDay
-})
+const classScheduleData = computed(() =>
+  preparedClass.value ? classScheduleForWeek(preparedClass.value, selectedWeek.value) : {}
+)
 
 // 课表格子样式
 const getClassCourseStyle = (course) => {
@@ -580,8 +472,7 @@ const fetchAllForClasses = async () => {
 // 选中班级
 const selectClass = (cls) => {
   selectedClassId.value = cls.name
-  const weeks = collectWeeksFromRows(cls?.courses || [])
-  selectedWeek.value = pickAutoWeek(weeks)
+  selectedWeek.value = pickAutoWeek(classAllWeeks.value)
 }
 
 // 返回班级列表
@@ -617,7 +508,7 @@ const handleTouchEnd = (e) => {
 
 const openClassCourseDetail = (course) => {
   if (!course) return
-  openDetail(course._detailRow || course)
+  openDetail(classCourseDetail(course, formatSegmentText))
 }
 
 const normalizeOptions = (list) => {

@@ -92,7 +92,7 @@ describe('SettingsView 全量文案接入 t()（#787）', () => {
     // sections 标题
     expect(template).toContain("t('settings.theme.title')")
     expect(template).toContain("t('settings.personalize.title')")
-    expect(template).toContain("t('settings.profile.title')")
+    expect(template.match(/<AppearanceThemePicker\b/g)).toHaveLength(1)
     expect(template).toContain("t('settings.font.title')")
     expect(template).toContain("t('settings.backend.title')")
     expect(template).toContain("t('settings.security.title')")
@@ -115,7 +115,7 @@ describe('SettingsView 全量文案接入 t()（#787）', () => {
     // 数据驱动选项 key 化（渲染时 t() 取词保证 locale 切换即时重渲染）
     expect(source).toContain("labelKey: 'settings.theme.system.label'")
     expect(source).toContain("labelKey: 'settings.probe.ocr.label'")
-    expect(source).toContain("descKey: 'settings.profile.classic.desc'")
+    expect(source).toContain("descKey: 'settings.theme.system.desc'")
     // 插值工具与 toast 文案
     expect(source).toContain('const tr = (key, params = {}) => {')
     expect(source).toContain("t('settings.toast.probeDone')")

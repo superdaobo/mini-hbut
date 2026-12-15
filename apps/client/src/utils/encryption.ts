@@ -56,12 +56,16 @@ async function decryptWithKey(
 }
 
 export async function decryptData(encryptedStr: string): Promise<EncryptedPayload> {
-  const key = await getAesKey()
-  try {
-    return await decryptWithKey(encryptedStr, key)
-  } catch {
-    return decryptWithKey(encryptedStr, await getLegacyAesKey())
+  // Reading a legacy record must not generate a new device key in localStorage.
+  const stored = localStorage.getItem(DEVICE_KEY_STORAGE)
+  if (stored) {
+    try {
+      return await decryptWithKey(encryptedStr, await digestKeyMaterial(stored))
+    } catch {
+      // Older records used a fixed legacy key.
+    }
   }
+  return decryptWithKey(encryptedStr, await getLegacyAesKey())
 }
 
 export async function getKeyHint(): Promise<string> {

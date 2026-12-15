@@ -32,7 +32,7 @@ object GradesCheckScheduler {
      * enable -> UPSERT 唯一周期 work（interval 变更即更新，不新增）；disable -> CANCEL。
      */
     fun syncFromConfig(context: Context, config: BackgroundConfig) {
-        when (GradesCheckPolicy.decideAction(config.enabled)) {
+        when (GradesCheckPolicy.periodicAction(config)) {
             SchedulerAction.UPSERT -> upsertPeriodic(context, config)
             SchedulerAction.CANCEL -> cancelPeriodic(context)
         }

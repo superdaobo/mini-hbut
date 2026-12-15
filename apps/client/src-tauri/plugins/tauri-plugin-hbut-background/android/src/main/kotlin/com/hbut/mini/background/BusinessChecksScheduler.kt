@@ -26,7 +26,7 @@ object BusinessChecksScheduler {
 
     /** 按当前配置同步系统调度（自愈入口：Worker 执行、runNow、App 前台启动时调用）。 */
     fun syncFromConfig(context: Context, config: BackgroundConfig) {
-        when (BusinessChecksPolicy.decideAction(config.enabled)) {
+        when (BusinessChecksPolicy.periodicAction(config)) {
             BusinessSchedulerAction.UPSERT -> upsertPeriodic(context, config)
             BusinessSchedulerAction.CANCEL -> cancelPeriodic(context)
         }

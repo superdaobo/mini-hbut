@@ -9,7 +9,8 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { zipSync, strToU8 } from 'fflate'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -36,7 +37,7 @@ const canonicalJson = (value: unknown): string => {
   return JSON.stringify(value)
 }
 
-const signManifest = (sha256: string) => {
+const signManifest = (sha256: string, fields: Record<string, unknown> = {}) => {
   const base = {
     module_id: 'e2e_demo',
     version: '1.0.0',
@@ -54,7 +55,8 @@ const signManifest = (sha256: string) => {
     package_url: '',
     package_size: 0,
     open_url: '',
-    schema_version: 1
+    schema_version: 1,
+    ...fields
   }
   const canonical = canonicalJson(base)
   const signature = cryptoSign(null, Buffer.from(canonical, 'utf8'), privateKey).toString('base64url')
@@ -64,9 +66,9 @@ const signManifest = (sha256: string) => {
   }
 }
 
-const runVerifier = (dir: string) => {
+const runVerifier = (dir: string, ...args: string[]) => {
   try {
-    execFileSync(process.execPath, ['scripts/verify_module_artifact.mjs', '--dir', dir], {
+    execFileSync(process.execPath, ['scripts/verify_module_artifact.mjs', '--dir', dir, ...args], {
       cwd: CWD,
       stdio: 'pipe',
       encoding: 'utf8'
@@ -78,12 +80,12 @@ const runVerifier = (dir: string) => {
   }
 }
 
-const makeArtifact = (options: { tamperBundle?: boolean; unknownKey?: boolean } = {}) => {
+const makeArtifact = (options: { tamperBundle?: boolean; unknownKey?: boolean; zip?: Uint8Array; fields?: Record<string, unknown> } = {}) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'hbut-artifact-'))
-  const bundle = Buffer.from('fake-zip-bytes-for-e2e')
+  const bundle = options.zip ?? zipSync({ 'index.html': strToU8('<main>fixture</main>') })
   const sha = createHash('sha256').update(bundle).digest('hex')
   writeFileSync(path.join(dir, 'bundle.zip'), bundle)
-  const manifest = signManifest(sha)
+  const manifest = signManifest(sha, options.fields)
   if (options.unknownKey) {
     // 把 key_id 改成不存在的值（签名本身不变：校验器应先因未知密钥而拒绝）
     manifest.publisher_key_id = 'nobody-1'
@@ -102,6 +104,76 @@ describe('#1169 T13 模块产物端到端', () => {
     try {
       const result = runVerifier(dir)
       expect(result.ok, result.output).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    ['缺少入口', zipSync({ 'asset.js': strToU8('export {}') })],
+    ['不是 ZIP', strToU8('not a zip')],
+    ['保留文件', zipSync({ 'index.html': strToU8('ok'), 'bundle.zip': strToU8('x') })]
+  ] as const)('有有效签名也要检查实际内容 (%s)', (_, zip) => {
+    const dir = makeArtifact({ zip })
+    try {
+      expect(runVerifier(dir).ok).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    [{ channel: 'staging' }, 'channel'],
+    [{ compat: { host_min: '', bridge_protocol: 99 } }, 'bridge_protocol'],
+    [{ permissions: ['school.portal_client_ip', 'school.portal_client_ip'] }, '重复能力'],
+    [{ permissions: ['not.registered'] }, '未登记能力'],
+    [{ module_id: '../example' }, 'module_id'],
+    [{ schema_version: 2 }, 'schema_version'],
+    [{ package_size: 1 }, 'package_size']
+  ] as const)('签名正确也拒绝宿主不支持的声明 %j', (fields, hint) => {
+    const dir = makeArtifact({ fields })
+    try {
+      const result = runVerifier(dir)
+      expect(result.ok).toBe(false)
+      expect(result.output).toContain(hint)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('自定义模块默认无权限，要求的能力必须显式声明', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'hbut-own-module-'))
+    try {
+      execFileSync(process.execPath, ['scripts/build_sample_module.mjs', '--source', 'samples/account_security',
+        '--module-id', 'campus_tool', '--out', dir], { cwd: CWD })
+      const manifest = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'))
+      expect(manifest.module_name).toBe('campus_tool')
+      expect(manifest.permissions).toEqual([])
+      expect(runVerifier(dir).ok).toBe(true)
+      expect(runVerifier(dir, '--expect-capabilities', 'school.portal_client_ip').output).toContain('未声明能力')
+      expect(runVerifier(dir, '--relase').ok).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('样例打包保留输出目录的其他文件，可重复构建，调试密钥不得用于正式发布', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'hbut-sample-'))
+    const build = () => execFileSync(process.execPath, ['scripts/build_sample_module.mjs', '--out', dir], { cwd: CWD })
+    try {
+      const retained = path.join(dir, 'retained.txt')
+      writeFileSync(retained, 'fixture')
+      build()
+      const first = readFileSync(path.join(dir, 'bundle.zip'))
+      build()
+      expect(readFileSync(path.join(dir, 'bundle.zip'))).toEqual(first)
+      expect(readFileSync(retained, 'utf8')).toBe('fixture')
+      const result = runVerifier(dir)
+      expect(result.ok, result.output).toBe(true)
+      const release = runVerifier(dir, '--release')
+      expect(release.ok).toBe(false)
+      expect(release.output).toContain('正式发布不能使用调试签名')
+      expect(release.output).toContain('HTTPS 下载地址')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

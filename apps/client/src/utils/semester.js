@@ -1,3 +1,5 @@
+import { isTestAccountSession } from './test_account.js'
+
 const SEMESTER_RE = /^(\d{4})-(\d{4})-([12])$/
 
 const parseSemester = (semester) => {
@@ -41,16 +43,19 @@ export const normalizeSemesterList = (list) => {
   return out
 }
 
-export const readStoredScheduleSemester = () => {
+export const readStoredSemesterMeta = () => {
   try {
+    if (isTestAccountSession()) return null
     const raw = localStorage.getItem('hbu_schedule_meta')
-    if (!raw) return ''
-    const parsed = JSON.parse(raw)
-    return String(parsed?.semester || '').trim()
+    if (!raw) return null
+    const meta = JSON.parse(raw)
+    return meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : null
   } catch {
-    return ''
+    return null
   }
 }
+
+export const readStoredScheduleSemester = () => String(readStoredSemesterMeta()?.semester || '').trim()
 
 export const deriveSemesterByDate = (date = new Date()) => {
   const today = date instanceof Date ? date : new Date(date)

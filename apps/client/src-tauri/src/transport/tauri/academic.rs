@@ -4,49 +4,11 @@
 //! 网络获取 / 缓存 / 离线降级语义全部收敛在 application 层（Tauri 与 HTTP 共用），
 //! 不再复制业务分支。DTO（Exam/Ranking/Classroom/CalendarEvent）为前端契约保留。
 
-use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::app_state::AppState;
 use crate::application;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Exam {
-    pub course_name: String,
-    pub date: String,
-    pub start_time: String,
-    pub end_time: String,
-    pub location: String,
-    pub seat_number: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Ranking {
-    pub class_rank: i32,
-    pub class_total: i32,
-    pub major_rank: i32,
-    pub major_total: i32,
-    pub college_rank: i32,
-    pub college_total: i32,
-    pub gpa: f64,
-    pub average_score: f64,
-    pub total_credits: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Classroom {
-    pub name: String,
-    pub building: String,
-    pub capacity: i32,
-    pub status: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CalendarEvent {
-    pub date: String,
-    pub title: String,
-    pub event_type: String,
-}
+pub use crate::domain::academic::{CalendarEvent, Classroom, Exam, Ranking};
 
 /// 构造共享只读服务（快照克隆，网络 await 不持锁）。
 fn service(state: &AppState) -> application::AcademicReadService {

@@ -5,7 +5,7 @@
 
 use super::*;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// 湖工大在超星学习通中的单位 fid，多单位绑定时优先匹配本校学号。
 const HBUT_CHAOXING_FID: &str = "25368";
@@ -120,7 +120,16 @@ impl HbutClient {
         if html.contains("fanyalogin") && html.contains("phoneLogin") {
             return Err("学习通会话已过期，请重新登录".into());
         }
-        let Some((student_id, display_name)) = parse_chaoxing_account_manage_html(&html) else {
+        // 从响应体完全读入后开始计时，区分网络等待和本机解析；不记录页面内容或账号。
+        let parse_start = Instant::now();
+        let profile = parse_chaoxing_account_manage_html(&html);
+        crate::runtime_log::log_with_details(
+            "debug",
+            "ChaoxingProfile",
+            "解析学习通账号页",
+            serde_json::json!({ "elapsed_us": parse_start.elapsed().as_micros() as u64 }),
+        );
+        let Some((student_id, display_name)) = profile else {
             return Err("学习通账号未绑定有效学号，请先在学习通中绑定学校学号".into());
         };
         Ok(UserInfo {

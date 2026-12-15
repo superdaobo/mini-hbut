@@ -6,6 +6,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import axios from 'axios'
+import { createAcademicRequests } from '../../academic/academicRequests'
 import { fetchWithCache, DEFAULT_SWR_OPTIONS, EXTRA_LONG_TTL } from '../../../utils/api.js'
 import { normalizeSemesterList, resolveCurrentSemester } from '../../../utils/semester.js'
 import {
@@ -75,7 +76,10 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   let renderSnapshotRevision = ''
   let activeScheduleFetches = 0
   let activeOnlineRevalidates = 0
-  let fetchScheduleToken = 0
+  const requests = createAcademicRequests<'schedule' | 'revalidate' | 'custom' | 'allCustom' | 'terms'>(
+    () => String(props.studentId || '').trim()
+  )
+  let customSemester = ''
   let disposed = false
   const revalidatePendingOnline = ref(false)
 
@@ -147,21 +151,28 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   const loadCustomCourses = async (targetSemester = '') => {
     const sid = String(props.studentId || '').trim()
     const sem = String(targetSemester || semester.semester.value || semester.semesterDraft.value || '').trim()
+    if (disposed) return false
+    const request = requests.begin('custom')
     if (!sid || !sem) {
+      customSemester = ''
       customScheduleData.value = []
       mergeCurrentScheduleSources()
       return false
     }
 
+    const current = () => request.current() && (!semester.semester.value || semester.semester.value === sem)
+    if (!current()) return false
     try {
       const res = await axios.post(`${API_BASE}/v2/schedule/custom/list`, {
         student_id: sid,
         semester: sem
-      })
+      }, { signal: request.signal })
+      if (!current()) return false
       if (!res.data?.success) {
         throw new Error(res.data?.error || '加载自定义课程失败')
       }
       const list = Array.isArray(res.data?.data) ? res.data.data : []
+      customSemester = sem
       customScheduleData.value = list
         .map((item: any) => normalizeCustomCourse(item, sem))
         .filter(Boolean)
@@ -170,9 +181,9 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       persistScheduleRenderSnapshot('custom-load')
       return true
     } catch (e) {
+      if (!current()) return false
+      // 同一学期的渲染快照仍可用，只有成功的空列表才清除本地课程。
       console.warn('加载自定义课程失败', e)
-      customScheduleData.value = []
-      mergeCurrentScheduleSources()
       return false
     }
   }
@@ -283,17 +294,21 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   /** 加载全部学期的自定义课程（管理页） */
   const loadAllCustomCourses = async () => {
     const sid = String(props.studentId || '').trim()
+    if (disposed) return false
+    const request = requests.begin('allCustom')
     if (!sid) {
       allCustomCourses.value = []
       manageCoursesError.value = '请先登录后再管理课程'
       return false
     }
+    if (!request.current()) return false
     loadingManageCourses.value = true
     manageCoursesError.value = ''
     try {
       const res = await axios.post(`${API_BASE}/v2/schedule/custom/list_all`, {
         student_id: sid
-      })
+      }, { signal: request.signal })
+      if (!request.current()) return false
       if (!res.data?.success) {
         throw new Error(res.data?.error || '加载课程列表失败')
       }
@@ -306,12 +321,13 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       syncManageExpandedSemesters()
       return true
     } catch (e) {
+      if (!request.current()) return false
       console.warn('加载全部自定义课程失败', e)
       allCustomCourses.value = []
       manageCoursesError.value = String((e as any)?.response?.data?.error || (e as any)?.message || '加载课程列表失败')
       return false
     } finally {
-      loadingManageCourses.value = false
+      if (request.current()) loadingManageCourses.value = false
     }
   }
 
@@ -374,6 +390,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     semester.semester.value = resolvedSemester
     semester.semesterDraft.value = resolvedSemester
     remoteScheduleData.value = Array.isArray(saved.remote_schedule_data) ? saved.remote_schedule_data : []
+    customSemester = resolvedSemester
     customScheduleData.value = Array.isArray(saved.custom_schedule_data) ? saved.custom_schedule_data : []
     refreshRemovedOfficialCourses(resolvedSemester)
     // merged_schedule_data 是渲染缓存，可能早于用户最近一次“移除课程”操作；
@@ -426,7 +443,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
 
   /** 应用接口载荷：合并数据源 + 应用学期元信息 + 离线横幅判定 */
   const applySchedulePayload = (payload: any, requestedSemester = '', payloadOptions: any = {}) => {
-    if (!payload?.success) return false
+    if (disposed || !payload?.success) return false
     const rawData = Array.isArray(payload?.data) ? payload.data : []
     // #372：SWR/stale 缓存会经 withOfflineMeta 强制 offline=true，不等于教务不可用。
     // 已登录：成功 payload 默认不亮横幅；仅显式 forceOfflineBanner（真实失败回退）才展示。
@@ -448,9 +465,14 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
     syncTime.value = payload.sync_time || ''
     remoteScheduleData.value = processScheduleData(rawData)
     const resolvedSemester = String(payload?.meta?.semester || requestedSemester || getFallbackSemester()).trim()
+    if (customSemester && customSemester !== resolvedSemester) {
+      customSemester = ''
+      customScheduleData.value = []
+      renderSnapshotRevision = ''
+    }
+    semester.applyMeta(payload.meta, requestedSemester)
     refreshRemovedOfficialCourses(resolvedSemester)
     mergeCurrentScheduleSources()
-    semester.applyMeta(payload.meta, requestedSemester)
     errorMsg.value = rawData.length === 0 ? '暂无可用课表' : ''
     return true
   }
@@ -481,12 +503,12 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   }
 
   /** 后台真源刷新：只在明确失败时亮离线条，避免 SWR offline 标记误导 */
-  let onlineRevalidateToken = 0
   const revalidateScheduleOnline = async (targetSemester = '') => {
     const sid = String(props.studentId || '').trim()
     const sem = String(targetSemester || semester.semester.value || semester.semesterDraft.value || '').trim()
     if (!sid || disposed) return false
-    const token = ++onlineRevalidateToken
+    const request = requests.begin('revalidate')
+    if (!request.current()) return false
     activeOnlineRevalidates += 1
     revalidating.value = true
     const cacheKey = sem ? `schedule:${sid}:${sem}` : `schedule:${sid}`
@@ -497,13 +519,13 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
           const res = await axios.post(`${API_BASE}/v2/schedule/query`, {
             student_id: sid,
             semester: sem || undefined
-          })
+          }, { signal: request.signal })
           return res.data
         },
         undefined,
-        { forceRemote: true, priority: 'background', staleWhileRevalidate: false }
+        { forceRemote: true, priority: 'background', staleWhileRevalidate: false, signal: request.signal }
       )
-      if (disposed || token !== onlineRevalidateToken) return false
+      if (!request.current() || (sem && semester.semester.value && sem !== semester.semester.value)) return false
       if (data?.success && !data?.offline) {
         applySchedulePayload(data, sem, { silentCachePaint: false })
         offline.value = false
@@ -525,7 +547,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       revalidatePendingOnline.value = true
       return false
     } catch (err) {
-      if (disposed || token !== onlineRevalidateToken) return false
+      if (!request.current() || (sem && semester.semester.value && sem !== semester.semester.value)) return false
       const status = Number((err as any)?.response?.status || (err as any)?.status || 0)
       if (status === 401 || status === 403) {
         sessionExpired.value = true
@@ -557,12 +579,14 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   /** 拉取课表（主路径） */
   const fetchSchedule = async (targetSemester = '', fetchOptions: any = {}) => {
     if (disposed) return false
-    const requestToken = ++fetchScheduleToken
-    const isCurrentFetch = () => !disposed && requestToken === fetchScheduleToken
+    const sid = String(props.studentId || '').trim()
+    const request = requests.begin('schedule')
+    const isCurrentFetch = () => !disposed && (sid ? request.current() : !props.studentId)
+    if (!isCurrentFetch()) return false
     activeScheduleFetches += 1
     loading.value = true
     // 让本次课表请求接管状态，避免旧的后台重验结果覆盖会话恢复后的数据。
-    onlineRevalidateToken += 1
+    requests.cancel('revalidate')
     semesterError.value = ''
     const persistLock = fetchOptions?.persistLock === true
     const lockReason = String(fetchOptions?.lockReason || 'schedule-fetch').trim() || 'schedule-fetch'
@@ -580,7 +604,9 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       // #633：切换学期时必须连远程课表一起清空——否则新学期请求失败/无数据时，
       // 旧学期的 remoteScheduleData 会被当成"本学期缓存"展示（误报离线横幅 + 错课表）。
       if (requestedSemester && requestedSemester !== previousSemester) {
+        requests.cancel('custom')
         renderSnapshotRevision = ''
+        customSemester = ''
         customScheduleData.value = []
         remoteScheduleData.value = []
         // 保留 mergeScheduleSources 显式调用：既满足 #633 的学期切换契约，
@@ -622,13 +648,18 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
       const cacheKey = requestedSemester
         ? `schedule:${props.studentId}:${requestedSemester}`
         : `schedule:${props.studentId}`
-      const { data, fromCache, stale } = await fetchWithCache(cacheKey, async () => {
+      const { data, fromCache, stale, shouldRevalidate } = await fetchWithCache(cacheKey, async () => {
         const res = await axios.post(`${API_BASE}/v2/schedule/query`, {
-          student_id: props.studentId,
+          student_id: sid,
           semester: requestedSemester || undefined
-        })
+        }, { signal: request.signal })
         return res.data
-      }, undefined, forceRemote ? { ...DEFAULT_SWR_OPTIONS, forceRemote: true } : DEFAULT_SWR_OPTIONS)
+      }, undefined, {
+        forceRemote,
+        staleWhileRevalidate: !forceRemote,
+        revalidateByCaller: true,
+        signal: request.signal
+      })
 
       if (!isCurrentFetch()) return false
 
@@ -637,17 +668,15 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
         const treatAsSilentCache =
           !!String(props.studentId || '').trim() &&
           (!!fromCache || !!data?.offline || !!stale)
-        if (!treatAsSilentCache) {
-          revalidatePendingOnline.value = false
-        }
+        revalidatePendingOnline.value = !!data?.offline && !shouldRevalidate
         applySchedulePayload(data, requestedSemester, {
           silentCachePaint: treatAsSilentCache
         })
-        // 若本次是陈旧/离线标记缓存，后台再拉一次真源（不阻塞、失败路径才亮条）
-        if (treatAsSilentCache && data?.offline) {
-          void revalidateScheduleOnline(requestedSemester || semester.semester.value)
+        // 仅接管缓存层允许的补刷。维护退避和刚刚失败的真实请求均等待下次恢复。
+        if (shouldRevalidate) {
+          void revalidateScheduleOnline(semester.semester.value || requestedSemester)
         }
-        await loadCustomCourses(requestedSemester || semester.semester.value)
+        await loadCustomCourses(semester.semester.value || requestedSemester)
         if (!isCurrentFetch()) return false
         if (!remoteScheduleData.value.length && customScheduleData.value.length > 0) {
           errorMsg.value = ''
@@ -711,7 +740,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
           offline.value = true
           offlineHint.value = '当前为缓存课表，登录恢复后自动刷新。'
         }
-        await loadCustomCourses(requestedSemester || semester.semester.value)
+        await loadCustomCourses(semester.semester.value || requestedSemester)
         if (!isCurrentFetch()) return false
         const message = String(data?.error || '获取课表失败')
         errorMsg.value = (remoteScheduleData.value.length || customScheduleData.value.length)
@@ -738,7 +767,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
         offline.value = true
         offlineHint.value = '当前为缓存课表，连接恢复后自动刷新。'
       }
-      await loadCustomCourses(requestedSemester || semester.semester.value)
+      await loadCustomCourses(semester.semester.value || requestedSemester)
       if (!isCurrentFetch()) return false
       const message = String((e as any)?.message || '获取课表失败')
       errorMsg.value = (remoteScheduleData.value.length || customScheduleData.value.length)
@@ -772,13 +801,16 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
 
   /** 拉取学期列表 */
   const fetchSemesterOptions = async () => {
+    const request = requests.begin('terms')
+    if (!request.current()) return
     semesterLoading.value = true
     semesterError.value = ''
     try {
       const { data } = await fetchWithCache('semesters', async () => {
-        const res = await axios.get(`${API_BASE}/v2/semesters`)
+        const res = await axios.get(`${API_BASE}/v2/semesters`, { signal: request.signal })
         return res.data
-      }, EXTRA_LONG_TTL, DEFAULT_SWR_OPTIONS)
+      }, EXTRA_LONG_TTL, { ...DEFAULT_SWR_OPTIONS, signal: request.signal })
+      if (!request.current()) return
       if (!data?.success) {
         throw new Error(data?.error || '获取学期列表失败')
       }
@@ -790,9 +822,9 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
         if (!semester.semester.value) semester.semester.value = resolved
       }
     } catch (e) {
-      semesterError.value = (e as any)?.message || '获取学期列表失败'
+      if (request.current()) semesterError.value = (e as any)?.message || '获取学期列表失败'
     } finally {
-      semesterLoading.value = false
+      if (request.current()) semesterLoading.value = false
     }
   }
 
@@ -820,15 +852,23 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
   /** 组件卸载时作废全部在途课表/重验请求，避免切号或登出后迟到响应污染全局元信息 */
   const invalidateInFlightRequests = () => {
     disposed = true
-    fetchScheduleToken += 1
-    onlineRevalidateToken += 1
+    requests.dispose()
     revalidatePendingOnline.value = false
   }
 
   /** 会话登出：清空课表数据 */
   const handleSessionLogout = () => {
-    fetchScheduleToken += 1
-    onlineRevalidateToken += 1
+    requests.clear()
+    allCustomCourses.value = []
+    removedOfficialCourses.value = []
+    manageExpandedSemesters.value = {}
+    loadingManageCourses.value = false
+    manageCoursesError.value = ''
+    semesterLoading.value = false
+    semesterOptions.value = []
+    semesterError.value = ''
+    customSemester = ''
+    syncTime.value = ''
     revalidatePendingOnline.value = false
     renderSnapshotRevision = ''
     scheduleData.value = []
@@ -854,7 +894,7 @@ export const useScheduleData = (props: any, emit: any, options: ScheduleDataOpti
 
   // 换周只保存页码，课表数据由正常的快照写入入口同步。
   watch(semester.selectedWeek, (next, prev) => {
-    if (next === prev || !initialFetchDone.value) return
+    if (disposed || next === prev || !initialFetchDone.value) return
     if (!renderSnapshotRevision) {
       // 只恢复了旧接口缓存时，先补齐供下次进入使用的渲染快照。
       persistScheduleRenderSnapshot('first-selected-week')

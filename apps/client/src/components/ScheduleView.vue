@@ -7,7 +7,8 @@
  *  - utils：颜色分配 / 布局合并 / 日历事件 / 导入导出 / 学期派生 / 弹窗存储 等纯函数
  * 本文件仅保留：props/emits 契约、composable 组合、事件接线、Widget 深链接与生命周期编排。
  */
-import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { captureAcademicSession } from '../features/academic/academicSession'
 defineOptions({ name: 'ScheduleView' })
 import {
   clearScheduleLock,
@@ -37,6 +38,7 @@ import { useScheduleMenu } from '../features/schedule/composables/useScheduleMen
 import { useScheduleSemester } from '../features/schedule/composables/useScheduleSemester'
 import { useScheduleData } from '../features/schedule/composables/useScheduleData'
 import { useScheduleSessionRecovery } from '../features/schedule/composables/useScheduleSessionRecovery'
+import { useScheduleTarget } from '../features/schedule/composables/useScheduleTarget'
 import { useScheduleGrid } from '../features/schedule/composables/useScheduleGrid'
 import { useScheduleDetail } from '../features/schedule/composables/useScheduleDetail'
 import { useScheduleEditor } from '../features/schedule/composables/useScheduleEditor'
@@ -552,48 +554,12 @@ watch(
   }
 )
 
-// Widget 深链接：接收 date + period，定位到对应周次/日并高亮
-let widgetHighlightTimer: ReturnType<typeof setTimeout> | null = null
-watch(
-  () => props.widgetDate,
-  (dateStr) => {
-    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return
-    if (!semesterApi.startDateStr.value) return // 课表尚未就绪，忽略深链接
-    const targetDate = new Date(`${dateStr}T00:00:00+08:00`)
-    const startDate = new Date(`${semesterApi.startDateStr.value}T00:00:00+08:00`)
-    if (Number.isNaN(targetDate.getTime()) || Number.isNaN(startDate.getTime())) return
-
-    const diffMs = targetDate.getTime() - startDate.getTime()
-    const diffDays = Math.round(diffMs / 86400000)
-    const targetWeek = Math.max(1, Math.floor(diffDays / 7) + 1)
-    const targetDay = (diffDays % 7) + 1
-
-    const maxWeeks = Math.max(1, Number(totalWeeks.value || 1))
-    if (targetWeek >= 1 && targetWeek <= maxWeeks) {
-      selectedWeek.value = targetWeek
-    }
-
-    // 设置高亮
-    const period = Number(props.widgetPeriod) || 0
-    grid.setWidgetHighlight(targetDay, period)
-
-    // 延迟滚动到目标位置
-    nextTick(() => {
-      semesterApi.scrollToWidgetTarget(targetDay, period)
-    })
-
-    // 3 秒后清除高亮
-    if (widgetHighlightTimer) clearTimeout(widgetHighlightTimer)
-    widgetHighlightTimer = setTimeout(() => {
-      grid.clearWidgetHighlight()
-      widgetHighlightTimer = null
-    }, 3000)
-
-    // 通知父组件已消费深链接参数
-    emit('widget-deeplink-consumed')
-  },
-  { immediate: true }
-)
+const scheduleTarget = useScheduleTarget({
+  props, semester: semesterApi, grid,
+  timetable: useTemplateRef<{ body: HTMLElement | null }>('timetable'),
+  enterPersonalSchedule: () => { teacherScheduleScope.value = 'mine' },
+  consume: () => emit('widget-deeplink-consumed')
+})
 
 // ============ 生命周期 ============
 // #1445：将后台真源重验 revalidating 一并纳入在途态，防止重验未返回时过早消费恢复任务。
@@ -646,7 +612,12 @@ const attachScheduleGlobalListeners = () => {
   document.addEventListener('visibilitychange', termStart.handleForegroundVisibility)
 }
 
+let startupDisposed = false
 onMounted(async () => {
+  scheduleTarget.activate()
+  const startupAccount = props.studentId
+  const session = captureAcademicSession(startupAccount)
+  const current = () => !startupDisposed && startupAccount === props.studentId && session.current()
   attachScheduleGlobalListeners()
   sync.refreshCloudSyncCooldown()
   sync.ensureCloudSyncCooldownTimer()
@@ -720,15 +691,13 @@ onMounted(async () => {
   if (startupCached) {
     initialFetchDone.value = true
     errorMsg.value = ''
-    void data.loadCustomCourses(startupSemester)
   }
   if (lockedSemester) {
-    semester.value = lockedSemester
     semesterDraft.value = lockedSemester
-
-    const hasInstantCache = data.applyCachedScheduleImmediately(lockedSemester)
+    // 渲染快照已包含自定义课程。锁定学期仅由 fetchSchedule 在应用教务数据后读取一次。
+    const hasInstantCache = (startupCached && startupSemester === lockedSemester) ||
+      data.applyCachedScheduleImmediately(lockedSemester)
     if (hasInstantCache) {
-      void data.loadCustomCourses(lockedSemester)
       // 有缓存时先秒开，再后台刷新，避免每次进入“空白等待”。
       void data.fetchSchedule(lockedSemester)
     } else {
@@ -736,6 +705,7 @@ onMounted(async () => {
     }
   } else if (props.studentId) {
     const probeAndRefresh = async () => {
+      const initialSelection = semester.value
       const warmed = await warmupScheduleForStudent(props.studentId, {
         forceProbe: true,
         reason: 'first-enter',
@@ -747,14 +717,14 @@ onMounted(async () => {
         semester?: string
         payload?: any
       }
+      if (!current() || (initialSelection && semester.value !== initialSelection)) return
       if (warmed?.success && warmed?.semester) {
-        semester.value = warmed.semester
         semesterDraft.value = warmed.semester
         // #750：回跳保护路径返回 payload=null（保持锁定学期语义），回落 fetchSchedule 取数
         if (!data.applySchedulePayload(warmed.payload, warmed.semester)) {
           await data.fetchSchedule(warmed.semester)
         } else {
-          await data.loadCustomCourses(warmed.semester)
+          await data.loadCustomCourses(semester.value || warmed.semester)
         }
       } else {
         await data.fetchSchedule()
@@ -773,7 +743,7 @@ onMounted(async () => {
   }
   // #750：时间驱动学期决策（异步，不阻塞首屏）：进入提前窗口 → 探测新学期发布状态，
   // 已发布自动切换（term-start 锁定），未发布保持旧学期 + 顶部横幅提示。
-  void termStart.ensureTimeDrivenSemester('startup')
+  if (current()) void termStart.ensureTimeDrivenSemester('startup')
   // #742：学期徽章/提示弹窗 UI 已移除，原 popup 状态机会让 anyOverlayOpen 永久为真
   // 从而禁用滑动与键盘切换周次；清理后不再弹任何学期提示。
 })
@@ -811,6 +781,7 @@ const closeScheduleOverlays = () => {
 }
 
 onActivated(() => {
+  scheduleTarget.activate()
   scheduleDeactivated = false
   // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器，并补读停用期间的云同步、选退课失效与会话恢复
   semesterApi.refreshTodayDate()
@@ -837,13 +808,11 @@ onDeactivated(() => {
   }
   detachScheduleGlobalListeners()
   sync.clearCloudSyncCooldownTimer()
-  if (widgetHighlightTimer) {
-    clearTimeout(widgetHighlightTimer)
-    widgetHighlightTimer = null
-  }
+  scheduleTarget.deactivate()
 })
 
 onBeforeUnmount(() => {
+  startupDisposed = true
   data.invalidateInFlightRequests()
   if (!scheduleDeactivated && shouldPersistScheduleSnapshot()) {
     data.persistScheduleRenderSnapshot('component-unmount')
@@ -851,10 +820,7 @@ onBeforeUnmount(() => {
   closeScheduleOverlays()
   detachScheduleGlobalListeners()
   sync.clearCloudSyncCooldownTimer()
-  if (widgetHighlightTimer) {
-    clearTimeout(widgetHighlightTimer)
-    widgetHighlightTimer = null
-  }
+  scheduleTarget.deactivate()
 })
 </script>
 
@@ -968,7 +934,9 @@ onBeforeUnmount(() => {
 
     <!-- 课表主体 -->
     <ScheduleGrid
-        v-if="teacherScheduleScope === 'mine'"
+      v-if="teacherScheduleScope === 'mine'"
+      ref="timetable"
+      :highlighted-day="grid.widgetHighlightDay.value"
       :week-dates="weekDates"
       :current-month="currentMonth"
       :selected-week="selectedWeek"

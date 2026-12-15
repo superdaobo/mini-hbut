@@ -7,9 +7,9 @@ import { HBUT_STACK_ADAPTER } from '../../../../website/modules-src/hbut_stack/p
 import { GAME_CENTER_GAME_IDS } from './game_center/launch'
 import {
   PROFILE_STORAGE_PREFIX,
-  appendIdentityQueryParams,
   readCachedPlayerProfile
 } from './game_center/profile'
+import { sanitizeModuleLaunchUrl } from './more_modules/launch_url'
 import { useAuthStore } from '../stores/auth'
 import { reconcileGameIdentityOnBoot } from './api.js'
 import { createFetchRouter } from './_sdk_test_harness'
@@ -21,12 +21,12 @@ import { createFetchRouter } from './_sdk_test_harness'
  * 1. 「会话已确认」（`stores/auth.sessionVerified`）是游戏身份的**单一事实源**；
  *    `studentId` 非空 **≠** 会话已确认（#355 的离线缓存身份不得用于游戏身份）；
  * 2. 游客态展示：`readCachedPlayerProfile` 一律空档案，不展示上一用户姓名 / 班级；
- * 3. 游客态注入：`appendIdentityQueryParams` 一律零注入（即使 profile 带缓存学号）；
+ * 3. 启动地址统一清除身份（即使 profile 带缓存学号）；
  * 4. 游客态端到端：Legacy 模板模块（hbut_2048）与 SDK 模块（hbut_stack）在
  *    「落盘上一用户身份 + 会话未确认」下 → 学号为空、判定不可提交、**零 fetch**；
  *    同时本地游玩不受阻（模块可打开、SDK 本地结算成功）。
  *
- * 写法说明：全部用**真实函数**驱动（不做行为替身）——读取面 / 注入面用 profile.ts，
+ * 写法说明：全部用**真实函数**驱动（不做行为替身）——宿主读取面用 profile.ts，链接清理用 launch_url.ts，
  * 启动收口用 api.ts，模块链路用 website/modules-src 的真实源码；仅接线护栏用源码文本断言
  * （与 `game_center_p0_identity.spec.ts` / `game_center_wiring_contract.spec.ts` 同风格）。
  */
@@ -97,14 +97,16 @@ const setSearch = (search = '') => {
   })
 }
 
-/** 宿主模块 URL 的真实构造：身份部分走真实函数 appendIdentityQueryParams */
-const buildHostModuleUrl = (rawUrl: string, profile: Record<string, unknown>, sessionVerified: boolean) => {
-  const url = new URL(rawUrl)
-  url.searchParams.set('from', 'mini_hbut')
-  url.searchParams.set('runtime', 'remote-site')
-  url.searchParams.set('rank_api', RANK_API_BASE)
-  const applied = appendIdentityQueryParams(url, profile, sessionVerified)
-  return { url, applied }
+/** 还原旧版模块链接，使用当前的宿主清理路径。 */
+const buildHostModuleUrl = (rawUrl: string, profile: Record<string, unknown>) => {
+  const raw = new URL(rawUrl)
+  raw.searchParams.set('from', 'mini_hbut')
+  raw.searchParams.set('runtime', 'remote-site')
+  raw.searchParams.set('rank_api', RANK_API_BASE)
+  for (const [field, value] of Object.entries(profile)) {
+    raw.searchParams.set(field === 'name' ? 'player_name' : field, String(value))
+  }
+  return new URL(sanitizeModuleLaunchUrl(raw.href))
 }
 
 const expectNoIdentityParams = (url: URL) => {
@@ -160,9 +162,9 @@ describe('契约 D-0 单一事实源：会话已确认（sessionVerified）与 s
     // 防止与 stores/auth.sessionVerified 再次漂移
     expect(source).not.toMatch(/isLoggedIn\s*===?\s*true\s*&&\s*authStore\.onlineSessionState/)
 
-    // 判定必须来自认证状态层的单一事实源（computed 包装保持响应式，供 watch / trust 判定使用）
+    // 会话状态由认证层提供。演示账号即使离线模拟了登录，也不可换取真实游戏身份。
     expect(source).toMatch(
-      /sessionVerified\s*=\s*computed\(\(\)\s*=>\s*authStore\.sessionVerified\)/
+      /sessionVerified\s*=\s*computed\(\(\)\s*=>\s*authStore\.sessionVerified\s*&&\s*!isTestAccountSession\(\)\)/
     )
   })
 
@@ -262,9 +264,7 @@ describe('契约 D-2 游客态注入：模块 URL 零身份参数', () => {
       major: '电气工程',
       school_name: '湖北工业大学'
     }
-    const { url, applied } = buildHostModuleUrl(GAME_URL, cachedProfile, false)
-
-    expect(applied).toEqual([])
+    const url = buildHostModuleUrl(GAME_URL, cachedProfile)
     expectNoIdentityParams(url)
     // 非身份参数照常注入（零破坏：模块仍能识别宿主与环境）
     expect(url.searchParams.get('from')).toBe('mini_hbut')
@@ -273,13 +273,11 @@ describe('契约 D-2 游客态注入：模块 URL 零身份参数', () => {
   })
 
   it('默认参数 fail-closed：未显式传入会话确认时不注入身份', () => {
-    const url = new URL(GAME_URL)
-    const applied = appendIdentityQueryParams(url, { student_id: PREVIOUS_SID })
-    expect(applied).toEqual([])
+    const url = buildHostModuleUrl(GAME_URL, { student_id: PREVIOUS_SID })
     expect(url.searchParams.has('student_id')).toBe(false)
   })
 
-  it('会话已确认 → 注入逐字不变（全字段 + 非空才注入，回归护栏）', () => {
+  it('会话已确认也不透传姓名和学号', () => {
     const cachedProfile = {
       student_id: PREVIOUS_SID,
       name: PREVIOUS_NAME,
@@ -287,11 +285,7 @@ describe('契约 D-2 游客态注入：模块 URL 零身份参数', () => {
       major: '电气工程',
       school_name: '湖北工业大学'
     }
-    const { url, applied } = buildHostModuleUrl(GAME_URL, cachedProfile, true)
-    expect(applied).toEqual(['student_id', 'player_name', 'class_name', 'major', 'school_name'])
-    expect(url.searchParams.get('student_id')).toBe(PREVIOUS_SID)
-    expect(url.searchParams.get('player_name')).toBe(PREVIOUS_NAME)
-    expect(url.searchParams.get('class_name')).toBe(PREVIOUS_CLASS)
+    expectNoIdentityParams(buildHostModuleUrl(GAME_URL, cachedProfile))
   })
 })
 
@@ -330,9 +324,8 @@ describe('契约 D-3 游客态端到端：离线冷启打开游戏 → 学号空
       major: '电气工程',
       school_name: '湖北工业大学'
     }
-    const legacy = buildHostModuleUrl(GAME_URL, cachedProfile, false)
-    expect(legacy.applied).toEqual([])
-    expectNoIdentityParams(legacy.url)
+    const legacy = buildHostModuleUrl(GAME_URL, cachedProfile)
+    expectNoIdentityParams(legacy)
     expect(readCachedPlayerProfile(PREVIOUS_SID, GAME_CENTER_GAME_IDS, false)).toEqual({
       name: '',
       className: '',
@@ -340,7 +333,7 @@ describe('契约 D-3 游客态端到端：离线冷启打开游戏 → 学号空
     })
 
     // 3) Legacy 模板模块真实解析链：学号空 → 判定不可提交 → 零 fetch
-    setSearch(`?${legacy.url.searchParams.toString()}`)
+    setSearch(`?${legacy.searchParams.toString()}`)
     const context = hbut2048.readGameModuleContext()
     expect(context.studentId).toBe('')
     expect(context.playerName).toBe('')
@@ -358,16 +351,16 @@ describe('契约 D-3 游客态端到端：离线冷启打开游戏 → 学号空
     expect(context.rankApiBase).toContain('rank.example')
 
     // 4) SDK 模块（hbut_stack）：standalone、不可提交、本地结算成功、零提交请求
-    const sdk = buildHostModuleUrl('https://games.example/hbut_stack/index.html', cachedProfile, false)
-    expectNoIdentityParams(sdk.url)
-    expect(sdk.url.searchParams.get('rank_api')).toBe(RANK_API_BASE)
+    const sdk = buildHostModuleUrl('https://games.example/hbut_stack/index.html', cachedProfile)
+    expectNoIdentityParams(sdk)
+    expect(sdk.searchParams.get('rank_api')).toBe(RANK_API_BASE)
 
     const router = createFetchRouter([])
     vi.stubGlobal('fetch', router.fetch)
     const game = await MiniHBUTGame.init({
       gameId: 'hbut_stack',
       adapter: HBUT_STACK_ADAPTER,
-      params: sdk.url.searchParams,
+      params: sdk.searchParams,
       timeouts: { welcome: 5 }
     })
     expect(game.mode).toBe('standalone')
@@ -417,21 +410,11 @@ describe('契约 D-4 在线不误伤：会话已确认 → 展示 / 注入 / 提
     vi.unstubAllGlobals()
   })
 
-  it('Legacy 模板模块：会话已确认 + 身份注入 → 照常可提交（fetch 携带学号）', async () => {
-    const profile = readCachedPlayerProfile(PREVIOUS_SID, GAME_CENTER_GAME_IDS, true)
-    const { url, applied } = buildHostModuleUrl(
-      GAME_URL,
-      {
-        student_id: PREVIOUS_SID,
-        name: profile.name,
-        class_name: profile.className,
-        major: '电气工程',
-        school_name: profile.schoolName
-      },
-      true
-    )
-    expect(applied).toEqual(['student_id', 'player_name', 'class_name', 'major', 'school_name'])
-
+  it('旧版宿主的历史链接仍可供旧模块独立使用', async () => {
+    const url = new URL(GAME_URL)
+    url.searchParams.set('student_id', PREVIOUS_SID)
+    url.searchParams.set('player_name', PREVIOUS_NAME)
+    url.searchParams.set('rank_api', RANK_API_BASE)
     setSearch(`?${url.searchParams.toString()}`)
     const context = hbut2048.readGameModuleContext()
     expect(context.studentId).toBe(PREVIOUS_SID)
@@ -493,10 +476,13 @@ describe('契约 D-5 接线护栏：游戏侧只从单一事实源读取「会�
     expect(src).toContain('readCachedPlayerProfile(props.studentId, GAME_CENTER_GAME_IDS, sessionVerified.value)')
   })
 
-  it('MoreView.vue：注入面把 sessionVerified 传给 appendIdentityQueryParams，且打开模块前按收口清理', () => {
+  it('MoreView.vue：不请求身份，不在链接中写入档案，打开模块前仍清理游客缓存', () => {
     const src = readSource('../components/MoreView.vue')
     expect(src).toMatch(/const sessionVerified = computed\(\(\) => authStore\.sessionVerified === true\)/)
-    expect(src).toContain('appendIdentityQueryParams(url, profile, sessionVerified.value)')
+    expect(src).toContain('sanitizeModuleLaunchUrl(rawUrl)')
+    expect(src).not.toContain('fetch_student_info')
+    expect(src).not.toContain('preview_profile')
+    expect(src).not.toContain('appendIdentityQueryParams')
     // P2-1：收口函数已删除「缓存身份」第二参 —— 未确认即无条件清理（接线不得回退成两参）
     expect(src).toMatch(/if \(!sessionVerified\.value\) reconcileGameIdentityOnBoot\(false\)/)
     expect(src).not.toMatch(/reconcileGameIdentityOnBoot\(false,/)

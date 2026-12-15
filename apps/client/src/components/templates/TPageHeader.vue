@@ -1,7 +1,7 @@
 <template>
-  <header class="sticky top-0 z-50 bg-surface/90 backdrop-blur-md px-4 h-14 flex items-center justify-between">
-    <button v-if="showBack" @click="$emit('back')" class="w-10 h-10 flex items-center justify-center rounded-full active:bg-surface-container-highest transition-colors text-on-surface">
-      <span class="material-symbols-outlined">arrow_back_ios_new</span>
+  <header class="sticky top-0 z-50 bg-surface/90 backdrop-blur-md px-4 h-14 flex items-center justify-between" data-lg-toolbar>
+    <button v-if="showBack" type="button" data-lg-touch="round" :aria-label="t('common.back')" @click="$emit('back')" class="w-10 h-10 flex items-center justify-center rounded-full active:bg-surface-container-highest transition-colors text-on-surface">
+      <span class="material-symbols-outlined" aria-hidden="true">arrow_back_ios_new</span>
     </button>
     <span v-else class="w-10 h-10" aria-hidden="true"></span>
     <h1 class="font-bold text-lg text-on-surface flex items-center gap-2">
@@ -18,7 +18,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from '../../utils/app_i18n'
 
+const { t } = useI18n()
 const props = defineProps({
   title: { type: String, required: true },
   icon: { type: String, default: '' },

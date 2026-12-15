@@ -1,3 +1,4 @@
+import { readDorm, matchesDorm, type DormSelection } from './dorm_selection'
 /**
  * notify_center 通知检查模块：课表刷新、成绩/考试/电费/上课/学校消息检查，
  * 以及通知发送、快照派发、widget 同步等副作用。编排入口在 ./notify_center.ts。
@@ -7,11 +8,15 @@ import { setCachedData } from './api.js'
 import {
   markScheduleSwitchPending,
   queueScheduleSemesterPopup,
-  readScheduleLock
+  readScheduleLock,
+  updateStoredScheduleMeta
 } from './schedule_prefetch.js'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { readStoredScheduleSemester, semesterIsNewer } from './semester.js'
 import { platformBridge } from '../platform'
 import { pushDebugLog } from './debug_logger'
+import { captureAcademicSession } from '../features/academic/academicSession'
+import { examWidgetSnapshot } from '../domain/examAgenda'
+import { meterReading } from '../domain/electricity'
 import { writeElectricityToWidget, writeExamToWidget } from './widget_bridge'
 import {
   buildCrossEndGradeSignature,
@@ -35,7 +40,6 @@ import {
   buildGradesSignature,
   buildTomorrowExamSignature,
   classReminderStateKeyFor,
-  chaoxingInboxStateKeyFor,
   examSigKeyFor,
   getCurrentMinutePrecise,
   getMergedTodayClasses,
@@ -43,26 +47,27 @@ import {
   getSchedulePayloadForReminder,
   getTodayWeekday,
   gradeSigKeyFor,
-  mergeInboxDedupeIds,
-  normalizeInboxDedupeState,
   nowIso,
   pickGradePreview,
   pickUpcomingExams,
   readJSON,
-  resolveLoginMode,
-  schoolInboxStateKeyFor,
   toApiUrl,
   toCourseReminderItems,
   toDayKey,
   toPositiveInt,
   toSafeText,
-  UNTRUSTED_DOWNGRADE_THRESHOLD,
   writeJSON
 } from './notify_center_util.js'
 
-export interface CheckResult extends Record<string, unknown> {
-  success: boolean
-}
+import type { CheckResult, NoticeItem } from './notify_center_types'
+export type { CheckResult } from './notify_center_types'
+export {
+  checkChaoxingInbox,
+  checkSchoolInbox,
+  isSchoolInboxItemRead,
+  readSchoolInboxState,
+  type SchoolInboxResult
+} from './notify_center_inbox'
 
 // ============================================================
 // #615 考试变化/学校消息扩展（纯逻辑在 ./exams_signature.ts，避免 axios 依赖链）
@@ -84,190 +89,16 @@ export {
   examsChangeBaselineKeyFor
 }
 
-const isSchoolInboxItemRead = (item: unknown): boolean => {
-  const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
-  return !!(raw?.is_read ?? raw?.isRead)
-}
-
-// #1106：读取旧版/缺失快照时统一走 schema v2 归一化
-// （initialized 缺失 → false、ids 非数组 → 空数组、streak 缺失 → 0）。
-/** 收件箱去重快照的内部形态（含 #1106 的「连续不可信抓取」计数）。 */
-interface InboxDedupeSnapshot {
-  initialized: boolean
-  ids: string[]
-  untrustedStreak: number
-}
-
-const readInboxSnapshotByKey = (
-  keyFor: (studentId: string) => string,
-  studentId: string
-): InboxDedupeSnapshot => {
-  const state = normalizeInboxDedupeState(readJSON<unknown>(keyFor(studentId), null))
-  return {
-    initialized: state?.initialized ?? false,
-    ids: state?.ids ?? [],
-    untrustedStreak: state?.untrustedStreak ?? 0
-  }
-}
-
-/** 对外保持旧形状：notify_center.markSchoolInboxNotified 只关心 initialized / ids。 */
-const readInboxStateByKey = (
-  keyFor: (studentId: string) => string,
-  studentId: string
-): { initialized: boolean; ids: string[] } => {
-  const { initialized, ids } = readInboxSnapshotByKey(keyFor, studentId)
-  return { initialized, ids }
-}
-
-export const readSchoolInboxState = (studentId: string): { initialized: boolean; ids: string[] } =>
-  readInboxStateByKey(schoolInboxStateKeyFor, studentId)
-
-const readSchoolInboxSnapshot = (studentId: string): InboxDedupeSnapshot =>
-  readInboxSnapshotByKey(schoolInboxStateKeyFor, studentId)
-
-// #715：学习通通知独立去重快照（与学校消息互不串扰）
-const readChaoxingInboxSnapshot = (studentId: string): InboxDedupeSnapshot =>
-  readInboxSnapshotByKey(chaoxingInboxStateKeyFor, studentId)
-
-// ============================================================
-// #1106：收件箱去重「基线规划」
-// ------------------------------------------------------------
-// 一次检查只回答三件事：本轮推不推、推哪些、快照写成什么。
-// 关键约束（issue #1101 的根因）：
-//   · ids 只增不减 —— 一次变短的抓取不得抹掉已知 id。旧实现用「本次抓到的
-//     id」整体覆盖快照，学习通翻页中断 / 浅抓深抓切换 / 空结果都会把基线洗短，
-//     下一次完整抓取便把短缺那段整段判成「新消息」→ 重登即爆炸式重发；
-//   · 只有「可信完整抓取」才把 initialized 置 true（旧实现是只要抓成功就置位，
-//     连空结果也置位 → 首次基线被永久点亮）；
-//   · 连续 UNTRUSTED_DOWNGRADE_THRESHOLD 次不可信时一次性降级为「已初始化」，
-//     避免某类账号永远拿不到完整抓取而彻底收不到通知；
-//   · 只在「列表头部窗口」内判新 —— 新消息总在列表最前面，深抓补回来的历史
-//     只会追加在尾部；对整个列表判新会让一次深抓（最多 1000 条）把历史全量
-//     当成新消息（issue #1101 的另一条爆发路径）。
-// ============================================================
-
-/** #1106：单轮「新消息」判定只看列表前 N 条（新消息总在头部；尾部是历史回填）。 */
-const MAX_NEW_INBOX_CANDIDATES = 50
-
-interface InboxPlan {
-  /** 本轮候选入队条目（已知 id / 已读已排除；ledger 去重由调用方完成）。 */
-  candidates: unknown[]
-  /** 需要写回的快照。 */
-  nextState: InboxDedupeSnapshot
-  /** 本轮是否为首次同步（只建基线、不推送）。 */
-  baseline: boolean
-  /** 是否触发了「连续不可信」降级。 */
-  downgraded: boolean
-}
-
-/** #1106：抓取可信度。`complete` 缺失（旧 Rust / 门户旧语义）按可信处理，避免永不推送。 */
-const isInboxFetchTrusted = (response: { complete?: unknown } | null | undefined): boolean => {
-  const flag = response?.complete
-  if (flag === undefined || flag === null) return true
-  return !(flag === false || flag === 'false')
-}
-
-const planInboxSnapshot = (input: {
-  items: unknown[]
-  state: InboxDedupeSnapshot
-  trusted: boolean
-}): InboxPlan => {
-  const { items, state, trusted } = input
-  const allIds = items
-    .map((item) => {
-      const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
-      return toSafeText(raw?.id)
-    })
-    .filter(Boolean)
-  // ids 只增：新 ∪ 旧（上限 INBOX_DEDUPE_ID_CAP，超出淘汰最旧）
-  const mergedIds = mergeInboxDedupeIds(allIds, state.ids)
-
-  if (!trusted) {
-    const streak = state.untrustedStreak + 1
-    if (streak < UNTRUSTED_DOWNGRADE_THRESHOLD) {
-      // 不可信：不推进 initialized、不推送，**也不推进已知 id**。
-      // 若在这里把本次抓到的 id 并入基线，抓到的新消息会被永久标成"已知"
-      // 而再也没机会通知（静默丢通知）；下次可信抓取再来判新即可。
-      return {
-        candidates: [],
-        nextState: { initialized: state.initialized, ids: state.ids, untrustedStreak: streak },
-        baseline: state.initialized,
-        downgraded: false
-      }
-    }
-    // 降级护栏：连续多次不可信 → 把当前并集设为基线，恢复后续通知能力（本轮不推）
-    return {
-      candidates: [],
-      nextState: { initialized: true, ids: mergedIds, untrustedStreak: 0 },
-      baseline: true,
-      downgraded: true
-    }
-  }
-
-  const isFirstSync = !state.initialized
-  const knownSet = new Set(state.ids)
-  const candidates = isFirstSync
-    ? []
-    : items.slice(0, MAX_NEW_INBOX_CANDIDATES).filter((item) => {
-        const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
-        const id = toSafeText(raw?.id)
-        if (!id || knownSet.has(id)) return false
-        return !isSchoolInboxItemRead(item)
-      })
-  return {
-    candidates,
-    nextState: { initialized: true, ids: mergedIds, untrustedStreak: 0 },
-    baseline: isFirstSync,
-    downgraded: false
-  }
-}
-
-/** 写回快照（schema v2）；与读取端的 normalizeInboxDedupeState 字段名保持一致。 */
-const persistInboxSnapshot = (
-  keyFor: (studentId: string) => string,
-  studentId: string,
-  next: InboxDedupeSnapshot
-): void => {
-  writeJSON(keyFor(studentId), {
-    schema: 2,
-    initialized: next.initialized,
-    ids: next.ids,
-    untrustedStreak: next.untrustedStreak,
-    updated_at: nowIso()
-  })
-}
-
-// #616：旧 Capacitor Headless 专用的 hbu_bg_* 后台预写函数已随 Headless 退役
-// 整体删除；前台去重快照（schoolInboxStateKeyFor）继续生效。
-
-const snapshotChaoxingNoticeCookie = async (loginMode: unknown): Promise<void> => {
-  const mode = toSafeText(loginMode).toLowerCase()
-  if (!mode.startsWith('chaoxing') || !isTauriRuntime()) return
-  try {
-    const cookies = await invokeNative('get_cookies')
-    if (cookies) {
-      localStorage.setItem('hbu_chaoxing_notice_cookie', String(cookies))
-    }
-  } catch {
-    // ignore
-  }
-}
-
 export const emitSnapshotUpdate = (snapshot: unknown): void => {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent('hbu-notify-snapshot-updated', { detail: snapshot }))
 }
 
-const resolveRoomLabel = (): string => {
-  // 优先使用 ElectricityView 保存的标签文本
-  const savedLabel = localStorage.getItem('last_dorm_selection_label')
-  if (savedLabel && savedLabel.trim()) return savedLabel.trim()
-
-  // 降级：从宿舍数据缓存中查找标签
+const resolveRoomLabel = (dorm: DormSelection | null): string => {
+  if (!dorm) return ''
+  if (dorm.label) return dorm.label
+  const selection = dorm.path
   try {
-    const selection = readJSON<unknown[]>('last_dorm_selection', [])
-    if (!Array.isArray(selection) || selection.length !== 4) return ''
-
     const cacheRaw = localStorage.getItem('cache:static_resource:dormitory_data')
     if (!cacheRaw) return selection.join(' / ')
     const cached = JSON.parse(cacheRaw)
@@ -302,25 +133,31 @@ const resolveRoomLabel = (): string => {
 
     return labels.join(' ')
   } catch {
-    const selection = readJSON<unknown[]>('last_dorm_selection', [])
-    return Array.isArray(selection) ? selection.join('/') : ''
+    return selection.join(' / ')
   }
 }
 
 /**
  * 将通知中心的电费和考试数据同步到 Android 小组件
  */
-const syncWidgetData = async (snapshot: Record<string, unknown> | null | undefined): Promise<void> => {
+const syncWidgetData = async (
+  snapshot: Record<string, unknown> | null | undefined,
+  isCurrent = () => true
+): Promise<void> => {
+  if (!isCurrent()) return
   // 电费数据
   const elec = snapshot?.electricity as Record<string, unknown> | undefined
-  const widgetQuantity = Number(elec?.quantity)
-  if (elec?.success && elec?.configured && elec?.offline !== true &&
-      Number.isFinite(widgetQuantity) && widgetQuantity >= 0) {
-    const roomLabel = resolveRoomLabel()
+  const widgetQuantity = meterReading(elec?.quantity)
+  const acQuantity = meterReading(elec?.acQuantity)
+  const dorm = readDorm(String(snapshot?.studentId || ''))
+  const currentRoom = elec?.selectedPath == null || matchesDorm(dorm, elec.selectedPath)
+  if (currentRoom && elec?.success && elec?.configured && elec?.offline !== true &&
+      widgetQuantity !== null && widgetQuantity >= 0) {
+    const roomLabel = resolveRoomLabel(dorm)
     await writeElectricityToWidget({
       quantity: widgetQuantity,
       room: roomLabel,
-      acQuantity: Number(elec.acQuantity) || 0,
+      ...(acQuantity !== null && acQuantity >= 0 ? { acQuantity } : {}),
       isLow: !!elec.isLow,
       updated_at: new Date().toISOString()
     })
@@ -329,26 +166,9 @@ const syncWidgetData = async (snapshot: Record<string, unknown> | null | undefin
   // 考试数据
   const exams = snapshot?.exams as Record<string, unknown> | undefined
   // 只有当前学期检查成功才写入；若无未来考试，写空列表清除旧值。
-  if (exams?.success && Array.isArray(exams.upcoming)) {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const futureExams = (exams.upcoming as Array<Record<string, unknown>>)
-      .filter((e) => !e.exam_date || new Date(String(e.exam_date)) >= today)
-      .sort((a, b) => new Date(String(a.exam_date || 0)).getTime() - new Date(String(b.exam_date || 0)).getTime())
-    const first = futureExams[0]
-    const examDate = first?.exam_date ? new Date(String(first.exam_date)) : null
-    const daysLeft = examDate ? Math.ceil((examDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) : -1
-    await writeExamToWidget({
-      exams: futureExams.slice(0, 3).map((exam) => ({
-        course_name: String(exam.course_name || ''),
-        exam_date: String(exam.exam_date || ''),
-        exam_time: String(exam.exam_time || ''),
-        location: String(exam.location || ''),
-        seat_no: String(exam.seat_no || '')
-      })),
-      days_left: daysLeft,
-      updated_at: new Date().toISOString()
-    })
+  if (isCurrent() && exams?.success && !exams.offline) {
+    const next = examWidgetSnapshot(exams.upcoming)
+    if (next) await writeExamToWidget(next)
   }
 }
 
@@ -373,16 +193,6 @@ const ensureNotifyReady = async (allowPrompt = false): Promise<boolean> => {
     // ignore
   }
   return true
-}
-
-interface NoticeItem {
-  title?: unknown
-  body?: unknown
-  targetView?: unknown
-  /** #614：业务去重 eventKey（发送成功后写入 Notification Event Ledger） */
-  eventKey?: unknown
-  /** #614：业务域（grades/exams/...） */
-  domain?: unknown
 }
 
 /** #614：由成绩数据派生统一 ledger 去重 key（跨端 GradeSignatureV1 语义）。 */
@@ -435,11 +245,12 @@ const sendNoticeItem = async (
 const sendQueuedNotifications = async (
   queue: NoticeItem[],
   allowPrompt = false,
-  studentId = ''
+  studentId = '',
+  isCurrent = () => true
 ): Promise<NoticeItem[]> => {
-  if (!Array.isArray(queue) || queue.length === 0) return []
+  if (!isCurrent() || !Array.isArray(queue) || queue.length === 0) return []
   const canNotify = await ensureNotifyReady(allowPrompt)
-  if (!canNotify) return []
+  if (!canNotify || !isCurrent()) return []
 
   const sent: NoticeItem[] = []
   let index = 0
@@ -448,6 +259,7 @@ const sendQueuedNotifications = async (
   // 这些是时效性提醒，不能被收件箱的突发量挤进摘要。
   for (const notice of queue) {
     if (isInboxNotice(notice)) continue
+    if (!isCurrent()) return sent
     if (await sendNoticeItem(notice, index, studentId)) sent.push(notice)
     index += 1
   }
@@ -457,6 +269,7 @@ const sendQueuedNotifications = async (
   // 写 ledger 只会白占容量。
   const inboxNotices = queue.filter(isInboxNotice)
   for (const notice of inboxNotices.slice(0, MAX_INBOX_NOTIFY_PER_ROUND)) {
+    if (!isCurrent()) return sent
     if (await sendNoticeItem(notice, index, studentId)) sent.push(notice)
     index += 1
   }
@@ -468,6 +281,7 @@ const sendQueuedNotifications = async (
       targetView: 'notifications',
       domain: 'inbox-digest'
     }
+    if (!isCurrent()) return sent
     if (await sendNoticeItem(digest, index, '')) sent.push(digest)
   }
   return sent
@@ -482,7 +296,7 @@ export interface ScheduleRefreshResult extends CheckResult {
   error?: string
 }
 
-const refreshScheduleSilently = async (studentId: string): Promise<ScheduleRefreshResult> => {
+const refreshScheduleSilently = async (studentId: string, isCurrent = () => true): Promise<ScheduleRefreshResult> => {
   // E3 #1023：教师身份不刷新学生课表（教师课表走教师只读链路）。
   if (isTeacherNotificationContext()) {
     return { success: false, error: TEACHER_SCOPE_SKIPPED }
@@ -496,52 +310,43 @@ const refreshScheduleSilently = async (studentId: string): Promise<ScheduleRefre
     )
     const data = res?.data as {
       success?: boolean
+      offline?: boolean
       error?: unknown
       meta?: Record<string, unknown>
       data?: unknown
     } | null
-    if (!data?.success) {
+    if (!isCurrent()) return { success: false, error: 'session-changed' }
+    if (!data?.success || data.offline || !Array.isArray(data.data)) {
       return {
         success: false,
         error: toSafeText(data?.error || t('notify.error.scheduleRefresh'))
       }
     }
     const incomingSemester = toSafeText(data?.meta?.semester)
-    const total = Array.isArray(data.data) ? data.data.length : 0
+    const total = data.data.length
     const lockedSemester = readScheduleLock(studentId)
+    const active = lockedSemester || readStoredScheduleSemester()
+    const differs = !!active && incomingSemester !== active
+    const newerPublished = total > 0 && semesterIsNewer(incomingSemester, active)
+    const hasSwitchableNewSemester = !!lockedSemester && differs && newerPublished
+    const keepActive = differs && (!!lockedSemester || !newerPublished)
 
-    setCachedData(`schedule:${studentId}`, data)
-    if (incomingSemester) {
-      setCachedData(`schedule:${studentId}:${incomingSemester}`, data)
+    if (incomingSemester) setCachedData(`schedule:${studentId}:${incomingSemester}`, data)
+    if (!keepActive) {
+      setCachedData(`schedule:${studentId}`, data)
+      if (data.meta) updateStoredScheduleMeta(data.meta, incomingSemester)
     }
-
-    const hasSwitchableNewSemester =
-      !!lockedSemester &&
-      !!incomingSemester &&
-      incomingSemester !== lockedSemester &&
-      total > 0
-
     if (hasSwitchableNewSemester) {
-      // 仅标记"下次进入课表自动切换"，避免当前会话立即抖动。
+      // Only a published, newer term can queue a switch. Reminders still belong to the active term.
       markScheduleSwitchPending(studentId, incomingSemester, 'notify-background')
       queueScheduleSemesterPopup(studentId, incomingSemester, 'new-semester')
-    } else if (data?.meta) {
-      const semesterForMeta = lockedSemester || incomingSemester
-      localStorage.setItem(
-        'hbu_schedule_meta',
-        JSON.stringify({
-          semester: semesterForMeta,
-          start_date: toSafeText(data.meta.start_date),
-          current_week: Number(data.meta.current_week || 0)
-        })
-      )
     }
 
     return {
       success: true,
       total,
-      semester: incomingSemester,
-      current_week: Number(data?.meta?.current_week || 0),
+      semester: keepActive ? active : incomingSemester,
+      current_week: keepActive ? undefined : Number(data.meta?.current_week || 0),
       locked_semester: lockedSemester,
       pending_switch: hasSwitchableNewSemester
     }
@@ -564,7 +369,8 @@ export interface GradesCheckResult extends CheckResult {
 const checkGrades = async (
   studentId: string,
   settings: NotifySettingsFull,
-  queue: NoticeItem[]
+  queue: NoticeItem[],
+  isCurrent = () => true
 ): Promise<GradesCheckResult> => {
   const sid = toSafeText(studentId)
   // E3 #1023：教师身份绝不请求学生成绩（不走 /v2/quick_fetch 学生分支）。
@@ -578,8 +384,8 @@ const checkGrades = async (
       { student_id: studentId },
       { timeout: timeoutMs }
     )
-    const data = res?.data as { success?: boolean; error?: unknown; data?: unknown } | null
-    if (!data?.success) {
+    const data = res?.data as { success?: boolean; error?: unknown; data?: unknown; offline?: boolean } | null
+    if (!isCurrent() || !data?.success || data.offline || !Array.isArray(data.data)) {
       return {
         success: false,
         total: 0,
@@ -644,10 +450,13 @@ export interface ExamsCheckResult extends CheckResult {
 const checkExams = async (
   studentId: string,
   settings: NotifySettingsFull,
-  queue: NoticeItem[]
+  queue: NoticeItem[],
+  isCurrent = () => true
 ): Promise<ExamsCheckResult> => {
   const timeoutMs = getRequestTimeoutMs()
   const sid = toSafeText(studentId)
+  const session = captureAcademicSession(sid)
+  const inactive = { success: false, total: 0, upcoming: [], tomorrowCount: 0, error: 'session-changed' }
   // E3 #1023：教师身份不请求学生考试（监考提醒由 E6 数据源接入后另行处理）。
   if (isTeacherNotificationContext()) {
     return { success: false, total: 0, upcoming: [], tomorrowCount: 0, error: TEACHER_SCOPE_SKIPPED }
@@ -658,8 +467,9 @@ const checkExams = async (
       { student_id: studentId, semester: '' },
       { timeout: timeoutMs }
     )
-    const data = res?.data as { success?: boolean; error?: unknown; data?: unknown } | null
-    if (!data?.success) {
+    const data = res?.data as { success?: boolean; error?: unknown; data?: unknown; offline?: boolean } | null
+    if (!isCurrent()) return inactive
+    if (!data?.success || data.offline || !Array.isArray(data.data)) {
       return {
         success: false,
         total: 0,
@@ -671,7 +481,7 @@ const checkExams = async (
 
     setCachedData(`exams:${studentId}:current`, data)
 
-    const exams = Array.isArray(data.data) ? data.data : []
+    const exams = data.data
     const upcoming = pickUpcomingExams(exams, 8)
     const tomorrow = upcoming.filter((item) => item.is_tomorrow)
     const tomorrowKey = getTomorrowKeyForState()
@@ -708,12 +518,14 @@ const checkExams = async (
     // 检测是否运行由上方通知类型开关（enableExamReminder）经 runNotificationCheck 链路统一控制。
     {
       const changeSig = await buildCrossEndExamSignature(exams)
+      if (!isCurrent()) return inactive
       const baselineKey = examsChangeBaselineKeyFor(sid)
       const prevBaseline = toSafeText(localStorage.getItem(baselineKey))
       if (changeSig && prevBaseline && prevBaseline !== changeSig) {
         const ledgerKey = await buildExamLedgerEventKey(exams)
         const alreadyNotified = !!ledgerKey && hasLedgerEntry(sid, ledgerKey)
         const nativePending = !alreadyNotified && (await hasUnconsumedPresentedEvent(sid, 'exams'))
+        if (!isCurrent()) return inactive
         if (!alreadyNotified && !nativePending) {
           queue.push({
             title: t('notify.notice.examsUpdated'),
@@ -730,15 +542,14 @@ const checkExams = async (
     }
 
     // #610 联动：完整考试同步成功后触发未来考试提醒 reconcile（幂等 diff，无变化零系统调用）。
-    if (Array.isArray(exams)) {
-      void import('./local_reminder_scheduler').then((mod) =>
-        mod.reconcileLocalReminders({
-          studentId: sid,
-          exams,
-          reason: 'notify-exams-refresh'
-        }).catch(() => {})
-      ).catch(() => {})
-    }
+    void import('./local_reminder_scheduler').then(async mod => {
+      if (!session.current()) return
+      await mod.reconcileLocalReminders({
+        studentId: sid,
+        exams,
+        reason: 'notify-exams-refresh'
+      })
+    }).catch(() => {})
 
     return {
       success: true,
@@ -778,7 +589,8 @@ const checkClassReminder = async (
   studentId: string,
   settings: NotifySettingsFull,
   queue: NoticeItem[],
-  scheduleResult: ScheduleRefreshResult | null
+  scheduleResult: ScheduleRefreshResult | null,
+  isCurrent = () => true
 ): Promise<ClassReminderResult> => {
   const sid = toSafeText(studentId)
   // E3 #1023：教师课前提醒走 local_reminder_scheduler 的教师分支，不消费学生课表。
@@ -833,6 +645,7 @@ const checkClassReminder = async (
       // ignore custom fetch error
     }
   }
+  if (!isCurrent()) return { success: false, enabled: false, totalToday: 0, triggered: 0, reason: 'session-changed' }
   const currentWeek =
     toPositiveInt(payload?.meta?.current_week, 0) ||
     toPositiveInt(readJSON<{ current_week?: number }>('hbu_schedule_meta', {})?.current_week, 1) ||
@@ -916,315 +729,12 @@ const checkClassReminder = async (
   }
 }
 
-export interface SchoolInboxResult extends CheckResult {
-  enabled: boolean
-  total: number
-  triggered: number
-  source?: string
-  checkedAt?: string
-  baseline?: boolean
-  reason?: string
-  error?: string
-}
-
-const checkSchoolInbox = async (
-  studentId: string,
-  settings: NotifySettingsFull,
-  queue: NoticeItem[]
-): Promise<SchoolInboxResult> => {
-  const sid = toSafeText(studentId)
-  // E3 #1023：教师通知由只读视图直接消费，不写入学生域去重快照 / ledger。
-  if (isTeacherNotificationContext()) {
-    return { success: true, enabled: false, total: 0, triggered: 0, reason: 'teacher-scope' }
-  }
-  if (!sid) {
-    return { success: false, enabled: false, total: 0, triggered: 0, reason: 'missing-student-id' }
-  }
-  if (!settings.enableSchoolInbox) {
-    return { success: true, enabled: false, total: 0, triggered: 0 }
-  }
-  if (!isTauriRuntime()) {
-    return {
-      success: false,
-      enabled: true,
-      total: 0,
-      triggered: 0,
-      error: t('notify.error.schoolInboxDesktopOnly')
-    }
-  }
-
-  // #1103：学习通登录方式下，学习通列表由「学习通通知」渠道独占。
-  // 旧实现两个渠道各拉同一份列表、各用自己的快照与 ledger domain 判定，
-  // 同一条新消息会被弹两次（且去重状态互不相干，关掉一个开关也挡不住另一个）。
-  //
-  // 只在「学习通渠道确实在跑」时让位：若用户关掉了学习通通知开关，学校消息
-  // 渠道必须接回这份来源，否则该账号会一条收件箱通知都收不到（静默漏推）。
-  // 任一时刻只有一个渠道处理同一来源，所以不会重新引入双发。
-  const loginMode = resolveLoginMode()
-  const chaoxingChannelActive = !!settings.enableChaoxingInbox
-  if (loginMode.toLowerCase().startsWith('chaoxing') && chaoxingChannelActive) {
-    pushDebugLog('Notify', 'school inbox skipped: chaoxing source owned by chaoxing channel', 'debug', {
-      loginMode
-    })
-    return {
-      success: true,
-      enabled: false,
-      total: 0,
-      triggered: 0,
-      reason: 'chaoxing-source-owned-by-chaoxing-channel'
-    }
-  }
-
-  try {
-    const response = (await invokeNative('school_inbox_fetch', { loginMode })) as {
-      items?: unknown[]
-      source?: unknown
-      fetchedAt?: unknown
-      complete?: unknown
-      offline?: unknown
-    } | null
-    const items = Array.isArray(response?.items) ? response.items : []
-    const actualSource = toSafeText(response?.source).toLowerCase()
-    const expectedSource = loginMode.toLowerCase().startsWith('chaoxing') ? 'chaoxing' : 'portal'
-
-    // #1382：离线降级快照只供页面只读兜底，绝不参与新消息判定或推送
-    if (response?.offline === true) {
-      pushDebugLog('Notify', 'school inbox skipped: offline cache snapshot', 'debug', {
-        source: actualSource,
-        loginMode
-      })
-      return {
-        success: true,
-        enabled: true,
-        total: items.length,
-        triggered: 0,
-        source: actualSource || expectedSource,
-        checkedAt: toSafeText(response?.fetchedAt),
-        baseline: false,
-        reason: 'offline-snapshot'
-      }
-    }
-
-    // #1382：严格校验响应来源，防止跨来源串台击穿本渠道去重基线
-    if (actualSource && actualSource !== expectedSource) {
-      pushDebugLog(
-        'Notify',
-        `school inbox skipped: source mismatch expected=${expectedSource} actual=${actualSource}`,
-        'warn',
-        { loginMode }
-      )
-      return {
-        success: false,
-        enabled: true,
-        total: 0,
-        triggered: 0,
-        source: actualSource,
-        reason: 'source-mismatch'
-      }
-    }
-
-    const state = readSchoolInboxSnapshot(sid)
-    // #1106：抓取是否可信 —— 旧实现不看完整性，任何「成功但变短」的抓取都会
-    // 覆盖掉已知 id，下一次完整抓取便把短缺那段整段当成新消息。
-    const trusted = isInboxFetchTrusted(response)
-    const plan = planInboxSnapshot({ items, state, trusted })
-
-    // #615：按 provider + message ID 生成稳定 eventKey 进统一 ledger 去重——
-    // 后台（native school_message 事件）已通知过的消息，前台不再重复弹（#614 联动）。
-    const notYetNotified = []
-    for (const item of plan.candidates) {
-      const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
-      const id = toSafeText(raw?.id)
-      const eventKey = id ? buildLedgerEventKey('school-message', id) : ''
-      if (eventKey && hasLedgerEntry(sid, eventKey)) continue
-      notYetNotified.push({ item, eventKey })
-    }
-
-    for (const { item, eventKey } of notYetNotified) {
-      const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
-      queue.push({
-        title: toSafeText(raw?.title) || t('notify.notice.schoolTitle'),
-        body: toSafeText(raw?.summary) || t('notify.notice.schoolBody'),
-        targetView: 'notifications',
-        eventKey: eventKey || undefined,
-        domain: 'school-message'
-      })
-    }
-
-    persistInboxSnapshot(schoolInboxStateKeyFor, sid, plan.nextState)
-    await snapshotChaoxingNoticeCookie(loginMode)
-
-    pushDebugLog(
-      'Notify',
-      `school inbox check done total=${items.length} trigger=${notYetNotified.length} first=${plan.baseline ? '1' : '0'} trusted=${trusted ? '1' : '0'} union=${plan.nextState.ids.length} downgraded=${plan.downgraded ? '1' : '0'}`,
-      'info',
-      { source: toSafeText(response?.source), loginMode }
-    )
-
-    return {
-      success: true,
-      enabled: true,
-      total: items.length,
-      triggered: notYetNotified.length,
-      source: toSafeText(response?.source),
-      checkedAt: toSafeText(response?.fetchedAt),
-      baseline: plan.baseline
-    }
-  } catch (error) {
-    const message = toSafeText((error as Error | undefined)?.message || error)
-    pushDebugLog('Notify', `school inbox check failed: ${message}`, 'warn')
-    return {
-      success: false,
-      enabled: true,
-      total: 0,
-      triggered: 0,
-      error: message || t('notify.error.schoolInboxCheck')
-    }
-  }
-}
-
-// #715：「学习通通知」独立渠道——固定 chaoxing 源（复用 school_inbox_fetch 的
-// loginMode 门控，与 ChaoxingInboxView 同一取数路径），与「学校消息」（教务）
-// 并行检测；已读基线快照与 ledger domain 独立（chaoxing-inbox），互不串扰。
-export const checkChaoxingInbox = async (
-  studentId: string,
-  settings: NotifySettingsFull,
-  queue: NoticeItem[]
-): Promise<SchoolInboxResult> => {
-  const sid = toSafeText(studentId)
-  // E3 #1023：教师身份不使用学习通渠道（教师端不提供学习通入口）。
-  if (isTeacherNotificationContext()) {
-    return { success: true, enabled: false, total: 0, triggered: 0, reason: 'teacher-scope' }
-  }
-  if (!sid) {
-    return { success: false, enabled: false, total: 0, triggered: 0, reason: 'missing-student-id' }
-  }
-  if (!settings.enableChaoxingInbox) {
-    return { success: true, enabled: false, total: 0, triggered: 0 }
-  }
-  if (!isTauriRuntime()) {
-    return {
-      success: false,
-      enabled: true,
-      total: 0,
-      triggered: 0,
-      error: t('notify.error.chaoxingClientOnly')
-    }
-  }
-
-  try {
-    const response = (await invokeNative('school_inbox_fetch', {
-      loginMode: 'chaoxing'
-    })) as {
-      items?: unknown[]
-      source?: unknown
-      fetchedAt?: unknown
-      complete?: unknown
-      offline?: unknown
-    } | null
-    const items = Array.isArray(response?.items) ? response.items : []
-    const actualSource = toSafeText(response?.source).toLowerCase()
-
-    // #1382：离线快照不参与学习通新消息判定，避免历史快照被误判为新消息
-    if (response?.offline === true) {
-      pushDebugLog('Notify', 'chaoxing inbox skipped: offline cache snapshot', 'debug', {
-        source: actualSource
-      })
-      return {
-        success: true,
-        enabled: true,
-        total: items.length,
-        triggered: 0,
-        source: actualSource || 'chaoxing',
-        checkedAt: toSafeText(response?.fetchedAt),
-        baseline: false,
-        reason: 'offline-snapshot'
-      }
-    }
-
-    // #1382：学习通渠道只接受 chaoxing 来源，拒绝 portal 串台数据污染去重基线
-    if (actualSource && actualSource !== 'chaoxing') {
-      pushDebugLog(
-        'Notify',
-        `chaoxing inbox skipped: source mismatch expected=chaoxing actual=${actualSource}`,
-        'warn'
-      )
-      return {
-        success: false,
-        enabled: true,
-        total: 0,
-        triggered: 0,
-        source: actualSource,
-        reason: 'source-mismatch'
-      }
-    }
-
-    const state = readChaoxingInboxSnapshot(sid)
-    // #1106：与「学校消息」同构 —— 只有可信完整抓取才推进 initialized；
-    // 学习通翻页中断（complete=false）不再把部分列表当成完整基线。
-    const trusted = isInboxFetchTrusted(response)
-    const plan = planInboxSnapshot({ items, state, trusted })
-
-    // ledger 去重：与「学校消息」的 domain 隔离（chaoxing-inbox），互不串扰
-    const notYetNotified = []
-    for (const item of plan.candidates) {
-      const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
-      const id = toSafeText(raw?.id)
-      const eventKey = id ? buildLedgerEventKey('chaoxing-inbox', id) : ''
-      if (eventKey && hasLedgerEntry(sid, eventKey)) continue
-      notYetNotified.push({ item, eventKey })
-    }
-
-    for (const { item, eventKey } of notYetNotified) {
-      const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
-      queue.push({
-        title: toSafeText(raw?.title) || t('notify.notice.chaoxingTitle'),
-        body: toSafeText(raw?.summary) || t('notify.notice.chaoxingBody'),
-        targetView: 'notifications',
-        eventKey: eventKey || undefined,
-        domain: 'chaoxing-inbox'
-      })
-    }
-
-    persistInboxSnapshot(chaoxingInboxStateKeyFor, sid, plan.nextState)
-    await snapshotChaoxingNoticeCookie('chaoxing')
-
-    pushDebugLog(
-      'Notify',
-      `chaoxing inbox check done total=${items.length} trigger=${notYetNotified.length} first=${plan.baseline ? '1' : '0'} trusted=${trusted ? '1' : '0'} union=${plan.nextState.ids.length} downgraded=${plan.downgraded ? '1' : '0'}`,
-      'info'
-    )
-
-    return {
-      success: true,
-      enabled: true,
-      total: items.length,
-      triggered: notYetNotified.length,
-      source: toSafeText(response?.source) || 'chaoxing',
-      checkedAt: toSafeText(response?.fetchedAt),
-      baseline: plan.baseline
-    }
-  } catch (error) {
-    const message = toSafeText((error as Error | undefined)?.message || error)
-    pushDebugLog('Notify', `chaoxing inbox check failed: ${message}`, 'warn')
-    return {
-      success: false,
-      enabled: true,
-      total: 0,
-      triggered: 0,
-      error: message || t('notify.error.chaoxingCheck')
-    }
-  }
-}
-
 export {
-  isSchoolInboxItemRead,
   syncWidgetData,
   refreshScheduleSilently,
   checkGrades,
   checkExams,
   checkElectricityTeacherSafe as checkElectricity,
   checkClassReminder,
-  checkSchoolInbox,
   sendQueuedNotifications
 }

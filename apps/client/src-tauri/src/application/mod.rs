@@ -14,7 +14,9 @@
 
 mod academic;
 mod auth;
+pub(crate) mod chaoxing;
 mod context;
+pub(crate) mod electricity;
 mod error;
 mod schedule;
 mod session;

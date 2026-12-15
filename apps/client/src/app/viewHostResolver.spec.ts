@@ -22,7 +22,8 @@ import {
   resolveActiveViewDescriptor,
   type AppViewState
 } from './viewHostResolver'
-import { VIEW_COMPONENTS } from './viewRegistry'
+import { CAMPUS_BUILDING_DETAIL, VIEW_COMPONENTS } from './viewRegistry'
+import { applyHomeTarget } from './coordinators/homeNavigation'
 
 const createMockContext = (overrides: {
   currentView?: string
@@ -38,6 +39,7 @@ const createMockContext = (overrides: {
     userUuid: ref('uuid-1'),
     isLoggedIn: ref(overrides.isLoggedIn ?? true),
     isTeacher: ref(overrides.isTeacher ?? false),
+    role: ref(overrides.isTeacher ? 'teacher' : 'student'),
     isConfigAdmin: ref(overrides.isConfigAdmin ?? false),
     viewRenderNonce: ref(overrides.viewRenderNonce ?? 0),
     jwxtMaintenanceMode: ref(false),
@@ -55,7 +57,10 @@ const createMockContext = (overrides: {
     gradesOffline: ref(false),
     gradesSyncTime: ref(''),
     isLoading: ref(false),
-    aiModelOptions: ref([])
+    aiModelOptions: ref([]),
+    initialTaskList: ref(null),
+    initialBuildingId: ref(null),
+    initialClassroomSlot: ref(null)
   } as unknown as AppViewState
 
   const handlers = {
@@ -87,6 +92,75 @@ const createMockContext = (overrides: {
 }
 
 describe('viewHostResolver (#1445)', () => {
+  it('评教列表绑定当前学生账号，切号后能丢弃上个账号的响应', () => {
+    const ctx = createMockContext({ currentView: 'teaching_eval', studentId: 'first' })
+    const first = resolveActiveViewDescriptor(ctx)
+    expect(first?.props.studentId).toBe('first')
+    expect(first?.cacheable).toBe(false)
+    expect(first?.listeners.back).toBe(ctx.handlers.handleBackToDashboard)
+    ctx.state.studentId.value = 'second'
+    expect(resolveActiveViewDescriptor(ctx)?.props.studentId).toBe('second')
+  })
+
+  it('课表目标只保留合法日期和节次，普通跳转清理之前的定位', () => {
+    const { state } = createMockContext({ currentView: 'schedule' })
+    applyHomeTarget(state, 'schedule', { date: '2026-12-14', period: 5, name: 'ignored' })
+    expect(state.widgetDeeplinkDate.value).toBe('2026-12-14')
+    expect(state.widgetDeeplinkPeriod.value).toBe(5)
+    applyHomeTarget(state, 'schedule', { date: '2026-02-29', period: 3 })
+    expect(state.widgetDeeplinkDate.value).toBe('')
+    expect(state.widgetDeeplinkPeriod.value).toBe(0)
+    applyHomeTarget(state, 'schedule', { date: '2028-02-29', period: 3.5 })
+    expect(state.widgetDeeplinkDate.value).toBe('2028-02-29')
+    expect(state.widgetDeeplinkPeriod.value).toBe(0)
+    applyHomeTarget(state, 'schedule', null)
+    expect(state.widgetDeeplinkDate.value).toBe('')
+  })
+
+  it('拒绝向未登录和被重定向的页面写入楼栋信息', () => {
+    const { state } = createMockContext({ currentView: 'home' })
+    const payload = { buildingId: 'j1', extra: 'unrelated' }
+    applyHomeTarget(state, 'campus_map', payload)
+    expect(state.initialBuildingId.value).toBeNull()
+    state.currentView.value = 'campus_map'
+    state.isLoggedIn.value = false
+    applyHomeTarget(state, 'campus_map', payload)
+    expect(state.initialBuildingId.value).toBeNull()
+    state.isLoggedIn.value = true
+    applyHomeTarget(state, 'campus_map', payload)
+    expect(state.initialBuildingId.value).toBe('j1')
+    applyHomeTarget(state, 'campus_map', { buildingId: 'dorm-1' })
+    expect(state.initialBuildingId.value).toBeNull()
+  })
+
+  it('校园地图仅接收用户手动选择的楼栋编号，普通打开不传目标', () => {
+    const ctx = createMockContext({ currentView: 'campus_map', studentId: 'sample' })
+    expect(resolveActiveViewDescriptor(ctx)?.props).toEqual({ studentId: 'sample' })
+    expect(resolveActiveViewDescriptor(ctx)?.component).toBe(VIEW_COMPONENTS.campus_map)
+    ctx.state.initialBuildingId.value = 'j1'
+    const view = resolveActiveViewDescriptor(ctx)
+    expect(view?.props).toEqual({ studentId: 'sample', initialBuildingId: 'j1' })
+    expect(view?.component).toBe(CAMPUS_BUILDING_DETAIL)
+    expect(view?.listeners.back).toBe(ctx.handlers.handleBackToDashboard)
+  })
+  it('首页课间进入空教室，只传当天节次且保留原有返回与退出处理', () => {
+    const ctx = createMockContext({ currentView: 'classroom', studentId: 'sample' })
+    ctx.state.initialClassroomSlot.value = { date: '2026-12-12', periods: [3, 4] }
+    const view = resolveActiveViewDescriptor(ctx)
+    expect(view?.props).toEqual({ studentId: 'sample', initialSlot: ctx.state.initialClassroomSlot.value })
+    expect(view?.listeners.back).toBe(ctx.handlers.handleBackToDashboard)
+    expect(view?.listeners.logout).toBe(ctx.handlers.handleLogout)
+  })
+
+  it('课程中心只接收清单类别，返回键仍走首页', () => {
+    const ctx = createMockContext({ currentView: 'chaoxing_hub', studentId: 'sample' })
+    expect(resolveActiveViewDescriptor(ctx)?.props).toEqual({ studentId: 'sample', initialTaskList: null })
+    ctx.state.initialTaskList.value = 'exam'
+    const view = resolveActiveViewDescriptor(ctx)
+    expect(view?.props).toEqual({ studentId: 'sample', initialTaskList: 'exam' })
+    expect(view?.listeners.back).toBe(ctx.handlers.handleBackToDashboard)
+  })
+
   it('高频主 Tab（home/schedule/notifications/me）标记可 KeepAlive 且 key 绑定账号与 nonce', () => {
     expect(KEEP_ALIVE_VIEW_NAMES).toEqual(['Dashboard', 'ScheduleView', 'NotificationView', 'MeView'])
 

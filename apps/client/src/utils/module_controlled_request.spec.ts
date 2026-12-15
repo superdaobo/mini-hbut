@@ -4,9 +4,8 @@
  * 关注点：模块只能发「参数值」，形状不合法一律静默丢弃；错误串必须归一成
  * `{code, message}`（不透传原始异常文本）；三种语言的错误文案齐全。
  */
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { messages, ensureLocaleMessages } from './app_i18n'
 import {
   MODULE_FETCH_REQUEST_TYPE,
   MODULE_FETCH_RESPONSE_TYPE,
@@ -14,8 +13,6 @@ import {
   normalizeModuleFetchMessage,
   parseModuleFetchError
 } from './module_controlled_request'
-
-const read = (relativePath: string) => readFileSync(path.join(process.cwd(), relativePath), 'utf8')
 
 const baseMessage = {
   type: MODULE_FETCH_REQUEST_TYPE,
@@ -68,6 +65,7 @@ describe('#1167 T06 受控请求协议', () => {
       message: '模块未通过发布者验签'
     })
     expect(parseModuleFetchError('TypeError: fetch failed').code).toBe('MODULE_UPSTREAM_ERROR')
+    expect(parseModuleFetchError(new Error('sensitive transport detail')).message).not.toContain('sensitive')
     expect(parseModuleFetchError('').code).toBe('MODULE_UPSTREAM_ERROR')
     // 码必须是大写 MODULE_*，其它前缀不被采信
     expect(parseModuleFetchError('module_not_trusted: x').code).toBe('MODULE_UPSTREAM_ERROR')
@@ -94,14 +92,12 @@ describe('#1167 T06 受控请求协议', () => {
     expect(failed.body).toBeUndefined()
   })
 
-  it('三语错误文案齐全且非空', () => {
-    const locales = {
-      'zh-CN': 'src/utils/i18n/messages/zh-CN.ts',
-      en: 'src/utils/i18n/messages/en.ts',
-      ja: 'src/utils/i18n/messages/ja.ts'
-    }
+  it('三语错误文案齐全且非空', async () => {
+    await Promise.all([ensureLocaleMessages('en'), ensureLocaleMessages('ja')])
     const codes = [
       'MODULE_NOT_TRUSTED',
+      'MODULE_CAPABILITY_DENIED',
+      'MODULE_TARGET_REJECTED',
       'MODULE_CAPABILITY_UNKNOWN',
       'MODULE_ACCOUNT_SWITCHED',
       'MODULE_REQUEST_TIMEOUT',
@@ -112,14 +108,12 @@ describe('#1167 T06 受控请求协议', () => {
       'MODULE_FORBIDDEN_WINDOW',
       'MODULE_INSTANCE_REQUIRED'
     ]
-    for (const [locale, file] of Object.entries(locales)) {
-      const source = read(file)
+    for (const locale of ['zh-CN', 'en', 'ja'] as const) {
       for (const code of codes) {
         const key = `more.moduleFetch.${code}`
-        const pattern = new RegExp(`'${key.replace(/\./g, '\\.')}':\\s*'([^']+)'`)
-        const matched = pattern.exec(source)
-        expect(matched, `${locale} 缺少 ${key}`).not.toBeNull()
-        expect(matched![1].trim().length, `${locale} 的 ${key} 为空`).toBeGreaterThan(4)
+        const message = messages[locale][key]
+        expect(message, `${locale} 缺少 ${key}`).toBeDefined()
+        expect(message.trim().length, `${locale} 的 ${key} 为空`).toBeGreaterThan(4)
       }
     }
   })

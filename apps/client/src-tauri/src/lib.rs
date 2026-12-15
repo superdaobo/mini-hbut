@@ -8,12 +8,16 @@
 // 2. Tauri builder / setup / 状态注册与 generate_handler 组合
 // 3. Tauri Command 按领域拆分至 transport/tauri/，此处仅组合注册，不做业务实现
 
+#[cfg(target_os = "android")]
+pub mod android_keyring;
 pub mod app_state;
 pub mod application;
 pub mod commands;
 pub mod credential_store;
 pub mod db;
+#[cfg(debug_assertions)]
 pub mod debug_bridge;
+mod debug_config;
 // #809：Windows dev 深链注册守卫（dev 不再劫持 HKCU minihbut 协议关联）。
 pub mod deep_link_register;
 pub mod grade;
@@ -34,7 +38,10 @@ pub mod school_verify;
 pub mod transport;
 pub mod utils;
 
+pub use domain::academic::{CalendarEvent, Classroom, Exam, Ranking, ScheduleCourse};
+pub use domain::auth::{IdentityRole, LoginPageInfo, UserInfo};
 pub use grade::domain::Grade;
+pub use hbut_domain as domain;
 
 use app_state::AppState;
 use commands::{
@@ -52,10 +59,9 @@ use modules::sports_venue::*;
 use modules::usage_stats::commands as usage_stats_cmd;
 
 // DTO / 传输辅助 re-export：保持 crate::Xxx 路径可解析（modules/* 与 http_server 引用）
-pub use transport::tauri::academic::{CalendarEvent, Classroom, Exam, Ranking};
 pub use transport::tauri::auth::{
     ChaoxingLoginContext, ChaoxingLoginResult, ChaoxingQrInitResponse, ChaoxingQrStatusResponse,
-    IdentityRole, LoginPageInfo, PortalQrInitResponse, PortalQrStatusResponse, UserInfo,
+    PortalQrInitResponse, PortalQrStatusResponse,
 };
 pub use transport::tauri::chaoxing::{
     ChaoxingClassDownloadRequest, ChaoxingClassInviteRequest, ChaoxingClassResourceAccessRequest,
@@ -83,7 +89,7 @@ pub use transport::tauri::course_selection::{
 pub use transport::tauri::qxzkb::QxzkbQuery;
 pub use transport::tauri::schedule::{
     AddCustomScheduleCourseRequest, AddScheduleEventRequest, DeleteCustomScheduleCourseRequest,
-    ReplaceScheduleEventsRequest, ScheduleCourse, ScheduleExportEvent, ScheduleExportRequest,
+    ReplaceScheduleEventsRequest, ScheduleExportEvent, ScheduleExportRequest,
     SyncScheduleEventInput, UpdateCustomScheduleCourseRequest, UpdateScheduleEventRequest,
 };
 pub(crate) use transport::tauri::system::open_external_url_impl;
@@ -94,17 +100,6 @@ pub(crate) use transport::tauri::update::{
 pub(crate) const DB_FILENAME: &str = "grades.db";
 const GRADE_TEACHER_CACHE_TABLE: &str = "grade_teacher_cache";
 
-// 应用状态见 app_state.rs；Tauri Command 见 transport/tauri/ 各领域模块
-/// #1029：为 Rust 侧 Widget 桥初始化 Android JNI 上下文。
-///
-/// tauri 2.11 / wry 0.55 不再调用 `ndk_context::initialize_android_context`，
-/// 而 `ndk_context::android_context()` 在未初始化时会 panic；release 使用
-/// `panic = abort`，直接表现为启动闪退（与 #894 beta.507 同类）。
-///
-/// 由 `MainActivity.onCreate` 通过 JNI 传入 Activity：这里只取
-/// `getApplicationContext()`，把 Application Context 以永久 GlobalRef 交给
-/// `ndk_context`，避免异步命令 / WorkManager 复用已销毁的 Activity 引用。
-/// JNI 出口一律 catch_unwind，任何初始化失败都只降级为「Widget 不可用」。
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_hbut_mini_MainActivity_initNdkContext(
@@ -112,35 +107,10 @@ pub extern "system" fn Java_com_hbut_mini_MainActivity_initNdkContext(
     _this: jni::objects::JObject<'_>,
     activity: jni::objects::JObject<'_>,
 ) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let app_context = match env.call_method(
-            &activity,
-            "getApplicationContext",
-            "()Landroid/content/Context;",
-            &[],
-        ) {
-            Ok(value) => match value.l() {
-                Ok(context) if !context.is_null() => context,
-                _ => return,
-            },
-            Err(_) => return,
-        };
-        let global = match env.new_global_ref(app_context) {
-            Ok(global) => global,
-            Err(_) => return,
-        };
-        let vm = match env.get_java_vm() {
-            Ok(vm) => vm,
-            Err(_) => return,
-        };
-        let vm_ptr = vm.get_java_vm_pointer().cast::<std::ffi::c_void>();
-        let context_ptr = global.as_obj().as_raw().cast::<std::ffi::c_void>();
-        // GlobalRef 必须一直存活，所有权交给 ndk_context。
-        std::mem::forget(global);
-        unsafe {
-            ndk_context::initialize_android_context(vm_ptr, context_ptr);
-        }
-    }));
+    if hbut_android_runtime::initialize(&mut env, &activity).is_err() {
+        let _ = env.exception_clear();
+        log::warn!("Android ApplicationContext unavailable");
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -149,6 +119,8 @@ pub fn run() {
     // （首次推送日志才起算），release 构建启动期无日志时该值为 0，会让前端把「原生前置耗时」
     // 算成假的 0ms。显式标记后，`stats()` 给出的才是真正的进程启动时间与墙钟。
     runtime_log::mark_process_start();
+    #[cfg(target_os = "android")]
+    android_keyring::install();
 
     let builder = tauri::Builder::default();
 
@@ -227,6 +199,13 @@ pub fn run() {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
 
+    let client = match HbutClient::new_unhydrated() {
+        Ok(client) => client,
+        Err(err) => {
+            eprintln!("无法初始化网络客户端: {}", err.without_url());
+            return;
+        }
+    };
     builder
         .setup(|app| {
             // #621：Linux 始终由插件注册 scheme；Windows 仅 debug（dev）注册，生产由安装器注册。
@@ -359,7 +338,12 @@ pub fn run() {
                     // 在会话锁内用同一批 v2 行判定并恢复，避免重复读库和解密。
                     let cookie_rows = db::load_auth_cookies_for_student(DB_FILENAME, &student_id);
                     let has_v2 = cookie_rows.as_ref().is_ok_and(|rows| !rows.is_empty());
-                    if should_restore || should_set_credentials || should_set_token || has_v2 {
+                    if should_restore
+                        || should_set_credentials
+                        || should_set_token
+                        || has_v2
+                        || !student_id.trim().is_empty()
+                    {
                         match cookie_rows {
                             Ok(rows) if !student_id.trim().is_empty() => {
                                 client.hydrate_session_cookies_from_rows(&student_id, &rows);
@@ -494,7 +478,7 @@ pub fn run() {
             crate::http_server::spawn_http_server(client, app.handle().clone());
             Ok(())
         })
-        .manage(AppState::new(HbutClient::new()))
+        .manage(AppState::new(client))
         .manage(chaoxing_checkin_cmd::CheckinState::new())
         .invoke_handler(tauri::generate_handler![
             transport::tauri::auth::get_login_page,
@@ -520,14 +504,21 @@ pub fn run() {
             transport::tauri::update::download_remote_font_payload,
             transport::tauri::update::cache_remote_image,
             transport::tauri::update::save_export_file,
-            debug_bridge::get_debug_runtime_config,
-            debug_bridge::set_debug_runtime_config,
+            debug_config::get_debug_runtime_config,
+            debug_config::set_debug_runtime_config,
+            #[cfg(debug_assertions)]
             debug_bridge::set_debug_bridge_ready,
+            #[cfg(debug_assertions)]
             debug_bridge::complete_debug_screenshot,
+            #[cfg(debug_assertions)]
             debug_bridge::complete_debug_open_module,
+            #[cfg(debug_assertions)]
             debug_bridge::complete_debug_reset_more_modules,
+            #[cfg(debug_assertions)]
             debug_bridge::complete_debug_state,
+            #[cfg(debug_assertions)]
             debug_bridge::debug_frontend_eval_result,
+            #[cfg(debug_assertions)]
             debug_bridge::save_debug_capture_file,
             transport::tauri::system::get_runtime_logs,
             transport::tauri::system::clear_runtime_logs,
@@ -603,6 +594,7 @@ pub fn run() {
             transport::tauri::auth::has_restorable_credentials,
             transport::tauri::auth::auto_relogin_from_stored,
             transport::tauri::auth::set_offline_user_context,
+            transport::tauri::auth::checkpoint_session,
             transport::tauri::auth::get_cookies,
             transport::tauri::auth::refresh_session,
             transport::tauri::grades::sync_grades,
@@ -858,10 +850,11 @@ pub fn run() {
             // #1054：座位预约提交（快速预约链路：验证码 + 提交随机串 + 提交）
             transport::tauri::library_reserve::library_reserve_seat_submit_prepare,
             transport::tauri::library_reserve::library_reserve_seat_submit,
-            transport::tauri::chaoxing::chaoxing_fetch_exams_all_courses,
-            transport::tauri::chaoxing::chaoxing_fetch_study_record,
-            transport::tauri::chaoxing::chaoxing_fetch_works_all_courses,
-            transport::tauri::chaoxing::chaoxing_resolve_task_url,
+            transport::tauri::chaoxing::tasks::chaoxing_fetch_exams_all_courses,
+            transport::tauri::chaoxing::tasks::chaoxing_fetch_study_record,
+            transport::tauri::chaoxing::tasks::chaoxing_fetch_tasks_all_courses,
+            transport::tauri::chaoxing::tasks::chaoxing_fetch_works_all_courses,
+            transport::tauri::chaoxing::tasks::chaoxing_resolve_task_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

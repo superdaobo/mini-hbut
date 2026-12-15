@@ -1,7 +1,18 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
+import { timeSchedule, periodClocks } from '../domain/academicPeriods'
+import { formatLocalDateKey } from '../domain/civilDate'
+import { classroomSlotFrom, filtersForSlot, matchesClassroomSlot } from '../domain/classroomSlot'
+import { ref, shallowRef, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import axios from 'axios'
-import { fetchWithCache, LONG_TTL, SHORT_TTL, DEFAULT_TTL } from '../utils/api.js'
+import { fetchWithCache, LONG_TTL, SHORT_TTL } from '../utils/api.js'
+import { createAcademicRequests } from '../features/academic/academicRequests'
+import { useClassroomDeadline } from '../features/academic/useClassroomDeadline'
+import { useAuthStore } from '../stores'
+import {
+  buildClassroomSnapshotKey, CLASSROOM_SNAPSHOT_SCHEMA,
+  readClassroomSnapshotFor, remainingClassroomTime
+} from '../utils/classroom_snapshot'
+import { isTestAccountStudentId } from '../utils/test_account.js'
 import { useAppSettings } from '../utils/app_settings'
 import { formatRelativeTime } from '../utils/time.js'
 import {
@@ -23,6 +34,7 @@ import {
   shouldShowAvailabilityNotice
 } from '../utils/classroom_result.js'
 import { TPageHeader, TEmptyState } from './templates'
+import HorizontalChoices from './ui/HorizontalChoices.vue'
 import { useLocale } from '../utils/app_i18n'
 
 const { t } = useLocale()
@@ -39,7 +51,8 @@ const tr = (key, params = {}) => {
 }
 
 const props = defineProps({
-  studentId: { type: String, default: '' }
+  studentId: { type: String, default: '' },
+  initialSlot: { type: Object, default: null }
 })
 
 const emit = defineEmits(['back', 'logout'])
@@ -48,9 +61,6 @@ const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 const appSettings = useAppSettings()
 const maxRetry = computed(() => appSettings.retry.classroom)
 const retryDelayMs = computed(() => appSettings.retryDelayMs)
-const CLASSROOM_SNAPSHOT_SCHEMA = 1
-const CLASSROOM_SNAPSHOT_PREFIX = 'hbu_classroom_snapshot_v1'
-const CLASSROOM_SNAPSHOT_FRESH_MS = 60 * 1000
 const CLASSROOM_AUTO_QUERY_COOLDOWN_MS = 20 * 1000
 const CLASSROOM_DEFERRED_REFRESH_MS = 2500
 
@@ -67,7 +77,8 @@ const displayBuildingName = (name) => {
 // 状态
 const loading = ref(false)
 const buildings = ref([])
-const classrooms = ref([])
+// 全校查询常有上千条。结果只整体替换，避免渲染与离线保存时深度代理每间教室。
+const classrooms = shallowRef([])
 const displayLimit = ref(50) // 初始显示 50 条，避免大量 DOM 导致卡顿
 const errorMsg = ref('')
 const offline = ref(false)
@@ -81,10 +92,31 @@ const syncTime = ref('')
  */
 const currentMeta = ref(normalizeClassroomMeta({}))
 const hasSuccessfulQuery = ref(false)
+const verifiedAt = ref(null)
+const expired = ref(false)
+const filtersChanged = ref(false)
+const revokeAvailability = () => {
+  verifiedAt.value = null
+  if (isVerifiedFree(currentMeta.value)) {
+    currentMeta.value = { ...currentMeta.value, availability: 'unknown' }
+    expired.value = true
+  }
+}
+useClassroomDeadline(() => verifiedAt.value, (reason) => {
+  if (reason === 'offline') offline.value = true
+  revokeAvailability()
+})
+const trackAvailability = (timestamp, demo) => {
+  expired.value = false
+  if (offline.value) revokeAvailability()
+  else verifiedAt.value = !demo && isVerifiedFree(currentMeta.value) ? timestamp ?? 0 : null
+}
 /** 本次结果是否为「服务端确实按时间筛选」的空闲结果（#1063 五态）。 */
 const isPeriodVerified = computed(() => isVerifiedFree(currentMeta.value))
 /** 结果可信度提示 key（资源目录 / 状态未知 / 其它）。 */
-const availabilityNoticeKey = computed(() => classroomNoticeKey(currentMeta.value))
+const availabilityNoticeKey = computed(() => expired.value || offline.value
+  ? 'classroom.availability.previous'
+  : classroomNoticeKey(currentMeta.value))
 /** 是否需要展示可信度提示。 */
 const showAvailabilityNotice = computed(() =>
   shouldShowAvailabilityNotice(currentMeta.value, hasSuccessfulQuery.value)
@@ -103,8 +135,9 @@ const resourceTotal = ref(null)
  * #1063：师生候选列表与结果来源必须同域，因此筛选值的语义也必须按角色切换。
  */
 const buildingsFromTeacherDomain = ref(false)
-/** 当前结果所属角色（来自后端 `meta.filter_mode`），用于快照隔离。 */
-const classroomRole = ref('')
+// 首次请求前就要隔离师生，收到结果时再用服务端声明校验。
+const authStore = useAuthStore()
+const classroomRole = computed(() => authStore.isTeacher ? 'teacher' : 'student')
 
 /** 当前角色下该楼栋应提交给后端的值。 */
 const buildingQueryValue = (building) =>
@@ -125,7 +158,7 @@ const queryTimeLabel = computed(() => {
 })
 /** 结果条数文案：只有 period_free 才允许说「空闲」。 */
 const resultCountLabel = computed(() =>
-  tr(classroomCountKey(currentMeta.value), {
+  filtersChanged.value ? t('classroom.filter.changed') : tr(classroomCountKey(currentMeta.value), {
     n: classroomResultCount(currentMeta.value, classrooms.value.length)
   })
 )
@@ -149,10 +182,6 @@ const emptyMode = computed(() =>
 let disposed = false
 let retryTimer = null
 let autoRefreshTimer = null
-let latestRequestId = 0
-let latestBuildingRequestId = 0
-let activeQueryController = null
-let activeBuildingController = null
 let lastAutoQueryAt = 0
 let lastAutoQueryFingerprint = ''
 
@@ -177,71 +206,12 @@ const selectCurrentWeek = () => {
   filters.value.week = ''
 }
 
-const createAbortSignal = (type = 'query') => {
-  if (typeof AbortController === 'undefined') return null
-  if (type === 'query' && activeQueryController) {
-    activeQueryController.abort()
-  }
-  if (type === 'building' && activeBuildingController) {
-    activeBuildingController.abort()
-  }
-  const controller = new AbortController()
-  if (type === 'query') activeQueryController = controller
-  if (type === 'building') activeBuildingController = controller
-  return controller.signal
-}
+const resolveStudentId = () => String(props.studentId || '').trim()
+const requests = createAcademicRequests(resolveStudentId)
+const readClassroomSnapshot = (sid = resolveStudentId()) => readClassroomSnapshotFor(sid, classroomRole.value)
 
-const clearAbortController = (type = 'query', signal = null) => {
-  if (type === 'query' && activeQueryController?.signal === signal) {
-    activeQueryController = null
-  }
-  if (type === 'building' && activeBuildingController?.signal === signal) {
-    activeBuildingController = null
-  }
-}
-
-const resolveStudentId = () => {
-  const sid = String(props.studentId || '').trim()
-  if (sid) return sid
-  return String(localStorage.getItem('hbu_username') || '').trim()
-}
-
-const buildClassroomSnapshotKey = (studentId) => {
-  const sid = String(studentId || '').trim()
-  if (!sid) return ''
-  return `${CLASSROOM_SNAPSHOT_PREFIX}:${sid}`
-}
-
-const readClassroomSnapshot = (studentId = '') => {
-  const sid = String(studentId || resolveStudentId() || '').trim()
-  const key = buildClassroomSnapshotKey(sid)
-  if (!key) return null
-  try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (Number(parsed?.schema_version || 0) !== CLASSROOM_SNAPSHOT_SCHEMA) return null
-    if (String(parsed?.student_id || '').trim() !== sid) return null
-    return {
-      schema_version: CLASSROOM_SNAPSHOT_SCHEMA,
-      student_id: sid,
-      filters: parsed?.filters && typeof parsed.filters === 'object'
-        ? parsed.filters
-        : {},
-      current_meta: parsed?.current_meta && typeof parsed.current_meta === 'object'
-        ? parsed.current_meta
-        : {},
-      classrooms: safeArray(parsed?.classrooms),
-      sync_time: String(parsed?.sync_time || '').trim(),
-      offline: !!parsed?.offline,
-      updated_at: String(parsed?.updated_at || '').trim()
-    }
-  } catch {
-    return null
-  }
-}
-
-const writeClassroomSnapshot = (reason = 'unknown') => {
+// 只在成功读取结果时写入，不能因为切到后台、恢复或卸载就把旧数据刷新为“刚刚”。
+const writeClassroomSnapshot = (queryFilters, timestamp) => {
   const sid = resolveStudentId()
   const key = buildClassroomSnapshotKey(sid)
   if (!sid || !key || !hasSuccessfulQuery.value) return false
@@ -251,14 +221,13 @@ const writeClassroomSnapshot = (reason = 'unknown') => {
       student_id: sid,
       // 角色一并落盘：师生走完全不同的空教室数据源，恢复时据此丢弃跨角色快照
       role: String(classroomRole.value || '').trim(),
-      filters: { ...filters.value },
+      filters: queryFilters,
       current_meta: { ...currentMeta.value },
       classrooms: safeArray(classrooms.value),
       sync_time: String(syncTime.value || '').trim(),
       offline: !!offline.value,
-      updated_at: new Date().toISOString()
+      updated_at: new Date(timestamp).toISOString()
     }))
-    console.log('[Classroom] snapshot saved:', reason)
     return true
   } catch {
     return false
@@ -267,6 +236,7 @@ const writeClassroomSnapshot = (reason = 'unknown') => {
 
 const applyClassroomSnapshot = (snapshot, options = {}) => {
   if (!snapshot) return false
+  displayLimit.value = 50
   filters.value = {
     week: String(snapshot.filters?.week || '').trim(),
     weekday: String(snapshot.filters?.weekday || '').trim(),
@@ -275,12 +245,13 @@ const applyClassroomSnapshot = (snapshot, options = {}) => {
     minSeats: String(snapshot.filters?.minSeats || '').trim(),
     maxSeats: String(snapshot.filters?.maxSeats || '').trim()
   }
-  currentMeta.value = normalizeClassroomMeta(snapshot.current_meta)
-  classroomRole.value = String(snapshot.role || '').trim() || classroomRoleFromMeta(snapshot.current_meta)
+  currentMeta.value = snapshot.current_meta
   classrooms.value = safeArray(snapshot.classrooms)
   syncTime.value = String(snapshot.sync_time || snapshot.updated_at || '').trim()
-  offline.value = options?.markOffline !== false
+  offline.value = snapshot.offline || options?.markOffline !== false
   hasSuccessfulQuery.value = true
+  trackAvailability(snapshot.timestamp, isTestAccountStudentId(snapshot.student_id))
+  rememberFilters()
   if (options?.preserveMessage !== true) {
     errorMsg.value = ''
   }
@@ -293,21 +264,8 @@ const restoreClassroomSnapshot = (options = {}) => {
   return applyClassroomSnapshot(snapshot, options)
 }
 
-const parseSnapshotTimestamp = (snapshot) => {
-  const raw = String(snapshot?.updated_at || snapshot?.sync_time || '').trim()
-  if (!raw) return 0
-  const ts = Date.parse(raw)
-  return Number.isFinite(ts) ? ts : 0
-}
-
-const getSnapshotAgeMs = (snapshot) => {
-  const ts = parseSnapshotTimestamp(snapshot)
-  if (!ts) return Number.POSITIVE_INFINITY
-  return Math.max(0, Date.now() - ts)
-}
-
 // 筛选条件
-const filters = ref({
+const emptyFilters = () => ({
   week: '',
   weekday: '',
   periods: [], // 选中的节次
@@ -316,57 +274,57 @@ const filters = ref({
   maxSeats: ''
 })
 
+const filters = ref(emptyFilters())
+const homeSlot = ref(null)
+const slotTime = computed(() => {
+  const periods = homeSlot.value?.periods
+  if (!periods?.length) return ''
+  return timeSchedule[periods[0] - 1].start + ' – ' + timeSchedule[periods[periods.length - 1] - 1].end
+})
+
 // 选项数据
 // 周次选项：优先使用后端返回的真实周次字典（教师链路），避免用户选中越界周次
 // 被服务端静默忽略（实测非法 zcStr 会返回全量资源目录）。
 const weekOptions = computed(() => resolveWeekOptions(remoteWeekOptions.value))
 // 星期标签经 t() 取词（key 形如 classroom.weekday.1~7），保证语言切换即时生效
-const weekdayOptions = [1, 2, 3, 4, 5, 6, 7].map((value) => ({
+const weekdayOptions = computed(() => [1, 2, 3, 4, 5, 6, 7].map((value) => ({
   value,
   label: t(`classroom.weekday.${value}`)
-}))
-const periodOptions = [
-  { value: 1, label: '08:20-09:05' },
-  { value: 2, label: '09:10-09:55' },
-  { value: 3, label: '10:15-11:00' },
-  { value: 4, label: '11:05-11:50' },
-  { value: 5, label: '14:00-14:45' },
-  { value: 6, label: '14:50-15:35' },
-  { value: 7, label: '15:55-16:40' },
-  { value: 8, label: '16:45-17:30' },
-  { value: 9, label: '18:30-19:15' },
-  { value: 10, label: '19:20-20:05' },
-  { value: 11, label: '20:10-20:55' }
-]
+})))
+const periodOptions = timeSchedule.map(({ p, start, end }) => ({ value: p, label: start + '-' + end }))
 const periodGroups = [
-  { key: 'morning', label: t('classroom.time.morning'), periods: periodOptions.slice(0, 4) },
-  { key: 'afternoon', label: t('classroom.time.afternoon'), periods: periodOptions.slice(4, 8) },
-  { key: 'evening', label: t('classroom.time.evening'), periods: periodOptions.slice(8, 11) }
+  { key: 'morning', labelKey: 'classroom.time.morning', periods: periodOptions.slice(0, 4) },
+  { key: 'afternoon', labelKey: 'classroom.time.afternoon', periods: periodOptions.slice(4, 8) },
+  { key: 'evening', labelKey: 'classroom.time.evening', periods: periodOptions.slice(8, 11) }
 ]
 
 // 获取教学楼列表
 const fetchBuildings = async () => {
-  const requestId = ++latestBuildingRequestId
-  const signal = createAbortSignal('building')
+  const request = requests.begin('building')
+  if (!request.current()) return
+  const { signal } = request
   try {
-    console.log('[Classroom] Fetching buildings...')
-    const { data } = await fetchWithCache('classroom:buildings', async () => {
+    const sid = resolveStudentId()
+    if (!sid) return
+    const key = `classroom:${sid}:${classroomRole.value}:${formatLocalDateKey(new Date())}:buildings`
+    const { data } = await fetchWithCache(key, async () => {
       const res = await axios.get(`${API_BASE}/v2/classroom/buildings`, { signal })
-      console.log('[Classroom] Buildings API response:', res.data)
+
       return res.data
-    }, LONG_TTL)
-    if (disposed || requestId !== latestBuildingRequestId) return
-    console.log('[Classroom] Buildings data:', data)
-    if (data?.success) {
+    }, LONG_TTL, { signal })
+    if (!request.current()) return
+
+    const teacherSource = data?.meta?.source === 'teacher_resource_domain'
+    if (data?.success && teacherSource === (classroomRole.value === 'teacher')) {
       buildings.value = safeArray(data.data)
       // 教师链路：后端返回真实可选周次与全量资源目录条数（#1062/#1063）
       buildingsFromTeacherDomain.value = String(data?.meta?.source || '') === 'teacher_resource_domain'
       remoteWeekOptions.value = normalizeRemoteWeeks(data?.meta?.weeks)
       const total = Number(data?.meta?.resource_total)
       resourceTotal.value = Number.isFinite(total) && total > 0 ? total : null
-      console.log('[Classroom] Buildings loaded:', buildings.value.length)
+
     } else {
-      console.error('[Classroom] Buildings failed:', data)
+
       buildings.value = []
       remoteWeekOptions.value = []
       resourceTotal.value = null
@@ -380,30 +338,13 @@ const fetchBuildings = async () => {
     if (String(e?.name || '').trim() === 'CanceledError' || String(e?.message || '').includes('canceled')) {
       return
     }
-    console.error('获取教学楼失败', e)
-    if (!disposed && requestId === latestBuildingRequestId) {
-      buildings.value = []
-    }
-  } finally {
-    clearAbortController('building', signal)
+    if (request.current()) buildings.value = []
   }
 }
 
 // 节次时间表：**学校真实值**（`GET /admin/pkgl/pkglqxzkb/getJcinfo` 实测，2026-2027-1）。
 // 旧值（第1节 08:00-08:45 / 第9节 19:00-19:45 等）与学校实际不符，属展示错误，已纠正。
-const CLASS_SCHEDULE = [
-  [8, 20, 9, 5],    // 第1节
-  [9, 10, 9, 55],   // 第2节
-  [10, 15, 11, 0],  // 第3节
-  [11, 5, 11, 50],  // 第4节
-  [14, 0, 14, 45],  // 第5节
-  [14, 50, 15, 35], // 第6节
-  [15, 55, 16, 40], // 第7节
-  [16, 45, 17, 30], // 第8节
-  [18, 30, 19, 15], // 第9节
-  [19, 20, 20, 5],  // 第10节
-  [20, 10, 20, 55]  // 第11节
-]
+const CLASS_SCHEDULE = periodClocks
 
 /** 第 1..4 / 5..8 / 9..11 节分别对应上午 / 下午 / 晚上。 */
 const daypartRange = (period) => {
@@ -424,8 +365,34 @@ const buildQueryPayload = (studentId = resolveStudentId()) =>
 const buildCurrentQueryFingerprint = (studentId = resolveStudentId()) => {
   const sid = String(studentId || '').trim()
   if (!sid) return ''
-  return buildClassroomCacheKey(sid, buildQueryPayload(sid), classroomRole.value)
+  return buildClassroomCacheKey(sid, buildQueryPayload(sid), classroomRole.value, homeSlot.value?.date)
 }
+
+// 编辑中的筛选条件不能被较早的响应或延时重试覆盖。只有发起查询与自动回填会更新基准。
+let queryFingerprint = ''
+const rememberFilters = () => {
+  filtersChanged.value = false
+  queryFingerprint = buildCurrentQueryFingerprint()
+}
+const editSlot = () => {
+  homeSlot.value = null
+  if (!loading.value && hasSuccessfulQuery.value) rememberFilters()
+}
+watch(() => buildCurrentQueryFingerprint(), (next) => {
+  if (!queryFingerprint || next === queryFingerprint) return
+  queryFingerprint = ''
+  clearRetryTimer()
+  clearAutoRefreshTimer()
+  requests.cancel('query')
+  loading.value = false
+  filtersChanged.value = true
+  errorMsg.value = ''
+  offline.value = false
+  verifiedAt.value = null
+  hasSuccessfulQuery.value = false
+  classrooms.value = []
+  currentMeta.value = normalizeClassroomMeta({})
+})
 
 const scheduleDeferredAutoRefresh = (reason = 'deferred', delayMs = CLASSROOM_DEFERRED_REFRESH_MS) => {
   clearAutoRefreshTimer()
@@ -441,7 +408,7 @@ const scheduleDeferredAutoRefresh = (reason = 'deferred', delayMs = CLASSROOM_DE
 }
 
 const triggerAutoQuery = async (reason = 'auto', options = {}) => {
-  if (disposed || document.hidden) return false
+  if (disposed || document.hidden || filtersChanged.value) return false
   if (loading.value && !options.force) {
     console.log(`[Classroom] skip auto query while loading: ${reason}`)
     return false
@@ -461,17 +428,11 @@ const triggerAutoQuery = async (reason = 'auto', options = {}) => {
   const minIntervalMs = Number(options?.minIntervalMs) > 0
     ? Number(options.minIntervalMs)
     : CLASSROOM_AUTO_QUERY_COOLDOWN_MS
-  const snapshot = readClassroomSnapshot(sid)
-  const snapshotAge = getSnapshotAgeMs(snapshot)
-  const hasFreshSnapshot = hasSuccessfulQuery.value && snapshotAge < CLASSROOM_SNAPSHOT_FRESH_MS
-
-  if (!options.force && hasFreshSnapshot) {
-    console.log(`[Classroom] skip auto query (${reason}) because snapshot is fresh: ${snapshotAge}ms`)
-    const delay = Math.min(
-      CLASSROOM_SNAPSHOT_FRESH_MS,
-      Math.max(CLASSROOM_DEFERRED_REFRESH_MS, CLASSROOM_SNAPSHOT_FRESH_MS - snapshotAge)
-    )
-    scheduleDeferredAutoRefresh(reason, delay)
+  const snapshot = !homeSlot.value && hasSuccessfulQuery.value ? readClassroomSnapshot(sid) : null
+  const remaining = snapshot && !offline.value && !expired.value && !snapshot.offline
+    ? remainingClassroomTime(snapshot.timestamp, Date.now()) : 0
+  if (!options.force && remaining > 0) {
+    scheduleDeferredAutoRefresh(reason, Math.max(CLASSROOM_DEFERRED_REFRESH_MS, remaining))
     return false
   }
 
@@ -551,6 +512,13 @@ const initLocalMeta = () => {
   }
 }
 
+// 从跨周计划进入时，清空周次却保留原星期会查到另一日。
+// 与首次打开共用默认筛选，仍需用户点查询才请求教务。
+const resetFilters = () => {
+  filters.value = emptyFilters()
+  initLocalMeta()
+}
+
 // 自动重试期间保持 loading（错误文案以 classroom.error.warmupRetry key 标记）
 const WARMUP_RETRY_KEY = 'classroom.error.warmupRetry'
 
@@ -575,37 +543,57 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
     return
   }
   clearRetryTimer()
-  const requestId = ++latestRequestId
-  const signal = createAbortSignal('query')
+  const request = requests.begin('query')
+  if (!request.current()) return
+  const { signal } = request
   loading.value = true
+  rememberFilters()
+  revokeAvailability()
   if (retryCount === 0) errorMsg.value = ''
   if (!preserveResults) {
     classrooms.value = []
   }
-  
-  try {
-    const payload = buildQueryPayload(sid)
-    console.log(`[Classroom] queryClassrooms reason=${reason} retry=${retryCount} payload:`, JSON.stringify(payload))
-    const cacheKey = buildClassroomCacheKey(sid, payload, classroomRole.value)
-    const { data } = await fetchWithCache(cacheKey, async () => {
-      console.log('[Classroom] Making API call for classrooms')
-      const res = await axios.post(`${API_BASE}/v2/classroom/query`, payload, { signal })
-      console.log('[Classroom] API response:', res.data)
-      return res.data
-    }, SHORT_TTL) // 使用 SHORT_TTL 因为空教室数据变化频繁
-    
-    if (disposed || requestId !== latestRequestId) return
 
-    if (data?.success) {
-      classrooms.value = safeArray(data.data)
+  try {
+    const queryFilters = { ...filters.value, periods: [...filters.value.periods] }
+    const payload = buildQueryPayload(sid)
+    const preset = homeSlot.value
+
+    const queryDay = formatLocalDateKey(new Date())
+    const cacheKey = buildClassroomCacheKey(sid, payload, classroomRole.value, preset?.date ?? queryDay)
+    const { data, timestamp, stale, demo } = await fetchWithCache(cacheKey, async () => {
+
+      const res = await axios.post(`${API_BASE}/v2/classroom/query`, payload, { signal })
+
+      return res.data
+    }, SHORT_TTL, { signal, forceRemote: !isAuto || retryCount > 0 })
+
+    if (!request.current() || queryFingerprint !== buildCurrentQueryFingerprint()) return
+    if (formatLocalDateKey(new Date()) !== queryDay) {
+      errorMsg.value = t('classroom.slot.changed')
+      return
+    }
+    const resultRole = data?.meta ? classroomRoleFromMeta(data.meta) : ''
+    if (resultRole && resultRole !== classroomRole.value) {
+      errorMsg.value = t('classroom.error.queryFailed')
+      return
+    }
+    if (data?.success && Array.isArray(data.data)) {
+      if (preset && (!classroomSlotFrom(preset) || !matchesClassroomSlot(preset, data.meta))) {
+        classrooms.value = []
+        currentMeta.value = normalizeClassroomMeta({})
+        hasSuccessfulQuery.value = false
+        errorMsg.value = t('classroom.slot.changed')
+        return
+      }
+      classrooms.value = data.data.filter(room => room && typeof room === 'object' && !Array.isArray(room))
       displayLimit.value = 50 // 重置分页
-      offline.value = !!data.offline
-      syncTime.value = data.sync_time || ''
+      offline.value = !!data.offline || !!stale || (!demo && navigator.onLine === false)
+      syncTime.value = data.sync_time || (timestamp ? new Date(timestamp).toISOString() : '')
       hasSuccessfulQuery.value = true
       // 更新元数据：日期/周次**只**来自后端（#1062）
       if (data.meta) {
-        currentMeta.value = normalizeClassroomMeta(data.meta)
-        classroomRole.value = classroomRoleFromMeta(data.meta)
+        currentMeta.value = normalizeClassroomMeta(data.meta, { rooms: data.data, offline: offline.value, payload })
         // 同步筛选器：星期/节次仅在用户未显式选择时回填。
         // 周次**不回填**：留空即代表「本周」，由后端每次按可靠学期历重新解析，
         // 避免把某次查询的周次固化到筛选器里（#1062：日期/周次来源唯一且一致）。
@@ -617,7 +605,10 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
         // 后端未给 meta：不猜测日期/周次，明确置空（避免显示旧快照的日期）
         currentMeta.value = normalizeClassroomMeta({})
       }
-      writeClassroomSnapshot('query-success')
+      trackAvailability(timestamp, demo)
+      rememberFilters()
+      // 临时课间查询不能改写用户上次主动选的楼栋和筛选条件。
+      if (!preset) writeClassroomSnapshot(queryFilters, timestamp)
     } else {
       if (data?.need_login) {
         offline.value = true
@@ -634,25 +625,27 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
       errorMsg.value = data?.error || t('classroom.error.queryFailed')
     }
   } catch (e) {
-    if (disposed || requestId !== latestRequestId) return
+    if (!request.current()) return
     if (String(e?.name || '').trim() === 'CanceledError' || String(e?.message || '').includes('canceled')) {
       return
     }
-    console.error('查询异常', e)
-    
+
     // 自动重试逻辑
-    if ((e.response && (e.response.status === 502 || e.response.status === 504)) || e.message.includes('Network Error')) {
+    if ([502, 504].includes(e?.response?.status) || String(e?.message || '').includes('Network Error')) {
       if (retryCount < maxRetry.value) {
         // 使用本地数据填充部分 UI，避免完全空白
         if (retryCount === 0 && !currentMeta.value.date_str) initLocalMeta()
-        
+
         errorMsg.value = tr(WARMUP_RETRY_KEY, {
           cur: retryCount + 1,
           max: maxRetry.value
         })
         retryTimer = setTimeout(() => {
           retryTimer = null
-          if (disposed) return
+          if (!request.current() || document.hidden) {
+            if (request.current()) loading.value = false
+            return
+          }
           queryClassrooms(retryCount + 1, {
             preserveResults: true,
             reason: `${reason}:retry`,
@@ -671,11 +664,7 @@ const queryClassrooms = async (retryCount = 0, options = {}) => {
         : t('classroom.error.connectionFailed')
     }
   } finally {
-    clearAbortController('query', signal)
-    if (disposed || requestId !== latestRequestId) return
-    if (!errorMsg.value.includes(t(WARMUP_RETRY_KEY))) {
-      loading.value = false
-    }
+    if (request.current() && retryTimer === null) loading.value = false
   }
 }
 
@@ -695,76 +684,73 @@ const selectTimeRange = (type) => {
   if (type === 'morning') filters.value.periods = [1, 2, 3, 4]
   else if (type === 'afternoon') filters.value.periods = [5, 6, 7, 8]
   else if (type === 'evening') filters.value.periods = [9, 10, 11]
-  else if (type === 'clear') filters.value.periods = []
 }
 
 const handleClassroomVisibilityChange = () => {
   if (document.hidden) {
-    writeClassroomSnapshot('app-hidden')
     clearAutoRefreshTimer()
     return
   }
-  if (restoreClassroomSnapshot({ markOffline: false })) {
-    void triggerAutoQuery('visibility-resume', {
-      preserveResults: true,
-      minIntervalMs: CLASSROOM_AUTO_QUERY_COOLDOWN_MS
-    })
-  }
+  if (filtersChanged.value) return
+  if (!homeSlot.value && !hasSuccessfulQuery.value) restoreClassroomSnapshot({ markOffline: false })
+  void triggerAutoQuery('visibility-resume', { preserveResults: true })
 }
 
-watch(
-  () => props.studentId,
-  (nextSid, prevSid) => {
-    const next = String(nextSid || '').trim()
-    const prev = String(prevSid || '').trim()
-    if (!next || next === prev) return
-    clearAutoRefreshTimer()
-    if (!restoreClassroomSnapshot({ markOffline: false })) {
-      void triggerAutoQuery('student-id-change', {
-        preserveResults: true,
-        force: true
-      })
-      return
-    }
-    void triggerAutoQuery('student-id-change', {
-      preserveResults: true,
-      force: true
-    })
-  }
-)
+const cancelQueries = () => {
+  clearRetryTimer()
+  clearAutoRefreshTimer()
+  requests.clear()
+  verifiedAt.value = null
+  queryFingerprint = ''
+  loading.value = false
+}
 
-onMounted(async () => {
-  initLocalMeta() // 先初始化本地时间显示，包括自动选择节次
-  document.addEventListener('visibilitychange', handleClassroomVisibilityChange)
-  const restored = restoreClassroomSnapshot({ markOffline: false })
-  const buildingsTask = fetchBuildings()
-  if (restored) {
-    void triggerAutoQuery('mounted-with-snapshot', {
-      preserveResults: true,
-      force: true
-    })
-  } else {
-    void triggerAutoQuery('mounted-no-snapshot', {
-      preserveResults: true,
-      force: true
-    })
+const loadClassroom = (initial = null) => {
+  homeSlot.value = classroomRole.value === 'student' ? classroomSlotFrom(initial) : null
+  if (homeSlot.value) filters.value = filtersForSlot(homeSlot.value)
+  else initLocalMeta()
+  rememberFilters()
+  if (initial && !homeSlot.value) {
+    filtersChanged.value = true
+    errorMsg.value = t('classroom.slot.changed')
+    void fetchBuildings()
+    return
   }
-  await Promise.allSettled([buildingsTask])
+  const restored = !homeSlot.value && restoreClassroomSnapshot({ markOffline: false })
+  void fetchBuildings()
+  void triggerAutoQuery('open', { preserveResults: true, force: !restored })
+}
+
+watch([resolveStudentId, classroomRole], () => {
+  cancelQueries()
+  buildings.value = []
+  remoteWeekOptions.value = []
+  resourceTotal.value = null
+  buildingsFromTeacherDomain.value = false
+  currentMeta.value = normalizeClassroomMeta({})
+  classrooms.value = []
+  filters.value = emptyFilters()
+  syncTime.value = ''
+  offline.value = false
+  hasSuccessfulQuery.value = false
+  filtersChanged.value = false
+  expired.value = false
+  homeSlot.value = null
+  lastAutoQueryFingerprint = ''
+  errorMsg.value = ''
+  if (resolveStudentId()) loadClassroom()
+})
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', handleClassroomVisibilityChange)
+  loadClassroom(props.initialSlot)
 })
 
 onBeforeUnmount(() => {
-  writeClassroomSnapshot('component-unmount')
   disposed = true
+  requests.dispose()
   document.removeEventListener('visibilitychange', handleClassroomVisibilityChange)
-  clearRetryTimer()
-  clearAutoRefreshTimer()
-  activeQueryController?.abort?.()
-  activeBuildingController?.abort?.()
-  activeQueryController = null
-  activeBuildingController = null
-  // 使所有未完成请求结果失效
-  latestRequestId += 1
-  latestBuildingRequestId += 1
+  cancelQueries()
 })
 </script>
 
@@ -781,7 +767,22 @@ onBeforeUnmount(() => {
     <!-- Main Content -->
     <main class="flex-1 flex flex-col gap-5 pb-24">
       <!-- Filter Section -->
-      <section class="px-4 flex flex-col gap-3">
+      <div v-if="homeSlot" class="classroom-slot mx-4 flex items-center gap-2 text-sm">
+        <div class="min-w-0 flex-1">
+          <span class="block text-xs text-on-surface-variant">
+            {{ homeSlot.week ? tr('classroom.slot.request', { date: homeSlot.date }) : t('classroom.slot.caption') }}
+          </span>
+          <strong>{{ slotTime }}</strong>
+        </div>
+        <button type="button" class="text-sm text-primary min-h-11 px-2" @click="editSlot">
+          {{ t('classroom.slot.change') }}
+        </button>
+        <button type="button" class="text-primary size-11 shrink-0" :disabled="loading"
+          :aria-label="t('common.refresh')" @click="handleManualQuery">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">refresh</span>
+        </button>
+      </div>
+      <section v-else class="px-4 flex flex-col gap-3">
         <!-- Quick Time Selection -->
         <div class="grid grid-cols-3 gap-2">
           <button
@@ -823,84 +824,70 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Detailed Filters -->
-        <div class="flex flex-col gap-3 bg-surface-container-lowest p-4 rounded-[24px] shadow-[0_4px_15px_rgba(0,0,0,0.03)] mt-2">
+        <div class="academic-panel flex flex-col gap-3 bg-surface-container-lowest p-4 rounded-[24px] shadow-[0_4px_15px_rgba(0,0,0,0.03)] mt-2">
           <!-- Building -->
           <div class="flex items-center">
             <span class="classroom-filter-label text-xs font-medium w-12 shrink-0">{{ t('classroom.filter.building') }}</span>
-            <div class="flex overflow-x-auto no-scrollbar gap-2 pb-1">
+            <HorizontalChoices v-slot="{ choice }" :label="t('classroom.filter.building')">
               <button
                 @click="filters.building = ''"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  !filters.building ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
+                v-bind="choice(!filters.building)"
               >{{ t('classroom.filter.all') }}</button>
               <button
                 v-for="b in buildings.filter(b => b.code)"
                 :key="b.code"
                 @click="filters.building = buildingQueryValue(b)"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  filters.building === buildingQueryValue(b) ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
+                v-bind="choice(filters.building === buildingQueryValue(b))"
               >{{ displayBuildingName(b.name) }}</button>
-            </div>
+            </HorizontalChoices>
           </div>
 
           <!-- Week -->
           <div class="flex items-center">
             <span class="classroom-filter-label text-xs font-medium w-12 shrink-0">{{ t('classroom.filter.week') }}</span>
-            <div class="flex overflow-x-auto no-scrollbar gap-2 pb-1">
+            <HorizontalChoices v-slot="{ choice }" :label="t('classroom.filter.week')">
               <button
                 @click="selectCurrentWeek"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  !filters.week ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
-              >{{ currentMeta.week ? tr('classroom.week.currentWithRange', { n: currentMeta.week }) : t('classroom.week.current') }}</button>
+                v-bind="choice(!filters.week)"
+              >{{ !filters.week && currentMeta.week ? tr('classroom.week.currentWithRange', { n: currentMeta.week }) : t('classroom.week.current') }}</button>
               <button
                 v-for="w in weekOptions"
                 :key="w"
                 @click="filters.week = w"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  Number(filters.week) === w ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
+                v-bind="choice(Number(filters.week) === w)"
               >{{ tr('classroom.week.nth', { n: w }) }}</button>
-            </div>
+            </HorizontalChoices>
           </div>
 
           <!-- Day -->
           <div class="flex items-center">
             <span class="classroom-filter-label text-xs font-medium w-12 shrink-0">{{ t('classroom.filter.weekday') }}</span>
-            <div class="flex overflow-x-auto no-scrollbar gap-2 pb-1">
+            <HorizontalChoices v-slot="{ choice }" :label="t('classroom.filter.weekday')">
               <button
                 v-for="w in weekdayOptions"
                 :key="w.value"
                 @click="filters.weekday = w.value"
-                :class="[
-                  'px-3 py-1.5 rounded-full text-xs font-medium shrink-0',
-                  Number(filters.weekday) === w.value ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-surface-container-lowest border border-outline-variant/50 text-on-surface-variant'
-                ]"
+                v-bind="choice(Number(filters.weekday) === w.value)"
               >{{ w.label }}</button>
-            </div>
+            </HorizontalChoices>
           </div>
 
           <!-- Periods (multi-select) -->
-          <div class="flex items-start">
-            <span class="classroom-filter-label text-xs font-medium w-12 shrink-0 pt-2">{{ t('classroom.filter.period') }}</span>
+          <div class="flex flex-wrap items-start gap-y-2" role="group" :aria-label="t('classroom.filter.period')">
+            <span class="classroom-filter-label text-xs font-medium min-w-12 shrink-0 pt-2">{{ t('classroom.filter.period') }}</span>
             <div class="classroom-period-groups">
               <div
                 v-for="group in periodGroups"
                 :key="group.key"
                 class="classroom-period-row"
               >
-                <span class="classroom-period-row-label">{{ group.label }}</span>
+                <span class="classroom-period-row-label">{{ t(group.labelKey) }}</span>
                 <div class="classroom-period-row-buttons">
                   <button
                     v-for="p in group.periods"
                     :key="p.value"
                     @click="togglePeriod(p.value)"
+                    :aria-pressed="filters.periods.includes(p.value)"
                     :aria-label="tr('classroom.period.aria', { n: p.value })"
                     :title="tr('classroom.period.title', { n: p.value })"
                     :class="[
@@ -920,10 +907,10 @@ onBeforeUnmount(() => {
 
           <!-- Footer: count + reset + query -->
           <div class="mt-2 flex justify-between items-center pt-3 border-t border-surface-variant">
-            <span class="text-on-surface-variant text-sm" data-testid="classroom-count-label">
-              {{ resultCountLabel }}
+            <span class="text-on-surface-variant text-sm" data-testid="classroom-count-label" aria-live="polite">
+              {{ hasSuccessfulQuery || filtersChanged ? resultCountLabel : '' }}
             </span>
-            <button class="text-primary text-xs font-medium flex items-center gap-1" @click="selectTimeRange('clear'); filters.building = ''; filters.week = ''">
+            <button type="button" class="text-primary text-xs font-medium flex items-center gap-1" @click="resetFilters">
               <span class="material-symbols-outlined text-[16px]">filter_alt_off</span>
               {{ t('classroom.filter.reset') }}
             </button>
@@ -947,7 +934,7 @@ onBeforeUnmount(() => {
 
       <!-- 结果可信度提示（#1063 五态）：非 period_free 时明确说明结果**不代表时段空闲** -->
       <div
-        v-if="!errorMsg && showAvailabilityNotice"
+        v-if="!loading && !errorMsg && showAvailabilityNotice"
         class="mx-4 px-4 py-3 rounded-xl bg-surface-container text-on-surface-variant text-xs leading-relaxed"
         data-testid="classroom-availability-notice"
       >
@@ -956,7 +943,7 @@ onBeforeUnmount(() => {
 
       <!-- Results List -->
       <section class="px-4 flex flex-col gap-3">
-        <div v-if="hasSuccessfulQuery || classrooms.length > 0" class="classroom-result-meta" data-testid="classroom-result-meta">
+        <div v-if="hasSuccessfulQuery || classrooms.length > 0" class="classroom-result-meta" data-testid="classroom-result-meta" aria-live="polite">
           <span>{{ t('classroom.meta.datePrefix') }}<strong>{{ queryDateLabel || t('classroom.meta.dateUnknown') }}</strong></span>
           <span v-if="queryCalendarLabel">{{ queryCalendarLabel }}</span>
           <span v-if="currentMeta.periods_str">{{ currentMeta.periods_str }}</span>
@@ -975,8 +962,8 @@ onBeforeUnmount(() => {
         <!-- Classroom Cards -->
         <div
           v-for="room in displayedClassrooms"
-          :key="room.id"
-          class="bg-surface-container-lowest rounded-[24px] p-5 shadow-[0_4px_15px_rgba(0,0,0,0.03)] border border-outline-variant/10 flex flex-col gap-3 relative overflow-hidden"
+          :key="room.id || room.code || room.name"
+          class="academic-panel bg-surface-container-lowest rounded-[24px] p-5 shadow-[0_4px_15px_rgba(0,0,0,0.03)] border border-outline-variant/10 flex flex-col gap-3 relative overflow-hidden"
         >
           <div class="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-success-teal/10 to-transparent rounded-bl-full pointer-events-none"></div>
           <div class="flex justify-between items-start">
@@ -995,7 +982,7 @@ onBeforeUnmount(() => {
                   data-testid="classroom-badge-unverified"
                 >{{ t(roomBadgeKey) }}</span>
               </h3>
-              <span class="text-secondary text-sm mt-1">{{ room.type || room.campus }}</span>
+              <span class="text-on-surface-variant text-sm mt-1">{{ room.type || room.campus }}</span>
             </div>
             <div class="flex flex-col items-end">
               <span class="text-primary text-xl font-bold">{{ room.seats }}</span>
@@ -1047,6 +1034,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.classroom-slot {
+  padding: 8px 10px 8px 16px;
+  border-radius: 18px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+
 .classroom-filter-label {
   color: #334155;
 }
@@ -1060,7 +1055,8 @@ onBeforeUnmount(() => {
 
 .classroom-period-groups {
   display: flex;
-  flex: 1;
+  /* Let the field name wrap above the grid before clipping the last period. */
+  flex: 1 1 254px;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
@@ -1068,7 +1064,7 @@ onBeforeUnmount(() => {
 
 .classroom-period-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 192px;
   align-items: center;
   gap: 8px;
 }
@@ -1077,8 +1073,8 @@ onBeforeUnmount(() => {
   color: #64748b;
   font-size: 11px;
   font-weight: 700;
-  line-height: 1;
-  text-align: right;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .classroom-period-row-buttons {
@@ -1089,6 +1085,11 @@ onBeforeUnmount(() => {
 
 .classroom-period-row:last-child .classroom-period-row-buttons {
   grid-template-columns: repeat(3, 42px);
+}
+
+@media (max-width: 319px) {
+  .classroom-period-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .classroom-period-row-buttons { grid-template-columns: repeat(auto-fit, 42px); }
 }
 
 .classroom-result-meta {
@@ -1109,7 +1110,7 @@ onBeforeUnmount(() => {
 }
 
 .classroom-result-meta-time {
-  color: #94a3b8;
+  color: #475569;
   font-weight: 500;
 }
 

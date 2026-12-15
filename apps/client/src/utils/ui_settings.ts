@@ -1,7 +1,9 @@
-import { effectScope, reactive, watch } from 'vue'
+import { effectScope, reactive, readonly, watch } from 'vue'
 import {
   buildDefaultWorkspaceLayout,
+  hasUiPreset,
   HOME_MODULE_ORDER_DEFAULT,
+  HOME_LAYOUTS,
   HOME_WIDGET_ORDER_DEFAULT,
   NOTIFICATION_CARD_ORDER_DEFAULT,
   SYSTEM_UI_SETTINGS,
@@ -9,8 +11,12 @@ import {
 } from '../config/ui_settings'
 import type { UiSettingsProfile, VisualEffectsMode, WorkspaceLayout } from '../config/ui_settings'
 import { isNightModeEnabled, NIGHT_MODE_CHANGED_EVENT } from './night_mode'
+import { applyThemePreset } from './theme-bridge'
+import { syncWidgetThemeColor } from './widgetAppearance'
 import { isCustomJavaScriptAllowed } from '../config/app_store_policy'
-import { isLowCapabilityWebView, type DeviceCapabilityProbe } from '../platform/runtime'
+import {
+  isLiquidGlassSupported, isLowCapabilityWebView, OPAQUE_SURFACES_QUERY, type DeviceCapabilityProbe
+} from '../platform/runtime'
 
 const DARK_UI_TEXT = '#e2e8f0'
 const DARK_UI_MUTED = '#94a3b8'
@@ -18,11 +24,8 @@ const DARK_UI_BG_GRADIENT = 'linear-gradient(180deg, #0f172a 0%, #1e293b 100%)'
 
 const STORAGE_KEY = 'hbu_ui_settings_v2'
 
-const CARD_STYLES = ['glass', 'solid', 'outline']
-const NAV_STYLES = ['floating', 'pill', 'compact']
-const DENSITY_STYLES = ['comfortable', 'balanced', 'compact']
-const ICON_STYLES = ['duotone', 'line', 'mono']
-const DECOR_STYLES = ['mesh', 'grain', 'none']
+const NAV_STYLES = ['floating', 'pill', 'compact'] as const
+const DENSITY_STYLES = ['comfortable', 'balanced', 'compact'] as const
 const SCHEDULE_COURSE_CARD_STYLES = ['modern', 'traditional', 'class']
 const SCHEDULE_VIEW_MODES = ['all', 'courses', 'events']
 // #1116：冲突显示方式只接受两个稳定值，缺失/旧配置/非法值一律回退 merged
@@ -43,6 +46,18 @@ const resolveEffectiveVisualEffects = (
 }
 
 type UiSettingsState = typeof SYSTEM_UI_SETTINGS
+
+const liquidState = reactive({ active: false, supported: false })
+export const useLiquidGlassState = () => readonly(liquidState)
+
+export const resolveAppearance = (settings: UiSettingsState, probe?: DeviceCapabilityProbe) => {
+  const fullTheme = settings.appearanceTheme === 'liquid-glass'
+  const supported = isLiquidGlassSupported(probe)
+  const active = fullTheme && settings.visualEffects !== 'reduced' && supported
+  const effects = active ? 'standard' : resolveEffectiveVisualEffects(settings.visualEffects, probe)
+  const lightweight = fullTheme && !active
+  return { fullTheme, active, supported, lightweight, effects }
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object'
@@ -68,28 +83,17 @@ const makeRgba = (hex: string, alpha: number) => {
   return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`
 }
 
-const normalizeProfile = (profile: Partial<UiSettingsProfile> | null | undefined = {}) => {
-  const base = { ...SYSTEM_UI_SETTINGS.profile }
-  const next: UiSettingsProfile = { ...base, ...(profile || {}) }
-  if (!CARD_STYLES.includes(next.cardStyle)) next.cardStyle = base.cardStyle
-  if (!NAV_STYLES.includes(next.navStyle)) next.navStyle = base.navStyle
-  if (!DENSITY_STYLES.includes(next.density)) next.density = base.density
-  if (!ICON_STYLES.includes(next.iconStyle)) next.iconStyle = base.iconStyle
-  if (!DECOR_STYLES.includes(next.decor)) next.decor = base.decor
-  return next
+const normalizeProfile = (raw: unknown): UiSettingsProfile => {
+  const defaults = SYSTEM_UI_SETTINGS.profile
+  const profile = isRecord(raw) ? raw : {}
+  return {
+    navStyle: NAV_STYLES.find(key => key === profile.navStyle) ?? defaults.navStyle,
+    density: DENSITY_STYLES.find(key => key === profile.density) ?? defaults.density
+  }
 }
 
 const isProfileEqual = (a: UiSettingsProfile, b: UiSettingsProfile) =>
-  CARD_STYLES.includes(a.cardStyle) &&
-  NAV_STYLES.includes(a.navStyle) &&
-  DENSITY_STYLES.includes(a.density) &&
-  ICON_STYLES.includes(a.iconStyle) &&
-  DECOR_STYLES.includes(a.decor) &&
-  a.cardStyle === b.cardStyle &&
-  a.navStyle === b.navStyle &&
-  a.density === b.density &&
-  a.iconStyle === b.iconStyle &&
-  a.decor === b.decor
+  a.navStyle === b.navStyle && a.density === b.density
 
 const normalizeOrderedKeys = <T extends string>(rawList: unknown, defaults: readonly T[]): T[] => {
   const seen = new Set<string>()
@@ -163,11 +167,17 @@ const normalizeSettings = (raw: unknown): UiSettingsState => {
   const merged: UiSettingsState = {
     ...base,
     ...(raw as Partial<UiSettingsState>),
-    profile: normalizeProfile(raw.profile as Partial<UiSettingsProfile> | undefined),
+    profile: normalizeProfile(raw.profile),
     workspaceLayout: normalizeWorkspaceLayout(raw.workspaceLayout)
   }
 
-  if (!UI_PRESETS[merged.preset]) {
+  // 早期版本没有主题字段，只提供底栏试验。已有明确主题时始终以它为准。
+  const legacyGlass = raw.appearanceTheme === undefined && isRecord(raw.profile) && raw.profile.cardStyle === 'liquid'
+  merged.appearanceTheme = raw.appearanceTheme === 'liquid-glass' || legacyGlass ? 'liquid-glass' : 'classic'
+  // 旧版日程首页已经下线。只迁移布局，保留用户的动效、常用项和主题。
+  if (raw.homeLayout === 'timeline') merged.homeLayout = 'glance'
+  else if (!HOME_LAYOUTS.includes(merged.homeLayout)) merged.homeLayout = base.homeLayout
+  if (!hasUiPreset(merged.preset)) {
     merged.preset = base.preset
   }
   merged.customCss = typeof merged.customCss === 'string' ? merged.customCss : ''
@@ -200,8 +210,6 @@ const normalizeSettings = (raw: unknown): UiSettingsState => {
   )
     ? (merged.visualEffects as VisualEffectsMode)
     : base.visualEffects
-  merged.profile = normalizeProfile(merged.profile)
-  merged.workspaceLayout = normalizeWorkspaceLayout(merged.workspaceLayout)
   return merged
 }
 
@@ -256,12 +264,16 @@ const applyCustomCode = (settings: UiSettingsState) => {
 const applyUiSettings = (settings: UiSettingsState) => {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  const currentPreset = UI_PRESETS[settings.preset] || UI_PRESETS[SYSTEM_UI_SETTINGS.preset]
+  const currentPreset = UI_PRESETS[hasUiPreset(settings.preset) ? settings.preset : SYSTEM_UI_SETTINGS.preset]
   // 夜晚模式开关与暗色分类预设都应注入暗色语义 token（内联变量优先级高于 dark-mode.css）
   const isDark = currentPreset?.category === 'dark' || isNightModeEnabled()
   const textColor = isDark ? DARK_UI_TEXT : settings.text
   const mutedColor = isDark ? DARK_UI_MUTED : settings.muted
-  const bgGradient = isDark ? DARK_UI_BG_GRADIENT : settings.background
+  const { fullTheme, active, supported, lightweight, effects: effectiveVisualEffects } = resolveAppearance(settings)
+  const effectiveLiquidGlass = active ? 'on' : 'off'
+  const bgGradient = fullTheme
+    ? 'var(--lg-scene)'
+    : isDark ? DARK_UI_BG_GRADIENT : settings.background
 
   const surface = isDark
     ? `rgba(15, 23, 42, ${settings.surfaceOpacity})`
@@ -290,9 +302,6 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.style.setProperty('--ui-font-scale', String(settings.fontScale))
   root.style.setProperty('--ui-space-scale', String(settings.spaceScale))
 
-  // 同步主题色到 Android 小组件
-  import('./widget_bridge').then(m => m.writeWidgetThemeColor(settings.primary)).catch(() => {})
-  const effectiveVisualEffects = resolveEffectiveVisualEffects(settings.visualEffects)
   const effectiveMotionScale =
     effectiveVisualEffects === 'reduced'
       ? Math.min(settings.motionScale, 0.35)
@@ -313,8 +322,9 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.style.setProperty('--glass-border', border)
   root.style.setProperty('--text-color', textColor)
 
-  const backdropBlur = effectiveVisualEffects === 'reduced' ? '0px' : '12px'
-  const backdropBlurStrong = effectiveVisualEffects === 'reduced' ? '0px' : '16px'
+  const omitBlur = lightweight || effectiveVisualEffects === 'reduced'
+  const backdropBlur = omitBlur ? '0px' : '12px'
+  const backdropBlurStrong = omitBlur ? '0px' : '16px'
   const cardBg = isDark ? 'rgba(30, 41, 59, 0.92)' : 'rgba(255, 255, 255, 0.94)'
   const surfaceElevated = isDark ? '#1e293b' : '#ffffff'
 
@@ -322,44 +332,40 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.style.setProperty('--ui-backdrop-blur-strong', backdropBlurStrong)
   root.style.setProperty('--ui-card-bg', cardBg)
   root.style.setProperty('--ui-surface-elevated', surfaceElevated)
+  root.style.setProperty('--lg-blur', effectiveLiquidGlass === 'on' ? '14px' : backdropBlur)
+  root.style.setProperty('--lg-blur-strong', effectiveLiquidGlass === 'on' ? '18px' : backdropBlurStrong)
+  root.style.setProperty('--lg-saturate', effectiveLiquidGlass === 'on' ? '195%' : '130%')
 
   root.setAttribute('data-theme', settings.preset)
-  root.setAttribute('data-ui-card', settings.profile.cardStyle)
+  root.setAttribute('data-ui-appearance', settings.appearanceTheme)
   root.setAttribute('data-ui-nav', settings.profile.navStyle)
   root.setAttribute('data-ui-density', settings.profile.density)
-  root.setAttribute('data-ui-icon', settings.profile.iconStyle)
-  root.setAttribute('data-ui-decor', settings.profile.decor)
   root.setAttribute('data-ui-effects-mode', settings.visualEffects)
   root.setAttribute('data-ui-effects', effectiveVisualEffects)
+  root.setAttribute('data-ui-liquid', effectiveLiquidGlass)
+  root.setAttribute('data-ui-liquid-supported', supported ? '1' : '0')
+  liquidState.supported = supported
+  liquidState.active = active
 
   applyCustomCode(settings)
 }
 
 const flushUiSettings = () => {
   const normalized = normalizeSettings(state)
-  let needsPatch = false
   const stateRecord = state as Record<string, unknown>
   for (const key of Object.keys(normalized)) {
     if (key === 'profile' || key === 'workspaceLayout') continue
     if (stateRecord[key] !== normalized[key as keyof UiSettingsState]) {
-      needsPatch = true
       stateRecord[key] = normalized[key as keyof UiSettingsState]
     }
   }
   if (!isProfileEqual(normalized.profile, state.profile)) {
-    needsPatch = true
     state.profile = { ...normalized.profile }
   }
   const nextLayoutText = JSON.stringify(normalized.workspaceLayout)
   const prevLayoutText = JSON.stringify(state.workspaceLayout)
   if (nextLayoutText !== prevLayoutText) {
-    needsPatch = true
     state.workspaceLayout = cloneWorkspaceLayout(normalized.workspaceLayout)
-  }
-  if (!needsPatch) {
-    storeSettings(normalized)
-    applyUiSettings(normalized)
-    return
   }
   storeSettings(normalized)
   applyUiSettings(normalized)
@@ -379,56 +385,52 @@ const initUiSettings = () => {
       applyUiSettings(normalizeSettings(state))
     })
     if (typeof window.matchMedia === 'function') {
-      const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
-      const onMotionPreferenceChange = () => {
-        if (state.visualEffects === 'auto') {
+      const onDisplayPreferenceChange = () => {
+        if (state.visualEffects === 'auto' || state.appearanceTheme === 'liquid-glass') {
           applyUiSettings(normalizeSettings(state))
         }
       }
-      if (typeof motionQuery.addEventListener === 'function') {
-        motionQuery.addEventListener('change', onMotionPreferenceChange)
-      } else if (typeof motionQuery.addListener === 'function') {
-        motionQuery.addListener(onMotionPreferenceChange)
+      for (const condition of ['(prefers-reduced-motion: reduce)', OPAQUE_SURFACES_QUERY]) {
+        const query = window.matchMedia(condition)
+        if (typeof query.addEventListener === 'function') {
+          query.addEventListener('change', onDisplayPreferenceChange)
+        } else if (typeof query.addListener === 'function') {
+          query.addListener(onDisplayPreferenceChange)
+        }
       }
     }
   }
 
   scope = effectScope()
   scope.run(() => {
-    const sync = () => {
-      const normalized = normalizeSettings(state)
-      const stateRecord = state as Record<string, unknown>
-      for (const key of Object.keys(normalized)) {
-        if (key === 'profile' || key === 'workspaceLayout') continue
-        if (stateRecord[key] !== normalized[key as keyof UiSettingsState]) {
-          stateRecord[key] = normalized[key as keyof UiSettingsState]
-        }
-      }
-      if (!isProfileEqual(normalized.profile, state.profile)) {
-        state.profile = { ...normalized.profile }
-      }
-      if (JSON.stringify(normalized.workspaceLayout) !== JSON.stringify(state.workspaceLayout)) {
-        state.workspaceLayout = cloneWorkspaceLayout(normalized.workspaceLayout)
-      }
-      storeSettings(normalized)
-      applyUiSettings(normalized)
-    }
-    sync()
-    watch(state, sync, { deep: true })
+    flushUiSettings()
+    watch(() => state.primary, syncWidgetThemeColor, { immediate: true })
+    watch(() => state.preset, applyThemePreset)
+    watch(state, flushUiSettings, { deep: true })
   })
 }
 
 const useUiSettings = () => state
 
-const applyPreset = (presetKey: string) => {
+const applyPalette = (presetKey: string) => {
+  if (!hasUiPreset(presetKey)) return
   const preset = UI_PRESETS[presetKey]
-  if (!preset) return
   state.preset = presetKey
   state.primary = preset.primary
   state.secondary = preset.secondary
   state.background = preset.background
   state.text = preset.text
   state.muted = preset.muted
+  return preset
+}
+
+// A legacy dark palette overrides the light/system switch. Let the user
+// release that override without resetting their motion, spacing or layout.
+const restoreDefaultPalette = () => { applyPalette(SYSTEM_UI_SETTINGS.preset) }
+
+const applyPreset = (presetKey: string) => {
+  const preset = applyPalette(presetKey)
+  if (!preset) return
   if (typeof preset.surfaceOpacity === 'number') state.surfaceOpacity = preset.surfaceOpacity
   if (typeof preset.borderOpacity === 'number') state.borderOpacity = preset.borderOpacity
   if (typeof preset.radiusScale === 'number') state.radiusScale = preset.radiusScale
@@ -454,6 +456,7 @@ export {
   initUiSettings,
   useUiSettings,
   applyPreset,
+  restoreDefaultPalette,
   resetUiSettings,
   applyUiSettingsSnapshot,
   applyUiSettings,
@@ -462,5 +465,6 @@ export {
   cloneWorkspaceLayout,
   normalizeSettings,
   resolveEffectiveVisualEffects,
+  isLiquidGlassSupported,
   UI_PRESETS
 }

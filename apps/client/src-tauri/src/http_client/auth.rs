@@ -616,7 +616,7 @@ impl HbutClient {
         let identity = self.resolve_jwxt_identity(&landing_html).await?;
         let role = identity
             .as_ref()
-            .map(|i| crate::IdentityRole::from_jwxt_role_id(&i.role_id))
+            .map(|i| IdentityRole::from_jwxt_role_id(&i.role_id))
             .unwrap_or_default();
         if role.is_teacher() {
             let identity = identity.expect("教师身份必然带有身份信息");
@@ -628,7 +628,7 @@ impl HbutClient {
             return Ok(UserInfo {
                 student_id: identity.account_id,
                 student_name: identity.name,
-                role: crate::IdentityRole::Teacher,
+                role: IdentityRole::Teacher,
                 ..Default::default()
             });
         }
@@ -716,15 +716,19 @@ impl HbutClient {
         let response = match self.client.get(&login_url).send().await {
             Ok(resp) => resp,
             Err(first_err) => {
-                println!("[警告] 获取登录页失败，尝试清理会话后重试: {}", first_err);
-                self.clear_session();
+                // 短暂断网不能视为登出，也不能清除当前账号持久化的会话。
+                let first_err = first_err.without_url();
+                log::warn!("获取登录页失败，稍后重试: {first_err}");
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
                 self.client
                     .get(&login_url)
                     .send()
                     .await
                     .map_err(|retry_err| {
-                        format!("获取登录页失败: {}; 重试仍失败: {}", first_err, retry_err)
+                        format!(
+                            "获取登录页失败: {first_err}; 重试仍失败: {}",
+                            retry_err.without_url()
+                        )
                     })?
             }
         };
@@ -1106,7 +1110,7 @@ impl HbutClient {
             self.is_logged_in = true;
             self.set_chaoxing_login_mode(false);
             self.user_info = Some(user_info.clone());
-            self.save_cookie_snapshot_to_file();
+            self.save_account_snapshot(&user_info.student_id);
             return Ok(user_info);
         } else {
             crate::hbut_debug!("[Auth] 服务登录成功: {}", service_url);
@@ -1406,7 +1410,7 @@ impl HbutClient {
         let mut healed_once = false;
         for attempt in 0..max_retries {
             *stage = LoginStage::FetchLoginPage;
-            let mut page_info = match self.login_fetch_login_page().await {
+            let page_info = match self.login_fetch_login_page().await {
                 Ok(page) => page,
                 Err(err) => {
                     // 登录页获取/解析失败：未收到认证服务器响应，不占 60s 冷却，仅记短 backoff
@@ -1429,7 +1433,7 @@ impl HbutClient {
                         self.is_logged_in = true;
                         self.set_chaoxing_login_mode(false);
                         self.user_info = Some(user_info.clone());
-                        self.save_cookie_snapshot_to_file();
+                        self.save_account_snapshot(&user_info.student_id);
                         return Ok(user_info);
                     }
                     Err(err) => {
@@ -1438,7 +1442,7 @@ impl HbutClient {
                             crate::hbut_debug!(
                                 "[Auth] 教务会话落地失败，执行一次定向自愈后重走正常登录"
                             );
-                            self.reset_hbut_auth_cookies();
+                            self.reset_hbut_auth_cookies()?;
                             // 重新拉取登录页：清掉认证 Cookie 后 CAS 应返回真正的登录表单
                             continue;
                         }
@@ -1707,7 +1711,7 @@ impl HbutClient {
             self.is_logged_in = true;
             self.set_chaoxing_login_mode(false);
             self.user_info = Some(user_info.clone());
-            self.save_cookie_snapshot_to_file();
+            self.save_account_snapshot(&user_info.student_id);
 
             // 避免启动时触发频繁登录/验证码，SSO Token 改为按需获取
 

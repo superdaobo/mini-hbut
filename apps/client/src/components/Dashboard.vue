@@ -1,20 +1,27 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
+import { ref, shallowRef, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
 defineOptions({ name: 'Dashboard' })
 import axios from 'axios'
 import { fetchWithCache, getCachedData, setCachedData, DEFAULT_SWR_OPTIONS } from '../utils/api'
 import { showToast } from '../utils/toast'
-import { openExternal } from '../utils/external_link'
 import { stripMarkdown } from '../utils/markdown_text.js'
 import { useHomeNoticeCenter } from '../features/home/useHomeNoticeCenter'
+import { weatherLabel } from '../features/home/weatherLabels'
 import { useDashboardWeather } from '../features/home/useDashboardWeather'
-import { useDashboardLayoutDrag } from '../features/home/useDashboardLayoutDrag'
 import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntries'
+import { useHomeDirectoryTabs } from '../features/home/useHomeDirectoryTabs'
+import { useHomeRoutine } from '../features/home/useHomeRoutine'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'
-import ThemeModuleIcon from './icons/ThemeModuleIcon.vue'
-import LayoutCollisionFxLayer from './LayoutCollisionFxLayer.vue'
-import SortableSurface from './SortableSurface.vue'
-import { readScheduleLockDetail } from '../utils/schedule_prefetch.js'
+import { periodTimeMap } from '../domain/academicPeriods'
+import { formatLocalDateKey } from '../domain/civilDate'
+import { agendaDate, buildHomeAgenda, coursePeriodRange } from '../features/home/agenda'
+import { useHomeInsights } from '../features/home/useHomeInsights'
+import HomeFocusList from '../features/home/HomeFocusList.vue'
+import HomeSearchAnswer from '../features/home/HomeSearchAnswer.vue'
+import HomeServiceIcon from '../features/home/HomeServiceIcon.vue'
+import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../features/home/homeCatalog'
+import { readStoredSemesterMeta as readCachedScheduleMeta } from '../utils/semester.js'
+import { readScheduleLockDetail, updateStoredScheduleMeta } from '../utils/schedule_prefetch.js'
 import { useUiSettings } from '../utils/ui_settings'
 import { buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
 import { getTemperatureColor, getTemperatureRangeStyle } from '../utils/weather_visuals'
@@ -25,7 +32,8 @@ import { filterModulesForRole, isTeacherRole, isViewAllowedForRole } from '../co
 // 首页模块/分类/快捷入口元数据（#1021 从本文件抽出，抽取为零行为变化）
 import { BASE_MODULES, buildModuleCategories } from '../config/dashboard_modules'
 import { useTeacherHome } from '../features/teacher/composables/useTeacherHome'
-import TeacherTodayCard from '../features/teacher/components/TeacherTodayCard.vue'
+import HomeAgenda from '../features/home/HomeAgenda.vue'
+import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
 import HomeRecommendedApps from '../features/appCenter/components/HomeRecommendedApps.vue'
 import AppDetailModal from '../features/appCenter/components/AppDetailModal.vue'
 import { useAppCenterCatalog } from '../features/appCenter/useAppCenterCatalog'
@@ -45,13 +53,7 @@ import { getScheduleInvalidationRevision } from '../utils/schedule_invalidation'
 import { resolveEffectiveCurrentWeek } from '../features/schedule/utils/weeks'
 
 // 响应式取词：必须经 useLocale() 解构 t（locale 变化触发重渲染），不可直接 import { t }
-const { t } = useLocale()
-
-// 兼容原生构建（base='/'）与官网子路径演示包（base='./'），统一使用轻量 UI 图标避免 91KB 源图进首屏
-const SPLASH_DIR = `${import.meta.env.BASE_URL}splash/`
-const appIconSmUrl = `${SPLASH_DIR}app_icon_sm.webp`
-const courseDoneIconUrl = `${SPLASH_DIR}course_done_icon.webp`
-const campusIllustrationUrl = `${SPLASH_DIR}campus_illustration.webp`
+const { t, locale } = useLocale()
 
 const props = defineProps({
   studentId: { type: String, default: '' },
@@ -191,7 +193,8 @@ const sessionStatusAria = computed(() => {
 
 const {
   homeNoticePanelOpen,
-  profileCardRef,
+  noticeTrigger,
+  toggleHomeNoticePanel,
   homeNoticePanelStyle,
   homeNoticeEntries,
   onSessionStatusClick,
@@ -200,24 +203,20 @@ const {
 } = useHomeNoticeCenter(props, emit, sessionStatusVisual, sessionDetailOpen)
 
 const uiSettings = useUiSettings()
+const homeLayout = computed(() => props.isLoggedIn ? uiSettings.homeLayout : 'compact')
+const inlineEditor = computed(() => homeLayout.value === 'glance')
+const draftLayout = ref(uiSettings.homeLayout)
 
-const cardListeners = []
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 const LOGIN_METHOD_KEY = 'hbu_login_method'
-const JWXT_MODULE_ALLOWLIST = new Set([
-  'grades', 'classroom', 'exams', 'ranking', 'calendar', 'school_inbox', 'academic',
-  'qxzkb', 'course_selection', 'training', 'teaching_eval', 'library', 'campus_map', 'campus_guide', 'resource_share',
-  'chaoxing_hub', 'chaoxing_inbox', 'chaoxing_class', 'broadband', 'sports_venue', 'towergo', 'library_reserve',
-  'chaoxing_reserve'
-])
 const loginMethod = ref('')
-const isChaoxingMethod = (value) => String(value || '').trim().startsWith('chaoxing')
 
 const refreshLoginMethod = () => {
   loginMethod.value = String(localStorage.getItem(LOGIN_METHOD_KEY) || '').trim()
 }
 
-const todayCourses = ref([])
+const agendaDays = shallowRef([])
+const todayCourses = shallowRef([])
 const homeSearchCourses = ref([])
 const todayLoading = ref(false)
 const todayError = ref('')
@@ -231,90 +230,12 @@ let lastTodayCoursesDateKey = ''
 let latestStaleScheduleCacheKey = ''
 const pendingSwrFreshByToken = new Map()
 let clockTimer = null
-const CLOCK_TICK_MS = 1000
-
-const periodTimeMap = {
-  1: { start: '08:20', end: '09:05' },
-  2: { start: '09:10', end: '09:55' },
-  3: { start: '10:15', end: '11:00' },
-  4: { start: '11:05', end: '11:50' },
-  5: { start: '14:00', end: '14:45' },
-  6: { start: '14:50', end: '15:35' },
-  7: { start: '15:55', end: '16:40' },
-  8: { start: '16:45', end: '17:30' },
-  9: { start: '18:30', end: '19:15' },
-  10: { start: '19:20', end: '20:05' },
-  11: { start: '20:10', end: '20:55' }
-}
-
-const toMinutes = (timeText) => {
-  if (!timeText || !timeText.includes(':')) return 0
-  const [h, m] = timeText.split(':').map(Number)
-  return h * 60 + m
-}
-
-const currentMinute = computed(() => {
-  const now = new Date(nowTick.value)
-  return now.getHours() * 60 + now.getMinutes()
-})
-
-// 更细致的问候语（根据时间段）
-const greetingText = computed(() => {
-  const hour = new Date(nowTick.value).getHours()
-  if (hour >= 5 && hour < 8) return t('home.greeting.dawn')
-  if (hour >= 8 && hour < 11) return t('home.greeting.morning')
-  if (hour >= 11 && hour < 13) return t('home.greeting.noon')
-  if (hour >= 13 && hour < 17) return t('home.greeting.afternoon')
-  if (hour >= 17 && hour < 19) return t('home.greeting.dusk')
-  if (hour >= 19 && hour < 22) return t('home.greeting.evening')
-  return t('home.greeting.night')
-})
-
-// 用户学院信息（从缓存的学生信息中读取）
-const userCollegeInfo = computed(() => {
-  const sid = String(props.studentId || '').trim()
-  if (!sid) return t('home.profile.university')
-  try {
-    // fetchWithCache 存储格式: cache:studentinfo:{studentId} -> { data: { success, data: {...} }, timestamp }
-    const raw = localStorage.getItem(`cache:studentinfo:${sid}`)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      const info = parsed?.data?.data || parsed?.data || {}
-      const college = String(info.college || '').trim()
-      const grade = String(info.grade || '').trim()
-      if (college && grade) return t('home.profile.collegeGrade').replace('{college}', college).replace('{grade}', grade)
-      if (college) return college
-    }
-  } catch (_e) { /* ignore */ }
-  return t('home.profile.university')
-})
-
-const currentMinutePrecise = computed(() => {
-  const now = new Date(nowTick.value)
-  return now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60
-})
-
-const currentTimeText = computed(() => {
-  const now = new Date(nowTick.value)
-  const h = String(now.getHours()).padStart(2, '0')
-  const m = String(now.getMinutes()).padStart(2, '0')
-  return `${h}:${m}`
-})
-
-const timelineCourses = computed(() => {
-  return todayCourses.value
-    .filter((course) => course.endMinutes > currentMinutePrecise.value)
-})
-
-const todayBlockTitle = computed(() => {
-  if (!props.isLoggedIn) return t('home.today.blockTitle')
-  if (timelineCourses.value.length === 0) return t('home.today.blockTitle')
-  const first = timelineCourses.value[0]
-  if (first.startMinutes <= currentMinutePrecise.value && currentMinutePrecise.value < first.endMinutes) {
-    return t('home.today.blockOngoing')
-  }
-  return t('home.today.blockNext')
-})
+const agendaMinute = computed(() => Math.floor(nowTick.value / 60000))
+const homeToday = computed(() => new Date(agendaMinute.value * 60000))
+const homeDate = computed(() =>
+  new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' }).format(homeToday.value))
+const homeWeekday = computed(() => t('schedule.weekday.' + (homeToday.value.getDay() || 7)))
+const homeWeek = computed(() => agendaDays.value[0]?.week || 0)
 
 const syncNowTick = (options = {}) => {
   const { refreshOnDateChange = true } = options && typeof options === 'object' ? options : {}
@@ -325,8 +246,27 @@ const syncNowTick = (options = {}) => {
     void fetchTodayCourses()
   }
 }
-const handleFocusRefresh = () => { syncNowTick() }
-const handleVisibilityRefresh = () => { if (document.visibilityState === 'visible') syncNowTick() }
+// 只在分钟边界推进倒计时。每次按墙上时间重算，避免后台挂起后逐渐偏离整分。
+const stopDashboardClock = () => {
+  if (clockTimer !== null) window.clearTimeout(clockTimer)
+  clockTimer = null
+}
+const startDashboardClock = () => {
+  stopDashboardClock()
+  if (isDashboardDeactivated || isDashboardUnmounted || document.visibilityState === 'hidden') return
+  clockTimer = window.setTimeout(() => {
+    syncNowTick()
+    startDashboardClock()
+  }, 60000 - Date.now() % 60000)
+}
+const handleFocusRefresh = () => {
+  syncNowTick()
+  startDashboardClock()
+}
+const handleVisibilityRefresh = () => {
+  if (document.visibilityState === 'visible') handleFocusRefresh()
+  else stopDashboardClock()
+}
 const handleHomeSessionOnline = (event) => {
   const sid = String(props.studentId || '').trim()
   const eventStudentId = String(event?.detail?.studentId || '').trim()
@@ -353,17 +293,6 @@ const handleScheduleVisibilityChanged = (event) => {
   if (String(detail?.studentId || '').trim() !== String(props.studentId || '').trim()) return
   void fetchTodayCourses()
 }
-const getTodayWeekday = () => { const day = new Date(nowTick.value).getDay(); return day === 0 ? 7 : day }
-
-const readCachedScheduleMeta = () => {
-  try {
-    const cachedMeta = localStorage.getItem('hbu_schedule_meta')
-    if (!cachedMeta) return null
-    const parsed = JSON.parse(cachedMeta)
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch (_e) { return null }
-}
-
 const readCachedScheduleMetaForSemester = (targetSemester = '') => {
   const cachedMeta = readCachedScheduleMeta()
   if (!cachedMeta) return null
@@ -386,12 +315,8 @@ const getPreferredScheduleSemester = () => {
   const lockDetail = readScheduleLockDetail(props.studentId)
   const lockedSemester = String(lockDetail?.semester || '').trim()
   if (lockedSemester) return { semester: lockedSemester, source: 'lock', reason: String(lockDetail?.reason || '').trim() }
-  try {
-    const cachedMeta = localStorage.getItem('hbu_schedule_meta')
-    if (!cachedMeta) return { semester: '', source: 'none', reason: '' }
-    const parsed = JSON.parse(cachedMeta)
-    return { semester: String(parsed?.semester || '').trim(), source: 'meta', reason: '' }
-  } catch (e) { return { semester: '', source: 'none', reason: '' } }
+  const cached = readCachedScheduleMeta()
+  return { semester: String(cached?.semester || '').trim(), source: cached ? 'meta' : 'none', reason: '' }
 }
 
 const isVacationPreviousMeta = (meta = {}) => {
@@ -407,180 +332,47 @@ const buildScheduleCacheKey = (studentId, semester) => {
   return sem ? `schedule:${sid}:${sem}` : `schedule:${sid}`
 }
 
-const toPositiveInt = (value, fallback = 0) => {
-  const num = Number(value)
-  if (!Number.isFinite(num) || num <= 0) return fallback
-  return Math.floor(num)
-}
-
-const normalizeWeeks = (weeks) => {
-  if (!Array.isArray(weeks)) return []
-  return weeks.map((item) => Number(item)).filter((item) => Number.isFinite(item) && item > 0)
-}
-
-const getCoursePeriodRange = (course) => {
-  const startPeriod = toPositiveInt(course?.period ?? course?.start_period, 0)
-  if (startPeriod < 1 || startPeriod > 11) return null
-  const endByField = toPositiveInt(course?.end_period, 0)
-  const span = Math.max(1, toPositiveInt(course?.djs ?? course?.duration, 1))
-  const computedEnd = endByField > 0 ? endByField : startPeriod + span - 1
-  const endPeriod = Math.min(11, Math.max(startPeriod, computedEnd))
-  return { startPeriod, endPeriod }
-}
-
-const getTodayCourseSignature = (course, room, teacher) => {
-  const name = String(course?.name || '').trim()
-  const className = String(course?.class_name || '').trim()
-  const building = String(course?.building || '').trim()
-  const custom = course?.is_custom ? '1' : '0'
-  return `${name}|${teacher}|${room}|${className}|${building}|${custom}`
-}
-
 const fetchCustomCoursesForToday = async (semester) => {
   const sid = String(props.studentId || '').trim()
   const sem = String(semester || '').trim()
-  if (!sid || !sem) return []
+  if (!sid || !sem) return null
   try {
     const res = await axios.post(`${API_BASE}/v2/schedule/custom/list`, { student_id: sid, semester: sem })
-    if (!res.data?.success) return []
-    const list = Array.isArray(res.data?.data) ? res.data.data : []
-    return list.filter((course) => {
-      const weekday = toPositiveInt(course?.weekday, 0)
-      const hasName = !!String(course?.name || '').trim()
-      const range = getCoursePeriodRange(course)
-      return hasName && weekday >= 1 && weekday <= 7 && !!range
+    if (!res.data?.success || !Array.isArray(res.data.data)) return null
+    return res.data.data.filter(course => {
+      const weekday = Number(course?.weekday)
+      return String(course?.name || '').trim() && weekday >= 1 && weekday <= 7 && coursePeriodRange(course)
     })
-  } catch (_error) { return [] }
+  } catch { return null }
 }
 
-const getTodayIsoDate = () => {
-  const now = new Date(nowTick.value)
-  const yyyy = String(now.getFullYear())
-  const mm = String(now.getMonth() + 1).padStart(2, '0')
-  const dd = String(now.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
-}
+const getTodayIsoDate = () => formatLocalDateKey(new Date(nowTick.value))
 
-/** 首页只取“今天”这一日的个人日程；失败时独立降级为空，不影响课程时间线。 */
-const fetchPersonalEventsForToday = async () => {
+/** 同一次本地范围查询覆盖未来七天。读取失败与确实没有日程需要分开处理。 */
+const fetchPersonalEventsForToday = async (date) => {
   const sid = String(props.studentId || '').trim()
-  if (!sid) return []
-  const date = getTodayIsoDate()
+  if (!sid) return null
   try {
     const res = await axios.post(`${API_BASE}/v2/schedule/event/list-range`, {
       student_id: sid,
       start_date: date,
-      end_date: date
+      end_date: agendaDate(date, 6)
     })
-    if (!res.data?.success) return []
-    return Array.isArray(res.data?.data) ? res.data.data : []
-  } catch (_error) {
-    return []
-  }
+    return res.data?.success && Array.isArray(res.data.data) ? res.data.data : null
+  } catch { return null }
 }
 
-const buildTodayPersonalEvents = (events) => {
-  const HH_MM_RE = /^([01]\d|2[0-3]):[0-5]\d$/
-  return (Array.isArray(events) ? events : [])
-    .map((event) => {
-      const id = String(event?.id || event?.event_id || '').trim()
-      const name = String(event?.title || '').trim()
-      const start = String(event?.start_time || event?.startTime || '').trim()
-      const end = String(event?.end_time || event?.endTime || '').trim()
-      if (!id || !name || !HH_MM_RE.test(start) || !HH_MM_RE.test(end)) return null
-      const startMinutes = toMinutes(start)
-      const endMinutes = toMinutes(end)
-      if (endMinutes <= startMinutes) return null
-      return {
-        key: `event-${id}`,
-        sourceId: id,
-        kind: 'event',
-        isEvent: true,
-        name,
-        teacher: '',
-        room: String(event?.location || '').trim(),
-        start,
-        end,
-        startMinutes,
-        endMinutes
-      }
-    })
-    .filter(Boolean)
-}
-
-const mergeTodayTimelineItems = (courseItems, eventItems) => {
-  return [...(courseItems || []), ...(eventItems || [])].sort((a, b) => {
-    return a.startMinutes - b.startMinutes ||
-      a.endMinutes - b.endMinutes ||
-      String(a.key || '').localeCompare(String(b.key || ''))
+const applyHomeAgenda = (courses, week, events, meta, complete) => {
+  const cached = isTestAccountSession() ? null : readCachedScheduleMetaForSemester(meta?.semester)
+  const days = buildHomeAgenda({
+    today: getTodayIsoDate(), week, courses, events: events || [],
+    startDate: meta?.start_date || cached?.start_date, totalWeeks: meta?.total_weeks || cached?.total_weeks,
+    vacation: isVacationPreviousMeta(meta || cached || {}), complete: complete && Array.isArray(events)
   })
-}
-
-const buildTodayCourses = (courses, currentWeek) => {
-  const safeWeek = toPositiveInt(currentWeek, 1)
-  const todayWeekday = getTodayWeekday()
-  const normalized = (courses || [])
-    .filter((course) => toPositiveInt(course?.weekday, 0) === todayWeekday)
-    .filter((course) => {
-      const weeks = normalizeWeeks(course?.weeks)
-      return weeks.length === 0 || weeks.includes(safeWeek)
-    })
-    .map((course) => {
-      const range = getCoursePeriodRange(course)
-      if (!range) return null
-      return { ...course, startPeriod: range.startPeriod, endPeriod: range.endPeriod, room: course?.room_code || course?.room || '-', teacher: course?.teacher || '-' }
-    })
-    .filter(Boolean)
-
-  const signatureCount = new Map()
-  normalized.forEach((course) => {
-    const signature = getTodayCourseSignature(course, course.room, course.teacher)
-    signatureCount.set(signature, (signatureCount.get(signature) || 0) + 1)
-  })
-
-  const daily = normalized
-    .map((course) => {
-      const signature = getTodayCourseSignature(course, course.room, course.teacher)
-      const rawSpan = Math.max(1, course.endPeriod - course.startPeriod + 1)
-      const duplicateCount = Number(signatureCount.get(signature) || 0)
-      const unitSpan = course.is_custom ? rawSpan : (duplicateCount > 1 ? 1 : rawSpan)
-      const endPeriod = Math.min(11, course.startPeriod + unitSpan - 1)
-      return { ...course, signature, rawSpan, unitSpan, endPeriod }
-    })
-    .sort((a, b) => a.startPeriod - b.startPeriod || a.endPeriod - b.endPeriod)
-
-  const merged = []
-  let index = 0
-  while (index < daily.length) {
-    const current = daily[index]
-    const room = current.room
-    const teacher = current.teacher
-    const startPeriod = current.startPeriod
-    let endPeriod = current.endPeriod
-    let nextIndex = index + 1
-    while (nextIndex < daily.length) {
-      const next = daily[nextIndex]
-      if (current.unitSpan === 1 && next.unitSpan === 1 && next.signature === current.signature && next.startPeriod === endPeriod + 1) {
-        endPeriod = next.endPeriod
-        nextIndex += 1
-      } else { break }
-    }
-    const startText = periodTimeMap[startPeriod]?.start || '--:--'
-    const endText = periodTimeMap[endPeriod]?.end || '--:--'
-    merged.push({
-      key: `${current.name}-${teacher}-${startPeriod}-${endPeriod}-${room}`,
-      kind: 'course',
-      isEvent: false,
-      name: current.name, teacher, room,
-      // 教师「今日授课」展示教学班 / 人数（学生端为空串，模板不渲染）
-      className: String(current.class_name || '').trim(),
-      classSize: String(current.class_size || '').trim(),
-      start: startText, end: endText,
-      startMinutes: toMinutes(startText), endMinutes: toMinutes(endText)
-    })
-    index = nextIndex
-  }
-  return merged
+  agendaDays.value = days
+  todayCourses.value = days[0]?.items || []
+  homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses, currentWeek: days[0]?.week || 0, periodTimeMap })
+  return days.some(day => day.items.length > 0)
 }
 
 const fetchTodayCourses = async (fetchOptions = {}) => {
@@ -589,7 +381,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
   activeTodayRequestTokens.add(token)
   nowTick.value = Date.now()
   let sid = ''
-  let personalItems = []
+  let personalEvents = null
   const prevTodayCoursesDateKey = lastTodayCoursesDateKey
   try {
     if (!props.isLoggedIn || !props.studentId) {
@@ -597,12 +389,19 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
       latestStaleScheduleCacheKey = ''
       pendingSwrFreshByToken.clear()
       todayCourses.value = []
+      agendaDays.value = []
       homeSearchCourses.value = []
       todayError.value = ''
       todayLoading.value = false
       return
     }
-    lastTodayCoursesDateKey = getTodayIsoDate()
+    const requestedDate = getTodayIsoDate()
+    if (lastTodayCoursesDateKey && lastTodayCoursesDateKey !== requestedDate) {
+      agendaDays.value = []
+      todayCourses.value = []
+      homeSearchCourses.value = []
+    }
+    lastTodayCoursesDateKey = requestedDate
     sid = String(props.studentId || '').trim()
     const isSameActiveAccount = () =>
       !isDashboardUnmounted &&
@@ -612,7 +411,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
     const isCurrentRequest = () =>
       token === todayRequestToken &&
       isSameActiveAccount()
-    personalItems = buildTodayPersonalEvents(await fetchPersonalEventsForToday())
+    personalEvents = await fetchPersonalEventsForToday(requestedDate)
     if (!isCurrentRequest()) return
     const preferredInfo = getPreferredScheduleSemester()
     const preferredSemester = String(preferredInfo?.semester || '').trim()
@@ -632,37 +431,25 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
     } else {
       todayLoading.value = true
     }
-    const applyHomeSchedulePayload = async (nextPayload, fallbackCustomCourses = null, options = {}) => {
+    const applyHomeSchedulePayload = async (nextPayload, fallbackCustomCourses = undefined, options = {}) => {
       const isFresh = options?.fresh === true
       const semesterForCustom = String(nextPayload?.meta?.semester || preferredSemester || '').trim()
-      const customCourses = Array.isArray(fallbackCustomCourses)
+      const customResult = fallbackCustomCourses !== undefined
         ? fallbackCustomCourses
         : await fetchCustomCoursesForToday(semesterForCustom)
       if (!isCurrentRequest()) return
       const week = getCurrentWeek(nextPayload?.meta, semesterForCustom)
       if (nextPayload?.meta && !isTestAccountSession()) {
-        try {
-          const rawCachedMeta = readCachedScheduleMeta() || {}
-          const sameSemesterCachedMeta = readCachedScheduleMetaForSemester(semesterForCustom) || {}
-          const resolvedTotalWeeks = Number(nextPayload.meta.total_weeks || sameSemesterCachedMeta.total_weeks || 25)
-          localStorage.setItem('hbu_schedule_meta', JSON.stringify({
-            ...(rawCachedMeta.calendar_fix_version ? { calendar_fix_version: rawCachedMeta.calendar_fix_version } : {}),
-            ...sameSemesterCachedMeta,
-            semester: semesterForCustom,
-            start_date: String(nextPayload.meta.start_date || sameSemesterCachedMeta.start_date || '').trim(),
-            current_week: week,
-            total_weeks: Number.isFinite(resolvedTotalWeeks) && resolvedTotalWeeks > 0 ? Math.floor(resolvedTotalWeeks) : 25,
-            vacation_notice: nextPayload.meta.vacation_notice ?? sameSemesterCachedMeta.vacation_notice ?? ''
-          }))
-        } catch {
-          // 忽略受限存储写入异常，不阻断今日课表渲染
-        }
+        updateStoredScheduleMeta({ ...nextPayload.meta, current_week: week }, semesterForCustom, {
+          fromCache: !isFresh || !!nextPayload.offline
+        })
       }
       const remoteCourses = Array.isArray(nextPayload?.data) ? nextPayload.data : []
       // #871：首页与课表页消费同一份有效课表——已移除的教务课程不得出现在今日安排与课程搜索
+      const customCourses = customResult || []
       const mergedCourses = buildEffectiveSchedule(props.studentId, semesterForCustom, remoteCourses, customCourses)
-      todayCourses.value = mergeTodayTimelineItems(buildTodayCourses(mergedCourses, week), personalItems)
-      homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses: mergedCourses, currentWeek: week, periodTimeMap })
+      applyHomeAgenda(mergedCourses, week, personalEvents, nextPayload.meta,
+        isFresh && !nextPayload.offline && Array.isArray(customResult) && Array.isArray(nextPayload.data))
       todayError.value = ''
       if (isFresh) {
         latestStaleScheduleCacheKey = ''
@@ -687,7 +474,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
           const currentPreferred = String(getPreferredScheduleSemester()?.semester || '').trim()
           const currentCacheKey = buildScheduleCacheKey(props.studentId, currentPreferred)
           if (stalePaintCompleted && swrUsedStaleCache && !onlineRetrySucceeded && isCurrentRequest() && currentCacheKey === cacheKey) {
-            void applyHomeSchedulePayload(rsp.data, null, { fresh: true }).catch(() => {})
+            void applyHomeSchedulePayload(rsp.data, undefined, { fresh: true }).catch(() => {})
           } else if (swrUsedStaleCache && token !== todayRequestToken && isSameActiveAccount()) {
             if (currentCacheKey === cacheKey) {
               const latestToken = todayRequestToken
@@ -733,16 +520,8 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
     if (!payload?.success) {
       latestStaleScheduleCacheKey = ''
       const week = getCurrentWeek(null, semesterForCustom)
-      const customItems = buildTodayCourses(customCourses, week)
-      if (customItems.length > 0 || personalItems.length > 0) {
-        todayCourses.value = mergeTodayTimelineItems(customItems, personalItems)
-        homeSearchCourses.value = buildWeeklyCourseSearchEntries({ courses: customCourses, currentWeek: week, periodTimeMap })
-        todayError.value = ''
-      } else {
-        todayCourses.value = []
-        homeSearchCourses.value = []
-        todayError.value = payload?.error || t(todayI18n.value.loadFailed)
-      }
+      const hasItems = applyHomeAgenda(customCourses || [], week, personalEvents, { semester: semesterForCustom }, false)
+      todayError.value = hasItems ? '' : payload?.error || t(todayI18n.value.loadFailed)
       return
     }
     await applyHomeSchedulePayload(payload, customCourses, { fresh: payloadIsFresh })
@@ -755,16 +534,15 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
       const currentCacheKey = buildScheduleCacheKey(props.studentId, currentPreferred)
       if (currentCacheKey === cacheKey) {
         pendingSwrFreshByToken.delete(token)
-        await applyHomeSchedulePayload(pendingFresh, null, { fresh: true })
+        await applyHomeSchedulePayload(pendingFresh, undefined, { fresh: true })
       }
     }
   } catch (error) {
     if (token !== todayRequestToken || isDashboardUnmounted || !props.isLoggedIn || (sid && sid !== String(props.studentId || '').trim())) return
     lastTodayCoursesDateKey = prevTodayCoursesDateKey
     latestStaleScheduleCacheKey = ''
-    todayCourses.value = personalItems
-    homeSearchCourses.value = []
-    todayError.value = personalItems.length > 0 ? '' : t(todayI18n.value.loadFailed)
+    const hasEvents = applyHomeAgenda([], 0, personalEvents, null, false)
+    todayError.value = hasEvents ? '' : t(todayI18n.value.loadFailed)
   } finally {
     activeTodayRequestTokens.delete(token)
     pendingSwrFreshByToken.delete(token)
@@ -774,7 +552,7 @@ const fetchTodayCourses = async (fetchOptions = {}) => {
   }
 }
 
-// 模块列表（BASE_MODULES：name/desc 仅存 i18n key，渲染时经 moduleLabel/moduleDesc 按当前语言取词）
+// 模块列表（BASE_MODULES：name/desc 仅存 i18n key，渲染时经 moduleLabel 按当前语言取词）
 
 /** 模块名取词（key 形如 home.module.* / teacher.home.item.*；点击「更多」等合成项直接渲染译名） */
 const moduleLabel = (module) => {
@@ -782,11 +560,6 @@ const moduleLabel = (module) => {
   return name.startsWith('home.') || name.startsWith('teacher.') ? t(name) : name
 }
 /** 模块描述取词 */
-const moduleDesc = (module) => {
-  const desc = String(module?.desc || '')
-  return desc.startsWith('home.') || desc.startsWith('teacher.') ? t(desc) : desc
-}
-
 // 首页可见目录使用“本地缓存身份”，执行/深链权限仍使用在线验证（#1043）。
 // 两套 Session 必须保持隔离：显示入口不等于允许打开模块。
 const homeModuleDisplaySessionOpts = () =>
@@ -794,55 +567,42 @@ const homeModuleDisplaySessionOpts = () =>
 const appStoreSessionOpts = () =>
   homeModuleAccessSession(props.isLoggedIn, authStore.sessionVerified, isTestAccountSession())
 
-const modules = computed(() => {
+const permittedModules = computed(() => {
   // 依赖登录态：离线恢复缓存身份后仍应展示原有模块与分类
   void props.studentId
   // 教师首页（#1021）：不能用学生白名单过滤教师专属模块；但游客/演示仍遵守合规展示范围
   if (isTeacherRole(currentRole.value)) {
     return filterAllowedModules(teacherHome.homeModules.value, homeModuleDisplaySessionOpts())
   }
-  const scoped = !isChaoxingMethod(loginMethod.value)
-    ? BASE_MODULES
-    : BASE_MODULES.filter((mod) => JWXT_MODULE_ALLOWLIST.has(mod.id))
+  const scoped = scopeHomeModules(BASE_MODULES, loginMethod.value)
   const allowed = filterAllowedModules(scoped, homeModuleDisplaySessionOpts())
   return filterModulesForRole(allowed, currentRole.value)
 })
 
-const showAllModules = ref(false)
-const isChaoxingLogin = computed(() => isChaoxingMethod(loginMethod.value))
+const modules = computed(() => orderHomeModules(
+  permittedModules.value,
+  isTeacherHome.value ? [] : uiSettings.workspaceLayout.home.moduleOrder
+))
+const searchModules = computed(() => [
+  ...modules.value,
+  ...getSearchShortcuts(currentRole.value, homeModuleDisplaySessionOpts())
+])
 
-// #1445：首页自定义拖拽布局、长按编辑与碰撞粒子动效收敛至 useDashboardLayoutDrag
-const {
-  homeWorkspaceRef,
-  isHomeLayoutEditing,
-  draftHomeWidgetsOrder,
-  draftHomeModuleOrder,
-  activeHomeDragSection,
-  hoverLayoutKey,
-  homeCollisionFx,
-  orderedModules,
-  displayModules,
-  homeWidgetOrder,
-  syncHomeLayoutDraft,
-  getModuleCardStyle,
-  stopHomeCollisionFxLoop,
-  stopHomeLayoutDrag,
-  enterHomeLayoutEdit,
-  cancelHomeLayoutEdit,
-  resetHomeLayoutEdit,
-  saveHomeLayoutEdit,
-  handleHomeDragStart,
-  handleHomeDragMove,
-  clearHomeLayoutLongPress,
-  handleHomeLayoutPressStart,
-  handleHomeLayoutPressMove,
-  handleHomeLayoutPressEnd,
-  isModuleClickSuppressed
-} = useDashboardLayoutDrag({
-  uiSettings,
-  modules,
-  t
-})
+// 简约首页可以交换两块内容。切换到此刻或单手时保留排序偏好，但不拆开课程和操作区。
+const toolsFirst = computed(() => homeLayout.value === 'compact' &&
+  uiSettings.workspaceLayout.home.widgetsOrder[0] === 'module_grid')
+const directoryStorageKey = computed(() => 'hbu_home_directory_v1:' + currentRole.value)
+const directoryExpanded = ref(false)
+watch(directoryStorageKey, (key) => {
+  try { directoryExpanded.value = localStorage.getItem(key) === '1' }
+  catch { directoryExpanded.value = false }
+}, { immediate: true })
+
+const toggleDirectory = () => {
+  directoryExpanded.value = !directoryExpanded.value
+  try { localStorage.setItem(directoryStorageKey.value, directoryExpanded.value ? '1' : '0') }
+  catch { showToast(t('home.custom.saveFailed')) }
+}
 
 // 合规 guest/demo 下学习通、一码通等整组会被滤空：不渲染空分组标题，避免误导审核员
 // （title 仅存 key，渲染时经 categoryLabel 取词；activeFeatureTab 持久化同样存 key）
@@ -862,11 +622,11 @@ const moduleCategories = computed(() => {
   return cats.filter((c) => Array.isArray(c.modules) && c.modules.length > 0)
 })
 
-const handleCategoryModuleClick = (moduleId) => { showAllModules.value = false; navigateTo(moduleId) }
-
-const navigateTo = (moduleId) => {
+const navigateTo = (moduleId, payload = null) => {
   // 点击/真实路由仍受在线会话及 App Store 合规策略限制，绝不信任仅缓存的身份。
-  if (!isModuleAllowed(moduleId, appStoreSessionOpts())) {
+  if (!isModuleAllowed(moduleId, appStoreSessionOpts()) ||
+      !isViewAllowedForRole(moduleId, currentRole.value) ||
+      !searchModules.value.some(item => item.id === moduleId)) {
     showToast(
       props.isLoggedIn && !authStore.sessionVerified && !isTestAccountSession()
         ? t('home.common.onlineVerificationRequired')
@@ -876,7 +636,7 @@ const navigateTo = (moduleId) => {
   }
   // 唯一准入：decideHomeNavigate（available:false / 硬禁用 sports_venue / 需登录）
   // 禁止只改 BASE_MODULES.available 却旁路打开模块
-  const access = decideHomeNavigate(moduleId, modules.value, {
+  const access = decideHomeNavigate(moduleId, searchModules.value, {
     isLoggedIn: props.isLoggedIn
   })
   if (!access.ok) {
@@ -887,36 +647,14 @@ const navigateTo = (moduleId) => {
     showToast(access.reason || t('home.common.unavailable'))
     return
   }
-  emit('navigate', moduleId)
+  emit('navigate', payload ? { view: moduleId, payload } : moduleId)
 }
-
-// 计算课程倒计时文字
-const getCourseCountdown = (course) => {
-  const now = currentMinutePrecise.value
-  if (course.startMinutes <= now && now < course.endMinutes) {
-    const remaining = Math.ceil(course.endMinutes - now)
-    return t('home.course.remaining').replace('{n}', String(remaining))
-  }
-  const minutesUntil = Math.ceil(course.startMinutes - now)
-  if (minutesUntil <= 0) return t('home.status.startingSoon')
-  if (minutesUntil < 60) return t('home.course.startsInMinutes').replace('{n}', String(minutesUntil))
-  const hours = Math.floor(minutesUntil / 60)
-  const mins = minutesUntil % 60
-  return `${t('home.course.startsInPrefix')}${hours}h${mins > 0 ? mins + 'm' : ''}`
-}
-
-const handleModuleCardClick = (moduleId) => {
-  if (isHomeLayoutEditing.value) return
-  if (isModuleClickSuppressed()) return
-  if (moduleId === '__more__') { showAllModules.value = true; return }
-  navigateTo(moduleId)
-}
-
-const handleProfileClick = () => { emit('navigate', 'me') }
 
 // #1445：天气数据、详情弹窗滚动锁与动态主题映射收敛至 useDashboardWeather
 const {
   weatherData,
+  weatherLoading,
+  weatherDemo,
   showWeatherDetail,
   releaseWeatherScrollLock,
   forecastTemperatureBounds,
@@ -933,9 +671,7 @@ const {
 } = useDashboardWeather(t)
 
 // #1445：可配置快捷入口（按身份分槽存储 + 策略过滤）收敛至 useDashboardQuickEntries
-const HOME_FEATURE_TAB_KEY = 'hbu_home_feature_tab'
 const {
-  quickEntryIds,
   showQuickEntryEditor,
   draftQuickEntries,
   quickEntryMeta,
@@ -947,21 +683,43 @@ const {
   toggleDraftEntry,
   handleQuickEntryClick
 } = useDashboardQuickEntries({
+  modules,
   currentRole,
   teacherHome,
   homeModuleDisplaySessionOpts,
   t,
   onBeforeNavigate: () => persistHomeFeatureTab(),
+  onPreferencesSave: () => {
+    saveRoutine()
+    if (props.isLoggedIn) uiSettings.homeLayout = draftLayout.value
+  },
   onNavigateSchedule: () => emit('navigate', 'schedule'),
   onNavigateModule: (id) => navigateFromHome(id)
 })
 
+const agendaPanel = ref(null)
+watch(showQuickEntryEditor, open => { if (open) draftLayout.value = uiSettings.homeLayout })
+const routineAllowed = computed(() => new Set(modules.value.filter(item =>
+  isModuleAllowed(item.id, appStoreSessionOpts()) && isViewAllowedForRole(item.id, currentRole.value) &&
+  decideHomeNavigate(item.id, searchModules.value, { isLoggedIn: props.isLoggedIn }).ok
+).map(item => item.id)))
+const {
+  draft: routineDraft, canEdit: canEditRoutine, allowGap, suggested, save: saveRoutine, dismiss: dismissRoutine
+} = useHomeRoutine({
+  account: () => props.isLoggedIn ? String(props.studentId || '') : '',
+  role: currentRole, today: homeToday, editor: showQuickEntryEditor, allowed: routineAllowed, pins: quickEntryItems, t
+})
+
 // === 推荐应用（#1407：SWR 缓存 + 定时/切前台动态刷新 + 湖工游乐场首屏拆分） ===
-const { visibleApps: visibleRecommendedApps } = useAppCenterCatalog({
+const { visibleApps: catalogApps } = useAppCenterCatalog({
   role: currentRole,
   session: homeModuleDisplaySessionOpts,
+  autoSubscribe: !isTestAccountSession(),
   t
 })
+const visibleRecommendedApps = computed(() => isTestAccountSession()
+  ? catalogApps.value.filter(entry => entry.isBuiltin)
+  : catalogApps.value)
 const canOpenAppCenter = computed(
   () => isViewAllowed('app_center', homeModuleDisplaySessionOpts()) && isViewAllowedForRole('app_center', currentRole.value)
 )
@@ -979,117 +737,35 @@ const handleRecommendedAppSelect = (entry) => { if (entry) activeRecommendedApp.
 const closeRecommendedAppDetail = () => { activeRecommendedApp.value = null }
 const handleRecommendedAppNavigate = (view) => { persistHomeFeatureTab(); emit('navigate', view) }
 
-// === 全部功能 Tab ===
-// activeFeatureTab 持久化存 i18n key（home.cat.*）；旧版本存的是中文标题，读取时映射回 key
-const FEATURE_TAB_KEY_MAP = { 教务服务: 'home.cat.academic', 学习通: 'home.cat.chaoxing', 一码通: 'home.cat.yimatong', 资源: 'home.cat.resource' }
-const readStoredHomeFeatureTab = () => {
-  try {
-    const stored = localStorage.getItem(HOME_FEATURE_TAB_KEY) || ''
-    return FEATURE_TAB_KEY_MAP[stored] || stored || 'home.cat.academic'
-  } catch (_e) {
-    return 'home.cat.academic'
-  }
-}
-
-const activeFeatureTab = ref(readStoredHomeFeatureTab())
-const persistHomeFeatureTab = () => {
-  try {
-    localStorage.setItem(HOME_FEATURE_TAB_KEY, activeFeatureTab.value)
-  } catch (_e) {
-    // ignore storage failure
-  }
-}
-
-// 空分组被滤掉后，若缓存 tab 指向「学习通/一码通」等，回落到首个可见分类
-watch(
-  moduleCategories,
-  (cats) => {
-    if (!cats.length) return
-    if (!cats.some((c) => c.title === activeFeatureTab.value)) {
-      activeFeatureTab.value = cats[0].title
-      persistHomeFeatureTab()
-    }
-  },
-  { immediate: true }
-)
 /** 宽屏感知（≥768px，查询串收口于 composables/useViewportBreakpoint）：驱动宫格扩列与通知交互模式 */
 const isWideViewport = useViewportBreakpoint()
-/** 所有功能宫格列数：窄屏 4 列（与 template grid-cols-4 一致），≥768 扩为 6 列（与 scoped css 同步） */
-const FEATURE_GRID_COLS = 4
-const featureGridCols = computed(() => (isWideViewport.value ? 6 : FEATURE_GRID_COLS))
+// 宽屏改用双栏，窄屏的单手首页始终提供常用、日程和全部三个入口。
+const pocketMode = computed(() => homeLayout.value === 'pocket' && !isWideViewport.value)
+const pocketTab = ref('pins')
+watch([pocketMode, () => props.studentId, currentRole], () => { pocketTab.value = 'pins' })
+const searchShortcutLabel = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
+const {
+  activeFeatureTab, persistHomeFeatureTab, setActiveFeatureTab, featureGridStyle, featureTabModules,
+  featurePanelId, featureTabId, activeTabId, tabStrip, onFeatureTabKeydown
+} = useHomeDirectoryTabs(moduleCategories, isWideViewport)
 
-/**
- * 各分类模块数不同会导致宫格高度骤变：
- * 滑到底后从「教务服务」切到「学习通」时内容变矮，滚动被夹断，页面上跳。
- * 用「最满分类」的行数锁定 min-height，切换时占位稳定。
- */
-const featureGridMaxRows = computed(() => {
-  const counts = moduleCategories.value.map((c) => (Array.isArray(c.modules) ? c.modules.length : 0))
-  const maxCount = counts.length ? Math.max(...counts) : 1
-  return Math.max(1, Math.ceil(maxCount / featureGridCols.value))
-})
-
-/** 单行约 74px（图标+间距+文案），行间距 gap-y-6=24px */
-const featureGridMinHeightPx = computed(() => {
-  const rows = featureGridMaxRows.value
-  const rowBody = 74
-  const rowGap = 24
-  return rows * rowBody + Math.max(0, rows - 1) * rowGap
-})
-
-const featureGridStyle = computed(() => ({
-  minHeight: `${featureGridMinHeightPx.value}px`
-}))
-
-const readHomeShellScrollTop = () => {
-  try {
-    const shell = typeof document !== 'undefined' ? document.querySelector('.app-shell') : null
-    if (shell && typeof shell.scrollTop === 'number' && Number.isFinite(shell.scrollTop)) {
-      return Math.max(0, shell.scrollTop)
-    }
-  } catch {
-    // ignore
-  }
-  return null
-}
-
-const restoreHomeShellScrollTop = (top) => {
-  if (top == null || !Number.isFinite(top)) return
-  try {
-    const shell = typeof document !== 'undefined' ? document.querySelector('.app-shell') : null
-    if (!shell) return
-    const maxTop = Math.max(0, (shell.scrollHeight || 0) - (shell.clientHeight || 0))
-    shell.scrollTop = Math.min(Math.max(0, top), maxTop)
-  } catch {
-    // ignore
-  }
-}
-
-const setActiveFeatureTab = (title) => {
-  if (title === activeFeatureTab.value) {
-    persistHomeFeatureTab()
-    return
-  }
-  // 切换前记住滚动，避免高度变化时视口被浏览器夹断上跳
-  const prevTop = readHomeShellScrollTop()
-  activeFeatureTab.value = title
+const openStudyRoom = slot => {
   persistHomeFeatureTab()
-  nextTick(() => {
-    restoreHomeShellScrollTop(prevTop)
-    // 再等一帧，等 grid 完成布局
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => restoreHomeShellScrollTop(prevTop))
-    }
-  })
+  navigateTo('classroom', slot)
+}
+const openCampusBuilding = buildingId => {
+  persistHomeFeatureTab()
+  navigateTo('campus_map', { buildingId })
 }
 const navigateFromHome = (moduleId) => {
   persistHomeFeatureTab()
   navigateTo(moduleId)
 }
-const featureTabModules = computed(() => {
-  const cat = moduleCategories.value.find(c => c.title === activeFeatureTab.value) || moduleCategories.value[0]
-  return cat ? cat.modules : []
-})
+const openHomeResult = (target, taskList) => {
+  if (target !== 'chaoxing_hub' || !taskList) return navigateFromHome(target)
+  persistHomeFeatureTab()
+  navigateTo(target, { taskList })
+}
 
 // 全部功能图标底色/图标（含教师首页专属入口，见 useTeacherHome）
 const featureIconColors = teacherHome.featureIconColors
@@ -1113,6 +789,8 @@ const {
   showHomeSearch,
   homeSearchQuery,
   homeSearchInputRef,
+  homeSearchOverlayRef,
+  homeSearchContentRef,
   homeSearchHasQuery,
   homeSearchSections,
   homeSearchSuggestions,
@@ -1125,7 +803,7 @@ const {
   selectFirstHomeSearchItem,
   handleHomeSearchKeydown
 } = useDashboardSearch({
-  modules,
+  modules: searchModules,
   visibleRecommendedApps,
   homeSearchCourses,
   allNotices,
@@ -1136,16 +814,46 @@ const {
   t,
   onSelectRecommendedApp: (raw) => handleRecommendedAppSelect(raw),
   onOpenNotice: (raw) => emit('open-notice', raw),
-  onNavigateSchedule: () => emit('navigate', 'schedule'),
-  onNavigateModule: (target) => navigateTo(target)
+  onNavigateSchedule: (slot) => emit('navigate', slot ? { view: 'schedule', payload: slot } : 'schedule'),
+  onNavigateModule: openHomeResult
 })
 
-const shareLink = computed(() => 'https://hbut.6661111.xyz')
-const copyShareLink = async () => { if (shareLink.value) { await navigator.clipboard.writeText(shareLink.value); showToast(t('home.share.copied'), 'success') } }
-const getRandomGradient = (idx) => { const gradients = ['linear-gradient(135deg, #f6d365 0%, #fda085 100%)', 'linear-gradient(135deg, #84fab0 0%, #8fd3f4 100%)', 'linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%)', 'linear-gradient(135deg, #fa709a 0%, #fee140 100%)']; return gradients[idx % gradients.length] }
-const handleContentClick = async (e) => { const target = e.target.closest('a'); if (target && target.href) { e.preventDefault(); await openExternal(target.href) } }
-const attachCardSpotlight = () => { const cards = document.querySelectorAll('.module-card'); cards.forEach((card) => { const handleMove = (event) => { const rect = card.getBoundingClientRect(); const x = event.clientX - rect.left; const y = event.clientY - rect.top; card.style.setProperty('--hover-x', `${x}px`); card.style.setProperty('--hover-y', `${y}px`) }; card.addEventListener('mousemove', handleMove); cardListeners.push({ card, handleMove }) }) }
-const detachCardSpotlight = () => { cardListeners.forEach(({ card, handleMove }) => { card.removeEventListener('mousemove', handleMove) }); cardListeners.length = 0 }
+const {
+  answer: homeAnswer, chips: answerChips, resultSections, focusItems, mutedKinds,
+  titles: homeTitles, silenceFocus, restoreFocus, agendaExams
+} = useHomeInsights({
+  account: () => props.isLoggedIn ? String(props.studentId || '') : '',
+  teacher: isTeacherHome, modules: searchModules, search: showHomeSearch,
+  query: homeSearchQuery, sections: homeSearchSections, today: todayCourses, days: agendaDays,
+  week: homeSearchCourses, clock: nowTick, t
+})
+const openStudyPlan = (studyPlan) => {
+  closeHomeSearch()
+  persistHomeFeatureTab()
+  navigateTo('ai', { studyPlan })
+}
+const extraShortcuts = computed(() => {
+  const listed = new Set(answerChips.value.map(chip => chip.id))
+  return homeSearchSuggestions.value.filter(item => !listed.has(item.id))
+})
+const searchDisplaySections = computed(() => {
+  if (homeSearchHasQuery.value) return resultSections.value
+  if (pocketMode.value || !extraShortcuts.value.length) return []
+  return [{ title: t('home.search.frequent'), items: extraShortcuts.value }]
+})
+const chooseAnswerChip = (chip) => {
+  if (chip.id === 'campus_code') {
+    selectHomeSearchItem({ target: chip.id })
+    return
+  }
+  homeSearchQuery.value = chip.label
+  homeSearchInputRef.value?.blur()
+}
+
+const openFocusItem = (item) => {
+  if (item.kind === 'grades') silenceFocus(item, 'dismiss')
+  openHomeResult(item.kind, item.taskList)
+}
 
 const detachDashboardGlobalListeners = () => {
   window.removeEventListener('focus', handleFocusRefresh)
@@ -1174,18 +882,15 @@ const closeDashboardOverlays = () => {
   closeHomeNoticePanel()
   closeHomeSearch()
   closeRecommendedAppDetail()
-  showAllModules.value = false
   showQuickEntryEditor.value = false
   sessionDetailOpen.value = false
 }
 
 onMounted(() => {
   refreshLoginMethod()
-  loadQuickEntries()
   fetchWeather()
-  attachCardSpotlight()
   syncNowTick({ refreshOnDateChange: false })
-  clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
+  startDashboardClock()
   attachDashboardGlobalListeners()
 })
 
@@ -1193,9 +898,7 @@ onActivated(() => {
   isDashboardDeactivated = false
   // #1445：KeepAlive 切回首页时恢复时钟与全局监听，并轻量同步时间、天气（遵循 5 分钟 TTL）、快捷入口与今日课表
   attachDashboardGlobalListeners()
-  if (!clockTimer) {
-    clockTimer = window.setInterval(() => { syncNowTick() }, CLOCK_TICK_MS)
-  }
+  if (clockTimer === null) startDashboardClock()
   if (!hasDashboardDeactivated) return
   hasDashboardDeactivated = false
   syncNowTick({ refreshOnDateChange: false })
@@ -1213,15 +916,12 @@ onActivated(() => {
 onDeactivated(() => {
   isDashboardDeactivated = true
   hasDashboardDeactivated = true
-  // #1445：切离首页时关闭天气弹窗并同步释放 .app-shell 共享滚动锁，统一关闭全部弹层，暂停后台定时器、全局监听与拖拽态
+  // #1445：切离首页时关闭天气弹窗并同步释放 .app-shell 共享滚动锁，统一关闭全部弹层，暂停后台定时器、全局监听
   showWeatherDetail.value = false
   releaseWeatherScrollLock()
   closeDashboardOverlays()
   detachDashboardGlobalListeners()
-  clearHomeLayoutLongPress()
-  stopHomeLayoutDrag()
-  stopHomeCollisionFxLoop()
-  if (clockTimer) { window.clearInterval(clockTimer); clockTimer = null }
+  stopDashboardClock()
 })
 
 onBeforeUnmount(() => {
@@ -1230,32 +930,25 @@ onBeforeUnmount(() => {
   pendingSwrFreshByToken.clear()
   latestStaleScheduleCacheKey = ''
   closeDashboardOverlays()
-  detachCardSpotlight()
-  clearHomeLayoutLongPress()
-  stopHomeLayoutDrag()
-  stopHomeCollisionFxLoop()
-  if (clockTimer) { window.clearInterval(clockTimer); clockTimer = null }
+  stopDashboardClock()
   detachDashboardGlobalListeners()
 })
 
-watch(() => [props.studentId, props.isLoggedIn], () => { refreshLoginMethod(); nowTick.value = Date.now(); fetchTodayCourses() }, { immediate: true })
-/**
- * 教师首页：身份 / 账号切换时先清空今日授课与课程搜索，避免残留上一教师的数据
- * （`fetchTodayCourses` 有请求令牌保护，但清空能消除切换瞬间的旧数据闪现）。
- * 学生身份该 watch 恒返回 ''，不触发，学生端行为不变。
- */
-watch(
-  () => (isTeacherRole(currentRole.value) ? `${currentRole.value}:${String(props.studentId || '').trim()}` : ''),
-  (next, prev) => {
-    if (!next || next === prev) return
-    todayCourses.value = []
-    homeSearchCourses.value = []
-    todayError.value = ''
-  }
-)
-watch(() => [uiSettings.workspaceLayout.home.widgetsOrder.join('|'), uiSettings.workspaceLayout.home.moduleOrder.join('|')], () => { if (!isHomeLayoutEditing.value) syncHomeLayoutDraft() }, { immediate: true })
+// 登录、切号和角色变化统一取消旧视图数据，不能只保护教师账号。
+watch([() => props.studentId, () => props.isLoggedIn, currentRole], () => {
+  todayCourses.value = []
+  agendaDays.value = []
+  homeSearchCourses.value = []
+  todayError.value = ''
+  closeDashboardOverlays()
+  refreshLoginMethod()
+  nowTick.value = Date.now()
+  void fetchTodayCourses()
+}, { immediate: true })
 </script>
 
 <template src="../templates/views/Dashboard.html"></template>
 
 <style src="../styles/views/Dashboard.scoped.css" scoped></style>
+<style src="../styles/surfaces/home-layouts.css"></style>
+<style src="../styles/surfaces/home-pocket.css"></style>

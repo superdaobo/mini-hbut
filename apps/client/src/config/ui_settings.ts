@@ -1,10 +1,10 @@
 export type UiThemeCategory = 'light' | 'dark' | 'vivid' | 'neutral'
+export type AppearanceTheme = 'classic' | 'liquid-glass'
+export const HOME_LAYOUTS = ['glance', 'pocket', 'compact'] as const
+export type HomeLayout = typeof HOME_LAYOUTS[number]
 
-export type CardStyle = 'glass' | 'solid' | 'outline'
 export type NavStyle = 'floating' | 'pill' | 'compact'
 export type DensityStyle = 'comfortable' | 'balanced' | 'compact'
-export type IconStyle = 'duotone' | 'line' | 'mono'
-export type DecorStyle = 'mesh' | 'grain' | 'none'
 export type VisualEffectsMode = 'auto' | 'standard' | 'reduced'
 export type ScheduleCourseCardStyle = 'modern' | 'traditional' | 'class'
 export type ScheduleViewMode = 'all' | 'courses' | 'events'
@@ -88,14 +88,11 @@ export interface UiPreset {
 }
 
 export interface UiSettingsProfile {
-  cardStyle: CardStyle
   navStyle: NavStyle
   density: DensityStyle
-  iconStyle: IconStyle
-  decor: DecorStyle
 }
 
-export const HOME_WIDGET_ORDER_DEFAULT = ['module_grid', 'today_panel'] as const satisfies readonly HomeWidgetKey[]
+export const HOME_WIDGET_ORDER_DEFAULT = ['today_panel', 'module_grid'] as const satisfies readonly HomeWidgetKey[]
 export const HOME_MODULE_ORDER_DEFAULT = [
   'grades',
   // #1110：给分记录独立首页模块，新装默认紧跟「成绩查询」
@@ -239,7 +236,12 @@ export const UI_PRESETS: Record<string, UiPreset> = {
   }
 }
 
+export const hasUiPreset = (key: unknown): key is string =>
+  typeof key === 'string' && Object.prototype.hasOwnProperty.call(UI_PRESETS, key)
+
 export const SYSTEM_UI_SETTINGS = {
+  appearanceTheme: 'classic' as AppearanceTheme,
+  homeLayout: 'compact' as HomeLayout,
   preset: 'campus_blue',
   primary: UI_PRESETS.campus_blue.primary,
   secondary: UI_PRESETS.campus_blue.secondary,
@@ -266,10 +268,7 @@ export const SYSTEM_UI_SETTINGS = {
   visualEffects: 'auto' as VisualEffectsMode,
   workspaceLayout: buildDefaultWorkspaceLayout(),
   profile: {
-    cardStyle: 'glass' as CardStyle,
     navStyle: 'floating' as NavStyle,
-    density: 'balanced' as DensityStyle,
-    iconStyle: 'duotone' as IconStyle,
-    decor: 'mesh' as DecorStyle
+    density: 'balanced' as DensityStyle
   }
 }

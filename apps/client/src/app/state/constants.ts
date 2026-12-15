@@ -7,6 +7,7 @@
 
 // ── 会话 / Cookie ─────────────────────────────────────────────────────────
 export const SESSION_COOKIE_KEY = 'hbu_session_cookies'
+export const SESSION_NATIVE_OWNER_KEY = 'hbu_session_native_owner'
 export const SESSION_COOKIE_TIME_KEY = 'hbu_session_cookie_time'
 export const COOKIE_SNAPSHOT_KEY = 'hbu_cookie_snapshot'
 export const LOGIN_SESSION_TOKEN_KEY = 'hbu_login_session_token'

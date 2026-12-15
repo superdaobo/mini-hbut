@@ -128,7 +128,7 @@ const mountMoreView = (studentId: string) => {
   }
 }
 
-describe('MoreView 玩家资料并行准备与导航时序', () => {
+describe('MoreView 私密启动与导航时序', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.stubGlobal('localStorage', createMemoryStorage())
@@ -158,127 +158,54 @@ describe('MoreView 玩家资料并行准备与导航时序', () => {
     vi.unstubAllGlobals()
   })
 
-  it('打开合成湖工大时与模块准备并行拉取资料，并在导航前等待班级信息就绪（单飞不重复请求）', async () => {
-    const sid = '2025000001'
-    const entryUrl = 'https://hbut.6661111.xyz/modules/main/hecheng_hugongda/v1/index.html'
-    const profileDeferred = deferred<{ student_id: string; name: string; class_name: string }>()
-
-    mocks.consumeGameOpen.mockReturnValue('hecheng_hugongda')
-    mocks.peekGameOpen.mockReturnValue('hecheng_hugongda')
-    mocks.invokeNative.mockReturnValue(profileDeferred.promise)
+  const setup = (moduleId: string) => {
+    const base = 'https://hbut.6661111.xyz/modules/main/' + moduleId
+    const target = moduleId === 'more_panel' ? '' : moduleId
+    const entryUrl = base + '/v1/index.html?student_id=2025000001&class_name=old&player_name=guest&gpt=stale'
+    mocks.consumeGameOpen.mockReturnValue(target)
+    mocks.peekGameOpen.mockReturnValue(target)
     mocks.fetchModuleManifest.mockResolvedValue({
-      module_id: 'hecheng_hugongda',
-      version: '1.0.0',
-      package_url: 'https://hbut.6661111.xyz/modules/main/hecheng_hugongda/v1/bundle.zip',
-      open_url: entryUrl,
-      url: 'https://hbut.6661111.xyz/modules/main/hecheng_hugongda/manifest.json'
+      module_id: moduleId, version: '1.0.0', package_url: base + '/v1/bundle.zip',
+      open_url: entryUrl, url: base + '/manifest.json'
     })
-    mocks.prepareModuleBundle.mockResolvedValue({
-      ready: true,
-      launch_mode: 'remote',
-      module_id: 'hecheng_hugongda',
-      version: '1.0.0',
-      open_url: entryUrl,
-      preview_url: entryUrl,
-      preview_mode: 'remote-site',
-      local_ready: false
-    })
+    return {
+      ready: true, launch_mode: 'remote', module_id: moduleId,
+      version: '1.0.0', open_url: entryUrl, preview_url: entryUrl,
+      preview_mode: 'remote-site', local_ready: false
+    }
+  }
 
-    const view = mountMoreView(sid)
+  it.each(['hecheng_hugongda', 'more_panel'])('opens %s without fetching student information', async moduleId => {
+    const ready = setup(moduleId)
+    mocks.prepareModuleBundle.mockResolvedValue(ready)
+    mocks.invokeNative.mockReturnValue(new Promise(() => {}))
+    const view = mountMoreView('2025000001')
     await flush()
-
-    // 清单与模块准备均已完成，但资料仍在飞：此时不应提前发出无班级信息的导航。
     expect(mocks.fetchModuleManifest).toHaveBeenCalledTimes(1)
     expect(mocks.prepareModuleBundle).toHaveBeenCalledTimes(1)
-    expect(mocks.invokeNative).toHaveBeenCalledTimes(1)
-    expect(mocks.invokeNative).toHaveBeenCalledWith('fetch_student_info')
-    expect(view.navigated).toHaveLength(0)
-
-    // 玩家资料返回后，导航立刻完成并把班级信息注入 preview_url 与 open_url。
-    profileDeferred.resolve({
-      student_id: sid,
-      name: '测试同学',
-      class_name: '软件2501班'
-    })
-    await flush()
-
+    expect(mocks.invokeNative).not.toHaveBeenCalledWith('fetch_student_info')
     expect(view.navigated).toHaveLength(1)
-    const payload = view.navigated[0]?.payload
-    expect(payload?.module_id).toBe('hecheng_hugongda')
-    expect(new URL(payload.preview_url).searchParams.get('class_name')).toBe('软件2501班')
-    expect(new URL(payload.open_url).searchParams.get('class_name')).toBe('软件2501班')
+    const { payload } = view.navigated[0]
+    expect(payload.module_id).toBe(moduleId)
+    for (const address of [payload.preview_url, payload.open_url]) {
+      const url = new URL(address)
+      expect(url.searchParams.get('identity_mode')).toBe('host')
+      expect(url.searchParams.get('from')).toBe('mini_hbut')
+      expect(address).not.toMatch(/2025000001|student_id|class_name|player_name|gpt=/)
+    }
     view.unmount()
   })
 
-  it('进入总面板时后台预热玩家资料，但不阻塞总面板打开', async () => {
-    const sid = '2025000002'
-    const panelUrl = 'https://hbut.6661111.xyz/modules/main/more_panel/v1/index.html'
-    const profileDeferred = deferred<{ student_id: string; class_name: string }>()
-
-    mocks.consumeGameOpen.mockReturnValue('')
-    mocks.peekGameOpen.mockReturnValue('')
-    mocks.invokeNative.mockReturnValue(profileDeferred.promise)
-    mocks.fetchModuleManifest.mockResolvedValue({
-      module_id: 'more_panel',
-      version: '1.0.0',
-      package_url: 'https://hbut.6661111.xyz/modules/main/more_panel/v1/bundle.zip',
-      open_url: panelUrl,
-      url: 'https://hbut.6661111.xyz/modules/main/more_panel/manifest.json'
-    })
-    mocks.prepareModuleBundle.mockResolvedValue({
-      ready: true,
-      launch_mode: 'remote',
-      module_id: 'more_panel',
-      version: '1.0.0',
-      open_url: panelUrl,
-      preview_url: panelUrl,
-      preview_mode: 'remote-site',
-      local_ready: false
-    })
-
-    const view = mountMoreView(sid)
+  it('does not navigate if the bundle finishes after the page closed', async () => {
+    const ready = setup('hecheng_hugongda')
+    const job = deferred<typeof ready>()
+    mocks.prepareModuleBundle.mockReturnValue(job.promise)
+    const view = mountMoreView('2025000003')
     await flush()
-
-    expect(mocks.invokeNative).toHaveBeenCalledWith('fetch_student_info')
-    expect(view.navigated).toHaveLength(1)
-    expect(view.navigated[0]?.payload?.module_id).toBe('more_panel')
-    profileDeferred.resolve({ student_id: sid, class_name: '计科2502班' })
-    await flush()
+    expect(mocks.prepareModuleBundle).toHaveBeenCalledTimes(1)
     view.unmount()
-  })
-
-  it('等待玩家资料期间组件已卸载时，不发出迟到的页面导航', async () => {
-    const sid = '2025000003'
-    const entryUrl = 'https://hbut.6661111.xyz/modules/main/hecheng_hugongda/v1/index.html'
-    const profileDeferred = deferred<{ student_id: string; class_name: string }>()
-
-    mocks.consumeGameOpen.mockReturnValue('hecheng_hugongda')
-    mocks.peekGameOpen.mockReturnValue('hecheng_hugongda')
-    mocks.invokeNative.mockReturnValue(profileDeferred.promise)
-    mocks.fetchModuleManifest.mockResolvedValue({
-      module_id: 'hecheng_hugongda',
-      version: '1.0.0',
-      package_url: 'https://hbut.6661111.xyz/modules/main/hecheng_hugongda/v1/bundle.zip',
-      open_url: entryUrl,
-      url: 'https://hbut.6661111.xyz/modules/main/hecheng_hugongda/manifest.json'
-    })
-    mocks.prepareModuleBundle.mockResolvedValue({
-      ready: true,
-      launch_mode: 'remote',
-      module_id: 'hecheng_hugongda',
-      version: '1.0.0',
-      open_url: entryUrl,
-      preview_url: entryUrl,
-      preview_mode: 'remote-site',
-      local_ready: false
-    })
-
-    const view = mountMoreView(sid)
+    job.resolve(ready)
     await flush()
-    view.unmount()
-    profileDeferred.resolve({ student_id: sid, class_name: '自动化2501班' })
-    await flush()
-
     expect(view.navigated).toHaveLength(0)
   })
 })

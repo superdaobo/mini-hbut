@@ -8,6 +8,7 @@
 -->
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch, type PropType } from 'vue'
+import { retainOverlayBack } from '../../../platform/overlayBack'
 import { isModuleAllowed, isViewAllowed } from '../../../config/app_store_policy'
 import { isAppCenterEntryAllowedForRole } from '../../../config/role_capabilities'
 import { isTauriDesktopRuntime } from '../../../platform/native'
@@ -356,7 +357,7 @@ const handleKeydown = (event: KeyboardEvent): void => {
 }
 
 const handleOverlayBack = (event: Event): void => {
-  if (!isOpen.value) return
+  if (event.defaultPrevented || !isOpen.value) return
   event.preventDefault()
   handleClose()
 }
@@ -378,8 +379,12 @@ const attachWindowListeners = () => {
     const onRememberedChanged = () => syncRemembered()
     window.addEventListener('keydown', handleKeydown, true)
     window.addEventListener('hbu-overlay-back', handleOverlayBack)
+    const stopBack = watch(isOpen, (open, _, cleanup) => {
+      if (open) cleanup(retainOverlayBack())
+    }, { immediate: true, flush: 'sync' })
     window.addEventListener(REMEMBERED_APPS_CHANGED_EVENT, onRememberedChanged)
     cleanupWindowListeners = () => {
+      stopBack()
       window.removeEventListener('keydown', handleKeydown, true)
       window.removeEventListener('hbu-overlay-back', handleOverlayBack)
       window.removeEventListener(REMEMBERED_APPS_CHANGED_EVENT, onRememberedChanged)

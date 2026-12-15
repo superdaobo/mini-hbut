@@ -4,4 +4,7 @@ apps/client/src-tauri/Cargo.toml text eol=lf
 apps/client/src-tauri/Cargo.lock text eol=lf
 apps/client/src-tauri/tauri.conf.json text eol=lf
 
+# Vitest 会转换这些可导入、也能作为 CLI 执行的 iOS 补丁脚本，保持 shebang 以 LF 结尾。
+apps/client/scripts/patch_ios_*.mjs text eol=lf
+
 

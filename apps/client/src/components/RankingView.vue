@@ -229,12 +229,11 @@ onBeforeUnmount(() => {
           <IOSSelect
             v-model="selectedSemester"
             @change="handleSemesterChange"
-            class="w-full appearance-none bg-surface-container-lowest border-none shadow-[0_4px_15px_rgba(0,0,0,0.03)] rounded-xl py-3 px-4 text-base font-medium text-on-surface pr-10 focus:ring-2 focus:ring-primary focus:outline-none"
+            :title="t('schedule.drawer.section.semester')"
           >
             <option value="">{{ t('ranking.allSemesters') }}</option>
             <option v-for="sem in semesters" :key="sem" :value="sem">{{ sem }}</option>
           </IOSSelect>
-          <span class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none">expand_more</span>
         </div>
       </section>
 
@@ -256,14 +255,14 @@ onBeforeUnmount(() => {
       <!-- Ranking Content -->
       <template v-else>
         <!-- Student Info Hero Card -->
-        <section class="bg-gradient-to-br from-accent-gradient-start to-accent-gradient-end rounded-[24px] p-5 text-on-primary shadow-[0_10px_20px_rgba(54,209,220,0.3)] relative overflow-hidden">
+        <section class="ranking-overview bg-gradient-to-br from-accent-gradient-start to-accent-gradient-end rounded-[24px] p-5 text-on-primary shadow-[0_10px_20px_rgba(54,209,220,0.3)] relative overflow-hidden">
           <div class="absolute inset-0 opacity-30 mix-blend-overlay" style="background-image: url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHBhdGggZD0iTTU0LjYyNyAwTDYwIDUuMzczLjM3MyA2MEwwIDU0LjYyN1oiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC4wNSkiIGZpbGwtcnVsZT0iZXZlbm9kZCIvPjwvc3ZnPg==')"></div>
-          <div class="relative z-10 flex justify-between items-start mb-6">
+          <div class="ranking-identity relative z-10 flex flex-wrap gap-2 justify-between items-start mb-6">
             <div>
-              <h2 class="text-3xl font-bold leading-tight mb-1">{{ ranking.name || '-' }}</h2>
+              <h2 class="text-2xl font-bold leading-tight mb-1">{{ ranking.name || '-' }}</h2>
               <p class="text-sm text-on-primary/80">{{ tf('ranking.studentId', { id: ranking.student_id || studentId }) }}</p>
             </div>
-            <div class="bg-on-primary/20 backdrop-blur-sm rounded-lg px-3 py-1 text-xs font-medium border border-on-primary/30">
+            <div class="bg-on-primary/20 rounded-lg px-3 py-1 text-xs font-medium border border-on-primary/30">
               {{ ranking.major || '-' }}
             </div>
           </div>
@@ -287,7 +286,7 @@ onBeforeUnmount(() => {
           <h3 class="text-lg font-bold text-on-surface">{{ t('ranking.overview') }}</h3>
 
           <!-- GPA Ranking Card -->
-          <div class="bg-surface-container-lowest rounded-[24px] p-5 shadow-[0_4px_15px_rgba(0,0,0,0.03)] flex flex-col gap-4 border border-outline-variant/20">
+          <div class="academic-panel bg-surface-container-lowest rounded-[24px] p-5 shadow-[0_4px_15px_rgba(0,0,0,0.03)] flex flex-col gap-4 border border-outline-variant/20">
             <div class="flex items-center gap-2 mb-2">
               <div class="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary">
                 <span class="material-symbols-outlined text-[18px]">trending_up</span>
@@ -320,7 +319,7 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Average Score Ranking Card -->
-          <div class="bg-surface-container-lowest rounded-[24px] p-5 shadow-[0_4px_15px_rgba(0,0,0,0.03)] flex flex-col gap-4 border border-outline-variant/20">
+          <div class="academic-panel bg-surface-container-lowest rounded-[24px] p-5 shadow-[0_4px_15px_rgba(0,0,0,0.03)] flex flex-col gap-4 border border-outline-variant/20">
             <div class="flex items-center gap-2 mb-2">
               <div class="w-8 h-8 rounded-full bg-success-teal/10 flex items-center justify-center text-success-teal">
                 <span class="material-symbols-outlined text-[18px]">bar_chart</span>
@@ -363,6 +362,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.ranking-identity {
+  overflow-wrap: anywhere;
+}
+
 .ranking-refresh-btn {
   width: 40px;
   height: 40px;

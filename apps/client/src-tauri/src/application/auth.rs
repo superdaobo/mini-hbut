@@ -12,7 +12,7 @@ use serde_json::json;
 use super::{ApplicationContext, ApplicationError};
 use crate::credential_store;
 use crate::db;
-use crate::http_client::HbutClient;
+use crate::http_client::{AccountTransport, HbutClient};
 use crate::IdentityRole;
 use crate::UserInfo;
 
@@ -136,53 +136,66 @@ impl AuthService {
         Ok(user_info)
     }
 
-    /// 使用 Cookie 字符串恢复会话，并按会话 DB 回填密码 / 一码通 Token（静默 SSO 兜底）。
-    /// 与历史 Tauri `restore_session` 行为一致：
-    /// - 优先按学号查会话，未命中则回退最近一次会话（仅当密码非空）
-    /// - 始终用 auth_cookie_v2 / 文件快照补全域 cookie
-    /// - 回填后持久化 cookie 快照
+    // 最近一次登录的账号可能与本次恢复的账号不同。缺失时只保留已验证的会话。
+    fn saved_session_for_restore(&self, student_id: &str) -> Option<db::UserSessionData> {
+        let sid = student_id.trim();
+        if sid.is_empty() {
+            return None;
+        }
+        db::get_user_session(self.context.db_path(), sid).unwrap_or_else(|_| {
+            eprintln!("[application] 无法加载当前账号的本地会话");
+            None
+        })
+    }
+
+    /// 使用已验证的账号恢复其自身的密码和一码通授权。
     pub async fn restore_session(&self, cookies: &str) -> Result<UserInfo, ApplicationError> {
+        self.restore_for_target(Some(cookies), None).await
+    }
+
+    /// Keep selection, validation and activation under the same lock used by
+    /// account switches and deletion. A saved row is always scoped to its owner.
+    pub(crate) async fn restore_for_target(
+        &self,
+        supplied: Option<&str>,
+        target: Option<&str>,
+    ) -> Result<UserInfo, ApplicationError> {
         let handle = self.context.client_handle();
         let mut client = handle.write().await;
+        if let (Some(expected), Some(current)) = (target, &client.user_info) {
+            let active = current.student_id.trim();
+            if !active.is_empty() && expected.trim() != active {
+                return Err(ApplicationError::validation("恢复期间账号已切换"));
+            }
+        }
+        let saved;
+        let (cookies, expected) = match supplied {
+            Some(cookies) => (cookies, target),
+            None => {
+                let target = target.or_else(|| client.active_account_id());
+                saved = db::stored_session_cookie(self.context.db_path(), target)
+                    .map_err(|_| ApplicationError::storage("读取本地登录会话失败"))?
+                    .ok_or_else(|| ApplicationError::validation("没有可恢复的登录会话"))?;
+                (saved.1.as_str(), Some(saved.0.as_str()))
+            }
+        };
         let user_info = client
-            .restore_session(cookies)
+            .restore_session_for_account(cookies, expected)
             .await
             .map_err(|e| ApplicationError::network(e.to_string()))?;
 
-        let mut session_opt =
-            match db::get_user_session(self.context.db_path(), &user_info.student_id) {
-                Ok(value) => value,
-                Err(e) => {
-                    eprintln!("[application] 加载会话凭据失败: {e}");
-                    None
-                }
-            };
-        if session_opt.is_none() {
-            if let Ok(Some(latest)) = db::get_latest_user_session(self.context.db_path()) {
-                if !latest.password.is_empty() {
-                    session_opt = Some(db::UserSessionData {
-                        cookies: latest.cookies,
-                        password: latest.password,
-                        one_code_token: latest.one_code_token,
-                        refresh_token: latest.refresh_token,
-                        token_expires_at: latest.token_expires_at,
-                        role: latest.role,
-                    });
-                }
-            }
-        }
+        let session_opt = self.saved_session_for_restore(&user_info.student_id);
 
         // 始终先用 auth_cookie_v2 / 文件快照补全域 cookie（旧 cookies 串可能只有 4 域）
-        client.hydrate_session_cookies_from_store(Some(&user_info.student_id));
+        if let Ok(rows) =
+            db::load_auth_cookies_for_student(self.context.db_path(), &user_info.student_id)
+        {
+            client.hydrate_session_cookies_from_rows(&user_info.student_id, &rows);
+        }
 
         if let Some(session) = session_opt {
             if !session.password.is_empty() {
-                client.set_credentials(user_info.student_id.clone(), session.password.clone());
-                let _ = credential_store::save_password(&user_info.student_id, &session.password);
-                let _ = credential_store::save_remembered_credential(
-                    &format!("hbut:{}", user_info.student_id),
-                    &session.password,
-                );
+                client.set_credentials(user_info.student_id.clone(), session.password);
             } else {
                 eprintln!("[application] 会话存在但密码为空，静默 SSO 将尝试本地 DB 兜底");
             }
@@ -193,11 +206,11 @@ impl AuthService {
                 let refresh = if session.refresh_token.trim().is_empty() {
                     None
                 } else {
-                    Some(session.refresh_token.clone())
+                    Some(session.refresh_token)
                 };
-                client.set_electricity_session(session.one_code_token.clone(), refresh, expires_at);
+                client.set_electricity_session(session.one_code_token, refresh, expires_at);
             }
-            client.persist_session_cookies(&user_info.student_id);
+            client.persist_session_cookies_in(self.context.db_path(), &user_info.student_id);
         }
 
         // 身份类型回写：登录路径已写入，这里覆盖「登录时未识别、恢复时才识别」的历史行。
@@ -210,12 +223,18 @@ impl AuthService {
         Ok(user_info)
     }
 
-    /// 登出：仅清理内存会话并失效学习通 SSO 缓存；
+    /// 登出清除当前账号在本库的登录 Cookie、内存会话和学习通 SSO 缓存。
     /// 保留密钥环中的「记住密码」与会话密码，供下次自动登录/表单回填。
     pub async fn logout(&self) -> Result<(), ApplicationError> {
         let handle = self.context.client_handle();
         let mut client = handle.write().await;
-        client.clear_session();
+        let next = AccountTransport::fresh()
+            .map_err(|_| ApplicationError::internal("无法初始化新的登录会话"))?;
+        if let Some(sid) = client.active_account_id() {
+            db::clear_user_session_cookies(self.context.db_path(), sid)
+                .map_err(|e| ApplicationError::storage(format!("清除登录会话失败: {e}")))?;
+        }
+        client.finish_sign_out(next);
         crate::modules::chaoxing_sso::invalidate_sso_cache();
         Ok(())
     }
@@ -262,6 +281,17 @@ impl AuthService {
         &self,
         student_id: &str,
     ) -> Result<UserInfo, ApplicationError> {
+        let handle = self.context.client_handle();
+        let mut client = handle.write().await;
+        self.activate_saved_account(&mut client, student_id)
+    }
+
+    // 读取、注入与回写持有同一把会话锁，防止已删除的账号由等待中的切号请求重新写回。
+    fn activate_saved_account(
+        &self,
+        client: &mut HbutClient,
+        student_id: &str,
+    ) -> Result<UserInfo, ApplicationError> {
         let sid = student_id.trim().to_string();
         if sid.is_empty() {
             return Err(ApplicationError::validation("学号不能为空"));
@@ -301,18 +331,18 @@ impl AuthService {
         }
 
         // 3. 切换：加载该学号本地快照（纯本地注入，不发网络）
-        let handle = self.context.client_handle();
-        let mut client = handle.write().await;
-        let user_info = client.activate_saved_account_session(
-            &sid,
-            &session.cookies,
-            &session.password,
-            &session.one_code_token,
-            &session.refresh_token,
-            &session.token_expires_at,
-            crate::IdentityRole::from_stored(&session.role),
-            &v2_rows,
-        );
+        let user_info = client
+            .activate_saved_account_session(
+                &sid,
+                &session.cookies,
+                &session.password,
+                &session.one_code_token,
+                &session.refresh_token,
+                &session.token_expires_at,
+                crate::IdentityRole::from_stored(&session.role),
+                &v2_rows,
+            )
+            .map_err(|_| ApplicationError::internal("无法初始化新的登录会话"))?;
 
         // 4. 持久化对齐（与登录成功一致）：v2 全域 + 旧列 cookies 双写、last_login 刷新；
         //    解密为空字段由 save_user_session 的「空值保留」语义兜底，绝不抹库
@@ -336,6 +366,8 @@ impl AuthService {
             let _ = db::update_user_session_cookies_only(self.context.db_path(), &sid, "");
         }
 
+        // 后台工作进程只接收当前账号独占的 Cookie 快照，不回退上一账号。
+        client.save_account_snapshot(&sid);
         Ok(user_info)
     }
 
@@ -353,7 +385,9 @@ impl AuthService {
         student_id: &str,
     ) -> Result<SwitchAccountOnlineResult, ApplicationError> {
         // 1) 本地账号激活（沿用既有语义；失败即返回错误，且不影响其他账号）
-        let activated = self.switch_active_account(student_id).await?;
+        let handle = self.context.client_handle();
+        let mut client = handle.write().await;
+        let activated = self.activate_saved_account(&mut client, student_id)?;
         let target_id = activated.student_id.trim().to_string();
         let target_role = activated.role;
 
@@ -361,8 +395,6 @@ impl AuthService {
         let password = resolve_account_portal_password(self.context.db_path(), &target_id);
 
         // 3) 在线验证 + 必要重登（写型业务：短时持写锁，与 login/restore 语义一致）
-        let handle = self.context.client_handle();
-        let mut client = handle.write().await;
         let result = resolve_online_switch(&mut *client, &target_id, target_role, password).await;
 
         // 4) 在线就绪后对齐持久化（v2 域 Cookie + 旧列 + 权威角色），与登录成功一致
@@ -393,24 +425,12 @@ impl AuthService {
         if sid.is_empty() {
             return Err(ApplicationError::validation("学号不能为空"));
         }
-        let exists = db::get_user_session(self.context.db_path(), &sid)
-            .map_err(|e| ApplicationError::storage(format!("读取账号会话失败: {e}")))?
-            .is_some();
-        if !exists {
-            return Err(ApplicationError::validation("该账号不存在或已被删除"));
-        }
-
-        // 判断是否当前活跃账号（内存 user_info 或最近登录用户名命中）
-        let was_active = {
-            let handle = self.context.client_handle();
-            let client = handle.read().await;
-            client
-                .user_info
-                .as_ref()
-                .map(|u| u.student_id == sid)
-                .unwrap_or(false)
-                || client.last_username.as_deref() == Some(sid.as_str())
-        };
+        let handle = self.context.client_handle();
+        let mut client = handle.write().await;
+        let next = (client.active_account_id() == Some(sid.as_str()))
+            .then(AccountTransport::fresh)
+            .transpose()
+            .map_err(|_| ApplicationError::internal("无法初始化新的登录会话"))?;
 
         // 删除 DB 行 + v2 域 cookie（幂等）
         let removed = db::delete_user_session(self.context.db_path(), &sid)
@@ -424,13 +444,30 @@ impl AuthService {
         credential_store::delete_secret_key(&sid);
 
         // 删除的是当前活跃账号 → 同时清空登录态（与 logout 同一清理路径）
-        if was_active {
-            let handle = self.context.client_handle();
-            let mut client = handle.write().await;
-            client.clear_session();
+        if let Some(next) = next {
+            client.finish_sign_out(next);
             crate::modules::chaoxing_sso::invalidate_sso_cache();
         }
         Ok(())
+    }
+
+    /// Keep the read guard through verification. Logout and account deletion
+    /// take the write guard and cannot race a late commit back into SQLite.
+    pub(crate) async fn checkpoint_session(
+        &self,
+        student_id: String,
+    ) -> Result<bool, ApplicationError> {
+        let client = self.context.client_handle().read_owned().await;
+        let path = self.context.db_path().to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            let cookies = client
+                .cookies_for_account(&student_id)
+                .ok_or_else(|| ApplicationError::validation("当前账号没有可保存的会话"))?;
+            db::checkpoint_session_cookie(&path, &student_id, &cookies)
+                .map_err(|_| ApplicationError::storage("无法确认本地加密会话"))
+        })
+        .await
+        .map_err(|_| ApplicationError::internal("本地会话保存任务中断"))?
     }
 
     /// 刷新会话（保持登录态），返回最新用户信息。
@@ -754,7 +791,7 @@ mod tests {
         let db_path = dir.join("test.db");
         let _ = std::fs::remove_file(&db_path);
         db::init_db(&db_path).expect("测试数据库初始化失败");
-        let client = Arc::new(RwLock::new(HbutClient::new()));
+        let client = Arc::new(RwLock::new(HbutClient::for_test()));
         let service = AuthService::new(ApplicationContext::new(client, &db_path));
         (service, db_path)
     }
@@ -762,6 +799,28 @@ mod tests {
     /// 运行时构造测试值，避免在测试源码中固化明文密码学值。
     fn test_value(label: &str) -> String {
         format!("{label}-{}", std::process::id())
+    }
+
+    #[tokio::test]
+    async fn checkpoint_is_account_scoped_and_cannot_revive_signed_out_cookies() {
+        let (service, path) = test_service("checkpoint");
+        let sid = "fixture-a";
+        let cookies = format!("Auth: AUTHOR=fixture-{}", std::process::id());
+        db::update_user_session_cookies_only(&path, sid, &cookies).unwrap();
+        service.switch_active_account(sid).await.unwrap();
+        assert!(service
+            .checkpoint_session("fixture-b".into())
+            .await
+            .is_err());
+        assert!(service.checkpoint_session(sid.into()).await.unwrap());
+        assert!(db::stored_session_cookie(&path, Some("fixture-b"))
+            .unwrap()
+            .is_none());
+        service.logout().await.unwrap();
+        assert!(service.checkpoint_session(sid.into()).await.is_err());
+        assert!(db::stored_session_cookie(&path, Some(sid))
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
@@ -928,6 +987,74 @@ mod tests {
         );
         drop(guard);
         let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[tokio::test]
+    async fn logout_removes_only_this_sessions_cookies_from_the_selected_database() {
+        let (service, db_path) = test_service("logout_rows");
+        let sid = "2510230901";
+        let other = "2510230902";
+        for id in [sid, other] {
+            db::save_user_session(
+                &db_path,
+                id,
+                &test_value("cookie"),
+                "",
+                &test_value("power"),
+                None,
+                None,
+            )
+            .unwrap();
+            db::upsert_auth_cookies_batch(
+                &db_path,
+                id,
+                &[(
+                    "code.hbut.edu.cn".into(),
+                    r#"[{"name":"a","value":"fixture"}]"#.into(),
+                )],
+                "test",
+            )
+            .unwrap();
+        }
+        service.switch_active_account(sid).await.unwrap();
+        service.logout().await.unwrap();
+        let current = db::get_user_session(&db_path, sid).unwrap().unwrap();
+        assert!(current.cookies.is_empty());
+        assert_eq!(current.one_code_token, test_value("power"));
+        assert!(db::load_auth_cookies_for_student(&db_path, sid)
+            .unwrap()
+            .is_empty());
+        assert!(!db::get_user_session(&db_path, other)
+            .unwrap()
+            .unwrap()
+            .cookies
+            .is_empty());
+        assert!(!db::load_auth_cookies_for_student(&db_path, other)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn deletion_waits_for_exclusive_session_access_before_touching_storage() {
+        let (service, db_path) = test_service("delete_waits_for_writer");
+        let sid = "2510230903";
+        db::save_user_session(&db_path, sid, &test_value("cookie"), "", "", None, None).unwrap();
+        service.switch_active_account(sid).await.unwrap();
+        let handle = service.context.client_handle();
+        let reader = handle.read().await;
+        let deletion = service.delete_saved_account(sid);
+        tokio::pin!(deletion);
+        // Poll once with a reader active. Deletion must wait before any persistent write.
+        tokio::select! {
+            biased;
+            _ = &mut deletion => panic!("deletion must wait for the session lock"),
+            _ = tokio::task::yield_now() => {}
+        }
+        assert!(db::get_user_session(&db_path, sid).unwrap().is_some());
+        drop(reader);
+        deletion.await.unwrap();
+        assert!(db::get_user_session(&db_path, sid).unwrap().is_none());
+        assert!(handle.read().await.user_info.is_none());
     }
 
     #[tokio::test]
@@ -1246,12 +1373,59 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn late_restore_cannot_overwrite_a_completed_switch() {
+        let (service, _) = test_service("late_restore");
+        let handle = service.context.client_handle();
+        handle.write().await.user_info = Some(UserInfo {
+            student_id: "fixture-b".into(),
+            ..Default::default()
+        });
+        let result = service.restore_for_target(None, Some("fixture-a")).await;
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("恢复期间账号已切换"));
+        assert_eq!(handle.read().await.active_account_id(), Some("fixture-b"));
+    }
+
+    #[test]
+    fn restored_account_never_inherits_latest_accounts_power_session() {
+        let (service, db_path) = test_service("restore_scope");
+        let token = test_value("fixture");
+        db::save_user_session(&db_path, "fixture-a", "", "", &token, None, None).expect("seed");
+        assert!(service.saved_session_for_restore("fixture-b").is_none());
+        assert!(service.saved_session_for_restore("  ").is_none());
+        let own = service
+            .saved_session_for_restore(" fixture-a ")
+            .expect("own session");
+        assert_eq!(own.one_code_token, token);
+    }
+
     #[test]
     fn account_password_lookup_never_crosses_accounts() {
-        let (service, db_path) = test_service("pw_scope");
-        // 使用其他测试未占用的账号，避免共享密钥环（按账号键）造成误命中。
-        let sid_a = "29990011";
-        let sid_b = "29990012";
+        let _probe = credential_store::test_store::platform_probe();
+        check_account_password_isolation("pw_scope", true);
+    }
+
+    #[test]
+    fn account_password_isolation_without_system_credentials() {
+        check_account_password_isolation("pw_local", false);
+    }
+
+    fn check_account_password_isolation(tag: &str, platform: bool) {
+        let (service, db_path) = test_service(tag);
+        let key_a = format!("probe-a-{}", std::process::id());
+        let key_b = format!("probe-b-{}", std::process::id());
+        let (sid_a, sid_b) = (key_a.as_str(), key_b.as_str());
+        struct Cleanup<'a>(&'a str);
+        impl Drop for Cleanup<'_> {
+            fn drop(&mut self) {
+                credential_store::delete_password(self.0);
+                credential_store::delete_remembered_credential(&format!("hbut:{}", self.0));
+            }
+        }
+        let _cleanup = Cleanup(sid_a);
         let empty = String::new();
         let password_a = test_value("secret-a");
         db::save_user_session(
@@ -1286,7 +1460,7 @@ mod tests {
         match resolve_account_portal_password(service.context.db_path(), sid_a) {
             Some(found) => assert_eq!(found, password_a, "必须返回目标账号自身的凭据"),
             None => assert!(
-                cfg!(target_os = "linux"),
+                platform && cfg!(target_os = "linux"),
                 "本平台系统凭据存储应始终可用，目标账号凭据不得丢失"
             ),
         }

@@ -25,14 +25,15 @@ name = "hbut_helper_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+cc = "1"
 tauri-build = { version = "2.6", features = [] }
 
 [dependencies]
+hbut-domain = { path = "crates/hbut-domain" }
 tauri = { version = "2.11", features = ["unstable"] }
 tauri-plugin-fs = "2.5"
 tauri-plugin-shell = "2.3"
 tauri-plugin-notification = "2.3"
-tauri-plugin-autostart = "2.5"
 tauri-plugin-keep-screen-on = "0.1.4"
 tauri-plugin-window-state = "2.4"
 # #621：统一 minihbut:// 深链入口（desktop + mobile 共用 source 配置；Windows/Linux 生产注册由安装器完成）。
@@ -45,7 +46,7 @@ tauri-plugin-log = "2"
 log = "0.4"
 serde_json = "1.0"
 reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "multipart", "rustls-tls", "stream"] }
-tokio = { version = "1.0", features = ["macros", "rt-multi-thread", "fs", "net", "sync", "time"] }
+tokio = { version = "1.0", features = ["macros", "rt-multi-thread", "fs", "io-util", "net", "sync", "time"] }
 axum = { version = "0.7", optional = true }
 tower-http = { version = "0.5", features = ["cors"], optional = true }
 futures = "0.3"
@@ -58,7 +59,9 @@ aes = "0.8"
 cbc = "0.1"
 rand = "0.8"
 thiserror = "1.0"
-rusqlite = { version = "0.41.0", features = ["bundled", "backup"] }
+rusqlite = { version = "0.41.0", features = ["bundled", "backup", "serialize"] }
+# 同目录独占临时文件，校验后以不覆盖已有文件的方式发布数据库备份。
+tempfile = "3"
 chrono = { version = "0.4.43", features = ["serde"] }
 html-escape = "0.2"
 urlencoding = "2.1"
@@ -67,17 +70,23 @@ qrcode = { version = "0.14", optional = true }
 jsonwebtoken = { version = "10.3", optional = true }
 sha2 = "0.10"
 sha1 = "0.10"
-zip = "9.0.5"
-png = "0.17"
+# 模块包发布脚本只生成 Store / Deflate，解包无需额外的压缩、加密和时间格式。
+# 不用聚合 feature deflate，避免连带引入仅用于压缩的 zopfli。
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 rqrr = "0.10.1"
-image = "0.25"
+# 扫码选图保留 image 0.25 原有解码格式。avif 是编码器，解码需要另开的 avif-native。
+# 显式列出解码器，避免携带 rav1e 和 Rayon 线程池。
+image = { version = "0.25", default-features = false, features = [
+    "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg",
+    "png", "pnm", "qoi", "tga", "tiff", "webp",
+] }
 dashmap = "6"
 url = "2"
 # P2-4：id_token RS256 验签（identity/oidc_core.rs）改用 `ring`（替代 jsonwebtoken 的
 # `rust_crypto` 后端——后者引入的 `rsa` crate 带未修复的 RUSTSEC-2023-0071 Marvin 时序侧信道）。
 # `ring` 本就在依赖树中（rustls 使用），此处仅声明为直接依赖，不新增 crate。
 ring = "0.17"
-# keyring 基础行不带任何平台 feature：保证无原生后端的平台（如 Android）也能编译通过；
+# Android 由 android_keyring 在宿主启动前注册 AndroidKeyStore 后端，其余平台使用对应 feature。
 # 各平台真正的持久化后端在下方 [target.*] 段按 target 启用
 # （#669：keyring v3 缺平台 feature 时会静默回退「零持久化」mock 存储，写入假成功）。
 keyring = "3"
@@ -88,6 +97,7 @@ ed25519-dalek = { version = "3", features = ["zeroize"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 notify-rust = "4.18"
+tauri-plugin-autostart = "2.5"
 # #1331：升级至 0.9.11（引入 pipewire 0.10 / libspa-sys 0.10.1；0.9.0 仍停在 libspa-sys 0.9.2），兼容 Ubuntu 26.04 PipeWire 1.6.2。
 xcap = "0.9.11"
 # #621：Single Instance + deep-link feature：Windows/Linux 第二实例启动时把深链转发给已运行实例。
@@ -112,7 +122,7 @@ keyring = { version = "3", features = ["sync-secret-service"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
-ndk-context = "0.1"
+hbut-android-runtime = { path = "crates/hbut-android-runtime" }
 
 [features]
 # 默认仅核心集：custom-protocol。本地/桌面构建经 tauri.conf.json build.features 追加 mobile-full+bridge；
@@ -133,15 +143,16 @@ mobile-slim = []
 proptest = "1"
 proptest-derive = "0.5"
 wiremock = "0.6"
-tempfile = "3"
 # 测试专用：qr_decode.rs 的 #[cfg(test)] 单测用 qrcode 生成 QR 图（签到解码本身用 rqrr）。
 # 不进入发布依赖图（[dependencies] 中 qrcode 仍为 optional，仅 mobile-full 启用）。
 qrcode = "0.14"
 
-# 自研插件 workspace（#611：tauri-plugin-hbut-background 移动后台插件骨架）。
-# 后续自研插件统一追加到 members；release profile 与 lint 配置随 workspace 根生效。
+[[example]]
+name = "android_storage_probe"
+crate-type = ["cdylib"]
+
 [workspace]
-members = ["plugins/tauri-plugin-hbut-background"]
+members = ["crates/hbut-domain", "crates/hbut-android-runtime", "plugins/tauri-plugin-hbut-background"]
 resolver = "2"
 
 [lints.clippy]

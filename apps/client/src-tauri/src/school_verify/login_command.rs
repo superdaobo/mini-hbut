@@ -1,7 +1,7 @@
 //! Tauri 命令：「用 Mini-HBUT 登录」的 detail / approve / deny（goal-20 T05）。
 //!
 //! 与 `identity_school_verify` 同一套本机事实与闸门：
-//! - Android 直接 `unsupported`（无设备保险箱，用户决定 U2）；
+//! - 先检查平台是否支持签名，再读取设备密钥。Android 依赖宿主初始化的 Keystore。
 //! - 学号来自本地登录会话，姓名来自内存快照，教务 cookie 只在 Rust 侧读取、只发往钉死的 origin；
 //! - 前端只传二维码 / 深链里的 `request_id` 与 `code`，Rust 侧按契约形状校验后才拼路径；
 //! - 日志只记请求号前 8 位与掩码学号，绝不记 code / 签名 / cookie。

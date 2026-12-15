@@ -297,7 +297,7 @@ impl HbutClient {
     }
 
     /// 清空已失效的内存电费/一码通访问令牌缓存，避免重试继续复用刚刚失败的旧令牌（#1438）。
-    fn invalidate_cached_electricity_token(&mut self) {
+    pub(crate) fn invalidate_cached_electricity_token(&mut self) {
         self.electricity_token = None;
         self.electricity_token_at = None;
         self.electricity_token_expires_at = None;
@@ -380,7 +380,7 @@ impl HbutClient {
     }
 
     /// 查询校园码配置（在线/高能模式开关、刷新周期等）。
-    pub async fn query_campus_code_config(
+    pub(crate) async fn query_campus_code_config(
         &mut self,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value, CampusCodeError> {
@@ -391,7 +391,7 @@ impl HbutClient {
     }
 
     /// 获取校园码二维码：online=在线码，offline=高能模式（离线码）。
-    pub async fn query_campus_code_qrcode(
+    pub(crate) async fn query_campus_code_qrcode(
         &mut self,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value, CampusCodeError> {
@@ -425,7 +425,7 @@ impl HbutClient {
     }
 
     /// 查询校园码支付状态。
-    pub async fn query_campus_code_order_status(
+    pub(crate) async fn query_campus_code_order_status(
         &mut self,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value, CampusCodeError> {
@@ -571,7 +571,7 @@ mod campus_code_tests {
 
     #[test]
     fn invalidate_cached_electricity_token_clears_stale_access_token() {
-        let mut client = HbutClient::new();
+        let mut client = HbutClient::for_test();
         client.set_electricity_token("stale-token-value".to_string());
         assert!(client.electricity_token.is_some());
         client.invalidate_cached_electricity_token();

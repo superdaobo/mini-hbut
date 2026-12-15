@@ -224,10 +224,10 @@ describe('applyThemePreset', () => {
     expect(mockRoot.classList.remove).not.toHaveBeenCalledWith('dark')
   })
 
-  it('应为无效预设键回退到 campus_blue 并 console.warn', () => {
+  it.each(['nonexistent_preset', 'constructor', 'toString'])('无效预设 %s 应回退到 campus_blue 并 console.warn', (key) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    applyThemePreset('nonexistent_preset')
+    applyThemePreset(key)
 
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('未知预设')

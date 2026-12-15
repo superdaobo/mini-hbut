@@ -344,12 +344,55 @@ class SchoolInboxCheckCoreTest {
 
     // ---- 辅助 ----
 
+    @Test
+    fun `discard an in-flight response after switch or opt-out`() {
+        enableConfig()
+        syncContext()
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("1")), "portal")
+        fetcher.onFetch = {
+            enableConfig("s2")
+            syncContext("s2")
+        }
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.NoOp)
+        assertTrue(runtime.loadFeature(BusinessFeature.SCHOOL).knownIds.isEmpty())
+        assertEquals(0, notifier.calls)
+        assertTrue(store.loadEvents().isEmpty())
+        fetcher.onFetch = { enableConfig("s2", emptyList()) }
+        assertTrue(runCheck0() is SchoolInboxCheckOutcome.NoOp)
+        assertTrue(runtime.loadFeature(BusinessFeature.SCHOOL).knownIds.isEmpty())
+    }
+
+    @Test
+    fun `explicit scope cannot impersonate another account`() {
+        enableConfig()
+        syncContext()
+        val outcome = SchoolInboxCheckCore.runCheck(store, runtime, fetcher, notifier, scopeOverride = "s2")
+        assertTrue(outcome is SchoolInboxCheckOutcome.NoOp)
+        assertTrue(!fetcher.called)
+    }
+
+    @Test
+    fun `an old account cooldown never delays the new account`() {
+        enableConfig()
+        syncContext()
+        fetcher.result = SchoolInboxFetchResult.Response(listOf(item("1")), "portal")
+        runCheck0()
+        enableConfig("s2")
+        syncContext("s2")
+        fetcher.called = false
+        SchoolInboxCheckCore.runCheck(store, runtime, fetcher, notifier, cooldownMs = 300000)
+        assertTrue(fetcher.called)
+        assertEquals("s2", runtime.loadFeature(BusinessFeature.SCHOOL).scope)
+    }
+
     private class FakeSchoolFetcher : SchoolInboxDataFetcher {
+        var onFetch: () -> Unit = {}
         var result: SchoolInboxFetchResult = SchoolInboxFetchResult.Failure(SchoolInboxErrorKind.NETWORK_ERROR, "未设置")
         var called = false
 
         override fun fetch(scope: String): SchoolInboxFetchResult {
             called = true
+            onFetch()
             return result
         }
     }

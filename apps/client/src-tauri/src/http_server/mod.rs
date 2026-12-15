@@ -20,6 +20,7 @@ mod auth;
 #[cfg(all(test, feature = "bridge"))]
 #[path = "bridge_auth_e2e_test.rs"]
 mod bridge_auth_e2e_test;
+mod listener;
 mod local_token;
 mod response;
 /// 供 `lib.rs` 注册命令使用（`/debug/frontend-eval` 的结果回传命令）。
@@ -33,10 +34,9 @@ use serde::Serialize;
 
 use std::io::ErrorKind;
 use std::net::SocketAddr;
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
 use tauri::AppHandle;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::RwLock;
 
 use crate::http_client::HbutClient;
 
@@ -110,111 +110,21 @@ pub struct EnsureHttpBridgeResult {
     pub detail: Option<String>,
 }
 
-/// 进程内 Bridge 生命周期：支持长后台后 ensure/respawn。
-struct BridgeLifecycle {
-    /// 防止并发 ensure 重复 spawn
-    lock: Mutex<()>,
-    /// 优雅关闭当前 listener 的 oneshot
-    shutdown_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    /// 已成功 bind 且 serve 中
-    listening: std::sync::atomic::AtomicBool,
-    /// spawn 代数（日志可观测冷启 vs 热恢复）
-    generation: std::sync::atomic::AtomicU64,
-    /// 当前代 Bridge 会话令牌（#1163 T02）：仅下发给**主窗口**，
-    /// 随 respawn 更新；`None` 表示尚未 spawn 或 bridge 未启用。
-    session_token: std::sync::Mutex<Option<Arc<str>>>,
-}
-
-impl BridgeLifecycle {
-    fn new() -> Self {
-        Self {
-            lock: Mutex::new(()),
-            shutdown_tx: Mutex::new(None),
-            listening: std::sync::atomic::AtomicBool::new(false),
-            generation: std::sync::atomic::AtomicU64::new(0),
-            session_token: std::sync::Mutex::new(None),
-        }
-    }
-}
-
-fn bridge_lifecycle() -> &'static BridgeLifecycle {
-    static LIFE: OnceLock<BridgeLifecycle> = OnceLock::new();
-    LIFE.get_or_init(BridgeLifecycle::new)
-}
-
-/// 进程内模块内容服务（4398）生命周期：与 Bridge 同构，支持 iOS 长后台挂起后自动探测与 respawn。
-struct ModuleContentLifecycle {
-    lock: Mutex<()>,
-    shutdown_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    listening: std::sync::atomic::AtomicBool,
-    generation: std::sync::atomic::AtomicU64,
-}
-
-impl ModuleContentLifecycle {
-    fn new() -> Self {
-        Self {
-            lock: Mutex::new(()),
-            shutdown_tx: Mutex::new(None),
-            listening: std::sync::atomic::AtomicBool::new(false),
-            generation: std::sync::atomic::AtomicU64::new(0),
-        }
-    }
-}
-
-fn module_content_lifecycle() -> &'static ModuleContentLifecycle {
-    static LIFE: OnceLock<ModuleContentLifecycle> = OnceLock::new();
-    LIFE.get_or_init(ModuleContentLifecycle::new)
-}
+static BRIDGE: LazyLock<listener::Listener> = LazyLock::new(listener::Listener::default);
+static CONTENT: LazyLock<listener::Listener> = LazyLock::new(listener::Listener::default);
+static BRIDGE_TOKEN: Mutex<Option<Arc<str>>> = Mutex::new(None);
 
 /// 探测模块静态内容服务 `/module_bundle/health`（短超时，供 ensure_http_bridge 联动恢复）。
 pub async fn probe_module_content_health() -> bool {
-    let addr = module_content_listen_addr();
-    let url = format!("http://{}/module_bundle/health", addr);
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_millis(600))
-        .no_proxy()
-        .build()
-    {
-        Ok(c) => c,
-        Err(_) => return false,
-    };
-    match client.get(&url).send().await {
-        Ok(resp) => resp.status().is_success(),
-        Err(_) => false,
-    }
+    listener::probe(module_content_listen_addr(), "/module_bundle/health", 600).await
 }
 
-async fn request_module_content_shutdown() {
-    let life = module_content_lifecycle();
-    let tx = {
-        let mut guard = life.shutdown_tx.lock().await;
-        guard.take()
-    };
-    if let Some(tx) = tx {
-        let _ = tx.send(());
-        tokio::time::sleep(Duration::from_millis(120)).await;
-    }
-    life.listening
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-}
-
-/// 确保 4398 模块静态内容服务健康；不可达时优雅关闭旧 listener 并重新 bind。
 async fn ensure_module_content_server(client: Arc<RwLock<HbutClient>>, app: AppHandle) -> bool {
     if !is_http_bridge_enabled() {
         return false;
     }
-    if probe_module_content_health().await {
-        module_content_lifecycle()
-            .listening
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        return true;
-    }
-
-    let life = module_content_lifecycle();
-    let _guard = life.lock.lock().await;
-    if probe_module_content_health().await {
-        life.listening
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+    let _guard = CONTENT.recovery.lock().await;
+    if probe_module_content_health().await && CONTENT.listening() {
         return true;
     }
 
@@ -226,10 +136,8 @@ async fn ensure_module_content_server(client: Arc<RwLock<HbutClient>>, app: AppH
             addr
         ),
     );
-    request_module_content_shutdown().await;
-
-    let token = bridge_lifecycle()
-        .session_token
+    CONTENT.stop().await;
+    let token = BRIDGE_TOKEN
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()
@@ -241,50 +149,13 @@ async fn ensure_module_content_server(client: Arc<RwLock<HbutClient>>, app: AppH
         local_agent_token: local_token::ensure_local_agent_token(),
         app,
     };
-    spawn_module_content_server_force(state);
-
-    for _ in 0..10 {
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        if probe_module_content_health().await {
-            life.listening
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-            return true;
-        }
-    }
-    false
+    start_module_content_server(state, false);
+    listener::wait_ready(80, 10, probe_module_content_health).await && CONTENT.listening()
 }
 
 /// 探测 loopback `/health`（短超时，供 ensure 与单测复用）。
 pub async fn probe_http_bridge_health() -> bool {
-    let addr = bridge_listen_addr();
-    let url = format!("http://{}/health", addr);
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_millis(900))
-        .no_proxy()
-        .build()
-    {
-        Ok(c) => c,
-        Err(_) => return false,
-    };
-    match client.get(&url).send().await {
-        Ok(resp) => resp.status().is_success(),
-        Err(_) => false,
-    }
-}
-
-async fn request_bridge_shutdown() {
-    let life = bridge_lifecycle();
-    let tx = {
-        let mut guard = life.shutdown_tx.lock().await;
-        guard.take()
-    };
-    if let Some(tx) = tx {
-        let _ = tx.send(());
-        // 给 serve 一点时间释放端口
-        tokio::time::sleep(Duration::from_millis(120)).await;
-    }
-    life.listening
-        .store(false, std::sync::atomic::Ordering::SeqCst);
+    listener::probe(bridge_listen_addr(), "/health", 900).await
 }
 
 /// 启动本地 Bridge 服务（冷启动 / ensure 共用）。
@@ -294,7 +165,6 @@ pub fn spawn_http_server(client: Arc<RwLock<HbutClient>>, app: AppHandle) {
         println!("[HTTP] bridge 未启用（HBUT_HTTP_BRIDGE_ENABLED=0/false）");
         return;
     }
-    let life = bridge_lifecycle();
     // #1163 T02：令牌在同一次 spawn 里生成一次，同时交给 Router 状态与生命周期持有，
     // 保证「下发给主窗口的值」与「服务端比较的值」永远一致（respawn 后同步更新）。
     let bridge_token = generate_bridge_session_token();
@@ -307,25 +177,19 @@ pub fn spawn_http_server(client: Arc<RwLock<HbutClient>>, app: AppHandle) {
         app,
     };
     {
-        let mut slot = life
-            .session_token
+        let mut slot = BRIDGE_TOKEN
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *slot = Some(bridge_token);
     }
-    let gen = life
-        .generation
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        + 1;
+    let gen = BRIDGE.next(false).expect("bridge generation");
     // #1165 T04：模块内容服务单独监听（幂等，只启动一次）
     spawn_module_content_server(state.clone());
     tauri::async_runtime::spawn(async move {
         println!("[HTTP] run_http_server task 开始 (gen={})", gen);
         if let Err(e) = run_http_server(state, gen).await {
             eprintln!("[HTTP] 服务错误 (gen={}): {}", gen, e);
-            bridge_lifecycle()
-                .listening
-                .store(false, std::sync::atomic::Ordering::SeqCst);
+            BRIDGE.finish(gen);
         }
     });
 }
@@ -356,66 +220,26 @@ pub async fn ensure_http_bridge(
         });
     }
 
-    if probe_http_bridge_health().await {
-        bridge_lifecycle()
-            .listening
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let content_ok = ensure_module_content_server(state.client.clone(), app.clone()).await;
-        return Ok(EnsureHttpBridgeResult {
-            enabled: true,
-            healthy: true,
-            respawned: false,
-            addr: addr_s,
-            status: "healthy".into(),
-            detail: if content_ok {
-                None
-            } else {
-                Some("bridge healthy but module content server unreachable".into())
-            },
-        });
-    }
-
-    let life = bridge_lifecycle();
-    let _guard = life.lock.lock().await;
-
-    // 双检：拿到锁后再探一次，避免并发 ensure 重复 spawn
-    if probe_http_bridge_health().await {
-        life.listening
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let _ = ensure_module_content_server(state.client.clone(), app.clone()).await;
-        return Ok(EnsureHttpBridgeResult {
-            enabled: true,
-            healthy: true,
-            respawned: false,
-            addr: addr_s,
-            status: "healthy".into(),
-            detail: Some("became healthy while waiting for ensure lock".into()),
-        });
-    }
-
-    eprintln!(
-        "[HTTP] ensure_http_bridge: /health unreachable at {}, requesting shutdown + respawn",
-        addr_s
+    // Both listeners are independent. Recover in parallel, with one in-flight recovery
+    // per listener. A confirmed healthy response belongs to this process's live generation.
+    let ((healthy, respawned), content_ok) = tokio::join!(
+        ensure_primary(state.client.clone(), app.clone()),
+        ensure_module_content_server(state.client.clone(), app)
     );
-    request_bridge_shutdown().await;
-
-    let client = state.client.clone();
-    spawn_http_server(client.clone(), app.clone());
-
-    // 等待 bind + 首次可探
-    let mut healthy = false;
-    for _ in 0..12 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        if probe_http_bridge_health().await {
-            healthy = true;
-            break;
-        }
+    if !respawned {
+        return Ok(EnsureHttpBridgeResult {
+            enabled: true,
+            healthy,
+            respawned,
+            addr: addr_s,
+            status: "healthy".into(),
+            detail: (!content_ok)
+                .then(|| "bridge healthy but module content server unreachable".into()),
+        });
     }
-    let content_ok = ensure_module_content_server(client, app).await;
-
     let status = if healthy {
         "respawned"
-    } else if life.listening.load(std::sync::atomic::Ordering::SeqCst) {
+    } else if BRIDGE.listening() {
         "still_unhealthy"
     } else {
         "spawn_failed"
@@ -428,13 +252,24 @@ pub async fn ensure_http_bridge(
         addr: addr_s,
         status: status.into(),
         detail: if healthy && content_ok {
-            Some("bridge and module content server respawned ok".into())
+            Some("bridge respawned and module content server healthy".into())
         } else if healthy {
             Some("bridge respawned and /health ok (module content server degraded)".into())
         } else {
             Some("respawn attempted but /health still unreachable; frontend should degrade".into())
         },
     })
+}
+
+async fn ensure_primary(client: Arc<RwLock<HbutClient>>, app: AppHandle) -> (bool, bool) {
+    let _guard = BRIDGE.recovery.lock().await;
+    if probe_http_bridge_health().await && BRIDGE.listening() {
+        return (true, false);
+    }
+    BRIDGE.stop().await;
+    spawn_http_server(client, app);
+    let ready = listener::wait_ready(100, 12, probe_http_bridge_health).await;
+    (ready && BRIDGE.listening(), true)
 }
 
 /// 只有主窗口能取得 Bridge 会话令牌（#1163 T02）。
@@ -459,9 +294,7 @@ pub async fn bridge_session_token(window: tauri::WebviewWindow) -> Result<Option
     if !is_http_bridge_enabled() {
         return Ok(None);
     }
-    let life = bridge_lifecycle();
-    let guard = life
-        .session_token
+    let guard = BRIDGE_TOKEN
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     Ok(guard.as_ref().map(|token| token.to_string()))
@@ -472,22 +305,14 @@ pub async fn bridge_session_token(window: tauri::WebviewWindow) -> Result<Option
 /// 与 Bridge 分离监听，只挂 `module_content_router()`（无鉴权中间件、无 CORS）：
 /// 模块页面的 origin 因此与业务 API **不同源**，同源读响应体的越权路径被浏览器本身切断。
 /// 冷启动幂等启动一次；iOS 长后台挂起后由 `ensure_http_bridge` 联动探测并在失活时重新拉起。
-pub fn spawn_module_content_server(state: HttpState) {
-    let life = module_content_lifecycle();
-    if life.listening.load(std::sync::atomic::Ordering::SeqCst)
-        || life.generation.load(std::sync::atomic::Ordering::SeqCst) > 0
-    {
-        return;
-    }
-    spawn_module_content_server_force(state);
+fn spawn_module_content_server(state: HttpState) {
+    start_module_content_server(state, true);
 }
 
-fn spawn_module_content_server_force(state: HttpState) {
-    let life = module_content_lifecycle();
-    let gen = life
-        .generation
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        + 1;
+fn start_module_content_server(state: HttpState, only_initial: bool) {
+    let Some(gen) = CONTENT.next(only_initial) else {
+        return;
+    };
     tauri::async_runtime::spawn(async move {
         if let Err(error) = run_module_content_server(state, gen).await {
             eprintln!("[T04] 模块内容服务错误 (gen={}): {}", gen, error);
@@ -495,9 +320,7 @@ fn spawn_module_content_server_force(state: HttpState) {
                 "ModuleContent",
                 format!("[T04] 模块内容服务异常退出 (gen={}): {}", gen, error),
             );
-            module_content_lifecycle()
-                .listening
-                .store(false, std::sync::atomic::Ordering::SeqCst);
+            CONTENT.finish(gen);
         }
     });
 }
@@ -507,7 +330,7 @@ async fn run_module_content_server(
     generation: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let addr = module_content_listen_addr();
-    let life = module_content_lifecycle();
+    let life = &*CONTENT;
     let app = routes::system::module_content_router().with_state(state);
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
@@ -523,8 +346,6 @@ async fn run_module_content_server(
                     generation, addr
                 ),
             );
-            life.listening
-                .store(false, std::sync::atomic::Ordering::SeqCst);
             return Ok(());
         }
         Err(err) => return Err(err.into()),
@@ -540,28 +361,15 @@ async fn run_module_content_server(
             generation, addr
         ),
     );
-    life.listening
-        .store(true, std::sync::atomic::Ordering::SeqCst);
-
-    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-    {
-        let mut slot = life.shutdown_tx.lock().await;
-        *slot = Some(shutdown_tx);
-    }
-
+    let Some(shutdown_rx) = life.register(generation) else {
+        return Ok(());
+    };
     let serve = axum::serve(listener, app).with_graceful_shutdown(async move {
         let _ = shutdown_rx.await;
         eprintln!("[T04] 模块内容服务收到优雅关闭信号 (gen={})", generation);
     });
     let result = serve.await;
-    life.listening
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    {
-        let mut slot = life.shutdown_tx.lock().await;
-        if slot.is_some() {
-            *slot = None;
-        }
-    }
+    life.finish(generation);
     result?;
     Ok(())
 }
@@ -598,7 +406,7 @@ async fn run_http_server(
     generation: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let addr = bridge_listen_addr();
-    let life = bridge_lifecycle();
+    let life = &*BRIDGE;
 
     // Handler 在领域模块内部注册，避免将私有请求类型泄漏到组合层。
     let app = build_router();
@@ -620,35 +428,20 @@ async fn run_http_server(
                 "[HTTP] 端口已被占用，桥接服务未启动 (gen={}): http://{}",
                 generation, addr
             );
-            life.listening
-                .store(false, std::sync::atomic::Ordering::SeqCst);
             return Ok(());
         }
         Err(err) => return Err(err.into()),
     };
     println!("[HTTP] 桥接服务监听 (gen={}): http://{}", generation, addr);
-    life.listening
-        .store(true, std::sync::atomic::Ordering::SeqCst);
-
-    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-    {
-        let mut slot = life.shutdown_tx.lock().await;
-        *slot = Some(shutdown_tx);
-    }
-
+    let Some(shutdown_rx) = life.register(generation) else {
+        return Ok(());
+    };
     let serve = axum::serve(listener, app).with_graceful_shutdown(async move {
         let _ = shutdown_rx.await;
         eprintln!("[HTTP] graceful shutdown requested (gen={})", generation);
     });
     let result = serve.await;
-    life.listening
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    {
-        let mut slot = life.shutdown_tx.lock().await;
-        if slot.is_some() {
-            *slot = None;
-        }
-    }
+    life.finish(generation);
     result?;
     Ok(())
 }

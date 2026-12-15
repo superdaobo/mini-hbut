@@ -17,10 +17,9 @@ vi.mock('./widget_bridge', () => ({
   writeExamToWidget: vi.fn()
 }))
 
-/** 收件箱抓取返回值（按用例切换），get_cookies 等其它命令返回固定安全值。 */
+/** 收件箱抓取返回值（按用例切换）。 */
 let inboxResponse: unknown = null
 const invokeNativeMock = vi.fn(async (cmd: string, _args?: unknown) => {
-  if (cmd === 'get_cookies') return 'Edu_Client=1'
   if (cmd === 'school_inbox_fetch') return inboxResponse
   return null
 })
@@ -133,6 +132,25 @@ describe('收件箱去重基线加固（Epic #1106）', () => {
     vi.clearAllMocks()
     vi.resetModules()
     Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+
+  it('成功同步学习通通知不再复制登录信息到 WebView', async () => {
+    const { checkChaoxingInbox } = await loadChecks()
+    inboxResponse = response([item('c1')], true)
+    expect((await checkChaoxingInbox(SID, baseSettings, [])).success).toBe(true)
+    expect(invokeNativeMock.mock.calls.map(call => call[0])).toEqual(['school_inbox_fetch'])
+    expect(memory.getItem('hbu_chaoxing_notice_cookie')).toBeNull()
+  })
+
+  it('停止检查时不提交迟到的收件箱基线', async () => {
+    const { checkChaoxingInbox, checkSchoolInbox } = await loadChecks()
+    const cancelled = () => false
+    inboxResponse = response([item('c1')], true, 'chaoxing')
+    expect((await checkChaoxingInbox(SID, baseSettings, [], cancelled)).success).toBe(false)
+    inboxResponse = response([item('p1')], true, 'portal')
+    expect((await checkSchoolInbox(SID, baseSettings, [], cancelled)).success).toBe(false)
+    expect(memory.getItem(CHAOXING_KEY)).toBeNull()
+    expect(memory.getItem(SCHOOL_KEY)).toBeNull()
   })
 
   it('短抓取不得缩短已知 id（#1101 核心）', async () => {
@@ -296,6 +314,7 @@ describe('收件箱去重基线加固（Epic #1106）', () => {
     expect(r.enabled).toBe(true)
     expect(r.baseline).toBe(true)
     expect(invokeNativeMock.mock.calls.some((call) => call[0] === 'school_inbox_fetch')).toBe(true)
+    expect(invokeNativeMock.mock.calls.some((call) => call[0] === 'get_cookies')).toBe(false)
   }, 30_000)
 
   it('收件箱类通知单轮最多 3 条 + 1 条摘要，其它类型不受限（#1104）', async () => {

@@ -117,6 +117,16 @@ body {
   font-weight: 600;
 }
 
+#points-retry {
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--accent);
+  font: inherit;
+}
+
 .card__hint {
   margin: 10px 0 0;
   min-height: 18px; /* 预留一行，避免出现提示时把下方内容顶下去 */

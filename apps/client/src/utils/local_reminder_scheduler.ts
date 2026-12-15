@@ -8,7 +8,7 @@
  * 1. 稳定 Reminder ID：由 student/type/semester/course identity/occurrence/lead 派生，
  *    禁止 Date.now()；相同业务输入重复计算必须得到相同 ID。
  * 2. 7~14 天有限滚动窗口：不一次登记无边界全学期提醒。
- * 3. reconcile（diff）：新计划与本地台账对比 → 补建缺失 / 取消过期、被删除、设置关闭的提醒；
+ * 3. reconcile（diff）：新计划与本地台账对比，在平台支持时核对系统队列并补建丢失提醒；
  *    旧提醒只在"台账里存在且预期中消失"时取消（namespace 隔离，不误删其他用途通知）。
  * 4. 切账号：scope 切换时先取消旧账号全部提醒再登记新账号。
  *
@@ -33,6 +33,7 @@ import {
   writeJSON
 } from './notify_center_util.js'
 import { t, tf } from './app_i18n'
+import { isIOSLike } from '../platform/runtime'
 import { filterVisibleOfficialCourses } from './schedule_visibility'
 // #839：个人日程提醒并入本模块的唯一调度管线（见下方 reconcile 的 expected 构建）
 import { buildPersonalReminderPlan } from './personal_reminder_plan'
@@ -88,7 +89,9 @@ export interface StableReminderKey {
 /** 平台调度能力（最小接口，便于单测注入与 #609 契约对接） */
 export interface LocalReminderPlatform {
   schedule(input: { id: number; title: string; body: string; atEpochSecs: number; channelId?: string; targetView?: string }): Promise<boolean>
-  pending(): Promise<Array<{ id: number; title?: string | null; body?: string | null; atEpochSecs?: number | null }>>
+  pending(): Promise<PendingReminderInfo[] | null>
+  /** 只有能枚举系统实际队列的平台才能据此认定提醒丢失。 */
+  pendingIsAuthoritative?: boolean
   cancel(ids: number[]): Promise<boolean>
   permission(): Promise<string>
 }
@@ -469,8 +472,12 @@ export interface ReminderDiff {
   toKeep: number[]
 }
 
-/** 预期 set 与台账 diff；指纹变化（时间/课程/提前量变化）识别为"旧取消 + 新创建" */
-export const diffReminders = (expected: ReminderSpec[], ledger: LedgerState): ReminderDiff => {
+/** 对照计划、台账与可选的系统队列，按稳定 id 识别新增、更新、丢失和取消。 */
+export const diffReminders = (
+  expected: ReminderSpec[],
+  ledger: LedgerState,
+  pendingIds?: ReadonlySet<number>
+): ReminderDiff => {
   const ledgerById = new Map<number, LedgerEntry>()
   ledger.entries.forEach((entry) => ledgerById.set(entry.id, entry))
   const expectedIds = new Set<number>()
@@ -480,7 +487,7 @@ export const diffReminders = (expected: ReminderSpec[], ledger: LedgerState): Re
   for (const spec of expected) {
     expectedIds.add(spec.id)
     const old = ledgerById.get(spec.id)
-    if (!old || old.fingerprint !== spec.fingerprint) {
+    if (!old || old.fingerprint !== spec.fingerprint || (pendingIds && !pendingIds.has(spec.id))) {
       toSchedule.push(spec)
     } else {
       toKeep.push(spec.id)
@@ -513,13 +520,16 @@ export const setLocalReminderPlatform = (platform: LocalReminderPlatform | null)
 const getPlatform = (): LocalReminderPlatform => {
   if (injectedPlatform) return injectedPlatform
   return {
+    // iOS 可读系统队列。Android 插件 2.3.3 的单条 show 不写 getPending 的存储，
+    // 桌面实现则固定返回空，不能据此反复补建。
+    pendingIsAuthoritative: isIOSLike(),
     async schedule(input) {
       const mod = await import('../platform/adapters/tauri')
       return mod.scheduleLocalNotification(input)
     },
     async pending() {
       const mod = await import('../platform/adapters/tauri')
-      return mod.getPendingLocalNotifications()
+      return mod.readPendingLocalNotifications()
     },
     async cancel(ids) {
       const mod = await import('../platform/adapters/tauri')
@@ -575,18 +585,20 @@ export interface ReconcileResult {
   pendingQueried: boolean
 }
 
-/** 模块级并发锁：同一账号的 reconcile 串行执行，避免重复系统调用 */
-const inflight = new Map<string, Promise<ReconcileResult>>()
+/** 登录账号与系统提醒队列由各账号共享，登记、切号与登出按到达顺序执行。 */
+let mutationTail = Promise.resolve()
+const queueReminderMutation = <T>(action: () => Promise<T>): Promise<T> => {
+  const operation = mutationTail.then(action)
+  mutationTail = operation.then(() => undefined, () => undefined)
+  return operation
+}
 
 export const reconcileLocalReminders = async (input: ReconcileInput): Promise<ReconcileResult> => {
   const sid = toSafeText(input.studentId)
   if (!sid) {
     return { success: false, reason: input.reason, skipped: 'missing-student-id', expected: 0, scheduled: 0, canceled: 0, kept: 0, failed: 0, errors: [], windowDays: REMINDER_WINDOW_DAYS, ledgerCount: 0, pendingQueried: false }
   }
-  const running = inflight.get(sid)
-  if (running) return running
-
-  const task = (async (): Promise<ReconcileResult> => {
+  return queueReminderMutation(async (): Promise<ReconcileResult> => {
     const errors: string[] = []
     const fail = (skipped: string): ReconcileResult => ({
       success: false,
@@ -624,9 +636,10 @@ export const reconcileLocalReminders = async (input: ReconcileInput): Promise<Re
     // scope 切换：先取消旧账号全部提醒并清旧台账，旧账号计划不得污染新账号
     const activeScope = readActiveScope()
     if (activeScope && activeScope !== sid) {
-      const cancelResult = await cancelLocalRemindersForScope(activeScope, platform)
+      const cancelResult = await cancelScope(activeScope, platform)
       if (!cancelResult.success) {
         errors.push(`cancel old scope(${activeScope}) reminders failed`)
+        return fail('previous-scope-cancel-failed')
       }
     }
     writeActiveScope(sid)
@@ -753,7 +766,16 @@ export const reconcileLocalReminders = async (input: ReconcileInput): Promise<Re
 
     // —— diff 与执行 ——
     const ledger = readLedger(sid)
-    const diff = diffReminders(expected, ledger)
+    let pendingIds: Set<number> | undefined
+    if (platform.pendingIsAuthoritative) {
+      try {
+        const pending = await platform.pending()
+        if (pending) pendingIds = new Set(pending.map((item) => item.id))
+      } catch {
+        // 查询失败沿用台账，下次同步再核对。
+      }
+    }
+    const diff = diffReminders(expected, ledger, pendingIds)
 
     const scheduledIds: number[] = []
     const failedIds: number[] = []
@@ -790,41 +812,20 @@ export const reconcileLocalReminders = async (input: ReconcileInput): Promise<Re
       }
     }
 
-    // —— 更新台账：成功登记/保持的写入，取消成功的移除 ——
-    const expectedById = new Map<number, ReminderSpec>()
-    expected.forEach((spec) => expectedById.set(spec.id, spec))
-    const cancelSet = new Set(canceledIds)
-    const keptSet = new Set(diff.toKeep)
-    const failedSet = new Set(failedIds)
-
-    const nextEntries: LedgerEntry[] = []
-    for (const entry of ledger.entries) {
-      if (cancelSet.has(entry.id)) continue
-      if (keptSet.has(entry.id) || scheduledIds.includes(entry.id) || failedSet.has(entry.id)) {
-        const spec = expectedById.get(entry.id)
-        nextEntries.push(
-          spec
-            ? { id: spec.id, fingerprint: spec.fingerprint, type: spec.type, atEpochMs: spec.atEpochMs }
-            : entry
-        )
+    // 只记录系统确认的变更；更新或撤销失败保留旧指纹，以便重试。
+    const entriesById = new Map(ledger.entries.map((entry) => [entry.id, entry]))
+    for (const id of canceledIds) entriesById.delete(id)
+    for (const id of failedIds) {
+      if (pendingIds && !pendingIds.has(id)) entriesById.delete(id)
+    }
+    const scheduledSet = new Set(scheduledIds)
+    for (const spec of diff.toSchedule) {
+      if (scheduledSet.has(spec.id)) {
+        entriesById.set(spec.id, { id: spec.id, fingerprint: spec.fingerprint, type: spec.type, atEpochMs: spec.atEpochMs })
       }
     }
-    // 新增成功登记的提醒
-    for (const spec of expected) {
-      if (scheduledIds.includes(spec.id) && !nextEntries.some((entry) => entry.id === spec.id)) {
-        nextEntries.push({ id: spec.id, fingerprint: spec.fingerprint, type: spec.type, atEpochMs: spec.atEpochMs })
-      }
-    }
+    const nextEntries = [...entriesById.values()]
     writeLedger(sid, { scope: sid, updatedAt: new Date().toISOString(), entries: nextEntries })
-
-    // —— 观测：查询系统 pending（失败不影响主流程） ——
-    let pendingQueried = false
-    try {
-      await platform.pending()
-      pendingQueried = true
-    } catch {
-      // pending 查询失败不阻塞
-    }
 
     return {
       success: errors.length === 0,
@@ -839,16 +840,9 @@ export const reconcileLocalReminders = async (input: ReconcileInput): Promise<Re
       windowStart: new Date(window.startEpochMs).toISOString(),
       windowEnd: new Date(window.endEpochMs).toISOString(),
       ledgerCount: nextEntries.length,
-      pendingQueried
+      pendingQueried: pendingIds !== undefined
     }
-  })()
-
-  inflight.set(sid, task)
-  try {
-    return await task
-  } finally {
-    inflight.delete(sid)
-  }
+  })
 }
 
 // ============ 查询与 scope 清理 ============
@@ -881,7 +875,7 @@ export interface CancelScopeResult {
  * 取消某账号 scope 的全部提醒并清除台账（切账号/手动登出时调用）。
  * 只取消台账里登记过的 id，不误删应用外或其他用途的通知。
  */
-export const cancelLocalRemindersForScope = async (
+const cancelScope = async (
   studentId: string,
   platform?: LocalReminderPlatform
 ): Promise<CancelScopeResult> => {
@@ -906,13 +900,16 @@ export const cancelLocalRemindersForScope = async (
   }
 }
 
+export const cancelLocalRemindersForScope = (studentId: string, platform?: LocalReminderPlatform): Promise<CancelScopeResult> =>
+  queueReminderMutation(() => cancelScope(studentId, platform))
+
 /** 手动登出：取消当前账号提醒并清台账与 active scope */
-export const clearRemindersForLogout = async (studentId: string): Promise<CancelScopeResult> => {
-  const result = await cancelLocalRemindersForScope(studentId)
-  const sid = toSafeText(studentId)
-  if (readActiveScope() === sid) clearActiveScope()
-  return result
-}
+export const clearRemindersForLogout = (studentId: string): Promise<CancelScopeResult> =>
+  queueReminderMutation(async () => {
+    const result = await cancelScope(studentId)
+    if (result.success && readActiveScope() === toSafeText(studentId)) clearActiveScope()
+    return result
+  })
 
 // ============ 教师分支（E3 #1023）：作用域完全隔离 ============
 //

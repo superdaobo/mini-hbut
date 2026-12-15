@@ -334,11 +334,40 @@ class GradesCheckCoreTest {
         return GradeSignatureV1.compute(records)
     }
 
+    @Test
+    fun `discard an in-flight response after switch or opt-out`() {
+        enableConfig()
+        syncContext()
+        respond(gradesBody("高数" to 85))
+        fetcher.onFetch = {
+            enableConfig("s2")
+            syncContext("s2")
+        }
+        assertTrue(GradesCheckCore.runCheck(store, runtime, fetcher, notifier) is GradesCheckOutcome.NoOp)
+        assertTrue(runtime.load().baselineSignature == null)
+        assertEquals(0, notifier.calls)
+        assertTrue(store.loadEvents().isEmpty())
+        fetcher.onFetch = { enableConfig("s2", emptyList()) }
+        assertTrue(GradesCheckCore.runCheck(store, runtime, fetcher, notifier) is GradesCheckOutcome.NoOp)
+        assertTrue(runtime.load().baselineSignature == null)
+    }
+
+    @Test
+    fun `explicit scope cannot impersonate another account`() {
+        enableConfig()
+        syncContext()
+        val outcome = GradesCheckCore.runCheck(store, runtime, fetcher, notifier, scopeOverride = "s2")
+        assertTrue(outcome is GradesCheckOutcome.NoOp)
+        assertTrue(!fetcher.called)
+    }
+
     private class FakeFetcher : GradesDataFetcher {
+        var onFetch: () -> Unit = {}
         var result: GradesFetchResult = GradesFetchResult.Failure(GradesErrorKind.NETWORK_ERROR, "未配置")
         var called = false
         override fun fetch(scope: String): GradesFetchResult {
             called = true
+            onFetch()
             return result
         }
     }

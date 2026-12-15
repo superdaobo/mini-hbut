@@ -3,6 +3,7 @@
  * 原内联于 ScheduleView.vue（格式化倒计时/地点/时间/详情文本/复制兜底）。
  */
 import { getCourseEndPeriod } from './layout'
+import { courseLocation } from '../../../domain/courseLocation'
 
 /** 同步冷却倒计时文本；ms<=0 时返回「可立即同步」 */
 export const formatCooldownText = (value: any): string => {
@@ -16,11 +17,7 @@ export const formatCooldownText = (value: any): string => {
 }
 
 /** 课程地点文本：校区 + 教室，空则「未填写」 */
-export const buildLocationText = (course: any): string => {
-  const building = String(course?.building || '').trim()
-  const room = String(course?.room_code || course?.room || '').trim()
-  return [building, room].filter(Boolean).join(' ') || '未填写'
-}
+export const buildLocationText = (course: unknown): string => courseLocation(course) || '未填写'
 
 /** 课程时间文本：周X 第a-b节 */
 export const buildCourseTimeText = (course: any): string => {
@@ -90,29 +87,4 @@ export const formatMinuteToClock = (value: any): string => {
   return `${String(hour).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
 }
 
-/** 复制文本：优先 Clipboard API，回退 textarea + execCommand */
-export const copyTextWithFallback = async (text: any): Promise<boolean> => {
-  const content = String(text || '').trim()
-  if (!content) return false
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(content)
-      return true
-    }
-  } catch {
-    // ignore
-  }
-  try {
-    const textarea = document.createElement('textarea')
-    textarea.value = content
-    textarea.style.position = 'fixed'
-    textarea.style.left = '-9999px'
-    document.body.appendChild(textarea)
-    textarea.select()
-    document.execCommand('copy')
-    document.body.removeChild(textarea)
-    return true
-  } catch {
-    return false
-  }
-}
+export { copyTextWithFallback } from '../../../utils/copy_text'

@@ -393,6 +393,7 @@ pub fn init_db<P: AsRef<Path>>(path: P) -> Result<()> {
         "library_public_cache",   // public
         "online_learning_overview_cache",
         "online_learning_chaoxing_courses_cache",
+        "online_learning_tasks_cache",
         "online_learning_chaoxing_outline_cache",
         "online_learning_chaoxing_progress_cache",
         "online_learning_yuketang_courses_cache",

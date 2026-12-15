@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+
+const cases = [
+  ['.home-weather-pill', '.weather-detail-panel'],
+  ['.home-bell', '.home-notice-panel'],
+  ['.home-search-pill', '.home-search-sheet'],
+  ['.agenda-moment', '.t-modal__container'],
+  ['.home-edit-shortcuts', '.quick-entry-editor-panel']
+]
+
+// A transparent overlay is allowed to dim the scene, but its content sheet
+// must be legible and a disallowed blur must not survive on nested controls.
+export async function verifyOverlays({ page, $, shot, settle, checkFit }, opaque = false) {
+  const focusInside = panel => panel.evaluate(node => node.contains(document.activeElement))
+  const shell = $('.app-shell')
+  const top = 44
+  const bottom = 34
+  await page.evaluate(({ top, bottom }) => {
+    document.documentElement.style.setProperty('--app-safe-top', top + 'px')
+    document.documentElement.style.setProperty('--app-safe-bottom', bottom + 'px')
+  }, { top, bottom })
+  await settle()
+  const dark = await $('html').evaluate(n => n.classList.contains('dark'))
+  const size = page.viewportSize()
+  for (const [triggerSelector, selector] of cases) {
+    const trigger = $(triggerSelector)
+    const panel = $(selector)
+    await trigger.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await panel.waitFor()
+    await settle()
+    assert.ok(await focusInside(panel), selector + ' must receive keyboard focus')
+    const bounds = await panel.boundingBox()
+    assert.ok(bounds.y >= top - 1 && bounds.x >= -1 &&
+      bounds.x + bounds.width <= size.width + 1, selector + ' top/side insets ' + JSON.stringify(bounds))
+    const last = selector === '.quick-entry-editor-panel' ? await $('.quick-entry-save').boundingBox() : bounds
+    assert.ok(last.y + last.height <= size.height - bottom + 1, selector + ' bottom inset ' + JSON.stringify(last))
+    const state = await panel.evaluate(node => {
+      const style = getComputedStyle(node)
+      const overlay = node.parentElement
+      return {
+        fill: style.backgroundImage === 'none' ? style.backgroundColor : style.backgroundImage,
+        overflow: node.scrollWidth - node.clientWidth,
+        blurred: [overlay, ...overlay.querySelectorAll('*')].filter(el =>
+          !['', 'none', undefined].includes(getComputedStyle(el).backdropFilter)).map(el => el.className)
+      }
+    })
+    assert.ok(state.overflow <= 1, selector + ' horizontal overflow ' + state.overflow)
+    if (opaque) assert.deepEqual(state.blurred, [], selector)
+    if (selector === '.t-modal__container' || opaque) {
+      assert.doesNotMatch(state.fill, /rgba\(|transparent/, selector + ' must have an opaque fill')
+    }
+    if (selector === '.home-search-sheet') {
+      assert.ok(await panel.locator('input').first().evaluate(el => document.activeElement === el))
+    }
+    if (selector === '.quick-entry-editor-panel') {
+      const body = $('.quick-entry-body')
+      const box = await body.boundingBox()
+      assert.ok(box.y + box.height <= last.y, 'Save button covers the shortcut choices')
+      await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+      const item = await $('.quick-entry-editor-item').last().boundingBox()
+      assert.ok(item.y + item.height <= last.y, 'Cannot reach the final choice')
+      await body.evaluate(el => { el.scrollTop = 0 })
+    }
+    if (!opaque) await shot('overlay-' + (dark ? 'dark-' : 'light-') + selector.slice(1))
+    for (const key of ['Shift+Tab', 'Tab', 'Tab']) {
+      await page.keyboard.press(key)
+      assert.ok(await focusInside(panel), selector + ' leaked ' + key)
+    }
+    const y = await shell.evaluate(el => el.scrollTop)
+    await page.mouse.move(4, 8)
+    await page.mouse.wheel(0, y > 0 ? -550 : 550)
+    await settle()
+    assert.equal(await shell.evaluate(el => el.scrollTop), y, 'Scroll passed through ' + selector)
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+    await settle()
+    assert.ok(await trigger.evaluate(el => el === document.activeElement), selector + ' did not restore focus')
+    assert.notEqual(await shell.evaluate(el => getComputedStyle(el).overflowY), 'hidden')
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty('--app-safe-top')
+    document.documentElement.style.removeProperty('--app-safe-bottom')
+    document.querySelector('.app-shell').scrollTop = 0
+  })
+  await settle()
+  await checkFit()
+}

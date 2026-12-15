@@ -54,7 +54,20 @@ gh release view v1.4.3 --json assets --jq '.assets[] | {name,size}'
 |------|------|
 | PR 本地/CI 前端 | 对 `TRACKED` 资源跑 `report_release_asset_sizes.mjs`；可选与上一 release 基线 JSON 比较，**>5% fail** |
 | Release | 发布后记录各平台 asset size 到 release notes；相对上一 tag **APK/IPA 增长 >3%** 需说明原因 |
-| 告警 vs 失败 | 开发分支：告警日志；`main` release 工作流：超阈值失败（配置 `SIZE_GATE_STRICT=1`） |
+| 直接分发 | 开发包与正式包的 APK、IPA 在上传前检查实际文件，超过 25 MiB 时失败。TestFlight 使用独立渠道，只记录和警告。 |
+
+### 可复现的移动端预算检查（#1456）
+
+在 `apps/client` 下运行，传入准备上传的文件名或绝对路径。
+
+```bash
+SIZE_GATE_STRICT=1 SIZE_GATE_FILE=Mini-HBUT_1.4.15_arm64.apk OUT=size-report.json node scripts/report_bundle_sizes.mjs
+node --test scripts/report_bundle_sizes.test.mjs
+```
+
+预算与静态分发脚本的 `find -size +25M` 一致，按字节比较。26,214,400 字节恰好通过，再多一个字节即失败。严格模式下，漏传路径、缺文件、空文件、非普通文件、扩展名不匹配也会失败。传入 `SIZE_GATE_FILE` 后只检查这个文件，忽略目录中的中间包。未启用门禁时仍支持按目录生成体积归因和历史对比。大小检查独立于签名及可安装性验证。
+
+直发 APK 在运行 `patch_android_background.py` 后运行 `python scripts/patch_android_release.py`。它启用 R8、资源裁剪和原生库压缩，并验证后台插件的 JNI 与 Worker 保留规则。Android 安装时会提取原生库，需同时考虑下载字节数和安装后的设备存储。压缩前后的包不能用于归因 Rust 代码的体积变化。该步骤只用于直接分发的 APK 任务。
 
 可选 CI 片段：
 

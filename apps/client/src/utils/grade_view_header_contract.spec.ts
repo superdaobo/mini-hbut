@@ -45,7 +45,6 @@ describe('grade view header contract', () => {
     expect(appSource).toContain('sid: string,')
     expect(appSource).toContain('{ force = false, teacherCurrentOnly = false, silent = false } = {}')
     expect(appSource).toContain('const showedStaleSnapshot = !force ? applyStaleGradesSnapshot(sid) : false')
-    expect(appSource).toContain('setCachedData(`grades:${sid}`, data)')
     expect(appSource).not.toContain('const { data } = await fetchWithCache(`grades:${sid}`, () => fetchGradesRemote(sid))')
 
     // 成绩必须以教务完整列表为权威源：始终 forceRemote，禁止 SWR 三元分支复活已删除成绩。
@@ -53,15 +52,15 @@ describe('grade view header contract', () => {
       appSource.match(
         /const fetchGradesFromAPI = async \([\s\S]*?\) => \{[\s\S]*?^  const loadGradesForCurrentView/m
       )?.[0] || ''
-    expect(fetchGradesBlock).toContain("{ forceRemote: true, priority: 'foreground' }")
+    expect(fetchGradesBlock).toContain("{ forceRemote: true, priority: 'foreground', signal }")
     expect(fetchGradesBlock).not.toContain('DEFAULT_SWR_OPTIONS')
     expect(fetchGradesBlock).not.toMatch(/force\s*\?\s*\{\s*forceRemote:\s*true/)
     expect(appSource).not.toMatch(
       /import\s*\{[^}]*DEFAULT_SWR_OPTIONS[^}]*\}\s*from\s*['"]\.\/utils\/api\.js['"]/
     )
-    // 在线成功后整表替换：清分片再写主缓存，避免学期 key 残留已删除成绩
-    expect(fetchGradesBlock).toContain('clearCacheByPrefix(`grades:${sid}`)')
-    expect(fetchGradesBlock).toContain('setCachedData(`grades:${sid}`, data)')
+    // 在线成功后整表替换：主缓存由 fetchWithCache 写入一次，仅重建当前账号分片，避免学期 key 残留已删除成绩
+    expect(fetchGradesBlock).toContain('clearCacheByPrefix(`grades:${sid}:`)')
+    expect(fetchGradesBlock).not.toContain('setCachedData(`grades:${sid}`, data)')
     expect(fetchGradesBlock).toContain('setCachedData(`grades:${sid}:${sem}`, { success: true, data: list })')
   })
 

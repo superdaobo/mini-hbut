@@ -12,6 +12,8 @@
 //! - `ranking`：排名
 //! - `student_info`：学籍与个人登录/访问记录
 //! - `schedule`：课表与空教室、学期列表
+//! - `classroom_query`：空教室查询条件归一与学生结果判定
+//! - `classroom_student`：学生空教室的页面、分页查询与响应校验
 //! - `classroom_teacher`：教师空教室的**纯函数**解析/五态判定层（#1063，无 I/O，可脱敏 fixture 单测）
 //! - `teacher`：教师端身份识别与教师课表（与学生链路语义不同，独立成模块）
 //! - `training_plan`：培养方案
@@ -24,7 +26,11 @@
 
 mod academic_progress;
 mod calendar;
+mod calendar_cache;
+pub(super) use calendar_cache::CalendarCache;
 mod chaoxing_kb;
+pub(crate) mod classroom_query;
+pub(crate) mod classroom_student;
 pub(crate) mod classroom_teacher;
 mod common;
 mod exams;

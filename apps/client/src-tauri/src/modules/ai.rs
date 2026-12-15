@@ -2,10 +2,8 @@
 //!
 //! 将 http_client 的 AI 能力封装为统一接口，供前端调用。
 
-use crate::db;
 use crate::AppState;
 
-const DB_FILENAME: &str = "grades.db";
 use base64::Engine as _;
 use chrono::Utc;
 use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
@@ -187,14 +185,6 @@ fn extract_models_from_value(value: &Value) -> Vec<AiModelOption> {
     let mut seen = std::collections::HashSet::new();
     models.retain(|item| seen.insert(item.value.clone()));
     models
-}
-
-async fn fetch_ai_models(token: &str, blade_auth: &str) -> Result<Vec<AiModelOption>, String> {
-    if blade_auth.trim().is_empty() {
-        return Ok(Vec::new());
-    }
-    let json = fetch_ai_init_param_json(token, blade_auth).await?;
-    Ok(extract_models_from_value(&json))
 }
 
 fn build_ai_headers(token: &str, blade_auth: &str) -> Result<HeaderMap, String> {
@@ -582,39 +572,20 @@ async fn upload_binary_file(
 #[tauri::command]
 /// 初始化 AI 会话入口
 pub async fn hbut_ai_init(state: State<'_, AppState>) -> Result<AiInitResponse, String> {
-    let mut client = state.client.write().await;
-    if let Some(info) = client.user_info.clone() {
-        let student_id = info.student_id.clone();
-        if let Ok(Some(session)) = db::get_user_session(DB_FILENAME, &student_id) {
-            if !session.password.is_empty() {
-                client.set_credentials(student_id, session.password);
+    let mut client = state.client.read().await.clone();
+    match client.init_ai_session_with_params().await {
+        Ok(((token, blade_auth), params)) => {
+            let init_json = match params {
+                Some(value) => Some(value),
+                None => fetch_ai_init_param_json(&token, &blade_auth).await.ok(),
+            };
+            if !client.same_ai_session(&*state.client.read().await) {
+                return Err("账号已切换，请重新打开助手".into());
             }
-            if !session.one_code_token.is_empty() {
-                let expires_at = chrono::DateTime::parse_from_rfc3339(&session.token_expires_at)
-                    .ok()
-                    .map(|dt| dt.with_timezone(&chrono::Utc));
-                let refresh = if session.refresh_token.trim().is_empty() {
-                    None
-                } else {
-                    Some(session.refresh_token)
-                };
-                client.set_electricity_session(session.one_code_token, refresh, expires_at);
-            }
-        }
-    }
-    match client.init_ai_session().await {
-        Ok((token, blade_auth)) => {
-            let init_json = fetch_ai_init_param_json(&token, &blade_auth).await.ok();
-            let mut models = init_json
+            let models = init_json
                 .as_ref()
                 .map(extract_models_from_value)
                 .filter(|list| !list.is_empty());
-            if models.is_none() {
-                models = fetch_ai_models(&token, &blade_auth)
-                    .await
-                    .ok()
-                    .filter(|list| !list.is_empty());
-            }
             let session_id = init_json.as_ref().and_then(extract_session_id_from_init);
             Ok(AiInitResponse {
                 success: true,

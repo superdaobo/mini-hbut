@@ -376,7 +376,7 @@ onDeactivated(() => {
 </script>
 
 <template>
-  <div class="me-view">
+  <div class="me-view" :class="{ 'me-view--guest': !isLoggedIn }">
     <!-- Header -->
     <header class="dashboard-header">
       <div class="header-left">
@@ -417,7 +417,7 @@ onDeactivated(() => {
     </section>
 
     <!-- Login Status Card -->
-    <section class="status-card">
+    <section v-if="!isDemoSession" class="status-card">
       <div class="status-left">
         <div class="status-icon-box">
           <span class="material-symbols-outlined status-icon">verified_user</span>
@@ -620,13 +620,13 @@ onDeactivated(() => {
     <button type="button" class="panda-club-entry" @click="openPandaClub">
       <span class="panda-club-entry__logo" aria-hidden="true">
         <img
-          v-show="!pandaLogoFailed"
+          v-if="!isDemoSession && !pandaLogoFailed"
           :src="PANDA_CLUB_LOGO_URL"
           alt=""
           loading="lazy"
           @error="pandaLogoFailed = true"
         />
-        <span v-if="pandaLogoFailed" class="material-symbols-outlined">groups</span>
+        <span v-else class="material-symbols-outlined">groups</span>
       </span>
       <span class="panda-club-entry__body">
         <span class="panda-club-entry__title">{{ t('me.club.panda.title') }}</span>

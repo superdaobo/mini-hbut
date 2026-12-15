@@ -20,68 +20,12 @@
 import { createHash, createPublicKey, verify as cryptoVerify } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { parseArgs } from 'node:util'
+import { canonicalJson } from './sign_module_manifest.mjs'
+import { checkModuleContract, readModuleHostContract } from './module_host_contract.mjs'
+import { archiveLimits, inspectModuleArchive } from './module_archive.mjs'
 
 const ascii = (value) => String(value ?? '')
-
-const parseArgs = (argv) => {
-  const out = new Map()
-  for (let i = 2; i < argv.length; i += 1) {
-    const token = argv[i]
-    if (!token.startsWith('--')) continue
-    const next = argv[i + 1]
-    if (next === undefined || next.startsWith('--')) {
-      out.set(token.slice(2), true)
-    } else {
-      out.set(token.slice(2), next)
-      i += 1
-    }
-  }
-  return out
-}
-
-/** 与 Rust `canonical_manifest_bytes` 完全一致的规范化序列化（键字典序、无空白）。 */
-const canonicalJson = (value) => {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
-  if (value !== null && typeof value === 'object') {
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
-      .join(',')}}`
-  }
-  return JSON.stringify(value)
-}
-
-/** 向上找仓库根（脚本可能从 apps/client 或仓库根运行）。 */
-const findRepoRoot = async (start) => {
-  let current = path.resolve(start)
-  for (let depth = 0; depth < 6; depth += 1) {
-    const candidate = path.join(current, 'apps/client/src-tauri/src/modules/module_manifest.rs')
-    try {
-      await fs.access(candidate)
-      return current
-    } catch {
-      const parent = path.dirname(current)
-      if (parent === current) break
-      current = parent
-    }
-  }
-  return null
-}
-
-/** 从 Rust 源码读内置公钥（保持单一事实来源：信任根在 Rust 里）。 */
-const loadTrustedKeys = async (repoRoot) => {
-  const source = await fs.readFile(
-    path.join(repoRoot, 'apps/client/src-tauri/src/modules/module_manifest.rs'),
-    'utf8'
-  )
-  const keys = []
-  const pattern = /key_id:\s*"([^"]+)",[\s\S]*?public_key_b64:\s*"([^"]+)"/g
-  let match
-  while ((match = pattern.exec(source)) !== null) {
-    keys.push({ keyId: match[1], publicKeyB64: match[2] })
-  }
-  return keys
-}
 
 const rawEd25519PublicKey = (base64Url) => {
   const raw = Buffer.from(base64Url, 'base64url')
@@ -92,18 +36,16 @@ const rawEd25519PublicKey = (base64Url) => {
 }
 
 const main = async () => {
-  const args = parseArgs(process.argv)
-  const dirArg = args.get('dir')
-  if (!dirArg || dirArg === true) {
-    console.error('[verify-artifact] 用法: --dir <产物目录> [--expect-capabilities a,b]')
+  const { values: args } = parseArgs({ options: {
+    dir: { type: 'string' }, release: { type: 'boolean' }, 'expect-capabilities': { type: 'string' },
+    visual: { type: 'boolean' }, screenshots: { type: 'string' }
+  } })
+  if (!args.dir?.trim() || (args.screenshots !== undefined && (!args.visual || !args.screenshots.trim()))) {
+    console.error('[verify-artifact] 用法: --dir <产物目录> [--release] [--expect-capabilities a,b] [--visual [--screenshots <目录>]]')
     return 2
   }
-  const root = await findRepoRoot(process.cwd())
-  if (!root) {
-    console.error('[verify-artifact] 找不到仓库根（需要 apps/client/src-tauri/src/modules/module_manifest.rs）')
-    return 2
-  }
-  const dir = path.resolve(String(dirArg))
+  const contract = await readModuleHostContract()
+  const dir = path.resolve(args.dir)
   const failures = []
   const notes = []
 
@@ -112,7 +54,10 @@ const main = async () => {
   let manifest
   let bundle
   try {
+    if ((await fs.stat(manifestPath)).size > 1024 * 1024) throw new Error('清单超过 1 MiB')
     manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('清单应为 JSON 对象')
+    if ((await fs.stat(bundlePath)).size > archiveLimits.compressed) throw new Error('压缩包超过上限')
     bundle = await fs.readFile(bundlePath)
   } catch (error) {
     console.error(`[verify-artifact] 读取产物失败: ${ascii(error.message)}`)
@@ -130,10 +75,12 @@ const main = async () => {
   if (!signature || !signature.value || !signature.key_id) {
     failures.push('清单缺少 signature')
   } else {
-    const keys = await loadTrustedKeys(root)
+    const { keys } = contract
     const key = keys.find((item) => item.keyId === signature.key_id)
     if (!key) {
       failures.push(`未知发布者密钥: ${signature.key_id}（内置信任根: ${keys.map((k) => k.keyId).join(',') || '空'}）`)
+    } else if (args.release && key.debugOnly) {
+      failures.push('正式发布不能使用调试签名')
     } else if (String(signature.alg || '').toLowerCase() !== 'ed25519') {
       failures.push(`不支持的签名算法: ${signature.alg}`)
     } else {
@@ -148,22 +95,28 @@ const main = async () => {
     }
   }
 
-  // 3. 其它结构约束
-  if (!Number.isInteger(manifest.release_seq) || manifest.release_seq <= 0) {
-    failures.push('release_seq 必须是正整数（防回放依赖它）')
+  if (signature?.alg?.toLowerCase?.() !== 'ed25519' || signature?.key_id !== manifest.publisher_key_id) {
+    failures.push('签名算法或发布者与清单不匹配')
   }
+  // 3. 用与宿主相同的能力表与签名策略检查清单，再读取压缩包内容。
+  const expected = (args['expect-capabilities'] || '').split(',').map(item => item.trim()).filter(Boolean)
+  failures.push(...checkModuleContract(manifest, contract, {
+    release: args.release, expected, size: bundle.length
+  }))
   const entry = String(manifest.entry_path || '')
-  if (!entry || entry.includes('..') || entry.startsWith('/')) {
-    failures.push(`entry_path 非法: ${entry}`)
+  if (!failures.length) {
+    try {
+      const assets = inspectModuleArchive(bundle, entry, { readAssets: args.visual })
+      if (args.visual) {
+        const { inspectModuleLayout } = await import('./ci/module_visual.mjs')
+        const reports = await inspectModuleLayout({ assets, entry, screenshots: args.screenshots })
+        notes.push(...reports)
+      }
+    } catch (error) {
+      failures.push('包内容校验失败 ' + error.message)
+    }
   }
-  const expectedCapabilities = String(args.get('expect-capabilities') || '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean)
   const declared = Array.isArray(manifest.permissions) ? manifest.permissions : []
-  for (const capability of expectedCapabilities) {
-    if (!declared.includes(capability)) failures.push(`清单未声明能力: ${capability}`)
-  }
   notes.push(`module_id=${manifest.module_id} version=${manifest.version} release_seq=${manifest.release_seq}`)
   notes.push(`permissions=${declared.join(',') || '(none)'}`)
   notes.push(`bundle=${bundle.length} bytes sha256=${actualSha.slice(0, 16)}…`)
@@ -180,7 +133,7 @@ const main = async () => {
 
 /**
  * 与 Rust `ModuleManifest` 一致的字段集合：**只有这些字段参与规范化与签名**。
- * 清单里多出来的扩展字段（`package_url` / `open_url` / `package_size` …）不参与签名，
+ * package_url、open_url、package_size 与 schema_version 也参与签名。
  * 因此在计算规范化字节时必须先投影掉，否则校验结论会与运行期不一致。
  */
 const MODULE_MANIFEST_FIELDS = [
@@ -228,4 +181,9 @@ const projectCompat = (compat) => ({
   bridge_protocol: compat?.bridge_protocol ?? 0
 })
 
-process.exit(await main())
+try {
+  process.exitCode = await main()
+} catch (error) {
+  console.error('[verify-artifact]', error.message)
+  process.exitCode = 2
+}

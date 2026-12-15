@@ -24,6 +24,7 @@ import { pushDebugLog } from './debug_logger'
 import { getCacheKey } from './api.js'
 import { isTauriRuntime, invokeNative } from '@/platform/native'
 import { buildEffectiveSchedule } from './schedule_visibility'
+import { isTestAccountSession, isTestAccountStudentId } from './test_account.js'
 
 // ─── 内联的缓存读取逻辑（避免循环依赖 schedule_prefetch ↔ widget_bridge） ───
 
@@ -193,6 +194,7 @@ export async function afterScheduleRefresh(
   payload: unknown,
   opts: { selectedWeek: number }
 ): Promise<void> {
+  if (isTestAccountStudentId(sid) || isTestAccountSession()) return
   try {
     const remoteCourses = (payload as { data?: unknown[] })?.data
     if (!Array.isArray(remoteCourses)) return
@@ -249,6 +251,7 @@ export async function afterScheduleRefresh(
  * @param sid 学号
  */
 export async function tryWriteSnapshotFromCache(sid: string): Promise<void> {
+  if (isTestAccountStudentId(sid) || isTestAccountSession()) return
   try {
     if (!sid) return
 
@@ -331,7 +334,7 @@ export async function writeElectricityToWidget(data: {
   isLow?: boolean
   updated_at?: string
 }): Promise<void> {
-  if (!Number.isFinite(data.quantity) || data.quantity < 0) return
+  if (isTestAccountSession() || !Number.isFinite(data.quantity) || data.quantity < 0) return
   try {
     await writeElectricitySnapshot(data)
   } catch (err: unknown) {
@@ -349,6 +352,7 @@ export async function writeExamToWidget(data: {
   days_left?: number
   updated_at?: string
 }): Promise<void> {
+  if (isTestAccountSession()) return
   try {
     await writeExamSnapshot(data)
   } catch (err: unknown) {
@@ -372,7 +376,7 @@ export async function writeTodayEventsToWidget(
     location?: string
   }>
 ): Promise<void> {
-  if (!isTauriRuntime()) return
+  if (isTestAccountSession() || !isTauriRuntime()) return
   try {
     const payload = (Array.isArray(events) ? events : [])
       .map((event) => ({

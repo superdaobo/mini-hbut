@@ -17,28 +17,7 @@ use crate::utils::ics::{
 use crate::DB_FILENAME;
 use crate::DEFAULT_TEMP_UPLOAD_ENDPOINT;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ScheduleCourse {
-    pub id: String,
-    pub name: String,
-    pub teacher: String,
-    pub room: String,
-    pub room_code: String,
-    pub building: String,
-    pub weekday: i32,
-    pub period: i32,
-    pub djs: i32,
-    pub weeks: Vec<i32>,
-    pub weeks_text: String,
-    pub credit: String,
-    pub class_name: String,
-    /// 教师端专属：教学班人数（学生端为空）。
-    #[serde(default)]
-    pub class_size: Option<String>,
-    /// 教师端专属：教学类型，如「多媒体」（学生端为空）。
-    #[serde(default)]
-    pub teach_type: Option<String>,
-}
+pub use crate::domain::academic::ScheduleCourse;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScheduleExportEvent {

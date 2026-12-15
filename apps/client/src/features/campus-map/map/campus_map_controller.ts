@@ -44,15 +44,21 @@ export class CampusMapController {
   private userLayer: TMapLayer | null = null
   private buildings: CampusBuilding[] = []
   private onMarkerClick: CampusMapMarkerClickHandler | null = null
+  private revision = 0
 
   async init(container: HTMLElement, config: CampusMapConfig) {
+    this.destroy()
+    const revision = this.revision
     if (!container.offsetWidth || !container.offsetHeight) {
       throw new Error('地图容器尺寸无效')
     }
     injectCampusMapStyles()
     container.classList.add(CAMPUS_MAP_CONTAINER_CLASS)
 
-    this.TMap = (await loadTencentMap(TOWERGO_CONFIG.qqMapKey)) as TMapInstance
+    const sdk = await loadTencentMap(TOWERGO_CONFIG.qqMapKey)
+    // 页面可能在 SDK 返回前被关闭或刷新，旧请求不能复活已销毁的图层。
+    if (revision !== this.revision) return
+    this.TMap = sdk as TMapInstance
     const center = toTencentLatLng(this.TMap, config.center)
     this.map = new this.TMap.Map(container, {
       center,
@@ -71,6 +77,8 @@ export class CampusMapController {
   }
 
   destroy() {
+    this.revision += 1
+    this.onMarkerClick = null
     this.buildingLayer?.setMap?.(null)
     this.routeLayer?.setMap?.(null)
     this.userLayer?.setMap?.(null)
@@ -129,8 +137,13 @@ export class CampusMapController {
     this.map.setZoom(zoom)
   }
 
-  setUserLocation(point: MapLatLng) {
+  clearUserLocation() {
+    this.userLayer?.setGeometries?.([])
+  }
+
+  setUserLocation(point: MapLatLng, center = false) {
     if (!this.map || !this.TMap) return
+    if (center) this.map.setCenter(toTencentLatLng(this.TMap, point))
     const styles = buildCampusBuildingMarkerStyles(this.TMap, [])
     const geometry = {
       id: 'user-location',

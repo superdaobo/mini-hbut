@@ -1,7 +1,7 @@
 /**
  * 模块 URL 的「环境上下文」注入（P1-A 版本串 / P1-B 宿主 origin）。
  *
- * 与身份注入（`profile.appendIdentityQueryParams`，契约 D）严格分层：本模块只处理
+ * 宿主链接已经清除旧版身份参数（#1455）。本模块只处理
  * **不是身份** 的两个参数，两者都与登录态无关，必须**始终注入**（含游客态）：
  *
  * - `app_version`：客户端构建版本（`import.meta.env.VITE_APP_VERSION`，由

@@ -22,7 +22,7 @@ use crate::dto::{
     ConsumeEventsResult, RunNowRequest,
 };
 use crate::mobile::MobileRunner;
-use crate::state::{NativeRunner, PluginState};
+use crate::state::PluginState;
 
 /// 取插件托管状态；未初始化时返回可读错误。
 fn plugin_state<R: Runtime>(app: &AppHandle<R>) -> Result<tauri::State<'_, PluginState>, String> {
@@ -37,15 +37,8 @@ pub fn bg_configure<R: Runtime>(
     config: BackgroundConfig,
 ) -> Result<BackgroundConfig, String> {
     let state = plugin_state(&app)?;
-    state.configure(&config)?;
-    // #614 收口 #612 bug：配置落盘后必须同步 native 系统调度
-    // （Android WorkManager 唯一周期 work / iOS BGAppRefresh request），
-    // 否则首次 enable 不会注册真实后台调度。native 失败如实返回错误。
-    let config_json = serde_json::to_string(&config).map_err(|e| format!("序列化配置失败: {e}"))?;
     let runner = MobileRunner::new(state.platform(), state.store_dir());
-    if let Some(result) = runner.configure_native(&config_json) {
-        result.map_err(|e| format!("更新系统调度失败: {e}"))?;
-    }
+    state.configure_with_native(&config, &runner)?;
     Ok(config)
 }
 
@@ -57,12 +50,8 @@ pub fn bg_disable<R: Runtime>(
 ) -> Result<BackgroundCheckState, String> {
     let keep = keep_diagnostics.unwrap_or(false);
     let state = plugin_state(&app)?;
-    state.disable(keep)?;
-    // 同步取消 native 系统调度（WorkManager 周期 work / BGAppRefresh request）。
     let runner = MobileRunner::new(state.platform(), state.store_dir());
-    if let Some(result) = runner.disable_native(keep) {
-        result.map_err(|e| format!("取消系统调度失败: {e}"))?;
-    }
+    state.disable_with_native(keep, &runner)?;
     Ok(state.get_state())
 }
 
@@ -74,14 +63,8 @@ pub fn bg_sync_context<R: Runtime>(
     context: BackgroundContext,
 ) -> Result<BackgroundContext, String> {
     let state = plugin_state(&app)?;
-    state.sync_context(&context)?;
-    // 转发 native：iOS 在 context 就绪后补提交 BGAppRefresh 调度；Android 落盘幂等。
-    let context_json =
-        serde_json::to_string(&context).map_err(|e| format!("序列化 context 失败: {e}"))?;
     let runner = MobileRunner::new(state.platform(), state.store_dir());
-    if let Some(result) = runner.sync_context_native(&context_json) {
-        result.map_err(|e| format!("native 同步 context 失败: {e}"))?;
-    }
+    state.sync_with_native(&context, &runner)?;
     Ok(context)
 }
 
@@ -140,14 +123,6 @@ pub fn bg_clear_context<R: Runtime>(
     scope: Option<String>,
 ) -> Result<ClearContextResult, String> {
     let state = plugin_state(&app)?;
-    let result = state.clear_context(&scope)?;
-    // 转发 native 清理（Android baseline runtime / iOS Keychain 安全材料），
-    // 保证账号隔离在两端同时生效；native 失败如实返回错误（Rust 侧清理已完成）。
-    if let Some(target) = scope.clone().or_else(|| state.current_scope()) {
-        let runner = MobileRunner::new(state.platform(), state.store_dir());
-        if let Some(native_result) = runner.clear_context_native(&target) {
-            native_result.map_err(|e| format!("native 清理失败: {e}"))?;
-        }
-    }
-    Ok(result)
+    let runner = MobileRunner::new(state.platform(), state.store_dir());
+    state.clear_with_native(&scope, &runner)
 }

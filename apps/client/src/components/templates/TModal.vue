@@ -3,7 +3,7 @@
     <Transition name="t-modal">
       <div v-if="visible" class="t-modal__overlay" @click.self="onOverlayClick">
         <div
-          class="t-modal__container glass-card"
+          class="t-modal__container"
           :style="containerStyle"
           role="dialog"
           aria-modal="true"
@@ -11,7 +11,7 @@
         >
           <div v-if="title || closable" class="t-modal__header">
             <h3 v-if="title" class="t-modal__title">{{ title }}</h3>
-            <button v-if="closable" class="t-modal__close" @click="$emit('close')" :aria-label="t('common.close')">✕</button>
+            <button v-if="closable" type="button" class="t-modal__close" data-lg-touch="round" @click="$emit('close')" :aria-label="t('common.close')">✕</button>
           </div>
           <div class="t-modal__body">
             <slot />
@@ -25,7 +25,7 @@
   </Teleport>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 // #785：无障碍关闭标签接入轻量多语言（title 等 props 文案由调用方批次负责）
 import { useI18n } from '../../utils/app_i18n'
@@ -42,6 +42,7 @@ const props = defineProps({
 const { t } = useI18n()
 
 const emit = defineEmits(['close'])
+defineSlots<{ default?(): unknown; footer?(): unknown }>()
 
 const containerStyle = computed(() => ({ maxWidth: props.width }))
 
@@ -81,11 +82,7 @@ const onOverlayClick = () => {
   padding: calc(20px * var(--ui-space-scale)) calc(22px * var(--ui-space-scale));
   border-radius: calc(24px * var(--ui-radius-scale)) !important;
 }
-/* #1064：二级详情必须是可感知的**前景实体**面板。
-   全局 .glass-card 的 --ui-surface 由用户「透明度」设置注入（默认 0.88/0.76，恒 < 1），
-   会让卡片透出底层列表；这里用独立的不透明 token，并以更高优先级
-   （.t-modal__overlay .t-modal__container 特化 > html.dark .glass-card）
-   覆盖 .glass-card 皮肤与夜间模式的 !important，保证浅色纯白、深色实底。 */
+/* #1064：详情弹窗使用单独的不透明底色。不要套用可调透明度的 glass-card 皮肤。 */
 .t-modal__overlay .t-modal__container {
   background: var(--ui-modal-surface, #ffffff) !important;
   color: var(--ui-text);
@@ -106,6 +103,8 @@ const onOverlayClick = () => {
 }
 .t-modal__title {
   margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   font-size: calc(17px * var(--ui-font-scale));
   font-weight: 800;
   color: var(--ui-text);

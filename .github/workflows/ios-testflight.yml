@@ -452,6 +452,12 @@ jobs:
           echo "ipa_path=$PWD/$IPA_NAME" >> "$GITHUB_OUTPUT"
           ls -lh "$IPA_NAME"
 
+      - name: Report iOS package size
+        working-directory: apps/client
+        env:
+          SIZE_GATE_FILE: ${{ steps.export.outputs.ipa_path }}
+        run: node scripts/report_bundle_sizes.mjs
+
       - name: Validate and upload to TestFlight
         shell: bash
         env:
@@ -493,13 +499,6 @@ jobs:
           fi
           # 自动完成：等构建处理完成 → 填测试说明（手动优先/自动生成）→ 加入测试组提交
           APPSTORE_PRIVATE_KEY_PATH="$PRIVATE_KEY_PATH" node tools/ci/submit_testflight.mjs
-
-      - name: Report iOS package size
-        if: always()
-        working-directory: apps/client
-        env:
-          BUNDLE_ROOT: .
-        run: node scripts/report_bundle_sizes.mjs
 
       - name: Upload signed IPA artifact
         if: always() && steps.export.outputs.ipa_path != ''

@@ -324,42 +324,14 @@ const writeScheduleVisibilitySnapshot = (
   return normalized
 }
 
-const listFullyRemovedOfficialCourses = (
-  studentId: unknown,
-  semester = ''
-): RemovedOfficialCourseRecord[] => {
-  const snapshot = readScheduleVisibilitySnapshot(studentId)
-  const sem = text(semester)
-  if (sem) return [...(snapshot.by_semester[sem] || [])]
-  return Object.values(snapshot.by_semester).flatMap((records) => records || [])
-}
-
-const listWeekRemovedOfficialCourses = (
-  studentId: unknown,
-  semester = ''
-): RemovedOfficialCourseWeekRecord[] => {
-  const snapshot = readScheduleVisibilitySnapshot(studentId)
-  const sem = text(semester)
-  if (sem) return [...(snapshot.by_semester_weeks[sem] || [])]
-  return Object.values(snapshot.by_semester_weeks).flatMap((records) => records || [])
-}
-
 export const listRemovedOfficialCourses = (
   studentId: unknown,
   semester = ''
-): Array<RemovedOfficialCourseRecord | RemovedOfficialCourseWeekRecord> => [
-  ...listFullyRemovedOfficialCourses(studentId, semester),
-  ...listWeekRemovedOfficialCourses(studentId, semester)
-]
-
-const recordMatchesCourse = (
-  record: RemovedOfficialCourseRecord,
-  course: any
-): boolean => {
-  const identity = buildOfficialCourseIdentityKey(course)
-  if (identity && record.key === identity) return true
-  const sourceId = pickSourceId(course)
-  return !!sourceId && record.source_ids.includes(sourceId)
+): Array<RemovedOfficialCourseRecord | RemovedOfficialCourseWeekRecord> => {
+  const snapshot = readScheduleVisibilitySnapshot(studentId)
+  const sem = text(semester)
+  if (sem) return [...(snapshot.by_semester[sem] || []), ...(snapshot.by_semester_weeks[sem] || [])]
+  return [...Object.values(snapshot.by_semester).flat(), ...Object.values(snapshot.by_semester_weeks).flat()]
 }
 
 export const isOfficialCourseRemoved = (
@@ -371,8 +343,20 @@ export const isOfficialCourseRemoved = (
   const sem = text(semester)
   // 学期未知时宁可暂时显示，也不能跨学期用相同课程身份误隐藏。
   if (!sem) return false
-  const records = listFullyRemovedOfficialCourses(studentId, sem)
-  return records.some((record) => recordMatchesCourse(record, course))
+  const records = readScheduleVisibilitySnapshot(studentId).by_semester[sem] || []
+  const identity = buildOfficialCourseIdentityKey(course)
+  const sourceId = pickSourceId(course)
+  return records.some(record => record.key === identity || record.source_ids.includes(sourceId))
+}
+
+// 同一条排课可能同时命中课程身份和旧 source_id，两种来源隐藏的周次必须合并。
+const addRemovedWeeks = (index: Map<string, Set<number>>, key: string, weeks: number[]) => {
+  const existing = index.get(key)
+  if (existing) {
+    for (const week of weeks) existing.add(week)
+  } else {
+    index.set(key, new Set(weeks))
+  }
 }
 
 export const filterVisibleOfficialCourses = <T = any>(
@@ -382,25 +366,34 @@ export const filterVisibleOfficialCourses = <T = any>(
 ): T[] => {
   const source = Array.isArray(courses) ? courses : []
   const sem = text(semester)
-  if (!sem) return source.slice()
-  const fullRecords = listFullyRemovedOfficialCourses(studentId, sem)
-  const weekRecords = listWeekRemovedOfficialCourses(studentId, sem)
+  if (!sem || !source.length) return source.slice()
+  const snapshot = readScheduleVisibilitySnapshot(studentId)
+  const fullRecords = snapshot.by_semester[sem] || []
+  const weekRecords = snapshot.by_semester_weeks[sem] || []
   if (!fullRecords.length && !weekRecords.length) return source.slice()
+
+  const fullKeys = new Set(fullRecords.map(record => record.key))
+  const fullIds = new Set(fullRecords.flatMap(record => record.source_ids))
+  const weeksByKey = new Map<string, Set<number>>()
+  const weeksById = new Map<string, Set<number>>()
+  for (const record of weekRecords) {
+    addRemovedWeeks(weeksByKey, record.key, record.removed_weeks)
+    for (const id of record.source_ids) addRemovedWeeks(weeksById, id, record.removed_weeks)
+  }
 
   return source.flatMap((course: any) => {
     if (course?.is_custom) return [course as T]
-    if (fullRecords.some((record) => recordMatchesCourse(record, course))) return []
+    const identity = buildOfficialCourseIdentityKey(course)
+    const sourceId = pickSourceId(course)
+    if (fullKeys.has(identity) || fullIds.has(sourceId)) return []
 
-    const removedWeeks = new Set(
-      weekRecords
-        .filter((record) => recordMatchesCourse(record, course))
-        .flatMap((record) => record.removed_weeks)
-    )
-    if (!removedWeeks.size) return [course as T]
+    const hiddenByKey = weeksByKey.get(identity)
+    const hiddenById = weeksById.get(sourceId)
+    if (!hiddenByKey && !hiddenById) return [course as T]
 
     const weeks = normalizeWeeks(course?.weeks)
     if (!weeks.length) return [course as T]
-    const visibleWeeks = weeks.filter((week) => !removedWeeks.has(week))
+    const visibleWeeks = weeks.filter(week => !hiddenByKey?.has(week) && !hiddenById?.has(week))
     if (visibleWeeks.length === weeks.length) return [course as T]
     if (!visibleWeeks.length) return []
 

@@ -1,3 +1,9 @@
+export function portalRequests(kind: 'ip' | 'layout', now?: number): {
+  capability: string
+  query: Record<string, string>
+}
+export function parsePortalValue(text: string, kind: 'ip' | 'layout'): string
+
 /**
  * 「账号安全概览」样例模块解析层的类型声明（#1169 T08）。
  * 运行期实现见同目录 `parse.js`（模块包里只用 JS，不需要构建）。

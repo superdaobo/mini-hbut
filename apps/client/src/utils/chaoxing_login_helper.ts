@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { invokeNative as invoke, isTauriRuntime } from '../platform/native'
 import { buildChaoxingAccountKey, saveRememberedCredential } from './credential_storage'
+import { retireWebCopy } from './nativeCredential'
 import { isValidStudentId as isLikelyStudentId } from './student_id.js'
 
 export const CHAOXING_ACCOUNT_KEY = 'hbu_cx_account'
@@ -152,10 +153,9 @@ export const persistChaoxingCredentials = async (snapshot: ChaoxingCredentialSna
     }
     // 登录中切页再切回复用结果时，重挂载组件里的密码输入可能为空；
     // 此时不得以空串覆写密钥环中已保存的学习通密码。
-    if (secret) {
-      await saveRememberedCredential(buildChaoxingAccountKey(account), secret)
+    if (secret && await saveRememberedCredential(buildChaoxingAccountKey(account), secret)) {
+      retireWebCopy(CHAOXING_PASSWORD_KEY)
     }
-    localStorage.removeItem(CHAOXING_PASSWORD_KEY)
   } else {
     localStorage.removeItem(CHAOXING_PASSWORD_KEY)
     localStorage.setItem(CHAOXING_REMEMBER_KEY, 'false')

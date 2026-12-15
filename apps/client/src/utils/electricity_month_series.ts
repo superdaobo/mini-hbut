@@ -10,6 +10,8 @@
  * 由后端决定（`month_label_source`），前端不臆造月份。
  */
 
+import { meterReading } from '../domain/electricity'
+
 export interface RawMonthPoint {
   label?: unknown
   fullLabel?: unknown
@@ -78,12 +80,6 @@ export const buildRollingMonthLabels = (count: number, now: Date = new Date()): 
   return labels
 }
 
-const pointValue = (p: RawMonthPoint): number => {
-  const raw = p?.value ?? p?.dayuse
-  const num = Number(raw)
-  return Number.isFinite(num) ? num : 0
-}
-
 const pointLabelSource = (p: RawMonthPoint): string => {
   const raw = p?.fullLabel ?? p?.label ?? p?.date
   return typeof raw === 'string' ? raw : ''
@@ -119,13 +115,15 @@ export const normalizeMonthSeries = (
       hadInvalidLabels = true
       continue
     }
+    const value = meterReading(point.value ?? point.dayuse)
+    if (value === null || value < 0) continue
     const key = `${parsed.year}-${parsed.month}`
     if (byMonth.has(key)) hadDuplicateMonths = true
     // 同月重复时保留最后一条（服务端按时间顺序返回，后面的更新）
     byMonth.set(key, {
       label: formatYearMonth(parsed.year, parsed.month),
       fullLabel: formatYearMonth(parsed.year, parsed.month),
-      value: pointValue(point),
+      value,
       unit: typeof point.unit === 'string' && point.unit ? point.unit : '',
       year: parsed.year,
       month: parsed.month,

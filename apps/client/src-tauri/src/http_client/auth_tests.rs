@@ -40,7 +40,7 @@ mod login_cooldown_tests {
     fn test_client() -> HbutClient {
         let dir = tempfile::tempdir().expect("创建临时数据目录");
         std::env::set_var("HBUT_APP_DATA_DIR", dir.path());
-        HbutClient::new()
+        HbutClient::for_test()
     }
 
     fn mock_login_page() -> LoginPageInfo {
@@ -252,7 +252,7 @@ mod jwxt_bootstrap_tests {
     fn test_client() -> HbutClient {
         let dir = tempfile::tempdir().expect("创建临时数据目录");
         std::env::set_var("HBUT_APP_DATA_DIR", dir.path());
-        HbutClient::new()
+        HbutClient::for_test()
     }
 
     fn mock_login_page() -> LoginPageInfo {
@@ -757,7 +757,7 @@ mod login_runtime_log_tests {
     fn test_client() -> HbutClient {
         let dir = tempfile::tempdir().expect("创建临时数据目录");
         std::env::set_var("HBUT_APP_DATA_DIR", dir.path());
-        HbutClient::new()
+        HbutClient::for_test()
     }
 
     fn latest_log_id() -> u64 {

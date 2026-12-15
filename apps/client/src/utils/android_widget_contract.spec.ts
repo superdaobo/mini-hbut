@@ -13,7 +13,19 @@ describe('android widget contract', () => {
     expect(widget).not.toContain('TAURI_ANDROID_WIDGET_NATIVE_BRIDGE_DISABLED')
     expect(widget).toContain('_bridge = createTauriAndroidBridge()')
     expect(rust).toContain('getSharedPreferences')
-    expect(rust).toContain('ManuallyDrop')
+    // The application owns the GlobalRef. Widget calls only borrow it inside
+    // a scoped frame, including on callback failure and Activity recreation.
+    const runtime = readText('src-tauri/crates/hbut-android-runtime/src/lib.rs')
+    expect(rust).toContain('hbut_android_runtime::with_context')
+    expect(runtime).toContain('OnceLock<Android>')
+    expect(runtime).toContain('new_global_ref(app)')
+    expect(runtime).toContain('state.context.as_obj()')
+    expect(runtime).toContain('with_local_frame(')
+    expect(runtime).toContain('exception_clear()')
+    for (const source of [rust, runtime]) {
+      expect(source).not.toContain('JObject::from_raw(')
+      expect(source).not.toContain('std::mem::forget(')
+    }
     expect(rust).not.toContain('atomic_write_file')
   })
 

@@ -57,15 +57,18 @@ object BusinessChecksPolicy {
     fun decideAction(enabled: Boolean): BusinessSchedulerAction =
         if (enabled) BusinessSchedulerAction.UPSERT else BusinessSchedulerAction.CANCEL
 
+    fun periodicAction(config: BackgroundConfig): BusinessSchedulerAction =
+        decideAction(config.enabled && config.business.any { it == "exams" || it == "school_inbox" })
+
     /** 周期 work 是否要求网络约束（true：仅网络可用时执行，Worker 不做无效联网）。 */
     fun requiresNetwork(): Boolean = true
 
     /** runNow 一次性 work 唯一名（与周期 work 名不同，互不影响）。 */
     fun runNowWorkName(): String = RUN_NOW_WORK_NAME
 
-/** 该 feature 是否启用（config.business 白名单）。 */
-fun isFeatureEnabled(business: List<String>, feature: String): Boolean =
-    business.contains(feature)
+    /** 该 feature 是否启用（config.business 白名单）。 */
+    fun isFeatureEnabled(business: List<String>, feature: String): Boolean =
+        business.contains(feature)
 }
 
 /** 预算门控（纯函数，JVM 可测）：单次任务内按剩余预算决定是否继续执行下一个 check unit。 */

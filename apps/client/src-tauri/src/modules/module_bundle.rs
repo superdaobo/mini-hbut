@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{Cursor, Write};
+mod archive;
+mod download;
 use std::path::{Component, Path, PathBuf};
+#[cfg(desktop)]
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
@@ -37,8 +40,7 @@ pub struct ModuleBundlePrepareRequest {
     pub entry_path: String,
     #[serde(default, alias = "moduleName")]
     pub module_name: String,
-    /// #1166 T05：前端取到的原始清单（含 signature）。缺省时按 `HBUT_ALLOW_UNSIGNED_MODULES`
-    /// 决定是否允许（默认拒绝）。
+    /// 前端取到的原始清单。正式构建必须签名。
     #[serde(default)]
     pub manifest: Option<serde_json::Value>,
 }
@@ -57,6 +59,8 @@ pub struct ModuleBundlePrepareResult {
     pub source: String,
     /// #1166 T05：清单是否通过发布者验签。`false` 时模块不得获得任何敏感能力。
     pub trusted: bool,
+    /// 只返回已验签清单声明的范围，未签名预览始终为空。
+    pub permissions: Vec<String>,
     /// 通过验签时的发布者 key_id（未签名为空）。
     #[serde(skip_serializing_if = "String::is_empty")]
     pub publisher_key_id: String,
@@ -157,9 +161,10 @@ fn sanitize_storage_segment(raw: &str, field: &str) -> Result<String, String> {
     if value.is_empty() {
         return Err(format!("{} 不能为空", field));
     }
-    if !value
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+    if value.starts_with('.')
+        || !value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
     {
         return Err(format!("{} 包含非法字符", field));
     }
@@ -212,6 +217,7 @@ fn normalize_relative_path(raw: &str, default_value: &str) -> Result<String, Str
     Ok(trimmed.to_string())
 }
 
+#[cfg(test)]
 fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|b| format!("{:02x}", b)).collect()
@@ -280,8 +286,7 @@ fn cache_meta_path(cache_dir: &Path) -> PathBuf {
 }
 
 fn read_cache_metadata(cache_dir: &Path) -> Option<ModuleBundleCacheMetadata> {
-    let raw = fs::read_to_string(cache_meta_path(cache_dir)).ok()?;
-    serde_json::from_str::<ModuleBundleCacheMetadata>(&raw).ok()
+    archive::read_metadata(cache_dir)
 }
 
 fn write_cache_metadata(
@@ -377,144 +382,26 @@ pub fn resolve_local_dev_module_file_from_url(raw_url: &str) -> Option<PathBuf> 
     }
 }
 
-fn write_bundle_archive(dest_root: &Path, zip_bytes: &[u8]) -> Result<(), String> {
-    let parent = dest_root
-        .parent()
-        .ok_or_else(|| "模块缓存目录异常".to_string())?;
-    fs::create_dir_all(parent).map_err(|e| format!("创建模块缓存父目录失败: {}", e))?;
-
-    let temp_root = parent.join(format!(
-        ".{}-tmp-{}",
-        dest_root
-            .file_name()
-            .and_then(|v| v.to_str())
-            .unwrap_or("module"),
-        chrono::Utc::now().timestamp_millis()
-    ));
-    if temp_root.exists() {
-        fs::remove_dir_all(&temp_root).map_err(|e| format!("清理临时模块目录失败: {}", e))?;
-    }
-    fs::create_dir_all(&temp_root).map_err(|e| format!("创建临时模块目录失败: {}", e))?;
-
-    // #1166 T05：解包边界（防 zip bomb / 超量文件 / 单条目过大）。
-    const MAX_ENTRIES: usize = 512;
-    const MAX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
-    const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
-
-    let cursor = Cursor::new(zip_bytes.to_vec());
-    let mut archive =
-        zip::ZipArchive::new(cursor).map_err(|e| format!("解析模块压缩包失败: {}", e))?;
-    if archive.len() > MAX_ENTRIES {
-        return Err(format!(
-            "模块压缩包条目过多（{} > {MAX_ENTRIES}）",
-            archive.len()
-        ));
-    }
-    let mut total_bytes: u64 = 0;
-    for index in 0..archive.len() {
-        let mut entry = archive
-            .by_index(index)
-            .map_err(|e| format!("读取压缩包条目失败: {}", e))?;
-        // #1166 T05：单条目与总量上限（解压前按声明大小判断，写入时再累计）。
-        if entry.size() > MAX_ENTRY_BYTES {
-            return Err(format!(
-                "模块压缩包条目过大（{} > {MAX_ENTRY_BYTES}）",
-                entry.size()
-            ));
-        }
-        total_bytes = total_bytes.saturating_add(entry.size());
-        if total_bytes > MAX_TOTAL_BYTES {
-            return Err(format!("模块解压总量超限（> {MAX_TOTAL_BYTES} 字节）"));
-        }
-        // zip v9 的条目名称解析会返回 Result；拒绝解码失败的名称，
-        // 不以不可信名称或默认值构造文件路径。
-        let entry_name = entry
-            .name()
-            .map_err(|e| format!("解码压缩包条目名称失败: {}", e))?;
-        let enclosed = entry
-            .enclosed_name()
-            .ok_or_else(|| format!("压缩包包含非法路径：{}", entry_name))?
-            .to_path_buf();
-        let output_path = temp_root.join(&enclosed);
-        if !output_path.starts_with(&temp_root) {
-            return Err("压缩包路径越界".to_string());
-        }
-        if entry_name.ends_with('/') {
-            fs::create_dir_all(&output_path).map_err(|e| format!("创建模块子目录失败: {}", e))?;
-            continue;
-        }
-        if let Some(parent) = output_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("创建模块文件父目录失败: {}", e))?;
-        }
-        let mut file =
-            fs::File::create(&output_path).map_err(|e| format!("写入模块文件失败: {}", e))?;
-        std::io::copy(&mut entry, &mut file).map_err(|e| format!("解压模块文件失败: {}", e))?;
-        file.flush()
-            .map_err(|e| format!("刷新模块文件失败: {}", e))?;
-    }
-
-    if dest_root.exists() {
-        fs::remove_dir_all(dest_root).map_err(|e| format!("替换旧模块目录失败: {}", e))?;
-    }
-    fs::rename(&temp_root, dest_root).map_err(|e| format!("切换模块目录失败: {}", e))?;
-    fs::write(dest_root.join("bundle.zip"), zip_bytes)
-        .map_err(|e| format!("保存模块压缩包失败: {}", e))?;
-    Ok(())
+#[cfg(test)]
+fn test_bundle_file(dest: &Path, bytes: &[u8]) -> tempfile::NamedTempFile {
+    use std::io::Write;
+    let parent = dest.parent().unwrap();
+    fs::create_dir_all(parent).unwrap();
+    let mut file = tempfile::NamedTempFile::new_in(parent).unwrap();
+    file.write_all(bytes).unwrap();
+    file
 }
 
-async fn download_bundle_bytes(package_urls: &[String]) -> Result<Vec<u8>, String> {
-    let candidates: Vec<String> = package_urls
-        .iter()
-        .map(|item| item.trim().to_string())
-        .filter(|item| !item.is_empty())
-        .collect();
-    if candidates.is_empty() {
-        return Err("模块 package_url 为空，无法准备本地包".to_string());
-    }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("创建模块下载客户端失败: {}", e))?;
-    let mut last_error = None;
-    for package_url in candidates {
-        if let Some(local_file) = resolve_local_dev_module_file_from_url(&package_url) {
-            match fs::read(&local_file) {
-                Ok(bytes) => return Ok(bytes),
-                Err(e) => {
-                    last_error = Some(format!(
-                        "读取本地模块压缩包失败: {} ({})",
-                        e,
-                        local_file.display()
-                    ));
-                    continue;
-                }
-            }
-        }
-
-        let response = match client.get(&package_url).send().await {
-            Ok(response) => response,
-            Err(e) => {
-                last_error = Some(format!("下载模块压缩包失败: {} ({})", e, package_url));
-                continue;
-            }
-        };
-        let status = response.status();
-        if !status.is_success() {
-            last_error = Some(format!(
-                "下载模块压缩包失败：HTTP {} ({})",
-                status.as_u16(),
-                package_url
-            ));
-            continue;
-        }
-        match response.bytes().await {
-            Ok(bytes) => return Ok(bytes.to_vec()),
-            Err(e) => {
-                last_error = Some(format!("读取模块压缩包失败: {} ({})", e, package_url));
-            }
-        }
-    }
-    Err(last_error.unwrap_or_else(|| "下载模块压缩包失败：没有可用下载地址".to_string()))
+#[cfg(test)]
+fn write_bundle_archive(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+    archive::install(
+        dest,
+        test_bundle_file(dest, bytes),
+        "index.html",
+        ModuleBundleCacheMetadata::default(),
+        || Ok(()),
+    )
+    .map(|_| ())
 }
 
 pub async fn prepare_module_bundle(
@@ -526,7 +413,6 @@ pub async fn prepare_module_bundle(
     let version = sanitize_storage_segment(&req.version, "version")?;
     let min_compatible_version =
         sanitize_optional_storage_segment(&req.min_compatible_version, "min_compatible_version")?;
-    let requested_entry = normalize_relative_path(&req.entry_path, "index.html")?;
     let package_url = req.package_url.trim().to_string();
     let mut package_urls: Vec<String> = req
         .package_urls
@@ -549,12 +435,21 @@ pub async fn prepare_module_bundle(
     //
     // 规则（与契约 §2 一致）：
     // - 有签名且通过 → trusted=true，后续才允许把清单摘要当作授权依据；
-    // - 缺签名/错签名/未知密钥/协议不兼容 → **拒绝**；只有显式设置
-    //   `HBUT_ALLOW_UNSIGNED_MODULES=1`（仅用于迁移期，且结果 trusted=false）才放行；
+    // - 正式构建强制验签，调试预览降级为不可信。
     // - 清单声明的 module_id/version/channel/entry/摘要必须与请求一致，防止「签A装B」；
     // - `release_seq` 单调，回放旧清单被拒。
     let manifest = parse_and_verify_manifest(&cache_root, req.manifest.as_ref(), &req)?;
     let trusted = manifest.is_some();
+    let requested_entry = normalize_relative_path(
+        manifest
+            .as_ref()
+            .map_or(&req.entry_path, |item| &item.entry_path),
+        "index.html",
+    )?;
+    let permissions = manifest
+        .as_ref()
+        .map(|item| item.permissions.clone())
+        .unwrap_or_default();
     let publisher_key_id = manifest
         .as_ref()
         .and_then(|item| item.signature.as_ref().map(|sig| sig.key_id.clone()))
@@ -601,6 +496,7 @@ pub async fn prepare_module_bundle(
                     min_compatible_version,
                     source: "cache".to_string(),
                     trusted,
+                    permissions,
                     publisher_key_id: publisher_key_id.clone(),
                 });
             };
@@ -615,9 +511,18 @@ pub async fn prepare_module_bundle(
                 .and_then(|value| value.get("signature").cloned());
             // #1166 G-E：签名只覆盖「包」的摘要，不覆盖解包后的文件。缓存命中若不做
             // 完整性复核，本机改动缓存目录里的 index.html 就能绕过验签。
-            let bundle_path = cache_dir.join("bundle.zip");
-            let integrity_ok = cached_bundle_integrity_ok(&bundle_path, item.package_sha256.trim());
-            if cached_signature == current_signature && integrity_ok {
+            let root = cache_dir.clone();
+            let sha = item.package_sha256.trim().to_owned();
+            let integrity_ok = cached_signature == current_signature
+                && tokio::task::spawn_blocking(move || archive::verify_cached(&root, &sha).is_ok())
+                    .await
+                    .unwrap_or(false);
+            if integrity_ok
+                && (entry_path == requested_entry
+                    || entry_path == format!("site/{requested_entry}"))
+            {
+                crate::modules::module_manifest::record_signed_release(&cache_root, &channel, item)
+                    .map_err(|e| format!("校验模块发布序号失败: {e}"))?;
                 let preview_url = build_preview_url(&channel, &module_id, &version, &entry_path);
                 return Ok(ModuleBundlePrepareResult {
                     channel,
@@ -627,75 +532,56 @@ pub async fn prepare_module_bundle(
                     entry_path: entry_path.clone(),
                     preview_url,
                     cache_dir: cache_dir.display().to_string(),
-                    bundle_path: bundle_path.display().to_string(),
+                    bundle_path: cache_dir.join("bundle.zip").display().to_string(),
                     min_compatible_version,
                     source: "cache".to_string(),
                     trusted,
+                    permissions,
                     publisher_key_id: publisher_key_id.clone(),
                 });
             }
-            // 2026-11-06 真机修正：缓存失效（重新发布导致签名不一致 / 解包内容被改动）
-            // 的正确动作是**丢掉旧缓存重新下载**，而不是报错或返回一个指向已删目录的
-            // 「缓存命中」结果。旧实现前者会把模块卡死到用户手清缓存为止，后者会让宿主
-            // 加载一个不存在的预览地址。丢缓存不削弱安全性：新包仍走完整验签 + 摘要校验。
-            eprintln!(
-                "[T05] 模块缓存失效（签名一致={} 完整性={}），丢弃并重新下载",
-                cached_signature == current_signature,
-                integrity_ok
-            );
+            // 失效缓存不再使用。下载和校验期间仍保留旧目录，避免更新失败留下半个包。
+            eprintln!("[T05] 模块缓存不完整或签名已更新，重新下载");
         }
-        fs::remove_dir_all(&cache_dir).map_err(|e| format!("清理失效模块缓存失败: {}", e))?;
     }
 
     if package_urls.is_empty() {
         return Err("模块 package_url 为空，无法准备本地包".to_string());
     }
 
-    let bundle_bytes = download_bundle_bytes(&package_urls).await?;
-    let actual_sha = sha256_hex(&bundle_bytes);
-    if !expected_sha.is_empty() {
-        if actual_sha != expected_sha {
-            return Err(format!(
-                "模块压缩包校验失败：期望 {}，实际 {}",
-                expected_sha, actual_sha
-            ));
-        }
-    }
+    let parent = cache_dir.parent().ok_or("模块缓存目录异常")?;
+    let size = manifest.as_ref().map_or(0, |item| item.package_size);
+    let (bundle, actual_sha) = download::fetch(parent, &package_urls, &expected_sha, size).await?;
 
     let write_dir = cache_dir.clone();
-    tokio::task::spawn_blocking(move || write_bundle_archive(&write_dir, &bundle_bytes))
-        .await
-        .map_err(|e| format!("写入模块缓存任务失败: {}", e))??;
-
-    let entry_path = locate_entry_path(&cache_dir, &requested_entry)?;
+    let release_channel = channel.clone();
     let metadata = ModuleBundleCacheMetadata {
         version: version.clone(),
-        package_sha256: if expected_sha.is_empty() {
-            actual_sha.clone()
-        } else {
-            expected_sha.clone()
-        },
+        package_sha256: actual_sha,
         min_compatible_version: min_compatible_version.clone(),
-        entry_path: entry_path.clone(),
+        entry_path: String::new(),
         manifest: manifest
             .as_ref()
-            .and_then(|item| serde_json::to_value(item).ok()),
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|e| e.to_string())?,
         release_seq: manifest.as_ref().map(|item| item.release_seq).unwrap_or(0),
     };
-    write_cache_metadata(&cache_dir, &metadata)?;
-    // #1166 T05：验签通过的发布序号写入防回放表（只增不减）
-    if let Some(item) = manifest.as_ref() {
-        if item.release_seq > 0 {
-            if let Err(error) = crate::modules::module_manifest::write_release_seq(
-                &cache_root,
-                &channel,
-                &module_id,
-                item.release_seq,
-            ) {
-                eprintln!("[T05] 写入防回放序号失败: {error}");
+    let entry_path = tokio::task::spawn_blocking(move || {
+        archive::install(&write_dir, bundle, &requested_entry, metadata, || {
+            if let Some(item) = manifest.as_ref() {
+                crate::modules::module_manifest::record_signed_release(
+                    &cache_root,
+                    &release_channel,
+                    item,
+                )
+                .map_err(|e| format!("保存模块发布序号失败: {e}"))?;
             }
-        }
-    }
+            Ok(())
+        })
+    })
+    .await
+    .map_err(|e| format!("写入模块缓存任务失败: {e}"))??;
     let preview_url = build_preview_url(&channel, &module_id, &version, &entry_path);
     Ok(ModuleBundlePrepareResult {
         channel,
@@ -709,6 +595,7 @@ pub async fn prepare_module_bundle(
         min_compatible_version,
         source: "download".to_string(),
         trusted,
+        permissions,
         publisher_key_id,
     })
 }
@@ -716,7 +603,7 @@ pub async fn prepare_module_bundle(
 /// #1166 T05：解析并校验清单。
 ///
 /// - `manifest` 存在 → 解析 → 字段与请求一致 → 验签 → 协议 → 防回放；
-/// - `manifest` 缺失 → 只有显式 `HBUT_ALLOW_UNSIGNED_MODULES=1` 才放行（trusted=false）。
+/// - 缺少清单只允许调试预览，且不受信任。
 fn parse_and_verify_manifest(
     cache_root: &Path,
     raw: Option<&serde_json::Value>,
@@ -735,10 +622,12 @@ fn parse_and_verify_manifest(
 
     // 清单与请求必须是同一个模块，避免「签名有效但装错包」
     let request_channel = crate::modules::module_bundle::normalize_channel(&req.channel)?;
-    if manifest.module_id != req.module_id.trim()
-        || manifest.version != req.version.trim()
-        || normalize_channel(&manifest.channel)? != request_channel
-    {
+    if !manifest_matches(
+        &manifest,
+        &request_channel,
+        req.module_id.trim(),
+        req.version.trim(),
+    ) {
         return Err("MODULE_MANIFEST_INVALID: 清单与请求的模块标识不一致".to_string());
     }
     if manifest.package_sha256.trim().is_empty() {
@@ -790,56 +679,125 @@ fn unsigned_module_decision(
 
 /// 是否强制验签（release 构建或显式策略）。
 fn signature_policy_enforced() -> bool {
+    if !cfg!(debug_assertions) {
+        return true;
+    }
     match std::env::var("HBUT_MODULE_SIGNATURE_POLICY") {
         Ok(value) => {
             let value = value.trim().to_ascii_lowercase();
             matches!(value.as_str(), "enforce" | "strict" | "required")
         }
-        Err(_) => !cfg!(debug_assertions),
+        Err(_) => false,
     }
 }
 
-/// 缓存里的 bundle.zip 是否与清单声明的摘要一致（#1166 G-E）。
-fn cached_bundle_integrity_ok(bundle_path: &Path, expected_sha: &str) -> bool {
-    if expected_sha.trim().is_empty() {
-        return false;
-    }
-    std::fs::read(bundle_path)
-        .map(|bytes| sha256_hex(&bytes))
-        .map(|actual| actual.eq_ignore_ascii_case(expected_sha.trim()))
-        .unwrap_or(false)
-}
-
-/// 回读缓存里的清单并**重新验签**（供实例登记时判定信任，避免前端自报 trusted）。
-///
-/// 返回 `Some(manifest)` 仅当：缓存里存在该模块的清单、且 Ed25519 签名验证通过。
+/// 验证缓存包，或在安卓直开官方页面时离线验证签名。前端提供的身份声明无效。
 pub fn read_verified_cached_manifest(
     app: &AppHandle,
     channel: &str,
     module_id: &str,
     version: &str,
+    frame_url: &str,
+    remote_manifest: Option<serde_json::Value>,
 ) -> Option<crate::modules::module_manifest::ModuleManifest> {
-    if channel.is_empty() || module_id.is_empty() || version.is_empty() {
-        return None;
+    let channel = normalize_channel(channel).ok()?;
+    let module_id = sanitize_storage_segment(module_id, "module_id").ok()?;
+    let version = sanitize_storage_segment(version, "version").ok()?;
+    let root = module_cache_root(app).ok()?;
+    if let Some(raw) = remote_manifest {
+        return verify_remote_entry(&root, &channel, &module_id, &version, frame_url, raw);
     }
-    let cache_dir = module_cache_dir(app, channel, module_id, version).ok()?;
-    let raw = read_cache_metadata(&cache_dir)?.manifest?;
+    let cache_dir = module_cache_dir(app, &channel, &module_id, &version).ok()?;
+    let metadata = read_cache_metadata(&cache_dir)?;
+    let raw = metadata.manifest?;
     let manifest: crate::modules::module_manifest::ModuleManifest =
         serde_json::from_value(raw).ok()?;
-    match crate::modules::module_manifest::verify_manifest_signature(&manifest) {
-        Ok(()) => Some(manifest),
-        Err(_) => None,
+    if !manifest_matches(&manifest, &channel, &module_id, &version)
+        || manifest.package_sha256.trim().is_empty()
+    {
+        return None;
     }
+    crate::modules::module_manifest::verify_manifest_signature(&manifest).ok()?;
+    if !metadata
+        .package_sha256
+        .eq_ignore_ascii_case(manifest.package_sha256.trim())
+    {
+        return None;
+    }
+    let entry = normalize_relative_path(&manifest.entry_path, "index.html").ok()?;
+    let local = build_preview_url(
+        &channel,
+        &module_id,
+        &version,
+        &locate_entry_path(&cache_dir, &entry).ok()?,
+    );
+    if !matches_frame_url(frame_url, &local, &manifest.open_url) {
+        return None;
+    }
+    crate::modules::module_manifest::record_signed_release(&root, &channel, &manifest).ok()?;
+    Some(manifest)
 }
 
-/// 迁移期开关：允许未签名模块（仅显式设置时生效）。
-fn allow_unsigned_modules() -> bool {
-    std::env::var("HBUT_ALLOW_UNSIGNED_MODULES")
-        .map(|value| {
-            let value = value.trim().to_ascii_lowercase();
-            value == "1" || value == "true" || value == "yes" || value == "on"
+fn verify_remote_entry(
+    root: &Path,
+    channel: &str,
+    module_id: &str,
+    version: &str,
+    frame_url: &str,
+    raw: serde_json::Value,
+) -> Option<crate::modules::module_manifest::ModuleManifest> {
+    use crate::modules::module_manifest::{
+        record_signed_release, verify_manifest_signature, ModuleManifest,
+    };
+    let manifest: ModuleManifest = serde_json::from_value(raw).ok()?;
+    let url = reqwest::Url::parse(frame_url).ok()?;
+    if url.scheme() != "https"
+        || url.host_str() != Some(REMOTE_MODULE_CDN_HOST)
+        || url.port_or_known_default() != Some(443)
+        || !manifest_matches(&manifest, channel, module_id, version)
+        || manifest.package_sha256.trim().is_empty()
+        || !matches_frame_url(frame_url, "", &manifest.open_url)
+    {
+        return None;
+    }
+    verify_manifest_signature(&manifest).ok()?;
+    record_signed_release(root, channel, &manifest).ok()?;
+    Some(manifest)
+}
+
+fn manifest_matches(
+    manifest: &crate::modules::module_manifest::ModuleManifest,
+    channel: &str,
+    module_id: &str,
+    version: &str,
+) -> bool {
+    manifest.module_id == module_id
+        && manifest.version == version
+        && normalize_channel(&manifest.channel).as_deref() == Ok(channel)
+}
+
+/// 宿主会增加主题、语言与刷新参数。来源和入口路径必须来自同一个已验签包。
+fn matches_frame_url(frame_url: &str, local: &str, remote: &str) -> bool {
+    let Ok(actual) = reqwest::Url::parse(frame_url) else {
+        return false;
+    };
+    if !actual.username().is_empty() || actual.password().is_some() {
+        return false;
+    }
+    let expected = if actual.scheme() == "https" {
+        remote
+    } else {
+        local
+    };
+    let Ok(expected) = reqwest::Url::parse(expected) else {
+        return false;
+    };
+    actual.origin() == expected.origin()
+        && actual.path() == expected.path()
+        && expected.query_pairs().all(|(key, value)| {
+            let mut matches = actual.query_pairs().filter(|(name, _)| name == &key);
+            matches.next().is_some_and(|(_, v)| v == value) && matches.next().is_none()
         })
-        .unwrap_or(false)
 }
 
 /// 模块缓存根目录（`app_cache_dir/more_modules`）。
@@ -870,8 +828,15 @@ pub fn resolve_module_bundle_file(
     } else {
         relative
     };
+    if !archive::is_public_path(&final_relative) {
+        return Err("模块文件不可公开访问".into());
+    }
     let target = cache_dir.join(&final_relative);
-    if !target.starts_with(&cache_dir) {
+    if !target.canonicalize().is_ok_and(|file| {
+        cache_dir
+            .canonicalize()
+            .is_ok_and(|root| file.starts_with(root))
+    }) {
         return Err("模块文件路径越界".to_string());
     }
     if !target.is_file() {
@@ -999,7 +964,7 @@ mod t05_signature_and_unpack_tests {
             publisher_key_id: "dev-test-1".to_string(),
             package_url: String::new(),
             package_size: 0,
-            open_url: String::new(),
+            open_url: "https://hbut.6661111.xyz/modules/demo/".to_owned(),
             schema_version: 1,
             signature: None,
         };
@@ -1033,6 +998,65 @@ mod t05_signature_and_unpack_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         dir
+    }
+
+    #[test]
+    fn cached_permissions_are_bound_to_the_same_bundle() {
+        let sha = "b".repeat(64);
+        let manifest: ModuleManifest =
+            serde_json::from_value(signed_manifest_value(1, &sha)).unwrap();
+        let id = &manifest.module_id;
+        let version = &manifest.version;
+        let channel = normalize_channel(&manifest.channel).unwrap();
+        assert!(manifest_matches(&manifest, &channel, id, version));
+        assert!(!manifest_matches(&manifest, &channel, "other", version));
+        assert!(!manifest_matches(&manifest, &channel, id, "other"));
+        assert!(!manifest_matches(&manifest, "other", id, version));
+        for invalid in [".", "..", " .. ", "a/b", ""] {
+            assert!(sanitize_storage_segment(invalid, "version").is_err());
+        }
+    }
+
+    #[test]
+    fn direct_open_checks_identity_signature_endpoint_and_release_without_downloading() {
+        let root = temp_root("remote-permissions");
+        let url = "https://hbut.6661111.xyz/modules/demo/?lang=zh-CN";
+        let signed = signed_manifest_value(3, &"b".repeat(64));
+        let allowed = |entry: &str, raw| {
+            verify_remote_entry(&root, "main", "demo", "1.0.0", entry, raw).is_some()
+        };
+        let mut changed = signed.clone();
+        changed["permissions"] = serde_json::json!(["school.portal_client_ip"]);
+        assert!(!allowed(url, changed));
+        assert!(!allowed(
+            "https://hbut.6661111.xyz/modules/other/",
+            signed.clone()
+        ));
+        assert!(allowed(url, signed.clone()));
+        assert!(allowed(url, signed));
+        assert!(!allowed(url, signed_manifest_value(2, &"b".repeat(64))));
+        assert!(!allowed(url, signed_manifest_value(3, &"a".repeat(64))));
+        assert!(allowed(url, signed_manifest_value(4, &"a".repeat(64))));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn permissions_follow_the_verified_entry_only() {
+        let local = "http://127.0.0.1:4398/module_bundle/content/main/demo/1/index.html";
+        let remote = "https://campus.example/demo?app=1";
+        let allowed = |url: &str| matches_frame_url(url, local, remote);
+        assert!(allowed(&format!("{local}?lang=zh-CN")));
+        assert!(allowed(&format!("{remote}&theme=dark")));
+        for url in [
+            "https://other.example/demo?app=1",
+            "https://campus.example/other?app=1",
+            "https://campus.example/demo?app=2",
+            "https://campus.example/demo?app=1&app=2",
+            "http://127.0.0.1:4398/module_bundle/content/main/other/1/index.html",
+            "null",
+        ] {
+            assert!(!allowed(url));
+        }
     }
 
     #[test]
@@ -1083,10 +1107,14 @@ mod t05_signature_and_unpack_tests {
     }
 
     fn zip_with_entries(entries: &[(&str, usize)]) -> Vec<u8> {
+        zip_with_method(entries, zip::CompressionMethod::Deflated)
+    }
+
+    fn zip_with_method(entries: &[(&str, usize)], method: zip::CompressionMethod) -> Vec<u8> {
         let mut buffer = std::io::Cursor::new(Vec::new());
         {
             let mut writer = zip::ZipWriter::new(&mut buffer);
-            let options = zip::write::SimpleFileOptions::default();
+            let options = zip::write::SimpleFileOptions::default().compression_method(method);
             for (name, size) in entries {
                 writer.start_file(*name, options).expect("start_file");
                 writer.write_all(&vec![b'a'; *size]).expect("write");
@@ -1118,12 +1146,27 @@ mod t05_signature_and_unpack_tests {
 
     #[test]
     fn safe_zip_with_index_html_is_extracted() {
-        let root = temp_root("safe");
-        let archive = zip_with_entries(&[("index.html", 16), ("assets/app.js", 32)]);
-        write_bundle_archive(&root, &archive).expect("extract");
-        assert!(root.join("index.html").is_file());
-        assert!(root.join("assets/app.js").is_file());
-        let _ = std::fs::remove_dir_all(&root);
+        for method in [
+            zip::CompressionMethod::Stored,
+            zip::CompressionMethod::Deflated,
+        ] {
+            let root = temp_root("safe");
+            let archive = zip_with_method(&[("index.html", 16), ("assets/app.js", 32)], method);
+            write_bundle_archive(&root, &archive).expect("extract");
+            assert_eq!(
+                std::fs::read(root.join("index.html")).expect("index"),
+                [b'a'; 16]
+            );
+            assert_eq!(
+                std::fs::read(root.join("assets/app.js")).expect("script"),
+                [b'a'; 32]
+            );
+            assert_eq!(
+                std::fs::read(root.join("bundle.zip")).expect("archive"),
+                archive
+            );
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 
     #[test]
@@ -1165,19 +1208,87 @@ mod t05_signature_and_unpack_tests {
     }
 
     #[test]
+    fn cache_validation_rejects_missing_assets_and_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("package");
+        let payload = zip_with_entries(&[("index.html", 1), ("site/js/chunk.mjs", 64 * 1024)]);
+        let sha = sha256_hex(&payload);
+        write_bundle_archive(&root, &payload).unwrap();
+        assert!(archive::verify_cached(&root, &sha.to_uppercase()).is_ok());
+        fs::remove_file(root.join("site/js/chunk.mjs")).unwrap();
+        assert!(archive::verify_cached(&root, &sha).is_err());
+
+        let bundle = fs::File::create(root.join("bundle.zip")).unwrap();
+        bundle.set_len(archive::MAX_DOWNLOAD + 1).unwrap();
+        assert!(archive::verify_cached(&root, &sha).is_err());
+        let metadata = fs::File::create(cache_meta_path(&root)).unwrap();
+        metadata.set_len(17 * 1024 * 1024).unwrap();
+        assert!(read_cache_metadata(&root).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_validation_rejects_links_even_to_matching_files() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("package");
+        let payload = zip_with_entries(&[("index.html", 1), ("assets/app.js", 7)]);
+        let sha = sha256_hex(&payload);
+        for part in ["index.html", "assets", "bundle.zip", CACHE_META_FILE] {
+            write_bundle_archive(&root, &payload).unwrap();
+            let source = root.join(part);
+            let moved = dir.path().join(part);
+            fs::rename(&source, &moved).unwrap();
+            symlink(&moved, &source).unwrap();
+            assert!(archive::verify_cached(&root, &sha).is_err());
+        }
+        assert!(read_cache_metadata(&root).is_none());
+    }
+
+    #[test]
     fn cached_bundle_integrity_detects_tampering() {
-        // #1166 G-E：缓存命中必须重算包摘要；本机改缓存目录里的文件不得绕过验签。
         let root = temp_root("integrity");
-        let payload = b"fake zip bytes".to_vec();
-        let bundle_path = root.join("bundle.zip");
-        std::fs::write(&bundle_path, &payload).expect("write bundle");
-        let sha = format!("{:x}", sha2::Sha256::digest(&payload));
-        assert!(cached_bundle_integrity_ok(&bundle_path, &sha));
-        assert!(!cached_bundle_integrity_ok(&bundle_path, &"0".repeat(64)));
-        assert!(!cached_bundle_integrity_ok(&bundle_path, ""));
-        // 篡改文件内容 → 摘要不再匹配
-        std::fs::write(&bundle_path, b"tampered").expect("tamper");
-        assert!(!cached_bundle_integrity_ok(&bundle_path, &sha));
-        let _ = std::fs::remove_dir_all(&root);
+        let payload = zip_with_entries(&[("index.html", 16), ("assets/app.js", 7)]);
+        let sha = sha256_hex(&payload);
+        write_bundle_archive(&root, &payload).unwrap();
+        assert!(archive::verify_cached(&root, &sha).is_ok());
+        assert!(archive::verify_cached(&root, &"0".repeat(64)).is_err());
+        assert!(archive::verify_cached(&root, "").is_err());
+        fs::write(root.join("assets/app.js"), b"changed").unwrap();
+        assert!(archive::verify_cached(&root, &sha).is_err());
+        write_bundle_archive(&root, &payload).unwrap();
+        fs::write(root.join("extra.js"), b"unexpected").unwrap();
+        assert!(archive::verify_cached(&root, &sha).is_err());
+        write_bundle_archive(&root, &payload).unwrap();
+        fs::write(root.join("bundle.zip"), b"tampered").unwrap();
+        assert!(archive::verify_cached(&root, &sha).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn failed_update_keeps_the_last_working_bundle() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("version");
+        let previous = zip_with_entries(&[("index.html", 3)]);
+        write_bundle_archive(&root, &previous).unwrap();
+        for invalid in [
+            zip_with_entries(&[("missing.js", 1)]),
+            zip_with_entries(&[("bundle.zip", 1), ("index.html", 1)]),
+        ] {
+            assert!(write_bundle_archive(&root, &invalid).is_err());
+            assert_eq!(fs::read(root.join("bundle.zip")).unwrap(), previous);
+        }
+        let next = zip_with_entries(&[("index.html", 12)]);
+        assert!(archive::install(
+            &root,
+            test_bundle_file(&root, &next),
+            "index.html",
+            Default::default(),
+            || Err("stale".into())
+        )
+        .is_err());
+        assert_eq!(fs::read(root.join("bundle.zip")).unwrap(), previous);
+        assert_eq!(fs::read(root.join("index.html")).unwrap(), [b'a'; 3]);
+        assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 1);
     }
 }

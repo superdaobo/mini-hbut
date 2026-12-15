@@ -2,6 +2,7 @@
    Mini-HBUT 暗色模式统一入口（#1452 按域模块化拆分，严格保留原始级联顺序）
    ═══════════════════════════════════════════════════════════════ */
 @import './dark/base-and-core-views.css';
+@import './dark/home.css';
 @import './dark/v4-design-and-settings.css';
 @import './dark/night-views.css';
 @import './dark/community-and-dialogs.css';

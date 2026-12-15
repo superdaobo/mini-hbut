@@ -133,33 +133,72 @@ public final class URLSessionGradesFetcher: GradeFetching {
         }
     }
 
-    /// 弹性解析：直接数组 / 常见包裹 key（data/grades/result/list）/ 任意含数组的对象。
+    /// 教务返回 results/items；早期调用方可直接传标准化数组或其它包裹对象。
     public static func parseGrades(data: Data) throws -> [GradeRecord] {
-        if let records = try? JSONDecoder().decode([GradeRecord].self, from: data) {
-            return records
-        }
         let json = try JSONSerialization.jsonObject(with: data)
+        let rows: [Any]
         if let array = json as? [Any] {
-            let inner = try JSONSerialization.data(withJSONObject: array)
-            return try JSONDecoder().decode([GradeRecord].self, from: inner)
-        }
-        guard let object = json as? [String: Any] else {
+            rows = array
+        } else if let object = json as? [String: Any] {
+            if let ret = object["ret"], Double(String(describing: ret)) != 0 {
+                throw GradesFetchError.parse("成绩接口返回业务错误")
+            }
+            if let key = ["results", "items"].first(where: { object[$0] != nil }) {
+                guard let array = object[key] as? [Any] else {
+                    throw GradesFetchError.parse("成绩数组格式错误")
+                }
+                // 教务列表可混入空行；Android 同样只跳过无课程名的那一条。
+                rows = array.compactMap { $0 as? [String: Any] }
+                    .filter { $0["kcmc"] != nil || $0["courseName"] != nil }
+            } else {
+                let keys = ["data", "grades", "result", "list"]
+                guard let array = keys.lazy.compactMap({ object[$0] as? [Any] }).first
+                        ?? object.values.compactMap({ $0 as? [Any] }).first else {
+                    throw GradesFetchError.parse("未找到成绩数组字段")
+                }
+                rows = array
+            }
+        } else {
             throw GradesFetchError.parse("响应不是 JSON 数组或对象")
         }
-        // 优先常见包裹 key，其次第一个数组值
-        for key in ["data", "grades", "result", "list"] {
-            if let array = object[key] as? [Any] {
-                let inner = try JSONSerialization.data(withJSONObject: array)
-                return try JSONDecoder().decode([GradeRecord].self, from: inner)
-            }
+        let data = try JSONSerialization.data(withJSONObject: rows)
+        return try JSONDecoder().decode([WireGrade].self, from: data).compactMap(\.record)
+    }
+}
+
+/// 在网络边界映射教务字段；标准化 GradeRecord 的存储和签名格式保持兼容。
+private struct WireGrade: Decodable {
+    let record: GradeRecord?
+
+    enum CodingKeys: String, CodingKey {
+        case courseName, kcmc, kcxzmc, kcxz, xf, zhcj, cj
+    }
+
+    init(from decoder: Decoder) throws {
+        let row = try decoder.container(keyedBy: CodingKeys.self)
+        if row.contains(.courseName) || !row.contains(.kcmc) {
+            record = try GradeRecord(from: decoder)
+            return
         }
-        for (key, value) in object {
-            if let array = value as? [Any] {
-                let inner = try JSONSerialization.data(withJSONObject: array)
-                return try JSONDecoder().decode([GradeRecord].self, from: inner)
+        func text(_ key: CodingKeys) -> String? {
+            if let string = try? row.decode(String.self, forKey: key) {
+                let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
             }
-            _ = key
+            if let number = try? row.decode(Int.self, forKey: key) { return String(number) }
+            if let number = try? row.decode(Double.self, forKey: key) { return String(number) }
+            return nil
         }
-        throw GradesFetchError.parse("未找到成绩数组字段")
+        let rawName = (try? row.decode(String.self, forKey: .kcmc)) ?? ""
+        let name = rawName.firstIndex(of: "]").map { rawName[rawName.index(after: $0)...] } ?? rawName[...]
+        let courseName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !courseName.isEmpty else {
+            record = nil
+            return
+        }
+        record = GradeRecord(
+            courseName: courseName, courseType: text(.kcxzmc) ?? text(.kcxz),
+            credit: text(.xf).flatMap { Double($0) }, score: text(.zhcj) ?? text(.cj)
+        )
     }
 }

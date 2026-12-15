@@ -549,12 +549,7 @@ export const resolveTowerGoLocation = async ({
 } = {}): Promise<TowerGoPoint> => {
   if (!geolocation?.getCurrentPosition) {
     const point = { ...fallback, source: 'fallback' as const }
-    pushDebugLog(
-      'TowerGo',
-      `定位不可用，回退校区 lat=${point.latitude} lng=${point.longitude}`,
-      'warn',
-      point
-    )
+    pushDebugLog('TowerGo', '定位不可用，回退校区', 'warn')
     return point
   }
   pushDebugLog('TowerGo', `定位请求开始 timeout=${timeoutMs}ms maximumAge=${maximumAge}`, 'debug', {
@@ -584,12 +579,7 @@ export const resolveTowerGoLocation = async ({
           if (clearlyInvalid || !Number.isFinite(drift)) {
             const { accuracy: _fallbackAccuracy, ...fallbackPoint } = fallback
             const point = { ...fallbackPoint, source: 'fallback' as const, accuracy }
-            pushDebugLog(
-              'TowerGo',
-              `定位结果异常（lat=${rawLat} lng=${rawLng}），回退校区 lat=${point.latitude} lng=${point.longitude}`,
-              'warn',
-              { rawLat, rawLng, lat, lng, drift, ...point }
-            )
+            pushDebugLog('TowerGo', '定位结果异常，回退校区', 'warn')
             resolve(point)
             return
           }
@@ -603,12 +593,7 @@ export const resolveTowerGoLocation = async ({
               outOfRange: true,
               driftMeters: Math.round(drift)
             }
-            pushDebugLog(
-              'TowerGo',
-              `定位超出校区范围 ${Math.round(drift)}m > ${maxDriftMeters}m，保留真实位置并标记 outOfRange`,
-              'warn',
-              { rawLat, rawLng, lat, lng, drift, ...point }
-            )
+            pushDebugLog('TowerGo', '定位超出校区范围', 'warn')
             resolve(point)
             return
           }
@@ -619,20 +604,14 @@ export const resolveTowerGoLocation = async ({
             accuracy,
             source: 'system' as const
           }
-          pushDebugLog(
-            'TowerGo',
-            `定位成功(GCJ) lat=${lat.toFixed(6)} lng=${lng.toFixed(6)} ±${Math.round(accuracy)}m wgs=${rawLat.toFixed(6)},${rawLng.toFixed(6)}`,
-            'info',
-            { ...point, rawLat, rawLng }
-          )
+          // 多个地图功能共用。日志可能随故障报告导出，不写坐标、偏移距离或系统原始错误。
+          pushDebugLog('TowerGo', '定位成功', 'info')
           resolve(point)
         },
         (err) => {
           const point = { ...fallback, source: 'fallback' as const }
-          pushDebugLog('TowerGo', `定位失败，回退校区: ${err?.message || err}`, 'error', {
-            ...point,
-            code: err?.code
-          })
+          const code = [1, 2, 3].includes(err?.code) ? err.code : 0
+          pushDebugLog('TowerGo', '定位失败，回退校区', 'error', { code })
           resolve(point)
         },
         {
@@ -641,14 +620,9 @@ export const resolveTowerGoLocation = async ({
           maximumAge: Math.max(0, Number(maximumAge) || 0)
         }
       )
-    } catch (err) {
+    } catch {
       const point = { ...fallback, source: 'fallback' as const }
-      pushDebugLog(
-        'TowerGo',
-        `定位异常，回退校区: ${(err as Error)?.message || err}`,
-        'error',
-        point
-      )
+      pushDebugLog('TowerGo', '定位异常，回退校区', 'error')
       resolve(point)
     }
   })

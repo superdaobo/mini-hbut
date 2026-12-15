@@ -434,52 +434,24 @@ impl HbutClient {
         Ok(json)
     }
 
-    /// 查询电费账户信息
-    pub async fn query_electricity_account(
-        &mut self,
-        payload: serde_json::Value,
-    ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
-        let token = self.ensure_electricity_token().await?;
-
-        let url = "https://code.hbut.edu.cn/server/utilities/account";
-        let resp = self
-            .client
-            .post(url)
+    pub(crate) async fn read_electricity_account(
+        client: &reqwest::Client,
+        token: &str,
+        payload: &serde_json::Value,
+    ) -> Result<serde_json::Value, reqwest::Error> {
+        client
+            .post("https://code.hbut.edu.cn/server/utilities/account")
             .header("Authorization", token)
             .header("Content-Type", "application/json")
             .header("Origin", "https://code.hbut.edu.cn")
             .header("Referer", "https://code.hbut.edu.cn/")
-            .json(&payload)
+            .json(payload)
+            .timeout(std::time::Duration::from_secs(12))
             .send()
-            .await?;
-
-        let json: serde_json::Value = resp.json().await?;
-
-        // token 失效时刷新再重试一次
-        if !json
-            .get("success")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true)
-        {
-            let msg = json.get("message").and_then(|v| v.as_str()).unwrap_or("");
-            if msg.contains("token") || msg.contains("授权") || msg.contains("Authentication") {
-                let token = self.ensure_electricity_token().await?;
-                let retry = self
-                    .client
-                    .post(url)
-                    .header("Authorization", token)
-                    .header("Content-Type", "application/json")
-                    .header("Origin", "https://code.hbut.edu.cn")
-                    .header("Referer", "https://code.hbut.edu.cn/")
-                    .json(&payload)
-                    .send()
-                    .await?;
-                let retry_json: serde_json::Value = retry.json().await?;
-                return Ok(retry_json);
-            }
-        }
-
-        Ok(json)
+            .await?
+            .error_for_status()?
+            .json()
+            .await
     }
 }
 

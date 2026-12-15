@@ -7,6 +7,7 @@ import {
   type MiniHbutDeepLink
 } from '../../platform/deep_link'
 import { resolveNotificationActionTarget } from '../../platform/notification_actions'
+import { scheduleTargetFrom } from '../../domain/scheduleTarget'
 import { tryWriteSnapshotFromCache } from '../../utils/widget_bridge'
 import { isTestAccountSession } from '../../utils/test_account.js'
 import { normalizeViewName } from '../../navigation/app_navigation'
@@ -55,14 +56,13 @@ export const createNotificationCoordinator = (runtime: AppRuntime): Notification
   }
 
   const handleWidgetDeeplinkPayload = (payload: Record<string, unknown>) => {
-    if (!payload) return
-    const date = String(payload.date || '').trim()
-    const source = String(payload.source || '').trim()
-    const period = Number(payload.period) || 0
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (source && source !== 'widget')) return
-    state.widgetDeeplinkDate.value = date
-    state.widgetDeeplinkPeriod.value = period
-    if (state.currentView.value !== 'schedule') runtime.navigation.goToView('schedule', { push: true })
+    const slot = scheduleTargetFrom(payload)
+    const source = String(payload?.source || '').trim()
+    if (!slot || (source && source !== 'widget')) return
+    if (state.currentView.value !== 'schedule' && !runtime.navigation.goToView('schedule', { push: true })) return
+    if (state.currentView.value !== 'schedule') return
+    state.widgetDeeplinkDate.value = slot.date
+    state.widgetDeeplinkPeriod.value = slot.period
   }
 
   const handleNavigatePayload = (payload: Record<string, unknown>) => {
@@ -85,6 +85,14 @@ export const createNotificationCoordinator = (runtime: AppRuntime): Notification
   // #621：统一深链分发（widget / identity 共用同一 parser 与监听入口）。
   // 深链解析已迁移到 src/platform/deep_link.ts；widget 保持原行为，identity 进入 IdentityCoordinator。
   const dispatchMiniHbutDeepLink = (link: MiniHbutDeepLink, delivery: DeepLinkDelivery) => {
+    if (link.kind === 'notification') {
+      runAfterBoot(() => {
+        if (!state.studentId.value || isTestAccountSession()) return
+        const { view } = resolveNotificationActionTarget(link)
+        if (state.currentView.value !== view) runtime.navigation.goToView(view, { push: true })
+      })
+      return
+    }
     if (link.kind === 'widget-schedule') {
       runAfterBoot(() =>
         handleWidgetDeeplinkPayload({

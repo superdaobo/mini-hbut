@@ -111,7 +111,7 @@ object GradesParser {
     /** 教务单条成绩记录 -> 标准化 GradeRecord（只取 signature 字段）。 */
     fun parseGradeItem(item: JSONObject): GradeRecord? {
         // 课程名：可能带 [xxx] 前缀（与 Rust parser.rs 一致：去掉第一个 ] 之前内容）
-        val rawName = item.optString("kcmc").trim()
+        val rawName = (item.opt("kcmc") as? String)?.trim() ?: return null
         val courseName = rawName
             .let { name ->
                 val idx = name.indexOf(']')
@@ -120,9 +120,7 @@ object GradesParser {
         if (courseName.isEmpty()) return null
 
         // 课程性质：优先文本 kcxzmc，缺失用代码 kcxz
-        val courseType = item.optString("kcxzmc").trim()
-            .ifEmpty { item.optString("kcxz").trim() }
-            .ifEmpty { null }
+        val courseType = scalarText(item.opt("kcxzmc")) ?: scalarText(item.opt("kcxz"))
 
         // 学分（数字或字符串）
         val credit = when (val raw = item.opt("xf")) {
@@ -132,19 +130,15 @@ object GradesParser {
         }
 
         // 最终成绩：新版 zhcj，旧版 cj
-        val score = when (val raw = item.opt("zhcj")) {
-            is Number -> numberToString(raw.toDouble())
-            is String -> raw.trim().ifEmpty { null }
-            else -> item.opt("cj")?.let { cj ->
-                when (cj) {
-                    is Number -> numberToString(cj.toDouble())
-                    is String -> cj.trim().ifEmpty { null }
-                    else -> null
-                }
-            }
-        }
+        val score = scalarText(item.opt("zhcj")) ?: scalarText(item.opt("cj"))
 
         return GradeRecord(courseName = courseName, courseType = courseType, credit = credit, score = score)
+    }
+
+    private fun scalarText(value: Any?): String? = when (value) {
+        is Number -> numberToString(value.toDouble())
+        is String -> value.trim().ifEmpty { null }
+        else -> null
     }
 
     /** 数字转字符串：整数保持原样（92 -> "92"），小数保留（92.5 -> "92.5"）。 */

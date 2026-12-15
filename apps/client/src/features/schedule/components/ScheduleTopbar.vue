@@ -19,7 +19,7 @@ const { t } = useI18n()
 
 <template>
   <div class="schedule-topbar">
-    <button class="menu-btn btn-ripple" @click="emit('toggle-menu')" :aria-label="t('schedule.topbar.openMenu')">
+    <button class="menu-btn btn-ripple" data-lg-touch="round" @click="emit('toggle-menu')" :aria-label="t('schedule.topbar.openMenu')">
       <span class="material-symbols-outlined menu-icon">menu</span>
     </button>
     <div class="topbar-center">

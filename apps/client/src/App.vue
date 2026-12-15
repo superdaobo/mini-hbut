@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useLiquidGlassState, useUiSettings } from './utils/ui_settings'
 import UpdateDialog from './components/UpdateDialog.vue'
 import AnnouncementDetailModal from './components/AnnouncementDetailModal.vue'
 import { useAnnouncementModalNavigation } from './app/composables/useAnnouncementModalNavigation'
@@ -13,6 +15,11 @@ import IdentityApprovalOverlay from './features/identity/components/IdentityAppr
 import { useAppRuntime } from './app/useAppRuntime'
 // #773：底部公共导航文案接入轻量多语言（默认简体中文 + English）
 import { useLocale } from './utils/app_i18n'
+import { provideSearchShortcut } from './features/home/useSearchShortcut'
+import { attachLiquidGlassPerfGuard } from './composables/useLiquidGlassPerf'
+import { useLiquidDockPhysics } from './composables/useLiquidDockPhysics'
+import { attachPressLight } from './features/appearance/pressLight'
+import { mountLiquidGlassLensFilters, syncLiquidGlassLensFilters, unmountLiquidGlassLensFilters } from './utils/liquid_glass_lens'
 
 // #773：响应式 locale + t，供底部 TabBar 标签使用（语言切换即时生效）
 const { t: tLocale } = useLocale()
@@ -88,6 +95,84 @@ const {
   handleAnnouncementBack,
   handleAnnouncementDismiss
 } = useAnnouncementModalNavigation({ showAnnouncementModal, openAnnouncement, closeAnnouncement })
+
+const tabBarRef = ref<HTMLElement | null>(null)
+const liquidGlass = useLiquidGlassState()
+const preferences = useUiSettings()
+const homeSurface = computed(() => currentView.value === 'home' && isLoggedIn.value
+  ? preferences.homeLayout : undefined)
+
+const {
+  isLiquidEngaged: tabLiquidEngaged,
+  isDragging: tabLiquidDragging,
+  hoveredTabIndex: tabLiquidHoverIndex,
+  onPointerDown: onTabBarPointerDown,
+  onPointerMove: onTabBarPointerMove,
+  onPointerUp: onTabBarPointerUp,
+  onPointerCancel: onTabBarPointerCancel,
+  onClickCapture: onTabBarClickCapture,
+  syncInitial: syncLiquidDockInitial,
+  dispose: disposeLiquidDock
+} = useLiquidDockPhysics({
+  tabBarRef,
+  activeTab,
+  onSelectTab: (tab) => handleTabChange(tab)
+})
+
+provideSearchShortcut(currentView, () =>
+  showSplash.value || showUpdateDialog.value || showForceUpdate.value || showLoginPrompt.value ||
+  showExitDialog.value || showDailyAccessDialog.value || showAnnouncementModal.value ||
+  showBlockingAnnouncement.value || showWorkspaceLayoutEditor.value,
+  () => handleTabChange('home')
+)
+
+// The sheet filters are also used on detail pages where the dock is hidden.
+// Keep them for the enabled session and resize only for an actual dock.
+watch(() => liquidGlass.active, (active, _, cleanup) => {
+  if (!active) return
+  const detach = attachLiquidGlassPerfGuard()
+  const releaseLight = attachPressLight()
+  cleanup(() => {
+    releaseLight()
+    detach()
+    unmountLiquidGlassLensFilters()
+    document.documentElement.removeAttribute('data-ui-liquid-perf')
+  })
+}, { immediate: true, flush: 'post' })
+
+onMounted(() => {
+  if (!tabBarRef.value && liquidGlass.active) mountLiquidGlassLensFilters()
+})
+
+watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
+  if (!active) return
+  if (!el) {
+    mountLiquidGlassLensFilters()
+    return
+  }
+  let pendingResize = 0
+  const resize = () => {
+    if (el !== tabBarRef.value || !liquidGlass.active) return
+    const { clientWidth, clientHeight } = el
+    if (clientWidth > 0 && clientHeight > 0) syncLiquidGlassLensFilters(clientWidth, clientHeight)
+  }
+  syncLiquidDockInitial()
+  // 使用原生捕获，避免给同一事件的按钮监听器重复打时间戳。键盘和辅助功能仍由按钮处理。
+  el.addEventListener('click', onTabBarClickCapture, true)
+  resize()
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+    // 拖动桌面窗口时先让矢量滤镜按比例铺开，尺寸稳定后再生成纹理。
+    window.clearTimeout(pendingResize)
+    pendingResize = window.setTimeout(resize, 120)
+  })
+  observer?.observe(el)
+  cleanup(() => {
+    window.clearTimeout(pendingResize)
+    observer?.disconnect()
+    el.removeEventListener('click', onTabBarClickCapture, true)
+    disposeLiquidDock()
+  })
+}, { flush: 'post' })
 </script>
 
 <template>
@@ -109,6 +194,7 @@ const {
     <main
       :ref="bindAppShellRef"
       class="app-shell"
+      :data-home-surface="homeSurface"
       :class="{
         'no-scroll': currentView === 'ai',
         'ai-full': currentView === 'ai',
@@ -135,8 +221,28 @@ const {
     </main>
   </div>
 
-  <nav v-if="showTabBar" class="bottom-tab-bar glass-card">
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'home' }" @click="handleTabChange('home')">
+  <nav
+    v-if="showTabBar"
+    ref="tabBarRef"
+    class="bottom-tab-bar glass-card lg-lens-bar"
+    :data-home-surface="homeSurface"
+    :class="{
+      'is-liquid-engaged': tabLiquidEngaged,
+      'is-liquid-dragging': tabLiquidDragging,
+      'is-liquid-pressing': tabLiquidHoverIndex !== null
+    }"
+    @pointerdown="onTabBarPointerDown"
+    @pointermove="onTabBarPointerMove"
+    @pointerup="onTabBarPointerUp"
+    @pointercancel="onTabBarPointerCancel"
+    @lostpointercapture="onTabBarPointerCancel"
+  >
+      <span class="lg-rim-layer tab-liquid-rim-layer" aria-hidden="true" />
+      <span class="lg-frost-layer tab-liquid-frost-layer" aria-hidden="true" />
+      <span class="tab-liquid-pill" aria-hidden="true">
+        <span class="tab-liquid-pill-body" />
+      </span>
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'home', 'is-lens-hover': tabLiquidHoverIndex === 0 }" :aria-current="activeTab === 'home' ? 'page' : undefined" @click="handleTabChange('home')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <path d="M3 10.8L12 3l9 7.8V21a1 1 0 0 1-1 1h-5.3a1 1 0 0 1-1-1v-5h-3.4v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V10.8z" />
@@ -144,7 +250,7 @@ const {
         </span>
         <span class="tab-label">{{ tLocale('tab.home') }}</span>
       </button>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'schedule' }" @click="handleTabChange('schedule')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'schedule', 'is-lens-hover': tabLiquidHoverIndex === 1 }" :aria-current="activeTab === 'schedule' ? 'page' : undefined" @click="handleTabChange('schedule')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <rect x="3.2" y="4.5" width="17.6" height="16.3" rx="3.1" />
@@ -153,7 +259,7 @@ const {
         </span>
         <span class="tab-label">{{ tLocale('tab.schedule') }}</span>
       </button>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'notifications' }" @click="handleTabChange('notifications')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'notifications', 'is-lens-hover': tabLiquidHoverIndex === 2 }" :aria-current="activeTab === 'notifications' ? 'page' : undefined" @click="handleTabChange('notifications')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <path d="M12 3.5a5.8 5.8 0 0 0-5.8 5.8v3.2c0 .8-.2 1.6-.6 2.3L4.3 17a1.3 1.3 0 0 0 1.1 2h13.2a1.3 1.3 0 0 0 1.1-2l-1.3-2.2a4.7 4.7 0 0 1-.6-2.3V9.3A5.8 5.8 0 0 0 12 3.5z" />
@@ -162,7 +268,7 @@ const {
         </span>
         <span class="tab-label">{{ tLocale('tab.notifications') }}</span>
       </button>
-      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'me' }" @click="handleTabChange('me')">
+      <button class="tab-item btn-ripple" :class="{ active: activeTab === 'me', 'is-lens-hover': tabLiquidHoverIndex === 3 }" :aria-current="activeTab === 'me' ? 'page' : undefined" @click="handleTabChange('me')">
         <span class="tab-icon" aria-hidden="true">
           <svg class="tab-icon-svg" viewBox="0 0 24 24" fill="none">
             <circle cx="12" cy="8" r="4.1" />
@@ -171,6 +277,9 @@ const {
         </span>
         <span class="tab-label">{{ tLocale('tab.me') }}</span>
       </button>
+      <span class="tab-liquid-lens-cap" aria-hidden="true">
+        <span class="tab-liquid-lens-body" />
+      </span>
   </nav>
 
   <section v-if="showHomeLayoutDebug" class="home-layout-debug-panel" aria-label="当前首页布局调试">

@@ -31,6 +31,7 @@ import {
 import { resolvePolicySafeView } from '../config/accessible_view'
 import { TEACHER_VISIBLE_MODULE_IDS, isModuleVisibleForRole } from '../config/role_capabilities'
 import { HOME_MODULE_ORDER_DEFAULT } from '../config/ui_settings'
+import { getEditableModuleGroups } from '../features/home/workspaceOrder'
 import { HIERARCHICAL_PARENT_VIEW_MAP } from '../navigation/app_navigation'
 import { ensureLocaleMessages, messages } from './app_i18n'
 import { normalizeSettings, normalizeWorkspaceLayout } from './ui_settings'
@@ -93,9 +94,15 @@ describe('给分记录 · 首页模块注册（#1110）', () => {
     }
   })
 
-  it('WorkspaceLayoutEditor 的 homeModuleMeta 登记中文标题（硬编码映射）', () => {
+  it('WorkspaceLayoutEditor uses the published grade distribution entry and its localized title', () => {
     const editor = readVueContractSource('src/components/WorkspaceLayoutEditor.vue')
-    expect(editor).toContain('grade_distribution: \'给分记录\'')
+    expect(editor).toContain('getEditableModuleGroups(')
+    const entries = getEditableModuleGroups([...HOME_MODULE_ORDER_DEFAULT], '', {
+      isLoggedIn: true, isDemoSession: false
+    }).flatMap(group => group.modules)
+    const name = entries.find(item => item.id === 'grade_distribution')?.name
+    expect(name).toBe('home.module.grade_distribution')
+    expect(messages['zh-CN'][name!]).toBe('给分记录')
   })
 })
 

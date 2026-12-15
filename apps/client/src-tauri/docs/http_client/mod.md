@@ -6,7 +6,8 @@
 - 作为子模块（auth/session/academic/electricity/ai/utils）的入口与公共依赖。
 
 ## 关键功能
-- `HbutClient::new()`：构建主客户端与 OCR 客户端，并加载历史会话快照。
+- `HbutClient::new()?` 构建主客户端与无 Cookie 的 OCR 客户端，成功后才加载历史快照。Tauri 宿主改用 `new_unhydrated()?`，等账号归属明确再恢复。初始化失败向调用方返回错误。
+- 切号、登出和删除当前账号时先构建空的会话。成功后在同一把写锁内更新存储和内存。应用层使用 `AuthService::logout()`，不直接清理默认数据库。
 - `get_random_string()`：生成 CAS 兼容的随机串。
 - `encrypt_password_aes()`：模拟 CAS 前端加密逻辑（AES-CBC + Base64）。
 - `set_credentials()` / `set_electricity_token()`：缓存登录与授权信息。

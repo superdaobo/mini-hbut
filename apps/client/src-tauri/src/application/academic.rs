@@ -9,6 +9,8 @@
 //! 所有只读路径通过 [`ApplicationContext::client_snapshot`] 短时持有读锁，
 //! 网络 await 期间不持有任何全局锁，避免阻塞登录等写型业务。
 
+mod classroom;
+
 use std::future::Future;
 
 use base64::Engine;
@@ -211,14 +213,17 @@ impl AcademicReadService {
         .await
     }
 
-    /// 教学楼列表（公共缓存）。
+    /// 教学楼列表（师生使用不同来源，按账号、角色及本地日分开缓存）。
     pub async fn fetch_classroom_buildings(&self) -> Result<Value, ApplicationError> {
         let mut client = self.context.client_snapshot().await;
-        fetch_with_cache(
+        let account = client.user_info.as_ref();
+        let teacher = account.is_some_and(|user| user.role.is_teacher());
+        let key = classroom::buildings_key(account, Local::now().date_naive());
+        let data = fetch_with_cache(
             &self.context,
             &mut client,
-            "classroom_public_cache",
-            Some("buildings".to_string()),
+            classroom::BUILDINGS_TABLE,
+            key,
             |client| async move {
                 client
                     .fetch_classroom_buildings()
@@ -226,10 +231,11 @@ impl AcademicReadService {
                     .map_err(|e| e.to_string())
             },
         )
-        .await
+        .await?;
+        Ok(classroom::checked_buildings(data, teacher))
     }
 
-    /// 空闲教室查询（按周/星期/节次/教学楼维度缓存）。
+    /// 空闲教室查询（按账号、角色、本地日、学期和实际筛选条件缓存）。
     pub async fn fetch_classrooms(
         &self,
         week: Option<i32>,
@@ -238,49 +244,32 @@ impl AcademicReadService {
         building: Option<String>,
     ) -> Result<Value, ApplicationError> {
         let mut client = self.context.client_snapshot().await;
-        // #1062/#1063：缓存键必须同时含「账号 + 角色 + 筛选条件」，
-        // 避免师生链路或不同账号之间互相命中（教师与学生走完全不同的空教室数据源）。
-        let identity = client.user_info.as_ref().map(|user| {
-            let role = if user.role.is_teacher() {
-                "teacher"
-            } else {
-                "student"
-            };
-            format!("{role}:{}", user.student_id)
-        });
-        let periods_key = periods
-            .as_ref()
-            .map(|p| {
-                p.iter()
-                    .map(|v| v.to_string())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            })
-            .unwrap_or_default();
-        let building_key = building.clone().unwrap_or_default();
-        let cache_key = identity.map(|u| {
-            format!(
-                "{u}:classroom:{}:{}:{}:{}",
-                week.unwrap_or_default(),
-                weekday.unwrap_or_default(),
-                periods_key,
-                building_key
-            )
-        });
-
-        fetch_with_cache(
+        // #1062/#1063：同一份校历与节次同时决定请求、缓存键和回包校验。
+        let mut query = client
+            .prepare_classroom_query(week, weekday, periods, building)
+            .await;
+        let account = client.user_info.as_ref();
+        let teacher = account.is_some_and(|user| user.role.is_teacher());
+        if !teacher {
+            query.building_code =
+                classroom::cached_building_code(self.context.db_path(), account, &query);
+        }
+        let key = classroom::rooms_key(account, &query);
+        let request = &query;
+        let data = fetch_with_cache(
             &self.context,
             &mut client,
-            "classroom_cache",
-            cache_key,
+            classroom::ROOMS_TABLE,
+            key,
             |client| async move {
                 client
-                    .fetch_classrooms_query(week, weekday, periods, building)
+                    .fetch_prepared_classrooms(request)
                     .await
                     .map_err(|e| e.to_string())
             },
         )
-        .await
+        .await?;
+        Ok(classroom::checked_rooms(data, teacher, &query))
     }
 
     /// 培养方案筛选项（按学号维度缓存）。
@@ -548,6 +537,12 @@ fn warn_cache_write_error<E: std::fmt::Display>(
     result: Result<(), E>,
 ) {
     if let Err(error) = result {
+        // 新版教室键含账号及实际查询时段，不记录到日志。
+        let key = if matches!(table, classroom::ROOMS_TABLE | classroom::BUILDINGS_TABLE) {
+            "[redacted]"
+        } else {
+            key
+        };
         eprintln!(
             "[application] 缓存写入失败 table={table} key={key}: {error}（已降级返回网络结果）"
         );
@@ -581,7 +576,9 @@ where
     };
     match network(client).await {
         Ok(data) if data.get("success").and_then(Value::as_bool) == Some(false) => {
-            if data.get("need_login").and_then(Value::as_bool) == Some(true) {
+            if data.get("need_login").and_then(Value::as_bool) == Some(true)
+                || classroom::denies_fallback(table, &data)
+            {
                 return Ok(data);
             }
             Ok(cached_snapshot().unwrap_or(data))
@@ -623,8 +620,74 @@ mod tests {
         let _ = std::fs::remove_file(&db_path);
         // 建表（init_db 幂等，含各缓存表）
         db::init_db(&db_path).expect("测试数据库初始化失败");
-        let client = Arc::new(RwLock::new(HbutClient::new()));
+        let client = Arc::new(RwLock::new(HbutClient::for_test()));
         (ApplicationContext::new(client, &db_path), db_path)
+    }
+
+    #[tokio::test]
+    async fn classroom_cache_fallback_preserves_time_but_never_asserts_live_availability() {
+        use crate::http_client::academic::classroom_query::ClassroomQuery;
+
+        let (context, path) = test_context("classroom");
+        let mut client = HbutClient::for_test();
+        let query = ClassroomQuery::new(
+            json!({"semester":"2026-2027-1"}),
+            Local::now(),
+            Some(3),
+            Some(1),
+            Some(vec![1, 2]),
+            None,
+        );
+        let key = "classroom-test";
+        let payload = json!({"success":true,"data":[{"name":"101","status":"可用"}],"meta":{
+            "filter_mode":"student_period_query","availability":"period_free","filters_verified":true,
+            "semester":"2026-2027-1","week":3,"weekday":1,"periods":[1,2]
+        }});
+        db::save_cache(&path, classroom::ROOMS_TABLE, key, &payload).unwrap();
+        let (_, time) = db::get_cache(&path, classroom::ROOMS_TABLE, key)
+            .unwrap()
+            .unwrap();
+        let stale = fetch_with_cache(
+            &context,
+            &mut client,
+            classroom::ROOMS_TABLE,
+            Some(key.into()),
+            |_| async { Err("模拟断网".to_string()) },
+        )
+        .await
+        .unwrap();
+        let result = classroom::checked_rooms(stale, false, &query);
+        assert_eq!(result["offline"], true);
+        assert_eq!(result["sync_time"], time);
+        assert_eq!(result["meta"]["availability"], "unknown");
+        assert_eq!(result["meta"]["filters_verified"], false);
+        assert_eq!(result["data"][0]["status"], "状态未知");
+        for failure in [
+            json!({"success":false,"need_login":true}),
+            json!({"success":false,"availability":"unauthorized"}),
+            json!({"success":false,"error_code":"invalid_week"}),
+            json!({"success":false,"error_code":"classroom_rejected"}),
+            json!({"success":false,"error_code":"classroom_response"}),
+        ] {
+            let error = failure.clone();
+            let result = fetch_with_cache(
+                &context,
+                &mut client,
+                classroom::ROOMS_TABLE,
+                Some(key.into()),
+                |_| async move { Ok(error) },
+            )
+            .await
+            .unwrap();
+            assert_eq!(result, failure);
+        }
+        assert_eq!(
+            db::get_cache(&path, classroom::ROOMS_TABLE, key)
+                .unwrap()
+                .unwrap()
+                .0,
+            payload
+        );
     }
 
     /// 网络成功 + 缓存写失败（父路径被文件占用，SQLite 无法打开）→
@@ -637,9 +700,9 @@ mod tests {
             std::env::temp_dir().join(format!("hbut_app_svc_blocker_{}.txt", std::process::id()));
         std::fs::write(&blocker, b"occupied").expect("写阻塞文件失败");
         let db_path = blocker.join("nested.db");
-        let client = Arc::new(RwLock::new(HbutClient::new()));
+        let client = Arc::new(RwLock::new(HbutClient::for_test()));
         let context = ApplicationContext::new(client, &db_path);
-        let mut snapshot = HbutClient::new();
+        let mut snapshot = HbutClient::for_test();
 
         let result = fetch_with_cache(
             &context,
@@ -661,7 +724,7 @@ mod tests {
     #[tokio::test]
     async fn network_failure_with_cache_returns_offline_snapshot() {
         let (context, db_path) = test_context("offline");
-        let mut snapshot = HbutClient::new();
+        let mut snapshot = HbutClient::for_test();
         // 先成功写缓存
         fetch_with_cache(
             &context,
@@ -690,7 +753,7 @@ mod tests {
     #[tokio::test]
     async fn business_failure_preserves_last_successful_training_plan() {
         let (context, db_path) = test_context("training_plan_failure");
-        let mut snapshot = HbutClient::new();
+        let mut snapshot = HbutClient::for_test();
         let key = "u2:courses".to_string();
         let fresh = json!({"success": true, "data": [{"course_name": "示例"}]});
         db::save_cache(&db_path, "training_plan_cache", &key, &fresh).unwrap();
@@ -728,7 +791,7 @@ mod tests {
     #[tokio::test]
     async fn network_failure_without_cache_returns_error() {
         let (context, db_path) = test_context("no_cache");
-        let mut snapshot = HbutClient::new();
+        let mut snapshot = HbutClient::for_test();
         let result = fetch_with_cache(
             &context,
             &mut snapshot,
@@ -749,7 +812,7 @@ mod tests {
     #[tokio::test]
     async fn concurrent_reads_keep_caches_isolated_and_do_not_block_writer() {
         let (context, db_path) = test_context("concurrent");
-        let snapshot = HbutClient::new();
+        let snapshot = HbutClient::for_test();
 
         // 并发 8 个不同 key 的只读调用，各自带 50ms 模拟网络延迟
         let mut handles = Vec::new();

@@ -12,6 +12,7 @@ const setWindowRuntime = ({
   tauriInternals?: boolean
 }) => {
   vi.resetModules()
+  const invoke = vi.fn()
   Object.defineProperty(globalThis, 'navigator', {
     value: { userAgent },
     configurable: true
@@ -23,12 +24,13 @@ const setWindowRuntime = ({
       clearTimeout: globalThis.clearTimeout.bind(globalThis),
       ...(tauriInternals
         ? {
-            __TAURI_INTERNALS__: { invoke: vi.fn() }
+            __TAURI_INTERNALS__: { invoke }
           }
         : {})
     },
     configurable: true
   })
+  return invoke
 }
 
 describe('school website embed mode', () => {
@@ -36,6 +38,79 @@ describe('school website embed mode', () => {
     vi.resetModules()
     vi.unstubAllGlobals()
     Reflect.deleteProperty(globalThis, 'window')
+  })
+
+  it('shares Android recovery between callers and refreshes the token on respawn', async () => {
+    const invoke = setWindowRuntime({ userAgent: 'Mozilla/5.0 (Linux; Android 13)' })
+    const result = { healthy: true, enabled: true, respawned: true }
+    invoke.mockResolvedValueOnce('first').mockResolvedValueOnce(result).mockResolvedValueOnce('second')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const bridge = await import('./school_website_embed')
+    const auth = await import('./bridge_auth')
+    expect(await auth.getBridgeSessionToken()).toBe('first')
+    expect(await Promise.all([bridge.invokeEnsureHttpBridge(), bridge.recoverSchoolWebsiteBridgeOnResume()]))
+      .toEqual([result, true])
+    expect(await auth.getBridgeSessionToken()).toBe('second')
+    expect(invoke.mock.calls.map(call => call[0])).toEqual([
+      'bridge_session_token', 'ensure_http_bridge', 'bridge_session_token'
+    ])
+    expect(await bridge.resolveSchoolWebsiteEmbedMode(true)).toBe('external-open')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('honours an already probed iOS listener without further probes', async () => {
+    const invoke = setWindowRuntime({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const bridge = await import('./school_website_embed')
+    for (const healthy of [false, true]) {
+      expect(await bridge.recoverSchoolWebsiteBridgeOnResume({ healthy })).toBe(healthy)
+      expect(await bridge.resolveSchoolWebsiteEmbedMode(healthy)).toBe(healthy ? 'proxy-iframe' : 'external-open')
+    }
+    expect(invoke).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('releases the shared native check on failure and uses HEAD for the legacy fallback', async () => {
+    const invoke = setWindowRuntime({})
+    invoke.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ healthy: true })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+    const bridge = await import('./school_website_embed')
+    const first = await bridge.invokeEnsureHttpBridge()
+    expect(first).toBeNull()
+    expect(await bridge.recoverSchoolWebsiteBridgeOnResume(first)).toBe(true)
+    expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:4399/health', expect.objectContaining({ method: 'HEAD' }))
+    expect(await bridge.recoverSchoolWebsiteBridgeOnResume()).toBe(true)
+    expect(invoke).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows a new check after a lost WebView reply', async () => {
+    vi.useFakeTimers()
+    try {
+      const invoke = setWindowRuntime({})
+      invoke.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce({ healthy: true })
+      const bridge = await import('./school_website_embed')
+      const pending = bridge.invokeEnsureHttpBridge()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(await pending).toBeNull()
+      expect(await bridge.invokeEnsureHttpBridge()).toEqual({ healthy: true })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not call a native bridge from a mobile browser', async () => {
+    setWindowRuntime({ host: 'example.org', tauriInternals: false, userAgent: 'Android' })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const bridge = await import('./school_website_embed')
+    expect(await bridge.invokeEnsureHttpBridge()).toBeNull()
+    expect(await bridge.recoverSchoolWebsiteBridgeOnResume()).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('uses tauri-webview on Tauri desktop', async () => {

@@ -57,15 +57,31 @@
 
 /* 登录表单需占满卡片宽度，避免 flex 居中 + 内容收缩导致右偏 */
 .profile-card--login {
+  --login-surface: transparent;
   align-items: stretch;
-  padding-top: 24px;
-  padding-bottom: 24px;
+  padding: clamp(14px, 4.5vw, 26px);
   overflow-x: clip;
 }
 
 .profile-card--login :deep(.login-container) {
   margin: 0;
   max-width: none;
+  padding: 0;
+}
+
+/* The login card already has a logo and title. Leave the dock clear on short screens. */
+@media (max-height: 645px) {
+  .me-view--guest {
+    padding-top: 8px;
+  }
+
+  .me-view--guest .dashboard-header {
+    display: none;
+  }
+
+  .profile-card--login {
+    padding-block: 10px;
+  }
 }
 
 .profile-avatar {
@@ -99,9 +115,31 @@
 
 .profile-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   width: 100%;
   max-width: 340px;
+}
+
+.demo-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 340px;
+  margin-top: 14px;
+}
+
+.demo-hint {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ui-muted);
+}
+
+.demo-actions button {
+  overflow-wrap: anywhere;
+  padding-inline: 6px;
 }
 
 .btn-info {

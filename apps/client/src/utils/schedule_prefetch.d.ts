@@ -12,7 +12,7 @@ export function buildNearestSemesterOrder(
   semesterList: unknown,
   anchorSemester?: string
 ): string[]
-export function updateStoredScheduleMeta(meta: unknown, fallbackSemester?: string): unknown
+export function updateStoredScheduleMeta(meta: unknown, fallbackSemester?: string, options?: { fromCache?: boolean }): string
 export function buildScheduleCacheKey(studentId: unknown, semester?: string): string
 export function readScheduleRenderSnapshot(studentId: unknown, semester?: string): unknown
 export function hasScheduleRenderSnapshot(studentId: unknown, semester?: string): boolean

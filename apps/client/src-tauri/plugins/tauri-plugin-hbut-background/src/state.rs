@@ -16,6 +16,8 @@ use crate::dto::{
 };
 use crate::store::BackgroundStore;
 
+mod native_sync;
+
 /// native 执行器抽象（真实实现见 mobile.rs）。
 pub trait NativeRunner: Send + Sync {
     /// 请求 native 执行一次检查。返回 None 表示当前平台无 native 承载（desktop/web）。
@@ -67,6 +69,8 @@ fn merge_events(disk: &[BackgroundEvent], memory: &[BackgroundEvent]) -> Vec<Bac
 /// 插件全局状态（由插件 manage 到 Tauri 应用）。
 pub struct PluginState {
     inner: Mutex<Inner>,
+    // 串行化跨 Rust/native 的配置和切号。锁内只保存尚未被 native 确认的清理目标。
+    native_changes: Mutex<Option<String>>,
 }
 
 struct Inner {
@@ -97,7 +101,11 @@ impl PluginState {
         state.platform = platform;
         state.source = source;
         state.pending_events = events.len();
+        if let Some(ctx) = &context {
+            state.scope = Some(ctx.scope.clone());
+        }
         Self {
+            native_changes: Mutex::new(None),
             inner: Mutex::new(Inner {
                 store,
                 platform,
@@ -148,7 +156,11 @@ impl PluginState {
         inner.config = cfg.clone();
         inner.state.configured = true;
         inner.state.enabled = cfg.enabled;
-        inner.state.scope = cfg.scope.clone();
+        inner.state.scope = inner
+            .context
+            .as_ref()
+            .map(|ctx| ctx.scope.clone())
+            .or_else(|| cfg.scope.clone());
         inner
             .store
             .save_config(cfg)
@@ -185,8 +197,7 @@ impl PluginState {
 
     /// 更新后台执行最小上下文。JS 只能提交非敏感控制信息（scope/业务选择）；
     /// 敏感认证材料由 Rust 会话层直接交给 native secure boundary（#608 红线 2），不经过本 DTO。
-    pub fn sync_context(&self, ctx: &BackgroundContext) -> Result<(), String> {
-        let mut inner = self.lock();
+    fn validate_context(ctx: &BackgroundContext) -> Result<(), String> {
         if check_schema(ctx.schema) != SchemaCheck::Ok {
             return Err(format!(
                 "context schema 版本不兼容（当前={}, 支持={}）",
@@ -196,6 +207,12 @@ impl PluginState {
         if ctx.scope.trim().is_empty() {
             return Err("context.scope 不能为空（账号隔离与清理依赖 scope）".to_string());
         }
+        Ok(())
+    }
+
+    pub fn sync_context(&self, ctx: &BackgroundContext) -> Result<(), String> {
+        Self::validate_context(ctx)?;
+        let mut inner = self.lock();
         inner.context = Some(ctx.clone());
         inner.state.scope = Some(ctx.scope.clone());
         inner
@@ -410,6 +427,13 @@ impl PluginState {
             inner.state.last_run_at = None;
             inner.state.last_run_ok = None;
             inner.state.error = None;
+        }
+        if inner.config.scope.as_deref() == Some(&target) {
+            inner.config.scope = None;
+            inner
+                .store
+                .save_config(&inner.config)
+                .map_err(|e| format!("清理配置失败: {e}"))?;
         }
         // #614：过滤前先与磁盘合并，防止 native 新事件（其他 scope）被内存快照覆盖。
         let on_disk = inner.store.load_events();

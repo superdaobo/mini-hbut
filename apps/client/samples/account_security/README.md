@@ -1,69 +1,46 @@
-# 样例模块：账号安全概览（#1169 T08）
+# 样例模块「校园门户查询」
 
-一个**真实只读**的第一方模块，用来证明「页面与解析可单独更新，不用发安装包」。
+示例保留原目录名与模块标识 `account_security`。进入页面后，先在宿主右上角的「权限」勾选所需项目，再点击对应的「查询」。页面加载不会自动取数。
 
-## 它做什么
-
-展示当前账号的：
-
-1. **在线设备**（能力 `school.portal_client_ip`）
-2. **最近登录记录**（能力 `school.portal_page_view`）
-
-两个接口都是应用现有代码在用的只读 GET（`http_client/academic/student_info.rs` 的
-`USER_ONLINE_URL` / `USER_LOGS_URL`），由 Rust 受控请求内核代为发起。
-
-## 为什么它安全
-
-| 约束 | 实现 |
+| 申请的能力 | 模块可见内容 |
 |---|---|
-| 模块不持有会话 | 只有 `hbu-module-fetch` 消息 → 宿主 → Rust；Cookie 留在 Rust 的 `Jar` |
-| 模块不能指定 URL/头 | 能力登记表写死 host/path/method；模块只能给 `t` 这个参数值 |
-| 未验签不可用 | 清单签名失败 → 实例 `trusted=false` → 请求被 `MODULE_NOT_TRUSTED` 拦下 |
-| 环境受限 | 本机内容走 4398 独立 origin + `sandbox`；CSP 只允许同源脚本 |
+| `school.portal_client_ip` | 门户识别的网络 IP |
+| `school.portal_page_view` | 门户首页是否已配置卡片布局 |
 
-## 文件
+两个只读接口都不提供登录设备或最近登录记录。宿主验证当前文档与签名、当前账号及用户选项，通过固定的校园接口代取数据。微应用收不到凭据、完整页面配置或原始响应头。每次刷新、离开模块或切换账号都会撤销授权。
 
-```
-index.html   页面骨架（无内联脚本，避免 CSP 例外）
-main.js      消息往返 + 渲染（只看形状，不猜业务）
-parse.js     纯函数解析层 —— 单独可测、单独可换
-style.css    样式（无外部字体/图片依赖）
-```
+## 文件与调试
 
-## 构建与签名
+`host.js` 实现校验宿主来源、请求超时与页面清理。可复制到其他无构建步骤的微应用。用 `parse.js` 组装接口参数、解析受限响应，`main.js` 只负责页面交互。深浅色样式跟随运行环境。
+
+从 `apps/client` 运行下列命令。
 
 ```bash
-cd apps/client
-node scripts/build_sample_module.mjs            # 默认 1.0.0 / release_seq=1
-node scripts/build_sample_module.mjs --version 1.0.1 --release-seq 2
+node scripts/build_sample_module.mjs --version 1.1.0 --release-seq 2
+node scripts/verify_module_artifact.mjs --dir dist-modules/account_security-1.1.0
+npm run test:ci -- useModuleAccess module_artifact_pipeline sample_module_parse
 ```
 
-产物在 `dist-modules/account_security-<version>/`：
+示例脚本只用调试密钥签发，输出 `bundle.zip`、`manifest.json` 和 `canonical.txt`。重复构建会覆盖这三个产物。正式发布使用单独的签名流程，对包执行 `verify_module_artifact.mjs --dir <产物目录> --release`。签名覆盖下载地址、嵌入地址及实际包大小。发布前需要换用正式地址与签名。
 
-- `bundle.zip`（平台自带压缩打包，不引入新依赖）
-- `manifest.json`（与 Rust 逐字节一致的规范化字节 + Ed25519 签名）
-- `canonical.txt`（签名输入，排障用）
+## 预检自己的静态模块
 
-> 默认用**测试 seed**（`dev-test-1`，仅 debug 构建被信任）。真实发布必须 `--key-file`
-> 指向仓库外的私钥；mock 私钥进仓库会被 `scripts/check_module_signing_material.mjs` 拦下。
+先在自己的项目中构建，把包含 `index.html` 的静态目录交给打包工具。下面的路径相对于 `apps/client`。自定义模块默认不申请任何能力，需要时可传 `--permissions school.portal_page_view` 等以逗号分隔的条目。预检会对照当前 Rust 宿主的信任根、协议和能力表，校验发布序号、包内路径、摘要与体积限制。
 
-## 产物已被运行期验签覆盖
+```bash
+node scripts/build_sample_module.mjs --source ./my-tool/dist --module-id my_tool --name 我的校园工具 --out ./dist-modules/my_tool
+npm run module:preflight -- --dir ./dist-modules/my_tool
+```
 
-`src-tauri/src/modules/testdata/sample_module/` 里存了这份产物，Rust 单测
-`sample_module_artifact_tests` 会断言：
+需要执行页面脚本时只检查自己信任的构建。双主题预检复用 `identity-platform/e2e` 的 Playwright 依赖和 Chromium，也可通过 `CHROME_PATH` 指定本机 Chrome。只运行静态预检无需浏览器。下面的命令使用上文已打包的校园门户示例。
 
-1. 清单的规范化字节与 `canonical.txt` **逐字节一致**；
-2. 签名能被内置信任根验证；
-3. 清单里确实声明了 `school.portal_client_ip` / `school.portal_page_view` 两个能力。
+```bash
+npm run module:preflight -- --dir dist-modules/account_security-1.1.0 --visual --screenshots dist-modules/preview
+node --test scripts/ci/module_visual.spec.mjs
+```
 
-也就是说：**发布流水线产出的东西，运行期真的认**（不是只认单测自己构造的数据）。
+浏览器在临时上下文内从已验签的 ZIP 读取页面，使用独立的模拟宿主和模块来源，拒绝联网、弹窗和额外导航。检查 320×568 与 390×844 两种视口的浅色与深色首屏、资源缺失、横向溢出、常用控件的无障碍名称与主区域配色变化。截图目录可省略。纯画布、自定义滚动控件或仅调整局部颜色的页面还需人工复核。此检查不提供真实校园桥、登录状态、生产签名或发布权限，也不能替代对第三方代码的审核。
 
-## 单独更新怎么走
+## 受检范围
 
-改 `parse.js`（或 `main.js`）→ 重新 `build_sample_module`（`--release-seq` +1）→ 上传
-`bundle.zip` + `manifest.json` 到 CDN → 客户端下次打开即用。**不动 Rust、不动宿主、不重新安装 App。**
-
-## 还没做的
-
-- 真机取数（需要登录态）：解析层与协议层都有测试，但真实接口字段仍需一次实测确认；
-- 课表/成绩类接口（POST）尚未登记进能力表 —— 需要先把表单参数核对清楚再写进 `CAPABILITIES`。
+仓库内 `src-tauri/src/modules/testdata/sample_module` 是既有签名的兼容性夹具。前端契约测试会用当前源码重新打包，验证签名、入口与大小。宿主测试用合成数据覆盖拒绝、单独同意、撤权和错误来源。真实学校接口的可用性与字段仍需在获得授权的环境确认。

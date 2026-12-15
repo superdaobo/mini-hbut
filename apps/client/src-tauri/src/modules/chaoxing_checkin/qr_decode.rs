@@ -34,9 +34,11 @@ pub fn decode_from_dynamic_image(img: &image::DynamicImage) -> Result<String, Ch
         return Ok(content);
     }
     if img.width().max(img.height()) <= UPSCALE_RETRY_MAX_SIDE {
+        // rqrr 会原地二值化首轮输入。重试以同一份原始灰度为准，避免每个倍率重复转换。
+        let gray = img.to_luma8();
         for scale in [2u32, 3] {
             let upscaled = image::imageops::resize(
-                &img.to_luma8(),
+                &gray,
                 img.width() * scale,
                 img.height() * scale,
                 image::imageops::FilterType::Nearest,
@@ -90,6 +92,22 @@ mod unit {
 
         let result = decode_qr_image(&png_bytes, "image/png");
         assert_eq!(result.unwrap(), url);
+    }
+
+    #[test]
+    fn camera_and_gallery_formats_still_decode_locally() {
+        use image::ImageFormat::{Bmp, Gif, Jpeg, Tiff, WebP};
+
+        let payload = "https://example.test/qr";
+        let qr = image::load_from_memory(&generate_qr_png(payload))
+            .expect("样本二维码")
+            .to_rgb8();
+        for format in [Jpeg, WebP, Gif, Bmp, Tiff] {
+            let mut buf = std::io::Cursor::new(Vec::new());
+            qr.write_to(&mut buf, format).expect("编码选图样本");
+            let decoded = decode_qr_image(buf.get_ref(), format.to_mime_type());
+            assert_eq!(decoded.as_deref(), Ok(payload), "{format:?}");
+        }
     }
 
     #[test]

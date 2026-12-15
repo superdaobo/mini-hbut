@@ -58,6 +58,34 @@ final class GradeSignatureV1Tests: XCTestCase {
 
     // MARK: - fixture 契约（7 类验收 case）
 
+    func testAcademicResponseMatchesSharedBaseline() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("../../../contract-fixtures/grades-response.json")
+        let records = try URLSessionGradesFetcher.parseGrades(data: Data(contentsOf: url))
+        XCTAssertEqual(records.count, 3)
+        XCTAssertEqual(GradeSignatureV1.compute(records: records), try signature(for: "first-baseline").expected)
+    }
+
+    func testLegacyWrapperAndNormalizedRows() throws {
+        let raw = Data(#"{"items":[{"kcmc":"大学英语","xf":"2.5","cj":89.5}]}"#.utf8)
+        let normalized = #"[{"courseName":"大学英语","credit":2.5,"score":"89.5"}]"#
+        let expected = [GradeRecord(courseName: "大学英语", credit: 2.5, score: "89.5")]
+        XCTAssertEqual(try URLSessionGradesFetcher.parseGrades(data: raw), expected)
+        XCTAssertEqual(try URLSessionGradesFetcher.parseGrades(data: Data(normalized.utf8)), expected)
+        for key in ["data", "grades", "result", "list", "custom"] {
+            let wrapped = "{\"\(key)\":\(normalized)}"
+            XCTAssertEqual(try URLSessionGradesFetcher.parseGrades(data: Data(wrapped.utf8)), expected)
+        }
+    }
+
+    func testAcademicErrorDoesNotReplaceBaselineWithEmptyList() {
+        let error = Data(#"{"ret":1,"results":[]}"#.utf8)
+        XCTAssertThrowsError(try URLSessionGradesFetcher.parseGrades(data: error))
+        let invalidLegacyRow = Data(#"{"data":[{"score":90}]}"#.utf8)
+        XCTAssertThrowsError(try URLSessionGradesFetcher.parseGrades(data: invalidLegacyRow))
+    }
+
     func testFixtureSchemaAndVersion() throws {
         let fixture = try loadFixture()
         XCTAssertEqual(fixture.schema, 1)

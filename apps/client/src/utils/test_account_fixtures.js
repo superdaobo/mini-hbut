@@ -1,4 +1,7 @@
 import { TEST_ACCOUNT, isTestAccountCredentials } from './test_account.js'
+import { buildOffsetDateYmd, demoCalendar, demoClassroomDate, demoTerm } from './demoAcademicTime'
+import { classroomQueryFromCacheKey } from './classroom_result.js'
+import { demoChaoxingTasks } from './demoChaoxing'
 
 const TEST_STUDENT_ID = TEST_ACCOUNT.studentId
 const TEST_SEMESTER = '2025-2026-1'
@@ -29,10 +32,11 @@ const resourceShareDisabled = () => ({
   needAuth: false
 })
 
-const semestersPayload = success({
-  semesters: ['2025-2026-1', '2024-2025-2', '2024-2025-1'],
-  current: TEST_SEMESTER
-})
+const buildSemestersPayload = () => {
+  const current = demoTerm().semester
+  const semesters = [...new Set([current, TEST_SEMESTER, '2024-2025-2', '2024-2025-1'])]
+  return success({ semesters, current })
+}
 
 const studentInfo = {
   student_id: TEST_STUDENT_ID,
@@ -54,18 +58,6 @@ const studentInfoPayload = success({
   student_id: TEST_STUDENT_ID,
   name: TEST_ACCOUNT.displayName
 })
-
-const buildLocalDateYmd = (date) => {
-  const yyyy = String(date.getFullYear())
-  const mm = String(date.getMonth() + 1).padStart(2, '0')
-  const dd = String(date.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
-}
-
-const buildOffsetDateYmd = (offsetDays, baseDate = new Date()) => {
-  const next = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + offsetDays)
-  return buildLocalDateYmd(next)
-}
 
 const makeGrade = ({ xnxq, kcbh, kcmc, xf, zhcj, xfjd, kcxz, skjs }) => ({
   xnxq,
@@ -287,7 +279,6 @@ const makeScheduleCourse = ({
   room_code: room,
   building,
   class_name: '软工2601',
-  semester: TEST_SEMESTER,
   credit,
   weekday,
   period: startPeriod,
@@ -489,16 +480,13 @@ const scheduleCourses = [
   })
 ]
 
-const schedulePayload = success({
-  data: scheduleCourses,
-  meta: {
-    semester: TEST_SEMESTER,
-    start_date: '2026-03-02',
-    current_week: 8,
-    total_weeks: 20,
-    vacation_notice: ''
-  }
-})
+const buildSchedulePayload = (now = new Date()) => {
+  const meta = demoTerm(now)
+  return success({
+    data: scheduleCourses.map(course => ({ ...course, weeks: [...course.weeks], semester: meta.semester })),
+    meta: { ...meta, vacation_notice: '' }
+  })
+}
 
 const buildExamsPayload = (now = new Date()) => success({
   data: [
@@ -575,24 +563,7 @@ const rankingPayload = success({
   }
 })
 
-const calendarPayload = success({
-  data: [
-    { ny: '2026-03', zc: 1, monday: '2', tuesday: '3', wednesday: '4', thursday: '5', friday: '6', saturday: '7', sunday: '8', bz: '开学周' },
-    { ny: '2026-03', zc: 2, monday: '9', tuesday: '10', wednesday: '11', thursday: '12', friday: '13', saturday: '14', sunday: '15', bz: '' },
-    { ny: '2026-03', zc: 3, monday: '16', tuesday: '17', wednesday: '18', thursday: '19', friday: '20', saturday: '21', sunday: '22', bz: '' },
-    { ny: '2026-03', zc: 4, monday: '23', tuesday: '24', wednesday: '25', thursday: '26', friday: '27', saturday: '28', sunday: '29', bz: '' },
-    { ny: '2026-04', zc: 5, monday: '30', tuesday: '31', wednesday: '1', thursday: '2', friday: '3', saturday: '4', sunday: '5', bz: '清明节' },
-    { ny: '2026-04', zc: 6, monday: '6', tuesday: '7', wednesday: '8', thursday: '9', friday: '10', saturday: '11', sunday: '12', bz: '' },
-    { ny: '2026-04', zc: 7, monday: '13', tuesday: '14', wednesday: '15', thursday: '16', friday: '17', saturday: '18', sunday: '19', bz: '' },
-    { ny: '2026-04', zc: 8, monday: '20', tuesday: '21', wednesday: '22', thursday: '23', friday: '24', saturday: '25', sunday: '26', bz: '期中教学检查' }
-  ],
-  meta: {
-    semester: TEST_SEMESTER,
-    start_date: '2026-03-02',
-    current_week: 8,
-    total_weeks: 20
-  }
-})
+const buildCalendarPayload = (now = new Date()) => success(demoCalendar(now))
 
 const toAcademicCourse = (item) => ({
   kcbh: item.kcbh,
@@ -915,6 +886,8 @@ export const resolveTestAccountElectricityUsageStats = (args = {}) => {
   return {
     success: true,
     source: 'selected',
+    room_verify: roomVerify,
+    meter_verified: true,
     room_name: roomName,
     today_use: String(dailyValues[dailyValues.length - 1].toFixed(1)),
     points,
@@ -949,36 +922,35 @@ const demoClassrooms = [
 
 const resolveTestAccountClassrooms = (filter = {}) => {
   const buildingFilter = String(filter?.building || '').trim()
-  const filtered = buildingFilter && buildingFilter !== 'all'
-    ? demoClassrooms.filter((item) => item.building === buildingFilter || item.room_name.includes(buildingFilter))
-    : demoClassrooms
-  const list = filtered.length > 0 ? filtered : demoClassrooms
+  const list = demoClassrooms.filter(item => {
+    if (buildingFilter && buildingFilter !== 'all' && item.building !== buildingFilter && !item.room_name.includes(buildingFilter)) return false
+    if (filter.min_seats != null && item.seats < filter.min_seats) return false
+    if (filter.max_seats != null && item.seats > filter.max_seats) return false
+    return true
+  })
+  const queryTime = new Date().toISOString()
   const periods = Array.isArray(filter?.periods) && filter.periods.length > 0
     ? filter.periods
     : [1, 2, 3, 4]
   return success({
-    data: clone(list),
+    data: clone(list).map(room => ({ ...room, status: '可用' })),
+    sync_time: queryTime,
     meta: {
-      date_str: '2026-04-20',
-      date_iso: '2026-04-20',
-      week: Number(filter?.week) || 8,
-      weekday: Number(filter?.weekday) || 1,
-      weekday_name: '周一',
-      semester: TEST_SEMESTER,
+      ...demoClassroomDate(filter),
+      date_source: 'demo',
       periods,
       periods_str: `第${periods.join(',')}节`,
       total: list.length,
       loaded: list.length,
       truncated: false,
       filters_applied: true,
+      filters_verified: true,
       filter_mode: 'student_period_query',
       availability: 'period_free',
-      query_time: TEST_SYNC_TIME
+      query_time: queryTime
     }
   })
 }
-
-const classroomPayload = resolveTestAccountClassrooms()
 
 const loginAccessPayload = success({
   data: {
@@ -1314,18 +1286,13 @@ const resourceShareXml = `<?xml version="1.0" encoding="utf-8"?>
 </d:multistatus>`
 
 const cachePayloads = new Map([
-  ['semesters', semestersPayload],
   [`grades:${TEST_STUDENT_ID}`, gradesPayload],
-  [`schedule:${TEST_STUDENT_ID}`, schedulePayload],
-  [`schedule:${TEST_STUDENT_ID}:${TEST_SEMESTER}`, schedulePayload],
   [`studentinfo:${TEST_STUDENT_ID}`, studentInfoPayload],
   [`student_info:${TEST_STUDENT_ID}`, studentInfoPayload],
   [`ranking:${TEST_STUDENT_ID}`, rankingPayload],
   [`ranking:${TEST_STUDENT_ID}:all`, rankingPayload],
   [`ranking:${TEST_STUDENT_ID}:current`, rankingPayload],
   [`ranking:${TEST_STUDENT_ID}:${TEST_SEMESTER}`, rankingPayload],
-  [`calendar:${TEST_STUDENT_ID}:current`, calendarPayload],
-  [`calendar:${TEST_STUDENT_ID}:${TEST_SEMESTER}`, calendarPayload],
   [`academic:${TEST_STUDENT_ID}:1`, academicPayload],
   [`academic:${TEST_STUDENT_ID}:0`, academicPayload],
   [`academic:${TEST_STUDENT_ID}:2`, academicPayload],
@@ -1341,19 +1308,23 @@ export const getTestAccountGrades = () => clone(grades)
 export const seedTestAccountCaches = (setCachedData, studentId = TEST_STUDENT_ID) => {
   if (typeof setCachedData !== 'function') return []
   const sid = String(studentId || TEST_STUDENT_ID).trim() || TEST_STUDENT_ID
-  const examsPayload = buildExamsPayload()
+  const now = new Date()
+  const schedulePayload = buildSchedulePayload(now)
+  const semester = schedulePayload.meta.semester
+  const examsPayload = buildExamsPayload(now)
+  const calendarPayload = buildCalendarPayload(now)
   const entries = [
     [`grades:${sid}`, gradesPayload],
     [`schedule:${sid}`, schedulePayload],
-    [`schedule:${sid}:${TEST_SEMESTER}`, schedulePayload],
+    [`schedule:${sid}:${semester}`, schedulePayload],
     [`studentinfo:${sid}`, studentInfoPayload],
     [`student_info:${sid}`, studentInfoPayload],
     [`exams:${sid}:current`, examsPayload],
-    [`exams:${sid}:${TEST_SEMESTER}`, examsPayload],
+    [`exams:${sid}:${semester}`, examsPayload],
     [`ranking:${sid}:current`, rankingPayload],
     [`ranking:${sid}:all`, rankingPayload],
     [`calendar:${sid}:current`, calendarPayload],
-    [`calendar:${sid}:${TEST_SEMESTER}`, calendarPayload],
+    [`calendar:${sid}:${semester}`, calendarPayload],
     [`academic:${sid}:1`, academicPayload],
     [`training:options:${sid}`, trainingOptionsPayload],
     [`training:jys:${sid}:demo-college`, success({ data: trainingOptionsPayload.options.kkjys })],
@@ -1372,28 +1343,20 @@ export const resolveTestAccountCachePayload = (key) => {
     return resolveTestAccountElectricityBalance(text)
   }
   if (text.startsWith(`exams:${TEST_STUDENT_ID}`)) return buildExamsPayload()
+  if (text === 'semesters') return buildSemestersPayload()
   if (cachePayloads.has(text)) return clone(cachePayloads.get(text))
   if (text.startsWith(`grades:${TEST_STUDENT_ID}`)) return clone(gradesPayload)
-  if (text.startsWith(`schedule:${TEST_STUDENT_ID}`)) return clone(schedulePayload)
+  if (text.startsWith(`schedule:${TEST_STUDENT_ID}`)) return buildSchedulePayload()
   if (text.startsWith(`studentinfo:${TEST_STUDENT_ID}`) || text.startsWith(`student_info:${TEST_STUDENT_ID}`)) return clone(studentInfoPayload)
   if (text.startsWith(`ranking:${TEST_STUDENT_ID}`)) return clone(rankingPayload)
-  if (text.startsWith(`calendar:${TEST_STUDENT_ID}`)) return clone(calendarPayload)
+  if (text.startsWith(`calendar:${TEST_STUDENT_ID}`)) return buildCalendarPayload()
   if (text.startsWith(`academic:${TEST_STUDENT_ID}`)) return clone(academicPayload)
   if (text.startsWith(`training:options:${TEST_STUDENT_ID}`)) return clone(trainingOptionsPayload)
   if (text.startsWith(`training:jys:${TEST_STUDENT_ID}`)) return success({ data: clone(trainingOptionsPayload.options.kkjys) })
   if (text.startsWith(`training:${TEST_STUDENT_ID}:`)) return clone(trainingCoursesPayload)
   if (text.startsWith('classroom:')) {
-    if (text === 'classroom:buildings') return clone(classroomBuildingsPayload)
-    const buildingMatch = text.match(/:b([^:]+)/)
-    let building = ''
-    if (buildingMatch && buildingMatch[1] && buildingMatch[1] !== 'all') {
-      try {
-        building = decodeURIComponent(buildingMatch[1])
-      } catch {
-        building = buildingMatch[1]
-      }
-    }
-    return building ? resolveTestAccountClassrooms({ building }) : clone(classroomPayload)
+    if (text === 'classroom:buildings' || text.endsWith(':buildings')) return clone(classroomBuildingsPayload)
+    return resolveTestAccountClassrooms(classroomQueryFromCacheKey(text) || {})
   }
   return null
 }
@@ -1413,7 +1376,7 @@ export const resolveTestAccountHttpResponse = (method, url, data = {}) => {
     })
   }
 
-  if (httpMethod === 'get' && path.includes('/v2/semesters')) return clone(semestersPayload)
+  if (httpMethod === 'get' && path.includes('/v2/semesters')) return buildSemestersPayload()
   if (httpMethod === 'get' && path.includes('/v2/qxzkb/options')) return clone(qxzkbOptionsPayload)
   if (httpMethod === 'get' && path.includes('/v2/classroom/buildings')) return clone(classroomBuildingsPayload)
 
@@ -1424,12 +1387,12 @@ export const resolveTestAccountHttpResponse = (method, url, data = {}) => {
   if (path.includes('/v2/schedule/custom/add') || path.includes('/v2/schedule/custom/update') || path.includes('/v2/schedule/custom/delete')) return demoDisabled()
   if (path.includes('/v2/schedule/event/list')) return success({ data: [] })
   if (path.includes('/v2/schedule/export_calendar')) return success({ url: 'mini-hbut-demo-calendar://readonly' })
-  if (path.includes('/v2/schedule/query')) return clone(schedulePayload)
+  if (path.includes('/v2/schedule/query')) return buildSchedulePayload()
   if (path.includes('/v2/student_login_access')) return clone(loginAccessPayload)
   if (path.includes('/v2/student_info')) return clone(studentInfoPayload)
   if (path.includes('/v2/exams')) return buildExamsPayload()
   if (path.includes('/v2/ranking')) return clone(rankingPayload)
-  if (path.includes('/v2/calendar')) return clone(calendarPayload)
+  if (path.includes('/v2/calendar')) return buildCalendarPayload()
   if (path.includes('/v2/academic_progress')) return clone(academicPayload)
   if (path.includes('/v2/classroom/query')) return resolveTestAccountClassrooms(data)
   if (path.includes('/v2/training_plan/options')) return clone(trainingOptionsPayload)
@@ -1473,11 +1436,11 @@ export const resolveTestAccountNativeResponse = (command, args = {}) => {
 
   if (name === 'fetch_student_info') return clone(studentInfoPayload)
   if (name === 'sync_grades') return clone(gradesPayload)
-  if (name === 'sync_schedule') return clone(schedulePayload)
-  if (name === 'fetch_semesters') return clone(semestersPayload)
+  if (name === 'sync_schedule') return buildSchedulePayload()
+  if (name === 'fetch_semesters') return buildSemestersPayload()
   if (name === 'fetch_exams') return buildExamsPayload()
   if (name === 'fetch_ranking') return clone(rankingPayload)
-  if (name === 'fetch_calendar_data') return clone(calendarPayload)
+  if (name === 'fetch_calendar_data') return buildCalendarPayload()
   if (name === 'fetch_academic_progress') return clone(academicPayload)
   if (name === 'fetch_training_plan_options') return clone(trainingOptionsPayload)
   if (name === 'fetch_training_plan_jys') return success({ data: clone(trainingOptionsPayload.options.kkjys) })
@@ -1519,6 +1482,15 @@ export const resolveTestAccountNativeResponse = (command, args = {}) => {
     if (name.includes('select_') || name.includes('withdraw')) return demoDisabled()
     return success({ data: {} })
   }
+  if (name === 'chaoxing_fetch_courses') {
+    return success({ ...clone(onlineLearningPayload.data), platform_status: { connected: true } })
+  }
+  if (name === 'chaoxing_fetch_course_outline') return success(clone(onlineOutlinePayload.data))
+  if (name === 'chaoxing_fetch_course_progress') return success(clone(onlineLearningPayload.data.courses[0]))
+  if (name === 'chaoxing_fetch_tasks_all_courses') return demoChaoxingTasks()
+  if (name === 'chaoxing_fetch_works_all_courses') return demoChaoxingTasks().works
+  if (name === 'chaoxing_fetch_exams_all_courses') return demoChaoxingTasks().exams
+  if (name === 'chaoxing_resolve_task_url' || name.startsWith('chaoxing_embed_')) return demoDisabled()
   if (name.startsWith('online_learning') || name.startsWith('chaoxing_') || name.startsWith('yuketang_')) {
     if (name.includes('sync') || name.includes('clear') || name.includes('report') || name.includes('heartbeat') || name.includes('qr_login')) return demoDisabled()
     return clone(onlineLearningPayload)

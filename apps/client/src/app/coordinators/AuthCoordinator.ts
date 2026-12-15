@@ -7,7 +7,8 @@
  */
 import axios from 'axios'
 import type { AccountSwitchOutcome, AppRuntime, AuthCoordinator } from '../contracts/runtime'
-import { API_BASE, LOGIN_METHOD_VIEW_KEY, LOGIN_METHOD_KEY, LOGIN_TEMP_FLAG_KEY, LOGOUT_REASON_KEY, SESSION_COOKIE_KEY, SESSION_COOKIE_TIME_KEY, LOGIN_SESSION_TOKEN_KEY } from '../state/constants'
+import { clearSessionReference } from './sessionCheckpoint'
+import { API_BASE, LOGIN_METHOD_VIEW_KEY, LOGIN_METHOD_KEY, LOGIN_TEMP_FLAG_KEY, LOGOUT_REASON_KEY, LOGIN_SESSION_TOKEN_KEY } from '../state/constants'
 import {
   clearScheduleRenderSnapshot,
   SCHEDULE_POPUP_PENDING_KEY,
@@ -22,6 +23,7 @@ import {
   isTestAccountSession
 } from '../../utils/test_account.js'
 import { getTestAccountGrades, seedTestAccountCaches } from '../../utils/test_account_fixtures.js'
+import { clearHomeRoutine } from '../../features/home/homeRoutine'
 import { clearWidgetForLogout } from '../../utils/widget_bridge'
 import { startNotificationMonitor, stopNotificationMonitor } from '../../utils/notify_center.js'
 import { ensureRememberedPasswordCached } from '../../utils/credential_storage.js'
@@ -40,6 +42,7 @@ import { saveRememberedUsername, getRememberedUsername } from '../../utils/remem
 import { isTeacherRoleValue, normalizeLoginRole, writeLoginFormAccount } from '../../utils/login_role'
 // #1061/#1065：登出 / 切号时必须丢弃教师只读快照与在途请求，避免跨账号残留
 import { clearTeacherSnapshotScope } from '../../features/teacher/cache/teacherSnapshotStore'
+import { resetStudyDeadlines } from '../../utils/study_deadlines'
 import { clearTeacherFetchInFlight } from '../../features/teacher/api/teacherApi'
 import { normalizePortalAccountId } from '../../utils/portal_account.js'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
@@ -174,6 +177,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
       console.warn('[Auth] 登录结果无有效账号，已拒绝跳转首页')
       return
     }
+    resetStudyDeadlines()
     state.gradeData.value = Array.isArray(data) ? data : []
     state.studentId.value = sid
     state.gradeTeacherCache.value = null
@@ -304,6 +308,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     const reason = String(payload.reason || '').trim()
     const notice = String(payload.notice || '').trim()
     const logoutSid = String(state.studentId.value || localStorage.getItem('hbu_username') || '').trim()
+    resetStudyDeadlines()
     const wasTestAccountSession = isTestAccountSession()
 
     if (!wasTestAccountSession) {
@@ -331,6 +336,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
       resetSilentIdentityBootstrapState()
       clearAllSessionCredentials()
     })
+    runLogoutCleanupSafely('清除首页使用习惯', () => clearHomeRoutine(logoutSid))
     runLogoutCleanupSafely('登出事件派发', () => {
       window.dispatchEvent(new CustomEvent('hbu-session-logout', {
         detail: { studentId: logoutSid, manual }
@@ -373,8 +379,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     void stopNotificationMonitor()
     runtime.session.stopJwxtRecoveryPolling()
     runtime.session.clearJwxtMaintenance()
-    localStorage.removeItem(SESSION_COOKIE_KEY)
-    localStorage.removeItem(SESSION_COOKIE_TIME_KEY)
+    clearSessionReference()
     localStorage.removeItem(LOGIN_SESSION_TOKEN_KEY)
     localStorage.removeItem(LOGIN_METHOD_KEY)
     localStorage.removeItem(LOGIN_TEMP_FLAG_KEY)
@@ -429,6 +434,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     const isCurrent = () => accountSwitchEpoch === epoch
       && state.studentId.value === sid && state.role.value === role
     const previousSid = String(state.studentId.value || '').trim()
+    resetStudyDeadlines()
 
     // 先停止旧账号后台任务，避免其迟到的学生通知/电费刷新污染教师新会话。
     stopNotificationMonitor()
@@ -442,6 +448,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
           resetSilentIdentityBootstrapState()
           clearAllSessionCredentials()
         })
+        runLogoutCleanupSafely('清除首页使用习惯', () => clearHomeRoutine(previousSid))
         runLogoutCleanupSafely('切号派发旧会话登出事件', () => {
           window.dispatchEvent(new CustomEvent('hbu-session-logout', {
             detail: { studentId: previousSid, manual: false, reason: 'account-switch' }
@@ -468,8 +475,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     // 前端旧账号的设备级快照不是目标账号的 cookie。验证失败时后台恢复会
     // 优先读取此键，必须先清掉，否则可能用旧账号 Cookie 悄悄恢复错号。
     // Rust DB 中各账号的加密会话不受影响；目标账号确认在线后会重新写入。
-    localStorage.removeItem(SESSION_COOKIE_KEY)
-    localStorage.removeItem(SESSION_COOKIE_TIME_KEY)
+    clearSessionReference()
     localStorage.removeItem('hbu_training_options')
     setUsageTrackingStudentId('')
     localStorage.removeItem('hbu_manual_logout')

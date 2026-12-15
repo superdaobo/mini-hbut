@@ -73,26 +73,10 @@ const DEFAULT_WEATHER_MODAL_THEME = WEATHER_MODAL_THEMES.多云
 export const resolveWeatherModalTheme = (condition) =>
   WEATHER_MODAL_THEMES[condition] || DEFAULT_WEATHER_MODAL_THEME
 
-export const buildHourlyForecastEntries = (weather, nowLabel) => {
-  if (Array.isArray(weather?.hourly) && weather.hourly.length > 0) {
-    return weather.hourly
-  }
-  const now = new Date()
-  const baseTemp = Number(weather?.temp) || 25
-  const result = []
-  for (let i = 0; i < 24; i += 1) {
-    const h = new Date(now.getTime() + i * 3600000)
-    const hour = h.getHours()
-    const tempOffset = Math.round(Math.sin(((hour - 14) * Math.PI) / 12) * 5)
-    result.push({
-      time: i === 0 ? nowLabel : `${String(hour).padStart(2, '0')}:00`,
-      temp: baseTemp + tempOffset,
-      condition: weather?.condition,
-      icon: weather?.icon
-    })
-  }
-  return result
-}
+export const buildHourlyForecastEntries = (weather, nowLabel) =>
+  Array.isArray(weather?.hourly)
+    ? weather.hourly.map(item => item.time === '现在' ? { ...item, time: nowLabel } : item)
+    : []
 
 export const buildHomeSearchSuggestionItems = (quickEntryItems, t) =>
   (Array.isArray(quickEntryItems) ? quickEntryItems : []).map((item) => ({

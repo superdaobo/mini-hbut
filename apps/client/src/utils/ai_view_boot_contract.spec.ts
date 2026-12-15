@@ -44,9 +44,12 @@ describe('AI view boot contract (#1301)', () => {
     for (const symbol of ['normalizeMathText', 'isAiUnauthorizedText', 'hasTauriRuntime']) {
       expect(importBlock).toContain(symbol)
     }
-    // activeBridgeBase/Index 是视图内可变状态（ESM 导入绑定只读，不能 import 后赋值）
-    expect(view).toContain('let activeBridgeIndex = 0')
-    expect(view).toContain('let activeBridgeBase = AI_BRIDGE_CANDIDATES[0]')
+    // A fresh bridge belongs to the view, never to the shared model module.
+    const bridge = readSource('src/features/ai/aiBridge.ts')
+    expect(view).toContain('let bridge = createAiBridge()')
+    expect(view).toContain('bridge.dispose()')
+    expect(bridge).toMatch(/createAiBridge = \(\) => \{\s+let activeBridgeIndex = 0/)
+    expect(view).not.toMatch(/\bactiveBridge(Base|Index)\b/)
     expect(model).not.toContain('let activeBridgeIndex')
     expect(model).not.toContain('let activeBridgeBase')
   })

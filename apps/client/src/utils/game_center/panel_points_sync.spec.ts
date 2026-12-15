@@ -6,9 +6,9 @@ import { IDENTITY_SESSION_READY_EVENT } from '../identity_silent_session'
 import {
   MORE_PANEL_MODULE_ID,
   SESSION_LOGOUT_EVENT,
-  createModuleHostIdentitySyncController,
-  sanitizeFrameUrlForVerifiedAccount
+  createModuleHostIdentitySyncController
 } from './panel_points_sync'
+import { sanitizeModuleLaunchUrl } from '../more_modules/launch_url'
 
 const createEventBus = () => {
   const listeners = new Map<string, Set<EventListenerOrEventListenerObject>>()
@@ -33,6 +33,28 @@ const createEventBus = () => {
 }
 
 describe('#1443 createModuleHostIdentitySyncController（总面板补刷 & 切号隔离）', () => {
+  it('补认证派发的就绪事件不重载正在等待同一次认证的面板，登出仍立即隔离', () => {
+    const bus = createEventBus()
+    const reloadFrame = vi.fn()
+    const controller = createModuleHostIdentitySyncController({
+      getModuleId: () => MORE_PANEL_MODULE_ID,
+      getVerifiedStudentId: () => '2024001001',
+      isFrameReady: () => true,
+      isPanelReading: () => true,
+      clearLaunchTicket: vi.fn(),
+      clearModuleInstances: vi.fn(),
+      rebuildHostBridge: vi.fn(),
+      reloadFrame,
+      eventTarget: bus
+    })
+    controller.mount()
+    bus.dispatch(new CustomEvent(IDENTITY_SESSION_READY_EVENT, { detail: { studentId: '2024001001' } }))
+    expect(reloadFrame).not.toHaveBeenCalled()
+    bus.dispatch(new CustomEvent(SESSION_LOGOUT_EVENT))
+    expect(reloadFrame).toHaveBeenCalledTimes(1)
+    controller.dispose()
+  })
+
   it('more_panel 回复 auth_unavailable 后收到匹配学号的就绪事件 → 触发安全重载，且同学号至多补刷 1 次防死循环', () => {
     const bus = createEventBus()
     let studentId = '2024001001'
@@ -184,23 +206,23 @@ describe('#1443 createModuleHostIdentitySyncController（总面板补刷 & 切�
   })
 })
 
-describe('#1443 sanitizeFrameUrlForVerifiedAccount（防旧账号 URL 上下文残留）', () => {
+describe('#1443 #1455 do not reuse identity in iframe URLs', () => {
   const urlWithA =
     'https://hbut.6661111.xyz/modules/main/more_panel/1.0.0/site/index.html?student_id=2024001001&player_name=张三&class_name=软件2401&gpt=old-ticket&theme=dark'
 
-  it('同账号在线时保持原 URL 不变', () => {
-    expect(sanitizeFrameUrlForVerifiedAccount(urlWithA, '2024001001')).toBe(urlWithA)
+  it('同账号在线也仅保留非身份参数', () => {
+    expect(sanitizeModuleLaunchUrl(urlWithA)).toBe(urlWithA.split('?')[0] + '?theme=dark')
   })
 
   it('登出或切号后立即剥离旧账号身份参数与一次性 ticket，保留主题等非身份参数', () => {
-    const afterLogout = new URL(sanitizeFrameUrlForVerifiedAccount(urlWithA, ''))
+    const afterLogout = new URL(sanitizeModuleLaunchUrl(urlWithA))
     expect(afterLogout.searchParams.has('student_id')).toBe(false)
     expect(afterLogout.searchParams.has('player_name')).toBe(false)
     expect(afterLogout.searchParams.has('class_name')).toBe(false)
     expect(afterLogout.searchParams.has('gpt')).toBe(false)
     expect(afterLogout.searchParams.get('theme')).toBe('dark')
 
-    const afterSwitch = new URL(sanitizeFrameUrlForVerifiedAccount(urlWithA, '2024002002'))
+    const afterSwitch = new URL(sanitizeModuleLaunchUrl(urlWithA + '&student_id=2024002002'))
     expect(afterSwitch.searchParams.has('student_id')).toBe(false)
     expect(afterSwitch.searchParams.has('player_name')).toBe(false)
     expect(afterSwitch.searchParams.has('gpt')).toBe(false)

@@ -126,11 +126,22 @@ pub fn load_auth_cookies_for_latest<P: AsRef<Path>>(path: P) -> Result<Vec<AuthC
     load_auth_cookies_for_student(path_ref, &sid)
 }
 
-/// 清除某学号（或全部）auth_cookie_v2。
+/// 只有显式传 None 才清除全部。传入空白账号时不改动任何记录。
 pub fn clear_auth_cookies<P: AsRef<Path>>(path: P, student_id: Option<&str>) -> Result<usize> {
     let conn = open_connection(path)?;
-    migrate_auth_cookie_v2_table(&conn)?;
-    let n = if let Some(sid) = student_id.map(str::trim).filter(|s| !s.is_empty()) {
+    clear_domain_cookies(&conn, student_id)
+}
+
+pub(super) fn clear_domain_cookies(
+    conn: &rusqlite::Connection,
+    student_id: Option<&str>,
+) -> Result<usize> {
+    let student_id = student_id.map(str::trim);
+    if student_id == Some("") {
+        return Ok(0);
+    }
+    migrate_auth_cookie_v2_table(conn)?;
+    let n = if let Some(sid) = student_id {
         conn.execute(
             "DELETE FROM auth_cookie_v2 WHERE student_id = ?1",
             params![sid],
@@ -203,6 +214,8 @@ mod tests {
         assert!(loaded.iter().any(|r| r.domain.contains("chaoxing")));
         assert!(loaded.iter().any(|r| r.domain.contains("hbut")));
 
+        assert_eq!(clear_auth_cookies(&path, Some(" ")).unwrap(), 0);
+        assert_eq!(load_auth_cookies_for_student(&path, sid).unwrap().len(), 2);
         let n = clear_auth_cookies(&path, Some(sid)).expect("clear");
         assert!(n >= 2);
         let after = load_auth_cookies_for_student(&path, sid).expect("load2");

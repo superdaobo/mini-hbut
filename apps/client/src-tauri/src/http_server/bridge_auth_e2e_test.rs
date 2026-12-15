@@ -16,7 +16,7 @@ mod t02_bridge_e2e {
     use reqwest::header::{HeaderName, HeaderValue};
     use std::sync::Arc;
 
-    use crate::http_server::auth::{bridge_access_middleware, BridgeAuthState};
+    use crate::http_server::auth::{bridge_access_middleware, bridge_cors_layer, BridgeAuthState};
 
     const TOKEN: &str = "e2e-bridge-token-abc";
 
@@ -51,10 +51,15 @@ mod t02_bridge_e2e {
             .route("/proxy/video", get(|| async { "video" }))
             .route("/cache/get", get(|| async { "cache" }))
             .route("/debug/state", get(|| async { "debug" }))
+            .route(
+                "/business-denied",
+                get(|| async { axum::http::StatusCode::UNAUTHORIZED }),
+            )
             .layer(middleware::from_fn_with_state(
                 BridgeAuthState::new(Arc::from(TOKEN), debug_build),
                 bridge_access_middleware,
             ))
+            .layer(bridge_cors_layer())
     }
 
     /// 在随机 loopback 端口起服务，返回 base url；测试结束由进程回收。
@@ -103,6 +108,36 @@ mod t02_bridge_e2e {
         let base = spawn_bridge(true).await;
         let (code, _) = status(&base, "GET", "/health", &[]).await;
         assert_eq!(code, 200);
+    }
+
+    #[tokio::test]
+    async fn only_pre_dispatch_session_rejections_are_marked_for_recovery() {
+        let base = spawn_bridge(false).await;
+        let marker = "x-hbut-bridge-session";
+        let rejected = http()
+            .post(format!("{base}/sync_grades"))
+            .header("origin", "tauri://localhost")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), 401);
+        assert_eq!(rejected.headers().get(marker).unwrap(), "rejected");
+        assert!(rejected
+            .headers()
+            .get("access-control-expose-headers")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains(marker));
+        let downstream = http()
+            .get(format!("{base}/business-denied"))
+            .header("origin", "tauri://localhost")
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(downstream.status(), 401);
+        assert!(downstream.headers().get(marker).is_none());
     }
 
     #[tokio::test]

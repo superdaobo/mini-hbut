@@ -16,9 +16,13 @@ import {
   computeReminderWindow,
   deriveReminderId,
   diffReminders,
+  readActiveScope,
   readLedger,
   reconcileLocalReminders,
-  setLocalReminderPlatform
+  resolveLocalReminderPlatform,
+  setLocalReminderPlatform,
+  writeLedger,
+  type LocalReminderPlatform
 } from './local_reminder_scheduler'
 import {
   removeOfficialCourseFromSchedule,
@@ -26,6 +30,8 @@ import {
 } from './schedule_visibility'
 
 // —— mock 基础设施 ——
+const systemPending = vi.hoisted(() => vi.fn())
+vi.mock('@tauri-apps/plugin-notification', () => ({ pending: systemPending }))
 vi.mock('../platform/native', () => ({
   isTauriRuntime: () => true,
   isCapacitorRuntime: () => false,
@@ -294,6 +300,16 @@ describe('考试提醒计划', () => {
     expect(specs[0].atEpochMs).toBe(newDay(2026, 8, 27, 9, 0).getTime())
   })
 
+  it.each(['2026-08-28T23:30:00-07:00', '2026-08-28T03:00:00Z', '2026/08/28', '2026.08.28'])(
+    '保留教务日期 %s 的日历日，再按考试时间计算提醒',
+    (exam_date) => {
+      const [reminder] = buildExamReminderPlan({
+        studentId: '2021001', semester: 'S', now, exams: [{ exam_date, exam_time: '08:30' }]
+      })
+      expect(reminder!.atEpochMs).toBe(newDay(2026, 8, 27, 8, 30).getTime())
+    }
+  )
+
   it('无明确日期跳过；重复同步不改变 ID', () => {
     const specs = buildExamReminderPlan({
       studentId: '2021001',
@@ -400,40 +416,69 @@ describe('diff / reconcile 纯逻辑', () => {
   })
 })
 
+describe('Tauri 原生提醒队列能力', () => {
+  it('iOS 按系统返回的 id 读取，不要求插件附带 schedule；读失败和空队列可区分', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'iPad' })
+    const platform = resolveLocalReminderPlatform()
+    expect(platform.pendingIsAuthoritative).toBe(true)
+    systemPending
+      .mockResolvedValueOnce([{ id: 42, title: '上课' }])
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce([{ title: '异常条目' }])
+    expect(await platform.pending()).toEqual([{ id: 42, title: '上课' }])
+    expect(await platform.pending()).toEqual([])
+    expect(await platform.pending()).toBeNull()
+    expect(await platform.pending()).toBeNull()
+  })
+
+  it.each(['Android', 'Windows NT'])('%s 的占位或内部缓存队列不能用于判定丢失', (userAgent) => {
+    vi.stubGlobal('navigator', { userAgent })
+    expect(resolveLocalReminderPlatform().pendingIsAuthoritative).toBe(false)
+  })
+})
+
 describe('reconcile 集成（fake 平台）', () => {
   interface FakeRecord {
     scheduled: Array<{ id: number; atEpochSecs: number; title: string; body: string }>
     canceled: number[][]
+    pendingIds: Set<number>
     permission: string
     scheduleResult: boolean
   }
 
   let fake: FakeRecord
+  let platform: LocalReminderPlatform
 
   beforeEach(() => {
     fake = {
       scheduled: [],
       canceled: [],
+      pendingIds: new Set(),
       permission: 'granted',
       scheduleResult: true
     }
-    setLocalReminderPlatform({
+    platform = {
+      pendingIsAuthoritative: true,
       async schedule(input) {
         if (!fake.scheduleResult) return false
         fake.scheduled.push({ id: input.id, atEpochSecs: input.atEpochSecs, title: input.title, body: input.body })
+        fake.pendingIds.add(input.id)
         return true
       },
       async pending() {
-        return []
+        return [...fake.pendingIds].map((id) => ({ id }))
       },
       async cancel(ids) {
         fake.canceled.push(ids)
+        ids.forEach((id) => fake.pendingIds.delete(id))
         return true
       },
       async permission() {
         return fake.permission
       }
-    })
+    }
+    setLocalReminderPlatform(platform)
   })
 
   afterEach(() => {
@@ -480,6 +525,80 @@ describe('reconcile 集成（fake 平台）', () => {
     expect(result.canceled).toBe(fake.scheduled.length)
     expect(fake.canceled[0]).toEqual(fake.scheduled.map((s) => s.id))
     expect(readLedger('2021001').entries).toHaveLength(0)
+  })
+
+  it('系统丢失一条提醒时只补该条，同步并发也不重复登记或误取消其他提醒', async () => {
+    await reconcileLocalReminders(input)
+    const lost = fake.scheduled[0]!.id
+    fake.pendingIds.delete(lost)
+    fake.pendingIds.add(-1)
+    const [repaired, repeated] = await Promise.all([reconcileLocalReminders(input), reconcileLocalReminders(input)])
+    expect(repaired).toMatchObject({ pendingQueried: true, scheduled: 1, kept: 1 })
+    expect(repeated).toMatchObject({ scheduled: 0, kept: 2 })
+    expect(fake.scheduled.map((entry) => entry.id).slice(2)).toEqual([lost])
+    expect(fake.pendingIds.has(-1)).toBe(true)
+    expect(fake.canceled).toEqual([])
+  })
+
+  it('可信队列为空时补全，查询失败或不可用时仍按台账防止重复登记', async () => {
+    await reconcileLocalReminders(input)
+    fake.pendingIds.clear()
+    const pending = vi.spyOn(platform, 'pending')
+    pending.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(null)
+    for (let i = 0; i < 2; i++) {
+      expect(await reconcileLocalReminders(input)).toMatchObject({ pendingQueried: false, scheduled: 0, kept: 2 })
+    }
+    platform.pendingIsAuthoritative = false
+    expect(await reconcileLocalReminders(input)).toMatchObject({ pendingQueried: false, scheduled: 0 })
+    expect(pending).toHaveBeenCalledTimes(2)
+    platform.pendingIsAuthoritative = true
+    expect(await reconcileLocalReminders(input)).toMatchObject({ pendingQueried: true, scheduled: 2, kept: 0 })
+  })
+
+  it('补建失败后，即使下次读不到系统队列也会重试', async () => {
+    await reconcileLocalReminders(input)
+    fake.pendingIds.clear()
+    fake.scheduleResult = false
+    expect(await reconcileLocalReminders(input)).toMatchObject({ failed: 2, ledgerCount: 0 })
+    fake.scheduleResult = true
+    vi.spyOn(platform, 'pending').mockResolvedValueOnce(null)
+    expect(await reconcileLocalReminders(input)).toMatchObject({ scheduled: 2, ledgerCount: 2 })
+  })
+
+  it('原通知仍在但更新失败时，台账不能提前写入新指纹', async () => {
+    await reconcileLocalReminders(input)
+    const ledger = readLedger(input.studentId)
+    ledger.entries[0]!.fingerprint = '旧版本内容'
+    writeLedger(input.studentId, ledger)
+    fake.scheduleResult = false
+    expect(await reconcileLocalReminders(input)).toMatchObject({ failed: 1, kept: 1 })
+    expect(readLedger(input.studentId).entries[0]!.fingerprint).toBe('旧版本内容')
+    fake.scheduleResult = true
+    expect(await reconcileLocalReminders(input)).toMatchObject({ scheduled: 1, kept: 1 })
+  })
+
+  it('撤销失败保留台账和旧账号，允许重试切号', async () => {
+    await reconcileLocalReminders(input)
+    vi.spyOn(platform, 'cancel').mockResolvedValueOnce(false).mockResolvedValueOnce(false)
+    expect(await reconcileLocalReminders({ ...input, courses: [], exams: [] })).toMatchObject({ success: false, ledgerCount: 2 })
+    const other = { ...input, studentId: '2021002' }
+    expect(await reconcileLocalReminders(other)).toMatchObject({ skipped: 'previous-scope-cancel-failed' })
+    expect(readActiveScope()).toBe(input.studentId)
+    expect(fake.scheduled).toHaveLength(2)
+    expect(await reconcileLocalReminders(other)).toMatchObject({ success: true, scheduled: 2 })
+    expect(readLedger(input.studentId).entries).toEqual([])
+  })
+
+  it('异步登记期间切号和登出按请求顺序清理，旧任务不会重新登记', async () => {
+    const other = { ...input, studentId: '2021002' }
+    const [first, second, logout] = await Promise.all([
+      reconcileLocalReminders(input), reconcileLocalReminders(other), clearRemindersForLogout(other.studentId)
+    ])
+    expect([first.scheduled, second.scheduled, logout.canceled]).toEqual([2, 2, 2])
+    expect(fake.pendingIds.size).toBe(0)
+    expect(readActiveScope()).toBe('')
+    expect(readLedger(input.studentId).entries).toEqual([])
+    expect(readLedger(other.studentId).entries).toEqual([])
   })
 
   it('通知权限关闭：不崩溃、状态可观测、授权后可补建', async () => {

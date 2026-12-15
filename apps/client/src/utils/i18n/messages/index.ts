@@ -77,7 +77,10 @@ export const ensureLocaleMessages = (locale: Locale): Promise<boolean> => {
   const existing = inFlight.get(locale)
   if (existing) return existing
 
-  const task = LAZY_LOADERS[locale]()
+  // Let the entry module initialize first. Synchronous loader failures must
+  // follow the same fallback and retry path as a rejected dynamic import.
+  const task = Promise.resolve()
+    .then(() => LAZY_LOADERS[locale]())
     .then((mod) => {
       const dict = (mod as { messages?: Record<string, string> }).messages
       if (!dict || typeof dict !== 'object') return false

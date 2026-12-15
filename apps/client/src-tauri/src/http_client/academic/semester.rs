@@ -7,41 +7,12 @@
 //! 子模块复用；学期键与序号互转、按日期推算等纯函数已收敛到 `crate::semester_catalog`。
 
 use super::super::*;
-use chrono::{Datelike, Duration, Local, NaiveDate, Weekday};
+use chrono::{Datelike, Duration, Local, NaiveDate};
 use reqwest::Url;
 use std::collections::{BTreeMap, HashSet};
 
 /// 学期切换窗口：距下学期开学 N 天内视为“即将切换”。
 const PRESTART_SWITCH_DAYS: i64 = 7;
-
-/// #1334 BUG-3：校历摘要的进程级 memo。
-///
-/// 背景：`resolve_auto_schedule_context` 会被多个调用点（`/v2/calendar`、
-/// `/v2/schedule/query`、`/v2/semesters`、`/v2/exams`、`/v2/qxzkb/options`）各自触发，
-/// 而每个调用点都会对候选学期逐个请求 `xlgl/getData/{xnxq}`。
-/// 实测单次冷启动同一学期被重复请求 5 次以上、总计约 18 次。
-///
-/// 该 memo 跨调用点共享（进程级），同一学期在 TTL 内只打一次上游。
-static CALENDAR_SUMMARY_MEMO: std::sync::OnceLock<
-    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, CalendarTermSummary)>>,
-> = std::sync::OnceLock::new();
-
-/// 校历摘要缓存 TTL：5 分钟（校历一周内不会变，5 分钟足以覆盖一次冷启动的所有调用点）。
-const CALENDAR_SUMMARY_TTL: std::time::Duration = std::time::Duration::from_secs(300);
-
-fn calendar_summary_memo() -> &'static std::sync::Mutex<
-    std::collections::HashMap<String, (std::time::Instant, CalendarTermSummary)>,
-> {
-    CALENDAR_SUMMARY_MEMO.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-/// 测试用：清空校历摘要 memo，避免跨用例污染。
-#[cfg(test)]
-pub(super) fn clear_calendar_summary_memo() {
-    if let Ok(mut guard) = calendar_summary_memo().lock() {
-        guard.clear();
-    }
-}
 
 #[derive(Debug, Clone)]
 pub(super) struct CalendarTermSummary {
@@ -90,7 +61,7 @@ impl HbutClient {
         }
     }
 
-    fn estimate_current_week_by_semester(
+    pub(crate) fn estimate_current_week_by_semester(
         semester: &str,
         today: NaiveDate,
         total_weeks: i32,
@@ -106,17 +77,10 @@ impl HbutClient {
     }
 
     /// ???????????????
-    #[allow(unreachable_code)]
     pub async fn get_current_semester(
         &self,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-        let today = Local::now().date_naive();
-        let semester = crate::semester_catalog::semester_by_date(today);
-        println!(
-            "[DEBUG] Calculated semester by date: {} (today={})",
-            semester, today
-        );
-        Ok(semester)
+        Ok(crate::semester_catalog::current_semester_by_date())
     }
 
     fn semester_from_index(index: i32) -> String {
@@ -188,45 +152,33 @@ impl HbutClient {
             .collect()
     }
 
-    pub(super) fn normalize_calendar_week_numbers(
-        calendar_data: &serde_json::Value,
-    ) -> serde_json::Value {
-        let rows = match calendar_data.as_array() {
-            Some(v) if !v.is_empty() => v,
-            _ => return calendar_data.clone(),
+    pub(super) fn normalize_calendar_week_numbers(calendar_data: &mut serde_json::Value) {
+        let Some(rows) = calendar_data.as_array_mut() else {
+            return;
         };
-
         let min_week_no = rows
             .iter()
             .filter_map(Self::parse_calendar_week_no)
             .min()
             .unwrap_or(1);
         if min_week_no <= 1 {
-            return calendar_data.clone();
+            return;
         }
-
-        let normalized = rows
-            .iter()
-            .map(|row| {
-                let mut next_row = row.clone();
-                let week_no = match Self::parse_calendar_week_no(row) {
-                    Some(v) => v,
-                    None => return next_row,
-                };
-                let normalized_week = (week_no - min_week_no + 1).max(1);
-                if let Some(obj) = next_row.as_object_mut() {
-                    obj.insert("raw_zc".to_string(), serde_json::json!(week_no));
-                    obj.insert("zc".to_string(), serde_json::json!(normalized_week));
-                }
-                next_row
-            })
-            .collect::<Vec<_>>();
-
-        serde_json::Value::Array(normalized)
+        for row in rows {
+            let Some(week_no) = Self::parse_calendar_week_no(row) else {
+                continue;
+            };
+            if let Some(obj) = row.as_object_mut() {
+                obj.insert("raw_zc".to_string(), serde_json::json!(week_no));
+                obj.insert(
+                    "zc".to_string(),
+                    serde_json::json!(week_no - min_week_no + 1),
+                );
+            }
+        }
     }
 
     pub(super) fn build_calendar_summary(
-        &self,
         semester: &str,
         calendar_data: &serde_json::Value,
         today: NaiveDate,
@@ -371,9 +323,11 @@ impl HbutClient {
         // #489：拉校历前主动探测/补票，降低首包 303→登录 的概率；命中登录页时仍保留一次补票重试
         if has_cx {
             if self.ensure_chaoxing_academic_session().await {
-                println!("[调试] 校历请求前已完成教务会话探测/补票");
+                crate::hbut_debug!("[调试] 校历请求前已完成教务会话探测/补票");
             } else {
-                println!("[调试] 校历请求前补票未就绪，仍将尝试 getData（可能 303 登录页）");
+                crate::hbut_debug!(
+                    "[调试] 校历请求前补票未就绪，仍将尝试 getData（可能 303 登录页）"
+                );
             }
         }
 
@@ -381,11 +335,9 @@ impl HbutClient {
             let calendar_url = format!("{}/admin/xsd/jcsj/xlgl/getData/{}", base, semester);
             let mut repaired = false;
             loop {
-                println!("[调试] 获取校历：{}", calendar_url);
                 let response = self.client.get(&calendar_url).send().await?;
                 let status = response.status();
                 let final_url = response.url().to_string();
-                println!("[调试] 校历响应状态: {}, 地址: {}", status, final_url);
                 if looks_like_academic_maintenance_url(&final_url) {
                     return Err("超星教务系统暂时不可用（502 维护中）".into());
                 }
@@ -393,7 +345,7 @@ impl HbutClient {
                     // 有超星 cookie 或 prefer 时均可补票，不再只认 prefer_chaoxing_jwxt
                     if !repaired && has_cx && self.ensure_chaoxing_academic_session().await {
                         repaired = true;
-                        println!("[调试] 校历请求命中登录页，已补票后重试 base={}", base);
+                        crate::hbut_debug!("[调试] 校历请求命中登录页，已补票后重试 base={}", base);
                         continue;
                     }
                     last_err = format!("会话已过期，请重新登录 (calendar base={})", base);
@@ -417,41 +369,11 @@ impl HbutClient {
         semester: &str,
         today: NaiveDate,
     ) -> Option<CalendarTermSummary> {
-        // #1334 BUG-3：先查进程级 memo —— 多个调用点会重复请求同一学期。
-        if let Ok(guard) = calendar_summary_memo().lock() {
-            if let Some((at, cached)) = guard.get(semester) {
-                if at.elapsed() < CALENDAR_SUMMARY_TTL {
-                    return Some(cached.clone());
-                }
-            }
-        }
-
-        let data = match self.fetch_calendar_raw_for_semester(semester).await {
-            Ok(value) => value,
-            Err(err) => {
-                println!(
-                    "[调试] 课表上下文候选学期 {} 校历请求失败: {}",
-                    semester, err
-                );
-                return None;
-            }
-        };
-        let summary = self.build_calendar_summary(semester, &data, today);
-        if summary.is_none() {
-            println!(
-                "[调试] 课表上下文候选学期 {} 校历摘要缺失（周次或日期解析失败）",
-                semester
-            );
-        } else if let Some(ref value) = summary {
-            // 只缓存成功解析的摘要；解析失败的学期下次仍可重试（不缓存负结果）。
-            if let Ok(mut guard) = calendar_summary_memo().lock() {
-                guard.insert(
-                    semester.to_string(),
-                    (std::time::Instant::now(), value.clone()),
-                );
-            }
-        }
-        summary
+        self.calendar_term(semester, today, false)
+            .await
+            .ok()?
+            .summary
+            .clone()
     }
 
     fn build_schedule_context_json(
@@ -523,13 +445,10 @@ impl HbutClient {
     }
 
     async fn resolve_auto_schedule_context(&self, today: NaiveDate) -> serde_json::Value {
-        let fallback_semester = self
-            .get_current_semester()
-            .await
-            .unwrap_or_else(|_| crate::semester_catalog::semester_by_date(today));
+        let fallback_semester = crate::semester_catalog::semester_by_date(today);
         // #1334 BUG-3：radius 3→1。原 radius=3 会生成 7 个候选学期并逐个串行请求，
         // 配合多调用点导致单次冷启动约 18 次校历请求。降到 1（当前 + 上/下各一学期）
-        // 已足够覆盖「学期切换窗口」判定，配合上面的 memo 可把上游请求压到 ≤3 次。
+        // 已足够覆盖「学期切换窗口」判定，并发页面可共享同一会话中的校历请求。
         let candidate_semesters = Self::build_candidate_semesters(&fallback_semester, 1);
 
         let mut summaries = Vec::new();
@@ -758,199 +677,13 @@ impl HbutClient {
             || normalized.contains("该学期无课表")
             || normalized.contains("暂无课表")
     }
-    #[allow(unreachable_code)]
-    pub(super) fn calculate_current_week(&self, calendar_data: &serde_json::Value) -> i32 {
-        let today = Local::now().date_naive();
-        return self
-            .build_calendar_summary("unknown", calendar_data, today)
-            .map(|s| s.current_week)
-            .unwrap_or(1);
-
-        if let Some(arr) = calendar_data.as_array() {
-            let today = chrono::Local::now().date_naive();
-            println!("[DEBUG] Calculating current week for date: {}", today);
-
-            // 首先找到学期第一周的开始日期
-            let mut semester_start: Option<chrono::NaiveDate> = None;
-            for item in arr.iter() {
-                let zc_num = item
-                    .get("zc")
-                    .and_then(|v| {
-                        v.as_i64()
-                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                    })
-                    .unwrap_or(0);
-
-                if zc_num == 1 {
-                    // 第一周的周一日期
-                    if let Some(start) = Self::parse_calendar_date(item, "monday") {
-                        semester_start = Some(start);
-                        println!("[DEBUG] Found semester start date: {}", start);
-                        break;
-                    }
-                }
-            }
-
-            // 如果找到了学期开始日期，直接计算周次
-            if let Some(start) = semester_start {
-                let days = (today - start).num_days();
-                if days < 0 {
-                    println!("[DEBUG] Date is before semester start, returning week 1");
-                    return 1;
-                }
-                let week = (days / 7 + 1) as i32;
-                println!(
-                    "[DEBUG] Calculated week {} (days from start: {})",
-                    week, days
-                );
-                return week.max(1).min(25);
-            }
-
-            // 备用方案：遍历每周，查找当前日期所在周
-            for item in arr {
-                let zc_num: i32 = item
-                    .get("zc")
-                    .and_then(|v| {
-                        v.as_i64()
-                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                    })
-                    .unwrap_or(0) as i32;
-
-                if let (Some(start), Some(end)) = (
-                    Self::parse_calendar_date(item, "monday"),
-                    Self::parse_calendar_date(item, "sunday"),
-                ) {
-                    if today >= start && today <= end {
-                        println!(
-                            "[DEBUG] Found current week {} ({} to {})",
-                            zc_num, start, end
-                        );
-                        return zc_num;
-                    }
-                }
-            }
-        }
-        println!("[DEBUG] Could not determine week from calendar, defaulting to 1");
-        1 // 默认第1周
-    }
 
     /// 解析校历中的日期（处理跨月情况）
     pub(super) fn parse_calendar_date(
         item: &serde_json::Value,
         day_field: &str,
     ) -> Option<chrono::NaiveDate> {
-        let raw_day = item.get(day_field).and_then(|v| v.as_str())?;
-        if raw_day.trim().is_empty() {
-            return None;
-        }
-
-        // 优先兼容完整日期格式：2026-03-02 / 2026/03/02 / 2026-03-02 00:00:00 / RFC3339 等。
-        let parse_full_date = |value: &str| -> Option<NaiveDate> {
-            let text = value.trim();
-            if text.is_empty() {
-                return None;
-            }
-
-            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(text) {
-                return Some(dt.date_naive());
-            }
-
-            const FULL_FORMATS: [&str; 6] = [
-                "%Y-%m-%d",
-                "%Y/%m/%d",
-                "%Y.%m.%d",
-                "%Y-%m-%d %H:%M:%S",
-                "%Y/%m/%d %H:%M:%S",
-                "%Y.%m.%d %H:%M:%S",
-            ];
-            for fmt in FULL_FORMATS {
-                if let Ok(date) = NaiveDate::parse_from_str(text, fmt) {
-                    return Some(date);
-                }
-            }
-
-            let first_part = text
-                .split([' ', 'T'])
-                .find(|part| !part.trim().is_empty())
-                .unwrap_or("");
-            if first_part.len() >= 10 {
-                let candidate = &first_part[..10];
-                for fmt in ["%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d"] {
-                    if let Ok(date) = NaiveDate::parse_from_str(candidate, fmt) {
-                        return Some(date);
-                    }
-                }
-            }
-            None
-        };
-
-        if let Some(date) = parse_full_date(raw_day) {
-            return Some(date);
-        }
-
-        let ny = item.get("ny").and_then(|v| v.as_str())?; // 格式: "2024-08"
-        if ny.trim().is_empty() {
-            return None;
-        }
-
-        // 优先提取数字日期，兼容 "1"/"01"/"周一(01)" 等格式。
-        let day_digits: String = raw_day.chars().filter(|ch| ch.is_ascii_digit()).collect();
-        if day_digits.is_empty() {
-            return None;
-        }
-        let day: u32 = day_digits.parse().ok()?;
-        if day == 0 || day > 31 {
-            return None;
-        }
-
-        let (base_year, base_month) = ny.split_once('-')?;
-        let year: i32 = base_year.parse().ok()?;
-        let month: u32 = base_month.parse().ok()?;
-        if !(1..=12).contains(&month) {
-            return None;
-        }
-
-        let expected_weekday = match day_field {
-            "monday" => Some(Weekday::Mon),
-            "tuesday" => Some(Weekday::Tue),
-            "wednesday" => Some(Weekday::Wed),
-            "thursday" => Some(Weekday::Thu),
-            "friday" => Some(Weekday::Fri),
-            "saturday" => Some(Weekday::Sat),
-            "sunday" => Some(Weekday::Sun),
-            _ => None,
-        };
-
-        let shift_year_month = |base_year: i32, base_month: u32, delta: i32| -> (i32, u32) {
-            let month_index = base_year * 12 + (base_month as i32 - 1) + delta;
-            let y = month_index.div_euclid(12);
-            let m = month_index.rem_euclid(12) + 1;
-            (y, m as u32)
-        };
-
-        let mut candidates: Vec<(i32, NaiveDate)> = Vec::new();
-        for delta in [-1, 0, 1] {
-            let (candidate_year, candidate_month) = shift_year_month(year, month, delta);
-            if let Some(date) = NaiveDate::from_ymd_opt(candidate_year, candidate_month, day) {
-                candidates.push((delta.abs(), date));
-            }
-        }
-        if candidates.is_empty() {
-            return None;
-        }
-
-        if let Some(expected) = expected_weekday {
-            if let Some((_, date)) = candidates
-                .iter()
-                .filter(|(_, date)| date.weekday() == expected)
-                .min_by_key(|(distance, date)| (*distance, (date.year() - year).abs()))
-            {
-                return Some(*date);
-            }
-        }
-
-        candidates.sort_by_key(|(distance, date)| (*distance, (date.year() - year).abs()));
-        candidates.first().map(|(_, date)| *date)
+        hbut_domain::calendar::calendar_date(item, day_field)
     }
 }
 
@@ -958,6 +691,19 @@ impl HbutClient {
 mod calendar_week_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn normalization_reuses_rows_and_preserves_zero_based_terms() {
+        let mut data = serde_json::json!([{"zc":26,"name":"first"}, {"zc":"27"}]);
+        HbutClient::normalize_calendar_week_numbers(&mut data);
+        assert_eq!(data[0]["zc"], 1);
+        assert_eq!(data[0]["raw_zc"], 26);
+        assert_eq!(data[0]["name"], "first");
+        assert_eq!(data[1]["zc"], 2);
+        let mut zero = serde_json::json!([{"zc":0}, {"zc":1}]);
+        HbutClient::normalize_calendar_week_numbers(&mut zero);
+        assert_eq!(zero, serde_json::json!([{"zc":0}, {"zc":1}]));
+    }
 
     #[test]
     fn week_no_keeps_zero_week() {
@@ -1042,10 +788,8 @@ mod calendar_week_tests {
                 "sunday": "13"
             }
         ]);
-        let client = HbutClient::new();
         let today = chrono::NaiveDate::from_ymd_opt(2026, 9, 8).unwrap();
-        let summary = client
-            .build_calendar_summary("2026-2027-1", &calendar_data, today)
+        let summary = HbutClient::build_calendar_summary("2026-2027-1", &calendar_data, today)
             .expect("应成功构建学期摘要");
         assert_eq!(
             summary.start_date,

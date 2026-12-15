@@ -55,6 +55,15 @@ describe('home search service', () => {
     })
   })
 
+  it('shares the agenda week filter and duration rules, including old schedules without weeks', () => {
+    const base = { weekday: 1, period: 2, name: '校历课', periods: 2 }
+    const courses = [base, { ...base, name: '停课', weeks: [] }, { ...base, name: '无效', weeks: [false] }]
+    expect(buildWeeklyCourseSearchEntries({ courses, currentWeek: 4 })).toMatchObject([
+      { name: '校历课', startPeriod: 2, endPeriod: 3 }
+    ])
+    expect(buildWeeklyCourseSearchEntries({ courses, currentWeek: 0 })).toEqual([])
+  })
+
   it('builds current week course search entries across all weekdays and merges adjacent duplicates', () => {
     const entries = buildWeeklyCourseSearchEntries({
       currentWeek: 8,

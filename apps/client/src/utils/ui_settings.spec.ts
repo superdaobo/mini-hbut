@@ -1,11 +1,41 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { applyUiSettings, normalizeSettings, resolveEffectiveVisualEffects } from './ui_settings'
+import {
+  initUiSettings,
+  applyUiSettings,
+  applyPreset,
+  restoreDefaultPalette,
+  useUiSettings,
+  isLiquidGlassSupported,
+  normalizeSettings,
+  resolveAppearance,
+  useLiquidGlassState,
+  resolveEffectiveVisualEffects
+} from './ui_settings'
 
-vi.mock('./widget_bridge', () => ({
-  writeWidgetThemeColor: vi.fn()
-}))
+const syncWidgetThemeColor = vi.hoisted(() => vi.fn())
+vi.mock('./widgetAppearance', () => ({ syncWidgetThemeColor, syncWidgetThemeMode: vi.fn() }))
 
 describe('applyUiSettings night mode isolation', () => {
+  it('keeps home layout independent from glass, workspace order and motion', () => {
+    for (const homeLayout of ['glance', 'pocket', 'compact']) {
+      const raw = { homeLayout, appearanceTheme: 'liquid-glass', motionScale: 1.1,
+        workspaceLayout: { home: { widgetsOrder: ['module_grid', 'today_panel'] } } }
+      const updated = normalizeSettings(normalizeSettings(raw))
+      expect(updated).toMatchObject(raw)
+      expect(normalizeSettings({ ...updated, appearanceTheme: 'classic' }).homeLayout).toBe(homeLayout)
+    }
+    expect(normalizeSettings({ homeLayout: 'unknown' }).homeLayout).toBe('compact')
+    expect(normalizeSettings({}).homeLayout).toBe('compact')
+  })
+
+  it('migrates the retired timeline without resetting other preferences', () => {
+    const raw = { homeLayout: 'timeline', appearanceTheme: 'liquid-glass', motionScale: 1.1,
+      workspaceLayout: { home: { widgetsOrder: ['module_grid', 'today_panel'] } } }
+    const migrated = normalizeSettings(raw)
+    expect(migrated).toMatchObject({ ...raw, homeLayout: 'glance' })
+    expect(normalizeSettings(migrated)).toEqual(migrated)
+  })
+
   let attributes: Record<string, string>
   let stored: Record<string, string>
   let mockRoot: {
@@ -56,8 +86,94 @@ describe('applyUiSettings night mode isolation', () => {
 
   afterEach(() => {
     vi.clearAllMocks()
+    vi.unstubAllGlobals()
     delete (globalThis as { document?: Document }).document
     delete (globalThis as { localStorage?: Storage }).localStorage
+  })
+
+  it('migrates a pre-theme dock once without overriding an explicit theme', () => {
+    const legacy = normalizeSettings({ profile: { cardStyle: 'liquid', navStyle: 'compact', decor: 'grain' } })
+    expect(legacy.appearanceTheme).toBe('liquid-glass')
+    expect(legacy.profile).toEqual({ navStyle: 'compact', density: 'balanced' })
+    expect(normalizeSettings(legacy)).toEqual(legacy)
+    for (const appearanceTheme of [null, 'classic', 'future', 1]) {
+      const settings = normalizeSettings({ appearanceTheme, profile: { cardStyle: 'liquid' } })
+      expect(settings.appearanceTheme).toBe('classic')
+      expect(settings.profile).toEqual(normalizeSettings({}).profile)
+      expect(resolveAppearance(settings, { supportsBackdropFilter: true })).toMatchObject({
+        active: false, fullTheme: false, lightweight: false
+      })
+    }
+    expect(normalizeSettings({ preset: 'constructor' }).preset).toBe('campus_blue')
+  })
+
+  it('leaves layout, motion and night preference intact when releasing a legacy dark palette', () => {
+    const settings = useUiSettings()
+    const saved = { ...settings }
+    try {
+      applyPreset('graphite_night')
+      settings.homeLayout = 'glance'
+      settings.motionScale = 1.1
+      settings.appearanceTheme = 'liquid-glass'
+      const previous = { ...settings }
+      restoreDefaultPalette()
+      const expected = normalizeSettings({})
+      expect(settings).toEqual({
+        ...previous, preset: expected.preset, primary: expected.primary, secondary: expected.secondary,
+        background: expected.background, text: expected.text, muted: expected.muted
+      })
+      expect(stored.hbu_theme_mode).toBeUndefined()
+    } finally {
+      Object.assign(settings, saved)
+    }
+  })
+
+  it('applies a reversible glass theme without altering motion, palette or personal layout', () => {
+    const original = normalizeSettings({
+      background: '#ffffff', primary: '#551122', motionScale: 1.2,
+      profile: { navStyle: 'compact', density: 'comfortable' },
+      workspaceLayout: { home: { widgetsOrder: ['module_grid', 'today_panel'] } }
+    })
+    const glass = normalizeSettings({ ...original, appearanceTheme: 'liquid-glass' })
+    applyUiSettings(glass)
+    expect(attributes['data-ui-nav']).toBe('compact')
+    expect(attributes['data-ui-appearance']).toBe('liquid-glass')
+    expect(attributes['data-ui-liquid']).toBe('on')
+    expect(useLiquidGlassState().active).toBe(true)
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-bg-gradient', 'var(--lg-scene)')
+    const restored = normalizeSettings({ ...JSON.parse(JSON.stringify(glass)), appearanceTheme: 'classic' })
+    expect(restored).toEqual(original)
+    applyUiSettings(restored)
+    expect(attributes['data-ui-density']).toBe('comfortable')
+    expect(attributes['data-ui-liquid']).toBe('off')
+    expect(useLiquidGlassState().active).toBe(false)
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-bg-gradient', '#ffffff')
+  })
+
+  it.each([
+    { supportsBackdropFilter: false },
+    { deviceMemory: 2, supportsBackdropFilter: true },
+    { mobile: true, hardwareConcurrency: 2, supportsBackdropFilter: true },
+    { prefersOpaqueSurfaces: true, supportsBackdropFilter: true },
+    { prefersReducedMotion: true, supportsBackdropFilter: true }
+  ])('keeps static glass and never forces refraction with %j', (probe) => {
+    const requested = normalizeSettings({ appearanceTheme: 'liquid-glass', visualEffects: 'standard' })
+    expect(resolveAppearance(requested, probe)).toMatchObject({ active: false, lightweight: true })
+  })
+
+  it('does not treat higher contrast as a request to change page animations', () => {
+    const request = normalizeSettings({ appearanceTheme: 'liquid-glass', visualEffects: 'standard' })
+    expect(resolveAppearance(request, { prefersOpaqueSurfaces: true })).toMatchObject({
+      fullTheme: true, lightweight: true, active: false, effects: 'standard'
+    })
+  })
+
+  it('keeps the selected theme in low-power mode without a blur or active lens', () => {
+    applyUiSettings(normalizeSettings({ appearanceTheme: 'liquid-glass', visualEffects: 'reduced' }))
+    expect(attributes['data-ui-appearance']).toBe('liquid-glass')
+    expect(attributes['data-ui-liquid']).toBe('off')
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--lg-blur', '0px')
+    expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-backdrop-blur-strong', '0px')
   })
 
   it('应用任意 UI 预设时不应改写夜晚模式类名', () => {
@@ -188,5 +304,100 @@ describe('applyUiSettings night mode isolation', () => {
     expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-backdrop-blur', '0px')
     expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-backdrop-blur-strong', '0px')
     expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-motion-scale', '0.35')
+    expect(attributes['data-ui-liquid']).toBe('off')
+  })
+
+  it('液态玻璃兼容基线放行荣耀 V30 Pro 级设备，并拒绝更老机型与缺失 backdrop-filter 环境', () => {
+    // 荣耀 V30 Pro：麒麟 990 / 8GB / 8 核 / Android 12 / Huawei WebView 114
+    expect(
+      isLiquidGlassSupported({
+        mobile: true,
+        deviceMemory: 8,
+        hardwareConcurrency: 8,
+        supportsBackdropFilter: true,
+        userAgent: 'Mozilla/5.0 (Linux; Android 12; OXF-AN10) AppleWebKit/537.36 Chrome/114.0.5735.196 Mobile Safari/537.36'
+      })
+    ).toBe(true)
+    // 部分 Android WebView 隐私桶把 6~8GB 上报为 4GB，只要核心/内核达标同样放行
+    expect(
+      isLiquidGlassSupported({
+        mobile: true,
+        deviceMemory: 4,
+        hardwareConcurrency: 8,
+        supportsBackdropFilter: true,
+        userAgent: 'Mozilla/5.0 (Linux; Android 12; OXF-AN10) AppleWebKit/537.36 Chrome/114.0.5735.196 Mobile Safari/537.36'
+      })
+    ).toBe(true)
+    // 更老机型：<4GB 内存 / 旧 WebView <110 / <4 核 / iOS 14 / 无 backdrop-filter / 减弱动态效果直接不兼容
+    expect(isLiquidGlassSupported({ mobile: true, deviceMemory: 2, hardwareConcurrency: 8, supportsBackdropFilter: true })).toBe(false)
+    expect(isLiquidGlassSupported({ mobile: true, deviceMemory: 4, hardwareConcurrency: 2, supportsBackdropFilter: true })).toBe(false)
+    expect(
+      isLiquidGlassSupported({
+        mobile: true,
+        deviceMemory: 8,
+        hardwareConcurrency: 8,
+        supportsBackdropFilter: true,
+        userAgent: 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/96.0.4664.45 Mobile Safari/537.36'
+      })
+    ).toBe(false)
+    expect(
+      isLiquidGlassSupported({
+        mobile: true,
+        supportsBackdropFilter: true,
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_8 like Mac OS X) AppleWebKit/605.1.15'
+      })
+    ).toBe(false)
+    expect(isLiquidGlassSupported({ supportsBackdropFilter: false })).toBe(false)
+    expect(isLiquidGlassSupported({ prefersReducedMotion: true, supportsBackdropFilter: true })).toBe(false)
+  })
+
+  it('only enables live glass when the theme, device and power setting allow it', () => {
+    const honorProbe = {
+      mobile: true,
+      deviceMemory: 8,
+      hardwareConcurrency: 8,
+      supportsBackdropFilter: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 12; OXF-AN10) AppleWebKit/537.36 Chrome/114.0.5735.196 Mobile Safari/537.36'
+    }
+    const legacyProbe = {
+      mobile: true,
+      deviceMemory: 2,
+      hardwareConcurrency: 4,
+      supportsBackdropFilter: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 9) AppleWebKit/537.36 Chrome/89.0.4389.105 Mobile Safari/537.36'
+    }
+    const glass = normalizeSettings({ appearanceTheme: 'liquid-glass' })
+    expect(resolveAppearance(glass, honorProbe).active).toBe(true)
+    expect(resolveAppearance({ ...glass, visualEffects: 'reduced' }, honorProbe).active).toBe(false)
+    expect(resolveAppearance(glass, legacyProbe).active).toBe(false)
+    expect(resolveAppearance(normalizeSettings({}), honorProbe).active).toBe(false)
+    applyUiSettings(glass)
+    expect(attributes['data-ui-liquid']).toBe('on')
+    expect(attributes['data-ui-liquid-supported']).toBe('1')
+  })
+
+  it('does not refresh the widget when only the home layout, density or transparency changes', async () => {
+    const { nextTick } = await import('vue')
+    const events: Record<string, () => void> = {}
+    vi.stubGlobal('window', {
+      addEventListener: vi.fn(),
+      matchMedia: (key: string) => ({
+        matches: false, addEventListener: (_: string, fn: () => void) => { events[key] = fn }
+      })
+    })
+    initUiSettings()
+    const settings = useUiSettings()
+    expect(syncWidgetThemeColor.mock.calls[0]?.[0]).toBe(settings.primary)
+    settings.homeLayout = 'pocket'
+    await nextTick()
+    settings.profile.density = 'compact'
+    settings.appearanceTheme = 'liquid-glass'
+    await nextTick()
+    Object.values(events).forEach(notify => notify())
+    expect(syncWidgetThemeColor).toHaveBeenCalledTimes(1)
+    settings.primary = '#224466'
+    await nextTick()
+    expect(syncWidgetThemeColor).toHaveBeenCalledTimes(2)
+    expect(syncWidgetThemeColor.mock.calls[1]?.[0]).toBe('#224466')
   })
 })

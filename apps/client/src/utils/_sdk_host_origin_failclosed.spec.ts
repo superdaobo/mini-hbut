@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MiniHBUTGame } from '../../../../website/modules-src/_sdk/src/index.js'
 import { HBUT_STACK_ADAPTER } from '../../../../website/modules-src/hbut_stack/project/src/utils/game_sdk_adapter.js'
 import { createFakeHostWindow, createFetchRouter, okJson } from './_sdk_test_harness'
+import { createModuleHostBridge, HOST_MESSAGE_TYPES } from './game_center/host_bridge'
 import type { FetchRoute } from './_sdk_test_harness'
 
 /**
@@ -78,6 +79,55 @@ afterEach(() => {
 })
 
 describe('P1-B 契约 C：宿主来源 fail closed（四情形）', () => {
+  it('uses the real host handshake for a verified game without identity or ticket in the URL', async () => {
+    const router = fullRouter()
+    const origin = 'https://games.example'
+    const search = '?identity_mode=host&rank_api=https://rank.example/api/game-rank'
+    const host = createFakeHostWindow({ search, origin: HOST_ORIGIN })
+    vi.stubGlobal('window', host.win)
+    vi.stubGlobal('fetch', router.fetch)
+    const pending = MiniHBUTGame.init({
+      gameId: 'hbut_stack', adapter: HBUT_STACK_ADAPTER,
+      hostOrigins: [HOST_ORIGIN], timeouts: { welcome: 200, ticket: 200 }
+    })
+    const source = {
+      postMessage: (payload: Record<string, unknown>, to: string) => {
+        if (to === origin) host.deliver(payload)
+      }
+    } as unknown as Window
+    const requestTicket = vi.fn(async () => ({ ticket: TICKET }))
+    const bridge = createModuleHostBridge({
+      moduleId: 'hbut_stack', frameWindow: source, allowedOrigins: [origin],
+      welcomeTicket: true, ticketOrigin: origin, features: { game_verified_session_enabled: true }, requestTicket
+    })
+    bridge.handleMessage({ source, origin, data: host.lastPosted(HOST_MESSAGE_TYPES.hello) } as MessageEvent)
+    const game = await pending
+    expect(game.mode).toBe('verified')
+    expect(requestTicket).toHaveBeenCalledTimes(1)
+    expect(router.callsFor(/\/sessions$/)).toHaveLength(1)
+    expect(host.storageWrites).toHaveLength(0)
+    expect(JSON.stringify(game.diagnostics)).not.toContain(TICKET)
+    game.dispose()
+    bridge.dispose()
+  })
+
+  it.each(['template', 'jump_out'])('does not fall back to cached identity for a managed %s game', async protocol => {
+    const router = fullRouter()
+    vi.stubGlobal('fetch', router.fetch)
+    const storage = { getItem: vi.fn(() => '{"studentId":"previous"}'), setItem: vi.fn() }
+    const game = await MiniHBUTGame.init({
+      gameId: 'hbut_stack', adapter: HBUT_STACK_ADAPTER, legacyProtocol: protocol,
+      params: new URLSearchParams('identity_mode=host&' + LEGACY_QUERY), storage,
+      timeouts: { welcome: 5 }
+    })
+    expect(game.mode).toBe('standalone')
+    expect(game.capabilities.canSubmitLegacy).toBe(false)
+    expect(storage.getItem).not.toHaveBeenCalled()
+    expect(storage.setItem).not.toHaveBeenCalled()
+    expect(router.calls).toHaveLength(0)
+    game.dispose()
+  })
+
   it('① 显式 hostOrigins 命中 → verified（既有配置路径零回归）', async () => {
     const router = fullRouter()
     const host = createFakeHostWindow({ search: `?gpt=${TICKET}&${LEGACY_QUERY}`, origin: HOST_ORIGIN })

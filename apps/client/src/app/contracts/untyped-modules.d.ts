@@ -71,8 +71,9 @@ declare module '*/schedule_prefetch.js' {
   export function clearScheduleRenderSnapshot(studentId?: string): void
   export function updateStoredScheduleMeta(
     meta: Record<string, unknown>,
-    fallbackSemester?: string
-  ): void
+    fallbackSemester?: string,
+    options?: { fromCache?: boolean }
+  ): string
   export function buildScheduleCacheKey(studentId: string, semester?: string): string
   export function hasScheduleRenderSnapshot(studentId: string, semester?: string): boolean
   export function writeScheduleRenderSnapshot(
@@ -171,6 +172,8 @@ declare module '*/useSessionCredentials.js' {
 declare module '*/chat-model.js' {
   export const AI_BRIDGE_CANDIDATES: string[]
   export const AI_BRIDGE_PATHS: Record<string, string>
+  export const AI_POST_TIMEOUT_MS: number
+  export const AI_PROBE_TIMEOUT_MS: number
   export const AI_RETRY_DELAYS_MS: number[]
   export const DEFAULT_WELCOME: string
   export const hasTauriRuntime: boolean

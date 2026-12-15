@@ -16,7 +16,7 @@
       </div>
     </div>
 
-    <div class="stream-debug glass-card">
+    <div v-if="AI_DEBUG" class="stream-debug glass-card">
       <span class="debug-pill" :class="{ active: streamStats.active }">
         {{ streamStats.active ? t('ai.stream.active') : t('ai.stream.idle') }}
       </span>
@@ -85,20 +85,23 @@
       <button @click="attachment = null">×</button>
     </div>
 
-    <div ref="inputBarEl" class="input-area glass-card">
-      <button class="attach-btn" @click="triggerUpload" :disabled="isLoading || initStatus !== 'success'">➕</button>
+    <AiStudyDraft v-if="studyPlan" :plan="studyPlan" :demo="isTestAccountSession()"
+      :disabled="isLoading || initStatus !== 'success'" @send="sendStudyPrompt"
+      @cancel="emit('clear-study-plan')" @source="emit('open-study-source')" />
+    <div v-show="!studyPlan" ref="inputBarEl" class="input-area glass-card">
+      <button class="attach-btn" :aria-label="t('ai.attachFile')" @click="triggerUpload" :disabled="isLoading || initStatus !== 'success'"><i class="fas fa-plus" aria-hidden="true"></i></button>
       <input ref="fileInput" type="file" :accept="AI_UPLOAD_ACCEPT" style="display: none" @change="handleFileChange">
       <input
         v-model="input"
         type="text"
         @input="handleInputTyping"
-        @keyup.enter="sendMessage"
+        @keyup.enter="!$event.isComposing && sendMessage()"
         @focus="handleInputFocus"
         @blur="handleInputBlur"
         :disabled="isLoading || initStatus !== 'success'"
         :placeholder="t('ai.inputPlaceholder')"
       >
-      <button class="send-btn" :disabled="(!input && !attachment) || isLoading || initStatus !== 'success'" @click="sendMessage">{{ t('ai.send') }}</button>
+      <button class="send-btn" :disabled="(!input.trim() && !attachment) || isLoading || initStatus !== 'success'" @click="sendMessage">{{ t('ai.send') }}</button>
     </div>
 
     <div v-if="historyOpen" class="history-backdrop" @click="historyOpen = false"></div>

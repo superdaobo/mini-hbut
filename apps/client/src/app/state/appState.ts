@@ -5,7 +5,10 @@
  * 模板中使用的名字（currentView、studentId、gradeData…）在此统一暴露，
  * App.vue / shell 组件通过 runtime.state 取用，保持模板变量名不变。
  */
-import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import type { StudyPlan } from '../../domain/studyPlan'
+import type { ClassroomSlot } from '../../domain/classroomSlot'
+import type { StudyDeadline } from '../../utils/study_deadlines'
 import { storeToRefs } from 'pinia'
 import type { AppStores } from '../contracts/runtime'
 import type { OnlineSessionState, IdentityRole } from '../../stores/auth'
@@ -156,6 +159,10 @@ export interface AppState {
   protectedViewPromptTitle: ComputedRef<string>
   configAdminIds: ComputedRef<string[]>
   isConfigAdmin: ComputedRef<boolean>
+  aiStudyPlan: Ref<StudyPlan | null>
+  initialClassroomSlot: Ref<ClassroomSlot | null>
+  initialBuildingId: Ref<string | null>
+  initialTaskList: Ref<StudyDeadline['kind'] | null>
   aiModelOptions: ComputedRef<unknown[]>
   showTabBar: ComputedRef<boolean>
   showHomeLayoutDebug: ComputedRef<boolean>
@@ -251,6 +258,21 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     return [...merged]
   })
   const isConfigAdmin = computed(() => configAdminIds.value.includes(authRefs.studentId.value))
+  // 草稿只存在于当前页面，不进入路由历史、持久化设置或会话历史。
+  const aiStudyPlan = ref<StudyPlan | null>(null)
+  const initialClassroomSlot = ref<ClassroomSlot | null>(null)
+  const initialBuildingId = ref<string | null>(null)
+  const initialTaskList = ref<StudyDeadline['kind'] | null>(null)
+  const widgetDeeplinkDate = ref('')
+  const widgetDeeplinkPeriod = ref(0)
+  watch([navigationRefs.currentView, authRefs.studentId, authRefs.role], () => {
+    aiStudyPlan.value = null
+    initialClassroomSlot.value = null
+    initialBuildingId.value = null
+    initialTaskList.value = null
+    widgetDeeplinkDate.value = ''
+    widgetDeeplinkPeriod.value = 0
+  }, { flush: 'sync' })
   const aiModelOptions = computed(() => {
     const models = remoteConfig.value?.ai_models
     return Array.isArray(models) ? models : []
@@ -328,8 +350,8 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     splashRef: ref(null),
 
     viewRenderNonce: ref(0),
-    widgetDeeplinkDate: ref(''),
-    widgetDeeplinkPeriod: ref(0),
+    widgetDeeplinkDate,
+    widgetDeeplinkPeriod,
     moduleHostSession: ref({}),
     appShellRef: ref(null),
     homeScrollSnapshot: ref(0),
@@ -382,6 +404,10 @@ export const createAppState = (stores: AppStores, options: CreateAppStateOptions
     configAdminIds,
     isConfigAdmin,
     aiModelOptions,
+    aiStudyPlan,
+    initialClassroomSlot,
+    initialBuildingId,
+    initialTaskList,
     showTabBar,
     showHomeLayoutDebug: computed(
       () =>

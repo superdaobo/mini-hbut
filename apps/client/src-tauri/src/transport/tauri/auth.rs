@@ -19,6 +19,7 @@ use crate::credential_store;
 use crate::db;
 use crate::http_client::HbutClient;
 use crate::modules;
+use crate::runtime_log::ScopedTimer;
 use crate::transport::tauri::common::{
     spawn_chaoxing_sso_warmup, spawn_electricity_session_warmup,
 };
@@ -32,75 +33,7 @@ const CHAOXING_AES_KEY: &str = "u2oh6Vu^HWe4_AES";
 
 type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
 
-/// 登录身份类型：学生 / 教师。
-///
-/// 教师端与学生端**共用同一套 CAS 门户登录**（门户登录框即「请输入学号/工号」），
-/// 差异只在登录之后：教师走独立的身份识别与课表接口。
-/// 默认学生，保证历史序列化数据（无 `role` 字段）继续按学生处理。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum IdentityRole {
-    #[default]
-    Student,
-    Teacher,
-}
-
-impl IdentityRole {
-    /// 是否教师身份。
-    pub fn is_teacher(self) -> bool {
-        matches!(self, Self::Teacher)
-    }
-
-    /// 稳定字符串标识（持久化与前端透传共用）。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Student => "student",
-            Self::Teacher => "teacher",
-        }
-    }
-
-    /// 由教务系统返回的角色标识解析（`js` = 教师，其余按学生处理）。
-    pub fn from_jwxt_role_id(raw: &str) -> Self {
-        if raw.trim().eq_ignore_ascii_case("js") {
-            Self::Teacher
-        } else {
-            Self::Student
-        }
-    }
-
-    /// 由本地持久化的角色字符串解析（见 `user_sessions.role`）。
-    /// 历史数据为空串，按学生处理。
-    pub fn from_stored(raw: &str) -> Self {
-        if raw.trim().eq_ignore_ascii_case("teacher") {
-            Self::Teacher
-        } else {
-            Self::Student
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct UserInfo {
-    /// 账号标识。学生 = 学号；教师 = 工号（教务系统的账号主键，两者编号段互不相同）。
-    pub student_id: String,
-    pub student_name: String,
-    pub college: Option<String>,
-    pub major: Option<String>,
-    pub class_name: Option<String>,
-    pub grade: Option<String>,
-    /// 身份类型；历史数据缺省为学生。
-    #[serde(default)]
-    pub role: IdentityRole,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LoginPageInfo {
-    pub lt: String,
-    pub execution: String,
-    pub captcha_required: bool,
-    pub salt: String,
-    pub is_already_logged_in: bool,
-}
+pub use crate::domain::auth::{IdentityRole, LoginPageInfo, UserInfo};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PortalQrInitResponse {
@@ -604,7 +537,9 @@ async fn finalize_chaoxing_login(
     if fresh_passport_cookie.trim().is_empty() {
         return Err("学习通登录完成后未读取到有效 Cookie".to_string());
     }
-    client.reset_http_state();
+    client
+        .reset_http_state()
+        .map_err(|_| "无法初始化登录会话".to_string())?;
     client.clear_electricity_session();
     client.last_password = None;
     for pair in fresh_passport_cookie.split(';') {
@@ -627,7 +562,10 @@ async fn finalize_chaoxing_login(
 
     // 快路径（~0.1s）：先从学习通主站 accountManage 解析已绑定的学号与姓名，
     // 即使学校超星教务入口 502/超时也能秒级确定身份。
-    let account_profile = match client.fetch_chaoxing_account_profile().await {
+    let profile_timer = ScopedTimer::start("ChaoxingLogin", "查询学习通绑定资料");
+    let profile_result = client.fetch_chaoxing_account_profile().await;
+    profile_timer.finish(Some(serde_json::json!({ "ok": profile_result.is_ok() })));
+    let account_profile = match profile_result {
         Ok(profile) => {
             debug.push(format!(
                 "account_manage_ok has_sid={} has_name={}",
@@ -643,9 +581,11 @@ async fn finalize_chaoxing_login(
     };
 
     // 登录收口时强制重新 xxtlogin 换票（单请求 12s 上限，502/超时立即早停并进入 60s 熔断，绝不拖死登录）。
+    let bridge_timer = ScopedTimer::start("ChaoxingLogin", "建立学校教务会话");
     let mut bridge_ready = client
         .ensure_chaoxing_academic_session_with_options(true)
         .await;
+    bridge_timer.finish(Some(serde_json::json!({ "ok": bridge_ready })));
     debug.push(format!("chaoxing_bridge_ready={}", bridge_ready));
 
     let passport_cookie = client
@@ -670,7 +610,10 @@ async fn finalize_chaoxing_login(
     // 仅当教务短票已就绪时才请求教务 xskp 补全院系/专业/班级；
     // 若教务桥接失败（如 502/超时），跳过无意义的教务页面拉取，避免重复撞墙与卡顿。
     let mut fetched_user = if bridge_ready {
-        client.fetch_user_info().await.ok()
+        let timer = ScopedTimer::start("ChaoxingLogin", "补全教务用户信息");
+        let result = client.fetch_user_info().await;
+        timer.finish(Some(serde_json::json!({ "ok": result.is_ok() })));
+        result.ok()
     } else {
         None
     };
@@ -694,7 +637,10 @@ async fn finalize_chaoxing_login(
         .and_then(|u| normalize_student_id_candidate(&u.student_id))
         .or(account_sid);
     if resolved_student_id.is_none() && bridge_ready {
-        if let Ok(profile_payload) = client.fetch_student_info().await {
+        let timer = ScopedTimer::start("ChaoxingLogin", "补查教务学籍卡");
+        let result = client.fetch_student_info().await;
+        timer.finish(Some(serde_json::json!({ "ok": result.is_ok() })));
+        if let Ok(profile_payload) = result {
             resolved_student_id = pick_student_id_from_info_payload(&profile_payload);
         }
     }
@@ -1351,7 +1297,9 @@ pub(crate) async fn chaoxing_password_login_with_client(
     }
 
     // 密码登录前先清理旧会话状态，防止历史账号 Cookie 干扰本次登录或混入新会话。
-    client.reset_http_state();
+    client
+        .reset_http_state()
+        .map_err(|_| "无法初始化登录会话".to_string())?;
     client.clear_electricity_session();
     client.last_password = None;
     let page = load_chaoxing_login_page(client).await?;
@@ -1460,7 +1408,9 @@ pub(crate) async fn chaoxing_password_login(
     account: String,
     password: String,
 ) -> Result<ChaoxingLoginResult, String> {
+    let lock_timer = ScopedTimer::start("ChaoxingLogin", "等待客户端可用");
     let mut client = state.client.write().await;
+    lock_timer.finish(None);
     chaoxing_password_login_with_client(&mut client, &account, &password).await
 }
 
@@ -1539,48 +1489,29 @@ pub(crate) async fn logout(state: State<'_, AppState>) -> Result<(), String> {
 pub(crate) async fn restore_session(
     state: State<'_, AppState>,
     cookies: String,
+    student_id: Option<String>,
 ) -> Result<UserInfo, String> {
     application::AuthService::new(application::ApplicationContext::new(
         state.client.clone(),
         DB_FILENAME,
     ))
-    .restore_session(&cookies)
+    .restore_for_target(Some(&cookies), student_id.as_deref())
     .await
     .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub(crate) async fn restore_latest_session(state: State<'_, AppState>) -> Result<UserInfo, String> {
-    let session = db::get_latest_user_session(DB_FILENAME)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "无可疑历史会话".to_string())?;
-
-    if session.cookies.trim().is_empty() {
-        return Err("历史会话缺少 cookies".to_string());
-    }
-
-    let mut client = state.client.write().await;
-    let user_info = client
-        .restore_session(&session.cookies)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if !session.password.is_empty() {
-        client.set_credentials(user_info.student_id.clone(), session.password);
-    }
-    if !session.one_code_token.is_empty() {
-        let expires_at = chrono::DateTime::parse_from_rfc3339(&session.token_expires_at)
-            .ok()
-            .map(|dt| dt.with_timezone(&chrono::Utc));
-        let refresh = if session.refresh_token.trim().is_empty() {
-            None
-        } else {
-            Some(session.refresh_token)
-        };
-        client.set_electricity_session(session.one_code_token, refresh, expires_at);
-    }
-
-    Ok(user_info)
+pub(crate) async fn restore_latest_session(
+    state: State<'_, AppState>,
+    student_id: Option<String>,
+) -> Result<UserInfo, String> {
+    application::AuthService::new(application::ApplicationContext::new(
+        state.client.clone(),
+        DB_FILENAME,
+    ))
+    .restore_for_target(None, student_id.as_deref())
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// 解析本地可恢复的门户凭据（DB 会话密码 + 密钥环双键），供自动重登判定。
@@ -1678,9 +1609,31 @@ pub(crate) async fn set_offline_user_context(
 }
 
 #[tauri::command]
-pub(crate) async fn get_cookies(state: State<'_, AppState>) -> Result<String, String> {
+pub(crate) async fn checkpoint_session(
+    state: State<'_, AppState>,
+    student_id: String,
+) -> Result<bool, String> {
+    application::AuthService::new(application::ApplicationContext::new(
+        state.client.clone(),
+        DB_FILENAME,
+    ))
+    .checkpoint_session(student_id)
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn get_cookies(
+    state: State<'_, AppState>,
+    student_id: Option<String>,
+) -> Result<String, String> {
     let client = state.client.read().await;
-    Ok(client.get_cookies())
+    match student_id {
+        Some(id) => client
+            .cookies_for_account(&id)
+            .ok_or_else(|| "当前登录会话不可用".to_owned()),
+        None => Ok(client.get_cookies()),
+    }
 }
 
 #[tauri::command]

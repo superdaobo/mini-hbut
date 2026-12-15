@@ -423,7 +423,7 @@ mod tests {
         // 本测试旧版在 set/get 失败时静默 return，防线全空，bug 存活近两个月。
         // 现改为硬断言：实例 A 写入成功后，独立实例 B 必须读到同值，否则 panic。
         const SERVICE: &str = "mini-hbut-identity-ci-probe";
-        const ACCOUNT: &str = "roundtrip-probe";
+        let account = format!("roundtrip-probe-{}", std::process::id());
 
         // 探测值带时间戳，避免历史残留条目干扰断言
         let value = format!(
@@ -435,7 +435,7 @@ mod tests {
         );
 
         // 实例 A：写入探测值
-        let writer = RealKeyring::with_account(SERVICE, ACCOUNT);
+        let writer = RealKeyring::with_account(SERVICE, &account);
         if let Err(err) = writer.set_secret(&value) {
             if !set_error_may_skip_env() {
                 panic!(
@@ -447,7 +447,7 @@ mod tests {
         }
 
         // 实例 B：全新句柄读取（等价于进程重启后的持久化读取路径，mock 存储在此必然失守）
-        let reader = RealKeyring::with_account(SERVICE, ACCOUNT);
+        let reader = RealKeyring::with_account(SERVICE, &account);
         let loaded = match reader.get_secret() {
             Ok(v) => v,
             Err(err) => {

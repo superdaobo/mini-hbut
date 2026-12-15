@@ -22,10 +22,11 @@
 
 冷启动仍由 setup 一次性 `spawn_http_server`；ensure 仅在健康失败时二次拉起。
 
-开发构建（`debug_assertions`）下调试接口默认可用；正式包需：
+## 调试能力的构建范围
 
-- 环境变量 `HBUT_DEBUG_ENABLE_BRIDGE_TOOLS=1`，或
-- 调用 `set_debug_runtime_config({ enableBridgeTools: true })`
+上述矩阵说明业务 HTTP Bridge 的启停情况。正式包仍提供校内业务所需的本地接口，但不编译调试路由、截图和脚本执行命令。旧配置及环境变量均无法在正式包中重新开启这些能力。热更新配置仍独立生效。
+
+下列调试接口仅适用于开启 `bridge` 特性且启用 `debug_assertions` 的开发构建。调试客户端还要求前端运行在 Vite 开发模式。可以使用 `HBUT_DEBUG_ENABLE_BRIDGE_TOOLS=0` 在开发时关闭调试工具。
 
 ## 运行时日志（推荐）
 

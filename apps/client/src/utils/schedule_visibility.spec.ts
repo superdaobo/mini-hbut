@@ -147,6 +147,28 @@ describe('schedule visibility domain (#867)', () => {
     expect(filterVisibleOfficialCourses(studentId, semester, [course])).toEqual([])
   })
 
+  it('combines hidden weeks from matching course keys and legacy source IDs in one snapshot', () => {
+    const course = official({ weeks: [1, 2, 3, 4] })
+    const custom = { ...course, is_custom: true }
+    const record = { representative: course, source_ids: [course.id] }
+    replaceScheduleVisibilityFromCloud(studentId, {
+      by_semester: {},
+      by_semester_weeks: {
+        [semester]: [
+          { ...record, key: buildOfficialCourseIdentityKey(course), removed_weeks: [1] },
+          { ...record, key: 'previous-key', removed_weeks: [2] },
+          { ...record, key: 'another-previous-key', removed_weeks: [2, 3] }
+        ]
+      }
+    })
+    vi.mocked(localStorage.getItem).mockClear()
+    const visible = filterVisibleOfficialCourses(studentId, semester, [course, custom])
+    expect(visible[0]).toEqual({ ...course, weeks: [4], weeks_text: '4周' })
+    expect(visible[1]).toBe(custom)
+    expect(localStorage.getItem).toHaveBeenCalledTimes(1)
+    expect(course.weeks).toEqual([1, 2, 3, 4])
+  })
+
   it('restores a week-scoped removal without changing the official source course', () => {
     const course = official({ weeks: [1, 2, 3] })
     const record = removeOfficialCourseFromSchedule(studentId, semester, course, [course], {

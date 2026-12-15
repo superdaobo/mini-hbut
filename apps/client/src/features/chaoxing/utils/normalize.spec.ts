@@ -7,6 +7,7 @@ import {
   mediaErrorMessage,
   normalizeCourse,
   normalizeCourseCover,
+  normalizeKnowledge,
   normalizeSection,
   normalizeTaskItem,
   pieGradientOf,
@@ -19,6 +20,31 @@ import {
 } from './normalize'
 
 describe('chaoxing normalize 基础工具', () => {
+  it('任务点核验失败时，不将章节页估算的已完成状态当成准确信息', () => {
+    expect(normalizeKnowledge({ completed: true, progress_partial: true }))
+      .toMatchObject({ completed: false, progressUnknown: true })
+  })
+
+  it('任务与章节使用相同的完成标记，字符串 0 和 false 仍是未完成', () => {
+    for (const flag of [0, '0', false, 'false', ' FALSE ']) {
+      expect(normalizeKnowledge({ completed: flag }).completed).toBe(false)
+      expect(normalizeTaskItem({ isPassed: flag }).completed).toBe(false)
+      expect(normalizeTaskItem({ isPassed: flag }).status).toBe('未完成')
+    }
+    for (const flag of [1, '1', true, 'true']) {
+      expect(normalizeKnowledge({ completed: flag }).completed).toBe(true)
+      expect(normalizeTaskItem({ isPassed: flag }).completed).toBe(true)
+    }
+  })
+
+  it('缺少任务 id 时相同列表更新后仍能复用同一行', () => {
+    const task = { name: '小节练习' }
+    const first = [task, task].map(normalizeTaskItem)
+    const second = [task, task].map(normalizeTaskItem)
+    expect(first.map(item => item.id)).toEqual(second.map(item => item.id))
+    expect(first[0].id).not.toEqual(first[1].id)
+  })
+
   it('safeText：空值转空串，其余 trim', () => {
     expect(safeText(null)).toBe('')
     expect(safeText(undefined)).toBe('')

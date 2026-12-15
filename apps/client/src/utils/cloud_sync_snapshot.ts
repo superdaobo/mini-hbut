@@ -167,7 +167,7 @@ const replaceAuthoritativeGradeCaches = (
   // 直接按权威列表累积，避免再走「无列表回退本地」分支。
   const gradesSnapshot = accumulateGradeSnapshot([{ semester: '', list }])
   // 先清掉同前缀分片，避免教务已删除学期/成绩残留。
-  clearCacheByPrefix(`grades:${sid}`)
+  clearCacheByPrefix(`grades:${sid}:`)
   setCachedData(`grades:${sid}`, { success: true, data: gradesSnapshot.all })
   Object.entries(gradesSnapshot.bySemester).forEach(([semester, semesterList]) => {
     const sem = normalizeSemesterFromText(semester)

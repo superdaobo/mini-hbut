@@ -20,10 +20,40 @@ use crate::http_client::HbutClient;
 
 pub(crate) type DynError = Box<dyn Error + Send + Sync>;
 
+/// 仅用于写在代码中的固定模式。每个解析器按需编译一次，也缓存编译失败。
+pub(super) struct StaticPattern {
+    source: &'static str,
+    compiled: std::sync::OnceLock<Option<regex::Regex>>,
+}
+
+impl StaticPattern {
+    pub(super) const fn new(source: &'static str) -> Self {
+        Self {
+            source,
+            compiled: std::sync::OnceLock::new(),
+        }
+    }
+
+    pub(super) fn get(&self) -> Option<&regex::Regex> {
+        self.compiled
+            .get_or_init(|| regex::Regex::new(self.source).ok())
+            .as_ref()
+    }
+}
+
+#[test]
+fn invalid_patterns_are_recoverable_and_valid_patterns_are_shared() {
+    static BROKEN: StaticPattern = StaticPattern::new("(");
+    static VALID: StaticPattern = StaticPattern::new("课程");
+    assert!(BROKEN.get().is_none());
+    assert!(matches!((VALID.get(), VALID.get()), (Some(a), Some(b)) if std::ptr::eq(a,b)));
+}
+
 pub(crate) const PLATFORM_CHAOXING: &str = "chaoxing";
 pub(crate) const PLATFORM_YUKETANG: &str = "yuketang";
 pub(crate) const CACHE_OVERVIEW: &str = "online_learning_overview_cache";
 pub(crate) const CACHE_CHAOXING_COURSES: &str = "online_learning_chaoxing_courses_cache";
+pub(crate) const CACHE_CHAOXING_TASKS: &str = "online_learning_tasks_cache";
 pub(crate) const CACHE_CHAOXING_OUTLINE: &str = "online_learning_chaoxing_outline_cache";
 pub(crate) const CACHE_CHAOXING_PROGRESS: &str = "online_learning_chaoxing_progress_cache";
 pub(crate) const CACHE_YUKETANG_COURSES: &str = "online_learning_yuketang_courses_cache";
@@ -155,7 +185,28 @@ pub(crate) fn save_platform_state(
     cookie_blob: String,
     meta: Value,
 ) {
-    let record = OnlineLearningPlatformStateRecord {
+    let record = platform_state_record(
+        student_id,
+        platform,
+        connected,
+        account_id,
+        display_name,
+        cookie_blob,
+        meta,
+    );
+    let _ = db::save_online_learning_platform_state(crate::DB_FILENAME, &record);
+}
+
+pub(crate) fn platform_state_record(
+    student_id: &str,
+    platform: &str,
+    connected: bool,
+    account_id: String,
+    display_name: String,
+    cookie_blob: String,
+    meta: Value,
+) -> OnlineLearningPlatformStateRecord {
+    OnlineLearningPlatformStateRecord {
         student_id: student_id.to_string(),
         platform: platform.to_string(),
         connected,
@@ -165,8 +216,7 @@ pub(crate) fn save_platform_state(
         meta_json: serde_json::to_string(&meta).unwrap_or_else(|_| "{}".to_string()),
         sync_time: now_sync_time(),
         updated_at: now_date_time(),
-    };
-    let _ = db::save_online_learning_platform_state(crate::DB_FILENAME, &record);
+    }
 }
 
 pub(crate) fn resolve_student_id(

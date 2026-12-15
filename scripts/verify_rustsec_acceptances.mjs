@@ -75,8 +75,14 @@ function assertParents(pkg, expected) {
   }
 }
 
+function pinIfPresent(name, version, reason) {
+  const drift = metadata.packages.find(pkg => pkg.name === name && pkg.version !== version)
+  if (drift) fail(`${reason}: expected ${name}@${version}, got ${packageKey(drift)}`)
+}
+
 // Patched minimums selected during Phase 2A. Exact lock versions make drift reviewable.
-requirePackage('crossbeam-epoch', '0.9.20', 'RUSTSEC-2026-0204 patch')
+// The slim image feature set removed rayon. Check every copy if it returns.
+pinIfPresent('crossbeam-epoch', '0.9.20', 'RUSTSEC-2026-0204 patch')
 requirePackage('anyhow', '1.0.103', 'RUSTSEC-2026-0190 patch')
 requirePackage('event-listener', '5.4.2', 'RUSTSEC-2026-0221 patch')
 requirePackage('memmap2', '0.9.11', 'RUSTSEC-2026-0186 patch')

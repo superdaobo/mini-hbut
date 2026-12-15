@@ -36,6 +36,7 @@ class GradesNotificationSender(private val context: Context) : GradesNotifier {
         ensureChannel(context)
         // 3. 发送通知（不携带成绩明细，只提示变化）
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setContentIntent(NotificationDestination.GRADES.pendingIntent(context))
             .setSmallIcon(R.drawable.ic_stat_mini_hbut)
             .setContentTitle("成绩有更新")
             .setContentText("检测到成绩变化，请打开 Mini-HBUT 查看详情。")

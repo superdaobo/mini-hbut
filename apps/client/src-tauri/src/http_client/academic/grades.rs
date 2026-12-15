@@ -15,7 +15,7 @@ impl HbutClient {
 
         println!("[调试] 获取成绩: {}", grades_url);
 
-        // 使用正‘的成╂煡璇㈠弬鏁?
+        // 教务系统按页返回成绩，沿用已验证的字段集合。
         let params = [
             ("fxbz", "0"),
             ("gridtype", "jqgrid"),
@@ -40,16 +40,16 @@ impl HbutClient {
                 .send()
                 .await?;
             let status = response.status();
-            let final_url = response.url().to_string();
-            println!("[调试] 成绩响应状态: {}, 地址: {}", status, final_url);
+            let final_url = response.url().as_str();
+            println!("[调试] 成绩响应状态: {}", status);
 
-            if looks_like_academic_maintenance_url(&final_url) {
+            if looks_like_academic_maintenance_url(final_url) {
                 return Err(
                     "超星教务入口当前维护或异常（502），请稍后重试或使用融合门户登录".into(),
                 );
             }
 
-            if looks_like_academic_login_url(&final_url) {
+            if looks_like_academic_login_url(final_url) {
                 if self.prefer_chaoxing_jwxt
                     && !repaired
                     && self.ensure_chaoxing_academic_session().await
@@ -61,22 +61,16 @@ impl HbutClient {
                 return Err("会话已过期，请重新登录".into());
             }
 
+            if !status.is_success() {
+                return Err(format!("成绩接口请求失败: HTTP {}", status.as_u16()).into());
+            }
             break response.text().await?;
         };
         println!("[调试] 成绩响应长度: {}", text.len());
 
-        // 尝试解析 JSON
-        let json: serde_json::Value = match serde_json::from_str(&text) {
-            Ok(v) => v,
-            Err(e) => {
-                println!("[调试] 成绩 JSON 解析失败: {}", e);
-                println!(
-                    "[调试] 响应预览: {}",
-                    &text.chars().take(200).collect::<String>()
-                );
-                return Err(format!("成绩数据解析失败: {}", e).into());
-            }
-        };
+        // 成绩响应可能包含个人信息，解析失败不输出响应正文。
+        let json: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| format!("成绩数据解析失败: {e}"))?;
 
         parser::parse_grades(&json)
     }
@@ -91,20 +85,7 @@ impl HbutClient {
             return Ok(grades);
         }
 
-        // 收集所有唯一学期
-        let mut semesters: Vec<String> = grades
-            .iter()
-            .filter_map(|g| {
-                let t = g.term.trim();
-                if t.is_empty() {
-                    None
-                } else {
-                    Some(t.to_string())
-                }
-            })
-            .collect();
-        semesters.sort();
-        semesters.dedup();
+        let semesters = crate::grade::grade_terms(&grades);
 
         // 对每个学期获取课程教师数据
         let mut teacher_map: std::collections::HashMap<String, String> =

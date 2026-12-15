@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, useId, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch } from 'vue'
 import axios from 'axios'
 import { fetchRemoteConfig, applyOcrRuntimeConfig, getStoredOcrConfig } from '../utils/remote_config.js'
 import { invokeNative as invoke, isTauriRuntime } from '../platform/native'
@@ -18,10 +18,8 @@ import {
   seedTestAccountCaches
 } from '../utils/test_account_fixtures.js'
 import {
-  buildHbutAccountKey,
   loadChaoxingRememberedPassword,
   loadPortalRememberedPassword,
-  saveRememberedCredential,
   syncPortalRememberCredential
 } from '../utils/credential_storage.js'
 import {
@@ -58,6 +56,7 @@ import {
 } from '../app/coordinators/loginOutcome'
 import { useAuthStore } from '../stores'
 import { useLocale } from '../utils/app_i18n'
+import LoginAgreement from '../features/auth/LoginAgreement.vue'
 
 const { t } = useLocale()
 
@@ -91,18 +90,7 @@ const LOGIN_TEMP_FLAG_KEY = 'hbu_login_temporary'
 const LOGOUT_REASON_KEY = 'hbu_logout_reason'
 const TEMP_SESSION_EXPIRED_REASON = 'temp_session_expired'
 
-const LOGIN_MODES = [
-  {
-    key: 'portal',
-    titleKey: 'login.mode.portalTitle',
-    descKey: 'login.mode.portalDesc'
-  },
-  {
-    key: 'chaoxing',
-    titleKey: 'login.mode.chaoxingTitle',
-    descKey: 'login.mode.chaoxingDesc'
-  }
-]
+const LOGIN_MODES = ['portal', 'chaoxing']
 
 /**
  * 登录身份：学生端 / 教师端。
@@ -131,15 +119,17 @@ const isTeacherRole = computed(() => loginRole.value === 'teacher')
  */
 const switchRole = (role) => {
   const next = IDENTITY_ROLES.some((item) => item.key === role) ? role : 'student'
-  if (next === loginRole.value) return
+  if (next === loginRole.value || loading.value) return
   loginRole.value = next
   writeLoginRole(next)
   statusMsg.value = ''
   clearDebugLogs()
   // 教师端只支持门户账号密码；从教师端切回学生端时保留用户原先选择的模式
-  if (next === 'teacher') {
-    switchMode('portal')
-  }
+  portalQrVisible.value = false
+  chaoxingQrVisible.value = false
+  resetQrState()
+  resetCxQrState()
+  switchMode(resolveInitialMode())
   // 切换身份后必须按新身份重新预填：两个身份的账号体系不同，
   // 不能把上一个身份的账号密码留在输入框里
   void hydrateRememberedCredentials(next)
@@ -153,7 +143,7 @@ const normalizeModeKey = (mode) => {
   return raw
 }
 
-const isKnownMode = (mode) => LOGIN_MODES.some((item) => item.key === mode)
+const isKnownMode = (mode) => LOGIN_MODES.includes(mode)
 const resolveInitialMode = () => {
   // 教师端只提供门户账号密码（教师不使用学习通）
   if (isTeacherRole.value) return 'portal'
@@ -165,20 +155,20 @@ const resolveInitialMode = () => {
 }
 
 const activeMode = ref(resolveInitialMode())
-// 登录入口元信息（t() 化，模板里经 currentModeMeta 展示）
-const currentModeMeta = computed(() => {
-  const meta = LOGIN_MODES.find((item) => item.key === activeMode.value) || LOGIN_MODES[0]
-  return {
-    key: meta.key,
-    title: t(meta.titleKey),
-    desc: t(meta.descKey)
-  }
-})
+const formId = useId()
 const username = ref('')
 const password = ref('')
 const chaoxingAccount = ref('')
 const chaoxingPassword = ref('')
-const rememberMe = ref(true)
+const portalRemember = ref(localStorage.getItem('hbu_remember') !== 'false')
+const chaoxingRemember = ref(localStorage.getItem(CHAOXING_REMEMBER_KEY) !== 'false')
+const rememberMe = computed({
+  get: () => activeMode.value === 'chaoxing' ? chaoxingRemember.value : portalRemember.value,
+  set: value => {
+    if (activeMode.value === 'chaoxing') chaoxingRemember.value = value
+    else portalRemember.value = value
+  }
+})
 const agreePolicy = ref(true)
 // #932：登录期间切走再切回时，沿用模块级单飞门的在飞状态，避免丢失「登录中」
 const loading = ref(!resetLoginGateIfStale() && isLoginInFlight())
@@ -210,6 +200,7 @@ let ocrReadyInFlight = null
 let ocrReadyAt = 0
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
+const PORTAL_FORGET_PWD_URL = 'https://auth.hbut.edu.cn/retrieve-password/retrievePassword/index.html?service=https%3A%2F%2Fe.hbut.edu.cn%2Flogin%23%2F#/'
 const CHAOXING_FORGET_PWD_URL = 'https://passport2.chaoxing.com/pwd/findpwd?version=1&fid=0&flushCookie=true&independentId=0&refer=https%3A%2F%2Fi.chaoxing.com'
 
 const isPortalMode = computed(() => activeMode.value === 'portal')
@@ -401,7 +392,7 @@ const applyPortalLoginResult = async (result, { method = LOGIN_METHOD_PORTAL_PAS
   // 本地凭据保存不影响会话成功反馈；即使用户切页，快照仍独立完成。
   void (async () => {
     try {
-      await savePortalCredentials(credentials)
+      localStorage.setItem('hbu_remember', String(credentials.remember))
       await syncPortalRememberCredential({
         username: credentials.account,
         studentId: sid,
@@ -461,18 +452,6 @@ const resumeInFlightLogin = async () => {
     }
   } finally {
     if (seq === resumeWatchSeq) loading.value = false
-  }
-}
-
-const savePortalCredentials = async ({ account, secret, remember }) => {
-  if (remember) {
-    localStorage.setItem('hbu_remember', 'true')
-    await saveRememberedCredential(buildHbutAccountKey(account), secret)
-    localStorage.removeItem('hbu_credentials')
-  } else {
-    localStorage.removeItem('hbu_credentials')
-    localStorage.setItem('hbu_remember', 'false')
-    await saveRememberedCredential(buildHbutAccountKey(account), '')
   }
 }
 
@@ -762,7 +741,7 @@ const switchMode = (mode) => {
 }
 
 const handleKeyPress = (event) => {
-  if (event.key !== 'Enter' || loading.value) return
+  if (event.isComposing || event.key !== 'Enter' || loading.value) return
   if (isPortalMode.value) {
     handlePasswordLogin()
     return
@@ -778,12 +757,14 @@ watch(
     if (isTeacherRole.value) return
     const nextMode = normalizeModeKey(mode)
     if (isKnownMode(nextMode) && nextMode !== activeMode.value) {
-      activeMode.value = nextMode
+      switchMode(nextMode)
     }
   }
 )
 
 watch(activeMode, (mode) => {
+  // Teacher login uses the portal without replacing the preferred student entry.
+  if (isTeacherRole.value) return
   localStorage.setItem(LOGIN_MODE_PREF_KEY, mode)
   emit('switchMode', mode)
 })
@@ -794,14 +775,12 @@ const hydrateRememberedCredentials = async (role = loginRole.value) => {
   const hydration = ++credentialsHydration
   const requests = []
   const savedUsername = readLoginFormAccount(role)
-  const savedRemember = localStorage.getItem('hbu_remember')
-  if (savedRemember !== 'false' && savedUsername) {
+  if (portalRemember.value && savedUsername) {
     if (username.value !== savedUsername) password.value = ''
     username.value = savedUsername
-    rememberMe.value = true
     const previousPassword = password.value
     requests.push(loadPortalRememberedPassword(savedUsername).then((saved) => {
-      if (hydration === credentialsHydration && role === loginRole.value &&
+      if (hydration === credentialsHydration && role === loginRole.value && portalRemember.value &&
           username.value === savedUsername && password.value === previousPassword) password.value = saved
     }))
   } else {
@@ -810,34 +789,30 @@ const hydrateRememberedCredentials = async (role = loginRole.value) => {
     password.value = ''
   }
 
-  const savedCxRemember = localStorage.getItem(CHAOXING_REMEMBER_KEY)
-  const savedCxAccount = localStorage.getItem(CHAOXING_ACCOUNT_KEY)
-  if (savedCxRemember !== 'false' && savedCxAccount) {
+  const savedCxAccount = role === 'teacher' ? null : localStorage.getItem(CHAOXING_ACCOUNT_KEY)
+  if (chaoxingRemember.value && savedCxAccount) {
     if (chaoxingAccount.value !== savedCxAccount) chaoxingPassword.value = ''
     chaoxingAccount.value = savedCxAccount
-    rememberMe.value = true
     const previousPassword = chaoxingPassword.value
     requests.push(loadChaoxingRememberedPassword(savedCxAccount).then((saved) => {
-      if (hydration === credentialsHydration && chaoxingAccount.value === savedCxAccount &&
+      if (hydration === credentialsHydration && chaoxingRemember.value && chaoxingAccount.value === savedCxAccount &&
           chaoxingPassword.value === previousPassword) chaoxingPassword.value = saved
     }))
+  } else {
+    chaoxingAccount.value = ''
+    chaoxingPassword.value = ''
   }
   await Promise.all(requests)
 }
 
-onMounted(async () => {
-  const savedMode = normalizeModeKey(localStorage.getItem(LOGIN_MODE_PREF_KEY))
-  if (isKnownMode(savedMode) && savedMode !== activeMode.value) {
-    activeMode.value = savedMode
-  }
-
+onMounted(() => {
   const reason = String(localStorage.getItem(LOGOUT_REASON_KEY) || '').trim()
   if (reason === TEMP_SESSION_EXPIRED_REASON) {
     statusMsg.value = t('login.status.tempSessionExpired')
     localStorage.removeItem(LOGOUT_REASON_KEY)
   }
 
-  await hydrateRememberedCredentials()
+  void hydrateRememberedCredentials()
   refreshLoginCooldown()
 
   void ensureOcrEndpointReady().catch((e) => {
@@ -868,6 +843,7 @@ onDeactivated(() => {
 
 onBeforeUnmount(() => {
   credentialsHydration += 1
+  resumeWatchSeq += 1
   if (cooldownTimer !== null) {
     window.clearTimeout(cooldownTimer)
     cooldownTimer = null
@@ -879,29 +855,35 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="login-container">
-    <div class="logo">
-      <img class="logo-img" :src="appIconSmUrl" alt="Mini-HBUT" />
+    <div class="login-heading">
+      <img class="logo-img" :src="appIconSmUrl" alt="" />
+      <div>
+        <h2>{{ t('login.title') }}</h2>
+        <p class="subtitle">{{ isTeacherRole ? t('login.role.teacherCapsule') : isChaoxingMode ? t('login.mode.chaoxingTitle') : t('login.subtitle') }}</p>
+      </div>
     </div>
-    <h2>{{ t('login.title') }}</h2>
-    <p class="subtitle">{{ t('login.subtitle') }}</p>
 
-    <div class="entry-switch role-switch" role="tablist" :aria-label="t('login.role.switchAria')">
+    <div class="entry-switch role-switch" role="group" :aria-label="t('login.role.switchAria')">
       <span class="entry-slider" :class="{ 'is-teacher': isTeacherRole }"></span>
       <button
         v-for="roleOption in IDENTITY_ROLES"
         :key="roleOption.key"
         class="entry-btn"
         :class="{ active: loginRole === roleOption.key }"
+        :aria-pressed="loginRole === roleOption.key"
+        :disabled="loading"
         @click="switchRole(roleOption.key)"
       >
         {{ t(roleOption.labelKey) }}
       </button>
     </div>
-    <div v-if="!isTeacherRole" class="entry-switch" role="tablist" :aria-label="t('login.entry.switchAria')">
+    <div v-if="!isTeacherRole" class="entry-switch" role="group" :aria-label="t('login.entry.switchAria')">
       <span class="entry-slider" :class="{ 'is-chaoxing': isChaoxingMode }"></span>
       <button
         class="entry-btn"
         :class="{ active: isPortalMode }"
+        :aria-pressed="isPortalMode"
+        :disabled="loading"
         @click="switchMode('portal')"
       >
         {{ t('login.mode.portal') }}
@@ -909,12 +891,13 @@ onBeforeUnmount(() => {
       <button
         class="entry-btn"
         :class="{ active: isChaoxingMode }"
+        :aria-pressed="isChaoxingMode"
+        :disabled="loading"
         @click="switchMode('chaoxing')"
       >
         {{ t('login.mode.chaoxing') }}
       </button>
     </div>
-    <p class="mode-capsule">{{ isTeacherRole ? t('login.role.teacherCapsule') : currentModeMeta.title }}</p>
 
     <div v-if="loading" class="progress-container">
       <div class="loading-spinner">
@@ -926,8 +909,9 @@ onBeforeUnmount(() => {
     <div v-else class="form-container">
       <template v-if="isPortalMode">
         <div class="input-group">
-          <label>{{ isTeacherRole ? t('login.label.teacherId') : t('login.label.studentId') }}</label>
+          <label :for="formId + '-account'">{{ isTeacherRole ? t('login.label.teacherId') : t('login.label.studentId') }}</label>
           <input
+            :id="formId + '-account'"
             v-model="username"
             type="text"
             :placeholder="isTeacherRole ? t('login.placeholder.teacherId') : t('login.placeholder.studentId')"
@@ -937,45 +921,78 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="input-group">
-          <label>{{ t('login.label.password') }}</label>
+          <label :for="formId + '-password'">{{ t('login.label.password') }}</label>
           <input
+            :id="formId + '-password'"
             v-model="password"
             type="password"
             :placeholder="t('login.placeholder.password')"
             @keypress="handleKeyPress"
           />
         </div>
-
-        <div class="checkbox-group">
-          <label class="checkbox-label">
-            <input type="checkbox" v-model="rememberMe" class="real-checkbox" />
-            <span class="custom-checkbox"></span>
-            {{ t('login.rememberPassword') }}
-          </label>
+      </template>
+      <template v-else-if="isChaoxingMode">
+        <div class="input-group">
+          <label :for="formId + '-account'">{{ t('login.label.cxAccount') }}</label>
+          <input
+            :id="formId + '-account'"
+            v-model="chaoxingAccount"
+            type="text"
+            :placeholder="t('login.placeholder.cxAccount')"
+            maxlength="40"
+            @keypress="handleKeyPress"
+          />
         </div>
 
-        <button
-          class="login-btn"
-          :disabled="!canSubmitPasswordLogin"
-          @click="handlePasswordLogin"
-        >
+        <div class="input-group">
+          <label :for="formId + '-password'">{{ t('login.label.cxPassword') }}</label>
+          <input
+            :id="formId + '-password'"
+            v-model="chaoxingPassword"
+            type="password"
+            :placeholder="t('login.placeholder.password')"
+            maxlength="40"
+            @keypress="handleKeyPress"
+          />
+        </div>
+      </template>
+
+      <div class="login-options">
+        <label class="checkbox-label">
+          <input type="checkbox" v-model="rememberMe" class="real-checkbox" />
+          <span class="custom-checkbox" aria-hidden="true"></span>
+          {{ t('login.rememberPassword') }}
+        </label>
+        <a class="forgot-link" :href="isPortalMode ? PORTAL_FORGET_PWD_URL : CHAOXING_FORGET_PWD_URL"
+          target="_blank" rel="noopener noreferrer">
+          {{ t('login.btn.forgotPassword') }}
+        </a>
+      </div>
+
+      <LoginAgreement v-model="agreePolicy" @show-legal="emit('showLegal', $event)" />
+
+      <p
+        v-if="statusMsg" role="status"
+        class="status-msg"
+        :class="{ error: statusMsg.includes('⚠️') || statusMsg.includes('❌') }"
+      >
+        {{ statusMsg }}
+      </p>
+
+      <div class="login-actions">
+        <button type="button" class="login-btn"
+          :disabled="isPortalMode ? !canSubmitPasswordLogin : !canSubmitChaoxingPasswordLogin"
+          @click="isPortalMode ? handlePasswordLogin() : handleChaoxingPasswordLogin()">
           {{ t('login.btn.signIn') }}
         </button>
+        <button type="button" class="qr-action"
+          :aria-expanded="isPortalMode ? portalQrVisible : chaoxingQrVisible"
+          @click="isPortalMode ? openPortalQrPanel() : openChaoxingQrPanel()">
+          {{ t('login.btn.qrSignIn') }}
+        </button>
+      </div>
 
-        <div class="action-pills">
-          <a
-            class="action-pill action-pill-link"
-            href="https://auth.hbut.edu.cn/retrieve-password/retrievePassword/index.html?service=https%3A%2F%2Fe.hbut.edu.cn%2Flogin%23%2F#/"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {{ t('login.btn.forgotPassword') }}
-          </a>
-          <button class="action-pill action-pill-btn" @click="openPortalQrPanel()">
-            {{ t('login.btn.qrSignIn') }}
-          </button>
-        </div>
-
+      <template v-if="isPortalMode">
         <transition name="fade-slide">
           <div v-if="portalQrVisible" class="qr-panel">
             <div class="qr-panel-head">
@@ -1000,61 +1017,7 @@ onBeforeUnmount(() => {
           <span class="info-text">{{ t('login.ocr.configPrefix') }}{{ ocrConfigMode }}</span>
         </div>
       </template>
-
       <template v-else-if="isChaoxingMode">
-        <div class="input-group">
-          <label>{{ t('login.label.cxAccount') }}</label>
-          <input
-            v-model="chaoxingAccount"
-            type="text"
-            :placeholder="t('login.placeholder.cxAccount')"
-            maxlength="40"
-            @keypress="handleKeyPress"
-          />
-        </div>
-
-        <div class="input-group">
-          <label>{{ t('login.label.cxPassword') }}</label>
-          <input
-            v-model="chaoxingPassword"
-            type="password"
-            :placeholder="t('login.placeholder.password')"
-            maxlength="40"
-            @keypress="handleKeyPress"
-          />
-        </div>
-
-        <div class="checkbox-group">
-          <label class="checkbox-label">
-            <input type="checkbox" v-model="rememberMe" class="real-checkbox" />
-            <span class="custom-checkbox"></span>
-            {{ t('login.rememberPassword') }}
-          </label>
-        </div>
-
-        <button
-          class="login-btn"
-          :disabled="!canSubmitChaoxingPasswordLogin"
-          @click="handleChaoxingPasswordLogin"
-        >
-          {{ t('login.btn.signIn') }}
-        </button>
-
-        <div class="action-pills">
-          <a
-            class="action-pill action-pill-link"
-            :href="CHAOXING_FORGET_PWD_URL"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {{ t('login.btn.forgotPassword') }}
-          </a>
-          <button class="action-pill action-pill-btn" @click="openChaoxingQrPanel()">
-            {{ t('login.btn.qrSignIn') }}
-          </button>
-          <span class="action-pill action-pill-note">{{ t('login.cx.limitedBadge') }}</span>
-        </div>
-
         <transition name="fade-slide">
           <div v-if="chaoxingQrVisible" class="qr-panel">
             <div class="qr-panel-head">
@@ -1080,27 +1043,8 @@ onBeforeUnmount(() => {
         </div>
       </template>
 
-      <div class="checkbox-group agreement">
-        <label class="checkbox-label checkbox-label--agreement">
-          <input type="checkbox" v-model="agreePolicy" class="real-checkbox" />
-          <span class="custom-checkbox"></span>
-          <span class="agreement-text">{{ t('login.agreement.prefix') }}</span>
-          <button type="button" class="link-btn" @click="emit('showLegal', 'disclaimer')">{{ t('login.agreement.disclaimer') }}</button>
-          <span class="agreement-text">{{ t('login.agreement.and') }}</span>
-          <button type="button" class="link-btn" @click="emit('showLegal', 'privacy')">{{ t('login.agreement.privacy') }}</button>
-        </label>
-      </div>
-
       <p class="non-official-disclaimer">{{ NON_OFFICIAL_DISCLAIMER_ZH }}</p>
       <p class="non-official-disclaimer non-official-disclaimer--en">{{ NON_OFFICIAL_DISCLAIMER_EN }}</p>
-
-      <p
-        v-if="statusMsg"
-        class="status-msg"
-        :class="{ error: statusMsg.includes('⚠️') || statusMsg.includes('❌') }"
-      >
-        {{ statusMsg }}
-      </p>
     </div>
   </div>
 </template>

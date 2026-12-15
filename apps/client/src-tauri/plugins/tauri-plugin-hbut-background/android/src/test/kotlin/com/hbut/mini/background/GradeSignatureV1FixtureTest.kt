@@ -14,6 +14,15 @@ import java.io.File
 class GradeSignatureV1FixtureTest {
 
     @Test
+    fun `academic response matches shared first baseline`() {
+        val body = File(FIXTURE_DIR, "grades-response.json").readText()
+        val result = GradesParser.parseResponse(HttpResponse("https://example.test", 200, body, "application/json"))
+        val records = (result as GradesParseResult.Success).records
+        assertEquals(3, records.size)
+        assertEquals(hashOf(loadFixture(), "first-baseline"), GradeSignatureV1.compute(records))
+    }
+
+    @Test
     fun `fixture cases match kotlin implementation`() {
         val fixture = loadFixture()
         val cases = fixture.getJSONArray("cases")

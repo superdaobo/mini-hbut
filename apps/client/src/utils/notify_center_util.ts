@@ -3,14 +3,16 @@
  * 课表合并等纯逻辑。通知检查在 ./notify_center_checks.ts，编排在 ./notify_center.ts。
  */
 import { LONG_TTL, getCachedData } from './api.js'
+import { LOW_METER_KWH } from '../domain/electricity'
 import { compareSemesterDesc } from './semester.js'
 import { useAppSettings } from './app_settings'
+import { parseLocalIsoDate } from '../features/schedule/utils/weeks'
 
 const RAW_API_BASE = import.meta.env.VITE_API_BASE || '/api'
 export const DEFAULT_CHANNEL_ID = 'hbut-default'
 export const DEFAULT_INTERVAL_MINUTES = 30
 export const MIN_INTERVAL_MINUTES = 15
-export const POWER_ALERT_THRESHOLD = 10
+export const POWER_ALERT_THRESHOLD = LOW_METER_KWH
 export const NOTIFY_LAUNCH_CHECK_DELAY_MS = 7000
 
 export const APP_BOOT_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
@@ -23,24 +25,12 @@ export const STORAGE_KEYS = {
   class: 'hbu_notify_class',
   classLeadMinutes: 'hbu_notify_class_lead_min',
   interval: 'hbu_notify_interval',
-  dormSelection: 'last_dorm_selection',
   schoolInbox: 'hbu_notify_school_inbox',
   chaoxingInbox: 'hbu_notify_chaoxing_inbox'
 }
 
-export const CLASS_PERIOD_TIME_MAP: Record<number, { start: string; end: string }> = {
-  1: { start: '08:20', end: '09:05' },
-  2: { start: '09:10', end: '09:55' },
-  3: { start: '10:15', end: '11:00' },
-  4: { start: '11:05', end: '11:50' },
-  5: { start: '14:00', end: '14:45' },
-  6: { start: '14:50', end: '15:35' },
-  7: { start: '15:55', end: '16:40' },
-  8: { start: '16:45', end: '17:30' },
-  9: { start: '18:30', end: '19:15' },
-  10: { start: '19:20', end: '20:05' },
-  11: { start: '20:10', end: '20:55' }
-}
+import { periodTimeMap as CLASS_PERIOD_TIME_MAP } from '../domain/academicPeriods'
+export { CLASS_PERIOD_TIME_MAP }
 
 export const readBool = (key: string, fallback: boolean): boolean => {
   const raw = localStorage.getItem(key)
@@ -76,13 +66,7 @@ export const nowIso = (): string => new Date().toISOString()
 
 export const toSafeText = (value: unknown): string => String(value ?? '').trim()
 
-export const normalizeDormPathValue = (value: unknown): string => {
-  if (value && typeof value === 'object') {
-    const item = value as Record<string, unknown>
-    return String(item.value ?? item.id ?? item.label ?? item.name ?? '').trim()
-  }
-  return String(value ?? '').trim()
-}
+export { getDormSelection, normalizeDormPathValue } from './dorm_selection'
 
 export const toSafeNumber = (value: unknown): number => {
   const num = Number.parseFloat(String(value ?? '').trim())
@@ -103,7 +87,8 @@ export const parseDay = (value: unknown): Date | null => {
   if (!text) return null
   const normalized = text.replace(/\./g, '-').replace(/\//g, '-')
   const dateOnly = normalized.includes('T') ? normalized.split('T')[0] : normalized
-  const date = new Date(dateOnly)
+  // 标准日历日期按本地零点解析，避免负时区将考试算在前一天。
+  const date = parseLocalIsoDate(dateOnly) ?? new Date(dateOnly)
   if (Number.isNaN(date.getTime())) return null
   date.setHours(0, 0, 0, 0)
   return date
@@ -122,14 +107,6 @@ export const getTomorrowKey = (): string => {
   date.setHours(0, 0, 0, 0)
   date.setDate(date.getDate() + 1)
   return toDayKey(date)
-}
-
-export const getDormSelection = (): string[] => {
-  const parsed = readJSON<unknown[]>(STORAGE_KEYS.dormSelection, [])
-  if (!Array.isArray(parsed) || parsed.length !== 4) return []
-  return parsed
-    .map((item) => normalizeDormPathValue(item))
-    .filter((item) => item !== '')
 }
 
 export interface NotifySettingsFull extends Record<string, unknown> {
@@ -237,56 +214,7 @@ export const pickGradePreview = (grades: unknown, limit = 6): Array<Record<strin
   }))
 }
 
-export interface NormalizedExam {
-  course_name: string
-  exam_type: string
-  exam_date: string
-  exam_time: string
-  location: string
-  seat_no: string
-  is_tomorrow?: boolean
-}
-
-export const normalizeExam = (item: unknown): NormalizedExam => {
-  const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
-  const dateText = toSafeText(raw.exam_date || raw.date)
-  const timeText = toSafeText(raw.exam_time || raw.start_time)
-  return {
-    course_name: toSafeText(raw.course_name),
-    exam_type: toSafeText(raw.exam_type),
-    exam_date: dateText,
-    exam_time: timeText,
-    location: toSafeText(raw.location),
-    seat_no: toSafeText(raw.seat_no || raw.seat_number)
-  }
-}
-
-export const pickUpcomingExams = (exams: unknown, limit = 8): NormalizedExam[] => {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
-  const normalized = (Array.isArray(exams) ? exams : []).map(normalizeExam)
-
-  const upcoming = normalized
-    .filter((item) => {
-      const day = parseDay(item.exam_date)
-      if (!day) return true
-      return day >= today
-    })
-    .sort((a, b) => {
-      const da = parseDay(a.exam_date)
-      const db = parseDay(b.exam_date)
-      const ta = da?.getTime() || Number.MAX_SAFE_INTEGER
-      const tb = db?.getTime() || Number.MAX_SAFE_INTEGER
-      return ta - tb
-    })
-
-  const tomorrowKey = getTomorrowKey()
-  return upcoming.slice(0, limit).map((item) => ({
-    ...item,
-    is_tomorrow: toDayKey(parseDay(item.exam_date)) === tomorrowKey
-  }))
-}
+export { normalizeExam, pickUpcomingExams, type NormalizedExam } from '../domain/examAgenda'
 
 export const buildTomorrowExamSignature = (exams: unknown): string => {
   const rows = (Array.isArray(exams) ? exams : [])

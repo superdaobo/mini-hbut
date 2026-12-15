@@ -1,7 +1,7 @@
   <div class="settings-view">
     <!-- Header -->
     <header class="settings-page-header">
-      <button class="header-icon-btn" @click="emit('back')">
+      <button class="header-icon-btn" data-lg-touch="round" :aria-label="t('common.back')" @click="emit('back')">
         <span class="material-symbols-outlined">arrow_back</span>
       </button>
       <h1 class="header-title">{{ t('settings.title') }}</h1>
@@ -10,21 +10,48 @@
 
     <!-- Tabs -->
     <div class="settings-tab-bar">
-      <button class="settings-tab-item" :class="{ active: activeTab === 'appearance' }" @click="activeTab = 'appearance'">
+      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'appearance' }" @click="activeTab = 'appearance'">
         {{ t('settings.tab.appearance') }}
       </button>
-      <button class="settings-tab-item" :class="{ active: activeTab === 'backend' }" @click="activeTab = 'backend'">
+      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'backend' }" @click="activeTab = 'backend'">
         {{ t('settings.tab.backend') }}
       </button>
-      <button class="settings-tab-item" :class="{ active: activeTab === 'security' }" @click="activeTab = 'security'">
+      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'security' }" @click="activeTab = 'security'">
         {{ t('settings.tab.security') }}
       </button>
-      <button class="settings-tab-item" :class="{ active: activeTab === 'debug' }" @click="activeTab = 'debug'">
+      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'debug' }" @click="activeTab = 'debug'">
         {{ t('settings.tab.debug') }}
       </button>
     </div>
 
     <template v-if="activeTab === 'appearance'">
+      <section class="settings-section glass-card theme-section" :aria-label="t('settings.theme.title')">
+        <AppearanceThemePicker />
+        <HomeLayoutPicker v-model="uiSettings.homeLayout" />
+        <!-- #757 三态外观：跟随系统 / 白天 / 夜间（沿用界面个性化的 chip 视觉） -->
+        <div class="option-group">
+          <label>{{ t('settings.theme.modeLabel') }}</label>
+          <div class="chip-row">
+            <button
+              v-for="item in nightModeOptions"
+              :key="item.key"
+              class="option-chip"
+              :class="{ active: nightModePreference === item.key }"
+              :aria-pressed="nightModePreference === item.key"
+              @click="setNightMode(item.key)"
+            >
+              <strong>{{ t(item.labelKey) }}</strong>
+              <small>{{ t(item.descKey) }}</small>
+            </button>
+          </div>
+          <div v-if="uiSettings.preset === 'graphite_night'" class="theme-hint palette-override">
+            <span>{{ t('settings.theme.paletteOverride') }}</span>
+            <button type="button" @click="restoreDefaultPalette">{{ t('settings.theme.restorePalette') }}</button>
+          </div>
+          <p v-else class="theme-hint">{{ nightModeHint }}</p>
+        </div>
+      </section>
+
       <section class="settings-section glass-card startup-page-section">
         <div class="startup-page-row">
           <span class="startup-page-label">{{ t('settings.startup.page.label') }}</span>
@@ -58,29 +85,6 @@
         </div>
       </section>
 
-      <section class="settings-section glass-card">
-        <div class="section-head">
-          <h3>{{ t('settings.theme.title') }}</h3>
-        </div>
-        <!-- #757 三态外观：跟随系统 / 白天 / 夜间（沿用界面个性化的 chip 视觉） -->
-        <div class="option-group">
-          <label>{{ t('settings.theme.modeLabel') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in nightModeOptions"
-              :key="item.key"
-              class="option-chip"
-              :class="{ active: nightModePreference === item.key }"
-              @click="setNightMode(item.key)"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
-          <p class="theme-hint">{{ nightModeHint }}</p>
-        </div>
-      </section>
-
       <!-- #773 语言选择：独立 section（置于主题模式之后、界面个性化之前，避免与 #771 主题卡片改动冲突） -->
       <!-- #787：本页全部用户可见文案已接入 t()，语言名按惯例保留原文 -->
       <section class="settings-section glass-card language-section">
@@ -102,28 +106,14 @@
       <section class="settings-section glass-card">
         <h3>{{ t('settings.personalize.title') }}</h3>
         <div class="option-group">
-          <label>{{ t('settings.personalize.card.label') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in cardStyleOptions"
-              :key="item.key"
-              class="option-chip"
-              :class="{ active: uiSettings.profile.cardStyle === item.key }"
-              @click="setProfileOption('cardStyle', item.key, t(item.labelKey))"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
-        </div>
-
-        <div class="option-group">
           <label>{{ t('settings.personalize.nav.label') }}</label>
           <div class="chip-row">
             <button
               v-for="item in navStyleOptions"
               :key="item.key"
               class="option-chip"
+              :data-nav-option="item.key"
+              :aria-pressed="uiSettings.profile.navStyle === item.key"
               :class="{ active: uiSettings.profile.navStyle === item.key }"
               @click="setProfileOption('navStyle', item.key, t(item.labelKey))"
             >
@@ -140,6 +130,8 @@
               v-for="item in densityOptions"
               :key="item.key"
               class="option-chip"
+              :data-density-option="item.key"
+              :aria-pressed="uiSettings.profile.density === item.key"
               :class="{ active: uiSettings.profile.density === item.key }"
               @click="setProfileOption('density', item.key, t(item.labelKey))"
             >
@@ -156,6 +148,7 @@
               v-for="item in visualEffectsOptions"
               :key="item.key"
               class="option-chip"
+              :aria-pressed="uiSettings.visualEffects === item.key"
               :class="{ active: uiSettings.visualEffects === item.key }"
               @click="setVisualEffectsMode(item.key, t(item.labelKey))"
             >
@@ -163,21 +156,6 @@
               <small>{{ t(item.descKey) }}</small>
             </button>
           </div>
-        </div>
-      </section>
-
-      <section class="settings-section glass-card">
-        <h3>{{ t('settings.profile.title') }}</h3>
-        <div class="profile-grid">
-          <button
-            v-for="profile in interactionProfiles"
-            :key="profile.key"
-            class="profile-card"
-            @click="handleApplyProfile(profile)"
-          >
-            <strong>{{ t(profile.labelKey) }}</strong>
-            <span>{{ t(profile.descKey) }}</span>
-          </button>
         </div>
       </section>
 

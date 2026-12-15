@@ -13,21 +13,14 @@ import { buildMiniHbutDeepLink } from '../platform/deep_link'
  * 节次 → 时间映射表（与 Dashboard / notify_center 保持一致）
  * 用于当 cache 条目缺少 time_start/time_end 时，从 period 推导
  */
-const PERIOD_TIME_MAP: Record<number, { start: string; end: string }> = {
-  1: { start: '08:20', end: '09:05' },
-  2: { start: '09:10', end: '09:55' },
-  3: { start: '10:15', end: '11:00' },
-  4: { start: '11:05', end: '11:50' },
-  5: { start: '14:00', end: '14:45' },
-  6: { start: '14:50', end: '15:35' },
-  7: { start: '15:55', end: '16:40' },
-  8: { start: '16:45', end: '17:30' },
-  9: { start: '18:30', end: '19:15' },
-  10: { start: '19:20', end: '20:05' },
-  11: { start: '20:10', end: '20:55' },
+import { periodTimeMap } from '../domain/academicPeriods'
+
+// 小组件会读旧缓存的晚间扩展节次，不把它们加入教务和空教室可选项。
+const PERIOD_TIME_MAP: typeof periodTimeMap = {
+  ...periodTimeMap,
   12: { start: '21:00', end: '21:45' },
   13: { start: '21:50', end: '22:35' },
-  14: { start: '22:40', end: '23:25' },
+  14: { start: '22:40', end: '23:25' }
 }
 
 // ─── 辅助工具 ───────────────────────────────────────────────────────────────

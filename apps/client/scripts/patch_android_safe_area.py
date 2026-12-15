@@ -12,8 +12,8 @@
 2. setOnApplyWindowInsetsListener：读取 WindowInsets.Type.statusBars() 的 top（raw px），
    按 density 换算成 CSS px 后，通过 evaluateJavascript 写入 documentElement 的
    CSS 变量 --android-safe-top
-3. onWebViewCreate 回调里兜底注入一次（覆盖 insets 回调早于 WebView 创建的时序）；
-   insets listener 在旋转 / 折叠屏布局变化时自动重新回调，天然覆盖配置变化
+3. onWebViewCreate 回调里兜底注入一次（覆盖 insets 回调早于 WebView 创建的时序）
+4. 旧 WebView 不会因键盘调整可视视口。容器负责避让，将已处理的 IME 高度清零后继续分发。
 
 目标路径解析：优先相对当前工作目录（CI 在 apps/client 下执行），其次相对本脚本
 所在仓库根（便于本地从任意目录调用）。
@@ -23,8 +23,7 @@ density 倍。换算必须在本脚本生成的 Kotlin 内完成（injectSafeAre
 语义，函数内部统一除以 density），否则高 DPI 设备上顶部安全区会被放大约 density 倍，
 表现为全页面顶部巨量留白。前端只消费 CSS px 语义的 --android-safe-top，不做二次换算。
 
-幂等性：以标记字符串 "Mini-HBUT safe-area-top inset patch (#810)" 与单位换算标记
-"Mini-HBUT safe-area-top unit conversion (#826)" 共同判重，重复执行不重复插入；
+幂等性：以当前所有功能的标记共同判重，重复执行不重复插入。
 若检测到 #810 旧版补丁（raw px 直接注入、无 #826 标记），先剥离旧块再重新注入，
 使脚本收敛到当前版本而不是留下失效的旧补丁。
 androidx.core 依赖说明：androidx.activity:activity-ktx 1.10.1 / appcompat 1.7.1
@@ -59,9 +58,12 @@ def find_mainactivity() -> Path | None:
             return candidate
     return None
 
-# 幂等标记：两个标记同时存在才视为已 patch（只有 #810 标记 = 旧版补丁，需要就地升级）
+# 缺少任一标记都需要就地升级。
 PATCH_MARKER = "Mini-HBUT safe-area-top inset patch (#810)"
 UNIT_MARKER = "Mini-HBUT safe-area-top unit conversion (#826)"
+READY_MARKER = "Mini-HBUT safe-area document ready"
+THEME_MARKER = "Mini-HBUT system bar contrast"
+IME_MARKER = "Mini-HBUT resize for IME"
 
 # 已插入补丁块的正则：#826 就地升级用 —— 先剥离旧块再重新注入，
 # 避免出现两份 insets listener / 两份 webView 字段声明。
@@ -86,10 +88,15 @@ def strip_existing_blocks(text: str) -> str:
 # 需要的 import 行（已存在则跳过对应行）
 REQUIRED_IMPORTS = [
     "import android.view.View",
+    "import android.view.WindowManager",
     "import android.webkit.WebView",
+    "import androidx.core.graphics.Insets",
     "import androidx.core.view.ViewCompat",
     "import androidx.core.view.WindowCompat",
     "import androidx.core.view.WindowInsetsCompat",
+    "import androidx.webkit.WebViewCompat",
+    "import androidx.webkit.WebViewFeature",
+    "import androidx.webkit.WebMessageCompat",
 ]
 
 INSET_LISTENER_BLOCK = '''
@@ -100,14 +107,22 @@ INSET_LISTENER_BLOCK = '''
     // 变量取值链见 apps/client/src/index.css：
     // --app-safe-top = max(--android-safe-top, env(...), --app-safe-top-fallback)
     WindowCompat.setDecorFitsSystemWindows(window, false)
+    // Mini-HBUT resize for IME. Older Android releases need adjustResize for IME insets.
+    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     val hbutRootView = findViewById<View>(android.R.id.content)
-    ViewCompat.setOnApplyWindowInsetsListener(hbutRootView) { view, insets ->
-      val statusBarTopPx = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-      if (statusBarTopPx > 0) {
-        injectSafeAreaTop(statusBarTopPx)
+    val initialBottom = hbutRootView.paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(hbutRootView) { root, insets ->
+      injectSafeAreaTop(insets.getInsets(WindowInsetsCompat.Type.statusBars()).top)
+      // Handle keyboard overlap once, in physical pixels. Forward status bars,
+      // cutouts and the zero IME on hide so newer WebViews never keep stale space.
+      val ime = WindowInsetsCompat.Type.ime()
+      val bottom = initialBottom + insets.getInsets(ime).bottom
+      if (bottom != root.paddingBottom) {
+        root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, bottom)
       }
-      insets
+      WindowInsetsCompat.Builder(insets).setInsets(ime, Insets.NONE).build()
     }
+    ViewCompat.requestApplyInsets(hbutRootView)
     // Mini-HBUT safe-area-top inset patch (#810) END
 '''
 
@@ -115,26 +130,43 @@ INJECT_FUNCTION_BLOCK = '''
   // Mini-HBUT safe-area-top inset patch (#810) BEGIN
   // 把状态栏高度写入 WebView 根元素的 CSS 变量 --android-safe-top；
   // 入参 statusBarTopPx 是 WindowInsets 的 Android 视图坐标物理像素（raw px）。
-  // WebView 未就绪时延迟重试（首帧 insets 回调早于页面加载完成的情况）。
+  // Mini-HBUT safe-area document ready
+  // 首次回调可能早于应用文档，写入 about:blank 的变量会在导航时丢失。
+  private var safeAreaRevision = 0
+  private var lastSafeTopPx = 0
+
   // insets listener 在旋转 / 折叠屏布局变化时自动重新回调，无需额外监听配置变化。
   // Mini-HBUT safe-area-top unit conversion (#826)：
   // CSS px 与 raw px 相差 density 倍，必须在本函数内统一换算，否则高 DPI 设备上
   // 顶部安全区会被放大约 density 倍（density≈3 → 留白约 3 倍，全页面整体下推）。
   private fun injectSafeAreaTop(statusBarTopPx: Int) {
-    val wv = webView
-    if (wv == null) {
-      android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ injectSafeAreaTop(statusBarTopPx) }, 200)
-      return
-    }
+    lastSafeTopPx = statusBarTopPx
+    safeAreaRevision++
+    val wv = webView ?: return
     val density = resources.displayMetrics.density
     // density 异常为 0 时退化为 1:1，避免除零
     val statusBarTopCssPx = if (density > 0f) statusBarTopPx / density else statusBarTopPx.toFloat()
     // Locale.US 固定小数点分隔符：避免部分地区格式化成逗号，写出非法 CSS 长度
     val statusBarTopCss = "%.2f".format(java.util.Locale.US, statusBarTopCssPx)
-    wv.evaluateJavascript(
-      "document.documentElement.style.setProperty('--android-safe-top','${statusBarTopCss}px');try{window.dispatchEvent(new Event('androidSafeTopChange'))}catch(e){}",
-      null
-    )
+    val revision = safeAreaRevision
+    val script = """
+        (function() {
+          if (location.protocol === 'about:' || !document.documentElement ||
+              document.readyState === 'loading') return false;
+          document.documentElement.style.setProperty('--android-safe-top','${statusBarTopCss}px');
+          window.dispatchEvent(new Event('androidSafeTopChange'));
+          return true;
+        })()
+    """.trimIndent()
+    fun applyToDocument(attempt: Int) {
+      if (revision != safeAreaRevision || webView !== wv || isFinishing || isDestroyed) return
+      wv.evaluateJavascript(script) { applied ->
+        if (applied != "true" && attempt < 20 && revision == safeAreaRevision) {
+          wv.postDelayed({ applyToDocument(attempt + 1) }, if (attempt < 5) 80L else 300L)
+        }
+      }
+    }
+    applyToDocument(0)
   }
   // Mini-HBUT safe-area-top inset patch (#810) END
 '''
@@ -144,15 +176,35 @@ WEBVIEW_FIELD_BLOCK = '''
   // 持有 WebView 引用：由 WryActivity.setWebView -> onWebViewCreate 回调填充
   private var webView: android.webkit.WebView? = null
 
+  // Mini-HBUT system bar contrast. Only the local app's top frame may select a tone.
+  private fun installSystemBarContrast(wv: WebView) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    WebViewCompat.addWebMessageListener(
+      wv, "HbutSystemBars", setOf("https://tauri.localhost", "http://tauri.localhost")
+    ) { source, message, _, isMainFrame, _ ->
+      if (!isMainFrame || source !== webView || isDestroyed ||
+          message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+      val light = when (message.data) {
+        "light" -> true
+        "dark" -> false
+        else -> return@addWebMessageListener
+      }
+      val controller = WindowCompat.getInsetsController(window, window.decorView)
+      controller.isAppearanceLightStatusBars = light
+      controller.isAppearanceLightNavigationBars = light
+    }
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     this.webView = webView
+    // Older Android System WebViews may have incomplete feature support.
+    runCatching { installSystemBarContrast(webView) }
     // WebView 创建后主动注入一次（覆盖 insets 回调早于 WebView 创建的时序）
     val insets = ViewCompat.getRootWindowInsets(window.decorView)
-    val statusBarTopPx = insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
-    if (statusBarTopPx > 0) {
-      injectSafeAreaTop(statusBarTopPx)
-    }
+    val statusBarTopPx = insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: lastSafeTopPx
+    injectSafeAreaTop(statusBarTopPx)
+    ViewCompat.requestApplyInsets(window.decorView)
   }
   // Mini-HBUT safe-area-top inset patch (#810) END
 '''
@@ -174,7 +226,7 @@ def patch_imports(text: str) -> tuple[str, bool]:
 
 def patch_inset_listener(text: str) -> tuple[str, bool]:
     """在 onCreate 的 enableEdgeToEdge() 之后插入 insets 监听（幂等 + 旧版就地升级）。"""
-    if PATCH_MARKER in text and UNIT_MARKER in text:
+    if all(marker in text for marker in (PATCH_MARKER, UNIT_MARKER, READY_MARKER, THEME_MARKER, IME_MARKER)):
         return text, False
     # #826：旧版 #810 补丁不含单位换算，先剥离再重新注入，保证收敛到当前版本
     text = strip_existing_blocks(text)

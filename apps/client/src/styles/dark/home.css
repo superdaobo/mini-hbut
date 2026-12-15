@@ -1,0 +1,51 @@
+/* 首页弹层通过 Teleport 挂载，暗色变量跟随文档而非局部组件。 */
+html.dark :is(.home-layout-picker, .appearance-picker) { --choice-accent: #97caff; }
+html.dark .weather-detail-panel .weather-reading,
+html[data-theme='graphite_night'] .weather-detail-panel .weather-reading { color: var(--weather-light-ink); }
+html.dark .home-answer,
+html[data-theme='graphite_night'] .home-answer {
+  --answer-line: #364b6a;
+  --answer-text: #edf5ff;
+  --answer-bg: #1c2b43;
+  --answer-accent: #95c7ff;
+  --answer-muted: #b7c7df;
+}
+html.dark .home-answer-chips button,
+html[data-theme='graphite_night'] .home-answer-chips button {
+  border-color: #40516a;
+  color: #dceaff;
+}
+html.dark .home-answer-chips button:is(:active, :focus-visible),
+html[data-theme='graphite_night'] .home-answer-chips button:is(:active, :focus-visible) {
+  background-color: #243f68;
+}
+html.dark .home-focus .focus-row,
+html[data-theme='graphite_night'] .home-focus .focus-row { --tone: #b2e8d9; --tint: #1c3739; }
+html.dark .home-focus .focus-row[data-kind='exams'],
+html[data-theme='graphite_night'] .home-focus .focus-row[data-kind='exams'] { --tone: #bbd9ff; --tint: #1d3457; }
+html.dark .home-focus .focus-row[data-kind='electricity'],
+html[data-theme='graphite_night'] .home-focus .focus-row[data-kind='electricity'] { --tone: #ffdaa7; --tint: #413022; }
+
+html.dark .home-agenda {
+  --agenda-blue: #91c5ff;
+  --agenda-green: #63debf;
+  --agenda-muted: #afc1dc;
+  --agenda-wash: linear-gradient(115deg, #1c3255, #163759 65%, #163f61);
+  --agenda-art: .21;
+  background: var(--ui-surface, #182437);
+}
+html.dark .dayline {
+  --rail: #3e5c62;
+  --node: #6ed9bd;
+  --now-ink: #ffac8a;
+  --now-line: #ec916d;
+  --soft: #153936;
+  --action: #087964;
+  --pin: #11212a;
+}
+html.dark .home-search-overlay .home-search-sheet .text-gray-400 {
+  color: #c3d4ec;
+}
+html.dark .home-search-overlay .home-search-sheet {
+  --ui-placeholder-ink: #bccde6;
+}

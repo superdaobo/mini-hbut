@@ -28,6 +28,7 @@ class BusinessNotificationSender(private val context: Context) : ExamsNotifier, 
         if (!hasNotificationPermission()) return false
         ensureChannel(context, EXAMS_CHANNEL_ID, "考试安排变化提醒")
         val builder = NotificationCompat.Builder(context, EXAMS_CHANNEL_ID)
+            .setContentIntent(NotificationDestination.EXAMS.pendingIntent(context))
             .setSmallIcon(R.drawable.ic_stat_mini_hbut)
             .setContentTitle("考试安排有更新")
             .setContentText("检测到考试安排变化，请打开 Mini-HBUT 查看详情。")
@@ -47,6 +48,8 @@ class BusinessNotificationSender(private val context: Context) : ExamsNotifier, 
         ensureChannel(context, SCHOOL_CHANNEL_ID, "学校消息提醒")
         val title = item.title.take(SchoolInboxCheckCore.TITLE_CAP).ifEmpty { "新学校消息" }
         val builder = NotificationCompat.Builder(context, SCHOOL_CHANNEL_ID)
+            .setContentIntent(NotificationDestination.SCHOOL_INBOX.pendingIntent(context))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setSmallIcon(R.drawable.ic_stat_mini_hbut)
             .setContentTitle("新学校消息")
             .setContentText(title)

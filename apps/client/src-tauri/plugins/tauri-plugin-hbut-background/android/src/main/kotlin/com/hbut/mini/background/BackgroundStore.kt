@@ -24,6 +24,17 @@ object StoreFiles {
 
 /** 落盘存储实现。 */
 class BackgroundStore(private val dir: File) {
+    // 成绩与其他业务 worker 各自创建 store，但会合并写同一套事件与状态。
+    // 仅序列化本地提交，网络请求、响应解析和权限询问不占用此锁。
+    internal companion object {
+        val commitLock = Any()
+    }
+
+    internal fun isCurrent(expected: BackgroundContext, feature: String): Boolean {
+        val config = loadConfig()
+        return config.enabled && feature in config.business && feature in expected.business &&
+            (config.scope == null || config.scope == expected.scope) && loadContext() == expected
+    }
 
     init {
         if (!dir.exists() && !dir.mkdirs()) {
@@ -48,7 +59,7 @@ class BackgroundStore(private val dir: File) {
         return BackgroundConfig.fromJson(obj)
     }
 
-    fun saveConfig(config: BackgroundConfig) {
+    fun saveConfig(config: BackgroundConfig) = synchronized(commitLock) {
         saveAtomic(StoreFiles.CONFIG, config.toJson())
     }
 
@@ -59,7 +70,7 @@ class BackgroundStore(private val dir: File) {
         return BackgroundContext.fromJson(obj)
     }
 
-    fun saveContext(context: BackgroundContext) {
+    fun saveContext(context: BackgroundContext) = synchronized(commitLock) {
         saveAtomic(StoreFiles.CONTEXT, context.toJson())
     }
 
@@ -106,7 +117,7 @@ class BackgroundStore(private val dir: File) {
     // ---- scope 清理（账号切换/退出） ----
 
     /** 返回 (是否清除 context/state, 清除的事件数)。 */
-    fun clearScope(scope: String): Pair<Boolean, Int> {
+    fun clearScope(scope: String): Pair<Boolean, Int> = synchronized(commitLock) {
         var clearedAny = false
         loadContext()?.let { ctx ->
             if (ctx.scope == scope) {
@@ -125,7 +136,7 @@ class BackgroundStore(private val dir: File) {
         saveEvents(kept)
         val removed = events.size - kept.size
         if (removed > 0) clearedAny = true
-        return clearedAny to removed
+        clearedAny to removed
     }
 
     // ---- 内部实现 ----

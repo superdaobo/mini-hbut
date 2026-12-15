@@ -40,15 +40,7 @@ class ExamsHttpFetcher(
 
     override fun fetch(scope: String): ExamsFetchResult {
         // 1. 读取会话快照；无会话 -> auth-expired（等待 App 恢复登录后 Rust 重写快照）
-        val snapshot = try {
-            if (cookieSnapshotFile.exists()) {
-                GradesHttpFetcher(cookieSnapshotFile).parseCookieSnapshot(cookieSnapshotFile.readText())
-            } else {
-                CookieSnapshot("", "")
-            }
-        } catch (e: Exception) {
-            CookieSnapshot("", "")
-        }
+        val snapshot = AccountSnapshot.academic(cookieSnapshotFile, scope)
         if (!snapshot.hasSession) {
             return ExamsFetchResult.Failure(
                 GradesErrorKind.AUTH_EXPIRED,

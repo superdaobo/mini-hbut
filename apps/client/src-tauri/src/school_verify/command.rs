@@ -1,7 +1,7 @@
 //! Tauri 命令 `identity_school_verify`（goal-18 T04）。
 //!
 //! 只做「取本机事实 → 调纯流程 → 记一行脱敏日志」：
-//! - 平台闸门：Android 直接返回 `unsupported`（前端据此继续走旧上报，见 T05）；
+//! - 仅允许已接入系统密钥存储的平台。实际密钥不可用时单独返回设备错误。
 //! - 学号：本地登录会话（不接受前端传入）；姓名：内存里的 `user_info` 快照（只用于算哈希）；
 //! - 教务 cookie：只在 Rust 侧从 cookie jar 读取，**不经过 WebView**，只发往钉死的 origin；
 //! - 设备密钥：没有就按 `DeviceKeyStore::create_if_missing` 规程创建（只进 OS 保险箱，不可用即放弃）。

@@ -97,6 +97,20 @@ beforeEach(() => {
 })
 
 describe('#1029 Widget 电费与考试数据边界', () => {
+  it('演示账号不读取正式课表快照或下发模拟的课表、电费和考试', async () => {
+    storageMap.set('hbu_test_account_session', '1')
+    vi.mocked(writeElectricitySnapshot).mockClear()
+    vi.mocked(writeExamSnapshot).mockClear()
+    seedScheduleCache([{ name: 'fixture' }])
+    await tryWriteSnapshotFromCache(SID)
+    await afterScheduleRefresh(SID, { data: [] }, { selectedWeek: 8 })
+    await writeElectricityToWidget({ quantity: 12 })
+    await writeExamToWidget({ exams: [] })
+    expect(mockWrite).not.toHaveBeenCalled()
+    expect(writeElectricitySnapshot).not.toHaveBeenCalled()
+    expect(writeExamSnapshot).not.toHaveBeenCalled()
+  })
+
   it('电费缺失/非法/负值不向 Android 写入伪 0 度', async () => {
     const write = vi.mocked(writeElectricitySnapshot)
     write.mockClear()
@@ -223,18 +237,14 @@ describe('#759 afterScheduleRefresh 真实周优先', () => {
 
 const WIDGET_SEMESTER = '2026-2027-1'
 
-const todayIsoWeekday = () => {
-  const day = new Date().getDay()
-  return day === 0 ? 7 : day
-}
-
 const widgetCourse = (overrides: Record<string, unknown> = {}) => ({
   id: 'slot-a',
   name: '通信原理',
   teacher: '张老师',
   class_name: '通信2501-教学班',
   credit: '3.0',
-  weekday: todayIsoWeekday(),
+  // 下方固定时刻在学校所在的上海时区是周一。
+  weekday: 1,
   period: 1,
   djs: 2,
   weeks: [3],

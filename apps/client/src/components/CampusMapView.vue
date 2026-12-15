@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
+import { isTestAccountSession } from '../utils/test_account.js'
+import { isAppStoreBuild } from '../config/app_store_policy'
 import { useCampusMap } from '../features/campus-map/composables/useCampusMap'
 import { getBuildingCategoryLabel } from '../features/campus-map/data/search'
+import { resolveCourseBuilding } from '../features/campus-map/data/courseBuilding'
 import { showToast } from '../utils/toast'
 import { TPageHeader } from './templates'
 import { useLocale } from '../utils/app_i18n'
@@ -19,52 +22,32 @@ const tr = (key: string, params: Record<string, unknown> = {}) => {
   return text
 }
 
-defineProps({
-  studentId: { type: String, default: '' }
+const props = defineProps({
+  studentId: { type: String, default: '' },
+  initialBuildingId: { type: String, default: null }
 })
 
 const emit = defineEmits(['back'])
 
 const mapContainerRef = ref<HTMLElement | null>(null)
 
+const localOnly = isTestAccountSession() || isAppStoreBuild()
 const {
-  loading,
-  mapReady,
-  errorText,
-  degradedText,
-  bundle,
-  searchQuery,
-  searchResults,
-  selectedBuilding,
-  routeLoading,
-  routeError,
-  routeResult,
-  loadDataset,
-  initMap,
-  refreshLocation,
-  applySearch,
-  selectBuilding,
-  clearSelection,
-  planWalkingRoute,
-  formatWalkingDistance,
-  formatWalkingDuration
-} = useCampusMap()
+  loading, mapReady, errorKey, bundle, searchQuery, searchResults, selectedBuilding,
+  locating, routeLoading, actionErrorKey, routeResult, loadMap, locate, selectBuilding,
+  clearSelection, planWalkingRoute, formatWalkingDistance, formatWalkingDuration
+} = useCampusMap(localOnly)
 
 const handleRefresh = async () => {
-  await loadDataset(true)
-  if (mapContainerRef.value && bundle.value) {
-    await initMap(mapContainerRef.value)
-  }
-  showToast(t('map.toast.refreshed'))
+  if (await loadMap(mapContainerRef.value, true)) showToast(t('map.toast.refreshed'))
 }
 
-watch(searchQuery, () => applySearch())
-
 onMounted(async () => {
-  await refreshLocation()
-  await loadDataset(false)
-  await nextTick()
-  await initMap(mapContainerRef.value)
+  await loadMap(mapContainerRef.value)
+  if (!props.initialBuildingId || !bundle.value || (!mapContainerRef.value && !localOnly)) return
+  const building = resolveCourseBuilding(bundle.value.buildings, props.initialBuildingId)
+  if (building) selectBuilding(building)
+  else showToast(t('map.unknownBuilding'))
 })
 </script>
 
@@ -72,14 +55,15 @@ onMounted(async () => {
   <div class="campus-map-view">
     <TPageHeader :title="t('map.title')" icon="map" @back="emit('back')">
       <template #actions>
-        <button class="header-action" type="button" :disabled="loading" @click="handleRefresh">
+        <button v-if="!localOnly" class="header-action" type="button" :disabled="loading" @click="handleRefresh">
           {{ loading ? t('map.btn.loading') : t('map.btn.refresh') }}
         </button>
       </template>
     </TPageHeader>
 
-    <section v-if="degradedText" class="status-banner warn">{{ degradedText }}</section>
-    <section v-if="errorText" class="status-banner error">{{ errorText }}</section>
+    <section v-if="localOnly" class="status-banner">{{ t('map.localDemo') }}</section>
+    <section v-else-if="bundle?.offline" class="status-banner warn">{{ t('map.localData') }}</section>
+    <section v-if="errorKey" class="status-banner error">{{ t(errorKey) }}</section>
     <section
       v-else-if="mapReady && bundle && !bundle.buildings?.length"
       class="status-banner warn"
@@ -95,12 +79,14 @@ onMounted(async () => {
         :placeholder="t('map.search.placeholder')"
         autocomplete="off"
       />
-      <button class="locate-btn" type="button" @click="refreshLocation">{{ t('map.btn.locate') }}</button>
+      <button v-if="!localOnly" class="locate-btn" type="button" :disabled="!mapReady || loading || locating || routeLoading"
+              @click="locate">{{ t(locating ? 'map.locating' : 'map.btn.locate') }}</button>
     </section>
 
-    <section class="map-shell">
+    <div v-if="actionErrorKey && !selectedBuilding" class="status-banner warn" role="status">{{ t(actionErrorKey) }}</div>
+    <section v-if="!localOnly" v-show="!errorKey" class="map-shell">
       <div ref="mapContainerRef" class="map-host" :class="{ ready: mapReady }" />
-      <div v-if="!mapReady && !errorText" class="map-placeholder">{{ t('map.loading') }}</div>
+      <div v-if="!mapReady" class="map-placeholder">{{ t('map.loading') }}</div>
     </section>
 
     <section v-if="selectedBuilding" class="detail-card">
@@ -114,12 +100,12 @@ onMounted(async () => {
       <p v-if="selectedBuilding.aliases?.length" class="detail-meta">
         {{ t('map.detail.aliasesPrefix') }}{{ selectedBuilding.aliases.join('、') }}
       </p>
-      <div class="detail-actions">
-        <button class="primary-btn" type="button" :disabled="routeLoading" @click="planWalkingRoute">
+      <div v-if="mapReady" class="detail-actions">
+        <button class="primary-btn" type="button" :disabled="loading || locating || routeLoading" @click="planWalkingRoute">
           {{ routeLoading ? t('map.btn.routing') : t('map.btn.walkNav') }}
         </button>
       </div>
-      <p v-if="routeError" class="route-error">{{ routeError }}</p>
+      <p v-if="actionErrorKey" class="route-error" role="status">{{ t(actionErrorKey) }}</p>
       <p v-else-if="routeResult" class="route-meta">
         {{ t('map.route.approxPrefix') }}{{ formatWalkingDistance(routeResult.distanceMeters) }} ·
         {{ formatWalkingDuration(routeResult.durationSeconds) }}
@@ -133,7 +119,7 @@ onMounted(async () => {
       </div>
       <ul class="results-list">
         <li v-for="item in searchResults" :key="item.id">
-          <button type="button" class="result-item" @click="selectBuilding(item)">
+          <button type="button" class="result-item" :disabled="loading" @click="selectBuilding(item)">
             <strong>{{ item.name }}</strong>
             <span>{{ getBuildingCategoryLabel(item.category) }}</span>
           </button>
@@ -182,7 +168,7 @@ onMounted(async () => {
 
 .search-panel {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
 }
 
@@ -198,6 +184,7 @@ onMounted(async () => {
 }
 
 .search-input {
+  min-width: 0;
   padding: 12px 14px;
   font-size: 15px;
 }

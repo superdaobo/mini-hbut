@@ -57,8 +57,11 @@
 }
 
 .settings-tab-item {
-  flex: 1;
-  padding: 0.75rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: .75rem .375rem;
+  overflow-wrap: anywhere;
   text-align: center;
   border: none;
   background: transparent;
@@ -74,6 +77,11 @@
   border-bottom-color: var(--md-sys-color-primary, #0058be);
   color: var(--md-sys-color-primary, #0058be);
   font-weight: 600;
+}
+
+@media (max-width: 400px) {
+  .settings-tab-bar { padding-inline: 2px; }
+  .settings-tab-item { padding-inline: 3px; font-size: 13px; }
 }
 
 .settings-tab-item:hover:not(.active) {
@@ -206,9 +214,22 @@
 }
 .startup-page-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.startup-page-row + .startup-page-row { margin-top: 10px; }
+.startup-page-toggle { flex-shrink: 0; max-width: 100%; }
+.startup-page-toggle .toggle-btn { overflow-wrap: anywhere; }
+@media (max-width: 400px) {
+  .startup-page-row .startup-page-toggle {
+    flex: 1 1 220px;
+  }
+  .startup-page-row .startup-page-toggle .toggle-btn {
+    flex: 1;
+    padding: 9px 6px;
+  }
 }
 .startup-page-label {
   font-size: 15px;
@@ -245,9 +266,35 @@
 }
 .language-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.theme-section .chip-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.theme-section .option-chip {
+  min-height: 44px;
+  padding-inline: 6px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 580px) {
+  .theme-section .option-chip small {
+    display: none;
+  }
+  .language-row .language-toggle {
+    flex: 1 1 240px;
+  }
+  .language-row .language-toggle .toggle-btn {
+    flex: 1;
+    padding: 10px 4px;
+    white-space: nowrap;
+  }
 }
 .language-label {
   font-size: 15px;
@@ -499,4 +546,20 @@
   font-size: 12px;
   color: var(--ui-muted);
   text-align: center;
+}
+
+.palette-override {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.55;
+}
+.palette-override button {
+  color: var(--ui-text);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  min-height: 44px;
+  font-weight: 600;
 }
