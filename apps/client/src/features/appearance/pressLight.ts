@@ -26,6 +26,9 @@ export function attachPressLight() {
     }
     const move = (next: PointerEvent) => {
       if (next.pointerId !== pointerId) return
+      // 滚动或移出目标时撤掉亮边，点击是否生效仍由原生按钮决定。
+      if (!element.isConnected || next.clientX < bounds.left - 8 || next.clientX > bounds.right + 8 ||
+          next.clientY < bounds.top - 8 || next.clientY > bounds.bottom + 8) return clear()
       x = next.clientX
       y = next.clientY
       if (!frame) frame = window.requestAnimationFrame(render)
@@ -42,6 +45,7 @@ export function attachPressLight() {
       window.removeEventListener('pointerup', finish, true)
       window.removeEventListener('pointercancel', finish, true)
       window.removeEventListener('blur', release)
+      window.removeEventListener('pagehide', release)
       document.removeEventListener('visibilitychange', release)
       clear = () => {}
     }
@@ -52,6 +56,7 @@ export function attachPressLight() {
     window.addEventListener('pointerup', finish, true)
     window.addEventListener('pointercancel', finish, true)
     window.addEventListener('blur', release)
+    window.addEventListener('pagehide', release)
     document.addEventListener('visibilitychange', release)
   }
   window.addEventListener('pointerdown', start, { capture: true, passive: true })

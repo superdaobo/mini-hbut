@@ -2,8 +2,8 @@
  * Liquid Glass 交互期轻量 FPS 守卫：
  * - 空闲时完全不跑 rAF（零额外功耗）；
  * - 仅在用户触摸滚动或切页触发后的短窗口（600ms）采样帧间隔；
- * - 若连续 2 个交互窗口中位数帧间隔 > 26ms（< 38fps），平滑切换到 data-ui-liquid-perf="balanced"
- *   （仅微调模糊半径 18px -> 11px，保留完整满血玻璃质感，绝不退化成实色块）。
+ * - 两个采样窗口内各有至少 35% 的帧间隔超过 26ms 时切换到 balanced，减少底栏滤镜和高光开销。
+ * - 三个窗口的慢帧占比均不超过 10% 后恢复。中间区间不改变计数。
  */
 export const attachLiquidGlassPerfGuard = (): (() => void) => {
   if (typeof window === 'undefined' || typeof document === 'undefined') {

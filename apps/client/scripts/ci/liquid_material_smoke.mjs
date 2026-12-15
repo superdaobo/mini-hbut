@@ -103,6 +103,27 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
     await released(search)
   }
   await waitForTheme('liquid-glass', true)
+  const weather = $('.home-weather-pill')
+  const bell = $('.home-bell')
+  for (const [pressed, neighbor] of [[weather, bell], [bell, weather]]) {
+    await press(pressed)
+    assert.ok((await read(pressed)).lit)
+    assert.equal((await read(neighbor)).lit, false)
+    if (pressed === weather || await page.evaluate(() => CSS.supports('selector(:has(+ button))'))) {
+      await page.waitForFunction(el => Number(getComputedStyle(el, '::before').opacity) > .3,
+        await neighbor.elementHandle(), { timeout: 1500 })
+    }
+    await page.mouse.move(1, 1)
+    await released(pressed)
+    await page.mouse.up()
+    await page.waitForFunction(el => Number(getComputedStyle(el, '::before').opacity) === 0,
+      await neighbor.elementHandle(), { timeout: 1500 })
+  }
+  await press(weather)
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await released(weather)
+  await leave()
+
   const initial = await read(search)
   const box = await press(search, .16)
   const first = await read(search)

@@ -196,13 +196,18 @@ const hint = computed(() => {
 [data-appearance='liquid-glass'] .mini-dock {
   border-radius: 20px;
 }
+html[data-ui-liquid='on'] [data-appearance='liquid-glass'] .mini-dock {
+  background: transparent;
+  -webkit-backdrop-filter: blur(2px) saturate(1.1);
+  backdrop-filter: blur(2px) saturate(1.1);
+}
 [data-appearance='liquid-glass'] .mini-page {
   inset-block: 8% 25%;
   gap: 4px;
   background: linear-gradient(140deg, #ffffffec, #f5f9ffbb);
 }
 [data-appearance='liquid-glass'] .mini-dock i:first-child {
-  box-shadow: 0 0 0 3px #c3e8ff, 0 0 0 4px white, 0 2px 5px 3px #126af544;
+  box-shadow: 0 0 0 4px #0812241a, 0 0 0 4.5px #ffffffad;
 }
 [data-appearance='liquid-glass'] .mini-course {
   background:

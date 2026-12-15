@@ -27,6 +27,50 @@ html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] :is(.app-shell, .t-
   background: var(--lg-touch-sheen), var(--lg-control);
   box-shadow: inset 0 1px 1px var(--lg-light), inset 0 -2px 5px var(--lg-press), 0 1px 4px #1236591f;
 }
+/* 首页的相邻按钮共享很窄的边缘反光。只有落指的控件显示触点，旁边的按钮不跟着缩放。 */
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .dashboard-root .home-topbar :is(.home-weather-pill, .home-bell),
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .dashboard-root:not([data-home-layout='pocket']) .home-search-pill {
+  --lg-control: transparent;
+  --lg-reflection: linear-gradient(150deg, #ffffff38, transparent 28%, transparent 76%, #ffffff1c);
+  --lg-press: #ffffff0d;
+  --lg-pill-backdrop: blur(6px) saturate(1.12);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) .home-topbar .home-bell {
+  -webkit-backdrop-filter: var(--lg-pill-backdrop);
+  backdrop-filter: var(--lg-pill-backdrop);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .dashboard-root .home-weather-pill span {
+  color: var(--lg-control-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .home-topbar :is(.home-weather-pill, .home-bell) {
+    position: relative;
+  }
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .home-topbar :is(.home-weather-pill, .home-bell)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    box-shadow: inset 0 0 6px #fff7, 0 0 9px #fff3;
+    transition: opacity .26s ease-out, box-shadow .18s ease-out;
+  }
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .home-topbar [data-lg-lit]::before {
+    opacity: 1;
+    transition-duration: .12s;
+  }
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .home-weather-pill[data-lg-lit] + .home-bell::before {
+    box-shadow: inset 4px 0 6px -2px #fffc;
+    opacity: .72;
+    transition-delay: .035s;
+  }
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .home-weather-pill:has(+ .home-bell[data-lg-lit])::before {
+    box-shadow: inset -4px 0 6px -2px #fffc;
+    opacity: .72;
+    transition-delay: .035s;
+  }
+}
 html[data-ui-appearance='liquid-glass'] .app-shell header[data-lg-toolbar] {
   background: var(--lg-header);
   -webkit-backdrop-filter: none;
