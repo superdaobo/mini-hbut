@@ -105,24 +105,6 @@
 
       <section class="settings-section glass-card">
         <h3>{{ t('settings.personalize.title') }}</h3>
-        <div v-if="uiSettings.appearanceTheme === 'classic'" class="option-group">
-          <label>{{ t('settings.personalize.card.label') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in cardStyleOptions"
-              :key="item.key"
-              class="option-chip"
-              :aria-pressed="uiSettings.profile.cardStyle === item.key && !item.unsupported"
-              :class="{ active: uiSettings.profile.cardStyle === item.key && !item.unsupported, 'is-unsupported': item.unsupported }"
-              :aria-disabled="item.unsupported ? 'true' : undefined"
-              @click="setProfileOption('cardStyle', item.key, t(item.labelKey))"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
-        </div>
-
         <div class="option-group">
           <label>{{ t('settings.personalize.nav.label') }}</label>
           <div class="chip-row">

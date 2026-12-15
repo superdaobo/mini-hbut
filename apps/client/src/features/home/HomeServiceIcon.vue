@@ -64,15 +64,6 @@ html:is(.dark,[data-theme="graphite_night"]) .home-service-glyph {
   --glyph-color: var(--glyph-night);
   --glyph-fill: var(--glyph-deep);
 }
-html[data-ui-icon="mono"] .home-service-glyph {
-  --glyph-color: #2f4660;
-  --glyph-fill: #e7edf4;
-}
-html:is(.dark,[data-theme="graphite_night"])[data-ui-icon="mono"] .home-service-glyph {
-  --glyph-color: #d3e1f1;
-  --glyph-fill: #304158;
-}
-html:is([data-ui-icon="mono"],[data-ui-icon="line"]) .home-service-glyph path[fill] { display: none; }
 .dashboard-root[data-home-layout="glance"] .home-quick-list .home-service-glyph {
   width: 1.7rem;
   height: 1.7rem;

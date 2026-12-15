@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   flushUiSettings,
   restoreDefaultPalette,
-  useLiquidGlassState,
   useUiSettings
 } from '../utils/ui_settings'
 import {
@@ -409,23 +408,6 @@ const probeRows = computed(() => {
   ]
 })
 
-const liquidGlass = useLiquidGlassState()
-
-// #787：选项文案改为 labelKey/descKey，渲染时经 t() 取词，locale 切换即时生效
-const cardStyleOptions = computed(() => [
-  {
-    key: 'liquid',
-    labelKey: 'settings.personalize.card.liquid.label',
-    descKey: liquidGlass.supported
-      ? 'settings.personalize.card.liquid.desc'
-      : 'settings.personalize.card.liquid.unsupported',
-    unsupported: !liquidGlass.supported
-  },
-  { key: 'glass', labelKey: 'settings.personalize.card.glass.label', descKey: 'settings.personalize.card.glass.desc' },
-  { key: 'solid', labelKey: 'settings.personalize.card.solid.label', descKey: 'settings.personalize.card.solid.desc' },
-  { key: 'outline', labelKey: 'settings.personalize.card.outline.label', descKey: 'settings.personalize.card.outline.desc' }
-])
-
 const navStyleOptions = [
   { key: 'floating', labelKey: 'settings.personalize.nav.floating.label', descKey: 'settings.personalize.nav.floating.desc' },
   { key: 'pill', labelKey: 'settings.personalize.nav.pill.label', descKey: 'settings.personalize.nav.pill.desc' },
@@ -707,10 +689,6 @@ const handleCopyBootDiag = async () => {
 }
 
 const setProfileOption = (field, value, label) => {
-  if (field === 'cardStyle' && value === 'liquid' && !liquidGlass.supported) {
-    showToast(t('settings.personalize.card.liquid.unsupportedToast'), 'info')
-    return
-  }
   if (uiSettings.profile[field] === value) {
     showToast(tr('settings.toast.optionActive', { label }), 'info')
     return

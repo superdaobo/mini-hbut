@@ -333,9 +333,3 @@ html.dark[data-ui-liquid='on'] .dashboard-root .home-area-maint {
 html[data-ui-liquid='on'] .demo-mode-banner {
   border-radius: 18px;
 }
-
-/* ─── 6. 设置页「不兼容机型」禁用态外观 ─── */
-.option-chip.is-unsupported {
-  opacity: 0.56;
-  cursor: not-allowed;
-}

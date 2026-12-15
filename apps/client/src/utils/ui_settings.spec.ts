@@ -9,7 +9,6 @@ import {
   normalizeSettings,
   resolveAppearance,
   useLiquidGlassState,
-  resolveEffectiveLiquidGlass,
   resolveEffectiveVisualEffects
 } from './ui_settings'
 
@@ -92,13 +91,17 @@ describe('applyUiSettings night mode isolation', () => {
     delete (globalThis as { localStorage?: Storage }).localStorage
   })
 
-  it('preserves the standalone dock preference for older and unknown settings', () => {
-    for (const appearanceTheme of [null, undefined, 'future', 1]) {
+  it('migrates a pre-theme dock once without overriding an explicit theme', () => {
+    const legacy = normalizeSettings({ profile: { cardStyle: 'liquid', navStyle: 'compact', decor: 'grain' } })
+    expect(legacy.appearanceTheme).toBe('liquid-glass')
+    expect(legacy.profile).toEqual({ navStyle: 'compact', density: 'balanced' })
+    expect(normalizeSettings(legacy)).toEqual(legacy)
+    for (const appearanceTheme of [null, 'classic', 'future', 1]) {
       const settings = normalizeSettings({ appearanceTheme, profile: { cardStyle: 'liquid' } })
       expect(settings.appearanceTheme).toBe('classic')
-      expect(settings.profile.cardStyle).toBe('liquid')
+      expect(settings.profile).toEqual(normalizeSettings({}).profile)
       expect(resolveAppearance(settings, { supportsBackdropFilter: true })).toMatchObject({
-        active: true, fullTheme: false, lightweight: false
+        active: false, fullTheme: false, lightweight: false
       })
     }
     expect(normalizeSettings({ preset: 'constructor' }).preset).toBe('campus_blue')
@@ -128,12 +131,12 @@ describe('applyUiSettings night mode isolation', () => {
   it('applies a reversible glass theme without altering motion, palette or personal layout', () => {
     const original = normalizeSettings({
       background: '#ffffff', primary: '#551122', motionScale: 1.2,
-      profile: { cardStyle: 'outline', navStyle: 'compact' },
+      profile: { navStyle: 'compact', density: 'comfortable' },
       workspaceLayout: { home: { widgetsOrder: ['module_grid', 'today_panel'] } }
     })
     const glass = normalizeSettings({ ...original, appearanceTheme: 'liquid-glass' })
     applyUiSettings(glass)
-    expect(attributes['data-ui-card']).toBe('liquid')
+    expect(attributes['data-ui-nav']).toBe('compact')
     expect(attributes['data-ui-appearance']).toBe('liquid-glass')
     expect(attributes['data-ui-liquid']).toBe('on')
     expect(useLiquidGlassState().active).toBe(true)
@@ -141,7 +144,7 @@ describe('applyUiSettings night mode isolation', () => {
     const restored = normalizeSettings({ ...JSON.parse(JSON.stringify(glass)), appearanceTheme: 'classic' })
     expect(restored).toEqual(original)
     applyUiSettings(restored)
-    expect(attributes['data-ui-card']).toBe('outline')
+    expect(attributes['data-ui-density']).toBe('comfortable')
     expect(attributes['data-ui-liquid']).toBe('off')
     expect(useLiquidGlassState().active).toBe(false)
     expect(mockRoot.style.setProperty).toHaveBeenCalledWith('--ui-bg-gradient', '#ffffff')
@@ -348,7 +351,7 @@ describe('applyUiSettings night mode isolation', () => {
     expect(isLiquidGlassSupported({ prefersReducedMotion: true, supportsBackdropFilter: true })).toBe(false)
   })
 
-  it('resolveEffectiveLiquidGlass 与 applyUiSettings 正确写入 data-ui-liquid 状态', () => {
+  it('only enables live glass when the theme, device and power setting allow it', () => {
     const honorProbe = {
       mobile: true,
       deviceMemory: 8,
@@ -363,15 +366,12 @@ describe('applyUiSettings night mode isolation', () => {
       supportsBackdropFilter: true,
       userAgent: 'Mozilla/5.0 (Linux; Android 9) AppleWebKit/537.36 Chrome/89.0.4389.105 Mobile Safari/537.36'
     }
-    expect(resolveEffectiveLiquidGlass('liquid', 'auto', honorProbe)).toBe('on')
-    expect(resolveEffectiveLiquidGlass('liquid', 'reduced', honorProbe)).toBe('off')
-    expect(resolveEffectiveLiquidGlass('liquid', 'auto', legacyProbe)).toBe('off')
-    expect(resolveEffectiveLiquidGlass('solid', 'auto', honorProbe)).toBe('off')
-
-    expect(normalizeSettings({}).profile.cardStyle).toBe('glass')
-
-    applyUiSettings(normalizeSettings({ profile: { cardStyle: 'liquid' }, visualEffects: 'auto' }))
-    expect(attributes['data-ui-card']).toBe('liquid')
+    const glass = normalizeSettings({ appearanceTheme: 'liquid-glass' })
+    expect(resolveAppearance(glass, honorProbe).active).toBe(true)
+    expect(resolveAppearance({ ...glass, visualEffects: 'reduced' }, honorProbe).active).toBe(false)
+    expect(resolveAppearance(glass, legacyProbe).active).toBe(false)
+    expect(resolveAppearance(normalizeSettings({}), honorProbe).active).toBe(false)
+    applyUiSettings(glass)
     expect(attributes['data-ui-liquid']).toBe('on')
     expect(attributes['data-ui-liquid-supported']).toBe('1')
   })

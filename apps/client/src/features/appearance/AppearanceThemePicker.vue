@@ -14,7 +14,7 @@ const choices = [
 ] as const satisfies readonly { id: AppearanceTheme; label: string }[]
 
 const hint = computed(() => {
-  if (settings.appearanceTheme === 'classic') return t('settings.theme.glassPreview')
+  if (settings.appearanceTheme === 'classic') return t('settings.theme.classicHint')
   if (glass.active) return t('settings.theme.liquidHint')
   return settings.visualEffects === 'reduced' && glass.supported
     ? t('settings.theme.glassPower')

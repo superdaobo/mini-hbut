@@ -3,11 +3,8 @@ export type AppearanceTheme = 'classic' | 'liquid-glass'
 export const HOME_LAYOUTS = ['glance', 'pocket', 'compact'] as const
 export type HomeLayout = typeof HOME_LAYOUTS[number]
 
-export type CardStyle = 'liquid' | 'glass' | 'solid' | 'outline'
 export type NavStyle = 'floating' | 'pill' | 'compact'
 export type DensityStyle = 'comfortable' | 'balanced' | 'compact'
-export type IconStyle = 'duotone' | 'line' | 'mono'
-export type DecorStyle = 'mesh' | 'grain' | 'none'
 export type VisualEffectsMode = 'auto' | 'standard' | 'reduced'
 export type ScheduleCourseCardStyle = 'modern' | 'traditional' | 'class'
 export type ScheduleViewMode = 'all' | 'courses' | 'events'
@@ -91,11 +88,8 @@ export interface UiPreset {
 }
 
 export interface UiSettingsProfile {
-  cardStyle: CardStyle
   navStyle: NavStyle
   density: DensityStyle
-  iconStyle: IconStyle
-  decor: DecorStyle
 }
 
 export const HOME_WIDGET_ORDER_DEFAULT = ['today_panel', 'module_grid'] as const satisfies readonly HomeWidgetKey[]
@@ -274,10 +268,7 @@ export const SYSTEM_UI_SETTINGS = {
   visualEffects: 'auto' as VisualEffectsMode,
   workspaceLayout: buildDefaultWorkspaceLayout(),
   profile: {
-    cardStyle: 'glass' as CardStyle,
     navStyle: 'floating' as NavStyle,
-    density: 'balanced' as DensityStyle,
-    iconStyle: 'duotone' as IconStyle,
-    decor: 'mesh' as DecorStyle
+    density: 'balanced' as DensityStyle
   }
 }

@@ -24,11 +24,8 @@ const DARK_UI_BG_GRADIENT = 'linear-gradient(180deg, #0f172a 0%, #1e293b 100%)'
 
 const STORAGE_KEY = 'hbu_ui_settings_v2'
 
-const CARD_STYLES = ['liquid', 'glass', 'solid', 'outline']
-const NAV_STYLES = ['floating', 'pill', 'compact']
-const DENSITY_STYLES = ['comfortable', 'balanced', 'compact']
-const ICON_STYLES = ['duotone', 'line', 'mono']
-const DECOR_STYLES = ['mesh', 'grain', 'none']
+const NAV_STYLES = ['floating', 'pill', 'compact'] as const
+const DENSITY_STYLES = ['comfortable', 'balanced', 'compact'] as const
 const SCHEDULE_COURSE_CARD_STYLES = ['modern', 'traditional', 'class']
 const SCHEDULE_VIEW_MODES = ['all', 'courses', 'events']
 // #1116：冲突显示方式只接受两个稳定值，缺失/旧配置/非法值一律回退 merged
@@ -48,33 +45,18 @@ const resolveEffectiveVisualEffects = (
   return isLowCapabilityWebView(probe) ? 'reduced' : 'standard'
 }
 
-/**
- * 液态玻璃（Liquid Glass）最终生效态解析：
- * - 仅在 cardStyle === 'liquid'、设备通过兼容基线且未显式开启 reduced 省电模式时生效；
- * - 若设备不兼容（更老机型 / 无 backdrop-filter / 减弱动态效果），强制回落 off。
- */
-const resolveEffectiveLiquidGlass = (
-  cardStyle: UiSettingsProfile['cardStyle'],
-  visualEffects: VisualEffectsMode,
-  probe?: DeviceCapabilityProbe,
-  supported = isLiquidGlassSupported(probe)
-): 'on' | 'off' => cardStyle === 'liquid' && visualEffects !== 'reduced' && supported ? 'on' : 'off'
-
 type UiSettingsState = typeof SYSTEM_UI_SETTINGS
 
-// The full theme overlays appearance only. It never overwrites the user's custom
-// palette, dimensions, motion preference or the experimental dock-only style.
 const liquidState = reactive({ active: false, supported: false })
 export const useLiquidGlassState = () => readonly(liquidState)
 
 export const resolveAppearance = (settings: UiSettingsState, probe?: DeviceCapabilityProbe) => {
   const fullTheme = settings.appearanceTheme === 'liquid-glass'
-  const cardStyle = fullTheme ? 'liquid' : settings.profile.cardStyle
   const supported = isLiquidGlassSupported(probe)
-  const active = resolveEffectiveLiquidGlass(cardStyle, settings.visualEffects, probe, supported) === 'on'
+  const active = fullTheme && settings.visualEffects !== 'reduced' && supported
   const effects = active ? 'standard' : resolveEffectiveVisualEffects(settings.visualEffects, probe)
   const lightweight = fullTheme && !active
-  return { fullTheme, active, supported, lightweight, cardStyle, effects }
+  return { fullTheme, active, supported, lightweight, effects }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -101,28 +83,17 @@ const makeRgba = (hex: string, alpha: number) => {
   return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`
 }
 
-const normalizeProfile = (profile: Partial<UiSettingsProfile> | null | undefined = {}) => {
-  const base = { ...SYSTEM_UI_SETTINGS.profile }
-  const next: UiSettingsProfile = { ...base, ...(profile || {}) }
-  if (!CARD_STYLES.includes(next.cardStyle)) next.cardStyle = base.cardStyle
-  if (!NAV_STYLES.includes(next.navStyle)) next.navStyle = base.navStyle
-  if (!DENSITY_STYLES.includes(next.density)) next.density = base.density
-  if (!ICON_STYLES.includes(next.iconStyle)) next.iconStyle = base.iconStyle
-  if (!DECOR_STYLES.includes(next.decor)) next.decor = base.decor
-  return next
+const normalizeProfile = (raw: unknown): UiSettingsProfile => {
+  const defaults = SYSTEM_UI_SETTINGS.profile
+  const profile = isRecord(raw) ? raw : {}
+  return {
+    navStyle: NAV_STYLES.find(key => key === profile.navStyle) ?? defaults.navStyle,
+    density: DENSITY_STYLES.find(key => key === profile.density) ?? defaults.density
+  }
 }
 
 const isProfileEqual = (a: UiSettingsProfile, b: UiSettingsProfile) =>
-  CARD_STYLES.includes(a.cardStyle) &&
-  NAV_STYLES.includes(a.navStyle) &&
-  DENSITY_STYLES.includes(a.density) &&
-  ICON_STYLES.includes(a.iconStyle) &&
-  DECOR_STYLES.includes(a.decor) &&
-  a.cardStyle === b.cardStyle &&
-  a.navStyle === b.navStyle &&
-  a.density === b.density &&
-  a.iconStyle === b.iconStyle &&
-  a.decor === b.decor
+  a.navStyle === b.navStyle && a.density === b.density
 
 const normalizeOrderedKeys = <T extends string>(rawList: unknown, defaults: readonly T[]): T[] => {
   const seen = new Set<string>()
@@ -196,11 +167,13 @@ const normalizeSettings = (raw: unknown): UiSettingsState => {
   const merged: UiSettingsState = {
     ...base,
     ...(raw as Partial<UiSettingsState>),
-    profile: normalizeProfile(raw.profile as Partial<UiSettingsProfile> | undefined),
+    profile: normalizeProfile(raw.profile),
     workspaceLayout: normalizeWorkspaceLayout(raw.workspaceLayout)
   }
 
-  merged.appearanceTheme = raw.appearanceTheme === 'liquid-glass' ? 'liquid-glass' : 'classic'
+  // 早期版本没有主题字段，只提供底栏试验。已有明确主题时始终以它为准。
+  const legacyGlass = raw.appearanceTheme === undefined && isRecord(raw.profile) && raw.profile.cardStyle === 'liquid'
+  merged.appearanceTheme = raw.appearanceTheme === 'liquid-glass' || legacyGlass ? 'liquid-glass' : 'classic'
   // 旧版日程首页已经下线。只迁移布局，保留用户的动效、常用项和主题。
   if (raw.homeLayout === 'timeline') merged.homeLayout = 'glance'
   else if (!HOME_LAYOUTS.includes(merged.homeLayout)) merged.homeLayout = base.homeLayout
@@ -237,8 +210,6 @@ const normalizeSettings = (raw: unknown): UiSettingsState => {
   )
     ? (merged.visualEffects as VisualEffectsMode)
     : base.visualEffects
-  merged.profile = normalizeProfile(merged.profile)
-  merged.workspaceLayout = normalizeWorkspaceLayout(merged.workspaceLayout)
   return merged
 }
 
@@ -298,7 +269,7 @@ const applyUiSettings = (settings: UiSettingsState) => {
   const isDark = currentPreset?.category === 'dark' || isNightModeEnabled()
   const textColor = isDark ? DARK_UI_TEXT : settings.text
   const mutedColor = isDark ? DARK_UI_MUTED : settings.muted
-  const { fullTheme, active, supported, lightweight, cardStyle, effects: effectiveVisualEffects } = resolveAppearance(settings)
+  const { fullTheme, active, supported, lightweight, effects: effectiveVisualEffects } = resolveAppearance(settings)
   const effectiveLiquidGlass = active ? 'on' : 'off'
   const bgGradient = fullTheme
     ? 'var(--lg-scene)'
@@ -367,11 +338,8 @@ const applyUiSettings = (settings: UiSettingsState) => {
 
   root.setAttribute('data-theme', settings.preset)
   root.setAttribute('data-ui-appearance', settings.appearanceTheme)
-  root.setAttribute('data-ui-card', cardStyle)
   root.setAttribute('data-ui-nav', settings.profile.navStyle)
   root.setAttribute('data-ui-density', settings.profile.density)
-  root.setAttribute('data-ui-icon', settings.profile.iconStyle)
-  root.setAttribute('data-ui-decor', settings.profile.decor)
   root.setAttribute('data-ui-effects-mode', settings.visualEffects)
   root.setAttribute('data-ui-effects', effectiveVisualEffects)
   root.setAttribute('data-ui-liquid', effectiveLiquidGlass)
@@ -418,7 +386,7 @@ const initUiSettings = () => {
     })
     if (typeof window.matchMedia === 'function') {
       const onDisplayPreferenceChange = () => {
-        if (state.visualEffects === 'auto' || state.appearanceTheme === 'liquid-glass' || state.profile.cardStyle === 'liquid') {
+        if (state.visualEffects === 'auto' || state.appearanceTheme === 'liquid-glass') {
           applyUiSettings(normalizeSettings(state))
         }
       }
@@ -497,7 +465,6 @@ export {
   cloneWorkspaceLayout,
   normalizeSettings,
   resolveEffectiveVisualEffects,
-  resolveEffectiveLiquidGlass,
   isLiquidGlassSupported,
   UI_PRESETS
 }

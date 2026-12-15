@@ -551,7 +551,7 @@ async function verifyGlass(tools) {
   await waitForTheme('classic', false)
   await reloadSettingsAndReturn('classic', false)
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), settingsKey)
-  assert.equal(saved.profile.cardStyle, 'outline')
+  assert.deepEqual(saved.profile, { navStyle: 'floating', density: 'balanced' })
   assert.equal(saved.motionScale, 1.1)
   assert.equal(saved.splashEnabled, false)
 }
@@ -602,7 +602,7 @@ async function verifyLoginLayout({ page, $, settle, shot }, locale) {
 
 async function verifyOtherHomeScenarios() {
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
-    settings: { profile: { cardStyle: 'outline' }, motionScale: 1.1 } }, verifyGlass)
+    settings: { appearanceTheme: 'classic', profile: { cardStyle: 'liquid' }, motionScale: 1.1 } }, verifyGlass)
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
     settings: { appearanceTheme: 'liquid-glass' } }, verifyStudyDraft)
   await scenario({ locale: 'zh-CN', width: 390, height: 844, settings: {}, demo: false },
