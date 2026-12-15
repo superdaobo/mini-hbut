@@ -600,7 +600,7 @@ async function verifyLoginLayout({ page, $, settle, shot }, locale) {
   assert.equal(await terms.isChecked(), !wasChecked)
 }
 
-async function verifyOtherHomeScenarios() {
+async function verifyChineseAppearance() {
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
     settings: { appearanceTheme: 'classic', profile: { cardStyle: 'liquid' }, motionScale: 1.1 } }, verifyGlass)
   await scenario({ locale: 'zh-CN', width: 390, height: 844,
@@ -632,7 +632,12 @@ async function verifyOtherHomeScenarios() {
       assert.equal(await remember.isChecked(), false)
       await verifyLoginLayout(tools, 'zh-CN')
     })
+}
+
+async function verifyOtherHomeScenarios(only) {
+  if (!only || only === '--appearance-zh-CN') await verifyChineseAppearance()
   for (const locale of ['en', 'ja']) {
+    if (only && only !== '--appearance-' + locale) continue
     await scenario({ locale, width: 320, height: 655, colorScheme: locale === 'en' ? 'dark' : 'light',
       settings: { appearanceTheme: 'liquid-glass' }, demo: false }, async tools => {
       const notice = tools.$('.notice-confirm-actions .btn-primary')
@@ -678,7 +683,8 @@ async function verifyOtherHomeScenarios() {
 
 try {
   const only = process.argv.find(arg => [
-    '--agenda', '--routine', '--material', '--gestures', '--overlays', '--layouts', '--profiles', '--questions', '--study'
+    '--agenda', '--routine', '--material', '--gestures', '--overlays', '--layouts', '--profiles', '--questions', '--study',
+    '--appearance-zh-CN', '--appearance-en', '--appearance-ja'
   ].includes(arg))
   const morning = { ...agendaScenario, at: '2026-12-11T10:07:00+08:00' }
   if (!only || only === '--agenda') await scenario(agendaScenario, verifyAgenda)
@@ -695,7 +701,7 @@ try {
   if (!only || only === '--gestures') {
     await scenario({ ...agendaScenario, width: 320, height: 600 }, verifyAgendaGestures)
   }
-  if (!only) await verifyOtherHomeScenarios()
+  if (!only || only.startsWith('--appearance-')) await verifyOtherHomeScenarios(only)
 } finally {
   await chrome.close()
 }

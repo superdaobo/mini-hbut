@@ -1,10 +1,10 @@
 # 首页布局与端侧验证记录
 
-本次评审以 `refactor/liquid-glass-core` 的 `44032c0` 为起点，首页与交互验收版本为 `e79b3b6`。涉及[首页、搜索与开放平台 #1455](https://github.com/superdaobo/mini-hbut/issues/1455)及[后端与移动端 #1456](https://github.com/superdaobo/mini-hbut/issues/1456)的部分工作。旧版性能基准另见[重构记录](liquid-glass-refactor.md)。
+本次评审以 `refactor/liquid-glass-core` 的 `44032c0` 为起点，交互基线为 `e79b3b6`，首页排序与主题设置更新至 `7352984`。涉及[首页、搜索与开放平台 #1455](https://github.com/superdaobo/mini-hbut/issues/1455)及[后端与移动端 #1456](https://github.com/superdaobo/mini-hbut/issues/1456)的部分工作。旧版性能基准另见[重构记录](liquid-glass-refactor.md)。
 
 ## 两种首页与原有简约模式
 
-可在「首页 → 编辑 → 首页样式」选好后保存，也可在「我的 → 设置中心 → 外观」选择界面主题、首页样式及明暗模式。默认仍为经典外观和简约首页。首页布局、材质和动画独立保存。试完能单独换回任一项。
+可在「首页 → 编辑 → 首页样式」选好后保存，也可在「我的 → 设置中心 → 外观」选择界面主题、首页样式及明暗模式。默认仍为经典外观和简约首页。主题只保留「经典」和「液态玻璃」，已移除风格套装和重复的材质开关。切换主题不修改首页布局、密度或动画。
 
 | 首页 | 适合的时刻 | 检查方法 |
 | --- | --- | --- |
@@ -49,6 +49,14 @@ cargo test --locked -p tauri-plugin-hbut-background
 ```
 
 `home_smoke.mjs` 默认使用 `identity-platform/e2e` 的 Playwright 和已安装的 Chromium。可用 `PLAYWRIGHT_PACKAGE` 指向另一份已装好 Playwright 的 package.json，用 `CHROME_PATH` 指定浏览器，用 `SCREENSHOT_DIR` 保存截图。不传参数运行全部场景。排查时单独传入 `--layouts`、`--agenda`、`--gestures`、`--study`、`--questions`、`--profiles`、`--routine`、`--material` 或 `--overlays` 中的一项。
+
+按语言检查外观、登录和旧设置迁移时，分别运行 `--appearance-zh-CN`、`--appearance-en`、`--appearance-ja`。每次只传入一个分组参数。
+
+## 旧设置迁移与真实窗口尺寸（7352984）
+
+- `--layouts` 的 12 个场景覆盖 396 × 758 窗口和保存过「常用功能在前」的情况。该排序只适用于简约首页。「此刻」先显示课程，「单手」保留下半屏切换区。
+- `--profiles` 分别检查经典和液态玻璃主题下导航、密度的保存及重载，确认它们不会改变首页样式、界面主题和动画速度。旧设置迁移时优先保留已有的明确主题。
+- 三种语言的外观分组分别通过 3、2、2 个场景。用离线数据测试，结果不代表学校接口可用。
 
 ## 首页与液态玻璃验收（e79b3b6）
 
