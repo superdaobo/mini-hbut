@@ -17,7 +17,7 @@ const homeNamespaces = [
   'home', 'tab', 'app', 'workspace', 'splash', 'common', 'select', 'identity', 'notify',
   'appCenter', 'teacher.home', 'teacher.category', 'me.grid', 'reminder', 'update',
   'smartOrientation', 'classroom', 'electricity', 'map', 'official', 'config', 'campusnet',
-  'schedule.weekPicker'
+  'schedule.weekPicker', 'schedule.weekday'
 ]
 const neededOnHome = (key: string) =>
   key.endsWith('.title') || homeNamespaces.some(namespace => key.startsWith(namespace + '.'))

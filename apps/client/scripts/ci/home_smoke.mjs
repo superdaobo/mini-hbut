@@ -126,6 +126,7 @@ async function scenario({ locale, width, height, settings, demo = true, colorSch
     await waitForHome()
     await settle()
     await checkFit()
+    assert.doesNotMatch(await $('.dashboard-root').innerText(), /\b(?:home|schedule|teacher|settings|tab)\.[\w.]+/)
     await check({ page, $, openSettings, tab, shot, settle, checkFit, waitForHome, waitForTheme })
     assert.deepEqual(errors, [])
     if (demo) assert.deepEqual([...blocked], [], 'The offline demo must not contact external resources or a backend')
