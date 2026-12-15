@@ -1,7 +1,7 @@
 //! 一次性确定请求与缓存共用的查询时段。逐行状态仅适用于学生 mobile/jsxx。
 
 use super::calendar::is_valid_semester_label;
-use super::classroom_teacher::{validate_weekday, ClassroomAvailability};
+use super::classroom_teacher::{cjk_digits_to_ascii, validate_weekday, ClassroomAvailability};
 use crate::domain::periods::periods_at;
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, Timelike, Weekday};
 use serde_json::{json, Value};
@@ -97,14 +97,17 @@ impl ClassroomQuery {
 
     pub(super) fn student_response(&self, rows: &[Value], periods_csv: &str) -> Value {
         let date = self.student_date();
-        let building = self.building.as_deref().unwrap_or_default().to_lowercase();
+        let building = self.building.as_deref().map(student_building_key);
         let mut available = Vec::new();
         let mut unknown = Vec::new();
         let mut unverified = 0_usize;
         for row in rows {
             let name = field(row, "jsmc");
             let room_building = field(row, "jxlmc");
-            if !building.is_empty() && !room_building.to_lowercase().contains(&building) {
+            if building
+                .as_ref()
+                .is_some_and(|key| *key != student_building_key(room_building))
+            {
                 if room_building.is_empty() {
                     unverified += 1;
                 }
@@ -181,6 +184,21 @@ impl ClassroomQuery {
             "sync_time": now.to_rfc3339()
         })
     }
+}
+
+/// 学生端筛选值可能来自内置简称，也可能来自教务下拉框。
+/// 只合并完整的数字楼名，避免「3教」命中「13教」或「3教实训楼」。
+fn student_building_key(name: &str) -> String {
+    let compact: String = name.chars().filter(|c| !c.is_whitespace()).collect();
+    let digits = cjk_digits_to_ascii(&compact);
+    for suffix in ["号教学楼", "号教学", "号楼", "教学楼", "教", "号", ""] {
+        if let Some(number) = digits.strip_suffix(suffix) {
+            if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
+                return number.to_owned();
+            }
+        }
+    }
+    compact.to_lowercase()
 }
 
 fn field<'a>(row: &'a Value, key: &str) -> &'a str {
@@ -277,6 +295,33 @@ mod tests {
             query.weekday = weekday;
             assert_eq!(query.student_date(), None);
         }
+    }
+
+    #[test]
+    fn student_building_filter_matches_full_names_and_fallback_aliases_only() {
+        let mut query = requested();
+        let rows = [
+            "3号教学楼",
+            "三 教",
+            "13教",
+            "3教实训楼",
+            "艺术楼",
+            "设计艺术楼",
+        ]
+        .iter()
+        .map(|building| json!({"jsmc":"101", "jxlmc":building, "jyzt":0}))
+        .collect::<Vec<_>>();
+        for alias in ["3教", "三号楼", "3号教学楼"] {
+            query.building = Some(alias.to_owned());
+            let result = query.student_response(&rows, "1,2");
+            assert_eq!(result["meta"]["total"], 2);
+            assert_eq!(result["data"][0]["building"], "3号教学楼");
+            assert_eq!(result["data"][1]["building"], "三 教");
+        }
+        query.building = Some("艺术楼".to_owned());
+        let result = query.student_response(&rows, "1,2");
+        assert_eq!(result["meta"]["total"], 1);
+        assert_eq!(result["data"][0]["building"], "艺术楼");
     }
 
     #[test]
