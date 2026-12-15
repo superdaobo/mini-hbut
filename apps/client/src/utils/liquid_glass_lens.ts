@@ -5,14 +5,13 @@
 
 const SVG_CONTAINER_ID = 'mini-hbut-liquid-glass-filters'
 
-type SurfaceKind = 'convex_squircle' | 'convex_circle' | 'panel'
+type SurfaceKind = 'dock' | 'lens' | 'panel'
 
 interface LensFilterSpec {
   id: string
   cssWidth: number
   cssHeight: number
   bezelWidth: number
-  curvePower: number
   refractionScale: number
   radialBoost: number
   surface: SurfaceKind
@@ -20,6 +19,18 @@ interface LensFilterSpec {
   specularOpacity: number
   centerMagnify?: number
 }
+
+// 圆弧边缘比中间薄，但入射角更大。按折射后的侧向位移生成一次查找表，
+// 避免把几何计算放进渲染帧，也避免用线性拉伸把直边上的字压成一条线。
+const bevelProfile = Float32Array.from({ length: 257 }, (_, i) => {
+  const sin = 1 - i / 256
+  const cos = Math.sqrt(1 - sin * sin)
+  const ratio = 1 / 1.5
+  const refractedCos = Math.sqrt(1 - (ratio * sin) ** 2)
+  const slope = sin * (refractedCos - ratio * cos) / (cos * refractedCos + ratio * sin * sin)
+  const thickness = 0.32 + cos
+  return Math.min(1, 2.15 * thickness * slope) * sin * Math.sqrt(sin)
+})
 
 /** 胶囊用双倍采样，磨砂弹层只在边缘采样。 */
 const generateDisplacementMap = (spec: LensFilterSpec): string => {
@@ -69,13 +80,10 @@ const generateDisplacementMap = (spec: LensFilterSpec): string => {
 
       if (edge < bevel) {
         const u = edge / bevel
-        const mag =
-          spec.surface === 'convex_circle'
-            ? Math.pow(1 - u, 1.75)
-            : Math.pow(1 - u, spec.curvePower)
+        const mag = spec.surface === 'panel' ? (1 - u) ** 2 : bevelProfile[Math.round(u * 256)]
         const nx = Math.sign(px) * qx / distance
         const ny = Math.sign(py) * qy / distance
-        const ix = (x / cw - 0.5) * 2
+        const ix = px / hx
         dX = -nx * mag - ix * spec.radialBoost * mag
         dY = -ny * mag
       }
@@ -160,17 +168,12 @@ const generateSpecularMap = (
   return canvas.toDataURL('image/png')
 }
 
-/**
- * 生成 2x 内部柔雾遮罩图：
- * - 外沿 `rimClearPx`（默认 4.2px）为 0% 不透明，彻底露出底下锐利清晰的曲面玻璃折射边；
- * - `rimClearPx` → `rimClearPx + rimFeatherPx` 之间用 smoothstep 丝滑羽化；
- * - 内部平坦主体 100% 不透明，呈现官方 iOS 26 的奶油柔雾玻璃心。
- */
+/** 先留下清透的折射边缘，再平滑过渡到保护文字的柔焦中心。 */
 const generateInteriorFrostMaskUrl = (
   cssW: number,
   cssH: number,
-  rimClearPx = 4.2,
-  rimFeatherPx = 11.5
+  rimClearPx = 2.5,
+  rimFeatherPx = 10
 ): string => {
   if (typeof document === 'undefined') return ''
   const cw = Math.min(960, cssW * 2)
@@ -244,13 +247,30 @@ const buildFilterMarkup = (spec: LensFilterSpec, dispUrl = generateDisplacementM
     `
   }
 
+  // feImage 的百分比以外层 SVG 为基准。移动透镜宽度仅是底栏的一部分，
+  // 使用实际像素宽高，避免套用整条底栏的纹理后只显示左上角。
+  const size = spec.surface === 'lens' ? `width="${w}" height="${h}"` : 'width="100%" height="100%"'
   return `
     <filter id="${spec.id}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-      <feImage href="${dispUrl}" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="disp_map" />
+      <feImage href="${dispUrl}" x="0" y="0" ${size} preserveAspectRatio="none" result="disp_map" />
       <feDisplacementMap in="SourceGraphic" in2="disp_map" scale="${spec.refractionScale}" xChannelSelector="R" yChannelSelector="G" />
     </filter>
   `
 }
+
+// 仅压缩透镜中心可能妨碍阅读的亮度区间，不在背景上铺设固定的有色面板。
+// 三个颜色通道共用同一条连续曲线，中性灰保持中性。映射表不随手势重新生成。
+function buildToneCurve(id: string, map: (fraction: number) => number) {
+  const values = Array.from({ length: 33 }, (_, i) => map(i / 32).toFixed(4)).join(' ')
+  const channels = ['R', 'G', 'B'].map(channel =>
+    `<feFunc${channel} type="table" tableValues="${values}"/>`).join('')
+  return `<filter id="${id}" color-interpolation-filters="sRGB">
+    <feComponentTransfer>${channels}</feComponentTransfer>
+  </filter>`
+}
+
+const lightTone = buildToneCurve('lg-dock-light', v => .76 + .24 * v ** 2.65)
+const darkTone = buildToneCurve('lg-dock-dark', v => .255 * (1 - (1 - v) ** 2.55))
 
 let lastDockW = 0
 let lastDockH = 0
@@ -284,40 +304,39 @@ const renderLensFilters = (dockWidth: number, dockHeight: number): boolean => {
     svg.setAttribute('height', String(h))
   }
 
-  // 同步双区变模糊所需的 2x 柔雾核心羽化遮罩（外沿 2.5px 渐入、15px 超平滑羽化，消除内外断层）
-  const frostMaskUrl = generateInteriorFrostMaskUrl(w, h, 2.5, 15.0)
+  const frostMaskUrl = generateInteriorFrostMaskUrl(w, h)
   if (frostMaskUrl) {
     document.documentElement.style.setProperty('--lg-dock-frost-mask', `url("${frostMaskUrl}")`)
   }
 
-  const dropletW = Math.max(72, Math.round((w - 12) / 4) - 4)
+  const dropletW = Math.max(48, Math.round((w - 12) / 4) - 4)
   const dropletH = Math.max(44, h - 8)
 
   const dock: LensFilterSpec = {
-    id: 'lg-pill-refract', cssWidth: w, cssHeight: h, surface: 'convex_squircle',
-    bezelWidth: 16, curvePower: 2, refractionScale: 14, radialBoost: 0.18,
-    specularSaturation: 2.15, specularOpacity: 0.28
+    id: 'lg-pill-refract', cssWidth: w, cssHeight: h, surface: 'dock',
+    bezelWidth: 14, refractionScale: 21, radialBoost: 0.08,
+    specularSaturation: 1.45, specularOpacity: 0.2
   }
   const map = generateDisplacementMap(dock)
   if (!sheetFilter) {
     sheetFilter = buildFilterMarkup({
       id: 'lg-sheet-refract', cssWidth: 176, cssHeight: 224, surface: 'panel',
-      bezelWidth: 9, curvePower: 2, refractionScale: 10, radialBoost: 0.05,
+      bezelWidth: 9, refractionScale: 10, radialBoost: 0.05,
       specularSaturation: 0, specularOpacity: 0
     })
   }
   const filters = [
     buildFilterMarkup(dock, map),
     buildFilterMarkup({
-      ...dock, id: 'lg-pill-refract-fast', refractionScale: 10,
+      ...dock, id: 'lg-pill-refract-fast', refractionScale: 17,
       specularSaturation: 0, specularOpacity: 0
     }, map),
     buildFilterMarkup({
-      id: 'lg-droplet-lens', cssWidth: dropletW, cssHeight: dropletH, surface: 'convex_circle',
-      bezelWidth: 16, curvePower: 1.8, refractionScale: 15, radialBoost: 0.14,
-      specularSaturation: 0, specularOpacity: 0, centerMagnify: 0.16
+      id: 'lg-droplet-lens', cssWidth: dropletW, cssHeight: dropletH, surface: 'lens',
+      bezelWidth: 10, refractionScale: 17, radialBoost: 0.06,
+      specularSaturation: 0, specularOpacity: 0, centerMagnify: 0.24
     }),
-    sheetFilter
+    lightTone, darkTone, sheetFilter
   ].join('\n')
 
   svg.innerHTML = `<defs>${filters}</defs>`

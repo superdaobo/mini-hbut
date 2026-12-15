@@ -1,6 +1,41 @@
 import assert from 'node:assert/strict'
 import { verifyOverlays } from './home_overlay_smoke.mjs'
 
+// 正常、平衡以及位移纹理加载失败时，底栏都应通过背景调节明暗。
+async function verifyClearDock(bar, theme) {
+  const modes = await bar.evaluate((el, theme) => {
+    const root = document.documentElement
+    const names = ['data-ui-liquid-perf', 'data-ui-lens-fallback']
+    const initial = names.map(name => root.getAttribute(name))
+    const read = () => {
+      const layers = [el, ...el.querySelectorAll('.lg-rim-layer,.lg-frost-layer,.tab-liquid-pill-body')]
+      const backdrop = getComputedStyle(el.querySelector('.lg-frost-layer')).backdropFilter
+      return {
+        clear: layers.every(layer => {
+          const style = getComputedStyle(layer)
+          return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none'
+        }),
+        focused: backdrop.includes('blur('),
+        tone: backdrop.includes('lg-dock-' + theme)
+      }
+    }
+    try {
+      names.forEach(name => root.removeAttribute(name))
+      const regular = read()
+      root.setAttribute(names[0], 'balanced')
+      const balanced = read()
+      root.removeAttribute(names[0])
+      root.setAttribute(names[1], '1')
+      return [regular, balanced, read()]
+    } finally {
+      names.forEach((name, i) => initial[i] == null
+        ? root.removeAttribute(name) : root.setAttribute(name, initial[i]))
+    }
+  }, theme)
+  for (const { clear, focused } of modes) assert.ok(clear && focused)
+  assert.deepEqual(modes.map(mode => mode.tone), [true, false, false])
+}
+
 async function verifyDockRelease({ page, $, settle }) {
   const dock = $('.bottom-tab-bar')
   const tabs = dock.locator('.tab-item')
@@ -101,14 +136,25 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
   await closeSheet()
 
   const bar = $('.bottom-tab-bar')
+  await verifyClearDock(bar, 'light')
   const b = await press(bar, .125)
   await page.mouse.move(b.x + b.width * .38, b.y + b.height / 2, { steps: 10 })
   await $('.bottom-tab-bar.is-liquid-dragging .tab-item.is-lens-hover').waitFor()
   const layer = await bar.evaluate(node => {
     const z = selector => Number(getComputedStyle(node.querySelector(selector)).zIndex)
-    return { cap: z('.tab-liquid-lens-cap'), label: z('.tab-item') }
+    const lens = node.querySelector('.tab-liquid-lens-body')
+    const texture = document.querySelector('#lg-droplet-lens feImage')
+    return {
+      cap: z('.tab-liquid-lens-cap'), label: z('.tab-item'),
+      widthError: Math.abs(lens.offsetWidth - Number(texture.getAttribute('width'))),
+      heightError: Math.abs(lens.offsetHeight - Number(texture.getAttribute('height'))),
+      pressing: node.classList.contains('is-liquid-pressing'),
+      glint: parseFloat(node.style.getPropertyValue('--lg-lens-light'))
+    }
   })
   assert.ok(layer.cap < layer.label, 'The refraction layer must stay behind the labels')
+  assert.ok(layer.pressing && layer.glint >= 10 && layer.glint <= 90)
+  assert.ok(layer.widthError <= 1 && layer.heightError <= 1, 'The lens texture must fit its own surface')
   await shot('material-dock-pressed')
   await page.mouse.move(b.x + b.width * .125, b.y + b.height / 2, { steps: 5 })
   await page.mouse.up()
@@ -147,6 +193,7 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
   await page.emulateMedia({ colorScheme: 'dark' })
   await $('html.dark').waitFor()
   await settle()
+  await verifyClearDock(bar, 'dark')
   await press(search)
   assert.ok((await read(search)).lit)
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })

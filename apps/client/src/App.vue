@@ -153,8 +153,8 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
   let pendingResize = 0
   const resize = () => {
     if (el !== tabBarRef.value || !liquidGlass.active) return
-    const { offsetWidth, offsetHeight } = el
-    if (offsetWidth > 0 && offsetHeight > 0) syncLiquidGlassLensFilters(offsetWidth, offsetHeight)
+    const { clientWidth, clientHeight } = el
+    if (clientWidth > 0 && clientHeight > 0) syncLiquidGlassLensFilters(clientWidth, clientHeight)
   }
   syncLiquidDockInitial()
   // 使用原生捕获，避免给同一事件的按钮监听器重复打时间戳。键盘和辅助功能仍由按钮处理。
@@ -226,7 +226,11 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
     ref="tabBarRef"
     class="bottom-tab-bar glass-card lg-lens-bar"
     :data-home-surface="homeSurface"
-    :class="{ 'is-liquid-engaged': tabLiquidEngaged, 'is-liquid-dragging': tabLiquidDragging }"
+    :class="{
+      'is-liquid-engaged': tabLiquidEngaged,
+      'is-liquid-dragging': tabLiquidDragging,
+      'is-liquid-pressing': tabLiquidHoverIndex !== null
+    }"
     @pointerdown="onTabBarPointerDown"
     @pointermove="onTabBarPointerMove"
     @pointerup="onTabBarPointerUp"
