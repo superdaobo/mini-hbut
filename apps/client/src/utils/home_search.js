@@ -16,7 +16,7 @@ const SERVICE_ALIASES = Object.freeze({
   qxzkb: ['全校课表', '课程', '排课', 'qxkb', 'quanxiaokebiao'],
   course_selection: ['选课', '退课', '通识课', 'xkzx', 'xuankezhongxin'],
   training: ['培养方案', '方案', '课程设置', 'pyfa', 'peiyangfangan'],
-  teaching_eval: ['评教', '教学评价', '教学评教', '老师评价', 'jxpj', 'pj', 'jiaoxuepingjiao'],
+  teaching_eval: ['学生评教', '教学质量评价', 'xspj', '评教', '教学评价', '教学评教', '老师评价', 'jxpj', 'pj', 'jiaoxuepingjiao'],
   library: ['图书', '图书馆', '馆藏', '借书', 'tscx', 'tsg', 'tushuchaxun', 'tushuguan'],
   library_reserve: ['座位', '占座', '图书馆预约', '静音仓', '研讨室', 'tsgyy', 'zw', 'tushuguanyuyue', 'zuowei'],
   chaoxing_reserve: ['预约', '学习通预约', '超星预约', 'cxyy', 'yuyue'],

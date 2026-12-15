@@ -30,6 +30,7 @@ describe('首页服务目录', () => {
   it.each([
     ['给分', 'grade_distribution'], ['gfjl', 'grade_distribution'], ['网费', 'broadband'],
     ['评教', 'teaching_eval'], ['座位', 'library_reserve'], ['tsgyy', 'library_reserve'],
+    ['学生评教', 'teaching_eval'], ['xspj', 'teaching_eval'], ['教学质量评价', 'teaching_eval'],
     ['k js', 'classroom'], ['xyw', 'campus_network'], ['校园网', 'campus_network'],
     ['课表', 'schedule'], ['CJ', 'grades'], ['KaoShiAnPai', 'exams'],
     ['暗色', 'settings'], ['隐私', 'privacy_data'], ['xxt', 'chaoxing_hub']
