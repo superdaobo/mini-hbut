@@ -110,6 +110,7 @@ const {
   onPointerMove: onTabBarPointerMove,
   onPointerUp: onTabBarPointerUp,
   onPointerCancel: onTabBarPointerCancel,
+  onClickCapture: onTabBarClickCapture,
   syncInitial: syncLiquidDockInitial,
   dispose: disposeLiquidDock
 } = useLiquidDockPhysics({
@@ -156,6 +157,8 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
     if (offsetWidth > 0 && offsetHeight > 0) syncLiquidGlassLensFilters(offsetWidth, offsetHeight)
   }
   syncLiquidDockInitial()
+  // 使用原生捕获，避免给同一事件的按钮监听器重复打时间戳。键盘和辅助功能仍由按钮处理。
+  el.addEventListener('click', onTabBarClickCapture, true)
   resize()
   const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
     // 拖动桌面窗口时先让矢量滤镜按比例铺开，尺寸稳定后再生成纹理。
@@ -166,6 +169,7 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
   cleanup(() => {
     window.clearTimeout(pendingResize)
     observer?.disconnect()
+    el.removeEventListener('click', onTabBarClickCapture, true)
     disposeLiquidDock()
   })
 }, { flush: 'post' })

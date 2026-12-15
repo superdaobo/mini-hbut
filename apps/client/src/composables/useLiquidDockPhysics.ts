@@ -67,6 +67,8 @@ export const useLiquidDockPhysics = (options: {
   let velLift = 0
 
   let pointerActive = false
+  let handledPress = false
+  let pressBar: HTMLElement | null = null
   let pointerId: number | null = null
   let dragStartX = 0
   let lastPointerX = 0
@@ -77,7 +79,7 @@ export const useLiquidDockPhysics = (options: {
 
   let rafId = 0
   let lastTick = 0
-  let bounds: { left: number; width: number; viewport: number } | null = null
+  let bounds: { left: number; width: number; viewport: number; minY: number; maxY: number } | null = null
   let styledElement: HTMLElement | null = null
   const previous = new Map<string, string>()
 
@@ -110,7 +112,11 @@ export const useLiquidDockPhysics = (options: {
   // 测量手势开始时的槽位。形变后的包围框不应成为下一帧的输入。
   const measure = (el: HTMLElement) => {
     const rect = el.getBoundingClientRect()
-    bounds = { left: rect.left, width: rect.width, viewport: window.innerWidth }
+    const margin = clamp(rect.height * 0.25, 12, 22)
+    bounds = {
+      left: rect.left, width: rect.width, viewport: window.innerWidth,
+      minY: rect.top - margin, maxY: rect.bottom + margin
+    }
     return bounds
   }
 
@@ -263,41 +269,71 @@ export const useLiquidDockPhysics = (options: {
     rafId = window.requestAnimationFrame(tick)
   }
 
+  // 只在按压期间观察中断。浏览器失焦或系统切到后台时，WebView 不一定派发 pointercancel。
+  const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') cancelPress() }
+  const onVisibility = () => { if (document.hidden) cancelPress() }
+  const releasePress = () => {
+    pointerActive = false
+    const id = pointerId
+    pointerId = null
+    window.removeEventListener('blur', cancelPress)
+    window.removeEventListener('pagehide', cancelPress)
+    window.removeEventListener('resize', cancelPress)
+    window.removeEventListener('keydown', onKeyDown)
+    document.removeEventListener('visibilitychange', onVisibility)
+    if (pressBar && id !== null && pressBar.hasPointerCapture?.(id)) {
+      try { pressBar.releasePointerCapture(id) } catch { /* 指针已被系统回收 */ }
+    }
+    pressBar = null
+    bounds = null
+    isDragging.value = dragMoved = false
+    rawOverEdge = pointerVel = 0
+    hoveredTabIndex.value = null
+  }
+
+  function cancelPress() {
+    if (!pointerActive) return
+    releasePress()
+    targetPos = getActiveIndex()
+    vel *= 0.25
+    ensureLoop()
+  }
+
   const onPointerDown = (event: PointerEvent) => {
     if (!isLiquidEnabled() || event.isPrimary === false || event.button !== 0 || pointerActive) return
     const el = tabBarRef.value
     if (!el) return
     event.preventDefault()
     pointerActive = true
+    pressBar = el
     pointerId = event.pointerId
-    dragStartX = event.clientX
-    lastPointerX = event.clientX
+    handledPress = true
+    dragStartX = lastPointerX = event.clientX
     lastPointerTime = performance.now()
-    dragMoved = false
-    pointerVel = 0
-    rawOverEdge = 0
-
     measure(el)
     const { raw, ratio } = resolveRawTabFloat(event.clientX)
     glintX = 20 + ratio * 60
-    // 手指按在当前 Tab 或任意 Tab 上立刻抬起水滴透镜并聚焦到手指落点
     targetPos = clamp(Math.round(raw), 0, 3)
     hoveredTabIndex.value = targetPos
     isLiquidEngaged.value = true
 
-    try {
-      el.setPointerCapture(event.pointerId)
-    } catch {
-      // ignore synthetic pointer events
-    }
-    // 给一点轻微果冻初始弹跳冲量
+    window.addEventListener('blur', cancelPress)
+    window.addEventListener('pagehide', cancelPress)
+    window.addEventListener('resize', cancelPress)
+    window.addEventListener('keydown', onKeyDown)
+    document.addEventListener('visibilitychange', onVisibility)
+    try { el.setPointerCapture(event.pointerId) } catch { /* 合成事件没有系统指针 */ }
     velSX += 1.4
     velSY += 1.0
     ensureLoop()
   }
 
+  // 拇指横滑允许少量纵向偏移。明显离开底栏则撤销，水平方向仍保留边界阻尼。
+  const outsideBar = (y: number) => bounds && (y < bounds.minY || y > bounds.maxY)
+
   const onPointerMove = (event: PointerEvent) => {
     if (!pointerActive || pointerId !== event.pointerId) return
+    if (outsideBar(event.clientY)) return cancelPress()
     const now = performance.now()
     const dx = event.clientX - lastPointerX
     const dtMs = Math.max(4, now - lastPointerTime)
@@ -320,49 +356,37 @@ export const useLiquidDockPhysics = (options: {
     ensureLoop()
   }
 
-  const finishDrag = (event: PointerEvent, commit: boolean) => {
+  const onPointerUp = (event: PointerEvent) => {
     if (!pointerActive || pointerId !== event.pointerId) return
-    pointerActive = false
-    const el = tabBarRef.value
-    if (el) {
-      try {
-        if (el.hasPointerCapture(event.pointerId)) {
-          el.releasePointerCapture(event.pointerId)
-        }
-      } catch {
-        // ignore
-      }
-    }
-
-    const wasDrag = dragMoved
-    const { raw } = resolveRawTabFloat(event.clientX)
-    // 结合释放瞬间的滑动惯性做一点自然预测落位
-    const projected = wasDrag ? raw + clamp(pointerVel * 0.045, -0.42, 0.42) : raw
-    const snapped = clamp(Math.round(projected), 0, 3)
-
-    bounds = null
-    pointerId = null
-    dragMoved = false
-    isDragging.value = false
-    rawOverEdge = 0
-    hoveredTabIndex.value = null
-
-    if (commit) {
-      targetPos = snapped
-      vel += clamp(pointerVel * 0.32, -8, 8)
-      const nextKey = LIQUID_TAB_KEYS[snapped]
-      if (nextKey && nextKey !== activeTab.value) {
-        onSelectTab(nextKey)
-      }
-    } else {
-      targetPos = getActiveIndex()
-    }
+    if (!isLiquidEnabled() || outsideBar(event.clientY)) return cancelPress()
+    // 轻点按落指位置选中。拖动只选择实际松手的标签，速度只改变回弹，不能跳到隔壁。
+    const moved = dragMoved || Math.abs(event.clientX - dragStartX) >= 5
+    const snapped = moved ? Math.round(resolveRawTabFloat(event.clientX).clamped) : targetPos
+    const impulse = clamp(pointerVel * 0.32, -8, 8)
+    releasePress()
+    targetPos = snapped
+    vel += impulse
+    const nextKey = LIQUID_TAB_KEYS[snapped]
+    if (nextKey && nextKey !== activeTab.value) onSelectTab(nextKey)
     ensureLoop()
+  }
+
+  const onPointerCancel = (event: PointerEvent) => {
+    if (event.pointerId === pointerId) cancelPress()
+  }
+
+  // 某些 WebView 在释放捕获之后仍会向原按钮补发 click。键盘和读屏激活继续走按钮本身。
+  const onClickCapture = (event: MouseEvent) => {
+    if (!handledPress || event.detail === 0 || !isLiquidEnabled()) return
+    handledPress = false
+    event.preventDefault()
+    event.stopPropagation()
   }
 
   // 外部触发 Tab 变化（点击按钮或程序导航）时，同样以弹簧水滴滑过去
   watch(activeTab, (next, prev) => {
     const nextIdx = TAB_INDEX_MAP[String(next || 'home')] ?? 0
+    if (pointerActive) cancelPress()
     targetPos = nextIdx
     if (!prev || next === prev || !isLiquidEnabled()) {
       pos = nextIdx
@@ -391,8 +415,8 @@ export const useLiquidDockPhysics = (options: {
       window.cancelAnimationFrame(rafId)
       rafId = 0
     }
-    pointerActive = dragMoved = false
-    bounds = null
+    if (pointerActive) releasePress()
+    handledPress = false
     styledElement = null
     previous.clear()
     lastTick = 0
@@ -411,8 +435,9 @@ export const useLiquidDockPhysics = (options: {
     hoveredTabIndex,
     onPointerDown,
     onPointerMove,
-    onPointerUp: (e: PointerEvent) => finishDrag(e, true),
-    onPointerCancel: (e: PointerEvent) => finishDrag(e, false),
+    onPointerUp,
+    onPointerCancel,
+    onClickCapture,
     syncInitial,
     dispose
   }

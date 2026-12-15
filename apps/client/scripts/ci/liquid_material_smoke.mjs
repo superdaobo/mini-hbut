@@ -1,6 +1,40 @@
 import assert from 'node:assert/strict'
 import { verifyOverlays } from './home_overlay_smoke.mjs'
 
+async function verifyDockRelease({ page, $, settle }) {
+  const dock = $('.bottom-tab-bar')
+  const tabs = dock.locator('.tab-item')
+  const box = await dock.boundingBox()
+  const y = box.y + box.height / 2
+  const x = index => box.x + 6 + (box.width - 12) * (index + .5) / 4
+  const rest = async index => {
+    await $('.bottom-tab-bar.is-liquid-engaged').waitFor({ state: 'hidden' })
+    assert.equal(await tabs.nth(index).getAttribute('aria-current'), 'page')
+    assert.equal(await dock.evaluate(el => Number(el.style.getPropertyValue('--lg-pill-x'))), index)
+  }
+  for (const reason of ['wobble', 'leave', 'blur', 'Escape']) {
+    await page.mouse.move(reason === 'wobble' ? x(.5) - 1 : x(1), y)
+    await page.mouse.down()
+    if (reason === 'wobble') await page.mouse.move(x(.5) + 1, y)
+    if (reason === 'leave') await page.mouse.move(x(1), box.y - 60, { steps: 4 })
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    if (reason === 'Escape') await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await rest(0)
+  }
+  await page.mouse.move(x(0), y)
+  await page.mouse.down()
+  await page.mouse.move(x(1.25), y)
+  assert.equal(await tabs.nth(1).evaluate(el => el.classList.contains('is-lens-hover')), true)
+  await page.mouse.up()
+  await $('.schedule-view').waitFor()
+  await rest(1)
+  await tabs.first().press('Enter')
+  await $('.dashboard-root').waitFor()
+  await rest(0)
+  await settle()
+}
+
 // 仅使用离线演示数据。覆盖真实点击、按压、取消、拖动和运行中切换显示偏好。
 export async function verifyMaterial({ page, $, shot, settle, waitForTheme, checkFit }) {
   const search = $('.home-search-pill')
@@ -81,6 +115,7 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
   await $('.bottom-tab-bar.is-liquid-engaged').waitFor({ state: 'hidden' })
   assert.equal(await $('.tab-item').first().getAttribute('aria-current'), 'page')
   await checkFit()
+  await verifyDockRelease({ page, $, settle })
 
   // The pinned Playwright does not expose transparency or contrast in emulateMedia.
   const session = await page.context().newCDPSession(page)
