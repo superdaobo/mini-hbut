@@ -1,5 +1,9 @@
 /// <reference types="vite/client" />
 
+declare module '*?demo-views' {
+  export const messages: Record<string, string>
+}
+
 interface ImportMetaEnv {
   readonly VITE_APP_VERSION?: string
   readonly VITE_BUILD_PROFILE?: string

@@ -6,6 +6,7 @@
  * 保持 view → 组件路径映射不变（行为兼容）。
  */
 import { defineAsyncComponent, defineComponent, h, type Component } from 'vue'
+import { messages } from '../utils/app_i18n'
 
 type Loader = () => Promise<any>
 
@@ -65,9 +66,19 @@ const AsyncViewError = defineComponent({
   }
 })
 
+let demoMessagesReady = false
+const loadDemoPage = async (loader: Loader) => {
+  if (loader !== loadDashboardView && !demoMessagesReady) {
+    const extra = await import('../utils/i18n/messages/zh-CN.ts?demo-views')
+    Object.assign(messages['zh-CN'], extra.messages)
+    demoMessagesReady = true
+  }
+  return loader()
+}
+
 const createAsyncPage = (loader: Loader): Component =>
   defineAsyncComponent({
-    loader: loader as () => Promise<Component>,
+    loader: import.meta.env.VITE_WEBSITE_DEMO === '1' ? () => loadDemoPage(loader) : loader,
     delay: 0,
     suspensible: false,
     errorComponent: AsyncViewError,

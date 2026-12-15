@@ -55,6 +55,10 @@ const toPosix = (value: string) => value.replace(/\\/g, '/')
 
 const manualChunks = (id: string) => {
   const normalized = toPosix(id)
+  // 官网只用 Web 桥，保留原生 SDK 的动态导入，避免整包随 runtime-bridge 预加载。
+  if (process.env.VITE_WEBSITE_DEMO === '1' && /\/node_modules\/@(?:tauri-apps|capacitor)\//.test(normalized)) {
+    return undefined
+  }
   if (normalized.includes('/node_modules/vue/') || normalized.includes('/node_modules/@vue/') || normalized.includes('/node_modules/pinia/') || normalized.includes('/node_modules/vue-router/')) {
     return 'vue-core'
   }
