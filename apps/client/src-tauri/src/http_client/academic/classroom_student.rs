@@ -67,6 +67,28 @@ async fn response_text(request: RequestBuilder, path: &str) -> Result<String, Qu
     Ok(body)
 }
 
+/// 旧版 Rust 调用方只持有 Client，未指定学期首日时仍按同一份学生校历选择周次。
+pub(crate) async fn current_week(
+    client: &Client,
+    base: &str,
+    semester: &str,
+) -> Result<i32, QueryError> {
+    if !super::calendar::is_valid_semester_label(semester) {
+        return Err(QueryError::Rejected);
+    }
+    let path = super::calendar::STUDENT_CALENDAR_DATA_PATH.replace("{xnxq}", semester);
+    let body = response_text(client.get(format!("{base}{path}")), &path).await?;
+    let mut data = serde_json::from_str(&body).map_err(|_| QueryError::Unexpected)?;
+    HbutClient::normalize_calendar_week_numbers(&mut data);
+    let today = chrono::Local::now().date_naive();
+    let summary =
+        HbutClient::build_calendar_summary(semester, &data, today).ok_or(QueryError::Unexpected)?;
+    if !summary.is_in_semester || today < summary.start_date {
+        return Err(QueryError::Rejected);
+    }
+    Ok(summary.current_week)
+}
+
 pub(crate) async fn buildings(client: &Client, base: &str) -> Result<Vec<Value>, QueryError> {
     let request = client
         .get(format!("{base}{PAGE_PATH}"))
@@ -249,6 +271,13 @@ pub(crate) async fn rooms(
     base: &str,
     filters: &Filters<'_>,
 ) -> Result<Vec<Value>, QueryError> {
+    if !super::calendar::is_valid_semester_label(filters.semester)
+        || filters.week < 1
+        || !super::classroom_teacher::validate_weekday(filters.weekday)
+        || filters.periods.is_empty()
+    {
+        return Err(QueryError::Rejected);
+    }
     let fetch = |page| response_text(filters.request(client, base, page), QUERY_PATH);
     let mut grid = Grid::default();
     if grid.append(1, filters, &fetch(1).await?)? {

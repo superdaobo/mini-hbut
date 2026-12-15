@@ -21,6 +21,34 @@ fn page(n: usize, id: &str) -> Value {
     json!({"ret":0,"total":"2","page":n,"totalPages":2,"results":[room(id)]})
 }
 
+#[tokio::test]
+async fn current_week_uses_the_calendar_and_keeps_invalid_terms_off_the_network() {
+    use chrono::{Datelike, Days, Local};
+    let server = MockServer::start().await;
+    let client = Client::builder().no_proxy().build().unwrap();
+    let today = Local::now().date_naive();
+    let monday = today - Days::new(today.weekday().num_days_from_monday().into());
+    let calendar = json!([
+        {"zc":1,"monday":(monday - Days::new(7)).to_string(),"sunday":(monday - Days::new(1)).to_string()},
+        {"zc":2,"monday":monday.to_string(),"sunday":(monday + Days::new(6)).to_string()},
+    ]);
+    Mock::given(method("GET"))
+        .and(path("/admin/xsd/jcsj/xlgl/getData/2026-2027-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(calendar))
+        .expect(1)
+        .mount(&server)
+        .await;
+    assert_eq!(
+        current_week(&client, &server.uri(), "2026-2027-1").await,
+        Ok(2)
+    );
+    assert_eq!(
+        current_week(&client, &server.uri(), "unknown").await,
+        Err(QueryError::Rejected)
+    );
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
 #[test]
 fn building_menu_uses_real_options_and_refuses_ambiguous_aliases() {
     let html = r#"<select name="other"><option value="32">3号教学楼</option></select>

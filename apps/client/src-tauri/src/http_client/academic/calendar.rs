@@ -152,7 +152,7 @@ impl HbutClient {
                     return Err("校历内容格式异常".to_owned());
                 }
                 Self::normalize_calendar_week_numbers(&mut data);
-                let summary = self.build_calendar_summary(semester, &data, today);
+                let summary = Self::build_calendar_summary(semester, &data, today);
                 Ok(TermCalendar { data, summary })
             })
             .await

@@ -61,7 +61,7 @@ impl HbutClient {
         }
     }
 
-    fn estimate_current_week_by_semester(
+    pub(crate) fn estimate_current_week_by_semester(
         semester: &str,
         today: NaiveDate,
         total_weeks: i32,
@@ -179,7 +179,6 @@ impl HbutClient {
     }
 
     pub(super) fn build_calendar_summary(
-        &self,
         semester: &str,
         calendar_data: &serde_json::Value,
         today: NaiveDate,
@@ -789,10 +788,8 @@ mod calendar_week_tests {
                 "sunday": "13"
             }
         ]);
-        let client = HbutClient::for_test();
         let today = chrono::NaiveDate::from_ymd_opt(2026, 9, 8).unwrap();
-        let summary = client
-            .build_calendar_summary("2026-2027-1", &calendar_data, today)
+        let summary = HbutClient::build_calendar_summary("2026-2027-1", &calendar_data, today)
             .expect("应成功构建学期摘要");
         assert_eq!(
             summary.start_date,
