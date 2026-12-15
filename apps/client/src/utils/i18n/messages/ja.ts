@@ -1776,7 +1776,7 @@ export const messages: Record<string, string> = {
   'home.layout.timeline': '予定',
   'home.layout.pocket': '片手',
   'home.layout.compact': 'シンプル',
-  'home.layout.glanceHint': '授業時間と教室を大きく表示。日付をなぞって予定を確認できます。',
+  'home.layout.glanceHint': '授業時間と教室を大きく表示。件数をタップすると一日の予定が開きます。',
   'home.layout.timelineHint': '一日の流れを見ながら、空き時間に空き教室を探せます。',
   'home.layout.pocketHint': '画面下でよく使う機能と予定を片手で切り替えられます。',
   'home.layout.compactHint': '日付、授業、ショートカットをコンパクトにまとめます。',

@@ -264,7 +264,6 @@ html:is(.dark,[data-theme="graphite_night"]) .app-shell .dashboard-root[data-hom
   margin: .18rem 0 calc(.45 * var(--home-section));
 }
 .dashboard-root[data-home-layout="glance"] .agenda-gap span { color: var(--home-accent); }
-.dashboard-root[data-home-layout="glance"] .agenda-week { margin-block: .62rem .3rem; }
 .dashboard-root[data-home-layout="glance"] .agenda-foot { margin-top: .24rem; border-top: 1px solid var(--home-line); }
 .dashboard-root[data-home-layout="glance"] .agenda-rows { margin-top: .5rem; }
 .dashboard-root[data-home-layout="glance"] .agenda-rows + .agenda-foot { border-top: 0; }
@@ -348,7 +347,6 @@ html[data-ui-appearance="liquid-glass"] .dashboard-root[data-home-layout="timeli
   .app-shell .dashboard-root:is([data-home-layout="glance"],[data-home-layout="timeline"]) { --home-section: .5rem; }
   .dashboard-root[data-home-layout="glance"] .agenda-moment { padding-block: .1rem .42rem; gap: .23rem; }
   .dashboard-root[data-home-layout="glance"] .moment-time strong { font-size: 2.79rem; }
-  .dashboard-root[data-home-layout="glance"] .agenda-week { margin-block: .28rem .14rem; }
   .dashboard-root[data-home-layout="glance"] .agenda-gap { margin-block: .1rem; min-height: 44px; padding-block: .38rem; }
   .dashboard-root[data-home-layout]:not([data-home-layout="compact"]) .home-directory-bar { padding-top: 0; }
   .dashboard-root:is([data-home-layout="glance"],[data-home-layout="timeline"]) .home-quick-list { margin-bottom: .38rem; }

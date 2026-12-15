@@ -1777,7 +1777,7 @@ export const messages: Record<string, string> = {
   'home.layout.timeline': 'Agenda',
   'home.layout.pocket': 'Reach',
   'home.layout.compact': 'Compact',
-  'home.layout.glanceHint': 'See the time and room at a glance. Slide across dates to preview the week.',
+  'home.layout.glanceHint': 'See the time and room at a glance. Tap the count to see your day.',
   'home.layout.timelineHint': 'Follow the day in order and find rooms between classes.',
   'home.layout.pocketHint': 'Switch between shortcuts and your day within thumb’s reach.',
   'home.layout.compactHint': 'Keep the compact week, class card and shortcuts.',

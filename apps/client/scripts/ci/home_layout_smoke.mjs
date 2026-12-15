@@ -125,7 +125,12 @@ async function verifySwitching(tools) {
   await verifyVisibility(tools, 'glance', true)
   await shot('layouts-glance')
   assert.equal(await $('.agenda-previous').count(), 1)
-  await verifyScrub(tools)
+  assert.equal(await $('.home-agenda .agenda-week, .agenda-row').count(), 0)
+  assert.equal(await $('.moment-time strong').innerText(), '18:30')
+  assert.equal(await $('.moment-title').innerText(), '软件工程导论')
+  await $('.agenda-foot [aria-expanded="false"]').click()
+  assert.deepEqual(await $('.agenda-row strong').allTextContents(), ['概率论与数理统计', '软件工程导论'])
+  await $('.agenda-link[aria-expanded="true"]').click()
   await change('pocket', false)
   assert.equal((await settings()).homeLayout, 'glance')
   await change('timeline')
@@ -197,6 +202,7 @@ async function verifySwitching(tools) {
   await settle()
   await change('compact')
   assert.equal(await $('.dashboard-root').getAttribute('data-home-layout'), 'compact')
+  await verifyScrub(tools)
   assert.equal(await $('.home-quick-list .home-service-glyph').count(), 0)
   assert.ok(await $('.app-shell').evaluate(el => el.scrollHeight - el.clientHeight <= 1),
     'a short day should not scroll through a second dock spacer')
@@ -235,6 +241,18 @@ async function verifySmall(tools, layout, locale) {
 export async function verifyHomeLayouts(scenario) {
   const settings = { appearanceTheme: 'liquid-glass', homeLayout: 'glance' }
   await scenario({ locale: 'zh-CN', width: 390, height: 844, at, settings }, verifySwitching)
+  // 周六有两项安排。即使没有横排日期，也能从预告回到今天，且不用默认展开全天。
+  await scenario({ locale: 'zh-CN', width: 390, height: 844, at: '2026-12-11T22:15:00+08:00', settings },
+    async ({ $ }) => {
+      const link = $('.agenda-foot .agenda-link').last()
+      assert.equal(await $('.agenda-moment').getAttribute('data-mode'), 'preview')
+      await link.click()
+      assert.equal(await $('.agenda-moment').getAttribute('data-mode'), 'future')
+      assert.equal(await $('.agenda-row').count(), 1)
+      await link.click()
+      assert.equal(await $('.agenda-moment').getAttribute('data-mode'), 'preview')
+      assert.equal(await $('.agenda-week').count(), 0)
+    })
   await scenario({ locale: 'zh-CN', width: 320, height: 600, at,
     settings: { homeLayout: 'compact' } }, async tools => {
     await tools.page.evaluate(() => {

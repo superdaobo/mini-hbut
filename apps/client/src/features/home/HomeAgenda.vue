@@ -263,8 +263,6 @@ const isFinished = (item: AgendaItem) => {
     </template>
 
     <template v-if="plan && !failed">
-      <AgendaDateRail v-if="layout === 'glance'"
-                      :days="days" :selected="plan.day" @preview="previewDay" @choose="chooseDay" />
       <div v-if="showTimeline" class="agenda-planner">
         <AgendaDateRail v-if="layout === 'pocket'" :days="days" :selected="plan.day"
                         @preview="previewDay" @choose="chooseDay" />
@@ -310,6 +308,10 @@ const isFinished = (item: AgendaItem) => {
         <button v-if="plan.mode === 'preview'" type="button" class="agenda-link" @click="chooseDay(plan.target)">
           {{ t('home.agenda.peek').replace('{day}', dayName(plan.target)) }}
           <i class="fas fa-chevron-right" aria-hidden="true"></i>
+        </button>
+        <button v-else-if="layout === 'glance' && plan.day !== days[0] && plan.day.items.length > 1"
+                type="button" class="agenda-link" @click="chooseDay()">
+          {{ t('home.agenda.back') }}
         </button>
         <button v-else type="button" class="agenda-link" @click="openSchedule">
           {{ t(todayI18n.viewSchedule) }} <i class="fas fa-chevron-right" aria-hidden="true"></i>

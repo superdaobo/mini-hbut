@@ -1778,7 +1778,7 @@ export const messages: Record<string, string> = {
   'home.layout.timeline': '日程',
   'home.layout.pocket': '单手',
   'home.layout.compact': '简约',
-  'home.layout.glanceHint': '一眼看清上课时间和教室，横滑日期切换安排。',
+  'home.layout.glanceHint': '一眼看清上课时间和教室，点课程数量展开当天安排。',
   'home.layout.timelineHint': '按时间看一天的安排，课间可以直接查空教室。',
   'home.layout.pocketHint': '常用功能和日程放在下方，单手就能切换。',
   'home.layout.compactHint': '保留紧凑的日期栏、课程卡和快捷入口。',
