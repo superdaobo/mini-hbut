@@ -110,7 +110,7 @@ async function scenario(mode) {
     await page.goto(origin)
     await $('.dashboard-root').waitFor()
     const notice = $('.notice-confirm-overlay button').filter({ hasText: '我已知晓' })
-    if (await notice.isVisible()) await notice.click()
+    await page.addLocatorHandler(notice, () => notice.click())
     await $('.home-search-pill, .pocket-search').first().click()
     await $('.home-search-sheet input').fill('湖工游乐场')
     await $('.home-search-sheet').getByText('湖工游乐场', { exact: true }).first().click()
@@ -128,6 +128,15 @@ async function scenario(mode) {
       await frame.locator('#coins').filter({ hasText: '42' }).waitFor()
       assert.equal(await frame.locator('#panel').getAttribute('data-state'), 'ready')
       assert.equal(await $('[data-panel="host"]').count(), 0)
+      if (mode === 'modern') {
+        const catalog = new URL(frames.find(url => url.pathname.includes('/more_panel/')))
+        const item = { id: 'sample', name: '<i>Name</i>', icon: '<b>Icon</b>' }
+        catalog.searchParams.set('game_list', JSON.stringify([item]))
+        await page.goto(catalog.href)
+        assert.equal(await $('.tile__icon').textContent(), item.icon)
+        assert.equal(await $('.tile__name').textContent(), item.name)
+        assert.equal(await $('.tile__icon *, .tile__name *').count(), 0)
+      }
     } else {
       const local = $('[data-panel="host"]')
       await local.waitFor()

@@ -377,8 +377,14 @@ const renderGames = (entries) => {
     tile.type = 'button'
     tile.className = 'tile'
     tile.dataset.moduleId = entry.id
-    tile.innerHTML = `<span class="tile__icon" aria-hidden="true">${entry.icon || '🎮'}</span><span class="tile__name"></span>`
-    tile.querySelector('.tile__name').textContent = entry.name || entry.id
+    const icon = document.createElement('span')
+    icon.className = 'tile__icon'
+    icon.setAttribute('aria-hidden', 'true')
+    icon.textContent = entry.icon || '🎮'
+    const name = document.createElement('span')
+    name.className = 'tile__name'
+    name.textContent = entry.name || entry.id
+    tile.append(icon, name)
     tile.addEventListener('click', () => requestOpen(entry.id))
     grid.appendChild(tile)
   }
