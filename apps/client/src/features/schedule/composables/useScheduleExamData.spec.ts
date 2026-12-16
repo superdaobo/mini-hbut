@@ -8,6 +8,7 @@ import { nextTick, reactive, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useScheduleExamData } from './useScheduleExamData'
+import { resolveSemesterByStartDate } from '../utils/semester'
 
 const { postMock, readCache } = vi.hoisted(() => ({ postMock: vi.fn(), readCache: vi.fn() }))
 
@@ -62,11 +63,13 @@ const makeHarness = (studentId = 'student_A', semester = '2025-2026-1', firstIso
   const semesterRef = ref(semester)
   const weekDates = ref(buildWeek(firstIso))
   const weekOfToday = ref(0)
+  const currentSemester = ref('')
   const data = useScheduleExamData({
     props,
+    resolveCurrentSemester: () => currentSemester.value,
     semester: { semester: semesterRef, semesterDraft: semesterRef, weekDates, weekOfToday }
   })
-  return { props, semesterRef, weekDates, weekOfToday, data }
+  return { props, semesterRef, weekDates, weekOfToday, currentSemester, data }
 }
 
 beforeEach(() => {
@@ -179,19 +182,20 @@ describe('useScheduleExamData', () => {
     const exact = { timestamp: now - 1000, data: { success: true, data: [first, second] } }
     const current = { timestamp: now, data: { success: true, data: [second, first] } }
     readCache.mockImplementation((key: string) => key.endsWith(':current') ? current : exact)
-    const { weekOfToday, data } = makeHarness()
+    const { currentSemester, weekOfToday, data } = makeHarness()
     const notify = (studentId: string, success = true) => data.handleExamSnapshot({
       detail: { studentId, exams: { success } }
     } as CustomEvent)
     weekOfToday.value = 16
+    currentSemester.value = '2025-2026-1'
     notify('student_A')
     current.data.data = [rawExam('当前学期变动', '2026-07-17')]
     notify('student_B')
     notify('student_A', false)
-    weekOfToday.value = 0
+    currentSemester.value = '2025-2026-2'
     notify('student_A')
     expect(postMock).not.toHaveBeenCalled()
-    weekOfToday.value = 16
+    currentSemester.value = '2025-2026-1'
     const check = deferred<any>()
     postMock.mockReturnValueOnce(check.promise)
     notify('student_A')
@@ -204,6 +208,26 @@ describe('useScheduleExamData', () => {
     expect(data.getExamsForDay(5)[0]?.courseName).toBe('已核实')
   })
 
+  it('开学前已切到新学期时，即使教学周为 0 也按新学期核对排考', async () => {
+    const term = '2026-2027-1'
+    const now = Date.now()
+    const exact = { timestamp: now - 1000, data: { success: true, data: [] } }
+    const current = { timestamp: now, data: { success: true, data: [rawExam('补考', '2026-09-01')] } }
+    readCache.mockImplementation((key: string) => key.endsWith(':current') ? current : exact)
+    const { data, currentSemester, weekOfToday } = makeHarness('student_A', term, '2026-08-31')
+    currentSemester.value = resolveSemesterByStartDate([
+      { semester: '2025-2026-2', start_date: '2026-03-02' },
+      { semester: term, start_date: '2026-08-31' }
+    ], new Date(2026, 7, 29))!
+    expect(weekOfToday.value).toBe(0)
+    postMock.mockResolvedValueOnce({ data: current.data })
+    data.handleExamSnapshot({ detail: { studentId: 'student_A', exams: { success: true } } } as CustomEvent)
+    await flush()
+    expect(postMock).toHaveBeenCalledTimes(1)
+    expect(postMock.mock.calls[0][1]).toEqual({ student_id: 'student_A', semester: term })
+    expect(data.getExamsForDay(2)[0]?.courseName).toBe('补考')
+  })
+
   it.each([
     { responseIsCurrent: false, requests: 2 },
     { responseIsCurrent: true, requests: 1 }
@@ -214,7 +238,8 @@ describe('useScheduleExamData', () => {
     const exact = { timestamp: now - 3000, data: { success: true, data: [old] } }
     const current = { timestamp: now - 2000, data: { success: true, data: [old] } }
     readCache.mockImplementation((key: string) => key.endsWith(':current') ? current : exact)
-    const { data, weekOfToday } = makeHarness()
+    const { data, weekOfToday, currentSemester } = makeHarness()
+    currentSemester.value = '2025-2026-1'
     weekOfToday.value = 16
     const slow = deferred<any>()
     postMock.mockReturnValueOnce(slow.promise).mockResolvedValueOnce({

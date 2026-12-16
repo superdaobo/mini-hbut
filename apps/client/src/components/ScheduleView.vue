@@ -104,9 +104,15 @@ const detail = useScheduleDetail({ data, semester: semesterApi })
 const editor = useScheduleEditor({ props, data, semester: semesterApi, detail, menu, confirmDialog })
 // #833 Wave2：当前周个人日程数据层（按 weekDates 区间拉取；含切周竞态令牌与失败降级）
 const eventData = useScheduleEventData({ props, semester: semesterApi })
+// #750：开学日期驱动学期切换（时间应选学期判定/自动切换/横幅/回前台重探）
+const termStart = useScheduleTermStart({ props, data, semester: semesterApi })
 // 考试叠加层：与「考试安排」页同接口同缓存 key（exams:{学号}:{学期}），
-// 整学期只拉一次、切周本地过滤；失败静默降级，不影响课表可用性。
-const examData = useScheduleExamData({ props, semester: semesterApi })
+// 按学期同步、切周本地过滤；失败静默降级，不影响课表可用性。
+const examData = useScheduleExamData({
+  props,
+  semester: semesterApi,
+  resolveCurrentSemester: () => termStart.resolveTimeDrivenSemester().target
+})
 // #833 Wave2：日程草稿与 CRUD；变更成功后重拉当前周日程，保证网格即时同步
 const events = useScheduleEvents({
   props,
@@ -214,8 +220,6 @@ const sync = useScheduleSync({
   confirmDialog,
   onPersonalEventsChanged: () => eventData.refreshWeekEvents()
 })
-// #750：开学日期驱动学期切换（时间应选学期判定/自动切换/横幅/回前台重探）
-const termStart = useScheduleTermStart({ props, data, semester: semesterApi })
 
 // #836：统一「添加安排」弹窗状态
 // mode: add（创建，可切 课程|日程）/ editCourse（编辑课程，类型锁定）/ editEvent（编辑日程，类型锁定）
