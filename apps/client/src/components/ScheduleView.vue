@@ -579,11 +579,13 @@ const handleScheduleSessionOnline = (event: Event) => {
   const eventStudentId = (event as CustomEvent<{ studentId?: string }>).detail?.studentId
   if (!props.studentId || (eventStudentId && eventStudentId !== props.studentId)) return
   sessionRecovery.notifyOnline()
+  void examData.syncExams()
 }
 
 const handleScheduleForegroundDateSync = () => {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   semesterApi.refreshTodayDate()
+  void examData.syncExams()
 }
 
 // #1445：将全局事件监听收敛到对称的 attach / detach，确保 KeepAlive 停用与卸载时彻底解绑，
@@ -782,6 +784,7 @@ const closeScheduleOverlays = () => {
 
 onActivated(() => {
   scheduleTarget.activate()
+  examData.activate()
   scheduleDeactivated = false
   // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器，并补读停用期间的云同步、选退课失效与会话恢复
   semesterApi.refreshTodayDate()
@@ -800,6 +803,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   scheduleDeactivated = true
+  examData.deactivate()
   sessionRecovery.deactivate()
   closeScheduleOverlays()
   // #1445：停用课表时落盘快照并解绑全部全局监听/计时器，杜绝后台串扰
@@ -813,6 +817,7 @@ onDeactivated(() => {
 
 onBeforeUnmount(() => {
   startupDisposed = true
+  examData.deactivate()
   data.invalidateInFlightRequests()
   if (!scheduleDeactivated && shouldPersistScheduleSnapshot()) {
     data.persistScheduleRenderSnapshot('component-unmount')

@@ -9,13 +9,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useScheduleExamData } from './useScheduleExamData'
 
-const { postMock } = vi.hoisted(() => ({ postMock: vi.fn() }))
+const { postMock, readCache } = vi.hoisted(() => ({ postMock: vi.fn(), readCache: vi.fn() }))
 
 vi.mock('axios', () => ({ default: { post: postMock } }))
 
 // 测试里把缓存层收敛为「直接执行 fetcher」，专注数据层自身的竞态与归一逻辑；
 // 缓存命中 / 离线回退由 utils/api 的既有测试看守。
 vi.mock('../../../utils/api.js', () => ({
+  DEFAULT_TTL: 300_000,
+  readExactCachedData: readCache,
   fetchWithCache: async (_key: string, fetcher: () => Promise<unknown>) => ({
     data: await fetcher(),
     fromCache: false,
@@ -68,6 +70,7 @@ const makeHarness = (studentId = 'student_A', semester = '2025-2026-1', firstIso
 
 beforeEach(() => {
   postMock.mockReset()
+  readCache.mockReset()
 })
 
 describe('useScheduleExamData', () => {
@@ -86,12 +89,86 @@ describe('useScheduleExamData', () => {
     expect(postMock).toHaveBeenCalledWith('/api/v2/exams', {
       student_id: 'student_A',
       semester: '2025-2026-1'
-    })
+    }, { signal: expect.any(AbortSignal) })
     expect(data.semesterExams.value).toHaveLength(2)
     expect(data.getExamsForDay(3).map((exam) => exam.courseName)).toEqual(['高等数学 A'])
     expect(data.getExamsForDay(6).map((exam) => exam.courseName)).toEqual(['大学英语'])
     expect(data.hasExamOnDay(3)).toBe(true)
     expect(data.hasExamOnDay(1)).toBe(false)
+  })
+
+  it('考试页新排、改期和撤销后，切回课表立即消费同学期缓存且不重复请求', async () => {
+    postMock.mockResolvedValue({ data: { success: true, data: [] } })
+    const { data } = makeHarness()
+    data.activate()
+    await flush()
+    const publish = (rows: unknown[]) => {
+      data.deactivate()
+      readCache.mockReturnValue({ timestamp: Date.now(), data: { success: true, data: rows } })
+      data.activate()
+      expect(readCache).toHaveBeenLastCalledWith('exams:student_A:2025-2026-1')
+    }
+    publish([rawExam('新排期末考', '2026-07-15')])
+    expect(data.hasExamOnDay(3)).toBe(true)
+    publish([rawExam('新排期末考', '2026-07-17')])
+    expect(data.hasExamOnDay(3)).toBe(false)
+    expect(data.hasExamOnDay(5)).toBe(true)
+    publish([])
+    expect(data.semesterExams.value).toEqual([])
+    expect(postMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('离开课表取消旧请求，慢响应不能覆盖考试页的新结果', async () => {
+    const oldRequest = deferred<any>()
+    postMock.mockReturnValueOnce(oldRequest.promise)
+    const { data } = makeHarness()
+    const signal = postMock.mock.calls[0][2].signal
+    data.deactivate()
+    expect(signal.aborted).toBe(true)
+    readCache.mockReturnValue({
+      timestamp: Date.now(), data: { success: true, data: [rawExam('新排考', '2026-07-15')] }
+    })
+    data.activate()
+    oldRequest.resolve({ data: { success: true, data: [] } })
+    await flush()
+    expect(data.getExamsForDay(3)[0]?.courseName).toBe('新排考')
+    expect(data.loadingExams.value).toBe(false)
+  })
+
+  it('回到前台遇到过期数据仅刷新一次，离线或无效响应保留已有排考', async () => {
+    const cached = { data: { success: true, data: [rawExam('已有排考', '2026-07-15')] }, timestamp: Date.now() }
+    readCache.mockReturnValue(cached)
+    const { data } = makeHarness()
+    expect(postMock).not.toHaveBeenCalled()
+    cached.timestamp -= 301_000
+    postMock.mockRejectedValueOnce(new Error('offline'))
+    await Promise.all([data.syncExams(), data.syncExams()])
+    expect(postMock).toHaveBeenCalledTimes(1)
+    expect(data.hasExamOnDay(3)).toBe(true)
+    for (const payload of [{ success: false, data: [] }, { success: true, data: [], offline: true }, { success: true, data: [{}] }]) {
+      postMock.mockResolvedValueOnce({ data: payload })
+      await data.syncExams()
+      expect(data.hasExamOnDay(3)).toBe(true)
+    }
+    postMock.mockResolvedValueOnce({ data: { success: true, data: [] } })
+    await data.syncExams()
+    expect(data.hasExamOnDay(3)).toBe(false)
+  })
+
+  it('非活跃时切换账号或学期清空旧结果，直到重新激活才请求', async () => {
+    postMock.mockResolvedValueOnce({ data: { success: true, data: [rawExam('甲', '2026-07-15')] } })
+    const { props, semesterRef, data } = makeHarness()
+    await flush()
+    expect(data.hasExamOnDay(3)).toBe(true)
+    data.deactivate()
+    props.studentId = 'student_B'
+    semesterRef.value = '2026-2027-1'
+    await flush()
+    expect(data.semesterExams.value).toEqual([])
+    expect(postMock).toHaveBeenCalledTimes(1)
+    data.activate()
+    expect(readCache).toHaveBeenLastCalledWith('exams:student_B:2026-2027-1')
+    expect(postMock).toHaveBeenCalledTimes(2)
   })
 
   it('切周不重复请求：整学期数据在内存里按周过滤', async () => {
@@ -129,7 +206,7 @@ describe('useScheduleExamData', () => {
     expect(postMock).toHaveBeenLastCalledWith('/api/v2/exams', {
       student_id: 'student_A',
       semester: '2026-2027-1'
-    })
+    }, { signal: expect.any(AbortSignal) })
     expect(data.semesterExams.value.map((exam) => exam.courseName)).toEqual(['新学期考试'])
 
     oldRequest.resolve({ data: { success: true, data: [rawExam('旧学期考试', '2026-07-15')] } })
@@ -153,7 +230,7 @@ describe('useScheduleExamData', () => {
     expect(postMock).toHaveBeenLastCalledWith('/api/v2/exams', {
       student_id: 'student_B',
       semester: '2025-2026-1'
-    })
+    }, { signal: expect.any(AbortSignal) })
     expect(data.semesterExams.value.map((exam) => exam.courseName)).toEqual(['学生 B 的考试'])
 
     requestA.resolve({ data: { success: true, data: [rawExam('学生 A 的考试', '2026-07-15')] } })
