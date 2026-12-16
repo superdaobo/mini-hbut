@@ -70,9 +70,13 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
   }
 
   // 通知检查的 current 没有明确学期，只能提示变化，不能直接覆盖所选学期的排考。
+  const readExamSnapshot = () => {
+    if (!semesterKey.value || !(semester?.weekOfToday?.value > 0)) return null
+    return readExactCachedData<ApiPayload>(`exams:${studentId.value}:current`)
+  }
+
   const hasNewerExamChanges = (timestamp: number) => {
-    if (!semesterKey.value || !(semester?.weekOfToday?.value > 0)) return false
-    const latest = readExactCachedData<ApiPayload>(`exams:${studentId.value}:current`)
+    const latest = readExamSnapshot()
     if (!latest || latest.timestamp <= timestamp || latest.timestamp > Date.now() ||
         !latest.data?.success || latest.data.offline || !Array.isArray(latest.data.data)) return false
     const rows = latest.data.data.map(normalizeScheduleExam).filter((exam): exam is ScheduleExam => !!exam)
@@ -94,6 +98,8 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
       if ((reason === 'snapshot' || (age >= 0 && age < DEFAULT_TTL)) && !hasNewerExamChanges(cached.timestamp)) return
     }
 
+    // 精确学期缓存的时间是响应落盘时间，不能据此判断请求期间是否有更新的排考。
+    const coveredSnapshot = readExamSnapshot()?.timestamp ?? 0
     const controller = new AbortController()
     pending = controller
     const { signal } = controller
@@ -118,6 +124,7 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
       if (pending === controller) {
         pending = undefined
         loadingExams.value = false
+        if (hasNewerExamChanges(coveredSnapshot)) await syncExams('manual')
       }
     }
   }

@@ -204,6 +204,43 @@ describe('useScheduleExamData', () => {
     expect(data.getExamsForDay(5)[0]?.courseName).toBe('已核实')
   })
 
+  it.each([
+    { responseIsCurrent: false, requests: 2 },
+    { responseIsCurrent: true, requests: 1 }
+  ])('慢请求结束时检查并发快照，只补查尚未覆盖的变更（请求数 $requests）', async ({ responseIsCurrent, requests }) => {
+    const now = Date.now()
+    const old = rawExam('期末考', '2026-07-15')
+    const updated = { ...old, location: '二教 303' }
+    const exact = { timestamp: now - 3000, data: { success: true, data: [old] } }
+    const current = { timestamp: now - 2000, data: { success: true, data: [old] } }
+    readCache.mockImplementation((key: string) => key.endsWith(':current') ? current : exact)
+    const { data, weekOfToday } = makeHarness()
+    weekOfToday.value = 16
+    const slow = deferred<any>()
+    postMock.mockReturnValueOnce(slow.promise).mockResolvedValueOnce({
+      data: { success: true, data: [updated] }
+    })
+    const request = data.refreshExams()
+    const notify = () => data.handleExamSnapshot({
+      detail: { studentId: 'student_A', exams: { success: true } }
+    } as CustomEvent)
+    current.timestamp = now - 1000
+    current.data.data = [updated]
+    notify()
+    notify()
+    expect(postMock).toHaveBeenCalledTimes(1)
+    // 模拟 fetchWithCache 在慢响应返回时才写入精确学期缓存。
+    exact.timestamp = now
+    exact.data = { success: true, data: [responseIsCurrent ? updated : old] }
+    slow.resolve({ data: exact.data })
+    await request
+    await flush()
+    expect(postMock).toHaveBeenCalledTimes(requests)
+    expect(postMock.mock.lastCall?.[1]).toEqual({ student_id: 'student_A', semester: '2025-2026-1' })
+    expect(data.getExamsForDay(3)[0]?.location).toBe('二教 303')
+    expect(data.loadingExams.value).toBe(false)
+  })
+
   it('切周不重复请求：整学期数据在内存里按周过滤', async () => {
     postMock.mockResolvedValue({
       data: { success: true, data: [rawExam('期末大考', '2026-07-20')] }
