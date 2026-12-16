@@ -2410,7 +2410,7 @@ dependencies = [
 
 [[package]]
 name = "hbut-helper"
-version = "1.4.15"
+version = "1.5.0"
 dependencies = [
  "aes",
  "async-stream",
