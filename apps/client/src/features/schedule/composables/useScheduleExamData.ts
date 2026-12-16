@@ -69,13 +69,29 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
     loadingExams.value = false
   }
 
-  const syncExams = async (forceRemote = false): Promise<void> => {
+  // 通知检查的 current 没有明确学期，只能提示变化，不能直接覆盖所选学期的排考。
+  const hasNewerExamChanges = (timestamp: number) => {
+    if (!semesterKey.value || !(semester?.weekOfToday?.value > 0)) return false
+    const latest = readExactCachedData<ApiPayload>(`exams:${studentId.value}:current`)
+    if (!latest || latest.timestamp <= timestamp || latest.timestamp > Date.now() ||
+        !latest.data?.success || latest.data.offline || !Array.isArray(latest.data.data)) return false
+    const rows = latest.data.data.map(normalizeScheduleExam).filter((exam): exam is ScheduleExam => !!exam)
+    const displayed = semesterExams.value
+    if (rows.length !== displayed.length) return true
+    const keys = (list: ScheduleExam[]) => list.map(exam =>
+      JSON.stringify([exam.courseName, exam.date, exam.timeText, exam.location, exam.seatNo])
+    ).sort()
+    const before = keys(displayed)
+    return keys(rows).some((key, index) => key !== before[index])
+  }
+
+  const syncExams = async (reason: 'resume' | 'snapshot' | 'manual' = 'resume'): Promise<void> => {
     const key = cacheKey.value
     if (!active || !key || pending) return
     const cached = readExactCachedData<ApiPayload>(key)
-    if (cached && applyExams(cached.data) && !forceRemote && !cached.data.offline) {
+    if (cached && applyExams(cached.data) && reason !== 'manual' && !cached.data.offline) {
       const age = Date.now() - cached.timestamp
-      if (age >= 0 && age < DEFAULT_TTL) return
+      if ((reason === 'snapshot' || (age >= 0 && age < DEFAULT_TTL)) && !hasNewerExamChanges(cached.timestamp)) return
     }
 
     const controller = new AbortController()
@@ -104,6 +120,14 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
         loadingExams.value = false
       }
     }
+  }
+
+  const handleExamSnapshot = (event: Event) => {
+    const detail = (event as CustomEvent<{ studentId?: string; exams?: { success?: boolean } }>).detail
+    if (detail?.studentId !== studentId.value || !detail.exams?.success) return
+    if (typeof document !== 'undefined' && document.hidden) return
+    if (semesterKey.value && !(semester?.weekOfToday?.value > 0)) return
+    void syncExams('snapshot')
   }
 
   const deactivate = () => {
@@ -153,8 +177,9 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
     hasExamOnDay,
     activate,
     deactivate,
+    handleExamSnapshot,
     syncExams,
-    refreshExams: () => syncExams(true)
+    refreshExams: () => syncExams('manual')
   }
 }
 

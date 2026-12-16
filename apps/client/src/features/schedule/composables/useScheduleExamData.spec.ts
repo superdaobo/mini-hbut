@@ -61,11 +61,12 @@ const makeHarness = (studentId = 'student_A', semester = '2025-2026-1', firstIso
   const props = reactive({ studentId })
   const semesterRef = ref(semester)
   const weekDates = ref(buildWeek(firstIso))
+  const weekOfToday = ref(0)
   const data = useScheduleExamData({
     props,
-    semester: { semester: semesterRef, semesterDraft: semesterRef, weekDates }
+    semester: { semester: semesterRef, semesterDraft: semesterRef, weekDates, weekOfToday }
   })
-  return { props, semesterRef, weekDates, data }
+  return { props, semesterRef, weekDates, weekOfToday, data }
 }
 
 beforeEach(() => {
@@ -169,6 +170,38 @@ describe('useScheduleExamData', () => {
     data.activate()
     expect(readCache).toHaveBeenLastCalledWith('exams:student_B:2026-2027-1')
     expect(postMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('后台提醒仅作为变化信号，按所选学期确认，忽略其他账号、往期和顺序变化', async () => {
+    const first = rawExam('第一场', '2026-07-15')
+    const second = rawExam('第二场', '2026-07-16')
+    const now = Date.now()
+    const exact = { timestamp: now - 1000, data: { success: true, data: [first, second] } }
+    const current = { timestamp: now, data: { success: true, data: [second, first] } }
+    readCache.mockImplementation((key: string) => key.endsWith(':current') ? current : exact)
+    const { weekOfToday, data } = makeHarness()
+    const notify = (studentId: string, success = true) => data.handleExamSnapshot({
+      detail: { studentId, exams: { success } }
+    } as CustomEvent)
+    weekOfToday.value = 16
+    notify('student_A')
+    current.data.data = [rawExam('当前学期变动', '2026-07-17')]
+    notify('student_B')
+    notify('student_A', false)
+    weekOfToday.value = 0
+    notify('student_A')
+    expect(postMock).not.toHaveBeenCalled()
+    weekOfToday.value = 16
+    const check = deferred<any>()
+    postMock.mockReturnValueOnce(check.promise)
+    notify('student_A')
+    notify('student_A')
+    expect(postMock).toHaveBeenCalledTimes(1)
+    expect(postMock.mock.calls[0][1].semester).toBe('2025-2026-1')
+    expect(data.hasExamOnDay(5)).toBe(false)
+    check.resolve({ data: { success: true, data: [rawExam('已核实', '2026-07-17')] } })
+    await flush()
+    expect(data.getExamsForDay(5)[0]?.courseName).toBe('已核实')
   })
 
   it('切周不重复请求：整学期数据在内存里按周过滤', async () => {
