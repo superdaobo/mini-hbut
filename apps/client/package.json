@@ -96,7 +96,7 @@
     "vue-sonner": "^2.0.9"
   },
   "devDependencies": {
-    "@capacitor/cli": "6.2.2",
+    "@capacitor/cli": "9.2.0",
     "@emnapi/core": "^1.11.2",
     "@emnapi/runtime": "^1.11.3",
     "@tailwindcss/postcss": "^4.3.3",
