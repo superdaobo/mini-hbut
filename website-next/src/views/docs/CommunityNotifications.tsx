@@ -90,7 +90,7 @@ const forumBoundaryItems: Array<{ term: string; desc: string }> = [
   },
   {
     term: '桌面端与自部署保留源码',
-    desc: '仓库仍完整保留 apps/client/src/components/ForumView.vue、apps/client/src/utils/forum_api.js 与独立服务端工程 forum-backend/，供桌面端完整特性构建（mobile-full）或社团二次开发自部署研究。',
+    desc: '仓库仍完整保留 apps/client/src/components/ForumView.vue、apps/client/src/features/forum/ 与 apps/client/src/utils/forum_api.js，供桌面端完整特性构建（mobile-full）或社团二次开发研究。',
   },
 ];
 
