@@ -76,8 +76,10 @@ npm ci
 npm run dev          # 本地预览（http://localhost:3001）
 npm run dev:live     # 联动 apps/client :1421 HMR 实时热更新首屏真机
 npm run typecheck    # TypeScript 严格类型检查
+npm run verify:docs  # 全站 34 路由五方对齐、仓库路径真实存在与禁用词硬门禁
+npm run test:docs    # 文档契约门禁单元测试
 npm run test:budget  # 首屏体积预算与 edgeone.json 缓存契约单测
-npm run build        # 同步 /app-demo + 静态导出 + 预算硬门禁校验
+npm run build        # 文档门禁 + 同步 /app-demo + 静态导出 + 预算硬门禁校验
 ```
 
 > 若改动涉及官网构建命令、产物路径或静态资源部署逻辑，必须**四流同步更新** `.github/workflows/sync-website.yml`、`release.yml`（`deploy-website`）、`dev-build.yml`（`deploy-dev-release`）与 `website-modules.yml`，并保护 `website-next/public/app-resources/` 不被破坏。
@@ -103,7 +105,7 @@ npm run build        # 同步 /app-demo + 静态导出 + 预算硬门禁校验
 
 1. **分支与 PR**：从 `main` 切出 `feat/...`、`fix/...` 或 `docs/...` 分支，遵循 Conventional Commits（如 `feat(schedule): ...`），PR 正文说明动机、验证证据并关联 `Closes #<issue>`。
 2. **正式版（Release）**：bump 提交须保持 `apps/client/package.json`（含 lock）、`apps/client/src-tauri/tauri.conf.json`、`apps/client/src-tauri/Cargo.toml` 与 `scripts/verify_release_config.mjs` 四处版本完全一致，附带 `RELEASE_vX.Y.Z.md` 合入 `main` 后打 `vX.Y.Z` tag 触发五端构建与官网同步（详见 [`release.md`](./release.md)）。
-3. **测试版（Dev Build）与 iOS TestFlight**：`dev-build.yml` 自动计算 `-beta.<run_number>` 推送至 `dev-latest` 预览通道；`ios-testflight.yml` 独立管理 App Store Connect 构建号上传。
+3. **测试版（Dev Build）与 iOS 双通道自动化**：`dev-build.yml` 自动计算 `-beta.<run_number>` 推送至 `dev-latest` 预览通道；正式发版时 `ios-testflight.yml` 与 `ios-appstore-release.yml` 自动并行上传 TestFlight 构建并提交 App Store Connect 正式版审核。
 
 ---
 

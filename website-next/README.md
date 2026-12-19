@@ -15,7 +15,7 @@ Mini-HBUT 线上正式官网工程（Next.js 15 静态导出 `distDir: 'dist'`�
    - `public/app-resources/dormitory/manifest.json` 为线上原生客户端拉取宿舍楼栋树的权威静态源，受部署流水线强制保护。
 4. **全站 30 篇模块化文档与自动化门禁**：
    - 单一事实源 `src/content/docsFacts.ts` 驱动全站版本（当前对齐 `v1.5.0`）、端口与架构常量；
-   - 配备首屏体积与 CDN 缓存头硬门禁（`scripts/check-website-budget.mjs`，首屏 Brotli <= 750 KB、单字体 <= 60 KB）及文档路由/路径契约门禁。
+   - 配备首屏体积与 CDN 缓存头硬门禁（`scripts/check-website-budget.mjs`，首屏 Brotli <= 750 KB、单字体 <= 60 KB）及全站五方路由/源码路径文档契约硬门禁（`scripts/check-docs-contracts.mjs`）。
 
 ## 本地开发与构建命令
 
@@ -34,8 +34,10 @@ npm run dev:live
 # 3. 从 ../apps/client 重新编译同步 /app-demo 并压缩静态字体与图像资产
 npm run sync:app-demo
 
-# 4. 类型检查、预算单测与完整生产静态构建（输出至 dist/）
+# 4. 类型检查、文档契约与预算单测、完整生产静态构建（输出至 dist/）
 npm run typecheck
+npm run verify:docs
+npm run test:docs
 npm run test:budget
 npm run build
 

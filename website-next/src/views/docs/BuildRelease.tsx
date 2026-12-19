@@ -18,7 +18,10 @@ npm run dev
 # 双端实时热更新联调（同时拉起客户端 :${PORT_FACTS.liveDemoViteDev} HMR，首屏 3D 真机实时响应 Vue 改动）
 npm run dev:live
 
-# 完整生产静态构建（重编客户端 /app-demo → 静态资源字体/图片瘦身 → Next 静态导出 → 首屏体积预算门禁）
+# 文档契约校验、预算单测与完整生产静态构建（文档门禁 → 重编 /app-demo → 资源瘦身 → Next 静态导出 → 预算门禁）
+npm run verify:docs
+npm run test:docs
+npm run test:budget
 npm run build
 
 # GitHub Pages 子路径（/mini-hbut）静态导出验证
@@ -53,8 +56,8 @@ const clientBuildPipelines: Array<{ term: string; desc: string }> = [
     desc: '基于 Tauri v2 Mobile（tauri android build，启用 mobile-slim, bridge 与 VITE_EXCLUDE_HIDDEN_VIEWS=1），配合 apps/client/scripts/patch_android_native.py、apps/client/scripts/patch_android_background.py 与 apps/client/scripts/patch_android_widget.py 自动注入自适应图标、全面屏安全区、WorkManager 后台任务与原生毛玻璃桌面小组件。',
   },
   {
-    term: 'iOS App Store / TestFlight 与 IPA 流水线',
-    desc: '由 .github/workflows/ios-testflight.yml 与 release.yml 协同驱动：商店与公测构建自动注入 VITE_APP_STORE_BUILD=1 合规宏并经 patch_ios_*.mjs 校准深链、本地回环网络权限与无 Alpha 通道图标，自动上传 App Store Connect。',
+    term: 'iOS App Store 正式版 / TestFlight 与 IPA 流水线',
+    desc: '由 release.yml 并行联动 .github/workflows/ios-testflight.yml 与 .github/workflows/ios-appstore-release.yml 驱动：商店与公测构建自动注入 VITE_APP_STORE_BUILD=1 合规宏并经 patch_ios_*.mjs 校准深链、本地回环网络权限与无 Alpha 通道图标，自动上传 TestFlight 并格式化更新说明提交 App Store Connect 正式版审核。',
   },
   {
     term: '四处版本号强一致门禁与 QQ 群通知',
@@ -113,7 +116,7 @@ export default function BuildRelease() {
             <code>node apps/client/scripts/check_tauri_command_grants.mjs</code>、<code>node apps/client/scripts/check_dist_boundary.mjs</code>、<code>node apps/client/scripts/check_god_files.mjs</code>。
           </li>
           <li>
-            <strong>官网静态预算与缓存契约单测</strong>：在 <code>website-next</code> 执行 <code>npm run typecheck</code>、<code>npm run test:budget</code> 与 <code>npm run build</code>。
+            <strong>官网文档契约、静态预算与缓存单测</strong>：在 <code>website-next</code> 执行 <code>npm run typecheck</code>、<code>npm run verify:docs</code>、<code>npm run test:docs</code>、<code>npm run test:budget</code> 与 <code>npm run build</code>。
           </li>
           <li>
             <strong>敏感信息与 Rust 安全漏洞审计</strong>：<code>node scripts/guard_sensitive_uploads.mjs</code>、<code>node scripts/verify_rustsec_acceptances.mjs</code>。
@@ -127,10 +130,10 @@ export default function BuildRelease() {
             <strong>四大官网与模块部署工作流</strong>：<code>.github/workflows/sync-website.yml</code>、<code>.github/workflows/release.yml</code>、<code>.github/workflows/dev-build.yml</code>、<code>.github/workflows/website-modules.yml</code>。
           </li>
           <li>
-            <strong>iOS 公测、发版就绪与群通知工作流</strong>：<code>.github/workflows/ios-testflight.yml</code>、<code>.github/workflows/release-readiness.yml</code>、<code>.github/workflows/qq-dev-installer.yml</code>。
+            <strong>iOS 正式提审、公测、发版就绪与群通知工作流</strong>：<code>.github/workflows/ios-appstore-release.yml</code>、<code>.github/workflows/ios-testflight.yml</code>、<code>.github/workflows/release-readiness.yml</code>、<code>.github/workflows/qq-dev-installer.yml</code>。
           </li>
           <li>
-            <strong>官网同步、压缩与预算门禁脚本</strong>：<code>website-next/scripts/sync-app-demo.mjs</code>、<code>website-next/scripts/optimize-static-assets.mjs</code>、<code>website-next/scripts/check-website-budget.mjs</code>、<code>website-next/scripts/check-website-budget.test.mjs</code>。
+            <strong>官网文档契约、同步压缩与预算门禁脚本</strong>：<code>website-next/scripts/check-docs-contracts.mjs</code>、<code>website-next/scripts/check-docs-contracts.test.mjs</code>、<code>website-next/scripts/sync-app-demo.mjs</code>、<code>website-next/scripts/optimize-static-assets.mjs</code>、<code>website-next/scripts/check-website-budget.mjs</code>、<code>website-next/scripts/check-website-budget.test.mjs</code>。
           </li>
           <li>
             <strong>客户端移动端原生补丁与发版清单脚本</strong>：<code>apps/client/scripts/patch_android_widget.py</code>、<code>apps/client/scripts/patch_ios_deep_link_scheme.mjs</code>、<code>scripts/build_release_manifests.mjs</code>、<code>scripts/verify_release_config.mjs</code>。
