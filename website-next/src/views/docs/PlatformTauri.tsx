@@ -34,15 +34,15 @@ const rustFourLayers: Array<{ term: string; desc: string }> = [
 
 const workspaceMembers: Array<{ term: string; desc: string }> = [
   {
-    term: 'crates/hbut-domain',
+    term: 'apps/client/src-tauri/crates/hbut-domain',
     desc: '零 Tauri 宿主依赖、零网络 IO 的纯 Rust 领域计算核心库：承载 GPA 换算、学分聚合、教学周推算与课表冲突纯函数，可在无 GUI 环境下毫秒级高速运行单元与属性测试。',
   },
   {
-    term: 'crates/hbut-android-runtime',
+    term: 'apps/client/src-tauri/crates/hbut-android-runtime',
     desc: 'Android 原生 JNI 运行时桥接库：在 Tauri 移动宿主初始化前向 keyring v3 注册硬件级 AndroidKeyStore 持久化后端，确保脱离 UI 主线程完成安全凭据读写与冷启动原子会话恢复。',
   },
   {
-    term: 'plugins/tauri-plugin-hbut-background',
+    term: 'apps/client/src-tauri/plugins/tauri-plugin-hbut-background',
     desc: '自研 Tauri v2 跨端移动后台调度插件：统一封装 Android WorkManager 与 iOS BGTaskScheduler 原生任务注册与唤醒回调，驱动静默出分、考试与低电量巡检。',
   },
 ];
