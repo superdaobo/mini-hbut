@@ -1,7 +1,6 @@
 /**
- * 文档导航数据（侧栏、面包屑、上一页 / 下一页、推荐阅读）。
- * 数据从旧站 `website/src/layouts/DocsLayout.tsx` 原样迁移。
- * 图标存储为组件（不是 JSX），需要时由使用方渲染。
+ * 正式官网 website-next 文档导航数据（侧栏、面包屑、上一页 / 下一页、推荐阅读）。
+ * 图标存储为组件引用（非 JSX），由使用方按需渲染。
  */
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -10,6 +9,7 @@ import {
   Bot,
   Boxes,
   Bell,
+  Briefcase,
   Bug,
   Building2,
   Code2,
@@ -63,6 +63,7 @@ export const docsNavSections: DocsNavSection[] = [
     links: [
       { path: '/docs/user-guide', label: '用户手册', icon: BookOpen },
       { path: '/docs/academic', label: '教务服务', icon: GraduationCap },
+      { path: '/docs/teacher-guide', label: '教师端指南', icon: Briefcase },
       { path: '/docs/campus-life', label: '校园生活', icon: MapIcon },
       { path: '/docs/community-notifications', label: '社区与通知', icon: Bell },
       { path: '/docs/extensions', label: '扩展模块', icon: Boxes },
@@ -74,8 +75,8 @@ export const docsNavSections: DocsNavSection[] = [
     title: '开发者文档',
     links: [
       { path: '/docs/developer', label: '开发者总览', icon: Code2 },
-      { path: '/docs/api', label: 'API 文档', icon: KeyRound },
-      { path: '/docs/identity-oidc', label: 'OIDC 接入指南', icon: ShieldCheck },
+      { path: '/docs/api', label: '应用中心与开放接口', icon: KeyRound },
+      { path: '/docs/identity-oidc', label: 'Casdoor OIDC 接入', icon: ShieldCheck },
       { path: '/docs/local-agent', label: '本地 Agent 接入指南', icon: Bot },
       { path: '/docs/data-sharing', label: '数据共享说明', icon: Share2 },
       { path: '/docs/architecture', label: '架构与数据流', icon: Layers },
@@ -100,7 +101,7 @@ export const docsNavSections: DocsNavSection[] = [
     links: [
       { path: '/docs/guide', label: '安装指南', icon: History },
       { path: '/docs/configuration', label: '配置说明', icon: Settings },
-      { path: '/docs/faq', label: '旧版 FAQ', icon: HelpCircle },
+      { path: '/docs/faq', label: '常见问题 FAQ', icon: HelpCircle },
       { path: '/docs/technical', label: '技术原理', icon: Cpu },
       { path: '/docs/more', label: '更多资料', icon: BookOpen },
     ],
@@ -122,22 +123,28 @@ export const recommendedReadingByPath: Record<string, RecommendedDoc[]> = {
     { path: '/docs/reference', label: '参考资料', desc: '最后用索引定位文件、脚本和参考页。' },
   ],
   '/docs/quick-start': [
-    { path: '/docs/user-guide', label: '用户手册', desc: '继续阅读完整用户路径和功能分类地图。' },
-    { path: '/docs/academic', label: '教务服务', desc: '进入成绩、课表、考试、排名和培养方案专题。' },
-    { path: '/docs/settings-data', label: '设置与数据', desc: '配置主题、字体、导出、云同步和反馈材料。' },
-    { path: '/docs/troubleshooting', label: '故障排查', desc: '登录、安装、通知、网络或缓存异常时从这里查。' },
+    { path: '/docs/user-guide', label: '用户手册', desc: '继续阅读三套首页布局、时间画布课表与功能分类地图。' },
+    { path: '/docs/academic', label: '教务服务', desc: '进入学生成绩、给分记录、课表、考试与选课专题。' },
+    { path: '/docs/teacher-guide', label: '教师端指南', desc: '教职工工号登录、三档课表网格与 18 项只读教学服务。' },
+    { path: '/docs/troubleshooting', label: '故障排查', desc: '登录、安装、通知、离线模式或缓存异常时从这里排查。' },
   ],
   '/docs/user-guide': [
     { path: '/docs/academic', label: '教务服务', desc: '学习场景相关功能的详细入口和状态说明。' },
-    { path: '/docs/campus-life', label: '校园生活', desc: '校园码、电费、图书馆、地图和资料分享。' },
-    { path: '/docs/community-notifications', label: '社区与通知', desc: '论坛、通知权限、课程提醒和后台任务。' },
-    { path: '/docs/settings-data', label: '设置与数据', desc: '换设备、导出、反馈或排错前阅读。' },
+    { path: '/docs/teacher-guide', label: '教师端指南', desc: '了解教师角色下的专属首页、三档课表与只读工作台。' },
+    { path: '/docs/campus-life', label: '校园生活', desc: '双计费电费、图书馆预约、校园导览与小塔出行。' },
+    { path: '/docs/settings-data', label: '设置与数据', desc: '液态玻璃主题、三语切换、云同步与数据导出。' },
   ],
   '/docs/academic': [
-    { path: '/docs/user-guide', label: '用户手册', desc: '回到普通用户功能地图。' },
-    { path: '/docs/campus-life', label: '校园生活', desc: '继续阅读一卡通和资源类模块。' },
-    { path: '/docs/troubleshooting', label: '故障排查', desc: '处理登录过期、空结果和教务维护。' },
-    { path: '/docs/reference', label: '参考资料', desc: '定位成绩、课表、考试等源码入口。' },
+    { path: '/docs/user-guide', label: '用户手册', desc: '回到全局导航、时间画布课表与 AI 导课说明。' },
+    { path: '/docs/teacher-guide', label: '教师端指南', desc: '切换至教职工视角的授课、监考、考勤与工作量指南。' },
+    { path: '/docs/campus-life', label: '校园生活', desc: '继续阅读电费、一码通、双轨图书馆预约与校园导览。' },
+    { path: '/docs/troubleshooting', label: '故障排查', desc: '处理会话过期、离线回退与教务系统维护。' },
+  ],
+  '/docs/teacher-guide': [
+    { path: '/docs/quick-start', label: '快速开始', desc: '回顾五平台安装、融合门户登录与主导航基础操作。' },
+    { path: '/docs/academic', label: '教务服务', desc: '对照查看学生端的课表、全校课表、空教室与校历说明。' },
+    { path: '/docs/security-privacy', label: '安全与隐私', desc: '深入了解系统原生 Keyring 凭据隔离与只读安全边界。' },
+    { path: '/docs/troubleshooting', label: '故障排查', desc: '排查门户会话过期、角色权限提示或网络异常。' },
   ],
   '/docs/campus-life': [
     { path: '/docs/community-notifications', label: '社区与通知', desc: '继续阅读通知、反馈和论坛。' },
@@ -167,28 +174,34 @@ export const recommendedReadingByPath: Record<string, RecommendedDoc[]> = {
     { path: '/docs/settings-data', label: '设置与数据', desc: '按配置、日志和导出路径准备反馈材料。' },
     { path: '/docs/security-privacy', label: '安全与隐私', desc: '排查前先确认账号、Cookie 和 token 风险。' },
     { path: '/docs/build-release', label: '构建发布', desc: '开发者排查构建、发布和脚本问题。' },
-    { path: '/docs/faq', label: '旧版 FAQ', desc: '查阅旧版问答中的历史说明。' },
+    { path: '/docs/faq', label: '常见问题 FAQ', desc: '查阅高频登录、安装、网络与功能问答。' },
   ],
   '/docs/developer': [
-    { path: '/docs/identity-oidc', label: 'OIDC 接入指南', desc: '第三方网站、服务端和 Native Client 接入 Mini-HBUT Identity。' },
-    { path: '/docs/architecture', label: '架构与数据流', desc: '继续展开 API、缓存、SQLite、通知和 Widget 数据关系。' },
-    { path: '/docs/platform-tauri', label: '平台与 Tauri', desc: '继续展开原生桥接、权限和运行时能力矩阵。' },
-    { path: '/docs/reference', label: '参考资料', desc: '用源码索引定位组件、工具、后端和脚本。' },
+    { path: '/docs/api', label: '应用中心与开放接口', desc: '了解第三方应用上架目录、受控子窗口与统一网关契约。' },
+    { path: '/docs/identity-oidc', label: 'Casdoor OIDC 接入', desc: '接入 sso.hbut.site 标准 PKCE 与客户端免点深链授权。' },
+    { path: '/docs/architecture', label: '架构与数据流', desc: '继续展开前后端四层架构、Keyring、双域容灾与离线缓存。' },
+    { path: '/docs/platform-tauri', label: '平台与 Tauri', desc: '查看 Tauri v2 全五端原生架构与 210+ 命令权限矩阵。' },
+  ],
+  '/docs/api': [
+    { path: '/docs/identity-oidc', label: 'Casdoor OIDC 接入', desc: '查看 OIDC Discovery、PKCE 换票与 minihbut://school-login 深链细节。' },
+    { path: '/docs/data-sharing', label: '数据共享说明', desc: '了解用户授权最小化边界与端内撤销机制。' },
+    { path: '/docs/local-agent', label: '本地 Agent 接入指南', desc: '若只需在本机读取课表与成绩，优先使用 127.0.0.1:4399 本地接口。' },
+    { path: '/docs/security-privacy', label: '安全与隐私', desc: '核对零 IPC 子窗口隔离、按学号哈希存储清理与验签边界。' },
   ],
   '/docs/identity-oidc': [
-    { path: '/docs/security-privacy', label: '安全与隐私', desc: '继续理解 Mini-HBUT 本体的 Cookie、凭据、Token 与安全边界。' },
-    { path: '/docs/platform-tauri', label: '平台与 Tauri', desc: '查看 App Approval 所依赖的 Tauri Deep Link、原生命令和平台桥接。' },
-    { path: '/docs/architecture', label: '架构与数据流', desc: '理解 Identity 与现有客户端/后端模块的整体数据流。' },
-    { path: '/docs/reference/dev-rules', label: '开发规范', desc: '进入仓库工程约束、质量门禁和安全提交规范。' },
+    { path: '/docs/api', label: '应用中心与开放接口', desc: '查看应用中心目录契约、受控窗口 UA 与上架申请规范。' },
+    { path: '/docs/security-privacy', label: '安全与隐私', desc: '继续理解 Ed25519 设备私钥 Keyring 保护与安全边界。' },
+    { path: '/docs/platform-tauri', label: '平台与 Tauri', desc: '查看 minihbut:// 深链拦截、子窗口隔离与原生命令架构。' },
+    { path: '/docs/data-sharing', label: '数据共享说明', desc: '核对身份授权记录查看与「记住此应用」撤销流程。' },
   ],
   '/docs/local-agent': [
     { path: '/docs/data-sharing', label: '数据共享说明', desc: '对比云端快照共享与本机直连两种数据通道的边界。' },
-    { path: '/docs/identity-oidc', label: 'OIDC 接入指南', desc: '需要正式身份认证时的标准接入方式。' },
+    { path: '/docs/identity-oidc', label: 'Casdoor OIDC 接入', desc: '需要跨端标准身份认证时的 OIDC + PKCE 接入方式。' },
     { path: '/docs/security-privacy', label: '安全与隐私', desc: '理解令牌、凭据与本地数据的安全边界。' },
     { path: '/docs/reference', label: '参考资料', desc: '定位 API 与源码索引。' },
   ],
   '/docs/data-sharing': [
-    { path: '/docs/identity-oidc', label: 'OIDC 接入指南', desc: '了解第三方应用注册、Scope 审核与授权流程。' },
+    { path: '/docs/identity-oidc', label: 'Casdoor OIDC 接入', desc: '了解统一身份认证、Scope 最小化与客户端授权流程。' },
     { path: '/docs/local-agent', label: '本地 Agent 接入指南', desc: '对比同一台电脑上直连 App 的只读数据通道。' },
     { path: '/docs/security-privacy', label: '安全与隐私', desc: '理解敏感数据与凭据的安全边界。' },
     { path: '/docs/troubleshooting', label: '故障排查', desc: '处理授权弹窗与读取失败类问题。' },
@@ -202,7 +215,7 @@ export const recommendedReadingByPath: Record<string, RecommendedDoc[]> = {
   '/docs/platform-tauri': [
     { path: '/docs/architecture', label: '架构与数据流', desc: '回看跨端数据来源和状态恢复。' },
     { path: '/docs/module-system', label: '模块系统', desc: '理解模块窗口、本地 bundle 和 preview_url。' },
-    { path: '/docs/build-release', label: '构建发布', desc: '核对 Tauri、Capacitor 和 website 发布链。' },
+    { path: '/docs/build-release', label: '构建发布', desc: '核对 Tauri v2 五端与 website-next 双渠道发布链。' },
     { path: '/docs/security-privacy', label: '安全与隐私', desc: '核对 shell、通知、Widget 和远程内容边界。' },
   ],
   '/docs/module-system': [
@@ -233,7 +246,7 @@ export const recommendedReadingByPath: Record<string, RecommendedDoc[]> = {
     { path: '/docs/quick-start', label: '快速开始', desc: '迁移到新版安装和首次使用路径。' },
     { path: '/docs/troubleshooting', label: '故障排查', desc: '安装失败、平台限制和更新问题。' },
     { path: '/docs/reference', label: '参考资料', desc: '查阅历史文档和源码索引。' },
-    { path: '/docs/faq', label: '旧版 FAQ', desc: '继续查看旧版问答。' },
+    { path: '/docs/faq', label: '常见问题 FAQ', desc: '继续查看高频问答汇总。' },
   ],
   '/docs/configuration': [
     { path: '/docs/settings-data', label: '设置与数据', desc: '迁移到新版设置、缓存、导出和云同步说明。' },
@@ -242,10 +255,10 @@ export const recommendedReadingByPath: Record<string, RecommendedDoc[]> = {
     { path: '/docs/reference', label: '参考资料', desc: '查阅历史配置页和源码索引。' },
   ],
   '/docs/faq': [
-    { path: '/docs/troubleshooting', label: '故障排查', desc: '新版排错专题是旧 FAQ 的主线索引。' },
+    { path: '/docs/troubleshooting', label: '故障排查', desc: '按症状定位登录、离线、通知与桥接异常。' },
     { path: '/docs/quick-start', label: '快速开始', desc: '重新确认安装、登录和首页路径。' },
     { path: '/docs/settings-data', label: '设置与数据', desc: '处理设置、日志、反馈和导出。' },
-    { path: '/docs/reference', label: '参考资料', desc: '定位旧 FAQ 的历史来源。' },
+    { path: '/docs/reference', label: '参考资料', desc: '查阅全站文档与源码索引。' },
   ],
   '/docs/technical': [
     { path: '/docs/developer', label: '开发者总览', desc: '迁移到新版开发者阅读顺序。' },

@@ -1,346 +1,295 @@
-import type { ReactNode } from 'react';
-import { Callout, CodeBlock, DocCard, DocCardGrid, DocHeader, DocSection } from '@/components/docs/Doc';
+import {
+  Callout,
+  CodeBlock,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+} from '@/components/docs/Doc';
+import { PORT_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 
-const TOKEN_FILE = '%APPDATA%/mini-hbut/local-agent-token';
+const tokenLocations: Array<{ term: string; desc: string }> = [
+  {
+    term: 'Windows（默认契约路径）',
+    desc: '%APPDATA%/mini-hbut/local-agent-token（即 C:/Users/<用户名>/AppData/Roaming/mini-hbut/local-agent-token）',
+  },
+  {
+    term: 'macOS / Linux（环境变量回退）',
+    desc: '当未设置 APPDATA 与 LOCALAPPDATA 时，自动回退至 $HOME/mini-hbut/local-agent-token（Unix 系统自动设为 0600 仅当前用户可读权限）。',
+  },
+  {
+    term: '自定义覆盖变量',
+    desc: '支持通过环境变量 HBUT_LOCAL_AGENT_TOKEN_PATH 显式指定令牌文件完整路径；内容固定为 64 位小写十六进制字符串（0-9a-f），启动时若缺失自动原子生成，存在且合法则持久复用。',
+  },
+];
 
-const curlProfile = `# 读取令牌并请求基本档案（Git Bash / macOS / Linux）
-TOKEN=$(cat "$APPDATA/mini-hbut/local-agent-token")
+const curlSample = `# Bash / Git Bash / macOS / Linux 示例（默认固定端口 ${PORT_FACTS.httpBridgePort}）
+TOKEN=$(tr -d '\\r\\n ' < "\${APPDATA:-\$HOME}/mini-hbut/local-agent-token")
 
-curl -s "http://127.0.0.1:<端口>/local/profile" \\
-  -H "Authorization: LocalToken $TOKEN"`;
+curl -sS "${PORT_FACTS.httpBridgeOrigin}/local/profile" \\
+  -H "Authorization: LocalToken \$TOKEN"`;
 
-const curlGrades = `TOKEN=$(cat "$APPDATA/mini-hbut/local-agent-token")
-
-curl -s "http://127.0.0.1:<端口>/local/grades" \\
-  -H "Authorization: LocalToken $TOKEN"`;
-
-const curlTimetable = `TOKEN=$(cat "$APPDATA/mini-hbut/local-agent-token")
-
-curl -s "http://127.0.0.1:<端口>/local/timetable" \\
-  -H "Authorization: LocalToken $TOKEN"`;
-
-const profileSample = `{
-  "student_id": "2312345678",
-  "name": "张三",
-  "gender": "男",
-  "faculty": "计算机学院",
-  "major": "计算机科学与技术",
-  "class_name": "23计科1班",
-  "grade": "2023"
+const profileResponseSample = `{
+  "success": true,
+  "data": {
+    "student_id": "2310000001",
+    "name": "张同学",
+    "college": "计算机学院",
+    "major": "计算机科学与技术",
+    "class_name": "23计科1班",
+    "grade": "2023"
+  },
+  "error": null,
+  "time": "2026-12-19 21:30:00"
 }`;
 
-const gradesSample = `{
-  "terms": [
-    {
-      "term": "2024-2025-1",
-      "gpa": 3.42,
-      "courses": [
-        {
-          "course_name": "数据结构",
-          "course_type": "必修",
-          "credit": 3.0,
-          "score": 92,
-          "grade_point": 4.0
-        }
-      ]
-    }
-  ]
+const gradesResponseSample = `{
+  "success": true,
+  "data": {
+    "success": true,
+    "student_id": "2310000001",
+    "sync_time": "2026-12-19T20:15:30+08:00",
+    "offline": false,
+    "total_courses": 24,
+    "terms": [
+      {
+        "term": "2025-2026-1",
+        "courses": [
+          {
+            "term": "2025-2026-1",
+            "course_name": "操作系统",
+            "course_nature": "必修课",
+            "credit": "3.5",
+            "score": "92",
+            "gpa": "4.2"
+          }
+        ]
+      }
+    ]
+  },
+  "error": null,
+  "time": "2026-12-19 21:30:00"
 }`;
 
-const timetableSample = `{
-  "term": "2024-2025-1",
-  "weeks": 20,
-  "courses": [
-    {
-      "name": "操作系统",
-      "teacher": "李老师",
-      "classroom": "教1-301",
-      "week_start": 1,
-      "week_end": 16,
-      "day_of_week": 1,
-      "section_start": 1,
-      "section_end": 2
-    }
-  ]
-}`;
-
-const errorSample = `HTTP/1.1 401 Unauthorized
-
-{
-  "error": "LOCAL_TOKEN_INVALID",
-  "message": "本地令牌缺失、格式不正确或不匹配"
-}`;
-
-const notLoggedInSample = `HTTP/1.1 401 Unauthorized
-
-{
-  "error": "NOT_LOGGED_IN",
-  "message": "App 当前未登录，请先在 Mini-HBUT 中登录学号账号"
+const timetableResponseSample = `{
+  "success": true,
+  "data": {
+    "success": true,
+    "student_id": "2310000001",
+    "offline": false,
+    "meta": {
+      "semester": "2025-2026-1"
+    },
+    "data": [
+      {
+        "name": "计算机网络",
+        "teacher": "李老师",
+        "room": "教1-302",
+        "weekday": 2,
+        "start_section": 3,
+        "end_section": 4
+      }
+    ]
+  },
+  "error": null,
+  "time": "2026-12-19 21:30:00"
 }`;
 
 const pythonSample = `import os
 from pathlib import Path
-
 import requests  # pip install requests
 
-# 端口以 Mini-HBUT 运行日志输出的实际值为准，此处仅为占位
-PORT = 0
+# 默认固定监听 127.0.0.1:4399（支持通过 HBUT_HTTP_BRIDGE_PORT 覆盖）
+PORT = int(os.environ.get('HBUT_HTTP_BRIDGE_PORT', '${PORT_FACTS.httpBridgePort}'))
+BASE_URL = f'http://127.0.0.1:{PORT}'
 
-base_url = 'http://127.0.0.1:' + str(PORT)
-token_path = Path(os.environ['APPDATA']) / 'mini-hbut' / 'local-agent-token'
+base_dir = os.environ.get('APPDATA') or os.environ.get('LOCALAPPDATA') or os.environ['HOME']
+token_path = Path(os.environ.get('HBUT_LOCAL_AGENT_TOKEN_PATH') or (Path(base_dir) / 'mini-hbut' / 'local-agent-token'))
 token = token_path.read_text(encoding='utf-8').strip()
 
 resp = requests.get(
-    base_url + '/local/profile',
-    headers={'Authorization': 'LocalToken ' + token},
+    f'{BASE_URL}/local/grades',
+    headers={'Authorization': f'LocalToken {token}'},
     timeout=5,
 )
 
-if resp.status_code == 401:
-    body = resp.json()
-    print('请求被拒绝:', body.get('error'), '-', body.get('message', ''))
+payload = resp.json()
+if resp.status_code != 200:
+    print('访问被拒绝或无缓存:', resp.status_code, payload.get('error'))
 else:
-    print(resp.json())`;
+    grades_data = payload['data']
+    print(f"学号: {grades_data['student_id']}, 课程总数: {grades_data['total_courses']}")`;
 
-const nodeSample = `// 需要 Node.js 18+（内置全局 fetch），以 ESM 方式运行
+const nodeSample = `// Node.js 22+（内置全局 fetch，ESM 模式）
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 
-// 端口以 Mini-HBUT 运行日志输出的实际值为准，此处仅为占位
-const PORT = 0;
+const port = process.env.HBUT_HTTP_BRIDGE_PORT || '${PORT_FACTS.httpBridgePort}';
+const baseUrl = \`http://127.0.0.1:\${port}\`;
 
-const baseUrl = 'http://127.0.0.1:' + String(PORT);
-const tokenPath = join(process.env.APPDATA || '', 'mini-hbut', 'local-agent-token');
+const baseDir = process.env.APPDATA || process.env.LOCALAPPDATA || process.env.HOME || '';
+const tokenPath = process.env.HBUT_LOCAL_AGENT_TOKEN_PATH || join(baseDir, 'mini-hbut', 'local-agent-token');
 const token = readFileSync(tokenPath, 'utf8').trim();
 
-const resp = await fetch(baseUrl + '/local/profile', {
-  headers: { Authorization: 'LocalToken ' + token },
+const resp = await fetch(\`\${baseUrl}/local/profile\`, {
+  headers: { Authorization: \`LocalToken \${token}\` },
 });
 
+const body = await resp.json();
 if (!resp.ok) {
-  const body = await resp.json().catch(() => ({}));
-  console.error('请求被拒绝:', resp.status, body.error);
+  console.error('请求失败:', resp.status, body.error);
 } else {
-  console.log(await resp.json());
+  console.log('当前登录学生档案:', body.data);
 }`;
 
-const endpoints: Array<{ path: string; title: string; desc: string; curl: string; sample: string }> = [
-  {
-    path: '/local/profile',
-    title: '基本档案',
-    desc: '返回当前登录学号账号的基本档案信息：学号、姓名、学院、专业、班级等。',
-    curl: curlProfile,
-    sample: profileSample,
-  },
-  {
-    path: '/local/grades',
-    title: '全部成绩单',
-    desc: '返回全部成绩单，按学期分组，包含各学期课程成绩、学分与绩点。',
-    curl: curlGrades,
-    sample: gradesSample,
-  },
-  {
-    path: '/local/timetable',
-    title: '课表',
-    desc: '返回当前学期完整课表：课程名称、上课时间节次、教室与任课教师。',
-    curl: curlTimetable,
-    sample: timetableSample,
-  },
-];
-
-const faqs: Array<{ q: string; a: ReactNode }> = [
-  {
-    q: '端口是多少？我怎么知道端口？',
-    a: (
-      <>
-        本地服务的监听端口<strong>以应用运行日志输出的为准</strong>。Mini-HBUT 桌面版启动本地服务后，会在运行日志中打印实际监听地址与端口；如果你在开发
-        Agent 工具，请引导用户查看应用运行日志获取端口号。<strong>这是当前已知的待改进项</strong>
-        ：后续版本计划提供固定端口或在界面中直接展示监听地址，在此之前请一律以日志输出为准，不要猜测或硬编码端口。
-      </>
-    ),
-  },
-  {
-    q: '能否从局域网内的其他设备访问这个服务？',
-    a: (
-      <>
-        不能。服务<strong>仅监听 127.0.0.1 回环地址</strong>
-        ，局域网内其他设备不可达；这是有意为之的安全边界。请不要尝试通过任何方式把该服务暴露到局域网或公网。
-      </>
-    ),
-  },
-  {
-    q: '找不到 local-agent-token 令牌文件怎么办？',
-    a: (
-      <>
-        请确认已安装 Mini-HBUT 桌面版并至少完整启动过一次；令牌文件在应用启动后于本机数据目录 <code>{TOKEN_FILE}</code>{' '}
-        生成。若目录下没有该文件，重启桌面版后重试；仍不存在时检查是否被安全软件拦截或清理。
-      </>
-    ),
-  },
+const errorCodes: Array<readonly [http: string, code: string, meaning: string, action: string]> = [
+  [
+    '401',
+    'LOCAL_TOKEN_INVALID',
+    'Authorization 头缺失、误用了 Bearer 前缀（Bearer 仅限主窗口内部桥接）、非 64 位小写 hex 或与本机令牌文件不匹配。',
+    '重新从 local-agent-token 读取去空白后的 64 位 hex，确认格式为 Authorization: LocalToken <hex>。',
+  ],
+  [
+    '401',
+    'NOT_LOGGED_IN',
+    'LocalToken 校验通过，但 Mini-HBUT 当前未登录学校账号（内存 user_info 为空）。',
+    '引导用户在正在运行的 Mini-HBUT 客户端中完成学号登录。',
+  ],
+  [
+    '404',
+    'NO_LOCAL_DATA',
+    '用户已登录，但本地 SQLite 尚未生成对应模块的缓存行（如刚登录尚未点开过成绩或课表）。',
+    '提示用户在客户端内打开一次「成绩查询」或「课表」页面完成首次同步。',
+  ],
+  [
+    '500',
+    'DB_READ_FAILED',
+    '本地 SQLite 缓存文件读取或反序列化异常（响应附带 message 说明）。',
+    '检查磁盘空间或重启 Mini-HBUT 触发数据库迁移自检。',
+  ],
 ];
 
 export default function LocalAgent() {
   return (
     <>
       <DocHeader
-        section="开发者文档 · 本地 Agent"
+        section="开发者文档"
         title="本地 Agent 接入指南"
-        lead="面向运行在同一台电脑上的 AI Agent 与自动化脚本：通过 Mini-HBUT 桌面版内置的本地 HTTP 服务，以只读方式获取当前登录账号的成绩、课表等教务数据，无需自行处理学校统一身份认证。"
+        lead={`面向运行在同一台设备上的 AI Agent、MCP 工具与个人自动化脚本：通过 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）默认启用的本地回环端点 ${PORT_FACTS.httpBridgeOrigin}/local/*，零网络请求、纯只读安全读取当前登录账号的档案、成绩单与课表快照。`}
       />
 
-      <Callout tone="warn" title="能力边界">
-        本地服务<strong className="text-ink">仅监听 127.0.0.1</strong>，局域网内不可达；全部端点均为 GET
-        只读接口，不会修改任何教务数据。访问需要携带本机令牌文件中的令牌，拿到令牌即等同于获得本机账号数据的只读权限，请按敏感凭据对待。
+      <Callout tone="info" title={`固定默认监听地址：${PORT_FACTS.httpBridgeOrigin}（无需再翻运行日志查端口）`}>
+        自当前正式架构起，本地 HTTP Bridge 在全平台 Release 构建中默认固定绑定回环地址{' '}
+        <code>{PORT_FACTS.httpBridgeOrigin}</code>（仅在显式配置环境变量{' '}
+        <code>{PORT_FACTS.httpBridgePortEnvVar}</code> 时才会变更端口）。服务<strong>严格只绑定 127.0.0.1</strong>，局域网与公网物理不可达。
       </Callout>
 
-      <DocSection id="overview" title="1. 概述">
+      <DocSection id="security-and-token" title="1. 鉴权模型与令牌文件路径">
         <p>
-          Mini-HBUT 桌面版启动后会同时在本机启动一个仅供本机访问的 HTTP 服务，用于向同一台电脑上的 AI
-          Agent、脚本或辅助工具开放<strong>只读</strong>的教务数据查询能力。整体模型非常简单：
+          <code>/local/*</code> 端点族采用独立的 <code>BridgeRoutePolicy::LocalData</code> 路由门禁，与客户端主窗口内部使用的{' '}
+          <code>Bearer</code> 会话令牌严格隔离（传入 <code>Bearer</code> 会被直接拒绝）。全部三个接口均为纯本地只读查询（读取内存档案快照与 SQLite{' '}
+          <code>grades_cache</code> / <code>schedule_cache</code>），<strong>不会触发任何向学校教务系统的外部网络请求，也不会修改缓存时间戳</strong>。
         </p>
-        <ul>
-          <li>
-            服务仅绑定 <code>127.0.0.1</code>，局域网与其他设备不可达；
-          </li>
-          <li>所有端点都是 GET 请求、只读语义，不会向教务系统发起任何写操作；</li>
-          <li>
-            认证方式为请求头 <code>Authorization: LocalToken &lt;令牌&gt;</code>，令牌来自本机令牌文件；
-          </li>
-          <li>数据由桌面版使用用户已登录的会话代为查询，Agent 不接触教务密码。</li>
-        </ul>
-      </DocSection>
-
-      <DocSection id="prerequisites" title="2. 前置条件">
-        <ol>
-          <li>
-            安装并运行 <strong>Mini-HBUT 桌面版</strong>（本地服务随桌面版一起启动）；
-          </li>
-          <li>
-            在 App 中<strong>登录学号账号</strong>，未登录时接口会返回 NOT_LOGGED_IN 提示；
-          </li>
-          <li>
-            确认本机数据目录中存在令牌文件 <code>{TOKEN_FILE}</code>（内容为 64 位 hex 字符串）。
-          </li>
-        </ol>
-        <p>
-          Windows 下 <code>%APPDATA%</code> 通常指向 <code>C:/Users/&lt;用户名&gt;/AppData/Roaming</code>
-          ；在 PowerShell 或脚本中读取时请展开环境变量后再拼接路径。
-        </p>
-      </DocSection>
-
-      <DocSection id="token-auth" title="3. 令牌获取与认证">
-        <p>App 启动后会自动生成本地代理令牌并写入令牌文件，路径固定为：</p>
-        <CodeBlock code={TOKEN_FILE} />
-        <p>
-          文件内容为一段 <strong>64 位 hex 字符串</strong>（去除首尾空白后使用）。调用接口时将其放入请求头：
-        </p>
-        <CodeBlock lang="http" code={'Authorization: LocalToken <64位hex令牌>'} />
-        <Callout>
-          令牌等同于本机账号数据的只读访问凭证：<strong className="text-ink">不要</strong>
-          把它提交进 Git、写入日志、粘贴到聊天窗口或对话上下文中。推荐像上面示例那样，在脚本运行时从令牌文件即时读取。
+        <DefinitionList items={tokenLocations} />
+        <CodeBlock code={curlSample} lang="bash" />
+        <Callout tone="warn" title="令牌安全守则">
+          持有 <code>local-agent-token</code> 即拥有本机已登录账号成绩与课表的只读权限。切勿将该文件内容硬编码进代码仓库、打印到公开日志或粘贴至外部云端提示词中。
         </Callout>
       </DocSection>
 
-      <DocSection id="endpoints" title="4. 端点参考">
+      <DocSection id="endpoints" title="2. 三大只读端点与响应信封规范">
         <p>
-          以下三个端点覆盖当前全部能力，均为 GET 请求。示例中的 <code>&lt;端口&gt;</code>{' '}
-          为占位符，实际端口以应用运行日志输出为准（见常见问题）。
+          所有 <code>200 OK</code> 响应统一包裹在 Bridge 标准 JSON 信封{' '}
+          <code>{`{ "success": true, "data": <Payload>, "error": null, "time": "YYYY-MM-DD HH:MM:SS" }`}</code> 中：
         </p>
-        {endpoints.map((endpoint, index) => (
-          <div key={endpoint.path}>
-            <h3>
-              4.{index + 1} <code>GET {endpoint.path}</code> · {endpoint.title}
-            </h3>
-            <p>{endpoint.desc}</p>
-            <CodeBlock lang="bash" code={endpoint.curl} />
-            <p className="not-prose text-[13px] font-semibold text-ink-subtle">示意响应（JSON）</p>
-            <CodeBlock lang="json" code={endpoint.sample} />
-          </div>
-        ))}
+
+        <h3 id="endpoint-profile">
+          2.1 <code>GET /local/profile</code> · 当前登录基本档案
+        </h3>
+        <p>读取客户端内存登录快照（<code>HbutClient.user_info</code>），返回学号、姓名、学院、专业、行政班与年级：</p>
+        <CodeBlock code={profileResponseSample} lang="json" />
+
+        <h3 id="endpoint-grades">
+          2.2 <code>GET /local/grades</code> · 按学期分组全量成绩单
+        </h3>
         <p>
-          响应体均为 JSON；以上结构为示意，用于说明字段含义与分组方式，新增字段将保持向后兼容。成绩单按学期分组返回，课表以“星期 + 节次 +
-          周次区间”描述每门课的位置。
+          只读读取 SQLite <code>grades_cache</code> 并自动合并本地任课教师缓存（<code>merge_teacher_cache_into_payload</code>），按 <code>term</code> 升序聚合为 <code>terms</code> 数组：
         </p>
+        <CodeBlock code={gradesResponseSample} lang="json" />
+
+        <h3 id="endpoint-timetable">
+          2.3 <code>GET /local/timetable</code> · 当前缓存课表快照
+        </h3>
+        <p>
+          只读透传 SQLite <code>schedule_cache</code> 快照（含 <code>meta.semester</code> 与课程节次数组）并注入当前 <code>student_id</code>：
+        </p>
+        <CodeBlock code={timetableResponseSample} lang="json" />
       </DocSection>
 
-      <DocSection id="errors" title="5. 错误处理">
+      <DocSection id="error-contract" title="3. 机器可解析错误码契约">
         <p>
-          认证类错误通过 HTTP 状态码与响应体中的 <code>error</code> 字段区分：
+          当鉴权未通过或本地暂无缓存时，接口直接返回非 200 状态码与稳定错误对象 <code>{`{ "error": "<CODE>" }`}</code>：
         </p>
         <table>
           <thead>
             <tr>
-              <th>HTTP</th>
-              <th>error</th>
-              <th>含义</th>
-              <th>处理建议</th>
+              <th>HTTP 状态码</th>
+              <th>error 字段值</th>
+              <th>触发原因</th>
+              <th>Agent 处理建议</th>
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td>401</td>
-              <td>
-                <code>LOCAL_TOKEN_INVALID</code>
-              </td>
-              <td>Authorization 头缺失、格式不对，或令牌与本机服务不匹配</td>
-              <td>
-                重新读取令牌文件，确认 <code>LocalToken &lt;令牌&gt;</code> 格式正确
-              </td>
-            </tr>
-            <tr>
-              <td>401</td>
-              <td>
-                <code>NOT_LOGGED_IN</code>
-              </td>
-              <td>令牌有效，但 App 当前未登录学号账号</td>
-              <td>提示用户打开 Mini-HBUT 登录后再试</td>
-            </tr>
+            {errorCodes.map(([http, code, meaning, action]) => (
+              <tr key={code}>
+                <td>
+                  <code>{http}</code>
+                </td>
+                <td>
+                  <code>{code}</code>
+                </td>
+                <td>{meaning}</td>
+                <td>{action}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
-        <div className="not-prose grid gap-x-4 md:grid-cols-2">
-          <CodeBlock lang="http" code={errorSample} />
-          <CodeBlock lang="http" code={notLoggedInSample} />
-        </div>
-        <p>其余 5xx 表示本地服务内部异常；连接被拒绝通常意味着桌面版未启动或端口不正确。</p>
       </DocSection>
 
-      <DocSection id="python-example" title="6. Python 最小示例">
-        <CodeBlock lang="python" code={pythonSample} />
+      <DocSection id="sdk-examples" title="4. Python 与 Node.js 最小可运行示例">
+        <h3 id="example-python">Python 示例</h3>
+        <CodeBlock code={pythonSample} lang="python" />
+        <h3 id="example-node">Node.js（ESM）示例</h3>
+        <CodeBlock code={nodeSample} lang="javascript" />
       </DocSection>
 
-      <DocSection id="nodejs-example" title="7. Node.js 最小示例">
-        <CodeBlock lang="javascript" code={nodeSample} />
-      </DocSection>
-
-      <DocSection id="faq" title="8. 常见问题">
-        {faqs.map((faq) => (
-          <div key={faq.q}>
-            <h3>{faq.q}</h3>
-            <p>{faq.a}</p>
-          </div>
-        ))}
-        <h3>Agent 安全须知</h3>
+      <DocSection id="source-evidence" title="5. 受控源码证据索引">
         <ul>
-          <li>把令牌当作敏感凭据处理：不入库、不打日志、不回显给用户；</li>
-          <li>只调用本文列出的三个只读端点，不要对本地服务做探测或 fuzzing；</li>
-          <li>展示成绩、课表数据时注意场景，避免把他人隐私数据发送到你自己的服务器留存。</li>
+          <li>
+            <strong>只读数据路由与学期分组实现</strong>：<code>apps/client/src-tauri/src/http_server/routes/local_data.rs</code>。
+          </li>
+          <li>
+            <strong>64 位 hex 令牌原子生成与持久化</strong>：<code>apps/client/src-tauri/src/http_server/local_token.rs</code>、<code>apps/client/src-tauri/src/http_server/auth.rs</code>。
+          </li>
+          <li>
+            <strong>统一响应信封与固定 4399 回环监听</strong>：<code>apps/client/src-tauri/src/http_server/response.rs</code>、<code>apps/client/src-tauri/src/http_server/mod.rs</code>。
+          </li>
         </ul>
       </DocSection>
 
-      <DocSection id="related" title="9. 相关文档">
-        <DocCardGrid cols={3}>
-          <DocCard title="数据共享说明" href="/docs/data-sharing">
-            第三方网站经云端快照获取数据的机制
-          </DocCard>
-          <DocCard title="OIDC 接入指南" href="/docs/identity-oidc">
-            需要正式身份认证时的标准接入方式
-          </DocCard>
-          <DocCard title="安全与隐私" href="/docs/security-privacy">
-            凭据与数据的安全边界
-          </DocCard>
-        </DocCardGrid>
-      </DocSection>
+      <DocCardGrid cols={3}>
+        <DocCard title="Nonebot 机器人集成" href="/docs/reference/nonebot">
+          查看如何基于 /local/* 只读端点安全构建个人课表与成绩提醒机器人。
+        </DocCard>
+        <DocCard title="数据共享与合规边界" href="/docs/data-sharing">
+          对比本机 Agent 只读通道、Casdoor OIDC 身份授权与云同步的数据边界。
+        </DocCard>
+        <DocCard title="Tauri API 与桥接路由表" href="/docs/reference/tauri-api">
+          查阅 127.0.0.1:4399 全部 12 大路由模块与 Bearer 内部鉴权边界。
+        </DocCard>
+      </DocCardGrid>
     </>
   );
 }

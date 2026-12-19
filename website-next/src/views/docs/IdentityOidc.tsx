@@ -1,385 +1,227 @@
-import { Callout, CodeBlock, DocCard, DocCardGrid, DocHeader, DocSection, Steps } from '@/components/docs/Doc';
+import {
+  Callout,
+  CodeBlock,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+  Steps,
+} from '@/components/docs/Doc';
+import { ENDPOINT_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 
-const ISSUER = 'https://id.xn--vhq74jc2fzpchter27a.com';
-const DEVELOPER_PORTAL = 'https://developer.xn--vhq74jc2fzpchter27a.com';
-
-const endpoints: Array<[string, string]> = [
-  ['Discovery', `${ISSUER}/.well-known/openid-configuration`],
-  ['Authorization', `${ISSUER}/oauth/authorize`],
-  ['Token', `${ISSUER}/oauth/token`],
-  ['JWKS', `${ISSUER}/oauth/jwks`],
-  ['UserInfo', `${ISSUER}/oauth/userinfo`],
-  ['Revocation', `${ISSUER}/oauth/revoke`],
-  ['Logout', `${ISSUER}/oauth/logout`],
+const oidcEndpoints: Array<readonly [item: string, value: string, note: string]> = [
+  ['Canonical Issuer', ENDPOINT_FACTS.casdoorIssuer, '现网唯一权威 OIDC 签发者（Casdoor 4.20），严禁再引用已退役的早期自建域名。'],
+  ['OIDC Discovery', ENDPOINT_FACTS.casdoorDiscovery, '标准自动发现端点，业务后端 SDK 直接配置此地址即可自动获取授权、换票与 JWKS 公钥集。'],
+  ['学生所属组织 / 默认组', 'fdl-users / fdl-users/hbut-students', '所有通过 B1 教务学号核验的学生账号均幂等落于该组织与学生组下。'],
+  ['上游统一身份 Provider', 'admin/provider-mini-hbut-oidc', '平台预置的全局 OAuth2 + PKCE (S256) 提供方，获授权应用直接挂载复用，无需重复新建。'],
+  ['推荐授权流', 'Authorization Code + PKCE (S256)', 'Web 服务端应用与原生客户端均推荐启用 S256 代码挑战，杜绝授权码截获风险。'],
+  ['稳定用户主键（Claims）', 'name / properties.hbut_student_id / sub', '隐私最小化设计：平台故意不采集、不下发真实姓名或私人邮箱，请以学号作为业务唯一主键。'],
 ];
 
-const scopes: Array<{ id: string; risk: string; desc: string }> = [
+const casdoorGoldenConfig: Array<{ term: string; desc: string }> = [
   {
-    id: 'openid',
-    risk: '基础',
-    desc: 'OIDC 必选 scope。返回 ID Token 与 pairwise sub，用于确认“同一个 Mini-HBUT 账户”完成了登录。',
+    term: '1. 关闭公开注册（enableSignUp = false）',
+    desc: '面向校内学生的 Casdoor Application 必须关闭公开注册，防止互联网匿名访客绕过教务核验自行注册进入 fdl-users 组织。',
   },
   {
-    id: 'profile',
-    risk: '基础',
-    desc: '返回允许展示的基础资料，如 name / preferred_username；不等同于学校官方身份。',
+    term: '2. B1 教务核验自动预建号（CasdoorProvisioner）',
+    desc: '当学生在 Mini-HBUT 客户端内首次点击确认登录时，客户端先自动完成 B1 真实教务学号核验（180 天复用期内免重复打扰教务），认证网关随即幂等创建最小字段账号 fdl-users/<STUDENT_ID> 并加入 fdl-users/hbut-students 组。',
   },
   {
-    id: 'student.identity',
-    risk: '敏感',
-    desc: '通过 UserInfo 返回学校身份快照与验证来源。申请时需要说明用途、隐私政策与联系方式，并经过管理员审核和用户授权。',
+    term: '3. 挂载 Provider 必配 bindingRule = ["Name"]',
+    desc: '在应用的 Providers 列表中挂载 provider-mini-hbut-oidc 时，必须配置 canSignIn: true、canSignUp: true、signupGroup: "fdl-users/hbut-students" 以及 bindingRule: ["Name"]——使 OIDC 回调能按学号精准匹配并认领已预建好的同名学生账号。',
   },
   {
-    id: 'offline_access',
-    risk: '敏感',
-    desc: '允许签发 Refresh Token。仅在确实需要长期会话时申请，并按高敏感凭据存储和轮换。',
+    term: '4. 按需勾选 tokenFields（groups / properties）',
+    desc: '若下游业务需要根据用户组做 RBAC 权限区分或直接从 JWT 读取学号扩展属性，请在 Casdoor 应用的 Token fields 中勾选 groups 与 properties。',
   },
 ];
 
-const errors: Array<[string, string, string]> = [
-  ['invalid_request', '参数缺失、PKCE/state 等格式不符合要求', '重新生成完整授权请求，不复用旧 code'],
-  ['unauthorized_client', 'Client 类型、状态或流程不允许', '确认应用已经审核并处于 Active'],
-  ['invalid_redirect_uri', '回调与注册值不完全一致', '逐字符核对 Developer Portal 中的 Redirect URI'],
-  ['invalid_scope', '请求了未批准的 Scope', '删除未批准 Scope，或重新提交审核'],
-  ['access_denied', '用户在 Mini-HBUT 中拒绝了本次授权', '尊重拒绝，不静默循环重新唤起'],
-  ['invalid_grant', 'code / refresh token 过期、已使用或绑定信息不匹配', '创建一轮全新的授权流程'],
-  ['invalid_client', 'Confidential Client 认证失败', '核对服务端 secret，必要时执行轮换'],
+const endToEndSequence: string[] = [
+  `发起登录重定向：用户在你的业务应用中点击登录，跳转至 ${ENDPOINT_FACTS.casdoorIssuer} 授权页并选择「Mini-HBUT 登录」（provider-mini-hbut-oidc），浏览器携带 PKCE S256 参数跳转至 ${ENDPOINT_FACTS.primaryBackend}/authorize。`,
+  `受控容器免手动点深链：若从 Mini-HBUT 桌面端应用中心子窗口打开（携带受控标识 ${PRODUCT_FACTS.appCenterWindowUa}），桥接页自动注入 data-auto-open="1" 并按 request_id 防抖触发一次 ${PRODUCT_FACTS.schoolLoginDeepLink}；外部普通浏览器不带该标识，保持展示二维码与手动按钮以防网页钓鱼。`,
+  '主窗口常驻拦截与详情核对：主窗口 NotificationCoordinator 跨任意 Tab 接收请求，调用 POST /school/login/requests/{id}/detail（校验 22 位 base64url 动态 code）拉取来源应用名称与 4 项最小化共享字段（学号、核验时间、授权时间、设备标识）。',
+  'B1 核验与 Ed25519 域分离签名批准：首次授权聚焦主窗展示 SchoolLoginOverlay（若来自应用中心且当前学号已勾选「记住此应用」，则全程后台静默完成、不弹窗不抢焦点）；Rust 内核确认 B1 学号核验有效后，使用系统原生 Keyring 中的设备 Ed25519 私钥对原文 login-v1|request_id|code|device_id|student_id|ts 签名提交批准。',
+  '零延迟唤醒与会话落盘：主窗口批准后立即向子窗口派发 minihbut:poll-now 事件并切回焦点，桥接页瞬间消费一次性 OIDC code 跳回 Casdoor 完成换票，最终将业务登录态持久化保存在当前学号专属隔离容器中。',
 ];
 
-const webSample = `import * as oidc from 'openid-client'
+const oidcClientExample = `// Node.js / TypeScript 标准 OIDC + PKCE (S256) 接入示例（使用 openid-client v6）
+import * as client from 'openid-client';
 
-const issuer = new URL(process.env.MINI_HBUT_ISSUER!)
-const clientSecret = process.env.MINI_HBUT_CLIENT_SECRET!
-const config = await oidc.discovery(
-  issuer,
-  process.env.MINI_HBUT_CLIENT_ID!,
-  {
-    client_secret: clientSecret,
-    redirect_uris: ['https://your-app.example.com/oauth/callback'],
-    token_endpoint_auth_method: 'client_secret_basic',
-  },
-  oidc.ClientSecretBasic(clientSecret),
-)
+const ISSUER_URL = new URL('${ENDPOINT_FACTS.casdoorIssuer}');
+const CLIENT_ID = process.env.CASDOOR_CLIENT_ID!;
+const CLIENT_SECRET = process.env.CASDOOR_CLIENT_SECRET!; // 严禁硬编码到前端或版本库
+const REDIRECT_URI = 'https://your-campus-app.example.edu.cn/api/auth/callback';
 
-// 每次登录生成新的 verifier / state / nonce，并绑定到当前服务端会话。
-const verifier = oidc.randomPKCECodeVerifier()
-const challenge = await oidc.calculatePKCECodeChallenge(verifier)
-const state = oidc.randomState()
-const nonce = oidc.randomNonce()
+// 1. 通过标准 Discovery 自动加载端点与 RS256 JWKS 公钥
+const config = await client.discovery(ISSUER_URL, CLIENT_ID, CLIENT_SECRET);
 
-const authorizationUrl = oidc.buildAuthorizationUrl(config, {
-  redirect_uri: 'https://your-app.example.com/oauth/callback',
-  response_type: 'code',
-  scope: 'openid profile',
-  code_challenge: challenge,
-  code_challenge_method: 'S256',
-  state,
-  nonce,
-})
+// 2. 生成单次会话绑定的 PKCE code_verifier、S256 challenge 与防 CSRF state
+export async function buildLoginRedirectUrl(
+  sessionStore: { verifier?: string; state?: string },
+): Promise<URL> {
+  const codeVerifier = client.randomPKCECodeVerifier();
+  const codeChallenge = await client.calculatePKCECodeChallenge(codeVerifier);
+  const state = client.randomState();
 
-// 回调收到 code 后，在服务端完成授权码交换。
-const tokens = await oidc.authorizationCodeGrant(config, currentUrl, {
-  pkceCodeVerifier: verifier,
-  expectedState: state,
-  expectedNonce: nonce,
-})`;
+  sessionStore.verifier = codeVerifier;
+  sessionStore.state = state;
 
-const nativeSample = `// Native/Public Client：没有 client_secret，仍然使用 Authorization Code + PKCE S256。
-// 1. 生成 verifier / challenge / state / nonce
-// 2. 使用系统浏览器打开 authorization_endpoint
-// 3. 通过已经注册的 custom URI scheme 或 127.0.0.1 loopback 接收 code
-// 4. 使用同一个 verifier 调 token_endpoint 兑换 token
+  return client.buildAuthorizationUrl(config, {
+    redirect_uri: REDIRECT_URI,
+    scope: 'openid profile',
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+    state,
+  });
+}
 
-GET ${ISSUER}/oauth/authorize
-  ?client_id=YOUR_NATIVE_CLIENT_ID
-  &redirect_uri=my-app:/oauth/callback
-  &response_type=code
-  &scope=openid%20profile
-  &state=RANDOM_STATE
-  &nonce=RANDOM_NONCE
-  &code_challenge=BASE64URL_SHA256_VERIFIER
-  &code_challenge_method=S256`;
+// 3. 回调路由校验 state + PKCE 并提取稳定学号主键
+export async function handleCallback(callbackUrl: URL, expected: { verifier: string; state: string }) {
+  const tokens = await client.authorizationCodeGrant(config, callbackUrl, {
+    pkceCodeVerifier: expected.verifier,
+    expectedState: expected.state,
+  });
 
-const userInfoSample = `GET ${ISSUER}/oauth/userinfo
-Authorization: Bearer ACCESS_TOKEN
-
-// 申请并获批 student.identity 后，UserInfo 可能包含：
-{
-  "sub": "PAIRWISE_SUBJECT",
-  "name": "显示姓名",
-  "preferred_username": "显示姓名",
-  "hbut_student_id": "学校身份快照",
-  "hbut_student_name": "学校姓名快照",
-  "hbut_verification_method": "mini_hbut_app",
-  "hbut_verified_at": "2026-08-15T00:00:00.000Z"
+  const claims = tokens.claims();
+  // name 即已核验的 10 位湖工大学号（注：当前客户端 sign_login_approval 签名核验限定 10 位纯数字学号；勾选 tokenFields: ["groups", "properties"] 后还可读取用户组）
+  return {
+    studentId: String(claims?.name ?? ''),
+    sub: String(claims?.sub ?? ''),
+  };
 }`;
+
+const errorTroubleshooting: Array<readonly [code: string, cause: string, fix: string]> = [
+  [
+    'Casdoor 回调提示禁止注册 / 无法创建用户',
+    '应用已设 enableSignUp=false，但 Provider 条目漏配用户名绑定规则。',
+    '在目标应用的 provider-mini-hbut-oidc 条目补齐 bindingRule: ["Name"]、canSignIn: true、canSignUp: true 与 signupGroup: "fdl-users/hbut-students"。',
+  ],
+  [
+    'invalid_client / redirect_uri 不匹配',
+    '业务请求携带的 redirect_uri 与 Casdoor 应用注册的回调地址不逐字相等（常见于多或少尾斜杠 /）。',
+    '确保代码中的 redirect_uri 与 Casdoor Redirect URLs 完全一致，且生产环境一律使用 https://。',
+  ],
+  [
+    'school_verify_failed / device_not_verified',
+    '学生首次授权或超过 180 天核验复用期时，客户端本地教务会话恰好过期。',
+    '按弹窗提示在 Mini-HBUT 客户端「我的」页重新刷新登录一次教务账号后再点击确认。',
+  ],
+  [
+    'request_expired / code_invalid / ts_out_of_window',
+    '登录请求超过 300 秒未确认、动态码输错超限作废，或本机系统时钟偏差超过 ±120 秒。',
+    '刷新业务登录页重新发起一次登录，并开启操作系统的「自动设置时间」。',
+  ],
+  [
+    '应用内需要强制切换账号或重置 SSO Cookie',
+    '桌面受控容器按当前学号哈希持久化保留了上一次的业务会话。',
+    '在应用中心点击该应用图标打开二级详情弹窗（AppDetailModal），点击「重登 / 清缓存」即可触发代际轮转进入全新干净容器。',
+  ],
+];
 
 export default function IdentityOidc() {
   return (
     <>
       <DocHeader
-        section="开发者文档 · Identity"
-        title="Mini-HBUT OIDC 接入指南"
-        lead="面向第三方网站、服务端应用和原生客户端的统一接入说明。本页是 Mini-HBUT Identity 的唯一正式开发者文档入口；Developer Portal 只负责应用创建、审核状态、Redirect URI、Scope 与凭据生命周期管理。"
+        section="开发者文档"
+        title="Casdoor OIDC 统一身份接入指南"
+        lead={`本页详述如何基于现网权威身份网关（${ENDPOINT_FACTS.casdoorIssuer}）与 ${PRODUCT_FACTS.name} 客户端端内学校核验协议，为校园应用接入零密码泄露风险的统一学生身份登录（SSO）。`}
       />
 
-      <Callout tone="warn" title="身份保证边界">
-        Mini-HBUT 是第三方学生开发工具，不是湖北工业大学官方统一身份认证服务。当前学校身份验证来源为{' '}
-        <code className="font-mono text-[0.9em] text-ink bg-black/[0.06] px-1 py-0.5 rounded-[5px]">mini_hbut_app</code>
-        ，表示 Mini-HBUT App 基于用户本地学校登录状态完成验证；它不是学校服务器直接向第三方签发的官方
-        OIDC 身份断言。请勿用于金融、考试身份核验等要求官方强实名的场景。
-      </Callout>
-
-      <DocSection id="issuer" title="1. 协议入口与 canonical issuer">
+      <DocSection id="endpoints-and-claims" title="1. 权威端点、组织结构与最小化 Claims">
         <p>
-          OIDC 的 <code>issuer</code> 必须按字符串精确比较。中文域名只适合人类展示；协议配置、Discovery、<code>iss</code>{' '}
-          校验和 SDK 配置统一使用下面的 ASCII / Punycode canonical issuer。
+          Mini-HBUT 统一学生认证全面遵循 OpenID Connect Core 1.0 与 RFC 7636（PKCE）标准。业务应用只需作为标准 OIDC Relying Party 对接{' '}
+          <code>{ENDPOINT_FACTS.casdoorIssuer}</code>，即可在<strong>完全不接触学生教务密码与会话 Cookie</strong> 的前提下获得经校方教务核验的真实学号身份：
         </p>
-        <CodeBlock code={ISSUER} />
         <table>
           <thead>
             <tr>
-              <th>能力</th>
-              <th>端点</th>
+              <th>配置维度</th>
+              <th>现网权威取值</th>
+              <th>接入与安全说明</th>
             </tr>
           </thead>
           <tbody>
-            {endpoints.map(([label, url]) => (
-              <tr key={label}>
+            {oidcEndpoints.map(([item, value, note]) => (
+              <tr key={item}>
                 <td>
-                  <strong>{label}</strong>
+                  <strong>{item}</strong>
                 </td>
                 <td>
-                  <code className="break-all">{url}</code>
+                  <code>{value}</code>
                 </td>
+                <td>{note}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <p>
-          首选做法是让 OIDC SDK 读取 Discovery，而不是在业务代码里长期硬编码各端点。V1 只开放 Authorization Code；不提供
-          implicit/hybrid，也不宣告未实现的 PAR 动态入口。
-        </p>
       </DocSection>
 
-      <DocSection id="register-app" title="2. 先在 Developer Portal 注册应用">
-        <p>
-          前往{' '}
-          <a href={DEVELOPER_PORTAL} target="_blank" rel="noopener noreferrer">
-            Mini-HBUT Developer Portal
-          </a>{' '}
-          创建应用。V1 对外提供两种应用类型：
-        </p>
-        <DocCardGrid>
-          <DocCard title="Web / Confidential">
-            <ul className="list-disc space-y-1 pl-5">
-              <li>
-                服务端安全持有{' '}
-                <code className="font-mono text-[0.9em] text-ink bg-black/[0.06] px-1 py-0.5 rounded-[5px]">
-                  client_secret
-                </code>
-                ；
-              </li>
-              <li>
-                Token 端点使用{' '}
-                <code className="font-mono text-[0.9em] text-ink bg-black/[0.06] px-1 py-0.5 rounded-[5px]">
-                  client_secret_basic
-                </code>
-                ；
-              </li>
-              <li>生产 Redirect URI 必须为 HTTPS；</li>
-              <li>即使有 secret，也仍强制使用 PKCE S256。</li>
-            </ul>
-          </DocCard>
-          <DocCard title="Native / Public">
-            <ul className="list-disc space-y-1 pl-5">
-              <li>
-                不签发、也绝不能内置{' '}
-                <code className="font-mono text-[0.9em] text-ink bg-black/[0.06] px-1 py-0.5 rounded-[5px]">
-                  client_secret
-                </code>
-                ；
-              </li>
-              <li>
-                Token 端点认证方式为{' '}
-                <code className="font-mono text-[0.9em] text-ink bg-black/[0.06] px-1 py-0.5 rounded-[5px]">none</code>；
-              </li>
-              <li>支持自定义 scheme 与 127.0.0.1 / [::1] loopback；</li>
-              <li>必须使用 PKCE S256，并使用系统浏览器完成授权。</li>
-            </ul>
-          </DocCard>
-        </DocCardGrid>
-        <p>
-          应用生命周期为 Draft → Pending Review → Approved → Active。只有 Active Client 可以进入授权流程。Suspended / Revoked
-          Client 会立即失去授权能力；Revoked 为终态。
-        </p>
-      </DocSection>
-
-      <DocSection id="redirect-uri" title="3. Redirect URI 规则">
-        <ul>
-          <li>
-            授权请求中的 <code>redirect_uri</code> 必须与已审核注册值精确匹配，不支持通配符、前缀、后缀或正则匹配。
-          </li>
-          <li>
-            禁止 fragment（<code>#...</code>）、userinfo（<code>user@host</code>）和控制字符。
-          </li>
-          <li>Web / Confidential 生产地址只能使用 HTTPS；本地开发例外仅用于明确的 localhost 环境。</li>
-          <li>
-            Native custom scheme 不能使用 http/https；示例：<code>my-app:/oauth/callback</code>。
-          </li>
-          <li>
-            Native loopback 仅允许 <code>http://127.0.0.1</code> 或 <code>http://[::1]</code>，可使用运行时动态端口。
-          </li>
-          <li>不要把授权码、token、handoff secret 或其它凭据放进自己定义的 Redirect URI 静态参数。</li>
-        </ul>
-      </DocSection>
-
-      <DocSection id="web-server" title="4. Web 服务端接入">
-        <p>
-          推荐使用成熟 OIDC SDK。下面以 <code>openid-client</code> 的典型服务端流程表示关键约束；示例中的所有 Client 值均为占位符。
-        </p>
-        <CodeBlock lang="typescript" code={webSample} />
-        <Callout>
-          授权码交换、Client Secret、Access Token、Refresh Token 和 ID Token 都应留在服务端。浏览器最好只拿到你自己站点的 Secure +
-          HttpOnly + SameSite 会话 Cookie，不要把 OIDC token 写入 localStorage/sessionStorage。
+      <DocSection id="zero-signup-provisioning" title="2. 核心闭环：关闭公开注册与预建号认领机制">
+        <Callout tone="info" title="一句话理解安全认领闭环">
+          <code>enableSignUp = false</code> 封死外部匿名注册入口；<code>CasdoorProvisioner</code> 在客户端教务核验通过瞬间幂等建好学生账号；<code>bindingRule = [&quot;Name&quot;]</code> 让 OIDC 回调按学号精准认领该账号实现零感登录。
         </Callout>
+        <DefinitionList items={casdoorGoldenConfig} />
       </DocSection>
 
-      <DocSection id="native" title="5. Native / 桌面 / 移动端接入">
-        <CodeBlock lang="http" code={nativeSample} />
-        <ul>
-          <li>Native App 是 Public Client：二进制中不能安全保存一个所有用户共用的 Client Secret。</li>
-          <li>外部系统浏览器负责展示授权页；不要用内嵌 WebView 收集身份认证凭据。</li>
-          <li>
-            每次请求独立生成 <code>code_verifier</code>、<code>state</code>、<code>nonce</code>。
-          </li>
-          <li>回调后同时校验 state、ID Token nonce、issuer、audience、有效期与签名。</li>
-          <li>自定义 scheme 可能被其它 App 抢占；能使用平台验证过的 App Link / Universal Link 时应优先使用。</li>
-        </ul>
+      <DocSection id="deep-link-and-ed25519" title="3. 客户端免点深链、B1 核验与 Ed25519 签名批准流">
+        <Steps items={endToEndSequence} />
+        <p>
+          <strong>密码学域分离保障</strong>：登录批准签名固定采用 <code>login-v1|request_id|code|device_id|student_id|ts</code> 规范化原文（与 B1 学号绑定的{' '}
+          <code>v1|...</code> 签名原文严格域分离，互不可重放）；设备私钥由客户端首次启动时生成并存入操作系统原生 Keyring / AndroidKeyStore，签名与动态 <code>code</code> 仅在内存中瞬时运算，绝不写入本地日志。
+        </p>
       </DocSection>
 
-      <DocSection id="scopes-claims" title="6. Scope 与 Claims">
+      <DocSection id="code-example" title="4. 标准 OIDC + PKCE 服务端接入示例">
+        <CodeBlock code={oidcClientExample} lang="typescript" />
+      </DocSection>
+
+      <DocSection id="troubleshooting" title="5. 常见接入错误码与排障速查">
         <table>
           <thead>
             <tr>
-              <th>Scope</th>
-              <th>级别</th>
-              <th>说明</th>
+              <th>故障现象 / 错误标识</th>
+              <th>常见根因</th>
+              <th>修复动作</th>
             </tr>
           </thead>
           <tbody>
-            {scopes.map((scope) => (
-              <tr key={scope.id}>
-                <td>
-                  <code>{scope.id}</code>
-                </td>
-                <td className="whitespace-nowrap">{scope.risk}</td>
-                <td>{scope.desc}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p>
-          <code>sub</code> 是 pairwise subject，不是学号，也不保证跨不同第三方 Client 相同。第三方自己的账号关联应以当前 Client 下稳定的{' '}
-          <code>sub</code> 为主键，不要用姓名、学号快照或昵称代替 OIDC subject。
-        </p>
-        <CodeBlock lang="http" code={userInfoSample} />
-        <p>
-          学校身份类字段只在申请并获批 <code>student.identity</code> 后通过 UserInfo 获取，平台刻意不把这些敏感字段塞进 ID
-          Token，以减少前端日志、Cookie 或第三方中间件无意长期保存的概率。
-        </p>
-      </DocSection>
-
-      <DocSection id="app-approval" title="7. Mini-HBUT App Approval 实际发生什么">
-        <Steps
-          items={[
-            <>
-              第三方应用把用户重定向到标准{' '}
-              <code className="font-mono text-[0.9em] text-ink bg-black/[0.06] px-1 py-0.5 rounded-[5px]">
-                /oauth/authorize
-              </code>
-              。
-            </>,
-            'Identity Core 校验 Client、Redirect URI、Scope、PKCE 后创建短期 AuthRequest。',
-            <>
-              浏览器进入{' '}
-              <code className="font-mono text-[0.9em] text-ink bg-black/[0.06] px-1 py-0.5 rounded-[5px]">auth.*</code>{' '}
-              接力页，只展示应用、域名、Scope 并尝试唤起 Mini-HBUT；也可以展示跨设备二维码。
-            </>,
-            'Mini-HBUT 从服务端重新读取 AuthRequest，不相信 Deep Link/QR 中携带的应用名称、Scope 或身份字段。',
-            '用户在 App 内确认允许/拒绝；App 使用本机设备 Ed25519 私钥对 request/challenge/client/scope/nonce 等上下文签名。',
-            'Core 验证设备绑定、签名、nonce、时间窗、请求状态与一次性约束后推进授权状态。',
-            '浏览器接力页观察到批准后恢复 OIDC Interaction，最终由 OIDC Provider 把一次性 Authorization Code 返回已注册的第三方 callback。',
-          ]}
-        />
-        <p>
-          Deep Link / QR 只是“把短期请求带到 App”的唤起通道，本身不是认证凭据；学校密码、学校 Cookie 和 CAS 会话不会发送给第三方应用。
-        </p>
-      </DocSection>
-
-      <DocSection id="tokens" title="8. Token、刷新与撤销">
-        <ul>
-          <li>Authorization Code 一次性使用；兑换失败或过期后重新发起登录，不重复使用旧 code。</li>
-          <li>Access Token / ID Token 都必须按 Discovery/JWKS 验证 issuer、audience、签名与有效期。</li>
-          <li>
-            需要 Refresh Token 时显式申请 <code>offline_access</code>；平台启用 Refresh Token rotation，旧 refresh token 不应重复使用。
-          </li>
-          <li>
-            令牌撤销使用 <code>POST /oauth/revoke</code>；退出 OIDC 会话使用 RP-Initiated Logout 端点。
-          </li>
-          <li>Client Secret 泄露后在 Developer Portal 立即轮换；旧 secret 失效后同步吊销相关会话/令牌并检查审计日志。</li>
-        </ul>
-      </DocSection>
-
-      <DocSection id="errors" title="9. 常见错误">
-        <table>
-          <thead>
-            <tr>
-              <th>错误</th>
-              <th>通常含义</th>
-              <th>处理建议</th>
-            </tr>
-          </thead>
-          <tbody>
-            {errors.map(([code, meaning, action]) => (
+            {errorTroubleshooting.map(([code, cause, fix]) => (
               <tr key={code}>
                 <td>
                   <code>{code}</code>
                 </td>
-                <td>{meaning}</td>
-                <td>{action}</td>
+                <td>{cause}</td>
+                <td>{fix}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </DocSection>
 
-      <DocSection id="security-checklist" title="10. 上线前安全检查">
+      <DocSection id="source-evidence" title="6. 受控源码与协议档案索引">
         <ul>
-          <li>使用 Discovery + 成熟 OIDC/OAuth SDK，不自己实现 JWT/签名/授权码解析。</li>
-          <li>所有 Client 都启用 PKCE S256；state、nonce、verifier 每次随机并绑定当前登录会话。</li>
-          <li>Confidential secret 仅存在服务器 Secret Manager / 环境变量，不进入浏览器 bundle、移动 App、日志或 Git。</li>
-          <li>浏览器不长期保存 OIDC token；服务端使用 Secure / HttpOnly / SameSite Cookie 建立自己的会话。</li>
-          <li>Redirect URI 使用最小集合；不开放通配、开放重定向或“任意 next URL”。</li>
-          <li>只申请业务真正需要的 Scope；尤其不要为了“以后可能用到”默认申请 student.identity / offline_access。</li>
           <li>
-            把 <code>mini_hbut_app</code> 验证来源如实展示给需要身份保证判断的业务，不包装成“湖北工业大学官方认证”。
+            <strong>客户端登录核验与 Ed25519 签名实现</strong>：<code>apps/client/src-tauri/src/school_verify/login.rs</code>、<code>apps/client/src-tauri/src/school_verify/flow.rs</code>、<code>apps/client/src-tauri/src/identity/device_key.rs</code>。
           </li>
-          <li>日志中禁止记录 Authorization header、token、client secret、授权码、PKCE verifier 或 App Approval handoff secret。</li>
-          <li>收到 Suspended/Revoked、invalid_client、refresh reuse 等信号后 fail closed，不用旧凭据继续尝试。</li>
+          <li>
+            <strong>全局常驻协调器、确认遮罩与记住应用状态</strong>：<code>apps/client/src/features/school_login/</code>、<code>apps/client/src/app/coordinators/</code>。
+          </li>
+          <li>
+            <strong>全链路实战与 PKCE 规范文档</strong>：<code>docs/architecture/casdoor-app-integration-guide.md</code>、<code>docs/architecture/identity-v2-pkce-runbook.md</code>、<code>docs/architecture/identity-v2-device-attestation.md</code>。
+          </li>
         </ul>
       </DocSection>
 
-      <DocSection id="references" title="11. 规范与更多入口">
-        <DocCardGrid>
-          <DocCard title="OAuth 2.0 Security Best Current Practice (RFC 9700)" href="https://www.rfc-editor.org/rfc/rfc9700" />
-          <DocCard title="OAuth 2.0 for Native Apps (RFC 8252)" href="https://www.rfc-editor.org/rfc/rfc8252" />
-          <DocCard title="OpenID Connect Core 1.0" href="https://openid.net/specs/openid-connect-core-1_0.html" />
-          <DocCard title="Developer Portal" href={DEVELOPER_PORTAL}>
-            创建应用、审核、Redirect URI、Scope 与 Credentials
-          </DocCard>
-        </DocCardGrid>
-      </DocSection>
+      <DocCardGrid>
+        <DocCard title="返回应用中心与开放接口" href="/docs/api">
+          核对 GET /school/apps/catalog 字段白名单、allowed_origins 规则与上架流程。
+        </DocCard>
+        <DocCard title="查看本地 Agent 接入指南" href="/docs/local-agent">
+          若仅需在本机脚本中读取当前已登录学生的课表与成绩快照，请使用 127.0.0.1:4399/local/*。
+        </DocCard>
+      </DocCardGrid>
     </>
   );
 }

@@ -36,6 +36,11 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://hbut.6661111.xyz/docs/teacher-guide</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://hbut.6661111.xyz/docs/campus-life</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>

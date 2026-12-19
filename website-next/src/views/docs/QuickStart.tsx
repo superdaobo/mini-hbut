@@ -1,76 +1,85 @@
-import { DefinitionList, DocCard, DocCardGrid, DocHeader, DocSection, Steps } from '@/components/docs/Doc';
+import {
+  Callout,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+  Steps,
+} from '@/components/docs/Doc';
+import { CLIENT_SCALE_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 
 const platformInstall: ReadonlyArray<{ name: string; detail: string }> = [
   {
-    name: 'Windows',
-    detail:
-      '下载 Releases 页面中的 .msi 安装包，双击安装后从开始菜单或桌面启动。首次启动会初始化本地配置和数据库。遇到 SmartScreen 提示时，确认来源为项目发布页后选择继续运行。',
+    name: 'iOS / iPadOS（推荐 App Store）',
+    detail: `已正式上架 Apple App Store（App ID：${PRODUCT_FACTS.appStoreId}），直接在 App Store 搜索「Mini-HBUT」即可免费安装与自动更新，也可加入官方 TestFlight 获取先行版；无需每 7 天续签证书。GitHub Releases 同时保留未签名 .ipa 供有特殊需求的用户通过 SideStore / AltStore 备选安装。`,
   },
   {
-    name: 'macOS',
+    name: 'Android（arm64）',
     detail:
-      '下载对应芯片架构的 .dmg，将应用拖入 Applications。首次打开如遇“无法验证开发者”，到系统设置的隐私与安全性中允许打开。',
+      '从官网下载区（EdgeOne 国内 CDN 直连加速）或 GitHub Releases 下载 Mini-HBUT_<版本>_arm64.apk 安装。同一官方签名渠道直接覆盖升级时，完整保留 AndroidKeyStore 登录态、离线缓存与个人日程。',
   },
   {
-    name: 'Linux',
+    name: 'Windows（x64）',
     detail:
-      '优先使用 AppImage；Debian/Ubuntu 可使用 .deb 包。若启动时报 WebKit 运行时缺失，需要安装系统 WebKit2GTK 相关依赖。',
+      '提供 NSIS 安装包（_x64-setup.exe）与简体中文 WiX 安装包（_x64_zh-CN.msi）。首次运行若弹出 Windows SmartScreen 未知发布者拦截，确认安装包来自官网或官方 GitHub Release 后点击「更多信息 → 仍要运行」即可。',
   },
   {
-    name: 'Android',
-    detail: '下载 Release APK 并允许“安装未知来源应用”。覆盖安装新版不会清空本地登录信息、缓存和设置。',
+    name: 'macOS（Universal）',
+    detail:
+      '下载通用架构镜像（_universal.dmg，同时原生支持 Apple Silicon 与 Intel 芯片），将应用拖入 Applications。首次启动若提示「无法验证开发者」，前往「系统设置 → 隐私与安全性」底部点击「仍要打开」。',
   },
   {
-    name: 'iOS',
+    name: 'Linux（x86_64）',
     detail:
-      '当前需要侧载 IPA。安装后到“设置 -> 通用 -> VPN 与设备管理”信任开发者证书；证书到期前需要续签，过期后通常表现为打开即闪退。',
+      '当前正式发布仅构建便携式 AppImage 包（Mini-HBUT_<版本>_amd64.AppImage），执行 chmod +x 赋予可执行权限后即可直接运行。Ubuntu / Debian 系若提示缺少 WebKit 运行库，请先安装 libwebkit2gtk-4.1-0。',
   },
 ];
 
 const loginMethods: ReadonlyArray<{ title: string; desc: string }> = [
   {
-    title: '统一身份认证',
-    desc: '使用湖工大学号和统一身份认证密码登录。应用会获取验证码页面，调用 OCR 识别验证码后提交登录；登录成功后保存 Cookie 和必要会话信息。',
+    title: '融合门户统一身份认证（主力推荐）',
+    desc: '全面兼容 10 位本科生学号、9 位研究生学号，以及顶部切换至「教师端」模式后的教职工工号登录。遇到图形验证码时客户端会自动调用主备双域 OCR 服务完成识别；密码安全加密存储在操作系统原生 Keyring / AndroidKeyStore 中，永不上传第三方服务器。',
   },
   {
-    title: '学习通',
-    desc: '使用学习通账号密码或学习通二维码完成登录。登录后应用会尝试解析学号并关联教务系统，适合学习通状态稳定但门户登录不方便的场景。',
+    title: '融合门户扫码登录（学生 / 教师通用）',
+    desc: '支持使用已登录门户的手机端扫描客户端二维码完成快速授权。适合在实验室或公共电脑上临时查课查分（使用完毕后建议在「我的」页点击退出登录清理本地会话）。',
   },
   {
-    title: '扫码临时登录',
-    desc: '使用门户或学习通客户端扫描应用内二维码完成授权。临时登录适合短时查询，但会话恢复能力弱于账号密码登录。',
+    title: '超星学习通登录（仅学生端）',
+    desc: '支持使用已绑定湖工大学号的学习通手机号密码或学习通 App 扫码登录，适合融合门户临时维护但急需查看学习通课程、章节进度或图书馆预约的场景。注：教师端模式统一限定走融合门户认证。',
   },
 ];
 
 const firstUseFlow: string[] = [
-  '安装并启动应用，进入我的页完成登录。未登录时，首页仍可查看图书查询、校园地图、资料分享等不依赖身份的入口；成绩、课表、电费等需要登录的模块会提示先登录。',
-  '登录成功后应用进入首页仪表盘。首页会展示天气、今日安排、快捷入口、功能分类和搜索框；今日课程从课表数据生成，未登录、加载中、加载失败、今日无课程安排都会有不同状态。',
-  '使用搜索框搜索服务、课程、资讯。服务结果会跳转到对应模块，课程结果来自本周课表搜索条目，资讯结果来自公告/通知数据。',
-  '通过底部主 Tab 在首页、个人课表、论坛、通知中心、我的之间切换。进入二级模块后，页面返回按钮会回到进入前的父页面；多数功能页也提供返回仪表盘路径。',
-  '进入我的页的设置中心调整主题、字体、后端/OCR、通知和调试选项；进入导出中心可以导出成绩、课表、个人信息等数据。',
-  '启用云同步后，课表、自定义课程、设置和部分学业数据可在新设备登录后恢复；无网络或教务维护时，支持离线缓存的数据会显示上次同步内容和同步时间。',
+  '安装后启动客户端。即使暂未登录，你也可以直接在首页浏览「智慧迎新」「图书查询」「校园地图」「校园导览」「资料分享」「小塔出行」等免登录公共服务。',
+  '前往底部「我的」页（或点击任一需身份模块的引导按钮）完成首次登录。若拥有多个账号（如本硕账号或师生测试号），可在账号管理中保存并随时在线无感切换。',
+  `熟悉底部四大主导航栏：「${CLIENT_SCALE_FACTS.mainTabs.join(' / ')}」。首页顶部右侧设有带在线绿点的「公告中心」，搜索框（桌面端支持 Ctrl/Cmd + K）支持按课程名、服务名、拼音检索，还能直接本地回答「明早有课吗」等简单问句。`,
+  `按喜好定制外观与首页：默认启用「经典外观 + 简约布局」，你可以在首页编辑或「我的 → 设置中心 → 外观」中随时切换可逆的「液态玻璃」主题，以及「${CLIENT_SCALE_FACTS.homeLayouts.join(' / ')}」三种首页布局与中/英/日界面语言。`,
+  '进入底部「课表」主 Tab 确认当前学年学期与教学周：你可以点击空白格添加跨节次「个人日程」，通过课表抽屉的「AI 导入」功能用大模型识别截图批量导课，或导出 .ics 日历文件到系统日历。',
+  '前往「宿舍电费」绑定一次寝室房间（自动合并同楼层照明与空调双计费电表），随后在「通知」Tab 开启成绩出分、考前提醒与低电量静默检查，并将毛玻璃小组件添加到手机桌面。',
 ];
 
 const routeCards: ReadonlyArray<{ title: string; to: string; desc: string }> = [
   {
-    title: '用户手册',
+    title: '用户手册（界面、三布局与时间画布）',
     to: '/docs/user-guide',
-    desc: '先看功能地图，了解哪些功能需要登录，哪些功能可以直接使用。',
+    desc: '深入了解液态玻璃主题、简约/此刻/单手三套首页布局、时间画布课表与 AI 结构化导课操作细节。',
   },
   {
-    title: '教务服务',
+    title: '教务服务全量指南（学生端）',
     to: '/docs/academic',
-    desc: '成绩、课表、考试、排名、空教室、选课、校历和培养方案会在这里继续扩写。',
+    desc: '逐项查阅成绩与 GPA、教师/科目双模给分记录、选课中心、空教室学习时段规划、学评教与培养方案。',
   },
   {
-    title: '设置与数据',
-    to: '/docs/settings-data',
-    desc: '主题、字体、缓存、云同步、导出、远程配置和隐私相关说明会在这里继续扩写。',
+    title: '教师端全量指南（教职工）',
+    to: '/docs/teacher-guide',
+    desc: '查看教职工工号登录、100% 只读白名单承诺、课表三档内嵌网格及 18 项教学考务专属功能。',
   },
   {
-    title: '故障排查',
+    title: '故障排查与常见异常恢复',
     to: '/docs/troubleshooting',
-    desc: '登录失败、验证码、安装拦截、通知收不到、网络维护和数据清理问题集中在这里。',
+    desc: '遇到验证码识别失败、教务夜间维护离线横幅、后台通知不触发或系统安装拦截时按步骤快速定位。',
   },
 ];
 
@@ -78,33 +87,35 @@ export default function QuickStart() {
   return (
     <>
       <DocHeader
-        section="用户文档"
+        section="开始"
         title="快速开始"
-        lead="本页把首次使用 Mini-HBUT 的关键路径串起来：下载与安装、首次登录、首页仪表盘、底部主 Tab、搜索、设置中心、导出中心、云同步和离线缓存。如果只想尽快用起来，按下面顺序走即可。"
+        lead={`只需 3 分钟，完成 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）在任意设备上的下载安装、账号登录、首页布局定制与核心提醒配置。`}
       />
 
       <DocSection id="install" title="1. 下载与安装">
         <p>
-          安装包以 GitHub Releases
-          为主入口。不同平台的包类型和系统限制不同，但安装后的应用数据目录会保留登录状态、设置和可缓存数据；覆盖安装通常不会清空本地数据。
+          推荐优先从官网首页下载区（自动选择 EdgeOne 国内 CDN 或最优 GitHub 加速镜像）及 Apple App Store 获取最新正式版安装包。各平台升级新版本时默认直接覆盖安装，本地会话、离线快照与自定义日程均会自动保留。
         </p>
         <DefinitionList items={platformInstall.map((item) => ({ term: item.name, desc: item.detail }))} />
+
+        <Callout tone="info" title="iOS App Store / TestFlight 合规可见性说明">
+          为严格遵守商店审核规范，App Store 与 TestFlight 渠道构建在<strong>未登录状态与审核演示账号下</strong>会默认隐藏「推荐应用」「湖工游乐场」「学习通」「一码通」及写操作入口；当你使用<strong>本人真实湖工大学号或工号</strong>完成门户验证登录后，所有对应角色能力即会自动完整解锁。
+        </Callout>
       </DocSection>
 
-      <DocSection id="first-login" title="2. 首次登录和会话状态">
+      <DocSection id="first-login" title="2. 首次登录与会话恢复">
         <p>
-          登录入口在“我的”页。应用内部以学号判断是否已登录；进入需要身份的模块时，如果尚未登录，会显示“请先在个人中心登录”的提示。
-          登录成功后会保存 Cookie
-          和登录方式，下次启动会尝试自动恢复会话；如果学校会话过期，应用会尝试重新登录，失败时再要求用户手动处理。
+          客户端采用「本机直连学校系统 + 系统原生密钥环持久化」机制。登录成功后，多域会话 Cookie 加密保存在本地 SQLite{' '}
+          <code>auth_cookie_v2</code> 表中，冷启动秒开缓存并在后台静默续期；仅当学校侧密码修改或票据彻底失效且无法重登时，才会引导你重新验证。
         </p>
         <DefinitionList items={loginMethods.map((m) => ({ term: m.title, desc: m.desc }))} />
       </DocSection>
 
-      <DocSection id="dashboard" title="3. 从首页仪表盘开始">
+      <DocSection id="dashboard" title="3. 六步上手日常核心工作流">
         <p>
-          首页是高频入口集合。当前源码中的首页模块被分成教务服务、一码通和资源三类；快捷入口默认围绕成绩、课表、空教室、电费、排名等常用服务，并支持用户自行调整。
+          学生端首页按高频校园场景组织为<strong>教务服务、学习通、一码通、校园资源</strong>四大分类（共{' '}
+          {CLIENT_SCALE_FACTS.studentDashboardModuleCount} 个首页模块），并附带可自由排序的快捷入口与「推荐应用」专区；教师端登录后则自动呈现专属教学与资源工作台。
         </p>
-        <h3>推荐首次使用顺序</h3>
         <Steps items={firstUseFlow} />
       </DocSection>
 

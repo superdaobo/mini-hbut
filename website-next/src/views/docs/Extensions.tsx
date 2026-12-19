@@ -1,171 +1,167 @@
-import { Callout, DefinitionList, DocCard, DocCardGrid, DocHeader, DocSection, Steps } from '@/components/docs/Doc';
+import Link from 'next/link';
+import {
+  Callout,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+} from '@/components/docs/Doc';
+import { ENDPOINT_FACTS, PORT_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 
-const moduleFlow: ReadonlyArray<{ title: string; details: string[] }> = [
+interface ChaoxingFeature {
+  id: string;
+  title: string;
+  entry: string;
+  sources: string[];
+  highlights: string[];
+}
+
+const chaoxingFeatures: ChaoxingFeature[] = [
   {
-    title: '1. 进入模块中心',
-    details: [
-      '用户从“我的 / 更多”进入更多模块页面。MoreView 会先用 apps/client/src/utils/module_center.js 生成内置模块卡片，让模块中心即使远程 catalog 暂时不可用也能展示基本入口。',
-      '页面会继续读取远程配置和远程 catalog，默认 CDN 基地址是 https://hbut.6661111.xyz/modules，正式渠道为 main，同时代码也支持 dev 和 latest 渠道。',
+    id: 'chaoxing-hub',
+    title: '1. 学习通课程中心（6 Tab / 16 维学习统计）',
+    entry: '首页 → 学习通 → 学习通课程中心',
+    sources: [
+      'apps/client/src/components/ChaoxingHubView.vue',
+      'apps/client/src/features/chaoxing/components/ChaoxingStudyRecord.vue',
+      'apps/client/src-tauri/src/modules/online_learning/',
+    ],
+    highlights: [
+      '支持按学期筛选与搜索全部超星课程，并行优化会话握手与接口请求后，首屏课程与详情加载缩短至约 2 秒。',
+      '内置 6 大 Tab 与 16 个维度的可视化「学习记录」统计图表，集中展示章节完成进度、任务点、测验、作业与考试只读汇总，并支持章节视频与文档结构化浏览。',
     ],
   },
   {
-    title: '2. 读取 manifest 并准备模块包',
-    details: [
-      '远程模块点击后会拉取 manifest。manifest 中的 package_url 指向 bundle.zip，package_sha256 用于校验包内容，entry_path 默认是 index.html。',
-      '首次使用需下载。MoreView 会显示“获取模块清单中”“检查线上版本”“下载并准备本地包”等状态；如果模块缺少 manifest_url，则会标记“模块清单未发布”。',
+    id: 'chaoxing-class-and-inbox',
+    title: '2. 班级空间云盘与学习通收件箱',
+    entry: '首页 → 学习通 → 班级空间 / 学习通收件箱',
+    sources: [
+      'apps/client/src/components/ChaoxingClassView.vue',
+      'apps/client/src/components/ChaoxingInboxView.vue',
+      'apps/client/src-tauri/src/modules/chaoxing_class.rs',
+    ],
+    highlights: [
+      '班级空间（ChaoxingClassView）：免去繁琐群聊翻找，按课程班级浏览教师上传的课件 PPT、实验指导书与复习资料并一键下载。',
+      '学习通收件箱（ChaoxingInboxView）：聚合课程通知、作业催交提醒与站内通知，与教务「校内信箱」互补覆盖全部教学通知渠道。',
     ],
   },
   {
-    title: '3. 命中缓存或打开宿主',
-    details: [
-      '如果本地缓存版本、min_compatible_version 和 package_sha256 与远端一致，页面会命中本地缓存；远端检查失败时，只在兼容缓存存在时回退本地缓存。',
-      '准备完成后进入模块宿主 MoreModuleHostView。宿主通过 iframe 嵌入模块页面，并根据平台显示“内嵌运行”“桌面本地包”“安卓本地包”“远端页面”等运行标签。',
+    id: 'chaoxing-checkin',
+    title: '3. 学习通签到辅助（口令解锁扩展）',
+    entry: '我的 → 更多模块 → 学习通签到（需输入模块访问口令解锁）',
+    sources: [
+      'apps/client/src/components/MoreChaoxingCheckinView.vue',
+      'apps/client/src/utils/moduleAccess.ts',
+      'apps/client/src-tauri/src/modules/chaoxing_checkin/',
+    ],
+    highlights: [
+      '区分「进行中」与「已结束 / 已签」课堂签到活动，支持普通一键签到、经纬度位置签到、拍照上传签到、手势图案签到以及二维码链接/截图识别签到。',
+      'Rust 后端严格执行超星官方域名与 hbut.jw.chaoxing.com 桥接域白名单校验；注：早期仓库中实验性的自动刷课页面未在正式用户导航开放，请遵守学校课堂考勤管理规定合理使用辅助工具。',
     ],
   },
 ];
 
-const runtimeNotes: ReadonlyArray<{ title: string; desc: string }> = [
-  {
-    title: 'Tauri 桌面端',
-    desc: 'apps/client/src-tauri/src/modules/module_bundle.rs 会把 bundle.zip 解压到应用缓存目录 more_modules 下，写入 .module-cache-meta.json，并通过 127.0.0.1 模块桥接地址暴露入口。open_module_bundle_window 也保留了独立窗口能力，但当前更多页主路径是内嵌模块宿主。',
-  },
-  {
-    title: 'Capacitor 移动端',
-    desc: 'apps/client/src/utils/more_modules.js 会把模块缓存到 Capacitor Filesystem 的 modules 目录。Android/iOS 无法使用桌面本地桥时，会尝试安卓本地包、远端页面或本地缓存兜底。',
-  },
-  {
-    title: 'Web 或受限环境',
-    desc: '无法使用 Tauri 原生桥时会优先选择 open_url / remote-site。代理 URL 可能因 X-Frame-Options 无法 iframe 嵌入，所以打开候选 URL 会过滤部分代理地址。',
-  },
-  {
-    title: 'iframe 尺寸与白屏处理',
-    desc: '小游戏会通过 window.parent.postMessage 发送 mini-hbut:module-size，宿主据此调整 iframe 高度。若 iOS WKWebView 不上报尺寸，MoreModuleHostView 会使用默认高度，并在疑似白屏时提供外部浏览器打开提示。',
-  },
-];
+interface SignedGameItem {
+  id: string;
+  name: string;
+  desc: string;
+  source: string;
+}
 
-const checkinModules: ReadonlyArray<{ title: string; details: string[] }> = [
+/** 12 个已启用并由 Ed25519 签名发布的动态模块（11 款校园主题游戏 + 1 个游乐场总面板） */
+const signedModules: SignedGameItem[] = [
   {
-    title: '学习通签到活动',
-    details: [
-      'MoreChaoxingCheckinView 展示学习通签到活动与签到记录。页面会区分“进行中”和“已结束 / 已签”，没有活动时显示“暂无签到活动”。',
-      '普通签到可直接提交；位置签到会打开 LocationCheckinModal，要求纬度、经度和地址；拍照签到会先上传照片再提交 object_id。',
-      '手势签到通过 GestureCheckinModal 输入手势码；二维码签到通过 QrCheckinModal 支持粘贴链接、图片识别、拍照扫码和屏幕选区识别。',
-    ],
+    id: 'hbut_gomoku',
+    name: '湖工五子棋（支持在线双人联机）',
+    desc: '十五路标准棋盘，既支持本地双人对弈/人机切磋，也已正式接入在线双人实时匹配与房间联机对战。',
+    source: 'website/modules-src/hbut_gomoku/project/src/main.js',
   },
   {
-    title: '会话与安全边界',
-    details: [
-      'SessionStatusBanner 会提示学习通未连接时先到在线学习模块登录学习通账号。后端 apps/client/src-tauri/src/modules/chaoxing_checkin 会检查会话过期、域名白名单和请求参数。',
-      '签到请求只面向学习通相关域名与 hbut.jw.chaoxing.com 桥接域；二维码解析也只接受受控的超星签到 URL。网络异常、会话失效、图片 MIME 或大小不合法都会返回失败提示。',
-    ],
-  },
-  {
-    title: '在线学习与学习记录',
-    details: [
-      'MoreShuakeView 是学习记录页面，读取学习通和长江雨课堂两个平台的概览、最近同步、缓存状态、同步记录，并提供同步全部平台和清理缓存。',
-      'OnlineLearningChaoxingView 读取学习通课程、章节、官方进度，并提供自动学习入口；OnlineLearningYuketangView 通过微信扫码连接长江雨课堂，读取课程和视频任务进度，也提供自动学习入口。',
-      '这些页面在当前源码中存在，但当前普通 App 渲染链路不完整；是否在普通用户路径中可见取决于 App 接入和远程 module_center 配置，文档不把它写成所有安装包必然显示的入口。',
-    ],
-  },
-];
-
-const publishedGames: ReadonlyArray<{ name: string; id: string; status: string; desc: string; source: string }> = [
-  {
-    name: '合成湖工大',
     id: 'hecheng_hugongda',
-    status: '已在模块中心内置，也出现在当前 catalog。',
-    desc: '拖拽/触控投放学校球体，相同学校碰撞后合成，最终目标是合成“湖北工业大学”。模块会读取宿主注入的学号、姓名、班级和 rank_api，结算后可上传排行榜。',
-    source: 'website/modules-src/hecheng_hugongda/project/apps/client/src/App.vue',
+    name: '合成湖工大',
+    desc: '经典物理碰撞合成玩法：触控投放周边高校球体逐级合成直至「湖北工业大学」，结算自动同步排行榜。',
+    source: 'website/modules-src/hecheng_hugongda/project/src/App.vue',
   },
   {
-    name: '跳出湖工大',
     id: 'jump_out_hbut',
-    status: '已在模块中心内置，也出现在当前 catalog。',
-    desc: 'Three.js 风格的校园跳一跳。用户蓄力后跳到校园建筑平台，连续落点和平台命中会影响得分，支持排行榜面板。',
-    source: 'website/modules-src/jump_out_hbut/project/apps/client/src/App.vue',
+    name: '跳出湖工大',
+    desc: '3D 立体校园建筑跳一跳，按压蓄力精准落点触发连击加分，内置校园地标彩蛋与单局榜单。',
+    source: 'website/modules-src/jump_out_hbut/project/src/App.vue',
   },
   {
-    name: '2048 湖工大版',
     id: 'hbut_2048',
-    status: '已在模块中心内置，也出现在当前 catalog。',
-    desc: '方向键或滑动移动方块，合并相同数字直到 2048。模块记录最高分，并在上下文完整时显示排行榜。',
+    name: '2048 湖工大版',
+    desc: '键盘方向键或触控滑动合并数字方格冲击 2048+ 高分，自动保存本地最高纪录与云端排名。',
     source: 'website/modules-src/hbut_2048/project/src/game/GameManager.js',
   },
   {
-    name: '笨鸟先飞',
     id: 'clumsy_bird_hbut',
-    status: '已在模块中心内置，也出现在当前 catalog。',
-    desc: 'Flappy Bird 玩法，点击或触控让角色上升，穿过障碍得分。管道间距、速度和生成间隔会随分数变化。',
+    name: '笨鸟先飞',
+    desc: '轻触屏幕控制角色穿越动态加速的校园障碍管道，考验节奏感与极限反应。',
     source: 'website/modules-src/clumsy_bird_hbut/project/src/game/FlappyGame.js',
   },
   {
-    name: '湖工大富翁',
     id: 'hbut_monopoly',
-    status: '已在模块中心内置，也出现在当前 catalog。',
-    desc: '掷骰子走校园棋盘，管理资金、绩点、影响力、精力和压力，触发事件、行动卡和校园据点投资。',
+    name: '湖工大富翁',
+    desc: '掷骰环游湖工大校园棋盘，平衡资金、绩点、精力与影响力，触发随机校园事件卡与建筑经营。',
     source: 'website/modules-src/hbut_monopoly/project/src/game/monopoly.js',
   },
   {
-    name: '湖工矿工',
     id: 'hbut_miner',
-    status: '已在模块中心内置，也出现在当前 catalog。',
-    desc: '黄金矿工式吊钩抓取校园物品。每关有目标分、倒计时和不同物品效果，失败或通关都会进入结算。',
+    name: '湖工矿工',
+    desc: '瞄准摆动抓钩抓取学分宝石与校园道具，在倒计时内达成关卡目标分逐关推进。',
     source: 'website/modules-src/hbut_miner/project/src/game/miner.js',
   },
   {
-    name: '湖工记忆牌',
     id: 'hbut_memory_match',
-    status: '已在模块中心内置，也出现在当前 catalog。',
-    desc: '翻牌配对记忆玩法，关卡开始前有短暂预览，随后按时间和错配次数计算得分。',
+    name: '湖工记忆牌',
+    desc: '开局瞬时记忆校园图标排布并快速翻牌配对，按通关耗时与最低失误率结算得分。',
     source: 'website/modules-src/hbut_memory_match/project/src/game/memory.js',
   },
-];
-
-const unpublishedModules: ReadonlyArray<{ name: string; id: string; status: string; desc: string }> = [
   {
-    name: '湖工五子棋',
-    id: 'hbut_gomoku',
-    status: '工作区存在，未必已发布。',
-    desc: '当前工作区存在 website/modules-src/hbut_gomoku/module.json 和源码，玩法是本地双人十五路五子棋，包含落子顺序、防重复、胜负和平局判断。但该目录当前未跟踪，且 website/public/modules/main/catalog.json 未列出它，所以用户侧不能把它视为已上线模块。',
+    id: 'hbut_stack',
+    name: '湖工叠塔',
+    desc: '抓准移动时机逐层精准堆叠高塔方块，超出边缘部分会被削切，挑战最高校园天际线。',
+    source: 'website/modules-src/hbut_stack/project/src/main.js',
   },
   {
-    name: '湖工大逃生',
-    id: 'hugongda_escape',
-    status: '源码存在但 disabled。',
-    desc: 'website/modules-src/hugongda_escape/module.json 明确写有 disabled: true。scripts/build_website_modules.mjs 会跳过 disabled 模块，因此当前 catalog 不包含它；即使 public 目录曾有历史残留，也不应写成普通用户可见模块。',
+    id: 'hbut_parking',
+    name: '湖工挪车',
+    desc: '校园高峰停车场滑块解谜：合理规划横纵车辆腾挪顺序，将目标车辆顺利驶出出口。',
+    source: 'website/modules-src/hbut_parking/project/src/main.js',
+  },
+  {
+    id: 'hbut_match3',
+    name: '湖工消消乐',
+    desc: '交换相邻校园元素达成三连及特殊连消特效，在限定步数内冲击高分连击。',
+    source: 'website/modules-src/hbut_match3/project/src/main.js',
+  },
+  {
+    id: 'more_panel',
+    name: '湖工游乐场总面板',
+    desc: '模块化游戏导航与能力聚合面板，与原生游乐场大厅共享统一 Game SDK v1 上下文与签名分发链路。',
+    source: 'website/modules-src/more_panel/project/src/main.js',
   },
 ];
 
-const quickSteps: string[] = [
-  '从“我的 / 更多”打开模块中心，等待模块市场卡片完成加载。',
-  '第一次点击远程模块时保持网络可用，等待 manifest 获取、bundle.zip 下载和本地缓存写入。',
-  '再次打开同一模块时优先检查线上版本；若版本与 package_sha256 一致，会尽量命中本地缓存。',
-  '进入模块宿主后，如果页面提示加载超时、白屏或本地缓存缺失，先返回更多页刷新并重新进入。',
-  '使用学习通签到或在线学习前，先确认学习通或长江雨课堂会话有效，必要时重新登录或扫码。',
-];
-
-const userBoundaries: string[] = [
-  '小游戏不是主应用内置页面，而是 website/modules-src 构建出来的模块包，通过模块市场、manifest、bundle.zip 和模块宿主加载。',
-  '排行榜依赖宿主注入上下文，包括 student_id、player_name、class_name、major、school_name 和 rank_api。上下文缺失时，模块会关闭或降级排行榜能力。',
-  '模块中心首次打开会先显示内置卡片，再异步刷新远程 catalog。远程 catalog 慢或失败不代表所有模块都坏了，但未缓存模块仍可能打不开。',
-  '缓存兜底不是永久离线承诺。只有已经成功下载过、manifest 信息完整、版本兼容且缓存入口仍存在的模块，才可能在远端失败时打开。',
-  '学习通签到、在线学习和自动学习都依赖有效会话、平台接口和学校网络环境。功能可用性以学习通、长江雨课堂和当前登录状态为准。',
-  '模块宿主 iframe 当前没有 sandbox 属性，不能理解为强沙箱隔离；安全边界主要来自 manifest/package_sha256 校验、zip 路径防穿越、运行时地址选择和用户侧信任来源控制。',
-  '自动学习不是平台官方能力，源码通过学习通进度上报或长江雨课堂 heartbeat 模拟观看进度；使用前需要自行承担课程平台规则和账号风险。',
-];
-
-const sourceEvidence: string[] = [
-  '模块中心默认卡片与合并逻辑：apps/client/src/utils/module_center.js 定义 DEFAULT_MODULE_CENTER，并在 buildModuleCenterCards 中合并内置模块、远程配置和 catalog。',
-  '更多模块页面：apps/client/src/components/MoreView.vue 负责 fetchModuleCatalog、fetchModuleManifest、prepareModuleBundle、检查线上版本、下载状态、本地缓存状态和跳转 more_module_host。',
-  '模块宿主：apps/client/src/components/MoreModuleHostView.vue 使用 iframe 加载 preview_url，处理 mini-hbut:module-size、加载超时、iOS 白屏、外部打开和本地缓存失效提示。',
-  '模块缓存与平台分流：apps/client/src/utils/more_modules.js 负责 Tauri 桥接、Capacitor Filesystem 缓存、远端 open_url 候选、manifest 缓存、catalog 缓存和 localStorage 状态。',
-  'Tauri 模块包后端：apps/client/src-tauri/src/modules/module_bundle.rs 提供 prepare_module_bundle、resolve_module_bundle_file 和 open_module_bundle_window，写入 bundle.zip 与缓存元信息。',
-  '学习通签到页面：apps/client/src/components/MoreChaoxingCheckinView.vue 组合签到活动、签到记录、位置签到、拍照签到、手势签到和二维码签到弹窗。',
-  '在线学习入口源码：apps/client/src/components/MoreShuakeView.vue、apps/client/src/components/OnlineLearningChaoxingView.vue、apps/client/src/components/OnlineLearningYuketangView.vue 当前存在，但普通 App 渲染链路需要以后续接入为准。',
-  '签到后端：apps/client/src-tauri/src/modules/chaoxing_checkin 包含签到列表、普通签到、位置签到、拍照签到、二维码签到、手势签到、签到记录、二维码解析和清理学习通数据。',
-  '在线学习后端：apps/client/src-tauri/src/modules/online_learning.rs 覆盖学习通、长江雨课堂、同步记录、平台缓存、课程列表、章节、进度、自动学习相关心跳接口。',
-  '发布目录：website/public/modules/main/catalog.json、website/public/modules/dev/catalog.json、website/public/modules/latest/catalog.json 是当前可见模块清单依据。',
-  '构建脚本：scripts/build_website_modules.mjs 从 website/modules-src 构建 site、bundle.zip、manifest.json 和三渠道 catalog，并跳过 disabled 模块。',
+const securityAndAppCenter: Array<{ term: string; desc: string }> = [
+  {
+    term: '应用中心（AppCenterView）',
+    desc: `通过「首页 → 推荐应用」或「我的 → 应用中心」进入纯净多列图标网格，统一汇聚内置「湖工游乐场」与远端已审核第三方校园应用（${ENDPOINT_FACTS.appCatalogEndpoint}）。桌面端点击第三方应用会开启零 Tauri IPC、按学号 SHA-256 哈希隔离 WebView 存储的受控子窗口，配合 Casdoor OIDC 实现免手动输密一键登录。`,
+  },
+  {
+    term: 'Ed25519 验签与跨源沙箱',
+    desc: `所有动态模块包均由发布流水线进行 Ed25519 清单签名、SHA-256 完整性锁定与 release_seq 单调防回放校验，并在独立回环端口（${PORT_FACTS.moduleContentOrigin}）配合受限 iframe sandbox 运行，与 ${PORT_FACTS.httpBridgeOrigin} 业务 Bridge 天然跨源隔离。`,
+  },
+  {
+    term: '页面级权限选择与撤销',
+    desc: `${PRODUCT_FACTS.versionTag} 新增模块页面级细粒度授权：模块若请求读取基础昵称或受控会话能力，会在首次打开时弹出权限勾选项，用户可随时在模块宿主顶栏查看、变更或一键撤销已授予的权限。`,
+  },
+  {
+    term: '排行榜隐私脱敏契约',
+    desc: '湖工游乐场总榜、单游戏排行榜与漂流瓶互动严格执行客户端 PII 白名单过滤，仅展示脱敏昵称、院系/年级标签与分数，严禁公开展示真实学号。',
+  },
 ];
 
 export default function Extensions() {
@@ -173,93 +169,89 @@ export default function Extensions() {
     <>
       <DocHeader
         section="用户文档"
-        title="扩展模块全量指南"
-        lead="本页覆盖更多模块、模块中心、模块市场、模块宿主、远程 catalog、manifest、bundle.zip、学习通签到、在线学习和 website/modules-src 下的小游戏。核心原则是：用户看到的是模块卡片，实际运行链路是 catalog 到 manifest，再到 package_url 和 package_sha256 校验，最后进入本地缓存或远端页面与 iframe 宿主。"
+        title="扩展模块、游乐场与应用中心指南"
+        lead={`本页完整介绍 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）的三大扩展生态板块：学习通全套教学工具、湖工游乐场 V2（含 12 款 Ed25519 签名模块与在线联机五子棋）以及对接 Casdoor 统一认证的第三方应用中心。`}
       />
 
-      <DocSection id="quick-workflow" title="快速使用顺序">
-        <Steps items={quickSteps} />
-      </DocSection>
-
-      <DocSection id="module-center" title="模块中心、模块市场与缓存链路">
-        {moduleFlow.map((item) => (
-          <div key={item.title}>
-            <h3>{item.title}</h3>
-            <ul>
-              {item.details.map((detail) => (
-                <li key={detail}>{detail}</li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </DocSection>
-
-      <DocSection id="module-host" title="模块宿主与平台差异">
-        <DefinitionList items={runtimeNotes.map((n) => ({ term: n.title, desc: n.desc }))} />
-      </DocSection>
-
-      <DocSection id="chaoxing-checkin" title="超星签到、学习记录与在线学习">
-        {checkinModules.map((module) => (
-          <div key={module.title}>
-            <h3>{module.title}</h3>
-            <ul>
-              {module.details.map((detail) => (
-                <li key={detail}>{detail}</li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </DocSection>
-
-      <DocSection id="published-games" title="当前已发布小游戏">
-        {publishedGames.map((game) => (
-          <div key={game.id}>
-            <h3 id={`game-${game.id}`}>{game.name}</h3>
-            <p className="text-[14px] text-ink-subtle">
-              <code>{game.id}</code> · {game.status}
+      <DocSection id="chaoxing-suite" title="学习通教学套件与签到辅助">
+        {chaoxingFeatures.map((item) => (
+          <div key={item.id} className="mb-8 last:mb-0">
+            <h3 id={item.id}>{item.title}</h3>
+            <p>
+              <strong>客户端入口：</strong>
+              {item.entry}
             </p>
-            <p>{game.desc}</p>
             <p className="text-[14px] leading-7 text-ink-subtle">
-              <strong>源码证据：</strong>
-              <code>{game.source}</code>
+              <strong>受控源码路径：</strong>
+              {item.sources.map((path, i) => (
+                <span key={path}>
+                  {i > 0 ? '、' : null}
+                  <code>{path}</code>
+                </span>
+              ))}
             </p>
+            <ul>
+              {item.highlights.map((h) => (
+                <li key={h}>{h}</li>
+              ))}
+            </ul>
           </div>
         ))}
       </DocSection>
 
-      <DocSection id="unpublished-modules" title="存在源码但不应写成已上线的模块">
-        {unpublishedModules.map((module) => (
-          <Callout key={module.id} tone="warn" title={module.name}>
-            <p className="font-mono text-[13px] text-ink-subtle">
-              {module.id} · {module.status}
-            </p>
-            <p className="mt-2">{module.desc}</p>
-          </Callout>
-        ))}
+      <DocSection id="game-center-v2" title="湖工游乐场 V2 与 12 款签名小游戏">
+        <p>
+          从首页「推荐应用 → 湖工游乐场」或「我的 → 更多模块」即可进入统一的 <strong>GameCenterView</strong> 大厅。游乐场采用能力驱动架构（同时校验远程灰度开关与服务端实时 <code>/meta.capabilities</code>），按开放状态呈现<strong>游戏大厅、每日任务、积分/等级/湖工币经济系统、全站总排行榜以及校园漂流瓶红包</strong>。
+        </p>
+
+        <div className="my-6 space-y-5">
+          {signedModules.map((game) => (
+            <div key={game.id} className="rounded-[15px] border border-black/[0.06] bg-white p-4">
+              <h3 id={`module-${game.id}`} className="!mt-0 text-[16px]">
+                {game.name}{' '}
+                <code className="ml-1.5 text-[12.5px] font-normal text-ink-subtle">{game.id}</code>
+              </h3>
+              <p className="!my-1.5 text-[14.5px] text-ink-muted">{game.desc}</p>
+              <p className="!mb-0 text-[13px] text-ink-subtle">
+                源码入口：<code>{game.source}</code>
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <Callout tone="info" title="未启用归档模块说明（hugongda_escape）">
+          仓库源码目录中另存有早期实验项目 <code>website/modules-src/hugongda_escape/module.json</code>（湖工大逃生），其清单显式标记为 <code>disabled: true</code>，构建脚本 <code>scripts/build_website_modules.mjs</code> 会自动跳过该目录，因此不会出现在线上游乐场目录中。
+        </Callout>
       </DocSection>
 
-      <DocSection id="user-boundaries" title="用户边界与排错提示">
-        <ul>
-          {userBoundaries.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
+      <DocSection id="app-center-and-sandbox" title="第三方应用中心与模块安全边界">
+        <DefinitionList items={securityAndAppCenter} />
+        <p>
+          如果你是希望将自研校园 Web / 原生应用上架至「应用中心」并接入湖工大学生统一身份登录的社团或个人开发者，请直接参阅开发者文档中的{' '}
+          <Link href="/docs/api">应用中心与开放接口</Link> 与 <Link href="/docs/identity-oidc">Casdoor OIDC 接入指南</Link>。
+        </p>
       </DocSection>
 
       <DocSection id="source-evidence" title="源码证据索引">
         <ul>
-          {sourceEvidence.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
+          <li>
+            <strong>游乐场与应用中心前端视图</strong>：<code>apps/client/src/components/GameCenterView.vue</code>、<code>apps/client/src/features/appCenter/AppCenterView.vue</code>、<code>apps/client/src/components/MoreView.vue</code>、<code>apps/client/src/components/MoreModuleHostView.vue</code>。
+          </li>
+          <li>
+            <strong>模块验签、解包与跨源宿主内核</strong>：<code>apps/client/src-tauri/src/modules/module_manifest.rs</code>、<code>apps/client/src-tauri/src/modules/module_bundle.rs</code>、<code>apps/client/src-tauri/src/modules/app_center_window.rs</code>。
+          </li>
+          <li>
+            <strong>共享小游戏 SDK 与打包流水线</strong>：<code>website/modules-src/_sdk/</code>、<code>scripts/build_website_modules.mjs</code>、<code>scripts/module_manifest_signer.mjs</code>、<code>scripts/prune_website_module_versions.mjs</code>。
+          </li>
         </ul>
       </DocSection>
 
       <DocCardGrid>
-        <DocCard title="回到用户手册" href="/docs/user-guide">
-          从首页、我的页、更多模块和设置入口串起普通用户阅读路径。
+        <DocCard title="了解应用中心与开放接口" href="/docs/api">
+          查看公开应用目录契约、桌面零 IPC 隔离窗口与第三方校园应用上架审核规范。
         </DocCard>
-        <DocCard title="继续模块系统文档" href="/docs/module-system">
-          开发者侧会继续展开 manifest 字段、模块构建、桥接边界和发布流程。
+        <DocCard title="深入模块系统工程原理" href="/docs/module-system">
+          面向开发者详解 127.0.0.1:4398 跨源沙箱、Ed25519 签名结构与 Game SDK v1。
         </DocCard>
       </DocCardGrid>
     </>

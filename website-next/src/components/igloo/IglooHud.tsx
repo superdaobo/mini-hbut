@@ -162,18 +162,18 @@ export default function IglooHud({
       {/* 纯粹四角 Igloo 等宽空间 HUD（零传统顶栏、零大标题遮挡、永不与中央实机重叠） */}
       <div
         className={`pointer-events-none fixed inset-0 flex flex-col justify-between p-4 font-mono text-[13px] sm:p-8 sm:text-[12px] lg:p-10 ${
-          inspectorOpen ? 'z-[60]' : isMenuOpen ? 'z-[45]' : 'z-40'
+          inspectorOpen ? 'z-[60]' : isMenuOpen ? 'z-[46]' : 'z-40'
         }`}
       >
         {/* ==================== 顶部双角（Top-Left & Top-Right） ==================== */}
         <div className="flex items-start justify-between gap-2 sm:gap-4">
           {/* Top-Left: 新 M 图形图标 + MINI-HBUT + 首屏版权注记（md+ 避免移动端压盖首屏真机） */}
-          <div className="pointer-events-auto min-w-0">
+          <div className="pointer-events-none min-w-0">
             <button
               type="button"
               onClick={handleBrandClick}
               aria-label="Mini-HBUT 返回顶部"
-              className={`group inline-flex cursor-pointer items-center gap-2 text-left transition-all duration-300 ease-[var(--ease-lusion)] hover:opacity-90 sm:gap-2.5 ${brandCapsuleClass} ${primaryTextClass}`}
+              className={`pointer-events-auto group inline-flex cursor-pointer items-center gap-2 text-left transition-all duration-300 ease-[var(--ease-lusion)] hover:opacity-90 sm:gap-2.5 ${brandCapsuleClass} ${primaryTextClass}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -193,7 +193,7 @@ export default function IglooHud({
               aria-hidden={!heroVisible || inspectorOpen}
               className={`mt-3.5 hidden max-w-[238px] space-y-1 rounded-[10px] border border-white/15 bg-[#14181f]/38 px-3 py-2 backdrop-blur-md transition-all duration-500 ease-[var(--ease-lusion)] md:block ${
                 heroVisible && !inspectorOpen
-                  ? 'translate-y-0 opacity-100'
+                  ? `${isMenuOpen ? 'pointer-events-none' : 'pointer-events-auto'} translate-y-0 opacity-100`
                   : 'pointer-events-none -translate-y-2 opacity-0'
               }`}
             >
@@ -208,69 +208,75 @@ export default function IglooHud({
           </div>
 
           {/* Top-Right: 检视器模式仅显 [ Close ]；常规模式显示紧凑 [ 下载 ] [ 文档 ] [ MENU ] + 首屏 Manifesto */}
-          <div className="pointer-events-auto relative flex shrink-0 flex-col items-end">
+          <div className="pointer-events-none flex shrink-0 flex-col items-end">
             {inspectorOpen ? (
               <button
                 type="button"
                 onClick={onCloseInspector}
                 aria-label="关闭结构检视器"
-                className="igloo-bracket-btn min-h-[38px] bg-white/[0.08] px-4 py-2 text-[13px] tracking-[0.12em] uppercase hover:bg-white/[0.18] sm:min-h-0 sm:text-[12px]"
+                className="pointer-events-auto igloo-bracket-btn min-h-[38px] bg-white/[0.08] px-4 py-2 text-[13px] tracking-[0.12em] uppercase hover:bg-white/[0.18] sm:min-h-0 sm:text-[12px]"
               >
                 <X size={14} strokeWidth={2} aria-hidden="true" />
                 <span>Close</span>
               </button>
             ) : (
               <>
-                <nav aria-label="快捷空间导航" className="flex items-center gap-1.5 sm:gap-2">
-                  {/* 下载（桌面 & 移动端常显；悬停或点击即提前预取版本数据） */}
-                  <button
-                    type="button"
-                    onPointerEnter={dispatchPrefetchRelease}
-                    onClick={() => {
-                      dispatchPrefetchRelease();
-                      handleScrollTarget('download');
-                    }}
-                    className={`igloo-bracket-btn min-h-[38px] px-3.5 py-2 text-[13px] tracking-[0.06em] md:min-h-0 md:px-3.5 md:py-2 md:text-[12px] ${bracketToneClass}`}
-                  >
-                    下载
-                  </button>
+                {/* 独立包裹右上角快捷按钮栏与下拉菜单锚点，彻底隔离下方 Manifesto 占位高度，确保菜单紧贴按钮正下方 10px 且右边缘严格对齐 */}
+                <div className="pointer-events-auto relative">
+                  <nav aria-label="快捷空间导航" className="flex items-center gap-1.5 sm:gap-2">
+                    {/* 下载（桌面 & 移动端常显；悬停或点击即提前预取版本数据） */}
+                    <button
+                      type="button"
+                      onPointerEnter={dispatchPrefetchRelease}
+                      onClick={() => {
+                        dispatchPrefetchRelease();
+                        handleScrollTarget('download');
+                      }}
+                      className={`igloo-bracket-btn min-h-[38px] px-3.5 py-2 text-[13px] tracking-[0.06em] md:min-h-0 md:px-3.5 md:py-2 md:text-[12px] ${bracketToneClass}`}
+                    >
+                      下载
+                    </button>
 
-                  {/* 文档（md+ 展示，移动端收进 MENU） */}
-                  <SmartLink
-                    href="/docs"
-                    onNavigate={closeMenu}
-                    className={`igloo-bracket-btn hidden px-3.5 py-2 text-[12px] tracking-[0.06em] md:inline-flex ${bracketToneClass}`}
-                  >
-                    文档
-                  </SmartLink>
+                    {/* 文档（md+ 展示，移动端收进 MENU） */}
+                    <SmartLink
+                      href="/docs"
+                      onNavigate={closeMenu}
+                      className={`igloo-bracket-btn hidden px-3.5 py-2 text-[12px] tracking-[0.06em] md:inline-flex ${bracketToneClass}`}
+                    >
+                      文档
+                    </SmartLink>
 
-                  {/* MENU 切换角标按钮 */}
-                  <button
-                    ref={menuButtonRef}
-                    type="button"
-                    onClick={() => setMenuOpen((prev) => !prev)}
-                    aria-expanded={isMenuOpen}
-                    aria-controls={HUD_MENU_ID}
-                    aria-label={isMenuOpen ? '关闭导航菜单' : '打开导航菜单'}
-                    className={`igloo-bracket-btn min-h-[38px] px-3.5 py-2 text-[13px] tracking-[0.1em] uppercase md:min-h-0 md:px-3.5 md:py-2 md:text-[12px] ${bracketToneClass}`}
-                  >
-                    {isMenuOpen ? 'CLOSE' : 'MENU'}
-                  </button>
-                </nav>
+                    {/* MENU 切换角标按钮（固定最小宽度防止 MENU <-> CLOSE 切换时左侧按钮水平跳动） */}
+                    <button
+                      ref={menuButtonRef}
+                      type="button"
+                      onClick={() => setMenuOpen((prev) => !prev)}
+                      aria-expanded={isMenuOpen}
+                      aria-controls={HUD_MENU_ID}
+                      aria-label={isMenuOpen ? '关闭导航菜单' : '打开导航菜单'}
+                      className={`igloo-bracket-btn min-h-[38px] min-w-[70px] px-3.5 py-2 text-[13px] tracking-[0.1em] uppercase md:min-h-0 md:min-w-[68px] md:px-3.5 md:py-2 md:text-[12px] ${
+                        isMenuOpen
+                          ? 'bg-[#14181f]/92 text-white shadow-[0_10px_28px_rgba(0,0,0,0.38)] hover:bg-[#14181f]'
+                          : bracketToneClass
+                      }`}
+                    >
+                      {isMenuOpen ? 'CLOSE' : 'MENU'}
+                    </button>
+                  </nav>
 
-                {/* Igloo 深色磨砂玻璃下拉菜单 */}
-                <div
-                  id={HUD_MENU_ID}
-                  role="region"
-                  aria-label="站点导航菜单"
-                  aria-hidden={!isMenuOpen}
-                  data-lenis-prevent=""
-                  className={`absolute top-[calc(100%+12px)] right-0 z-[50] max-h-[calc(100svh-104px)] w-[min(304px,calc(100vw-32px))] overflow-y-auto rounded-[14px] border border-white/15 bg-[#14181f]/92 p-5 text-white shadow-[0_24px_64px_rgba(0,0,0,0.52)] backdrop-blur-xl transition-all duration-300 ease-[var(--ease-lusion)] ${
-                    isMenuOpen
-                      ? 'visible pointer-events-auto translate-y-0 opacity-100'
-                      : 'invisible pointer-events-none -translate-y-2 opacity-0'
-                  }`}
-                >
+                  {/* Igloo 深色磨砂玻璃下拉菜单：直接锚定在快捷按钮栏正下方 10px，右边缘与 CLOSE 按钮 1:1 垂直对齐 */}
+                  <div
+                    id={HUD_MENU_ID}
+                    role="region"
+                    aria-label="站点导航菜单"
+                    aria-hidden={!isMenuOpen}
+                    data-lenis-prevent=""
+                    className={`absolute top-[calc(100%+10px)] right-0 z-[50] max-h-[calc(100svh-96px)] w-[min(304px,calc(100vw-32px))] origin-top-right overflow-y-auto rounded-[14px] border border-white/15 bg-[#14181f]/92 p-5 text-white shadow-[0_24px_64px_rgba(0,0,0,0.52)] backdrop-blur-xl transition-all duration-300 ease-[var(--ease-lusion)] ${
+                      isMenuOpen
+                        ? 'visible pointer-events-auto translate-y-0 scale-100 opacity-100'
+                        : 'invisible pointer-events-none -translate-y-2 scale-[0.98] opacity-0'
+                    }`}
+                  >
                   <p className="text-[12px] tracking-[0.14em] text-white/55 uppercase sm:text-[11px] sm:tracking-[0.16em]">
                     {'////// NAVIGATION'}
                   </p>
@@ -360,6 +366,7 @@ export default function IglooHud({
                       className="shrink-0 text-white/60 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white"
                     />
                   </a>
+                  </div>
                 </div>
 
                 {/* 首屏 Manifesto（仅 md+ & scrollProgress < 0.08，柔雾微底防止背后 3D 深色积木经过时降对比度） */}
@@ -367,7 +374,7 @@ export default function IglooHud({
                   aria-hidden={!heroVisible || isMenuOpen}
                   className={`mt-3.5 hidden max-w-[26ch] rounded-[10px] border border-white/15 bg-[#14181f]/36 px-3.5 py-2.5 text-right backdrop-blur-md transition-all duration-500 ease-[var(--ease-lusion)] md:block ${
                     heroVisible && !isMenuOpen
-                      ? 'translate-y-0 opacity-100'
+                      ? 'pointer-events-auto translate-y-0 opacity-100'
                       : 'pointer-events-none -translate-y-2 opacity-0'
                   }`}
                 >

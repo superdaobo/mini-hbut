@@ -1,246 +1,141 @@
-import { DocCard, DocCardGrid, DocHeader, DocSection, DefinitionList } from '@/components/docs/Doc';
+import {
+  Callout,
+  CodeBlock,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+} from '@/components/docs/Doc';
+import { ENDPOINT_FACTS, PORT_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 
-const builtInModules: ReadonlyArray<readonly [id: string, name: string, desc: string]> = [
-  ['hecheng_hugongda', '合成湖工大', '默认 order=1，远程模块，来自 DEFAULT_MODULE_CENTER 与网站模块产物。'],
-  ['jump_out_hbut', '跳出湖工大', '跳一跳风格小游戏，走 manifest_url 下载或远程打开链路。'],
-  ['hbut_2048', '2048 湖工大版', '内置入口不依赖线上 catalog，避免 catalog 滞后导致入口消失。'],
-  ['clumsy_bird_hbut', '笨鸟先飞', '飞行点击类小游戏，构建后进入 website/public/modules。'],
-  ['hbut_monopoly', '湖工大富翁', '校园投骰经营小游戏，模块包同样发布到 main、dev、latest。'],
-  ['hbut_miner', '湖工矿工', '抓取类小游戏，module.json 指向 source_dir=project。'],
-  ['hbut_memory_match', '湖工记忆牌', '翻牌配对模块，入口为 index.html。'],
-  ['hbut_gomoku', '湖工五子棋', '本地双人五子棋，是网站模块契约覆盖的新增游戏之一。'],
+const securityPillars: Array<{ term: string; desc: string }> = [
+  {
+    term: `1. 独立端口跨源隔离（${PORT_FACTS.moduleContentOrigin}）`,
+    desc: `模块静态资源包由独立的本地回环服务监听 ${PORT_FACTS.moduleContentOrigin}（可通过 ${PORT_FACTS.moduleContentPortEnvVar} 覆盖），与承载核心教务接口的 ${PORT_FACTS.httpBridgeOrigin} 业务 Bridge 形成浏览器同源策略（SOP）级物理隔离。`,
+  },
+  {
+    term: '2. 受限 iframe sandbox 与 Zip Slip 防护',
+    desc: '模块宿主（MoreModuleHostView.vue）在受限 iframe sandbox 中挂载模块页面；Rust 解包层（module_bundle.rs）通过 enclosed_name() 与缓存根目录前缀断言阻断任何包含 .. 的目录穿越攻击。',
+  },
+  {
+    term: '3. Ed25519 规范化清单验签与防回放',
+    desc: 'module_manifest.rs 对 manifest.json 除 signature 外的全部字段按 BTreeMap 键字典序无空白 UTF-8 规范化字节执行 Ed25519 验签（校验内置信任根 key_id），强制验证 bundle.zip 的 package_sha256，并通过单调递增的 release_seq 阻断 CDN 旧清单降级回放。',
+  },
+  {
+    term: '4. 页面级权限交集与受控请求代理',
+    desc: '模块绝不直接接触学校 Cookie！若模块声明了已登记的受控请求能力并经用户在首次打开页面时勾选授权，module_session_fetch.rs 仅允许传入参数值（锁死白名单 host/method/path，单次响应上限 2 MB、表单上限 4 KB、超时上限 15s），由 Rust 代发请求并在返回前强制剥离所有 Set-Cookie 头；切号后在途请求立即作废。',
+  },
 ];
 
-const manifestFields: ReadonlyArray<readonly [field: string, desc: string]> = [
-  ['catalog.json', '渠道级远程目录，包含 schema_version、generated_at、channel、source_channel 和 modules 列表。'],
-  ['manifest.json', '单模块发布清单，模块中心会通过 manifest_url 获取它。'],
-  ['package_url', '主 bundle.zip 下载地址，桌面端准备本地包、移动端下载缓存都依赖它。'],
-  ['package_urls', '候选下载地址列表，more_modules 会去重并按场景选择。'],
-  ['package_sha256', '模块压缩包完整性校验值，Tauri 与 Capacitor 本地缓存都使用它判断是否需要刷新。'],
-  ['package_size', '发布脚本记录的 bundle 大小，用于发布治理和排错。'],
-  ['entry_path', '模块 HTML 入口，默认 index.html，不能包含 .. 这类越界路径。'],
-  ['open_url', '远程直开兜底地址，Web 或移动端无法本地预览时使用。'],
-  ['min_compatible_version', '最低兼容版本，MoreView.vue 会结合当前 App 版本做兼容判断。'],
+const manifestFields: Array<readonly [field: string, rule: string]> = [
+  ['module_id / version / channel', '唯一模块标识、语义化版本号与发布渠道（main / dev / latest）。'],
+  ['release_seq', '单调递增无符号整数，客户端拒绝回退加载低于本地已记录序号的旧清单。'],
+  ['package_url / package_sha256', '模块压缩包 bundle.zip 地址与 64 位 SHA-256 摘要，验签通过后才作为解包依据。'],
+  ['entry_path / min_compatible_version', '模块入口相对路径（默认 index.html，禁 ..）与最低客户端版本要求。'],
+  ['permissions / capabilities', '模块声明的细粒度能力集合，客户端与内置安全上限取交集后交由用户按页面勾选或随时撤销。'],
+  ['signature { alg, key_id, value }', '固定 alg = "ed25519"，匹配客户端内置公钥环 key_id，value 为无填充 base64url 64 字节签名。'],
 ];
 
-const runtimeFlow: readonly string[] = [
-  'MoreView.vue 首先读取远程配置 module_center，再调用 buildModuleCenterCards 合并 DEFAULT_MODULE_CENTER、配置 modules 与 catalogModules。',
-  'normalizeModuleCenterEntry 会把 id、name、kind、order、key_required、view、min_compatible_version 和 manifest_url 归一化。',
-  '用户点击远程模块后，MoreView.vue 拉取 manifest.json，检查版本兼容，再调用 prepareAndOpenModule。',
-  'prepareAndOpenModule 在桌面端优先走 prepare_module_bundle；在 Capacitor 端走本地 Filesystem 下载解压；在 Web 端走 remote-site 远程预览。',
-  'MoreModuleHostView.vue 接收会话后通过 normalizeModuleHostSessionPayload 和 resolveModuleHostPreviewSource 修正 preview_url、preview_mode、open_url 和本地缓存路径。',
-];
+const moduleBuildSnippet = `# 1. 从 website/modules-src/ 构建全部已启用模块（自动跳过 disabled: true 模块）
+node scripts/build_website_modules.mjs
 
-const previewModes: ReadonlyArray<readonly [mode: string, desc: string]> = [
-  ['tauri-local', '桌面端本地桥接模式，preview_url 指向 http://127.0.0.1:4399/module_bundle/content/...。'],
-  ['capacitor-local', '移动端本地文件模式，Filesystem 写入 Directory.Data 后通过 toNativeFileSrc 转换本地 URL。'],
-  ['remote-site', '远程站点模式，使用 open_url 或远程候选地址直接在宿主 iframe 中打开。'],
-];
+# 2. 对生成的 manifest.json 执行 Ed25519 规范化字节签名并校验产物
+node scripts/module_manifest_signer.mjs
+node apps/client/scripts/verify_module_artifact.mjs
 
-const nativeBundleFlow: readonly string[] = [
-  'apps/client/src-tauri/src/modules/module_bundle.rs 使用 MODULE_CACHE_ROOT=more_modules，把模块按 channel/module_id/version 缓存在 AppCache 下。',
-  'ModuleBundlePrepareRequest 接收 channel、module_id、version、package_url、package_urls、package_sha256、entry_path 和 min_compatible_version。',
-  'prepare_module_bundle 会优先检查本地 metadata 与 package_sha256，命中时直接返回 ModuleBundlePrepareResult。',
-  '未命中缓存时下载 bundle.zip，校验 sha256，解压 site 内容，写入 bundle.zip 和 metadata。',
-  'build_preview_url 生成本地预览地址，open_module_bundle_window 可打开独立模块窗口。',
-  'resolve_module_bundle_file 负责把本地桥接 URL 映射回缓存目录文件，并阻断越界路径；文档中把这类风险称为 zip slip 防护。',
-];
-
-const buildFlow: readonly string[] = [
-  'scripts/build_website_modules.mjs 从 website/modules-src 扫描每个 module.json，跳过 disabled=true 的模块。',
-  'module.json 至少要声明 id、name、entry_path，可选 source_dir、dist_dir、order、icon、key_required、min_compatible_version 和 release_notes。',
-  '脚本会在模块 source_dir 内执行 npm ci 或 npm install，再执行 npm run build，读取 dist_dir 作为静态站点产物。',
-  'PUBLISH_CHANNELS 固定为 main、dev、latest；每个渠道都会写入 website/public/modules/{channel}/{moduleId}。',
-  '每个模块版本目录包含 site、bundle.zip、manifest.json；模块根目录也会写一份最新 manifest.json。',
-  '发布 manifest 会记录 published_channel 和 source_channel，catalog.json 按 order 排序，供客户端模块中心拉取。',
-];
-
-const maintenanceChecks: readonly string[] = [
-  '新增模块时先补 website/modules-src/{id}/module.json，再确认源码目录、构建脚本、dist_dir 和 entry_path 都存在。',
-  '发布前运行 scripts/build_website_modules.mjs 需要注意它是写入型脚本，会安装依赖、构建模块并覆盖 website/public/modules。',
-  '模块入口异常时先检查 catalog.json、manifest.json、package_url、package_sha256、bundle.zip 和 preview_url。',
-  '桌面本地桥异常时检查 canUseLocalModuleBridgePreview、prepare_module_bundle 返回值、bundle_path 和 /module_bundle/content 路由。',
-  '移动端本地包异常时检查 Capacitor、Filesystem、toNativeFileSrc、local_preview_url 与 preview_mode=capacitor-local。',
-  '调试桥可通过 debug_reset_more_modules 清理模块缓存，但只能在明确开启调试桥和本地 token 正确时使用。',
-];
-
-const evidence: readonly string[] = [
-  '入口合并：apps/client/src/utils/module_center.js 的 DEFAULT_MODULE_CENTER、normalizeModuleCenterEntry、buildModuleCenterCards。',
-  '远程目录与缓存：apps/client/src/utils/more_modules.js 的 MODULE_CDN_BASE、hbu_more_module_state_v1、hbu_more_module_catalog_cache_v1、hbu_more_module_manifest_cache_v1、hbu_more_module_remote_source_rotation_v1。',
-  '用户入口：apps/client/src/components/MoreView.vue 的 catalog 拉取、manifest 检查、isManifestVersionCompatible、prepareAndOpenModule 和导航 payload。',
-  '宿主入口：apps/client/src/components/MoreModuleHostView.vue 与 apps/client/src/App.vue 的 more_module_host、moduleHostSession、preview_url 修复逻辑。',
-  '桌面本地包：apps/client/src-tauri/src/modules/module_bundle.rs 的 ModuleBundlePrepareRequest、ModuleBundlePrepareResult、prepare_module_bundle、open_module_bundle_window、resolve_module_bundle_file。',
-  'HTTP 桥：apps/client/src-tauri/src/http_server.rs 的 /module_bundle/prepare、/module_bundle/open、/module_bundle/content、/debug/reset_more_modules。',
-  '构建脚本：scripts/build_website_modules.mjs 与 website/modules-src/*/module.json。',
-  '专项验证：apps/client/scripts/test_more_module_bridge.mjs 与 apps/client/src/utils/website_game_modules_contract.spec.ts。',
-];
+# 3. 清理历史冗余模块版本目录，控制静态部署仓库体积膨胀
+node scripts/prune_website_module_versions.mjs`;
 
 export default function ModuleSystem() {
   return (
     <>
       <DocHeader
         section="开发者文档"
-        title="模块系统"
-        lead="模块系统把应用内“更多”页面、网站模块构建产物、Tauri 本地 bundle 桥接、Capacitor 本地缓存和远程 open_url 兜底连接起来。它不是简单 iframe 列表，而是一条从模块中心到运行时宿主的完整发布与加载链路。"
+        title="动态模块与跨源沙箱系统"
+        lead={`本页面向扩展模块与小游戏开发者，深入解析 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）动态模块从源码构建、Ed25519 清单签名、${PORT_FACTS.moduleContentOrigin} 跨源沙箱加载，到受控会话请求代理与 Mini-HBUT Game SDK v1 的完整工程闭环。`}
       />
 
-      <DocSection id="module-center" title="模块中心">
-        <p>
-          <code>apps/client/src/utils/module_center.js</code> 提供 DEFAULT_MODULE_CENTER、normalizeModuleCenterEntry 和
-          buildModuleCenterCards。内置模块优先保证入口稳定，远程 catalog 再补充 manifest_url、描述、排序和兼容信息。
-        </p>
-        <ul>
-          <li>远程模块默认渠道是 main，也支持 dev 和 latest。</li>
-          <li>配置 modules、远程 catalogModules 与内置 DEFAULT_MODULE_CENTER 会按 id 合并。</li>
-          <li>内置游戏入口不依赖线上 catalog，避免远程目录滞后导致入口消失。</li>
-        </ul>
+      <DocSection id="sandbox-and-signing" title="1. 四重纵深安全模型：跨源端口、验签与无 Cookie 代理">
+        <DefinitionList items={securityPillars} />
+        <Callout tone="info" title="生产签名链强制闭环">
+          未签名、签名篡改、未知 <code>key_id</code> 或 <code>release_seq</code> 回退的模块包在生产客户端中会被{' '}
+          <code>module_manifest.rs</code> 直接拦截拒绝解包，确保即使静态 CDN 遭遇缓存投毒也无法在端侧执行未授权代码。
+        </Callout>
       </DocSection>
 
-      <DocSection id="remote-catalog" title="远程目录">
+      <DocSection id="manifest-contract" title="2. 模块发布清单（manifest.json）核心字段契约">
         <p>
-          <code>apps/client/src/utils/more_modules.js</code> 使用 MODULE_CDN_BASE 指向模块 CDN。运行时缓存包含
-          hbu_more_module_state_v1、hbu_more_module_catalog_cache_v1、hbu_more_module_manifest_cache_v1 和
-          hbu_more_module_remote_source_rotation_v1。
+          线上模块目录托管于 <code>{ENDPOINT_FACTS.modulesBaseUrl}</code>（分设 <code>main</code>、<code>dev</code>、<code>latest</code> 渠道），单模块清单关键结构如下：
         </p>
-        <ul>
-          <li>catalog.json 是渠道入口；manifest.json 是单模块发布入口。</li>
-          <li>远程候选地址会在当前 CDN、GitHub raw 和代理之间选择，但 iframe 打开时会避开常见代理。</li>
-          <li>缓存只是可用性兜底，不能当作发布成功证明。</li>
-        </ul>
-      </DocSection>
-
-      <DocSection id="built-in-modules" title="内置模块清单">
         <table>
           <thead>
             <tr>
-              <th>模块</th>
-              <th>id</th>
-              <th>说明</th>
+              <th>清单字段</th>
+              <th>校验与运行时语义</th>
             </tr>
           </thead>
           <tbody>
-            {builtInModules.map(([id, name, desc]) => (
-              <tr key={id}>
-                <td>{name}</td>
-                <td>
-                  <code>{id}</code>
-                </td>
-                <td>{desc}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </DocSection>
-
-      <DocSection id="manifest-fields" title="manifest 字段契约">
-        <table>
-          <thead>
-            <tr>
-              <th>字段</th>
-              <th>说明</th>
-            </tr>
-          </thead>
-          <tbody>
-            {manifestFields.map(([field, desc]) => (
+            {manifestFields.map(([field, rule]) => (
               <tr key={field}>
                 <td>
                   <code>{field}</code>
                 </td>
-                <td>{desc}</td>
+                <td>{rule}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </DocSection>
 
-      <DocSection id="runtime-flow" title="运行时打开链路">
-        <ol>
-          {runtimeFlow.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ol>
-        <h3>预览模式</h3>
-        <DefinitionList
-          items={previewModes.map(([mode, desc]) => ({
-            term: <code className="font-mono text-[14px]">{mode}</code>,
-            desc,
-          }))}
-        />
-      </DocSection>
-
-      <DocSection id="tauri-bundle-bridge" title="Tauri 本地 bundle 桥">
+      <DocSection id="game-sdk-v1" title="3. Mini-HBUT Game SDK v1 与 12 款官方模块">
+        <p>
+          所有校园小游戏源码集中存放在 <code>website/modules-src/</code> 下（当前共启用 11 款湖工主题游戏及 <code>more_panel</code> 游乐场总面板，涵盖支持在线双人联机的{' '}
+          <code>hbut_gomoku</code>、<code>hecheng_hugongda</code>、<code>jump_out_hbut</code>、<code>hbut_2048</code>、<code>clumsy_bird_hbut</code>、<code>hbut_monopoly</code>、<code>hbut_miner</code>、<code>hbut_memory_match</code>、<code>hbut_stack</code>、<code>hbut_parking</code>、<code>hbut_match3</code>），并共享统一的{' '}
+          <strong>Mini-HBUT Game SDK v1（<code>website/modules-src/_sdk/</code>）</strong>：
+        </p>
         <ul>
-          {nativeBundleFlow.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </DocSection>
-
-      <DocSection id="build-publish" title="构建与发布链">
-        <ul>
-          {buildFlow.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </DocSection>
-
-      <DocSection id="security-boundary" title="模块安全边界">
-        <ul>
-          <li>模块包可以渲染独立 HTML/JS，因此入口和远程来源必须来自受控 catalog 与 manifest。</li>
-          <li>package_sha256 是完整性检查，不等同于发布者身份认证；安全隐私页已说明它不是非对称签名。</li>
           <li>
-            entry_path 和 zip entry 都必须禁止绝对路径、<code>.</code>、<code>..</code>，防止 zip slip 或目录越界。
+            <strong>自适应视口与手势协议</strong>：通过受控 <code>postMessage</code> 上报 <code>mini-hbut:module-size</code> 与安全区边距，无缝适配桌面宽屏与移动端刘海/底部手势条。
           </li>
-          <li>MoreModuleHostView.vue 只能消费归一化后的 preview_url，不能直接信任远程 payload。</li>
+          <li>
+            <strong>积分、湖工币与防作弊结算会话</strong>：对接 <code>GameCenterView.vue</code> 能力驱动网关，支持校验局内会话、上传排行榜分数（前端强制执行 PII 脱敏白名单，严禁暴露真实学号）与每日任务结算。
+          </li>
         </ul>
       </DocSection>
 
-      <DocSection id="maintenance-checklist" title="模块维护清单">
-        <ol>
-          {maintenanceChecks.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ol>
-      </DocSection>
-
-      <DocSection id="verification" title="验证入口">
-        <h3>
-          <code>apps/client/scripts/test_more_module_bridge.mjs</code>
-        </h3>
+      <DocSection id="build-and-prune" title="4. 模块打包、签名与历史版本治理流水线">
+        <CodeBlock code={moduleBuildSnippet} lang="bash" />
         <p>
-          该脚本读取远程 catalog.json、manifest.json，调用 /module_bundle/prepare，确认返回的 preview_url 命中
-          /module_bundle/content，并抽取 HTML 与资源文本确认不是占位页。
-        </p>
-        <h3>
-          <code>website_game_modules_contract.spec.ts</code>
-        </h3>
-        <p>
-          该契约测试确认 website/modules-src 中的游戏与 DEFAULT_MODULE_CENTER 对齐，覆盖 hbut_gomoku、hbut_2048
-          等模块入口，并检查宿主不会在移动端使用桌面本地桥 URL。
+          在 GitHub Actions 中，<code>.github/workflows/website-modules.yml</code> 负责自动编译 <code>website/modules-src/</code> 下的已启用模块、注入生产签名，并与 <code>website-next/public/</code> 线上静态站点产物合并至 <code>website-pages</code> 分支的 <code>/modules</code> 目录原子发布。
         </p>
       </DocSection>
 
-      <DocSection id="source-evidence" title="源码证据索引">
+      <DocSection id="source-evidence" title="5. 受控源码与门禁脚本索引">
         <ul>
-          {evidence.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
+          <li>
+            <strong>Rust 验签、解包与受控代理</strong>：<code>apps/client/src-tauri/src/modules/module_manifest.rs</code>、<code>apps/client/src-tauri/src/modules/module_bundle.rs</code>、<code>apps/client/src-tauri/src/modules/module_session_fetch.rs</code>、<code>apps/client/src-tauri/src/modules/module_instance_registry.rs</code>。
+          </li>
+          <li>
+            <strong>前端宿主与页面级权限控制</strong>：<code>apps/client/src/components/MoreView.vue</code>、<code>apps/client/src/components/MoreModuleHostView.vue</code>、<code>apps/client/src/components/GameCenterView.vue</code>、<code>apps/client/src/utils/module_controlled_request.ts</code>。
+          </li>
+          <li>
+            <strong>SDK、签名与清理工具链</strong>：<code>website/modules-src/_sdk/</code>、<code>scripts/build_website_modules.mjs</code>、<code>scripts/module_manifest_signer.mjs</code>、<code>scripts/prune_website_module_versions.mjs</code>、<code>apps/client/scripts/sign_module_manifest.mjs</code>、<code>apps/client/scripts/check_module_signing_material.mjs</code>。
+          </li>
         </ul>
       </DocSection>
 
-      <DocSection id="further-reading" title="继续阅读">
-        <DocCardGrid cols={3}>
-          <DocCard title="扩展模块" href="/docs/extensions">
-            用户侧扩展模块说明。
-          </DocCard>
-          <DocCard title="构建与发布" href="/docs/build-release">
-            构建发布与 website modules 产物治理。
-          </DocCard>
-          <DocCard title="安全与隐私" href="/docs/security-privacy">
-            模块包、远程内容、hash 和调试桥安全边界。
-          </DocCard>
-        </DocCardGrid>
-      </DocSection>
+      <DocCardGrid cols={3}>
+        <DocCard title="扩展模块与游乐场指南" href="/docs/extensions">
+          从用户视角查看 12 款已发布小游戏玩法与学习通套件入口。
+        </DocCard>
+        <DocCard title="构建发布与双渠道部署" href="/docs/build-release">
+          了解 website-modules.yml 如何与四大官网部署流水线协同工作。
+        </DocCard>
+        <DocCard title="安全与隐私白皮书" href="/docs/security-privacy">
+          查阅动态模块、应用中心子窗口与本机 Bridge 的完整隔离边界。
+        </DocCard>
+      </DocCardGrid>
     </>
   );
 }

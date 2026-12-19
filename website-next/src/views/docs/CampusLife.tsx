@@ -1,147 +1,181 @@
-import { DocCard, DocCardGrid, DocHeader, DocSection } from '@/components/docs/Doc';
+import {
+  Callout,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+} from '@/components/docs/Doc';
+import { ENDPOINT_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 
 interface LifeModule {
   id: string;
   title: string;
   entry: string;
-  source: string;
+  loginRequirement: string;
+  sources: string[];
   usage: string[];
   states: string[];
 }
 
 const lifeModules: LifeModule[] = [
   {
-    id: 'campus-code',
-    title: '校园码',
-    entry: '首页 -> 一码通 -> 校园码。',
-    source:
-      'apps/client/src/components/CampusCodeView.vue、apps/client/src-tauri/src/modules/one_code.rs、apps/client/src-tauri/src/modules/electricity.rs',
-    usage: [
-      '校园码页面用于生成一卡通二维码，顶部会显示在线模式或高能模式。在线模式依赖一卡通接口，高能模式会在配置允许时走本地离线签发逻辑。',
-      '二维码区域会展示校园卡余额、二维码状态和手动刷新按钮。支付成功、二维码已使用、非法码、余额不足等状态会转换成用户可读提示。',
-      '如果本地二维码编码失败，页面会回退为图片二维码；如果没有可用文本，会显示“暂无可用二维码，请点击刷新”。',
-    ],
-    states: [
-      '需要登录并具备一卡通会话；校园码配置加载失败会显示校园码配置加载失败。',
-      '高能模式只有在远程配置允许离线签发时可用，不能把它理解成永远可用的脱网支付能力。',
-      '余额不足只表示当前接口返回的校园卡状态，仍需要以一卡通官方余额为准。',
-    ],
-  },
-  {
     id: 'electricity',
-    title: '电费查询',
-    entry: '首页 -> 一码通 -> 电费查询；也可从首页默认快捷入口进入。',
-    source:
-      'apps/client/src/components/ElectricityView.vue、apps/client/src-tauri/src/modules/electricity.rs、apps/client/src/utils/static_resource_cache.js',
+    title: '1. 双计费宿舍电费与用电趋势',
+    entry: '首页 → 一码通 → 电费查询（或快捷入口 / 手机桌面电费小组件）',
+    loginRequirement: '需融合门户 / 一码通会话',
+    sources: [
+      'apps/client/src/components/ElectricityView.vue',
+      'apps/client/src/utils/dorm_selection.ts',
+      'apps/client/src/utils/static_resource_cache.js',
+      'apps/client/src-tauri/src/modules/electricity.rs',
+      'apps/client/src-tauri/src/http_client/electricity.rs',
+    ],
     usage: [
-      '第一次使用需要选择宿舍楼层和房间。页面会合并“照明N层”和“空调N层”两类楼层，双计费宿舍会同时展示照明用电和空调用电。',
-      '查询结果展示电费余额、剩余电量、更新时间和余额不足/运行正常状态；低于阈值时页面会突出余额不足。',
-      '房间选择会保存为 last_dorm_selection、last_dorm_selection_label 和 last_dorm_ac_room，通知中心可复用该宿舍信息做电费提醒。',
+      '首次进入按校区与楼栋选择寝室后，客户端会自动识别并合并同一楼层的「照明 N 层」与「空调 N 层」房间映射，同屏并列展示照明电表与空调电表实时余额、剩余度数及状态标签。',
+      '支持查看近期用电变化与月度趋势统计，低于设定阈值时高亮预警；已绑定的可读房间名会自动同步给后台低电量提醒任务与毛玻璃桌面小组件。',
+      `全校宿舍楼栋字典通过远程静态资源清单（${ENDPOINT_FACTS.dormitoryManifestUrl}）按需拉取并缓存在本地，无需等待客户端发版即可热更新新校区或调整后的楼栋树。`,
     ],
     states: [
-      '宿舍数据加载失败时会显示加载宿舍数据失败；余额查询失败会展示查询失败或网络错误。',
-      '支持 fetchWithCache 离线缓存；后端会使用 electricity_cache，网络失败时可能显示上次成功数据和 sync_time。',
-      '空调用电只有在当前宿舍存在空调端房间映射时展示，没有空调计费时不会强行显示空调卡片。',
+      '宿舍字典采用「内存 → 本地持久化缓存 → 远程 app-resources 清单」三级回退；电费余额写入 SQLite electricity_cache，弱网或一卡通夜间结算时展示上次成功快照与 sync_time。',
+      '单电表老宿舍楼仅展示照明卡片，不会强行渲染空白空调电表。',
     ],
   },
   {
-    id: 'transactions',
-    title: '交易记录',
-    entry: '首页 -> 一码通 -> 交易记录。',
-    source:
-      'apps/client/src/components/TransactionHistory.vue、apps/client/src-tauri/src/modules/transaction.rs、apps/client/src-tauri/src/lib.rs',
+    id: 'campus-code-and-transactions',
+    title: '2. 动态校园码、交易流水与校园宽带',
+    entry: '首页 → 一码通 → 校园码 / 交易记录 / 校园宽带',
+    loginRequirement: '需融合门户 / 一码通会话',
+    sources: [
+      'apps/client/src/components/CampusCodeView.vue',
+      'apps/client/src/components/TransactionHistory.vue',
+      'apps/client/src/components/BroadbandView.vue',
+      'apps/client/src-tauri/src/modules/one_code.rs',
+      'apps/client/src-tauri/src/modules/transaction.rs',
+    ],
     usage: [
-      '交易记录用于查看一卡通流水，通常同步近一年记录，按月份拉取消费、充值、图书/打印等记录。',
-      '页面会按记录名称映射图标和颜色，方便区分食堂、超市、图书、打印等场景。',
-      '导出中心可按交易记录月份汇总导出，但浏览器模式不支持交易记录导出。',
+      '动态校园码（CampusCodeView）：生成食堂档口、门禁与消费机可用的一卡通动态二维码，实时显示卡余额、扫码支付结果反馈与一键手动刷新（注：教师端另有独立的禁用付款码身份核验视图）。',
+      `一码通交易流水（TransactionHistory）：按月拉取消费与充值账单，自动按食堂、商超、淋浴、打印等场景匹配语义图标；${PRODUCT_FACTS.versionTag} 新增服务端「余额明细」独立 Tab 与分类筛选，账目核对更清晰。`,
+      '教育网校园宽带（BroadbandView）：每次打开基于当前一码通会话实时签发一次性未消费票据（tid），支持应用内一键跳转官方宽带充值查询页或生成专属二维码供手机扫码办理。',
     ],
     states: [
-      '此功能仅在首次登录后有效，长期未登录可能导致查询失败；无法加载时优先退出后重新登录。',
-      '支持 offline 和 sync_time 标识；后端使用 transaction_cache 做失败兜底，接口返回失败时显示获取数据失败。',
-      '月份为空不一定是错误，可能是该月没有一卡通流水。',
+      '交易记录支持 transaction_cache 离线回退与导出中心按月汇总导出；校园宽带的 tid 票据具有一次性时效，重新进入页面会自动重新签发。',
+      '原「体育场馆（SportsVenueView）」因强依赖校内专网 172.16.54.20 且外网无法直达，首页默认隐藏以杜绝外网死入口。',
     ],
   },
   {
-    id: 'library',
-    title: '图书查询',
-    entry: '首页 -> 资源 -> 图书查询。',
-    source: 'apps/client/src/components/LibraryView.vue、apps/client/src-tauri/src/lib.rs、apps/client/src/utils/axios_adapter.ts',
+    id: 'library-search-and-dual-reserve',
+    title: '3. 馆藏图书检索与「原生 + 超星」双轨图书馆预约',
+    entry: '首页 → 校园资源 → 图书查询；首页 → 学习通 → 图书馆预约 / 预约',
+    loginRequirement: '馆藏检索免登录 · 选座与空间预约需超星/门户登录',
+    sources: [
+      'apps/client/src/components/LibraryView.vue',
+      'apps/client/src/components/LibraryReserveView.vue',
+      'apps/client/src/components/ChaoxingReserveView.vue',
+      'apps/client/src-tauri/src/http_client/library.rs',
+      'apps/client/src-tauri/src/modules/library_reserve.rs',
+      'apps/client/src-tauri/src/modules/library_reserve_embed.rs',
+    ],
     usage: [
-      '图书查询用于馆藏检索。输入关键词、题名或 ISBN 后点击搜索图书，结果列表展示书名、作者、出版社、馆藏状态等摘要。',
-      '筛选区可清空筛选；点击条目会打开图书详情，查看馆藏位置、索书号、可借状态等字段。',
-      '字典加载失败不阻断主流程，用户仍可直接按关键词搜索；结果支持分页和筛选。',
+      '馆藏检索（LibraryView，免登录）：按书名、作者或 ISBN 检索图书馆 OPAC 目录，查看索书号、馆藏楼层架位与在馆可借册数（带 library_public_cache 缓存兜底）。',
+      '原生图书馆预约（LibraryReserveView）：采用清爽原生四 Tab 面板——完整支持「静音仓」与「研讨室」从时段选择、同伴填表到提交预约的全流程，「座位预约」实时余量查询，以及「我的预约」统一查看与取消。',
+      '内嵌官方预约（ChaoxingReserveView）：由于座位快速预约最终提交强制要求真人点击超星行为验证码（cxCaptcha），客户端同步提供直达官方座位/静音仓/研讨室页面的内嵌模块——桌面端走独立 Rust 子 WebView、iOS 走本地 Bridge 反向代理沙箱、Android 按需无缝唤起浏览器，两条轨道优势互补。',
     ],
     states: [
-      '没有输入关键词时提示请输入图书关键词；没有结果时显示暂无检索结果。',
-      '检索失败显示图书检索失败；图书详情失败显示加载图书详情失败；后端 library_public_cache 可做公共馆藏查询兜底。',
-      '图书服务依赖图书馆站点和后端代理，不应承诺所有馆藏字段都完整。',
+      '查看与取消本人预约统一收敛在原生「图书馆预约 → 我的预约」面板，避免双入口状态割裂；未建立超星会话时页面会展示一键登录引导。',
     ],
   },
   {
-    id: 'campus-map',
-    title: '校园地图',
-    entry: '首页 -> 资源 -> 校园地图。',
-    source:
-      'apps/client/src/components/CampusMapView.vue、apps/client/src-tauri/src/lib.rs、apps/client/src/utils/static_resource_cache.js',
+    id: 'dual-campus-maps',
+    title: '4. 双地图体系：高清照片地图 vs 腾讯智慧校园导览',
+    entry: '首页 → 校园资源 → 校园地图 / 校园导览',
+    loginRequirement: '全部免登录即用',
+    sources: [
+      'apps/client/src/components/CampusPhotoMapView.vue',
+      'apps/client/src/components/CampusMapView.vue',
+      'apps/client/src/features/campus-guide/views/CampusGuideShell.vue',
+    ],
     usage: [
-      '校园地图提供 A/B 两套静态地图图片。打开后支持缩放、拖拽和手势查看，适合移动端放大定位楼栋。',
-      '地图图片会自动缓存到本地；缓存失败时回退远程 URL，不阻断展示。',
-      '页面支持唤起微信小程序；唤起失败时会提示手动复制口令到微信打开。',
+      '照片版校园地图（CampusPhotoMapView）：提供高分辨率手绘/航拍静态地图，支持双指无级缩放、拖拽定位教学楼与实验楼，首次打开后自动缓存图片至本机，地下室无网亦可秒开查楼。',
+      '腾讯地图版校园导览（CampusGuideShell，含 20+ 专属子视图）：完整接入矢量交互地图，支持分类检索教学楼/食堂/快递点 POI 详情与语音讲解、多主题游览路线、校内摆渡车站点路线、校园活动日历、云游解谜线索以及地标打卡生成专属纪念明信片/校友卡。',
     ],
     states: [
-      '地图图片加载失败会进入图片错误兜底，用户可切换另一张地图或稍后重试。',
-      '微信小程序跳转受系统、浏览器和微信安装状态影响，不能保证每个平台都能直接打开。',
-      '导出中心的校园地图缓存只导出已命中的缓存，未打开过地图时可能显示未命中校园地图缓存。',
+      '两套地图在首页「校园资源」并列独立呈现：查楼号平面图选「校园地图」最快，需要实时 GPS 定位寻路、听语音导览或新生逛校打卡选「校园导览」。',
     ],
   },
   {
-    id: 'resource-share',
-    title: '资料分享',
-    entry: '首页 -> 资源 -> 资料分享。',
-    source:
-      'apps/client/src/components/ResourceShareView.vue、apps/client/src-tauri/src/lib.rs、apps/client/src/utils/remote_config.ts',
+    id: 'towergo',
+    title: '5. 小塔出行（共享电动车实时找车）',
+    entry: '首页 → 校园资源 → 小塔出行',
+    loginRequirement: '免登录即用（定位权限按需开启）',
+    sources: [
+      'apps/client/src/components/TowerGoView.vue',
+      'apps/client/src/components/towergo/useTowerGoMap.ts',
+      'apps/client/src/utils/towergo_api.ts',
+      'apps/client/src/utils/towergo_map.ts',
+    ],
     usage: [
-      '资料分享读取远程配置中的 WebDAV 资料源，支持目录浏览、返回上级、文件预览和直链下载。',
-      '图片预览、PDF 预览、媒体播放、文本读取和 Office 在线预览会按文件类型选择不同预览通道。',
-      '下载会先尝试获取直链；预览失败时通常会提示点击下载后查看。',
+      '在应用内直接查看校园周边「小塔出行」共享电动车实时分布、剩余电量/续航里程与服务区电子围栏（禁停区/还车点）。',
+      '移动端配备跟手三档吸附底部抽屉（桌面端自适应双栏分屏），可在「实时地图 / 附近车辆距离排序列表 / 服务围栏说明」三个面板间自由切换，选中车辆后支持步行寻车路线指引。',
     ],
     states: [
-      '远程配置加载失败会使用默认配置并显示提示；资料分享模块被禁用时显示资料分享模块已禁用。',
-      '目录加载失败、目录响应解析失败、原生目录接口返回空响应都会进入错误状态；目录为空时会直接提示当前目录为空。',
-      'PDF 和 Office 在线预览依赖远程文件可访问性，不能保证所有校园资料都能在应用内直接预览。',
+      '未授予系统定位权限时默认以湖工大校园中心坐标拉取车辆，不阻断找车浏览；开启系统定位后可一键刷新身边最近可用车辆。',
     ],
   },
   {
-    id: 'campus-assistant',
-    title: '校园助手',
-    entry: '首页 -> 资源 -> 校园助手；当前首页元数据可能标注暂不可用。',
-    source: 'apps/client/src/components/AiChatView.vue、apps/client/src-tauri/src/modules/ai.rs、apps/client/src/utils/remote_config.ts',
+    id: 'campus-network-and-links',
+    title: '6. 校园网原生认证、学校官网与常用导航',
+    entry: '我的 → 校园网认证 / 学校官网 / 常用链接',
+    loginRequirement: '按需使用（支持本地密钥环记住宽带口令）',
+    sources: [
+      'apps/client/src/components/CampusNetworkView.vue',
+      'apps/client/src/components/SchoolWebsiteView.vue',
+      'apps/client/src/components/QuickLinksView.vue',
+      'apps/client/src-tauri/src/modules/campus_network/',
+      'apps/client/src-tauri/src/modules/school_website_embed.rs',
+    ],
     usage: [
-      '校园助手连接本地 AI 服务桥接地址，支持会话列表、新建会话、历史消息、流式输出和普通兜底回复。',
-      '文件上传限制为 docx、pdf、txt、md，单文件最大 20 MB；上传后会把文件信息附加到会话。',
-      '离线时允许新建本地会话，但远端同步、删除和流式输出仍依赖本地 AI 服务或 Tauri 后端。',
+      '校园网原生认证（CampusNetworkView）：连接宿舍有线网或校内 Wi-Fi（HBUT-WLAN）后，无需等待系统艰难弹出 Captive Portal 网页，客户端可直接探测网关在线态，原生支持锐捷 ePortal 与深澜 Srun 双认证协议及校园网/电信/联通/移动多运营商后缀一键登录下线。',
+      '学校官网与常用导航（SchoolWebsiteView / QuickLinksView）：内置学校主页内嵌浏览与融合门户、学习通、教务系统、图书馆等高频官方站点一键直达卡片。',
     ],
     states: [
-      '初始化失败会显示连接失败；鉴权失败会提示 AI 服务鉴权失败，请重新登录后重试。',
-      '本地 AI 服务不可用时会在多个候选桥接地址间重试，再尝试 Tauri invoke 兜底。',
-      '不要把校园助手写成云端稳定服务；当前源码明确包含本地桥接、超时、重试、ai_session_cache 和远端失败回退。',
+      '校园网账号密码同样通过系统原生 Keyring 安全记住，非校园网环境下探测会清晰告知「当前未处于校园网认证网关环境」。',
+    ],
+  },
+  {
+    id: 'resource-share-and-ai',
+    title: '7. WebDAV 资料分享与多模型 AI 校园助手',
+    entry: '首页 → 校园资源 → 资料分享 / 校园助手',
+    loginRequirement: '资料分享免登录 · AI 校园助手需登录',
+    sources: [
+      'apps/client/src/components/ResourceShareView.vue',
+      'apps/client/src/components/AiChatView.vue',
+      'apps/client/src-tauri/src/http_client/ai.rs',
+      'apps/client/src-tauri/src/modules/ai.rs',
+    ],
+    usage: [
+      '资料分享（ResourceShareView）：对接远程配置下发的公开学习资料源，支持多级目录浏览、图片/PDF/音视频/文本/Office 按类型在线预览与高速直链下载。',
+      'AI 校园助手（AiChatView）：支持多会话管理、流式 Markdown 回复及附件文档解析（支持上传 docx、pdf、txt、md，单文件上限 20 MB），适合课程复习总结与校园问答。',
+    ],
+    states: [
+      'AI 会话历史缓存在本地 ai_session_cache 中以便离线查阅过往笔记；流式连接遇到网络抖动时自动在本地 HTTP Bridge 与原生 Tauri 命令通道间优雅回退。',
     ],
   },
 ];
 
-const quickTips: string[] = [
-  '校园码和电费都属于一卡通能力，优先保证已经登录，并在一卡通状态异常时手动刷新。',
-  '电费提醒依赖电费模块保存过宿舍房间；没有选择房间时，通知中心会提示先到电费模块选择。',
-  '图书查询、校园地图和资料分享不一定需要教务登录，但它们依赖外部站点、远程配置或 WebDAV 可访问。',
-  '资料分享和校园助手涉及外部文件/服务，遇到预览或流式失败时，先尝试下载、刷新或切换网络。',
-];
-
-const sourceEvidence: string[] = [
-  '首页入口：apps/client/src/components/Dashboard.vue 中 “一码通” 包含 campus_code、electricity、transactions，“资源” 包含 library、campus_map、resource_share、ai。',
-  '一卡通后端：apps/client/src-tauri/src/modules/electricity.rs 处理电费、校园码和一卡通相关请求；apps/client/src-tauri/src/modules/one_code.rs 提供校园码命令边界。',
-  '资源类入口：apps/client/src/components/LibraryView.vue、CampusMapView.vue、ResourceShareView.vue 分别负责馆藏检索、地图查看和 WebDAV 资料浏览。',
-  'AI 边界：apps/client/src/components/AiChatView.vue 使用本地桥接和 Tauri invoke 兜底，apps/client/src-tauri/src/modules/ai.rs 提供后端 AI 命令。',
-  '缓存与离线：apps/client/src/components/ElectricityView.vue、TransactionHistory.vue 和 ExportCenterView.vue 会读取 offline、sync_time 或本地缓存状态。',
+const quickSummary: Array<{ term: string; desc: string }> = [
+  {
+    term: '五大免登录公共工具',
+    desc: '馆藏图书查询、照片版校园地图、腾讯地图校园导览、WebDAV 资料分享、小塔出行均无需登录教务账号，安装后开箱即用。',
+  },
+  {
+    term: '静态资源热更新契约',
+    desc: '宿舍电费楼栋房间映射通过官网 CDN 的 app-resources/dormitory/manifest.json 分发并做本地版本化缓存，兼顾离线秒开与零发版数据订正。',
+  },
+  {
+    term: '校内专网边界诚实收敛',
+    desc: '对于必须处于校园内网才能访问的系统（如校园网认证网关探测、已默认隐藏的内网场馆接口），客户端均执行前置探测并给出明确网络指引。',
+  },
 ];
 
 export default function CampusLife() {
@@ -150,41 +184,43 @@ export default function CampusLife() {
       <DocHeader
         section="用户文档"
         title="校园生活全量指南"
-        lead="本页覆盖校园码、电费查询、交易记录、图书查询、校园地图、资料分享和校园助手。这些模块横跨一卡通、图书馆、远程配置、WebDAV、地图缓存和本地 AI 服务，文档重点说明入口、常用操作、失败状态和平台限制。"
+        lead={`本页覆盖 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）中围绕一码通、图书馆、地图出行、校园网与学习资源的全部生活服务模块，详细说明每项能力的操作方式、免登录边界与离线降级行为。`}
       />
 
-      <DocSection id="quick-workflow" title="快速使用顺序">
-        <ol>
-          {quickTips.map((tip) => (
-            <li key={tip}>{tip}</li>
-          ))}
-        </ol>
+      <DocSection id="overview" title="免登录边界与静态资源机制">
+        <DefinitionList items={quickSummary} />
+        <Callout tone="tip" title="绑定一次寝室，多端联动提醒">
+          首次在「电费查询」中选定宿舍房间后，客户端会自动记住照明与空调双电表映射——此后无论是打开桌面端/手机端电费小组件，还是开启「通知」Tab 的低电量后台巡检，都会直接复用该房间配置。
+        </Callout>
       </DocSection>
 
-      <DocSection id="modules" title="功能入口、使用方法与异常处理">
+      <DocSection id="modules" title="七大校园生活场景详解">
         {lifeModules.map((module) => (
-          <div key={module.id}>
+          <div key={module.id} className="mb-10 last:mb-0">
             <h3 id={module.id}>{module.title}</h3>
             <p>
-              <strong>入口：</strong>
+              <strong>客户端入口：</strong>
               {module.entry}
+              <span className="ml-3 inline-block rounded-full bg-blue-600/[0.08] px-2.5 py-0.5 text-[12.5px] font-medium text-blue-600">
+                {module.loginRequirement}
+              </span>
             </p>
             <p className="text-[14px] leading-7 text-ink-subtle">
-              <strong>源码证据：</strong>
-              {module.source.split('、').map((path, i) => (
+              <strong>受控源码路径：</strong>
+              {module.sources.map((path, i) => (
                 <span key={path}>
                   {i > 0 ? '、' : null}
                   <code>{path}</code>
                 </span>
               ))}
             </p>
-            <h4>使用方法</h4>
+            <h4>使用方法与功能亮点</h4>
             <ul>
               {module.usage.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
-            <h4>状态说明与异常处理</h4>
+            <h4>运行状态与异常兜底</h4>
             <ul>
               {module.states.map((item) => (
                 <li key={item}>{item}</li>
@@ -194,20 +230,29 @@ export default function CampusLife() {
         ))}
       </DocSection>
 
-      <DocSection id="source-evidence" title="源码证据索引">
+      <DocSection id="source-evidence" title="源码与静态资源契约索引">
         <ul>
-          {sourceEvidence.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
+          <li>
+            <strong>首页「一码通 / 学习通 / 校园资源」分组定义</strong>：<code>apps/client/src/config/dashboard_modules.ts</code>。
+          </li>
+          <li>
+            <strong>远程宿舍树静态资源清单</strong>：<code>website-next/public/app-resources/dormitory/manifest.json</code>（线上部署于官网根路径，供原生客户端拉取）。
+          </li>
+          <li>
+            <strong>一码通与电费 Rust 模块</strong>：<code>apps/client/src-tauri/src/modules/electricity.rs</code>、<code>apps/client/src-tauri/src/modules/one_code.rs</code>、<code>apps/client/src-tauri/src/modules/transaction.rs</code>。
+          </li>
+          <li>
+            <strong>双轨图书馆预约与校园导览目录</strong>：<code>apps/client/src/components/library-reserve/</code>、<code>apps/client/src/features/campus-guide/views/</code>、<code>apps/client/src/components/towergo/</code>。
+          </li>
         </ul>
       </DocSection>
 
       <DocCardGrid>
         <DocCard title="继续阅读社区与通知" href="/docs/community-notifications">
-          了解论坛、系统通知、课程提醒、电费提醒和后台白名单。
+          了解顶部公告中心、后台静默巡检（成绩/课表/考试/电费）与毛玻璃桌面小组件。
         </DocCard>
-        <DocCard title="查看设置与数据" href="/docs/settings-data">
-          了解导出中心、反馈、主题字体、云同步和本地缓存。
+        <DocCard title="阅读扩展模块与游乐场" href="/docs/extensions">
+          查看学习通 6 Tab 课程中心、湖工游乐场 12 款签名游戏与第三方应用中心。
         </DocCard>
       </DocCardGrid>
     </>

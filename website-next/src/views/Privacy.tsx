@@ -2,14 +2,15 @@ import { Fragment, type ReactNode } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
+import { ENDPOINT_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 import '@/app/docs/docs.css';
 
-const lastUpdated = '2026-07-17';
+const lastUpdated = '2026-12-19';
 
-const SITE = 'https://hbut.6661111.xyz';
-const BACKUP_SITE = 'https://superdaobo.github.io/mini-hbut/';
-const GITHUB_REPO = 'https://github.com/superdaobo/mini-hbut';
-const GITHUB_ISSUES = 'https://github.com/superdaobo/mini-hbut/issues';
+const SITE = ENDPOINT_FACTS.officialSite;
+const BACKUP_SITE = `${ENDPOINT_FACTS.githubPagesSite}/`;
+const GITHUB_REPO = ENDPOINT_FACTS.githubRepo;
+const GITHUB_ISSUES = `${ENDPOINT_FACTS.githubRepo}/issues`;
 
 function Ext({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -24,188 +25,146 @@ type PolicySection = { id: string; title: string; content: ReactNode };
 const sections: PolicySection[] = [
   {
     id: 'overview',
-    title: '1. 概述',
+    title: '1. 概述与非官方声明',
     content: (
       <>
         <p>
-          Mini-HBUT（以下简称「本应用」）是由个人开发者提供的校园信息聚合工具，用于在用户主动登录后查询课表、成绩、考试、通知、校园生活等相关信息。
+          {PRODUCT_FACTS.name}（以下简称「本应用」，当前正式版 {PRODUCT_FACTS.versionTag}）是由个人开源开发者维护的非官方跨平台校园工具，面向湖北工业大学本科生、研究生与教职工（教师端严格运行于 100% 只读白名单模式），用于在用户本人主动授权登录后查询课表、成绩、考试、一码通与校园生活信息。
         </p>
         <p>
-          本隐私政策说明我们收集哪些信息、如何使用、是否离开设备，以及你如何控制与删除数据。使用本应用即表示你已阅读并理解本政策；若不同意，请停止使用并卸载。
+          本隐私政策如实说明本应用处理哪些数据、数据如何存储在设备本地、哪些可选功能会产生外部网络交互，以及你如何随时查看、导出、撤销或删除自己的数据。
         </p>
       </>
     ),
   },
   {
     id: 'controller',
-    title: '2. 开发者与联系方式',
+    title: '2. 开发者与公开反馈渠道',
     content: (
       <>
         <p>
-          本应用由个人开发者 superdaobo 维护，开源仓库见 GitHub：
+          本应用全部客户端与官网代码以 {PRODUCT_FACTS.license} 协议公开托管于 GitHub：
           <Ext href={GITHUB_REPO}>superdaobo/mini-hbut</Ext>。
         </p>
         <p>
-          问题反馈请通过 <Ext href={GITHUB_ISSUES}>GitHub Issues</Ext>{' '}
-          或应用内公告/文档指引的渠道联系。官网：<Ext href={SITE}>https://hbut.6661111.xyz</Ext>
-          ；备用站点：<Ext href={BACKUP_SITE}>https://superdaobo.github.io/mini-hbut/</Ext> 。
+          隐私与安全相关疑问请通过 <Ext href={GITHUB_ISSUES}>GitHub Issues</Ext> 或客户端内「我的 → 意见反馈」联系。正式官网：
+          <Ext href={SITE}>{SITE}</Ext>；备用镜像站：<Ext href={BACKUP_SITE}>{BACKUP_SITE}</Ext>。
         </p>
       </>
     ),
   },
   {
     id: 'data-we-process',
-    title: '3. 我们处理的数据',
+    title: '3. 本应用在设备本地处理的数据',
     content: (
       <>
-        <p>以下数据仅在你使用对应功能时处理，且多数保存在你的设备本地：</p>
+        <p>本应用坚持「本地优先（Local-First）」原则，绝大多数业务数据仅保存在你的终端设备本地：</p>
         <ul>
-          <li>账号标识：学号/用户名（用于登录与会话恢复）。</li>
           <li>
-            校园认证凭据：密码仅在你选择「记住密码」时可能存入系统密钥环；App Store 构建不会把密码备份到 localStorage。
-          </li>
-          <li>会话 Cookie：统一身份认证、教务、学习通等相关 Cookie，用于维持已登录状态。</li>
-          <li>
-            学业与校园数据缓存：课表、成绩、考试、排名、个人信息、电费、通知等接口返回的内容，用于离线查看与加速。
-          </li>
-          <li>应用设置：主题、布局、字体、更新频道等偏好。</li>
-          <li>
-            可选云同步标识：若你启用云同步，会生成设备标识并上传你选择同步的设置/学业缓存（不含密码与 Cookie）。
+            <strong>账号标识</strong>：10 位本科生学号、9 位研究生学号或教职工工号，用于区分多账号本地缓存空间与恢复会话。
           </li>
           <li>
-            可选功能数据：验证码图片（OCR）、论坛资料、模块中心远程模块、AI 对话内容等，仅在你主动使用时产生。
+            <strong>系统级密钥环保护凭据</strong>：当你选择记住登录态时，融合门户/学习通/校园网密码直接写入操作系统原生安全密钥环（Windows Credential Manager、macOS / iOS Keychain、Linux Secret Service D-Bus、Android 原生 AndroidKeyStore），本地 SQLite 数据库仅写入 <code>&quot;__keyring__&quot;</code> 哨兵占位符，<strong>密码永不上传任何云端服务器</strong>。
           </li>
-          <li>演示账号 reviewer：仅使用本地演示数据，不向校园系统发送真实凭据。</li>
+          <li>
+            <strong>多域会话 Cookie 与离线快照</strong>：学校统一认证、教务、学习通、一码通与图书馆返回的会话票据与学业/电费 JSON 缓存在本地 SQLite 数据库中，仅用于支撑冷启动秒开、教务夜间维护离线查看及手机毛玻璃桌面小组件展示。
+          </li>
+          <li>
+            <strong>界面偏好与可控本地统计</strong>：经典/液态玻璃主题、首页布局、中英日语言及个人日程（Event）保存在本地；「分时段服务快捷方式学习」默认关闭，开启后仅在本机统计近 14 天模块打开频次，随时可暂停或清空。
+          </li>
+          <li>
+            <strong>审核与官网演示账号（{PRODUCT_FACTS.demoReviewerAccount}）</strong>：100% 读取内置离线演示夹具，不连接真实校园网系统。
+          </li>
         </ul>
       </>
     ),
   },
   {
     id: 'not-collected',
-    title: '4. 我们不主动收集的数据',
+    title: '4. 我们绝不收集或出售的数据',
     content: (
       <ul>
-        <li>不出售你的个人数据。</li>
-        <li>不把密码或 Cookie 上传到第三方广告平台。</li>
-        <li>App Store / 合规构建下：默认关闭远程云同步开关与用量上送，且不请求不必要的定位权限。</li>
-        <li>不把调试日志、校园码、二维码默认发送到开发者服务器；仅在你主动反馈时可能由你自行提供。</li>
-      </ul>
-    ),
-  },
-  {
-    id: 'purposes',
-    title: '5. 使用目的',
-    content: (
-      <ul>
-        <li>完成校园统一身份认证并代你访问已授权的教务/学习通等接口。</li>
-        <li>在本地展示课表、成绩、考试、通知与校园生活相关信息。</li>
-        <li>在你启用时提供云同步、远程模块、论坛、OCR、AI 等可选能力。</li>
-        <li>检查应用更新、加载远程配置（公告、功能开关等）。</li>
-        <li>改进稳定性（仅限你主动开启的诊断/调试能力）。</li>
+        <li>绝不出售、出租或向任何广告商、数据经纪商共享你的个人身份或学业数据。</li>
+        <li>绝不将你的教务原始密码或学校会话 Cookie 发送给任何第三方校园应用或云同步网关。</li>
+        <li>在 Apple App Store / TestFlight 合规构建下，未登录访客态默认关闭远程同步与扩展入口，不无故索取系统定位或相册权限。</li>
+        <li>调试日志仅保存在本机环形缓冲区中，不会自动静默上报；仅在你在反馈页面主动点击复制粘贴时由你本人决定提供。</li>
       </ul>
     ),
   },
   {
     id: 'third-parties',
-    title: '6. 第三方与数据离开设备的情况',
+    title: '5. 网络连接与第三方服务交互边界',
     content: (
       <>
-        <p>本应用会在你操作时连接以下类型的服务（具体端点以远程配置与校园官方域名为准）：</p>
+        <p>仅在你主动触发对应功能时，客户端会通过全链路 HTTPS 与以下服务端点通信：</p>
         <ul>
-          <li>校园官方系统：统一身份认证、教务、学习通、图书馆、电费等（登录与业务查询所必需）。</li>
           <li>
-            更新与静态资源：腾讯云 EdgeOne Pages（主站 hbut.6661111.xyz）以及 GitHub Pages
-            备用站（superdaobo.github.io/mini-hbut）。
+            <strong>湖北工业大学官方业务系统</strong>：由你的设备本机直接连接融合门户、教务系统、超星学习通、一码通电控与图书馆 OPAC 完成认证和数据拉取。
           </li>
-          <li>可选 OCR / 论坛 / 资料分享 / 云同步代理：仅在对应功能启用且你使用时访问。</li>
-          <li>字体或脚本 CDN（如 jsDelivr / unpkg）：仅在你选择远程字体等外观能力时。</li>
-          <li>开源托管：GitHub（源码、Release 安装包下载）。</li>
+          <li>
+            <strong>主备双域辅助网关（{ENDPOINT_FACTS.primaryBackend} / {ENDPOINT_FACTS.fallbackBackend}）</strong>：用于登录图形验证码自动 OCR 识别、匿名统计的课程给分分布检索、经审核应用中心公开目录（<code>/school/apps/catalog</code>）及可选加密云同步代理。
+          </li>
+          <li>
+            <strong>自托管统一学生身份网关（Casdoor · {ENDPOINT_FACTS.casdoorIssuer}）</strong>：仅当你主动点击使用 Mini-HBUT 登录经审核的第三方校园应用时，经你在客户端确认后共享已核验学号、核验时间、授权时间与设备公钥指纹共 4 项最小化元数据（故意不采集且不下发真实姓名）。
+          </li>
+          <li>
+            <strong>地图与出行服务（腾讯地图 SDK）</strong>：当你打开「校园导览」或「小塔出行」浏览矢量地图时加载地图瓦片；地理位置权限仅在你主动点击「定位到我的位置」时按需请求，拒绝授权不影响浏览默认校园地图。
+          </li>
+          <li>
+            <strong>静态资源与版本分发 CDN</strong>：腾讯云 EdgeOne Pages 与 GitHub Pages / GitHub Releases，用于检查版本更新、拉取远程宿舍楼栋字典（<code>app-resources</code>）及经 Ed25519 签名验证的游乐场小游戏包。
+          </li>
         </ul>
-        <p>第三方服务各自适用其隐私政策。校园系统由学校或官方平台运营，本应用无法控制其数据处理规则。</p>
       </>
-    ),
-  },
-  {
-    id: 'storage',
-    title: '7. 存储位置与期限',
-    content: (
-      <ul>
-        <li>本地：应用数据目录、SQLite 会话库、localStorage/缓存、系统密钥环（若可用）。</li>
-        <li>会话 Cookie：随登录态存在，退出登录会清理运行态会话；彻底清除仍需删除应用数据。</li>
-        <li>缓存数据：用于离线体验，可在设置中清理，或卸载应用删除。</li>
-        <li>云端（仅你启用云同步时）：保留期限取决于云同步服务配置；关闭同步不保证远端历史立即删除。</li>
-      </ul>
     ),
   },
   {
     id: 'security',
-    title: '8. 安全说明（如实披露）',
+    title: '6. 技术安全保障措施',
     content: (
-      <>
-        <p>我们采取合理技术措施保护本地会话，但请理解：</p>
-        <ul>
-          <li>本地 SQLite 与部分字段并非军用级加密；历史版本中可能存在 Base64 编码字段，不等于强加密。</li>
-          <li>请勿将 Cookie 快照、数据库文件、调试截图、校园码、验证码图片发给不可信对象。</li>
-          <li>公共 Wi‑Fi、代理或 HTTP 回退链路会改变传输风险；请优先使用可信网络。</li>
-          <li>远程模块与自定义脚本应按不可信内容对待；仅从官方渠道安装应用与模块。</li>
-        </ul>
-      </>
+      <ul>
+        <li>
+          <strong>原生密钥环与内存加密备份</strong>：敏感密码与 Ed25519 设备身份私钥受系统 Keyring / AndroidKeyStore 隔离保护；导出本地 SQLite 备份包时直接在内存中完成序列化与加密封装，磁盘零明文临时副本。
+        </li>
+        <li>
+          <strong>双端口与多窗口跨源隔离</strong>：本地业务桥接仅绑定本机回环 <code>127.0.0.1:4399</code> 并强制校验动态令牌；动态模块运行于独立端口 <code>127.0.0.1:4398</code> 受限沙箱且前置校验 Ed25519 发布签名；桌面端第三方应用运行于零 Tauri IPC 权限且按学号 SHA-256 哈希隔离存储的独立子窗口。
+        </li>
+        <li>
+          <strong>用户自查提醒</strong>：请勿向他人发送包含个人一卡通付款二维码、会话 Cookie 或未脱敏调试日志的截图。
+        </li>
+      </ul>
     ),
   },
   {
     id: 'your-rights',
-    title: '9. 你的控制权',
+    title: '7. 你的数据知情权、导出权与随时撤销权',
     content: (
       <ul>
-        <li>退出登录：清除运行态会话与部分登录状态。</li>
-        <li>清除缓存 / 清除本地数据：删除学业缓存、部分设置与同步状态（以设置页实际能力为准）。</li>
-        <li>关闭可选功能：云同步、远程模块、OCR、论坛、AI、用量统计等。</li>
-        <li>卸载应用：删除应用沙箱内数据（系统级行为）。</li>
         <li>
-          查阅技术细节：见文档「<Link href="/docs/security-privacy">安全与隐私</Link>」页（面向开发者的完整数据映射）。
+          <strong>查看与撤销第三方授权</strong>：前往「我的 → 身份授权记录」可实时核查本设备批准过的应用列表；在应用中心详情弹窗可随时关闭「记住此应用」或点击「重登 / 清缓存」销毁隔离容器会话；在动态模块顶栏可随时撤销页面级权限。
+        </li>
+        <li>
+          <strong>导出与清理本地数据</strong>：可在「我的 → 导出中心」导出个人学业数据归档，在「我的 → 隐私与数据」一键清空本地缓存，或通过退出登录及卸载应用彻底移除本地沙箱数据。
+        </li>
+        <li>
+          <strong>查阅源码级白皮书</strong>：完整技术实现详见{' '}
+          <Link href="/docs/security-privacy">安全与隐私纵深防御架构</Link> 与{' '}
+          <Link href="/docs/data-sharing">数据共享与隐私最小化说明</Link>。
         </li>
       </ul>
     ),
   },
   {
-    id: 'children',
-    title: '10. 未成年人',
+    id: 'children-and-changes',
+    title: '8. 未成年人保护与政策修订',
     content: (
-      <p>
-        本应用面向高校学生与教职工场景。若你是未成年人，请在监护人指导下使用，并确认是否允许使用校园账号相关功能。
-      </p>
-    ),
-  },
-  {
-    id: 'changes',
-    title: '11. 政策更新',
-    content: (
-      <p>
-        我们可能随功能迭代更新本政策，并在本页更新日期处标明。重大变更时会尽量通过官网公告或应用内通知提示。请定期查阅最新版本。
-      </p>
-    ),
-  },
-  {
-    id: 'related',
-    title: '12. 相关链接',
-    content: (
-      <ul>
-        <li>
-          用户文档总览：<Link href="/docs">/docs</Link>
-        </li>
-        <li>
-          安全与隐私（技术说明）：<Link href="/docs/security-privacy">/docs/security-privacy</Link>
-        </li>
-        <li>
-          下载与版本：<Link href="/releases">/releases</Link>
-        </li>
-        <li>
-          主站：<Ext href={SITE}>https://hbut.6661111.xyz</Ext>
-        </li>
-        <li>
-          GitHub Pages 备用：<Ext href={BACKUP_SITE}>https://superdaobo.github.io/mini-hbut/</Ext>
-        </li>
-      </ul>
+      <>
+        <p>
+          本应用面向高等院校在校学生与教职工。若你是未满 18 周岁的大学新生，建议在监护人知情指导下阅读本政策并合理管理校园账号。
+        </p>
+        <p>
+          本政策随客户端版本演进同步修订并在页首更新生效日期，重大隐私机制变更将通过官网公告栏与版本发布说明显著告知。
+        </p>
+      </>
     ),
   },
 ];
@@ -218,21 +177,21 @@ export default function Privacy() {
       <Navbar solid />
       <main className="container-page pb-24 pt-[120px]">
         <header className="max-w-[760px] border-b border-black/[0.08] pb-10">
-          <p className="eyebrow">Legal</p>
+          <p className="eyebrow">Legal &amp; Privacy</p>
           <h1 className="display-lg mt-4 text-ink">隐私政策</h1>
           <p className="mt-4 text-[14px] text-ink-subtle">
-            Mini-HBUT Privacy Policy · 最近更新：
+            {PRODUCT_FACTS.name} Privacy Policy（对齐 {PRODUCT_FACTS.versionTag}）· 最近更新：
             <time dateTime={lastUpdated} className="tabular-nums">
               {lastUpdated}
             </time>
           </p>
           <p className="lead mt-5">
-            本页面向终端用户。若你需要更细的源码级数据映射与安全边界说明，请阅读{' '}
+            本页面向全体师生终端用户清晰说明数据边界。若需审阅底层代码级加密与沙箱实现，请阅读{' '}
             <Link
               href="/docs/security-privacy"
               className="text-blue-600 underline decoration-blue-600/35 underline-offset-[3px] transition-colors hover:decoration-blue-600"
             >
-              安全与隐私文档
+              安全与隐私架构文档
             </Link>
             。
           </p>
@@ -244,7 +203,7 @@ export default function Privacy() {
             className="mb-10 rounded-[15px] border border-black/[0.06] bg-white p-5 shadow-[0_6px_10px_rgba(0,0,0,0.03),0_2px_4px_rgba(0,0,0,0.03)] lg:sticky lg:top-[104px] lg:mb-0 lg:self-start lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
           >
             <h2 id="privacy-toc-title" className="text-[13px] font-semibold text-ink">
-              目录
+              章节目录
             </h2>
             <ol className="mt-3 grid gap-x-6 gap-y-1.5 text-[14px] sm:grid-cols-2 lg:grid-cols-1 lg:border-l lg:border-black/[0.08]">
               {sections.map((section) => (
@@ -270,7 +229,8 @@ export default function Privacy() {
 
             <hr />
             <p className="text-[14px] text-ink-subtle">
-              开源协议 GPL-3.0 · © {year} Mini-HBUT · <Link href="/">返回首页</Link>
+              开源协议 {PRODUCT_FACTS.license} · © {year} {PRODUCT_FACTS.name} · <Link href="/">返回官网首页</Link> ·{' '}
+              <Link href="/docs">进入文档中心</Link>
             </p>
           </article>
         </div>

@@ -1,7 +1,8 @@
 /**
- * 站内搜索索引。前 20 条与原站 website/src/views/Search.tsx 完全一致；
- * 其后补齐原站文档侧边栏中存在、但旧索引未收录的文档路由（描述取自原站文档页导语 / 推荐阅读说明）。
+ * 全站静态搜索索引（100% 覆盖首页、下载版本页、隐私政策及全部 30 个 /docs/** 文档路由，共 33 条目标页）。
+ * 与 docsNav.ts 及 Overview.tsx 保持严格路由对齐，受 check-docs-contracts.mjs 自动化门禁守护。
  */
+import { PRODUCT_FACTS } from '@/content/docsFacts';
 
 export type SearchItem = {
   title: string;
@@ -12,202 +13,219 @@ export type SearchItem = {
 
 export const SEARCH_INDEX: SearchItem[] = [
   {
-    title: '官方发布页',
-    description: '了解 Mini-HBUT 的核心功能与下载入口。',
+    title: '官方首页与真机演示',
+    description: `体验 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）首屏 1:1 真实客户端交互演示与五平台下载入口。`,
     url: '/',
-    keywords: ['首页', '功能', '介绍', '发布页'],
+    keywords: ['首页', '官网', '真机演示', 'app-demo', '下载', 'Mini-HBUT', PRODUCT_FACTS.versionTag],
   },
   {
-    title: '历史版本与下载',
-    description: 'Windows、macOS、Linux、Android、iOS 的全部发布版本。',
+    title: '历史版本与多源下载',
+    description: '获取 Windows、macOS、Linux (.AppImage)、Android (.apk) 与 iOS (App Store / TestFlight) 全部正式版本。',
     url: '/releases',
-    keywords: ['下载', 'release', '安装包', '历史版本', '更新'],
-  },
-  {
-    title: '文档总览',
-    description: '文档中心入口与导航索引。',
-    url: '/docs',
-    keywords: ['文档', '总览', '帮助', '目录'],
-  },
-  {
-    title: '快速开始',
-    description: '下载与安装、首次登录、首页仪表盘、搜索和底部主 Tab。',
-    url: '/docs/quick-start',
-    keywords: ['安装', '登录', '首页', '搜索', '快速开始'],
-  },
-  {
-    title: '用户手册',
-    description: '普通用户阅读路径、全局导航、功能分类地图和通用状态说明。',
-    url: '/docs/user-guide',
-    keywords: ['用户', '指南', '功能', '入口', '状态'],
-  },
-  {
-    title: '教务服务',
-    description: '成绩、课表、考试、排名、选课、空教室、校历和培养方案。',
-    url: '/docs/academic',
-    keywords: ['成绩', '课表', '考试', '排名', '选课', '空教室', '教务'],
-  },
-  {
-    title: '校园生活',
-    description: '校园码、电费、交易流水、图书馆、校园地图、资料分享和天气。',
-    url: '/docs/campus-life',
-    keywords: ['校园码', '电费', '流水', '图书馆', '地图', '资料', '天气'],
-  },
-  {
-    title: '社区与通知',
-    description: '论坛、通知中心、课程提醒、电费提醒、后台任务和反馈入口。',
-    url: '/docs/community-notifications',
-    keywords: ['论坛', '通知', '提醒', '后台', '反馈', '帖子'],
-  },
-  {
-    title: '扩展模块',
-    description: '更多模块、模块宿主、超星签到、在线学习入口和小游戏模块。',
-    url: '/docs/extensions',
-    keywords: ['扩展', '更多模块', '模块宿主', '超星', '签到', '小游戏'],
-  },
-  {
-    title: '设置与数据',
-    description: '设置中心、主题字体、缓存、云同步、导出、远程配置和调试日志。',
-    url: '/docs/settings-data',
-    keywords: ['设置', '数据', '缓存', '云同步', '导出', '日志', '字体', '主题'],
-  },
-  {
-    title: '故障排查',
-    description: '登录、安装、网络、通知、隐私和跨平台问题排查。',
-    url: '/docs/troubleshooting',
-    keywords: ['FAQ', '问题', '排查', '故障', '通知', '隐私'],
-  },
-  {
-    title: '旧版 FAQ',
-    description: '旧版常见问题入口，适合查阅历史问答和旧说明。',
-    url: '/docs/faq',
-    keywords: ['旧版', 'FAQ', '常见问题', '历史', '问答'],
-  },
-  {
-    title: '开发者总览',
-    description: '仓库结构、开发环境、架构阅读顺序和贡献入口。',
-    url: '/docs/developer',
-    keywords: ['开发者', '技术', '架构', '贡献', '源码'],
-  },
-  {
-    title: '架构与数据流',
-    description: 'Vue 入口、视图分发、API、缓存、SQLite、通知和错误处理。',
-    url: '/docs/architecture',
-    keywords: ['架构', '数据流', '缓存', 'SQLite', '状态', 'API'],
-  },
-  {
-    title: '平台与 Tauri',
-    description: 'Tauri commands、Rust modules、Capacitor/Web adapter 和跨端能力矩阵。',
-    url: '/docs/platform-tauri',
-    keywords: ['Tauri', 'Capacitor', 'Rust', 'command', '平台', '桥接'],
-  },
-  {
-    title: '模块系统',
-    description: '模块中心、manifest、catalog、本地 bundle、模块宿主和构建链。',
-    url: '/docs/module-system',
-    keywords: ['模块', 'manifest', 'catalog', 'bundle', 'iframe', '宿主'],
-  },
-  {
-    title: '构建发布',
-    description: '根构建、website 构建、Tauri 打包、Capacitor 同步、热更新和发布守卫。',
-    url: '/docs/build-release',
-    keywords: ['构建', '发布', '打包', '热更新', 'release', '脚本'],
-  },
-  {
-    title: '安全与隐私',
-    description: '账号、Cookie、token、SQLite、远程内容、调试桥和热更新边界。',
-    url: '/docs/security-privacy',
-    keywords: ['安全', '隐私', 'Cookie', 'token', '权限', '调试桥'],
+    keywords: ['下载', 'release', '安装包', '历史版本', '更新日志', 'App Store', 'TestFlight', 'AppImage', 'APK', 'DMG'],
   },
   {
     title: '隐私政策',
-    description: '面向终端用户的隐私政策：本地数据、可选云同步与第三方端点说明。',
+    description: '面向全体师生的隐私保护声明：系统原生 Keyring / AndroidKeyStore 密码隔离、Casdoor 最小化授权与腾讯地图说明。',
     url: '/privacy',
-    keywords: ['隐私政策', 'Privacy', 'GDPR', '数据', '合规', 'App Store'],
-  },
-  {
-    title: '参考资料',
-    description: 'Tauri API、开发规范、外部集成和实现札记。',
-    url: '/docs/reference',
-    keywords: ['参考', 'API', 'Tauri', '规范', 'Nonebot', '实现'],
+    keywords: ['隐私政策', 'Privacy', '合规', 'Keyring', 'AndroidKeyStore', '腾讯地图', '密码安全', '数据清理'],
   },
 
-  // ── 以下为补齐的文档路由（原站侧边栏中存在） ──
+  // ── 开始与用户文档（10 篇） ──
   {
-    title: 'API 文档',
-    description: 'Mini-HBUT Identity 开发者 API：API Key（mhbat_）、应用管理、回调地址、scope 白名单与错误码。',
-    url: '/docs/api',
-    keywords: ['API', '开发者', 'API Key', 'mhbat', '接口', '错误码', 'scope'],
+    title: '文档中心总览',
+    description: `全站 30 篇用户与开发者文档导航地图及 ${PRODUCT_FACTS.versionTag} 十项最新里程碑一览。`,
+    url: '/docs',
+    keywords: ['文档', '总览', '目录', '帮助中心', '里程碑', PRODUCT_FACTS.versionTag],
   },
   {
-    title: 'OIDC 接入指南',
-    description: '第三方网站、服务端和 Native Client 接入 Mini-HBUT Identity。',
+    title: '快速开始',
+    description: '3 分钟完成五端下载安装（首选 App Store 6787857278 / TestFlight）、9/10 位学号与教师工号登录及四大主 Tab 上手。',
+    url: '/docs/quick-start',
+    keywords: ['快速开始', '安装', '登录', 'App Store', '6787857278', 'TestFlight', '研究生', '9位学号', '10位学号', 'AppImage'],
+  },
+  {
+    title: '用户手册',
+    description: '可逆经典/液态玻璃双主题、简约/此刻/单手三套首页布局、本地课表直答搜索、时间画布与 AI 截图导课完整操作手册。',
+    url: '/docs/user-guide',
+    keywords: ['用户手册', '液态玻璃', 'Liquid Glass', '简约', '此刻', 'Glance', '单手', 'Pocket', '时间画布', '个人日程', 'AI 课表', 'AI 导入', 'Ctrl+K'],
+  },
+  {
+    title: '教务服务全量指南',
+    description: '成绩与 GPA、教师/科目双模给分记录、空教室与学习时段规划、考试倒计时、绩点排名、选课中心、学生评教、学籍、校邮与智慧迎新。',
+    url: '/docs/academic',
+    keywords: ['教务服务', '成绩', 'GPA', '给分', '给分记录', '空教室', '学习时段', '考试', '绩点排名', '选课', '全校课表', '培养方案', '学业情况', '学生评教', '校内信箱', '学籍', '智慧迎新'],
+  },
+  {
+    title: '教师端全量指南',
+    description: '教职工工号融合门户登录、readonly.rs 100% 严格只读安全白名单、课表 Tab 我的/班级/教室三档内嵌网格与 18 个专属教学视图。',
+    url: '/docs/teacher-guide',
+    keywords: ['教师', '教师端', '教职工', '工号', '只读', 'readonly', '授课', '监考', '班级课表', '教室课表', '工作量', '调停课', '成绩录入进度', '教师一码通'],
+  },
+  {
+    title: '校园生活全量指南',
+    description: '双计费寝室电费与趋势、一码通余额明细与宽带、原生+超星双轨图书馆预约、照片地图与腾讯校园导览、小塔出行、校园网认证与 AI 助手。',
+    url: '/docs/campus-life',
+    keywords: ['校园生活', '电费', '双计费', '空调电费', '校园码', '一码通', '余额明细', '校园宽带', '图书馆预约', '静音仓', '研讨室', '选座', '校园地图', '校园导览', '打卡明信片', '小塔出行', '电动车', '校园网', 'ePortal', 'Srun', '资料分享', '校园助手'],
+  },
+  {
+    title: '社区通知与桌面小组件',
+    description: '顶部绿点公告中心、自研 WorkManager / BGTask 后台静默巡检（成绩/考试/电费去重）与 Android / iOS 毛玻璃桌面小组件。',
+    url: '/docs/community-notifications',
+    keywords: ['通知', '公告中心', '成绩提醒', '电费提醒', '上课提醒', '后台白名单', 'WorkManager', 'BGTask', '桌面小组件', 'Widget', '毛玻璃', '论坛'],
+  },
+  {
+    title: '扩展模块、游乐场与应用中心',
+    description: '学习通 6 Tab 课程中心与签到辅助、湖工游乐场 V2（12 款 Ed25519 签名小游戏、在线联机五子棋、积分/湖工币/漂流瓶）与第三方应用中心。',
+    url: '/docs/extensions',
+    keywords: ['扩展模块', '学习通', '签到', '湖工游乐场', '小游戏', '五子棋', '联机', '合成湖工大', '2048', '大富翁', '叠塔', '挪车', '消消乐', '漂流瓶', '湖工币', '排行榜', '应用中心', '页面权限'],
+  },
+  {
+    title: '设置与数据管理',
+    description: '简体中文/English/日本語三语切换、主备后端容灾测速、含个人日程的加密云同步、内存加密 SQLite 备份、身份授权记录与导出中心。',
+    url: '/docs/settings-data',
+    keywords: ['设置', '多语言', '英语', '日语', '三语', '云同步', '数据备份', '隐私与数据', '身份授权记录', '服务统计', '导出中心', '长图', 'ICS', '意见反馈'],
+  },
+  {
+    title: '故障排查与诊断手册',
+    description: '安装拦截、App Store 可见性解锁、校园网证书兼容探测、全链路离线横幅、睡眠唤醒 4399 桥接自愈与开发者诊断脚本速查。',
+    url: '/docs/troubleshooting',
+    keywords: ['故障排查', '排错', '验证码', '离线模式', 'sync_time', '证书', 'cert_probe', 'ensure_http_bridge', 'SmartScreen', '调试日志', '诊断脚本'],
+  },
+
+  // ── 开发者与开放平台文档（10 篇） ──
+  {
+    title: '开发者架构总览',
+    description: '全仓 Monorepo 目录拓扑（website-next 正式官网与 website 只读红线）、前端 Pinia 5 Store + Coordinators 分层与 <1000 行门禁。',
+    url: '/docs/developer',
+    keywords: ['开发者', 'Monorepo', '目录结构', 'website-next', 'Pinia', 'Coordinators', 'viewRegistry', 'Reka UI', 'Tailwind', 'God-file'],
+  },
+  {
+    title: '应用中心与开放接口',
+    description: '现网公开应用目录契约 GET /school/apps/catalog、桌面端零 Tauri IPC 按学号 SHA-256 隔离受控子窗口与上架审核流程（原 V1 已退役）。',
+    url: '/docs/api',
+    keywords: ['API', '开放接口', '应用中心', 'catalog', 'allowed_origins', '受控窗口', 'MiniHBUT-AppCenter', '上架申请', '410 Gone'],
+  },
+  {
+    title: 'Casdoor OIDC 接入指南',
+    description: '基于 sso.hbut.site（Casdoor 4.20）的标准 PKCE 统一学生认证、enableSignUp=false 预建号认领、免点深链与 Ed25519 login-v1 签名。',
     url: '/docs/identity-oidc',
-    keywords: ['OIDC', 'OAuth', 'Identity', '身份', '授权', 'PKCE', '登录', '第三方'],
+    keywords: ['Casdoor', 'OIDC', 'OAuth2', 'PKCE', 'sso.hbut.site', '统一身份', 'SSO', 'bindingRule', 'school-login', 'Ed25519', '记住此应用'],
   },
   {
     title: '本地 Agent 接入指南',
-    description: '同一台电脑上直连 App 的只读数据通道。',
+    description: '通过固定回环地址 127.0.0.1:4399/local/{profile,grades,timetable} 与 64 位持久 LocalToken 零网络只读获取本机学业快照。',
     url: '/docs/local-agent',
-    keywords: ['Agent', '本地', '本机', '直连', '只读', '接入'],
+    keywords: ['本地 Agent', 'LocalAgent', 'MCP', '4399', 'LocalToken', 'local-agent-token', '/local/grades', '/local/timetable', 'Python', 'Node.js'],
   },
   {
-    title: '数据共享说明',
-    description: '云端快照共享与本机直连两种数据通道的边界。',
+    title: '数据共享与隐私最小化说明',
+    description: '对比 Casdoor OIDC（仅 4 项最小化字段）、本机只读 Agent、动态模块沙箱与个人云同步的数据边界及客户端随时撤销闭环。',
     url: '/docs/data-sharing',
-    keywords: ['数据共享', '共享', '快照', '授权', '数据通道'],
+    keywords: ['数据共享', '最小化', '隐私边界', '撤销授权', 'KNOWN_SHARED_FIELDS', '密码隔离'],
   },
   {
-    title: 'Tauri API',
-    description: '查阅命令、桥接和 HTTP 调试入口。',
+    title: '架构与数据流',
+    description: '双端口传输拓扑、OS Keyring / AndroidKeyStore + "__keyring__" 哨兵、backend.groups 300s 原子容灾与 SQLite WAL v1~v7 迁移。',
+    url: '/docs/architecture',
+    keywords: ['架构', '数据流', 'Keyring', '__keyring__', 'secret_envelope', 'backend.groups', '故障转移', 'GitCode', 'SQLite', 'WAL', 'personal_events'],
+  },
+  {
+    title: '平台与 Tauri v2 内核',
+    description: '五端统一 Tauri v2.11 裁剪矩阵、Rust 四层架构、Workspace 三子库（hbut-domain / android-runtime / background）与 339 项权限 ACL。',
+    url: '/docs/platform-tauri',
+    keywords: ['Tauri v2', 'Rust', 'Cargo', 'hbut-domain', 'hbut-android-runtime', 'tauri-plugin-hbut-background', 'capabilities', 'main.json', 'ACL'],
+  },
+  {
+    title: '动态模块与跨源沙箱系统',
+    description: '独立端口 127.0.0.1:4398 跨源沙箱、Ed25519 规范化字节清单验签、release_seq 防回放、剥离 Set-Cookie 受控代理与 Game SDK v1。',
+    url: '/docs/module-system',
+    keywords: ['模块系统', '4398', 'sandbox', 'Ed25519', 'release_seq', 'module_session_fetch', 'Game SDK', 'modules-src'],
+  },
+  {
+    title: '构建发布与双渠道部署',
+    description: 'website-next 四工作流共享并发锁双推 EdgeOne 与 GitHub Pages、保留 app-resources、首屏 750KB 预算门禁与五端发版流水线。',
+    url: '/docs/build-release',
+    keywords: ['构建发布', 'CI/CD', 'GitHub Actions', 'EdgeOne', 'GitHub Pages', 'sync-website', 'TestFlight', '预算门禁', 'app-resources'],
+  },
+  {
+    title: '安全与隐私纵深防御',
+    description: '账号凭据五阶段安全生命周期、内存序列化加密备份、ring RS256 / ed25519-dalek v3 密码学加固与 SecretGuard 防泄漏门禁。',
+    url: '/docs/security-privacy',
+    keywords: ['安全架构', 'Keychain', 'Credential Manager', 'ring', 'ed25519-dalek', 'CSP', 'SecretGuard', 'githooks'],
+  },
+
+  // ── 参考资料与综合历史路由（10 篇） ──
+  {
+    title: '全站文档与源码权威索引',
+    description: '30 篇文档视图与路由双向映射表，以及全仓 20 个最核心受控源码锚点字典。',
+    url: '/docs/reference',
+    keywords: ['参考资料', '索引', '源码路径', '路由表', 'edgeone.json'],
+  },
+  {
+    title: 'Tauri API 与 HTTP Bridge 手册',
+    description: '全平台 127.0.0.1:4399 本地 HTTP Bridge 12 大路由模块全表、三层鉴权策略与 20 类原生 IPC 命令导览。',
     url: '/docs/reference/tauri-api',
-    keywords: ['Tauri', 'API', 'command', '命令', '桥接', 'HTTP', '调试'],
+    keywords: ['Tauri API', 'HTTP Bridge', '4399', 'HBUT_BRIDGE_TOKEN', 'Bearer', 'invokeNative', '路由表'],
   },
   {
-    title: '开发规范',
-    description: '查阅工程约束、质量门禁和维护要求。',
+    title: '开发规范与商店合规守则',
+    description: 'Node.js 22 环境基线、新增业务模块标准七步流、中英日三语 i18n 规范与 VITE_APP_STORE_BUILD 合规门禁。',
     url: '/docs/reference/dev-rules',
-    keywords: ['开发规范', '规范', '工程约束', '质量门禁', '维护'],
+    keywords: ['开发规范', 'Node 22', '新增功能', 'i18n', 'VITE_APP_STORE_BUILD', 'test_account_fixtures', '代码审查'],
   },
   {
-    title: 'Nonebot 集成',
-    description: '通过本地 HTTP Bridge 将能力提供给 NoneBot、脚本或其他应用，适合自动化通知与二次调用。',
+    title: 'NoneBot 机器人与自动化集成',
+    description: '优先使用 /local/* 只读端点对接 NoneBot2 查分查课插件实战，以及仓库内置 QQ 群构建通知机器人工作流。',
     url: '/docs/reference/nonebot',
-    keywords: ['Nonebot', '集成', '自动化', 'Bridge', 'HTTP', '机器人', '脚本'],
+    keywords: ['NoneBot', '机器人', 'QQ群', '自动化', 'httpx', 'LocalToken'],
   },
   {
-    title: '实现札记',
-    description: '客户端核心架构、会话生命周期、后台任务与主要业务链路。',
+    title: '核心机制工程实现札记',
+    description: '精讲双计费电费合并、Casdoor 隔离容器免点深链、时间画布 AI 导课、离线快速失败与首屏 1:1 真机演示五大机制。',
     url: '/docs/reference/implementation-notes',
-    keywords: ['实现', '札记', '会话', '后台任务', '架构', '业务链路'],
+    keywords: ['实现札记', '工程细节', '双计费合并', '免点深链', 'Nous', 'LivePhoneViewport', 'Fast-Fail'],
   },
   {
-    title: '安装指南（历史文档）',
-    description: '在 Windows、macOS、Linux、Android、iOS 上安装并使用 Mini-HBUT 的全部功能。',
+    title: '安装与使用速查指南',
+    description: '五大平台安装包渠道选型速查表与 8 大模块化用户专页跳转入口。',
     url: '/docs/guide',
-    keywords: ['安装', '指南', '使用指南', 'Windows', 'macOS', 'Linux', 'Android', 'iOS', '历史'],
+    keywords: ['安装指南', '使用指南', '速查', 'Windows', 'macOS', 'Linux', 'Android', 'iOS'],
   },
   {
-    title: '配置说明（历史文档）',
-    description: '可设置的选项、远程配置结构，以及如何自行部署 OCR 服务和云同步文件服务器。',
+    title: '配置说明与 remote_config 字典',
+    description: '完整定义应用内设置、remote_config.json（含 backend.groups 主备两域容灾）、7 个环境变量与 SQLite 缓存分层策略。',
     url: '/docs/configuration',
-    keywords: ['配置', '设置', '远程配置', 'OCR', '云同步', '部署', '历史'],
+    keywords: ['配置说明', 'remote_config', 'backend.groups', 'mini.hbut.site', '环境变量', 'TAURI_DEV_VITE_PORT', '缓存策略'],
   },
   {
-    title: '技术原理（历史文档）',
-    description: 'Mini-HBUT 的架构设计、数据流、跨平台实现机制和核心技术方案。',
+    title: '常见问题 FAQ',
+    description: '涵盖 App Store 直装解锁、9 位研究生学号、教师只读模式、AI 导课、双轨图书馆预约、离线横幅等七大类高频问答。',
+    url: '/docs/faq',
+    keywords: ['FAQ', '常见问题', '问答', '自签', 'cxCaptcha', '体育场馆', '白名单'],
+  },
+  {
+    title: '技术原理与架构速览',
+    description: '浓缩当前正式版五端统一 Tauri v2 + Vue 3.5 + Rust 四层技术栈全景与深度工程专页导航。',
     url: '/docs/technical',
-    keywords: ['技术', '原理', '架构', '数据流', '跨平台', 'Vue', 'Rust', '历史'],
+    keywords: ['技术原理', '技术栈', '架构速览', 'Tauri', 'Vue 3', 'Rust'],
   },
   {
-    title: '更多资料（历史文档）',
-    description: '开发指南、NoneBot 集成、参与贡献、开源协议和相关链接。',
+    title: '开源贡献、GPL-3.0 协议与致谢',
+    description: '标准 Pull Request 协作流程、Conventional Commits 提交规范、GPL-3.0-or-later 传染性开源义务与生态致谢。',
     url: '/docs/more',
-    keywords: ['更多', '资料', '开发指南', 'NoneBot', '贡献', '开源协议', 'GPL', '链接', '历史'],
+    keywords: ['开源贡献', 'PR', 'Commit', 'GPL-3.0', '许可证', '致谢', 'superdaobo'],
   },
 ];
 
-export const SEARCH_SUGGESTIONS = ['成绩查询', '课表导出', '安装', '远程配置', '云同步'] as const;
+export const SEARCH_SUGGESTIONS = [
+  '液态玻璃',
+  '教师端指南',
+  'AI 课表',
+  '图书馆预约',
+  '给分记录',
+  'Casdoor',
+] as const;
 
 export function normalize(text: string) {
   return text.toLowerCase();
@@ -220,7 +238,7 @@ export function tokenize(text: string) {
     .filter(Boolean);
 }
 
-/** 打分规则与原站一致：标题 +3，关键词 +2，描述 +1 */
+/** 打分规则：标题命中 +3，关键词命中 +2，摘要描述命中 +1 */
 export function scoreItem(tokens: string[], item: SearchItem) {
   const title = normalize(item.title);
   const description = normalize(item.description);
