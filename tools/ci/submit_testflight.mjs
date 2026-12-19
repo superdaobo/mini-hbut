@@ -21,13 +21,16 @@
 
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
+import { resolveWhatsNewFromRepo } from './format_appstore_notes.mjs'
 
 const API_BASE = 'https://api.appstoreconnect.apple.com/v1'
 const WHATS_NEW_MAX_LENGTH = 4000
 const DEFAULT_TESTFLIGHT_LOCALE = 'zh-Hans'
+const JWT_LIFETIME_SECONDS = 1200
+const JWT_REFRESH_BEFORE_SECONDS = 300
 
 /* ------------------------------------------------------------------ */
 /* 纯函数（可单测）                                                     */
@@ -55,6 +58,32 @@ export function createJwt({ keyId, issuerId, privateKeyPem, now = Math.floor(Dat
     throw new Error(`ES256 signature must be 64 bytes, got ${signatureBytes.length}`)
   }
   return `${signingInput}.${signatureBytes.toString('base64url')}`
+}
+
+/**
+ * 创建带自动续签能力的 JWT 提供器：每次距过期不足 refreshBeforeSeconds（默认 5 分钟）
+ * 自动重新签发新 ES256 JWT，避免长时间轮询（>20 分钟）触发 HTTP 401。
+ * @param {{keyId: string, issuerId: string, privateKeyPem: string | Buffer,
+ *          refreshBeforeSeconds?: number, nowFn?: () => number}} params
+ * @returns {() => string}
+ */
+export function createTokenProvider({
+  keyId,
+  issuerId,
+  privateKeyPem,
+  refreshBeforeSeconds = JWT_REFRESH_BEFORE_SECONDS,
+  nowFn = () => Math.floor(Date.now() / 1000),
+}) {
+  let cachedToken = ''
+  let expiresAt = 0
+  return () => {
+    const now = nowFn()
+    if (!cachedToken || now >= expiresAt - refreshBeforeSeconds) {
+      cachedToken = createJwt({ keyId, issuerId, privateKeyPem, now })
+      expiresAt = now + JWT_LIFETIME_SECONDS
+    }
+    return cachedToken
+  }
 }
 
 /**
@@ -102,14 +131,16 @@ export function buildWhatsNew({ manual, versionName, buildNumber, commits = [], 
 /* 内部工具                                                             */
 /* ------------------------------------------------------------------ */
 
-export async function apiRequest(token, pathname, { method = 'GET', body } = {}, retries = 2) {
+export async function apiRequest(tokenOrProvider, pathname, { method = 'GET', body } = {}, retries = 2) {
   let lastError
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
+      const bearerToken =
+        typeof tokenOrProvider === 'function' ? tokenOrProvider() : tokenOrProvider
       const res = await fetch(`${API_BASE}${pathname}`, {
         method,
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${bearerToken}`,
           ...(body ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
@@ -269,21 +300,23 @@ function loadTestAccount() {
 /* 主流程                                                               */
 /* ------------------------------------------------------------------ */
 
-async function waitForBuild(token, { appId, versionName, buildNumber }) {
+async function waitForBuild(
+  tokenOrProvider,
+  { appId, versionName, buildNumber, maxAttempts = 90, intervalMs = 20_000 },
+) {
   // Apple models the marketing version as preReleaseVersions.version and the
   // CFBundleVersion/build number as builds.version. Uploaded builds can take
-  // several minutes to appear and transition from PROCESSING to VALID.
-  const MAX_ATTEMPTS = 30
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+  // 10~25 minutes to appear and transition from PROCESSING to VALID.
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const prereleaseData = await apiRequest(
-      token,
+      tokenOrProvider,
       createPrereleaseLookupPath({ appId, versionName }),
     )
     const prereleaseVersion = prereleaseData.data?.[0]
     let build
     if (prereleaseVersion) {
       const buildsData = await apiRequest(
-        token,
+        tokenOrProvider,
         createPrereleaseBuildsPath(prereleaseVersion.id),
       )
       build = (buildsData.data || []).find(
@@ -305,13 +338,14 @@ async function waitForBuild(token, { appId, versionName, buildNumber }) {
       ) {
         throw new Error(`构建处理失败（processingState=${state}），请到 App Store Connect 查看原因`)
       }
-      console.log(`⏳ 构建处理中（${state || 'UNKNOWN'}），第 ${attempt}/${MAX_ATTEMPTS} 次轮询，20 秒后重试…`)
+      console.log(`⏳ 构建处理中（${state || 'UNKNOWN'}），第 ${attempt}/${maxAttempts} 次轮询，${Math.round(intervalMs / 1000)} 秒后重试…`)
     } else {
-      console.log(`⏳ 构建记录尚未可见（第 ${attempt}/${MAX_ATTEMPTS} 次轮询），20 秒后重试…`)
+      console.log(`⏳ 构建记录尚未可见（第 ${attempt}/${maxAttempts} 次轮询），${Math.round(intervalMs / 1000)} 秒后重试…`)
     }
-    await sleep(20_000)
+    await sleep(intervalMs)
   }
-  throw new Error('等待构建处理完成超时（10 分钟）。可稍后重试仅后处理 workflow')
+  const totalMinutes = Math.round((maxAttempts * intervalMs) / 60_000)
+  throw new Error(`等待构建处理完成超时（${totalMinutes} 分钟）。可稍后重试仅后处理 workflow`)
 }
 
 async function upsertBetaBuildLocalization(token, { buildId, locale, whatsNew }) {
@@ -404,7 +438,7 @@ export function selectBetaGroups(groups, groupNameInput) {
  * auto 模式下若该 App 尚无任何声明，自动按「不包含加密算法」创建新声明并关联，
  * 全程无需打开 App Store Connect 网页。
  */
-async function assignExportCompliance(token, { appId, buildId, mode }) {
+export async function assignExportCompliance(token, { appId, buildId, mode }) {
   const normalized = String(mode || 'auto').trim().toLowerCase()
   if (normalized === 'off') {
     console.log('⏭️ 已跳过出口合规（export_compliance=off）')
@@ -650,32 +684,59 @@ async function main() {
   }
 
   const privateKeyPem = readFileSync(APPSTORE_PRIVATE_KEY_PATH, 'utf8')
-  const token = createJwt({ keyId: APPSTORE_KEY_ID, issuerId: APPSTORE_ISSUER_ID, privateKeyPem })
-  console.log(`🔑 JWT 已生成（kid=${APPSTORE_KEY_ID}），目标 App ${APPLE_APP_ID}，版本 ${VERSION_NAME} (${BUILD_NUMBER})`)
+  const token = createTokenProvider({
+    keyId: APPSTORE_KEY_ID,
+    issuerId: APPSTORE_ISSUER_ID,
+    privateKeyPem,
+  })
+  // 立即触发一次签发以在开局即校验私钥合法性
+  token()
+  console.log(`🔑 JWT 自动续签提供器已就绪（kid=${APPSTORE_KEY_ID}），目标 App ${APPLE_APP_ID}，版本 ${VERSION_NAME} (${BUILD_NUMBER})`)
 
-  // 1) 等待构建处理完成
+  // 1) 等待构建处理完成（最长 30 分钟，JWT 自动续签）
   const build = await waitForBuild(token, { appId: APPLE_APP_ID, versionName: VERSION_NAME, buildNumber: BUILD_NUMBER })
   const buildId = build.id
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `build_id=${buildId}\n`)
+  }
 
-  // 2) 组装并填写测试说明
+  // 2) 组装并填写测试说明：手动输入 > 专用文案/RELEASE_vX.Y.Z.md > git 提交 + 演示账号回退
   const commits = recentCommits()
   const account = loadTestAccount()
-  const whatsNew = buildWhatsNew({
-    manual: TESTFLIGHT_WHATS_NEW,
-    versionName: VERSION_NAME,
-    buildNumber: BUILD_NUMBER,
-    commits,
-    account,
-  })
-  // 日志打印不含测试账号的版本（凭据不落 workflow 日志；说明全文见 TestFlight）
-  const logLines = [`v${VERSION_NAME}（build ${BUILD_NUMBER}）`]
-  if (commits.length > 0) {
-    logLines.push('', '本次更新：')
-    for (const commit of commits.slice(0, 10)) logLines.push(`- ${commit}`)
+  const repoNotes = TESTFLIGHT_WHATS_NEW.trim()
+    ? null
+    : resolveWhatsNewFromRepo({
+        versionName: VERSION_NAME,
+        target: 'testflight',
+        requireNotes: false,
+      })
+
+  let whatsNew
+  if (repoNotes) {
+    whatsNew = repoNotes.text
+    console.log(
+      `📝 测试说明来源：${repoNotes.sourcePath}（${whatsNew.length} 字符，已过滤 ${repoNotes.filtered.length} 项非 iOS/仓库噪音）`,
+    )
+  } else {
+    whatsNew = buildWhatsNew({
+      manual: TESTFLIGHT_WHATS_NEW,
+      versionName: VERSION_NAME,
+      buildNumber: BUILD_NUMBER,
+      commits,
+      account,
+    })
+    // 日志打印不含测试账号的版本（凭据不落 workflow 日志；说明全文见 TestFlight）
+    const logLines = [`v${VERSION_NAME}（build ${BUILD_NUMBER}）`]
+    if (commits.length > 0) {
+      logLines.push('', '本次更新：')
+      for (const commit of commits.slice(0, 10)) logLines.push(`- ${commit}`)
+    }
+    console.log('📝 测试说明（What to Test）：')
+    console.log(logLines.map((line) => `   ${line}`).join('\n'))
+    if (!TESTFLIGHT_WHATS_NEW.trim()) {
+      console.log('   （演示测试账号已自动附于说明中，详见 TestFlight）')
+    }
   }
-  console.log('📝 测试说明（What to Test）：')
-  console.log(logLines.map((line) => `   ${line}`).join('\n'))
-  console.log('   （演示测试账号已自动附于说明中，详见 TestFlight）')
   await upsertBetaBuildLocalization(token, {
     buildId,
     locale: TESTFLIGHT_LOCALE,

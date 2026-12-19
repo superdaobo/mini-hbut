@@ -21,6 +21,16 @@ export interface WhatsNewOptions {
 }
 
 export function createJwt(options: JwtOptions): string
+export function createTokenProvider(
+  options: JwtOptions & {
+    refreshBeforeSeconds?: number
+    nowFn?: () => number
+  },
+): () => string
+export function assignExportCompliance(
+  token: string | (() => string),
+  options: { appId: string; buildId: string; mode?: string },
+): Promise<void>
 export function parseTestAccount(source: string): TestAccount
 export function buildWhatsNew(options?: WhatsNewOptions): string
 export function createPrereleaseLookupPath(options: { appId: string; versionName: string }): string
@@ -54,7 +64,7 @@ export function createBuildEncryptionDeclarationLinkageBody(
 }
 
 export function apiRequest(
-  token: string,
+  token: string | (() => string),
   pathname: string,
   options?: { method?: string; body?: unknown },
   retries?: number,

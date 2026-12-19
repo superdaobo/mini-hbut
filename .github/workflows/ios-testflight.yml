@@ -12,7 +12,7 @@ on:
         required: false
         type: string
       whats_new:
-        description: "TestFlight 测试说明（What to Test）。留空自动从 git 提交 + 测试账号生成。支持 \\n 换行。"
+        description: "TestFlight 测试说明（What to Test）。留空优先读取 RELEASE_vX.Y.Z.md，不存在时回退 git 提交 + 测试账号。支持 \\n 换行。"
         required: false
         type: string
       beta_group:
@@ -24,6 +24,43 @@ on:
         required: false
         type: string
         default: "auto"
+  workflow_call:
+    inputs:
+      version_name:
+        description: "Marketing version passed by caller (for example tag version 1.5.0)."
+        required: false
+        type: string
+        default: ""
+      build_number:
+        description: "Optional CFBundleVersion; blank auto-increments on App Store Connect."
+        required: false
+        type: string
+        default: ""
+      whats_new:
+        description: "Optional What to Test override; blank resolves from RELEASE_vX.Y.Z.md."
+        required: false
+        type: string
+        default: ""
+      beta_group:
+        description: "Optional comma-separated beta group names."
+        required: false
+        type: string
+        default: ""
+      export_compliance:
+        description: "Export compliance mode (auto / off / declaration id)."
+        required: false
+        type: string
+        default: "auto"
+    outputs:
+      version_name:
+        description: "Resolved iOS marketing version uploaded to TestFlight"
+        value: ${{ jobs.upload-testflight.outputs.version_name }}
+      build_number:
+        description: "Resolved iOS CFBundleVersion uploaded to TestFlight"
+        value: ${{ jobs.upload-testflight.outputs.build_number }}
+      build_id:
+        description: "App Store Connect build ID after processing completes"
+        value: ${{ jobs.upload-testflight.outputs.build_id }}
 
 permissions:
   contents: read
@@ -55,13 +92,18 @@ env:
   IOS_BUNDLE_ID: com.hbut.mini
 
 concurrency:
-  group: ios-testflight-${{ github.ref }}
+  # 按 App 维度排队：防止手动触发与 tag 发版并行抢占同一个 ASC build 号
+  group: ios-testflight-com.hbut.mini
   cancel-in-progress: false
 
 jobs:
   upload-testflight:
     name: Build signed IPA and upload to TestFlight
     runs-on: macos-26
+    outputs:
+      version_name: ${{ steps.version.outputs.version_name }}
+      build_number: ${{ steps.version.outputs.build_number }}
+      build_id: ${{ steps.submit_tf.outputs.build_id }}
     steps:
       - uses: actions/checkout@v4
 
@@ -479,6 +521,7 @@ jobs:
             --apiIssuer "$APPSTORE_ISSUER_ID"
 
       - name: Fill TestFlight info and submit for testing
+        id: submit_tf
         shell: bash
         env:
           APPLE_APP_ID: ${{ env.VITE_APPLE_APP_ID }}
@@ -497,8 +540,25 @@ jobs:
             echo "::error::App Store Connect private key not found at $PRIVATE_KEY_PATH"
             exit 1
           fi
-          # 自动完成：等构建处理完成 → 填测试说明（手动优先/自动生成）→ 加入测试组提交
+          # 自动完成：等构建处理完成（含 JWT 自动续签）→ 填测试说明（优先 RELEASE_vX.Y.Z.md）→ 加入测试组提交
           APPSTORE_PRIVATE_KEY_PATH="$PRIVATE_KEY_PATH" node tools/ci/submit_testflight.mjs
+
+      - name: Write TestFlight summary
+        if: always()
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          BUILD_ID: ${{ steps.submit_tf.outputs.build_id }}
+        run: |
+          {
+            echo "## iOS TestFlight Upload"
+            echo
+            echo "- Marketing Version: \`${VERSION_NAME:-unknown}\`"
+            echo "- Build Number: \`${BUILD_NUMBER:-unknown}\`"
+            echo "- App Store Connect Build ID: \`${BUILD_ID:-pending}\`"
+            echo "- Trigger: \`${GITHUB_EVENT_NAME}\` (\`${GITHUB_REF_NAME}\`)"
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload signed IPA artifact
         if: always() && steps.export.outputs.ipa_path != ''
