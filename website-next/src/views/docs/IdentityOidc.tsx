@@ -58,7 +58,9 @@ const REDIRECT_URI = 'https://your-campus-app.example.edu.cn/api/auth/callback';
 const config = await client.discovery(ISSUER_URL, CLIENT_ID, CLIENT_SECRET);
 
 // 2. 生成单次会话绑定的 PKCE code_verifier、S256 challenge 与防 CSRF state
-export function buildLoginRedirectUrl(sessionStore: { verifier?: string; state?: string }) {
+export async function buildLoginRedirectUrl(
+  sessionStore: { verifier?: string; state?: string },
+): Promise<URL> {
   const codeVerifier = client.randomPKCECodeVerifier();
   const codeChallenge = await client.calculatePKCECodeChallenge(codeVerifier);
   const state = client.randomState();
@@ -83,7 +85,7 @@ export async function handleCallback(callbackUrl: URL, expected: { verifier: str
   });
 
   const claims = tokens.claims();
-  // name 即已核验的 9/10 位湖工大学号（勾选 tokenFields: ["groups", "properties"] 后还可读取用户组）
+  // name 即已核验的 10 位湖工大学号（注：当前客户端 sign_login_approval 签名核验限定 10 位纯数字学号；勾选 tokenFields: ["groups", "properties"] 后还可读取用户组）
   return {
     studentId: String(claims?.name ?? ''),
     sub: String(claims?.sub ?? ''),

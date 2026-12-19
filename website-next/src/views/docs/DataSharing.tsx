@@ -39,7 +39,7 @@ const channelMatrix: Array<readonly [channel: string, recipient: string, sharedD
 const schoolLoginSharedFields: Array<{ term: string; desc: string }> = [
   {
     term: 'student_id（已核验学号）',
-    desc: '经校方教务系统 B1 流程证实的本人 9 位或 10 位学号，用于在 Casdoor 组织 fdl-users 中匹配对应学生身份。',
+    desc: '经校方教务系统 B1 流程证实的本人 10 位纯数字学号（当前端内 sign_login_approval 签名核验限定 10 位学号），用于在 Casdoor 组织 fdl-users 中匹配对应学生身份。',
   },
   {
     term: 'verified_at（学校核验时间戳）',

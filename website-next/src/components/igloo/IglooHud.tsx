@@ -162,7 +162,7 @@ export default function IglooHud({
       {/* 纯粹四角 Igloo 等宽空间 HUD（零传统顶栏、零大标题遮挡、永不与中央实机重叠） */}
       <div
         className={`pointer-events-none fixed inset-0 flex flex-col justify-between p-4 font-mono text-[13px] sm:p-8 sm:text-[12px] lg:p-10 ${
-          inspectorOpen ? 'z-[60]' : isMenuOpen ? 'z-[45]' : 'z-40'
+          inspectorOpen ? 'z-[60]' : isMenuOpen ? 'z-[46]' : 'z-40'
         }`}
       >
         {/* ==================== 顶部双角（Top-Left & Top-Right） ==================== */}
@@ -193,7 +193,7 @@ export default function IglooHud({
               aria-hidden={!heroVisible || inspectorOpen}
               className={`mt-3.5 hidden max-w-[238px] space-y-1 rounded-[10px] border border-white/15 bg-[#14181f]/38 px-3 py-2 backdrop-blur-md transition-all duration-500 ease-[var(--ease-lusion)] md:block ${
                 heroVisible && !inspectorOpen
-                  ? 'pointer-events-auto translate-y-0 opacity-100'
+                  ? `${isMenuOpen ? 'pointer-events-none' : 'pointer-events-auto'} translate-y-0 opacity-100`
                   : 'pointer-events-none -translate-y-2 opacity-0'
               }`}
             >
