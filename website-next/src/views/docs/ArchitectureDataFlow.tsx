@@ -1,167 +1,62 @@
-import { Callout, DefinitionList, DocCard, DocCardGrid, DocHeader, DocSection } from '@/components/docs/Doc';
+import {
+  Callout,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+} from '@/components/docs/Doc';
+import {
+  CREDENTIAL_STORE_FACTS,
+  ENDPOINT_FACTS,
+  PORT_FACTS,
+  PRODUCT_FACTS,
+} from '@/content/docsFacts';
 
-type SourcedList = { title: string; source: string; items: string[] };
-
-const requestEntries: SourcedList[] = [
+const transportChannels: Array<{ term: string; desc: string }> = [
   {
-    title: '兼容 axios 的主业务入口',
-    source: 'apps/client/src/utils/axios_adapter.ts',
-    items: [
-      'apps/client/src/utils/axios_adapter.ts 把历史 axios.get / axios.post 调用适配成 Tauri command 或本地 bridge 请求。Tauri 运行时优先 invokeNative，非 Tauri 运行时使用 /bridge 或 http://127.0.0.1:4399 兜底。',
-      'adapter.get 覆盖 /v3/login_params、/v2/semesters、/v2/qxzkb/options、/v2/classroom/buildings 等查询入口；adapter.post 覆盖 /v2/start_login、验证码刷新和大量教务/一卡通写入式请求。',
-      'mockResponse 和 mockError 让旧组件继续拿到近似 axios 的 response 结构，但这不是全局异常体系，调用方仍要检查 success、error、need_login 等业务字段。',
-    ],
+    term: '原生 IPC 通道（invokeNative）',
+    desc: 'apps/client/src/platform/native.ts 统一封装 Tauri v2 invoke 调用，负责直接驱动会话恢复、密钥环读写、受控子窗口管理与数据库备份等强原生命令，并自动受 capabilities/main.json 白名单约束。',
   },
   {
-    title: '浏览器直连和辅助服务入口',
-    source: 'apps/client/src/utils/api.ts',
-    items: [
-      'apps/client/src/utils/api.ts 是辅助 HTTP 服务入口，包含 serverOcrRecognize、syncDataToServer、fetchDataFromServer。',
-      'serverOcrRecognize 直接向 SERVER_API_BASE 的 /ocr/recognize 发送验证码图片；syncDataToServer 和 fetchDataFromServer 是旧式数据备份接口，不等同于当前主线 cloud_sync。',
-      '该文件仍保留 http://1.94.167.18:5080/api 这类直连地址，文档和安全审计必须把它标为独立辅助链路，而不是 Tauri 主数据层。',
-    ],
+    term: `全平台本地 HTTP Bridge（${PORT_FACTS.httpBridgeOrigin}）`,
+    desc: `桌面端、Android 与 iOS 生产构建均默认启用 bridge 特性并在本机回环启动 Axum 服务（固定监听 ${PORT_FACTS.httpBridgeOrigin}）。主窗口持进程级随机 Bearer bridge_token 请求教务/地图/小塔出行/AI 流式接口；睡眠唤醒断连时由 axios_adapter.ts 自动调用 ensure_http_bridge 无感重拉起。`,
   },
   {
-    title: '远程配置和静态资源链路',
-    source: 'apps/client/src/utils/remote_config.ts / apps/client/src/utils/static_resource_cache.js',
-    items: [
-      'apps/client/src/utils/remote_config.ts 维护 CONFIG_URLS、DEFAULT_CONFIG、hbu_remote_config_snapshot，并通过 fetchByInvoke、fetchByCapacitor、fetchByWeb 多源拉取远程配置。',
-      'normalizeRemoteConfig 会归一 OCR、WebDAV、forum、cloud_sync、module_center、ai_models、config_admin_ids 等配置字段，并持久化 OCR 端点到独立 localStorage key。',
-      'apps/client/src/utils/static_resource_cache.js 使用 static_resource:dormitory_data 缓存宿舍数据，优先 invokeNative(fetch_remote_json)，失败后走浏览器 fetch、多源 URL 和缓存兜底。',
-    ],
+    term: `动态模块跨源内容服务（${PORT_FACTS.moduleContentOrigin}）`,
+    desc: '游乐场与扩展模块静态包独立挂载于 4398 端口，与 4399 业务 Bridge 形成浏览器同源策略（SOP）级物理隔离，模块脚本无法跨域窃取业务接口或主窗口令牌。',
   },
 ];
 
-const cacheLayers: SourcedList[] = [
+const failoverAndConfigItems: Array<{ term: string; desc: string }> = [
   {
-    title: '前端通用缓存',
-    source: 'apps/client/src/utils/api.ts',
-    items: [
-      'fetchWithCache 是前端通用缓存入口，先查 memoryCache，再查 localStorage 中的 cache:* 键，命中后返回 fromCache 和 timestamp。',
-      'getCachedData、setCachedData、getBestCachedEntry、withOfflineMeta 构成缓存读写和陈旧缓存回退。setCachedData 会限制 MAX_LOCAL_CACHE_ENTRIES 和 MAX_LOCAL_CACHE_VALUE_BYTES。',
-      'isQuotaExceededError、trimLocalCacheStorage、enforceLocalCacheCountLimit 处理 localStorage 配额问题；classroom: 这类高频查询不再写入 localStorage，因为后端 SQLite 已承担缓存。',
-    ],
+    term: 'backend.groups 主备两域原子容灾',
+    desc: `apps/client/remote_config.json 通过 backend.groups 将 OCR 识别、给分记录、上传与辅助 API 编组管理：默认走主站 ${ENDPOINT_FACTS.primaryBackend}；连续超时或网络故障时原子整组切换至备站 ${ENDPOINT_FACTS.fallbackBackend}，并在 ${ENDPOINT_FACTS.failoverCooldownSeconds} 秒冷却期满后自动探测回切主站。`,
   },
   {
-    title: '教务维护模式',
-    source: 'apps/client/src/utils/api.ts',
-    items: [
-      'hbu_jwxt_maintenance、hbu_jwxt_maintenance_time、hbu_jwxt_maintenance_hint 记录本地维护模式。',
-      'looksLikeMaintenanceIssue 根据网络错误、DNS、timed out、维护、暂不可用、连接失败等文本做启发式判断；setMaintenanceFlag 写 localStorage 并广播 hbu-jwxt-maintenance 事件。',
-      '维护模式只影响 JWXT_KEY_PREFIXES 命中的教务类缓存键，不是服务端权威状态，也不是全站网络熔断。',
-    ],
+    term: '多源远程配置与 GitCode API v5',
+    desc: 'apps/client/src/utils/remote_config.ts 支持从国内直连源、GitCode API v5 及内置快照（hbu_remote_config_snapshot）分级拉取远程配置，彻底消除单一代码托管站在国内校园网下的连接抖动。',
   },
   {
-    title: 'SQLite 缓存和会话',
-    source: 'apps/client/src-tauri/src/db.rs',
-    items: [
-      'apps/client/src-tauri/src/db.rs 的 init_db 创建 grades_cache、schedule_cache、exams_cache、studentinfo_cache、calendar_cache、ranking_cache、academic_progress_cache、training_plan_cache、classroom_cache、electricity_cache、transaction_cache、ai_session_cache 等表。',
-      'save_cache 和 get_cache 以 JSON 字符串保存数据，并记录 sync_time；多数 Tauri command 采用网络成功写缓存、失败读缓存并附加 offline/sync_time 的模式。',
-      'user_sessions 保存 student_id、cookies、encrypted_password、one_code_token、electricity_refresh_token、electricity_token_expires_at、last_login 等字段，是敏感会话表。',
-    ],
+    term: '外置静态资源三级缓存',
+    desc: `宿舍楼栋映射等高频变动大体量字典托管于官网 CDN（${ENDPOINT_FACTS.dormitoryManifestUrl}），由 static_resource_cache.js 执行「内存 → 本地版本化缓存 → 远程清单」三级读取。`,
   },
 ];
 
-const remoteFlows: Array<{ title: string; source: string; desc: string }> = [
-  {
-    title: '远程配置快照',
-    source: 'apps/client/src/utils/remote_config.ts',
-    desc: 'loadRemoteConfig 会优先复用短期内存缓存，拉取失败时读取 hbu_remote_config_snapshot，再失败才回到 DEFAULT_CONFIG。配置会影响 OCR、论坛、资料分享、模块中心、云同步、AI 和管理员入口。',
-  },
-  {
-    title: '云同步',
-    source: 'apps/client/src/utils/cloud_sync.ts',
-    desc: 'apps/client/src/utils/cloud_sync.ts 从 app settings、远程配置和本地 override 合成运行参数。requestCloudSync 会通过 /ping 获取 challenge，并在后续请求中加入 x-cloud-sync-challenge；上传和下载都有 cooldown，失败会记录 hbu_cloud_sync_status:* 并继续向上抛错。',
-  },
-  {
-    title: '同步负载和应用',
-    source: 'apps/client/src/utils/cloud_sync.ts',
-    desc: 'buildSyncPayload 从 localStorage 缓存、设置、自定义课程和学业数据构造上传包；runCloudSyncDownload 会调用 applySettingsFromCloud、replaceCustomCourses、applyAcademicFromCloud，把云端设置和课程数据写回本地。',
-  },
-  {
-    title: '登录后自动同步',
-    source: 'apps/client/src/utils/cloud_sync.ts',
-    desc: 'runAutoCloudSyncAfterLogin 以下载优先，然后用 primeAcademicCaches 补齐学业缓存并尝试上传。它不是实时双向同步，而是受触发时机、远程配置、账号格式、网络和 cooldown 共同限制的同步流程。',
-  },
+const sqliteMigrations: Array<readonly [ver: string, target: string, purpose: string]> = [
+  ['v1', 'PRAGMA journal_mode = WAL', '开启 SQLite Write-Ahead Logging 并发读写模式，消除后台预热与前台切页锁表卡顿。'],
+  ['v2', 'chaoxing_checkin_log', '持久化学习通辅助签到操作历史与状态审计记录。'],
+  ['v3', 'app_usage_*（4 张表）', '本机可控的会话、日汇总与功能频次统计表，支撑离线健康度与分时段快捷推荐。'],
+  ['v5', 'auth_cookie_v2', '多域名会话 Cookie 结构化持久化表（覆盖 CAS、教务、超星、一码通与图书馆域）。'],
+  ['v6', 'custom_schedule_courses.color', '幂等扩展自定义课程与 AI 导课的 16 色主题色板列。'],
+  ['v7', 'personal_events', '时间画布个人日程表（按 student_id 与 date 索引，支持任意起止分钟与跨端云同步）。'],
 ];
 
-const notificationFlows: string[] = [
-  'apps/client/src/utils/notify_center.ts 的 runNotificationCheck 会并发执行课表、成绩、考试、电费检查，再调用 sendQueuedNotifications 发送本地通知。',
-  '通知中心通过 syncBackgroundFetchContext 把学号、API base、通知开关、提前分钟数和周期写给 apps/client/src/utils/background_fetch.ts，移动端后台任务再回调同一套检查逻辑。',
-  'hbu_notify_snapshot:* 保存上次通知快照；后台检查关闭或失败时，getStoredSnapshot 可作为 fallbackSnapshot 返回给页面。',
-  'apps/client/src/utils/widget_bridge.ts 从课表缓存和自定义课程构建 Widget 数据，writeElectricityToWidget 和 writeExamToWidget 由通知检查结果驱动。',
-  'apps/client/src/utils/widget_snapshot.ts 的 buildTodayCourseSnapshot 是纯函数，不访问 localStorage、网络或原生桥，因此 Widget 不是直接联网刷新，而是消费缓存和快照。',
+const offlineCacheDesign: string[] = [
+  '私有业务快照表（按 student_id 隔离，教师模式采用 teacher:{accountId}:{semester} 命名空间）：涵盖 grades_cache、grade_teacher_cache（IMMEDIATE 事务并发安全合并）、schedule_cache、exams_cache、ranking_cache、academic_progress_cache、training_plan_cache、studentinfo_cache、calendar_cache、electricity_cache、transaction_cache、ai_session_cache 及细分离线快照表。',
+  '公共字典缓存表（按 cache_key 索引）：涵盖 qxzkb_public_cache（全校课表与班级课表网格）与 library_public_cache（馆藏 OPAC 检索），多账号切换可共享公共字典而绝不串号私有数据。',
+  '快速失败与静默预热闭环：冷启动首帧直接读取本地 SQLite 快照实现秒开；处于弱网或教务夜间维护时，SessionCoordinator 与 jwxtMaintenance.ts 快速截断超时等待、回退缓存并展示带 sync_time 的非阻塞离线横幅；网络恢复后后台自动静默预热并刷新桌面小组件快照（widget_snapshot.ts，上限 32 KB Schema 强校验）。',
 ];
-
-const nativeFlows: SourcedList[] = [
-  {
-    title: 'HbutClient 和 Cookie Jar',
-    source: 'apps/client/src-tauri/src/http_client/mod.rs',
-    items: [
-      'HbutClient 持有 reqwest::Client、独立 ocr_client、Cookie Jar、登录状态、用户信息、电费 token、OCR 运行态、登录冷却和重登冷却字段。',
-      '主 HTTP client 使用 cookie_store(true) 和 cookie_provider(Arc<Jar>)，让 CAS、教务、图书馆、一码通、超星链路共享 Cookie Jar；OCR 使用独立 ocr_client，避免污染主会话。',
-      'academic_base_url 会根据 prefer_chaoxing_jwxt 或超星 Cookie 自动选择 jwxt.hbut.edu.cn 或 hbut.jw.chaoxing.com。',
-    ],
-  },
-  {
-    title: '登录、会话和冷却',
-    source: 'apps/client/src-tauri/src/http_client/session.rs / auth.rs',
-    items: [
-      'encrypt_password_aes 复现 CAS 前端 AES-CBC 加密；login_cooldown_remaining 限制普通登录 60 秒，relogin_cooldown_remaining 限制自动重登 180 秒。',
-      'restore_session、refresh_session、get_cookie_snapshot、restore_cookie_snapshot、save_cookie_snapshot_to_file、load_cookie_snapshot_from_file 负责 Cookie 快照导入导出和本地恢复。',
-      'try_bridge_cas_to_chaoxing 与 ensure_chaoxing_academic_session 用于 CAS 到超星教务的桥接补票，解决已登录但接口未授权的跨域会话问题。',
-    ],
-  },
-  {
-    title: '电费、一卡通和 AI token',
-    source: 'apps/client/src-tauri/src/http_client/electricity.rs / ai.rs',
-    items: [
-      'ensure_electricity_token 优先复用内存 token，然后尝试 refresh token，必要时重新 SSO 获取；校园码、交易记录、电费查询复用同一类 one_code_token。',
-      'persist_electricity_tokens 会把 one_code_token、refresh_token、token_expires_at 写入 user_sessions，供下次启动恢复。',
-      'init_ai_session 会尝试读取 ai_session_cache、复用一码通 token、获取 blade_auth，并把 token 写回 ai_session_cache；AI 可用性依赖外部服务和会话有效性。',
-    ],
-  },
-];
-
-const errorBoundaries: string[] = [
-  '错误处理没有完全统一：axios_adapter.js 常返回 { success:false, error }，forum_api.js 会 throw Error，cloud_sync.js 会先写状态再 throw error，Tauri command 层大量使用 Result<T, String>。',
-  '离线能力边界必须写清：缓存命中或 stale fallback 才能展示 offline 数据，首次无缓存、会话失效、token 过期或实时接口必需联网时仍会失败。',
-  '敏感信息边界必须写清：user_sessions 和 Cookie 快照足以恢复账号会话，不能当普通缓存处理。',
-  'base64 不是强加密：db.rs 中 encrypted_password 实际是 Base64 编码，不能描述为可靠加密保护。',
-  '远程服务可用性不能保证：CAS、教务、超星、OPAC、OCR、AI、云同步代理和 WebDAV 都是外部依赖。',
-  '缓存表名当前由代码固定调用点传入 save_cache/get_cache；如果未来暴露外部输入，需要额外限制表名，避免 SQL 拼接风险。',
-];
-
-const sourceEvidence: string[] = [
-  '前端请求入口：apps/client/src/utils/axios_adapter.ts 的 adapter.get、adapter.post、mockResponse、mockError、bridgePost、bridgeGet。',
-  '前端缓存证据：apps/client/src/utils/api.ts 的 fetchWithCache、getCachedData、setCachedData、withOfflineMeta、isQuotaExceededError、looksLikeMaintenanceIssue、setMaintenanceFlag、hbu_jwxt_maintenance。',
-  '辅助服务证据：apps/client/src/utils/api.ts 的 serverOcrRecognize、syncDataToServer、fetchDataFromServer。',
-  '远程配置证据：apps/client/src/utils/remote_config.ts 的 hbu_remote_config_snapshot、normalizeRemoteConfig、fetchByInvoke、fetchByCapacitor、fetchByWeb、applyOcrRuntimeConfig、cloud_sync。',
-  '云同步证据：apps/client/src/utils/cloud_sync.ts 的 getCloudSyncRuntimeConfig、requestCloudSync、x-cloud-sync-challenge、buildSyncPayload、runCloudSyncUpload、runCloudSyncDownload、runAutoCloudSyncAfterLogin、cooldown。',
-  '静态资源证据：apps/client/src/utils/static_resource_cache.js 的 fetchDormitoryDataset、static_resource:dormitory_data、fetchJsonNoStore、withOfflineMeta。',
-  '论坛和通知证据：apps/client/src/utils/forum_api.js 的 hbu_forum_token、parseJsonResponse、request；apps/client/src/utils/notify_center.ts 的 runNotificationCheck、sendQueuedNotifications、syncBackgroundFetchContext。',
-  'Widget 证据：apps/client/src/utils/background_fetch.ts、apps/client/src/utils/widget_bridge.ts、apps/client/src/utils/widget_snapshot.ts。',
-  'Rust HTTP 证据：apps/client/src-tauri/src/http_client/mod.rs 的 HbutClient、Cookie Jar、encrypt_password_aes、academic_base_url、login_cooldown_remaining。',
-  'Rust 会话证据：apps/client/src-tauri/src/http_client/session.rs 的 restore_session、refresh_session、get_cookie_snapshot、restore_cookie_snapshot、clear_session。',
-  'SQLite 证据：apps/client/src-tauri/src/db.rs 的 init_db、save_cache、get_cache、user_sessions、grades_cache、schedule_cache、electricity_cache、ai_session_cache。',
-];
-
-function SourcedBlock({ block }: { block: SourcedList }) {
-  return (
-    <>
-      <h3>{block.title}</h3>
-      <p>
-        <strong>源码：</strong>
-        <code>{block.source}</code>
-      </p>
-      <ul>
-        {block.items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </>
-  );
-}
 
 export default function ArchitectureDataFlow() {
   return (
@@ -169,82 +64,122 @@ export default function ArchitectureDataFlow() {
       <DocHeader
         section="开发者文档"
         title="架构与数据流"
-        lead="本页从请求入口、缓存层级、远程配置、云同步、通知/Widget、Rust HTTP client、SQLite 和错误处理几个维度说明 Mini-HBUT 的数据如何流动。它承接开发者总览，继续解释 API 调用、缓存、离线、维护模式、错误提示和敏感信息处理边界。"
+        lead={`本页深入拆解 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）客户端从前端请求发出、系统密钥环凭据存取、主备双域云端容灾，到 Rust 会话守卫与 SQLite WAL 离线快照落盘的完整端到端数据链路。`}
       />
 
-      <DocSection id="request-entries" title="请求入口">
-        {requestEntries.map((entry) => (
-          <SourcedBlock key={entry.title} block={entry} />
-        ))}
+      <DocSection id="transport-topology" title="1. 请求传输拓扑：原生 IPC 与双端口回环隔离">
+        <DefinitionList items={transportChannels} />
       </DocSection>
 
-      <DocSection id="cache-offline-maintenance" title="缓存、离线和维护模式">
-        {cacheLayers.map((layer) => (
-          <SourcedBlock key={layer.title} block={layer} />
-        ))}
-      </DocSection>
-
-      <DocSection id="remote-config-cloud-sync" title="远程配置和云同步数据流">
-        <DefinitionList
-          items={remoteFlows.map((flow) => ({
-            term: (
-              <>
-                {flow.title}
-                <span className="mt-1 block break-all font-mono text-[12.5px] font-normal text-ink-subtle">
-                  {flow.source}
-                </span>
-              </>
-            ),
-            desc: flow.desc,
-          }))}
-        />
-      </DocSection>
-
-      <DocSection id="notification-widget" title="通知和 Widget 数据流">
-        <ul>
-          {notificationFlows.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </DocSection>
-
-      <DocSection id="rust-session-network-db" title="Rust 会话、网络和数据库">
-        {nativeFlows.map((flow) => (
-          <SourcedBlock key={flow.title} block={flow} />
-        ))}
-      </DocSection>
-
-      <DocSection id="boundaries" title="错误处理、敏感信息边界和离线能力边界">
-        <Callout tone="warn">
-          <ul className="list-disc space-y-2 pl-5">
-            {errorBoundaries.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
+      <DocSection id="credential-and-envelope" title="2. 凭据安全生命周期：OS Keyring 与密钥信封">
+        <Callout tone="info" title="架构演进说明：系统级硬件/原生密钥环已全面取代早期数据库编码存储">
+          客户端<strong>不在 SQLite 中存储明文或简单编码密码</strong>。密码写入操作系统原生密钥环后，SQLite{' '}
+          <code>user_sessions.encrypted_password</code> 列仅写入固定哨兵标记 <code>&quot;__keyring__&quot;</code>；历史空值或升级迁移由{' '}
+          <code>normalize_user_sessions_nulls</code> 与显式安全迁移处理，敏感扩展配置则由 <code>secret_envelope.rs</code> 主密钥信封加密保护。
         </Callout>
+
+        <table>
+          <thead>
+            <tr>
+              <th>目标操作系统</th>
+              <th>底层密钥环后端实现</th>
+              <th>持久化与隔离机制</th>
+            </tr>
+          </thead>
+          <tbody>
+            {CREDENTIAL_STORE_FACTS.map((item) => (
+              <tr key={item.os}>
+                <td>
+                  <strong>{item.os}</strong>
+                </td>
+                <td>
+                  <code>{item.backend}</code>
+                </td>
+                <td>{item.detail}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </DocSection>
 
-      <DocSection id="source-evidence" title="源码证据索引">
+      <DocSection id="cloud-failover-and-sync" title="3. 云端两域原子容灾、远程配置与加密云同步">
+        <DefinitionList items={failoverAndConfigItems} />
+        <p>
+          <strong>跨设备云同步（cloud_sync.ts）</strong>：仅同步用户设置、自定义课程与 <code>personal_events</code> 个人日程；每次请求先向边缘网关换取一次性挑战码并携带{' '}
+          <code>x-cloud-sync-challenge</code> 提交，同时严格遵循「学校教务官方成绩权威优先」契约（<code>cloud_sync_grades_authority_contract</code>），防止旧云端缓存覆盖最新出分。
+        </p>
+      </DocSection>
+
+      <DocSection id="sqlite-and-offline" title="4. SQLite WAL 演进迁移与全链路离线数据流">
+        <p>
+          本地数据库由 <code>apps/client/src-tauri/src/infrastructure/db/</code> 统一托管，启动时经 <code>schema_migrations</code> 表执行幂等结构演进：
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>迁移版本</th>
+              <th>核心库表 / 特性</th>
+              <th>数据流职责</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sqliteMigrations.map(([ver, target, purpose]) => (
+              <tr key={ver}>
+                <td>
+                  <code>{ver}</code>
+                </td>
+                <td>
+                  <code>{target}</code>
+                </td>
+                <td>{purpose}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <h3 id="offline-fast-fail">离线快照分层与静默预热机制</h3>
         <ul>
-          {sourceEvidence.map((item) => (
-            <li key={item}>{item}</li>
+          {offlineCacheDesign.map((line) => (
+            <li key={line}>{line}</li>
           ))}
         </ul>
       </DocSection>
 
-      <DocSection id="further-reading" title="继续阅读">
-        <DocCardGrid cols={3}>
-          <DocCard title="开发者架构总览" href="/docs/developer">
-            回到开发者架构总览，重新查看入口层、视图调度层和平台边界。
-          </DocCard>
-          <DocCard title="平台与 Tauri" href="/docs/platform-tauri">
-            继续阅读平台与 Tauri，展开原生桥接、权限和运行时能力矩阵。
-          </DocCard>
-          <DocCard title="安全与隐私" href="/docs/security-privacy">
-            继续阅读安全与隐私，细化 Cookie、token、Base64、远程配置和自定义脚本风险。
-          </DocCard>
-        </DocCardGrid>
+      <DocSection id="rust-http-session" title="5. Rust 会话守卫与多源 Cookie 桥接">
+        <p>
+          <code>apps/client/src-tauri/src/http_client/</code> 中的 <code>HbutClient</code> 维护共享 <code>Arc&lt;Jar&gt;</code> Cookie 容器（融合门户 CAS、教务、超星、一码通与图书馆互通）以及物理隔离的独立{' '}
+          <code>ocr_client</code>（防止第三方辅助请求携带校内会话 Cookie）。当业务请求检测到会话过期时，<code>modules/session_guard.rs</code> 在冷却窗口保护下自动从系统密钥环提取凭据完成 CAS AES-CBC 重登与超星教务补票，随后对上层业务透明重放原请求。
+        </p>
       </DocSection>
+
+      <DocSection id="source-evidence" title="6. 受控源码证据索引">
+        <ul>
+          <li>
+            <strong>请求适配与远程容灾</strong>：<code>apps/client/src/utils/axios_adapter.ts</code>、<code>apps/client/src/utils/remote_config.ts</code>、<code>apps/client/src/utils/cloud_sync.ts</code>、<code>apps/client/src/utils/static_resource_cache.js</code>。
+          </li>
+          <li>
+            <strong>原生密钥环与密钥信封</strong>：<code>apps/client/src-tauri/src/credential_store.rs</code>、<code>apps/client/src-tauri/src/secret_envelope.rs</code>、<code>apps/client/src-tauri/src/android_keyring.rs</code>。
+          </li>
+          <li>
+            <strong>SQLite 迁移、缓存与加密备份</strong>：<code>apps/client/src-tauri/src/infrastructure/db/migrations.rs</code>、<code>apps/client/src-tauri/src/infrastructure/db/cache.rs</code>、<code>apps/client/src-tauri/src/infrastructure/db/backup.rs</code>。
+          </li>
+          <li>
+            <strong>Rust HTTP 会话内核</strong>：<code>apps/client/src-tauri/src/http_client/mod.rs</code>、<code>apps/client/src-tauri/src/http_client/session.rs</code>、<code>apps/client/src-tauri/src/modules/session_guard.rs</code>。
+          </li>
+        </ul>
+      </DocSection>
+
+      <DocCardGrid cols={3}>
+        <DocCard title="平台与 Tauri v2 内核" href="/docs/platform-tauri">
+          了解五端编译裁剪矩阵、Rust 四层职责与 Workspace 子库划分。
+        </DocCard>
+        <DocCard title="配置说明全字典" href="/docs/configuration">
+          查阅 remote_config.json 与 backend.groups 的完整 JSON 结构定义。
+        </DocCard>
+        <DocCard title="安全与隐私架构" href="/docs/security-privacy">
+          审视密钥环保护、双端口跨源隔离与防泄漏门禁的完整威胁模型。
+        </DocCard>
+      </DocCardGrid>
     </>
   );
 }

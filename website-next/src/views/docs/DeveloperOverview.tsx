@@ -1,140 +1,83 @@
-import { DefinitionList, DocCard, DocCardGrid, DocHeader, DocSection } from '@/components/docs/Doc';
+import {
+  Callout,
+  CodeBlock,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+} from '@/components/docs/Doc';
+import { CLIENT_SCALE_FACTS, PORT_FACTS, PRODUCT_FACTS, TOOLCHAIN_FACTS } from '@/content/docsFacts';
 
-type SourcedList = { title: string; source: string; items: string[] };
+const repoTree = `mini-hbut/
+├── apps/client/                # 核心五端客户端（Vue 3.5 + Vite 6 + Tailwind v4 + Tauri v2）
+│   ├── src/                    # 前端分层源码（stores / app/coordinators / features / components）
+│   ├── src-tauri/              # Rust 四层内核与 Cargo Workspace（hbut-domain / android-runtime / plugin）
+│   ├── scripts/                # 客户端构建、权限同步、原生补丁与单文件 <1000 行门禁脚本
+│   └── remote_config.json      # 远程配置权威模板（含 backend.groups 两域容灾契约）
+├── website-next/               # 正式线上官网与文档中心（Next.js 15 静态导出 + 3D WebGL + /app-demo 真机嵌入）
+├── website/                    # 【只读历史目录】保留 website/modules-src/ 12 款小游戏源码及历史 CI 契约
+├── cloudflare/worker/          # 跨设备加密云同步边缘网关（Cloudflare Workers）
+├── docs/architecture/          # Casdoor OIDC、生命周期与跨端迁移架构设计档案
+└── scripts/                    # 仓库根级发版校验、模块 Ed25519 签名打包与 SecretGuard 敏感扫描脚本`;
 
-const bootLayers: SourcedList[] = [
+const frontendLayers: Array<{ term: string; desc: string }> = [
   {
-    title: '入口层：先稳定首屏，再延迟重任务',
-    source: 'apps/client/src/main.ts',
-    items: [
-      'apps/client/src/main.ts 是 Vue 应用入口。mountApp 创建 Vue 实例，注册全局 IOSSelect，然后把 App.vue 挂载到 #app。',
-      'bootstrap 在挂载前调用 initThemeBridge，提前把主题 CSS 变量写入 :root，避免首次绘制时出现无样式闪烁。',
-      'bootstrap 同步初始化 initDebugLogger、initUiSettings、initAppSettings、initFontSettings，确保调试日志、UI 偏好、后端设置和字体设置在业务页面读取前已经进入可用状态。',
-      'runDeferredInitializers 在首屏之后执行本地图标字体、Markdown 运行时、后台通知检查和调试桥初始化，降低 Android 首次安装和低端设备上的白屏风险。',
-      'initBackgroundFetchScheduler 会把后台任务统一接到 runNotificationCheck，通知检查失败只记录警告，不阻断应用启动。',
-      'initDebugBridgeClient 只会在 Tauri 运行时且 get_debug_runtime_config 返回 enableBridgeTools 时加载，避免普通运行环境暴露调试桥能力。',
-    ],
+    term: '启动与外壳层（main.ts / App.vue / AppViewHost.vue）',
+    desc: 'apps/client/src/main.ts 在挂载首帧前同步注入主题 CSS 变量杜绝闪烁，首帧渲染后再延迟加载图标子集、Markdown 与后台调度；apps/client/src/app/AppViewHost.vue 与 apps/client/src/shell/ 承载四大主 Tab、返回栈与滚动位置恢复。',
   },
   {
-    title: '视图调度层：App.vue 是单页工作台',
-    source: 'apps/client/src/App.vue',
-    items: [
-      'apps/client/src/App.vue 不是普通路由表，而是一个显式状态机。currentView 决定当前页面，activeTab 维护底部主 Tab，viewRenderNonce 用于必要时强制重建视图。',
-      'createAsyncPage 基于 defineAsyncComponent 包装所有大页面，VIEW_PREFETCHERS 记录每个 view 对应的异步加载函数，降低首包压力。',
-      'MAIN_TABS 固定为 home、schedule、forum、notifications、me；ME_SUB_VIEWS 把 official、feedback、config、settings、export_center、more、more_module_host、more_chaoxing_checkin 归到我的页体系。',
-      'HIERARCHICAL_PARENT_VIEW_MAP 明确返回链路，例如 official 回到 me，more_module_host 回到 more。没有显式父级的功能页默认回到 home。',
-      'goToView 会先调用 ensureProtectedViewAccess，受保护页面如果没有访问授权，会弹出访问提示而不是直接切换。',
-      'goToViewInternal 负责记住 homeScrollSnapshot、切换 currentView、写入 history snapshot，并在返回首页时恢复滚动位置。',
-      'resolveParentView、goToParentView、handleBackToDashboard 构成返回模型：模块返回父级，首页返回恢复滚动，而不是粗暴重置到页面顶部。',
-      'handleNavigate 统一处理子组件发出的导航目标。进入 more_module_host 前会持久化 moduleHostSession 并修复模块宿主会话；进入 grades 前如果没有成绩数据，会先尝试 fetchGradesFromAPI。',
-      'replaceHistorySnapshot、pushHistorySnapshot、syncFromHash 让窗口历史、hash 快照和当前视图保持一致，支持刷新、深链、Widget 入口和返回按钮协同工作。',
-    ],
+    term: '状态存储层（Pinia 5 大 Store）',
+    desc: '位于 apps/client/src/stores/：拆分为 auth.ts（身份与登录态）、grade.ts（成绩与统计）、navigation.ts（视图栈与 Tab）、lifecycle.ts（前后台切换与在线状态）、update.ts（版本升级），消除根组件巨型状态耦合。',
+  },
+  {
+    term: '领域协调器层（Coordinators）',
+    desc: '位于 apps/client/src/app/coordinators/：由 AuthCoordinator、SessionCoordinator、NavigationCoordinator、GradeCoordinator、NotificationCoordinator（含常驻监听应用中心学校登录请求）、IdentityCoordinator、RemoteConfigCoordinator、LifecycleCoordinator、UpdateCoordinator 编排跨 Store 副作用。',
+  },
+  {
+    term: `异步视图注册表（viewRegistry.ts · ${CLIENT_SCALE_FACTS.totalRegisteredViews} 条目）`,
+    desc: 'apps/client/src/app/viewRegistry.ts 统一通过 defineAsyncComponent 按需分包加载全部 70 个 Vue 业务视图（含 18 个教师只读视图），并在移动端打包期配合 VITE_EXCLUDE_HIDDEN_VIEWS=1 自动裁剪隐藏视图。',
+  },
+  {
+    term: '设计系统与垂直特性层（templates / ui / features）',
+    desc: `apps/client/src/components/templates/ 沉淀 TPageHeader、TEmptyState 等业务骨架；apps/client/src/components/ui/ 提供基于 ${TOOLCHAIN_FACTS.uiPrimitives} 与 Tailwind CSS v${TOOLCHAIN_FACTS.tailwindVersion} 的无头原子组件；复杂领域（teacher、campus-guide、appCenter、chaoxing、school_login 等）按垂直切片收拢于 apps/client/src/features/。`,
   },
 ];
 
-const componentGroups: Array<{ title: string; source: string; desc: string }> = [
-  {
-    title: '业务页面组件',
-    source: 'apps/client/src/components',
-    desc: 'apps/client/src/components 下的 GradeView、ScheduleView、Dashboard、ForumView、MoreView、SettingsView 等页面组件直接承载用户功能。App.vue 通过 currentView 分支渲染它们，并用 @navigate、@back、props、事件回调串联页面。',
-  },
-  {
-    title: '模板组件',
-    source: 'apps/client/src/components/templates',
-    desc: 'apps/client/src/components/templates 提供 TPageHeader、TCard、TEmptyState、TStatusBadge、TSection、TActionBar 等业务模板。它们比基础 UI 更接近 Mini-HBUT 的页面语义，适合沉淀重复的标题区、状态区、空态区和操作栏。',
-  },
-  {
-    title: '基础 UI 组件',
-    source: 'apps/client/src/components/ui',
-    desc: 'apps/client/src/components/ui 主要是 shadcn-vue 风格的 Button、Card、Dialog、Sheet、Select、Tabs、DropdownMenu、ScrollArea 等无业务组件。它们负责交互原语，不应直接绑定教务、通知或模块中心数据。',
-  },
-  {
-    title: '组合式能力',
-    source: 'apps/client/src/composables',
-    desc: 'apps/client/src/composables/useChaoxingCheckin.ts、apps/client/src/composables/useGeolocation.ts、apps/client/src/composables/useQrScanner.ts 把超星签到、定位和二维码扫描拆出页面组件，避免签到弹窗里混入平台探测、权限和扫描状态机。',
-  },
-];
+const devQuickCommands = `# 1. 环境基线：${TOOLCHAIN_FACTS.nodeRequirement} + ${TOOLCHAIN_FACTS.rustToolchain}
+# 2. 启动客户端桌面联调（Vite 默认端口 ${PORT_FACTS.clientViteDev}，本地 Bridge 端口 ${PORT_FACTS.httpBridgePort}）
+cd apps/client
+npm ci
+npm run tauri dev
 
-const designSources: string[] = [
-  'apps/client/src/config/ui_settings.ts 定义 UiPreset、WorkspaceLayout、HomeWidgetKey、HomeModuleKey、NotificationCardKey 和默认模块顺序，是首页布局、通知卡片顺序、主题、密度、图标风格的配置源。',
-  'apps/client/src/config/design-tokens.ts 提供 colors、fontFamily、fontSize、spacing、borderRadius、letterSpacing、boxShadow 等基础设计 token，适合作为新增组件的视觉起点。',
-  'apps/client/src/utils/ui_settings.ts 负责读取 hbu_ui_settings_v2、规范化配置、注入 customCss/customJs、写入 data-theme/data-ui-card/data-ui-nav/data-ui-density 等运行时属性。',
-  'apps/client/src/utils/theme-bridge.ts 把 UI_PRESETS 转成 CSS 变量，并在 initThemeBridge 阶段提前注入，确保主题切换无需 Tailwind 重新编译。',
-  'apps/client/src/styles/main.css 是基础 reset、原子样式和旧页面骨架；apps/client/src/styles/dark-mode.css 负责夜间模式覆盖；apps/client/src/styles/ui_ux_pro_max.css 根据 data-ui-* 属性接管高级材质、密度、导航和卡片形态。',
-];
+# 3. 启动正式官网与文档中心本地预览（默认端口 ${PORT_FACTS.websiteNextDev}）
+cd website-next
+npm ci
+npm run dev       # 纯静态官网开发（配合已生成的 public/app-demo）
+npm run dev:live  # 同时拉起客户端 :${PORT_FACTS.liveDemoViteDev} HMR 实现首屏真机实时热更新`;
 
-const platformBoundaries: SourcedList[] = [
-  {
-    title: '统一接口',
-    source: 'apps/client/src/platform/types.ts',
-    items: [
-      'RuntimePlatform 明确运行时只有 tauri、capacitor、web 三类。',
-      'PlatformBridge 统一 openHttp、openUri、getNotificationPermission、requestNotificationPermission、ensureNotificationChannel、sendLocalNotification、addNotificationActionListener、keepScreenOn、shareLinkOrFile、setAggressiveKeepAlive、getAggressiveKeepAliveState、openBatteryOptimizationSettings。',
-      '前端业务应依赖 platformBridge 或 invokeNative 包装层，避免在页面组件里散落 @tauri-apps、@capacitor 或 navigator API 判断。',
-    ],
-  },
-  {
-    title: '运行时识别',
-    source: 'apps/client/src/platform/runtime.ts',
-    items: [
-      'detectRuntime 先识别 Capacitor，再识别 Tauri，最后回退 web。',
-      'Capacitor 判断同时读取 Capacitor.isNativePlatform、getPlatform、loopback host 和移动端 userAgent；Tauri 判断会避开移动 WebView，并兼容 __TAURI_INTERNALS__.invoke。',
-      '这层逻辑决定后续 platformBridge 选 tauriBridge、capacitorBridge 还是 webBridge。',
-    ],
-  },
-  {
-    title: '桥接选择',
-    source: 'apps/client/src/platform/index.ts',
-    items: [
-      'platformBridge 每次调用前都会 pickBridge，因此运行时差异集中在 adapters 中，而不是扩散到业务页面。',
-      'tauriBridge 优先走 Rust native command 和 Tauri 插件；capacitorBridge 走 Capacitor LocalNotifications、Share、AppLauncher 等插件；webBridge 使用浏览器 Notification、WakeLock、navigator.share 或降级打开链接。',
-      'WidgetBridge 位于 apps/client/src/platform/capacitor/widget.ts，Tauri Android 通过 invokeNative 写入快照，Capacitor 原生插件可用时走插件，Web/不可用环境使用 no-op 代理。',
-    ],
-  },
-  {
-    title: '原生命令入口',
-    source: 'apps/client/src/platform/native.ts',
-    items: [
-      'invokeNative 是当前统一 Tauri command 调用入口。非 Tauri 运行时会记录 debug log 并拒绝调用，避免 Web 环境误触原生命令。',
-      'getNativeAppVersion、exitNativeApp、toNativeFileSrc、readNativeBinaryFile 把 Tauri、Capacitor、Web 差异收在同一个文件中。',
-      '新增原生能力时，优先判断它属于通用 PlatformBridge 能力，还是只应该暴露为 Tauri 专用 invokeNative。',
-    ],
-  },
+const guardChecklist: Array<readonly [guard: string, script: string, rule: string]> = [
+  [
+    'God-file 单文件行数门禁',
+    'node apps/client/scripts/check_god_files.mjs',
+    '强制约束前后端源码单文件不超过 1000 行上限，新功能必须按 features / coordinators / 子模块正交拆分。',
+  ],
+  [
+    'Tauri 命令权限自动同步',
+    'node apps/client/scripts/sync_tauri_command_grants.mjs',
+    '新增或重命名 #[tauri::command] 后必须同步更新 capabilities/main.json，CI 由 check_tauri_command_grants.mjs 阻断漏配。',
+  ],
+  [
+    '前端安全与零 CJK 控制台',
+    'node apps/client/scripts/check-frontend-safety.mjs',
+    '拦截未受控外部请求、敏感字段日志输出及受保护文件中的 console.* 中文字符污染。',
+  ],
+  [
+    '全仓敏感信息防泄漏',
+    'node scripts/guard_sensitive_uploads.mjs',
+    'Git pre-commit 钩子与 CI 双重扫描私钥、JWT、API Token 及真实凭据特征。',
+  ],
 ];
-
-const readingPath: Array<[string, string, string]> = [
-  ['OIDC 接入指南', '/docs/identity-oidc', '第三方网站、服务端或 Native Client 接入 Mini-HBUT Identity 时，从这里读取唯一正式接入文档。'],
-  ['架构与数据流', '/docs/architecture', '继续展开 API、缓存、状态恢复、SQLite、通知和 Widget 数据关系。'],
-  ['平台与 Tauri', '/docs/platform-tauri', '继续展开 Tauri command、Rust modules、HTTP client、Capacitor/Web 能力矩阵。'],
-  ['模块系统', '/docs/module-system', '继续展开 module_center、more_modules、manifest、iframe 宿主和 website/modules-src 构建链。'],
-  ['构建发布', '/docs/build-release', '继续展开根项目脚本、website 构建、Tauri 打包、Capacitor 同步、release manifest 和 hot bundle。'],
-  ['安全与隐私', '/docs/security-privacy', '继续展开 Cookie、密码、token、SQLite、云同步、自定义 JS、调试桥和热更新边界。'],
-];
-
-const sourceEvidence: string[] = [
-  '入口证据：apps/client/src/main.ts 的 bootstrap、initThemeBridge、initUiSettings、initAppSettings、initFontSettings、runDeferredInitializers、initBackgroundFetchScheduler、runNotificationCheck、initDebugBridgeClient。',
-  '视图证据：apps/client/src/App.vue 的 createAsyncPage、defineAsyncComponent、MAIN_TABS、ME_SUB_VIEWS、HIERARCHICAL_PARENT_VIEW_MAP、VIEW_PREFETCHERS、goToView、goToViewInternal、ensureProtectedViewAccess、resolveParentView、goToParentView、handleNavigate、handleBackToDashboard、replaceHistorySnapshot、pushHistorySnapshot、syncFromHash。',
-  '组件证据：apps/client/src/components、apps/client/src/components/templates、apps/client/src/components/ui、apps/client/src/composables/useChaoxingCheckin.ts、apps/client/src/composables/useGeolocation.ts、apps/client/src/composables/useQrScanner.ts。',
-  '样式证据：apps/client/src/config/ui_settings.ts、apps/client/src/config/design-tokens.ts、apps/client/src/utils/ui_settings.ts、apps/client/src/utils/theme-bridge.ts、apps/client/src/styles/main.css、apps/client/src/styles/dark-mode.css、apps/client/src/styles/ui_ux_pro_max.css。',
-  '平台证据：apps/client/src/platform/types.ts、apps/client/src/platform/runtime.ts、apps/client/src/platform/index.ts、apps/client/src/platform/native.ts、apps/client/src/platform/adapters/tauri.ts、apps/client/src/platform/adapters/capacitor.ts、apps/client/src/platform/adapters/web.ts、apps/client/src/platform/capacitor/widget.ts。',
-];
-
-function SourcedBlock({ block }: { block: SourcedList }) {
-  return (
-    <>
-      <h3>{block.title}</h3>
-      <p>
-        <strong>源码证据：</strong>
-        <code>{block.source}</code>
-      </p>
-      <ul>
-        {block.items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </>
-  );
-}
 
 export default function DeveloperOverview() {
   return (
@@ -142,62 +85,83 @@ export default function DeveloperOverview() {
       <DocHeader
         section="开发者文档"
         title="开发者架构总览"
-        lead="本页是维护 Mini-HBUT 的第一站，先说明入口层、视图调度层、组件组织层、设计与样式基座、平台边界层的职责。后续专题再继续深入数据流、Tauri/Rust、模块系统、构建发布与安全隐私。"
+        lead={`欢迎参与 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）开源共建。本页为你建立全仓多工程目录全景、目录读写红线、前端 Pinia + Coordinators 分层架构以及核心工程质量门禁的第一性认知。`}
       />
 
-      <DocSection id="layers" title="整体分层">
-        {bootLayers.map((layer) => (
-          <SourcedBlock key={layer.title} block={layer} />
-        ))}
+      <DocSection id="monorepo-structure" title="1. 仓库多工程拓扑与目录边界红线">
+        <CodeBlock code={repoTree} lang="text" />
+        <Callout tone="warn" title="重要目录红线：正式官网位于 website-next/，严禁修改旧 website/ 目录">
+          线上正式官网（EdgeOne 与 GitHub Pages）100% 构建并部署自 <code>website-next/</code>。仓库根下的旧{' '}
+          <code>website/</code> 目录仅作为<strong>只读遗产与小游戏构建源（website/modules-src/）</strong>保留，历史发版契约测试仍直接断言其状态——开发官网页面或修订文档时切勿修改旧{' '}
+          <code>website/</code> 目录。
+        </Callout>
       </DocSection>
 
-      <DocSection id="components" title="组件组织层">
-        <DefinitionList
-          items={componentGroups.map((group) => ({
-            term: (
-              <>
-                {group.title}
-                <span className="mt-1 block break-all font-mono text-[12.5px] font-normal text-ink-subtle">
-                  {group.source}
-                </span>
-              </>
-            ),
-            desc: group.desc,
-          }))}
-        />
+      <DocSection id="frontend-architecture" title="2. 客户端前端五层解耦架构">
+        <p>
+          客户端前端基于 <strong>Vue {TOOLCHAIN_FACTS.vueVersion} + Pinia {TOOLCHAIN_FACTS.piniaVersion} + Vite {TOOLCHAIN_FACTS.viteVersion} + Tailwind CSS v{TOOLCHAIN_FACTS.tailwindVersion}</strong> 构建（注：项目从未使用过 Vant 组件库），通过五层职责边界彻底告别早期巨型单组件模式：
+        </p>
+        <DefinitionList items={frontendLayers} />
       </DocSection>
 
-      <DocSection id="design-styles" title="设计与样式基座">
+      <DocSection id="local-dev-quickstart" title="3. 本地双工程开发启动速查">
+        <CodeBlock code={devQuickCommands} lang="bash" />
+        <p>
+          提示：客户端 Vite 开发服务器默认固定使用端口 <code>{PORT_FACTS.clientViteDev}</code>（避开 Windows Hyper-V 动态保留端口段 1408–1507 冲突），如需自定义可通过环境变量{' '}
+          <code>{PORT_FACTS.clientViteEnvVar}</code> 覆盖。
+        </p>
+      </DocSection>
+
+      <DocSection id="quality-gates" title="4. 提交前必过的四大自动化门禁">
+        <table>
+          <thead>
+            <tr>
+              <th>门禁名称</th>
+              <th>本地自检命令</th>
+              <th>约束规则说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            {guardChecklist.map(([guard, script, rule]) => (
+              <tr key={guard}>
+                <td>
+                  <strong>{guard}</strong>
+                </td>
+                <td>
+                  <code>{script}</code>
+                </td>
+                <td>{rule}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DocSection>
+
+      <DocSection id="source-evidence" title="5. 核心入口源码索引">
         <ul>
-          {designSources.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
+          <li>
+            <strong>前端启动与视图宿主</strong>：<code>apps/client/src/main.ts</code>、<code>apps/client/src/App.vue</code>、<code>apps/client/src/app/AppViewHost.vue</code>、<code>apps/client/src/app/viewRegistry.ts</code>。
+          </li>
+          <li>
+            <strong>状态与协调器目录</strong>：<code>apps/client/src/stores/</code>、<code>apps/client/src/app/coordinators/</code>。
+          </li>
+          <li>
+            <strong>正式官网与预算脚本</strong>：<code>website-next/package.json</code>、<code>website-next/scripts/check-website-budget.mjs</code>。
+          </li>
         </ul>
       </DocSection>
 
-      <DocSection id="platform-boundary" title="平台边界层">
-        {platformBoundaries.map((boundary) => (
-          <SourcedBlock key={boundary.title} block={boundary} />
-        ))}
-      </DocSection>
-
-      <DocSection id="reading-order" title="开发阅读顺序">
-        <DocCardGrid>
-          {readingPath.map(([title, href, desc]) => (
-            <DocCard key={href} title={title} href={href}>
-              {desc}
-            </DocCard>
-          ))}
-        </DocCardGrid>
-      </DocSection>
-
-      <DocSection id="source-evidence" title="源码证据索引">
-        <ul>
-          {sourceEvidence.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </DocSection>
+      <DocCardGrid cols={3}>
+        <DocCard title="架构与数据流" href="/docs/architecture">
+          深入请求编排、OS Keyring 凭据流、backend.groups 容灾与 SQLite 离线表。
+        </DocCard>
+        <DocCard title="平台与 Tauri v2 内核" href="/docs/platform-tauri">
+          查看 Rust 四层架构、Workspace 三大子库、五端编译裁剪与 330+ 权限白名单。
+        </DocCard>
+        <DocCard title="开发规范参考" href="/docs/reference/dev-rules">
+          查阅新增业务模块全链路接入清单、三语 i18n 规范与 App Store 合规要求。
+        </DocCard>
+      </DocCardGrid>
     </>
   );
 }
