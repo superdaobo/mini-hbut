@@ -3,6 +3,7 @@
  * 运行：node --test tools/ci/submit_testflight.test.mjs
  */
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import { test } from 'node:test'
 
 import {
@@ -19,6 +20,7 @@ import {
   createJwt,
   createPrereleaseBuildsPath,
   createPrereleaseLookupPath,
+  createTokenProvider,
   isAlreadySubmittedOrAssignedError,
   isBuildNotFoundError,
   isTransientBetaGroupAssignError,
@@ -290,4 +292,30 @@ test('submitBetaAppReviewWithRetry 对瞬时 404 退避重试并对已提交冲�
     },
   )
   assert.equal(dup.alreadySubmitted, true)
+})
+
+test('createTokenProvider 在有效期内复用 JWT，临近过期时自动续签新令牌', () => {
+  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' })
+  let currentSec = 1_700_000_000
+  const getToken = createTokenProvider({
+    keyId: 'KID1',
+    issuerId: 'ISS1',
+    privateKeyPem,
+    refreshBeforeSeconds: 300,
+    nowFn: () => currentSec,
+  })
+
+  const t1 = getToken()
+  // 10 分钟后仍在安全窗口内（1200 - 300 = 900s），应复用旧 token
+  currentSec += 600
+  assert.equal(getToken(), t1)
+
+  // 16 分钟后跨过 900s 续签阈值，应自动签发新 token
+  currentSec += 360
+  const t2 = getToken()
+  assert.notEqual(t2, t1)
+  const payload = JSON.parse(Buffer.from(t2.split('.')[1], 'base64url').toString('utf8'))
+  assert.equal(payload.iat, 1_700_000_960)
+  assert.equal(payload.exp, 1_700_000_960 + 1200)
 })

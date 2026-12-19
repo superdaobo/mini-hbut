@@ -20,6 +20,22 @@ const finalizeWorkflowPath = resolve(
   process.cwd(),
   "../../.github/workflows/ios-testflight-finalize.yml",
 );
+const releaseWorkflowPath = resolve(
+  process.cwd(),
+  "../../.github/workflows/release.yml",
+);
+const appStoreReleaseWorkflowPath = resolve(
+  process.cwd(),
+  "../../.github/workflows/ios-appstore-release.yml",
+);
+const publishAppStoreScriptPath = resolve(
+  process.cwd(),
+  "../../tools/ci/publish_appstore_release.mjs",
+);
+const formatNotesScriptPath = resolve(
+  process.cwd(),
+  "../../tools/ci/format_appstore_notes.mjs",
+);
 
 const readWorkflow = () => {
   expect(existsSync(workflowPath), "ios-testflight workflow should exist").toBe(
@@ -261,5 +277,54 @@ describe("TestFlight 自动化提交契约", () => {
     });
     expect(long.length).toBeLessThanOrEqual(4000);
     expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("ios-testflight.yml 支持 workflow_call 复用并按 App 维度排队", () => {
+    const workflow = readWorkflow();
+    expect(workflow).toContain("workflow_call:");
+    expect(workflow).toContain("group: ios-testflight-com.hbut.mini");
+    expect(workflow).toContain("build_id:");
+  });
+
+  it("release.yml 在稳定 tag 发版时并行调用 TestFlight 且不阻断 deploy-website", () => {
+    expect(existsSync(releaseWorkflowPath)).toBe(true);
+    const workflow = readFileSync(releaseWorkflowPath, "utf8");
+    expect(workflow).toContain("upload-testflight:");
+    expect(workflow).toContain("uses: ./.github/workflows/ios-testflight.yml");
+    expect(workflow).toContain("is_stable_semver == 'true'");
+    expect(workflow).toContain("version_name: ${{ needs.create-release.outputs.version }}");
+    expect(workflow).toContain("secrets: inherit");
+    // 合规开关必须隔离在 ios-testflight.yml，不得渗入 release.yml
+    expect(workflow).not.toContain("VITE_APP_STORE_BUILD");
+    // deploy-website 依赖链不含 upload-testflight，避免 Apple 侧故障卡死官网与 QQ 发布
+    const deployNeedsMatch = workflow.match(/deploy-website:\s*\r?\n\s*needs:\s*\[([^\]]+)\]/);
+    expect(deployNeedsMatch?.[1]).toBeDefined();
+    expect(deployNeedsMatch?.[1]).not.toContain("upload-testflight");
+  });
+
+  it("ios-appstore-release.yml 与发布脚本遵守最小权限与现行 reviewSubmissions 规范", () => {
+    expect(existsSync(appStoreReleaseWorkflowPath)).toBe(true);
+    expect(existsSync(publishAppStoreScriptPath)).toBe(true);
+    expect(existsSync(formatNotesScriptPath)).toBe(true);
+
+    const workflow = readFileSync(appStoreReleaseWorkflowPath, "utf8");
+    expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).toContain("workflow_call:");
+    expect(workflow).toContain("contents: read");
+    expect(workflow).not.toContain("contents: write");
+    expect(workflow).toContain("AFTER_APPROVAL");
+    expect(workflow).toContain("MANUAL");
+    expect(workflow).toContain("prepare_only:");
+    expect(workflow).toContain("dry_run:");
+    expect(workflow).toContain("node tools/ci/publish_appstore_release.mjs");
+    expect(workflow).not.toMatch(/tauri build|xcodebuild|altool|action-gh-release/);
+
+    const publishScript = readFileSync(publishAppStoreScriptPath, "utf8");
+    expect(publishScript).toContain("/appStoreVersions");
+    expect(publishScript).toContain("relationships/build");
+    expect(publishScript).toContain("appStoreVersionLocalizations");
+    expect(publishScript).toContain("/reviewSubmissions");
+    expect(publishScript).toContain("/reviewSubmissionItems");
+    expect(publishScript).not.toContain("appStoreVersionSubmissions");
   });
 });

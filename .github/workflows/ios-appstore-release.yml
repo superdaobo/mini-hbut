@@ -1,0 +1,166 @@
+name: iOS App Store Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "目标 App Store 正式版本号（例如 1.5.0，同时用于定位 RELEASE_vX.Y.Z.md）"
+        required: true
+        type: string
+      build_number:
+        description: "选中的 TestFlight 构建号（例如 118）；留空自动选择该版本下最新 VALID 构建"
+        required: false
+        type: string
+      release_type:
+        description: "审核通过后的上架方式（默认 AFTER_APPROVAL 自动发布）"
+        required: false
+        type: choice
+        default: "AFTER_APPROVAL"
+        options:
+          - AFTER_APPROVAL
+          - MANUAL
+      prepare_only:
+        description: "仅准备草稿（建版 + 绑定构建 + 填新增内容），暂不提交 App Review"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "只读演练：检查构建、权限与清洗后的新增内容预览，不写入 App Store Connect"
+        required: false
+        type: boolean
+        default: false
+      whats_new:
+        description: "手动覆盖「此版本的新增内容」（支持 \\n 换行）；留空按 专用文件 > RELEASE_vX.Y.Z.md 自动清洗"
+        required: false
+        type: string
+      locales:
+        description: "可选：逗号分隔的语言代码（如 zh-Hans）；留空默认更新该版本已配置的全部语言"
+        required: false
+        type: string
+      export_compliance:
+        description: "出口合规补齐策略（仅当构建缺标记时生效）：auto / off / 指定声明 id"
+        required: false
+        type: string
+        default: "auto"
+  workflow_call:
+    inputs:
+      version_name:
+        required: true
+        type: string
+      build_number:
+        required: false
+        type: string
+        default: ""
+      release_type:
+        required: false
+        type: string
+        default: "AFTER_APPROVAL"
+      prepare_only:
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        required: false
+        type: boolean
+        default: false
+      whats_new:
+        required: false
+        type: string
+        default: ""
+      locales:
+        required: false
+        type: string
+        default: ""
+      export_compliance:
+        required: false
+        type: string
+        default: "auto"
+    outputs:
+      version_name:
+        value: ${{ jobs.publish-appstore.outputs.version_name }}
+      build_number:
+        value: ${{ jobs.publish-appstore.outputs.build_number }}
+      app_store_version_id:
+        value: ${{ jobs.publish-appstore.outputs.app_store_version_id }}
+      review_submission_id:
+        value: ${{ jobs.publish-appstore.outputs.review_submission_id }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-appstore-release-com.hbut.mini
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  APPLE_APP_ID: "6787857278"
+
+jobs:
+  publish-appstore:
+    name: Bind build and publish App Store release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version_name: ${{ steps.publish.outputs.version_name }}
+      build_number: ${{ steps.publish.outputs.build_number }}
+      app_store_version_id: ${{ steps.publish.outputs.app_store_version_id }}
+      review_submission_id: ${{ steps.publish.outputs.review_submission_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Verify App Store Connect secrets
+        shell: bash
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          for name in APPSTORE_KEY_ID APPSTORE_ISSUER_ID APPSTORE_PRIVATE_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing repository secret: ${name}"
+              exit 1
+            fi
+          done
+
+      - name: Install temporary App Store Connect API key
+        id: api_key
+        shell: bash
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${APPSTORE_KEY_ID}.p8"
+          printf '%s' "$APPSTORE_PRIVATE_KEY" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "path=$KEY_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Publish selected build to App Store Connect
+        id: publish
+        shell: bash
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY_PATH: ${{ steps.api_key.outputs.path }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          PREPARE_ONLY: ${{ inputs.prepare_only }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          APPSTORE_WHATS_NEW: ${{ inputs.whats_new }}
+          APPSTORE_LOCALES: ${{ inputs.locales }}
+          APPSTORE_EXPORT_COMPLIANCE: ${{ inputs.export_compliance }}
+        run: node tools/ci/publish_appstore_release.mjs
+
+      - name: Cleanup App Store Connect API key
+        if: always()
+        shell: bash
+        run: rm -f "${{ steps.api_key.outputs.path }}"
