@@ -2,6 +2,7 @@
  * 首页全部文案、Lusion 编辑结构与真实软件模块映射（唯一来源）。
  */
 import type { LiveAppViewId } from '@/lib/liveApp';
+import { PRODUCT_FACTS } from './docsFacts';
 
 export const SITE_URL = 'https://hbut.6661111.xyz';
 export const GITHUB_URL = 'https://github.com/superdaobo/mini-hbut';
@@ -9,7 +10,7 @@ export const BACKUP_SITE_URL = 'https://superdaobo.github.io/mini-hbut/';
 export const ICP_TEXT = '萌ICP备20266111号';
 export const ICP_URL = 'https://icp.gov.moe/?keyword=20266111';
 export const LICENSE_URL = 'https://www.gnu.org/licenses/gpl-3.0.html';
-export const CURRENT_VERSION = 'v1.4.14';
+export const CURRENT_VERSION = PRODUCT_FACTS.versionTag;
 
 /* ---------- App Store ---------- */
 export const APP_STORE_APP_ID = '6787857278';
@@ -121,7 +122,7 @@ export type FeaturedWorkItem = {
 export const FEATURE_INTRO = {
   eyebrow: 'FEATURED MODULES',
   title: '核心模块',
-  disclaimer: '22+ 校园服务模块按真实使用场景组织。点击任意卡片，立即在上方 1:1 真实客户端中打开对应页面。',
+  disclaimer: '师生双角色覆盖 30+ 校园高频场景。点击任意卡片，立即在上方 1:1 真实客户端中打开对应页面。',
 };
 
 export const FEATURED_WORK: FeaturedWorkItem[] = [
@@ -172,13 +173,13 @@ export const FEATURED_WORK: FeaturedWorkItem[] = [
   {
     id: 'resources',
     index: '05',
-    tags: 'WEBDAV • AI ASSISTANT • EXTENSIONS',
-    title: '资料分享、AI 助手与扩展',
-    desc: 'WebDAV 校园学习资料在线预览，多模型流式 AI 校园助手（含公式渲染），以及内置扩展模块中心。',
-    items: ['资料分享', 'AI 校园助手', '扩展模块', '小游戏'],
+    tags: 'CHAOXING • AI ASSISTANT • PLAYGROUND',
+    title: '学习通、AI 助手与游乐场',
+    desc: '集成学习通课程中心与双轨图书馆预约，支持多模型流式 AI 助手、应用中心与 12 款签名湖工小游戏。',
+    items: ['学习通与预约', 'AI 校园助手', '应用中心', '湖工游乐场'],
     targetView: 'notifications',
     accent: 'obsidian',
-    metric: { value: '22+', label: '模块按需加载与缓存' },
+    metric: { value: '30+', label: '师生模块与签名扩展' },
   },
   {
     id: 'privacy',
@@ -195,8 +196,8 @@ export const FEATURED_WORK: FeaturedWorkItem[] = [
 
 /** 三条客观事实 */
 export const FACTS = [
-  { value: '22+', label: '覆盖校园高频场景的原生模块' },
-  { value: '5', label: '大平台统一代码库（Win / Mac / Linux / Android / iOS）' },
+  { value: '30+', label: '覆盖师生高频场景的原生校园模块' },
+  { value: '5', label: '大平台统一 Tauri v2 原生架构（Win / Mac / Linux / Android / iOS）' },
   { value: '100%', label: 'GPL-3.0 开源 · 请求本地直连教务' },
 ] as const;
 
@@ -221,10 +222,10 @@ export const ABOUT_STORY: string[] = [
 ];
 
 export const TECH_STACK = [
-  { name: 'Tauri 2', desc: '跨平台桌面框架' },
-  { name: 'Rust', desc: '原生后端与本地直连' },
-  { name: 'Vue 3', desc: '1:1 客户端界面' },
-  { name: 'Capacitor 6', desc: 'Android / iOS 移动壳' },
+  { name: 'Tauri v2', desc: '五端统一原生底座（桌面 + iOS / Android）' },
+  { name: 'Rust', desc: '原生后端与本地直连内核' },
+  { name: 'Vue 3.5', desc: '液态玻璃与 1:1 客户端界面' },
+  { name: 'SQLite & Keyring', desc: '离线缓存与系统密钥环保护' },
 ] as const;
 
 /** 参与开发的 AI（按作者要求保留） */
@@ -269,7 +270,7 @@ export const IGLOO_HUD = {
   sublines: ['Mini-HBUT Campus Client.', 'Local-First · GPL-3.0.'] as const,
   manifestoTag: '////// Manifesto',
   manifestoBody:
-    '为湖北工业大学构建开源、本地直连的跨平台校园客户端，将课表、成绩、电费与 22+ 服务收进同一套原生结构。',
+    '为湖北工业大学师生构建开源、本地直连的五端原生客户端，将课表、成绩、电费与 30+ 校园服务收进同一套架构。',
   scrollHint: ['Scroll down to', 'explore.'] as const,
   heroCoordinates: [
     { id: '01', label: 'CORE // RUST', view: 'home' as LiveAppViewId, x: '37%', y: '34%' },
@@ -298,15 +299,15 @@ export const IGLOO_STRUCTURES: IglooStructureItem[] = [
     code: 'LAYER_01',
     index: '01',
     en: 'DASHBOARD & SCHEDULE',
-    title: '首页仪表盘与周视图课表',
-    summary: '今日安排、天气预报、自定义快捷入口与完整周视图课表同层联动，离线缓存随时可查。',
+    title: '三态首页与时间画布课表',
+    summary: '支持经典与液态玻璃双主题、「简约 / 此刻 / 单手」三种首页布局，课表融合个人日程、考试叠加与 AI 导课。',
     detailParagraphs: [
-      '打开首页即可一眼掌握今日课程进度、教学楼教室与校园通知，无需反复登录多个教务网页。',
-      '周视图课表支持 1–20 周滑动切换、自定义加课、调课冲突标红与 ICS 日历导出，教务系统维护期间依然离线可用。',
+      '打开首页即可通过本地直答搜索或三套布局快速掌握今日课程、本周空档与校园通知，教师身份更支持「我的 / 班级 / 教室」三档课表应用内网格切换。',
+      '时间画布课表支持个人日程（Event）、期末考试红卡同轴叠加、AI 截图结构化导课与 ICS 日历导出，教务维护或断网期间依然离线秒开。',
     ],
     telemetry: ['SYNC // LOCAL SQLITE', 'DEPTH -12.4m'],
-    blurredWords: ['WEEKLY SCHEDULE', 'DASHBOARD // 01', 'OFFLINE CACHE'],
-    specs: ['今日安排实时进度', '周视图 / 自定义加课', 'ICS 日历导出', '全校课表与空教室'],
+    blurredWords: ['TIME CANVAS', 'LIQUID GLASS // 01', 'OFFLINE CACHE'],
+    specs: ['液态玻璃 / 三种首页布局', '时间画布与 AI 课表导入', '师生三档课表 / ICS 导出', '空教室与学习时段规划'],
     targetView: 'schedule',
     side: 'right',
   },
@@ -314,31 +315,31 @@ export const IGLOO_STRUCTURES: IglooStructureItem[] = [
     code: 'LAYER_02',
     index: '02',
     en: 'GRADES, GPA & EXAMS',
-    title: '成绩、绩点与考试倒计时',
-    summary: '多学期成绩查询、GPA 排名计算、培养方案进度与考试座位倒计时，全部在设备本地完成统计。',
+    title: '成绩、给分记录与考试倒计时',
+    summary: '多学期成绩查询、GPA 排名、教师/科目双模式给分分布、学生评教进度与考场倒计时，均在设备本地统计。',
     detailParagraphs: [
-      '支持按学期筛选成绩单、查看单科绩点与专业排名，配合后台静默检查机制，新成绩发布第一时间推送通知。',
-      '考试模块自动整理日期、楼栋、教室与座位号，生成剩余天数倒计时，与课表叠加展示不再错过任何考场。',
+      '支持按学期筛选成绩单、查看单科绩点与专业排名，独立「给分记录」支持按教师或科目检索历年分布，新成绩发布第一时间静默提醒。',
+      '考试模块自动整理日期、教学楼、教室与座位号并生成倒计时小组件，配合培养方案与学业完成度树形拆解，学业进度一目了然。',
     ],
-    telemetry: ['GPA // LOCAL ENGINE', 'DEPTH -28.8m'],
-    blurredWords: ['ACADEMIC RECORDS', 'GPA RANKING // 02', 'EXAM COUNTDOWN'],
-    specs: ['新成绩静默推送', 'GPA 与专业排名', '培养方案进度追踪', '考试时间与座位号'],
+    telemetry: ['GPA // HBUT-DOMAIN', 'DEPTH -28.8m'],
+    blurredWords: ['ACADEMIC RECORDS', 'GRADE DIST // 02', 'EXAM COUNTDOWN'],
+    specs: ['新成绩静默去重推送', '教师 / 科目双模给分记录', 'GPA 排名与培养方案', '考试时间轴与桌面小组件'],
     targetView: 'grades',
     side: 'left',
   },
   {
     code: 'LAYER_03',
     index: '03',
-    en: 'CAMPUS LIFE & RUST CORE',
-    title: '电费、校园码与本地直连内核',
-    summary: '宿舍电量趋势、一码通校园码、图书馆检索、AI 助手与 22+ 模块，底层由 Rust 直连教务零中转。',
+    en: 'CAMPUS LIFE & TAURI V2 CORE',
+    title: '双计费电费、校园生态与五端内核',
+    summary: '照明/空调双计费电费、双轨图书馆预约、校园导览、湖工游乐场与应用中心，底层由 Tauri v2 + Rust 全五端驱动。',
     detailParagraphs: [
-      '宿舍电费支持照明/空调双计费余额与近七天用电趋势柱图，低于设定阈值自动去重提醒，一卡通流水与校园码随时调用。',
-      'Tauri 2 + Rust 后端直接从你的设备发起教务请求，账号密码与个人数据不经过第三方服务器，并支持端到端加密云同步与标准 OIDC 身份平台。',
+      '自动合并同层照明与空调双电表余额及月度趋势，整合一码通、图书馆座位/研讨室预约、腾讯地图导览、小塔出行与 12 款签名湖工小游戏。',
+      'Tauri v2 + Rust 统一驱动桌面与 iOS / Android，敏感凭据存入系统原生 Keyring / Keystore，并接入 Casdoor OIDC 统一身份与应用中心受控容器。',
     ],
-    telemetry: ['RUST // ZERO RELAY', 'DEPTH -46.2m'],
-    blurredWords: ['LOCAL-FIRST RUST', 'CAMPUS LIFE // 03', 'E2E ENCRYPTED'],
-    specs: ['宿舍电费与低电提醒', '一码通 / 图书 / 地图', 'Rust 本地直连教务', 'GPL-3.0 开源 · OIDC'],
+    telemetry: ['TAURI V2 // KEYRING', 'DEPTH -46.2m'],
+    blurredWords: ['LOCAL-FIRST RUST', 'CAMPUS LIFE // 03', 'CASDOOR OIDC'],
+    specs: ['照明 / 空调双计费电费', '图书馆预约 / 导览 / 出行', '系统级 Keyring 凭据隔离', '应用中心与 Casdoor OIDC'],
     targetView: 'electricity',
     side: 'right',
   },
