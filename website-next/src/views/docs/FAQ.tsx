@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Callout, DocCard, DocCardGrid, DocHeader, DocSection } from '@/components/docs/Doc';
+import { ENDPOINT_FACTS, PORT_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 
 interface FaqItem {
   q: string;
@@ -11,503 +12,190 @@ interface FaqItem {
 interface FaqCategory {
   id: string;
   title: string;
-  questions: readonly FaqItem[];
+  items: readonly FaqItem[];
 }
 
-const calloutLinkCls =
-  'text-blue-600 underline decoration-blue-600/35 underline-offset-[3px] transition-colors hover:decoration-blue-600';
-
-const platformComparisonRows: ReadonlyArray<readonly [feature: string, desktop: string, mobile: string]> = [
-  ['核心查询模块', '支持', '支持'],
-  ['HTTP Bridge API', '支持', '不支持'],
-  ['后台通知', '运行时', '后台常驻'],
-  ['开机自启', '不支持', '支持 (Android)'],
-  ['文件导出', '选择目录', '缓存/分享'],
-  ['屏幕常亮', '不支持', '支持'],
+const platformCapabilityRows: Array<readonly [cap: string, desktop: string, mobile: string]> = [
+  ['统一底层运行时', 'Tauri v2 Desktop (Win / macOS / Linux)', 'Tauri v2 Mobile (Android / iOS)'],
+  [`本地业务 HTTP Bridge (${PORT_FACTS.httpBridgePort})`, '默认启用（仅绑定 127.0.0.1）', '默认启用（仅绑定 127.0.0.1）'],
+  ['系统级密码安全存储', 'Credential Manager / Keychain / Secret Service', 'AndroidKeyStore / iOS Keychain'],
+  ['后台静默通知巡检', '应用运行期定时轮询 + 开机自启可选', 'WorkManager (Android) / BGTask (iOS)'],
+  ['原生毛玻璃桌面小组件', '使用应用内首页「此刻」视图', '支持（今日课表 / 电费 / 考试倒计时）'],
+  ['应用中心第三方校园应用', '零 IPC 按学号哈希隔离受控子窗口', '平滑唤起系统浏览器 + 深链确认'],
 ];
 
-const faqSections: readonly FaqCategory[] = [
+const faqCategories: readonly FaqCategory[] = [
   {
-    id: 'login',
-    title: '登录问题',
-    questions: [
+    id: 'install-and-store',
+    title: '1. 安装、升级与 App Store 可见性',
+    items: [
       {
-        q: '验证码识别失败，一直登录不上怎么办？',
+        q: 'iPhone / iPad 怎么安装最稳？还需要每 7 天用电脑自签吗？',
         a: (
-          <>
-            <p>验证码识别依赖 OCR 服务，识别率一般在 90% 以上。如果连续失败：</p>
-            <ol>
-              <li>点击刷新验证码重新识别</li>
-              <li>检查设置 → 后端中的 OCR 服务地址是否正常（可用功能测速功能检测）</li>
-              <li>如果所有 OCR 端点都不可用，可以尝试手动输入验证码</li>
-              <li>如果学校教务系统处于维护状态，OCR 服务返回的验证码图片可能不正确</li>
-            </ol>
-          </>
+          <p>
+            <strong>完全不需要自签了！</strong>Mini-HBUT 已正式上架 <strong>Apple App Store（App ID：{PRODUCT_FACTS.appStoreId}）</strong>，直接在国区/全球 App Store 搜索「Mini-HBUT」即可免费下载并享受系统自动更新，也可加入官方 TestFlight 体验先行版。GitHub Releases 中的未签名 <code>.ipa</code> 仅作为进阶侧载用户的备选保留。
+          </p>
         ),
       },
       {
-        q: '提示「登录失效」或「会话过期」？',
+        q: '为什么刚从 App Store 下载打开时，看不到「游乐场」「推荐应用」「学习通」或「一码通」？',
         a: (
-          <>
-            <p>教务系统的登录会话有有效期限制。Mini-HBUT 会在会话过期时自动尝试使用保存的密码重新登录。如果重登也失败：</p>
-            <ol>
-              <li>检查网络连接是否正常</li>
-              <li>检查校园网/VPN 是否可用</li>
-              <li>手动点击「重新登录」按钮</li>
-              <li>如果学校修改了密码或账号状态变化，需要重新输入密码</li>
-            </ol>
-          </>
+          <p>
+            这是商店审核合规门禁（<code>VITE_APP_STORE_BUILD=1</code>）的正常保护行为：在<strong>未登录访客态与商店审核演示号下</strong>会默认隐藏上述扩展入口；只要你点击「我的」页使用<strong>本人真实湖工大学号或工号</strong>完成融合门户登录，所有对应角色的功能模块就会立即自动完整显示。
+          </p>
         ),
       },
       {
-        q: '学习通登录后无法关联教务系统？',
+        q: 'Linux 有 .deb 或 .rpm 安装包吗？启动没反应怎么处理？',
         a: (
-          <>
-            <p>学习通登录会自动解析学号并尝试关联教务系统。如果失败：</p>
-            <ol>
-              <li>确认学习通账号已绑定学校</li>
-              <li>确认学号是否正确（10 位数字）</li>
-              <li>尝试使用融合门户登录方式代替</li>
-            </ol>
-          </>
-        ),
-      },
-      {
-        q: '扫码登录的二维码扫不了？',
-        a: (
-          <>
-            <p>扫码登录需要用对应的客户端扫码：</p>
-            <ul>
-              <li>门户扫码：用学校融合门户 App 扫码</li>
-              <li>学习通扫码：用超星学习通 App 扫码</li>
-            </ul>
-            <p>扫码后在手机端确认授权，Mini-HBUT 会自动检测登录状态。</p>
-          </>
-        ),
-      },
-      {
-        q: '临时登录有什么限制？',
-        a: (
-          <>
-            <p>
-              通过门户扫码的临时登录（<code>portal_qr_temp</code>）：
-            </p>
-            <ul>
-              <li>不保存密码，仅保持当前会话</li>
-              <li>会话过期后需要重新扫码</li>
-              <li>部分功能可能受限（如考试查询可能需要完整会话）</li>
-              <li>适合在公共电脑上临时使用</li>
-            </ul>
-          </>
+          <p>
+            当前正式版 Linux 仅构建便携式 <code>Mini-HBUT_&lt;版本&gt;_amd64.AppImage</code>（不发布 <code>.deb</code>）。下载后执行{' '}
+            <code>chmod +x Mini-HBUT_*.AppImage</code> 即可运行；若 Ubuntu / Debian 提示缺少动态库，请先安装{' '}
+            <code>libwebkit2gtk-4.1-0</code> 与 <code>libayatana-appindicator3-1</code>。
+          </p>
         ),
       },
     ],
   },
   {
-    id: 'features',
-    title: '功能使用问题',
-    questions: [
+    id: 'login-and-roles',
+    title: '2. 9/10 位学号、教职工登录与验证码',
+    items: [
       {
-        q: '成绩/课表数据不是最新的？',
+        q: '我是研究生（9 位学号）或教职工（工号），能正常登录使用吗？',
         a: (
-          <>
-            <p>Mini-HBUT 使用缓存机制减少重复请求：</p>
-            <ul>
-              <li>成绩/课表缓存 3 天，在缓存有效期内会使用缓存数据</li>
-              <li>如需强制刷新，下拉页面或点击刷新按钮即可重新从教务系统获取</li>
-              <li>后台静默检查会在后台自动比较最新数据与缓存</li>
-              <li>如果教务系统正在维护，会显示离线缓存数据并标注&quot;离线&quot;</li>
-            </ul>
-          </>
+          <p>
+            完全支持！客户端全面兼容 <strong>10 位本科生学号</strong>与 <strong>9 位研究生学号</strong>；教职工只需在登录页顶部将模式切换为<strong>「教师端」</strong>后输入融合门户工号与密码，即可进入 100% 严格只读白名单保护的教师工作台（详见{' '}
+            <Link href="/docs/teacher-guide">教师端全量指南</Link>）。
+          </p>
         ),
       },
       {
-        q: '电费查询显示查询失败？',
+        q: '每次打开 App 都需要重新输密码和识别验证码吗？',
         a: (
-          <>
-            <p>电费查询涉及 SSO 单点登录和电费系统，故障原因可能是：</p>
-            <ol>
-              <li>未正确选择宿舍房间：首次使用需要通过「校区→楼栋→楼层→房间」级联选择器选择你的宿舍</li>
-              <li>电费服务器临时不可用：应用会自动重试（默认 2 次），也可稍后手动重试</li>
-              <li>SSO Token 过期：应用会自动尝试刷新 Token</li>
-              <li>选择了错误的宿舍：修改宿舍选择后重新查询</li>
-            </ol>
-          </>
+          <p>
+            不需要。首次登录成功后，多域 Cookie 会保存在本地 SQLite <code>auth_cookie_v2</code> 中实现冷启动秒开；即使学校服务器端会话过期，Rust 内核也会自动从系统原生 Keyring / AndroidKeyStore 读取凭据在后台静默续期重登（仅当你在学校门户改了密码或使用不存凭据的扫码临时登录时才需重输）。
+          </p>
         ),
       },
       {
-        q: '课表上的课程信息有误？',
+        q: '连接校园网 Wi-Fi（HBUT-WLAN）后提示证书错误或一直超时怎么办？',
         a: (
-          <>
-            <p>课表数据来自教务系统：</p>
-            <ul>
-              <li>如果教务系统更新了课表但应用显示旧数据，请手动刷新课表</li>
-              <li>如果需要添加教务系统没有的课程（如辅修、社团活动），可使用「自定义课程」功能手动添加</li>
-              <li>自定义课程按学期存储，与教务课程区分显示</li>
-            </ul>
-          </>
-        ),
-      },
-      {
-        q: '资料分享显示「连接失败」？',
-        a: (
-          <>
-            <p>资料分享功能依赖 WebDAV 服务器：</p>
-            <ul>
-              <li>检查网络连接，WebDAV 服务可能需要校园网环境</li>
-              <li>远程配置中的 WebDAV 地址可能已变更，等待管理员更新</li>
-              <li>如果是自部署的 WebDAV，检查服务器是否正常运行</li>
-            </ul>
-          </>
-        ),
-      },
-      {
-        q: '全校课表查询没有结果？',
-        a: (
-          <>
-            <p>全校课表查询需要正确的筛选条件：</p>
-            <ul>
-              <li>确认选择了正确的学年学期</li>
-              <li>确认院系/专业/年级的选择组合有对应课程</li>
-              <li>如果条件过于精确，尝试减少筛选条件</li>
-              <li>数据来源于教务系统，在教务系统维护期间可能无法查询</li>
-            </ul>
-          </>
-        ),
-      },
-      {
-        q: 'AI 助手没有响应或出错？',
-        a: (
-          <>
-            <p>AI 助手依赖远程 AI 服务：</p>
-            <ul>
-              <li>检查网络连接是否正常</li>
-              <li>尝试切换其他 AI 模型（设置 → AI 模型列表中可选择）</li>
-              <li>如果所有模型都无法使用，可能是 AI 服务暂时不可用</li>
-              <li>AI 功能通过远程配置管理，模型列表可能随时更新</li>
-            </ul>
-          </>
-        ),
-      },
-      {
-        q: '导出课表 ICS 后日历应用无法识别？',
-        a: (
-          <>
-            <p>ICS 文件导出注意事项：</p>
-            <ul>
-              <li>确保日历应用支持 .ics 格式（Google Calendar、Outlook、Apple Calendar 均支持）</li>
-              <li>导出的 ICS 文件保存在应用缓存目录中</li>
-              <li>在桌面端，文件会保存到指定的导出路径</li>
-              <li>在移动端，可通过分享功能发送到其他应用</li>
-            </ul>
-          </>
+          <p>
+            这通常是因为连上了校园网但尚未通过深澜/锐捷网关认证，HTTPS 流量被网关 Captive Portal 劫持所致。直接前往客户端<strong>「我的 → 校园网认证」</strong>，一键完成原生 ePortal / Srun 认证上线即可恢复正常。
+          </p>
         ),
       },
     ],
   },
   {
-    id: 'install-update',
-    title: '安装与更新问题',
-    questions: [
+    id: 'academic-and-schedule',
+    title: '3. 课表时间画布、AI 导课与给分查询',
+    items: [
       {
-        q: 'Windows 安装时 SmartScreen 拦截？',
+        q: '怎么把跨专业辅修课、考研自习计划或截图课表导入客户端？',
         a: (
-          <>
-            <p>这是因为安装包使用开源签名，Windows SmartScreen 对不常见的签名会发出警告：</p>
-            <ol>
-              <li>点击「更多信息」</li>
-              <li>点击「仍要运行」</li>
-              <li>应用本身不含恶意代码，可放心安装</li>
-              <li>
-                源代码完全开源，可自行审计：
-                <a href="https://github.com/superdaobo/mini-hbut" target="_blank" rel="noopener noreferrer">
-                  github.com/superdaobo/mini-hbut
-                </a>
-              </li>
-            </ol>
-          </>
+          <p>
+            在底部「课表」Tab 点击任意空白时间格即可添加精确到分钟的<strong>「个人日程（Event）」</strong>；若有整张外部课表图片，打开课表右上角抽屉选择<strong>「AI 导入」</strong>，复制内置 Schema 提示词发给任意支持识图的大模型（如 DeepSeek、千问、Kimi），将返回的 JSON 粘贴回客户端即可在预览网格确认后一键批量入库。
+          </p>
         ),
       },
       {
-        q: 'macOS 提示「无法验证开发者」？',
+        q: '课表上的红色「考」字卡片是什么？给分记录怎么按老师查？',
         a: (
-          <>
-            <p>解决方法：</p>
-            <ol>
-              <li>打开「系统设置」→「隐私与安全性」</li>
-              <li>找到 Mini-HBUT 的提示，点击「仍要打开」</li>
-              <li>
-                或者在终端执行：<code>xattr -cr /Applications/Mini-HBUT.app</code>
-              </li>
-              <li>之后即可正常打开应用</li>
-            </ol>
-          </>
-        ),
-      },
-      {
-        q: 'Linux 启动报错？',
-        a: (
-          <>
-            <p>常见原因和解决方法：</p>
-            <ul>
-              <li>
-                缺少 WebKit2GTK：<code>sudo apt install libwebkit2gtk-4.1-0</code>
-              </li>
-              <li>
-                AppImage 没有执行权限：<code>chmod +x Mini-HBUT_*.AppImage</code>
-              </li>
-              <li>
-                DEB 包依赖缺失：<code>sudo apt-get install -f</code>
-              </li>
-            </ul>
-          </>
-        ),
-      },
-      {
-        q: 'iOS 安装后打不开或闪退？',
-        a: (
-          <>
-            <p>常见原因：</p>
-            <ol>
-              <li>证书未信任：设置 → 通用 → VPN 与设备管理 → 信任开发者证书</li>
-              <li>证书过期：个人 Apple ID 签名有效期 7 天，需要续签</li>
-              <li>使用了开发模式的 IPA：请下载最新 Release 版本</li>
-              <li>LiveContainer 容器异常：尝试在 iLoader 中重新导入应用</li>
-            </ol>
-          </>
-        ),
-      },
-      {
-        q: 'Android 更新后数据会丢失吗？',
-        a: (
-          <>
-            <p>不会。直接安装新版 APK 即可覆盖更新，所有本地数据（登录信息、缓存、设置）均会保留。</p>
-            <p>如果云同步已启用，数据还会备份到云端，即使卸载重装也能恢复。</p>
-          </>
-        ),
-      },
-      {
-        q: '提示「版本过低，请更新」？',
-        a: (
-          <>
-            <p>这是服务端的强制更新策略，表示当前版本存在重要问题或不再兼容：</p>
-            <ol>
-              <li>按提示下载并安装最新版本</li>
-              <li>桌面端点击更新提示可跳转下载页面</li>
-              <li>移动端需要手动下载新版安装包</li>
-            </ol>
-          </>
+          <p>
+            当你在「考试安排」同步过期末考表后，时间画布会自动在考试所在教学周叠加醒目的红色「考」字卡片方便同屏防冲突核对。查询给分分布可直接进入首页「教务服务 → 给分记录」，在顶部自由切换<strong>「按教师查询」</strong>与<strong>「按科目查询」</strong>双模式，或在课表/成绩详情弹窗直接点击教师姓名跳转。
+          </p>
         ),
       },
     ],
   },
   {
-    id: 'network',
-    title: '网络与连接问题',
-    questions: [
+    id: 'campus-life-and-reserve',
+    title: '4. 电费双表、双轨图书馆预约与场馆说明',
+    items: [
       {
-        q: '校内网络/VPN 下无法使用？',
+        q: '首页里「图书馆预约」和「预约」两个入口有什么区别？',
         a: (
-          <>
-            <p>Mini-HBUT 需要访问学校教务系统，通常需要校园网环境：</p>
-            <ul>
-              <li>如果在校外，需要连接学校 VPN</li>
-              <li>部分功能（如电费查询、一码通）可能需要额外的 SSO 认证</li>
-              <li>检查 VPN 是否正确分流（教务系统域名需要走 VPN）</li>
-            </ul>
-          </>
+          <p>
+            两者优势互补：<strong>「图书馆预约」</strong>是清爽极速的原生界面，完整支持静音仓预约、研讨室预约、座位余量速查及「我的预约」统一查看与取消；而超星系统的<strong>「座位快速预约提交」强制要求真人点击图形行为验证码（cxCaptcha）</strong>，因此需要直接抢订座位时请点开旁边的<strong>「预约（内嵌官方页）」</strong>完成验证提交。
+          </p>
         ),
       },
       {
-        q: '「教务系统维护中」提示？',
+        q: '为什么寝室电费会同时显示两张卡？体育场馆预约入口去哪了？',
         a: (
-          <>
-            <p>学校教务系统有维护时间（通常是深夜或考试周前后）：</p>
-            <ul>
-              <li>维护期间所有功能会自动切换到离线缓存模式</li>
-              <li>显示上次缓存的数据，并标注「离线」</li>
-              <li>具体维护时间以学校教务处通知为准</li>
-              <li>维护结束后首次打开时会自动刷新数据</li>
-            </ul>
-          </>
-        ),
-      },
-      {
-        q: '数据加载很慢？',
-        a: (
-          <>
-            <p>可能的原因和优化方法：</p>
-            <ol>
-              <li>网络状况差：检查网络连接质量</li>
-              <li>服务器响应慢：使用「设置 → 功能测速」检查各服务延迟</li>
-              <li>调大超时时间：设置 → 后端 → 请求超时（ms），适当增加超时</li>
-              <li>启用缓存：确保没有频繁强制刷新</li>
-              <li>CDN 节点问题：尝试切换字体/资源 CDN 线路</li>
-            </ol>
-          </>
+          <p>
+            双计费宿舍楼会自动配对合并同一楼层的「照明电表」与「空调电表」免去来回切换；而学校体育场馆系统强依赖校内内网专有网段（<code>172.16.54.20</code>）且外网完全不可达，为避免同学在移动流量下点进死胡同，首页默认隐藏了该入口。
+          </p>
         ),
       },
     ],
   },
   {
-    id: 'notifications',
-    title: '后台通知问题',
-    questions: [
+    id: 'notifications-and-widgets',
+    title: '5. 后台推送与手机毛玻璃桌面小组件',
+    items: [
       {
-        q: '设置了通知但收不到？',
+        q: 'Android 锁屏后收不到出分或低电量通知怎么办？iOS 为什么有时延迟？',
         a: (
-          <>
-            <p>后台通知依赖系统权限和策略：</p>
-            <ol>
-              <li>确认已在通知设置中启用对应的通知类型（成绩/考试/电费）</li>
-              <li>确认系统已授权 Mini-HBUT 发送通知</li>
-              <li>Android 用户：检查省电策略，将 Mini-HBUT 设为「不受限制」</li>
-              <li>华为/小米/OPPO/vivo 用户：在厂商的自启管理/后台管理中允许 Mini-HBUT</li>
-              <li>检查通知间隔设置（最小 15 分钟）</li>
-            </ol>
-          </>
+          <p>
+            Android 请在系统应用设置中为 Mini-HBUT 开启<strong>「允许自启动」</strong>并将省电策略设为<strong>「无限制」</strong>，确保 WorkManager 周期巡检不被国产 ROM 强杀；iOS 采用系统级 <code>BGTaskScheduler</code>，唤醒频率由 iOS 根据日常使用习惯智能调度（课前提醒则由本地预排程通知准点触发）。
+          </p>
         ),
       },
       {
-        q: '通知重复推送？',
+        q: '手机桌面小组件显示空白或未更新怎么解决？',
         a: (
-          <>
-            <p>Mini-HBUT 使用签名去重机制防止重复推送。如果仍出现重复：</p>
-            <ul>
-              <li>可能是应用重启导致去重缓存清空</li>
-              <li>确认只安装了一个 Mini-HBUT 版本</li>
-              <li>检查是否同时在多台设备登录了相同账号</li>
-            </ul>
-          </>
-        ),
-      },
-      {
-        q: 'iOS 后台通知不准时？',
-        a: (
-          <>
-            <p>iOS 对后台任务有严格限制：</p>
-            <ul>
-              <li>Background Fetch 的触发时间由系统智能调度，不保证准时</li>
-              <li>系统会根据用户使用习惯和电量状态调整唤醒频率</li>
-              <li>使用频率越高的 App，后台唤醒越频繁</li>
-              <li>这是 iOS 系统限制，无法绕过</li>
-            </ul>
-          </>
+          <p>
+            长按系统桌面添加小组件后，请打开一次 Mini-HBUT 刷新课表并在「电费查询」选定一次寝室房间，客户端即会生成通过 32 KB Schema 校验的快照推送至桌面小组件。
+          </p>
         ),
       },
     ],
   },
   {
-    id: 'data-privacy',
-    title: '数据与隐私',
-    questions: [
+    id: 'privacy-and-security',
+    title: '6. 密码存储安全、离线横幅与云同步',
+    items: [
       {
-        q: '我的密码安全吗？',
+        q: '我的教务密码存在哪里？使用「应用中心」登录第三方网站会泄露密码吗？',
         a: (
-          <>
-            <p>Mini-HBUT 采取多重保护措施：</p>
-            <ul>
-              <li>密码仅保存在设备本地（localStorage/SQLite），不上传到任何服务器</li>
-              <li>学习通登录密码使用 AES-128-CBC 加密传输</li>
-              <li>云同步不包含密码数据</li>
-              <li>所有网络请求走 HTTPS 加密</li>
-              <li>源代码完全开源，密码处理逻辑可审计</li>
-            </ul>
-          </>
+          <p>
+            你的密码<strong>加密存储在设备操作系统原生密钥环（Windows 凭据管理器 / Apple 钥匙串 / Linux Secret Service / AndroidKeyStore）中</strong>，SQLite 数据库仅保存 <code>&quot;__keyring__&quot;</code> 哨兵占位符，<strong>密码永不上传任何云端</strong>。通过应用中心（<code>{ENDPOINT_FACTS.casdoorIssuer}</code>）登录第三方校园应用采用标准 OIDC 协议，对方只能拿到经核验的学号标识，完全接触不到你的密码或教务 Cookie。
+          </p>
         ),
       },
       {
-        q: '云同步会泄露我的数据吗？',
+        q: '页面顶部提示「当前显示离线数据（更新于 sync_time）」是软件坏了吗？',
         a: (
-          <>
-            <p>云同步的安全设计：</p>
-            <ul>
-              <li>数据存储在 Cloudflare KV 中，通过学号标识</li>
-              <li>上传/下载需要通过 challenge 认证</li>
-              <li>同步的数据仅包含：课表、设置、自定义课程、成绩缓存</li>
-              <li>不同步密码、身份敏感信息（身份证号等）</li>
-              <li>你可以在设置中关闭云同步功能</li>
-              <li>可以自行部署私有云同步服务</li>
-            </ul>
-          </>
-        ),
-      },
-      {
-        q: '如何清除所有本地数据？',
-        a: (
-          <>
-            <p>清除方式：</p>
-            <ul>
-              <li>桌面端：卸载应用或删除应用数据目录</li>
-              <li>Android：设置 → 应用 → Mini-HBUT → 清除数据</li>
-              <li>iOS：删除应用（侧载应用的数据随应用删除）</li>
-              <li>清除后需要重新登录，且本地缓存数据将丢失</li>
-              <li>如果启用了云同步，重新登录后可恢复部分数据</li>
-            </ul>
-          </>
-        ),
-      },
-      {
-        q: 'HTTP Bridge 是否安全？',
-        a: (
-          <>
-            <p>HTTP Bridge 的安全策略：</p>
-            <ul>
-              <li>仅监听 127.0.0.1（本机回环地址），不对外暴露</li>
-              <li>只有本机运行的程序才能访问</li>
-              <li>不建议将 Bridge 端口转发到公网</li>
-              <li>如需外部集成，建议通过 NoneBot 等中间层添加鉴权</li>
-            </ul>
-          </>
+          <p>
+            不是故障，而是「全链路离线优先」保护机制生效了！学校教务系统常在夜间例行关机维护，或你在地下室信号不佳时，客户端会秒速回退展示本地 SQLite 上次成功同步的持久快照，待网络恢复后下拉刷新即可。
+          </p>
         ),
       },
     ],
   },
   {
-    id: 'platform',
-    title: '平台相关问题',
-    questions: [
+    id: 'developer-and-ecosystem',
+    title: '7. 开放平台、本机 Agent 与开源二次开发',
+    items: [
       {
-        q: '桌面端和移动端功能有什么区别？',
+        q: '我想写一个本地 Python 脚本或 QQ 机器人读取自己的课表和成绩，端口是多少？',
         a: (
-          <>
-            <p>功能差异：</p>
-            <table>
-              <thead>
-                <tr>
-                  <th>功能</th>
-                  <th>桌面端 (Tauri)</th>
-                  <th>移动端 (Capacitor)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {platformComparisonRows.map(([feature, desktop, mobile]) => (
-                  <tr key={feature}>
-                    <td>{feature}</td>
-                    <td>{desktop}</td>
-                    <td>{mobile}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p>HTTP Bridge 仅在桌面端可用，移动端所有功能通过原生 API 调用。</p>
-          </>
+          <p>
+            桌面端默认固定监听本机回环 <code>{PORT_FACTS.httpBridgeOrigin}</code>（无需再翻日志找随机端口）。直接读取 <code>%APPDATA%/mini-hbut/local-agent-token</code> 中的 64 位令牌，携带请求头 <code>Authorization: LocalToken &lt;hex&gt;</code> 请求 <code>/local/profile</code>、<code>/local/grades</code> 或 <code>/local/timetable</code> 即可，详见{' '}
+            <Link href="/docs/local-agent">本地 Agent 接入指南</Link>。
+          </p>
         ),
       },
       {
-        q: 'Android 和 iOS 功能有区别吗？',
+        q: '我们社团开发了一个校园应用，如何接入统一学生登录并上架应用中心？',
         a: (
-          <>
-            <p>主要区别：</p>
-            <ul>
-              <li>iOS 后台任务受系统严格限制，不如 Android 灵活</li>
-              <li>Android 支持开机自启后台任务</li>
-              <li>iOS 需要侧载安装（SideStore/nb助手）</li>
-              <li>Android 直接安装 APK 即可</li>
-              <li>iOS 证书有有效期限制（7天或1年）</li>
-              <li>核心学业查询功能两个平台完全一致</li>
-            </ul>
-          </>
+          <p>
+            现网统一基于 <code>{ENDPOINT_FACTS.casdoorIssuer}</code>（Casdoor OIDC + PKCE）与 <code>{ENDPOINT_FACTS.appCatalogEndpoint}</code> 审核准入（早期自建 V1 应用写接口已 <code>410 Gone</code> 退役），完整对接步骤请参阅{' '}
+            <Link href="/docs/api">应用中心与开放接口</Link> 与 <Link href="/docs/identity-oidc">Casdoor OIDC 接入指南</Link>。
+          </p>
         ),
       },
     ],
@@ -518,50 +206,51 @@ export default function FAQ() {
   return (
     <>
       <DocHeader
-        section="历史文档"
-        title="常见问题"
-        lead="使用 Mini-HBUT 过程中遇到问题？这里收集了用户最常遇到的问题和解决方案。"
+        section="综合速查与高频问答"
+        title="常见问题 FAQ"
+        lead={`围绕 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）师生日常使用与社团开发者接入最关心的七大类真实高频问题，提供一针见血的解答与专页跳转。`}
       />
 
-      <Callout tone="info" title="历史文档">
-        本页为旧版常见问题，仅保留作参考，部分细节可能已与当前版本不一致。新版排错流程与最新故障说明请优先阅读{' '}
-        <Link href="/docs/troubleshooting" className={calloutLinkCls}>
-          故障排查
-        </Link>
-        。
-      </Callout>
+      <DocSection id="platform-matrix" title="桌面端与移动端核心能力一览">
+        <table>
+          <thead>
+            <tr>
+              <th>能力维度</th>
+              <th>桌面端（Windows / macOS / Linux）</th>
+              <th>移动端（Android / iOS）</th>
+            </tr>
+          </thead>
+          <tbody>
+            {platformCapabilityRows.map(([cap, desktop, mobile]) => (
+              <tr key={cap}>
+                <td>
+                  <strong>{cap}</strong>
+                </td>
+                <td>{desktop}</td>
+                <td>{mobile}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DocSection>
 
-      {/* 快速导航 */}
-      <nav aria-label="问题分类" className="not-prose my-6 flex flex-wrap gap-2">
-        {faqSections.map((section) => (
-          <a
-            key={section.id}
-            href={`#${section.id}`}
-            className="rounded-full border border-black/[0.08] bg-white px-3.5 py-1.5 text-[13.5px] text-ink-muted transition-colors hover:border-blue-600/30 hover:text-blue-600"
-          >
-            {section.title}
-          </a>
-        ))}
-      </nav>
-
-      {/* FAQ 内容 */}
-      {faqSections.map((section) => (
-        <DocSection key={section.id} id={section.id} title={section.title}>
-          <div className="mt-5 space-y-2.5">
-            {section.questions.map((item) => (
+      {faqCategories.map((cat) => (
+        <DocSection key={cat.id} id={cat.id} title={cat.title}>
+          <div className="not-prose my-4 space-y-3">
+            {cat.items.map((item) => (
               <details
                 key={item.q}
-                className="group overflow-hidden rounded-md border border-black/[0.08] bg-white transition-colors open:border-black/15"
+                className="group rounded-[15px] border border-black/[0.07] bg-white px-5 py-4 shadow-[0_2px_6px_rgba(0,0,0,0.02)]"
               >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3.5 text-[15.5px] font-medium leading-6 text-ink transition-colors hover:bg-black/[0.03] [&::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15.5px] font-semibold text-ink">
                   <span>{item.q}</span>
                   <ChevronDown
-                    className="h-4 w-4 shrink-0 text-ink-subtle transition-transform duration-200 group-open:rotate-180 group-open:text-blue-600"
-                    strokeWidth={1.5}
+                    className="h-4 w-4 shrink-0 text-ink-subtle transition-transform duration-200 group-open:rotate-180"
+                    strokeWidth={1.8}
                     aria-hidden
                   />
                 </summary>
-                <div className="space-y-2.5 border-t border-black/[0.08] px-4 py-4 text-[15px] leading-7">
+                <div className="mt-3 border-t border-black/[0.06] pt-3 text-[14.5px] leading-7 text-ink-muted [&_a]:font-medium [&_a]:text-blue-600 [&_a]:underline [&_code]:rounded [&_code]:bg-black/[0.05] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-ink">
                   {item.a}
                 </div>
               </details>
@@ -570,22 +259,18 @@ export default function FAQ() {
         </DocSection>
       ))}
 
-      {/* 反馈入口 */}
-      <DocSection id="feedback" title="没找到你的问题？">
-        <p>如果以上内容无法解决你的问题，你可以通过以下方式反馈：</p>
-        <DocCardGrid cols={3}>
-          <DocCard title="问题反馈表" href="https://docs.qq.com/sheet/DQkdvWHJxQ3RwWlB4?tab=BB08J2">
-            通过在线表格提交问题
-          </DocCard>
-          <DocCard title="GitHub Issues" href="https://github.com/superdaobo/mini-hbut/issues">
-            在 GitHub 上提交 Bug 或建议
-          </DocCard>
-          <DocCard title="应用内反馈">在应用「我的 → 反馈」中提交</DocCard>
-        </DocCardGrid>
-        <Callout tone="tip" title="反馈建议">
-          提交问题时，请一并提供：你的系统平台、应用版本号、问题的详细描述和复现步骤。可以在设置 → 调试中复制日志一起提交，有助于快速定位问题。
-        </Callout>
-      </DocSection>
+      <Callout tone="tip" title="仍未解决你的问题？">
+        请前往 <Link href="/docs/troubleshooting">故障排查与诊断手册</Link> 按「测速 → 看离线横幅 → 复制脱敏最近 error」三步法定位，或在客户端「我的 → 意见反馈」提交详情。
+      </Callout>
+
+      <DocCardGrid>
+        <DocCard title="快速开始（3 分钟上手）" href="/docs/quick-start">
+          查看五平台安装包获取渠道、首次登录与核心提醒设置。
+        </DocCard>
+        <DocCard title="故障排查与诊断手册" href="/docs/troubleshooting">
+          查阅系统安装拦截、网络证书探测与开发者自动化诊断脚本。
+        </DocCard>
+      </DocCardGrid>
     </>
   );
 }
