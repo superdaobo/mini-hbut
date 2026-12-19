@@ -1,73 +1,97 @@
-import { DefinitionList, DocCard, DocCardGrid, DocHeader, DocSection } from '@/components/docs/Doc';
+import {
+  Callout,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+} from '@/components/docs/Doc';
+import { CLIENT_SCALE_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 
-interface CommunityModule {
+interface NotificationFeature {
   id: string;
   title: string;
   entry: string;
-  source: string;
+  sources: string[];
   usage: string[];
-  states: string[];
+  boundaries: string[];
 }
 
-const communityModules: CommunityModule[] = [
+const notificationFeatures: NotificationFeature[] = [
   {
-    id: 'forum',
-    title: '论坛',
-    entry: '底部主 Tab -> 论坛。',
-    source: 'apps/client/src/components/ForumView.vue、apps/client/src/utils/forum_api.js、apps/client/src/utils/forum_cache.js',
-    usage: [
-      '论坛按版块组织内容，默认覆盖校园生活、学习互助、失物招领、软件反馈等场景。用户可以浏览帖子、热帖、搜索帖子、进入详情页。',
-      '登录后可以发帖、回复、评分、收藏、举报，并维护社区资料。社区资料包含昵称、头像 URL、头像上传和个人简介。',
-      '用户主页会展示对方资料和内容摘要；“我的收藏”展示已收藏帖子。',
-      '管理员能力只对远端资料标记为管理员的用户显示，包括举报处理、用户管理、备份和徽章相关操作。',
+    id: 'top-announcement-and-center',
+    title: '1. 顶部公告中心与底部「通知」主 Tab',
+    entry: '首页右上角「带绿点铃铛」公告入口；底部主 Tab → 通知',
+    sources: [
+      'apps/client/src/components/NotificationView.vue',
+      'apps/client/src/utils/notify_center.ts',
+      'apps/client/src/utils/notify_center_checks.ts',
+      'apps/client/src/platform/notification_actions.ts',
+      'apps/client/src-tauri/src/modules/notification.rs',
     ],
-    states: [
-      '未登录时可以浏览部分内容，但发帖、回复、评分、收藏和举报会提示请先登录后再使用社区功能。',
-      '帖子列表、帖子详情、用户主页、头像上传都有独立加载失败提示；空列表会展示空状态。',
-      '论坛存在本地缓存兜底，但不是离线发帖队列；网络失败时只能辅助展示旧内容，不能保证离线互动提交。',
+    usage: [
+      '首页右上角常驻带在线状态绿点的「公告与消息入口」，用于及时触达版本更新提示、教务选课/维护通告与校内信箱未读提醒。',
+      '底部「通知」主 Tab 是本地智能巡检中枢：集中管理成绩出分提醒、近期考试倒计时提醒、寝室低电量预警以及支持自定义提前分钟数的课前上课提醒。',
+      '页面实时展示系统通知权限状态、今日剩余课程摘要、绑定寝室电量监控卡片与最近通知历史，并提供「发送测试通知」按钮一键检验系统横幅与声音通道。',
+    ],
+    boundaries: [
+      '出分通知内置签名级去重（hbu_notify_grade_signature），仅在检测到新增科目或分数变动时推送，杜绝重复打扰。',
+      '点击系统通知横幅会经 notification_actions.ts 白名单路由安全唤起对应视图（如低电量通知直跳电费页，出分通知直跳通知/成绩页）。',
+      '开启低电量巡检前需先在「电费查询」模块选定一次宿舍房间；教职工登录态下会通过 notify_teacher_scope.ts 自动收敛为适配教师角色的通知范围。',
     ],
   },
   {
-    id: 'notification-center',
-    title: '通知中心',
-    entry: '底部主 Tab -> 通知。',
-    source:
-      'apps/client/src/components/NotificationView.vue、apps/client/src/utils/notify_center.ts、apps/client/src/platform/notification_actions.ts、apps/client/src-tauri/src/modules/notification.rs',
-    usage: [
-      '通知中心管理系统通知权限、成绩更新、考试安排、寝室电费、上课提醒和后台自动检查。',
-      '通知类型设置可以控制成绩出分提醒、考前提醒、电费提醒和课程提醒；课程提醒支持设置课前提前分钟数。',
-      '页面会展示今日课程摘要、电费监控摘要、最近通知和后台检查状态。',
-      '发送测试通知用于验证系统通知能力，必要时会尝试移动端重试通道和 Rust 兜底通道。',
+    id: 'native-background-plugin',
+    title: '2. 自研跨平台后台巡检引擎（WorkManager / BGTask）',
+    entry: '通知 Tab → 后台自动检查开关（系统后台自动调度）',
+    sources: [
+      'apps/client/src-tauri/plugins/tauri-plugin-hbut-background/Cargo.toml',
+      'apps/client/src/utils/background_notification.ts',
+      'apps/client/src/utils/local_reminder_scheduler.ts',
     ],
-    states: [
-      '通知权限包含已授权、已拒绝、未授权、当前环境不支持等状态；权限不足时测试通知不会发送。',
-      '未登录状态下无法执行检查；没有在电费模块选择宿舍房间时，电费提醒会提示先在电费模块选择房间。',
-      'Android 建议加入后台白名单，iOS 后台任务由系统调度，前台服务保活也依赖平台能力；文档不能承诺后台通知一定准时。',
+    usage: [
+      '移动端全面采用仓库自研的 Tauri v2 原生后台插件 tauri-plugin-hbut-background，不再依赖任何旧式混合容器第三方后台调度库。',
+      'Android 端接入系统级 WorkManager 周期任务，iOS 端接入 BGTaskScheduler 后台刷新通道，结合本地课前准点提醒调度器（local_reminder_scheduler.ts），在低功耗前提下完成静默数据比对与通知派发。',
+    ],
+    boundaries: [
+      '国产定制 Android 系统（HyperOS / OriginOS / ColorOS / HarmonyOS 等）对后台唤醒管控严格：若希望锁屏后持续收到出分或低电量推送，请按页面引导将 Mini-HBUT 加入系统「自启动 / 后台省电无限制白名单」。',
+      'iOS 系统的 BGTask 触发时机由系统根据用户日常打开应用的习惯动态分配，无法承诺分钟级绝对准点后台拉取（课前提醒优先通过本地预排程通知保障准时）。',
+    ],
+  },
+  {
+    id: 'frosted-widgets',
+    title: '3. Android & iOS 多尺寸毛玻璃桌面小组件',
+    entry: '手机长按系统主屏幕 → 添加小组件 → 搜索 Mini-HBUT',
+    sources: [
+      'apps/client/src/utils/widget_snapshot.ts',
+      'apps/client/src/utils/widget_bridge.ts',
+      'apps/client/src/utils/widgetAppearance.ts',
+      'apps/client/scripts/patch_android_widget.py',
+    ],
+    usage: [
+      '支持在 Android 与 iOS 手机主屏幕添加多种尺寸的毛玻璃质感原生小组件，涵盖「今日/明日课表」「双计费寝室电费（展示可读楼栋房间名）」与「近期考试倒计时」。',
+      '每次在应用内刷新课表、考试或电费数据（以及后台巡检成功）时，widget_snapshot.ts 会自动校验 Schema 并经 widget_bridge.ts 同步更新桌面小组件快照。',
+      '点击课表小组件中的具体课程格子，可通过深链直接唤起客户端「课表」Tab 并精准定位到对应日期与节次。',
+    ],
+    boundaries: [
+      '首次安装后请先打开客户端完成一次课表同步与宿舍房间绑定，桌面小组件即可立即填充最新数据；切换深浅色或外观设置后小组件视觉也会同步刷新。',
     ],
   },
 ];
 
-const platformNotes: ReadonlyArray<{ title: string; desc: string }> = [
+const forumBoundaryItems: Array<{ term: string; desc: string }> = [
   {
-    title: '通知点击目标',
-    desc: 'apps/client/src/platform/notification_actions.ts 会把通知点击目标限制在允许的视图中，默认回到 notifications，电费通知可跳到 electricity。',
+    term: '主导航精简收敛',
+    desc: `客户端底部主导航已统一固定为「${CLIENT_SCALE_FACTS.mainTabs.join(' / ')}」四大高频核心栏，早期版本的底部「论坛」主 Tab 已正式移除。`,
   },
   {
-    title: '后台检查边界',
-    desc: 'apps/client/src/utils/notify_center.ts 会检查课表、成绩、考试、电费和上课提醒，并写入 hbu_notify_snapshot:{studentId}，但系统可能回收后台任务。',
+    term: '移动端包体裁剪策略',
+    desc: 'Android 与 iOS 生产构建默认注入 VITE_EXCLUDE_HIDDEN_VIEWS=1 编译宏，在打包期直接从前端产物体积中剔除隐藏的 ForumView 块，专注保障核心教务与校园生活体验；App Store 合规渠道亦不暴露未审核 UGC 发帖入口。',
   },
   {
-    title: '论坛权限边界',
-    desc: 'ForumView 根据登录态和远端 profile 判断普通用户与管理员。文档只说明用户能看到的能力，不把管理员功能包装成普通入口。',
+    term: '桌面端与自部署保留源码',
+    desc: '仓库仍完整保留 apps/client/src/components/ForumView.vue、apps/client/src/utils/forum_api.js 与独立服务端工程 forum-backend/，供桌面端完整特性构建（mobile-full）或社团二次开发自部署研究。',
   },
-];
-
-const sourceEvidence: string[] = [
-  '入口注册：apps/client/src/App.vue 的 MAIN_TABS 包含 forum 和 notifications，底部 Tab 直接进入论坛与通知中心。',
-  '论坛客户端：apps/client/src/utils/forum_api.js 封装帖子、回复、评分、收藏、举报、用户资料和管理员接口。',
-  '论坛缓存：apps/client/src/utils/forum_cache.js 使用 hbu_forum_cache 做请求失败时的旧数据兜底。',
-  '通知调度：apps/client/src/utils/notify_center.ts 保存 hbu_notify_* 设置，执行成绩、考试、电费、课程提醒检查，并同步 Widget 数据。',
-  '原生通知：apps/client/src-tauri/src/modules/notification.rs 和 apps/client/src/platform/notification_actions.ts 共同处理系统通知与点击后的视图跳转。',
 ];
 
 export default function CommunityNotifications() {
@@ -76,35 +100,35 @@ export default function CommunityNotifications() {
       <DocHeader
         section="用户文档"
         title="社区与通知全量指南"
-        lead="本页说明论坛和通知中心。论坛用于校园交流、反馈、收藏和社区资料；通知中心用于系统通知权限、课程提醒、电费提醒、考试提醒和后台自动检查。两者都依赖登录态、远端服务或系统权限，实际可用性会随网络、平台后台策略和远端配置变化。"
+        lead={`本页说明 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）的通知巡检体系、自研移动端后台插件、Android / iOS 毛玻璃桌面小组件，以及校园论坛模块在当前版本中的导航收敛与裁剪边界。`}
       />
 
-      <DocSection id="modules" title="功能入口、使用方法与异常处理">
-        {communityModules.map((module) => (
-          <div key={module.id}>
-            <h3 id={module.id}>{module.title}</h3>
+      <DocSection id="notification-system" title="通知中心、后台巡检与桌面小组件">
+        {notificationFeatures.map((feature) => (
+          <div key={feature.id} className="mb-10 last:mb-0">
+            <h3 id={feature.id}>{feature.title}</h3>
             <p>
-              <strong>入口：</strong>
-              {module.entry}
+              <strong>入口与触发方式：</strong>
+              {feature.entry}
             </p>
             <p className="text-[14px] leading-7 text-ink-subtle">
-              <strong>源码证据：</strong>
-              {module.source.split('、').map((path, i) => (
+              <strong>受控源码路径：</strong>
+              {feature.sources.map((path, i) => (
                 <span key={path}>
                   {i > 0 ? '、' : null}
                   <code>{path}</code>
                 </span>
               ))}
             </p>
-            <h4>使用方法</h4>
+            <h4>核心能力与用法</h4>
             <ul>
-              {module.usage.map((item) => (
+              {feature.usage.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
-            <h4>状态说明与异常处理</h4>
+            <h4>去重策略与系统边界</h4>
             <ul>
-              {module.states.map((item) => (
+              {feature.boundaries.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
@@ -112,24 +136,33 @@ export default function CommunityNotifications() {
         ))}
       </DocSection>
 
-      <DocSection id="platform-permissions" title="平台与权限说明">
-        <DefinitionList items={platformNotes.map((n) => ({ term: n.title, desc: n.desc }))} />
+      <DocSection id="forum-status" title="校园论坛现状与编译裁剪说明">
+        <Callout tone="info" title="为什么底部导航栏没有「论坛」按钮了？">
+          为提升冷启动速度、严守应用商店审核合规并聚焦师生高频刚需，底部主导航栏已收敛为「首页、课表、通知、我的」四栏；校园休闲互动现主要由<strong>「湖工游乐场（含漂流瓶与排行榜）」</strong>及<strong>「应用中心」</strong>承载。
+        </Callout>
+        <DefinitionList items={forumBoundaryItems} />
       </DocSection>
 
       <DocSection id="source-evidence" title="源码证据索引">
         <ul>
-          {sourceEvidence.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
+          <li>
+            <strong>通知调度与分模块检查</strong>：<code>apps/client/src/utils/notify_center.ts</code>、<code>apps/client/src/utils/notify_center_checks.ts</code>、<code>apps/client/src/utils/notify_center_electricity.ts</code>、<code>apps/client/src/utils/notify_center_inbox.ts</code>、<code>apps/client/src/utils/notify_teacher_scope.ts</code>。
+          </li>
+          <li>
+            <strong>Tauri v2 自研移动后台插件</strong>：<code>apps/client/src-tauri/plugins/tauri-plugin-hbut-background/Cargo.toml</code> 与 Android 构建补丁 <code>apps/client/scripts/patch_android_background.py</code>。
+          </li>
+          <li>
+            <strong>原生桌面小组件桥接与 Schema</strong>：<code>apps/client/src/utils/widget_snapshot.ts</code>、<code>apps/client/src/utils/widget_snapshot_schema.ts</code>、<code>apps/client/src/utils/widget_bridge.ts</code>。
+          </li>
         </ul>
       </DocSection>
 
       <DocCardGrid>
-        <DocCard title="返回校园生活" href="/docs/campus-life">
-          查看校园码、电费、交易记录、图书、地图、资料分享和校园助手。
+        <DocCard title="阅读扩展模块与湖工游乐场" href="/docs/extensions">
+          了解学习通 6 Tab 课程中心、湖工游乐场 12 款签名游戏、漂流瓶与应用中心。
         </DocCard>
-        <DocCard title="继续设置与数据" href="/docs/settings-data">
-          了解通知相关设置、调试日志、导出中心和反馈入口。
+        <DocCard title="查看设置与数据管理" href="/docs/settings-data">
+          了解多语言切换、云端加密同步、导出中心、隐私备份与授权记录管理。
         </DocCard>
       </DocCardGrid>
     </>
