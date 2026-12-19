@@ -1,10 +1,19 @@
-import { DefinitionList, DocCard, DocCardGrid, DocHeader, DocSection } from '@/components/docs/Doc';
+import Link from 'next/link';
+import {
+  Callout,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+} from '@/components/docs/Doc';
+import { PRODUCT_FACTS } from '@/content/docsFacts';
 
 interface AcademicModule {
   id: string;
   title: string;
   entry: string;
-  source: string;
+  sources: string[];
   usage: string[];
   states: string[];
 }
@@ -12,213 +21,227 @@ interface AcademicModule {
 const academicModules: AcademicModule[] = [
   {
     id: 'grades',
-    title: '成绩查询',
-    entry: '首页 -> 教务服务 -> 成绩查询；也可从首页默认快捷入口进入。',
-    source:
-      'apps/client/src/components/GradeView.vue、apps/client/src/components/GradeDistributionView.vue、apps/client/src-tauri/src/modules/grades.rs、apps/client/src-tauri/src/lib.rs',
+    title: '1. 成绩查询与 GPA 计算',
+    entry: '首页 → 教务服务 → 成绩查询（或默认快捷入口）',
+    sources: [
+      'apps/client/src/components/GradeView.vue',
+      'apps/client/src-tauri/src/grade/service.rs',
+      'apps/client/src-tauri/src/http_client/academic/grades.rs',
+      'apps/client/src-tauri/crates/hbut-domain/Cargo.toml',
+    ],
     usage: [
-      '进入页面后会展示课程成绩卡片，并按学期聚合成绩。页面会统计课程数、总学分、未通过课程等摘要。',
-      '筛选栏支持全部学期/单学期切换、课程搜索、通过/未通过筛选、补考筛选和排序；重置按钮可恢复默认视图。',
-      '成绩详情会展示课程名称、课程性质、学分、获得学分、绩点、学分绩点、补考/重修等标签，并解释“绩点 = 分数 / 10 - 5”“学分绩点 = 学分 × 绩点”。',
-      '未通过课程会用挂科标签标出，统计区也会展示挂科数，便于区分“分数为空”“缓考/补考”和真实未通过课程。',
-      '“成绩分布 Beta”作为成绩页内的独立 Tab，通过 GradeDistributionView 查询课程给分记录，用于观察某门课的分数段、教师和班级分布。',
+      '按学期聚合展示课程成绩卡片，顶部实时统计已修门数、获得总学分、算术平均分、平均学分绩点（GPA）及未通过门数摘要。',
+      '筛选栏支持「全部学期 / 单学期」切换、课程名模糊检索、通过/未通过过滤、补考/重修标记筛选与多维排序，一键重置即可恢复默认视图。',
+      '点击任意课程展开详情抽屉，透明展示平时/期末分项（若教务公开）、学分、绩点换算公式（绩点 = 分数 / 10 - 5）及学分绩点明细；领域计算由纯 Rust 库 apps/client/src-tauri/crates/hbut-domain 统一承载。',
+      '顶部 Tab 同时保留「给分记录」快捷切页，点击课程详情中的任课教师姓名亦可一键带参跳转检索该教师历年给分分布。',
     ],
     states: [
-      '需要登录；如果教务 Cookie 失效，后端会返回会话已过期或登录相关错误，用户需要重新登录。',
-      '支持离线缓存：offline 为真时页面显示“当前显示为离线数据”和 sync_time，说明来自本地缓存；缓存更新时间用于判断成绩是否还是上次同步结果。',
-      '空状态通常表示当前筛选条件没有成绩，或教务侧尚未公布成绩；先清空筛选，再确认学期。',
+      '支持 SQLite grades_cache 按学号离线持久化：断网或教务夜间维护时秒开本地快照，并在顶部展示非阻塞离线标识与上次同步时间（sync_time）。',
+      '挂科识别严格区分「成绩暂未录入为空」「缓考/免修」与真实未达及格线课程，避免出分季误判恐慌。',
+    ],
+  },
+  {
+    id: 'grade-distribution',
+    title: '2. 给分记录（教师 / 科目双模式）',
+    entry: '首页 → 教务服务 → 给分记录；或 成绩查询 → 给分记录 Tab；或 课表/成绩详情点击教师名',
+    sources: [
+      'apps/client/src/components/GradeDistributionPage.vue',
+      'apps/client/src/components/GradeDistributionView.vue',
+      'apps/client/src/utils/grade_distribution.js',
+      'apps/client/src/utils/grade_distribution_query.ts',
+    ],
+    usage: [
+      '已升级为首页「教务服务」独立一级模块（紧邻成绩查询），同时与成绩页内 Tab 共享同一响应式状态视图，互不干扰滚动位置。',
+      '支持「按教师查询」与「按科目查询」双模式自由切换：可观察特定任课教师在不同课程上的历年平均分、优秀率与各分数段人数柱状分布，或横向对比同一门课程不同教学班的给分差异。',
+      '内置防抖与递增请求序号（requestSeq）乱序保护：快速切换模式或连续输入关键词时自动丢弃在途慢响应，杜绝旧词结果回写覆盖。',
+    ],
+    states: [
+      '服务地址由 remote_config.json 的 backend.groups 主备两域架构统一健康调度下发，不再依赖早期 URL 字符串拼接派生。',
+      '样本量较少的新开课程或未收录班次会明确展示空状态提示，仅供选课与学业规划参考。',
     ],
   },
   {
     id: 'schedule',
-    title: '个人课表',
-    entry: '底部主 Tab -> 课表；也可从首页默认快捷入口进入。',
-    source:
-      'apps/client/src/components/ScheduleView.vue、apps/client/src/utils/schedule_prefetch.js、apps/client/src/utils/semester.js、apps/client/src-tauri/src/modules/schedule.rs、apps/client/src-tauri/src/lib.rs',
+    title: '3. 时间画布课表与 AI 导课',
+    entry: '底部主 Tab → 课表（或首页快捷入口 / 今日安排卡片）',
+    sources: [
+      'apps/client/src/components/ScheduleView.vue',
+      'apps/client/src/utils/schedule_prefetch.js',
+      'apps/client/src-tauri/src/modules/schedule.rs',
+      'apps/client/src-tauri/src/http_client/academic/schedule.rs',
+    ],
     usage: [
-      '课表页以学期和周次为核心。顶部显示当前学期，周选择器用于切换教学周，课程网格按周一到周日和节次展示。',
-      '课程卡片支持多种样式；点击课程可查看课程名称、教师、教室、周次、节次等课程详情。课程冲突会显示冲突提示，点开后列出重叠课程。',
-      '抽屉中可以切换学期、切换课程样式、添加课程、管理自定义课程，并维护自定义课程的周次、星期、节次和地点。',
-      '自定义课程支持云同步，也支持导出 JSON、导入 JSON；导出失败、导入失败、云上传失败、云下载失败都会通过 toast 或错误文本提示。',
-      '课表支持日历导出，用户可导出本周或本学期，生成 ICS / iCalendar 链接后复制到浏览器打开导入手机日历。',
+      '统一周视图「时间画布」：同轴呈现教务排课、支持任意起止分钟的跨节次「个人日程（Event）」、以及复用考试缓存叠加的红色「考」字卡片（顶部支持全部/课表/日程三态过滤）。',
+      '遇到选修撞课或单双周重叠时，可在「合并折叠 / 并排平铺」两种视图间切换；支持单门教务课隐藏恢复，以及自定义课程「仅删本周 / 删整学期」精细管理。',
+      '右上角管理抽屉内置「AI 结构化导入」四步向导（复制含 16 色色板 Schema 的提示词 → 交给任意多模态大模型识别截图 → 粘贴 JSON 自动去重判冲 → 网格预览一键导入），并支持云同步与 .ics 日历导出。',
     ],
     states: [
-      '启动时会优先读取本地渲染快照、学期锁定和 schedule 缓存，实现缓存秒开，再后台刷新。',
-      '如果缺少学期开始日期，日历导出会提示暂无法导出；如果当前周没有课程，会提示当前周暂无可导出的课表数据。',
-      '课表预热依赖 hbu_schedule_meta、resolveCurrentSemester 和 schedule_prefetch；自动锁定学期异常时会清理并重新探测。',
-      'Android 小组件深链进入课表时会读取 Widget 快照定位日期和节次，命中课程后高亮对应格子。',
-    ],
-  },
-  {
-    id: 'global-schedule',
-    title: '全校课表',
-    entry: '首页 -> 教务服务 -> 全校课表。',
-    source: 'apps/client/src/components/GlobalScheduleView.vue、apps/client/src-tauri/src/http_client/qxzkb.rs',
-    usage: [
-      '用于按课程名称、课程性质、课程类别、教师、班级等条件查询全校课程，适合查同名课程、行政班课表或空闲时间对照。',
-      '查询结果可在课程列表中查看，也可以按班级聚合后进入班级课表视图，按周次切换并显示课程网格。',
-      '课程详情会展示核心课程信息、教学班组成、上课时间地点、课程 ID 等字段；空字段会显示“当前记录无可展示详情字段”。',
-    ],
-    states: [
-      '全量加载、选项加载、查询失败都有独立错误提示；离线数据会显示更新于 syncTime。',
-      '班级课表会根据课程中的周次自动选择最接近当前周的周次；没有可展示周次时显示空状态。',
-    ],
-  },
-  {
-    id: 'course-selection',
-    title: '选课中心',
-    entry: '首页 -> 教务服务 -> 选课中心。',
-    source:
-      'apps/client/src/components/CourseSelectionView.vue、apps/client/src-tauri/src/modules/course_selection.rs、apps/client/src-tauri/src/lib.rs',
-    usage: [
-      '入口分为“选课”和“信息查询”。选课模式会加载选课总览、选课批次、筛选项和课程列表；信息查询模式用于查询已选课程。',
-      '筛选项覆盖课程性质、课程归属、教学模式、上课校区、课程类别、课程类型等；点击“查询课程”后展示课程卡片。',
-      '课程卡片展示课程名称、教学班、学分、授课教师、上课时间地点、网课标识、容量、状态和冲突状态。',
-      '课程详情会补充课程简介、教师详情、教学班组成、考试形式和标签；有子教学班时会先弹出子教学班选择器。',
-      '选课操作会先弹出确认选课，提交后按教务系统规则实时校验容量和选课门数限制；已选课程会弹出确认退课，退课后刷新当前批次列表。',
-      '信息查询默认匹配当前学期，支持学期、关键词、教师、课程性质、课程类型和选课方式筛选，并可勾选显示其他选课方式课程。',
-    ],
-    states: [
-      'overview 失败显示“获取选课总览失败”；列表失败显示“获取选课列表失败”；没有开放批次时显示当前暂无选课批次或当前暂无可选课程。',
-      'pcid、pcenc、jxbid 等关键参数缺失时，后端会返回不能为空错误；会话过期时提示会话已过期，请重新登录。',
-      '选课中心是实时操作模块，不使用 SQLite 离线选课缓存；容量已满、不可选、已选和冲突课程会分别映射为状态标签，按钮会禁用不允许提交的动作。',
+      '冷启动优先读取本地渲染快照与 schedule_cache 实现零白屏秒开，后台静默校准当前教学周（resolveCurrentSemester）。',
+      '选课中心选/退课成功后会自动广播刷新信号使课表即时重拉；手机桌面小组件深链点击可精准高亮定位对应节次。',
     ],
   },
   {
     id: 'classroom',
-    title: '空教室',
-    entry: '首页 -> 教务服务 -> 空教室；也可从首页默认快捷入口进入。',
-    source:
-      'apps/client/src/components/ClassroomView.vue、apps/client/src-tauri/src/modules/classroom.rs、apps/client/src-tauri/src/lib.rs',
+    title: '4. 空教室与学习时段规划',
+    entry: '首页 → 教务服务 → 空教室（或首页自习空档推荐卡）',
+    sources: [
+      'apps/client/src/components/ClassroomView.vue',
+      'apps/client/src/utils/classroom_snapshot.ts',
+      'apps/client/src-tauri/src/modules/classroom.rs',
+      'apps/client/src-tauri/src/http_client/academic/classroom_query.rs',
+    ],
     usage: [
-      '页面会先加载教学楼列表，再根据周次、星期、节次、楼栋查询空教室。节次支持多选，也能按当前时间推荐剩余节次。',
-      '查询结果展示教室名称、类型/校区、容量、楼栋等信息；结果过多时使用“加载更多”逐步展开。',
-      '顶部结果摘要会显示找到多少个空教室，并展示查询日期，方便判断数据是否对应当前时间。',
+      `${PRODUCT_FACTS.versionTag} 全新融合「个人学习时段规划」：自动综合你本周已同步的课程、个人日程与考试安排，识别出真正无冲突的可自习空档。`,
+      '支持按具体日期、教学周、星期、多选连续节次与教学楼精准检索空闲教室，展示教室名称、校区、类型与座位容量，支持分页逐步展开。',
+      '进入页面默认按当前时刻智能预选剩余节次，适合临时寻找换乘自习室或小组研讨场地。',
     ],
     states: [
-      '未登录时，如果已有结果，会保留上一屏并提示当前显示上次查询结果；没有结果时提示请先登录后再查询空教室。',
-      '查询使用短 TTL 缓存，因为空教室数据变化频繁；服务器预热中会自动重试，超时或连接失败时会尽量保留上次成功结果。',
-      '会话已过期时提示重新登录；当前条件无结果时显示“当前条件下没有找到空教室”。',
+      '采用短 TTL classroom_cache 兼顾实时性与弱网回退；在个人课表与考试尚未同步完整前不会盲目推断全天为空闲，避免误导。',
+      '学校后端预热慢响应时自动重试并保留上一屏有效结果，无匹配教室时给出放宽节次或楼栋建议。',
     ],
   },
   {
     id: 'exams',
-    title: '考试安排',
-    entry: '首页 -> 教务服务 -> 考试安排。',
-    source: 'apps/client/src/components/ExamView.vue、apps/client/src-tauri/src/modules/exam.rs、apps/client/src-tauri/src/lib.rs',
+    title: '5. 考试安排与倒计时',
+    entry: '首页 → 教务服务 → 考试安排',
+    sources: [
+      'apps/client/src/components/ExamView.vue',
+      'apps/client/src-tauri/src/modules/exam.rs',
+      'apps/client/src-tauri/src/http_client/academic/exams.rs',
+    ],
     usage: [
-      '页面先加载学期列表，再按所选学期查询考试安排。考试卡片展示课程名称、考试性质、考试日期、考试时间、地点和座位号。',
-      '未结束考试按日期升序排列，已结束考试按日期倒序排列并弱化显示；未来考试会显示倒计时，例如今天、明天或剩余天数。',
-      '页面会统计待考与已结束数量，并把最近未来考试写入小组件快照。',
+      '按学期拉取全部期末/期中/补考安排，卡片清晰列出课程名、考试性质、日期、起止时间、考场楼栋教室与座位号。',
+      '待考科目按开考时间升序置顶并醒目展示「今天 / 明天 / 剩余 N 天」倒计时；已结束科目自动下沉弱化归档。',
+      '拉取成功的考试快照会自动同步至「时间画布课表（红色考字卡）」与 Android / iOS 考试倒计时桌面小组件。',
     ],
     states: [
-      '加载中显示“正在获取考试安排”；没有考试时显示“本学期暂无考试安排”。',
-      '支持离线缓存：离线时显示“当前显示为离线数据，更新于 sync_time”。',
-      '如果后端解析失败、会话已过期或网络失败，会分别展示获取考试安排失败、会话已过期或网络错误。',
+      '支持本地离线缓存回退并显示 sync_time；时间暂未排定的科目会在课表时间轴以虚线占位卡安全展示，不抛解析异常。',
     ],
   },
   {
     id: 'ranking',
-    title: '绩点排名',
-    entry: '首页 -> 教务服务 -> 绩点排名；也可从首页默认快捷入口进入。',
-    source: 'apps/client/src/components/RankingView.vue、apps/client/src-tauri/src/modules/ranking.rs、apps/client/src-tauri/src/lib.rs',
+    title: '6. 绩点与算术平均分排名',
+    entry: '首页 → 教务服务 → 绩点排名',
+    sources: [
+      'apps/client/src/components/RankingView.vue',
+      'apps/client/src-tauri/src/modules/ranking.rs',
+      'apps/client/src-tauri/src/http_client/academic/ranking.rs',
+    ],
     usage: [
-      '用于查看指定学期或全部学期的 GPA、算术平均分、总学分，以及班级/专业/学院维度的排名。',
-      '页面分为个人摘要、绩点排名和平均分排名。GPA 卡片展示平均学分绩点，平均分卡片展示 avg_score。',
-      '学期下拉切换后会重新拉取排名，页面底部会显示数据更新时间。',
+      '支持按单学期或入学以来全部学期查看个人 GPA、算术平均分（avg_score）、累计学分，以及在行政班、专业、学院三个维度的名次与总人数百分位。',
+      '页面拆分为个人核心指标卡、绩点排名对比卡与平均分排名对比卡，切换学期下拉框即时重算。',
     ],
     states: [
-      '获取排名带自动重试；如果错误包含会话已过期或登录，会尝试重试后再显示错误。',
-      '没有排名数据时显示“暂无排名数据”，并提示该学期可能尚未公布排名。',
-      '离线缓存会显示 sync_time；网络错误会提示稍后重试。',
+      '内置会话过期自动重登重试与本地缓存兜底；若学院教务尚未生成当期排名，会明确提示「暂无排名数据」。',
     ],
   },
   {
-    id: 'calendar',
-    title: '校历',
-    entry: '首页 -> 教务服务 -> 校历。',
-    source: 'apps/client/src/components/CalendarView.vue、apps/client/src-tauri/src/modules/calendar.rs、apps/client/src-tauri/src/lib.rs',
+    id: 'course-selection',
+    title: '7. 选课中心（实时选退课与已选查询）',
+    entry: '首页 → 教务服务 → 选课中心',
+    sources: [
+      'apps/client/src/components/CourseSelectionView.vue',
+      'apps/client/src-tauri/src/modules/course_selection.rs',
+    ],
     usage: [
-      '校历页按学期展示教学周表格，顶部展示当前周、学期开始日期、总周数等 meta 信息。',
-      '表格按周列出每一周的日期、每日备注和周备注，当前周会高亮。',
-      '在部分流程中会用临时登录会话获取校历或学期信息，成功后仍按普通校历数据展示给用户。',
-      '学期列表来自 semesters 接口，当前学期通过 resolveCurrentSemester 与后端 meta 共同确定。',
+      '提供「实时选课」与「已选信息查询」双工作台：选课模式自动加载开放选课轮次（批次）、学分上限与多维筛选器（课程性质、归属、校区、网课标识等）。',
+      '课程卡片直观标出剩余容量、已选状态与当前课表时间冲突预警；含实验/习题子教学班的课程会引导先完成子班选择再二次确认提交。',
+      '支持在开放轮次内一键选课与退课，操作成功后即时刷新批次列表并通知课表页失效重拉。',
     ],
     states: [
-      '加载失败会显示获取校历失败；会话失效时显示会话已过期，请重新登录。',
-      '离线缓存会提示当前显示为离线数据；空数据时表格为空，需要切换学期或稍后重试。',
+      '选课属于强实时交易操作，严禁使用过期离线缓存冒充实时余量；非选课开放期会友好提示「当前暂无开放选课批次」，此时仍可使用「信息查询」核对本学期已选课程。',
     ],
   },
   {
-    id: 'academic-progress',
-    title: '学业完成情况',
-    entry: '首页 -> 教务服务 -> 学业情况。',
-    source: 'apps/client/src/components/AcademicProgressView.vue、apps/client/src-tauri/src/lib.rs',
+    id: 'global-schedule',
+    title: '8. 全校课表（蹭课与班级课表查询）',
+    entry: '首页 → 教务服务 → 全校课表',
+    sources: [
+      'apps/client/src/components/GlobalScheduleView.vue',
+      'apps/client/src-tauri/src/http_client/qxzkb.rs',
+      'apps/client/src-tauri/src/qxzkb_options.rs',
+    ],
     usage: [
-      '完成度类型支持课程性质完成度、培养方案完成度、教学计划完成度和毕业学分完成度。',
-      '页面展示摘要、分类树和课程列表。课程详情会展示课程名称、课程编号、学分、获得学分、课程性质、课程类别、完成状态等字段。',
-      '分类树会根据最低学分、最高学分、完成状态聚合课程，帮助判断哪些模块已修、未修或未通过。',
+      '支持按学期、开课院系、课程名称、任课教师、行政班级、课程性质与节次组合检索全校排课大表。',
+      '支持从列表一键聚合切入「班级课表网格视图」，按周次浏览目标行政班完整周课表，方便跨专业旁听、转专业排课参考或师生核对教室占用。',
     ],
     states: [
-      '查询失败显示获取学业完成情况失败；网络失败显示网络错误。',
-      '暂无数据时显示暂无学业情况数据；离线时显示当前缓存和更新时间。',
+      '筛选项字典与公共查询结果写入独立的 qxzkb_public_cache 公共缓存表，弱网下仍可查阅已加载过的班级课表。',
     ],
   },
   {
-    id: 'training-plan',
-    title: '培养方案',
-    entry: '首页 -> 教务服务 -> 培养方案。',
-    source:
-      'apps/client/src/components/TrainingPlanView.vue、apps/client/src-tauri/src/modules/training_plan.rs、apps/client/src-tauri/src/lib.rs',
+    id: 'academic-progress-and-plan',
+    title: '9. 学业完成情况与培养方案',
+    entry: '首页 → 教务服务 → 学业情况 / 培养方案',
+    sources: [
+      'apps/client/src/components/AcademicProgressView.vue',
+      'apps/client/src/components/TrainingPlanView.vue',
+      'apps/client/src-tauri/src/modules/training_plan.rs',
+      'apps/client/src-tauri/src/http_client/academic/academic_progress.rs',
+    ],
     usage: [
-      '页面先加载培养方案筛选项，再按年级、开课学期、开课院系、教研室、课程性质、课程归属、课程编号、课程名称等条件查询课程。',
-      '筛选项中的院系会联动教研室；即使没有选择院系也允许查询课程。',
-      '课程卡片展示课程名称、课程编号、课程性质、课程归属和学分；结果支持分页，详情弹窗补充更多字段。',
+      '「学业完成情况」按课程性质、培养方案、教学计划与毕业最低学分要求生成可折叠分类树，逐类标出要求学分、已获学分、修读中与未修缺口课程。',
+      '「培养方案」支持按年级、开课学期、院系与联动教研室、课程编号检索专业完整教学计划，提前规划高年级选修路径。',
     ],
     states: [
-      '获取筛选项失败、获取教研室失败和获取培养方案失败都会写入错误状态。',
-      '支持 training_plan_cache 离线缓存；离线时显示 sync_time。',
-      '筛选条件过窄时结果为空，建议先清空课程编号/课程名称，再逐步增加筛选。',
+      '两模块均支持长周期 SQLite 离线快照（含 training_plan_cache），毕业审核季即使教务高峰拥堵也可随时离线核对学分缺口。',
+    ],
+  },
+  {
+    id: 'teaching-eval',
+    title: '10. 学生评教（只读进度核查 + 官方入口）',
+    entry: '首页 → 教务服务 → 学生评教',
+    sources: [
+      'apps/client/src/components/TeachingEvalView.vue',
+      'apps/client/src/features/academic/useTeachingEvaluation.ts',
+      'apps/client/src-tauri/src/modules/teaching_eval.rs',
+    ],
+    usage: [
+      '自动汇总当前开放的学评教与问卷调查批次（区分课程教学评价与综合问卷），清晰分组展示「待评」与「已完成」进度百分比及具体待评教师名单。',
+      '点击任意问卷可预览评价指标详情；需要正式打分提交时，点击页面「前往官方评教页面」即可安全唤起教务系统完成提交，兼顾进度提醒与评教合规稳妥。',
+    ],
+    states: [
+      '未到期末/期中评教开放窗口时展示「当前暂无开放评教任务」空状态；App Store 审核访客态下自动按只读合规策略收敛。',
+    ],
+  },
+  {
+    id: 'calendar-inbox-profile-orientation',
+    title: '11. 校历、校内信箱、学籍档案与智慧迎新',
+    entry: '首页 → 教务服务 → 校历 / 校内信箱；我的 → 顶部学籍卡；首页 → 智慧迎新',
+    sources: [
+      'apps/client/src/components/CalendarView.vue',
+      'apps/client/src/components/SchoolInboxView.vue',
+      'apps/client/src/components/StudentInfoView.vue',
+      'apps/client/src/components/SmartOrientationView.vue',
+      'apps/client/src-tauri/src/modules/school_inbox.rs',
+      'apps/client/src-tauri/src/modules/student_info.rs',
+      'apps/client/src-tauri/src/modules/smart_orientation.rs',
+    ],
+    usage: [
+      '校历（CalendarView）：按学期展示教学周次起止日期、法定节假日备注与当前教学周高亮，是全端周次推算的权威基准。',
+      '校内信箱（SchoolInboxView）：聚合教务系统站内通知与选课/调停课提醒，支持富文本安全净化预览与已读状态同步（教师身份下仅改本地已读标记，严守零远程写请求）。',
+      '个人学籍档案（StudentInfoView）：在「我的」页点击顶部个人卡片进入，查阅院系、专业、行政班、学制与预计毕业时间等只读学籍字段（超长 TTL 缓存）。',
+      '智慧迎新（SmartOrientationView）：提供消息、班导师、辅导员、宿舍分配与新生信息 5 个只读 Tab，支持免登录浏览迎新公共指引。',
+    ],
+    states: [
+      '校内信箱兼容融合门户密码登录与 Casdoor OIDC / 设备直登会话，缺失登录方式标记时自动回退教务通知通道，不会误报掉线。',
     ],
   },
 ];
 
-const commonStates: ReadonlyArray<{ title: string; desc: string }> = [
+const commonStates: Array<{ term: string; desc: string }> = [
   {
-    title: '登录与会话',
-    desc: '教务服务大多需要登录。未登录会提示先登录；会话已过期会要求重新登录。成绩、考试、排名、校历、空教室、选课等后端 command 都会把教务系统的登录状态转换成用户可读错误。',
+    term: '9 / 10 位学号全兼容',
+    desc: '教务解析器与会话守卫完整兼容 10 位本科生学号与 9 位研究生学号；若你是教职工工号，请直接参阅专页「教师端指南」。',
   },
   {
-    title: '离线缓存',
-    desc: '成绩、课表、考试、排名、校历、空教室、学业完成情况、培养方案等会把成功响应写入本地缓存。前端常用 fetchWithCache，后端失败时会带回 offline 和 sync_time；网络失败、教务维护或接口异常时，页面可能展示离线缓存和同步时间。',
+    term: '按账号隔离离线快照',
+    desc: '除实时选退课外，成绩、课表、考试、排名、空教室、学业进度、培养方案、校历与学籍均按学号/学期写入本地 SQLite 缓存表，离线回退时统一标注 sync_time。',
   },
   {
-    title: '学期与周次',
-    desc: '个人课表、考试、排名、校历、全校课表都围绕学期；课表、全校课表、空教室和校历还会使用周次。遇到学期不对，先检查顶部学期选择器和课表抽屉中的学期设置。',
+    term: '会话自愈与重登边界',
+    desc: '当教务系统 JSESSIONID 过期时，Rust session_guard 会自动读取系统原生 Keyring / AndroidKeyStore 凭据静默重登续期并重放原请求，无需手动反复输密码。',
   },
-  {
-    title: '空状态',
-    desc: '空状态不一定是错误：本学期暂无考试安排、当前条件下没有找到空教室、没有开放选课批次、该学期尚未公布排名、筛选条件过窄都会产生空结果。',
-  },
-];
-
-const workflowTips: string[] = [
-  '先登录，再从首页教务服务或底部课表进入模块。需要身份的页面不要直接刷新网页入口，应从应用内导航进入。',
-  '查成绩时先确认学期筛选，再看通过/补考/重修标签。想看给分记录时进入成绩分布 Beta。',
-  '查课表时先确认学期和周次；如果课程不完整，打开课表抽屉切换学期或触发后台刷新。',
-  '选课前先看课程详情、容量、冲突状态和教学班；提交前确认课程名称和教学班，退课也会实时刷新当前批次。',
-  '空教室查询建议先用默认推荐节次，再缩小到楼栋；如果当前显示上次结果，按提示重新登录或刷新。',
-  '考试、排名、学业进度和培养方案都依赖教务系统公布进度；没有数据时先换学期，再判断是否尚未发布。',
-];
-
-const sourceEvidence: string[] = [
-  '入口与模块分组：apps/client/src/components/Dashboard.vue 中教务服务分组包含 grades、exams、ranking、academic、qxzkb、course_selection、training、classroom、calendar，底部 Tab 直接进入 schedule。',
-  '视图注册：apps/client/src/App.vue 注册 GradeView、ScheduleView、GlobalScheduleView、CourseSelectionView、ClassroomView、ExamView、RankingView、CalendarView、AcademicProgressView、TrainingPlanView。',
-  '缓存与离线：apps/client/src-tauri/src/lib.rs 的 sync_grades、sync_schedule、fetch_exams、fetch_ranking、fetch_classrooms、fetch_training_plan_courses、fetch_calendar_data、fetch_academic_progress 等 command 会保存缓存并在失败时读取缓存。',
-  '缓存表边界：apps/client/src-tauri/src/db.rs 和 apps/client/src-tauri/src/lib.rs 使用 grades_cache、schedule_cache、qxzkb_public_cache、classroom_cache、training_plan_cache 等表名区分私有数据和公共教务数据。',
-  '课表增强：apps/client/src/components/ScheduleView.vue 负责自定义课程、导入 JSON、导出 JSON、云同步和日历导出；apps/client/src/utils/schedule_prefetch.js 负责学期预热、缓存快照和学期锁定。',
-  '成绩分布：apps/client/src/utils/grade_distribution.js 直接调用 hbu_ocr_endpoint 派生出的远程 /api/grade-distribution 服务，不经过 Tauri command；页面入口在 apps/client/src/components/GradeDistributionView.vue。',
-  '教务后端：apps/client/src-tauri/src/http_client/academic.rs 与 apps/client/src-tauri/src/modules/grades.rs、schedule.rs、exam.rs、ranking.rs、classroom.rs、training_plan.rs、course_selection.rs、calendar.rs 负责解析教务系统响应。',
 ];
 
 export default function AcademicServices() {
@@ -227,45 +250,42 @@ export default function AcademicServices() {
       <DocHeader
         section="用户文档"
         title="教务服务全量指南"
-        lead="本页覆盖 Mini-HBUT 中所有用户可见的教务服务：成绩查询、成绩分布 Beta、个人课表、全校课表、选课中心、空教室、考试安排、绩点排名、校历、学业完成情况和培养方案。内容基于当前 Vue 组件、Tauri command 与 Rust 模块整理，重点说明入口、使用方法、状态说明、异常处理、离线缓存和登录过期边界。"
+        lead={`本页完整覆盖 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）学生端全部教务与学业模块：成绩与 GPA、教师/科目双模给分记录、时间画布课表、空教室时段规划、考试、排名、选课、全校课表、学业完成度、培养方案、学生评教、校历、校内信箱、学籍档案与智慧迎新。`}
       />
 
-      <DocSection id="quick-workflow" title="快速使用顺序">
-        <ol>
-          {workflowTips.map((tip) => (
-            <li key={tip}>{tip}</li>
-          ))}
-        </ol>
+      <Callout tone="info" title="教职工用户请前往「教师端指南」">
+        如果你使用教职工工号登录客户端，教务系统将自动切换为 <strong>100% 严格只读白名单模式</strong>（含课表主 Tab「我的 / 班级 / 教室」三档网格、授课教学班、监考、考勤、工作量、成绩录入进度等 18 个专属视图），请直接阅读{' '}
+        <Link href="/docs/teacher-guide">教师端全量指南</Link>。
+      </Callout>
+
+      <DocSection id="common-mechanisms" title="通用会话与离线保障机制">
+        <DefinitionList items={commonStates} />
       </DocSection>
 
-      <DocSection id="common-states" title="通用状态说明">
-        <DefinitionList items={commonStates.map((s) => ({ term: s.title, desc: s.desc }))} />
-      </DocSection>
-
-      <DocSection id="modules" title="功能入口、使用方法与异常处理">
+      <DocSection id="modules" title="十二大教务模块入口、用法与状态边界">
         {academicModules.map((module) => (
-          <div key={module.id}>
+          <div key={module.id} className="mb-10 last:mb-0">
             <h3 id={module.id}>{module.title}</h3>
             <p>
-              <strong>入口：</strong>
+              <strong>客户端入口：</strong>
               {module.entry}
             </p>
             <p className="text-[14px] leading-7 text-ink-subtle">
-              <strong>源码证据：</strong>
-              {module.source.split('、').map((path, i) => (
+              <strong>受控源码路径：</strong>
+              {module.sources.map((path, i) => (
                 <span key={path}>
                   {i > 0 ? '、' : null}
                   <code>{path}</code>
                 </span>
               ))}
             </p>
-            <h4>使用方法</h4>
+            <h4>核心能力与操作要点</h4>
             <ul>
               {module.usage.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
-            <h4>状态说明与异常处理</h4>
+            <h4>运行状态与异常兜底</h4>
             <ul>
               {module.states.map((item) => (
                 <li key={item}>{item}</li>
@@ -275,20 +295,26 @@ export default function AcademicServices() {
         ))}
       </DocSection>
 
-      <DocSection id="source-evidence" title="源码证据索引">
+      <DocSection id="source-evidence" title="架构与源码证据总表">
         <ul>
-          {sourceEvidence.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
+          <li>
+            <strong>首页教务分组元数据</strong>：<code>apps/client/src/config/dashboard_modules.ts</code>（定义 12 项学生教务模块 ID 与排序），动态路由注册表位于 <code>apps/client/src/app/viewRegistry.ts</code>。
+          </li>
+          <li>
+            <strong>教务 HTTP 解析与会话层</strong>：<code>apps/client/src-tauri/src/http_client/academic/mod.rs</code> 及其子模块（<code>grades.rs</code>、<code>schedule.rs</code>、<code>exams.rs</code>、<code>ranking.rs</code>、<code>classroom_query.rs</code>、<code>academic_progress.rs</code>、<code>training_plan.rs</code>、<code>calendar.rs</code>、<code>student_info.rs</code>），全校课表独立位于 <code>apps/client/src-tauri/src/http_client/qxzkb.rs</code>。
+          </li>
+          <li>
+            <strong>GPA 纯领域内核与 SQLite 离线表</strong>：纯计算逻辑抽离于 <code>apps/client/src-tauri/crates/hbut-domain/Cargo.toml</code>，数据库迁移与多表缓存位于 <code>apps/client/src-tauri/src/db.rs</code> 与 <code>apps/client/src-tauri/src/infrastructure/db/</code>。
+          </li>
         </ul>
       </DocSection>
 
       <DocCardGrid>
-        <DocCard title="返回用户手册" href="/docs/user-guide">
-          查看首页、全局导航、功能分类地图和通用状态说明。
+        <DocCard title="阅读教师端全量指南" href="/docs/teacher-guide">
+          查看教职工只读安全白名单、课表三档内嵌网格与 18 项教学考务专属视图。
         </DocCard>
-        <DocCard title="继续排查问题" href="/docs/troubleshooting">
-          登录失败、网络错误、通知异常、缓存清理和平台差异会在故障排查中继续展开。
+        <DocCard title="继续阅读校园生活指南" href="/docs/campus-life">
+          了解照明/空调双计费电费、双轨图书馆预约、双地图导览、小塔出行与校园网认证。
         </DocCard>
       </DocCardGrid>
     </>
