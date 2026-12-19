@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_2048",
+  "module_name": "2048 湖工大版",
+  "version": "1.5.1-beta.746",
+  "package_url": "https://hbut.6661111.xyz/modules/dev/hbut_2048/1.5.1-beta.746/bundle.zip",
+  "package_sha256": "ac457aa36c42cc95fd16c432f3be7932a31ddde2412da8cf38bc8a0fbb31e2e0",
+  "package_size": 28850,
+  "entry_path": "index.html",
+  "published_at": "2026-12-16T06:49:38.279Z",
+  "release_notes": "2048 湖工大版模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/dev/hbut_2048/1.5.1-beta.746/site/index.html",
+  "channel": "dev",
+  "published_channel": "dev",
+  "source_channel": "dev",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "b85d414fda572c1cf9ea0df9123ac702d8143ca786917f0ffba8d6f3099095e1",
+  "sdk_protocol_version": 1,
+  "release_seq": 1797403778,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "5Y6OiWrVmTO_O4Gd9K-v-hShjBe2cLtz5HF1lik6Xh7HfzSRwQ-AIhrO604L11b0ud4Jsjq5wv3Bgr-COSsmAg"
+  }
+}
