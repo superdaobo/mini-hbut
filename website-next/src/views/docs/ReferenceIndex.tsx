@@ -1,127 +1,98 @@
 import Link from 'next/link';
 import { DocCard, DocCardGrid, DocHeader, DocSection } from '@/components/docs/Doc';
-import { NumberedList, PairTable } from './_parts/dev-b/Lists';
+import { PRODUCT_FACTS } from '@/content/docsFacts';
 
-type Pair = readonly [string, string];
-type Triple = readonly [string, string, string];
+type DocMapItem = readonly [viewFile: string, route: string, summary: string];
+type PathIndexItem = readonly [repoPath: string, role: string];
 
-const docsLinks: readonly Triple[] = [
-  ['/docs/reference/tauri-api', 'Tauri API / HTTP Bridge', '命令、桥接和 HTTP 调试入口。'],
-  ['/docs/reference/dev-rules', '开发规范', '仓库约定、质量门禁和维护要求。'],
-  ['/docs/reference/nonebot', 'Nonebot / 外部集成', '外部机器人、接口和联动说明。'],
-  ['/docs/reference/implementation-notes', '实现札记', '历史实现、设计取舍和细节备注。'],
+const startAndUserDocs: readonly DocMapItem[] = [
+  ['Overview.tsx', '/docs', '文档中心总览：四大阅读动线、29 张子页卡片导航与最新里程碑摘要。'],
+  ['QuickStart.tsx', '/docs/quick-start', '快速开始：五端安装（App Store / TestFlight 首选）、9/10 位学号与教师登录。'],
+  ['UserGuide.tsx', '/docs/user-guide', '用户手册：经典/液态玻璃双主题、简约/此刻/单手三布局、时间画布与 AI 导课。'],
+  ['AcademicServices.tsx', '/docs/academic', '教务服务：成绩 GPA、双模给分记录、空教室时段规划、选课、评教、学籍与迎新。'],
+  ['TeacherGuide.tsx', '/docs/teacher-guide', '教师端指南：工号登录、readonly.rs 只读白名单、课表三档网格与 18 个教师视图。'],
+  ['CampusLife.tsx', '/docs/campus-life', '校园生活：双计费电费、双轨图书馆预约、双地图导览、小塔出行与校园网原生认证。'],
+  ['CommunityNotifications.tsx', '/docs/community-notifications', '社区与通知：顶部公告中心、WorkManager/BGTask 后台巡检与毛玻璃桌面小组件。'],
+  ['Extensions.tsx', '/docs/extensions', '扩展模块：学习通 6 Tab 课程中心、湖工游乐场 12 款签名模块与应用中心。'],
+  ['SettingsData.tsx', '/docs/settings-data', '设置与数据：中英日三语、主备后端测速、加密云同步、内存加密备份与授权审计。'],
+  ['Troubleshooting.tsx', '/docs/troubleshooting', '故障排查：安装可见性、证书兼容探测、离线横幅、4399 桥接自愈与诊断脚本。'],
 ];
 
-const entryIndex: readonly Pair[] = [
-  ['apps/client/src/main.ts', 'Vue 应用入口，初始化主题、设置、字体、后台任务、通知检查、调试日志和调试桥。'],
-  ['apps/client/src/App.vue', '主视图调度入口，维护 currentView、历史栈、返回行为、模块宿主会话和受保护页面访问。'],
-  ['website/src/layouts/DocsLayout.tsx', '文档导航、分组、侧栏和移动端菜单结构。'],
+const developerAndOpenDocs: readonly DocMapItem[] = [
+  ['DeveloperOverview.tsx', '/docs/developer', '开发者总览：Monorepo 边界（website-next 正式官网红线）、Pinia+Coordinators 与门禁。'],
+  ['ApiDocs.tsx', '/docs/api', '应用中心与开放接口：GET /school/apps/catalog 白名单、桌面零 IPC 按学号隔离容器。'],
+  ['IdentityOidc.tsx', '/docs/identity-oidc', 'Casdoor OIDC 接入：sso.hbut.site PKCE、预建号认领、免点深链与 login-v1 签名。'],
+  ['LocalAgent.tsx', '/docs/local-agent', '本地 Agent 接入：固定 127.0.0.1:4399/local/*、64 位 LocalToken 与错误码契约。'],
+  ['DataSharing.tsx', '/docs/data-sharing', '数据共享说明：四通道数据边界、OIDC 4 项最小化字段与客户端随时撤销机制。'],
+  ['ArchitectureDataFlow.tsx', '/docs/architecture', '架构与数据流：OS Keyring / AndroidKeyStore、backend.groups 容灾与 SQLite WAL。'],
+  ['PlatformTauri.tsx', '/docs/platform-tauri', '平台与 Tauri：五端编译裁剪矩阵、Rust 四层架构、Workspace 三子库与 339 项 ACL。'],
+  ['ModuleSystem.tsx', '/docs/module-system', '模块系统：127.0.0.1:4398 跨源沙箱、Ed25519 验签防回放、无 Cookie 代理与 Game SDK。'],
+  ['BuildRelease.tsx', '/docs/build-release', '构建发布：website-next 双渠道四工作流同步、五端打包补丁链与体积预算门禁。'],
+  ['SecurityPrivacy.tsx', '/docs/security-privacy', '安全与隐私：凭据五阶段生命周期、ring / ed25519-dalek v3 与 SecretGuard 纵深。'],
 ];
 
-const userDocsIndex: readonly Triple[] = [
-  ['QuickStart.tsx', '/docs/quick-start', '快速开始：安装、首次登录、首页、搜索、快捷入口和返回行为。'],
-  ['UserGuide.tsx', '/docs/user-guide', '用户手册：主导航、账号、会话、首页工作流和日常使用路径。'],
-  ['AcademicServices.tsx', '/docs/academic', '教务服务：成绩、课表、考试、排名、空教室、培养方案和学业进度。'],
-  ['CampusLife.tsx', '/docs/campus-life', '校园生活：电费、校园码、流水、图书馆、地图、资料分享和 AI。'],
-  ['CommunityNotifications.tsx', '/docs/community-notifications', '社区与通知：论坛、帖子、反馈、通知权限和后台提醒。'],
-  ['Extensions.tsx', '/docs/extensions', '扩展模块：更多页面、小游戏、模块宿主和远程模块体验。'],
-  ['SettingsData.tsx', '/docs/settings-data', '设置与数据：主题、字体、导出、云同步、调试日志和反馈材料。'],
-  ['Troubleshooting.tsx', '/docs/troubleshooting', '故障排查：安装、登录、缓存、通知、云同步、调试脚本和维护清单。'],
+const referenceAndLegacyDocs: readonly DocMapItem[] = [
+  ['ReferenceIndex.tsx', '/docs/reference', '参考资料总索引：全站 30 篇文档映射表与受控仓库源码路径权威字典（本页）。'],
+  ['TauriApi.tsx', '/docs/reference/tauri-api', 'Tauri API 手册：全平台 127.0.0.1:4399 Bridge 12 路由模块与 20 类原生命令速查。'],
+  ['DevRules.tsx', '/docs/reference/dev-rules', '开发规范：Node.js 22 基线、新功能全链路接入清单、三语 i18n 与商店合规守则。'],
+  ['Nonebot.tsx', '/docs/reference/nonebot', '机器人与外部集成：/local/* 只读接入 vs Bridge 调用区分及仓库内置 QQ 群通知链。'],
+  ['Implementation.tsx', '/docs/reference/implementation-notes', '工程实现札记：电费合并、隔离窗口免点深链、AI 导课、离线预热与 1:1 真机演示原理。'],
+  ['Guide.tsx', '/docs/guide', '安装指南（速查页）：五端安装包选型表与「快速开始」深度跳转。'],
+  ['Configuration.tsx', '/docs/configuration', '配置说明（全字典）：remote_config.json 与 backend.groups 完整字段技术规范。'],
+  ['FAQ.tsx', '/docs/faq', '常见问题 FAQ：涵盖商店直装、9 位学号、教师模式、离线横幅等七大类高频问答。'],
+  ['Technical.tsx', '/docs/technical', '技术原理（速查页）：架构演进脉络摘要与模块化技术专页导览。'],
+  ['More.tsx', '/docs/more', '更多资料：开源协作 PR 规范、Commit 约定、GPL-3.0 协议义务与致谢。'],
 ];
 
-const developerDocsIndex: readonly Triple[] = [
-  ['DeveloperOverview.tsx', '/docs/developer', '开发者总览：入口层、视图调度、组件组织、平台边界和阅读顺序。'],
-  ['ArchitectureDataFlow.tsx', '/docs/architecture', '架构与数据流：请求、缓存、远程配置、云同步、通知、SQLite 和错误处理。'],
-  ['PlatformTauri.tsx', '/docs/platform-tauri', '平台与 Tauri：运行时识别、PlatformBridge、Tauri/Capacitor/Web adapter、权限和 commands。'],
-  ['ModuleSystem.tsx', '/docs/module-system', '模块系统：模块中心、manifest、本地 bundle、Capacitor 缓存、构建发布和安全边界。'],
-  ['BuildRelease.tsx', '/docs/build-release', '构建发布：根构建、website 构建、release manifest、热更新包、模块产物和守卫脚本。'],
-  ['SecurityPrivacy.tsx', '/docs/security-privacy', '安全与隐私：账号、Cookie、SQLite、localStorage、远程内容、调试桥和热更新边界。'],
+const controlledRepoPaths: readonly PathIndexItem[] = [
+  ['website-next/src/content/docsFacts.ts', '官网文档中心单一事实字典（版本号、端口、域名、平台矩阵）。'],
+  ['website-next/src/content/docsNav.ts', '全站 30 个文档路由侧栏树、上下篇翻页顺序与推荐阅读图谱。'],
+  ['website-next/public/app-resources/dormitory/manifest.json', '线上原生客户端拉取全校宿舍树的静态资源清单权威源。'],
+  ['website-next/scripts/check-website-budget.mjs', '官网首屏 Brotli 体积、子集字体大小与 edgeone.json 缓存头硬门禁。'],
+  ['edgeone.json', 'EdgeOne Pages CDN 强缓存、HTML 协商缓存与 /releases/* 实时防缓存配置。'],
+  ['apps/client/remote_config.json', '客户端远程配置模板（含 backend.groups 主备两域原子故障转移定义）。'],
+  ['apps/client/src/app/viewRegistry.ts', '客户端全部 71 个视图加载项（含 70 个 Vue 异步业务视图与移动端裁剪宏）。'],
+  ['apps/client/src/config/dashboard_modules.ts', '学生首页 28 个业务模块、四大分类与快捷入口静态元数据。'],
+  ['apps/client/src/features/teacher/README.md', '教师门户 V2 严格只读边界与 18 个教师专属视图设计说明。'],
+  ['apps/client/src-tauri/Cargo.toml', 'Rust Tauri v2 核心包与三维 Workspace 成员及五端 Cargo features 定义。'],
+  ['apps/client/src-tauri/capabilities/main.json', '主窗口独占的 339 项细粒度权限与自定义命令 ACL 白名单。'],
+  ['apps/client/src-tauri/crates/hbut-domain/Cargo.toml', '零宿主依赖的 GPA、学分与课表时间纯领域计算库。'],
+  ['apps/client/src-tauri/crates/hbut-android-runtime/Cargo.toml', 'Android 原生 AndroidKeyStore 宿主启动前注册运行时桥。'],
+  ['apps/client/src-tauri/plugins/tauri-plugin-hbut-background/Cargo.toml', '自研 WorkManager / BGTask 跨平台移动后台巡检插件。'],
+  ['apps/client/src-tauri/src/transport/tauri/mod.rs', '20 个领域子模块组织的 210+ 个 #[tauri::command] 薄传输层入口。'],
+  ['apps/client/src-tauri/src/http_server/routes/mod.rs', '全平台 127.0.0.1:4399 本地 HTTP Bridge 12 大路由模块汇总。'],
+  ['apps/client/src-tauri/src/infrastructure/db/migrations.rs', 'SQLite WAL 连接与 v1~v7 schema_migrations 幂等结构演进。'],
+  ['website/modules-src/_sdk/package.json', '湖工游乐场 12 款签名动态模块共享的 Mini-HBUT Game SDK v1。'],
+  ['docs/architecture/casdoor-app-integration-guide.md', 'Casdoor 4.20 统一身份与应用中心全链路接入实战规范。'],
+  ['scripts/guard_sensitive_uploads.mjs', 'Git 钩子与 CI 共用的敏感凭据与密钥防泄漏扫描守卫（SecretGuard）。'],
 ];
 
-const referenceDocsIndex: readonly Triple[] = [
-  ['TauriApi.tsx', '/docs/reference/tauri-api', '低频 API 与 HTTP Bridge 查阅入口。'],
-  ['DevRules.tsx', '/docs/reference/dev-rules', '开发规范和工程约束。'],
-  ['Nonebot.tsx', '/docs/reference/nonebot', '外部集成参考。'],
-  ['Implementation.tsx', '/docs/reference/implementation-notes', '实现札记和历史说明。'],
-];
-
-const legacyDocsIndex: readonly Triple[] = [
-  ['Guide.tsx', '/docs/guide', '旧版安装指南，保留历史平台安装、下载和侧载说明。新版首次使用路径优先读 QuickStart.tsx。'],
-  ['Configuration.tsx', '/docs/configuration', '旧版配置说明，保留 OCR、远程配置、云同步和高级配置细节。新版用户路径优先读 SettingsData.tsx。'],
-  ['FAQ.tsx', '/docs/faq', '旧版 FAQ，保留历史问答。新版排错闭环优先读 Troubleshooting.tsx。'],
-  ['Technical.tsx', '/docs/technical', '旧版技术原理，保留历史架构解释。新版实现路径优先读 DeveloperOverview.tsx 和 ArchitectureDataFlow.tsx。'],
-  ['More.tsx', '/docs/more', '旧版更多资料入口，保留外部链接、贡献入口和相关资料。新版源码索引优先读 ReferenceIndex.tsx。'],
-];
-
-const crossReadingMatrix: ReadonlyArray<readonly [string, string, string, string]> = [
-  ['用户首次上手', '/docs/quick-start', '/docs/user-guide', '先完成安装、登录、首页和搜索，再进入完整用户功能地图。'],
-  ['学习与校园服务', '/docs/academic', '/docs/campus-life', '教务服务和校园生活互相补充，覆盖学习、身份、资源和一卡通数据。'],
-  ['消息与反馈', '/docs/community-notifications', '/docs/settings-data', '论坛、通知、反馈材料、日志和设置通常需要一起阅读。'],
-  ['扩展与模块实现', '/docs/extensions', '/docs/module-system', '用户看到的更多模块，对应开发者的 manifest、catalog、bundle 和宿主实现。'],
-  ['排错与风险', '/docs/troubleshooting', '/docs/security-privacy', '排查登录、网络、通知和缓存问题前，需要确认敏感信息和权限边界。'],
-  ['源码与发布', '/docs/developer', '/docs/build-release', '开发者总览给出阅读顺序，构建发布给出脚本、产物和门禁。'],
-  ['索引与历史资料', '/docs/reference', '/docs/faq', '参考索引负责当前源码定位，旧版 FAQ 保留历史问答和迁移线索。'],
-];
-
-const componentIndex: readonly Pair[] = [
-  ['Dashboard.vue', '首页和搜索、今日课程、天气、快捷入口、功能分类、首页布局状态。'],
-  ['ScheduleView.vue', '个人课表、自定义课程、学期/周次、导入导出、ICS 和云同步入口。'],
-  ['GradeView.vue', '成绩查询、绩点、学分、缓存和登录失效提示。'],
-  ['MoreView.vue', '模块中心、catalog 拉取、manifest 检查、模块准备和跳转。'],
-  ['MoreModuleHostView.vue', '模块 iframe 宿主、本地/远程 preview_url、加载失败和外部打开兜底。'],
-  ['SettingsView.vue', '设置、云同步状态、调试日志、测速、通知、字体、主题和实验选项。'],
-  ['FeedbackView.vue', '反馈入口、复制最近 error、复制单条 error 和反馈链接。'],
-];
-
-const utilityIndex: readonly Pair[] = [
-  ['apps/client/src/utils/api.ts', '教务 API、fetchWithCache、withOfflineMeta、sync_time、维护标记和 localStorage 缓存。'],
-  ['apps/client/src/utils/cloud_sync.ts', '云同步上传/下载、hbu_cloud_sync_status、cooldown、x-cloud-sync-challenge。'],
-  ['apps/client/src/utils/module_center.js', 'DEFAULT_MODULE_CENTER、buildModuleCenterCards 和模块中心入口归一化。'],
-  ['apps/client/src/utils/more_modules.js', '远程 catalog、manifest、本地 bundle、Capacitor 文件缓存和 preview source 选择。'],
-  ['apps/client/src/utils/notify_center.ts', 'runNotificationCheck、hbu_notify_snapshot、通知去重和 fallback snapshot。'],
-];
-
-const platformBackendIndex: readonly Pair[] = [
-  ['apps/client/src/platform/runtime.ts', '运行时识别：Tauri、Capacitor、Capacitor Web 和 Web fallback。'],
-  ['apps/client/src/platform/types.ts', 'PlatformBridge、RuntimePlatform、WidgetBridge 等跨端抽象类型。'],
-  ['apps/client/src-tauri/src/lib.rs', 'Tauri command 注册、窗口、Widget、通知、调试桥、模块窗口和业务 command。'],
-  ['apps/client/src-tauri/src/http_client/mod.rs', 'HbutClient、Cookie Jar、CAS/教务域名、OCR endpoint、会话和重登公共逻辑。'],
-  ['apps/client/src-tauri/src/db.rs', 'SQLite 表、缓存、用户会话、Cookie 快照、在线学习和论坛相关存储。'],
-  ['apps/client/src-tauri/src/modules/module_bundle.rs', '模块包下载、sha256、缓存目录、bundle.zip、preview_url 和路径防护。'],
-];
-
-const scriptIndex: readonly Pair[] = [
-  ['scripts/build_website_modules.mjs', '构建 website/modules-src，写入 website/public/modules、catalog.json、manifest.json 和 bundle.zip。'],
-  ['apps/client/scripts/build_hot_bundle.mjs', '构建 dist-hot、hot-manifest.json、sha256 和热更新 zip。'],
-  ['apps/client/scripts/check_dist_boundary.mjs', '检查桌面 dist 边界，阻止 website/modules/app-resources 等目录进入桌面包。'],
-  ['scripts/guard_sensitive_uploads.mjs', '扫描 libsql、JWT、token、敏感环境变量和误上传风险。'],
-  ['apps/client/scripts/test_more_module_bridge.mjs', '联调 catalog、manifest、/module_bundle/prepare、preview_url 和模块真实资源。'],
-  ['website/scripts/test-docs-ia.mjs', '验证文档路由、侧栏、静态入口和参考页接入。'],
-  ['website/scripts/test-docs-user-content.mjs', '验证用户文档内容契约和骨架占位清理。'],
-  ['website/scripts/test-docs-developer-content.mjs', '验证开发者文档内容契约、ReferenceIndex 路径存在性检查和骨架占位清理。'],
-];
-
-const artifactIndex: readonly Pair[] = [
-  ['website/modules-src', '模块源码根目录，每个模块包含 module.json 和 source_dir。'],
-  ['website/public/modules', '由 scripts/build_website_modules.mjs 从 website/modules-src 生成并被 Git 忽略的模块发布产物，按 main、dev、latest 渠道保存 catalog 和模块包。'],
-];
-
-const readingOrder: readonly string[] = [
-  '从产品视角查功能：先读快速开始、用户手册，再按教务服务、校园生活、社区与通知、扩展模块、设置与数据深入。',
-  '从架构视角查实现：先读开发者总览，再读架构与数据流、平台与 Tauri、模块系统。',
-  '从发布与风险视角查维护：先读构建发布，再读安全与隐私、故障排查。',
-  '需要定位源码时，先在本页找文件，再跳到对应专题页确认上下文和风险边界。',
-];
-
-function FileCards({ items }: { items: readonly Triple[] }) {
+function RouteTable({ rows }: { rows: readonly DocMapItem[] }) {
   return (
-    <DocCardGrid>
-      {items.map(([file, to, description]) => (
-        <DocCard key={file} title={file} href={to}>
-          {description}
-        </DocCard>
-      ))}
-    </DocCardGrid>
+    <table>
+      <thead>
+        <tr>
+          <th>视图组件</th>
+          <th>站内路由</th>
+          <th>职责范围摘要</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([file, route, summary]) => (
+          <tr key={route}>
+            <td>
+              <code>{file}</code>
+            </td>
+            <td>
+              <Link href={route}>
+                <code>{route}</code>
+              </Link>
+            </td>
+            <td>{summary}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -130,108 +101,58 @@ export default function ReferenceIndex() {
     <>
       <DocHeader
         section="参考资料"
-        title="参考资料"
-        lead="本页是源码到文档引用索引，把当前已经文档化的页面、组件、工具、平台后端、脚本和构建产物按维护路径串起来。它的作用不是替代专题文档，而是让开发者从源码文件快速定位到对应说明。"
+        title="全站文档与受控源码权威索引"
+        lead={`本页汇总 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）官网文档中心全部 30 篇专页的精确映射关系，并列出客户端、官网与基础设施中最核心的 20 个受控源码锚点，供查阅与自动化门禁双向核验。`}
       />
 
-      <DocSection id="reference-pages" title="已接入参考页面">
+      <DocSection id="reference-subpages" title="1. 参考资料子册速览">
         <DocCardGrid>
-          {docsLinks.map(([to, title, desc]) => (
-            <DocCard key={to} title={title} href={to}>
-              {desc}
-            </DocCard>
-          ))}
+          <DocCard title="Tauri API 与 HTTP Bridge 手册" href="/docs/reference/tauri-api">
+            查阅 127.0.0.1:4399 全部 12 大路由模块、三层鉴权策略与 20 类原生命令。
+          </DocCard>
+          <DocCard title="开发规范与合规守则" href="/docs/reference/dev-rules">
+            查阅 Node.js 22 环境、新增业务模块标准七步流、三语 i18n 与商店合规边界。
+          </DocCard>
+          <DocCard title="Nonebot 与自动化集成" href="/docs/reference/nonebot">
+            对比 /local/* 只读 Agent 接入与 Bridge 内部接口，了解内置 QQ 群发版通知链。
+          </DocCard>
+          <DocCard title="核心机制工程实现札记" href="/docs/reference/implementation-notes">
+            深潜双计费电费合并、Casdoor 隔离窗口、AI 导课、离线预热与 1:1 真机演示原理。
+          </DocCard>
         </DocCardGrid>
       </DocSection>
 
-      <DocSection id="entry-navigation" title="入口与导航">
-        <PairTable head={['路径', '说明']} rows={entryIndex} />
+      <DocSection id="start-and-user-index" title="2. 开始与用户文档路由表（10 篇）">
+        <RouteTable rows={startAndUserDocs} />
       </DocSection>
 
-      <DocSection id="user-docs-index" title="用户文档索引">
-        <FileCards items={userDocsIndex} />
+      <DocSection id="developer-index" title="3. 开发者与开放平台文档路由表（10 篇）">
+        <RouteTable rows={developerAndOpenDocs} />
       </DocSection>
 
-      <DocSection id="developer-docs-index" title="开发者文档索引">
-        <FileCards items={developerDocsIndex} />
+      <DocSection id="reference-and-legacy-index" title="4. 参考资料与综合历史文档路由表（10 篇）">
+        <RouteTable rows={referenceAndLegacyDocs} />
       </DocSection>
 
-      <DocSection id="reference-docs-index" title="参考页索引">
-        <FileCards items={referenceDocsIndex} />
-      </DocSection>
-
-      <DocSection id="legacy-docs-index" title="旧版文档索引">
-        <p>
-          这些页面仍在路由和静态入口中保留，适合查历史说明；新版用户文档、开发者文档、故障排查和参考索引是当前主线。
-        </p>
-        <FileCards items={legacyDocsIndex} />
-      </DocSection>
-
-      <DocSection id="cross-reading-matrix" title="交叉阅读矩阵">
+      <DocSection id="controlled-source-paths" title="5. 全仓核心受控源码路径字典">
         <table>
           <thead>
             <tr>
-              <th>场景</th>
-              <th>先读</th>
-              <th>再读</th>
-              <th>说明</th>
+              <th>仓库相对路径</th>
+              <th>核心工程职责</th>
             </tr>
           </thead>
           <tbody>
-            {crossReadingMatrix.map(([scene, primary, secondary, description]) => (
-              <tr key={scene}>
-                <td>{scene}</td>
+            {controlledRepoPaths.map(([repoPath, role]) => (
+              <tr key={repoPath}>
                 <td>
-                  <Link href={primary}>{primary}</Link>
+                  <code>{repoPath}</code>
                 </td>
-                <td>
-                  <Link href={secondary}>{secondary}</Link>
-                </td>
-                <td>{description}</td>
+                <td>{role}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </DocSection>
-
-      <DocSection id="component-index" title="前端组件索引">
-        <PairTable head={['组件', '说明']} rows={componentIndex} />
-      </DocSection>
-
-      <DocSection id="utility-index" title="工具与数据索引">
-        <PairTable head={['路径', '说明']} rows={utilityIndex} />
-      </DocSection>
-
-      <DocSection id="platform-backend-index" title="平台与后端索引">
-        <PairTable head={['路径', '说明']} rows={platformBackendIndex} />
-      </DocSection>
-
-      <DocSection id="script-index" title="脚本与契约索引">
-        <PairTable head={['路径', '说明']} rows={scriptIndex} />
-      </DocSection>
-
-      <DocSection id="artifact-index" title="产物与模块目录">
-        <PairTable head={['路径', '说明']} rows={artifactIndex} />
-      </DocSection>
-
-      <DocSection id="path-existence-check" title="路径存在性检查">
-        <p>
-          <code>website/scripts/test-docs-developer-content.mjs</code> 会读取本页：受 Git 管理的关键路径使用 existsSync
-          检查；<code>website/public/modules</code>{' '}
-          等生成产物则检查源码目录、生成脚本、脚本声明的输出目录和 .gitignore
-          边界。如果后续文件迁移、生成关系变化或忽略规则丢失，契约会失败，防止引用索引变成陈旧清单。
-        </p>
-      </DocSection>
-
-      <DocSection id="reading-order" title="阅读顺序">
-        <NumberedList items={readingOrder} />
-      </DocSection>
-
-      <DocSection id="source-evidence" title="源码证据索引">
-        <p>
-          本页索引的源码证据来自已完成 Task 1-16 的结构审计、用户功能清单、开发者专题、构建发布专题、安全隐私专题、故障排查专题和
-          Checkpoint E。后续 Task 19 会再次对照源码模块清单做最终覆盖率审计。
-        </p>
       </DocSection>
     </>
   );

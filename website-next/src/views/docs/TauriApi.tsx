@@ -1,246 +1,227 @@
-import { CodeBlock, DocHeader, DocSection } from '@/components/docs/Doc';
+import Link from 'next/link';
+import {
+  Callout,
+  CodeBlock,
+  DefinitionList,
+  DocCard,
+  DocCardGrid,
+  DocHeader,
+  DocSection,
+} from '@/components/docs/Doc';
+import { PORT_FACTS, PRODUCT_FACTS } from '@/content/docsFacts';
 
-type BridgeApi = { path: string; method: 'GET' | 'POST'; req: string; res: string };
-
-const bridgeApis: readonly BridgeApi[] = [
-  { path: '/health', method: 'GET', req: '-', res: '健康状态' },
-  { path: '/login', method: 'POST', req: 'username, password, captcha?, lt?, execution?', res: '登录结果与会话' },
-  { path: '/restore_session', method: 'POST', req: 'cookies', res: '恢复会话' },
-  { path: '/export_cookies', method: 'GET', req: '-', res: '导出 Cookie' },
-  { path: '/import_cookies', method: 'POST', req: 'cookies', res: '导入 Cookie' },
-  { path: '/sync_grades', method: 'POST', req: '-', res: '成绩列表 + meta' },
-  { path: '/sync_schedule', method: 'POST', req: '-', res: '课表 + meta' },
-  { path: '/export_schedule_calendar', method: 'POST', req: 'student_id, semester, week, events[]', res: 'ics 链接' },
-  { path: '/exports/{filename}', method: 'GET', req: '-', res: '下载 .ics 文件' },
-  { path: '/fetch_exams', method: 'POST', req: 'semester?', res: '考试安排' },
-  { path: '/fetch_ranking', method: 'POST', req: 'student_id?, semester?', res: '绩点排名' },
-  { path: '/fetch_student_info', method: 'POST', req: '-', res: '学生信息' },
-  { path: '/fetch_personal_login_access_info', method: 'POST', req: '-', res: '当前登录认证信息与设备信息' },
-  { path: '/fetch_semesters', method: 'POST', req: '-', res: '学期列表' },
-  { path: '/fetch_classroom_buildings', method: 'POST', req: '-', res: '教学楼列表' },
-  { path: '/fetch_classrooms', method: 'POST', req: 'week, weekday, periods, building', res: '空教室列表' },
-  { path: '/fetch_training_plan_options', method: 'POST', req: '-', res: '培养方案选项' },
-  { path: '/fetch_training_plan_jys', method: 'POST', req: 'yxid', res: '教研室列表' },
+const authPolicies: Array<{ term: string; desc: string }> = [
   {
-    path: '/fetch_training_plan_courses',
-    method: 'POST',
-    req: 'grade, kkxq, kkyx, kkjys, kcxz, kcgs, kcbh, kcmc, page, page_size',
-    res: '课程列表',
+    term: '1. Public 公开探测路由',
+    desc: '如 GET /health 与已生成的单次日历文件下载 /exports/{filename}，无需携带令牌，供客户端存活探测与系统日历拉取。',
   },
-  { path: '/fetch_calendar_data', method: 'POST', req: 'semester?', res: '校历与周次' },
-  { path: '/fetch_academic_progress', method: 'POST', req: 'fasz', res: '学业完成情况' },
-  { path: '/qxzkb/options', method: 'GET', req: '-', res: '全校课表选项' },
-  { path: '/qxzkb/jcinfo', method: 'POST', req: 'xnxq', res: '全校课表节次' },
-  { path: '/qxzkb/zyxx', method: 'POST', req: 'yxid, nj', res: '专业信息' },
-  { path: '/qxzkb/kkjys', method: 'POST', req: 'kkyxid', res: '开课教研室' },
-  { path: '/qxzkb/query', method: 'POST', req: '多参数查询', res: '课表列表' },
-  { path: '/library/dict', method: 'POST', req: 'term', res: '图书检索筛选字典' },
-  { path: '/library/search', method: 'POST', req: 'query + filters + page', res: '图书检索结果' },
-  { path: '/library/detail', method: 'POST', req: 'book_id / marc_no', res: '图书详情与馆藏信息' },
-  { path: '/resource_share/proxy', method: 'GET', req: 'endpoint,path,username,password', res: '资料分享代理流（预览/下载）' },
-  { path: '/electricity_query_location', method: 'POST', req: 'payload', res: '电费位置' },
-  { path: '/electricity_query_account', method: 'POST', req: 'payload', res: '电费余额' },
-  { path: '/fetch_transaction_history', method: 'POST', req: 'startDate, endDate, pageNo, pageSize', res: '交易记录' },
-  { path: '/one_code_token', method: 'POST', req: '-', res: '一码通 token' },
-  { path: '/ai_init', method: 'POST', req: 'model, provider?', res: 'AI 初始化' },
-  { path: '/ai_upload', method: 'POST', req: 'file_content, filename', res: '上传结果' },
-  { path: '/ai_chat', method: 'POST', req: 'content, context', res: 'AI 回复' },
-  { path: '/ai_chat_stream', method: 'POST', req: 'content, context', res: 'SSE 流' },
-  { path: '/cache/get', method: 'GET', req: 'table, key + JWT', res: '缓存读取' },
+  {
+    term: '2. LocalData 本机只读 Agent 路由',
+    desc: '严格限定 GET /local/profile、GET /local/grades、GET /local/timetable 三个只读端点，强制校验 Authorization: LocalToken <64位小写hex>（读取自 local-agent-token 文件），拒绝 Bearer 令牌混入。',
+  },
+  {
+    term: '3. Protected 内部受保护业务路由',
+    desc: '其余全部教务、选课、一码通、学习通、教师端与 AI 路由，要求来自可信应用 Origin 或携带进程级动态会话头 Authorization: Bearer $HBUT_BRIDGE_TOKEN。',
+  },
 ];
 
-const remoteConfigFields: ReadonlyArray<readonly [string, string]> = [
-  ['ocr.endpoint', '验证码识别服务地址（优先远程；失效时客户端自动回退本地兜底）。'],
-  ['temp_file_server.schedule_upload_endpoint', '课表导出临时上传接口地址。'],
-  ['resource_share.endpoint', '资料分享 WebDAV 源地址。'],
-  ['resource_share.office_preview_proxy', 'Office 文档在线预览代理地址。'],
-  ['announcements', '首页滚动公告、置顶公告、确认公告内容。'],
-  ['force_update', '最低可用版本控制与更新提示策略。'],
+const bridgeRouteModules: Array<readonly [modFile: string, prefix: string, capability: string]> = [
+  [
+    'system.rs',
+    'GET /health · GET /cache/get · GET /exports/{file}',
+    '桥接存活探针、受控本地缓存读取与课表 .ics 导出文件本地托管。',
+  ],
+  [
+    'auth.rs',
+    'POST /login · POST /restore_session · GET /export_cookies',
+    '融合门户/超星登录握手、系统密钥环会话恢复与多域登录态查询。',
+  ],
+  [
+    'academic.rs',
+    'POST /sync_grades · /fetch_exams · /fetch_ranking · /qxzkb/* · /electricity_*',
+    '学生成绩与 GPA、考试、绩点排名、空教室、培养方案、校历、全校课表及电费/流水核心查询。',
+  ],
+  [
+    'schedule.rs',
+    'POST /sync_schedule · /personal_events/* · /export_schedule_calendar',
+    '学期周课表同步、自定义课程增删改、时间画布个人日程（Event）管理与 ICS 导出。',
+  ],
+  [
+    'course_selection.rs',
+    'POST /course_selection/overview · /list · /select · /drop',
+    '开放选课轮次总览、多维条件检索可选课程、实时选课提交与退课刷新。',
+  ],
+  [
+    'teacher.rs',
+    'GET / POST /teacher/*（受 readonly.rs 白名单强约束）',
+    '教职工专属只读路由：授课教学班、班级/教室课表网格、监考、考勤统计、工作量与工作流。',
+  ],
+  [
+    'online_learning.rs',
+    'POST /chaoxing/courses · /study_record · /inbox · /class_files',
+    '学习通课程中心、6 Tab / 16 维学习统计、学习通收件箱与班级空间云盘列表。',
+  ],
+  [
+    'library_reserve.rs',
+    'POST /library/* · /library_reserve/*（含 iOS 内嵌反向代理）',
+    'OPAC 馆藏检索、原生静音仓/研讨室/座位预约查询，以及 iOS 官方预约页同源代理。',
+  ],
+  [
+    'ai.rs',
+    'POST /ai_init · /ai_upload · /ai_chat · /ai_chat_stream',
+    '多模型校园 AI 助手会话初始化、文档附件解析（<=20MB）与 SSE 流式对话输出。',
+  ],
+  [
+    'proxy.rs',
+    'GET /resource_share/proxy · /towergo/* · /campus_map/*',
+    'WebDAV 资料分享在线预览/直链流式代理、小塔出行实时车辆与静态地图资源桥接。',
+  ],
+  [
+    'local_data.rs',
+    'GET /local/profile · /local/grades · /local/timetable',
+    '面向本机外部 Agent 与个人脚本的零网络请求、纯只读 SQLite 学业快照接口。',
+  ],
+  [
+    'debug.rs',
+    'POST /debug/*（仅 #[cfg(debug_assertions)] 或显式开启调试桥）',
+    '开发期 UI 自动化导航、组件截图取证与模块缓存重置（生产发布默认剥离关闭）。',
+  ],
 ];
 
-const successExample = `{
-  "success": true,
-  "data": { "...": "..." },
-  "error": null,
-  "time": "2026-02-04 12:00:00"
-}`;
+const tauriCommandDomains: Array<readonly [domain: string, examples: string, desc: string]> = [
+  ['auth.rs & account.rs', 'login_v3, restore_session, switch_account', '融合门户/扫码/超星认证、OS Keyring 凭据读写与多账号在线无感切换。'],
+  ['grades.rs & academic.rs', 'get_grades_local, sync_grades, fetch_exams, fetch_classrooms', '本地优先成绩合并、考试、排名、空教室时段查询、学籍与智慧迎新。'],
+  ['schedule.rs & qxzkb.rs', 'sync_schedule, upsert_personal_event, query_qxzkb', '时间画布课表、AI 批量导课落库、个人日程 CRUD 与全校班级课表。'],
+  ['course_selection.rs & teaching_eval.rs', 'fetch_course_selection_list, fetch_teaching_evaluations', '实时选退课确认与学生学评教只读进度汇总。'],
+  ['teacher.rs', 'teacher_fetch_schedule, teacher_fetch_teaching_classes', '18 个教职工专属只读视图对应的 Tauri 原生命令族。'],
+  ['electricity.rs & chaoxing.rs & library_reserve.rs', 'query_electricity, chaoxing_fetch_hub, reserve_library_room', '双计费电费、一码通校园码/宽带、学习通套件与原生图书馆空间预约。'],
+  ['module_fetch.rs & config.rs & system.rs', 'prepare_module_bundle, module_session_fetch, ensure_http_bridge', 'Ed25519 模块验签解包、受控无 Cookie 请求代理、远程配置拉取与桥接自愈。'],
+  ['notification.rs & widget.rs & update.rs', 'send_local_notification_native, write_widget_snapshot, check_update', '原生系统通知、Android/iOS 毛玻璃桌面小组件快照写入与多源更新检测。'],
+];
 
-const failureExample = `{
-  "success": false,
-  "data": null,
-  "error": { "kind": "请求失败", "message": "登录失效" },
-  "time": "2026-02-04 12:01:10"
-}`;
+const envelopeAndCurlExample = `# 1. 公开健康检查（无需鉴权）
+curl -sS ${PORT_FACTS.httpBridgeOrigin}/health
 
-const scheduleExportExample = `POST /export_schedule_calendar
-{
-  "student_id": "2025xxxxxx",
-  "semester": "2025-2026-2",
-  "week": 10,
-  "events": [
-    {
-      "summary": "高等数学",
-      "start": "2026-02-04T08:20:00",
-      "end": "2026-02-04T10:00:00",
-      "description": "时间: 第10周 周3 第1-2节 08:20-09:55\\n地点: 教一 3-003",
-      "location": "教一 3-003"
-    }
-  ]
-}
+# 2. 内部受保护路由调试示例（须在启动前配置环境变量 HBUT_BRIDGE_TOKEN）
+curl -sS -X POST "${PORT_FACTS.httpBridgeOrigin}/sync_grades" \\
+  -H "Authorization: Bearer $HBUT_BRIDGE_TOKEN" \\
+  -H "Content-Type: application/json" \\
+  -d '{}'
 
-响应:
-{
-  "success": true,
-  "url": "http://127.0.0.1:4399/exports/schedule_xxx.ics",
-  "filename": "schedule_xxx.ics",
-  "count": 56
-}`;
-
-const electricityExample = `POST /electricity_query_account
-{
-  "payload": {
-    "utilityType": "electric",
-    "bigArea": "",
-    "area": "01",
-    "building": "03",
-    "unit": "",
-    "level": "04",
-    "room": "410",
-    "subArea": ""
-  }
-}
-
-响应:
-{
-  "success": true,
-  "resultData": {
-    "utilityStatusName": "正常",
-    "templateList": [
-      { "code": "balance", "value": "28.50" }
-    ]
-  }
-}`;
-
-const transactionExample = `POST /fetch_transaction_history
-{
-  "startDate": "2025-02-04",
-  "endDate": "2026-02-04",
-  "pageNo": 1,
-  "pageSize": 1000
-}
-
-响应:
-{
-  "success": true,
-  "resultData": [
-    {
-      "tradeTime": "2026-02-03 11:14:01",
-      "merchantName": "食堂",
-      "amount": "-12.00",
-      "balance": "35.60"
-    }
-  ]
-}`;
-
-const libraryDetailExample = `POST /library/detail
-{
-  "book_id": "123456"
-}
-
-响应:
-{
-  "success": true,
-  "data": {
-    "title": "高等数学",
-    "cover": "https://.../cover.jpg",
-    "items": [
-      {
-        "call_no": "O13/123",
-        "barcode": "01906124",
-        "location": "文学馆[5楼D区]",
-        "status": "在架"
-      }
-    ]
-  }
-}`;
+# 标准成功响应信封（http_server/response.rs）：
+# {
+#   "success": true,
+#   "data": { ... },
+#   "error": null,
+#   "time": "2026-12-19 21:30:00"
+# }`;
 
 export default function TauriApi() {
   return (
     <>
       <DocHeader
         section="参考资料"
-        title="Tauri API 手册"
-        lead="本页集中说明 HTTP Bridge 的接口规范、输入输出结构与关键示例，便于对接与调试。"
+        title="Tauri API 与 HTTP Bridge 手册"
+        lead={`本页提供 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）全平台默认启用的本地回环服务（${PORT_FACTS.httpBridgeOrigin}）12 大路由模块全表、三层鉴权边界，以及 Rust 传输层 210+ 个 Tauri 原生命令的分类速查。`}
       />
 
-      <DocSection id="basics" title="基本信息">
-        <ul>
-          <li>
-            默认地址：<code>http://127.0.0.1:4399</code>
-          </li>
-          <li>接口统一返回 ApiResponse：success / data / error / time。</li>
-          <li>
-            <code>/health</code> 可公开探测；其余业务接口要求可信应用 Origin，或{' '}
-            <code>Authorization: Bearer $HBUT_BRIDGE_TOKEN</code>。
-          </li>
-          <li>外部脚本必须在启动应用前配置 HBUT_BRIDGE_TOKEN，并在每个受保护请求中发送同值令牌。</li>
-          <li>前端统一使用 /v2 语义调用，内部映射至 Bridge。</li>
-          <li>新增模块（图书/资料分享）已接入同一 Bridge 层，便于统一鉴权和日志追踪。</li>
-        </ul>
+      <Callout tone="info" title="外部脚本接入选型建议：优先使用 /local/* 只读端点">
+        如果你正在编写个人 AI 助手、桌面小工具或本地成绩课表查询脚本，<strong>请优先使用专为外部工具设计的稳定契约</strong>{' '}
+        <Link href="/docs/local-agent">
+          <code>GET {PORT_FACTS.httpBridgeOrigin}/local/&#123;profile,grades,timetable&#125;</code>
+        </Link>
+        （使用持久化 <code>LocalToken</code> 鉴权），避免直接耦合前端内部随版本演进的 <code>Bearer</code> 私有路由。
+      </Callout>
+
+      <DocSection id="bridge-basics-and-auth" title="1. 本地 HTTP Bridge 基础契约与三层鉴权">
+        <p>
+          桌面端（Windows / macOS / Linux）与移动端（Android / iOS）生产构建均默认开启 <code>bridge</code> feature，在进程内启动仅绑定{' '}
+          <code>{PORT_FACTS.httpBridgeHost}</code> 的 Axum 服务（默认端口 <code>{PORT_FACTS.httpBridgePort}</code>，可通过{' '}
+          <code>{PORT_FACTS.httpBridgePortEnvVar}</code> 覆盖；排障时可通过 <code>{PORT_FACTS.httpBridgeEnableEnvVar}=0</code> 临时关闭）。
+        </p>
+        <DefinitionList items={authPolicies} />
+        <CodeBlock code={envelopeAndCurlExample} lang="bash" />
       </DocSection>
 
-      <DocSection id="response-shape" title="响应结构">
-        <p>成功示例：</p>
-        <CodeBlock code={successExample} lang="json" />
-        <p>失败示例：</p>
-        <CodeBlock code={failureExample} lang="json" />
-      </DocSection>
-
-      <DocSection id="bridge-endpoints" title="HTTP Bridge 全量接口">
+      <DocSection id="twelve-route-modules" title="2. HTTP Bridge 12 大领域路由模块全表">
+        <p>
+          全部路由集中定义于 <code>apps/client/src-tauri/src/http_server/routes/</code> 目录下：
+        </p>
         <table>
           <thead>
             <tr>
-              <th>路径</th>
-              <th>方法</th>
-              <th>输入</th>
-              <th>输出</th>
+              <th>路由模块文件</th>
+              <th>代表性路径前缀</th>
+              <th>承载业务职责</th>
             </tr>
           </thead>
           <tbody>
-            {bridgeApis.map((api) => (
-              <tr key={api.path}>
+            {bridgeRouteModules.map(([modFile, prefix, capability]) => (
+              <tr key={modFile}>
                 <td>
-                  <code>{api.path}</code>
+                  <code>{modFile}</code>
                 </td>
-                <td>{api.method}</td>
-                <td>{api.req}</td>
-                <td>{api.res}</td>
+                <td>
+                  <code>{prefix}</code>
+                </td>
+                <td>{capability}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </DocSection>
 
-      <DocSection id="remote-config-fields" title="远程配置关键字段（运行时）">
+      <DocSection id="tauri-ipc-commands" title="3. Tauri v2 原生 IPC 命令域导览（210+ Commands）">
+        <p>
+          所有前端通过 <code>invokeNative(...)</code> 调用的原生命令统一收口在 <code>apps/client/src-tauri/src/transport/tauri/</code>，并由{' '}
+          <code>node apps/client/scripts/sync_tauri_command_grants.mjs</code> 自动同步至 <code>apps/client/src-tauri/capabilities/main.json</code>：
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>命令模块（transport/tauri/）</th>
+              <th>典型命令示例</th>
+              <th>功能范围说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tauriCommandDomains.map(([domain, examples, desc]) => (
+              <tr key={domain}>
+                <td>
+                  <code>{domain}</code>
+                </td>
+                <td>
+                  <code>{examples}</code>
+                </td>
+                <td>{desc}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DocSection>
+
+      <DocSection id="source-evidence" title="4. 受控源码与契约测试索引">
         <ul>
-          {remoteConfigFields.map(([field, desc]) => (
-            <li key={field}>
-              <code>{field}</code>：{desc}
-            </li>
-          ))}
+          <li>
+            <strong>HTTP Bridge 监听器、鉴权与路由树</strong>：<code>apps/client/src-tauri/src/http_server/mod.rs</code>、<code>apps/client/src-tauri/src/http_server/listener.rs</code>、<code>apps/client/src-tauri/src/http_server/auth.rs</code>、<code>apps/client/src-tauri/src/http_server/response.rs</code>、<code>apps/client/src-tauri/src/http_server/routes/mod.rs</code>。
+          </li>
+          <li>
+            <strong>Tauri 命令传输层与权限表</strong>：<code>apps/client/src-tauri/src/transport/tauri/mod.rs</code>、<code>apps/client/src-tauri/capabilities/main.json</code>。
+          </li>
+          <li>
+            <strong>桥接与命令白名单自动化验证脚本</strong>：<code>apps/client/scripts/test_bridge_http_contract.mjs</code>、<code>apps/client/scripts/check_tauri_command_grants.mjs</code>。
+          </li>
         </ul>
       </DocSection>
 
-      <DocSection id="examples" title="关键接口示例">
-        <h3>课表导出 (本周 / 本学期)</h3>
-        <CodeBlock code={scheduleExportExample} lang="http" />
-        <h3>电费查询</h3>
-        <CodeBlock code={electricityExample} lang="http" />
-        <h3>交易记录</h3>
-        <CodeBlock code={transactionExample} lang="http" />
-        <h3>图书详情查询</h3>
-        <CodeBlock code={libraryDetailExample} lang="http" />
-      </DocSection>
+      <DocCardGrid>
+        <DocCard title="本地 Agent 只读接口指南" href="/docs/local-agent">
+          查看 /local/profile、/local/grades、/local/timetable 精确响应字段与 Python/Node 示例。
+        </DocCard>
+        <DocCard title="平台与 Tauri v2 内核架构" href="/docs/platform-tauri">
+          了解四层 Rust 架构、Cargo Workspace 子库与窗口隔离模型。
+        </DocCard>
+      </DocCardGrid>
     </>
   );
 }
