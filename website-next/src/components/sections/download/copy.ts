@@ -43,8 +43,8 @@ export const PLATFORM_META: Record<Platform, { name: string; requirement: string
   windows: { name: 'Windows', requirement: 'Windows 10 / 11' },
   macos: { name: 'macOS', requirement: 'macOS 11 及以上' },
   android: { name: 'Android', requirement: 'Android 8 及以上' },
-  ios: { name: 'iOS', requirement: 'iPhone / iPad，通过 App Store 安装' },
-  linux: { name: 'Linux', requirement: 'Ubuntu / Debian / 通用 Linux' },
+  ios: { name: 'iOS', requirement: 'iPhone / iPad，推荐 App Store 或 TestFlight 安装' },
+  linux: { name: 'Linux', requirement: 'x86_64 便携式 AppImage（主流 Linux 发行版）' },
 };
 
 /** 各格式的按钮 / 选项文案 */
@@ -84,7 +84,7 @@ export const MIRROR_NOTES: ReadonlyArray<{ kind: MirrorKind; title: string; host
     kind: 'cdn',
     title: '本站 CDN',
     hosts: 'hbut.6661111.xyz',
-    desc: '腾讯云 EdgeOne 加速，国内访问通常最快，默认优先使用。',
+    desc: '腾讯云 EdgeOne 国内直连加速（≤ 25 MB 安装包默认优先直下；超限大包自动回退下方 GitHub 加速线路）。',
   },
   {
     kind: 'proxy',
