@@ -29,11 +29,8 @@ const eventControl = vi.hoisted(() => ({
 vi.mock('../../platform/native', () => ({
   isTauriRuntime: () => nativeControl.isTauri,
   isTauriDesktopRuntime: () => nativeControl.isDesktopTauri,
-  invokeNative: (...args: unknown[]) => nativeControl.invokeNative(...args)
-}))
-
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: (...args: unknown[]) => eventControl.listen(...args)
+  invokeNative: (...args: unknown[]) => nativeControl.invokeNative(...args),
+  listenNativeEvent: (...args: unknown[]) => eventControl.listen(...args)
 }))
 
 describe('windowBridge: 纯判定函数', () => {

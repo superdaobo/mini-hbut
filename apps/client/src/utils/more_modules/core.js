@@ -1,4 +1,4 @@
-import { getNativeAppVersion, isCapacitorRuntime, isLikelyAndroidUserAgent, isTauriRuntime, toNativeFileSrc } from '../../platform/native'
+import { getNativeAppVersion, invokeNative, isCapacitorRuntime, isLikelyAndroidUserAgent, isTauriRuntime, toNativeFileSrc } from '../../platform/native'
 import { pushDebugLog } from '../debug_logger'
 import { isRemoteModulesAllowed } from '../../config/app_store_policy'
 import {
@@ -330,9 +330,8 @@ export const isNativeBridgeUnavailableError = (error) => {
 }
 
 export const invokeNativeBridge = async (command, args, label = '') => {
-  const core = await import('@tauri-apps/api/core')
   try {
-    const result = await core.invoke(command, args)
+    const result = await invokeNative(command, args)
     if (label) {
       pushDebugLog('MoreModules', `${label}：原生桥接成功`, 'debug', {
         command

@@ -1,6 +1,6 @@
 import type { AppRuntime, NotificationCoordinator } from '../contracts/runtime'
 import { platformBridge } from '../../platform'
-import { isTauriRuntime } from '../../platform/native'
+import { isTauriRuntime, listenNativeEvent } from '../../platform/native'
 import {
   installMiniHbutDeepLinkListeners,
   type DeepLinkDelivery,
@@ -170,8 +170,7 @@ export const createNotificationCoordinator = (runtime: AppRuntime): Notification
       appCenterSchoolLoginInstalled = true
       void (async () => {
         try {
-          const eventApi = await import('@tauri-apps/api/event')
-          await eventApi.listen<unknown>(APP_CENTER_SCHOOL_LOGIN_EVENT, (event) => {
+          await listenNativeEvent<unknown>(APP_CENTER_SCHOOL_LOGIN_EVENT, (event) => {
             const parsed = parseAppCenterLoginEventPayload(event?.payload)
             if (!parsed) return
             const sid = String(state.studentId.value || '').trim()

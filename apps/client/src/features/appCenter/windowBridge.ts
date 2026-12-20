@@ -10,7 +10,12 @@
 //   绝不将 `code` 或原始深链打印到日志或持久化存储。
 
 import { parseMiniHbutDeepLink } from '../../platform/deep_link'
-import { invokeNative, isTauriDesktopRuntime, isTauriRuntime } from '../../platform/native'
+import {
+  invokeNative,
+  isTauriDesktopRuntime,
+  isTauriRuntime,
+  listenNativeEvent
+} from '../../platform/native'
 
 /** 子窗口拦截 `minihbut://school-login` 后由 Rust 向 `"main"` 窗口转发的事件名 */
 export const APP_CENTER_SCHOOL_LOGIN_EVENT = 'app-center://school-login-request'
@@ -393,8 +398,7 @@ export const subscribeAppCenterSchoolLogin = async (
     return () => {}
   }
   try {
-    const eventApi = await import('@tauri-apps/api/event')
-    const unlisten = await eventApi.listen<unknown>(APP_CENTER_SCHOOL_LOGIN_EVENT, (event) => {
+    const unlisten = await listenNativeEvent<unknown>(APP_CENTER_SCHOOL_LOGIN_EVENT, (event) => {
       const parsed = parseAppCenterSchoolLoginPayload(event?.payload)
       if (!parsed) return
       try {

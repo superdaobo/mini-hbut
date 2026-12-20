@@ -1,5 +1,20 @@
 import { Capacitor as CapacitorCore } from '@capacitor/core'
-import type { RuntimePlatform } from './types'
+import type { HarmonyOhosBridge, RuntimePlatform } from './types'
+
+/**
+ * 读取鸿蒙 ArkWeb 宿主注入的桥接对象（`globalThis.__MINIHBUT_OHOS__`）。
+ */
+export const getHarmonyBridge = (): HarmonyOhosBridge | null => {
+  const host = globalThis as Record<string, unknown>
+  const bridge = host.__MINIHBUT_OHOS__
+  if (!bridge || typeof bridge !== 'object') return null
+  return bridge as HarmonyOhosBridge
+}
+
+/**
+ * 判断当前是否运行在鸿蒙（HarmonyOS NEXT）宿主容器中。
+ */
+export const isHarmonyRuntime = (): boolean => getHarmonyBridge() !== null
 
 const hasNativeCapacitor = () => {
   if (typeof window === 'undefined') return false
@@ -76,6 +91,7 @@ const isCapacitorRuntime = () => {
 }
 
 export const detectRuntime = (): RuntimePlatform => {
+  if (isHarmonyRuntime()) return 'harmony'
   if (isCapacitorRuntime()) return 'capacitor'
   if (isTauriRuntime()) return 'tauri'
   return 'web'

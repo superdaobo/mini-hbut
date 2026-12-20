@@ -1,4 +1,4 @@
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isTauriRuntime, listenNativeEvent } from '../platform/native'
 import { pushDebugLog } from './debug_logger'
 import { blobToDataUrl, captureElementToBlob } from './capture_service'
 import { getBootMetricsSnapshot } from './boot_metrics'
@@ -408,9 +408,8 @@ const readUsageUploadDiagnostics = async (): Promise<Record<string, unknown> | n
 
 export const initDebugBridgeClient = async () => {
   if (initialized || !isTauriRuntime()) return
-  const eventApi = await import('@tauri-apps/api/event')
 
-  unlistenScreenshot = await eventApi.listen(SCREENSHOT_EVENT_NAME, async (event) => {
+  unlistenScreenshot = await listenNativeEvent(SCREENSHOT_EVENT_NAME, async (event) => {
     const payload = (event?.payload ?? {}) as Record<string, unknown>
     const requestId = String(payload.requestId || '')
     const format = String(payload.format || 'png').toLowerCase() === 'webp' ? 'webp' : 'png'
@@ -469,7 +468,7 @@ export const initDebugBridgeClient = async () => {
     })
   })
 
-  unlistenOpenModule = await eventApi.listen(OPEN_MODULE_EVENT_NAME, async (event) => {
+  unlistenOpenModule = await listenNativeEvent(OPEN_MODULE_EVENT_NAME, async (event) => {
     const payload = (event?.payload ?? {}) as Record<string, unknown>
     const requestId = String(payload.requestId || '')
     const moduleId = String(payload.moduleId || payload.module_id || '').trim()
@@ -529,7 +528,7 @@ export const initDebugBridgeClient = async () => {
     }
   })
 
-  unlistenResetMoreModules = await eventApi.listen(RESET_MORE_MODULES_EVENT_NAME, async (event) => {
+  unlistenResetMoreModules = await listenNativeEvent(RESET_MORE_MODULES_EVENT_NAME, async (event) => {
     const payload = (event?.payload ?? {}) as Record<string, unknown>
     const requestId = String(payload.requestId || '')
     if (!requestId) return
@@ -571,7 +570,7 @@ export const initDebugBridgeClient = async () => {
     }
   })
 
-  unlistenNavigate = await eventApi.listen(NAVIGATE_EVENT_NAME, async (event) => {
+  unlistenNavigate = await listenNativeEvent(NAVIGATE_EVENT_NAME, async (event) => {
     const payload = (event?.payload ?? {}) as Record<string, unknown>
     const navigatePayload =
       payload.payload && typeof payload.payload === 'object'
@@ -634,7 +633,7 @@ export const initDebugBridgeClient = async () => {
     pushDebugLog('DebugBridge', `导航完成：${targetHash}`, 'info', payload)
   })
 
-  unlistenState = await eventApi.listen(STATE_EVENT_NAME, async (event) => {
+  unlistenState = await listenNativeEvent(STATE_EVENT_NAME, async (event) => {
     const payload = (event?.payload ?? {}) as Record<string, unknown>
     const requestId = String(payload.requestId || '')
     if (!requestId) return

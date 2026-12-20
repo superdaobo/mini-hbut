@@ -25,12 +25,13 @@ vi.mock('../../platform', () => ({
   }
 }))
 
-vi.mock('../../platform/native', () => ({
-  isTauriRuntime: vi.fn(() => false)
+const { mockListenNativeEvent } = vi.hoisted(() => ({
+  mockListenNativeEvent: vi.fn(async () => () => {})
 }))
 
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn(async () => () => {})
+vi.mock('../../platform/native', () => ({
+  isTauriRuntime: vi.fn(() => false),
+  listenNativeEvent: mockListenNativeEvent
 }))
 
 vi.mock('../../platform/deep_link', async (importOriginal) => {
@@ -57,9 +58,8 @@ vi.mock('../../features/school_login/overlayHost', () => ({
   ensureSchoolLoginOverlayMounted: vi.fn()
 }))
 
-import { listen as listenTauriEvent } from '@tauri-apps/api/event'
 import { createNotificationCoordinator, msUntilNextDayCrossover } from './NotificationCoordinator'
-import { isTauriRuntime } from '../../platform/native'
+import { isTauriRuntime, listenNativeEvent } from '../../platform/native'
 import { isTestAccountSession } from '../../utils/test_account.js'
 import { tryWriteSnapshotFromCache } from '../../utils/widget_bridge'
 import { installMiniHbutDeepLinkListeners } from '../../platform/deep_link'
@@ -285,7 +285,7 @@ describe('#1410 全局监听 app-center://school-login-request', () => {
       setTimeout: vi.fn()
     })
     vi.mocked(isTauriRuntime).mockReturnValue(true)
-    vi.mocked(listenTauriEvent).mockReset()
+    vi.mocked(listenNativeEvent).mockReset()
     vi.mocked(openSchoolLogin).mockClear()
     vi.mocked(ensureSchoolLoginOverlayMounted).mockClear()
   })
@@ -297,12 +297,12 @@ describe('#1410 全局监听 app-center://school-login-request', () => {
 
   it('主窗口停留在 home 或 schedule 等非应用中心视图时仍稳定接收授权事件，且重复安装保持幂等', async () => {
     let capturedListener: ((event: { payload: unknown }) => void) | null = null
-    vi.mocked(listenTauriEvent).mockImplementation((async (eventName, cb) => {
+    vi.mocked(listenNativeEvent).mockImplementation((async (eventName, cb) => {
       if (eventName === APP_CENTER_SCHOOL_LOGIN_EVENT) {
         capturedListener = cb as (event: { payload: unknown }) => void
       }
       return () => {}
-    }) as typeof listenTauriEvent)
+    }) as typeof listenNativeEvent)
 
     const { coordinator, state } = makeRuntime(SID)
     state.currentView.value = 'home'
@@ -311,8 +311,8 @@ describe('#1410 全局监听 app-center://school-login-request', () => {
     coordinator.installWidgetDeeplinkListeners() // 幂等守卫：只注册一次
     await vi.dynamicImportSettled()
 
-    expect(listenTauriEvent).toHaveBeenCalledTimes(1)
-    expect(listenTauriEvent).toHaveBeenCalledWith(
+    expect(listenNativeEvent).toHaveBeenCalledTimes(1)
+    expect(listenNativeEvent).toHaveBeenCalledWith(
       APP_CENTER_SCHOOL_LOGIN_EVENT,
       expect.any(Function)
     )

@@ -43,6 +43,7 @@ const clearWindowRuntime = () => {
   vi.resetModules()
   Reflect.deleteProperty(globalThis, 'window')
   Reflect.deleteProperty(globalThis, 'navigator')
+  Reflect.deleteProperty(globalThis, '__MINIHBUT_OHOS__')
 }
 
 describe('detectRuntime', () => {
@@ -78,6 +79,23 @@ describe('detectRuntime', () => {
     const { detectRuntime } = await import('./runtime')
 
     expect(detectRuntime()).toBe('capacitor')
+  })
+
+  it('detects harmony runtime when globalThis.__MINIHBUT_OHOS__ is injected', async () => {
+    setWindowRuntime({
+      protocol: 'https:',
+      host: 'localhost',
+      userAgent: 'Mozilla/5.0 (OpenHarmony 5.0; ArkWeb) AppleWebKit/537.36'
+    })
+    Object.defineProperty(globalThis, '__MINIHBUT_OHOS__', {
+      value: { invoke: vi.fn() },
+      configurable: true
+    })
+
+    const { detectRuntime, isHarmonyRuntime } = await import('./runtime')
+
+    expect(isHarmonyRuntime()).toBe(true)
+    expect(detectRuntime()).toBe('harmony')
   })
 })
 
