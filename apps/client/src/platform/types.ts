@@ -1,4 +1,36 @@
-export type RuntimePlatform = 'tauri' | 'capacitor' | 'web'
+export type RuntimePlatform = 'tauri' | 'capacitor' | 'harmony' | 'web'
+
+export type NativeBaseDirectory = 'AppData' | 'AppCache'
+
+export interface NativeEvent<T = unknown> {
+  event: string
+  payload: T
+}
+
+export type NativeUnlistenFn = () => void
+
+export interface NativeWindowLogicalSize {
+  width: number
+  height: number
+}
+
+/**
+ * 鸿蒙（HarmonyOS NEXT / ArkWeb）宿主注入的最小原生桥接契约。
+ * Phase 1 仅在前端预留协议扩展位；真实 NAPI / ArkTS 注入留待 Phase 2。
+ */
+export interface HarmonyOhosBridge {
+  invoke?: (command: string, argsJson: string) => unknown | Promise<unknown>
+  listen?: (
+    event: string,
+    handler: (payload: unknown) => void
+  ) => NativeUnlistenFn | Promise<NativeUnlistenFn>
+  openExternalUrl?: (url: string) => boolean | Promise<boolean>
+  sendLocalNotification?: (payloadJson: string) => boolean | Promise<boolean>
+  keepScreenOn?: (enable: boolean) => boolean | Promise<boolean>
+  shareLinkOrFile?: (target: string, title?: string) => boolean | Promise<boolean>
+  getAppVersion?: () => string | Promise<string>
+  exitApp?: () => void | Promise<void>
+}
 
 export type NotificationPermissionState = 'granted' | 'denied' | 'prompt'
 

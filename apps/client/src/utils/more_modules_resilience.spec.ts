@@ -9,14 +9,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../platform/native', () => ({
   getNativeAppVersion: vi.fn(async () => '1.4.15-beta.691'),
+  invokeNative: mocks.invoke,
   isCapacitorRuntime: mocks.isCapacitor,
   isLikelyAndroidUserAgent: mocks.isAndroid,
   isTauriRuntime: mocks.isTauri,
   toNativeFileSrc: vi.fn((value: string) => value)
-}))
-
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: mocks.invoke
 }))
 
 import {

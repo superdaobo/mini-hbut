@@ -1,4 +1,5 @@
 import { capacitorBridge } from './adapters/capacitor'
+import { harmonyBridge } from './adapters/harmony'
 import { tauriBridge } from './adapters/tauri'
 import { webBridge } from './adapters/web'
 import { detectRuntime } from './runtime'
@@ -31,6 +32,7 @@ export { normalizeBackgroundDetectedEvent } from './types'
 
 const pickBridge = (): PlatformBridge => {
   const runtime = detectRuntime()
+  if (runtime === 'harmony') return harmonyBridge
   if (runtime === 'tauri') return tauriBridge
   if (runtime === 'capacitor') return capacitorBridge
   return webBridge

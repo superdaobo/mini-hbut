@@ -1,4 +1,13 @@
-import { BaseDirectory, copyFile, exists, mkdir, readFile, readTextFile, remove, writeTextFile } from '@tauri-apps/plugin-fs'
+import {
+  nativeFsCopyFile,
+  nativeFsExists,
+  nativeFsMkdir,
+  nativeFsReadBinaryFile,
+  nativeFsReadTextFile,
+  nativeFsRemove,
+  nativeFsWriteBinaryFile,
+  nativeFsWriteTextFile
+} from '../platform/fs_bridge'
 import { getNativeAppVersion, invokeNative, isTauriRuntime } from '../platform/native'
 import { pushDebugLog } from './debug_logger'
 import {
@@ -33,19 +42,19 @@ const ensureEnabled = async () => {
 }
 
 const ensureDir = async (path) => {
-  await mkdir(path, { baseDir: BaseDirectory.AppData, recursive: true }).catch(() => {})
+  await nativeFsMkdir(path, { baseDir: 'AppData', recursive: true }).catch(() => {})
 }
 
 const ensureCacheDir = async (path) => {
-  await mkdir(path, { baseDir: BaseDirectory.AppCache, recursive: true }).catch(() => {})
+  await nativeFsMkdir(path, { baseDir: 'AppCache', recursive: true }).catch(() => {})
 }
 
 const readState = async () => {
-  if (!(await exists(STATE_PATH, { baseDir: BaseDirectory.AppData }))) {
+  if (!(await nativeFsExists(STATE_PATH, { baseDir: 'AppData' }))) {
     return createEmptyHotBundleState()
   }
   try {
-    const raw = await readTextFile(STATE_PATH, { baseDir: BaseDirectory.AppData })
+    const raw = await nativeFsReadTextFile(STATE_PATH, { baseDir: 'AppData' })
     return mergeHotBundleState(createEmptyHotBundleState(), JSON.parse(raw))
   } catch {
     return createEmptyHotBundleState()
@@ -55,8 +64,8 @@ const readState = async () => {
 const writeState = async (state) => {
   await ensureDir('hot-update')
   const nextState = mergeHotBundleState(await readState(), state)
-  await writeTextFile(STATE_PATH, JSON.stringify(nextState, null, 2), {
-    baseDir: BaseDirectory.AppData
+  await nativeFsWriteTextFile(STATE_PATH, JSON.stringify(nextState, null, 2), {
+    baseDir: 'AppData'
   })
   return nextState
 }
@@ -110,9 +119,7 @@ export const downloadHotBundle = async (manifest, options = {}) => {
   }
   const bytes = await toUint8Array(response)
   const downloadPath = `${DOWNLOAD_DIR}/${normalized.version}.zip`
-  await import('@tauri-apps/plugin-fs').then(({ writeFile }) =>
-    writeFile(downloadPath, bytes, { baseDir: BaseDirectory.AppCache })
-  )
+  await nativeFsWriteBinaryFile(downloadPath, bytes, { baseDir: 'AppCache' })
   pushDebugLog('HotUpdate', `bundle 下载完成：${normalized.version}`, 'info', {
     bytes: bytes.byteLength,
     downloadPath
@@ -133,7 +140,7 @@ export const verifyHotBundle = async (manifest, downloadResult) => {
     if (!downloadResult?.downloadPath) {
       throw new Error('缺少下载结果，无法校验热更新包')
     }
-    bytes = await readFile(downloadResult.downloadPath, { baseDir: BaseDirectory.AppCache })
+    bytes = await nativeFsReadBinaryFile(downloadResult.downloadPath, { baseDir: 'AppCache' })
   }
   const digest = await sha256Hex(bytes)
   if (digest !== normalized.sha256.toLowerCase()) {
@@ -170,15 +177,15 @@ export const stageHotBundle = async (manifest, downloadResult, verifyResult) => 
   await ensureDir(bundleRoot)
   const bundleZipPath = `${bundleRoot}/bundle.zip`
   const manifestPath = `${bundleRoot}/hot-manifest.json`
-  if (await exists(bundleZipPath, { baseDir: BaseDirectory.AppData })) {
-    await remove(bundleZipPath, { baseDir: BaseDirectory.AppData }).catch(() => {})
+  if (await nativeFsExists(bundleZipPath, { baseDir: 'AppData' })) {
+    await nativeFsRemove(bundleZipPath, { baseDir: 'AppData' }).catch(() => {})
   }
-  await copyFile(downloadResult.downloadPath, bundleZipPath, {
-    fromPathBaseDir: BaseDirectory.AppCache,
-    toPathBaseDir: BaseDirectory.AppData
+  await nativeFsCopyFile(downloadResult.downloadPath, bundleZipPath, {
+    fromPathBaseDir: 'AppCache',
+    toPathBaseDir: 'AppData'
   })
-  await writeTextFile(manifestPath, JSON.stringify(normalized, null, 2), {
-    baseDir: BaseDirectory.AppData
+  await nativeFsWriteTextFile(manifestPath, JSON.stringify(normalized, null, 2), {
+    baseDir: 'AppData'
   })
 
   const state = await writeState({
@@ -204,7 +211,7 @@ export const markHotBundleForNextLaunch = async (version) => {
   }
   state.staged.activate_on_next_launch = true
   state.staged.marked_at = new Date().toISOString()
-  await writeTextFile(STATE_PATH, JSON.stringify(state, null, 2), { baseDir: BaseDirectory.AppData })
+  await nativeFsWriteTextFile(STATE_PATH, JSON.stringify(state, null, 2), { baseDir: 'AppData' })
   pushDebugLog('HotUpdate', `标记下次启动切换：${version}`, 'info')
   return state
 }
@@ -242,9 +249,9 @@ export const writeMockHotBundleState = async (state) => {
 export const writeHotBundleBytesForTest = async (relativePath, bytes) => {
   await ensureEnabled()
   await ensureCacheDir('hot-update')
-  await import('@tauri-apps/plugin-fs').then(({ writeFile }) =>
-    writeFile(relativePath, bytes instanceof Uint8Array ? bytes : textEncoder.encode(String(bytes || '')), {
-      baseDir: BaseDirectory.AppCache
-    })
+  await nativeFsWriteBinaryFile(
+    relativePath,
+    bytes instanceof Uint8Array ? bytes : textEncoder.encode(String(bytes || '')),
+    { baseDir: 'AppCache' }
   )
 }

@@ -1,9 +1,13 @@
-import { detectRuntime } from './runtime'
+import { detectRuntime, getHarmonyBridge, isHarmonyRuntime } from './runtime'
+import { invokeNativeRaw } from './raw_invoke'
+import type { NativeEvent, NativeUnlistenFn, NativeWindowLogicalSize } from './types'
 import { pushDebugLog } from '../utils/debug_logger'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { resolveTestAccountNativeResponse } from '../utils/test_account_fixtures.js'
 
 type InvokeArgs = Record<string, unknown> | undefined
+
+export { isHarmonyRuntime }
 
 /**
  * 判断当前是否运行在 Tauri 容器中。
@@ -14,6 +18,11 @@ export const isTauriRuntime = () => detectRuntime() === 'tauri'
  * 判断当前是否运行在 Capacitor 原生容器中。
  */
 export const isCapacitorRuntime = () => detectRuntime() === 'capacitor'
+
+/**
+ * 判断当前是否运行在支持核心命令 invoke 的原生宿主（Tauri / HarmonyOS）。
+ */
+export const isNativeHostRuntime = () => isTauriRuntime() || isHarmonyRuntime()
 
 export const isLikelyIOSUserAgent = () =>
   /(iphone|ipad|ipod)/i.test(String(globalThis?.navigator?.userAgent || ''))
@@ -54,7 +63,7 @@ const SILENT_NATIVE_COMMANDS = new Set([
 ])
 
 /**
- * 统一的原生命令调用入口（当前仅 Tauri 支持 invoke）。
+ * 统一的原生命令调用入口（支持 Tauri 与 HarmonyOS 宿主，演示账号 100% 离线拦截）。
  */
 export const invokeNative = async <T = unknown>(
   command: string,
@@ -75,7 +84,8 @@ export const invokeNative = async <T = unknown>(
       error: '未知测试账号 invoke 已拦截'
     } as T
   }
-  if (!isTauriRuntime()) {
+  const runtime = detectRuntime()
+  if (runtime !== 'tauri' && runtime !== 'harmony') {
     if (!silent) {
       pushDebugLog('Native', `invoke 调用被拒绝：${command}`, 'warn')
     }
@@ -85,9 +95,8 @@ export const invokeNative = async <T = unknown>(
   if (!silent) {
     pushDebugLog('Native', `invoke 开始：${command}`, 'debug')
   }
-  const core = await import('@tauri-apps/api/core')
   try {
-    const result = await core.invoke<T>(command, args)
+    const result = await invokeNativeRaw<T>(command, args)
     if (!silent) {
       pushDebugLog('Native', `invoke 成功：${command} (${Date.now() - startedAt}ms)`, 'info')
     }
@@ -102,6 +111,44 @@ export const invokeNative = async <T = unknown>(
 }
 
 /**
+ * 统一的原生事件监听入口：
+ * - Tauri：转发 `@tauri-apps/api/event` 的 `listen`；
+ * - HarmonyOS：若宿主桥提供 `listen` 则转发订阅，否则返回空退订函数；
+ * - Capacitor / Web：安全空操作并返回无副作用退订函数。
+ */
+export const listenNativeEvent = async <T = unknown>(
+  eventName: string,
+  handler: (event: NativeEvent<T>) => void
+): Promise<NativeUnlistenFn> => {
+  const runtime = detectRuntime()
+  if (runtime === 'tauri') {
+    const eventApi = await import('@tauri-apps/api/event')
+    return eventApi.listen<T>(eventName, (event) => {
+      handler({
+        event: event.event || eventName,
+        payload: event.payload
+      })
+    })
+  }
+
+  if (runtime === 'harmony') {
+    const bridge = getHarmonyBridge()
+    if (typeof bridge?.listen === 'function') {
+      const unlisten = await bridge.listen(eventName, (payload) => {
+        handler({
+          event: eventName,
+          payload: payload as T
+        })
+      })
+      return typeof unlisten === 'function' ? unlisten : () => {}
+    }
+    return () => {}
+  }
+
+  return () => {}
+}
+
+/**
  * 获取当前 Tauri 窗口对象。非 Tauri 运行时返回 null。
  */
 export const getCurrentNativeWindow = async () => {
@@ -111,12 +158,43 @@ export const getCurrentNativeWindow = async () => {
 }
 
 /**
+ * 读取当前原生窗口逻辑尺寸（用于内嵌子 WebView 边界兜底测算）。
+ * 非 Tauri 运行时或读取异常时返回 null。
+ */
+export const getCurrentNativeWindowLogicalSize =
+  async (): Promise<NativeWindowLogicalSize | null> => {
+    const win = await getCurrentNativeWindow()
+    if (!win) return null
+    try {
+      const scaleFactor = await win.scaleFactor()
+      const innerSize = await win.innerSize()
+      const innerLogical = innerSize.toLogical(scaleFactor)
+      return {
+        width: innerLogical.width,
+        height: innerLogical.height
+      }
+    } catch {
+      return null
+    }
+  }
+
+/**
  * 统一退出应用行为：
  * - Tauri：走 Rust `exit_app`
  * - Capacitor：调用 App.exitApp（iOS 可能被系统忽略）
  * - Web：尝试关闭浏览器窗口
  */
 export const exitNativeApp = async () => {
+  if (isHarmonyRuntime()) {
+    const bridge = getHarmonyBridge()
+    if (typeof bridge?.exitApp === 'function') {
+      await bridge.exitApp()
+      return
+    }
+    window.close()
+    return
+  }
+
   if (isTauriRuntime()) {
     await invokeNative('exit_app')
     return
@@ -142,6 +220,18 @@ export const exitNativeApp = async () => {
  * - Web：返回空字符串（由上层使用默认值）
  */
 export const getNativeAppVersion = async (): Promise<string> => {
+  if (isHarmonyRuntime()) {
+    const bridge = getHarmonyBridge()
+    if (typeof bridge?.getAppVersion === 'function') {
+      try {
+        return String((await bridge.getAppVersion()) || '')
+      } catch {
+        return ''
+      }
+    }
+    return ''
+  }
+
   if (isTauriRuntime()) {
     const app = await import('@tauri-apps/api/app')
     return (await app.getVersion()) || ''
@@ -264,6 +354,7 @@ export const identityFetchAuthHistory = (args: {
 /** 设备展示名（enrollment device_name 用；不包含任何敏感信息） */
 export const getIdentityDeviceDisplayName = (): string => {
   const ua = String(globalThis?.navigator?.userAgent || '')
+  if (isHarmonyRuntime() || /openharmony|harmonyos/i.test(ua)) return 'HarmonyOS 设备'
   if (/iphone|ipad|ipod/i.test(ua)) return 'iOS 设备'
   if (/android/i.test(ua)) return 'Android 设备'
   if (/windows/i.test(ua)) return 'Windows PC'

@@ -1,3 +1,5 @@
+import { invokeNativeSilent } from '../platform/raw_invoke'
+
 const STORAGE_KEY = 'hbu_debug_logs_v1'
 const MAX_MEMORY_LOGS = 1200
 const LOG_EVENT = 'hbu-debug-log-updated'
@@ -169,23 +171,11 @@ let lastRustLogId = 0
 /** 防止 pushDebugLog ↔ invoke 互相调用导致栈溢出白屏 */
 let rustBridgeBusy = false
 
-const isTauriWindow = () =>
-  typeof window !== 'undefined' &&
-  !!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
-
-/** 静默 invoke：不走 invokeNative，避免再打 pushDebugLog 形成死循环 */
+/** 静默 invoke：通过 platform/raw_invoke 直调，避免再打 pushDebugLog 形成死循环 */
 const invokeSilent = async <T = unknown>(
   command: string,
   args?: Record<string, unknown>
-): Promise<T | null> => {
-  if (!isTauriWindow()) return null
-  try {
-    const core = await import('@tauri-apps/api/core')
-    return await core.invoke<T>(command, args)
-  } catch {
-    return null
-  }
-}
+): Promise<T | null> => invokeNativeSilent<T>(command, args)
 
 /** 拉取 Rust runtime_log，合并进前端调试窗 */
 export const pullRuntimeLogsFromRust = async () => {

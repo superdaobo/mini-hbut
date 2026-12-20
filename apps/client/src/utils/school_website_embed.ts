@@ -1,6 +1,8 @@
 import { resetBridgeSessionToken } from './bridge_auth'
 import { detectRuntime } from '../platform/runtime'
 import {
+  getCurrentNativeWindowLogicalSize,
+  invokeNative,
   isLikelyAndroidUserAgent,
   isLikelyIOSUserAgent,
   isTauriDesktopRuntime,
@@ -143,11 +145,7 @@ export const measureSchoolWebsiteEmbedBounds = async (
 
   if (canUseTauriEmbeddedWebview()) {
     try {
-      const { getCurrentWindow } = await import('@tauri-apps/api/window')
-      const win = getCurrentWindow()
-      const scaleFactor = await win.scaleFactor()
-      const innerSize = await win.innerSize()
-      const innerLogical = innerSize.toLogical(scaleFactor)
+      const innerLogical = await getCurrentNativeWindowLogicalSize()
       const bottomPadding = 12
 
       if (top <= 0 && container.parentElement) {
@@ -157,11 +155,13 @@ export const measureSchoolWebsiteEmbedBounds = async (
 
       // #373：以 DOM 容器为准。旧逻辑在 height < 45% 窗口时强行撑满，
       // 返回过渡期会把子 WebView 放大成「无返回键全屏」。
-      if (width < 8) {
-        width = Math.max(1, Math.round(innerLogical.width - left * 2))
-      }
-      if (height < 8) {
-        height = Math.max(1, Math.round(innerLogical.height - top - bottomPadding))
+      if (innerLogical) {
+        if (width < 8) {
+          width = Math.max(1, Math.round(innerLogical.width - left * 2))
+        }
+        if (height < 8) {
+          height = Math.max(1, Math.round(innerLogical.height - top - bottomPadding))
+        }
       }
     } catch {
       // 保留 DOM 测量结果
@@ -219,12 +219,6 @@ type MountOptions = {
 type MountedEmbed = {
   mode: SchoolWebsiteEmbedMode
   cleanup: () => Promise<void>
-}
-
-const invokeNative = async <T = unknown>(command: string, args?: Record<string, unknown>) => {
-  const core = await import('@tauri-apps/api/core')
-  if (typeof args === 'undefined') return core.invoke<T>(command)
-  return core.invoke<T>(command, args)
 }
 
 const syncNativeEmbedBounds = async (container: HTMLElement) => {
