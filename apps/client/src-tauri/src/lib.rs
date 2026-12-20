@@ -28,6 +28,7 @@ pub mod http_server;
 pub mod identity;
 pub mod modules;
 pub mod parser;
+pub mod ports;
 pub mod qxzkb_options;
 pub mod runtime_log;
 pub mod secret_envelope;

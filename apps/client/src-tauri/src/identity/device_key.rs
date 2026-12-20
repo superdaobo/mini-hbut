@@ -11,9 +11,11 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use std::fmt;
+use std::sync::Arc;
 
 use super::errors::IdentityError;
 use super::keyring::{KeyringLike, RealKeyring};
+use crate::ports::{default_identity_secret_store, SecretStore};
 
 /// #622 规定的 Keyring 逻辑 key。
 pub const KEYRING_SERVICE: &str = "mini-hbut-identity";
@@ -148,6 +150,15 @@ impl DeviceKeyStore {
         Self { keyring }
     }
 
+    /// 通过统一 `ports::SecretStore` 边界构造（支持跨宿主与测试替身注入）。
+    pub fn with_secret_store(store: Arc<dyn SecretStore>) -> Self {
+        Self::with_keyring(Box::new(RealKeyring::with_secret_store(
+            store,
+            KEYRING_SERVICE,
+            KEYRING_ACCOUNT,
+        )))
+    }
+
     /// 读取当前设备密钥；不存在返回 Ok(None)。keyring 错误 → KeyringUnavailable（fail closed）。
     pub fn load(&self) -> Result<Option<DeviceKey>, IdentityError> {
         let encoded = self
@@ -252,50 +263,10 @@ impl KeyringLike for FileKeyring {
     }
 }
 
-/// 双实例探测当前 keyring 默认存储是否为「零持久化 mock」（#668/#669）：
-/// 实例 A set 成功而独立新建的实例 B 读不到即为 mock 特征。结果进程内缓存。
-///
-/// 判定依据：keyring v3 在未启用平台原生 feature 时，每个 `Entry` 各持一份独立内存
-/// 存储、互不可见且不落盘——A 写入后全新 B 实例读取必然 NoEntry；而真实后端
-/// （Credential Manager/Keychain/Secret Service）按 service+account 全局寻址，B 必能读到。
+/// 双实例探测当前默认 `SecretStore` 是否为「零持久化 mock」（#668/#669/#670）：
+/// 统一委托 `ports::default_identity_secret_store().is_persistent_backend()`。
 fn backend_is_mock() -> bool {
-    static CACHE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *CACHE.get_or_init(|| {
-        // 探测专用逻辑 key，与设备密钥完全隔离；探测值仅为时间戳，不含任何敏感材料。
-        const PROBE_SERVICE: &str = "mini-hbut-identity-probe";
-        const PROBE_ACCOUNT: &str = "backend-probe";
-        let probe_value = format!(
-            "probe-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        );
-        // 统一走平台分支的 Entry 打开方式（Windows 显式 target；Apple 后端不接受自定义 target）。
-        // 任何一步失败都按「非 mock」保守处理：宁可报 KeyringWriteMismatch，也不误判构建事故。
-        let entry_a = match super::keyring::open_platform_entry(PROBE_SERVICE, PROBE_ACCOUNT) {
-            Ok(entry) => entry,
-            Err(_) => return false,
-        };
-        if entry_a.set_password(&probe_value).is_err() {
-            return false;
-        }
-        // 全新实例 B 独立寻址读取：NoEntry ⇒ A 写入未持久化 ⇒ 零持久化 mock；
-        // 只要 B 读得到任何内容（无论是否本次写入值），都证明存储跨实例可见，绝非 mock。
-        let is_mock = match super::keyring::open_platform_entry(PROBE_SERVICE, PROBE_ACCOUNT) {
-            Ok(entry_b) => match entry_b.get_password() {
-                Err(keyring::Error::NoEntry) => true,
-                Ok(_) => false,
-                Err(_) => false,
-            },
-            Err(_) => false,
-        };
-        // 清理探测条目（忽略错误：探测键不含敏感材料，残留无安全影响）。
-        if let Ok(entry) = super::keyring::open_platform_entry(PROBE_SERVICE, PROBE_ACCOUNT) {
-            let _ = entry.delete_credential();
-        }
-        is_mock
-    })
+    !default_identity_secret_store().is_persistent_backend()
 }
 
 impl DeviceKeyStore {
@@ -588,5 +559,29 @@ mod tests {
         assert!(DeviceKey::verify_with_public_key(&x, canonical, &sig).is_ok());
         let wrong = DeviceKey::generate();
         assert!(wrong.verify(canonical, &sig).is_err());
+    }
+
+    #[test]
+    fn device_key_store_works_with_injected_secret_store() {
+        use crate::ports::testing::{FailingSecretStore, InMemorySecretStore};
+
+        let secret_store = Arc::new(InMemorySecretStore::new());
+        let store = DeviceKeyStore::with_secret_store(secret_store.clone());
+        assert!(store.load().unwrap().is_none());
+        let created = store
+            .create_if_missing()
+            .expect("经 SecretStore 创建密钥成功");
+        let reloaded = store
+            .load()
+            .expect("经 SecretStore 读取密钥成功")
+            .expect("密钥应持久化在注入存储中");
+        assert_eq!(created.fingerprint(), reloaded.fingerprint());
+
+        let failing_store =
+            DeviceKeyStore::with_secret_store(Arc::new(FailingSecretStore::new("锁定")));
+        assert!(matches!(
+            failing_store.create_if_missing(),
+            Err(IdentityError::KeyringUnavailable(_))
+        ));
     }
 }
