@@ -33,6 +33,7 @@ describe('chaoxing_class home integration contract', () => {
       readVueContractSource('src/components/ChaoxingClassView.vue') +
       '\n' +
       readTree('src/features/chaoxing', /\.(?:ts|vue)$/)
+    const rustCoreMod = read('src-tauri/crates/mini-hbut-core/src/modules/mod.rs')
     const rustMod = read('src-tauri/src/modules/mod.rs')
     const rustLib =
       read('src-tauri/src/lib.rs') +
@@ -84,16 +85,18 @@ describe('chaoxing_class home integration contract', () => {
     expect(view).toContain('switchMethod')
     expect(view).toContain('previewOpenMethods')
     expect(view).toContain('handlePreviewDownload')
-    expect(rustMod).toContain('pub mod chaoxing_class;')
-    expect(rustMod).toContain('pub mod chaoxing_sso;')
+    expect(rustCoreMod).toContain('pub mod chaoxing_class;')
+    expect(rustCoreMod).toContain('pub mod chaoxing_sso;')
+    expect(rustMod).toContain('chaoxing_class')
+    expect(rustMod).toContain('chaoxing_sso')
     expect(rustLib).toContain('chaoxing_class_ensure_sso')
     expect(rustLib).toContain('chaoxing_class_accept_invite')
     expect(rustLib).toContain('spawn_chaoxing_sso_warmup')
     expect(rustLib).toContain('chaoxing_sso_get_diag')
     const classRs =
-      read('src-tauri/src/modules/chaoxing_class.rs') +
+      read('src-tauri/crates/mini-hbut-core/src/modules/chaoxing_class.rs') +
       '\n' +
-      readTree('src-tauri/src/modules/chaoxing_class', /\.rs$/)
+      readTree('src-tauri/crates/mini-hbut-core/src/modules/chaoxing_class', /\.rs$/)
     expect(classRs).toContain('get-preview-url')
     expect(classRs).toContain('tch-courseware')
     expect(classRs).toContain('getStudentCourseWareList')
@@ -130,7 +133,7 @@ describe('chaoxing_class home integration contract', () => {
     expect(configEditor).toContain('invite_code')
     expect(configEditor).toContain('18853572')
     expect(classRs).toContain('fetch_datalist_student_or_teacher')
-    const ssoRs = read('src-tauri/src/modules/chaoxing_sso.rs')
+    const ssoRs = read('src-tauri/crates/mini-hbut-core/src/modules/chaoxing_sso.rs')
     expect(ssoRs).toContain('60 * 60')
     expect(ssoRs).toContain('cookie_reuse')
     // #367：首页绿灯 ≠ 学习通 SSO；Web 备份密码注入 + cookie hydrate
@@ -154,7 +157,7 @@ describe('chaoxing_class home integration contract', () => {
     // #376：FYSSO 后优先 mooc1 中间页，不依赖 i.chaoxing.com Web 会话
     expect(classRs).toContain('fetch_invite_via_mooc_middleview')
     expect(classRs).toContain('pcqrcodemiddleview')
-    const sessionRs = read('src-tauri/src/http_client/session.rs')
+    const sessionRs = read('src-tauri/crates/mini-hbut-core/src/http_client/session.rs')
     expect(sessionRs).toContain('勿假成功')
     // 详细错误日志
     expect(classRs).toContain('invite_err')

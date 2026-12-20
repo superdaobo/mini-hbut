@@ -15,8 +15,8 @@ const readSource = (path: string) => {
 describe('chaoxing class login-redirect self-heal contract (#1296)', () => {
   const view = readSource('src/components/ChaoxingClassView.vue')
   const tpl = readSource('src/templates/views/ChaoxingClassView.html')
-  const resource = readSource('src-tauri/src/modules/chaoxing_class/resource.rs')
-  const sso = readSource('src-tauri/src/modules/chaoxing_sso.rs')
+  const resource = readSource('src-tauri/crates/mini-hbut-core/src/modules/chaoxing_class/resource.rs')
+  const sso = readSource('src-tauri/crates/mini-hbut-core/src/modules/chaoxing_sso.rs')
   const transport = readSource('src-tauri/src/transport/tauri/chaoxing.rs')
 
   it('前端把门户密码随资料请求带给后端', () => {
@@ -60,7 +60,7 @@ describe('chaoxing class login-redirect self-heal contract (#1296)', () => {
   })
 
   it('登录页判定不再误伤资料列表页', () => {
-    const parse = readSource('src-tauri/src/modules/chaoxing_class/parse.rs')
+    const parse = readSource('src-tauri/crates/mini-hbut-core/src/modules/chaoxing_class/parse.rs')
     expect(parse).toContain('looks_like_datalist')
     expect(parse).toContain('!looks_like_datalist')
   })

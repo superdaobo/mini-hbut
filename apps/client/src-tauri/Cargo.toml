@@ -30,6 +30,7 @@ tauri-build = { version = "2.6", features = [] }
 
 [dependencies]
 hbut-domain = { path = "crates/hbut-domain" }
+mini-hbut-core = { path = "crates/mini-hbut-core", default-features = false }
 tauri = { version = "2.11", features = ["unstable"] }
 tauri-plugin-fs = "2.5"
 tauri-plugin-shell = "2.3"
@@ -130,15 +131,15 @@ hbut-android-runtime = { path = "crates/hbut-android-runtime" }
 # 移动端发布构建用 --config 覆盖（Android=iOS=mobile-slim+bridge，两端均保留 Bridge），实现 #594/#595 的能力裁剪。
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
-testing = []
+testing = ["mini-hbut-core/testing"]
 # 完整版业务能力：Yuketang 刷课/自动化、QR 登录与 online-learning 同步（#594）。不启用则这些能力与其独占依赖从构建退出。
-mobile-full = ["dep:tokio-tungstenite", "dep:qrcode"]
+mobile-full = ["dep:tokio-tungstenite", "dep:qrcode", "mini-hbut-core/mobile-full"]
 # 本地 HTTP Bridge（#593/#594）：全平台发布均启用（#1368）—— 校园地图 / 小塔出行 /
 # 校园助手的数据链路都走 loopback 4399，Android 若裁掉则前端请求必然失败。
 # 排障时可用环境变量 HBUT_HTTP_BRIDGE_ENABLED=0/false 在运行期关闭。
-bridge = ["dep:axum", "dep:tower-http", "dep:jsonwebtoken"]
+bridge = ["dep:axum", "dep:tower-http", "dep:jsonwebtoken", "mini-hbut-core/bridge"]
 # 移动端发布构建精简集：Android=iOS=mobile-slim+bridge。追加语义（tauri CLI 只能追加 features）。
-mobile-slim = []
+mobile-slim = ["mini-hbut-core/mobile-slim"]
 
 [dev-dependencies]
 proptest = "1"
@@ -153,7 +154,12 @@ name = "android_storage_probe"
 crate-type = ["cdylib"]
 
 [workspace]
-members = ["crates/hbut-domain", "crates/hbut-android-runtime", "plugins/tauri-plugin-hbut-background"]
+members = [
+    "crates/hbut-domain",
+    "crates/hbut-android-runtime",
+    "crates/mini-hbut-core",
+    "plugins/tauri-plugin-hbut-background",
+]
 resolver = "2"
 
 [lints.clippy]

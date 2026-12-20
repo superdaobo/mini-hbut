@@ -112,7 +112,7 @@ export default function ArchitectureDataFlow() {
 
       <DocSection id="sqlite-and-offline" title="4. SQLite WAL 演进迁移与全链路离线数据流">
         <p>
-          本地数据库由 <code>apps/client/src-tauri/src/infrastructure/db/</code> 统一托管，启动时经 <code>schema_migrations</code> 表执行幂等结构演进：
+          本地数据库由 <code>apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/</code> 统一托管，启动时经 <code>schema_migrations</code> 表执行幂等结构演进：
         </p>
         <table>
           <thead>
@@ -147,7 +147,7 @@ export default function ArchitectureDataFlow() {
 
       <DocSection id="rust-http-session" title="5. Rust 会话守卫与多源 Cookie 桥接">
         <p>
-          <code>apps/client/src-tauri/src/http_client/</code> 中的 <code>HbutClient</code> 维护共享 <code>Arc&lt;Jar&gt;</code> Cookie 容器（融合门户 CAS、教务、超星、一码通与图书馆互通）以及物理隔离的独立{' '}
+          <code>apps/client/src-tauri/crates/mini-hbut-core/src/http_client/</code> 中的 <code>HbutClient</code> 维护共享 <code>Arc&lt;Jar&gt;</code> Cookie 容器（融合门户 CAS、教务、超星、一码通与图书馆互通）以及物理隔离的独立{' '}
           <code>ocr_client</code>（防止第三方辅助请求携带校内会话 Cookie）。当业务请求检测到会话过期时，<code>modules/session_guard.rs</code> 在冷却窗口保护下自动从系统密钥环提取凭据完成 CAS AES-CBC 重登与超星教务补票，随后对上层业务透明重放原请求。
         </p>
       </DocSection>
@@ -158,13 +158,13 @@ export default function ArchitectureDataFlow() {
             <strong>请求适配与远程容灾</strong>：<code>apps/client/src/utils/axios_adapter.ts</code>、<code>apps/client/src/utils/remote_config.ts</code>、<code>apps/client/src/utils/cloud_sync.ts</code>、<code>apps/client/src/utils/static_resource_cache.js</code>。
           </li>
           <li>
-            <strong>原生密钥环与密钥信封</strong>：<code>apps/client/src-tauri/src/credential_store.rs</code>、<code>apps/client/src-tauri/src/secret_envelope.rs</code>、<code>apps/client/src-tauri/src/android_keyring.rs</code>。
+            <strong>原生密钥环与密钥信封</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/credential_store.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/secret_envelope.rs</code>、<code>apps/client/src-tauri/src/android_keyring.rs</code>。
           </li>
           <li>
-            <strong>SQLite 迁移、缓存与加密备份</strong>：<code>apps/client/src-tauri/src/infrastructure/db/migrations.rs</code>、<code>apps/client/src-tauri/src/infrastructure/db/cache.rs</code>、<code>apps/client/src-tauri/src/infrastructure/db/backup.rs</code>。
+            <strong>SQLite 迁移、缓存与加密备份</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/migrations.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/cache.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/backup.rs</code>。
           </li>
           <li>
-            <strong>Rust HTTP 会话内核</strong>：<code>apps/client/src-tauri/src/http_client/mod.rs</code>、<code>apps/client/src-tauri/src/http_client/session.rs</code>、<code>apps/client/src-tauri/src/modules/session_guard.rs</code>。
+            <strong>Rust HTTP 会话内核</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/http_client/mod.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/http_client/session.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/modules/session_guard.rs</code>。
           </li>
         </ul>
       </DocSection>

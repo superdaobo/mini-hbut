@@ -22,7 +22,7 @@ const read = (relativePath: string) => readFileSync(path.join(process.cwd(), rel
 
 const CORE_JS = 'src/utils/more_modules/core.js'
 const FRAME_SANDBOX_TS = 'src/utils/more_modules/frame_sandbox.ts'
-const RUST_BUNDLE = 'src-tauri/src/modules/module_bundle.rs'
+const RUST_BUNDLE = 'src-tauri/crates/mini-hbut-core/src/modules/module_bundle.rs'
 const RUST_SYSTEM_ROUTES = 'src-tauri/src/http_server/routes/system.rs'
 const HOST_VIEW = 'src/components/MoreModuleHostView.vue'
 const TAURI_CONF = 'src-tauri/tauri.conf.json'

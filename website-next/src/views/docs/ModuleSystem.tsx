@@ -114,7 +114,7 @@ export default function ModuleSystem() {
       <DocSection id="source-evidence" title="5. 受控源码与门禁脚本索引">
         <ul>
           <li>
-            <strong>Rust 验签、解包与受控代理</strong>：<code>apps/client/src-tauri/src/modules/module_manifest.rs</code>、<code>apps/client/src-tauri/src/modules/module_bundle.rs</code>、<code>apps/client/src-tauri/src/modules/module_session_fetch.rs</code>、<code>apps/client/src-tauri/src/modules/module_instance_registry.rs</code>。
+            <strong>Rust 验签、解包与受控代理</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/modules/module_manifest.rs</code>、<code>apps/client/src-tauri/src/modules/module_bundle.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/modules/module_session_fetch.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/modules/module_instance_registry.rs</code>。
           </li>
           <li>
             <strong>前端宿主与页面级权限控制</strong>：<code>apps/client/src/components/MoreView.vue</code>、<code>apps/client/src/components/MoreModuleHostView.vue</code>、<code>apps/client/src/components/GameCenterView.vue</code>、<code>apps/client/src/utils/module_controlled_request.ts</code>。

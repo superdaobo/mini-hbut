@@ -34,7 +34,7 @@ describe('phase one security boundaries', () => {
 
   it('does not restore capture files in Release builds', () => {
     const lib = read('src-tauri/src/lib.rs')
-    const aiRoot = 'src-tauri/src/http_client/ai'
+    const aiRoot = 'src-tauri/crates/mini-hbut-core/src/http_client/ai'
     const ai = [aiRoot + '.rs', ...readdirSync(aiRoot).filter(name => name.endsWith('.rs')).map(name => aiRoot + '/' + name)]
       .map(file => read(file).split(/#\[cfg\(test\)\]\s*mod tests/)[0])
       .join('\n')

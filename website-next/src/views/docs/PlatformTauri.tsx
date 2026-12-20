@@ -20,7 +20,7 @@ const rustFourLayers: Array<{ term: string; desc: string }> = [
   },
   {
     term: '2. 应用编排层（application/）',
-    desc: 'apps/client/src-tauri/src/application/（含 academic、auth、chaoxing、electricity、schedule、session、teacher 子域）负责跨模块用例编排：串联会话自愈重试、在线优先与 SQLite 离线回退、以及教师模式只读门禁。',
+    desc: 'apps/client/src-tauri/crates/mini-hbut-core/src/application/（含 academic、auth、chaoxing、electricity、schedule、session、teacher 子域）负责跨模块用例编排：串联会话自愈重试、在线优先与 SQLite 离线回退、以及教师模式只读门禁。',
   },
   {
     term: '3. 业务与安全模块层（modules/ & grade/ & school_verify/ & identity/）',
@@ -149,7 +149,7 @@ export default function PlatformTauri() {
             <strong>Tauri 配置、Cargo 清单与权限表</strong>：<code>apps/client/src-tauri/tauri.conf.json</code>、<code>apps/client/src-tauri/Cargo.toml</code>、<code>apps/client/src-tauri/capabilities/main.json</code>。
           </li>
           <li>
-            <strong>Rust 四层核心目录</strong>：<code>apps/client/src-tauri/src/transport/</code>、<code>apps/client/src-tauri/src/application/</code>、<code>apps/client/src-tauri/src/modules/</code>、<code>apps/client/src-tauri/src/infrastructure/db/</code>。
+            <strong>Rust 四层核心目录</strong>：<code>apps/client/src-tauri/src/transport/</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/application/</code>、<code>apps/client/src-tauri/src/modules/</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/</code>。
           </li>
           <li>
             <strong>Workspace 成员目录</strong>：<code>apps/client/src-tauri/crates/hbut-domain/</code>、<code>apps/client/src-tauri/crates/hbut-android-runtime/</code>、<code>apps/client/src-tauri/plugins/tauri-plugin-hbut-background/</code>。

@@ -103,7 +103,7 @@ export default function Implementation() {
             <strong>双计费电费与静态资源</strong>：<code>apps/client/src/components/ElectricityView.vue</code>、<code>apps/client/src/utils/dorm_selection.ts</code>、<code>apps/client/src/utils/static_resource_cache.js</code>、<code>website-next/public/app-resources/dormitory/manifest.json</code>。
           </li>
           <li>
-            <strong>隔离窗口与学校登录核验</strong>：<code>apps/client/src-tauri/src/modules/app_center_window.rs</code>、<code>apps/client/src-tauri/src/school_verify/login.rs</code>、<code>apps/client/src/app/coordinators/NotificationCoordinator.ts</code>。
+            <strong>隔离窗口与学校登录核验</strong>：<code>apps/client/src-tauri/src/modules/app_center_window.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/school_verify/login.rs</code>、<code>apps/client/src/app/coordinators/NotificationCoordinator.ts</code>。
           </li>
           <li>
             <strong>时间画布、离线探测与真机演示</strong>：<code>apps/client/src/components/ScheduleView.vue</code>、<code>apps/client/src-tauri/src/modules/cert_probe.rs</code>、<code>apps/client/src/utils/widget_snapshot.ts</code>、<code>apps/client/vite.website-demo.config.ts</code>、<code>apps/client/src/utils/test_account_fixtures.js</code>。

@@ -79,7 +79,7 @@ const settingsModules: SettingsModule[] = [
     entry: '我的 → 隐私与数据 / 身份授权记录 / 服务统计',
     sources: [
       'apps/client/src/components/PrivacyDataView.vue',
-      'apps/client/src-tauri/src/infrastructure/db/backup.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/backup.rs',
       'apps/client/src/features/identity/views/IdentityAuthHistoryView.vue',
       'apps/client/src/components/ServiceStatsView.vue',
     ],
@@ -186,7 +186,7 @@ export default function SettingsData() {
             <strong>远程配置与容灾状态机</strong>：<code>apps/client/remote_config.json</code>、<code>apps/client/src/utils/remote_config.ts</code>、<code>apps/client/src/utils/remote_config_defaults.ts</code>。
           </li>
           <li>
-            <strong>云同步与数据库加密备份</strong>：<code>apps/client/src/utils/cloud_sync.ts</code>、<code>apps/client/src-tauri/src/infrastructure/db/backup.rs</code>。
+            <strong>云同步与数据库加密备份</strong>：<code>apps/client/src/utils/cloud_sync.ts</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/backup.rs</code>。
           </li>
         </ul>
       </DocSection>

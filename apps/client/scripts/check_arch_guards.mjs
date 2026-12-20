@@ -8,7 +8,7 @@
  *    - 明确业务特定的 Mobile / HarmonyOS 关键字不受限（如 ScheduleView 兜底）
  * 3. lib.rs 与 http_server.rs 的 sync_grades handler 都必须构造/调用 grade::service::GradeService
  * 4. src-tauri/src/modules/grades.rs 不得存在（成绩域已收敛到 grade/ 模块）
- * 5. 四个 ICS 函数只定义于 utils/ics.rs，两传输文件（lib.rs / http_server.rs）只 import 复用
+ * 5. 四个 ICS 函数只定义于 crates/mini-hbut-core/src/utils/ics.rs（且旧 src-tauri/src/utils/ics.rs 不得存在），两传输文件只 import 复用
  * 6. #1445：禁止未引入的遗留全局样式（style.css / ui_ux_pro_max.css / overrides.css）回流
  * 7. #1445：CSS !important 棘轮上限（只减不增，推动样式向语义化 CSS 变量收敛）
  * 8. #1445：生产 CSS 文件行数上限
@@ -221,20 +221,25 @@ function walkFiles(dir, extensions) {
   }
 }
 
-// ------------------------------------------------- 5. ICS 函数唯一定义于 utils/ics.rs
+// ------------------------------------------------- 5. ICS 函数唯一定义于 crates/mini-hbut-core/src/utils/ics.rs
 {
   const ICS_FNS = ['sanitize_filename_part', 'escape_ics_text', 'fold_ics_line', 'parse_ics_datetime']
-  const icsSrc = read('src-tauri/src/utils/ics.rs')
+  const legacyIcsPath = join(repoRoot, 'src-tauri/src/utils/ics.rs')
+  if (existsSync(legacyIcsPath)) {
+    fail('src-tauri/src/utils/ics.rs 不应再存在：ICS 共享模块已收敛至 src-tauri/crates/mini-hbut-core/src/utils/ics.rs')
+  }
+  const coreIcsRel = 'src-tauri/crates/mini-hbut-core/src/utils/ics.rs'
+  const icsSrc = read(coreIcsRel)
   if (icsSrc === null) {
-    fail('src-tauri/src/utils/ics.rs 不存在：ICS 共享模块缺失')
+    fail(`${coreIcsRel} 不存在：ICS 共享模块缺失`)
   } else {
     for (const fn of ICS_FNS) {
       if (!new RegExp(`pub fn ${fn}\\b`).test(icsSrc)) {
-        fail(`utils/ics.rs 未定义 pub fn ${fn}`)
+        fail(`${coreIcsRel} 未定义 pub fn ${fn}`)
       }
     }
     if (ICS_FNS.every((fn) => new RegExp(`pub fn ${fn}\\b`).test(icsSrc))) {
-      pass('四个 ICS 函数均定义于 utils/ics.rs')
+      pass(`四个 ICS 函数唯一定义于 ${coreIcsRel}（旧 src-tauri/src/utils/ics.rs 已清除）`)
     }
   }
   for (const [label, src] of [

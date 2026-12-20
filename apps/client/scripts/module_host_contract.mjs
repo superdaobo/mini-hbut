@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 
-// 直接读当前客户端源码，避免在发布工具里另维护一份调试密钥、协议版本和能力表。
-const readRust = (name) => readFile(new URL('../src-tauri/src/modules/' + name + '.rs', import.meta.url), 'utf8')
+// 直接读当前客户端核心源码（#1482 已下沉至 crates/mini-hbut-core），避免在发布工具里另维护一份调试密钥、协议版本和能力表。
+const readRust = (name) => readFile(new URL('../src-tauri/crates/mini-hbut-core/src/modules/' + name + '.rs', import.meta.url), 'utf8')
 
 function rustTable(source, name) {
   const declaration = 'pub const ' + name + ':'

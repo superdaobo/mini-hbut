@@ -133,7 +133,7 @@ describe('E3 教师只读红线：UI 路径不触发 updateState', () => {
 
 describe('E3 教师只读红线：native 路径不触发 updateState', () => {
   it('mark_school_inbox_read 在 mark_portal_read（updateState 唯一调用点）之前按教师早退', () => {
-    const source = read('src-tauri/src/modules/school_inbox.rs')
+    const source = read('src-tauri/crates/mini-hbut-core/src/modules/school_inbox.rs')
     const start = source.indexOf('pub async fn mark_school_inbox_read(')
     expect(start).toBeGreaterThanOrEqual(0)
 
@@ -151,7 +151,7 @@ describe('E3 教师只读红线：native 路径不触发 updateState', () => {
   })
 
   it('决策纯函数 plan_school_inbox_mark_read 存在且教师恒为 LocalOnly', () => {
-    const source = read('src-tauri/src/modules/school_inbox.rs')
+    const source = read('src-tauri/crates/mini-hbut-core/src/modules/school_inbox.rs')
     expect(source).toContain('pub fn plan_school_inbox_mark_read(is_teacher: bool) -> MarkReadPlan')
     expect(/if is_teacher \{\s*MarkReadPlan::LocalOnly/.test(source)).toBe(true)
   })

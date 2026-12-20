@@ -10,41 +10,33 @@
 
 #[cfg(target_os = "android")]
 pub mod android_keyring;
-pub mod app_state;
-pub mod application;
 pub mod commands;
-pub mod credential_store;
-pub mod db;
 #[cfg(debug_assertions)]
 pub mod debug_bridge;
 mod debug_config;
 // #809：Windows dev 深链注册守卫（dev 不再劫持 HKCU minihbut 协议关联）。
 pub mod deep_link_register;
-pub mod grade;
-pub mod http_client;
 #[cfg(feature = "bridge")]
 pub mod http_server;
 // #622：设备 Enrollment / Ed25519 签名批准 / 设备撤销（私钥只进 OS keyring，fail closed）。
 pub mod identity;
 pub mod modules;
-pub mod parser;
-pub mod ports;
-pub mod qxzkb_options;
-pub mod runtime_log;
-pub mod secret_envelope;
-// #1044：学期目录（学期键↔序号、按日期推算、最近学期列表），全校课表与日历页共用口径
-pub(crate) mod semester_catalog;
 // goal-18：学号核验（新版本客户端 → student-auth /school/verify；cookie 只在 Rust 侧）
 pub mod school_verify;
 pub mod transport;
-pub mod utils;
+
+// #1482：零 Tauri 依赖核心业务与底座重导出，保持既有 crate::* 模块路径与五端强类型直调语义不变。
+pub use mini_hbut_core::{
+    app_state, application, context, credential_store, db, grade, hbut_auth_log, hbut_debug,
+    hbut_session_log, http_client, parser, ports, qxzkb_options, runtime_log, secret_envelope,
+    semester_catalog, utils, AppState, CoreContext, DB_FILENAME, GRADE_TEACHER_CACHE_TABLE,
+};
 
 pub use domain::academic::{CalendarEvent, Classroom, Exam, Ranking, ScheduleCourse};
 pub use domain::auth::{IdentityRole, LoginPageInfo, UserInfo};
 pub use grade::domain::Grade;
 pub use hbut_domain as domain;
 
-use app_state::AppState;
 use commands::{
     delete_remembered_credential, load_remembered_credential, load_session_password,
     save_remembered_credential,
@@ -78,7 +70,6 @@ pub use transport::tauri::chaoxing::{
     YuketangCoursesRequest, YuketangHeartbeatRequest, YuketangLeafInfoRequest,
     YuketangPollQrLoginRequest, YuketangQrCreateRequest,
 };
-pub(crate) use transport::tauri::common::attach_sync_time;
 pub(crate) use transport::tauri::config::{
     get_temp_upload_endpoint_config, DEFAULT_TEMP_UPLOAD_ENDPOINT,
 };
@@ -97,9 +88,6 @@ pub(crate) use transport::tauri::system::open_external_url_impl;
 pub(crate) use transport::tauri::update::{
     save_export_file_impl, SaveExportFileRequest, SaveExportFileResult,
 };
-
-pub(crate) const DB_FILENAME: &str = "grades.db";
-const GRADE_TEACHER_CACHE_TABLE: &str = "grade_teacher_cache";
 
 #[cfg(target_os = "android")]
 #[no_mangle]
@@ -147,10 +135,17 @@ pub fn run() {
         .level_for("hbut_helper::http_client", log::LevelFilter::Info)
         // 图书馆预约等运行时诊断：`runtime_log` 以显式 target 落盘，release 下 stderr 被丢弃，
         // 只有放行 Info 才能在真机取证（体积已由 1MB 上限 + KeepSome(3) 限制）。
-        .level_for("hbut_helper::runtime_log", log::LevelFilter::Info);
+        .level_for("hbut_helper::runtime_log", log::LevelFilter::Info)
+        // #1482：核心域下沉至 mini_hbut_core 后，同步放行对应模块的 Info 日志目标，保证线上可观测性零退化。
+        .level_for("mini_hbut_core::identity", log::LevelFilter::Info)
+        .level_for("mini_hbut_core::credential_store", log::LevelFilter::Info)
+        .level_for("mini_hbut_core::http_client", log::LevelFilter::Info)
+        .level_for("mini_hbut_core::runtime_log", log::LevelFilter::Info);
     #[cfg(debug_assertions)]
     {
-        log_plugin = log_plugin.level_for("hbut_helper", log::LevelFilter::Debug);
+        log_plugin = log_plugin
+            .level_for("hbut_helper", log::LevelFilter::Debug)
+            .level_for("mini_hbut_core", log::LevelFilter::Debug);
     }
     let builder = builder.plugin(
         log_plugin

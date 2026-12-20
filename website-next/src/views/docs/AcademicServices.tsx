@@ -25,8 +25,8 @@ const academicModules: AcademicModule[] = [
     entry: '首页 → 教务服务 → 成绩查询（或默认快捷入口）',
     sources: [
       'apps/client/src/components/GradeView.vue',
-      'apps/client/src-tauri/src/grade/service.rs',
-      'apps/client/src-tauri/src/http_client/academic/grades.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/grade/service.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/grades.rs',
       'apps/client/src-tauri/crates/hbut-domain/Cargo.toml',
     ],
     usage: [
@@ -67,8 +67,8 @@ const academicModules: AcademicModule[] = [
     sources: [
       'apps/client/src/components/ScheduleView.vue',
       'apps/client/src/utils/schedule_prefetch.js',
-      'apps/client/src-tauri/src/modules/schedule.rs',
-      'apps/client/src-tauri/src/http_client/academic/schedule.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/schedule.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/schedule.rs',
     ],
     usage: [
       '统一周视图「时间画布」：同轴呈现教务排课、支持任意起止分钟的跨节次「个人日程（Event）」、以及复用考试缓存叠加的红色「考」字卡片（顶部支持全部/课表/日程三态过滤）。',
@@ -87,8 +87,8 @@ const academicModules: AcademicModule[] = [
     sources: [
       'apps/client/src/components/ClassroomView.vue',
       'apps/client/src/utils/classroom_snapshot.ts',
-      'apps/client/src-tauri/src/modules/classroom.rs',
-      'apps/client/src-tauri/src/http_client/academic/classroom_query.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/classroom.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/classroom_query.rs',
     ],
     usage: [
       `${PRODUCT_FACTS.versionTag} 全新融合「个人学习时段规划」：自动综合你本周已同步的课程、个人日程与考试安排，识别出真正无冲突的可自习空档。`,
@@ -106,8 +106,8 @@ const academicModules: AcademicModule[] = [
     entry: '首页 → 教务服务 → 考试安排',
     sources: [
       'apps/client/src/components/ExamView.vue',
-      'apps/client/src-tauri/src/modules/exam.rs',
-      'apps/client/src-tauri/src/http_client/academic/exams.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/exam.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/exams.rs',
     ],
     usage: [
       '按学期拉取全部期末/期中/补考安排，卡片清晰列出课程名、考试性质、日期、起止时间、考场楼栋教室与座位号。',
@@ -124,8 +124,8 @@ const academicModules: AcademicModule[] = [
     entry: '首页 → 教务服务 → 绩点排名',
     sources: [
       'apps/client/src/components/RankingView.vue',
-      'apps/client/src-tauri/src/modules/ranking.rs',
-      'apps/client/src-tauri/src/http_client/academic/ranking.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/ranking.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/ranking.rs',
     ],
     usage: [
       '支持按单学期或入学以来全部学期查看个人 GPA、算术平均分（avg_score）、累计学分，以及在行政班、专业、学院三个维度的名次与总人数百分位。',
@@ -141,7 +141,7 @@ const academicModules: AcademicModule[] = [
     entry: '首页 → 教务服务 → 选课中心',
     sources: [
       'apps/client/src/components/CourseSelectionView.vue',
-      'apps/client/src-tauri/src/modules/course_selection.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/course_selection.rs',
     ],
     usage: [
       '提供「实时选课」与「已选信息查询」双工作台：选课模式自动加载开放选课轮次（批次）、学分上限与多维筛选器（课程性质、归属、校区、网课标识等）。',
@@ -158,8 +158,8 @@ const academicModules: AcademicModule[] = [
     entry: '首页 → 教务服务 → 全校课表',
     sources: [
       'apps/client/src/components/GlobalScheduleView.vue',
-      'apps/client/src-tauri/src/http_client/qxzkb.rs',
-      'apps/client/src-tauri/src/qxzkb_options.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/qxzkb.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/qxzkb_options.rs',
     ],
     usage: [
       '支持按学期、开课院系、课程名称、任课教师、行政班级、课程性质与节次组合检索全校排课大表。',
@@ -176,8 +176,8 @@ const academicModules: AcademicModule[] = [
     sources: [
       'apps/client/src/components/AcademicProgressView.vue',
       'apps/client/src/components/TrainingPlanView.vue',
-      'apps/client/src-tauri/src/modules/training_plan.rs',
-      'apps/client/src-tauri/src/http_client/academic/academic_progress.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/training_plan.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/academic_progress.rs',
     ],
     usage: [
       '「学业完成情况」按课程性质、培养方案、教学计划与毕业最低学分要求生成可折叠分类树，逐类标出要求学分、已获学分、修读中与未修缺口课程。',
@@ -194,7 +194,7 @@ const academicModules: AcademicModule[] = [
     sources: [
       'apps/client/src/components/TeachingEvalView.vue',
       'apps/client/src/features/academic/useTeachingEvaluation.ts',
-      'apps/client/src-tauri/src/modules/teaching_eval.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/teaching_eval.rs',
     ],
     usage: [
       '自动汇总当前开放的学评教与问卷调查批次（区分课程教学评价与综合问卷），清晰分组展示「待评」与「已完成」进度百分比及具体待评教师名单。',
@@ -213,9 +213,9 @@ const academicModules: AcademicModule[] = [
       'apps/client/src/components/SchoolInboxView.vue',
       'apps/client/src/components/StudentInfoView.vue',
       'apps/client/src/components/SmartOrientationView.vue',
-      'apps/client/src-tauri/src/modules/school_inbox.rs',
-      'apps/client/src-tauri/src/modules/student_info.rs',
-      'apps/client/src-tauri/src/modules/smart_orientation.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/school_inbox.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/student_info.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/smart_orientation.rs',
     ],
     usage: [
       '校历（CalendarView）：按学期展示教学周次起止日期、法定节假日备注与当前教学周高亮，是全端周次推算的权威基准。',
@@ -301,10 +301,10 @@ export default function AcademicServices() {
             <strong>首页教务分组元数据</strong>：<code>apps/client/src/config/dashboard_modules.ts</code>（定义 12 项学生教务模块 ID 与排序），动态路由注册表位于 <code>apps/client/src/app/viewRegistry.ts</code>。
           </li>
           <li>
-            <strong>教务 HTTP 解析与会话层</strong>：<code>apps/client/src-tauri/src/http_client/academic/mod.rs</code> 及其子模块（<code>grades.rs</code>、<code>schedule.rs</code>、<code>exams.rs</code>、<code>ranking.rs</code>、<code>classroom_query.rs</code>、<code>academic_progress.rs</code>、<code>training_plan.rs</code>、<code>calendar.rs</code>、<code>student_info.rs</code>），全校课表独立位于 <code>apps/client/src-tauri/src/http_client/qxzkb.rs</code>。
+            <strong>教务 HTTP 解析与会话层</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/mod.rs</code> 及其子模块（<code>grades.rs</code>、<code>schedule.rs</code>、<code>exams.rs</code>、<code>ranking.rs</code>、<code>classroom_query.rs</code>、<code>academic_progress.rs</code>、<code>training_plan.rs</code>、<code>calendar.rs</code>、<code>student_info.rs</code>），全校课表独立位于 <code>apps/client/src-tauri/crates/mini-hbut-core/src/http_client/qxzkb.rs</code>。
           </li>
           <li>
-            <strong>GPA 纯领域内核与 SQLite 离线表</strong>：纯计算逻辑抽离于 <code>apps/client/src-tauri/crates/hbut-domain/Cargo.toml</code>，数据库迁移与多表缓存位于 <code>apps/client/src-tauri/src/db.rs</code> 与 <code>apps/client/src-tauri/src/infrastructure/db/</code>。
+            <strong>GPA 纯领域内核与 SQLite 离线表</strong>：纯计算逻辑抽离于 <code>apps/client/src-tauri/crates/hbut-domain/Cargo.toml</code>，数据库迁移与多表缓存位于 <code>apps/client/src-tauri/crates/mini-hbut-core/src/db.rs</code> 与 <code>apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/</code>。
           </li>
         </ul>
       </DocSection>

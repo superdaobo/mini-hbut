@@ -61,14 +61,14 @@ describe('两域模型（契约 §9）', () => {
   })
 
   it('Rust 侧：OCR 主域/兜底、temp upload 主域、遥测头白名单（两域 + 测试域）', () => {
-    const rustHttp = read('src-tauri/src/http_client/mod.rs')
+    const rustHttp = read('src-tauri/crates/mini-hbut-core/src/http_client/mod.rs')
     expect(rustHttp).toContain('"https://mini.hbut.site/api/ocr/recognize"')
     expect(rustHttp).toContain('FALLBACK_OCR_ENDPOINT')
     expect(rustHttp).toContain('&[PRODUCTION_OCR_ENDPOINT, FALLBACK_OCR_ENDPOINT]')
     expect(rustHttp).not.toContain('1.94.167.18')
     expect(rustHttp).not.toContain('superdaobo-ocr-service')
 
-    const rustAuth = read('src-tauri/src/http_client/auth.rs')
+    const rustAuth = read('src-tauri/crates/mini-hbut-core/src/http_client/auth.rs')
     expect(rustAuth).toContain('"https://mini.hbut.site/"')
     expect(rustAuth).toContain('"https://mini-hbut-ocr-service.hf.space/"')
     expect(rustAuth).not.toContain('superdaobo-ocr-service')

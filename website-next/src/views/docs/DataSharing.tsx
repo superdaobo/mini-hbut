@@ -145,7 +145,7 @@ export default function DataSharing() {
       <DocSection id="source-evidence" title="5. 受控源码证据索引">
         <ul>
           <li>
-            <strong>4 项共享字段白名单强校验</strong>：<code>apps/client/src-tauri/src/school_verify/login.rs</code>（<code>KNOWN_SHARED_FIELDS</code> 常量）。
+            <strong>4 项共享字段白名单强校验</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/school_verify/login.rs</code>（<code>KNOWN_SHARED_FIELDS</code> 常量）。
           </li>
           <li>
             <strong>授权历史审计与隐私数据管理视图</strong>：<code>apps/client/src/features/identity/views/IdentityAuthHistoryView.vue</code>、<code>apps/client/src/components/PrivacyDataView.vue</code>。
@@ -154,7 +154,7 @@ export default function DataSharing() {
             <strong>应用中心记住授权与容器清理</strong>：<code>apps/client/src/features/appCenter/</code>、<code>apps/client/src-tauri/src/modules/app_center_window.rs</code>。
           </li>
           <li>
-            <strong>本机密钥环隔离实现</strong>：<code>apps/client/src-tauri/src/credential_store.rs</code>、<code>apps/client/src-tauri/src/android_keyring.rs</code>。
+            <strong>本机密钥环隔离实现</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/credential_store.rs</code>、<code>apps/client/src-tauri/src/android_keyring.rs</code>。
           </li>
         </ul>
       </DocSection>

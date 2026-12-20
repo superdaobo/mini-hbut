@@ -25,7 +25,7 @@ const readAppSources = () => readAppContractSources() + '\n' + readTree('src/app
 describe('grade teacher async enrichment contract', () => {
   it('keeps the Tauri handler thin and delegates synchronization to the shared GradeService', () => {
     const source = readText('src-tauri/src/transport/tauri/grades.rs')
-    const serviceSource = readText('src-tauri/src/grade/service.rs')
+    const serviceSource = readText('src-tauri/crates/mini-hbut-core/src/grade/service.rs')
     const syncStart = source.indexOf('async fn sync_grades(')
     const syncEnd = source.indexOf('async fn get_grade_teacher_cache', syncStart)
     const syncBlock = syncStart >= 0 && syncEnd > syncStart ? source.slice(syncStart, syncEnd) : ''
@@ -44,7 +44,7 @@ describe('grade teacher async enrichment contract', () => {
   it('limits manual refresh teacher enrichment to the current semester and exposes cached teachers to the frontend', () => {
     const source = readText('src-tauri/src/transport/tauri/grades.rs')
     const registrySource = readText('src-tauri/src/lib.rs')
-    const serviceSource = readText('src-tauri/src/grade/service.rs')
+    const serviceSource = readText('src-tauri/crates/mini-hbut-core/src/grade/service.rs')
     const appSource = readAppSources()
     const adapterSource = readAxiosAdapterContractSources()
 
@@ -67,7 +67,7 @@ describe('grade teacher async enrichment contract', () => {
 
   it('keeps manual refresh teacher enrichment scoped to the current semester', () => {
     const source = readText('src-tauri/src/transport/tauri/grades.rs')
-    const serviceSource = readText('src-tauri/src/grade/service.rs')
+    const serviceSource = readText('src-tauri/crates/mini-hbut-core/src/grade/service.rs')
     const appSource = readAppSources()
     const adapterSource = readAxiosAdapterContractSources()
 

@@ -1,0 +1,81 @@
+[package]
+name = "mini-hbut-core"
+version = "0.1.0"
+edition = "2021"
+description = "Mini-HBUT 零 Tauri 依赖核心业务与基础设施库（五端与 HarmonyOS NEXT 共享内核）"
+authors = ["HBUT Helper Team"]
+license = "GPL-3.0-or-later"
+
+[dependencies]
+hbut-domain = { path = "../hbut-domain" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "multipart", "rustls-tls", "stream"] }
+tokio = { version = "1.0", features = ["macros", "rt-multi-thread", "fs", "io-util", "net", "sync", "time"] }
+futures = "0.3"
+async-stream = "0.3"
+rusqlite = { version = "0.41.0", features = ["bundled", "backup", "serialize"] }
+tempfile = "3"
+chrono = { version = "0.4.43", features = ["serde"] }
+scraper = "0.20"
+regex = "1.10"
+base64 = "0.22"
+aes = "0.8"
+cbc = "0.1"
+rand = "0.8"
+thiserror = "1.0"
+html-escape = "0.2"
+urlencoding = "2.1"
+md5 = "0.7"
+sha2 = "0.10"
+sha1 = "0.10"
+# 模块包发布脚本只生成 Store / Deflate，解包无需额外的压缩、加密和时间格式。
+# 不用聚合 feature deflate，避免连带引入仅用于压缩的 zopfli。
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+rqrr = "0.10.1"
+# 扫码选图保留 image 0.25 原有解码格式，显式列出解码器避免携带 rav1e 与 Rayon 线程池。
+image = { version = "0.25", default-features = false, features = [
+    "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg",
+    "png", "pnm", "qoi", "tga", "tiff", "webp",
+] }
+dashmap = "6"
+url = "2"
+ring = "0.17"
+log = "0.4"
+# 各平台持久化后端在下方 [target.*] 段按 target 启用（#669/#670）；
+# Android 由宿主通过 android_keyring::install() 注册 AndroidVault。
+keyring = "3"
+smcrypto = "0.3.1"
+ed25519-dalek = { version = "3", features = ["zeroize"] }
+# 仅 mobile-full 启用：Yuketang 刷课/自动化、QR 登录与 online-learning 同步（#594/#1478）。
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"], optional = true }
+qrcode = { version = "0.14", optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+# #1478：排除 target_env = "ohos"（OHOS 同时满足 target_os = "linux"）。
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service"] }
+
+[features]
+default = []
+testing = []
+# 与 hbut-helper 保持一致的能力裁剪特性，由根包精确透传（#594/#1482）。
+mobile-full = ["dep:tokio-tungstenite", "dep:qrcode"]
+mobile-slim = []
+bridge = []
+
+[dev-dependencies]
+proptest = "1"
+proptest-derive = "0.5"
+wiremock = "0.6"
+# 测试专用：qr_decode.rs 的 #[cfg(test)] 单测用 qrcode 生成 QR 图（不进入发布依赖图）。
+qrcode = "0.14"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

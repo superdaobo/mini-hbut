@@ -28,8 +28,8 @@ const lifeModules: LifeModule[] = [
       'apps/client/src/components/ElectricityView.vue',
       'apps/client/src/utils/dorm_selection.ts',
       'apps/client/src/utils/static_resource_cache.js',
-      'apps/client/src-tauri/src/modules/electricity.rs',
-      'apps/client/src-tauri/src/http_client/electricity.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/electricity.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/electricity.rs',
     ],
     usage: [
       '首次进入按校区与楼栋选择寝室后，客户端会自动识别并合并同一楼层的「照明 N 层」与「空调 N 层」房间映射，同屏并列展示照明电表与空调电表实时余额、剩余度数及状态标签。',
@@ -51,7 +51,7 @@ const lifeModules: LifeModule[] = [
       'apps/client/src/components/TransactionHistory.vue',
       'apps/client/src/components/BroadbandView.vue',
       'apps/client/src-tauri/src/modules/one_code.rs',
-      'apps/client/src-tauri/src/modules/transaction.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/transaction.rs',
     ],
     usage: [
       '动态校园码（CampusCodeView）：生成食堂档口、门禁与消费机可用的一卡通动态二维码，实时显示卡余额、扫码支付结果反馈与一键手动刷新（注：教师端另有独立的禁用付款码身份核验视图）。',
@@ -72,8 +72,8 @@ const lifeModules: LifeModule[] = [
       'apps/client/src/components/LibraryView.vue',
       'apps/client/src/components/LibraryReserveView.vue',
       'apps/client/src/components/ChaoxingReserveView.vue',
-      'apps/client/src-tauri/src/http_client/library.rs',
-      'apps/client/src-tauri/src/modules/library_reserve.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/library.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/library_reserve.rs',
       'apps/client/src-tauri/src/modules/library_reserve_embed.rs',
     ],
     usage: [
@@ -131,7 +131,7 @@ const lifeModules: LifeModule[] = [
       'apps/client/src/components/CampusNetworkView.vue',
       'apps/client/src/components/SchoolWebsiteView.vue',
       'apps/client/src/components/QuickLinksView.vue',
-      'apps/client/src-tauri/src/modules/campus_network/',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/campus_network/',
       'apps/client/src-tauri/src/modules/school_website_embed.rs',
     ],
     usage: [
@@ -150,7 +150,7 @@ const lifeModules: LifeModule[] = [
     sources: [
       'apps/client/src/components/ResourceShareView.vue',
       'apps/client/src/components/AiChatView.vue',
-      'apps/client/src-tauri/src/http_client/ai.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/http_client/ai.rs',
       'apps/client/src-tauri/src/modules/ai.rs',
     ],
     usage: [
@@ -239,7 +239,7 @@ export default function CampusLife() {
             <strong>远程宿舍树静态资源清单</strong>：<code>website-next/public/app-resources/dormitory/manifest.json</code>（线上部署于官网根路径，供原生客户端拉取）。
           </li>
           <li>
-            <strong>一码通与电费 Rust 模块</strong>：<code>apps/client/src-tauri/src/modules/electricity.rs</code>、<code>apps/client/src-tauri/src/modules/one_code.rs</code>、<code>apps/client/src-tauri/src/modules/transaction.rs</code>。
+            <strong>一码通与电费 Rust 模块</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/modules/electricity.rs</code>、<code>apps/client/src-tauri/src/modules/one_code.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/modules/transaction.rs</code>。
           </li>
           <li>
             <strong>双轨图书馆预约与校园导览目录</strong>：<code>apps/client/src/components/library-reserve/</code>、<code>apps/client/src/features/campus-guide/views/</code>、<code>apps/client/src/components/towergo/</code>。

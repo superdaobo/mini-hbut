@@ -26,7 +26,7 @@ export default function TeacherGuide() {
 
         <Callout tone="info" title="Rust 底层 Fail-Closed 只读白名单">
           所有教师侧教务网络请求均必须通过{' '}
-          <code>apps/client/src-tauri/src/http_client/academic/teacher/readonly.rs</code>{' '}
+          <code>apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher/readonly.rs</code>{' '}
           登记校验：默认仅放行已审计的查询路径，并自动拦截包含{' '}
           <code>save / add / create / update / delete / submit / confirm / import / export / approve</code>{' '}
           等写动词词根的接口，从根源上杜绝误改成绩、误触重算或误提交工作流审批。
@@ -272,9 +272,9 @@ export default function TeacherGuide() {
           </li>
           <li>
             Rust 只读白名单与业务解析层：
-            <code>apps/client/src-tauri/src/http_client/academic/teacher/readonly.rs</code>、
-            <code>apps/client/src-tauri/src/http_client/academic/teacher/class_schedule.rs</code>、
-            <code>apps/client/src-tauri/src/application/teacher.rs</code>、
+            <code>apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher/readonly.rs</code>、
+            <code>apps/client/src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher/class_schedule.rs</code>、
+            <code>apps/client/src-tauri/crates/mini-hbut-core/src/application/teacher.rs</code>、
             <code>apps/client/src-tauri/src/transport/tauri/teacher.rs</code>
           </li>
         </ul>

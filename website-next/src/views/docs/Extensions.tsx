@@ -25,7 +25,7 @@ const chaoxingFeatures: ChaoxingFeature[] = [
     sources: [
       'apps/client/src/components/ChaoxingHubView.vue',
       'apps/client/src/features/chaoxing/components/ChaoxingStudyRecord.vue',
-      'apps/client/src-tauri/src/modules/online_learning/',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/online_learning/',
     ],
     highlights: [
       '支持按学期筛选与搜索全部超星课程，并行优化会话握手与接口请求后，首屏课程与详情加载缩短至约 2 秒。',
@@ -39,7 +39,7 @@ const chaoxingFeatures: ChaoxingFeature[] = [
     sources: [
       'apps/client/src/components/ChaoxingClassView.vue',
       'apps/client/src/components/ChaoxingInboxView.vue',
-      'apps/client/src-tauri/src/modules/chaoxing_class.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/chaoxing_class.rs',
     ],
     highlights: [
       '班级空间（ChaoxingClassView）：免去繁琐群聊翻找，按课程班级浏览教师上传的课件 PPT、实验指导书与复习资料并一键下载。',
@@ -238,7 +238,7 @@ export default function Extensions() {
             <strong>游乐场与应用中心前端视图</strong>：<code>apps/client/src/components/GameCenterView.vue</code>、<code>apps/client/src/features/appCenter/AppCenterView.vue</code>、<code>apps/client/src/components/MoreView.vue</code>、<code>apps/client/src/components/MoreModuleHostView.vue</code>。
           </li>
           <li>
-            <strong>模块验签、解包与跨源宿主内核</strong>：<code>apps/client/src-tauri/src/modules/module_manifest.rs</code>、<code>apps/client/src-tauri/src/modules/module_bundle.rs</code>、<code>apps/client/src-tauri/src/modules/app_center_window.rs</code>。
+            <strong>模块验签、解包与跨源宿主内核</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/modules/module_manifest.rs</code>、<code>apps/client/src-tauri/src/modules/module_bundle.rs</code>、<code>apps/client/src-tauri/src/modules/app_center_window.rs</code>。
           </li>
           <li>
             <strong>共享小游戏 SDK 与打包流水线</strong>：<code>website/modules-src/_sdk/</code>、<code>scripts/build_website_modules.mjs</code>、<code>scripts/module_manifest_signer.mjs</code>、<code>scripts/prune_website_module_versions.mjs</code>。
