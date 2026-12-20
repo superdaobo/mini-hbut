@@ -248,6 +248,12 @@ pub fn run() {
             if let Err(e) = db::init_db(&startup_db_path) {
                 eprintln!("初始化数据库失败: {}", e);
             }
+            // #1481：在 Tauri 入口统一装配 4 组平台边界（路径 / 密钥 / 宿主桥 / 模块目录），供命令层与本地 Bridge 共享。
+            let core_ports = transport::tauri::ports_adapter::build_tauri_core_ports(
+                app.handle().clone(),
+                startup_db_path.clone(),
+            );
+            app.manage(core_ports);
 
             #[cfg(debug_assertions)]
             fn find_file_in_parents(

@@ -17,6 +17,7 @@ pub mod grades;
 pub mod library_reserve;
 pub(crate) mod module_fetch;
 pub mod notification;
+pub mod ports_adapter;
 pub mod qxzkb;
 pub mod schedule;
 pub mod system;

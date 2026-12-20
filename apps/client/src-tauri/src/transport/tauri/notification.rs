@@ -65,66 +65,86 @@ pub(crate) async fn schedule_local_notification_native(
     at_epoch_secs: i64,
 ) -> Result<(), String> {
     run_notification_blocking("schedule local notification", move || {
-        #[cfg(target_os = "windows")]
-        {
-            // Windows toast（notify-rust）不支持系统预调度，明确拒绝而非假装成功。
-            let _ = (app, id, channel_id, title, body, target_view, at_epoch_secs);
-            return Err("Windows 桌面端不支持系统预调度本地通知".to_string());
-        }
-
-        #[cfg(not(target_os = "windows"))]
-        {
-            let real_title = title
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| "Mini-HBUT".to_string());
-            let real_body = body
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| "这是一条课程/考试提醒。".to_string());
-            let real_target_view = target_view
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| "notifications".to_string());
-
-            // 用 chrono 把 epoch 秒格式化为移动端可解析的 ISO 字符串（毫秒 + 字面 Z），
-            // 再经 serde_json 反序列化成插件的 Schedule（避开对 time crate 的直接依赖）。
-            let datetime = chrono::DateTime::<chrono::Utc>::from_timestamp(at_epoch_secs, 0)
-                .ok_or_else(|| format!("invalid schedule timestamp: {at_epoch_secs}"))?;
-            let iso = datetime.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-            let schedule: tauri_plugin_notification::Schedule =
-                serde_json::from_value(serde_json::json!({
-                    "at": {
-                        "date": iso,
-                        "repeating": false,
-                        "allowWhileIdle": true
-                    }
-                }))
-                .map_err(|e| format!("build schedule payload failed: {e}"))?;
-
-            let mut builder = app
-                .notification()
-                .builder()
-                .id(id)
-                .title(real_title)
-                .body(real_body)
-                .extra("view", real_target_view)
-                .auto_cancel()
-                .schedule(schedule);
-
-            if let Some(channel_id) = channel_id
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-            {
-                builder = builder.channel_id(channel_id);
-            }
-
-            builder
-                .show()
-                .map_err(|e| format!("schedule native notification failed: {e}"))
-        }
+        schedule_native_notification_sync(
+            app,
+            id,
+            channel_id,
+            title,
+            body,
+            target_view,
+            at_epoch_secs,
+        )
     })
     .await
+}
+
+pub(crate) fn schedule_native_notification_sync(
+    app: tauri::AppHandle,
+    id: i32,
+    channel_id: Option<String>,
+    title: Option<String>,
+    body: Option<String>,
+    target_view: Option<String>,
+    at_epoch_secs: i64,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        // Windows toast（notify-rust）不支持系统预调度，明确拒绝而非假装成功。
+        let _ = (app, id, channel_id, title, body, target_view, at_epoch_secs);
+        return Err("Windows 桌面端不支持系统预调度本地通知".to_string());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let real_title = title
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "Mini-HBUT".to_string());
+        let real_body = body
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "这是一条课程/考试提醒。".to_string());
+        let real_target_view = target_view
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "notifications".to_string());
+
+        // 用 chrono 把 epoch 秒格式化为移动端可解析的 ISO 字符串（毫秒 + 字面 Z），
+        // 再经 serde_json 反序列化成插件的 Schedule（避开对 time crate 的直接依赖）。
+        let datetime = chrono::DateTime::<chrono::Utc>::from_timestamp(at_epoch_secs, 0)
+            .ok_or_else(|| format!("invalid schedule timestamp: {at_epoch_secs}"))?;
+        let iso = datetime.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let schedule: tauri_plugin_notification::Schedule =
+            serde_json::from_value(serde_json::json!({
+                "at": {
+                    "date": iso,
+                    "repeating": false,
+                    "allowWhileIdle": true
+                }
+            }))
+            .map_err(|e| format!("build schedule payload failed: {e}"))?;
+
+        let mut builder = app
+            .notification()
+            .builder()
+            .id(id)
+            .title(real_title)
+            .body(real_body)
+            .extra("view", real_target_view)
+            .auto_cancel()
+            .schedule(schedule);
+
+        if let Some(channel_id) = channel_id
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+        {
+            builder = builder.channel_id(channel_id);
+        }
+
+        builder
+            .show()
+            .map_err(|e| format!("schedule native notification failed: {e}"))
+    }
 }
 
 /// 查询 Mini-HBUT 自己登记的系统 pending 提醒（含 id 与触发时刻）。
@@ -193,7 +213,7 @@ pub(crate) async fn cancel_local_notifications_native(
     .await
 }
 
-fn send_native_notification(
+pub(crate) fn send_native_notification(
     app: tauri::AppHandle,
     id: Option<i32>,
     channel_id: Option<String>,

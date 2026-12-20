@@ -2,31 +2,30 @@
 
 use base64::{engine::general_purpose, Engine as _};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::Duration;
-use tauri::{Manager, State};
+use tauri::State;
 use tauri_plugin_shell::ShellExt;
 
 use crate::app_state::AppState;
+use crate::ports::CorePorts;
 use crate::runtime_log;
 
 /// 显式备份数据库（#550）：备份到应用数据目录 backup 子目录，保留最近 keep 份。
 /// 只备份不恢复、不覆盖正式库；失败时返回错误信息。
 #[tauri::command]
 pub(crate) async fn backup_database_now(
-    app: tauri::AppHandle,
+    ports: State<'_, Arc<CorePorts>>,
     keep: Option<usize>,
 ) -> Result<serde_json::Value, String> {
     use crate::db::{backup_database, BACKUP_KEEP_DEFAULT};
 
-    let app_data = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("获取应用数据目录失败: {}", e))?;
+    let app_data = ports.paths.app_data_dir()?;
+    let db_path = ports.paths.db_path()?;
     let backup_dir = app_data.join("backup");
     let keep = keep.unwrap_or(BACKUP_KEEP_DEFAULT);
     let report =
-        crate::db::run_blocking(move || backup_database(crate::DB_FILENAME, &backup_dir, keep))
-            .await?;
+        crate::db::run_blocking(move || backup_database(&db_path, &backup_dir, keep)).await?;
     Ok(serde_json::json!({
         "backup_path": report.backup_path.to_string_lossy().to_string(),
         "kept": report.kept,
@@ -71,8 +70,11 @@ pub(crate) struct ResourceShareListDirRequest {
 }
 
 #[tauri::command]
-pub(crate) fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    open_external_url_impl(&app, &url)
+pub(crate) fn open_external_url(
+    ports: State<'_, Arc<CorePorts>>,
+    url: String,
+) -> Result<(), String> {
+    ports.host.open_external_url(&url)
 }
 
 #[tauri::command]

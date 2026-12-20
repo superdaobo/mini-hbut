@@ -152,6 +152,24 @@ mod android {
 
 const MAX_WIDGET_JSON_BYTES: usize = 512 * 1024;
 
+/// 供 `TauriHostBridge::write_widget_snapshot` 复用的同步写入入口（与命令层保持一致的容量和键名契约）。
+pub(crate) fn write_widget_field_sync(kind: &str, payload_json: &str) -> Result<(), String> {
+    if payload_json.len() > MAX_WIDGET_JSON_BYTES {
+        return Err("Widget 快照超过 512KB 限制".to_string());
+    }
+    let field = match kind.trim() {
+        "schedule" | "snapshot" | "snapshot_json" => "snapshot_json",
+        "electricity" | "electricity_json" => "electricity_json",
+        "exam" | "exam_json" => "exam_json",
+        "events" | "events_json" => "events_json",
+        "theme_color" => "theme_color",
+        "theme_mode" => "theme_mode",
+        other => return Err(format!("未知 Widget 快照类型: {other}")),
+    };
+    let entries = [(field, payload_json)];
+    android::run(Some(&entries), false)
+}
+
 async fn persist_fields(fields: Vec<(&'static str, String)>) -> Result<(), String> {
     if fields
         .iter()
