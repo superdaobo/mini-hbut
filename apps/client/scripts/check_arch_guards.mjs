@@ -12,6 +12,8 @@
  * 6. #1445：禁止未引入的遗留全局样式（style.css / ui_ux_pro_max.css / overrides.css）回流
  * 7. #1445：CSS !important 棘轮上限（只减不增，推动样式向语义化 CSS 变量收敛）
  * 8. #1445：生产 CSS 文件行数上限
+ * 9. #1479/#1484：src/platform/ 之外非测试源码禁止直接引用 @tauri-apps/*（防回流守卫）
+ * 10. #1484：hbut-helper（src-tauri/src/）禁止调用 mini_hbut_core::dispatch / CoreDispatcher（五端零损耗防回流）
  *
  * 任一断言失败：输出清晰错误并以非零码退出。
  */
@@ -363,6 +365,65 @@ function walkFiles(dir, extensions) {
   const { violations } = scanGodFileViolations(repoRoot, { cssOnly: true })
   for (const violation of violations) fail(`CSS 文件行数守卫：${violation.message}`)
   if (violations.length === 0) pass(`CSS 文件行数守卫通过（默认上限 ${LIMITS.css} 行）`)
+}
+
+// ------------------------------------------------- 9. #1479/#1484 前端 @tauri-apps/* 收口防回流守卫
+{
+  const srcRoot = join(repoRoot, 'src')
+  const codeFiles = walkFiles(srcRoot, ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.vue'])
+  const TEST_FILE_RE = /(?:^|\/)(?:__tests__|fixtures?)(?:\/|$)|(?:\.spec|\.test)\.[cm]?[jt]sx?$/i
+  const TAURI_IMPORT_RE =
+    /(?:^|[^\w$])(?:import\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?|import\s*\(\s*|require\s*\(\s*)['"]@tauri-apps\/[^'"]+['"]/g
+  const stripCodeComments = (source) =>
+    source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1')
+
+  const hits = []
+  for (const file of codeFiles) {
+    const normalized = rel(file).replace(/\\/g, '/')
+    if (normalized.startsWith('src/platform/') || TEST_FILE_RE.test(normalized)) {
+      continue
+    }
+    const content = stripCodeComments(readFileSync(file, 'utf8'))
+    const matches = content.match(TAURI_IMPORT_RE)
+    if (matches && matches.length > 0) {
+      hits.push(`${normalized} (${matches.length} 处)`)
+    }
+  }
+
+  if (hits.length > 0) {
+    fail(
+      `发现 src/platform/ 之外非测试源码直接引用 @tauri-apps/*（#1479/#1484 防回流守卫）：${hits.join(', ')}。请收口至 src/platform/ 统一适配层。`
+    )
+  } else {
+    pass('src/platform/ 之外非测试源码零直接引用 @tauri-apps/*（#1479/#1484 防回流守卫）')
+  }
+}
+
+// ------------------------------------------------- 10. #1484 禁止 Tauri 五端壳绕道非 Tauri JSON 分发器
+{
+  const tauriSrcRoot = join(repoRoot, 'src-tauri/src')
+  const rustFiles = walkFiles(tauriSrcRoot, ['.rs'])
+  const DISPATCH_REF_RE = /mini_hbut_core::dispatch|\bCoreDispatcher\b/
+  const hits = []
+  for (const file of rustFiles) {
+    const content = readFileSync(file, 'utf8')
+    const lines = content.split(/\r?\n/)
+    for (let i = 0; i < lines.length; i += 1) {
+      const trimmed = lines[i].trimStart()
+      if (trimmed.startsWith('//')) continue
+      if (DISPATCH_REF_RE.test(trimmed)) {
+        hits.push(`${rel(file).replace(/\\/g, '/')}:${i + 1}`)
+      }
+    }
+  }
+
+  if (hits.length > 0) {
+    fail(
+      `hbut-helper（src-tauri/src/）不得调用非 Tauri JSON 命令分发器（#1484 红线 4）：${hits.join(', ')}`
+    )
+  } else {
+    pass('hbut-helper（src-tauri/src/）零调用 mini_hbut_core::dispatch（五端保持强类型直调零损耗）')
+  }
 }
 
 console.log('')
