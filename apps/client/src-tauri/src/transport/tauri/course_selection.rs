@@ -1,64 +1,16 @@
 //! 选课（course_selection）Tauri commands。
 
-use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::app_state::AppState;
 use crate::modules;
 use crate::transport::tauri::common::attach_sync_time;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CourseSelectionListRequest {
-    pub pcid: String,
-    pub from: Option<String>,
-    pub pcenc: String,
-    pub kcmc: Option<String>,
-    pub kcxz: Option<String>,
-    pub jxms: Option<String>,
-    pub kcgs: Option<String>,
-    pub teacher: Option<String>,
-    pub kkxq: Option<String>,
-    pub kclb: Option<String>,
-    pub kclx: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CourseSelectionEndTimeRequest {
-    pub pcid: String,
-    pub kklx: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CourseSelectionChildClassesRequest {
-    pub pcid: String,
-    pub pcenc: String,
-    pub jxbid: String,
-    pub from: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CourseSelectionSelectRequest {
-    pub pcid: String,
-    pub jxbid: String,
-    pub zjxbid: Option<String>,
-    pub from: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CourseSelectionWithdrawRequest {
-    pub pcid: String,
-    pub jxbid: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CourseSelectionDetailRequest {
-    pub jxbid: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CourseSelectionSelectedCoursesRequest {
-    pub semester: Option<String>,
-}
+pub use mini_hbut_core::modules::course_selection::{
+    CourseSelectionChildClassesRequest, CourseSelectionDetailRequest,
+    CourseSelectionEndTimeRequest, CourseSelectionListRequest, CourseSelectionSelectRequest,
+    CourseSelectionSelectedCoursesRequest, CourseSelectionWithdrawRequest,
+};
 
 #[tauri::command]
 pub(crate) async fn fetch_course_selection_overview(

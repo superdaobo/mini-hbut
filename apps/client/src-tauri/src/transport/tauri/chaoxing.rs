@@ -52,16 +52,8 @@ pub use modules::online_learning::chaoxing_courses::ChaoxingCoursesRequest;
 pub use modules::online_learning::chaoxing_outline::OutlineQuery as ChaoxingCourseOutlineRequest;
 pub type ChaoxingCourseProgressRequest = ChaoxingCourseOutlineRequest;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChaoxingLaunchUrlRequest {
-    pub student_id: Option<String>,
-    pub course_id: String,
-    pub clazz_id: String,
-    pub chapter_id: Option<String>,
-    pub knowledge_id: Option<String>,
-    pub cpi: Option<String>,
-    pub launch_url: Option<String>,
-}
+#[cfg(feature = "mobile-full")]
+pub use mini_hbut_core::modules::online_learning::ChaoxingLaunchUrlRequest;
 
 /// 学习通班级资料：SSO 状态 / 邀请码 / 资料列表
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,36 +118,15 @@ pub struct ChaoxingClassDownloadRequest {
     pub file_name: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct YuketangQrCreateRequest {
-    pub student_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct YuketangPollQrLoginRequest {
-    pub student_id: Option<String>,
-    pub session_id: String,
-}
+#[cfg(feature = "mobile-full")]
+pub use mini_hbut_core::modules::online_learning::{
+    YuketangCourseOutlineRequest, YuketangCourseProgressRequest, YuketangPollQrLoginRequest,
+    YuketangQrCreateRequest,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct YuketangCoursesRequest {
     pub student_id: Option<String>,
-    pub force: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct YuketangCourseOutlineRequest {
-    pub student_id: Option<String>,
-    pub classroom_id: String,
-    pub sign: Option<String>,
-    pub force: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct YuketangCourseProgressRequest {
-    pub student_id: Option<String>,
-    pub classroom_id: String,
-    pub sku_id: Option<String>,
     pub force: Option<bool>,
 }
 

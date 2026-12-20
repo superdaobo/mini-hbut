@@ -25,7 +25,7 @@ async fn live_chaoxing_login_and_modules_smoke() {
     crate::db::set_default_db_path(&tmp_db);
     let _ = crate::db::init_db(&tmp_db);
 
-    let mut client = HbutClient::for_test();
+    let mut client = HbutClient::new_unhydrated().expect("init test client");
 
     let t0 = std::time::Instant::now();
     let login_res = chaoxing_password_login_with_client(&mut client, &user, &pass)
@@ -59,7 +59,7 @@ async fn live_chaoxing_login_and_modules_smoke() {
     );
 
     let exported_cookies = client.get_cookies();
-    let mut restored_client = HbutClient::for_test();
+    let mut restored_client = HbutClient::new_unhydrated().expect("init test client");
     let t = std::time::Instant::now();
     let restore_res = restored_client.restore_session(&exported_cookies).await;
     println!(

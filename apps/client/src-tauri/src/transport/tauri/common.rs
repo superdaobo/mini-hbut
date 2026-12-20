@@ -70,28 +70,4 @@ pub(crate) fn spawn_electricity_session_warmup(
     });
 }
 
-pub(crate) fn attach_sync_time(
-    payload: serde_json::Value,
-    sync_time: &str,
-    offline: bool,
-) -> serde_json::Value {
-    match payload {
-        serde_json::Value::Object(mut map) => {
-            if !map.contains_key("success") {
-                map.insert("success".to_string(), serde_json::Value::Bool(true));
-            }
-            map.insert(
-                "sync_time".to_string(),
-                serde_json::Value::String(sync_time.to_string()),
-            );
-            map.insert("offline".to_string(), serde_json::Value::Bool(offline));
-            serde_json::Value::Object(map)
-        }
-        _ => serde_json::json!({
-            "success": true,
-            "data": payload,
-            "sync_time": sync_time,
-            "offline": offline
-        }),
-    }
-}
+pub(crate) use mini_hbut_core::attach_sync_time;

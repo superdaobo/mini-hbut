@@ -64,7 +64,7 @@ mod tests {
     use crate::domain::auth::{IdentityRole, UserInfo};
 
     fn logged_in() -> HbutClient {
-        let mut client = HbutClient::for_test();
+        let mut client = HbutClient::new_unhydrated().expect("init test client");
         client.is_logged_in = true;
         client.user_info = Some(UserInfo {
             student_id: "example".into(),

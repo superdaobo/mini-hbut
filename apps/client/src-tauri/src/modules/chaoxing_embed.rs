@@ -77,27 +77,9 @@ pub struct ChaoxingEmbedBounds {
     pub height: f64,
 }
 
-/// 是否属于可内嵌的超星系域（只放 `chaoxing.com` 及其子域）
-pub fn is_allowed_chaoxing_host(host: &str) -> bool {
-    host == "chaoxing.com" || host.ends_with(".chaoxing.com")
-}
-
-/// 校验内嵌目标地址：只允许 `http(s)://*.chaoxing.com`。
-///
-/// 说明：`https://mooc1.chaoxing.com@evil.com` 这类地址解析出的 host 是 `evil.com`，
-/// 会被本函数拒绝，不存在「看起来像超星域名」的绕过。
-pub fn is_allowed_chaoxing_url(raw: &str) -> bool {
-    let Ok(url) = Url::parse(raw.trim()) else {
-        return false;
-    };
-    match url.scheme() {
-        "http" | "https" => url
-            .host_str()
-            .map(is_allowed_chaoxing_host)
-            .unwrap_or(false),
-        _ => false,
-    }
-}
+pub use mini_hbut_core::modules::chaoxing_sso::{
+    is_allowed_chaoxing_host, is_allowed_chaoxing_url,
+};
 
 /// 关闭已存在的内嵌子 WebView（多路兜底：label 直取 / 遍历 app / 遍历主窗口）
 #[cfg(desktop)]
