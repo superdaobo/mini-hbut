@@ -14,6 +14,7 @@ pub mod application;
 pub mod context;
 pub mod credential_store;
 pub mod db;
+pub mod dispatch;
 pub mod grade;
 pub mod http_client;
 pub mod identity;
