@@ -185,7 +185,7 @@ pub fn spawn_http_server(client: Arc<RwLock<HbutClient>>, app: AppHandle) {
     let gen = BRIDGE.next(false).expect("bridge generation");
     // #1165 T04：模块内容服务单独监听（幂等，只启动一次）
     spawn_module_content_server(state.clone());
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         println!("[HTTP] run_http_server task 开始 (gen={})", gen);
         if let Err(e) = run_http_server(state, gen).await {
             eprintln!("[HTTP] 服务错误 (gen={}): {}", gen, e);
@@ -313,7 +313,7 @@ fn start_module_content_server(state: HttpState, only_initial: bool) {
     let Some(gen) = CONTENT.next(only_initial) else {
         return;
     };
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         if let Err(error) = run_module_content_server(state, gen).await {
             eprintln!("[T04] 模块内容服务错误 (gen={}): {}", gen, error);
             crate::runtime_log::log_error(

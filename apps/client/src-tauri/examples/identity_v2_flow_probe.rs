@@ -160,150 +160,155 @@ fn main() {
     let now = hbut_helper_lib::identity::v2_signature::now_unix();
     let nonce = "11".repeat(16);
 
-    let result: FlowPayload = tauri::async_runtime::block_on(async move {
-        match args.mode.as_str() {
-            "enroll" => {
-                let canonical = match hbut_helper_lib::identity::v2_signature::build_v2_canonical(
-                    &args.device_id,
-                    &args.student_id,
-                    "",
-                    &nonce,
-                    now,
-                ) {
-                    Ok(c) => c,
-                    Err(e) => return err_payload(&e.to_string()),
-                };
-                let name_hash = canonical.split('|').nth(3).unwrap_or_default().to_string();
-                let sig = b64u(&key.sign(canonical.as_bytes()));
-                let req = EnrollV2Request {
-                    device_id: args.device_id.clone(),
-                    student_id: args.student_id.clone(),
-                    alg: "Ed25519".to_string(),
-                    public_key_jwk: public_key_jwk.clone(),
-                    student_name_hash: name_hash,
-                    nonce: nonce.clone(),
-                    ts: now,
-                    signature: sig,
-                };
-                match enroll_v2(&transport, &req).await {
-                    Ok(ok) => FlowPayload {
-                        ok: true,
-                        kind: ok.kind.to_string(),
-                        message: ok.message.to_string(),
-                        device_id: req.device_id,
-                        student_id_masked: ok.student_id_masked,
-                        request_id: String::new(),
-                        expires_at: 0,
-                        new_pubkey_sha256: key_sha.clone(),
-                        public_key_jwk: public_key_jwk.clone(),
-                    },
-                    Err(err) => FlowPayload {
-                        ok: false,
-                        kind: err.kind.to_string(),
-                        message: err.message.to_string(),
+    let result: FlowPayload = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("Tokio 运行时初始化失败")
+        .block_on(async move {
+            match args.mode.as_str() {
+                "enroll" => {
+                    let canonical =
+                        match hbut_helper_lib::identity::v2_signature::build_v2_canonical(
+                            &args.device_id,
+                            &args.student_id,
+                            "",
+                            &nonce,
+                            now,
+                        ) {
+                            Ok(c) => c,
+                            Err(e) => return err_payload(&e.to_string()),
+                        };
+                    let name_hash = canonical.split('|').nth(3).unwrap_or_default().to_string();
+                    let sig = b64u(&key.sign(canonical.as_bytes()));
+                    let req = EnrollV2Request {
                         device_id: args.device_id.clone(),
-                        student_id_masked: String::new(),
-                        request_id: String::new(),
-                        expires_at: 0,
+                        student_id: args.student_id.clone(),
+                        alg: "Ed25519".to_string(),
+                        public_key_jwk: public_key_jwk.clone(),
+                        student_name_hash: name_hash,
+                        nonce: nonce.clone(),
+                        ts: now,
+                        signature: sig,
+                    };
+                    match enroll_v2(&transport, &req).await {
+                        Ok(ok) => FlowPayload {
+                            ok: true,
+                            kind: ok.kind.to_string(),
+                            message: ok.message.to_string(),
+                            device_id: req.device_id,
+                            student_id_masked: ok.student_id_masked,
+                            request_id: String::new(),
+                            expires_at: 0,
+                            new_pubkey_sha256: key_sha.clone(),
+                            public_key_jwk: public_key_jwk.clone(),
+                        },
+                        Err(err) => FlowPayload {
+                            ok: false,
+                            kind: err.kind.to_string(),
+                            message: err.message.to_string(),
+                            device_id: args.device_id.clone(),
+                            student_id_masked: String::new(),
+                            request_id: String::new(),
+                            expires_at: 0,
+                            new_pubkey_sha256: key_sha.clone(),
+                            public_key_jwk: public_key_jwk.clone(),
+                        },
+                    }
+                }
+                "request" => {
+                    let canonical = build_rebind_request_canonical(
+                        &args.device_id,
+                        &args.student_id,
+                        &key_sha,
+                        &nonce,
+                        now,
+                    );
+                    let sig = b64u(&key.sign(canonical.as_bytes()));
+                    let req = RebindRequestV2Request {
+                        new_device_id: args.device_id.clone(),
+                        student_id: args.student_id.clone(),
+                        alg: "Ed25519".to_string(),
+                        public_key_jwk: public_key_jwk.clone(),
+                        student_name_hash: String::new(),
                         new_pubkey_sha256: key_sha.clone(),
-                        public_key_jwk: public_key_jwk.clone(),
-                    },
+                        nonce: nonce.clone(),
+                        ts: now,
+                        signature: sig,
+                    };
+                    match rebind_request_v2(&transport, &req).await {
+                        Ok(ok) => FlowPayload {
+                            ok: true,
+                            kind: ok.kind.to_string(),
+                            message: ok.message.to_string(),
+                            device_id: req.new_device_id.clone(),
+                            student_id_masked: ok.student_id_masked,
+                            request_id: ok.request_id.clone(),
+                            expires_at: ok.expires_at,
+                            new_pubkey_sha256: ok.new_pubkey_sha256.clone(),
+                            public_key_jwk: public_key_jwk.clone(),
+                        },
+                        Err(err) => FlowPayload {
+                            ok: false,
+                            kind: err.kind.to_string(),
+                            message: err.message.to_string(),
+                            device_id: req.new_device_id.clone(),
+                            student_id_masked: String::new(),
+                            request_id: String::new(),
+                            expires_at: 0,
+                            new_pubkey_sha256: key_sha.clone(),
+                            public_key_jwk: public_key_jwk.clone(),
+                        },
+                    }
                 }
-            }
-            "request" => {
-                let canonical = build_rebind_request_canonical(
-                    &args.device_id,
-                    &args.student_id,
-                    &key_sha,
-                    &nonce,
-                    now,
-                );
-                let sig = b64u(&key.sign(canonical.as_bytes()));
-                let req = RebindRequestV2Request {
-                    new_device_id: args.device_id.clone(),
-                    student_id: args.student_id.clone(),
-                    alg: "Ed25519".to_string(),
-                    public_key_jwk: public_key_jwk.clone(),
-                    student_name_hash: String::new(),
-                    new_pubkey_sha256: key_sha.clone(),
-                    nonce: nonce.clone(),
-                    ts: now,
-                    signature: sig,
-                };
-                match rebind_request_v2(&transport, &req).await {
-                    Ok(ok) => FlowPayload {
-                        ok: true,
-                        kind: ok.kind.to_string(),
-                        message: ok.message.to_string(),
-                        device_id: req.new_device_id.clone(),
-                        student_id_masked: ok.student_id_masked,
-                        request_id: ok.request_id.clone(),
-                        expires_at: ok.expires_at,
-                        new_pubkey_sha256: ok.new_pubkey_sha256.clone(),
-                        public_key_jwk: public_key_jwk.clone(),
-                    },
-                    Err(err) => FlowPayload {
-                        ok: false,
-                        kind: err.kind.to_string(),
-                        message: err.message.to_string(),
-                        device_id: req.new_device_id.clone(),
-                        student_id_masked: String::new(),
-                        request_id: String::new(),
-                        expires_at: 0,
-                        new_pubkey_sha256: key_sha.clone(),
-                        public_key_jwk: public_key_jwk.clone(),
-                    },
+                "approve" => {
+                    let canonical = build_rebind_approve_canonical(
+                        &args.request_id,
+                        &args.device_id,
+                        &args.new_device_id,
+                        &args.new_pubkey_sha256,
+                        &nonce,
+                        now,
+                    );
+                    let sig = b64u(&key.sign(canonical.as_bytes()));
+                    let req = RebindApproveV2Request {
+                        request_id: args.request_id.clone(),
+                        new_device_id: args.new_device_id.clone(),
+                        new_pubkey_sha256: args.new_pubkey_sha256.clone(),
+                        expires_at: args.expires_at,
+                        approver_device_id: args.device_id.clone(),
+                        student_id: args.student_id.clone(),
+                        nonce: nonce.clone(),
+                        ts: now,
+                        signature: sig,
+                    };
+                    match rebind_approve_v2(&transport, &req).await {
+                        Ok(ok) => FlowPayload {
+                            ok: true,
+                            kind: ok.kind.to_string(),
+                            message: ok.message.to_string(),
+                            device_id: ok.device_id.clone(),
+                            student_id_masked: ok.student_id_masked,
+                            request_id: req.request_id.clone(),
+                            expires_at: req.expires_at,
+                            new_pubkey_sha256: req.new_pubkey_sha256.clone(),
+                            public_key_jwk: public_key_jwk.clone(),
+                        },
+                        Err(err) => FlowPayload {
+                            ok: false,
+                            kind: err.kind.to_string(),
+                            message: err.message.to_string(),
+                            device_id: req.approver_device_id.clone(),
+                            student_id_masked: String::new(),
+                            request_id: req.request_id.clone(),
+                            expires_at: req.expires_at,
+                            new_pubkey_sha256: req.new_pubkey_sha256.clone(),
+                            public_key_jwk: public_key_jwk.clone(),
+                        },
+                    }
                 }
+                other => err_payload(&format!("未知模式：{other}")),
             }
-            "approve" => {
-                let canonical = build_rebind_approve_canonical(
-                    &args.request_id,
-                    &args.device_id,
-                    &args.new_device_id,
-                    &args.new_pubkey_sha256,
-                    &nonce,
-                    now,
-                );
-                let sig = b64u(&key.sign(canonical.as_bytes()));
-                let req = RebindApproveV2Request {
-                    request_id: args.request_id.clone(),
-                    new_device_id: args.new_device_id.clone(),
-                    new_pubkey_sha256: args.new_pubkey_sha256.clone(),
-                    expires_at: args.expires_at,
-                    approver_device_id: args.device_id.clone(),
-                    student_id: args.student_id.clone(),
-                    nonce: nonce.clone(),
-                    ts: now,
-                    signature: sig,
-                };
-                match rebind_approve_v2(&transport, &req).await {
-                    Ok(ok) => FlowPayload {
-                        ok: true,
-                        kind: ok.kind.to_string(),
-                        message: ok.message.to_string(),
-                        device_id: ok.device_id.clone(),
-                        student_id_masked: ok.student_id_masked,
-                        request_id: req.request_id.clone(),
-                        expires_at: req.expires_at,
-                        new_pubkey_sha256: req.new_pubkey_sha256.clone(),
-                        public_key_jwk: public_key_jwk.clone(),
-                    },
-                    Err(err) => FlowPayload {
-                        ok: false,
-                        kind: err.kind.to_string(),
-                        message: err.message.to_string(),
-                        device_id: req.approver_device_id.clone(),
-                        student_id_masked: String::new(),
-                        request_id: req.request_id.clone(),
-                        expires_at: req.expires_at,
-                        new_pubkey_sha256: req.new_pubkey_sha256.clone(),
-                        public_key_jwk: public_key_jwk.clone(),
-                    },
-                }
-            }
-            other => err_payload(&format!("未知模式：{other}")),
-        }
-    });
+        });
 
     print_payload(result);
 }

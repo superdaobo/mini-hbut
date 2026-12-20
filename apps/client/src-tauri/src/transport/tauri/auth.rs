@@ -1648,7 +1648,7 @@ pub(crate) async fn refresh_session(state: State<'_, AppState>) -> Result<UserIn
     // #351：keep-alive（约 20min）顺带后台轻量学习通补票；不阻塞本次返回
     let client_arc = state.client.clone();
     let sid = info.student_id.clone();
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let mut client = client_arc.write().await;
         match modules::chaoxing_sso::ensure_chaoxing_sso(
             &mut client,

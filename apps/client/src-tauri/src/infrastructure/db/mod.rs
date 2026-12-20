@@ -27,7 +27,9 @@ pub use cache::{
     delete_cache, delete_cache_by_prefix, get_cache, get_cache_async, merge_grade_teacher_cache,
     run_blocking, save_cache, save_cache_async,
 };
-pub use connection::open_db_connection;
+pub use connection::{
+    default_db_path, open_db_connection, resolve_db_path, set_default_db_path, DEFAULT_DB_FILENAME,
+};
 pub use credential::{
     migrate_session_passwords_v2, migrate_session_secrets_v1, CredMigrateReport,
     SessionSecretMigrationReport,

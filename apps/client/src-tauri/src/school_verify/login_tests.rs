@@ -97,13 +97,21 @@ fn approved() -> Reply {
     ))
 }
 
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("测试 Tokio 运行时初始化失败")
+        .block_on(future)
+}
+
 fn approve(
     transport: &FakeTransport,
     cookie: &str,
     request_id: &str,
     code: &str,
 ) -> SchoolLoginApproval {
-    tauri::async_runtime::block_on(run_school_login_approve(
+    block_on(run_school_login_approve(
         transport,
         &key(),
         &input(cookie),
@@ -212,9 +220,9 @@ fn invalid_link_never_touches_the_network() {
         (approval.ok, approval.reason.as_deref()),
         (false, Some(REASON_INVALID_LINK))
     );
-    let detail = tauri::async_runtime::block_on(fetch_login_detail(&transport, REQUEST_ID, "bad"));
+    let detail = block_on(fetch_login_detail(&transport, REQUEST_ID, "bad"));
     assert_eq!(detail.reason.as_deref(), Some(REASON_INVALID_LINK));
-    let denial = tauri::async_runtime::block_on(run_school_login_deny(&transport, "x", CODE));
+    let denial = block_on(run_school_login_deny(&transport, "x", CODE));
     assert_eq!(denial.reason.as_deref(), Some(REASON_INVALID_LINK));
     assert!(transport.requests().is_empty());
 }
@@ -410,7 +418,7 @@ fn detail_returns_only_known_public_fields() {
                "client": {"name": "Mini-HBUT 新认证测试应用\u{0007}"},
                "shared_fields": ["student_id", "verified_at", "approved_at", "device_id", "student_name"]}),
     ))]);
-    let detail = tauri::async_runtime::block_on(fetch_login_detail(&transport, REQUEST_ID, CODE));
+    let detail = block_on(fetch_login_detail(&transport, REQUEST_ID, CODE));
     assert!(detail.ok, "{detail:?}");
     assert_eq!(
         detail.client_name.as_deref(),
@@ -429,24 +437,23 @@ fn detail_returns_only_known_public_fields() {
 #[test]
 fn detail_failures_are_mapped() {
     let gone = FakeTransport::new(vec![reject(404, "request_not_found")]);
-    let detail = tauri::async_runtime::block_on(fetch_login_detail(&gone, REQUEST_ID, CODE));
+    let detail = block_on(fetch_login_detail(&gone, REQUEST_ID, CODE));
     assert_eq!(
         (detail.reason.as_deref(), detail.http_status),
         (Some("request_not_found"), Some(404))
     );
     let odd = FakeTransport::new(vec![Ok((200, json!({"ok": true, "status": "approved"})))]);
-    let detail = tauri::async_runtime::block_on(fetch_login_detail(&odd, REQUEST_ID, CODE));
+    let detail = block_on(fetch_login_detail(&odd, REQUEST_ID, CODE));
     assert_eq!(detail.reason.as_deref(), Some(REASON_BAD_RESPONSE));
     let offline = FakeTransport::new(vec![Err(TransportError::Decode("x".to_string()))]);
-    let detail = tauri::async_runtime::block_on(fetch_login_detail(&offline, REQUEST_ID, CODE));
+    let detail = block_on(fetch_login_detail(&offline, REQUEST_ID, CODE));
     assert_eq!(detail.reason.as_deref(), Some(REASON_BAD_RESPONSE));
 }
 
 #[test]
 fn deny_posts_only_the_code() {
     let transport = FakeTransport::new(vec![Ok((200, json!({"ok": true, "status": "denied"})))]);
-    let denial =
-        tauri::async_runtime::block_on(run_school_login_deny(&transport, REQUEST_ID, CODE));
+    let denial = block_on(run_school_login_deny(&transport, REQUEST_ID, CODE));
     assert!(denial.ok && denial.status == LOGIN_STATUS_DENIED);
     assert_eq!(
         transport.requests()[0],
@@ -456,7 +463,7 @@ fn deny_posts_only_the_code() {
         )
     );
     let wrong = FakeTransport::new(vec![reject(403, "code_invalid")]);
-    let denial = tauri::async_runtime::block_on(run_school_login_deny(&wrong, REQUEST_ID, CODE));
+    let denial = block_on(run_school_login_deny(&wrong, REQUEST_ID, CODE));
     assert_eq!(
         (denial.ok, denial.reason.as_deref()),
         (false, Some("code_invalid"))
@@ -500,7 +507,7 @@ fn manual_e2e_against_local_server() {
         campus_cookie: String::new(),
     };
     let now = crate::identity::v2_signature::now_unix;
-    let approval = tauri::async_runtime::block_on(run_school_login_approve(
+    let approval = block_on(run_school_login_approve(
         &transport,
         &key,
         &input,
@@ -515,7 +522,7 @@ fn manual_e2e_against_local_server() {
     );
     assert!(approval.ok, "{approval:?}");
     assert_eq!(approval.verify.as_ref().unwrap().status, STATUS_REUSED);
-    let denial = tauri::async_runtime::block_on(run_school_login_deny(
+    let denial = block_on(run_school_login_deny(
         &transport,
         &env("SV_E2E_DENY_ID"),
         &env("SV_E2E_DENY_CODE"),

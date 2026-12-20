@@ -114,26 +114,24 @@ pub(crate) async fn identity_school_verify(
         (name, client.school_session_cookie_header())
     };
     // keyring 是同步 blocking API（Windows CredRead 的既有经验），放 spawn_blocking
-    let key =
-        match tauri::async_runtime::spawn_blocking(|| DeviceKeyStore::real().create_if_missing())
-            .await
-        {
-            Ok(Ok(key)) => key,
-            Ok(Err(err)) => {
-                return Ok(SchoolVerifyPayload::failed(
-                    reason_for_identity_error(&err),
-                    None,
-                    false,
-                ))
-            }
-            Err(_) => {
-                return Ok(SchoolVerifyPayload::failed(
-                    REASON_DEVICE_KEY_UNAVAILABLE,
-                    None,
-                    false,
-                ))
-            }
-        };
+    let key = match tokio::task::spawn_blocking(|| DeviceKeyStore::real().create_if_missing()).await
+    {
+        Ok(Ok(key)) => key,
+        Ok(Err(err)) => {
+            return Ok(SchoolVerifyPayload::failed(
+                reason_for_identity_error(&err),
+                None,
+                false,
+            ))
+        }
+        Err(_) => {
+            return Ok(SchoolVerifyPayload::failed(
+                REASON_DEVICE_KEY_UNAVAILABLE,
+                None,
+                false,
+            ))
+        }
+    };
     let base = resolve_base(
         allow_local_service(),
         std::env::var(LOCAL_BASE_ENV).ok().as_deref(),

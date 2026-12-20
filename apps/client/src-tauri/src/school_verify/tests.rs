@@ -86,8 +86,16 @@ fn reject(code: u16, reason: &str) -> Reply {
     Ok((code, json!({"ok": false, "reason": reason})))
 }
 
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("测试 Tokio 运行时初始化失败")
+        .block_on(future)
+}
+
 fn run(transport: &FakeTransport, input: &VerifyInput) -> SchoolVerifyPayload {
-    tauri::async_runtime::block_on(run_school_verify(transport, &key(), input, &now))
+    block_on(run_school_verify(transport, &key(), input, &now))
 }
 
 /// 按服务端的方式用请求体里的字段重建 canonical 并验签：证明服务端收到的签名一定成立。
@@ -472,7 +480,7 @@ fn golden_request_body_matches_the_cross_repo_fixture() {
         campus_cookie: String::new(),
     };
     let fixed_now = move || ts;
-    let out = tauri::async_runtime::block_on(run_school_verify(&t, &key(), &input, &fixed_now));
+    let out = block_on(run_school_verify(&t, &key(), &input, &fixed_now));
     assert!(out.ok);
     let reqs = t.requests();
     assert_eq!(reqs[0].1, json!({"device_id": request["device_id"]}));

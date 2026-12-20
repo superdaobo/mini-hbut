@@ -490,7 +490,6 @@ mod tests {
     /// 1. 空库 migration：init_db 后 personal_events 表与索引存在。
     #[test]
     fn empty_db_migration_creates_personal_events() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("migrate_empty");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init");
@@ -515,7 +514,6 @@ mod tests {
     ///    自定义课程数据不丢。
     #[test]
     fn legacy_db_upgrades_in_place_without_losing_custom_courses() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("legacy_upgrade");
         let _ = std::fs::remove_file(&path);
         {
@@ -571,7 +569,6 @@ mod tests {
     /// 3. init_db 幂等：连跑两次不报错，schema_migrations 行数稳定（1,2,3,5,6,7）。
     #[test]
     fn init_db_is_idempotent_with_schedule_event_version() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("idempotent");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init 1");
@@ -591,7 +588,6 @@ mod tests {
     ///    未填写的可空文本列读回空串。
     #[test]
     fn add_and_get_roundtrip_with_and_without_reminder() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("roundtrip");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init");
@@ -629,7 +625,6 @@ mod tests {
     /// 5. 区间查询边界：区间内包含、区间外排除、首尾边界包含。
     #[test]
     fn list_range_includes_bounds_and_excludes_outside() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("range");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init");
@@ -685,7 +680,6 @@ mod tests {
     /// 6. 全量查询：只返回当前账号，且按 date/start_time/id 稳定排序。
     #[test]
     fn list_all_is_sorted_and_scoped_by_student() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("list_all");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init");
@@ -705,7 +699,6 @@ mod tests {
     /// 7. 云快照替换：当前账号原子 replace；空快照清空；其他账号不受影响。
     #[test]
     fn replace_all_is_atomic_and_does_not_touch_other_students() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("replace_all");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init");
@@ -746,7 +739,6 @@ mod tests {
     /// 8. 快照中有重复 id 时整个事务回滚，旧数据不会被删一半。
     #[test]
     fn replace_all_rolls_back_on_duplicate_ids() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("replace_rollback");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init");
@@ -767,7 +759,6 @@ mod tests {
 
     #[test]
     fn guarded_replace_preserves_changes_made_after_reading() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("replace_revision");
         init_db(&path).expect("init");
         let student_id = "2510231000";
@@ -795,7 +786,6 @@ mod tests {
     /// 9. update 生效且受影响行数为 1；跨账号 update 不生效（行数 0）。
     #[test]
     fn update_applies_and_reports_affected_rows() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("update");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init");
@@ -833,7 +823,6 @@ mod tests {
     /// 7. delete 生效、受影响行数为 1，再 get 返回 None。
     #[test]
     fn delete_removes_row_and_get_returns_none() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("delete");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init");
@@ -857,7 +846,6 @@ mod tests {
     /// 8. 多账号隔离：A 查不到 B 的日程，A 也删不掉 B 的。
     #[test]
     fn students_are_isolated_on_list_get_and_delete() {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = temp_db_path("isolation");
         let _ = std::fs::remove_file(&path);
         init_db(&path).expect("init");

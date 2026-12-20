@@ -422,14 +422,14 @@ mod tests {
     }
 
     /// 验收①：首次登记成功路径 + **真的把本机材料发出去了**。
-    #[test]
-    fn enroll_success_sends_local_material_and_maps_kind() {
+    #[tokio::test]
+    async fn enroll_success_sends_local_material_and_maps_kind() {
         let t = FakeTransport::new(vec![(
             200,
             json!({"ok": true, "status": "active", "device_id": "device-new-0001", "bound_by": "first_claim", "student_id_masked": "2510***"}),
         )]);
         let req = enroll_req();
-        let out = tauri::async_runtime::block_on(enroll_v2(&t, &req)).expect("登记应成功");
+        let out = enroll_v2(&t, &req).await.expect("登记应成功");
         assert_eq!(out.kind, KIND_FIRST_CLAIM_OK);
         assert_eq!(out.message, "设备登记成功，本机已成为该学号的受信任设备");
         assert_eq!(out.device_id, "device-new-0001");
@@ -445,13 +445,13 @@ mod tests {
     }
 
     /// 验收①：学号已被占 → 引导换机（kind 与文案可读，且不含学号明文）。
-    #[test]
-    fn enroll_student_taken_maps_to_readable_guidance() {
+    #[tokio::test]
+    async fn enroll_student_taken_maps_to_readable_guidance() {
         let t = FakeTransport::new(vec![(
             409,
             json!({"ok": false, "reason": "student_active_on_other_device", "student_id_masked": "2510***"}),
         )]);
-        let err = tauri::async_runtime::block_on(enroll_v2(&t, &enroll_req())).unwrap_err();
+        let err = enroll_v2(&t, &enroll_req()).await.unwrap_err();
         assert_eq!(err.kind, KIND_STUDENT_TAKEN);
         assert!(
             err.message.contains("旧设备"),
@@ -461,13 +461,13 @@ mod tests {
         assert!(!err.message.contains("2510231106"), "文案不得含学号明文");
     }
 
-    #[test]
-    fn enroll_idempotent_maps_to_already_registered() {
+    #[tokio::test]
+    async fn enroll_idempotent_maps_to_already_registered() {
         let t = FakeTransport::new(vec![(
             200,
             json!({"ok": true, "status": "active", "action": "idempotent", "student_id_masked": "2510***"}),
         )]);
-        let out = tauri::async_runtime::block_on(enroll_v2(&t, &enroll_req())).unwrap();
+        let out = enroll_v2(&t, &enroll_req()).await.unwrap();
         assert_eq!(out.kind, KIND_ALREADY_REGISTERED);
     }
 
@@ -486,13 +486,13 @@ mod tests {
     }
 
     /// 验收②（新设备侧）：发起换机只拿到 pending + request_id，**不产生任何绑定变更**。
-    #[test]
-    fn rebind_request_pending_returns_request_id_only() {
+    #[tokio::test]
+    async fn rebind_request_pending_returns_request_id_only() {
         let t = FakeTransport::new(vec![(
             200,
             json!({"ok": true, "status": "pending", "request_id": "d".repeat(32), "expires_at": 1_794_260_900i64, "student_id_masked": "2510***"}),
         )]);
-        let out = tauri::async_runtime::block_on(rebind_request_v2(&t, &rebind_req())).unwrap();
+        let out = rebind_request_v2(&t, &rebind_req()).await.unwrap();
         assert_eq!(out.kind, KIND_REQUEST_PENDING);
         assert_eq!(out.request_id, "d".repeat(32));
         assert_eq!(out.expires_at, 1_794_260_900);
@@ -500,20 +500,20 @@ mod tests {
         assert_eq!(t.calls()[0].0, "/identity/device/rebind/request");
     }
 
-    #[test]
-    fn rebind_request_pending_without_request_id_is_not_success() {
+    #[tokio::test]
+    async fn rebind_request_pending_without_request_id_is_not_success() {
         let t = FakeTransport::new(vec![(200, json!({"ok": true, "status": "pending"}))]);
-        let err = tauri::async_runtime::block_on(rebind_request_v2(&t, &rebind_req())).unwrap_err();
+        let err = rebind_request_v2(&t, &rebind_req()).await.unwrap_err();
         assert_eq!(err.kind, KIND_UNKNOWN, "契约违背不得当成成功");
     }
 
-    #[test]
-    fn rebind_request_no_active_device_maps_to_guidance() {
+    #[tokio::test]
+    async fn rebind_request_no_active_device_maps_to_guidance() {
         let t = FakeTransport::new(vec![(
             400,
             json!({"ok": false, "reason": "rebind_no_active_device", "student_id_masked": "2510***"}),
         )]);
-        let err = tauri::async_runtime::block_on(rebind_request_v2(&t, &rebind_req())).unwrap_err();
+        let err = rebind_request_v2(&t, &rebind_req()).await.unwrap_err();
         assert_eq!(err.kind, KIND_NO_ACTIVE_DEVICE);
         assert!(err.message.contains("首次登记"));
     }
@@ -533,13 +533,13 @@ mod tests {
     }
 
     /// 验收②（旧设备侧）：批准成功 → `approved`；服务端拒绝冒充 → `approver_mismatch`（不透传原文）。
-    #[test]
-    fn approve_success_and_mismatch_mapping() {
+    #[tokio::test]
+    async fn approve_success_and_mismatch_mapping() {
         let t = FakeTransport::new(vec![(
             200,
             json!({"ok": true, "status": "active", "device_id": "device-new-0001", "bound_by": "rebind_approved", "student_id_masked": "2510***"}),
         )]);
-        let out = tauri::async_runtime::block_on(rebind_approve_v2(&t, &approve_req())).unwrap();
+        let out = rebind_approve_v2(&t, &approve_req()).await.unwrap();
         assert_eq!(out.kind, KIND_APPROVED);
         assert_eq!(out.device_id, "device-new-0001");
 
@@ -547,8 +547,7 @@ mod tests {
             409,
             json!({"ok": false, "reason": "rebind_approver_mismatch", "detail": "内部细节不该出现"}),
         )]);
-        let err =
-            tauri::async_runtime::block_on(rebind_approve_v2(&t2, &approve_req())).unwrap_err();
+        let err = rebind_approve_v2(&t2, &approve_req()).await.unwrap_err();
         assert_eq!(err.kind, KIND_APPROVER_MISMATCH);
         assert!(!err.message.contains("内部细节"), "不得透传服务端细节");
     }
@@ -620,14 +619,14 @@ mod tests {
         }
     }
 
-    #[test]
-    fn network_and_malformed_body_map_to_stable_kinds() {
+    #[tokio::test]
+    async fn network_and_malformed_body_map_to_stable_kinds() {
         let t = FakeTransport::new(vec![]);
-        let err = tauri::async_runtime::block_on(enroll_v2(&t, &enroll_req())).unwrap_err();
+        let err = enroll_v2(&t, &enroll_req()).await.unwrap_err();
         assert_eq!(err.kind, KIND_NETWORK);
 
         let t2 = FakeTransport::new(vec![(500, Value::Null)]);
-        let err2 = tauri::async_runtime::block_on(enroll_v2(&t2, &enroll_req())).unwrap_err();
+        let err2 = enroll_v2(&t2, &enroll_req()).await.unwrap_err();
         assert_eq!(err2.kind, KIND_SERVICE_UNAVAILABLE);
     }
 

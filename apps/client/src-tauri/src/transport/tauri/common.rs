@@ -22,7 +22,7 @@ pub(crate) fn spawn_chaoxing_sso_warmup(client_arc: Arc<RwLock<HbutClient>>, stu
     if sid.is_empty() {
         return;
     }
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let mut client = client_arc.write().await;
         modules::chaoxing_sso::preheat_after_portal_login(&mut client, &sid).await;
     });
@@ -36,7 +36,7 @@ pub(crate) fn spawn_electricity_session_warmup(
     if session_key.trim().is_empty() {
         return;
     }
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let (cookies, one_code_token, refresh_token, expires_at) = {
             let mut client = client_arc.write().await;
             let token = match client.ensure_electricity_token().await {
