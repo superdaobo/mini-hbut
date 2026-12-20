@@ -2,12 +2,16 @@
 
 use base64::{engine::general_purpose, Engine as _};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::Duration;
+#[cfg(target_os = "android")]
 use tauri::path::BaseDirectory;
+#[cfg(not(target_os = "windows"))]
 use tauri::Manager;
 
 use crate::modules;
 use crate::modules::module_bundle::OpenModuleBundleWindowRequest;
+use crate::ports::CorePorts;
 
 #[cfg(target_os = "android")]
 fn notify_android_media_scanner(
@@ -59,16 +63,13 @@ fn notify_android_media_scanner(
 
 #[tauri::command]
 pub(crate) async fn download_deyihei_font(
-    app: tauri::AppHandle,
+    ports: tauri::State<'_, Arc<CorePorts>>,
     url: Option<String>,
     urls: Option<Vec<String>>,
     force: Option<bool>,
 ) -> Result<String, String> {
     let force = force.unwrap_or(false);
-    let cache_dir = app
-        .path()
-        .resolve("fonts", BaseDirectory::AppCache)
-        .map_err(|e| format!("resolve cache dir failed: {}", e))?;
+    let cache_dir = ports.paths.app_cache_dir()?.join("fonts");
     tokio::fs::create_dir_all(&cache_dir)
         .await
         .map_err(|e| format!("create cache dir failed: {}", e))?;
@@ -172,12 +173,12 @@ pub(crate) struct FontDownloadPayload {
 
 #[tauri::command]
 pub(crate) async fn download_deyihei_font_payload(
-    app: tauri::AppHandle,
+    ports: tauri::State<'_, Arc<CorePorts>>,
     url: Option<String>,
     urls: Option<Vec<String>>,
     force: Option<bool>,
 ) -> Result<FontDownloadPayload, String> {
-    let path = download_deyihei_font(app, url, urls, force).await?;
+    let path = download_deyihei_font(ports, url, urls, force).await?;
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|e| format!("read font file failed: {}", e))?;
@@ -190,16 +191,13 @@ pub(crate) async fn download_deyihei_font_payload(
 /// 通用远程字体下载命令：接受 URL 列表和缓存文件名，下载后返回 base64
 #[tauri::command]
 pub(crate) async fn download_remote_font_payload(
-    app: tauri::AppHandle,
+    ports: tauri::State<'_, Arc<CorePorts>>,
     urls: Vec<String>,
     cache_name: String,
     force: Option<bool>,
 ) -> Result<FontDownloadPayload, String> {
     let force = force.unwrap_or(false);
-    let cache_dir = app
-        .path()
-        .resolve("fonts", BaseDirectory::AppCache)
-        .map_err(|e| format!("resolve cache dir failed: {}", e))?;
+    let cache_dir = ports.paths.app_cache_dir()?.join("fonts");
     tokio::fs::create_dir_all(&cache_dir)
         .await
         .map_err(|e| format!("create cache dir failed: {}", e))?;
@@ -529,16 +527,13 @@ pub(crate) fn save_export_file_impl(
 
 #[tauri::command]
 pub(crate) async fn cache_remote_image(
-    app: tauri::AppHandle,
+    ports: tauri::State<'_, Arc<CorePorts>>,
     cache_key: String,
     url: String,
     force: Option<bool>,
 ) -> Result<RemoteImageCachePayload, String> {
     // 缓存目录固定放到 AppCache/maps，避免污染业务数据目录
-    let cache_dir = app
-        .path()
-        .resolve("maps", BaseDirectory::AppCache)
-        .map_err(|e| format!("resolve map cache dir failed: {}", e))?;
+    let cache_dir = ports.paths.app_cache_dir()?.join("maps");
     tokio::fs::create_dir_all(&cache_dir)
         .await
         .map_err(|e| format!("create map cache dir failed: {}", e))?;
@@ -628,11 +623,11 @@ pub(crate) struct PrepareModuleBundleRequest {
 
 #[tauri::command]
 pub(crate) async fn prepare_module_bundle(
-    app: tauri::AppHandle,
+    ports: tauri::State<'_, Arc<CorePorts>>,
     request: PrepareModuleBundleRequest,
 ) -> Result<serde_json::Value, String> {
-    let prepared = modules::module_bundle::prepare_module_bundle(
-        &app,
+    let prepared = modules::module_bundle::prepare_module_bundle_with_host(
+        ports.modules.as_ref(),
         modules::module_bundle::ModuleBundlePrepareRequest {
             channel: request.channel,
             module_id: request.module_id,

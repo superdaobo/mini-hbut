@@ -9,8 +9,11 @@
 //! - 零泄露：本模块只做序列化/反序列化，任何路径不打印、不 Debug 会话内容
 //!   （`OidcSession` 故意不 derive `Debug`）。
 
+use std::sync::Arc;
+
 use super::keyring::{KeyringLike, RealKeyring};
 use super::sign_canonical::mask_student_id;
+use crate::ports::SecretStore;
 
 /// OIDC 会话的 Keyring 逻辑 key（P2-4 固定；与设备密钥的 `mini-hbut-identity` 隔离）。
 pub const OIDC_KEYRING_SERVICE: &str = "mini-hbut-identity-oidc";
@@ -80,6 +83,17 @@ impl OidcSessionStore {
     /// 测试/注入用：自定义 KeyringLike 实现。
     pub fn with_keyring(keyring: Box<dyn KeyringLike>) -> Self {
         Self { keyring }
+    }
+
+    /// 通过统一 `ports::SecretStore` 边界构造（支持跨宿主注入，自动复用分片能力）。
+    pub fn with_secret_store(store: Arc<dyn SecretStore>) -> Self {
+        #[cfg(target_os = "android")]
+        let entry =
+            RealKeyring::with_secret_store(store, OIDC_KEYRING_SERVICE, OIDC_KEYRING_ACCOUNT);
+        #[cfg(not(target_os = "android"))]
+        let entry =
+            RealKeyring::chunked_with_store(store, OIDC_KEYRING_SERVICE, OIDC_KEYRING_ACCOUNT);
+        Self::with_keyring(Box::new(entry))
     }
 
     /// 保存会话（**只在 keyring 可用时写**）：
@@ -470,5 +484,33 @@ mod tests {
         assert_eq!(loaded.refresh_token, big.refresh_token);
         assert_eq!(loaded.student_name, big.student_name);
         del_res.expect("清理测试分片必须成功");
+    }
+
+    #[test]
+    fn oidc_session_store_works_with_injected_secret_store() {
+        use crate::ports::testing::{FailingSecretStore, InMemorySecretStore};
+
+        let secret_store = Arc::new(InMemorySecretStore::new());
+        let store = OidcSessionStore::with_secret_store(secret_store.clone());
+        let big = large_casdoor_session();
+        store
+            .save(&big)
+            .expect("经统一 SecretStore 写入长会话应成功");
+        let loaded = store
+            .load()
+            .expect("读取长会话应成功")
+            .expect("应读回完整长会话");
+        assert_eq!(loaded.access_token, big.access_token);
+        assert_eq!(loaded.refresh_token, big.refresh_token);
+        assert_eq!(loaded.student_name, big.student_name);
+        store.delete().expect("清理长会话应成功");
+        assert!(store.load().expect("删除后再读").is_none());
+
+        let failing =
+            OidcSessionStore::with_secret_store(Arc::new(FailingSecretStore::new("锁定")));
+        assert!(matches!(
+            failing.save(&big),
+            Err(OidcSessionError::Unavailable(_))
+        ));
     }
 }

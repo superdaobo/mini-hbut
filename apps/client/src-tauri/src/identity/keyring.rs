@@ -9,6 +9,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 
 use crate::identity::device_key::{KEYRING_ACCOUNT, KEYRING_SERVICE};
+use crate::ports::{default_identity_secret_store, SecretStore};
 
 /// Windows Credential Manager 单条目硬上限为 `CRED_MAX_CREDENTIAL_BLOB_SIZE = 2560` 字节，
 /// `keyring-rs` 在 Windows 上以 UTF-16LE 写入（2 字节 / UTF-16 码元，上限 1280 码元）。
@@ -28,8 +29,10 @@ pub trait KeyringLike: Send + Sync {
     fn delete_secret(&self) -> Result<(), String>;
 }
 
-/// 生产实现：包装 `keyring::Entry`（Windows Credential Manager / macOS Keychain / Linux Secret Service）。
+/// 生产实现：委托统一的 `ports::SecretStore` 边界（默认 `OsKeyringSecretStore`，
+/// 覆盖 Windows Credential Manager / macOS & iOS Keychain / Linux Secret Service / Android Keystore）。
 pub struct RealKeyring {
+    store: Arc<dyn SecretStore>,
     service: String,
     account: String,
 }
@@ -40,9 +43,15 @@ impl RealKeyring {
         Self::with_account(KEYRING_SERVICE, KEYRING_ACCOUNT)
     }
 
-    /// 测试/扩展用：指定 service/account。
+    /// 测试/扩展用：使用默认统一 `SecretStore` 并指定 service/account。
     pub fn with_account(service: &str, account: &str) -> Self {
+        Self::with_secret_store(default_identity_secret_store(), service, account)
+    }
+
+    /// 通过显式 `SecretStore` 边界构造（用于自定义宿主如未来鸿蒙 Asset Store Kit 或测试替身）。
+    pub fn with_secret_store(store: Arc<dyn SecretStore>, service: &str, account: &str) -> Self {
         Self {
+            store,
             service: service.to_string(),
             account: account.to_string(),
         }
@@ -50,16 +59,27 @@ impl RealKeyring {
 
     /// 创建支持透明分片的生产 Keyring（规避 Windows Credential Manager 2560 字节单条目上限）。
     pub fn chunked(service: &str, account: &str) -> ChunkedKeyring {
+        Self::chunked_with_store(default_identity_secret_store(), service, account)
+    }
+
+    /// 在显式 `SecretStore` 边界之上创建支持透明分片的 Keyring。
+    pub fn chunked_with_store(
+        store: Arc<dyn SecretStore>,
+        service: &str,
+        account: &str,
+    ) -> ChunkedKeyring {
         let svc = service.to_string();
         ChunkedKeyring::new(
             account.to_string(),
             MAX_KEYRING_CHUNK_UTF16_UNITS,
-            Arc::new(move |acct: &str| Box::new(RealKeyring::with_account(&svc, acct))),
+            Arc::new(move |acct: &str| {
+                Box::new(RealKeyring::with_secret_store(
+                    Arc::clone(&store),
+                    &svc,
+                    acct,
+                ))
+            }),
         )
-    }
-
-    fn entry(&self) -> Result<keyring::Entry, String> {
-        open_platform_entry(&self.service, &self.account)
     }
 }
 
@@ -284,25 +304,6 @@ impl KeyringLike for ChunkedKeyring {
     }
 }
 
-/// 按平台打开 keyring Entry（#668/#669）。
-///
-/// - Windows：显式 target（`{account}.{service}`），规避部分系统版本上
-///   CredWrite 后同 service/account 默认寻址不可见的问题；
-/// - 其余平台（macOS/iOS Keychain、Linux Secret Service）：标准 service/account。
-///   Apple Security 框架不接受任意自定义 target（报「Attribute target is invalid:
-///   … is not User, System, Common, or Dynamic」），必须走默认寻址。
-pub(crate) fn open_platform_entry(service: &str, account: &str) -> Result<keyring::Entry, String> {
-    #[cfg(target_os = "windows")]
-    {
-        let target = format!("{}.{}", account, service);
-        keyring::Entry::new_with_target(&target, service, account).map_err(|e| e.to_string())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        keyring::Entry::new(service, account).map_err(|e| e.to_string())
-    }
-}
-
 impl Default for RealKeyring {
     fn default() -> Self {
         Self::new()
@@ -311,26 +312,15 @@ impl Default for RealKeyring {
 
 impl KeyringLike for RealKeyring {
     fn get_secret(&self) -> Result<Option<String>, String> {
-        let entry = self.entry()?;
-        match entry.get_password() {
-            Ok(value) => Ok(Some(value)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(err) => Err(err.to_string()),
-        }
+        self.store.get_secret(&self.service, &self.account)
     }
 
     fn set_secret(&self, value: &str) -> Result<(), String> {
-        let entry = self.entry()?;
-        entry.set_password(value).map_err(|e| e.to_string())
+        self.store.set_secret(&self.service, &self.account, value)
     }
 
     fn delete_secret(&self) -> Result<(), String> {
-        let entry = self.entry()?;
-        match entry.delete_credential() {
-            Ok(()) => Ok(()),
-            Err(keyring::Error::NoEntry) => Ok(()),
-            Err(err) => Err(err.to_string()),
-        }
+        self.store.delete_secret(&self.service, &self.account)
     }
 }
 

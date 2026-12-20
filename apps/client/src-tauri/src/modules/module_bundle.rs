@@ -1,3 +1,4 @@
+use crate::ports::ModuleHost;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use sha2::{Digest, Sha256};
@@ -16,7 +17,7 @@ const DEFAULT_BRIDGE_PORT: u16 = 4399;
 /// #1165 T04：模块静态内容独立端口（与业务 API 不同 origin）。
 /// 该端口由 `http_server` 单独监听，只提供 `/module_bundle/content/*`。
 const DEFAULT_MODULE_CONTENT_PORT: u16 = 4398;
-const MODULE_CACHE_ROOT: &str = "more_modules";
+pub(crate) const MODULE_CACHE_ROOT: &str = "more_modules";
 const REMOTE_MODULE_CDN_HOST: &str = "hbut.6661111.xyz";
 const LOCAL_MODULE_REDIRECT_ENV: &str = "HBUT_DEBUG_LOCAL_MODULE_REDIRECT";
 const CACHE_META_FILE: &str = ".module-cache-meta.json";
@@ -223,21 +224,13 @@ fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-fn module_cache_dir(
-    app: &AppHandle,
+fn module_cache_dir_in(
+    cache_root: &Path,
     channel: &str,
     module_id: &str,
     version: &str,
-) -> Result<PathBuf, String> {
-    app.path()
-        .app_cache_dir()
-        .map_err(|e| format!("获取应用缓存目录失败: {}", e))
-        .map(|dir| {
-            dir.join(MODULE_CACHE_ROOT)
-                .join(channel)
-                .join(module_id)
-                .join(version)
-        })
+) -> PathBuf {
+    cache_root.join(channel).join(module_id).join(version)
 }
 
 fn candidate_entry_paths(requested: &str) -> Vec<String> {
@@ -404,8 +397,9 @@ fn write_bundle_archive(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     .map(|_| ())
 }
 
-pub async fn prepare_module_bundle(
-    app: &AppHandle,
+/// 宿主无关的模块包准备入口（通过 `ports::ModuleHost` 注入缓存根目录，零 `AppHandle` 依赖）。
+pub async fn prepare_module_bundle_with_host(
+    host: &dyn ModuleHost,
     req: ModuleBundlePrepareRequest,
 ) -> Result<ModuleBundlePrepareResult, String> {
     let channel = normalize_channel(&req.channel)?;
@@ -428,8 +422,8 @@ pub async fn prepare_module_bundle(
     } else {
         req.module_name.trim().to_string()
     };
-    let cache_dir = module_cache_dir(app, &channel, &module_id, &version)?;
-    let cache_root = module_cache_root(app)?;
+    let cache_root = host.module_cache_root()?;
+    let cache_dir = module_cache_dir_in(&cache_root, &channel, &module_id, &version);
 
     // ── #1166 T05：清单验签（先于一切下载/解包） ─────────────────────────
     //
@@ -600,6 +594,15 @@ pub async fn prepare_module_bundle(
     })
 }
 
+/// Tauri 兼容薄包装：将 `AppHandle` 适配为 `TauriModuleHost` 后调用宿主无关核心逻辑。
+pub async fn prepare_module_bundle(
+    app: &AppHandle,
+    req: ModuleBundlePrepareRequest,
+) -> Result<ModuleBundlePrepareResult, String> {
+    let host = crate::transport::tauri::ports_adapter::TauriModuleHost::new(app.clone());
+    prepare_module_bundle_with_host(&host, req).await
+}
+
 /// #1166 T05：解析并校验清单。
 ///
 /// - `manifest` 存在 → 解析 → 字段与请求一致 → 验签 → 协议 → 防回放；
@@ -691,9 +694,9 @@ fn signature_policy_enforced() -> bool {
     }
 }
 
-/// 验证缓存包，或在安卓直开官方页面时离线验证签名。前端提供的身份声明无效。
-pub fn read_verified_cached_manifest(
-    app: &AppHandle,
+/// 验证缓存包，或在安卓直开官方页面时离线验证签名（通过 `ModuleHost` 注入目录，零 `AppHandle` 依赖）。
+pub fn read_verified_cached_manifest_with_host(
+    host: &dyn ModuleHost,
     channel: &str,
     module_id: &str,
     version: &str,
@@ -703,11 +706,11 @@ pub fn read_verified_cached_manifest(
     let channel = normalize_channel(channel).ok()?;
     let module_id = sanitize_storage_segment(module_id, "module_id").ok()?;
     let version = sanitize_storage_segment(version, "version").ok()?;
-    let root = module_cache_root(app).ok()?;
+    let root = host.module_cache_root().ok()?;
     if let Some(raw) = remote_manifest {
         return verify_remote_entry(&root, &channel, &module_id, &version, frame_url, raw);
     }
-    let cache_dir = module_cache_dir(app, &channel, &module_id, &version).ok()?;
+    let cache_dir = module_cache_dir_in(&root, &channel, &module_id, &version);
     let metadata = read_cache_metadata(&cache_dir)?;
     let raw = metadata.manifest?;
     let manifest: crate::modules::module_manifest::ModuleManifest =
@@ -736,6 +739,26 @@ pub fn read_verified_cached_manifest(
     }
     crate::modules::module_manifest::record_signed_release(&root, &channel, &manifest).ok()?;
     Some(manifest)
+}
+
+/// Tauri 兼容薄包装：将 `AppHandle` 适配为 `TauriModuleHost` 后调用宿主无关核心逻辑。
+pub fn read_verified_cached_manifest(
+    app: &AppHandle,
+    channel: &str,
+    module_id: &str,
+    version: &str,
+    frame_url: &str,
+    remote_manifest: Option<serde_json::Value>,
+) -> Option<crate::modules::module_manifest::ModuleManifest> {
+    let host = crate::transport::tauri::ports_adapter::TauriModuleHost::new(app.clone());
+    read_verified_cached_manifest_with_host(
+        &host,
+        channel,
+        module_id,
+        version,
+        frame_url,
+        remote_manifest,
+    )
 }
 
 fn verify_remote_entry(
@@ -800,16 +823,9 @@ fn matches_frame_url(frame_url: &str, local: &str, remote: &str) -> bool {
         })
 }
 
-/// 模块缓存根目录（`app_cache_dir/more_modules`）。
-fn module_cache_root(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_cache_dir()
-        .map(|dir| dir.join(MODULE_CACHE_ROOT))
-        .map_err(|e| format!("获取应用缓存目录失败: {}", e))
-}
-
-pub fn resolve_module_bundle_file(
-    app: &AppHandle,
+/// 宿主无关的模块静态文件解析入口（通过 `ports::ModuleHost` 注入目录，零 `AppHandle` 依赖）。
+pub fn resolve_module_bundle_file_with_host(
+    host: &dyn ModuleHost,
     channel: &str,
     module_id: &str,
     version: &str,
@@ -818,7 +834,8 @@ pub fn resolve_module_bundle_file(
     let channel = normalize_channel(channel)?;
     let module_id = sanitize_storage_segment(module_id, "module_id")?;
     let version = sanitize_storage_segment(version, "version")?;
-    let cache_dir = module_cache_dir(app, &channel, &module_id, &version)?;
+    let cache_root = host.module_cache_root()?;
+    let cache_dir = module_cache_dir_in(&cache_root, &channel, &module_id, &version);
     if !cache_dir.exists() {
         return Err("模块缓存不存在，请先准备模块包".to_string());
     }
@@ -843,6 +860,18 @@ pub fn resolve_module_bundle_file(
         return Err(format!("模块文件不存在：{}", target.display()));
     }
     Ok(target)
+}
+
+/// Tauri 兼容薄包装：将 `AppHandle` 适配为 `TauriModuleHost` 后调用宿主无关核心逻辑。
+pub fn resolve_module_bundle_file(
+    app: &AppHandle,
+    channel: &str,
+    module_id: &str,
+    version: &str,
+    rel_path: Option<&str>,
+) -> Result<PathBuf, String> {
+    let host = crate::transport::tauri::ports_adapter::TauriModuleHost::new(app.clone());
+    resolve_module_bundle_file_with_host(&host, channel, module_id, version, rel_path)
 }
 
 #[cfg(desktop)]
@@ -1290,5 +1319,100 @@ mod t05_signature_and_unpack_tests {
         assert_eq!(fs::read(root.join("bundle.zip")).unwrap(), previous);
         assert_eq!(fs::read(root.join("index.html")).unwrap(), [b'a'; 3]);
         assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn resolve_module_bundle_file_works_with_static_module_host_without_app_handle() {
+        use crate::ports::testing::StaticModuleHost;
+
+        let temp = tempfile::tempdir().unwrap();
+        let host = StaticModuleHost::new(temp.path());
+        let bundle_dir = temp.path().join("main").join("demo-mod").join("1.0.0");
+        fs::create_dir_all(bundle_dir.join("assets")).unwrap();
+        fs::write(bundle_dir.join("index.html"), b"<html>ok</html>").unwrap();
+        fs::write(bundle_dir.join("assets/app.js"), b"console.log(1);").unwrap();
+        fs::write(bundle_dir.join("bundle.zip"), b"secret-zip").unwrap();
+
+        let entry = resolve_module_bundle_file_with_host(&host, "main", "demo-mod", "1.0.0", None)
+            .expect("默认入口应可脱离 AppHandle 解析");
+        assert_eq!(entry, bundle_dir.join("index.html"));
+
+        let asset = resolve_module_bundle_file_with_host(
+            &host,
+            "main",
+            "demo-mod",
+            "1.0.0",
+            Some("assets/app.js"),
+        )
+        .expect("子资源应可脱离 AppHandle 解析");
+        assert_eq!(asset, bundle_dir.join("assets/app.js"));
+
+        // 安全守卫：非公开文件与路径穿越必须被拦截
+        assert!(resolve_module_bundle_file_with_host(
+            &host,
+            "main",
+            "demo-mod",
+            "1.0.0",
+            Some("bundle.zip"),
+        )
+        .is_err());
+        assert!(resolve_module_bundle_file_with_host(
+            &host,
+            "main",
+            "demo-mod",
+            "1.0.0",
+            Some("../escape.txt"),
+        )
+        .is_err());
+    }
+
+    #[tokio::test]
+    async fn prepare_module_bundle_hits_cache_with_static_module_host_without_app_handle() {
+        use crate::ports::testing::StaticModuleHost;
+
+        let temp = tempfile::tempdir().unwrap();
+        let host = StaticModuleHost::new(temp.path());
+        let cache_dir = temp.path().join("main").join("demo-cache").join("2.1.0");
+        let payload = zip_with_entries(&[("index.html", 12)]);
+        let sha = sha256_hex(&payload);
+        let metadata = ModuleBundleCacheMetadata {
+            version: "2.1.0".to_string(),
+            package_sha256: sha.clone(),
+            min_compatible_version: "1.5.0".to_string(),
+            entry_path: "index.html".to_string(),
+            manifest: None,
+            release_seq: 0,
+        };
+        archive::install(
+            &cache_dir,
+            test_bundle_file(&cache_dir, &payload),
+            "index.html",
+            metadata,
+            || Ok(()),
+        )
+        .unwrap();
+
+        let prepared = prepare_module_bundle_with_host(
+            &host,
+            ModuleBundlePrepareRequest {
+                channel: "main".to_string(),
+                module_id: "demo-cache".to_string(),
+                version: "2.1.0".to_string(),
+                package_url: String::new(),
+                package_urls: Vec::new(),
+                package_sha256: sha,
+                min_compatible_version: "1.5.0".to_string(),
+                entry_path: "index.html".to_string(),
+                module_name: "演示模块".to_string(),
+                manifest: None,
+            },
+        )
+        .await
+        .expect("无 AppHandle 下应命中本地缓存并返回准备结果");
+        assert_eq!(prepared.source, "cache");
+        assert_eq!(prepared.entry_path, "index.html");
+        assert!(prepared
+            .preview_url
+            .contains("/demo-cache/2.1.0/index.html"));
     }
 }

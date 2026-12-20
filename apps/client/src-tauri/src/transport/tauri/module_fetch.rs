@@ -9,7 +9,6 @@ use crate::modules::module_instance_registry::registry;
 use crate::modules::module_session_fetch::{
     current_account, fetch_with_session, ModuleFetchRequest, ModuleFetchResponse,
 };
-use tauri::Manager;
 
 /// 仅主窗口可发起受控请求。
 fn module_fetch_allowed_for_window(label: &str) -> bool {
@@ -58,6 +57,7 @@ mod tests {
 pub(crate) async fn module_instance_register(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
+    ports: tauri::State<'_, std::sync::Arc<crate::ports::CorePorts>>,
     mut request: crate::modules::module_instance_registry::ModuleInstance,
 ) -> Result<Vec<String>, String> {
     if !module_fetch_allowed_for_window(window.label()) {
@@ -66,8 +66,8 @@ pub(crate) async fn module_instance_register(
     if request.instance_id.trim().is_empty() {
         return Err("MODULE_INSTANCE_REQUIRED: 实例 id 不能为空".to_string());
     }
-    let verified = crate::modules::module_bundle::read_verified_cached_manifest(
-        window.app_handle(),
+    let verified = crate::modules::module_bundle::read_verified_cached_manifest_with_host(
+        ports.modules.as_ref(),
         &request.channel,
         &request.module_id,
         &request.version,
