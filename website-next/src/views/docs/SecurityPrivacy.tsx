@@ -115,10 +115,10 @@ export default function SecurityPrivacy() {
       <DocSection id="source-evidence" title="4. 受控安全源码与审计脚本索引">
         <ul>
           <li>
-            <strong>密钥环、信封与设备密钥</strong>：<code>apps/client/src-tauri/src/credential_store.rs</code>、<code>apps/client/src-tauri/src/secret_envelope.rs</code>、<code>apps/client/src-tauri/src/android_keyring.rs</code>、<code>apps/client/src-tauri/src/identity/device_key.rs</code>、<code>apps/client/src-tauri/src/infrastructure/db/backup.rs</code>。
+            <strong>密钥环、信封与设备密钥</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/credential_store.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/secret_envelope.rs</code>、<code>apps/client/src-tauri/src/android_keyring.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/identity/device_key.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/backup.rs</code>。
           </li>
           <li>
-            <strong>本地鉴权、模块验签与窗口隔离</strong>：<code>apps/client/src-tauri/src/http_server/auth.rs</code>、<code>apps/client/src-tauri/src/modules/module_manifest.rs</code>、<code>apps/client/src-tauri/src/modules/module_session_fetch.rs</code>、<code>apps/client/src-tauri/src/modules/app_center_window.rs</code>、<code>apps/client/src-tauri/capabilities/main.json</code>。
+            <strong>本地鉴权、模块验签与窗口隔离</strong>：<code>apps/client/src-tauri/src/http_server/auth.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/modules/module_manifest.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/modules/module_session_fetch.rs</code>、<code>apps/client/src-tauri/src/modules/app_center_window.rs</code>、<code>apps/client/src-tauri/capabilities/main.json</code>。
           </li>
           <li>
             <strong>自动化安全门禁脚本</strong>：<code>scripts/guard_sensitive_uploads.mjs</code>、<code>scripts/install_githooks.mjs</code>、<code>scripts/verify_rustsec_acceptances.mjs</code>、<code>apps/client/scripts/check-frontend-safety.mjs</code>、<code>apps/client/scripts/check_strict_csp_bundle.mjs</code>、<code>apps/client/scripts/check_module_signing_material.mjs</code>。

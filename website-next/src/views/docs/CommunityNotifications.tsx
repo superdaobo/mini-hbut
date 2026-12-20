@@ -27,7 +27,7 @@ const notificationFeatures: NotificationFeature[] = [
       'apps/client/src/utils/notify_center.ts',
       'apps/client/src/utils/notify_center_checks.ts',
       'apps/client/src/platform/notification_actions.ts',
-      'apps/client/src-tauri/src/modules/notification.rs',
+      'apps/client/src-tauri/crates/mini-hbut-core/src/modules/notification.rs',
     ],
     usage: [
       '首页右上角常驻带在线状态绿点的「公告与消息入口」，用于及时触达版本更新提示、教务选课/维护通告与校内信箱未读提醒。',

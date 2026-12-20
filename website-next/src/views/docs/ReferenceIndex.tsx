@@ -61,7 +61,7 @@ const controlledRepoPaths: readonly PathIndexItem[] = [
   ['apps/client/src-tauri/plugins/tauri-plugin-hbut-background/Cargo.toml', '自研 WorkManager / BGTask 跨平台移动后台巡检插件。'],
   ['apps/client/src-tauri/src/transport/tauri/mod.rs', '20 个领域子模块组织的 210+ 个 #[tauri::command] 薄传输层入口。'],
   ['apps/client/src-tauri/src/http_server/routes/mod.rs', '全平台 127.0.0.1:4399 本地 HTTP Bridge 12 大路由模块汇总。'],
-  ['apps/client/src-tauri/src/infrastructure/db/migrations.rs', 'SQLite WAL 连接与 v1~v7 schema_migrations 幂等结构演进。'],
+  ['apps/client/src-tauri/crates/mini-hbut-core/src/infrastructure/db/migrations.rs', 'SQLite WAL 连接与 v1~v7 schema_migrations 幂等结构演进。'],
   ['website/modules-src/_sdk/package.json', '湖工游乐场 12 款签名动态模块共享的 Mini-HBUT Game SDK v1。'],
   ['docs/architecture/casdoor-app-integration-guide.md', 'Casdoor 4.20 统一身份与应用中心全链路接入实战规范。'],
   ['scripts/guard_sensitive_uploads.mjs', 'Git 钩子与 CI 共用的敏感凭据与密钥防泄漏扫描守卫（SecretGuard）。'],

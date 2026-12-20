@@ -203,7 +203,7 @@ export default function IdentityOidc() {
       <DocSection id="source-evidence" title="6. 受控源码与协议档案索引">
         <ul>
           <li>
-            <strong>客户端登录核验与 Ed25519 签名实现</strong>：<code>apps/client/src-tauri/src/school_verify/login.rs</code>、<code>apps/client/src-tauri/src/school_verify/flow.rs</code>、<code>apps/client/src-tauri/src/identity/device_key.rs</code>。
+            <strong>客户端登录核验与 Ed25519 签名实现</strong>：<code>apps/client/src-tauri/crates/mini-hbut-core/src/school_verify/login.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/school_verify/flow.rs</code>、<code>apps/client/src-tauri/crates/mini-hbut-core/src/identity/device_key.rs</code>。
           </li>
           <li>
             <strong>全局常驻协调器、确认遮罩与记住应用状态</strong>：<code>apps/client/src/features/school_login/</code>、<code>apps/client/src/app/coordinators/</code>。
