@@ -17,7 +17,7 @@ fn db_conn() -> Result<rusqlite::Connection, String> {
 #[tauri::command]
 pub async fn usage_stats_record_event(event: UsageEventInput) -> Result<bool, String> {
     // SQLite 可能等待其他事务释放写锁，导航统计不能占用窗口线程。
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let conn = db_conn()?;
         log_repo::append_event(&conn, &event).map_err(|e| e.to_string())?;
         Ok(true)
@@ -28,7 +28,7 @@ pub async fn usage_stats_record_event(event: UsageEventInput) -> Result<bool, St
 
 #[tauri::command]
 pub async fn usage_stats_end_session(session: UsageSessionInput) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let conn = db_conn()?;
         log_repo::append_session(&conn, &session).map_err(|e| e.to_string())?;
         Ok(true)

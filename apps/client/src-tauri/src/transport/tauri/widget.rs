@@ -159,7 +159,7 @@ async fn persist_fields(fields: Vec<(&'static str, String)>) -> Result<(), Strin
     {
         return Err("Widget 快照超过 512KB 限制".to_string());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let borrowed = fields
             .iter()
             .map(|(key, value)| (*key, value.as_str()))
@@ -243,7 +243,7 @@ pub(crate) async fn clear_widget_snapshot(_app: tauri::AppHandle) -> Result<(), 
 
 #[tauri::command]
 pub(crate) async fn request_widget_refresh() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| android::run(None, true))
+    tokio::task::spawn_blocking(|| android::run(None, true))
         .await
         .map_err(|e| format!("Widget 原生刷新任务失败: {e}"))?
 }

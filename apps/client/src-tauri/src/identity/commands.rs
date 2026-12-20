@@ -161,7 +161,7 @@ pub(crate) async fn identity_enroll_device(
     // keyring 是同步 blocking API：在 spawn_blocking 线程池执行（tauri command 的 async 上下文
     // 在 Windows 上可能出现 CredWrite 后立即读取 NoEntry 的行为差异）。
     let store = real_store();
-    let key = tauri::async_runtime::spawn_blocking(move || store.create_if_missing())
+    let key = tokio::task::spawn_blocking(move || store.create_if_missing())
         .await
         .map_err(|e| format!("设备密钥创建任务失败：{e}"))?
         .map_err(|e| e.to_string())?;
@@ -433,7 +433,7 @@ pub(crate) async fn identity_device_token(
     // keyring 是同步 blocking API：放进 spawn_blocking，避免阻塞 async runtime
     // （与 identity_enroll_device 的既有做法一致）。
     let store = real_store();
-    let key = tauri::async_runtime::spawn_blocking(move || store.load())
+    let key = tokio::task::spawn_blocking(move || store.load())
         .await
         .map_err(|e| format!("设备密钥读取任务失败：{e}"))?
         .map_err(|e| e.to_string())?
@@ -764,7 +764,7 @@ pub(crate) async fn identity_sign_canonical(
     // **只读密钥**：没有密钥 → NotEnrolled（明确「未登记」，绝不静默成功、绝不新建密钥）。
     // keyring 是同步 blocking API，放 spawn_blocking（Windows 上 CredRead 的既有经验）。
     let store = real_store();
-    let loaded = tauri::async_runtime::spawn_blocking(move || store.load())
+    let loaded = tokio::task::spawn_blocking(move || store.load())
         .await
         .map_err(|e| format!("设备密钥读取任务失败：{e}"))?
         .map_err(|e| e.to_string())?;
@@ -874,7 +874,7 @@ fn flow_err_payload(err: FlowErr) -> FlowPayload {
 /// 读取本机设备密钥（**只读**：不存在 → `NotEnrolled`，绝不新建密钥）。
 async fn load_device_key() -> Result<DeviceKey, IdentityError> {
     let store = real_store();
-    let loaded = tauri::async_runtime::spawn_blocking(move || store.load())
+    let loaded = tokio::task::spawn_blocking(move || store.load())
         .await
         .map_err(|e| IdentityError::Internal(format!("设备密钥读取任务失败：{e}")))?
         .map_err(|e| e)?;

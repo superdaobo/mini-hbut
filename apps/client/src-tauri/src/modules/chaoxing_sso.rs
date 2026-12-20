@@ -7,7 +7,7 @@
 
 use std::error::Error;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -249,7 +249,11 @@ fn password_nonempty(raw: &str) -> Option<String> {
 }
 
 /// 从内存 / 密钥环 / 会话库尽力解析门户密码（用于静默重登）
-fn resolve_portal_password(client: &HbutClient, student_id: &str) -> Option<String> {
+fn resolve_portal_password(
+    client: &HbutClient,
+    student_id: &str,
+    db_path: &Path,
+) -> Option<String> {
     if let Some(p) = client
         .last_password
         .as_ref()
@@ -292,7 +296,7 @@ fn resolve_portal_password(client: &HbutClient, student_id: &str) -> Option<Stri
 
     // 按学号查会话
     if !sid.is_empty() {
-        if let Ok(Some(session)) = crate::db::get_user_session(crate::DB_FILENAME, sid) {
+        if let Ok(Some(session)) = crate::db::get_user_session(db_path, sid) {
             if let Some(p) = password_nonempty(&session.password) {
                 println!("[SSO] 密码来源: db.user_session({})", sid);
                 return Some(p);
@@ -301,7 +305,7 @@ fn resolve_portal_password(client: &HbutClient, student_id: &str) -> Option<Stri
     }
 
     // 最近一次会话兜底（学号不一致时）
-    if let Ok(Some(latest)) = crate::db::get_latest_user_session(crate::DB_FILENAME) {
+    if let Ok(Some(latest)) = crate::db::get_latest_user_session(db_path) {
         if let Some(p) = password_nonempty(&latest.password) {
             println!(
                 "[SSO] 密码来源: db.latest_session(student={})",
@@ -319,7 +323,7 @@ fn resolve_portal_password(client: &HbutClient, student_id: &str) -> Option<Stri
     }
 
     println!(
-        "[SSO] 密码解析失败: sid={} has_last_password={} has_user_info={} db_path={:?}",
+        "[SSO] 密码解析失败: sid={} has_last_password={} has_user_info={} db_path={}",
         sid,
         client
             .last_password
@@ -327,22 +331,22 @@ fn resolve_portal_password(client: &HbutClient, student_id: &str) -> Option<Stri
             .map(|s| !s.is_empty())
             .unwrap_or(false),
         client.user_info.is_some(),
-        std::env::var("HBUT_DB_PATH").ok()
+        db_path.display()
     );
     None
 }
 
 /// 直接从会话库取密码（绕过可能的空 last_password / 错键）
-fn load_password_from_db_direct(student_id: &str) -> Option<(String, String)> {
+fn load_password_from_db_direct(student_id: &str, db_path: &Path) -> Option<(String, String)> {
     let sid = student_id.trim();
     if !sid.is_empty() {
-        if let Ok(Some(session)) = crate::db::get_user_session(crate::DB_FILENAME, sid) {
+        if let Ok(Some(session)) = crate::db::get_user_session(db_path, sid) {
             if let Some(p) = password_nonempty(&session.password) {
                 return Some((sid.to_string(), p));
             }
         }
     }
-    if let Ok(Some(latest)) = crate::db::get_latest_user_session(crate::DB_FILENAME) {
+    if let Ok(Some(latest)) = crate::db::get_latest_user_session(db_path) {
         if let Some(p) = password_nonempty(&latest.password) {
             return Some((latest.student_id, p));
         }
@@ -384,7 +388,7 @@ fn load_password_from_db_direct(student_id: &str) -> Option<(String, String)> {
 }
 
 /// 进入 SSO 前把 DB/密钥环密码灌回内存，保证静默续期可用
-fn hydrate_credentials(client: &mut HbutClient, student_id: &str) {
+fn hydrate_credentials(client: &mut HbutClient, student_id: &str, db_path: &Path) {
     if client
         .last_password
         .as_ref()
@@ -400,7 +404,7 @@ fn hydrate_credentials(client: &mut HbutClient, student_id: &str) {
     let sid = student_id.trim();
 
     // 1) 直接 DB（含 LOCALAPPDATA 兜底）
-    if let Some((user, pwd)) = load_password_from_db_direct(sid) {
+    if let Some((user, pwd)) = load_password_from_db_direct(sid, db_path) {
         client.set_credentials(user.clone(), pwd.clone());
         let _ = crate::credential_store::save_password(&user, &pwd);
         let _ = crate::credential_store::save_remembered_credential(&format!("hbut:{user}"), &pwd);
@@ -413,7 +417,7 @@ fn hydrate_credentials(client: &mut HbutClient, student_id: &str) {
     }
 
     // 2) 其它来源
-    if let Some(pwd) = resolve_portal_password(client, sid) {
+    if let Some(pwd) = resolve_portal_password(client, sid, db_path) {
         let user = if !sid.is_empty() {
             sid.to_string()
         } else {
@@ -440,6 +444,7 @@ fn hydrate_credentials(client: &mut HbutClient, student_id: &str) {
 async fn try_silent_portal_relogin(
     client: &mut HbutClient,
     student_id: &str,
+    db_path: &Path,
 ) -> Result<bool, DynError> {
     // 冷却
     if let Ok(rt) = SSO_RUNTIME.lock() {
@@ -451,9 +456,9 @@ async fn try_silent_portal_relogin(
         }
     }
 
-    hydrate_credentials(client, student_id);
+    hydrate_credentials(client, student_id, db_path);
 
-    let Some(password) = resolve_portal_password(client, student_id) else {
+    let Some(password) = resolve_portal_password(client, student_id, db_path) else {
         println!("[SSO] 无本地门户密码，无法静默重登");
         return Ok(false);
     };
@@ -476,7 +481,7 @@ async fn try_silent_portal_relogin(
             .filter(|s| !s.is_empty())
         {
             u
-        } else if let Ok(Some(latest)) = crate::db::get_latest_user_session(crate::DB_FILENAME) {
+        } else if let Ok(Some(latest)) = crate::db::get_latest_user_session(db_path) {
             latest.student_id
         } else {
             String::new()
@@ -552,7 +557,11 @@ pub struct EnsureSsoOptions {
 }
 
 /// 解析 SSO 目标学号（显式入参 → 用户信息 → 最近登录 → 数据库最近会话），并恢复多域 cookie。
-fn prepare_sso_identity(client: &mut HbutClient, student_id: Option<&str>) -> String {
+fn prepare_sso_identity(
+    client: &mut HbutClient,
+    student_id: Option<&str>,
+    db_path: &Path,
+) -> String {
     let mut sid = student_id
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -575,7 +584,7 @@ fn prepare_sso_identity(client: &mut HbutClient, student_id: Option<&str>) -> St
 
     // 学号仍空：用最近会话
     if sid.is_empty() {
-        if let Ok(Some(latest)) = crate::db::get_latest_user_session(crate::DB_FILENAME) {
+        if let Ok(Some(latest)) = crate::db::get_latest_user_session(db_path) {
             sid = latest.student_id.clone();
         }
     }
@@ -640,9 +649,10 @@ pub async fn force_chaoxing_relogin(
         }));
     }
 
-    let sid = prepare_sso_identity(client, student_id);
+    let db_path = crate::db::resolve_db_path(crate::DB_FILENAME);
+    let sid = prepare_sso_identity(client, student_id, &db_path);
     inject_portal_password(client, &sid, portal_password);
-    hydrate_credentials(client, &sid);
+    hydrate_credentials(client, &sid, &db_path);
 
     invalidate_sso_cache();
     if let Ok(mut rt) = SSO_RUNTIME.lock() {
@@ -651,7 +661,7 @@ pub async fn force_chaoxing_relogin(
     }
 
     let mut relogin = false;
-    match try_silent_portal_relogin(client, &sid).await {
+    match try_silent_portal_relogin(client, &sid, &db_path).await {
         Ok(done) => relogin = done,
         Err(e) => println!("[SSO] 强制重登异常: {e}"),
     }
@@ -697,13 +707,14 @@ pub async fn ensure_chaoxing_sso(
     student_id: Option<&str>,
     opts: EnsureSsoOptions,
 ) -> Result<Value, DynError> {
-    let sid = prepare_sso_identity(client, student_id);
+    let db_path = crate::db::resolve_db_path(crate::DB_FILENAME);
+    let sid = prepare_sso_identity(client, student_id, &db_path);
 
     // 前端传入的门户密码优先（iOS 密钥环空时 Web 加密备份仍有）
     inject_portal_password(client, &sid, opts.portal_password.as_deref());
 
     // 关键：回填密码，否则静默续期必失败
-    hydrate_credentials(client, &sid);
+    hydrate_credentials(client, &sid, &db_path);
 
     if !opts.force {
         if let Some(mut hit) = cache_hit() {
@@ -830,7 +841,7 @@ pub async fn ensure_chaoxing_sso(
 
     // 2) 桥接失败 → 静默重登门户（有密码就必须自动登，禁止甩给用户）
     if !bridged && opts.allow_silent_relogin {
-        match try_silent_portal_relogin(client, &sid).await {
+        match try_silent_portal_relogin(client, &sid, &db_path).await {
             Ok(true) => {
                 silent_used = true;
                 bridged = client.try_bridge_cas_to_chaoxing().await;
@@ -902,7 +913,7 @@ pub async fn ensure_chaoxing_sso(
             "silent_relogin_then_bridge_failed",
             "已尝试静默重登门户，但学习通 SSO 仍失败。请手动重新登录门户".to_string(),
         )
-    } else if resolve_portal_password(client, &sid).is_none() {
+    } else if resolve_portal_password(client, &sid, &db_path).is_none() {
         (
             "tgt_expired_no_password",
             "门户票据已过期且本地无可用密码，无法静默续期。请重新登录融合门户".to_string(),

@@ -22,8 +22,8 @@ async fn live_chaoxing_login_and_modules_smoke() {
     let _tmp_guard = TempDirGuard(tmp_dir.clone());
     let tmp_db = tmp_dir.join("test.db");
     std::env::set_var("HBUT_APP_DATA_DIR", &tmp_dir);
-    std::env::set_var("HBUT_DB_PATH", &tmp_db);
-    let _ = crate::db::init_db(crate::DB_FILENAME);
+    crate::db::set_default_db_path(&tmp_db);
+    let _ = crate::db::init_db(&tmp_db);
 
     let mut client = HbutClient::for_test();
 

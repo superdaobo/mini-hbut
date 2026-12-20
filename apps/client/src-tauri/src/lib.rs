@@ -225,17 +225,26 @@ pub fn run() {
             }
             // #1409：冷启动兜底清理上次因 Windows WebView2 文件锁延迟释放而残留的应用中心旧代际容器目录。
             modules::app_center_window::cleanup_pending_profiles_on_startup(app.handle());
-            if let Ok(db_path) = app.path().resolve("grades.db", BaseDirectory::AppData) {
+            let resolved_db_path = std::env::var_os("HBUT_DB_PATH")
+                .filter(|v| !v.is_empty())
+                .map(std::path::PathBuf::from)
+                .or_else(|| app.path().resolve(DB_FILENAME, BaseDirectory::AppData).ok());
+            let startup_db_path = if let Some(db_path) = resolved_db_path {
                 if let Some(parent) = db_path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
+                    if !parent.as_os_str().is_empty() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
                 }
-                std::env::set_var("HBUT_DB_PATH", db_path.to_string_lossy().to_string());
-            }
+                db::set_default_db_path(&db_path);
+                db_path
+            } else {
+                std::path::PathBuf::from(DB_FILENAME)
+            };
             if let Ok(export_path) = app.path().resolve("exports", BaseDirectory::AppCache) {
                 let _ = std::fs::create_dir_all(&export_path);
                 std::env::set_var("HBUT_EXPORT_DIR", export_path.to_string_lossy().to_string());
             }
-            if let Err(e) = db::init_db(DB_FILENAME) {
+            if let Err(e) = db::init_db(&startup_db_path) {
                 eprintln!("初始化数据库失败: {}", e);
             }
 
@@ -316,7 +325,8 @@ pub fn run() {
             // 启动时尝试加载最近会话凭据 + auth_cookie_v2 全域 cookie（#348）
             let mut restored_any = false;
             let mut token_loaded = false;
-            if let Ok(Some(session)) = db::get_latest_user_session(DB_FILENAME) {
+            let rt_handle = tauri::async_runtime::handle();
+            if let Ok(Some(session)) = db::get_latest_user_session(&startup_db_path) {
                 let student_id = session.student_id.clone();
                 let cookies = session.cookies.clone();
                 let password = session.password.clone();
@@ -336,10 +346,11 @@ pub fn run() {
                 let should_set_token = !token.is_empty();
                 token_loaded = should_set_token;
                 let state = app.state::<AppState>();
-                restored_any = tauri::async_runtime::block_on(async {
+                restored_any = rt_handle.inner().block_on(async {
                     let mut client = state.client.write().await;
                     // 在会话锁内用同一批 v2 行判定并恢复，避免重复读库和解密。
-                    let cookie_rows = db::load_auth_cookies_for_student(DB_FILENAME, &student_id);
+                    let cookie_rows =
+                        db::load_auth_cookies_for_student(&startup_db_path, &student_id);
                     let has_v2 = cookie_rows.as_ref().is_ok_and(|rows| !rows.is_empty());
                     if should_restore
                         || should_set_credentials
@@ -382,7 +393,7 @@ pub fn run() {
             } else {
                 // 无 user_sessions 行时仍尝试 v2 / 文件快照
                 let state = app.state::<AppState>();
-                tauri::async_runtime::block_on(async {
+                rt_handle.inner().block_on(async {
                     let mut client = state.client.write().await;
                     client.hydrate_session_cookies_from_store(None);
                 });
@@ -440,7 +451,7 @@ pub fn run() {
                                     || jwxt_cookie.is_some()
                                 {
                                     let state = app.state::<AppState>();
-                                    tauri::async_runtime::block_on(async {
+                                    rt_handle.inner().block_on(async {
                                         let mut client = state.client.write().await;
                                         let _ = client.restore_cookie_snapshot(
                                             code_cookie,
@@ -465,7 +476,7 @@ pub fn run() {
                 }
                 if let Some(token) = read_access_token_from_capture(&capture_paths) {
                     let state = app.state::<AppState>();
-                    tauri::async_runtime::block_on(async {
+                    rt_handle.inner().block_on(async {
                         let mut client = state.client.write().await;
                         client.set_electricity_token(token);
                     });
@@ -475,10 +486,13 @@ pub fn run() {
             let _ = (restored_any, token_loaded);
 
             // 启动本地 HTTP Bridge 服务；具体平台/构建开关由 http_server 统一判断（#594 bridge feature 关闭时不编译）。
+            // setup 运行在主线程，先进入 Tauri 共享 Tokio 上下文，让 http_server 复用既有线程池而不新建 runtime。
             #[cfg(feature = "bridge")]
-            let client = app.state::<AppState>().client.clone();
-            #[cfg(feature = "bridge")]
-            crate::http_server::spawn_http_server(client, app.handle().clone());
+            {
+                let client = app.state::<AppState>().client.clone();
+                let _rt_guard = rt_handle.inner().enter();
+                crate::http_server::spawn_http_server(client, app.handle().clone());
+            }
             Ok(())
         })
         .manage(AppState::new(client))

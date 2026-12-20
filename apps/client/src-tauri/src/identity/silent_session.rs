@@ -859,7 +859,7 @@ pub(crate) async fn refresh_session_via_student_auth_command(
     if !platform_supports_device_signing(std::env::consts::OS) {
         return Err(SilentCommandRefreshError::NotApplicable);
     }
-    let key = match tauri::async_runtime::spawn_blocking(|| DeviceKeyStore::real().load()).await {
+    let key = match tokio::task::spawn_blocking(|| DeviceKeyStore::real().load()).await {
         Ok(Ok(Some(key))) => key,
         _ => return Err(SilentCommandRefreshError::NotApplicable),
     };
@@ -899,13 +899,11 @@ pub(crate) async fn identity_silent_bootstrap(
             .unwrap_or_default();
         (name, client.school_session_cookie_header())
     };
-    let key =
-        match tauri::async_runtime::spawn_blocking(|| DeviceKeyStore::real().create_if_missing())
-            .await
-        {
-            Ok(Ok(key)) => key,
-            _ => return Ok(SilentBootstrapPayload::failed("device_key_unavailable")),
-        };
+    let key = match tokio::task::spawn_blocking(|| DeviceKeyStore::real().create_if_missing()).await
+    {
+        Ok(Ok(key)) => key,
+        _ => return Ok(SilentBootstrapPayload::failed("device_key_unavailable")),
+    };
     let base_url = resolve_school_verify_base();
     let allow_local = allow_local_school_verify();
     let verify_transport = match SchoolVerifyTransport::new(&base_url) {

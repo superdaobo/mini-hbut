@@ -195,9 +195,8 @@ mod tests {
     };
     use reqwest::header::{HeaderMap, HeaderValue};
 
-    /// 构造隔离临时 DB（不受 HBUT_DB_PATH 污染，先例见 application/academic.rs 测试）。
+    /// 构造隔离临时 DB（显式传入独立临时路径，不受环境变量干扰）。
     fn temp_db(tag: &str) -> std::path::PathBuf {
-        std::env::remove_var("HBUT_DB_PATH");
         let dir = std::env::temp_dir().join(format!(
             "hbut_local_data_test_{tag}_{}_{:?}",
             std::process::id(),

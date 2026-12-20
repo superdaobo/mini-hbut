@@ -11,9 +11,9 @@ use tokio::time::{sleep, Duration};
 // Default check interval: 30 minutes
 const CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
-/// 初始化后台通知任务
+/// 初始化后台通知任务（调用方须位于 Tokio 运行时上下文中）
 pub fn init_background_task(app: AppHandle) {
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         println!("[Background] Service started");
 
         loop {

@@ -88,26 +88,24 @@ pub(crate) async fn identity_school_login_approve(
             .unwrap_or_default();
         (name, client.school_session_cookie_header())
     };
-    let key =
-        match tauri::async_runtime::spawn_blocking(|| DeviceKeyStore::real().create_if_missing())
-            .await
-        {
-            Ok(Ok(key)) => key,
-            Ok(Err(err)) => {
-                return Ok(SchoolLoginApproval::failed(
-                    reason_for_identity_error(&err),
-                    None,
-                    None,
-                ))
-            }
-            Err(_) => {
-                return Ok(SchoolLoginApproval::failed(
-                    REASON_DEVICE_KEY_UNAVAILABLE,
-                    None,
-                    None,
-                ))
-            }
-        };
+    let key = match tokio::task::spawn_blocking(|| DeviceKeyStore::real().create_if_missing()).await
+    {
+        Ok(Ok(key)) => key,
+        Ok(Err(err)) => {
+            return Ok(SchoolLoginApproval::failed(
+                reason_for_identity_error(&err),
+                None,
+                None,
+            ))
+        }
+        Err(_) => {
+            return Ok(SchoolLoginApproval::failed(
+                REASON_DEVICE_KEY_UNAVAILABLE,
+                None,
+                None,
+            ))
+        }
+    };
     let Some(transport) = transport() else {
         return Ok(SchoolLoginApproval::failed(
             REASON_NETWORK_ERROR,

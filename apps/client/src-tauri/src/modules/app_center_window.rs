@@ -1350,7 +1350,7 @@ pub async fn app_center_clear_profile_data(
 
     if deferred_cleanup {
         let retry_app_data = app_data_dir.clone();
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             for delay_ms in [600u64, 1400u64] {
                 tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                 let report = cleanup_pending_profiles_in_dir(&retry_app_data);

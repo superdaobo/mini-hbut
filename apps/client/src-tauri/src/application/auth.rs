@@ -771,10 +771,9 @@ mod tests {
     use std::sync::Arc;
     use tokio::sync::RwLock;
 
-    /// 构造隔离的 AuthService（临时目录 DB + 快照目录），
-    /// 避免 HBUT_DB_PATH / 全局快照文件污染真实环境。
+    /// 构造隔离的 AuthService（显式临时目录 DB + 快照目录），
+    /// 避免全局快照文件污染真实环境。
     fn test_service(tag: &str) -> (AuthService, PathBuf) {
-        std::env::remove_var("HBUT_DB_PATH");
         let snapshot_dir = std::env::temp_dir().join(format!(
             "hbut_account_switch_snap_{}_{}",
             tag,

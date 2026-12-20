@@ -932,12 +932,8 @@ mod tests {
 
     // ── 「我的预约」离线缓存（epic #1145 E6 / issue #1151） ──
 
-    /// 测试用临时缓存库：每个用例独立文件，结束后清理。
-    ///
-    /// 注意 `resolve_db_path` 会优先使用 `HBUT_DB_PATH` 环境变量，
-    /// 必须先移除该变量，确保测试落到本用例的临时库。
+    /// 测试用临时缓存库：每个用例显式传入独立临时路径，结束后清理。
     fn cache_test_db(name: &str) -> std::path::PathBuf {
-        std::env::remove_var("HBUT_DB_PATH");
         let path = std::env::temp_dir().join(format!(
             "hbut_lib_mine_cache_{}_{}.db",
             std::process::id(),

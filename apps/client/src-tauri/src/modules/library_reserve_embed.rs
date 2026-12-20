@@ -363,7 +363,7 @@ pub async fn library_reserve_embed_open(
     // 调试桥的 frontend-eval / 原生截图都无法再定位主 WebView，故不能用前端回传。
     {
         let app_for_log = app.clone();
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(7)).await;
             let url = app_for_log
                 .get_webview(EMBED_LABEL)

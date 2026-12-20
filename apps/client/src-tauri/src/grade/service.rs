@@ -34,7 +34,7 @@ pub(crate) async fn grade_snapshot(
 
 /// 成绩数据源抽象（生产：`HbutClient`；测试：mock）。
 ///
-/// 方法返回 `+ Send` 的 future，保证后台任务（`tauri::async_runtime::spawn`）可跨线程。
+/// 方法返回 `+ Send` 的 future，保证后台任务（`tokio::spawn`）可跨线程。
 pub trait GradeSource: Send + Sync {
     /// 拉取全部成绩。
     fn fetch_grades(
@@ -274,7 +274,7 @@ impl<S: GradeSource, C: GradeCacheStore> GradeService<S, C> {
         results
     }
 
-    /// 便捷方法：在 Tauri 运行时后台补齐任课教师。
+    /// 便捷方法：在当前 Tokio 运行时后台补齐任课教师。
     pub fn spawn_enrichment(&self, job: EnrichmentJob)
     where
         S: 'static,
@@ -283,7 +283,7 @@ impl<S: GradeSource, C: GradeCacheStore> GradeService<S, C> {
         // 通过 Arc::clone 捕获共享引用（避免依赖 S/C 的 Clone），async block 持有 owned service。
         let source = Arc::clone(&self.source);
         let cache = Arc::clone(&self.cache);
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             let service = GradeService { source, cache };
             for (semester, result) in service.enrich_teachers(job).await {
                 if let Err(e) = result {

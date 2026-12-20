@@ -4,7 +4,7 @@ use crate::credential_store;
 async fn with_store<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(task)
+    tokio::task::spawn_blocking(task)
         .await
         .map_err(|_| "系统凭据存储暂不可用".to_string())?
 }

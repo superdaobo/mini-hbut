@@ -609,10 +609,8 @@ mod tests {
     use std::sync::Arc;
     use tokio::sync::RwLock;
 
-    /// 构造隔离的测试上下文（临时目录 DB），并确保不受 `HBUT_DB_PATH` 环境变量污染。
+    /// 构造隔离的测试上下文（显式传入临时目录 DB，天然隔离不受外部环境变量影响）。
     fn test_context(tag: &str) -> (ApplicationContext, PathBuf) {
-        // 防止 CI/本机设置 HBUT_DB_PATH 时把测试缓存写入真实数据库
-        std::env::remove_var("HBUT_DB_PATH");
         let dir =
             std::env::temp_dir().join(format!("hbut_app_svc_test_{}_{}", tag, std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
@@ -694,7 +692,6 @@ mod tests {
     /// 仍返回网络结果，缓存失败不拖垮成功网络结果（#578 降级语义）。
     #[tokio::test]
     async fn cache_write_failure_does_not_override_network_result() {
-        std::env::remove_var("HBUT_DB_PATH");
         // 父路径是文件 → open_connection 的 create_dir_all 失败 → save_cache 必然失败
         let blocker =
             std::env::temp_dir().join(format!("hbut_app_svc_blocker_{}.txt", std::process::id()));

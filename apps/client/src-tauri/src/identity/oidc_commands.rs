@@ -802,7 +802,7 @@ pub(crate) async fn identity_oidc_await_callback(
         return Ok(OidcFlowPayload::err(KIND_NO_PENDING));
     };
     // 阻塞等待放到阻塞池（绝不阻塞 async 运行时）
-    let waited = tauri::async_runtime::spawn_blocking(move || {
+    let waited = tokio::task::spawn_blocking(move || {
         server.wait_for_callback(Duration::from_millis(timeout_ms as u64))
     })
     .await
@@ -833,7 +833,7 @@ pub(crate) async fn identity_oidc_session_status(
     let current_sid = resolve_authoritative_student_id(&state).await;
     let sessions = OidcSessionStore::real();
     let now = now_unix();
-    let payload = tauri::async_runtime::spawn_blocking(move || {
+    let payload = tokio::task::spawn_blocking(move || {
         session_status_checked_impl(&sessions, current_sid.as_deref(), now)
     })
     .await
@@ -845,7 +845,7 @@ pub(crate) async fn identity_oidc_session_status(
 #[tauri::command]
 pub(crate) async fn identity_oidc_logout() -> Result<OidcFlowPayload, String> {
     let sessions = OidcSessionStore::real();
-    let payload = tauri::async_runtime::spawn_blocking(move || logout_impl(&sessions))
+    let payload = tokio::task::spawn_blocking(move || logout_impl(&sessions))
         .await
         .map_err(|e| format!("会话删除任务失败：{e}"))?;
     Ok(payload)
@@ -858,10 +858,9 @@ async fn save_session_payload(
     include_token: bool,
 ) -> Result<OidcFlowPayload, String> {
     let ok_payload = OidcFlowPayload::session_ok(kind, &session, include_token);
-    let result =
-        tauri::async_runtime::spawn_blocking(move || OidcSessionStore::real().save(&session))
-            .await
-            .map_err(|e| format!("会话写入任务失败：{e}"))?;
+    let result = tokio::task::spawn_blocking(move || OidcSessionStore::real().save(&session))
+        .await
+        .map_err(|e| format!("会话写入任务失败：{e}"))?;
     Ok(match result {
         Ok(()) => ok_payload,
         Err(_) => OidcFlowPayload::err(KIND_SECURE_STORAGE_UNAVAILABLE),
@@ -880,7 +879,7 @@ async fn run_oidc_session_refresh_or_token(
     let now = now_unix();
     let current_sid = resolve_authoritative_student_id(state).await;
     let sid_for_load = current_sid.clone();
-    let lookup = tauri::async_runtime::spawn_blocking(move || {
+    let lookup = tokio::task::spawn_blocking(move || {
         load_session_checked(&OidcSessionStore::real(), sid_for_load.as_deref())
     })
     .await
