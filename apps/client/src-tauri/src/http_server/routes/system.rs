@@ -13,13 +13,15 @@ use reqwest::header::{HeaderMap, HeaderValue};
 use serde::Deserialize;
 use std::collections::HashMap;
 
-use crate::http_server::auth::{ensure_local_cache_auth, is_allowed_cache_table};
+use crate::http_server::auth::{
+    ensure_local_cache_auth, is_allowed_cache_table, normalize_extra_trusted_origin,
+};
 use crate::http_server::response::{err, ok, ApiResponse};
 use crate::http_server::state::HttpState;
-use crate::modules::module_bundle::{
+use crate::{db, QxzkbQuery, DB_FILENAME};
+use mini_hbut_core::modules::module_bundle::{
     self, ModuleBundlePrepareRequest, OpenModuleBundleWindowRequest,
 };
-use crate::{db, QxzkbQuery, DB_FILENAME};
 
 // ────────────────────────────────────────────────────────────
 #[derive(Debug, Deserialize)]
@@ -128,7 +130,7 @@ async fn module_bundle_prepare(
     Json<ApiResponse<module_bundle::ModuleBundlePrepareResult>>,
     (StatusCode, Json<ApiResponse<serde_json::Value>>),
 > {
-    module_bundle::prepare_module_bundle(&state.app, req)
+    module_bundle::prepare_module_bundle_with_host(state.ports.modules.as_ref(), req)
         .await
         .map(ok)
         .map_err(|e| err(StatusCode::BAD_REQUEST, "模块准备失败", e))
@@ -142,7 +144,15 @@ async fn module_bundle_open(
     Json<ApiResponse<module_bundle::OpenModuleBundleWindowResult>>,
     (StatusCode, Json<ApiResponse<serde_json::Value>>),
 > {
-    module_bundle::open_module_bundle_window(state.app.clone(), req)
+    let Some(window_host) = state.module_window_host.as_ref() else {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "模块打开失败",
+            "当前运行宿主不支持独立模块窗口，请改用主窗口内嵌模式".to_string(),
+        ));
+    };
+    window_host
+        .open_module_bundle_window(req)
         .await
         .map(ok)
         .map_err(|e| err(StatusCode::BAD_REQUEST, "模块打开失败", e))
@@ -184,6 +194,38 @@ async fn module_content_health() -> impl IntoResponse {
 ///   与五子棋实时对局可达，同时禁止向任意第三方公网域外泄数据。
 pub(crate) const MODULE_CONTENT_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; media-src 'self' blob: https:; connect-src 'self' https://mini.hbut.site https://mini-hbut-ocr-service.hf.space wss://mini.hbut.site; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' tauri: tauri://localhost http://tauri.localhost https://tauri.localhost capacitor: capacitor://localhost http://localhost:* http://127.0.0.1:*";
 
+/// 按额外注入的安全宿主 Origin 生成模块内容 CSP（#1483：为鸿蒙等新宿主扩展 `frame-ancestors`）。
+///
+/// - 默认无额外 Origin 时精确返回 [`MODULE_CONTENT_CSP`]；
+/// - 仅拼接通过 [`normalize_extra_trusted_origin`] 校验的安全 Origin（非标准自定义协议自动补充
+///   `<scheme>:` scheme-source 兼容 WebKit/ArkWeb 匹配），严禁注入通配符或高危指令。
+pub(crate) fn build_module_content_csp(extra_origins: &[String]) -> String {
+    let mut additions: Vec<String> = Vec::new();
+    for raw in extra_origins {
+        let Some(origin) = normalize_extra_trusted_origin(raw) else {
+            continue;
+        };
+        if let Some((scheme, _)) = origin.split_once("://") {
+            if scheme != "https" && scheme != "http" {
+                let scheme_source = format!("{scheme}:");
+                if !MODULE_CONTENT_CSP.contains(&scheme_source)
+                    && !additions.contains(&scheme_source)
+                {
+                    additions.push(scheme_source);
+                }
+            }
+        }
+        if !MODULE_CONTENT_CSP.contains(&origin) && !additions.contains(&origin) {
+            additions.push(origin);
+        }
+    }
+    if additions.is_empty() {
+        MODULE_CONTENT_CSP.to_string()
+    } else {
+        format!("{MODULE_CONTENT_CSP} {}", additions.join(" "))
+    }
+}
+
 async fn serve_module_bundle_file(
     state: HttpState,
     channel: String,
@@ -191,8 +233,8 @@ async fn serve_module_bundle_file(
     version: String,
     relative_path: Option<String>,
 ) -> Response {
-    let file_path = match module_bundle::resolve_module_bundle_file(
-        &state.app,
+    let file_path = match module_bundle::resolve_module_bundle_file_with_host(
+        state.ports.modules.as_ref(),
         &channel,
         &module_id,
         &version,
@@ -221,13 +263,19 @@ async fn serve_module_bundle_file(
     response
         .headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    // #1166 T05：模块内容自身的 CSP —— 已签名产物不得再加载未受验证的远端脚本。
+    // #1166 T05 / #1483：模块内容自身的 CSP —— 已签名产物不得再加载未受验证的远端脚本。
     // 允许同源脚本与内联（现有模块多为打包产物），禁止 object/base 与顶层表单提交；
-    // frame-ancestors 只允许宿主（tauri 协议）与开发态 localhost。
-    response.headers_mut().insert(
-        "content-security-policy",
-        HeaderValue::from_static(MODULE_CONTENT_CSP),
-    );
+    // frame-ancestors 默认覆盖 Tauri/Capacitor/localhost，并按需拼接已验证的安全扩展宿主 Origin。
+    let csp_value = if state.extra_trusted_origins.is_empty() {
+        HeaderValue::from_static(MODULE_CONTENT_CSP)
+    } else {
+        let dynamic_csp = build_module_content_csp(state.extra_trusted_origins.as_slice());
+        HeaderValue::from_str(&dynamic_csp)
+            .unwrap_or_else(|_| HeaderValue::from_static(MODULE_CONTENT_CSP))
+    };
+    response
+        .headers_mut()
+        .insert("content-security-policy", csp_value);
     response
 }
 
