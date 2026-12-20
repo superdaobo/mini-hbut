@@ -164,13 +164,15 @@ describe('图书馆预约 · 官方页面内嵌（2026-10-19，座位 cxCaptcha 
     // 实测：get_webview_window("main") 在子 WebView 存在时返回 None
     const bridge = read('src-tauri/src/debug_bridge.rs')
     const debugRoutes = read('src-tauri/src/http_server/routes/debug.rs')
+    const tauriHost = read('src-tauri/src/http_server/tauri_host.rs')
     // 截图改为按窗口 HWND 取（`get_window` + `app.windows()` 兜底）
     expect(bridge).toContain('.get_window("main")')
     expect(bridge).toContain('app.windows().into_values()')
     // 旧写法（webview_windows 兜底）不得回归 —— 注释里提到旧 API 名是允许的，故只锁调用形态
     expect(bridge).not.toContain('app.webview_windows().into_values()')
-    // frontend-eval 改为按 webview 注册表取（`Webview` 没有 title，标题另取窗口）
-    expect(debugRoutes).toContain('.get_webview("main")')
+    // frontend-eval 改为按 webview 注册表取（#1483 收口至 http_server/tauri_host.rs；`Webview` 没有 title，标题另取窗口）
+    expect(tauriHost).toContain('.get_webview("main")')
+    expect(tauriHost).not.toContain('.get_webview_window("main")')
     expect(debugRoutes).not.toContain('.get_webview_window("main")')
   })
 })

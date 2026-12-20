@@ -159,7 +159,8 @@ describe('#1081 Rust 侧接线：代理命令 + 路由 + 策略', () => {
   it('鉴权策略：GET/HEAD 放行，写方法要求可信桥上下文', () => {
     expect(authSource).toContain('PublicEmbedWrite')
     expect(authSource).toContain('path.starts_with("/reserve-embed")')
-    const block = authSource.match(/pub\(crate\) fn decide_bridge_access[\s\S]*?\n\}/)?.[0] ?? ''
+    const block =
+      authSource.match(/pub\(crate\) fn decide_bridge_access_with_extras[\s\S]*?\n\}/)?.[0] ?? ''
     expect(block).toContain('BridgeRoutePolicy::PublicEmbedWrite')
     // 恶意 Origin 一律 403（在写方法放行之前拦掉）
     expect(block.indexOf('has_explicit_untrusted_origin')).toBeLessThan(
