@@ -3444,6 +3444,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mini-hbut-ohos"
+version = "0.1.0"
+dependencies = [
+ "mini-hbut-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

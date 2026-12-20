@@ -1,0 +1,24 @@
+[package]
+name = "mini-hbut-ohos"
+version = "0.1.0"
+edition = "2021"
+description = "Mini-HBUT HarmonyOS NEXT（OHOS）零 Tauri 极薄原生桥接骨架（Phase 1 交叉编译与无头冒烟验证）"
+authors = ["HBUT Helper Team"]
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "mini_hbut_ohos"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mini-hbut-core = { path = "../mini-hbut-core", default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.0", features = ["rt-multi-thread", "sync"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
