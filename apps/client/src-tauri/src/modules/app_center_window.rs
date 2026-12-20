@@ -756,7 +756,11 @@ fn current_student_generation(app_data_dir: &Path, hash32: &str) -> u64 {
         .unwrap_or(0)
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
+#[cfg(any(
+    target_os = "windows",
+    all(target_os = "linux", not(target_env = "ohos")),
+    test
+))]
 fn prepare_persistent_profile_dir(
     app_data_dir: &Path,
     hash32: &str,
@@ -1158,7 +1162,10 @@ pub async fn app_center_open_window(
 
     let (requested_scope, student_ctx) = resolve_student_scope(&app, normalized_sid.as_deref())?;
 
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(any(
+        target_os = "windows",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     let persistent_profile_dir = match student_ctx.as_ref() {
         Some(ctx) => Some(prepare_persistent_profile_dir(
             &ctx.app_data_dir,
@@ -1176,7 +1183,11 @@ pub async fn app_center_open_window(
         _ => None,
     };
 
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(
+        target_os = "windows",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos"
+    )))]
     let _ = &student_ctx;
 
     // 跨账号窗口隔离守卫：若活跃作用域与当前请求不一致，立即销毁全部旧 `app-center-*` 窗口，绝不跨号复用。
@@ -1220,7 +1231,10 @@ pub async fn app_center_open_window(
         .resizable(true)
         .user_agent(&controlled_ua);
 
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(any(
+        target_os = "windows",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     let builder = match persistent_profile_dir {
         Some(profile_dir) => builder.data_directory(profile_dir),
         None => builder.incognito(true),
@@ -1233,7 +1247,11 @@ pub async fn app_center_open_window(
         None => builder.incognito(true),
     };
 
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(
+        target_os = "windows",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos"
+    )))]
     let builder = builder.incognito(true);
 
     let created = builder

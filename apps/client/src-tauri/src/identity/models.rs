@@ -50,16 +50,39 @@ pub struct SignAuthRequestInput {
 }
 
 /// 当前运行平台（与 core devices.platform CHECK 枚举一致）。
+///
+/// 注意：`aarch64-unknown-linux-ohos` 同时满足 `target_os = "linux"` 与
+/// `target_env = "ohos"`。Phase 1 不变更服务端 `devices.platform` CHECK 枚举
+/// （`windows`/`macos`/`linux`/`android`/`ios`/`unknown`），故 OHOS 显式排除
+/// 桌面 `"linux"` 并落入合法值 `"unknown"`。
 pub fn current_platform() -> &'static str {
-    if cfg!(target_os = "windows") {
+    resolve_platform(
+        cfg!(target_os = "windows"),
+        cfg!(target_os = "macos"),
+        cfg!(target_os = "linux"),
+        cfg!(target_os = "android"),
+        cfg!(target_os = "ios"),
+        cfg!(target_env = "ohos"),
+    )
+}
+
+fn resolve_platform(
+    is_windows: bool,
+    is_macos: bool,
+    is_linux: bool,
+    is_android: bool,
+    is_ios: bool,
+    is_ohos: bool,
+) -> &'static str {
+    if is_windows {
         "windows"
-    } else if cfg!(target_os = "macos") {
+    } else if is_macos {
         "macos"
-    } else if cfg!(target_os = "linux") {
+    } else if is_linux && !is_ohos {
         "linux"
-    } else if cfg!(target_os = "android") {
+    } else if is_android {
         "android"
-    } else if cfg!(target_os = "ios") {
+    } else if is_ios {
         "ios"
     } else {
         "unknown"
@@ -203,4 +226,51 @@ pub struct OidcAccessTokenInput {
     /// 强制刷新：`true` 时先走完整 refresh 刷新链（**会话仍新鲜也刷新**，供 401 场景），
     /// 成功后返回新 AT；`false` 时只在会话有效时直接返回存储的 AT（零网络）。
     pub force: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALLOWED_SERVER_PLATFORMS: &[&str] =
+        &["windows", "macos", "linux", "android", "ios", "unknown"];
+
+    #[test]
+    fn resolve_platform_excludes_ohos_from_desktop_linux() {
+        // 鸿蒙目标同时满足 target_os = "linux" 与 target_env = "ohos"，
+        // Phase 1 下必须落入服务端 CHECK 约束允许的 "unknown"，不可误报为 "linux"。
+        assert_eq!(
+            resolve_platform(false, false, true, false, false, true),
+            "unknown"
+        );
+        assert_eq!(
+            resolve_platform(false, false, true, false, false, false),
+            "linux"
+        );
+        assert_eq!(
+            resolve_platform(true, false, false, false, false, false),
+            "windows"
+        );
+        assert_eq!(
+            resolve_platform(false, true, false, false, false, false),
+            "macos"
+        );
+        assert_eq!(
+            resolve_platform(false, false, false, true, false, false),
+            "android"
+        );
+        assert_eq!(
+            resolve_platform(false, false, false, false, true, false),
+            "ios"
+        );
+        assert_eq!(
+            resolve_platform(false, false, false, false, false, false),
+            "unknown"
+        );
+    }
+
+    #[test]
+    fn current_platform_matches_server_check_constraint() {
+        assert!(ALLOWED_SERVER_PLATFORMS.contains(&current_platform()));
+    }
 }

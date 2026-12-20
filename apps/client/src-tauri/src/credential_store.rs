@@ -231,14 +231,14 @@ mod tests {
         format!("{label}-{nanos}")
     }
 
-    /// set 失败是否允许按环境跳过：仅 Linux CI（runner 无 Secret Service 守护进程）允许；
+    /// set 失败是否允许按环境跳过：仅桌面 Linux CI（runner 无 Secret Service 守护进程）允许；
     /// Windows/macOS 的系统凭据管理器始终可用，set 失败必须硬失败（#670）。
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     fn set_error_may_skip_env() -> bool {
         true
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
     fn set_error_may_skip_env() -> bool {
         false
     }

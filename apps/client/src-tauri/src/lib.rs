@@ -167,7 +167,7 @@ pub fn run() {
     // #621：Single Instance 必须最早注册（Windows/Linux 深链第二实例启动时，
     // 由它把 argv 交给已运行实例；deep-link 插件随后统一转发到前端 onOpenUrl 事件）。
     // 回调只负责聚焦已运行窗口，不解析/不打印完整 deep-link（argv 含 handoff secret）。
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
@@ -179,7 +179,7 @@ pub fn run() {
     // #621：统一 minihbut:// 深链插件（desktop + mobile 同 source 配置，见 tauri.conf.json plugins.deep-link）。
     let builder = builder.plugin(tauri_plugin_deep_link::init());
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
     let builder = builder.plugin(tauri_plugin_autostart::init(
         tauri_plugin_autostart::MacosLauncher::LaunchAgent,
         Some(vec!["--flag1", "--flag2"]),
@@ -196,7 +196,7 @@ pub fn run() {
         // 7 个 API 由插件内部注册：configure/disable/syncContext/getState/runNow/consumeEvents/clearContext。
         .plugin(tauri_plugin_hbut_background::init());
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
     let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
 
     let client = match HbutClient::new_unhydrated() {
@@ -211,7 +211,10 @@ pub fn run() {
             // #621：Linux 始终由插件注册 scheme；Windows 仅 debug（dev）注册，生产由安装器注册。
             // #809：Windows dev 注册前经守卫判断——注册表已指向其他 exe（正式安装版）时
             // 跳过，不再每次启动劫持 HKCU minihbut 协议关联（详见 deep_link_register.rs）。
-            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+            #[cfg(any(
+                all(target_os = "linux", not(target_env = "ohos")),
+                all(debug_assertions, windows)
+            ))]
             deep_link_register::register_with_guard(app);
             if let Ok(app_data_path) = app.path().app_data_dir() {
                 let _ = std::fs::create_dir_all(&app_data_path);

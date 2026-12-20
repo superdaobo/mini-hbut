@@ -25,11 +25,19 @@
 /// Windows dev 深链注册的 scheme 白名单。
 /// 必须与 `apps/client/src-tauri/tauri.conf.json` 的
 /// `plugins.deep-link.desktop.schemes` 完全一致（契约测试强制）。
-#[cfg(any(test, target_os = "linux", all(debug_assertions, windows)))]
+#[cfg(any(
+    test,
+    all(target_os = "linux", not(target_env = "ohos")),
+    all(debug_assertions, windows)
+))]
 pub const DESKTOP_SCHEMES: &[&str] = &["minihbut"];
 
 /// 守卫决策结果。
-#[cfg(any(test, target_os = "linux", all(debug_assertions, windows)))]
+#[cfg(any(
+    test,
+    all(target_os = "linux", not(target_env = "ohos")),
+    all(debug_assertions, windows)
+))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegistrationDecision {
     /// 注册表无既有关联（或即当前 exe 写入的键）→ 允许插件注册 / 幂等重写。
@@ -44,7 +52,11 @@ pub enum RegistrationDecision {
 /// - 无引号：截取到第一个空白字符。注意：无引号路径本身含空格时存在固有歧义，
 ///   截断会导致与 current_exe 不匹配 → 决策为 Skip（保护方向安全，最多是不注册）。
 /// - 空串 / 无法解析 → None。
-#[cfg(any(test, target_os = "linux", all(debug_assertions, windows)))]
+#[cfg(any(
+    test,
+    all(target_os = "linux", not(target_env = "ohos")),
+    all(debug_assertions, windows)
+))]
 pub fn extract_exe_path_from_command(command: &str) -> Option<&str> {
     let command = command.trim();
     if command.is_empty() {
@@ -62,7 +74,11 @@ pub fn extract_exe_path_from_command(command: &str) -> Option<&str> {
 /// 规范化 exe 路径用于比较：去引号与首尾空白、剥 `\\?\` / `\\?\UNC\` 前缀、
 /// 统一 `/` 为 `\`、ASCII 小写（Windows 路径大小写不敏感；用 ASCII 小写避免
 /// 非 ASCII 区域设置的大小写陷阱）。
-#[cfg(any(test, target_os = "linux", all(debug_assertions, windows)))]
+#[cfg(any(
+    test,
+    all(target_os = "linux", not(target_env = "ohos")),
+    all(debug_assertions, windows)
+))]
 pub fn normalize_exe_path(raw: &str) -> String {
     let trimmed = raw.trim().trim_matches('"').trim();
     // std::env::current_exe() 可能返回带 `\\?\` 前缀的路径；插件写入用的是
@@ -84,7 +100,11 @@ pub fn normalize_exe_path(raw: &str) -> String {
 /// - Some(值) 且解析不出 exe → Skip（fail-closed：未知内容不覆盖）；
 /// - Some(值) 且 exe 与当前 exe 规范化后相同 → Register（dev 幂等重写自身）；
 /// - Some(值) 且指向其他 exe → Skip。
-#[cfg(any(test, target_os = "linux", all(debug_assertions, windows)))]
+#[cfg(any(
+    test,
+    all(target_os = "linux", not(target_env = "ohos")),
+    all(debug_assertions, windows)
+))]
 pub fn decide_registration(
     existing_command: Option<&str>,
     current_exe: &str,
@@ -119,11 +139,14 @@ fn read_hkcu_open_command(scheme: &str) -> Option<String> {
 /// - Linux：保持插件 `register_all()`（注册 .desktop 文件，无 HKCU 篡改问题）；
 /// - Windows dev：逐 scheme 走注册守卫；
 /// - Windows release / macOS / 移动端：本函数不参与编译（生产注册由安装器完成）。
-#[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    all(debug_assertions, windows)
+))]
 pub fn register_with_guard<R: tauri::Runtime>(app: &tauri::App<R>) {
     use tauri_plugin_deep_link::DeepLinkExt;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     {
         let _ = app.deep_link().register_all();
     }
