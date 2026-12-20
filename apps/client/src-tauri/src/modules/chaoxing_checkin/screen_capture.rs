@@ -24,7 +24,10 @@ pub struct ScreenRect {
 /// - `rect = Some(r)`：裁剪指定区域后解码
 /// - 不写盘、不开临时文件（满足 Property 14）
 /// - 非桌面平台返回 `PermissionDenied`
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[cfg(all(
+    any(target_os = "windows", target_os = "macos", target_os = "linux"),
+    not(target_env = "ohos")
+))]
 pub fn capture_screen_qr(rect: Option<ScreenRect>) -> Result<String, CheckinErrorCode> {
     use xcap::Monitor;
 
@@ -57,13 +60,19 @@ pub fn capture_screen_qr(rect: Option<ScreenRect>) -> Result<String, CheckinErro
 }
 
 /// 非桌面平台：直接返回 `PermissionDenied`。
-#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+#[cfg(not(all(
+    any(target_os = "windows", target_os = "macos", target_os = "linux"),
+    not(target_env = "ohos")
+)))]
 pub fn capture_screen_qr(_rect: Option<ScreenRect>) -> Result<String, CheckinErrorCode> {
     Err(CheckinErrorCode::PermissionDenied)
 }
 
 #[cfg(test)]
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[cfg(all(
+    any(target_os = "windows", target_os = "macos", target_os = "linux"),
+    not(target_env = "ohos")
+))]
 mod unit_desktop_only {
     use super::*;
 

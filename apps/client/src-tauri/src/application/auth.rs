@@ -1460,7 +1460,7 @@ mod tests {
         match resolve_account_portal_password(service.context.db_path(), sid_a) {
             Some(found) => assert_eq!(found, password_a, "必须返回目标账号自身的凭据"),
             None => assert!(
-                platform && cfg!(target_os = "linux"),
+                platform && cfg!(all(target_os = "linux", not(target_env = "ohos"))),
                 "本平台系统凭据存储应始终可用，目标账号凭据不得丢失"
             ),
         }
