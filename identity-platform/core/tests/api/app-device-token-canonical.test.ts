@@ -1,10 +1,10 @@
 /**
  * #902 跨语言 golden fixture 测试（Core 侧）。
  *
- * 与 Rust 客户端测试（apps/client/src-tauri/src/identity/canonical.rs 的
+ * 与 Rust 客户端测试（apps/client/src-tauri/crates/mini-hbut-core/src/identity/canonical.rs 的
  * `golden_device_token_*` 用例）共享同一份 fixture（双副本，内容必须逐字节一致）：
  *   identity-platform/core/tests/fixtures/device_token_canonical_v1.golden.json（本侧）
- *   apps/client/src-tauri/src/identity/fixtures/device_token_canonical_v1.golden.json（Rust 侧）
+ *   apps/client/src-tauri/crates/mini-hbut-core/src/identity/fixtures/device_token_canonical_v1.golden.json（Rust 侧）
  * 两份都存在时（#902a + #902b 合并后）本测试会断言它们逐字节一致，防止只改一侧导致漂移。
  *
  * 为什么必须双向锁死：设备换票的签名对象是 canonical 文本，Core 验签、Rust 签名，
@@ -48,7 +48,7 @@ function fixturePath(): string {
 function clientFixturePath(): string {
   return path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
-    '../../../../apps/client/src-tauri/src/identity/fixtures/device_token_canonical_v1.golden.json',
+    '../../../../apps/client/src-tauri/crates/mini-hbut-core/src/identity/fixtures/device_token_canonical_v1.golden.json',
   )
 }
 
@@ -124,12 +124,9 @@ describe('#902 设备换票 canonical golden fixture（Core ↔ Rust 共享）',
     expect(() => buildDeviceTokenCanonical({ ...base, issuedAt: 4102444801 })).toThrow()
   })
 
-  it('双副本一致性：Rust 侧 fixture（存在时）与本侧逐字节相同', () => {
+  it('双副本一致性：Rust 侧 fixture 必须存在且与本侧逐字节相同', () => {
     const clientCopy = clientFixturePath()
-    if (!fs.existsSync(clientCopy)) {
-      // #902b 分支尚未合并时不存在；合并后本断言生效（防止只改一侧导致契约漂移）
-      return
-    }
+    expect(fs.existsSync(clientCopy)).toBe(true)
     expect(fs.readFileSync(clientCopy, 'utf8')).toBe(fs.readFileSync(fixturePath(), 'utf8'))
   })
 })
