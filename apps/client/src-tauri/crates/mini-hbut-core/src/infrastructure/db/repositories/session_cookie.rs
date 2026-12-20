@@ -23,7 +23,7 @@ fn raw_session_cookie(path: &Path, target: Option<&str>) -> Result<Option<(Strin
     .optional()
 }
 
-pub(crate) fn stored_session_cookie(
+pub fn stored_session_cookie(
     path: &Path,
     target: Option<&str>,
 ) -> Result<Option<(String, String)>> {
@@ -40,7 +40,7 @@ pub(crate) fn stored_session_cookie(
 /// Confirm a readable, encrypted copy before the WebView retires its legacy
 /// value. A successful SQL statement alone can also mean encryption failed
 /// and the previous row was preserved. Avoid rewriting unchanged ciphertext.
-pub(crate) fn checkpoint_session_cookie(path: &Path, sid: &str, cookies: &str) -> Result<bool> {
+pub fn checkpoint_session_cookie(path: &Path, sid: &str, cookies: &str) -> Result<bool> {
     let sid = sid.trim();
     if sid.is_empty() || cookies.trim().is_empty() {
         return Ok(false);

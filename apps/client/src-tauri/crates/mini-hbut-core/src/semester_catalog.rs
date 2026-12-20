@@ -6,10 +6,10 @@
 use chrono::Local;
 #[cfg(test)]
 use chrono::NaiveDate;
-pub(crate) use hbut_domain::semester::{semester_by_date, semester_index};
+pub use hbut_domain::semester::{semester_by_date, semester_index};
 
 /// 按当前日期推算当前学期。
-pub(crate) fn current_semester_by_date() -> String {
+pub fn current_semester_by_date() -> String {
     semester_by_date(Local::now().date_naive())
 }
 
@@ -17,7 +17,7 @@ pub(crate) fn current_semester_by_date() -> String {
 ///
 /// 窗口以 `current` 所在学年为基准，向前 5 个学年、向后 1 个学年，共 14 个学期。
 /// `current` 格式非法时退回按日期推算；只要 `current` 非空，它一定出现在首位。
-pub(crate) fn build_recent_semesters(current: &str) -> Vec<String> {
+pub fn build_recent_semesters(current: &str) -> Vec<String> {
     let trimmed = current.trim();
     let base = semester_index(trimmed)
         .or_else(|| semester_index(&current_semester_by_date()))

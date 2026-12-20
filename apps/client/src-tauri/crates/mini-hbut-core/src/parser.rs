@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 
 use crate::domain::academic::{Classroom, Exam, Ranking, ScheduleCourse};
 use crate::domain::auth::UserInfo;
-use crate::grade::domain::Grade;
+use crate::domain::grade::Grade;
 
 static COURSE_LINK_TEXT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r">([^<]+)</a>").expect("有效的课程链接正则"));

@@ -1,0 +1,55 @@
+[package]
+name = "mini-hbut-core"
+version = "0.1.0"
+edition = "2021"
+description = "Mini-HBUT 零 Tauri 依赖核心业务与基础设施库（五端与 HarmonyOS NEXT 共享内核）"
+authors = ["HBUT Helper Team"]
+license = "GPL-3.0-or-later"
+
+[dependencies]
+hbut-domain = { path = "../hbut-domain" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.0", features = ["macros", "rt-multi-thread", "fs", "io-util", "net", "sync", "time"] }
+rusqlite = { version = "0.41.0", features = ["bundled", "backup", "serialize"] }
+tempfile = "3"
+chrono = { version = "0.4.43", features = ["serde"] }
+scraper = "0.20"
+regex = "1.10"
+base64 = "0.22"
+aes = "0.8"
+cbc = "0.1"
+rand = "0.8"
+thiserror = "1.0"
+sha2 = "0.10"
+ring = "0.17"
+log = "0.4"
+# 各平台持久化后端在下方 [target.*] 段按 target 启用（#669/#670）；
+# Android 由宿主通过 android_keyring::install() 注册 AndroidVault。
+keyring = "3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+# #1478：排除 target_env = "ohos"（OHOS 同时满足 target_os = "linux"）。
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service"] }
+
+[features]
+default = []
+testing = []
+# 与 hbut-helper 保持一致的能力裁剪特性，由根包精确透传（#594/#1482）。
+mobile-full = []
+mobile-slim = []
+bridge = []
+
+[dev-dependencies]
+proptest = "1"
+proptest-derive = "0.5"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

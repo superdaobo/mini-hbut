@@ -2431,6 +2431,7 @@ dependencies = [
  "keyring",
  "log",
  "md5",
+ "mini-hbut-core",
  "notify-rust",
  "proptest",
  "proptest-derive",
@@ -3397,6 +3398,32 @@ checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
 dependencies = [
  "mime",
  "unicase",
+]
+
+[[package]]
+name = "mini-hbut-core"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "base64 0.22.1",
+ "cbc",
+ "chrono",
+ "hbut-domain",
+ "keyring",
+ "log",
+ "proptest",
+ "proptest-derive",
+ "rand 0.8.7",
+ "regex",
+ "ring",
+ "rusqlite",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
 ]
 
 [[package]]

@@ -13,8 +13,6 @@ pub mod android_keyring;
 pub mod app_state;
 pub mod application;
 pub mod commands;
-pub mod credential_store;
-pub mod db;
 #[cfg(debug_assertions)]
 pub mod debug_bridge;
 mod debug_config;
@@ -27,17 +25,15 @@ pub mod http_server;
 // #622：设备 Enrollment / Ed25519 签名批准 / 设备撤销（私钥只进 OS keyring，fail closed）。
 pub mod identity;
 pub mod modules;
-pub mod parser;
-pub mod ports;
-pub mod qxzkb_options;
-pub mod runtime_log;
-pub mod secret_envelope;
-// #1044：学期目录（学期键↔序号、按日期推算、最近学期列表），全校课表与日历页共用口径
-pub(crate) mod semester_catalog;
 // goal-18：学号核验（新版本客户端 → student-auth /school/verify；cookie 只在 Rust 侧）
 pub mod school_verify;
 pub mod transport;
-pub mod utils;
+
+// #1482：零 Tauri 依赖核心底座重导出，保持既有 crate::* 模块路径与五端强类型直调语义不变。
+pub use mini_hbut_core::{
+    context, credential_store, db, parser, ports, qxzkb_options, runtime_log, secret_envelope,
+    semester_catalog, utils, CoreContext,
+};
 
 pub use domain::academic::{CalendarEvent, Classroom, Exam, Ranking, ScheduleCourse};
 pub use domain::auth::{IdentityRole, LoginPageInfo, UserInfo};

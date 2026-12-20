@@ -774,6 +774,7 @@ mod tests {
     /// 构造隔离的 AuthService（显式临时目录 DB + 快照目录），
     /// 避免全局快照文件污染真实环境。
     fn test_service(tag: &str) -> (AuthService, PathBuf) {
+        credential_store::test_store::use_isolated_memory_on_this_thread();
         let snapshot_dir = std::env::temp_dir().join(format!(
             "hbut_account_switch_snap_{}_{}",
             tag,
@@ -1403,7 +1404,6 @@ mod tests {
 
     #[test]
     fn account_password_lookup_never_crosses_accounts() {
-        let _probe = credential_store::test_store::platform_probe();
         check_account_password_isolation("pw_scope", true);
     }
 
@@ -1414,6 +1414,7 @@ mod tests {
 
     fn check_account_password_isolation(tag: &str, platform: bool) {
         let (service, db_path) = test_service(tag);
+        let _probe = platform.then(credential_store::test_store::platform_probe);
         let key_a = format!("probe-a-{}", std::process::id());
         let key_b = format!("probe-b-{}", std::process::id());
         let (sid_a, sid_b) = (key_a.as_str(), key_b.as_str());

@@ -20,8 +20,8 @@ const MAX_LOGS: usize = 3000;
 /// `runtime_log` 是**进程级全局状态**，而测试默认并行跑：任何「清空缓冲」的测试
 /// 都会把并发「断言缓冲内容」的测试（`http_client::auth::login_runtime_log_tests`）
 /// 清掉，造成随机失败（实测踩到）。凡是要清空或断言缓冲内容的测试都必须先持有本锁。
-#[cfg(test)]
-pub(crate) static TEST_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+#[doc(hidden)]
+pub static TEST_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// `tauri-plugin-log` 的文件目标 target。
 ///

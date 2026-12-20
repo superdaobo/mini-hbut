@@ -14,8 +14,9 @@ const SERVICE: &str = "mini-hbut-ci-integration-probe";
 
 // 普通单测绝不读取或写入系统账号。只有显式 OS 探针走真实后端，
 // 且使用独立服务名。线程局部隔离并行测试，不更改全局默认实现。
-#[cfg(test)]
-pub(crate) mod test_store {
+// 非 #[cfg(test)] 构建（生产与 Android 探针）默认不启用线程局部内存覆写，直接走真实安全存储。
+#[doc(hidden)]
+pub mod test_store {
     use std::cell::RefCell;
     use std::sync::Arc;
 
@@ -23,8 +24,13 @@ pub(crate) mod test_store {
     use crate::ports::SecretStore;
 
     thread_local! {
-        static LOCAL_STORE: RefCell<Option<Arc<InMemorySecretStore>>> =
-            RefCell::new(Some(Arc::new(InMemorySecretStore::new())));
+        static LOCAL_STORE: RefCell<Option<Arc<InMemorySecretStore>>> = RefCell::new(
+            if cfg!(test) {
+                Some(Arc::new(InMemorySecretStore::new()))
+            } else {
+                None
+            },
+        );
     }
 
     pub(super) fn current_override() -> Option<Arc<dyn SecretStore>> {
@@ -35,9 +41,21 @@ pub(crate) mod test_store {
         })
     }
 
-    pub(crate) struct PlatformProbe(Option<Arc<InMemorySecretStore>>);
-    pub(crate) fn platform_probe() -> PlatformProbe {
+    pub struct PlatformProbe(Option<Arc<InMemorySecretStore>>);
+
+    /// 临时关闭线程局部内存替身，走真实平台 OS 密钥环后端（供 `#670` 实盘探针测试使用）。
+    pub fn platform_probe() -> PlatformProbe {
         PlatformProbe(LOCAL_STORE.replace(None))
+    }
+
+    /// 临时在当前测试线程启用独立内存 `SecretStore`，防止跨 crate 单元测试触碰真实系统凭据库。
+    pub fn isolated_memory_scope() -> PlatformProbe {
+        PlatformProbe(LOCAL_STORE.replace(Some(Arc::new(InMemorySecretStore::new()))))
+    }
+
+    /// 将当前测试线程切换为全新隔离内存 `SecretStore`（用于跨 crate 单测初始化辅助函数）。
+    pub fn use_isolated_memory_on_this_thread() {
+        LOCAL_STORE.set(Some(Arc::new(InMemorySecretStore::new())));
     }
 
     impl Drop for PlatformProbe {
@@ -48,7 +66,6 @@ pub(crate) mod test_store {
 }
 
 fn active_secret_store() -> Arc<dyn SecretStore> {
-    #[cfg(test)]
     if let Some(store) = test_store::current_override() {
         return store;
     }
@@ -259,7 +276,7 @@ pub fn try_load_remembered_credential_with_store(
     }
 }
 
-pub(crate) fn try_load_remembered_credential(account_key: &str) -> Result<Option<String>, String> {
+pub fn try_load_remembered_credential(account_key: &str) -> Result<Option<String>, String> {
     let store = active_secret_store();
     try_load_remembered_credential_with_store(store.as_ref(), account_key)
 }
@@ -286,7 +303,7 @@ pub fn forget_password_with_store(
     result
 }
 
-pub(crate) fn forget_password(account_key: &str) -> Result<(), String> {
+pub fn forget_password(account_key: &str) -> Result<(), String> {
     let store = active_secret_store();
     forget_password_with_store(store.as_ref(), account_key)
 }
