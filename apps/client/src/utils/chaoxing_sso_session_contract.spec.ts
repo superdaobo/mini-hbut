@@ -21,12 +21,12 @@ const readTree = (relativePath: string) => {
 
 describe('chaoxing SSO session layer contract (#324-#326)', () => {
   it('exposes unified SSO module with cache, silent relogin and diagnostics', () => {
-    const sso = read('src-tauri/src/modules/chaoxing_sso.rs')
-    const session = read('src-tauri/src/http_client/session.rs')
+    const sso = read('src-tauri/crates/mini-hbut-core/src/modules/chaoxing_sso.rs')
+    const session = read('src-tauri/crates/mini-hbut-core/src/http_client/session.rs')
     const classMod =
-      read('src-tauri/src/modules/chaoxing_class.rs') +
+      read('src-tauri/crates/mini-hbut-core/src/modules/chaoxing_class.rs') +
       '\n' +
-      readTree('src-tauri/src/modules/chaoxing_class')
+      readTree('src-tauri/crates/mini-hbut-core/src/modules/chaoxing_class')
 
     expect(sso).toContain('ensure_chaoxing_sso')
     expect(sso).toContain('preheat_after_portal_login')

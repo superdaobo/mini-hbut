@@ -20,10 +20,10 @@ import { describe, expect, it } from 'vitest'
 const root = process.cwd()
 const read = (relativePath: string) => readFileSync(path.join(root, relativePath), 'utf8')
 
-const TEACHER_MODULE_DIR = 'src-tauri/src/http_client/academic/teacher'
-const TEACHER_ENTRY = 'src-tauri/src/http_client/academic/teacher.rs'
+const TEACHER_MODULE_DIR = 'src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher'
+const TEACHER_ENTRY = 'src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher.rs'
 const TEACHER_RUST_FILES = [
-  'src-tauri/src/application/teacher.rs',
+  'src-tauri/crates/mini-hbut-core/src/application/teacher.rs',
   'src-tauri/src/transport/tauri/teacher.rs',
   'src-tauri/src/http_server/routes/teacher.rs'
 ]
@@ -147,7 +147,7 @@ describe('teacher readonly contract（Rust 只读边界）', () => {
 })
 
 describe('teacher readonly contract（school_inbox 教师只读红线）', () => {
-  const inboxPath = 'src-tauri/src/modules/school_inbox.rs'
+  const inboxPath = 'src-tauri/crates/mini-hbut-core/src/modules/school_inbox.rs'
 
   it('portal 只读拉取路径 fetch_portal_inbox 不得触发 updateState', () => {
     const source = read(inboxPath)

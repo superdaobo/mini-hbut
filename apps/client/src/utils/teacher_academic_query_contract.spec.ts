@@ -17,9 +17,9 @@ import { describe, expect, it } from 'vitest'
 const root = process.cwd()
 const read = (relativePath: string) => readFileSync(path.join(root, relativePath), 'utf8')
 
-const CALENDAR_RS = 'src-tauri/src/http_client/academic/calendar.rs'
-const QXZKB_RS = 'src-tauri/src/http_client/qxzkb.rs'
-const SCHEDULE_RS = 'src-tauri/src/http_client/academic/schedule.rs'
+const CALENDAR_RS = 'src-tauri/crates/mini-hbut-core/src/http_client/academic/calendar.rs'
+const QXZKB_RS = 'src-tauri/crates/mini-hbut-core/src/http_client/qxzkb.rs'
+const SCHEDULE_RS = 'src-tauri/crates/mini-hbut-core/src/http_client/academic/schedule.rs'
 
 /**
  * 截取 `schedule.rs` 中**教师空教室分支**（含其专用辅助函数）的源码片段。
@@ -74,7 +74,7 @@ describe('teacher academic query contract（Rust 角色分派）', () => {
 
   it('教师空教室必须走已登记的纯查询 POST，且禁止硬编码「可用」', () => {
     const source = read(SCHEDULE_RS)
-    const readonly = read('src-tauri/src/http_client/academic/teacher/readonly.rs')
+    const readonly = read('src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher/readonly.rs')
     // 学校页面自身以 POST 调用 getZyKjs（recon 09 §1）→ 必须登记为纯查询 POST
     expect(readonly).toContain('is_teacher_query_post_allowed')
     expect(source).toContain('is_teacher_query_post_allowed(path)')
@@ -95,19 +95,19 @@ describe('teacher academic query contract（Rust 角色分派）', () => {
     const source = read(SCHEDULE_RS)
     // 教师楼栋候选来自同一资源域（getZyKjs 返回教室去重）
     expect(source).toContain('derive_building_candidates(&page.results)')
-    const student = read('src-tauri/src/http_client/academic/classroom_student.rs')
+    const student = read('src-tauri/crates/mini-hbut-core/src/http_client/academic/classroom_student.rs')
     expect(student).toContain('fn fetch_student_classroom_buildings')
     expect(student).toContain('/admin/xsd/pkgl/kjscx/kjscx')
     expect(student).toContain('/admin/xsd/pkgl/kjscx/getKxjscx')
     expect(student).not.toContain('getZyKjs')
-    expect(read('src-tauri/src/http_client/academic/classroom_query.rs')).not.toContain('get("jyzt")')
+    expect(read('src-tauri/crates/mini-hbut-core/src/http_client/academic/classroom_query.rs')).not.toContain('get("jyzt")')
     expect(source).toContain('fn fetch_teacher_classroom_buildings')
     expect(source).toContain('self.fetch_teacher_classroom_buildings().await')
     expect(source).toContain('self.fetch_student_classroom_buildings().await')
   })
 
   it('教师路径常量都已在 readonly allowlist 登记且无写动词', () => {
-    const readonly = read('src-tauri/src/http_client/academic/teacher/readonly.rs')
+    const readonly = read('src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher/readonly.rs')
     for (const constant of [
       'PATH_CALENDAR_DATA',
       'PATH_QXZKB_QUERY',

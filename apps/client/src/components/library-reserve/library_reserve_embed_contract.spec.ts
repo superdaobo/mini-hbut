@@ -14,7 +14,7 @@ import { readContractSource, readVueContractSource } from '../../utils/contract_
 
 const embed = readVueContractSource('src/components/library-reserve/LibraryReserveEmbed.vue')
 const embedUtil = readContractSource('src/utils/library_reserve_embed.ts')
-const proxyModule = readContractSource('src-tauri/src/modules/library_reserve_proxy.rs')
+const proxyModule = readContractSource('src-tauri/crates/mini-hbut-core/src/modules/library_reserve_proxy.rs')
 const routeHandler = readContractSource('src-tauri/src/http_server/routes/library_reserve.rs')
 const authSource = readContractSource('src-tauri/src/http_server/auth.rs')
 const rustEmbed = readContractSource('src-tauri/src/modules/library_reserve_embed.rs')

@@ -164,7 +164,7 @@ describe('发布侧清单契约', () => {
   })
 
   it('Rust 信任根已注册非 debug_only 的生产公钥且四流工作流均同步注入签名配置', () => {
-    const rustSource = readRepoFile('apps/client/src-tauri/src/modules/module_manifest.rs')
+    const rustSource = readRepoFile('apps/client/src-tauri/crates/mini-hbut-core/src/modules/module_manifest.rs')
     expect(rustSource).toMatch(/key_id:\s*"prod-2026-01"[\s\S]*?debug_only:\s*false/)
 
     const workflows = [

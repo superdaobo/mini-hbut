@@ -23,7 +23,7 @@ const CHECKS = [
   {
     name: 'sleep(10 硬编码延迟',
     pattern: /sleep\(10/,
-    dirs: ['src-tauri/src/modules/chaoxing_checkin'],
+    dirs: ['src-tauri/src/modules/chaoxing_checkin', 'src-tauri/crates/mini-hbut-core/src/modules/chaoxing_checkin'],
     extensions: ['.rs'],
     maxHits: 0,
   },

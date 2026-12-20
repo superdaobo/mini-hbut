@@ -77,7 +77,7 @@ describe('smart_orientation entry + readonly wiring (#481)', () => {
   it('后端注册只读命令且无 submit', () => {
     const lib = read('../src-tauri/src/lib.rs')
     const modrs = read('../src-tauri/src/modules/mod.rs')
-    const rs = read('../src-tauri/src/modules/smart_orientation.rs')
+    const rs = read('../src-tauri/crates/mini-hbut-core/src/modules/smart_orientation.rs')
     expect(modrs).toContain('smart_orientation')
     expect(lib).toContain('smart_orientation_list_panels')
     expect(lib).toContain('smart_orientation_list_messages')

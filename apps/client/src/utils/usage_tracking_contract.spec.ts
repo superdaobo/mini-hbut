@@ -98,7 +98,7 @@ describe('usage tracking contract', () => {
 
   it('registers usage_stats tauri commands in lib.rs', () => {
     const libSource = readSource('src-tauri/src/lib.rs')
-    const dbSource = readSource('src-tauri/src/db.rs') + '\n' + readTree('src-tauri/src/infrastructure/db', /\.rs$/)
+    const dbSource = readSource('src-tauri/crates/mini-hbut-core/src/db.rs') + '\n' + readTree('src-tauri/crates/mini-hbut-core/src/infrastructure/db', /\.rs$/)
 
     expect(libSource).toContain('usage_stats_record_event')
     expect(libSource).toContain('usage_stats_rebind_pending_identity')
@@ -115,9 +115,9 @@ describe('usage tracking contract', () => {
     const appSettings = readSource('src/utils/app_settings.ts')
     const cloudSyncConfig = readSource('src/utils/cloud_sync_config.ts')
     const statisticsEnvironment = readSource('src/utils/statistics_environment.ts')
-    const rustHttp = readSource('src-tauri/src/http_client/mod.rs')
-    const rustAuth = readSource('src-tauri/src/http_client/auth.rs')
-    const usageRepo = readSource('src-tauri/src/modules/usage_stats/log_repo.rs')
+    const rustHttp = readSource('src-tauri/crates/mini-hbut-core/src/http_client/mod.rs')
+    const rustAuth = readSource('src-tauri/crates/mini-hbut-core/src/http_client/auth.rs')
+    const usageRepo = readSource('src-tauri/crates/mini-hbut-core/src/modules/usage_stats/log_repo.rs')
     const devWorkflow = readSource('../../.github/workflows/dev-build.yml')
     const releaseWorkflow = readSource('../../.github/workflows/release.yml')
 

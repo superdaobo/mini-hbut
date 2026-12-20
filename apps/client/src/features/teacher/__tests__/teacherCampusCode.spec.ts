@@ -291,8 +291,8 @@ describe('教师端一码通校园码 · 源码级安全红线与三语 i18n 契
 
   it('Rust 模块与前端文件零出现五大禁调支付/付款码路径', () => {
     const inspectedFiles = [
-      'src-tauri/src/http_client/academic/teacher/campus_code.rs',
-      'src-tauri/src/http_client/academic/teacher/readonly.rs',
+      'src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher/campus_code.rs',
+      'src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher/readonly.rs',
       'src/features/teacher/composables/useTeacherCampusCode.ts',
       'src/features/teacher/views/TeacherCampusCodeView.vue',
       'src/features/teacher/api/teacherApi.ts'
@@ -310,7 +310,7 @@ describe('教师端一码通校园码 · 源码级安全红线与三语 i18n 契
   })
 
   it('Rust 只读白名单仅登记三个允许的 /server/* 接口，且前端不直接调学生校园码支付接口', () => {
-    const readonlySource = readSource('src-tauri/src/http_client/academic/teacher/readonly.rs')
+    const readonlySource = readSource('src-tauri/crates/mini-hbut-core/src/http_client/academic/teacher/readonly.rs')
     expect(readonlySource).toContain('"/server/user/info"')
     expect(readonlySource).toContain('"/server/virtualCard/config"')
     expect(readonlySource).toContain('"/server/virtualCard/getTicketInfo"')

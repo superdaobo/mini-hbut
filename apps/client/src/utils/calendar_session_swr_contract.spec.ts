@@ -52,7 +52,7 @@ describe('calendar session + SWR sticky offline contract (#489)', () => {
 
   it('backend does not cache failed calendar payloads and probes session before getData', () => {
     const tauriAcademic = readText('src-tauri/src/transport/tauri/academic.rs')
-    const academicSemester = readText('src-tauri/src/http_client/academic/semester.rs')
+    const academicSemester = readText('src-tauri/crates/mini-hbut-core/src/http_client/academic/semester.rs')
 
     const fetchCmd =
       tauriAcademic.match(/async fn fetch_calendar_data\([\s\S]*?async fn fetch_academic_progress/s)?.[0] || ''
