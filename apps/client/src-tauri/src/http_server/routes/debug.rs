@@ -6,16 +6,28 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use reqwest::header::HeaderMap;
 use serde::Deserialize;
-use tauri::{path::BaseDirectory, Emitter, Manager};
 
 use crate::debug_bridge::{
-    self, take_debug_eval_result, DebugOpenModuleBridgeError, DebugOpenModuleRequest,
+    take_debug_eval_result, DebugOpenModuleBridgeError, DebugOpenModuleRequest,
     DebugResetMoreModulesBridgeError, DebugResetMoreModulesRequest, DebugScreenshotBridgeError,
     DebugScreenshotRequest, DebugStateBridgeError, DebugStateRequest,
 };
 use crate::http_server::auth::{ensure_debug_bridge_enabled, ensure_sensitive_bridge_auth};
+use crate::http_server::host::DebugBridgeHost;
 use crate::http_server::response::{err, ok, ApiResponse};
 use crate::http_server::state::HttpState;
+
+fn require_debug_host(
+    state: &HttpState,
+) -> Result<&dyn DebugBridgeHost, (StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    state.debug_host.as_deref().ok_or_else(|| {
+        err(
+            StatusCode::FORBIDDEN,
+            "调试接口已禁用",
+            "当前运行宿主未挂载调试桥（DebugBridgeHost=None）".to_string(),
+        )
+    })
+}
 
 // ────────────────────────────────────────────────────────────
 #[derive(Debug, Deserialize)]
@@ -34,7 +46,8 @@ async fn debug_open_module(
 {
     ensure_debug_bridge_enabled(&state)?;
     ensure_sensitive_bridge_auth(&headers, &state)?;
-    match debug_bridge::request_debug_open_module(&state.app, req, 12_000).await {
+    let debug_host = require_debug_host(&state)?;
+    match debug_host.request_debug_open_module(req, 12_000).await {
         Ok(()) => Ok(ok(serde_json::json!({ "opened": true }))),
         Err(DebugOpenModuleBridgeError::NotReady) => Err(err(
             StatusCode::CONFLICT,
@@ -60,7 +73,8 @@ async fn debug_screenshot(
 {
     ensure_debug_bridge_enabled(&state)?;
     ensure_sensitive_bridge_auth(&headers, &state)?;
-    match debug_bridge::capture_native_debug_screenshot(&state.app, req) {
+    let debug_host = require_debug_host(&state)?;
+    match debug_host.capture_native_debug_screenshot(req) {
         Ok(result) => Ok(ok(serde_json::json!({
             "saved_path": result.saved_path,
             "mime": result.mime,
@@ -81,7 +95,8 @@ async fn debug_dom_screenshot(
 {
     ensure_debug_bridge_enabled(&state)?;
     ensure_sensitive_bridge_auth(&headers, &state)?;
-    match debug_bridge::request_debug_screenshot(&state.app, req, 15_000).await {
+    let debug_host = require_debug_host(&state)?;
+    match debug_host.request_debug_screenshot(req, 15_000).await {
         Ok(result) => Ok(ok(serde_json::json!({
             "saved_path": result.saved_path,
             "mime": result.mime,
@@ -236,7 +251,10 @@ async fn debug_diag(
         "cookie_len": cookies.len(),
         "cookie_keys": has_keys,
         "runtime_log": crate::runtime_log::stats(),
-        "bridge_tools": debug_bridge::is_bridge_tools_enabled(&state.app),
+        "bridge_tools": state
+            .debug_host
+            .as_ref()
+            .is_some_and(|host| host.is_bridge_tools_enabled()),
         "time": chrono::Local::now().to_rfc3339(),
     })))
 }
@@ -367,8 +385,12 @@ async fn debug_state(
 {
     ensure_debug_bridge_enabled(&state)?;
     ensure_sensitive_bridge_auth(&headers, &state)?;
+    let debug_host = require_debug_host(&state)?;
 
-    match debug_bridge::request_debug_state(&state.app, DebugStateRequest::default(), 8_000).await {
+    match debug_host
+        .request_debug_state(DebugStateRequest::default(), 8_000)
+        .await
+    {
         Ok(result) => Ok(ok(result.state)),
         Err(DebugStateBridgeError::NotReady) => Err(err(
             StatusCode::CONFLICT,
@@ -397,12 +419,16 @@ async fn debug_reset_more_modules(
 {
     ensure_debug_bridge_enabled(&state)?;
     ensure_sensitive_bridge_auth(&headers, &state)?;
+    let debug_host = require_debug_host(&state)?;
 
     let request = payload
         .map(|json| json.0)
         .unwrap_or_else(DebugResetMoreModulesRequest::default);
 
-    match debug_bridge::request_debug_reset_more_modules(&state.app, request, 8_000).await {
+    match debug_host
+        .request_debug_reset_more_modules(request, 8_000)
+        .await
+    {
         Ok(()) => {}
         Err(DebugResetMoreModulesBridgeError::NotReady) => {
             return Err(err(
@@ -423,17 +449,13 @@ async fn debug_reset_more_modules(
         }
     }
 
-    let cache_dir = state
-        .app
-        .path()
-        .resolve("more_modules", BaseDirectory::AppCache)
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "路径解析失败",
-                format!("解析模块缓存目录失败: {}", e),
-            )
-        })?;
+    let cache_dir = state.ports.modules.module_cache_root().map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "路径解析失败",
+            format!("解析模块缓存目录失败: {}", e),
+        )
+    })?;
     let cache_deleted = if cache_dir.exists() {
         std::fs::remove_dir_all(&cache_dir).map_err(|e| {
             err(
@@ -485,9 +507,9 @@ async fn debug_navigate(
         "payload": req.payload,
     });
 
-    state
-        .app
-        .emit("hbu-debug-navigate-request", payload)
+    let debug_host = require_debug_host(&state)?;
+    debug_host
+        .emit_event("hbu-debug-navigate-request", payload)
         .map_err(|e| {
             err(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -514,8 +536,10 @@ async fn debug_save_export_file(
 > {
     ensure_debug_bridge_enabled(&state)?;
     ensure_sensitive_bridge_auth(&headers, &state)?;
+    let debug_host = require_debug_host(&state)?;
 
-    crate::save_export_file_impl(state.app.clone(), req)
+    debug_host
+        .save_export_file(req)
         .map(ok)
         .map_err(|e| err(StatusCode::BAD_REQUEST, "导出失败", e))
 }
@@ -615,18 +639,12 @@ async fn debug_identity_intent(
         "minihbut://identity?request_id={}&handoff={}",
         req.request_id, req.handoff
     );
+    let debug_host = require_debug_host(&state)?;
     // Tauri 分支监听 deep-link://new-url（tauri-plugin-deep-link onOpenUrl）；
     // appUrlOpen 是 Capacitor 分支事件（App 已迁移 Tauri，仅保留兼容注释）。
-    state
-        .app
-        .emit("deep-link://new-url", serde_json::json!([url]))
-        .map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "intent 注入失败",
-                e.to_string(),
-            )
-        })?;
+    debug_host
+        .emit_event("deep-link://new-url", serde_json::json!([url]))
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "intent 注入失败", e))?;
     Ok(ok(serde_json::json!({ "injected": true, "url": url })))
 }
 
@@ -645,18 +663,7 @@ async fn debug_frontend_eval(
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
     ensure_debug_or_dev(&state)?;
-    // ⚠️ 用 `get_webview` 而不是 `get_webview_window`：存在**子 WebView** 时
-    // （学校官网内嵌 / 图书馆预约内嵌），`get_webview_window("main")` 会返回 None，
-    // 导致本接口与原生截图一起失效（实测 2026-10-19）。`get_webview` 走 webview 注册表，
-    // 子 WebView 存在时仍能定位到主 WebView。
-    // 标题回读仍需要窗口对象（`Webview` 没有 `title`），故两者分开取。
-    let webview = state.app.get_webview("main").ok_or_else(|| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "webview_missing",
-            "找不到 main WebView".to_string(),
-        )
-    })?;
+    let debug_host = require_debug_host(&state)?;
     let request_id = format!(
         "eval-{}-{}",
         std::process::id(),
@@ -687,12 +694,13 @@ async fn debug_frontend_eval(
         rid = serde_json::to_string(&request_id).unwrap_or_else(|_| "\"eval\"".to_string()),
         js = serde_json::to_string(&req.js).unwrap_or_else(|_| "\"\"".to_string())
     );
-    webview.eval(&wrapped).map_err(|e| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "eval_failed",
-            e.to_string(),
-        )
+    debug_host.eval_main_webview(&wrapped).map_err(|e| {
+        let label = if e.contains("找不到 main WebView") {
+            "webview_missing"
+        } else {
+            "eval_failed"
+        };
+        err(StatusCode::INTERNAL_SERVER_ERROR, label, e)
     })?;
     // 轮询上限 2s：前端脚本本身可能带异步等待，交由调用方决定是否加超时。
     for _ in 0..20 {
@@ -704,11 +712,7 @@ async fn debug_frontend_eval(
         }
     }
     // 兜底：老的 title 约定（Windows 上通常读不到，保留以免破坏既有脚本）
-    let title = state
-        .app
-        .get_window("main")
-        .and_then(|window| window.title().ok())
-        .unwrap_or_default();
+    let title = debug_host.main_window_title().unwrap_or_default();
     let result = title.strip_prefix("DIAG:").map(|s| s.to_string());
     Ok(ok(
         serde_json::json!({ "diag": result, "request_id": request_id, "timed_out": true }),

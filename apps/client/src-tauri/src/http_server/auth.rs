@@ -17,9 +17,6 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tower_http::cors::{AllowHeaders, AllowOrigin, CorsLayer};
 
-#[cfg(debug_assertions)]
-use crate::debug_bridge;
-
 use super::response::{err, ApiResponse};
 use super::state::HttpState;
 
@@ -127,7 +124,14 @@ pub(crate) fn ensure_local_cache_auth(
 pub(crate) fn ensure_debug_bridge_enabled(
     state: &HttpState,
 ) -> Result<(), (StatusCode, Json<ApiResponse<serde_json::Value>>)> {
-    if !debug_bridge::is_bridge_tools_enabled(&state.app) {
+    let Some(debug_host) = state.debug_host.as_ref() else {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "调试接口已禁用",
+            "当前运行宿主未挂载调试桥（DebugBridgeHost=None）".to_string(),
+        ));
+    };
+    if !debug_host.is_bridge_tools_enabled() {
         return Err(err(
             StatusCode::FORBIDDEN,
             "调试接口已禁用",
@@ -146,7 +150,7 @@ pub(crate) fn ensure_sensitive_bridge_auth(
     headers: &HeaderMap,
     state: &HttpState,
 ) -> Result<(), (StatusCode, Json<ApiResponse<serde_json::Value>>)> {
-    if has_explicit_untrusted_origin(headers) {
+    if has_explicit_untrusted_origin_with_extras(headers, state.extra_trusted_origins.as_slice()) {
         return Err(bridge_auth_error(
             StatusCode::FORBIDDEN,
             "请求 Origin 不在 Bridge 白名单",
@@ -285,7 +289,118 @@ pub(crate) fn configured_bridge_token() -> Option<String> {
 }
 
 // ────────────────────────────────────────────────────────────
+/// 规范化并严格校验额外注入的宿主 Origin（#1483：为鸿蒙等非 Tauri 宿主预留安全白名单）。
+///
+/// 安全约束（防任意公网放行 / CSP 注入 / 协议走私）：
+/// - 禁止空白、分号、换行、通配符、`null` 或携带用户名/密码/路径/查询/fragment；
+/// - 仅允许合法自定义应用协议（如 `minihbut-app://localhost`、`harmony://localhost` 等，
+///   排除 `http`/`https`/`file`/`data`/`javascript`/`vbscript`/`blob`/`about`/`ws`/`wss`）
+///   或精确 `https://<host>`（禁止 `http` 公网域，禁止指向模块内容隔离端口 `127.0.0.1:4398`）；
+/// - 必须显式包含非空 host。
+pub(crate) fn normalize_extra_trusted_origin(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("null")
+        || trimmed.chars().any(|ch| {
+            ch.is_ascii_whitespace()
+                || ch.is_control()
+                || matches!(ch, ';' | ',' | '*' | '\'' | '"')
+        })
+    {
+        return None;
+    }
+
+    let url = url::Url::parse(trimmed).ok()?;
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !matches!(url.path(), "" | "/")
+    {
+        return None;
+    }
+
+    let scheme = url.scheme().to_ascii_lowercase();
+    let host = url.host_str()?.to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+
+    // 模块内容独立端口永远禁止加入可信宿主白名单
+    if matches!(scheme.as_str(), "http" | "https")
+        && host == "127.0.0.1"
+        && url.port_or_known_default() == Some(crate::modules::module_bundle::module_content_port())
+    {
+        return None;
+    }
+
+    let scheme_allowed = if scheme == "https" {
+        true
+    } else {
+        !matches!(
+            scheme.as_str(),
+            "http"
+                | "file"
+                | "data"
+                | "javascript"
+                | "vbscript"
+                | "blob"
+                | "about"
+                | "ws"
+                | "wss"
+                | "ftp"
+        ) && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    };
+    if !scheme_allowed {
+        return None;
+    }
+
+    let origin = match url.port() {
+        Some(port) => format!("{scheme}://{host}:{port}"),
+        None => format!("{scheme}://{host}"),
+    };
+    Some(origin)
+}
+
+/// 批量校验并去重额外安全宿主 Origin 列表。
+pub(crate) fn sanitize_extra_trusted_origins(raw: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in raw {
+        if let Some(normalized) = normalize_extra_trusted_origin(item) {
+            if !out.contains(&normalized) {
+                out.push(normalized);
+            }
+        }
+    }
+    out
+}
+
+fn origin_matches_extra_list(url: &url::Url, extra_origins: &[String]) -> bool {
+    if extra_origins.is_empty() || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let scheme = url.scheme().to_ascii_lowercase();
+    let host_lower = host.to_ascii_lowercase();
+    let candidate = match url.port() {
+        Some(port) => format!("{scheme}://{host_lower}:{port}"),
+        None => format!("{scheme}://{host_lower}"),
+    };
+    extra_origins.iter().any(|allowed| allowed == &candidate)
+}
+
+// ────────────────────────────────────────────────────────────
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn is_trusted_bridge_origin(raw: &str) -> bool {
+    is_trusted_bridge_origin_with_extras(raw, &[])
+}
+
+pub(crate) fn is_trusted_bridge_origin_with_extras(raw: &str, extra_origins: &[String]) -> bool {
     let value = raw.trim();
     if value.is_empty() || value.eq_ignore_ascii_case("null") {
         return false;
@@ -308,34 +423,51 @@ pub(crate) fn is_trusted_bridge_origin(raw: &str) -> bool {
         return false;
     }
 
-    match scheme.as_str() {
+    let builtin_trusted = match scheme.as_str() {
         "tauri" | "capacitor" => host == "localhost",
         "http" | "https" => matches!(
             host.as_str(),
             "localhost" | "127.0.0.1" | "::1" | "tauri.localhost"
         ),
         _ => false,
-    }
+    };
+    builtin_trusted || origin_matches_extra_list(&url, extra_origins)
 }
 
 // ────────────────────────────────────────────────────────────
+#[allow(dead_code)]
 pub(crate) fn has_explicit_untrusted_origin(headers: &HeaderMap) -> bool {
+    has_explicit_untrusted_origin_with_extras(headers, &[])
+}
+
+pub(crate) fn has_explicit_untrusted_origin_with_extras(
+    headers: &HeaderMap,
+    extra_origins: &[String],
+) -> bool {
     headers
         .get("origin")
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|origin| !is_trusted_bridge_origin(origin))
+        .is_some_and(|origin| !is_trusted_bridge_origin_with_extras(origin, extra_origins))
 }
 
 // ────────────────────────────────────────────────────────────
+#[allow(dead_code)]
 pub(crate) fn has_trusted_bridge_context(headers: &HeaderMap) -> bool {
+    has_trusted_bridge_context_with_extras(headers, &[])
+}
+
+pub(crate) fn has_trusted_bridge_context_with_extras(
+    headers: &HeaderMap,
+    extra_origins: &[String],
+) -> bool {
     if let Some(origin) = headers.get("origin").and_then(|value| value.to_str().ok()) {
-        return is_trusted_bridge_origin(origin);
+        return is_trusted_bridge_origin_with_extras(origin, extra_origins);
     }
 
     headers
         .get("referer")
         .and_then(|value| value.to_str().ok())
-        .is_some_and(is_trusted_bridge_origin)
+        .is_some_and(|referer| is_trusted_bridge_origin_with_extras(referer, extra_origins))
 }
 
 // ────────────────────────────────────────────────────────────
@@ -440,12 +572,24 @@ pub(crate) enum BridgeAccessDecision {
     DebugRouteUnavailable,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn decide_bridge_access(
     policy: BridgeRoutePolicy,
     method: &Method,
     headers: &HeaderMap,
     token_valid: bool,
     debug_build: bool,
+) -> BridgeAccessDecision {
+    decide_bridge_access_with_extras(policy, method, headers, token_valid, debug_build, &[])
+}
+
+pub(crate) fn decide_bridge_access_with_extras(
+    policy: BridgeRoutePolicy,
+    method: &Method,
+    headers: &HeaderMap,
+    token_valid: bool,
+    debug_build: bool,
+    extra_origins: &[String],
 ) -> BridgeAccessDecision {
     if policy == BridgeRoutePolicy::PublicHealth && matches!(*method, Method::GET | Method::HEAD) {
         return BridgeAccessDecision::Allow;
@@ -455,7 +599,7 @@ pub(crate) fn decide_bridge_access(
         return BridgeAccessDecision::DebugRouteUnavailable;
     }
 
-    if has_explicit_untrusted_origin(headers) {
+    if has_explicit_untrusted_origin_with_extras(headers, extra_origins) {
         return BridgeAccessDecision::ForbiddenOrigin;
     }
 
@@ -504,7 +648,7 @@ pub(crate) fn decide_bridge_access(
     // #1081 残余（#1163 契约 R3）：图书馆预约官方页是**第三方页面**，无法携带我们下发的令牌，
     // 因此写方法继续沿用「可信桥上下文」判定；根治在 T04/T07 的「模块与代理来源分离」。
     if policy == BridgeRoutePolicy::PublicEmbedWrite {
-        return if has_trusted_bridge_context(headers) {
+        return if has_trusted_bridge_context_with_extras(headers, extra_origins) {
             BridgeAccessDecision::Allow
         } else {
             BridgeAccessDecision::Unauthorized
@@ -530,11 +674,21 @@ pub(crate) fn decide_bridge_access(
 pub(crate) struct BridgeAuthState {
     pub(crate) token: Arc<str>,
     pub(crate) debug_build: bool,
+    pub(crate) extra_trusted_origins: Arc<Vec<String>>,
 }
 
 impl BridgeAuthState {
     pub(crate) fn new(token: Arc<str>, debug_build: bool) -> Self {
-        Self { token, debug_build }
+        Self {
+            token,
+            debug_build,
+            extra_trusted_origins: Arc::new(Vec::new()),
+        }
+    }
+
+    pub(crate) fn with_extra_origins(mut self, extra_origins: Arc<Vec<String>>) -> Self {
+        self.extra_trusted_origins = extra_origins;
+        self
     }
 
     fn token_matches(&self, headers: &HeaderMap) -> bool {
@@ -558,12 +712,13 @@ pub(crate) async fn bridge_access_middleware(
     let policy = bridge_route_policy(&path);
 
     let token_valid = auth.token_matches(request.headers());
-    match decide_bridge_access(
+    match decide_bridge_access_with_extras(
         policy,
         &method,
         request.headers(),
         token_valid,
         auth.debug_build,
+        auth.extra_trusted_origins.as_slice(),
     ) {
         BridgeAccessDecision::Allow => next.run(request).await,
         BridgeAccessDecision::Unauthorized => {
@@ -651,12 +806,17 @@ pub(crate) fn media_capability_valid(
 }
 
 // ────────────────────────────────────────────────────────────
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn bridge_cors_layer() -> CorsLayer {
+    bridge_cors_layer_with_extras(Arc::new(Vec::new()))
+}
+
+pub(crate) fn bridge_cors_layer_with_extras(extra_origins: Arc<Vec<String>>) -> CorsLayer {
     CorsLayer::new()
-        .allow_origin(AllowOrigin::predicate(|origin: &HeaderValue, _| {
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
             origin
                 .to_str()
-                .map(is_trusted_bridge_origin)
+                .map(|raw| is_trusted_bridge_origin_with_extras(raw, extra_origins.as_slice()))
                 .unwrap_or(false)
         }))
         .allow_methods([

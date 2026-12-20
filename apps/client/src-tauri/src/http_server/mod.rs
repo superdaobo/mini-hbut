@@ -20,6 +20,7 @@ mod auth;
 #[cfg(all(test, feature = "bridge"))]
 #[path = "bridge_auth_e2e_test.rs"]
 mod bridge_auth_e2e_test;
+mod host;
 mod listener;
 mod local_token;
 mod response;
@@ -27,6 +28,7 @@ mod response;
 /// 模块本身保持 pub(crate) 语义，只把需要的命令 re-export 出去。
 pub(crate) mod routes;
 mod state;
+mod tauri_host;
 
 use axum::middleware;
 use axum::Router;
@@ -41,10 +43,10 @@ use tokio::sync::RwLock;
 use crate::http_client::HbutClient;
 
 use auth::{
-    bridge_access_middleware, bridge_cors_layer, generate_bridge_session_token,
-    load_local_api_public_key,
+    bridge_access_middleware, bridge_cors_layer_with_extras, generate_bridge_session_token,
 };
 use state::HttpState;
+use tauri_host::build_tauri_http_state;
 
 /// 解析 `HBUT_HTTP_BRIDGE_ENABLED` 的开关语义（纯函数，便于单测）。
 ///
@@ -142,13 +144,7 @@ async fn ensure_module_content_server(client: Arc<RwLock<HbutClient>>, app: AppH
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()
         .unwrap_or_else(generate_bridge_session_token);
-    let state = HttpState {
-        client,
-        local_api_key: load_local_api_public_key(),
-        bridge_token: token,
-        local_agent_token: local_token::ensure_local_agent_token(),
-        app,
-    };
+    let state = build_tauri_http_state(client, app, token, Vec::new());
     start_module_content_server(state, false);
     listener::wait_ready(80, 10, probe_module_content_health).await && CONTENT.listening()
 }
@@ -158,31 +154,21 @@ pub async fn probe_http_bridge_health() -> bool {
     listener::probe(bridge_listen_addr(), "/health", 900).await
 }
 
-/// 启动本地 Bridge 服务（冷启动 / ensure 共用）。
-pub fn spawn_http_server(client: Arc<RwLock<HbutClient>>, app: AppHandle) {
-    println!("[HTTP] spawn_http_server 被调用");
+/// 平台无关的本地 Bridge 启动入口（接收已构造好的无 `AppHandle` [`HttpState`]）。
+pub(crate) fn spawn_http_server_with_state(state: HttpState) {
     if !is_http_bridge_enabled() {
         println!("[HTTP] bridge 未启用（HBUT_HTTP_BRIDGE_ENABLED=0/false）");
         return;
     }
-    // #1163 T02：令牌在同一次 spawn 里生成一次，同时交给 Router 状态与生命周期持有，
-    // 保证「下发给主窗口的值」与「服务端比较的值」永远一致（respawn 后同步更新）。
-    let bridge_token = generate_bridge_session_token();
-    let state = HttpState {
-        client,
-        local_api_key: load_local_api_public_key(),
-        bridge_token: Arc::clone(&bridge_token),
-        // #698：启动时确保本机 Agent 令牌存在（缺失则生成写入，存在则复用）
-        local_agent_token: local_token::ensure_local_agent_token(),
-        app,
-    };
     {
         let mut slot = BRIDGE_TOKEN
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *slot = Some(bridge_token);
+        *slot = Some(Arc::clone(&state.bridge_token));
     }
-    let gen = BRIDGE.next(false).expect("bridge generation");
+    let Some(gen) = BRIDGE.next(false) else {
+        return;
+    };
     // #1165 T04：模块内容服务单独监听（幂等，只启动一次）
     spawn_module_content_server(state.clone());
     tokio::spawn(async move {
@@ -192,6 +178,20 @@ pub fn spawn_http_server(client: Arc<RwLock<HbutClient>>, app: AppHandle) {
             BRIDGE.finish(gen);
         }
     });
+}
+
+/// 启动本地 Bridge 服务（Tauri 壳冷启动 / ensure 兼容入口）。
+pub fn spawn_http_server(client: Arc<RwLock<HbutClient>>, app: AppHandle) {
+    println!("[HTTP] spawn_http_server 被调用");
+    if !is_http_bridge_enabled() {
+        println!("[HTTP] bridge 未启用（HBUT_HTTP_BRIDGE_ENABLED=0/false）");
+        return;
+    }
+    // #1163 T02：令牌在同一次 spawn 里生成一次，同时交给 Router 状态与生命周期持有，
+    // 保证「下发给主窗口的值」与「服务端比较的值」永远一致（respawn 后同步更新）。
+    let bridge_token = generate_bridge_session_token();
+    let state = build_tauri_http_state(client, app, bridge_token, Vec::new());
+    spawn_http_server_with_state(state);
 }
 
 /// 长后台回前台：确保 Bridge `/health` 可达；必要时关闭旧任务并 respawn。
@@ -331,7 +331,7 @@ async fn run_module_content_server(
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let addr = module_content_listen_addr();
     let life = &*CONTENT;
-    let app = routes::system::module_content_router().with_state(state);
+    let app = build_module_content_service_router(state);
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
         Err(err) if err.kind() == ErrorKind::AddrInUse => {
@@ -401,6 +401,27 @@ fn build_router() -> Router<HttpState> {
     app
 }
 
+/// 组装脱离 Tauri 的完整可运行业务 Router（含统一鉴权中间件与可配置 Origin CORS 层）。
+///
+/// 供真实 loopback 服务与无 `AppHandle` 的集成测试 / 非 Tauri 宿主直接复用。
+pub(crate) fn build_service_router(state: HttpState, debug_build: bool) -> Router {
+    let auth_state = auth::BridgeAuthState::new(Arc::clone(&state.bridge_token), debug_build)
+        .with_extra_origins(Arc::clone(&state.extra_trusted_origins));
+    let extra_origins = Arc::clone(&state.extra_trusted_origins);
+    build_router()
+        .with_state(state)
+        .layer(middleware::from_fn_with_state(
+            auth_state,
+            bridge_access_middleware,
+        ))
+        .layer(bridge_cors_layer_with_extras(extra_origins))
+}
+
+/// 组装脱离 Tauri 的模块静态内容服务 Router（独立 `:4398` origin，无业务鉴权与 CORS）。
+pub(crate) fn build_module_content_service_router(state: HttpState) -> Router {
+    routes::system::module_content_router().with_state(state)
+}
+
 async fn run_http_server(
     state: HttpState,
     generation: u64,
@@ -409,17 +430,7 @@ async fn run_http_server(
     let life = &*BRIDGE;
 
     // Handler 在领域模块内部注册，避免将私有请求类型泄漏到组合层。
-    let app = build_router();
-
-    let auth_state =
-        auth::BridgeAuthState::new(Arc::clone(&state.bridge_token), cfg!(debug_assertions));
-    let app = app
-        .with_state(state)
-        .layer(middleware::from_fn_with_state(
-            auth_state,
-            bridge_access_middleware,
-        ))
-        .layer(bridge_cors_layer());
+    let app = build_service_router(state, cfg!(debug_assertions));
 
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
