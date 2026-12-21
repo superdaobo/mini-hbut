@@ -153,6 +153,12 @@ unsafe impl Send for SendTsfn {}
 // SAFETY: `napi_threadsafe_function` 的调用入口为线程安全队列操作。
 unsafe impl Sync for SendTsfn {}
 
+impl SendTsfn {
+    fn raw(&self) -> NapiThreadsafeFunction {
+        self.0
+    }
+}
+
 impl Drop for SendTsfn {
     fn drop(&mut self) {
         if !self.0.is_null() {
@@ -331,9 +337,10 @@ where
 
     let handle = SendTsfn(tsfn);
     spawn_fn(Box::new(move |result_json: String| {
+        let handle = handle;
         let payload_ptr = Box::into_raw(Box::new(result_json)) as *mut c_void;
         let call_rc =
-            unsafe { napi_call_threadsafe_function(handle.0, payload_ptr, NAPI_TSFN_BLOCKING) };
+            unsafe { napi_call_threadsafe_function(handle.raw(), payload_ptr, NAPI_TSFN_BLOCKING) };
         if call_rc != NAPI_OK {
             // 若主线程引擎已销毁，自行回收载荷内存防止泄漏
             let _ = unsafe { Box::from_raw(payload_ptr as *mut String) };
@@ -350,7 +357,7 @@ fn dispatch_host_tsfn_sync(tsfn: &Arc<SendTsfn>, op_json: &str) -> Result<String
         op_json: op_json.to_string(),
         responder: Some(tx),
     })) as *mut c_void;
-    let status = unsafe { napi_call_threadsafe_function(tsfn.0, job_ptr, NAPI_TSFN_BLOCKING) };
+    let status = unsafe { napi_call_threadsafe_function(tsfn.raw(), job_ptr, NAPI_TSFN_BLOCKING) };
     if status != NAPI_OK {
         let _ = unsafe { Box::from_raw(job_ptr as *mut HostCallbackJob) };
         return Err(format!("派发 ArkTS 宿主回调失败 (napi_status={status})"));
@@ -364,7 +371,8 @@ fn dispatch_host_tsfn_fire_and_forget(tsfn: &Arc<SendTsfn>, op_json: &str) -> Re
         op_json: op_json.to_string(),
         responder: None,
     })) as *mut c_void;
-    let status = unsafe { napi_call_threadsafe_function(tsfn.0, job_ptr, NAPI_TSFN_NONBLOCKING) };
+    let status =
+        unsafe { napi_call_threadsafe_function(tsfn.raw(), job_ptr, NAPI_TSFN_NONBLOCKING) };
     if status != NAPI_OK {
         let _ = unsafe { Box::from_raw(job_ptr as *mut HostCallbackJob) };
         return Err(format!("投递 ArkTS 异步事件失败 (napi_status={status})"));
