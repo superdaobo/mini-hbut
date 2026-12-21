@@ -18,7 +18,11 @@ import {
 } from '../bridge/SchemeRouter';
 import { isAllowedExternalUrl, SystemCapabilities } from '../bridge/SystemCapabilities';
 import EntryAbility, {
+  APP_STORAGE_BREAKPOINT,
+  APP_STORAGE_COLOR_MODE,
   APP_STORAGE_SAFE_BOTTOM_VP,
+  APP_STORAGE_SAFE_LEFT_VP,
+  APP_STORAGE_SAFE_RIGHT_VP,
   APP_STORAGE_SAFE_TOP_VP
 } from '../entryability/EntryAbility';
 
@@ -37,6 +41,22 @@ struct Index {
   @StorageProp(APP_STORAGE_SAFE_BOTTOM_VP)
   @Watch('onSafeAreaChanged')
   safeBottomVp: number = 0;
+
+  @StorageProp(APP_STORAGE_SAFE_LEFT_VP)
+  @Watch('onSafeAreaChanged')
+  safeLeftVp: number = 0;
+
+  @StorageProp(APP_STORAGE_SAFE_RIGHT_VP)
+  @Watch('onSafeAreaChanged')
+  safeRightVp: number = 0;
+
+  @StorageProp(APP_STORAGE_BREAKPOINT)
+  @Watch('onSafeAreaChanged')
+  layoutBreakpoint: string = 'compact';
+
+  @StorageProp(APP_STORAGE_COLOR_MODE)
+  @Watch('onSafeAreaChanged')
+  colorMode: string = 'light';
 
   aboutToAppear(): void {
     registerCustomSchemes();
@@ -58,11 +78,20 @@ struct Index {
   private syncSafeAreaCssVariables(): void {
     const top = Math.max(0, Math.round(this.safeTopVp));
     const bottom = Math.max(0, Math.round(this.safeBottomVp));
+    const left = Math.max(0, Math.round(this.safeLeftVp));
+    const right = Math.max(0, Math.round(this.safeRightVp));
+    const bp = JSON.stringify(this.layoutBreakpoint || 'compact');
+    const mode = JSON.stringify(this.colorMode || 'light');
     const script = `(function(){
       var root = document.documentElement;
       if (!root) return;
       root.style.setProperty('--app-safe-top', '${top}px');
       root.style.setProperty('--app-safe-bottom', '${bottom}px');
+      root.style.setProperty('--app-safe-left', '${left}px');
+      root.style.setProperty('--app-safe-right', '${right}px');
+      root.style.setProperty('--app-layout-breakpoint', ${bp});
+      root.setAttribute('data-harmony-breakpoint', ${bp});
+      root.setAttribute('data-harmony-color-mode', ${mode});
     })();`;
     try {
       this.webController.runJavaScript(script);

@@ -14,9 +14,23 @@ export interface NativeWindowLogicalSize {
   height: number
 }
 
+export interface HarmonyFileExportRequest {
+  fileName: string
+  mimeType: string
+  contentBase64: string
+  preferMedia?: boolean
+}
+
+export interface HarmonyFileExportResult {
+  ok: boolean
+  canceled: boolean
+  uri?: string
+  savedTo: 'document_picker' | 'photo_album' | 'sandbox_cache' | 'none'
+  error?: string
+}
+
 /**
- * 鸿蒙（HarmonyOS NEXT / ArkWeb）宿主注入的最小原生桥接契约。
- * Phase 1 仅在前端预留协议扩展位；真实 NAPI / ArkTS 注入留待 Phase 2。
+ * 鸿蒙（HarmonyOS NEXT / ArkWeb）宿主注入的原生桥接契约（#1500 / #1502 / #1503）。
  */
 export interface HarmonyOhosBridge {
   invoke?: (command: string, argsJson: string) => unknown | Promise<unknown>
@@ -25,7 +39,20 @@ export interface HarmonyOhosBridge {
     handler: (payload: unknown) => void
   ) => NativeUnlistenFn | Promise<NativeUnlistenFn>
   openExternalUrl?: (url: string) => boolean | Promise<boolean>
+  getNotificationPermission?: () => string | Promise<string>
+  requestNotificationPermission?: () => string | Promise<string>
+  openNotificationSettings?: () => boolean | Promise<boolean>
   sendLocalNotification?: (payloadJson: string) => boolean | Promise<boolean>
+  scheduleLocalReminder?: (payloadJson: string) => boolean | Promise<boolean>
+  cancelLocalReminders?: (ids: number[] | string) => boolean | Promise<boolean>
+  getPendingLocalReminders?: () => unknown | Promise<unknown>
+  getBackgroundCheckState?: () => unknown | Promise<unknown>
+  setBackgroundCheckConfig?: (config: unknown) => unknown | Promise<unknown>
+  runBackgroundCheckNow?: () => string | Promise<string>
+  syncBackgroundCheckContext?: (context: unknown) => boolean | Promise<boolean>
+  clearBackgroundCheckContext?: () => boolean | Promise<boolean>
+  consumeBackgroundEvents?: () => unknown | Promise<unknown>
+  exportFileWithPicker?: (req: HarmonyFileExportRequest | string) => HarmonyFileExportResult | string | Promise<HarmonyFileExportResult | string>
   keepScreenOn?: (enable: boolean) => boolean | Promise<boolean>
   shareLinkOrFile?: (target: string, title?: string) => boolean | Promise<boolean>
   getAppVersion?: () => string | Promise<string>
@@ -70,6 +97,7 @@ export interface KeepAliveState {
 export type BackgroundSchedulerKind =
   | 'android-workmanager'
   | 'ios-bgapprefresh'
+  | 'harmony-workscheduler'
   | 'capacitor-background-fetch'
   | 'desktop-foreground'
   | 'unsupported'
@@ -196,6 +224,7 @@ const toSchedulerKind = (value: unknown): BackgroundSchedulerKind => {
   if (
     text === 'android-workmanager' ||
     text === 'ios-bgapprefresh' ||
+    text === 'harmony-workscheduler' ||
     text === 'capacitor-background-fetch' ||
     text === 'desktop-foreground'
   ) {

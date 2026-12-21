@@ -4,7 +4,8 @@ import axios from 'axios'
 import { fetchWithCache } from '../utils/api.js'
 import { formatRelativeTime } from '../utils/time.js'
 import { normalizeSemesterList, resolveCurrentSemester } from '../utils/semester.js'
-import { invokeNative as invoke, isTauriRuntime, isCapacitorRuntime } from '../platform/native'
+import { invokeNative as invoke, isTauriRuntime, isHarmonyRuntime, isCapacitorRuntime } from '../platform/native'
+import { saveNativeExportFile } from '../features/exportCenter/nativeExportBridge'
 import { blobToDataUrl, waitForCaptureReady, renderElementToCanvas } from '../utils/capture_service'
 import { useI18n, tf } from '../utils/app_i18n'
 import { resolveSemesterDateRange } from '../features/schedule/utils/calendarEvents'
@@ -26,7 +27,7 @@ const props = defineProps({
 const emit = defineEmits(['back', 'logout'])
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
-const isNative = isTauriRuntime()
+const isNative = isTauriRuntime() || (typeof isHarmonyRuntime === 'function' && isHarmonyRuntime())
 const isCapacitor = isCapacitorRuntime()
 
 // 模块分组配置：名称走 i18n（getter 保证语言切换即时生效）
@@ -673,17 +674,10 @@ const collectExportData = async () => {
   }
 }
 
-const saveByTauri = async (fileName, mimeType, base64Content, preferMedia = false) => {
-  const result = await invoke('save_export_file', {
-    req: {
-      fileName,
-      mimeType,
-      contentBase64: base64Content,
-      preferMedia
-    }
-  })
-  return result
-}
+const saveByTauri = async (fileName, mimeType, base64Content, preferMedia = false) =>
+  typeof saveNativeExportFile === 'function'
+    ? saveNativeExportFile(fileName, mimeType, base64Content, preferMedia)
+    : invoke('save_export_file', { req: { fileName, mimeType, contentBase64: base64Content, preferMedia } })
 
 const saveByBrowser = (fileName, mimeType, content) => {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType })

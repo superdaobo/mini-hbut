@@ -33,7 +33,7 @@ import {
   writeJSON
 } from './notify_center_util.js'
 import { t, tf } from './app_i18n'
-import { isIOSLike } from '../platform/runtime'
+import { isHarmonyRuntime, isIOSLike } from '../platform/runtime'
 import { filterVisibleOfficialCourses } from './schedule_visibility'
 // #839：个人日程提醒并入本模块的唯一调度管线（见下方 reconcile 的 expected 构建）
 import { buildPersonalReminderPlan } from './personal_reminder_plan'
@@ -519,6 +519,28 @@ export const setLocalReminderPlatform = (platform: LocalReminderPlatform | null)
 
 const getPlatform = (): LocalReminderPlatform => {
   if (injectedPlatform) return injectedPlatform
+  if (isHarmonyRuntime()) {
+    return {
+      // HarmonyOS reminderAgentManager.getValidReminders 可权威读取系统代理提醒队列
+      pendingIsAuthoritative: true,
+      async schedule(input) {
+        const mod = await import('../platform/adapters/harmony')
+        return mod.scheduleHarmonyLocalReminder(input)
+      },
+      async pending() {
+        const mod = await import('../platform/adapters/harmony')
+        return mod.readHarmonyPendingReminders()
+      },
+      async cancel(ids) {
+        const mod = await import('../platform/adapters/harmony')
+        return mod.cancelHarmonyLocalReminders(ids)
+      },
+      async permission() {
+        const mod = await import('../platform')
+        return mod.platformBridge.getNotificationPermission()
+      }
+    }
+  }
   return {
     // iOS 可读系统队列。Android 插件 2.3.3 的单条 show 不写 getPending 的存储，
     // 桌面实现则固定返回空，不能据此反复补建。
@@ -543,6 +565,7 @@ const getPlatform = (): LocalReminderPlatform => {
 }
 
 const isSupportedRuntime = async (): Promise<boolean> => {
+  if (isHarmonyRuntime()) return true
   try {
     const native = await import('../platform/native')
     return native.isTauriRuntime()
@@ -683,7 +706,7 @@ export const reconcileLocalReminders = async (input: ReconcileInput): Promise<Re
       // 「semester 不能为空」直接拒绝，这里跳过本轮读取，避免无效调用与失败日志。
       // 注：跳过的效果等价于「本轮 expected 不含自定义课程」，与修复前 invoke 报错
       // 被吞掉一致；自定义课提醒会在学期就绪后的下一轮重建。
-      if (native.isTauriRuntime() && semester) {
+      if ((native.isTauriRuntime() || isHarmonyRuntime()) && semester) {
         const customRes = await native.invokeNative('list_custom_schedule_courses', {
           studentId: sid,
           semester

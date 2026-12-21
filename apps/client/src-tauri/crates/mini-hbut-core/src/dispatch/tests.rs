@@ -240,6 +240,8 @@ async fn local_offline_and_param_validated_commands_are_all_routed_without_unkno
         "send_test_notification_native",
         "send_local_notification_native",
         "schedule_local_notification_native",
+        "cancel_local_notifications_native",
+        "run_background_silent_check",
         "write_widget_snapshot",
         "write_electricity_snapshot",
         "write_exam_snapshot",

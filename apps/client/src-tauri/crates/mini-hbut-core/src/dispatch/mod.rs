@@ -149,7 +149,7 @@ pub const SUPPORTED_COMMANDS: &[&str] = &[
     "campus_network_probe",
     "campus_network_login",
     "campus_network_logout",
-    // ── 系统、缓存、配置、备份、日志与宿主通知/小组件域（30） ──
+    // ── 系统、缓存、配置、备份、日志与宿主通知/小组件域（32） ──
     "core_health",
     "get_local_cache",
     "set_local_cache",
@@ -168,6 +168,8 @@ pub const SUPPORTED_COMMANDS: &[&str] = &[
     "send_test_notification_native",
     "send_local_notification_native",
     "schedule_local_notification_native",
+    "cancel_local_notifications_native",
+    "run_background_silent_check",
     "write_widget_snapshot",
     "write_electricity_snapshot",
     "write_exam_snapshot",

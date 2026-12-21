@@ -85,6 +85,10 @@ const requiredFiles = [
   'apps/harmony/entry/src/main/ets/bridge/JsBridgeProxy.ets',
   'apps/harmony/entry/src/main/ets/bridge/DeepLinkRouter.ets',
   'apps/harmony/entry/src/main/ets/bridge/SystemCapabilities.ets',
+  'apps/harmony/entry/src/main/ets/notification/ReminderNotificationService.ets',
+  'apps/harmony/entry/src/main/ets/background/BackgroundSyncWorkAbility.ets',
+  'apps/harmony/entry/src/main/ets/export/FileExportService.ets',
+  'apps/harmony/entry/src/main/ets/ux/WindowMetricsAdapter.ets',
   'apps/harmony/entry/src/main/ets/form/EntryFormAbility.ets',
   'apps/harmony/entry/src/main/ets/widget/WidgetSnapshotStore.ets',
   'apps/harmony/entry/src/main/ets/widget/pages/TodayScheduleCard.ets',
@@ -215,7 +219,20 @@ if (jsBridgeRaw && platformTypesRaw) {
     'invoke',
     'listen',
     'openExternalUrl',
+    'getNotificationPermission',
+    'requestNotificationPermission',
+    'openNotificationSettings',
     'sendLocalNotification',
+    'scheduleLocalReminder',
+    'cancelLocalReminders',
+    'getPendingLocalReminders',
+    'getBackgroundCheckState',
+    'setBackgroundCheckConfig',
+    'runBackgroundCheckNow',
+    'syncBackgroundCheckContext',
+    'clearBackgroundCheckContext',
+    'consumeBackgroundEvents',
+    'exportFileWithPicker',
     'keepScreenOn',
     'shareLinkOrFile',
     'getAppVersion',
@@ -327,7 +344,41 @@ if (entryAbilityRaw && deepLinkRouterRaw && widgetStoreRaw) {
   }
 }
 
-// 8. 密钥防泄漏扫描（apps/harmony 下严禁存在真实签名证书）
+// 8. 代理提醒、WorkScheduler 后台巡检、免宽权文件导出与深色/大屏 UX 适配校验（#1503）
+const reminderSvcRaw = readText('apps/harmony/entry/src/main/ets/notification/ReminderNotificationService.ets')
+const workAbilityRaw = readText('apps/harmony/entry/src/main/ets/background/BackgroundSyncWorkAbility.ets')
+const fileExportRaw = readText('apps/harmony/entry/src/main/ets/export/FileExportService.ets')
+const windowMetricsRaw = readText('apps/harmony/entry/src/main/ets/ux/WindowMetricsAdapter.ets')
+
+if (moduleConfig?.module) {
+  const workExt = (moduleConfig.module.extensionAbilities || []).find((e) => e.type === 'workScheduler')
+  if (!workExt || workExt.name !== 'BackgroundSyncWorkAbility') {
+    fail('module.json5 必须注册 type="workScheduler" 的 BackgroundSyncWorkAbility')
+  }
+  const perms = (moduleConfig.module.requestPermissions || []).map((p) => p.name)
+  if (!perms.includes('ohos.permission.PUBLISH_AGENT_REMINDER')) {
+    fail('module.json5 必须声明代理提醒权限 ohos.permission.PUBLISH_AGENT_REMINDER')
+  }
+}
+
+if (reminderSvcRaw && workAbilityRaw && fileExportRaw && windowMetricsRaw && entryAbilityRaw) {
+  if (!reminderSvcRaw.includes('@kit.NotificationKit') || !reminderSvcRaw.includes('reminderAgentManager.publishReminder')) {
+    fail('ReminderNotificationService.ets 必须接入 @kit.NotificationKit 与 reminderAgentManager.publishReminder')
+  }
+  if (!workAbilityRaw.includes('WorkSchedulerExtensionAbility') || !workAbilityRaw.includes('run_background_silent_check')) {
+    fail('BackgroundSyncWorkAbility.ets 必须继承 WorkSchedulerExtensionAbility 并直调 libmini_hbut_ohos.so 执行 run_background_silent_check')
+  }
+  if (!fileExportRaw.includes('DocumentViewPicker') || !fileExportRaw.includes('photoAccessHelper')) {
+    fail('FileExportService.ets 必须通过 DocumentViewPicker / photoAccessHelper 实现免宽权文件与图片导出')
+  }
+  if (!windowMetricsRaw.includes('TYPE_CUTOUT') || !windowMetricsRaw.includes('setWindowSystemBarProperties') || !entryAbilityRaw.includes('onConfigurationUpdate')) {
+    fail('WindowMetricsAdapter.ets 与 EntryAbility.ets 必须支持挖孔避让、折叠屏断点与浅/深色状态栏自动跟随')
+  } else {
+    pass('代理提醒 / WorkScheduler 后台巡检 / 免宽权导出 / 深色与大屏 UX 适配校验通过')
+  }
+}
+
+// 9. 密钥防泄漏扫描（apps/harmony 下严禁存在真实签名证书）
 const forbiddenKeyRe = /\.(?:p12|csr|cer|p7b|jks|keystore)$/i
 const harmonyFiles = walkFiles(harmonyRoot)
 const leakedCerts = harmonyFiles.filter((f) => forbiddenKeyRe.test(f))

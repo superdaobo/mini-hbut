@@ -70,11 +70,11 @@ describe('HarmonyOS NEXT 平台适配层（#1479）', () => {
     )
     expect(shareLinkOrFile).toHaveBeenCalledWith('https://mini.hbut.site', '分享')
 
-    // Phase 1 后台调度尚未接入：必须诚实返回 unsupported，不伪造 ready
+    // 未注入 WorkScheduler 回调时：诚实返回 harmony-workscheduler / unavailable，不伪造 ready
     const bgState = await platformBridge.getBackgroundCheckState()
     expect(bgState.supported).toBe(false)
     expect(bgState.enabled).toBe(false)
-    expect(bgState.scheduler).toEqual({ kind: 'unsupported', status: 'unavailable' })
+    expect(bgState.scheduler).toEqual({ kind: 'harmony-workscheduler', status: 'unavailable' })
   })
 
   it('harmonyBridge 在宿主未实现可选钩子时安全降级不抛异常', async () => {
@@ -356,5 +356,226 @@ describe('HarmonyOS NEXT 平台适配层（#1479）', () => {
     expect(entryAbility).toContain('DeepLinkRouter.enqueueColdStartWant')
     expect(entryAbility).toContain('DeepLinkRouter.handleWarmWant')
     expect(deepLinkRouter).toContain("authority.includes('@')")
+  })
+
+  it('#1503 完整对接 Notification Kit 动态授权、通知点击、reminderAgentManager 代理提醒、WorkScheduler 后台巡检与免宽权导出', async () => {
+    const unlistenAction = vi.fn()
+    const unlistenBg = vi.fn()
+    const listeners = new Map<string, (payload: unknown) => void>()
+
+    const getNotificationPermission = vi.fn(async () => 'prompt')
+    const requestNotificationPermission = vi.fn(async () => 'granted')
+    const openNotificationSettings = vi.fn(async () => true)
+    const scheduleLocalReminder = vi.fn(async () => true)
+    const cancelLocalReminders = vi.fn(async () => true)
+    const getPendingLocalReminders = vi.fn(async () => [
+      { id: 3001, title: '上课提醒', body: '15 分钟后 教2-301', atEpochSecs: 1900000000 }
+    ])
+    const getBackgroundCheckState = vi.fn(async () => ({
+      supported: true,
+      enabled: true,
+      scheduler: { kind: 'harmony-workscheduler', status: 'ready' },
+      auth: { status: 'ready' },
+      lastAttemptAt: '2026-12-20T08:00:00Z',
+      lastSuccessAt: '2026-12-20T08:00:00Z',
+      lastResult: 'changed',
+      reason: 'HarmonyOS WorkScheduler 后台静默巡检已就绪',
+      updatedAt: '2026-12-20T08:00:00Z'
+    }))
+    const setBackgroundCheckConfig = vi.fn(async () => ({
+      supported: true,
+      enabled: true,
+      scheduler: { kind: 'harmony-workscheduler', status: 'ready' },
+      auth: { status: 'ready' },
+      lastAttemptAt: null,
+      lastSuccessAt: null,
+      lastResult: 'unchanged',
+      updatedAt: '2026-12-20T08:05:00Z'
+    }))
+    const runBackgroundCheckNow = vi.fn(async () => 'changed')
+    const syncBackgroundCheckContext = vi.fn(async () => true)
+    const clearBackgroundCheckContext = vi.fn(async () => true)
+    const consumeBackgroundEvents = vi.fn(async () => [
+      {
+        id: 'ohos-grade-1',
+        type: 'grades-changed',
+        detectedAt: '2026-12-20T08:00:00Z',
+        source: 'harmony-workscheduler',
+        targetView: 'grades',
+        presented: true,
+        signature: 'grades:2024001503:12',
+        meta: { count: 12 },
+        // 恶意/敏感字段必须由白名单守卫剥离
+        cookie: 'JSESSIONID=secret',
+        password: 'leak'
+      }
+    ])
+    const exportFileWithPicker = vi.fn(async () => ({
+      ok: true,
+      canceled: false,
+      uri: 'file://docs/storage/Users/currentUser/Download/schedule.ics',
+      savedTo: 'document_picker' as const
+    }))
+    const listen = vi.fn(async (eventName: string, cb: (payload: unknown) => void) => {
+      listeners.set(eventName, cb)
+      return eventName === 'harmony://notification-action' ? unlistenAction : unlistenBg
+    })
+
+    setHarmonyHost({
+      listen,
+      getNotificationPermission,
+      requestNotificationPermission,
+      openNotificationSettings,
+      scheduleLocalReminder,
+      cancelLocalReminders,
+      getPendingLocalReminders,
+      getBackgroundCheckState,
+      setBackgroundCheckConfig,
+      runBackgroundCheckNow,
+      syncBackgroundCheckContext,
+      clearBackgroundCheckContext,
+      consumeBackgroundEvents,
+      exportFileWithPicker
+    })
+
+    const {
+      harmonyBridge,
+      scheduleHarmonyLocalReminder,
+      readHarmonyPendingReminders,
+      cancelHarmonyLocalReminders,
+      exportFileOnHarmony
+    } = await import('./harmony')
+
+    // 1. Notification Kit 授权、设置页与点击动作监听
+    await expect(harmonyBridge.getNotificationPermission()).resolves.toBe('prompt')
+    await expect(harmonyBridge.requestNotificationPermission()).resolves.toBe('granted')
+    await expect(harmonyBridge.openNotificationSettings()).resolves.toBe(true)
+
+    const clicked: unknown[] = []
+    const offAction = await harmonyBridge.addNotificationActionListener((p) => clicked.push(p))
+    expect(offAction).toBeTypeOf('function')
+    listeners.get('harmony://notification-action')?.({ targetView: 'exams' })
+    expect(clicked).toEqual([{ targetView: 'exams' }])
+    offAction?.()
+    expect(unlistenAction).toHaveBeenCalledTimes(1)
+
+    // 2. reminderAgentManager 代理提醒调度/查询/取消
+    await expect(
+      scheduleHarmonyLocalReminder({
+        id: 3001,
+        title: '上课提醒',
+        body: '15 分钟后 教2-301',
+        targetView: 'schedule',
+        atEpochSecs: 1900000000
+      })
+    ).resolves.toBe(true)
+    await expect(readHarmonyPendingReminders()).resolves.toEqual([
+      { id: 3001, title: '上课提醒', body: '15 分钟后 教2-301', atEpochSecs: 1900000000 }
+    ])
+    await expect(cancelHarmonyLocalReminders([3001])).resolves.toBe(true)
+
+    // 3. WorkScheduler 后台巡检全周期与敏感字段剥离
+    const state = await harmonyBridge.getBackgroundCheckState()
+    expect(state.supported).toBe(true)
+    expect(state.enabled).toBe(true)
+    expect(state.scheduler).toEqual({ kind: 'harmony-workscheduler', status: 'ready' })
+
+    const configured = await harmonyBridge.setBackgroundCheckConfig({
+      enabled: true,
+      checkGradeChanges: true,
+      checkExamChanges: true,
+      checkSchoolInbox: false,
+      intervalMinutes: 30,
+      schemaVersion: 1
+    })
+    expect(configured.scheduler).toEqual({ kind: 'harmony-workscheduler', status: 'ready' })
+    await expect(harmonyBridge.runBackgroundCheckNow()).resolves.toBe('changed')
+    await expect(
+      harmonyBridge.syncBackgroundCheckContext({ studentId: '2024001503', loginMethod: 'cas' })
+    ).resolves.toBe(true)
+    expect(syncBackgroundCheckContext).toHaveBeenCalledWith({
+      studentId: '2024001503',
+      config: undefined,
+      loginMethod: 'cas'
+    })
+
+    const receivedEvents: unknown[] = []
+    const offBg = await harmonyBridge.consumeBackgroundEvents((ev) => {
+      receivedEvents.push(ev)
+    })
+    expect(receivedEvents).toHaveLength(1)
+    expect(receivedEvents[0]).toMatchObject({
+      id: 'ohos-grade-1',
+      type: 'grades-changed',
+      source: 'harmony-workscheduler',
+      targetView: 'grades'
+    })
+    expect('cookie' in (receivedEvents[0] as Record<string, unknown>)).toBe(false)
+    expect('password' in (receivedEvents[0] as Record<string, unknown>)).toBe(false)
+    offBg?.()
+    expect(unlistenBg).toHaveBeenCalledTimes(1)
+    await expect(harmonyBridge.clearBackgroundCheckContext()).resolves.toBe(true)
+
+    // 4. DocumentViewPicker / photoAccessHelper 免宽权文件导出
+    const exportRes = await exportFileOnHarmony({
+      fileName: 'schedule.ics',
+      mimeType: 'text/calendar',
+      contentBase64: 'QkVHSU46VkNBTEVOREFS',
+      preferMedia: false
+    })
+    expect(exportRes).toEqual({
+      ok: true,
+      canceled: false,
+      uri: 'file://docs/storage/Users/currentUser/Download/schedule.ics',
+      savedTo: 'document_picker'
+    })
+  })
+
+  it('#1503 鸿蒙原生代理提醒、WorkScheduler 直调 .so、Picker 免宽权导出与深色/大屏 UX 源码契约', () => {
+    const repoRoot = path.resolve(process.cwd(), '../..')
+    const moduleJson5 = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/module.json5'),
+      'utf8'
+    )
+    const reminderSvc = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/notification/ReminderNotificationService.ets'),
+      'utf8'
+    )
+    const workAbility = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/background/BackgroundSyncWorkAbility.ets'),
+      'utf8'
+    )
+    const fileExport = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/export/FileExportService.ets'),
+      'utf8'
+    )
+    const windowMetrics = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/ux/WindowMetricsAdapter.ets'),
+      'utf8'
+    )
+    const entryAbility = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/entryability/EntryAbility.ets'),
+      'utf8'
+    )
+
+    expect(moduleJson5).toContain('"type": "workScheduler"')
+    expect(moduleJson5).toContain('ohos.permission.PUBLISH_AGENT_REMINDER')
+    expect(moduleJson5).not.toMatch(/READ_MEDIA|WRITE_MEDIA|READ_IMAGEVIDEO|WRITE_IMAGEVIDEO/)
+
+    expect(reminderSvc).toContain('@kit.NotificationKit')
+    expect(reminderSvc).toContain('reminderAgentManager.publishReminder')
+    expect(reminderSvc).toContain('reminderAgentManager.cancelReminder')
+    expect(reminderSvc).toContain('reminderAgentManager.getValidReminders')
+
+    expect(workAbility).toContain('WorkSchedulerExtensionAbility')
+    expect(workAbility).toContain("NativeCoreBridge.invokeCommand('run_background_silent_check'")
+
+    expect(fileExport).toContain('DocumentViewPicker')
+    expect(fileExport).toContain('photoAccessHelper')
+
+    expect(windowMetrics).toContain('AvoidAreaType.TYPE_CUTOUT')
+    expect(windowMetrics).toContain('setWindowSystemBarProperties')
+    expect(windowMetrics).toContain('windowSizeChange')
+    expect(entryAbility).toContain('onConfigurationUpdate')
   })
 })
