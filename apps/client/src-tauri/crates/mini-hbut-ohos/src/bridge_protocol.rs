@@ -67,10 +67,18 @@ pub struct HostBridgeOpResponse {
 }
 
 /// 基于 JSON 回调实现的 `SecretStore`（对接 ArkTS `Asset Store Kit` / `HUKS` 或宿主机测试替身）。
+///
+/// 严格执行 fail-closed 契约：
+/// - 空 `service` / `account` 直接返回错误；
+/// - 宿主回调异常、非 JSON 响应、`ok: false` 或 `found: true` 但缺少 `value` 均严格返回 `Err`，
+///   绝不静默吞错或将后端故障伪装为凭据不存在。
 pub struct CallbackSecretStore {
     callback: JsonHostCallback,
     persistent: bool,
 }
+
+/// 语义别名：由鸿蒙宿主（`HardwareSecretStore.ets` / `Asset Store Kit`）注入的持久化硬件凭据存储。
+pub type OhosHostSecretStore = CallbackSecretStore;
 
 impl CallbackSecretStore {
     pub fn new(callback: JsonHostCallback, persistent: bool) -> Self {
@@ -78,6 +86,15 @@ impl CallbackSecretStore {
             callback,
             persistent,
         }
+    }
+
+    fn validate_slot(service: &str, account: &str) -> Result<(String, String), String> {
+        let s = service.trim();
+        let a = account.trim();
+        if s.is_empty() || a.is_empty() {
+            return Err("SecretStore service 和 account 不能为空".to_string());
+        }
+        Ok((s.to_string(), a.to_string()))
     }
 
     fn execute(&self, req: &SecretStoreOpRequest) -> Result<SecretStoreOpResponse, String> {
@@ -93,38 +110,55 @@ impl CallbackSecretStore {
         }
         Ok(resp)
     }
+
+    /// 通知宿主清空当前应用命名空间下的全部硬件凭据（用于注销或一键清除全部本地数据）。
+    pub fn clear_all_secrets(&self) -> Result<(), String> {
+        let _ = self.execute(&SecretStoreOpRequest {
+            op: "clear_all".to_string(),
+            service: "*".to_string(),
+            account: "*".to_string(),
+            value: None,
+        })?;
+        Ok(())
+    }
 }
 
 impl SecretStore for CallbackSecretStore {
     fn get_secret(&self, service: &str, account: &str) -> Result<Option<String>, String> {
+        let (service, account) = Self::validate_slot(service, account)?;
         let resp = self.execute(&SecretStoreOpRequest {
             op: "get".to_string(),
-            service: service.to_string(),
-            account: account.to_string(),
+            service,
+            account,
             value: None,
         })?;
         if resp.found {
-            Ok(resp.value)
+            match resp.value {
+                Some(v) => Ok(Some(v)),
+                None => Err("宿主 SecretStore 声明 found=true 但缺少 value 字段".to_string()),
+            }
         } else {
             Ok(None)
         }
     }
 
     fn set_secret(&self, service: &str, account: &str, value: &str) -> Result<(), String> {
+        let (service, account) = Self::validate_slot(service, account)?;
         let _ = self.execute(&SecretStoreOpRequest {
             op: "set".to_string(),
-            service: service.to_string(),
-            account: account.to_string(),
+            service,
+            account,
             value: Some(value.to_string()),
         })?;
         Ok(())
     }
 
     fn delete_secret(&self, service: &str, account: &str) -> Result<(), String> {
+        let (service, account) = Self::validate_slot(service, account)?;
         let _ = self.execute(&SecretStoreOpRequest {
             op: "delete".to_string(),
-            service: service.to_string(),
-            account: account.to_string(),
+            service,
+            account,
             value: None,
         })?;
         Ok(())

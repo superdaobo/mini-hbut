@@ -98,6 +98,11 @@ pub fn clear_registered_secret_store() {
     clear_custom_secret_store();
 }
 
+/// 查询当前 OHOS 活跃 `SecretStore` 是否已绑定真实跨实例持久化硬件后端（如 Asset Store Kit / HUKS）。
+pub fn is_secret_store_persistent() -> bool {
+    global_secret_store().is_persistent_backend()
+}
+
 /// 动态注册或替换 OHOS 原生宿主桥接（外链、通知、定时提醒、桌面卡片与事件派发）。
 pub fn register_host_bridge(bridge: Arc<dyn HostBridge>) {
     global_host_bridge().replace(bridge);

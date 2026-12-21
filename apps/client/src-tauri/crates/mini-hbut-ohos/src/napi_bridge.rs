@@ -284,9 +284,11 @@ unsafe extern "C" fn invoke_host_callback_call_js(
     }
 
     if let Some(tx) = job.responder {
+        // 严格 fail-closed：宿主回调必须同步返回合法 JSON 字符串，绝不静默伪造 {"ok":true}
         let reply = match read_js_string(env, ret) {
-            Ok(text) => Ok(text),
-            Err(_) => Ok(r#"{"ok":true}"#.to_string()),
+            Ok(text) if !text.trim().is_empty() => Ok(text),
+            Ok(_) => Err("ArkTS 宿主回调返回空字符串，拒绝静默放行".to_string()),
+            Err(_) => Err("ArkTS 宿主回调必须同步返回合法 JSON 字符串".to_string()),
         };
         let _ = tx.send(reply);
     }

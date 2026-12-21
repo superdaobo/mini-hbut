@@ -17,7 +17,8 @@ pub mod runtime;
 
 pub use bridge_protocol::{
     CallbackHostBridge, CallbackSecretStore, HostBridgeOpRequest, HostBridgeOpResponse,
-    JsonFireAndForgetCallback, JsonHostCallback, SecretStoreOpRequest, SecretStoreOpResponse,
+    JsonFireAndForgetCallback, JsonHostCallback, OhosHostSecretStore, SecretStoreOpRequest,
+    SecretStoreOpResponse,
 };
 pub use c_abi::{
     mini_hbut_ohos_dispatch_scheme_request, mini_hbut_ohos_free_string, mini_hbut_ohos_init_core,
@@ -30,9 +31,9 @@ pub use host::{
 pub use runtime::{
     clear_registered_host_bridge, clear_registered_secret_store, dispatch_scheme_request,
     dispatch_scheme_request_async, get_bridge_session_token, init_core, init_core_with_ports,
-    init_core_with_secret_store, invoke_command, invoke_command_async, register_host_bridge,
-    register_secret_store, reset_all, reset_core, spawn_dispatch_scheme_request,
-    spawn_invoke_command, OhosInitConfig, OhosInitStatus,
+    init_core_with_secret_store, invoke_command, invoke_command_async, is_secret_store_persistent,
+    register_host_bridge, register_secret_store, reset_all, reset_core,
+    spawn_dispatch_scheme_request, spawn_invoke_command, OhosInitConfig, OhosInitStatus,
 };
 
 #[cfg(test)]
@@ -423,6 +424,263 @@ mod tests {
         let null_json: Value = serde_json::from_str(&null_scheme_str).expect("null json");
         assert_eq!(null_json["ok"], Value::Bool(false));
         assert_eq!(null_json["code"], "INVALID_PARAMS");
+
+        reset_all();
+    }
+
+    /// 构造模拟 HarmonyOS Asset Store Kit 跨进程持久化文件 Vault 的回调，
+    /// 验证实例 A 写入 -> 销毁内存 -> 实例 B 冷启动回读的真实持久化链路（#1501）。
+    fn make_persistent_file_vault_callback(vault_file: PathBuf) -> JsonHostCallback {
+        let lock = Arc::new(Mutex::new(()));
+        Arc::new(move |raw_req: &str| {
+            let _guard = lock.lock().map_err(|e| format!("vault lock: {e}"))?;
+            let req: SecretStoreOpRequest =
+                serde_json::from_str(raw_req).map_err(|e| format!("bad req: {e}"))?;
+            let mut entries: BTreeMap<String, String> = if vault_file.is_file() {
+                let text =
+                    std::fs::read_to_string(&vault_file).map_err(|e| format!("read vault: {e}"))?;
+                serde_json::from_str(&text).unwrap_or_default()
+            } else {
+                BTreeMap::new()
+            };
+            let composite_key = format!("{}:{}", req.service, req.account);
+            match req.op.as_str() {
+                "get" => match entries.get(&composite_key) {
+                    Some(v) => Ok(
+                        serde_json::json!({ "ok": true, "found": true, "value": v }).to_string()
+                    ),
+                    None => Ok(serde_json::json!({ "ok": true, "found": false }).to_string()),
+                },
+                "set" => {
+                    entries.insert(composite_key, req.value.unwrap_or_default());
+                    let serialized = serde_json::to_string(&entries)
+                        .map_err(|e| format!("encode vault: {e}"))?;
+                    std::fs::write(&vault_file, serialized)
+                        .map_err(|e| format!("write vault: {e}"))?;
+                    Ok(serde_json::json!({ "ok": true }).to_string())
+                }
+                "delete" => {
+                    entries.remove(&composite_key);
+                    let serialized = serde_json::to_string(&entries)
+                        .map_err(|e| format!("encode vault: {e}"))?;
+                    std::fs::write(&vault_file, serialized)
+                        .map_err(|e| format!("write vault: {e}"))?;
+                    Ok(serde_json::json!({ "ok": true }).to_string())
+                }
+                "clear_all" => {
+                    entries.clear();
+                    let _ = std::fs::remove_file(&vault_file);
+                    Ok(serde_json::json!({ "ok": true }).to_string())
+                }
+                other => Ok(serde_json::json!({
+                    "ok": false,
+                    "error": format!("unknown op: {other}")
+                })
+                .to_string()),
+            }
+        })
+    }
+
+    #[test]
+    fn persistent_asset_store_survives_cold_restart_overwrite_multi_account_and_logout() {
+        let _guard = lock_test();
+        reset_all();
+        assert!(
+            !is_secret_store_persistent(),
+            "默认内存占位必须诚实报告非持久化"
+        );
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let vault_path = temp.path().join("simulated_asset_store_vault.json");
+
+        // ── 实例 A：模拟首次冷启动（先注册 Asset Store 硬件凭据桥再 init_core）──
+        let store_a = Arc::new(OhosHostSecretStore::new(
+            make_persistent_file_vault_callback(vault_path.clone()),
+            true,
+        ));
+        register_secret_store(Arc::clone(&store_a) as Arc<dyn SecretStore>);
+        assert!(is_secret_store_persistent());
+
+        let status_a = init_isolated(&temp);
+        assert!(
+            status_a.secret_store_persistent,
+            "注册真实持久化宿主后 init_core 必须报告 secret_store_persistent=true"
+        );
+        let health_a: Value =
+            serde_json::from_str(&invoke_command("core_health", "{}")).expect("health json");
+        assert_eq!(
+            health_a["data"]["secret_store_persistent"],
+            Value::Bool(true)
+        );
+
+        // 写入记住密码并验证重复写覆盖与多账号隔离
+        let _ = invoke_command(
+            "save_remembered_credential",
+            r#"{"account_key":"hbut:2024001501","password":"initial-password-v1"}"#,
+        );
+        let _ = invoke_command(
+            "save_remembered_credential",
+            r#"{"account_key":"hbut:2024001501","password":"rotated-password-v2"}"#,
+        );
+        let _ = invoke_command(
+            "save_remembered_credential",
+            r#"{"account_key":"hbut:2024001502","password":"second-account-secret"}"#,
+        );
+
+        // 生成 32B 会话加密主密钥与 > 2KB 超大 OIDC 会话载荷（验证大于单条 1024B 上限场景）
+        let master_key_a = mini_hbut_core::credential_store::load_or_create_secret_key_with_store(
+            store_a.as_ref(),
+            "2024001501",
+        )
+        .expect("创建 32B 主密钥");
+        let large_oidc_payload = format!("{{\"token\":\"{}\"}}", "X".repeat(2500));
+        store_a
+            .set_secret("mini-hbut-identity", "oidc:2024001501", &large_oidc_payload)
+            .expect("写入超大载荷");
+
+        // ── 模拟应用彻底退出：销毁所有 Rust 内存态核心与全局回调 ──
+        reset_all();
+        assert!(
+            !is_secret_store_persistent(),
+            "reset_all 后应恢复非持久化默认态"
+        );
+
+        // ── 实例 B：模拟冷启动重启，挂载同一持久化 Vault ──
+        let store_b = Arc::new(OhosHostSecretStore::new(
+            make_persistent_file_vault_callback(vault_path),
+            true,
+        ));
+        register_secret_store(Arc::clone(&store_b) as Arc<dyn SecretStore>);
+        let status_b = init_isolated(&temp);
+        assert!(status_b.secret_store_persistent);
+
+        // 验证覆盖后的最新密码、第二账号密码、32B 会话主密钥与 >2KB 载荷全部完整回读
+        let loaded_1: Value = serde_json::from_str(&invoke_command(
+            "load_remembered_credential",
+            r#"{"account_key":"hbut:2024001501"}"#,
+        ))
+        .expect("load 1");
+        assert_eq!(loaded_1["ok"], Value::Bool(true));
+        assert_eq!(loaded_1["data"], "rotated-password-v2");
+
+        let loaded_2: Value = serde_json::from_str(&invoke_command(
+            "load_remembered_credential",
+            r#"{"account_key":"hbut:2024001502"}"#,
+        ))
+        .expect("load 2");
+        assert_eq!(loaded_2["ok"], Value::Bool(true));
+        assert_eq!(loaded_2["data"], "second-account-secret");
+
+        let missing: Value = serde_json::from_str(&invoke_command(
+            "load_remembered_credential",
+            r#"{"account_key":"hbut:9999999999"}"#,
+        ))
+        .expect("load missing");
+        assert_eq!(missing["ok"], Value::Bool(true));
+        assert_eq!(missing["data"], Value::Null);
+
+        let master_key_b = mini_hbut_core::credential_store::load_secret_key_with_store(
+            store_b.as_ref(),
+            "2024001501",
+        )
+        .expect("冷启动重启后应回读同一 32B 会话主密钥");
+        assert_eq!(master_key_a, master_key_b);
+
+        let large_loaded = store_b
+            .get_secret("mini-hbut-identity", "oidc:2024001501")
+            .expect("读取超大载荷")
+            .expect("超大载荷应存在");
+        assert_eq!(large_loaded, large_oidc_payload);
+
+        // 退登删除账号 1，不影响账号 2；且重复删除幂等成功
+        let deleted: Value = serde_json::from_str(&invoke_command(
+            "delete_remembered_credential",
+            r#"{"account_key":"hbut:2024001501"}"#,
+        ))
+        .expect("delete 1");
+        assert_eq!(deleted["ok"], Value::Bool(true));
+        let deleted_again: Value = serde_json::from_str(&invoke_command(
+            "delete_remembered_credential",
+            r#"{"account_key":"hbut:2024001501"}"#,
+        ))
+        .expect("delete 1 again");
+        assert_eq!(deleted_again["ok"], Value::Bool(true));
+
+        let after_del_1: Value = serde_json::from_str(&invoke_command(
+            "load_remembered_credential",
+            r#"{"account_key":"hbut:2024001501"}"#,
+        ))
+        .expect("after del 1");
+        assert_eq!(after_del_1["data"], Value::Null);
+
+        let still_2: Value = serde_json::from_str(&invoke_command(
+            "load_remembered_credential",
+            r#"{"account_key":"hbut:2024001502"}"#,
+        ))
+        .expect("still 2");
+        assert_eq!(still_2["data"], "second-account-secret");
+
+        // 全量注销清空所有硬件资产
+        store_b.clear_all_secrets().expect("clear_all 应成功");
+        let after_clear_all: Value = serde_json::from_str(&invoke_command(
+            "load_remembered_credential",
+            r#"{"account_key":"hbut:2024001502"}"#,
+        ))
+        .expect("after clear_all");
+        assert_eq!(after_clear_all["data"], Value::Null);
+
+        reset_all();
+    }
+
+    #[test]
+    fn host_secret_store_enforces_strict_fail_closed_boundaries() {
+        let _guard = lock_test();
+        reset_all();
+
+        // 1. 内存占位诚实返回 false，绝不伪造持久化
+        let mem = OhosMemorySecretStore::new();
+        assert!(!mem.is_persistent_backend());
+
+        // 2. 空 service / account 直接拒绝，不发无效请求
+        let noop_cb: JsonHostCallback =
+            Arc::new(|_| Ok(r#"{"ok":true,"found":false}"#.to_string()));
+        let store = OhosHostSecretStore::new(noop_cb, true);
+        assert!(store.get_secret("", "acc").is_err());
+        assert!(store.get_secret("svc", "   ").is_err());
+        assert!(store.set_secret("", "acc", "v").is_err());
+        assert!(store.delete_secret("svc", "").is_err());
+
+        // 3. 宿主声明 found=true 但缺失 value 必须 fail-closed 报错，不能静默转成 Ok(None)
+        let broken_found_cb: JsonHostCallback =
+            Arc::new(|_| Ok(r#"{"ok":true,"found":true}"#.to_string()));
+        let broken_found_store = OhosHostSecretStore::new(broken_found_cb, true);
+        let err = broken_found_store
+            .get_secret("mini-hbut", "2024001501")
+            .expect_err("found=true 缺 value 必须 fail-closed");
+        assert!(err.contains("缺少 value"));
+
+        // 4. 宿主返回非 JSON 垃圾串或 ok=false 必须 fail-closed
+        let bad_json_store = OhosHostSecretStore::new(Arc::new(|_| Ok("not-json".into())), true);
+        assert!(bad_json_store.get_secret("mini-hbut", "u1").is_err());
+
+        let locked_store = OhosHostSecretStore::new(
+            Arc::new(|_| Ok(r#"{"ok":false,"error":"Asset Store TEE 未解锁"}"#.into())),
+            true,
+        );
+        let locked_err = locked_store
+            .set_secret("mini-hbut", "u1", "pw")
+            .expect_err("TEE 锁定时写入必须 fail-closed");
+        assert!(locked_err.contains("TEE 未解锁"));
+
+        // 5. 宿主底层回调错误（如超时/NAPI 异常）必须直接透传 Err
+        let timeout_store = OhosHostSecretStore::new(
+            Arc::new(|_| Err("等待 ArkTS 宿主回调超时（5s）".into())),
+            true,
+        );
+        assert!(timeout_store
+            .get_secret("mini-hbut", "u1")
+            .expect_err("超时必须报错")
+            .contains("超时"));
 
         reset_all();
     }
