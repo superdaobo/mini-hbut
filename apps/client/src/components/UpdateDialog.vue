@@ -41,6 +41,7 @@ const sourceSpeedResults = ref({}) // { url: { ms: number, status: 'testing'|'ok
 const showSourceTable = ref(false)
 
 const isAppleMode = computed(() => updateMode.value === 'apple_storefront')
+const isHarmonyStoreMode = computed(() => updateMode.value === 'huawei_appgallery')
 const isDevChannel = computed(() => updateChannel.value === 'dev')
 /** 接收更新偏好（开关），不是安装身份 */
 const channelBadge = computed(() => (isDevChannel.value ? t('update.channel.dev') : t('update.channel.stable')))
@@ -63,6 +64,17 @@ const checkUpdate = async () => {
   try {
     const version = currentVersion.value || await getCurrentVersion()
     currentVersion.value = version
+
+    if (isHarmonyStoreMode.value) {
+      updateInfo.value = {
+        mode: 'huawei_appgallery',
+        hasUpdate: false,
+        error: false,
+        currentVersion: version,
+        message: t('update.harmony.hint')
+      }
+      return
+    }
 
     if (isAppleMode.value) {
       const result = await checkAppleStoreUpdate(version)
@@ -236,13 +248,27 @@ onMounted(() => {
   <div class="update-dialog-overlay" @click.self="emit('close')">
     <div class="update-dialog">
       <div class="dialog-header">
-        <span class="material-symbols-outlined dialog-header-icon">{{ isAppleMode ? 'shop' : 'sync' }}</span>
-        <h3>{{ isAppleMode ? t('update.title.app') : t('update.title.version') }}</h3>
+        <span class="material-symbols-outlined dialog-header-icon">{{ isAppleMode || isHarmonyStoreMode ? 'shop' : 'sync' }}</span>
+        <h3>{{ isAppleMode || isHarmonyStoreMode ? t('update.title.app') : t('update.title.version') }}</h3>
       </div>
 
       <div class="dialog-content">
+        <!-- 华为应用市场合规包：无应用内 GitHub/CDN 自更新与频道切换（#1498） -->
+        <template v-if="isHarmonyStoreMode">
+          <p class="apple-lead">
+            {{ t('update.harmony.lead') }}
+          </p>
+          <div class="channel-badge-row">
+            <span class="channel-pill" data-channel="stable">{{ tf('update.apple.current', { version: currentVersion || '--' }) }}</span>
+          </div>
+          <div class="up-to-date">
+            <span class="material-symbols-outlined status-icon status-icon--success">check_circle</span>
+            <p>{{ t('update.harmony.hint') }}</p>
+          </div>
+        </template>
+
         <!-- 合规包：苹果商店路径（无 GitHub/CDN 频道与下载） -->
-        <template v-if="isAppleMode">
+        <template v-else-if="isAppleMode">
           <p class="apple-lead">
             {{ t('update.apple.lead') }}
           </p>
@@ -409,7 +435,10 @@ onMounted(() => {
       </div>
 
       <div class="dialog-actions">
-        <template v-if="isAppleMode && appleInfo?.hasUpdate">
+        <template v-if="isHarmonyStoreMode">
+          <button class="btn-primary" @click="emit('close')">{{ t('common.close') }}</button>
+        </template>
+        <template v-else-if="isAppleMode && appleInfo?.hasUpdate">
           <button class="btn-secondary update-action-secondary" @click="handleSkipApple">{{ t('update.action.later') }}</button>
           <button
             class="btn-primary update-action-primary"

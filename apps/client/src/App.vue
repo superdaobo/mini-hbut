@@ -12,6 +12,8 @@ import ViewErrorBoundary from './components/ViewErrorBoundary.vue'
 import AppShell from './shell/AppShell.vue'
 import AppViewHost from './app/AppViewHost.vue'
 import IdentityApprovalOverlay from './features/identity/components/IdentityApprovalOverlay.vue'
+import PrivacyConsentModal from './components/PrivacyConsentModal.vue'
+import { acceptPrivacyConsent, hasPrivacyConsent, requiresStartupPrivacyConsent } from './utils/privacy_consent'
 import { useAppRuntime } from './app/useAppRuntime'
 // #773：底部公共导航文案接入轻量多语言（默认简体中文 + English）
 import { useLocale } from './utils/app_i18n'
@@ -97,6 +99,11 @@ const {
 } = useAnnouncementModalNavigation({ showAnnouncementModal, openAnnouncement, closeAnnouncement })
 
 const tabBarRef = ref<HTMLElement | null>(null)
+const showPrivacyConsentModal = ref(requiresStartupPrivacyConsent() && !hasPrivacyConsent())
+const handleAcceptPrivacyConsent = () => {
+  acceptPrivacyConsent()
+  showPrivacyConsentModal.value = false
+}
 const liquidGlass = useLiquidGlassState()
 const preferences = useUiSettings()
 const homeSurface = computed(() => currentView.value === 'home' && isLoggedIn.value
@@ -417,6 +424,11 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
     @close="closeWorkspaceLayoutEditor"
   />
   <Toast />
+  <!-- #1498：华为应用市场首启隐私协议弹窗（用户明确同意前阻断非必要网络请求） -->
+  <PrivacyConsentModal
+    :visible="showPrivacyConsentModal"
+    @accept="handleAcceptPrivacyConsent"
+  />
   <!-- #623：Identity 授权确认 Overlay（顶层安全交互；force update/blocking 公告优先） -->
   <IdentityApprovalOverlay
     :identity="runtime.identity"

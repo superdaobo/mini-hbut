@@ -3970,6 +3970,8 @@ export const messages: Record<string, string> = {
   'update.title.app': 'アプリのアップデート',
   'update.title.version': 'バージョンアップ',
   'update.apple.lead': 'このインストールは App Store / TestFlight 経由で配布されます。バージョン チェックでは App Store の正式バージョンのみがチェックされ、GitHub インストール パッケージはダウンロードされません。',
+  'update.harmony.lead': 'このアプリは Huawei AppGallery 経由で配布されています。更新は AppGallery で管理され、アプリ内からのダウンロード更新は行われません。',
+  'update.harmony.hint': '最新バージョンは Huawei AppGallery でご確認ください。',
   'update.apple.current': '現在の v{version}',
   'update.apple.storeVersion': 'ショップ v{version}',
   'update.apple.checking': 'App Store をクエリしています…',

@@ -6,6 +6,7 @@ import {
   getWebUsagePendingQueues
 } from './usage_tracker'
 import { shouldApplyAppStoreRestrictions } from '../config/app_store_policy'
+import { isBackgroundNetworkAllowed } from './privacy_consent'
 import { isTestAccountSession } from './test_account.js'
 import { isValidStudentId } from './student_id.js'
 
@@ -267,6 +268,10 @@ export const runUsageStatsUpload = async ({
   reason = 'manual',
   force = false
 } = {}) => {
+  // 首启隐私协议未同意前：严禁发起统计上报或生成设备标识（#1498）
+  if (!isBackgroundNetworkAllowed()) {
+    return { success: false, error: '隐私协议未同意，已阻断 usage 上传' }
+  }
   // 合规 guest/demo 禁用；真实登录允许
   if (shouldApplyAppStoreRestrictions() || isTestAccountSession()) {
     return { success: false, error: 'usage 上传已在当前合规收紧会话/演示会话禁用' }
@@ -338,6 +343,9 @@ export const sendUsageHeartbeat = async ({
   event,
   deviceProfile = null
 } = {}) => {
+  if (!isBackgroundNetworkAllowed()) {
+    return { success: false, error: '隐私协议未同意，已阻断 usage heartbeat' }
+  }
   if (shouldApplyAppStoreRestrictions() || isTestAccountSession()) {
     return { success: false, error: 'usage heartbeat 已在当前合规收紧会话/演示会话禁用' }
   }
@@ -383,6 +391,7 @@ export const fetchRemotePersonalUsageSummary = async (studentId) => {
 }
 
 export const scheduleUsageUpload = ({ studentId, reason = 'scheduled', force = false } = {}) => {
+  if (!isBackgroundNetworkAllowed()) return
   const sid = toSafeText(studentId)
   if (!isValidStudentId(sid)) return
   if (uploadInFlight) return

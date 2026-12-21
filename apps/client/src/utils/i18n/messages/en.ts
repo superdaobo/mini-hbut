@@ -3972,6 +3972,8 @@ export const messages: Record<string, string> = {
   'update.title.app': 'App Update',
   'update.title.version': 'Version Update',
   'update.apple.lead': 'This install is distributed via the App Store / TestFlight. Version checks compare against the App Store stable release only; GitHub installers are not downloaded.',
+  'update.harmony.lead': 'This install is distributed via Huawei AppGallery. Updates are managed exclusively by AppGallery without in-app installer downloads.',
+  'update.harmony.hint': 'Please check Huawei AppGallery for the latest version.',
   'update.apple.current': 'Current v{version}',
   'update.apple.storeVersion': 'Store v{version}',
   'update.apple.checking': 'Querying the App Store…',

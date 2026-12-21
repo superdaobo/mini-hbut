@@ -3972,6 +3972,8 @@ export const messages: Record<string, string> = {
   'update.title.app': 'App 更新',
   'update.title.version': '版本更新',
   'update.apple.lead': '本安装通过 App Store / TestFlight 分发。版本检查仅对照 App Store 正式版，不会下载 GitHub 安装包。',
+  'update.harmony.lead': '本应用通过华为应用市场分发，应用更新由华为应用市场统一托管，不提供应用内自更新下载。',
+  'update.harmony.hint': '请前往华为应用市场检查并获取最新版本。',
   'update.apple.current': '当前 v{version}',
   'update.apple.storeVersion': '商店 v{version}',
   'update.apple.checking': '正在查询 App Store…',
