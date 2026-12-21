@@ -28,11 +28,19 @@ node scripts/sync_harmony_assets.mjs --build --so-path /path/to/libmini_hbut_oho
 - `apps/harmony/entry/src/main/resources/rawfile/web/`：Vue 3 离线静态资源
 - `apps/harmony/entry/libs/arm64-v8a/libmini_hbut_ohos.so`：OpenHarmony AArch64 原生共享库（可由 GitHub Actions `OpenHarmony NDK Build` 工作流 artifact 下载或经 `scripts/build_ohos_so.sh` 本地交叉编译）
 
-## 2. 工程静态结构与契约校验
+## 2. 工程静态结构与鸿蒙商店上架合规校验
 
 ```bash
+# Stage 模型结构、权限最小化、卡片/深链、NAPI 与安全凭据校验
 node scripts/verify_harmony_project.mjs
+
+# 华为应用市场（VITE_HARMONY_STORE_BUILD=1）全套静态上架合规自检
+node scripts/sync_harmony_assets.mjs --harmony-store --allow-missing-so
+node scripts/verify_harmony_store_compliance.mjs --allow-missing-so
 ```
+
+- 云端全链路自动化工作流：`.github/workflows/harmony-store-ci.yml`（串联前端合规编译、OpenHarmony NDK `.so` 编译验真、资源同步与 `--require-so` 静态上架自检，并归档 `harmony-store-ready-project`）
+- 华为应用市场上架全套手册：`docs/harmony-store/`（`APP_REVIEW_NOTES.md`、`PRIVACY_DATA_MAP.md`、`AGC_CLOUD_TEST_CHECKLIST.md`、`ICP_FILING_CERT_GUIDE.md`）
 
 ## 3. 使用 DevEco Studio / `hvigorw` 打包（本地/签名环境）
 

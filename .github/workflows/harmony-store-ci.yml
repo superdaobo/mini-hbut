@@ -1,0 +1,217 @@
+name: HarmonyOS Store Compliance CI
+
+# #1504：独立的华为应用市场（HarmonyOS NEXT）全链路合规构建与静态上架自检工作流。
+# 严格隔离触发，绝不污染既有五端 release.yml / dev-build.yml / ios-testflight.yml 产物。
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/harmony/**"
+      - "apps/client/vite.config.ts"
+      - "apps/client/src/config/app_store_policy.ts"
+      - "apps/client/src/config/harmony_store_compliance.spec.ts"
+      - "apps/client/src/utils/privacy_consent.ts"
+      - "apps/client/src/utils/local_data_wipe.ts"
+      - "apps/client/src/platform/**"
+      - "apps/client/src-tauri/Cargo.toml"
+      - "apps/client/src-tauri/Cargo.lock"
+      - "apps/client/src-tauri/crates/hbut-domain/**"
+      - "apps/client/src-tauri/crates/mini-hbut-core/**"
+      - "apps/client/src-tauri/crates/mini-hbut-ohos/**"
+      - "scripts/build_ohos_so.sh"
+      - "scripts/sync_harmony_assets.mjs"
+      - "scripts/verify_harmony_project.mjs"
+      - "scripts/verify_harmony_store_compliance.mjs"
+      - "scripts/verify_harmony_store_compliance.test.mjs"
+      - "docs/harmony-store/**"
+      - ".github/workflows/harmony-store-ci.yml"
+  pull_request:
+    branches:
+      - main
+      - dev
+    paths:
+      - "apps/harmony/**"
+      - "apps/client/vite.config.ts"
+      - "apps/client/src/config/app_store_policy.ts"
+      - "apps/client/src/config/harmony_store_compliance.spec.ts"
+      - "apps/client/src/utils/privacy_consent.ts"
+      - "apps/client/src/utils/local_data_wipe.ts"
+      - "apps/client/src/platform/**"
+      - "apps/client/src-tauri/Cargo.toml"
+      - "apps/client/src-tauri/Cargo.lock"
+      - "apps/client/src-tauri/crates/hbut-domain/**"
+      - "apps/client/src-tauri/crates/mini-hbut-core/**"
+      - "apps/client/src-tauri/crates/mini-hbut-ohos/**"
+      - "scripts/build_ohos_so.sh"
+      - "scripts/sync_harmony_assets.mjs"
+      - "scripts/verify_harmony_project.mjs"
+      - "scripts/verify_harmony_store_compliance.mjs"
+      - "scripts/verify_harmony_store_compliance.test.mjs"
+      - "docs/harmony-store/**"
+      - ".github/workflows/harmony-store-ci.yml"
+
+concurrency:
+  group: harmony-store-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  OHOS_SDK_VERSION: "5.0.1-Release"
+  OHOS_SDK_URL: "https://repo.huaweicloud.com/openharmony/os/5.0.1-Release/ohos-sdk-windows_linux-public.tar.gz"
+  OHOS_SDK_SHA256_URL: "https://repo.huaweicloud.com/openharmony/os/5.0.1-Release/ohos-sdk-windows_linux-public.tar.gz.sha256"
+
+jobs:
+  harmony-store-compliance:
+    name: Build & Audit HarmonyOS Store Bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: apps/client/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: apps/client
+        run: npm ci
+
+      - name: Run frontend typecheck, architecture guards & Harmony compliance tests
+        working-directory: apps/client
+        run: |
+          npm run typecheck
+          npm run check:architecture
+          node scripts/check_god_files.mjs --strict
+          npm run check:module-platform
+          npx vitest run \
+            src/config/harmony_store_compliance.spec.ts \
+            src/platform/adapters/harmony.spec.ts \
+            src/platform/deep_link.spec.ts \
+            src/app/coordinators/NotificationCoordinator.spec.ts \
+            src/platform/capacitor/widget.spec.ts
+
+      - name: Verify default & iOS App Store builds remain unaffected
+        working-directory: apps/client
+        run: |
+          npm run build
+          VITE_APP_STORE_BUILD=1 npm run build
+
+      - name: Setup Rust toolchain (aarch64-unknown-linux-ohos)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Cache Cargo artifacts (OHOS)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./apps/client/src-tauri -> target
+          key: ohos-aarch64
+
+      - name: Cache OpenHarmony Native NDK
+        id: cache-ohos-ndk
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}/native
+          key: ${{ runner.os }}-ohos-native-ndk-${{ env.OHOS_SDK_VERSION }}-v1
+
+      - name: Download & extract OpenHarmony Native NDK (on cache miss)
+        if: steps.cache-ohos-ndk.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_STAGE="${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}"
+          WORK_DL="${{ runner.temp }}/ohos-sdk-download"
+          mkdir -p "$NDK_STAGE" "$WORK_DL"
+          cd "$WORK_DL"
+
+          echo "[harmony-ci] Fetching OpenHarmony ${OHOS_SDK_VERSION} public SDK & SHA256..."
+          curl --retry 3 --retry-delay 5 -fsSL "$OHOS_SDK_SHA256_URL" -o sdk.tar.gz.sha256
+          curl --retry 3 --retry-delay 5 -fsSL "$OHOS_SDK_URL" -o sdk.tar.gz
+
+          EXPECTED_SHA="$(awk '{print $1}' sdk.tar.gz.sha256 | tr -d '\r\n')"
+          ACTUAL_SHA="$(sha256sum sdk.tar.gz | awk '{print $1}')"
+          if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "[harmony-ci] ERROR: SHA256 mismatch (expected=${EXPECTED_SHA}, actual=${ACTUAL_SHA})" >&2
+            exit 1
+          fi
+
+          tar -xzf sdk.tar.gz --wildcards '*native-linux-*.zip'
+          rm -f sdk.tar.gz
+          NATIVE_ZIP="$(find "$WORK_DL" -maxdepth 3 -type f -name 'native-linux-*.zip' | head -n 1)"
+          unzip -q "$NATIVE_ZIP" -d "$WORK_DL/unpacked"
+          CLANG_PATH="$(find "$WORK_DL/unpacked" \( -type f -o -type l \) -path '*/llvm/bin/clang' | head -n 1)"
+          NATIVE_SRC="$(cd "$(dirname "$CLANG_PATH")/../.." && pwd)"
+          rm -rf "$NDK_STAGE/native"
+          mv "$NATIVE_SRC" "$NDK_STAGE/native"
+          rm -rf "$WORK_DL"
+
+      - name: Cross-compile & inspect libmini_hbut_ohos.so
+        shell: bash
+        env:
+          OHOS_NDK_HOME: ${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}/native
+          OHOS_INSPECT_OUT: ${{ runner.temp }}/ohos-so-inspect.txt
+        run: |
+          set -euo pipefail
+          bash scripts/build_ohos_so.sh
+
+      - name: Build VITE_HARMONY_STORE_BUILD=1 frontend & sync into apps/harmony
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/sync_harmony_assets.mjs \
+            --harmony-store \
+            --so-path apps/client/src-tauri/target/aarch64-unknown-linux-ohos/release/libmini_hbut_ohos.so
+
+      - name: Run static store compliance audit & unit tests
+        shell: bash
+        env:
+          OHOS_NDK_HOME: ${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}/native
+        run: |
+          set -euo pipefail
+          node --test scripts/verify_harmony_store_compliance.test.mjs
+          node scripts/guard_sensitive_uploads.mjs self-test
+          node --test scripts/guard_sensitive_uploads.test.mjs
+          node scripts/verify_harmony_store_compliance.mjs \
+            --require-so \
+            --report-out "${{ runner.temp }}/harmony-store-compliance-report.md"
+
+      - name: Probe hvigorw (OpenHarmony CLT) availability & record honest boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            cat "${{ runner.temp }}/harmony-store-compliance-report.md"
+            echo "### Native Shared Library Inspection"
+            echo '```text'
+            cat "${{ runner.temp }}/ohos-so-inspect.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if command -v hvigorw >/dev/null 2>&1; then
+            echo "[harmony-ci] 检测到 hvigorw，执行未签名 debug .hap 编译验证..."
+            (cd apps/harmony && hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon)
+            echo "- **hvigorw 未签名 HAP 验证**：已实跑通过" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "[harmony-ci] 未检测到免登录 hvigorw（OpenHarmony Command Line Tools 需华为开发者账号鉴权下载）；当前已完成全量前端合规编译、libmini_hbut_ohos.so NDK 实编验真、资源同步与静态上架合规门禁，正式 .hap/.app 打包待本地 DevEco Studio 5.0+ 环境执行。"
+            echo "- **hvigorw / HAP 验证边界**：当前免登录 GitHub Linux Runner 不含需华为账号鉴权下载的 OpenHarmony CLT（\`hvigorw\`）；前端合规产物、\`libmini_hbut_ohos.so\` 与同步就绪工程已打包归档，供维护者在本地 DevEco Studio 5.0+ 一键签名打包。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Package & upload ready-to-sign HarmonyOS project bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: harmony-store-ready-project
+          path: |
+            apps/harmony/
+            ${{ runner.temp }}/harmony-store-compliance-report.md
+            ${{ runner.temp }}/ohos-so-inspect.txt
+          retention-days: 14
+          if-no-files-found: error
