@@ -97,6 +97,9 @@ const manualChunks = (id: string) => {
   ) {
     return 'more-modules'
   }
+  if (normalized.endsWith('/src/platform/adapters/harmony.ts')) {
+    return 'harmony-bridge'
+  }
   if (
     normalized.includes('/node_modules/@tauri-apps/') ||
     normalized.includes('/node_modules/@capacitor/') ||

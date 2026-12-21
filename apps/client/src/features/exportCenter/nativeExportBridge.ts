@@ -3,7 +3,6 @@
  */
 import { invokeNative } from '../../platform/native'
 import { isHarmonyRuntime } from '../../platform/runtime'
-import { exportFileOnHarmony } from '../../platform/adapters/harmony'
 
 export interface NativeExportSaveResult {
   path: string
@@ -18,6 +17,7 @@ export const saveNativeExportFile = async (
   preferMedia = false
 ): Promise<NativeExportSaveResult> => {
   if (isHarmonyRuntime()) {
+    const { exportFileOnHarmony } = await import('../../platform/adapters/harmony')
     const pickerRes = await exportFileOnHarmony({
       fileName,
       mimeType,

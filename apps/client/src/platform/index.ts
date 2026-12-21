@@ -1,5 +1,4 @@
 import { capacitorBridge } from './adapters/capacitor'
-import { harmonyBridge } from './adapters/harmony'
 import { tauriBridge } from './adapters/tauri'
 import { webBridge } from './adapters/web'
 import { detectRuntime } from './runtime'
@@ -30,75 +29,78 @@ export type {
 } from './types'
 export { normalizeBackgroundDetectedEvent } from './types'
 
-const pickBridge = (): PlatformBridge => {
+const pickBridgeAsync = async (): Promise<PlatformBridge> => {
   const runtime = detectRuntime()
-  if (runtime === 'harmony') return harmonyBridge
+  if (runtime === 'harmony') {
+    const mod = await import('./adapters/harmony')
+    return mod.harmonyBridge
+  }
   if (runtime === 'tauri') return tauriBridge
   if (runtime === 'capacitor') return capacitorBridge
   return webBridge
 }
 
-export const getRuntime = (): RuntimePlatform => pickBridge().runtime
+export const getRuntime = (): RuntimePlatform => detectRuntime()
 
 export const platformBridge = {
   async openHttp(url: string) {
-    return pickBridge().openHttp(url)
+    return (await pickBridgeAsync()).openHttp(url)
   },
   async openUri(target: string) {
-    return pickBridge().openUri(target)
+    return (await pickBridgeAsync()).openUri(target)
   },
   async getNotificationPermission(): Promise<NotificationPermissionState> {
-    return pickBridge().getNotificationPermission()
+    return (await pickBridgeAsync()).getNotificationPermission()
   },
   async requestNotificationPermission(): Promise<NotificationPermissionState> {
-    return pickBridge().requestNotificationPermission()
+    return (await pickBridgeAsync()).requestNotificationPermission()
   },
   async ensureNotificationChannel(channelId: string) {
-    return pickBridge().ensureNotificationChannel(channelId)
+    return (await pickBridgeAsync()).ensureNotificationChannel(channelId)
   },
   async sendLocalNotification(payload: NotifyPayload) {
-    return pickBridge().sendLocalNotification(payload)
+    return (await pickBridgeAsync()).sendLocalNotification(payload)
   },
   async addNotificationActionListener(listener: (payload: unknown) => void) {
-    return pickBridge().addNotificationActionListener(listener)
+    return (await pickBridgeAsync()).addNotificationActionListener(listener)
   },
   async keepScreenOn(enable: boolean) {
-    return pickBridge().keepScreenOn(enable)
+    return (await pickBridgeAsync()).keepScreenOn(enable)
   },
   async shareLinkOrFile(target: string, title?: string) {
-    return pickBridge().shareLinkOrFile(target, title)
+    return (await pickBridgeAsync()).shareLinkOrFile(target, title)
   },
   async setAggressiveKeepAlive(enable: boolean) {
-    return pickBridge().setAggressiveKeepAlive(enable)
+    return (await pickBridgeAsync()).setAggressiveKeepAlive(enable)
   },
   async getAggressiveKeepAliveState() {
-    return pickBridge().getAggressiveKeepAliveState()
+    return (await pickBridgeAsync()).getAggressiveKeepAliveState()
   },
   async openBatteryOptimizationSettings() {
-    return pickBridge().openBatteryOptimizationSettings()
+    return (await pickBridgeAsync()).openBatteryOptimizationSettings()
   },
   async openNotificationSettings() {
-    return pickBridge().openNotificationSettings()
+    return (await pickBridgeAsync()).openNotificationSettings()
   },
   // ---- 后台检查能力（#609 契约）----
   async getBackgroundCheckState(): Promise<BackgroundCheckState> {
-    return pickBridge().getBackgroundCheckState()
+    return (await pickBridgeAsync()).getBackgroundCheckState()
   },
   async setBackgroundCheckConfig(config: BackgroundCheckConfig) {
-    return pickBridge().setBackgroundCheckConfig(config)
+    return (await pickBridgeAsync()).setBackgroundCheckConfig(config)
   },
   async runBackgroundCheckNow(): Promise<BackgroundCheckResult> {
-    return pickBridge().runBackgroundCheckNow()
+    return (await pickBridgeAsync()).runBackgroundCheckNow()
   },
   async syncBackgroundCheckContext(context: BackgroundCheckContext) {
-    return pickBridge().syncBackgroundCheckContext(context)
+    return (await pickBridgeAsync()).syncBackgroundCheckContext(context)
   },
   async clearBackgroundCheckContext() {
-    return pickBridge().clearBackgroundCheckContext()
+    return (await pickBridgeAsync()).clearBackgroundCheckContext()
   },
   async consumeBackgroundEvents(
     handler: (event: BackgroundDetectedEvent) => void | Promise<void>
   ) {
-    return pickBridge().consumeBackgroundEvents(handler)
+    return (await pickBridgeAsync()).consumeBackgroundEvents(handler)
   }
 }

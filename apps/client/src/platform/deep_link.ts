@@ -19,7 +19,6 @@
 
 import { isCapacitorRuntime, isTauriRuntime } from './native'
 import { isHarmonyRuntime } from './runtime'
-import { consumeHarmonyPendingDeepLinks, listenHarmonyDeepLinks } from './adapters/harmony'
 
 export const MINI_HBUT_SCHEME = 'minihbut'
 
@@ -279,18 +278,23 @@ export const installMiniHbutDeepLinkListeners = async (
     }
   } else if (isHarmonyRuntime()) {
     try {
-      const pendingUrls = await consumeHarmonyPendingDeepLinks()
-      if (pendingUrls.length > 0) {
-        handleUrls(pendingUrls, 'cold-start')
+      const harmony = await import('./adapters/harmony')
+      try {
+        const pendingUrls = await harmony.consumeHarmonyPendingDeepLinks()
+        if (pendingUrls.length > 0) {
+          handleUrls(pendingUrls, 'cold-start')
+        }
+      } catch {
+        // 冷启动深链读取失败不阻断热启动事件订阅
+      }
+      try {
+        const unlisten = await harmony.listenHarmonyDeepLinks((url) => handleUrls([url], 'warm'))
+        cleanups.push(unlisten)
+      } catch {
+        // 热启动监听不可用时静默降级
       }
     } catch {
-      // 冷启动深链读取失败不阻断热启动事件订阅
-    }
-    try {
-      const unlisten = await listenHarmonyDeepLinks((url) => handleUrls([url], 'warm'))
-      cleanups.push(unlisten)
-    } catch {
-      // 热启动监听不可用时静默降级
+      // 鸿蒙适配器不可用时静默降级
     }
   } else if (isCapacitorRuntime()) {
     try {

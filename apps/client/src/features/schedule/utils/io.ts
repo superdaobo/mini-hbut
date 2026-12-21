@@ -5,7 +5,6 @@
 import { DEFAULT_COURSE_COLOR, normalizeOptionalCourseColor } from '../../../utils/course_color'
 import { invokeNative, isTauriRuntime } from '../../../platform/native'
 import { isHarmonyRuntime, isMobileLike } from '../../../platform/runtime'
-import { exportFileOnHarmony } from '../../../platform/adapters/harmony'
 import { normalizeCustomCourse } from './course'
 import { normalizeWeeks } from './weeks'
 
@@ -78,6 +77,7 @@ export const saveJsonByFilePicker = async (fileName: string, content: string): P
 /** 通过 Tauri 或 HarmonyOS 原生导出保存 JSON */
 export const saveJsonByNativeExport = async (fileName: string, content: string): Promise<{ ok: boolean; canceled: boolean; location: string }> => {
   if (isHarmonyRuntime()) {
+    const { exportFileOnHarmony } = await import('../../../platform/adapters/harmony')
     const harmonyRes = await exportFileOnHarmony({
       fileName,
       mimeType: 'application/json',
