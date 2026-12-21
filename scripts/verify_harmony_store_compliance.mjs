@@ -466,7 +466,8 @@ function formatMarkdownReport(result) {
     '| :---: | :--- | :--- |'
   ]
   for (const item of result.checks) {
-    lines.push(`| ${item.ok ? '✅' : '❌'} | ${item.name} | ${item.detail.replace(/\|/g, '\\|')} |`)
+    const safeDetail = item.detail.replace(/\\/g, '\\\\').replace(/\|/g, '\\|')
+    lines.push(`| ${item.ok ? '✅' : '❌'} | ${item.name} | ${safeDetail} |`)
   }
   lines.push('')
   return `${lines.join('\n')}\n`

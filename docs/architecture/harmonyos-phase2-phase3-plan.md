@@ -50,7 +50,7 @@
 | P3-2 | [#1502](https://github.com/superdaobo/mini-hbut/issues/1502) | 3 类 `FormExtensionAbility` 桌面卡片（今日课程/电费/考试）+ `minihbut://` 冷/热启动深链安全路由 | [#1513](https://github.com/superdaobo/mini-hbut/pull/1513) | `01a6d38e6` | `OHOS NDK` `50735867347` / 三桌面 `CI` `50735867282` |
 | P3-3 | [#1503](https://github.com/superdaobo/mini-hbut/issues/1503) | `reminderAgentManager` 代理提醒 + `WorkScheduler` 后台直调 `.so` 巡检 + Picker 导出 + 深色/大屏 UX + `harmony-bridge` 按需分包 | [#1514](https://github.com/superdaobo/mini-hbut/pull/1514) | `42cbe7b1f` | `OHOS NDK` `50740262175` / `CI` `50740262172` / `build-and-smoke` `50740262161` |
 | CP3 修缮 | 跨模块审计 | 补齐注销清空联动 `WorkScheduler` 与多 scope 代理提醒队列，放行 `source=reminder` 代理提醒深链 | [#1515](https://github.com/superdaobo/mini-hbut/pull/1515) | `6fd9f2cd7` | `CI` `50745041067` / `CodeQL` `50745040932` |
-| P3-4 | [#1504](https://github.com/superdaobo/mini-hbut/issues/1504) | `scripts/verify_harmony_store_compliance.mjs` + `.github/workflows/harmony-store-ci.yml` + `docs/harmony-store/` 全套 Runbook + 全端回归 | 本次 PR | 待合入 | 见 PR `#1504` 云端 `HarmonyOS Store Compliance CI` 实跑日志 |
+| P3-4 | [#1504](https://github.com/superdaobo/mini-hbut/issues/1504) | `scripts/verify_harmony_store_compliance.mjs` + `.github/workflows/harmony-store-ci.yml` + `docs/harmony-store/` 全套 Runbook + 全端回归 | [#1516](https://github.com/superdaobo/mini-hbut/pull/1516) | 见 `main` 记录 | `HarmonyOS Store Compliance CI` `50748165700`（`libmini_hbut_ohos.so` 8,221,632 B + 9/9 合规门禁全绿） |
 
 ---
 
