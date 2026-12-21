@@ -53,6 +53,9 @@ pub trait HostBridge: Send + Sync {
         payload: Option<&str>,
     ) -> Result<(), String>;
     fn schedule_local_notification(&self, req_json: &str) -> Result<(), String>;
+    fn cancel_local_notifications(&self, _ids_json: &str) -> Result<(), String> {
+        Ok(())
+    }
     fn write_widget_snapshot(&self, kind: &str, payload_json: &str) -> Result<(), String>;
     fn emit_event(&self, event: &str, payload_json: &str) -> Result<(), String>;
 }

@@ -373,3 +373,13 @@ pub fn dispatch_scheme_request(req_json: &str) -> String {
     };
     rt.block_on(dispatch_scheme_request_async(req_json.to_string()))
 }
+
+/// 异步执行一次 HarmonyOS `WorkSchedulerExtensionAbility` 后台静默巡检（直调核心命令，含 panic 防护）。
+pub async fn run_background_silent_check_async(args_json: String) -> String {
+    invoke_command_async("run_background_silent_check".to_string(), args_json).await
+}
+
+/// 同步兼容封装：执行一次后台静默巡检（面向无头单测与同步宿主调用）。
+pub fn run_background_silent_check(args_json: &str) -> String {
+    invoke_command("run_background_silent_check", args_json)
+}

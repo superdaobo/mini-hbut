@@ -1,26 +1,67 @@
 /**
- * Mini-HBUT HarmonyOS NEXT 主入口 UIAbility（Stage 模型，#1500）。
+ * Mini-HBUT HarmonyOS NEXT 主入口 UIAbility（Stage 模型，#1500 / #1501 / #1502 / #1503）。
  *
  * 生命周期职责：
- * 1. `onCreate`：绑定 `UIAbilityContext`，注册原生 `HostBridge` 回调，使用沙箱 `filesDir` / `cacheDir`
- *    初始化 Rust 核心与内存态 Scheme 路由器；
- * 2. `onWindowStageCreate`：启用沉浸式全屏与状态栏/底部导航安全区实时监听，同步写入 `AppStorage`
- *    供主页面 ArkWeb 注入 CSS 安全区变量，并加载 `pages/Index`。
+ * 1. `onCreate`：绑定 `UIAbilityContext`，捕获冷启动深链/通知点击意图，初始化硬件级安全凭据
+ *    （Asset Store Kit + HUKS）与完整原生宿主能力（外链、桌面服务卡片、代理提醒、后台巡检、文件导出）
+ *    后启动 Rust 核心与内存态 Scheme 路由器；
+ * 2. `onNewWant`：热启动处理 `minihbut://` 深链与通知点击目标视图直达；
+ * 3. `onWindowStageCreate` / `onConfigurationUpdate`：委托 `WindowMetricsAdapter` 管理沉浸式状态栏、
+ *    浅/深色状态栏反差色同步及折叠屏/平板四向挖孔安全区与布局断点。
  */
-import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
+import { BackgroundWorkController } from '../background/BackgroundSyncWorkAbility';
 import { DeepLinkRouter } from '../bridge/DeepLinkRouter';
 import { dispatchEventToWeb } from '../bridge/JsBridgeProxy';
 import { HostBridgeOperation, NativeCoreBridge } from '../bridge/NativeCoreBridge';
 import { HARMONY_ORIGIN } from '../bridge/SchemeRouter';
 import { SystemCapabilities } from '../bridge/SystemCapabilities';
+import { FileExportService } from '../export/FileExportService';
+import {
+  LocalNotificationPayload,
+  ReminderNotificationService,
+  ScheduleReminderPayload
+} from '../notification/ReminderNotificationService';
 import { HardwareSecretStore } from '../security/HardwareSecretStore';
 import { HuksKeyGuard } from '../security/HuksKeyGuard';
+import {
+  APP_STORAGE_BREAKPOINT,
+  APP_STORAGE_COLOR_MODE,
+  APP_STORAGE_SAFE_BOTTOM_VP,
+  APP_STORAGE_SAFE_LEFT_VP,
+  APP_STORAGE_SAFE_RIGHT_VP,
+  APP_STORAGE_SAFE_TOP_VP,
+  WindowMetricsAdapter
+} from '../ux/WindowMetricsAdapter';
 import { WidgetSnapshotStore } from '../widget/WidgetSnapshotStore';
 
-export const APP_STORAGE_SAFE_TOP_VP: string = 'miniHbutSafeTopVp';
-export const APP_STORAGE_SAFE_BOTTOM_VP: string = 'miniHbutSafeBottomVp';
+export {
+  APP_STORAGE_BREAKPOINT,
+  APP_STORAGE_COLOR_MODE,
+  APP_STORAGE_SAFE_BOTTOM_VP,
+  APP_STORAGE_SAFE_LEFT_VP,
+  APP_STORAGE_SAFE_RIGHT_VP,
+  APP_STORAGE_SAFE_TOP_VP
+};
+
+export const HARMONY_NOTIFICATION_ACTION_EVENT: string = 'harmony://notification-action';
+
+function dispatchNotificationTargetIfPresent(
+  want: Want | undefined | null,
+  controller: webview.WebviewController | null
+): void {
+  const targetView = want?.parameters?.['targetView'];
+  if (typeof targetView !== 'string' || targetView.trim().length === 0) {
+    return;
+  }
+  dispatchEventToWeb(
+    controller,
+    HARMONY_NOTIFICATION_ACTION_EVENT,
+    JSON.stringify({ targetView: targetView.trim() })
+  );
+}
 
 export default class EntryAbility extends UIAbility {
   private static activeWebController: webview.WebviewController | null = null;
@@ -31,6 +72,10 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     SystemCapabilities.attachContext(this.context);
+    ReminderNotificationService.attachAbilityContext(this.context);
+    BackgroundWorkController.attachContext(this.context);
+    FileExportService.attachAbilityContext(this.context);
+
     // 0. 捕获冷启动 minihbut:// 深链（经白名单校验后入队，待 ArkWeb 挂载完毕消费）
     DeepLinkRouter.enqueueColdStartWant(want);
 
@@ -44,11 +89,49 @@ export default class EntryAbility extends UIAbility {
       true
     );
 
-    // 2. 注册原生宿主能力回调（外链、桌面服务卡片快照刷新、事件推送等）
+    // 2. 注册原生宿主能力回调（外链、通知/代理提醒、桌面服务卡片快照、事件推送）
     NativeCoreBridge.registerHostBridge((op: HostBridgeOperation): string => {
       if (op.op === 'open_external_url' && op.url) {
         SystemCapabilities.openExternalUrl(op.url);
         return JSON.stringify({ ok: true });
+      }
+      if (op.op === 'send_local_notification') {
+        const notifyReq: LocalNotificationPayload = {
+          title: op.title ?? 'Mini-HBUT',
+          body: op.body ?? ''
+        };
+        if (op.payloadJson) {
+          try {
+            const parsed = JSON.parse(op.payloadJson) as Record<string, Object>;
+            notifyReq.targetView = String(parsed['targetView'] ?? 'notifications');
+            if (typeof parsed['id'] === 'number') {
+              notifyReq.id = Number(parsed['id']);
+            }
+          } catch {
+            notifyReq.targetView = op.payloadJson;
+          }
+        }
+        ReminderNotificationService.sendLocalNotification(notifyReq).catch(() => {});
+        return JSON.stringify({ ok: true });
+      }
+      if (op.op === 'schedule_local_notification' && op.payloadJson) {
+        try {
+          const req = JSON.parse(op.payloadJson) as ScheduleReminderPayload;
+          ReminderNotificationService.scheduleLocalReminder(req).catch(() => {});
+          return JSON.stringify({ ok: true });
+        } catch (err) {
+          return JSON.stringify({ ok: false, error: `解析定时提醒载荷失败: ${String(err)}` });
+        }
+      }
+      if (op.op === 'cancel_local_notifications' && op.payloadJson) {
+        try {
+          const parsed = JSON.parse(op.payloadJson) as { ids?: Array<number> } | Array<number>;
+          const ids = Array.isArray(parsed) ? parsed : (parsed.ids ?? []);
+          ReminderNotificationService.cancelLocalReminders(ids).catch(() => {});
+          return JSON.stringify({ ok: true });
+        } catch (err) {
+          return JSON.stringify({ ok: false, error: `解析取消提醒 ID 失败: ${String(err)}` });
+        }
       }
       if (op.op === 'write_widget_snapshot') {
         try {
@@ -88,7 +171,14 @@ export default class EntryAbility extends UIAbility {
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     // 单例模式热启动唤醒：安全校验 minihbut:// 深链并实时推送至已挂载的 ArkWeb
-    DeepLinkRouter.handleWarmWant(want, EntryAbility.activeWebController);
+    const handledDeepLink = DeepLinkRouter.handleWarmWant(want, EntryAbility.activeWebController);
+    if (!handledDeepLink) {
+      dispatchNotificationTargetIfPresent(want, EntryAbility.activeWebController);
+    }
+  }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    WindowMetricsAdapter.applyColorMode(newConfig.colorMode);
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
@@ -97,7 +187,7 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       SystemCapabilities.attachWindow(win);
-      this.configureImmersiveWindow(win);
+      WindowMetricsAdapter.attachMainWindow(win, this.context.config.colorMode);
     });
 
     windowStage.loadContent('pages/Index', () => {
@@ -105,32 +195,8 @@ export default class EntryAbility extends UIAbility {
     });
   }
 
-  private configureImmersiveWindow(win: window.Window): void {
-    win.setWindowLayoutFullScreen(true).catch(() => {
-      // 忽略部分设备窗口策略不支持全屏时的异常
-    });
-
-    const syncAvoidAreas = (): void => {
-      try {
-        const systemArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-        const navArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
-        const topVp = Math.max(0, px2vp(systemArea.topRect.height));
-        const bottomVp = Math.max(0, px2vp(navArea.bottomRect.height));
-        AppStorage.setOrCreate<number>(APP_STORAGE_SAFE_TOP_VP, topVp);
-        AppStorage.setOrCreate<number>(APP_STORAGE_SAFE_BOTTOM_VP, bottomVp);
-      } catch {
-        AppStorage.setOrCreate<number>(APP_STORAGE_SAFE_TOP_VP, 0);
-        AppStorage.setOrCreate<number>(APP_STORAGE_SAFE_BOTTOM_VP, 0);
-      }
-    };
-
-    syncAvoidAreas();
-    win.on('avoidAreaChange', () => {
-      syncAvoidAreas();
-    });
-  }
-
   onDestroy(): void {
+    WindowMetricsAdapter.detachMainWindow();
     EntryAbility.bindWebController(null);
   }
 }

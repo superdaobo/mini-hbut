@@ -23,6 +23,7 @@
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
         "launchType": "singleton",
+        "orientation": "auto_rotation_restricted",
         "skills": [
           {
             "entities": [
@@ -87,12 +88,31 @@
             "resource": "$profile:form_config"
           }
         ]
+      },
+      {
+        "name": "BackgroundSyncWorkAbility",
+        "srcEntry": "./ets/background/BackgroundSyncWorkAbility.ets",
+        "label": "$string:work_ability_label",
+        "description": "$string:work_ability_desc",
+        "type": "workScheduler",
+        "exported": false
       }
     ],
     "requestPermissions": [
       {
         "name": "ohos.permission.INTERNET",
         "reason": "$string:permission_internet_reason",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility",
+            "BackgroundSyncWorkAbility"
+          ],
+          "when": "inuse"
+        }
+      },
+      {
+        "name": "ohos.permission.PUBLISH_AGENT_REMINDER",
+        "reason": "$string:permission_reminder_reason",
         "usedScene": {
           "abilities": [
             "EntryAbility"

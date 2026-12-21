@@ -47,6 +47,18 @@
     {
       "name": "widget_exam_desc",
       "value": "查看近期考试倒计时、考场与座号"
+    },
+    {
+      "name": "permission_reminder_reason",
+      "value": "用于在课前与考试前通过系统代理按时发送本地提醒"
+    },
+    {
+      "name": "work_ability_label",
+      "value": "Mini-HBUT 后台静默巡检"
+    },
+    {
+      "name": "work_ability_desc",
+      "value": "在系统电量与网络条件满足时直调核心检查成绩、考试与低电变更"
     }
   ]
 }

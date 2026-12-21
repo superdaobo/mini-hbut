@@ -33,7 +33,8 @@ pub use runtime::{
     dispatch_scheme_request_async, get_bridge_session_token, init_core, init_core_with_ports,
     init_core_with_secret_store, invoke_command, invoke_command_async, is_secret_store_persistent,
     register_host_bridge, register_secret_store, reset_all, reset_core,
-    spawn_dispatch_scheme_request, spawn_invoke_command, OhosInitConfig, OhosInitStatus,
+    run_background_silent_check, run_background_silent_check_async, spawn_dispatch_scheme_request,
+    spawn_invoke_command, OhosInitConfig, OhosInitStatus,
 };
 
 #[cfg(test)]
@@ -843,6 +844,166 @@ mod tests {
         assert!(fail_resp["error"]
             .as_str()
             .is_some_and(|e| e.contains("Preferences 写入失败")));
+
+        reset_all();
+    }
+
+    #[test]
+    fn background_silent_check_and_reminder_callbacks_work_end_to_end_without_tauri() {
+        let _guard = lock_test();
+        reset_all();
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let _ = init_isolated(&temp);
+
+        let captured = Arc::new(Mutex::new(Vec::<HostBridgeOpRequest>::new()));
+        let captured_clone = Arc::clone(&captured);
+        let host_cb: JsonHostCallback = Arc::new(move |raw_req: &str| {
+            let req: HostBridgeOpRequest =
+                serde_json::from_str(raw_req).map_err(|e| format!("bad host req: {e}"))?;
+            captured_clone
+                .lock()
+                .map_err(|e| format!("lock err: {e}"))?
+                .push(req);
+            Ok(serde_json::json!({ "ok": true }).to_string())
+        });
+        register_host_bridge(Arc::new(CallbackHostBridge::new(host_cb, None)));
+
+        // 1. 未登录且无离线快照时诚实报告 auth-expired，不伪造 unchanged
+        let unauth: Value = serde_json::from_str(&run_background_silent_check(
+            r#"{"studentId":"2024001503","source":"harmony-workscheduler"}"#,
+        ))
+        .expect("unauth json");
+        assert_eq!(unauth["ok"], Value::Bool(true));
+        assert_eq!(unauth["data"]["status"], "auth-expired");
+        assert_eq!(unauth["data"]["authStatus"], "expired");
+
+        // 2. 首次建立成绩基线：仅落盘缓存，不误报「新成绩」
+        let make_grade = |name: &str| {
+            serde_json::json!({
+                "term": "2026-2027-1",
+                "course_name": name,
+                "grade_id": format!("gid-{name}"),
+                "course_code": "CS201",
+                "course_nature": "必修",
+                "course_nature_code": "01",
+                "course_credit": "3.0",
+                "final_score": "93",
+                "earned_credit": "3.0",
+                "xfjd": "4.3",
+                "sfbk": "0",
+                "sfsq": "0",
+                "cjbj": "",
+                "teacher": "李老师",
+                "kcbh": null,
+                "course_teacher": "李老师"
+            })
+        };
+        let baseline_req = serde_json::json!({
+            "studentId": "2024001503",
+            "source": "harmony-workscheduler",
+            "todayOverride": "2026-12-20",
+            "gradesSnapshot": [make_grade("操作系统")],
+            "examsSnapshot": [],
+            "electricitySnapshot": { "room": "南区 2栋 301", "quantity": 42.5 }
+        })
+        .to_string();
+        let baseline: Value =
+            serde_json::from_str(&run_background_silent_check(&baseline_req)).expect("baseline");
+        assert_eq!(baseline["ok"], Value::Bool(true));
+        assert_eq!(baseline["data"]["status"], "unchanged");
+        assert_eq!(
+            baseline["data"]["events"].as_array().map(Vec::len),
+            Some(0),
+            "首次基线与电量充足不应触发误报"
+        );
+
+        // 3. 第二次巡检：新增成绩 + 明日考试 + 电量跌破 15 度阈值，全部经 HostBridge 发通知
+        let changed_req = serde_json::json!({
+            "studentId": "2024001503",
+            "source": "harmony-workscheduler",
+            "todayOverride": "2026-12-20",
+            "lowElectricityThreshold": 15.0,
+            "gradesSnapshot": [make_grade("操作系统"), make_grade("计算机网络")],
+            "examsSnapshot": [
+                {
+                    "course_name": "编译原理",
+                    "date": "2026-12-21",
+                    "start_time": "09:00",
+                    "end_time": "11:00",
+                    "location": "教1-305",
+                    "seat_number": "16"
+                }
+            ],
+            "electricitySnapshot": { "room": "南区 2栋 301", "quantity": 9.8 }
+        })
+        .to_string();
+        let changed: Value =
+            serde_json::from_str(&run_background_silent_check(&changed_req)).expect("changed");
+        assert_eq!(changed["ok"], Value::Bool(true));
+        assert_eq!(changed["data"]["status"], "changed");
+        let events = changed["data"]["events"].as_array().expect("events array");
+        assert_eq!(events.len(), 3, "成绩+明日考试+低电应各产出 1 条事件");
+        assert_eq!(events[0]["type"], "grades-changed");
+        assert_eq!(events[0]["source"], "harmony-workscheduler");
+        assert_eq!(events[1]["type"], "exams-changed");
+        assert_eq!(events[2]["targetView"], "electricity");
+
+        // 4. 连续再次巡检同一低电读数：低电去重生效，不重复轰炸
+        let repeat_low_req = serde_json::json!({
+            "studentId": "2024001503",
+            "checkGrades": false,
+            "checkExams": false,
+            "checkElectricity": true,
+            "lowElectricityThreshold": 15.0,
+            "electricitySnapshot": { "room": "南区 2栋 301", "quantity": 8.5 }
+        })
+        .to_string();
+        let repeat_low: Value = serde_json::from_str(&run_background_silent_check(&repeat_low_req))
+            .expect("repeat low");
+        assert_eq!(repeat_low["data"]["status"], "unchanged");
+
+        // 5. 定时代理提醒登记 + 取消回调准确透传至 ArkTS HostBridge
+        let sched_resp: Value = serde_json::from_str(&invoke_command(
+            "schedule_local_notification_native",
+            r#"{"id":3001,"title":"课前提醒","body":"15 分钟后 教2-201","targetView":"schedule","atEpochSecs":1900000000}"#,
+        ))
+        .expect("schedule resp");
+        assert_eq!(sched_resp["ok"], Value::Bool(true));
+
+        let cancel_resp: Value = serde_json::from_str(&invoke_command(
+            "cancel_local_notifications_native",
+            r#"{"ids":[3001,3002]}"#,
+        ))
+        .expect("cancel resp");
+        assert_eq!(cancel_resp["ok"], Value::Bool(true));
+
+        {
+            let ops = captured.lock().expect("captured lock");
+            let notify_ops: Vec<&HostBridgeOpRequest> = ops
+                .iter()
+                .filter(|o| o.op == "send_local_notification")
+                .collect();
+            assert_eq!(notify_ops.len(), 3);
+            assert!(ops.iter().any(|o| o.op == "schedule_local_notification"));
+            assert!(ops.iter().any(|o| o.op == "cancel_local_notifications"
+                && o.payload_json
+                    .as_deref()
+                    .is_some_and(|p| p.contains("3001") && p.contains("3002"))));
+        }
+
+        // 6. 取消代理提醒遇到宿主报错时严格 fail-closed
+        let failing_cb: JsonHostCallback = Arc::new(|_| {
+            Ok(serde_json::json!({ "ok": false, "error": "代理提醒服务不可用" }).to_string())
+        });
+        register_host_bridge(Arc::new(CallbackHostBridge::new(failing_cb, None)));
+        let cancel_fail: Value = serde_json::from_str(&invoke_command(
+            "cancel_local_notifications_native",
+            r#"{"ids":[3001]}"#,
+        ))
+        .expect("cancel fail");
+        assert_eq!(cancel_fail["ok"], Value::Bool(false));
+        assert_eq!(cancel_fail["code"], "RUNTIME_ERROR");
 
         reset_all();
     }

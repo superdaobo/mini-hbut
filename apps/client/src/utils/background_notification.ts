@@ -117,6 +117,7 @@ const mapEventSource = (value: unknown): unknown => {
   const text = toSafeText(value)
   if (text === 'android') return 'android-workmanager'
   if (text === 'ios') return 'ios-bgapprefresh'
+  if (text === 'harmony' || text === 'ohos') return 'harmony-workscheduler'
   return value
 }
 

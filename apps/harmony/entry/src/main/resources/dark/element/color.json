@@ -27,6 +27,14 @@
     {
       "name": "widget_warn",
       "value": "#F87171"
+    },
+    {
+      "name": "status_bar_content",
+      "value": "#F8FAFC"
+    },
+    {
+      "name": "window_surface",
+      "value": "#0F172A"
     }
   ]
 }

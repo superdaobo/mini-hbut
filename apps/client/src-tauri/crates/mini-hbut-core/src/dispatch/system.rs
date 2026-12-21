@@ -17,7 +17,7 @@ use super::{
 };
 use crate::db;
 use crate::identity::models::current_platform;
-use crate::modules::cert_probe;
+use crate::modules::{cert_probe, notification};
 use crate::runtime_log;
 
 const MAX_WIDGET_JSON_BYTES: usize = 512 * 1024;
@@ -42,6 +42,8 @@ pub(super) const COMMANDS: &[&str] = &[
     "send_test_notification_native",
     "send_local_notification_native",
     "schedule_local_notification_native",
+    "cancel_local_notifications_native",
+    "run_background_silent_check",
     "write_widget_snapshot",
     "write_electricity_snapshot",
     "write_exam_snapshot",
@@ -162,6 +164,12 @@ struct ScheduleNotificationArgs {
     at_epoch_secs: i64,
 }
 
+#[derive(Debug, Deserialize, Default)]
+struct CancelNotificationsArgs {
+    #[serde(default)]
+    ids: Vec<i32>,
+}
+
 #[derive(Debug, Deserialize)]
 struct WidgetSnapshotArgs {
     #[serde(alias = "snapshotJson")]
@@ -255,6 +263,12 @@ pub(super) async fn dispatch(
         "send_local_notification_native" => Some(handle_send_local_notification(dispatcher, args)),
         "schedule_local_notification_native" => {
             Some(handle_schedule_local_notification(dispatcher, args))
+        }
+        "cancel_local_notifications_native" => {
+            Some(handle_cancel_local_notifications(dispatcher, args))
+        }
+        "run_background_silent_check" => {
+            Some(handle_run_background_silent_check(dispatcher, args).await)
         }
         "write_widget_snapshot" => Some(handle_write_widget_snapshot(dispatcher, args)),
         "write_electricity_snapshot" => Some(handle_write_electricity_snapshot(dispatcher, args)),
@@ -739,6 +753,36 @@ fn handle_schedule_local_notification(
         .schedule_local_notification(&req_json)
         .map_err(DispatchError::RuntimeError)?;
     Ok(Value::Null)
+}
+
+fn handle_cancel_local_notifications(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: CancelNotificationsArgs = parse_args(args, "取消本地定时通知")?;
+    let payload = json!({ "ids": parsed.ids }).to_string();
+    dispatcher
+        .context()
+        .ports()
+        .host
+        .cancel_local_notifications(&payload)
+        .map_err(DispatchError::RuntimeError)?;
+    Ok(Value::Bool(true))
+}
+
+async fn handle_run_background_silent_check(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: notification::BackgroundSilentCheckRequest = parse_args(args, "执行后台静默巡检")?;
+    let report = notification::run_silent_background_check(
+        dispatcher.client(),
+        dispatcher.context().db_path(),
+        dispatcher.context().ports().host.as_ref(),
+        parsed,
+    )
+    .await;
+    to_json_value(report)
 }
 
 fn write_widget_payload(

@@ -243,6 +243,18 @@ impl HostBridge for CallbackHostBridge {
         })
     }
 
+    fn cancel_local_notifications(&self, ids_json: &str) -> Result<(), String> {
+        self.execute_sync(&HostBridgeOpRequest {
+            op: "cancel_local_notifications".to_string(),
+            url: None,
+            title: None,
+            body: None,
+            payload_json: Some(ids_json.to_string()),
+            kind: None,
+            event: None,
+        })
+    }
+
     fn write_widget_snapshot(&self, kind: &str, payload_json: &str) -> Result<(), String> {
         self.execute_sync(&HostBridgeOpRequest {
             op: "write_widget_snapshot".to_string(),

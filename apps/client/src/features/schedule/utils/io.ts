@@ -4,7 +4,7 @@
  */
 import { DEFAULT_COURSE_COLOR, normalizeOptionalCourseColor } from '../../../utils/course_color'
 import { invokeNative, isTauriRuntime } from '../../../platform/native'
-import { isMobileLike } from '../../../platform/runtime'
+import { isHarmonyRuntime, isMobileLike } from '../../../platform/runtime'
 import { normalizeCustomCourse } from './course'
 import { normalizeWeeks } from './weeks'
 
@@ -74,9 +74,30 @@ export const saveJsonByFilePicker = async (fileName: string, content: string): P
   }
 }
 
-/** 通过 Tauri 原生导出保存 JSON */
+/** 通过 Tauri 或 HarmonyOS 原生导出保存 JSON */
 export const saveJsonByNativeExport = async (fileName: string, content: string): Promise<{ ok: boolean; canceled: boolean; location: string }> => {
-  if (!isTauriRuntime()) {
+  if (isHarmonyRuntime()) {
+    const { exportFileOnHarmony } = await import('../../../platform/adapters/harmony')
+    const harmonyRes = await exportFileOnHarmony({
+      fileName,
+      mimeType: 'application/json',
+      contentBase64: encodeBase64Utf8(content),
+      preferMedia: false
+    })
+    if (harmonyRes) {
+      if (harmonyRes.canceled) {
+        return { ok: true, canceled: true, location: '已取消保存' }
+      }
+      if (harmonyRes.ok) {
+        return {
+          ok: true,
+          canceled: false,
+          location: harmonyRes.uri || '已通过系统文件选择器保存'
+        }
+      }
+    }
+  }
+  if (!isTauriRuntime() && !isHarmonyRuntime()) {
     return { ok: false, canceled: false, location: '' }
   }
   try {

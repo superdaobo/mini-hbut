@@ -139,6 +139,10 @@ impl HostBridge for OhosHostBridgePlaceholder {
         Err("OHOS 定时通知桥接尚未注册，请先调用 registerHostBridge".to_string())
     }
 
+    fn cancel_local_notifications(&self, _ids_json: &str) -> Result<(), String> {
+        Err("OHOS 取消定时通知桥接尚未注册，请先调用 registerHostBridge".to_string())
+    }
+
     fn write_widget_snapshot(&self, _kind: &str, _payload_json: &str) -> Result<(), String> {
         Err("OHOS 桌面卡片桥接尚未注册，请先调用 registerHostBridge".to_string())
     }
@@ -238,6 +242,10 @@ impl HostBridge for DynamicOhosHostBridge {
 
     fn schedule_local_notification(&self, req_json: &str) -> Result<(), String> {
         self.current().schedule_local_notification(req_json)
+    }
+
+    fn cancel_local_notifications(&self, ids_json: &str) -> Result<(), String> {
+        self.current().cancel_local_notifications(ids_json)
     }
 
     fn write_widget_snapshot(&self, kind: &str, payload_json: &str) -> Result<(), String> {
