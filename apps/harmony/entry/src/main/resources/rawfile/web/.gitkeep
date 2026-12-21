@@ -1,0 +1,2 @@
+# 该目录用于存放由 `node scripts/sync_harmony_assets.mjs` 同步生成的 Vue 3 离线构建产物。
+# 真实构建文件已被根目录 `.gitignore` 忽略，切勿手工提交编译产物。

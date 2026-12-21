@@ -1,0 +1,174 @@
+/**
+ * Mini-HBUT HarmonyOS NEXT 主容器页面（ArkWeb 离线加载 + JSBridge + 手势协调，#1500）。
+ */
+import { webview } from '@kit.ArkWeb';
+import {
+  buildOhosBridgeBootstrapScript,
+  HarmonyJsBridgeObject,
+  JS_BRIDGE_ASYNC_METHODS,
+  JS_BRIDGE_NATIVE_NAME,
+  JS_BRIDGE_PUBLIC_NAME
+} from '../bridge/JsBridgeProxy';
+import {
+  createHarmonySchemeHandler,
+  HARMONY_ENTRY_URL,
+  HARMONY_ORIGIN,
+  HARMONY_SCHEME,
+  registerCustomSchemes
+} from '../bridge/SchemeRouter';
+import { isAllowedExternalUrl, SystemCapabilities } from '../bridge/SystemCapabilities';
+import EntryAbility, {
+  APP_STORAGE_SAFE_BOTTOM_VP,
+  APP_STORAGE_SAFE_TOP_VP
+} from '../entryability/EntryAbility';
+
+@Entry
+@Component
+struct Index {
+  private webController: webview.WebviewController = new webview.WebviewController();
+  private jsBridge: HarmonyJsBridgeObject = new HarmonyJsBridgeObject();
+  private schemeHandler: webview.WebSchemeHandler | null = null;
+  private lastBackPressAt: number = 0;
+
+  @StorageProp(APP_STORAGE_SAFE_TOP_VP)
+  @Watch('onSafeAreaChanged')
+  safeTopVp: number = 0;
+
+  @StorageProp(APP_STORAGE_SAFE_BOTTOM_VP)
+  @Watch('onSafeAreaChanged')
+  safeBottomVp: number = 0;
+
+  aboutToAppear(): void {
+    registerCustomSchemes();
+    const ctx = SystemCapabilities.getContext();
+    if (ctx) {
+      this.schemeHandler = createHarmonySchemeHandler(ctx);
+    }
+    EntryAbility.bindWebController(this.webController);
+  }
+
+  aboutToDisappear(): void {
+    EntryAbility.bindWebController(null);
+  }
+
+  private onSafeAreaChanged(): void {
+    this.syncSafeAreaCssVariables();
+  }
+
+  private syncSafeAreaCssVariables(): void {
+    const top = Math.max(0, Math.round(this.safeTopVp));
+    const bottom = Math.max(0, Math.round(this.safeBottomVp));
+    const script = `(function(){
+      var root = document.documentElement;
+      if (!root) return;
+      root.style.setProperty('--app-safe-top', '${top}px');
+      root.style.setProperty('--app-safe-bottom', '${bottom}px');
+    })();`;
+    try {
+      this.webController.runJavaScript(script);
+    } catch {
+      // 页面尚未初始化时忽略，待 onPageBegin / onPageEnd 补刷
+    }
+  }
+
+  /**
+   * 协调系统侧滑 / 物理返回手势与 Vue 前端内部视图栈：
+   * 1. 优先尝试通知前端关闭当前弹层或抽屉；
+   * 2. 若 ArkWeb 存在内部导航历史则执行后退；
+   * 3. 根页面连续两次 1.5s 内返回才交还系统退出，防止轻滑误退应用。
+   */
+  onBackPress(): boolean {
+    try {
+      if (this.webController.accessBackward()) {
+        this.webController.backward();
+        this.lastBackPressAt = 0;
+        return true;
+      }
+      this.webController.runJavaScript(
+        `window.${JS_BRIDGE_PUBLIC_NAME}?.__handleBackPress?.() || 'pass'`,
+        (err, result) => {
+          if (!err && result && result.includes('consumed')) {
+            // 前端弹层已消费本次返回手势，清零防误退窗口，避免连续关闭两层弹层误退应用
+            this.lastBackPressAt = 0;
+          }
+        }
+      );
+    } catch {
+      // 控制器未就绪时走时间窗防误退
+    }
+
+    const now = Date.now();
+    if (now - this.lastBackPressAt < 1500) {
+      return false;
+    }
+    this.lastBackPressAt = now;
+    return true;
+  }
+
+  build() {
+    Column() {
+      Web({
+        src: HARMONY_ENTRY_URL,
+        controller: this.webController
+      })
+        .width('100%')
+        .height('100%')
+        .javaScriptAccess(true)
+        .domStorageAccess(true)
+        .databaseAccess(true)
+        .fileAccess(false)
+        .imageAccess(true)
+        .onlineImageAccess(true)
+        .mixedMode(MixedMode.Compatible)
+        .javaScriptOnDocumentStart([
+          {
+            script: buildOhosBridgeBootstrapScript(),
+            scriptRules: [HARMONY_ORIGIN]
+          }
+        ])
+        .javaScriptProxy({
+          object: this.jsBridge,
+          name: JS_BRIDGE_NATIVE_NAME,
+          methodList: [],
+          asyncMethodList: JS_BRIDGE_ASYNC_METHODS,
+          controller: this.webController
+        })
+        .onControllerAttached(() => {
+          if (this.schemeHandler) {
+            this.webController.setWebSchemeHandler(HARMONY_SCHEME, this.schemeHandler);
+          }
+        })
+        .onPageBegin(() => {
+          try {
+            this.webController.runJavaScript(buildOhosBridgeBootstrapScript());
+          } catch {
+            // 忽略早期未挂载异常
+          }
+          this.syncSafeAreaCssVariables();
+        })
+        .onPageEnd(() => {
+          this.syncSafeAreaCssVariables();
+        })
+        .onLoadIntercept((event) => {
+          const targetUrl = event.data.getRequestUrl();
+          if (
+            targetUrl.startsWith(`${HARMONY_ORIGIN}/`) ||
+            targetUrl === HARMONY_ORIGIN ||
+            targetUrl.startsWith('about:') ||
+            targetUrl.startsWith('data:') ||
+            targetUrl.startsWith('blob:')
+          ) {
+            return false;
+          }
+          if (event.data.isMainFrame() && isAllowedExternalUrl(targetUrl)) {
+            SystemCapabilities.openExternalUrl(targetUrl);
+            return true;
+          }
+          return false;
+        })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.start_window_background'))
+  }
+}

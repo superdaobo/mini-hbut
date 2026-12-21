@@ -1,0 +1,9 @@
+{
+  "modelVersion": "5.0.0",
+  "description": "Mini-HBUT HarmonyOS NEXT Stage 模型原生薄壳工程",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19",
+    "@ohos/hamock": "1.0.0"
+  }
+}

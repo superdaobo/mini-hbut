@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Mini-HBUT 校园助手鸿蒙原生入口模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Mini-HBUT 主界面容器"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Mini-HBUT"
+    },
+    {
+      "name": "permission_internet_reason",
+      "value": "用于连接学校教务、课表、成绩、考试与电费查询服务"
+    }
+  ]
+}

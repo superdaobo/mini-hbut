@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HarmonyOhosBridge } from '../types'
 
@@ -147,5 +149,99 @@ describe('HarmonyOS NEXT 平台适配层（#1479）', () => {
     const hotUpdate = await import('../../utils/hot_update.js')
     expect(hotUpdate.getHotUpdateStorageLayout().statePath).toBe('hot-update/state.json')
     await expect(hotUpdate.readHotBundleState()).rejects.toThrow('当前运行时不支持本地热更新框架')
+  })
+
+  it('#1500 自动解包 mini-hbut-ohos 标准成功信封并将错误信封转为带 code 的 reject', async () => {
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_semester_catalog') {
+        return JSON.stringify({
+          ok: true,
+          data: { current: '2026-2027-1', semesters: ['2026-2027-1'] }
+        })
+      }
+      return JSON.stringify({
+        ok: false,
+        code: 'UNSUPPORTED_ON_HARMONY',
+        error: `当前 HarmonyOS NEXT 宿主不支持该命令: ${cmd}`
+      })
+    })
+    setHarmonyHost({ invoke })
+
+    const { invokeNative } = await import('../native')
+    const catalog = await invokeNative<{ current: string; semesters: string[] }>(
+      'get_semester_catalog'
+    )
+    expect(catalog).toEqual({ current: '2026-2027-1', semesters: ['2026-2027-1'] })
+
+    await expect(invokeNative('exit_app')).rejects.toMatchObject({
+      message: '当前 HarmonyOS NEXT 宿主不支持该命令: exit_app',
+      code: 'UNSUPPORTED_ON_HARMONY'
+    })
+  })
+
+  it('#1500 演示账号在 HarmonyOS 运行时下 100% 离线命中本地 fixture，零触发原生 invoke', async () => {
+    const invoke = vi.fn(async () => JSON.stringify({ ok: true, data: {} }))
+    setHarmonyHost({ invoke })
+    const store = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k)
+      },
+      configurable: true
+    })
+
+    try {
+      const { markTestAccountSession, clearTestAccountSession, TEST_ACCOUNT } = await import(
+        '../../utils/test_account.js'
+      )
+      markTestAccountSession()
+      const { invokeNative } = await import('../native')
+      const grades = await invokeNative<Record<string, unknown>>('get_grades_local', {
+        studentId: TEST_ACCOUNT.studentId
+      })
+      expect(grades).toBeTruthy()
+      expect(invoke).not.toHaveBeenCalled()
+      clearTestAccountSession()
+    } finally {
+      Reflect.deleteProperty(globalThis, 'localStorage')
+    }
+  })
+
+  it('#1500 ArkTS JsBridgeProxy / SchemeRouter 与前端 HarmonyOhosBridge 协议 1:1 对齐', () => {
+    const repoRoot = path.resolve(process.cwd(), '../..')
+    const jsBridge = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/bridge/JsBridgeProxy.ets'),
+      'utf8'
+    )
+    const schemeRouter = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/bridge/SchemeRouter.ets'),
+      'utf8'
+    )
+    const indexEts = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/pages/Index.ets'),
+      'utf8'
+    )
+
+    expect(jsBridge).toContain("JS_BRIDGE_PUBLIC_NAME: string = '__MINIHBUT_OHOS__'")
+    for (const method of [
+      'invoke',
+      'listen',
+      'openExternalUrl',
+      'sendLocalNotification',
+      'keepScreenOn',
+      'shareLinkOrFile',
+      'getAppVersion',
+      'exitApp'
+    ]) {
+      expect(jsBridge).toContain(`${method}:`)
+    }
+    expect(schemeRouter).toContain("HARMONY_SCHEME: string = 'minihbut-app'")
+    expect(schemeRouter).toContain('getRawFileContent')
+    expect(schemeRouter).toContain('dispatchSchemeRequest')
+    expect(schemeRouter).not.toContain('127.0.0.1:4399')
+    expect(indexEts).toContain('.fileAccess(false)')
+    expect(indexEts).toContain('onBackPress()')
   })
 })
