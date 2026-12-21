@@ -18,7 +18,15 @@ use tokio::sync::RwLock;
 /// 成绩与教师补齐任务必须沿用同一个账号快照。网络等待期间不持有全局锁，
 /// 也不会在切换账号后从新会话拉取数据写入旧账号的缓存。
 pub async fn grade_snapshot(handle: Arc<RwLock<HbutClient>>) -> (HbutClient, Option<String>) {
-    let client = crate::application::ApplicationContext::new(handle, crate::DB_FILENAME)
+    grade_snapshot_at(handle, crate::DB_FILENAME).await
+}
+
+/// 使用显式数据库路径构造账号快照（供非 Tauri 分发器与隔离单测使用）。
+pub async fn grade_snapshot_at(
+    handle: Arc<RwLock<HbutClient>>,
+    db_path: impl AsRef<std::path::Path>,
+) -> (HbutClient, Option<String>) {
+    let client = crate::application::ApplicationContext::new(handle, db_path)
         .client_snapshot()
         .await;
     let uid = client
@@ -97,6 +105,50 @@ pub trait GradeCacheStore: Send + Sync {
         semester: &str,
         courses: &[(String, String)],
     ) -> Result<Value, String>;
+}
+
+/// 显式数据库路径版 SQLite 成绩缓存（供非 Tauri 分发器/鸿蒙宿主与隔离测试复用）。
+#[derive(Debug, Clone)]
+pub struct SqlitePathGradeCache {
+    db_path: std::path::PathBuf,
+}
+
+impl SqlitePathGradeCache {
+    pub fn new(db_path: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            db_path: db_path.into(),
+        }
+    }
+}
+
+impl GradeCacheStore for SqlitePathGradeCache {
+    fn load_grades(&self, uid: &str) -> Option<(Value, String)> {
+        crate::db::get_cache(&self.db_path, "grades_cache", uid)
+            .ok()
+            .flatten()
+    }
+
+    fn save_grades(&self, uid: &str, payload: &Value) -> Result<(), String> {
+        crate::db::save_cache(&self.db_path, "grades_cache", uid, payload)
+            .map_err(|e| e.to_string())
+    }
+
+    fn load_teacher_cache(&self, uid: &str) -> Option<Value> {
+        crate::db::get_cache(&self.db_path, crate::GRADE_TEACHER_CACHE_TABLE, uid)
+            .ok()
+            .flatten()
+            .map(|(data, _)| data)
+    }
+
+    fn save_teacher_cache(
+        &self,
+        uid: &str,
+        semester: &str,
+        courses: &[(String, String)],
+    ) -> Result<Value, String> {
+        crate::db::merge_grade_teacher_cache(&self.db_path, uid, semester, courses)
+            .map_err(|error| error.to_string())
+    }
 }
 
 /// 生产缓存实现：SQLite（`db` 模块）。

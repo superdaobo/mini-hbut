@@ -5,7 +5,12 @@ mod gateway;
 mod room;
 mod trends;
 
+use std::path::Path;
+use std::sync::Arc;
+use tokio::sync::RwLock;
+
 use crate::application::{electricity::ElectricityReadService, ApplicationContext};
+use crate::http_client::HbutClient;
 use crate::modules::session_guard;
 use crate::AppState;
 pub use room::{
@@ -38,8 +43,10 @@ pub struct OneCodeAppOpenPrepareResponse {
     pub tid: Option<String>,
 }
 
-pub async fn hbut_one_code_token(state: &AppState) -> Result<OneCodeTokenResponse, String> {
-    let mut client = state.client.write().await;
+pub async fn hbut_one_code_token_with_client(
+    client_handle: &Arc<RwLock<HbutClient>>,
+) -> Result<OneCodeTokenResponse, String> {
+    let mut client = client_handle.write().await;
     let res = client
         .get_one_code_token()
         .await
@@ -57,6 +64,10 @@ pub async fn hbut_one_code_token(state: &AppState) -> Result<OneCodeTokenRespons
             .to_string(),
         result_data: res.get("resultData").cloned().unwrap_or_else(|| json!({})),
     })
+}
+
+pub async fn hbut_one_code_token(state: &AppState) -> Result<OneCodeTokenResponse, String> {
+    hbut_one_code_token_with_client(&state.client).await
 }
 
 fn urlencoding_lite(raw: &str) -> String {
@@ -78,12 +89,12 @@ fn urlencoding_lite(raw: &str) -> String {
 /// `rename_all = "camelCase"` 会把 `app_code` 映射为前端的 `appCode`；
 /// 再声明同名 `appCode` 会导致 IPC 参数 schema 冲突，
 /// 前端报：missing required key appCode。
-pub async fn one_code_app_open_prepare(
-    state: &AppState,
+pub async fn one_code_app_open_prepare_with_client(
+    client_handle: &Arc<RwLock<HbutClient>>,
     app_code: Option<String>,
     app_name: Option<String>,
 ) -> Result<OneCodeAppOpenPrepareResponse, String> {
-    let mut client = state.client.write().await;
+    let mut client = client_handle.write().await;
     let code = app_code.unwrap_or_default().trim().to_string();
     let display = app_name.unwrap_or_default().trim().to_string();
 
@@ -196,6 +207,39 @@ pub async fn one_code_app_open_prepare(
     })
 }
 
+pub async fn one_code_app_open_prepare(
+    state: &AppState,
+    app_code: Option<String>,
+    app_name: Option<String>,
+) -> Result<OneCodeAppOpenPrepareResponse, String> {
+    one_code_app_open_prepare_with_client(&state.client, app_code, app_name).await
+}
+
+/// 显式数据库路径版宿舍电费趋势查询（供非 Tauri 分发器与隔离测试复用）。
+#[allow(clippy::too_many_arguments)]
+pub async fn electricity_usage_stats_at(
+    client_handle: Arc<RwLock<HbutClient>>,
+    db_path: &Path,
+    room_path: Option<Vec<String>>,
+    room_verify: Option<String>,
+    room_verify_alt: Option<String>,
+    room_label: Option<String>,
+    student_id: Option<String>,
+    update_binding: Option<bool>,
+    local_snapshot: Option<bool>,
+) -> Result<Value, String> {
+    let service = ElectricityReadService::new(ApplicationContext::new(client_handle, db_path));
+    let query = electricity::Query::selection(
+        room_path,
+        room_verify,
+        room_verify_alt,
+        room_label,
+        update_binding.unwrap_or(false),
+        local_snapshot.unwrap_or(false),
+    )?;
+    electricity::usage(&service, student_id.as_deref(), query).await
+}
+
 /// Explicit room changes may update the official binding. Restores and retries are read-only.
 #[allow(clippy::too_many_arguments)]
 pub async fn electricity_usage_stats(
@@ -209,19 +253,18 @@ pub async fn electricity_usage_stats(
     update_binding: Option<bool>,
     local_snapshot: Option<bool>,
 ) -> Result<Value, String> {
-    let service = ElectricityReadService::new(ApplicationContext::new(
+    electricity_usage_stats_at(
         state.client.clone(),
-        crate::DB_FILENAME,
-    ));
-    let query = electricity::Query::selection(
+        Path::new(crate::DB_FILENAME),
         room_path,
         room_verify,
         room_verify_alt,
         room_label,
-        update_binding.unwrap_or(false),
-        local_snapshot.unwrap_or(false),
-    )?;
-    electricity::usage(&service, student_id.as_deref(), query).await
+        student_id,
+        update_binding,
+        local_snapshot,
+    )
+    .await
 }
 
 /// 官方一码通 H5 打开 URL（与 one_code_app_open_prepare 一致，可单测）

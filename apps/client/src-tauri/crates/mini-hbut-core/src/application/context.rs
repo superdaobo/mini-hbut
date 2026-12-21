@@ -4,11 +4,13 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use crate::http_client::HbutClient;
+use crate::ports::SecretStore;
 
 #[derive(Clone)]
 pub struct ApplicationContext {
     client: Arc<RwLock<HbutClient>>,
     db_path: PathBuf,
+    secrets: Option<Arc<dyn SecretStore>>,
 }
 
 impl ApplicationContext {
@@ -16,7 +18,14 @@ impl ApplicationContext {
         Self {
             client,
             db_path: db_path.as_ref().to_path_buf(),
+            secrets: None,
         }
+    }
+
+    /// 绑定显式 `SecretStore`（非 Tauri 宿主如鸿蒙/无头测试用于隔离宿主机 OS keyring）。
+    pub fn with_secret_store(mut self, secrets: Arc<dyn SecretStore>) -> Self {
+        self.secrets = Some(secrets);
+        self
     }
 
     pub fn client_handle(&self) -> Arc<RwLock<HbutClient>> {
@@ -25,6 +34,11 @@ impl ApplicationContext {
 
     pub fn db_path(&self) -> &Path {
         &self.db_path
+    }
+
+    /// 返回显式注入的 `SecretStore`（缺省时由调用方回落至默认安全存储边界）。
+    pub fn secret_store(&self) -> Option<&Arc<dyn SecretStore>> {
+        self.secrets.as_ref()
     }
 
     /// Clone the client while holding the read guard only for the clone.
