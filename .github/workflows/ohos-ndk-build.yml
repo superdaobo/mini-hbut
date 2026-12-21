@@ -1,0 +1,143 @@
+name: OpenHarmony NDK Build
+
+# #1496：独立的 OpenHarmony NDK 云端交叉编译与 ELF 产物验真工作流。
+# 通过精准 paths 过滤隔离触发，不拖慢现有五端普通前端/官网 PR，同时守护
+# mini-hbut-core（含 ring + libsqlite3-sys）与 mini-hbut-ohos 的真实 .so 产出。
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/client/src-tauri/Cargo.toml"
+      - "apps/client/src-tauri/Cargo.lock"
+      - "apps/client/src-tauri/crates/hbut-domain/**"
+      - "apps/client/src-tauri/crates/mini-hbut-core/**"
+      - "apps/client/src-tauri/crates/mini-hbut-ohos/**"
+      - "scripts/build_ohos_so.sh"
+      - ".github/workflows/ohos-ndk-build.yml"
+  pull_request:
+    branches:
+      - main
+      - dev
+    paths:
+      - "apps/client/src-tauri/Cargo.toml"
+      - "apps/client/src-tauri/Cargo.lock"
+      - "apps/client/src-tauri/crates/hbut-domain/**"
+      - "apps/client/src-tauri/crates/mini-hbut-core/**"
+      - "apps/client/src-tauri/crates/mini-hbut-ohos/**"
+      - "scripts/build_ohos_so.sh"
+      - ".github/workflows/ohos-ndk-build.yml"
+
+concurrency:
+  group: ohos-ndk-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  OHOS_SDK_VERSION: "5.0.1-Release"
+  OHOS_SDK_URL: "https://repo.huaweicloud.com/openharmony/os/5.0.1-Release/ohos-sdk-windows_linux-public.tar.gz"
+  OHOS_SDK_SHA256_URL: "https://repo.huaweicloud.com/openharmony/os/5.0.1-Release/ohos-sdk-windows_linux-public.tar.gz.sha256"
+
+jobs:
+  build-ohos-so:
+    name: Build & Verify libmini_hbut_ohos.so (aarch64-unknown-linux-ohos)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (aarch64-unknown-linux-ohos)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Cache Cargo artifacts (OHOS)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./apps/client/src-tauri -> target
+          key: ohos-aarch64
+
+      - name: Cache OpenHarmony Native NDK
+        id: cache-ohos-ndk
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}/native
+          key: ${{ runner.os }}-ohos-native-ndk-${{ env.OHOS_SDK_VERSION }}-v1
+
+      - name: Download & extract OpenHarmony Native NDK (on cache miss)
+        if: steps.cache-ohos-ndk.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_STAGE="${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}"
+          WORK_DL="${{ runner.temp }}/ohos-sdk-download"
+          mkdir -p "$NDK_STAGE" "$WORK_DL"
+          cd "$WORK_DL"
+
+          echo "[ohos-ndk] Fetching SHA256 and public SDK archive (${OHOS_SDK_VERSION})..."
+          curl --retry 3 --retry-delay 5 -fsSL "$OHOS_SDK_SHA256_URL" -o sdk.tar.gz.sha256
+          curl --retry 3 --retry-delay 5 -fSL "$OHOS_SDK_URL" -o sdk.tar.gz
+
+          EXPECTED_SHA="$(awk '{print $1}' sdk.tar.gz.sha256 | tr -d '\r\n')"
+          ACTUAL_SHA="$(sha256sum sdk.tar.gz | awk '{print $1}')"
+          if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "[ohos-ndk] ERROR: SHA256 mismatch (expected=${EXPECTED_SHA}, actual=${ACTUAL_SHA})" >&2
+            exit 1
+          fi
+          echo "[ohos-ndk] SHA256 verified: $ACTUAL_SHA"
+
+          # 仅从公开多平台包提取 Linux native zip，避免占用额外磁盘与缓存空间
+          tar -xzf sdk.tar.gz --wildcards '*native-linux-*.zip'
+          rm -f sdk.tar.gz
+
+          NATIVE_ZIP="$(find "$WORK_DL" -maxdepth 3 -type f -name 'native-linux-*.zip' | head -n 1)"
+          if [ -z "$NATIVE_ZIP" ]; then
+            echo "[ohos-ndk] ERROR: 未在归档中找到 native-linux-*.zip" >&2
+            exit 1
+          fi
+          echo "[ohos-ndk] Extracting $NATIVE_ZIP..."
+          unzip -q "$NATIVE_ZIP" -d "$WORK_DL/unpacked"
+          rm -rf "$WORK_DL/linux" "$WORK_DL/windows" "$NATIVE_ZIP"
+
+          CLANG_PATH="$(find "$WORK_DL/unpacked" -type f -path '*/llvm/bin/clang' | head -n 1)"
+          if [ -z "$CLANG_PATH" ]; then
+            echo "[ohos-ndk] ERROR: 解压产物中未找到 llvm/bin/clang" >&2
+            exit 1
+          fi
+          NATIVE_SRC="$(cd "$(dirname "$CLANG_PATH")/../.." && pwd)"
+          rm -rf "$NDK_STAGE/native"
+          mv "$NATIVE_SRC" "$NDK_STAGE/native"
+          rm -rf "$WORK_DL"
+
+          ls -la "$NDK_STAGE/native"
+          "$NDK_STAGE/native/llvm/bin/clang" --version | head -n 1
+
+      - name: Cross-compile & inspect libmini_hbut_ohos.so
+        shell: bash
+        env:
+          OHOS_NDK_HOME: ${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}/native
+          OHOS_INSPECT_OUT: ${{ runner.temp }}/ohos-so-inspect.txt
+        run: |
+          set -euo pipefail
+          bash scripts/build_ohos_so.sh
+          {
+            echo "### OpenHarmony NDK Build & ELF Inspection (${OHOS_SDK_VERSION})"
+            echo '```text'
+            cat "$OHOS_INSPECT_OUT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload libmini_hbut_ohos.so artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmini_hbut_ohos-aarch64-ohos
+          path: |
+            apps/client/src-tauri/target/aarch64-unknown-linux-ohos/release/libmini_hbut_ohos.so
+            ${{ runner.temp }}/ohos-so-inspect.txt
+          retention-days: 14
+          if-no-files-found: error
