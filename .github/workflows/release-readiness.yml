@@ -28,12 +28,13 @@ jobs:
           cache: npm
           cache-dependency-path: |
             apps/client/package-lock.json
-            website/package-lock.json
+            website-next/package-lock.json
       - name: Install client dependencies
         working-directory: apps/client
         run: npm ci --prefer-offline --no-audit --no-fund
-      - name: Install website dependencies
-        run: npm ci --prefix website --prefer-offline --no-audit --no-fund
+      - name: Install website-next dependencies
+        working-directory: website-next
+        run: npm ci --prefer-offline --no-audit --no-fund
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
