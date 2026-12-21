@@ -84,6 +84,8 @@ const requiredFiles = [
   'apps/harmony/entry/src/main/ets/bridge/SchemeRouter.ets',
   'apps/harmony/entry/src/main/ets/bridge/JsBridgeProxy.ets',
   'apps/harmony/entry/src/main/ets/bridge/SystemCapabilities.ets',
+  'apps/harmony/entry/src/main/ets/security/HardwareSecretStore.ets',
+  'apps/harmony/entry/src/main/ets/security/HuksKeyGuard.ets',
   'apps/harmony/entry/src/main/ets/pages/Index.ets',
   'apps/harmony/entry/src/main/resources/base/element/color.json',
   'apps/harmony/entry/src/main/resources/base/element/string.json',
@@ -222,7 +224,37 @@ if (jsBridgeRaw && platformTypesRaw) {
   pass(`JSBridgeProxy 与前端 HarmonyOhosBridge 契约完整对齐 (${expectedMethods.length} 个接口)`)
 }
 
-// 6. 密钥防泄漏扫描（apps/harmony 下严禁存在真实签名证书）
+// 6. 硬件级安全凭据存储（Asset Store Kit + HUKS）与零明文落盘检查（#1501）
+const hwStoreRaw = readText('apps/harmony/entry/src/main/ets/security/HardwareSecretStore.ets')
+const huksRaw = readText('apps/harmony/entry/src/main/ets/security/HuksKeyGuard.ets')
+const entryAbilityRaw = readText('apps/harmony/entry/src/main/ets/entryability/EntryAbility.ets')
+if (hwStoreRaw && huksRaw && entryAbilityRaw) {
+  if (!hwStoreRaw.includes("@kit.AssetStoreKit")) {
+    fail('HardwareSecretStore.ets 必须使用 @kit.AssetStoreKit 实现系统级关键资产加密存储')
+  }
+  if (!huksRaw.includes("@kit.UniversalKeystoreKit")) {
+    fail('HuksKeyGuard.ets 必须使用 @kit.UniversalKeystoreKit（HUKS）守护硬件根密钥')
+  }
+  for (const api of ['asset.addSync', 'asset.querySync', 'asset.removeSync']) {
+    if (!hwStoreRaw.includes(api)) {
+      fail(`HardwareSecretStore.ets 缺少同步关键资产 API 调用: ${api}`)
+    }
+  }
+  const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  const securityCodeOnly = stripComments(hwStoreRaw) + '\n' + stripComments(huksRaw)
+  if (/\blocalStorage\b|\bsessionStorage\b|@kit\.ArkData|fileIo\.write/i.test(securityCodeOnly)) {
+    fail('apps/harmony/entry/src/main/ets/security/ 严禁将凭据明文写入 WebStorage、Preferences 或普通沙箱文件')
+  }
+  const registerIdx = entryAbilityRaw.indexOf('registerSecretStoreBridge')
+  const initIdx = entryAbilityRaw.indexOf('NativeCoreBridge.initCore')
+  if (registerIdx < 0 || initIdx < 0 || registerIdx > initIdx) {
+    fail('EntryAbility.ets 必须在调用 NativeCoreBridge.initCore 之前注册持久化 HardwareSecretStore')
+  } else {
+    pass('HardwareSecretStore（Asset Store Kit + HUKS）接入顺序与零明文落盘校验通过')
+  }
+}
+
+// 7. 密钥防泄漏扫描（apps/harmony 下严禁存在真实签名证书）
 const forbiddenKeyRe = /\.(?:p12|csr|cer|p7b|jks|keystore)$/i
 const harmonyFiles = walkFiles(harmonyRoot)
 const leakedCerts = harmonyFiles.filter((f) => forbiddenKeyRe.test(f))

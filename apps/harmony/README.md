@@ -5,6 +5,7 @@
 - **包名（`bundleName`）**：`com.hbut.mini`（可在 `AppScope/app.json5` 按需覆写）
 - **自定义安全 Scheme**：`minihbut-app://localhost`（由 `WebSchemeHandler` 拦截，静态资源离线直读 `$rawfile('web/...')`，本地桥接路径经 `dispatchSchemeRequest` 内存直通 Rust `InMemorySchemeBridge`，**零明文 `127.0.0.1:4399` 端口**）
 - **全局 JSBridge**：`window.__MINIHBUT_OHOS__`（完整对齐 `apps/client/src/platform/adapters/harmony.ts` 与 `native.ts`）
+- **硬件级安全凭据**：`entry/src/main/ets/security/HardwareSecretStore.ets`（`@kit.AssetStoreKit` 同步关键资产 + 超长载荷自动分片）与 `HuksKeyGuard.ets`（`@kit.UniversalKeystoreKit` HUKS TEE 根密钥守护），启动期先于 `initCore` 注册为持久化 `SecretStore`，零明文落盘
 - **最小权限声明**：`entry/src/main/module.json5` 仅声明 `ohos.permission.INTERNET`
 
 ## 1. 同步前端离线产物与 Rust `.so`

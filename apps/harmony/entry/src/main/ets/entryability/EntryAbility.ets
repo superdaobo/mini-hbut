@@ -14,6 +14,8 @@ import { dispatchEventToWeb } from '../bridge/JsBridgeProxy';
 import { HostBridgeOperation, NativeCoreBridge } from '../bridge/NativeCoreBridge';
 import { HARMONY_ORIGIN } from '../bridge/SchemeRouter';
 import { SystemCapabilities } from '../bridge/SystemCapabilities';
+import { HardwareSecretStore } from '../security/HardwareSecretStore';
+import { HuksKeyGuard } from '../security/HuksKeyGuard';
 
 export const APP_STORAGE_SAFE_TOP_VP: string = 'miniHbutSafeTopVp';
 export const APP_STORAGE_SAFE_BOTTOM_VP: string = 'miniHbutSafeBottomVp';
@@ -28,6 +30,17 @@ export default class EntryAbility extends UIAbility {
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     SystemCapabilities.attachContext(this.context);
 
+    // 1. 预热 HUKS TEE 硬件根密钥并率先向 Rust 核心注册硬件级持久化 SecretStore（Asset Store Kit）
+    //    确保 initCore 时 secret_store_persistent 即刻为 true，冷启动即可安全回读加密凭据与主密钥。
+    HuksKeyGuard.ensureRootKeyReady().catch(() => {
+      // HUKS 根密钥预热失败不阻塞应用启动，Asset Store Kit 自身仍具备系统 TEE 保护
+    });
+    NativeCoreBridge.registerSecretStoreBridge(
+      (opJson: string): string => HardwareSecretStore.handleBridgeOperation(opJson),
+      true
+    );
+
+    // 2. 注册原生宿主能力回调（外链、事件推送等）
     NativeCoreBridge.registerHostBridge((op: HostBridgeOperation): string => {
       if (op.op === 'open_external_url' && op.url) {
         SystemCapabilities.openExternalUrl(op.url);

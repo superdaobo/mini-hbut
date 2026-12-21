@@ -244,4 +244,37 @@ describe('HarmonyOS NEXT 平台适配层（#1479）', () => {
     expect(indexEts).toContain('.fileAccess(false)')
     expect(indexEts).toContain('onBackPress()')
   })
+
+  it('#1501 鸿蒙硬件安全凭据模块使用 Asset Store Kit + HUKS 且先于 initCore 注册、零明文落盘', () => {
+    const repoRoot = path.resolve(process.cwd(), '../..')
+    const hwStore = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/security/HardwareSecretStore.ets'),
+      'utf8'
+    )
+    const huksGuard = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/security/HuksKeyGuard.ets'),
+      'utf8'
+    )
+    const entryAbility = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/entryability/EntryAbility.ets'),
+      'utf8'
+    )
+
+    expect(hwStore).toContain("@kit.AssetStoreKit")
+    expect(hwStore).toContain('asset.addSync')
+    expect(hwStore).toContain('asset.querySync')
+    expect(hwStore).toContain('asset.removeSync')
+    expect(hwStore).toContain("case 'get':")
+    expect(hwStore).toContain("case 'set':")
+    expect(hwStore).toContain("case 'delete':")
+    expect(hwStore).toContain("case 'clear_all':")
+    expect(huksGuard).toContain("@kit.UniversalKeystoreKit")
+    expect(hwStore + huksGuard).not.toMatch(/localStorage|sessionStorage|@kit\.ArkData|fileIo\.write/i)
+
+    const registerIdx = entryAbility.indexOf('registerSecretStoreBridge')
+    const initIdx = entryAbility.indexOf('NativeCoreBridge.initCore')
+    expect(registerIdx).toBeGreaterThan(-1)
+    expect(initIdx).toBeGreaterThan(registerIdx)
+    expect(entryAbility).toContain('HardwareSecretStore.handleBridgeOperation')
+  })
 })
