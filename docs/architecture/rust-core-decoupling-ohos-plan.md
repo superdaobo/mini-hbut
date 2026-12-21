@@ -154,43 +154,20 @@ apps/client/src-tauri/
 | **Layer 1 · OHOS 依赖树纯净化** | `cargo tree --manifest-path apps/client/src-tauri/Cargo.toml -p mini-hbut-core --target aarch64-unknown-linux-ohos -e normal` 与 `-p mini-hbut-ohos` | `0` | ✅ 通过（`mini-hbut-core`: 565 包 / 0 禁用项；`mini-hbut-ohos`: 569 包 / 0 禁用项；`keyring v3.6.3 []`，零 `tauri*`/`xcap`/`notify-rust`/`rfd`/`sync-secret-service`） |
 | **Layer 2 · 纯 Rust OHOS 交叉检查** | `cargo check --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-domain --target aarch64-unknown-linux-ohos` | `0` | ✅ 通过（7.93s），验证 `aarch64-unknown-linux-ohos` std 与纯 Rust 领域层交叉编译链路畅通 |
 | **Layer 3 · 宿主机无 Tauri 独立单测与 C ABI 冒烟** | 无前端 `dist` 下执行 `cargo test -p mini-hbut-core --lib` 与 `cargo test -p mini-hbut-ohos --lib` | `0` | ✅ 通过（`mini-hbut-core`: 1050 passed / 0 failed；`mini-hbut-ohos`: 2 passed / 0 failed，覆盖 `init_core`、`invoke_command`、SQLite 缓存、凭据存储及 `mini_hbut_ohos_*` C ABI 导出与空指针防御） |
-| **Layer 4 · 含 C/ASM（`ring` + `libsqlite3-sys`）的 OHOS 交叉编译与 `.so` 链接** | `cargo check -p mini-hbut-core --target aarch64-unknown-linux-ohos` 与 `cargo check -p mini-hbut-ohos --target aarch64-unknown-linux-ohos` | `101`（无 NDK 宿主机） | ⏳ **未产出 `.so`（诚实记录，不伪造通过）**：全部纯 Rust crate 顺利进入 `Checking`，仅 `ring v0.17.14` 与 `libsqlite3-sys v0.39.1` 在 `build.rs` 调用 `cc-rs` 编译 C/ASM 目标代码时因宿主机未安装 OpenHarmony NDK 返回 `ToolNotFound: failed to find tool "cc"`。需在安装 OpenHarmony SDK（Native LLVM + sysroot）的环境按 5.2 节命令补跑链接并产出 `libmini_hbut_ohos.so`。 |
+| **Layer 4 · 含 C/ASM（`ring` + `libsqlite3-sys`）的 OHOS 交叉编译与 `.so` 链接** | `OHOS_NDK_HOME=... bash scripts/build_ohos_so.sh`（GitHub Actions `OpenHarmony NDK Build` Run [`50711530061`](https://github.com/superdaobo/mini-hbut/actions/runs/50711530061)） | `0`（云端 OHOS NDK 5.0.1-Release）；无 NDK Windows 本机仍按预期返回 `101` | ✅ **云端 CI 已真实编译链接产出 `libmini_hbut_ohos.so`（#1496）**：体积 `3,354,880` bytes（3.20 MiB）、`ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, stripped`、`NEEDED` 仅含 `[libtime_service_ndk.so]` 与 `[libc.so]`（零桌面 Linux 库），动态导出表已验证包含 `mini_hbut_ohos_init_core`、`mini_hbut_ohos_invoke_command`、`mini_hbut_ohos_free_string`。 |
 
 ### 5.2 在装有 OpenHarmony NDK 的环境中复现完整 `.so` 交叉编译与链接
 
-1. **前置依赖**：
-   - Rust 工具链（`>= 1.85`，已验证 `1.92.0`）及目标标准库：
+1. **云端自动构建与本地一键复现脚本（#1496 已落地）**：
+   - GitHub Actions 独立工作流：`.github/workflows/ohos-ndk-build.yml`（支持 `workflow_dispatch` 及 Rust/OHOS 路径精准过滤触发，自动下载并经官方 SHA256 校验缓存 OpenHarmony `5.0.1-Release` Native NDK，归档 `libmini_hbut_ohos.so` 与 `ohos-so-inspect.txt`）。
+   - 本地 / CI 通用脚本：`scripts/build_ohos_so.sh`，自动完成 Clang/Sysroot 包装器配置、依赖树纯净化检查、`mini-hbut-core` 交叉编译检查、`mini-hbut-ohos` Release `cdylib` 链接及 ELF/导出符号/`NEEDED` 机械验真：
      ```bash
      rustup target add aarch64-unknown-linux-ohos
+     OHOS_NDK_HOME="/path/to/ohos-sdk/linux/native" bash scripts/build_ohos_so.sh
+     # 预期产物路径（未改动 Workspace 根 target 约定）：
+     # apps/client/src-tauri/target/aarch64-unknown-linux-ohos/release/libmini_hbut_ohos.so
      ```
-   - OpenHarmony SDK Native 工具链（来自 DevEco Studio SDK 或 OpenHarmony 公共仓 `ohos-sdk` Linux/Windows/macOS 发行包，包含 `native/llvm/bin/clang`、`llvm-ar` 与 `native/sysroot`），假设解压于 `$OHOS_NDK_HOME`。
-
-2. **创建封装脚本并配置目标 C 编译器 / 链接器（Linux / macOS 示例）**：
-   ```bash
-   export OHOS_NDK_HOME="/path/to/ohos-sdk/native"
-   export OHOS_LLVM="$OHOS_NDK_HOME/llvm/bin"
-   export OHOS_SYSROOT="$OHOS_NDK_HOME/sysroot"
-
-   cat > /tmp/ohos-aarch64-clang <<EOF
-   #!/usr/bin/env bash
-   exec "$OHOS_LLVM/clang" --target=aarch64-linux-ohos --sysroot="$OHOS_SYSROOT" "\$@"
-   EOF
-   chmod +x /tmp/ohos-aarch64-clang
-
-   export CC_aarch64_unknown_linux_ohos="/tmp/ohos-aarch64-clang"
-   export CXX_aarch64_unknown_linux_ohos="/tmp/ohos-aarch64-clang"
-   export AR_aarch64_unknown_linux_ohos="$OHOS_LLVM/llvm-ar"
-   export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER="/tmp/ohos-aarch64-clang"
-   ```
-   > 若在 Windows 宿主机交叉构建，将上述包装器写为 `.cmd`（调用 `%OHOS_NDK_HOME%\llvm\bin\clang.exe --target=aarch64-linux-ohos --sysroot=%OHOS_NDK_HOME%\sysroot %*`）并设置相同 4 个环境变量即可；亦可直接使用社区维护的 `ohrs` / `cargo-ohos` 工具自动注入相同变量。
-
-3. **执行含 `ring` 与 `rusqlite(bundled)` 的完整编译与 `.so` 产出**：
-   ```bash
-   cargo check --manifest-path apps/client/src-tauri/Cargo.toml -p mini-hbut-core --target aarch64-unknown-linux-ohos
-   cargo build --release --manifest-path apps/client/src-tauri/Cargo.toml -p mini-hbut-ohos --target aarch64-unknown-linux-ohos
-   # 预期产物路径（未改动 Workspace 根 target 约定）：
-   # apps/client/src-tauri/target/aarch64-unknown-linux-ohos/release/libmini_hbut_ohos.so
-   ```
+   > 若在 Windows 宿主机交叉构建，将包装器写为 `.cmd`（调用 `%OHOS_NDK_HOME%\llvm\bin\clang.exe --target=aarch64-linux-ohos --sysroot=%OHOS_NDK_HOME%\sysroot %*`）并设置 `CC_aarch64_unknown_linux_ohos` / `CXX_aarch64_unknown_linux_ohos` / `AR_aarch64_unknown_linux_ohos` / `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER` 环境变量即可。
 
 ---
 
