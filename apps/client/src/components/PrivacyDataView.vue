@@ -16,6 +16,7 @@ import {
   clearTestAccountSession,
   isTestAccountSession
 } from '../utils/test_account.js'
+import { wipeAllLocalUserData } from '../utils/local_data_wipe'
 import { showToast } from '../utils/toast'
 import { useI18n, tf } from '../utils/app_i18n'
 import { TPageHeader } from './templates'
@@ -73,25 +74,13 @@ const clearSession = () => {
   }
 }
 
-const clearAllLocal = () => {
+const clearAllLocal = async () => {
   if (!confirm(t('privacy.confirm.clearAll'))) {
     return
   }
   busy.value = 'all'
   try {
-    const preserve = new Set([])
-    const dump = []
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const k = localStorage.key(i)
-      if (k && !preserve.has(k)) dump.push(k)
-    }
-    dump.forEach((k) => localStorage.removeItem(k))
-    try {
-      sessionStorage.clear()
-    } catch {
-      /* ignore */
-    }
-    clearTestAccountSession()
+    await wipeAllLocalUserData()
     message.value = t('privacy.toast.allCleared')
     showToast(message.value)
     emit('cleared')

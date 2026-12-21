@@ -150,11 +150,16 @@ declare module '*/usage_tracker.js' {
 }
 
 declare module '*/usage_uploader.js' {
+  export function runUsageStatsUpload(input?: {
+    studentId?: string
+    reason?: string
+    force?: boolean
+  }): Promise<{ success: boolean; error?: string; [key: string]: unknown }>
   export function sendUsageHeartbeat(input: {
     studentId: string
     event: Record<string, unknown>
     deviceProfile?: Record<string, unknown> | null
-  }): Promise<unknown>
+  }): Promise<{ success: boolean; error?: string; [key: string]: unknown }>
   export function scheduleUsageUpload(input: {
     studentId: string
     reason?: string

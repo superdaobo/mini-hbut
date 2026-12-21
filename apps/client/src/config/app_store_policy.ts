@@ -16,14 +16,24 @@ export const IS_APP_STORE_BUILD: boolean = String(
   (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_APP_STORE_BUILD || ''
 ) === '1'
 
+/** 编译期注入：华为应用市场（HarmonyOS NEXT）全会话合规构建标识（#1498，绝不分 AB 面） */
+export const IS_HARMONY_STORE_BUILD: boolean = String(
+  (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_HARMONY_STORE_BUILD || ''
+) === '1'
+
 /** 测试用覆盖；生产路径勿调用 */
 let appStoreBuildOverride: boolean | null = null
+let harmonyStoreBuildOverride: boolean | null = null
 
 /** 测试用会话覆盖；生产路径勿调用 */
 let appStoreSessionOverride: { isLoggedIn: boolean; isDemoSession: boolean } | null = null
 
 export function setAppStoreBuildOverrideForTests(value: boolean | null): void {
   appStoreBuildOverride = value
+}
+
+export function setHarmonyStoreBuildOverrideForTests(value: boolean | null): void {
+  harmonyStoreBuildOverride = value
 }
 
 export function setAppStoreSessionOverrideForTests(
@@ -38,19 +48,32 @@ export function isAppStoreBuild(): boolean {
   return IS_APP_STORE_BUILD
 }
 
-/**
- * 是否允许软件内 GitHub / CDN 更新与旁加载安装包。
- * 必须挂在 isAppStoreBuild()：真实登录后 session 收紧会放开，不能用来关更新。
- */
-export function allowsInAppGithubUpdater(): boolean {
-  return !isAppStoreBuild()
+/** 当前是否处于华为应用市场（HarmonyOS NEXT）全会话合规构建（#1498） */
+export function isHarmonyStoreBuild(): boolean {
+  if (harmonyStoreBuildOverride !== null) return harmonyStoreBuildOverride
+  return IS_HARMONY_STORE_BUILD
 }
 
-/** 检查更新路径：合规包走苹果商店，其它构建走 GitHub/CDN */
-export type UpdateCheckMode = 'github_cdn' | 'apple_storefront'
+/** 当前是否处于任意商店合规构建（iOS App Store 或 华为应用市场） */
+export function isStoreComplianceBuild(): boolean {
+  return isAppStoreBuild() || isHarmonyStoreBuild()
+}
+
+/**
+ * 是否允许软件内 GitHub / CDN 更新与旁加载安装包。
+ * 必须挂在编译期商店构建开关：真实登录后同样严禁应用内自更新。
+ */
+export function allowsInAppGithubUpdater(): boolean {
+  return !isAppStoreBuild() && !isHarmonyStoreBuild()
+}
+
+/** 检查更新路径：鸿蒙商店走华为应用市场，iOS 合规包走苹果商店，其它构建走 GitHub/CDN */
+export type UpdateCheckMode = 'github_cdn' | 'apple_storefront' | 'huawei_appgallery'
 
 export function getUpdateCheckMode(): UpdateCheckMode {
-  return isAppStoreBuild() ? 'apple_storefront' : 'github_cdn'
+  if (isHarmonyStoreBuild()) return 'huawei_appgallery'
+  if (isAppStoreBuild()) return 'apple_storefront'
+  return 'github_cdn'
 }
 
 /** 由运行时注入权威会话验证器；未安装时保持访客限制，避免误信缓存工号。 */
@@ -216,10 +239,57 @@ const APP_STORE_POLICY: AppStoreFeaturePolicy = Object.freeze({
   smartOrientation: false
 })
 
+const HARMONY_STORE_POLICY: AppStoreFeaturePolicy = Object.freeze({
+  // 华为应用市场全会话永久禁止（绝不按登录态切 AB 面）：
+  // 禁热更新、禁远程模块/小游戏、禁自定义 JS、禁未备案 AI 对话、禁 UGC 论坛与内部管理调试面板
+  remoteCode: false,
+  remoteModules: false,
+  customJavaScript: false,
+  arbitraryWebBrowsing: true,
+  campusWriteOperations: true,
+  attendanceAutomation: true,
+  campusCredentialCode: true,
+  liveMobilityLocation: true,
+  externalAI: false,
+  userGeneratedContent: false,
+  ranking: true,
+  schoolInbox: true,
+  qxzkb: true,
+  electricity: true,
+  transactions: true,
+  campusNetwork: true,
+  serviceStats: false,
+  debugTools: false,
+  library: true,
+  campusMap: true,
+  resourceShare: true,
+  chaoxingClass: true,
+  academicReadonly: true,
+  smartOrientation: true
+})
+
+/**
+ * 华为应用市场（VITE_HARMONY_STORE_BUILD=1）全会话无条件禁止的模块/视图 ID（#1498）。
+ * 无论未登录、演示账号还是真实学号登录，均彻底禁用，杜绝 AB 面隐藏功能风险。
+ */
+export const HARMONY_STORE_BLOCKED_MODULE_IDS: ReadonlySet<string> = Object.freeze(
+  new Set([
+    'more',
+    'more_module_host',
+    'game_center',
+    'app_center',
+    'ai',
+    'forum',
+    'config',
+    'service_stats'
+  ])
+)
+
 export function getFeaturePolicy(session?: {
   isLoggedIn?: boolean
   isDemoSession?: boolean
 }): AppStoreFeaturePolicy {
+  if (isHarmonyStoreBuild()) return HARMONY_STORE_POLICY
   return shouldApplyAppStoreRestrictions(session) ? APP_STORE_POLICY : FULL_POLICY
 }
 
@@ -326,6 +396,7 @@ export function isModuleAllowed(
   const id = normalizeId(moduleId)
   if (!id) return false
   if (EXCLUDED_HIDDEN_VIEW_IDS.has(id)) return false
+  if (isHarmonyStoreBuild() && HARMONY_STORE_BLOCKED_MODULE_IDS.has(id)) return false
   if (id === '__more__') {
     // 首页「展开更多分类」按钮，不是远程模块中心
     return true
@@ -347,6 +418,7 @@ export function isViewAllowed(
   const id = normalizeId(view)
   if (!id) return false
   if (EXCLUDED_HIDDEN_VIEW_IDS.has(id)) return false
+  if (isHarmonyStoreBuild() && HARMONY_STORE_BLOCKED_MODULE_IDS.has(id)) return false
   if (!shouldApplyAppStoreRestrictions(session)) return true
   if (APP_STORE_BLOCKED_MODULE_IDS.has(id)) return false
   if (APP_STORE_ALLOWED_CORE_IDS.has(id)) return true
@@ -393,11 +465,20 @@ export function isRemoteModulesAllowed(): boolean {
   return getFeaturePolicy().remoteModules
 }
 
+export function isAiChatAllowed(): boolean {
+  return getFeaturePolicy().externalAI
+}
+
+export function isGameCenterAllowed(): boolean {
+  return !isHarmonyStoreBuild() && getFeaturePolicy().remoteModules
+}
+
 /**
  * 赞助 / 微信赞赏码入口是否允许展示。
  *
  * - 非合规包：始终允许（与现网一致）。
- * - 合规包（TestFlight / App Store）：仅「已登录且非演示会话」允许。
+ * - 鸿蒙商店包：全会话隐藏（规避外部引导打赏审核风险）。
+ * - iOS 合规包（TestFlight / App Store）：仅「已登录且非演示会话」允许。
  *   未登录与 reviewer 演示会话隐藏，避免审核路径触 Guideline 3.1.1。
  *
  * 调用方传入会话态，避免本模块依赖 localStorage。
@@ -406,6 +487,7 @@ export function isSponsorEntryAllowed(options: {
   isLoggedIn: boolean
   isDemoSession: boolean
 }): boolean {
+  if (isHarmonyStoreBuild()) return false
   // 与功能树一致：仅合规 guest/demo 隐藏；真实登录与非合规包均允许
   return !shouldApplyAppStoreRestrictions({
     isLoggedIn: Boolean(options?.isLoggedIn),

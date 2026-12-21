@@ -773,10 +773,21 @@ export async function checkForUpdates(
   currentVersion: string,
   options: UpdateCheckOptions = {}
 ): Promise<UpdateCheckResult> {
-  // 合规 iOS 包禁止 GitHub/CDN 更新；调用方应改走 apple_app_update
+  // 商店合规包（iOS App Store / 华为应用市场）禁止应用内 GitHub/CDN 自更新
   try {
-    const { allowsInAppGithubUpdater } = await import('../config/app_store_policy')
+    const { allowsInAppGithubUpdater, getUpdateCheckMode } = await import('../config/app_store_policy')
     if (!allowsInAppGithubUpdater()) {
+      const mode = getUpdateCheckMode()
+      if (mode === 'huawei_appgallery') {
+        return {
+          mode: 'huawei_appgallery',
+          hasUpdate: false,
+          error: false,
+          message: '本安装通过华为应用市场分发，请前往华为应用市场检查并更新应用。',
+          currentVersion,
+          channel: normalizeUpdateChannel(options.channel ?? getUpdateChannel())
+        }
+      }
       return {
         mode: 'apple_storefront',
         hasUpdate: false,
@@ -838,6 +849,10 @@ export async function downloadUpdate(
   filename?: string,
   onProgress?: ((progress: number) => void) | null
 ): Promise<DownloadUpdateResult> {
+  const { allowsInAppGithubUpdater } = await import('../config/app_store_policy')
+  if (!allowsInAppGithubUpdater()) {
+    throw new Error('当前应用商店合规构建已禁用第三方安装包下载，请前往官方应用商店更新')
+  }
   if (!Array.isArray(downloadUrls) || downloadUrls.length === 0) {
     throw new Error('没有可用的下载链接')
   }

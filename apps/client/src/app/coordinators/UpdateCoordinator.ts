@@ -5,10 +5,11 @@ import {
   openAppStoreUpdatePage
 } from '../../utils/apple_app_update'
 import { checkForUpdates, getCurrentVersion } from '../../utils/updater.js'
-import { allowsInAppGithubUpdater } from '../../config/app_store_policy'
+import { allowsInAppGithubUpdater, getUpdateCheckMode } from '../../config/app_store_policy'
 import { openExternal } from '../../utils/external_link'
 import { isTestAccountSession } from '../../utils/test_account.js'
 import { isWebsiteDemoBuild } from '../../utils/website_demo_boot.js'
+import { isBackgroundNetworkAllowed } from '../../utils/privacy_consent'
 
 export const createUpdateCoordinator = (runtime: AppRuntime): UpdateCoordinator => {
   const { state } = runtime
@@ -19,7 +20,11 @@ export const createUpdateCoordinator = (runtime: AppRuntime): UpdateCoordinator 
 
   const autoCheckUpdate = async () => {
     if (isWebsiteDemoBuild() || isTestAccountSession()) return
+    if (!isBackgroundNetworkAllowed()) return
     try {
+      const mode = getUpdateCheckMode()
+      // 华为应用市场合规包严禁应用内自更新检查，统一由应用市场托管
+      if (mode === 'huawei_appgallery') return
       const currentVersion = await getCurrentVersion()
       if (!allowsInAppGithubUpdater()) {
         const result = await checkAppleStoreUpdate(currentVersion)
@@ -41,6 +46,11 @@ export const createUpdateCoordinator = (runtime: AppRuntime): UpdateCoordinator 
   }
 
   const handleForceUpdate = async () => {
+    const mode = getUpdateCheckMode()
+    if (mode === 'huawei_appgallery') {
+      state.showUpdateDialog.value = true
+      return
+    }
     if (!allowsInAppGithubUpdater()) {
       const opened = await openAppStoreUpdatePage({
         trackViewUrl: state.forceUpdateInfo.value?.store_url as string | undefined,

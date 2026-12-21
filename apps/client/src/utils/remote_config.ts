@@ -6,7 +6,9 @@ import { invokeNative as invoke } from '../platform/native'
 import { detectRuntime } from '../platform/runtime'
 import { DEFAULT_CLOUD_SYNC_ENDPOINT } from './app_settings'
 import { isTestAccountSession } from './test_account.js'
-import { shouldApplyAppStoreRestrictions } from '../config/app_store_policy'
+import { isHarmonyStoreBuild, shouldApplyAppStoreRestrictions } from '../config/app_store_policy'
+import { isBackgroundNetworkAllowed } from './privacy_consent'
+export { applyOcrRuntimeConfig } from './remote_config_ocr'
 // 后端端点组归一化（叶子模块）：契约 §3，组顺序即优先级、组内通道同源
 import { normalizeBackendConfig, type BackendConfig } from './backend_endpoints'
 import { normalizeCampusProbeConfig } from './campus_probe'
@@ -36,7 +38,6 @@ import {
   normalizeEndpointList,
   normalizeForumEndpoint,
   normalizeOcrEndpoint,
-  persistOcrConfig,
   resolveAnnouncements,
   resolveModuleCenter,
   normalizeGamePlatformConfig,
@@ -370,33 +371,20 @@ export function normalizeRemoteConfig(raw: unknown): RemoteConfig {
 }
 
 /**
- * 合规包 guest/demo：仍返回已拉取的配置，但锁死高风险能力（远程 true 无法打开）。
- * 非合规构建或真实登录：原样返回。
+ * 商店合规夹紧：
+ * - 鸿蒙商店合规包（VITE_HARMONY_STORE_BUILD=1，#1498）：全会话无条件锁死动态模块/小游戏/AI/论坛/管理配置与第三方下载链接；
+ * - iOS 合规包（VITE_APP_STORE_BUILD=1）：guest/demo 锁死高风险能力；真实登录原样返回。
  */
 export function applyAppStoreRemoteConfigClamp(config: RemoteConfigInput): RemoteConfig {
-  if (!shouldApplyAppStoreRestrictions() || !config || typeof config !== 'object') return config as RemoteConfig
+  if (!config || typeof config !== 'object') return config as RemoteConfig
+  const harmonyStore = isHarmonyStoreBuild()
+  if (!harmonyStore && !shouldApplyAppStoreRestrictions()) return config as RemoteConfig
+
   const next: Record<string, unknown> = { ...config }
-  // 公告 / force_update / OCR HTTPS 端点可保留
-  next.module_center = {
-    channel: firstNonEmpty(config.module_center?.channel, 'main'),
-    modules: []
-  }
-  next.resource_share = {
-    ...(config.resource_share || {}),
-    enabled: false
-  }
-  next.forum = {
-    ...(config.forum || {}),
-    enabled: false
-  }
-  next.chaoxing_class = {
-    ...(config.chaoxing_class || {}),
-    enabled: false
-  }
+  next.module_center = { channel: firstNonEmpty(config.module_center?.channel, 'main'), modules: [] }
+  next.forum = { ...(config.forum || {}), enabled: false }
   next.ai_models = []
   next.config_admin_ids = []
-  // #905：合规 guest/demo 会强制隐藏湖工游乐场（远程模块 + 排行 + UGC 三重收紧），
-  // 远程配置不得把游乐场重新打开；origin 白名单同时清空。
   const gamePlatform = normalizeGamePlatformConfig((config as Record<string, unknown>).game_platform)
   next.game_platform = {
     ...gamePlatform,
@@ -411,23 +399,22 @@ export function applyAppStoreRemoteConfigClamp(config: RemoteConfigInput): Remot
       classic_game_entries_visible: false
     }
   }
-  // 禁用 HTTP OCR fallback（仅保留 https）
+  if (harmonyStore) {
+    if (config.force_update && typeof config.force_update === 'object') {
+      next.force_update = { ...config.force_update, download_url: '' }
+    }
+    return next as RemoteConfig
+  }
+  next.resource_share = { ...(config.resource_share || {}), enabled: false }
+  next.chaoxing_class = { ...(config.chaoxing_class || {}), enabled: false }
   const ocr = { ...(config.ocr || {}) } as Record<string, unknown>
   const httpsOnly = (list: unknown): string[] =>
-    toArray(list)
-      .map((u) => String(u || '').trim())
-      .filter((u) => /^https:\/\//i.test(u))
+    toArray(list).map((u) => String(u || '').trim()).filter((u) => /^https:\/\//i.test(u))
   ocr.local_fallback_endpoints = httpsOnly(ocr.local_fallback_endpoints)
-  ocr.endpoints = httpsOnly(ocr.endpoints).length
-    ? httpsOnly(ocr.endpoints)
-    : httpsOnly([ocr.endpoint])
+  ocr.endpoints = httpsOnly(ocr.endpoints).length ? httpsOnly(ocr.endpoints) : httpsOnly([ocr.endpoint])
   if (Array.isArray(ocr.endpoints) && ocr.endpoints[0]) ocr.endpoint = ocr.endpoints[0]
   next.ocr = ocr
-  // 远程不得强制打开云同步；用户侧另有默认关策略
-  next.cloud_sync = {
-    ...(config.cloud_sync || {}),
-    enabled: false
-  }
+  next.cloud_sync = { ...(config.cloud_sync || {}), enabled: false }
   return next as RemoteConfig
 }
 
@@ -770,6 +757,14 @@ const fetchFromPackageUrl = async (): Promise<{ payload: Record<string, unknown>
 export async function refreshRemoteConfigFromNetwork(
   options: RemoteConfigFetchOptions = {}
 ): Promise<RemoteConfigRefreshResult> {
+  // 华为首启隐私协议未获明确同意前：严禁发起远程配置网络请求
+  if (!isBackgroundNetworkAllowed()) {
+    return {
+      config: applyAppStoreRemoteConfigClamp(normalizeRemoteConfig(DEFAULT_CONFIG)),
+      changed: false,
+      source: 'consent_blocked'
+    }
+  }
   const emitEvent = options?.emitEvent !== false
   const snapshot = loadSnapshot()
   const prevFp = snapshot ? remoteConfigFingerprint(snapshot as RemoteConfigInput) : ''
@@ -804,6 +799,7 @@ export async function refreshRemoteConfigFromNetwork(
 const scheduleBackgroundRemoteRefresh = (): Promise<unknown> | null => {
   if (remoteConfigBackgroundInFlight) return remoteConfigBackgroundInFlight
   if (isTestAccountSession()) return null
+  if (!isBackgroundNetworkAllowed()) return null
   if (!isRemoteConfigEnabled()) return null
 
   remoteConfigBackgroundInFlight = refreshRemoteConfigFromNetwork({ emitEvent: true })
@@ -814,61 +810,8 @@ const scheduleBackgroundRemoteRefresh = (): Promise<unknown> | null => {
   return remoteConfigBackgroundInFlight
 }
 
-export const applyOcrRuntimeConfig = async (
-  configLike: unknown
-): Promise<{ endpoints: string[]; localFallbackEndpoints: string[] }> => {
-  const cfg = configLike && typeof configLike === 'object'
-    ? (configLike as { ocr?: Record<string, unknown> })
-    : {}
-  const ocrBlock = cfg.ocr && typeof cfg.ocr === 'object' ? cfg.ocr : {}
-  const enabled = ocrBlock.enabled !== false
-  const ocrPayload = enabled ? ocrBlock : null
-  const persisted = persistOcrConfig({
-    endpoints: enabled
-      ? (ocrPayload?.endpoints as unknown[] | undefined) || (ocrPayload?.endpoint ? [ocrPayload.endpoint] : [])
-      : [],
-    local_fallback_endpoints: enabled
-      ? (ocrPayload?.local_fallback_endpoints as unknown[] | undefined) || []
-      : [...DEFAULT_LOCAL_OCR_FALLBACK_ENDPOINTS]
-  })
+// applyOcrRuntimeConfig 已抽离至 ./remote_config_ocr.ts 并原样重导出
 
-  const runtimePayload = {
-    endpoints: enabled ? persisted.endpoints : [],
-    localFallbackEndpoints: persisted.localFallbackEndpoints
-  }
-
-  try {
-    await invoke('set_ocr_runtime_config', {
-      endpoints: runtimePayload.endpoints,
-      local_fallback_endpoints: runtimePayload.localFallbackEndpoints,
-      localFallbackEndpoints: runtimePayload.localFallbackEndpoints
-    })
-  } catch {
-    // 兼容旧版本后端：至少下发主端点，fallback 由后端默认配置接管
-    try {
-      await invoke('set_ocr_endpoint', { endpoint: enabled ? persisted.primary : '' })
-    } catch {
-      // ignore
-    }
-  }
-
-  return runtimePayload
-}
-
-/**
- * DEV 专用「运行时配置覆盖」缝（**仅本地/真机验证用，生产不生效**）。
- *
- * 背景：`game_platform` 的关键开关（`allowed_game_origins` / `game_verified_session_enabled` /
- * `api_base`）来自远端配置（`REMOTE_CONFIG_URLS`，gitcode 仓库）。本地要验证**游戏票据链路**
- * 时，冷启动快照会很快被后台刷新覆盖，导致注入不生效（实测 `reasons=[origin_whitelist_empty,
- * verified_flag_disabled]`）。
- *
- * 本缝让 DEV 构建可以用 `globalThis.__HBUT_REMOTE_CONFIG_OVERRIDE__` 做**深合并覆盖**，
- * 优先级高于内存/快照/远端三路，从而确定性复现配置组合。
- *
- * 安全边界：`import.meta.env.DEV` 为假（生产构建）时**直接返回原配置**，
- * 与既有「快照是产品开关、权威在服务端」的边界一致（服务端 flag 复核才是防线）。
- */
 const applyDevRemoteConfigOverride = (config: RemoteConfig): RemoteConfig => {
   if (!import.meta.env?.DEV) return config
   let override: unknown = null
@@ -907,6 +850,12 @@ export async function fetchRemoteConfig(
   options: RemoteConfigFetchOptions = {}
 ): Promise<RemoteConfig> {
   const forceRefresh = options?.force === true
+  // 华为首启隐私协议未获明确同意前：严禁发起远程配置拉取，直接返回静态本地默认夹紧配置
+  if (!isBackgroundNetworkAllowed()) {
+    return applyDevRemoteConfigOverride(
+      applyAppStoreRemoteConfigClamp(normalizeRemoteConfig(DEFAULT_CONFIG))
+    )
+  }
   // 演示会话：直接用本地默认并按当前会话夹紧（不污染磁盘上的真实配置）
   if (isTestAccountSession()) {
     return applyDevRemoteConfigOverride(

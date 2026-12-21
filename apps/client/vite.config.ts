@@ -46,6 +46,8 @@ const isReleaseProfile = buildProfile === 'release'
 const isDevFastProfile = buildProfile === 'dev-fast'
 // 仅当环境变量显式为 1 时开启（ios-testflight.yml）。默认 release/dev/本地 build 保持全功能。
 const appStoreBuildFlag = process.env.VITE_APP_STORE_BUILD === '1' ? '1' : ''
+// 仅当环境变量显式为 1 时开启鸿蒙商店全会话合规裁剪（#1498）。默认构建与 iOS 构建互不干扰。
+const harmonyStoreBuildFlag = process.env.VITE_HARMONY_STORE_BUILD === '1' ? '1' : ''
 // 移动端发布构建排除产品隐藏视图（#591）：显式为 1 时启用（Android release / iOS TestFlight 注入），默认全功能
 const excludeHiddenViewsFlag = process.env.VITE_EXCLUDE_HIDDEN_VIEWS === '1' ? '1' : ''
 // App Store 数字 ID（App Store Connect → Apple ID）；合规包打开商店页；也可由 Lookup trackId 回填
@@ -108,12 +110,40 @@ const manualChunks = (id: string) => {
   return undefined
 }
 
+const HARMONY_STORE_EXCLUDED_VIEW_RE =
+  /\/(?:MoreView|MoreModuleHostView|AppCenterView|GameCenterView|AiChatView|ForumView|ConfigEditor|ServiceStatsView)\.vue$/
+
+/**
+ * 华为应用市场全会话合规构建（VITE_HARMONY_STORE_BUILD=1，#1498）：
+ * 在 Rollup 模块解析期直接将高风险视图（远程模块/小游戏/未备案 AI/UGC 论坛/管理配置面板）
+ * 替换为轻量只读占位组件，确保产物中零字节残留对应 chunk，且不影响默认构建与 iOS 构建。
+ */
+const harmonyStoreExcludePlugin = () => ({
+  name: 'mini-hbut-harmony-store-exclude',
+  enforce: 'pre' as const,
+  resolveId(source: string, importer?: string) {
+    if (harmonyStoreBuildFlag !== '1') return null
+    const resolved = importer && source.startsWith('.')
+      ? toPosix(path.resolve(path.dirname(importer), source))
+      : toPosix(source)
+    if (HARMONY_STORE_EXCLUDED_VIEW_RE.test(resolved)) {
+      return '\0harmony-store-excluded'
+    }
+    return null
+  },
+  load(id: string) {
+    if (id !== '\0harmony-store-excluded') return null
+    return 'import { defineComponent } from "vue"; export default defineComponent({ name: "HarmonyStoreExcludedView", render: () => null });'
+  }
+})
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [harmonyStoreExcludePlugin(), vue()],
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion),
     'import.meta.env.VITE_BUILD_PROFILE': JSON.stringify(buildProfile),
     'import.meta.env.VITE_APP_STORE_BUILD': JSON.stringify(appStoreBuildFlag),
+    'import.meta.env.VITE_HARMONY_STORE_BUILD': JSON.stringify(harmonyStoreBuildFlag),
     'import.meta.env.VITE_APPLE_APP_ID': JSON.stringify(appleAppId),
     'import.meta.env.VITE_EXCLUDE_HIDDEN_VIEWS': JSON.stringify(excludeHiddenViewsFlag)
   },

@@ -40,6 +40,10 @@ import {
 import { installSilentIdentityBootstrapListener } from '../utils/identity_silent_session'
 import { showToast } from '../utils/toast'
 import { setAppStoreSessionVerifier } from '../config/app_store_policy'
+import {
+  PRIVACY_CONSENT_ACCEPTED_EVENT,
+  hasPrivacyConsent
+} from '../utils/privacy_consent'
 import { markBootMetric } from '../utils/boot_metrics.js'
 import { recordBootStage } from '../utils/boot_diagnostics'
 import { ensureRememberedPasswordCached } from '../utils/credential_storage.js'
@@ -224,66 +228,17 @@ export const useAppRuntime = () => {
   const handleRemoteModeEvent = () => runtime.remoteConfig.handleRemoteConfigModeChanged()
   const handleRemoteUpdatedEvent = () => runtime.remoteConfig.handleRemoteConfigUpdated()
 
-  watch(state.currentView, (view, previous) => {
-    runtime.navigation.handleViewChanged(view, previous)
-    nextTick(() => runtime.lifecycle.scheduleViewportUpdate())
-  })
+  // 首启隐私协议同意后可延迟启动的后台网络初始化链（#1498：用户未同意前严禁执行）
+  let deferredNetworkBootStarted = false
+  const runConsentGatedNetworkBoot = (cachedIdentity: boolean) => {
+    if (deferredNetworkBootStarted || runtimeUnmounted) return
+    if (!hasPrivacyConsent()) return
+    deferredNetworkBootStarted = true
 
-  onMounted(async () => {
-    console.time('[Boot] total')
-    const splashFailsafe = window.setTimeout(() => {
-      // #991：兜底被触发说明常规启动路径超时，必须留痕
-      recordBootStage('splash-failsafe-fired', { show_splash: state.showSplash.value })
-      if (state.showSplash.value) dismissSplash('failsafe-2.5s')
-      state.mutable.appBootstrapped = true
-      // #621：bootstrap 完成后冲刷冷启动深链缓冲（内存 PendingExternalIntent -> Identity 调度）
-      runtime.identity.flushPendingIntents()
-    }, 2500)
-
-    document.addEventListener('click', handleGlobalLinkClick, true)
-    window.addEventListener('popstate', handlePopState)
-    window.addEventListener(JWXT_MAINTENANCE_EVENT, handleMaintenanceEvent)
-    window.addEventListener(REMOTE_CONFIG_MODE_EVENT, handleRemoteModeEvent)
-    window.addEventListener(REMOTE_CONFIG_UPDATED_EVENT, handleRemoteUpdatedEvent)
-    // #1146 E1：设备 online/offline 监听（离线→停无效轮询/快速失败；在线→即时恢复）
-    runtime.session.installNetworkStateListeners()
-    // #1158 P1：后台缓存预热——首次在线加载时 fire-and-forget 触发（在线判定取 E1 的
-    // deviceOnline 单一事实源）。maybeRunCacheWarmup 内部已门控（已登录 + 非限频窗口 + 在线）
-    // 并吞掉所有错误，此处仅触发，不阻塞首屏。
     void maybeRunCacheWarmup({
       studentId: state.studentId.value,
       isOnline: () => !!stores.auth.deviceOnline
     }).catch(() => {})
-    state.mutable.removeHomeLayoutDiagnosticsErrorCapture = installHomeLayoutDiagnosticsErrorCapture()
-    runtime.lifecycle.installResumeListeners()
-    runtime.lifecycle.installCapacitorStateListener()
-    runtime.lifecycle.scheduleViewportUpdate()
-    runtime.notification.installWidgetDeeplinkListeners()
-    void runtime.notification.installNotificationActionListener()
-    // #962：boot 早期只清理上次会话遗留的维护横幅（localStorage + 展示态），
-    // **没有任何网络验证** —— 不得升级 onlineSessionState（cached_offline/unknown 保持，
-    // 等待下方恢复链的真实结果经 notifySessionOnline 确认）。
-    runtime.session.clearJwxtMaintenance()
-
-    let cachedIdentity = false
-    try {
-      cachedIdentity = await runtime.session.restoreCachedIdentityFromLocal()
-      await runtime.navigation.syncFromHash()
-    } catch (error) {
-      console.warn('[Boot] local bootstrap failed:', error)
-    }
-    if (!runtimeUnmounted) activateBackgroundSync()
-    dismissSplash(cachedIdentity ? 'cached-identity' : 'enter-ui-first')
-    state.mutable.appBootstrapped = true
-    // #1423：官网离线演示构建下安装宿主 postMessage 双向通信桥（真就绪握手 + 无刷新切页 + 空闲预取）
-    if (!runtimeUnmounted && isWebsiteDemoBuild()) {
-      cleanupWebsiteDemoBridge = installWebsiteDemoBridge(runtime)
-    }
-    // #621：bootstrap 完成后冲刷冷启动深链缓冲（幂等：无缓冲时直接返回）
-    runtime.identity.flushPendingIntents()
-    runtime.navigation.replaceHistorySnapshot(state.currentView.value)
-    runtime.session.ensureConfigAccess()
-    window.clearTimeout(splashFailsafe)
 
     // P0（残留通道补齐）：`sessionRestoreVerified` 记录「恢复流程是否确认过可用会话」，
     // 必须在恢复流程内部赋值 —— 若写在 .then 里，.then 自身抛错会被误判为「无会话」。
@@ -367,28 +322,89 @@ export const useAppRuntime = () => {
       })
       .catch((error) => console.warn('[Boot] session restore failed:', error))
       .finally(() => {
-        // P0：会话恢复流程**收口**（含恢复链异常路径）—— 未确认可用会话时，设备级游戏身份键
-        // （`*_rank_context_v1`）仍是上一用户快照（强杀/崩溃冷启动不会经过任何登出入口），
-        // 必须在这里清掉，否则未登录打开模块会被模块自身回落读取并以其身份提交成绩。
-        //
-        // 契约 D（身份收紧与游客态）：收口只看**会话是否确认**这唯一事实源
-        //（`stores/auth.sessionVerified` 的启动期结果 `sessionRestoreVerified`）；
-        // `state.studentId` 可能只是 #355 的离线缓存身份 —— 缓存身份不豁免清理，故不再传入。
-        // 幂等：重复执行零删除、零写入。
         reconcileGameIdentityOnBoot(sessionRestoreVerified)
       })
 
     void runtime.remoteConfig.applyRemoteConfig().finally(runtime.remoteConfig.startRemoteConfigRefresh)
+    window.setTimeout(() => void runtime.update.autoCheckUpdate(), 1500)
+    initUsageTracker({ studentId: state.studentId.value })
+    startUsageUploadScheduler(() => state.studentId.value)
+    void runCampusNetworkAutoLogin({ studentId: state.studentId.value, reason: 'app-boot' })
+  }
+
+  let cachedIdentityForDeferredBoot = false
+  const handlePrivacyConsentAccepted = () => {
+    runConsentGatedNetworkBoot(cachedIdentityForDeferredBoot)
+  }
+
+  watch(state.currentView, (view, previous) => {
+    runtime.navigation.handleViewChanged(view, previous)
+    nextTick(() => runtime.lifecycle.scheduleViewportUpdate())
+  })
+
+  onMounted(async () => {
+    console.time('[Boot] total')
+    const splashFailsafe = window.setTimeout(() => {
+      // #991：兜底被触发说明常规启动路径超时，必须留痕
+      recordBootStage('splash-failsafe-fired', { show_splash: state.showSplash.value })
+      if (state.showSplash.value) dismissSplash('failsafe-2.5s')
+      state.mutable.appBootstrapped = true
+      // #621：bootstrap 完成后冲刷冷启动深链缓冲（内存 PendingExternalIntent -> Identity 调度）
+      runtime.identity.flushPendingIntents()
+    }, 2500)
+
+    document.addEventListener('click', handleGlobalLinkClick, true)
+    window.addEventListener('popstate', handlePopState)
+    window.addEventListener(JWXT_MAINTENANCE_EVENT, handleMaintenanceEvent)
+    window.addEventListener(REMOTE_CONFIG_MODE_EVENT, handleRemoteModeEvent)
+    window.addEventListener(REMOTE_CONFIG_UPDATED_EVENT, handleRemoteUpdatedEvent)
+    window.addEventListener(PRIVACY_CONSENT_ACCEPTED_EVENT, handlePrivacyConsentAccepted)
+    // #1146 E1：设备 online/offline 监听（离线→停无效轮询/快速失败；在线→即时恢复）
+    runtime.session.installNetworkStateListeners()
+    state.mutable.removeHomeLayoutDiagnosticsErrorCapture = installHomeLayoutDiagnosticsErrorCapture()
+    runtime.lifecycle.installResumeListeners()
+    runtime.lifecycle.installCapacitorStateListener()
+    runtime.lifecycle.scheduleViewportUpdate()
+    runtime.notification.installWidgetDeeplinkListeners()
+    void runtime.notification.installNotificationActionListener()
+    // #962：boot 早期只清理上次会话遗留的维护横幅（localStorage + 展示态），
+    // **没有任何网络验证** —— 不得升级 onlineSessionState（cached_offline/unknown 保持，
+    // 等待下方恢复链的真实结果经 notifySessionOnline 确认）。
+    runtime.session.clearJwxtMaintenance()
+
+    let cachedIdentity = false
+    try {
+      cachedIdentity = await runtime.session.restoreCachedIdentityFromLocal()
+      await runtime.navigation.syncFromHash()
+    } catch (error) {
+      console.warn('[Boot] local bootstrap failed:', error)
+    }
+    if (!runtimeUnmounted) activateBackgroundSync()
+    dismissSplash(cachedIdentity ? 'cached-identity' : 'enter-ui-first')
+    state.mutable.appBootstrapped = true
+    // #1423：官网离线演示构建下安装宿主 postMessage 双向通信桥（真就绪握手 + 无刷新切页 + 空闲预取）
+    if (!runtimeUnmounted && isWebsiteDemoBuild()) {
+      cleanupWebsiteDemoBridge = installWebsiteDemoBridge(runtime)
+    }
+    // #621：bootstrap 完成后冲刷冷启动深链缓冲（幂等：无缓冲时直接返回）
+    runtime.identity.flushPendingIntents()
+    runtime.navigation.replaceHistorySnapshot(state.currentView.value)
+    runtime.session.ensureConfigAccess()
+    window.clearTimeout(splashFailsafe)
+
+    cachedIdentityForDeferredBoot = cachedIdentity
+    if (hasPrivacyConsent()) {
+      runConsentGatedNetworkBoot(cachedIdentity)
+    } else if (isTestAccountSession()) {
+      runtime.session.restoreTestAccountSession()
+    }
+
     void runtime.remoteConfig.primeOcrEndpointFromCache()
     void runtime.navigation.installCloseInterceptor()
     if (state.studentId.value && !isTestAccountSession()) {
       void tryWriteSnapshotFromCache(state.studentId.value)
       runtime.notification.scheduleWidgetCrossDayTimer()
     }
-    window.setTimeout(() => void runtime.update.autoCheckUpdate(), 1500)
-    initUsageTracker({ studentId: state.studentId.value })
-    startUsageUploadScheduler(() => state.studentId.value)
-    void runCampusNetworkAutoLogin({ studentId: state.studentId.value, reason: 'app-boot' })
     markBootMetric('app_runtime_ready', { current_view: state.currentView.value })
     recordBootStage('runtime-ready', { current_view: state.currentView.value })
     console.timeEnd('[Boot] total')
@@ -400,7 +416,7 @@ export const useAppRuntime = () => {
   watch(
     () => stores.auth.deviceOnline,
     (online) => {
-      if (!online) return
+      if (!online || !hasPrivacyConsent()) return
       void maybeRunCacheWarmup({ studentId: state.studentId.value, isOnline: () => true }).catch(() => {})
     }
   )
@@ -415,6 +431,7 @@ export const useAppRuntime = () => {
     window.removeEventListener(JWXT_MAINTENANCE_EVENT, handleMaintenanceEvent)
     window.removeEventListener(REMOTE_CONFIG_MODE_EVENT, handleRemoteModeEvent)
     window.removeEventListener(REMOTE_CONFIG_UPDATED_EVENT, handleRemoteUpdatedEvent)
+    window.removeEventListener(PRIVACY_CONSENT_ACCEPTED_EVENT, handlePrivacyConsentAccepted)
     // #1146 E1：卸载 online/offline 监听（幂等）
     runtime.session.removeNetworkStateListeners()
     runtime.lifecycle.dispose()
