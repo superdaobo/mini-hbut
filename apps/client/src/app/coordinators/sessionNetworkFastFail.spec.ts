@@ -19,10 +19,14 @@ import { invokeNative } from '../../platform/native'
 import { loadChaoxingStoredPassword, loadPortalStoredPassword } from '../../composables/useSessionCredentials.js'
 import type { OnlineSessionState } from '../../stores/auth'
 
-vi.mock('../../platform/native', () => ({
-  invokeNative: vi.fn(),
-  isTauriRuntime: vi.fn(() => true)
-}))
+vi.mock('../../platform/native', () => {
+  const isTauri = vi.fn(() => true)
+  return {
+    invokeNative: vi.fn(),
+    isTauriRuntime: isTauri,
+    isNativeHostRuntime: () => isTauri()
+  }
+})
 
 vi.mock('../../composables/useSessionCredentials.js', () => ({
   loadPortalStoredPassword: vi.fn(),

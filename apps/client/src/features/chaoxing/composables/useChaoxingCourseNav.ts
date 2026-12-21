@@ -2,7 +2,7 @@
 // 描述：多级导航动作：打开课程大纲、小节任务卡、视频状态、文档预览、成绩组成。
 import { watch } from 'vue'
 import { showToast } from '../../../utils/toast'
-import { isTauriRuntime } from '../../../platform/native'
+import { isNativeHostRuntime } from '../../../platform/native'
 import {
   collectDocUrls,
   collectPlayUrls,
@@ -205,7 +205,7 @@ export const useChaoxingCourseNav = (core: ChaoxingHubCore): ChaoxingCourseNav =
       // 直链经本地代理播放（绕过 cldisk Referer 防盗链）；官方 ananas 播放器
       // 带参 URL 已被学习通新版前端废弃（会永久卡「正在为您加载文件」），不再兜底
       const playUrls = await Promise.all(
-        collectPlayUrls(st, res || {}).map((u) => toVideoProxyUrl(u, isTauriRuntime()))
+        collectPlayUrls(st, res || {}).map((u) => toVideoProxyUrl(u, isNativeHostRuntime()))
       )
       if (!request.current()) return
       if (!playUrls.length) {

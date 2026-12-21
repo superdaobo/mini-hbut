@@ -48,6 +48,10 @@ export {
 
 export const HARMONY_NOTIFICATION_ACTION_EVENT: string = 'harmony://notification-action';
 
+interface CancelRemindersPayload {
+  ids?: Array<number>;
+}
+
 function dispatchNotificationTargetIfPresent(
   want: Want | undefined | null,
   controller: webview.WebviewController | null
@@ -97,7 +101,7 @@ export default class EntryAbility extends UIAbility {
       }
       if (op.op === 'send_local_notification') {
         const notifyReq: LocalNotificationPayload = {
-          title: op.title ?? 'Mini-HBUT',
+          title: op.title ?? '觅里校园',
           body: op.body ?? ''
         };
         if (op.payloadJson) {
@@ -125,7 +129,7 @@ export default class EntryAbility extends UIAbility {
       }
       if (op.op === 'cancel_local_notifications' && op.payloadJson) {
         try {
-          const parsed = JSON.parse(op.payloadJson) as { ids?: Array<number> } | Array<number>;
+          const parsed = JSON.parse(op.payloadJson) as CancelRemindersPayload | Array<number>;
           const ids = Array.isArray(parsed) ? parsed : (parsed.ids ?? []);
           ReminderNotificationService.cancelLocalReminders(ids).catch(() => {});
           return JSON.stringify({ ok: true });
@@ -182,16 +186,20 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    windowStage.getMainWindow((err, win) => {
-      if (err.code || !win) {
-        return;
-      }
-      SystemCapabilities.attachWindow(win);
-      WindowMetricsAdapter.attachMainWindow(win, this.context.config.colorMode);
-    });
+    const attachWindow = (): void => {
+      windowStage.getMainWindow((err, win) => {
+        if (err.code || !win) {
+          return;
+        }
+        SystemCapabilities.attachWindow(win);
+        WindowMetricsAdapter.attachMainWindow(win, this.context.config.colorMode);
+      });
+    };
 
+    // 先加载主页面，再在 loadContent 完成回调中配置沉浸式全屏与状态栏反差色，
+    // 防止 loadContent 重置 systemBarProperties 回默认白字（#E5FFFFFF）。
     windowStage.loadContent('pages/Index', () => {
-      // 主页面加载完成
+      attachWindow();
     });
   }
 

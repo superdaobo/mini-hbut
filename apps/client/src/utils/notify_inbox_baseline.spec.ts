@@ -26,7 +26,8 @@ const invokeNativeMock = vi.fn(async (cmd: string, _args?: unknown) => {
 
 vi.mock('../platform/native', () => ({
   invokeNative: (cmd: string, args?: unknown) => invokeNativeMock(cmd, args),
-  isTauriRuntime: () => true
+  isTauriRuntime: () => true,
+  isNativeHostRuntime: () => true
 }))
 
 interface NotifyPayloadLike {

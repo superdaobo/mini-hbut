@@ -10,7 +10,7 @@
 //   3. **不触达学生域**：本模块不引用学生成绩 / 学生考试 / 电费等学生专属接口。
 
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
-import { invokeNative, isTauriRuntime } from '../../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../../platform/native'
 import { isTeacherRoleValue } from '../../../utils/login_role.js'
 import {
   looksLikeHtml,
@@ -171,7 +171,7 @@ export const toTeacherNoticeItem = (raw: unknown): TeacherNoticeItem => {
  * 不触碰任何写型命令；教师会话由原生层持有。
  */
 export const fetchTeacherNoticesReadOnly: TeacherNoticeFetcher = async () => {
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     return { items: [], source: '', fetchedAt: '', desktopOnly: true }
   }
   const response = (await invokeNative('school_inbox_fetch', { loginMode: 'portal' })) as {

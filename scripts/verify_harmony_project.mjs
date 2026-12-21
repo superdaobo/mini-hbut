@@ -124,8 +124,8 @@ const moduleConfig = moduleJson5Raw ? parseJson5(moduleJson5Raw, 'entry/src/main
 const entryOhPkg = entryOhPkgRaw ? parseJson5(entryOhPkgRaw, 'entry/oh-package.json5') : null
 const mainPages = mainPagesRaw ? parseJson5(mainPagesRaw, 'main_pages.json') : null
 
-if (appConfig?.app?.bundleName !== 'com.hbut.mini') {
-  fail(`AppScope/app.json5 bundleName 必须为 com.hbut.mini，实际: ${appConfig?.app?.bundleName}`)
+if (appConfig?.app?.bundleName !== 'com.hbut.mini.hm') {
+  fail(`AppScope/app.json5 bundleName 必须为 com.hbut.mini.hm，实际: ${appConfig?.app?.bundleName}`)
 } else {
   pass(`AppScope/app.json5 校验通过 (bundleName=${appConfig.app.bundleName}, version=${appConfig.app.versionName})`)
 }
@@ -237,7 +237,9 @@ if (jsBridgeRaw && platformTypesRaw) {
     'shareLinkOrFile',
     'getAppVersion',
     'exitApp',
-    'consumePendingDeepLinks'
+    'consumePendingDeepLinks',
+    'setSystemBarTone',
+    'getBridgeSessionToken'
   ]
   for (const method of expectedMethods) {
     if (!jsBridgeRaw.includes(`${method}:`)) {

@@ -58,6 +58,8 @@ export interface HarmonyOhosBridge {
   getAppVersion?: () => string | Promise<string>
   exitApp?: () => void | Promise<void>
   consumePendingDeepLinks?: () => string[] | Promise<string[]>
+  setSystemBarTone?: (tone: 'light' | 'dark') => boolean | Promise<boolean>
+  getBridgeSessionToken?: () => string | Promise<string>
 }
 
 export type NotificationPermissionState = 'granted' | 'denied' | 'prompt'

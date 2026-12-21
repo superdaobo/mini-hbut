@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
 import { fetchWithCache, EXTRA_LONG_TTL } from '../utils/api.js'
 import { formatRelativeTime } from '../utils/time.js'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { t, useLocale } from '../utils/app_i18n'
 import { TPageHeader, TEmptyState } from './templates'
 
@@ -279,7 +279,7 @@ const fetchOrientationBlocks = async () => {
   orientationError.value = ''
   orientationNotice.value = ''
   try {
-    if (!isTauriRuntime()) {
+    if (!isNativeHostRuntime()) {
       // Web/HTTP 桥可选：不阻断个人信息
       orientationNotice.value = t('studentinfo.orientation.webHint')
       return null

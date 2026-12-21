@@ -3,8 +3,10 @@ import { detectRuntime } from '../platform/runtime'
 import {
   getCurrentNativeWindowLogicalSize,
   invokeNative,
+  isHarmonyRuntime,
   isLikelyAndroidUserAgent,
   isLikelyIOSUserAgent,
+  isNativeHostRuntime,
   isTauriDesktopRuntime,
   isTauriRuntime
 } from '../platform/native'
@@ -90,7 +92,7 @@ const ensureNativeBridge = async (): Promise<EnsureHttpBridgeResult | null> => {
 }
 
 export const invokeEnsureHttpBridge = (): Promise<EnsureHttpBridgeResult | null> => {
-  if (!isTauriRuntime()) return Promise.resolve(null)
+  if (!isNativeHostRuntime()) return Promise.resolve(null)
   if (ensuring) return ensuring
   ensuring = ensureNativeBridge().finally(() => { ensuring = null })
   return ensuring
@@ -100,7 +102,7 @@ export const invokeEnsureHttpBridge = (): Promise<EnsureHttpBridgeResult | null>
 export const recoverSchoolWebsiteBridgeOnResume = async (
   result?: EnsureHttpBridgeResult | null
 ): Promise<boolean> => {
-  if (!isTauriRuntime()) return false
+  if (!isNativeHostRuntime()) return false
   const ensured = result === undefined ? await invokeEnsureHttpBridge() : result
   if (ensured?.healthy === true) return true
   if (ensured?.enabled === false || ensured?.healthy === false) return false
@@ -116,8 +118,8 @@ export const resolveSchoolWebsiteEmbedMode = async (verifiedBridge?: boolean): P
     return 'external-open'
   }
 
-  // Tauri iOS：依赖 loopback Bridge + proxy-iframe。
-  if (isTauriRuntime() && isLikelyIOSUserAgent()) {
+  // Tauri iOS / HarmonyOS NEXT：依赖本地桥反向代理 + proxy-iframe。
+  if ((isTauriRuntime() && isLikelyIOSUserAgent()) || isHarmonyRuntime()) {
     if (verifiedBridge ?? await probeSchoolWebsiteProxyReachable()) return 'proxy-iframe'
     return 'external-open'
   }

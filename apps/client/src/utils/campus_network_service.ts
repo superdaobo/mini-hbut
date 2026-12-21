@@ -2,7 +2,7 @@
  * 校园网认证服务：探测、登录与 best-effort 自动认证防抖。
  */
 
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import {
   buildCampusAccountKey,
   loadRememberedCredential,
@@ -48,7 +48,7 @@ const mapProbeStatus = (status: string): CampusNetworkStatus => {
 }
 
 export const probeCampusNetwork = async (gatewayOverride = ''): Promise<CampusProbeResult | null> => {
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     return {
       status: 'unknown',
       message: '当前运行环境不支持校园网探测'
@@ -84,7 +84,7 @@ export const loginCampusNetwork = async (options: {
   queryString?: string
   rememberPassword?: boolean
 }): Promise<CampusLoginResult> => {
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     return { success: false, message: '当前运行环境不支持校园网认证' }
   }
 
@@ -152,7 +152,7 @@ export const runCampusNetworkAutoLogin = async (options: {
   }
   const settings = readCampusNetworkSettings()
   if (!settings.auto_login) return null
-  if (!isTauriRuntime()) return null
+  if (!isNativeHostRuntime()) return null
   if (shouldSkipAutoLogin()) return null
 
   const studentId =

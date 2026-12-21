@@ -2,7 +2,7 @@ import {
     asRecord,
     bridgePost,
     errorMessage,
-    hasTauri,
+    hasNativeHost,
     invoke,
     mockResponse,
     unwrapBridge,
@@ -50,7 +50,7 @@ export const handleCampusCodePost = async (
             devCode: data?.dev_code || data?.devCode || ''
         };
         try {
-            if (!hasTauri) {
+            if (!hasNativeHost()) {
                 const res = await bridgePost('/campus_code/config', { payload });
                 return mockResponse(bridgeResult(res));
             }
@@ -68,7 +68,7 @@ export const handleCampusCodePost = async (
             qrcodeType: data?.qrcode_type || data?.qrcodeType || ''
         };
         try {
-            if (!hasTauri) {
+            if (!hasNativeHost()) {
                 const res = await bridgePost('/campus_code/qrcode', { payload });
                 return mockResponse(bridgeResult(res));
             }
@@ -85,7 +85,7 @@ export const handleCampusCodePost = async (
             offline: !!data?.offline
         };
         try {
-            if (!hasTauri) {
+            if (!hasNativeHost()) {
                 const res = await bridgePost('/campus_code/order_status', { payload });
                 return mockResponse(bridgeResult(res));
             }

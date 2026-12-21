@@ -186,6 +186,19 @@ function main() {
   if (!existsSync(syncedIndex)) {
     throw new Error('同步后缺少 rawfile/web/index.html')
   }
+  if (opts.harmonyStore) {
+    // 仅同步 index.html 静态首屏文档标题与占位首屏标题，绝不对编译后 JS 资产做文本替换。
+    const rawHtml = readFileSync(syncedIndex, 'utf8')
+    const brandedHtml = rawHtml
+      .replace(/<title>[^<]*<\/title>/i, '<title>觅里校园</title>')
+      .replace(
+        /<h1 class="native-splash-title">[^<]*<\/h1>/i,
+        '<h1 class="native-splash-title">觅里校园</h1>'
+      )
+    if (brandedHtml !== rawHtml) {
+      writeFileSync(syncedIndex, brandedHtml, 'utf8')
+    }
+  }
   const indexSha256 = sha256File(syncedIndex)
 
   const soSource = resolveSoPath(opts.soPath)

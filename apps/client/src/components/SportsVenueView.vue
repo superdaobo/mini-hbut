@@ -4,7 +4,7 @@
  * API：172.16.54.20:9000/reserve/*（SM2 + 一码通 SSO）
  */
 import { computed, onMounted, ref } from 'vue'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { showToast } from '../utils/toast'
 import { TPageHeader, TEmptyState } from './templates'
 import { useLocale } from '../utils/app_i18n'
@@ -68,7 +68,7 @@ const todayStr = () => {
 }
 
 const bootstrap = async () => {
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     error.value = t('venue.error.clientOnly')
     loading.value = false
     return

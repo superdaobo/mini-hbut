@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { invokeNative as invoke, isTauriRuntime } from '../platform/native'
+import { invokeNative as invoke, isNativeHostRuntime } from '../platform/native'
 import { buildChaoxingAccountKey, saveRememberedCredential } from './credential_storage'
 import { retireWebCopy } from './nativeCredential'
 import { isValidStudentId as isLikelyStudentId } from './student_id.js'
@@ -105,7 +105,7 @@ export const resolveChaoxingStudentId = async ({
   const rec = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null
   const bridgeReady = rec?.academic_bridge_ready !== false
 
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     if (bridgeReady) {
       try {
         const studentInfo = await invoke('fetch_student_info')

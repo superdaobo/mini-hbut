@@ -9,7 +9,11 @@ const { demo, lookup, balance, dataset, widget, prepare, external, makeQr } = vi
   demo: { active: false }, lookup: vi.fn(), balance: vi.fn(), dataset: vi.fn(),
   widget: vi.fn(), prepare: vi.fn(), external: vi.fn(), makeQr: vi.fn()
 }))
-vi.mock('../platform/native', () => ({ invokeNative: lookup, isTauriRuntime: () => true }))
+vi.mock('../platform/native', () => ({
+  invokeNative: lookup,
+  isTauriRuntime: () => true,
+  isNativeHostRuntime: () => true
+}))
 vi.mock('../utils/api.js', () => ({ fetchWithCache: balance, isSessionInvalidError: () => false }))
 vi.mock('../utils/static_resource_cache.js', () => ({ fetchDormitoryDataset: dataset }))
 vi.mock('../utils/test_account.js', async importOriginal => ({

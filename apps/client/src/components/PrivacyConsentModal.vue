@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {
   NON_OFFICIAL_DISCLAIMER_ZH,
-  PRIVACY_POLICY_URL
+  PRIVACY_POLICY_URL,
+  getAppDisplayName
 } from '../config/app_store_policy'
 import { openExternal } from '../utils/external_link'
 import { exitNativeApp } from '../platform/native'
@@ -14,6 +15,8 @@ const emit = defineEmits<{
   (e: 'accept'): void
   (e: 'decline'): void
 }>()
+
+const appDisplayName = getAppDisplayName()
 
 const openPrivacyPolicy = async () => {
   await openExternal(PRIVACY_POLICY_URL)
@@ -40,7 +43,7 @@ const handleDecline = async () => {
           <h3 id="privacy-consent-title">隐私政策与使用须知</h3>
         </div>
         <p class="privacy-consent-lead">
-          欢迎使用 Mini-HBUT。在您同意本隐私政策前，应用不会发起远程配置拉取、统计上报或读取设备标识。
+          欢迎使用 {{ appDisplayName }}。在您同意本隐私政策前，应用不会发起远程配置拉取、统计上报或读取设备标识。
         </p>
         <ul class="privacy-consent-points">
           <li><strong>最小权限原则</strong>：仅使用必要网络权限用于连接校园教务与一码通服务。</li>

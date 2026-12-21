@@ -1,10 +1,14 @@
 // goal-20 C2：本地二维码图片解码的 IPC 参数形状（Tauri v2：camelCase 键 + 普通数组）。
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../../../platform/native', () => ({
-  invokeNative: vi.fn(),
-  isTauriRuntime: vi.fn(() => true)
-}))
+vi.mock('../../../platform/native', () => {
+  const isTauri = vi.fn(() => true)
+  return {
+    invokeNative: vi.fn(),
+    isTauriRuntime: isTauri,
+    isNativeHostRuntime: () => isTauri()
+  }
+})
 
 import { invokeNative, isTauriRuntime } from '../../../platform/native'
 import { decodeIdentityQrImage } from './decodeIdentityQrImage'

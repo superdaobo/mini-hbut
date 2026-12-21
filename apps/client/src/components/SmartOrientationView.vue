@@ -5,7 +5,7 @@
  * - 数据：smart_orientation_* 只读 invoke；无填报提交
  */
 import { ref, computed, onMounted } from 'vue'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { formatRelativeTime } from '../utils/time.js'
 import { tf } from '../utils/app_i18n'
 import { TPageHeader, TEmptyState } from './templates'
@@ -145,7 +145,7 @@ const applyMeta = (payload) => {
 }
 
 const fetchAll = async ({ force = false } = {}) => {
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     error.value = '智慧迎新仅支持 Tauri 桌面端'
     return
   }
@@ -254,7 +254,7 @@ onMounted(() => {
       </template>
     </TPageHeader>
 
-    <div v-if="!isTauriRuntime()" class="p-4">
+    <div v-if="!isNativeHostRuntime()" class="p-4">
       <TEmptyState type="empty" message="智慧迎新仅支持 Tauri 桌面端，请在桌面应用中使用。" />
     </div>
 

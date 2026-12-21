@@ -1,4 +1,4 @@
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { detectRuntime } from '../platform/runtime'
 import { getCurrentVersion } from './updater'
 import { scheduleUsageUpload, sendUsageHeartbeat } from './usage_uploader'
@@ -167,7 +167,7 @@ const rebindWebPendingIdentity = (studentId) => {
 }
 
 const syncNativeTelemetryContext = async (studentId) => {
-  if (!isTauriRuntime()) return
+  if (!isNativeHostRuntime()) return
   const sid = toSafeText(studentId)
   try {
     await invokeNative('set_ocr_telemetry_context', {
@@ -183,7 +183,7 @@ const bindPendingIdentity = async (studentId) => {
   const sid = toSafeText(studentId)
   if (!isValidStudentId(sid)) return
   const deviceId = ensureDeviceId()
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     try {
       await invokeNative('usage_stats_rebind_pending_identity', {
         studentId: sid,
@@ -202,7 +202,7 @@ const bindPendingIdentity = async (studentId) => {
 
 const persistEvent = async (event) => {
   if (!bumpDailyCounter()) return false
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     await invokeNative('usage_stats_record_event', { event })
     return true
   }
@@ -213,7 +213,7 @@ const persistEvent = async (event) => {
 }
 
 const persistSession = async (session) => {
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     await invokeNative('usage_stats_end_session', { session })
     return true
   }
@@ -236,7 +236,7 @@ const upsertDeviceProfile = async () => {
     locale: meta.locale,
     updated_at: Date.now()
   }
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     await invokeNative('usage_stats_upsert_device_profile', { profile })
     return profile
   }
@@ -498,7 +498,7 @@ export const clearWebUsagePendingQueues = ({ eventIds = [], sessionIds = [] } = 
 
 export const fetchPersonalUsageSummary = async (studentId) => {
   const sid = toSafeText(studentId)
-  if (!sid || !isTauriRuntime()) return null
+  if (!sid || !isNativeHostRuntime()) return null
   try {
     return await invokeNative('usage_stats_get_personal_summary', { studentId: sid })
   } catch {

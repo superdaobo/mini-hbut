@@ -15,7 +15,7 @@ import { notificationManager } from '@kit.NotificationKit';
 
 const REMINDER_PREF_NAME: string = 'mini_hbut_reminder_ledger_v1';
 const KEY_ID_MAP: string = 'client_to_system_reminder_ids';
-const BUNDLE_NAME: string = 'com.hbut.mini';
+const BUNDLE_NAME: string = 'com.hbut.mini.hm';
 const ABILITY_NAME: string = 'EntryAbility';
 
 export interface LocalNotificationPayload {
@@ -88,7 +88,7 @@ function readIdMap(context: common.Context): Record<string, number> {
 function writeIdMap(context: common.Context, map: Record<string, number>): void {
   const prefs = getLedgerPrefs(context);
   prefs.putSync(KEY_ID_MAP, JSON.stringify(map));
-  prefs.flushSync();
+  prefs.flush().catch(() => {});
 }
 
 export class ReminderNotificationService {
@@ -154,7 +154,7 @@ export class ReminderNotificationService {
   }
 
   public static async sendLocalNotification(payload: LocalNotificationPayload): Promise<boolean> {
-    const title = String(payload.title ?? '').trim() || 'Mini-HBUT';
+    const title = String(payload.title ?? '').trim() || '觅里校园';
     const body = String(payload.body ?? '').trim() || '您有一条新的校园提醒';
     const targetView = normalizeTargetView(payload.targetView);
     const notificationId =
@@ -228,7 +228,7 @@ export class ReminderNotificationService {
         minute: fireDate.getMinutes(),
         second: fireDate.getSeconds()
       },
-      title: String(payload.title ?? '').trim() || 'Mini-HBUT 提醒',
+      title: String(payload.title ?? '').trim() || '觅里校园 提醒',
       content: String(payload.body ?? '').trim() || '您有即将开始的课程或考试',
       slotType: notificationManager.SlotType.SERVICE_INFORMATION,
       wantAgent: {
@@ -267,7 +267,9 @@ export class ReminderNotificationService {
       return true;
     }
     const ctx = ReminderNotificationService.context;
-    const map = ctx ? readIdMap(ctx) : {};
+    const emptyMap: Record<string, number> = {};
+    const map: Record<string, number> = ctx ? readIdMap(ctx) : emptyMap;
+    const removedKeys: Set<string> = new Set<string>();
     let allSucceeded = true;
 
     for (let i = 0; i < clientIds.length; i++) {
@@ -284,12 +286,20 @@ export class ReminderNotificationService {
           // 系统已触发或自动回收时允许清理台账记录
           allSucceeded = false;
         }
-        delete map[key];
+        removedKeys.add(key);
       }
     }
 
     if (ctx) {
-      writeIdMap(ctx, map);
+      const nextMap: Record<string, number> = {};
+      const allKeys = Object.keys(map);
+      for (let i = 0; i < allKeys.length; i++) {
+        const k = allKeys[i];
+        if (!removedKeys.has(k)) {
+          nextMap[k] = map[k];
+        }
+      }
+      writeIdMap(ctx, nextMap);
     }
     return allSucceeded;
   }
@@ -298,7 +308,8 @@ export class ReminderNotificationService {
     try {
       const valid = await reminderAgentManager.getValidReminders();
       const ctx = ReminderNotificationService.context;
-      const map = ctx ? readIdMap(ctx) : {};
+      const emptyMap: Record<string, number> = {};
+      const map: Record<string, number> = ctx ? readIdMap(ctx) : emptyMap;
       const reverseMap: Record<string, number> = {};
       const keys = Object.keys(map);
       for (let i = 0; i < keys.length; i++) {

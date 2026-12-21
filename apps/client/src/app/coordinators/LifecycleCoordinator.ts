@@ -13,7 +13,7 @@ import {
   IOS_HARD_RELOAD_MAX_PER_SESSION
 } from '../state/constants'
 import { runCampusNetworkAutoLogin } from '../../utils/campus_network_service'
-import { getCurrentNativeWindow, isCapacitorRuntime, isTauriRuntime } from '../../platform/native'
+import { getCurrentNativeWindow, isCapacitorRuntime, isNativeHostRuntime } from '../../platform/native'
 import { pushDebugLog } from '../../utils/debug_logger'
 import { getHardReloadCountInWindow, recordHardReload } from '../../utils/hard_reload_guard'
 import { resetLoginGateIfStale } from './sessionGate'
@@ -44,7 +44,7 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
   const { state, stores } = runtime
   const isIOSLike = detectIOSLike()
   const isDesktopLike = detectDesktopLike()
-  const hasTauri = isTauriRuntime()
+  const hasTauri = isNativeHostRuntime()
   const isCapacitor = isCapacitorRuntime()
 
   // #681：回顶实现唯一收敛在 navigation.forceScrollTop，此处不得再保留重复副本
@@ -82,6 +82,11 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
   const updateNativeSafeAreaFallback = () => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
     const root = document.documentElement
+    const harmonyBottom = root.style.getPropertyValue('--harmony-safe-bottom').trim()
+    if (harmonyBottom && harmonyBottom !== '0px') {
+      root.style.setProperty('--app-safe-bottom-fallback', harmonyBottom)
+      return
+    }
     const shouldUseNativeFallback = isIOSLike && (hasTauri || isCapacitor)
     if (!shouldUseNativeFallback || readCssSafeAreaBottom() > 0) {
       root.style.setProperty('--app-safe-bottom-fallback', '0px')

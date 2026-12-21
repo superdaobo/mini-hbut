@@ -13,10 +13,14 @@ import { createAuthCoordinator } from './AuthCoordinator'
 import { clearGameIdentityCaches } from '../../utils/api.js'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
 
-vi.mock('../../platform/native', () => ({
-  invokeNative: vi.fn(async () => null),
-  isTauriRuntime: vi.fn(() => false)
-}))
+vi.mock('../../platform/native', () => {
+  const isTauri = vi.fn(() => false)
+  return {
+    invokeNative: vi.fn(async () => null),
+    isTauriRuntime: isTauri,
+    isNativeHostRuntime: () => isTauri()
+  }
+})
 
 vi.mock('../../utils/test_account.js', () => ({
   TEST_ACCOUNT: { studentId: '2510231106' },

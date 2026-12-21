@@ -11,6 +11,8 @@ import {
   PANDA_CLUB_LOGO_URL,
   PANDA_CLUB_URL,
   PRIVACY_POLICY_URL,
+  getAppDisplayName,
+  isHarmonyStoreBuild,
   isSponsorEntryAllowed,
   isViewAllowed
 } from '../config/app_store_policy'
@@ -32,6 +34,7 @@ const props = defineProps({
 })
 
 const loginFormKey = ref(0)
+const appDisplayName = computed(() => (isHarmonyStoreBuild() ? getAppDisplayName() : 'Mini-HBUT'))
 const appIconSmUrl = `${import.meta.env.BASE_URL}splash/app_icon_sm.webp`
 watch(
   () => props.isLoggedIn,
@@ -381,7 +384,7 @@ onDeactivated(() => {
     <header class="dashboard-header">
       <div class="header-left">
         <img class="logo-img" :src="appIconSmUrl" alt="HBUT" />
-        <span class="header-title">Mini-HBUT</span>
+        <span class="header-title">{{ appDisplayName }}</span>
       </div>
       <span class="header-pill">{{ t('me.title') }}</span>
     </header>

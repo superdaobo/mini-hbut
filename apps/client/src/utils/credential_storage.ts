@@ -1,4 +1,4 @@
-import { isTauriRuntime } from '../platform/native'
+import { isNativeHostRuntime } from '../platform/native'
 import { decryptData, encryptData } from './encryption'
 import { isAppStoreBuild } from '../config/app_store_policy'
 import { readNativeCredential, retireWebCopy, saveNativeCredential } from './nativeCredential'
@@ -69,7 +69,7 @@ export async function saveRememberedCredential(
     if (value) rememberPortalPasswordInMemory(id, value)
     else portalPasswordMemory.delete(id)
   }
-  if (isTauriRuntime()) return saveNativeCredential(key, value, webKey)
+  if (isNativeHostRuntime()) return saveNativeCredential(key, value, webKey)
   if (!value || isAppStoreBuild()) {
     retireWebCopy(webKey)
     return !value
@@ -85,7 +85,7 @@ export async function saveRememberedCredential(
 export async function loadRememberedCredential(accountKey: unknown): Promise<string> {
   const key = String(accountKey ?? '').trim()
   if (!key) return ''
-  if (isTauriRuntime()) return readNativeCredential(key, webStorageKey(key), decodeBackup)
+  if (isNativeHostRuntime()) return readNativeCredential(key, webStorageKey(key), decodeBackup)
   return isAppStoreBuild() ? '' : loadEncryptedWebBackup(key)
 }
 
@@ -142,7 +142,7 @@ export async function migrateLegacyCredential({
     const owner = localStorage.getItem(ownerKey)?.trim()
     if (!owner || key !== (ownerKey === 'hbu_username' ? buildHbutAccountKey(owner) : buildChaoxingAccountKey(owner))) return
   }
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     await readNativeCredential(key, legacyPasswordKey, readLegacyStoredPassword)
     return
   }

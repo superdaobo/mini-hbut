@@ -14,7 +14,7 @@ import {
   writeCampusNetworkSettings
 } from '../utils/campus_network_settings'
 import { loginCampusNetwork, probeCampusNetwork } from '../utils/campus_network_service'
-import { isTauriRuntime } from '../platform/native'
+import { isNativeHostRuntime } from '../platform/native'
 
 const props = defineProps({
   studentId: { type: String, default: '' }
@@ -58,7 +58,7 @@ const carrierOptions = computed(() =>
 )
 
 const refreshProbe = async () => {
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     status.value = 'unknown'
     probeMessage.value = tLocale('campusnet.status.probeHint')
     return

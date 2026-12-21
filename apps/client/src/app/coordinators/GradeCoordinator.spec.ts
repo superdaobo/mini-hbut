@@ -12,7 +12,11 @@ const api = vi.hoisted(() => ({
   toast: vi.fn()
 }))
 vi.mock('axios', () => ({ default: { post: api.post } }))
-vi.mock('../../platform/native', () => ({ isTauriRuntime: () => true, invokeNative: api.invoke }))
+vi.mock('../../platform/native', () => ({
+  isTauriRuntime: () => true,
+  isNativeHostRuntime: () => true,
+  invokeNative: api.invoke
+}))
 vi.mock('../../utils/toast', () => ({ showToast: api.toast }))
 vi.mock('../../utils/api.js', () => ({
   ...api,

@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import { meterCacheKey, meterText } from '../../domain/electricity'
-import { invokeNative, isTauriRuntime } from '../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../platform/native'
 import { t } from '../../utils/app_i18n'
 import { hasUsageCurve, type UsageStatsLike } from '../../utils/electricity_usage_ui'
 import { isTestAccountSession } from '../../utils/test_account.js'
@@ -75,7 +75,7 @@ export function useMeterTrends(
 
   async function loadUsageStats({ updateBinding = false, useRecent = false } = {}) {
     const demo = isTestAccountSession()
-    if (!isTauriRuntime() && !demo) return
+    if (!isNativeHostRuntime() && !demo) return
     const sid = account()
     const kind = activeMeter.value
     const target = targets.value[kind === 'ac' ? 1 : 0]

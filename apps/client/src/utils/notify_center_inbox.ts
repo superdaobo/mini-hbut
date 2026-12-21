@@ -1,4 +1,4 @@
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { pushDebugLog } from './debug_logger'
 import { buildLedgerEventKey, hasLedgerEntry } from './notification_event_ledger'
 import { t } from './app_i18n'
@@ -202,7 +202,7 @@ export const checkSchoolInbox = async (
   if (!settings.enableSchoolInbox) {
     return { success: true, enabled: false, total: 0, triggered: 0 }
   }
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     return {
       success: false,
       enabled: true,
@@ -362,7 +362,7 @@ export const checkChaoxingInbox = async (
   if (!settings.enableChaoxingInbox) {
     return { success: true, enabled: false, total: 0, triggered: 0 }
   }
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     return {
       success: false,
       enabled: true,

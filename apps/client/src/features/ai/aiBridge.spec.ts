@@ -4,7 +4,11 @@ import { createAiBridge, UnconfirmedAiDelivery } from './aiBridge'
 import { AI_BRIDGE_PATHS as paths } from './chat-model.js'
 
 const { invoke, demo } = vi.hoisted(() => ({ invoke: vi.fn(), demo: vi.fn() }))
-vi.mock('../../platform/native', () => ({ invokeNative: invoke, isTauriRuntime: () => true }))
+vi.mock('../../platform/native', () => ({
+  invokeNative: invoke,
+  isTauriRuntime: () => true,
+  isNativeHostRuntime: () => true
+}))
 vi.mock('../../utils/test_account.js', () => ({ isTestAccountSession: demo }))
 vi.mock('../../utils/markdown.js', () => ({ renderMarkdown: String }))
 vi.mock('../../utils/app_i18n', () => ({ t: String, tf: String }))

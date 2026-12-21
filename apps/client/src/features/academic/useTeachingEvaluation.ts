@@ -1,5 +1,5 @@
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { invokeNative, isTauriRuntime } from '../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../platform/native'
 import { openExternal } from '../../utils/external_link'
 import { createAcademicRequests } from './academicRequests'
 import { captureAcademicSession } from './academicSession'
@@ -51,7 +51,7 @@ export function useTeachingEvaluation(account: () => string) {
     const studentId = account()
     const request = requests.begin('read')
     if (!request.current()) return fail(studentId ? 'session_changed' : 'need_login')
-    if (!isTauriRuntime()) return fail('client_only')
+    if (!isNativeHostRuntime()) return fail('client_only')
     const id = selected.value?.id
     error.value = null
     loading.value = true

@@ -4,14 +4,14 @@
  * Rust 命令使用 rename_all = "camelCase"：
  * 前端必须传 appCode / appName（不要只传 app_code）。
  */
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { openExternal } from './external_link'
 
 /**
  * @param {{ appCode?: string, appName?: string, code?: string, name?: string, app_code?: string, app_name?: string }} opts
  */
 export async function prepareOneCodeAppOpen(opts = {}) {
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     throw new Error('请在客户端内使用本功能')
   }
   const code = String(

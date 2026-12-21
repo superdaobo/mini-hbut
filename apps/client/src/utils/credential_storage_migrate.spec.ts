@@ -28,6 +28,7 @@ function installLocalStorageMock() {
 
 vi.mock('../platform/native', () => ({
   isTauriRuntime: () => true,
+  isNativeHostRuntime: () => true,
   invokeNative: (...args: unknown[]) => invokeNative(...args)
 }))
 

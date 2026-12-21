@@ -1,4 +1,4 @@
-import { invokeNative, isTauriRuntime } from '../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../platform/native'
 import { isTestAccountSession } from '../../utils/test_account.js'
 import { readCampusProbeConfigFromStorage, shouldReportCampusSession } from '../../utils/campus_probe'
 import { maybeVerifyCampusIdentity, readSchoolVerifyConfigFromStorage } from '../../utils/school_verify'
@@ -38,7 +38,7 @@ export function createSessionCheckpoint(currentId: () => string | undefined, log
   const persistSessionCookies = async (): Promise<void> => {
     try {
       const studentId = currentId()
-      if (!studentId || !isTauriRuntime() || isTestAccountSession() || loggedOut()) return
+      if (!studentId || !isNativeHostRuntime() || isTestAccountSession() || loggedOut()) return
       const stillCurrent = captureSession()
       const legacy = localStorage.getItem(SESSION_COOKIE_KEY)
 

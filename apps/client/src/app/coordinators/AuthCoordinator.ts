@@ -45,7 +45,7 @@ import { clearTeacherSnapshotScope } from '../../features/teacher/cache/teacherS
 import { resetStudyDeadlines } from '../../utils/study_deadlines'
 import { clearTeacherFetchInFlight } from '../../features/teacher/api/teacherApi'
 import { normalizePortalAccountId } from '../../utils/portal_account.js'
-import { invokeNative, isTauriRuntime } from '../../platform/native'
+import { invokeNative, isNativeHostRuntime, isTauriRuntime } from '../../platform/native'
 import { clearAllSessionCredentials } from '../../utils/session_credentials'
 import {
   resetSilentIdentityBootstrapState,
@@ -77,7 +77,7 @@ const waitPromiseWithTimeout = <T>(
 
 export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
   const { state } = runtime
-  const hasTauri = isTauriRuntime()
+  const hasTauri = isNativeHostRuntime()
   // 旧账号的异步网络验证可能晚于新账号切换/登出返回；以递增序号阻止迟到结果升级在线态。
   let accountSwitchEpoch = 0
 

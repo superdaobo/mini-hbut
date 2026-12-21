@@ -1,4 +1,4 @@
-import { bridgePost, errorMessage, hasTauri, invoke, mockResponse, type JsonObject } from './bridge';
+import { bridgePost, errorMessage, hasNativeHost, invoke, mockResponse, type JsonObject } from './bridge';
 import { reconcileLocalReminders } from '../local_reminder_scheduler';
 import { emitScheduleEventChanged, type ScheduleEventChangeReason } from '../schedule_event_signal';
 
@@ -33,7 +33,7 @@ export const handleScheduleEventPost = async (
 ): Promise<unknown | null> => {
   if (url.includes('/v2/schedule/event/add')) {
     try {
-      if (hasTauri) {
+      if (hasNativeHost()) {
         const payload = await invoke('add_schedule_event', { req: data || {} });
         fireScheduleEventReconcile(data);
         return mockResponse(payload);
@@ -50,7 +50,7 @@ export const handleScheduleEventPost = async (
   }
   if (url.includes('/v2/schedule/event/list-range')) {
     try {
-      if (hasTauri) {
+      if (hasNativeHost()) {
         const payload = await invoke('list_schedule_events_range', {
           studentId: data?.student_id || data?.studentId || '',
           startDate: data?.start_date || data?.startDate || '',
@@ -69,7 +69,7 @@ export const handleScheduleEventPost = async (
   }
   if (url.includes('/v2/schedule/event/list-all')) {
     try {
-      if (hasTauri) {
+      if (hasNativeHost()) {
         const payload = await invoke('list_schedule_events_all', {
           studentId: data?.student_id || data?.studentId || ''
         });
@@ -86,7 +86,7 @@ export const handleScheduleEventPost = async (
   }
   if (url.includes('/v2/schedule/event/replace-all')) {
     try {
-      if (hasTauri) {
+      if (hasNativeHost()) {
         const payload = await invoke('replace_schedule_events', { req: data || {} });
         if (payload?.success) fireScheduleEventReconcile(data, 'cloud-restore');
         return mockResponse(payload);
@@ -103,7 +103,7 @@ export const handleScheduleEventPost = async (
   }
   if (url.includes('/v2/schedule/event/update')) {
     try {
-      if (hasTauri) {
+      if (hasNativeHost()) {
         const payload = await invoke('update_schedule_event', { req: data || {} });
         fireScheduleEventReconcile(data);
         return mockResponse(payload);
@@ -120,7 +120,7 @@ export const handleScheduleEventPost = async (
   }
   if (url.includes('/v2/schedule/event/delete')) {
     try {
-      if (hasTauri) {
+      if (hasNativeHost()) {
         const payload = await invoke('delete_schedule_event', {
           studentId: data?.student_id || data?.studentId || '',
           eventId: data?.event_id || data?.eventId || ''

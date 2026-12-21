@@ -4,7 +4,7 @@
  * 具体登录成功后的会话落盘仍由调用方通过回调注入，保持职责边界清晰。
  */
 import { onBeforeUnmount, ref, type ComputedRef, type Ref } from 'vue'
-import { invokeNative as invoke, isTauriRuntime } from '../../../platform/native'
+import { invokeNative as invoke, isNativeHostRuntime } from '../../../platform/native'
 import { friendlyLoginError } from '../../../utils/login_errors.js'
 
 export const withTimeout = async <T>(
@@ -300,7 +300,7 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
       statusMsg.value = t('login.error.agreePolicy')
       return
     }
-    if (!isTauriRuntime()) {
+    if (!isNativeHostRuntime()) {
       statusMsg.value = t('login.qr.notSupported')
       return
     }
@@ -472,7 +472,7 @@ export function useLoginQrFlows(options: LoginQrFlowsOptions) {
       statusMsg.value = t('login.error.agreePolicy')
       return
     }
-    if (!isTauriRuntime()) {
+    if (!isNativeHostRuntime()) {
       statusMsg.value = t('login.cx.qr.notSupported')
       return
     }

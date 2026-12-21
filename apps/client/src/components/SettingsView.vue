@@ -28,7 +28,7 @@ import {
   getCloudSyncLocalStatus,
   getCloudSyncRuntimeConfig
 } from '../utils/cloud_sync'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { detectRuntime, isMobileLike } from '../platform/runtime'
 import { showToast } from '../utils/toast'
 // #623：设置中心「登录与安全」设备管理组件（Identity 状态 + 撤销）
@@ -77,9 +77,10 @@ const LOCAL_HOST_PATTERN =
   /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/i
 
 const runtimeType = detectRuntime()
-const isTauriApp = isTauriRuntime()
+const isTauriApp = isNativeHostRuntime()
 const isCapacitorApp = runtimeType === 'capacitor'
 const runtimeLabel = computed(() => {
+  if (runtimeType === 'harmony') return 'HarmonyOS'
   if (runtimeType === 'tauri') return 'Tauri'
   if (runtimeType === 'capacitor') return 'Capacitor'
   return 'Web'

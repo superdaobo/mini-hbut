@@ -5,14 +5,14 @@ import { useBackgroundSync } from '../features/notification/useBackgroundSync'
 import NotificationActivity from '../features/notification/NotificationActivity.vue'
 import { createNotificationChannels, isNotificationChannelAllowed } from '../features/notification/channels'
 import { selectNotificationSnapshot } from '../features/notification/notificationActivity'
-import { isViewAllowed } from '../config/app_store_policy'
+import { getAppDisplayName, isHarmonyStoreBuild, isViewAllowed } from '../config/app_store_policy'
 import { getDormSelection, pickGradePreview, STORAGE_KEYS } from '../utils/notify_center_util'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { resolveTestAccountCachePayload } from '../utils/test_account_fixtures.js'
 import { enableBackgroundPowerLock, disableBackgroundPowerLock } from '../utils/power_guard'
-import { invokeNative as invoke, isTauriRuntime } from '../platform/native'
+import { invokeNative as invoke, isNativeHostRuntime } from '../platform/native'
 import { getRuntime, platformBridge } from '../platform'
-import { isAndroidLike, isIOSLike } from '../platform/runtime'
+import { isAndroidLike, isHarmonyLike, isIOSLike } from '../platform/runtime'
 import { retainOverlayBack } from '../platform/overlayBack'
 import { buildDefaultWorkspaceLayout } from '../config/ui_settings'
 import { cloneWorkspaceLayout, flushUiSettings, useUiSettings } from '../utils/ui_settings'
@@ -39,6 +39,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['back', 'openWorkspaceLayout', 'navigate'])
+const appDisplayName = computed(() => (isHarmonyStoreBuild() ? getAppDisplayName() : 'Mini-HBUT'))
 
 // #1228：近期消息卡片点击 → 跳转对应功能页。view 按卡片语义确定，
 // 统一经 App.vue 的 handleNavigate 导航（内含成绩页数据加载与版本/角色/登录门禁）。
@@ -457,7 +458,7 @@ const updatePermissionState = async (requestNow = false) => {
       return false
     }
 
-    if (isAclDeniedError(error) && isTauriRuntime()) {
+    if (isAclDeniedError(error) && isNativeHostRuntime()) {
       try {
         const nativeState = await getNativePermissionState(requestNow)
         permissionState.value = nativeState
@@ -618,7 +619,7 @@ const handleBackgroundToggle = async () => {
     return
   }
 
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     if (isAndroid() || isIOSLike()) {
       // 移动端 Tauri：桌面 keep-screen-on 不适用于移动后台；仅刷新真实调度状态
       if (enableBackground.value && isAndroid()) {
@@ -701,7 +702,7 @@ const handleTestNotification = async () => {
       title: 'Mini-HBUT',
       body: tLocale('notify.test.body')
     }).catch((error) => {
-      if (isTauriRuntime() && isAclDeniedError(error)) return false
+      if (isNativeHostRuntime() && isAclDeniedError(error)) return false
       throw error
     })
     if (!sent && currentRuntime.value === 'capacitor') {
@@ -713,7 +714,7 @@ const handleTestNotification = async () => {
       })
       if (!sent) throw new Error(tLocale('notify.test.mobileFailed'))
     }
-    if (!sent && isTauriRuntime()) {
+    if (!sent && isNativeHostRuntime()) {
       await invoke('send_test_notification_native', {
         title: 'Mini-HBUT',
         body: tLocale('notify.test.bodyRust')
@@ -804,7 +805,7 @@ const ensureNotificationRuntimeInitialized = () => {
     if (notificationViewUnmounted) return
 
     // #616：移动端不再自动启动前台服务保活（已退役）；桌面端保留 keep-screen-on
-    if (enableBackground.value && isTauriRuntime() && !isAndroidLike() && !isIOSLike()) {
+    if (enableBackground.value && isNativeHostRuntime() && !isAndroidLike() && !isIOSLike() && !isHarmonyLike()) {
       try {
         const result = await enableBackgroundPowerLock()
         if (notificationViewUnmounted) return
@@ -901,7 +902,7 @@ watch(
     <header class="dashboard-header">
       <div class="header-left">
         <img class="logo-img" :src="appIconSmUrl" alt="" />
-        <span class="header-title">Mini-HBUT</span>
+        <span class="header-title">{{ appDisplayName }}</span>
       </div>
       <button ref="settingsToggle" class="header-pill" type="button" data-lg-touch
         :aria-expanded="settingsOpen" aria-controls="notification-panel"

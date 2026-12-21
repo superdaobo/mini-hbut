@@ -1,5 +1,5 @@
 import { getCachedData, setCachedData } from './api.js'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { isTestAccountSession } from './test_account.js'
 import { getTestAccountDormitoryDataset } from './test_account_fixtures.js'
 
@@ -64,7 +64,7 @@ const toProxyUrls = (url) => {
 const fetchJsonNoStore = async (url) => {
   const requestUrl = withCacheBust(url)
 
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     // Tauri 环境：通过原生命令 fetch，支持主站 + GitHub + gh-proxy 三级兜底
     const nativeUrls = [requestUrl, ...toProxyUrls(url).map(withCacheBust)]
     let lastNativeError = null
@@ -239,7 +239,7 @@ export const fetchDormitoryDataset = async ({ forceRefresh = false } = {}) => {
         DORMITORY_MANIFEST_URL
       ) || DORMITORY_FALLBACK_URL
 
-      if (isTauriRuntime()) {
+      if (isNativeHostRuntime()) {
         payloadData = await fetchJsonNoStore(resourceUrl)
       } else {
         const payloadText = await fetchTextNoStore(resourceUrl)

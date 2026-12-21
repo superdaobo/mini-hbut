@@ -1,4 +1,4 @@
-import { isTauriRuntime } from '../../platform/native'
+import { isHarmonyRuntime, isTauriRuntime } from '../../platform/native'
 
 /** 校园导览模块配置（对齐微信小程序 wx22aea6eb3fe08ad7） */
 export const CAMPUS_GUIDE_CONFIG = Object.freeze({
@@ -53,6 +53,11 @@ const readConfiguredHttpsBase = () => {
  *   排障/网关场景可用 `campus_guide_https_base` / VITE_CAMPUS_GUIDE_HTTPS_BASE 覆盖。
  */
 export const resolveCampusGuideBaseUrl = () => {
+  if (isHarmonyRuntime()) {
+    const httpsBase = readConfiguredHttpsBase()
+    if (httpsBase) return httpsBase.endsWith('/campus-guide') ? httpsBase : `${httpsBase}/campus-guide`
+    return '/bridge/campus-guide'
+  }
   if (!isTauriRuntime()) return CAMPUS_GUIDE_CONFIG.apiBase
 
   // Tauri 下显式覆盖优先于 loopback（否则默认走本地桥签名代理）

@@ -23,7 +23,7 @@ const KEY_STATE: string = 'bg_state';
 const KEY_EVENTS: string = 'bg_detected_events';
 const WORK_ID: number = 150301;
 const MIN_INTERVAL_SECONDS: number = 20 * 60;
-const BUNDLE_NAME: string = 'com.hbut.mini';
+const BUNDLE_NAME: string = 'com.hbut.mini.hm';
 const WORK_ABILITY_NAME: string = 'BackgroundSyncWorkAbility';
 
 export interface HarmonyBackgroundConfig {
@@ -52,16 +52,20 @@ export interface HarmonyDetectedEvent {
   meta?: Record<string, string | number | boolean>;
 }
 
+export interface HarmonyBackgroundSchedulerInfo {
+  kind: string;
+  status: string;
+}
+
+export interface HarmonyBackgroundAuthInfo {
+  status: string;
+}
+
 export interface HarmonyBackgroundStateSnapshot {
   supported: boolean;
   enabled: boolean;
-  scheduler: {
-    kind: string;
-    status: string;
-  };
-  auth: {
-    status: string;
-  };
+  scheduler: HarmonyBackgroundSchedulerInfo;
+  auth: HarmonyBackgroundAuthInfo;
   lastAttemptAt: string | null;
   lastSuccessAt: string | null;
   lastResult: string;
@@ -85,6 +89,12 @@ interface SilentCheckCoreResult {
   error?: string;
 }
 
+interface SilentCheckEnvelope {
+  ok?: boolean;
+  data?: SilentCheckCoreResult;
+  error?: string;
+}
+
 function getBgPrefs(context: common.Context): preferences.Preferences {
   return preferences.getPreferencesSync(context, { name: BG_PREF_NAME });
 }
@@ -104,7 +114,7 @@ function readJsonPref<T>(context: common.Context, key: string, fallback: T): T {
 function writeJsonPref(context: common.Context, key: string, value: Object): void {
   const prefs = getBgPrefs(context);
   prefs.putSync(key, JSON.stringify(value));
-  prefs.flushSync();
+  prefs.flush().catch(() => {});
 }
 
 function appendDetectedEvents(context: common.Context, incoming: Array<HarmonyDetectedEvent>): void {
@@ -138,7 +148,7 @@ function ensureBackgroundCoreReady(context: common.Context): void {
         }
       }
       ReminderNotificationService.sendLocalNotification({
-        title: op.title ?? 'Mini-HBUT',
+        title: op.title ?? '觅里校园',
         body: op.body ?? '检测到校园信息更新',
         targetView
       }).catch(() => {});
@@ -168,7 +178,7 @@ export class BackgroundWorkController {
     const now = new Date().toISOString();
     const ctx = ctxOverride ?? BackgroundWorkController.context;
     if (!ctx) {
-      return {
+      const emptySnapshot: HarmonyBackgroundStateSnapshot = {
         supported: false,
         enabled: false,
         scheduler: { kind: 'harmony-workscheduler', status: 'unavailable' },
@@ -179,6 +189,7 @@ export class BackgroundWorkController {
         reason: 'HarmonyOS 上下文尚未就绪',
         updatedAt: now
       };
+      return emptySnapshot;
     }
 
     const config = readJsonPref<HarmonyBackgroundConfig | null>(ctx, KEY_CONFIG, null);
@@ -201,7 +212,7 @@ export class BackgroundWorkController {
         ? 'ready'
         : 'missing';
 
-    return {
+    const snapshot: HarmonyBackgroundStateSnapshot = {
       supported: true,
       enabled,
       scheduler: { kind: 'harmony-workscheduler', status },
@@ -217,6 +228,7 @@ export class BackgroundWorkController {
           : 'HarmonyOS WorkScheduler 后台巡检当前已关闭',
       updatedAt: now
     };
+    return snapshot;
   }
 
   public static async setConfig(
@@ -263,10 +275,11 @@ export class BackgroundWorkController {
       return false;
     }
     // 严格只落盘非敏感业务 scope，绝不保存密码/Cookie/Token
-    writeJsonPref(ctx, KEY_CONTEXT, {
+    const storedContext: HarmonyBackgroundContext = {
       studentId,
       loginMethod: payload.loginMethod ?? 'cas'
-    });
+    };
+    writeJsonPref(ctx, KEY_CONTEXT, storedContext);
     if (payload.config) {
       writeJsonPref(ctx, KEY_CONFIG, payload.config);
     }
@@ -284,7 +297,7 @@ export class BackgroundWorkController {
       prefs.deleteSync(KEY_CONTEXT);
       prefs.deleteSync(KEY_EVENTS);
       prefs.deleteSync(KEY_STATE);
-      prefs.flushSync();
+      prefs.flush().catch(() => {});
       try {
         workScheduler.stopWork(
           {
@@ -328,12 +341,13 @@ export class BackgroundWorkController {
     const config = readJsonPref<HarmonyBackgroundConfig | null>(ctx, KEY_CONFIG, null);
     const studentId = String(savedContext?.studentId ?? '').trim();
     if (studentId.length === 0) {
-      writeJsonPref(ctx, KEY_STATE, {
+      const missingState: StoredRuntimeState = {
         lastAttemptAt: nowIso,
         lastSuccessAt: null,
         lastResult: 'auth-expired',
         lastError: '尚未绑定学号上下文'
-      });
+      };
+      writeJsonPref(ctx, KEY_STATE, missingState);
       return 'auth-expired';
     }
 
@@ -350,14 +364,15 @@ export class BackgroundWorkController {
 
     try {
       const raw = await NativeCoreBridge.invokeCommand('run_background_silent_check', argsJson);
-      const envelope = JSON.parse(raw) as { ok?: boolean; data?: SilentCheckCoreResult; error?: string };
+      const envelope = JSON.parse(raw) as SilentCheckEnvelope;
       if (!envelope.ok || !envelope.data) {
-        writeJsonPref(ctx, KEY_STATE, {
+        const failedState: StoredRuntimeState = {
           lastAttemptAt: nowIso,
           lastSuccessAt: null,
           lastResult: 'network-error',
           lastError: envelope.error ?? '静默巡检返回失败'
-        });
+        };
+        writeJsonPref(ctx, KEY_STATE, failedState);
         return 'network-error';
       }
 
@@ -371,20 +386,22 @@ export class BackgroundWorkController {
         lastResult: 'unknown'
       });
       const succeeded = resultStatus === 'unchanged' || resultStatus === 'changed';
-      writeJsonPref(ctx, KEY_STATE, {
+      const nextState: StoredRuntimeState = {
         lastAttemptAt: nowIso,
         lastSuccessAt: succeeded ? nowIso : prev.lastSuccessAt,
         lastResult: resultStatus,
         lastError: envelope.data.error
-      });
+      };
+      writeJsonPref(ctx, KEY_STATE, nextState);
       return resultStatus;
     } catch (err) {
-      writeJsonPref(ctx, KEY_STATE, {
+      const errState: StoredRuntimeState = {
         lastAttemptAt: nowIso,
         lastSuccessAt: null,
         lastResult: 'network-error',
         lastError: String(err)
-      });
+      };
+      writeJsonPref(ctx, KEY_STATE, errState);
       return 'network-error';
     }
   }
@@ -404,10 +421,11 @@ export default class BackgroundSyncWorkAbility extends WorkSchedulerExtensionAbi
       lastSuccessAt: null,
       lastResult: 'unknown'
     });
-    writeJsonPref(this.context, KEY_STATE, {
+    const cancelledState: StoredRuntimeState = {
       lastAttemptAt: new Date().toISOString(),
       lastSuccessAt: prev.lastSuccessAt,
       lastResult: 'cancelled'
-    });
+    };
+    writeJsonPref(this.context, KEY_STATE, cancelledState);
   }
 }

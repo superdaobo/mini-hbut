@@ -1,7 +1,7 @@
 import { reactive, watch } from 'vue'
 import {
   invokeNative as invoke,
-  isTauriRuntime,
+  isNativeHostRuntime,
   readNativeBinaryFile,
   toNativeFileSrc
 } from '../platform/native'
@@ -221,7 +221,7 @@ const normalizeSettings = (raw: unknown): FontState => {
 
 const state = reactive<FontState>(normalizeSettings(loadStoredSettings()))
 
-const isTauri = () => isTauriRuntime()
+const isTauri = () => isNativeHostRuntime()
 
 const fontLoadingTasks = new Map<FontKey, Promise<boolean>>()
 

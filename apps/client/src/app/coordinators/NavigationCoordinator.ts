@@ -37,7 +37,7 @@ import {
   resolveModuleHostPreviewSource
 } from '../../utils/more_modules'
 import { sanitizeModuleLaunchUrl } from '../../utils/more_modules/launch_url'
-import { exitNativeApp, getCurrentNativeWindow, isTauriRuntime } from '../../platform/native'
+import { exitNativeApp, getCurrentNativeWindow, isNativeHostRuntime } from '../../platform/native'
 import { isDesktopLike as detectDesktopLike, isIOSLike as detectIOSLike } from '../../platform/runtime'
 import { MODULE_HOST_SESSION_KEY, HOME_SCROLL_STORAGE_KEY } from '../state/constants'
 import { useUiSettings } from '../../utils/ui_settings'
@@ -49,7 +49,7 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
   const { state } = runtime
   const isIOSLike = detectIOSLike()
   const isDesktopLike = detectDesktopLike()
-  const hasTauri = isTauriRuntime()
+  const hasTauri = isNativeHostRuntime()
 
   // #1408：记录进入「应用中心」与「湖工游乐场」前的来源页，避免回退误入 MoreView 自动转发死循环
   let appCenterReturnView: 'home' | 'me' = 'me'

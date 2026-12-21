@@ -30,6 +30,17 @@ export const isLikelyIOSUserAgent = () =>
 export const isLikelyAndroidUserAgent = () =>
   /android/i.test(String(globalThis?.navigator?.userAgent || ''))
 
+export const isLikelyHarmonyUserAgent = () =>
+  isHarmonyRuntime() || /openharmony|harmonyos/i.test(String(globalThis?.navigator?.userAgent || ''))
+
+/**
+ * 获取本地 HTTP / 进程内 Scheme Bridge 基址：
+ * - Tauri 五端：走本地 127.0.0.1:4399 环回桥；
+ * - HarmonyOS NEXT：走同源 `/bridge`（由 ArkWeb WebSchemeHandler 内存转发至 Rust，零明文 TCP 端口）；
+ * - 浏览器/预览：走相对 `/bridge`。
+ */
+export const getLocalBridgeBase = () => (isTauriRuntime() ? 'http://127.0.0.1:4399' : '/bridge')
+
 export const isTauriDesktopRuntime = () =>
   isTauriRuntime() && !isLikelyIOSUserAgent() && !isLikelyAndroidUserAgent()
 

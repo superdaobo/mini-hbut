@@ -7,7 +7,7 @@
  * - 门户 CAS → 学习通 SSO（不二次登录）
  */
 import { computed, onMounted, ref } from 'vue'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { platformBridge } from '../platform'
 import { isMobileLike } from '../platform/runtime'
 import { openExternal } from '../utils/external_link'
@@ -119,7 +119,7 @@ let loadSeq = 0
 /** 入班成功后短时忽略 not_joined，避免学习通侧延迟导致刚加入又被清缓存 */
 let suppressNotJoinedUntil = 0
 
-const hasTauri = isTauriRuntime()
+const hasTauri = isNativeHostRuntime()
 
 const courseTitle = computed(() => {
   const p = activeClass.value || preview.value

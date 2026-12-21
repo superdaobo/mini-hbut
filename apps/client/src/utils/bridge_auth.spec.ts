@@ -5,7 +5,8 @@ const isTauriRuntimeMock = vi.fn()
 
 vi.mock('../platform/native', () => ({
   invokeNative: (...args: unknown[]) => invokeNativeMock(...args),
-  isTauriRuntime: () => isTauriRuntimeMock()
+  isTauriRuntime: () => isTauriRuntimeMock(),
+  isNativeHostRuntime: () => isTauriRuntimeMock()
 }))
 
 const loadModule = async () => {

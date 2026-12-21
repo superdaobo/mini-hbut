@@ -9,7 +9,8 @@
  * - 仅当本地接入层明确拒绝旧令牌，且原生层确认已轮换时，允许只读操作重试一次。
  */
 
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
+import { isHarmonyRuntime } from '../platform/runtime'
 
 const BRIDGE_SESSION_TOKEN_COMMAND = 'bridge_session_token'
 
@@ -26,7 +27,7 @@ export const resetBridgeSessionToken = (): void => {
 
 /** 取当前窗口的 Bridge 会话令牌；取不到返回 null（不抛错）。 */
 export const getBridgeSessionToken = async (): Promise<string | null> => {
-  if (!isTauriRuntime()) return null
+  if (!isNativeHostRuntime()) return null
   if (cachedToken) return cachedToken
   if (inflight) return inflight
 
@@ -90,8 +91,23 @@ export const withBridgeAuthHeaders = async (
 }
 
 const localBridgeUrl = (url: string) => {
+  const trimmed = String(url || '').trim()
+  if (
+    isHarmonyRuntime() &&
+    (trimmed === '/bridge' || trimmed.startsWith('/bridge/') || trimmed.startsWith('/bridge?'))
+  ) {
+    return true
+  }
   try {
-    const target = new URL(url)
+    const target = new URL(trimmed)
+    if (
+      isHarmonyRuntime() &&
+      target.protocol === 'minihbut-app:' &&
+      target.hostname === 'localhost' &&
+      (target.pathname === '/bridge' || target.pathname.startsWith('/bridge/'))
+    ) {
+      return true
+    }
     return target.protocol === 'http:' && target.port === '4399' &&
       (target.hostname === '127.0.0.1' || target.hostname === 'localhost') &&
       !target.username && !target.password
@@ -107,7 +123,7 @@ export type BridgeRequest = RequestInit & {
 
 export const bridgeFetch = async (url: string, init: BridgeRequest = {}): Promise<Response> => {
   const { readOnly, ...options } = init
-  if (!localBridgeUrl(url) || !isTauriRuntime()) return fetch(url, options)
+  if (!localBridgeUrl(url) || !isNativeHostRuntime()) return fetch(url, options)
   const send = (token: string | null) => fetch(url, { ...options, headers: authorized(options.headers, token) })
   const token = await getBridgeSessionToken()
   const response = await send(token)

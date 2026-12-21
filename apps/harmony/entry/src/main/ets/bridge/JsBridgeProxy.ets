@@ -24,6 +24,7 @@ import {
   ReminderNotificationService,
   ScheduleReminderPayload
 } from '../notification/ReminderNotificationService';
+import { WindowMetricsAdapter } from '../ux/WindowMetricsAdapter';
 
 export const JS_BRIDGE_NATIVE_NAME: string = '__MINIHBUT_OHOS_NATIVE__';
 export const JS_BRIDGE_PUBLIC_NAME: string = '__MINIHBUT_OHOS__';
@@ -49,7 +50,9 @@ export const JS_BRIDGE_ASYNC_METHODS: string[] = [
   'shareLinkOrFile',
   'getAppVersion',
   'exitApp',
-  'consumePendingDeepLinks'
+  'consumePendingDeepLinks',
+  'setSystemBarTone',
+  'getBridgeSessionToken'
 ];
 
 export class HarmonyJsBridgeObject {
@@ -174,6 +177,14 @@ export class HarmonyJsBridgeObject {
   public async consumePendingDeepLinks(): Promise<string[]> {
     return DeepLinkRouter.consumePendingDeepLinks();
   }
+
+  public async setSystemBarTone(tone: string): Promise<boolean> {
+    return WindowMetricsAdapter.setSystemBarTone(tone);
+  }
+
+  public async getBridgeSessionToken(): Promise<string> {
+    return NativeCoreBridge.getBridgeSessionToken();
+  }
 }
 
 /**
@@ -265,7 +276,9 @@ export function buildOhosBridgeBootstrapScript(): string {
     shareLinkOrFile: function(target, title) { return Promise.resolve(nativeBridge.shareLinkOrFile(String(target || ''), typeof title === 'string' ? title : '')); },
     getAppVersion: function() { return Promise.resolve(nativeBridge.getAppVersion()); },
     exitApp: function() { return Promise.resolve(nativeBridge.exitApp()); },
-    consumePendingDeepLinks: function() { return Promise.resolve(nativeBridge.consumePendingDeepLinks()); }
+    consumePendingDeepLinks: function() { return Promise.resolve(nativeBridge.consumePendingDeepLinks()); },
+    setSystemBarTone: function(tone) { return Promise.resolve(nativeBridge.setSystemBarTone(String(tone || 'light'))); },
+    getBridgeSessionToken: function() { return Promise.resolve(nativeBridge.getBridgeSessionToken()); }
   };
   Object.defineProperty(window, '${JS_BRIDGE_PUBLIC_NAME}', {
     value: api,

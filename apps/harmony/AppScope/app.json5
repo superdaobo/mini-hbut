@@ -1,8 +1,8 @@
 {
   "app": {
-    "bundleName": "com.hbut.mini",
-    "vendor": "Mini-HBUT",
-    "versionCode": 1050000,
+    "bundleName": "com.hbut.mini.hm",
+    "vendor": "MiliCampus",
+    "versionCode": 1050002,
     "versionName": "1.5.0",
     "icon": "$media:app_icon",
     "label": "$string:app_name"

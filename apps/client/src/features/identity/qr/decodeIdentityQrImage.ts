@@ -8,7 +8,7 @@
 //   - 图片字节只在本机 Rust 进程内解码，绝不上传服务器；
 //   - 解码失败/无二维码只返回 null，调用方一律显示通用文案（不回显底层错误）。
 
-import { invokeNative, isTauriRuntime } from '../../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../../platform/native'
 
 /** 本地解码失败（图片损坏/无二维码/平台不支持）统一返回 null */
 export type IdentityQrDecodeResult = { url: string } | null
@@ -22,7 +22,7 @@ export const decodeIdentityQrImage = async (
   bytes: Uint8Array,
   mime: string
 ): Promise<IdentityQrDecodeResult> => {
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     return null
   }
   try {

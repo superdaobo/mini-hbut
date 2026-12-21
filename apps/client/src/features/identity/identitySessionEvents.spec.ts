@@ -24,10 +24,14 @@
 //   - 假 JWT 可解码但内容全假（零泄露：token 只进断言，不进日志/文案）。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../../platform/native', () => ({
-  invokeNative: vi.fn(),
-  isTauriRuntime: vi.fn(() => true)
-}))
+vi.mock('../../platform/native', () => {
+  const isTauri = vi.fn(() => true)
+  return {
+    invokeNative: vi.fn(),
+    isTauriRuntime: isTauri,
+    isNativeHostRuntime: () => isTauri()
+  }
+})
 
 vi.mock('../../utils/toast', () => ({
   showToast: vi.fn()

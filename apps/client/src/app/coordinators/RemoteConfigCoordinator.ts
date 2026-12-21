@@ -8,7 +8,7 @@ import {
 } from '../../utils/remote_config.js'
 import { compareVersions, getCurrentVersion } from '../../utils/updater.js'
 import { allowsInAppGithubUpdater } from '../../config/app_store_policy'
-import { invokeNative, isTauriRuntime } from '../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../platform/native'
 import { isWebsiteDemoBuild } from '../../utils/website_demo_boot.js'
 import { applyRemoteScheduleUploadEndpoint } from '../../utils/schedule_upload_endpoint'
 import { openExternal, isHttpLink } from '../../utils/external_link'
@@ -155,7 +155,7 @@ export const createRemoteConfigCoordinator = (runtime: AppRuntime): RemoteConfig
   }
 
   const primeOcrEndpointFromCache = async () => {
-    if (!isTauriRuntime()) return
+    if (!isNativeHostRuntime()) return
     const cached = getStoredOcrConfig()
     try {
       await invokeNative('set_ocr_runtime_config', {

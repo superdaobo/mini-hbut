@@ -128,6 +128,41 @@ function extractPathname(pathAndQuery: string): string {
   return qIdx >= 0 ? pathAndQuery.substring(0, qIdx) : pathAndQuery;
 }
 
+function isTextLikeMime(mime: string): boolean {
+  const lower = mime.toLowerCase();
+  return (
+    lower.startsWith('text/') ||
+    lower.includes('javascript') ||
+    lower.includes('json') ||
+    lower.includes('xml') ||
+    lower.includes('svg')
+  );
+}
+
+function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+    return bytes.buffer as ArrayBuffer;
+  }
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+function setHeaderSafely(
+  response: webview.WebSchemeHandlerResponse,
+  name: string,
+  value: string
+): void {
+  const cleanName = String(name ?? '').trim();
+  const cleanValue = String(value ?? '');
+  if (cleanName.length === 0) {
+    return;
+  }
+  try {
+    response.setHeaderByName(cleanName, cleanValue, true);
+  } catch {
+    // 忽略个别不允许覆盖的底层响应头，避免中断正常响应
+  }
+}
+
 function finishTextResponse(
   handler: webview.WebResourceHandler,
   status: number,
@@ -140,13 +175,15 @@ function finishTextResponse(
   response.setStatusText(statusText);
   response.setMimeType(contentType.split(';')[0].trim());
   response.setEncoding('utf-8');
-  response.setHeaderByName('Content-Type', contentType, true);
-  response.setHeaderByName('X-Content-Type-Options', 'nosniff', true);
-  response.setHeaderByName('Access-Control-Allow-Origin', HARMONY_ORIGIN, true);
+  setHeaderSafely(response, 'Content-Type', contentType);
+  setHeaderSafely(response, 'X-Content-Type-Options', 'nosniff');
+  setHeaderSafely(response, 'Access-Control-Allow-Origin', HARMONY_ORIGIN);
   const encoder = new util.TextEncoder();
   const bytes = encoder.encodeInto(body);
   handler.didReceiveResponse(response);
-  handler.didReceiveResponseBody(bytes.buffer as ArrayBuffer);
+  if (bytes.byteLength > 0) {
+    handler.didReceiveResponseBody(toExactArrayBuffer(bytes));
+  }
   handler.didFinish();
 }
 
@@ -237,20 +274,26 @@ export function createHarmonySchemeHandler(
             }
             const data = envelope.data;
             const resp = new webview.WebSchemeHandlerResponse();
+            const mime = (data.contentType || 'application/octet-stream').split(';')[0].trim();
             resp.setStatus(data.status);
             resp.setStatusText(data.status >= 200 && data.status < 300 ? 'OK' : 'Error');
-            resp.setMimeType((data.contentType || 'application/octet-stream').split(';')[0].trim());
-            resp.setEncoding('utf-8');
+            resp.setMimeType(mime);
+            if (isTextLikeMime(mime)) {
+              resp.setEncoding('utf-8');
+            }
             const respKeys = Object.keys(data.headers);
             for (let i = 0; i < respKeys.length; i++) {
               const k = respKeys[i];
-              resp.setHeaderByName(k, data.headers[k], true);
+              setHeaderSafely(resp, k, data.headers[k]);
             }
-            resp.setHeaderByName('X-Content-Type-Options', 'nosniff', true);
-            resp.setHeaderByName('Access-Control-Allow-Origin', HARMONY_ORIGIN, true);
-            const bodyBytes = base64Helper.decodeSync(data.bodyBase64);
+            setHeaderSafely(resp, 'X-Content-Type-Options', 'nosniff');
+            setHeaderSafely(resp, 'Access-Control-Allow-Origin', HARMONY_ORIGIN);
+            const hasBody = typeof data.bodyBase64 === 'string' && data.bodyBase64.length > 0;
+            const bodyBytes = hasBody ? base64Helper.decodeSync(data.bodyBase64) : new Uint8Array(0);
             resourceHandler.didReceiveResponse(resp);
-            resourceHandler.didReceiveResponseBody(bodyBytes.buffer as ArrayBuffer);
+            if (bodyBytes.byteLength > 0) {
+              resourceHandler.didReceiveResponseBody(toExactArrayBuffer(bodyBytes));
+            }
             resourceHandler.didFinish();
           })
           .catch((err: Object) => {
@@ -284,21 +327,26 @@ export function createHarmonySchemeHandler(
 
       const serveRawBytes = (servedPath: string, bytes: Uint8Array): void => {
         const mime = inferMimeType(servedPath);
+        const mimeBase = mime.split(';')[0].trim();
         const resp = new webview.WebSchemeHandlerResponse();
         resp.setStatus(200);
         resp.setStatusText('OK');
-        resp.setMimeType(mime.split(';')[0].trim());
-        resp.setEncoding('utf-8');
-        resp.setHeaderByName('Content-Type', mime, true);
-        resp.setHeaderByName('X-Content-Type-Options', 'nosniff', true);
-        resp.setHeaderByName('Access-Control-Allow-Origin', HARMONY_ORIGIN, true);
-        resp.setHeaderByName(
+        resp.setMimeType(mimeBase);
+        if (isTextLikeMime(mimeBase)) {
+          resp.setEncoding('utf-8');
+        }
+        setHeaderSafely(resp, 'Content-Type', mime);
+        setHeaderSafely(resp, 'X-Content-Type-Options', 'nosniff');
+        setHeaderSafely(resp, 'Access-Control-Allow-Origin', HARMONY_ORIGIN);
+        setHeaderSafely(
+          resp,
           'Cache-Control',
-          servedPath === 'index.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
-          true
+          servedPath === 'index.html' ? 'no-cache' : 'public, max-age=31536000, immutable'
         );
         resourceHandler.didReceiveResponse(resp);
-        resourceHandler.didReceiveResponseBody(bytes.buffer as ArrayBuffer);
+        if (bytes.byteLength > 0) {
+          resourceHandler.didReceiveResponseBody(toExactArrayBuffer(bytes));
+        }
         resourceHandler.didFinish();
       };
 

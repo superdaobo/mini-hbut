@@ -5,7 +5,7 @@ import {
   bridgeGet,
   bridgePost,
   errorMessage,
-  hasTauri,
+  hasNativeHost,
   invoke,
   mockError,
   mockResponse,
@@ -43,7 +43,7 @@ export const get = async (url: string, config: JsonObject = {}) => {
 
         if (url.includes('/v2/semesters')) {
             try {
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_semesters');
                     return mockResponse(unwrapBridge(res));
                 }
@@ -57,7 +57,7 @@ export const get = async (url: string, config: JsonObject = {}) => {
         // 全校课表 - 选项
         if (url.includes('/v2/qxzkb/options')) {
             try {
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const payload = await bridgeGet('/qxzkb/options');
                     return mockResponse(unwrapBridge(payload));
                 }
@@ -71,7 +71,7 @@ export const get = async (url: string, config: JsonObject = {}) => {
         // 教学楼列?
         if (url.includes('/v2/classroom/buildings')) {
             try {
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_classroom_buildings');
                     return mockResponse(unwrapBridge(res));
                 }

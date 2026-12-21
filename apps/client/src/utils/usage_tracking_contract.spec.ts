@@ -34,7 +34,8 @@ vi.mock('./debug_logger', () => ({
 }))
 vi.mock('../platform/native', () => ({
   invokeNative: vi.fn(),
-  isTauriRuntime: () => false
+  isTauriRuntime: () => false,
+  isNativeHostRuntime: () => false
 }))
 vi.mock('./cloud_sync', () => ({
   getCloudSyncRuntimeConfig: () => ({

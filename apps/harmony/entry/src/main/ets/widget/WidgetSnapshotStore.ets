@@ -87,7 +87,7 @@ function readFormRegistry(prefs: preferences.Preferences): Record<string, string
 
 function writeFormRegistry(prefs: preferences.Preferences, map: Record<string, string>): void {
   prefs.putSync(KEY_FORM_REGISTRY, JSON.stringify(map));
-  prefs.flushSync();
+  prefs.flush().catch(() => {});
 }
 
 export function buildScheduleCardData(rawJson: string): ScheduleCardBindingData {
@@ -248,8 +248,15 @@ export class WidgetSnapshotStore {
   public static unregisterForm(context: common.Context, formId: string): void {
     const prefs = getPrefsSync(context);
     const map = readFormRegistry(prefs);
-    delete map[formId];
-    writeFormRegistry(prefs, map);
+    const next: Record<string, string> = {};
+    const keys = Object.keys(map);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k !== formId) {
+        next[k] = map[k];
+      }
+    }
+    writeFormRegistry(prefs, next);
   }
 
   public static buildBindingDataForForm(
@@ -316,32 +323,32 @@ export class WidgetSnapshotStore {
     switch (kind) {
       case 'schedule':
         prefs.putSync(KEY_SCHEDULE, payloadJson);
-        prefs.flushSync();
+        prefs.flush().catch(() => {});
         WidgetSnapshotStore.refreshRegisteredForms(context, FORM_NAME_SCHEDULE);
         break;
       case 'electricity':
         prefs.putSync(KEY_ELECTRICITY, payloadJson);
-        prefs.flushSync();
+        prefs.flush().catch(() => {});
         WidgetSnapshotStore.refreshRegisteredForms(context, FORM_NAME_ELECTRICITY);
         break;
       case 'exam':
         prefs.putSync(KEY_EXAM, payloadJson);
-        prefs.flushSync();
+        prefs.flush().catch(() => {});
         WidgetSnapshotStore.refreshRegisteredForms(context, FORM_NAME_EXAM);
         break;
       case 'events':
         prefs.putSync(KEY_EVENTS, payloadJson);
-        prefs.flushSync();
+        prefs.flush().catch(() => {});
         WidgetSnapshotStore.refreshRegisteredForms(context, FORM_NAME_SCHEDULE);
         break;
       case 'theme_color':
         prefs.putSync(KEY_THEME_COLOR, payloadJson);
-        prefs.flushSync();
+        prefs.flush().catch(() => {});
         WidgetSnapshotStore.refreshRegisteredForms(context);
         break;
       case 'theme_mode':
         prefs.putSync(KEY_THEME_MODE, payloadJson);
-        prefs.flushSync();
+        prefs.flush().catch(() => {});
         WidgetSnapshotStore.refreshRegisteredForms(context);
         break;
       case 'refresh':

@@ -2,15 +2,15 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "Mini-HBUT 校园助手鸿蒙原生入口模块"
+      "value": "觅里校园 校园助手鸿蒙原生入口模块"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "Mini-HBUT 主界面容器"
+      "value": "觅里校园 主界面容器"
     },
     {
       "name": "EntryAbility_label",
-      "value": "Mini-HBUT"
+      "value": "觅里校园"
     },
     {
       "name": "permission_internet_reason",
@@ -18,7 +18,7 @@
     },
     {
       "name": "form_ability_label",
-      "value": "Mini-HBUT 桌面服务卡片"
+      "value": "觅里校园 桌面服务卡片"
     },
     {
       "name": "form_ability_desc",
@@ -54,7 +54,7 @@
     },
     {
       "name": "work_ability_label",
-      "value": "Mini-HBUT 后台静默巡检"
+      "value": "觅里校园 后台静默巡检"
     },
     {
       "name": "work_ability_desc",

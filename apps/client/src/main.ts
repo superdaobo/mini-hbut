@@ -16,7 +16,7 @@ import { migrateLegacyBackgroundState } from './utils/legacy_background_migratio
 import { migrateLegacyGameRankContexts } from './utils/game_center/legacy_rank_context_migration'
 import { initDebugLogger, pushDebugLog } from './utils/debug_logger'
 import { installGlobalErrorCapture, attachVueErrorCapture } from './utils/crash_reporter'
-import { invokeNative, isTauriRuntime } from './platform/native'
+import { invokeNative, isNativeHostRuntime, isTauriRuntime } from './platform/native'
 import { bootstrapWebsiteDemoIfNeeded } from './utils/website_demo_boot.js'
 import { ensureMaterialSymbolsFont, loadLocalIconFonts } from './utils/icon_fonts'
 import { markBootMetric } from './utils/boot_metrics.js'
@@ -134,7 +134,7 @@ const runDeferredInitializers = () => {
  * 拿不到（非 Tauri / 命令失败 / 字段缺失）时静默跳过，报告侧显示「证据不足」而不是猜。
  */
 const recordNativeUptime = () => {
-  if (!isTauriRuntime()) return
+  if (!isNativeHostRuntime()) return
   void invokeNative<{ runtime_log?: { uptime_ms?: number; started_at_epoch_ms?: number } } | null>(
     'get_runtime_diag'
   )

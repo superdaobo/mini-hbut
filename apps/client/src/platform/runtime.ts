@@ -120,14 +120,24 @@ export const isAndroidLike = () => {
 }
 
 /**
- * 是否桌面类设备（非 iOS 且非 Android）。
+ * 是否鸿蒙（HarmonyOS NEXT / OpenHarmony）设备。
  */
-export const isDesktopLike = () => !isIOSLike() && !isAndroidLike()
+export const isHarmonyLike = () => {
+  if (isHarmonyRuntime()) return true
+  const nav = globalThis.navigator
+  if (!nav) return false
+  return /OpenHarmony|HarmonyOS/i.test(String(nav.userAgent || ''))
+}
 
 /**
- * 是否移动类设备（iOS 或 Android）。
+ * 是否桌面类设备（非 iOS、非 Android 且非 HarmonyOS 移动设备）。
  */
-export const isMobileLike = () => isIOSLike() || isAndroidLike()
+export const isDesktopLike = () => !isIOSLike() && !isAndroidLike() && !isHarmonyLike()
+
+/**
+ * 是否移动类设备（iOS、Android 或 HarmonyOS）。
+ */
+export const isMobileLike = () => isIOSLike() || isAndroidLike() || isHarmonyLike()
 
 export interface DeviceCapabilityProbe {
   prefersReducedMotion?: boolean
@@ -198,7 +208,7 @@ export const isLiquidGlassSupported = (probe?: DeviceCapabilityProbe): boolean =
   const mobile =
     typeof probe?.mobile === 'boolean'
       ? probe.mobile
-      : /Android|iPad|iPhone|iPod/i.test(ua) || isMobileLike()
+      : /Android|iPad|iPhone|iPod|OpenHarmony|HarmonyOS/i.test(ua) || isMobileLike()
 
   const hardwareConcurrency =
     typeof probe?.hardwareConcurrency === 'number'
@@ -273,8 +283,8 @@ export const isLowCapabilityWebView = (probe?: DeviceCapabilityProbe): boolean =
     typeof probe?.mobile === 'boolean'
       ? probe.mobile
       : typeof probe?.userAgent === 'string'
-        ? /Android|iPad|iPhone|iPod/i.test(ua)
-        : /Android|iPad|iPhone|iPod/i.test(ua) || isMobileLike()
+        ? /Android|iPad|iPhone|iPod|OpenHarmony|HarmonyOS/i.test(ua)
+        : /Android|iPad|iPhone|iPod|OpenHarmony|HarmonyOS/i.test(ua) || isMobileLike()
 
   const hardwareConcurrency =
     typeof probe?.hardwareConcurrency === 'number'

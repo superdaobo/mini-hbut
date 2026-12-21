@@ -21,17 +21,19 @@
 
 :root {
   --app-vh: 1vh;
-  /* #810：顶部安全区三层取值（取最大）：
+  /* #810：顶部安全区多层取值（取最大）：
      - --android-safe-top：Android 原生（MainActivity）注入的 statusBars 高度（WebView 中 env 恒 0）
+     - --harmony-safe-top：HarmonyOS ArkWeb（WindowMetricsAdapter）注入的顶部避让区高度
      - env(safe-area-inset-top)：iOS WKWebView 真实值
      - --app-safe-top-fallback：iOS-like 且 env 为 0 时的 44px 兜底（.ios-safe 类注入） */
   --app-safe-top-fallback: 0px;
   --app-safe-top: max(
     var(--android-safe-top, 0px),
+    var(--harmony-safe-top, 0px),
     env(safe-area-inset-top, 0px),
     var(--app-safe-top-fallback, 0px)
   );
-  --app-safe-bottom-fallback: 0px;
+  --app-safe-bottom-fallback: var(--harmony-safe-bottom, 0px);
   --app-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--app-safe-bottom-fallback, 0px));
   --ui-primary: #2563eb;
   --ui-secondary: #06b6d4;

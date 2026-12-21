@@ -5,6 +5,7 @@ import {
   loadPortalRememberedPassword
 } from '../utils/credential_storage.js'
 import { invokeNative, isTauriRuntime } from '../platform/native'
+import { isHarmonyRuntime } from '../platform/runtime'
 
 const CHAOXING_REMEMBER_KEY = 'hbu_cx_remember'
 const CHAOXING_ACCOUNT_KEY = 'hbu_cx_account'
@@ -28,7 +29,7 @@ export async function loadPortalStoredPassword() {
     if (password) return { username, password, backendRestorable: false }
   }
   // 未勾选或密钥环缺失：后端 DB 仍无条件保存密码，可静默重登
-  if (isTauriRuntime()) {
+  if (isTauriRuntime() || isHarmonyRuntime()) {
     try {
       const restorable = await invokeNative('has_restorable_credentials', {
         studentId: username

@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { TModal } from '../templates'
 import { useQrScanner } from '../../composables/useQrScanner'
-import { isTauriRuntime } from '../../platform/native'
+import { isTauriDesktopRuntime } from '../../platform/native'
 import QrScreenSelectOverlay from './QrScreenSelectOverlay.vue'
 
 const props = defineProps({
@@ -24,7 +24,7 @@ const processing = ref(false)
 const showScreenOverlay = ref(false)
 const fileInputRef = ref(null)
 
-const isDesktop = isTauriRuntime()
+const isDesktop = isTauriDesktopRuntime()
 
 const handlePasteSubmit = async () => {
   const raw = urlInput.value.trim().replace(/&amp;/g, '&')

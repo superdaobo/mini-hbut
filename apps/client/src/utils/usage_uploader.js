@@ -1,4 +1,4 @@
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { getCloudSyncRuntimeConfig } from './cloud_sync'
 import { pushDebugLog } from './debug_logger'
 import {
@@ -235,7 +235,7 @@ const requestUsageStats = async (path, { method = 'GET', body, config, skipChall
 }
 
 const collectPendingBatch = async (studentId, deviceId) => {
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     return await invokeNative('usage_stats_list_pending_upload', {
       studentId,
       deviceId,
@@ -252,7 +252,7 @@ const collectPendingBatch = async (studentId, deviceId) => {
 
 const markBatchUploaded = async (studentId, eventIds, sessionIds) => {
   const uploadedAt = Date.now()
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     await invokeNative('usage_stats_mark_uploaded', {
       eventIds,
       sessionIds,

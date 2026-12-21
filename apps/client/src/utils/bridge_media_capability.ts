@@ -11,6 +11,7 @@
  */
 
 import { getBridgeSessionToken } from './bridge_auth'
+import { isHarmonyRuntime } from '../platform/runtime'
 
 /** 与 Rust 侧前缀保持一致（`MEDIA_CAP_PREFIX`）。 */
 const MEDIA_CAP_PREFIX = 'media'
@@ -60,7 +61,9 @@ export const buildMediaCapabilityUrl = async (
   const token = await getBridgeSessionToken()
   if (!token) return target
 
-  const origin = (options.origin || 'http://127.0.0.1:4399').replace(/\/$/, '')
+  const origin = (
+    options.origin || (isHarmonyRuntime() ? '/bridge' : 'http://127.0.0.1:4399')
+  ).replace(/\/$/, '')
   const ttl = options.ttlSeconds ?? MEDIA_CAPABILITY_TTL_SECONDS
   const now = options.now ?? Math.floor(Date.now() / 1000)
   const exp = now + ttl

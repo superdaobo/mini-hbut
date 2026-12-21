@@ -9,7 +9,7 @@ import {
   asRecord,
   bridgePost,
   errorMessage,
-  hasTauri,
+  hasNativeHost,
   invoke,
   mockError,
   mockResponse,
@@ -41,7 +41,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         const authResponse = await handleAuthPost(url, data);
         if (authResponse) return authResponse;
         if (url.includes('/v2/quick_fetch')) {
-            if (!hasTauri) {
+            if (!hasNativeHost()) {
                 const res = await bridgePost('/sync_grades', {
                     current_only: !!data?.teacher_current_only
                 });
@@ -57,7 +57,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/grade_teacher_cache')) {
             try {
-                if (hasTauri) {
+                if (hasNativeHost()) {
                     const payload = await invoke('get_grade_teacher_cache', {
                         studentId: data?.student_id || data?.studentId || null
                     });
@@ -70,7 +70,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/grade_teachers/current')) {
             try {
-                if (hasTauri) {
+                if (hasNativeHost()) {
                     const payload = await invoke('sync_grade_teachers_current_semester');
                     return mockResponse(payload);
                 }
@@ -81,7 +81,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/schedule/query')) {
             let schedule: JsonObject = {};
-            if (!hasTauri) {
+            if (!hasNativeHost()) {
                 const res = await bridgePost('/sync_schedule', data || {});
                 if (res?.success && res?.data) {
                     schedule = { success: true, ...(asRecord(res.data)) };
@@ -109,7 +109,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/schedule/custom/list_all')) {
             try {
-                if (hasTauri) {
+                if (hasNativeHost()) {
                     const payload = await invoke('list_all_custom_schedule_courses', {
                         studentId: data?.student_id || ''
                     });
@@ -129,7 +129,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
                 // #930：学期未知时不发起原生命令（其会以「semester 不能为空」拒绝）；
                 // 学期缺失语义上等价于「该学期没有自定义课程」。
                 const semester = String(data?.semester || '').trim();
-                if (hasTauri) {
+                if (hasNativeHost()) {
                     if (!semester) {
                         return mockResponse({ success: true, data: [] });
                     }
@@ -150,7 +150,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/schedule/custom/add')) {
             try {
-                if (hasTauri) {
+                if (hasNativeHost()) {
                     const payload = await invoke('add_custom_schedule_course', { req: data || {} });
                     fireCustomCourseReconcile();
                     return mockResponse(payload);
@@ -167,7 +167,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/schedule/custom/update')) {
             try {
-                if (hasTauri) {
+                if (hasNativeHost()) {
                     const payload = await invoke('update_custom_schedule_course', { req: data || {} });
                     fireCustomCourseReconcile();
                     return mockResponse(payload);
@@ -184,7 +184,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/schedule/custom/delete')) {
             try {
-                if (hasTauri) {
+                if (hasNativeHost()) {
                     const payload = await invoke('delete_custom_schedule_course', { req: data || {} });
                     fireCustomCourseReconcile();
                     return mockResponse(payload);
@@ -204,7 +204,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (scheduleEventResponse) return scheduleEventResponse;
         if (url.includes('/v2/schedule/export_calendar')) {
             try {
-                if (hasTauri) {
+                if (hasNativeHost()) {
                     const payload = await invoke('export_schedule_calendar', { req: data || {} });
                     return mockResponse({ success: true, ...payload });
                 }
@@ -221,7 +221,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
             try {
                 const { semester } = data;
                 let payload: unknown = null;
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_exams', { semester: semester || null });
                     if (!res?.success) {
                         return mockResponse({ success: false, error: errorMessage(res.error) || '获取考试失败' });
@@ -268,7 +268,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/ranking')) {
             try {
                 const { student_id, semester } = data;
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_ranking', { 
                         student_id: student_id || '',
                         semester: semester || '' 
@@ -286,7 +286,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/student_info')) {
             try {
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_student_info');
                     return mockResponse(unwrapBridge(res));
                 }
@@ -301,7 +301,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
                 const page = Number(data?.page) > 0 ? Number(data.page) : 1;
                 const pageSizeRaw = Number(data?.page_size ?? data?.pageSize);
                 const pageSize = pageSizeRaw > 0 ? pageSizeRaw : 10;
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_personal_login_access_info', {
                         page,
                         page_size: pageSize
@@ -325,7 +325,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
                     periods: data.periods || null,
                     building: data.building || null,
                 };
-                const result = hasTauri
+                const result = hasNativeHost()
                     ? await invoke('fetch_classrooms', filters)
                     : unwrapBridge(await bridgePost('/fetch_classrooms', filters));
                 return mockResponse(result);
@@ -336,7 +336,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/training_plan/options')) {
             try {
                 console.log('[Axios Adapter] Training plan options request');
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_training_plan_options');
                     return mockResponse(unwrapBridge(res));
                 }
@@ -352,7 +352,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
             try {
                 const yxid = data.yxid || data.kkyx || '';
                 console.log('[Axios Adapter] Training plan JYS request for yxid:', yxid);
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_training_plan_jys', { yxid });
                     return mockResponse(unwrapBridge(res));
                 }
@@ -366,7 +366,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/training_plan') && !url.includes('/options') && !url.includes('/jys')) {
             try {
                 console.log('[Axios Adapter] Training plan courses request:', JSON.stringify(data));
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_training_plan_courses', {
                         grade: data.grade || null,
                         kkxq: data.kkxq || null,
@@ -403,7 +403,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/library/dict')) {
             try {
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/library/dict', {});
                     return mockResponse(unwrapBridge(res));
                 }
@@ -415,7 +415,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/library/search')) {
             try {
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/library/search', { params: data || {} });
                     return mockResponse(unwrapBridge(res));
                 }
@@ -428,7 +428,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/library/detail')) {
             try {
                 const payloadData = data || {};
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/library/detail', {
                         title: payloadData.title || '',
                         isbn: payloadData.isbn || '',
@@ -449,7 +449,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/qxzkb/jcinfo')) {
             try {
                 const { xnxq } = data;
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/qxzkb/jcinfo', { xnxq });
                     return mockResponse(unwrapBridge(res));
                 }
@@ -462,7 +462,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/qxzkb/zyxx')) {
             try {
                 const { yxid, nj } = data;
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/qxzkb/zyxx', { yxid, nj });
                     return mockResponse(unwrapBridge(res));
                 }
@@ -475,7 +475,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/qxzkb/kkjys')) {
             try {
                 const { kkyxid } = data;
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/qxzkb/kkjys', { kkyxid });
                     return mockResponse(unwrapBridge(res));
                 }
@@ -488,7 +488,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/qxzkb/query')) {
             try {
                 const queryPayload = { ...data };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/qxzkb/query', queryPayload);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -500,7 +500,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/course_selection/overview')) {
             try {
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/course_selection/overview', {});
                     return mockResponse(unwrapBridge(res));
                 }
@@ -513,7 +513,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/course_selection/list')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/course_selection/list', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -526,7 +526,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/course_selection/end_time')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/course_selection/end_time', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -539,7 +539,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/course_selection/child_classes')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/course_selection/child_classes', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -552,7 +552,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/course_selection/selected_courses')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/course_selection/selected_courses', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -565,7 +565,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/course_selection/select')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/course_selection/select', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -578,7 +578,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/course_selection/withdraw')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/course_selection/withdraw', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -591,7 +591,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/course_selection/detail_intro')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/course_selection/detail_intro', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -604,7 +604,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/course_selection/detail_teacher')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/course_selection/detail_teacher', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -617,7 +617,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/online_learning/overview')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/overview', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -630,7 +630,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/online_learning/sync_now')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/sync_now', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -643,7 +643,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/online_learning/sync_runs')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/sync_runs', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -656,7 +656,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/online_learning/clear_cache')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/clear_cache', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -669,7 +669,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/chaoxing/session_status')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/session_status', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -682,7 +682,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/chaoxing/courses')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/courses', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -695,7 +695,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/chaoxing/course_outline')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/course_outline', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -711,7 +711,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         ) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/course_score', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -724,7 +724,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/chaoxing/course_progress')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/course_progress', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -737,7 +737,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/chaoxing/launch_url')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/launch_url', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -750,7 +750,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/yuketang/qr_login/create')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/yuketang/qr_login/create', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -763,7 +763,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/yuketang/qr_login/poll')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/yuketang/qr_login/poll', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -776,7 +776,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/yuketang/courses')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/yuketang/courses', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -789,7 +789,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/yuketang/course_outline')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/yuketang/course_outline', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -802,7 +802,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/yuketang/course_progress')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/yuketang/course_progress', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -815,7 +815,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/chaoxing/knowledge_cards')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/knowledge_cards', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -828,7 +828,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/chaoxing/video_status')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/video_status', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -841,7 +841,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/chaoxing/course_score')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/course_score', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -854,7 +854,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/chaoxing/report_progress')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/chaoxing/report_progress', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -867,7 +867,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/yuketang/course_chapters')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/yuketang/course_chapters', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -880,7 +880,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/yuketang/leaf_info')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/yuketang/leaf_info', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -893,7 +893,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/yuketang/heartbeat')) {
             try {
                 const payloadData = { ...(data || {}) };
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/online_learning/yuketang/heartbeat', payloadData);
                     return mockResponse(unwrapBridge(res));
                 }
@@ -917,7 +917,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
             };
             try {
                 let res: JsonObject = {};
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const bridge = await bridgePost('/electricity_query_account', {
                         payload: accountPayload, student_id: data.student_id
                     });
@@ -951,7 +951,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/calendar')) {
             try {
                 const { semester } = data;
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_calendar_data', { semester: semester || null });
                     return mockResponse(unwrapBridge(res));
                 }
@@ -966,7 +966,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/academic_progress')) {
             try {
                 const { fasz } = data;
-                if (!hasTauri) {
+                if (!hasNativeHost()) {
                     const res = await bridgePost('/fetch_academic_progress', { fasz: fasz || 1 });
                     return mockResponse(unwrapBridge(res));
                 }

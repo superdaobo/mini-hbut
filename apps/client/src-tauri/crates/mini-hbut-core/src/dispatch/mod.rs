@@ -19,10 +19,13 @@
 mod academic;
 mod auth;
 mod campus;
+mod chaoxing;
 mod electricity;
 mod params;
 mod schedule;
+mod services;
 mod system;
+mod teacher;
 
 use std::sync::{Arc, RwLock as StdRwLock};
 
@@ -66,6 +69,14 @@ pub const SUPPORTED_COMMANDS: &[&str] = &[
     "recognize_captcha",
     "login",
     "logout",
+    "portal_qr_init_login",
+    "portal_qr_check_status",
+    "portal_qr_confirm_login",
+    "chaoxing_qr_init_login",
+    "chaoxing_qr_refresh_login",
+    "chaoxing_qr_check_status",
+    "chaoxing_qr_confirm_login",
+    "chaoxing_password_login",
     "restore_session",
     "restore_latest_session",
     "refresh_session",
@@ -182,9 +193,135 @@ pub const SUPPORTED_COMMANDS: &[&str] = &[
     "clear_runtime_logs",
     "push_runtime_log",
     "get_runtime_diag",
+    "resource_share_direct_url_native",
+    "resource_share_fetch_file_payload_native",
+    "resource_share_list_dir_native",
+    "download_deyihei_font",
+    "download_deyihei_font_payload",
+    "download_remote_font_payload",
+    "cache_remote_image",
+    "usage_stats_record_event",
+    "usage_stats_end_session",
+    "usage_stats_upsert_device_profile",
+    "usage_stats_rebind_pending_identity",
+    "usage_stats_get_personal_summary",
+    "usage_stats_list_pending_upload",
+    "usage_stats_mark_uploaded",
+    "identity_device_status",
+    "identity_get_public_key",
+    "identity_revoke_current_device_local",
+    "identity_v2_service_base",
+    "identity_core_fetch",
+    "ensure_http_bridge",
+    "bridge_session_token",
+    "exit_app",
+    // ── 教师端全量只读域（25） ──
+    "teacher_profile_fetch",
+    "teacher_teaching_fetch",
+    "teacher_exams_fetch",
+    "teacher_notices_fetch",
+    "teacher_attendance_fetch",
+    "teacher_workload_fetch",
+    "teacher_workflow_fetch",
+    "teacher_exam_affairs_fetch",
+    "teacher_credits_fetch",
+    "teacher_adjustment_fetch",
+    "teacher_roster_fetch",
+    "teacher_grade_entry_fetch",
+    "teacher_schedule_lists_fetch",
+    "teacher_portal_cards_fetch",
+    "teacher_chaoxing_courses_fetch",
+    "teacher_chaoxing_analytics_fetch",
+    "teacher_chaoxing_scores_fetch",
+    "teacher_chaoxing_monitor_fetch",
+    "teacher_chaoxing_webview_url_fetch",
+    "teacher_class_schedule_fetch",
+    "teacher_room_schedule_fetch",
+    "teacher_roster_by_class_fetch",
+    "teacher_campus_code_fetch",
+    "teacher_one_code_overview_fetch",
+    "teacher_one_code_trades_fetch",
+    // ── 选课、评教、图书馆预约与体育场馆域（46） ──
+    "fetch_course_selection_overview",
+    "fetch_course_selection_list",
+    "fetch_course_selection_end_time",
+    "fetch_course_selection_child_classes",
+    "fetch_course_selection_selected_courses",
+    "select_course_selection_course",
+    "withdraw_course_selection_course",
+    "fetch_course_selection_detail_intro",
+    "fetch_course_selection_detail_teacher",
+    "teaching_eval_list",
+    "teaching_eval_form",
+    "teaching_eval_submit",
+    "library_reserve_list_apps",
+    "library_reserve_resolve_entry",
+    "library_reserve_resolve_all",
+    "library_reserve_item_info",
+    "library_reserve_time_list",
+    "library_reserve_item_setting",
+    "library_reserve_item_occupancy",
+    "library_reserve_my_reservations",
+    "library_reserve_user_view_flag",
+    "library_reserve_open_team",
+    "library_reserve_team_list",
+    "library_reserve_person_roles",
+    "library_reserve_dialog",
+    "library_reserve_submit",
+    "library_reserve_cancel",
+    "library_reserve_seat_config",
+    "library_reserve_seat_my_reservations",
+    "library_reserve_seat_entrance_config",
+    "library_reserve_seat_identity_verify",
+    "library_reserve_seat_i18n",
+    "library_reserve_seat_rooms",
+    "library_reserve_seat_levels",
+    "library_reserve_seat_time_range",
+    "library_reserve_seat_match",
+    "library_reserve_seat_submit_prepare",
+    "library_reserve_seat_submit",
+    "library_reserve_embed_proxy_url",
+    "sports_venue_bootstrap",
+    "sports_venue_detail",
+    "sports_venue_reserve",
+    "sports_venue_orders",
+    "sports_venue_records",
+    "sports_venue_pay",
+    "sports_venue_cancel_pay",
+    // ── 学习通课程、班级资料、待办学情与签到域（30） ──
+    "chaoxing_get_session_status",
+    "chaoxing_sso_get_diag",
+    "chaoxing_fetch_courses",
+    "chaoxing_fetch_course_outline",
+    "chaoxing_fetch_course_progress",
+    "chaoxing_get_knowledge_cards",
+    "chaoxing_get_video_status",
+    "chaoxing_fetch_course_score",
+    "chaoxing_fetch_tasks_all_courses",
+    "chaoxing_fetch_works_all_courses",
+    "chaoxing_fetch_exams_all_courses",
+    "chaoxing_resolve_task_url",
+    "chaoxing_fetch_study_record",
+    "chaoxing_class_ensure_sso",
+    "chaoxing_class_preview_invite",
+    "chaoxing_class_accept_invite",
+    "chaoxing_class_list_resources",
+    "chaoxing_class_resolve_resource",
+    "chaoxing_class_download_resource",
+    "chaoxing_checkin_list",
+    "chaoxing_checkin_submit_common",
+    "chaoxing_checkin_submit_location",
+    "chaoxing_checkin_upload_photo",
+    "chaoxing_checkin_submit_photo",
+    "chaoxing_checkin_submit_qrcode",
+    "chaoxing_checkin_submit_gesture",
+    "chaoxing_checkin_history",
+    "chaoxing_checkin_parse_qr_url",
+    "chaoxing_checkin_decode_qr_image",
+    "clear_chaoxing_data",
 ];
 
-/// 鸿蒙端明确不支持的桌面专属 / 合规禁止 / 二期命令（返回结构化 `UNSUPPORTED_ON_HARMONY`，永不 panic）。
+/// 鸿蒙端明确不支持的桌面专属 / 合规禁止命令（返回结构化 `UNSUPPORTED_ON_HARMONY`，永不 panic）。
 pub const UNSUPPORTED_ON_HARMONY_COMMANDS: &[&str] = &[
     // 桌面截屏与多窗口 / 内嵌子 WebView
     "chaoxing_checkin_capture_screen_qr",
@@ -200,37 +337,20 @@ pub const UNSUPPORTED_ON_HARMONY_COMMANDS: &[&str] = &[
     "library_reserve_embed_open",
     "library_reserve_embed_resize",
     "library_reserve_embed_close",
-    "library_reserve_embed_proxy_url",
     "chaoxing_embed_open",
     "chaoxing_embed_close",
     "chaoxing_embed_zoom",
     "chaoxing_embed_resize",
     "open_module_bundle_window",
     "open_file_with_system",
-    "exit_app",
-    // Android / Tauri 本地明文环回桥专属
+    // Android 专属设置
     "open_android_battery_settings",
-    "ensure_http_bridge",
-    "bridge_session_token",
     // 鸿蒙商店合规禁止的动态远程模块/热更新
     "prepare_module_bundle",
     "module_instance_register",
     "module_instance_unregister",
     "module_instances_clear",
     "module_session_fetch",
-    // 二期高风险写操作（选课 / 评教）
-    "fetch_course_selection_overview",
-    "fetch_course_selection_list",
-    "fetch_course_selection_end_time",
-    "fetch_course_selection_child_classes",
-    "fetch_course_selection_selected_courses",
-    "select_course_selection_course",
-    "withdraw_course_selection_course",
-    "fetch_course_selection_detail_intro",
-    "fetch_course_selection_detail_teacher",
-    "teaching_eval_list",
-    "teaching_eval_form",
-    "teaching_eval_submit",
 ];
 
 /// 分发器结构化错误类型（稳定机器可读 `code` + 人类可读中文说明）。
@@ -279,6 +399,8 @@ pub struct CoreDispatcher {
     context: CoreContext,
     client: Arc<RwLock<HbutClient>>,
     temp_upload_endpoint: Arc<StdRwLock<Option<String>>>,
+    checkin_state: Arc<chaoxing::CheckinRuntimeState>,
+    bridge_session_token: Arc<StdRwLock<Option<String>>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -303,7 +425,34 @@ impl CoreDispatcher {
             context,
             client: Arc::new(RwLock::new(client)),
             temp_upload_endpoint: Arc::new(StdRwLock::new(None)),
+            checkin_state: Arc::new(chaoxing::CheckinRuntimeState::new()),
+            bridge_session_token: Arc::new(StdRwLock::new(None)),
         })
+    }
+
+    /// 注入当前同进程内存态 Scheme Bridge 的高熵会话令牌，供 `bridge_session_token` 命令直接返回。
+    pub fn set_bridge_session_token(&self, token: impl Into<String>) {
+        if let Ok(mut guard) = self.bridge_session_token.write() {
+            let trimmed = token.into().trim().to_string();
+            *guard = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            };
+        }
+    }
+
+    /// 读取已绑定的内存态 Scheme Bridge 会话令牌。
+    pub(super) fn bridge_session_token(&self) -> Option<String> {
+        self.bridge_session_token
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    /// 读取学习通课堂签到运行时状态（进程内幂等表与 60s 缓存）。
+    fn checkin_state(&self) -> &chaoxing::CheckinRuntimeState {
+        self.checkin_state.as_ref()
     }
 
     /// 返回绑定的核心运行时上下文。
@@ -381,6 +530,12 @@ impl CoreDispatcher {
             campus::dispatch(self, cmd, args).await
         } else if system::COMMANDS.contains(&cmd) {
             system::dispatch(self, cmd, args).await
+        } else if teacher::COMMANDS.contains(&cmd) {
+            teacher::dispatch(self, cmd, args).await
+        } else if services::COMMANDS.contains(&cmd) {
+            services::dispatch(self, cmd, args).await
+        } else if chaoxing::COMMANDS.contains(&cmd) {
+            chaoxing::dispatch(self, cmd, args).await
         } else {
             None
         };

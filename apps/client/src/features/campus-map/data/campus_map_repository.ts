@@ -1,5 +1,5 @@
 import { getCachedData, setCachedData } from '../../../utils/api.js'
-import { invokeNative, isTauriRuntime } from '../../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../../platform/native'
 import type { CampusMapBundle } from '../types'
 import {
   CAMPUS_MAP_CACHE_KEY,
@@ -53,7 +53,7 @@ const withTimeout = async <T>(promise: Promise<T>, ms = CAMPUS_MAP_FETCH_TIMEOUT
 
 const fetchJsonNoStore = async (url: string) => {
   const requestUrl = withCacheBust(url)
-  if (isTauriRuntime()) {
+  if (isNativeHostRuntime()) {
     return withTimeout(invokeNative('fetch_remote_json', { url: requestUrl }) as Promise<unknown>)
   }
   const response = await withTimeout(

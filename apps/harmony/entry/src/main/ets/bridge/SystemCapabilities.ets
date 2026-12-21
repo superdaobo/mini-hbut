@@ -98,7 +98,7 @@ export class SystemCapabilities {
         action: 'ohos.want.action.sendData',
         uri: trimmed,
         parameters: {
-          title: title ?? 'Mini-HBUT'
+          title: title ?? '觅里校园'
         }
       };
       await ctx.startAbility(want);

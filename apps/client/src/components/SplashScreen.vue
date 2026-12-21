@@ -1,8 +1,10 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useI18n } from '../utils/app_i18n'
+import { getAppDisplayName } from '../config/app_store_policy'
 
 const { t } = useI18n()
+const appDisplayName = computed(() => getAppDisplayName())
 
 const props = defineProps({
   status: { type: String, default: 'connecting' },
@@ -97,9 +99,9 @@ onBeforeUnmount(() => {
         <!-- 校徽 + 标题 -->
         <div class="splash-brand" :class="{ 'brand-enter': logoReady }">
           <div class="splash-logo-ring">
-            <img :src="splashLogoSrc" alt="Mini-HBUT" class="splash-logo" @error="handleSplashLogoError" />
+            <img :src="splashLogoSrc" :alt="appDisplayName" class="splash-logo" @error="handleSplashLogoError" />
           </div>
-          <h1 class="splash-title">Mini-HBUT</h1>
+          <h1 class="splash-title">{{ appDisplayName }}</h1>
           <p class="splash-subtitle">{{ t('splash.subtitle') }}</p>
         </div>
 

@@ -151,6 +151,7 @@ pub fn init_core_with_ports(
         ports,
         config.extra_trusted_origins,
     ));
+    dispatcher.set_bridge_session_token(scheme_bridge.bridge_token());
 
     let status = OhosInitStatus {
         ready: true,

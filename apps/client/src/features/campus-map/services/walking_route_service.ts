@@ -1,6 +1,6 @@
 // #1163 T02：Bridge 会话令牌统一注入
 import { bridgeFetch } from '../../../utils/bridge_auth';
-import { isTauriRuntime } from '../../../platform/native'
+import { isHarmonyRuntime, isTauriRuntime } from '../../../platform/native'
 import { CAMPUS_MAP_DIRECTION_PROXY } from '../constants'
 import type { MapLatLng, WalkingRouteResult } from '../types'
 
@@ -30,8 +30,9 @@ export const decodeTencentPolyline = (coors: number[]): MapLatLng[] => {
 export const resolveCampusMapDirectionUrl = (proxyPath = CAMPUS_MAP_DIRECTION_PROXY) => {
   const path = String(proxyPath || CAMPUS_MAP_DIRECTION_PROXY).trim() || CAMPUS_MAP_DIRECTION_PROXY
   if (/^https?:\/\//i.test(path)) return path
-  if (!isTauriRuntime()) return path
   const normalized = path.startsWith('/') ? path : `/${path}`
+  if (isHarmonyRuntime()) return `/bridge${normalized}`
+  if (!isTauriRuntime()) return path
   return `${LOCAL_BRIDGE_ORIGIN}${normalized}`
 }
 

@@ -32,7 +32,7 @@ import { loadChaoxingStoredPassword, loadPortalStoredPassword } from '../../comp
 import { setCachedData } from '../../utils/api.js'
 import { startNotificationMonitor } from '../../utils/notify_center.js'
 import { resetCloudSyncCooldownForSession, runAutoCloudSyncAfterLogin } from '../../utils/cloud_sync.js'
-import { invokeNative, isTauriRuntime } from '../../platform/native'
+import { invokeNative, isNativeHostRuntime, isTauriRuntime } from '../../platform/native'
 import { clearSessionReference, createSessionCheckpoint, nativeSessionOwner } from './sessionCheckpoint'
 import {
   canAutoReloginChaoxingForTarget,
@@ -53,12 +53,12 @@ import {
 
 export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinator => {
   const { state } = runtime
-  const hasTauri = isTauriRuntime()
+  const hasTauri = isNativeHostRuntime()
   const invoke = <T = Record<string, any>>(command: string, args?: Record<string, unknown>) =>
     invokeNative<T>(command, args)
 
   // ── 桥接 / Cookie ────────────────────────────────────────────────────
-  const { restoreSessionViaBridge, importCookiesViaBridge } = createSessionBridge(hasTauri)
+  const { restoreSessionViaBridge, importCookiesViaBridge } = createSessionBridge(isTauriRuntime())
 
   // ── 会话状态判定 ─────────────────────────────────────────────────────
   /**

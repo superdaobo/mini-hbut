@@ -31,7 +31,10 @@ const nativeMock = vi.hoisted(() => ({
   isCapacitorRuntime: vi.fn(() => false),
   invokeNative: vi.fn(async () => ({}))
 }))
-vi.mock('../platform/native', () => nativeMock)
+vi.mock('../platform/native', () => ({
+  ...nativeMock,
+  isNativeHostRuntime: () => nativeMock.isTauriRuntime()
+}))
 
 /** 相对当前 5 天前（在 7 天 ledger TTL 内）：避免固定时间戳随日期推移被过期清理（日期腐蚀）。 */
 const daysAgo = (days: number): string =>

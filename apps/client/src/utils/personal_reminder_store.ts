@@ -7,7 +7,7 @@
  * 失败降级原则：本模块任何异常都静默返回空数组——提醒取数失败绝不能阻断
  * 日程 CRUD 主流程，也不能影响课程/考试提醒的登记。
  */
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { toDayKey, toSafeText } from './notify_center_util.js'
 import type { PersonalReminderEvent } from './personal_reminder_plan'
 
@@ -58,7 +58,7 @@ export const listPersonalReminderEvents = async (
   try {
     const studentId = toSafeText(options?.studentId)
     if (!studentId) return []
-    if (!isTauriRuntime()) return []
+    if (!isNativeHostRuntime()) return []
 
     const now =
       options?.now instanceof Date && !Number.isNaN(options.now.getTime()) ? options.now : new Date()

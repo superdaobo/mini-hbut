@@ -1,7 +1,7 @@
 import {
   bridgePost,
   errorMessage,
-  hasTauri,
+  hasNativeHost,
   invoke,
   mockResponse,
   type JsonObject
@@ -18,7 +18,7 @@ export const handleAuthPost = async (url: string, data: JsonObject): Promise<unk
     const lt = String(data.lt ?? '');
     const execution = String(data.execution ?? '');
     try {
-      if (!hasTauri) {
+      if (!hasNativeHost()) {
         const response = await bridgePost('/login', {
           username,
           password,
@@ -54,7 +54,7 @@ export const handleAuthPost = async (url: string, data: JsonObject): Promise<unk
   }
 
   if (url.includes('/v3/refresh_captcha')) {
-    if (!hasTauri) {
+    if (!hasNativeHost()) {
       return mockResponse({ success: false, error: '浏览器模式不支持验证码接口' });
     }
     const imageData = await invoke<string>('get_captcha');

@@ -8,11 +8,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 
-vi.mock('../../platform/native', () => ({
-  getCurrentNativeWindow: vi.fn(async () => null),
-  isCapacitorRuntime: vi.fn(() => false),
-  isTauriRuntime: vi.fn(() => false)
-}))
+vi.mock('../../platform/native', () => {
+  const isTauri = vi.fn(() => false)
+  return {
+    getCurrentNativeWindow: vi.fn(async () => null),
+    isCapacitorRuntime: vi.fn(() => false),
+    isTauriRuntime: isTauri,
+    isNativeHostRuntime: () => isTauri()
+  }
+})
 
 vi.mock('../../platform/runtime', () => ({
   isAndroidLike: vi.fn(() => false),

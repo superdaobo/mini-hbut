@@ -8,7 +8,8 @@ const { invokeMock, isTauriMock, saveCredMock } = vi.hoisted(() => ({
 
 vi.mock('../platform/native', () => ({
   invokeNative: invokeMock,
-  isTauriRuntime: isTauriMock
+  isTauriRuntime: isTauriMock,
+  isNativeHostRuntime: () => isTauriMock()
 }))
 
 vi.mock('./credential_storage', () => ({

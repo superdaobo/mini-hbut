@@ -19,7 +19,8 @@ vi.mock('./widget_bridge', () => ({
 const invokeNativeMock = vi.fn()
 vi.mock('../platform/native', () => ({
   invokeNative: (...args: unknown[]) => invokeNativeMock(...args),
-  isTauriRuntime: () => true
+  isTauriRuntime: () => true,
+  isNativeHostRuntime: () => true
 }))
 
 /** 内存版 localStorage（Node 环境无全局 localStorage）。 */

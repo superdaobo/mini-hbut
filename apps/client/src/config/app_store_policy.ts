@@ -60,6 +60,13 @@ export function isStoreComplianceBuild(): boolean {
 }
 
 /**
+ * 应用前台展示名称（鸿蒙应用市场遵循软著登记名「觅里校园」，其余五端保持 Mini-HBUT）。
+ */
+export function getAppDisplayName(): string {
+  return isHarmonyStoreBuild() ? '觅里校园' : 'Mini-HBUT'
+}
+
+/**
  * 是否允许软件内 GitHub / CDN 更新与旁加载安装包。
  * 必须挂在编译期商店构建开关：真实登录后同样严禁应用内自更新。
  */

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, markRaw, watch } from 'vue'
 import { fetchRemoteConfig } from '../utils/remote_config'
 import { openExternal } from '../utils/external_link'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { detectRuntime } from '../platform/runtime'
 import { importModuleFromCdn, loadScriptFromCdn, loadStyleFromCdn } from '../utils/cdn_loader'
 import { isTestAccountSession } from '../utils/test_account.js'
@@ -101,10 +101,10 @@ const CDN_ASSETS = {
 }
 
 const runtimeType = detectRuntime()
-const runtimeIsTauri = runtimeType === 'tauri' || isTauriRuntime()
+const runtimeIsTauri = runtimeType === 'tauri' || isNativeHostRuntime()
 const runtimeIsCapacitor = runtimeType === 'capacitor'
 
-const bridgeBaseCandidates = runtimeIsTauri
+const bridgeBaseCandidates = runtimeType === 'tauri'
   ? ['http://127.0.0.1:4399', 'http://localhost:4399', '/bridge']
   : ['/bridge']
 const bridgeBase = bridgeBaseCandidates[0]

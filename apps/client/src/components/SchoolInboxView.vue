@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { openExternal } from '../utils/external_link'
 import { formatRelativeTime } from '../utils/time.js'
 import { buildSchoolInboxDetailHtml } from '../utils/school_inbox_content.js'
@@ -130,7 +130,7 @@ const syncItemReadState = (itemId, isRead = true) => {
 }
 
 const fetchMessages = async ({ force = false } = {}) => {
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     error.value = tLocale('notify.inbox.desktopOnly')
     return
   }
@@ -169,7 +169,7 @@ const fetchMessages = async ({ force = false } = {}) => {
 let detailRequest = 0
 
 const loadDetail = async (item) => {
-  if (!isTauriRuntime() || !item?.id) return
+  if (!isNativeHostRuntime() || !item?.id) return
 
   const request = ++detailRequest
   const loginMode = resolveInboxLoginMode()
@@ -257,7 +257,7 @@ const markSelectedAsRead = async () => {
     return
   }
 
-  if (!isTauriRuntime()) return
+  if (!isNativeHostRuntime()) return
 
   const loginMode = resolveInboxLoginMode()
   const request = detailRequest
@@ -325,7 +325,7 @@ onMounted(() => {
       </template>
     </TPageHeader>
 
-    <div v-if="!isTauriRuntime()" class="p-4">
+    <div v-if="!isNativeHostRuntime()" class="p-4">
       <TEmptyState type="empty" :message="tLocale('notify.inbox.desktopOnlyFull')" />
     </div>
 

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::params::{map_app_error, parse_args, require_non_empty, to_json_value};
 use super::{CoreDispatcher, DispatchError};
-use crate::application::{AuthService, SessionService};
+use crate::application::{qr_chaoxing_auth, AuthService, SessionService};
 use crate::credential_store::{
     forget_password_with_store, load_password_with_store, save_remembered_credential_with_store,
     try_load_remembered_credential_with_store,
@@ -23,6 +23,14 @@ pub(super) const COMMANDS: &[&str] = &[
     "recognize_captcha",
     "login",
     "logout",
+    "portal_qr_init_login",
+    "portal_qr_check_status",
+    "portal_qr_confirm_login",
+    "chaoxing_qr_init_login",
+    "chaoxing_qr_refresh_login",
+    "chaoxing_qr_check_status",
+    "chaoxing_qr_confirm_login",
+    "chaoxing_password_login",
     "restore_session",
     "restore_latest_session",
     "refresh_session",
@@ -95,6 +103,52 @@ struct AccountKeyArgs {
     account_key: String,
 }
 
+#[derive(Debug, Deserialize, Default)]
+struct PortalQrInitArgs {
+    #[serde(default)]
+    service: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PortalQrCheckArgs {
+    uuid: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PortalQrConfirmArgs {
+    uuid: String,
+    #[serde(default)]
+    execution: Option<String>,
+    #[serde(default)]
+    lt: Option<String>,
+    #[serde(default)]
+    service: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChaoxingQrCheckArgs {
+    uuid: String,
+    enc: String,
+    #[serde(default)]
+    forbidotherlogin: Option<String>,
+    #[serde(default, alias = "doubleFactorLogin")]
+    double_factor_login: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChaoxingQrConfirmArgs {
+    uuid: String,
+    enc: String,
+    #[serde(default, alias = "accountHint")]
+    account_hint: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChaoxingPasswordLoginArgs {
+    account: String,
+    password: String,
+}
+
 /// 从显式隔离 DB 与注入 `SecretStore` 解析指定学号的门户密码（绝不回退到其他账号）。
 fn resolve_stored_portal_password(dispatcher: &CoreDispatcher, student_id: &str) -> Option<String> {
     let sid = student_id.trim();
@@ -137,6 +191,14 @@ pub(super) async fn dispatch(
         "recognize_captcha" => Some(handle_recognize_captcha(dispatcher, args).await),
         "login" => Some(handle_login(dispatcher, args).await),
         "logout" => Some(handle_logout(dispatcher).await),
+        "portal_qr_init_login" => Some(handle_portal_qr_init(dispatcher, args).await),
+        "portal_qr_check_status" => Some(handle_portal_qr_check(dispatcher, args).await),
+        "portal_qr_confirm_login" => Some(handle_portal_qr_confirm(dispatcher, args).await),
+        "chaoxing_qr_init_login" => Some(handle_chaoxing_qr_init(dispatcher).await),
+        "chaoxing_qr_refresh_login" => Some(handle_chaoxing_qr_refresh(dispatcher).await),
+        "chaoxing_qr_check_status" => Some(handle_chaoxing_qr_check(dispatcher, args).await),
+        "chaoxing_qr_confirm_login" => Some(handle_chaoxing_qr_confirm(dispatcher, args).await),
+        "chaoxing_password_login" => Some(handle_chaoxing_password_login(dispatcher, args).await),
         "restore_session" => Some(handle_restore_session(dispatcher, args).await),
         "restore_latest_session" => Some(handle_restore_latest_session(dispatcher, args).await),
         "refresh_session" => Some(handle_refresh_session(dispatcher).await),
@@ -228,7 +290,133 @@ async fn handle_login(dispatcher: &CoreDispatcher, args: Value) -> Result<Value,
         )
         .await
         .map_err(map_app_error)?;
+    let session_key = if user_info.student_id.trim().is_empty() {
+        username.to_string()
+    } else {
+        user_info.student_id.clone()
+    };
+    qr_chaoxing_auth::spawn_post_login_warmups(
+        dispatcher.client_handle(),
+        dispatcher.context().db_path().to_path_buf(),
+        session_key,
+        parsed.password,
+    );
     to_json_value(user_info)
+}
+
+async fn handle_portal_qr_init(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: PortalQrInitArgs = parse_args(args, "初始化门户扫码登录")?;
+    let res = qr_chaoxing_auth::portal_qr_init_login(
+        &dispatcher.client_handle(),
+        parsed.service.as_deref(),
+    )
+    .await
+    .map_err(DispatchError::RuntimeError)?;
+    to_json_value(res)
+}
+
+async fn handle_portal_qr_check(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: PortalQrCheckArgs = parse_args(args, "查询门户扫码状态")?;
+    let uuid = require_non_empty(&parsed.uuid, "uuid")?;
+    let res = qr_chaoxing_auth::portal_qr_check_status(&dispatcher.client_handle(), uuid)
+        .await
+        .map_err(DispatchError::RuntimeError)?;
+    to_json_value(res)
+}
+
+async fn handle_portal_qr_confirm(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: PortalQrConfirmArgs = parse_args(args, "确认门户扫码登录")?;
+    let uuid = require_non_empty(&parsed.uuid, "uuid")?;
+    let res = qr_chaoxing_auth::portal_qr_confirm_login(
+        &dispatcher.client_handle(),
+        dispatcher.context().db_path(),
+        uuid,
+        parsed.execution.as_deref(),
+        parsed.lt.as_deref(),
+        parsed.service.as_deref(),
+    )
+    .await
+    .map_err(DispatchError::RuntimeError)?;
+    to_json_value(res)
+}
+
+async fn handle_chaoxing_qr_init(dispatcher: &CoreDispatcher) -> Result<Value, DispatchError> {
+    let res = qr_chaoxing_auth::chaoxing_qr_init_login(&dispatcher.client_handle())
+        .await
+        .map_err(DispatchError::RuntimeError)?;
+    to_json_value(res)
+}
+
+async fn handle_chaoxing_qr_refresh(dispatcher: &CoreDispatcher) -> Result<Value, DispatchError> {
+    let res = qr_chaoxing_auth::chaoxing_qr_refresh_login(&dispatcher.client_handle())
+        .await
+        .map_err(DispatchError::RuntimeError)?;
+    to_json_value(res)
+}
+
+async fn handle_chaoxing_qr_check(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: ChaoxingQrCheckArgs = parse_args(args, "查询学习通扫码状态")?;
+    let uuid = require_non_empty(&parsed.uuid, "uuid")?;
+    let enc = require_non_empty(&parsed.enc, "enc")?;
+    let res = qr_chaoxing_auth::chaoxing_qr_check_status(
+        &dispatcher.client_handle(),
+        uuid,
+        enc,
+        parsed.forbidotherlogin.as_deref(),
+        parsed.double_factor_login.as_deref(),
+    )
+    .await
+    .map_err(DispatchError::RuntimeError)?;
+    to_json_value(res)
+}
+
+async fn handle_chaoxing_qr_confirm(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: ChaoxingQrConfirmArgs = parse_args(args, "确认学习通扫码登录")?;
+    let uuid = require_non_empty(&parsed.uuid, "uuid")?;
+    let enc = require_non_empty(&parsed.enc, "enc")?;
+    let res = qr_chaoxing_auth::chaoxing_qr_confirm_login(
+        &dispatcher.client_handle(),
+        dispatcher.context().db_path(),
+        uuid,
+        enc,
+        parsed.account_hint.as_deref(),
+    )
+    .await
+    .map_err(DispatchError::RuntimeError)?;
+    to_json_value(res)
+}
+
+async fn handle_chaoxing_password_login(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: ChaoxingPasswordLoginArgs = parse_args(args, "学习通密码登录")?;
+    let account = require_non_empty(&parsed.account, "account")?;
+    let password = require_non_empty(&parsed.password, "password")?;
+    let res = qr_chaoxing_auth::chaoxing_password_login(
+        &dispatcher.client_handle(),
+        dispatcher.context().db_path(),
+        account,
+        password,
+    )
+    .await
+    .map_err(DispatchError::RuntimeError)?;
+    to_json_value(res)
 }
 
 async fn handle_logout(dispatcher: &CoreDispatcher) -> Result<Value, DispatchError> {

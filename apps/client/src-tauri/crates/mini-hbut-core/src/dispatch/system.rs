@@ -3,6 +3,8 @@
 //! 原生能力（外链跳转、本地/定时通知、桌面小组件快照）统一委托至 `CorePorts::host`，
 //! 供 HarmonyOS NEXT 原生薄壳（ArkTS）或无头测试替身实现。
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::{engine::general_purpose, Engine as _};
@@ -16,9 +18,18 @@ use super::{
     UNSUPPORTED_ON_HARMONY_COMMANDS,
 };
 use crate::db;
-use crate::identity::models::current_platform;
+use crate::identity::device_key::{DeviceKey, DeviceKeyStore};
+use crate::identity::models::{current_platform, DeviceStatusPayload, PublicKeyPayload};
+use crate::identity::v2_service_client::default_v2_service_base;
+use crate::modules::usage_stats::log_repo as usage_log_repo;
+use crate::modules::usage_stats::types::{
+    UsageDeviceProfileInput, UsageEventInput, UsageSessionInput,
+};
 use crate::modules::{cert_probe, notification};
 use crate::runtime_log;
+
+const IDENTITY_CORE_ORIGIN: &str = "https://id.xn--vhq74jc2fzpchter27a.com";
+const IDENTITY_AUTH_ORIGIN: &str = "https://auth.xn--vhq74jc2fzpchter27a.com";
 
 const MAX_WIDGET_JSON_BYTES: usize = 512 * 1024;
 
@@ -56,6 +67,33 @@ pub(super) const COMMANDS: &[&str] = &[
     "clear_runtime_logs",
     "push_runtime_log",
     "get_runtime_diag",
+    // WebDAV 资源分享（3）
+    "resource_share_direct_url_native",
+    "resource_share_fetch_file_payload_native",
+    "resource_share_list_dir_native",
+    // 字体与远程图片本地缓存（4）
+    "download_deyihei_font",
+    "download_deyihei_font_payload",
+    "download_remote_font_payload",
+    "cache_remote_image",
+    // 本地试用频率统计（7）
+    "usage_stats_record_event",
+    "usage_stats_end_session",
+    "usage_stats_upsert_device_profile",
+    "usage_stats_rebind_pending_identity",
+    "usage_stats_get_personal_summary",
+    "usage_stats_list_pending_upload",
+    "usage_stats_mark_uploaded",
+    // 设备身份基础能力（5）
+    "identity_device_status",
+    "identity_get_public_key",
+    "identity_revoke_current_device_local",
+    "identity_v2_service_base",
+    "identity_core_fetch",
+    // 内存桥状态、令牌与退出兼容（3）
+    "ensure_http_bridge",
+    "bridge_session_token",
+    "exit_app",
 ];
 
 #[derive(Debug, Deserialize)]
@@ -222,6 +260,108 @@ struct PushRuntimeLogArgs {
     details: Option<Value>,
 }
 
+#[derive(Debug, Deserialize)]
+struct ResourceShareNativeArgs {
+    endpoint: String,
+    path: String,
+    username: String,
+    password: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ResourceShareFetchPayloadArgs {
+    endpoint: String,
+    path: String,
+    username: String,
+    password: String,
+    #[serde(default, alias = "maxBytes")]
+    max_bytes: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ResourceShareListDirArgs {
+    endpoint: String,
+    path: String,
+    username: String,
+    password: String,
+    #[serde(default)]
+    depth: Option<u8>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct DownloadDeyiheiFontArgs {
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    urls: Option<Vec<String>>,
+    #[serde(default)]
+    force: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DownloadRemoteFontArgs {
+    urls: Vec<String>,
+    #[serde(alias = "cacheName")]
+    cache_name: String,
+    #[serde(default)]
+    force: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CacheRemoteImageArgs {
+    #[serde(alias = "cacheKey")]
+    cache_key: String,
+    url: String,
+    #[serde(default)]
+    force: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UsageRebindArgs {
+    #[serde(alias = "studentId")]
+    student_id: String,
+    #[serde(alias = "deviceId")]
+    device_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct UsageSummaryArgs {
+    #[serde(alias = "studentId")]
+    student_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct UsageListPendingArgs {
+    #[serde(alias = "studentId")]
+    student_id: String,
+    #[serde(alias = "deviceId")]
+    device_id: String,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UsageMarkUploadedArgs {
+    #[serde(default, alias = "eventIds")]
+    event_ids: Vec<String>,
+    #[serde(default, alias = "sessionIds")]
+    session_ids: Vec<String>,
+    #[serde(alias = "uploadedAt")]
+    uploaded_at: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct IdentityCoreFetchArgs {
+    method: String,
+    #[serde(default)]
+    origin: Option<String>,
+    path: String,
+    #[serde(default)]
+    headers: HashMap<String, String>,
+    #[serde(default)]
+    body: Option<Value>,
+}
+
 fn is_allowed_cache_table(table: &str) -> bool {
     ALLOWED_CACHE_TABLES.contains(&table)
 }
@@ -285,6 +425,59 @@ pub(super) async fn dispatch(
         }
         "push_runtime_log" => Some(handle_push_runtime_log(args)),
         "get_runtime_diag" => Some(handle_get_runtime_diag(dispatcher).await),
+        "resource_share_direct_url_native" => Some(handle_resource_share_direct_url(args).await),
+        "resource_share_fetch_file_payload_native" => {
+            Some(handle_resource_share_fetch_payload(args).await)
+        }
+        "resource_share_list_dir_native" => Some(handle_resource_share_list_dir(args).await),
+        "download_deyihei_font" => Some(handle_download_deyihei_font(dispatcher, args).await),
+        "download_deyihei_font_payload" => {
+            Some(handle_download_deyihei_font_payload(dispatcher, args).await)
+        }
+        "download_remote_font_payload" => {
+            Some(handle_download_remote_font_payload(dispatcher, args).await)
+        }
+        "cache_remote_image" => Some(handle_cache_remote_image(dispatcher, args).await),
+        "usage_stats_record_event" => Some(handle_usage_record_event(dispatcher, args).await),
+        "usage_stats_end_session" => Some(handle_usage_end_session(dispatcher, args).await),
+        "usage_stats_upsert_device_profile" => {
+            Some(handle_usage_upsert_device_profile(dispatcher, args))
+        }
+        "usage_stats_rebind_pending_identity" => {
+            Some(handle_usage_rebind_pending_identity(dispatcher, args))
+        }
+        "usage_stats_get_personal_summary" => {
+            Some(handle_usage_get_personal_summary(dispatcher, args))
+        }
+        "usage_stats_list_pending_upload" => {
+            Some(handle_usage_list_pending_upload(dispatcher, args))
+        }
+        "usage_stats_mark_uploaded" => Some(handle_usage_mark_uploaded(dispatcher, args)),
+        "identity_device_status" => Some(handle_identity_device_status(dispatcher)),
+        "identity_get_public_key" => Some(handle_identity_get_public_key(dispatcher)),
+        "identity_revoke_current_device_local" => Some(handle_identity_revoke_local(dispatcher)),
+        "identity_v2_service_base" => {
+            Some(Ok(Value::String(default_v2_service_base().to_string())))
+        }
+        "identity_core_fetch" => Some(handle_identity_core_fetch(args).await),
+        "ensure_http_bridge" => Some(Ok(json!({
+            "enabled": true,
+            "healthy": true,
+            "respawned": false,
+            "addr": "minihbut-app://localhost/bridge",
+            "status": "in-memory-scheme-bridge",
+        }))),
+        "bridge_session_token" => Some(Ok(Value::String(
+            dispatcher.bridge_session_token().unwrap_or_default(),
+        ))),
+        "exit_app" => {
+            let _ = dispatcher
+                .context()
+                .ports()
+                .host
+                .emit_event("app:exit", "{}");
+            Some(Ok(Value::Null))
+        }
         _ => None,
     }
 }
@@ -939,4 +1132,760 @@ async fn handle_get_runtime_diag(dispatcher: &CoreDispatcher) -> Result<Value, D
         "debug_bridge_tools": cfg!(debug_assertions),
         "time": Local::now().to_rfc3339(),
     }))
+}
+
+fn normalize_resource_share_path(path: &str) -> String {
+    let replaced = path.replace('\\', "/");
+    let mut normalized = replaced.trim().to_string();
+    if normalized.is_empty() {
+        return "/".to_string();
+    }
+    if !normalized.starts_with('/') {
+        normalized = format!("/{normalized}");
+    }
+    while normalized.contains("//") {
+        normalized = normalized.replace("//", "/");
+    }
+    if normalized.len() > 1 {
+        normalized = normalized.trim_end_matches('/').to_string();
+    }
+    if normalized.is_empty() {
+        "/".to_string()
+    } else {
+        normalized
+    }
+}
+
+fn encode_resource_share_path(path: &str) -> String {
+    normalize_resource_share_path(path)
+        .split('/')
+        .map(urlencoding::encode)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn validate_resource_share_request(
+    endpoint: &str,
+    username: &str,
+    password: &str,
+) -> Result<String, DispatchError> {
+    let cleaned = endpoint.trim().trim_end_matches('/').to_string();
+    if cleaned.is_empty() || !(cleaned.starts_with("http://") || cleaned.starts_with("https://")) {
+        return Err(DispatchError::InvalidParams(
+            "resource_share endpoint 非法或为空".to_string(),
+        ));
+    }
+    if username.trim().is_empty() || password.trim().is_empty() {
+        return Err(DispatchError::InvalidParams(
+            "resource_share 缺少账号或密码".to_string(),
+        ));
+    }
+    Ok(cleaned)
+}
+
+fn build_resource_share_auth(username: &str, password: &str) -> String {
+    format!(
+        "Basic {}",
+        general_purpose::STANDARD.encode(format!("{username}:{password}").as_bytes())
+    )
+}
+
+async fn handle_resource_share_direct_url(args: Value) -> Result<Value, DispatchError> {
+    let req: ResourceShareNativeArgs = parse_wrapped_args(args, &["req"], "资源分享直链")?;
+    let endpoint = validate_resource_share_request(&req.endpoint, &req.username, &req.password)?;
+    let encoded_path = encode_resource_share_path(&req.path);
+    let remote_url = format!("{endpoint}/dav{encoded_path}");
+    let auth = build_resource_share_auth(&req.username, &req.password);
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(25))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| DispatchError::RuntimeError(format!("创建资源直链客户端失败: {e}")))?;
+
+    let head_resp = client
+        .head(&remote_url)
+        .header("Authorization", auth.clone())
+        .send()
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("资源直链 HEAD 请求失败: {e}")))?;
+
+    let mut direct_url = String::new();
+    let mut need_auth = false;
+    let mut status_code = head_resp.status().as_u16();
+
+    if let Some(loc) = head_resp
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+    {
+        direct_url = loc.to_string();
+    }
+
+    if direct_url.is_empty() {
+        let mut probe_error: Option<String> = None;
+        match client
+            .get(&remote_url)
+            .header("Authorization", auth)
+            .header("Range", "bytes=0-0")
+            .send()
+            .await
+        {
+            Ok(get_resp) => {
+                status_code = get_resp.status().as_u16();
+                if let Some(loc) = get_resp
+                    .headers()
+                    .get("location")
+                    .and_then(|v| v.to_str().ok())
+                {
+                    direct_url = loc.to_string();
+                } else if get_resp.status().is_success() {
+                    need_auth = true;
+                    direct_url = remote_url.clone();
+                }
+            }
+            Err(e) => probe_error = Some(e.to_string()),
+        }
+
+        if direct_url.is_empty() && head_resp.status().is_success() {
+            status_code = head_resp.status().as_u16();
+            need_auth = true;
+            direct_url = remote_url;
+        }
+        if direct_url.is_empty() {
+            if let Some(e) = probe_error {
+                return Err(DispatchError::RuntimeError(format!(
+                    "资源直链 GET 探测失败: {e}"
+                )));
+            }
+            return Err(DispatchError::RuntimeError("未获取到可用直链".to_string()));
+        }
+    }
+
+    Ok(json!({
+        "url": direct_url,
+        "status": status_code,
+        "needAuth": need_auth,
+    }))
+}
+
+async fn handle_resource_share_fetch_payload(args: Value) -> Result<Value, DispatchError> {
+    let req: ResourceShareFetchPayloadArgs =
+        parse_wrapped_args(args, &["req"], "资源分享下载载荷")?;
+    let endpoint = validate_resource_share_request(&req.endpoint, &req.username, &req.password)?;
+    let encoded_path = encode_resource_share_path(&req.path);
+    let remote_url = format!("{endpoint}/dav{encoded_path}");
+    let auth = build_resource_share_auth(&req.username, &req.password);
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(180))
+        .build()
+        .map_err(|e| DispatchError::RuntimeError(format!("创建资源下载客户端失败: {e}")))?;
+
+    let response = client
+        .get(&remote_url)
+        .header("Authorization", auth)
+        .send()
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("资源下载请求失败: {e}")))?;
+
+    let status = response.status().as_u16();
+    if !(status == 200 || status == 206) {
+        return Err(DispatchError::RuntimeError(format!(
+            "资源下载失败 HTTP {status}"
+        )));
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream")
+        .to_string();
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("读取资源字节失败: {e}")))?;
+    if let Some(limit) = req.max_bytes {
+        if bytes.len() > limit {
+            return Err(DispatchError::RuntimeError(format!(
+                "资源体积超过上限: {} bytes > {} bytes",
+                bytes.len(),
+                limit
+            )));
+        }
+    }
+    Ok(json!({
+        "status": status,
+        "contentType": content_type,
+        "size": bytes.len(),
+        "base64": general_purpose::STANDARD.encode(bytes),
+    }))
+}
+
+async fn handle_resource_share_list_dir(args: Value) -> Result<Value, DispatchError> {
+    let req: ResourceShareListDirArgs = parse_wrapped_args(args, &["req"], "资源分享列目录")?;
+    let endpoint = validate_resource_share_request(&req.endpoint, &req.username, &req.password)?;
+    let encoded_path = encode_resource_share_path(&req.path);
+    let remote_url = format!("{endpoint}/dav{encoded_path}");
+    let auth = build_resource_share_auth(&req.username, &req.password);
+    let depth = req.depth.unwrap_or(1).to_string();
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(45))
+        .build()
+        .map_err(|e| DispatchError::RuntimeError(format!("创建目录客户端失败: {e}")))?;
+
+    let method = reqwest::Method::from_bytes(b"PROPFIND")
+        .map_err(|e| DispatchError::RuntimeError(format!("构造 PROPFIND 方法失败: {e}")))?;
+    let body = r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:allprop/></d:propfind>"#;
+
+    let mut last_error = String::new();
+    for with_body in [true, false] {
+        let mut builder = client
+            .request(method.clone(), &remote_url)
+            .header("Authorization", auth.clone())
+            .header("Depth", depth.clone())
+            .header("Accept", "application/xml,text/xml;q=0.9,*/*;q=0.8");
+        if with_body {
+            builder = builder
+                .header("Content-Type", "application/xml; charset=utf-8")
+                .body(body.to_string());
+        }
+        match builder.send().await {
+            Ok(response) => {
+                let status = response.status().as_u16();
+                let text = response
+                    .text()
+                    .await
+                    .map_err(|e| DispatchError::RuntimeError(format!("读取目录响应失败: {e}")))?;
+                if status == 207 || (200..300).contains(&status) {
+                    return Ok(json!({ "status": status, "xml": text }));
+                }
+                let snippet: String = text.chars().take(240).collect();
+                last_error = format!("PROPFIND 失败 HTTP {status}: {snippet}");
+            }
+            Err(e) => last_error = format!("PROPFIND 请求失败: {e}"),
+        }
+    }
+    Err(DispatchError::RuntimeError(if last_error.is_empty() {
+        "PROPFIND 失败：未知错误".to_string()
+    } else {
+        last_error
+    }))
+}
+
+async fn download_deyihei_font_file(
+    dispatcher: &CoreDispatcher,
+    parsed: &DownloadDeyiheiFontArgs,
+) -> Result<String, DispatchError> {
+    let force = parsed.force.unwrap_or(false);
+    let cache_dir = dispatcher
+        .context()
+        .ports()
+        .paths
+        .app_cache_dir()
+        .map_err(DispatchError::RuntimeError)?
+        .join("fonts");
+    tokio::fs::create_dir_all(&cache_dir)
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("创建字体缓存目录失败: {e}")))?;
+
+    let font_path = cache_dir.join("SmileySans-Oblique.ttf");
+    if !force {
+        if let Ok(meta) = tokio::fs::metadata(&font_path).await {
+            if meta.len() > 50_000 {
+                return Ok(font_path.to_string_lossy().to_string());
+            }
+        }
+    }
+
+    let mut candidates = Vec::new();
+    if let Some(ref primary) = parsed.url {
+        if !primary.trim().is_empty() {
+            candidates.push(primary.trim().to_string());
+        }
+    }
+    if let Some(ref extra) = parsed.urls {
+        for item in extra {
+            if !item.trim().is_empty() {
+                candidates.push(item.trim().to_string());
+            }
+        }
+    }
+    candidates.push(
+        "https://raw.gitcode.com/superdaobo/mini-hbut-config/blobs/c297dc6928402fc0c73cec17ea7518d3731f7022/SmileySans-Oblique.ttf".to_string(),
+    );
+    candidates.sort();
+    candidates.dedup();
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| DispatchError::RuntimeError(format!("创建字体下载客户端失败: {e}")))?;
+
+    let mut last_error = "字体下载失败".to_string();
+    for candidate in candidates {
+        for _ in 0..2 {
+            let response = match client
+                .get(&candidate)
+                .header(
+                    reqwest::header::USER_AGENT,
+                    "Mini-HBUT/1.0 (font-downloader; +https://github.com/superdaobo/mini-hbut)",
+                )
+                .header(
+                    reqwest::header::ACCEPT,
+                    "font/ttf,application/octet-stream,*/*",
+                )
+                .send()
+                .await
+            {
+                Ok(resp) => resp,
+                Err(e) => {
+                    last_error = format!("request failed: {candidate} ({e})");
+                    continue;
+                }
+            };
+            if !response.status().is_success() {
+                last_error = format!("non-success status: {candidate} ({})", response.status());
+                continue;
+            }
+            let bytes = match response.bytes().await {
+                Ok(data) => data,
+                Err(e) => {
+                    last_error = format!("read bytes failed: {candidate} ({e})");
+                    continue;
+                }
+            };
+            if bytes.len() < 50_000 {
+                last_error = format!(
+                    "downloaded file too small: {candidate} ({} bytes)",
+                    bytes.len()
+                );
+                continue;
+            }
+            tokio::fs::write(&font_path, &bytes)
+                .await
+                .map_err(|e| DispatchError::RuntimeError(format!("写入字体缓存失败: {e}")))?;
+            return Ok(font_path.to_string_lossy().to_string());
+        }
+    }
+    Err(DispatchError::RuntimeError(last_error))
+}
+
+async fn handle_download_deyihei_font(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: DownloadDeyiheiFontArgs = parse_args(args, "下载得意黑字体")?;
+    let path = download_deyihei_font_file(dispatcher, &parsed).await?;
+    Ok(Value::String(path))
+}
+
+async fn handle_download_deyihei_font_payload(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: DownloadDeyiheiFontArgs = parse_args(args, "下载得意黑字体载荷")?;
+    let path = download_deyihei_font_file(dispatcher, &parsed).await?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("读取字体缓存失败: {e}")))?;
+    Ok(json!({
+        "path": path,
+        "base64": general_purpose::STANDARD.encode(bytes),
+    }))
+}
+
+async fn handle_download_remote_font_payload(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: DownloadRemoteFontArgs = parse_args(args, "下载远程字体")?;
+    let force = parsed.force.unwrap_or(false);
+    let cache_dir = dispatcher
+        .context()
+        .ports()
+        .paths
+        .app_cache_dir()
+        .map_err(DispatchError::RuntimeError)?
+        .join("fonts");
+    tokio::fs::create_dir_all(&cache_dir)
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("创建字体缓存目录失败: {e}")))?;
+
+    let safe_name: String = parsed
+        .cache_name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
+        .collect();
+    if safe_name.is_empty() {
+        return Err(DispatchError::InvalidParams("cache_name 无效".to_string()));
+    }
+    let font_path = cache_dir.join(&safe_name);
+    if !force {
+        if let Ok(meta) = tokio::fs::metadata(&font_path).await {
+            if meta.len() > 10_000 {
+                let bytes = tokio::fs::read(&font_path)
+                    .await
+                    .map_err(|e| DispatchError::RuntimeError(format!("读取字体缓存失败: {e}")))?;
+                return Ok(json!({
+                    "path": font_path.to_string_lossy().to_string(),
+                    "base64": general_purpose::STANDARD.encode(bytes),
+                }));
+            }
+        }
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| DispatchError::RuntimeError(format!("创建字体下载客户端失败: {e}")))?;
+    let mut last_error = "远程字体下载失败".to_string();
+    for candidate in &parsed.urls {
+        let trimmed = candidate.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        for _ in 0..2 {
+            let response = match client
+                .get(trimmed)
+                .header(
+                    reqwest::header::USER_AGENT,
+                    "Mini-HBUT/1.0 (font-downloader; +https://github.com/superdaobo/mini-hbut)",
+                )
+                .header(
+                    reqwest::header::ACCEPT,
+                    "font/woff2,font/woff,font/ttf,application/octet-stream,*/*",
+                )
+                .send()
+                .await
+            {
+                Ok(resp) => resp,
+                Err(e) => {
+                    last_error = format!("request failed: {trimmed} ({e})");
+                    continue;
+                }
+            };
+            if !response.status().is_success() {
+                last_error = format!("non-success status: {trimmed} ({})", response.status());
+                continue;
+            }
+            let bytes = match response.bytes().await {
+                Ok(data) => data,
+                Err(e) => {
+                    last_error = format!("read bytes failed: {trimmed} ({e})");
+                    continue;
+                }
+            };
+            if bytes.len() < 10_000 {
+                last_error = format!(
+                    "downloaded file too small: {trimmed} ({} bytes)",
+                    bytes.len()
+                );
+                continue;
+            }
+            tokio::fs::write(&font_path, &bytes)
+                .await
+                .map_err(|e| DispatchError::RuntimeError(format!("写入字体缓存失败: {e}")))?;
+            return Ok(json!({
+                "path": font_path.to_string_lossy().to_string(),
+                "base64": general_purpose::STANDARD.encode(&bytes),
+            }));
+        }
+    }
+    Err(DispatchError::RuntimeError(last_error))
+}
+
+fn sanitize_cache_key(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() {
+        "asset".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn infer_image_extension(url: &str) -> &'static str {
+    let lower = url.to_ascii_lowercase();
+    if lower.contains(".png") {
+        ".png"
+    } else if lower.contains(".webp") {
+        ".webp"
+    } else {
+        ".jpg"
+    }
+}
+
+async fn handle_cache_remote_image(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: CacheRemoteImageArgs = parse_args(args, "缓存远程图片")?;
+    let url = require_non_empty(&parsed.url, "url")?;
+    let cache_dir = dispatcher
+        .context()
+        .ports()
+        .paths
+        .app_cache_dir()
+        .map_err(DispatchError::RuntimeError)?
+        .join("maps");
+    tokio::fs::create_dir_all(&cache_dir)
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("创建图片缓存目录失败: {e}")))?;
+
+    let key = sanitize_cache_key(&parsed.cache_key);
+    let ext = infer_image_extension(url);
+    let file_path = cache_dir.join(format!("{key}{ext}"));
+    let force = parsed.force.unwrap_or(false);
+    if !force {
+        if let Ok(meta) = tokio::fs::metadata(&file_path).await {
+            if meta.len() > 1_024 {
+                return Ok(json!({
+                    "path": file_path.to_string_lossy().to_string(),
+                    "from_cache": true,
+                    "updated_at": Local::now().to_rfc3339(),
+                    "size": meta.len(),
+                }));
+            }
+        }
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(25))
+        .connect_timeout(Duration::from_secs(8))
+        .build()
+        .map_err(|e| DispatchError::RuntimeError(format!("创建图片下载客户端失败: {e}")))?;
+    let response = client
+        .get(url)
+        .header(
+            reqwest::header::USER_AGENT,
+            "Mini-HBUT/1.0 (map-cache; +https://github.com/superdaobo/mini-hbut)",
+        )
+        .send()
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("下载图片失败: {e}")))?;
+    if !response.status().is_success() {
+        return Err(DispatchError::RuntimeError(format!(
+            "下载图片失败: HTTP {}",
+            response.status()
+        )));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("读取图片字节失败: {e}")))?;
+    if bytes.len() < 1_024 {
+        return Err(DispatchError::RuntimeError(format!(
+            "下载图片体积过小: {} bytes",
+            bytes.len()
+        )));
+    }
+    tokio::fs::write(&file_path, &bytes)
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("写入图片缓存失败: {e}")))?;
+    Ok(json!({
+        "path": file_path.to_string_lossy().to_string(),
+        "from_cache": false,
+        "updated_at": Local::now().to_rfc3339(),
+        "size": bytes.len() as u64,
+    }))
+}
+
+async fn handle_usage_record_event(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let event: UsageEventInput = parse_wrapped_args(args, &["event"], "记录使用事件")?;
+    let db_path = dispatcher.context().db_path().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let conn = db::open_db_connection(&db_path).map_err(|e| e.to_string())?;
+        usage_log_repo::append_event(&conn, &event).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| DispatchError::RuntimeError(e.to_string()))?
+    .map_err(DispatchError::RuntimeError)?;
+    Ok(Value::Bool(true))
+}
+
+async fn handle_usage_end_session(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let session: UsageSessionInput = parse_wrapped_args(args, &["session"], "结束使用会话")?;
+    let db_path = dispatcher.context().db_path().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let conn = db::open_db_connection(&db_path).map_err(|e| e.to_string())?;
+        usage_log_repo::append_session(&conn, &session).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| DispatchError::RuntimeError(e.to_string()))?
+    .map_err(DispatchError::RuntimeError)?;
+    Ok(Value::Bool(true))
+}
+
+fn handle_usage_upsert_device_profile(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let profile: UsageDeviceProfileInput =
+        parse_wrapped_args(args, &["profile"], "更新设备统计档案")?;
+    let conn = db::open_db_connection(dispatcher.context().db_path())
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    usage_log_repo::upsert_device_profile(&conn, &profile)
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    Ok(Value::Bool(true))
+}
+
+fn handle_usage_rebind_pending_identity(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: UsageRebindArgs = parse_args(args, "重绑待上报统计身份")?;
+    let sid = require_non_empty(&parsed.student_id, "student_id")?;
+    let did = require_non_empty(&parsed.device_id, "device_id")?;
+    let conn = db::open_db_connection(dispatcher.context().db_path())
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    let count = usage_log_repo::rebind_pending_identity(&conn, sid, did)
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    Ok(json!(count))
+}
+
+fn handle_usage_get_personal_summary(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: UsageSummaryArgs = parse_args(args, "查询个人使用统计")?;
+    let sid = require_non_empty(&parsed.student_id, "student_id")?;
+    let conn = db::open_db_connection(dispatcher.context().db_path())
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    let summary = usage_log_repo::get_personal_summary(&conn, sid)
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    to_json_value(summary)
+}
+
+fn handle_usage_list_pending_upload(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: UsageListPendingArgs = parse_args(args, "列出待上报统计")?;
+    let sid = require_non_empty(&parsed.student_id, "student_id")?;
+    let did = require_non_empty(&parsed.device_id, "device_id")?;
+    let conn = db::open_db_connection(dispatcher.context().db_path())
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    let batch = usage_log_repo::list_pending_upload(&conn, sid, did, parsed.limit.unwrap_or(200))
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    to_json_value(batch)
+}
+
+fn handle_usage_mark_uploaded(
+    dispatcher: &CoreDispatcher,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let parsed: UsageMarkUploadedArgs = parse_args(args, "标记统计已上报")?;
+    let conn = db::open_db_connection(dispatcher.context().db_path())
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    usage_log_repo::mark_uploaded(
+        &conn,
+        &parsed.event_ids,
+        &parsed.session_ids,
+        parsed.uploaded_at,
+    )
+    .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    Ok(Value::Bool(true))
+}
+
+fn handle_identity_device_status(dispatcher: &CoreDispatcher) -> Result<Value, DispatchError> {
+    let store =
+        DeviceKeyStore::with_secret_store(Arc::clone(&dispatcher.context().ports().secrets));
+    let payload = match store.load() {
+        Ok(key) => DeviceStatusPayload {
+            available: true,
+            has_key: key.is_some(),
+            fingerprint: key.as_ref().map(DeviceKey::fingerprint),
+            error: None,
+        },
+        Err(err) => DeviceStatusPayload {
+            available: false,
+            has_key: false,
+            fingerprint: None,
+            error: Some(err.to_string()),
+        },
+    };
+    to_json_value(payload)
+}
+
+fn handle_identity_get_public_key(dispatcher: &CoreDispatcher) -> Result<Value, DispatchError> {
+    let store =
+        DeviceKeyStore::with_secret_store(Arc::clone(&dispatcher.context().ports().secrets));
+    let key = store
+        .create_if_missing()
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    to_json_value(PublicKeyPayload {
+        public_jwk: key.public_jwk(),
+        fingerprint: key.fingerprint(),
+        key_algorithm: "Ed25519",
+    })
+}
+
+fn handle_identity_revoke_local(dispatcher: &CoreDispatcher) -> Result<Value, DispatchError> {
+    let store =
+        DeviceKeyStore::with_secret_store(Arc::clone(&dispatcher.context().ports().secrets));
+    store
+        .delete()
+        .map_err(|e| DispatchError::RuntimeError(e.to_string()))?;
+    Ok(Value::Null)
+}
+
+async fn handle_identity_core_fetch(args: Value) -> Result<Value, DispatchError> {
+    let input: IdentityCoreFetchArgs = parse_wrapped_args(args, &["input"], "身份服务代理请求")?;
+    let method = input.method.to_ascii_uppercase();
+    if !matches!(method.as_str(), "GET" | "POST") {
+        return Err(DispatchError::InvalidParams(
+            "identity_core_fetch: 仅支持 GET/POST".to_string(),
+        ));
+    }
+    let origin = match input.origin.as_deref() {
+        Some("bff") => IDENTITY_AUTH_ORIGIN,
+        _ => IDENTITY_CORE_ORIGIN,
+    };
+    let path = input.path.trim();
+    if !path.starts_with('/') || path.contains("://") || path.contains("..") {
+        return Err(DispatchError::InvalidParams(
+            "identity_core_fetch: 非法路径".to_string(),
+        ));
+    }
+    let url = format!("{origin}{path}");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| DispatchError::RuntimeError(format!("identity_core_fetch 构建失败: {e}")))?;
+    let req_method = reqwest::Method::from_bytes(method.as_bytes())
+        .map_err(|e| DispatchError::InvalidParams(e.to_string()))?;
+    let mut req = client.request(req_method, &url);
+    for (k, v) in &input.headers {
+        req = req.header(k, v);
+    }
+    if let Some(b) = &input.body {
+        req = req.json(b);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| DispatchError::RuntimeError(format!("identity_core_fetch 请求失败: {e}")))?;
+    let status = resp.status().as_u16();
+    let body = resp.text().await.unwrap_or_default();
+    Ok(json!({ "status": status, "body": body }))
 }

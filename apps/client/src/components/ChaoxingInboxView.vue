@@ -4,7 +4,7 @@
  * Issue: #437
  */
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { invokeNative, isTauriRuntime } from '../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../platform/native'
 import { openExternal } from '../utils/external_link'
 import { formatRelativeTime } from '../utils/time.js'
 import { buildSchoolInboxDetailHtml } from '../utils/school_inbox_content.js'
@@ -63,7 +63,7 @@ const fetchList = async ({ force = false } = {}) => {
   const t0 = Date.now()
   pushDebugLog('ChaoxingInbox', `load inbox force=${force}`, 'info')
   try {
-    if (!isTauriRuntime()) {
+    if (!isNativeHostRuntime()) {
       throw new Error(tLocale('notify.cx.clientOnly'))
     }
     // 强制 chaoxing：不要用 localStorage 的 portal，否则后端只拉教务通知
@@ -101,7 +101,7 @@ const openDetail = async (item) => {
   selected.value = item
   detailLoading.value = true
   try {
-    if (!isTauriRuntime()) return
+    if (!isNativeHostRuntime()) return
     const res = await invokeNative('school_inbox_detail_fetch', {
       loginMode: CHAOXING_LOGIN_MODE,
       login_mode: CHAOXING_LOGIN_MODE,

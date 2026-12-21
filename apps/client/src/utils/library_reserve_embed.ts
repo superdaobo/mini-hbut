@@ -19,8 +19,10 @@
  */
 import { detectRuntime } from '../platform/runtime'
 import {
+  isHarmonyRuntime,
   isLikelyAndroidUserAgent,
   isLikelyIOSUserAgent,
+  isNativeHostRuntime,
   isTauriDesktopRuntime,
   isTauriRuntime,
   invokeNative
@@ -94,8 +96,8 @@ export const resolveLibraryReserveEmbedMode = async (): Promise<LibraryReserveEm
   // 注：#1368 之后 Android 也编入 bridge，但 add_child 缺失这一前提没变，故仍走 external-open。
   if (isTauriRuntime() && isLikelyAndroidUserAgent()) return 'external-open'
 
-  // iOS：无 add_child，靠 Bridge 反向代理 + iframe
-  if (isTauriRuntime() && isLikelyIOSUserAgent()) {
+  // iOS / HarmonyOS NEXT：无 add_child，靠本地/内存 Bridge 反向代理 + iframe
+  if ((isTauriRuntime() && isLikelyIOSUserAgent()) || isHarmonyRuntime()) {
     return (await probeLibraryReserveProxyReachable()) ? 'proxy-iframe' : 'external-open'
   }
 
@@ -108,7 +110,7 @@ export const resolveLibraryReserveEmbedMode = async (): Promise<LibraryReserveEm
  */
 export const retryLibraryReserveEmbedMode = async (): Promise<LibraryReserveEmbedMode> => {
   if (isTauriDesktopRuntime()) return 'native-webview'
-  if (!isTauriRuntime() || isLikelyAndroidUserAgent()) return 'external-open'
+  if (!isNativeHostRuntime() || isLikelyAndroidUserAgent()) return 'external-open'
 
   try {
     const result = await invokeNative<EnsureBridgeResult>('ensure_http_bridge')

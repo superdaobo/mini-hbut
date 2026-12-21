@@ -85,10 +85,11 @@ struct Index {
     const script = `(function(){
       var root = document.documentElement;
       if (!root) return;
-      root.style.setProperty('--app-safe-top', '${top}px');
-      root.style.setProperty('--app-safe-bottom', '${bottom}px');
-      root.style.setProperty('--app-safe-left', '${left}px');
-      root.style.setProperty('--app-safe-right', '${right}px');
+      root.style.setProperty('--harmony-safe-top', '${top}px');
+      root.style.setProperty('--harmony-safe-bottom', '${bottom}px');
+      root.style.setProperty('--app-safe-bottom-fallback', '${bottom}px');
+      root.style.setProperty('--harmony-safe-left', '${left}px');
+      root.style.setProperty('--harmony-safe-right', '${right}px');
       root.style.setProperty('--app-layout-breakpoint', ${bp});
       root.setAttribute('data-harmony-breakpoint', ${bp});
       root.setAttribute('data-harmony-color-mode', ${mode});
@@ -149,6 +150,7 @@ struct Index {
         .imageAccess(true)
         .onlineImageAccess(true)
         .mixedMode(MixedMode.Compatible)
+        .forceDarkAccess(false)
         .javaScriptOnDocumentStart([
           {
             script: buildOhosBridgeBootstrapScript(),

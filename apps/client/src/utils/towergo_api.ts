@@ -1,5 +1,6 @@
 // #1163 T02：Bridge 会话令牌统一注入
 import { bridgeFetch } from './bridge_auth';
+import { isHarmonyRuntime } from '../platform/runtime';
 type TowerGoHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
 export interface TowerGoStorageLike {
@@ -262,6 +263,7 @@ export const buildTowerGoRequestInit = async (
 }
 
 export const resolveTowerGoBaseUrl = () => {
+  if (isHarmonyRuntime()) return '/bridge/towergo'
   const win = typeof window === 'undefined' ? null : window as Window & {
     __TAURI_INTERNALS__?: unknown
     __TAURI__?: unknown

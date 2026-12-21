@@ -16,13 +16,13 @@ import {
   clearCacheByPrefix
 } from '../../utils/api.js'
 import { showToast } from '../../utils/toast'
-import { invokeNative, isTauriRuntime } from '../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../platform/native'
 
 type GradePayload = Record<string, any>
 
 export const createGradeCoordinator = (runtime: AppRuntime): GradeCoordinator => {
   const { state } = runtime
-  const hasTauri = isTauriRuntime()
+  const hasTauri = isNativeHostRuntime()
   const invoke = <T = Record<string, any>>(command: string, args?: Record<string, unknown>) =>
     invokeNative<T>(command, args)
 

@@ -173,7 +173,7 @@ const defaultSyncDomain = async (domain: string, studentId: string): Promise<Dom
   if (domain === 'exams') {
     try {
       const native = await import('../platform/native')
-      if (!native.isTauriRuntime()) return { ok: false, error: 'unsupported-runtime' }
+      if (!native.isNativeHostRuntime()) return { ok: false, error: 'unsupported-runtime' }
       const res = (await native.invokeNative('fetch_exams', { semester: '' })) as
         | { success?: boolean; data?: unknown; error?: unknown }
         | null
@@ -202,7 +202,7 @@ const defaultSyncDomain = async (domain: string, studentId: string): Promise<Dom
   if (domain !== 'grades') return { ok: true }
   try {
     const native = await import('../platform/native')
-    if (!native.isTauriRuntime()) return { ok: false, error: 'unsupported-runtime' }
+    if (!native.isNativeHostRuntime()) return { ok: false, error: 'unsupported-runtime' }
     await native.invokeNative('sync_grades', { currentOnly: false })
     return { ok: true }
   } catch (error) {

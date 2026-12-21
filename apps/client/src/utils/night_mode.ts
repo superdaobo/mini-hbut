@@ -1,4 +1,5 @@
 import { syncWidgetThemeMode } from './widgetAppearance'
+import { getHarmonyBridge } from '../platform/runtime'
 
 /**
  * 深浅色模式（#757 三态模型：跟随系统 / 白天 / 夜间）。
@@ -103,7 +104,16 @@ const dispatchNightModeChanged = (enabled: boolean) => {
   }
 }
 
+const syncHarmonySystemBarTone = (enabled: boolean) => {
+  try {
+    void getHarmonyBridge()?.setSystemBarTone?.(enabled ? 'dark' : 'light')
+  } catch {
+    // 鸿蒙宿主窗口卸载期不得阻断前端深浅色切换
+  }
+}
+
 const applyDarkClass = (enabled: boolean) => {
+  syncHarmonySystemBarTone(enabled)
   if (typeof document === 'undefined') return
   const classList = document.documentElement.classList
   if (enabled) {

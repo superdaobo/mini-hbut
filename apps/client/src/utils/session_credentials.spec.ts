@@ -11,10 +11,14 @@
 // （每次 `bridge_session_token` 调用返回递增版本号 → 版本号变化证明缓存被清过）。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../platform/native', () => ({
-  invokeNative: vi.fn(),
-  isTauriRuntime: vi.fn(() => true)
-}))
+vi.mock('../platform/native', () => {
+  const isTauri = vi.fn(() => true)
+  return {
+    invokeNative: vi.fn(),
+    isTauriRuntime: isTauri,
+    isNativeHostRuntime: () => isTauri()
+  }
+})
 
 import { getBridgeSessionToken, resetBridgeSessionToken, withBridgeAuthHeaders } from './bridge_auth'
 import { invokeNative, isTauriRuntime } from '../platform/native'

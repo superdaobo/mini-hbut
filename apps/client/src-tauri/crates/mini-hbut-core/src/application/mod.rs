@@ -18,6 +18,7 @@ pub mod chaoxing;
 mod context;
 pub mod electricity;
 mod error;
+pub mod qr_chaoxing_auth;
 mod schedule;
 mod session;
 mod teacher;

@@ -85,6 +85,9 @@ fn supported_and_unsupported_command_registries_are_exact_unique_and_disjoint() 
         electricity::COMMANDS,
         campus::COMMANDS,
         system::COMMANDS,
+        teacher::COMMANDS,
+        services::COMMANDS,
+        chaoxing::COMMANDS,
     ];
     let mut from_domains = Vec::new();
     for slice in domain_slices {
@@ -131,6 +134,9 @@ fn supported_and_unsupported_command_registries_are_exact_unique_and_disjoint() 
         ),
         ("campus", campus::COMMANDS, include_str!("campus.rs")),
         ("system", system::COMMANDS, include_str!("system.rs")),
+        ("teacher", teacher::COMMANDS, include_str!("teacher.rs")),
+        ("services", services::COMMANDS, include_str!("services.rs")),
+        ("chaoxing", chaoxing::COMMANDS, include_str!("chaoxing.rs")),
     ];
     for (domain, commands, source) in domain_sources {
         let dispatch_section = source
@@ -254,6 +260,19 @@ async fn local_offline_and_param_validated_commands_are_all_routed_without_unkno
         "clear_runtime_logs",
         "push_runtime_log",
         "get_runtime_diag",
+        "library_reserve_list_apps",
+        "teaching_eval_submit",
+        "chaoxing_sso_get_diag",
+        "clear_chaoxing_data",
+        "ensure_http_bridge",
+        "bridge_session_token",
+        "identity_device_status",
+        "identity_v2_service_base",
+        "portal_qr_check_status",
+        "chaoxing_password_login",
+        "teacher_profile_fetch",
+        "chaoxing_checkin_parse_qr_url",
+        "exit_app",
     ];
 
     for cmd in offline_or_validation_commands {

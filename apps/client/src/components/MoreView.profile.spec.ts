@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../platform/native', () => ({
   invokeNative: mocks.invokeNative,
   isTauriRuntime: mocks.isTauriRuntime,
+  isNativeHostRuntime: () => mocks.isTauriRuntime(),
   isLikelyAndroidUserAgent: vi.fn(() => true)
 }))
 

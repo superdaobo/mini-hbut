@@ -1,4 +1,4 @@
-import { invokeNative, isTauriRuntime } from '../../platform/native';
+import { getLocalBridgeBase, invokeNative, isHarmonyRuntime, isNativeHostRuntime, isTauriRuntime } from '../../platform/native';
 // #1163 T02：Bridge 会话令牌统一注入（仅主窗口可取得，详见 utils/bridge_auth.ts）
 import { bridgeFetch } from '../bridge_auth';
 
@@ -35,9 +35,11 @@ export const errorMessage = (error: unknown): string => {
 export const invoke = <T = JsonObject>(command: string, args?: JsonObject): Promise<T> =>
     invokeNative<T>(command, args);
 
-export const hasTauri = isTauriRuntime();
+export const hasNativeHost = () => isNativeHostRuntime();
+export const hasTauri = isNativeHostRuntime();
 export const LOCAL_BRIDGE = 'http://127.0.0.1:4399';
-export const BRIDGE_BASE = hasTauri ? LOCAL_BRIDGE : '/bridge';
+export const BRIDGE_BASE = isTauriRuntime() ? LOCAL_BRIDGE : '/bridge';
+export const getBridgeBase = () => getLocalBridgeBase();
 
 export const looksLikeJson = (contentType: string, text: string): boolean => {
     if (contentType.includes('application/json')) return true;
@@ -94,8 +96,8 @@ export const fetchBridgeJson = async (url: string, options: RequestInit = {}, fa
 };
 
 export const bridgePost = async (path: string, payload: unknown = {}): Promise<JsonObject> => {
-    const url = `${BRIDGE_BASE}${path}`;
-    const fallbackUrl = hasTauri ? null : `${LOCAL_BRIDGE}${path}`;
+    const url = `${getBridgeBase()}${path}`;
+    const fallbackUrl = isTauriRuntime() || isHarmonyRuntime() ? null : `${LOCAL_BRIDGE}${path}`;
     return asRecord(await fetchBridgeJson(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -104,8 +106,8 @@ export const bridgePost = async (path: string, payload: unknown = {}): Promise<J
 };
 
 export const bridgeGet = async (path: string): Promise<JsonObject> => {
-    const url = `${BRIDGE_BASE}${path}`;
-    const fallbackUrl = hasTauri ? null : `${LOCAL_BRIDGE}${path}`;
+    const url = `${getBridgeBase()}${path}`;
+    const fallbackUrl = isTauriRuntime() || isHarmonyRuntime() ? null : `${LOCAL_BRIDGE}${path}`;
     return asRecord(await fetchBridgeJson(url, { method: 'GET' }, fallbackUrl));
 };
 

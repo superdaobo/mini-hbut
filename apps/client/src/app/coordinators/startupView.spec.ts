@@ -79,11 +79,15 @@ vi.mock('../../utils/more_modules', () => ({
   }))
 }))
 
-vi.mock('../../platform/native', () => ({
-  exitNativeApp: vi.fn(),
-  getCurrentNativeWindow: vi.fn(),
-  isTauriRuntime: vi.fn(() => false)
-}))
+vi.mock('../../platform/native', () => {
+  const isTauri = vi.fn(() => false)
+  return {
+    exitNativeApp: vi.fn(),
+    getCurrentNativeWindow: vi.fn(),
+    isTauriRuntime: isTauri,
+    isNativeHostRuntime: () => isTauri()
+  }
+})
 
 vi.mock('../../platform/runtime', () => ({
   isDesktopLike: vi.fn(() => false),

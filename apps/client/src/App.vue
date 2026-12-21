@@ -14,6 +14,7 @@ import AppViewHost from './app/AppViewHost.vue'
 import IdentityApprovalOverlay from './features/identity/components/IdentityApprovalOverlay.vue'
 import PrivacyConsentModal from './components/PrivacyConsentModal.vue'
 import { acceptPrivacyConsent, hasPrivacyConsent, requiresStartupPrivacyConsent } from './utils/privacy_consent'
+import { getAppDisplayName } from './config/app_store_policy'
 import { useAppRuntime } from './app/useAppRuntime'
 // #773：底部公共导航文案接入轻量多语言（默认简体中文 + English）
 import { useLocale } from './utils/app_i18n'
@@ -100,6 +101,7 @@ const {
 
 const tabBarRef = ref<HTMLElement | null>(null)
 const showPrivacyConsentModal = ref(requiresStartupPrivacyConsent() && !hasPrivacyConsent())
+const appDisplayName = computed(() => getAppDisplayName())
 const handleAcceptPrivacyConsent = () => {
   acceptPrivacyConsent()
   showPrivacyConsentModal.value = false
@@ -353,7 +355,7 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
   <div v-if="showExitDialog" class="exit-dialog-overlay">
     <div class="exit-dialog-card modal-pop-card">
       <h3>退出应用</h3>
-      <p>是否退出 Mini-HBUT？</p>
+      <p>是否退出 {{ appDisplayName }}？</p>
       <div class="exit-dialog-actions">
         <button class="btn-secondary" :disabled="exitingApp" @click="cancelExitDialog">取消</button>
         <button class="btn-danger" :disabled="exitingApp" @click="confirmExitDialog">

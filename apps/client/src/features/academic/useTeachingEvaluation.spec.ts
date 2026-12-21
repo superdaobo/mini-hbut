@@ -6,9 +6,14 @@ import { setAcademicAccount } from './academicSession'
 import { OFFICIAL_EVAL_URL } from './teachingEvaluation'
 import { useTeachingEvaluation } from './useTeachingEvaluation'
 
-vi.mock('../../platform/native', () => ({
-  invokeNative: vi.fn(), isTauriRuntime: vi.fn()
-}))
+vi.mock('../../platform/native', () => {
+  const isTauri = vi.fn()
+  return {
+    invokeNative: vi.fn(),
+    isTauriRuntime: isTauri,
+    isNativeHostRuntime: () => isTauri()
+  }
+})
 vi.mock('../../utils/external_link', () => ({ openExternal: vi.fn() }))
 
 const survey = { id: '72', title: '示例', has_finished: 0, questionnaire_status: 0, is_stop_send: 0 }

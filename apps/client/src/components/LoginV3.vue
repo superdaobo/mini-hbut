@@ -2,7 +2,7 @@
 import { ref, computed, useId, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch } from 'vue'
 import axios from 'axios'
 import { fetchRemoteConfig, applyOcrRuntimeConfig, getStoredOcrConfig } from '../utils/remote_config.js'
-import { invokeNative as invoke, isTauriRuntime } from '../platform/native'
+import { invokeNative as invoke, isNativeHostRuntime } from '../platform/native'
 import { useLoginQrFlows, withTimeout } from '../features/auth/composables/useLoginQrFlows'
 import { pushDebugLog } from '../utils/debug_logger'
 import { setCachedData } from '../utils/api.js'
@@ -593,7 +593,7 @@ const handleChaoxingPasswordLogin = async () => {
     statusMsg.value = t('login.error.agreePolicy')
     return
   }
-  if (!isTauriRuntime()) {
+  if (!isNativeHostRuntime()) {
     statusMsg.value = t('login.error.cx.notSupportedNative')
     return
   }

@@ -19,6 +19,7 @@ vi.mock('../schedule_event_signal', () => ({
 
 vi.mock('./bridge', () => ({
   hasTauri: true,
+  hasNativeHost: () => true,
   invoke: mocks.invoke,
   mockResponse: (payload: unknown) => payload,
   bridgePost: vi.fn(),

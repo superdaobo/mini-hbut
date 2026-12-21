@@ -2,7 +2,7 @@
 // 描述：导航栈、页面级状态、invoke 基础设施、媒体资源释放与卸载守卫。
 import { computed, nextTick, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
-import { invokeNative, isTauriRuntime } from '../../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../../platform/native'
 import { useLocale } from '../../../utils/app_i18n'
 import { isTestAccountSession } from '../../../utils/test_account.js'
 import { isIOSLike } from '../../../platform/runtime'
@@ -121,7 +121,7 @@ export const createChaoxingHubCore = (props: ChaoxingHubProps, emit: (event: 'ba
    */
   const cxInvoke = async (cmd: string, body: Record<string, unknown> = {}) => {
     if (mutable.disposed) throw new Error('页面已关闭')
-    if (!isTauriRuntime() && !isTestAccountSession()) throw new Error('请在客户端内使用')
+    if (!isNativeHostRuntime() && !isTestAccountSession()) throw new Error('请在客户端内使用')
     const raw: Record<string, unknown> = { student_id: props.studentId || '', ...body }
     // 规范化：camelCase → snake_case，并删除 camel 别名，避免重复键
     const map: Array<[string, string]> = [
