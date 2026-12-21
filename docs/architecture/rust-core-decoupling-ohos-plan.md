@@ -3,8 +3,8 @@
 > - **仓库**：`superdaobo/mini-hbut`
 > - **上级总纲**：[#1456](https://github.com/superdaobo/mini-hbut/issues/1456)（端侧核心解耦、安装包体积、安全存储、高可靠通知与多端转场）
 > - **本阶段子 Epic**：[#1477](https://github.com/superdaobo/mini-hbut/issues/1477)（已通过 GitHub GraphQL Sub-issues 挂载于 `#1456` 下）
-> - **执行 Sub-issues**：[#1478](https://github.com/superdaobo/mini-hbut/issues/1478) · [#1479](https://github.com/superdaobo/mini-hbut/issues/1479) · [#1480](https://github.com/superdaobo/mini-hbut/issues/1480) · [#1481](https://github.com/superdaobo/mini-hbut/issues/1481) · [#1482](https://github.com/superdaobo/mini-hbut/issues/1482) · [#1483](https://github.com/superdaobo/mini-hbut/issues/1483) · [#1484](https://github.com/superdaobo/mini-hbut/issues/1484)
-> - **文档状态**：**Phase 1 架构治理已落地验收（含诚实分层 OHOS 交叉编译记录，完整 `.so` 链接待装有 OpenHarmony NDK 的环境补跑）**
+> - **执行 Sub-issues**：[#1478](https://github.com/superdaobo/mini-hbut/issues/1478) · [#1479](https://github.com/superdaobo/mini-hbut/issues/1479) · [#1480](https://github.com/superdaobo/mini-hbut/issues/1480) · [#1481](https://github.com/superdaobo/mini-hbut/issues/1481) · [#1482](https://github.com/superdaobo/mini-hbut/issues/1482) · [#1483](https://github.com/superdaobo/mini-hbut/issues/1483) · [#1484](https://github.com/superdaobo/mini-hbut/issues/1484) · [#1493](https://github.com/superdaobo/mini-hbut/issues/1493)
+> - **文档状态**：**Phase 1 架构治理已全部闭环合入（含云端 OpenHarmony 5.0.1-Release NDK 真实编译链接 `libmini_hbut_ohos.so` 实证，Phase 2/3 详见 `docs/architecture/harmonyos-phase2-phase3-plan.md`）**
 
 ---
 
@@ -47,7 +47,8 @@
 | S3 | [#1481](https://github.com/superdaobo/mini-hbut/issues/1481) | `[Rust][Core] 抽象端侧运行时路径、安全密钥与宿主桥接边界` | [#1488](https://github.com/superdaobo/mini-hbut/pull/1488) | `5f1f2d4d3` | `DONE` |
 | S4 | [#1482](https://github.com/superdaobo/mini-hbut/issues/1482) | `[Rust][Core] 抽离零 Tauri 依赖的核心业务 crate（mini-hbut-core）并保障五端零回归` | [#1489](https://github.com/superdaobo/mini-hbut/pull/1489)（配套测试路径修复 [#1491](https://github.com/superdaobo/mini-hbut/pull/1491)） | `d4f1b2229` / `608cefb1b` | `DONE` |
 | S5 | [#1483](https://github.com/superdaobo/mini-hbut/issues/1483) | `[Rust][Bridge] 剥离 http_server 本地桥接核心对 tauri::AppHandle 的强依赖` | [#1490](https://github.com/superdaobo/mini-hbut/pull/1490) | `0772cf2b0` | `DONE` |
-| S6 | [#1484](https://github.com/superdaobo/mini-hbut/issues/1484) | `[Rust][OHOS][CI] 建立 aarch64-unknown-linux-ohos 交叉编译验证、最小 NAPI 桥接冒烟与五端全量回归门禁` | 本次 PR | 待合入 | `IN_PROGRESS` |
+| S6 | [#1484](https://github.com/superdaobo/mini-hbut/issues/1484) | `[Rust][OHOS][CI] 建立 aarch64-unknown-linux-ohos 交叉编译验证、最小 NAPI 桥接冒烟与五端全量回归门禁` | [#1492](https://github.com/superdaobo/mini-hbut/pull/1492) | `0d6228b5a` | `DONE` |
+| S8 | [#1493](https://github.com/superdaobo/mini-hbut/issues/1493) | `[CI][Website] 迁移 scripts/check_release.mjs 官网门禁至 website-next 并修复 Release Readiness` | [#1506](https://github.com/superdaobo/mini-hbut/pull/1506) | `0d75dad18` | `DONE` |
 
 ### 2.2 依赖关系 DAG
 

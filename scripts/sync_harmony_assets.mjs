@@ -125,7 +125,6 @@ function cleanWebOutputKeepingGitkeep(targetDir) {
 }
 
 function runFrontendBuild(harmonyStore) {
-  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm'
   const env = { ...process.env }
   if (harmonyStore) {
     env.VITE_HARMONY_STORE_BUILD = '1'
@@ -133,11 +132,22 @@ function runFrontendBuild(harmonyStore) {
   console.log(
     `[harmony-sync] 构建前端离线产物 (VITE_HARMONY_STORE_BUILD=${harmonyStore ? '1' : '0'})...`
   )
-  const result = spawnSync(npmCmd, ['run', 'build'], {
-    cwd: clientDir,
-    env,
-    stdio: 'inherit'
-  })
+  // Windows 下通过 cmd.exe /d /s /c 执行 npm run build，规避 Node 24 直接 spawn('.cmd') EINVAL 与 shell:true DEP0190 告警
+  const result =
+    process.platform === 'win32'
+      ? spawnSync(process.env.comspec || 'cmd.exe', ['/d', '/s', '/c', 'npm run build'], {
+          cwd: clientDir,
+          env,
+          stdio: 'inherit'
+        })
+      : spawnSync('npm', ['run', 'build'], {
+          cwd: clientDir,
+          env,
+          stdio: 'inherit'
+        })
+  if (result.error) {
+    throw new Error(`前端构建启动失败: ${result.error.message}`)
+  }
   if (result.status !== 0) {
     throw new Error(`前端构建失败 (exit=${result.status ?? 'signal'})`)
   }
