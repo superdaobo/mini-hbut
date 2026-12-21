@@ -294,6 +294,44 @@ describe('HarmonyOS 商店全会话合规裁剪与隐私门控（#1498）', () =
     clearTestAccountSession()
   })
 
+  it('HarmonyOS 运行时下 wipeAllLocalUserData 联动停止 WorkScheduler 后台上下文并取消已登记代理提醒', async () => {
+    const localStore = createMemoryStorage()
+    const sessionStore = createMemoryStorage()
+    vi.stubGlobal('localStorage', localStore)
+    vi.stubGlobal('sessionStorage', sessionStore)
+
+    const invoke = vi.fn(async () => JSON.stringify({ ok: true, data: null }))
+    const clearBackgroundCheckContext = vi.fn(async () => true)
+    const cancelLocalReminders = vi.fn(async () => true)
+    vi.stubGlobal('__MINIHBUT_OHOS__', {
+      invoke,
+      clearBackgroundCheckContext,
+      cancelLocalReminders
+    })
+
+    localStore.setItem('hbu_username', '2024001503')
+    localStore.setItem('hbu_local_reminder_active_scope', '2024001503')
+    localStore.setItem(
+      'hbu_local_reminder_ledger:2024001503',
+      JSON.stringify({
+        scope: '2024001503',
+        updatedAt: '2026-12-20T00:00:00Z',
+        entries: [{ id: 8801, fingerprint: 'fp', type: 'class', atEpochMs: 1900000000000 }]
+      })
+    )
+
+    try {
+      const report = await wipeAllLocalUserData()
+      expect(clearBackgroundCheckContext).toHaveBeenCalledTimes(1)
+      expect(cancelLocalReminders).toHaveBeenCalledWith(JSON.stringify([8801]))
+      expect(report.nativeStepsSucceeded).toContain('clear_background_context')
+      expect(report.nativeStepsSucceeded).toContain('clear_local_reminders')
+      expect(localStore.length).toBe(0)
+    } finally {
+      Reflect.deleteProperty(globalThis, '__MINIHBUT_OHOS__')
+    }
+  })
+
   it('默认构建与 iOS App Store 构建行为 100% 保持原样零回归', () => {
     setHarmonyStoreBuildOverrideForTests(false)
     setAppStoreBuildOverrideForTests(false)

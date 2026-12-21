@@ -121,6 +121,34 @@ describe('小组件课表定位', () => {
     coordinator.handleWidgetDeeplinkPayload({ ...target, period: -1 })
     expect(state.widgetDeeplinkPeriod.value).toBe(0)
   })
+
+  it('放行系统代理提醒来源（source=reminder）的无 date 课表与电费深链，同时继续拦截未知来源', () => {
+    const { coordinator, state, runtime } = makeRuntime(SID)
+    vi.mocked(installMiniHbutDeepLinkListeners).mockClear()
+    vi.stubGlobal('window', {
+      addEventListener: vi.fn(),
+      setInterval,
+      clearInterval,
+      setTimeout
+    })
+
+    coordinator.installWidgetDeeplinkListeners()
+    const dispatch = vi.mocked(installMiniHbutDeepLinkListeners).mock.calls[0][0]
+
+    // 代理提醒 minihbut://schedule?source=reminder（无 date）直达课表视图
+    dispatch({ kind: 'widget-schedule', date: '', period: 0, source: 'reminder' }, 'warm')
+    expect(runtime.navigation.goToView).toHaveBeenCalledWith('schedule', { push: true })
+    expect(state.widgetDeeplinkDate.value).toBe('')
+
+    // 低电提醒 minihbut://electricity?source=reminder 直达电费视图
+    dispatch({ kind: 'navigate', view: 'electricity', source: 'reminder' }, 'warm')
+    expect(runtime.navigation.goToView).toHaveBeenCalledWith('electricity', { push: true })
+
+    // 未知来源继续拦截
+    dispatch({ kind: 'widget-schedule', date: '', period: 0, source: 'evil' }, 'warm')
+    dispatch({ kind: 'navigate', view: 'electricity', source: 'evil' }, 'warm')
+    expect(runtime.navigation.goToView).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('#759 小组件跨天定时器', () => {

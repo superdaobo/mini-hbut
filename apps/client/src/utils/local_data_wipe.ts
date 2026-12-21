@@ -96,6 +96,47 @@ export async function wipeAllLocalUserData(): Promise<LocalDataWipeReport> {
         nativeStepsSkipped
       )
     }
+    // 清空后台延迟巡检上下文（停止 WorkScheduler / Android WorkManager，防注销后后台继续轮询）
+    try {
+      const { platformBridge } = await import('../platform')
+      const cleared = await platformBridge.clearBackgroundCheckContext()
+      if (cleared) {
+        nativeStepsSucceeded.push('clear_background_context')
+      } else {
+        nativeStepsSkipped.push('clear_background_context')
+      }
+    } catch {
+      nativeStepsSkipped.push('clear_background_context')
+    }
+    // 清空已登记的系统代理提醒 / 本地定时通知队列（需先于清空 localStorage 读取台账）
+    try {
+      const scopes = new Set<string>()
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        const sid = String(localStorage.getItem('hbu_username') || '').trim()
+        if (sid) scopes.add(sid)
+        const activeScope = String(localStorage.getItem('hbu_local_reminder_active_scope') || '').trim()
+        if (activeScope) scopes.add(activeScope)
+        const ledgerPrefix = 'hbu_local_reminder_ledger:'
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const key = localStorage.key(i)
+          if (key && key.startsWith(ledgerPrefix)) {
+            const scope = key.slice(ledgerPrefix.length).trim()
+            if (scope) scopes.add(scope)
+          }
+        }
+      }
+      if (scopes.size > 0) {
+        const reminderMod = await import('./local_reminder_scheduler')
+        for (const scope of scopes) {
+          await reminderMod.clearRemindersForLogout(scope)
+        }
+        nativeStepsSucceeded.push('clear_local_reminders')
+      } else {
+        nativeStepsSkipped.push('clear_local_reminders')
+      }
+    } catch {
+      nativeStepsSkipped.push('clear_local_reminders')
+    }
   }
 
   // 2. 清空 WebView localStorage（含缓存、远端快照、设备 ID 与偏好设置）

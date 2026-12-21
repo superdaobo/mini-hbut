@@ -55,10 +55,20 @@ export const createNotificationCoordinator = (runtime: AppRuntime): Notification
     }, msUntilNextDayCrossover())
   }
 
+  const ALLOWED_DEEPLINK_SOURCES = new Set(['widget', 'reminder'])
+
   const handleWidgetDeeplinkPayload = (payload: Record<string, unknown>) => {
-    const slot = scheduleTargetFrom(payload)
     const source = String(payload?.source || '').trim()
-    if (!slot || (source && source !== 'widget')) return
+    if (source && !ALLOWED_DEEPLINK_SOURCES.has(source)) return
+    // 系统代理提醒（minihbut://schedule?source=reminder）允许无 date 时直接跳转课表主视图
+    if (source === 'reminder' && !String(payload?.date || '').trim()) {
+      if (state.currentView.value !== 'schedule') {
+        runtime.navigation.goToView('schedule', { push: true })
+      }
+      return
+    }
+    const slot = scheduleTargetFrom(payload)
+    if (!slot) return
     if (state.currentView.value !== 'schedule' && !runtime.navigation.goToView('schedule', { push: true })) return
     if (state.currentView.value !== 'schedule') return
     state.widgetDeeplinkDate.value = slot.date
@@ -68,7 +78,7 @@ export const createNotificationCoordinator = (runtime: AppRuntime): Notification
   const handleNavigatePayload = (payload: Record<string, unknown>) => {
     const view = normalizeViewName(String(payload?.view || '').trim())
     const source = String(payload?.source || 'widget').trim()
-    if (!['electricity', 'exams'].includes(view) || (source && source !== 'widget')) return
+    if (!['electricity', 'exams'].includes(view) || (source && !ALLOWED_DEEPLINK_SOURCES.has(source))) return
     runtime.navigation.goToView(view, { push: true })
   }
 

@@ -280,18 +280,23 @@ export class BackgroundWorkController {
     }
     try {
       const prefs = getBgPrefs(ctx);
+      prefs.deleteSync(KEY_CONFIG);
       prefs.deleteSync(KEY_CONTEXT);
       prefs.deleteSync(KEY_EVENTS);
       prefs.deleteSync(KEY_STATE);
       prefs.flushSync();
-      workScheduler.stopWork(
-        {
-          workId: WORK_ID,
-          bundleName: BUNDLE_NAME,
-          abilityName: WORK_ABILITY_NAME
-        },
-        false
-      );
+      try {
+        workScheduler.stopWork(
+          {
+            workId: WORK_ID,
+            bundleName: BUNDLE_NAME,
+            abilityName: WORK_ABILITY_NAME
+          },
+          false
+        );
+      } catch {
+        // 无活跃调度任务或模拟器拒绝 stopWork 时不影响本地上下文清空成功
+      }
       return true;
     } catch {
       return false;
