@@ -50,6 +50,11 @@ ed25519-dalek = { version = "3", features = ["zeroize"] }
 # 仅 mobile-full 启用：Yuketang 刷课/自动化、QR 登录与 online-learning 同步（#594/#1478）。
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"], optional = true }
 qrcode = { version = "0.14", optional = true }
+# 仅 bridge 启用：进程内内存态 Scheme/Bridge 路由转发（#1499，零 Tauri 依赖，复用于 OHOS WebSchemeHandler 与五端桥接）。
+axum = { version = "0.7", optional = true }
+tower = { version = "0.5", default-features = false, features = ["util"], optional = true }
+tower-http = { version = "0.5", features = ["cors"], optional = true }
+http-body-util = { version = "0.1", optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
@@ -67,7 +72,7 @@ testing = []
 # 与 hbut-helper 保持一致的能力裁剪特性，由根包精确透传（#594/#1482）。
 mobile-full = ["dep:tokio-tungstenite", "dep:qrcode"]
 mobile-slim = []
-bridge = []
+bridge = ["dep:axum", "dep:tower", "dep:tower-http", "dep:http-body-util"]
 
 [dev-dependencies]
 proptest = "1"

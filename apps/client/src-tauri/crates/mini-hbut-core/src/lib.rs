@@ -23,6 +23,8 @@ pub mod parser;
 pub mod ports;
 pub mod qxzkb_options;
 pub mod runtime_log;
+#[cfg(feature = "bridge")]
+pub mod scheme_bridge;
 pub mod school_verify;
 pub mod secret_envelope;
 pub mod semester_catalog;
