@@ -3,6 +3,30 @@
     {
       "name": "start_window_background",
       "value": "#F7F8FA"
+    },
+    {
+      "name": "widget_card_bg",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "widget_card_surface",
+      "value": "#F1F5F9"
+    },
+    {
+      "name": "widget_text_primary",
+      "value": "#0F172A"
+    },
+    {
+      "name": "widget_text_secondary",
+      "value": "#475569"
+    },
+    {
+      "name": "widget_accent",
+      "value": "#2563EB"
+    },
+    {
+      "name": "widget_warn",
+      "value": "#DC2626"
     }
   ]
 }

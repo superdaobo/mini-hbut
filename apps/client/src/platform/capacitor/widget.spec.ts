@@ -340,4 +340,65 @@ describe('widget data writers', () => {
     expect(plugin.writeExam).toHaveBeenCalledWith({ data: exam })
     expect(plugin.writeThemeColor).toHaveBeenCalledWith({ color: '#2563eb' })
   })
+
+  it('delegates schedule/electricity/exam/theme/clear/refresh to HarmonyOS FormKit via __MINIHBUT_OHOS__.invoke (#1502)', async () => {
+    const invoke = vi.fn(async (_command: string, _argsJson?: string) =>
+      JSON.stringify({ ok: true, data: null })
+    )
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { userAgent: 'Mozilla/5.0 (OpenHarmony 5.0; ArkWeb)' },
+      configurable: true,
+    })
+    Object.defineProperty(globalThis, 'window', {
+      value: { location: { protocol: 'minihbut-app:', host: 'localhost' } },
+      configurable: true,
+    })
+    Object.defineProperty(globalThis, '__MINIHBUT_OHOS__', {
+      value: { invoke },
+      configurable: true,
+    })
+
+    try {
+      const {
+        getWidgetBridge,
+        writeSnapshot,
+        writeElectricitySnapshot,
+        writeExamSnapshot,
+        writeWidgetThemeColor,
+        clearSnapshot,
+      } = await import('./widget')
+
+      await expect(getWidgetBridge().getCapabilities()).resolves.toEqual({
+        platform: 'harmony-formkit',
+        pinned: false,
+      })
+
+      await writeSnapshot(makeValidSnapshot())
+      await writeElectricitySnapshot({ quantity: 26.5, room: '南区 2栋 301', isLow: false })
+      await writeExamSnapshot({
+        exams: [
+          {
+            course_name: '数据结构',
+            exam_date: '2026-06-18',
+            exam_time: '14:00-16:00',
+            location: '教2-102',
+            seat_no: '07',
+          },
+        ],
+        days_left: 4,
+      })
+      await writeWidgetThemeColor('#2563EB')
+      await clearSnapshot()
+
+      const calledCommands = invoke.mock.calls.map((c) => c[0])
+      expect(calledCommands).toContain('write_widget_snapshot')
+      expect(calledCommands).toContain('write_electricity_snapshot')
+      expect(calledCommands).toContain('write_exam_snapshot')
+      expect(calledCommands).toContain('write_widget_theme_color')
+      expect(calledCommands).toContain('clear_widget_snapshot')
+      expect(calledCommands).toContain('request_widget_refresh')
+    } finally {
+      Reflect.deleteProperty(globalThis, '__MINIHBUT_OHOS__')
+    }
+  })
 })

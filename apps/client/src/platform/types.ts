@@ -30,6 +30,7 @@ export interface HarmonyOhosBridge {
   shareLinkOrFile?: (target: string, title?: string) => boolean | Promise<boolean>
   getAppVersion?: () => string | Promise<string>
   exitApp?: () => void | Promise<void>
+  consumePendingDeepLinks?: () => string[] | Promise<string[]>
 }
 
 export type NotificationPermissionState = 'granted' | 'denied' | 'prompt'

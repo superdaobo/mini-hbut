@@ -277,4 +277,84 @@ describe('HarmonyOS NEXT 平台适配层（#1479）', () => {
     expect(initIdx).toBeGreaterThan(registerIdx)
     expect(entryAbility).toContain('HardwareSecretStore.handleBridgeOperation')
   })
+
+  it('#1502 鸿蒙 3 类 FormExtensionAbility 桌面服务卡片、Preferences 刷新与 minihbut:// 深链白名单契约', () => {
+    const repoRoot = path.resolve(process.cwd(), '../..')
+    const moduleJson5 = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/module.json5'),
+      'utf8'
+    )
+    const formConfig = JSON.parse(
+      readFileSync(
+        path.join(repoRoot, 'apps/harmony/entry/src/main/resources/base/profile/form_config.json'),
+        'utf8'
+      )
+    ) as { forms: Array<{ name: string; colorMode: string; src: string }> }
+    const darkColors = JSON.parse(
+      readFileSync(
+        path.join(repoRoot, 'apps/harmony/entry/src/main/resources/dark/element/color.json'),
+        'utf8'
+      )
+    ) as { color: Array<{ name: string; value: string }> }
+    const deepLinkRouter = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/bridge/DeepLinkRouter.ets'),
+      'utf8'
+    )
+    const widgetStore = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/widget/WidgetSnapshotStore.ets'),
+      'utf8'
+    )
+    const entryAbility = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/entryability/EntryAbility.ets'),
+      'utf8'
+    )
+    const entryFormAbility = readFileSync(
+      path.join(repoRoot, 'apps/harmony/entry/src/main/ets/form/EntryFormAbility.ets'),
+      'utf8'
+    )
+
+    // 1. 3 类卡片均配置 colorMode=auto 且存在对应 ArkUI 视图与深色资源
+    expect(formConfig.forms.map((f) => f.name)).toEqual([
+      'TodayScheduleCard',
+      'ElectricityCard',
+      'ExamCountdownCard'
+    ])
+    for (const form of formConfig.forms) {
+      expect(form.colorMode).toBe('auto')
+      const cardCode = readFileSync(
+        path.join(repoRoot, 'apps/harmony/entry/src/main', form.src.replace(/^\.\//, '')),
+        'utf8'
+      )
+      expect(cardCode).toContain('postCardAction')
+      expect(cardCode).toContain('minihbut://')
+      expect(cardCode).toContain('app.color.widget_card_bg')
+    }
+    expect(darkColors.color.map((c) => c.name)).toContain('widget_card_bg')
+
+    // 2. module.json5 声明 singleton、FormExtensionAbility 与 7 个 minihbut:// host
+    expect(moduleJson5).toContain('"launchType": "singleton"')
+    expect(moduleJson5).toContain('"type": "form"')
+    expect(moduleJson5).toContain('"scheme": "minihbut"')
+    for (const host of [
+      'schedule',
+      'electricity',
+      'exam',
+      'notification',
+      'identity',
+      'student-auth',
+      'school-login'
+    ]) {
+      expect(moduleJson5).toContain(`"host": "${host}"`)
+      expect(deepLinkRouter).toContain(`'${host}'`)
+    }
+
+    // 3. write_widget_snapshot -> Preferences -> formProvider.updateForm 与冷/热启动深链闭环
+    expect(widgetStore).toContain('formProvider.updateForm')
+    expect(widgetStore).toContain('preferences.getPreferencesSync')
+    expect(entryFormAbility).toContain('refreshSingleForm')
+    expect(entryAbility).toContain("op.op === 'write_widget_snapshot'")
+    expect(entryAbility).toContain('DeepLinkRouter.enqueueColdStartWant')
+    expect(entryAbility).toContain('DeepLinkRouter.handleWarmWant')
+    expect(deepLinkRouter).toContain("authority.includes('@')")
+  })
 })

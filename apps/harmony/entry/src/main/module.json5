@@ -22,6 +22,7 @@
         "startWindowIcon": "$media:startIcon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
+        "launchType": "singleton",
         "skills": [
           {
             "entities": [
@@ -30,6 +31,60 @@
             "actions": [
               "action.system.home"
             ]
+          },
+          {
+            "entities": [
+              "entity.system.browsable"
+            ],
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "minihbut",
+                "host": "schedule"
+              },
+              {
+                "scheme": "minihbut",
+                "host": "electricity"
+              },
+              {
+                "scheme": "minihbut",
+                "host": "exam"
+              },
+              {
+                "scheme": "minihbut",
+                "host": "notification"
+              },
+              {
+                "scheme": "minihbut",
+                "host": "identity"
+              },
+              {
+                "scheme": "minihbut",
+                "host": "student-auth"
+              },
+              {
+                "scheme": "minihbut",
+                "host": "school-login"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "extensionAbilities": [
+      {
+        "name": "EntryFormAbility",
+        "srcEntry": "./ets/form/EntryFormAbility.ets",
+        "label": "$string:form_ability_label",
+        "description": "$string:form_ability_desc",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          {
+            "name": "ohos.extension.form",
+            "resource": "$profile:form_config"
           }
         ]
       }

@@ -49,6 +49,7 @@ pub(super) const COMMANDS: &[&str] = &[
     "write_widget_theme_color",
     "write_widget_theme_mode",
     "clear_widget_snapshot",
+    "request_widget_refresh",
     "get_runtime_logs",
     "clear_runtime_logs",
     "push_runtime_log",
@@ -262,6 +263,7 @@ pub(super) async fn dispatch(
         "write_widget_theme_color" => Some(handle_write_widget_theme_color(dispatcher, args)),
         "write_widget_theme_mode" => Some(handle_write_widget_theme_mode(dispatcher, args)),
         "clear_widget_snapshot" => Some(handle_clear_widget_snapshot(dispatcher)),
+        "request_widget_refresh" => Some(write_widget_payload(dispatcher, "refresh", "{}")),
         "get_runtime_logs" => Some(handle_get_runtime_logs(args)),
         "clear_runtime_logs" => {
             runtime_log::clear_logs();

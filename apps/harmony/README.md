@@ -6,6 +6,8 @@
 - **自定义安全 Scheme**：`minihbut-app://localhost`（由 `WebSchemeHandler` 拦截，静态资源离线直读 `$rawfile('web/...')`，本地桥接路径经 `dispatchSchemeRequest` 内存直通 Rust `InMemorySchemeBridge`，**零明文 `127.0.0.1:4399` 端口**）
 - **全局 JSBridge**：`window.__MINIHBUT_OHOS__`（完整对齐 `apps/client/src/platform/adapters/harmony.ts` 与 `native.ts`）
 - **硬件级安全凭据**：`entry/src/main/ets/security/HardwareSecretStore.ets`（`@kit.AssetStoreKit` 同步关键资产 + 超长载荷自动分片）与 `HuksKeyGuard.ets`（`@kit.UniversalKeystoreKit` HUKS TEE 根密钥守护），启动期先于 `initCore` 注册为持久化 `SecretStore`，零明文落盘
+- **原生桌面服务卡片（`FormExtensionAbility`）**：`entry/src/main/ets/form/EntryFormAbility.ets` + `resources/base/profile/form_config.json` 声明今日课程（`TodayScheduleCard`）、宿舍电费（`ElectricityCard`）与近期考试（`ExamCountdownCard`）3 类 ArkUI 卡片，支持 `resources/dark` 深浅色自适应与空态兜底，由 `WidgetSnapshotStore`（`@kit.ArkData` Preferences + `@kit.FormKit` `formProvider.updateForm`）承接 Rust `write_widget_snapshot` 主动刷新
+- **`minihbut://` 深链冷/热启动唤醒**：`module.json5` 单例模式（`launchType: "singleton"`）注册 7 个白名单 host 的 `skills.uris`；`DeepLinkRouter.ets` 负责白名单与防注入校验，经 `EntryAbility.onCreate` / `onNewWant` 与 `window.__MINIHBUT_OHOS__.consumePendingDeepLinks` / `harmony://deep-link` 事件对接前端 `apps/client/src/platform/deep_link.ts`
 - **最小权限声明**：`entry/src/main/module.json5` 仅声明 `ohos.permission.INTERNET`
 
 ## 1. 同步前端离线产物与 Rust `.so`

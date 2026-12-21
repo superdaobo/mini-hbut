@@ -11,6 +11,56 @@ import type {
   PlatformBridge
 } from '../types'
 
+/** HarmonyOS NEXT 原生向 ArkWeb 推送热启动 minihbut:// 深链的统一事件名（#1502） */
+export const HARMONY_DEEP_LINK_EVENT = 'harmony://deep-link'
+
+/**
+ * 读取并清空 HarmonyOS 冷启动阶段（EntryAbility.onCreate）缓存的待消费深链队列。
+ * 宿主未注入或异常时静默返回空数组，绝不阻断前端启动。
+ */
+export const consumeHarmonyPendingDeepLinks = async (): Promise<string[]> => {
+  const bridge = getHarmonyBridge()
+  if (typeof bridge?.consumePendingDeepLinks !== 'function') {
+    return []
+  }
+  try {
+    const urls = await bridge.consumePendingDeepLinks()
+    if (!Array.isArray(urls)) return []
+    return urls.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 订阅 HarmonyOS 热启动（EntryAbility.onNewWant）实时转发的 `minihbut://` 深链事件。
+ * 兼容 `{ url: string }` 对象与裸字符串两种载荷形态，返回安全退订函数。
+ */
+export const listenHarmonyDeepLinks = async (
+  onUrl: (url: string) => void
+): Promise<() => void> => {
+  const bridge = getHarmonyBridge()
+  if (typeof bridge?.listen !== 'function') {
+    return () => {}
+  }
+  try {
+    const unlisten = await bridge.listen(HARMONY_DEEP_LINK_EVENT, (payload) => {
+      const candidate =
+        typeof payload === 'string'
+          ? payload
+          : payload && typeof payload === 'object'
+            ? (payload as { url?: unknown }).url
+            : ''
+      if (typeof candidate === 'string' && candidate.trim().length > 0) {
+        onUrl(candidate)
+      }
+    })
+    return typeof unlisten === 'function' ? unlisten : () => {}
+  } catch {
+    return () => {}
+  }
+}
+
 const buildBackgroundCheckState = (): BackgroundCheckState => ({
   supported: false,
   enabled: false,

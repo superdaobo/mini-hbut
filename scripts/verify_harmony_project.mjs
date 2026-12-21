@@ -83,14 +83,22 @@ const requiredFiles = [
   'apps/harmony/entry/src/main/ets/bridge/NativeCoreBridge.ets',
   'apps/harmony/entry/src/main/ets/bridge/SchemeRouter.ets',
   'apps/harmony/entry/src/main/ets/bridge/JsBridgeProxy.ets',
+  'apps/harmony/entry/src/main/ets/bridge/DeepLinkRouter.ets',
   'apps/harmony/entry/src/main/ets/bridge/SystemCapabilities.ets',
+  'apps/harmony/entry/src/main/ets/form/EntryFormAbility.ets',
+  'apps/harmony/entry/src/main/ets/widget/WidgetSnapshotStore.ets',
+  'apps/harmony/entry/src/main/ets/widget/pages/TodayScheduleCard.ets',
+  'apps/harmony/entry/src/main/ets/widget/pages/ElectricityCard.ets',
+  'apps/harmony/entry/src/main/ets/widget/pages/ExamCountdownCard.ets',
   'apps/harmony/entry/src/main/ets/security/HardwareSecretStore.ets',
   'apps/harmony/entry/src/main/ets/security/HuksKeyGuard.ets',
   'apps/harmony/entry/src/main/ets/pages/Index.ets',
   'apps/harmony/entry/src/main/resources/base/element/color.json',
+  'apps/harmony/entry/src/main/resources/dark/element/color.json',
   'apps/harmony/entry/src/main/resources/base/element/string.json',
   'apps/harmony/entry/src/main/resources/base/media/startIcon.png',
-  'apps/harmony/entry/src/main/resources/base/profile/main_pages.json'
+  'apps/harmony/entry/src/main/resources/base/profile/main_pages.json',
+  'apps/harmony/entry/src/main/resources/base/profile/form_config.json'
 ]
 const missing = requiredFiles.filter((rel) => !existsSync(path.join(repoRoot, rel)))
 if (missing.length > 0) {
@@ -211,7 +219,8 @@ if (jsBridgeRaw && platformTypesRaw) {
     'keepScreenOn',
     'shareLinkOrFile',
     'getAppVersion',
-    'exitApp'
+    'exitApp',
+    'consumePendingDeepLinks'
   ]
   for (const method of expectedMethods) {
     if (!jsBridgeRaw.includes(`${method}:`)) {
@@ -254,7 +263,71 @@ if (hwStoreRaw && huksRaw && entryAbilityRaw) {
   }
 }
 
-// 7. 密钥防泄漏扫描（apps/harmony 下严禁存在真实签名证书）
+// 7. 桌面服务卡片（FormExtensionAbility）与 minihbut:// 深链配置校验（#1502）
+const formConfigRaw = readText('apps/harmony/entry/src/main/resources/base/profile/form_config.json')
+const formConfig = formConfigRaw ? parseJson5(formConfigRaw, 'form_config.json') : null
+const darkColorRaw = readText('apps/harmony/entry/src/main/resources/dark/element/color.json')
+const darkColor = darkColorRaw ? parseJson5(darkColorRaw, 'dark/element/color.json') : null
+const deepLinkRouterRaw = readText('apps/harmony/entry/src/main/ets/bridge/DeepLinkRouter.ets')
+const widgetStoreRaw = readText('apps/harmony/entry/src/main/ets/widget/WidgetSnapshotStore.ets')
+
+if (moduleConfig?.module) {
+  const entryAbilityMeta = (moduleConfig.module.abilities || []).find((a) => a.name === 'EntryAbility')
+  const deepLinkSkill = (entryAbilityMeta?.skills || []).find((s) => Array.isArray(s.uris) && s.uris.length > 0)
+  const uris = deepLinkSkill?.uris || []
+  const schemes = new Set(uris.map((u) => u.scheme))
+  const hosts = new Set(uris.map((u) => u.host))
+  const expectedHosts = ['schedule', 'electricity', 'exam', 'notification', 'identity', 'student-auth', 'school-login']
+  if (entryAbilityMeta?.launchType !== 'singleton') {
+    fail('EntryAbility 必须配置 launchType: "singleton" 以保障 minihbut:// 热启动 onNewWant 唤醒')
+  }
+  if (schemes.size !== 1 || !schemes.has('minihbut')) {
+    fail(`module.json5 skills.uris 必须仅注册单一 scheme=minihbut，实际: ${[...schemes].join(', ')}`)
+  }
+  const missingHosts = expectedHosts.filter((h) => !hosts.has(h))
+  if (missingHosts.length > 0) {
+    fail(`module.json5 skills.uris 缺失白名单 host: ${missingHosts.join(', ')}`)
+  }
+
+  const formExt = (moduleConfig.module.extensionAbilities || []).find((e) => e.type === 'form')
+  if (!formExt || formExt.name !== 'EntryFormAbility') {
+    fail('module.json5 必须注册 type="form" 的 EntryFormAbility')
+  } else {
+    pass(`module.json5 FormExtensionAbility 与 minihbut:// (${expectedHosts.length} hosts) 配置校验通过`)
+  }
+}
+
+if (formConfig && Array.isArray(formConfig.forms)) {
+  const formNames = formConfig.forms.map((f) => f.name)
+  const expectedForms = ['TodayScheduleCard', 'ElectricityCard', 'ExamCountdownCard']
+  const missingForms = expectedForms.filter((name) => !formNames.includes(name))
+  const nonAutoColor = formConfig.forms.filter((f) => f.colorMode !== 'auto')
+  if (missingForms.length > 0) {
+    fail(`form_config.json 缺少必选卡片声明: ${missingForms.join(', ')}`)
+  } else if (nonAutoColor.length > 0) {
+    fail('form_config.json 所有桌面卡片必须配置 colorMode="auto" 以适配浅/深色主题')
+  } else if (!darkColor || !Array.isArray(darkColor.color) || darkColor.color.length < 6) {
+    fail('resources/dark/element/color.json 缺少深色模式卡片配色 token')
+  } else {
+    pass(`form_config.json 3 类桌面服务卡片与 dark 资源校验通过 (${formNames.join(', ')})`)
+  }
+}
+
+if (entryAbilityRaw && deepLinkRouterRaw && widgetStoreRaw) {
+  if (!entryAbilityRaw.includes('onNewWant(') || !entryAbilityRaw.includes('enqueueColdStartWant') || !entryAbilityRaw.includes('handleWarmWant')) {
+    fail('EntryAbility.ets 必须完整接入 onCreate 冷启动入队与 onNewWant 热启动深链路由')
+  }
+  if (!entryAbilityRaw.includes("op.op === 'write_widget_snapshot'") || !widgetStoreRaw.includes('formProvider.updateForm')) {
+    fail('EntryAbility.ets 与 WidgetSnapshotStore.ets 必须打通 write_widget_snapshot -> Preferences -> formProvider.updateForm')
+  }
+  if (!deepLinkRouterRaw.includes('sanitizeMiniHbutDeepLink') || !deepLinkRouterRaw.includes("authority.includes('@')")) {
+    fail('DeepLinkRouter.ets 必须具备白名单 host 校验与 userinfo(@) 拦截')
+  } else {
+    pass('EntryAbility / DeepLinkRouter / WidgetSnapshotStore 卡片刷新与深链安全链路校验通过')
+  }
+}
+
+// 8. 密钥防泄漏扫描（apps/harmony 下严禁存在真实签名证书）
 const forbiddenKeyRe = /\.(?:p12|csr|cer|p7b|jks|keystore)$/i
 const harmonyFiles = walkFiles(harmonyRoot)
 const leakedCerts = harmonyFiles.filter((f) => forbiddenKeyRe.test(f))

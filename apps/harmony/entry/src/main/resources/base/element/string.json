@@ -15,6 +15,38 @@
     {
       "name": "permission_internet_reason",
       "value": "用于连接学校教务、课表、成绩、考试与电费查询服务"
+    },
+    {
+      "name": "form_ability_label",
+      "value": "Mini-HBUT 桌面服务卡片"
+    },
+    {
+      "name": "form_ability_desc",
+      "value": "提供今日课程、宿舍电费余额与近期考试倒计时桌面服务卡片"
+    },
+    {
+      "name": "widget_schedule_name",
+      "value": "今日课程"
+    },
+    {
+      "name": "widget_schedule_desc",
+      "value": "实时查看今日课表、上课时间与教室地点"
+    },
+    {
+      "name": "widget_electricity_name",
+      "value": "宿舍电费"
+    },
+    {
+      "name": "widget_electricity_desc",
+      "value": "查看宿舍剩余电量与低电预警"
+    },
+    {
+      "name": "widget_exam_name",
+      "value": "考试倒计时"
+    },
+    {
+      "name": "widget_exam_desc",
+      "value": "查看近期考试倒计时、考场与座号"
     }
   ]
 }

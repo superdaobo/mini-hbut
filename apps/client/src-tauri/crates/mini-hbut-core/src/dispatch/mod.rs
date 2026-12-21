@@ -149,7 +149,7 @@ pub const SUPPORTED_COMMANDS: &[&str] = &[
     "campus_network_probe",
     "campus_network_login",
     "campus_network_logout",
-    // ── 系统、缓存、配置、备份、日志与宿主通知/小组件域（29） ──
+    // ── 系统、缓存、配置、备份、日志与宿主通知/小组件域（30） ──
     "core_health",
     "get_local_cache",
     "set_local_cache",
@@ -175,6 +175,7 @@ pub const SUPPORTED_COMMANDS: &[&str] = &[
     "write_widget_theme_color",
     "write_widget_theme_mode",
     "clear_widget_snapshot",
+    "request_widget_refresh",
     "get_runtime_logs",
     "clear_runtime_logs",
     "push_runtime_log",

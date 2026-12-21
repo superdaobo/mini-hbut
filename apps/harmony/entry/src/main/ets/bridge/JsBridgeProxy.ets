@@ -12,6 +12,7 @@
  * - `exitApp()` -> Promise<void>
  */
 import { webview } from '@kit.ArkWeb';
+import { DeepLinkRouter } from './DeepLinkRouter';
 import { NativeCoreBridge } from './NativeCoreBridge';
 import { SystemCapabilities } from './SystemCapabilities';
 
@@ -25,7 +26,8 @@ export const JS_BRIDGE_ASYNC_METHODS: string[] = [
   'keepScreenOn',
   'shareLinkOrFile',
   'getAppVersion',
-  'exitApp'
+  'exitApp',
+  'consumePendingDeepLinks'
 ];
 
 export class HarmonyJsBridgeObject {
@@ -58,6 +60,10 @@ export class HarmonyJsBridgeObject {
   public async exitApp(): Promise<void> {
     await SystemCapabilities.exitApp();
   }
+
+  public async consumePendingDeepLinks(): Promise<string[]> {
+    return DeepLinkRouter.consumePendingDeepLinks();
+  }
 }
 
 /**
@@ -72,6 +78,7 @@ export function buildOhosBridgeBootstrapScript(): string {
   var nativeBridge = window.${JS_BRIDGE_NATIVE_NAME};
   if (!nativeBridge) { return; }
   var listeners = new Map();
+  var bufferedEvents = new Map();
   var api = {
     __bootstrapped: true,
     invoke: function(command, argsJson) {
@@ -83,17 +90,35 @@ export function buildOhosBridgeBootstrapScript(): string {
       var bucket = listeners.get(name);
       if (!bucket) { bucket = new Set(); listeners.set(name, bucket); }
       bucket.add(handler);
+      var pending = bufferedEvents.get(name);
+      if (pending && pending.length > 0) {
+        bufferedEvents.delete(name);
+        Promise.resolve().then(function() {
+          pending.forEach(function(item) {
+            try { handler(item); } catch (_err) {}
+          });
+        });
+      }
       return function() {
         var current = listeners.get(name);
         if (current) { current.delete(handler); }
       };
     },
     __dispatchNativeEvent: function(eventName, payloadJson) {
-      var bucket = listeners.get(String(eventName || ''));
-      if (!bucket || bucket.size === 0) { return; }
+      var name = String(eventName || '');
       var payload = payloadJson;
       if (typeof payloadJson === 'string') {
         try { payload = JSON.parse(payloadJson); } catch (_e) {}
+      }
+      var bucket = listeners.get(name);
+      if (!bucket || bucket.size === 0) {
+        if (name === 'harmony://deep-link') {
+          var queue = bufferedEvents.get(name) || [];
+          if (queue.length >= 8) { queue.shift(); }
+          queue.push(payload);
+          bufferedEvents.set(name, queue);
+        }
+        return;
       }
       bucket.forEach(function(fn) {
         try { fn(payload); } catch (_err) {}
@@ -115,7 +140,8 @@ export function buildOhosBridgeBootstrapScript(): string {
     keepScreenOn: function(enable) { return Promise.resolve(nativeBridge.keepScreenOn(Boolean(enable))); },
     shareLinkOrFile: function(target, title) { return Promise.resolve(nativeBridge.shareLinkOrFile(String(target || ''), typeof title === 'string' ? title : '')); },
     getAppVersion: function() { return Promise.resolve(nativeBridge.getAppVersion()); },
-    exitApp: function() { return Promise.resolve(nativeBridge.exitApp()); }
+    exitApp: function() { return Promise.resolve(nativeBridge.exitApp()); },
+    consumePendingDeepLinks: function() { return Promise.resolve(nativeBridge.consumePendingDeepLinks()); }
   };
   Object.defineProperty(window, '${JS_BRIDGE_PUBLIC_NAME}', {
     value: api,

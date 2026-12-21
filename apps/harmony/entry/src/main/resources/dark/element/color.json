@@ -1,0 +1,32 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#0F172A"
+    },
+    {
+      "name": "widget_card_bg",
+      "value": "#1E293B"
+    },
+    {
+      "name": "widget_card_surface",
+      "value": "#334155"
+    },
+    {
+      "name": "widget_text_primary",
+      "value": "#F8FAFC"
+    },
+    {
+      "name": "widget_text_secondary",
+      "value": "#94A3B8"
+    },
+    {
+      "name": "widget_accent",
+      "value": "#60A5FA"
+    },
+    {
+      "name": "widget_warn",
+      "value": "#F87171"
+    }
+  ]
+}
