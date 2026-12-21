@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "1.5.0",
+  "description": "Mini-HBUT HarmonyOS NEXT 主入口 HAP 模块（ArkWeb 离线容器 + Rust NAPI 内核）",
+  "main": "",
+  "author": "Mini-HBUT Contributors",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "libmini_hbut_ohos.so": "file:./src/main/cpp/types/libmini_hbut_ohos"
+  }
+}

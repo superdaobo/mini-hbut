@@ -87,7 +87,31 @@ user_info.html
 # Keystore files (signing keys)
 *.jks
 *.keystore
+*.p12
+*.csr
+*.cer
+*.p7b
+*.p7s
 release-key.jks
+
+# HarmonyOS NEXT (apps/harmony) build caches, signing artifacts & synced outputs (#1500)
+apps/harmony/oh_modules/
+apps/harmony/entry/oh_modules/
+apps/harmony/build/
+apps/harmony/entry/build/
+apps/harmony/.hvigor/
+apps/harmony/entry/.hvigor/
+apps/harmony/.preview/
+apps/harmony/signing/
+apps/harmony/local.properties
+apps/harmony/hvigorw.log
+apps/harmony/entry/libs/
+apps/harmony/entry/src/main/resources/rawfile/web/*
+!apps/harmony/entry/src/main/resources/rawfile/web/.gitkeep
+*.hap
+*.app
+*.hsp
+*.har
 
 # Keystore secrets
 keystore-base64.txt

@@ -2,7 +2,29 @@ import { detectRuntime, getHarmonyBridge } from './runtime'
 
 export type RawInvokeArgs = Record<string, unknown> | undefined
 
-const parseHarmonyInvokeResult = <T>(raw: unknown): T => {
+type HarmonyInvokeError = Error & { code?: string }
+
+const unwrapHarmonyEnvelope = <T>(parsed: unknown, command: string): T => {
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const record = parsed as Record<string, unknown>
+    // 标准 mini-hbut-ohos 失败信封：{ ok: false, code, error } -> reject 为结构化 Error
+    if (record.ok === false && typeof record.error === 'string') {
+      const err = new Error(record.error || `HarmonyOS 命令调用失败: ${command}`) as HarmonyInvokeError
+      if (typeof record.code === 'string' && record.code.trim()) {
+        err.code = record.code.trim()
+      }
+      throw err
+    }
+    // 标准 mini-hbut-ohos 成功信封：{ ok: true, data } -> 自动解包 data（同时保留非信封对象透传兼容）
+    const keys = Object.keys(record)
+    if (record.ok === true && 'data' in record && keys.every((k) => k === 'ok' || k === 'data')) {
+      return record.data as T
+    }
+  }
+  return parsed as T
+}
+
+const parseHarmonyInvokeResult = <T>(raw: unknown, command: string): T => {
   if (typeof raw === 'string') {
     const trimmed = raw.trim()
     if (
@@ -13,13 +35,16 @@ const parseHarmonyInvokeResult = <T>(raw: unknown): T => {
       trimmed === 'false'
     ) {
       try {
-        return JSON.parse(trimmed) as T
-      } catch {
-        // 保持原始字符串返回
+        return unwrapHarmonyEnvelope<T>(JSON.parse(trimmed), command)
+      } catch (err) {
+        if (err instanceof Error && !(err instanceof SyntaxError)) {
+          throw err
+        }
+        // 非法 JSON 文本保持原始字符串返回
       }
     }
   }
-  return raw as T
+  return unwrapHarmonyEnvelope<T>(raw, command)
 }
 
 /**
@@ -37,7 +62,7 @@ export const invokeNativeRaw = async <T = unknown>(
       throw new Error(`HarmonyOS 宿主桥未实现 invoke: ${command}`)
     }
     const raw = await bridge.invoke(command, JSON.stringify(args ?? {}))
-    return parseHarmonyInvokeResult<T>(raw)
+    return parseHarmonyInvokeResult<T>(raw, command)
   }
 
   if (runtime === 'tauri') {

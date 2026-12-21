@@ -17,6 +17,9 @@ const blockedPaths = new Set([
   'scripts/query_turso.py',
 ])
 
+// 严禁入库的签名证书与密钥库文件扩展名（含 HarmonyOS .p12/.csr/.cer/.p7b 与 Android .jks/.keystore，#1500）
+const blockedSigningFilePattern = /\.(?:p12|csr|cer|p7b|jks|keystore)$/i
+
 export const sensitivePatterns = [
   { name: 'Turso libsql 地址', regex: /libsql:\/\/[^\s"'`]+/g },
   { name: 'JWT/Turso 令牌', regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
@@ -54,6 +57,11 @@ export const sensitivePatterns = [
   {
     name: 'OIDC 私钥 JWK（kty+d 组合）',
     regex: /"kty"\s*:\s*"[A-Za-z0-9_]+"[\s\S]{0,300}?"d"\s*:\s*"[A-Za-z0-9_\-]{10,}"/g,
+  },
+  // HarmonyOS / 移动签名配置明文口令（排除空值与 <...>/CHANGE_ME/process.env 等占位符，#1500）
+  {
+    name: '鸿蒙/移动签名配置明文口令',
+    regex: /["']?(?:storePassword|keyPassword)["']?\s*[:=]\s*["'](?!<|CHANGE_ME|YOUR_|PLACEHOLDER|\$\{|process\.env)[^"'\r\n]{4,}["']/gi,
   },
 ]
 
@@ -115,6 +123,14 @@ export function scanContent(filePath, text, source) {
       file: normalizedPath,
       source,
       rule: '禁止提交的敏感脚本',
+      excerpt: normalizedPath,
+    })
+  }
+  if (blockedSigningFilePattern.test(normalizedPath)) {
+    findings.push({
+      file: normalizedPath,
+      source,
+      rule: '禁止提交的签名密钥/证书文件',
       excerpt: normalizedPath,
     })
   }
@@ -404,6 +420,7 @@ function runSelfTest() {
     ['#626 Cookie 密钥 env', 'const keys = { IDENTITY_COOKIE_KEYS: "cookie-sign-key-0123456789abcdef0123456789abcdef" };'],
     ['#626 handoff 头样例', 'fetch(url, { headers: { "x-identity-handoff": "ho_7hF2kPq9wXyZ4vB6nM1cJ8dL3sA5tR0uE0123" } });'],
     ['#626 服务令牌头样例', 'const h = { "x-identity-service-token": "svc-token-0123456789abcdef0123456789abcdef" };'],
+    ['#1500 鸿蒙签名明文口令', '{"storePassword": "MyRealSigningPassword123"}'],
   ]
   const negative = [
     ['普通 JSON', '{"name":"张三","scores":[98,87,76],"remark":"d: ok","note":"kty not really"}'],
@@ -417,6 +434,7 @@ function runSelfTest() {
     ['#626 短 handoff 值（低于阈值不误报）', 'headers: { "x-identity-handoff": "short" }'],
     ['#626 无引号 env 占位', 'IDENTITY_SERVICE_TOKEN=<your-service-token>'],
     ['#626 普通 header 说明文字', '文档提到 x-identity-handoff header 用于转发凭据，不携带具体值'],
+    ['#1500 鸿蒙签名口令占位模板', '{"storePassword": "<your-store-password>", "keyPassword": ""}'],
   ]
   const failures = []
   for (const [label, text] of positive) {

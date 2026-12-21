@@ -1,0 +1,6 @@
+{
+  "name": "libmini_hbut_ohos.so",
+  "types": "./index.d.ts",
+  "version": "1.5.0",
+  "description": "Mini-HBUT Rust Core OpenHarmony NAPI 异步原生模块类型声明"
+}

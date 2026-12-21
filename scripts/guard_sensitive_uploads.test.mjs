@@ -296,3 +296,33 @@ test('scan-range: 合法空 range（无新提交）通过', async () => {
     assert.equal(scanCommits(commits).length, 0)
   })
 })
+
+test('正例：#1500 阻断 apps/harmony 下的签名证书文件（含二进制内容）与明文签名口令', () => {
+  for (const certPath of [
+    'apps/harmony/signing/release.p12',
+    'apps/harmony/signing/app.csr',
+    'apps/harmony/signing/release.cer',
+    'apps/harmony/signing/profile.p7b',
+  ]) {
+    const findings = scanContent(certPath, '\0binary-cert-bytes', 'test')
+    assert.ok(
+      findings.some((f) => f.rule === '禁止提交的签名密钥/证书文件'),
+      `${certPath} 必须被路径拦截`
+    )
+  }
+
+  const pwdFindings = scanContent(
+    'apps/harmony/build-profile.json5',
+    '{"storePassword": "RealSecretPassword888"}',
+    'test'
+  )
+  assert.ok(pwdFindings.some((f) => f.rule === '鸿蒙/移动签名配置明文口令'))
+
+  // 占位符与空配置不得误报
+  const cleanFindings = scanContent(
+    'apps/harmony/build-profile.json5',
+    '{"signingConfigs": [], "storePassword": "<local-only>", "keyPassword": ""}',
+    'test'
+  )
+  assert.equal(cleanFindings.length, 0)
+})

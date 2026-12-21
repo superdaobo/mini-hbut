@@ -1,0 +1,39 @@
+# Mini-HBUT HarmonyOS NEXT（Stage 模型）原生薄壳工程
+
+本目录为 Mini-HBUT 的纯血鸿蒙（HarmonyOS NEXT API 12+ / Stage 模型）原生应用工程，采用 **ArkTS + ArkWeb 离线 `$rawfile` + Rust 异步 NAPI (`libmini_hbut_ohos.so`)** 架构：
+
+- **包名（`bundleName`）**：`com.hbut.mini`（可在 `AppScope/app.json5` 按需覆写）
+- **自定义安全 Scheme**：`minihbut-app://localhost`（由 `WebSchemeHandler` 拦截，静态资源离线直读 `$rawfile('web/...')`，本地桥接路径经 `dispatchSchemeRequest` 内存直通 Rust `InMemorySchemeBridge`，**零明文 `127.0.0.1:4399` 端口**）
+- **全局 JSBridge**：`window.__MINIHBUT_OHOS__`（完整对齐 `apps/client/src/platform/adapters/harmony.ts` 与 `native.ts`）
+- **最小权限声明**：`entry/src/main/module.json5` 仅声明 `ohos.permission.INTERNET`
+
+## 1. 同步前端离线产物与 Rust `.so`
+
+在仓库根目录执行：
+
+```bash
+# 仅同步已构建好的 apps/client/dist（无本机 OHOS NDK 时加 --allow-missing-so）
+node scripts/sync_harmony_assets.mjs --allow-missing-so
+
+# 一键构建前端并同步指定云端/本地产出的 libmini_hbut_ohos.so
+node scripts/sync_harmony_assets.mjs --build --so-path /path/to/libmini_hbut_ohos.so
+```
+
+同步产物目录（均已加入根目录 `.gitignore`，切勿提交）：
+- `apps/harmony/entry/src/main/resources/rawfile/web/`：Vue 3 离线静态资源
+- `apps/harmony/entry/libs/arm64-v8a/libmini_hbut_ohos.so`：OpenHarmony AArch64 原生共享库（可由 GitHub Actions `OpenHarmony NDK Build` 工作流 artifact 下载或经 `scripts/build_ohos_so.sh` 本地交叉编译）
+
+## 2. 工程静态结构与契约校验
+
+```bash
+node scripts/verify_harmony_project.mjs
+```
+
+## 3. 使用 DevEco Studio / `hvigorw` 打包（本地/签名环境）
+
+> **验证边界说明**：OpenHarmony Command Line Tools（`hvigorw`）官方分发需华为开发者账号鉴权，当前仓库无 CLT 的本地/免登录 CI 环境通过 `scripts/verify_harmony_project.mjs` 与 `OpenHarmony NDK Build`（真编 `libmini_hbut_ohos.so`）完成静态与原生层验收；正式 `.hap` / `.app` 编译与签名需在已安装 DevEco Studio 5.0+（HarmonyOS NEXT API 12+ SDK）的环境中执行：
+
+1. 使用 DevEco Studio 打开 `apps/harmony/`；
+2. 完成 `sync_harmony_assets.mjs` 同步前端资源与 `libmini_hbut_ohos.so`；
+3. 在 DevEco Studio 中配置本地签名（**签名证书 `.p12`/`.csr`/`.cer`/`.p7b` 严禁提交入库**，已由 `.gitignore` 与 `secret-guard` 双重拦阻）；
+4. 执行 `hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon` 构建未签名/调试 `.hap`，或在 Release 阶段构建签名 `.app`。
