@@ -23,6 +23,7 @@ import {
 import { pushDebugLog } from './debug_logger'
 import { getCacheKey } from './api.js'
 import { isTauriRuntime, invokeNative } from '@/platform/native'
+import { isHarmonyRuntime } from '@/platform/runtime'
 import { buildEffectiveSchedule } from './schedule_visibility'
 import { isTestAccountSession, isTestAccountStudentId } from './test_account.js'
 
@@ -376,7 +377,7 @@ export async function writeTodayEventsToWidget(
     location?: string
   }>
 ): Promise<void> {
-  if (isTestAccountSession() || !isTauriRuntime()) return
+  if (isTestAccountSession() || (!isTauriRuntime() && !isHarmonyRuntime())) return
   try {
     const payload = (Array.isArray(events) ? events : [])
       .map((event) => ({

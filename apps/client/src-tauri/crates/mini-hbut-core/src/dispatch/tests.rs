@@ -247,6 +247,7 @@ async fn local_offline_and_param_validated_commands_are_all_routed_without_unkno
         "write_widget_theme_color",
         "write_widget_theme_mode",
         "clear_widget_snapshot",
+        "request_widget_refresh",
         "get_runtime_logs",
         "clear_runtime_logs",
         "push_runtime_log",
@@ -779,7 +780,11 @@ async fn system_backup_export_ocr_logs_and_host_bridge_commands_work_end_to_end(
         .invoke("clear_widget_snapshot", json!({}))
         .await
         .expect("clear_widget_snapshot 应成功");
-    assert_eq!(host.widgets.lock().expect("widgets lock").len(), 7);
+    dispatcher
+        .invoke("request_widget_refresh", json!({}))
+        .await
+        .expect("request_widget_refresh 应成功");
+    assert_eq!(host.widgets.lock().expect("widgets lock").len(), 8);
 
     // 5. 运行时日志与诊断
     dispatcher

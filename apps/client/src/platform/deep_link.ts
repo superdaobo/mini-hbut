@@ -18,6 +18,8 @@
 //   - 任何 student_id/name/scope 都不得由 URL 直接决定（由后续 Core GET request detail 获取）。
 
 import { isCapacitorRuntime, isTauriRuntime } from './native'
+import { isHarmonyRuntime } from './runtime'
+import { consumeHarmonyPendingDeepLinks, listenHarmonyDeepLinks } from './adapters/harmony'
 
 export const MINI_HBUT_SCHEME = 'minihbut'
 
@@ -274,6 +276,21 @@ export const installMiniHbutDeepLinkListeners = async (
       }
     } catch {
       // 插件未接入（如 web 测试环境）：静默降级
+    }
+  } else if (isHarmonyRuntime()) {
+    try {
+      const pendingUrls = await consumeHarmonyPendingDeepLinks()
+      if (pendingUrls.length > 0) {
+        handleUrls(pendingUrls, 'cold-start')
+      }
+    } catch {
+      // 冷启动深链读取失败不阻断热启动事件订阅
+    }
+    try {
+      const unlisten = await listenHarmonyDeepLinks((url) => handleUrls([url], 'warm'))
+      cleanups.push(unlisten)
+    } catch {
+      // 热启动监听不可用时静默降级
     }
   } else if (isCapacitorRuntime()) {
     try {

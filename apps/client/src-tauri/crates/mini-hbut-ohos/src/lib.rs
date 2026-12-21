@@ -684,4 +684,166 @@ mod tests {
 
         reset_all();
     }
+
+    #[test]
+    fn widget_snapshot_commands_forward_all_three_cards_and_clear_to_host_bridge() {
+        let _guard = lock_test();
+        reset_all();
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let _ = init_isolated(&temp);
+
+        let recorded = Arc::new(Mutex::new(Vec::<HostBridgeOpRequest>::new()));
+        let recorded_clone = Arc::clone(&recorded);
+        let host_cb: JsonHostCallback = Arc::new(move |raw_req: &str| {
+            let req: HostBridgeOpRequest =
+                serde_json::from_str(raw_req).map_err(|e| format!("bad host req: {e}"))?;
+            recorded_clone
+                .lock()
+                .map_err(|e| format!("lock err: {e}"))?
+                .push(req);
+            Ok(serde_json::json!({ "ok": true }).to_string())
+        });
+        register_host_bridge(Arc::new(CallbackHostBridge::new(host_cb, None)));
+
+        // 1. 三类桌面服务卡片（今日课程 / 宿舍电费 / 近期考试）快照依次下发
+        let schedule_payload = serde_json::json!({
+            "version": 1,
+            "date": "2026-10-12",
+            "week_index": 7,
+            "courses": [
+                {
+                    "name": "操作系统原理",
+                    "time_start": "08:20",
+                    "time_end": "09:55",
+                    "period_start": 1,
+                    "location": "教2-301"
+                }
+            ]
+        })
+        .to_string();
+        let electricity_payload = serde_json::json!({
+            "room": "西区 3栋 502",
+            "quantity": 12.4,
+            "acQuantity": 28.6,
+            "isLow": true,
+            "updated_at": "2026-10-12T08:00:00Z"
+        })
+        .to_string();
+        let exam_payload = serde_json::json!({
+            "days_left": 5,
+            "exams": [
+                {
+                    "course_name": "计算机网络",
+                    "exam_date": "2026-10-17",
+                    "exam_time": "09:00-11:00",
+                    "location": "教1-204",
+                    "seat_no": "18"
+                }
+            ]
+        })
+        .to_string();
+
+        let r1: Value = serde_json::from_str(&invoke_command(
+            "write_widget_snapshot",
+            &serde_json::json!({ "snapshotJson": schedule_payload }).to_string(),
+        ))
+        .expect("schedule resp");
+        let r2: Value = serde_json::from_str(&invoke_command(
+            "write_electricity_snapshot",
+            &serde_json::json!({ "json": electricity_payload }).to_string(),
+        ))
+        .expect("electricity resp");
+        let r3: Value = serde_json::from_str(&invoke_command(
+            "write_exam_snapshot",
+            &serde_json::json!({ "json": exam_payload }).to_string(),
+        ))
+        .expect("exam resp");
+        let r4: Value = serde_json::from_str(&invoke_command(
+            "write_widget_theme_mode",
+            r#"{"mode":"dark"}"#,
+        ))
+        .expect("theme mode resp");
+        let r5: Value = serde_json::from_str(&invoke_command("request_widget_refresh", "{}"))
+            .expect("refresh resp");
+        let r6: Value = serde_json::from_str(&invoke_command("clear_widget_snapshot", "{}"))
+            .expect("clear resp");
+
+        for resp in [&r1, &r2, &r3, &r4, &r5, &r6] {
+            assert_eq!(
+                resp["ok"],
+                Value::Bool(true),
+                "快照命令应返回 ok=true: {resp}"
+            );
+        }
+
+        // 2. 校验转发到 ArkTS 宿主桥的精确协议契约（op / kind / payloadJson）
+        {
+            let ops = recorded.lock().expect("recorded lock");
+            assert_eq!(ops.len(), 9, "3卡片 + 主题 + 刷新 + clear(4槽) = 9 次回调");
+            assert!(ops.iter().all(|o| o.op == "write_widget_snapshot"));
+            assert_eq!(ops[0].kind.as_deref(), Some("schedule"));
+            assert!(ops[0]
+                .payload_json
+                .as_deref()
+                .is_some_and(|p| p.contains("操作系统原理")));
+            assert_eq!(ops[1].kind.as_deref(), Some("electricity"));
+            assert!(ops[1]
+                .payload_json
+                .as_deref()
+                .is_some_and(|p| p.contains("西区 3栋 502")));
+            assert_eq!(ops[2].kind.as_deref(), Some("exam"));
+            assert!(ops[2]
+                .payload_json
+                .as_deref()
+                .is_some_and(|p| p.contains("计算机网络")));
+            assert_eq!(ops[3].kind.as_deref(), Some("theme_mode"));
+            assert_eq!(ops[3].payload_json.as_deref(), Some("dark"));
+            assert_eq!(ops[4].kind.as_deref(), Some("refresh"));
+            assert_eq!(ops[4].payload_json.as_deref(), Some("{}"));
+            let cleared_kinds: Vec<Option<&str>> =
+                ops[5..9].iter().map(|o| o.kind.as_deref()).collect();
+            assert_eq!(
+                cleared_kinds,
+                vec![
+                    Some("schedule"),
+                    Some("electricity"),
+                    Some("exam"),
+                    Some("events")
+                ]
+            );
+            assert!(ops[5..9]
+                .iter()
+                .all(|o| o.payload_json.as_deref() == Some("")));
+        }
+
+        // 3. 超过 512KB 的异常快照必须被前置拒收，不穿透到 ArkTS Preferences
+        let oversized = "x".repeat(513 * 1024);
+        let oversized_resp: Value = serde_json::from_str(&invoke_command(
+            "write_widget_snapshot",
+            &serde_json::json!({ "snapshotJson": oversized }).to_string(),
+        ))
+        .expect("oversized resp");
+        assert_eq!(oversized_resp["ok"], Value::Bool(false));
+        assert_eq!(oversized_resp["code"], "INVALID_PARAMS");
+        assert_eq!(recorded.lock().expect("recorded lock").len(), 9);
+
+        // 4. ArkTS Preferences 写入异常时严格 fail-closed 返回 RUNTIME_ERROR
+        let failing_cb: JsonHostCallback = Arc::new(|_| {
+            Ok(serde_json::json!({ "ok": false, "error": "Preferences 写入失败" }).to_string())
+        });
+        register_host_bridge(Arc::new(CallbackHostBridge::new(failing_cb, None)));
+        let fail_resp: Value = serde_json::from_str(&invoke_command(
+            "write_electricity_snapshot",
+            &serde_json::json!({ "json": electricity_payload }).to_string(),
+        ))
+        .expect("fail resp");
+        assert_eq!(fail_resp["ok"], Value::Bool(false));
+        assert_eq!(fail_resp["code"], "RUNTIME_ERROR");
+        assert!(fail_resp["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("Preferences 写入失败")));
+
+        reset_all();
+    }
 }

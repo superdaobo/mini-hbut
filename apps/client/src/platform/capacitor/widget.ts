@@ -12,7 +12,17 @@ import { registerPlugin } from '@capacitor/core'
 import { validateSnapshot } from '@/utils/widget_snapshot_schema'
 import { pushDebugLog } from '@/utils/debug_logger'
 import { isTauriRuntime, isCapacitorRuntime, invokeNative } from '@/platform/native'
-import { isIOSLike } from '@/platform/runtime'
+import { isHarmonyRuntime, isIOSLike } from '@/platform/runtime'
+
+export type NativeWidgetPlatform =
+  | 'android-appwidget'
+  | 'ios-widgetkit'
+  | 'harmony-formkit'
+  | 'unavailable'
+
+export type NativeWidgetBridge = Omit<MiniHbutWidgetPlugin, 'getCapabilities'> & {
+  getCapabilities(): Promise<{ platform: NativeWidgetPlatform; pinned: boolean }>
+}
 
 /**
  * #881：snapshot 现在可携带整学期 week/day 索引。
@@ -87,9 +97,41 @@ function createTauriAndroidBridge(): MiniHbutWidgetPlugin {
   }
 }
 
+/** HarmonyOS NEXT 实现：通过 invokeNative 经 Rust Core 回调写入 Preferences 并触发 FormKit 刷新（#1502） */
+function createHarmonyWidgetBridge(): NativeWidgetBridge {
+  return {
+    async writeSnapshot(options: { snapshot: TodayCourseSnapshot }): Promise<void> {
+      const json = JSON.stringify(options.snapshot)
+      await invokeNative('write_widget_snapshot', { snapshotJson: json })
+    },
+    async writeElectricity(options: { data: ElectricityWidgetSnapshot }): Promise<void> {
+      await invokeNative('write_electricity_snapshot', { json: JSON.stringify(options.data) })
+    },
+    async writeExam(options: { data: ExamWidgetSnapshot }): Promise<void> {
+      await invokeNative('write_exam_snapshot', { json: JSON.stringify(options.data) })
+    },
+    async writeThemeColor(options: { color: string }): Promise<void> {
+      await invokeNative('write_widget_theme_color', { color: options.color })
+    },
+    async writeThemeMode(options: { mode: WidgetThemeMode }): Promise<void> {
+      await invokeNative('write_widget_theme_mode', { mode: options.mode })
+      await invokeNative('request_widget_refresh')
+    },
+    async clearSnapshot(): Promise<void> {
+      await invokeNative('clear_widget_snapshot')
+    },
+    async requestRefresh(): Promise<void> {
+      await invokeNative('request_widget_refresh')
+    },
+    async getCapabilities(): Promise<{ platform: NativeWidgetPlatform; pinned: boolean }> {
+      return { platform: 'harmony-formkit', pinned: false }
+    },
+  }
+}
+
 // ─── No-op Proxy（桌面/Web 环境） ───────────────────────────────────────
 
-function createUnavailableProxy(error?: WidgetBridgeError): MiniHbutWidgetPlugin {
+function createUnavailableProxy(error?: WidgetBridgeError): NativeWidgetBridge {
   const operation = async () => {
     if (error) throw error
   }
@@ -107,7 +149,7 @@ function createUnavailableProxy(error?: WidgetBridgeError): MiniHbutWidgetPlugin
 
 // ─── 单例管理 ────────────────────────────────────────────────────────────
 
-let _bridge: MiniHbutWidgetPlugin | null = null
+let _bridge: NativeWidgetBridge | null = null
 let _debugLogged = false
 let _capacitorWidget: MiniHbutWidgetPlugin | null = null
 
@@ -128,7 +170,7 @@ function getCapacitorWidgetPlugin(): MiniHbutWidgetPlugin {
  * 根据运行时选择桥接：Tauri Android 和 Capacitor 写入原生小组件，
  * 当前 Tauri iOS 构建缺少 WidgetKit 扩展，显式报告不可用。
  */
-export function getWidgetBridge(): MiniHbutWidgetPlugin {
+export function getWidgetBridge(): NativeWidgetBridge {
   if (_bridge) return _bridge
 
   // 1. Tauri Android：通过 invokeNative 写入 SharedPreferences
@@ -148,7 +190,17 @@ export function getWidgetBridge(): MiniHbutWidgetPlugin {
     return _bridge
   }
 
-  // 2. Capacitor：使用 Capacitor 插件
+  // 2. HarmonyOS NEXT：通过 invokeNative 写入 FormKit Preferences 并主动触发 updateForm（#1502）
+  if (isHarmonyRuntime()) {
+    if (!_debugLogged) {
+      console.debug('[widget] HarmonyOS NEXT detected, using FormKit Preferences bridge (#1502)')
+      _debugLogged = true
+    }
+    _bridge = createHarmonyWidgetBridge()
+    return _bridge
+  }
+
+  // 3. Capacitor：使用 Capacitor 插件
   if (isCapacitorRuntime()) {
     if (!_debugLogged) {
       console.debug('[widget] Capacitor detected, using MiniHbutWidget plugin')
@@ -229,7 +281,7 @@ export async function writeWidgetThemeColor(color: string): Promise<void> {
  * Kotlin 端按 "system" 渲染，与旧版行为完全一致。
  */
 export async function writeThemeMode(mode: WidgetThemeMode): Promise<void> {
-  if (isTauriAndroid() || isTauriIOS()) {
+  if (isTauriAndroid() || isTauriIOS() || isHarmonyRuntime()) {
     await getWidgetBridge().writeThemeMode({ mode })
     return
   }

@@ -469,7 +469,7 @@ describe('identity 校验常量', () => {
 // ─── 监听器平台分支 ───────────────────────────────────────────────────────────
 
 // 文件级 mock：各测试通过 hoisted 控制量切换平台分支（避免多个 it 重复 vi.mock 同路径的覆盖歧义）
-const nativeControl = vi.hoisted(() => ({ runtime: 'web' as 'web' | 'tauri' | 'capacitor' }))
+const nativeControl = vi.hoisted(() => ({ runtime: 'web' as 'web' | 'tauri' | 'capacitor' | 'harmony' }))
 const deepLinkControl = vi.hoisted(() => ({
   getCurrent: vi.fn(),
   onOpenUrl: vi.fn(),
@@ -481,6 +481,13 @@ vi.mock('./native', () => ({
   isTauriRuntime: () => nativeControl.runtime === 'tauri',
   isCapacitorRuntime: () => nativeControl.runtime === 'capacitor'
 }))
+vi.mock('./runtime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./runtime')>()
+  return {
+    ...actual,
+    isHarmonyRuntime: () => nativeControl.runtime === 'harmony'
+  }
+})
 vi.mock('@tauri-apps/plugin-deep-link', () => deepLinkControl)
 vi.mock('@capacitor/app', () => ({ App: capacitorAppControl }))
 
@@ -575,6 +582,77 @@ describe('installMiniHbutDeepLinkListeners', () => {
     appUrlOpenHandler({})
     expect(handler).toHaveBeenCalledTimes(1)
     expect(() => cleanup()).not.toThrow()
+  })
+
+  it('harmony 环境：冷启动 consumePendingDeepLinks + 热启动 harmony://deep-link + 恶意链接安全拦截（#1502）', async () => {
+    nativeControl.runtime = 'harmony'
+    const unlisten = vi.fn()
+    const warmHolder: { cb: ((payload: unknown) => void) | null } = { cb: null }
+    const consumePendingDeepLinks = vi.fn(async () => [
+      'minihbut://schedule?date=2026-10-12&source=widget&period=1',
+      // 混入恶意链接：非白名单 scheme / userinfo / 非法 host 均须静默拦截
+      'javascript:alert(1)',
+      'minihbut://evil:pw@schedule?date=2026-10-12',
+      'minihbut://unknown-host?x=1'
+    ])
+    const listen = vi.fn(async (eventName: string, cb: (payload: unknown) => void) => {
+      if (eventName === 'harmony://deep-link') warmHolder.cb = cb
+      return unlisten
+    })
+    Object.defineProperty(globalThis, '__MINIHBUT_OHOS__', {
+      value: { consumePendingDeepLinks, listen },
+      configurable: true
+    })
+
+    try {
+      const { installMiniHbutDeepLinkListeners: install } = await import('./deep_link')
+      const handler = vi.fn()
+      const cleanup = await install(handler)
+
+      // 冷启动：仅 1 条合法链接送达且标记为 cold-start，3 条恶意链接被拦截
+      expect(consumePendingDeepLinks).toHaveBeenCalledTimes(1)
+      expect(handler).toHaveBeenCalledTimes(1)
+      expect(handler.mock.calls[0][0]).toEqual({
+        kind: 'widget-schedule',
+        date: '2026-10-12',
+        period: 1,
+        source: 'widget'
+      })
+      expect(handler.mock.calls[0][1]).toBe('cold-start')
+
+      // 热启动对象载荷（电费卡片点击）
+      expect(listen).toHaveBeenCalledWith('harmony://deep-link', expect.any(Function))
+      warmHolder.cb?.({ url: 'minihbut://electricity?source=widget', delivery: 'warm' })
+      expect(handler).toHaveBeenCalledTimes(2)
+      expect(handler.mock.calls[1][0]).toEqual({
+        kind: 'navigate',
+        view: 'electricity',
+        source: 'widget'
+      })
+      expect(handler.mock.calls[1][1]).toBe('warm')
+
+      // 热启动纯字符串载荷（考试卡片点击）
+      warmHolder.cb?.('minihbut://exam?source=widget')
+      expect(handler).toHaveBeenCalledTimes(3)
+      expect(handler.mock.calls[2][0]).toEqual({
+        kind: 'navigate',
+        view: 'exams',
+        source: 'widget'
+      })
+      expect(handler.mock.calls[2][1]).toBe('warm')
+
+      // 热启动恶意/超长/伪造载荷静默拦截
+      warmHolder.cb?.({ url: `minihbut://schedule?date=${'a'.repeat(MINI_HBUT_DEEPLINK_MAX_LENGTH)}` })
+      warmHolder.cb?.({ url: 'https://evil.example/schedule' })
+      warmHolder.cb?.({ url: 'minihbut://ai-chat' })
+      warmHolder.cb?.({})
+      expect(handler).toHaveBeenCalledTimes(3)
+
+      cleanup()
+      expect(unlisten).toHaveBeenCalledTimes(1)
+    } finally {
+      Reflect.deleteProperty(globalThis, '__MINIHBUT_OHOS__')
+    }
   })
 })
 

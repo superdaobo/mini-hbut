@@ -10,12 +10,14 @@
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
+import { DeepLinkRouter } from '../bridge/DeepLinkRouter';
 import { dispatchEventToWeb } from '../bridge/JsBridgeProxy';
 import { HostBridgeOperation, NativeCoreBridge } from '../bridge/NativeCoreBridge';
 import { HARMONY_ORIGIN } from '../bridge/SchemeRouter';
 import { SystemCapabilities } from '../bridge/SystemCapabilities';
 import { HardwareSecretStore } from '../security/HardwareSecretStore';
 import { HuksKeyGuard } from '../security/HuksKeyGuard';
+import { WidgetSnapshotStore } from '../widget/WidgetSnapshotStore';
 
 export const APP_STORAGE_SAFE_TOP_VP: string = 'miniHbutSafeTopVp';
 export const APP_STORAGE_SAFE_BOTTOM_VP: string = 'miniHbutSafeBottomVp';
@@ -27,8 +29,10 @@ export default class EntryAbility extends UIAbility {
     EntryAbility.activeWebController = controller;
   }
 
-  onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+  onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     SystemCapabilities.attachContext(this.context);
+    // 0. 捕获冷启动 minihbut:// 深链（经白名单校验后入队，待 ArkWeb 挂载完毕消费）
+    DeepLinkRouter.enqueueColdStartWant(want);
 
     // 1. 预热 HUKS TEE 硬件根密钥并率先向 Rust 核心注册硬件级持久化 SecretStore（Asset Store Kit）
     //    确保 initCore 时 secret_store_persistent 即刻为 true，冷启动即可安全回读加密凭据与主密钥。
@@ -40,11 +44,26 @@ export default class EntryAbility extends UIAbility {
       true
     );
 
-    // 2. 注册原生宿主能力回调（外链、事件推送等）
+    // 2. 注册原生宿主能力回调（外链、桌面服务卡片快照刷新、事件推送等）
     NativeCoreBridge.registerHostBridge((op: HostBridgeOperation): string => {
       if (op.op === 'open_external_url' && op.url) {
         SystemCapabilities.openExternalUrl(op.url);
         return JSON.stringify({ ok: true });
+      }
+      if (op.op === 'write_widget_snapshot') {
+        try {
+          WidgetSnapshotStore.handleSnapshotFromCore(
+            this.context,
+            op.kind ?? 'refresh',
+            op.payloadJson ?? ''
+          );
+          return JSON.stringify({ ok: true });
+        } catch (err) {
+          return JSON.stringify({
+            ok: false,
+            error: `桌面服务卡片快照写入失败: ${String(err)}`
+          });
+        }
       }
       if (op.op === 'emit_event' && op.event) {
         dispatchEventToWeb(
@@ -56,7 +75,7 @@ export default class EntryAbility extends UIAbility {
       }
       return JSON.stringify({
         ok: false,
-        error: `HarmonyOS Phase 2 宿主桥暂未接入操作: ${op.op}`
+        error: `HarmonyOS 宿主桥暂未接入操作: ${op.op}`
       });
     });
 
@@ -65,6 +84,11 @@ export default class EntryAbility extends UIAbility {
       this.context.cacheDir,
       [HARMONY_ORIGIN]
     );
+  }
+
+  onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    // 单例模式热启动唤醒：安全校验 minihbut:// 深链并实时推送至已挂载的 ArkWeb
+    DeepLinkRouter.handleWarmWant(want, EntryAbility.activeWebController);
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

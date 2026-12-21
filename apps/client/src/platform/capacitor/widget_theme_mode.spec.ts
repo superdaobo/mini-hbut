@@ -68,4 +68,15 @@ describe('#758 writeThemeMode 平台通路', () => {
   it('桌面/Web 运行时：reject（由上层静默）', async () => {
     await expect(writeThemeMode('system')).rejects.toThrow(/unavailable/)
   })
+
+  it('HarmonyOS NEXT 运行时：转发 write_widget_theme_mode 并触发桌面服务卡片刷新（#1502）', async () => {
+    vi.stubGlobal('__MINIHBUT_OHOS__', { invoke: vi.fn() })
+    try {
+      await expect(writeThemeMode('dark')).resolves.toBeUndefined()
+      expect(mockInvoke).toHaveBeenCalledWith('write_widget_theme_mode', { mode: 'dark' })
+      expect(mockInvoke).toHaveBeenCalledWith('request_widget_refresh')
+    } finally {
+      Reflect.deleteProperty(globalThis, '__MINIHBUT_OHOS__')
+    }
+  })
 })
