@@ -81,7 +81,7 @@ jobs:
 
           echo "[ohos-ndk] Fetching SHA256 and public SDK archive (${OHOS_SDK_VERSION})..."
           curl --retry 3 --retry-delay 5 -fsSL "$OHOS_SDK_SHA256_URL" -o sdk.tar.gz.sha256
-          curl --retry 3 --retry-delay 5 -fSL "$OHOS_SDK_URL" -o sdk.tar.gz
+          curl --retry 3 --retry-delay 5 -fsSL "$OHOS_SDK_URL" -o sdk.tar.gz
 
           EXPECTED_SHA="$(awk '{print $1}' sdk.tar.gz.sha256 | tr -d '\r\n')"
           ACTUAL_SHA="$(sha256sum sdk.tar.gz | awk '{print $1}')"
@@ -104,9 +104,11 @@ jobs:
           unzip -q "$NATIVE_ZIP" -d "$WORK_DL/unpacked"
           rm -rf "$WORK_DL/linux" "$WORK_DL/windows" "$NATIVE_ZIP"
 
-          CLANG_PATH="$(find "$WORK_DL/unpacked" -type f -path '*/llvm/bin/clang' | head -n 1)"
+          # OpenHarmony LLVM 中的 clang 通常为指向 clang-15 的符号链接，需同时匹配 -type f 与 -type l
+          CLANG_PATH="$(find "$WORK_DL/unpacked" \( -type f -o -type l \) -path '*/llvm/bin/clang' | head -n 1)"
           if [ -z "$CLANG_PATH" ]; then
             echo "[ohos-ndk] ERROR: 解压产物中未找到 llvm/bin/clang" >&2
+            find "$WORK_DL/unpacked" -maxdepth 4 | head -n 50 >&2
             exit 1
           fi
           NATIVE_SRC="$(cd "$(dirname "$CLANG_PATH")/../.." && pwd)"
