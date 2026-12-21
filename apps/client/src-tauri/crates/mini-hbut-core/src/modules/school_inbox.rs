@@ -638,11 +638,21 @@ pub async fn fetch_school_inbox_ex(
     login_mode: &str,
     force: bool,
 ) -> Result<SchoolInboxResponse, String> {
+    fetch_school_inbox_at(client, crate::DB_FILENAME, login_mode, force).await
+}
+
+/// 使用显式 SQLite 缓存路径抓取学校消息中心（供非 Tauri 分发器与隔离单测复用）。
+pub async fn fetch_school_inbox_at(
+    client: &mut HbutClient,
+    db_path: &str,
+    login_mode: &str,
+    force: bool,
+) -> Result<SchoolInboxResponse, String> {
     let use_chaoxing = is_chaoxing_login_mode(login_mode);
     client.set_chaoxing_login_mode(use_chaoxing);
     let source = if use_chaoxing { "chaoxing" } else { "portal" };
     let cache_key = format!(
-        "{source}:{}",
+        "{db_path}:{source}:{}",
         client
             .user_info
             .as_ref()
@@ -680,11 +690,10 @@ pub async fn fetch_school_inbox_ex(
         .map(|u| u.student_id.trim().to_string())
         .filter(|v| !v.is_empty())
         .map(|sid| inbox_sqlite_cache_key(source, &sid));
-    let resp =
-        fetch_school_inbox_with_cache(crate::DB_FILENAME, sqlite_key, source, client, |client| {
-            fetch_inbox_network(client, use_chaoxing, source, force)
-        })
-        .await?;
+    let resp = fetch_school_inbox_with_cache(db_path, sqlite_key, source, client, |client| {
+        fetch_inbox_network(client, use_chaoxing, source, force)
+    })
+    .await?;
     // 只有在线网络结果写回内存热缓存；离线快照不进内存缓存（避免掩盖网络恢复）
     if !matches!(resp.offline, Some(true)) {
         if let Ok(mut guard) = inbox_cache().lock() {
@@ -984,6 +993,17 @@ async fn mark_chaoxing_read(
 /// - 网络失败 → 命中信封返回旧快照（`offline=true` + `syncTime`），未命中返回原错误。
 pub async fn fetch_school_inbox_detail(
     client: &mut HbutClient,
+    login_mode: &str,
+    item_id: &str,
+    fallback: Option<SchoolInboxItem>,
+) -> Result<SchoolInboxDetailResponse, String> {
+    fetch_school_inbox_detail_at(client, crate::DB_FILENAME, login_mode, item_id, fallback).await
+}
+
+/// 使用显式 SQLite 缓存路径拉取单条学校消息详情（供非 Tauri 分发器与隔离单测复用）。
+pub async fn fetch_school_inbox_detail_at(
+    client: &mut HbutClient,
+    db_path: &str,
     _login_mode: &str,
     item_id: &str,
     fallback: Option<SchoolInboxItem>,
@@ -1005,16 +1025,14 @@ pub async fn fetch_school_inbox_detail(
         Ok(detail) => {
             // 网络成功：合并进详情信封（保留最近 20 条）
             if let Some(key) = &sid {
-                merge_and_save_detail_envelope(crate::DB_FILENAME, key, item_id, &detail);
+                merge_and_save_detail_envelope(db_path, key, item_id, &detail);
             }
             Ok(detail)
         }
         Err(message) => {
             // 网络失败：信封命中 → 离线快照；未命中 → 原错误
             if let Some(key) = &sid {
-                if let Some(snapshot) =
-                    load_detail_offline_snapshot(crate::DB_FILENAME, key, item_id)
-                {
+                if let Some(snapshot) = load_detail_offline_snapshot(db_path, key, item_id) {
                     return Ok(snapshot);
                 }
             }

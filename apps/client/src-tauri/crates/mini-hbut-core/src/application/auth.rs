@@ -96,7 +96,7 @@ impl AuthService {
 
         // 先保存 Cookie 会话（v2 全域 + 旧列双写），一码通 Token 后台预热由传输层负责
         client.set_credentials(session_key.clone(), password.to_string());
-        client.persist_session_cookies(&session_key);
+        client.persist_session_cookies_in(self.context.db_path(), &session_key);
         let _ = db::save_user_session(
             self.context.db_path(),
             &session_key,
@@ -123,15 +123,31 @@ impl AuthService {
                 Some(""),
                 Some(""),
             );
-            let _ = client.persist_session_cookies(username);
+            client.persist_session_cookies_in(self.context.db_path(), username);
         }
-        // 密钥环双写：学号键 + 登录用户名键，供静默 SSO 续期
-        let _ = credential_store::save_password(&session_key, password);
-        if session_key != username {
-            let _ = credential_store::save_password(username, password);
+        // 密钥环双写：学号键 + 登录用户名键，供静默 SSO 续期（优先使用显式注入 SecretStore）
+        if let Some(store) = self.context.secret_store() {
+            let _ =
+                credential_store::save_password_with_store(store.as_ref(), &session_key, password);
+            if session_key != username {
+                let _ =
+                    credential_store::save_password_with_store(store.as_ref(), username, password);
+            }
+            let _ = credential_store::save_remembered_credential_with_store(
+                store.as_ref(),
+                &format!("hbut:{session_key}"),
+                password,
+            );
+        } else {
+            let _ = credential_store::save_password(&session_key, password);
+            if session_key != username {
+                let _ = credential_store::save_password(username, password);
+            }
+            let _ = credential_store::save_remembered_credential(
+                &format!("hbut:{session_key}"),
+                password,
+            );
         }
-        let _ =
-            credential_store::save_remembered_credential(&format!("hbut:{session_key}"), password);
 
         Ok(user_info)
     }
@@ -392,7 +408,11 @@ impl AuthService {
         let target_role = activated.role;
 
         // 2) 目标账号专属凭据：严格按目标账号解析，绝不回退到其他账号
-        let password = resolve_account_portal_password(self.context.db_path(), &target_id);
+        let password = resolve_account_portal_password(
+            self.context.db_path(),
+            &target_id,
+            self.context.secret_store().map(|s| s.as_ref()),
+        );
 
         // 3) 在线验证 + 必要重登（写型业务：短时持写锁，与 login/restore 语义一致）
         let result = resolve_online_switch(&mut *client, &target_id, target_role, password).await;
@@ -439,9 +459,18 @@ impl AuthService {
             return Err(ApplicationError::validation("该账号不存在或已被删除"));
         }
         // 密钥环三键清理：登录密码 / 记住密码 / 会话解密主密钥
-        credential_store::delete_password(&sid);
-        credential_store::delete_remembered_credential(&format!("hbut:{sid}"));
-        credential_store::delete_secret_key(&sid);
+        if let Some(store) = self.context.secret_store() {
+            credential_store::delete_password_with_store(store.as_ref(), &sid);
+            let _ = credential_store::forget_password_with_store(
+                store.as_ref(),
+                &format!("hbut:{sid}"),
+            );
+            credential_store::delete_secret_key_with_store(store.as_ref(), &sid);
+        } else {
+            credential_store::delete_password(&sid);
+            credential_store::delete_remembered_credential(&format!("hbut:{sid}"));
+            credential_store::delete_secret_key(&sid);
+        }
 
         // 删除的是当前活跃账号 → 同时清空登录态（与 logout 同一清理路径）
         if let Some(next) = next {
@@ -612,7 +641,11 @@ impl SwitchOnlineProbe for HbutClient {
 ///
 /// 严格按目标账号解析；找不到即返回 `None`，**绝不回退**到其他账号或
 /// `latest_user_session` —— 这是 issue #1061「禁止用旧账号凭据重登」的关键。
-fn resolve_account_portal_password(db_path: &std::path::Path, student_id: &str) -> Option<String> {
+fn resolve_account_portal_password(
+    db_path: &std::path::Path,
+    student_id: &str,
+    secret_store: Option<&dyn crate::ports::SecretStore>,
+) -> Option<String> {
     let sid = student_id.trim();
     if sid.is_empty() {
         return None;
@@ -621,6 +654,22 @@ fn resolve_account_portal_password(db_path: &std::path::Path, student_id: &str) 
         if !session.password.trim().is_empty() {
             return Some(session.password);
         }
+    }
+    if let Some(store) = secret_store {
+        if let Some(password) = credential_store::load_password_with_store(store, sid) {
+            if !password.trim().is_empty() {
+                return Some(password);
+            }
+        }
+        if let Ok(Some(password)) = credential_store::try_load_remembered_credential_with_store(
+            store,
+            &format!("hbut:{sid}"),
+        ) {
+            if !password.trim().is_empty() {
+                return Some(password);
+            }
+        }
+        return None;
     }
     if let Some(password) = credential_store::load_session_password(sid) {
         if !password.trim().is_empty() {
@@ -1454,7 +1503,7 @@ mod tests {
         // 该分支明确拒绝把密码以 Base64/明文落库）。因此「有凭据」这个前提在 Linux 上
         // 无法构造，此处沿用 `credential_store.rs` 既有的平台豁免模式：
         // 仅 Linux 允许跳过该正例，macOS / Windows（CI 同样执行本测试）必须严格通过。
-        match resolve_account_portal_password(service.context.db_path(), sid_a) {
+        match resolve_account_portal_password(service.context.db_path(), sid_a, None) {
             Some(found) => assert_eq!(found, password_a, "必须返回目标账号自身的凭据"),
             None => assert!(
                 platform && cfg!(all(target_os = "linux", not(target_env = "ohos"))),
@@ -1462,12 +1511,12 @@ mod tests {
             ),
         }
         assert_eq!(
-            resolve_account_portal_password(service.context.db_path(), sid_b),
+            resolve_account_portal_password(service.context.db_path(), sid_b, None),
             None,
             "目标账号无凭据时绝不能回退到其他账号凭据"
         );
         assert_eq!(
-            resolve_account_portal_password(service.context.db_path(), "  "),
+            resolve_account_portal_password(service.context.db_path(), "  ", None),
             None
         );
         let _ = std::fs::remove_file(&db_path);
