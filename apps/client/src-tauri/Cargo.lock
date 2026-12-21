@@ -3406,6 +3406,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "async-stream",
+ "axum",
  "base64 0.22.1",
  "cbc",
  "chrono",
@@ -3414,6 +3415,7 @@ dependencies = [
  "futures",
  "hbut-domain",
  "html-escape",
+ "http-body-util",
  "image",
  "keyring",
  "log",
@@ -3437,6 +3439,8 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tokio-tungstenite",
+ "tower",
+ "tower-http 0.5.2",
  "url",
  "urlencoding",
  "wiremock",
@@ -3447,6 +3451,7 @@ dependencies = [
 name = "mini-hbut-ohos"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "mini-hbut-core",
  "serde",
  "serde_json",

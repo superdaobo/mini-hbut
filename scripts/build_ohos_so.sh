@@ -19,7 +19,7 @@ TARGET_TRIPLE="aarch64-unknown-linux-ohos"
 BUILD_PROFILE="${OHOS_BUILD_PROFILE:-release}"
 CARGO_LOCKED_FLAG="${OHOS_CARGO_LOCKED:---locked}"
 INSPECT_OUT="${OHOS_INSPECT_OUT:-}"
-REQUIRED_SYMBOLS_RAW="${OHOS_REQUIRED_SYMBOLS:-mini_hbut_ohos_init_core mini_hbut_ohos_invoke_command mini_hbut_ohos_free_string}"
+REQUIRED_SYMBOLS_RAW="${OHOS_REQUIRED_SYMBOLS:-mini_hbut_ohos_init_core mini_hbut_ohos_invoke_command mini_hbut_ohos_dispatch_scheme_request mini_hbut_ohos_free_string napi_register_module_v1}"
 
 log() {
   echo "[ohos-ndk] $*"

@@ -29,6 +29,7 @@ pub mod online_learning;
 pub mod ranking;
 pub mod schedule;
 pub mod school_inbox;
+pub mod school_website_proxy;
 pub mod session_guard;
 pub mod smart_orientation;
 pub mod sports_venue;

@@ -329,8 +329,8 @@ impl CoreDispatcher {
         self.client.as_ref()
     }
 
-    /// 返回共享 HTTP 客户端所有权克隆句柄（供需 owned `Arc` 的服务复用）。
-    pub(super) fn client_handle(&self) -> Arc<RwLock<HbutClient>> {
+    /// 返回共享 HTTP 客户端所有权克隆句柄（供同进程内存态 Scheme Bridge 与服务复用同一 CookieJar）。
+    pub fn client_handle(&self) -> Arc<RwLock<HbutClient>> {
         Arc::clone(&self.client)
     }
 
