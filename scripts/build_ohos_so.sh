@@ -105,10 +105,11 @@ log "Rustc       : $(rustc --version)"
 log "Target      : $TARGET_TRIPLE (profile=$BUILD_PROFILE)"
 
 # 1. 依赖树纯净化断言：零 Tauri 与零桌面 Linux 专属依赖
+# 使用 -f "{p} [{f}]" 输出纯 crate 名称与 features，避免路径中的 src-tauri 目录名误触发匹配
 for pkg in mini-hbut-core mini-hbut-ohos; do
   log "Checking OHOS dependency tree for $pkg..."
-  TREE_OUTPUT="$(cargo tree $CARGO_LOCKED_FLAG --manifest-path "$MANIFEST_PATH" -p "$pkg" --target "$TARGET_TRIPLE" -e normal)"
-  if echo "$TREE_OUTPUT" | grep -E 'tauri|xcap|notify-rust|rfd|sync-secret-service'; then
+  TREE_OUTPUT="$(cargo tree $CARGO_LOCKED_FLAG --manifest-path "$MANIFEST_PATH" -p "$pkg" --target "$TARGET_TRIPLE" -e normal --prefix none -f "{p} [{f}]")"
+  if echo "$TREE_OUTPUT" | grep -E '(^|[[:space:]])(tauri[^[:space:]]*|xcap|notify-rust|rfd)[[:space:]]|sync-secret-service'; then
     fail "$pkg 的 OHOS 依赖树存在禁止依赖（tauri / 桌面 Linux 专属 crate）"
   fi
 done
