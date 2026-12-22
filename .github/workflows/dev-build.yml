@@ -1147,25 +1147,41 @@ jobs:
           HARMONY_PROFILE_P7B_BASE64: ${{ secrets.HARMONY_PROFILE_P7B_BASE64 }}
         run: |
           set -euo pipefail
-          HVIGOR_BIN="$(find "$CLT_STAGE" -maxdepth 4 \( -type f -o -type l \) -path '*/bin/hvigorw' | head -n 1)"
-          if [ -z "$HVIGOR_BIN" ]; then
-            echo "::error::hvigorw not found under $CLT_STAGE"
+          SDK_DIR="$(find "$CLT_STAGE" -maxdepth 3 -type d -name 'sdk' | head -n 1)"
+          if [ -z "$SDK_DIR" ]; then
+            echo "::error::HarmonyOS CLT sdk directory not found under $CLT_STAGE"
             find "$CLT_STAGE" -maxdepth 3
             exit 1
           fi
-          CLT_ROOT="$(cd "$(dirname "$HVIGOR_BIN")/.." && pwd)"
+          CLT_ROOT="$(cd "$(dirname "$SDK_DIR")" && pwd)"
+          HVIGOR_BIN="$CLT_ROOT/bin/hvigorw"
           OHPM_BIN="$CLT_ROOT/bin/ohpm"
           JAVA_BIN="$(find "$CLT_ROOT" \( -type f -o -type l \) -path '*/bin/java' | head -n 1)"
+          if [ -z "$JAVA_BIN" ]; then
+            JAVA_BIN="$(command -v java || true)"
+          fi
           SIGN_JAR="$(find "$CLT_ROOT" -type f -name 'hap-sign-tool.jar' | head -n 1)"
-          if [ -z "$JAVA_BIN" ] || [ -z "$SIGN_JAR" ]; then
-            echo "::error::Missing embedded java ($JAVA_BIN) or hap-sign-tool.jar ($SIGN_JAR)"
+          echo "[harmony-clt] CLT_ROOT=$CLT_ROOT HVIGOR=$HVIGOR_BIN OHPM=$OHPM_BIN JAVA=$JAVA_BIN SIGN_JAR=$SIGN_JAR"
+          if [ ! -e "$HVIGOR_BIN" ] || [ ! -e "$OHPM_BIN" ] || [ -z "$JAVA_BIN" ] || [ -z "$SIGN_JAR" ]; then
+            echo "::error::Missing CLT binaries (hvigorw=$HVIGOR_BIN ohpm=$OHPM_BIN java=$JAVA_BIN signJar=$SIGN_JAR)"
+            find "$CLT_ROOT" -maxdepth 3
             exit 1
           fi
 
-          chmod +x "$HVIGOR_BIN" "$OHPM_BIN" "$JAVA_BIN" || true
-          find "$CLT_ROOT/tool/node/bin" -type f -exec chmod +x {} + 2>/dev/null || true
+          for bindir in \
+            "$CLT_ROOT/bin" \
+            "$CLT_ROOT/hvigor/bin" \
+            "$CLT_ROOT/ohpm/bin" \
+            "$CLT_ROOT/tool/node/bin" \
+            "$CLT_ROOT/tool/jre/bin"
+          do
+            if [ -d "$bindir" ]; then
+              find "$bindir" -maxdepth 1 -type f -exec chmod +x {} + 2>/dev/null || true
+            fi
+          done
+          export JAVA_HOME="$(cd "$(dirname "$JAVA_BIN")/.." && pwd)"
           export DEVECO_SDK_HOME="$CLT_ROOT/sdk"
-          export PATH="$CLT_ROOT/bin:$CLT_ROOT/tool/node/bin:$CLT_ROOT/ohpm/bin:$CLT_ROOT/hvigor/bin:$PATH"
+          export PATH="$CLT_ROOT/bin:$CLT_ROOT/tool/node/bin:$CLT_ROOT/ohpm/bin:$CLT_ROOT/hvigor/bin:$JAVA_HOME/bin:$PATH"
 
           (
             cd apps/harmony
