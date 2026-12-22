@@ -9,7 +9,7 @@
 | 数据项 | 来源 | 是否离端传输 | 接收方 | 本地存储方式 | 留存周期 | 用户可控开关 | 注销 / 彻底删除路径 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **学号 / 用户名** | 用户主动输入 | 仅非演示登录时发往校园认证网关 | 学校统一身份认证/教务系统 | 沙箱 SQLite + WebView `localStorage` | 直至用户退出或清空本地数据 | 随时退出登录 | 「隐私与数据管理」一键清空 |
-| **校园账号密码（仅用户勾选记住密码时）** | 用户主动输入 | 仅登录认证瞬间发往校园认证网关 | 学校统一身份认证系统 | **HarmonyOS `@kit.AssetStoreKit` + `@kit.UniversalKeystoreKit`（HUKS TEE 硬件级加密）**，严禁明文写入 `localStorage` 或普通文件 | 直至取消记住密码、退出或卸载应用（`IS_PERSISTENT = false`） | 默认可关闭记住密码 | 注销/清除本地数据调用 `delete_remembered_credential` 与 `AssetStore.removeSync` 彻底销毁 |
+| **校园账号密码（仅用户勾选记住密码时）** | 用户主动输入 | 仅登录认证瞬间发往校园认证网关 | 学校统一身份认证系统 | **HarmonyOS `@kit.AssetStoreKit` + `@kit.UniversalKeystoreKit`（HUKS TEE 硬件级加密）**，严禁明文写入 `localStorage` 或普通文件 | 直至取消记住密码、退出或卸载应用（缺省不持久跨卸载） | 默认可关闭记住密码 | 注销/清除本地数据调用 `delete_remembered_credential` 与 `AssetStore.removeSync` 彻底销毁 |
 | **会话 Cookie / Token** | 校园系统返回 | 仅用于后续教务/校园查询鉴权 | 对应校园查询接口 | Rust 核心内存态 `HbutClient` + 沙箱 SQLite 会话存储 | 会话有效期内 | 退出登录即失效 | `logout` + 清空本地数据销毁 |
 | **课表 / 成绩 / 考试 / 电费缓存** | 校园系统或本地演示夹具 | **不主动上传**（鸿蒙包禁用强制云同步） | 无 | 沙箱 SQLite + 本地缓存 | 缓存 TTL 或直至用户清除 | 可随时清空缓存 | 「清除全部本地数据」彻底清空 |
 | **桌面服务卡片快照（今日课程 / 电费 / 考试）** | 本地缓存派生（仅展示摘要） | **不离端** | 无 | `@kit.ArkData` Preferences（`mini_hbut_widget_snapshots_v1`，不含密码/Token） | 直至注销或移除卡片 | 用户自行添加/移除桌面卡片 | 注销/清空本地数据调用 `clear_widget_snapshot` 重置所有卡片为空态 |
@@ -46,6 +46,7 @@
 | 权限名称 | 授权方式 | 使用场景与触发条件 | 是否必须 |
 | :--- | :--- | :--- | :---: |
 | `ohos.permission.INTERNET` | `system_grant` | 用户同意隐私政策并主动查询课表/成绩/考试/电费/图书馆时访问 HTTPS 接口 | 是 |
+| `ohos.permission.GET_NETWORK_INFO` | `system_grant` | 供 ArkWeb 与应用内核感知设备网络在线/离线状态，避免误判离线并在恢复联网时自动刷新 | 是 |
 | `ohos.permission.PUBLISH_AGENT_REMINDER` | `system_grant`（通知开关经 `@kit.NotificationKit` 动态征求用户同意） | 用户主动开启课前/考试定时提醒时，向系统登记 `reminderAgentManager` 代理提醒 | 按需 |
 
 **明确不申请的敏感/宽权限**（受 `scripts/verify_harmony_project.mjs` 永久门禁拦截）：

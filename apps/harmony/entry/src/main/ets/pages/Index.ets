@@ -7,7 +7,8 @@ import {
   HarmonyJsBridgeObject,
   JS_BRIDGE_ASYNC_METHODS,
   JS_BRIDGE_NATIVE_NAME,
-  JS_BRIDGE_PUBLIC_NAME
+  JS_BRIDGE_PUBLIC_NAME,
+  JS_BRIDGE_SYNC_METHODS
 } from '../bridge/JsBridgeProxy';
 import {
   createHarmonySchemeHandler,
@@ -64,10 +65,12 @@ struct Index {
     if (ctx) {
       this.schemeHandler = createHarmonySchemeHandler(ctx);
     }
+    this.jsBridge.attachController(this.webController);
     EntryAbility.bindWebController(this.webController);
   }
 
   aboutToDisappear(): void {
+    this.jsBridge.attachController(null);
     EntryAbility.bindWebController(null);
   }
 
@@ -154,13 +157,14 @@ struct Index {
         .javaScriptOnDocumentStart([
           {
             script: buildOhosBridgeBootstrapScript(),
-            scriptRules: [HARMONY_ORIGIN]
+            // 按 ArkWeb web.d.ts 规则 5：自定义非 HTTP(S) 协议必须以 `://` 结尾，否则整条 scriptRules 失效
+            scriptRules: [`${HARMONY_SCHEME}://`]
           }
         ])
         .javaScriptProxy({
           object: this.jsBridge,
           name: JS_BRIDGE_NATIVE_NAME,
-          methodList: [],
+          methodList: JS_BRIDGE_SYNC_METHODS,
           asyncMethodList: JS_BRIDGE_ASYNC_METHODS,
           controller: this.webController
         })

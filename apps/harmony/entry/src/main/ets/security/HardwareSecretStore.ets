@@ -85,7 +85,9 @@ function writeRawAssetSync(alias: string, secretBytes: Uint8Array): void {
   attr.set(asset.Tag.SECRET, secretBytes);
   attr.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED);
   attr.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
-  attr.set(asset.Tag.IS_PERSISTENT, false);
+  // 注意：不可设置 asset.Tag.IS_PERSISTENT（即便设为 false，HarmonyOS Asset Store Kit
+  // 也会在校验该 Tag 时要求 ohos.permission.STORE_PERSISTENT_DATA 并抛 201 权限拒绝）；
+  // 缺省不传时默认即随应用卸载清理，且完全免额外敏感权限。
   attr.set(asset.Tag.DATA_LABEL_NORMAL_1, encodeUtf8(VAULT_NAMESPACE_LABEL));
   asset.addSync(attr);
 }

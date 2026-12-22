@@ -111,6 +111,17 @@
         }
       },
       {
+        "name": "ohos.permission.GET_NETWORK_INFO",
+        "reason": "$string:permission_network_info_reason",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility",
+            "BackgroundSyncWorkAbility"
+          ],
+          "when": "inuse"
+        }
+      },
+      {
         "name": "ohos.permission.PUBLISH_AGENT_REMINDER",
         "reason": "$string:permission_reminder_reason",
         "usedScene": {

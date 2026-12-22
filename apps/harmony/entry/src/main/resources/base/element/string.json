@@ -17,6 +17,10 @@
       "value": "用于连接学校教务、课表、成绩、考试与电费查询服务"
     },
     {
+      "name": "permission_network_info_reason",
+      "value": "用于感知设备网络在线/离线状态并在网络恢复时自动同步课表与教务数据"
+    },
+    {
       "name": "form_ability_label",
       "value": "觅里校园 桌面服务卡片"
     },

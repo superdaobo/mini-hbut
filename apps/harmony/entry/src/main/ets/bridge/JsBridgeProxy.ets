@@ -29,33 +29,160 @@ import { WindowMetricsAdapter } from '../ux/WindowMetricsAdapter';
 export const JS_BRIDGE_NATIVE_NAME: string = '__MINIHBUT_OHOS_NATIVE__';
 export const JS_BRIDGE_PUBLIC_NAME: string = '__MINIHBUT_OHOS__';
 
-export const JS_BRIDGE_ASYNC_METHODS: string[] = [
-  'invoke',
-  'openExternalUrl',
-  'getNotificationPermission',
-  'requestNotificationPermission',
-  'openNotificationSettings',
-  'sendLocalNotification',
-  'scheduleLocalReminder',
-  'cancelLocalReminders',
-  'getPendingLocalReminders',
-  'getBackgroundCheckState',
-  'setBackgroundCheckConfig',
-  'runBackgroundCheckNow',
-  'syncBackgroundCheckContext',
-  'clearBackgroundCheckContext',
-  'consumeBackgroundEvents',
-  'exportFileWithPicker',
-  'keepScreenOn',
-  'shareLinkOrFile',
-  'getAppVersion',
-  'exitApp',
-  'consumePendingDeepLinks',
-  'setSystemBarTone',
-  'getBridgeSessionToken'
-];
+/**
+ * 注册到 ArkWeb `javaScriptProxy.methodList` 的唯一轻量同步分发入口：
+ * - ArkWeb `asyncMethodList` 在 HarmonyOS 运行期仅做单向异步投递并同步返回状态码 `0`，
+ *   不会将 ArkTS `Promise` 的真实解析值传回 Web JS；
+ * - 改为 `methodList: ['dispatchAsync']` 立即同步返回 `'accepted'`（<0.1ms，不阻塞渲染/主线程），
+ *   ArkTS 后台异步执行完 `NativeCoreBridge` / 系统 Kit 后通过 `webController.runJavaScript`
+ *   回调 `window.__MINIHBUT_OHOS__.__settleNativeCall(callId, ok, encodedPayload)` 完成 Promise 兑现。
+ */
+export const JS_BRIDGE_SYNC_METHODS: string[] = ['dispatchAsync'];
+export const JS_BRIDGE_ASYNC_METHODS: string[] = [];
+
+function escapeJsStringForEval(text: string): string {
+  return JSON.stringify(text)
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function formatBridgeError(err: Object | string | number | boolean | null | undefined): string {
+  if (err === null || err === undefined) {
+    return 'HarmonyOS 原生调用失败';
+  }
+  if (typeof err === 'string') {
+    return err.length > 0 ? err : 'HarmonyOS 原生调用失败';
+  }
+  if (typeof err === 'object') {
+    const rec = err as Record<string, Object>;
+    const msg = rec['message'];
+    const code = rec['code'];
+    if (typeof msg === 'string' && msg.trim().length > 0) {
+      return typeof code === 'number' || typeof code === 'string'
+        ? `${msg.trim()} (code=${String(code)})`
+        : msg.trim();
+    }
+  }
+  return String(err);
+}
 
 export class HarmonyJsBridgeObject {
+  private webController: webview.WebviewController | null = null;
+
+  public attachController(controller: webview.WebviewController | null): void {
+    this.webController = controller;
+  }
+
+  /**
+   * ArkWeb JS 侧统一调用入口：立即同步返回 `'accepted'`，绝不阻塞 Web 渲染线程。
+   */
+  public dispatchAsync(callId: string, method: string, argsJson: string): string {
+    const safeCallId = String(callId ?? '').trim();
+    const safeMethod = String(method ?? '').trim();
+    if (safeCallId.length === 0 || safeMethod.length === 0) {
+      return 'rejected';
+    }
+    const rawArgs = typeof argsJson === 'string' ? argsJson : '[]';
+    // 放入下一微任务异步派发，确保当前同步代理调用即时返回，不阻塞渲染线程
+    Promise.resolve().then(() => {
+      this.executeAndSettle(safeCallId, safeMethod, rawArgs);
+    });
+    return 'accepted';
+  }
+
+  private async executeAndSettle(callId: string, method: string, argsJson: string): Promise<void> {
+    try {
+      let args: Array<Object | string | number | boolean | null | undefined> = [];
+      if (argsJson.trim().length > 0) {
+        const parsed = JSON.parse(argsJson) as Object;
+        if (Array.isArray(parsed)) {
+          args = parsed as Array<Object | string | number | boolean | null | undefined>;
+        }
+      }
+      const result = await this.routeMethod(method, args);
+      const serialized = JSON.stringify(result === undefined ? null : result);
+      this.settleWebCall(callId, true, serialized);
+    } catch (err) {
+      this.settleWebCall(callId, false, formatBridgeError(err as Object));
+    }
+  }
+
+  private settleWebCall(callId: string, ok: boolean, payload: string): void {
+    const controller = this.webController;
+    if (!controller) {
+      return;
+    }
+    const safeCallId = escapeJsStringForEval(callId);
+    const safePayload = escapeJsStringForEval(payload);
+    const script =
+      `window.${JS_BRIDGE_PUBLIC_NAME}?.__settleNativeCall?.(${safeCallId},${ok ? 'true' : 'false'},${safePayload});`;
+    try {
+      controller.runJavaScript(script);
+    } catch {
+      // WebView 已销毁或页面切走时安全忽略
+    }
+  }
+
+  private async routeMethod(
+    method: string,
+    args: Array<Object | string | number | boolean | null | undefined>
+  ): Promise<Object | string | number | boolean | null | undefined> {
+    switch (method) {
+      case 'invoke':
+        return await this.invoke(String(args[0] ?? ''), String(args[1] ?? '{}'));
+      case 'openExternalUrl':
+        return await this.openExternalUrl(String(args[0] ?? ''));
+      case 'getNotificationPermission':
+        return await this.getNotificationPermission();
+      case 'requestNotificationPermission':
+        return await this.requestNotificationPermission();
+      case 'openNotificationSettings':
+        return await this.openNotificationSettings();
+      case 'sendLocalNotification':
+        return await this.sendLocalNotification(String(args[0] ?? '{}'));
+      case 'scheduleLocalReminder':
+        return await this.scheduleLocalReminder(String(args[0] ?? '{}'));
+      case 'cancelLocalReminders':
+        return await this.cancelLocalReminders(String(args[0] ?? '[]'));
+      case 'getPendingLocalReminders':
+        return await this.getPendingLocalReminders();
+      case 'getBackgroundCheckState':
+        return await this.getBackgroundCheckState();
+      case 'setBackgroundCheckConfig':
+        return await this.setBackgroundCheckConfig(String(args[0] ?? '{}'));
+      case 'runBackgroundCheckNow':
+        return await this.runBackgroundCheckNow();
+      case 'syncBackgroundCheckContext':
+        return await this.syncBackgroundCheckContext(String(args[0] ?? '{}'));
+      case 'clearBackgroundCheckContext':
+        return await this.clearBackgroundCheckContext();
+      case 'consumeBackgroundEvents':
+        return await this.consumeBackgroundEvents();
+      case 'exportFileWithPicker':
+        return await this.exportFileWithPicker(String(args[0] ?? '{}'));
+      case 'keepScreenOn':
+        return await this.keepScreenOn(Boolean(args[0]));
+      case 'shareLinkOrFile':
+        return await this.shareLinkOrFile(
+          String(args[0] ?? ''),
+          typeof args[1] === 'string' ? args[1] : undefined
+        );
+      case 'getAppVersion':
+        return await this.getAppVersion();
+      case 'exitApp':
+        await this.exitApp();
+        return null;
+      case 'consumePendingDeepLinks':
+        return await this.consumePendingDeepLinks();
+      case 'setSystemBarTone':
+        return await this.setSystemBarTone(String(args[0] ?? 'light'));
+      case 'getBridgeSessionToken':
+        return await this.getBridgeSessionToken();
+      default:
+        throw new Error(`HarmonyOS JSBridge 未知方法: ${method}`);
+    }
+  }
+
   public async invoke(command: string, argsJson: string): Promise<string> {
     return await NativeCoreBridge.invokeCommand(command, argsJson);
   }
@@ -197,17 +324,52 @@ export function buildOhosBridgeBootstrapScript(): string {
   return `(function(){
   if (window.__MINIHBUT_OHOS__ && window.__MINIHBUT_OHOS__.__bootstrapped) { return; }
   var nativeBridge = window.${JS_BRIDGE_NATIVE_NAME};
-  if (!nativeBridge) { return; }
+  if (!nativeBridge || typeof nativeBridge.dispatchAsync !== 'function') { return; }
   var listeners = new Map();
   var bufferedEvents = new Map();
+  var pendingCalls = new Map();
+  var nextCallSeq = 0;
   var safeJsonParse = function(raw, fallback) {
     if (typeof raw !== 'string') { return raw == null ? fallback : raw; }
     try { return JSON.parse(raw); } catch (_e) { return fallback; }
   };
+  var callNative = function(method, argsList) {
+    return new Promise(function(resolve, reject) {
+      var callId = 'ohos_' + (++nextCallSeq);
+      pendingCalls.set(callId, { resolve: resolve, reject: reject });
+      try {
+        var status = nativeBridge.dispatchAsync(callId, String(method || ''), JSON.stringify(argsList || []));
+        if (status !== 'accepted') {
+          pendingCalls.delete(callId);
+          reject(new Error('HarmonyOS JSBridge 拒绝派发: ' + String(method || '') + ' (' + String(status) + ')'));
+        }
+      } catch (err) {
+        pendingCalls.delete(callId);
+        reject(err instanceof Error ? err : new Error(String(err || 'HarmonyOS JSBridge 调用异常')));
+      }
+    });
+  };
   var api = {
     __bootstrapped: true,
+    __settleNativeCall: function(callId, ok, payloadStr) {
+      var entry = pendingCalls.get(callId);
+      if (!entry) { return; }
+      pendingCalls.delete(callId);
+      if (ok) {
+        try {
+          entry.resolve(JSON.parse(payloadStr));
+        } catch (_err) {
+          entry.resolve(payloadStr);
+        }
+      } else {
+        entry.reject(new Error(String(payloadStr || 'HarmonyOS 原生调用失败')));
+      }
+    },
     invoke: function(command, argsJson) {
-      return Promise.resolve(nativeBridge.invoke(String(command || ''), typeof argsJson === 'string' ? argsJson : JSON.stringify(argsJson || {})));
+      return callNative('invoke', [
+        String(command || ''),
+        typeof argsJson === 'string' ? argsJson : JSON.stringify(argsJson || {})
+      ]);
     },
     listen: function(eventName, handler) {
       var name = String(eventName || '');
@@ -257,28 +419,28 @@ export function buildOhosBridgeBootstrapScript(): string {
       }
       return 'pass';
     },
-    openExternalUrl: function(url) { return Promise.resolve(nativeBridge.openExternalUrl(String(url || ''))); },
-    getNotificationPermission: function() { return Promise.resolve(nativeBridge.getNotificationPermission()); },
-    requestNotificationPermission: function() { return Promise.resolve(nativeBridge.requestNotificationPermission()); },
-    openNotificationSettings: function() { return Promise.resolve(nativeBridge.openNotificationSettings()); },
-    sendLocalNotification: function(payloadJson) { return Promise.resolve(nativeBridge.sendLocalNotification(String(payloadJson || '{}'))); },
-    scheduleLocalReminder: function(payloadJson) { return Promise.resolve(nativeBridge.scheduleLocalReminder(typeof payloadJson === 'string' ? payloadJson : JSON.stringify(payloadJson || {}))); },
-    cancelLocalReminders: function(ids) { return Promise.resolve(nativeBridge.cancelLocalReminders(typeof ids === 'string' ? ids : JSON.stringify(Array.isArray(ids) ? ids : []))); },
-    getPendingLocalReminders: function() { return Promise.resolve(nativeBridge.getPendingLocalReminders()).then(function(raw) { return safeJsonParse(raw, []); }); },
-    getBackgroundCheckState: function() { return Promise.resolve(nativeBridge.getBackgroundCheckState()).then(function(raw) { return safeJsonParse(raw, null); }); },
-    setBackgroundCheckConfig: function(config) { return Promise.resolve(nativeBridge.setBackgroundCheckConfig(typeof config === 'string' ? config : JSON.stringify(config || {}))).then(function(raw) { return safeJsonParse(raw, null); }); },
-    runBackgroundCheckNow: function() { return Promise.resolve(nativeBridge.runBackgroundCheckNow()); },
-    syncBackgroundCheckContext: function(ctx) { return Promise.resolve(nativeBridge.syncBackgroundCheckContext(typeof ctx === 'string' ? ctx : JSON.stringify(ctx || {}))); },
-    clearBackgroundCheckContext: function() { return Promise.resolve(nativeBridge.clearBackgroundCheckContext()); },
-    consumeBackgroundEvents: function() { return Promise.resolve(nativeBridge.consumeBackgroundEvents()).then(function(raw) { return safeJsonParse(raw, []); }); },
-    exportFileWithPicker: function(req) { return Promise.resolve(nativeBridge.exportFileWithPicker(typeof req === 'string' ? req : JSON.stringify(req || {}))).then(function(raw) { return safeJsonParse(raw, { ok: false, canceled: false, savedTo: 'none' }); }); },
-    keepScreenOn: function(enable) { return Promise.resolve(nativeBridge.keepScreenOn(Boolean(enable))); },
-    shareLinkOrFile: function(target, title) { return Promise.resolve(nativeBridge.shareLinkOrFile(String(target || ''), typeof title === 'string' ? title : '')); },
-    getAppVersion: function() { return Promise.resolve(nativeBridge.getAppVersion()); },
-    exitApp: function() { return Promise.resolve(nativeBridge.exitApp()); },
-    consumePendingDeepLinks: function() { return Promise.resolve(nativeBridge.consumePendingDeepLinks()); },
-    setSystemBarTone: function(tone) { return Promise.resolve(nativeBridge.setSystemBarTone(String(tone || 'light'))); },
-    getBridgeSessionToken: function() { return Promise.resolve(nativeBridge.getBridgeSessionToken()); }
+    openExternalUrl: function(url) { return callNative('openExternalUrl', [String(url || '')]); },
+    getNotificationPermission: function() { return callNative('getNotificationPermission', []); },
+    requestNotificationPermission: function() { return callNative('requestNotificationPermission', []); },
+    openNotificationSettings: function() { return callNative('openNotificationSettings', []); },
+    sendLocalNotification: function(payloadJson) { return callNative('sendLocalNotification', [String(payloadJson || '{}')]); },
+    scheduleLocalReminder: function(payloadJson) { return callNative('scheduleLocalReminder', [typeof payloadJson === 'string' ? payloadJson : JSON.stringify(payloadJson || {})]); },
+    cancelLocalReminders: function(ids) { return callNative('cancelLocalReminders', [typeof ids === 'string' ? ids : JSON.stringify(Array.isArray(ids) ? ids : [])]); },
+    getPendingLocalReminders: function() { return callNative('getPendingLocalReminders', []).then(function(raw) { return safeJsonParse(raw, []); }); },
+    getBackgroundCheckState: function() { return callNative('getBackgroundCheckState', []).then(function(raw) { return safeJsonParse(raw, null); }); },
+    setBackgroundCheckConfig: function(config) { return callNative('setBackgroundCheckConfig', [typeof config === 'string' ? config : JSON.stringify(config || {})]).then(function(raw) { return safeJsonParse(raw, null); }); },
+    runBackgroundCheckNow: function() { return callNative('runBackgroundCheckNow', []); },
+    syncBackgroundCheckContext: function(ctx) { return callNative('syncBackgroundCheckContext', [typeof ctx === 'string' ? ctx : JSON.stringify(ctx || {})]); },
+    clearBackgroundCheckContext: function() { return callNative('clearBackgroundCheckContext', []); },
+    consumeBackgroundEvents: function() { return callNative('consumeBackgroundEvents', []).then(function(raw) { return safeJsonParse(raw, []); }); },
+    exportFileWithPicker: function(req) { return callNative('exportFileWithPicker', [typeof req === 'string' ? req : JSON.stringify(req || {})]).then(function(raw) { return safeJsonParse(raw, { ok: false, canceled: false, savedTo: 'none' }); }); },
+    keepScreenOn: function(enable) { return callNative('keepScreenOn', [Boolean(enable)]); },
+    shareLinkOrFile: function(target, title) { return callNative('shareLinkOrFile', [String(target || ''), typeof title === 'string' ? title : '']); },
+    getAppVersion: function() { return callNative('getAppVersion', []); },
+    exitApp: function() { return callNative('exitApp', []); },
+    consumePendingDeepLinks: function() { return callNative('consumePendingDeepLinks', []); },
+    setSystemBarTone: function(tone) { return callNative('setSystemBarTone', [String(tone || 'light')]); },
+    getBridgeSessionToken: function() { return callNative('getBridgeSessionToken', []); }
   };
   Object.defineProperty(window, '${JS_BRIDGE_PUBLIC_NAME}', {
     value: api,

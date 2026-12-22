@@ -16,7 +16,7 @@ import { BackgroundWorkController } from '../background/BackgroundSyncWorkAbilit
 import { DeepLinkRouter } from '../bridge/DeepLinkRouter';
 import { dispatchEventToWeb } from '../bridge/JsBridgeProxy';
 import { HostBridgeOperation, NativeCoreBridge } from '../bridge/NativeCoreBridge';
-import { HARMONY_ORIGIN } from '../bridge/SchemeRouter';
+import { HARMONY_ORIGIN, registerCustomSchemes } from '../bridge/SchemeRouter';
 import { SystemCapabilities } from '../bridge/SystemCapabilities';
 import { FileExportService } from '../export/FileExportService';
 import {
@@ -75,6 +75,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    // 尽早注册 minihbut-app 自定义安全 Scheme（必须在 ArkWeb 首次创建内核前完成）
+    try {
+      registerCustomSchemes();
+    } catch {
+      // 兜底由 Index.aboutToAppear 再次幂等注册
+    }
     SystemCapabilities.attachContext(this.context);
     ReminderNotificationService.attachAbilityContext(this.context);
     BackgroundWorkController.attachContext(this.context);

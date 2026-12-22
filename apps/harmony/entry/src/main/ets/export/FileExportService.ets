@@ -50,10 +50,17 @@ function decodeBase64Bytes(base64: string): Uint8Array {
   return helper.decodeSync(base64.trim());
 }
 
+function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+    return bytes.buffer as ArrayBuffer;
+  }
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
 function writeBytesToUri(targetUri: string, bytes: Uint8Array): void {
   const file = fileIo.openSync(targetUri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
   try {
-    fileIo.writeSync(file.fd, bytes.buffer);
+    fileIo.writeSync(file.fd, toExactArrayBuffer(bytes));
   } finally {
     fileIo.closeSync(file);
   }
@@ -93,7 +100,7 @@ export class FileExportService {
           fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC
         );
         try {
-          fileIo.writeSync(tmpFile.fd, bytes.buffer);
+          fileIo.writeSync(tmpFile.fd, toExactArrayBuffer(bytes));
         } finally {
           fileIo.closeSync(tmpFile);
         }
