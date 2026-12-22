@@ -148,4 +148,16 @@ export class NativeCoreBridge {
     NativeCoreBridge.initSummary = null;
     return nativeCore.resetCore();
   }
+
+  /**
+   * 尝试在 Rust 原生层通过 `libohweb.so` + `librawfile.z.so` 在 Chromium IO 线程挂载
+   * `minihbut-app://localhost` 拦截器（#1523）。返回 `false` 时宿主平滑回退至 ArkTS SchemeRouter。
+   */
+  public static attachNativeSchemeHandler(webTag: string, resourceManager: Object): boolean {
+    try {
+      return nativeCore.attachNativeSchemeHandler(webTag, resourceManager) === true;
+    } catch {
+      return false;
+    }
+  }
 }

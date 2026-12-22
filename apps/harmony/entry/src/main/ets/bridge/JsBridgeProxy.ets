@@ -50,6 +50,8 @@ interface BridgePortResponse {
   t: 'res';
   id: string;
   ok: boolean;
+  /** `1` 表示 `d` 本身即为原始结果字符串（免去大载荷双层 JSON.stringify/JSON.parse 转义开销） */
+  s?: number;
   d: string;
 }
 
@@ -117,7 +119,11 @@ export class HarmonyJsBridgeObject {
           const method = typeof req.m === 'string' ? req.m.trim() : '';
           const argsJson = typeof req.a === 'string' ? req.a : '[]';
           if (callId.length > 0 && method.length > 0) {
-            this.executeAndSettle(callId, method, argsJson);
+            if (method === 'invoke') {
+              this.executeInvokeFast(callId, argsJson);
+            } else {
+              this.executeAndSettle(callId, method, argsJson);
+            }
           }
         } catch {
           // 忽略格式异常的端口消息
@@ -160,6 +166,28 @@ export class HarmonyJsBridgeObject {
     return 'accepted';
   }
 
+  /**
+   * 针对占调用总量 99% 的核心 `invoke` 命令提供扁平化直通路径：
+   * 省去 `executeAndSettle -> routeMethod -> invoke` 多余的 async/await 微任务跳转与中间包装。
+   */
+  private executeInvokeFast(callId: string, argsJson: string): void {
+    try {
+      const parsed = JSON.parse(argsJson) as Array<string>;
+      const command = Array.isArray(parsed) && typeof parsed[0] === 'string' ? parsed[0] : '';
+      const cmdArgs = Array.isArray(parsed) && typeof parsed[1] === 'string' ? parsed[1] : '{}';
+      NativeCoreBridge.invokeCommand(command, cmdArgs).then(
+        (rawEnvelope: string) => {
+          this.settleWebCall(callId, true, rawEnvelope, true);
+        },
+        (err: Object) => {
+          this.settleWebCall(callId, false, formatBridgeError(err), true);
+        }
+      );
+    } catch (err) {
+      this.settleWebCall(callId, false, formatBridgeError(err as Object), true);
+    }
+  }
+
   private async executeAndSettle(callId: string, method: string, argsJson: string): Promise<void> {
     try {
       let args: Array<Object | string | number | boolean | null | undefined> = [];
@@ -170,18 +198,24 @@ export class HarmonyJsBridgeObject {
         }
       }
       const result = await this.routeMethod(method, args);
-      const serialized = JSON.stringify(result === undefined ? null : result);
-      this.settleWebCall(callId, true, serialized);
+      if (typeof result === 'string') {
+        this.settleWebCall(callId, true, result, true);
+      } else {
+        const serialized = JSON.stringify(result === undefined ? null : result);
+        this.settleWebCall(callId, true, serialized, false);
+      }
     } catch (err) {
-      this.settleWebCall(callId, false, formatBridgeError(err as Object));
+      this.settleWebCall(callId, false, formatBridgeError(err as Object), true);
     }
   }
 
-  private settleWebCall(callId: string, ok: boolean, payload: string): void {
+  private settleWebCall(callId: string, ok: boolean, payload: string, isRawString: boolean): void {
     const port = this.messagePort;
     if (port) {
       try {
-        const frame: BridgePortResponse = { t: 'res', id: callId, ok, d: payload };
+        const frame: BridgePortResponse = isRawString
+          ? { t: 'res', id: callId, ok, s: 1, d: payload }
+          : { t: 'res', id: callId, ok, d: payload };
         port.postMessageEvent(JSON.stringify(frame));
         return;
       } catch {
@@ -196,7 +230,7 @@ export class HarmonyJsBridgeObject {
     const safeCallId = escapeJsStringForEval(callId);
     const safePayload = escapeJsStringForEval(payload);
     const script =
-      `window.${JS_BRIDGE_PUBLIC_NAME}?.__settleNativeCall?.(${safeCallId},${ok ? 'true' : 'false'},${safePayload});`;
+      `window.${JS_BRIDGE_PUBLIC_NAME}?.__settleNativeCall?.(${safeCallId},${ok ? 'true' : 'false'},${safePayload},${isRawString ? 'true' : 'false'});`;
     try {
       controller.runJavaScript(script);
     } catch {
@@ -415,11 +449,15 @@ export function buildOhosBridgeBootstrapScript(): string {
     if (typeof raw !== 'string') { return raw == null ? fallback : raw; }
     try { return JSON.parse(raw); } catch (_e) { return fallback; }
   };
-  var settleCall = function(callId, ok, payloadStr) {
+  var settleCall = function(callId, ok, payloadStr, isRawString) {
     var entry = pendingCalls.get(callId);
     if (!entry) { return; }
     pendingCalls.delete(callId);
     if (ok) {
+      if (isRawString) {
+        entry.resolve(payloadStr);
+        return;
+      }
       try {
         entry.resolve(JSON.parse(payloadStr));
       } catch (_err) {
@@ -554,7 +592,12 @@ export function buildOhosBridgeBootstrapScript(): string {
       var frame = safeJsonParse(raw, null);
       if (!frame || typeof frame !== 'object') { return; }
       if (frame.t === 'res') {
-        settleCall(String(frame.id || ''), Boolean(frame.ok), typeof frame.d === 'string' ? frame.d : JSON.stringify(frame.d));
+        settleCall(
+          String(frame.id || ''),
+          Boolean(frame.ok),
+          typeof frame.d === 'string' ? frame.d : JSON.stringify(frame.d),
+          frame.s === 1
+        );
       } else if (frame.t === 'evt') {
         api.__dispatchNativeEvent(String(frame.e || ''), typeof frame.p === 'string' ? frame.p : JSON.stringify(frame.p || {}));
       }

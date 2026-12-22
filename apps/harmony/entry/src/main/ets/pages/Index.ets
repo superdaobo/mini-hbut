@@ -11,6 +11,7 @@ import {
   JS_BRIDGE_PUBLIC_NAME,
   JS_BRIDGE_SYNC_METHODS
 } from '../bridge/JsBridgeProxy';
+import { NativeCoreBridge } from '../bridge/NativeCoreBridge';
 import {
   createHarmonySchemeHandler,
   HARMONY_ENTRY_URL,
@@ -29,12 +30,15 @@ import EntryAbility, {
   APP_STORAGE_SAFE_TOP_VP
 } from '../entryability/EntryAbility';
 
+const HARMONY_WEB_TAG: string = 'minihbut_main_web';
+
 @Entry
 @Component
 struct Index {
-  private webController: webview.WebviewController = new webview.WebviewController();
+  private webController: webview.WebviewController = new webview.WebviewController(HARMONY_WEB_TAG);
   private jsBridge: HarmonyJsBridgeObject = new HarmonyJsBridgeObject();
   private schemeHandler: webview.WebSchemeHandler | null = null;
+  private nativeSchemeAttached: boolean = false;
   private lastBackPressAt: number = 0;
 
   @StorageProp(APP_STORAGE_SAFE_TOP_VP)
@@ -190,7 +194,14 @@ struct Index {
           controller: this.webController
         })
         .onControllerAttached(() => {
-          if (this.schemeHandler) {
+          const ctx = SystemCapabilities.getContext();
+          if (ctx) {
+            this.nativeSchemeAttached = NativeCoreBridge.attachNativeSchemeHandler(
+              HARMONY_WEB_TAG,
+              ctx.resourceManager
+            );
+          }
+          if (!this.nativeSchemeAttached && this.schemeHandler) {
             this.webController.setWebSchemeHandler(HARMONY_SCHEME, this.schemeHandler);
           }
         })
@@ -207,7 +218,7 @@ struct Index {
           this.setupBridgeMessagePort();
           this.syncSafeAreaCssVariables();
           const ctx = SystemCapabilities.getContext();
-          if (ctx) {
+          if (ctx && !this.nativeSchemeAttached) {
             prewarmHarmonyStaticAssets(ctx);
           }
         })
