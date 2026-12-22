@@ -1,19 +1,32 @@
 name: HarmonyOS Invited Testing Upload
 
 # 独立的 HarmonyOS NEXT 签验出包与华为 AGC 邀请测试上传工作流（与 ios-testflight.yml 对称）。
+# 版本号策略（经真实华为 AGC 接口验证）：
+#  - 同一主版本（如 1.5.1）固定基准 versionCode（如 105010000），后续每次迭代仅递增 AppScope/app.json5 的 buildVersion（"1", "2", "3"...）；
+#  - 仅在主版本升级（如 1.5.1 -> 1.5.2）时才递增 versionCode（105010000 -> 105020000），以对齐华为邀请测试同主版本快速审核机制。
 # 职责：
 #  1. 云端 Linux Runner 交叉编译并 ELF 验真 libmini_hbut_ohos.so（OpenHarmony NDK 5.0.1-Release）；
 #  2. 构建 VITE_HARMONY_STORE_BUILD=1 合规裁剪前端并执行 9 项静态上架自检（--require-so）；
 #  3. 通过缓存的华为 Linux CLT 26.0.1.450 执行 hvigorw Release 编译与 hap-sign-tool 双包签验；
 #  4. 调用 tools/ci/submit_harmony_agc_testing.mjs 自动上传至华为 OBS、创建邀请测试版本、
-#     绑定测试群组并提交审核，在 Summary 输出带 invitationCode 的完整邀请测试链接；
+#     绑定测试群组并提交审核，在 Summary 输出 AGC 识别的 versionCode/buildVersion 与带 invitationCode 的完整邀请测试链接；
 #  5. 上传已签名的 .app.zip 与 .hap.zip 工作流产物备查。
 
 on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "HarmonyOS 三段版本号（如 1.5.1）。留空默认取 apps/client/package.json 当前版本 patch+1。"
+        description: "HarmonyOS 三段营销版本号（如 1.5.1）。留空默认取 apps/client/package.json 当前版本 patch+1；同主版本固定 versionCode。"
+        required: false
+        type: string
+        default: ""
+      build_version:
+        description: "构建版本号 buildVersion（1~18 字节数字或点分，如 1 / 2 / 3）。留空默认使用 github.run_number 自动递增，同主版本仅改此项以触发快审。"
+        required: false
+        type: string
+        default: ""
+      version_code:
+        description: "可选：手动覆盖整型 versionCode（留空按 version_name 自动固定同主版本基准值，如 1.5.1 -> 105010000）。"
         required: false
         type: string
         default: ""
@@ -28,7 +41,7 @@ on:
         type: string
         default: ""
       whats_new:
-        description: "测试说明（What to Test，留空自动包含版本号、Commit 与演示账号）。"
+        description: "测试说明（What to Test，留空自动包含版本号、buildVersion、Commit 与演示账号）。"
         required: false
         type: string
         default: ""
@@ -41,6 +54,16 @@ on:
     inputs:
       version_name:
         description: "HarmonyOS marketing version (for example 1.5.1)."
+        required: false
+        type: string
+        default: ""
+      build_version:
+        description: "Optional AppScope/app.json5 buildVersion (defaults to github.run_number)."
+        required: false
+        type: string
+        default: ""
+      version_code:
+        description: "Optional integer versionCode override (defaults to fixed release base for version_name)."
         required: false
         type: string
         default: ""
@@ -69,8 +92,11 @@ on:
         description: "Resolved HarmonyOS versionName"
         value: ${{ jobs.upload-harmony-testing.outputs.version_name }}
       version_code:
-        description: "Resolved monotonic HarmonyOS versionCode"
+        description: "Resolved fixed-per-release HarmonyOS versionCode"
         value: ${{ jobs.upload-harmony-testing.outputs.version_code }}
+      build_version:
+        description: "Resolved incremental HarmonyOS buildVersion"
+        value: ${{ jobs.upload-harmony-testing.outputs.build_version }}
       agc_status:
         description: "AGC submission status (submitted / draft_audit_slot_busy / skipped)"
         value: ${{ jobs.upload-harmony-testing.outputs.agc_status }}
@@ -111,6 +137,7 @@ jobs:
     outputs:
       version_name: ${{ steps.version.outputs.version_name }}
       version_code: ${{ steps.version.outputs.version_code }}
+      build_version: ${{ steps.version.outputs.build_version }}
       agc_status: ${{ steps.agc_submit.outputs.agc_status }}
       invite_url: ${{ steps.agc_submit.outputs.invite_url }}
     steps:
@@ -155,15 +182,21 @@ jobs:
         working-directory: apps/client
         run: npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Resolve & stamp HarmonyOS versionName and monotonic versionCode
+      - name: Resolve & stamp HarmonyOS versionName, fixed versionCode & incremental buildVersion
         id: version
         env:
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_BUILD_VERSION: ${{ inputs.build_version }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           node --input-type=module - <<'NODE'
           import fs from 'node:fs'
-          import { computeHarmonyVersionCode, normalizeHarmonyVersionName } from './tools/ci/submit_harmony_agc_testing.mjs'
+          import {
+            computeHarmonyReleaseVersionCode,
+            normalizeHarmonyBuildVersion,
+            normalizeHarmonyVersionName,
+          } from './tools/ci/submit_harmony_agc_testing.mjs'
 
           let rawVersion = String(process.env.INPUT_VERSION_NAME || '').trim()
           if (!rawVersion) {
@@ -174,17 +207,41 @@ jobs:
             rawVersion = `${maj}.${min}.${pat + 1}`
           }
           const versionName = normalizeHarmonyVersionName(rawVersion)
-          // 加偏移 1000 保证独立工作流 run_number=1 起即严格大于既有 105010771
-          const seq = 1000 + (Number.parseInt(process.env.RUN_NUMBER || '1', 10) || 1)
-          const versionCode = computeHarmonyVersionCode(versionName, seq)
+
+          // 同主版本默认固定基准 versionCode（如 1.5.1 -> 105010000），后续每次提交仅递增 buildVersion
+          const rawCodeOverride = String(process.env.INPUT_VERSION_CODE || '').trim()
+          let versionCode
+          if (rawCodeOverride) {
+            if (!/^\d+$/.test(rawCodeOverride)) {
+              throw new Error(`无效的 version_code 输入（必须为正整数）: ${rawCodeOverride}`)
+            }
+            versionCode = Number.parseInt(rawCodeOverride, 10)
+            if (!Number.isSafeInteger(versionCode) || versionCode <= 0 || versionCode > 2_147_483_647) {
+              throw new Error(`version_code 超出 32 位正整数范围: ${rawCodeOverride}`)
+            }
+          } else {
+            versionCode = computeHarmonyReleaseVersionCode(versionName)
+          }
+
+          const buildVersion = normalizeHarmonyBuildVersion(
+            process.env.INPUT_BUILD_VERSION,
+            process.env.RUN_NUMBER || '1',
+          )
+
           const appJsonPath = 'apps/harmony/AppScope/app.json5'
           const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'))
           appJson.app.versionName = versionName
           appJson.app.versionCode = versionCode
+          appJson.app.buildVersion = buildVersion
           fs.writeFileSync(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`, 'utf8')
-          console.log(`[harmony-ci] Stamped AppScope/app.json5: versionName=${versionName}, versionCode=${versionCode}`)
+          console.log(
+            `[harmony-ci] Stamped AppScope/app.json5: versionName=${versionName}, versionCode=${versionCode} (fixed per release), buildVersion=${buildVersion}`,
+          )
           if (process.env.GITHUB_OUTPUT) {
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_name=${versionName}\nversion_code=${versionCode}\n`)
+            fs.appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `version_name=${versionName}\nversion_code=${versionCode}\nbuild_version=${buildVersion}\n`,
+            )
           }
           NODE
 
@@ -272,6 +329,7 @@ jobs:
         env:
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          BUILD_VERSION: ${{ steps.version.outputs.build_version }}
           CLT_STAGE: ${{ runner.temp }}/harmony-clt-${{ env.HARMONY_CLT_VERSION }}
           HARMONY_KEYSTORE_P12_BASE64: ${{ secrets.HARMONY_KEYSTORE_P12_BASE64 }}
           HARMONY_KEYSTORE_PASSWORD: ${{ secrets.HARMONY_KEYSTORE_PASSWORD }}
@@ -339,7 +397,7 @@ jobs:
           printf '%s' "$HARMONY_APP_CERT_BASE64" | base64 --decode > "$SIGN_TMP/release.cer"
           printf '%s' "$HARMONY_PROFILE_P7B_BASE64" | base64 --decode > "$SIGN_TMP/release.p7b"
 
-          ARTIFACT_TAG="MiliCampus_${VERSION_NAME}_${VERSION_CODE}_HarmonyOS"
+          ARTIFACT_TAG="MiliCampus_${VERSION_NAME}_${VERSION_CODE}_b${BUILD_VERSION}_HarmonyOS"
           mkdir -p dist-harmony "$SIGN_TMP/raw"
           SIGNED_APP="$SIGN_TMP/raw/${ARTIFACT_TAG}.app"
           SIGNED_HAP="$SIGN_TMP/raw/${ARTIFACT_TAG}.hap"
@@ -386,6 +444,7 @@ jobs:
           SKIP_AGC_UPLOAD: ${{ inputs.skip_agc_upload }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          BUILD_VERSION: ${{ steps.version.outputs.build_version }}
           INPUT_TEST_GROUP_ID: ${{ inputs.test_group_id }}
           INPUT_TEST_DESC: ${{ inputs.test_desc }}
           INPUT_WHATS_NEW: ${{ inputs.whats_new }}
@@ -411,14 +470,14 @@ jobs:
           if [ -n "${INPUT_TEST_GROUP_ID:-}" ]; then
             export HARMONY_AGC_TEST_GROUP_ID="$INPUT_TEST_GROUP_ID"
           fi
-          export HARMONY_AGC_TEST_DESC="${INPUT_TEST_DESC:-${VERSION_NAME} (${VERSION_CODE}) 邀请测试}"
-          export HARMONY_AGC_TEST_NOTES="${INPUT_WHATS_NEW:-HarmonyOS NEXT ${VERSION_NAME} (${VERSION_CODE}) 邀请测试版本（Commit ${GITHUB_SHA::7}），演示账号：reviewer / Test2026。}"
+          export HARMONY_AGC_TEST_DESC="${INPUT_TEST_DESC:-${VERSION_NAME} (b${BUILD_VERSION}) 邀请测试}"
+          export HARMONY_AGC_TEST_NOTES="${INPUT_WHATS_NEW:-HarmonyOS NEXT ${VERSION_NAME} (versionCode ${VERSION_CODE}, buildVersion ${BUILD_VERSION}) 邀请测试版本（Commit ${GITHUB_SHA::7}），演示账号：reviewer / Test2026。}"
           node tools/ci/submit_harmony_agc_testing.mjs
 
       - name: Upload signed HarmonyOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: harmony-testing-${{ steps.version.outputs.version_name }}-${{ steps.version.outputs.version_code }}
+          name: harmony-testing-${{ steps.version.outputs.version_name }}-${{ steps.version.outputs.version_code }}-b${{ steps.version.outputs.build_version }}
           path: dist-harmony/*
           if-no-files-found: error
           retention-days: 14

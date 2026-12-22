@@ -7,13 +7,46 @@ import test from 'node:test'
 
 import {
   buildInviteLinkWithCode,
+  computeHarmonyReleaseVersionCode,
   computeHarmonyVersionCode,
   createServiceAccountJwt,
   extractShareLinkFromAppInfo,
   isHarmonyAuditSlotBusyError,
+  normalizeHarmonyBuildVersion,
   normalizeHarmonyVersionName,
   submitHarmonyInvitedTesting,
 } from './submit_harmony_agc_testing.mjs'
+
+test('computeHarmonyReleaseVersionCode 为同主版本提供固定基准 versionCode 且跨主版本严格递增', () => {
+  const c150 = computeHarmonyReleaseVersionCode('1.5.0')
+  const c151 = computeHarmonyReleaseVersionCode('v1.5.1-beta.1')
+  const c152 = computeHarmonyReleaseVersionCode('1.5.2')
+  const c160 = computeHarmonyReleaseVersionCode('1.6.0')
+
+  assert.equal(c150, 105000000)
+  assert.equal(c151, 105010000)
+  assert.equal(c152, 105020000)
+  assert.equal(c160, 106000000)
+  assert.ok(c151 > 1050002)
+  assert.ok(c152 > c151 && c160 > c152)
+  assert.ok(c160 < 2_147_483_647)
+})
+
+test('normalizeHarmonyBuildVersion 严格遵循华为 AppScope/app.json5 buildVersion 规范', () => {
+  assert.equal(normalizeHarmonyBuildVersion('', 1), '1')
+  assert.equal(normalizeHarmonyBuildVersion(undefined, 42), '42')
+  assert.equal(normalizeHarmonyBuildVersion('7', 99), '7')
+  assert.equal(normalizeHarmonyBuildVersion('1.0.2', 1), '1.0.2')
+  assert.equal(normalizeHarmonyBuildVersion('2026.12', 1), '2026.12')
+
+  assert.throws(() => normalizeHarmonyBuildVersion('01'), /前导零/)
+  assert.throws(() => normalizeHarmonyBuildVersion('1.02'), /前导零/)
+  assert.throws(() => normalizeHarmonyBuildVersion('0'), /全为 0/)
+  assert.throws(() => normalizeHarmonyBuildVersion('0.0.0'), /全为 0/)
+  assert.throws(() => normalizeHarmonyBuildVersion('2026_1'), /数字与点号/)
+  assert.throws(() => normalizeHarmonyBuildVersion('1.2.3.4'), /数字与点号/)
+  assert.throws(() => normalizeHarmonyBuildVersion('1234567890123456789'), /1~18 字节/)
+})
 
 test('computeHarmonyVersionCode 单调递增且严格大于历史 1050002', () => {
   const c1 = computeHarmonyVersionCode('1.5.1-beta.767', 767)
@@ -133,6 +166,9 @@ test('submitHarmonyInvitedTesting 完整走通鉴权/上传/解析/建版/绑定
       return json({
         ret: { code: 0, msg: 'success' },
         appInfo: {
+          versionNumber: '1.5.1',
+          versionCode: 105010000,
+          buildVersion: '2',
           shareLink: 'https://appgallery.huawei.com/link/invite-test-wap?taskId=test-task-xyz',
         },
       })
@@ -169,6 +205,9 @@ test('submitHarmonyInvitedTesting 完整走通鉴权/上传/解析/建版/绑定
     )
     assert.equal(compilePollCount, 2)
     assert.equal(res.agcStatus, 'submitted')
+    assert.equal(res.parsedVersionName, '1.5.1')
+    assert.equal(res.parsedVersionCode, 105010000)
+    assert.equal(res.parsedBuildVersion, '2')
     assert.equal(extractShareLinkFromAppInfo({ appInfo: { shareLink: 'https://x.test/a' } }), 'https://x.test/a')
     assert.equal(extractShareLinkFromAppInfo({ testTaskInfo: { taskId: 'tid-1' } }), 'tid-1')
     assert.equal(

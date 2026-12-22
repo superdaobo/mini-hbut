@@ -1,15 +1,15 @@
 /**
  * 华为 AppGallery Connect（AGC）HarmonyOS 邀请测试自动上传与提交脚本。
  *
- * 由 `.github/workflows/dev-build.yml`（及后续发布流程）调用，通过华为官方
- * Connect API / Publishing API V2 完成：
+ * 由 `.github/workflows/harmony-invite-test.yml`（及后续发布流程）调用，通过华为官方
+ * Connect API / Publishing API V2/V3 完成：
  *  1. 鉴权（优先 Service Account PS256 JWT，或 Connect API Client OAuth2）
  *  2. 申请 OBS 预签名上传地址并直传已签名 `.app`
- *  3. 登记测试软件包（`/publish/v2/test/version/pkg`）并轮询编译解析完成
- *  4. 创建 HarmonyOS 邀请测试版本（`releaseType=6, testType=3`）
+ *  3. 创建 HarmonyOS 邀请测试版本（`releaseType=6, testType=3`）
+ *  4. 登记测试软件包（`/publish/v2/test/version/pkg`）并轮询编译解析完成
  *  5. 绑定软件包、测试说明、测试时间窗口与公开邀请测试群组
- *  6. 提交邀请测试审核（`/publish/v2/test/app/version/submit`）
- *  7. 拼接带 `invitationCode` 的完整分享链接写入 `GITHUB_OUTPUT` 与 `GITHUB_STEP_SUMMARY`
+ *  6. 提交邀请测试审核（`/publish/v2/test/app/version/submit`，处理单审核槽位上限）
+ *  7. 回读华为服务端解析的 `versionCode`/`buildVersion` 与分享链接，拼入 `invitationCode` 写入 `GITHUB_OUTPUT` / `GITHUB_STEP_SUMMARY`
  *
  * 零第三方 npm 依赖（仅使用 Node 20+ 内置模块），严禁向日志输出任何密钥或令牌。
  */
@@ -58,6 +58,63 @@ export function computeHarmonyVersionCode(versionName, runNumber = 1) {
   }
   const run = Math.max(1, Number.parseInt(String(runNumber || 1), 10) || 1)
   return major * 100_000_000 + minor * 1_000_000 + patch * 10_000 + (run % 10_000)
+}
+
+/**
+ * 计算同一主版本（`versionName`）固定不变的基准 `versionCode`（32 位正整数）。
+ *
+ * 配合 `AppScope/app.json5` 中的 `buildVersion` 递增策略使用：
+ * 同一大版本（如 `1.5.1`）所有测试构建共享固定 `versionCode`（`105010000`），
+ * 每次迭代仅递增 `buildVersion`（`"1"`, `"2"`, `"3"`...），以满足华为邀请测试
+ * 同主版本快速审核（分钟级审核）机制；升级主版本号（如 `1.5.2`）时 `versionCode` 自然跃升。
+ *
+ * 公式：`major * 100_000_000 + minor * 1_000_000 + patch * 10_000`
+ *
+ * @param {string} versionName 三段数字版本号（如 `1.5.1`）
+ * @returns {number}
+ */
+export function computeHarmonyReleaseVersionCode(versionName) {
+  const normalized = normalizeHarmonyVersionName(versionName)
+  const [major, minor, patch] = normalized.split('.').map((seg) => Number.parseInt(seg, 10))
+  if (major > 20 || minor > 99 || patch > 99) {
+    throw new Error(`HarmonyOS 版本段超出 versionCode 编码边界: ${versionName}`)
+  }
+  return major * 100_000_000 + minor * 1_000_000 + patch * 10_000
+}
+
+/**
+ * 规范化并校验 HarmonyOS `AppScope/app.json5` 中的 `buildVersion` 字符串。
+ *
+ * 遵循华为官方规范：
+ * - 长度 `1 ~ 18` 字节；
+ * - 仅允许数字与点号（`.`），最多 3 段（0 ~ 2 个点号）；
+ * - 任一段不可存在前导零（如 `"01"` 非法；单段时必须为正整数如 `"1"`, `"2"`）。
+ *
+ * @param {string|number|undefined|null} rawBuildVersion 手动指定的 buildVersion（留空时回退 fallbackRunNumber）
+ * @param {string|number} [fallbackRunNumber=1] CI 递增构建号
+ * @returns {string}
+ */
+export function normalizeHarmonyBuildVersion(rawBuildVersion, fallbackRunNumber = 1) {
+  const candidate = String(rawBuildVersion ?? '').trim()
+  let value = candidate
+  if (!value) {
+    const parsedRun = Number.parseInt(String(fallbackRunNumber ?? '1').trim(), 10)
+    value = String(Number.isInteger(parsedRun) && parsedRun > 0 ? parsedRun : 1)
+  }
+  if (value.length < 1 || value.length > 18) {
+    throw new Error(`HarmonyOS buildVersion 长度必须在 1~18 字节内: "${value}"`)
+  }
+  if (!/^\d+(?:\.\d+){0,2}$/.test(value)) {
+    throw new Error(`HarmonyOS buildVersion 仅允许 1~3 段数字与点号组合（如 "1" 或 "1.0.2"）: "${value}"`)
+  }
+  const segments = value.split('.')
+  if (segments.some((seg) => seg.length > 1 && seg.startsWith('0'))) {
+    throw new Error(`HarmonyOS buildVersion 任意分段不允许前导零: "${value}"`)
+  }
+  if (segments.every((seg) => Number.parseInt(seg, 10) === 0)) {
+    throw new Error(`HarmonyOS buildVersion 不可全为 0: "${value}"`)
+  }
+  return value
 }
 
 /**
@@ -493,8 +550,11 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
     console.log('[harmony-agc] 已成功提交华为 AGC 邀请测试审核！')
   }
 
-  // 9. 查询分享链接并强制拼入 invitationCode
+  // 9. 查询分享链接与华为服务端解析出的版本元数据，并强制拼入 invitationCode
   let rawShareLink = ''
+  let parsedBuildVersion = ''
+  let parsedVersionCode = null
+  let parsedVersionName = ''
   try {
     const infoResp = await agcJsonRequest('GET', '/publish/v3/app-info', {
       headers: auth.headers,
@@ -502,6 +562,14 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
       fetchImpl,
     })
     rawShareLink = extractShareLinkFromAppInfo(infoResp)
+    parsedBuildVersion = String(infoResp?.appInfo?.buildVersion ?? '').trim()
+    parsedVersionName = String(infoResp?.appInfo?.versionNumber ?? '').trim()
+    if (infoResp?.appInfo?.versionCode !== undefined && infoResp?.appInfo?.versionCode !== null) {
+      parsedVersionCode = Number(infoResp.appInfo.versionCode)
+    }
+    console.log(
+      `[harmony-agc] 服务端解析确认: versionName=${parsedVersionName || '-'}, versionCode=${parsedVersionCode ?? '-'}, buildVersion=${parsedBuildVersion || '(empty)'}`,
+    )
   } catch (err) {
     console.warn(`[harmony-agc] 查询分享链接失败（不影响已创建版本）: ${err.message}`)
   }
@@ -514,6 +582,9 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
     rawShareLink,
     inviteUrl,
     agcStatus,
+    parsedVersionName,
+    parsedVersionCode,
+    parsedBuildVersion,
   }
 }
 
@@ -539,6 +610,7 @@ async function main() {
         `version_id=${result.versionId}`,
         `invite_url=${result.inviteUrl}`,
         `agc_status=${result.agcStatus}`,
+        `agc_build_version=${result.parsedBuildVersion}`,
       ].join('\n') + '\n',
     )
   }
@@ -554,6 +626,11 @@ async function main() {
       `- **Version ID**: \`${result.versionId}\``,
       `- **Package ID**: \`${result.pkgId}\``,
     ]
+    if (result.parsedVersionName || result.parsedVersionCode !== null || result.parsedBuildVersion) {
+      lines.push(
+        `- **AGC 识别版本**: \`${result.parsedVersionName || '-'}\` (versionCode \`${result.parsedVersionCode ?? '-'}\`, buildVersion \`${result.parsedBuildVersion || '未设置'}\`)`,
+      )
+    }
     if (result.inviteUrl) {
       lines.push(`- **邀请测试链接（含邀请码）**: ${result.inviteUrl}`)
     }
@@ -566,6 +643,9 @@ async function main() {
       agcStatus: result.agcStatus,
       pkgId: result.pkgId,
       versionId: result.versionId,
+      parsedVersionName: result.parsedVersionName,
+      parsedVersionCode: result.parsedVersionCode,
+      parsedBuildVersion: result.parsedBuildVersion,
       inviteUrl: result.inviteUrl,
     }),
   )
