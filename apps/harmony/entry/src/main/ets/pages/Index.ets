@@ -142,10 +142,12 @@ struct Index {
     Column() {
       Web({
         src: HARMONY_ENTRY_URL,
-        controller: this.webController
+        controller: this.webController,
+        renderMode: RenderMode.ASYNC_RENDER
       })
         .width('100%')
         .height('100%')
+        .overScrollMode(OverScrollMode.ALWAYS)
         .javaScriptAccess(true)
         .domStorageAccess(true)
         .databaseAccess(true)

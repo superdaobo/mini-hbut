@@ -15,7 +15,11 @@ import { applyThemePreset } from './theme-bridge'
 import { syncWidgetThemeColor } from './widgetAppearance'
 import { isCustomJavaScriptAllowed } from '../config/app_store_policy'
 import {
-  isLiquidGlassSupported, isLowCapabilityWebView, OPAQUE_SURFACES_QUERY, type DeviceCapabilityProbe
+  isHarmonyLike,
+  isLiquidGlassSupported,
+  isLowCapabilityWebView,
+  OPAQUE_SURFACES_QUERY,
+  type DeviceCapabilityProbe
 } from '../platform/runtime'
 
 const DARK_UI_TEXT = '#e2e8f0'
@@ -344,6 +348,13 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.setAttribute('data-ui-effects', effectiveVisualEffects)
   root.setAttribute('data-ui-liquid', effectiveLiquidGlass)
   root.setAttribute('data-ui-liquid-supported', supported ? '1' : '0')
+  // HarmonyOS ArkWeb（GLES 合成管线）对多层叠加 backdrop-filter 与 SVG feDisplacementMap 位移滤镜
+  // 会触发每帧离屏重采样与 GPU Readback，导致滚动掉帧；启用单层原生硬件毛玻璃快车道可稳住满帧。
+  if (isHarmonyLike()) {
+    root.setAttribute('data-ui-glass-engine', 'hw-single-layer')
+  } else {
+    root.removeAttribute('data-ui-glass-engine')
+  }
   liquidState.supported = supported
   liquidState.active = active
 
