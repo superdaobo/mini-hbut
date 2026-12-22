@@ -28,17 +28,38 @@ import { WindowMetricsAdapter } from '../ux/WindowMetricsAdapter';
 
 export const JS_BRIDGE_NATIVE_NAME: string = '__MINIHBUT_OHOS_NATIVE__';
 export const JS_BRIDGE_PUBLIC_NAME: string = '__MINIHBUT_OHOS__';
+export const JS_BRIDGE_PORT_MESSAGE_NAME: string = '__minihbut_ohos_port__';
 
 /**
- * 注册到 ArkWeb `javaScriptProxy.methodList` 的唯一轻量同步分发入口：
- * - ArkWeb `asyncMethodList` 在 HarmonyOS 运行期仅做单向异步投递并同步返回状态码 `0`，
- *   不会将 ArkTS `Promise` 的真实解析值传回 Web JS；
- * - 改为 `methodList: ['dispatchAsync']` 立即同步返回 `'accepted'`（<0.1ms，不阻塞渲染/主线程），
- *   ArkTS 后台异步执行完 `NativeCoreBridge` / 系统 Kit 后通过 `webController.runJavaScript`
- *   回调 `window.__MINIHBUT_OHOS__.__settleNativeCall(callId, ok, encodedPayload)` 完成 Promise 兑现。
+ * 双向通信通道：
+ * 1. 首选 ArkWeb 原生双工 `WebMessagePort`（零同步 IPC 阻塞、零 V8 `runJavaScript` 脚本重编译、
+ *    无 `javaScriptProxy` 查找告警，且支持大数据载荷毫秒级透传）；
+ * 2. 仅在首屏 Port 握手完成的极短窗口前保留 `javaScriptProxy` (`methodList: ['dispatchAsync']`) 兜底，
+ *    保证冷启动首帧早期调用同样 100% 可用。
  */
 export const JS_BRIDGE_SYNC_METHODS: string[] = ['dispatchAsync'];
 export const JS_BRIDGE_ASYNC_METHODS: string[] = [];
+
+interface BridgePortRequest {
+  id?: string;
+  m?: string;
+  a?: string;
+}
+
+interface BridgePortResponse {
+  t: 'res';
+  id: string;
+  ok: boolean;
+  d: string;
+}
+
+interface BridgePortEvent {
+  t: 'evt';
+  e: string;
+  p: string;
+}
+
+let activeEventPort: webview.WebMessagePort | null = null;
 
 function escapeJsStringForEval(text: string): string {
   return JSON.stringify(text)
@@ -68,13 +89,62 @@ function formatBridgeError(err: Object | string | number | boolean | null | unde
 
 export class HarmonyJsBridgeObject {
   private webController: webview.WebviewController | null = null;
+  private messagePort: webview.WebMessagePort | null = null;
 
   public attachController(controller: webview.WebviewController | null): void {
     this.webController = controller;
+    if (!controller) {
+      this.detachMessagePort();
+    }
   }
 
   /**
-   * ArkWeb JS 侧统一调用入口：立即同步返回 `'accepted'`，绝不阻塞 Web 渲染线程。
+   * 绑定 ArkWeb 原生双工 `WebMessagePort`：接管页面就绪后的全部 JSBridge 请求与回传，
+   * 彻底绕开 `javaScriptProxy` 同步查找开销与 `runJavaScript` 触发的 V8 脚本编译。
+   */
+  public attachMessagePort(port: webview.WebMessagePort): void {
+    this.detachMessagePort();
+    this.messagePort = port;
+    activeEventPort = port;
+    try {
+      port.onMessageEvent((raw: webview.WebMessage) => {
+        if (typeof raw !== 'string' || raw.length === 0) {
+          return;
+        }
+        try {
+          const req = JSON.parse(raw) as BridgePortRequest;
+          const callId = typeof req.id === 'string' ? req.id.trim() : '';
+          const method = typeof req.m === 'string' ? req.m.trim() : '';
+          const argsJson = typeof req.a === 'string' ? req.a : '[]';
+          if (callId.length > 0 && method.length > 0) {
+            this.executeAndSettle(callId, method, argsJson);
+          }
+        } catch {
+          // 忽略格式异常的端口消息
+        }
+      });
+    } catch {
+      this.detachMessagePort();
+    }
+  }
+
+  public detachMessagePort(): void {
+    const oldPort = this.messagePort;
+    this.messagePort = null;
+    if (activeEventPort === oldPort) {
+      activeEventPort = null;
+    }
+    if (oldPort) {
+      try {
+        oldPort.close();
+      } catch {
+        // 忽略端口重复关闭异常
+      }
+    }
+  }
+
+  /**
+   * ArkWeb JS 侧冷启动兜底入口：立即同步返回 `'accepted'`，绝不阻塞 Web 渲染线程。
    */
   public dispatchAsync(callId: string, method: string, argsJson: string): string {
     const safeCallId = String(callId ?? '').trim();
@@ -108,6 +178,17 @@ export class HarmonyJsBridgeObject {
   }
 
   private settleWebCall(callId: string, ok: boolean, payload: string): void {
+    const port = this.messagePort;
+    if (port) {
+      try {
+        const frame: BridgePortResponse = { t: 'res', id: callId, ok, d: payload };
+        port.postMessageEvent(JSON.stringify(frame));
+        return;
+      } catch {
+        // 端口尚未就绪或页面重载失效时自动回退至 runJavaScript
+        this.detachMessagePort();
+      }
+    }
     const controller = this.webController;
     if (!controller) {
       return;
@@ -329,19 +410,44 @@ export function buildOhosBridgeBootstrapScript(): string {
   var bufferedEvents = new Map();
   var pendingCalls = new Map();
   var nextCallSeq = 0;
+  var bridgePort = null;
   var safeJsonParse = function(raw, fallback) {
     if (typeof raw !== 'string') { return raw == null ? fallback : raw; }
     try { return JSON.parse(raw); } catch (_e) { return fallback; }
   };
+  var settleCall = function(callId, ok, payloadStr) {
+    var entry = pendingCalls.get(callId);
+    if (!entry) { return; }
+    pendingCalls.delete(callId);
+    if (ok) {
+      try {
+        entry.resolve(JSON.parse(payloadStr));
+      } catch (_err) {
+        entry.resolve(payloadStr);
+      }
+    } else {
+      entry.reject(new Error(String(payloadStr || 'HarmonyOS 原生调用失败')));
+    }
+  };
   var callNative = function(method, argsList) {
     return new Promise(function(resolve, reject) {
       var callId = 'ohos_' + (++nextCallSeq);
+      var safeMethod = String(method || '');
+      var encodedArgs = JSON.stringify(argsList || []);
       pendingCalls.set(callId, { resolve: resolve, reject: reject });
+      if (bridgePort) {
+        try {
+          bridgePort.postMessage(JSON.stringify({ id: callId, m: safeMethod, a: encodedArgs }));
+          return;
+        } catch (_portErr) {
+          bridgePort = null;
+        }
+      }
       try {
-        var status = nativeBridge.dispatchAsync(callId, String(method || ''), JSON.stringify(argsList || []));
+        var status = nativeBridge.dispatchAsync(callId, safeMethod, encodedArgs);
         if (status !== 'accepted') {
           pendingCalls.delete(callId);
-          reject(new Error('HarmonyOS JSBridge 拒绝派发: ' + String(method || '') + ' (' + String(status) + ')'));
+          reject(new Error('HarmonyOS JSBridge 拒绝派发: ' + safeMethod + ' (' + String(status) + ')'));
         }
       } catch (err) {
         pendingCalls.delete(callId);
@@ -351,20 +457,8 @@ export function buildOhosBridgeBootstrapScript(): string {
   };
   var api = {
     __bootstrapped: true,
-    __settleNativeCall: function(callId, ok, payloadStr) {
-      var entry = pendingCalls.get(callId);
-      if (!entry) { return; }
-      pendingCalls.delete(callId);
-      if (ok) {
-        try {
-          entry.resolve(JSON.parse(payloadStr));
-        } catch (_err) {
-          entry.resolve(payloadStr);
-        }
-      } else {
-        entry.reject(new Error(String(payloadStr || 'HarmonyOS 原生调用失败')));
-      }
-    },
+    __getTransport: function() { return bridgePort ? 'message-port' : 'js-proxy'; },
+    __settleNativeCall: settleCall,
     invoke: function(command, argsJson) {
       return callNative('invoke', [
         String(command || ''),
@@ -447,6 +541,28 @@ export function buildOhosBridgeBootstrapScript(): string {
     writable: false,
     configurable: true
   });
+  // 接收 ArkTS 通过 webController.postMessage 投递的原生双工 WebMessagePort
+  window.addEventListener('message', function(ev) {
+    if (!ev || ev.data !== '${JS_BRIDGE_PORT_MESSAGE_NAME}' || !ev.ports || !ev.ports[0]) {
+      return;
+    }
+    var port = ev.ports[0];
+    bridgePort = port;
+    port.onmessage = function(msgEv) {
+      var raw = msgEv && msgEv.data;
+      if (typeof raw !== 'string' || raw.length === 0) { return; }
+      var frame = safeJsonParse(raw, null);
+      if (!frame || typeof frame !== 'object') { return; }
+      if (frame.t === 'res') {
+        settleCall(String(frame.id || ''), Boolean(frame.ok), typeof frame.d === 'string' ? frame.d : JSON.stringify(frame.d));
+      } else if (frame.t === 'evt') {
+        api.__dispatchNativeEvent(String(frame.e || ''), typeof frame.p === 'string' ? frame.p : JSON.stringify(frame.p || {}));
+      }
+    };
+    if (typeof port.start === 'function') {
+      port.start();
+    }
+  });
 })();`;
 }
 
@@ -458,6 +574,15 @@ export function dispatchEventToWeb(
   eventName: string,
   payloadJson: string
 ): void {
+  if (activeEventPort) {
+    try {
+      const evt: BridgePortEvent = { t: 'evt', e: eventName, p: payloadJson };
+      activeEventPort.postMessageEvent(JSON.stringify(evt));
+      return;
+    } catch {
+      activeEventPort = null;
+    }
+  }
   if (!controller) {
     return;
   }

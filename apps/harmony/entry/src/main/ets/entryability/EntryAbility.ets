@@ -75,11 +75,16 @@ export default class EntryAbility extends UIAbility {
   }
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
-    // 尽早注册 minihbut-app 自定义安全 Scheme（必须在 ArkWeb 首次创建内核前完成）
+    // 尽早注册 minihbut-app 自定义安全 Scheme 与预热 ArkWeb 渲染引擎（须在首次创建 Web 组件前完成）
     try {
       registerCustomSchemes();
     } catch {
       // 兜底由 Index.aboutToAppear 再次幂等注册
+    }
+    try {
+      webview.WebviewController.initializeWebEngine();
+    } catch {
+      // 部分预览/测试容器可能无需显式预热，忽略异常不阻塞冷启动
     }
     SystemCapabilities.attachContext(this.context);
     ReminderNotificationService.attachAbilityContext(this.context);
