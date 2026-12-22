@@ -1206,9 +1206,9 @@ jobs:
           printf '%s' "$HARMONY_APP_CERT_BASE64" | base64 --decode > "$SIGN_TMP/release.cer"
           printf '%s' "$HARMONY_PROFILE_P7B_BASE64" | base64 --decode > "$SIGN_TMP/release.p7b"
 
-          mkdir -p dist-dev
-          SIGNED_APP="dist-dev/Mini-HBUT_${BETA_VERSION}_HarmonyOS.app"
-          SIGNED_HAP="dist-dev/Mini-HBUT_${BETA_VERSION}_HarmonyOS.hap"
+          mkdir -p dist-dev "$SIGN_TMP/raw"
+          SIGNED_APP="$SIGN_TMP/raw/Mini-HBUT_${BETA_VERSION}_HarmonyOS.app"
+          SIGNED_HAP="$SIGN_TMP/raw/Mini-HBUT_${BETA_VERSION}_HarmonyOS.hap"
 
           "$JAVA_BIN" -jar "$SIGN_JAR" sign-app \
             -mode localSign -signAlg SHA256withECDSA \
@@ -1237,9 +1237,16 @@ jobs:
           "$JAVA_BIN" -jar "$SIGN_JAR" verify-app -inFile "$SIGNED_HAP" \
             -outCertChain "$SIGN_TMP/hap-chain.cer" -outProfile "$SIGN_TMP/hap-profile.p7b"
 
+          # GitHub Releases 拒绝原始 .app 后缀（HTTP 422），打包为 .app.zip / .hap.zip 与 macOS 产物保持一致；
+          # 同时保留原始 .app 在 runner 临时目录供下一步华为 AGC OBS 直传使用。
+          WORK_ROOT="$PWD"
+          cp "$SIGNED_APP" "${RUNNER_TEMP}/Mini-HBUT_${BETA_VERSION}_HarmonyOS.app"
+          (cd "$SIGN_TMP/raw" && zip -9 -q "$WORK_ROOT/dist-dev/Mini-HBUT_${BETA_VERSION}_HarmonyOS.app.zip" "$(basename "$SIGNED_APP")")
+          (cd "$SIGN_TMP/raw" && zip -9 -q "$WORK_ROOT/dist-dev/Mini-HBUT_${BETA_VERSION}_HarmonyOS.hap.zip" "$(basename "$SIGNED_HAP")")
+
           ls -lh dist-dev
-          echo "signed_app=$SIGNED_APP" >> "$GITHUB_OUTPUT"
-          echo "signed_hap=$SIGNED_HAP" >> "$GITHUB_OUTPUT"
+          echo "signed_app=${RUNNER_TEMP}/Mini-HBUT_${BETA_VERSION}_HarmonyOS.app" >> "$GITHUB_OUTPUT"
+          echo "signed_hap=dist-dev/Mini-HBUT_${BETA_VERSION}_HarmonyOS.hap.zip" >> "$GITHUB_OUTPUT"
 
       - name: Submit signed APP to Huawei AGC Invited Testing
         id: agc_submit
@@ -1248,7 +1255,7 @@ jobs:
           HARMONY_APP_PATH: ${{ steps.package_harmony.outputs.signed_app }}
           HARMONY_AGC_APP_ID: ${{ secrets.HARMONY_AGC_APP_ID }}
           HARMONY_AGC_TEST_GROUP_ID: ${{ secrets.HARMONY_AGC_TEST_GROUP_ID }}
-          HARMONY_AGC_INVITATION_CODE: ${{ secrets.HARMONY_AGC_INVITATION_CODE }}
+          HARMONY_AGC_INVITATION_CODE: ${{ vars.HARMONY_AGC_INVITATION_CODE }}
           HARMONY_AGC_SERVICE_ACCOUNT_JSON: ${{ secrets.HARMONY_AGC_SERVICE_ACCOUNT_JSON }}
           HARMONY_AGC_CLIENT_ID: ${{ secrets.HARMONY_AGC_CLIENT_ID }}
           HARMONY_AGC_CLIENT_SECRET: ${{ secrets.HARMONY_AGC_CLIENT_SECRET }}
