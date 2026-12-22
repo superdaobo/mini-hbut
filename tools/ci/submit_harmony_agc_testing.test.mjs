@@ -101,8 +101,12 @@ test('submitHarmonyInvitedTesting 完整走通鉴权/上传/解析/建版/绑定
     if (parsed.pathname === '/api/publish/v2/upload-url/for-obs') {
       return json({
         ret: { code: 0, msg: 'success' },
-        urlInfo: { url: 'https://obs.example/upload', method: 'PUT', headers: { Authorization: 'OBS sig' } },
-        objectId: 'obj-999',
+        urlInfo: {
+          url: 'https://obs.example/upload',
+          method: 'PUT',
+          headers: { Authorization: 'OBS sig' },
+          objectId: 'obj-999',
+        },
       })
     }
     if (parsed.pathname === '/api/publish/v2/test/version/pkg') {

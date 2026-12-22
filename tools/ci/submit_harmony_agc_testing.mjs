@@ -336,19 +336,37 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
     },
     fetchImpl,
   })
-  if (Number(uploadUrlResp?.ret?.code) !== 0 || !uploadUrlResp?.urlInfo?.url || !uploadUrlResp?.objectId) {
+  const objectId = String(uploadUrlResp?.urlInfo?.objectId || uploadUrlResp?.objectId || '').trim()
+  if (Number(uploadUrlResp?.ret?.code) !== 0 || !uploadUrlResp?.urlInfo?.url || !objectId) {
     throw new Error(
       `申请上传地址失败: ${uploadUrlResp?.ret?.code} ${uploadUrlResp?.ret?.msg || 'missing urlInfo/objectId'}`,
     )
   }
-  const objectId = String(uploadUrlResp.objectId)
   console.log(`[harmony-agc] 已获取 OBS 上传通道 (objectId=${objectId.slice(0, 16)}...)`)
 
   // 3. 上传 .app 二进制至 OBS
   await uploadImpl(uploadUrlResp.urlInfo, appPath)
   console.log('[harmony-agc] .app 二进制上传 OBS 完成')
 
-  // 4. 登记测试软件包并轮询编译解析
+  // 4. 创建邀请测试版本（releaseType=6, testType=3）
+  const createResp = await agcJsonRequest('POST', '/publish/v2/test/app/version', {
+    headers: auth.headers,
+    query: { appId },
+    body: {
+      releaseType: 6,
+      testType: 3,
+      testDesc,
+      onshelfSelfDetect: 0,
+    },
+    fetchImpl,
+  })
+  if (Number(createResp?.ret?.code) !== 0 || !createResp?.versionId) {
+    throw new Error(`创建邀请测试版本失败: ${createResp?.ret?.code} ${createResp?.ret?.msg || 'missing versionId'}`)
+  }
+  const versionId = String(createResp.versionId)
+  console.log(`[harmony-agc] 已创建邀请测试版本 (versionId=${versionId})`)
+
+  // 5. 登记测试软件包并轮询编译解析
   const pkgResp = await agcJsonRequest('POST', '/publish/v2/test/version/pkg', {
     headers: auth.headers,
     query: { appId },
@@ -391,7 +409,7 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
     throw new Error('等待 AGC 软件包解析超时')
   }
 
-  // 5. 确定测试群组（优先使用显式 groupId，否则按名称查找）
+  // 6. 确定测试群组（优先使用显式 groupId，否则按名称查找）
   let resolvedGroupId = groupId
   if (!resolvedGroupId && groupName) {
     const groupResp = await agcJsonRequest('GET', '/app-test/v1/test-group/list', {
@@ -404,24 +422,6 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
       console.log(`[harmony-agc] 命中已有测试群组: ${groupName} (${resolvedGroupId})`)
     }
   }
-
-  // 6. 创建邀请测试版本（releaseType=6, testType=3）
-  const createResp = await agcJsonRequest('POST', '/publish/v2/test/app/version', {
-    headers: auth.headers,
-    query: { appId },
-    body: {
-      releaseType: 6,
-      testType: 3,
-      testDesc,
-      onshelfSelfDetect: 0,
-    },
-    fetchImpl,
-  })
-  if (Number(createResp?.ret?.code) !== 0 || !createResp?.versionId) {
-    throw new Error(`创建邀请测试版本失败: ${createResp?.ret?.code} ${createResp?.ret?.msg || 'missing versionId'}`)
-  }
-  const versionId = String(createResp.versionId)
-  console.log(`[harmony-agc] 已创建邀请测试版本 (versionId=${versionId})`)
 
   // 7. 绑定软件包、测试说明与群组时间窗口
   const startTime = nowFn()
