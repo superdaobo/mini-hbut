@@ -1,0 +1,425 @@
+name: HarmonyOS Invited Testing Upload
+
+# 独立的 HarmonyOS NEXT 签验出包与华为 AGC 邀请测试上传工作流（与 ios-testflight.yml 对称）。
+# 职责：
+#  1. 云端 Linux Runner 交叉编译并 ELF 验真 libmini_hbut_ohos.so（OpenHarmony NDK 5.0.1-Release）；
+#  2. 构建 VITE_HARMONY_STORE_BUILD=1 合规裁剪前端并执行 9 项静态上架自检（--require-so）；
+#  3. 通过缓存的华为 Linux CLT 26.0.1.450 执行 hvigorw Release 编译与 hap-sign-tool 双包签验；
+#  4. 调用 tools/ci/submit_harmony_agc_testing.mjs 自动上传至华为 OBS、创建邀请测试版本、
+#     绑定测试群组并提交审核，在 Summary 输出带 invitationCode 的完整邀请测试链接；
+#  5. 上传已签名的 .app.zip 与 .hap.zip 工作流产物备查。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "HarmonyOS 三段版本号（如 1.5.1）。留空默认取 apps/client/package.json 当前版本 patch+1。"
+        required: false
+        type: string
+        default: ""
+      test_group_id:
+        description: "目标华为 AGC 测试群组 ID（留空默认使用仓库 Secret HARMONY_AGC_TEST_GROUP_ID）。"
+        required: false
+        type: string
+        default: ""
+      test_desc:
+        description: "测试版本简述（≤50 字，留空自动生成）。"
+        required: false
+        type: string
+        default: ""
+      whats_new:
+        description: "测试说明（What to Test，留空自动包含版本号、Commit 与演示账号）。"
+        required: false
+        type: string
+        default: ""
+      skip_agc_upload:
+        description: "仅编译签验 .app/.hap 并上传 GitHub Artifact，跳过华为 AGC 上传提交。"
+        required: false
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      version_name:
+        description: "HarmonyOS marketing version (for example 1.5.1)."
+        required: false
+        type: string
+        default: ""
+      test_group_id:
+        description: "Optional AGC test group ID override."
+        required: false
+        type: string
+        default: ""
+      test_desc:
+        description: "Optional AGC test version description (<= 50 chars)."
+        required: false
+        type: string
+        default: ""
+      whats_new:
+        description: "Optional What to Test description."
+        required: false
+        type: string
+        default: ""
+      skip_agc_upload:
+        description: "Build and sign artifacts only without uploading to AGC."
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      version_name:
+        description: "Resolved HarmonyOS versionName"
+        value: ${{ jobs.upload-harmony-testing.outputs.version_name }}
+      version_code:
+        description: "Resolved monotonic HarmonyOS versionCode"
+        value: ${{ jobs.upload-harmony-testing.outputs.version_code }}
+      agc_status:
+        description: "AGC submission status (submitted / draft_audit_slot_busy / skipped)"
+        value: ${{ jobs.upload-harmony-testing.outputs.agc_status }}
+      invite_url:
+        description: "HarmonyOS invited testing link with invitationCode"
+        value: ${{ jobs.upload-harmony-testing.outputs.invite_url }}
+
+permissions:
+  contents: read
+
+env:
+  OHOS_SDK_VERSION: "5.0.1-Release"
+  OHOS_SDK_URL: "https://repo.huaweicloud.com/openharmony/os/5.0.1-Release/ohos-sdk-windows_linux-public.tar.gz"
+  OHOS_SDK_SHA256_URL: "https://repo.huaweicloud.com/openharmony/os/5.0.1-Release/ohos-sdk-windows_linux-public.tar.gz.sha256"
+  HARMONY_CLT_VERSION: "26.0.1.450"
+  CARGO_INCREMENTAL: 0
+  CARGO_BUILD_JOBS: 8
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: "z"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 8
+  CARGO_PROFILE_RELEASE_LTO: "thin"
+  CARGO_PROFILE_RELEASE_DEBUG: 0
+  CARGO_PROFILE_RELEASE_PANIC: abort
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+  npm_config_audit: "false"
+  npm_config_fund: "false"
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+concurrency:
+  # 按包名串行排队，防止并发抢占 AGC 单审核槽位与递增 versionCode
+  group: harmony-invite-test-com.hbut.mini.hm
+  cancel-in-progress: false
+
+jobs:
+  upload-harmony-testing:
+    name: Build signed HarmonyOS APP/HAP & upload to AGC Testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      agc_status: ${{ steps.agc_submit.outputs.agc_status }}
+      invite_url: ${{ steps.agc_submit.outputs.invite_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify HarmonyOS signing and toolchain secrets
+        env:
+          HARMONY_KEYSTORE_P12_BASE64: ${{ secrets.HARMONY_KEYSTORE_P12_BASE64 }}
+          HARMONY_KEYSTORE_PASSWORD: ${{ secrets.HARMONY_KEYSTORE_PASSWORD }}
+          HARMONY_KEY_ALIAS: ${{ secrets.HARMONY_KEY_ALIAS }}
+          HARMONY_KEY_PASSWORD: ${{ secrets.HARMONY_KEY_PASSWORD }}
+          HARMONY_APP_CERT_BASE64: ${{ secrets.HARMONY_APP_CERT_BASE64 }}
+          HARMONY_PROFILE_P7B_BASE64: ${{ secrets.HARMONY_PROFILE_P7B_BASE64 }}
+          HARMONY_CLT_LINUX_URL: ${{ secrets.HARMONY_CLT_LINUX_URL }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in \
+            HARMONY_KEYSTORE_P12_BASE64 \
+            HARMONY_KEYSTORE_PASSWORD \
+            HARMONY_KEY_ALIAS \
+            HARMONY_KEY_PASSWORD \
+            HARMONY_APP_CERT_BASE64 \
+            HARMONY_PROFILE_P7B_BASE64 \
+            HARMONY_CLT_LINUX_URL
+          do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required secret: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/client/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: apps/client
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Resolve & stamp HarmonyOS versionName and monotonic versionCode
+        id: version
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          import { computeHarmonyVersionCode, normalizeHarmonyVersionName } from './tools/ci/submit_harmony_agc_testing.mjs'
+
+          let rawVersion = String(process.env.INPUT_VERSION_NAME || '').trim()
+          if (!rawVersion) {
+            const pkg = JSON.parse(fs.readFileSync('apps/client/package.json', 'utf8'))
+            const [maj, min, pat] = normalizeHarmonyVersionName(pkg.version || '1.5.0')
+              .split('.')
+              .map((n) => Number.parseInt(n, 10))
+            rawVersion = `${maj}.${min}.${pat + 1}`
+          }
+          const versionName = normalizeHarmonyVersionName(rawVersion)
+          // 加偏移 1000 保证独立工作流 run_number=1 起即严格大于既有 105010771
+          const seq = 1000 + (Number.parseInt(process.env.RUN_NUMBER || '1', 10) || 1)
+          const versionCode = computeHarmonyVersionCode(versionName, seq)
+          const appJsonPath = 'apps/harmony/AppScope/app.json5'
+          const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'))
+          appJson.app.versionName = versionName
+          appJson.app.versionCode = versionCode
+          fs.writeFileSync(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`, 'utf8')
+          console.log(`[harmony-ci] Stamped AppScope/app.json5: versionName=${versionName}, versionCode=${versionCode}`)
+          if (process.env.GITHUB_OUTPUT) {
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_name=${versionName}\nversion_code=${versionCode}\n`)
+          }
+          NODE
+
+      - name: Setup Rust toolchain (aarch64-unknown-linux-ohos)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Cache Cargo artifacts (OHOS)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./apps/client/src-tauri -> target
+          key: ohos-aarch64
+
+      - name: Cache OpenHarmony Native NDK
+        id: cache-ohos-ndk
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}/native
+          key: ${{ runner.os }}-ohos-native-ndk-${{ env.OHOS_SDK_VERSION }}-v1
+
+      - name: Download & extract OpenHarmony Native NDK (on cache miss)
+        if: steps.cache-ohos-ndk.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          NDK_STAGE="${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}"
+          WORK_DL="${{ runner.temp }}/ohos-sdk-download"
+          mkdir -p "$NDK_STAGE" "$WORK_DL"
+          cd "$WORK_DL"
+          curl --retry 3 --retry-delay 5 -fsSL "$OHOS_SDK_SHA256_URL" -o sdk.tar.gz.sha256
+          curl --retry 3 --retry-delay 5 -fsSL "$OHOS_SDK_URL" -o sdk.tar.gz
+          EXPECTED_SHA="$(awk '{print $1}' sdk.tar.gz.sha256 | tr -d '\r\n')"
+          ACTUAL_SHA="$(sha256sum sdk.tar.gz | awk '{print $1}')"
+          if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "[ohos-ndk] ERROR: SHA256 mismatch" >&2
+            exit 1
+          fi
+          tar -xzf sdk.tar.gz --wildcards '*native-linux-*.zip'
+          rm -f sdk.tar.gz
+          NATIVE_ZIP="$(find "$WORK_DL" -maxdepth 3 -type f -name 'native-linux-*.zip' | head -n 1)"
+          unzip -q "$NATIVE_ZIP" -d "$WORK_DL/unpacked"
+          CLANG_PATH="$(find "$WORK_DL/unpacked" \( -type f -o -type l \) -path '*/llvm/bin/clang' | head -n 1)"
+          NATIVE_SRC="$(cd "$(dirname "$CLANG_PATH")/../.." && pwd)"
+          rm -rf "$NDK_STAGE/native"
+          mv "$NATIVE_SRC" "$NDK_STAGE/native"
+          rm -rf "$WORK_DL"
+
+      - name: Cross-compile & inspect libmini_hbut_ohos.so
+        env:
+          OHOS_NDK_HOME: ${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}/native
+          OHOS_INSPECT_OUT: ${{ runner.temp }}/ohos-so-inspect.txt
+        run: bash scripts/build_ohos_so.sh
+
+      - name: Build VITE_HARMONY_STORE_BUILD=1 frontend, sync assets & audit compliance
+        env:
+          OHOS_NDK_HOME: ${{ runner.temp }}/ohos-ndk-${{ env.OHOS_SDK_VERSION }}/native
+          SO_PATH: apps/client/src-tauri/target/aarch64-unknown-linux-ohos/release/libmini_hbut_ohos.so
+        run: |
+          set -euo pipefail
+          node scripts/sync_harmony_assets.mjs --harmony-store --so-path "$SO_PATH"
+          node scripts/verify_harmony_store_compliance.mjs --require-so
+          node --test scripts/verify_harmony_store_compliance.test.mjs tools/ci/submit_harmony_agc_testing.test.mjs
+
+      - name: Cache HarmonyOS Command Line Tools (Linux)
+        id: cache-harmony-clt
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/harmony-clt-${{ env.HARMONY_CLT_VERSION }}
+          key: ${{ runner.os }}-harmony-clt-${{ env.HARMONY_CLT_VERSION }}-v1
+
+      - name: Download & extract HarmonyOS Command Line Tools (on cache miss)
+        if: steps.cache-harmony-clt.outputs.cache-hit != 'true'
+        env:
+          HARMONY_CLT_LINUX_URL: ${{ secrets.HARMONY_CLT_LINUX_URL }}
+        run: |
+          set -euo pipefail
+          CLT_STAGE="${{ runner.temp }}/harmony-clt-${{ env.HARMONY_CLT_VERSION }}"
+          mkdir -p "$CLT_STAGE"
+          curl --retry 3 --retry-delay 5 -fSL "$HARMONY_CLT_LINUX_URL" -o "$CLT_STAGE/clt.zip"
+          unzip -q "$CLT_STAGE/clt.zip" -d "$CLT_STAGE"
+          rm -f "$CLT_STAGE/clt.zip"
+
+      - name: Build, sign & verify HarmonyOS release APP and HAP
+        id: package_harmony
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          CLT_STAGE: ${{ runner.temp }}/harmony-clt-${{ env.HARMONY_CLT_VERSION }}
+          HARMONY_KEYSTORE_P12_BASE64: ${{ secrets.HARMONY_KEYSTORE_P12_BASE64 }}
+          HARMONY_KEYSTORE_PASSWORD: ${{ secrets.HARMONY_KEYSTORE_PASSWORD }}
+          HARMONY_KEY_ALIAS: ${{ secrets.HARMONY_KEY_ALIAS }}
+          HARMONY_KEY_PASSWORD: ${{ secrets.HARMONY_KEY_PASSWORD }}
+          HARMONY_APP_CERT_BASE64: ${{ secrets.HARMONY_APP_CERT_BASE64 }}
+          HARMONY_PROFILE_P7B_BASE64: ${{ secrets.HARMONY_PROFILE_P7B_BASE64 }}
+        run: |
+          set -euo pipefail
+          SDK_DIR="$(find "$CLT_STAGE" -maxdepth 3 -type d -name 'sdk' | head -n 1)"
+          if [ -z "$SDK_DIR" ]; then
+            echo "::error::HarmonyOS CLT sdk directory not found under $CLT_STAGE"
+            find "$CLT_STAGE" -maxdepth 3
+            exit 1
+          fi
+          CLT_ROOT="$(cd "$(dirname "$SDK_DIR")" && pwd)"
+          HVIGOR_BIN="$CLT_ROOT/bin/hvigorw"
+          OHPM_BIN="$CLT_ROOT/bin/ohpm"
+          JAVA_BIN="$(find "$CLT_ROOT" \( -type f -o -type l \) -path '*/bin/java' | head -n 1)"
+          if [ -z "$JAVA_BIN" ]; then
+            JAVA_BIN="$(command -v java || true)"
+          fi
+          SIGN_JAR="$(find "$CLT_ROOT" -type f -name 'hap-sign-tool.jar' | head -n 1)"
+          echo "[harmony-clt] CLT_ROOT=$CLT_ROOT HVIGOR=$HVIGOR_BIN OHPM=$OHPM_BIN JAVA=$JAVA_BIN SIGN_JAR=$SIGN_JAR"
+          if [ ! -e "$HVIGOR_BIN" ] || [ ! -e "$OHPM_BIN" ] || [ -z "$JAVA_BIN" ] || [ -z "$SIGN_JAR" ]; then
+            echo "::error::Missing CLT binaries"
+            exit 1
+          fi
+
+          for bindir in \
+            "$CLT_ROOT/bin" \
+            "$CLT_ROOT/hvigor/bin" \
+            "$CLT_ROOT/ohpm/bin" \
+            "$CLT_ROOT/tool/node/bin" \
+            "$CLT_ROOT/tool/jre/bin"
+          do
+            if [ -d "$bindir" ]; then
+              find "$bindir" -maxdepth 1 -type f -exec chmod +x {} + 2>/dev/null || true
+            fi
+          done
+          export JAVA_HOME="$(cd "$(dirname "$JAVA_BIN")/.." && pwd)"
+          export DEVECO_SDK_HOME="$CLT_ROOT/sdk"
+          export PATH="$CLT_ROOT/bin:$CLT_ROOT/tool/node/bin:$CLT_ROOT/ohpm/bin:$CLT_ROOT/hvigor/bin:$JAVA_HOME/bin:$PATH"
+
+          (
+            cd apps/harmony
+            "$OHPM_BIN" install --all
+            "$HVIGOR_BIN" clean --no-daemon
+            "$HVIGOR_BIN" assembleApp --mode project -p product=default -p buildMode=release --no-daemon
+            "$HVIGOR_BIN" assembleHap --mode module -p product=default -p buildMode=release --no-daemon
+          )
+
+          UNSIGNED_APP="$(find apps/harmony/build/outputs -type f -name '*-unsigned.app' | head -n 1)"
+          UNSIGNED_HAP="$(find apps/harmony/entry/build -type f -name '*-unsigned.hap' | head -n 1)"
+          if [ -z "$UNSIGNED_APP" ] || [ -z "$UNSIGNED_HAP" ]; then
+            echo "::error::Unsigned APP ($UNSIGNED_APP) or HAP ($UNSIGNED_HAP) not produced"
+            exit 1
+          fi
+
+          SIGN_TMP="$(mktemp -d)"
+          cleanup_sign() { rm -rf "$SIGN_TMP"; }
+          trap cleanup_sign EXIT
+
+          printf '%s' "$HARMONY_KEYSTORE_P12_BASE64" | base64 --decode > "$SIGN_TMP/release.p12"
+          printf '%s' "$HARMONY_APP_CERT_BASE64" | base64 --decode > "$SIGN_TMP/release.cer"
+          printf '%s' "$HARMONY_PROFILE_P7B_BASE64" | base64 --decode > "$SIGN_TMP/release.p7b"
+
+          ARTIFACT_TAG="MiliCampus_${VERSION_NAME}_${VERSION_CODE}_HarmonyOS"
+          mkdir -p dist-harmony "$SIGN_TMP/raw"
+          SIGNED_APP="$SIGN_TMP/raw/${ARTIFACT_TAG}.app"
+          SIGNED_HAP="$SIGN_TMP/raw/${ARTIFACT_TAG}.hap"
+
+          "$JAVA_BIN" -jar "$SIGN_JAR" sign-app \
+            -mode localSign -signAlg SHA256withECDSA \
+            -keyAlias "$HARMONY_KEY_ALIAS" \
+            -inFile "$UNSIGNED_APP" -outFile "$SIGNED_APP" \
+            -keystoreFile "$SIGN_TMP/release.p12" \
+            -keystorePwd "$HARMONY_KEYSTORE_PASSWORD" \
+            -keyPwd "$HARMONY_KEY_PASSWORD" \
+            -appCertFile "$SIGN_TMP/release.cer" \
+            -profileFile "$SIGN_TMP/release.p7b" \
+            -signCode 1 -inForm zip
+
+          "$JAVA_BIN" -jar "$SIGN_JAR" sign-app \
+            -mode localSign -signAlg SHA256withECDSA \
+            -keyAlias "$HARMONY_KEY_ALIAS" \
+            -inFile "$UNSIGNED_HAP" -outFile "$SIGNED_HAP" \
+            -keystoreFile "$SIGN_TMP/release.p12" \
+            -keystorePwd "$HARMONY_KEYSTORE_PASSWORD" \
+            -keyPwd "$HARMONY_KEY_PASSWORD" \
+            -appCertFile "$SIGN_TMP/release.cer" \
+            -profileFile "$SIGN_TMP/release.p7b" \
+            -signCode 1 -inForm zip
+
+          "$JAVA_BIN" -jar "$SIGN_JAR" verify-app -inFile "$SIGNED_APP" \
+            -outCertChain "$SIGN_TMP/app-chain.cer" -outProfile "$SIGN_TMP/app-profile.p7b"
+          "$JAVA_BIN" -jar "$SIGN_JAR" verify-app -inFile "$SIGNED_HAP" \
+            -outCertChain "$SIGN_TMP/hap-chain.cer" -outProfile "$SIGN_TMP/hap-profile.p7b"
+
+          WORK_ROOT="$PWD"
+          cp "$SIGNED_APP" "${RUNNER_TEMP}/${ARTIFACT_TAG}.app"
+          (cd "$SIGN_TMP/raw" && zip -9 -q "$WORK_ROOT/dist-harmony/${ARTIFACT_TAG}.app.zip" "$(basename "$SIGNED_APP")")
+          (cd "$SIGN_TMP/raw" && zip -9 -q "$WORK_ROOT/dist-harmony/${ARTIFACT_TAG}.hap.zip" "$(basename "$SIGNED_HAP")")
+
+          ls -lh dist-harmony
+          echo "signed_app=${RUNNER_TEMP}/${ARTIFACT_TAG}.app" >> "$GITHUB_OUTPUT"
+          echo "artifact_tag=${ARTIFACT_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Submit signed APP to Huawei AGC Invited Testing
+        id: agc_submit
+        env:
+          SKIP_AGC_UPLOAD: ${{ inputs.skip_agc_upload }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          INPUT_TEST_GROUP_ID: ${{ inputs.test_group_id }}
+          INPUT_TEST_DESC: ${{ inputs.test_desc }}
+          INPUT_WHATS_NEW: ${{ inputs.whats_new }}
+          HARMONY_APP_PATH: ${{ steps.package_harmony.outputs.signed_app }}
+          HARMONY_AGC_APP_ID: ${{ secrets.HARMONY_AGC_APP_ID }}
+          HARMONY_AGC_TEST_GROUP_ID: ${{ secrets.HARMONY_AGC_TEST_GROUP_ID }}
+          HARMONY_AGC_INVITATION_CODE: ${{ vars.HARMONY_AGC_INVITATION_CODE }}
+          HARMONY_AGC_SERVICE_ACCOUNT_JSON: ${{ secrets.HARMONY_AGC_SERVICE_ACCOUNT_JSON }}
+          HARMONY_AGC_CLIENT_ID: ${{ secrets.HARMONY_AGC_CLIENT_ID }}
+          HARMONY_AGC_CLIENT_SECRET: ${{ secrets.HARMONY_AGC_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ "${SKIP_AGC_UPLOAD:-false}" = "true" ]; then
+            echo "[harmony-agc] skip_agc_upload=true，跳过华为 AGC 上传提交。"
+            echo "agc_status=skipped" >> "$GITHUB_OUTPUT"
+            echo "invite_url=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "${HARMONY_AGC_SERVICE_ACCOUNT_JSON:-}" ] && { [ -z "${HARMONY_AGC_CLIENT_ID:-}" ] || [ -z "${HARMONY_AGC_CLIENT_SECRET:-}" ]; }; then
+            echo "::error::Missing Huawei AGC credentials (HARMONY_AGC_CLIENT_ID/SECRET or HARMONY_AGC_SERVICE_ACCOUNT_JSON)"
+            exit 1
+          fi
+          if [ -n "${INPUT_TEST_GROUP_ID:-}" ]; then
+            export HARMONY_AGC_TEST_GROUP_ID="$INPUT_TEST_GROUP_ID"
+          fi
+          export HARMONY_AGC_TEST_DESC="${INPUT_TEST_DESC:-${VERSION_NAME} (${VERSION_CODE}) 邀请测试}"
+          export HARMONY_AGC_TEST_NOTES="${INPUT_WHATS_NEW:-HarmonyOS NEXT ${VERSION_NAME} (${VERSION_CODE}) 邀请测试版本（Commit ${GITHUB_SHA::7}），演示账号：reviewer / Test2026。}"
+          node tools/ci/submit_harmony_agc_testing.mjs
+
+      - name: Upload signed HarmonyOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: harmony-testing-${{ steps.version.outputs.version_name }}-${{ steps.version.outputs.version_code }}
+          path: dist-harmony/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
