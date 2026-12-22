@@ -54,7 +54,8 @@ export function registerCustomSchemes(): void {
     isLocal: false,
     isDisplayIsolated: false,
     isSecure: true,
-    isCspBypassing: false
+    isCspBypassing: false,
+    isCodeCacheSupported: true
   };
   webview.WebviewController.customizeSchemes([scheme]);
   schemesRegistered = true;

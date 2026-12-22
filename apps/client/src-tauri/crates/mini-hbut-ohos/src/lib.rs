@@ -8,12 +8,15 @@
 //!   直接承接 ArkWeb `WebSchemeHandler` 的 `minihbut-app://localhost` 请求；
 //! - 支持动态热注册 ArkTS 宿主回调（`SecretStore` 与 `HostBridge`），并保留 Phase 1 C ABI 符号向后兼容。
 
+#[cfg(target_env = "ohos")]
+pub mod arkweb_native;
 pub mod bridge_protocol;
 pub mod c_abi;
 pub mod host;
 #[cfg(target_env = "ohos")]
 pub mod napi_bridge;
 pub mod runtime;
+pub mod telemetry_queue;
 
 pub use bridge_protocol::{
     CallbackHostBridge, CallbackSecretStore, HostBridgeOpRequest, HostBridgeOpResponse,
@@ -30,12 +33,14 @@ pub use host::{
 };
 pub use runtime::{
     clear_registered_host_bridge, clear_registered_secret_store, dispatch_scheme_request,
-    dispatch_scheme_request_async, get_bridge_session_token, init_core, init_core_with_ports,
-    init_core_with_secret_store, invoke_command, invoke_command_async, is_secret_store_persistent,
-    register_host_bridge, register_secret_store, reset_all, reset_core,
-    run_background_silent_check, run_background_silent_check_async, spawn_dispatch_scheme_request,
-    spawn_invoke_command, OhosInitConfig, OhosInitStatus,
+    dispatch_scheme_request_async, dispatch_scheme_request_raw_async, get_bridge_session_token,
+    init_core, init_core_with_ports, init_core_with_secret_store, invoke_command,
+    invoke_command_async, is_secret_store_persistent, register_host_bridge, register_secret_store,
+    reset_all, reset_core, run_background_silent_check, run_background_silent_check_async,
+    spawn_dispatch_scheme_request, spawn_invoke_command, try_invoke_command_fast, OhosInitConfig,
+    OhosInitStatus,
 };
+pub use telemetry_queue::telemetry_queue_metrics;
 
 #[cfg(test)]
 mod tests {
@@ -1004,6 +1009,215 @@ mod tests {
         .expect("cancel fail");
         assert_eq!(cancel_fail["ok"], Value::Bool(false));
         assert_eq!(cancel_fail["code"], "RUNTIME_ERROR");
+
+        reset_all();
+    }
+
+    #[test]
+    fn telemetry_fast_path_preserves_validation_causality_and_foreground_isolation() {
+        let _guard = lock_test();
+        reset_all();
+
+        // 1. 未初始化时快路径必须返回一致的 NOT_INITIALIZED 信封
+        let uninit_log: Value = serde_json::from_str(
+            &try_invoke_command_fast("push_runtime_log", r#"{"message":"early"}"#)
+                .expect("push_runtime_log 应命中快路径"),
+        )
+        .expect("valid json");
+        assert_eq!(uninit_log["ok"], Value::Bool(false));
+        assert_eq!(uninit_log["code"], "NOT_INITIALIZED");
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let _ = init_isolated(&temp);
+
+        // 2. 坏 JSON 与缺必填字段必须与 CoreDispatcher 返回完全相同的错误码
+        let bad_json: Value =
+            serde_json::from_str(&invoke_command("push_runtime_log", "{broken")).expect("bad json");
+        assert_eq!(bad_json["ok"], Value::Bool(false));
+        assert_eq!(bad_json["code"], "INVALID_JSON_ARGS");
+
+        let missing_msg: Value =
+            serde_json::from_str(&invoke_command("push_runtime_log", r#"{"scope":"Nav"}"#))
+                .expect("missing msg");
+        assert_eq!(missing_msg["ok"], Value::Bool(false));
+        assert_eq!(missing_msg["code"], "INVALID_PARAMS");
+
+        let missing_event_fields: Value = serde_json::from_str(&invoke_command(
+            "usage_stats_record_event",
+            r#"{"event":{"student_id":"2024001523"}}"#,
+        ))
+        .expect("missing event fields");
+        assert_eq!(missing_event_fields["ok"], Value::Bool(false));
+        assert_eq!(missing_event_fields["code"], "INVALID_PARAMS");
+
+        // 3. 高频并发切页场景模拟：30 条 runtime_log + 30 条 usage_stats_record_event +
+        //    1 条 usage_stats_end_session + 20 条前景 cache 读写同时派发
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system time")
+            .as_millis() as i64;
+        let before_enqueued = telemetry_queue_metrics().0;
+        let (tx, rx) = mpsc::channel::<(&'static str, String)>();
+
+        for idx in 0..30usize {
+            let log_args = serde_json::json!({
+                "scope": "OhosPerfTest1523",
+                "level": "info",
+                "message": format!("switch-tab-{idx}")
+            })
+            .to_string();
+            let log_tx = tx.clone();
+            spawn_invoke_command("push_runtime_log".to_string(), log_args, move |resp| {
+                let _ = log_tx.send(("log", resp));
+            });
+
+            let ev_args = serde_json::json!({
+                "event": {
+                    "event_id": format!("ev-1523-{idx}"),
+                    "student_id": "2024001523",
+                    "device_id": "ohos-dev-1523",
+                    "event_type": "view_open",
+                    "target_kind": "view",
+                    "target_id": if idx % 2 == 0 { "schedule" } else { "grades" },
+                    "load_mode": "local",
+                    "launch_mode": "warm",
+                    "duration_ms": 0,
+                    "app_version": "1.5.1",
+                    "runtime": "harmony",
+                    "platform": "harmonyos",
+                    "extra_json": "{}",
+                    "occurred_at": now_ms + idx as i64
+                }
+            })
+            .to_string();
+            let ev_tx = tx.clone();
+            spawn_invoke_command(
+                "usage_stats_record_event".to_string(),
+                ev_args,
+                move |resp| {
+                    let _ = ev_tx.send(("usage", resp));
+                },
+            );
+        }
+
+        let session_args = serde_json::json!({
+            "session": {
+                "session_id": "sess-1523-1",
+                "student_id": "2024001523",
+                "device_id": "ohos-dev-1523",
+                "started_at": now_ms - 5000,
+                "ended_at": now_ms,
+                "duration_ms": 5000,
+                "app_version": "1.5.1",
+                "runtime": "harmony",
+                "platform": "harmonyos"
+            }
+        })
+        .to_string();
+        let sess_tx = tx.clone();
+        spawn_invoke_command(
+            "usage_stats_end_session".to_string(),
+            session_args,
+            move |resp| {
+                let _ = sess_tx.send(("session", resp));
+            },
+        );
+
+        for idx in 0..20usize {
+            let fg_tx = tx.clone();
+            let cache_args = serde_json::json!({
+                "table": "schedule_cache",
+                "key": format!("fg_1523_{idx}"),
+                "data": { "idx": idx }
+            })
+            .to_string();
+            spawn_invoke_command("set_local_cache".to_string(), cache_args, move |resp| {
+                let _ = fg_tx.send(("fg", resp));
+            });
+        }
+        drop(tx);
+
+        let mut total_done = 0usize;
+        while let Ok((kind, raw)) = rx.recv_timeout(Duration::from_secs(5)) {
+            let parsed: Value = serde_json::from_str(&raw).expect("valid json");
+            assert_eq!(parsed["ok"], Value::Bool(true), "{kind} 应成功: {raw}");
+            total_done += 1;
+        }
+        assert_eq!(total_done, 81);
+        assert!(telemetry_queue_metrics().0 >= before_enqueued + 61);
+
+        // 4. 强因果一致性（read-your-own-writes）：紧接调用读取命令必须能看到全部 30 条事件 + 1 条会话 + 30 条日志
+        let pending: Value = serde_json::from_str(&invoke_command(
+            "usage_stats_list_pending_upload",
+            r#"{"studentId":"2024001523","deviceId":"ohos-dev-1523","limit":100}"#,
+        ))
+        .expect("pending json");
+        assert_eq!(pending["ok"], Value::Bool(true));
+        assert_eq!(
+            pending["data"]["events"].as_array().map(Vec::len),
+            Some(30),
+            "所有异步入队的 30 条 usage 事件必须在读取前完整落盘"
+        );
+        assert_eq!(
+            pending["data"]["sessions"].as_array().map(Vec::len),
+            Some(1),
+            "异步入队的会话必须在读取前完整落盘"
+        );
+
+        let summary: Value = serde_json::from_str(&invoke_command(
+            "usage_stats_get_personal_summary",
+            r#"{"studentId":"2024001523"}"#,
+        ))
+        .expect("summary json");
+        assert_eq!(summary["ok"], Value::Bool(true));
+        assert_eq!(summary["data"]["today"]["view_open_count"], 30);
+
+        let logs: Value = serde_json::from_str(&invoke_command(
+            "get_runtime_logs",
+            r#"{"scope":"OhosPerfTest1523","limit":100}"#,
+        ))
+        .expect("logs json");
+        assert_eq!(logs["ok"], Value::Bool(true));
+        assert_eq!(
+            logs["data"]["logs"].as_array().map(Vec::len),
+            Some(30),
+            "所有异步入队的 30 条运行时日志必须在读取前完整入缓冲"
+        );
+
+        // 5. 纯内存只读快路径命令（bridge_session_token / ensure_http_bridge）
+        let tok: Value = serde_json::from_str(
+            &try_invoke_command_fast("bridge_session_token", "{}")
+                .expect("bridge_session_token 应命中快路径"),
+        )
+        .expect("tok json");
+        assert_eq!(tok["ok"], Value::Bool(true));
+        assert!(!tok["data"].as_str().unwrap_or_default().is_empty());
+
+        // 6. reset_core 释放后台单连接后，临时目录可正常重新初始化并切换至新库路径无锁冲突
+        reset_core();
+        let temp2 = tempfile::tempdir().expect("tempdir2");
+        let _ = init_isolated(&temp2);
+        let ev2: Value = serde_json::from_str(&invoke_command(
+            "usage_stats_record_event",
+            &serde_json::json!({
+                "event_id": "ev-1523-after-reset",
+                "student_id": "2024009999",
+                "device_id": "ohos-dev-new",
+                "event_type": "view_open",
+                "target_kind": "view",
+                "target_id": "electricity",
+                "occurred_at": now_ms
+            })
+            .to_string(),
+        ))
+        .expect("ev2 json");
+        assert_eq!(ev2["ok"], Value::Bool(true));
+        let pending2: Value = serde_json::from_str(&invoke_command(
+            "usage_stats_list_pending_upload",
+            r#"{"studentId":"2024009999","deviceId":"ohos-dev-new","limit":10}"#,
+        ))
+        .expect("pending2 json");
+        assert_eq!(pending2["data"]["events"].as_array().map(Vec::len), Some(1));
 
         reset_all();
     }
