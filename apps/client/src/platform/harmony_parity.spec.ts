@@ -28,8 +28,6 @@ import {
   getAppDisplayName,
   setHarmonyStoreBuildOverrideForTests
 } from '../config/app_store_policy'
-import { SYSTEM_UI_SETTINGS } from '../config/ui_settings'
-import { applyUiSettings } from '../utils/ui_settings'
 
 const host = globalThis as Record<string, unknown>
 
@@ -214,31 +212,5 @@ describe('HarmonyOS NEXT 全链路一致性契约（登录 / 核心业务 / 凭�
 
     setHarmonyStoreBuildOverrideForTests(true)
     expect(getAppDisplayName()).toBe('觅里校园')
-  })
-
-  it('鸿蒙运行时启用液态玻璃单层硬件快车道，其余端保持原管线零回归', () => {
-    const attrs = new Map<string, string>()
-    const stubDoc = {
-      documentElement: {
-        style: { setProperty: vi.fn(), removeProperty: vi.fn() },
-        classList: { contains: () => false, add: vi.fn(), remove: vi.fn() },
-        setAttribute: (k: string, v: string) => attrs.set(k, v),
-        removeAttribute: (k: string) => attrs.delete(k),
-        getAttribute: (k: string) => attrs.get(k) ?? null
-      },
-      getElementById: () => null
-    }
-    vi.stubGlobal('document', stubDoc)
-    try {
-      delete host.__MINIHBUT_OHOS__
-      applyUiSettings({ ...SYSTEM_UI_SETTINGS, appearanceTheme: 'liquid-glass' })
-      expect(attrs.get('data-ui-glass-engine')).toBeUndefined()
-
-      host.__MINIHBUT_OHOS__ = { invoke: vi.fn() }
-      applyUiSettings({ ...SYSTEM_UI_SETTINGS, appearanceTheme: 'liquid-glass' })
-      expect(attrs.get('data-ui-glass-engine')).toBe('hw-single-layer')
-    } finally {
-      vi.unstubAllGlobals()
-    }
   })
 })

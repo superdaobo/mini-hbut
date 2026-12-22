@@ -232,57 +232,6 @@ html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] .bottom-
 html[data-ui-appearance='liquid-glass'][data-ui-lens-fallback='1'] .bottom-tab-bar {
   --lg-frost-backdrop: var(--lg-frost-fast);
 }
-/* HarmonyOS ArkWeb 单层硬件加速液态毛玻璃快车道：
-   消除底栏 3~4 层同区 backdrop-filter 重叠、PNG mask-image 与 SVG feDisplacementMap 离屏重采样，
-   以单层 GPU 原生高斯模糊 + 135°/315° 菲涅尔镜面亮边 + 完整弹簧水滴动效稳住 60/120fps 满帧。 */
-html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'][data-ui-glass-engine='hw-single-layer'] {
-  --lg-refract-dock: none;
-  --lg-refract-droplet: none;
-  --lg-refract-sheet: none;
-  --lg-sheet-backdrop-webkit: blur(14px) saturate(1.45);
-  --lg-sheet-backdrop: blur(14px) saturate(1.45);
-}
-html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'][data-ui-glass-engine='hw-single-layer'] .bottom-tab-bar.glass-card.lg-lens-bar {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.72), rgba(240, 247, 255, 0.62));
-  -webkit-backdrop-filter: blur(14px) saturate(1.5);
-  backdrop-filter: blur(14px) saturate(1.5);
-  contain: layout style paint;
-}
-html:is(.dark, [data-theme='graphite_night'])[data-ui-appearance='liquid-glass'][data-ui-liquid='on'][data-ui-glass-engine='hw-single-layer'] .bottom-tab-bar.glass-card.lg-lens-bar {
-  background: linear-gradient(155deg, rgba(30, 44, 68, 0.74), rgba(16, 26, 44, 0.66));
-  -webkit-backdrop-filter: blur(14px) saturate(1.45);
-  backdrop-filter: blur(14px) saturate(1.45);
-}
-html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'][data-ui-glass-engine='hw-single-layer'] .bottom-tab-bar.lg-lens-bar > .lg-rim-layer,
-html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'][data-ui-glass-engine='hw-single-layer'] .bottom-tab-bar.lg-lens-bar > .lg-frost-layer {
-  display: none;
-}
-html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'][data-ui-glass-engine='hw-single-layer'] .bottom-tab-bar .tab-liquid-pill-body {
-  background: rgba(15, 23, 42, 0.07);
-  border-color: rgba(255, 255, 255, 0.55);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-html:is(.dark, [data-theme='graphite_night'])[data-ui-appearance='liquid-glass'][data-ui-liquid='on'][data-ui-glass-engine='hw-single-layer'] .bottom-tab-bar .tab-liquid-pill-body {
-  background: rgba(255, 255, 255, 0.11);
-  border-color: rgba(255, 255, 255, 0.18);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'][data-ui-glass-engine='hw-single-layer'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body {
-  background:
-    radial-gradient(ellipse 68% 52% at var(--lg-lens-light, 43%) 0%, rgba(255, 255, 255, 0.55), transparent 90%),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.34), rgba(218, 235, 255, 0.2));
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-html:is(.dark, [data-theme='graphite_night'])[data-ui-appearance='liquid-glass'][data-ui-liquid='on'][data-ui-glass-engine='hw-single-layer'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body {
-  background:
-    radial-gradient(ellipse 68% 52% at var(--lg-lens-light, 43%) 0%, rgba(205, 238, 255, 0.34), transparent 90%),
-    linear-gradient(155deg, rgba(160, 206, 255, 0.22), rgba(36, 65, 101, 0.24));
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
 /* 不支持 SVG 背景滤镜的 WebView 仍可使用原生模糊和明度校正。 */
 @supports not (backdrop-filter: url(#lg-pill-refract)) {
   html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar {

@@ -22,7 +22,6 @@ import { provideSearchShortcut } from './features/home/useSearchShortcut'
 import { attachLiquidGlassPerfGuard } from './composables/useLiquidGlassPerf'
 import { useLiquidDockPhysics } from './composables/useLiquidDockPhysics'
 import { attachPressLight } from './features/appearance/pressLight'
-import { isHarmonyLike } from './platform/runtime'
 import { mountLiquidGlassLensFilters, syncLiquidGlassLensFilters, unmountLiquidGlassLensFilters } from './utils/liquid_glass_lens'
 
 // #773：响应式 locale + t，供底部 TabBar 标签使用（语言切换即时生效）
@@ -151,21 +150,18 @@ watch(() => liquidGlass.active, (active, _, cleanup) => {
 }, { immediate: true, flush: 'post' })
 
 onMounted(() => {
-  if (!tabBarRef.value && liquidGlass.active && !isHarmonyLike()) mountLiquidGlassLensFilters()
+  if (!tabBarRef.value && liquidGlass.active) mountLiquidGlassLensFilters()
 })
 
 watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
   if (!active) return
-  if (isHarmonyLike()) {
-    unmountLiquidGlassLensFilters()
-  }
   if (!el) {
-    if (!isHarmonyLike()) mountLiquidGlassLensFilters()
+    mountLiquidGlassLensFilters()
     return
   }
   let pendingResize = 0
   const resize = () => {
-    if (el !== tabBarRef.value || !liquidGlass.active || isHarmonyLike()) return
+    if (el !== tabBarRef.value || !liquidGlass.active) return
     const { clientWidth, clientHeight } = el
     if (clientWidth > 0 && clientHeight > 0) syncLiquidGlassLensFilters(clientWidth, clientHeight)
   }
