@@ -1263,7 +1263,6 @@ jobs:
           export HARMONY_AGC_TEST_DESC="Dev ${BETA_VERSION} 邀请测试"
           export HARMONY_AGC_TEST_NOTES="自动构建的 HarmonyOS NEXT 开发测试版（${BETA_VERSION}，Commit ${GITHUB_SHA::7}），演示账号：reviewer / Test2026。"
           node tools/ci/submit_harmony_agc_testing.mjs
-          echo "agc_status=submitted" >> "$GITHUB_OUTPUT"
 
       - name: Upload HarmonyOS artifacts
         uses: actions/upload-artifact@v4
@@ -1313,7 +1312,11 @@ jobs:
 
           HARMONY_LINE=""
           if [ -n "${HARMONY_INVITE_URL:-}" ]; then
-            HARMONY_LINE=$'\n'"**HarmonyOS 邀请测试（${HARMONY_VERSION_NAME} / ${HARMONY_VERSION_CODE}）**: ${HARMONY_INVITE_URL}"
+            if [ "${HARMONY_AGC_STATUS:-}" = "draft_audit_slot_busy" ]; then
+              HARMONY_LINE=$'\n'"**HarmonyOS 邀请测试（${HARMONY_VERSION_NAME} / ${HARMONY_VERSION_CODE}）**: 已上传至 AGC（因前序版本仍在审核，存为待提审草稿） · ${HARMONY_INVITE_URL}"
+            else
+              HARMONY_LINE=$'\n'"**HarmonyOS 邀请测试（${HARMONY_VERSION_NAME} / ${HARMONY_VERSION_CODE}）**: ${HARMONY_INVITE_URL}"
+            fi
           elif [ "${HARMONY_AGC_STATUS:-}" = "submitted" ]; then
             HARMONY_LINE=$'\n'"**HarmonyOS 邀请测试（${HARMONY_VERSION_NAME} / ${HARMONY_VERSION_CODE}）**: 已自动提交至华为 AGC 审核"
           fi

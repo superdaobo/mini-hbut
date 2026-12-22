@@ -10,6 +10,7 @@ import {
   computeHarmonyVersionCode,
   createServiceAccountJwt,
   extractShareLinkFromAppInfo,
+  isHarmonyAuditSlotBusyError,
   normalizeHarmonyVersionName,
   submitHarmonyInvitedTesting,
 } from './submit_harmony_agc_testing.mjs'
@@ -131,10 +132,8 @@ test('submitHarmonyInvitedTesting 完整走通鉴权/上传/解析/建版/绑定
     if (parsed.pathname === '/api/publish/v3/app-info') {
       return json({
         ret: { code: 0, msg: 'success' },
-        openTestInfo: {
-          testTaskInfo: {
-            shareLink: 'https://appgallery.huawei.com/link/invite-test-wap?taskId=test-task-xyz',
-          },
+        appInfo: {
+          shareLink: 'https://appgallery.huawei.com/link/invite-test-wap?taskId=test-task-xyz',
         },
       })
     }
@@ -169,7 +168,17 @@ test('submitHarmonyInvitedTesting 完整走通鉴权/上传/解析/建版/绑定
       'https://appgallery.huawei.com/link/invite-test-wap?taskId=test-task-xyz&invitationCode=4NOb1x4Oukg',
     )
     assert.equal(compilePollCount, 2)
+    assert.equal(res.agcStatus, 'submitted')
+    assert.equal(extractShareLinkFromAppInfo({ appInfo: { shareLink: 'https://x.test/a' } }), 'https://x.test/a')
     assert.equal(extractShareLinkFromAppInfo({ testTaskInfo: { taskId: 'tid-1' } }), 'tid-1')
+    assert.equal(
+      isHarmonyAuditSlotBusyError({
+        code: 204144692,
+        msg: '[amis] submit version for review failed, additional msg is [[AppGalleryConnectAppMetaInfoService]the count of harmony test in audit is up to the limit!]',
+      }),
+      true,
+    )
+    assert.equal(isHarmonyAuditSlotBusyError({ code: 204144692, msg: 'invalid signature' }), false)
     const createCall = calls.find((c) => c.path === '/api/publish/v2/test/app/version' && c.method === 'POST')
     assert.equal(createCall.body.releaseType, 6)
     assert.equal(createCall.body.testType, 3)

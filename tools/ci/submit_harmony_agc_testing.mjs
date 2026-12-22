@@ -148,6 +148,7 @@ export function computeFileSha256(filePath) {
  */
 export function extractShareLinkFromAppInfo(appInfoResp) {
   const candidates = [
+    appInfoResp?.appInfo?.shareLink,
     appInfoResp?.openTestInfo?.testTaskInfo?.shareLink,
     appInfoResp?.testTaskInfo?.shareLink,
     appInfoResp?.appInfo?.openTestInfo?.testTaskInfo?.shareLink,
@@ -161,6 +162,17 @@ export function extractShareLinkFromAppInfo(appInfoResp) {
     if (text) return text
   }
   return ''
+}
+
+/** 判断提交审核报错是否属于华为 AGC「单应用同时仅允许 1 个鸿蒙测试版本在审」槽位占用。 */
+export function isHarmonyAuditSlotBusyError(ret) {
+  const code = Number(ret?.code)
+  const msg = String(ret?.msg || '').toLowerCase()
+  return (
+    code === 204144692 &&
+    (msg.includes('count of harmony test in audit is up to the limit') ||
+      msg.includes('in audit is up to the limit'))
+  )
 }
 
 /* ------------------------------------------------------------------ */
@@ -460,7 +472,8 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
   }
   console.log('[harmony-agc] 已绑定软件包、测试说明与测试群组')
 
-  // 8. 提交审核
+  // 8. 提交审核（华为 AGC 限制同应用同时仅 1 个鸿蒙测试版本在审；槽位占用时保留已上传绑定好的草稿并优雅返回）
+  let agcStatus = 'submitted'
   const submitResp = await agcJsonRequest('POST', '/publish/v2/test/app/version/submit', {
     headers: auth.headers,
     query: { appId },
@@ -468,11 +481,19 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
     fetchImpl,
   })
   if (Number(submitResp?.ret?.code) !== 0) {
-    throw new Error(`提交邀请测试审核失败: ${submitResp?.ret?.code} ${submitResp?.ret?.msg}`)
+    if (isHarmonyAuditSlotBusyError(submitResp?.ret)) {
+      agcStatus = 'draft_audit_slot_busy'
+      console.warn(
+        `[harmony-agc] ⚠️ 华为 AGC 当前已有 1 个鸿蒙测试版本正在审核中（单应用审核槽位上限=1）。新版本 versionId=${versionId} 已完成上传、解析并绑定测试群组（待提交状态），本次不阻断六端 Dev Build 发布。`,
+      )
+    } else {
+      throw new Error(`提交邀请测试审核失败: ${submitResp?.ret?.code} ${submitResp?.ret?.msg}`)
+    }
+  } else {
+    console.log('[harmony-agc] 已成功提交华为 AGC 邀请测试审核！')
   }
-  console.log('[harmony-agc] 已成功提交华为 AGC 邀请测试审核！')
 
-  // 9. 尝试查询分享链接并强制拼入 invitationCode
+  // 9. 查询分享链接并强制拼入 invitationCode
   let rawShareLink = ''
   try {
     const infoResp = await agcJsonRequest('GET', '/publish/v3/app-info', {
@@ -482,7 +503,7 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
     })
     rawShareLink = extractShareLinkFromAppInfo(infoResp)
   } catch (err) {
-    console.warn(`[harmony-agc] 查询分享链接失败（不影响已提交的审核）: ${err.message}`)
+    console.warn(`[harmony-agc] 查询分享链接失败（不影响已创建版本）: ${err.message}`)
   }
 
   const inviteUrl = buildInviteLinkWithCode(rawShareLink, invitationCode)
@@ -492,6 +513,7 @@ export async function submitHarmonyInvitedTesting(config, deps = {}) {
     groupId: resolvedGroupId,
     rawShareLink,
     inviteUrl,
+    agcStatus,
   }
 }
 
@@ -516,13 +538,19 @@ async function main() {
         `pkg_id=${result.pkgId}`,
         `version_id=${result.versionId}`,
         `invite_url=${result.inviteUrl}`,
+        `agc_status=${result.agcStatus}`,
       ].join('\n') + '\n',
     )
   }
 
   if (process.env.GITHUB_STEP_SUMMARY) {
+    const title =
+      result.agcStatus === 'draft_audit_slot_busy'
+        ? '### 🟠 HarmonyOS 邀请测试包已上传至 AGC（审核槽位占用，已存为就绪草稿）'
+        : '### 🟠 HarmonyOS 邀请测试已自动提交至华为 AGC'
     const lines = [
-      '### 🟠 HarmonyOS 邀请测试已自动提交至华为 AGC',
+      title,
+      `- **状态**: \`${result.agcStatus}\``,
       `- **Version ID**: \`${result.versionId}\``,
       `- **Package ID**: \`${result.pkgId}\``,
     ]
@@ -535,6 +563,7 @@ async function main() {
   console.log(
     JSON.stringify({
       ok: true,
+      agcStatus: result.agcStatus,
       pkgId: result.pkgId,
       versionId: result.versionId,
       inviteUrl: result.inviteUrl,
