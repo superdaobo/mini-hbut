@@ -11,9 +11,11 @@ import {
   createAppStoreVersionCreateBody,
   createAppStoreVersionLocalizationPatchBody,
   createAppStoreVersionPatchBody,
+  createAppStoreVersionsLookupPath,
   createReviewSubmissionCreateBody,
   createReviewSubmissionItemBody,
   createReviewSubmissionSubmitPatchBody,
+  getAppStoreVersionState,
   normalizeReleaseType,
   parseBooleanFlag,
   planAppStoreVersionAction,
@@ -110,6 +112,56 @@ test('planAppStoreVersionAction 覆盖创建、同版复用、旧草稿改写、
         { versionName: '1.5.0', releaseType: 'AFTER_APPROVAL' },
       ),
     /已存在|已有|存在发布记录/,
+  )
+
+  // 6) Apple 新版 appVersionState 枚举：READY_FOR_DISTRIBUTION / READY_FOR_REVIEW / ACCEPTED / 未知状态
+  const vNewDraft = {
+    id: 'v5',
+    attributes: {
+      versionString: '1.4.16',
+      appVersionState: 'READY_FOR_REVIEW',
+      appStoreState: 'PREPARE_FOR_SUBMISSION',
+      releaseType: 'MANUAL',
+    },
+  }
+  const vNewLive = {
+    id: 'v6',
+    attributes: {
+      versionString: '1.4.15',
+      appVersionState: 'READY_FOR_DISTRIBUTION',
+      releaseType: 'AFTER_APPROVAL',
+    },
+  }
+  assert.equal(getAppStoreVersionState(vNewDraft), 'READY_FOR_REVIEW')
+  const pNewReuse = planAppStoreVersionAction([vNewLive, vNewDraft], {
+    versionName: '1.5.0',
+    releaseType: 'AFTER_APPROVAL',
+  })
+  assert.equal(pNewReuse.action, 'reuse_and_patch')
+  assert.equal(pNewReuse.version.id, 'v5')
+  assert.equal(pNewReuse.hasPriorPublishedVersion, true)
+
+  assert.throws(
+    () =>
+      planAppStoreVersionAction(
+        [{ id: 'v7', attributes: { versionString: '1.4.16', appVersionState: 'ACCEPTED' } }],
+        { versionName: '1.5.0', releaseType: 'AFTER_APPROVAL' },
+      ),
+    /正在审核或待发布/,
+  )
+
+  assert.throws(
+    () =>
+      planAppStoreVersionAction(
+        [{ id: 'v8', attributes: { versionString: '1.4.16', appVersionState: 'SOME_FUTURE_STATE' } }],
+        { versionName: '1.5.0', releaseType: 'AFTER_APPROVAL' },
+      ),
+    /未识别的 App Store 版本状态/,
+  )
+
+  assert.match(
+    createAppStoreVersionsLookupPath({ appId: '6787857278' }),
+    /appVersionState/,
   )
 })
 
