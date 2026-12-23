@@ -104,9 +104,15 @@ const detail = useScheduleDetail({ data, semester: semesterApi })
 const editor = useScheduleEditor({ props, data, semester: semesterApi, detail, menu, confirmDialog })
 // #833 Wave2：当前周个人日程数据层（按 weekDates 区间拉取；含切周竞态令牌与失败降级）
 const eventData = useScheduleEventData({ props, semester: semesterApi })
+// #750：开学日期驱动学期切换（时间应选学期判定/自动切换/横幅/回前台重探）
+const termStart = useScheduleTermStart({ props, data, semester: semesterApi })
 // 考试叠加层：与「考试安排」页同接口同缓存 key（exams:{学号}:{学期}），
-// 整学期只拉一次、切周本地过滤；失败静默降级，不影响课表可用性。
-const examData = useScheduleExamData({ props, semester: semesterApi })
+// 按学期同步、切周本地过滤；失败静默降级，不影响课表可用性。
+const examData = useScheduleExamData({
+  props,
+  semester: semesterApi,
+  resolveCurrentSemester: () => termStart.resolveTimeDrivenSemester().target
+})
 // #833 Wave2：日程草稿与 CRUD；变更成功后重拉当前周日程，保证网格即时同步
 const events = useScheduleEvents({
   props,
@@ -214,8 +220,6 @@ const sync = useScheduleSync({
   confirmDialog,
   onPersonalEventsChanged: () => eventData.refreshWeekEvents()
 })
-// #750：开学日期驱动学期切换（时间应选学期判定/自动切换/横幅/回前台重探）
-const termStart = useScheduleTermStart({ props, data, semester: semesterApi })
 
 // #836：统一「添加安排」弹窗状态
 // mode: add（创建，可切 课程|日程）/ editCourse（编辑课程，类型锁定）/ editEvent（编辑日程，类型锁定）
@@ -579,11 +583,13 @@ const handleScheduleSessionOnline = (event: Event) => {
   const eventStudentId = (event as CustomEvent<{ studentId?: string }>).detail?.studentId
   if (!props.studentId || (eventStudentId && eventStudentId !== props.studentId)) return
   sessionRecovery.notifyOnline()
+  void examData.syncExams()
 }
 
 const handleScheduleForegroundDateSync = () => {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   semesterApi.refreshTodayDate()
+  void examData.syncExams()
 }
 
 // #1445：将全局事件监听收敛到对称的 attach / detach，确保 KeepAlive 停用与卸载时彻底解绑，
@@ -593,6 +599,7 @@ const detachScheduleGlobalListeners = () => {
   window.removeEventListener('focus', handleScheduleForegroundDateSync)
   window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
   window.removeEventListener('hbu-session-online', handleScheduleSessionOnline)
+  window.removeEventListener('hbu-notify-snapshot-updated', examData.handleExamSnapshot)
   window.removeEventListener('hbu-session-logout', data.handleSessionLogout)
   document.removeEventListener('visibilitychange', handleScheduleForegroundDateSync)
   document.removeEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
@@ -605,6 +612,7 @@ const attachScheduleGlobalListeners = () => {
   window.addEventListener('focus', handleScheduleForegroundDateSync)
   window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
   window.addEventListener('hbu-session-online', handleScheduleSessionOnline)
+  window.addEventListener('hbu-notify-snapshot-updated', examData.handleExamSnapshot)
   window.addEventListener('hbu-session-logout', data.handleSessionLogout)
   document.addEventListener('visibilitychange', handleScheduleForegroundDateSync)
   document.addEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
@@ -782,6 +790,7 @@ const closeScheduleOverlays = () => {
 
 onActivated(() => {
   scheduleTarget.activate()
+  examData.activate()
   scheduleDeactivated = false
   // #1445：KeepAlive 切回课表时恢复全部全局监听与冷却计时器，并补读停用期间的云同步、选退课失效与会话恢复
   semesterApi.refreshTodayDate()
@@ -800,6 +809,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   scheduleDeactivated = true
+  examData.deactivate()
   sessionRecovery.deactivate()
   closeScheduleOverlays()
   // #1445：停用课表时落盘快照并解绑全部全局监听/计时器，杜绝后台串扰
@@ -813,6 +823,7 @@ onDeactivated(() => {
 
 onBeforeUnmount(() => {
   startupDisposed = true
+  examData.deactivate()
   data.invalidateInFlightRequests()
   if (!scheduleDeactivated && shouldPersistScheduleSnapshot()) {
     data.persistScheduleRenderSnapshot('component-unmount')

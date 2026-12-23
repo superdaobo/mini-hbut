@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { useModalOverlay } from '../composables/useModalOverlay'
+import { usePhotoMapViewport } from '../features/campus-map/composables/usePhotoMapViewport'
 import { openExternal } from '../utils/external_link'
 import { resolveCachedImage } from '../utils/image_cache'
 import { TPageHeader } from './templates'
@@ -35,22 +37,14 @@ const maps: CampusMapItem[] = [
 const cachedSrcMap = ref<Record<string, string>>({})
 const loadStateMap = ref<Record<string, 'idle' | 'loading' | 'ready' | 'error'>>({})
 const activeMap = ref<CampusMapItem | null>(null)
+const mapList = useTemplateRef<HTMLElement>('mapList')
+let listScrollTop = 0
 
-const scale = ref(1)
-const offset = ref({ x: 0, y: 0 })
-const viewportRef = ref<HTMLElement | null>(null)
+const {
+  animateZoom, imageTransform, zoomText, measure, resetView, zoomBy,
+  onWheel, onPointerDown, onPointerMove, onPointerUp
+} = usePhotoMapViewport(useTemplateRef<HTMLElement>('viewportRef'), useTemplateRef<HTMLImageElement>('imageRef'))
 
-const pointers = new Map<number, { x: number; y: number }>()
-const lastPanPoint = ref<{ x: number; y: number } | null>(null)
-const lastPinchDistance = ref(0)
-
-const zoomText = computed(() => `${Math.round(scale.value * 100)}%`)
-const imageTransform = computed(
-  () =>
-    `translate(-50%, -50%) translate3d(${offset.value.x}px, ${offset.value.y}px, 0) scale(${scale.value})`
-)
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const getMapSrc = (item: CampusMapItem) => cachedSrcMap.value[item.id] || item.url
 
 const fallbackToRemote = (item: CampusMapItem) => {
@@ -68,110 +62,19 @@ const handleViewerImageError = () => {
   if (activeMap.value) fallbackToRemote(activeMap.value)
 }
 
-const maxPan = () => {
-  const el = viewportRef.value
-  if (!el) return { x: 240, y: 320 }
-  const k = Math.max(0, scale.value - 1)
-  return {
-    x: el.clientWidth * (0.5 + k * 0.9),
-    y: el.clientHeight * (0.5 + k * 0.9)
-  }
-}
-
-const clampOffset = (next: { x: number; y: number }) => {
-  const lim = maxPan()
-  return {
-    x: clamp(next.x, -lim.x, lim.x),
-    y: clamp(next.y, -lim.y, lim.y)
-  }
-}
-
-const resetView = () => {
-  scale.value = 1
-  offset.value = { x: 0, y: 0 }
-  lastPanPoint.value = null
-  lastPinchDistance.value = 0
-}
-
 const openMap = (map: CampusMapItem) => {
+  listScrollTop = mapList.value?.closest('.app-shell')?.scrollTop ?? 0
   activeMap.value = map
-  resetView()
 }
 
 const closeMap = () => {
   activeMap.value = null
-  resetView()
-  pointers.clear()
+  // 横竖屏切换会短暂压低列表最大滚动距离，即使背景锁定，浏览器也会截断 scrollTop。
+  const shell = mapList.value?.closest('.app-shell')
+  if (shell && shell.scrollTop !== listScrollTop) shell.scrollTop = listScrollTop
 }
 
-const zoomBy = (delta: number) => {
-  const nextScale = clamp(scale.value + delta, 1, 6)
-  scale.value = nextScale
-  if (nextScale <= 1) {
-    offset.value = { x: 0, y: 0 }
-  } else {
-    offset.value = clampOffset(offset.value)
-  }
-}
-
-const onWheel = (event: WheelEvent) => {
-  event.preventDefault()
-  zoomBy(event.deltaY < 0 ? 0.2 : -0.2)
-}
-
-const pointDistance = (a: { x: number; y: number }, b: { x: number; y: number }) =>
-  Math.hypot(a.x - b.x, a.y - b.y)
-
-const onPointerDown = (event: PointerEvent) => {
-  if (!activeMap.value) return
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
-  if (pointers.size === 1) {
-    lastPanPoint.value = { x: event.clientX, y: event.clientY }
-  } else if (pointers.size === 2) {
-    const values = [...pointers.values()]
-    lastPinchDistance.value = pointDistance(values[0], values[1])
-    lastPanPoint.value = null
-  }
-}
-
-const onPointerMove = (event: PointerEvent) => {
-  if (!activeMap.value || !pointers.has(event.pointerId)) return
-  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
-
-  if (pointers.size === 2) {
-    const values = [...pointers.values()]
-    const distance = pointDistance(values[0], values[1])
-    if (lastPinchDistance.value > 0) {
-      const ratio = distance / lastPinchDistance.value
-      const nextScale = clamp(scale.value * ratio, 1, 6)
-      scale.value = nextScale
-      offset.value = nextScale <= 1 ? { x: 0, y: 0 } : clampOffset(offset.value)
-    }
-    lastPinchDistance.value = distance
-    return
-  }
-
-  if (pointers.size === 1 && scale.value > 1 && lastPanPoint.value) {
-    const dx = event.clientX - lastPanPoint.value.x
-    const dy = event.clientY - lastPanPoint.value.y
-    offset.value = clampOffset({
-      x: offset.value.x + dx,
-      y: offset.value.y + dy
-    })
-    lastPanPoint.value = { x: event.clientX, y: event.clientY }
-  }
-}
-
-const onPointerUp = (event: PointerEvent) => {
-  pointers.delete(event.pointerId)
-  if (pointers.size < 2) lastPinchDistance.value = 0
-  if (pointers.size === 1) {
-    const only = [...pointers.values()][0]
-    lastPanPoint.value = { x: only.x, y: only.y }
-  }
-  if (pointers.size === 0) lastPanPoint.value = null
-}
+useModalOverlay(computed(() => !!activeMap.value), closeMap, '.campus-photo-map-view .viewer-shell')
 
 const openRaw = async () => {
   if (!activeMap.value) return
@@ -216,7 +119,7 @@ onMounted(() => {
       <p>缓存有效期 7 天，到期后会自动后台刷新。</p>
     </section>
 
-    <section class="maps-grid">
+    <section ref="mapList" class="maps-grid">
       <article v-for="item in maps" :key="item.id" class="map-card">
         <div class="map-cover">
           <img :src="getMapSrc(item)" :alt="item.title" loading="lazy" @error="handleCoverImageError(item)" />
@@ -231,7 +134,7 @@ onMounted(() => {
     </section>
 
     <div v-if="activeMap" class="viewer-overlay" @click.self="closeMap">
-      <div class="viewer-shell">
+      <div class="viewer-shell" role="dialog" aria-modal="true" :aria-label="activeMap.title">
         <div class="viewer-toolbar">
           <div class="viewer-title">
             <h3>{{ activeMap.title }}</h3>
@@ -259,18 +162,21 @@ onMounted(() => {
         <div
           ref="viewportRef"
           class="viewer-viewport"
-          @wheel="onWheel"
+          @wheel.prevent="onWheel"
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
           @pointerup="onPointerUp"
           @pointercancel="onPointerUp"
-          @pointerleave="onPointerUp"
+          @lostpointercapture="onPointerUp"
         >
           <img
+            ref="imageRef"
             class="viewer-image"
+            :class="{ 'animate-zoom': animateZoom }"
             :src="getMapSrc(activeMap)"
             :alt="activeMap.title"
             :style="{ transform: imageTransform }"
+            @load="measure"
             @error="handleViewerImageError"
             draggable="false"
           />
@@ -291,7 +197,7 @@ onMounted(() => {
     transparent 18%
   );
   min-height: 100vh;
-  padding: var(--ui-space-md) var(--ui-space-md) 100px;
+  padding: var(--ui-space-md) var(--ui-space-md) calc(var(--ui-space-md) + var(--app-safe-bottom, 0px));
   background: var(--ui-bg-gradient);
 }
 
@@ -402,6 +308,7 @@ onMounted(() => {
   inset: 0;
   z-index: 90;
   overscroll-behavior: none;
+  touch-action: none;
   background: color-mix(in oklab, var(--viewer-scrim) 86%, transparent 14%);
   display: flex;
   justify-content: center;
@@ -491,8 +398,12 @@ onMounted(() => {
   max-width: 100%;
   max-height: 100%;
   user-select: none;
+  pointer-events: none;
   transform-origin: center center;
-  /* 图片跟手：duration-fast 的一半（≈0.075s），保证拖拽/缩放零滞手感 */
+}
+
+/* 工具栏保留缩放动画，直接操控时不重启过渡。 */
+.viewer-image.animate-zoom {
   transition: transform calc(var(--ui-duration-fast) * 0.5) linear;
 }
 
@@ -510,7 +421,7 @@ onMounted(() => {
 /* ── 响应式：375 单列 / 768 双列 / 1024+ 双列且卡片更大 ── */
 @media (min-width: 768px) {
   .campus-photo-map-view {
-    padding: var(--ui-space-md) var(--ui-space-lg) 110px;
+    padding-inline: var(--ui-space-lg);
   }
 
   .maps-grid {

@@ -207,6 +207,7 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
         'ai-full': currentView === 'ai',
         'schedule-full': currentView === 'schedule',
         'module-host-full': currentView === 'more_module_host',
+        'photo-map-list': currentView === 'campus_map' && !state.initialBuildingId.value,
         'map-full': currentView === 'towergo' || currentView === 'campus_guide',
         'ios-safe': isIOSLike
       }"
