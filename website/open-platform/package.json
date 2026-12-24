@@ -1,0 +1,40 @@
+{
+  "name": "@mini-hbut/campus-sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Mini-HBUT campus login SDK and independently deployed first-party Playground reference",
+  "exports": {
+    "./browser": "./src/browser.js",
+    "./server": "./src/server.js"
+  },
+  "files": [
+    "src/browser.js",
+    "src/server.js",
+    "README.md",
+    "DEPLOYMENT.md",
+    "VERIFICATION.md",
+    "LICENSE",
+    "examples/club"
+  ],
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "start": "node playground/start.js",
+    "test": "node --test tests/*.test.js",
+    "build:games": "node playground/build-games.js",
+    "check": "node --check src/browser.js && node --check src/server.js && node --check playground/server.js",
+    "example:club": "node examples/club/server.js",
+    "test:browser": "node --test tests/browser.smoke.js",
+    "test:interop": "node --test tests/interop.smoke.js"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "jose": "6.2.3",
+    "openid-client": "6.9.1"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "license": "GPL-3.0-or-later"
+}

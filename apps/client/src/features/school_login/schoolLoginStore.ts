@@ -84,7 +84,9 @@ export const SHARED_FIELD_LABELS: Record<string, string> = {
   student_id: '学号（学校核验）',
   verified_at: '学校核验时间',
   approved_at: '授权时间',
-  device_id: '设备标识'
+  device_id: '设备标识',
+  app_open_id: '本应用专属编号',
+  first_party_game_account: '第一方游戏服务用核验学号和原玩家标识关联历史积分（不提供给网页）'
 }
 
 const DEFAULT_CLIENT_NAME = 'Mini-HBUT 新认证测试应用'
