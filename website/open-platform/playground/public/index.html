@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>湖工游乐场 · Mini-HBUT</title><link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head><body>
+<header><span class="brand"><span class="badge">湖</span> Mini-HBUT <small>校园开放平台</small></span><button id="logout" hidden>退出登录</button></header>
+<main>
+<section id="login" class="login"><p class="eyebrow">PLAYGROUND</p><h1>湖工游乐场</h1><p>同一个校园账号，同一份成长记录。</p><p>使用已经完成校园身份核验的 Mini-HBUT 客户端扫码，或在本机打开应用确认登录。未获得客户端授权时不能进入游戏。网页只收到应用专属编号及核验、批准时间；第一方游戏后台用核验学号与原玩家标识找回原积分，不向游戏网页发送学号。</p>
+<button id="signin" class="primary">使用 Mini-HBUT 登录</button><a id="download" href="https://hbut.6661111.xyz/#download" rel="noreferrer">还没有 Mini-HBUT？前往官方网站</a></section>
+<div id="status" role="status" aria-live="polite"></div>
+<section id="workspace" hidden>
+<div class="heading"><div><p class="eyebrow">YOUR CAMPUS ARCADE</p><h1>湖工游乐场</h1><p id="verified"></p></div><button id="refresh">刷新记录</button></div>
+<div class="metrics"><div><small>累计积分 XP</small><strong id="xp">—</strong></div><div><small>当前等级</small><strong id="level">—</strong></div><div><small>湖工币</small><strong id="coin">—</strong></div></div>
+<p id="updated" class="muted">未请求账户数据</p>
+<section class="box"><h2>游乐场</h2><p>正式积分和排行榜来自原游戏服务。未完成棋盘和本机最近记录只保存在当前设备、当前入口。</p><div id="games" class="games"></div><p id="launch-status" aria-live="polite"></p><div id="frame"></div></section>
+<div class="lower"><section class="box"><h2>全站经验榜</h2><ol id="rank"></ol><h2>经典校级历史榜</h2><p class="muted">兼容原有游戏榜，非 V2 独立竞技榜</p><select id="rank-game" aria-label="排行榜游戏"></select><ol id="legacy-rank"></ol></section>
+<section class="box"><h2>每日任务</h2><ul id="tasks"></ul><h2>积分记录</h2><ul id="ledger"></ul></section></div>
+</section>
+</main><footer>Mini-HBUT · 独立网页示范应用 · 正式数据以原游戏服务为准</footer></body></html>

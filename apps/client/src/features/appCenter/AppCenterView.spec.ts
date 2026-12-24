@@ -21,6 +21,7 @@ import { listen as listenTauriEvent } from '@tauri-apps/api/event'
 import { invokeNative } from '../../platform/native'
 import { ensureLocaleMessages, messages } from '../../utils/app_i18n'
 import AppCenterView from './AppCenterView.vue'
+import { launchApprovedApp } from './appLaunch'
 import {
   APP_CENTER_SCHOOL_LOGIN_EVENT,
   createAppCenterController,
@@ -559,4 +560,16 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
       expect(messages.ja[key], `ja 缺少 ${key}`).toBeTruthy()
     }
   })
+})
+
+it('approved standalone Playground opens the system browser, never the native app-center window, on desktop and mobile', async () => {
+  const openWindow = vi.fn()
+  const openExternalUrl = vi.fn().mockResolvedValue(true)
+  const entry = {...sampleEntry, appId:'mini-hbut-playground', launchUrl:'https://playground.hbut.site/', allowedOrigins:['https://playground.hbut.site']}
+  for (const isDesktop of [true,false]) {
+    expect(await launchApprovedApp(entry,{t:key=>key,notify:vi.fn(),openWindow,openExternalUrl,
+      isDesktopTauri:()=>isDesktop,isMobileTauri:()=>!isDesktop})).toBe('external')
+  }
+  expect(openWindow).not.toHaveBeenCalled()
+  expect(openExternalUrl).toHaveBeenCalledTimes(2)
 })

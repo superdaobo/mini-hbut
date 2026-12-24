@@ -92,6 +92,15 @@ describe('深链 / 二维码解析', () => {
 })
 
 describe('确认弹窗状态机', () => {
+  it('外部 OpenSDK 请求显示应用专属字段而非旧设备标识，仍等待手动确认', async () => {
+    mockInvoke.mockResolvedValueOnce({ ...detailOk, shared_fields: ['app_open_id', 'verified_at', 'approved_at', 'first_party_game_account'] })
+    await openSchoolLogin({ requestId: REQUEST_ID, code: CODE })
+    expect(schoolLoginState.phase).toBe('confirm')
+    expect(schoolLoginState.sharedFields).toEqual(['app_open_id', 'verified_at', 'approved_at', 'first_party_game_account'])
+    expect(schoolLoginState.canRememberApp).toBe(false)
+    expect(schoolLoginState.autoApproved).toBe(false)
+  })
+
   it('打开 → 读取详情 → 确认 → 先核验再批准 → 完成（显示复用 / 首次）', async () => {
     mockInvoke.mockResolvedValueOnce(detailOk)
     await openSchoolLogin({ requestId: REQUEST_ID, code: CODE })
@@ -100,7 +109,7 @@ describe('确认弹窗状态机', () => {
     expect(schoolLoginState.clientName).toBe('Mini-HBUT 新认证测试应用')
     expect(schoolLoginState.sharedFields).toEqual(['student_id', 'verified_at', 'approved_at', 'device_id'])
     expect(schoolLoginState.expiresIn).toBe(280)
-    expect(Object.keys(SHARED_FIELD_LABELS)).toEqual(['student_id', 'verified_at', 'approved_at', 'device_id'])
+    expect(Object.keys(SHARED_FIELD_LABELS)).toEqual(['student_id', 'verified_at', 'approved_at', 'device_id', 'app_open_id', 'first_party_game_account'])
 
     mockInvoke.mockResolvedValueOnce({
       ok: true,
@@ -311,6 +320,28 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
       focusAppWindow: true
     })
     expect(__hasPendingCodeForTest()).toBe(false)
+  })
+
+  it('SDK app scopes never silently approve, even with a legacy remembered app ID', async () => {
+    rememberAppLogin('2025000001', 'forum', '旧目录')
+    const sdkDetail = { ...detailOk, shared_fields: ['app_open_id', 'verified_at', 'approved_at'] }
+    mockInvoke.mockResolvedValueOnce(sdkDetail)
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: '2025000001' }
+    )
+    expect(schoolLoginState.phase).toBe('confirm')
+    expect(schoolLoginState.canRememberApp).toBe(false)
+    expect(mockInvoke).not.toHaveBeenCalledWith('identity_school_login_approve', expect.anything())
+    clearRememberedAppLogins('2025000001')
+    mockInvoke.mockReset()
+    closeSchoolLogin()
+    mockInvoke.mockResolvedValueOnce(sdkDetail)
+    await openSchoolLogin({ requestId: REQUEST_ID, code: CODE }, { source: 'app-center', appId: 'forum', studentId: '2025000001' })
+    expect(schoolLoginState.canRememberApp).toBe(false)
+    mockInvoke.mockResolvedValueOnce({ok: true, status: 'approved'})
+    await confirmSchoolLogin({remember: true})
+    expect(isAppLoginRemembered('2025000001', 'forum')).toBe(false)
   })
 
   it('应用中心已记住的应用全程保持 idle 静默批准且不抢主窗焦点；失败时自动聚焦主窗并转入错误态', async () => {
