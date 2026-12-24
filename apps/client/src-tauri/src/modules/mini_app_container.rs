@@ -584,6 +584,7 @@ async fn run_container_login_flow(
                 if let Some(map) = result.as_object_mut() {
                     map.insert("ok".to_string(), Value::Bool(true));
                 }
+                #[cfg(not(mobile))]
                 let _ = webview.unminimize();
                 let _ = webview.show();
                 let _ = webview.set_focus();
@@ -713,6 +714,7 @@ pub async fn mini_app_open(
     }
 
     if let Some(existing) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+        #[cfg(not(mobile))]
         let _ = existing.unminimize();
         let _ = existing.show();
         let _ = existing.set_focus();
