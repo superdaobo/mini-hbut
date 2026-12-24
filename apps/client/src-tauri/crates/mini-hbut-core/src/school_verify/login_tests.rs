@@ -416,7 +416,7 @@ fn detail_returns_only_known_public_fields() {
         200,
         json!({"ok": true, "status": "pending", "expires_in": 999_999,
                "client": {"name": "Mini-HBUT 新认证测试应用\u{0007}"},
-               "shared_fields": ["student_id", "verified_at", "approved_at", "device_id", "student_name"]}),
+               "shared_fields": ["student_id", "verified_at", "approved_at", "device_id", "app_open_id", "first_party_game_account", "student_name"]}),
     ))]);
     let detail = block_on(fetch_login_detail(&transport, REQUEST_ID, CODE));
     assert!(detail.ok, "{detail:?}");
@@ -426,7 +426,14 @@ fn detail_returns_only_known_public_fields() {
     );
     assert_eq!(
         detail.shared_fields,
-        vec!["student_id", "verified_at", "approved_at", "device_id"]
+        vec![
+            "student_id",
+            "verified_at",
+            "approved_at",
+            "device_id",
+            "app_open_id",
+            "first_party_game_account"
+        ]
     );
     assert_eq!(detail.expires_in, Some(3600));
     let (path, body) = &transport.requests()[0];

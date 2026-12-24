@@ -301,6 +301,7 @@
 
 <script>
 import Matter from 'matter-js'
+import { localSaveKey } from './utils/local_save_key.js'
 import { getLocalStorage } from '../../../_sdk/src/env.js'
 import { MiniHBUTGame, readLegacyModuleContext } from '../../../_sdk/src/index.js'
 import { HECHENG_HUGONGDA_ADAPTER } from './utils/game_sdk_adapter.js'
@@ -335,7 +336,9 @@ const LOGICAL_STAGE_HEIGHT = Math.round((LOGICAL_STAGE_WIDTH / REFERENCE_STAGE_W
 const MIN_EMBEDDED_STAGE_SCALE = 0.55
 const MODULE_HOST_BRIDGE_TYPE = 'mini-hbut:module-size'
 
+const saveKey = key => localSaveKey(key, typeof window === 'undefined' ? '' : window.name)
 const writeGameStorage = (key, value) => {
+  key = saveKey(key)
   const storage = getLocalStorage()
   try {
     if (value === null) storage?.removeItem(key)
@@ -659,6 +662,14 @@ export default {
     },
 
     resolveLogoPath(fileName) {
+      // Club distribution uses neutral text badges instead of unverified third-party marks.
+      if (import.meta.env.VITE_PLAYGROUND_TEXT_BADGES === '1') {
+        const school = this.schools.find(item => item.image === fileName)
+        const label = school?.short || '校园'
+        const color = school?.color || '#64748b'
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="58" fill="${color}"/><text x="60" y="60" fill="white" style="font: bold 25px sans-serif" text-anchor="middle" dominant-baseline="central">${label}</text></svg>`
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+      }
       return `${MODULE_LOGO_BASE}${fileName}`
     },
 
@@ -915,7 +926,7 @@ export default {
 
     loadGame() {
       try {
-        const raw = getLocalStorage()?.getItem('hbut_current_save')
+        const raw = getLocalStorage()?.getItem(saveKey('hbut_current_save'))
         if (!raw) return false
         const data = JSON.parse(raw)
         this.score = Number(data.score || 0)
@@ -987,7 +998,7 @@ export default {
 
     loadHistory() {
       try {
-        const raw = getLocalStorage()?.getItem('hbut_history')
+        const raw = getLocalStorage()?.getItem(saveKey('hbut_history'))
         if (raw) {
           this.historyRecords = JSON.parse(raw)
         }

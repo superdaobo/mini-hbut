@@ -35,6 +35,15 @@ export async function launchApprovedApp(
     notify(t('appCenter.toast.invalidUrl'), 'error')
     return 'invalid'
   }
+  // Dedicated campus approval uses a top-level system browser; the bridge may
+  // cross to student-auth's issuer. Never repurpose the main webview/IPC.
+  if (entry.appId === 'mini-hbut-playground') {
+    try {
+      if (await (context.openExternalUrl ?? openExternal)(entry.launchUrl)) return 'external'
+    } catch { /* keep the directory available on failure */ }
+    notify(t('appCenter.toast.openFailed').split('{name}').join(entry.name), 'error')
+    return 'failed'
+  }
   const payload: AppCenterOpenWindowPayload = {
     appId: entry.appId, title: entry.name, launchUrl: entry.launchUrl, allowedOrigins: [...entry.allowedOrigins]
   }

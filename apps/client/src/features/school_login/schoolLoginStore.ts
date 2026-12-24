@@ -84,7 +84,9 @@ export const SHARED_FIELD_LABELS: Record<string, string> = {
   student_id: '学号（学校核验）',
   verified_at: '学校核验时间',
   approved_at: '授权时间',
-  device_id: '设备标识'
+  device_id: '设备标识',
+  app_open_id: '本应用专属编号',
+  first_party_game_account: '第一方游戏服务用核验学号和原玩家标识关联历史积分（不提供给网页）'
 }
 
 const DEFAULT_CLIENT_NAME = 'Mini-HBUT 新认证测试应用'
@@ -246,6 +248,20 @@ export const openSchoolLogin = async (
       return
     }
 
+    // SDK contracts expose app_open_id, not raw legacy identity. Even a previously
+    // remembered app ID must display a fresh explicit confirmation.
+    if ((detail.shared_fields || []).includes('app_open_id')) {
+      silentInFlightRequestId = null
+      current = { requestId: request.requestId, code: request.code }
+      currentContext = { source, appId, studentId }
+      state.clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
+      state.sharedFields = (detail.shared_fields || []).filter((field) => field in SHARED_FIELD_LABELS)
+      state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
+      state.canRememberApp = false
+      state.phase = 'confirm'
+      invokeBestEffort('app_center_focus_main_window')
+      return
+    }
     const clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
     let approval: SchoolLoginApprovalPayload | null = null
     try {
@@ -306,7 +322,7 @@ export const openSchoolLogin = async (
   state.clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
   state.sharedFields = (detail.shared_fields || []).filter((field) => field in SHARED_FIELD_LABELS)
   state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
-  state.canRememberApp = eligibleForRemember
+  state.canRememberApp = eligibleForRemember && !(detail.shared_fields || []).includes('app_open_id')
   state.rememberAppChecked = false
   state.autoApproved = false
   state.phase = 'confirm'
@@ -318,7 +334,7 @@ export const confirmSchoolLogin = async (options?: { remember?: boolean }): Prom
   const approving = current
   const ctx = currentContext
   const clientName = state.clientName || DEFAULT_CLIENT_NAME
-  const shouldRemember = Boolean(options?.remember ?? state.rememberAppChecked)
+  const shouldRemember = state.canRememberApp && Boolean(options?.remember ?? state.rememberAppChecked)
   state.phase = 'approving'
   let result: SchoolLoginApprovalPayload | null = null
   try {
