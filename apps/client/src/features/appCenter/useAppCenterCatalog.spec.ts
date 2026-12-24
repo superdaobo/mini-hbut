@@ -474,6 +474,8 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     ])
     const openExternalUrl = vi.fn().mockResolvedValue(true)
     const outcome = await launchRecommendedApp(catalog.visibleApps.value[0], {
+      isDesktopTauri: () => false,
+      isMobileTauri: () => false,
       openExternalUrl,
       notify: vi.fn(),
       t: (k: string) => k

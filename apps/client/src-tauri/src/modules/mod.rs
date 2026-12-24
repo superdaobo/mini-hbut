@@ -21,6 +21,8 @@ pub mod chaoxing_checkin;
 pub mod chaoxing_embed;
 // 2026-10-19：图书馆预约 · 官方页面内嵌子 WebView（座位提交需 cxCaptcha 人工验证，纯接口不可行）
 pub mod library_reserve_embed;
+// #1536：湖工游乐场零 Tauri IPC 原生受控容器与原生授权桥
+pub mod mini_app_container;
 pub mod module_bundle;
 pub mod one_code;
 pub mod school_website_embed;

@@ -16,6 +16,7 @@ export interface AppLaunchServices {
   isDesktopTauri?: () => boolean
   isMobileTauri?: () => boolean
   openWindow?: (payload: AppCenterOpenWindowPayload) => Promise<unknown>
+  openMiniAppContainer?: (payload: AppCenterOpenWindowPayload) => Promise<unknown>
   openExternalUrl?: (url: string) => Promise<boolean>
 }
 
@@ -35,9 +36,33 @@ export async function launchApprovedApp(
     notify(t('appCenter.toast.invalidUrl'), 'error')
     return 'invalid'
   }
-  // Dedicated campus approval uses a top-level system browser; the bridge may
-  // cross to student-auth's issuer. Never repurpose the main webview/IPC.
+  // 湖工游乐场进入零 Tauri IPC 原生受控容器（#1536）：桌面与移动端都在 App 内全屏
+  // 加载精确 HTTPS 游乐场域名；仅非 Tauri 纯 Web 环境保留系统浏览器外部打开。
   if (entry.appId === 'mini-hbut-playground') {
+    const isNativeTauri =
+      (context.isDesktopTauri ?? isTauriDesktopRuntime)() ||
+      (context.isMobileTauri ?? isTauriMobileRuntime)()
+    if (isNativeTauri) {
+      const openContainer =
+        context.openMiniAppContainer ??
+        ((args: AppCenterOpenWindowPayload) => invokeNative('mini_app_open', { ...args }))
+      try {
+        const result = await openContainer({
+          appId: entry.appId,
+          title: entry.name || '湖工游乐场',
+          launchUrl: entry.launchUrl,
+          allowedOrigins: [...entry.allowedOrigins],
+          ...(context.desktopStudentId?.() ? { studentId: context.desktopStudentId() } : {})
+        })
+        if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
+          throw new Error('container rejected')
+        }
+        return 'window'
+      } catch {
+        notify(t('appCenter.toast.openFailed').split('{name}').join(entry.name), 'error')
+        return 'failed'
+      }
+    }
     try {
       if (await (context.openExternalUrl ?? openExternal)(entry.launchUrl)) return 'external'
     } catch { /* keep the directory available on failure */ }

@@ -562,14 +562,27 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
   })
 })
 
-it('approved standalone Playground opens the system browser, never the native app-center window, on desktop and mobile', async () => {
+it('approved standalone Playground opens the native controlled container (not external browser) on desktop and mobile', async () => {
   const openWindow = vi.fn()
+  const openMiniAppContainer = vi.fn().mockResolvedValue({ ok: true, windowLabel: 'mini-app-playground' })
   const openExternalUrl = vi.fn().mockResolvedValue(true)
-  const entry = {...sampleEntry, appId:'mini-hbut-playground', launchUrl:'https://playground.hbut.site/', allowedOrigins:['https://playground.hbut.site']}
+  const entry = {...sampleEntry, appId:'mini-hbut-playground', launchUrl:'https://playground.xn--vhq74jc2fzpchter27a.com/', allowedOrigins:['https://playground.xn--vhq74jc2fzpchter27a.com']}
   for (const isDesktop of [true,false]) {
-    expect(await launchApprovedApp(entry,{t:key=>key,notify:vi.fn(),openWindow,openExternalUrl,
-      isDesktopTauri:()=>isDesktop,isMobileTauri:()=>!isDesktop})).toBe('external')
+    expect(await launchApprovedApp(entry,{t:key=>key,notify:vi.fn(),openWindow,openMiniAppContainer,openExternalUrl,
+      isDesktopTauri:()=>isDesktop,isMobileTauri:()=>!isDesktop})).toBe('window')
   }
   expect(openWindow).not.toHaveBeenCalled()
-  expect(openExternalUrl).toHaveBeenCalledTimes(2)
+  expect(openMiniAppContainer).toHaveBeenCalledTimes(2)
+  expect(openExternalUrl).not.toHaveBeenCalled()
+})
+
+it('Playground falls back to system browser only outside Tauri (plain web)', async () => {
+  const openWindow = vi.fn()
+  const openMiniAppContainer = vi.fn()
+  const openExternalUrl = vi.fn().mockResolvedValue(true)
+  const entry = {...sampleEntry, appId:'mini-hbut-playground', launchUrl:'https://playground.xn--vhq74jc2fzpchter27a.com/', allowedOrigins:['https://playground.xn--vhq74jc2fzpchter27a.com']}
+  expect(await launchApprovedApp(entry,{t:key=>key,notify:vi.fn(),openWindow,openMiniAppContainer,openExternalUrl,
+    isDesktopTauri:()=>false,isMobileTauri:()=>false})).toBe('external')
+  expect(openMiniAppContainer).not.toHaveBeenCalled()
+  expect(openExternalUrl).toHaveBeenCalledWith(entry.launchUrl)
 })
