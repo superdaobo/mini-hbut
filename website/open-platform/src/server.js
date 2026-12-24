@@ -4,10 +4,22 @@ import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { createHash, randomBytes } from 'node:crypto'
 
 const MAX_AGE = 300_000
+const DEFAULT_MAX_TTL = 8 * 60 * 60 * 1000
+const DEFAULT_IDLE_TTL = 15 * 60 * 1000
+const DEFAULT_HEARTBEAT_INTERVAL = 60_000
+const IDLE_TOUCH_REMAINING_MS = 5 * 60 * 1000
+const RENEW_TIMEOUT_MS = 8_000
+const REVOKE_TIMEOUT_MS = 2_000
 const opaque = () => randomBytes(32).toString('base64url')
 const publicId = /^oid_[0-9a-f]{64}$/
 const time = (x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(x) ? Date.parse(x) : NaN
 const validTimes = (c, now) => [c.iat, c.nbf, c.exp].every(Number.isSafeInteger) && c.iat <= now/1000 + 5 && c.nbf <= now/1000 + 5 && c.exp > c.iat && c.exp - c.iat <= 300 && c.exp * 1000 > now
+
+// 环境变量或 options 中的毫秒数：非数字回退默认值，越界收敛到安全上下限。
+function boundedTtl(value, fallback, min, max) {
+  const n = value === undefined || value === '' ? NaN : Number(value)
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
+}
 
 function exactHttps(value, label, local) {
   const url = new URL(value)
@@ -25,7 +37,12 @@ function configuration(options) {
   if (base.pathname !== '/' || base.search || issuer.search) throw new Error('publicUrl must be an origin; issuer must not contain query')
   if (!options.clientId || !options.clientSecret || options.clientSecret.length < 16) throw new Error('A registered confidential client is required')
   const origin = base.origin
-  return { ...options, local, issuer, origin, redirectUri: origin + '/auth/callback', secure: base.protocol === 'https:' }
+  const env = options.env ?? process.env
+  const sessionMaxTtlMs = boundedTtl(options.sessionMaxTtlMs ?? env.BFF_SESSION_MAX_TTL_MS, DEFAULT_MAX_TTL, 60_000, 24 * 60 * 60 * 1000)
+  const sessionIdleTtlMs = Math.min(sessionMaxTtlMs, boundedTtl(options.sessionIdleTtlMs ?? env.BFF_SESSION_IDLE_TTL_MS, DEFAULT_IDLE_TTL, 10_000, DEFAULT_MAX_TTL))
+  const heartbeatIntervalMs = boundedTtl(options.heartbeatIntervalMs ?? env.BFF_HEARTBEAT_INTERVAL_MS, DEFAULT_HEARTBEAT_INTERVAL, 5_000, sessionIdleTtlMs)
+  return { ...options, local, issuer, origin, redirectUri: origin + '/auth/callback', secure: base.protocol === 'https:',
+    sessionMaxTtlMs, sessionIdleTtlMs, heartbeatIntervalMs }
 }
 
 export async function createProvider(options) {
@@ -42,6 +59,21 @@ export async function createProvider(options) {
   }
   oidc.enableNonRepudiationChecks(config)
   const jwks = createRemoteJWKSet(new URL(metadata.jwks_uri))
+  // 与授权码交换一致的 game_access_token 验签标准（有效期不得超过 300s）。
+  const verifyGameToken = async token => {
+    const { payload } = await jwtVerify(token, jwks, {
+      issuer: metadata.issuer, audience: 'mini-hbut-game-api', algorithms: ['RS256'],
+      requiredClaims: ['sub', 'exp', 'iat', 'nbf', 'jti', 'client_id']
+    })
+    if (payload.client_id !== c.clientId || payload.aud !== 'mini-hbut-game-api' ||
+        payload.scope !== 'game.play' || payload.token_use !== 'game_access' ||
+        payload.hbut_verification_method !== 'school_verify' || !payload.sub ||
+        typeof payload.hbut_student_id !== 'string' || !/^\d{10}$/.test(payload.hbut_student_id) ||
+        !validTimes(payload, Date.now())) {
+      throw new Error('Invalid game authorization')
+    }
+    return payload
+  }
 
   return {
     async start(tx) {
@@ -64,22 +96,39 @@ export async function createProvider(options) {
       let gameGrant
       if (c.playground === true) {
         if (typeof tokens.game_access_token !== 'string') throw new Error('Game authorization missing')
-        const { payload } = await jwtVerify(tokens.game_access_token, jwks, {
-          issuer: metadata.issuer, audience: 'mini-hbut-game-api', algorithms: ['RS256'],
-          requiredClaims: ['sub', 'exp', 'iat', 'nbf', 'jti', 'client_id']
-        })
-        if (payload.client_id !== c.clientId || payload.aud !== 'mini-hbut-game-api' ||
-            payload.scope !== 'game.play' || payload.token_use !== 'game_access' ||
-            payload.hbut_verification_method !== 'school_verify' || !payload.sub ||
-            typeof payload.hbut_student_id !== 'string' || !/^\d{10}$/.test(payload.hbut_student_id) ||
-            !validTimes(payload, Date.now())) {
-          throw new Error('Invalid game authorization')
-        }
+        const payload = await verifyGameToken(tokens.game_access_token)
+        const renewHandle = typeof tokens.game_renew_handle === 'string' && tokens.game_renew_handle ? tokens.game_renew_handle : undefined
         gameGrant = { token: tokens.game_access_token, expires: payload.exp * 1000,
-          studentId: payload.hbut_student_id, subject: payload.sub }
+          studentId: payload.hbut_student_id, subject: payload.sub, ...(renewHandle ? { renewHandle } : {}) }
       }
       // 不返回任何 OIDC Access/Refresh Token 给浏览器或一般社团业务。
       return { claims, gameGrant }
+    },
+    // 服务端持 renewHandle 向 student-auth 换取新的短时 game_access_token；失败抛错由上层拒绝请求。
+    async renewGameGrant(session) {
+      const renewHandle = session?.gameGrant?.renewHandle
+      if (typeof renewHandle !== 'string' || !renewHandle) return null
+      const response = await fetch(c.issuer.origin + '/oidc/open-sdk/renew-game-grant', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(RENEW_TIMEOUT_MS),
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ client_id: c.clientId, client_secret: c.clientSecret, renew_handle: renewHandle })
+      })
+      if (!response.ok) throw new Error('Game grant renewal failed: ' + response.status)
+      const body = await response.json()
+      if (!body || typeof body.game_access_token !== 'string') throw new Error('Game grant renewal missing token')
+      const payload = await verifyGameToken(body.game_access_token)
+      const nextHandle = typeof body.game_renew_handle === 'string' && body.game_renew_handle ? body.game_renew_handle : renewHandle
+      return { token: body.game_access_token, expires: payload.exp * 1000,
+        studentId: payload.hbut_student_id, subject: payload.sub, renewHandle: nextHandle }
+    },
+    // 会话注销时撤销续签句柄；尽力而为，不阻塞浏览器响应。
+    async revokeGameGrant(renewHandle) {
+      if (typeof renewHandle !== 'string' || !renewHandle) return
+      await fetch(c.issuer.origin + '/oidc/open-sdk/revoke-game-grant', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ client_id: c.clientId, client_secret: c.clientSecret, renew_handle: renewHandle })
+      }).catch(() => {})
     }
   }
 }
@@ -132,19 +181,82 @@ export async function createCampusAuth(options, provider) {
   const router = express.Router()
   router.use(noCache)
 
+  const deadline = s => Math.min(s.idleExpiresAt, s.maxExpiresAt)
+  const touch = (s, now, force = false) => {
+    if (force || deadline(s) - now < IDLE_TOUCH_REMAINING_MS) {
+      s.idleExpiresAt = Math.min(s.maxExpiresAt, now + c.sessionIdleTtlMs)
+    }
+    s.expires = deadline(s)
+  }
   const prune = (map) => {
     const now = Date.now()
-    for (const [id, value] of map) if (value.expires <= now) map.delete(id)
+    for (const [id, value] of map) {
+      const exp = value.idleExpiresAt !== undefined ? deadline(value) : value.expires
+      if (exp <= now) map.delete(id)
+    }
   }
   const sessionFor = (req) => {
     prune(sessions)
-    return sessions.get(cookies(req).get(sessionName))
+    const s = sessions.get(cookies(req).get(sessionName))
+    if (s && (s.maxExpiresAt <= Date.now() || s.idleExpiresAt <= Date.now())) {
+      destroySession(cookies(req).get(sessionName))
+      return undefined
+    }
+    return s
+  }
+  // 删除会话时同步清空票据/授权别名映射，并在后台撤销上游续签句柄。
+  const destroySession = (id) => {
+    const s = sessions.get(id)
+    if (!s) return
+    sessions.delete(id)
+    s.game?.tickets?.clear()
+    s.game?.grants?.clear()
+    const revoke = options.revokeGameGrant ?? p.revokeGameGrant?.bind(p)
+    if (revoke && s.gameGrant?.renewHandle) {
+      Promise.resolve().then(() => revoke(s.gameGrant.renewHandle)).catch(() => {})
+    }
   }
   const requireOrigin = (req, res, next) => req.get('origin') === c.origin
     ? next() : error(res, 403, 'ORIGIN_REJECTED')
-  const requireSession = (req, res, next) => {
+
+  // 单次续签 single-flight，避免并发业务请求同时消耗 renew_handle 造成冲突。
+  const renewGameGrantFor = (session) => {
+    if (session.renewing) return session.renewing
+    const adapter = options.renewGameGrant ?? p.renewGameGrant?.bind(p)
+    session.renewing = (async () => {
+      try {
+        if (typeof adapter !== 'function') return null
+        const grant = await adapter(session)
+        if (!grant || typeof grant.token !== 'string' || !(grant.expires > Date.now())) return null
+        session.gameGrant = grant
+        return grant
+      } catch {
+        return null
+      } finally {
+        session.renewing = null
+      }
+    })()
+    return session.renewing
+  }
+
+  // 游戏凭证续签职责放在这里：game-proxy 在其后仍检查 gameGrant.expires，无需改动 game-proxy。
+  const requireSession = async (req, res, next) => {
     const session = sessionFor(req)
-    if (!session) return error(res, 401, 'APP_APPROVAL_REQUIRED')
+    if (!session) {
+      res.clearCookie(sessionName, cookieOptions)
+      return error(res, 401, 'APP_APPROVAL_REQUIRED')
+    }
+    if (c.playground === true && session.gameGrant && session.gameGrant.expires <= Date.now()) {
+      const renewed = await renewGameGrantFor(session)
+      // 续签期间会话可能已被 logout 或达到闲置/总时长上限回收。
+      if (!sessionFor(req)) return error(res, 401, 'APP_APPROVAL_REQUIRED')
+      if (!renewed || session.gameGrant.expires <= Date.now()) {
+        return session.gameGrant.renewHandle || options.renewGameGrant
+          ? error(res, 503, 'GAME_GRANT_RENEWAL_UNAVAILABLE')
+          : error(res, 401, 'APP_APPROVAL_REQUIRED')
+      }
+    }
+    touch(session, Date.now())
     req.campus = session
     next()
   }
@@ -154,7 +266,7 @@ export async function createCampusAuth(options, provider) {
     prune(transactions)
     const prior = cookies(req).get(txName)
     transactions.delete(prior)
-    sessions.delete(cookies(req).get(sessionName))
+    destroySession(cookies(req).get(sessionName))
     res.clearCookie(sessionName, cookieOptions)
     if (transactions.size >= maxTransactions) return error(res, 503, 'TRY_LATER')
     const tx = { state: oidc.randomState(), nonce: oidc.randomNonce(), verifier: oidc.randomPKCECodeVerifier(),
@@ -195,15 +307,18 @@ export async function createCampusAuth(options, provider) {
       transactions.delete(txId)
       const identity = readApproval(result.claims, now)
       if (c.playground === true && (!result.gameGrant || result.gameGrant.expires <= now)) throw new Error('No game grant')
-      const expires = Math.min(identity.expires, now + MAX_AGE, result.gameGrant?.expires ?? Infinity)
+      // identity.exp 与 gameGrant.expires 只校验签发时刻新鲜度，不再钉死长会话截止时间。
+      const maxExpiresAt = now + c.sessionMaxTtlMs
+      const idleExpiresAt = Math.min(maxExpiresAt, now + c.sessionIdleTtlMs)
       prune(sessions)
-      sessions.delete(cookies(req).get(sessionName))
+      destroySession(cookies(req).get(sessionName))
       if (sessions.size >= maxSessions) throw new Error('Session capacity exceeded')
       const sessionId = opaque()
-      sessions.set(sessionId, { ...identity, expires, gameGrant: c.playground === true ? result.gameGrant : undefined,
+      sessions.set(sessionId, { ...identity, maxExpiresAt, idleExpiresAt, expires: idleExpiresAt,
+        gameGrant: c.playground === true ? result.gameGrant : undefined,
         // 可由第一方游戏宿主在同一会话内持有短期票据映射。
         game: { tickets: new Map(), grants: new Map() } })
-      res.cookie(sessionName, sessionId, { ...cookieOptions, maxAge: expires - now })
+      res.cookie(sessionName, sessionId, { ...cookieOptions, maxAge: maxExpiresAt - now })
       return res.redirect(303, '/')
     } catch {
       return reject('/?auth=failed')
@@ -213,10 +328,20 @@ export async function createCampusAuth(options, provider) {
   router.get('/session', (req, res) => {
     const s = sessionFor(req)
     return s ? res.json({ authenticated: true, open_id: s.open_id, verification: s.verification,
-      session_expires_at: new Date(s.expires).toISOString() }) : res.json({ authenticated: false })
+      session_expires_at: new Date(deadline(s)).toISOString(),
+      idle_expires_at: new Date(s.idleExpiresAt).toISOString(),
+      max_expires_at: new Date(s.maxExpiresAt).toISOString(),
+      heartbeat_interval_ms: c.heartbeatIntervalMs }) : res.json({ authenticated: false })
+  })
+  router.post('/heartbeat', requireSession, requireOrigin, (req, res) => {
+    const s = req.campus
+    touch(s, Date.now(), true)
+    return res.json({ ok: true, session_expires_at: new Date(deadline(s)).toISOString(),
+      idle_expires_at: new Date(s.idleExpiresAt).toISOString(),
+      max_expires_at: new Date(s.maxExpiresAt).toISOString() })
   })
   router.post('/logout', requireOrigin, (req, res) => {
-    sessions.delete(cookies(req).get(sessionName))
+    destroySession(cookies(req).get(sessionName))
     transactions.delete(cookies(req).get(txName))
     res.clearCookie(sessionName, cookieOptions).clearCookie(txName, cookieOptions)
     return res.json({ authenticated: false })
