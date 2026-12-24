@@ -22,7 +22,7 @@
 <path class="arr" d="M774 368H806"/><path class="arr" d="M774 422H806"/>
 <rect x="807" y="339" width="385" height="52" class="box"/><text x="821" y="360" class="h">电脑网页：打开手机扫码卡片</text><text x="821" y="380" class="small">应用中心 / 设置 → 登录与安全</text>
 <rect x="807" y="404" width="385" height="52" class="box"/><text x="821" y="425" class="h">同手机：网页按钮唤起 App</text><text x="821" y="445" class="small">冷/热启动均走已有深链</text>
-<path class="arr" d="M999 456V487"/>
+<path class="arr" d="M999 456V487"/><path class="arr" d="M1192 365H1202V537H1193"/>
 <rect x="806" y="488" width="386" height="100" rx="14" fill="#e4f5ee" stroke="#76b4a4" stroke-width="1.5"/><text x="822" y="519" class="h">App：核对应用名 → 明确批准</text><text x="822" y="545" class="t">设备签名 + B1 校务核验</text><text x="822" y="567" class="small">拒绝、过期、无设备都不能放行</text>
 <path class="yes" d="M806 537H775"/><text x="780" y="526" font-size="12" fill="#108670">批准</text>
 <rect x="435" y="488" width="339" height="100" class="box"/><text x="451" y="519" class="h">身份服务核实 Casdoor 主账号</text><text x="451" y="545" class="t">仅给该应用编号与必要授权</text><text x="451" y="567" class="small">普通 Casdoor SSO ≠ 批准</text>

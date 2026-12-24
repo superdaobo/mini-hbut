@@ -1,4 +1,5 @@
 import express from 'express'
+import { rateLimit } from 'express-rate-limit'
 import { existsSync, realpathSync } from 'node:fs'
 import { resolve, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,7 +42,11 @@ export async function createPlayground(options, dependencies = {}) {
     app.use('/games/' + id, auth.requireSession, express.static(path, { dotfiles: 'deny', fallthrough: false,
       setHeaders(res) { res.set('Cache-Control', 'no-store') } }))
   }
-  app.get('/assets/campus-sdk.js', (_req, res) => res.sendFile(browserSdk))
+  // Global per-process burst cap protects static file I/O even behind a private reverse proxy.
+  // Do not trust incoming forwarded IP headers or use user-controlled keys.
+  app.get('/assets/campus-sdk.js', rateLimit({ windowMs: 60000, limit: 1800,
+    keyGenerator: () => 'sdk-asset', standardHeaders: 'draft-7', legacyHeaders: false }),
+    (_req, res) => res.sendFile(browserSdk))
   app.use(express.static(root, { dotfiles: 'deny' }))
   app.use((_req, res) => res.status(404).json({ error: 'NOT_FOUND' }))
   app.use((error, _req, res, _next) => {

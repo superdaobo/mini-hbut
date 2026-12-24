@@ -30,7 +30,7 @@ App 内「应用中心」与「设置 → 登录与安全」的正式扫码卡�
 - 提交组织内应用仓的固定完整 commit，再提交 slot PR；管理员审批后按 commit 构建 Linux/amd64、记录镜像 digest；仅验证清单的 CI 不等于部署。
 - 独立 HTTPS 域名（申请名建议 `playground.hbut.site`，审批前不可当已存在）；`PUBLIC_URL` 必须为该 origin，不能带路径前缀。回调精确为 `https://<批准的域名>/auth/callback`。
 - 根目录构建上下文，使用 `website/open-platform/Dockerfile`；它包含 SDK、两款 Vite 游戏源码和旧游戏 SDK，先构建资源再做运行阶段镜像。组织发行版使用通用文字色块，不假定有权重新分发第三方学校标志。原 App 资产不改。
-- FDL 内部分容器 HTTP 8080，`BIND_HOST=0.0.0.0` **只用于隔离容器网络**，不映射宿主机端口；HTTPS 由平台代理。不挂共享盘、不挂 docker.sock。另有 `GET /health` 仅本地存活检查，不查外部服务。
+- FDL 内部分容器 HTTP 8080，`BIND_HOST=0.0.0.0` **只用于隔离容器网络**，不映射宿主机端口；HTTPS 由平台代理。不挂共享盘、不挂 docker.sock。公共 SDK 静态文件由应用本身按进程限频，不信任客户端伪造的转发来源；真实边缘层仍应设置独立请求限频。另有 `GET /health` 仅本地存活检查，不查外部服务。
 - Node 24 支持 `NODE_USE_ENV_PROXY=1`；FDL 出口若经代理，注入 HTTPS_PROXY / HTTP_PROXY / NO_PROXY，目标仅核实过的 student-auth 与游戏服务 HTTPS origin。确认两者真实发现文档/JWKS 与资源网络可达性；若 FDL 出口代理不允许访问，找管理员提供合规路由，不关闭 TLS/改私有地址绕过。
 - 单实例、无持久化卷、初始建议 256M/0.5 CPU；短期会话在内存，容器重启或滚动更新会要求重新批准；已有正式积分仍在原资源服务，不丢账本。测试后测资源水位。
 - FDL 的普通公开无登录、一般 SSO/gateway 和 Mini-HBUT 明确批准语义不同，专用插槽访问类型须由平台管理员明确批准；不直接写生产配置。
@@ -43,3 +43,5 @@ App 内「应用中心」与「设置 → 登录与安全」的正式扫码卡�
 5. 发版改源仓固定 commit 和 version，管理员按新 digest 滚动替换单实例；回退恢复上一 digest，仅会话重授，不做原玩家数据回滚。移除插槽和新 client 可停止网页入口，保留旧游戏和账户。
 
 **当前不等于线上已部署**：Windows 本机没有 NAS Docker 验收；真实的组织审批、镜像部署、网络代理、Casdoor 配置和实机系统拍摄/唤起由部署方确认。
+
+本次选定回归：客户端 122、身份服务 47、独立社团源码两款游戏真实构建及 Node/Chromium 验证均通过，Node24 注入出口代理本机冒烟通过。容器镜像尚需 FDL 实际构建与资源复验。

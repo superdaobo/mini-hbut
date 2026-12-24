@@ -111,6 +111,8 @@ test('Playground full HTTP path with same synthetic fixture ledger, no guest, no
   const oldRead=async()=> (await (await fetch(upstreamOrigin+prefix+'/me/wallet',{headers:{Authorization:'Bearer '+nativeFixtureGrant}})).json()).wallet.xp_total
   const oldHistory=async()=> (await (await fetch(upstreamOrigin+prefix+'/me/wallet/ledger',{headers:{Authorization:'Bearer '+nativeFixtureGrant}})).json()).items
   assert.deepEqual(await (await web(origin,jar,'/health')).json(),{status:'ok'})
+  const sdkAsset=await web(origin,jar,'/assets/campus-sdk.js')
+  assert.equal(sdkAsset.status,200); assert.ok(sdkAsset.headers.get('ratelimit'))
   assert.equal(await oldRead(),100)
   assert.equal((await oldHistory())[0].entry_id,'before-web')
   assert.equal((await web(origin,jar,'/games/hbut_stack/index.html')).status,401)
@@ -189,6 +191,7 @@ test('ordinary external club: implementation returns its own stable receipt only
   const issuer=await fixtureIssuer(t),origin=await bindApp(t,issuer,{clientId:'club-test'},createClub)
   const a=new Map(),b=new Map()
   const signup=jar=>web(origin,jar,'/signup',{method:'POST'})
+  const sdkAsset=await web(origin,a,'/campus.js'); assert.equal(sdkAsset.status,200); assert.ok(sdkAsset.headers.get('ratelimit'))
   assert.equal((await signup(a)).status,401)
   assert.equal((await login(t,issuer,origin,a)).done.headers.get('location'),'/')
   const first=await (await signup(a)).json()
