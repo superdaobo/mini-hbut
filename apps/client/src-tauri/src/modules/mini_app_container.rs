@@ -402,7 +402,8 @@ async fn fetch_bff_session(
     sync_set_cookies_to_webview(webview, &resp, &Url::parse(&url).unwrap());
     let mut body: Value = resp.json().await.map_err(|e| e.to_string())?;
     if let Some(map) = body.as_object_mut() {
-        map.entry("http_status".to_string()).or_insert(Value::from(status));
+        map.entry("http_status".to_string())
+            .or_insert(Value::from(status));
     }
     Ok(body)
 }
@@ -503,7 +504,8 @@ async fn perform_bridge_action(app: AppHandle, action: String, payload: Option<V
                 Ok(mut value) => {
                     if let Some(map) = value.as_object_mut() {
                         map.entry("ok".to_string()).or_insert(Value::Bool(true));
-                        map.entry("authenticated".to_string()).or_insert(Value::Bool(true));
+                        map.entry("authenticated".to_string())
+                            .or_insert(Value::Bool(true));
                     }
                     value
                 }
@@ -576,10 +578,7 @@ async fn run_container_login_flow(
         {
             return Err("容器窗口已关闭".to_string());
         }
-        if let Some(current_url) = webview
-            .url()
-            .ok()
-        {
+        if let Some(current_url) = webview.url().ok() {
             if current_url.origin().ascii_serialization() == PLAYGROUND_ORIGIN {
                 let query = current_url.query().unwrap_or("");
                 if query.contains("auth=denied") {
@@ -945,7 +944,8 @@ mod tests {
         assert_eq!(ok_env["data"]["authenticated"], true);
         assert!(ok_env.get("session_expires_at").is_none());
 
-        let fail_env = build_auth_bridge_envelope("req_2", &json!({ "authenticated": false, "ok": true }));
+        let fail_env =
+            build_auth_bridge_envelope("req_2", &json!({ "authenticated": false, "ok": true }));
         assert_eq!(fail_env["ok"], false);
         assert_eq!(fail_env["status"], 401);
     }
