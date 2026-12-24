@@ -13,6 +13,25 @@ const err = (res, status, code) => {
 }
 const opaqueKey = /^[a-zA-Z0-9_-]{16,128}$/
 const routeId = /^[a-zA-Z0-9_-]{8,128}$/
+const num = value => Number.isSafeInteger(value) && value >= 0 ? value : 0
+const finiteNum = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
+const optionalInt = value => value === undefined || value === null ? null : num(value)
+const optionalNum = value => value === undefined || value === null ? null : finiteNum(value)
+const safeName = (value, fallback) => typeof value === 'string' && value.length > 0 && value.length <= 48 &&
+  !/\d{10}/.test(value) && /^[\p{L}\p{N} _.·-]+$/u.test(value) ? value : fallback
+const safeText = (value, max = 80) => {
+  if (typeof value !== 'string') return ''
+  const text = value.trim()
+  return text && text.length <= max && !/\d{10}/.test(text) ? text : ''
+}
+const profileOf = payload => {
+  const data = payload?.data
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    return data.profile && typeof data.profile === 'object' ? data.profile : data
+  }
+  if (payload?.profile && typeof payload.profile === 'object') return payload.profile
+  return payload && typeof payload === 'object' ? payload : {}
+}
 
 function clean(value, grant) {
   if (Array.isArray(value)) return value.map(v => clean(v, grant))
@@ -125,6 +144,17 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
     router.get(resource, wrap(async (req, res) =>
       forward(req, res, await send(req, resource, { bearer: granted(req), query: queryText(req) }))))
   }
+  // 游戏上下文只返回展示所需字段，绝不透传学号、内部用户 ID 或任何令牌。
+  router.get('/me/play-context', wrap(async (req, res) => {
+    const result = await send(req, '/me/profile', { bearer: granted(req) })
+    if (!result.ok || result.data?.success === false) return forward(req, res, result)
+    const profile = profileOf(result.data)
+    return res.set('X-Game-Platform-Protocol', '1').json({
+      class_name: safeText(profile.class_name, 48),
+      school_name: safeText(profile.school_name, 64) || '湖北工业大学',
+      player_name: safeName(profile.player_name, '')
+    })
+  }))
 
   router.post('/sessions', wrap(async (req, res) => {
     const { ticket, game_id } = req.body || {}
@@ -182,8 +212,8 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
     if (scope === 'class') {
       // Read class only from the current actor's first-party profile, never the browser.
       const profile = await send(req, '/me/profile', { bearer: granted(req) })
-      const className = profile.data.class_name
-      if (!profile.ok || typeof className !== 'string' || !className.trim()) return err(res, 422, 'CLASS_UNAVAILABLE')
+      const className = safeText(profileOf(profile.data).class_name, 48)
+      if (!profile.ok || profile.data?.success === false || !className) return err(res, 422, 'CLASS_UNAVAILABLE')
       qs.set('class_name', className)
     }
     const result = await send(req, '/api/game-rank/leaderboard', { query: qs.toString() })
@@ -191,16 +221,63 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
     const data = result.data.data ?? result.data
     const rows = data.leaderboard ?? data.entries
     if (!Array.isArray(rows)) return err(res, 502, 'BAD_LEGACY_BOARD')
-    const num = v => Number.isSafeInteger(v) && v >= 0 ? v : 0
-    const safeName = (v, fallback) => typeof v === 'string' && v.length > 0 && v.length <= 48 &&
-      !/\d{10}/.test(v) && /^[\p{L}\p{N} _.·-]+$/u.test(v) ? v : fallback
-    const entries = rows.slice(0,20).map((row,i)=>({
-      rank: num(row.rank) || i+1, score: num(scope === 'class_total' ? row.total_score : row.score),
-      player_name: safeName(row.player_name,'湖工学子'),
-      ...(scope==='class_total'?{class_name:safeName(row.class_name,'未公开班级')}:{is_self:row.student_id===req.campus.gameGrant.studentId}),
-      ...(Number.isSafeInteger(row.max_level)?{metric:{value:row.max_level}}:{})
+    const isClassTotal = scope === 'class_total'
+    const usedRanks = new Set()
+    // 仅保留展示字段并生成唯一脱敏引用，确保响应中绝不出现学号等身份信息。
+    const leaderboard = rows.slice(0, 20).map((row, index) => {
+      let rank = num(row.rank) || index + 1
+      while (usedRanks.has(rank)) rank += 1
+      usedRanks.add(rank)
+      return {
+        rank,
+        player_name: safeName(row.player_name, '湖工学子'),
+        class_name: safeText(row.class_name, 48) || '未公开班级',
+        score: num(isClassTotal ? row.total_score : row.score),
+        max_level: Number.isSafeInteger(row.max_level) && row.max_level >= 0 ? row.max_level : null,
+        duration_ms: Number.isSafeInteger(row.duration_ms) && row.duration_ms >= 0 ? row.duration_ms : null,
+        total_score: optionalInt(row.total_score),
+        player_count: optionalInt(row.player_count),
+        avg_score: optionalNum(row.avg_score),
+        is_self: !isClassTotal && row.student_id === req.campus.gameGrant.studentId,
+        player_ref: 'legacy-rank-' + rank
+      }
+    })
+    const entries = leaderboard.map(row => ({
+      rank: row.rank,
+      score: row.score,
+      player_name: row.player_name,
+      class_name: row.class_name,
+      max_level: row.max_level,
+      duration_ms: row.duration_ms,
+      player_ref: row.player_ref,
+      ...(isClassTotal
+        ? {
+            ...(row.total_score !== null ? { total_score: row.total_score } : {}),
+            ...(row.player_count !== null ? { player_count: row.player_count } : {}),
+            ...(row.avg_score !== null ? { avg_score: row.avg_score } : {})
+          }
+        : { is_self: row.is_self }),
+      ...(row.max_level !== null ? { metric: { value: row.max_level } } : {})
     }))
-    return res.json({success:true,source:'legacy_official',board:'classic',scope_applied:scope,entries})
+    const rawPlayer = data.player ?? data.my_rank ?? data.myRank ?? null
+    const player = rawPlayer && typeof rawPlayer === 'object' ? {
+      rank: num(rawPlayer.rank) || null,
+      score: num(rawPlayer.score),
+      player_name: safeName(rawPlayer.player_name, '湖工学子'),
+      class_name: safeText(rawPlayer.class_name, 48) || '',
+      max_level: Number.isSafeInteger(rawPlayer.max_level) && rawPlayer.max_level >= 0 ? rawPlayer.max_level : null,
+      duration_ms: Number.isSafeInteger(rawPlayer.duration_ms) && rawPlayer.duration_ms >= 0 ? rawPlayer.duration_ms : null,
+      class_rank: Number.isSafeInteger(rawPlayer.class_rank) && rawPlayer.class_rank > 0 ? rawPlayer.class_rank : null,
+      school_rank: Number.isSafeInteger(rawPlayer.school_rank) && rawPlayer.school_rank > 0 ? rawPlayer.school_rank : null,
+      class_total_rank: Number.isSafeInteger(rawPlayer.class_total_rank) && rawPlayer.class_total_rank > 0 ? rawPlayer.class_total_rank : null,
+      is_self: true
+    } : null
+    const refreshedAt = safeText(data.refreshed_at, 64)
+    return res.json({
+      success: true, source: 'legacy_official', board: 'classic', scope_applied: scope,
+      entries, leaderboard, player,
+      ...(refreshedAt ? { refreshed_at: refreshedAt } : {})
+    })
   }
   router.get('/leaderboards', wrap(async (req, res) => {
     const id=req.query.game_id
