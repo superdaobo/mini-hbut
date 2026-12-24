@@ -410,27 +410,14 @@ async fn fetch_bff_session(
 
 fn build_auth_bridge_envelope(request_id: &str, result: &Value) -> Value {
     let obj = result.as_object();
-    let mut ok = obj
+    let ok = obj
         .and_then(|m| m.get("ok"))
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    let mut status = obj
+    let status = obj
         .and_then(|m| m.get("http_status"))
         .and_then(Value::as_u64)
         .unwrap_or(if ok { 200 } else { 400 }) as u16;
-    if obj
-        .and_then(|m| m.get("authenticated"))
-        .and_then(Value::as_bool)
-        == Some(false)
-    {
-        status = 401;
-        if result.get("reason_code").is_none() && result.get("error").is_none() {
-            ok = false;
-        }
-    }
-    if status == 401 && result.get("error").is_none() {
-        ok = false;
-    }
     let mut data = result.clone();
     if let Some(map) = data.as_object_mut() {
         map.remove("ok");
@@ -946,8 +933,9 @@ mod tests {
 
         let fail_env =
             build_auth_bridge_envelope("req_2", &json!({ "authenticated": false, "ok": true }));
-        assert_eq!(fail_env["ok"], false);
-        assert_eq!(fail_env["status"], 401);
+        assert_eq!(fail_env["ok"], true);
+        assert_eq!(fail_env["status"], 200);
+        assert_eq!(fail_env["data"]["authenticated"], false);
     }
 
     #[test]
