@@ -117,6 +117,20 @@ async function openGame(id) {
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin')
   const params = new URLSearchParams({ game_id: id, identity_mode: 'host', host_origin: location.origin,
     gp_api: location.origin + API, from: 'app-center', runtime: 'web', app_version: '0.1.0' })
+  // 从服务端受保护接口读取班级上下文，避免把学号或不可信 query 透传给游戏。
+  try {
+    const context = await api('/me/play-context')
+    if (current !== session) return
+    const className = typeof context?.class_name === 'string' ? context.class_name.trim() : ''
+    if (className) {
+      params.set('class_name', className)
+      const schoolName = typeof context?.school_name === 'string' && context.school_name.trim()
+        ? context.school_name.trim() : '湖北工业大学'
+      params.set('school_name', schoolName)
+    }
+  } catch {
+    // 班级上下文不可用时继续打开游戏，游戏会回落全校榜。
+  }
   const mount = { id, frame, ticket, timer: setTimeout(() => {
     if (active === mount) { closeGame(); launchStatus('未建立可信游戏会话，未进入游戏。') }
   }, 22000) }
