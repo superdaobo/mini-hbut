@@ -112,6 +112,8 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
   /** #1253 / #1409：登出或切号时销毁应用中心全部独立子窗口并清理持久化 SSO 容器，防止跨账号残留第三方登录态 */
   const closeAppCenterWindowsSafely = (studentId?: string) => {
     if (!isTauriRuntime()) return
+    // #1536：登出或切号同步销毁游乐场零 IPC 容器并通知 BFF 登出，杜绝跨账号残留会话。
+    void invokeNative('mini_app_close', {}).catch(() => {})
     const sidToClear = typeof studentId === 'string' ? studentId.trim() : ''
     void invokeNative('app_center_clear_profile_data', {
       studentId: sidToClear || null

@@ -203,6 +203,11 @@ pub fn run() {
         }
     };
     builder
+        // #1536：游乐场零 IPC 容器原生消息桥协议（仅 mini-app-playground label 放行）
+        .register_asynchronous_uri_scheme_protocol(
+            modules::mini_app_container::BRIDGE_URI_SCHEME,
+            modules::mini_app_container::handle_bridge_protocol,
+        )
         .setup(|app| {
             // #621：Linux 始终由插件注册 scheme；Windows 仅 debug（dev）注册，生产由安装器注册。
             // #809：Windows dev 注册前经守卫判断——注册表已指向其他 exe（正式安装版）时
@@ -499,7 +504,13 @@ pub fn run() {
         })
         .manage(AppState::new(client))
         .manage(chaoxing_checkin_cmd::CheckinState::new())
+        .manage(std::sync::Arc::new(
+            modules::mini_app_container::MiniAppContainerState::default(),
+        ))
         .invoke_handler(tauri::generate_handler![
+            modules::mini_app_container::mini_app_open,
+            modules::mini_app_container::mini_app_close,
+            modules::mini_app_container::mini_app_open_external,
             transport::tauri::auth::get_login_page,
             transport::tauri::auth::get_captcha,
             transport::tauri::auth::recognize_captcha,
