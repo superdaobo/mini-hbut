@@ -248,6 +248,20 @@ export const openSchoolLogin = async (
       return
     }
 
+    // SDK contracts expose app_open_id, not raw legacy identity. Even a previously
+    // remembered app ID must display a fresh explicit confirmation.
+    if ((detail.shared_fields || []).includes('app_open_id')) {
+      silentInFlightRequestId = null
+      current = { requestId: request.requestId, code: request.code }
+      currentContext = { source, appId, studentId }
+      state.clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
+      state.sharedFields = (detail.shared_fields || []).filter((field) => field in SHARED_FIELD_LABELS)
+      state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
+      state.canRememberApp = false
+      state.phase = 'confirm'
+      invokeBestEffort('app_center_focus_main_window')
+      return
+    }
     const clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
     let approval: SchoolLoginApprovalPayload | null = null
     try {
@@ -308,7 +322,7 @@ export const openSchoolLogin = async (
   state.clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
   state.sharedFields = (detail.shared_fields || []).filter((field) => field in SHARED_FIELD_LABELS)
   state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
-  state.canRememberApp = eligibleForRemember
+  state.canRememberApp = eligibleForRemember && !(detail.shared_fields || []).includes('app_open_id')
   state.rememberAppChecked = false
   state.autoApproved = false
   state.phase = 'confirm'
@@ -320,7 +334,7 @@ export const confirmSchoolLogin = async (options?: { remember?: boolean }): Prom
   const approving = current
   const ctx = currentContext
   const clientName = state.clientName || DEFAULT_CLIENT_NAME
-  const shouldRemember = Boolean(options?.remember ?? state.rememberAppChecked)
+  const shouldRemember = state.canRememberApp && Boolean(options?.remember ?? state.rememberAppChecked)
   state.phase = 'approving'
   let result: SchoolLoginApprovalPayload | null = null
   try {

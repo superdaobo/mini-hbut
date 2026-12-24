@@ -110,6 +110,7 @@ test('Playground full HTTP path with same synthetic fixture ledger, no guest, no
   const jar=new Map()
   const oldRead=async()=> (await (await fetch(upstreamOrigin+prefix+'/me/wallet',{headers:{Authorization:'Bearer '+nativeFixtureGrant}})).json()).wallet.xp_total
   const oldHistory=async()=> (await (await fetch(upstreamOrigin+prefix+'/me/wallet/ledger',{headers:{Authorization:'Bearer '+nativeFixtureGrant}})).json()).items
+  assert.deepEqual(await (await web(origin,jar,'/health')).json(),{status:'ok'})
   assert.equal(await oldRead(),100)
   assert.equal((await oldHistory())[0].entry_id,'before-web')
   assert.equal((await web(origin,jar,'/games/hbut_stack/index.html')).status,401)

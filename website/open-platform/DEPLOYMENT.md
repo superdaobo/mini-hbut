@@ -8,7 +8,7 @@
 - 本版不是让网页直接去通用 Casdoor 登录页。**依赖方的 issuer 是受控 student-auth OIDC issuer**，经 Mini-HBUT 批准后，由平台与原有 Casdoor 主客户端交换并核验 canonical subject。Casdoor 仍管理原校园身份；独立目录条目、单独建 Casdoor 应用和独立 SDK client 是不同配置。不要拿通用 SSO 缓存或 Casdoor DEVICE grant 替代手机批准；不要把原客户端的密钥改成示例值。
 - 在 student-auth 的既有 `OIDC_CLIENTS` 数组中**追加**（不要覆盖原数组）两个机密测试 client。示意：`playground-test`，`approval_mode:"playground"`，`redirect_uris:["https://playground.example.org/auth/callback"]`；`club-test`，`approval_mode:"app"`，回调为社团自己的域。各自有独立高强度 `client_secret`、独立展示 `name`；回调完全匹配，无通配符。一般社团永远不设 playground 模式。
 - student-auth：`OPEN_SDK_PLAYGROUND_CLIENT_ID` 精确指定唯一的第一方；`OPEN_SDK_SUBJECT_SECRET` 至少 32 字节、稳定保存，随意轮换将改变应用编号；`OPEN_SDK_CASDOOR_JWKS_URL` 钉在原 Casdoor issuer 同源 HTTPS JWKS。原主端 `MINI_HBUT_SCHOOL_SESSION_*` 用既有测试配置（BASE_URL、ISSUER、CLIENT_ID、ASSERTION_ISSUER、签名与 scope）；`OIDC_ENABLED`、`OIDC_SCHOOL_LOGIN_BRIDGE_ENABLED`、B1 核验、`MINI_HBUT_SCHOOL_SESSION_ENABLED` 均按服务部署说明启用。**不要把真实 token、学号或 Cookie 发到 Issue。**
-- 测试目录登记独立游乐场 HTTPS 顶层入口、图标、精确 allowed_origins 与来源名称。桌面受控打开、移动/外部浏览器打开均只导航至同一个 BFF；不要给第三方远程页通用原生 IPC，也勿把这个站塞到任意外站的 iframe。先用测试账号从推荐入口验收，再按[已有目录上架流程](../../docs/architecture/casdoor-app-integration-guide.md)开放。原客户端老版本遇到新字段可能不展示完整字段标签，新版客户端只扩充已知字段显示，不新增权限；网页批准页会准确列出共享范围。
+- 测试目录登记独立游乐场 HTTPS 顶层入口、图标、精确 allowed_origins 与来源名称。登记固定目录 app_id 为 `mini-hbut-playground`、login_mode 为 `external`（非直接 Casdoor SSO），新版客户端各端均用系统浏览器打开同一个 BFF；旧版显式选「浏览器打开」，测试前勿替换旧入口；不要给第三方远程页通用原生 IPC，也勿把这个站塞到任意外站的 iframe。先用测试账号从推荐入口验收，再按[已有目录上架流程](../../docs/architecture/casdoor-app-integration-guide.md)开放。原客户端老版本遇到新字段可能不展示完整字段标签，新版客户端只扩充已知字段显示，不新增权限；网页批准页会准确列出共享范围。
 
 ## 2. OCR 原游戏账本
 
@@ -36,3 +36,6 @@
 |旧入口回退|下架新入口、停用新 client、清除新站内存会话，原 App 的正式钱包/流水/排行榜仍完整。原设备本地棋盘仍使用原键。|
 
 **不要放行**：学生标识出现在普通社团或网页、普通 SSO 能跳过 App、跨入口对账不符、取消仍完成登录、旧客户端丢正式记录。保留测试卡关闭、不动账本；撤销/轮换新应用密钥，并按游戏服务说明同时移除四个专用信任配置。短期已签票最长到当前有效期；紧急处理要停 BFF、清它的会话，不要声称只改目录即全局即时失效。不要删除原账户、应用或记录。
+
+## FDL 插槽（社团 NAS）
+参阅 [FDL 插槽实施与流程图](FDL-PLAYGROUND.md)。该清单使用提案中的专用校园批准类型，须由 FDL 管理员审核，而不是假称普通 SSO 或公开无需登录。使用单独 HTTPS origin、单实例、私有容器网络；无宿主机端口、无 NAS 共享文件夹挂载。身份服务与游戏 API 必须先验收。

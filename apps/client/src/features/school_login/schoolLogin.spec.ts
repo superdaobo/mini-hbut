@@ -322,6 +322,28 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
     expect(__hasPendingCodeForTest()).toBe(false)
   })
 
+  it('SDK app scopes never silently approve, even with a legacy remembered app ID', async () => {
+    rememberAppLogin('2025000001', 'forum', '旧目录')
+    const sdkDetail = { ...detailOk, shared_fields: ['app_open_id', 'verified_at', 'approved_at'] }
+    mockInvoke.mockResolvedValueOnce(sdkDetail)
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'forum', studentId: '2025000001' }
+    )
+    expect(schoolLoginState.phase).toBe('confirm')
+    expect(schoolLoginState.canRememberApp).toBe(false)
+    expect(mockInvoke).not.toHaveBeenCalledWith('identity_school_login_approve', expect.anything())
+    clearRememberedAppLogins('2025000001')
+    mockInvoke.mockReset()
+    closeSchoolLogin()
+    mockInvoke.mockResolvedValueOnce(sdkDetail)
+    await openSchoolLogin({ requestId: REQUEST_ID, code: CODE }, { source: 'app-center', appId: 'forum', studentId: '2025000001' })
+    expect(schoolLoginState.canRememberApp).toBe(false)
+    mockInvoke.mockResolvedValueOnce({ok: true, status: 'approved'})
+    await confirmSchoolLogin({remember: true})
+    expect(isAppLoginRemembered('2025000001', 'forum')).toBe(false)
+  })
+
   it('应用中心已记住的应用全程保持 idle 静默批准且不抢主窗焦点；失败时自动聚焦主窗并转入错误态', async () => {
     rememberAppLogin('2025000001', 'forum', '校园论坛')
 

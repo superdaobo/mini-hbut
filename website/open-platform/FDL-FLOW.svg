@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="880" viewBox="0 0 1240 880" role="img" aria-labelledby="title desc">
+<title id="title">湖工游乐场：从 FDL 应用插槽到正式游戏</title>
+<desc id="desc">上方为管理员部署顺序，下方为电脑扫码或同机唤起，经设备批准和身份服务验证后进入原游戏服务；未批准停止。</desc>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#536b83"/></marker><marker id="ok" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#108670"/></marker><marker id="no" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#b85252"/></marker>
+<style>text{font-family:'Noto Sans CJK SC','Microsoft YaHei','PingFang SC',sans-serif;fill:#142e47}.title{font-size:33px;font-weight:700}.sub{font-size:16px;fill:#526a80}.k{font-size:15px;font-weight:bold;fill:#1b6e8b}.h{font-size:19px;font-weight:700}.t{font-size:15px;fill:#3a5066}.small{font-size:13px;fill:#4c6478}.box{fill:white;stroke:#c7d9e4;stroke-width:1.5;rx:14}.arr{fill:none;stroke:#536b83;stroke-width:2.1;marker-end:url(#a)}.yes{fill:none;stroke:#108670;stroke-width:2.3;marker-end:url(#ok)}.deny{fill:none;stroke:#b85252;stroke-width:2;stroke-dasharray:6 4;marker-end:url(#no)}</style></defs>
+<rect width="1240" height="880" fill="#f4f8fa"/>
+<text x="40" y="51" class="title">湖工游乐场｜部署与登录全流程</text><text x="40" y="77" class="sub">V1：校园批准 · 独立网页 · 原账本 · 单实例（实际域名与上线审批待管理员确认）</text>
+<rect x="28" y="102" width="1184" height="169" fill="#e3eef5" rx="17"/>
+<text x="47" y="127" class="k">01　管理员部署（先测试环境）</text>
+<g transform="translate(46 144)"><rect class="box" width="254" height="91"/><text class="h" x="16" y="30">身份服务 + Casdoor</text><text class="t" x="16" y="54">批准客户端 / 精确回调</text><text class="small" x="16" y="76">原主账号不变</text></g>
+<path class="arr" d="M300 188H339"/>
+<g transform="translate(340 144)"><rect class="box" width="252" height="91"/><text class="h" x="16" y="30">原游戏 API</text><text class="t" x="16" y="54">同一玩家 + 游戏专用票</text><text class="small" x="16" y="76">原钱包 / 历史不搬迁</text></g>
+<path class="arr" d="M592 188H630"/>
+<g transform="translate(632 144)"><rect class="box" width="260" height="91"/><text class="h" x="16" y="30">FDL slot PR</text><text class="t" x="16" y="54">固定 commit → 镜像 digest</text><text class="small" x="16" y="76">单容器内 8080 /health</text></g>
+<path class="arr" d="M892 188H930"/>
+<g transform="translate(932 144)"><rect class="box" width="260" height="91"/><text class="h" x="16" y="30">独立 HTTPS 域名</text><text class="t" x="16" y="54">实机与对账验收通过</text><text class="small" x="16" y="76">再发布动态目录推荐卡</text></g>
+<rect x="28" y="288" width="1184" height="565" fill="#fff" stroke="#cfdee8" rx="17"/>
+<text x="47" y="319" class="k">02　用户使用（每次新会话均明确批准）</text>
+<rect x="47" y="339" width="353" height="110" class="box" fill="#e5f3f8"/><text x="63" y="369" class="h">电脑 / 手机上的网页</text><text x="63" y="394" class="t">或 Mini-HBUT 应用中心打开</text><text x="63" y="419" class="t">点「用 Mini-HBUT 登录」</text>
+<path class="arr" d="M400 394H434"/>
+<rect x="435" y="339" width="339" height="110" class="box"/><text x="451" y="369" class="h">student-auth 授权页</text><text x="451" y="394" class="t">生成一次性二维码 / minihbut 深链</text><text x="451" y="419" class="small">原浏览器等待批准</text>
+<path class="arr" d="M774 368H806"/><path class="arr" d="M774 422H806"/>
+<rect x="807" y="339" width="385" height="52" class="box"/><text x="821" y="360" class="h">电脑网页：打开手机扫码卡片</text><text x="821" y="380" class="small">应用中心 / 设置 → 登录与安全</text>
+<rect x="807" y="404" width="385" height="52" class="box"/><text x="821" y="425" class="h">同手机：网页按钮唤起 App</text><text x="821" y="445" class="small">冷/热启动均走已有深链</text>
+<path class="arr" d="M999 456V487"/>
+<rect x="806" y="488" width="386" height="100" rx="14" fill="#e4f5ee" stroke="#76b4a4" stroke-width="1.5"/><text x="822" y="519" class="h">App：核对应用名 → 明确批准</text><text x="822" y="545" class="t">设备签名 + B1 校务核验</text><text x="822" y="567" class="small">拒绝、过期、无设备都不能放行</text>
+<path class="yes" d="M806 537H775"/><text x="780" y="526" font-size="12" fill="#108670">批准</text>
+<rect x="435" y="488" width="339" height="100" class="box"/><text x="451" y="519" class="h">身份服务核实 Casdoor 主账号</text><text x="451" y="545" class="t">仅给该应用编号与必要授权</text><text x="451" y="567" class="small">普通 Casdoor SSO ≠ 批准</text>
+<path class="yes" d="M435 537H401"/>
+<rect x="47" y="488" width="353" height="100" class="box"/><text x="63" y="519" class="h">原浏览器回调到游乐场 BFF</text><text x="63" y="545" class="t">验签、短会话；不把主凭证给网页</text><text x="63" y="567" class="small">拒绝无会话访问正式游戏</text>
+<path class="yes" d="M223 588V625"/>
+<rect x="47" y="626" width="727" height="119" rx="14" fill="#e5f2f6" stroke="#9bbacb" stroke-width="1.5"/><text x="63" y="659" class="h">正式游玩：湖工叠塔 / 合成湖工大</text><text x="63" y="684" class="t">BFF 只转发游戏服务准许的请求：票据 → 会话 → 对局 → 结算</text><text x="63" y="710" class="t">旧 App 与新网页都查原钱包、流水、排行榜；其余游戏保留老入口</text>
+<path class="deny" d="M999 588V625"/><rect x="806" y="626" width="386" height="119" rx="14" fill="#fbeeee" stroke="#dda9a9" stroke-width="1.5"/><text x="822" y="659" class="h">未批准 / 失败：停止</text><text x="822" y="685" class="t">只显示登录与下载指引</text><text x="822" y="711" class="t">没有游客正式开局、没有虚假成绩</text>
+<rect x="47" y="770" width="1145" height="62" rx="12" fill="#f5f7fb"/><text x="63" y="797" class="t">上线前：分别走电脑扫码、同手机 iOS 与 Android 唤起、拒绝/过期、切号、原新入口对账、镜像回滚。</text><text x="63" y="819" class="small">重启会清掉网页短会话，需重新批准；原权威账本保留。未完棋盘和本机历史不跨设备同步。</text>
+</svg>

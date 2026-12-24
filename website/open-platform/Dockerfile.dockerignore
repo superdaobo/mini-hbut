@@ -1,0 +1,25 @@
+# Dockerfile-specific context exclusion. This is also copied to the club source repository.
+**
+!website/
+!website/open-platform/
+!website/open-platform/package.json
+!website/open-platform/package-lock.json
+!website/open-platform/src/
+!website/open-platform/src/**
+!website/open-platform/playground/
+!website/open-platform/playground/**
+!website/modules-src/
+!website/modules-src/_sdk/
+!website/modules-src/_sdk/**
+!website/modules-src/hbut_stack/
+!website/modules-src/hbut_stack/project/
+!website/modules-src/hbut_stack/project/**
+!website/modules-src/hecheng_hugongda/
+!website/modules-src/hecheng_hugongda/project/
+!website/modules-src/hecheng_hugongda/project/**
+**/node_modules/
+**/dist/
+**/.env*
+**/.git/
+**/.git
+**/public/logos/

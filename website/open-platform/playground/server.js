@@ -31,6 +31,8 @@ export async function createPlayground(options, dependencies = {}) {
     res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; form-action 'self'; base-uri 'none'; object-src 'none'")
     next()
   })
+  // FDL local liveness: once started, this route never calls identity or game services.
+  app.get('/health', (_req, res) => res.json({ status: 'ok' }))
   app.use('/auth', auth.router)
   app.use('/api/game-platform/v1', createGameProxy({ auth, upstreamOrigin: options.upstreamOrigin,
     enabledGames: ids, fetcher: dependencies.fetcher, allowInsecureLocalhost: options.allowInsecureLocalhost }))
