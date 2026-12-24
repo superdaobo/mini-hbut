@@ -426,7 +426,14 @@ fn detail_returns_only_known_public_fields() {
     );
     assert_eq!(
         detail.shared_fields,
-        vec!["student_id", "verified_at", "approved_at", "device_id", "app_open_id", "first_party_game_account"]
+        vec![
+            "student_id",
+            "verified_at",
+            "approved_at",
+            "device_id",
+            "app_open_id",
+            "first_party_game_account"
+        ]
     );
     assert_eq!(detail.expires_in, Some(3600));
     let (path, body) = &transport.requests()[0];
