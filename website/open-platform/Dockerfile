@@ -11,8 +11,8 @@ COPY website/open-platform/src/ website/open-platform/src/
 COPY website/modules-src/_sdk/ website/modules-src/_sdk/
 COPY website/modules-src/hbut_stack/project/ website/modules-src/hbut_stack/project/
 COPY website/modules-src/hecheng_hugongda/project/ website/modules-src/hecheng_hugongda/project/
-# Generic names and colors (no assumption of license to republish university logos).
-ENV VITE_PLAYGROUND_TEXT_BADGES=1 PLAYGROUND_GAMES_DIST=/built-games
+# Build approved game bundles into a fixed release directory.
+ENV PLAYGROUND_GAMES_DIST=/built-games
 RUN npm ci --prefix website/open-platform --omit=dev --no-audit --no-fund \
  && npm --prefix website/open-platform run build:games -- hbut_stack hecheng_hugongda
 
