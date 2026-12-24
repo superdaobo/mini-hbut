@@ -376,23 +376,70 @@ fn sync_set_cookies_to_webview(webview: &WebviewWindow, resp: &reqwest::Response
 async fn fetch_bff_session(
     client: &reqwest::Client,
     webview: &WebviewWindow,
+    heartbeat: bool,
 ) -> Result<Value, String> {
     let origin = PLAYGROUND_ORIGIN.to_string();
-    let url = format!("{origin}/auth/session");
+    let url = if heartbeat {
+        format!("{origin}/auth/heartbeat")
+    } else {
+        format!("{origin}/auth/session")
+    };
     let target = Url::parse(&url).map_err(|e| e.to_string())?;
-    let mut req = client.get(&url).header(reqwest::header::ORIGIN, origin);
+    let mut req = if heartbeat {
+        client
+            .post(&url)
+            .header(reqwest::header::ORIGIN, origin)
+            .header(reqwest::header::ACCEPT, "application/json")
+    } else {
+        client.get(&url).header(reqwest::header::ORIGIN, origin)
+    };
     let cookie_header = build_cookie_header(&webview.cookies_for_url(target).unwrap_or_default());
     if !cookie_header.is_empty() {
         req = req.header(reqwest::header::COOKIE, cookie_header);
     }
     let resp = req.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
     sync_set_cookies_to_webview(webview, &resp, &Url::parse(&url).unwrap());
     let mut body: Value = resp.json().await.map_err(|e| e.to_string())?;
     if let Some(map) = body.as_object_mut() {
-        map.entry("idle_expires_at".to_string())
-            .or_insert(Value::Null);
+        map.entry("http_status".to_string())
+            .or_insert(Value::from(status));
     }
     Ok(body)
+}
+
+fn build_auth_bridge_envelope(request_id: &str, result: &Value) -> Value {
+    let obj = result.as_object();
+    let ok = obj
+        .and_then(|m| m.get("ok"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let status = obj
+        .and_then(|m| m.get("http_status"))
+        .and_then(Value::as_u64)
+        .unwrap_or(if ok { 200 } else { 400 }) as u16;
+    let mut data = result.clone();
+    if let Some(map) = data.as_object_mut() {
+        map.remove("ok");
+        map.remove("http_status");
+    }
+    json!({
+        "protocol_version": 1,
+        "type": "mini-hbut:container:auth-result",
+        "request_id": request_id,
+        "ok": ok,
+        "status": status,
+        "data": data,
+        "error": if !ok {
+            result
+                .get("error")
+                .or_else(|| result.get("code"))
+                .and_then(Value::as_str)
+                .unwrap_or("APP_APPROVAL_REQUIRED")
+        } else {
+            ""
+        }
+    })
 }
 
 async fn perform_bridge_action(app: AppHandle, action: String, payload: Option<Value>) -> Value {
@@ -440,10 +487,12 @@ async fn perform_bridge_action(app: AppHandle, action: String, payload: Option<V
                 Err(e) => return json!({ "authenticated": false, "error": e.to_string() }),
             };
             let _ = payload;
-            match fetch_bff_session(&client, &webview).await {
+            match fetch_bff_session(&client, &webview, action.as_str() == "heartbeat").await {
                 Ok(mut value) => {
                     if let Some(map) = value.as_object_mut() {
                         map.entry("ok".to_string()).or_insert(Value::Bool(true));
+                        map.entry("authenticated".to_string())
+                            .or_insert(Value::Bool(true));
                     }
                     value
                 }
@@ -516,7 +565,20 @@ async fn run_container_login_flow(
         {
             return Err("容器窗口已关闭".to_string());
         }
-        if let Ok(session) = fetch_bff_session(&client, webview).await {
+        if let Some(current_url) = webview.url().ok() {
+            if current_url.origin().ascii_serialization() == PLAYGROUND_ORIGIN {
+                let query = current_url.query().unwrap_or("");
+                if query.contains("auth=denied") {
+                    let _ = webview.navigate(Url::parse(PLAYGROUND_ORIGIN).unwrap());
+                    return Err("你已取消授权".to_string());
+                }
+                if query.contains("auth=failed") {
+                    let _ = webview.navigate(Url::parse(PLAYGROUND_ORIGIN).unwrap());
+                    return Err("授权未完成或已失效，请重试".to_string());
+                }
+            }
+        }
+        if let Ok(session) = fetch_bff_session(&client, webview, false).await {
             if session.get("authenticated").and_then(Value::as_bool) == Some(true) {
                 let mut result = session;
                 if let Some(map) = result.as_object_mut() {
@@ -587,14 +649,7 @@ pub fn handle_bridge_protocol(
             None => bridge_response(400, b"{\"error\":\"invalid_bridge_request\"}".to_vec()),
             Some(env) => {
                 let result = perform_bridge_action(app.clone(), env.action, env.payload).await;
-                let mut full = result;
-                if let Some(map) = full.as_object_mut() {
-                    map.insert(
-                        "request_id".to_string(),
-                        Value::String(env.request_id.clone()),
-                    );
-                    map.insert("protocol_version".to_string(), Value::from(1));
-                }
+                let full = build_auth_bridge_envelope(&env.request_id, &result);
                 if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
                     if let Ok(script) = build_bridge_resolve_script(&env.request_id, &full) {
                         let _ = webview.eval(script);
@@ -862,6 +917,25 @@ mod tests {
         .unwrap();
         assert!(script.contains("req_1"));
         assert!(script.contains("authenticated"));
+    }
+
+    #[test]
+    fn bridge_envelope_matches_sdk_contract() {
+        let ok_env = build_auth_bridge_envelope(
+            "req_1",
+            &json!({ "authenticated": true, "ok": true, "session_expires_at": "2030-01-01T00:00:00.000Z" }),
+        );
+        assert_eq!(ok_env["type"], "mini-hbut:container:auth-result");
+        assert_eq!(ok_env["request_id"], "req_1");
+        assert_eq!(ok_env["ok"], true);
+        assert_eq!(ok_env["data"]["authenticated"], true);
+        assert!(ok_env.get("session_expires_at").is_none());
+
+        let fail_env =
+            build_auth_bridge_envelope("req_2", &json!({ "authenticated": false, "ok": true }));
+        assert_eq!(fail_env["ok"], true);
+        assert_eq!(fail_env["status"], 200);
+        assert_eq!(fail_env["data"]["authenticated"], false);
     }
 
     #[test]
