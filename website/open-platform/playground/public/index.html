@@ -1,20 +1,171 @@
 <!doctype html>
-<html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>湖工游乐场 · Mini-HBUT</title><link rel="stylesheet" href="/style.css">
-<script type="module" src="/app.js"></script>
-</head><body>
-<header><span class="brand"><span class="badge">湖</span> Mini-HBUT <small>校园开放平台</small></span><button id="logout" hidden>退出登录</button></header>
-<main>
-<section id="login" class="login"><p class="eyebrow">PLAYGROUND</p><h1>湖工游乐场</h1><p>同一个校园账号，同一份成长记录。</p><p>使用已经完成校园身份核验的 Mini-HBUT 客户端扫码，或在本机打开应用确认登录。未获得客户端授权时不能进入游戏。网页只收到应用专属编号及核验、批准时间；第一方游戏后台用核验学号与原玩家标识找回原积分，不向游戏网页发送学号。</p>
-<button id="signin" class="primary">使用 Mini-HBUT 登录</button><a id="download" href="https://hbut.6661111.xyz/#download" rel="noreferrer">还没有 Mini-HBUT？前往官方网站</a></section>
-<div id="status" role="status" aria-live="polite"></div>
-<section id="workspace" hidden>
-<div class="heading"><div><p class="eyebrow">YOUR CAMPUS ARCADE</p><h1>湖工游乐场</h1><p id="verified"></p></div><button id="refresh">刷新记录</button></div>
-<div class="metrics"><div><small>累计积分 XP</small><strong id="xp">—</strong></div><div><small>当前等级</small><strong id="level">—</strong></div><div><small>湖工币</small><strong id="coin">—</strong></div></div>
-<p id="updated" class="muted">未请求账户数据</p>
-<section class="box"><h2>游乐场</h2><p>正式积分和排行榜来自原游戏服务。未完成棋盘和本机最近记录只保存在当前设备、当前入口。</p><div id="games" class="games"></div><p id="launch-status" aria-live="polite"></p><div id="frame"></div></section>
-<div class="lower"><section class="box"><h2>全站经验榜</h2><ol id="rank"></ol><h2>经典校级历史榜</h2><p class="muted">兼容原有游戏榜，非 V2 独立竞技榜</p><select id="rank-game" aria-label="排行榜游戏"></select><ol id="legacy-rank"></ol></section>
-<section class="box"><h2>每日任务</h2><ul id="tasks"></ul><h2>积分记录</h2><ul id="ledger"></ul></section></div>
-</section>
-</main><footer>Mini-HBUT · 独立网页示范应用 · 正式数据以原游戏服务为准</footer></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#143c32">
+  <title>湖工游乐场 · Mini-HBUT</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">湖</span>
+      <span class="brand-text">湖工游乐场<small>Mini-HBUT 校园游戏中心</small></span>
+    </div>
+    <div class="topbar-actions">
+      <button id="logout" type="button" class="btn btn-ghost" hidden>退出登录</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <div id="status" class="status-banner" role="status" aria-live="polite"></div>
+
+    <section id="login" class="login-card" aria-labelledby="login-title">
+      <div class="login-hero">
+        <span class="hero-badge">HBUT · PLAYGROUND</span>
+        <h1 id="login-title">湖工游乐场</h1>
+        <p class="hero-subtitle">叠塔挑战、合成湖工大、班级与全校排行榜，用同一个校园身份记录成长。</p>
+      </div>
+      <ul class="feature-list">
+        <li><strong>可信授权</strong><span>由 Mini-HBUT 客户端扫码或本机确认，未获批准无法进入游戏。</span></li>
+        <li><strong>隐私保护</strong><span>网页只接收应用专属编号，不向游戏页面发送学号。</span></li>
+        <li><strong>云端成长</strong><span>XP、湖工币与排行榜来自官方游戏服务，切账号互不继承本机棋盘。</span></li>
+      </ul>
+      <button id="signin" type="button" class="btn btn-primary btn-block">使用 Mini-HBUT 登录</button>
+      <div class="login-links">
+        <a href="https://hbut.6661111.xyz/#download" rel="noreferrer">下载 Mini-HBUT 客户端</a>
+        <a id="browser-link" href="/">在浏览器打开</a>
+      </div>
+    </section>
+
+    <div id="panel" class="panel" data-state="booting">
+      <section id="workspace" class="workspace" hidden>
+        <section id="game-layer" class="game-layer" hidden aria-label="游戏游玩区">
+          <div class="game-toolbar">
+            <button id="back-to-panel" type="button" class="btn">← 返回总面板</button>
+            <strong id="game-title">游戏中</strong>
+            <span id="launch-status" role="status" aria-live="polite">正在准备游戏…</span>
+          </div>
+          <div id="frame" class="frame-box"></div>
+        </section>
+
+        <div class="panel-hero card">
+          <div class="hero-main">
+            <div class="hero-title-row">
+              <img class="hero-logo" src="/games/hecheng_hugongda/logos/hugongda.png" alt="" width="44" height="44">
+              <div>
+                <p class="eyebrow">湖工游乐场总面板</p>
+                <h1>今天也来玩一局吧</h1>
+              </div>
+            </div>
+            <p id="verified" class="muted">已连接校园身份</p>
+            <div id="session-info" class="session-info">
+              <span id="session-countdown" class="session-pill">正在计算剩余会话…</span>
+              <span id="session-detail" class="session-detail">本次授权最长至 —，闲置约 15 分钟无活动将结束</span>
+            </div>
+          </div>
+          <div class="hero-actions">
+            <button id="refresh" type="button" class="btn">刷新记录</button>
+            <a class="btn btn-link" href="https://hbut.6661111.xyz/#download" rel="noreferrer">客户端下载</a>
+          </div>
+        </div>
+
+        <section class="card points-card" aria-labelledby="points-title">
+          <div class="card-head">
+            <div>
+              <h2 id="points-title">我的积分</h2>
+              <p id="points-state" class="card-subtitle">正在同步账户成长数据…</p>
+            </div>
+            <div class="card-tools">
+              <button id="points-retry" type="button" class="btn btn-small" hidden>重试</button>
+              <button id="points-refresh" type="button" class="btn btn-small btn-outline">手动刷新</button>
+            </div>
+          </div>
+          <div class="metrics">
+            <div class="metric metric-primary">
+              <small>累计经验 XP</small>
+              <strong id="xp">—</strong>
+            </div>
+            <div class="metric">
+              <small>当前等级</small>
+              <strong id="level">—</strong>
+            </div>
+            <div class="metric metric-coin">
+              <small>湖工币</small>
+              <strong id="coin">—</strong>
+            </div>
+            <div class="metric">
+              <small>今日任务</small>
+              <strong id="task-progress">—</strong>
+            </div>
+          </div>
+          <div class="progress-track" aria-hidden="true"><span id="task-bar"></span></div>
+          <p id="updated" class="muted">等待读取积分</p>
+        </section>
+
+        <section class="card games-card" aria-labelledby="games-title">
+          <div class="card-head">
+            <div>
+              <h2 id="games-title">精选游戏</h2>
+              <p class="card-subtitle">官方认证会话 · 成绩实时结算 · 本机存档按账号隔离</p>
+            </div>
+          </div>
+          <div id="games" class="games-grid" aria-busy="true">
+            <div class="game-tile skeleton" aria-hidden="true"></div>
+            <div class="game-tile skeleton" aria-hidden="true"></div>
+          </div>
+          <p id="games-hint" class="muted">正在加载游戏清单…</p>
+        </section>
+
+        <section class="card board-card" aria-labelledby="board-title">
+          <div class="card-head">
+            <div>
+              <h2 id="board-title">排行榜</h2>
+              <p class="card-subtitle">单游戏经典榜与全站经验榜</p>
+            </div>
+            <select id="board-view" aria-label="榜单类型">
+              <option value="classic">单游戏经典榜</option>
+              <option value="global">全局 XP 榜</option>
+            </select>
+          </div>
+          <div id="classic-board">
+            <div class="filter-row">
+              <div class="segmented" role="tablist" aria-label="经典榜范围">
+                <button type="button" role="tab" data-scope="class" aria-selected="false">班级榜</button>
+                <button type="button" role="tab" data-scope="school" aria-selected="true">全校榜</button>
+                <button type="button" role="tab" data-scope="class_total" aria-selected="false">班级总分榜</button>
+              </div>
+              <select id="rank-game" aria-label="排行榜游戏"></select>
+            </div>
+            <p id="classic-note" class="muted">正在准备榜单…</p>
+            <div class="table-wrap">
+              <table class="rank-table">
+                <thead><tr><th>名次</th><th>玩家 / 班级</th><th>分数</th><th>最高等级</th><th>用时</th></tr></thead>
+                <tbody id="classic-rows"><tr class="skeleton-row"><td colspan="5">榜单加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div id="global-board" hidden>
+            <ol id="rank" class="rank-list"></ol>
+          </div>
+        </section>
+
+        <div class="lower">
+          <section class="card" aria-labelledby="tasks-title">
+            <div class="card-head"><h2 id="tasks-title">每日任务</h2></div>
+            <ul id="tasks" class="clean-list"><li class="skeleton-line">任务加载中…</li></ul>
+          </section>
+          <section class="card" aria-labelledby="ledger-title">
+            <div class="card-head"><h2 id="ledger-title">积分记录</h2></div>
+            <ul id="ledger" class="clean-list"><li class="skeleton-line">流水加载中…</li></ul>
+          </section>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>湖工游乐场 · Mini-HBUT 独立网页端 · 数据以官方游戏服务为准</footer>
+</body>
+</html>
