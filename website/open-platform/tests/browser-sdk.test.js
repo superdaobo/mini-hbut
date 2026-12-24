@@ -25,7 +25,7 @@ test('browser channel login/logout/session and URL validation', async () => {
   const fetcher = async (path, init) => {
     calls.push([path, init.method])
     if (path === '/auth/login') return jsonResponse({ authorization_url: 'https://issuer.example/authorize?state=1' })
-    if (path === '/auth/session') return jsonResponse({ authenticated: true, open_id: 'oid-1' })
+    if (path === '/auth/session' || path === '/auth/heartbeat') return jsonResponse({ authenticated: true, open_id: 'oid-1' })
     return jsonResponse({ authenticated: false })
   }
   const client = createMiniHbutClient({ fetcher, navigate: url => { navigated = url } })

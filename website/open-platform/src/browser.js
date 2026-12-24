@@ -23,7 +23,7 @@ export function createMiniHbutClient(options = {}) {
     documentObject = globalThis.document,
     expectedOrigin,
     bridgeTimeoutMs = 10000,
-    heartbeatPath = '/auth/session',
+    heartbeatPath = '/auth/heartbeat',
     heartbeatIntervalMs = 60000,
     heartbeatMaxFailures = 3,
     onSessionInvalid,
@@ -178,7 +178,7 @@ export function createMiniHbutClient(options = {}) {
         const bridge = getNativeBridge()
         const session = bridge
           ? await callBridge('heartbeat')
-          : await callHttp(heartbeatPath, heartbeatPath === '/auth/session' ? 'GET' : 'POST')
+          : await callHttp(heartbeatPath, 'POST')
         heartbeatFailures = 0
         if (session?.authenticated === false) {
           stopHeartbeat()
