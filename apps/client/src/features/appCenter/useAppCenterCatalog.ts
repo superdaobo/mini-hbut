@@ -41,6 +41,9 @@ export type { RecommendedAppEntry } from './appCatalog'
 /** 首屏内置测试应用：湖工游乐场 */
 export const BUILTIN_PLAYGROUND_APP_ID = 'builtin-hbut-playground'
 
+/** 远端已审核上架的第一方网页游乐场 app_id：上架期间顶替内置老入口卡片，下架后自动回退内置。 */
+export const REMOTE_PLAYGROUND_APP_ID = 'mini-hbut-playground'
+
 /** 远端已审核目录 SWR 快照持久化键 */
 export const APP_CENTER_CATALOG_CACHE_KEY = 'hbu_app_center_catalog_cache_v1'
 
@@ -241,13 +244,21 @@ export const filterVisibleRecommendedApps = (params: {
   const tFn = params.t ?? translate
   const result: RecommendedAppEntry[] = []
 
-  // 1) 内置「湖工游乐场」门禁：App Store 合规策略（more view + module）与角色能力同时放行
+  const hasRemotePlayground = Array.isArray(params.remoteApps) &&
+    params.remoteApps.some(
+      (app) =>
+        app &&
+        app.appId === REMOTE_PLAYGROUND_APP_ID &&
+        isAppCenterEntryAllowedForRole(app, role)
+    )
+
+  // 1) 内置「湖工游乐场」门禁：仅在远端新游乐场未上架/未放行时展示老入口；新入口上架后顶替为唯一入口
   const playground = buildBuiltinPlaygroundEntry(tFn)
   const moreAllowedByPolicy =
     session !== undefined
       ? isViewAllowed('more', session) && isModuleAllowed('more', session)
       : isViewAllowed('more') && isModuleAllowed('more')
-  if (moreAllowedByPolicy && isAppCenterEntryAllowedForRole(playground, role)) {
+  if (!hasRemotePlayground && moreAllowedByPolicy && isAppCenterEntryAllowedForRole(playground, role)) {
     result.push(playground)
   }
 
