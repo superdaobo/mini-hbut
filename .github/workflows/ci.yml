@@ -70,6 +70,7 @@ jobs:
               - 'apps/client/capacitor.config.*'
             rust:
               - 'apps/client/src-tauri/**'
+              - 'scripts/hotfix/**'
               - '.github/workflows/ci.yml'
             identity:
               - 'identity-platform/**'
@@ -288,6 +289,12 @@ jobs:
 
       - name: Test shared domain without the application shell
         run: cargo test --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-domain
+
+      - name: Verify emergency UI fixes from publisher to activation and rollback
+        run: |
+          cargo test --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-hotfix
+          cargo build --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-hotfix --example verify_hotfix
+          HBUT_HOTFIX_VERIFY=apps/client/src-tauri/target/debug/examples/verify_hotfix node --test --test-timeout=20000 scripts/hotfix/publish.test.mjs
 
       # #1484：验证零 Tauri 核心库与 OHOS 极薄桥接层在脱离应用壳条件下独立单测全绿
       - name: Test tauri-free core and OHOS bridge without shell (#1484)

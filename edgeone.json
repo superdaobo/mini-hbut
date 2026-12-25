@@ -5,6 +5,15 @@
   "nodeVersion": "22.17.1",
   "headers": [
     {
+      "source": "/hotfix/*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/_next/static/*",
       "headers": [
         {
