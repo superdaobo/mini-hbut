@@ -186,7 +186,7 @@ jobs:
               });
             }
 
-  # 独立附件，不进入 Mini-HBUT_* 安装包清单，也不作为任一平台构建的依赖。
+  # 旧 macOS 客户端会把任意 zip 当作安装包，独立工具使用 tar.gz。
   build-mcp:
     name: Optional local agenda MCP
     needs: create-release
@@ -211,7 +211,7 @@ jobs:
       - name: Upload optional MCP archive
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/Mini-HBUT-MCP.zip --repo "$GITHUB_REPOSITORY" --clobber
+        run: gh release upload "$GITHUB_REF_NAME" dist/Mini-HBUT-MCP.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
 
   build-android:
     name: Android formal APK
