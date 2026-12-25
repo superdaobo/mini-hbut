@@ -163,7 +163,8 @@ impl Release {
             .then(|| format!("{}.bin", self.manifest.sha256))
     }
 
-    pub(crate) fn check_download(&self, data: &[u8]) -> Result<()> {
+    /// 校验应用补丁的下载内容，供客户端在选定镜像前调用。入库重建时仍会独立复核。
+    pub fn check_download(&self, data: &[u8]) -> Result<()> {
         if data.len() != self.size() || digest(data) != self.manifest.sha256 {
             return Err(Error::Integrity);
         }

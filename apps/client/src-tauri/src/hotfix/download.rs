@@ -51,9 +51,11 @@ async fn from_origin(
         Err(_) => return Err(()),
     };
     let data = if let Some(name) = release.filename() {
-        get(client, &format!("{root}/{name}"), release.size())
+        let data = get(client, &format!("{root}/{name}"), release.size())
             .await?
-            .ok_or(())?
+            .ok_or(())?;
+        release.check_download(&data).map_err(|_| ())?;
+        data
     } else {
         Vec::new()
     };
@@ -69,8 +71,16 @@ pub(super) async fn fetch(store: &Store) -> Result<Option<(Release, Vec<u8>)>, (
         .timeout(Duration::from_secs(12))
         .build()
         .map_err(|_| ())?;
-    for origin in ORIGINS {
-        if let Ok(result) = from_origin(store, &client, origin).await {
+    fetch_from(store, &client, &ORIGINS).await
+}
+
+async fn fetch_from(
+    store: &Store,
+    client: &Client,
+    origins: &[&str],
+) -> Result<Option<(Release, Vec<u8>)>, ()> {
+    for origin in origins {
+        if let Ok(result) = from_origin(store, client, origin).await {
             return Ok(result);
         }
     }

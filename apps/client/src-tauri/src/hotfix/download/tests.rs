@@ -48,14 +48,74 @@ async fn redirects_missing_truncated_and_oversized_responses_are_not_accepted_as
     assert_eq!(server.received_requests().await.unwrap().len(), 4);
 }
 
-#[tokio::test]
-async fn only_a_valid_manifest_can_select_the_bounded_download_on_the_same_origin() {
-    let dir = tempfile::tempdir().unwrap();
+fn fixture(dir: &std::path::Path, body: &[u8]) -> (Store, String, serde_json::Value) {
     let signing = SigningKey::from_bytes(&rand::random());
     let key = B64.encode(signing.verifying_key().as_bytes());
     let name = "/assets/index-AAAAAAAA.js";
     let build = Build::new("android-aarch64", "1.5.0", [name], &key).unwrap();
-    let store = Store::new(build, dir.path());
+    let digest = format!("{:x}", Sha256::digest(body));
+    let payload = serde_json::to_vec(&json!({
+        "platform":"android-aarch64","version":"1.5.0","seq":3,"action":"apply",
+        "size":body.len(),"base":format!("{:x}", Sha256::digest(name.as_bytes())),
+        "sha256":digest,"output_sha256":digest
+    }))
+    .unwrap();
+    let signature = signing.sign(&[b"mini-hbut-shell-v1\n".as_slice(), &payload].concat());
+    let manifest = json!({
+        "payload": B64.encode(payload), "signature":B64.encode(signature.to_bytes())
+    });
+    (Store::new(build, dir), digest, manifest)
+}
+
+async fn serve(
+    server: &MockServer,
+    prefix: &str,
+    manifest: &serde_json::Value,
+    digest: &str,
+    body: &[u8],
+) {
+    Mock::given(path(format!("{prefix}/latest.json")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(manifest))
+        .mount(server)
+        .await;
+    Mock::given(path(format!("{prefix}/{digest}.bin")))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn damaged_downloads_retry_the_backup_in_the_same_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = b"mock";
+    let (store, digest, manifest) = fixture(dir.path(), body);
+    let primary = MockServer::start().await;
+    let backup = MockServer::start().await;
+    let prefix = format!("/{}", store.directory());
+    let client = client();
+    serve(&backup, &prefix, &manifest, &digest, body).await;
+    for damaged in [b"moc".as_slice(), b"m0ck"] {
+        primary.reset().await;
+        serve(&primary, &prefix, &manifest, &digest, damaged).await;
+        let (release, data) = fetch_from(&store, &client, &[&primary.uri(), &backup.uri()])
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(release.sequence(), 3);
+        assert_eq!(data, body);
+        assert_eq!(primary.received_requests().await.unwrap().len(), 2);
+        assert!(fetch_from(&store, &client, &[&primary.uri()])
+            .await
+            .is_err());
+    }
+    assert_eq!(backup.received_requests().await.unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn only_a_valid_manifest_can_select_the_bounded_download_on_the_same_origin() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = b"mock";
+    let (store, digest, manifest) = fixture(dir.path(), body);
     let server = MockServer::start().await;
     let prefix = format!("/{}", store.directory());
     let client = client();
@@ -69,25 +129,7 @@ async fn only_a_valid_manifest_can_select_the_bounded_download_on_the_same_origi
     assert!(from_origin(&store, &client, &server.uri()).await.is_err());
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
     server.reset().await;
-    let body = b"mock";
-    let digest = format!("{:x}", Sha256::digest(body));
-    let payload = serde_json::to_vec(&json!({
-        "platform":"android-aarch64","version":"1.5.0","seq":3,"action":"apply",
-        "size":body.len(),"base":format!("{:x}", Sha256::digest(name.as_bytes())),
-        "sha256":digest,"output_sha256":digest
-    }))
-    .unwrap();
-    let signature = signing.sign(&[b"mini-hbut-shell-v1\n".as_slice(), &payload].concat());
-    Mock::given(path(format!("{prefix}/latest.json")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "payload": B64.encode(payload), "signature":B64.encode(signature.to_bytes())
-        })))
-        .mount(&server)
-        .await;
-    Mock::given(path(format!("{prefix}/{digest}.bin")))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
-        .mount(&server)
-        .await;
+    serve(&server, &prefix, &manifest, &digest, body).await;
     let (release, data) = from_origin(&store, &client, &server.uri())
         .await
         .unwrap()
