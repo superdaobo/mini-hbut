@@ -2,18 +2,23 @@
 //! - `GET /local/profile` —— 学号 / 姓名 / 专业等基本档案
 //! - `GET /local/grades` —— 全部成绩单（按学期分组）
 //! - `GET /local/timetable` —— 课表
+//! - `GET /local/exams` —— 当前学生的考试日程，不含座位号
 //!
-//! 门禁：三端点共用 [`ensure_local_data_auth`]（`Authorization: LocalToken <hex>`，
+//! 门禁：各端点共用 [`ensure_local_data_auth`]（`Authorization: LocalToken <hex>`，
 //! 令牌来自 `%APPDATA%/mini-hbut/local-agent-token`，见 `http_server::local_token`）。
+//! 日程的两个 GET 端点还接受由该令牌签发的短时查询签名，供同机 MCP 子进程使用。
 //!
 //! 数据来源（严格只读，全部复用既有内部函数，不触发网络、不写缓存）：
 //! - profile：内存登录快照 `HbutClient.user_info`
 //! - grades ：SQLite `grades_cache` + 教师缓存合并
 //!   （`grade::service::merge_teacher_cache_into_payload`）
 //! - timetable：SQLite `schedule_cache`
+//! - exams：SQLite `exams_cache`
 //!
 //! 错误契约（机器可解析）：401 `{"error":"LOCAL_TOKEN_INVALID"}` /
 //! 401 `{"error":"NOT_LOGGED_IN"}` / 404 `{"error":"NO_LOCAL_DATA"}`。
+
+mod agenda;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -87,7 +92,7 @@ async fn profile(
     State(state): State<HttpState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<Value>>, (StatusCode, Json<Value>)> {
-    ensure_local_data_auth(&headers, &state)?;
+    ensure_local_data_auth(&headers, state.local_agent_token.as_deref())?;
     let client = state.client.read().await;
     let Some(user) = client.user_info.as_ref() else {
         return Err(not_logged_in_error());
@@ -108,7 +113,7 @@ async fn grades(
     State(state): State<HttpState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<Value>>, (StatusCode, Json<Value>)> {
-    ensure_local_data_auth(&headers, &state)?;
+    ensure_local_data_auth(&headers, state.local_agent_token.as_deref())?;
     let Some(uid) = current_student_id(&state).await else {
         return Err(not_logged_in_error());
     };
@@ -153,37 +158,13 @@ fn no_local_data_error_for_db(message: String) -> (StatusCode, Json<Value>) {
     )
 }
 
-// ────────────────────────────────────────────────────────────
-/// GET /local/timetable：本地课表缓存透传（含 meta.semester / offline 等），
-/// 仅补充 student_id 字段。
-async fn timetable(
-    State(state): State<HttpState>,
-    headers: HeaderMap,
-) -> Result<Json<ApiResponse<Value>>, (StatusCode, Json<Value>)> {
-    ensure_local_data_auth(&headers, &state)?;
-    let Some(uid) = current_student_id(&state).await else {
-        return Err(not_logged_in_error());
-    };
-
-    let Some((mut payload, _)) =
-        read_local_cache(Path::new(crate::DB_FILENAME), "schedule_cache", &uid)
-            .map_err(no_local_data_error_for_db)?
-    else {
-        return Err(no_local_data_error());
-    };
-    if let Some(object) = payload.as_object_mut() {
-        object.insert("student_id".to_string(), json!(uid));
-    }
-    Ok(ok(payload))
-}
-
 // GENERATED DOMAIN ROUTERS — 路由协议由原始 method+path 清单生成。
 
 pub(crate) fn router() -> Router<HttpState> {
     Router::new()
         .route("/local/profile", get(profile))
         .route("/local/grades", get(grades))
-        .route("/local/timetable", get(timetable))
+        .merge(agenda::router())
 }
 
 #[cfg(test)]
@@ -297,7 +278,12 @@ mod tests {
 
     #[test]
     fn local_routes_use_localdata_policy_and_stay_get_only() {
-        for path in ["/local/profile", "/local/grades", "/local/timetable"] {
+        for path in [
+            "/local/profile",
+            "/local/grades",
+            "/local/timetable",
+            "/local/exams",
+        ] {
             assert_eq!(bridge_route_policy(path), BridgeRoutePolicy::LocalData);
         }
         // 非 /local/ 前缀不受影响

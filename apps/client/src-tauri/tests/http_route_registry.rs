@@ -97,7 +97,8 @@ fn route_methods(expression: &str) -> Vec<&'static str> {
 }
 
 fn registered_routes() -> BTreeSet<String> {
-    let source_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/http_server");
+    // 仅扫描实际注册路由的模块，避免将鉴权和监听器测试搭建的临时服务计入产品接口。
+    let source_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/http_server/routes");
     let mut files = Vec::new();
     collect_rs_files(&source_root, &mut files);
 
@@ -148,5 +149,5 @@ fn phase5_http_registry_has_no_duplicate_or_empty_entries() {
         unique.len(),
         "baseline contains duplicate routes"
     );
-    assert_eq!(baseline.len(), 136, "unexpected public HTTP route count");
+    assert_eq!(baseline.len(), 161, "unexpected public HTTP route count");
 }
