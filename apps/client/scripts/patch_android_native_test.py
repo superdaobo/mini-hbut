@@ -47,6 +47,8 @@ class AppCenterBrowserTests(unittest.TestCase):
         self.assertNotIn("addJavascriptInterface(", kt)
         rules = patch_proguard_rules("# Generated\n")
         self.assertIn("PlaygroundNativeContainer", rules)
+        self.assertNotIn("external ", rules)
+        self.assertIn("-keep class com.hbut.mini.appcenter.PlaygroundNativeContainer {\n    *;\n}", rules)
         self.assertEqual(patch_proguard_rules(rules), rules)
         self.assertEqual(rules.count(CONTAINER_KEEP_BEGIN), 1)
 
