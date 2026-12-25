@@ -235,7 +235,8 @@ export function createMiniHbutClient(options = {}) {
           /MiniHBUT-AppCenter\/1\.0/.test(globalThis.navigator?.userAgent || '')
       } catch { return false }
     })()
-    const { authorization_url } = await callHttp(inContainer ? '/auth/login?container=miniapp' : '/auth/login', 'POST')
+    const reuseQuery = options.autoRetry === true ? '&reuse=1' : ''
+    const { authorization_url } = await callHttp(inContainer ? '/auth/login?container=miniapp' + reuseQuery : '/auth/login' + (reuseQuery ? '?reuse=1' : ''), 'POST')
     if (typeof authorization_url !== 'string') throw new Error('Missing authorization endpoint')
     const url = new URL(authorization_url, windowObject?.location?.href)
     if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Invalid authorization endpoint')

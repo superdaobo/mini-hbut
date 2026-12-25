@@ -21,7 +21,7 @@ export async function createPlayground(options, dependencies = {}) {
     }
     return [id, path]
   }))
-  const auth = await createCampusAuth({ ...options, playground: true }, dependencies.provider)
+  const auth = await createCampusAuth({ ...options, playground: true, shellHtmlPath: join(root, 'index.html') }, dependencies.provider)
   const app = express()
   app.disable('x-powered-by')
   app.use((_req, res, next) => {
