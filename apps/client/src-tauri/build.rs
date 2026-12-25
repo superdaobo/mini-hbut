@@ -350,4 +350,14 @@ fn main() {
             .app_manifest(tauri_build::AppManifest::new().commands(app_commands)),
     )
     .expect("tauri build 失败");
+
+    // Tauri 只为应用二进制链接 resource.lib。让 MSVC 的 lib 测试也能找到同一份资源。
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+    {
+        println!(
+            "cargo:rustc-link-search=native={}",
+            std::env::var("OUT_DIR").unwrap()
+        );
+    }
 }

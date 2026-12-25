@@ -3,6 +3,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs, path::PathBuf};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+// 即使忽略交互测试，加载测试程序时仍需 WebView2 依赖的 Common Controls v6 清单。
+#[cfg(target_env = "msvc")]
+#[link(name = "resource")]
+extern "C" {}
+
 #[test]
 fn ordinary_module_keys_cannot_update_the_shell() {
     let context = tauri::generate_context!();
