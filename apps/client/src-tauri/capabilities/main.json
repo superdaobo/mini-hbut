@@ -282,6 +282,7 @@
     "allow-set-ocr-telemetry-context",
     "allow-set-offline-user-context",
     "allow-set-temp-upload-endpoint",
+    "allow-shell-hotfix",
     "allow-smart-orientation-list-messages",
     "allow-smart-orientation-list-panels",
     "allow-smart-orientation-profile-blocks",

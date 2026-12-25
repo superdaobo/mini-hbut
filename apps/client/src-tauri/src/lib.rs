@@ -16,6 +16,7 @@ pub mod debug_bridge;
 mod debug_config;
 // #809：Windows dev 深链注册守卫（dev 不再劫持 HKCU minihbut 协议关联）。
 pub mod deep_link_register;
+mod hotfix;
 #[cfg(feature = "bridge")]
 pub mod http_server;
 // #622：设备 Enrollment / Ed25519 签名批准 / 设备撤销（私钥只进 OS keyring，fail closed）。
@@ -202,6 +203,9 @@ pub fn run() {
             return;
         }
     };
+    let context = tauri::generate_context!();
+    #[cfg(any(windows, target_os = "android"))]
+    let (builder, context) = hotfix::install(builder, context);
     builder
         .setup(|app| {
             // #621：Linux 始终由插件注册 scheme；Windows 仅 debug（dev）注册，生产由安装器注册。
@@ -503,6 +507,7 @@ pub fn run() {
             modules::mini_app_container::MiniAppContainerState::default(),
         ))
         .invoke_handler(tauri::generate_handler![
+            hotfix::shell_hotfix,
             modules::mini_app_container::mini_app_open,
             modules::mini_app_container::mini_app_close,
             modules::mini_app_container::mini_app_open_external,
@@ -882,6 +887,6 @@ pub fn run() {
             transport::tauri::chaoxing::tasks::chaoxing_fetch_works_all_courses,
             transport::tauri::chaoxing::tasks::chaoxing_resolve_task_url,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

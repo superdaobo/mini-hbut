@@ -2424,6 +2424,7 @@ dependencies = [
  "futures",
  "hbut-android-runtime",
  "hbut-domain",
+ "hbut-hotfix",
  "html-escape",
  "image",
  "jni",
@@ -2473,6 +2474,21 @@ dependencies = [
  "wiremock",
  "xcap",
  "zip",
+]
+
+[[package]]
+name = "hbut-hotfix"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "flate2",
+ "hex",
+ "rand 0.8.7",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]

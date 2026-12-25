@@ -96,6 +96,9 @@ smcrypto = "0.3.1"
 # 升级至 3.x 引入 curve25519-dalek >=5.1.0，修复 RUSTSEC-2026-0620。
 ed25519-dalek = { version = "3", features = ["zeroize"] }
 
+[target.'cfg(any(windows, target_os = "android"))'.dependencies]
+hbut-hotfix = { path = "crates/hbut-hotfix" }
+
 [target.'cfg(all(any(target_os = "windows", target_os = "macos", target_os = "linux"), not(target_env = "ohos")))'.dependencies]
 notify-rust = "4.18"
 tauri-plugin-autostart = "2.5"
@@ -156,6 +159,7 @@ crate-type = ["cdylib"]
 [workspace]
 members = [
     "crates/hbut-domain",
+    "crates/hbut-hotfix",
     "crates/hbut-android-runtime",
     "crates/mini-hbut-core",
     "crates/mini-hbut-ohos",

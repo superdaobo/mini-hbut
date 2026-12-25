@@ -39,6 +39,7 @@ import {
 } from '../utils/identity_token_provider'
 import { installSilentIdentityBootstrapListener } from '../utils/identity_silent_session'
 import { showToast } from '../utils/toast'
+import { autoCheckShellHotfix } from '../utils/shell_hotfix'
 import { setAppStoreSessionVerifier } from '../config/app_store_policy'
 import {
   PRIVACY_CONSENT_ACCEPTED_EVENT,
@@ -327,6 +328,10 @@ export const useAppRuntime = () => {
 
     void runtime.remoteConfig.applyRemoteConfig().finally(runtime.remoteConfig.startRemoteConfigRefresh)
     window.setTimeout(() => void runtime.update.autoCheckUpdate(), 1500)
+    if (import.meta.env.VITE_DIRECT_HOTFIX === '1') {
+      window.setTimeout(() => { if (!runtimeUnmounted) autoCheckShellHotfix() }, 1600)
+      document.addEventListener('visibilitychange', autoCheckShellHotfix)
+    }
     initUsageTracker({ studentId: state.studentId.value })
     startUsageUploadScheduler(() => state.studentId.value)
     void runCampusNetworkAutoLogin({ studentId: state.studentId.value, reason: 'app-boot' })
@@ -432,6 +437,9 @@ export const useAppRuntime = () => {
     window.removeEventListener(REMOTE_CONFIG_MODE_EVENT, handleRemoteModeEvent)
     window.removeEventListener(REMOTE_CONFIG_UPDATED_EVENT, handleRemoteUpdatedEvent)
     window.removeEventListener(PRIVACY_CONSENT_ACCEPTED_EVENT, handlePrivacyConsentAccepted)
+    if (import.meta.env.VITE_DIRECT_HOTFIX === '1') {
+      document.removeEventListener('visibilitychange', autoCheckShellHotfix)
+    }
     // #1146 E1：卸载 online/offline 监听（幂等）
     runtime.session.removeNetworkStateListeners()
     runtime.lifecycle.dispose()
