@@ -20,6 +20,7 @@ function fixture(t) {
     writeFileSync(join(dir, 'assets', 'index-' + hash + '.js'), 'const title = "' + text + '";\n' + 'x'.repeat(8096))
     writeFileSync(join(dir, 'assets', 'page-' + hash + '.css'), '/* ' + text + ' */')
     writeFileSync(join(dir, 'assets', 'same-6543_abC.js'), 'unchanged')
+    writeFileSync(join(dir, 'assets', 'index-zzzzzzzz.js'), 'small unrelated module')
     return dir
   }
   const { privateKey, publicKey } = generateKeyPairSync('ed25519')
@@ -61,6 +62,7 @@ for (const platform of ['windows-x86_64', 'android-aarch64']) {
     assert.equal(result.files, 2)
     assert.ok(result.downloadBytes + result.manifestBytes < result.changedBytes)
     const recipe = JSON.parse(gunzipSync(blob))
+    assert.equal(recipe.changes.find(change => change.to.endsWith('.js')).from, '/assets/index-aaaaa_11.js')
     const files = recipe.changes.map(change => {
       const newBytes = apply(readFileSync(join(options.base, change.from)), change.parts)
       assert.deepEqual(newBytes, readFileSync(join(options.next, change.to)))

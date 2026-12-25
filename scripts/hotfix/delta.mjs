@@ -104,7 +104,15 @@ function entryLinks(before, after, changed) {
 
 export function createDelta(base, nextDir) {
   const next = inventory(nextDir)
-  const previous = new Map(base.names.map(name => [stem(name), name]))
+  // 同一构建里可以有多个 index-*.js。排除未变化的同名分块，避免把 600 KiB
+  // 的入口错误地与几十字节的懒加载模块比较，导致整个入口被当成新数据发送。
+  const previous = new Map()
+  for (const name of base.names) {
+    if (next.has(name)) continue
+    const key = stem(name)
+    if (!previous.has(key)) previous.set(key, [])
+    previous.get(key).push(name)
+  }
   const changed = new Set()
   let outputSize = 0
   for (const name of new Set([...base.files.keys(), ...next.keys()])) {
@@ -119,12 +127,16 @@ export function createDelta(base, nextDir) {
   }
   if (changed.size > 384 || outputSize > 8 * MiB) throw new Error('变更范围太大，需整包发布')
   const links = entryLinks(base.files.get('/index.html').toString(), next.get('/index.html').toString(), changed)
+  const entries = new Map(links.map(([old, name]) => [name, old]))
   const changes = []
   const files = []
   let count = 0
   for (const to of [...changed].sort()) {
-    const from = previous.get(stem(to)) ?? null
     const bytes = next.get(to)
+    const candidates = previous.get(stem(to)) ?? []
+    const distance = name => Math.abs(base.files.get(name).length - bytes.length)
+    const from = entries.get(to) ?? candidates.reduce((best, name) =>
+      !best || distance(name) < distance(best) ? name : best, null)
     if (!isUtf8(bytes)) throw new Error('资源不是有效的 UTF-8 文件')
     const ops = parts(base.files.get(from) || Buffer.alloc(0), bytes)
     count += ops.length
