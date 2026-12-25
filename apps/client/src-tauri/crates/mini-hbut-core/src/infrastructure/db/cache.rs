@@ -39,7 +39,15 @@ pub fn get_cache<P: AsRef<Path>>(
     key: &str,
 ) -> Result<Option<(Value, String)>> {
     let conn = open_connection(path)?;
+    get_cache_on(&conn, table, key)
+}
 
+/// 复用调用方的连接，允许多份关联缓存共享一个只读快照。
+pub(crate) fn get_cache_on(
+    conn: &rusqlite::Connection,
+    table: &str,
+    key: &str,
+) -> Result<Option<(Value, String)>> {
     let sql = if table.contains("public") {
         format!("SELECT data, sync_time FROM {} WHERE cache_key = ?1", table)
     } else {
