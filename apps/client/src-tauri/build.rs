@@ -275,6 +275,7 @@ fn main() {
         "set_ocr_telemetry_context",
         "set_offline_user_context",
         "set_temp_upload_endpoint",
+        "shell_hotfix",
         "smart_orientation_list_messages",
         "smart_orientation_list_panels",
         "smart_orientation_profile_blocks",
