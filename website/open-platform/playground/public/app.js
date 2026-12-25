@@ -99,7 +99,6 @@ function shouldMountWebGLGlass() {
 let webglHardwareAvailable = null
 function loadGlassKit() {
   if (webglHardwareAvailable === null) webglHardwareAvailable = shouldMountWebGLGlass()
-  if (!webglHardwareAvailable) return Promise.resolve(null)
   if (!glassReadyPromise) {
     glassReadyPromise = new Promise(resolve => {
       if (window.MiniHbutGlass) return resolve(window.MiniHbutGlass)
@@ -114,6 +113,10 @@ function loadGlassKit() {
   return glassReadyPromise
 }
 
+// 网格衬线背景由 CSS linear-gradient + mask-image 绘制（单个 DOM 节点，原库引擎原生支持折射渐变与遮罩）
+function initGridBackdrop() {}
+let glassSelectHandles = {}
+
 let glassSetupStarted = false
 function setupGlassUI() {
   if (glassSetupStarted) return
@@ -123,16 +126,21 @@ function setupGlassUI() {
   setTimeout(() => {
     void loadGlassKit().then(kit => {
       if (!kit) return
+      const useWebgl = webglHardwareAvailable !== false
       try {
-        kit.attachButton?.($('signin'), { material: 'clear', surface: 'liquid', pull: false })
-        kit.attachButton?.($('back-to-panel'), { material: 'clear', surface: 'hybrid', pull: false })
-        attachScopeTabsGlass()
-        document.documentElement.dataset.glassAttached = '1'
+        if (useWebgl) {
+          kit.attachButton?.($('signin'), { material: 'clear', surface: 'liquid', pull: false })
+          kit.attachButton?.($('back-to-panel'), { material: 'clear', surface: 'hybrid', pull: false })
+          attachScopeTabsGlass()
+          document.documentElement.dataset.glassAttached = '1'
+        }
+        // 下拉菜单：无论什么环境都升级为玻璃菜单（不依赖 WebGL）
+        glassSelectHandles.view = kit.attachSelect($('board-view'), { label: '榜单类型', align: 'end', useLayer: useWebgl })
+        glassSelectHandles.game = kit.attachSelect($('rank-game'), { label: '选择游戏', align: 'start', useLayer: useWebgl })
       } catch { /* 玻璃挂载异常绝不影响业务功能 */ }
     })
   }, 80)
 }
-
 let scopeTabsHandle = null
 function attachScopeTabsGlass() {
   const container = document.querySelector('.glass-tabs-track')
@@ -453,6 +461,7 @@ async function loadCatalog() {
     $('rank-game').append(option)
   }
   $('games').setAttribute('aria-busy', 'false')
+  if (glassSelectHandles.game) glassSelectHandles.game.update()
   text('games-hint', catalog.length ? '点击游戏进入' : '暂无游戏')
 }
 
@@ -854,6 +863,7 @@ for (const button of document.querySelectorAll('[data-scope]')) {
 }
 
 async function initialize() {
+  initGridBackdrop()
   setupGlassUI()
   showGate('正在连接校园身份', '请稍候，正在核验你的登录状态…', 2)
   const url = new URL(location.href)
