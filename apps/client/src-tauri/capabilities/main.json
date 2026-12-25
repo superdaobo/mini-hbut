@@ -229,6 +229,7 @@
     "allow-mini-app-close",
     "allow-mini-app-open",
     "allow-mini-app-open-external",
+    "allow-mini-app-school-login-feedback",
     "allow-module-instance-register",
     "allow-module-instance-unregister",
     "allow-module-instances-clear",

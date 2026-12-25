@@ -3,7 +3,8 @@ import unittest
 import xml.etree.ElementTree as ET
 
 from patch_android_native import (
-    APP, BROWSER, KOTLIN, JAVA, MARKER, OLD_MARKER, SERVICE, patch_gradle, patch_manifest,
+    APP, BROWSER, CONTAINER_KEEP_BEGIN, KOTLIN, JAVA, MARKER, OLD_MARKER, SERVICE,
+    patch_gradle, patch_manifest, patch_proguard_rules,
 )
 
 ANDROID = "http://schemas.android.com/apk/res/android"
@@ -39,6 +40,15 @@ class AppCenterBrowserTests(unittest.TestCase):
         kotlin = source.read_text(encoding="utf-8")
         self.assertRegex(kotlin, r"@Keep\s+object ApprovedBrowser")
         self.assertRegex(kotlin, r"@JvmStatic\s+fun launch\(")
+        container = APP.parents[2] / "mobile/android/PlaygroundNativeContainer.kt"
+        kt = container.read_text(encoding="utf-8")
+        self.assertRegex(kt, r"@Keep\s+object PlaygroundNativeContainer")
+        self.assertIn("external fun nativeOnEvent(action: String, detail: String)", kt)
+        self.assertNotIn("addJavascriptInterface(", kt)
+        rules = patch_proguard_rules("# Generated\n")
+        self.assertIn("PlaygroundNativeContainer", rules)
+        self.assertEqual(patch_proguard_rules(rules), rules)
+        self.assertEqual(rules.count(CONTAINER_KEEP_BEGIN), 1)
 
     def test_incomplete_projects_do_not_claim_success(self):
         with self.assertRaises(ValueError):

@@ -2,6 +2,13 @@ import { invokeNative, isTauriDesktopRuntime, isTauriMobileRuntime } from '../..
 import { openExternal } from '../../utils/external_link'
 import { canLaunchApp, type AppCenterEntry } from './appCatalog'
 
+export const REMOTE_PLAYGROUND_APP_ID = 'mini-hbut-playground'
+export const BUILTIN_PLAYGROUND_APP_ID = 'builtin-hbut-playground'
+export const PLAYGROUND_LAUNCH_URL = 'https://playground.xn--vhq74jc2fzpchter27a.com/'
+export const PLAYGROUND_ALLOWED_ORIGINS: readonly string[] = [
+  'https://playground.xn--vhq74jc2fzpchter27a.com'
+]
+
 export type AppCenterLaunchOutcome = 'window' | 'browser-tab' | 'external' | 'invalid' | 'failed'
 
 export interface AppCenterOpenWindowPayload {
@@ -32,13 +39,24 @@ export async function launchApprovedApp(
   context: LaunchContext
 ): Promise<AppCenterLaunchOutcome> {
   const { t, notify } = context
-  if (!canLaunchApp(entry)) {
+  // #1549：内置首屏游乐场卡与远端上架卡统一收敛到同一个受控游乐场入口，
+  // 原生容器只接受精确白名单 appId / launchUrl / allowedOrigins（防缓存参数漂移）。
+  const effectiveEntry: AppCenterEntry =
+    entry.appId === BUILTIN_PLAYGROUND_APP_ID
+      ? {
+          ...entry,
+          appId: REMOTE_PLAYGROUND_APP_ID,
+          launchUrl: PLAYGROUND_LAUNCH_URL,
+          allowedOrigins: [...PLAYGROUND_ALLOWED_ORIGINS]
+        }
+      : entry
+  if (!canLaunchApp(effectiveEntry)) {
     notify(t('appCenter.toast.invalidUrl'), 'error')
     return 'invalid'
   }
   // 湖工游乐场进入零 Tauri IPC 原生受控容器（#1536）：桌面与移动端都在 App 内全屏
   // 加载精确 HTTPS 游乐场域名；仅非 Tauri 纯 Web 环境保留系统浏览器外部打开。
-  if (entry.appId === 'mini-hbut-playground') {
+  if (effectiveEntry.appId === REMOTE_PLAYGROUND_APP_ID) {
     const isNativeTauri =
       (context.isDesktopTauri ?? isTauriDesktopRuntime)() ||
       (context.isMobileTauri ?? isTauriMobileRuntime)()
@@ -48,10 +66,10 @@ export async function launchApprovedApp(
         ((args: AppCenterOpenWindowPayload) => invokeNative('mini_app_open', { ...args }))
       try {
         const result = await openContainer({
-          appId: entry.appId,
+          appId: REMOTE_PLAYGROUND_APP_ID,
           title: entry.name || '湖工游乐场',
-          launchUrl: entry.launchUrl,
-          allowedOrigins: [...entry.allowedOrigins],
+          launchUrl: PLAYGROUND_LAUNCH_URL,
+          allowedOrigins: [...PLAYGROUND_ALLOWED_ORIGINS],
           ...(context.desktopStudentId?.() ? { studentId: context.desktopStudentId() } : {})
         })
         if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
@@ -59,14 +77,14 @@ export async function launchApprovedApp(
         }
         return 'window'
       } catch {
-        notify(t('appCenter.toast.openFailed').split('{name}').join(entry.name), 'error')
+        notify(t('appCenter.toast.openFailed').split('{name}').join(effectiveEntry.name), 'error')
         return 'failed'
       }
     }
     try {
-      if (await (context.openExternalUrl ?? openExternal)(entry.launchUrl)) return 'external'
+      if (await (context.openExternalUrl ?? openExternal)(effectiveEntry.launchUrl)) return 'external'
     } catch { /* keep the directory available on failure */ }
-    notify(t('appCenter.toast.openFailed').split('{name}').join(entry.name), 'error')
+    notify(t('appCenter.toast.openFailed').split('{name}').join(effectiveEntry.name), 'error')
     return 'failed'
   }
   const payload: AppCenterOpenWindowPayload = {
