@@ -124,7 +124,7 @@ function setupGlassUI() {
     void loadGlassKit().then(kit => {
       if (!kit) return
       try {
-        kit.attachButton?.($('signin'), { material: 'tinted', surface: 'liquid', tint: 0.88, pull: false })
+        kit.attachButton?.($('signin'), { material: 'tinted', surface: 'liquid', pull: false })
         kit.attachButton?.($('back-to-panel'), { material: 'clear', surface: 'hybrid', pull: false })
         attachScopeTabsGlass()
         document.documentElement.dataset.glassAttached = '1'
@@ -135,33 +135,14 @@ function setupGlassUI() {
 
 let scopeTabsHandle = null
 function attachScopeTabsGlass() {
-  const container = document.querySelector('.segmented[data-scope-tabs]') || document.querySelector('.segmented')
+  const container = document.querySelector('.glass-tabs-track')
   if (!container) return
-  container.dataset.scopeTabs = '1'
-  const syncHighlight = () => {
-    for (const btn of container.querySelectorAll('[data-scope]')) {
-      const isSelected = btn.getAttribute('aria-selected') === 'true'
-      // 每颗按钮常驻一个 highlight 槽位（未选中时 opacity 0），避免 GlassLens 找不到槽位或反复重排
-      let hl = btn.querySelector(':scope > [data-glass-highlight]')
-      if (!hl) {
-        hl = document.createElement('span')
-        hl.setAttribute('data-glass-highlight', '')
-        hl.setAttribute('aria-hidden', 'true')
-        hl.className = 'glass-tab-highlight'
-        hl.style.cssText = 'position:absolute;inset:0;border-radius:inherit;background:rgba(255,255,255,.92);pointer-events:none;z-index:0;transition:opacity .15s ease;'
-        btn.prepend(hl)
-      }
-      hl.style.opacity = isSelected ? '1' : '0'
-    }
-  }
-  syncHighlight()
   const kit = window.MiniHbutGlass
   if (kit?.attachTabs && !scopeTabsHandle) {
-    try { scopeTabsHandle = kit.attachTabs(container, () => boardScope) } catch { /* fallback */ }
+    try { scopeTabsHandle = kit.attachTabs(container, () => boardScope) } catch { /* CSS 降级 */ }
   }
   scopeTabsHandle?.update?.()
 }
-
 function setSigninLabel(label) {
   const labelEl = $('signin')?.querySelector('.btn-label') || $('signin')
   if (labelEl) labelEl.textContent = label
@@ -387,23 +368,15 @@ function syncScopeTabs() {
     const scope = button.dataset.scope
     const selected = scope === boardScope
     button.setAttribute('aria-selected', String(selected))
-    // 保持可点击：若班级仍在同步，点击时触发重试；仅无班级时提示原因，不卡死在全校榜。
+    button.setAttribute('aria-checked', String(selected))
     button.disabled = false
-    button.dataset.unavailable = scope === 'class' && !hasClass ? '1' : '0'
   }
-  $('classic-note').textContent = hasClass
-    ? '当前班级：' + playContext.class_name + (boardScope === 'class_total' ? ' · 班级总分按班级汇总排名' : '')
-    : (boardScope === 'class_total'
-      ? '按班级总分汇总排名'
-      : (playContextLoaded ? '暂未查到班级信息，已展示全校榜（点「班级榜」可重试同步）' : '正在同步你的班级信息…'))
+  $('classic-note').textContent = hasClass ? playContext.class_name : (playContextLoaded ? '全校榜' : '')
   const clsChip = $('profile-class')
-  if (clsChip) {
-    clsChip.textContent = hasClass ? playContext.class_name : '班级待同步'
-  }
+  if (clsChip) clsChip.textContent = hasClass ? playContext.class_name : '全校'
   text('profile-name', playContext.player_name || '湖工学子')
   attachScopeTabsGlass()
 }
-
 async function refreshClassicBoard() {
   if (!session || !$('rank-game').value) return
   const current = session
@@ -480,10 +453,7 @@ async function loadCatalog() {
     $('rank-game').append(option)
   }
   $('games').setAttribute('aria-busy', 'false')
-  text('games-hint', catalog.length ? '点击游戏进入全屏沉浸模式，点左上角「返回」回到总面板。' : '当前暂无已开启的游戏')
-  for (const tile of $('games').querySelectorAll('.game-tile')) {
-    window.MiniHbutGlass?.attachCard?.(tile, { surface: 'liquid', amount: 0.35 })
-  }
+  text('games-hint', catalog.length ? '点击游戏进入' : '暂无游戏')
 }
 
 async function loadPlayContext() {

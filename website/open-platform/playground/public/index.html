@@ -3,178 +3,141 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#eef4f0">
-  <title>湖工游乐场 · Mini-HBUT</title>
+  <meta name="theme-color" content="#fbfbfd">
+  <title>湖工游乐场</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/glass/glass-kit.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <div class="ambient-bg" aria-hidden="true">
-    <span class="orb orb-a"></span>
-    <span class="orb orb-b"></span>
-    <span class="orb orb-c"></span>
-  </div>
-
-  <!-- 登录与首屏过渡玻璃门：避免冷启动 / OIDC 回跳时闪现「登录页」造成假掉线观感 -->
+  <!-- 登录与首屏过渡层：简洁纯白 / 纯黑背景上的安静加载环 -->
   <div id="auth-gate" class="auth-gate" role="status" aria-live="polite">
-    <div class="auth-gate-card glass-panel" data-glass-card>
-      <div class="auth-gate-orb" aria-hidden="true">
-        <span class="auth-gate-ring"></span>
-        <img src="/games/hecheng_hugongda/logos/hugongda.png" alt="" width="42" height="42">
-      </div>
-      <p class="eyebrow">MINI-HBUT PLAYGROUND</p>
-      <h2 id="auth-gate-title">正在连接校园身份</h2>
-      <p id="auth-gate-text" class="muted">请稍候，正在核验你的登录状态…</p>
-      <div class="auth-gate-steps" aria-hidden="true">
-        <span class="active"></span><span class="active"></span><span></span>
-      </div>
+    <div class="auth-gate-inner">
+      <span class="auth-spinner" aria-hidden="true"></span>
+      <p id="auth-gate-title" class="auth-gate-title">正在登录</p>
+      <p id="auth-gate-text" class="auth-gate-text">正在核验校园身份</p>
     </div>
   </div>
 
-  <!-- 全屏游戏路由层：#/play/<game_id>，脱离总面板卡片布局，仅保留左上返回与右上原生胶囊 -->
-  <section id="game-layer" class="game-layer" hidden aria-label="游戏游玩区">
+  <!-- 全屏游戏路由层：#/play/<game_id>，只有左上角液态玻璃返回与右上角原生胶囊 -->
+  <section id="game-layer" class="game-layer" hidden aria-label="游戏">
     <div class="game-float-bar">
-      <button id="back-to-panel" type="button" class="btn game-back-btn" aria-label="返回总面板">
-        <span class="back-chevron" aria-hidden="true">‹</span><span>返回</span>
+      <button id="back-to-panel" type="button" class="game-back-btn" data-glass-btn aria-label="返回总面板">
+        <span class="back-icon" aria-hidden="true">‹</span><span class="btn-label">返回</span>
       </button>
     </div>
     <div class="game-boot-hint" aria-hidden="true">
       <span id="game-title"></span>
-      <span id="launch-status" role="status" aria-live="polite">正在准备游戏…</span>
+      <span id="launch-status" role="status" aria-live="polite">正在启动…</span>
     </div>
     <div id="frame" class="frame-box"></div>
   </section>
+
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">湖</span>
-      <span class="brand-text">湖工游乐场<small>Mini-HBUT 校园游戏中心</small></span>
+      <span class="brand-logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg></span>
+      <span class="brand-name">游乐场</span>
     </div>
     <div class="topbar-actions">
-      <button id="logout" type="button" class="btn btn-ghost" hidden>退出登录</button>
+      <button id="logout" type="button" class="icon-btn" aria-label="退出登录" title="退出登录" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </button>
     </div>
   </header>
 
   <main class="page">
     <div id="status" class="status-banner" role="status" aria-live="polite"></div>
 
-    <section id="login" class="login-card" data-glass-card aria-labelledby="login-title">
-      <div class="login-hero">
-        <span class="hero-badge">HBUT · PLAYGROUND</span>
+    <!-- 极简登录页：一句主标题、一句副标题、一枚液态玻璃按钮 -->
+    <section id="login" class="login-view" aria-labelledby="login-title">
+      <div class="login-copy">
         <h1 id="login-title">湖工游乐场</h1>
-        <p class="hero-subtitle">叠塔挑战、合成湖工大、班级与全校排行榜，用同一个校园身份记录成长。</p>
+        <p class="login-sub">和朋友一起，记录每一次通关。</p>
       </div>
-      <ul class="feature-list">
-        <li><strong>可信授权</strong><span>由 Mini-HBUT 客户端扫码或本机确认，未获批准无法进入游戏。</span></li>
-        <li><strong>隐私保护</strong><span>网页只接收应用专属编号，不向游戏页面发送学号。</span></li>
-        <li><strong>云端成长</strong><span>XP、湖工币与排行榜来自官方游戏服务，切账号互不继承本机棋盘。</span></li>
-      </ul>
-      <button id="signin" type="button" class="btn btn-primary btn-block" data-glass-btn><span class="btn-label">使用 Mini-HBUT 登录</span></button>
-      <div class="login-links">
-        <a href="https://hbut.6661111.xyz/#download" rel="noreferrer">下载 Mini-HBUT 客户端</a>
-        <a id="browser-link" href="/">在浏览器打开</a>
+      <div class="login-actions">
+        <button id="signin" type="button" class="btn-primary" data-glass-btn>
+          <span class="btn-label">使用 Mini-HBUT 登录</span>
+        </button>
+        <a id="browser-link" class="plain-link" href="/">在浏览器中打开</a>
       </div>
     </section>
 
     <div id="panel" class="panel" data-state="booting">
       <section id="workspace" class="workspace" hidden>
-        <div class="panel-hero card" data-glass-card>
-          <div class="hero-main">
-            <div class="hero-title-row">
-              <img class="hero-logo" src="/games/hecheng_hugongda/logos/hugongda.png" alt="" width="44" height="44">
-              <div>
-                <p class="eyebrow">湖工游乐场总面板</p>
-                <h1>今天也来玩一局吧</h1>
-              </div>
-            </div>
-            <div class="identity-meta">
-              <span id="profile-name" class="identity-chip">湖工学子</span>
-              <span id="profile-class" class="identity-chip identity-chip-accent">班级同步中</span>
-            </div>
-            <p id="verified" class="muted">已连接校园身份</p>
-            <div id="session-info" class="session-info">
-              <span id="session-countdown" class="session-pill">正在计算剩余会话…</span>
-              <span id="session-detail" class="session-detail">本次授权最长至 —，闲置约 15 分钟无活动将结束</span>
-            </div>
-          </div>
-          <div class="hero-actions">
-            <button id="refresh" type="button" class="btn">刷新记录</button>
-            <a class="btn btn-link" href="https://hbut.6661111.xyz/#download" rel="noreferrer">客户端下载</a>
-          </div>
-        </div>
 
-        <section class="card points-card" data-glass-card aria-labelledby="points-title">
-          <div class="card-head">
-            <div>
-              <h2 id="points-title">我的积分</h2>
-              <p id="points-state" class="card-subtitle">正在同步账户成长数据…</p>
+        <!-- 积分总览：白底面板 + 大数字 -->
+        <section class="panel-card points-panel" aria-labelledby="points-title">
+          <div class="row-between head-row">
+            <h2 id="points-title" class="sr-only">我的积分</h2>
+            <div class="user-brief">
+              <strong id="profile-name">湖工学子</strong>
+              <span id="profile-class" class="user-class">班级同步中</span>
             </div>
-            <div class="card-tools">
-              <button id="points-retry" type="button" class="btn btn-small" hidden>重试</button>
-              <button id="points-refresh" type="button" class="btn btn-small btn-outline">手动刷新</button>
+            <div class="session-meta">
+              <span id="session-countdown" class="session-dot" title="会话有效时长"></span>
+              <button id="points-refresh" type="button" class="icon-btn sm" aria-label="刷新积分" title="刷新">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              </button>
             </div>
           </div>
           <div class="metrics">
-            <div class="metric metric-primary">
-              <small>累计经验 XP</small>
+            <div class="metric">
               <strong id="xp">—</strong>
+              <span>经验 XP</span>
             </div>
             <div class="metric">
-              <small>当前等级</small>
               <strong id="level">—</strong>
-            </div>
-            <div class="metric metric-coin">
-              <small>湖工币</small>
-              <strong id="coin">—</strong>
+              <span>等级</span>
             </div>
             <div class="metric">
-              <small>今日任务</small>
-              <strong id="task-progress">—</strong>
+              <strong id="coin">—</strong>
+              <span>湖工币</span>
             </div>
           </div>
-          <div class="progress-track" aria-hidden="true"><span id="task-bar"></span></div>
-          <p id="updated" class="muted">等待读取积分</p>
+          <div class="task-strip">
+            <div class="task-line"><span>今日任务</span><strong id="task-progress">—</strong></div>
+            <div class="progress-track" aria-hidden="true"><span id="task-bar"></span></div>
+          </div>
+          <div class="sr-only" aria-live="polite">
+            <span id="points-state"></span><span id="updated"></span><span id="verified"></span><span id="session-detail"></span>
+          </div>
+          <button id="points-retry" type="button" class="text-btn" hidden>重试</button>
         </section>
 
-        <section class="card games-card" data-glass-card aria-labelledby="games-title">
-          <div class="card-head">
-            <div>
-              <h2 id="games-title">精选游戏</h2>
-              <p class="card-subtitle">官方认证会话 · 成绩实时结算 · 本机存档按账号隔离</p>
-            </div>
-          </div>
+        <!-- 游戏入口：简洁双卡 -->
+        <section class="section-block" aria-labelledby="games-title">
+          <div class="section-head"><h2 id="games-title">游戏</h2></div>
           <div id="games" class="games-grid" aria-busy="true">
             <div class="game-tile skeleton" aria-hidden="true"></div>
             <div class="game-tile skeleton" aria-hidden="true"></div>
           </div>
-          <p id="games-hint" class="muted">正在加载游戏清单…</p>
+          <p id="games-hint" class="sr-only">正在加载游戏清单…</p>
+          <button id="refresh" type="button" class="sr-only">刷新记录</button>
         </section>
 
-        <section class="card board-card" data-glass-card aria-labelledby="board-title">
-          <div class="card-head">
-            <div>
-              <h2 id="board-title">排行榜</h2>
-              <p class="card-subtitle">单游戏经典榜与全站经验榜</p>
-            </div>
+        <!-- 排行榜：GlassTabs 分段控件 + 干净表格 -->
+        <section class="panel-card board-panel" aria-labelledby="board-title">
+          <div class="row-between board-head">
+            <h2 id="board-title">排行榜</h2>
             <select id="board-view" aria-label="榜单类型">
-              <option value="classic">单游戏经典榜</option>
-              <option value="global">全局 XP 榜</option>
+              <option value="classic">经典榜</option>
+              <option value="global">经验榜</option>
             </select>
           </div>
           <div id="classic-board">
             <div class="filter-row">
-              <div class="segmented" role="tablist" aria-label="经典榜范围">
-                <button type="button" role="tab" data-scope="class" aria-selected="false"><span class="tab-label">班级榜</span></button>
-                <button type="button" role="tab" data-scope="school" aria-selected="true"><span class="tab-label">全校榜</span></button>
-                <button type="button" role="tab" data-scope="class_total" aria-selected="false"><span class="tab-label">班级总分榜</span></button>
+              <div class="segmented glass-tabs-track" role="radiogroup" aria-label="经典榜范围" data-glass-surface="liquid">
+                <button type="button" role="radio" data-scope="class" aria-checked="false">班级</button>
+                <button type="button" role="radio" data-scope="school" aria-checked="true">全校</button>
+                <button type="button" role="radio" data-scope="class_total" aria-checked="false">班级总分</button>
               </div>
-              <select id="rank-game" aria-label="排行榜游戏"></select>
+              <select id="rank-game" aria-label="选择游戏"></select>
             </div>
-            <p id="classic-note" class="muted">正在准备榜单…</p>
+            <p id="classic-note" class="board-note">—</p>
             <div class="table-wrap">
               <table class="rank-table">
-                <thead><tr><th>名次</th><th>玩家 / 班级</th><th>分数</th><th>最高等级</th><th>用时</th></tr></thead>
-                <tbody id="classic-rows"><tr class="skeleton-row"><td colspan="5">榜单加载中…</td></tr></tbody>
+                <thead><tr><th>排名</th><th>玩家</th><th>分数</th><th>等级</th><th>用时</th></tr></thead>
+                <tbody id="classic-rows"><tr class="skeleton-row"><td colspan="4">加载中…</td></tr></tbody>
               </table>
             </div>
           </div>
@@ -183,30 +146,26 @@
           </div>
         </section>
 
+        <!-- 任务与流水：并排简洁列表 -->
         <div class="lower">
-          <section class="card" data-glass-card aria-labelledby="tasks-title">
-            <div class="card-head"><h2 id="tasks-title">每日任务</h2></div>
-            <ul id="tasks" class="clean-list"><li class="skeleton-line">任务加载中…</li></ul>
+          <section class="panel-card compact-panel" aria-labelledby="tasks-title">
+            <h3 id="tasks-title" class="sub-title">任务</h3>
+            <ul id="tasks" class="clean-list"><li class="skeleton-line">加载中…</li></ul>
           </section>
-          <section class="card" data-glass-card aria-labelledby="ledger-title">
-            <div class="card-head"><h2 id="ledger-title">积分记录</h2></div>
-            <ul id="ledger" class="clean-list"><li class="skeleton-line">流水加载中…</li></ul>
+          <section class="panel-card compact-panel" aria-labelledby="ledger-title">
+            <h3 id="ledger-title" class="sub-title">流水</h3>
+            <ul id="ledger" class="clean-list"><li class="skeleton-line">加载中…</li></ul>
           </section>
         </div>
 
-        <section class="card legend-card" data-glass-card aria-labelledby="legend-title">
-          <div class="card-head">
-            <div>
-              <h2 id="legend-title">名校进化图鉴</h2>
-              <p class="card-subtitle">在「合成湖工大」中依次合成，点亮湖工大徽章</p>
-            </div>
-          </div>
+        <!-- 10 校 Logo：纯展示图鉴，无多余解释 -->
+        <section class="panel-card legend-panel" aria-labelledby="legend-title">
+          <h3 id="legend-title" class="sub-title">图鉴</h3>
           <ul id="school-legend" class="school-legend"></ul>
         </section>
+
       </section>
     </div>
   </main>
-
-  <footer>湖工游乐场 · Mini-HBUT 独立网页端 · 数据以官方游戏服务为准</footer>
 </body>
 </html>
