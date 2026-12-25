@@ -18,6 +18,7 @@ GET /debug/state
 GET /export_cookies
 GET /exports/:filename
 GET /health
+GET /local/exams
 GET /local/grades
 GET /local/profile
 GET /local/timetable

@@ -149,5 +149,5 @@ fn phase5_http_registry_has_no_duplicate_or_empty_entries() {
         unique.len(),
         "baseline contains duplicate routes"
     );
-    assert_eq!(baseline.len(), 160, "unexpected public HTTP route count");
+    assert_eq!(baseline.len(), 161, "unexpected public HTTP route count");
 }
