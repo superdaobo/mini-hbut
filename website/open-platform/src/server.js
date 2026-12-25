@@ -269,8 +269,12 @@ export async function createCampusAuth(options, provider) {
     destroySession(cookies(req).get(sessionName))
     res.clearCookie(sessionName, cookieOptions)
     if (transactions.size >= maxTransactions) return error(res, 503, 'TRY_LATER')
+    const isContainer = req.query?.container === 'miniapp' || req.get('x-mhbut-container') === 'miniapp' ||
+      req.body?.container === 'miniapp'
     const tx = { state: oidc.randomState(), nonce: oidc.randomNonce(), verifier: oidc.randomPKCECodeVerifier(),
-      expires: Date.now() + MAX_AGE }
+      expires: Date.now() + MAX_AGE,
+      // 仅当原生小程序容器显式标记时保留回跳参数，普通浏览器与第三方应用仍回 '/'
+      ...(isContainer ? { container: 'miniapp' } : {}) }
     try {
       const url = await p.start(tx)
       const id = opaque()
@@ -319,7 +323,7 @@ export async function createCampusAuth(options, provider) {
         // 可由第一方游戏宿主在同一会话内持有短期票据映射。
         game: { tickets: new Map(), grants: new Map() } })
       res.cookie(sessionName, sessionId, { ...cookieOptions, maxAge: maxExpiresAt - now })
-      return res.redirect(303, '/')
+      return res.redirect(303, tx.container === 'miniapp' ? '/?container=miniapp' : '/')
     } catch {
       return reject('/?auth=failed')
     }

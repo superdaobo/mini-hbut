@@ -1,0 +1,11 @@
+/* Tailwind v4：禁用 preflight，并用 @source inline 精确列出桥接层用到的原子类。
+   不扫描 vendor 全文件，避免英文注释里的 block/container/relative 等普通单词被误识别成工具类污染主面板。 */
+@import "tailwindcss/theme.css";
+@import "tailwindcss/utilities.css" source(none);
+
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+@source inline("pointer-events-none absolute inset-0 rounded-[inherit] hidden dark:block");
+@source inline("relative overflow-hidden rounded-[22px] border border-black/10 px-4 py-3 text-sm text-neutral-900 shadow-lg dark:border-white/15 dark:text-white");
+@source inline("relative z-10 font-semibold mt-0.5 text-xs opacity-85");
+@source inline("bg-white dark:bg-neutral-700 bg-black/[0.075] dark:bg-black/[0.34]");
