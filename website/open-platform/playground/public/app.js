@@ -124,7 +124,7 @@ function setupGlassUI() {
     void loadGlassKit().then(kit => {
       if (!kit) return
       try {
-        kit.attachButton?.($('signin'), { material: 'tinted', surface: 'liquid', pull: false })
+        kit.attachButton?.($('signin'), { material: 'clear', surface: 'liquid', pull: false })
         kit.attachButton?.($('back-to-panel'), { material: 'clear', surface: 'hybrid', pull: false })
         attachScopeTabsGlass()
         document.documentElement.dataset.glassAttached = '1'
