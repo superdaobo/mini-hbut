@@ -6,6 +6,11 @@ fn main() {
             .flag("-fobjc-arc")
             .compile("hbut_approved_browser");
         // SafariServices 由 ApprovedBrowser.m 在运行时加载，静态库不产生该框架的符号引用。
+        println!("cargo:rerun-if-changed=mobile/ios/PlaygroundContainer.m");
+        cc::Build::new()
+            .file("mobile/ios/PlaygroundContainer.m")
+            .flag("-fobjc-arc")
+            .compile("hbut_playground_container");
     }
     println!("cargo:rerun-if-changed=icons/icon.ico");
     // 应用命令声明：让 Tauri 为每个命令生成 allow-<command> / deny-<command> 权限。
@@ -217,6 +222,7 @@ fn main() {
         "mini_app_close",
         "mini_app_open",
         "mini_app_open_external",
+        "mini_app_school_login_feedback",
         "module_instance_register",
         "module_instance_unregister",
         "module_instances_clear",

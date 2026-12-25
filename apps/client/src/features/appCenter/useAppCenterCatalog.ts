@@ -22,7 +22,12 @@ import {
   isAppCenterEntryAllowedForRole,
   isViewAllowedForRole
 } from '../../config/role_capabilities'
-import { launchApprovedApp, type AppCenterLaunchOutcome, type AppLaunchServices } from './appLaunch'
+import { isTauriDesktopRuntime, isTauriMobileRuntime } from '../../platform/native'
+import {
+  launchApprovedApp,
+  type AppCenterLaunchOutcome,
+  type AppLaunchServices
+} from './appLaunch'
 import { APP_LOCALE_CHANGED_EVENT, t as translate } from '../../utils/app_i18n'
 import { showToast } from '../../utils/toast'
 import {
@@ -549,6 +554,22 @@ export const launchRecommendedApp = async (
   if (!isAppCenterEntryAllowedForRole(entry, deps.role)) {
     notify(tFn('appCenter.toast.roleRestricted'), 'warning')
     return 'invalid'
+  }
+
+  // #1549：首页推荐内置游乐场卡在 Tauri 原生环境（桌面/移动）直接打开新游乐场容器，
+  // 避免远端目录尚未拉取/缓存过期时跳回老 `more` 面板；纯 Web 仍走原内置导航回退。
+  if (entry.isBuiltin && entry.appId === BUILTIN_PLAYGROUND_APP_ID) {
+    const isNativeTauri =
+      (deps.isDesktopTauri ?? isTauriDesktopRuntime)() ||
+      (deps.isMobileTauri ?? isTauriMobileRuntime)()
+    if (isNativeTauri) {
+      return launchApprovedApp(entry, {
+        ...deps,
+        notify,
+        t: tFn,
+        desktopStudentId: () => deps.studentId
+      })
+    }
   }
 
   if (entry.isBuiltin && entry.builtinTargetView) {

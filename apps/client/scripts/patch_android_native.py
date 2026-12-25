@@ -11,6 +11,15 @@ MARKER = "// mini-hbut native services (#1455, #1456)"
 OLD_MARKER = "// mini-hbut app center browser (#1455)"
 KOTLIN = 'kotlin.srcDir("../../../mobile/android")'
 JAVA = 'java.srcDir("../../../mobile/java")'
+CONTAINER_KEEP_BEGIN = "# BEGIN mini-hbut playground container (#1547)"
+CONTAINER_KEEP_END = "# END mini-hbut playground container"
+CONTAINER_KEEP_RULES = """-keep class com.hbut.mini.appcenter.PlaygroundNativeContainer {
+    public static *** *(...);
+    external *** *(...);
+}
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}"""
 
 
 def patch_gradle(source: str) -> str:
@@ -58,6 +67,21 @@ def patch_manifest(source: str) -> str:
     return result
 
 
+def patch_proguard_rules(text: str) -> str:
+    block = f"{CONTAINER_KEEP_BEGIN}\n{CONTAINER_KEEP_RULES}\n{CONTAINER_KEEP_END}"
+    if CONTAINER_KEEP_BEGIN in text or CONTAINER_KEEP_END in text:
+        if (
+            text.count(CONTAINER_KEEP_BEGIN) != 1
+            or text.count(CONTAINER_KEEP_END) != 1
+            or text.index(CONTAINER_KEEP_BEGIN) > text.index(CONTAINER_KEEP_END)
+        ):
+            raise ValueError("Invalid playground container keep block")
+        start = text.index(CONTAINER_KEEP_BEGIN)
+        end = text.index(CONTAINER_KEEP_END) + len(CONTAINER_KEEP_END)
+        return text[:start] + block + text[end:]
+    return text.rstrip() + ("\n\n" if text.strip() else "") + block + "\n"
+
+
 def main() -> None:
     gradle = next((APP / name for name in ("build.gradle.kts", "build.gradle") if (APP / name).is_file()), None)
     if not gradle:
@@ -70,6 +94,13 @@ def main() -> None:
         if updated != original:
             path.write_text(updated, encoding="utf-8")
             print(f"Configured native Android services to {path.name}")
+    proguard = APP / "proguard-rules.pro"
+    if proguard.is_file():
+        original = proguard.read_text(encoding="utf-8")
+        updated = patch_proguard_rules(original)
+        if updated != original:
+            proguard.write_text(updated, encoding="utf-8")
+            print("Configured playground container R8 keep rules")
 
 
 if __name__ == "__main__":
