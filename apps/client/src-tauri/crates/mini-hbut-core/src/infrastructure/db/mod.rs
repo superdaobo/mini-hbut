@@ -12,6 +12,8 @@
 //! - `repositories`：user_sessions / auth_cookie_v2 / custom_schedule_courses /
 //!   online_learning / chaoxing_checkin_log 业务仓储
 
+#[cfg(feature = "bridge")]
+pub mod agenda;
 pub mod backup;
 pub mod cache;
 pub mod connection;

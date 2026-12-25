@@ -1,7 +1,11 @@
 use super::*;
-use crate::http_server::auth::{bridge_access_middleware, BridgeAuthState};
-use axum::middleware;
+use crate::http_client::HbutClient;
+use crate::ports::CorePorts;
+use chrono::NaiveDate;
+use serde_json::json;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tokio::sync::RwLock;
 
 #[test]
 fn local_proof_is_bound_to_the_path_time_and_agent_token() {
@@ -28,34 +32,32 @@ fn local_proof_is_bound_to_the_path_time_and_agent_token() {
     assert!(ensure_local_data_auth(&headers, Some(&token)).is_err());
 }
 
-fn fixture() -> (tempfile::TempDir, AgendaState) {
+fn db(state: &HttpState) -> PathBuf {
+    state.ports.paths.db_path().unwrap()
+}
+
+fn fixture() -> (tempfile::TempDir, HttpState) {
     let temp = tempfile::tempdir().expect("临时目录");
-    let db = temp.path().join("agenda.db");
-    assert!(
-        std::env::var_os("HBUT_DB_PATH").is_none(),
-        "测试只能使用临时数据库"
-    );
-    crate::db::init_db(&db).expect("初始化测试库");
-    let mut client = HbutClient::for_test();
+    let mut client = HbutClient::new_unhydrated().expect("创建无会话测试客户端");
     client.user_info = Some(crate::UserInfo {
         student_id: "fixture".to_owned(),
         ..Default::default()
     });
-    let state = AgendaState {
-        client: Arc::new(RwLock::new(client)),
-        token: Some(Arc::from("ab".repeat(32))),
-        db,
-    };
+    let state = HttpState::new(
+        Arc::new(RwLock::new(client)),
+        None,
+        Arc::from("unrelated"),
+        Some(Arc::from("ab".repeat(32))),
+        Arc::new(CorePorts::for_testing(temp.path())),
+        Vec::new(),
+    );
+    assert!(db(&state).starts_with(temp.path()));
+    crate::db::init_db(db(&state)).expect("初始化测试库");
     (temp, state)
 }
 
-async fn serve(state: AgendaState) -> std::net::SocketAddr {
-    let router = router()
-        .with_state(state)
-        .layer(middleware::from_fn_with_state(
-            BridgeAuthState::new(Arc::from("unrelated"), false),
-            bridge_access_middleware,
-        ));
+async fn serve(state: HttpState) -> std::net::SocketAddr {
+    let router = crate::http_server::build_service_router(state, false);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -64,8 +66,8 @@ async fn serve(state: AgendaState) -> std::net::SocketAddr {
     addr
 }
 
-fn seed(state: &AgendaState, table: &str, key: &str, payload: Value) {
-    crate::db::save_cache(&state.db, table, key, &payload).unwrap();
+fn seed(state: &HttpState, table: &str, key: &str, payload: Value) {
+    crate::db::save_cache(db(state), table, key, &payload).unwrap();
 }
 
 #[tokio::test]
@@ -77,7 +79,7 @@ async fn local_agenda_requires_local_token_login_and_read_only_requests() {
         .timeout(Duration::from_secs(3))
         .build()
         .unwrap();
-    let auth = format!("LocalToken {}", state.token.as_deref().unwrap());
+    let auth = format!("LocalToken {}", state.local_agent_token.as_deref().unwrap());
     for path in ["/local/exams", "/local/timetable"] {
         let url = format!("http://{addr}{path}");
         for value in ["", "LocalToken wrong", "Bearer unrelated"] {
@@ -159,7 +161,7 @@ async fn local_exams_only_return_the_active_accounts_allowed_fields() {
         "other:current",
         json!({"success":true, "data":[{"course_name":"其他账号"}]}),
     );
-    let before = crate::db::get_cache(&state.db, "exams_cache", "fixture:current").unwrap();
+    let before = crate::db::get_cache(&db(&state), "exams_cache", "fixture:current").unwrap();
     let addr = serve(state.clone()).await;
     let response = reqwest::Client::builder()
         .no_proxy()
@@ -169,7 +171,7 @@ async fn local_exams_only_return_the_active_accounts_allowed_fields() {
         .get(format!("http://{addr}/local/exams?student_id=other"))
         .header(
             "authorization",
-            format!("LocalToken {}", state.token.as_deref().unwrap()),
+            format!("LocalToken {}", state.local_agent_token.as_deref().unwrap()),
         )
         .send()
         .await
@@ -184,7 +186,7 @@ async fn local_exams_only_return_the_active_accounts_allowed_fields() {
         })
     );
     assert_eq!(
-        crate::db::get_cache(&state.db, "exams_cache", "fixture:current").unwrap(),
+        crate::db::get_cache(&db(&state), "exams_cache", "fixture:current").unwrap(),
         before
     );
 }
@@ -194,7 +196,7 @@ fn term_snapshots_use_original_times_and_a_new_empty_result_is_authoritative() {
     let (_temp, state) = fixture();
     let today = NaiveDate::from_ymd_opt(2026, 8, 29).unwrap();
     let load = |kind| {
-        cached_agenda(&state.db, "fixture", kind, today)
+        cached_agenda(&db(&state), "fixture", kind, today)
             .unwrap()
             .unwrap()
     };
@@ -235,7 +237,7 @@ fn term_snapshots_use_original_times_and_a_new_empty_result_is_authoritative() {
         json!({"success":true,"sync_time":"2026-08-29T01:30:00Z","data":[{"course_name":"新排考"}]}),
     );
     assert_eq!(load(Kind::Exams)["data"][0]["course_name"], "新排考");
-    assert!(cached_agenda(&state.db, "other", Kind::Exams, today)
+    assert!(cached_agenda(&db(&state), "other", Kind::Exams, today)
         .unwrap()
         .is_none());
 }
@@ -270,7 +272,7 @@ fn an_expired_default_term_does_not_hide_new_data_or_create_missing_databases() 
         json!({"success":true,"data":[{"course_name":"旧缓存"}]}),
     );
     let load = |kind| {
-        cached_agenda(&state.db, "fixture", kind, today)
+        cached_agenda(&db(&state), "fixture", kind, today)
             .unwrap()
             .unwrap()
     };
@@ -301,8 +303,8 @@ fn corrupt_timetable_is_not_an_empty_schedule_and_does_not_hide_exams() {
         "fixture:current",
         json!({"success":true,"data":[{"course_name":"测试排考"}]}),
     );
-    assert!(cached_agenda(&state.db, "fixture", Kind::Timetable, today).is_err());
-    let result = cached_agenda(&state.db, "fixture", Kind::Exams, today)
+    assert!(cached_agenda(&db(&state), "fixture", Kind::Timetable, today).is_err());
+    let result = cached_agenda(&db(&state), "fixture", Kind::Exams, today)
         .unwrap()
         .unwrap();
     assert_eq!(result["data"][0]["course_name"], "测试排考");
@@ -314,7 +316,7 @@ fn corrupt_timetable_is_not_an_empty_schedule_and_does_not_hide_exams() {
 async fn mcp_native_smoke() {
     let (temp, state) = fixture();
     let file = temp.path().join("fixture-token");
-    std::fs::write(&file, state.token.as_deref().unwrap()).unwrap();
+    std::fs::write(&file, state.local_agent_token.as_deref().unwrap()).unwrap();
     seed(
         &state,
         "schedule_cache",
