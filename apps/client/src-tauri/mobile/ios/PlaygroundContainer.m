@@ -233,6 +233,11 @@ static NSString *g_playground_last_url = nil;
     [content addSubview:separator];
     [content addSubview:closeButton];
 
+    // 必须先把 capsule 加入 container 视图层级，再激活跨父视图约束（capsule -> container），
+    // 否则 iOS 会因「无共同祖先视图」抛出 NSInvalidArgumentException 导致 App 闪退。
+    [container addSubview:capsule];
+    self.capsuleView = capsule;
+
     [NSLayoutConstraint activateConstraints:@[
         [capsule.widthAnchor constraintEqualToConstant:96.0],
         [capsule.heightAnchor constraintEqualToConstant:36.0],
@@ -254,9 +259,6 @@ static NSString *g_playground_last_url = nil;
         [closeButton.topAnchor constraintEqualToAnchor:content.topAnchor],
         [closeButton.bottomAnchor constraintEqualToAnchor:content.bottomAnchor]
     ]];
-
-    [container addSubview:capsule];
-    self.capsuleView = capsule;
 }
 
 - (void)onCloseTapped {
@@ -265,7 +267,7 @@ static NSString *g_playground_last_url = nil;
 
 - (void)onMoreTapped {
     UIViewController *presenter = self.hostViewController ?: HBUTTopViewController(HBUTKeyWindow());
-    if (!presenter) return;
+    if (!presenter || presenter.presentedViewController || self.containerView.window == nil) return;
     if (self.containerView.superview) {
         [self.containerView.superview bringSubviewToFront:self.containerView];
     }
@@ -444,17 +446,22 @@ void hbut_playground_ios_open(const char *start_url, const char *bridge_script) 
     NSString *urlString = HBUTStringFromCString(start_url);
     NSString *scriptString = HBUTStringFromCString(bridge_script);
     HBUTRunOnMainSync(^{
-        NSURL *url = [NSURL URLWithString:urlString];
-        if (!HBUTIsPlaygroundWebOrigin(url)) {
-            return;
-        }
-        if (!HBUTKeyWindow()) {
-            return;
-        }
-        HBUTDestroyContainerOnMain();
-        HBUTPlaygroundContainerController *controller = [[HBUTPlaygroundContainerController alloc] init];
-        g_container = controller;
-        if (![controller buildUIWithStartURL:url bridgeScript:scriptString]) {
+        @try {
+            NSURL *url = [NSURL URLWithString:urlString];
+            if (!HBUTIsPlaygroundWebOrigin(url)) {
+                return;
+            }
+            if (!HBUTKeyWindow()) {
+                return;
+            }
+            HBUTDestroyContainerOnMain();
+            HBUTPlaygroundContainerController *controller = [[HBUTPlaygroundContainerController alloc] init];
+            g_container = controller;
+            if (![controller buildUIWithStartURL:url bridgeScript:scriptString]) {
+                HBUTDestroyContainerOnMain();
+            }
+        } @catch (NSException *exception) {
+            (void)exception;
             HBUTDestroyContainerOnMain();
         }
     });
@@ -462,7 +469,12 @@ void hbut_playground_ios_open(const char *start_url, const char *bridge_script) 
 
 void hbut_playground_ios_close(void) {
     HBUTRunOnMainSync(^{
-        HBUTDestroyContainerOnMain();
+        @try {
+            HBUTDestroyContainerOnMain();
+        } @catch (NSException *exception) {
+            (void)exception;
+            g_container = nil;
+        }
     });
 }
 
