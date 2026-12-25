@@ -157,16 +157,17 @@ const errorCodes: Array<readonly [http: string, code: string, meaning: string, a
     'LocalToken 校验通过，但 Mini-HBUT 当前未登录学校账号（内存 user_info 为空）。',
     '引导用户在正在运行的 Mini-HBUT 客户端中完成学号登录。',
   ],
+  ['403', 'STUDENT_ONLY', '当前身份无法查询学生排考。', '切换到学生账号。'],
   [
     '404',
     'NO_LOCAL_DATA',
     '用户已登录，但本地 SQLite 尚未生成对应模块的缓存行（如刚登录尚未点开过成绩或课表）。',
-    '提示用户在客户端内打开一次「成绩查询」或「课表」页面完成首次同步。',
+    '提示用户在客户端内打开一次「成绩查询」、「课表」或「考试安排」页面完成首次同步。',
   ],
   [
     '500',
     'DB_READ_FAILED',
-    '本地 SQLite 缓存文件读取或反序列化异常（响应附带 message 说明）。',
+    '本地 SQLite 缓存文件读取或反序列化异常。',
     '检查磁盘空间或重启 Mini-HBUT 触发数据库迁移自检。',
   ],
 ];
@@ -177,7 +178,7 @@ export default function LocalAgent() {
       <DocHeader
         section="开发者文档"
         title="本地 Agent 接入指南"
-        lead={`面向运行在同一台设备上的 AI Agent、MCP 工具与个人自动化脚本：通过 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）默认启用的本地回环端点 ${PORT_FACTS.httpBridgeOrigin}/local/*，零网络请求、纯只读安全读取当前登录账号的档案、成绩单与课表快照。`}
+        lead={`面向运行在同一台设备上的 AI Agent、MCP 工具与个人自动化脚本：通过 ${PRODUCT_FACTS.name}（${PRODUCT_FACTS.versionTag}）默认启用的本地回环端点 ${PORT_FACTS.httpBridgeOrigin}/local/*，零网络请求、纯只读安全读取当前登录账号的档案、成绩单、课表与学生排考快照。`}
       />
 
       <Callout tone="info" title={`固定默认监听地址：${PORT_FACTS.httpBridgeOrigin}（无需再翻运行日志查端口）`}>
@@ -186,11 +187,17 @@ export default function LocalAgent() {
         <code>{PORT_FACTS.httpBridgePortEnvVar}</code> 时才会变更端口）。服务<strong>严格只绑定 127.0.0.1</strong>，局域网与公网物理不可达。
       </Callout>
 
+      <Callout tone="info" title="使用日程 MCP">
+        在源码的 <code>tools/mini-hbut-mcp</code> 目录中构建工具。先用 <code>--demo</code> 试用，
+        启用 <code>--local</code> 后才读取本机课表和排考缓存。工具使用短时签名，无需向 AI 提供令牌。
+        云端模型可能收到查询结果，教室和考场默认隐藏。
+      </Callout>
+
       <DocSection id="security-and-token" title="1. 鉴权模型与令牌文件路径">
         <p>
           <code>/local/*</code> 端点族采用独立的 <code>BridgeRoutePolicy::LocalData</code> 路由门禁，与客户端主窗口内部使用的{' '}
-          <code>Bearer</code> 会话令牌严格隔离（传入 <code>Bearer</code> 会被直接拒绝）。全部三个接口均为纯本地只读查询（读取内存档案快照与 SQLite{' '}
-          <code>grades_cache</code> / <code>schedule_cache</code>），<strong>不会触发任何向学校教务系统的外部网络请求，也不会修改缓存时间戳</strong>。
+          <code>Bearer</code> 会话令牌严格隔离（传入 <code>Bearer</code> 会被直接拒绝）。这四个接口均为纯本地只读查询（读取内存档案快照与 SQLite{' '}
+          <code>grades_cache</code> / <code>schedule_cache</code> / <code>exams_cache</code>），<strong>不会触发任何向学校教务系统的外部网络请求，也不会修改缓存时间戳</strong>。
         </p>
         <DefinitionList items={tokenLocations} />
         <CodeBlock code={curlSample} lang="bash" />
@@ -199,7 +206,7 @@ export default function LocalAgent() {
         </Callout>
       </DocSection>
 
-      <DocSection id="endpoints" title="2. 三大只读端点与响应信封规范">
+      <DocSection id="endpoints" title="2. 只读端点与响应信封规范">
         <p>
           所有 <code>200 OK</code> 响应统一包裹在 Bridge 标准 JSON 信封{' '}
           <code>{`{ "success": true, "data": <Payload>, "error": null, "time": "YYYY-MM-DD HH:MM:SS" }`}</code> 中：
@@ -226,6 +233,31 @@ export default function LocalAgent() {
           只读透传 SQLite <code>schedule_cache</code> 快照（含 <code>meta.semester</code> 与课程节次数组）并注入当前 <code>student_id</code>：
         </p>
         <CodeBlock code={timetableResponseSample} lang="json" />
+
+        <h3 id="endpoint-exams">
+          2.4 <code>GET /local/exams</code> · 学生排考
+        </h3>
+        <p>
+          按同步时间选择当前账号的排考快照。只返回课程名、日期、起止时间和考场，不返回座位号。
+          缓存未明确标记学期时，<code>meta.semester</code> 为空。
+        </p>
+        <CodeBlock
+          code={`{
+  "success": true,
+  "data": {
+    "success": true,
+    "meta": { "semester": null },
+    "sync_time": "2026-12-18T14:00:00+08:00",
+    "offline": false,
+    "data": [
+      { "course_name": "操作系统", "date": "2027-01-04", "start_time": "08:30", "end_time": "10:30", "location": "教1-301" }
+    ]
+  },
+  "error": null,
+  "time": "2026-12-18 14:00:01"
+}`}
+          lang="json"
+        />
       </DocSection>
 
       <DocSection id="error-contract" title="3. 机器可解析错误码契约">

@@ -7,12 +7,10 @@
 //! 子模块复用；学期键与序号互转、按日期推算等纯函数已收敛到 `crate::semester_catalog`。
 
 use super::super::*;
+use crate::semester_catalog::{semester_from_index, PRESTART_SWITCH_DAYS};
 use chrono::{Datelike, Duration, Local, NaiveDate};
 use reqwest::Url;
 use std::collections::{BTreeMap, HashSet};
-
-/// 学期切换窗口：距下学期开学 N 天内视为“即将切换”。
-const PRESTART_SWITCH_DAYS: i64 = 7;
 
 #[derive(Debug, Clone)]
 pub(super) struct CalendarTermSummary {
@@ -83,18 +81,12 @@ impl HbutClient {
         Ok(crate::semester_catalog::current_semester_by_date())
     }
 
-    fn semester_from_index(index: i32) -> String {
-        let start_year = index.div_euclid(2);
-        let term = index.rem_euclid(2) + 1;
-        format!("{}-{}-{}", start_year, start_year + 1, term)
-    }
-
     fn build_candidate_semesters(base: &str, radius: i32) -> Vec<String> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         if let Some(base_idx) = crate::semester_catalog::semester_index(base) {
             for offset in -radius..=radius {
-                let sem = Self::semester_from_index(base_idx + offset);
+                let sem = semester_from_index(base_idx + offset);
                 if seen.insert(sem.clone()) {
                     out.push(sem);
                 }
