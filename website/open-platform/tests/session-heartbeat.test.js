@@ -247,3 +247,22 @@ test('default provider renewGameGrant and revokeGameGrant follow frozen S6 contr
   assert.equal(requests.at(-1).path, '/oidc/open-sdk/revoke-game-grant')
   assert.deepEqual(requests.at(-1).body, { client_id: CLIENT, client_secret: SECRET, renew_handle: 'valid-handle' })
 })
+
+test('miniapp container login preserves container=miniapp through OIDC callback redirect', async t => {
+  const fixture = { issuer: 'https://issuer.example' }
+  const { origin } = await makeAuthApp(t, fixture, { playground: false })
+  const jar = new Map()
+  const tx = await (await web(origin, jar, '/auth/login?container=miniapp', { method: 'POST', headers: { origin } })).json()
+  const state = new URL(tx.authorization_url).searchParams.get('state')
+  const cb = await web(origin, jar, '/auth/callback?code=c&state=' + encodeURIComponent(state))
+  assert.equal(cb.headers.get('location'), '/?container=miniapp')
+  const session = await (await web(origin, jar, '/auth/session')).json()
+  assert.equal(session.authenticated, true)
+
+  // 普通网页登录（不带 container 参数）仍保持回 '/'
+  const jarWeb = new Map()
+  const webLogin = await (await web(origin, jarWeb, '/auth/login', { method: 'POST', headers: { origin } })).json()
+  const webState = new URL(webLogin.authorization_url).searchParams.get('state')
+  const webCb = await web(origin, jarWeb, '/auth/callback?code=c&state=' + encodeURIComponent(webState))
+  assert.equal(webCb.headers.get('location'), '/')
+})

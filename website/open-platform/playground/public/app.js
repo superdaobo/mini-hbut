@@ -782,10 +782,13 @@ let loginPolling = false
 async function pollUntilAuthenticated() {
   if (loginPolling) return
   loginPolling = true
+  const startedAt = Date.now()
   try {
-    const deadline = Date.now() + 120000
+    const deadline = startedAt + 120000
     while (Date.now() < deadline && !session && !loggingOut) {
-      await new Promise(r => setTimeout(r, 1500))
+      // 批准后的前 8 秒用 500ms 高频轮询，尽快响应确认卡批准；随后降回 1500ms 减轻服务端压力。
+      const delay = Date.now() - startedAt < 8000 ? 500 : 1500
+      await new Promise(r => setTimeout(r, delay))
       if (document.visibilityState !== 'visible') continue
       try {
         const state = await sdk.getSession()
