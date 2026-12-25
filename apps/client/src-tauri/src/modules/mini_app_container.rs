@@ -880,4 +880,35 @@ mod tests {
         assert!(resolve_auth_feedback_effect("closed"));
         assert!(!resolve_auth_feedback_effect(""));
     }
+
+    #[test]
+    fn ios_capsule_added_to_hierarchy_before_activating_constraints() {
+        // 防止 #1550 闪退回归：对 container 的子视图激活指向 container 的约束前，
+        // 必须先 [container addSubview:capsule]，否则 iOS 抛出 NSInvalidArgumentException 崩溃。
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let source = fs::read_to_string(format!("{manifest_dir}/mobile/ios/PlaygroundContainer.m"))
+            .expect("读取 PlaygroundContainer.m");
+        let start = source
+            .find("- (void)installCapsuleInView:(UIView *)container")
+            .expect("存在 installCapsuleInView:");
+        let rest = &source[start..];
+        let end = rest.find("\n- (void)onCloseTapped").unwrap_or(rest.len());
+        let body = &rest[..end];
+        let add_pos = body
+            .find("[container addSubview:capsule]")
+            .expect("capsule 加入 container");
+        let activate_pos = body
+            .find("[NSLayoutConstraint activateConstraints:")
+            .expect("激活胶囊约束");
+        assert!(
+            add_pos < activate_pos,
+            "必须先 addSubview:capsule 再 activateConstraints，否则跨视图约束会崩溃"
+        );
+        assert!(
+            source.contains(
+                "hbut_playground_ios_open(const char *start_url, const char *bridge_script)"
+            ) && source.contains("@catch (NSException"),
+            "原生容器入口应有异常兜底，避免未捕获 ObjC 异常导致 App 闪退"
+        );
+    }
 }
