@@ -3,12 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#143c32">
+  <meta name="theme-color" content="#eef4f0">
   <title>湖工游乐场 · Mini-HBUT</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/glass/glass-kit.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="orb orb-c"></span>
+  </div>
+
+  <!-- 登录与首屏过渡玻璃门：避免冷启动 / OIDC 回跳时闪现「登录页」造成假掉线观感 -->
+  <div id="auth-gate" class="auth-gate" role="status" aria-live="polite">
+    <div class="auth-gate-card glass-panel" data-glass-card>
+      <div class="auth-gate-orb" aria-hidden="true">
+        <span class="auth-gate-ring"></span>
+        <img src="/games/hecheng_hugongda/logos/hugongda.png" alt="" width="42" height="42">
+      </div>
+      <p class="eyebrow">MINI-HBUT PLAYGROUND</p>
+      <h2 id="auth-gate-title">正在连接校园身份</h2>
+      <p id="auth-gate-text" class="muted">请稍候，正在核验你的登录状态…</p>
+      <div class="auth-gate-steps" aria-hidden="true">
+        <span class="active"></span><span class="active"></span><span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全屏游戏路由层：#/play/<game_id>，脱离总面板卡片布局，仅保留左上返回与右上原生胶囊 -->
+  <section id="game-layer" class="game-layer" hidden aria-label="游戏游玩区">
+    <div class="game-float-bar">
+      <button id="back-to-panel" type="button" class="btn game-back-btn" aria-label="返回总面板">
+        <span class="back-chevron" aria-hidden="true">‹</span><span>返回</span>
+      </button>
+    </div>
+    <div class="game-boot-hint" aria-hidden="true">
+      <span id="game-title"></span>
+      <span id="launch-status" role="status" aria-live="polite">正在准备游戏…</span>
+    </div>
+    <div id="frame" class="frame-box"></div>
+  </section>
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">湖</span>
@@ -22,7 +58,7 @@
   <main class="page">
     <div id="status" class="status-banner" role="status" aria-live="polite"></div>
 
-    <section id="login" class="login-card" aria-labelledby="login-title">
+    <section id="login" class="login-card" data-glass-card aria-labelledby="login-title">
       <div class="login-hero">
         <span class="hero-badge">HBUT · PLAYGROUND</span>
         <h1 id="login-title">湖工游乐场</h1>
@@ -33,7 +69,7 @@
         <li><strong>隐私保护</strong><span>网页只接收应用专属编号，不向游戏页面发送学号。</span></li>
         <li><strong>云端成长</strong><span>XP、湖工币与排行榜来自官方游戏服务，切账号互不继承本机棋盘。</span></li>
       </ul>
-      <button id="signin" type="button" class="btn btn-primary btn-block">使用 Mini-HBUT 登录</button>
+      <button id="signin" type="button" class="btn btn-primary btn-block" data-glass-btn><span class="btn-label">使用 Mini-HBUT 登录</span></button>
       <div class="login-links">
         <a href="https://hbut.6661111.xyz/#download" rel="noreferrer">下载 Mini-HBUT 客户端</a>
         <a id="browser-link" href="/">在浏览器打开</a>
@@ -42,16 +78,7 @@
 
     <div id="panel" class="panel" data-state="booting">
       <section id="workspace" class="workspace" hidden>
-        <section id="game-layer" class="game-layer" hidden aria-label="游戏游玩区">
-          <div class="game-toolbar">
-            <button id="back-to-panel" type="button" class="btn">← 返回总面板</button>
-            <strong id="game-title">游戏中</strong>
-            <span id="launch-status" role="status" aria-live="polite">正在准备游戏…</span>
-          </div>
-          <div id="frame" class="frame-box"></div>
-        </section>
-
-        <div class="panel-hero card">
+        <div class="panel-hero card" data-glass-card>
           <div class="hero-main">
             <div class="hero-title-row">
               <img class="hero-logo" src="/games/hecheng_hugongda/logos/hugongda.png" alt="" width="44" height="44">
@@ -59,6 +86,10 @@
                 <p class="eyebrow">湖工游乐场总面板</p>
                 <h1>今天也来玩一局吧</h1>
               </div>
+            </div>
+            <div class="identity-meta">
+              <span id="profile-name" class="identity-chip">湖工学子</span>
+              <span id="profile-class" class="identity-chip identity-chip-accent">班级同步中</span>
             </div>
             <p id="verified" class="muted">已连接校园身份</p>
             <div id="session-info" class="session-info">
@@ -72,7 +103,7 @@
           </div>
         </div>
 
-        <section class="card points-card" aria-labelledby="points-title">
+        <section class="card points-card" data-glass-card aria-labelledby="points-title">
           <div class="card-head">
             <div>
               <h2 id="points-title">我的积分</h2>
@@ -105,7 +136,7 @@
           <p id="updated" class="muted">等待读取积分</p>
         </section>
 
-        <section class="card games-card" aria-labelledby="games-title">
+        <section class="card games-card" data-glass-card aria-labelledby="games-title">
           <div class="card-head">
             <div>
               <h2 id="games-title">精选游戏</h2>
@@ -119,7 +150,7 @@
           <p id="games-hint" class="muted">正在加载游戏清单…</p>
         </section>
 
-        <section class="card board-card" aria-labelledby="board-title">
+        <section class="card board-card" data-glass-card aria-labelledby="board-title">
           <div class="card-head">
             <div>
               <h2 id="board-title">排行榜</h2>
@@ -133,9 +164,9 @@
           <div id="classic-board">
             <div class="filter-row">
               <div class="segmented" role="tablist" aria-label="经典榜范围">
-                <button type="button" role="tab" data-scope="class" aria-selected="false">班级榜</button>
-                <button type="button" role="tab" data-scope="school" aria-selected="true">全校榜</button>
-                <button type="button" role="tab" data-scope="class_total" aria-selected="false">班级总分榜</button>
+                <button type="button" role="tab" data-scope="class" aria-selected="false"><span class="tab-label">班级榜</span></button>
+                <button type="button" role="tab" data-scope="school" aria-selected="true"><span class="tab-label">全校榜</span></button>
+                <button type="button" role="tab" data-scope="class_total" aria-selected="false"><span class="tab-label">班级总分榜</span></button>
               </div>
               <select id="rank-game" aria-label="排行榜游戏"></select>
             </div>
@@ -153,15 +184,25 @@
         </section>
 
         <div class="lower">
-          <section class="card" aria-labelledby="tasks-title">
+          <section class="card" data-glass-card aria-labelledby="tasks-title">
             <div class="card-head"><h2 id="tasks-title">每日任务</h2></div>
             <ul id="tasks" class="clean-list"><li class="skeleton-line">任务加载中…</li></ul>
           </section>
-          <section class="card" aria-labelledby="ledger-title">
+          <section class="card" data-glass-card aria-labelledby="ledger-title">
             <div class="card-head"><h2 id="ledger-title">积分记录</h2></div>
             <ul id="ledger" class="clean-list"><li class="skeleton-line">流水加载中…</li></ul>
           </section>
         </div>
+
+        <section class="card legend-card" data-glass-card aria-labelledby="legend-title">
+          <div class="card-head">
+            <div>
+              <h2 id="legend-title">名校进化图鉴</h2>
+              <p class="card-subtitle">在「合成湖工大」中依次合成，点亮湖工大徽章</p>
+            </div>
+          </div>
+          <ul id="school-legend" class="school-legend"></ul>
+        </section>
       </section>
     </div>
   </main>
