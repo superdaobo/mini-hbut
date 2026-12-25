@@ -11,9 +11,9 @@ const curlGrades = `TOKEN=$(cat "$APPDATA/mini-hbut/local-agent-token")
 curl -s "http://127.0.0.1:<端口>/local/grades" \\
   -H "Authorization: LocalToken $TOKEN"`;
 
-const curlTimetable = `TOKEN=$(cat "$APPDATA/mini-hbut/local-agent-token")
+const curlAgenda = (resource: 'timetable' | 'exams') => `TOKEN=$(cat "$APPDATA/mini-hbut/local-agent-token")
 
-curl -s "http://127.0.0.1:<端口>/local/timetable" \\
+curl -s "http://127.0.0.1:<端口>/local/${resource}" \\
   -H "Authorization: LocalToken $TOKEN"`;
 
 const profileSample = `{
@@ -45,20 +45,44 @@ const gradesSample = `{
 }`;
 
 const timetableSample = `{
-  "term": "2024-2025-1",
-  "weeks": 20,
-  "courses": [
+  "success": true,
+  "meta": {
+    "semester": "2026-2027-1",
+    "start_date": "2026-08-31",
+    "total_weeks": 20
+  },
+  "data": [
     {
       "name": "操作系统",
-      "teacher": "李老师",
-      "classroom": "教1-301",
-      "week_start": 1,
-      "week_end": 16,
-      "day_of_week": 1,
-      "section_start": 1,
-      "section_end": 2
+      "weekday": 1,
+      "period": 1,
+      "djs": 2,
+      "weeks": [
+        1,
+        2
+      ],
+      "room": "教1-301"
     }
-  ]
+  ],
+  "sync_time": "2026-09-01T12:00:00+08:00"
+}`;
+
+const examsSample = `{
+  "success": true,
+  "meta": {
+    "semester": null
+  },
+  "data": [
+    {
+      "course_name": "操作系统",
+      "date": "2027-01-04",
+      "start_time": "08:30",
+      "end_time": "10:30",
+      "location": "教1-301"
+    }
+  ],
+  "sync_time": "2026-12-18T14:00:00+08:00",
+  "offline": false
 }`;
 
 const errorSample = `HTTP/1.1 401 Unauthorized
@@ -140,9 +164,16 @@ const endpoints = [
     {
         path: '/local/timetable',
         title: '课表',
-        desc: '返回当前学期完整课表：课程名称、上课时间节次、教室与任课教师。',
-        curl: curlTimetable,
+        desc: '返回本机课表缓存。meta 记录学期和开学日，data 列出课程。以下示例仅展示响应中 data 的部分字段。',
+        curl: curlAgenda('timetable'),
         sample: timetableSample,
+    },
+    {
+        path: '/local/exams',
+        title: '考试安排',
+        desc: '仅学生账号可用。返回本机排考的名称、日期、时间和考场，不含座位号。学期未知时 semester 为空。',
+        curl: curlAgenda('exams'),
+        sample: examsSample,
     },
 ];
 
@@ -151,11 +182,8 @@ const faqs = [
         q: '端口是多少？我怎么知道端口？',
         a: (
             <>
-                本地服务的监听端口<strong>以应用运行日志输出的为准</strong>。Mini-HBUT
-                桌面版启动本地服务后，会在运行日志中打印实际监听地址与端口；如果你在开发 Agent
-                工具，请引导用户查看应用运行日志获取端口号。
-                <strong>这是当前已知的待改进项</strong>：后续版本计划提供固定端口或在界面中直接展示监听地址，
-                在此之前请一律以日志输出为准，不要猜测或硬编码端口。
+                桌面版默认监听 <code>127.0.0.1:4399</code>。如果用 <code>HBUT_HTTP_BRIDGE_PORT</code> 修改了端口，
+                请在 MCP 的启动环境里设置相同的值。实际监听地址可在应用运行日志中核对。
             </>
         ),
     },
@@ -244,7 +272,9 @@ const LocalAgent = () => (
         <section className="space-y-6">
             <h2 className="text-2xl font-bold text-white">4. 端点参考</h2>
             <p className="text-sm leading-7 text-gray-300">
-                以下三个端点覆盖当前全部能力，均为 GET 请求。示例中的 <code>&lt;端口&gt;</code> 为占位符，
+                要让外部 AI 查询课表、下一节课和考试，可使用源码中的 <code>tools/mini-hbut-mcp</code>。先用 <code>--demo</code> 试用，
+                启用 <code>--local</code> 后才读取本机教务缓存。无需给 AI 提供令牌。云端模型可能收到查询结果。
+                以下四个 HTTP 接口均为只读 GET 请求。示例中的 <code>&lt;端口&gt;</code> 为占位符，
                 实际端口以应用运行日志输出为准（见常见问题）。
             </p>
             {endpoints.map((endpoint, index) => (
@@ -289,6 +319,18 @@ const LocalAgent = () => (
                             <td className="p-3">令牌有效，但 App 当前未登录学号账号</td>
                             <td className="p-3">提示用户打开 Mini-HBUT 登录后再试</td>
                         </tr>
+                        <tr className="border-t border-white/10">
+                            <td className="p-3">403</td>
+                            <td className="p-3"><code className="text-cyan">STUDENT_ONLY</code></td>
+                            <td className="p-3">当前身份不能查询学生排考</td>
+                            <td className="p-3">切换到学生账号</td>
+                        </tr>
+                        <tr className="border-t border-white/10">
+                            <td className="p-3">404</td>
+                            <td className="p-3"><code className="text-cyan">NO_LOCAL_DATA</code></td>
+                            <td className="p-3">当前账号还没有对应缓存</td>
+                            <td className="p-3">在 App 打开对应页面刷新后重试</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
@@ -325,7 +367,7 @@ const LocalAgent = () => (
                 <h3 className="text-lg font-bold text-purple">Agent 安全须知</h3>
                 <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-7 text-gray-300">
                     <li>把令牌当作敏感凭据处理：不入库、不打日志、不回显给用户；</li>
-                    <li>只调用本文列出的三个只读端点，不要对本地服务做探测或 fuzzing；</li>
+                    <li>只调用本文列出的只读端点。</li>
                     <li>展示成绩、课表数据时注意场景，避免把他人隐私数据发送到你自己的服务器留存。</li>
                 </ul>
             </div>
