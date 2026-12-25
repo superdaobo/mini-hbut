@@ -171,6 +171,9 @@ export async function createCampusAuth(options, provider) {
   const c = configuration(options)
   const p = provider ?? await createProvider(options)
   const sessions = new Map(), transactions = new Map()
+  // 已完成回调幂等缓存（按 state 关联 60s 内创建的 sessionId，防止 WKWebView 对一次性 code 回调重放导致跳失败页）。
+  // value = { sessionId, maxExpiresAt, txId, completedAt }
+  const completedCallbacks = new Map()
   const cookieOptions = { httpOnly: true, secure: c.secure, sameSite: 'lax', path: '/' }
   const cookiePrefix = c.secure ? '__Host-mhbut-' : 'mhbut-local-'
   const namespace = createHash('sha256').update(c.clientId).digest('hex').slice(0, 16)
@@ -193,6 +196,9 @@ export async function createCampusAuth(options, provider) {
     for (const [id, value] of map) {
       const exp = value.idleExpiresAt !== undefined ? deadline(value) : value.expires
       if (exp <= now) map.delete(id)
+    }
+    for (const [stateKey, item] of completedCallbacks) {
+      if (now - item.completedAt > 60_000) completedCallbacks.delete(stateKey)
     }
   }
   const sessionFor = (req) => {
@@ -262,39 +268,83 @@ export async function createCampusAuth(options, provider) {
   }
 
   // 只有本应用同源页面可以启动事务；state/nonce/verifier 仅保存在服务端。
+  // 单飞合并：自动登录重试复用未过期事务，避免并发触发互相顶掉 tx cookie 导致回调 state 不匹配。
+  const loginInFlight = new Map()
   router.post('/login', requireOrigin, async (req, res) => {
     prune(transactions)
-    const prior = cookies(req).get(txName)
-    transactions.delete(prior)
-    destroySession(cookies(req).get(sessionName))
-    res.clearCookie(sessionName, cookieOptions)
     if (transactions.size >= maxTransactions) return error(res, 503, 'TRY_LATER')
     const isContainer = req.query?.container === 'miniapp' || req.get('x-mhbut-container') === 'miniapp' ||
       req.body?.container === 'miniapp'
-    const tx = { state: oidc.randomState(), nonce: oidc.randomNonce(), verifier: oidc.randomPKCECodeVerifier(),
-      expires: Date.now() + MAX_AGE,
-      // 仅当原生小程序容器显式标记时保留回跳参数，普通浏览器与第三方应用仍回 '/'
-      ...(isContainer ? { container: 'miniapp' } : {}) }
-    try {
-      const url = await p.start(tx)
-      const id = opaque()
-      transactions.set(id, tx)
-      res.cookie(txName, id, { ...cookieOptions, maxAge: MAX_AGE })
-      return res.json({ authorization_url: url })
-    } catch {
-      return error(res, 503, 'SERVICE_UNAVAILABLE')
+    const isAutoRetry = req.query?.reuse === '1' || req.body?.reuse === true
+    const prior = cookies(req).get(txName)
+    const priorTx = prior ? transactions.get(prior) : null
+    if (isAutoRetry && priorTx && !priorTx.consuming && priorTx.expires > Date.now() && priorTx.authorizationUrl &&
+        Boolean(priorTx.container) === Boolean(isContainer)) {
+      return res.json({ authorization_url: priorTx.authorizationUrl })
     }
+    // 显式登录（非自动重试）保持既有安全语义：撤销当前已登录会话，防止静默换号。
+    if (!isAutoRetry) {
+      destroySession(cookies(req).get(sessionName))
+      res.clearCookie(sessionName, cookieOptions)
+    }
+    const flightKey = (isAutoRetry ? (prior || 'fresh') : opaque()) + ':' + (isContainer ? 'c' : 'w')
+    let pending = loginInFlight.get(flightKey)
+    if (!pending) {
+      pending = (async () => {
+        const tx = { state: oidc.randomState(), nonce: oidc.randomNonce(), verifier: oidc.randomPKCECodeVerifier(),
+          expires: Date.now() + MAX_AGE,
+          ...(isContainer ? { container: 'miniapp' } : {}) }
+        const url = await p.start(tx)
+        tx.authorizationUrl = url
+        const id = opaque()
+        transactions.set(id, tx)
+        return { id, url }
+      })().finally(() => loginInFlight.delete(flightKey))
+      loginInFlight.set(flightKey, pending)
+    }
+    let created
+    try { created = await pending }
+    catch { return error(res, 503, 'SERVICE_UNAVAILABLE') }
+    res.cookie(txName, created.id, { ...cookieOptions, maxAge: MAX_AGE })
+    return res.json({ authorization_url: created.url })
   })
+
+  // 容器专用：直接在原始 200 响应中携带 session Set-Cookie 返回首页 HTML（不经过 303 重定向）。
+  // 配合前端 history.replaceState 清理 URL 中的 code/state，消除 WKWebView 303 卡顿与一次性 code 重放问题。
+  function sendShellWithSession(res, sessionId, maxExpiresAt, isContainer) {
+    const now = Date.now()
+    res.cookie(sessionName, sessionId, { ...cookieOptions, maxAge: Math.max(1000, maxExpiresAt - now) })
+    if (isContainer && c.shellHtmlPath) {
+      res.set('Cache-Control', 'no-store')
+      return res.status(200).sendFile(c.shellHtmlPath)
+    }
+    return res.redirect(303, isContainer ? '/?container=miniapp' : '/')
+  }
 
   router.get('/callback', async (req, res) => {
     const txId = cookies(req).get(txName)
     const tx = transactions.get(txId)
-    // Keep an in-flight exchange cancellable by concurrent logout/new login.
-    if (tx?.consuming) return res.redirect(303, '/?auth=failed')
-    if (tx) tx.consuming = true
-    // A stale response must not clear a newer login's cookie. The old handle is
-    // consumed server-side and the browser cookie expires within five minutes.
-    const reject = path => { transactions.delete(txId); return res.redirect(303, path) }
+    const incomingState = (() => {
+      const states = new URL(req.originalUrl, c.origin).searchParams.getAll('state')
+      return states.length === 1 ? states[0] : ''
+    })()
+    // 同一事务正在并发换 token：合并到同一个 Promise 等待，不并发二次调用 /token。
+    if (tx?.consuming) {
+      try {
+        const done = await tx.donePromise
+        // 并发并发请求若是浏览器重发（持有有效会话）则返回当前会话页面；否则遵循一次性防重放跳失败。
+        const callerSessionId = cookies(req).get(sessionName)
+        const callerSession = callerSessionId ? sessions.get(callerSessionId) : null
+        if (done?.sessionId && callerSessionId === done.sessionId && callerSession) {
+          return sendShellWithSession(res, done.sessionId, done.maxExpiresAt, Boolean(tx.container))
+        }
+      } catch { /* fall through */ }
+      return res.redirect(303, '/?auth=failed')
+    }
+    const reject = (path) => {
+      if (txId && transactions.get(txId) === tx) transactions.delete(txId)
+      return res.redirect(303, path)
+    }
     const callback = new URL(c.redirectUri)
     callback.search = new URL(req.originalUrl, c.origin).search
     const invalid = !tx || tx.expires <= Date.now() || callback.searchParams.getAll('state').length !== 1 ||
@@ -304,31 +354,35 @@ export async function createCampusAuth(options, provider) {
     if (callback.searchParams.getAll('code').length !== 1 || !callback.searchParams.get('code')) {
       return reject('/?auth=failed')
     }
-    try {
+    tx.consuming = true
+    const work = (async () => {
       const result = await p.complete(callback, tx)
       const now = Date.now()
-      if (transactions.get(txId) !== tx || tx.expires <= now) return reject('/?auth=failed')
-      transactions.delete(txId)
+      if (transactions.get(txId) !== tx || tx.expires <= now) throw new Error('STALE_CALLBACK')
       const identity = readApproval(result.claims, now)
       if (c.playground === true && (!result.gameGrant || result.gameGrant.expires <= now)) throw new Error('No game grant')
-      // identity.exp 与 gameGrant.expires 只校验签发时刻新鲜度，不再钉死长会话截止时间。
       const maxExpiresAt = now + c.sessionMaxTtlMs
       const idleExpiresAt = Math.min(maxExpiresAt, now + c.sessionIdleTtlMs)
       prune(sessions)
+      // 会话替换放在换票成功之后：半途放弃授权不会丢失原有老会话。
       destroySession(cookies(req).get(sessionName))
       if (sessions.size >= maxSessions) throw new Error('Session capacity exceeded')
       const sessionId = opaque()
       sessions.set(sessionId, { ...identity, maxExpiresAt, idleExpiresAt, expires: idleExpiresAt,
         gameGrant: c.playground === true ? result.gameGrant : undefined,
-        // 可由第一方游戏宿主在同一会话内持有短期票据映射。
         game: { tickets: new Map(), grants: new Map() } })
-      res.cookie(sessionName, sessionId, { ...cookieOptions, maxAge: maxExpiresAt - now })
-      return res.redirect(303, tx.container === 'miniapp' ? '/?container=miniapp' : '/')
+      transactions.delete(txId)
+      if (incomingState) completedCallbacks.set(incomingState, { sessionId, maxExpiresAt, container: Boolean(tx.container), completedAt: now })
+      return { sessionId, maxExpiresAt }
+    })()
+    tx.donePromise = work
+    try {
+      const done = await work
+      return sendShellWithSession(res, done.sessionId, done.maxExpiresAt, Boolean(tx.container))
     } catch {
       return reject('/?auth=failed')
     }
   })
-
   router.get('/session', (req, res) => {
     const s = sessionFor(req)
     return s ? res.json({ authenticated: true, open_id: s.open_id, verification: s.verification,
