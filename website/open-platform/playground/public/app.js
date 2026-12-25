@@ -790,29 +790,29 @@ $('signin').addEventListener('click', async () => {
 })
 
 let loginPolling = false
-async function pollUntilAuthenticated() {
+async function pollUntilAuthenticated(options = {}) {
+  const silent = options.silent === true
   if (loginPolling) return
   loginPolling = true
   const startedAt = Date.now()
   try {
-    const deadline = startedAt + 120000
+    const deadline = startedAt + (silent ? 60000 : 90000)
     while (Date.now() < deadline && !session && !loggingOut) {
-      // 批准后的前 8 秒用 500ms 高频轮询，尽快响应确认卡批准；随后降回 1500ms 减轻服务端压力。
-      const delay = Date.now() - startedAt < 8000 ? 500 : 1500
+      const delay = Date.now() - startedAt < 8000 ? 600 : 2000
       await new Promise(r => setTimeout(r, delay))
-      if (document.visibilityState !== 'visible') continue
+      if (document.visibilityState !== 'visible' || session || loggingOut) continue
       try {
         const state = await sdk.getSession()
         if (state?.authenticated) {
           applySessionState(state)
           $('login').hidden = true; $('workspace').hidden = false; $('logout').hidden = false
           status('')
-          showGate('授权成功，正在进入', '正在同步积分、班级与排行榜…', 3)
+          showGate('授权成功，正在进入', '正在同步积分、班级与排行榜…')
           await loadWorkspace()
           hideGate({ sweep: true })
           return
         }
-      } catch { /* 重试至超时 */ }
+      } catch { /* 单次请求超时（SDK 8s AbortController）后继续重试 */ }
     }
   } finally {
     loginPolling = false
@@ -821,6 +821,7 @@ async function pollUntilAuthenticated() {
       setSigninLabel('使用 Mini-HBUT 登录')
       $('signin').disabled = false
       loginPending = false
+      if (silent) status('')
     }
   }
 }
@@ -875,14 +876,14 @@ async function initialize() {
   try {
     const state = await sdk.getSession()
     if (!state.authenticated) {
-      // 刚从授权页/回调页回来时，给自动轮询一个短暂窗口，避免页面切换期间立刻报错“未获得授权”
-      if (isNativeMiniAppContainer()) {
-        showGate('正在确认登录结果', '如果你已在弹窗中点「确认登录」，即将自动进入…', 2)
-        await pollUntilAuthenticated()
-        if (session) return
-      }
+      // 未登录时绝不全屏遮罩死等，立即展示可点击的登录卡；
+      // 若刚从授权/回调返回，在登录卡下方做后台静默轮询（不挡按钮，用户可随时手动点登录或取消）。
       lock(auth === 'denied' ? '你已取消授权，请重新使用 Mini-HBUT 批准登录。'
         : auth ? '未获得 Mini-HBUT 授权，请重试。' : '')
+      if (isNativeMiniAppContainer() && !auth) {
+        status('如果已在 Mini-HBUT 弹窗批准，稍等会自动进入；未批准请点上方按钮。')
+        void pollUntilAuthenticated({ silent: true })
+      }
       return
     }
     applySessionState(state)
