@@ -349,15 +349,20 @@ type OptionEl = HTMLElement
 /**
  * attachTabs(containerEl, getSelectedValue?, onSelect?) -> { update(nextValue?), destroy() }
  *
- * 与 GlassLens 源码契约对齐：GlassLens 用 root.querySelector('[data-glass-highlight]') 只取第一个高亮节点，
- * 并读取其父按钮的位置与圆角。因此每个按钮里即使有常驻的 <span data-glass-highlight style="opacity:...">，
- * 这里也保证只有当前选中项的节点带 data-glass-highlight 属性（未选中项临时摘下属性、保留节点与原内联样式），
- * 不删除或替换按钮内 .tab-label、highlight 等任何业务子节点。
+ * 严格对齐上游 glass-tabs.tsx 的官方 DOM 契约（Your own markup）：
+ * - 轨道：`relative isolate inline-flex items-center gap-1 rounded-full bg-black/[0.05] dark:bg-white/[0.08] p-1`，
+ *   hybrid/frosted 轨道玻璃由 GlassLayer 绘制；
+ * - 选中项内唯一的静态高亮 `<span data-glass-highlight class="absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34]">`，
+ *   未选中项的占位 span 摘除 data-glass-highlight 并设 opacity-0；
+ * - label 包裹在 `<span class="relative z-20">` 内，由 GlassLens 负责运动时文字裁切染色。
  */
 function attachTabs(containerEl: HTMLElement, getSelectedValue?: (() => unknown) | unknown, onSelect?: (value: any, option?: HTMLElement) => void) {
   if (!containerEl || !(containerEl instanceof Element)) throw new TypeError('attachTabs: containerEl 必须是 DOM 元素')
   if (!containerEl.getAttribute('role')) containerEl.setAttribute('role', 'radiogroup')
   prepareHost(containerEl)
+  // 轨道 class 与上游 glass-tabs.tsx 一致（hybrid 默认轨道）
+  containerEl.classList.add('relative', 'isolate', 'items-center', 'rounded-full')
+  containerEl.dataset.glassSurface = containerEl.dataset.glassSurface || 'hybrid'
   const trackSurface: Surface = (containerEl.dataset.glassSurface as Surface) || DEFAULT_SURFACE
   const valueFn = typeof getSelectedValue === 'function' ? (getSelectedValue as () => unknown) : null
   const fixedValue = valueFn ? undefined : getSelectedValue
@@ -387,16 +392,32 @@ function attachTabs(containerEl: HTMLElement, getSelectedValue?: (() => unknown)
     return selected ? valueOf(selected) : null
   }
 
+  const ensureLabelWrapper = (opt: HTMLElement) => {
+    // 若 label 文本未被 .tab-label / z-20 包裹，包装进相对定位层，避免被 canvas 高亮层遮挡或裁切异常
+    let labelEl = opt.querySelector<HTMLElement>(':scope > .tab-label') || opt.querySelector<HTMLElement>(':scope > span:not([data-glass-highlight]):not([data-mh-highlight-rest])')
+    if (!labelEl) {
+      const span = document.createElement('span')
+      span.className = 'tab-label'
+      span.textContent = opt.textContent || ''
+      opt.textContent = ''
+      opt.appendChild(span)
+      labelEl = span
+    }
+    labelEl.classList.add('relative', 'z-20')
+    return labelEl
+  }
+
   const syncHighlights = (val: string | number | null) => {
     const options = findOptions()
     for (const opt of options) {
       optionValues.set(opt, valueOf(opt))
-      if (!opt.classList.contains('relative')) opt.classList.add('relative')
+      ensureLabelWrapper(opt)
       let hl = opt.querySelector<HTMLSpanElement>(':scope > [data-glass-highlight], :scope > [data-mh-highlight-rest]')
       if (!hl) {
         hl = document.createElement('span')
         hl.setAttribute('aria-hidden', '')
-        hl.style.cssText = 'position:absolute;inset:0;border-radius:inherit;background:rgba(255,255,255,.92);pointer-events:none;z-index:0;'
+        hl.className = 'absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34]'
+        hl.style.pointerEvents = 'none'
         opt.insertBefore(hl, opt.firstChild)
         ownedHighlights.push(hl)
       }
@@ -405,11 +426,16 @@ function attachTabs(containerEl: HTMLElement, getSelectedValue?: (() => unknown)
         if (!hl.hasAttribute('data-glass-highlight')) {
           hl.setAttribute('data-glass-highlight', '')
           hl.removeAttribute('data-mh-highlight-rest')
+          hl.style.opacity = ''
         }
-        if (hl.style.opacity === '0') hl.style.opacity = '1'
-      } else if (hl.hasAttribute('data-glass-highlight')) {
-        hl.setAttribute('data-mh-highlight-rest', '')
-        hl.removeAttribute('data-glass-highlight')
+      } else {
+        if (!hl.hasAttribute('data-glass-highlight')) {
+          if (hl.style.opacity !== '0') hl.style.opacity = '0'
+        } else {
+          hl.setAttribute('data-mh-highlight-rest', '')
+          hl.removeAttribute('data-glass-highlight')
+          hl.style.opacity = '0'
+        }
       }
     }
   }
@@ -421,19 +447,18 @@ function attachTabs(containerEl: HTMLElement, getSelectedValue?: (() => unknown)
   }
   syncNow()
 
-  let moQueued = false
-  const mo = new MutationObserver(() => {
-    if (moQueued || destroyed) return
-    moQueued = true
-    queueMicrotask(() => {
-      moQueued = false
-      if (destroyed) return
-      const prev = lensValue
-      syncNow()
-      if (lensValue !== prev) scheduleRender()
+  const optionObservers = findOptions().map(opt => {
+    const o = new MutationObserver(() => {
+      const next = computeLensValue()
+      if (next !== lensValue) {
+        lensValue = next
+        syncHighlights(lensValue)
+        scheduleRender()
+      }
     })
+    o.observe(opt, { attributes: true, attributeFilter: ['aria-selected', 'aria-checked', 'data-state', 'data-selected'] })
+    return o
   })
-  mo.observe(containerEl, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'aria-checked', 'data-state', 'data-selected'] })
 
   const onClick = (e: MouseEvent) => {
     if (typeof onSelect !== 'function') return
@@ -454,7 +479,7 @@ function attachTabs(containerEl: HTMLElement, getSelectedValue?: (() => unknown)
   handle.destroy = () => {
     if (destroyed) return
     destroyed = true
-    mo.disconnect()
+    for (const o of optionObservers) o.disconnect()
     containerEl.removeEventListener('click', onClick)
     for (const hl of containerEl.querySelectorAll('[data-mh-highlight-rest]')) {
       hl.setAttribute('data-glass-highlight', '')

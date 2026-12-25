@@ -188,7 +188,13 @@ test('glass-kit：playground express.static 200 托管与真实浏览器 WebGL2 
     assert.equal(state.signinReady, true, 'WebGL2 可用时按钮应进入 data-glass-ready')
     assert.equal(state.cardReady, true, 'WebGL2 可用时卡片应进入 data-glass-ready')
   }
-  assert.equal(state.toastVisible, true, 'showToast 应渲染通知卡片')
+  // 显式触发一次并立即检查，避免前序 WebGL 编译耗时耗尽自动过期计时器
+  const toastNowVisible = await page.evaluate(async () => {
+    window.MiniHbutGlass.showToast({ title: '授权成功', message: '已进入游乐场', duration: 10000 })
+    await new Promise(r => setTimeout(r, 400))
+    return !!document.querySelector('[data-mh-glass-toast]')
+  })
+  assert.equal(toastNowVisible, true, 'showToast 应渲染通知卡片')
 
   const shot = join(tmpdir(), 'glass-kit-smoke.png')
   await page.screenshot({ path: shot, fullPage: true })
