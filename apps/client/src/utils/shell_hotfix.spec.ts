@@ -104,26 +104,42 @@ describe('主界面补丁', () => {
     expect(shellMessage({ ...saved, unavailable: true })).toBe('update.hotfix.unavailable')
   })
 
-  it('启动页、空视图和错误边界无法确认，离线渲染两帧后才通知本机', async () => {
+  it.each([
+    '#native-splash', '.splash-root', '.view-error-boundary'
+  ])('等待遮罩 %s 和空视图消失，连续两帧正常才确认', async blocker => {
     const api = await import('./shell_hotfix')
     const frames: Array<() => void> = []
     vi.stubGlobal('window', {
       requestAnimationFrame: (cb: () => void) => frames.push(cb),
       setTimeout: (cb: () => void) => frames.push(cb)
     })
-    let blocked = true
+    let blocked = false
     const view = { childElementCount: 0, getBoundingClientRect: () => ({ height: 120 }) }
-    vi.stubGlobal('document', { querySelector: (s: string) =>
-      s.includes('.view-transition-root') ? { firstElementChild: view } : blocked ? {} : null })
+    vi.stubGlobal('document', {
+      querySelector(selector: string) {
+        if (selector.includes('.view-transition-root')) return { firstElementChild: view }
+        return blocked && selector.includes(blocker) ? {} : null
+      }
+    })
+    const tick = (covered: boolean) => {
+      blocked = covered
+      frames.shift()?.()
+    }
     mocks.consent.mockReturnValue(false)
     api.confirmAfterFirstPaint()
-    frames.shift()?.()
-    view.childElementCount = 1
-    frames.shift()?.()
-    blocked = false
-    frames.shift()?.()
+    tick(false)
+    tick(false)
     expect(mocks.confirm).not.toHaveBeenCalled()
-    frames.shift()?.()
+    view.childElementCount = 1
+    tick(true)
+    tick(true)
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    tick(false)
+    tick(true)
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    tick(false)
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    tick(false)
     expect(mocks.confirm).toHaveBeenCalledOnce()
     expect(mocks.invoke).not.toHaveBeenCalled()
   })

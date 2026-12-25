@@ -32,7 +32,7 @@ export function confirmAfterFirstPaint(): void {
     const root = document.querySelector('#app main.app-shell .view-transition-root')
     const view = root?.firstElementChild
     return !!view && !!view.childElementCount && view.getBoundingClientRect().height > 0 &&
-      !document.querySelector('#native-splash, #app .view-error-boundary')
+      !document.querySelector('#native-splash, #app .splash-root, #app .view-error-boundary')
   }
   const check = () => {
     if (performance.now() > deadline) return
