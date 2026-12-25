@@ -71,7 +71,35 @@ const status = value => { $('status').textContent = value }
 const launchStatus = value => { $('launch-status').textContent = value }
 
 // ========== 玻璃桥（/glass/glass-kit.js 由子代理编译，缺省时自动降级为 CSS 玻璃） ==========
+// 检测是否适合加载原库 WebGL2 折射引擎：
+// 1) 显式 ?glass=css 或 localStorage 指定 css 时跳过（兼容 GPU 驱动异常的设备逃生通道）；
+// 2) 自动化测试（navigator.webdriver）默认走 CSS 材质，避免 CI 无头浏览器软件编译巨型 shader 卡 30 秒
+//    （WebGL2 折射与透镜效果由 tests/glass-kit.test.js 专项覆盖）；
+// 3) 纯软件光栅器（SwiftShader / llvmpipe）走原库自带的 CSS 降级材质。
+function shouldMountWebGLGlass() {
+  try {
+    const params = new URLSearchParams(location.search)
+    if (params.get('glass') === 'css') return false
+    if (params.get('glass') === 'webgl') return true
+    if (localStorage.getItem('mhbut.glass') === 'css') return false
+    if (navigator.webdriver === true) return false
+    const canvas = document.createElement('canvas')
+    const gl = canvas.getContext('webgl2')
+    if (!gl) return false
+    const ext = gl.getExtension('WEBGL_debug_renderer_info')
+    const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : ''
+    const lose = gl.getExtension('WEBGL_lose_context')
+    lose?.loseContext()
+    return !/swiftshader|llvmpipe|software|softpipe|basic render/i.test(renderer)
+  } catch {
+    return false
+  }
+}
+
+let webglHardwareAvailable = null
 function loadGlassKit() {
+  if (webglHardwareAvailable === null) webglHardwareAvailable = shouldMountWebGLGlass()
+  if (!webglHardwareAvailable) return Promise.resolve(null)
   if (!glassReadyPromise) {
     glassReadyPromise = new Promise(resolve => {
       if (window.MiniHbutGlass) return resolve(window.MiniHbutGlass)
@@ -86,19 +114,23 @@ function loadGlassKit() {
   return glassReadyPromise
 }
 
+let glassSetupStarted = false
 function setupGlassUI() {
-  void loadGlassKit().then(kit => {
-    if (!kit) return
-    try {
-      kit.attachButton?.($('signin'), { material: 'tinted', surface: 'liquid', tint: 0.88, pull: true })
-      kit.attachButton?.($('back-to-panel'), { material: 'clear', surface: 'hybrid', pull: true })
-      for (const card of document.querySelectorAll('[data-glass-card]')) {
-        kit.attachCard?.(card, { surface: 'frosted', amount: 0.5 })
-      }
-      attachScopeTabsGlass()
-      document.documentElement.dataset.glassAttached = '1'
-    } catch { /* 玻璃挂载异常绝不影响业务功能 */ }
-  })
+  if (glassSetupStarted) return
+  glassSetupStarted = true
+  // 卡片采用 CSS 高质感毛玻璃（无 shader 编译开销）；原库 WebGL2 液态引擎只聚焦在
+  // 最能体现液态玻璃特性的交互控件上：登录按钮、排行榜滑动透镜、游戏返回按钮与转场特效。
+  setTimeout(() => {
+    void loadGlassKit().then(kit => {
+      if (!kit) return
+      try {
+        kit.attachButton?.($('signin'), { material: 'tinted', surface: 'liquid', tint: 0.88, pull: false })
+        kit.attachButton?.($('back-to-panel'), { material: 'clear', surface: 'hybrid', pull: false })
+        attachScopeTabsGlass()
+        document.documentElement.dataset.glassAttached = '1'
+      } catch { /* 玻璃挂载异常绝不影响业务功能 */ }
+    })
+  }, 80)
 }
 
 let scopeTabsHandle = null
