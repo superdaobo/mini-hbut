@@ -14,11 +14,7 @@ JAVA = 'java.srcDir("../../../mobile/java")'
 CONTAINER_KEEP_BEGIN = "# BEGIN mini-hbut playground container (#1547)"
 CONTAINER_KEEP_END = "# END mini-hbut playground container"
 CONTAINER_KEEP_RULES = """-keep class com.hbut.mini.appcenter.PlaygroundNativeContainer {
-    public static *** *(...);
-    external *** *(...);
-}
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
+    *;
 }"""
 
 
