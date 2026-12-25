@@ -48,6 +48,14 @@ export function publish(options) {
     throw new Error('apply 需要 --next，revoke 不得带 --next')
   }
   const base = baseline(options.base)
+  // 构建附件中的记录必须与这次签发的目标一致，撤回时也核对，避免向错误渠道发包。
+  const record = join(dirname(resolve(options.base)), 'hotfix-base.json')
+  if (!existsSync(record)) throw new Error('缺少安装包的 hotfix-base.json，请解压完整基准附件')
+  const installed = JSON.parse(readFileSync(record, 'utf8'))
+  if (installed.directory !== `v1/${platform}/${version}/${base.base}`) {
+    throw new Error('安装平台、版本或基准资源不匹配')
+  }
+  if (installed.public_key !== publicId(key)) throw new Error('签发密钥与安装包公钥不匹配')
   const delta = options.next ? createDelta(base, options.next) : null
   const { manifest, envelope } = signRelease({ action, platform, version, seq, base: base.base, delta, key })
   const dir = join(out, 'v1', platform, version, base.base)

@@ -5,7 +5,7 @@
 ## 出现故障时
 
 1. 确定受影响的安装版本、平台和复现步骤。先补回归测试。只修正已有页面的 JS、CSS 逻辑，保持安装包版本不变。
-2. 下载该次 Release Build 留下的 `hotfix-base-<平台>-<标签>` 构建附件，解压到包含 `index.html` 和 `assets/` 的目录。每个平台使用自己的基准。**所有补丁都从安装包的原始构建生成**，新修复须包含仍需保留的旧修复。用户可以跳过中间版本。
+2. 下载该次 Release Build 留下的 `hotfix-base-<平台>-<标签>` 构建附件，保留并列的 `hotfix-base.json` 和 `dist/`。每个平台使用自己的基准。**所有补丁都从安装包的原始构建生成**，新修复须包含仍需保留的旧修复。用户可以跳过中间版本。
 3. 在对应版本的源代码上应用修复，按原发布环境构建，用下方命令离线签发。先在测试包中验证修复、完全退出再启动、离线使用和撤回。保留正常的动画、隐私确认与登录流程。
 4. 经复核后先部署按散列命名的 `.bin`，确认可取再部署 `latest.json`。也可以将两个文件一起纳入官网原子部署。客户端只接受固定一方站点的 HTTPS 响应。发布脚本不会自动上传、推送或修改远程配置。
 5. 在「检查更新」中确认补丁已就绪，完全退出应用后重新打开。若出现问题，立即用**更大的序号**签发撤回指令。
@@ -20,28 +20,37 @@ node scripts/hotfix/publish.mjs keygen --key E:/release-keys/mini-shell.pem
 
 将命令打印的公钥值设为 GitHub Actions 仓库变量 `MINI_HBUT_HOTFIX_PUBLIC_KEY`，在签发环境设置同名环境变量。禁止使用微模块签名密钥或已公开的测试密钥。私钥不得放入安装包、源码库、官网、构建附件或客户端配置。
 
-发布工作流仅在设有公钥的 Android 和 Windows 直发任务中打开 `VITE_DIRECT_HOTFIX=1`。请将两份原始构建附件长期归档，避免 GitHub 构建附件过期。没有对应基准时走整包更新。首次启用后，用户需要先安装这个支持补丁的版本。
+发布工作流仅在设有公钥的 Android 和 Windows 直发任务中打开 `VITE_DIRECT_HOTFIX=1`。构建机验证公钥并记录平台、安装包版本和内置资源指纹。请将两份原始构建附件长期归档，避免 GitHub 构建附件过期。签发或撤回时，如果记录缺失或不匹配，应重新获取原始附件。请勿修改记录或用重编译的产物冒充安装包基准。没有对应基准时走整包更新。首次启用后，用户需要先安装这个支持补丁的版本。
 
 ## 制作并验证
 
-下面以 Windows 为例。Android 将平台改为 `android-aarch64`，使用同平台的基准，构建前另设 `$env:VITE_EXCLUDE_HIDDEN_VIEWS='1'`。Windows 构建请清除该标记。匹配原发布的 Node 版本、依赖锁、系统换行约定及其他 Vite 标记。使用全新的输出目录。
+下面以 Windows 为例。Android 将平台改为 `android-aarch64`，使用同平台的基准，构建前另设 `$env:VITE_EXCLUDE_HIDDEN_VIEWS='1'`。Windows 构建请清除该标记。匹配原发布的 Node 版本、依赖锁、系统换行约定及其他 Vite 标记。使用全新的输出目录。先在不持有私钥的构建机上编译修复。
 
 ```powershell
-$platform = 'windows-x86_64'
-$version = '1.5.0'
-$base = 'E:/builds/windows/original'
 $next = 'E:/builds/windows/fixed'
-$out = 'E:/builds/feed/hotfix'
-$key = 'E:/release-keys/mini-shell.pem'
 $env:VITE_DIRECT_HOTFIX = '1'
 $env:MINI_HBUT_BUILD_PROFILE = 'release'
 npm --prefix apps/client ci
 npm --prefix apps/client run build -- --outDir $next
-node scripts/hotfix/publish.mjs apply --base $base --next $next --out $out --key $key --platform $platform --version $version --seq 101
-cargo run --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-hotfix --example verify_hotfix -- $platform $version $base $out $next
 ```
 
-验证程序用临时目录走完验签、重建、试运行、确认、再次启动，并比对入口和静态资源。不能以签发命令成功代替平台实测。签发机只执行已审核的签发工具，构建项目依赖、运行待审代码应在不持有私钥的环境中完成。
+将已审核的构建产物和原始附件送到离线签发机。签发工具会对照原始记录校验公钥、平台、版本及资源集合。`$version` 应当填写用户已经安装的版本，示例版本号和序号需要替换。
+
+```powershell
+$platform = 'windows-x86_64'
+$version = '1.5.0'
+$base = 'E:/builds/windows/original/dist'
+$next = 'E:/builds/windows/fixed'
+$out = 'E:/builds/feed/hotfix'
+$key = 'E:/release-keys/mini-shell.pem'
+node scripts/hotfix/publish.mjs apply --base $base --next $next --out $out --key $key --platform $platform --version $version --seq 101
+```
+
+在验证机设置同名参数和公钥，运行下面的命令。验证程序只需公钥，用临时目录走完验签、重建、试运行、确认、再次启动，并比对入口和静态资源。仍须在目标平台实测。
+
+```powershell
+cargo run --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-hotfix --example verify_hotfix -- $platform $version $base $out $next
+```
 
 发布目录为 `website-next/public/hotfix/v1/<平台>/<安装版本>/<基准指纹>/`。对应官网 `https://hbut.6661111.xyz/hotfix/` 和备用站点 `https://superdaobo.github.io/mini-hbut/hotfix/`。保留其他版本的目录。清单必须及时重新验证，二进制文件原样提供，不重定向。若使用分步部署，务必等两处都能读取新包才切换清单。序号在同一基准上严格递增，请以已发布最高序号为准。
 
@@ -49,6 +58,11 @@ cargo run --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-hotf
 
 ```powershell
 node scripts/hotfix/publish.mjs revoke --base $base --out $out --key $key --platform $platform --version $version --seq 102
+```
+
+在验证机检查撤回清单。
+
+```powershell
 cargo run --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-hotfix --example verify_hotfix -- $platform $version $base $out -
 ```
 

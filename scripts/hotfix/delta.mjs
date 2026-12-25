@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { isUtf8 } from 'node:buffer'
 
-const ASSET = /^\/assets\/[A-Za-z0-9_][A-Za-z0-9_.-]*-[A-Za-z0-9_-]{8}\.(?:css|js)$/
+const ASSET = /^\/assets\/[A-Za-z0-9_-][A-Za-z0-9_.-]*-[A-Za-z0-9_-]{8}\.(?:css|js)$/
 const allowed = path => ASSET.test(path) && !path.includes('..') && path.lastIndexOf('.') - 8 <= 160
 const stem = name => name.replace(/-[A-Za-z0-9_-]{8}\.(css|js)$/, '.$1')
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')

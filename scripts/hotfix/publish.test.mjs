@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process'
 import { baseline, createDelta, parts, sha256 } from './delta.mjs'
 import { publish } from './publish.mjs'
 
-function fixture(t) {
+function fixture(t, platform = 'windows-x86_64') {
   const tmp = mkdtempSync(join(tmpdir(), 'hbut-ui-test-'))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
   function make(name, hash, text) {
@@ -24,12 +24,24 @@ function fixture(t) {
     return dir
   }
   const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  const { version } = JSON.parse(readFileSync(new URL('../../apps/client/src-tauri/tauri.conf.json', import.meta.url)))
   const options = {
-    action: 'apply', version: '1.5.0', seq: 2, key: privateKey,
-    platform: 'windows-x86_64', out: join(tmp, 'release'),
+    action: 'apply', version, seq: 2, key: privateKey,
+    platform, out: join(tmp, 'release'),
     base: make('base', 'aaaaa_11', '修复前'), next: make('next', 'bbbb-b12', '修复后 👋')
   }
-  return { options, publicKey }
+  const record = join(tmp, 'hotfix-base.json')
+  const key = publicKey.export({ format: 'jwk' }).x
+  const expected = { directory: `v1/${platform}/${version}/${baseline(options.base).base}`, public_key: key }
+  if (process.env.HBUT_HOTFIX_VERIFY) {
+    const p = spawnSync(process.env.HBUT_HOTFIX_VERIFY, ['record', platform, options.base], {
+      env: { ...process.env, MINI_HBUT_HOTFIX_PUBLIC_KEY: key },
+      timeout: 8000, encoding: 'utf8', windowsHide: true
+    })
+    assert.equal(p.status, 0, p.stderr || p.error?.message)
+    assert.deepEqual(JSON.parse(readFileSync(record)), expected)
+  } else writeFileSync(record, JSON.stringify(expected))
+  return { options, publicKey, record }
 }
 
 function apply(source, ops) {
@@ -48,7 +60,7 @@ test('差量可还原中文、多字节边界、插入、删除和内容重复�
 
 for (const platform of ['windows-x86_64', 'android-aarch64']) {
   test(platform + ' 可独立签发、重建和撤回，只下载改动的字节', t => {
-    const { options, publicKey } = fixture(t)
+    const { options, publicKey } = fixture(t, platform)
     const result = publish({ ...options, platform })
     const envelope = JSON.parse(readFileSync(join(result.directory, 'latest.json')))
     const raw = Buffer.from(envelope.payload, 'base64url')
@@ -93,7 +105,7 @@ test('HTML、原生包、非散列资源、版本和密钥不匹配时拒绝发�
   assert.throws(() => publish({ ...options, version: '../other' }), /版本/)
   assert.throws(() => publish({ ...options, seq: 0 }), /序号/)
   publish(options)
-  assert.throws(() => publish({ ...options, seq: 4, key: generateKeyPairSync('ed25519').privateKey }), /签名不匹配/)
+  assert.throws(() => publish({ ...options, seq: 4, key: generateKeyPairSync('ed25519').privateKey }), /公钥不匹配/)
   const base = baseline(options.base)
   const html = join(options.next, 'index.html')
   writeFileSync(html, '<script>bad()</script>' + readFileSync(html))
@@ -101,6 +113,38 @@ test('HTML、原生包、非散列资源、版本和密钥不匹配时拒绝发�
   const other = join(options.next, 'app.apk')
   writeFileSync(other, 'not a UI asset')
   assert.throws(() => createDelta(base, options.next), /整包/)
+})
+
+test('基准附件缺失、平台混用及资源集合变动时拒绝签发和撤回', t => {
+  const { options, record } = fixture(t)
+  const revoke = { ...options, action: 'revoke', next: undefined }
+  assert.throws(() => publish({ ...options, platform: 'android-aarch64' }), /平台/)
+  assert.throws(() => publish({ ...revoke, version: '1.0.0-wrong' }), /版本/)
+  writeFileSync(join(options.base, 'assets', '-extra-01020304.js'), 'extra')
+  assert.throws(() => publish(revoke), /基准资源/)
+  rmSync(record)
+  assert.throws(() => publish(options), /缺少安装包/)
+  assert.throws(() => publish(revoke), /缺少安装包/)
+})
+
+test('归档前阻止无效公钥与普通模块公钥', { skip: !process.env.HBUT_HOTFIX_VERIFY }, t => {
+  const { options, record } = fixture(t)
+  const registry = readFileSync(new URL(
+    '../../apps/client/src-tauri/crates/mini-hbut-core/src/modules/module_manifest.rs', import.meta.url
+  ), 'utf8')
+  const keys = [...registry.matchAll(/public_key_b64:\s*"([A-Za-z0-9_-]+)"/g)].map(m => m[1])
+  assert.ok(keys.length >= 2)
+  const saved = readFileSync(record)
+  for (const key of ['invalid', ...keys]) {
+    const p = spawnSync(process.env.HBUT_HOTFIX_VERIFY, ['record', options.platform, options.base], {
+      env: { ...process.env, MINI_HBUT_HOTFIX_PUBLIC_KEY: key },
+      timeout: 8000, encoding: 'utf8', windowsHide: true
+    })
+    assert.equal(p.error, undefined)
+    assert.notEqual(p.status, 0)
+    assert.match(p.stderr, /公钥不匹配|不能复用/)
+    assert.deepEqual(readFileSync(record), saved)
+  }
 })
 
 test('签发只允许前进到同一安装包的更高序号', t => {

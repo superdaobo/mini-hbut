@@ -366,12 +366,18 @@ jobs:
         working-directory: apps/client
         run: node scripts/check_mobile_boundary.mjs --expect-excluded ForumView,MoreShuake,OnlineLearning --expect-kept ChaoxingHubView --check-rust-registry
 
+      - name: Validate Android hotfix key and record the installed UI
+        if: env.VITE_DIRECT_HOTFIX == '1'
+        run: cargo run --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-hotfix --example verify_hotfix -- record android-aarch64 apps/client/dist
+
       - name: Archive exact Android UI baseline for emergency fixes
         if: env.VITE_DIRECT_HOTFIX == '1'
         uses: actions/upload-artifact@v4
         with:
           name: hotfix-base-android-aarch64-${{ github.ref_name }}
-          path: apps/client/dist/
+          path: |
+            apps/client/dist/
+            apps/client/hotfix-base.json
           if-no-files-found: error
 
       - name: Report Android raw build size
@@ -479,12 +485,18 @@ jobs:
         working-directory: apps/client
         run: npm run tauri build -- --bundles nsis,msi
 
+      - name: Validate Windows hotfix key and record the installed UI
+        if: env.VITE_DIRECT_HOTFIX == '1'
+        run: cargo run --locked --manifest-path apps/client/src-tauri/Cargo.toml -p hbut-hotfix --example verify_hotfix -- record windows-x86_64 apps/client/dist
+
       - name: Archive exact Windows UI baseline for emergency fixes
         if: env.VITE_DIRECT_HOTFIX == '1'
         uses: actions/upload-artifact@v4
         with:
           name: hotfix-base-windows-x86_64-${{ github.ref_name }}
-          path: apps/client/dist/
+          path: |
+            apps/client/dist/
+            apps/client/hotfix-base.json
           if-no-files-found: error
 
       - name: Report dist and raw Windows bundle size
