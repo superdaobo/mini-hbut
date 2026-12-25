@@ -123,9 +123,15 @@ object PlaygroundNativeContainer {
         if (!canGoBack) return false
         val uri = Uri.parse(currentUrl)
         val host = (uri.host ?: "").lowercase()
-        val onPlaygroundRoot = (host == PLAYGROUND_HOST || host == PLAYGROUND_UNICODE_HOST) &&
+        val onPlaygroundOrigin = (host == PLAYGROUND_HOST || host == PLAYGROUND_UNICODE_HOST) &&
             (uri.port == -1 || uri.port == 443) &&
-            uri.scheme == "https" &&
+            uri.scheme == "https"
+        val fragment = uri.fragment.orEmpty()
+        // 游乐场游戏 hash 子路由（如 #/play/hbut_stack）先回退 history 回到总面板，不退出容器。
+        val onPlaygroundGameRoute = onPlaygroundOrigin &&
+            (fragment.startsWith("play/") || fragment.startsWith("/play/"))
+        if (onPlaygroundGameRoute) return true
+        val onPlaygroundRoot = onPlaygroundOrigin &&
             (uri.path.isNullOrEmpty() || uri.path == "/")
         return !onPlaygroundRoot
     }

@@ -54,6 +54,230 @@ pub fn build_container_marker_script() -> String {
 /// 唤醒容器授权页立即轮询（授权页脚本监听了 `minihbut:poll-now` / `visibilitychange` / `focus`）。
 const POLL_WAKEUP_SCRIPT: &str = "window.dispatchEvent(new Event('minihbut:poll-now'));document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));";
 
+/// 授权成功后的纯 JS 过渡遮罩：通过原生 eval 注入，不依赖页面 CSP 放行内联脚本。
+///
+/// 只在授权页、回调页或游乐场未登录展示态出现，并内置 URL 变化、登录态变化与 8 秒超时保护，
+/// 确保遮罩绝不会长期盖住已经加载好的页面。
+const AUTH_TRANSITION_OVERLAY_SCRIPT: &str = r##"
+(function () {
+  try {
+    var PLAYGROUND_ORIGIN = 'https://playground.xn--vhq74jc2fzpchter27a.com';
+    var OVERLAY_ID = 'mhbut-auth-transition';
+    var existing = document.getElementById(OVERLAY_ID);
+    if (existing) {
+      if (typeof window.__mhbutAuthTransitionReset === 'function') {
+        window.__mhbutAuthTransitionReset();
+      }
+      return;
+    }
+
+    var search = String(location.search || '');
+    var hash = String(location.hash || '');
+    var urlTail = search + hash;
+    var deniedPattern = /(?:[?&#])auth=(?:denied|deny|cancelled|canceled|closed|error)(?:[&#]|$)/i;
+    if (deniedPattern.test(urlTail)) return;
+
+    var isPlaygroundOrigin = location.origin === PLAYGROUND_ORIGIN;
+    var loginNode = document.getElementById('login');
+    function isLoginHidden(node) {
+      if (!node) return false;
+      if (node.hidden === true) return true;
+      if (node.classList && node.classList.contains('hidden')) return true;
+      try {
+        var computed = window.getComputedStyle(node);
+        return !!computed && (computed.display === 'none' || computed.visibility === 'hidden');
+      } catch (_) {
+        return false;
+      }
+    }
+
+    var loginVisible = !!loginNode && !isLoginHidden(loginNode);
+    var isContainerUrl = urlTail.indexOf('container=miniapp') !== -1;
+    var hasAuthCallbackInUrl =
+      location.pathname === '/auth/callback' ||
+      /(?:[?&#])(?:auth|code|state)=/.test(urlTail) ||
+      hash.indexOf('/auth/') !== -1;
+    var showNotLoggedInPlayground =
+      isPlaygroundOrigin && loginVisible && (isContainerUrl || hasAuthCallbackInUrl);
+    var shouldShow =
+      !isPlaygroundOrigin ||
+      location.pathname === '/auth/callback' ||
+      showNotLoggedInPlayground;
+    if (!shouldShow) return;
+    if (isPlaygroundOrigin && location.pathname !== '/auth/callback' && loginNode && isLoginHidden(loginNode)) {
+      return;
+    }
+
+    var mount = document.body || document.documentElement;
+    if (!mount) return;
+
+    var overlay = document.createElement('div');
+    overlay.id = OVERLAY_ID;
+    overlay.setAttribute('role', 'status');
+    overlay.setAttribute('aria-live', 'polite');
+    overlay.style.position = 'fixed';
+    overlay.style.inset = '0';
+    overlay.style.zIndex = '2147483647';
+    overlay.style.display = 'flex';
+    overlay.style.alignItems = 'center';
+    overlay.style.justifyContent = 'center';
+    overlay.style.padding = '24px';
+    overlay.style.boxSizing = 'border-box';
+    overlay.style.background =
+      'radial-gradient(circle at 20% 20%, rgba(72,160,120,0.28), rgba(8,18,16,0.78) 58%, rgba(4,10,9,0.94)), linear-gradient(145deg, rgba(10,24,20,0.84), rgba(4,10,9,0.94))';
+    overlay.style.backdropFilter = 'blur(18px)';
+    overlay.style.webkitBackdropFilter = 'blur(18px)';
+    overlay.style.opacity = '0';
+    overlay.style.transition = 'opacity 180ms ease-out';
+
+    var card = document.createElement('div');
+    card.style.width = 'min(320px, 86vw)';
+    card.style.padding = '28px 24px';
+    card.style.borderRadius = '24px';
+    card.style.boxSizing = 'border-box';
+    card.style.textAlign = 'center';
+    card.style.background = 'linear-gradient(145deg, rgba(255,255,255,0.16), rgba(255,255,255,0.06))';
+    card.style.border = '1px solid rgba(255,255,255,0.22)';
+    card.style.boxShadow = '0 24px 64px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.18)';
+    card.style.backdropFilter = 'blur(22px)';
+    card.style.webkitBackdropFilter = 'blur(22px)';
+    card.style.color = '#f8faf9';
+    card.style.fontFamily = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif';
+
+    var spinner = document.createElement('div');
+    spinner.style.width = '48px';
+    spinner.style.height = '48px';
+    spinner.style.margin = '0 auto 18px';
+    spinner.style.boxSizing = 'border-box';
+    spinner.style.borderRadius = '50%';
+    spinner.style.border = '3px solid rgba(255,255,255,0.18)';
+    spinner.style.borderTopColor = '#7ce2b0';
+    spinner.style.borderRightColor = 'rgba(124,226,176,0.55)';
+    spinner.style.willChange = 'transform';
+    if (typeof spinner.animate === 'function') {
+      try {
+        spinner.animate(
+          [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+          { duration: 820, iterations: Infinity, easing: 'linear' }
+        );
+      } catch (_) {}
+    }
+
+    var title = document.createElement('div');
+    title.style.fontSize = '18px';
+    title.style.fontWeight = '600';
+    title.style.lineHeight = '1.4';
+    title.style.letterSpacing = '0.01em';
+    title.textContent = isPlaygroundOrigin ? '授权成功，正在登录' : '授权成功，正在返回游乐场';
+
+    var subtitle = document.createElement('div');
+    subtitle.style.marginTop = '8px';
+    subtitle.style.fontSize = '13px';
+    subtitle.style.lineHeight = '1.6';
+    subtitle.style.color = 'rgba(248,250,249,0.76)';
+    subtitle.textContent = '正在同步校园身份与游戏数据…';
+
+    card.appendChild(spinner);
+    card.appendChild(title);
+    card.appendChild(subtitle);
+    overlay.appendChild(card);
+    mount.appendChild(overlay);
+
+    var removed = false;
+    var timeoutId = 0;
+    var intervalId = 0;
+    var observer = null;
+    var startUrl = String(location.href || '');
+
+    function isLoggedInPlaygroundHome() {
+      if (location.origin !== PLAYGROUND_ORIGIN) return false;
+      if (location.pathname !== '/' && location.pathname !== '') return false;
+      var login = document.getElementById('login');
+      return !!login && isLoginHidden(login);
+    }
+
+    function cleanup() {
+      if (removed) return;
+      removed = true;
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = 0;
+      }
+      if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = 0;
+      }
+      if (observer) {
+        try {
+          observer.disconnect();
+        } catch (_) {}
+        observer = null;
+      }
+      window.removeEventListener('hashchange', check);
+      window.removeEventListener('popstate', check);
+      document.removeEventListener('visibilitychange', check);
+      try {
+        if (typeof overlay.remove === 'function') {
+          overlay.remove();
+        } else if (overlay.parentNode) {
+          overlay.parentNode.removeChild(overlay);
+        }
+      } catch (_) {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      }
+      try {
+        delete window.__mhbutAuthTransitionReset;
+      } catch (_) {
+        window.__mhbutAuthTransitionReset = undefined;
+      }
+    }
+
+    function check() {
+      if (removed) return;
+      if (isLoggedInPlaygroundHome()) {
+        cleanup();
+        return;
+      }
+      // 一旦页面从授权/回调页切到游乐场普通路由，立即移除遮罩，绝不覆盖已加载页面。
+      if (
+        location.href !== startUrl &&
+        location.origin === PLAYGROUND_ORIGIN &&
+        location.pathname !== '/auth/callback'
+      ) {
+        cleanup();
+      }
+    }
+
+    function resetTimeout() {
+      if (removed) return;
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(cleanup, 8000);
+    }
+
+    window.__mhbutAuthTransitionReset = resetTimeout;
+    resetTimeout();
+    intervalId = setInterval(check, 300);
+    window.addEventListener('hashchange', check);
+    window.addEventListener('popstate', check);
+    document.addEventListener('visibilitychange', check);
+    if (loginNode && typeof MutationObserver === 'function') {
+      try {
+        observer = new MutationObserver(check);
+        observer.observe(loginNode, { attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
+      } catch (_) {}
+    }
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(function () {
+        overlay.style.opacity = '1';
+      });
+    } else {
+      overlay.style.opacity = '1';
+    }
+    check();
+  } catch (_) {}
+})();
+"##;
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct MiniAppOpenRequest {
     pub app_id: String,
@@ -275,6 +499,16 @@ fn eval_container_js(app: &AppHandle, script: &str) {
 
 /// 授权会话结束（回跳游乐场首页或收到明确反馈）：恢复容器显示并唤醒轮询。
 fn finish_auth_session(app: &AppHandle, show_container: bool) {
+    finish_auth_session_with_options(app, show_container, true);
+}
+
+/// 与 `finish_auth_session` 相同，但可控制是否注入「授权成功」过渡遮罩；
+/// 拒绝、取消、错误与超时兜底只恢复容器并唤醒轮询，避免误报成功。
+fn finish_auth_session_with_options(
+    app: &AppHandle,
+    show_container: bool,
+    show_auth_transition: bool,
+) {
     {
         let state = app.state::<Arc<MiniAppContainerState>>();
         if let Ok(mut inner) = state.inner.lock() {
@@ -285,6 +519,9 @@ fn finish_auth_session(app: &AppHandle, show_container: bool) {
     if show_container {
         set_mobile_container_visible(app, true);
         eval_container_js(app, POLL_WAKEUP_SCRIPT);
+        if show_auth_transition {
+            eval_container_js(app, AUTH_TRANSITION_OVERLAY_SCRIPT);
+        }
         if let Some(w) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
             let _ = w.show();
         }
@@ -323,7 +560,7 @@ fn begin_auth_session(app: &AppHandle) {
             eval_container_js(&app_clone, POLL_WAKEUP_SCRIPT);
         }
         tokio::time::sleep(Duration::from_secs(120)).await;
-        finish_auth_session(&app_clone, true);
+        finish_auth_session_with_options(&app_clone, true, false);
     });
 }
 
@@ -493,10 +730,11 @@ pub async fn mini_app_school_login_feedback(
     }
     let app = window.app_handle().clone();
     set_global_app_handle(app.clone());
-    if matches!(outcome.as_str(), "denied" | "closed" | "error") {
+    let is_rejected = matches!(outcome.as_str(), "denied" | "closed" | "error");
+    if is_rejected {
         navigate_container_to_denied(&app);
     }
-    finish_auth_session(&app, true);
+    finish_auth_session_with_options(&app, true, !is_rejected);
     Ok(true)
 }
 
@@ -879,6 +1117,18 @@ mod tests {
         assert!(resolve_auth_feedback_effect("denied"));
         assert!(resolve_auth_feedback_effect("closed"));
         assert!(!resolve_auth_feedback_effect(""));
+    }
+
+    #[test]
+    fn auth_transition_scripts_are_self_contained_and_guarded() {
+        assert!(POLL_WAKEUP_SCRIPT.contains("minihbut:poll-now"));
+        assert!(AUTH_TRANSITION_OVERLAY_SCRIPT.contains("mhbut-auth-transition"));
+        assert!(AUTH_TRANSITION_OVERLAY_SCRIPT.contains("setTimeout(cleanup, 8000)"));
+        assert!(AUTH_TRANSITION_OVERLAY_SCRIPT.contains("setInterval(check, 300)"));
+        assert!(AUTH_TRANSITION_OVERLAY_SCRIPT.contains("overlay.remove()"));
+        assert!(!POLL_WAKEUP_SCRIPT.contains("<script"));
+        assert!(!AUTH_TRANSITION_OVERLAY_SCRIPT.contains("<script"));
+        assert!(!AUTH_TRANSITION_OVERLAY_SCRIPT.contains("new Function"));
     }
 
     #[test]
