@@ -26,12 +26,26 @@ node scripts/hotfix/publish.mjs keygen --key E:/release-keys/mini-shell.pem
 
 下面以 Windows 为例。Android 将平台改为 `android-aarch64`，使用同平台的基准，构建前另设 `$env:VITE_EXCLUDE_HIDDEN_VIEWS='1'`。Windows 构建请清除该标记。匹配原发布的 Node 版本、依赖锁、系统换行约定及其他 Vite 标记。使用全新的输出目录。先在不持有私钥的构建机上编译修复。
 
+从原安装包的发布提交开始，只移入需要的修复。将 `$version` 替换为原安装版本。Vite 在普通本地构建时会给版本号追加 `+local`，导致灰度名单失配。仅在下面的构建步骤中复现正式发布的版本标记，完成后恢复原环境。签发工具会校验原始附件，但无法从编译后的 JS 反推出版本号。
+
 ```powershell
 $next = 'E:/builds/windows/fixed'
+$version = '1.5.0'
+if ((Get-Content -Raw apps/client/package.json | ConvertFrom-Json).version -cne $version) {
+    throw '客户端源码版本与目标安装版本不匹配'
+}
 $env:VITE_DIRECT_HOTFIX = '1'
 $env:MINI_HBUT_BUILD_PROFILE = 'release'
 npm --prefix apps/client ci
-npm --prefix apps/client run build -- --outDir $next
+if ($LASTEXITCODE) { throw '安装构建依赖失败' }
+$previousActions = $env:GITHUB_ACTIONS
+try {
+    $env:GITHUB_ACTIONS = 'true'
+    npm --prefix apps/client run build -- --outDir $next
+    if ($LASTEXITCODE) { throw '构建失败' }
+} finally {
+    $env:GITHUB_ACTIONS = $previousActions
+}
 ```
 
 将已审核的构建产物和原始附件送到离线签发机。签发工具会对照原始记录校验公钥、平台、版本及资源集合。`$version` 应当填写用户已经安装的版本，示例版本号和序号需要替换。
