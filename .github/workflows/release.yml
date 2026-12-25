@@ -186,6 +186,33 @@ jobs:
               });
             }
 
+  # 独立附件，不进入 Mini-HBUT_* 安装包清单，也不作为任一平台构建的依赖。
+  build-mcp:
+    name: Optional local agenda MCP
+    needs: create-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: tools/mini-hbut-mcp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build and test standalone tools
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
+          python3 package.py
+      - name: Upload optional MCP archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/Mini-HBUT-MCP.zip --repo "$GITHUB_REPOSITORY" --clobber
+
   build-android:
     name: Android formal APK
     needs: create-release

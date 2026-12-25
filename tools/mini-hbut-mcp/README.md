@@ -4,6 +4,8 @@
 
 ## 先试用
 
+在支持日程 MCP 的 GitHub Release 中单独下载 `Mini-HBUT-MCP.zip` 并解压。它与 App 安装包分开发行。普通用户无需安装 Node.js，也不会在安装或升级 App 时下载此附件。MCP 只在配置了它的客户端启动时运行。
+
 需要 Node.js 22 或更高版本。拿到单文件包后，在 `mini-hbut-mcp.mjs` 所在目录运行下面对应的一行。命令只打印配置，不修改任何客户端文件。
 
 ```powershell
@@ -66,7 +68,7 @@ npm run build
 node ./dist/mini-hbut-mcp.mjs --demo --print-config codex
 ```
 
-分发时保留 `dist/mini-hbut-mcp.mjs` 和 `dist/THIRD-PARTY-NOTICES.txt`。源码与主项目采用相同许可。桌面端按仓库正常方式编译，需包含 `bridge` 功能。
+运行 `python3 package.py` 会在 `dist` 生成独立的 `Mini-HBUT-MCP.zip`。其中只有脚本、使用说明及许可文件，不包含桌面端、测试或任何用户配置。源码与主项目采用相同许可。桌面端按仓库正常方式编译，需包含 `bridge` 功能。
 
 工具只对 `127.0.0.1:4399` 的 `GET /local/timetable` 和 `GET /local/exams` 发起请求。端口及令牌路径可在宿主启动环境中通过 `HBUT_HTTP_BRIDGE_PORT` 与 `HBUT_LOCAL_AGENT_TOKEN_PATH` 覆盖，后者仅接受本地绝对路径。Windows 默认从 `%APPDATA%/mini-hbut/local-agent-token` 读取。每次查询通过本机令牌计算限时签名并验证成功响应，不将长期令牌发给端口上的服务。其他 `/local/*` 端点不接受日程签名。
 
