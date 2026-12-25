@@ -317,6 +317,9 @@ export const openSchoolLogin = async (
     current = null
     currentContext = null
     fail(schoolLoginReasonText(detail?.reason || 'network_error'))
+    if (openedContext.appId === 'mini-hbut-playground') {
+      invokeBestEffort('mini_app_school_login_feedback', { outcome: 'error' })
+    }
     return
   }
   state.clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
@@ -364,6 +367,10 @@ export const confirmSchoolLogin = async (options?: { remember?: boolean }): Prom
   if (ctx?.source === 'app-center') {
     showToast(`已确认登录「${clientName}」`, 'success')
     resetState()
+    if (ctx.appId === 'mini-hbut-playground') {
+      // 湖工游乐场原生容器：批准后通知容器授权页立即轮询并回跳 /auth/callback。
+      invokeBestEffort('mini_app_school_login_feedback', { outcome: 'approved' })
+    }
     if (ctx.appId !== '') {
       invokeBestEffort('app_center_complete_school_login', {
         appId: ctx.appId,
@@ -381,9 +388,13 @@ export const confirmSchoolLogin = async (options?: { remember?: boolean }): Prom
 export const denySchoolLogin = async (): Promise<void> => {
   if (state.phase !== 'confirm' || !current) return
   const denying = current
+  const denyContext = currentContext
   current = null
   currentContext = null
   state.phase = 'denied'
+  if (denyContext?.appId === 'mini-hbut-playground') {
+    invokeBestEffort('mini_app_school_login_feedback', { outcome: 'denied' })
+  }
   try {
     await invokeNative('identity_school_login_deny', { requestId: denying.requestId, code: denying.code })
   } catch {
@@ -394,9 +405,14 @@ export const denySchoolLogin = async (): Promise<void> => {
 /** 关闭弹窗：清空内存里的 requestId / code */
 export const closeSchoolLogin = (): void => {
   if (state.phase === 'approving') return
+  const closingAppId = currentContext?.appId || ''
+  const shouldNotifyPlayground = closingAppId === 'mini-hbut-playground'
   current = null
   currentContext = null
   resetState()
+  if (shouldNotifyPlayground) {
+    invokeBestEffort('mini_app_school_login_feedback', { outcome: 'closed' })
+  }
 }
 
 /** 仅供单测：当前是否还持有 code（验证关闭即清空） */

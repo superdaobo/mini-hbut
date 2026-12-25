@@ -121,6 +121,7 @@ static UIViewController *HBUTTopViewController(UIWindow *window) {
 @property (nonatomic, strong) WKWebView *webView;
 @property (nonatomic, strong) UIVisualEffectView *capsuleView;
 @property (nonatomic, strong) UIScreenEdgePanGestureRecognizer *edgePanGesture;
+@property (nonatomic, strong) UIViewController *hostViewController;
 @end
 
 static HBUTPlaygroundContainerController *g_container = nil;
@@ -181,8 +182,19 @@ static NSString *g_playground_last_url = nil;
     [container addGestureRecognizer:edgePan];
     self.edgePanGesture = edgePan;
 
-    [window addSubview:container];
-    [window bringSubviewToFront:container];
+    UIViewController *root = window.rootViewController;
+    UIViewController *host = [[UIViewController alloc] init];
+    host.view = container;
+    self.hostViewController = host;
+    if (root) {
+        [root addChildViewController:host];
+        [root.view addSubview:container];
+        [host didMoveToParentViewController:root];
+        [root.view bringSubviewToFront:container];
+    } else {
+        [window addSubview:container];
+        [window bringSubviewToFront:container];
+    }
 
     g_playground_last_url = [startURL.absoluteString copy];
     [webView loadRequest:[NSURLRequest requestWithURL:startURL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30]];
@@ -252,9 +264,11 @@ static NSString *g_playground_last_url = nil;
 }
 
 - (void)onMoreTapped {
-    UIWindow *window = self.containerView.window ?: HBUTKeyWindow();
-    UIViewController *presenter = HBUTTopViewController(window);
+    UIViewController *presenter = self.hostViewController ?: HBUTTopViewController(HBUTKeyWindow());
     if (!presenter) return;
+    if (self.containerView.superview) {
+        [self.containerView.superview bringSubviewToFront:self.containerView];
+    }
 
     __weak typeof(self) weakSelf = self;
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"湖工游乐场" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
@@ -414,7 +428,12 @@ static void HBUTDestroyContainerOnMain(void) {
         container.edgePanGesture = nil;
     }
     [container.webView stopLoading];
+    if (container.hostViewController.parentViewController) {
+        [container.hostViewController willMoveToParentViewController:nil];
+        [container.hostViewController removeFromParentViewController];
+    }
     [container.containerView removeFromSuperview];
+    container.hostViewController = nil;
     container.webView = nil;
     container.capsuleView = nil;
     container.containerView = nil;
@@ -487,5 +506,23 @@ void hbut_playground_ios_set_visible(bool visible) {
     HBUTRunOnMainAsync(^{
         if (!g_container.containerView) return;
         g_container.containerView.hidden = visible ? NO : YES;
+    });
+}
+
+// 仅删除湖工游乐场域名的 Cookie，绝不影响主 App 或其它网站的数据。
+void hbut_playground_ios_clear_playground_cookies(void) {
+    HBUTRunOnMainAsync(^{
+        WKHTTPCookieStore *store = [WKWebsiteDataStore defaultDataStore].httpCookieStore;
+        [store getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
+            for (NSHTTPCookie *cookie in cookies) {
+                NSString *domain = cookie.domain.lowercaseString;
+                BOOL isPlayground = [domain isEqualToString:@"playground.xn--vhq74jc2fzpchter27a.com"] ||
+                                    [domain isEqualToString:@".playground.xn--vhq74jc2fzpchter27a.com"] ||
+                                    [domain isEqualToString:@"playground.湖北工业大学.com"];
+                if (isPlayground) {
+                    [store deleteCookie:cookie completionHandler:nil];
+                }
+            }
+        }];
     });
 }

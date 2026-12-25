@@ -222,6 +222,7 @@ fn main() {
         "mini_app_close",
         "mini_app_open",
         "mini_app_open_external",
+        "mini_app_school_login_feedback",
         "module_instance_register",
         "module_instance_unregister",
         "module_instances_clear",

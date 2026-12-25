@@ -287,7 +287,7 @@ mod imp {
     ) {
         let action_str = jstring_to_rust(&mut env, &action);
         let detail_str = jstring_to_rust(&mut env, &detail);
-        super::mini_app_container::on_mobile_container_event(&action_str, &detail_str);
+        super::super::on_mobile_container_event(&action_str, &detail_str);
     }
 
     #[cfg(test)]

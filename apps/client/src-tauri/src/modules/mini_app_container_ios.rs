@@ -125,6 +125,7 @@ mod native {
         fn hbut_playground_ios_eval_js(script: *const c_char);
         fn hbut_playground_ios_get_current_url() -> *mut c_char;
         fn hbut_playground_ios_set_visible(visible: bool);
+        fn hbut_playground_ios_clear_playground_cookies();
         fn free(ptr: *mut c_void);
     }
 
@@ -180,6 +181,11 @@ mod native {
         unsafe { hbut_playground_ios_set_visible(visible) };
         Ok(())
     }
+
+    pub fn clear_cookies() -> Result<(), String> {
+        unsafe { hbut_playground_ios_clear_playground_cookies() };
+        Ok(())
+    }
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -211,9 +217,15 @@ mod native {
     pub fn set_visible(_visible: bool) -> Result<(), String> {
         Ok(())
     }
+
+    pub fn clear_cookies() -> Result<(), String> {
+        Ok(())
+    }
 }
 
-pub use native::{close, current_url, eval_js, is_open, navigate, open, set_visible};
+pub use native::{
+    clear_cookies, close, current_url, eval_js, is_open, navigate, open, set_visible,
+};
 
 #[cfg(test)]
 mod tests {

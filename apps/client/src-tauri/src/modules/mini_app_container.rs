@@ -1,53 +1,58 @@
-//! 小程序式零 IPC 原生受控容器与原生授权桥（#1536）。
+//! 湖工游乐场受控容器（#1536 基础，#1545 移动端全屏与登录闭环重构）。
 //!
-//! 安全模型：
-//! 1. 容器窗口 label 固定为 `mini-app-playground`，不在 `capabilities/main.json` 的 `windows`
-//!    白名单内，且所有命令在 `build.rs` 声明、仅对 `"main"` 窗口授权，网页无法调用 Tauri `invoke`。
-//! 2. 注入脚本仅暴露 `window.miniHbutNative.send(requestObject)`，通过隐藏 iframe 请求自定义
-//!    协议 `miniappbridge://localhost/__mini_app_bridge`；Rust 端校验 `webview_label()` 精确匹配
-//!    容器 label，并校验 `page` 参数的 origin 精确命中 HTTPS 白名单，最后用 `eval` 按
-//!    `request_id` 配对回传 Promise 结果（不使用 Tauri IPC，也不把 Tauri API 注入容器）。
-//! 3. 顶层导航只放行白名单 HTTPS origin；`minihbut://school-login` 深链转发主窗口走
-//!    `openSchoolLogin`（`appId = mini-hbut-playground`）；BFF 授权完成后在容器内同源回跳写 Cookie。
+//! 安全模型与架构：
+//! 1. 容器绝不注入 Tauri API（`__TAURI__` / `invoke`），也不在 `capabilities` 白名单中。
+//! 2. 容器网页作为标准同源 HTTPS 页面直接访问 BFF（`/auth/*`、`/api/game-platform/*`），
+//!    会话 Cookie 由平台原生 Cookie 存储管理（iOS WKWebsiteDataStore / Android CookieManager /
+//!    桌面 WebView2 profile），彻底避免跨上下文 Cookie 拷贝失败与自定义 JS 桥超时。
+//! 3. 顶层导航仅放行两个精确 HTTPS origin：游乐场域名与身份服务 `mini.hbut.site`；
+//!    `minihbut://` 深链被拦截后转发主窗口弹出原生确认卡。
+//! 4. 移动端（iOS / Android）容器由原生代码挂在主窗口顶层 View 上（全屏铺满、右上角液态玻璃胶囊、
+//!    左缘侧滑 / 返回键）；桌面保持 `1180×780` 独立窗口。
+//! 5. 授权闭环：容器跳授权页（带 `MiniHBUT-AppCenter/1.0` UA，服务端自动拉起深链）→ 拦截
+//!    `minihbut://school-login` → 移动端隐藏容器避免遮挡主 App 确认卡 → 主 App 确认/拒绝/关闭时
+//!    通过 `mini_app_school_login_feedback` 通知容器立即轮询 → 容器授权页自己携带 Cookie 跳
+//!    `/auth/callback` 写入 HttpOnly Cookie 并进入总面板。
+
+#[path = "mini_app_container_android.rs"]
+pub mod android;
+#[path = "mini_app_container_ios.rs"]
+pub mod ios;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Listener, Manager, WebviewWindow};
+#[cfg(not(mobile))]
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
-use super::app_center_window::{extract_school_login_deeplink, APP_CENTER_CONTAINER_UA_TOKEN};
+use super::app_center_window::extract_school_login_deeplink;
+#[cfg(not(mobile))]
+use super::app_center_window::APP_CENTER_CONTAINER_UA_TOKEN;
 
 pub const MINI_APP_CONTAINER_WINDOW_LABEL: &str = "mini-app-playground";
 pub const PLAYGROUND_APP_ID: &str = "mini-hbut-playground";
 pub const PLAYGROUND_DISPLAY_NAME: &str = "湖工游乐场";
 pub const PLAYGROUND_ORIGIN: &str = "https://playground.xn--vhq74jc2fzpchter27a.com";
-pub const BRIDGE_URI_SCHEME: &str = "miniappbridge";
-pub const BRIDGE_MESSAGE_NAME: &str = "miniHbutContainerBridge";
-pub const MINI_APP_SCHOOL_LOGIN_EVENT: &str = "app-center://school-login-request";
+pub const AUTH_ISSUER_ORIGIN: &str = "https://mini.hbut.site";
+pub const APP_CENTER_SCHOOL_LOGIN_EVENT: &str = "app-center://school-login-request";
 pub const MINI_APP_DEEP_LINK_EVENT: &str = "mini-app://deep-link";
+pub const MINI_APP_AUTH_FEEDBACK_EVENT: &str = "mini-app://school-login-feedback";
 
-const ALLOWED_ORIGINS: [&str; 1] = [PLAYGROUND_ORIGIN];
-const BRIDGE_PATH: &str = "/__mini_app_bridge";
-const BRIDGE_TIMEOUT_SECS: u64 = 180;
-const MAX_BRIDGE_BODY_BYTES: usize = 32 * 1024;
-const MAX_REQUEST_ID_LEN: usize = 128;
+const ALLOWED_ORIGINS: [&str; 2] = [PLAYGROUND_ORIGIN, AUTH_ISSUER_ORIGIN];
 
-/// 进程内唯一的游乐场容器桥状态。
-#[derive(Default)]
-pub struct MiniAppContainerState {
-    pub inner: Mutex<HashMap<String, PendingBridgeMeta>>,
-    pub allow_auth_navigation: AtomicBool,
-    pub student_scope: Mutex<Option<String>>,
+/// 容器内只设置顶栏避让标记，绝不暴露任何 JS 原生接口或 Tauri IPC。
+pub fn build_container_marker_script() -> String {
+    format!(
+        "(() => {{ try {{ if (location.origin === {origin}) document.documentElement.dataset.miniappContainer = '1'; }} catch (_) {{}} }})();",
+        origin = serde_json::to_string(PLAYGROUND_ORIGIN).unwrap_or_default()
+    )
 }
 
-pub struct PendingBridgeMeta {
-    pub action: String,
-    pub started_at: Instant,
-}
+/// 唤醒容器授权页立即轮询（授权页脚本监听了 `minihbut:poll-now` / `visibilitychange` / `focus`）。
+const POLL_WAKEUP_SCRIPT: &str = "window.dispatchEvent(new Event('minihbut:poll-now'));document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));";
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct MiniAppOpenRequest {
@@ -66,27 +71,33 @@ pub struct MiniAppOpenResult {
     pub reused: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-struct BridgeRequestEnvelope {
-    protocol_version: u32,
-    #[serde(rename = "type")]
-    bridge_type: String,
-    action: String,
-    request_id: String,
-    #[serde(default)]
-    payload: Option<Value>,
+/// 进程内容器状态。
+#[derive(Default)]
+pub struct MiniAppContainerState {
+    pub student_scope: Mutex<Option<String>>,
+    pub inner: Mutex<ContainerRuntimeState>,
+}
+
+#[derive(Default)]
+pub struct ContainerRuntimeState {
+    pub auth_session: Option<AuthSession>,
+    pub feedback_listener_installed: bool,
+}
+
+pub struct AuthSession {
+    pub started_at: Instant,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContainerNavigationDecision {
     Allow,
-    AllowOneShotAuth,
     ForwardSchoolLogin { canonical_url: String },
     ForwardDeepLink { url: String },
+    OpenExternal { url: String },
     Block,
 }
 
-/// 严格校验单个 origin 是否为白名单内的精确 HTTPS origin。
+/// 校验单个 origin 是否为精确白名单内的裸 HTTPS origin。
 pub fn is_exact_allowed_https_origin(raw: &str) -> bool {
     let trimmed = raw.trim();
     let Ok(parsed) = Url::parse(trimmed) else {
@@ -107,18 +118,21 @@ pub fn is_exact_allowed_https_origin(raw: &str) -> bool {
     ALLOWED_ORIGINS.contains(&parsed.origin().ascii_serialization().as_str())
 }
 
-/// 校验容器启动参数：app_id 固定为游乐场、launch_url 精确 HTTPS 白名单，拒绝明文 HTTP。
+/// 校验容器启动参数：固定游乐场 app_id、HTTPS 且 origin 精确等于游乐场域名。
 pub fn validate_container_open_request(req: &MiniAppOpenRequest) -> Result<Url, String> {
     if req.app_id != PLAYGROUND_APP_ID {
         return Err("仅支持湖工游乐场使用原生受控容器".to_string());
     }
     let target =
         Url::parse(req.launch_url.trim()).map_err(|_| "启动地址不是合法 URL".to_string())?;
-    if target.scheme() != "https" || !target.username().is_empty() || target.password().is_some() {
-        return Err("游乐场容器只允许 HTTPS 安全连接".to_string());
+    if target.scheme() != "https"
+        || target.port().is_some()
+        || !target.username().is_empty()
+        || target.password().is_some()
+    {
+        return Err("游乐场容器只允许精确 HTTPS 安全连接".to_string());
     }
-    let origin = target.origin().ascii_serialization();
-    if !ALLOWED_ORIGINS.contains(&origin.as_str()) {
+    if target.origin().ascii_serialization() != PLAYGROUND_ORIGIN {
         return Err("游乐场启动地址 origin 不在白名单内".to_string());
     }
     for allowed in &req.allowed_origins {
@@ -131,12 +145,15 @@ pub fn validate_container_open_request(req: &MiniAppOpenRequest) -> Result<Url, 
     Ok(target)
 }
 
-/// 顶层导航分类：严格白名单 HTTPS、`minihbut://` 深链拦截、一次性授权跳转。
-pub fn classify_container_navigation(
-    url: &Url,
-    allowed_origins: &[String],
-    one_shot_auth_allowed: bool,
-) -> ContainerNavigationDecision {
+/// 容器首页 URL：追加 `?container=miniapp` 供网页顶栏为右上角胶囊留出空间。
+pub fn build_container_start_url() -> Url {
+    let mut url = Url::parse(PLAYGROUND_ORIGIN).expect("游乐场 origin 常量必须合法");
+    url.query_pairs_mut().append_pair("container", "miniapp");
+    url
+}
+
+/// 顶层导航分类：白名单 HTTPS 放行，`minihbut://` 拦截转发，其它 https 外部浏览器打开。
+pub fn classify_container_navigation(url: &Url) -> ContainerNavigationDecision {
     if url.scheme() == "minihbut" {
         if let Some(link) = extract_school_login_deeplink(url.as_str()) {
             return ContainerNavigationDecision::ForwardSchoolLogin {
@@ -147,103 +164,32 @@ pub fn classify_container_navigation(
             url: url.as_str().to_string(),
         };
     }
-    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+    if url.scheme() == "about" {
+        return ContainerNavigationDecision::Allow;
+    }
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
         return ContainerNavigationDecision::Block;
     }
     let origin = url.origin().ascii_serialization();
-    let in_allowlist = ALLOWED_ORIGINS.contains(&origin.as_str())
-        && allowed_origins.iter().any(|item| {
-            is_exact_allowed_https_origin(item)
-                && Url::parse(item)
-                    .ok()
-                    .map(|u| u.origin().ascii_serialization() == origin)
-                    .unwrap_or(false)
-        });
-    if in_allowlist {
-        return ContainerNavigationDecision::Allow;
-    }
-    if one_shot_auth_allowed {
-        return ContainerNavigationDecision::AllowOneShotAuth;
-    }
-    ContainerNavigationDecision::Block
-}
-
-/// 校验协议桥请求的来源 label、路径、Origin/Referer（如有）和页面 URL origin。
-pub fn validate_bridge_request_context(
-    webview_label: &str,
-    request_uri: &Url,
-    origin_header: Option<&str>,
-    referer_header: Option<&str>,
-) -> Result<(), String> {
-    if webview_label != MINI_APP_CONTAINER_WINDOW_LABEL {
-        return Err("非法的桥请求窗口".to_string());
-    }
-    let scheme = request_uri.scheme();
-    let host_ok = (scheme == BRIDGE_URI_SCHEME && request_uri.host_str() == Some("localhost"))
-        || ((scheme == "https" || scheme == "http")
-            && request_uri.host_str() == Some("miniappbridge.localhost"));
-    if !host_ok || request_uri.path() != BRIDGE_PATH {
-        return Err("非法的桥请求路径".to_string());
-    }
-    for header in [origin_header, referer_header].into_iter().flatten() {
-        let value = header.trim();
-        if value.is_empty() || value == "null" {
-            continue;
-        }
-        let Ok(origin_url) = Url::parse(value) else {
-            return Err("桥 Origin 非法".to_string());
-        };
-        let origin = origin_url.origin().ascii_serialization();
-        let internal_ok = (origin_url.scheme() == BRIDGE_URI_SCHEME
-            && origin_url.host_str() == Some("localhost"))
-            || origin_url.host_str() == Some("miniappbridge.localhost");
-        if !internal_ok && !ALLOWED_ORIGINS.contains(&origin.as_str()) {
-            return Err("桥 Origin 不在白名单内".to_string());
+    if ALLOWED_ORIGINS.contains(&origin.as_str()) {
+        ContainerNavigationDecision::Allow
+    } else {
+        ContainerNavigationDecision::OpenExternal {
+            url: url.as_str().to_string(),
         }
     }
-    Ok(())
 }
 
-fn parse_bridge_envelope(body: &[u8]) -> Result<BridgeRequestEnvelope, String> {
-    if body.len() > MAX_BRIDGE_BODY_BYTES {
-        return Err("桥请求体过大".to_string());
-    }
-    let envelope: BridgeRequestEnvelope =
-        serde_json::from_slice(body).map_err(|_| "桥请求 JSON 格式错误".to_string())?;
-    if envelope.protocol_version != 1
-        || envelope.bridge_type != "mini-hbut:container:auth"
-        || !matches!(
-            envelope.action.as_str(),
-            "login" | "session" | "heartbeat" | "logout" | "openExternal"
-        )
-    {
-        return Err("不支持的桥协议或动作".to_string());
-    }
-    validate_request_id(&envelope.request_id)?;
-    Ok(envelope)
-}
-
-pub fn validate_request_id(request_id: &str) -> Result<(), String> {
-    if request_id.is_empty()
-        || request_id.len() > MAX_REQUEST_ID_LEN
-        || !request_id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
-        return Err("非法的 request_id".to_string());
-    }
-    Ok(())
-}
-
-fn extract_query_param(uri: &Url, key: &str) -> Option<String> {
-    let mut values =
-        uri.query_pairs()
-            .filter_map(|(k, v)| if k == key { Some(v.into_owned()) } else { None });
-    let first = values.next()?;
-    if values.next().is_some() {
-        return None;
-    }
-    Some(first)
+fn is_playground_url(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.origin().ascii_serialization() == PLAYGROUND_ORIGIN
 }
 
 fn ensure_main_caller(window: &WebviewWindow) -> Result<(), String> {
@@ -253,31 +199,180 @@ fn ensure_main_caller(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-fn bridge_response(status: u16, body: Vec<u8>) -> tauri::http::Response<Vec<u8>> {
-    tauri::http::Response::builder()
-        .status(status)
-        .header(
-            tauri::http::header::CONTENT_TYPE,
-            "application/json; charset=utf-8",
-        )
-        .header(tauri::http::header::CACHE_CONTROL, "no-store")
-        .body(body)
-        .expect("bridge response builder")
+pub fn build_container_initialization_script() -> String {
+    build_container_marker_script()
 }
 
-fn build_cookie_header(cookies: &[tauri::webview::Cookie<'_>]) -> String {
-    cookies
-        .iter()
-        .map(|c| format!("{}={}", c.name(), c.value()))
-        .collect::<Vec<_>>()
-        .join("; ")
+fn focus_main_window(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        #[cfg(not(mobile))]
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
 }
 
-/// 给主 App 发送登录确认请求（显示应用名固定为「湖工游乐场」）。
+fn set_mobile_container_visible(app: &AppHandle, visible: bool) {
+    let _ = (app, visible);
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::set_visible(visible);
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::set_visible(&main, visible);
+        }
+    }
+}
+
+fn close_native_container_view(app: &AppHandle) {
+    let _ = app;
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::close();
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::close(&main);
+        }
+    }
+}
+
+fn clear_mobile_playground_cookies(app: &AppHandle) {
+    let _ = app;
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::clear_cookies();
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::clear_cookies(&main);
+        }
+    }
+}
+
+fn eval_container_js(app: &AppHandle, script: &str) {
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::eval_js(script);
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::eval_js(&main, script);
+        }
+    }
+    #[cfg(not(mobile))]
+    {
+        if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let _ = webview.eval(script.to_string());
+        }
+    }
+}
+
+/// 授权会话结束（回跳游乐场首页或收到明确反馈）：恢复容器显示并唤醒轮询。
+fn finish_auth_session(app: &AppHandle, show_container: bool) {
+    {
+        let state = app.state::<Arc<MiniAppContainerState>>();
+        if let Ok(mut inner) = state.inner.lock() {
+            inner.auth_session = None;
+        }
+        let _ = state;
+    }
+    if show_container {
+        set_mobile_container_visible(app, true);
+        eval_container_js(app, POLL_WAKEUP_SCRIPT);
+        if let Some(w) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let _ = w.show();
+        }
+    }
+}
+
+fn begin_auth_session(app: &AppHandle) {
+    {
+        let state = app.state::<Arc<MiniAppContainerState>>();
+        if let Ok(mut inner) = state.inner.lock() {
+            inner.auth_session = Some(AuthSession {
+                started_at: Instant::now(),
+            });
+        }
+        let _ = state;
+    }
+    // 拦截深链时立即隐藏移动端容器，避免盖住主 App 的「确认登录 / 拒绝」弹窗。
+    set_mobile_container_visible(app, false);
+    focus_main_window(app);
+
+    // 授权期间保持容器隐藏，绝不中途抢屏盖住确认弹窗；仅在前 3 秒补发唤醒让授权页轮询就绪，
+    // 120 秒无任何反馈才兜底恢复显示（用户也可随时重新点击应用图标立即恢复显示）。
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for _ in 0..3u32 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let still_pending = app_clone
+                .state::<Arc<MiniAppContainerState>>()
+                .inner
+                .lock()
+                .map(|inner| inner.auth_session.is_some())
+                .unwrap_or(false);
+            if !still_pending {
+                return;
+            }
+            eval_container_js(&app_clone, POLL_WAKEUP_SCRIPT);
+        }
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        finish_auth_session(&app_clone, true);
+    });
+}
+
+fn handle_container_navigation(app: &AppHandle, url: &Url) -> bool {
+    match classify_container_navigation(url) {
+        ContainerNavigationDecision::Allow => {
+            if is_playground_url(url) {
+                let query = url.query().unwrap_or("");
+                let is_home = url.path() == "/" || url.path().is_empty();
+                let has_active_session = app
+                    .state::<Arc<MiniAppContainerState>>()
+                    .inner
+                    .lock()
+                    .map(|i| i.auth_session.is_some())
+                    .unwrap_or(false);
+                if query.contains("auth=") || (is_home && has_active_session) {
+                    finish_auth_session(app, true);
+                }
+            }
+            true
+        }
+        ContainerNavigationDecision::ForwardSchoolLogin { canonical_url } => {
+            begin_auth_session(app);
+            emit_school_login_to_main(app, &canonical_url);
+            false
+        }
+        ContainerNavigationDecision::ForwardDeepLink { url } => {
+            begin_auth_session(app);
+            let _ = app.emit_to("main", MINI_APP_DEEP_LINK_EVENT, json!({ "url": url }));
+            false
+        }
+        ContainerNavigationDecision::OpenExternal { url } => {
+            let _ = crate::transport::tauri::system::open_external_url_impl(app, &url);
+            false
+        }
+        ContainerNavigationDecision::Block => false,
+    }
+}
+
+pub fn resolve_auth_feedback_effect(outcome: &str) -> bool {
+    // 批准成功：立即唤醒轮询并恢复容器可见（容器会立刻轮询到 redirect_url 跳回回调页）。
+    // 拒绝/取消/出错：同样恢复容器可见并唤醒轮询，让容器授权页展示拒绝结果与「返回应用」链接。
+    !outcome.is_empty()
+}
+
 fn emit_school_login_to_main(app: &AppHandle, canonical_url: &str) {
     let _ = app.emit_to(
         "main",
-        MINI_APP_SCHOOL_LOGIN_EVENT,
+        APP_CENTER_SCHOOL_LOGIN_EVENT,
         json!({
             "appId": PLAYGROUND_APP_ID,
             "appName": PLAYGROUND_DISPLAY_NAME,
@@ -286,397 +381,210 @@ fn emit_school_login_to_main(app: &AppHandle, canonical_url: &str) {
     );
 }
 
-fn forward_deep_link_to_main(app: &AppHandle, url: &str) {
-    if let Some(link) = extract_school_login_deeplink(url) {
-        emit_school_login_to_main(app, &link.canonical_url);
-    } else {
-        let _ = app.emit_to("main", MINI_APP_DEEP_LINK_EVENT, json!({ "url": url }));
+static GLOBAL_APP: OnceLock<RwLock<Option<AppHandle>>> = OnceLock::new();
+
+fn set_global_app_handle(app: AppHandle) {
+    if let Ok(mut guard) = GLOBAL_APP.get_or_init(|| RwLock::new(None)).write() {
+        *guard = Some(app);
     }
 }
 
-/// 在容器网页中按 `request_id` 配对回传结果（不使用 Tauri IPC）。
-pub fn build_bridge_resolve_script(request_id: &str, response: &Value) -> Result<String, String> {
-    validate_request_id(request_id)?;
-    let payload = serde_json::to_string(response).map_err(|e| e.to_string())?;
-    let key = serde_json::to_string(request_id).map_err(|e| e.to_string())?;
-    Ok(format!(
-        "(()=>{{const q=window.__miniHbutPending;if(q&&typeof q.get==='function'){{const r=q.get({key});if(r){{q.delete({key});r({payload});}}}}}})();"
-    ))
-}
-
-/// 注入容器的最小桥脚本：仅 `window.miniHbutNative.send`，绝不暴露 `__TAURI__`。
-/// 通过隐藏 iframe 触发自定义协议 handler，由 Rust `eval` 回传 Promise。
-pub fn build_container_initialization_script() -> String {
-    format!(
-        r#"(() => {{
-  if (window.miniHbutNative) return;
-  const pending = new Map();
-  const counters = {{ seq: 0 }};
-  window.__miniHbutPending = pending;
-  function makeId() {{
-    counters.seq += 1;
-    const rnd = (window.crypto && crypto.getRandomValues) ? crypto.getRandomValues(new Uint32Array(2)).join('') : String(Math.random()).slice(2);
-    return 'mab_' + Date.now().toString(36) + '_' + rnd + '_' + counters.seq;
-  }}
-  async function send(req) {{
-    if (!req || typeof req !== 'object') throw new Error('invalid_request');
-    const requestId = (typeof req.request_id === 'string' && req.request_id) ? req.request_id : makeId();
-    const envelope = {{
-      protocol_version: 1,
-      type: 'mini-hbut:container:auth',
-      action: String(req.action || ''),
-      request_id: requestId,
-      payload: req.payload || null
-    }};
-    const body = encodeURIComponent(JSON.stringify(envelope));
-    const pageUrl = encodeURIComponent(location.href);
-    const url = '{BRIDGE_URI_SCHEME}://localhost{BRIDGE_PATH}?body=' + body + '&page=' + pageUrl;
-    return await new Promise((resolve, reject) => {{
-      if (requestId.length > 128 || pending.has(requestId)) {{
-        reject(new Error('duplicate_or_invalid_request_id'));
+/// 原生容器按钮/手势/深链回调（iOS / Android 共用，非阻塞）。
+#[cfg(mobile)]
+pub(crate) fn on_mobile_container_event(action: &str, detail: &str) {
+    let Some(app) = (|| {
+        GLOBAL_APP
+            .get_or_init(|| RwLock::new(None))
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone())
+    })() else {
         return;
-      }}
-      const timer = setTimeout(() => {{
-        if (pending.delete(requestId)) reject(new Error('bridge_timeout'));
-      }}, {bridge_ms}000);
-      pending.set(requestId, (val) => {{ clearTimeout(timer); resolve(val); }});
-      const frame = document.createElement('iframe');
-      frame.style.display = 'none';
-      frame.src = url;
-      document.documentElement.appendChild(frame);
-      setTimeout(() => frame.remove(), 30000);
-    }});
-  }}
-  window.miniHbutNative = Object.freeze({{
-    protocolVersion: 1,
-    bridgeName: '{BRIDGE_MESSAGE_NAME}',
-    send
-  }});
-  window.addEventListener('keydown', (event) => {{
-    if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'o') {{
-      event.preventDefault();
-      send({{ action: 'openExternal', request_id: makeId() }}).catch(() => {{}});
-    }}
-  }});
-}})();"#,
-        bridge_ms = BRIDGE_TIMEOUT_SECS
-    )
-}
-
-fn sync_set_cookies_to_webview(webview: &WebviewWindow, resp: &reqwest::Response, _target: &Url) {
-    for value in resp.headers().get_all(reqwest::header::SET_COOKIE).iter() {
-        if let Ok(raw) = value.to_str() {
-            if let Ok(parsed) = tauri::webview::Cookie::parse(raw.to_string()) {
-                let _ = webview.set_cookie(parsed);
-            }
-        }
-    }
-}
-
-async fn fetch_bff_session(
-    client: &reqwest::Client,
-    webview: &WebviewWindow,
-    heartbeat: bool,
-) -> Result<Value, String> {
-    let origin = PLAYGROUND_ORIGIN.to_string();
-    let url = if heartbeat {
-        format!("{origin}/auth/heartbeat")
-    } else {
-        format!("{origin}/auth/session")
     };
-    let target = Url::parse(&url).map_err(|e| e.to_string())?;
-    let mut req = if heartbeat {
-        client
-            .post(&url)
-            .header(reqwest::header::ORIGIN, origin)
-            .header(reqwest::header::ACCEPT, "application/json")
-    } else {
-        client.get(&url).header(reqwest::header::ORIGIN, origin)
-    };
-    let cookie_header = build_cookie_header(&webview.cookies_for_url(target).unwrap_or_default());
-    if !cookie_header.is_empty() {
-        req = req.header(reqwest::header::COOKIE, cookie_header);
-    }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    let status = resp.status().as_u16();
-    sync_set_cookies_to_webview(webview, &resp, &Url::parse(&url).unwrap());
-    let mut body: Value = resp.json().await.map_err(|e| e.to_string())?;
-    if let Some(map) = body.as_object_mut() {
-        map.entry("http_status".to_string())
-            .or_insert(Value::from(status));
-    }
-    Ok(body)
-}
-
-fn build_auth_bridge_envelope(request_id: &str, result: &Value) -> Value {
-    let obj = result.as_object();
-    let ok = obj
-        .and_then(|m| m.get("ok"))
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let status = obj
-        .and_then(|m| m.get("http_status"))
-        .and_then(Value::as_u64)
-        .unwrap_or(if ok { 200 } else { 400 }) as u16;
-    let mut data = result.clone();
-    if let Some(map) = data.as_object_mut() {
-        map.remove("ok");
-        map.remove("http_status");
-    }
-    json!({
-        "protocol_version": 1,
-        "type": "mini-hbut:container:auth-result",
-        "request_id": request_id,
-        "ok": ok,
-        "status": status,
-        "data": data,
-        "error": if !ok {
-            result
-                .get("error")
-                .or_else(|| result.get("code"))
-                .and_then(Value::as_str)
-                .unwrap_or("APP_APPROVAL_REQUIRED")
-        } else {
-            ""
-        }
-    })
-}
-
-async fn perform_bridge_action(app: AppHandle, action: String, payload: Option<Value>) -> Value {
-    let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) else {
-        return json!({ "ok": false, "authenticated": false, "error": "container_closed" });
-    };
-    match action.as_str() {
-        "openExternal" => {
-            let url = Url::parse(PLAYGROUND_ORIGIN).unwrap();
-            let _ = crate::transport::tauri::system::open_external_url_impl(&app, url.as_str());
-            json!({ "ok": true })
-        }
-        "logout" => {
-            let client = match reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::limited(5))
-                .timeout(Duration::from_secs(20))
-                .build()
-            {
-                Ok(c) => c,
-                Err(e) => return json!({ "ok": false, "error": e.to_string() }),
-            };
-            let url = format!("{PLAYGROUND_ORIGIN}/auth/logout");
-            if let Ok(target) = Url::parse(&url) {
-                let cookies = webview.cookies_for_url(target).unwrap_or_default();
-                let mut req = client
-                    .post(&url)
-                    .header(reqwest::header::ORIGIN, PLAYGROUND_ORIGIN);
-                let header = build_cookie_header(&cookies);
-                if !header.is_empty() {
-                    req = req.header(reqwest::header::COOKIE, header);
-                }
-                if let Ok(resp) = req.send().await {
-                    sync_set_cookies_to_webview(&webview, &resp, &Url::parse(&url).unwrap());
-                }
-            }
-            json!({ "authenticated": false, "ok": true })
-        }
-        "session" | "heartbeat" => {
-            let client = match reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::limited(3))
-                .timeout(Duration::from_secs(15))
-                .build()
-            {
-                Ok(c) => c,
-                Err(e) => return json!({ "authenticated": false, "error": e.to_string() }),
-            };
-            let _ = payload;
-            match fetch_bff_session(&client, &webview, action.as_str() == "heartbeat").await {
-                Ok(mut value) => {
-                    if let Some(map) = value.as_object_mut() {
-                        map.entry("ok".to_string()).or_insert(Value::Bool(true));
-                        map.entry("authenticated".to_string())
-                            .or_insert(Value::Bool(true));
-                    }
-                    value
-                }
-                Err(err) => json!({
-                    "authenticated": false,
-                    "ok": false,
-                    "error": err
-                }),
-            }
-        }
-        "login" => match run_container_login_flow(&app, &webview).await {
-            Ok(value) => value,
-            Err(err) => json!({ "authenticated": false, "ok": false, "error": err }),
-        },
-        _ => json!({ "ok": false, "error": "unsupported_action" }),
-    }
-}
-
-/// 原生登录闭环：BFF `/auth/login` → 容器内受控跳转 `authorization_url` → 拦截深链让主 App
-/// 弹原生确认卡（`appId=mini-hbut-playground`）→ 批准后在容器内自动回跳 BFF `/auth/callback`
-/// 写入容器 HttpOnly Cookie → Rust 轮询 `/auth/session` 确认后返回会话。
-async fn run_container_login_flow(
-    app: &AppHandle,
-    webview: &WebviewWindow,
-) -> Result<Value, String> {
-    let state = app.state::<Arc<MiniAppContainerState>>();
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .timeout(Duration::from_secs(25))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let login_url = format!("{PLAYGROUND_ORIGIN}/auth/login");
-    let target = Url::parse(&login_url).map_err(|e| e.to_string())?;
-    let cookie_header =
-        build_cookie_header(&webview.cookies_for_url(target.clone()).unwrap_or_default());
-    let mut req = client
-        .post(&login_url)
-        .header(reqwest::header::ORIGIN, PLAYGROUND_ORIGIN)
-        .header(reqwest::header::ACCEPT, "application/json");
-    if !cookie_header.is_empty() {
-        req = req.header(reqwest::header::COOKIE, cookie_header);
-    }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("BFF login 启动失败: HTTP {}", resp.status()));
-    }
-    sync_set_cookies_to_webview(webview, &resp, &target);
-    let body: Value = resp.json().await.map_err(|e| e.to_string())?;
-    let authorization_url = body
-        .get("authorization_url")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "BFF 未返回 authorization_url".to_string())?;
-    let parsed_auth = Url::parse(authorization_url).map_err(|e| e.to_string())?;
-    if parsed_auth.scheme() != "https" {
-        return Err("授权地址必须走 HTTPS".to_string());
-    }
-
-    state.allow_auth_navigation.store(true, Ordering::SeqCst);
-    webview
-        .navigate(parsed_auth)
-        .map_err(|e| format!("容器跳转授权页失败: {e}"))?;
-    let _ = webview.set_focus();
-
-    let deadline = Instant::now() + Duration::from_secs(BRIDGE_TIMEOUT_SECS - 5);
-    while Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(2000)).await;
-        if app
-            .get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL)
-            .is_none()
-        {
-            return Err("容器窗口已关闭".to_string());
-        }
-        if let Some(current_url) = webview.url().ok() {
-            if current_url.origin().ascii_serialization() == PLAYGROUND_ORIGIN {
-                let query = current_url.query().unwrap_or("");
-                if query.contains("auth=denied") {
-                    let _ = webview.navigate(Url::parse(PLAYGROUND_ORIGIN).unwrap());
-                    return Err("你已取消授权".to_string());
-                }
-                if query.contains("auth=failed") {
-                    let _ = webview.navigate(Url::parse(PLAYGROUND_ORIGIN).unwrap());
-                    return Err("授权未完成或已失效，请重试".to_string());
-                }
-            }
-        }
-        if let Ok(session) = fetch_bff_session(&client, webview, false).await {
-            if session.get("authenticated").and_then(Value::as_bool) == Some(true) {
-                let mut result = session;
-                if let Some(map) = result.as_object_mut() {
-                    map.insert("ok".to_string(), Value::Bool(true));
-                }
-                #[cfg(not(mobile))]
-                let _ = webview.unminimize();
-                let _ = webview.show();
-                let _ = webview.set_focus();
-                return Ok(result);
-            }
-        }
-    }
-    Ok(json!({ "authenticated": false, "ok": false, "error": "login_timeout" }))
-}
-
-/// 处理自定义协议桥请求：严格校验来源窗口 label 和 Origin/Referer，并配对回传 Promise。
-pub fn handle_bridge_protocol(
-    ctx: tauri::UriSchemeContext<'_, tauri::Wry>,
-    request: tauri::http::Request<Vec<u8>>,
-    responder: tauri::UriSchemeResponder,
-) {
-    let app = ctx.app_handle().clone();
-    let label = ctx.webview_label().to_string();
-    let origin_header = request
-        .headers()
-        .get(tauri::http::header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let referer_header = request
-        .headers()
-        .get(tauri::http::header::REFERER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let uri: Result<Url, _> = Url::parse(&request.uri().to_string());
-
-    let (envelope, page_url_ok) = match uri {
-        Ok(parsed) => {
-            let ctx_ok = validate_bridge_request_context(
-                &label,
-                &parsed,
-                origin_header.as_deref(),
-                referer_header.as_deref(),
-            );
-            let page_param = extract_query_param(&parsed, "page");
-            let page_ok = page_param
-                .as_deref()
-                .and_then(|p| Url::parse(p).ok())
-                .map(|u| {
-                    u.scheme() == "https"
-                        && ALLOWED_ORIGINS.contains(&u.origin().ascii_serialization().as_str())
-                })
-                .unwrap_or(false);
-            let body_param = extract_query_param(&parsed, "body").unwrap_or_default();
-            if ctx_ok.is_err() || !page_ok {
-                (None, false)
-            } else {
-                (parse_bridge_envelope(body_param.as_bytes()).ok(), true)
-            }
-        }
-        Err(_) => (None, false),
-    };
-
+    let detail_owned = detail.to_string();
+    let action_owned = action.to_string();
     tauri::async_runtime::spawn(async move {
-        let response = match envelope {
-            None if !page_url_ok => {
-                bridge_response(403, b"{\"error\":\"forbidden_origin\"}".to_vec())
+        match action_owned.as_str() {
+            "close" | "back" => {
+                let _ = finish_auth_session(&app, false);
+                close_native_container_view(&app);
             }
-            None => bridge_response(400, b"{\"error\":\"invalid_bridge_request\"}".to_vec()),
-            Some(env) => {
-                let result = perform_bridge_action(app.clone(), env.action, env.payload).await;
-                let full = build_auth_bridge_envelope(&env.request_id, &result);
-                if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
-                    if let Ok(script) = build_bridge_resolve_script(&env.request_id, &full) {
-                        let _ = webview.eval(script);
+            "logout" => {
+                perform_container_logout(&app);
+            }
+            "school_login_deeplink" => {
+                if let Some(link) = extract_school_login_deeplink(&detail_owned) {
+                    begin_auth_session(&app);
+                    emit_school_login_to_main(&app, &link.canonical_url);
+                }
+            }
+            "page_changed" => {
+                if let Ok(url) = Url::parse(&detail_owned) {
+                    if is_playground_url(&url) {
+                        let active = app
+                            .state::<Arc<MiniAppContainerState>>()
+                            .inner
+                            .lock()
+                            .map(|i| i.auth_session.is_some())
+                            .unwrap_or(false);
+                        if active
+                            && (url.path() == "/" || url.path().is_empty() || url.query().is_some())
+                        {
+                            finish_auth_session(&app, true);
+                        }
                     }
                 }
-                bridge_response(200, b"{\"ok\":true}".to_vec())
             }
-        };
-        responder.respond(response);
+            _ => {}
+        }
     });
 }
 
-/// 销毁容器窗口并清理内存桥状态（切号、登出或退出游乐场时调用）。
-pub fn destroy_container_window(app: &AppHandle) -> bool {
-    let state = app.state::<Arc<MiniAppContainerState>>();
-    if let Ok(mut pending) = state.inner.lock() {
-        pending.clear();
-    }
-    if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
-        webview.destroy().is_ok()
-    } else {
-        false
+/// 通过容器内同源 JS 请求 BFF 登出并回到游乐场首页（Cookie 由容器自带，服务端会话一并销毁）。
+#[cfg(mobile)]
+fn perform_container_logout(app: &AppHandle) {
+    let logout_js = format!(
+        "fetch('/auth/logout', {{ method: 'POST', credentials: 'same-origin', headers: {{ 'Accept': 'application/json' }} }}).catch(() => {{}}).finally(() => {{ location.href = {}; }});",
+        serde_json::to_string(&format!("{PLAYGROUND_ORIGIN}/?container=miniapp")).unwrap_or_default()
+    );
+    eval_container_js(app, &logout_js);
+    if let Ok(mut inner) = app.state::<Arc<MiniAppContainerState>>().inner.lock() {
+        inner.auth_session = None;
     }
 }
 
-/// 打开 App 内原生受控容器（仅 `main` 窗口可调用）。
+fn install_feedback_listener(app: &AppHandle) {
+    let state = app.state::<Arc<MiniAppContainerState>>();
+    {
+        let Ok(mut inner) = state.inner.lock() else {
+            return;
+        };
+        if inner.feedback_listener_installed {
+            return;
+        }
+        inner.feedback_listener_installed = true;
+    }
+    let handle = app.clone();
+    app.listen(MINI_APP_AUTH_FEEDBACK_EVENT, move |_event| {
+        finish_auth_session(&handle, true);
+    });
+}
+
+/// 仅主窗口可调用的命令：主 App 登录确认框完成/拒绝/关闭时通知游乐场容器恢复显示并立即轮询。
+#[tauri::command]
+pub async fn mini_app_school_login_feedback(
+    window: WebviewWindow,
+    outcome: String,
+) -> Result<bool, String> {
+    ensure_main_caller(&window)?;
+    if !resolve_auth_feedback_effect(&outcome) {
+        return Ok(false);
+    }
+    let app = window.app_handle().clone();
+    set_global_app_handle(app.clone());
+    if matches!(outcome.as_str(), "denied" | "closed" | "error") {
+        navigate_container_to_denied(&app);
+    }
+    finish_auth_session(&app, true);
+    Ok(true)
+}
+
+/// 用户拒绝/取消后把容器导航到游乐场取消状态页（若容器仍停留在授权页）。
+fn navigate_container_to_denied(app: &AppHandle) {
+    let denied_url = format!("{PLAYGROUND_ORIGIN}/?auth=denied");
+    #[cfg(target_os = "ios")]
+    {
+        let current_is_playground = ios::current_url()
+            .and_then(|u| Url::parse(&u).ok())
+            .is_some_and(|u| is_playground_url(&u));
+        if !current_is_playground {
+            let _ = ios::navigate(&denied_url);
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let current_is_playground = android::current_url(&main)
+                .and_then(|u| Url::parse(&u).ok())
+                .is_some_and(|u| is_playground_url(&u));
+            if !current_is_playground {
+                let _ = android::navigate(&main, &denied_url);
+            }
+        }
+    }
+    #[cfg(not(mobile))]
+    {
+        if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let current_is_playground = webview.url().ok().is_some_and(|u| is_playground_url(&u));
+            if !current_is_playground {
+                if let Ok(target) = Url::parse(&denied_url) {
+                    let _ = webview.navigate(target);
+                }
+            }
+        }
+    }
+}
+
+/// iOS Objective-C 回调符号（由 `PlaygroundContainer.m` 链接）。
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn hbut_playground_ios_on_event(
+    action: *const std::ffi::c_char,
+    detail: *const std::ffi::c_char,
+) {
+    if action.is_null() {
+        return;
+    }
+    let action_str = unsafe { std::ffi::CStr::from_ptr(action) }
+        .to_string_lossy()
+        .to_string();
+    let detail_str = if detail.is_null() {
+        String::new()
+    } else {
+        unsafe { std::ffi::CStr::from_ptr(detail) }
+            .to_string_lossy()
+            .to_string()
+    };
+    on_mobile_container_event(&action_str, &detail_str);
+}
+
+/// iOS 保留符号（当前为纯 HTTPS 会话，不调用原生桥；保留符号以兼容 .m 声明）。
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn hbut_playground_ios_on_bridge_message(_json_body: *const std::ffi::c_char) {}
+
+/// 清理容器会话 Cookie 并销毁容器（切号、主 App 登出时调用，不阻塞调用方）。
+pub fn clear_and_destroy_container(app: &AppHandle) {
+    if let Ok(mut inner) = app.state::<Arc<MiniAppContainerState>>().inner.lock() {
+        inner.auth_session = None;
+    }
+    // 先通过同源请求尽力销毁服务端会话，再清除本地 Cookie 与视图。
+    eval_container_js(
+        app,
+        "fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});",
+    );
+    close_native_container_view(app);
+    clear_mobile_playground_cookies(app);
+
+    if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+        if let Ok(url) = Url::parse(PLAYGROUND_ORIGIN) {
+            if let Ok(cookies) = webview.cookies_for_url(url) {
+                for cookie in cookies {
+                    let _ = webview.delete_cookie(cookie);
+                }
+            }
+        }
+        let _ = webview.clear_all_browsing_data();
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if let Some(w) = app_clone.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+                let _ = w.destroy();
+            }
+        });
+    }
+}
+
 #[tauri::command]
 pub async fn mini_app_open(
     window: WebviewWindow,
@@ -694,135 +602,156 @@ pub async fn mini_app_open(
         allowed_origins,
         student_id,
     };
-    let target = validate_container_open_request(&req)?;
+    validate_container_open_request(&req)?;
     let app = window.app_handle().clone();
+    set_global_app_handle(app.clone());
+    install_feedback_listener(&app);
+
     let state: Arc<MiniAppContainerState> =
         app.state::<Arc<MiniAppContainerState>>().inner().clone();
-
     let next_scope = req
         .student_id
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    let mut scope_changed = false;
     if let Ok(mut scope) = state.student_scope.lock() {
         if scope.is_some() && scope.as_deref() != next_scope {
-            drop(scope);
-            destroy_container_window(&app);
-        } else if let Some(sid) = next_scope {
-            *scope = Some(sid.to_string());
+            scope_changed = true;
         }
+        *scope = next_scope.map(str::to_string);
+    }
+    if scope_changed {
+        clear_and_destroy_container(&app);
     }
 
-    if let Some(existing) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
-        #[cfg(not(mobile))]
-        let _ = existing.unminimize();
-        let _ = existing.show();
-        let _ = existing.set_focus();
+    let start_url = build_container_start_url();
+
+    // ── 移动端：主窗口顶层原生视图容器 ─────────────────────────────────────
+    #[cfg(target_os = "ios")]
+    {
+        if let Ok(mut inner) = state.inner.lock() {
+            inner.auth_session = None;
+        }
+        if ios::is_open() {
+            let _ = ios::set_visible(true);
+            return Ok(MiniAppOpenResult {
+                ok: true,
+                window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+                reused: true,
+            });
+        }
+        ios::open(start_url.as_str(), &build_container_marker_script())?;
         return Ok(MiniAppOpenResult {
             ok: true,
             window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
-            reused: true,
+            reused: false,
+        });
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Ok(mut inner) = state.inner.lock() {
+            inner.auth_session = None;
+        }
+        if android::is_open(&window) {
+            let _ = android::set_visible(&window, true);
+            return Ok(MiniAppOpenResult {
+                ok: true,
+                window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+                reused: true,
+            });
+        }
+        android::open(
+            &window,
+            start_url.as_str(),
+            &build_container_marker_script(),
+        )?;
+        return Ok(MiniAppOpenResult {
+            ok: true,
+            window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+            reused: false,
         });
     }
 
-    let nav_app = app.clone();
-    let nav_state = state.clone();
-    let title_text = req
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(PLAYGROUND_DISPLAY_NAME)
-        .chars()
-        .take(60)
-        .collect::<String>();
-    let allowed_for_nav = ALLOWED_ORIGINS.map(str::to_string).to_vec();
-
-    let mut builder = WebviewWindowBuilder::new(
-        &app,
-        MINI_APP_CONTAINER_WINDOW_LABEL,
-        WebviewUrl::External(target),
-    )
-    .title(format!("{title_text} - Mini-HBUT 受控容器（Ctrl+O 浏览器打开）"))
-    .inner_size(1180.0, 780.0)
-    .min_inner_size(360.0, 480.0)
-    .resizable(true)
-    .user_agent(&format!(
-        "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 {APP_CENTER_CONTAINER_UA_TOKEN}"
-    ))
-    .initialization_script(build_container_initialization_script())
-    .on_navigation(move |nav_url| {
-        let allowed_once = nav_state.allow_auth_navigation.load(Ordering::SeqCst);
-        match classify_container_navigation(nav_url, &allowed_for_nav, allowed_once) {
-            ContainerNavigationDecision::Allow => true,
-            ContainerNavigationDecision::AllowOneShotAuth => {
-                nav_state.allow_auth_navigation.store(false, Ordering::SeqCst);
-                true
-            }
-            ContainerNavigationDecision::ForwardSchoolLogin { canonical_url } => {
-                emit_school_login_to_main(&nav_app, &canonical_url);
-                false
-            }
-            ContainerNavigationDecision::ForwardDeepLink { url } => {
-                forward_deep_link_to_main(&nav_app, &url);
-                false
-            }
-            ContainerNavigationDecision::Block => false,
+    // ── 桌面端：独立窗口（系统原生标题栏、关闭按钮、缩放） ─────────────────
+    #[cfg(not(mobile))]
+    {
+        if let Some(existing) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let _ = existing.unminimize();
+            let _ = existing.show();
+            let _ = existing.set_focus();
+            return Ok(MiniAppOpenResult {
+                ok: true,
+                window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+                reused: true,
+            });
         }
-    });
 
-    #[cfg(any(
-        target_os = "windows",
-        all(target_os = "linux", not(target_env = "ohos"))
-    ))]
-    if let Ok(data_dir) = app.path().app_data_dir() {
-        builder = builder.data_directory(data_dir.join("mini-app-playground-profile"));
+        let nav_app = app.clone();
+        let title_text = req
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(PLAYGROUND_DISPLAY_NAME)
+            .chars()
+            .take(60)
+            .collect::<String>();
+
+        let builder = WebviewWindowBuilder::new(
+            &app,
+            MINI_APP_CONTAINER_WINDOW_LABEL,
+            WebviewUrl::External(start_url),
+        )
+        .title(format!("{title_text} - Mini-HBUT"))
+        .inner_size(1180.0, 780.0)
+        .min_inner_size(360.0, 480.0)
+        .resizable(true)
+        .user_agent(&format!(
+            "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 {APP_CENTER_CONTAINER_UA_TOKEN}"
+        ))
+        .initialization_script(build_container_marker_script())
+        .on_navigation(move |nav_url| handle_container_navigation(&nav_app, nav_url));
+
+        #[cfg(any(
+            target_os = "windows",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
+        let builder = match app.path().app_data_dir() {
+            Ok(data_dir) => builder.data_directory(data_dir.join("mini-app-playground-profile")),
+            Err(_) => builder,
+        };
+
+        let created = builder
+            .build()
+            .map_err(|e| format!("创建游乐场受控容器失败: {e}"))?;
+        let _ = created.set_focus();
+        Ok(MiniAppOpenResult {
+            ok: true,
+            window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+            reused: false,
+        })
     }
-
-    let created = builder
-        .build()
-        .map_err(|e| format!("创建游乐场受控容器失败: {e}"))?;
-    let _ = created.set_focus();
-    Ok(MiniAppOpenResult {
-        ok: true,
-        window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
-        reused: false,
-    })
 }
 
-/// 关闭容器（退出游乐场 / 切号清理）。
 #[tauri::command]
-pub async fn mini_app_close(window: WebviewWindow) -> Result<bool, String> {
+pub async fn mini_app_close(
+    window: WebviewWindow,
+    clear_session: Option<bool>,
+) -> Result<bool, String> {
     ensure_main_caller(&window)?;
     let app = window.app_handle().clone();
-    // 销毁前通知 BFF 销毁服务端会话（最多等待 3 秒，网络异常不阻塞本地清理）。
-    if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
-        let cookie_url = format!("{PLAYGROUND_ORIGIN}/");
-        let cookies = webview
-            .cookies_for_url(Url::parse(&cookie_url).unwrap())
-            .unwrap_or_default();
-        let cookie_header = build_cookie_header(&cookies);
-        if let Ok(client) = reqwest::Client::builder()
-            .timeout(Duration::from_secs(3))
-            .redirect(reqwest::redirect::Policy::limited(2))
-            .build()
-        {
-            let mut req = client
-                .post(format!("{PLAYGROUND_ORIGIN}/auth/logout"))
-                .header(reqwest::header::ORIGIN, PLAYGROUND_ORIGIN);
-            if !cookie_header.is_empty() {
-                req = req.header(reqwest::header::COOKIE, cookie_header);
-            }
-            let _ = tokio::time::timeout(Duration::from_millis(2800), req.send()).await;
-        }
-        for cookie in cookies {
-            let _ = webview.delete_cookie(cookie);
+    if clear_session.unwrap_or(true) {
+        clear_and_destroy_container(&app);
+    } else {
+        close_native_container_view(&app);
+        if let Some(w) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let _ = w.destroy();
         }
     }
-    Ok(destroy_container_window(&app))
+    Ok(true)
 }
 
-/// 逃生口：在系统浏览器打开游乐场 HTTPS 首页。
 #[tauri::command]
 pub async fn mini_app_open_external(window: WebviewWindow) -> Result<bool, String> {
     ensure_main_caller(&window)?;
@@ -839,13 +768,15 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn rejects_http_and_non_allowlisted_origins() {
+    fn rejects_http_non_playground_and_bad_origins() {
         for bad in [
             "http://playground.xn--vhq74jc2fzpchter27a.com/",
             "https://evil.example.com/",
             "https://playground.xn--vhq74jc2fzpchter27a.com.evil/",
+            "https://mini.hbut.site/",
             "javascript:alert(1)",
             "https://user:pw@playground.xn--vhq74jc2fzpchter27a.com/",
+            "https://playground.xn--vhq74jc2fzpchter27a.com:8443/",
         ] {
             let req = MiniAppOpenRequest {
                 app_id: PLAYGROUND_APP_ID.to_string(),
@@ -862,7 +793,7 @@ mod tests {
         let good = MiniAppOpenRequest {
             app_id: PLAYGROUND_APP_ID.to_string(),
             title: None,
-            launch_url: format!("{PLAYGROUND_ORIGIN}/"),
+            launch_url: PLAYGROUND_ORIGIN.to_string(),
             allowed_origins: vec![PLAYGROUND_ORIGIN.to_string()],
             student_id: None,
         };
@@ -883,85 +814,64 @@ mod tests {
     }
 
     #[test]
-    fn bridge_context_rejects_wrong_label_and_foreign_origin() {
-        let uri = Url::parse(&format!(
-            "{BRIDGE_URI_SCHEME}://localhost{BRIDGE_PATH}?body=x&page=y"
-        ))
-        .unwrap();
-        assert!(validate_bridge_request_context(
-            MINI_APP_CONTAINER_WINDOW_LABEL,
-            &uri,
-            Some(PLAYGROUND_ORIGIN),
-            None
-        )
-        .is_ok());
-        assert!(
-            validate_bridge_request_context("main", &uri, Some(PLAYGROUND_ORIGIN), None).is_err()
-        );
-        assert!(validate_bridge_request_context(
-            MINI_APP_CONTAINER_WINDOW_LABEL,
-            &uri,
-            Some("https://evil.example"),
-            None
-        )
-        .is_err());
+    fn start_url_has_container_marker_and_no_js_bridge() {
+        let url = build_container_start_url();
+        assert_eq!(url.origin().ascii_serialization(), PLAYGROUND_ORIGIN);
+        assert_eq!(url.query(), Some("container=miniapp"));
+        let script = build_container_initialization_script();
+        assert!(script.contains("miniappContainer"));
+        assert!(!script.contains("miniHbutNative"));
+        assert!(!script.contains("__TAURI__"));
+        assert!(!script.contains("miniappbridge"));
     }
 
     #[test]
-    fn request_id_pairing_and_injection_guard() {
-        assert!(validate_request_id("req_123-abc").is_ok());
-        assert!(validate_request_id("bad\"id;alert(1)").is_err());
-        assert!(validate_request_id("").is_err());
-        let script = build_bridge_resolve_script(
-            "req_1",
-            &json!({ "request_id": "req_1", "authenticated": true }),
-        )
-        .unwrap();
-        assert!(script.contains("req_1"));
-        assert!(script.contains("authenticated"));
-    }
-
-    #[test]
-    fn bridge_envelope_matches_sdk_contract() {
-        let ok_env = build_auth_bridge_envelope(
-            "req_1",
-            &json!({ "authenticated": true, "ok": true, "session_expires_at": "2030-01-01T00:00:00.000Z" }),
-        );
-        assert_eq!(ok_env["type"], "mini-hbut:container:auth-result");
-        assert_eq!(ok_env["request_id"], "req_1");
-        assert_eq!(ok_env["ok"], true);
-        assert_eq!(ok_env["data"]["authenticated"], true);
-        assert!(ok_env.get("session_expires_at").is_none());
-
-        let fail_env =
-            build_auth_bridge_envelope("req_2", &json!({ "authenticated": false, "ok": true }));
-        assert_eq!(fail_env["ok"], true);
-        assert_eq!(fail_env["status"], 200);
-        assert_eq!(fail_env["data"]["authenticated"], false);
-    }
-
-    #[test]
-    fn navigation_guard_blocks_foreign_https_and_forwards_deeplinks() {
-        let foreign = Url::parse("https://sso.hbut.site/oauth").unwrap();
+    fn navigation_guard_allowlist_and_deeplink() {
+        let playground_home: Url = format!("{PLAYGROUND_ORIGIN}/?container=miniapp")
+            .parse()
+            .unwrap();
         assert_eq!(
-            classify_container_navigation(&foreign, &ALLOWED_ORIGINS.map(str::to_string), false),
+            classify_container_navigation(&playground_home),
+            ContainerNavigationDecision::Allow
+        );
+        let callback: Url = format!("{PLAYGROUND_ORIGIN}/auth/callback?code=abc&state=def")
+            .parse()
+            .unwrap();
+        assert_eq!(
+            classify_container_navigation(&callback),
+            ContainerNavigationDecision::Allow
+        );
+        let issuer: Url = "https://mini.hbut.site/authorize?client_id=playground-fdl"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            classify_container_navigation(&issuer),
+            ContainerNavigationDecision::Allow
+        );
+        let foreign: Url = "https://evil.example.com/".parse().unwrap();
+        assert!(matches!(
+            classify_container_navigation(&foreign),
+            ContainerNavigationDecision::OpenExternal { .. }
+        ));
+        let insecure: Url = "http://mini.hbut.site/authorize".parse().unwrap();
+        assert_eq!(
+            classify_container_navigation(&insecure),
             ContainerNavigationDecision::Block
         );
-        assert_eq!(
-            classify_container_navigation(&foreign, &ALLOWED_ORIGINS.map(str::to_string), true),
-            ContainerNavigationDecision::AllowOneShotAuth
-        );
+
         let link = "minihbut://school-login?request_id=slr_AbCdEfGhIjKlMnOpQrStUv&code=AbCdEfGhIjKlMnOpQrStUv";
-        let nav = classify_container_navigation(
-            &Url::parse(link).unwrap(),
-            &ALLOWED_ORIGINS.map(str::to_string),
-            false,
-        );
+        let nav = classify_container_navigation(&Url::parse(link).unwrap());
         assert!(matches!(
             nav,
             ContainerNavigationDecision::ForwardSchoolLogin { .. }
         ));
-        assert!(build_container_initialization_script().contains("window.miniHbutNative"));
-        assert!(!build_container_initialization_script().contains("__TAURI__.invoke"));
+    }
+
+    #[test]
+    fn auth_feedback_semantics() {
+        assert!(resolve_auth_feedback_effect("approved"));
+        assert!(resolve_auth_feedback_effect("denied"));
+        assert!(resolve_auth_feedback_effect("closed"));
+        assert!(!resolve_auth_feedback_effect(""));
     }
 }

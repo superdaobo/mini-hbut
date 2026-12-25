@@ -126,8 +126,7 @@ object PlaygroundNativeContainer {
         val onPlaygroundRoot = (host == PLAYGROUND_HOST || host == PLAYGROUND_UNICODE_HOST) &&
             (uri.port == -1 || uri.port == 443) &&
             uri.scheme == "https" &&
-            (uri.path.isNullOrEmpty() || uri.path == "/") &&
-            uri.query.isNullOrEmpty()
+            (uri.path.isNullOrEmpty() || uri.path == "/")
         return !onPlaygroundRoot
     }
 
