@@ -19,6 +19,7 @@ import {
   isOfficialDownloadUrl
 } from '../utils/updater.js'
 import { useI18n, tf } from '../utils/app_i18n'
+import { checkShellHotfix, shellMessage } from '../utils/shell_hotfix'
 
 const emit = defineEmits(['close'])
 
@@ -27,6 +28,8 @@ const { t } = useI18n()
 
 const checking = ref(true)
 const updateInfo = ref(null)
+const hotfix = ref(null)
+const hotfixMessage = computed(() => shellMessage(hotfix.value))
 const appleInfo = ref(null)
 const downloading = ref(false)
 const downloadProgress = ref(0)
@@ -85,6 +88,9 @@ const checkUpdate = async () => {
       return
     }
 
+    if (import.meta.env.VITE_DIRECT_HOTFIX === '1') {
+      void checkShellHotfix(true).then(report => { hotfix.value = report })
+    }
     const result = await checkForUpdates(version, { channel: updateChannel.value })
     updateInfo.value = result
   } catch (e) {
@@ -338,6 +344,9 @@ onMounted(() => {
           </div>
           <p v-if="isInstallDev && !isDevChannel" class="install-hint">
             {{ t('update.channel.installHint') }}
+          </p>
+          <p v-if="hotfixMessage" class="install-hint" role="status">
+            {{ t(hotfixMessage) }}
           </p>
 
           <!-- 检查中 -->

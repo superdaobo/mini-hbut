@@ -17,6 +17,7 @@ import { migrateLegacyGameRankContexts } from './utils/game_center/legacy_rank_c
 import { initDebugLogger, pushDebugLog } from './utils/debug_logger'
 import { installGlobalErrorCapture, attachVueErrorCapture } from './utils/crash_reporter'
 import { invokeNative, isTauriRuntime } from './platform/native'
+import { confirmAfterFirstPaint } from './utils/shell_hotfix'
 import { bootstrapWebsiteDemoIfNeeded } from './utils/website_demo_boot.js'
 import { ensureMaterialSymbolsFont, loadLocalIconFonts } from './utils/icon_fonts'
 import { markBootMetric } from './utils/boot_metrics.js'
@@ -68,6 +69,7 @@ const mountApp = () => {
   // 用于区分「正常启动」与「进程在启动期被系统终止」。
   markBootMetric('app_mounted')
   markBootFinished('app-mounted')
+  if (import.meta.env.VITE_DIRECT_HOTFIX === '1') confirmAfterFirstPaint()
 }
 
 const runDeferredInitializers = () => {

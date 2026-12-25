@@ -14,6 +14,9 @@ export { isHarmonyRuntime }
  */
 export const isTauriRuntime = () => detectRuntime() === 'tauri'
 
+// 仅通知本机启动看门狗。即使在离线演示会话也需要确认界面已显示，此调用不触发联网。
+export const signalShellRendered = () => invokeNativeRaw('shell_hotfix', { action: 'confirm' })
+
 /**
  * 判断当前是否运行在 Capacitor 原生容器中。
  */
