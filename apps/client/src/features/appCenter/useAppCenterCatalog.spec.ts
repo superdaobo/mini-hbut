@@ -585,4 +585,59 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     expect(externalOutcome).toBe('external')
     expect(openExternalUrl).toHaveBeenCalledWith('https://forum.hbut.site/')
   })
+
+  it('首页内置游乐场卡在桌面/移动 Tauri 原生环境打开新游乐场容器，纯 Web 保留老面板导航', async () => {
+    const navigate = vi.fn()
+    const openMiniAppContainer = vi.fn().mockResolvedValue({ ok: true })
+    const openWindow = vi.fn()
+    const openExternalUrl = vi.fn().mockResolvedValue(true)
+    const notify = vi.fn()
+    const builtin = buildBuiltinPlaygroundEntry()
+
+    const desktopOutcome = await launchRecommendedApp(builtin, {
+      navigate,
+      isDesktopTauri: () => true,
+      isMobileTauri: () => false,
+      openMiniAppContainer,
+      openWindow,
+      openExternalUrl,
+      notify
+    })
+    expect(desktopOutcome).toBe('window')
+    expect(openMiniAppContainer).toHaveBeenCalledWith({
+      appId: 'mini-hbut-playground',
+      title: builtin.name,
+      launchUrl: 'https://playground.xn--vhq74jc2fzpchter27a.com/',
+      allowedOrigins: ['https://playground.xn--vhq74jc2fzpchter27a.com']
+    })
+    expect(navigate).not.toHaveBeenCalled()
+
+    openMiniAppContainer.mockClear()
+    const mobileOutcome = await launchRecommendedApp(builtin, {
+      navigate,
+      isDesktopTauri: () => false,
+      isMobileTauri: () => true,
+      openMiniAppContainer,
+      openWindow,
+      openExternalUrl,
+      notify
+    })
+    expect(mobileOutcome).toBe('window')
+    expect(openMiniAppContainer).toHaveBeenCalledTimes(1)
+    expect(navigate).not.toHaveBeenCalled()
+
+    openMiniAppContainer.mockClear()
+    const webOutcome = await launchRecommendedApp(builtin, {
+      navigate,
+      isDesktopTauri: () => false,
+      isMobileTauri: () => false,
+      openMiniAppContainer,
+      openWindow,
+      openExternalUrl,
+      notify
+    })
+    expect(webOutcome).toBe('builtin')
+    expect(navigate).toHaveBeenCalledWith('more')
+    expect(openMiniAppContainer).not.toHaveBeenCalled()
+  })
 })

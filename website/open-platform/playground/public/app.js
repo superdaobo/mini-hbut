@@ -24,6 +24,20 @@ const GAME_META = {
   hecheng_hugongda: { icon: '🏫', tagline: '合成名校徽章，点亮湖北工业大学' }
 }
 
+// 原生受控容器标记：为右上角液态玻璃胶囊（更多/关闭）预留安全空间，避免遮挡「退出登录」。
+const isNativeMiniAppContainer = () => {
+  try {
+    const params = new URLSearchParams(location.search)
+    return params.get('container') === 'miniapp' ||
+      /MiniHBUT-AppCenter\/1\.0/.test(navigator.userAgent || '') ||
+      Boolean(window.webkit?.messageHandlers?.miniHbutContainer) ||
+      Boolean(window.miniHbutNativeAndroid)
+  } catch {
+    return false
+  }
+}
+if (isNativeMiniAppContainer()) document.documentElement.dataset.miniappContainer = '1'
+
 let session = null
 let active = null
 let catalog = []

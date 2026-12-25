@@ -97,6 +97,20 @@ a { color: var(--accent); text-decoration: none; }
 .brand-text small { font-weight: 400; opacity: .72; font-size: 11px; margin-top: 3px; }
 .topbar .btn-ghost { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .25); color: #fff; }
 
+/* App 原生容器右上角悬浮「更多 / 关闭」液态玻璃胶囊，右侧顶栏内容整体避让，防止遮挡退出登录。 */
+html[data-miniapp-container="1"] .topbar {
+  padding-right: calc(max(18px, env(safe-area-inset-right)) + 104px);
+}
+html[data-miniapp-container="1"] .topbar .topbar-actions {
+  margin-right: 0;
+}
+html[data-miniapp-container="1"] .topbar-actions {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .page {
   max-width: 1080px;
   margin: 0 auto;
