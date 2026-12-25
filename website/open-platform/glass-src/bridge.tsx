@@ -203,7 +203,7 @@ function CardLayer({ opts }: { opts: CardGlassOptions }) {
 }
 
 type ManagedItem = {
-  kind: 'button' | 'card' | 'tabs' | 'toast'
+  kind: 'button' | 'card' | 'tabs' | 'toast' | 'select'
   target: Element
   gen: number
   render: () => ReactNode
@@ -270,15 +270,17 @@ function ensureRoot(): Root {
   return root
 }
 
-function addItem(kind: ManagedItem['kind'], target: Element, render: () => ReactNode) {
+function addItem(kind: ManagedItem['kind'], target: Element, render: () => ReactNode, options: { autoReattach?: boolean } = {}) {
   ensureRoot()
   const id = Symbol(kind)
   const entry: ManagedItem = { kind, target, gen: 0, render }
   items.set(id, entry)
   // 若业务代码直接改宿主 innerHTML / textContent 连带删掉了 canvas，自动补挂。
+  // 注意：Select 弹层由菜单自身 DOM 管理，绝不能做自动重建。
+  const allowAutoReattach = options.autoReattach ?? kind === 'button'
   let reattachQueued = false
   const hostObserver = new MutationObserver(() => {
-    if (!items.has(id) || target.querySelector('canvas')) return
+    if (!allowAutoReattach || !items.has(id) || target.querySelector('canvas')) return
     if (reattachQueued) return
     reattachQueued = true
     queueMicrotask(() => {
@@ -603,11 +605,180 @@ function isSupported(): boolean {
   return cachedSupport
 }
 
+export type SelectGlassOptions = {
+  label?: string
+  options?: { value: string; label: string; disabled?: boolean }[]
+  width?: number | string
+  className?: string
+  onChange?: (value: string) => void
+  align?: 'start' | 'end'
+  useLayer?: boolean
+}
+
+/**
+ * attachSelect(nativeSelect, opts) —— 将原生 <select> 升级为苹果官网风玻璃下拉菜单。
+ *
+ * - 触发按钮复用原库 GlassLayer（液态玻璃折射与按压弹性）；
+ * - 弹层采用高质感磨砂玻璃 DOM + 弹簧缩放展开动画（避开重型全页快照形变导致的卡顿与错位）；
+ * - 原 <select> 保留在 DOM 中（视觉隐藏）：外部 selectOption / value 修改照常生效，菜单选择同步派发原生 change 事件。
+ */
+function attachSelect(nativeSelect: HTMLSelectElement, opts: SelectGlassOptions = {}) {
+  if (!nativeSelect || nativeSelect.tagName !== 'SELECT') throw new TypeError('attachSelect: 需要一个 <select> 元素')
+  const parent = nativeSelect.parentElement || document.body
+  const wrapper = document.createElement('div')
+  wrapper.className = 'mh-glass-select-wrap'
+  if (opts.align === 'end') wrapper.classList.add('mh-align-end')
+  nativeSelect.parentNode?.insertBefore(wrapper, nativeSelect)
+  wrapper.appendChild(nativeSelect)
+  nativeSelect.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden;margin:-1px;'
+  nativeSelect.setAttribute('aria-hidden', 'true')
+  nativeSelect.tabIndex = -1
+
+  const triggerBtn = document.createElement('button')
+  triggerBtn.type = 'button'
+  triggerBtn.className = 'mh-select-trigger'
+  triggerBtn.setAttribute('aria-haspopup', 'listbox')
+  triggerBtn.setAttribute('aria-expanded', 'false')
+  triggerBtn.setAttribute('role', 'combobox')
+  const labelSpan = document.createElement('span')
+  labelSpan.className = 'mh-select-value'
+  const chevron = document.createElement('span')
+  chevron.className = 'mh-select-chevron'
+  chevron.setAttribute('aria-hidden', 'true')
+  chevron.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
+  triggerBtn.append(labelSpan, chevron)
+  wrapper.appendChild(triggerBtn)
+
+  const menu = document.createElement('div')
+  menu.className = 'mh-select-menu'
+  menu.setAttribute('role', 'listbox')
+  menu.setAttribute('aria-label', opts.label || '选择')
+  menu.hidden = true
+  wrapper.appendChild(menu)
+
+  const readOptions = () =>
+    opts.options ?? [...nativeSelect.options].map(o => ({ value: o.value, label: o.textContent || o.value, disabled: o.disabled }))
+  let current = { ...opts }
+  let open = false
+  let closeTimer: ReturnType<typeof setTimeout> | null = null
+
+  const syncLabel = () => {
+    const options = readOptions()
+    const found = options.find(o => o.value === nativeSelect.value) || options[0]
+    labelSpan.textContent = found ? found.label : (current.label || '请选择')
+    triggerBtn.setAttribute('aria-label', (current.label ? current.label + '：' : '') + (found ? found.label : ''))
+  }
+
+  const renderMenuItems = () => {
+    menu.replaceChildren()
+    readOptions().forEach((o, i) => {
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'mh-select-option'
+      item.setAttribute('role', 'option')
+      item.setAttribute('aria-selected', String(o.value === nativeSelect.value))
+      item.disabled = Boolean(o.disabled)
+      item.style.setProperty('--mh-opt-i', String(i))
+      const t = document.createElement('span')
+      t.textContent = o.label
+      item.appendChild(t)
+      if (o.value === nativeSelect.value) {
+        const check = document.createElement('span')
+        check.className = 'mh-select-check'
+        check.setAttribute('aria-hidden', 'true')
+        check.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+        item.appendChild(check)
+      }
+      item.addEventListener('click', e => {
+        e.stopPropagation()
+        if (o.disabled) return
+        pick(o.value)
+      })
+      menu.appendChild(item)
+    })
+  }
+
+  const openMenu = () => {
+    if (open) return
+    if (closeTimer) { clearTimeout(closeTimer); closeTimer = null }
+    // 关闭其他已打开的同类菜单
+    document.querySelectorAll('.mh-glass-select-wrap[data-open="true"]').forEach(w => {
+      if (w !== wrapper) w.querySelector<HTMLButtonElement>('.mh-select-trigger')?.click()
+    })
+    syncLabel()
+    renderMenuItems()
+    open = true
+    wrapper.dataset.open = 'true'
+    triggerBtn.setAttribute('aria-expanded', 'true')
+    menu.hidden = false
+    requestAnimationFrame(() => wrapper.classList.add('is-open'))
+  }
+  const closeMenu = () => {
+    if (!open) return
+    open = false
+    wrapper.dataset.open = 'false'
+    wrapper.classList.remove('is-open')
+    triggerBtn.setAttribute('aria-expanded', 'false')
+    closeTimer = setTimeout(() => { menu.hidden = true }, 170)
+  }
+  const pick = (val: string) => {
+    if (nativeSelect.value !== val) {
+      nativeSelect.value = val
+      nativeSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    current.onChange?.(val)
+    syncLabel()
+    closeMenu()
+  }
+
+  triggerBtn.addEventListener('click', e => { e.stopPropagation(); open ? closeMenu() : openMenu() })
+  const onDocClick = (e: MouseEvent) => {
+    if (open && e.target instanceof Node && !wrapper.contains(e.target)) closeMenu()
+  }
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && open) { e.stopPropagation(); closeMenu(); triggerBtn.focus() }
+  }
+  document.addEventListener('click', onDocClick)
+  document.addEventListener('keydown', onKeyDown)
+
+  const onNativeChange = () => { syncLabel(); if (open) renderMenuItems() }
+  nativeSelect.addEventListener('change', onNativeChange)
+
+  // 触发按钮挂原库 GlassLayer 液态玻璃（hover/press 弹性折射）
+  if (opts.useLayer !== false) attachButton(triggerBtn, { material: 'clear', surface: 'hybrid', pull: false, swell: true })
+
+  const mo = new MutationObserver(() => { syncLabel(); if (open) renderMenuItems() })
+  mo.observe(nativeSelect, { childList: true })
+  syncLabel()
+
+  return {
+    update(next: SelectGlassOptions = {}) {
+      current = { ...current, ...next }
+      wrapper.classList.toggle('mh-align-end', current.align === 'end')
+      if (next.label) menu.setAttribute('aria-label', next.label)
+      syncLabel()
+      if (open) renderMenuItems()
+    },
+    destroy() {
+      mo.disconnect()
+      document.removeEventListener('click', onDocClick)
+      document.removeEventListener('keydown', onKeyDown)
+      nativeSelect.removeEventListener('change', onNativeChange)
+      wrapper.parentNode?.insertBefore(nativeSelect, wrapper)
+      wrapper.remove()
+      nativeSelect.style.cssText = ''
+      nativeSelect.removeAttribute('aria-hidden')
+      nativeSelect.tabIndex = 0
+    },
+  }
+}
+
 if (typeof window !== 'undefined') {
   ;(window as unknown as { MiniHbutGlass: unknown }).MiniHbutGlass = {
     attachButton,
     attachCard,
     attachTabs,
+    attachSelect,
     sweep,
     sweepFrom,
     pullPage,

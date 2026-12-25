@@ -434,3 +434,141 @@ html[data-miniapp-container="1"] .topbar {
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .btn-primary { background: rgba(38, 38, 42, 0.75); color: rgb(248, 248, 250); border-color: rgba(255, 255, 255, 0.14); }
 }
+
+/* ========== 网格衬线背景：纯 CSS 细线网格 + 中心径向淡出遮罩（1 个 DOM 节点，可被原库玻璃真实折射） ========== */
+.grid-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background-image:
+    linear-gradient(to right, rgba(11, 11, 12, 0.095) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 11, 12, 0.095) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-position: center center;
+  -webkit-mask-image: radial-gradient(ellipse 62% 52% at 50% 42%, #000 20%, rgba(0,0,0,.75) 52%, transparent 96%);
+  mask-image: radial-gradient(ellipse 62% 52% at 50% 42%, #000 20%, rgba(0,0,0,.75) 52%, transparent 96%);
+}
+:root[data-theme='dark'] .grid-backdrop {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.11) 1px, transparent 1px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .grid-backdrop {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.11) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.11) 1px, transparent 1px);
+  }
+}
+/* 排行榜原生 <select> 在未升级或降级时也呈现官网胶囊造型（自定义 SVG chevron、无系统默认箭头） */
+select.glass-select-fallback, .board-panel select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 34px 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(11, 11, 12, 0.08);
+  background-color: rgba(255, 255, 255, 0.75);
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2366666e' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(11, 11, 12, 0.03);
+  width: auto;
+  flex-shrink: 0;
+}
+:root[data-theme='dark'] .board-panel select {
+  background-color: rgba(40, 40, 45, 0.85);
+  border-color: rgba(255, 255, 255, 0.1);
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239a9aa4' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+/* 当原生 select 被 GlassSelect 桥接隐藏时，wrapper 撑开正确位置 */
+.mh-glass-select-wrap { vertical-align: middle; }
+
+/* ========== 玻璃下拉选择器（Apple 官网风） ========== */
+.mh-glass-select-wrap { position: relative; display: inline-flex; align-items: center; }
+.mh-select-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 14px 0 16px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  border: 1px solid rgba(11, 11, 12, 0.08) !important;
+  color: var(--text) !important;
+  font-size: 13px !important;
+  font-weight: 500;
+  box-shadow: 0 2px 8px rgba(11, 11, 12, 0.04) !important;
+  white-space: nowrap;
+}
+.mh-select-value { position: relative; z-index: 2; pointer-events: none; }
+.mh-select-chevron { position: relative; z-index: 2; display: inline-flex; color: var(--muted); transition: transform .2s cubic-bezier(.2,.8,.2,1); pointer-events: none; }
+.mh-glass-select-wrap.is-open .mh-select-chevron { transform: rotate(180deg); }
+.mh-select-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 1500;
+  width: 100%;
+  min-width: 128px;
+  max-width: 200px;
+  padding: 6px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  backdrop-filter: blur(28px) saturate(1.6);
+  border: 1px solid rgba(11, 11, 12, 0.1);
+  box-shadow: 0 18px 48px rgba(11, 11, 12, 0.14), 0 2px 8px rgba(11, 11, 12, 0.05);
+  transform-origin: top left;
+  opacity: 0;
+  transform: translateY(-8px) scale(0.92);
+  transition: opacity .17s ease-out, transform .2s cubic-bezier(.2, .9, .25, 1.08);
+}
+.mh-glass-select-wrap.is-open .mh-select-menu { opacity: 1; transform: translateY(0) scale(1); }
+.mh-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 38px !important;
+  height: 38px !important;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 13px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+  font-size: 14px !important;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color .12s ease !important;
+}
+.mh-select-option:hover, .mh-select-option:focus-visible { background: rgba(11, 11, 12, 0.07) !important; outline: none !important; }
+.mh-select-option[aria-selected='true'] { font-weight: 600; }
+.mh-select-check { display: inline-flex; color: var(--text); }
+:root[data-theme='dark'] .mh-select-trigger { background: rgba(36, 36, 40, 0.85) !important; border-color: rgba(255,255,255,.12) !important; }
+:root[data-theme='dark'] .mh-select-menu { background: rgba(32, 32, 36, 0.9); border-color: rgba(255,255,255,.12); box-shadow: 0 18px 48px rgba(0,0,0,.45); }
+:root[data-theme='dark'] .mh-select-option:hover { background: rgba(255,255,255,.1) !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .mh-select-trigger { background: rgba(36, 36, 40, 0.85) !important; border-color: rgba(255,255,255,.12) !important; }
+  :root:not([data-theme='light']) .mh-select-menu { background: rgba(32, 32, 36, 0.9); border-color: rgba(255,255,255,.12); box-shadow: 0 18px 48px rgba(0,0,0,.45); }
+  :root:not([data-theme='light']) .mh-select-option:hover { background: rgba(255,255,255,.1) !important; }
+}
+
+.mh-glass-select-wrap.mh-align-end .mh-select-menu { left: auto; right: 0; transform-origin: top right; }
+.mh-glass-select-wrap .mh-select-trigger[data-glass-ready] { background: transparent !important; border-color: transparent !important; }
+
+.mh-glass-select-wrap .mh-select-trigger { width: 136px; min-width: 136px; }
+.mh-glass-select-wrap .mh-select-menu { width: 136px; min-width: 136px; }
+
