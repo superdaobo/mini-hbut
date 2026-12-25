@@ -443,13 +443,24 @@ pub(crate) fn on_mobile_container_event(action: &str, detail: &str) {
 /// 通过容器内同源 JS 请求 BFF 登出并回到游乐场首页（Cookie 由容器自带，服务端会话一并销毁）。
 #[cfg(mobile)]
 fn perform_container_logout(app: &AppHandle) {
-    let logout_js = format!(
-        "fetch('/auth/logout', {{ method: 'POST', credentials: 'same-origin', headers: {{ 'Accept': 'application/json' }} }}).catch(() => {{}}).finally(() => {{ location.href = {}; }});",
-        serde_json::to_string(&format!("{PLAYGROUND_ORIGIN}/?container=miniapp")).unwrap_or_default()
-    );
-    eval_container_js(app, &logout_js);
     if let Ok(mut inner) = app.state::<Arc<MiniAppContainerState>>().inner.lock() {
         inner.auth_session = None;
+    }
+    // 本地先清除游乐场域名 Cookie 再跳回游乐场首页，避免当前停留在 mini.hbut.site 授权页时
+    // 相对路径 '/auth/logout' 误请求到身份服务器域名；服务端无 Cookie 后无法继续访问，闲置自动回收。
+    clear_mobile_playground_cookies(app);
+    let home_url = format!("{PLAYGROUND_ORIGIN}/?container=miniapp");
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::set_visible(true);
+        let _ = ios::navigate(&home_url);
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::set_visible(&main, true);
+            let _ = android::navigate(&main, &home_url);
+        }
     }
 }
 
@@ -558,11 +569,6 @@ pub fn clear_and_destroy_container(app: &AppHandle) {
     if let Ok(mut inner) = app.state::<Arc<MiniAppContainerState>>().inner.lock() {
         inner.auth_session = None;
     }
-    // 先通过同源请求尽力销毁服务端会话，再清除本地 Cookie 与视图。
-    eval_container_js(
-        app,
-        "fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});",
-    );
     close_native_container_view(app);
     clear_mobile_playground_cookies(app);
 
