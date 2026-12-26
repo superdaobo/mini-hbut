@@ -136,7 +136,6 @@
 @media (max-width: 420px) {
   .home-topbar:has(.home-scan) { gap: .25rem; padding-inline: .75rem; }
   .home-topbar:has(.home-scan) .home-weather-pill { padding-inline: .35rem; max-width: 22%; }
-  .home-topbar:has(.home-scan) .home-weather-pill > .text-xs { display: none; }
 }
 .home-bell-mark {
   position: absolute;
@@ -145,7 +144,7 @@
   width: .5rem;
   height: .5rem;
   border-radius: 50%;
-  background: #fb7856;
+  background: #e54852;
 }
 .dashboard-main {
   display: grid;
@@ -159,8 +158,11 @@
   flex-shrink: 0;
   padding: .4rem .25rem;
   max-width: 36%;
-  text-align: right;
-  overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  white-space: nowrap;
 }
 .home-col-left, .home-col-right { min-width: 0; }
 .home-col-left, .dashboard-main.is-tools-first .home-col-right { order: 1; }
@@ -485,7 +487,14 @@
   padding: 18px 18px 14px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.2);
 }
-.home-notice-heading { min-width: 0; }
+.home-notice-heading { min-width: 0; margin-right: auto; }
+.home-notice-mark-all {
+  flex: none;
+  padding: .45rem .5rem;
+  color: var(--ui-primary, #2563eb);
+  font-size: .8rem;
+  font-weight: 600;
+}
 .home-notice-title {
   font-size: 17px;
   font-weight: 750;
@@ -550,6 +559,15 @@
 .home-notice-kind--confirm { background: rgba(239, 68, 68, 0.12); color: #dc2626; }
 .home-notice-kind--pinned { background: rgba(234, 179, 8, 0.13); color: #b45309; }
 .home-notice-date { font-size: 10px; color: var(--ui-muted, #94a3b8); white-space: nowrap; }
+.home-notice-item-unread-dot {
+  display: inline-block;
+  width: .45rem;
+  height: .45rem;
+  margin-inline-end: .4rem;
+  vertical-align: .08em;
+  border-radius: 50%;
+  background: #e54852;
+}
 .home-notice-item-title {
   font-size: 14px;
   line-height: 1.5;
