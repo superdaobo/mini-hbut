@@ -93,18 +93,21 @@ static NSArray<AVMetadataObjectType> *HBDesiredSymbologies(void) {
     UIButton *close = [self action:@"关闭" selector:@selector(cancelScan)];
     UIButton *album = [self action:@"相册" selector:@selector(presentAlbumFromButton)];
     UIButton *more = [self action:self.albumOnly ? @"返回" : @"粘贴链接" selector:@selector(moreOptions)];
+    album.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
+    album.layer.borderWidth = 1;
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [close.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
         [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
-        [close.widthAnchor constraintEqualToConstant:76],
+        [close.widthAnchor constraintEqualToConstant:68],
         [more.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16],
         [more.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
-        [more.widthAnchor constraintEqualToConstant:104],
-        [album.centerYAnchor constraintEqualToAnchor:more.centerYAnchor],
-        [album.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor constant:8],
+        [more.widthAnchor constraintEqualToConstant:96],
         [album.widthAnchor constraintEqualToConstant:72],
+        [album.centerYAnchor constraintEqualToAnchor:more.centerYAnchor],
+        [album.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
         [album.leadingAnchor constraintGreaterThanOrEqualToAnchor:close.trailingAnchor constant:8],
+        [album.trailingAnchor constraintLessThanOrEqualToAnchor:more.leadingAnchor constant:-8],
         [self.hint.bottomAnchor constraintEqualToAnchor:more.topAnchor constant:-16],
         [self.hint.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
         [self.hint.widthAnchor constraintEqualToConstant:268],
@@ -320,6 +323,16 @@ static NSArray<AVMetadataObjectType> *HBDesiredSymbologies(void) {
             BOOL ownsCGImage = (!image.CGImage && cgImage != NULL);
             if (cgImage) {
                 VNDetectBarcodesRequest *request = [VNDetectBarcodesRequest new];
+                NSMutableArray<VNBarcodeSymbology> *symbologies = [NSMutableArray arrayWithArray:@[
+                    VNBarcodeSymbologyQR, VNBarcodeSymbologyEAN13, VNBarcodeSymbologyEAN8, VNBarcodeSymbologyUPCE,
+                    VNBarcodeSymbologyCode128, VNBarcodeSymbologyCode39, VNBarcodeSymbologyCode93,
+                    VNBarcodeSymbologyPDF417, VNBarcodeSymbologyAztec, VNBarcodeSymbologyDataMatrix, VNBarcodeSymbologyITF14
+                ]];
+                if (@available(iOS 16.0, *)) {
+                    [symbologies addObject:VNBarcodeSymbologyMicroQR];
+                    [symbologies addObject:VNBarcodeSymbologyMicroPDF417];
+                }
+                request.symbologies = symbologies;
                 VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:cgImage options:@{}];
                 if ([handler performRequests:@[request] error:nil]) {
                     for (VNBarcodeObservation *obs in request.results) {
