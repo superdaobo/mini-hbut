@@ -24,15 +24,9 @@ const observeBridgeAcademic = async (command: string, path: string, body: JsonOb
     return observeNativeCall(command, body, (traceId) => bridgePost(path, body, traceId));
 };
 
-// Tauri 下统一交给 invoke -> invokeNative 观察一次，避免外层 bridge 观察与内层 invokeNative 形成双层 trace。
-const runAcademicRequest = async (
-    command: string,
-    path: string,
-    bridgeBody: JsonObject,
-    nativeArgs?: JsonObject
-): Promise<JsonObject> => {
-    if (!hasTauri) return observeBridgeAcademic(command, path, bridgeBody);
-    return nativeArgs === undefined ? invoke(command) : invoke(command, nativeArgs);
+// Tauri 下统一交给 invoke -> invokeNative 观察一次，避免与 bridge 观察形成双层 trace。
+const runAcademicRequest = async (command: string, path: string, bridgeBody: JsonObject, nativeArgs?: JsonObject): Promise<JsonObject> => {
+    return !hasTauri ? observeBridgeAcademic(command, path, bridgeBody) : (nativeArgs === undefined ? invoke(command) : invoke(command, nativeArgs));
 };
 
 export const post = async (url: string, data: JsonObject = {}, _config: JsonObject = {}) => {
@@ -96,12 +90,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/schedule/query')) {
             let schedule: JsonObject = {};
-            const raw = await runAcademicRequest(
-                'sync_schedule',
-                '/sync_schedule',
-                data || {},
-                { semester: data?.semester || null }
-            );
+            const raw = await runAcademicRequest('sync_schedule', '/sync_schedule', data || {}, { semester: data?.semester || null });
             if (!hasTauri) {
                 if (raw?.success && raw?.data) {
                     schedule = { success: true, ...(asRecord(raw.data)) };
@@ -240,8 +229,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
             try {
                 const { semester } = data;
                 let payload: unknown = null;
-                const bridgeBody = { semester: semester || null };
-                const res = await runAcademicRequest('fetch_exams', '/fetch_exams', bridgeBody, bridgeBody);
+                const res = await runAcademicRequest('fetch_exams', '/fetch_exams', { semester: semester || null });
                 if (!hasTauri) {
                     if (!res?.success) {
                         return mockResponse({ success: false, error: errorMessage(res.error) || '获取考试失败' });
@@ -287,12 +275,8 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/ranking')) {
             try {
                 const { student_id, semester } = data;
-                const ranking = await runAcademicRequest(
-                    'fetch_ranking',
-                    '/fetch_ranking',
-                    { student_id: student_id || '', semester: semester || '' },
-                    { studentId: student_id || '', semester: semester || '' }
-                );
+                const args = { studentId: student_id || '', semester: semester || '' };
+                const ranking = await runAcademicRequest('fetch_ranking', '/fetch_ranking', { student_id: args.studentId, semester: args.semester }, args);
                 if (!hasTauri) {
                     return mockResponse(unwrapBridge(ranking));
                 }
