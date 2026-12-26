@@ -157,7 +157,7 @@ describe('remote config snapshot persistence', () => {
         requests.push(url)
         // Even immediately before the fallback response arrives, the old snapshot is intact.
         expect(JSON.parse(storage.getItem(SNAPSHOT_KEY)!)).toEqual(old)
-        return {ok:true, json:async () => url.includes('api.gitcode.com') ? next : partial}
+        return {ok:true, json:async () => new URL(url).hostname === 'api.gitcode.com' ? next : partial}
       }))
       const {fetchRemoteConfig} = await import('./remote_config')
       const cfg = await fetchRemoteConfig({force:true})
