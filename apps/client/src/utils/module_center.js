@@ -2,107 +2,7 @@ const DEFAULT_MODULE_CDN_BASE = 'https://hbut.6661111.xyz/modules'
 
 export const DEFAULT_MODULE_CENTER = Object.freeze({
   channel: 'main',
-  modules: Object.freeze([
-    Object.freeze({
-      id: 'hecheng_hugongda',
-      name: '合成湖工大',
-      icon: '🎮',
-      description: '下载最新游戏包并打开',
-      key_required: false,
-      kind: 'remote',
-      order: 1
-    }),
-    Object.freeze({
-      id: 'jump_out_hbut',
-      name: '跳出湖工大',
-      icon: '🦘',
-      description: '跳一跳风格校园跳跃小游戏',
-      key_required: false,
-      kind: 'remote',
-      order: 2
-    }),
-    Object.freeze({
-      id: 'hbut_2048',
-      name: '2048 湖工大版',
-      icon: '🔢',
-      description: '经典 2048 数字合并游戏',
-      key_required: false,
-      kind: 'remote',
-      order: 3
-    }),
-    Object.freeze({
-      id: 'clumsy_bird_hbut',
-      name: '笨鸟先飞',
-      icon: '🐦',
-      description: '点击屏幕控制小鸟飞行',
-      key_required: false,
-      kind: 'remote',
-      order: 4
-    }),
-    Object.freeze({
-      id: 'hbut_monopoly',
-      name: '湖工大富翁',
-      icon: '🎲',
-      description: '投骰走遍校园，经营金币与绩点',
-      key_required: false,
-      kind: 'remote',
-      order: 5
-    }),
-    Object.freeze({
-      id: 'hbut_miner',
-      name: '湖工矿工',
-      icon: '⛏️',
-      description: '摆动吊钩抓取湖工宝物',
-      key_required: false,
-      kind: 'remote',
-      order: 6
-    }),
-    Object.freeze({
-      id: 'hbut_memory_match',
-      name: '湖工记忆牌',
-      icon: '🧠',
-      description: '翻开校园记忆，配对湖工地点',
-      key_required: false,
-      kind: 'remote',
-      order: 7
-    }),
-    Object.freeze({
-      id: 'hbut_gomoku',
-      name: '湖工五子棋',
-      icon: '◉',
-      description: '本地双人十五路五子棋',
-      key_required: false,
-      kind: 'remote',
-      order: 8
-    }),
-    Object.freeze({
-      id: 'hbut_stack',
-      name: '湖工叠塔',
-      icon: '🏗️',
-      description: '点击落下叠高楼，切除悬挑冲高分',
-      key_required: false,
-      kind: 'remote',
-      order: 9
-    }),
-    Object.freeze({
-      id: 'hbut_parking',
-      name: '湖工挪车',
-      icon: '🚌',
-      description: '滑块挪车，把校车移出停车场',
-      key_required: false,
-      kind: 'remote',
-      order: 10
-    }),
-    Object.freeze({
-      id: 'hbut_match3',
-      name: '湖工消消乐',
-      icon: '🍬',
-      description: '校园三消：交换连锁冲高分',
-      key_required: false,
-      kind: 'remote',
-      order: 11
-    })
-  ])
+  modules: Object.freeze([])
 })
 
 const safeText = (value) => String(value ?? '').trim()
@@ -217,8 +117,6 @@ export const buildModuleCenterCards = ({
   const normalize = (item, index) =>
     normalizeModuleCenterEntry(item, index, normalizedChannel, { moduleCdnBase })
 
-  const builtInModules = DEFAULT_MODULE_CENTER.modules.map(normalize).filter(Boolean)
-  const builtInInternalModules = builtInModules.filter((item) => item.kind === 'internal')
   const normalizedCatalogModules = (Array.isArray(catalogModules) ? catalogModules : [])
     .map(normalize)
     .filter(Boolean)
@@ -228,24 +126,13 @@ export const buildModuleCenterCards = ({
     .map(normalize)
     .filter(Boolean)
 
-  const configuredMap = new Map(normalizedConfiguredModules.map((item) => [item.id, item]))
-  const configuredInternalModules = normalizedConfiguredModules.filter((item) => item.kind === 'internal')
-
-  // 内置游戏不依赖网站 catalog，避免线上 catalog 滞后时新增游戏入口消失。
+  // 模块展示只来自云端配置与云端 catalog，不再注入任何本地默认游戏。
   const mergedById = new Map()
-  for (const item of builtInInternalModules) {
-    mergedById.set(item.id, item)
-  }
-  for (const item of configuredInternalModules) {
-    mergedById.set(item.id, item)
-  }
-  for (const item of builtInModules.filter((entry) => entry.kind === 'remote')) {
-    const configuredItem = configuredMap.get(item.id)
+  for (const item of normalizedConfiguredModules) {
     const catalogItem = catalogMap.get(item.id)
-    const baseItem = configuredItem && configuredItem.kind === 'remote' ? { ...item, ...configuredItem } : item
     mergedById.set(
       item.id,
-      mergeRemoteCatalogFields(baseItem, catalogItem, normalizedChannel, moduleCdnBase)
+      mergeRemoteCatalogFields(item, catalogItem, normalizedChannel, moduleCdnBase)
     )
   }
   for (const item of normalizedCatalogModules) {
