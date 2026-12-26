@@ -92,11 +92,11 @@ export const DEFAULT_CONFIG: Record<string, unknown> = {
   },
   module_center: {
     channel: DEFAULT_GAME_MODULE_CENTER.channel,
-    modules: [...DEFAULT_GAME_MODULE_CENTER.modules]
+    modules: []
   },
   // #905 湖工游乐场：五个能力开关 / API base / iframe origin 白名单的唯一远程入口
   game_platform: {
-    enabled: true,
+    enabled: false,
     api_base: '',
     allowed_game_origins: [],
     flags: {}
@@ -406,15 +406,9 @@ export const resolveModuleCenter = (cfg: unknown): ResolvedModuleCenter => {
       (Array.isArray(root.more_modules) ? root.more_modules : [])
   )
 
-  let modules = rawModules
+  const modules = rawModules
     .map((item, index) => normalizeModuleCenterEntry(item, index, channel))
     .filter((item): item is NormalizedModuleEntry => item !== null)
-
-  if (modules.length === 0) {
-    modules = DEFAULT_GAME_MODULE_CENTER.modules
-      .map((item, index) => normalizeModuleCenterEntry(item, index, channel))
-      .filter((item): item is NormalizedModuleEntry => item !== null)
-  }
 
   const deduped: NormalizedModuleEntry[] = []
   const seen = new Set<string>()

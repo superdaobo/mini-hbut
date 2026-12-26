@@ -719,7 +719,7 @@ const { visibleApps: catalogApps } = useAppCenterCatalog({
   t
 })
 const visibleRecommendedApps = computed(() => isTestAccountSession()
-  ? catalogApps.value.filter(entry => entry.isBuiltin)
+  ? []
   : catalogApps.value)
 const canOpenAppCenter = computed(
   () => isViewAllowed('app_center', homeModuleDisplaySessionOpts()) && isViewAllowedForRole('app_center', currentRole.value)
@@ -737,6 +737,12 @@ const recommendedAppNeedOnlineVerify = computed(() => props.isLoggedIn && !authS
 const handleRecommendedAppSelect = (entry) => { if (entry) activeRecommendedApp.value = entry }
 const closeRecommendedAppDetail = () => { activeRecommendedApp.value = null }
 const handleRecommendedAppNavigate = (view) => { persistHomeFeatureTab(); emit('navigate', view) }
+watch(visibleRecommendedApps, (list) => {
+  const current = activeRecommendedApp.value
+  if (current && !list.some((item) => item.appId === current.appId)) {
+    activeRecommendedApp.value = null
+  }
+})
 
 /** 宽屏感知（≥768px，查询串收口于 composables/useViewportBreakpoint）：驱动宫格扩列与通知交互模式 */
 const isWideViewport = useViewportBreakpoint()

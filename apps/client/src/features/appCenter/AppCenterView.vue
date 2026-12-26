@@ -1,13 +1,13 @@
 <!--
   应用中心完整列表页（Issue #1253 / #1408 改版）：
-  - 接入共享动态目录 useAppCenterCatalog（内置「湖工游乐场」+ 远端已审核应用统一呈现，SWR 零闪烁）；
+  - 接入共享动态目录 useAppCenterCatalog（100% 云端已审核应用 + 断网保留上次云端缓存）；
   - 宽屏多列纯净网格（max-width: 960px，grid-cols-4 sm:grid-cols-5 md:grid-cols-6），
     格内仅保留纯净「图标 + 名称」，去除按钮长条与认证徽章文字噪音；
   - 顶部支持按应用名称/简介/域名实时搜索与手动刷新；
   - 点击任意应用图标统一呼出二级详情弹窗 AppDetailModal。
 -->
 <script setup lang="ts">
-import { computed, ref, type PropType } from 'vue'
+import { computed, ref, watch, type PropType } from 'vue'
 import { TEmptyState, TPageHeader } from '../../components/templates'
 import { isAppCenterEntryAllowedForRole } from '../../config/role_capabilities'
 import { useAuthStore } from '../../stores'
@@ -17,11 +17,7 @@ import type { AppCenterCatalogStatus, RecommendedAppEntry } from './appCatalog'
 import { filterAppsBySearchQuery } from './appCenterController'
 import AppDetailModal from './components/AppDetailModal.vue'
 import SchoolLoginEntry from '../school_login/SchoolLoginEntry.vue'
-import {
-  BUILTIN_PLAYGROUND_APP_ID,
-  useAppCenterCatalog,
-  type AppCenterSessionHint
-} from './useAppCenterCatalog'
+import { useAppCenterCatalog, type AppCenterSessionHint } from './useAppCenterCatalog'
 
 const props = defineProps({
   studentId: { type: String, default: '' },
@@ -142,9 +138,6 @@ const showInlineRemoteError = computed<boolean>(
   () => visibleCatalogApps.value.length > 0 && effectiveStatus.value === 'error'
 )
 
-const isBuiltinPlayground = (entry: RecommendedAppEntry): boolean =>
-  Boolean(entry.isBuiltin) || entry.appId === BUILTIN_PLAYGROUND_APP_ID
-
 const hasFailedIcon = (appId: string): boolean => failedIconIds.value.has(appId)
 
 const markIconFailed = (appId: string): void => {
@@ -167,6 +160,14 @@ const openAppDetail = (entry: RecommendedAppEntry): void => {
 const closeAppDetail = (): void => {
   selectedApp.value = null
 }
+
+// 云端下架后立即关闭已打开的详情弹窗，避免用户点击「进入应用」启动已下架应用
+watch(visibleCatalogApps, (list) => {
+  const current = selectedApp.value
+  if (current && !list.some((item) => item.appId === current.appId)) {
+    selectedApp.value = null
+  }
+})
 
 const clearSearch = (): void => {
   searchQuery.value = ''
@@ -257,7 +258,7 @@ defineExpose({
         </button>
       </div>
 
-      <!-- 状态 1：首次加载中（无任何内置或缓存应用可展示时） -->
+      <!-- 状态 1：首次加载中（无缓存应用可展示时） -->
       <section v-if="showInitialLoading" class="ac-state-card" aria-live="polite">
         <div class="ac-spinner" aria-hidden="true"></div>
         <p class="ac-state-desc">{{ t('appCenter.loading') }}</p>
@@ -284,7 +285,7 @@ defineExpose({
 
       <!-- 状态 4：多列纯净图标 + 名称网格 -->
       <template v-else>
-        <!-- 存在内置或缓存应用但远端目录刷新失败时，展示克制的行内重试条 -->
+        <!-- 存在云端缓存应用但远端目录刷新失败时，展示克制的行内重试条 -->
         <div v-if="showInlineRemoteError" class="ac-inline-error" role="status">
           <span class="ac-inline-error__text">{{ t('appCenter.remoteErrorInline') }}</span>
           <button
@@ -311,13 +312,7 @@ defineExpose({
               :data-app-id="entry.appId"
               @click="openAppDetail(entry)"
             >
-              <span
-                v-if="isBuiltinPlayground(entry)"
-                class="ac-tile__icon ac-tile__icon--playground"
-              >
-                <i class="fas fa-gamepad" aria-hidden="true"></i>
-              </span>
-              <span v-else class="ac-tile__icon ac-tile__icon--remote">
+              <span class="ac-tile__icon ac-tile__icon--remote">
                 <img
                   v-if="entry.iconUrl && !hasFailedIcon(entry.appId)"
                   :src="entry.iconUrl"

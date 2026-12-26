@@ -3,13 +3,12 @@
   首页「推荐应用」、首页顶栏搜索结果与「应用中心」完整列表页共用。
   - 窄屏（<768px）：底部抽屉感（圆角上沿 + 底部安全区内边距）；
   - 宽屏（>=768px）：居中卡片（max-width: 420px）；
-  - 自适应操作栏：远端审核应用提供浏览器打开 / 复制链接 / 桌面端清缓存重登 / 取消记住；
-    内置「湖工游乐场」隐藏所有无意义的外部链接与缓存选项，保持极致克制。
+  - 自适应操作栏：远端审核应用提供浏览器打开 / 复制链接 / 桌面端清缓存重登 / 取消记住。
 -->
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch, type PropType } from 'vue'
 import { retainOverlayBack } from '../../../platform/overlayBack'
-import { isModuleAllowed, isViewAllowed } from '../../../config/app_store_policy'
+import { isViewAllowed } from '../../../config/app_store_policy'
 import { isAppCenterEntryAllowedForRole } from '../../../config/role_capabilities'
 import { isTauriDesktopRuntime } from '../../../platform/native'
 import { useLocale } from '../../../utils/app_i18n'
@@ -24,7 +23,6 @@ import {
   type RememberedAppsStorageLike
 } from '../rememberedApps'
 import {
-  BUILTIN_PLAYGROUND_APP_ID,
   launchRecommendedApp,
   type AppCenterSessionHint,
   type LaunchRecommendedAppDeps,
@@ -127,12 +125,6 @@ const notifyFn = (
 const checkDesktopTauri = (): boolean =>
   props.isDesktopTauri ? props.isDesktopTauri() : isTauriDesktopRuntime()
 
-const isBuiltinEntry = computed<boolean>(() => {
-  const entry = props.entry
-  if (!entry) return false
-  return Boolean(entry.isBuiltin) || entry.appId === BUILTIN_PLAYGROUND_APP_ID
-})
-
 const isRoleAllowed = computed<boolean>(() => {
   if (!props.entry) return false
   return isAppCenterEntryAllowedForRole(props.entry, props.role)
@@ -151,9 +143,6 @@ const desktopTauriAvailable = computed<boolean>(() => checkDesktopTauri())
 const sourceSubtitle = computed<string>(() => {
   const entry = props.entry
   if (!entry) return ''
-  if (isBuiltinEntry.value) {
-    return t('appCenter.detail.builtinSource')
-  }
   return extractDisplayHost(entry.launchUrl)
 })
 
@@ -182,7 +171,7 @@ const interpolateName = (template: string, name: string): string =>
 const syncRemembered = (): void => {
   const entry = props.entry
   const sid = String(props.studentId || '').trim()
-  if (!entry || isBuiltinEntry.value || !sid) {
+  if (!entry || !sid) {
     remembered.value = false
     return
   }
@@ -204,25 +193,9 @@ const handleEnterApp = async (): Promise<RecommendedAppLaunchOutcome> => {
     return 'invalid'
   }
 
-  if (isBuiltinEntry.value) {
-    const targetView = entry.builtinTargetView || 'more'
-    const allowedByPolicy =
-      props.session !== undefined
-        ? isViewAllowed(targetView, props.session) && isModuleAllowed(targetView, props.session)
-        : isViewAllowed(targetView) && isModuleAllowed(targetView)
-    if (!allowedByPolicy) {
-      notifyFn(
-        props.onlineVerificationRequired
-          ? t('home.common.onlineVerificationRequired')
-          : t('home.common.featureUnavailable'),
-        'warning'
-      )
-      return 'invalid'
-    }
-    emit('close')
-    emit('navigate', targetView)
-    emit('launched', 'builtin')
-    return 'builtin'
+  if (entry.isBuiltin || entry.source === 'builtin' || entry.loginMode === 'builtin') {
+    notifyFn(t('appCenter.toast.invalidUrl'), 'error')
+    return 'invalid'
   }
 
   const remoteAllowedByPolicy =
@@ -253,7 +226,7 @@ const handleEnterApp = async (): Promise<RecommendedAppLaunchOutcome> => {
       notify: notifyFn
     })
     emit('launched', outcome)
-    if (outcome === 'window' || outcome === 'external' || outcome === 'builtin') {
+    if (outcome === 'window' || outcome === 'external' || outcome === 'browser-tab') {
       emit('close')
     }
     return outcome
@@ -264,7 +237,7 @@ const handleEnterApp = async (): Promise<RecommendedAppLaunchOutcome> => {
 
 const handleOpenInBrowser = async (): Promise<boolean> => {
   const entry = props.entry
-  if (!entry || isBuiltinEntry.value) return false
+  if (!entry) return false
   if (!isAppCenterEntryAllowedForRole(entry, props.role)) {
     notifyFn(t('appCenter.toast.roleRestricted'), 'warning')
     return false
@@ -290,7 +263,7 @@ const handleOpenInBrowser = async (): Promise<boolean> => {
 
 const handleCopyLink = async (): Promise<boolean> => {
   const entry = props.entry
-  if (!entry || isBuiltinEntry.value) return false
+  if (!entry) return false
   if (!canLaunchApp(entry)) {
     notifyFn(t('appCenter.toast.invalidUrl'), 'error')
     return false
@@ -315,7 +288,7 @@ const handleCopyLink = async (): Promise<boolean> => {
 
 const handleClearCacheRelogin = async (): Promise<ClearApprovedAppProfileResult | null> => {
   const entry = props.entry
-  if (!entry || isBuiltinEntry.value || !checkDesktopTauri()) return null
+  if (!entry || !checkDesktopTauri()) return null
   if (clearingCache.value) return null
   clearingCache.value = true
   const clearFn = props.clearProfileData ?? clearApprovedAppProfileData
@@ -339,7 +312,7 @@ const handleClearCacheRelogin = async (): Promise<ClearApprovedAppProfileResult 
 const handleRevokeRemember = (): boolean => {
   const entry = props.entry
   const sid = String(props.studentId || '').trim()
-  if (!entry || isBuiltinEntry.value || !sid) return false
+  if (!entry || !sid) return false
   const removed = forgetAppLogin(sid, entry.appId, props.storage)
   syncRemembered()
   if (removed) {
@@ -446,16 +419,7 @@ defineExpose({
           </button>
 
           <header class="app-detail-modal__header">
-            <div
-              v-if="isBuiltinEntry"
-              class="app-detail-modal__avatar app-detail-modal__avatar--playground"
-            >
-              <i class="fas fa-gamepad" aria-hidden="true"></i>
-            </div>
-            <div
-              v-else
-              class="app-detail-modal__avatar app-detail-modal__avatar--remote"
-            >
+            <div class="app-detail-modal__avatar app-detail-modal__avatar--remote">
               <img
                 v-if="entry.iconUrl && !hasFailedIcon(entry.appId)"
                 :src="entry.iconUrl"
@@ -481,7 +445,7 @@ defineExpose({
             <p class="app-detail-modal__desc">{{ descriptionText }}</p>
 
             <div
-              v-if="!isBuiltinEntry && remembered"
+              v-if="remembered"
               class="app-detail-modal__remembered"
               data-testid="app-detail-remembered"
             >
@@ -503,7 +467,6 @@ defineExpose({
           </div>
 
           <div
-            v-if="!isBuiltinEntry"
             class="app-detail-modal__secondary"
             data-testid="app-detail-secondary-actions"
           >

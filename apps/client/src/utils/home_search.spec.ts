@@ -189,7 +189,7 @@ describe('home search service', () => {
     })
   })
 
-  it('matches built-in playground aliases and approved remote recommended apps (#1407)', () => {
+  it('never matches built-in playground entries or aliases when playground is unlisted (#1407)', () => {
     const searchWithApps = (query: string) =>
       buildHomeSearchSections({
         query,
@@ -204,6 +204,13 @@ describe('home search service', () => {
             builtinTargetView: 'more'
           },
           {
+            appId: 'mini-hbut-playground',
+            name: '湖工游乐场',
+            description: '校园休闲小游戏与漂流瓶',
+            iconUrl: '',
+            isBuiltin: false
+          },
+          {
             appId: 'campus-forum',
             name: '工大社区论坛',
             description: '校内课程评价与闲置互助',
@@ -216,13 +223,17 @@ describe('home search service', () => {
     for (const aliasQuery of ['湖工游乐场', '游乐场', '小游戏', '漂流瓶', '积分']) {
       const sections = searchWithApps(aliasQuery)
       const appSection = sections.find((section) => section.title === '推荐应用')
-      expect(appSection?.items[0]).toMatchObject({
-        type: 'recommended_app',
-        id: 'builtin-hbut-playground',
-        title: '湖工游乐场',
-        isBuiltin: true
-      })
+      const builtinHits = (appSection?.items || []).filter(
+        (item) => item.id === 'builtin-hbut-playground'
+      )
+      expect(builtinHits).toEqual([])
     }
+    const unlistedSections = buildHomeSearchSections({
+      query: '游乐场',
+      modules,
+      recommendedApps: []
+    } as Parameters<typeof buildHomeSearchSections>[0])
+    expect(unlistedSections.filter((section) => section.title === '推荐应用')).toEqual([])
 
     const remoteSections = searchWithApps('闲置互助')
     const remoteAppSection = remoteSections.find((section) => section.title === '推荐应用')
