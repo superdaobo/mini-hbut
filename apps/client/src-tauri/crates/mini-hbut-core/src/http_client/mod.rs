@@ -52,7 +52,7 @@ macro_rules! hbut_auth_log {
         let __msg = format!($($arg)*);
         let __body = __msg.strip_prefix("[Auth] ").unwrap_or(__msg.as_str());
         $crate::runtime_log::log_info("Auth", __body);
-        log::info!("{}", __msg);
+        log::info!("{}", $crate::runtime_log::redact_text(&__msg));
     }};
 }
 

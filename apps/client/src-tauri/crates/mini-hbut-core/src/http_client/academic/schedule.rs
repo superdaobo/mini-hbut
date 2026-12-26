@@ -199,17 +199,28 @@ impl HbutClient {
                 if self.prefer_chaoxing_jwxt || self.has_chaoxing_learning_cookies() {
                     match self.fetch_chaoxing_kb_schedule(Some(&semester)).await {
                         Ok(fallback) if !fallback.0.is_empty() => {
-                            println!(
-                                "[调试] 教务课表暂不可用（{}），已回退学习通原生课表：{} 门，当前第 {} 周",
-                                primary_err,
-                                fallback.0.len(),
-                                fallback.1
+                            crate::runtime_log::operation(
+                                "academic.schedule",
+                                "fetch_schedule",
+                                "fallback",
+                                "已回退学习通原生课表",
+                                Some(
+                                    serde_json::json!({"course_count":fallback.0.len(),"week":fallback.1}),
+                                ),
+                                None,
                             );
                             return Ok(fallback);
                         }
                         Ok(_) => {}
                         Err(kb_err) => {
-                            println!("[调试] 学习通原生课表回退失败: {}", kb_err);
+                            crate::runtime_log::operation(
+                                "academic.schedule",
+                                "fetch_schedule",
+                                "failure",
+                                &format!("学习通课表回退失败：{kb_err}"),
+                                None,
+                                Some("SCHEDULE_FALLBACK_FAILED"),
+                            );
                         }
                     }
                 }

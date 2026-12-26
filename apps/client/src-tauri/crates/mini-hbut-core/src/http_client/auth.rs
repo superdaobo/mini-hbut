@@ -1342,11 +1342,23 @@ impl HbutClient {
     ) {
         let line = Self::format_login_outcome_line(label, stage, result);
         let body = line.strip_prefix("[Auth] ").unwrap_or(line.as_str());
-        crate::runtime_log::log_info("Auth", body);
+        crate::runtime_log::log_event(
+            if result.is_ok() { "info" } else { "warn" },
+            "Auth",
+            body,
+            None,
+            crate::runtime_log::LogContext {
+                module: Some("auth.portal"),
+                action: Some("login"),
+                phase: Some(if result.is_ok() { "success" } else { "failure" }),
+                error_code: result.as_ref().err().map(|_| "PORTAL_LOGIN_FAILED"),
+                ..Default::default()
+            },
+        );
         if result.is_ok() {
-            log::info!("{}", line);
+            log::info!("{}", crate::runtime_log::redact_text(&line));
         } else {
-            log::warn!("{}", line);
+            log::warn!("{}", crate::runtime_log::redact_text(&line));
         }
     }
 
