@@ -84,6 +84,20 @@ const manualChunks = (id: string) => {
   if (normalized.includes('/src/utils/debug_bridge.ts')) {
     return 'debug-tools'
   }
+  // 只把 i18n 运行时与索引拆成独立 chunk，不合并各语言文案（保留 zh-CN ?demo-views 与各语言的懒加载分块）。
+  if (
+    normalized.includes('/src/utils/app_i18n.ts') ||
+    (normalized.includes('/src/utils/i18n/messages/index.ts') && !normalized.includes('?'))
+  ) {
+    return 'i18n'
+  }
+  // debug_logger 被入口与懒加载模块共同引用，独立成轻量 chunk，避免被 manualChunks 吸进 more-modules 触发首屏预加载。
+  if (
+    normalized.includes('/src/utils/debug_logger.ts') ||
+    normalized.includes('/src/utils/website_demo_debug_logger_stub.ts')
+  ) {
+    return 'debug-logger'
+  }
   if (
     normalized.includes('/node_modules/@microsoft/fetch-event-source/') ||
     normalized.includes('/node_modules/qrcode/')

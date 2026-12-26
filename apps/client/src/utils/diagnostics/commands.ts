@@ -1,4 +1,5 @@
-import { newTrace, type DiagnosticEvent, type Module } from './schema'
+import { newTrace } from './id'
+import type { DiagnosticEvent, Module } from './schema'
 import { recordDiagnostic } from '../debug_logger'
 
 type Descriptor = readonly [Module, string, string?]

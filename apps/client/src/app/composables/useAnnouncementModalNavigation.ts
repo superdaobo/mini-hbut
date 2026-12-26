@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { HOME_NOTICE_OPENED_EVENT } from '../../utils/home_notice_read'
+import { HOME_NOTICE_OPENED_EVENT } from '../../utils/home_notice_constants'
 import { retainOverlayBack } from '../../platform/overlayBack'
 
 /**

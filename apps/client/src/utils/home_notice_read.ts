@@ -1,8 +1,8 @@
 import { shallowRef } from 'vue'
 import type { HomeNoticeEntry } from './home_notice_center'
+import { HOME_NOTICE_READ_KEY } from './home_notice_constants'
 
-export const HOME_NOTICE_READ_KEY = 'hbu_home_notice_read_v1'
-export const HOME_NOTICE_OPENED_EVENT = 'hbu-home-notice-detail-opened'
+export { HOME_NOTICE_READ_KEY, HOME_NOTICE_OPENED_EVENT } from './home_notice_constants'
 const LIMIT = 500
 type ReadStorage = Pick<Storage, 'getItem' | 'setItem'>
 

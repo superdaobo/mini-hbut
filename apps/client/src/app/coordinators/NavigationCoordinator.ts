@@ -30,16 +30,10 @@ import {
 } from '../../utils/schedule_prefetch.js'
 import { trackViewNavigation } from '../../utils/usage_tracker.js'
 import { isProtectedView, hasDailyAccessGrant, markDailyAccessGranted, sanitizeDailyAccessInput, verifyDailyAccessKey } from '../../utils/daily_access_key.js'
-import {
-  canUseLocalModuleBridgePreview,
-  isLocalModuleBridgePreviewUrl,
-  normalizeModuleHostSessionPayload,
-  resolveModuleHostPreviewSource
-} from '../../utils/more_modules'
-import { sanitizeModuleLaunchUrl } from '../../utils/more_modules/launch_url'
+import { createModuleHostSessionStore } from './moduleHostSession'
 import { exitNativeApp, getCurrentNativeWindow, isTauriRuntime } from '../../platform/native'
 import { isDesktopLike as detectDesktopLike, isIOSLike as detectIOSLike } from '../../platform/runtime'
-import { MODULE_HOST_SESSION_KEY, HOME_SCROLL_STORAGE_KEY } from '../state/constants'
+import { HOME_SCROLL_STORAGE_KEY } from '../state/constants'
 import { useUiSettings } from '../../utils/ui_settings'
 import { resetBootMetrics, hasBootMetric, markBootMetric } from '../../utils/boot_metrics'
 import { writePendingGradeTeacher } from '../../utils/grade_distribution_pending'
@@ -105,113 +99,8 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     }
   }
 
-  // ── module host session 序列化（行为与 App.vue 原实现一致） ───────────
-  const buildModuleHostSession = (payload: Record<string, unknown> = {}) => {
-    const raw = payload && typeof payload === 'object' ? payload : {}
-    const resolved = resolveModuleHostPreviewSource(raw)
-    const rawPreviewUrl = String(raw.preview_url || raw.previewUrl || '').trim()
-    const rawPreviewMode = String(raw.preview_mode || raw.previewMode || '').trim()
-    const sanitizedPreviewUrl =
-      !canUseLocalModuleBridgePreview() && isLocalModuleBridgePreviewUrl(resolved.resolvedPreviewUrl)
-        ? ''
-        : sanitizeModuleLaunchUrl(resolved.resolvedPreviewUrl)
-    const sanitizedLocalPreviewUrl =
-      !canUseLocalModuleBridgePreview() &&
-      isLocalModuleBridgePreviewUrl(String(raw.local_preview_url || raw.localPreviewUrl || resolved.localPreviewUrl || '').trim())
-        ? ''
-        : sanitizeModuleLaunchUrl(raw.local_preview_url || raw.localPreviewUrl || resolved.localPreviewUrl)
-    const bridgeBlocked =
-      !canUseLocalModuleBridgePreview() && (isLocalModuleBridgePreviewUrl(rawPreviewUrl) || rawPreviewMode === 'tauri-local')
-    const normalizedPreviewMode =
-      String(resolved.sourceKind || '').trim() || (bridgeBlocked ? '' : rawPreviewMode)
-    const normalizedInvalidReason = String(
-      raw.invalid_reason || raw.invalidReason || (!sanitizedPreviewUrl && bridgeBlocked ? 'tauri-bridge-blocked' : '')
-    ).trim()
-    return {
-      module_id: String(raw.module_id || raw.moduleId || '').trim(),
-      module_name: String(raw.module_name || raw.moduleName || '').trim(),
-      preview_url: sanitizedPreviewUrl,
-      version: String(raw.version || '').trim(),
-      min_compatible_version: String(raw.min_compatible_version || raw.minCompatibleVersion || '').trim(),
-      channel: String(raw.channel || 'main').trim() || 'main',
-      local_ready: !!sanitizedPreviewUrl && raw.local_ready !== false,
-      source: String(raw.source || '').trim(),
-      preview_mode: normalizedPreviewMode,
-      invalid_reason: normalizedInvalidReason,
-      open_url: sanitizeModuleLaunchUrl(raw.open_url || raw.openUrl || resolved.openUrl),
-      package_url: String(raw.package_url || raw.packageUrl || resolved.packageUrl || '').trim(),
-      package_urls: Array.isArray(raw.package_urls)
-        ? raw.package_urls
-        : Array.isArray(raw.packageUrls)
-          ? raw.packageUrls
-          : resolved.packageUrls,
-      entry_path: String(raw.entry_path || raw.entryPath || resolved.entryPath || '').trim(),
-      resolved_entry_path: String(
-        raw.resolved_entry_path || raw.resolvedEntryPath || resolved.resolvedEntryPath || ''
-      ).trim(),
-      local_preview_url: sanitizedLocalPreviewUrl,
-      site_root_path: String(raw.site_root_path || raw.siteRootPath || resolved.siteRootPath || '').trim(),
-      bundle_zip_path: String(
-        raw.bundle_zip_path || raw.bundleZipPath || resolved.bundleZipPath || ''
-      ).trim(),
-      cache_dir: String(raw.cache_dir || '').trim(),
-      bundle_path: String(raw.bundle_path || '').trim(),
-      manifest_url: String(raw.manifest_url || raw.manifestUrl || resolved.manifestUrl || '').trim(),
-      manifest_checked_at: String(raw.manifest_checked_at || raw.manifestCheckedAt || '').trim(),
-      // #905：启动来源（'classic' | 'game_center'）。宿主据此走远程 HTTPS 优先 + 会话恢复取票；
-      // 缺省 'classic' 保证旧持久化 session 行为完全不变（零破坏）。
-      launch_surface: String(raw.launch_surface || raw.launchSurface || 'classic').trim() || 'classic',
-      // #1169 真机整改：这里是**字段白名单**，先前没有 trusted/permissions，导致宿主视图
-      // 拿不到它们（真机上表现为受控请求被本地 `MODULE_NOT_TRUSTED` 全拦）。
-      // 注意：它们只是**声明值**，真正判定信任的是 Rust（登记实例时用缓存里已验签的清单
-      // 重新验签并覆盖），前端伪造 trusted=true 不会获得任何能力。
-      trusted: raw.trusted === true,
-      remote_manifest: raw.remote_manifest && typeof raw.remote_manifest === 'object'
-        ? raw.remote_manifest
-        : undefined,
-      permissions: Array.isArray(raw.permissions)
-        ? raw.permissions.filter((item) => typeof item === 'string')
-        : []
-    }
-  }
-
-  const writeModuleHostSessionStorage = (payload: Record<string, unknown>) => {
-    try {
-      // 官网签名清单只随本次导航传递，恢复旧页面需要重新从目录启动才可授权。
-      localStorage.setItem(MODULE_HOST_SESSION_KEY, JSON.stringify({ ...payload, remote_manifest: undefined }))
-    } catch {
-      // ignore storage failure
-    }
-  }
-
-  const readModuleHostSession = () => {
-    try {
-      const raw = localStorage.getItem(MODULE_HOST_SESSION_KEY)
-      if (!raw) return buildModuleHostSession()
-      return buildModuleHostSession(JSON.parse(raw) as Record<string, unknown>)
-    } catch {
-      return buildModuleHostSession()
-    }
-  }
-
-  const persistModuleHostSession = (payload: Record<string, unknown>) => {
-    const normalized = buildModuleHostSession(payload)
-    writeModuleHostSessionStorage(normalized)
-    return normalized
-  }
-
-  const repairModuleHostSession = async (payload: Record<string, unknown>) => {
-    try {
-      const repaired = await normalizeModuleHostSessionPayload(payload || {})
-      const normalized = buildModuleHostSession(repaired as Record<string, unknown>)
-      writeModuleHostSessionStorage(normalized)
-      return normalized
-    } catch {
-      const fallback = buildModuleHostSession(payload)
-      writeModuleHostSessionStorage(fallback)
-      return fallback
-    }
-  }
+  // 模块宿主会话逻辑独立维护；内部按需加载 more_modules，避免首屏预加载模块下载器。
+  const { readModuleHostSession, persistModuleHostSession, repairModuleHostSession } = createModuleHostSessionStore()
 
   // ── 滚动恢复 ──────────────────────────────────────────────────────────
   const getAppShellScrollTop = () => {
@@ -627,7 +516,7 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
       }
     }
     if (normalized.view === 'more_module_host') {
-      const session = persistModuleHostSession((normalized.payload as Record<string, unknown>) || {})
+      const session = await persistModuleHostSession((normalized.payload as Record<string, unknown>) || {})
       const repairedSession = await repairModuleHostSession(session)
       state.moduleHostSession.value = repairedSession
       if (!repairedSession.preview_url) {
@@ -839,7 +728,7 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     const resolved = snapshot || collectCurrentViewSnapshot()
     let targetViewRaw = resolvePolicySafeSnapshotView(resolved, state.currentView.value, 'home')
     if (targetViewRaw === 'more_module_host') {
-      state.moduleHostSession.value = await repairModuleHostSession(readModuleHostSession())
+      state.moduleHostSession.value = await repairModuleHostSession(await readModuleHostSession())
     }
     let targetView =
       targetViewRaw === 'more_module_host' && !state.moduleHostSession.value.preview_url

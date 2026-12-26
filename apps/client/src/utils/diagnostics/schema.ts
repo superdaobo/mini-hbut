@@ -1,4 +1,6 @@
 import { redactDiagnostic, redactText } from './redaction'
+import { newEventId } from './id'
+export { newEventId, newTrace } from './id'
 
 export const modules = ['bootstrap','auth.portal','auth.school_verify','auth.casdoor','academic.schedule','academic.grades','academic.exams','academic.ranking','electricity','notify','weather','library','chaoxing','cloud_sync','game','settings','network.http','ipc.native','ui.error','diagnostics','backend.http','backend.school_verify','backend.auth','backend.remote_config','backend.cloud_sync','backend.ocr','backend.forum','backend.game','backend.db','backend.admin','backend.other'] as const
 export type Module = typeof modules[number]
@@ -14,17 +16,6 @@ const phases = new Set(['start','success','failure','cache_hit','fallback','skip
 const allowedModules = new Set<string>(modules)
 const uuid4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 export const validTrace = (id: unknown): id is string => typeof id === 'string' && /^(?:[a-f\d]{16}|[a-f\d]{32})$/i.test(id)
-export const newEventId = () => {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID() as string
-  // For old insecure-context WebViews: correlation only, never an authentication credential.
-  const bytes = new Uint8Array(16)
-  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes)
-  else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256)
-  bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128
-  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
-  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-')
-}
-export const newTrace = () => newEventId().replace(/-/g,'')
 export const levelOf = (s: unknown): Level => s === 'error' || s === 'debug' || s === 'warn' ? s : s === 'warning' ? 'warn' : 'info'
 const scopeModules: Record<string,Module> = { app:'bootstrap', boot:'bootstrap', bootstrap:'bootstrap', http:'network.http', probe:'network.http', native:'ipc.native', rust:'ipc.native', settings:'settings', font:'settings', weather:'weather', game:'game', cloudsync:'cloud_sync', notify:'notify', login:'auth.portal', ui:'ui.error' }
 export const scopeModule = (scope: string, level: Level): Module => Object.prototype.hasOwnProperty.call(scopeModules,scope.toLowerCase()) ? scopeModules[scope.toLowerCase()] : (level === 'error' ? 'ui.error' : 'diagnostics')

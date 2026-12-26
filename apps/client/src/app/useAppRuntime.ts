@@ -119,7 +119,12 @@ export const useAppRuntime = () => {
   state.currentModule.value = startup.initialModule
   if (startup.bootStudentIdHint && !state.studentId.value) state.studentId.value = startup.bootStudentIdHint
   if (startup.skipSplashForFastScheduleBoot) state.showSplash.value = false
-  state.moduleHostSession.value = runtime.navigation.readModuleHostSession()
+  // 仅冷启动直达模块宿主视图时恢复模块会话，普通首页启动不额外拉取 more_modules 模块。
+  if (state.currentView.value === 'more_module_host') {
+    void runtime.navigation.readModuleHostSession()
+      .then((session) => { state.moduleHostSession.value = session })
+      .catch(() => {})
+  }
 
   const handleSplashDismissed = () => {
     state.showSplash.value = false

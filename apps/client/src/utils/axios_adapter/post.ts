@@ -16,11 +16,13 @@ import {
   unwrapBridge,
   type JsonObject
 } from './bridge';
-import { observeNativeCall } from '../diagnostics/commands';
 
 // 非 Tauri（如 HarmonyOS 或 Web 本地桥）学业请求透传 trace_id，使前端业务日志与 Rust 原生日志串成同一条链路。
-const observeBridgeAcademic = (command: string, path: string, body: JsonObject): Promise<JsonObject> =>
-    observeNativeCall(command, body, (traceId) => bridgePost(path, body, traceId));
+// 动态加载诊断观察器，避免把命令映射/脱敏模块拉入首页首屏静态依赖包。
+const observeBridgeAcademic = async (command: string, path: string, body: JsonObject): Promise<JsonObject> => {
+    const { observeNativeCall } = await import('../diagnostics/commands');
+    return observeNativeCall(command, body, (traceId) => bridgePost(path, body, traceId));
+};
 
 export const post = async (url: string, data: JsonObject = {}, _config: JsonObject = {}) => {
     console.log('[Axios Adapter] POST request received:', url);

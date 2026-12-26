@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { inlineNoticePreview } from '../utils/home_notice_center'
+import { inlineNoticePreview } from '../utils/notice_inline_preview'
 import { isHttpLink } from '../utils/external_link'
 import { useLocale } from '../utils/app_i18n'
 

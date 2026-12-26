@@ -1,7 +1,6 @@
 import { detectRuntime, getHarmonyBridge, isHarmonyRuntime } from './runtime'
 import { invokeNativeRaw } from './raw_invoke'
 import type { NativeEvent, NativeUnlistenFn, NativeWindowLogicalSize } from './types'
-import { observeNativeCall, recordSkippedCommand } from '../utils/diagnostics/commands'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { resolveTestAccountNativeResponse } from '../utils/test_account_fixtures.js'
 
@@ -76,7 +75,11 @@ export const invokeNative = async <T = unknown>(
 ): Promise<T> => {
   const silent = SILENT_NATIVE_COMMANDS.has(command)
   if (isTestAccountSession()) {
-    if (!silent) recordSkippedCommand(command, args, true)
+    if (!silent) {
+      void import('../utils/diagnostics/commands')
+        .then(m => m.recordSkippedCommand(command, args, true))
+        .catch(() => {})
+    }
     const testAccountResponse = resolveTestAccountNativeResponse(command, args)
     if (testAccountResponse !== null && testAccountResponse !== undefined) {
       return testAccountResponse as T
@@ -89,12 +92,19 @@ export const invokeNative = async <T = unknown>(
   }
   const runtime = detectRuntime()
   if (runtime !== 'tauri' && runtime !== 'harmony') {
-    if (!silent) recordSkippedCommand(command, args, false)
+    if (!silent) {
+      void import('../utils/diagnostics/commands')
+        .then(m => m.recordSkippedCommand(command, args, false))
+        .catch(() => {})
+    }
     throw new Error(`当前运行时不支持 invoke: ${command}`)
   }
   const transport = (traceId?: string) => invokeNativeRaw<T>(command,
     traceId && ['sync_grades','sync_schedule','fetch_exams'].includes(command) ? { ...args, traceId } : args)
-  return silent ? transport() : observeNativeCall(command, args, transport)
+  if (silent) return transport()
+  // 动态加载诊断映射表，避免让命令摘要字典进入首屏 runtime-bridge 包。
+  const { observeNativeCall } = await import('../utils/diagnostics/commands')
+  return observeNativeCall(command, args, transport)
 }
 
 /**
