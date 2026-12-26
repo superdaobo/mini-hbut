@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "clumsy_bird_hbut",
+  "module_name": "笨鸟先飞",
+  "version": "20261226055148-513079e",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/clumsy_bird_hbut/20261226055148-513079e/bundle.zip",
+  "package_sha256": "fce3bd41c77e2a4a9d4bc87b36ccd60be4f1cefa13d572549757b6686e9b3dc1",
+  "package_size": 29325,
+  "entry_path": "index.html",
+  "published_at": "2026-12-26T05:51:50.613Z",
+  "release_notes": "笨鸟先飞模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/clumsy_bird_hbut/20261226055148-513079e/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "b85d414fda572c1cf9ea0df9123ac702d8143ca786917f0ffba8d6f3099095e1",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798264310,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "TjBjWGrGjn5qe4VGXEkaOIZNrtly88ybcH37N-wx2HJ0OiNziO9GU_057vYLRawV6LmLMlctmfJW-HvkGHKKDA"
+  }
+}

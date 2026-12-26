@@ -1,0 +1,1 @@
+import{i,f as n}from"./runtime-bridge--m_1iW5f.js";const u=async(e,t)=>{if(!i())return null;try{const r=await n("chaoxing_checkin_decode_qr_image",{imageBytes:Array.from(e),mimeType:t||"image/png"});return r&&typeof r.url=="string"&&r.url?{url:r.url}:null}catch{return null}};export{u as decodeIdentityQrImage};

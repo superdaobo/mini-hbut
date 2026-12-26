@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_match3",
+  "module_name": "湖工消消乐",
+  "version": "20261226123630-6f9f6d7",
+  "package_url": "https://hbut.6661111.xyz/modules/main/hbut_match3/20261226123630-6f9f6d7/bundle.zip",
+  "package_sha256": "493424d7c270b97770e6af00e6020f7384e593d8ffb93250e1fec604c942d652",
+  "package_size": 31082,
+  "entry_path": "index.html",
+  "published_at": "2026-12-26T12:36:34.905Z",
+  "release_notes": "湖工消消乐：7x7 交换三消、重力连锁与排行榜",
+  "open_url": "https://hbut.6661111.xyz/modules/main/hbut_match3/20261226123630-6f9f6d7/site/index.html",
+  "channel": "main",
+  "published_channel": "main",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "b85d414fda572c1cf9ea0df9123ac702d8143ca786917f0ffba8d6f3099095e1",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798288594,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "lg4js47A8RC64TsCaTNxYAL9V1B7WE8usQZ_UBZunspoYZ1z4yBUBGLHu0iho3KI2EQNk0oZ-lFCcs44O4xeDQ"
+  }
+}

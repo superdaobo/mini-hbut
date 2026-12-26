@@ -1,0 +1,1 @@
+const e=r=>{const o=typeof r=="string"||typeof r=="number"?String(r).trim():"";return o==="-"?"":o};function i(r){if(!r||typeof r!="object")return"";const o=r,n=e(o.building),t=e(o.location)||e(o.room)||e(o.room_code);return!n||n==="自定义"?t:!t||n===t?n:t.startsWith(n+" ")||!/[0-9０-９]/.test(t)||!/^[a-zA-Z0-9０-９][a-zA-Z0-9０-９ －-]*(?:室|教室)?$/.test(t)?t:n+" "+t}export{i as c};
