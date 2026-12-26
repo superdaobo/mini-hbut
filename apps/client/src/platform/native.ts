@@ -3,6 +3,7 @@ import { invokeNativeRaw } from './raw_invoke'
 import type { NativeEvent, NativeUnlistenFn, NativeWindowLogicalSize } from './types'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { resolveTestAccountNativeResponse } from '../utils/test_account_fixtures.js'
+import { validTrace } from '../utils/diagnostics/schema'
 
 type InvokeArgs = Record<string, unknown> | undefined
 
@@ -66,6 +67,42 @@ const SILENT_NATIVE_COMMANDS = new Set([
   'request_widget_refresh'
 ])
 
+const TRACE_ID_NATIVE_COMMANDS = new Set([
+  'sync_grades',
+  'sync_schedule',
+  'fetch_exams',
+  'fetch_ranking',
+  'fetch_student_info',
+  'fetch_personal_login_access_info',
+  'fetch_classrooms',
+  'fetch_training_plan_options',
+  'fetch_training_plan_jys',
+  'fetch_training_plan_courses',
+  'fetch_calendar_data',
+  'fetch_academic_progress'
+])
+
+// 与 COMMAND_DEBUG_MAP 中已接入的非敏感学术/校园查询保持一致（同步命令在上方集合中）。
+const TRACE_ID_DIAGNOSTIC_COMMANDS = new Set([
+  'electricity_query_account',
+  'school_inbox_fetch',
+  'fetch_weather',
+  'search_library_books',
+  'library_reserve_my_reservations',
+  'chaoxing_fetch_courses',
+  'list_schedule_events_range'
+])
+
+/**
+ * 透传 traceId 的原生命令范围：以诊断映射表中的非敏感业务命令为主，
+ * 额外包含已支持 trace_id 的同步命令；排除敏感凭据、会话与日志轮询命令。
+ */
+const shouldAttachTraceId = (command: string, traceId?: string): traceId is string =>
+  typeof traceId === 'string' &&
+  validTrace(traceId) &&
+  !SILENT_NATIVE_COMMANDS.has(command) &&
+  (TRACE_ID_NATIVE_COMMANDS.has(command) || TRACE_ID_DIAGNOSTIC_COMMANDS.has(command))
+
 /**
  * 统一的原生命令调用入口（支持 Tauri 与 HarmonyOS 宿主，演示账号 100% 离线拦截）。
  */
@@ -100,7 +137,7 @@ export const invokeNative = async <T = unknown>(
     throw new Error(`当前运行时不支持 invoke: ${command}`)
   }
   const transport = (traceId?: string) => invokeNativeRaw<T>(command,
-    traceId && ['sync_grades','sync_schedule','fetch_exams'].includes(command) ? { ...args, traceId } : args)
+    shouldAttachTraceId(command, traceId) ? { ...args, traceId } : args)
   if (silent) return transport()
   // 动态加载诊断映射表，避免让命令摘要字典进入首屏 runtime-bridge 包。
   const { observeNativeCall } = await import('../utils/diagnostics/commands')

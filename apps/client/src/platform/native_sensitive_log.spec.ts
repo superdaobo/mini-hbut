@@ -43,4 +43,37 @@ describe('原生调用只允许白名单摘要', () => {
     expect(logs[1]).toMatchObject({trace_id:logs[0].trace_id,error_code:'TIMEOUT'})
     expect(JSON.stringify(logs)).not.toMatch(/SYNTHETIC|password|token/i)
   })
+  it('passes traceId for fetch_ranking and non-sensitive academic commands but never for silent or auth-token commands',async()=>{
+    const raw = vi.fn().mockResolvedValue({ ok: true, data: [] })
+    vi.stubGlobal('window',{location:{protocol:'tauri:',host:'tauri.localhost'},__TAURI_INTERNALS__:{invoke:raw},dispatchEvent:vi.fn()})
+    const { invokeNative } = await import('./native')
+    const { clearDebugLogs } = await import('../utils/debug_logger')
+    clearDebugLogs()
+    raw.mockClear()
+
+    await invokeNative('fetch_ranking',{ studentId:'2021001', semester:'2026-2027-1' })
+    await invokeNative('electricity_query_account',{ payload:{ room:'101' } })
+    await invokeNative('fetch_weather')
+    await invokeNative('login',{ password:'PRIVATE-PASSWORD' })
+    await invokeNative('bridge_session_token')
+    await invokeNative('diag_get_runtime_snapshot',{ limit:1000 })
+
+    const logs = getDebugLogs().filter(l => l.module !== 'diagnostics' || l.action !== 'log')
+    const rankingLogs = logs.filter(l => l.module === 'academic.ranking')
+    expect(rankingLogs.map(l => l.phase)).toEqual(['start','success'])
+    expect(rankingLogs[0].trace_id).toMatch(/^[0-9a-f]{32}$/)
+    const callFor = (name: string) => raw.mock.calls.find(c => c[0] === name)
+    expect(callFor('fetch_ranking')).toEqual(['fetch_ranking',{ studentId:'2021001', semester:'2026-2027-1', traceId:rankingLogs[0].trace_id }, undefined])
+
+    const electricityTrace = logs.filter(l => l.module === 'electricity')[0].trace_id
+    expect(callFor('electricity_query_account')?.[1]).toMatchObject({ payload:{ room:'101' }, traceId:electricityTrace })
+    const weatherTrace = logs.filter(l => l.module === 'weather')[0].trace_id
+    expect(callFor('fetch_weather')?.[1]).toEqual({ traceId:weatherTrace })
+
+    // 登录与敏感/凭据命令不盲传 traceId
+    expect(callFor('login')).toEqual(['login',{ password:'PRIVATE-PASSWORD' }, undefined])
+    expect(callFor('bridge_session_token')).toBeTruthy()
+    expect(callFor('bridge_session_token')?.[1]).toEqual({})
+    expect(callFor('diag_get_runtime_snapshot')?.[1]).toEqual({ limit:1000 })
+  })
 })
