@@ -167,6 +167,10 @@ pub struct ChaoxingLoginResult {
     pub redirect_url: String,
     pub message: String,
     pub limited_mode: bool,
+    /// 学习通→教务短票（jw_uf）桥接是否就绪；false 表示学习通本体已登录成功，
+    /// 但学校超星教务入口当前维护/异常（学习通课程/资料/签到/通知/预约/课表兜底仍可用）。
+    #[serde(default)]
+    pub academic_bridge_ready: bool,
     pub debug: Vec<String>,
 }
 
@@ -423,6 +427,7 @@ async fn load_chaoxing_login_page(
             "Accept",
             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         )
+        .timeout(Duration::from_secs(12))
         .send()
         .await
         .map_err(|e| format!("学习通登录页请求失败: {}", e))?;
@@ -576,11 +581,35 @@ async fn fetch_portal_user_info_with_retry(
 async fn finalize_chaoxing_login(
     client: &mut HbutClient,
     account_hint: Option<&str>,
-    password_hint: Option<&str>,
+    _password_hint: Option<&str>,
     redirect_hint: Option<&str>,
     debug: &mut Vec<String>,
 ) -> Result<ChaoxingLoginResult, String> {
+    // 每次新的学习通登录先清掉旧教务短票软缓存/熔断与旧 SSO 缓存，避免沿用旧账号状态。
+    HbutClient::invalidate_jw_uf_soft_ttl();
+    modules::chaoxing_sso::invalidate_sso_cache();
+
     client.set_chaoxing_login_mode(true);
+    // 立即同步 .chaoxing.com 关键 Cookie 到学习通各子域（课程/资料/签到/通知/课表/预约）。
+    client.propagate_chaoxing_cookies_to_mooc();
+
+    // 快路径（~0.1s）：先从学习通主站 accountManage 解析已绑定的学号与姓名，
+    // 即使学校超星教务入口 502/超时也能秒级确定身份。
+    let account_profile = match client.fetch_chaoxing_account_profile().await {
+        Ok(profile) => {
+            debug.push(format!(
+                "account_manage_ok student_id={} name={}",
+                profile.student_id, profile.student_name
+            ));
+            Some(profile)
+        }
+        Err(err) => {
+            debug.push(format!("account_manage_skip err={}", err));
+            None
+        }
+    };
+
+    // 有界尝试补齐超星教务短票（单请求 8s 上限，502/超时立即早停并进入 60s 熔断，绝不拖死登录）。
     let bridge_ready = client.ensure_chaoxing_academic_session().await;
     debug.push(format!("chaoxing_bridge_ready={}", bridge_ready));
 
@@ -607,11 +636,22 @@ async fn finalize_chaoxing_login(
     let uid = parse_cookie_value(&merged_cookie, "UID")
         .or_else(|| parse_cookie_value(&merged_cookie, "_uid"));
 
-    let fetched_user = client.fetch_user_info().await.ok();
+    // 仅当教务短票已就绪时才请求教务 xskp 补全院系/专业/班级；
+    // 若教务桥接失败（如 502/超时），跳过无意义的教务页面拉取，避免重复撞墙与卡顿。
+    let fetched_user = if bridge_ready {
+        client.fetch_user_info().await.ok()
+    } else {
+        None
+    };
     let mut resolved_student_id = fetched_user
         .as_ref()
-        .and_then(|u| normalize_student_id_candidate(&u.student_id));
-    if resolved_student_id.is_none() {
+        .and_then(|u| normalize_student_id_candidate(&u.student_id))
+        .or_else(|| {
+            account_profile
+                .as_ref()
+                .and_then(|u| normalize_student_id_candidate(&u.student_id))
+        });
+    if resolved_student_id.is_none() && bridge_ready {
         if let Ok(profile_payload) = client.fetch_student_info().await {
             resolved_student_id = pick_student_id_from_info_payload(&profile_payload);
         }
@@ -620,18 +660,25 @@ async fn finalize_chaoxing_login(
         resolved_student_id = guess_chaoxing_student_id(account_hint, &merged_cookie);
     }
     let student_id = resolved_student_id.ok_or_else(|| {
-        "学习通登录成功，但未解析到有效学号，请先使用融合门户登录一次后再重试".to_string()
+        "学习通登录成功，但未解析到有效学号，请确认学习通已绑定学校学号，或先使用融合门户登录一次后再重试".to_string()
     })?;
     let display_name = fetched_user
         .as_ref()
         .map(|u| u.student_name.clone())
         .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            account_profile
+                .as_ref()
+                .map(|u| u.student_name.clone())
+                .filter(|v| !v.trim().is_empty())
+        })
         .or_else(|| parse_cookie_value(&merged_cookie, "username"))
         .unwrap_or_else(|| student_id.clone());
     debug.push(format!(
-        "finalize student_id={} uid={}",
+        "finalize student_id={} uid={} bridge_ready={}",
         student_id,
-        uid.clone().unwrap_or_default()
+        uid.clone().unwrap_or_default(),
+        bridge_ready
     ));
 
     client.is_logged_in = true;
@@ -646,15 +693,23 @@ async fn finalize_chaoxing_login(
         ..Default::default()
     }));
     client.last_username = Some(student_id.clone());
-    client.last_password = password_hint.map(|v| v.to_string());
+    // 学习通密码与学校融合门户 CAS 密码属于不同账号体系：
+    // 不得把学习通密码写入内存 `last_password` 或覆盖门户 `user_sessions` 密码槽位，
+    // 否则保活/电费/OPAC 会误用学习通密码撞 auth.hbut.edu.cn 导致门户锁定。
+    // 学习通密码由前端独立存入 `chaoxing:<account>` 密钥环键。
+    client.last_password = None;
 
-    // 无密码提示时使用空串（保留 DB 旧值），运行时默认值而非字面量。
-    let password_to_save = password_hint.unwrap_or_default();
+    let scoped_cookies = client.get_cookies();
+    let cookies_to_save = if scoped_cookies.trim().is_empty() {
+        merged_cookie.as_str()
+    } else {
+        scoped_cookies.as_str()
+    };
     let _ = db::save_user_session(
         DB_FILENAME,
         &student_id,
-        &merged_cookie,
-        password_to_save,
+        cookies_to_save,
+        "",
         "",
         None,
         None,
@@ -669,8 +724,13 @@ async fn finalize_chaoxing_login(
         account: account_hint.unwrap_or("").to_string(),
         uid,
         redirect_url: redirect_hint.unwrap_or("").to_string(),
-        message: "学习通登录成功".to_string(),
+        message: if bridge_ready {
+            "学习通登录成功".to_string()
+        } else {
+            "学习通登录成功（超星教务入口暂不可用，学习通模块与课表可用）".to_string()
+        },
         limited_mode: true,
+        academic_bridge_ready: bridge_ready,
         debug: debug.clone(),
     })
 }
@@ -1237,11 +1297,10 @@ pub(crate) async fn chaoxing_qr_confirm_login(
     .await
 }
 
-#[tauri::command]
-pub(crate) async fn chaoxing_password_login(
-    state: State<'_, AppState>,
-    account: String,
-    password: String,
+pub(crate) async fn chaoxing_password_login_with_client(
+    client: &mut HbutClient,
+    account: &str,
+    password: &str,
 ) -> Result<ChaoxingLoginResult, String> {
     let raw_account = account.trim().to_string();
     let raw_password = password.trim().to_string();
@@ -1249,8 +1308,7 @@ pub(crate) async fn chaoxing_password_login(
         return Err("学习通账号和密码不能为空".to_string());
     }
 
-    let mut client = state.client.write().await;
-    let page = load_chaoxing_login_page(&mut client).await?;
+    let page = load_chaoxing_login_page(client).await?;
     let mut debug = page.debug.clone();
     if page.context.need_vcode == "1" {
         return Err("学习通当前要求滑块/验证码，请先在浏览器完成验证后再试".to_string());
@@ -1304,6 +1362,7 @@ pub(crate) async fn chaoxing_password_login(
         .header("X-Requested-With", "XMLHttpRequest")
         .header("Origin", CHAOXING_BASE_URL)
         .header("Referer", &page.login_page_url)
+        .timeout(Duration::from_secs(12))
         .form(&form)
         .send()
         .await
@@ -1340,13 +1399,23 @@ pub(crate) async fn chaoxing_password_login(
         })
         .unwrap_or_default();
     finalize_chaoxing_login(
-        &mut client,
+        client,
         Some(raw_account.as_str()),
         Some(raw_password.as_str()),
         Some(redirect_url.as_str()),
         &mut debug,
     )
     .await
+}
+
+#[tauri::command]
+pub(crate) async fn chaoxing_password_login(
+    state: State<'_, AppState>,
+    account: String,
+    password: String,
+) -> Result<ChaoxingLoginResult, String> {
+    let mut client = state.client.write().await;
+    chaoxing_password_login_with_client(&mut client, &account, &password).await
 }
 
 #[tauri::command]
@@ -1620,3 +1689,7 @@ mod student_id_tests {
         assert_eq!(normalize_student_id_candidate("25102A106"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "auth_live_tests.rs"]
+mod live_tests;

@@ -384,8 +384,17 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
       const chaoxingCreds = await getStoredChaoxingPassword()
       if (!chaoxingCreds) return false
       const targetSid = String(state.studentId.value || '').trim()
-      // #1061：学习通凭据必须属于目标账号，禁止用其他账号凭据重登（防串号）。
-      if (targetSid && String(chaoxingCreds.account || '').trim() !== targetSid) {
+      const storedAccount = String(chaoxingCreds.account || '').trim()
+      const boundSid = String(localStorage.getItem('hbu_cx_bound_sid') || '').trim()
+      // #1061：学习通凭据必须归属目标账号，禁止跨学号串号；
+      // 同时学习通账号常为 11 位手机号（不等于 10 位学号），需核对绑定的学号 hbu_cx_bound_sid，
+      // 并在重登返回后严格核验真实学号 === targetSid。
+      const accountMatchesTarget =
+        !targetSid ||
+        storedAccount === targetSid ||
+        (boundSid !== '' && boundSid === targetSid) ||
+        (boundSid === '' && !isLikelyStudentId(storedAccount))
+      if (!accountMatchesTarget) {
         state.jwxtSessionLastError.value = '本地学习通凭据与目标账号不一致，已跳过自动重登'
         return false
       }
@@ -407,6 +416,7 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
           throw new Error('学习通自动登录返回的账号与目标账号不一致，已拒绝采纳')
         }
         state.studentId.value = sid
+        localStorage.setItem('hbu_cx_bound_sid', sid)
         saveRememberedUsername(sid)
         await persistSessionCookies()
         return true

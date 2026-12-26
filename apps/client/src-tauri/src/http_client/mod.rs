@@ -75,6 +75,7 @@ use crate::{parser, Exam, Grade, LoginPageInfo, ScheduleCourse, UserInfo};
 pub(crate) mod academic;
 mod ai;
 mod auth;
+mod chaoxing_account;
 mod electricity;
 mod library;
 mod qxzkb;
@@ -262,6 +263,15 @@ pub(super) fn looks_like_academic_login_url(url: &str) -> bool {
     let lower = url.to_lowercase();
     lower.contains("authserver/login")
         || (lower.contains("/admin/login") && !lower.contains("/admin/login2"))
+}
+
+/// 判断是否跳转到了超星/教务维护或错误落地页（实测 502 时服务端返回 302 → 200 `/maintenance/502.html`）。
+pub(super) fn looks_like_academic_maintenance_url(url: &str) -> bool {
+    let lower = url.to_lowercase();
+    lower.contains("/maintenance/")
+        || lower.contains("502.html")
+        || lower.contains("503.html")
+        || lower.contains("/admin/loginfailpage")
 }
 
 /// CAS 登录页判定（唯一权威入口，禁止各文件自写 `contains("authserver/login")`）。

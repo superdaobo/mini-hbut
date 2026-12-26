@@ -18,11 +18,13 @@ import {
 export { normalizeGamePlatformConfig }
 
 /**
- * #1016：GitCode raw 预览域会对新提交的 JSON 返回 403「暂不支持预览」。
- * 优先使用 API v5 的匿名 raw 接口（线上已验证 200 + CORS），旧地址保留备选。
- * 成功且内容变化才写本地快照；不得因预览域 403 丢失 NAS 主域新配置。
+ * 远程配置拉取源优先级：
+ * 1. 自有后端权威直出源（mini.hbut.site/school/remote-config.json）：Dashboard 保存即毫秒级生效，零 GitCode 缓存延迟；
+ * 2. GitCode API v5 匿名 raw 接口（#1016 已验证 200 + CORS，用于后端不可达时容灾兜底，并兼容历史版本）；
+ * 3. GitCode raw / gh-proxy 末级兜底。
  */
 export const REMOTE_CONFIG_URLS = [
+  `${PRIMARY_BACKEND_ORIGIN}/school/remote-config.json`,
   'https://api.gitcode.com/api/v5/repos/superdaobo/mini-hbut-config/raw/remote_config.json?ref=main',
   'https://raw.gitcode.com/superdaobo/mini-hbut-config/raw/main/remote_config.json',
   'https://gh-proxy.com/https://raw.gitcode.com/superdaobo/mini-hbut-config/raw/main/remote_config.json'

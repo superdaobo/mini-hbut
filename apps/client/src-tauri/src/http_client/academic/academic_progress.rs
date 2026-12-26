@@ -16,6 +16,13 @@ impl HbutClient {
         let html = loop {
             let response = self.client.get(&base_url).send().await?;
             let final_url = response.url().to_string();
+            if looks_like_academic_maintenance_url(&final_url) {
+                return Ok(serde_json::json!({
+                    "success": false,
+                    "error": "超星教务入口当前维护或异常（502），请稍后重试或使用融合门户登录",
+                    "need_login": false
+                }));
+            }
             if looks_like_academic_login_url(&final_url) {
                 if self.prefer_chaoxing_jwxt
                     && !repaired
