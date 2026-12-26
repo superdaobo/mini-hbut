@@ -460,6 +460,8 @@
       <div class="section-head">
         <h3>{{ t('settings.debug.title') }}</h3>
         <div class="debug-head-actions">
+          <button class="mini-btn btn-ripple" @click="reportOpen = true">{{ dt('submit') }}</button>
+          <button class="mini-btn btn-ripple" @click="exportDiagnostics">{{ dt('export') }}</button>
           <button class="mini-btn btn-ripple" @click="refreshDebugPanel">{{ t('settings.debug.btn.refresh') }}</button>
           <button class="mini-btn btn-ripple" @click="handleCopyDebugLogs">{{ t('settings.debug.btn.copy') }}</button>
           <button class="mini-btn btn-ripple danger" @click="handleClearDebugPanel">{{ t('settings.debug.btn.clear') }}</button>
@@ -499,6 +501,15 @@
         <span class="status-pill">{{ t('settings.debug.stats.errors') }}{{ debugStats.errors }}</span>
       </div>
 
+      <ProblemReportDialog v-if="reportOpen" :trace-id="debugTrace" @close="reportOpen = false" @login="reportLogin" />
+      <div class="diagnostic-filters">
+        <label>{{ dt('module') }} <select v-model="debugModule"><option value="">{{ dt('any') }}</option><option v-for="m in debugModules" :key="m">{{ m }}</option></select></label>
+        <label>{{ dt('origin') }} <select v-model="debugOrigin"><option value="">{{ dt('any') }}</option><option v-for="o in ['web','rust','harmony','server']" :key="o">{{ o }}</option></select></label>
+        <input v-model="debugKeyword" type="search" :placeholder="dt('keyword')" :aria-label="dt('keyword')" />
+        <input v-model="debugTrace" type="search" :placeholder="dt('trace')" :aria-label="dt('trace')" />
+        <label><input v-model="warningsOnly" type="checkbox" /> {{ dt('warnings') }}</label>
+        <label><input v-model="showNetwork" type="checkbox" /> {{ dt('network') }}</label>
+      </div>
       <div class="debug-filter-row">
         <button
           v-for="option in debugLevelOptions"
@@ -513,12 +524,19 @@
 
       <div ref="debugPanelRef" class="debug-log-panel">
         <article v-for="item in filteredDebugLogs" :key="item.id" class="debug-log-item" :class="`lvl-${item.level}`">
-          <header class="debug-log-head">
+          <button type="button" class="diagnostic-summary" :aria-expanded="expanded.has(item.id)" @click="toggleEvent(item.id)">
             <span class="debug-time">{{ formatDebugTime(item.ts) }}</span>
-            <span class="debug-level">{{ String(item.level || 'log').toUpperCase() }}</span>
-            <span class="debug-scope">{{ item.scope }}</span>
-          </header>
-          <p class="debug-message">{{ item.message }}</p>
+            <span class="debug-level">{{ item.level.toUpperCase() }}</span>
+            <span class="debug-scope">{{ item.module }}</span><span>{{ item.action }} / {{ item.phase }}</span>
+            <span v-if="item.duration_ms != null">{{ item.duration_ms }} ms</span><code v-if="item.error_code">{{ item.error_code }}</code>
+            <span class="debug-message">{{ item.message }}</span>
+          </button>
+          <div v-if="expanded.has(item.id)" class="diagnostic-detail">
+            <code>event_id: {{ item.event_id }}</code>
+            <div v-if="item.trace_id"><code>trace_id: {{ item.trace_id }}</code>
+              <button class="mini-btn" @click="filterTrace(item.trace_id)">{{ dt('filterTrace') }}</button></div>
+            <pre>{{ JSON.stringify({origin:item.origin, status_code:item.status_code, data:item.data}, null, 2) }}</pre>
+          </div>
         </article>
         <p v-if="!filteredDebugLogs.length" class="hint">{{ t('settings.debug.empty') }}</p>
       </div>
