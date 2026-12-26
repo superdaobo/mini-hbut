@@ -616,3 +616,12 @@
     justify-content: center;
   }
 }
+
+/* Structured diagnostics only: preserve the boot panel and other Settings surfaces. */
+.diagnostic-filters, .diagnostic-summary { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem }
+.diagnostic-filters label { display:inline-flex; align-items:center; gap:.3rem }
+.diagnostic-filters select,.diagnostic-filters input[type=search] { font:inherit; color:var(--ui-text); background:var(--ui-surface); border:1px solid var(--ui-muted); border-radius:.4rem; padding:.35rem; max-width:100% }
+.diagnostic-summary { width:100%; cursor:pointer; text-align:start; background:none; border:0; font:inherit; color:inherit; padding:.2rem }
+.diagnostic-summary .debug-message { flex-basis:100% }
+.diagnostic-detail { padding:.45rem; overflow-wrap:anywhere }
+.diagnostic-detail pre { white-space:pre-wrap; word-break:break-word; font-size:.8rem; margin:.35rem 0 }
