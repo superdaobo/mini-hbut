@@ -122,7 +122,7 @@
                      @open="openFocusItem" @silence="silenceFocus" />
 
       <div class="home-col-left">
-        <HomeAgenda v-if="isLoggedIn" ref="agendaPanel" :days="agendaDays" :minute="agendaMinute"
+        <HomeAgenda v-if="isLoggedIn" ref="agendaPanel" :days="displayDays" :minute="agendaMinute"
                     :layout="homeLayout" :pocket-mode="pocketMode" v-model:pocket-tab="pocketTab"
                     @edit="openQuickEntryEditor" @search="openHomeSearch"
                     :teacher="isTeacherHome" :today-i18n="todayI18n" :exams="agendaExams"

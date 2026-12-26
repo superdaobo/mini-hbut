@@ -19,10 +19,10 @@ async function copyRoom() {
 </script>
 
 <template>
-  <TModal visible :title="date + ' · ' + item.start + '\u2060–\u2060' + item.end" @close="emit('close')">
+  <TModal visible :title="date + ' · ' + (item.start || t('schedule.exam.timeTbd')) + (item.end ? '\u2060–\u2060' + item.end : '')" @close="emit('close')">
     <div class="agenda-detail">
-      <h3>{{ item.name }}</h3>
-      <TeacherTodayCard v-if="teacher && !item.isEvent" :course="item" variant="muted" />
+      <h3>{{ item.kind === 'exam' ? t('exam.title') + ' · ' : '' }}{{ item.name }}</h3>
+      <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
       <template v-else>
         <p v-if="item.room && item.room !== '-'">
           <i class="fas fa-map-marker-alt" aria-hidden="true"></i> {{ item.room }}

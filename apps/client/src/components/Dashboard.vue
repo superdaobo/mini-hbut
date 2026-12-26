@@ -820,7 +820,7 @@ const {
 
 const {
   answer: homeAnswer, chips: answerChips, resultSections, focusItems, mutedKinds,
-  titles: homeTitles, silenceFocus, restoreFocus, agendaExams
+  titles: homeTitles, silenceFocus, restoreFocus, agendaExams, displayDays
 } = useHomeInsights({
   account: () => props.isLoggedIn ? String(props.studentId || '') : '',
   teacher: isTeacherHome, modules: searchModules, search: showHomeSearch,

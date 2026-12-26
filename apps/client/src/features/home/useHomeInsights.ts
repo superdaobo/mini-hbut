@@ -3,7 +3,7 @@ import type { HomeSearchSection } from '../../utils/home_search.js'
 import { isTestAccountSession, isTestAccountStudentId } from '../../utils/test_account.js'
 import { showToast } from '../../utils/toast'
 import { homeAnswer, type HomeCourse } from './homeAnswers'
-import type { AgendaDay } from './agenda'
+import { mergeAgendaExams, type AgendaDay } from './agenda'
 import { type HomeEntry, localizeSearchCatalog } from './homeCatalog'
 import { currentHomeSnapshot, readHomeSnapshot, type HomeScope, type HomeSnapshot } from './homeSnapshot'
 import { useClassroomDeadline } from '../academic/useClassroomDeadline'
@@ -50,6 +50,10 @@ export function useHomeInsights(options: Options) {
     preferences.value = readFocusPreferences(storageKey.value, now.value)
     snapshot.value = scope.value.sid ? readHomeSnapshot(scope.value, search.value, now.value) : undefined
   }
+  const onExamCache = (event: Event) => {
+    const key = (event as CustomEvent<{ key?: string }>).detail?.key
+    if (!scope.value.demo && scope.value.sid && key?.startsWith('exams:' + scope.value.sid + ':')) refresh()
+  }
   const onData = (event: Event) => {
     const sid = (event as CustomEvent).detail?.studentId
     if (scope.value.demo || !sid || sid !== scope.value.sid) return
@@ -66,6 +70,7 @@ export function useHomeInsights(options: Options) {
     active = true
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('hbu-notify-snapshot-updated', onData)
+    window.addEventListener('hbu-exam-cache-updated', onExamCache)
     window.addEventListener('focus', refresh)
     refresh()
   }
@@ -73,6 +78,7 @@ export function useHomeInsights(options: Options) {
     active = false
     document.removeEventListener('visibilitychange', refresh)
     window.removeEventListener('hbu-notify-snapshot-updated', onData)
+    window.removeEventListener('hbu-exam-cache-updated', onExamCache)
     window.removeEventListener('focus', refresh)
     snapshot.value = undefined
   }
@@ -136,5 +142,10 @@ export function useHomeInsights(options: Options) {
   })
 
   const agendaExams = computed(() => current.value?.examsComplete ? current.value.exams : undefined)
-  return { answer, chips, resultSections, focusItems, mutedKinds, titles, silenceFocus, restoreFocus, agendaExams }
+  const displayDays = computed(() => {
+    const days = options.days.value
+    if (teacher.value || !scope.value.allowed.has('exams')) return days
+    return mergeAgendaExams(days, current.value?.agendaEntries ?? [], !!current.value?.examsComplete)
+  })
+  return { displayDays, answer, chips, resultSections, focusItems, mutedKinds, titles, silenceFocus, restoreFocus, agendaExams }
 }

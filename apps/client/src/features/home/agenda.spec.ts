@@ -1,9 +1,38 @@
 import { describe, expect, it } from 'vitest'
-import { agendaDate, buildHomeAgenda } from './agenda'
+import { examWindow } from '../../domain/examTime'
+import { planForDay } from './agendaNow'
+import { agendaDate, buildHomeAgenda, mergeAgendaExams } from './agenda'
 
 const base = { today: '2026-03-08', week: 1, complete: true, courses: [], events: [] }
 const first = { name: '设计', teacher: '张', room: '一教 101', weekday: 7, period: 1 }
 const work = { id: 9, title: '答辩', date: '2026-03-08', start_time: '10:00', end_time: '11:00' }
+
+describe('考试日程', () => {
+  const exam = (time: string) => ({ ...examWindow(base.today, time)!, name: '物理', location: '教三' })
+  it('只有考试时按分钟显示，切换布局重复计算不改变原数据', () => {
+    const days = buildHomeAgenda(base)
+    const rows = [exam('09:10-10:50')]
+    for (let i = 0; i < 3; i++) {
+      const result = mergeAgendaExams(days, rows, true)
+      const plan = planForDay(result, '', new Date(2026, 2, 8, 9, 20), rows)
+      expect(plan).toMatchObject({ mode: 'during', minutes: 90, gap: null,
+        primary: { kind: 'exam', name: '物理', start: '09:10', end: '10:50', room: '教三' } })
+      expect(result[0].items).toHaveLength(1)
+    }
+    expect(days[0].items).toEqual([])
+  })
+  it('同名不同场、重叠课程和个人事项共存，重复考试去重', () => {
+    const days = buildHomeAgenda({ ...base, courses: [first], events: [work] })
+    const rows = [exam('13:00-15:00'), exam('08:30-10:30'), exam('08:30-10:30')]
+    expect(mergeAgendaExams(days, rows, true)[0].items.map(i => i.kind))
+      .toEqual(['course', 'exam', 'event', 'exam'])
+  })
+  it('残缺记录不抹去已知场次或虚构时间', () => {
+    const [day] = mergeAgendaExams(buildHomeAgenda(base), [exam(''), exam('15:00')], false)
+    expect(day.complete).toBe(false)
+    expect(day.items.map(item => [item.start, item.end])).toEqual([['15:00', ''], ['', '']])
+  })
+})
 
 describe('滚动七天安排', () => {
   it('跨周按各自的单双周过滤，周日不会拿旧周一的课填给明天', () => {

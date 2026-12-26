@@ -127,6 +127,9 @@ describe('本地即时查询', () => {
     const partial = snapshot()
     expect(partial.examsComplete).toBe(false)
     expect(partial.exams).toHaveLength(2)
+    expect(partial.agendaEntries?.map(item => item.name)).toEqual(['已结束', '明天', '今天'])
+    expect(readHomeSnapshot({ ...scope, allowed: new Set() }, false, now).agendaEntries).toBeUndefined()
+    expect(readHomeSnapshot({ ...scope, sid: 'B' }, false, now).agendaEntries).toBeUndefined()
   })
   it('按时间排序并过滤刚结束的考试；更新的空结果覆盖旧考场', () => {
     cache('exams:A:current', { data: exams }, now - hour)
