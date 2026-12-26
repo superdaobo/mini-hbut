@@ -12,21 +12,24 @@ const previewTokenRe = /<!--[^]*?(?:-->|$)|<(script|style|svg|math|iframe|templa
 
 /** 不引入全文 Markdown/KaTeX。标签只由本函数生成，远端属性和链接目标从不进入摘要。 */
 export function inlineNoticePreview(source: string) {
-  const tokens: string[] = []
-  const keep = (html: string) => '\u0000' + (tokens.push(html) - 1) + '\u0000'
+  const tokens: Array<{ html: string; plain: string }> = []
+  const keep = (html: string, plain = '') => '\u0000' + (tokens.push({ html, plain }) - 1) + '\u0000'
   const sourceText = source.slice(0, 8192).replace(/\u0000/g, '')
     .replace(/^\s*(?:`{3,}|~{3,})[^\n]*$/gm, ' ')
     .replace(previewTokenRe, (match, _rawBlock, code, htmlCode, linkText, slash, tag) => {
       if (_rawBlock !== undefined || match.startsWith('<!--')) return ' '
-      if (code !== undefined) return keep('<code>' + escape(code) + '</code>')
-      if (htmlCode !== undefined) return keep('<code>' + escape(decode(htmlCode)) + '</code>')
+      if (code !== undefined) return keep('<code>' + escape(code) + '</code>', decode(code))
+      if (htmlCode !== undefined) {
+        const text = decode(htmlCode)
+        return keep('<code>' + escape(text) + '</code>', text)
+      }
       if (linkText !== undefined) return linkText
       const name = String(tag).toLowerCase()
       if (!inlineTags.includes(name)) return blockTags.has(name) ? ' ' : ''
-      return keep(name === 'br' ? '<br>' : '<' + slash + name + '>')
+      return name === 'br' ? keep('<br>', ' ') : keep('<' + slash + name + '>')
     })
     .replace(/^[ \t]*(?:(?:>[ \t]*|#{1,6}(?:[ \t]+|$)|(?:[-+*]|\d+[.)])[ \t]+))+/gm, '')
-  const html = escape(decode(sourceText))
+  const formatted = escape(decode(sourceText))
     .replace(/\*\*\*([^\n]+?)\*\*\*|___([^\n]+?)___/g, (_, a, b) => '<strong><em>' + (a ?? b) + '</em></strong>')
     .replace(/\*\*([^\n]+?)\*\*|__([^\n]+?)__/g, (_, a, b) => '<strong>' + (a ?? b) + '</strong>')
     .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
@@ -34,7 +37,11 @@ export function inlineNoticePreview(source: string) {
     .replace(/~~([^~\n]+)~~/g, '<s>$1</s>')
     .replace(/\*\*|__/g, '') // Inline code is still a protected token here.
     .replace(/\s+/g, ' ').trim()
-    .replace(/\u0000(\d+)\u0000/g, (_, i) => tokens[Number(i)])
-  const plain = decode(html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()
+  const html = formatted.replace(/\u0000(\d+)\u0000/g, (_, i) => tokens[Number(i)].html)
+  // plain 与 html 同源同步构造，绝不从 HTML 反剥标签或对整段 HTML 二次 decode。
+  const plain = ['<strong><em>', '</em></strong>', '<strong>', '</strong>', '<em>', '</em>', '<s>', '</s>']
+    .reduce((text, tag) => text.split(tag).join(''), formatted)
+    .replace(/\u0000(\d+)\u0000/g, (_, i) => ' ' + tokens[Number(i)].plain + ' ')
+    .replace(/\s+/g, ' ').trim()
   return { plain, html }
 }

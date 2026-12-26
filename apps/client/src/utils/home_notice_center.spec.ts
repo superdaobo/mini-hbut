@@ -79,4 +79,7 @@ it('保留未闭合标签后的说明，丢弃孤立强调标记但保留代码�
   expect(inlineNoticePreview('**未闭合 `a__b **`').html).toBe('未闭合 <code>a__b **</code>')
   expect(inlineNoticePreview('<code>a__b **</code>').html).toBe('<code>a__b **</code>')
   expect(inlineNoticePreview('__未闭合').plain).toBe('未闭合')
+  expect(inlineNoticePreview('`<script>`').html).toBe('<code>&lt;script&gt;</code>')
+  expect(inlineNoticePreview('`<script>`').plain).toBe('<script>')
+  expect(inlineNoticePreview('<scr<script>ipt>')).toEqual({ plain: 'ipt&gt;', html: 'ipt&gt;' })
 })
