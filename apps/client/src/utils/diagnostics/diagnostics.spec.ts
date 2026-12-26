@@ -59,7 +59,34 @@ describe('panel and manifest',()=>{
     const meta=JSON.parse(packed.metaJson), lines=gunzipSync(packed.bytes).toString().trim().split('\n').map(s=>JSON.parse(s))
     expect(lines.map(r=>r.event_id)).toEqual([id,rid])
     expect(meta).toMatchObject({client_report_id:bid,user_message:'issue',entry_count:2,time_range:{start_ts:100,end_ts:300},trace_id:trace,bundle_sha256:createHash('sha256').update(packed.bytes).digest('hex')})
+    expect(meta.schema_version).toBe(1)
     await expect(packBundle(bundle,{userMessage:'a'.repeat(2001)})).rejects.toThrow('MESSAGE_TOO_LONG')
+  })
+  it('preserves trace_id from native runtime logs and backfills missing web trace_id by event_id',async()=>{
+    const nativeTrace='b'.repeat(32), rustOnlyId=newEventId(), sharedId=newEventId(), missingTraceId=newEventId()
+    const snapshot={ok:true,logs:[
+      {event_id:rustOnlyId,origin:'rust',ts:50,trace_id:nativeTrace,message:'rust trace'},
+      {event_id:rustOnlyId,origin:'rust',ts:50,trace_id:'not-a-valid-trace',message:'duplicate'},
+      {event_id:sharedId,traceId:nativeTrace,ts:150,message:'legacy camelCase trace'},
+      {event_id:missingTraceId,origin:'rust',ts:200,trace_id:'short',message:'invalid trace dropped'}
+    ]}
+    const web=[
+      {...front(),event_id:sharedId,id:sharedId,ts:150,trace_id:undefined},
+      front()
+    ]
+    const bundle=assembleBundle(web,snapshot)
+    expect(bundle.schema_version).toBe(1)
+    expect(Object.keys(bundle).sort()).toEqual(['logs','manifest','schema_version'])
+    const packed=await packBundle(bundle,{userMessage:'trace 保留'})
+    const meta=JSON.parse(packed.metaJson)
+    const lines=gunzipSync(packed.bytes).toString().trim().split('\n').map(s=>JSON.parse(s))
+    expect(lines.map(r=>r.ts)).toEqual([50,100,150,200])
+    expect(lines[0]).toMatchObject({event_id:rustOnlyId,trace_id:nativeTrace,origin:'rust'})
+    expect(lines[1].trace_id).toBe(trace)
+    expect(lines[2]).toMatchObject({event_id:sharedId,trace_id:nativeTrace})
+    expect(lines[3]).not.toHaveProperty('trace_id')
+    expect(meta.manifest).not.toHaveProperty('trace_summary')
+    expect(meta.manifest).toEqual({...bundle.manifest,omitted_count:0})
   })
   it('accepts an empty message without occurredAt and preserves dates/epoch in optional notes',async()=>{
     const bundle=assembleBundle([],null), t=Date.now()
