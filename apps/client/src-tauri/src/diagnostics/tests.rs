@@ -402,3 +402,68 @@ async fn redirects_do_not_forward_signed_multipart() {
     assert_eq!(e.status, 307);
     assert!(other.received_requests().await.unwrap().is_empty());
 }
+
+/// Optional inter-repository contract. Only a numeric synthetic loopback port is accepted.
+/// The gateway fixture provides a public reverse-verification vector; no OS keyring is used.
+#[tokio::test]
+#[ignore = "run via the gateway tests/test_wave2_integration.py with a loopback fixture"]
+async fn wave2_loopback_upload() {
+    use mini_hbut_core::school_verify::flow::VerifyInput;
+    let port: u16 = std::env::var("MH_INT_LOOPBACK_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+    let data: Value =
+        serde_json::from_str(&std::env::var("MH_INT_PUBLIC_FIXTURE").unwrap()).unwrap();
+    let signature: [u8; 64] = URL_SAFE_NO_PAD
+        .decode(data["signature"].as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let compact = data["jwk"].as_str().unwrap();
+    let jwk: Value = serde_json::from_str(compact).unwrap();
+    assert_eq!(sign::sha(compact.as_bytes()), data["key_hash"]);
+    let canonical = format!(
+        "diag-upload-v1|int-device|9900000101|{}|{}|12|{}",
+        data["key_hash"].as_str().unwrap(),
+        "1".repeat(32),
+        sign::sha(b"reverse-contract")
+    );
+    assert_eq!(data["canonical"], canonical);
+    DeviceKey::verify_with_public_key(jwk["x"].as_str().unwrap(), canonical.as_bytes(), &signature)
+        .unwrap();
+    let input = VerifyInput {
+        student_id: "9900000101".into(),
+        student_name: "端点同学".into(),
+        campus_cookie: "JSESSIONID=LOCAL_FIXTURE_ONLY; route=fixture".into(),
+    };
+    let key = DeviceKey::generate();
+    let client = http(&base).unwrap();
+    let bundle = Bundle::new(
+        data["meta"].to_string(),
+        None,
+        Some(data["gzip"].as_str().unwrap().to_owned()),
+    )
+    .unwrap();
+    let submit_once = || {
+        submit(
+            &client,
+            &base,
+            &bundle,
+            &key,
+            &input.student_id,
+            true,
+            || async { true },
+            || super::upload::bind(&client, &base, &key, &input),
+        )
+    };
+    let first = submit_once().await.unwrap();
+    assert_eq!(first["auth_via"], "school_verify");
+    assert_eq!(first["duplicate"], false);
+    let second = submit_once().await.unwrap();
+    assert_eq!(second["auth_via"], "existing_binding");
+    assert_eq!(second["duplicate"], true);
+    assert_eq!(first["report_no"], second["report_no"]);
+    println!("WP_INT_RECEIPT={}", first["report_no"].as_str().unwrap());
+}

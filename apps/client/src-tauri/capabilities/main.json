@@ -101,6 +101,8 @@
     "allow-delete-remembered-credential",
     "allow-delete-saved-account",
     "allow-delete-schedule-event",
+    "allow-diag-get-runtime-snapshot",
+    "allow-diag-upload-diagnostic-report",
     "allow-download-deyihei-font",
     "allow-download-deyihei-font-payload",
     "allow-download-remote-font-payload",

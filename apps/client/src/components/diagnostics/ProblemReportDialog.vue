@@ -74,11 +74,24 @@ function close(){if(!busy.value) emit('close')}
   </dialog>
 </template>
 <style scoped>
-.report-dialog { color:var(--text-primary,CanvasText);background:var(--bg-primary,Canvas);border:1px solid var(--border-color,#888);border-radius:1rem;padding:1.25rem;width:min(32rem,90vw);max-height:85dvh;overflow:auto;box-sizing:border-box }
-.report-dialog::backdrop {background:rgba(20,28,40,.55)}
-header,footer {display:flex;gap:.75rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
-label {display:grid;gap:.35rem;margin-top:.9rem;font-weight:600} textarea,input,button {font:inherit;color:inherit}
-textarea,input {border:1px solid #999;border-radius:.35rem;padding:.5rem;background:transparent}
-small {display:block;text-align:end}.receipt {display:block;font:700 1.4rem monospace;margin:.75rem 0;user-select:all;overflow-wrap:anywhere}
-button {border:1px solid #999;border-radius:.5rem;padding:.45rem .7rem;background:transparent;cursor:pointer}button:disabled{opacity:.55;cursor:default}
+.report-dialog {
+  position: fixed; inset: 0; margin: auto; box-sizing: border-box;
+  width: min(32rem, calc(100vw - 2rem)); max-height: min(85dvh, 46rem);
+  height: fit-content; overflow: auto; overscroll-behavior: contain;
+  color: var(--text-primary, CanvasText); background: var(--bg-primary, Canvas);
+  border: 1px solid var(--border-color, #94a3b8); border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem); box-shadow: 0 18px 52px #10182835;
+}
+.report-dialog::backdrop { background: rgb(20 28 40 / 55%); }
+header, footer { display: flex; gap: .65rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+header h3 { font-size: 1.125rem; font-weight: 700; }
+label { display: grid; gap: .35rem; margin-top: .9rem; font-weight: 600; }
+textarea, input, button { font: inherit; color: inherit; }
+textarea, input { min-width: 0; border: 1px solid var(--border-color, #94a3b8); border-radius: .5rem; padding: .5rem; background: transparent; font-weight: 400; }
+small { display: block; text-align: end; color: var(--text-secondary, GrayText); }
+p { margin-block: .5rem; line-height: 1.5; } footer { margin-top: 1rem; }
+.receipt { display: block; font: 700 1.4rem monospace; margin: .75rem 0; user-select: all; overflow-wrap: anywhere; }
+button { border: 1px solid var(--border-color, #94a3b8); border-radius: .5rem; padding: .45rem .7rem; cursor: pointer; }
+footer button[type="submit"]:enabled { color: white; background: #175aba; border-color: #175aba; }
+button:disabled { opacity: .55; cursor: default; }
 </style>
