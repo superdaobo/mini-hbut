@@ -23,6 +23,8 @@ export { normalizeGamePlatformConfig }
  * 成功且内容变化才写本地快照；不得因预览域 403 丢失 NAS 主域新配置。
  */
 export const REMOTE_CONFIG_URLS = [
+  // 后端直出为主；GitCode API、raw 及代理按原顺序兜底。
+  `${PRIMARY_BACKEND_ORIGIN}/school/remote-config.json`,
   'https://api.gitcode.com/api/v5/repos/superdaobo/mini-hbut-config/raw/remote_config.json?ref=main',
   'https://raw.gitcode.com/superdaobo/mini-hbut-config/raw/main/remote_config.json',
   'https://gh-proxy.com/https://raw.gitcode.com/superdaobo/mini-hbut-config/raw/main/remote_config.json'

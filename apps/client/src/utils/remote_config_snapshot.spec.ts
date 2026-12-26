@@ -147,6 +147,62 @@ describe('remote config snapshot persistence', () => {
     )
   })
 
+  it.each([{announcements:{}}, {ocr:{enabled:false}}, {announcements:{ticker:[],pinned:[],list:[],confirm:null}}])(
+    'skips a truncated primary 200 and only commits complete GitCode announcements: %j', async partial => {
+      const old = {announcements:{ticker:[],pinned:[],list:[{id:'still-good'}],confirm:[]}}
+      storage.setItem(SNAPSHOT_KEY, JSON.stringify(old))
+      const next = {announcements:{...old.announcements,list:[{id:'validated-fallback'}]}}
+      const requests:string[] = []
+      vi.stubGlobal('fetch', vi.fn(async (url:string) => {
+        requests.push(url)
+        // Even immediately before the fallback response arrives, the old snapshot is intact.
+        expect(JSON.parse(storage.getItem(SNAPSHOT_KEY)!)).toEqual(old)
+        return {ok:true, json:async () => new URL(url).hostname === 'api.gitcode.com' ? next : partial}
+      }))
+      const {fetchRemoteConfig} = await import('./remote_config')
+      const cfg = await fetchRemoteConfig({force:true})
+      expect(requests.length).toBe(2)
+      expect(requests[0]).toContain('/school/remote-config.json')
+      expect(requests[1]).toContain('api.gitcode.com')
+      expect(cfg.announcements).toEqual(next.announcements)
+      expect(JSON.parse(storage.getItem(SNAPSHOT_KEY)!).announcements).toEqual(next.announcements)
+    })
+
+  it('retains the exact last-known good snapshot if every remote returns a partial 200',async()=>{
+    const old=JSON.stringify({announcements:{ticker:[],pinned:[],list:[{id:'unchanged'}],confirm:[]}})
+    storage.setItem(SNAPSHOT_KEY,old)
+    vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({announcements:{list:[]}})})))
+    const {refreshRemoteConfigFromNetwork}=await import('./remote_config')
+    const result=await refreshRemoteConfigFromNetwork({emitEvent:false})
+    expect(result.source).toBe('snapshot')
+    expect(result.config?.announcements.list).toEqual([{id:'unchanged'}])
+    expect(storage.getItem(SNAPSHOT_KEY)).toBe(old)
+  })
+
+  it('keeps independent announcements during offline package/default fallback, but honors a verified empty withdrawal', async()=>{
+    const old={ticker:[],pinned:[],list:[{id:'saved'}],confirm:[]}
+    storage.setItem('hbu_announcement_snapshot', JSON.stringify(old))
+    let valid=false
+    vi.stubGlobal('window',new EventTarget())
+    vi.stubGlobal('fetch', vi.fn(async (url:string)=>({ok:true, json:async()=>
+      url.startsWith('/') ? {ocr:{enabled:true}} : valid ? {announcements:{ticker:[],pinned:[],list:[],confirm:[]}} : {announcements:{}}})))
+    const {ref}=await import('vue')
+    const {createRemoteConfigCoordinator}=await import('../app/coordinators/RemoteConfigCoordinator')
+    const state={announcementData:ref(old),remoteConfig:ref(null), blockingAnnouncement:ref(null),
+      showBlockingAnnouncement:ref(false),blockingAnnouncementHtml:ref(''),showForceUpdate:ref(false),forceUpdateInfo:ref(null),mutable:{}}
+    const c=createRemoteConfigCoordinator({state} as unknown as import('../app/contracts/runtime').AppRuntime)
+    await c.applyRemoteConfig()
+    expect(state.announcementData.value.list).toEqual([{id:'saved'}])
+    expect(JSON.parse(storage.getItem('hbu_announcement_snapshot')!)).toEqual(old)
+    expect(storage.getItem(SNAPSHOT_KEY)).toBeNull()
+    valid=true
+    const {refreshRemoteConfigFromNetwork}=await import('./remote_config')
+    expect((await refreshRemoteConfigFromNetwork({emitEvent:false})).source).toBe('remote')
+    await c.applyRemoteConfig()
+    expect(state.announcementData.value.list).toEqual([])
+    expect(JSON.parse(storage.getItem('hbu_announcement_snapshot')!).list).toEqual([])
+  })
+
   it('exports stable fingerprint helper', async () => {
     const { remoteConfigFingerprint, normalizeRemoteConfig } = await import('./remote_config.js')
     const a = remoteConfigFingerprint({ chaoxing_class: { invite_code: '1' } })
@@ -154,4 +210,5 @@ describe('remote config snapshot persistence', () => {
     expect(a).toBe(b)
     expect(a.length).toBeGreaterThan(10)
   })
+
 })

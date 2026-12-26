@@ -103,6 +103,8 @@ fn main() {
         "delete_remembered_credential",
         "delete_saved_account",
         "delete_schedule_event",
+        "diag_get_runtime_snapshot",
+        "diag_upload_diagnostic_report",
         "download_deyihei_font",
         "download_deyihei_font_payload",
         "download_remote_font_payload",

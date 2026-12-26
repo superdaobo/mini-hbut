@@ -44,7 +44,12 @@ import {
   subscribeDebugLogs
 } from '../utils/debug_logger'
 // #991 / #992：启动诊断（启动页阶段证据 + 主线程冻结 + 资源加载失败清单）
+import { filterEvents, nearBottom } from '../utils/diagnostics/panel'
+import { copyDiagnosticText, useDiagnosticText } from '../utils/diagnostics/messages'
+import { exportBundle } from '../utils/diagnostics/bundle'
+import ProblemReportDialog from './diagnostics/ProblemReportDialog.vue'
 import { formatBootDiagnosticsReport } from '../utils/boot_diagnostics'
+import { isTestAccountSession, clearTestAccountSession } from '../utils/test_account.js'
 import {
   getNightModePreference,
   resolveNightModeDark,
@@ -64,7 +69,8 @@ const tr = (key, params = {}) => {
   )
 }
 
-const emit = defineEmits(['back', 'openWorkspaceLayout'])
+const emit = defineEmits(['back', 'openWorkspaceLayout', 'logout', 'switch-mode'])
+const {dt} = useDiagnosticText()
 
 // #627：扫一扫登录入口需要 IdentityCoordinator（由 App.vue 注入；web 预览等环境为 null）
 const props = defineProps({
@@ -166,18 +172,34 @@ let backendAutoApplyTimer = null
 let backendAutoApplying = false
 const debugLogs = ref([])
 const debugFilter = ref('all')
+const debugModule = ref(''), debugOrigin = ref(''), debugKeyword = ref(''), debugTrace = ref('')
+const showNetwork = ref(false), warningsOnly = ref(false), reportOpen = ref(false)
+const expanded = ref(new Set())
+const debugModules = computed(() => [...new Set(debugLogs.value.map(row => row.module))].sort())
+const toggleEvent = (id) => { if (expanded.value.has(id)) expanded.value.delete(id); else expanded.value.add(id) }
+const filterTrace = (id) => {
+  debugTrace.value = id; debugFilter.value = 'all'; debugModule.value = ''; debugOrigin.value = ''
+  debugKeyword.value = ''; warningsOnly.value = false; showNetwork.value = true
+}
+const exportDiagnostics = async () => {
+  try { await exportBundle() } catch { showToast(dt('exportFail'), 'error') }
+}
+const reportLogin = () => {
+  reportOpen.value = false
+  // 确保落到学号密码登录表单：切到 portal_password 模式；演示会话先清演示态让 MeView 渲染 LoginV3。
+  try { emit('switch-mode', 'portal_password') } catch { /* 测试桩无监听器时忽略 */ }
+  try { localStorage.setItem('hbu_login_entry_mode', 'portal_password') } catch { /* ignore */ }
+  if (isTestAccountSession()) {
+    clearTestAccountSession()
+    try { emit('logout') } catch { /* 测试桩忽略 */ }
+  }
+  emit('back') // MeView 在未登录时渲染 LoginV3
+  requestAnimationFrame(() => document.querySelector('.me-view .profile-card--login input[id$="-account"]')?.focus())
+}
 const debugPanelRef = ref(null)
 let unsubscribeDebugLogs = null
 
 const DEBUG_LOG_LIMIT = 1000
-const debugLevelOptions = [
-  { key: 'all', labelKey: 'settings.debug.filter.all' },
-  { key: 'debug', labelKey: 'settings.debug.filter.debug' },
-  { key: 'info', labelKey: 'settings.debug.filter.info' },
-  { key: 'warn', labelKey: 'settings.debug.filter.warn' },
-  { key: 'error', labelKey: 'settings.debug.filter.error' },
-  { key: 'log', labelKey: 'settings.debug.filter.log' }
-]
 
 // 平台判断统一收敛到 src/platform/runtime.ts（单一来源）
 const isMobileDevice = isMobileLike()
@@ -273,17 +295,10 @@ const prefetchButtonText = computed(() => {
   return t('settings.font.prefetch.selectFirst')
 })
 
-const filteredDebugLogs = computed(() => {
-  if (debugFilter.value === 'all') return debugLogs.value
-  return debugLogs.value.filter((item) => item.level === debugFilter.value)
-})
-
-const debugStats = computed(() => {
-  const total = debugLogs.value.length
-  const errors = debugLogs.value.filter((item) => item.level === 'error').length
-  const warns = debugLogs.value.filter((item) => item.level === 'warn').length
-  return { total, errors, warns }
-})
+const filteredDebugLogs = computed(() => filterEvents(debugLogs.value, {
+  level:debugFilter.value, module:debugModule.value, origin:debugOrigin.value, keyword:debugKeyword.value,
+  trace:debugTrace.value, warnings:warningsOnly.value, network:showNetwork.value
+}))
 
 const formatStatusTime = (value) => {
   const ts = Number(value || 0)
@@ -608,58 +623,27 @@ const refreshDebugPanel = () => {
   debugLogs.value = getDebugLogs(DEBUG_LOG_LIMIT)
 }
 
-const scrollDebugToBottom = () => {
+const scrollDebugToBottom = (priorTop = null) => {
   requestAnimationFrame(() => {
     const panel = debugPanelRef.value
-    if (!panel) return
+    if (!panel || (priorTop !== null && panel.scrollTop < priorTop - 1)) return
     panel.scrollTop = panel.scrollHeight
   })
 }
 
 const handleClearDebugPanel = () => {
-  clearDebugLogs()
+  void clearDebugLogs()
+  expanded.value.clear()
   refreshDebugPanel()
   showToast(t('settings.toast.debugCleared'), 'success')
 }
 
 const handleCopyDebugLogs = async () => {
-  const rows = debugLogs.value.map((item) => {
-    return `${formatDebugTime(item.ts)} [${String(item.level || 'log').toUpperCase()}][${item.scope}] ${item.message}`
-  })
-  if (!rows.length) {
-    showToast(t('settings.toast.debugEmpty'), 'info')
-    return
-  }
-  try {
-    await navigator.clipboard.writeText(rows.join('\n'))
-    showToast(t('settings.toast.debugCopied'), 'success')
-  } catch {
-    showToast(t('settings.toast.debugCopyFail'), 'error')
-  }
+  try { await copyDiagnosticText(); showToast(dt('copiedLogs'), 'success') }
+  catch { showToast(dt('copyFailed'), 'error') }
 }
-
-// ── #991 / #992：启动诊断（含启动页阶段证据；跨启动保留最近两次） ──
 const bootDiagReport = ref('')
-const bootDiagExpanded = ref(false)
-
-const refreshBootDiag = () => {
-  bootDiagReport.value = formatBootDiagnosticsReport()
-}
-
-const toggleBootDiag = () => {
-  bootDiagExpanded.value = !bootDiagExpanded.value
-  if (bootDiagExpanded.value) refreshBootDiag()
-}
-
-const handleCopyBootDiag = async () => {
-  refreshBootDiag()
-  try {
-    await navigator.clipboard.writeText(bootDiagReport.value)
-    showToast(t('settings.toast.debugCopied'), 'success')
-  } catch {
-    showToast(t('settings.toast.debugCopyFail'), 'error')
-  }
-}
+const refreshBootDiag = () => { bootDiagReport.value = formatBootDiagnosticsReport() }
 
 const setProfileOption = (field, value, label) => {
   if (uiSettings.profile[field] === value) {
@@ -847,10 +831,16 @@ onMounted(() => {
   refreshDebugPanel()
   refreshCloudSyncStatus()
   unsubscribeDebugLogs = subscribeDebugLogs((logs) => {
+    // Read before Vue patches the list. Recheck scroll position before applying the follow.
+    const panel = debugPanelRef.value
+    const follow = activeTab.value === 'debug' && nearBottom(panel)
+    const priorTop = panel?.scrollTop ?? 0
     debugLogs.value = logs.slice(-DEBUG_LOG_LIMIT)
-    if (activeTab.value === 'debug') {
-      scrollDebugToBottom()
+    if (expanded.value.size) {
+      const ids = new Set(debugLogs.value.map(row => row.id))
+      for (const id of expanded.value) if (!ids.has(id)) expanded.value.delete(id)
     }
+    if (follow) scrollDebugToBottom(priorTop)
   })
   window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, refreshCloudSyncStatus)
   if (activeTab.value === 'debug') {

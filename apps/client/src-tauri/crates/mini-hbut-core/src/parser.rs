@@ -182,12 +182,7 @@ pub fn parse_schedule(
         let ret = json.get("ret").and_then(|v| v.as_i64()).unwrap_or(-1);
         let msg = json.get("msg").and_then(|v| v.as_str()).unwrap_or("");
 
-        println!(
-            "[调试] Schedule API ret={}, msg={}, data count={}",
-            ret,
-            msg,
-            data.len()
-        );
+        println!("[调试] Schedule API ret={}, data count={}", ret, data.len());
 
         if ret != 0 {
             return Err(format!("课表 API 返回错误: ret={}, msg={}", ret, msg).into());
@@ -198,10 +193,7 @@ pub fn parse_schedule(
         // 旧版 API 格式
         kb_list
     } else {
-        println!(
-            "[调试] 未知 schedule JSON format. Keys: {:?}",
-            json.as_object().map(|o| o.keys().collect::<Vec<_>>())
-        );
+        println!("[调试] 未知 schedule JSON 格式");
         return Err("课表数据格式不正确".into());
     };
 
@@ -582,9 +574,8 @@ pub fn parse_exams(json: &Value) -> Result<Vec<Exam>, Box<dyn std::error::Error 
         let msg = json.get("msg").and_then(|v| v.as_str()).unwrap_or("");
 
         println!(
-            "[调试] Exams API ret={}, msg={}, results count={}",
+            "[调试] Exams API ret={}, results count={}",
             ret,
-            msg,
             results.len()
         );
 
@@ -597,10 +588,7 @@ pub fn parse_exams(json: &Value) -> Result<Vec<Exam>, Box<dyn std::error::Error 
         // 旧版 API 格式
         items.clone()
     } else {
-        println!(
-            "[调试] 未知 exams JSON format. Keys: {:?}",
-            json.as_object().map(|o| o.keys().collect::<Vec<_>>())
-        );
+        println!("[调试] 未知 exams JSON 格式");
         return Ok(vec![]); // 考试数据可能为空，不报错
     };
 

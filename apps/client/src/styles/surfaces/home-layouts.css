@@ -81,7 +81,6 @@ html[data-ui-appearance="classic"] .dashboard-root[data-home-layout]:not([data-h
   box-shadow: var(--home-shadow);
 }
 html[data-theme="graphite_night"] .dashboard-root .home-weather-pill span { color: #e6f1ff; }
-html[data-theme="graphite_night"] .dashboard-root .home-weather-pill span.text-xs { color: #c2d4ef; }
 .dashboard-root[data-home-layout]:not([data-home-layout="compact"]) :is(.home-quick-label, .home-directory-bar button) { color: var(--home-ink); }
 .dashboard-root[data-home-layout]:not([data-home-layout="compact"]) :is(.home-quick-head h3, .home-edit-shortcuts) { color: var(--home-muted); }
 .dashboard-root[data-home-layout]:not([data-home-layout="compact"]) .home-quick-head h3 { font-size: .875rem; font-weight: 650; }

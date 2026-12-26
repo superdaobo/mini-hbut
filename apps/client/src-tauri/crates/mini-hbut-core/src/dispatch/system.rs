@@ -213,6 +213,8 @@ struct GetRuntimeLogsArgs {
 
 #[derive(Debug, Deserialize)]
 struct PushRuntimeLogArgs {
+    #[serde(default, alias = "eventId")]
+    event_id: Option<String>,
     #[serde(default)]
     scope: Option<String>,
     message: String,
@@ -899,16 +901,13 @@ fn handle_push_runtime_log(args: Value) -> Result<Value, DispatchError> {
     let parsed: PushRuntimeLogArgs = parse_args(args, "写入运行时日志")?;
     let scope = parsed.scope.unwrap_or_else(|| "Frontend".to_string());
     let level = parsed.level.unwrap_or_else(|| "info".to_string());
-    if let Some(details) = parsed.details {
-        runtime_log::log_with_details(&level, scope, parsed.message, details);
-    } else {
-        match level.as_str() {
-            "error" => runtime_log::log_error(scope, parsed.message),
-            "warn" => runtime_log::log_warn(scope, parsed.message),
-            "debug" => runtime_log::log_debug(scope, parsed.message),
-            _ => runtime_log::log_info(scope, parsed.message),
-        }
-    }
+    runtime_log::log_from_web(
+        &level,
+        &scope,
+        &parsed.message,
+        parsed.details,
+        parsed.event_id.as_deref(),
+    );
     Ok(Value::Bool(true))
 }
 

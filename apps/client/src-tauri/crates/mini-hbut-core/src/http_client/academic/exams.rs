@@ -9,6 +9,30 @@ impl HbutClient {
         &self,
         semester: Option<&str>,
     ) -> Result<Vec<Exam>, Box<dyn std::error::Error + Send + Sync>> {
+        self.fetch_exams_from(self.academic_base_url(), semester)
+            .await
+    }
+
+    pub(super) async fn fetch_exams_from(
+        &self,
+        base: &str,
+        semester: Option<&str>,
+    ) -> Result<Vec<Exam>, Box<dyn std::error::Error + Send + Sync>> {
+        crate::runtime_log::observe_academic(
+            "academic.exams",
+            "fetch_exams",
+            "考试查询",
+            self.fetch_exams_data(base, semester),
+            Vec::len,
+        )
+        .await
+    }
+
+    async fn fetch_exams_data(
+        &self,
+        base: &str,
+        semester: Option<&str>,
+    ) -> Result<Vec<Exam>, Box<dyn std::error::Error + Send + Sync>> {
         // 1. ???????????????
         let semester = match semester {
             Some(s) if !s.trim().is_empty() => s.to_string(),
@@ -25,10 +49,7 @@ impl HbutClient {
         println!("[调试] 考试学期: {}", semester);
 
         // ??????? API?? Python ?????
-        let exams_url = format!(
-            "{}/admin/xsd/kwglXsdKscx/ajaxXsksList",
-            self.academic_base_url()
-        );
+        let exams_url = format!("{}/admin/xsd/kwglXsdKscx/ajaxXsksList", base);
 
         let params = [
             ("gridtype", "jqgrid"),
@@ -44,8 +65,6 @@ impl HbutClient {
             ("xnxq", semester.as_str()),
         ];
 
-        println!("[调试] 获取考试：{}", exams_url);
-
         let mut repaired = false;
         let json: serde_json::Value = loop {
             let response = self
@@ -54,15 +73,15 @@ impl HbutClient {
                 .query(&params)
                 .header("X-Requested-With", "XMLHttpRequest")
                 .header("Accept", "application/json, text/javascript, */*; q=0.01")
-                .header(
-                    "Referer",
-                    format!("{}/admin/xsd/kwglXsdKscx", self.academic_base_url()),
-                )
+                .header("Referer", format!("{}/admin/xsd/kwglXsdKscx", base))
                 .send()
                 .await?;
             let status = response.status();
             let final_url = response.url().to_string();
-            println!("[调试] 考试响应状态: {}, 地址: {}", status, final_url);
+            crate::runtime_log::log_debug(
+                "academic.exams",
+                format!("考试接口 HTTP {}", status.as_u16()),
+            );
 
             if looks_like_academic_maintenance_url(&final_url) {
                 return Err(
@@ -76,13 +95,21 @@ impl HbutClient {
                     && self.ensure_chaoxing_academic_session().await
                 {
                     repaired = true;
-                    println!("[调试] 考试请求命中登录页，已补票后重试");
+                    crate::runtime_log::note_academic_fallback("session_repair");
+                    crate::runtime_log::operation(
+                        "academic.exams",
+                        "fetch_exams",
+                        "fallback",
+                        "已续期教务会话，重试考试查询",
+                        None,
+                        None,
+                    );
                     continue;
                 }
                 return Err("会话已过期，请重新登录".into());
             }
 
-            break response.json().await?;
+            break response.error_for_status()?.json().await?;
         };
         println!(
             "[调试] 考试响应: ret={}, results count={}",

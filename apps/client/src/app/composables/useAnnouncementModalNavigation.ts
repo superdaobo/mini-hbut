@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { HOME_NOTICE_OPENED_EVENT } from '../../utils/home_notice_constants'
 import { retainOverlayBack } from '../../platform/overlayBack'
 
 /**
@@ -15,6 +16,10 @@ export function useAnnouncementModalNavigation(options: {
   const handleDashboardAnnouncementOpen = (notice: unknown, context?: { fromPanel?: boolean }) => {
     announcementFromHomePanel.value = context?.fromPanel === true
     options.openAnnouncement(notice)
+    // 搜索与铃铛交汇于此；仅在详情确实打开后通知首页，不干预强确认或返回栈。
+    if (options.showAnnouncementModal.value && notice && typeof notice === 'object') {
+      window.dispatchEvent(new CustomEvent(HOME_NOTICE_OPENED_EVENT, { detail: notice }))
+    }
   }
   const handleAnnouncementBack = () => {
     options.closeAnnouncement()

@@ -22,24 +22,24 @@
                   @click="$emit('navigate', 'me')">{{ t('home.maint.goLogin') }}</button>
         </div>
       </div>
-      <button v-if="weatherData" type="button" class="home-weather-pill flex flex-col items-end text-sm" data-lg-touch aria-haspopup="dialog"
+      <button v-if="weatherData" type="button" class="home-weather-pill text-sm" data-lg-touch aria-haspopup="dialog"
+              :aria-label="t('home.weather.openDetails').replace('{temp}', String(weatherData.temp)).replace('{condition}', weatherLabel(weatherData.condition, t))"
               @click="showWeatherDetail = true">
-        <span class="flex items-center gap-1.5">
-          <i class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }"></i>
-          <span class="font-semibold text-gray-800">{{ weatherData.temp }}°C</span>
-        </span>
-        <span class="text-xs text-gray-500">{{ weatherLabel(weatherData.condition, t) }}</span>
+        <i class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }" aria-hidden="true"></i>
+        <span class="font-semibold text-gray-800">{{ weatherData.temp }}°C</span>
       </button>
-      <button v-else class="home-weather-pill text-xs text-gray-500" data-lg-touch type="button" :disabled="weatherLoading"
-              @click="fetchWeather(true)">
-        {{ t(weatherLoading ? 'home.weather.loading' : 'home.weather.retry') }}
+      <button v-else class="home-weather-pill text-sm text-gray-500" data-lg-touch type="button" :disabled="weatherLoading"
+              :aria-label="t(weatherLoading ? 'home.weather.loading' : 'home.weather.retry')"
+              :title="t(weatherLoading ? 'home.weather.loading' : 'home.weather.retry')" @click="fetchWeather(true)">
+        <i class="fas" :class="weatherLoading ? 'fa-cloud' : 'fa-sync-alt'" aria-hidden="true"></i>
+        <span aria-hidden="true">--°C</span>
       </button>
       <HomeScanButton v-if="isLoggedIn && !isTestAccountSession()" />
       <button ref="noticeTrigger" type="button" class="home-bell text-gray-700" data-lg-touch="round"
-              :aria-label="t('home.notice.center')" aria-haspopup="dialog"
+              :aria-label="t(homeNoticeEntries.hasUnreadHomeNotices ? 'home.notice.centerUnread' : 'home.notice.center')" aria-haspopup="dialog"
               :aria-expanded="homeNoticePanelOpen" @click="toggleHomeNoticePanel">
         <i class="far fa-bell" aria-hidden="true"></i>
-        <span v-if="homeNoticeEntries.length" class="home-bell-mark" aria-hidden="true"></span>
+        <span v-if="homeNoticeEntries.hasUnreadHomeNotices" class="home-bell-mark" aria-hidden="true"></span>
       </button>
     </header>
 
@@ -456,23 +456,28 @@
               <div class="home-notice-heading">
                 <div class="home-notice-title"><i class="fas fa-bell" aria-hidden="true"></i> {{ t('home.notice.center') }}</div>
               </div>
+              <button v-if="homeNoticeEntries.hasUnreadHomeNotices" type="button" class="home-notice-mark-all"
+                      @click="homeNoticeEntries.markAllRead()">{{ t('home.notice.markAllRead') }}</button>
               <button type="button" class="home-notice-close" :aria-label="t('home.notice.close')" @click="closeHomeNoticePanel">
                 <i class="fas fa-times" aria-hidden="true"></i>
               </button>
             </div>
             <div class="home-notice-list" role="list">
-              <div v-if="homeNoticeEntries.length === 0" class="home-notice-empty">
+              <div v-if="homeNoticeEntries.items.length === 0" class="home-notice-empty">
                 <i class="far fa-bell" aria-hidden="true"></i>
                 <span>{{ t('home.notice.empty') }}</span>
               </div>
-              <div v-for="entry in homeNoticeEntries" :key="entry.key" role="listitem">
+              <div v-for="entry in homeNoticeEntries.items" :key="entry.key" role="listitem">
                 <button type="button" class="home-notice-item" @click="openHomeNotice(entry)">
                   <div class="home-notice-item-top">
                     <span class="home-notice-kind" :class="'home-notice-kind--' + entry.kind">{{ t('home.notice.kind.' + entry.kind) }}</span>
                     <span v-if="entry.updatedAt" class="home-notice-date">{{ entry.updatedAt }}</span>
                   </div>
-                  <div class="home-notice-item-title">{{ entry.title }}</div>
-                  <div v-if="entry.summary" class="home-notice-item-summary">{{ entry.summary }}</div>
+                  <div class="home-notice-item-title">
+                    <span v-if="!entry.isRead" class="home-notice-item-unread-dot" role="img" :aria-label="t('home.notice.unread')"></span>{{ entry.title }}
+                  </div>
+                  <div v-if="entry.summaryHtml" class="home-notice-item-summary" v-html="entry.summaryHtml"></div>
+                  <div v-else-if="entry.summary" class="home-notice-item-summary">{{ entry.summary }}</div>
                   <i class="fas fa-chevron-right home-notice-arrow" aria-hidden="true"></i>
                 </button>
               </div>

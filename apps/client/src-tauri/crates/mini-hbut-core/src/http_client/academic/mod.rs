@@ -42,3 +42,6 @@ mod semester;
 mod student_info;
 pub(crate) mod teacher;
 mod training_plan;
+
+#[cfg(test)]
+mod result_log_tests;

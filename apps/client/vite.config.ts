@@ -84,6 +84,21 @@ const manualChunks = (id: string) => {
   if (normalized.includes('/src/utils/debug_bridge.ts')) {
     return 'debug-tools'
   }
+  // 只把 i18n 运行时与索引拆成独立 chunk，不合并各语言文案（保留 zh-CN ?demo-views 与各语言的懒加载分块）。
+  if (
+    normalized.includes('/src/utils/app_i18n.ts') ||
+    (normalized.includes('/src/utils/i18n/messages/index.ts') && !normalized.includes('?'))
+  ) {
+    return 'i18n'
+  }
+  // 官网演示模式使用无原生桥依赖的轻量日志桩；单独分块可避免被吸进 more-modules 触发首屏预加载。
+  // 真实客户端保持原分包归属，避免 debug_logger 与 platform/raw_invoke 形成 chunk 环。
+  if (
+    process.env.VITE_WEBSITE_DEMO === '1' &&
+    normalized.includes('/src/utils/website_demo_debug_logger_stub.ts')
+  ) {
+    return 'debug-logger'
+  }
   if (
     normalized.includes('/node_modules/@microsoft/fetch-event-source/') ||
     normalized.includes('/node_modules/qrcode/')

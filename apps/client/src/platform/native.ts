@@ -1,7 +1,6 @@
 import { detectRuntime, getHarmonyBridge, isHarmonyRuntime } from './runtime'
 import { invokeNativeRaw } from './raw_invoke'
 import type { NativeEvent, NativeUnlistenFn, NativeWindowLogicalSize } from './types'
-import { pushDebugLog } from '../utils/debug_logger'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { resolveTestAccountNativeResponse } from '../utils/test_account_fixtures.js'
 
@@ -51,6 +50,8 @@ const SILENT_NATIVE_COMMANDS = new Set([
   'module_instance_register',
   'module_instance_unregister',
   'module_instances_clear',
+  'diag_get_runtime_snapshot',
+  'diag_upload_diagnostic_report',
   'push_runtime_log',
   'get_runtime_logs',
   'clear_runtime_logs',
@@ -74,11 +75,13 @@ export const invokeNative = async <T = unknown>(
 ): Promise<T> => {
   const silent = SILENT_NATIVE_COMMANDS.has(command)
   if (isTestAccountSession()) {
+    if (!silent) {
+      void import('../utils/diagnostics/commands')
+        .then(m => m.recordSkippedCommand(command, args, true))
+        .catch(() => {})
+    }
     const testAccountResponse = resolveTestAccountNativeResponse(command, args)
     if (testAccountResponse !== null && testAccountResponse !== undefined) {
-      if (!silent) {
-        pushDebugLog('Native', `测试账号 invoke 命中演示数据：${command}`, 'debug')
-      }
       return testAccountResponse as T
     }
     return {
@@ -90,27 +93,18 @@ export const invokeNative = async <T = unknown>(
   const runtime = detectRuntime()
   if (runtime !== 'tauri' && runtime !== 'harmony') {
     if (!silent) {
-      pushDebugLog('Native', `invoke 调用被拒绝：${command}`, 'warn')
+      void import('../utils/diagnostics/commands')
+        .then(m => m.recordSkippedCommand(command, args, false))
+        .catch(() => {})
     }
     throw new Error(`当前运行时不支持 invoke: ${command}`)
   }
-  const startedAt = Date.now()
-  if (!silent) {
-    pushDebugLog('Native', `invoke 开始：${command}`, 'debug')
-  }
-  try {
-    const result = await invokeNativeRaw<T>(command, args)
-    if (!silent) {
-      pushDebugLog('Native', `invoke 成功：${command} (${Date.now() - startedAt}ms)`, 'info')
-    }
-    return result
-  } catch (error) {
-    if (!silent) {
-      // 错误对象可能回显密码、票据或 URL 查询串；日志仅保留命令与耗时。
-      pushDebugLog('Native', `invoke 失败：${command} (${Date.now() - startedAt}ms)`, 'error')
-    }
-    throw error
-  }
+  const transport = (traceId?: string) => invokeNativeRaw<T>(command,
+    traceId && ['sync_grades','sync_schedule','fetch_exams'].includes(command) ? { ...args, traceId } : args)
+  if (silent) return transport()
+  // 动态加载诊断映射表，避免让命令摘要字典进入首屏 runtime-bridge 包。
+  const { observeNativeCall } = await import('../utils/diagnostics/commands')
+  return observeNativeCall(command, args, transport)
 }
 
 /**

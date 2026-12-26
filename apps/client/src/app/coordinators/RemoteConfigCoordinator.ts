@@ -3,7 +3,6 @@ import {
   applyOcrRuntimeConfig,
   fetchRemoteConfig,
   getStoredOcrConfig,
-  readRemoteConfigSnapshot,
   isRemoteConfigEnabled
 } from '../../utils/remote_config.js'
 import { compareVersions, getCurrentVersion } from '../../utils/updater.js'
@@ -25,9 +24,6 @@ const normalizeAnnouncements = (payload: any) => ({
   confirm: Array.isArray(payload?.confirm) ? payload.confirm : []
 })
 
-const hasAnnouncementContent = (payload: ReturnType<typeof normalizeAnnouncements>) =>
-  payload.pinned.length + payload.ticker.length + payload.list.length + payload.confirm.length > 0
-
 export const createRemoteConfigCoordinator = (runtime: AppRuntime): RemoteConfigCoordinator => {
   const { state } = runtime
   let forceUpdateCheck = 0
@@ -36,8 +32,12 @@ export const createRemoteConfigCoordinator = (runtime: AppRuntime): RemoteConfig
     try {
       const raw = localStorage.getItem(ANNOUNCEMENT_SNAPSHOT_KEY)
       if (!raw) return null
-      const parsed = normalizeAnnouncements(JSON.parse(raw))
-      return hasAnnouncementContent(parsed) ? parsed : null
+      const stored = JSON.parse(raw)
+      if (!stored || typeof stored !== 'object') return null
+      const normalized = normalizeAnnouncements(stored)
+      // A verified empty list is meaningful; an unreadable/partial empty cache is not.
+      return Object.values(normalized).some(rows => rows.length > 0) ||
+        Object.keys(normalized).every(key => Array.isArray(stored[key])) ? normalized : null
     } catch {
       return null
     }
@@ -175,13 +175,16 @@ export const createRemoteConfigCoordinator = (runtime: AppRuntime): RemoteConfig
       const check = ++forceUpdateCheck
       state.remoteConfig.value = config
       const announcements = normalizeAnnouncements(config.announcements)
-      // 远程配置快照已有权威空公告时应立即清空，不能复活撤回的公告。
-      // 只有首次离线且无完整配置快照时，才尝试兼容旧版独立公告缓存。
-      if (hasAnnouncementContent(announcements) || readRemoteConfigSnapshot()) {
+      // 包内默认、演示与旧快照不是权威撤回：仅已验证的远端结果可改写独立公告缓存。
+      if (config.verifiedRemoteAnnouncements === true) {
         state.announcementData.value = announcements
         persistAnnouncementSnapshot(announcements)
       } else {
-        state.announcementData.value = restoreAnnouncementSnapshot() || announcements
+        const cached = restoreAnnouncementSnapshot()
+        if (cached) state.announcementData.value = cached
+        else if (!Object.values(normalizeAnnouncements(state.announcementData.value)).some(rows => rows.length > 0)) {
+          state.announcementData.value = announcements
+        }
       }
       await applyOcrRuntimeConfig(config)
       window.dispatchEvent(new CustomEvent('hbu-ocr-config-updated'))

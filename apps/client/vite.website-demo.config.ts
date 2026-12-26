@@ -51,6 +51,11 @@ export default mergeConfig(
           find: /^(?:\.\.?\/)+utils\/(?:hot_update(?:\.js)?|capture_service(?:\.ts)?|debug_bridge(?:\.ts)?)$/,
           replacement: path.resolve(rootDir, 'src/utils/website_demo_noop_stubs.ts'),
         },
+        {
+          // 官网演示模式用轻量内存日志替代原生轮询 + 全量脱敏正则日志器，避免预加载包膨胀
+          find: /^(?:@\/utils\/|(?:\.\.?\/)+utils\/|(?:\.\.?\/)+)debug_logger(?:\.ts)?$/,
+          replacement: path.resolve(rootDir, 'src/utils/website_demo_debug_logger_stub.ts'),
+        },
       ],
     },
     esbuild: {

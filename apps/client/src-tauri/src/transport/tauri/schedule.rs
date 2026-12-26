@@ -150,16 +150,20 @@ pub struct ReplaceScheduleEventsRequest {
 pub(crate) async fn sync_schedule(
     state: State<'_, AppState>,
     semester: Option<String>,
+    trace_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    // 统一课表同步用例：Tauri 与 HTTP Bridge 走同一 ScheduleService
-    // （学期解析 → 抓取 → 成功写缓存 → 失败保留 offline 快照），本 handler 只做传输适配。
-    application::ScheduleService::new(application::ApplicationContext::new(
-        state.client.clone(),
-        DB_FILENAME,
-    ))
-    .sync_schedule(semester)
+    crate::runtime_log::with_academic_trace(trace_id, async {
+        // 统一课表同步用例：Tauri 与 HTTP Bridge 走同一 ScheduleService
+        // （学期解析 → 抓取 → 成功写缓存 → 失败保留 offline 快照），本 handler 只做传输适配。
+        application::ScheduleService::new(application::ApplicationContext::new(
+            state.client.clone(),
+            DB_FILENAME,
+        ))
+        .sync_schedule(semester)
+        .await
+        .map_err(|e| e.to_string())
+    })
     .await
-    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

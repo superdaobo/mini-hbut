@@ -38,8 +38,8 @@ const MAX_TEXT_LEN = 240
 /**
  * 回放进调试日志的条目上限。
  *
- * `pushDebugLog` 每条都会回写 Rust（`push_runtime_log`），而回放发生在启动路径上；
- * 设上限以免在正要排查的启动阶段制造大量 IPC。完整时间线始终可在
+ * 回放仅写 Web 内存环，不回写 Rust。限制回放数量以免启动时大量通知界面，
+ * 并保留近期业务日志的空间。完整时间线始终可在
  * 「启动诊断」报告（`formatBootDiagnosticsReport`）中查看。
  */
 const MAX_REPLAY_ENTRIES = 60

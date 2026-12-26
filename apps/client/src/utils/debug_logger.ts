@@ -1,308 +1,144 @@
 import { invokeNativeSilent } from '../platform/raw_invoke'
+import { newEventId, newTrace, normalizeEvent } from './diagnostics/schema'
+import type { DiagnosticEvent, Level } from './diagnostics/schema'
+import { redactDiagnostic, redactText } from './diagnostics/redaction'
+import { describeFetch } from './diagnostics/http'
 
 const STORAGE_KEY = 'hbu_debug_logs_v1'
 const MAX_MEMORY_LOGS = 1200
 const LOG_EVENT = 'hbu-debug-log-updated'
-
-export type DebugLevel = 'debug' | 'info' | 'warn' | 'error' | 'log'
-
-export type DebugLogItem = {
-  id: string
-  ts: number
-  level: DebugLevel
-  scope: string
-  message: string
-  details: string
-}
-
+export type DebugLevel = Level | 'log' | 'warning'
+export type DebugLogItem = DiagnosticEvent & { id: string; scope: string; details: string }
 type Listener = (logs: DebugLogItem[]) => void
-
-let initialized = false
-let seq = 0
+let initialized = false, polling = false, generation = 0, cursor = 0, clearedAt = 0
+let pendingClear: Promise<unknown> | undefined
 let records: DebugLogItem[] = []
-let patchedFetch = false
-const listeners = new Set<Listener>()
-const originalConsole = {
-  log: console.log.bind(console),
-  info: console.info.bind(console),
-  warn: console.warn.bind(console),
-  error: console.error.bind(console),
-  debug: console.debug.bind(console)
-}
+const ids = new Set<string>(), listeners = new Set<Listener>()
+const legacyIds = new Map<string,string>()
 
-const asText = (input: unknown) => {
-  if (typeof input === 'string') return input
-  if (typeof input === 'number' || typeof input === 'boolean') return String(input)
-  if (input === null) return 'null'
-  if (input === undefined) return 'undefined'
-  if (input instanceof Error) {
-    const stack = String(input.stack || '').trim()
-    return stack || input.message || 'Error'
-  }
-  try {
-    return JSON.stringify(input)
-  } catch {
-    return String(input)
-  }
-}
-
-const parseScope = (text: string) => {
-  const match = String(text || '').trim().match(/^\[([^\]]{1,40})\]/)
-  return match?.[1] || 'APP'
-}
-
-const normalizeMessage = (args: unknown[]) => {
-  if (!Array.isArray(args) || args.length === 0) {
-    return { scope: 'APP', message: '', details: '' }
-  }
-  const values = args.map((item) => asText(item))
-  const first = values[0] || ''
-  const scope = parseScope(first)
-  const message = values.join(' ').replace(/\s+/g, ' ').trim()
-  const details = values.join('\n')
-  return { scope, message, details }
-}
-
-// 调试日志可能聚合任意业务上下文，仅保留于当前进程内存，禁止持久化到 Web Storage。
+// Legacy storage is only removed. Never persist aggregated diagnostic data.
 const persistLogs = () => {}
-
-const notifyListeners = () => {
+const notify = () => {
   const snapshot = records.slice()
-  listeners.forEach((cb) => {
+  for (const fn of listeners) { try { fn(snapshot) } catch { /* observers cannot affect the app */ } }
+  if (typeof window !== 'undefined') {
+    try { window.dispatchEvent(new CustomEvent(LOG_EVENT)) } catch { /* no event support */ }
+  }
+}
+const append = (row: DiagnosticEvent, scope = row.module as string) => {
+  if (ids.has(row.event_id)) return false
+  const details = row.data === undefined ? '' : JSON.stringify(row.data, null, 2)
+  records.push({ ...row, id: row.event_id, scope: redactText(scope), details })
+  ids.add(row.event_id)
+  if (records.length > MAX_MEMORY_LOGS) ids.delete(records.shift()!.event_id)
+  return true
+}
+export function recordDiagnostic(event: Partial<DiagnosticEvent> & {message: string}) {
+  if (append(normalizeEvent({ ...event }))) notify()
+}
+export function pushDebugLog(scope: string, message: string, level: DebugLevel = 'info', details?: unknown) {
+  const label = scope || 'APP'
+  const row = normalizeEvent({scope: label, message: '[' + label + '] ' + message, level, data: details})
+  if (append(row, label)) notify()
+  // One owner per event: Web events stay in the Web ring, never echo through the Rust buffer.
+}
+
+function patchConsole() {
+  for (const level of ['debug','info','warn','error','log'] as const) {
+    const original = console[level].bind(console)
+    console[level] = (...args: unknown[]) => {
+      try {
+        // 系统控制台和内存环采用同一份脱敏参数，不从原始 console 分流泄露。
+        const safe = args.slice(0,32).map(a => redactDiagnostic(a))
+        original(...safe)
+        const first = typeof safe[0] === 'string' ? safe[0] : ''
+        const scope = first.match(/^\[([^\]]{1,40})\]/)?.[1] || 'APP'
+        const message = safe.map(v => typeof v === 'string' ? v : JSON.stringify(v)).join(' ')
+        if (message && append(normalizeEvent({level, scope, message, data: safe.slice(1)}), scope)) notify()
+      } catch { /* a console probe must never interrupt the caller */ }
+    }
+  }
+}
+function patchFetch() {
+  if (typeof window.fetch !== 'function') return
+  const original = window.fetch.bind(window)
+  window.fetch = async (input, init) => {
+    const request = typeof input === 'object' && 'url' in input ? input : null
+    const {module, action, label, data} = describeFetch(request?.url || String(input), String(init?.method || request?.method || 'GET'))
+    const trace_id = newTrace(), started = Date.now()
+    const base = {trace_id, module, action, data}
+    recordDiagnostic({...base, level:'debug', phase:'start', message:label+'：请求开始'})
     try {
-      cb(snapshot)
-    } catch {
-      // ignore
-    }
-  })
-  // Node/Vitest 无 window（#370 定位日志在单测中调用）
-  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-    try {
-      window.dispatchEvent(new CustomEvent(LOG_EVENT))
-    } catch {
-      // ignore
+      const res = await original(input, init)
+      recordDiagnostic({...base, level:res.ok ? (module === 'network.http' ? 'debug' : 'info') : 'warn', phase:res.ok ? 'success' : 'failure', status_code:res.status,
+        duration_ms:Date.now()-started, error_code:res.ok ? undefined : 'HTTP_STATUS', message:label+'：HTTP '+res.status})
+      return res
+    } catch (err) {
+      recordDiagnostic({...base, level:'error', phase:'failure', duration_ms:Date.now()-started, error_code:'NETWORK_ERROR', message:label+'：网络请求失败'})
+      throw err
     }
   }
 }
 
-const pushRecord = (level: DebugLevel, args: unknown[]) => {
-  const { scope, message, details } = normalizeMessage(args)
-  if (!message) return
-
-  const record: DebugLogItem = {
-    id: `${Date.now()}-${seq += 1}`,
-    ts: Date.now(),
-    level,
-    scope,
-    message,
-    details
+/** Same conversion for polling and exports, including old Rust builds with numeric IDs. */
+export function runtimeEvent(item: Record<string,unknown>): DiagnosticEvent | null {
+  if (item.origin === 'web' || typeof item.message !== 'string' || !item.message || (clearedAt && Number(item.ts || 0) <= clearedAt)) return null
+  let event_id = item.event_id ?? item.eventId
+  if (!event_id && Number.isInteger(item.id)) {
+    const ref = String(item.id) + ':' + String(item.ts)
+    event_id = legacyIds.get(ref) || newEventId()
+    legacyIds.set(ref, String(event_id))
+    if (legacyIds.size > 4000) legacyIds.delete(legacyIds.keys().next().value!)
   }
-  records.push(record)
-  if (records.length > MAX_MEMORY_LOGS) {
-    records = records.slice(records.length - MAX_MEMORY_LOGS)
-  }
-  persistLogs()
-  notifyListeners()
+  return normalizeEvent({...item, event_id, trace_id:item.trace_id ?? item.traceId, error_code:item.error_code ?? item.errorCode,
+    duration_ms:item.duration_ms ?? item.durationMs, status_code:item.status_code ?? item.statusCode}, 'rust')
 }
 
-const patchConsole = () => {
-  const wrap = (level: DebugLevel, fn: (...args: unknown[]) => void) => {
-    return (...args: unknown[]) => {
-      fn(...args)
-      pushRecord(level, args)
-    }
-  }
-  console.log = wrap('log', originalConsole.log)
-  console.info = wrap('info', originalConsole.info)
-  console.warn = wrap('warn', originalConsole.warn)
-  console.error = wrap('error', originalConsole.error)
-  console.debug = wrap('debug', originalConsole.debug)
-}
-
-const extractFetchMeta = (input: RequestInfo | URL, init?: RequestInit) => {
-  const url =
-    typeof input === 'string'
-      ? input
-      : input instanceof URL
-        ? input.toString()
-        : (input as Request)?.url || ''
-  const method = String(
-    init?.method || ((input as Request)?.method ?? 'GET')
-  ).toUpperCase()
-  return { url, method }
-}
-
-const patchFetch = () => {
-  if (patchedFetch || typeof window === 'undefined' || typeof window.fetch !== 'function') return
-  const nativeFetch = window.fetch.bind(window)
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { url, method } = extractFetchMeta(input, init)
-    const start = Date.now()
-    pushRecord('debug', [`[HTTP] 请求开始 ${method} ${url}`])
-    try {
-      const response = await nativeFetch(input, init)
-      pushRecord('info', [
-        `[HTTP] 请求完成 ${method} ${url} -> ${response.status} (${Date.now() - start}ms)`
-      ])
-      return response
-    } catch (error) {
-      pushRecord('error', [
-        `[HTTP] 请求失败 ${method} ${url} (${Date.now() - start}ms)`,
-        error
-      ])
-      throw error
-    }
-  }
-  patchedFetch = true
-}
-
-const loadStoredLogs = (): DebugLogItem[] => {
+export async function pullRuntimeLogsFromRust() {
+  if (typeof window === 'undefined' || polling || pendingClear) return
+  polling = true
+  const current = generation
   try {
-    // 清理历史版本可能遗留的明文调试日志；后续日志只驻留内存。
-    localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // ignore
-  }
-  return []
+    const limit = 200
+    let changed = false
+    for (let page = 0; page < 5; page++) {
+      const before = cursor
+      const res = await invokeNativeSilent<{logs?: Record<string,unknown>[]}>('get_runtime_logs', {limit, sinceId:cursor})
+      if (current !== generation || !Array.isArray(res?.logs)) break
+      for (const item of res.logs) {
+        if (!item || typeof item !== 'object') continue
+        const id = Number(item.id)
+        if (Number.isSafeInteger(id) && id > cursor) cursor = id
+        const row = runtimeEvent(item)
+        if (row && append(row, typeof item.scope === 'string' ? item.scope : row.module)) changed = true
+      }
+      if (res.logs.length < limit || cursor <= before) break
+    }
+    if (changed && current === generation) notify()
+  } finally { polling = false }
 }
 
-let rustPollTimer: ReturnType<typeof setInterval> | null = null
-let lastRustLogId = 0
-/** 防止 pushDebugLog ↔ invoke 互相调用导致栈溢出白屏 */
-let rustBridgeBusy = false
-
-/** 静默 invoke：通过 platform/raw_invoke 直调，避免再打 pushDebugLog 形成死循环 */
-const invokeSilent = async <T = unknown>(
-  command: string,
-  args?: Record<string, unknown>
-): Promise<T | null> => invokeNativeSilent<T>(command, args)
-
-/** 拉取 Rust runtime_log，合并进前端调试窗 */
-export const pullRuntimeLogsFromRust = async () => {
-  if (typeof window === 'undefined' || rustBridgeBusy) return
-  rustBridgeBusy = true
-  try {
-    const res = (await invokeSilent('get_runtime_logs', {
-      limit: 200,
-      sinceId: lastRustLogId || undefined,
-      since_id: lastRustLogId || undefined
-    })) as {
-      logs?: Array<{
-        id?: number
-        ts?: number
-        level?: string
-        scope?: string
-        message?: string
-        details?: unknown
-      }>
-    } | null
-    if (!res) return
-    const logs = Array.isArray(res?.logs) ? res.logs : []
-    for (const item of logs) {
-      const id = Number(item.id || 0)
-      if (id > lastRustLogId) lastRustLogId = id
-      const level = (item.level || 'info') as DebugLevel
-      const scope = String(item.scope || 'Rust')
-      const message = String(item.message || '')
-      if (!message) continue
-      // 直接写入 records，避免再 echo 回 Rust
-      const record: DebugLogItem = {
-        id: `rust-${id || Date.now()}-${seq += 1}`,
-        ts: Number(item.ts) || Date.now(),
-        level: ['debug', 'info', 'warn', 'error', 'log'].includes(level) ? level : 'info',
-        scope,
-        message: `[${scope}] ${message}`,
-        details:
-          item.details !== undefined
-            ? asText(item.details)
-            : `[${scope}] ${message}`
-      }
-      records.push(record)
-    }
-    if (logs.length) {
-      if (records.length > MAX_MEMORY_LOGS) {
-        records = records.slice(records.length - MAX_MEMORY_LOGS)
-      }
-      persistLogs()
-      notifyListeners()
-    }
-  } catch {
-    // 非 Tauri / 命令未就绪时忽略
-  } finally {
-    rustBridgeBusy = false
-  }
-}
-
-export const initDebugLogger = () => {
+export function initDebugLogger() {
   if (initialized || typeof window === 'undefined') return
-  records = loadStoredLogs()
-  patchConsole()
-  patchFetch()
   initialized = true
-  pushRecord('info', ['[Bootstrap] 调试日志模块已初始化'])
-  // 周期性同步 Rust 侧 runtime_log（含重登 / 课程中心 / 收件箱计时）
+  try { localStorage.removeItem(STORAGE_KEY) } catch { /* storage may be unavailable */ }
+  patchConsole(); patchFetch()
+  pushDebugLog('Bootstrap','调试日志模块已初始化')
   void pullRuntimeLogsFromRust()
-  if (rustPollTimer) clearInterval(rustPollTimer)
-  rustPollTimer = setInterval(() => {
-    void pullRuntimeLogsFromRust()
-  }, 2000)
+  window.setInterval(() => { void pullRuntimeLogsFromRust() }, 2000)
 }
-
-export const pushDebugLog = (
-  scope: string,
-  message: string,
-  level: DebugLevel = 'info',
-  details?: unknown
-) => {
-  const prefix = `[${scope || 'APP'}] ${message || ''}`.trim()
-  const payload = details === undefined ? [prefix] : [prefix, details]
-  pushRecord(level, payload)
-
-  // 静默写入 Rust，禁止再走 invokeNative/pushDebugLog（否则会栈溢出白屏）
+export const getDebugLogs = (limit = MAX_MEMORY_LOGS) => records.slice(-Math.max(1, Number(limit) || MAX_MEMORY_LOGS))
+export function clearDebugLogs() {
+  const current = ++generation
+  clearedAt = Date.now()
+  records = []; ids.clear(); legacyIds.clear(); persistLogs(); notify()
   if (typeof window === 'undefined') return
-  if (rustBridgeBusy) return
-  // Native 管道日志不回传，避免环与噪音
-  if (String(scope || '') === 'Native') return
-
-  void (async () => {
-    try {
-      await invokeSilent('push_runtime_log', {
-        scope: scope || 'Frontend',
-        message: message || '',
-        level,
-        details: details === undefined ? null : details
-      })
-    } catch {
-      // ignore
-    }
-  })()
+  pendingClear = invokeNativeSilent('clear_runtime_logs').finally(() => { if (generation === current) pendingClear = undefined })
+  return pendingClear
 }
-
-export const getDebugLogs = (limit = MAX_MEMORY_LOGS) => {
-  const max = Math.max(1, Number(limit) || MAX_MEMORY_LOGS)
-  return records.slice(-max)
-}
-
-export const clearDebugLogs = () => {
-  records = []
-  persistLogs()
-  notifyListeners()
-}
-
-export const subscribeDebugLogs = (listener: Listener) => {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
+export function subscribeDebugLogs(fn: Listener) { listeners.add(fn); return () => { listeners.delete(fn) } }
 export const getDebugLogEventName = () => LOG_EVENT
-
-export const formatDebugTime = (timestamp: number) => {
-  const date = new Date(Number(timestamp) || Date.now())
-  const hh = String(date.getHours()).padStart(2, '0')
-  const mm = String(date.getMinutes()).padStart(2, '0')
-  const ss = String(date.getSeconds()).padStart(2, '0')
-  const ms = String(date.getMilliseconds()).padStart(3, '0')
-  return `${hh}:${mm}:${ss}.${ms}`
+export const formatDebugTime = (ts: number) => {
+  const d = new Date(Number(ts) || Date.now())
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2,'0')).join(':') + '.' + String(d.getMilliseconds()).padStart(3,'0')
 }
