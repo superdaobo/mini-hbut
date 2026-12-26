@@ -1,5 +1,14 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rerun-if-changed=mobile/ios/QrScanner.m");
+        // Clang 模块会把系统框架自动链接信息写进静态库的目标文件。
+        cc::Build::new()
+            .file("mobile/ios/QrScanner.m")
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .flag("-fmodules")
+            .compile("hbut_qr_scanner");
+        println!("cargo:rustc-link-lib=framework=AVFoundation");
         println!("cargo:rerun-if-changed=mobile/ios/ApprovedBrowser.m");
         cc::Build::new()
             .file("mobile/ios/ApprovedBrowser.m")
@@ -257,6 +266,7 @@ fn main() {
         "save_debug_capture_file",
         "save_export_file",
         "save_remembered_credential",
+        "scan_qr_code",
         "schedule_local_notification_native",
         "school_inbox_detail_fetch",
         "school_inbox_fetch",

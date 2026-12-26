@@ -31,6 +31,11 @@ afterEach(() => {
 })
 
 describe('upsertCameraUsage', () => {
+  it('普通 iOS 构建与 TestFlight 使用相同的扫码权限声明', () => {
+    const xml = fs.readFileSync(path.join(repoRoot, 'src-tauri/Info.ios.plist'), 'utf8')
+    expect(hasCameraUsage(xml)).toBe(true)
+    expect(upsertCameraUsage(xml).changed).toBe(false)
+  })
   it('注入相机与相册用途说明且保留原有键', () => {
     const { xml, changed } = upsertCameraUsage(BASE_PLIST)
     expect(changed).toBe(true)

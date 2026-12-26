@@ -1,122 +1,199 @@
 <script setup lang="ts">
-// 正式入口：设置 → 登录与安全、应用中心。只接 school-login，不混用旧 identity 码。
-//
-// 三种方式把测试网页的二维码交给 App：拍照 / 选图片识别（Rust 本地解码，图片不出本机）、粘贴登录链接。
-// 网页上的「在本机打开 Mini-HBUT」按钮走深链，不经过这里。解析成功后交给 schoolLoginStore 弹出确认。
+import { computed, defineAsyncComponent, onBeforeUnmount, onDeactivated, ref } from 'vue'
+import { isTauriRuntime, invokeNative } from '../../platform/native'
+import { isIOSLike, isMobileLike } from '../../platform/runtime'
+import { useModalOverlay } from '../../composables/useModalOverlay'
+import { classifyScan, type CameraResult, type Preview } from './scanResult'
 
-import { onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
-import { isTauriRuntime } from '../../platform/native'
-import { isMobileLike } from '../../platform/runtime'
-
-import { decodeIdentityQrImage } from '../identity/qr/decodeIdentityQrImage'
+const TModal = defineAsyncComponent(() => import('../../components/templates/TModal.vue'))
 const props = defineProps<{ quick?: boolean }>()
-const camera = ref<HTMLInputElement>()
-const startScan = () => {
-  if (!busy.value) camera.value?.click()
-}
-
 const supported = isTauriRuntime()
 const mobile = isMobileLike()
-let scanVersion = 0
+const live = supported && isIOSLike()
+const camera = ref<HTMLInputElement>()
 const pasteText = ref('')
 const busy = ref(false)
 const hint = ref('')
-const reset = () => { scanVersion += 1; pasteText.value = ''; busy.value = false; hint.value = '' }
+const preview = ref<Preview>()
+const fallback = ref(false)
+let scanVersion = 0
+
+const reset = () => {
+  scanVersion++
+  pasteText.value = ''
+  busy.value = false
+  hint.value = ''
+  preview.value = undefined
+  fallback.value = false
+}
 const handleToggle = (e: Event) => { if (!(e.target as HTMLDetailsElement).open) reset() }
 onBeforeUnmount(reset)
 onDeactivated(reset)
-watch(hint, async message => {
-  if (!props.quick || !message || busy.value) return
-  const { showToast } = await import('../../utils/toast')
-  if (hint.value === message) showToast(message)
-})
+const modal = computed(() => !!preview.value || fallback.value)
+useModalOverlay(modal, reset, '.scan-result')
 
-const submitText = async (raw: string) => {
-  const version = scanVersion
-  // 首页只在识别到内容后才加载登录确认组件。
-  const { openSchoolLogin, parseSchoolLoginText } = await import('./schoolLoginStore')
-  if (version !== scanVersion) return
-  const request = parseSchoolLoginText(raw)
-  pasteText.value = ''
-  if (!request) {
-    hint.value = '这不是 Mini-HBUT 校园应用登录码，请返回原网页重新获取二维码'
-    return
-  }
-  hint.value = ''
-  const { ensureSchoolLoginOverlayMounted } = await import('./overlayHost')
-  if (version !== scanVersion) return
-  ensureSchoolLoginOverlayMounted()
-  void openSchoolLogin(request)
+function showOptions(message = '') {
+  hint.value = message
+  fallback.value = true
 }
 
-const handleFile = async (event: Event): Promise<void> => {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || busy.value) return
-  if (file.size > 10 * 1024 * 1024) {
-    hint.value = '图片太大（超过 10MB）'
+async function submitText(raw: string, version: number) {
+  const result = classifyScan(raw)
+  pasteText.value = ''
+  hint.value = ''
+  if (result.kind === 'invalid') return showOptions('无法使用此二维码，请重新扫码或刷新登录网页。')
+  if (result.kind !== 'login') {
+    fallback.value = false
+    preview.value = result
     return
   }
+  // 只有校园登录码交给原确认窗口，扫码始终作为外部请求，不走已记住应用的静默批准。
+  const [{ openSchoolLogin }, { ensureSchoolLoginOverlayMounted }] = await Promise.all([
+    import('./schoolLoginStore'), import('./overlayHost')
+  ])
+  if (version !== scanVersion) return
+  fallback.value = false
+  ensureSchoolLoginOverlayMounted()
+  await openSchoolLogin(result.request)
+}
+
+async function runScan(source: () => Promise<CameraResult>) {
+  if (busy.value) return
   const version = ++scanVersion
   busy.value = true
-  hint.value = '正在识别…'
+  hint.value = ''
+  preview.value = undefined
   try {
-    const decoded = await decodeIdentityQrImage(new Uint8Array(await file.arrayBuffer()), file.type || 'image/png')
-    if (version !== scanVersion) return
-    if (!decoded) {
-      hint.value = '没有在图片里找到二维码'
-      return
-    }
-    await submitText(decoded.url)
+    const result = await source()
+    if (version !== scanVersion || result.status === 'cancel') return
+    if (result.status === 'ok') await submitText(result.text, version)
+    else if (result.status === 'more') showOptions()
+    else showOptions(result.status === 'denied'
+      ? '相机权限未开启。可在系统设置中允许相机访问，或使用相册。'
+      : '暂时无法使用相机，请选择图片或粘贴链接。')
   } catch {
-    if (version === scanVersion) hint.value = '无法读取此图片，请再试或粘贴链接'
+    if (version === scanVersion) showOptions('识别未完成，请重试或使用其他方式。')
   } finally {
     if (version === scanVersion) busy.value = false
   }
 }
 
-const handlePaste = (): void => {
-  if (pasteText.value.trim()) submitText(pasteText.value)
+function startScan() {
+  if (busy.value) return
+  reset()
+  if (live) void runScan(() => invokeNative<CameraResult>('scan_qr_code'))
+  else if (mobile) camera.value?.click()
+  else showOptions()
+}
+
+function handleFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || busy.value) return
+  if (file.size > 10 * 1024 * 1024) return showOptions('图片太大（超过 10MB）')
+  void runScan(async () => {
+    const { decodeIdentityQrImage } = await import('../identity/qr/decodeIdentityQrImage')
+    const result = await decodeIdentityQrImage(new Uint8Array(await file.arrayBuffer()), file.type || 'image/png')
+    return { status: 'ok', text: result?.url || '' }
+  })
+}
+
+function handlePaste() {
+  const text = pasteText.value.trim()
+  if (text) void runScan(async () => ({ status: 'ok', text }))
+}
+
+async function usePreview(open: boolean) {
+  const value = preview.value
+  if (!value || busy.value) return
+  const version = scanVersion
+  busy.value = true
+  try {
+    const action = open && value.kind === 'url'
+      ? (await import('../../utils/external_link')).openExternal
+      : (await import('../../utils/copy_text')).copyTextWithFallback
+    if (version !== scanVersion) return
+    const ok = await action(value.text)
+    if (version !== scanVersion) return
+    if (open && ok) reset()
+    else hint.value = ok ? '已复制' : '操作失败，请重试'
+  } catch {
+    if (version === scanVersion) hint.value = '操作失败，请重试'
+  } finally {
+    if (version === scanVersion) busy.value = false
+  }
 }
 </script>
 
 <template>
   <template v-if="quick && supported && mobile">
     <slot :scan="startScan" :busy="busy" />
-    <input ref="camera" hidden type="file" accept="image/*" capture="environment" @change="handleFile" />
   </template>
   <details v-else-if="supported && !quick" class="school-login-entry" data-testid="campus-app-qr-entry"
-    @toggle="handleToggle">
+           @toggle="handleToggle">
     <summary class="school-login-entry-title">
       <span class="material-symbols-outlined" aria-hidden="true">qr_code_scanner</span>
       扫码登录校园应用
     </summary>
-    <p class="school-login-entry-hint">
-      电脑上打开湖工游乐场或其他校园应用，点「用 Mini-HBUT 登录」，再用这里拍摄或选取网页二维码。
-      同一部手机则直接点网页中的「在本机打开 Mini-HBUT」。务必核对应用名称，只批准自己发起的登录。
-    </p>
+    <p class="school-login-entry-hint">支持校园应用登录码、网址和文本。识别在本机完成，登录仍需你明确批准。</p>
     <div class="school-login-entry-actions">
-      <label v-if="mobile" class="mini-btn btn-ripple school-login-entry-file">
-        拍摄二维码
-        <input type="file" accept="image/*" capture="environment" :disabled="busy" aria-label="拍摄二维码" @change="handleFile" />
-      </label>
+      <button v-if="mobile" type="button" class="mini-btn btn-ripple" :disabled="busy" @click="startScan">
+        {{ live ? '实时扫一扫' : '拍摄二维码' }}
+      </button>
       <label class="mini-btn btn-ripple school-login-entry-file">
-        {{ busy ? '识别中…' : '从相册 / 文件选择二维码' }}
+        从相册 / 文件选择二维码
         <input type="file" accept="image/*" :disabled="busy" aria-label="选择二维码图片" @change="handleFile" />
       </label>
     </div>
     <div class="school-login-entry-paste">
-      <input v-model="pasteText" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-        :disabled="busy" placeholder="也可粘贴网页复制的登录链接" aria-label="登录链接" @keyup.enter="handlePaste" />
-      <button type="button" class="mini-btn btn-ripple" :disabled="busy || !pasteText.trim()" @click="handlePaste">打开</button>
+      <input v-model="pasteText" type="text" autocomplete="off" spellcheck="false" :disabled="busy"
+             placeholder="粘贴登录链接、网址或文本" aria-label="粘贴登录链接、网址或文本" @keyup.enter="handlePaste" />
+      <button type="button" class="mini-btn btn-ripple" :disabled="busy || !pasteText.trim()" @click="handlePaste">识别</button>
     </div>
-    <p v-if="hint" class="school-login-entry-hint" role="status">{{ hint }}</p>
-    <p class="school-login-entry-hint">二维码只在本机识别。扫码不是确认，下一步仍需你明确批准。</p>
   </details>
+  <input v-if="supported && mobile && !live" ref="camera" hidden type="file" accept="image/*" capture="environment" @change="handleFile" />
+  <TModal v-if="modal" visible :title="preview ? '扫码结果' : '扫一扫'" @close="reset">
+    <div class="scan-result">
+      <template v-if="preview">
+        <strong v-if="preview.kind === 'url'">{{ preview.host }}</strong>
+        <p class="scan-content" dir="auto">{{ preview.text }}</p>
+        <p v-if="preview.kind === 'url'" class="school-login-entry-hint">请核对域名和完整地址，确认可信后再打开。</p>
+        <div class="school-login-entry-actions">
+          <button class="mini-btn" type="button" :disabled="busy" @click="usePreview(false)">复制</button>
+          <button v-if="preview.kind === 'url'" class="btn-primary" type="button" :disabled="busy" @click="usePreview(true)">在浏览器中打开</button>
+        </div>
+      </template>
+      <template v-else>
+        <label class="mini-btn school-login-entry-file">从相册选择二维码
+          <input type="file" accept="image/*" :disabled="busy" aria-label="从相册选择二维码" @change="handleFile" />
+        </label>
+        <div class="school-login-entry-paste">
+          <input v-model="pasteText" type="text" autocomplete="off" spellcheck="false" :disabled="busy"
+                 placeholder="粘贴登录链接、网址或文本" aria-label="粘贴登录链接、网址或文本" @keyup.enter="handlePaste" />
+          <button type="button" class="mini-btn" :disabled="busy || !pasteText.trim()" @click="handlePaste">识别</button>
+        </div>
+      </template>
+      <p v-if="hint" class="school-login-entry-hint" role="status">{{ hint }}</p>
+      <button v-if="mobile" class="mini-btn" type="button" :disabled="busy" @click="startScan">重新扫码</button>
+    </div>
+  </TModal>
 </template>
 
 <style scoped>
+.scan-result { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.scan-content {
+  user-select: text;
+  -webkit-user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 12px;
+  background: rgb(128 148 175 / .12);
+  border-radius: 12px;
+}
+.scan-result button, .scan-result label { min-height: 44px; }
 .school-login-entry {
   margin: 12px 0;
   padding: 12px;

@@ -4,7 +4,7 @@ import { renderToString } from 'vue/server-renderer'
 import { it, expect, vi } from 'vitest'
 const mode = vi.hoisted(() => ({ native: true, mobile: true }))
 vi.mock('../../platform/native', () => ({ isTauriRuntime: () => mode.native, invokeNative: vi.fn() }))
-vi.mock('../../platform/runtime', () => ({ isMobileLike: () => mode.mobile }))
+vi.mock('../../platform/runtime', () => ({ isMobileLike: () => mode.mobile, isIOSLike: () => false }))
 vi.mock('./overlayHost', () => ({ ensureSchoolLoginOverlayMounted: vi.fn() }))
 vi.mock('./schoolLoginStore', () => ({ openSchoolLogin: vi.fn(), parseSchoolLoginText: vi.fn() }))
 import SchoolLoginEntry from './SchoolLoginEntry.vue'

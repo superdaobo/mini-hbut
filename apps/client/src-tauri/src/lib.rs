@@ -766,6 +766,7 @@ pub fn run() {
             chaoxing_checkin_cmd::chaoxing_checkin_submit_gesture,
             chaoxing_checkin_cmd::chaoxing_checkin_history,
             chaoxing_checkin_cmd::chaoxing_checkin_parse_qr_url,
+            transport::tauri::qr_scan::scan_qr_code,
             chaoxing_checkin_cmd::chaoxing_checkin_decode_qr_image,
             chaoxing_checkin_cmd::chaoxing_checkin_capture_screen_qr,
             chaoxing_checkin_cmd::clear_chaoxing_data,

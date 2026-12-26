@@ -264,6 +264,7 @@
     "allow-save-debug-capture-file",
     "allow-save-export-file",
     "allow-save-remembered-credential",
+    "allow-scan-qr-code",
     "allow-schedule-local-notification-native",
     "allow-school-inbox-detail-fetch",
     "allow-school-inbox-fetch",
