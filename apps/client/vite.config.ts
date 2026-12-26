@@ -91,9 +91,10 @@ const manualChunks = (id: string) => {
   ) {
     return 'i18n'
   }
-  // debug_logger 被入口与懒加载模块共同引用，独立成轻量 chunk，避免被 manualChunks 吸进 more-modules 触发首屏预加载。
+  // 官网演示模式使用无原生桥依赖的轻量日志桩；单独分块可避免被吸进 more-modules 触发首屏预加载。
+  // 真实客户端保持原分包归属，避免 debug_logger 与 platform/raw_invoke 形成 chunk 环。
   if (
-    normalized.includes('/src/utils/debug_logger.ts') ||
+    process.env.VITE_WEBSITE_DEMO === '1' &&
     normalized.includes('/src/utils/website_demo_debug_logger_stub.ts')
   ) {
     return 'debug-logger'
