@@ -78,7 +78,7 @@ export async function packBundle(bundle:Bundle,input:ReportInput):Promise<Packed
   if (!globalThis.crypto?.subtle) throw new Error('DIAG_PACK_UNAVAILABLE')
   const digest = await crypto.subtle.digest('SHA-256',new Uint8Array(bytes).buffer)
   const count=entries.length, from=bundle.logs.length-count, {manifest}=bundle
-  const occurred = input.occurredAt && Number.isFinite(Date.parse(input.occurredAt)) ? new Date(input.occurredAt).toISOString() : ''
+  const occurred = input.occurredAt && Number.isFinite(Date.parse(input.occurredAt)) ? new Date(input.occurredAt).toISOString() : new Date().toISOString()
   const meta = {schema_version:1,user_message:redactText(input.userMessage),occurred_at:occurred,
     client_report_id:input.reportId || newEventId(),trace_id:validTrace(input.traceId)?input.traceId:'',
     client_version:manifest.client_version,build_sha:manifest.build_sha,platform:manifest.platform,runtime:manifest.runtime,os_version:manifest.os_version,

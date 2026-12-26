@@ -369,6 +369,17 @@ impl CoreDispatcher {
             return Err(DispatchError::InvalidParams("command 不能为空".to_string()));
         }
 
+        if matches!(cmd, "sync_grades" | "sync_schedule" | "fetch_exams") {
+            let trace = args
+                .get("traceId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            return crate::runtime_log::with_academic_trace(trace, self.route(cmd, args)).await;
+        }
+        self.route(cmd, args).await
+    }
+
+    async fn route(&self, cmd: &str, args: Value) -> Result<Value, DispatchError> {
         let routed = if auth::COMMANDS.contains(&cmd) {
             auth::dispatch(self, cmd, args).await
         } else if academic::COMMANDS.contains(&cmd) {

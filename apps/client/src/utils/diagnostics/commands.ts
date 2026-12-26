@@ -36,6 +36,7 @@ export function startCommand(command: string, args?: Record<string,unknown>) {
     recordDiagnostic({module,action,trace_id,phase,message,data,level:'debug',...extra})
   emit('start',label+'开始')
   return {
+    trace_id,
     done(result: unknown) {
       const r = object(result), inner = object(r.data)
       const failed = r.ok === false || r.success === false
@@ -53,11 +54,11 @@ export function startCommand(command: string, args?: Record<string,unknown>) {
 }
 
 // 观察器失败（例如来自插件的异常对象）不能改变原生调用的结果或重复执行业务。
-export async function observeNativeCall<T>(command:string, args:Record<string,unknown>|undefined, transport:()=>Promise<T>):Promise<T> {
+export async function observeNativeCall<T>(command:string, args:Record<string,unknown>|undefined, transport:(traceId?:string)=>Promise<T>):Promise<T> {
   let observer:ReturnType<typeof startCommand>|undefined
   try { observer=startCommand(command,args) } catch { /* diagnostics unavailable */ }
   let value:T
-  try { value=await transport() }
+  try { value=await transport(observer?.trace_id) }
   catch (error) { try { observer?.fail(error) } catch { /* preserve the original rejection */ }; throw error }
   try { observer?.done(value) } catch { /* preserve the original response */ }
   return value

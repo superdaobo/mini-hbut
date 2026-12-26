@@ -531,21 +531,28 @@ export const remoteConfigFingerprint = (config: RemoteConfigInput): string => {
   }
 }
 
-const setMemoryConfig = (config: unknown): void => {
-  remoteConfigMemory = config && typeof config === 'object' ? normalizeRemoteConfig(config) : null
-  remoteConfigMemoryAt = remoteConfigMemory ? Date.now() : 0
+// Only successful network candidates may replace the independent announcement snapshot.
+const normalizeSnapshot = (raw: unknown): RemoteConfig => {
+  const config = normalizeRemoteConfig(raw)
+  if (raw && typeof raw === 'object' && (raw as RemoteConfig).verifiedRemoteAnnouncements === true
+    && completeAnnouncements((raw as RemoteConfig).announcements)) config.verifiedRemoteAnnouncements = true
+  return config
+}
+const setMemoryConfig = (config: RemoteConfig): void => {
+  remoteConfigMemory = config
+  remoteConfigMemoryAt = Date.now()
 }
 
 const saveSnapshot = (
-  config: unknown,
+  normalized: RemoteConfig,
   { emitEvent = false, previousFingerprint = null }: {
     emitEvent?: boolean
     previousFingerprint?: string | null
   } = {}
 ): { saved: boolean; changed: boolean; fingerprint?: string } => {
-  const normalized = config && typeof config === 'object' ? normalizeRemoteConfig(config) : null
+  const firstVerified = remoteConfigMemory?.verifiedRemoteAnnouncements !== true
+  normalized.verifiedRemoteAnnouncements = true
   setMemoryConfig(normalized)
-  if (!normalized) return { saved: false, changed: false }
 
   const nextFp = remoteConfigFingerprint(normalized)
   const prevFp =
@@ -569,7 +576,7 @@ const saveSnapshot = (
     }
   }
 
-  if (emitEvent && changed) {
+  if (emitEvent && (changed || firstVerified)) {
     try {
       if (typeof window !== 'undefined' && window.dispatchEvent) {
         window.dispatchEvent(
@@ -627,7 +634,7 @@ const loadSnapshot = (): unknown => {
 export const readRemoteConfigSnapshot = (): RemoteConfig | null => {
   const raw = loadSnapshot()
   if (!raw) return null
-  return normalizeRemoteConfig(raw)
+  return normalizeSnapshot(raw)
 }
 
 const fetchByInvoke = async (url: string): Promise<unknown> => {
@@ -657,8 +664,13 @@ const parseRemoteJson = (raw: unknown): Record<string, unknown> | null => {
   return null
 }
 
-const isLikelyRemoteConfigPayload = (payload: unknown): boolean => {
+const completeAnnouncements = (value: unknown): boolean =>
+  !!value && typeof value === 'object' && !Array.isArray(value) &&
+  ['ticker','pinned','list','confirm'].every(key => Array.isArray((value as Record<string, unknown>)[key]))
+
+const isLikelyRemoteConfigPayload = (payload: unknown, baseUrl: string): boolean => {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false
+  if (baseUrl !== PACKAGE_CONFIG_URL) return completeAnnouncements((payload as RemoteConfigInput).announcements)
   return REMOTE_CONFIG_KEYS.some((key) => Object.prototype.hasOwnProperty.call(payload, key))
 }
 
@@ -721,19 +733,21 @@ const fetchFromUrlList = async (
     const isLocalUrl = String(baseUrl).startsWith('/')
     if (!isLocalUrl) {
       const byInvoke = await fetchByInvoke(url)
-      if (byInvoke && isLikelyRemoteConfigPayload(byInvoke)) {
-        return { payload: byInvoke as Record<string, unknown>, sourceUrl: baseUrl }
+      if (byInvoke != null) {
+        if (isLikelyRemoteConfigPayload(byInvoke, baseUrl)) return { payload: byInvoke as Record<string, unknown>, sourceUrl: baseUrl }
+        continue // A structurally incomplete response fails this URL, not just this transport.
       }
 
       const byCapacitor = await fetchByCapacitor(url)
-      if (byCapacitor && isLikelyRemoteConfigPayload(byCapacitor)) {
-        return { payload: byCapacitor as Record<string, unknown>, sourceUrl: baseUrl }
+      if (byCapacitor != null) {
+        if (isLikelyRemoteConfigPayload(byCapacitor, baseUrl)) return { payload: byCapacitor as Record<string, unknown>, sourceUrl: baseUrl }
+        continue // A structurally incomplete response fails this URL, not just this transport.
       }
     }
 
     try {
       const byWeb = await fetchByWeb(url)
-      if (byWeb && isLikelyRemoteConfigPayload(byWeb)) {
+      if (byWeb && isLikelyRemoteConfigPayload(byWeb, baseUrl)) {
         return { payload: byWeb as Record<string, unknown>, sourceUrl: baseUrl }
       }
     } catch (e) {
@@ -782,9 +796,12 @@ export async function refreshRemoteConfigFromNetwork(
       source: 'remote'
     }
   } catch {
-    // 远端失败：保留快照，绝不让打包 json 覆盖
-    if (snapshot) {
-      const normalized = normalizeRemoteConfig(snapshot)
+    // Another refresh may have succeeded while this candidate failed. Never restore
+    // an older captured snapshot over the newer verified memory/disk state.
+    const latest = readMemoryConfig()
+    const disk = loadSnapshot() || snapshot
+    if (latest?.verifiedRemoteAnnouncements === true || disk) {
+      const normalized = latest?.verifiedRemoteAnnouncements === true ? latest : normalizeSnapshot(disk)
       setMemoryConfig(normalized)
       return {
         config: applyAppStoreRemoteConfigClamp(normalized),
@@ -884,7 +901,7 @@ export async function fetchRemoteConfig(
     // docs/game-platform/canary-release-control.md「信任模型与能力边界」）。
     const snapshot = loadSnapshot()
     if (snapshot) {
-      const normalized = normalizeRemoteConfig(snapshot)
+      const normalized = normalizeSnapshot(snapshot)
       setMemoryConfig(normalized)
       scheduleBackgroundRemoteRefresh()
       return applyDevRemoteConfigOverride(applyAppStoreRemoteConfigClamp(normalized))
@@ -908,23 +925,23 @@ export async function fetchRemoteConfig(
 
     const snapshot = loadSnapshot()
     if (snapshot) {
-      const normalized = normalizeRemoteConfig(snapshot)
+      const normalized = normalizeSnapshot(snapshot)
       setMemoryConfig(normalized)
       return applyDevRemoteConfigOverride(applyAppStoreRemoteConfigClamp(normalized))
     }
 
-    // 零次安装兜底：打包 json → 代码 DEFAULT（可写入快照作为起点）
+    // 零次安装兜底：打包 json → 代码 DEFAULT；只作当前会话兜底，不写远端快照
     try {
       const { payload } = await fetchFromPackageUrl()
       const normalized = normalizeRemoteConfig(payload)
-      saveSnapshot(normalized, { emitEvent: false, previousFingerprint: '' })
+      setMemoryConfig(normalized)
       return applyDevRemoteConfigOverride(applyAppStoreRemoteConfigClamp(normalized))
     } catch {
       // ignore
     }
 
     const fallback = normalizeRemoteConfig(DEFAULT_CONFIG)
-    saveSnapshot(fallback, { emitEvent: false, previousFingerprint: '' })
+    setMemoryConfig(fallback)
     return applyDevRemoteConfigOverride(applyAppStoreRemoteConfigClamp(fallback))
   })()
 

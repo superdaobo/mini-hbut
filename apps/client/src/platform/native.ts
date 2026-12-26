@@ -92,7 +92,8 @@ export const invokeNative = async <T = unknown>(
     if (!silent) recordSkippedCommand(command, args, false)
     throw new Error(`当前运行时不支持 invoke: ${command}`)
   }
-  const transport = () => invokeNativeRaw<T>(command, args)
+  const transport = (traceId?: string) => invokeNativeRaw<T>(command,
+    traceId && ['sync_grades','sync_schedule','fetch_exams'].includes(command) ? { ...args, traceId } : args)
   return silent ? transport() : observeNativeCall(command, args, transport)
 }
 

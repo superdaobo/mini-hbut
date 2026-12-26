@@ -1,6 +1,10 @@
 const hidden = '***'
 const sensitive = /password|passwd|cookie|authorization|token|secret|handoff|credential|private[_-]?key|api[_-]?key|signature|^(?:code|enc|fidenc|uid|mappidenc|seatidenc|ticket|session|device_id|body|headers|public_key_jwk)$/i
-const student = /(?:hbut_)?\d(?:[ \t\r\n-]*\d){7,}/gi
+// Match dates/epoch before numeric IDs, so a timestamp cannot consume an adjacent student ID.
+const student = /(20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|1\d{9}(?:\d{3})?)(?!\d|-\d)|(?:hbut_)?\d(?:[ \t\r\n-]*\d){7,}/gi
+const explicitStudent = /((?:学号|student[_ -]?(?:id|no|number))\s*[=:：]?\s*)((?:hbut_)?\d(?:[ \t-]*\d){7,})/gi
+const hideId = (s: string) => s.replace(/\D/g, '').slice(0, 4) + hidden
+const maskStudent = (s: string, preserved?: string) => preserved ?? hideId(s)
 
 export const safePath = (value: string): string => {
   try {
@@ -10,7 +14,7 @@ export const safePath = (value: string): string => {
     // URL.origin does not contain userinfo. Decode once so escaped student IDs are also masked.
     let path = u.pathname
     try { path = decodeURIComponent(path) } catch { return '[url]' }
-    const clean = path.replace(student, s => s.replace(/\D/g, '').slice(0, 4) + hidden)
+    const clean = path.replace(/(?:hbut_)?\d(?:[ \t\r\n-]*\d){7,}/gi, hideId)
       .replace(/(\/(?:token|ticket|session|secret|signature|password|credential|code)\/)[^/]+/gi, '$1***')
       .replace(/[?#].*$/, '').replace(/[\u0000-\u001f]/g, '')
     return ((u.origin === 'https://diagnostics.invalid' ? '' : u.origin) + clean).slice(0, 512)
@@ -25,7 +29,8 @@ export function redactText(value: string): string {
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer ***')
     .replace(/([?&](?:[^&=\s]*(?:token|secret|cookie|signature|credential)[^&=\s]*|code|enc|fidenc|ticket|session|uid|mappidenc|seatidenc)=)[^&#\s"']*/gi, '$1***')
     .replace(/(^|[^\w.-])(["']?(?:[\w.-]*(?:password|passwd|cookie|authorization|token|secret|handoff|credential|private[_-]?key|api[_-]?key|signature)[\w.-]*|code|enc|fidenc|uid|mappidenc|seatidenc|ticket|session)["']?\s*[:=]\s*)("(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|[^,;&}\]\r\n]+)/gi, '$1$2***')
-    .replace(student, s => s.replace(/\D/g, '').slice(0, 4) + hidden)
+    .replace(explicitStudent, (_, label: string, id: string) => label + hideId(id))
+    .replace(student, maskStudent)
   return text.slice(0, 2000)
 }
 
@@ -55,6 +60,12 @@ export function redactDiagnostic(input: unknown): unknown {
       // Skip accessors rather than execute arbitrary getters while logging.
       const d = Object.getOwnPropertyDescriptor(value, key)
       if (d && 'value' in d) {
+        // A labelled student number is sensitive even if its shape could also be an epoch.
+        if (/^(?:学号|student[_-]?(?:id|no|number)|xh)$/i.test(key)
+          && (typeof d.value === 'string' || typeof d.value === 'number')
+          && /^(?:hbut_)?\d(?:[ -]*\d){7,}$/i.test(String(d.value))) {
+          result[k] = hideId(String(d.value)); continue
+        }
         if (/^(?:url|href|uri|endpoint)$/i.test(key) && typeof d.value === 'string') { result[k] = safePath(d.value); continue }
         // 不要将经过严格校验的学期（例如 2026-2027-1）误判为学号。
         const term = key === 'semester' && typeof d.value === 'string' ? /^(20\d\d)-(20\d\d)-[1-3]$/.exec(d.value) : null

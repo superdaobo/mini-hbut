@@ -46,4 +46,25 @@ describe('diagnostic ring',()=>{
     expect(silent).toHaveBeenCalledWith('clear_runtime_logs')
     expect(getDebugLogs()).toEqual([])
   })
+  it('drains 500 native IDs in exact ascending pages from zero; caps bursts at five pages per poll',async()=>{
+    vi.resetModules()
+    const ring=await import('./debug_logger')
+    vi.stubGlobal('window',{dispatchEvent:vi.fn()})
+    let total=500
+    const cursors:number[]=[]
+    silent.mockImplementation(async (_:string, {sinceId,limit}:{sinceId:number;limit:number})=>{
+      cursors.push(sinceId)
+      return {logs:Array.from({length:Math.min(limit,total-sinceId)},(_,i)=>({id:sinceId+i+1,
+        event_id:newEventId(),origin:'rust',ts:Date.now()+1,message:String(sinceId+i+1)}))}
+    })
+    await ring.pullRuntimeLogsFromRust()
+    expect(cursors).toEqual([0,200,400])
+    expect(silent).toHaveBeenNthCalledWith(1,'get_runtime_logs',{limit:200,sinceId:0})
+    expect(ring.getDebugLogs().map(r=>Number(r.message))).toEqual(Array.from({length:500},(_,i)=>i+1))
+    total=1701;cursors.length=0
+    await ring.pullRuntimeLogsFromRust()
+    expect(cursors).toEqual([500,700,900,1100,1300])
+    await ring.pullRuntimeLogsFromRust()
+    expect(cursors.slice(5)).toEqual([1500,1700])
+  })
 })

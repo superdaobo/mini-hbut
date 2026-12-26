@@ -162,6 +162,30 @@ impl HbutClient {
         &self,
         semester: Option<&str>,
     ) -> Result<ScheduleResult, ScheduleError> {
+        self.fetch_schedule_from(self.academic_base_url(), semester)
+            .await
+    }
+
+    pub(super) async fn fetch_schedule_from(
+        &self,
+        base: &str,
+        semester: Option<&str>,
+    ) -> Result<ScheduleResult, ScheduleError> {
+        crate::runtime_log::observe_academic(
+            "academic.schedule",
+            "fetch_schedule",
+            "课表同步",
+            self.fetch_schedule_data(base, semester),
+            |rows| rows.0.len(),
+        )
+        .await
+    }
+
+    async fn fetch_schedule_data(
+        &self,
+        base: &str,
+        semester: Option<&str>,
+    ) -> Result<ScheduleResult, ScheduleError> {
         // 学习通受限会话下，若超星教务已处于 60s 熔断且无教务短票，直接走学习通原生课表，
         // 避免先串行打 3 次校历与 5 个 xhid 入口才超时回退。
         if self.prefer_chaoxing_jwxt
@@ -171,6 +195,7 @@ impl HbutClient {
         {
             if let Ok(fallback) = self.fetch_chaoxing_kb_schedule(semester).await {
                 if !fallback.0.is_empty() {
+                    crate::runtime_log::note_academic_fallback("chaoxing");
                     return Ok(fallback);
                 }
             }
@@ -187,9 +212,7 @@ impl HbutClient {
                 .map(str::to_owned)
                 .unwrap_or_else(crate::semester_catalog::current_semester_by_date),
         };
-        let primary_result = self
-            .fetch_schedule_for_semester(self.academic_base_url(), &semester)
-            .await;
+        let primary_result = self.fetch_schedule_for_semester(base, &semester).await;
         match primary_result {
             Ok(res) => Ok(res),
             Err(primary_err) => {
@@ -199,6 +222,7 @@ impl HbutClient {
                 if self.prefer_chaoxing_jwxt || self.has_chaoxing_learning_cookies() {
                     match self.fetch_chaoxing_kb_schedule(Some(&semester)).await {
                         Ok(fallback) if !fallback.0.is_empty() => {
+                            crate::runtime_log::note_academic_fallback("chaoxing");
                             crate::runtime_log::operation(
                                 "academic.schedule",
                                 "fetch_schedule",
@@ -212,12 +236,13 @@ impl HbutClient {
                             return Ok(fallback);
                         }
                         Ok(_) => {}
-                        Err(kb_err) => {
+                        Err(_) => {
+                            crate::runtime_log::note_academic_fallback("chaoxing_failed");
                             crate::runtime_log::operation(
                                 "academic.schedule",
                                 "fetch_schedule",
-                                "failure",
-                                &format!("学习通课表回退失败：{kb_err}"),
+                                "fallback",
+                                "学习通课表回退失败",
                                 None,
                                 Some("SCHEDULE_FALLBACK_FAILED"),
                             );
@@ -269,6 +294,7 @@ impl HbutClient {
                 .await;
             if let Ok(schedule) = cached_result {
                 if !schedule.0.is_empty() {
+                    crate::runtime_log::note_schedule_entry_cache();
                     return Ok(schedule);
                 }
             }
@@ -302,6 +328,7 @@ impl HbutClient {
                     Err(ScheduleRequestError::LoginRequired) => {
                         if self.prefer_chaoxing_jwxt && !repaired && repair_session().await {
                             repaired = true;
+                            crate::runtime_log::note_academic_fallback("session_repair");
                             // 补票成功后显式原地重试当前课表接口，避免跳过唯一有效的首选路径。
                             continue;
                         }
@@ -378,6 +405,7 @@ impl HbutClient {
                 if looks_like_academic_login_url(&referer) {
                     if self.prefer_chaoxing_jwxt && !*repaired && repair_session().await {
                         *repaired = true;
+                        crate::runtime_log::note_academic_fallback("session_repair");
                         // 补票成功后显式重试当前候选入口，避免直接跳过首个有效路径。
                         continue;
                     }

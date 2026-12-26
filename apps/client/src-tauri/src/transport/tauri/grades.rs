@@ -12,17 +12,21 @@ use crate::DB_FILENAME;
 pub(crate) async fn sync_grades(
     state: State<'_, AppState>,
     current_only: Option<bool>,
+    trace_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let current_only = current_only.unwrap_or(false);
-    let (client, uid) = grade::service::grade_snapshot(state.client.clone()).await;
-    // 共享成绩用例：Tauri 与 HTTP Bridge 走同一 GradeService（抓取→教师合并→
-    // 成功替换缓存→失败保留 offline 快照），本 handler 只做传输适配。
-    let service = grade::service::GradeService::new(client, grade::service::SqliteGradeCache);
-    let result = service.sync_grades(uid.as_deref(), current_only).await?;
-    if let Some(job) = result.enrichment {
-        service.spawn_enrichment(job);
-    }
-    Ok(result.payload)
+    crate::runtime_log::with_academic_trace(trace_id, async {
+        let current_only = current_only.unwrap_or(false);
+        let (client, uid) = grade::service::grade_snapshot(state.client.clone()).await;
+        // 共享成绩用例：Tauri 与 HTTP Bridge 走同一 GradeService（抓取→教师合并→
+        // 成功替换缓存→失败保留 offline 快照），本 handler 只做传输适配。
+        let service = grade::service::GradeService::new(client, grade::service::SqliteGradeCache);
+        let result = service.sync_grades(uid.as_deref(), current_only).await?;
+        if let Some(job) = result.enrichment {
+            service.spawn_enrichment(job);
+        }
+        Ok(result.payload)
+    })
+    .await
 }
 
 #[tauri::command]

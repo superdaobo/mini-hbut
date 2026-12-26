@@ -61,6 +61,18 @@ describe('panel and manifest',()=>{
     expect(meta).toMatchObject({client_report_id:bid,user_message:'issue',entry_count:2,time_range:{start_ts:100,end_ts:300},trace_id:trace,bundle_sha256:createHash('sha256').update(packed.bytes).digest('hex')})
     await expect(packBundle(bundle,{userMessage:'a'.repeat(2001)})).rejects.toThrow('MESSAGE_TOO_LONG')
   })
+  it('accepts an empty message without occurredAt and preserves dates/epoch in optional notes',async()=>{
+    const bundle=assembleBundle([],null), t=Date.now()
+    const empty=JSON.parse((await packBundle(bundle,{reportId:newEventId(),userMessage:''})).metaJson)
+    expect(Date.parse(empty.occurred_at)).toBeGreaterThanOrEqual(t)
+    expect(Date.parse(empty.occurred_at)).toBeLessThanOrEqual(Date.now())
+    const note='2026-12-26 14:30 成绩页刷新失败，时间戳 1766777400'
+    const report=JSON.parse((await packBundle(bundle,{userMessage:note+' 学号 2510999999'})).metaJson)
+    expect(report.user_message).toBe(note+' 学号 2510***')
+    expect(redactText('时间戳 1766777400；学号 1766777400')).toBe('时间戳 1766777400；学号 1766***')
+    expect(redactDiagnostic({studentId:'1766777400'})).toEqual({studentId:'1766***'})
+    expect(safePath('https://example.test/user/1766777400')).toBe('https://example.test/user/1766***')
+  })
   it('uses native truth for login (Casdoor state irrelevant); refuses forged/raw IDs for display',()=>{
     expect(identityFrom({ok:true,diag:{is_logged_in:true,student_id_masked:'2510123456'}})).toEqual({status:'logged-in',masked:'***'})
     expect(identityFrom({diag:{is_logged_in:false}}).status).toBe('needs-login')

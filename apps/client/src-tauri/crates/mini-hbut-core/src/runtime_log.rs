@@ -13,6 +13,10 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
+mod academic;
+pub(crate) use academic::{note_academic_fallback, note_schedule_entry_cache};
+pub use academic::{observe_academic, with_academic_trace};
+
 const MAX_LOGS: usize = 3000;
 
 /// 测试期串行锁。
@@ -356,7 +360,8 @@ fn record(
         trace_id: ctx
             .trace_id
             .filter(|v| matches!(v.len(), 16 | 32) && v.bytes().all(|c| c.is_ascii_hexdigit()))
-            .map(str::to_ascii_lowercase),
+            .map(str::to_ascii_lowercase)
+            .or_else(|| if web { None } else { academic::current_trace() }),
         duration_ms: ctx.duration_ms,
         status_code: ctx.status_code.filter(|n| (100..=599).contains(n)),
         error_code: label(ctx.error_code),
@@ -697,39 +702,36 @@ pub fn query_logs(q: LogQuery) -> Vec<RuntimeLogItem> {
         .map(|s| s.to_lowercase())
         .filter(|s| !s.is_empty());
 
-    guard
-        .items
-        .iter()
-        .filter(|item| {
-            if let Some(since) = q.since_id {
-                if item.id <= since {
-                    return false;
-                }
+    let filtered = guard.items.iter().filter(|item| {
+        if let Some(since) = q.since_id {
+            if item.id <= since {
+                return false;
             }
-            if let Some(ref lv) = level_f {
-                if item.level.to_lowercase() != *lv {
-                    return false;
-                }
+        }
+        if let Some(ref lv) = level_f {
+            if item.level.to_lowercase() != *lv {
+                return false;
             }
-            if let Some(ref sc) = scope_f {
-                if !item.scope.to_lowercase().contains(sc) {
-                    return false;
-                }
+        }
+        if let Some(ref sc) = scope_f {
+            if !item.scope.to_lowercase().contains(sc) {
+                return false;
             }
-            if let Some(ref m) = msg_f {
-                if !item.message.to_lowercase().contains(m) {
-                    return false;
-                }
+        }
+        if let Some(ref m) = msg_f {
+            if !item.message.to_lowercase().contains(m) {
+                return false;
             }
-            true
-        })
-        .rev()
-        .take(limit)
-        .cloned()
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect()
+        }
+        true
+    });
+    if q.since_id.is_some() {
+        // Cursor pages consume the earliest matches first; never skip over an unread page.
+        return filtered.take(limit).cloned().collect();
+    }
+    let mut latest: Vec<_> = filtered.rev().take(limit).cloned().collect();
+    latest.reverse();
+    latest
 }
 
 pub fn clear_logs() {
@@ -904,6 +906,38 @@ mod tests {
         assert_eq!(first.trace_id.as_ref().unwrap().len(), 16);
         assert!(last.duration_ms.is_some());
         assert!(!last.diagnostic_v1().to_string().contains("test-canary"));
+    }
+
+    #[tokio::test]
+    async fn cursor_pages_do_not_skip_a_500_event_burst_and_tail_query_stays_latest() {
+        let _guard = TEST_SERIAL.lock().await;
+        let start = stats()["last_id"].as_u64().unwrap();
+        for i in 1..=500 {
+            log_info("cursor-burst-fixture", i.to_string());
+        }
+        let query = |since_id| {
+            query_logs(LogQuery {
+                limit: 200,
+                since_id,
+                scope_contains: Some("cursor-burst-fixture".into()),
+                ..Default::default()
+            })
+        };
+        let mut cursor = start;
+        let mut seen = Vec::new();
+        for expected in [200, 200, 100, 0] {
+            let page = query(Some(cursor));
+            assert_eq!(page.len(), expected);
+            for row in page {
+                assert!(row.id > cursor);
+                cursor = row.id;
+                seen.push(row.message.parse::<usize>().unwrap());
+            }
+        }
+        assert_eq!(seen, (1..=500).collect::<Vec<_>>());
+        let tail = query(None);
+        assert_eq!(tail[0].message, "301");
+        assert_eq!(tail[199].message, "500");
     }
 
     /// 回归：`clear_logs` 曾在**持锁**状态下调用 `log_info`（同一把不可重入 `Mutex`）→ 自死锁，

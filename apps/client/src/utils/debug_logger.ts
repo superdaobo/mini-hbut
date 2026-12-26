@@ -99,16 +99,22 @@ export async function pullRuntimeLogsFromRust() {
   polling = true
   const current = generation
   try {
-    const res = await invokeNativeSilent<{logs?: Record<string,unknown>[]}>('get_runtime_logs', {limit:200, sinceId:cursor || undefined, since_id:cursor || undefined})
-    if (current !== generation || !Array.isArray(res?.logs)) return
+    const limit = 200
     let changed = false
-    for (const item of res.logs) {
-      if (!item || typeof item !== 'object') continue
-      cursor = Math.max(cursor, Number(item.id) || 0)
-      const row = runtimeEvent(item)
-      if (row && append(row, typeof item.scope === 'string' ? item.scope : row.module)) changed = true
+    for (let page = 0; page < 5; page++) {
+      const before = cursor
+      const res = await invokeNativeSilent<{logs?: Record<string,unknown>[]}>('get_runtime_logs', {limit, sinceId:cursor})
+      if (current !== generation || !Array.isArray(res?.logs)) break
+      for (const item of res.logs) {
+        if (!item || typeof item !== 'object') continue
+        const id = Number(item.id)
+        if (Number.isSafeInteger(id) && id > cursor) cursor = id
+        const row = runtimeEvent(item)
+        if (row && append(row, typeof item.scope === 'string' ? item.scope : row.module)) changed = true
+      }
+      if (res.logs.length < limit || cursor <= before) break
     }
-    if (changed) notify()
+    if (changed && current === generation) notify()
   } finally { polling = false }
 }
 

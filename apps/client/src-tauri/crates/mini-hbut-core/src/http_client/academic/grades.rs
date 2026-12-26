@@ -8,19 +8,28 @@ impl HbutClient {
     pub async fn fetch_grades(
         &self,
     ) -> Result<Vec<Grade>, Box<dyn std::error::Error + Send + Sync>> {
-        let grades_url = format!(
-            "{}/admin/xsd/xsdcjcx/xsdQueryXscjList",
-            self.academic_base_url()
-        );
+        self.fetch_grades_from(self.academic_base_url()).await
+    }
 
-        crate::runtime_log::operation(
+    pub(super) async fn fetch_grades_from(
+        &self,
+        base: &str,
+    ) -> Result<Vec<Grade>, Box<dyn std::error::Error + Send + Sync>> {
+        crate::runtime_log::observe_academic(
             "academic.grades",
             "fetch_grades",
-            "start",
-            "开始获取成绩",
-            None,
-            None,
-        );
+            "成绩查询",
+            self.fetch_grades_data(base),
+            Vec::len,
+        )
+        .await
+    }
+
+    async fn fetch_grades_data(
+        &self,
+        base: &str,
+    ) -> Result<Vec<Grade>, Box<dyn std::error::Error + Send + Sync>> {
+        let grades_url = format!("{}/admin/xsd/xsdcjcx/xsdQueryXscjList", base);
 
         // 教务系统按页返回成绩，沿用已验证的字段集合。
         let params = [
@@ -62,6 +71,7 @@ impl HbutClient {
                     && self.ensure_chaoxing_academic_session().await
                 {
                     repaired = true;
+                    crate::runtime_log::note_academic_fallback("session_repair");
                     crate::runtime_log::operation(
                         "academic.grades",
                         "fetch_grades",
