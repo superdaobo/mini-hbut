@@ -13,7 +13,14 @@ impl HbutClient {
             self.academic_base_url()
         );
 
-        println!("[调试] 获取成绩: {}", grades_url);
+        crate::runtime_log::operation(
+            "academic.grades",
+            "fetch_grades",
+            "start",
+            "开始获取成绩",
+            None,
+            None,
+        );
 
         // 教务系统按页返回成绩，沿用已验证的字段集合。
         let params = [
@@ -55,7 +62,14 @@ impl HbutClient {
                     && self.ensure_chaoxing_academic_session().await
                 {
                     repaired = true;
-                    println!("[调试] 成绩请求命中登录页，已补票后重试");
+                    crate::runtime_log::operation(
+                        "academic.grades",
+                        "fetch_grades",
+                        "fallback",
+                        "已续期教务会话，重试成绩查询",
+                        None,
+                        None,
+                    );
                     continue;
                 }
                 return Err("会话已过期，请重新登录".into());

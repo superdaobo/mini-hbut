@@ -44,7 +44,14 @@ impl HbutClient {
             ("xnxq", semester.as_str()),
         ];
 
-        println!("[调试] 获取考试：{}", exams_url);
+        crate::runtime_log::operation(
+            "academic.exams",
+            "fetch_exams",
+            "start",
+            "开始获取考试安排",
+            None,
+            None,
+        );
 
         let mut repaired = false;
         let json: serde_json::Value = loop {
@@ -62,7 +69,10 @@ impl HbutClient {
                 .await?;
             let status = response.status();
             let final_url = response.url().to_string();
-            println!("[调试] 考试响应状态: {}, 地址: {}", status, final_url);
+            crate::runtime_log::log_debug(
+                "academic.exams",
+                format!("考试接口 HTTP {}", status.as_u16()),
+            );
 
             if looks_like_academic_maintenance_url(&final_url) {
                 return Err(
@@ -76,7 +86,14 @@ impl HbutClient {
                     && self.ensure_chaoxing_academic_session().await
                 {
                     repaired = true;
-                    println!("[调试] 考试请求命中登录页，已补票后重试");
+                    crate::runtime_log::operation(
+                        "academic.exams",
+                        "fetch_exams",
+                        "fallback",
+                        "已续期教务会话，重试考试查询",
+                        None,
+                        None,
+                    );
                     continue;
                 }
                 return Err("会话已过期，请重新登录".into());

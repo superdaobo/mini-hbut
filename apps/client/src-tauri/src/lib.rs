@@ -14,6 +14,7 @@ pub mod commands;
 #[cfg(debug_assertions)]
 pub mod debug_bridge;
 mod debug_config;
+mod diagnostics;
 // #809：Windows dev 深链注册守卫（dev 不再劫持 HKCU minihbut 协议关联）。
 pub mod deep_link_register;
 mod hotfix;
@@ -137,6 +138,7 @@ pub fn run() {
         // 图书馆预约等运行时诊断：`runtime_log` 以显式 target 落盘，release 下 stderr 被丢弃，
         // 只有放行 Info 才能在真机取证（体积已由 1MB 上限 + KeepSome(3) 限制）。
         .level_for("hbut_helper::runtime_log", log::LevelFilter::Info)
+        .level_for("hbut_helper::diagnostics", log::LevelFilter::Info)
         // #1482：核心域下沉至 mini_hbut_core 后，同步放行对应模块的 Info 日志目标，保证线上可观测性零退化。
         .level_for("mini_hbut_core::identity", log::LevelFilter::Info)
         .level_for("mini_hbut_core::credential_store", log::LevelFilter::Info)
@@ -551,6 +553,8 @@ pub fn run() {
             debug_bridge::debug_frontend_eval_result,
             #[cfg(debug_assertions)]
             debug_bridge::save_debug_capture_file,
+            diagnostics::diag_get_runtime_snapshot,
+            diagnostics::diag_upload_diagnostic_report,
             transport::tauri::system::get_runtime_logs,
             transport::tauri::system::clear_runtime_logs,
             transport::tauri::system::push_runtime_log,
