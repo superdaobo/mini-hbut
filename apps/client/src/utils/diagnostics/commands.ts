@@ -27,12 +27,27 @@ export function classifyFailure(err: unknown) {
   if (/abort|cancel|取消/.test(value)) return 'CANCELLED'
   return 'NATIVE_FAILED'
 }
+// 原生命令名只接受小写蛇形标识；非法或可疑字符串直接丢弃，避免把任意输入写入日志。
+const nativeName = (v: unknown) => typeof v === 'string' && /^[a-z][a-z0-9_]{1,60}$/.test(v) ? v : undefined
+// 与 schema.ts 的 error_code 白名单保持一致：上游结构化错误码需通过同样的格式校验。
+const upstreamCode = (v: unknown) => typeof v === 'string' && /^[a-z][a-z0-9_.:-]{0,80}$/i.test(v) && !/\d{8}/.test(v) ? v : undefined
+// 失败与离线回退共用的类别：上游结构化错误码优先，其次按错误文本分类，最后用兜底类别。
+// 只返回固定类别码，不保留原始错误文本。
+export function failureCategory(r: Record<string,unknown>, failed: boolean): string {
+  const upstream = upstreamCode(r.error_code)
+  if (upstream) return upstream
+  const text = r.error || r.msg || r.message
+  if (text) return classifyFailure(text)
+  return failed ? 'NATIVE_FAILED' : 'OFFLINE_FALLBACK'
+}
 export function startCommand(command: string, args?: Record<string,unknown>) {
   const descriptor = Object.prototype.hasOwnProperty.call(COMMAND_DEBUG_MAP,command) ? COMMAND_DEBUG_MAP[command] : undefined
   const [module,label,countKey] = descriptor || ['ipc.native','原生调用']
   const action = descriptor ? command : 'invoke_other', trace_id = newTrace(), start = Date.now()
   const sem = descriptor && typeof args?.semester === 'string' && /^\d{4}(?:-\d{4})?[-/][1-3]$/.test(args.semester) ? args.semester : undefined
-  const data = sem ? {semester:sem} : {}
+  // 未映射命令的真实名称放入 data.command，action 保持 invoke_other 以兼容既有调用方。
+  const native = descriptor ? undefined : nativeName(command)
+  const data: Record<string,unknown> = {...(sem ? {semester:sem} : {}), ...(native ? {command:native} : {})}
   const emit = (phase: DiagnosticEvent['phase'], message: string, extra: Partial<DiagnosticEvent> = {}) =>
     recordDiagnostic({module,action,trace_id,phase,message,data,level:'debug',...extra})
   emit('start',label+'开始')
@@ -45,9 +60,12 @@ export function startCommand(command: string, args?: Record<string,unknown>) {
       const hit = r.offline === true || r.cached === true || r.from_cache === true || r.cache_source === 'cache'
       const count = Array.isArray(list) ? list.length : undefined
       const source = ['cache','network','local','memory','disk'].includes(String(r.cache_source)) ? r.cache_source : hit ? 'cache' : undefined
-      emit(failed ? 'failure' : r.offline === true ? 'fallback' : hit ? 'cache_hit' : 'success', label+(failed?'失败':r.offline===true?'离线回退至缓存':hit?'命中缓存':'成功')+(count === undefined ? '' : '：'+count+' 条'), {
-        level:failed?'warn':descriptor?'info':'debug', duration_ms:Date.now()-start, error_code:failed?classifyFailure(r.error):undefined,
-        data:{...data,...(countKey && count !== undefined ? {[countKey]:count} : {}),...(source ? {cache_source:source} : {})}})
+      const offline = r.offline === true
+      // 业务失败或离线回退都记录类别码；成功与缓存命中不写 error_code。
+      const reason = failed || offline ? failureCategory(r, failed) : undefined
+      emit(failed ? 'failure' : offline ? 'fallback' : hit ? 'cache_hit' : 'success', label+(failed?'失败':offline?'离线回退至缓存':hit?'命中缓存':'成功')+(count === undefined ? '' : '：'+count+' 条'), {
+        level:failed?'warn':descriptor?'info':'debug', duration_ms:Date.now()-start, error_code:reason,
+        data:{...data,...(countKey && count !== undefined ? {[countKey]:count} : {}),...(source ? {cache_source:source} : {}),...(reason ? {failure_reason:reason} : {})}})
     },
     fail(error: unknown) { emit('failure',label+'失败',{level:'error',duration_ms:Date.now()-start,error_code:classifyFailure(error)}) },
     skip(demo: boolean) { emit('skip',demo?'演示模式：'+label:'运行时不支持：'+label,{level:demo?'debug':'warn',error_code:demo?undefined:'UNSUPPORTED_RUNTIME'}) }
