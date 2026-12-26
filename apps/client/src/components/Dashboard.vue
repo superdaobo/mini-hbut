@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
+import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
 defineOptions({ name: 'Dashboard' })
 import axios from 'axios'
 import { fetchWithCache, getCachedData, setCachedData, DEFAULT_SWR_OPTIONS } from '../utils/api'
@@ -32,9 +32,10 @@ import { filterModulesForRole, isTeacherRole, isViewAllowedForRole } from '../co
 // 首页模块/分类/快捷入口元数据（#1021 从本文件抽出，抽取为零行为变化）
 import { BASE_MODULES, buildModuleCategories } from '../config/dashboard_modules'
 import { useTeacherHome } from '../features/teacher/composables/useTeacherHome'
-import SchoolLoginEntry from '../features/school_login/SchoolLoginEntry.vue'
+import HomeScanButton from '../features/school_login/HomeScanButton.vue'
 import HomeAgenda from '../features/home/HomeAgenda.vue'
-import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
+// 布局选择器只在「编辑首页」弹窗内展示，拆为按需组件以减少首屏解析与传输。
+const HomeLayoutPicker = defineAsyncComponent(() => import('../features/appearance/HomeLayoutPicker.vue'))
 import HomeRecommendedApps from '../features/appCenter/components/HomeRecommendedApps.vue'
 import AppDetailModal from '../features/appCenter/components/AppDetailModal.vue'
 import { useAppCenterCatalog } from '../features/appCenter/useAppCenterCatalog'

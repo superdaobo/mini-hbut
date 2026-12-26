@@ -34,14 +34,7 @@
               @click="fetchWeather(true)">
         {{ t(weatherLoading ? 'home.weather.loading' : 'home.weather.retry') }}
       </button>
-      <SchoolLoginEntry v-if="isLoggedIn && !isTestAccountSession()" v-slot="{ scan, busy }" quick>
-        <button class="home-bell home-scan text-gray-700" type="button" data-lg-touch="round"
-                :aria-label="t('identity.qr.entry.action')" :disabled="busy" @click="scan">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M3 12h18M8 8h8m-8 8h8"/>
-          </svg>
-        </button>
-      </SchoolLoginEntry>
+      <HomeScanButton v-if="isLoggedIn && !isTestAccountSession()" />
       <button ref="noticeTrigger" type="button" class="home-bell text-gray-700" data-lg-touch="round"
               :aria-label="t('home.notice.center')" aria-haspopup="dialog"
               :aria-expanded="homeNoticePanelOpen" @click="toggleHomeNoticePanel">

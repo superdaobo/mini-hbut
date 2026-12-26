@@ -2,7 +2,7 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import type { HomeSearchSection } from '../../utils/home_search.js'
 import { isTestAccountSession, isTestAccountStudentId } from '../../utils/test_account.js'
 import { showToast } from '../../utils/toast'
-import { homeAnswer, type HomeCourse } from './homeAnswers'
+import type { homeAnswer as runHomeAnswer, HomeCourse } from './homeAnswers'
 import { mergeAgendaExams, type AgendaDay } from './agenda'
 import { type HomeEntry, localizeSearchCatalog } from './homeCatalog'
 import { currentHomeSnapshot, readHomeSnapshot, type HomeScope, type HomeSnapshot } from './homeSnapshot'
@@ -41,6 +41,17 @@ export function useHomeInsights(options: Options) {
   })
 
   const snapshot = shallowRef<HomeSnapshot>()
+  // 搜索问答引擎（含日程语义解析与多主题文案匹配）只在打开搜索后按需加载，避免拖慢首屏。
+  let answerEngine: typeof runHomeAnswer | undefined
+  let answerEnginePromise: Promise<unknown> | undefined
+  const engineReady = ref(false)
+  const ensureAnswerEngine = () => {
+    if (answerEngine) { engineReady.value = true; return }
+    answerEnginePromise ||= import('./homeAnswers').then(mod => {
+      answerEngine = mod.homeAnswer
+      engineReady.value = true
+    }).catch(() => { answerEnginePromise = undefined })
+  }
   const preferences = shallowRef<FocusPreferences>({})
   const now = ref(Date.now())
   let active = false
@@ -92,7 +103,7 @@ export function useHomeInsights(options: Options) {
     refresh()
   })
   watch(search, (open) => {
-    if (open) refresh()
+    if (open) { ensureAnswerEngine(); refresh() }
     // 关闭搜索就丢弃私密数据，首页仅持有当前可能触发提示的字段。
     else if (snapshot.value) snapshot.value = { ...snapshot.value, grades: [], rooms: null }
   }, { flush: 'sync' })
@@ -119,8 +130,9 @@ export function useHomeInsights(options: Options) {
   }
 
   const answer = computed(() => {
-    if (!search.value || !current.value) return null
-    return homeAnswer({ query: query.value, first: sections.value[0]?.items[0], titles: titles.value,
+    void engineReady.value
+    if (!search.value || !current.value || !answerEngine) return null
+    return answerEngine({ query: query.value, first: sections.value[0]?.items[0], titles: titles.value,
       days: options.days.value, today: today.value, week: week.value, snapshot: current.value, now: now.value, t })
   })
   const chips = computed(() => {

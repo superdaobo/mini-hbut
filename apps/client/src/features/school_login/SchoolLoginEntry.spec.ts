@@ -8,6 +8,7 @@ vi.mock('../../platform/runtime', () => ({ isMobileLike: () => mode.mobile, isIO
 vi.mock('./overlayHost', () => ({ ensureSchoolLoginOverlayMounted: vi.fn() }))
 vi.mock('./schoolLoginStore', () => ({ openSchoolLogin: vi.fn(), parseSchoolLoginText: vi.fn() }))
 import SchoolLoginEntry from './SchoolLoginEntry.vue'
+import HomeScanButton from './HomeScanButton.vue'
 const html = () => renderToString(createSSRApp({ render:() => h(SchoolLoginEntry) }))
 it('the public app center and ordinary security screen both include school-login scan entry', () => {
   expect(readFileSync('src/templates/views/SettingsView.html','utf8')).toMatch(/<SchoolLoginEntry \/>/)
@@ -24,18 +25,17 @@ it('mobile camera capture, gallery and paste are explained with explicit confirm
 })
 it('首页按钮只在支持拍摄的移动端展示，位于铃铛之前', async () => {
   const template = readFileSync('src/templates/views/Dashboard.html', 'utf8')
-  expect(template).toMatch(/<SchoolLoginEntry[^>]+quick>[\s\S]*?home-scan[\s\S]*?@click="scan"[\s\S]*?ref="noticeTrigger"/)
-  const quick = () => renderToString(createSSRApp({ render: () => h(SchoolLoginEntry, { quick: true }, {
-    default: () => h('button', '扫一扫')
-  }) }))
+  expect(template).toMatch(/<HomeScanButton v-if="isLoggedIn[^"]*"[^>]*\/>\s*<button ref="noticeTrigger"/)
+  const buttonHtml = () => renderToString(createSSRApp({ render: () => h(HomeScanButton) }))
   mode.native = true
   mode.mobile = true
-  expect(await quick()).toContain('扫一扫')
+  expect(await buttonHtml()).toContain('home-scan')
+  expect(await buttonHtml()).toContain('capture="environment"')
   mode.mobile = false
-  expect(await quick()).not.toContain('扫一扫')
+  expect(await buttonHtml()).not.toContain('capture="environment"')
   mode.mobile = true
   mode.native = false
-  expect(await quick()).not.toContain('扫一扫')
+  expect(await buttonHtml()).not.toContain('home-scan')
 })
 it('desktop does not promise camera capture and web hides unsupported native scanner', async () => {
   mode.native=true;mode.mobile=false
