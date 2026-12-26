@@ -301,8 +301,8 @@ describe('Dashboard 接线契约（#1021）', () => {
     const source = dashboard()
 
     expect(source).toContain(':teacher="isTeacherHome"')
-    expect(source).toContain('<TeacherTodayCard v-if="teacher && !primary.isEvent" :course="primary"')
-    expect(source).toContain('<TeacherTodayCard v-if="teacher && !item.isEvent" :course="item"')
+    expect(source).toContain('<TeacherTodayCard v-if="teacher && primary.kind === \'course\'" :course="primary"')
+    expect(source).toContain('<TeacherTodayCard v-if="teacher && item.kind === \'course\'" :course="item"')
     expect(source).toContain('{{ primary.room }}')
     expect(source).toContain('{{ item.room }}')
     const [day] = buildHomeAgenda({
