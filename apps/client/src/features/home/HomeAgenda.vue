@@ -212,7 +212,8 @@ const isFinished = (item: AgendaItem) => {
             <span v-if="primary.end" class="moment-end">– {{ primary.end }}</span>
             <span class="moment-phase">{{ phase }}</span>
           </span>
-          <span class="moment-title"><small v-if="primary.kind === 'exam'" class="exam-label">{{ t('exam.title') }}</small>{{ primary.name }}</span>
+          <span v-if="primary.kind === 'exam'" class="moment-title"><small class="exam-label">{{ t('exam.title') }}</small>{{ primary.name }}</span>
+          <span v-else class="moment-title">{{ primary.name }}</span>
           <TeacherTodayCard v-if="teacher && primary.kind === 'course'" :course="primary" variant="muted" />
           <span v-else-if="primary.room || primary.teacher" class="moment-place">
             <span v-if="primary.room && primary.room !== '-'">
@@ -284,7 +285,8 @@ const isFinished = (item: AgendaItem) => {
                 type="button" aria-haspopup="dialog" @click="inspect(plan.day, item)">
           <span class="row-time">{{ item.start || t('schedule.exam.timeTbd') }}<small v-if="item.end && (expanded || item.kind === 'exam')">{{ item.end }}</small></span>
           <span class="row-info">
-            <strong><small v-if="item.kind === 'exam'" class="exam-label">{{ t('exam.title') }}</small>{{ item.name }}</strong>
+            <strong v-if="item.kind === 'exam'"><small class="exam-label">{{ t('exam.title') }}</small>{{ item.name }}</strong>
+            <strong v-else>{{ item.name }}</strong>
             <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
             <small v-else-if="item.room && item.room !== '-'">{{ item.room }}</small>
           </span>

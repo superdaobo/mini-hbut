@@ -315,7 +315,7 @@ html .app-shell .dashboard-root[data-home-layout="pocket"]:not(.has-pocket) .hom
 }
 @media (max-height: 735px) and (max-width: 767px) {
   .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar { padding-block: .8rem .42rem; }
-  .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: clamp(3rem,100vh - 39.5rem,5.15rem); }
+  .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: clamp(4.5rem,100vh - 39.5rem,5.15rem); }
   .dashboard-root[data-home-layout="pocket"] .moment-title { font-size: 1.48rem; }
   .dashboard-root[data-home-layout="pocket"] .agenda-moment { gap: .35rem; padding-block: .3rem .35rem; }
   .dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list button { padding-block: .38rem; min-height: 3.25rem; }
