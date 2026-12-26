@@ -239,6 +239,8 @@ export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDes
         { identity: runtime.identity },
         {
           back: handlers.handleBackToMe,
+          logout: handlers.handleLogout,
+          'switch-mode': handlers.handleSwitchLoginMode,
           openWorkspaceLayout: handlers.openWorkspaceLayoutEditor
         }
       )

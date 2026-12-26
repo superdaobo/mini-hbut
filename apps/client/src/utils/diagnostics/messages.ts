@@ -1,6 +1,5 @@
 import { getDebugLogs } from '../debug_logger'
 import { formatBootDiagnosticsReport } from '../boot_diagnostics'
-import { formatRows } from './panel'
 import { redactText } from './redaction'
 import { useI18n } from '../app_i18n'
 
@@ -28,6 +27,24 @@ export const uploadHint = (code:string):DiagnosticText =>
 export function copyDiagnosticText() {
   const rows = getDebugLogs(1000)
   const boot = formatBootDiagnosticsReport().split('\n')
-  const env = rows.length ? boot.slice(0, boot.findIndex(line => !line.trim())) : boot
-  return navigator.clipboard.writeText([env.map(redactText).join('\n'), rows.length ? formatRows(rows) : ''].filter(Boolean).join('\n\n'))
+  // 保留基本环境行以及「上次启动状态」所在段落（排查闪退/重启的关键信息），跳过中间冗长的文件清单。
+  let env = boot
+  if (rows.length) {
+    const blankIdx = boot.findIndex(line => !line.trim())
+    const prevBootIdx = boot.findIndex(line => line.includes('上次启动状态') || /previous.*boot|last.*launch/i.test(line))
+    if (blankIdx >= 0 && prevBootIdx > blankIdx) {
+      const nextBlank = boot.findIndex((line, i) => i > prevBootIdx && !line.trim())
+      env = [...boot.slice(0, blankIdx), '', ...boot.slice(prevBootIdx, nextBlank > 0 ? nextBlank : prevBootIdx + 4)]
+    } else {
+      env = boot.slice(0, blankIdx >= 0 ? blankIdx : boot.length)
+    }
+  }
+  const lines = rows.map(r => {
+    const time = new Date(r.ts).toLocaleTimeString('zh-CN', { hour12: false })
+    const code = r.error_code ? ` (${r.error_code})` : ''
+    const extra = r.data && typeof r.data === 'object' && Object.keys(r.data).length
+      ? ` ${JSON.stringify(r.data)}` : ''
+    return `${time} [${String(r.level || 'info').toUpperCase()}] ${r.module}: ${r.message}${code}${extra}`
+  })
+  return navigator.clipboard.writeText([env.map(redactText).join('\n'), lines.join('\n')].filter(Boolean).join('\n\n'))
 }

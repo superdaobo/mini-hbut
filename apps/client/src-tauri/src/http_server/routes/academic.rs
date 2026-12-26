@@ -88,6 +88,14 @@ struct AcademicProgressRequest {
 }
 
 // ────────────────────────────────────────────────────────────
+fn bridge_trace_id(headers: &HeaderMap) -> Option<String> {
+    headers.get("x-trace-id")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| matches!(value.len(), 16 | 32) && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+}
+
 async fn sync_grades(
     State(state): State<HttpState>,
     headers: HeaderMap,
@@ -95,6 +103,7 @@ async fn sync_grades(
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
     ensure_sensitive_bridge_auth(&headers, &state)?;
+    let trace = bridge_trace_id(&headers);
     let current_only = payload
         .as_ref()
         .and_then(|Json(req)| req.current_only.or(req.teacher_current_only))
@@ -104,7 +113,8 @@ async fn sync_grades(
     // 成功替换缓存 → 失败保留 offline 快照，保证双通道 payload 一致。
     let service =
         crate::grade::service::GradeService::new(client, crate::grade::service::SqliteGradeCache);
-    match service.sync_grades(uid.as_deref(), current_only).await {
+    let result = crate::runtime_log::with_academic_trace(trace, service.sync_grades(uid.as_deref(), current_only)).await;
+    match result {
         Ok(result) => {
             if let Some(job) = result.enrichment {
                 service.spawn_enrichment(job);
@@ -123,14 +133,14 @@ async fn sync_schedule(
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
     ensure_sensitive_bridge_auth(&headers, &state)?;
+    let trace = bridge_trace_id(&headers);
     let semester = payload.and_then(|Json(req)| req.semester);
     // 统一课表同步用例：Tauri 与 HTTP Bridge 走同一 ScheduleService
     // （学期解析 → 抓取 → 成功写缓存 → 失败保留 offline 快照），本 handler 只做传输适配。
     let service = crate::application::ScheduleService::new(
         crate::application::ApplicationContext::new(state.client, crate::DB_FILENAME),
     );
-    service
-        .sync_schedule(semester)
+    crate::runtime_log::with_academic_trace(trace, service.sync_schedule(semester))
         .await
         .map(ok)
         .map_err(|error| err(StatusCode::BAD_REQUEST, "业务错误", error.to_string()))
@@ -139,14 +149,15 @@ async fn sync_schedule(
 // ────────────────────────────────────────────────────────────
 async fn fetch_exams(
     State(state): State<HttpState>,
+    headers: HeaderMap,
     Json(req): Json<ExamRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
 {
+    let trace = bridge_trace_id(&headers);
     let service = crate::application::AcademicReadService::new(
         crate::application::ApplicationContext::new(state.client, crate::DB_FILENAME),
     );
-    service
-        .fetch_exams(req.semester)
+    crate::runtime_log::with_academic_trace(trace, service.fetch_exams(req.semester))
         .await
         .map(ok)
         .map_err(|error| err(StatusCode::BAD_REQUEST, "业务错误", error.to_string()))

@@ -545,13 +545,15 @@ const setMemoryConfig = (config: RemoteConfig): void => {
 
 const saveSnapshot = (
   normalized: RemoteConfig,
-  { emitEvent = false, previousFingerprint = null }: {
+  { emitEvent = false, previousFingerprint = null, announcementsVerified = true }: {
     emitEvent?: boolean
     previousFingerprint?: string | null
+    announcementsVerified?: boolean
   } = {}
 ): { saved: boolean; changed: boolean; fingerprint?: string } => {
-  const firstVerified = remoteConfigMemory?.verifiedRemoteAnnouncements !== true
-  normalized.verifiedRemoteAnnouncements = true
+  const firstVerified = announcementsVerified && remoteConfigMemory?.verifiedRemoteAnnouncements !== true
+  if (announcementsVerified) normalized.verifiedRemoteAnnouncements = true
+  else delete normalized.verifiedRemoteAnnouncements
   setMemoryConfig(normalized)
 
   const nextFp = remoteConfigFingerprint(normalized)
@@ -668,10 +670,12 @@ const completeAnnouncements = (value: unknown): boolean =>
   !!value && typeof value === 'object' && !Array.isArray(value) &&
   ['ticker','pinned','list','confirm'].every(key => Array.isArray((value as Record<string, unknown>)[key]))
 
-const isLikelyRemoteConfigPayload = (payload: unknown, baseUrl: string): boolean => {
+const isUsableRemotePayload = (payload: unknown, baseUrl: string): boolean => {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false
-  if (baseUrl !== PACKAGE_CONFIG_URL) return completeAnnouncements((payload as RemoteConfigInput).announcements)
-  return REMOTE_CONFIG_KEYS.some((key) => Object.prototype.hasOwnProperty.call(payload, key))
+  if (baseUrl === PACKAGE_CONFIG_URL) return REMOTE_CONFIG_KEYS.some((key) => Object.prototype.hasOwnProperty.call(payload, key))
+  // 远端配置按“完整快照”整存整取（后端管理台亦整存整取并始终包含四数组）。
+  // 必须含完整 announcements 四数组，防止半截配置绕过 GitCode 后备源并把 OCR/端点/公告重置为默认。
+  return completeAnnouncements((payload as RemoteConfigInput).announcements)
 }
 
 const fetchByCapacitor = async (url: string): Promise<unknown> => {
@@ -733,21 +737,19 @@ const fetchFromUrlList = async (
     const isLocalUrl = String(baseUrl).startsWith('/')
     if (!isLocalUrl) {
       const byInvoke = await fetchByInvoke(url)
-      if (byInvoke != null) {
-        if (isLikelyRemoteConfigPayload(byInvoke, baseUrl)) return { payload: byInvoke as Record<string, unknown>, sourceUrl: baseUrl }
-        continue // A structurally incomplete response fails this URL, not just this transport.
+      if (byInvoke != null && isUsableRemotePayload(byInvoke, baseUrl)) {
+        return { payload: byInvoke as Record<string, unknown>, sourceUrl: baseUrl }
       }
 
       const byCapacitor = await fetchByCapacitor(url)
-      if (byCapacitor != null) {
-        if (isLikelyRemoteConfigPayload(byCapacitor, baseUrl)) return { payload: byCapacitor as Record<string, unknown>, sourceUrl: baseUrl }
-        continue // A structurally incomplete response fails this URL, not just this transport.
+      if (byCapacitor != null && isUsableRemotePayload(byCapacitor, baseUrl)) {
+        return { payload: byCapacitor as Record<string, unknown>, sourceUrl: baseUrl }
       }
     }
 
     try {
       const byWeb = await fetchByWeb(url)
-      if (byWeb && isLikelyRemoteConfigPayload(byWeb, baseUrl)) {
+      if (byWeb && isUsableRemotePayload(byWeb, baseUrl)) {
         return { payload: byWeb as Record<string, unknown>, sourceUrl: baseUrl }
       }
     } catch (e) {

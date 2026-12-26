@@ -479,7 +479,6 @@
             <label>{{ dt('module') }} <select v-model="debugModule"><option value="">{{ dt('any') }}</option><option v-for="m in debugModules" :key="m">{{ m }}</option></select></label>
             <label>{{ dt('origin') }} <select v-model="debugOrigin"><option value="">{{ dt('any') }}</option><option v-for="o in ['web','rust','harmony','server']" :key="o">{{ o }}</option></select></label>
             <input v-model="debugTrace" type="search" :placeholder="dt('trace')" :aria-label="dt('trace')" />
-            <select v-model="debugFilter" :aria-label="dt('showDetails')"><option v-for="option in debugLevelOptions" :key="option.key" :value="option.key">{{ t(option.labelKey) }}</option></select>
             <label><input v-model="showNetwork" type="checkbox" /> {{ dt('network') }}</label>
           </div>
         </details>

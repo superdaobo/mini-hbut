@@ -4,6 +4,7 @@ Uses installed esbuild, Vue's compiler and Playwright Chromium. No server or ext
 import gzip
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -116,7 +117,7 @@ def main():
                 assert not dialog.get_by_role("button",name="直接上传",exact=True).is_visible()
                 dialog.get_by_role("button",name="复制日志",exact=True).click()
                 value=page.evaluate("window.copied")
-                assert "TEST-CANARY" not in value and '"token": "***"' in value
+                assert "TEST-CANARY" not in value and re.search(r'"token"\s*:\s*"\*\*\*"', value)
             if mode in ("native","switch"):
                 dialog.get_by_text("2510***",exact=False).wait_for()
                 assert dialog.locator("input").count()==0 and "aaaaaaaaaaaaaaaa" not in dialog.inner_text()

@@ -49,6 +49,7 @@ import { copyDiagnosticText, useDiagnosticText } from '../utils/diagnostics/mess
 import { exportBundle } from '../utils/diagnostics/bundle'
 import ProblemReportDialog from './diagnostics/ProblemReportDialog.vue'
 import { formatBootDiagnosticsReport } from '../utils/boot_diagnostics'
+import { isTestAccountSession, clearTestAccountSession } from '../utils/test_account.js'
 import {
   getNightModePreference,
   resolveNightModeDark,
@@ -68,7 +69,7 @@ const tr = (key, params = {}) => {
   )
 }
 
-const emit = defineEmits(['back', 'openWorkspaceLayout'])
+const emit = defineEmits(['back', 'openWorkspaceLayout', 'logout', 'switch-mode'])
 const {dt} = useDiagnosticText()
 
 // #627：扫一扫登录入口需要 IdentityCoordinator（由 App.vue 注入；web 预览等环境为 null）
@@ -185,20 +186,20 @@ const exportDiagnostics = async () => {
 }
 const reportLogin = () => {
   reportOpen.value = false
-  emit('back') // MeView renders LoginV3 directly with the current loginMode; Security is for QR login.
+  // 确保落到学号密码登录表单：切到 portal_password 模式；演示会话先清演示态让 MeView 渲染 LoginV3。
+  try { emit('switch-mode', 'portal_password') } catch { /* 测试桩无监听器时忽略 */ }
+  try { localStorage.setItem('hbu_login_entry_mode', 'portal_password') } catch { /* ignore */ }
+  if (isTestAccountSession()) {
+    clearTestAccountSession()
+    try { emit('logout') } catch { /* 测试桩忽略 */ }
+  }
+  emit('back') // MeView 在未登录时渲染 LoginV3
   requestAnimationFrame(() => document.querySelector('.me-view .profile-card--login input[id$="-account"]')?.focus())
 }
 const debugPanelRef = ref(null)
 let unsubscribeDebugLogs = null
 
 const DEBUG_LOG_LIMIT = 1000
-const debugLevelOptions = [
-  { key: 'all', labelKey: 'settings.debug.filter.all' },
-  { key: 'debug', labelKey: 'settings.debug.filter.debug' },
-  { key: 'info', labelKey: 'settings.debug.filter.info' },
-  { key: 'warn', labelKey: 'settings.debug.filter.warn' },
-  { key: 'error', labelKey: 'settings.debug.filter.error' }
-]
 
 // 平台判断统一收敛到 src/platform/runtime.ts（单一来源）
 const isMobileDevice = isMobileLike()

@@ -16,6 +16,11 @@ import {
   unwrapBridge,
   type JsonObject
 } from './bridge';
+import { observeNativeCall } from '../diagnostics/commands';
+
+// 非 Tauri（如 HarmonyOS 或 Web 本地桥）学业请求透传 trace_id，使前端业务日志与 Rust 原生日志串成同一条链路。
+const observeBridgeAcademic = (command: string, path: string, body: JsonObject): Promise<JsonObject> =>
+    observeNativeCall(command, body, (traceId) => bridgePost(path, body, traceId));
 
 export const post = async (url: string, data: JsonObject = {}, _config: JsonObject = {}) => {
     console.log('[Axios Adapter] POST request received:', url);
@@ -42,7 +47,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (authResponse) return authResponse;
         if (url.includes('/v2/quick_fetch')) {
             if (!hasTauri) {
-                const res = await bridgePost('/sync_grades', {
+                const res = await observeBridgeAcademic('sync_grades', '/sync_grades', {
                     current_only: !!data?.teacher_current_only
                 });
                 if (res?.success) {
@@ -82,7 +87,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/schedule/query')) {
             let schedule: JsonObject = {};
             if (!hasTauri) {
-                const res = await bridgePost('/sync_schedule', data || {});
+                const res = await observeBridgeAcademic('sync_schedule', '/sync_schedule', data || {});
                 if (res?.success && res?.data) {
                     schedule = { success: true, ...(asRecord(res.data)) };
                 } else {
@@ -222,7 +227,7 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
                 const { semester } = data;
                 let payload: unknown = null;
                 if (!hasTauri) {
-                    const res = await bridgePost('/fetch_exams', { semester: semester || null });
+                    const res = await observeBridgeAcademic('fetch_exams', '/fetch_exams', { semester: semester || null });
                     if (!res?.success) {
                         return mockResponse({ success: false, error: errorMessage(res.error) || '获取考试失败' });
                     }

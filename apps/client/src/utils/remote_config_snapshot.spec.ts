@@ -210,4 +210,5 @@ describe('remote config snapshot persistence', () => {
     expect(a).toBe(b)
     expect(a.length).toBeGreaterThan(10)
   })
+
 })
