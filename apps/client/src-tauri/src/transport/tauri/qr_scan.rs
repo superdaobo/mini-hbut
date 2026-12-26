@@ -93,10 +93,10 @@ mod ios {
             4 => ScanResult::NotFound,
             _ => ScanResult::Unavailable,
         };
-        if let Ok(mut slot) = pending.sender.lock() {
-            if let Some(sender) = slot.take() {
-                let _ = sender.send(result);
-            }
+        // 立即结束锁守卫生命周期，避免与函数末尾 pending 的释放顺序产生借用冲突。
+        let sender = pending.sender.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(sender) = sender {
+            let _ = sender.send(result);
         }
     }
 
@@ -111,7 +111,7 @@ mod ios {
             if context_owner.completed.load(Ordering::SeqCst) {
                 return;
             }
-            let context = Arc::into_raw(context_owner).cast();
+            let context = Arc::into_raw(context_owner) as *mut c_void;
             // SAFETY: Tauri 在主线程提供当前窗口的 UIViewController，原生持有上下文直到回调。
             unsafe { hbut_scan_qr(view.view_controller(), album_only, context, finish) };
         });
