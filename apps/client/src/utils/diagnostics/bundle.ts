@@ -41,7 +41,13 @@ export function assembleBundle(web:ReturnType<typeof getDebugLogs>, snapshot:Nat
   if (Array.isArray(snapshot?.logs)) for (const row of snapshot.logs.slice(-1000)) {
     if (!row || typeof row !== 'object') continue
     const clean = runtimeEvent(row)
-    if (clean && !rows.has(clean.event_id)) rows.set(clean.event_id, clean)
+    if (clean && !rows.has(clean.event_id)) {
+      rows.set(clean.event_id, clean)
+    } else if (clean) {
+      // 同一 event_id 若 Web 端缺少 trace_id 而原生快照带有合法 trace_id，则补齐关联字段。
+      const existing = rows.get(clean.event_id)
+      if (existing && !existing.trace_id && clean.trace_id) rows.set(clean.event_id, {...existing, trace_id:clean.trace_id})
+    }
   }
   const logs = [...rows.values()].sort((a,b)=>a.ts-b.ts)
   const d = snapshot?.diag, platform = String(d?.platform || '').toLowerCase()

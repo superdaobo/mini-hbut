@@ -24,6 +24,17 @@ const observeBridgeAcademic = async (command: string, path: string, body: JsonOb
     return observeNativeCall(command, body, (traceId) => bridgePost(path, body, traceId));
 };
 
+// Tauri 下统一交给 invoke -> invokeNative 观察一次，避免外层 bridge 观察与内层 invokeNative 形成双层 trace。
+const runAcademicRequest = async (
+    command: string,
+    path: string,
+    bridgeBody: JsonObject,
+    nativeArgs?: JsonObject
+): Promise<JsonObject> => {
+    if (!hasTauri) return observeBridgeAcademic(command, path, bridgeBody);
+    return nativeArgs === undefined ? invoke(command) : invoke(command, nativeArgs);
+};
+
 export const post = async (url: string, data: JsonObject = {}, _config: JsonObject = {}) => {
     console.log('[Axios Adapter] POST request received:', url);
 
@@ -48,18 +59,15 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         const authResponse = await handleAuthPost(url, data);
         if (authResponse) return authResponse;
         if (url.includes('/v2/quick_fetch')) {
+            const currentOnly = !!data?.teacher_current_only;
             if (!hasTauri) {
-                const res = await observeBridgeAcademic('sync_grades', '/sync_grades', {
-                    current_only: !!data?.teacher_current_only
-                });
+                const res = await runAcademicRequest('sync_grades', '/sync_grades', { current_only: currentOnly });
                 if (res?.success) {
                     return mockResponse(unwrapBridge(res));
                 }
                 return mockResponse({ success: false, error: errorMessage(res.error) || '获取成绩失败' });
             }
-            const grades = await invoke('sync_grades', {
-                currentOnly: !!data?.teacher_current_only
-            });
+            const grades = await runAcademicRequest('sync_grades', '/sync_grades', { current_only: currentOnly }, { currentOnly });
             return mockResponse(grades);
         }
         if (url.includes('/v2/grade_teacher_cache')) {
@@ -88,15 +96,19 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/schedule/query')) {
             let schedule: JsonObject = {};
+            const raw = await runAcademicRequest(
+                'sync_schedule',
+                '/sync_schedule',
+                data || {},
+                { semester: data?.semester || null }
+            );
             if (!hasTauri) {
-                const res = await observeBridgeAcademic('sync_schedule', '/sync_schedule', data || {});
-                if (res?.success && res?.data) {
-                    schedule = { success: true, ...(asRecord(res.data)) };
+                if (raw?.success && raw?.data) {
+                    schedule = { success: true, ...(asRecord(raw.data)) };
                 } else {
-                    return mockResponse({ success: false, error: errorMessage(res.error) || '获取课表失败' });
+                    return mockResponse({ success: false, error: errorMessage(raw.error) || '获取课表失败' });
                 }
             } else {
-                const raw = await invoke('sync_schedule', { semester: data?.semester || null });
                 schedule = asRecord(raw);
             }
             // #610：课表同步成功后触发系统预调度 reconcile（幂等，重复同步不重复创建）
@@ -228,14 +240,15 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
             try {
                 const { semester } = data;
                 let payload: unknown = null;
+                const bridgeBody = { semester: semester || null };
+                const res = await runAcademicRequest('fetch_exams', '/fetch_exams', bridgeBody, bridgeBody);
                 if (!hasTauri) {
-                    const res = await observeBridgeAcademic('fetch_exams', '/fetch_exams', { semester: semester || null });
                     if (!res?.success) {
                         return mockResponse({ success: false, error: errorMessage(res.error) || '获取考试失败' });
                     }
                     payload = unwrapBridge(res);
                 } else {
-                    payload = await invoke('fetch_exams', { semester: semester || null });
+                    payload = res;
                 }
                 const base = asRecord(payload);
                 // 缺少列表的异常响应不能当成“全部撤销”，否则会清空缓存和提醒。
@@ -274,17 +287,15 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         if (url.includes('/v2/ranking')) {
             try {
                 const { student_id, semester } = data;
+                const ranking = await runAcademicRequest(
+                    'fetch_ranking',
+                    '/fetch_ranking',
+                    { student_id: student_id || '', semester: semester || '' },
+                    { studentId: student_id || '', semester: semester || '' }
+                );
                 if (!hasTauri) {
-                    const res = await bridgePost('/fetch_ranking', { 
-                        student_id: student_id || '',
-                        semester: semester || '' 
-                    });
-                    return mockResponse(unwrapBridge(res));
+                    return mockResponse(unwrapBridge(ranking));
                 }
-                const ranking = await invoke('fetch_ranking', { 
-                    studentId: student_id || '',
-                    semester: semester || '' 
-                });
                 return mockResponse(ranking);
             } catch (err) {
                 return mockResponse({ success: false, error: errorMessage(err) });
@@ -292,11 +303,10 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         }
         if (url.includes('/v2/student_info')) {
             try {
+                const info = await runAcademicRequest('fetch_student_info', '/fetch_student_info', {});
                 if (!hasTauri) {
-                    const res = await bridgePost('/fetch_student_info');
-                    return mockResponse(unwrapBridge(res));
+                    return mockResponse(unwrapBridge(info));
                 }
-                const info = await invoke('fetch_student_info');
                 return mockResponse(info);
             } catch (err) {
                 return mockResponse({ success: false, error: errorMessage(err) });
