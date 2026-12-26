@@ -53,15 +53,14 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
         const authResponse = await handleAuthPost(url, data);
         if (authResponse) return authResponse;
         if (url.includes('/v2/quick_fetch')) {
-            const currentOnly = !!data?.teacher_current_only;
             if (!hasTauri) {
-                const res = await runAcademicRequest('sync_grades', '/sync_grades', { current_only: currentOnly });
+                const res = await runAcademicRequest('sync_grades', '/sync_grades', { current_only: !!data?.teacher_current_only });
                 if (res?.success) {
                     return mockResponse(unwrapBridge(res));
                 }
                 return mockResponse({ success: false, error: errorMessage(res.error) || '获取成绩失败' });
             }
-            const grades = await runAcademicRequest('sync_grades', '/sync_grades', { current_only: currentOnly }, { currentOnly });
+            const grades = await runAcademicRequest('sync_grades', '/sync_grades', { current_only: !!data?.teacher_current_only }, { currentOnly: !!data?.teacher_current_only });
             return mockResponse(grades);
         }
         if (url.includes('/v2/grade_teacher_cache')) {
