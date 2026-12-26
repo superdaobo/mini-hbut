@@ -573,7 +573,11 @@ pub fn parse_exams(json: &Value) -> Result<Vec<Exam>, Box<dyn std::error::Error 
         let ret = json.get("ret").and_then(|v| v.as_i64()).unwrap_or(-1);
         let msg = json.get("msg").and_then(|v| v.as_str()).unwrap_or("");
 
-        println!("[调试] Exams API ret={}, results count={}", ret, results.len());
+        println!(
+            "[调试] Exams API ret={}, results count={}",
+            ret,
+            results.len()
+        );
 
         if ret != 0 {
             return Err(format!("考试 API 返回错误: ret={}, msg={}", ret, msg).into());

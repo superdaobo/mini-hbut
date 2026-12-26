@@ -89,10 +89,13 @@ struct AcademicProgressRequest {
 
 // ────────────────────────────────────────────────────────────
 fn bridge_trace_id(headers: &HeaderMap) -> Option<String> {
-    headers.get("x-trace-id")
+    headers
+        .get("x-trace-id")
         .and_then(|value| value.to_str().ok())
         .map(str::trim)
-        .filter(|value| matches!(value.len(), 16 | 32) && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .filter(|value| {
+            matches!(value.len(), 16 | 32) && value.bytes().all(|b| b.is_ascii_hexdigit())
+        })
         .map(str::to_ascii_lowercase)
 }
 
@@ -113,7 +116,11 @@ async fn sync_grades(
     // 成功替换缓存 → 失败保留 offline 快照，保证双通道 payload 一致。
     let service =
         crate::grade::service::GradeService::new(client, crate::grade::service::SqliteGradeCache);
-    let result = crate::runtime_log::with_academic_trace(trace, service.sync_grades(uid.as_deref(), current_only)).await;
+    let result = crate::runtime_log::with_academic_trace(
+        trace,
+        service.sync_grades(uid.as_deref(), current_only),
+    )
+    .await;
     match result {
         Ok(result) => {
             if let Some(job) = result.enrichment {
