@@ -1,6 +1,7 @@
 import { formatLocalDateKey, parseLocalIsoDate } from '../../domain/civilDate'
 import { MAX_PERIOD, periodMinutes, periodTimeMap } from '../../domain/academicPeriods'
 import { resolveWeekOfToday } from '../schedule/utils/weeks'
+import type { HomeExam } from './homeSnapshot'
 import { courseLocation } from '../../domain/courseLocation'
 
 type Fields = Record<string, unknown>
@@ -14,7 +15,7 @@ const positive = (value: unknown) => {
 
 export interface AgendaItem {
   key: string
-  kind: 'course' | 'event'
+  kind: 'course' | 'event' | 'exam'
   isEvent: boolean
   name: string
   teacher: string
@@ -170,6 +171,33 @@ function addDailyEvents(day: AgendaDay, events: readonly unknown[]) {
   }
 }
 
+/** 考试独立于课程与个人事项刷新，合并时保留同名不同场次，不改原日程。 */
+export function mergeAgendaExams(days: readonly AgendaDay[], exams: readonly HomeExam[], complete: boolean) {
+  const byDate = new Map<string, Map<string, AgendaItem>>()
+  for (const exam of exams) {
+    const [start, end = ''] = exam.time.split('–')
+    const key = 'exam-' + JSON.stringify([exam.day, exam.name, exam.time, exam.location])
+    let group = byDate.get(exam.day)
+    if (!group) byDate.set(exam.day, group = new Map())
+    // 只有日期的考试排在确定的时间之后。内部边界仅用于排序，不作为考试时间展示。
+    group.set(key, {
+      key, kind: 'exam', isEvent: false, name: exam.name, teacher: '', room: exam.location,
+      className: '', classSize: '', start, end,
+      startMinutes: start ? eventMinutes(start) : 1440,
+      endMinutes: end ? eventMinutes(end) : 1440
+    })
+  }
+  return days.map(day => {
+    const group = byDate.get(day.date)
+    if (!group && complete) return day
+    const items = group ? [...day.items, ...group.values()].sort(compareAgendaItems) : day.items
+    return { ...day, items, complete: day.complete && complete }
+  })
+}
+
+const compareAgendaItems = (a: AgendaItem, b: AgendaItem) =>
+  a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes || a.key.localeCompare(b.key)
+
 /** 固定本地日历日而非毫秒偏移。未取得完整课表时仍展示已知项目，不推断用户有空。 */
 export function buildHomeAgenda(source: AgendaSource): AgendaDay[] {
   const today = parseLocalIsoDate(source.today)
@@ -193,7 +221,7 @@ export function buildHomeAgenda(source: AgendaSource): AgendaDay[] {
     const day: AgendaDay = { date, weekday: dayOfWeek, week, items: [], complete: complete && week > 0 }
     addDailyCourses(day, source.courses)
     addDailyEvents(day, source.events)
-    day.items.sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes || a.key.localeCompare(b.key))
+    day.items.sort(compareAgendaItems)
     return day
   })
 }

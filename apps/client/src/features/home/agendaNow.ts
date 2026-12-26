@@ -18,7 +18,7 @@ export interface DayPlan {
 const minuteAt = (now: Date) => now.getHours() * 60 + now.getMinutes()
 
 function betweenClasses(day: AgendaDay, before: AgendaItem, after: AgendaItem, now: Date, exams: readonly ExamTime[]) {
-  if (!day.complete || before.isEvent || after.isEvent) return null
+  if (!day.complete || before.kind !== 'course' || after.kind !== 'course') return null
   const minute = minuteAt(now)
   if (minute < before.endMinutes || minute >= after.startMinutes || after.startMinutes - minute < 30) return null
   // 已有考试或考试只有日期时，宁可不推荐这个空档。

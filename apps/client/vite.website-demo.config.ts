@@ -20,7 +20,8 @@ const homeNamespaces = [
   'schedule.weekPicker', 'schedule.weekday'
 ]
 const neededOnHome = (key: string) =>
-  key.endsWith('.title') || homeNamespaces.some(namespace => key.startsWith(namespace + '.'))
+  key.endsWith('.title') || key === 'schedule.exam.badge' || key === 'schedule.exam.timeTbd' ||
+  homeNamespaces.some(namespace => key.startsWith(namespace + '.'))
 
 export default mergeConfig(
   baseConfig,

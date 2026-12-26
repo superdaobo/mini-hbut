@@ -133,6 +133,11 @@
 }
 .home-fold-icon { transform: rotate(90deg); }
 [aria-expanded="true"] .home-fold-icon { transform: rotate(-90deg); }
+@media (max-width: 420px) {
+  .home-topbar:has(.home-scan) { gap: .25rem; padding-inline: .75rem; }
+  .home-topbar:has(.home-scan) .home-weather-pill { padding-inline: .35rem; max-width: 22%; }
+  .home-topbar:has(.home-scan) .home-weather-pill > .text-xs { display: none; }
+}
 .home-bell-mark {
   position: absolute;
   right: .5rem;

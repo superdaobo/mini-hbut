@@ -123,9 +123,23 @@ html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"].ha
 .dashboard-root[data-home-layout="pocket"] .pocket-landscape {
   height: clamp(6rem, 27vw, 10.75rem);
   margin-inline: calc(-1 * var(--home-gutter));
-  background: url('../../features/home/campus-dusk.webp') 68% 100% / cover no-repeat;
-  mask-image: linear-gradient(transparent, #000 49%);
-  -webkit-mask-image: linear-gradient(transparent, #000 49%);
+  position: relative;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(transparent, #000 32%);
+  -webkit-mask-image: linear-gradient(transparent, #000 32%);
+}
+/* 短屏仍保留致远亭的两层屋檐，左侧融入单手布局原有底色。 */
+.dashboard-root[data-home-layout="pocket"] .pocket-landscape::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  height: 100%;
+  aspect-ratio: 2.4;
+  max-width: 100%;
+  background: url('../../features/home/campus-zhiyuan.webp') 68% 16% / cover no-repeat;
+  mask-image: linear-gradient(to right, transparent, #000 41%);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 41%);
 }
 .dashboard-root[data-home-layout="pocket"] .agenda-placeholder { color: var(--pocket-meta); }
 .dashboard-root[data-home-layout="pocket"] .agenda-placeholder button { color: white; }
@@ -301,7 +315,7 @@ html .app-shell .dashboard-root[data-home-layout="pocket"]:not(.has-pocket) .hom
 }
 @media (max-height: 735px) and (max-width: 767px) {
   .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar { padding-block: .8rem .42rem; }
-  .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: clamp(3rem,100vh - 39.5rem,5.15rem); }
+  .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: clamp(4.5rem,100vh - 39.5rem,5.15rem); }
   .dashboard-root[data-home-layout="pocket"] .moment-title { font-size: 1.48rem; }
   .dashboard-root[data-home-layout="pocket"] .agenda-moment { gap: .35rem; padding-block: .3rem .35rem; }
   .dashboard-root[data-home-layout="pocket"] .home-quick-card .home-quick-list button { padding-block: .38rem; min-height: 3.25rem; }

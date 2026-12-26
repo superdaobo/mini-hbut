@@ -24,9 +24,9 @@ export const CAMERA_USAGE_KEY = 'NSCameraUsageDescription'
 export const PHOTO_LIBRARY_USAGE_KEY = 'NSPhotoLibraryUsageDescription'
 
 export const CAMERA_USAGE_TEXT =
-  '用于拍摄二维码登录校园应用，二维码仅在本机识别，不会上传照片。'
+  '用于实时扫描二维码或拍摄二维码图片，识别仅在本机完成，不上传画面。'
 export const PHOTO_LIBRARY_USAGE_TEXT =
-  '用于从相册选取二维码图片进行识别登录，图片仅在本机处理。'
+  '用于从相册选择二维码图片，在本机识别校园登录码、网址或文本。'
 
 export const USAGE_DESCRIPTIONS = [
   { key: CAMERA_USAGE_KEY, text: CAMERA_USAGE_TEXT },

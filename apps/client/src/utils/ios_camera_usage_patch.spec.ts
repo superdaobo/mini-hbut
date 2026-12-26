@@ -31,6 +31,11 @@ afterEach(() => {
 })
 
 describe('upsertCameraUsage', () => {
+  it('普通 iOS 构建与 TestFlight 使用相同的扫码权限声明', () => {
+    const xml = fs.readFileSync(path.join(repoRoot, 'src-tauri/Info.ios.plist'), 'utf8')
+    expect(hasCameraUsage(xml)).toBe(true)
+    expect(upsertCameraUsage(xml).changed).toBe(false)
+  })
   it('注入相机与相册用途说明且保留原有键', () => {
     const { xml, changed } = upsertCameraUsage(BASE_PLIST)
     expect(changed).toBe(true)
@@ -63,6 +68,11 @@ describe('upsertCameraUsage', () => {
 })
 
 describe('ios-testflight.yml 相机权限门禁', () => {
+  it('tauri.conf.json 声明实时扫码与原生相册识码所需的系统框架', () => {
+    const config = JSON.parse(fs.readFileSync(path.join(repoRoot, 'src-tauri/tauri.conf.json'), 'utf8'))
+    expect(config.bundle.iOS.frameworks).toEqual(expect.arrayContaining(['AVFoundation', 'PhotosUI', 'Vision']))
+  })
+
   it('在 ios init 后注入并在归档二进制 Info.plist 校验 NSCameraUsageDescription', () => {
     const workflow = fs.readFileSync(path.resolve(repoRoot, '../../.github/workflows/ios-testflight.yml'), 'utf8')
     expect(workflow).toContain('node scripts/patch_ios_camera_usage.mjs')

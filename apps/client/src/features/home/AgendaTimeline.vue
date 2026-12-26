@@ -77,17 +77,17 @@ const gapTime = computed(() => {
         <button type="button" class="dayline-item" aria-haspopup="dialog"
                 :class="{ done: finished(item), ongoing: active(item) }" @click="emit('inspect', item)">
           <span class="dayline-time">
-            <span>{{ item.start }} – {{ item.end }}</span>
+            <span>{{ item.start || t('schedule.exam.timeTbd') }}{{ item.end ? ' – ' + item.end : '' }}</span>
             <small v-if="finished(item)"><i class="fas fa-check" aria-hidden="true"></i> {{ t('home.status.finished') }}</small>
             <small v-else-if="item === plan.primary && ['during', 'soon'].includes(plan.mode)">{{ phase }}</small>
           </span>
-          <strong>{{ item.name }}</strong>
-          <TeacherTodayCard v-if="teacher && !item.isEvent" :course="item" variant="muted" />
+          <strong><span v-if="item.kind === 'exam'">{{ t('schedule.exam.badge') }} · </span>{{ item.name }}</strong>
+          <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
           <span v-else-if="item.room || item.teacher" class="dayline-place">
             <span v-if="item.room && item.room !== '-'"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> {{ item.room }}</span>
             <span v-if="item.teacher && item.teacher !== '-' && !finished(item)">{{ item.teacher }}</span>
           </span>
-          <span v-if="active(item) && item === plan.primary" class="dayline-track" aria-hidden="true">
+          <span v-if="item.end && active(item) && item === plan.primary" class="dayline-track" aria-hidden="true">
             <span :style="{ width: progress + '%' }"></span>
           </span>
         </button>
@@ -96,8 +96,8 @@ const gapTime = computed(() => {
         {{ t(plan.day.complete ? 'home.agenda.empty' : 'home.layout.unconfirmed') }}
       </div>
       <button v-if="plan.mode === 'preview' && plan.primary" type="button" class="dayline-peek" @click="emit('peek')">
-        <span>{{ phase }} · {{ plan.primary.start }}</span>
-        <strong>{{ plan.primary.name }} <i class="fas fa-chevron-right" aria-hidden="true"></i></strong>
+        <span>{{ phase }} · {{ plan.primary.start || t('schedule.exam.timeTbd') }}</span>
+        <strong>{{ plan.primary.kind === 'exam' ? t('schedule.exam.badge') + ' · ' : '' }}{{ plan.primary.name }} <i class="fas fa-chevron-right" aria-hidden="true"></i></strong>
       </button>
     </div>
   </section>

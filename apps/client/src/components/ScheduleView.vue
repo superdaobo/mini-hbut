@@ -364,6 +364,18 @@ const {
 // 建立响应式依赖，语言切换后横幅即时刷新
 const { locale, t } = useI18n()
 
+const examNotice = computed(() => {
+  void locale.value
+  if (isTeacherUser.value || !props.studentId || scheduleViewMode.value === 'events') return ''
+  switch (examData.examStatus.value) {
+    case 'loading': return t('exam.loading')
+    case 'missing': return t('exam.title') + ' · ' + t('common.offline.noCache')
+    case 'failed': return t('exam.error.fetchFailed')
+    case 'offline': return t('exam.title') + ' · ' + t('schedule.view.offline')
+    default: return ''
+  }
+})
+
 const offlineBannerText = computed(() => {
   // 读 locale.value 建立响应式依赖（t() 本身非响应式）
   void locale.value
@@ -600,6 +612,9 @@ const detachScheduleGlobalListeners = () => {
   window.removeEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
   window.removeEventListener('hbu-session-online', handleScheduleSessionOnline)
   window.removeEventListener('hbu-notify-snapshot-updated', examData.handleExamSnapshot)
+  window.removeEventListener('hbu-exam-cache-updated', examData.handleExamCache)
+  window.removeEventListener('online', examData.handleConnectivity)
+  window.removeEventListener('offline', examData.handleConnectivity)
   window.removeEventListener('hbu-session-logout', data.handleSessionLogout)
   document.removeEventListener('visibilitychange', handleScheduleForegroundDateSync)
   document.removeEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
@@ -613,6 +628,9 @@ const attachScheduleGlobalListeners = () => {
   window.addEventListener(CLOUD_SYNC_UPDATED_EVENT, sync.handleCloudSyncUpdated)
   window.addEventListener('hbu-session-online', handleScheduleSessionOnline)
   window.addEventListener('hbu-notify-snapshot-updated', examData.handleExamSnapshot)
+  window.addEventListener('hbu-exam-cache-updated', examData.handleExamCache)
+  window.addEventListener('online', examData.handleConnectivity)
+  window.addEventListener('offline', examData.handleConnectivity)
   window.addEventListener('hbu-session-logout', data.handleSessionLogout)
   document.addEventListener('visibilitychange', handleScheduleForegroundDateSync)
   document.addEventListener('visibilitychange', sync.handleScheduleVisibilityChange)
@@ -943,6 +961,11 @@ onBeforeUnmount(() => {
       @jump-current="jumpToCurrentWeek"
     />
 
+    <div v-if="examNotice && teacherScheduleScope === 'mine'" class="px-3 py-1 text-center text-xs text-gray-600 dark:text-gray-300" role="status">
+      {{ examNotice }}
+      <button v-if="examData.examStatus.value === 'failed'" type="button" class="ml-2 underline"
+              @click="examData.refreshExams()">{{ t('exam.refreshAria') }}</button>
+    </div>
     <!-- 课表主体 -->
     <ScheduleGrid
       v-if="teacherScheduleScope === 'mine'"

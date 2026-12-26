@@ -36,6 +36,7 @@ export interface HomeSnapshot {
   demo: boolean
   deadlines: StudyDeadline[]
   exams: HomeExam[]
+  agendaEntries?: HomeExam[]
   examAt: number
   examsComplete?: boolean
   meters: HomeMeter[]
@@ -130,23 +131,35 @@ export function readHomeSnapshot(scope: HomeScope, search: boolean, now: number)
   }
   if (allowed.has('exams')) {
     const semester = demo ? '' : getPreferredSemesterFast(new Date(now))
-    const cached = [semester, 'current'].filter(Boolean).map(term => read(`exams:${sid}:${term}`))
-      .filter((entry): entry is Cached => !!entry && entry.data?.success === true &&
-        Array.isArray(entry.data.data) && fresh(entry.timestamp, now, 7 * day))
+    const valid = (entry: Cached | null): entry is Cached => !!entry && entry.data?.success === true &&
+      !entry.data.noCache && Array.isArray(entry.data.data) && entry.timestamp >= 0 && entry.timestamp <= now
+    const exact = semester ? read(`exams:${sid}:${semester}`) : null
+    const latest = read(`exams:${sid}:current`)
+    const cached = [exact, latest].filter(valid).filter(entry => fresh(entry.timestamp, now, 7 * day))
       .sort((a, b) => b.timestamp - a.timestamp)[0]
-    if (cached && Array.isArray(cached.data.data)) {
+    // 日程优先使用与课表同学期的缓存，保留今天已结束的考试。提醒只使用近期的未结束记录。
+    const schedule = valid(exact) && fresh(exact.timestamp, now, 7 * day) ? exact : cached
+    if (schedule) result.agendaEntries = []
+    if (cached) {
       result.examAt = cached.timestamp
       result.examsComplete = true
-      for (const value of cached.data.data) {
+    }
+    for (const entry of new Set([schedule, cached])) {
+      if (!entry || !Array.isArray(entry.data.data)) continue
+      for (const value of entry.data.data) {
         const exam = fields(value)
         const time = examWindow(exam.exam_date, exam.exam_time)
         const name = text(exam.course_name)
-        // 残缺记录不妨碍展示其他已知考试，但不能视为已确认无考试。
-        if (!time || (!name && time.end > now)) result.examsComplete = false
-        if (time && time.end > now && name) result.exams.push({ ...time, name, location: text(exam.location) })
+        if (!time || !name) {
+          if (!time || time.end > now) result.examsComplete = false
+          continue
+        }
+        const item = { ...time, name, location: text(exam.location) }
+        if (entry === schedule) result.agendaEntries?.push(item)
+        if (entry === cached && time.end > now) result.exams.push(item)
       }
-      result.exams.sort((a, b) => a.start - b.start)
     }
+    result.exams.sort((a, b) => a.start - b.start)
   }
   if (allowed.has('electricity')) result.meters = readMeters(sid, demo, read, now)
   if (allowed.has('grades')) {

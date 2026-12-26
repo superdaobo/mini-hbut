@@ -34,6 +34,7 @@
               @click="fetchWeather(true)">
         {{ t(weatherLoading ? 'home.weather.loading' : 'home.weather.retry') }}
       </button>
+      <HomeScanButton v-if="isLoggedIn && !isTestAccountSession()" />
       <button ref="noticeTrigger" type="button" class="home-bell text-gray-700" data-lg-touch="round"
               :aria-label="t('home.notice.center')" aria-haspopup="dialog"
               :aria-expanded="homeNoticePanelOpen" @click="toggleHomeNoticePanel">
@@ -122,7 +123,7 @@
                      @open="openFocusItem" @silence="silenceFocus" />
 
       <div class="home-col-left">
-        <HomeAgenda v-if="isLoggedIn" ref="agendaPanel" :days="agendaDays" :minute="agendaMinute"
+        <HomeAgenda v-if="isLoggedIn" ref="agendaPanel" :days="displayDays" :minute="agendaMinute"
                     :layout="homeLayout" :pocket-mode="pocketMode" v-model:pocket-tab="pocketTab"
                     @edit="openQuickEntryEditor" @search="openHomeSearch"
                     :teacher="isTeacherHome" :today-i18n="todayI18n" :exams="agendaExams"

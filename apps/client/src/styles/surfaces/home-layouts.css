@@ -178,7 +178,7 @@ html:is(.dark,[data-theme="graphite_night"]) .app-shell .dashboard-root[data-hom
   z-index: -1;
   background:
     radial-gradient(ellipse 58% 57% at 22% 22%, var(--home-sky-veil), transparent 99%),
-    var(--home-sky) 63% 64% / cover;
+    var(--home-sky) 63% 36% / cover no-repeat;
   -webkit-mask-image: linear-gradient(#000 72%, transparent 100%);
   mask-image: linear-gradient(#000 72%, transparent 100%);
 }
@@ -314,7 +314,15 @@ html:is(.dark,[data-theme="graphite_night"]) .app-shell .dashboard-root[data-hom
   .dashboard-root[data-home-layout="glance"] .agenda-gap { background: var(--home-paper); }
 }
 @media (min-width: 768px) {
-  .dashboard-root[data-home-layout="glance"] .home-topbar::before { background-position: center 72%; }
+  /* 宽屏限制景观宽高比，避免只看到玻璃幕墙的局部。 */
+  .dashboard-root[data-home-layout="glance"] .home-topbar::before {
+    left: auto;
+    height: 100%;
+    aspect-ratio: 2.7;
+    max-width: 100%;
+    mask-image: linear-gradient(to right, transparent, #000 40%), linear-gradient(#000 73%, transparent);
+    mask-composite: intersect;
+  }
   .dashboard-root[data-home-layout="glance"] .dashboard-main { padding-top: 1rem; column-gap: 2.5rem; }
   .dashboard-root[data-home-layout="glance"] .home-col-right { padding-top: .6rem; }
   .dashboard-root[data-home-layout="glance"] .moment-time strong { font-size: clamp(2.3rem, 5.7vw, 3.65rem); }
