@@ -489,6 +489,10 @@ export function setCachedData<T>(key: string, data: T): void {
   const payload = { data, timestamp: Date.now() }
   memoryCache.set(key, payload)
   persistCacheEntry(key, payload)
+  // 预热、云恢复和考试页都可能晚于首屏写入。只广播键，不把考试内容带入事件。
+  if (key.startsWith('exams:') && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('hbu-exam-cache-updated', { detail: { key } }))
+  }
 }
 
 const isJwxtCacheKey = (key: unknown): boolean => {

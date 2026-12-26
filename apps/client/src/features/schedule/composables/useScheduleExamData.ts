@@ -30,6 +30,9 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
   let active = true
   let pending: AbortController | undefined
   let lastPayload: unknown
+  let requestPayload: unknown
+  const examStatus = ref<'loading' | 'ready' | 'offline' | 'missing' | 'failed'>('loading')
+  const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false
 
   /** 当前浏览周的 ISO 日期（周一 → 周日），无法确定时为空数组 */
   const weekIsoDates = computed<string[]>(() => {
@@ -42,7 +45,7 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
 
   /** 当前学期键（与考试页的 semester 参数同源） */
   const semesterKey = computed<string>(() =>
-    String(semester?.semester?.value || semester?.semesterDraft?.value || '').trim()
+    String(semester?.semester?.value || semester?.semesterDraft?.value || options.resolveCurrentSemester() || '').trim()
   )
 
   const studentId = computed(() => String(props?.studentId || '').trim())
@@ -59,7 +62,7 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
     if (!Array.isArray(rows)) return false
     const exams = rows.map(normalizeScheduleExam).filter((exam): exam is ScheduleExam => exam !== null)
     if (rows.length && !exams.length) return false
-    semesterExams.value = exams
+    semesterExams.value = Array.from(new Map(exams.map(exam => [exam.id, exam])).values())
     lastPayload = payload
     return true
   }
@@ -67,6 +70,7 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
   const cancelRequest = () => {
     pending?.abort()
     pending = undefined
+    requestPayload = undefined
     loadingExams.value = false
   }
 
@@ -98,7 +102,13 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
     if (!active || !key || pending) return
     const snapshot = readExamSnapshot()
     const cached = readExactCachedData<ApiPayload>(key)
-    if (cached && applyExams(cached.data) && reason !== 'manual' && !cached.data.offline) {
+    const restored = cached && applyExams(cached.data)
+    if (restored || lastPayload) {
+      examStatus.value = offline() || cached?.data.offline ? 'offline' : 'ready'
+    } else {
+      examStatus.value = offline() ? 'missing' : 'loading'
+    }
+    if (restored && reason !== 'manual' && !cached.data.offline) {
       const age = Date.now() - cached.timestamp
       if ((reason === 'snapshot' || (age >= 0 && age < DEFAULT_TTL)) && !hasNewerExamChanges(cached.timestamp, snapshot)) return
     }
@@ -117,17 +127,22 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
             student_id: studentId.value,
             semester: semesterKey.value
           }, { signal })
+          if (!signal.aborted) requestPayload = response.data
           return response.data
         },
         undefined,
         { forceRemote: true, priority: 'foreground', signal }
       )
-      if (!signal.aborted && key === cacheKey.value) applyExams(result?.data)
+      if (signal.aborted || key !== cacheKey.value) return
+      const valid = applyExams(result?.data)
+      const stale = offline() || result?.data?.offline || result.stale
+      examStatus.value = valid && !stale ? 'ready' : lastPayload ? 'offline' : stale ? 'missing' : 'failed'
     } catch {
-      // 网络异常时保留本学期已显示的结果。
+      if (!signal.aborted) examStatus.value = lastPayload ? 'offline' : offline() ? 'missing' : 'failed'
     } finally {
       if (pending === controller) {
         pending = undefined
+        requestPayload = undefined
         loadingExams.value = false
         if (hasNewerExamChanges(coveredSnapshot)) await syncExams('manual')
       }
@@ -140,6 +155,28 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
     if (typeof document !== 'undefined' && document.hidden) return
     if (!matchesCurrentSemester()) return
     void syncExams('snapshot')
+  }
+
+  // 同学期的新缓存可能来自预热或考试页。及时使旧请求失效，避免晚到结果回写。
+  const handleExamCache = (event: Event) => {
+    const key = (event as CustomEvent<{ key?: string }>).detail?.key
+    if (!active || !key || key !== cacheKey.value) return
+    const cached = readExactCachedData<ApiPayload>(key)
+    if (!cached || cached.data === requestPayload || !applyExams(cached.data)) return
+    if (!cached.data.offline) cancelRequest()
+    examStatus.value = offline() || cached.data.offline ? 'offline' : 'ready'
+  }
+
+  const handleConnectivity = () => {
+    if (!active || !cacheKey.value) return
+    if (offline()) {
+      examStatus.value = lastPayload ? 'offline' : 'missing'
+      return
+    }
+    if (examStatus.value === 'missing' || examStatus.value === 'offline' || examStatus.value === 'failed') {
+      cancelRequest()
+      void syncExams('manual')
+    }
   }
 
   const deactivate = () => {
@@ -174,6 +211,7 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
     cacheKey,
     () => {
       cancelRequest()
+      examStatus.value = 'loading'
       lastPayload = undefined
       semesterExams.value = []
       void syncExams()
@@ -184,6 +222,9 @@ export const useScheduleExamData = (options: ScheduleExamDataOptions) => {
   return {
     semesterExams,
     loadingExams,
+    examStatus,
+    handleExamCache,
+    handleConnectivity,
     weekIsoDates,
     getExamsForDay,
     hasExamOnDay,

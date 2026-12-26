@@ -231,13 +231,12 @@ export const post = async (url: string, data: JsonObject = {}, _config: JsonObje
                     payload = await invoke('fetch_exams', { semester: semester || null });
                 }
                 const base = asRecord(payload);
-                const isSuccess = payload !== null && base.success !== false;
-                if (isSuccess) {
-                    const rawList: unknown[] = Array.isArray(payload)
-                        ? payload
-                        : Array.isArray(base.data)
-                            ? base.data
-                            : [];
+                // 缺少列表的异常响应不能当成“全部撤销”，否则会清空缓存和提醒。
+                const rawList = Array.isArray(payload) ? payload : base.data;
+                if (base.success !== false && !Array.isArray(rawList)) {
+                    return mockResponse({ success: false, error: '考试列表格式异常' });
+                }
+                if (base.success !== false && Array.isArray(rawList)) {
                     const transformedExams = rawList.map((rawExam: unknown) => {
                         const exam = asRecord(rawExam);
                         return {
