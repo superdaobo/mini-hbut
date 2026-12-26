@@ -68,9 +68,11 @@ async function runScan(source: () => Promise<CameraResult>) {
     if (version !== scanVersion || result.status === 'cancel') return
     if (result.status === 'ok') await submitText(result.text, version)
     else if (result.status === 'more') showOptions()
-    else showOptions(result.status === 'denied'
-      ? '相机权限未开启。可在系统设置中允许相机访问，或使用相册。'
-      : '暂时无法使用相机，请选择图片或粘贴链接。')
+    else showOptions(result.status === 'notFound'
+      ? '没有在图片里找到二维码'
+      : result.status === 'denied'
+        ? '相机权限未开启。可在系统设置中允许相机访问，或使用相册。'
+        : '暂时无法使用相机，请选择图片或粘贴链接。')
   } catch {
     if (version === scanVersion) showOptions('识别未完成，请重试或使用其他方式。')
   } finally {
@@ -92,6 +94,10 @@ function handleFile(event: Event) {
   input.value = ''
   if (!file || busy.value) return
   if (file.size > 10 * 1024 * 1024) return showOptions('图片太大（超过 10MB）')
+  if (live) {
+    void runScan(() => invokeNative<CameraResult>('pick_qr_from_album'))
+    return
+  }
   void runScan(async () => {
     const { decodeIdentityQrImage } = await import('../identity/qr/decodeIdentityQrImage')
     const result = await decodeIdentityQrImage(new Uint8Array(await file.arrayBuffer()), file.type || 'image/png')

@@ -130,7 +130,7 @@ export function useHomeInsights(options: Options) {
     const at = new Date(now.value)
     const minute = at.getHours() * 60 + at.getMinutes()
     const during = options.days.value[0].items.some(item =>
-      !item.isEvent && item.startMinutes <= minute && item.endMinutes > minute)
+      item.kind === 'course' && item.startMinutes <= minute && item.endMinutes > minute)
     choices.unshift({ id: 'agenda-question', label: t(during ? 'home.ask.nextClass' : 'home.ask.tomorrow') })
     return choices
   })

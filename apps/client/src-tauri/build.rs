@@ -245,6 +245,7 @@ fn main() {
         "open_external_url",
         "open_file_with_system",
         "open_module_bundle_window",
+        "pick_qr_from_album",
         "portal_qr_check_status",
         "portal_qr_confirm_login",
         "portal_qr_init_login",

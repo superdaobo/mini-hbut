@@ -3,6 +3,7 @@
  * 原内联于 ScheduleView.vue（weekCoursesWithColor/getCoursesForDay/Widget 高亮）。
  */
 import { computed, ref } from 'vue'
+import { periodMinutes } from '../../../domain/academicPeriods'
 import { buildWeekCoursesWithColors, getCourseStyle } from '../utils/layout'
 import type { ScheduleConflictDisplayMode } from '../utils/layout'
 import type { ScheduleData } from './useScheduleData'
@@ -47,6 +48,13 @@ export const useScheduleGrid = (options: ScheduleGridOptions) => {
   const isWidgetHighlighted = (course: any, day: any): boolean => {
     if (!widgetHighlightPeriod.value || !widgetHighlightDay.value) return false
     if (Number(day) !== widgetHighlightDay.value) return false
+    // 考试使用真实分钟区间，命中目标节次即高亮；无明确时间的考试不伪造高亮。
+    if (typeof course?.startMinute === 'number' && Number.isFinite(course.startMinute)) {
+      const target = periodMinutes.find(slot => slot.period === widgetHighlightPeriod.value)
+      const endMinute = typeof course.endMinute === 'number' && course.endMinute > course.startMinute
+        ? course.endMinute : course.startMinute + 1
+      return !!target && course.startMinute < target.end && endMinute > target.start
+    }
     const start = Number(course?._displayStart ?? course?.period) || 1
     const span = Math.max(1, Number(course?._displaySpan ?? course?.djs) || 1)
     const end = start + span - 1

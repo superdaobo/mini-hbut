@@ -10,7 +10,7 @@ import type { AgendaItem } from './agenda'
 
 const props = defineProps<{ item: AgendaItem; date: string; teacher: boolean; campusMap: boolean }>()
 const emit = defineEmits<{ close: []; schedule: []; building: [id: string] }>()
-const building = computed(() => props.campusMap && !props.item.isEvent ? courseBuildingId(props.item.room) : null)
+const building = computed(() => props.campusMap && props.item.kind === 'course' ? courseBuildingId(props.item.room) : null)
 const { t } = useI18n()
 async function copyRoom() {
   const copied = await copyTextWithFallback(props.item.room)

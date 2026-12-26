@@ -127,6 +127,14 @@ const onKeydown = (event) => {
 </template>
 
 <style scoped>
+.exam-card.widget-highlight {
+  animation: exam-highlight-pulse 1.5s ease-in-out 2;
+  z-index: 6;
+}
+@keyframes exam-highlight-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(220 38 38 / 0%); }
+  50% { box-shadow: 0 0 0 3px rgb(220 38 38 / 65%); }
+}
 /* 浅红实心底 + 红色描边：与课程卡的彩色系、日程卡的浅 surface 都能一眼区分 */
 .exam-card {
   position: absolute;

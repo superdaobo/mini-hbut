@@ -243,6 +243,7 @@
     "allow-open-external-url",
     "allow-open-file-with-system",
     "allow-open-module-bundle-window",
+    "allow-pick-qr-from-album",
     "allow-portal-qr-check-status",
     "allow-portal-qr-confirm-login",
     "allow-portal-qr-init-login",

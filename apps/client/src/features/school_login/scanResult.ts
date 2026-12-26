@@ -4,7 +4,7 @@ export type Preview = { kind: 'url'; text: string; host: string } | { kind: 'tex
 export type ScanResult = Preview | { kind: 'invalid' } |
   { kind: 'login'; request: { requestId: string; code: string } }
 
-export type CameraResult = { status: 'cancel' | 'denied' | 'unavailable' | 'more' } |
+export type CameraResult = { status: 'cancel' | 'denied' | 'unavailable' | 'more' | 'notFound' } |
   { status: 'ok'; text: string }
 
 // 只解析，不请求。登录凭证绝不进入通用预览或剪贴板。

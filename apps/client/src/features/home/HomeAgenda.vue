@@ -2,6 +2,7 @@
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useModalOverlay } from '../../composables/useModalOverlay'
 import { parseLocalIsoDate } from '../../domain/civilDate'
+import { periodMinutes } from '../../domain/academicPeriods'
 import type { ExamTime } from '../../domain/examTime'
 import type { ClassroomSlot } from '../../domain/classroomSlot'
 import type { ScheduleTarget } from '../../domain/scheduleTarget'
@@ -102,7 +103,15 @@ function openSchedule() {
   const day = detail.value?.date || plan.value?.day.date
   const item = detailItem.value || (plan.value?.day === plan.value?.target ? primary.value : undefined)
   detail.value = undefined
-  if (day) emit('schedule', { date: day, period: item?.startPeriod || 0 })
+  // 考试没有节次号，有明确时间时映射到所在教学节次，便于课表滚动定位并高亮考试卡。
+  let period = item?.startPeriod || 0
+  if (!period && item?.kind === 'exam' && item.end && item.startMinutes >= 0) {
+    const hit = periodMinutes.find(slot => item.startMinutes >= slot.start && item.startMinutes < slot.end)
+      || periodMinutes.filter(slot => slot.end <= item.startMinutes).slice(-1)[0]
+      || periodMinutes[0]
+    period = hit?.period || 0
+  }
+  if (day) emit('schedule', { date: day, period })
 }
 function openBuilding(id: string) {
   detail.value = undefined

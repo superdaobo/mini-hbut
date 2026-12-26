@@ -43,7 +43,12 @@
       "icons/icon.png"
     ],
     "iOS": {
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "15.0",
+      "frameworks": [
+        "AVFoundation",
+        "PhotosUI",
+        "Vision"
+      ]
     },
     "windows": {
       "nsis": {
