@@ -4979,7 +4979,7 @@ export const messages: Record<string, string> = {
     'appCenter.searchClearAria': 'Clear search',
     'appCenter.searchEmpty': 'No matching apps found',
     'appCenter.syncedAt': 'Synced {time}',
-    'appCenter.remoteErrorInline': 'Failed to sync remote catalog; showing locally available apps',
+    'appCenter.remoteErrorInline': 'Failed to sync remote catalog; showing the last synced cloud catalog',
     'appCenter.detail.builtinSource': 'Built-in Campus Space',
     'appCenter.detail.enterApp': 'Enter App',
     'appCenter.detail.openInBrowser': 'Open in Browser',

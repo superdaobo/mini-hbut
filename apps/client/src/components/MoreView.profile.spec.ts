@@ -147,7 +147,13 @@ describe('MoreView 私密启动与导航时序', () => {
     })
     mocks.isTauriRuntime.mockReturnValue(true)
     mocks.resolveModuleChannel.mockResolvedValue('main')
-    mocks.fetchModuleCatalog.mockResolvedValue({ catalog: { modules: [] } })
+    mocks.fetchModuleCatalog.mockResolvedValue({
+      catalog: {
+        modules: [
+          { id: 'hecheng_hugongda', name: '合成湖工大', kind: 'remote', order: 1 }
+        ]
+      }
+    })
     mocks.fetchRemoteConfig.mockResolvedValue({})
     mocks.readRemoteConfigSnapshot.mockReturnValue(null)
     mocks.readCachedCatalogSnapshot.mockReturnValue(null)

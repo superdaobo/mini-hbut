@@ -4977,7 +4977,7 @@ export const messages: Record<string, string> = {
     'appCenter.searchClearAria': '検索をクリア',
     'appCenter.searchEmpty': '一致するアプリが見つかりません',
     'appCenter.syncedAt': '同期済み {time}',
-    'appCenter.remoteErrorInline': 'リモート一覧の同期に失敗しました。利用可能なアプリを表示しています',
+    'appCenter.remoteErrorInline': 'リモート一覧の同期に失敗しました。前回同期したクラウド一覧を表示しています',
     'appCenter.detail.builtinSource': '学内内蔵エンタメスペース',
     'appCenter.detail.enterApp': 'アプリに入る',
     'appCenter.detail.openInBrowser': 'ブラウザで開く',

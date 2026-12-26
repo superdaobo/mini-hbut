@@ -14,10 +14,7 @@ import {
   rememberAppLogin,
   type RememberedAppsStorageLike
 } from '../rememberedApps'
-import {
-  buildBuiltinPlaygroundEntry,
-  type RecommendedAppEntry
-} from '../useAppCenterCatalog'
+import type { RecommendedAppEntry } from '../useAppCenterCatalog'
 import type { ClearApprovedAppProfileResult } from '../windowBridge'
 import AppDetailModal from './AppDetailModal.vue'
 
@@ -167,8 +164,15 @@ describe('AppDetailModal 统一应用详情二级弹窗（#1408）', () => {
     expect(mobileView.text).not.toContain('已开启快捷免确认登录')
   })
 
-  it('内置「湖工游乐场」：显示校园内置娱乐空间标识与简介，严禁渲染浏览器打开/复制链接/清缓存/取消记住选项', async () => {
-    const playground = buildBuiltinPlaygroundEntry()
+  it('远端上架的湖工游乐场按普通远端应用展示图标、名称与完整操作栏', async () => {
+    const playground: RecommendedAppEntry = {
+      ...remoteDocsApp,
+      appId: 'mini-hbut-playground',
+      name: '湖工游乐场',
+      description: '校园休闲小游戏',
+      launchUrl: 'https://playground.example.com/',
+      allowedOrigins: ['https://playground.example.com']
+    }
     const { html, text } = await renderModal({
       visible: true,
       entry: playground,
@@ -177,16 +181,11 @@ describe('AppDetailModal 统一应用详情二级弹窗（#1408）', () => {
       isDesktopTauri: () => true
     })
 
-    expect(html).toContain('fa-gamepad')
     expect(text).toContain('湖工游乐场')
-    expect(text).toContain('校园内置娱乐空间')
-    expect(text).toContain('11 款校园休闲小游戏')
+    expect(text).toContain('校园休闲小游戏')
     expect(text).toContain('进入应用')
-
-    expect(html).not.toContain('data-testid="app-detail-secondary-actions"')
-    for (const forbidden of ['浏览器打开', '复制链接', '重登 / 清缓存', '取消记住', '已开启快捷免确认登录']) {
-      expect(text).not.toContain(forbidden)
-    }
+    expect(html).toContain('data-testid="app-detail-secondary-actions"')
+    expect(text).toContain('浏览器打开')
   })
 
   it('主按钮与辅助动作交互：支持游乐场导航、桌面隔离窗口透传 studentId、浏览器打开、复制链接、清缓存与撤销记住', async () => {
@@ -255,20 +254,19 @@ describe('AppDetailModal 统一应用详情二级弹窗（#1408）', () => {
     expect(onRememberRevoked).toHaveBeenCalledWith('hbut-docs')
     remoteInstance.unmount()
 
-    // 2) 内置「湖工游乐场」点击进入应用 → 关闭弹窗并导航至 'more'
+    // 2) 伪造内置「湖工游乐场」点击 → 拒绝并返回 invalid，绝不导航到本地 'more'
     const closePlayground = vi.fn()
     const navPlayground = vi.fn()
     const builtinInstance = mountExposed({
       visible: true,
-      entry: buildBuiltinPlaygroundEntry(),
+      entry: { ...remoteDocsApp, appId: 'builtin-hbut-playground', isBuiltin: true, builtinTargetView: 'more' },
       studentId: '2025000001',
       role: 'student',
       onClose: closePlayground,
       onNavigate: navPlayground
     })
-    expect(await builtinInstance.exposed.handleEnterApp()).toBe('builtin')
-    expect(closePlayground).toHaveBeenCalledTimes(1)
-    expect(navPlayground).toHaveBeenCalledWith('more')
+    expect(await builtinInstance.exposed.handleEnterApp()).toBe('invalid')
+    expect(navPlayground).not.toHaveBeenCalled()
     builtinInstance.unmount()
   })
 
@@ -345,7 +343,7 @@ describe('AppDetailModal 统一应用详情二级弹窗（#1408）', () => {
     await nextTick()
     const demoMounted = mountExposed({
       visible: true,
-      entry: buildBuiltinPlaygroundEntry(),
+      entry: { ...remoteDocsApp, appId: 'builtin-hbut-playground', isBuiltin: true },
       role: 'student',
       session: { isLoggedIn: true, isDemoSession: true },
       notify

@@ -4978,7 +4978,7 @@ export const messages: Record<string, string> = {
     'appCenter.searchClearAria': '清空搜索',
     'appCenter.searchEmpty': '未找到匹配的应用',
     'appCenter.syncedAt': '已同步 {time}',
-    'appCenter.remoteErrorInline': '远端目录同步失败，当前展示本地可用应用',
+    'appCenter.remoteErrorInline': '远端目录同步失败，当前展示最近一次云端目录快照',
     'appCenter.detail.builtinSource': '校园内置娱乐空间',
     'appCenter.detail.enterApp': '进入应用',
     'appCenter.detail.openInBrowser': '浏览器打开',

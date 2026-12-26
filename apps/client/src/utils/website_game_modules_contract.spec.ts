@@ -87,12 +87,10 @@ describe('website 游戏模块集成契约', () => {
       expect(card?.manifest_url).toBe(`https://example.com/modules/main/${id}/manifest.json`)
     }
 
-    expect(DEFAULT_MODULE_CENTER.modules.map((item) => item.id)).toEqual(
-      expect.arrayContaining(gameModuleIds)
-    )
+    expect(DEFAULT_MODULE_CENTER.modules).toEqual([])
   })
 
-  it('游戏模块入口顺序在源码和内置模块中心保持连续一致', () => {
+  it('游戏模块入口顺序在源码中保持连续一致，且本地模块中心不再预置游戏', () => {
     const orderedSourceGames = enabledModules()
       .filter((item) => gameModuleIds.includes(item.id))
       .sort((a, b) => (a.order || 999) - (b.order || 999))
@@ -101,10 +99,7 @@ describe('website 游戏模块集成契约', () => {
     expect(orderedSourceGames.map((item) => item.order)).toEqual(
       gameModuleIds.map((_, index) => index + 1)
     )
-    expect(DEFAULT_MODULE_CENTER.modules.map((item) => item.id)).toEqual(gameModuleIds)
-    expect(DEFAULT_MODULE_CENTER.modules.map((item) => item.order)).toEqual(
-      gameModuleIds.map((_, index) => index + 1)
-    )
+    expect(DEFAULT_MODULE_CENTER.modules).toEqual([])
   })
 
   it('每个启用模块都有可构建入口，并使用相对资源 base 适配 Tauri/离线包', () => {

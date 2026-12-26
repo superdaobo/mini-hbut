@@ -33,11 +33,22 @@ import {
 import type { AppCenterEntry, RecommendedAppEntry } from './appCatalog'
 import { rememberAppLogin, type RememberedAppsStorageLike } from './rememberedApps'
 import {
-  BUILTIN_PLAYGROUND_APP_ID,
-  buildBuiltinPlaygroundEntry,
   resetAppCenterCatalogForTest,
   useAppCenterCatalog
 } from './useAppCenterCatalog'
+
+const remotePlaygroundEntry: RecommendedAppEntry = {
+  appId: 'mini-hbut-playground',
+  name: '湖工游乐场',
+  description: '校园休闲小游戏',
+  iconUrl: '',
+  launchUrl: 'https://playground.xn--vhq74jc2fzpchter27a.com/',
+  allowedOrigins: ['https://playground.xn--vhq74jc2fzpchter27a.com'],
+  loginMode: 'external',
+  source: 'manual',
+  casdoorClientId: '',
+  updatedAt: 1760000300
+}
 
 const REQUEST_ID = 'slr_' + 'A'.repeat(22)
 const CODE = 'B'.repeat(22)
@@ -337,18 +348,16 @@ describe('AppCenterView 控制器行为', () => {
     expect(isCasdoorApp({ source: 'external', loginMode: 'none' })).toBe(false)
 
     const allApps: RecommendedAppEntry[] = [
-      buildBuiltinPlaygroundEntry(),
+      remotePlaygroundEntry,
       sampleEntry,
       publicDocsEntry
     ]
     expect(filterAppsBySearchQuery(allApps, '').map((a) => a.appId)).toEqual([
-      BUILTIN_PLAYGROUND_APP_ID,
+      'mini-hbut-playground',
       'forum',
       'campus-wiki'
     ])
-    expect(filterAppsBySearchQuery(allApps, '漂流瓶').map((a) => a.appId)).toEqual([
-      BUILTIN_PLAYGROUND_APP_ID
-    ])
+    expect(filterAppsBySearchQuery(allApps, '漂流瓶').map((a) => a.appId)).toEqual([])
     expect(filterAppsBySearchQuery(allApps, 'forum.hbut.site').map((a) => a.appId)).toEqual([
       'forum'
     ])
@@ -399,7 +408,7 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
 
   it('渲染纯净「图标 + 名称」多列网格，严禁在网格瓷砖上出现「打开」「校园统一登录」「Casdoor 认证」等文字噪音', async () => {
     const apps: RecommendedAppEntry[] = [
-      buildBuiltinPlaygroundEntry(),
+      remotePlaygroundEntry,
       sampleEntry,
       publicDocsEntry
     ]
@@ -413,7 +422,7 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
     })
 
     expect(html).toContain('grid-cols-4 sm:grid-cols-5 md:grid-cols-6')
-    expect(html).toContain(`data-app-id="${BUILTIN_PLAYGROUND_APP_ID}"`)
+    expect(html).toContain(`data-app-id="${remotePlaygroundEntry.appId}"`)
     expect(html).toContain('data-app-id="forum"')
     expect(html).toContain('data-app-id="campus-wiki"')
     expect(html).toContain('referrerpolicy="no-referrer"')
@@ -438,9 +447,9 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
     expect(text).not.toContain(' 打开 ')
   })
 
-  it('教师模式进入应用中心自动过滤 Casdoor 学生应用，仅保留内置游乐场与公开外部应用', async () => {
+  it('教师模式进入应用中心自动过滤 Casdoor 学生应用，仅保留远端游乐场与公开外部应用', async () => {
     const apps: RecommendedAppEntry[] = [
-      buildBuiltinPlaygroundEntry(),
+      remotePlaygroundEntry,
       sampleEntry,
       publicDocsEntry
     ]
@@ -452,13 +461,13 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
       catalogStatus: 'remote'
     })
 
-    expect(html).toContain(`data-app-id="${BUILTIN_PLAYGROUND_APP_ID}"`)
+    expect(html).toContain(`data-app-id="${remotePlaygroundEntry.appId}"`)
     expect(html).toContain('data-app-id="campus-wiki"')
     expect(html).not.toContain('data-app-id="forum"')
     expect(text).not.toContain('校园论坛')
   })
 
-  it('保留清晰的首屏加载态、全空错误重试态、内置在场时的行内远端错误条与空目录态', async () => {
+  it('保留清晰的首屏加载态、全空错误重试态、云端缓存在场时的行内远端错误条与空目录态', async () => {
     const loadingView = await renderView({
       apps: [],
       catalogStatus: 'loading',
@@ -475,12 +484,12 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
     expect(fullErrorView.text).toContain('重试')
 
     const inlineErrorView = await renderView({
-      apps: [buildBuiltinPlaygroundEntry()],
+      apps: [remotePlaygroundEntry],
       catalogStatus: 'error',
       catalogLoading: false
     })
     expect(inlineErrorView.text).toContain('湖工游乐场')
-    expect(inlineErrorView.text).toContain('远端目录同步失败，当前展示本地可用应用')
+    expect(inlineErrorView.text).toContain('远端目录同步失败，当前展示最近一次云端目录快照')
 
     const emptyView = await renderView({
       apps: [],
@@ -587,7 +596,7 @@ it('Playground falls back to system browser only outside Tauri (plain web)', asy
   expect(openExternalUrl).toHaveBeenCalledWith(entry.launchUrl)
 })
 
-it('内置游乐场卡在原生 Tauri（桌面/移动）统一走 mini_app_open 精确白名单参数', async () => {
+it('本地内置游乐场卡（builtin-hbut-playground）在原生 Tauri 一律拒绝打开，不再映射到容器', async () => {
   const openWindow = vi.fn()
   const openMiniAppContainer = vi.fn().mockResolvedValue({ ok: true })
   const openExternalUrl = vi.fn().mockResolvedValue(true)
@@ -609,15 +618,9 @@ it('内置游乐场卡在原生 Tauri（桌面/移动）统一走 mini_app_open 
         isDesktopTauri: () => isDesktop,
         isMobileTauri: () => !isDesktop
       })
-    ).toBe('window')
+    ).toBe('invalid')
   }
-  expect(openMiniAppContainer).toHaveBeenCalledTimes(2)
-  expect(openMiniAppContainer).toHaveBeenLastCalledWith({
-    appId: 'mini-hbut-playground',
-    title: '湖工游乐场',
-    launchUrl: 'https://playground.xn--vhq74jc2fzpchter27a.com/',
-    allowedOrigins: ['https://playground.xn--vhq74jc2fzpchter27a.com']
-  })
+  expect(openMiniAppContainer).not.toHaveBeenCalled()
   expect(openWindow).not.toHaveBeenCalled()
   expect(openExternalUrl).not.toHaveBeenCalled()
 })

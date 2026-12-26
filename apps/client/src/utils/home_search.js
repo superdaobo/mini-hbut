@@ -65,15 +65,6 @@ const SERVICE_ALIASES = Object.freeze({
   teacheronecode: ['一码通', 'jsymt', 'ymt', 'yimatong']
 })
 
-const PLAYGROUND_SEARCH_ALIASES = Object.freeze([
-  '游乐场', 'ylc', 'hgylc', 'youlechang',
-  '湖工游乐场',
-  '小游戏',
-  '游戏',
-  '漂流瓶',
-  '积分'
-])
-
 const safeText = (value) => String(value ?? '').trim()
 const normalizeText = (value) => safeText(value).toLowerCase().replace(/\s+/g, '')
 
@@ -114,12 +105,7 @@ const scoreService = (module, query) => {
 }
 
 const scoreRecommendedApp = (app, query) => {
-  const isBuiltinPlayground =
-    Boolean(app?.isBuiltin) || safeText(app?.appId) === 'builtin-hbut-playground'
-  const aliases = [
-    ...(Array.isArray(app?.aliases) ? app.aliases : []),
-    ...(isBuiltinPlayground ? PLAYGROUND_SEARCH_ALIASES : [])
-  ]
+  const aliases = Array.isArray(app?.aliases) ? app.aliases : []
   return Math.max(
     scoreText(app?.name, query, 120),
     scoreText(app?.description, query, 70),
@@ -195,6 +181,7 @@ export const buildHomeSearchSections = ({
     .slice(0, limitPerSection)
 
   const recommendedItems = (Array.isArray(recommendedApps) ? recommendedApps : [])
+    .filter((app) => app && app.isBuiltin !== true && safeText(app?.appId) !== 'builtin-hbut-playground')
     .map((app) => ({
       type: 'recommended_app',
       id: safeText(app?.appId),
