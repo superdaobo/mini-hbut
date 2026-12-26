@@ -136,3 +136,13 @@ describe('App.vue 底部导航语言接入（#773）', () => {
     expect(source).toContain("tLocale('tab.me')")
   })
 })
+
+it('默认反馈页只留上传与复制，专业操作都在原生折叠中', () => {
+  const html=readFileSync(new URL('../templates/views/SettingsView.html', import.meta.url),'utf8').split('glass-card debug-shell')[1]
+  const [first, rest]=html.split('<details class="diagnostic-disclosure">')
+  expect(first.match(/<button\b/g)).toHaveLength(2)
+  expect(first).toContain("dt('direct')")
+  expect(first).toContain("dt('copyLogs')")
+  for (const handler of ['exportDiagnostics','handleClearDebugPanel','filterTrace']) expect(rest).toContain(handler)
+  expect(rest).not.toContain('@click="refreshDebugPanel"')
+})

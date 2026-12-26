@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { getDebugLogs, recordDiagnostic } from '../../utils/debug_logger'
-import { assembleBundle, exportBundle, identityFrom, packBundle, readNativeSnapshot, sessionFence, type PackedReport, type ReportIdentity } from '../../utils/diagnostics/bundle'
-import { newEventId, validTrace } from '../../utils/diagnostics/schema'
+import { assembleBundle, identityFrom, packBundle, readNativeSnapshot, sessionFence, type PackedReport, type ReportIdentity } from '../../utils/diagnostics/bundle'
+import { newEventId } from '../../utils/diagnostics/schema'
 import { uploadReport } from '../../utils/diagnostics/uploadClient'
-import { useDiagnosticText, uploadHint } from '../../utils/diagnostics/messages'
+import { detectRuntime } from '../../platform/runtime'
+import { copyDiagnosticText, useDiagnosticText, uploadHint } from '../../utils/diagnostics/messages'
 const props = defineProps<{ traceId?:string }>()
 const emit = defineEmits<{close:[]; login:[]}>()
 const {dt}=useDiagnosticText()
-const dialog=ref<HTMLDialogElement|null>(null), message=ref(''), occurred=ref('')
+const isWeb=detectRuntime()==='web'
+const dialog=ref<HTMLDialogElement|null>(null), message=ref('')
 const identity=ref<ReportIdentity>({status:'unavailable',masked:''}), loading=ref(true)
 const stage=ref<''|'collect'|'pack'|'uploading'>(''), receipt=ref(''), failure=ref(''), note=ref('')
 const packed=shallowRef<PackedReport|null>(null)
 let reportId=newEventId(), priorIdentity='', sameSession=sessionFence()
 const busy=computed(()=>Boolean(stage.value))
-watch([message,occurred,()=>props.traceId],()=>{ packed.value=null;reportId=newEventId();failure.value='' })
+watch([message,()=>props.traceId],()=>{ packed.value=null;reportId=newEventId();failure.value='' })
 onMounted(async()=>{
   if (dialog.value?.showModal) dialog.value.showModal()
   else dialog.value?.setAttribute('open','')
@@ -35,7 +37,7 @@ async function send() {
     if (!packed.value) {
       const bundle=assembleBundle(getDebugLogs(),snapshot)
       stage.value='pack'
-      packed.value=await packBundle(bundle,{userMessage:message.value,occurredAt:occurred.value,traceId:props.traceId, reportId})
+      packed.value=await packBundle(bundle,{userMessage:message.value,occurredAt:new Date().toISOString(),traceId:props.traceId, reportId})
     }
     if (!sameSession()) { packed.value=null; reportId=newEventId(); sameSession=sessionFence(); failure.value='DIAG_SESSION_CHANGED'; return }
     stage.value='uploading'
@@ -49,28 +51,38 @@ async function send() {
   }
 }
 async function copyNo(){try{await navigator.clipboard.writeText(receipt.value);note.value=dt('copied')}catch{note.value=dt('cannotCopy')}}
-async function save(){try{await exportBundle()}catch{note.value=dt('exportFail')}}
+async function copyLogs(){try{await copyDiagnosticText();note.value=dt('copiedLogs')}catch{note.value=dt('copyFailed')}}
 function close(){if(!busy.value) emit('close')}
 </script>
 <template>
   <dialog ref="dialog" class="report-dialog" aria-labelledby="diag-report-title" @cancel.prevent="close">
-    <header><h3 id="diag-report-title">{{ dt('submit') }}</h3><button type="button" :disabled="busy" @click="close">{{ dt('close') }}</button></header>
-    <section v-if="receipt" aria-live="polite"><p>{{ dt('success') }}</p><strong class="receipt">{{ receipt }}</strong><button @click="copyNo">{{ dt('copyNo') }}</button></section>
+    <header>
+      <h3 id="diag-report-title">{{ receipt ? '✓ ' + dt('success') : dt('submit') }}</h3>
+      <button v-if="!receipt" type="button" class="dismiss" :aria-label="dt('close')" :disabled="busy" @click="close">×</button>
+    </header>
+    <section v-if="receipt" aria-live="polite">
+      <p class="muted">{{ dt('receiptHelp') }}</p>
+      <strong class="receipt">{{ receipt }}</strong>
+      <footer><button class="primary" @click="copyNo">{{ dt('copyNo') }}</button><button @click="close">{{ dt('done') }}</button></footer>
+    </section>
     <form v-else @submit.prevent="send">
-      <label>{{ dt('message') }}<textarea v-model="message" :disabled="busy" maxlength="2000" rows="5" :placeholder="dt('placeholder')" autofocus /></label>
-      <small>{{ message.length }} / 2000</small>
-      <label>{{ dt('occurred') }}<input v-model="occurred" type="datetime-local" :disabled="busy" /></label>
-      <p v-if="validTrace(traceId)">{{ dt('trace') }}: <code>{{ traceId }}</code></p>
-      <p>{{ dt('privacy') }}</p>
-      <p v-if="loading" role="status">{{ dt('collect') }}…</p>
-      <p v-else-if="identity.status==='logged-in'"><strong>{{ identity.masked }}</strong> · {{ dt('identity') }}</p>
-      <p v-else-if="identity.status==='needs-login'">{{ dt('needsLogin') }} <button type="button" @click="emit('login')">{{ dt('login') }}</button></p>
-      <p v-else>{{ dt('unavailable') }}</p>
-      <p v-if="failure" role="alert">{{ dt(uploadHint(failure)) }} <code>{{ failure }}</code></p>
-      <footer><button type="submit" :disabled="busy || loading || identity.status!=='logged-in'">{{ busy && stage ? dt(stage)+'…' : failure ? dt('retry') : dt('submit') }}</button>
-      <button type="button" :disabled="busy" @click="save">{{ dt('stillExport') }}</button></footer>
+      <label>{{ dt('message') }}<textarea v-model="message" :disabled="busy" maxlength="2000" rows="3" :placeholder="dt('placeholder')" /></label>
+      <p class="muted">{{ dt('privacy') }}<span v-if="identity.status==='logged-in'"> · {{ identity.masked }}</span></p>
+      <p v-if="loading" class="muted" role="status">{{ dt('collect') }}…</p>
+      <p v-else-if="identity.status==='needs-login' && !isWeb">{{ dt('needsLogin') }} <button type="button" class="text-action" @click="emit('login')">{{ dt('login') }}</button></p>
+      <p v-if="failure" role="alert">{{ dt(uploadHint(failure)) }}</p>
+      <template v-if="!loading">
+        <template v-if="isWeb || identity.status==='unavailable'">
+          <button type="button" class="primary wide" @click="copyLogs">{{ dt('copyLogs') }}</button>
+          <p class="muted">{{ dt(isWeb ? 'webCopy' : 'unavailable') }}</p>
+        </template>
+        <template v-else-if="identity.status==='logged-in'">
+          <button type="submit" class="primary wide" :disabled="busy">{{ dt(busy ? 'uploading' : failure ? 'retry' : 'direct') }}</button>
+          <button v-if="failure" type="button" class="text-action" @click="copyLogs">{{ dt('manual') }}</button>
+        </template>
+      </template>
     </form>
-    <p v-if="note" role="status">{{ note }}</p>
+    <p v-if="note" role="status" class="muted">{{ note }}</p>
   </dialog>
 </template>
 <style scoped>
@@ -92,6 +104,12 @@ small { display: block; text-align: end; color: var(--text-secondary, GrayText);
 p { margin-block: .5rem; line-height: 1.5; } footer { margin-top: 1rem; }
 .receipt { display: block; font: 700 1.4rem monospace; margin: .75rem 0; user-select: all; overflow-wrap: anywhere; }
 button { border: 1px solid var(--border-color, #94a3b8); border-radius: .5rem; padding: .45rem .7rem; cursor: pointer; }
-footer button[type="submit"]:enabled { color: white; background: #175aba; border-color: #175aba; }
+button.primary:enabled { color: white; background: #175aba; border-color: #175aba; }
+.muted { color: var(--text-secondary, GrayText); font-size: .8rem; }
+.dismiss, .text-action { background: transparent; border: 0; }
+.dismiss { font-size: 1.5rem; line-height: 1; }
+.text-action { color: var(--ui-primary, #175aba); text-decoration: underline; }
+.wide { width: 100%; margin-top: .65rem; }
+footer { justify-content: flex-start; } textarea { width: 100%; box-sizing: border-box; }
 button:disabled { opacity: .55; cursor: default; }
 </style>

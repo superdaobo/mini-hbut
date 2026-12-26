@@ -44,8 +44,8 @@ import {
   subscribeDebugLogs
 } from '../utils/debug_logger'
 // #991 / #992：启动诊断（启动页阶段证据 + 主线程冻结 + 资源加载失败清单）
-import { filterEvents, formatRows, nearBottom } from '../utils/diagnostics/panel'
-import { useDiagnosticText } from '../utils/diagnostics/messages'
+import { filterEvents, nearBottom } from '../utils/diagnostics/panel'
+import { copyDiagnosticText, useDiagnosticText } from '../utils/diagnostics/messages'
 import { exportBundle } from '../utils/diagnostics/bundle'
 import ProblemReportDialog from './diagnostics/ProblemReportDialog.vue'
 import { formatBootDiagnosticsReport } from '../utils/boot_diagnostics'
@@ -183,7 +183,11 @@ const filterTrace = (id) => {
 const exportDiagnostics = async () => {
   try { await exportBundle() } catch { showToast(dt('exportFail'), 'error') }
 }
-const reportLogin = () => { reportOpen.value = false; emit('back') } // Settings host routes back to Me's student-login screen.
+const reportLogin = () => {
+  reportOpen.value = false
+  emit('back') // MeView renders LoginV3 directly with the current loginMode; Security is for QR login.
+  requestAnimationFrame(() => document.querySelector('.me-view .profile-card--login input[id$="-account"]')?.focus())
+}
 const debugPanelRef = ref(null)
 let unsubscribeDebugLogs = null
 
@@ -294,13 +298,6 @@ const filteredDebugLogs = computed(() => filterEvents(debugLogs.value, {
   level:debugFilter.value, module:debugModule.value, origin:debugOrigin.value, keyword:debugKeyword.value,
   trace:debugTrace.value, warnings:warningsOnly.value, network:showNetwork.value
 }))
-
-const debugStats = computed(() => {
-  const total = debugLogs.value.length
-  const errors = debugLogs.value.filter((item) => item.level === 'error').length
-  const warns = debugLogs.value.filter((item) => item.level === 'warn').length
-  return { total, errors, warns }
-})
 
 const formatStatusTime = (value) => {
   const ts = Number(value || 0)
@@ -641,41 +638,11 @@ const handleClearDebugPanel = () => {
 }
 
 const handleCopyDebugLogs = async () => {
-  const rows = filteredDebugLogs.value
-  if (!rows.length) {
-    showToast(t('settings.toast.debugEmpty'), 'info')
-    return
-  }
-  try {
-    await navigator.clipboard.writeText(formatRows(rows))
-    showToast(t('settings.toast.debugCopied'), 'success')
-  } catch {
-    showToast(t('settings.toast.debugCopyFail'), 'error')
-  }
+  try { await copyDiagnosticText(); showToast(dt('copiedLogs'), 'success') }
+  catch { showToast(dt('copyFailed'), 'error') }
 }
-
-// ── #991 / #992：启动诊断（含启动页阶段证据；跨启动保留最近两次） ──
 const bootDiagReport = ref('')
-const bootDiagExpanded = ref(false)
-
-const refreshBootDiag = () => {
-  bootDiagReport.value = formatBootDiagnosticsReport()
-}
-
-const toggleBootDiag = () => {
-  bootDiagExpanded.value = !bootDiagExpanded.value
-  if (bootDiagExpanded.value) refreshBootDiag()
-}
-
-const handleCopyBootDiag = async () => {
-  refreshBootDiag()
-  try {
-    await navigator.clipboard.writeText(bootDiagReport.value)
-    showToast(t('settings.toast.debugCopied'), 'success')
-  } catch {
-    showToast(t('settings.toast.debugCopyFail'), 'error')
-  }
-}
+const refreshBootDiag = () => { bootDiagReport.value = formatBootDiagnosticsReport() }
 
 const setProfileOption = (field, value, label) => {
   if (uiSettings.profile[field] === value) {

@@ -457,89 +457,51 @@
     </section>
 
     <section v-else class="settings-section glass-card debug-shell">
-      <div class="section-head">
-        <h3>{{ t('settings.debug.title') }}</h3>
-        <div class="debug-head-actions">
-          <button class="mini-btn btn-ripple" @click="reportOpen = true">{{ dt('submit') }}</button>
-          <button class="mini-btn btn-ripple" @click="exportDiagnostics">{{ dt('export') }}</button>
-          <button class="mini-btn btn-ripple" @click="refreshDebugPanel">{{ t('settings.debug.btn.refresh') }}</button>
-          <button class="mini-btn btn-ripple" @click="handleCopyDebugLogs">{{ t('settings.debug.btn.copy') }}</button>
-          <button class="mini-btn btn-ripple danger" @click="handleClearDebugPanel">{{ t('settings.debug.btn.clear') }}</button>
-        </div>
+      <h3>{{ t('settings.debug.title') }}</h3>
+      <p class="debug-intro">{{ dt('intro') }}</p>
+      <div class="debug-primary-actions">
+        <button class="btn-primary" @click="reportOpen = true">{{ dt('direct') }}</button>
+        <button class="btn-secondary" @click="handleCopyDebugLogs">{{ dt('copyLogs') }}</button>
       </div>
-
-      <!-- #991 / #992：启动诊断。启动页阶段的记录不在下方日志列表里（initDebugLogger 之前产生），
-           且崩溃那一轮的日志会随进程消失，故单独提供跨启动保留的报告。 -->
-      <div class="boot-diag-card">
-        <div class="boot-diag-head">
-          <div class="boot-diag-copy">
-            <p class="boot-diag-title">{{ t('settings.debug.bootDiag.title') }}</p>
-            <p class="boot-diag-hint">{{ t('settings.debug.bootDiag.hint') }}</p>
-          </div>
-          <div class="boot-diag-actions">
-            <button class="mini-btn btn-ripple" @click="toggleBootDiag">
-              {{ bootDiagExpanded ? t('settings.debug.bootDiag.collapse') : t('settings.debug.bootDiag.expand') }}
-            </button>
-            <button class="mini-btn btn-ripple" @click="handleCopyBootDiag">
-              {{ t('settings.debug.bootDiag.copy') }}
-            </button>
-          </div>
-        </div>
-        <textarea
-          v-if="bootDiagExpanded"
-          class="boot-diag-output"
-          :value="bootDiagReport"
-          readonly
-          rows="14"
-        />
-      </div>
-
-
-      <div class="backend-summary">
-        <span class="status-pill">{{ t('settings.debug.stats.total') }}{{ debugStats.total }}</span>
-        <span class="status-pill">{{ t('settings.debug.stats.warns') }}{{ debugStats.warns }}</span>
-        <span class="status-pill">{{ t('settings.debug.stats.errors') }}{{ debugStats.errors }}</span>
-      </div>
-
       <ProblemReportDialog v-if="reportOpen" :trace-id="debugTrace" @close="reportOpen = false" @login="reportLogin" />
-      <div class="diagnostic-filters">
-        <label>{{ dt('module') }} <select v-model="debugModule"><option value="">{{ dt('any') }}</option><option v-for="m in debugModules" :key="m">{{ m }}</option></select></label>
-        <label>{{ dt('origin') }} <select v-model="debugOrigin"><option value="">{{ dt('any') }}</option><option v-for="o in ['web','rust','harmony','server']" :key="o">{{ o }}</option></select></label>
-        <input v-model="debugKeyword" type="search" :placeholder="dt('keyword')" :aria-label="dt('keyword')" />
-        <input v-model="debugTrace" type="search" :placeholder="dt('trace')" :aria-label="dt('trace')" />
-        <label><input v-model="warningsOnly" type="checkbox" /> {{ dt('warnings') }}</label>
-        <label><input v-model="showNetwork" type="checkbox" /> {{ dt('network') }}</label>
-      </div>
-      <div class="debug-filter-row">
-        <button
-          v-for="option in debugLevelOptions"
-          :key="option.key"
-          class="debug-filter-btn btn-ripple"
-          :class="{ active: debugFilter === option.key }"
-          @click="debugFilter = option.key"
-        >
-          {{ t(option.labelKey) }}
-        </button>
-      </div>
-
-      <div ref="debugPanelRef" class="debug-log-panel">
-        <article v-for="item in filteredDebugLogs" :key="item.id" class="debug-log-item" :class="`lvl-${item.level}`">
-          <button type="button" class="diagnostic-summary" :aria-expanded="expanded.has(item.id)" @click="toggleEvent(item.id)">
-            <span class="debug-time">{{ formatDebugTime(item.ts) }}</span>
-            <span class="debug-level">{{ item.level.toUpperCase() }}</span>
-            <span class="debug-scope">{{ item.module }}</span><span>{{ item.action }} / {{ item.phase }}</span>
-            <span v-if="item.duration_ms != null">{{ item.duration_ms }} ms</span><code v-if="item.error_code">{{ item.error_code }}</code>
-            <span class="debug-message">{{ item.message }}</span>
-          </button>
-          <div v-if="expanded.has(item.id)" class="diagnostic-detail">
-            <code>event_id: {{ item.event_id }}</code>
-            <div v-if="item.trace_id"><code>trace_id: {{ item.trace_id }}</code>
-              <button class="mini-btn" @click="filterTrace(item.trace_id)">{{ dt('filterTrace') }}</button></div>
-            <pre>{{ JSON.stringify({origin:item.origin, status_code:item.status_code, data:item.data}, null, 2) }}</pre>
+      <details class="diagnostic-disclosure">
+        <summary>{{ dt('details') }}</summary>
+        <div class="diagnostic-filters">
+          <input v-model="debugKeyword" type="search" :placeholder="dt('keyword')" :aria-label="dt('keyword')" />
+          <select v-model="warningsOnly" :aria-label="t('settings.debug.filter.all')">
+            <option :value="false">{{ dt('allLogs') }}</option><option :value="true">{{ dt('warnings') }}</option>
+          </select>
+          <button class="mini-btn" @click="exportDiagnostics">{{ dt('export') }}</button>
+          <button class="mini-btn" @click="handleClearDebugPanel">{{ t('settings.debug.btn.clear') }}</button>
+        </div>
+        <details class="debug-advanced"><summary>{{ dt('advanced') }}</summary>
+          <div class="diagnostic-filters">
+            <label>{{ dt('module') }} <select v-model="debugModule"><option value="">{{ dt('any') }}</option><option v-for="m in debugModules" :key="m">{{ m }}</option></select></label>
+            <label>{{ dt('origin') }} <select v-model="debugOrigin"><option value="">{{ dt('any') }}</option><option v-for="o in ['web','rust','harmony','server']" :key="o">{{ o }}</option></select></label>
+            <input v-model="debugTrace" type="search" :placeholder="dt('trace')" :aria-label="dt('trace')" />
+            <select v-model="debugFilter" :aria-label="dt('showDetails')"><option v-for="option in debugLevelOptions" :key="option.key" :value="option.key">{{ t(option.labelKey) }}</option></select>
+            <label><input v-model="showNetwork" type="checkbox" /> {{ dt('network') }}</label>
           </div>
-        </article>
-        <p v-if="!filteredDebugLogs.length" class="hint">{{ t('settings.debug.empty') }}</p>
-      </div>
+        </details>
+        <div ref="debugPanelRef" class="debug-log-panel">
+          <article v-for="item in filteredDebugLogs" :key="item.id" class="debug-log-item" :class="`lvl-${item.level}`">
+            <button type="button" class="diagnostic-summary" :aria-expanded="expanded.has(item.id)" @click="toggleEvent(item.id)">
+              <span class="debug-time">{{ formatDebugTime(item.ts) }}</span>
+              <span class="debug-level">{{ t('settings.debug.filter.' + item.level) }}</span>
+              <span class="debug-message">{{ item.message }}</span>
+            </button>
+            <div v-if="expanded.has(item.id)" class="diagnostic-detail">
+              <div v-if="item.trace_id"><code>{{ dt('trace') }}: {{ item.trace_id }}</code>
+                <button class="mini-btn" @click="filterTrace(item.trace_id)">{{ dt('filterTrace') }}</button></div>
+              <pre>{{ JSON.stringify({module:item.module, action:item.action, phase:item.phase, duration_ms:item.duration_ms, error_code:item.error_code, origin:item.origin, status_code:item.status_code, data:item.data}, null, 2) }}</pre>
+            </div>
+          </article>
+          <p v-if="!filteredDebugLogs.length" class="hint">{{ t('settings.debug.empty') }}</p>
+        </div>
+        <details class="debug-advanced" @toggle="refreshBootDiag"><summary>{{ dt('bootInfo') }}</summary>
+          <textarea class="boot-diag-output" :aria-label="dt('bootInfo')" :value="bootDiagReport" readonly rows="8" />
+        </details>
+      </details>
     </section>
 
     <div v-if="showFontModal" class="font-modal">

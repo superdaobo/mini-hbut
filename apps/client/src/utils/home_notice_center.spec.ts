@@ -73,3 +73,10 @@ describe('消息卡片的行内预览', () => {
     expect(inlineNoticePreview('[查看](https://example.invalid/a(b))').html).toBe('查看')
   })
 })
+
+it('保留未闭合标签后的说明，丢弃孤立强调标记但保留代码中的标记', () => {
+  expect(inlineNoticePreview('修复前使用了 <script> 标签导致报错').plain).toBe('修复前使用了 标签导致报错')
+  expect(inlineNoticePreview('**未闭合 `a__b **`').html).toBe('未闭合 <code>a__b **</code>')
+  expect(inlineNoticePreview('<code>a__b **</code>').html).toBe('<code>a__b **</code>')
+  expect(inlineNoticePreview('__未闭合').plain).toBe('未闭合')
+})

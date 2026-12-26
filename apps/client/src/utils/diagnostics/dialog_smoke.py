@@ -25,7 +25,8 @@ esbuild.build({write:false,bundle:true,alias:{axios:path.resolve('src/utils/axio
  })}}]}).then(r=>process.stdout.write(r.outputFiles[0].contents)).catch(e=>{console.error(e);process.exitCode=1})
 """
 SHIM = """
-window.calls=[]; window.didLogin=false;
+window.calls=[]; window.didLogin=false; window.copied="";
+Object.defineProperty(navigator,"clipboard",{value:{writeText:async value=>{window.copied=value}}});
 if (MODE==='demo') localStorage.setItem('hbu_test_account_session','1');
 if (MODE!=='web') window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
  window.calls.push({cmd,args});
@@ -74,6 +75,17 @@ def main():
             page.goto("https://wp2.test/")
             if mode=="settings":
                 page.get_by_role("button",name="调试",exact=True).click()
+                shell=page.locator(".debug-shell")
+                assert shell.locator("button:visible").count()==2
+                assert not shell.get_by_role("searchbox").first.is_visible()
+                shell.get_by_role("button",name="复制日志",exact=True).click()
+                assert "测试事件" in page.evaluate("window.copied") and "TEST-CANARY" not in page.evaluate("window.copied")
+                shell.get_by_text("查看详细运行日志",exact=True).click()
+                shell.get_by_text("更多筛选",exact=True).click()
+                with page.expect_download() as exported:
+                    shell.get_by_role("button",name="导出日志文件").click()
+                pack=json.loads(Path(exported.value.path()).read_text(encoding="utf-8"))
+                assert exported.value.suggested_filename.endswith(".json") and any(row["data"].get("token")=="***" for row in pack["logs"] if isinstance(row.get("data"),dict))
                 panel=page.locator(".debug-log-panel")
                 cards=panel.locator(".debug-log-item")
                 assert cards.count()==70
@@ -88,41 +100,45 @@ def main():
                 page.evaluate("window.appendFixture()")
                 page.wait_for_function("document.querySelectorAll('.debug-log-item').length===71")
                 assert panel.locator(".diagnostic-detail").is_visible() and panel.evaluate("el=>el.scrollTop")<60
-                page.get_by_role("button",name="提交问题报告",exact=True).click()
+                page.get_by_role("button",name="直接上传",exact=True).click()
             dialog = page.get_by_role("dialog")
             try:
                 dialog.wait_for()
             except BrowserError as exc:
                 raise AssertionError((mode,errors,other,page.locator("dialog").count(),page.evaluate("window.calls.map(c=>c.cmd)"))) from exc
             if mode in ("demo","guest","settings"):
-                dialog.get_by_text("需先登录学号才能提交问题报告",exact=False).wait_for()
-                assert dialog.get_by_role("button",name="提交问题报告",exact=True).is_disabled()
+                dialog.get_by_text("提交前需要先登录学号",exact=False).wait_for()
+                assert not dialog.get_by_role("button",name="直接上传",exact=True).is_visible()
                 dialog.get_by_role("button",name="去登录").click()
                 assert page.evaluate("window.didLogin")
             if mode=="web":
-                dialog.get_by_text("此环境无法验证设备身份",exact=False).wait_for()
-                assert dialog.get_by_role("button",name="提交问题报告",exact=True).is_disabled()
-                with page.expect_download() as pending:
-                    dialog.get_by_role("button",name="仍可导出诊断包").click()
-                download=pending.value
-                contents=Path(download.path()).read_text(encoding="utf-8")
-                assert download.suggested_filename.endswith(".json") and "TEST-CANARY" not in contents
-                assert json.loads(contents)["logs"][0]["data"]["token"]=="***"
+                dialog.get_by_text("网页版不支持直接上传",exact=False).wait_for()
+                assert not dialog.get_by_role("button",name="直接上传",exact=True).is_visible()
+                dialog.get_by_role("button",name="复制日志",exact=True).click()
+                value=page.evaluate("window.copied")
+                assert "TEST-CANARY" not in value and '"token": "***"' in value
             if mode in ("native","switch"):
-                dialog.get_by_text("2510***",exact=True).wait_for()
-                textarea=dialog.get_by_role("textbox",name="问题描述 / 留言")
+                dialog.get_by_text("2510***",exact=False).wait_for()
+                assert dialog.locator("input").count()==0 and "aaaaaaaaaaaaaaaa" not in dialog.inner_text()
+                assert dialog.get_by_role("button",name="直接上传",exact=True).is_enabled()
+                textarea=dialog.get_by_role("textbox",name="简单说说哪里出了问题（可不填）")
                 assert textarea.get_attribute("maxlength")=="2000"
-                textarea.fill("成绩页点击刷新后无响应")
-                dialog.get_by_role("button",name="提交问题报告",exact=True).click()
+                if mode=="native": textarea.fill("成绩页点击刷新后无响应")
+                dialog.get_by_role("button",name="直接上传",exact=True).click()
                 dialog.get_by_text("提交过于频繁",exact=False).wait_for()
+                assert "RATE_LIMITED" not in dialog.inner_text() and "DIAG_" not in dialog.inner_text()
                 if mode=="switch":
                     # Same masked prefix, different local session: do not replay the old bundle.
                     page.evaluate("localStorage.setItem('hbu_username','2510000222')")
-                    dialog.get_by_role("button",name="重试",exact=True).click()
+                    dialog.get_by_role("button",name="重试上传",exact=True).click()
                     dialog.get_by_text("已切换学号",exact=False).wait_for()
                     assert page.evaluate("window.calls.filter(x=>x.cmd==='diag_upload_diagnostic_report').length")==1
-                dialog.get_by_role("button",name="重试",exact=True).click()
+                dialog.get_by_role("button",name="重试上传",exact=True).click()
                 dialog.get_by_text("R20261226-TEST0001",exact=True).wait_for()
+                assert dialog.get_by_role("button").count()==2
+                dialog.get_by_role("button",name="复制编号").click()
+                assert page.evaluate("window.copied")=="R20261226-TEST0001"
+                assert dialog.get_by_role("button",name="完成").is_visible()
                 attempts=page.evaluate("window.calls.filter(x=>x.cmd==='diag_upload_diagnostic_report').map(x=>x.args)")
                 assert len(attempts)==2 and attempts[0]["autoVerify"]
                 if mode=="native":
@@ -131,7 +147,7 @@ def main():
                     assert json.loads(attempts[0]["metaJson"])["client_report_id"]!=json.loads(attempts[1]["metaJson"])["client_report_id"]
                 meta=json.loads(attempts[0]["metaJson"])
                 body=bytes(attempts[0]["bundleGzBytes"])
-                assert meta["user_message"]=="成绩页点击刷新后无响应" and meta["trace_id"]=="a"*16
+                assert meta["occurred_at"] and meta["user_message"]==("成绩页点击刷新后无响应" if mode=="native" else "") and meta["trace_id"]=="a"*16
                 assert meta["bundle_sha256"]==hashlib.sha256(body).hexdigest() and b"TEST-CANARY" not in gzip.decompress(body)
             else:
                 assert not page.evaluate("window.calls.some(x=>x.cmd==='diag_upload_diagnostic_report')")
