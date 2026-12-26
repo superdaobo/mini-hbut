@@ -1,18 +1,24 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { inlineNoticePreview } from '../utils/home_notice_center'
 import { isHttpLink } from '../utils/external_link'
 import { useLocale } from '../utils/app_i18n'
 
 const { t } = useLocale()
 /**
- * #1089：跨页面复用的独立全屏公告详情；只负责展示和事件，
+ * #1089：跨页面复用的自适应高度公告详情；只负责展示和事件，
  * Markdown 清洗与链接打开仍交由 RemoteConfigCoordinator。
  */
-defineProps<{
+const props = defineProps<{
   visible: boolean
   announcement: { title?: string; updated_at?: string; image?: string; link?: string } | null
   html: string
   fromHomePanel: boolean
 }>()
+
+const displayTitle = computed(() =>
+  inlineNoticePreview(String(props.announcement?.title || '')).plain || t('home.notice.detailTitle')
+)
 
 const emit = defineEmits<{
   (event: 'back'): void
@@ -30,7 +36,7 @@ const emit = defineEmits<{
           class="announcement-fullscreen-card"
           role="dialog"
           aria-modal="true"
-          :aria-label="announcement?.title || t('home.notice.detailTitle')"
+          :aria-label="displayTitle"
         >
           <header class="announcement-fullscreen-header">
             <button
@@ -42,7 +48,7 @@ const emit = defineEmits<{
             >
               <i class="fas fa-arrow-left" aria-hidden="true"></i>
             </button>
-            <h2>{{ announcement?.title || t('home.notice.detailTitle') }}</h2>
+            <h2 :title="displayTitle">{{ displayTitle }}</h2>
             <button
               type="button"
               class="announcement-fullscreen-nav"
@@ -57,7 +63,7 @@ const emit = defineEmits<{
               {{ t('home.notice.updatedAt') }}：{{ announcement.updated_at }}
             </div>
             <div v-if="announcement?.image" class="announcement-fullscreen-image">
-              <img :src="announcement.image" :alt="announcement.title || t('home.notice.detailTitle')" />
+              <img :src="announcement.image" :alt="displayTitle" />
             </div>
             <div
               class="announcement-fullscreen-content select-text"
@@ -101,8 +107,8 @@ const emit = defineEmits<{
   flex-direction: column;
   width: 100%;
   max-width: 720px;
-  height: min(85dvh, 860px);
-  max-height: 100%;
+  height: auto;
+  max-height: min(72dvh, 680px);
   min-height: 0;
   padding: 0;
   overflow: hidden;
@@ -128,6 +134,10 @@ const emit = defineEmits<{
   font-weight: 750;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .announcement-fullscreen-nav {
   flex: 0 0 auto;
@@ -193,7 +203,7 @@ const emit = defineEmits<{
 .announcement-fullscreen-enter-from .announcement-fullscreen-card { transform: translateY(16px) scale(0.96); }
 .announcement-fullscreen-leave-to .announcement-fullscreen-card { transform: translateY(6px) scale(0.98); }
 @media (max-width: 599px) {
-  .announcement-fullscreen-card { height: 100%; border-radius: 20px; }
+  .announcement-fullscreen-card { height: auto; max-height: min(78dvh, 680px); border-radius: 20px; }
   .announcement-fullscreen-header { padding: 14px 15px 12px; }
   .announcement-fullscreen-body { padding: 12px 17px 24px; }
 }
