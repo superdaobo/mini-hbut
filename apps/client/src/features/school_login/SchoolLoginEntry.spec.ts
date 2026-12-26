@@ -22,6 +22,21 @@ it('mobile camera capture, gallery and paste are explained with explicit confirm
   expect(result).toContain('登录链接')
   expect(result).toContain('明确批准')
 })
+it('首页按钮只在支持拍摄的移动端展示，位于铃铛之前', async () => {
+  const template = readFileSync('src/templates/views/Dashboard.html', 'utf8')
+  expect(template).toMatch(/<SchoolLoginEntry[^>]+quick>[\s\S]*?home-scan[\s\S]*?@click="scan"[\s\S]*?ref="noticeTrigger"/)
+  const quick = () => renderToString(createSSRApp({ render: () => h(SchoolLoginEntry, { quick: true }, {
+    default: () => h('button', '扫一扫')
+  }) }))
+  mode.native = true
+  mode.mobile = true
+  expect(await quick()).toContain('扫一扫')
+  mode.mobile = false
+  expect(await quick()).not.toContain('扫一扫')
+  mode.mobile = true
+  mode.native = false
+  expect(await quick()).not.toContain('扫一扫')
+})
 it('desktop does not promise camera capture and web hides unsupported native scanner', async () => {
   mode.native=true;mode.mobile=false
   expect(await html()).not.toContain('capture="environment"')

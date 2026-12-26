@@ -4,13 +4,16 @@
 // 三种方式把测试网页的二维码交给 App：拍照 / 选图片识别（Rust 本地解码，图片不出本机）、粘贴登录链接。
 // 网页上的「在本机打开 Mini-HBUT」按钮走深链，不经过这里。解析成功后交给 schoolLoginStore 弹出确认。
 
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { isTauriRuntime } from '../../platform/native'
 import { isMobileLike } from '../../platform/runtime'
 
 import { decodeIdentityQrImage } from '../identity/qr/decodeIdentityQrImage'
-import { ensureSchoolLoginOverlayMounted } from './overlayHost'
-import { openSchoolLogin, parseSchoolLoginText } from './schoolLoginStore'
+const props = defineProps<{ quick?: boolean }>()
+const camera = ref<HTMLInputElement>()
+const startScan = () => {
+  if (!busy.value) camera.value?.click()
+}
 
 const supported = isTauriRuntime()
 const mobile = isMobileLike()
@@ -21,8 +24,18 @@ const hint = ref('')
 const reset = () => { scanVersion += 1; pasteText.value = ''; busy.value = false; hint.value = '' }
 const handleToggle = (e: Event) => { if (!(e.target as HTMLDetailsElement).open) reset() }
 onBeforeUnmount(reset)
+onDeactivated(reset)
+watch(hint, async message => {
+  if (!props.quick || !message || busy.value) return
+  const { showToast } = await import('../../utils/toast')
+  if (hint.value === message) showToast(message)
+})
 
-const submitText = (raw: string): void => {
+const submitText = async (raw: string) => {
+  const version = scanVersion
+  // 首页只在识别到内容后才加载登录确认组件。
+  const { openSchoolLogin, parseSchoolLoginText } = await import('./schoolLoginStore')
+  if (version !== scanVersion) return
   const request = parseSchoolLoginText(raw)
   pasteText.value = ''
   if (!request) {
@@ -30,6 +43,8 @@ const submitText = (raw: string): void => {
     return
   }
   hint.value = ''
+  const { ensureSchoolLoginOverlayMounted } = await import('./overlayHost')
+  if (version !== scanVersion) return
   ensureSchoolLoginOverlayMounted()
   void openSchoolLogin(request)
 }
@@ -53,7 +68,7 @@ const handleFile = async (event: Event): Promise<void> => {
       hint.value = '没有在图片里找到二维码'
       return
     }
-    submitText(decoded.url)
+    await submitText(decoded.url)
   } catch {
     if (version === scanVersion) hint.value = '无法读取此图片，请再试或粘贴链接'
   } finally {
@@ -67,7 +82,11 @@ const handlePaste = (): void => {
 </script>
 
 <template>
-  <details v-if="supported" class="school-login-entry" data-testid="campus-app-qr-entry"
+  <template v-if="quick && supported && mobile">
+    <slot :scan="startScan" :busy="busy" />
+    <input ref="camera" hidden type="file" accept="image/*" capture="environment" @change="handleFile" />
+  </template>
+  <details v-else-if="supported && !quick" class="school-login-entry" data-testid="campus-app-qr-entry"
     @toggle="handleToggle">
     <summary class="school-login-entry-title">
       <span class="material-symbols-outlined" aria-hidden="true">qr_code_scanner</span>

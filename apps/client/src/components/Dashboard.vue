@@ -32,6 +32,7 @@ import { filterModulesForRole, isTeacherRole, isViewAllowedForRole } from '../co
 // 首页模块/分类/快捷入口元数据（#1021 从本文件抽出，抽取为零行为变化）
 import { BASE_MODULES, buildModuleCategories } from '../config/dashboard_modules'
 import { useTeacherHome } from '../features/teacher/composables/useTeacherHome'
+import SchoolLoginEntry from '../features/school_login/SchoolLoginEntry.vue'
 import HomeAgenda from '../features/home/HomeAgenda.vue'
 import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
 import HomeRecommendedApps from '../features/appCenter/components/HomeRecommendedApps.vue'
