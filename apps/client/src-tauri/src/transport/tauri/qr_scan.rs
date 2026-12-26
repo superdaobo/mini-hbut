@@ -80,7 +80,7 @@ mod ios {
         }
         let result = match status {
             0 => ScanResult::Cancel,
-            1 if !bytes.is_null() && (1..=16384).contains(&len) => {
+            1 if !bytes.is_null() && (1..=32768).contains(&len) => {
                 // SAFETY: NSData 在同步回调期间保持有效，立即复制而不保存借用。
                 let data = unsafe { std::slice::from_raw_parts(bytes, len) };
                 match String::from_utf8(data.to_vec()) {

@@ -81,7 +81,7 @@ const gapTime = computed(() => {
             <small v-if="finished(item)"><i class="fas fa-check" aria-hidden="true"></i> {{ t('home.status.finished') }}</small>
             <small v-else-if="item === plan.primary && ['during', 'soon'].includes(plan.mode)">{{ phase }}</small>
           </span>
-          <strong><span v-if="item.kind === 'exam'">{{ t('exam.title') }} · </span>{{ item.name }}</strong>
+          <strong><span v-if="item.kind === 'exam'">{{ t('schedule.exam.badge') }} · </span>{{ item.name }}</strong>
           <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
           <span v-else-if="item.room || item.teacher" class="dayline-place">
             <span v-if="item.room && item.room !== '-'"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> {{ item.room }}</span>
@@ -97,7 +97,7 @@ const gapTime = computed(() => {
       </div>
       <button v-if="plan.mode === 'preview' && plan.primary" type="button" class="dayline-peek" @click="emit('peek')">
         <span>{{ phase }} · {{ plan.primary.start || t('schedule.exam.timeTbd') }}</span>
-        <strong>{{ plan.primary.kind === 'exam' ? t('exam.title') + ' · ' : '' }}{{ plan.primary.name }} <i class="fas fa-chevron-right" aria-hidden="true"></i></strong>
+        <strong>{{ plan.primary.kind === 'exam' ? t('schedule.exam.badge') + ' · ' : '' }}{{ plan.primary.name }} <i class="fas fa-chevron-right" aria-hidden="true"></i></strong>
       </button>
     </div>
   </section>

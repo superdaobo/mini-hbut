@@ -10,7 +10,7 @@ export type CameraResult = { status: 'cancel' | 'denied' | 'unavailable' | 'more
 // 只解析，不请求。登录凭证绝不进入通用预览或剪贴板。
 export function classifyScan(raw: string): ScanResult {
   const value = raw.trim()
-  if (!value || raw.length > 8192 || raw.includes('\0')) return { kind: 'invalid' }
+  if (!value || raw.length > 16384 || raw.includes('\0')) return { kind: 'invalid' }
   if (/^minihbut:/i.test(value)) {
     const result = parseMiniHbutDeepLink(value)
     if (!result.ok || result.link.kind !== 'school-login') return { kind: 'invalid' }

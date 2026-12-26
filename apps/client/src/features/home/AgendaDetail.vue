@@ -21,7 +21,7 @@ async function copyRoom() {
 <template>
   <TModal visible :title="date + ' · ' + (item.start || t('schedule.exam.timeTbd')) + (item.end ? '\u2060–\u2060' + item.end : '')" @close="emit('close')">
     <div class="agenda-detail">
-      <h3>{{ item.kind === 'exam' ? t('exam.title') + ' · ' : '' }}{{ item.name }}</h3>
+      <h3>{{ item.kind === 'exam' ? t('schedule.exam.badge') + ' · ' : '' }}{{ item.name }}</h3>
       <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
       <template v-else>
         <p v-if="item.room && item.room !== '-'">

@@ -138,7 +138,7 @@ export function readHomeSnapshot(scope: HomeScope, search: boolean, now: number)
     const cached = [exact, latest].filter(valid).filter(entry => fresh(entry.timestamp, now, 7 * day))
       .sort((a, b) => b.timestamp - a.timestamp)[0]
     // 日程优先使用与课表同学期的缓存，保留今天已结束的考试。提醒只使用近期的未结束记录。
-    const schedule = valid(exact) ? exact : cached
+    const schedule = valid(exact) && fresh(exact.timestamp, now, 7 * day) ? exact : cached
     if (schedule) result.agendaEntries = []
     if (cached) {
       result.examAt = cached.timestamp

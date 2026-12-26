@@ -203,7 +203,7 @@ const isFinished = (item: AgendaItem) => {
         <button v-if="previous && layout === 'glance' && !expanded" class="agenda-previous" type="button" aria-haspopup="dialog"
                 @click="inspect(plan.day, previous)">
           <i class="fas fa-check-circle" aria-hidden="true"></i>
-          <span class="prev-name"><b v-if="previous.kind === 'exam'">{{ t('exam.title') }} · </b>{{ previous.name }}</span>
+          <span class="prev-name"><b v-if="previous.kind === 'exam'">{{ t('schedule.exam.badge') }} · </b>{{ previous.name }}</span>
           <span>{{ previous.start }} – {{ previous.end }}</span>
           <span v-if="previous.room && previous.room !== '-'" class="prev-place">{{ previous.room }}</span>
         </button>
@@ -221,7 +221,7 @@ const isFinished = (item: AgendaItem) => {
             <span v-if="primary.end" class="moment-end">– {{ primary.end }}</span>
             <span class="moment-phase">{{ phase }}</span>
           </span>
-          <span v-if="primary.kind === 'exam'" class="moment-title"><small class="exam-label">{{ t('exam.title') }}</small>{{ primary.name }}</span>
+          <span v-if="primary.kind === 'exam'" class="moment-title"><small class="exam-label">{{ t('schedule.exam.badge') }}</small>{{ primary.name }}</span>
           <span v-else class="moment-title">{{ primary.name }}</span>
           <TeacherTodayCard v-if="teacher && primary.kind === 'course'" :course="primary" variant="muted" />
           <span v-else-if="primary.room || primary.teacher" class="moment-place">
@@ -294,7 +294,7 @@ const isFinished = (item: AgendaItem) => {
                 type="button" aria-haspopup="dialog" @click="inspect(plan.day, item)">
           <span class="row-time">{{ item.start || t('schedule.exam.timeTbd') }}<small v-if="item.end && (expanded || item.kind === 'exam')">{{ item.end }}</small></span>
           <span class="row-info">
-            <strong v-if="item.kind === 'exam'"><small class="exam-label">{{ t('exam.title') }}</small>{{ item.name }}</strong>
+            <strong v-if="item.kind === 'exam'"><small class="exam-label">{{ t('schedule.exam.badge') }}</small>{{ item.name }}</strong>
             <strong v-else>{{ item.name }}</strong>
             <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
             <small v-else-if="item.room && item.room !== '-'">{{ item.room }}</small>

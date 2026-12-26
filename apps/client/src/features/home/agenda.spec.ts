@@ -32,6 +32,11 @@ describe('考试日程', () => {
     expect(day.complete).toBe(false)
     expect(day.items.map(item => [item.start, item.end])).toEqual([['15:00', ''], ['', '']])
   })
+  it('本机无考试缓存时保留课表原有完整性，不污染无课日文案', () => {
+    const source = buildHomeAgenda({ ...base, today: '2026-03-09', courses: [first] })
+    expect(mergeAgendaExams(source, [], true)).toStrictEqual(source)
+    expect(mergeAgendaExams(source, [], false)[1].complete).toBe(false)
+  })
 })
 
 describe('滚动七天安排', () => {

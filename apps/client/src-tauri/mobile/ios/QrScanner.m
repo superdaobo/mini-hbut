@@ -11,13 +11,18 @@ typedef void (*HBScanCallback)(void *, int32_t, const uint8_t *, size_t);
 
 static NSArray<AVMetadataObjectType> *HBDesiredSymbologies(void) {
     // 按系统实际支持列表过滤，保证 iOS 15+ 不会因未知枚举崩溃。
-    return @[
+    NSMutableArray<AVMetadataObjectType> *types = [NSMutableArray arrayWithArray:@[
         AVMetadataObjectTypeQRCode,
         AVMetadataObjectTypeEAN13Code, AVMetadataObjectTypeEAN8Code, AVMetadataObjectTypeUPCECode,
         AVMetadataObjectTypeCode128Code, AVMetadataObjectTypeCode39Code, AVMetadataObjectTypeCode39Mod43Code,
         AVMetadataObjectTypeCode93Code, AVMetadataObjectTypeITF14Code, AVMetadataObjectTypePDF417Code,
         AVMetadataObjectTypeAztecCode, AVMetadataObjectTypeDataMatrixCode, AVMetadataObjectTypeInterleaved2of5Code
-    ];
+    ]];
+    if (@available(iOS 16.0, *)) {
+        [types addObject:AVMetadataObjectTypeMicroQRCode];
+        [types addObject:AVMetadataObjectTypeMicroPDF417Code];
+    }
+    return types;
 }
 
 @interface HBQrScanner : UIViewController <AVCaptureMetadataOutputObjectsDelegate, PHPickerViewControllerDelegate>
@@ -86,15 +91,20 @@ static NSArray<AVMetadataObjectType> *HBDesiredSymbologies(void) {
     [self.view addSubview:self.hint];
 
     UIButton *close = [self action:@"关闭" selector:@selector(cancelScan)];
-    UIButton *more = [self action:self.albumOnly ? @"返回" : @"相册或链接" selector:@selector(moreOrAlbum)];
+    UIButton *album = [self action:@"相册" selector:@selector(presentAlbumFromButton)];
+    UIButton *more = [self action:self.albumOnly ? @"返回" : @"粘贴链接" selector:@selector(moreOptions)];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [close.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
         [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
         [close.widthAnchor constraintEqualToConstant:76],
         [more.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16],
-        [more.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-        [more.widthAnchor constraintEqualToConstant:186],
+        [more.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [more.widthAnchor constraintEqualToConstant:104],
+        [album.centerYAnchor constraintEqualToAnchor:more.centerYAnchor],
+        [album.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor constant:8],
+        [album.widthAnchor constraintEqualToConstant:72],
+        [album.leadingAnchor constraintGreaterThanOrEqualToAnchor:close.trailingAnchor constant:8],
         [self.hint.bottomAnchor constraintEqualToAnchor:more.topAnchor constant:-16],
         [self.hint.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
         [self.hint.widthAnchor constraintEqualToConstant:268],
@@ -350,12 +360,12 @@ static NSArray<AVMetadataObjectType> *HBDesiredSymbologies(void) {
     });
 }
 
-- (void)moreOrAlbum {
-    if (self.albumOnly) { [self finish:HBScanCancel text:nil]; return; }
-    if (self.pickerOpen) return;
+- (void)presentAlbumFromButton {
+    if (self.finishing || self.pickerOpen || self.albumOnly) return;
     [self presentAlbumPicker];
 }
 
+- (void)moreOptions { [self finish:HBScanMore text:nil]; }
 - (void)cancelScan { [self finish:HBScanCancel text:nil]; }
 - (void)background:(NSNotification *)note { [self finish:HBScanCancel text:nil]; }
 - (void)failed:(NSNotification *)note {
@@ -423,8 +433,12 @@ void hbut_cancel_qr(void *controller) {
     UIViewController *host = (__bridge UIViewController *)controller;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *presented = host.presentedViewController;
-        if ([presented isKindOfClass:HBQrScanner.class]) {
-            [(HBQrScanner *)presented finish:HBScanCancel text:nil];
+        while (presented) {
+            if ([presented isKindOfClass:HBQrScanner.class]) {
+                [(HBQrScanner *)presented finish:HBScanCancel text:nil];
+                return;
+            }
+            presented = presented.presentedViewController;
         }
     });
 }

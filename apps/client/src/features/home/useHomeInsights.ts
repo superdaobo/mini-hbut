@@ -145,7 +145,10 @@ export function useHomeInsights(options: Options) {
   const displayDays = computed(() => {
     const days = options.days.value
     if (teacher.value || !scope.value.allowed.has('exams')) return days
-    return mergeAgendaExams(days, current.value?.agendaEntries ?? [], !!current.value?.examsComplete)
+    // 本机尚无考试缓存时不改动课表自身的完整性，避免空白日被误标为“仅显示已同步的安排”。
+    const entries = current.value?.agendaEntries
+    if (!entries) return days
+    return mergeAgendaExams(days, entries, !!current.value?.examsComplete)
   })
   return { displayDays, answer, chips, resultSections, focusItems, mutedKinds, titles, silenceFocus, restoreFocus, agendaExams }
 }

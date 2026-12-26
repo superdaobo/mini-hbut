@@ -11,6 +11,7 @@ const supported = isTauriRuntime()
 const mobile = isMobileLike()
 const live = supported && isIOSLike()
 const camera = ref<HTMLInputElement>()
+const albumInput = ref<HTMLInputElement>()
 const pasteText = ref('')
 const busy = ref(false)
 const hint = ref('')
@@ -88,16 +89,21 @@ function startScan() {
   else showOptions()
 }
 
+function startAlbum() {
+  if (busy.value) return
+  if (live) {
+    void runScan(() => invokeNative<CameraResult>('pick_qr_from_album'))
+    return
+  }
+  albumInput.value?.click()
+}
+
 function handleFile(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file || busy.value) return
   if (file.size > 10 * 1024 * 1024) return showOptions('图片太大（超过 10MB）')
-  if (live) {
-    void runScan(() => invokeNative<CameraResult>('pick_qr_from_album'))
-    return
-  }
   void runScan(async () => {
     const { decodeIdentityQrImage } = await import('../identity/qr/decodeIdentityQrImage')
     const result = await decodeIdentityQrImage(new Uint8Array(await file.arrayBuffer()), file.type || 'image/png')
@@ -158,7 +164,10 @@ async function usePreview(open: boolean) {
       <button type="button" class="mini-btn btn-ripple" :disabled="busy || !pasteText.trim()" @click="handlePaste">识别</button>
     </div>
   </details>
-  <input v-if="supported && mobile && !live" ref="camera" hidden type="file" accept="image/*" capture="environment" @change="handleFile" />
+  <template v-if="supported && mobile && !live">
+    <input ref="camera" hidden type="file" accept="image/*" capture="environment" aria-label="拍摄二维码" @change="handleFile" />
+    <input ref="albumInput" hidden type="file" accept="image/*" aria-label="从相册选择二维码" @change="handleFile" />
+  </template>
   <TModal v-if="modal" visible :title="preview ? '扫码结果' : '扫一扫'" @close="reset">
     <div class="scan-result">
       <template v-if="preview">
@@ -171,7 +180,8 @@ async function usePreview(open: boolean) {
         </div>
       </template>
       <template v-else>
-        <label class="mini-btn school-login-entry-file">从相册选择二维码
+        <button v-if="mobile" class="mini-btn" type="button" :disabled="busy" @click="startAlbum">从相册选择二维码</button>
+        <label v-else class="mini-btn school-login-entry-file">从相册选择二维码
           <input type="file" accept="image/*" :disabled="busy" aria-label="从相册选择二维码" @change="handleFile" />
         </label>
         <div class="school-login-entry-paste">
