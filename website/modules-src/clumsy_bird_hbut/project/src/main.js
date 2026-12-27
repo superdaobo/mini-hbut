@@ -1,401 +1,136 @@
-/**
- * 笨鸟先飞 - 主入口
- * 构建 UI、初始化游戏、集成排行榜
- */
+import '../../../../playground-kit/tokens.css'
 import './style.css'
-import FlappyGame from './game/FlappyGame.js'
-import { MiniHBUTGame } from '../../../_sdk/src/index.js'
-import { CLUMSY_BIRD_ADAPTER } from './utils/game_sdk_adapter.js'
+import mark from './assets/night-post.svg'
+import {createSafeStage,createHUD,createFixedLoop,createAudio,installDebug} from '../../../../playground-kit/index.js'
+import {MiniHBUTGame} from '../../../_sdk/src/index.js'
+import {CLUMSY_BIRD_ADAPTER} from './utils/game_sdk_adapter.js'
+import {W,H,PX,defaults,limits,makeFlight,dailySeed,resultOf} from './game/flight.js'
+import {makeScene} from './game/scene.js'
 
-const MODULE_ID = 'clumsy_bird_hbut'
-let syncTimer = null
-let sizeObserver = null
-
-function setModuleViewportVars() {
-  if (typeof window === 'undefined') return
-  const viewportHeight = window.visualViewport?.height || window.innerHeight || document.documentElement.clientHeight || 0
-  const viewportWidth = window.visualViewport?.width || window.innerWidth || document.documentElement.clientWidth || 0
-  if (viewportHeight > 0) {
-    document.documentElement.style.setProperty('--module-vh', `${viewportHeight * 0.01}px`)
-  }
-  if (viewportWidth > 0) {
-    document.documentElement.style.setProperty('--module-vw', `${viewportWidth * 0.01}px`)
-  }
+const MODULE_ID='clumsy_bird_hbut',id=MODULE_ID,q=new URLSearchParams(location.search),root=document.querySelector('#app')
+const validLocal=['localhost','127.0.0.1','[::1]'].includes(location.hostname),test=validLocal&&q.get('debug')==='1'
+const manualClock=test&&q.get('manual_clock')==='1'
+const host=q.get('host_origin'),embedded=window.parent!==window
+const hud=createHUD(root,{gameName:'夜航南湖'}),audio=createAudio()
+const controls=document.createElement('div')
+controls.dataset.pgControls='';controls.className='flight-controls'
+controls.innerHTML='<button data-pg-action="takeoff" id="action"><b>寄出纸飞机</b><span>开始夜航 ↗</span></button><button data-pg-action="route" id="route">每日邮路</button>'
+root.append(controls)
+const stage=createSafeStage(root,{width:W,height:H}),canvas=document.createElement('canvas'),art=document.createElement('div')
+canvas.tabIndex=0;canvas.setAttribute('aria-label','飞行区：轻点抬头，按住后松开冲刺');stage.element.append(canvas)
+art.className='flight-ticket';art.innerHTML='<div class="issue"><i></i> NANHU AIR POST <em>航空邮简 / 04</em></div><h1>纸飞机<span>夜航南湖</span></h1><div class="ticket-note"><span>湖工夜邮局　折翼航线</span><b>点一下抬头　·　长按松手冲刺</b><small>穿金环递信，绿环补充一层护盾。</small></div>'
+stage.element.append(art)
+const strip=document.createElement('aside');strip.className='route-strip';strip.innerHTML='<img alt=""><div><small>NANHU AIRMAIL　/　航线手册</small><b></b></div><i>04</i>';strip.querySelector('img').src=mark;root.append(strip)
+const place={shelf:'一号书廊',willow:'二号柳岸',clock:'三号钟楼'}
+const stamp=document.createElement('div');stamp.className='flight-stamp';stage.element.append(stamp)
+const action=controls.querySelector('#action'),route=controls.querySelector('#route'),tune={...defaults}
+const draw=makeScene(canvas,document.documentElement.dataset.pgTheme==='light',matchMedia('(prefers-reduced-motion:reduce)').matches)
+let sim,dbg,run,gen=0,mode='daily',best=0,boardSeq=0,statusText='',seed=dailySeed(),started=false,frameStats={renders:0},lastHud='',firstBest
+const localBest=()=>{try{return Math.max(0,parseInt(localStorage.getItem('clumsy_bird_best')||'0',10)||0)}catch{return 0}}
+const rememberLocal=n=>{try{localStorage.setItem('clumsy_bird_best',String(n))}catch{}}
+// A local test never initiates any SDK or production requests. CDN parent transport
+// is selected by the shared SDK; a direct HTTP visit without a host is practice.
+const hosted=!test && ((embedded && host && host!=='null' && host!=='*') || (!validLocal && q.has('rank_api') && q.has('student_id')))
+const sdk=hosted?MiniHBUTGame.create({ gameId: MODULE_ID, adapter: CLUMSY_BIRD_ADAPTER }):null
+if(!sdk&&!test)best=localBest()
+if(sdk)firstBest=sdk.ready.then(async()=>{
+  if(!sdk.capabilities.leaderboard)return
+  const board=await sdk.leaderboard({board:'classic',scope:'school',limit:20})
+  if(board.success){const me=board.entries?.find(row=>row.is_self);if(me)best=Math.max(best,Number(me.metric_value)||0,Number(me.score)||0)}
+}).catch(()=>{})
+const S=()=>sim.state
+const reasons={lake:'纸翼掠过了湖面',roof:'飞出了云层航线',shelf:'碰到了书廊的书架',willow:'擦到了岸边柳梢',clock:'碰到了钟楼的拱门'}
+function drawFrame(){frameStats.renders++;draw(S(),S().phase==='intro')}
+const loop=createFixedLoop({update:dt=>{sim.tick(dt);updateHud()},render:drawFrame})
+function updateHud(force=false){
+  const s=S(),title=mode==='daily'?'每日邮路':'自由航线',caption=s.phase==='intro'?'轻点抬升，按住蓄力':s.shield?'气泡护盾已装载':s.dashLeft>0?'正在冲刺':s.holding&&s.charge>=tune.charge?'蓄力已满 · 松开冲刺':s.coolLeft>0?'回气 '+s.coolLeft.toFixed(1)+' 秒':'长按蓄力 · 松开冲刺'
+  const key=[s.phase,s.score,s.level,s.gatesPassed,caption,title].join('|');if(!force&&lastHud===key)return;lastHud=key
+  strip.querySelector('b').textContent=s.phase==='intro'?'书廊 → 柳岸 → 钟楼':('前方：'+(place[s.gates.find(g=>!g.passed)?.type]||'下一个邮门'))
+  hud.update({phase:s.phase,score:s.score,level:title+' / 航段 '+String(s.level).padStart(2,'0'),hint:caption})
+  art.hidden=s.phase!=='intro';stamp.hidden=s.phase==='intro';stamp.textContent='NANHU  /  '+String(s.gatesPassed).padStart(3,'0')+' 寄达'
+  controls.hidden=['paused','result'].includes(s.phase)
+  action.firstElementChild.textContent=s.phase==='intro'?'寄出纸飞机':'轻点抬头';action.lastElementChild.textContent=s.phase==='intro'?'开始夜航 ↗':'按住蓄力 ↗'
+  route.textContent=s.phase==='intro'?title:(s.shield?'护盾已就绪':'飞行中');route.disabled=s.phase!=='intro'
 }
-
-// 模块宿主高度桥接
-function notifyHostHeight() {
-  if (typeof window === 'undefined' || window.parent === window) return
-  const height = Math.max(
-    window.visualViewport?.height || 0,
-    window.innerHeight || 0,
-    document.documentElement.clientHeight,
-    document.documentElement.scrollHeight,
-    document.documentElement.offsetHeight,
-    document.body.scrollHeight,
-    document.body.offsetHeight
-  )
-  window.parent.postMessage({
-    type: 'mini-hbut:module-size',
-    moduleId: MODULE_ID,
-    module_id: MODULE_ID,
-    height
-  }, '*')
+function restart(opts={}){
+  gen++;boardSeq++;run=null;started=false
+  if(['daily','free'].includes(opts.mode))mode=opts.mode
+  seed=Number.isSafeInteger(opts.seed)?opts.seed:mode==='daily'?dailySeed():crypto.getRandomValues(new Uint32Array(1))[0]
+  sim=makeFlight(seed,tune,event);sim.state.mode=mode;statusText='';hud.clearOverlay();loop.pause();updateHud(true);drawFrame();dbg?.emit('restart',{seed,mode})
 }
-
-function syncModuleFrame() {
-  setModuleViewportVars()
-  game?.resize()
-  notifyHostHeight()
+function fly(){if(S().phase!=='intro')return;void audio.unlock();audio.play('tap');sim.start();started=true
+  if(sdk)run=sdk.startRun({replaceActive:true});updateHud(true);if(!manualClock)loop.start()}
+function pause(why){if(S().phase!=='playing')return;S().holding=false;S().charge=0;S().phase='paused';loop.pause()
+  updateHud(true);hud.showPause(why==='host'?'返回前先暂停；可以继续或回到大厅。':'信封还在空中，继续时将从这里接着飞。');dbg.emit('pause',{reason:why})}
+function resume(){if(S().phase!=='paused')return;hud.clearOverlay();S().phase='playing';updateHud(true);dbg.emit('phase',{phase:'playing'});if(!manualClock)loop.resume()}
+function event(type,data){
+  if(type==='input')audio.play('tap',.38)
+  if(type==='ring'||type==='shield')audio.play('good',.6)
+  if(type==='shield')hud.combo('青瓷气泡 · 护盾 +1')
+  if(type==='shield-break')hud.combo('护盾已挡下一次碰撞')
+  if(type==='airmail')hud.combo('特快夜邮 · 精准穿环 +8')
+  if(type==='dash'){audio.play('combo',.7);hud.combo('折翼冲刺！')}
+  if(type==='combo'){audio.play('combo',.5);hud.combo(data.combo+' 连投')}
+  if(type==='phase'&&data.phase==='result')finish()
+  dbg?.emit(type,data)
 }
-
-function scheduleModuleFrameSync() {
-  if (typeof window === 'undefined') return
-  if (syncTimer) window.clearTimeout(syncTimer)
-  window.requestAnimationFrame(syncModuleFrame)
-  syncTimer = window.setTimeout(syncModuleFrame, 180)
+function receipt(text){statusText=text;const p=root.querySelector('[data-pg-summary] .receipt');if(p)p.textContent=text}
+function finish(){
+  const s=S(),own=gen;loop.pause();updateHud(true);audio.play('fail',.5)
+  hud.showResult({title:s.gatesPassed?'本程投递完成':'再折一封，重新起航',score:s.score,reason:(reasons[s.reason]||'本次航行结束')+'。穿过 '+s.gatesPassed+' 座门，投中 '+s.rings+' 枚环。'})
+  const label=document.createElement('p');label.className='receipt';root.querySelector('[data-pg-summary]').append(label)
+  const prior=best;best=Math.max(best,s.score)
+  if(!sdk){if(!test)rememberLocal(best);receipt('练习航次 · 不上传成绩与奖励');return}
+  if(!run){receipt('没有获得本局回执。');return}
+  const current=run;receipt('等待本局服务端回执…')
+  Promise.resolve(firstBest).then(()=>current.finish(resultOf(s,Math.max(prior,best)))).then(r=>{
+    if(own!==gen||current!==run)return
+    receipt(r?.uploaded?(r.settled?'成绩已结算':'成绩回执已收到'):r?.retryable?'本局待确认，请勿重复开局补分':'未上传，本局仅作练习')
+    dbg.emit('settled',{confirmed:Boolean(r?.uploaded),score:s.score})
+  }).catch(()=>{if(own===gen)receipt('结果待确认，请返回大厅查看流水。')})
 }
-
-// ========== 全局状态 ==========
-// SDK 句柄：同步创建（Host 握手 / ticket 兑换在后台进行），不阻塞渲染与玩法
-const sdkGame = MiniHBUTGame.create({ gameId: MODULE_ID, adapter: CLUMSY_BIRD_ADAPTER })
-// 同步预判能力：有 ticket 或旧版上下文（student_id + rank_api）时为 true，与旧 canUseGameRank 一致
-let rankEnabled = sdkGame.capabilities.canSubmit
-let leaderboardAvailable = sdkGame.capabilities.leaderboard
-// run 生命周期由 SDK 管理（run_id 生成、幂等、降级、pending 重试）
-let run = sdkGame.startRun()
-let retryAvailable = false // 仅 SDK 判定 retryable 的失败才给「点此重试」入口
-let game = null
-
-// ========== DOM 构建 ==========
-function buildUI() {
-  const app = document.getElementById('app')
-  app.innerHTML = `
-    <div class="game-header">
-      <span class="title">笨鸟先飞 · 湖工飞行训练</span>
-      <div class="scores">
-        <span>分数: <span class="current" id="score-display">0</span></span>
-        <span>最高: <span id="best-display">0</span></span>
-      </div>
-      <button class="rank-btn" id="rank-btn">排行榜</button>
-    </div>
-    <div class="game-canvas-wrapper">
-      <canvas id="game-canvas"></canvas>
-    </div>
-    <div class="leaderboard-overlay" id="leaderboard-overlay">
-      <div class="leaderboard-modal">
-        <div class="leaderboard-header">
-          <h3>排行榜</h3>
-          <button class="leaderboard-close" id="leaderboard-close">✕</button>
-        </div>
-        <div class="leaderboard-tabs">
-          <button class="active" data-scope="class">班级榜</button>
-          <button data-scope="school">全校榜</button>
-          <button data-scope="class_total">班级总分榜</button>
-        </div>
-        <div class="leaderboard-content" id="leaderboard-content">
-          <div class="leaderboard-empty">暂无数据</div>
-        </div>
-      </div>
-    </div>
-    <div class="upload-status" id="upload-status"></div>
-  `
+async function board(){
+  const panel=root.querySelector('[data-pg-summary]');if(!panel)return
+  const seq=++boardSeq,old=panel.querySelector('.board-list');if(old){old.remove();return}
+  const list=document.createElement('div');list.className='board-list';panel.append(list)
+  list.textContent='正在查询真实成绩…'
+  if(!sdk){list.textContent='练习模式不读取个人榜。请从已批准的游乐场入口查看。';return}
+  try{const b=await sdk.leaderboard({board:'classic',scope:'school',limit:5});if(seq!==boardSeq||!list.isConnected)return
+    list.textContent=b.success?(b.entries||[]).slice(0,5).map((r,i)=>(i+1)+'. '+r.display_name+'　'+r.score).join('\n')||'官方榜暂无记录':'官方榜目前不可用'
+  }catch{if(seq===boardSeq)list.textContent='官方榜目前不可用'}
 }
-
-// ========== 分数显示更新 ==========
-function updateScoreDisplay(score) {
-  const el = document.getElementById('score-display')
-  if (el) el.textContent = score
-}
-
-function updateBestDisplay(best) {
-  const el = document.getElementById('best-display')
-  if (el) el.textContent = best
-}
-
-// ========== 上传状态提示 ==========
-function showUploadStatus(message, type = 'success') {
-  const el = document.getElementById('upload-status')
-  if (!el) return
-  el.textContent = message
-  el.className = `upload-status show ${type}`
-
-  if (type === 'success') {
-    setTimeout(() => {
-      el.className = 'upload-status'
-    }, 2500)
-  }
-}
-
-function hideUploadStatus() {
-  const el = document.getElementById('upload-status')
-  if (el) el.className = 'upload-status'
-}
-
-// ========== 排行榜提交 ==========
-/** 排行榜入口跟随最终模式（standalone 时隐藏；DOM 结构不变，仅切 hidden） */
-function applyRankAvailability() {
-  const button = document.getElementById('rank-btn')
-  if (button) button.hidden = !leaderboardAvailable
-}
-
-/** 结算后统一更新提交状态（SDK 已把三种模式归一为同一 outcome） */
-function applySubmitOutcome(outcome) {
-  rankEnabled = sdkGame.capabilities.canSubmit
-  leaderboardAvailable = sdkGame.capabilities.leaderboard
-  applyRankAvailability()
-  if (outcome?.success) {
-    retryAvailable = false
-    // standalone（本地记录）时给出 SDK 的中文说明，其余仍是既有的「成绩已上传」
-    showUploadStatus(outcome.uploaded === false ? outcome.message : '成绩已上传', 'success')
-    return
-  }
-  if (outcome?.retryable === true) {
-    retryAvailable = true
-    showUploadStatus('上传失败，点此重试', 'error')
-    return
-  }
-  // 确定性失败（SCHEMA_INVALID / RUN_ALREADY_FINISHED 等）不再给重试入口
-  retryAvailable = false
-  showUploadStatus(outcome?.message || '本局成绩仅保留在本地', 'error')
-}
-
-async function submitScore(data) {
-  if (!rankEnabled) return
-
-  // 数值语义与迁移前逐字一致（仅 run_id/durationMs 交给 SDK）；maxLevel 是历史最高分（registry §4.4）
-  const payload = {
-    score: data.score,
-    maxLevel: data.bestScore,
-    durationMs: data.durationMs,
-    moveCount: data.flapCount,
-    endedReason: 'collision'
-  }
-
-  try {
-    applySubmitOutcome(await run.finish(payload))
-  } catch (err) {
-    console.warn('排行榜提交失败:', err)
-    retryAvailable = true
-    showUploadStatus('上传失败，点此重试', 'error')
-  }
-}
-
-async function retrySubmit() {
-  if (!rankEnabled || !retryAvailable) return
-  hideUploadStatus()
-  try {
-    // SDK 内部复用同一 pending payload，保证服务端 content_hash 稳定
-    applySubmitOutcome(await run.retry())
-  } catch (err) {
-    console.warn('排行榜重试失败:', err)
-    showUploadStatus('上传失败，点此重试', 'error')
-  }
-}
-
-// ========== 排行榜展示 ==========
-let currentScope = 'class'
-let leaderboardRequestId = 0
-
-function openLeaderboard() {
-  const overlay = document.getElementById('leaderboard-overlay')
-  if (overlay) {
-    overlay.classList.add('active')
-    loadLeaderboard(currentScope)
-  }
-}
-
-function closeLeaderboard() {
-  const overlay = document.getElementById('leaderboard-overlay')
-  if (overlay) overlay.classList.remove('active')
-}
-
-async function loadLeaderboard(scope) {
-  const requestId = ++leaderboardRequestId
-  currentScope = scope
-  const content = document.getElementById('leaderboard-content')
-  if (!content) return
-
-  // 更新标签页激活状态
-  const tabs = document.querySelectorAll('.leaderboard-tabs button')
-  tabs.forEach((tab) => {
-    tab.classList.toggle('active', tab.dataset.scope === scope)
-  })
-
-  if (!leaderboardAvailable) {
-    content.innerHTML = '<div class="leaderboard-empty">排行榜不可用（缺少用户信息）</div>'
-    return
-  }
-
-  content.innerHTML = '<div class="leaderboard-loading">加载中...</div>'
-
-  try {
-    // SDK 统一榜单读取：verified 走 V2 榜，compatibility 走经典榜，失败自动降级
-    const result = await sdkGame.leaderboard({ scope, limit: 20 })
-    if (requestId !== leaderboardRequestId) return
-    const list = result.entries || []
-
-    if (!result.success) {
-      content.innerHTML = '<div class="leaderboard-empty"></div>'
-      const box = content.firstElementChild
-      // 服务端文案只允许经 textContent 写入（禁止 innerHTML 插值）
-      if (box) box.textContent = result.message || '排行榜加载失败'
-      return
-    }
-
-    if (!list.length) {
-      content.innerHTML = '<div class="leaderboard-empty">暂无数据</div>'
-      return
-    }
-
-    const isClassTotal = scope === 'class_total'
-    const html = list.map((item, index) => {
-      const rank = item.rank || index + 1
-      // 条目已由 SDK 去 PII 并解析展示名（学号绝不出现在榜单里）
-      const name = item.display_name || (isClassTotal ? '未知班级' : '匿名')
-      // class_total 的历史展示是「N 人」；SDK 归一化条目没有 player_count 时回落班级名
-      const meta =
-        isClassTotal && (item.player_count || item.playerCount)
-          ? `${Number(item.player_count || item.playerCount)}人`
-          : item.class_name || ''
-      const score = isClassTotal ? (item.total_score ?? item.score ?? 0) : (item.score ?? 0)
-      return `
-        <li class="rank-item ${item.is_self ? 'rank-self' : ''}">
-          <span class="rank-num">${rank}</span>
-          <div class="rank-info">
-            <div class="rank-name">${escapeHtml(name)}</div>
-            <div class="rank-class">${escapeHtml(meta)}</div>
-          </div>
-          <span class="rank-score">${score}</span>
-        </li>
-      `
-    }).join('')
-
-    // 「我的最高分」汇总只在经典榜响应体里（SDK 归一化条目不包含）；只读其中数字字段，
-    // 不渲染任何身份信息（学号已在 SDK 边界剔除）
-    const raw = result.raw && typeof result.raw === 'object' ? result.raw : null
-    const player = raw?.player || raw?.my_rank || raw?.myRank || null
-    const myRankHtml = player
-      ? `<div class="my-rank">我的最高分 ${player.score ?? 0}${player.class_rank ? ` · 班级第 ${player.class_rank} 名` : ''}${player.school_rank ? ` · 全校第 ${player.school_rank} 名` : ''}${player.class_total_rank ? ` · 班级总分第 ${player.class_total_rank} 名` : ''}</div>`
-      : ''
-    content.innerHTML = `<ul class="rank-list">${html}</ul>${myRankHtml}`
-  } catch (err) {
-    if (requestId !== leaderboardRequestId) return
-    console.warn('排行榜加载失败:', err)
-    content.innerHTML = `<div class="leaderboard-error">加载失败，点击重试</div>`
-    content.querySelector('.leaderboard-error')?.addEventListener('click', () => {
-      loadLeaderboard(scope)
-    })
-  }
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div')
-  div.textContent = str
-  return div.innerHTML
-}
-
-// ========== 事件绑定 ==========
-function bindEvents() {
-  // 排行榜按钮
-  document.getElementById('rank-btn')?.addEventListener('click', (e) => {
-    e.stopPropagation()
-    openLeaderboard()
-  })
-
-  // 关闭排行榜
-  document.getElementById('leaderboard-close')?.addEventListener('click', closeLeaderboard)
-
-  // 点击遮罩关闭
-  document.getElementById('leaderboard-overlay')?.addEventListener('click', (e) => {
-    if (e.target.id === 'leaderboard-overlay') closeLeaderboard()
-  })
-
-  // 排行榜标签页切换
-  document.querySelectorAll('.leaderboard-tabs button').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      loadLeaderboard(tab.dataset.scope)
-    })
-  })
-
-  // 上传失败重试（仅 SDK 判定 retryable 的失败）
-  document.getElementById('upload-status')?.addEventListener('click', () => {
-    if (!retryAvailable) return
-    void retrySubmit()
-  })
-}
-
-// ========== 初始化 ==========
-function init() {
-  setModuleViewportVars()
-
-  // 构建 UI
-  buildUI()
-
-  // 首屏按同步预判能力决定排行榜入口显隐（ready 后会用最终值再刷一次）
-  applyRankAvailability()
-
-  // 初始化游戏
-  const canvas = document.getElementById('game-canvas')
-  game = new FlappyGame(canvas)
-
-  // 更新最高分显示
-  updateBestDisplay(game.getBestScore())
-
-  // 游戏事件回调
-  game.onScoreChange = (score) => {
-    updateScoreDisplay(score)
-  }
-
-  game.onGameOver = (data) => {
-    updateBestDisplay(data.bestScore)
-    submitScore(data)
-  }
-
-  game.onStateChange = (state) => {
-    if (state === 'playing') {
-      // 首次 flap 是显式开局事件：新一局 = 新 run（旧 run 未结算的成绩随旧 run 丢弃，与既有行为一致）
-      run = sdkGame.startRun({ replaceActive: true })
-      retryAvailable = false
-      hideUploadStatus()
-    }
-    if (state === 'ready') {
-      updateScoreDisplay(0)
+function exit(){if(embedded&&host){try{const origin=new URL(host).origin;if(origin===host&&origin!=='null'){
+  parent.postMessage({type:'mini-hbut:game-sdk:exit',protocol_version:1,game_id:id},origin);return}}catch{}}restart()}
+function down(e){if(e.button!==undefined&&e.button!==0)return;e.preventDefault();if(S().phase==='intro'){fly();return}
+  if(S().phase==='playing'){e.currentTarget.setPointerCapture?.(e.pointerId);sim.down()}}
+function up(e){e.preventDefault();sim.up()}
+for(const el of [action,canvas]){el.addEventListener('pointerdown',down);el.addEventListener('pointerup',up);el.addEventListener('pointercancel',()=>{S().holding=false;S().charge=0})}
+action.addEventListener('click',e=>{if(e.detail===0&&S().phase==='intro')fly()})
+route.addEventListener('click',()=>{if(S().phase==='intro')restart({mode:mode==='daily'?'free':'daily'})})
+document.addEventListener('keydown',e=>{if(['Space','ArrowUp'].includes(e.code)&&!e.repeat&&['intro','playing'].includes(S().phase)){e.preventDefault();if(S().phase==='intro')fly();else sim.down()}})
+document.addEventListener('keyup',e=>{if(['Space','ArrowUp'].includes(e.code))sim.up()})
+root.addEventListener('pg:action',e=>{const a=e.detail.action;if(a==='pause')pause(e.detail.source);if(a==='resume')resume();if(a==='restart'){restart({mode});fly()}if(a==='exit')exit();if(a==='leaderboard')void board()})
+function boxes(){
+  const m=stage.getMetrics(),rect=(id,label,x,y,w,h,kind)=>({id,label,x,y,w,h,kind,inViewport:true})
+  const physical=(id,label,x,y,w,h)=>{const p=stage.toClient(x,y);return rect(id,label,p.x,p.y,w*m.scale,h*m.scale,'entity')}
+  const out=[...root.querySelectorAll('[data-pg-action],[data-pg-hud]')].filter(e=>e.getClientRects().length&&e.checkVisibility())
+    .map((e,i)=>{const a=e.getBoundingClientRect();return rect('node'+i,e.textContent,a.x,a.y,a.width,a.height,e.hasAttribute('data-pg-hud')?'hud':'action')})
+  if(S().phase!=='intro'){
+    out.push(physical('paper-plane','纸飞机',PX-19,S().player.y-13,38,26))
+    // The canvas clips scrolling scenery; report its actually painted, visible slice.
+    for(const g of S().gates){const x=Math.max(0,g.x-g.w/2),w=Math.min(W,g.x+g.w/2)-x;if(w<=0)continue
+      out.push(physical('gateT'+g.id,'门上沿',x,0,w,g.y-g.gap),physical('gateB'+g.id,'门下沿',x,g.y+g.gap,w,H-g.y-g.gap))
+      const rx=Math.max(0,g.x-10),rw=Math.min(W,g.x+10)-rx;if(!g.ring&&rw>0)out.push(physical('ring'+g.id,'投信环',rx,g.ringY-17,rw,34))
     }
   }
-
-  // 绑定 UI 事件
-  bindEvents()
-
-  // 启动游戏循环
-  game.start()
-
-  // 通知宿主当前页面高度
-  scheduleModuleFrameSync()
+  return out
 }
-
-// 启动
-init()
-
-// 模式判定（Host 握手 / ticket 兑换）完成后刷新排行可用性：只影响入口显隐，不阻塞玩法
-void sdkGame.ready.then(() => {
-  rankEnabled = sdkGame.capabilities.canSubmit
-  leaderboardAvailable = sdkGame.capabilities.leaderboard
-  applyRankAvailability()
-})
-
-// 窗口 resize 时也通知高度
-window.addEventListener('resize', scheduleModuleFrameSync, { passive: true })
-window.addEventListener('orientationchange', scheduleModuleFrameSync, { passive: true })
-window.visualViewport?.addEventListener('resize', scheduleModuleFrameSync, { passive: true })
-
-if (typeof ResizeObserver !== 'undefined') {
-  sizeObserver = new ResizeObserver(scheduleModuleFrameSync)
-  sizeObserver.observe(document.documentElement)
-  if (document.body) sizeObserver.observe(document.body)
-}
-
-window.addEventListener('beforeunload', () => {
-  if (syncTimer) window.clearTimeout(syncTimer)
-  sizeObserver?.disconnect()
-})
+restart()
+dbg=installDebug({gameId:id,version:'arcade.1',getState:()=>({...S(),renders:frameStats.renders}),getHitboxes:boxes,
+  getTuning:()=>({...tune}),setTuning:(k,v)=>{const [lo,hi]=limits[k];if(v<lo||v>hi)throw RangeError('参数越界');tune[k]=v},
+  restart,command(a){if(a==='pause')pause('debug');if(a==='resume')resume();if(a==='start')fly();if(a==='lift') {sim.down();sim.up()}}
+},{loop,enabled:test})
+stage.onResize(m=>{const b=root.getBoundingClientRect(),end=m.content.y+m.content.h,available=(controls.hidden?m.safe.y+m.safe.h:controls.getBoundingClientRect().top)-end
+  strip.hidden=available<43;strip.style.top=(end-b.y+Math.max(3,(available-36)/2))+'px';strip.style.left=(m.content.x-b.x+2)+'px';strip.style.width=(m.content.w-4)+'px'
+  canvas.width=Math.max(1,Math.round(m.content.w*Math.min(2,m.dpr)));canvas.height=Math.max(1,Math.round(m.content.h*Math.min(2,m.dpr)));drawFrame()})
+window.addEventListener('pagehide',()=>{sdk?.dispose();loop.destroy();dbg.destroy();audio.destroy();hud.destroy();stage.destroy()},{once:true})

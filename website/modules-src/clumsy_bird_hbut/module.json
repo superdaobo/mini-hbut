@@ -1,11 +1,11 @@
 {
   "id": "clumsy_bird_hbut",
   "name": "笨鸟先飞",
-  "icon": "🐦",
+  "icon": "🛩️",
   "order": 4,
   "key_required": false,
   "entry_path": "index.html",
   "min_compatible_version": "",
   "source_dir": "project",
-  "release_notes": "笨鸟先飞模块自动构建包"
+  "release_notes": "纸飞机·夜航南湖：每日邮路、金环与折翼冲刺"
 }

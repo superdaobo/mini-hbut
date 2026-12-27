@@ -14,7 +14,7 @@ export const CLUMSY_BIRD_ADAPTER = createGameAdapter({
     ranked: true,
     multiplayer: false,
     // 参与 XP/湖工币结算（数值规则由 #909 定义，SDK 不参与计算）
-    economyEligible: true,
+    economyEligible: false,
     classicMirror: true,
     seasonEligible: true,
     legacyCompatible: true
@@ -30,7 +30,7 @@ export const CLUMSY_BIRD_ADAPTER = createGameAdapter({
   },
   result: {
     // 迁移前 payload 没有 extra（main.js:139-146）→ 空白名单：任何 extra 键都按未声明丢弃
-    extraKeys: []
+    extraKeys: ['distanceM', 'ringsPassed', 'dashCount']
   }
 })
 
