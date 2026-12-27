@@ -29,7 +29,7 @@ export const HBUT_STACK_ADAPTER = createGameAdapter({
   },
   result: {
     // extra 键名原样保留 camelCase（protocol-v1.md §4.3）
-    extraKeys: ['perfectCount', 'perfectCombo']
+    extraKeys: ['perfectCount', 'perfectCombo', 'repairsUsed']
   }
 })
 
