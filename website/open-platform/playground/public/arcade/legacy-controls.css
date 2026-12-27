@@ -1,0 +1,3 @@
+/* Host-only accessibility layer for the two unmodified classic modules. */
+html body button { min-inline-size:44px; min-block-size:44px; box-sizing:border-box; }
+html body .game-canvas { touch-action:none; }

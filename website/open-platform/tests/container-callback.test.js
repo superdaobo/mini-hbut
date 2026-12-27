@@ -32,7 +32,7 @@ test('容器回调直出 200 HTML 并写 Cookie（不 303），前端可用 repl
   assert.equal(cbRes.status, 200, '容器回调应直接 200 返回 HTML，避免 WKWebView 303 取消卡死')
   assert.equal(cbRes.headers.get('location'), null, '不应发出 303 location 重定向')
   const html = await cbRes.text()
-  assert.ok(html.includes('id="auth-gate"'), '返回内容必须是游乐场首页 HTML')
+  assert.ok(html.includes('id="lobby"'), '容器回调 200 返回内容必须是海报大厅首页 HTML')
   assert.ok(cbRes.headers.getSetCookie().some(c => c.includes('HttpOnly')))
 
   // 浏览器侧 history.replaceState 清理 code 后，携带 cookie 查询会话必须已登录
