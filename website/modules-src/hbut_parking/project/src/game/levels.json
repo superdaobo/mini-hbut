@@ -1,98 +1,26 @@
 [
-  {
-    "id": "gate-warmup",
-    "name": "校门热身",
-    "width": 6,
-    "height": 6,
-    "exit": { "row": 2, "col": 5 },
-    "vehicles": [
-      { "id": "bus", "label": "校车", "row": 2, "col": 1, "length": 2, "orientation": "h", "target": true },
-      { "id": "a", "label": "A", "row": 0, "col": 0, "length": 2, "orientation": "v" },
-      { "id": "b", "label": "B", "row": 1, "col": 3, "length": 2, "orientation": "v" },
-      { "id": "c", "label": "C", "row": 3, "col": 2, "length": 2, "orientation": "h" },
-      { "id": "d", "label": "D", "row": 4, "col": 4, "length": 2, "orientation": "v" }
-    ]
-  },
-  {
-    "id": "library-block",
-    "name": "图书馆挡道",
-    "width": 6,
-    "height": 6,
-    "exit": { "row": 2, "col": 5 },
-    "vehicles": [
-      { "id": "bus", "label": "校车", "row": 2, "col": 0, "length": 2, "orientation": "h", "target": true },
-      { "id": "a", "label": "A", "row": 0, "col": 2, "length": 2, "orientation": "v" },
-      { "id": "b", "label": "B", "row": 0, "col": 4, "length": 2, "orientation": "h" },
-      { "id": "c", "label": "C", "row": 1, "col": 5, "length": 2, "orientation": "v" },
-      { "id": "d", "label": "D", "row": 3, "col": 0, "length": 3, "orientation": "h" },
-      { "id": "e", "label": "E", "row": 4, "col": 3, "length": 2, "orientation": "v" }
-    ]
-  },
-  {
-    "id": "canteen-rush",
-    "name": "食堂高峰",
-    "width": 6,
-    "height": 6,
-    "exit": { "row": 2, "col": 5 },
-    "vehicles": [
-      { "id": "bus", "label": "校车", "row": 2, "col": 1, "length": 2, "orientation": "h", "target": true },
-      { "id": "a", "label": "A", "row": 0, "col": 0, "length": 2, "orientation": "h" },
-      { "id": "b", "label": "B", "row": 0, "col": 3, "length": 3, "orientation": "v" },
-      { "id": "c", "label": "C", "row": 1, "col": 1, "length": 2, "orientation": "h" },
-      { "id": "d", "label": "D", "row": 3, "col": 4, "length": 2, "orientation": "h" },
-      { "id": "e", "label": "E", "row": 4, "col": 0, "length": 2, "orientation": "v" },
-      { "id": "f", "label": "F", "row": 5, "col": 2, "length": 3, "orientation": "h" }
-    ]
-  },
-  {
-    "id": "lab-jam",
-    "name": "实验楼堵车",
-    "width": 6,
-    "height": 6,
-    "exit": { "row": 2, "col": 5 },
-    "vehicles": [
-      { "id": "bus", "label": "校车", "row": 2, "col": 0, "length": 2, "orientation": "h", "target": true },
-      { "id": "a", "label": "A", "row": 0, "col": 1, "length": 2, "orientation": "v" },
-      { "id": "b", "label": "B", "row": 0, "col": 3, "length": 2, "orientation": "h" },
-      { "id": "c", "label": "C", "row": 1, "col": 4, "length": 2, "orientation": "v" },
-      { "id": "d", "label": "D", "row": 3, "col": 2, "length": 2, "orientation": "h" },
-      { "id": "e", "label": "E", "row": 3, "col": 5, "length": 3, "orientation": "v" },
-      { "id": "f", "label": "F", "row": 4, "col": 0, "length": 2, "orientation": "h" }
-    ]
-  },
-  {
-    "id": "stadium-exit",
-    "name": "体育馆出库",
-    "width": 6,
-    "height": 6,
-    "exit": { "row": 2, "col": 5 },
-    "vehicles": [
-      { "id": "bus", "label": "校车", "row": 2, "col": 1, "length": 2, "orientation": "h", "target": true },
-      { "id": "a", "label": "A", "row": 0, "col": 0, "length": 3, "orientation": "h" },
-      { "id": "b", "label": "B", "row": 0, "col": 4, "length": 2, "orientation": "v" },
-      { "id": "c", "label": "C", "row": 1, "col": 2, "length": 2, "orientation": "h" },
-      { "id": "d", "label": "D", "row": 3, "col": 0, "length": 2, "orientation": "v" },
-      { "id": "e", "label": "E", "row": 3, "col": 3, "length": 2, "orientation": "h" },
-      { "id": "f", "label": "F", "row": 4, "col": 5, "length": 2, "orientation": "v" },
-      { "id": "g", "label": "G", "row": 5, "col": 1, "length": 3, "orientation": "h" }
-    ]
-  },
-  {
-    "id": "graduation-lot",
-    "name": "毕业季车场",
-    "width": 6,
-    "height": 6,
-    "exit": { "row": 2, "col": 5 },
-    "vehicles": [
-      { "id": "bus", "label": "校车", "row": 2, "col": 0, "length": 2, "orientation": "h", "target": true },
-      { "id": "a", "label": "A", "row": 0, "col": 0, "length": 2, "orientation": "v" },
-      { "id": "b", "label": "B", "row": 0, "col": 2, "length": 2, "orientation": "h" },
-      { "id": "c", "label": "C", "row": 0, "col": 5, "length": 2, "orientation": "v" },
-      { "id": "d", "label": "D", "row": 1, "col": 3, "length": 2, "orientation": "h" },
-      { "id": "e", "label": "E", "row": 3, "col": 1, "length": 3, "orientation": "h" },
-      { "id": "f", "label": "F", "row": 4, "col": 0, "length": 2, "orientation": "v" },
-      { "id": "g", "label": "G", "row": 4, "col": 4, "length": 2, "orientation": "h" },
-      { "id": "h", "label": "H", "row": 5, "col": 2, "length": 2, "orientation": "h" }
-    ]
-  }
+  {"id":"gate-warmup","name":"校门热身","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":0,"col":0,"length":2,"orientation":"v"},{"id":"b","label":"B","row":1,"col":3,"length":2,"orientation":"v"},{"id":"c","label":"C","row":3,"col":2,"length":2,"orientation":"h"},{"id":"d","label":"D","row":4,"col":4,"length":2,"orientation":"v"}],"optimal":2},
+  {"id":"library-block","name":"图书馆挡道","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":0,"col":2,"length":2,"orientation":"v"},{"id":"b","label":"B","row":0,"col":4,"length":2,"orientation":"h"},{"id":"c","label":"C","row":1,"col":5,"length":2,"orientation":"v"},{"id":"d","label":"D","row":3,"col":0,"length":3,"orientation":"h"},{"id":"e","label":"E","row":4,"col":3,"length":2,"orientation":"v"}],"optimal":2},
+  {"id":"canteen-rush","name":"食堂高峰","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":0,"col":0,"length":2,"orientation":"h"},{"id":"b","label":"B","row":0,"col":3,"length":3,"orientation":"v"},{"id":"c","label":"C","row":1,"col":1,"length":2,"orientation":"h"},{"id":"d","label":"D","row":3,"col":4,"length":2,"orientation":"h"},{"id":"e","label":"E","row":4,"col":0,"length":2,"orientation":"v"},{"id":"f","label":"F","row":5,"col":2,"length":3,"orientation":"h"}],"optimal":4},
+  {"id":"lab-jam","name":"实验楼堵车","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":0,"col":1,"length":2,"orientation":"v"},{"id":"b","label":"B","row":0,"col":3,"length":2,"orientation":"h"},{"id":"c","label":"C","row":1,"col":4,"length":2,"orientation":"v"},{"id":"d","label":"D","row":3,"col":2,"length":2,"orientation":"h"},{"id":"e","label":"E","row":3,"col":5,"length":3,"orientation":"v"},{"id":"f","label":"F","row":4,"col":0,"length":2,"orientation":"h"}],"optimal":2},
+  {"id":"stadium-exit","name":"体育馆出库","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":0,"col":0,"length":3,"orientation":"h"},{"id":"b","label":"B","row":0,"col":4,"length":2,"orientation":"v"},{"id":"c","label":"C","row":1,"col":2,"length":2,"orientation":"h"},{"id":"d","label":"D","row":3,"col":0,"length":2,"orientation":"v"},{"id":"e","label":"E","row":3,"col":3,"length":2,"orientation":"h"},{"id":"f","label":"F","row":4,"col":5,"length":2,"orientation":"v"},{"id":"g","label":"G","row":5,"col":1,"length":3,"orientation":"h"}],"optimal":1},
+  {"id":"graduation-lot","name":"毕业季车场","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":0,"col":0,"length":2,"orientation":"v"},{"id":"b","label":"B","row":0,"col":2,"length":2,"orientation":"h"},{"id":"c","label":"C","row":0,"col":5,"length":2,"orientation":"v"},{"id":"d","label":"D","row":1,"col":3,"length":2,"orientation":"h"},{"id":"e","label":"E","row":3,"col":1,"length":3,"orientation":"h"},{"id":"f","label":"F","row":4,"col":0,"length":2,"orientation":"v"},{"id":"g","label":"G","row":4,"col":4,"length":2,"orientation":"h"},{"id":"h","label":"H","row":5,"col":2,"length":2,"orientation":"h"}],"optimal":1},
+  {"id":"tea-lot-7","name":"青瓷坡道","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":1,"col":3,"length":2,"orientation":"v"},{"id":"b","label":"B","row":4,"col":4,"length":2,"orientation":"v"},{"id":"c","label":"C","row":1,"col":4,"length":2,"orientation":"v"},{"id":"d","label":"D","row":3,"col":1,"length":3,"orientation":"h"},{"id":"e","label":"E","row":0,"col":2,"length":2,"orientation":"v"},{"id":"f","label":"F","row":3,"col":5,"length":3,"orientation":"v"},{"id":"g","label":"G","row":1,"col":0,"length":2,"orientation":"h"}],"optimal":3},
+  {"id":"tea-lot-8","name":"茶亭外环","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":1,"col":5,"length":2,"orientation":"v"},{"id":"b","label":"B","row":4,"col":1,"length":3,"orientation":"h"},{"id":"c","label":"C","row":0,"col":3,"length":2,"orientation":"h"},{"id":"d","label":"D","row":0,"col":0,"length":2,"orientation":"h"},{"id":"e","label":"E","row":2,"col":3,"length":2,"orientation":"v"},{"id":"f","label":"F","row":1,"col":2,"length":2,"orientation":"v"},{"id":"g","label":"G","row":3,"col":0,"length":2,"orientation":"v"},{"id":"h","label":"H","row":3,"col":4,"length":3,"orientation":"v"}],"optimal":5},
+  {"id":"tea-lot-9","name":"南湖货站","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":4,"col":0,"length":3,"orientation":"h"},{"id":"b","label":"B","row":1,"col":1,"length":3,"orientation":"h"},{"id":"c","label":"C","row":4,"col":4,"length":2,"orientation":"h"},{"id":"d","label":"D","row":1,"col":4,"length":2,"orientation":"v"},{"id":"e","label":"E","row":3,"col":2,"length":2,"orientation":"h"},{"id":"f","label":"F","row":0,"col":0,"length":2,"orientation":"v"},{"id":"g","label":"G","row":0,"col":4,"length":2,"orientation":"h"}],"optimal":3},
+  {"id":"tea-lot-10","name":"东院树影","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":3,"col":1,"length":3,"orientation":"h"},{"id":"b","label":"B","row":0,"col":0,"length":3,"orientation":"h"},{"id":"c","label":"C","row":1,"col":5,"length":2,"orientation":"v"},{"id":"d","label":"D","row":1,"col":3,"length":2,"orientation":"v"},{"id":"e","label":"E","row":4,"col":4,"length":2,"orientation":"v"},{"id":"f","label":"F","row":3,"col":5,"length":2,"orientation":"v"},{"id":"g","label":"G","row":0,"col":3,"length":2,"orientation":"h"}],"optimal":4},
+  {"id":"tea-lot-11","name":"桂园拐弯","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":4,"col":3,"length":2,"orientation":"v"},{"id":"b","label":"B","row":1,"col":5,"length":2,"orientation":"v"},{"id":"c","label":"C","row":2,"col":3,"length":2,"orientation":"v"},{"id":"d","label":"D","row":5,"col":4,"length":2,"orientation":"h"},{"id":"e","label":"E","row":2,"col":4,"length":3,"orientation":"v"},{"id":"f","label":"F","row":0,"col":2,"length":2,"orientation":"h"},{"id":"g","label":"G","row":5,"col":1,"length":2,"orientation":"h"},{"id":"h","label":"H","row":1,"col":0,"length":2,"orientation":"v"}],"optimal":8},
+  {"id":"tea-lot-12","name":"晚霞慢线","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":4,"col":0,"length":2,"orientation":"v"},{"id":"b","label":"B","row":3,"col":1,"length":3,"orientation":"h"},{"id":"c","label":"C","row":2,"col":5,"length":3,"orientation":"v"},{"id":"d","label":"D","row":0,"col":0,"length":3,"orientation":"v"},{"id":"e","label":"E","row":0,"col":3,"length":2,"orientation":"h"},{"id":"f","label":"F","row":5,"col":4,"length":2,"orientation":"h"},{"id":"g","label":"G","row":4,"col":3,"length":2,"orientation":"v"},{"id":"h","label":"H","row":1,"col":3,"length":2,"orientation":"v"}],"optimal":7},
+  {"id":"tea-lot-13","name":"春和岔口","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":3,"col":0,"length":2,"orientation":"v"},{"id":"b","label":"B","row":2,"col":2,"length":2,"orientation":"v"},{"id":"c","label":"C","row":4,"col":2,"length":2,"orientation":"v"},{"id":"d","label":"D","row":0,"col":0,"length":2,"orientation":"h"},{"id":"e","label":"E","row":3,"col":3,"length":3,"orientation":"v"},{"id":"f","label":"F","row":2,"col":5,"length":3,"orientation":"v"},{"id":"g","label":"G","row":0,"col":2,"length":2,"orientation":"h"},{"id":"h","label":"H","row":1,"col":2,"length":3,"orientation":"h"}],"optimal":5},
+  {"id":"tea-lot-14","name":"陶坊车阵","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":3,"col":0,"length":3,"orientation":"v"},{"id":"b","label":"B","row":3,"col":3,"length":2,"orientation":"h"},{"id":"c","label":"C","row":5,"col":3,"length":3,"orientation":"h"},{"id":"d","label":"D","row":1,"col":5,"length":3,"orientation":"v"},{"id":"e","label":"E","row":4,"col":1,"length":3,"orientation":"h"},{"id":"f","label":"F","row":4,"col":4,"length":2,"orientation":"h"},{"id":"g","label":"G","row":0,"col":1,"length":2,"orientation":"h"},{"id":"h","label":"H","row":1,"col":0,"length":3,"orientation":"h"}],"optimal":7},
+  {"id":"tea-lot-15","name":"纸灯斜坡","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":4,"col":2,"length":2,"orientation":"v"},{"id":"b","label":"B","row":0,"col":3,"length":2,"orientation":"h"},{"id":"c","label":"C","row":4,"col":0,"length":2,"orientation":"h"},{"id":"d","label":"D","row":5,"col":3,"length":2,"orientation":"h"},{"id":"e","label":"E","row":2,"col":3,"length":3,"orientation":"v"},{"id":"f","label":"F","row":1,"col":3,"length":2,"orientation":"h"},{"id":"g","label":"G","row":2,"col":5,"length":2,"orientation":"v"},{"id":"h","label":"H","row":3,"col":0,"length":2,"orientation":"h"}],"optimal":4},
+  {"id":"tea-lot-16","name":"湖畔车廊","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":3,"col":3,"length":2,"orientation":"v"},{"id":"b","label":"B","row":1,"col":2,"length":3,"orientation":"v"},{"id":"c","label":"C","row":2,"col":4,"length":2,"orientation":"v"},{"id":"d","label":"D","row":0,"col":0,"length":2,"orientation":"h"},{"id":"e","label":"E","row":4,"col":0,"length":2,"orientation":"v"},{"id":"f","label":"F","row":4,"col":5,"length":2,"orientation":"v"},{"id":"g","label":"G","row":0,"col":4,"length":2,"orientation":"h"},{"id":"h","label":"H","row":4,"col":1,"length":2,"orientation":"h"}],"optimal":8},
+  {"id":"tea-lot-17","name":"西门让道","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":2,"col":5,"length":2,"orientation":"v"},{"id":"b","label":"B","row":5,"col":1,"length":2,"orientation":"h"},{"id":"c","label":"C","row":3,"col":1,"length":2,"orientation":"v"},{"id":"d","label":"D","row":2,"col":3,"length":3,"orientation":"v"},{"id":"e","label":"E","row":5,"col":3,"length":2,"orientation":"h"},{"id":"f","label":"F","row":1,"col":0,"length":2,"orientation":"v"},{"id":"g","label":"G","row":2,"col":4,"length":2,"orientation":"v"},{"id":"h","label":"H","row":3,"col":2,"length":2,"orientation":"v"},{"id":"i","label":"I","row":0,"col":4,"length":2,"orientation":"h"}],"optimal":5},
+  {"id":"tea-lot-18","name":"茶花旧站","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":3,"col":3,"length":2,"orientation":"h"},{"id":"b","label":"B","row":4,"col":4,"length":2,"orientation":"h"},{"id":"c","label":"C","row":0,"col":4,"length":2,"orientation":"v"},{"id":"d","label":"D","row":5,"col":2,"length":2,"orientation":"h"},{"id":"e","label":"E","row":4,"col":2,"length":2,"orientation":"h"},{"id":"f","label":"F","row":1,"col":5,"length":3,"orientation":"v"},{"id":"g","label":"G","row":0,"col":2,"length":2,"orientation":"h"},{"id":"h","label":"H","row":3,"col":0,"length":3,"orientation":"v"},{"id":"i","label":"I","row":1,"col":2,"length":2,"orientation":"h"}],"optimal":4},
+  {"id":"tea-lot-19","name":"枫影过桥","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":1,"col":3,"length":2,"orientation":"v"},{"id":"b","label":"B","row":5,"col":3,"length":2,"orientation":"h"},{"id":"c","label":"C","row":0,"col":4,"length":3,"orientation":"v"},{"id":"d","label":"D","row":0,"col":5,"length":3,"orientation":"v"},{"id":"e","label":"E","row":0,"col":1,"length":2,"orientation":"v"},{"id":"f","label":"F","row":4,"col":1,"length":2,"orientation":"v"},{"id":"g","label":"G","row":1,"col":0,"length":2,"orientation":"v"},{"id":"h","label":"H","row":4,"col":3,"length":3,"orientation":"h"},{"id":"i","label":"I","row":3,"col":1,"length":2,"orientation":"h"}],"optimal":9},
+  {"id":"tea-lot-20","name":"南湖终站","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":4,"col":0,"length":3,"orientation":"h"},{"id":"b","label":"B","row":2,"col":3,"length":2,"orientation":"v"},{"id":"c","label":"C","row":1,"col":3,"length":3,"orientation":"h"},{"id":"d","label":"D","row":1,"col":1,"length":2,"orientation":"h"},{"id":"e","label":"E","row":1,"col":0,"length":2,"orientation":"v"},{"id":"f","label":"F","row":4,"col":4,"length":2,"orientation":"h"},{"id":"g","label":"G","row":0,"col":0,"length":2,"orientation":"h"},{"id":"h","label":"H","row":0,"col":3,"length":2,"orientation":"h"},{"id":"i","label":"I","row":2,"col":5,"length":2,"orientation":"v"}],"optimal":6},
+  {"id":"tea-lot-21","name":"青苔坡道","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":3,"col":3,"length":2,"orientation":"v"},{"id":"b","label":"B","row":1,"col":0,"length":2,"orientation":"h"},{"id":"c","label":"C","row":3,"col":0,"length":2,"orientation":"v"},{"id":"d","label":"D","row":5,"col":1,"length":2,"orientation":"h"},{"id":"e","label":"E","row":4,"col":1,"length":2,"orientation":"h"},{"id":"f","label":"F","row":0,"col":2,"length":3,"orientation":"v"},{"id":"g","label":"G","row":0,"col":5,"length":2,"orientation":"v"},{"id":"h","label":"H","row":3,"col":4,"length":2,"orientation":"v"},{"id":"i","label":"I","row":1,"col":3,"length":2,"orientation":"v"}],"optimal":8},
+  {"id":"tea-lot-22","name":"秋水斜巷","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":1,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":4,"col":4,"length":2,"orientation":"h"},{"id":"b","label":"B","row":0,"col":4,"length":2,"orientation":"h"},{"id":"c","label":"C","row":0,"col":2,"length":2,"orientation":"v"},{"id":"d","label":"D","row":1,"col":3,"length":2,"orientation":"v"},{"id":"e","label":"E","row":0,"col":0,"length":3,"orientation":"v"},{"id":"f","label":"F","row":4,"col":0,"length":3,"orientation":"h"},{"id":"g","label":"G","row":3,"col":0,"length":2,"orientation":"h"},{"id":"h","label":"H","row":2,"col":4,"length":2,"orientation":"v"},{"id":"i","label":"I","row":2,"col":5,"length":2,"orientation":"v"}],"optimal":11},
+  {"id":"tea-lot-23","name":"实验楼前","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":2,"col":5,"length":2,"orientation":"v"},{"id":"b","label":"B","row":0,"col":3,"length":3,"orientation":"v"},{"id":"c","label":"C","row":3,"col":2,"length":2,"orientation":"h"},{"id":"d","label":"D","row":5,"col":4,"length":2,"orientation":"h"},{"id":"e","label":"E","row":4,"col":1,"length":2,"orientation":"h"},{"id":"f","label":"F","row":0,"col":0,"length":2,"orientation":"v"},{"id":"g","label":"G","row":2,"col":4,"length":2,"orientation":"v"},{"id":"h","label":"H","row":5,"col":1,"length":3,"orientation":"h"},{"id":"i","label":"I","row":0,"col":2,"length":2,"orientation":"v"}],"optimal":6},
+  {"id":"tea-lot-24","name":"晚灯车阵","width":6,"height":6,"exit":{"row":2,"col":5},"vehicles":[{"id":"bus","label":"校车","row":2,"col":0,"length":2,"orientation":"h","target":true},{"id":"a","label":"A","row":2,"col":5,"length":2,"orientation":"v"},{"id":"b","label":"B","row":1,"col":4,"length":2,"orientation":"v"},{"id":"c","label":"C","row":1,"col":0,"length":3,"orientation":"h"},{"id":"d","label":"D","row":3,"col":1,"length":2,"orientation":"v"},{"id":"e","label":"E","row":0,"col":3,"length":2,"orientation":"h"},{"id":"f","label":"F","row":2,"col":2,"length":2,"orientation":"v"},{"id":"g","label":"G","row":3,"col":3,"length":2,"orientation":"h"},{"id":"h","label":"H","row":4,"col":4,"length":2,"orientation":"h"},{"id":"i","label":"I","row":0,"col":5,"length":2,"orientation":"v"},{"id":"j","label":"J","row":4,"col":3,"length":2,"orientation":"v"}],"optimal":9}
 ]

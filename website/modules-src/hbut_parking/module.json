@@ -1,11 +1,11 @@
 {
   "id": "hbut_parking",
-  "name": "湖工挪车",
+  "name": "茶歇车位大作战",
   "icon": "🚌",
   "order": 10,
   "key_required": false,
   "entry_path": "index.html",
   "min_compatible_version": "",
   "source_dir": "project",
-  "release_notes": "湖工挪车：Rush Hour 风格出库闯关与排行榜"
+  "release_notes": "南湖茶歇车场：24关可解布局、最短路径茶星、拖拽、撤销与冷却提示。"
 }
