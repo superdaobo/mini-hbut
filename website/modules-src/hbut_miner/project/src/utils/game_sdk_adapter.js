@@ -2,7 +2,7 @@
  * 湖工矿工 —— Game Platform SDK adapter（#907b 迁移）。
  *
  * 取值来源：`docs/game-platform/game-registry.md` §3（registry 行）+ §4.6（metric 证据）+ §5（ended_reason 映射）。
- * 本文件只声明语义，不含任何玩法数值；玩法与计分仍完全由 `src/game/miner.js` 决定。
+ * 本文件只声明语义，不含任何玩法数值；新版玩法与计分由 `src/game/dive.js` 决定。
  */
 import { createGameAdapter } from '../../../../_sdk/src/adapters/adapter.js'
 
@@ -19,11 +19,11 @@ export const HBUT_MINER_ADAPTER = createGameAdapter({
     seasonEligible: true,
     legacyCompatible: true
   },
-  // metric 语义：关卡索引（0 基）；7 关 → metric.max = 6（registry §4.6）
-  metric: { name: 'level_index', semantics: 'progress_index', max: 6, label: '关卡索引' },
+  // metric 语义：关卡索引（0 基）；24 舱；协议为扩展留 32 个索引 → metric.max = 31（registry §4.6）
+  metric: { name: 'level_index', semantics: 'progress_index', max: 31, label: '关卡索引' },
   leaderboard: { board: 'classic', order: 'score_desc' },
   legacy: {
-    // Legacy max_level = levelIndex + 1（main.js 提交 state.levelNumber）→ metric.value = max_level - 1
+    // Legacy max_level = levelIndex + 1（dive.resultOf 上报 1 基舱号）→ metric.value = max_level - 1
     maxLevelRule: 'metric.value = max_level - 1',
     fromLegacyMaxLevel: (maxLevel) => maxLevel - 1,
     toLegacyMaxLevel: (metricValue) => metricValue + 1,
@@ -31,8 +31,8 @@ export const HBUT_MINER_ADAPTER = createGameAdapter({
     endedReasonMap: { won: 'won', lost: 'lost' }
   },
   result: {
-    // 与迁移前 payload.extra 逐字一致（main.js:214-217）
-    extraKeys: ['levelName', 'targetScore']
+    // 已冻结旧字段保留；另加本局实际使用的清障次数。
+    extraKeys: ['levelName', 'targetScore', 'bombsUsed']
   }
 })
 
