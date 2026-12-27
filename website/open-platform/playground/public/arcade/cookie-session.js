@@ -138,11 +138,12 @@ export function createCookieSession({ onChange = () => {} } = {}) {
     sessionData = data?.authenticated ? data : null
     return sessionData
   }
-  const login = async () => {
+  const login = async ({ auto = false } = {}) => {
     const mini = isMiniContainer()
-    const { data } = await http('/auth/login' + (mini ? '?container=miniapp' : ''), { method: 'POST', body: {} })
+    const qs = mini ? ('?container=miniapp' + (auto ? '&reuse=1' : '')) : ''
+    const { data } = await http('/auth/login' + qs, { method: 'POST', body: {} })
     const url = new URL(data.authorization_url, location.href)
-    location.assign(url.href)
+    location.replace(url.href)
   }
   const logout = async () => {
     generation++

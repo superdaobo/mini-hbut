@@ -5,3 +5,20 @@
 #player{position:fixed;inset:0;background:var(--base);display:flex;flex-direction:column;z-index:5;padding-top:env(safe-area-inset-top)}#player>header{position:relative;z-index:1;gap:10px;padding:4px 10px;min-height:44px;flex:none;background:var(--deep)}#player header div{display:grid;min-width:0;line-height:1.2}#player #game-back{min-height:36px;padding:3px 10px;font-size:13px}#game-state{margin-left:auto;color:var(--mint);font-size:11px}#slot{position:relative;flex:1 1 auto;min-height:0}#slot iframe{position:absolute;inset:0;width:100%;height:100%;border:0}.loading-frame{visibility:hidden}dialog{background:var(--card);color:var(--text);border:1px solid var(--edge);border-radius:17px;max-width:min(90vw,370px);padding:18px}dialog::backdrop{background:#0a1928a8}dialog h2{margin:0}dialog div{display:flex;gap:8px}
 @media(max-width:400px){.hero-copy{max-width:78%}.hero-art{background-position:right center}.mast-actions button{padding:5px 8px}.brand small{font-size:8px}.brand svg{width:34px}.mast{padding:4px 0 10px}.card-copy{min-height:2.8em}#filters button{padding:4px 8px}.section-head select{max-width:118px}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important}}
 
+/* Native-container login transition gate + liquid glass accents */
+.pg-auth-gate{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:radial-gradient(circle at 30% 22%,rgba(165,216,196,.24),rgba(20,35,56,.86) 62%),linear-gradient(150deg,rgba(20,35,56,.94),rgba(16,28,44,.96));backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);transition:opacity .42s ease,visibility .42s}
+.pg-auth-gate.leaving{opacity:0;visibility:hidden;pointer-events:none}
+.pg-auth-gate[hidden]{display:none!important}
+.pg-auth-gate-card{width:min(82vw,300px);padding:26px 22px;border-radius:24px;display:grid;justify-items:center;gap:10px;text-align:center;color:var(--text);background:linear-gradient(155deg,rgba(255,255,255,.16),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.24);box-shadow:0 24px 60px rgba(4,10,20,.36),inset 0 1px 0 rgba(255,255,255,.25)}
+.pg-auth-gate-card strong{font-size:18px;letter-spacing:.02em}
+.pg-auth-gate-card span:not(.pg-auth-spinner){font-size:12px;color:var(--mut)}
+.pg-auth-spinner{width:38px;height:38px;border-radius:50%;border:3px solid rgba(165,216,196,.25);border-top-color:var(--gold);animation:pgspin .8s linear infinite}
+@keyframes pgspin{to{transform:rotate(360deg)}}
+.card{animation:pgcardIn .45s cubic-bezier(.22,.75,.2,1) both}
+.card:nth-child(2n){animation-delay:.04s}.card:nth-child(3n){animation-delay:.08s}.card:nth-child(4n){animation-delay:.12s}
+@keyframes pgcardIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+#notice{font-size:12px;margin:8px 3px 4px;min-height:0}
+#notice:empty{display:none}
+.pill-btn{border-radius:999px!important}
+@media(prefers-reduced-motion:reduce){.pg-auth-spinner,.card{animation:none!important}}
+

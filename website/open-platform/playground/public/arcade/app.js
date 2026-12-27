@@ -6,24 +6,65 @@ const scopeLabels={school:'全校',class:'班级',class_total:'班级总分'},si
 const messages={INVALID_LOGIN_TICKET:'票据失效',WEB_SESSION_EXPIRED:'登录已过期',MANIFEST_UNAVAILABLE:'版本未发布',GAME_UNAVAILABLE:'暂未开放',SCORE_BOARD_UNAVAILABLE:'暂未开放',SERVICE_UNAVAILABLE:'服务繁忙'}
 const reason=e=>messages[e?.code||e?.message]||'加载失败'
 function getRoute(){const m=/^#\/play\/([a-z0-9_]+)$/.exec(location.hash);return m&&byId.has(m[1])?m[1]:''}
-export async function boot(ticket,hadCallback){
+// Liquid glass kit (same origin /glass/glass-kit.js shipped with BFF; graceful CSS fallback).
+let glassPromise=null
+function loadGlass(){
+ if(glassPromise)return glassPromise
+ glassPromise=new Promise(resolve=>{
+  if(window.MiniHbutGlass)return resolve(window.MiniHbutGlass)
+  const s=document.createElement('script');s.src='/glass/glass-kit.js';s.async=true
+  s.onload=()=>resolve(window.MiniHbutGlass||null);s.onerror=()=>resolve(null)
+  document.head.append(s)
+  setTimeout(()=>resolve(window.MiniHbutGlass||null),3500)
+ })
+ return glassPromise
+}
+function attachGlassButtons(){
+ void loadGlass().then(kit=>{
+  if(!kit)return
+  for(const id of ['login','featured','game-back']){const el=$(id);if(!el)continue;try{kit.attachButton?.(el,{material:'clear',surface:'liquid',pull:false})}catch{}}
+  document.documentElement.dataset.glassAttached='1'
+ })
+}
+function sweepWave(){
+ const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+ if(reduce)return
+ void loadGlass().then(kit=>{
+  try{kit?.sweep?.({from:'center',colors:['#bff5d8','#67d5a0','#74c2ff','#f6de8a','#e8b88a']})}catch{}
+ })
+}
+
+export async function boot(){
  if(document.readyState==='loading')await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}))
- document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'
- // In the native container we are served from the BFF origin itself (e.g. /?container=miniapp);
- // in a normal browser visiting /arcade/ on a local dev origin also fall back to same-origin cookies.
+ const inMiniContainer=new URLSearchParams(location.search).get('container')==='miniapp'||/MiniHBUT-AppCenter\//.test(navigator.userAgent||'')
+ if(inMiniContainer)document.documentElement.dataset.miniappContainer='1'
+ try{document.documentElement.dataset.theme=localStorage.getItem('mhbut_theme')||'light'}catch{document.documentElement.dataset.theme='light'}
  const isSameOriginHost=location.origin==='https://playground.xn--vhq74jc2fzpchter27a.com'
  if(!isSameOriginHost&&!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Invalid environment')
+ const params=new URLSearchParams(location.search)
+ const initialAuthParam=params.get('auth')
+ const cameFromCallback=location.pathname==='/auth/callback'||params.has('code')||params.has('auth')
+ if(cameFromCallback||location.pathname==='/arcade'||location.pathname==='/arcade/'){
+  history.replaceState(null,'',inMiniContainer?'/?container=miniapp':'/')
+ }
+ const gate=$('pg-auth-gate')
+ const setGate=(title,sub)=>{if(!gate)return;gate.hidden=false;gate.classList.remove('leaving');apply('pg-gate-title',title);apply('pg-gate-sub',sub||'')}
+ const hideGate=(withSweep=false)=>{
+  if(!gate||gate.hidden)return
+  gate.classList.add('leaving')
+  setTimeout(()=>{gate.hidden=true},450)
+  if(withSweep)setTimeout(sweepWave,90)
+ }
  let filter='全部',scope='school',selection='hbut_stack',catalog=null,best=new Map(),active=null,rankSeq=0,loadSeq=0,routeSeq=0,requester=null,fallbackTimer=null
- const floors=new Map(),seenBoards=new Map()
- const cookieSession=createCookieSession({onChange:changed})
- const session=cookieSession
+ const seenBoards=new Map()
+ const session=createCookieSession({onChange:changed})
  const ctx=()=>session.live(),fresh=g=>ctx()&&session.epoch()===g
  function clearPlayer(){routeSeq++;clearTimeout(fallbackTimer);if(active){clearTimeout(active.timer);active.ctrl.abort();active.bridge?.close();active.frame?.remove();active=null}if($('back-dialog').open)$('back-dialog').close();$('slot').replaceChildren();$('player').hidden=true;$('lobby').hidden=false}
  function changed(kind){
   if(kind==='ready'){apply('notice','已登录');$('login').hidden=true;$('logout').hidden=false;return}
   if(kind==='logout-unconfirmed'){if(!ctx())apply('notice','已退出');return}
   loadSeq++;rankSeq++;clearPlayer();catalog=null;best=new Map();seenBoards.clear();$('ranking').replaceChildren();apply('rank-status','扫码登录');apply('coin','—');apply('level','—');apply('xp','—');apply('tasks','—');apply('tasknote','—')
-  $('login').hidden=false;$('logout').hidden=true;apply('notice',kind==='expired'?'登录已过期':'扫码登录')
+  $('login').hidden=false;$('logout').hidden=true;apply('notice',kind==='expired'?'登录已过期':'')
   if(kind!=='reset'&&getRoute())history.replaceState(null,'',location.pathname+location.search);paintCards()
  }
  function paintFilters(){const bar=$('filters');bar.replaceChildren(...sections.map(k=>{const b=node('button','',k);b.type='button';b.setAttribute('aria-pressed',String(k===filter));b.onclick=()=>{filter=k;paintFilters();paintCards()};return b}))}
@@ -86,17 +127,51 @@ export async function boot(ticket,hadCallback){
  for(const n of ['pointerdown','keydown'])window.addEventListener(n,activity,{capture:true})
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!ctx())void session.interact()})
  document.querySelector('.brand').addEventListener('click',e=>{if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();window.scrollTo({top:0,behavior:'auto'})})
- $('login').onclick=()=>{void session.login().catch(e=>apply('notice',reason(e)))}
- $('logout').onclick=()=>void session.logout();$('refresh').onclick=()=>void refresh();$('theme').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='light'?'dark':'light'}
+ $('login').onclick=()=>{setGate('正在唤起 Mini-HBUT','请在确认卡片中点击确认');void session.login().catch(e=>{hideGate();apply('notice',reason(e))})}
+ $('logout').onclick=()=>void session.logout();$('refresh').onclick=()=>void refresh();$('theme').onclick=()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=next;try{localStorage.setItem('mhbut_theme',next)}catch{}}
  $('featured').onclick=()=>choose('hbut_campus_dash',$('featured'));$('game-back').onclick=askBack;$('stay').onclick=()=>$('back-dialog').close();$('leave').onclick=leave
  for(const game of games.filter(v=>v.id!=='hbut_gomoku')){const opt=node('option','',game.name);opt.value=game.id;$('rank-game').append(opt)}$('rank-game').value=selection;$('rank-game').onchange=()=>{selection=$('rank-game').value;void rank()}
- paintFilters();paintScopes();paintCards();apply('notice',signedOut)
- // When the callback returns 200 directly (native container flow), normalize the URL to the
- // container home so iOS edge-swipe back gesture treats us as panel, not an external callback page.
- if(location.pathname==='/auth/callback'||location.pathname==='/arcade/'||location.pathname==='/arcade'){
-   history.replaceState(null,'',isSameOriginHost?'/?container=miniapp':'/')
+ paintFilters();paintScopes();paintCards();attachGlassButtons()
+
+ // Native container auto-login + confirm feedback loop:
+ // 1) probe session; 2) if authenticated, load real data and sweep in;
+ // 3) if unauthenticated in native container, auto-start login (native overlay handles progress)
+ //    and also listen to minihbut:poll-now / visibilitychange to auto-enter as soon as the session exists.
+ setGate(cameFromCallback?'授权成功，正在登录':'正在连接校园身份',cameFromCallback?'正在同步积分与排行榜…':'自动登录中，请稍候…')
+ let pollTimerId=0,entered=false
+ const tryEnter=(withSweep=true)=>{if(entered||!ctx())return;entered=true;clearInterval(pollTimerId);$('login').hidden=true;void refresh().then(()=>{hideGate(withSweep)})}
+ try{const s=await session.fetchSession();if(s){tryEnter(cameFromCallback||sweepWaveOnColdStart());await refresh();return}}catch{}
+
+ if(session.isMiniContainer()){
+  if(initialAuthParam&&initialAuthParam!=='denied'){/* keep prompting */}
+  const startPolling=()=>{
+   if(entered)return
+   clearInterval(pollTimerId)
+   pollTimerId=setInterval(async()=>{
+    if(entered||session.live())return
+    try{const s=await session.fetchSession();if(s)tryEnter(true)}catch{}
+   },1200)
+  }
+  window.addEventListener('minihbut:poll-now',()=>{void pollNow()})
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!ctx())void pollNow()})
+  window.addEventListener('focus',()=>{if(!ctx())void pollNow()})
+  let lastProbe=0
+  const pollNow=async()=>{
+   if(entered||session.live())return
+   const now=Date.now();if(now-lastProbe<500)return;lastProbe=now
+   try{const s=await session.fetchSession();if(s)tryEnter(true)}catch{}
+  }
+  startPolling()
+  hideGate()
+  apply('notice','正在自动登录…')
+  try{await session.login({auto:true})}catch{hideGate();apply('notice','点击右上角登录')}
+ }else{
+  hideGate()
+  apply('notice','')
  }
- try{const s=await session.fetchSession();if(s){await refresh()}}catch{/* unauthenticated */}
- if(!ctx()&&session.isMiniContainer()){setTimeout(()=>{if(!ctx())void session.login().catch(()=>{})},400)}
- window.addEventListener('pagehide',e=>{clearPlayer();session.dispose();if(e.persisted)apply('notice','请重新登录')},{once:true})
+ window.addEventListener('pagehide',e=>{clearInterval(pollTimerId);clearPlayer();session.dispose();if(e.persisted)apply('notice','请重新登录')},{once:true})
 }
+function sweepWaveOnColdStart(){
+ try{return !sessionStorage.getItem('mhbut_swept')&&Boolean((sessionStorage.setItem('mhbut_swept','1'),true))}catch{return false}
+}
+boot().catch(()=>{const e=document.getElementById('pg-auth-gate');if(e)e.hidden=true;const n=document.getElementById('notice');if(n)n.textContent='点击登录进入游乐场'})
