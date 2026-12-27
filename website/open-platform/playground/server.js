@@ -55,6 +55,22 @@ export async function createPlayground(options, dependencies = {}) {
   app.use('/api/web-session', cdn.router(auth))
   app.use('/api/game-platform/v1', createGameProxy({ auth, cdn, cdnEntries, localGames, upstreamOrigin: options.upstreamOrigin,
     enabledGames: ids, fetcher: dependencies.fetcher, allowInsecureLocalhost: options.allowInsecureLocalhost }))
+  // New API-only instances migrate top-level HTML navigation, never API/auth or module assets.
+  const switchValue=options.cdnRedirect ?? process.env.PLAYGROUND_CDN_REDIRECT
+  const officialHost='https://playground.xn--vhq74jc2fzpchter27a.com'
+  const redirectPages=switchValue===undefined ? !!options.apiOnly || options.publicUrl===officialHost : switchValue===true||switchValue==='1'
+  if(redirectPages)app.use((req,res,next)=>{
+    const path=req.path,dest=req.get('sec-fetch-dest')
+    if(!['GET','HEAD'].includes(req.method)||!req.get('accept')?.includes('text/html')||dest&&dest!=='document'||
+      /^\/(?:api|auth|health|assets)(?:\/|$)/.test(path)||/\.[^/]+$/.test(path)&&!path.endsWith('.html'))return next()
+    const u=new URL('/playground/',CDN_ORIGIN)
+    for(const [k,allowed] of Object.entries({theme:['light','dark'],container:['miniapp'],from:['app-center','mini-hbut','website'],lang:['zh-CN','en']})){
+      if(typeof req.query[k]==='string'&&allowed.includes(req.query[k]))u.searchParams.set(k,req.query[k])
+    }
+    const id=(/^\/games\/([a-z0-9_]+)(?:\/|$)/.exec(path)||[])[1]||req.query.game_id
+    if(typeof id==='string'&&Object.hasOwn(GAMES,id))u.hash='/play/'+id
+    return res.redirect(302,u.href)
+  })
   // 只托管审核过的第一方游戏构建产物；登录/资源 API 和静态游戏均有同一会话闸门。
   for (const [id, path] of paths) {
     app.use('/games/' + id, auth.requireSession, express.static(path, { dotfiles: 'deny', fallthrough: false,
