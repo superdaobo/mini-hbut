@@ -1,8 +1,8 @@
-import {BFF_ORIGIN,PUBLISHERS} from './config.mjs'
-import {byId,games,isNew,sections,apiBase} from './catalog.mjs'
-import {createSession} from './session.mjs'
-import {createMountBridge} from './bridge.mjs'
-import {resolveEntry} from './manifest.mjs'
+import {BFF_ORIGIN,PUBLISHERS} from './config.js'
+import {byId,games,isNew,sections,apiBase} from './catalog.js'
+import {createSession} from './session.js'
+import {createMountBridge} from './bridge.js'
+import {resolveEntry} from './manifest.js'
 const $=i=>document.getElementById(i),node=(tag,cl,t)=>{const e=document.createElement(tag);if(cl)e.className=cl;if(t!==undefined)e.textContent=t;return e}
 const num=v=>Number.isSafeInteger(v)&&v>=0?String(v):'—',apply=(id,v)=>{$(id).textContent=v}
 const scopeLabels={school:'全校',class:'班级',class_total:'班级总分'},signedOut='扫码登录'

@@ -1,4 +1,4 @@
-import {apiBase} from './catalog.mjs'
+import {apiBase} from './catalog.js'
 export class ApiError extends Error{constructor(status,code){super(code||'REQUEST_FAILED');this.status=status;this.code=code||'REQUEST_FAILED'}}
 const alias=/^wbs_[A-Za-z0-9_-]{24,128}$/
 export function createSession({origin,fetcher=fetch,now=Date.now,onChange=()=>{}}){

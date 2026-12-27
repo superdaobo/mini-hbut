@@ -1,5 +1,5 @@
-import {byId,isNew} from './catalog.mjs'
-import {ApiError} from './session.mjs'
+import {byId,isNew} from './catalog.js'
+import {ApiError} from './session.js'
 export const ns='mini-hbut:game-sdk:',RID=/^[A-Za-z0-9_-]{8,128}$/,KEY=/^[A-Za-z0-9_-]{16,128}$/
 const obj=x=>x&&typeof x==='object'&&!Array.isArray(x),fail=(status,code)=>{throw new ApiError(status,code)}
 const sku=(x,p)=>typeof x==='string'&&x.startsWith(p)&&/^[A-Za-z0-9_-]{20,160}$/.test(x)

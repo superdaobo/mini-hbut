@@ -1,4 +1,4 @@
-import {byId} from './catalog.mjs'
+import {byId} from './catalog.js'
 const fields=['channel','compat','entry_path','min_compatible_version','module_id','module_name','open_url','package_sha256','package_size','package_url','permissions','publisher_key_id','release_seq','schema_version','version']
 const part=/^[A-Za-z0-9][A-Za-z0-9._-]*$/,u64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
 export const canonical=v=>Array.isArray(v)?'['+v.map(canonical).join(',')+']':v!==null&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}':JSON.stringify(v)
