@@ -1,0 +1,16 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {createWorld,PX,W,GOAL} from '../src/world.js'
+import {createRegistryGameAdapter} from '../../../_sdk/src/index.js'
+const contract=JSON.parse(readFileSync(new URL('../../module.json',import.meta.url))).arcade_contract
+const step=(g,sec)=>{for(let i=0;i<Math.ceil(sec*60);i++)g.tick(1/60)}
+for(let seed=1;seed<=64;seed++)test('stationary seed '+seed+' must hit a visible obstacle under 10 sec and score zero',()=>{
+ const g=createWorld();g.start(seed);const first=g.state.objects[0];assert.ok(first.x>W*.8);assert.equal(PX/W<.26,true);step(g,10);assert.equal(g.state.reason,'collision');assert.equal(g.state.collisionKind,'rail');assert.equal(g.state.score,0);assert.ok(g.state.time>3500&&g.state.time<10000);assert.equal(g.result().metricValue,Math.floor(g.state.distance))
+})
+test('tap, double, no triple; land resumes; pointer/keyboard use same actions',()=>{const g=createWorld();g.start();assert.ok(g.act('jump'));step(g,.2);assert.ok(g.act('jump'));assert.equal(g.act('jump'),false);assert.ok(g.state.player.y>0);step(g,1.2);assert.equal(g.state.player.y,0);assert.ok(g.act('slide'));assert.ok(g.avatar().h<25)})
+test('same seed, time and actions give identical dynamics; different seeds create different traffic',()=>{const sample=n=>{const g=createWorld();g.start(n);let j=0;while(g.state.phase==='playing'&&j++<2200){const s=g.state,o=s.objects.find(o=>o.id.startsWith('gate')&&!o.passed&&o.x+o.w>PX-10);if(o&&o.x-PX<s.speed*.34&&o.x>PX-4){if(o.kind==='awning')g.act('slide');else if(!s.player.jumps)g.act('jump')}g.tick(1/60)}return g.snapshot()};assert.deepEqual(sample(84),sample(84));assert.notDeepEqual(sample(81),sample(83))})
+test('pause freezes world and tuning rejects unbounded controls',()=>{const g=createWorld();g.start();step(g,1);g.pause();const t=g.state.time;step(g,.8);assert.equal(g.state.time,t);assert.equal(g.act('jump'),false);g.resume();step(g,.2);assert.ok(g.state.time>t);assert.throws(()=>g.setTuning('startSpeed',-100));assert.throws(()=>g.setTuning('fake',1))})
+test('boost accelerates smoothly, is capped, cannot be started again immediately',()=>{const g=createWorld();g.start();const t=g.state.speed;assert.ok(g.act('dash'));assert.equal(g.act('dash'),false);g.tick(1/60);assert.ok(g.state.speed>t&&g.state.speed-t<1);step(g,3);assert.ok(g.state.speed<=g.tuning.maxSpeed)})
+test('new game uses registry distance_m and verified-only leaderboard; closed extra whitelist',()=>{const a=createRegistryGameAdapter(contract);assert.equal(a.metric.name,'distance_m');assert.equal(a.capabilities.legacyCompatible,false);assert.equal(a.capabilities.classicMirror,false);assert.equal(a.leaderboard.board,'verified');const g=createWorld();g.start();step(g,9);assert.deepEqual(Object.keys(g.result().extra).sort(),['comboPeak','dodges','shieldsUsed']);assert.equal(GOAL<contract.metric.max,true)})
+test('original generated track assets and every collectible stay inside logical world',()=>{const g=createWorld();g.start(34);for(let i=0;i<260;i++){g.tick(1/60);const a=g.avatar();assert.ok(a.x>=0&&a.x+a.w<W&&a.y>=0&&a.y+a.h<254);for(const o of g.state.objects)assert.ok(o.x>=0&&o.x+o.w<=W&&o.y>=0&&o.h>0)}})

@@ -134,6 +134,7 @@ export const BUILDING_DATA = {
     baseScore: 3,
     color: '#003DA5'
   },
+  waterside_pavilion: {category:'special',size:{width:2.1,depth:1.65,height:1.57},baseScore:3,color:'#4E7D78'},
   nanhu_bridge: {
     category: 'special',
     // 保留桥主题，但碰撞/落点矩形更方，避免 4x1 细长体主导坏手感

@@ -5,13 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node ../../../../node_modules/vitest/vitest.mjs run --passWithNoTests",
+    "test": "vitest run src/game && node --test tests/table.test.mjs",
     "prebuild": "node scripts/clean-dist.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },
   "devDependencies": {
-    "vite": "^8.1.3"
+    "vite": "^8.4.6",
+    "vitest": "4.1.11"
   },
   "overrides": {
     "postcss": "8.5.25"

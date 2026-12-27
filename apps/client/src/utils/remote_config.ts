@@ -545,12 +545,24 @@ const setMemoryConfig = (config: RemoteConfig): void => {
 
 const saveSnapshot = (
   normalized: RemoteConfig,
-  { emitEvent = false, previousFingerprint = null, announcementsVerified = true }: {
+  { emitEvent = false, previousFingerprint = null, announcementsVerified = true, storageAtStart }: {
     emitEvent?: boolean
     previousFingerprint?: string | null
     announcementsVerified?: boolean
+    storageAtStart?: unknown
   } = {}
 ): { saved: boolean; changed: boolean; fingerprint?: string } => {
+  const currentStorage = (() => {
+    try {
+      return globalThis.localStorage
+    } catch {
+      return undefined
+    }
+  })()
+  // 迟到响应不得覆盖另一个存储上下文（如切号/退出后、或单测切换 mock 存储后）的快照与内存缓存。
+  if (storageAtStart !== undefined && currentStorage !== storageAtStart) {
+    return { saved: false, changed: false }
+  }
   const firstVerified = announcementsVerified && remoteConfigMemory?.verifiedRemoteAnnouncements !== true
   if (announcementsVerified) normalized.verifiedRemoteAnnouncements = true
   else delete normalized.verifiedRemoteAnnouncements
@@ -784,13 +796,15 @@ export async function refreshRemoteConfigFromNetwork(
   const emitEvent = options?.emitEvent !== false
   const snapshot = loadSnapshot()
   const prevFp = snapshot ? remoteConfigFingerprint(snapshot as RemoteConfigInput) : ''
+  const storageAtStart = globalThis.localStorage
 
   try {
     const { payload } = await fetchFromRemoteUrls()
     const normalized = normalizeRemoteConfig(payload)
     const { changed } = saveSnapshot(normalized, {
       emitEvent,
-      previousFingerprint: prevFp
+      previousFingerprint: prevFp,
+      storageAtStart
     })
     return {
       config: applyAppStoreRemoteConfigClamp(normalized),
@@ -912,14 +926,17 @@ export async function fetchRemoteConfig(
 
   const task = (async (): Promise<RemoteConfig> => {
     // force 或无快照：必须等网络
+    const storageAtStart = globalThis.localStorage
     try {
       const { payload } = await fetchFromRemoteUrls()
       const normalized = normalizeRemoteConfig(payload)
       const prev = loadSnapshot()
-      saveSnapshot(normalized, {
+      const { saved } = saveSnapshot(normalized, {
         emitEvent: false,
-        previousFingerprint: prev ? remoteConfigFingerprint(prev as RemoteConfigInput) : ''
+        previousFingerprint: prev ? remoteConfigFingerprint(prev as RemoteConfigInput) : '',
+        storageAtStart
       })
+      if (!saved) return applyAppStoreRemoteConfigClamp(normalizeSnapshot(loadSnapshot() || DEFAULT_CONFIG))
       return applyDevRemoteConfigOverride(applyAppStoreRemoteConfigClamp(normalized))
     } catch {
       // 真远端失败

@@ -19,8 +19,8 @@ export const HBUT_PARKING_ADAPTER = createGameAdapter({
     seasonEligible: true,
     legacyCompatible: true
   },
-  // metric 语义：累计通关数（0 基，6 关 levels.json）；1:1 映射 Legacy max_level（§4.9）
-  metric: { name: 'cleared_levels', semantics: 'count', max: 6, label: '通关数' },
+  // metric 语义：本次实际完成的关卡数（24 个布局，服务端冻结上限 48）；1:1 映射 Legacy max_level（§4.9）
+  metric: { name: 'cleared_levels', semantics: 'count', max: 48, label: '通关数' },
   leaderboard: { board: 'classic', order: 'score_desc' },
   legacy: {
     maxLevelRule: '1:1',
@@ -29,7 +29,7 @@ export const HBUT_PARKING_ADAPTER = createGameAdapter({
   },
   result: {
     // extra 键名原样保留 camelCase，与旧 payload 逐字一致（protocol-v1.md §4.1）
-    extraKeys: ['clearedLevels', 'totalSteps', 'levelIndex']
+    extraKeys: ['clearedLevels', 'totalSteps', 'levelIndex', 'hintsUsed', 'undosUsed', 'stars']
   }
 })
 

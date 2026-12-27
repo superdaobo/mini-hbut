@@ -42,6 +42,19 @@ describe('remote config snapshot persistence', () => {
     vi.unstubAllGlobals()
   })
 
+  it('rejects a late background refresh when storage context changed', async () => {
+    let release: ((value: unknown) => void) | undefined
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { release = resolve })))
+    const { refreshRemoteConfigFromNetwork } = await import('./remote_config')
+    const pending = refreshRemoteConfigFromNetwork({ emitEvent: false })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const nextStorage = createMemoryStorage()
+    vi.stubGlobal('localStorage', nextStorage)
+    release?.({ ok: true, json: async () => ({ announcements: { ticker: [], pinned: [], list: [{ id: 'late' }], confirm: [] } }) })
+    await pending
+    expect(nextStorage.getItem(SNAPSHOT_KEY)).toBeNull()
+  })
+
   it('prefers existing snapshot over package fallback and does not overwrite with package', async () => {
     const snapshotCfg = {
       announcements: { pinned: [], ticker: [], list: [], confirm: [] },

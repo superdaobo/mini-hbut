@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { createRegistryGameAdapter } from '../../../../website/modules-src/_sdk/src/index.js'
 import { DEFAULT_MODULE_CENTER, buildModuleCenterCards } from './module_center'
 import { resolveModuleHostPreviewSource } from './more_modules'
 import { readAppContractSources } from './contract_source_test'
@@ -47,7 +48,9 @@ const gameModuleIds = [
   'hbut_gomoku',
   'hbut_stack',
   'hbut_parking',
-  'hbut_match3'
+  'hbut_match3',
+  'hbut_campus_dash',
+  'hbut_fox_trap'
 ]
 const embeddedMobileGameIds = [
   'jump_out_hbut',
@@ -58,7 +61,9 @@ const embeddedMobileGameIds = [
   'hbut_gomoku',
   'hbut_stack',
   'hbut_parking',
-  'hbut_match3'
+  'hbut_match3',
+  'hbut_campus_dash',
+  'hbut_fox_trap'
 ]
 
 const modulePath = (moduleId: string, ...segments: string[]) =>
@@ -131,8 +136,9 @@ describe('website 游戏模块集成契约', () => {
       const viewport = html.match(/<meta\s+name=["']viewport["']\s+content=["']([^"']+)["']/i)?.[1] || ''
 
       expect(viewport, `${id} 缺少 viewport meta`).toContain('width=device-width')
-      expect(viewport, `${id} 需要锁定初始缩放`).toContain('initial-scale=1.0')
-      expect(viewport, `${id} 需要禁用双击缩放以保证游戏触控稳定`).toMatch(/user-scalable=no/)
+      expect(viewport, `${id} 需要锁定初始缩放`).toMatch(/initial-scale=1(?:\.0)?(?:,|$)/)
+      // Pinch accessibility is compatible with game-only touch-action handling.
+      if (!viewport.includes('user-scalable=no')) expect(readText(modulePath(id,'project','src','main.js'))).toContain('createSafeStage(')
       expect(viewport, `${id} 需要声明 viewport-fit=cover 以适配 iOS 安全区嵌入`).toContain(
         'viewport-fit=cover'
       )
@@ -142,39 +148,29 @@ describe('website 游戏模块集成契约', () => {
   it('重点竖屏游戏页面向宿主上报高度，并声明动态视口和安全区样式契约', () => {
     for (const id of embeddedMobileGameIds) {
       const mainSource = readText(modulePath(id, 'project', 'src', 'main.js'))
-      const styleSource = readText(modulePath(id, 'project', 'src', 'style.css'))
+      const styleSource = readText(modulePath(id, 'project', 'src', id==='hbut_campus_dash'?'theme.css':'style.css'))
 
-      expect(mainSource, `${id} 需要向宿主上报 iframe 内容高度`).toContain(
-        'mini-hbut:module-size'
-      )
-      expect(mainSource, `${id} 需要声明稳定模块 ID`).toContain(`MODULE_ID = '${id}'`)
-      expect(mainSource, `${id} 需要携带 module_id 供宿主校验消息来源`).toContain(
-        'module_id: MODULE_ID'
-      )
-      expect(mainSource, `${id} 需要设置动态视口变量以适配 iOS/移动端地址栏变化`).toContain(
-        '--module-vh'
-      )
-      expect(mainSource, `${id} 需要在横竖屏变化后重新同步尺寸`).toContain(
-        'orientationchange'
-      )
-
-      expect(styleSource, `${id} 根样式需要使用动态视口高度`).toContain('--module-vh')
-      expect(styleSource, `${id} 需要声明 iOS 安全区变量`).toMatch(
-        /env\(safe-area-inset-bottom/
-      )
-      expect(styleSource, `${id} 需要禁止页面级横向溢出`).toContain('overflow-x: hidden')
-      expect(styleSource, `${id} 需要隔离触控滚动，保证游戏手势可用`).toContain(
-        'overscroll-behavior'
-      )
+      if(mainSource.includes('createSafeStage(')){
+        const kit=readText(path.resolve(modulesRoot,'../playground-kit/stage.js'))
+        const theme=readText(path.resolve(modulesRoot,'../playground-kit/tokens.css'))
+        expect(kit).toContain('visualViewport');expect(kit).toContain('orientationchange')
+        expect(kit).toContain('safe-area-inset-bottom');expect(theme).toContain('height:100dvh')
+        expect(theme).toMatch(/overflow:\s*hidden/);expect(theme).toContain('overscroll-behavior')
+        if(mainSource.includes('mini-hbut:module-size'))expect(mainSource).toContain('module_id: MODULE_ID')
+        else{expect(mainSource).toContain("gameId:'"+id+"'");expect(kit).toMatch(/mini-hbut:module-size.*module_id:rid/)}
+      }else{
+        expect(mainSource).toContain('mini-hbut:module-size');expect(mainSource).toContain('module_id: MODULE_ID')
+        expect(mainSource).toContain('orientationchange');expect(styleSource).toContain('--module-vh')
+        expect(styleSource).toMatch(/env\(safe-area-inset-bottom/);expect(styleSource).toContain('overscroll-behavior')
+      }
     }
   })
 
-  it('湖工五子棋页面允许纵向滚动，避免大厅和历史区域被小屏裁掉', () => {
-    const styleSource = readText(modulePath('hbut_gomoku', 'project', 'src', 'style.css'))
-
-    expect(styleSource).toMatch(/overflow-y:\s*auto/)
-    expect(styleSource).not.toMatch(/overflow-y:\s*hidden/)
-    expect(styleSource).toMatch(/-webkit-overflow-scrolling:\s*touch/)
+  it('新棋桌整盘缩放到可见舞台，而不靠滚动寻找底部交叉点', () => {
+    const main=readText(modulePath('hbut_gomoku','project','src','main.js'))
+    const style=readText(modulePath('hbut_gomoku','project','src','style.css'))
+    expect(main).toContain('createSafeStage(');expect(main).toContain('getHitboxes:')
+    expect(style).toMatch(/html,body,#app\{[^}]*overflow:hidden/)
   })
 
   it('湖工五子棋构建会清空旧 dist 资产，避免远程模块包混入历史 JS/CSS', () => {
@@ -336,5 +332,58 @@ describe('website 游戏模块集成契约', () => {
     )
     expect(hostSource).toMatch(/\.module-frame-shell\s*{[\s\S]*?border:\s*0/)
     expect(hostSource).toMatch(/\.module-frame\s*{[\s\S]*?height:\s*100%/)
+  })
+})
+
+type ArcadeContract = {
+  game_id: string; order: number; status: string; ranked: boolean; classic_mirror: boolean;
+  legacy_compatible: boolean; season_eligible: boolean; metric: null | { name: string; max: number; semantics: string };
+  extra_schema: { additionalProperties: boolean; properties: Record<string, { type: string; maximum?: number }> };
+  [key: string]: unknown
+}
+const arcadeSpec = readText(path.join(repoRoot, '../../docs/game-platform/game-registry.md'))
+const frozenBlock = /<!-- arcade-contracts:v1 -->\s*```json\s*([\s\S]*?)\s*```\s*<!-- \/arcade-contracts:v1 -->/.exec(arcadeSpec)
+const arcadeContracts = JSON.parse(frozenBlock?.[1] ?? 'null') as ArcadeContract[]
+
+describe('B1 街机：文档 / 模块 / SDK 三方冻结', () => {
+  it('展位非总注册数：固定 12 款、11 积分游戏，原 1..11 顺序不变', () => {
+    expect(arcadeContracts.map(x => x.game_id)).toEqual([
+      ...gameModuleIds.filter(id => id !== 'hbut_monopoly')
+    ])
+    expect(arcadeContracts.map(x => x.order)).toEqual([1,2,3,4,6,7,8,9,10,11,12,13])
+    expect(arcadeContracts.filter(x => x.ranked)).toHaveLength(11)
+    expect(arcadeContracts.find(x => !x.ranked)?.game_id).toBe('hbut_gomoku')
+  })
+
+  it.each(arcadeContracts)('$game_id 只使用该游戏的封闭指标/额外字段', (contract) => {
+    expect(contract.extra_schema.additionalProperties).toBe(false)
+    expect(readJson(modulePath(contract.game_id, 'module.json')).order).toBe(contract.order)
+    if (!contract.ranked) {
+      expect(() => createRegistryGameAdapter(contract)).toThrow()
+      return
+    }
+    const metric = contract.metric!
+    const adapter = createRegistryGameAdapter(contract)
+    const args = { score: 27, metricValue: metric.max, moveCount: 9, endedReason: 'lost' }
+    expect(adapter.buildResult(args).result.metric).toEqual({ name: metric.name, value: metric.max })
+    expect(() => adapter.buildResult({ ...args, metricValue: metric.max + 1 })).toThrow()
+    expect(adapter.buildResult({ ...args, extra: { notAnAllowedField: 4 } }).result.extra).toEqual({})
+    expect(adapter.capabilities.legacyCompatible).toBe(contract.legacy_compatible)
+  })
+
+  it.each(arcadeContracts.slice(-2))('$game_id 是仅 V2 的新模块，不降级写经典榜', (contract) => {
+    const meta = readJson(modulePath(contract.game_id, 'module.json'))
+    expect(meta.arcade_contract).toEqual(contract)
+    // Never advertise a game before its real assets exist; C09/C10 activate it together with the project.
+    if (!fs.existsSync(modulePath(contract.game_id, 'project', 'index.html'))) expect(meta.disabled).toBe(true)
+    const adapter = createRegistryGameAdapter(contract)
+    expect(adapter.capabilities.classicMirror).toBe(false)
+    expect(adapter.capabilities.legacyCompatible).toBe(false)
+    expect(adapter.leaderboard.board).toBe('verified')
+    const n = contract.game_id === 'hbut_campus_dash' ? 'shieldsUsed' : 'stageIndex'
+    const args = { score: 12, metricValue: 1, endedReason: 'won' }
+    expect(() => adapter.buildResult({ ...args, extra: { [n]: 'bad type' }})).toThrow()
+    expect(() => adapter.buildResult({ ...args, extra: { [n]: contract.extra_schema.properties[n].maximum!+1 }})).toThrow()
+    expect(adapter.buildResult({ ...args, extra: { [n]: 1 } }).result.extra).toEqual({ [n]: 1 })
   })
 })

@@ -29,8 +29,6 @@ const repoRoot = resolve(process.cwd(), '../..')
 const read = (path: string) => readFileSync(resolve(repoRoot, path), 'utf8')
 
 const MAIN = 'website/modules-src/hbut_parking/project/src/main.js'
-const ADAPTER = 'website/modules-src/hbut_parking/project/src/utils/game_sdk_adapter.js'
-const GAME = 'website/modules-src/hbut_parking/project/src/game/parking.js'
 const LEGACY_RANK = 'website/modules-src/hbut_parking/project/src/utils/game_rank.js'
 
 const TICKET = 'gpt_abcdefghijklmnopqrstuvwx'
@@ -124,7 +122,7 @@ describe('hbut_parking adapter 语义（registry §3 / §4.9 冻结值）', () =
   it('gameId / metric / capabilities / ended_reason / extraKeys 与 registry 一致', () => {
     expect(HBUT_PARKING_ADAPTER.gameId).toBe('hbut_parking')
     expect(HBUT_PARKING_ADAPTER.displayName).toBe('湖工挪车')
-    expect(HBUT_PARKING_ADAPTER.metric).toMatchObject({ name: 'cleared_levels', semantics: 'count', max: 6 })
+    expect(HBUT_PARKING_ADAPTER.metric).toMatchObject({ name: 'cleared_levels', semantics: 'count', max: 48 })
     expect(HBUT_PARKING_ADAPTER.capabilities).toMatchObject({
       ranked: true,
       multiplayer: false,
@@ -137,10 +135,10 @@ describe('hbut_parking adapter 语义（registry §3 / §4.9 冻结值）', () =
     // 1:1 换算（不写 fromLegacyMaxLevel/toLegacyMaxLevel 即 SDK 默认恒等）
     expect(HBUT_PARKING_ADAPTER.legacy.maxLevelRule).toBe('1:1')
     expect(HBUT_PARKING_ADAPTER.endedReasonMap).toEqual({ won: 'cleared' })
-    expect(HBUT_PARKING_ADAPTER.extraKeys).toEqual(['clearedLevels', 'totalSteps', 'levelIndex'])
+    expect(HBUT_PARKING_ADAPTER.extraKeys).toEqual(['clearedLevels', 'totalSteps', 'levelIndex','hintsUsed','undosUsed','stars'])
   })
 
-  it('maxLevel 1:1 → metric.value；超过 6 本地即拒（风控上限）', () => {
+  it('maxLevel 1:1 → metric.value；超过 48 本地即拒（风控上限）', () => {
     const { result } = HBUT_PARKING_ADAPTER.buildResult(WIN_INPUT)
     expect(result).toEqual({
       schema_version: 1,
@@ -151,7 +149,7 @@ describe('hbut_parking adapter 语义（registry §3 / §4.9 冻结值）', () =
       extra: { clearedLevels: 6, totalSteps: 42, levelIndex: 5 }
     })
     // metric.max = 6：7 关不存在，异常路径也必须本地拦截（避免服务端 QUARANTINED）
-    expect(() => HBUT_PARKING_ADAPTER.buildResult({ ...WIN_INPUT, maxLevel: 7, extra: {} })).toThrowError()
+    expect(() => HBUT_PARKING_ADAPTER.buildResult({ ...WIN_INPUT, maxLevel: 49, extra: {} })).toThrowError()
   })
 
   it('extra 是白名单：未声明键被静默丢弃且记录在 diagnostics.droppedExtraKeys', () => {
@@ -199,63 +197,45 @@ describe('hbut_parking 接入形态守卫（main.js 已替换 3 处调用）', (
   })
 
   it('adapter 声明文件保留 registry 冻结取值（防止被再次改写/抹平）', () => {
-    const source = read(ADAPTER)
-    expect(source).toContain("gameId: 'hbut_parking'")
-    expect(source).toContain("name: 'cleared_levels'")
-    expect(source).toContain('max: 6')
-    expect(source).toContain("endedReasonMap: { won: 'cleared' }")
-    expect(source).toContain("extraKeys: ['clearedLevels', 'totalSteps', 'levelIndex']")
+    expect(HBUT_PARKING_ADAPTER.metric).toMatchObject({name:'cleared_levels',max:48})
+    expect(HBUT_PARKING_ADAPTER.endedReasonMap.won).toBe('cleared')
+    expect(HBUT_PARKING_ADAPTER.extraKeys).toEqual(['clearedLevels','totalSteps','levelIndex','hintsUsed','undosUsed','stars'])
   })
 
-  it('「只有通关（won）才提交」保持：唯一 finish 调用点由 status === won 守卫', () => {
-    const source = read(MAIN)
-    // 唯一触发点：maybeSubmitTerminal 内 won 判定（失败/进行中一律不提交）
-    expect(source).toContain("if (state.status !== 'won' || terminalResult) return")
-    expect(source).toContain('void submitTerminalScore(terminalResult)')
-    expect(source.match(/\.finish\(/g)).toHaveLength(1)
-    // 状态机层：挪车只有 playing / won，不存在 lost 分支
-    const gameSource = read(GAME)
-    expect(gameSource).toContain("status: 'playing'")
-    expect(gameSource).toContain("status: 'won'")
-    expect(gameSource).not.toMatch(/status:\s*'lost'/)
+  it('通关关卡才提交：中间关与全通关结算，练习关与 0 关不结算，单一 finish 调用点', () => {
+    const s=read(MAIN)
+    expect(s).toContain("if((s.reason==='won'||s.reason==='level-cleared')&&!written)void settle()")
+    expect(s).toContain('if(!r||s.cleared<1)return')
+    expect(s).toContain('written=true')
+    expect(s.match(/\.finish\(/g)).toHaveLength(1)
   })
 
   it('提交数值语义逐字保留（score 公式 / maxLevel / moveCount / durationMs 只取一次）', () => {
-    const source = read(MAIN)
-    expect(source).toContain('score: computeParkingScore({')
-    expect(source).toContain('clearedLevels: state.clearedLevels,')
-    expect(source).toContain('totalSteps: state.totalSteps,')
-    expect(source).toContain('maxLevel: state.clearedLevels || state.levelNumber || 1,')
-    expect(source).toContain('moveCount: state.totalSteps,')
-    expect(source).toContain('durationMs: duration')
-    expect(source).toContain('clearedLevels: state.clearedLevels,')
-    expect(source).toContain('levelIndex: state.levelIndex')
-    // 旧代码在提交路径调用两次 durationMs()；迁移后只取一次并复用同一时刻（指南 §8 特别要求）
-    expect(source.match(/const duration = durationMs\(\)/g)).toHaveLength(1)
-    expect(source.match(/durationMs: duration\b/g)).toHaveLength(2)
+    const s=read(MAIN)
+    expect(s).toContain("score:s.score,maxLevel:s.cleared,durationMs:Math.round(s.time),moveCount:s.totalCells,endedReason:'won'")
+    expect(s).toMatch(/extra:\{clearedLevels:s\.cleared,totalSteps:s\.totalCells,levelIndex:s\.levelIndex/)
+    expect(s).toContain('stars:')
   })
 
   it('重开一局 = 新 run（SDK 生成 run_id，replaceActive 替换旧 run）', () => {
-    const source = read(MAIN)
-    expect(source).toContain('run = sdkGame.startRun({ replaceActive: true })')
-    expect(source).toContain('let run = sdkGame.startRun()')
+    const s=read(MAIN)
+    expect(s).toContain('run?.abandon?.();run=null;written=false')
+    expect(s).toContain("if(mode==='campaign'&&!local)run=sdkGame.startRun({replaceActive:true})")
   })
 
   it('排行榜入口跟随最终模式：ready 后刷新 + standalone 隐藏，且不用顶层 await', () => {
-    const source = read(MAIN)
-    expect(source).toContain('applyRankAvailability')
-    expect(source).toContain('void sdkGame.ready.then(')
-    expect(source).not.toMatch(/^\s*await\s+sdkGame\.ready/m)
+    const s=read(MAIN)
+    expect(s).toContain("if(local||sdkGame.mode==='standalone')")
+    expect(s).toContain("sdkGame.leaderboard({scope:'school',board:'classic'")
+    expect(s).toContain('if(k!==panelNonce)return')
   })
 
   it('保留宿主高度上报 / 动态视口 / 安全渲染异常文本（冻结契约）', () => {
-    const source = read(MAIN)
-    expect(source).toContain('mini-hbut:module-size')
-    expect(source).toContain('module_id: MODULE_ID')
-    expect(source).toContain('--module-vh')
-    expect(source).toContain('orientationchange')
-    expect(source).toContain("content.innerHTML = '<div class=\"leaderboard-error\"></div>'")
-    expect(source).toContain('errorBox.textContent')
+    const s=read(MAIN),kit=read('website/playground-kit/stage.js')
+    expect(s).toContain("gameId:'hbut_parking'")
+    expect(kit).toMatch(/mini-hbut:module-size.*module_id:rid/)
+    expect(kit).toContain('orientationchange')
+    expect(s).toContain('body.textContent=o.success')
   })
 
   it('main.js 不把学号等身份字段写进任何请求体（actor 只来自服务端）', () => {

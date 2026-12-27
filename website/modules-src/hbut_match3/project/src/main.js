@@ -1,465 +1,110 @@
 import './style.css'
-import {
-  MOVE_LIMIT,
-  TILE_TYPES,
-  createInitialMatch3State,
-  restartMatch3Game,
-  selectCell,
-  swipeFromCell
-} from './game/match3.js'
-import { MiniHBUTGame, readLegacyModuleContext } from '../../../_sdk/src/index.js'
-import { HBUT_MATCH3_ADAPTER } from './utils/game_sdk_adapter.js'
+import {MiniHBUTGame} from '../../../_sdk/src/index.js'
+import {HBUT_MATCH3_ARCADE_ADAPTER as HBUT_MATCH3_ADAPTER} from './utils/game_sdk_adapter.js'
+import {createHUD,createSafeStage,createAudio,createFixedLoop,installDebug} from '../../../../playground-kit/index.js'
+import {start,move,legal,near,N} from './game/pantry.js'
+import {TUNING,tune,order,TITLES,KINDS,CHAPTERS} from './game/recipes.js'
+import artUrl from './assets/tea-tray.svg?url&no-inline'
 
 const MODULE_ID = 'hbut_match3'
-const app = document.getElementById('app')
-
-// SDK 句柄：同步创建（Host 握手 / ticket 兑换在后台进行），不阻塞渲染与玩法
 const sdkGame = MiniHBUTGame.create({ gameId: MODULE_ID, adapter: HBUT_MATCH3_ADAPTER })
-// 同步预判能力：有 ticket 或旧版上下文（student_id + rank_api）时为 true，行为与旧 canUseGameRank 一致
-let rankEnabled = sdkGame.capabilities.canSubmit
-let leaderboardAvailable = sdkGame.capabilities.leaderboard
-// 班级上下文只用于选择默认榜单 scope（展示用途，不参与身份判定）
-const launchContext = readLegacyModuleContext({ gameId: MODULE_ID })
-const typeMap = new Map(TILE_TYPES.map((item) => [item.id, item]))
-
-let state = createInitialMatch3State({ seed: 42 })
-// run 生命周期由 SDK 管理（run_id 生成、幂等、降级、pending 重试）
-let run = sdkGame.startRun()
-let lastTerminalStatus = ''
-let lastSubmitUiStatus = ''
-let currentLeaderboardScope = launchContext.className ? 'class' : 'school'
-/** pointer 手势：点击双选 / 滑动交换 */
-let boardGesture = null
-const SWIPE_THRESHOLD_PX = 28
-
-function syncViewport() {
-  const viewportHeight = window.visualViewport?.height || window.innerHeight || document.documentElement.clientHeight
-  document.documentElement.style.setProperty('--module-vh', `${viewportHeight * 0.01}px`)
-  notifyHostHeight()
+const q=new URLSearchParams(location.search),app=document.querySelector('#app'),audio=createAudio(),t={...TUNING}
+const hud=createHUD(app,{gameName:'茶话会消消乐'}),stage=createSafeStage(app,{width:330,height:382}),S=stage.element
+const make=(tag,cls,p,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;p.append(n);return n}
+const hero=make('div','ticket',S),head=make('div','ticket-heading',hero),edition=make('small','',head),title=make('strong','',head),meter=make('span','order-meter',hero)
+head.hidden=true
+const tray=make('div','tray',S);tray.setAttribute('role','group');tray.setAttribute('aria-label','六乘六点心盘')
+const iconIds=['cup','ginkgo','book','cake','coffee','kite'],slots=[],NS='http://www.w3.org/2000/svg'
+for(let i=0;i<N*N;i++){const b=make('button','tile',tray);b.type='button';b.dataset.idx=i
+ const svg=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');svg.setAttribute('viewBox','0 0 64 64');svg.setAttribute('aria-hidden','true');svg.append(use);b.append(svg)
+ const badge=make('i','sigil',b);slots.push({b,use,badge})}
+const steam=make('div','steamfx',S);steam.setAttribute('aria-hidden','true');const reduce=matchMedia('(prefers-reduced-motion:reduce)')
+function sparks(f){steam.replaceChildren();if(reduce.matches||!f||f.wave<2&&!f.created.length)return;for(let j=0;j<Math.min(12,f.clear.length*2);j++){const k=f.clear[j%f.clear.length],n=make('i','',steam);n.style.left=((k%N+.5)*100/N)+'%';n.style.top=((Math.floor(k/N)+.5)*100/N)+'%';n.style.setProperty('--dx',(j%2?-8:9)+'px');n.style.setProperty('--dy',(-9-j%4*4)+'px')}}
+const foot=make('p','tagline',S),ctrl=make('div','controls',app);ctrl.dataset.pgControls=''
+const btn=(id,txt)=>{const b=make('button','',ctrl,txt);b.type='button';b.id=id;return b}
+const prev=btn('prev','‹'),primary=btn('primary','开始接单'),next=btn('next','›'),modeButton=btn('mode','无尽'),hint=btn('hint','提示'),mute=btn('mute','声')
+prev.setAttribute('aria-label','上一张订单');next.setAttribute('aria-label','下一张订单');mute.setAttribute('aria-label','切换声音')
+let retryable=false;
+let seed=(q.has('seed')?Number(q.get('seed')):Math.floor(Math.random()*2147483647))>>>0,selectedLevel=0,endless=false,state=start(seed),phase='intro',selected=-1,focusIndex=0,elapsed=0,idle=0,busy=0,frames=[],frame=null,hinted=[],warning=[],dbg,generation=0,run=null,lastTerminalStatus='',rank=Boolean(sdkGame.capabilities.leaderboard),muted=false,receipt='',lastHint=0
+const spName={row:'横线焙炉',column:'竖线焙炉',cross:'十字焙炉',rainbow:'彩虹茶壶'}
+function sig(type,data={}){dbg?.emit(type,data)}
+function showBoard(){
+ const b=frame?.before||state.board;for(let i=0;i<b.length;i++){const cell=slots[i],v=b[i],glyph=v.special==='row'?'↔':v.special==='column'?'↕':v.special==='cross'?'✣':v.special==='rainbow'?'✳':''
+  if(cell.b.dataset.kind!==String(v.type)){cell.use.setAttribute('href',artUrl+'#tea-'+iconIds[v.type]);cell.b.dataset.kind=v.type}
+  cell.b.dataset.special=v.special;cell.badge.textContent=glyph;cell.b.disabled=phase!=='playing';cell.b.setAttribute('aria-label',(Math.floor(i/N)+1)+'行'+(i%N+1)+'列 '+KINDS[v.type]+(v.special?' '+spName[v.special]:''))
+  cell.b.classList.toggle('sel',selected===i);cell.b.classList.toggle('neighbor',near(selected,i));cell.b.classList.toggle('hinted',hinted.includes(i));cell.b.classList.toggle('invalid',warning.includes(i));cell.b.classList.toggle('clearing',!!frame?.clear.includes(i));cell.b.tabIndex=i===focusIndex?0:-1
+ }
+ tray.classList.toggle('chain',!!frame&&frame.wave>=2)
 }
-
-function notifyHostHeight() {
-  if (typeof window === 'undefined' || window.parent === window) return
-  requestAnimationFrame(() => {
-    const height = Math.max(
-      document.documentElement.scrollHeight,
-      document.documentElement.offsetHeight,
-      document.body.scrollHeight,
-      document.body.offsetHeight,
-      window.visualViewport?.height || 0
-    )
-    window.parent.postMessage(
-      {
-        type: 'mini-hbut:module-size',
-        moduleId: MODULE_ID,
-        module_id: MODULE_ID,
-        height
-      },
-      '*'
-    )
-  })
+function lineup(){
+ const recipe=phase==='intro'?order(selectedLevel,t):state.recipe
+ edition.textContent=''
+ title.textContent=''
+ meter.textContent=phase==='intro'?'第 '+(selectedLevel+1)+' 关':state.orderMade?'✓ 达成':Object.entries(recipe.targets).map(([k,n])=>KINDS[k]+' '+Math.min(n,state.collected[k])+'/'+n).join('  ')
+ const intro=phase==='intro';prev.hidden=next.hidden=true;primary.hidden=modeButton.hidden=!intro;hint.hidden=true;mute.hidden=true
+ modeButton.textContent=endless?'关卡':'无尽';primary.textContent='开始';ctrl.hidden=phase==='paused'||phase==='result'
+ hud.update({phase,score:state.score,level:'余 '+state.movesLeft+' 步',hint:''})
+ foot.textContent=(!intro&&frame&&frame.wave>1)?('×'+frame.wave):''
+ showBoard()
 }
-
-function showSubmitStatus(status, text = '') {
-  lastSubmitUiStatus = status || ''
-  const el = document.getElementById('submit-status')
-  if (!el) return
-  switch (status) {
-    case 'uploading':
-      el.textContent = '正在上传成绩...'
-      el.className = 'submit-status uploading'
-      el.onclick = null
-      break
-    case 'success':
-      el.textContent = text || '✓ 成绩已上传'
-      el.className = 'submit-status success'
-      el.onclick = null
-      setTimeout(() => {
-        if (el.classList.contains('success')) {
-          el.textContent = ''
-          el.className = 'submit-status'
-          lastSubmitUiStatus = ''
-        }
-      }, 3000)
-      break
-    case 'failed':
-      el.textContent = text || '上传失败，点此重试'
-      el.className = 'submit-status failed'
-      el.onclick = () => {
-        void retrySubmit()
-      }
-      break
-    default:
-      el.textContent = ''
-      el.className = 'submit-status'
-      el.onclick = null
-  }
+function nextWave(){frame=frames.shift()||null;sparks(frame);busy=frame?t.waveMs:0;if(frame){audio.play(frame.wave>1?'combo':'good',frame.wave>1?1:.6);sig('wave',{chain:frame.wave,removed:frame.clear.length,specials:frame.created.map(x=>x[1])});if(frame.wave===2)hud.combo('茶香连锁 ×'+state.chain)}lineup();if(!frame&&state.status==='lost'&&phase==='playing')end()}
+function activeSwap(a,b){if(phase!=='playing'||busy>0||!near(a,b))return
+ const res=move(state,a,b,t);selected=-1;hinted=[];warning=[];idle=0;sig('input',{a,b,accepted:res.ok})
+ if(!res.ok){warning=[a,b];busy=Math.round(t.waveMs*.7);audio.play('tap',.45);lineup();return}
+ frames=res.frames;sig('score',{score:state.score});if(res.made){sig('order',{level:state.level,ordersCleared:state.ordersCleared});hud.combo('订单已奉上')}
+ nextWave()
 }
-
-/** 结算后统一更新提交状态（SDK 已把三种模式归一为同一 outcome） */
-function applySubmitOutcome(outcome) {
-  rankEnabled = sdkGame.capabilities.canSubmit
-  leaderboardAvailable = sdkGame.capabilities.leaderboard
-  applyRankAvailability()
-  if (outcome?.success) {
-    showSubmitStatus('success', outcome.uploaded ? '✓ 成绩已上传' : outcome.message || '成绩已记录')
-    return
-  }
-  showSubmitStatus('failed', outcome?.retryable ? '上传失败，点此重试' : '本局成绩仅本地保留')
+function pick(i){if(phase!=='playing'||busy>0)return;focusIndex=i;idle=0;hinted=[];if(i===selected){selected=-1;lineup();return}
+ if(near(selected,i))activeSwap(selected,i);else{selected=i;lineup()}}
+let down=null
+tray.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-idx]');if(!b||phase!=='playing'||!e.isPrimary||e.button)return;down={i:Number(b.dataset.idx),x:e.clientX,y:e.clientY,id:e.pointerId};try{tray.setPointerCapture(e.pointerId)}catch{}})
+tray.addEventListener('pointerup',e=>{if(!down||down.id!==e.pointerId)return;const d=down;down=null;const dx=e.clientX-d.x,dy=e.clientY-d.y
+ if(Math.max(Math.abs(dx),Math.abs(dy))>=t.swipePx){const step=Math.abs(dx)>Math.abs(dy)?Math.sign(dx):N*Math.sign(dy);activeSwap(d.i,d.i+step)}else pick(d.i)})
+tray.addEventListener('pointercancel',()=>{down=null});tray.addEventListener('click',e=>{if(e.detail===0&&e.target.closest('[data-idx]'))pick(Number(e.target.closest('[data-idx]').dataset.idx))})
+tray.addEventListener('keydown',e=>{if(phase!=='playing')return;const d={ArrowRight:1,ArrowLeft:-1,ArrowUp:-N,ArrowDown:N}[e.key];if(d!==undefined&&near(focusIndex,focusIndex+d)){e.preventDefault();focusIndex+=d;slots[focusIndex].b.focus();showBoard()}})
+function getHint(){if(phase!=='playing'||busy)return;hinted=legal(state.board)[0]||[];selected=-1;idle=0;lastHint++;showBoard();sig('hint',{uses:lastHint})}
+function initReceipt(){let run = sdkGame.startRun();return run}
+function begin(nextSeed){retryable=false;void audio.unlock();seed=nextSeed===undefined?(Math.imul(seed,1664525)+1013904223)>>>0:nextSeed>>>0;generation++;state=start(seed,selectedLevel,endless,t);phase='playing';selected=-1;focusIndex=0;idle=elapsed=busy=0;frame=null;frames=[];warning=[];hinted=[];lastHint=0;receipt='';lastTerminalStatus=''
+ if(!run)run=initReceipt();else run = sdkGame.startRun({ replaceActive: true })
+ hud.clearOverlay();lineup();loop.resume();sig('restart',{seed});sig('phase',{phase})}
+function applyRankAvailability(){rank=Boolean(sdkGame.capabilities.leaderboard)}
+void sdkGame.ready.then(applyRankAvailability).catch(()=>{})
+function result(){hud.showResult({title:state.orderMade?'通关':'本局结束',reason:'',score:state.score,reward:receipt?'✓':'',leaderboard:rank})
+ if(!endless){const actions=app.querySelector('[data-pg-overlay] [data-pg-actions]');if(actions){const b=make('button','',actions,state.orderMade?'下一关':'选关');b.type='button';b.dataset.pgAction='order-picker';b.onclick=()=>returnMenu()}}
+ if(retryable){const actions=app.querySelector('[data-pg-overlay] [data-pg-actions]');if(actions){const b=make('button','',actions,'重试本局上传');b.type='button';b.dataset.pgAction='retry-score';b.onclick=async()=>{if(!retryable)return;retryable=false;b.disabled=true;const g=generation
+   try{const r=await run.retry();if(g!==generation||phase!=='result')return;retryable=Boolean(r?.retryable&&!r?.uploaded);receipt=r?.uploaded?'✓ 已结算':'待确认'}catch{if(g!==generation||phase!=='result')return;receipt='待确认';retryable=true}result()}}}
 }
-
-async function submitTerminalScore(endedReason) {
-  if (!rankEnabled) return
-  showSubmitStatus('uploading')
-  try {
-    // 只有步数耗尽（lost）会走到这里；maxLevel 保持历史硬编码 1（adapter 负责折算 metric.value=0）
-    const outcome = await run.finish({
-      score: state.score,
-      maxLevel: 1,
-      durationMs: Math.max(0, Date.now() - run.startedAt),
-      moveCount: state.moveLimit - state.movesLeft,
-      endedReason,
-      extra: {
-        movesLeft: state.movesLeft,
-        chainPeak: state.chainPeak,
-        moveLimit: state.moveLimit
-      }
-    })
-    applySubmitOutcome(outcome)
-  } catch (error) {
-    console.warn('[hbut_match3] rank submit failed', error?.code || error)
-    showSubmitStatus('failed')
-  }
-}
-
-async function retrySubmit() {
-  if (!rankEnabled || !run) return
-  showSubmitStatus('uploading')
-  try {
-    // SDK 内部复用同一 pending payload，保证服务端 content_hash 稳定
-    applySubmitOutcome(await run.retry())
-  } catch (error) {
-    console.warn('[hbut_match3] rank retry failed', error?.code || error)
-    showSubmitStatus('failed')
-  }
-}
-
-/** 排行榜可用性跟随最终模式（standalone 时隐藏入口） */
-function applyRankAvailability() {
-  const button = document.getElementById('leaderboard-button')
-  if (button) button.hidden = !leaderboardAvailable
-}
-
-function setupLeaderboard() {
-  if (!rankEnabled) return
-  const overlay = document.getElementById('leaderboard-overlay')
-  const openBtn = document.getElementById('leaderboard-button')
-  const closeBtn = document.getElementById('leaderboard-close')
-  openBtn?.addEventListener('click', () => {
-    if (overlay) overlay.style.display = 'flex'
-    void loadLeaderboard(currentLeaderboardScope)
-  })
-  closeBtn?.addEventListener('click', () => {
-    if (overlay) overlay.style.display = 'none'
-  })
-  overlay?.addEventListener('click', (event) => {
-    if (event.target === overlay) overlay.style.display = 'none'
-  })
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach((item) => item.classList.remove('active'))
-      btn.classList.add('active')
-      currentLeaderboardScope = btn.dataset.scope || 'class'
-      void loadLeaderboard(currentLeaderboardScope)
-    })
-  })
-}
-
-async function loadLeaderboard(scope) {
-  const content = document.getElementById('leaderboard-content')
-  if (!content) return
-  content.innerHTML = '<div class="leaderboard-loading">加载中...</div>'
-  try {
-    // SDK 统一榜单读取：verified 走 V2 榜，compatibility 走经典榜，失败自动降级
-    const data = await sdkGame.leaderboard({ scope, limit: 20 })
-    const list = data.entries || []
-    if (!data.success && data.message) {
-      content.innerHTML = '<div class="leaderboard-empty"></div>'
-      const box = content.firstElementChild
-      if (box) box.textContent = data.message
-      return
-    }
-    if (!list.length) {
-      content.innerHTML = '<div class="leaderboard-empty">暂无数据</div>'
-      return
-    }
-    const isClassTotal = scope === 'class_total'
-    content.innerHTML = `<div class="leaderboard-list">${list
-      .map((item, index) => {
-        const rank = item.rank || index + 1
-        const name = item.display_name || (isClassTotal ? '未知班级' : '匿名')
-        const score = isClassTotal ? item.total_score ?? 0 : item.score ?? 0
-        return `<div class="leaderboard-item"><span class="rank-badge">${rank}</span><span class="rank-name">${name}</span><span class="rank-score">${score}</span></div>`
-      })
-      .join('')}</div>`
-  } catch (error) {
-    // 异常文本只允许经 textContent 写入，避免 error.message 被当作 HTML 解释（CodeQL js/xss-through-exception）
-    content.innerHTML = '<div class="leaderboard-error"></div>'
-    const errorBox = content.firstElementChild
-    if (errorBox) errorBox.textContent = `加载失败: ${error?.message || '未知错误'}`
-  }
-}
-
-function maybeSubmitTerminal() {
-  if (state.status === 'lost' && state.status !== lastTerminalStatus) {
-    lastTerminalStatus = state.status
-    void submitTerminalScore('lost')
-  }
-}
-
-function afterChange() {
-  maybeSubmitTerminal()
-  render()
-}
-
-function tileExtraClass(r, c) {
-  const classes = []
-  if (state.selected && state.selected.row === r && state.selected.col === c) {
-    classes.push('selected')
-  }
-  const fb = state.feedback
-  if (!fb) return classes.join(' ')
-  if (fb.type === 'invalid' && fb.at && fb.at.row === r && fb.at.col === c) {
-    classes.push('invalid')
-  }
-  if (fb.type === 'invalid' && fb.from && fb.from.row === r && fb.from.col === c) {
-    classes.push('invalid')
-  }
-  if (fb.type === 'matched' && fb.at && fb.at.row === r && fb.at.col === c) {
-    classes.push('pulse')
-  }
-  if (fb.type === 'matched' && fb.from && fb.from.row === r && fb.from.col === c) {
-    classes.push('pulse')
-  }
-  return classes.join(' ')
-}
-
-function feedbackBanner() {
-  const fb = state.feedback
-  if (!fb) {
-    return `<div class="feedback-banner idle" role="status">点选两格交换，或按住格子向相邻方向滑动</div>`
-  }
-  if (fb.type === 'invalid') {
-    const text =
-      fb.reason === 'not_adjacent'
-        ? '只能交换相邻格子'
-        : fb.reason === 'out_of_bounds'
-          ? '已经到边界了'
-          : '这样交换不会形成三连'
-    return `<div class="feedback-banner invalid" role="status">${text}</div>`
-  }
-  if (fb.type === 'matched') {
-    return `<div class="feedback-banner matched" role="status">消除 +${fb.scoreGained || 0} · 连锁 x${fb.chainCount || 1}</div>`
-  }
-  if (fb.type === 'select') {
-    return `<div class="feedback-banner select" role="status">已选中 · 点相邻格或向相邻方向滑动</div>`
-  }
-  if (fb.type === 'deselect') {
-    return `<div class="feedback-banner idle" role="status">已取消选中</div>`
-  }
-  return `<div class="feedback-banner idle" role="status">点选两格交换，或按住格子向相邻方向滑动</div>`
-}
-
-function renderBoard() {
-  const cells = []
-  for (let r = 0; r < state.size; r += 1) {
-    for (let c = 0; c < state.size; c += 1) {
-      const id = state.board[r][c]
-      const meta = typeMap.get(id) || { label: '?', color: '#94a3b8' }
-      const extra = tileExtraClass(r, c)
-      cells.push(
-        `<button type="button" class="tile ${extra}" data-row="${r}" data-col="${c}" style="--tile:${meta.color}" aria-label="${meta.label}" aria-pressed="${extra.includes('selected') ? 'true' : 'false'}">${meta.label.slice(0, 2)}</button>`
-      )
-    }
-  }
-  return `<div class="match-grid" style="--size:${state.size}" data-feedback="${state.feedback?.type || ''}">${cells.join('')}</div>`
-}
-
-function applyBoardChange(nextState) {
-  state = nextState
-  afterChange()
-}
-
-function directionFromDelta(dx, dy) {
-  if (Math.abs(dx) < SWIPE_THRESHOLD_PX && Math.abs(dy) < SWIPE_THRESHOLD_PX) return null
-  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'right' : 'left'
-  return dy > 0 ? 'down' : 'up'
-}
-
-function bindBoardGestures() {
-  const grid = app.querySelector('.match-grid')
-  if (!grid) return
-
-  const readCell = (target) => {
-    const button = target?.closest?.('[data-row]')
-    if (!button || !grid.contains(button)) return null
-    return { row: Number(button.dataset.row), col: Number(button.dataset.col) }
-  }
-
-  grid.addEventListener('pointerdown', (event) => {
-    if (state.status !== 'playing') return
-    if (event.button != null && event.button !== 0) return
-    const cell = readCell(event.target)
-    if (!cell) return
-    boardGesture = {
-      start: cell,
-      x: event.clientX,
-      y: event.clientY,
-      done: false,
-      pointerId: event.pointerId
-    }
-    try {
-      grid.setPointerCapture(event.pointerId)
-    } catch {
-      /* ignore */
-    }
-    event.preventDefault()
-  })
-
-  grid.addEventListener('pointermove', (event) => {
-    if (!boardGesture || boardGesture.done || state.status !== 'playing') return
-    const direction = directionFromDelta(event.clientX - boardGesture.x, event.clientY - boardGesture.y)
-    if (!direction) return
-    const start = boardGesture.start
-    boardGesture.done = true
-    boardGesture = null
-    applyBoardChange(swipeFromCell(state, start.row, start.col, direction))
-  })
-
-  const endGesture = () => {
-    if (!boardGesture) return
-    const gesture = boardGesture
-    boardGesture = null
-    if (gesture.done || state.status !== 'playing') return
-    // 未滑动：按点击双选逻辑
-    applyBoardChange(selectCell(state, gesture.start.row, gesture.start.col))
-  }
-
-  grid.addEventListener('pointerup', endGesture)
-  grid.addEventListener('pointercancel', () => {
-    boardGesture = null
-  })
-}
-
-function render() {
-  const tip =
-    state.status === 'lost'
-      ? `最终得分 ${state.score} · 点「重新开始」再来一局`
-      : '点选两格交换，或按住格子向相邻方向滑动'
-
-  app.innerHTML = `
-    <main class="match-shell">
-      <section class="metric-strip" aria-label="消消乐状态">
-        <div class="metric-card metric-score">
-          <span>得分</span>
-          <strong data-mcp-metric="score">${state.score}</strong>
-        </div>
-        <div class="metric-card metric-moves">
-          <span>剩余步数</span>
-          <strong data-mcp-metric="moves_left">${state.movesLeft}</strong>
-        </div>
-        <div class="metric-card metric-chain">
-          <span>最高连锁</span>
-          <strong data-mcp-metric="chain_peak">x${state.chainPeak}</strong>
-        </div>
-        <div class="metric-card metric-limit">
-          <span>限步</span>
-          <strong data-mcp-metric="move_limit">${MOVE_LIMIT}</strong>
-        </div>
-      </section>
-
-      <section class="hero-panel">
-        <div>
-          <p class="kicker">湖工消消乐</p>
-          <h1>${state.status === 'lost' ? '本局结束' : '交换相邻校园格'}</h1>
-          <p class="status-detail">${tip}</p>
-        </div>
-        <div class="count-card">
-          <span>棋盘</span>
-          <strong>${state.size}×${state.size}</strong>
-        </div>
-      </section>
-
-      ${feedbackBanner()}
-
-      <section class="board-panel" aria-label="三消棋盘">${renderBoard()}</section>
-
-      <section class="control-panel">
-        <button id="restart-button" class="primary-action" type="button">重新开始</button>
-        ${rankEnabled ? '<button id="leaderboard-button" class="secondary-action" type="button">排行榜</button>' : ''}
-      </section>
-
-      <div id="submit-status" class="submit-status" aria-live="polite"></div>
-
-      <section class="log-panel" aria-label="消除记录">
-        <div class="log-heading">
-          <strong>消除记录</strong>
-          <span>${TILE_TYPES.length} 种主题</span>
-        </div>
-        <ol>${(state.log || []).map((item) => `<li>${item}</li>`).join('')}</ol>
-      </section>
-    </main>
-
-    ${rankEnabled ? `
-    <div class="leaderboard-overlay" id="leaderboard-overlay" style="display:none">
-      <div class="leaderboard-modal">
-        <div class="leaderboard-header">
-          <h2>🏆 排行榜</h2>
-          <button class="leaderboard-close" id="leaderboard-close" type="button">&times;</button>
-        </div>
-        <div class="leaderboard-tabs">
-          <button class="tab-btn ${currentLeaderboardScope === 'class' ? 'active' : ''}" data-scope="class" type="button">班级榜</button>
-          <button class="tab-btn ${currentLeaderboardScope === 'school' ? 'active' : ''}" data-scope="school" type="button">全校榜</button>
-          <button class="tab-btn ${currentLeaderboardScope === 'class_total' ? 'active' : ''}" data-scope="class_total" type="button">班级总分榜</button>
-        </div>
-        <div class="leaderboard-content" id="leaderboard-content">
-          <div class="leaderboard-loading">加载中...</div>
-        </div>
-      </div>
-    </div>` : ''}
-  `
-
-  bindBoardGestures()
-
-  document.getElementById('restart-button')?.addEventListener('click', () => {
-    state = restartMatch3Game({ seed: Date.now() % 100000 })
-    // 新一局 = 新 run_id（旧 run 未结算的成绩随旧 run 丢弃，与既有行为一致）
-    run = sdkGame.startRun({ replaceActive: true })
-    lastTerminalStatus = ''
-    lastSubmitUiStatus = ''
-    boardGesture = null
-    showSubmitStatus('')
-    afterChange()
-  })
-
-  setupLeaderboard()
-  if (lastSubmitUiStatus) showSubmitStatus(lastSubmitUiStatus)
-  notifyHostHeight()
-}
-
-window.addEventListener('resize', syncViewport)
-window.addEventListener('orientationchange', syncViewport)
-window.visualViewport?.addEventListener('resize', syncViewport)
-if ('ResizeObserver' in window) {
-  new ResizeObserver(syncViewport).observe(document.documentElement)
-}
-
-syncViewport()
-render()
-
-// 模式判定（Host 握手 / ticket 兑换）完成后刷新排行可用性：只影响入口显隐，不阻塞玩法
-void sdkGame.ready.then(() => {
-  rankEnabled = sdkGame.capabilities.canSubmit
-  leaderboardAvailable = sdkGame.capabilities.leaderboard
-  applyRankAvailability()
-})
+async function submitTerminalScore(endedReason){
+ const g=generation;if(!sdkGame.capabilities.canSubmit){receipt='';result();return}
+ try{const out=await run.finish({score: state.score,
+ maxLevel: 1, moveCount: state.moveLimit - state.movesLeft,
+ durationMs: Math.max(0, Date.now() - run.startedAt), endedReason,
+ extra:{movesLeft: state.movesLeft, chainPeak: state.chainPeak, moveLimit: state.moveLimit,levelIndex:state.level,ordersCleared:state.ordersCleared,endless:state.endless}})
+ if(g!==generation||phase!=='result')return;retryable=Boolean(out?.retryable&&!out?.uploaded);receipt=out?.uploaded?'✓ 已结算':'待确认';result()
+ }catch{if(g===generation&&phase==='result'){receipt='待确认';retryable=true;result()}}}
+function end(){phase='result';loop.pause();receipt='';lineup();result();sig('settled',{reason:'out_of_moves',orderMade:state.orderMade,score:state.score})
+ if (state.status === 'lost' && state.status !== lastTerminalStatus) {lastTerminalStatus=state.status;void submitTerminalScore('lost')}}
+function returnMenu(){generation++;hud.clearOverlay();if(state.orderMade&&!endless)selectedLevel=Math.min(23,selectedLevel+1);phase='intro';state=start(seed,selectedLevel,endless,t);frame=null;frames=[];warning=[];hinted=[];selected=-1;lineup()}
+const loop=createFixedLoop({update:dt=>{if(phase!=='playing')return;elapsed+=dt*1000;idle+=dt*1000
+ if(busy>0){busy-=dt*1000;if(busy<=0){warning=[];nextWave()}}else if(idle>=t.hintMs&&!hinted.length)getHint()
+},render:()=>{}})
+function pause(source){if(phase!=='playing')return;phase='paused';loop.pause();lineup();hud.showPause('');sig('pause',{source})}
+function resume(){if(phase!=='paused')return;phase='playing';hud.clearOverlay();lineup();loop.resume();sig('phase',{phase})}
+function hitboxes(){const list=[],add=(b,id,kind)=>{if(!b.getClientRects().length||b.checkVisibility?.()===false)return;const r=b.getBoundingClientRect();list.push({id,kind,x:r.x,y:r.y,w:r.width,h:r.height,visible:true})}
+ slots.forEach(({b},i)=>add(b,'cell-'+i,'cell'));for(const b of [...ctrl.children,...board.querySelectorAll('button')])add(b,b.id||b.textContent,'action');return list}
+const board=make('dialog','ranks',app);make('h2','',board,'茶话会 · 正式榜');const content=make('div','',board);const close=make('button','',board,'收起');close.onclick=()=>board.close()
+async function leaderboard(){if(!board.open)board.showModal();const g=generation;content.textContent='读取正式榜单…'
+ try{const r=await sdkGame.leaderboard({scope:'school',limit:12});if(g!==generation||!board.open)return;if(!r?.success)throw Error(r?.message||'正式榜暂不可用')
+  content.replaceChildren();if(!r.entries?.length)content.textContent='尚无正式记录';else for(const e of r.entries)make('p','',content,(e.display_name||'湖工学子')+' · '+(Number(e.score)||0))
+ }catch(err){if(g!==generation||!board.open)return;content.innerHTML = '<div class="leaderboard-error"></div>';const errorBox=content.firstChild;errorBox.textContent=err?.message||'正式榜暂不可用'}}
+function host(type,extra={}){let o=q.get('host_origin');if(parent===window||!o)return;try{const u=new URL(o);if(u.origin!==o||!/^https?:$/.test(u.protocol))return}catch{return}
+ parent.postMessage({type,protocol_version:1,game_id:MODULE_ID,module_id: MODULE_ID,...extra},o)}
+function syncViewport(){const h=Math.round(visualViewport?.height||innerHeight);document.documentElement.style.setProperty('--module-vh',h+'px');host('mini-hbut:module-size',{moduleId:MODULE_ID,height:h})}
+window.addEventListener('resize',syncViewport);window.addEventListener('orientationchange',syncViewport);window.visualViewport?.addEventListener('resize',syncViewport);syncViewport()
+app.addEventListener('pg:action',e=>{const a=e.detail.action;if(a==='pause')pause(e.detail.source);if(a==='resume')resume();if(a==='restart')begin();if(a==='leaderboard')void leaderboard()
+ if(a==='exit'){if(parent!==window&&q.has('host_origin'))host('mini-hbut:game-sdk:exit',{request_id:crypto.randomUUID?.()||('exit-'+Date.now())});else returnMenu()}})
+prev.onclick=()=>{selectedLevel=(selectedLevel+23)%24;lineup()};next.onclick=()=>{selectedLevel=(selectedLevel+1)%24;lineup()};primary.onclick=()=>begin(seed);modeButton.onclick=()=>{endless=!endless;lineup()}
+hint.onclick=getHint;mute.onclick=()=>{muted=!muted;audio.setMuted(muted);mute.textContent=muted?'静':'声';mute.setAttribute('aria-pressed',String(muted))}
+dbg=installDebug({gameId:MODULE_ID,version:'arcade.1',getState:()=>({phase,seed,score:state.score,level:state.level,combo:state.chain,turn:state.movesLeft,moves:state.moves,timeLeft:Math.max(0,t.hintMs-idle)/1000,elapsedMs:Math.round(elapsed),busy:busy>0,orders:state.ordersCleared,orderMade:state.orderMade,endless,invalid:warning.length>0,shuffle:state.shuffles,specials:state.specials}),
+ getHitboxes:hitboxes,getTuning:()=>({...t}),setTuning:(k,v)=>tune(t,k,v),restart:o=>begin(o.seed),command:(op,p)=>{if(op==='swap')activeSwap(p.a,p.b);else if(op==='hint')getHint();else if(op==='pause')pause('debug');else if(op==='resume')resume();else throw Error('未知动作')}},{loop})
+lineup();addEventListener('pagehide',()=>{generation++;loop.destroy();hud.destroy();stage.destroy();audio.destroy();dbg.destroy();sdkGame.dispose?.()},{once:true})

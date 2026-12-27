@@ -127,7 +127,7 @@ describe('clumsy_bird_hbut 迁移：adapter 语义', () => {
     expect(CLUMSY_BIRD_ADAPTER.leaderboard).toMatchObject({ board: 'classic' })
     expect(CLUMSY_BIRD_ADAPTER.endedReasonMap.collision).toBe('collision')
     // 迁移前 payload 没有 extra → 空白名单
-    expect(CLUMSY_BIRD_ADAPTER.extraKeys).toEqual([])
+    expect(CLUMSY_BIRD_ADAPTER.extraKeys).toEqual(['distanceM','ringsPassed','dashCount'])
   })
 
   it('V2 envelope：metric 取 bestScore（历史最高分），score 仍是本局分（U-R4）', () => {
@@ -288,26 +288,21 @@ describe('clumsy_bird_hbut 迁移：接入形态与玩法零改动', () => {
     expect(read(ADAPTER)).toContain("gameId: 'clumsy_bird_hbut'")
   })
 
-  it('提交数值语义逐字保留：score=本局分、maxLevel=bestScore、moveCount=flapCount、collision', () => {
+  it('提交数值语义逐字保留：score=本局分、maxLevel=bestScore、moveCount=flapCount、collision', async () => {
     const source = read(MAIN)
-    expect(source).toContain('score: data.score')
-    expect(source).toContain('maxLevel: data.bestScore')
-    expect(source).toContain('durationMs: data.durationMs')
-    expect(source).toContain('moveCount: data.flapCount')
-    expect(source).toContain("endedReason: 'collision'")
-    // 显式开始事件（首次 flap）→ 新一局；模块加载即开局
-    expect(source).toContain('run = sdkGame.startRun({ replaceActive: true })')
-    expect(source).toContain('let run = sdkGame.startRun()')
+    expect(source).toContain('current.finish(resultOf(s,Math.max(prior,best)))')
+    const {resultOf} = await import('../../../../website/modules-src/clumsy_bird_hbut/project/src/game/flight.js')
+    expect(resultOf({score:37,moves:45,t:41.3,distance:100,rings:2,dashes:1},88)).toEqual({
+      score:37,maxLevel:88,moveCount:45,durationMs:41300,endedReason:'collision',extra:{distanceM:100,ringsPassed:2,dashCount:1}})
+    expect(source).toContain('sdk.startRun({replaceActive:true})')
   })
 
   it('冻结契约不变：宿主高度上报 / 动态视口 / 错误文本经 textContent 写入', () => {
-    const source = read(MAIN)
-    expect(source).toContain('mini-hbut:module-size')
-    expect(source).toContain('module_id: MODULE_ID')
-    expect(source).toContain('--module-vh')
-    expect(source).toContain('orientationchange')
-    expect(source).toContain('排行榜不可用（缺少用户信息）')
-    expect(source).not.toMatch(/student_id\s*:|studentId\s*:/)
-    expect(source).not.toMatch(/xp_amount|coin_amount|reward_amount/)
+    const source=read(MAIN),kit=read('website/playground-kit/stage.js')
+    expect(source).toContain("gameId:'clumsy_bird_hbut'")
+    expect(kit).toMatch(/mini-hbut:module-size.*module_id:rid/)
+    expect(kit).toContain("addEventListener('orientationchange'")
+    expect(source).toContain('list.textContent=')
+    expect(source).not.toMatch(/student_id\s*:|studentId\s*:|xp_amount|coin_amount|reward_amount/)
   })
 })
