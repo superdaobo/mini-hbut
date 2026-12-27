@@ -10,7 +10,7 @@ const el=(tag,cls,txt)=>{const v=document.createElement(tag);if(cls)v.className=
 const button=(key,name)=>{const b=el('button','',name);b.type='button';b.dataset.pgAction=key;return b}
 const stage=createSafeStage(root,{gameId:'jump_out_hbut',width:350,height:412}),hud=createHUD(root,{gameName:'跃动湖工 · 南湖环线'}),audio=createAudio()
 const control=el('div','jump-controls');control.dataset.pgControls=''
-const line=el('div','pilot-line'),prompt=el('span','', '蓄力指针'),meter=el('div','pilot-meter'),zone=el('i','pilot-zone'),needle=el('b','pilot-needle'),hold=button('hold','按住蓄力 · 松开起跳')
+const line=el('div','pilot-line'),prompt=el('span','', '蓄力'),meter=el('div','pilot-meter'),zone=el('i','pilot-zone'),needle=el('b','pilot-needle'),hold=button('hold','按住蓄力')
 meter.setAttribute('aria-label','目标金框与当前蓄力');meter.append(zone,needle);line.append(prompt,meter);control.append(line,hold);root.append(control)
 let debug,scene,run,layer,feedback,round=0,closed=false,completed=false,oldPhase='',oldScore=-1,oldLevel=-1,oldHint='',oldGate='',panelSeq=0
 const localDebug=(new URLSearchParams(location.search).get('debug')==='1'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname))
@@ -22,13 +22,13 @@ function feature(f){return {spring:'弹床 · 蓄力更快',glide:'纸翼 · 空
 function paint(force=false){
  const s=course.state;scene.draw()
  const phase=s.phase,hint=phase==='playing'?feature(s.from.feature):phase==='intro'?'按出节奏，点亮六座屋顶':'进度已保留'
- if(force||phase!==oldPhase||s.score!==oldScore||s.level!==oldLevel||hint!==oldHint){hud.update({phase,score:s.score,level:'灯 '+s.jumps+' / '+course.tuning.runway,hint});oldPhase=phase;oldScore=s.score;oldLevel=s.level;oldHint=hint}
+ if(force||phase!==oldPhase||s.score!==oldScore||s.level!==oldLevel||hint!==oldHint){hud.update({phase,score:s.score,level:'屋顶 '+s.jumps+'/'+course.tuning.runway,hint:''});oldPhase=phase;oldScore=s.score;oldLevel=s.level;oldHint=hint}
  const max=course.tuning.maxHold
  zone.style.left=(Math.max(0,s.target-s.window)/max*100)+'%';zone.style.width=(s.window*2/max*100)+'%'
  needle.style.left=(Math.min(1,s.charge/max)*100)+'%'
  const gate=s.phase==='playing'&&(s.motion==='ready'||s.motion==='charge')&&course.tuning.gateMs-s.turnTime<3000
  const inBand=s.motion==='charge'&&Math.abs(s.charge-s.target)<=s.window;meter.dataset.ready=String(inBand)
- const txt=inBand?'现在松手':gate?'茶灯将熄 · '+Math.max(1,Math.ceil((course.tuning.gateMs-s.turnTime)/1000))+'秒':s.motion==='charge'?'金框中松手':s.motion==='air'?'飞行中':'蓄力指针'
+ const txt=inBand?'松手':gate?Math.max(1,Math.ceil((course.tuning.gateMs-s.turnTime)/1000))+'s':s.motion==='charge'?'蓄力中':s.motion==='air'?'飞行':'蓄力'
  if(txt!==oldGate){prompt.textContent=txt;oldGate=txt}
  const enabled=phase==='playing';hold.disabled=!enabled;hold.dataset.pressed=String(s.motion==='charge')
  if(phase==='result'&&!completed){completed=true;end()}
@@ -43,8 +43,8 @@ function clearPanel(){panelSeq++;if(layer){layer.remove();layer=null}feedback=nu
 function panel(cls){clearPanel();layer=el('section','jump-panel '+cls);layer.setAttribute('role','dialog');layer.setAttribute('aria-modal','true');stage.element.append(layer);return layer}
 function intro(){
  clearPanel();hud.clearOverlay();loop.pause();course.intro((Math.random()*2**32)>>>0);completed=false;oldPhase='';paint(true)
- const box=panel('route-intro');box.setAttribute('aria-label','路线说明');box.append(el('small','route-eyebrow','南湖夜航  /  ROOFTOP CLUB'),el('h1','','跃动湖工'),el('p','','按住蓄力，指针进入金框就松手。连中圆心加分，擦边能救一次；点亮六座屋顶就到终点。'))
- const actions=el('div','route-actions'),go=button('start','出发'),rank=button('leaderboard','排行榜');go.onclick=()=>start();rank.onclick=()=>board('intro');actions.append(go,rank);box.append(actions);go.disabled=true;go.textContent='备好屋顶…';const seq=panelSeq;scene.warm().then(()=>{if(seq!==panelSeq||closed)return;go.disabled=false;go.textContent='出发';go.focus({preventScroll:true})})
+ const box=panel('route-intro');box.setAttribute('aria-label','开始')
+ const actions=el('div','route-actions'),go=button('start','出发'),rank=button('leaderboard','排行');go.onclick=()=>start();rank.onclick=()=>board('intro');actions.append(go,rank);box.append(actions);go.disabled=true;go.textContent='…';const seq=panelSeq;scene.warm().then(()=>{if(seq!==panelSeq||closed)return;go.disabled=false;go.textContent='出发';go.focus({preventScroll:true})})
 }
 let audioRequested=false
 function wakeSound(){if(!audioRequested){audioRequested=true;void audio.unlock()}}
@@ -53,7 +53,7 @@ function start(seed){
  run?.abandon?.();run=localDebug?null:sdkGame.startRun({replaceActive:true})
  course.start(Number.isSafeInteger(seed)?seed:(Math.random()*2**32)>>>0);paint(true);loop.start();wakeSound();hold.focus({preventScroll:true})
 }
-function press(){if(course.state.phase!=='playing')return;course.press();hold.dataset.pressed=String(course.state.motion==='charge');prompt.textContent='金框中松手'}
+function press(){if(course.state.phase!=='playing')return;course.press();hold.dataset.pressed=String(course.state.motion==='charge');prompt.textContent='蓄力中'}
 function release(){if(course.state.phase!=='playing')return;course.release();hold.dataset.pressed='false'}
 hold.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();hold.setPointerCapture(e.pointerId);press()})
 hold.addEventListener('pointerup',e=>{if(hold.hasPointerCapture(e.pointerId))hold.releasePointerCapture(e.pointerId);release()})
@@ -63,11 +63,11 @@ scene.canvas.addEventListener('pointerup',release);scene.canvas.addEventListener
 function keyDown(e){if(e.code==='Space'&&course.state.phase==='playing'&&!e.repeat){e.preventDefault();press()}}
 function keyUp(e){if(e.code==='Space'&&course.state.phase==='playing'){e.preventDefault();release()}}
 document.addEventListener('keydown',keyDown);document.addEventListener('keyup',keyUp)
-function pause(){if(course.state.phase!=='playing')return;course.pause();loop.pause();hud.showPause('蓄力已松开，屋顶和落点都为你保留。');paint(true)}
+function pause(){if(course.state.phase!=='playing')return;course.pause();loop.pause();hud.showPause('');paint(true)}
 function resume(){if(course.state.phase!=='paused')return;hud.clearOverlay();course.resume();paint(true);loop.resume();hold.focus({preventScroll:true})}
 function result(){
- const s=course.state;const why={short:'落点偏近：在金框里再多按一拍。',long:'越过屋顶：下次稍早松开。',timeout:'茶灯熄灭：下一局试试在倒计时前起跳。',cleared:'六盏茶灯都亮了，抵达南湖终站。'}
- hud.showResult({title:s.reason==='cleared'?'南湖环线 · 全线点亮':'落在了湖风里',score:s.score,reason:why[s.reason]||'本局结束。',reward:feedback||undefined})
+ const s=course.state;const why={short:'偏近',long:'偏过',timeout:'超时',cleared:'全线点亮'}
+ hud.showResult({title:why[s.reason]||'本局结束',score:s.score,reason:'',reward:feedback?'✓':''})
 }
 async function end(){
  loop.pause();audio.play(course.state.reason==='cleared'?'win':'fail');result()
