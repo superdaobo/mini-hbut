@@ -177,7 +177,7 @@ export function createGameProxy({ auth, cdn, cdnEntries = {}, localGames = [], u
   }))
   router.get('/catalog', (req, res) => res.json({ games: [...games].filter(id => req.cdnOrigin || !localGames.length || localGames.includes(id))
     .map(id => ({ id, name: GAMES[id], section: id === duel ? 'duel' : 'arcade',
-      score_board: id === duel ? 'none' : noClassic.has(id) ? 'unavailable' : 'classic',
+      score_board: id === duel ? 'none' : noClassic.has(id) ? 'verified' : 'classic',
       ...(req.cdnOrigin && cdnEntries[id] ? { cdn_entry: cdnEntries[id] } : {}) })) }))
   router.get('/meta', wrap(async (req, res) => forward(req, res, await send(req, '/meta'))))
   for (const resource of ['/me/wallet', '/me/wallet/ledger', '/me/daily-tasks']) {
@@ -347,14 +347,35 @@ export function createGameProxy({ auth, cdn, cdnEntries = {}, localGames = [], u
     })
   }
   router.get('/leaderboards', wrap(async (req, res) => {
-    const id=req.query.game_id
+    const id = req.query.game_id
     if (id !== undefined && (typeof id !== 'string' || !games.has(id))) return err(res, 404, 'GAME_DISABLED')
     const g = getBearer(req)
     if (id === duel) return err(res, 409, 'GAME_NOT_RANKED')
-    if (noClassic.has(id) && ['verified', 'classic'].includes(req.query.board)) return err(res, 501, 'SCORE_BOARD_UNAVAILABLE')
     if ((req.cdnOrigin ? req.get('x-game-session-alias') : req.get('authorization')) && (!g || (id && g.gameId !== id))) return err(res, 401, 'GAME_SESSION_EXPIRED')
-    if (id && req.query.board === 'classic') return legacyBoard(req,res,id,req.query.scope || 'school')
-    if (req.query.board !== 'global_xp') return err(res, 400, 'BOARD_REQUIRED')
+    const board = typeof req.query.board === 'string' ? req.query.board : ''
+    const scope = req.query.scope === undefined ? 'school' : req.query.scope
+    if (id && !noClassic.has(id) && board === 'classic') {
+      return legacyBoard(req, res, id, typeof scope === 'string' ? scope : 'school')
+    }
+    // 新游戏没有 Legacy 旧榜，classic 友好映射为 V2 verified；老游戏显式 verified 也直接读 V2。
+    const targetBoard = noClassic.has(id) && (!board || board === 'classic') ? 'verified' : board
+    if (id && targetBoard === 'verified') {
+      if (!['school', 'class', 'class_total'].includes(scope)) return err(res, 400, 'SCOPE_INVALID')
+      const qs = new URLSearchParams({ board: 'verified', scope, game_id: id })
+      const limit = req.query.limit
+      if (typeof limit === 'string' && /^\d{1,3}$/.test(limit)) qs.set('limit', String(Math.min(100, Math.max(1, Number(limit)))))
+      const cursor = queryText(req, ['cursor'])
+      if (cursor) qs.set('cursor', req.query.cursor)
+      if (scope === 'class') {
+        // 班级榜只采用当前登录用户本人资料中的班级，忽略浏览器传入的 class_name。
+        const profile = await send(req, '/me/profile', { bearer: granted(req) })
+        const className = safeText(profileOf(profile.data).class_name, 48)
+        if (!profile.ok || profile.data?.success === false || !className) return err(res, 422, 'CLASS_UNAVAILABLE')
+        qs.set('class_name', className)
+      }
+      return forward(req, res, await send(req, '/leaderboards', { query: qs.toString(), bearer: g?.token ?? granted(req) }))
+    }
+    if (board !== 'global_xp') return err(res, 400, 'BOARD_REQUIRED')
     return forward(req, res, await send(req, '/leaderboards', { query: queryText(req, ['board', 'scope', 'game_id', 'limit', 'cursor']), bearer: g?.token ?? granted(req) }))
   }))
   router.get('/legacy-leaderboard', wrap((req,res) => legacyBoard(req,res,req.query.game_id,'school')))

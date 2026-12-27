@@ -46,12 +46,11 @@ export async function boot(ticket,hadCallback){
  async function rank(){const turn=++rankSeq,g=session.epoch(),id=selection,applied=scope;const list=$('ranking');list.replaceChildren()
  if(!ctx()){apply('rank-status','扫码登录后读取官方成绩。');return}
  if(!catalog?.has(id)){apply('rank-status','官方暂未开放这款游戏。');return}
- if(isNew(id)&&catalog.get(id).score_board==='unavailable'){apply('rank-status',messages.SCORE_BOARD_UNAVAILABLE);return}
  apply('rank-status','正在读取官方成绩…');try{const d=await fetchBoard(id,applied,g);if(!fresh(g)||turn!==rankSeq)return
- const rows=d.entries||d.leaderboard;if(!Array.isArray(rows))throw Error('BAD_BOARD')
+ const rows=d.entries||d.leaderboard||(d.board==='verified'?null:d.items);if(!Array.isArray(rows))throw Error('BAD_BOARD')
  apply('rank-status',rows.length?scopeLabels[applied]+' · 官方成绩':scopeLabels[applied]+'：暂无已确认记录。')
  list.replaceChildren(...rows.slice(0,20).map((r,i)=>{const n=Number.isSafeInteger(r.rank)?r.rank:i+1,me=r.is_self===true&&applied!=='class_total',li=node('li',me?'me':'')
- li.append(node('b','medal'+(n<=3?' m'+n:''),String(n)),node('span','',String(applied==='class_total'?(r.class_name||'未公开班级'):(r.player_name||r.display_name||'湖工同学'))+(me?' · 我':'')),node('b','',num(applied==='class_total'?(r.total_score??r.score):r.score)));return li}))
+ li.append(node('b','medal'+(n<=3?' m'+n:''),String(n)),node('span','',String(applied==='class_total'?(r.class_name||r.player_name||r.display_name||'未公开班级'):(r.player_name||r.display_name||'湖工同学'))+(me?' · 我':'')),node('b','',num(applied==='class_total'?(r.total_score??r.score):r.score)));return li}))
  }catch(e){if(fresh(g)&&turn===rankSeq)apply('rank-status',reason(e))}}
  async function refresh(){if(!ctx()){apply('notice',signedOut);return}const g=session.epoch(),seq=++loadSeq;rankSeq++;seenBoards.clear()
  const all=await Promise.allSettled(['/catalog','/me/wallet','/me/daily-tasks'].map(p=>session.api(p)));if(!fresh(g)||seq!==loadSeq)return
