@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 118 48" preserveAspectRatio="none">
+<defs><linearGradient id="roof" x2=".15" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#fff" stop-opacity=".39"/><stop offset=".4" stop-color="#fff" stop-opacity=".02"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></linearGradient></defs>
+<g fill="#252b32"><rect x="16" y="0" width="15" height="8" rx="4"/><rect x="85" y="0" width="15" height="8" rx="4"/><rect x="16" y="40" width="15" height="8" rx="4"/><rect x="85" y="40" width="15" height="8" rx="4"/></g>
+<rect x="2" y="3" width="114" height="42" rx="12" fill="currentColor" stroke="#282b34" stroke-width="2"/>
+<rect x="4" y="5" width="110" height="38" rx="10" fill="url(#roof)"/>
+<g fill="#293e4b" stroke="#b1d6d1" stroke-width="1.5"><path d="M16 10 Q12 24 16 38 L28 36 Q25 24 28 12Z"/><path d="M75 10 L90 11 Q98 23 90 37 L75 38 Q81 24 75 10Z"/></g>
+<g fill="none" stroke="#fff" stroke-opacity=".45" stroke-linecap="round"><path d="M34 10H68 M34 38H68"/><path d="m80 18 7-3 m-6 12 9-4"/></g>
+<g fill="#ffefae"><rect x="106" y="10" width="5" height="8" rx="2"/><rect x="106" y="30" width="5" height="8" rx="2"/></g><g fill="#ad5e4c"><rect x="6" y="10" width="4" height="6" rx="2"/><rect x="6" y="32" width="4" height="6" rx="2"/></g>
+</svg>

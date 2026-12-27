@@ -1,0 +1,25 @@
+*{box-sizing:border-box}html,body{margin:0;overflow:hidden}#app{background:radial-gradient(ellipse at 25% 75%,color-mix(in srgb,var(--pg-focus) 12%,var(--pg-bg)),var(--pg-bg) 80%)}
+.lot{position:absolute;inset:6px;border-radius:19px;background:linear-gradient(140deg,#9a7356,#674d51 65%,#463b46);box-shadow:0 7px 0 #292937,0 13px 25px #1114;border:3px solid #aa8565}
+.lot-tiles,.lot-cars{position:absolute;inset:8px}.lot-tiles{display:grid;grid-template:repeat(6,1fr)/repeat(6,1fr);border-radius:9px;overflow:hidden;background:#e3ba8b}
+.lot-tile{border:1px dashed #ac855f77;position:relative;background:linear-gradient(155deg,#e1bd90,#caaa80)}
+.lot-tile:after{content:'';position:absolute;width:15%;height:1px;top:65%;left:14%;background:#a07e5d4a;box-shadow:5px 2px #eacfa64a}
+.lot-tile:nth-child(n+13):nth-child(-n+18){background:repeating-linear-gradient(105deg,#edcd93 0 6px,#e9c58a 6px 12px)}
+.lot-exit{position:absolute;z-index:2;top:39%;right:-5px;font-size:clamp(16px,4vw,29px);padding:0 1px;line-height:1.1;color:#654719;background:#ffe4a5;border-radius:3px;pointer-events:none}
+.lot-car{position:absolute;border:0;background:none;outline:0;margin:0;padding:3px;touch-action:none;user-select:none;appearance:none;cursor:grab;transition:top .13s cubic-bezier(.2,.8,.3,1.14),left .13s cubic-bezier(.2,.8,.3,1.14);color:var(--car-color)}
+.lot-car[data-drag=true]{z-index:3;cursor:grabbing;transition:none;will-change:translate}
+.lot-car-art{position:absolute;inset:5% 2%;border-radius:18%;box-shadow:0 2px 1px #483d4333;display:grid;place-items:center;pointer-events:none}
+.lot-car-art svg{display:block;width:100%;height:100%}
+.lot-car[data-axis=v] .lot-car-art{inset:0;container-type:size}.lot-car[data-axis=v] svg{position:absolute;width:94cqh;height:91cqw;transform:rotate(90deg)}
+.car-label{position:absolute;left:48%;top:50%;transform:translate(-50%,-50%);color:#263440;font-size:clamp(10px,2.4vw,18px);font-weight:800;line-height:1;background:#fff7d38a;border-radius:50%;padding:.15em .22em;pointer-events:none}
+.lot-car[data-selected=true]:after,.lot-car[data-hint=true]:after{content:'';position:absolute;inset:3px;border:2px dashed #fff5d0;border-radius:12px;pointer-events:none}
+.lot-car[data-hint=true]:after{border:3px solid #44897b;box-shadow:inset 0 0 0 2px #fff2bf}
+.route-sign{position:absolute;z-index:4;right:4px;top:4px;color:#133c34;background:#fff1bd;border:1px solid #506a57;font-weight:800;border-radius:99px;padding:2px 4px;font:700 clamp(10px,2.7vw,15px) system-ui;pointer-events:none}
+.lot-car:focus-visible{outline:2px solid #284e85;outline-offset:-3px;z-index:3}
+.lot-car.just-moved .car-label{animation:plate var(--lot-glow,270ms) ease-out}.lot.bump{animation:shake var(--lot-bounce,135ms) ease-out}
+@keyframes plate{50%{background:#fff1b2;scale:1.18}}@keyframes shake{30%{translate:-1px 0}68%{translate:1px 0}}
+.lot-controls{position:absolute;bottom:calc(var(--pg-edge-bottom,12px) + 2px);left:max(10px,var(--pg-edge-left,0px));right:max(10px,var(--pg-edge-right,0px));width:min(calc(100% - 20px),430px);margin:auto;display:grid;gap:5px}
+.lot-message{margin:0;min-height:16px;font-size:12px;line-height:1.3;color:var(--pg-muted);text-wrap:pretty}.lot-buttons,.lot-intro-actions{display:flex;gap:6px}.lot-buttons>*{flex:1}
+#app [data-pg-action=start],#app [data-pg-action=hint]:enabled{background:var(--pg-accent);color:var(--pg-on-accent);font-weight:bold}
+#app button:disabled{opacity:.6}.lot-card{position:absolute;z-index:5;left:4%;right:4%;top:8%;max-height:85%;overflow:auto;padding:15px;border-radius:18px;background:var(--pg-panel);color:var(--pg-ink);border:1px solid var(--pg-accent);box-shadow:0 10px 25px #0003}
+.lot-card h1,.lot-card h2{margin:5px 0;font-size:clamp(18px,5vw,30px);line-height:1.14}.lot-card p{font-size:13px;line-height:1.4;margin:7px 0 10px}.lot-eyebrow{color:var(--pg-accent);letter-spacing:.12em;font-size:10px}.lot-intro-actions>*{flex:1}.lot-list{white-space:pre-line;max-height:20dvh;overflow:auto}
+@media(prefers-reduced-motion:reduce){.lot-car{transition:none}.lot-car.just-moved .car-label,.lot.bump{animation:none}}
