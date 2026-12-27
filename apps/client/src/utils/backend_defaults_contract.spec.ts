@@ -18,6 +18,7 @@ import {
   DEFAULT_OCR_ENDPOINT
 } from './remote_config_defaults'
 import { DEFAULT_CLOUD_SYNC_ENDPOINT } from './app_settings'
+import { DEFAULT_HF_RELAY_BASE_URL } from '../../../../website/modules-src/hbut_gomoku/project/src/game/online.js'
 
 const read = (relative: string): string =>
   fs.readFileSync(path.resolve(process.cwd(), relative), 'utf8')
@@ -83,8 +84,8 @@ describe('两域模型（契约 §9）', () => {
   it('游戏 SDK 默认源与五子棋 relay 同步切到主域', () => {
     const sdkVersion = read('../../website/modules-src/_sdk/src/version.js')
     expect(sdkVersion).toContain("DEFAULT_SERVICE_ORIGIN = 'https://mini.hbut.site'")
-    const gomokuOnline = read('../../website/modules-src/hbut_gomoku/project/src/game/online.js')
-    expect(gomokuOnline).toContain("'https://mini.hbut.site/api/gomoku-relay'")
+    expect(DEFAULT_HF_RELAY_BASE_URL).toBe('https://mini.hbut.site/api/gomoku-relay')
+    expect(DEFAULT_HF_RELAY_BASE_URL).not.toContain('mini-hbut-testocr1')
     // 回归护栏：SDK 不得出现测试域（P1-5）
     expect(sdkVersion).not.toContain('mini-hbut-testocr1')
   })
