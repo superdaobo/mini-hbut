@@ -1,0 +1,18 @@
+{
+  "name": "hbut-fox-trap",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test --test-timeout=55000 tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "vite": "6.4.5"
+  },
+  "overrides": {
+    "postcss": "8.5.25"
+  }
+}

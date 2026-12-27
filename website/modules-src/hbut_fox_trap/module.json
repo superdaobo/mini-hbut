@@ -7,8 +7,7 @@
   "entry_path": "index.html",
   "source_dir": "project",
   "min_compatible_version": "",
-  "release_notes": "围住小狐 · 校园街机",
-  "disabled": true,
+  "release_notes": "南湖茶阵：20 关围狐、无尽竞技场与每日固定谜题；所有围堵只走合法六边格",
   "arcade_contract": {
     "game_id": "hbut_fox_trap",
     "order": 13,
