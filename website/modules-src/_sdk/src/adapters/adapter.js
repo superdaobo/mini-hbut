@@ -127,7 +127,8 @@ export const createGameAdapter = (config = {}) => {
     return { reason: 'unknown', mapped: false, raw }
   }
 
-  const filterExtra = (extra) => {    const source = isPlainObject(extra) ? extra : {}
+  const filterExtra = (extra) => {
+    const source = isPlainObject(extra) ? extra : {}
     const droppedKeys = []
     const result = {}
     for (const [rawKey, rawValue] of Object.entries(source)) {
@@ -138,6 +139,15 @@ export const createGameAdapter = (config = {}) => {
       if (extraKeys && !extraKeys.includes(rawKey)) {
         droppedKeys.push(rawKey)
         continue
+      }
+      const declared = resultConfig.extraSchema?.[rawKey]
+      if (declared) {
+        const typeOk = declared.type === 'integer' ? Number.isSafeInteger(rawValue)
+          : declared.type === 'boolean' ? typeof rawValue === 'boolean'
+            : declared.type === 'string' && typeof rawValue === 'string'
+        if (!typeOk || (declared.maximum !== undefined && rawValue > declared.maximum)) {
+          throw invalidResult('附加字段不符合游戏成绩契约', { field: 'extra.' + rawKey })
+        }
       }
       const normalized = normalizeExtraValue(rawValue)
       if (normalized.dropped) {
