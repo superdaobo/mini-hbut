@@ -7,5 +7,47 @@
   "entry_path": "index.html",
   "min_compatible_version": "",
   "source_dir": "project",
-  "release_notes": "湖工记忆牌模块自动构建包"
+  "release_notes": "茶话手账：12 页校园印章、错位换牌、每日 60 秒同种子",
+  "arcade_contract": {
+    "game_id": "hbut_memory_match",
+    "order": 7,
+    "display_name": "湖工记忆牌",
+    "status": "active",
+    "ranked": true,
+    "classic_mirror": true,
+    "legacy_compatible": true,
+    "season_eligible": true,
+    "result_schema_version": 1,
+    "metric": {
+      "name": "level_index",
+      "max": 15,
+      "semantics": "progress_index"
+    },
+    "score_max": 1000000000,
+    "legacy_max_level_rule": "plus_one",
+    "ended_reason_map": {
+      "won": "won",
+      "lost": "lost"
+    },
+    "extra_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mistakes": {
+          "type": "integer"
+        },
+        "levelIndex": {
+          "type": "integer"
+        },
+        "combo": {
+          "type": "integer"
+        },
+        "swapCount": {
+          "type": "integer",
+          "maximum": 1000
+        }
+      }
+    },
+    "economy_enabled": false
+  }
 }
