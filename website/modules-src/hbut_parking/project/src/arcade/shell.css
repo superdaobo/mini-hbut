@@ -17,9 +17,11 @@
 .lot-car:focus-visible{outline:2px solid #284e85;outline-offset:-3px;z-index:3}
 .lot-car.just-moved .car-label{animation:plate var(--lot-glow,270ms) ease-out}.lot.bump{animation:shake var(--lot-bounce,135ms) ease-out}
 @keyframes plate{50%{background:#fff1b2;scale:1.18}}@keyframes shake{30%{translate:-1px 0}68%{translate:1px 0}}
-.lot-controls{position:absolute;bottom:calc(var(--pg-edge-bottom,12px) + 2px);left:max(10px,var(--pg-edge-left,0px));right:max(10px,var(--pg-edge-right,0px));width:min(calc(100% - 20px),430px);margin:auto;display:grid;gap:5px}
-.lot-message{margin:0;min-height:16px;font-size:12px;line-height:1.3;color:var(--pg-muted);text-wrap:pretty}.lot-buttons,.lot-intro-actions{display:flex;gap:6px}.lot-buttons>*{flex:1}
+.lot-controls{position:absolute;bottom:calc(var(--pg-edge-bottom,12px) + 2px);left:max(10px,var(--pg-edge-left,0px));right:max(10px,var(--pg-edge-right,0px));width:min(calc(100% - 20px),430px);margin:auto}
+.lot-buttons,.lot-intro-actions{display:flex;gap:6px}.lot-buttons>*{flex:1}
 #app [data-pg-action=start],#app [data-pg-action=hint]:enabled{background:var(--pg-accent);color:var(--pg-on-accent);font-weight:bold}
-#app button:disabled{opacity:.6}.lot-card{position:absolute;z-index:5;left:4%;right:4%;top:8%;max-height:85%;overflow:auto;padding:15px;border-radius:18px;background:var(--pg-panel);color:var(--pg-ink);border:1px solid var(--pg-accent);box-shadow:0 10px 25px #0003}
-.lot-card h1,.lot-card h2{margin:5px 0;font-size:clamp(18px,5vw,30px);line-height:1.14}.lot-card p{font-size:13px;line-height:1.4;margin:7px 0 10px}.lot-eyebrow{color:var(--pg-accent);letter-spacing:.12em;font-size:10px}.lot-intro-actions>*{flex:1}.lot-list{white-space:pre-line;max-height:20dvh;overflow:auto}
+#app button:disabled{opacity:.6}.lot-card{position:absolute;z-index:5;left:8%;right:8%;top:50%;transform:translateY(-50%);max-height:85%;overflow:auto;padding:14px;border-radius:18px;background:var(--pg-panel);color:var(--pg-ink);border:1px solid color-mix(in srgb,var(--pg-accent) 55%,transparent);box-shadow:0 10px 25px #0003}
+.lot-card h2{margin:0 0 8px;font-size:18px;line-height:1.2}.lot-card p{font-size:13px;line-height:1.4;margin:6px 0 10px}
+.lot-card.lot-intro{left:50%;right:auto;top:auto;bottom:6px;transform:translateX(-50%);padding:6px;border-radius:16px;background:color-mix(in srgb,var(--pg-panel) 80%,transparent);backdrop-filter:blur(10px);border-color:color-mix(in srgb,var(--pg-accent) 30%,transparent)}
+.lot-intro-actions>*{min-width:84px}.lot-list{white-space:pre-line;max-height:40dvh;overflow:auto}
 @media(prefers-reduced-motion:reduce){.lot-car{transition:none}.lot-car.just-moved .car-label,.lot.bump{animation:none}}
