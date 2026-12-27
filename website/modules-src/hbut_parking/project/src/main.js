@@ -77,19 +77,19 @@ function drop(e){if(!drag||e.pointerId!==drag.id)return;preview(e);const g=drag,
 }
 const loop=createFixedLoop({update:dt=>game.tick(dt),render:()=>render()})
 function render(force=false){
- const s=game.state,stamp=[s.phase,s.level,s.steps,s.cleared,s.score,s.hints,s.undos,Math.ceil((s.nextHintAt-s.time)/1000),s.hint?.i].join('/')
+ const s=game.state,stamp=[s.phase,s.level,s.steps,s.cleared,s.score,s.hints,s.undos,Math.ceil((s.nextHintAt-s.time)/1000),s.hint?.i,overlay?.dataset.mode||''].join('/')
  if(!force&&lastStamp===stamp)return;lastStamp=stamp
  hud.update({phase:s.phase,score:s.score,level:'第 '+s.level+' 关',hint:''})
  undo.textContent='撤销';help.textContent='提示'
  undo.disabled=s.phase!=='playing'||s.undos>=game.tuning.undoLimit;help.disabled=s.phase!=='playing'||s.hints>=game.tuning.hintLimit||s.time<s.nextHintAt
- rank.disabled=s.phase==='paused'||s.phase==='result';controls.hidden=s.phase!=='playing';hintTag=Boolean(s.hint);layout()
+ rank.disabled=s.phase==='paused'||s.phase==='result';controls.hidden=s.phase!=='playing'&&overlay?.dataset.mode!=='intro';hintTag=Boolean(s.hint);layout()
 }
 function intro(){loop.pause();cancelDrag();hud.clearOverlay();clearLayer();game.intro();syncCars();render(true)
- const box=layer('开始');box.classList.add('lot-intro')
- const go=button('start','开始'),pr=button('practice','练习');go.onclick=()=>start('campaign');pr.onclick=()=>start('practice');const a=make('div','lot-intro-actions');a.append(go,pr);box.append(a);go.focus({preventScroll:true})
+ const box=layer('开始');box.dataset.mode='intro';box.classList.add('lot-intro')
+ controls.replaceChildren();const go=button('start','开始'),pr=button('practice','练习');go.onclick=()=>start('campaign');pr.onclick=()=>start('practice');const a=make('div','lot-intro-actions');a.append(go,pr);controls.append(a);render(true);go.focus({preventScroll:true})
 }
 function start(mode='campaign',seed=(Math.random()*2**32)>>>0,level){
- clearLayer();cancelDrag();hud.clearOverlay();loop.pause();runSeq++;run?.abandon?.();run=null;written=false
+ clearLayer();controls.replaceChildren();controls.append(buttons);buttons.append(undo,help,rank);cancelDrag();hud.clearOverlay();loop.pause();runSeq++;run?.abandon?.();run=null;written=false
  game.start({mode,seed,level});if(mode==='campaign'&&!local)run=sdkGame.startRun({replaceActive:true})
  syncCars();render(true);loop.start();void sound.unlock()
 }
@@ -99,11 +99,11 @@ function checkpoint(){
  loop.pause();sound.play('win');cancelDrag();const s=game.state;hud.combo(s.stars===3?'★★★':'过关')
  hud.showResult({title:s.reason==='won'?'全通关':'过关',score:s.score,reason:'',reward:'',leaderboard:true})
  const go=root.querySelector('[data-pg-overlay] [data-pg-action=restart]');if(go)go.textContent=s.reason==='level-cleared'?'下一关':'再来一局'
- render(true);if(s.reason==='won'&&!written)void settle()
+ render(true);if((s.reason==='won'||s.reason==='level-cleared')&&!written)void settle()
 }
 async function settle(){
  const s=game.state,r=run,k=runSeq
- if(!r||s.cleared!==levels.length)return
+ if(!r||s.cleared<1)return
  written=true
  try{
   const out=await r.finish({score:s.score,maxLevel:s.cleared,durationMs:Math.round(s.time),moveCount:s.totalCells,endedReason:'won',
@@ -119,17 +119,17 @@ function reverse(){if(!game.undo())return;sound.play('tap');layout();render(true
 undo.onclick=reverse;help.onclick=hint
 async function showBoard(){
  const origin=game.state.phase;if(origin==='playing'){game.pause();loop.pause()}hud.clearOverlay();const box=layer('官方排行榜'),k=panelNonce
- box.append(make('h2','','排行'));const body=make('p','lot-list','…'),close=button('close-board','关闭');box.append(body,close)
+ box.append(make('h2','','排行'));const body=make('p','lot-list','…'),close=button('close-board','返回');box.append(body,close)
  close.onclick=()=>{clearLayer();if(origin==='intro')intro();else if(origin==='result')checkpoint();else resume()};close.focus({preventScroll:true})
  if(local||sdkGame.mode==='standalone'){body.textContent='暂无成绩';return}
  try{const o=await sdkGame.leaderboard({scope:'school',board:'classic',limit:10});if(k!==panelNonce)return
- body.textContent=o.success?(o.entries||[]).map((r,i)=>(i+1)+'. '+String(r.display_name||r.nickname||'玩家')+' '+(r.score??'—')).join('\n')||'暂无正式成绩。':'暂未取得官方成绩。'
- }catch{if(k===panelNonce)body.textContent='暂未取得官方成绩。'}
+ body.textContent=o.success?(o.entries||[]).map((r,i)=>(i+1)+'. '+String(r.display_name||r.nickname||'玩家')+' '+(r.score??'—')).join('\n')||'暂无成绩':'暂不可用'
+ }catch{if(k===panelNonce)body.textContent='暂不可用'}
 }
 rank.onclick=showBoard
 function exitHost(){const o=q.get('host_origin');if(window.parent!==window&&o&&(['https://hbut.6661111.xyz','https://playground.xn--vhq74jc2fzpchter27a.com','tauri://localhost','https://tauri.localhost','http://tauri.localhost'].includes(o)||/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)))window.parent.postMessage({type:'mini-hbut:game-sdk:exit',game_id:MODULE_ID,protocol_version:1},o)}
 root.addEventListener('pg:action',e=>{const a=e.detail.action;if(a==='pause')pause();if(a==='resume')resume();if(a==='leaderboard')void showBoard()
- if(a==='restart'){if(game.next()){hud.clearOverlay();syncCars();render(true);loop.resume()}else start(game.state.mode)}
+ if(a==='restart'){if(game.next()){hud.clearOverlay();written=false;runSeq++;run=(game.state.mode==='campaign'&&!local)?sdkGame.startRun({replaceActive:true}):null;syncCars();render(true);loop.resume()}else start(game.state.mode)}
  if(a==='exit'){run?.abandon?.();run=null;exitHost();intro()}})
 document.addEventListener('keydown',e=>{if(overlay||game.state.phase!=='playing')return
  if(e.code==='KeyZ'){e.preventDefault();reverse();return}if(e.code==='KeyH'){e.preventDefault();hint();return}

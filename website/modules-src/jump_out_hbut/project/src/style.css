@@ -38,3 +38,5 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   background: #0f172a;
 }
+
+[hidden]{display:none!important}

@@ -9,11 +9,11 @@
 #app [data-pg-action=hold],#app [data-pg-action=start]{background:var(--pg-accent);color:var(--pg-on-accent);font-weight:750}
 #app [data-pg-action=hold][data-pressed=true]{box-shadow:inset 0 0 0 3px var(--pg-focus);filter:brightness(.96)}
 #app [data-pg-action=hold]:disabled{opacity:.6}
-.jump-panel{position:absolute;z-index:4;left:5%;right:5%;top:4%;max-height:91%;overflow:auto;overscroll-behavior:contain;padding:12px 15px;border-radius:18px;border:1px solid color-mix(in srgb,var(--pg-accent) 65%,transparent);background:color-mix(in srgb,var(--pg-panel) 94%,transparent);box-shadow:0 6px 16px #1112}
+.jump-panel{position:absolute;z-index:4;left:5%;right:5%;top:calc(var(--pg-hud-top,0px) + 48px);max-height:calc(100% - var(--pg-hud-top,0px) - 60px);overflow:auto;overscroll-behavior:contain;padding:12px 15px;border-radius:18px;border:1px solid color-mix(in srgb,var(--pg-accent) 65%,transparent);background:color-mix(in srgb,var(--pg-panel) 94%,transparent);box-shadow:0 6px 16px #1112}
 .jump-panel h1,.jump-panel h2{margin:2px 0 4px;line-height:1.1;color:var(--pg-ink);font-size:clamp(18px,4.2vw,29px);letter-spacing:.04em}.jump-panel p{font-size:13px;line-height:1.45;margin:0 0 7px}.route-eyebrow{font-size:10px;letter-spacing:.15em;color:var(--pg-accent);font-weight:700}.route-actions{display:flex;gap:8px}.route-actions>*{flex:1}
 .board-body{min-height:46px;max-height:min(24dvh,180px);overflow:auto;margin:8px 0;font-size:14px}
 @media(max-height:400px){.jump-panel{top:0;left:2%;right:2%;padding:4px 7px}.jump-panel p,.route-eyebrow{font-size:9px}.route-actions{gap:3px}}
-.jump-panel.route-intro{left:18%;right:18%;top:auto;bottom:14px;max-height:none;padding:10px 12px;background:transparent;border:0;box-shadow:none}.route-actions{gap:8px}.route-actions>*{border-radius:999px;min-height:44px}
+.jump-panel.route-intro{left:16%;right:16%;top:auto;bottom:80px;max-height:none;padding:0;background:transparent;border:0;box-shadow:none}.route-actions{gap:8px}.route-actions>*{border-radius:999px;min-height:44px}
 
 [hidden]{display:none!important}
 

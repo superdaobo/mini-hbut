@@ -11,7 +11,7 @@ const button=(key,name)=>{const b=el('button','',name);b.type='button';b.dataset
 const stage=createSafeStage(root,{gameId:'jump_out_hbut',width:350,height:412}),hud=createHUD(root,{gameName:'跃动湖工 · 南湖环线'}),audio=createAudio()
 const control=el('div','jump-controls');control.dataset.pgControls=''
 const line=el('div','pilot-line'),prompt=el('span','', '蓄力'),meter=el('div','pilot-meter'),zone=el('i','pilot-zone'),needle=el('b','pilot-needle'),hold=button('hold','按住蓄力')
-meter.setAttribute('aria-label','目标金框与当前蓄力');meter.append(zone,needle);control.append(hold);root.append(control)
+meter.setAttribute('aria-label','目标金框与当前蓄力');meter.append(zone,needle);control.append(meter,hold);root.append(control)
 let debug,scene,run,layer,feedback,round=0,closed=false,completed=false,oldPhase='',oldScore=-1,oldLevel=-1,oldHint='',oldGate='',panelSeq=0
 const localDebug=(new URLSearchParams(location.search).get('debug')==='1'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname))
 const course=createCourse((type,data)=>{if(type==='land'){scene?.burst(data.perfect);audio.play(data.perfect?'combo':'good');hud.combo(data.saved?'抓住屋檐 · 本局护栏已用':data.perfect?'准心命中 ×'+data.combo:'稳稳落地')}
@@ -74,18 +74,18 @@ async function end(){
  const s=course.state,r=run,g=round
  if(!r)return
  try{const out=await r.finish({score:s.score,maxLevel:s.jumps,moveCount:s.moves,durationMs:Math.round(s.time),endedReason:s.reason==='cleared'?'cleared':s.reason==='timeout'?'timeout':'fall'})
- if(round===g&&run===r&&course.state.phase==='result'&&!layer){feedback=out.success?'成绩已记录。':'成绩未确认，请以官方榜单为准。';const p=root.querySelector('[data-pg-summary]');if(p)p.append(el('p','server-status',feedback))}
- }catch{if(round===g&&run===r)feedback='网络暂不可用，成绩尚未确认。'}
+  if(round===g&&run===r&&course.state.phase==='result'&&!layer){feedback=out.success?'已记录':'未确认';const p=root.querySelector('[data-pg-summary]');if(p)p.append(el('p','server-status',feedback))}
+ }catch{if(round===g&&run===r)feedback='未确认'}
 }
 async function board(origin){
  hud.clearOverlay();const box=panel('route-board'),seq=panelSeq
- box.setAttribute('aria-label','跃动湖工排行榜');box.append(el('small','route-eyebrow','ROOFTOP RECORDS'),el('h2','','跃动湖工排行榜'))
- const body=el('div','board-body','读取官方榜单…'),close=button('close-board','返回');box.append(body,close)
+ box.setAttribute('aria-label','排行榜');box.append(el('h2','','排行'))
+ const body=el('div','board-body','…'),close=button('close-board','返回');box.append(body,close)
  close.onclick=()=>{clearPanel();if(origin==='result')result();else intro()};close.focus({preventScroll:true})
- if(localDebug||sdkGame.mode==='standalone'){body.textContent='本地试玩无正式成绩榜。请通过 Mini-HBUT 批准登录后查看。';return}
+ if(localDebug||sdkGame.mode==='standalone'){body.textContent='暂无成绩';return}
  try{const out=await sdkGame.leaderboard({board:'classic',scope:'school',limit:12});if(seq!==panelSeq)return
-   body.textContent=out.success?'':'暂未取得官方成绩。';if(out.success){const rows=(out.entries||[]).slice(0,12);if(!rows.length)body.textContent='暂无正式成绩';for(const [i,e] of rows.entries())body.append(el('p','',(i+1)+'. '+String(e.display_name||e.nickname||'玩家')+'  '+(Number.isFinite(e.score)?e.score:'—')))}
- }catch{if(seq===panelSeq)body.textContent='官方榜单暂不可用，请稍后再试。'}
+   body.textContent=out.success?'':'暂不可用';if(out.success){const rows=(out.entries||[]).slice(0,12);if(!rows.length)body.textContent='暂无成绩';for(const [i,e] of rows.entries())body.append(el('p','',(i+1)+'. '+String(e.display_name||e.nickname||'玩家')+'  '+(Number.isFinite(e.score)?e.score:'—')))}
+ }catch{if(seq===panelSeq)body.textContent='暂不可用'}
 }
 function exitToHost(){
  const origin=new URLSearchParams(location.search).get('host_origin')

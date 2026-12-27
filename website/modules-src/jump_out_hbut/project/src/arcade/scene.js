@@ -56,8 +56,8 @@ export function makeScene(stage,course){
   if(s.from.feature==='glide'&&air>0&&air<1){ctx.beginPath();ctx.moveTo(hero.x-19,hero.y-18);ctx.lineTo(hero.x+17,hero.y-27);ctx.lineTo(hero.x+3,hero.y-11);ctx.fillStyle='#f9deab';ctx.fill()}
   fox(ctx,hero.x,hero.y,s.motion==='charge'?s.charge:0,Math.sin(Math.PI*air))
   for(let i=particles.length-1;i>=0;i--){const p=particles[i],t=(fxTime-p.t)/540;if(t>=1){particles.splice(i,1);continue}ellipse(ctx,p.x+p.dx*t,p.y+p.dy*t+12*t*t,Math.max(.5,3*(1-t)),2*(1-t)+.4,p.color)}
-  ctx.font='600 11px system-ui';ctx.textAlign='center';ctx.fillStyle=light?'#433f3b':'#f9ead0';ctx.fillText(atlas.get(s.to.type).label,nextX,Math.min(376,nextY2+83))
-  ctx.textAlign='left';ctx.font='10px system-ui';ctx.fillStyle=light?'#3e665a':'#c2ded3';ctx.fillText('NANHU  /  南湖环线',12,H-13);const trackY=H-17;for(let i=0;i<6;i++){if(i<5)line(ctx,242+i*16,trackY,258+i*16,trackY,light?'#56796e':'#a9b7ae',1);ellipse(ctx,242+i*16,trackY,i<s.jumps?3.2:1.8,i<s.jumps?3.2:1.8,i<s.jumps?gold:light?'#799083':'#c6b8a7')}
+  ctx.font='600 11px system-ui';ctx.textAlign='center';ctx.fillStyle=light?'#433f3b':'#f9ead0';ctx.fillText(atlas.get(s.to.type).label,nextX,Math.min(364,nextY2+96))
+  const trackY=H-13;for(let i=0;i<6;i++){if(i<5)line(ctx,252+i*16,trackY,264+i*16,trackY,light?'#56796e':'#a9b7ae',1);ellipse(ctx,252+i*16,trackY,i<s.jumps?3.2:1.8,i<s.jumps?3.2:1.8,i<s.jumps?gold:light?'#799083':'#c6b8a7')}
  }
  function hit(id,p,xx,yy,w,h){const c=stage.getMetrics().content,x=c.x+(p.x+xx)*c.w/W,y=c.y+(p.y+yy)*c.h/H,sw=w*c.w/W,sh=h*c.h/H
   return {id,label:id,kind:'entity',x,y,w:sw,h:sh,inViewport:x>=-.5&&y>=-.5&&x+sw<=innerWidth+.5&&y+sh<=innerHeight+.5}}

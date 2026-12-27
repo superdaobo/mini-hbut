@@ -202,10 +202,11 @@ describe('hbut_parking 接入形态守卫（main.js 已替换 3 处调用）', (
     expect(HBUT_PARKING_ADAPTER.extraKeys).toEqual(['clearedLevels','totalSteps','levelIndex','hintsUsed','undosUsed','stars'])
   })
 
-  it('「只有通关（won）才提交」保持：唯一 finish 调用点由 status === won 守卫', () => {
+  it('通关关卡才提交：中间关与全通关结算，练习关与 0 关不结算，单一 finish 调用点', () => {
     const s=read(MAIN)
-    expect(s).toContain("if(s.reason==='won'&&!written)void settle()")
-    expect(s).toContain('if(!r||s.cleared!==levels.length)return;written=true')
+    expect(s).toContain("if((s.reason==='won'||s.reason==='level-cleared')&&!written)void settle()")
+    expect(s).toContain('if(!r||s.cleared<1)return')
+    expect(s).toContain('written=true')
     expect(s.match(/\.finish\(/g)).toHaveLength(1)
   })
 
