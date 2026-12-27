@@ -1,0 +1,17 @@
+{
+  "name": "@mini-hbut/arcade-playtest",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test --test-timeout=55000 tests/*.test.mjs",
+    "test:unit": "node --test --test-timeout=55000 tests/unit.test.mjs",
+    "test:browser": "node --test --test-timeout=55000 tests/browser.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
