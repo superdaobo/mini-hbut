@@ -11,7 +11,8 @@ const sdkGame = MiniHBUTGame.create({ gameId: MODULE_ID, adapter: HBUT_MATCH3_AD
 const q=new URLSearchParams(location.search),app=document.querySelector('#app'),audio=createAudio(),t={...TUNING}
 const hud=createHUD(app,{gameName:'茶话会消消乐'}),stage=createSafeStage(app,{width:330,height:382}),S=stage.element
 const make=(tag,cls,p,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;p.append(n);return n}
-const hero=make('div','ticket',S),head=make('div','ticket-heading',hero),edition=make('small','',head,'TEA SALON   /  校园茶局'),title=make('strong','',head),meter=make('span','order-meter',hero)
+const hero=make('div','ticket',S),head=make('div','ticket-heading',hero),edition=make('small','',head),title=make('strong','',head),meter=make('span','order-meter',hero)
+head.hidden=true
 const tray=make('div','tray',S);tray.setAttribute('role','group');tray.setAttribute('aria-label','六乘六点心盘')
 const iconIds=['cup','ginkgo','book','cake','coffee','kite'],slots=[],NS='http://www.w3.org/2000/svg'
 for(let i=0;i<N*N;i++){const b=make('button','tile',tray);b.type='button';b.dataset.idx=i
@@ -37,13 +38,13 @@ function showBoard(){
 }
 function lineup(){
  const recipe=phase==='intro'?order(selectedLevel,t):state.recipe
- edition.textContent=(endless?'MIDNIGHT SERVICE':('TEA SALON  /  '+String(recipe.level+1).padStart(2,'0')))+' · '+CHAPTERS[recipe.chapter]
- title.textContent=endless?'不打烊茶会':recipe.title
- meter.textContent=phase==='intro'?'点相邻两枚交换':state.orderMade?'✓ 订单已齐，余步冲分':Object.entries(recipe.targets).map(([k,n])=>KINDS[k]+' '+Math.min(n,state.collected[k])+'/'+n).join(' · ')
+ edition.textContent=''
+ title.textContent=''
+ meter.textContent=phase==='intro'?'第 '+(selectedLevel+1)+' 关':state.orderMade?'✓ 达成':Object.entries(recipe.targets).map(([k,n])=>KINDS[k]+' '+Math.min(n,state.collected[k])+'/'+n).join('  ')
  const intro=phase==='intro';prev.hidden=next.hidden=!intro||endless;primary.hidden=modeButton.hidden=!intro;hint.hidden=intro;mute.hidden=intro
- modeButton.textContent=endless?'转订单':'转无尽';primary.textContent=endless?'开启无尽':'开始接单';ctrl.hidden=phase==='paused'||phase==='result'
- hud.update({phase,score:state.score,level:intro?'茶话会  /  24 张订单':('余 '+state.movesLeft+' 步 · 订单 '+state.ordersCleared),hint:intro?'先观察图案，再交换相邻点心':state.chain>1?state.chain+' 连锁 · 茶香满席':'四连直线 · 五连彩虹 · 转角十字'})
- foot.textContent=intro?'各式茶点，任选四向相邻的一对。':frame?(frame.wave>1?'连锁 ×'+frame.wave:'奉茶入席'):warning.length?'这两枚未成三连 · 不扣步':hinted.length?'薄荷虚线标出了可交换的一对':(selected>=0?'再点一枚相邻点心':endless?'订单续步 · 步数用完正式结算':'无效交换不扣步 · 先收集上方订单')
+ modeButton.textContent=endless?'关卡':'无尽';primary.textContent='开始';ctrl.hidden=phase==='paused'||phase==='result'
+ hud.update({phase,score:state.score,level:'余 '+state.movesLeft+' 步',hint:''})
+ foot.textContent=(!intro&&frame&&frame.wave>1)?('×'+frame.wave):''
  showBoard()
 }
 function nextWave(){frame=frames.shift()||null;sparks(frame);busy=frame?t.waveMs:0;if(frame){audio.play(frame.wave>1?'combo':'good',frame.wave>1?1:.6);sig('wave',{chain:frame.wave,removed:frame.clear.length,specials:frame.created.map(x=>x[1])});if(frame.wave===2)hud.combo('茶香连锁 ×'+state.chain)}lineup();if(!frame&&state.status==='lost'&&phase==='playing')end()}
@@ -68,26 +69,26 @@ function begin(nextSeed){retryable=false;void audio.unlock();seed=nextSeed===und
  hud.clearOverlay();lineup();loop.resume();sig('restart',{seed});sig('phase',{phase})}
 function applyRankAvailability(){rank=Boolean(sdkGame.capabilities.leaderboard)}
 void sdkGame.ready.then(applyRankAvailability).catch(()=>{})
-function result(){hud.showResult({title:state.endless?'茶馆收摊':state.orderMade?'订单已奉上':'打烊收盘',reason:(state.endless?'已完成 '+state.ordersCleared+' 张订单':state.orderMade?'已达成；返回选单可挑战下一张。':'步数用完，订单还差一点。')+' · 最长 '+state.chainPeak+' 连锁',score:state.score,reward:receipt,leaderboard:rank})
- if(!endless){const actions=app.querySelector('[data-pg-overlay] [data-pg-actions]');if(actions){const b=make('button','',actions,state.orderMade&&selectedLevel<23?'下一张订单':'选择订单');b.type='button';b.dataset.pgAction='order-picker';b.onclick=()=>returnMenu()}}
+function result(){hud.showResult({title:state.orderMade?'通关':'本局结束',reason:'',score:state.score,reward:receipt?'✓':'',leaderboard:rank})
+ if(!endless){const actions=app.querySelector('[data-pg-overlay] [data-pg-actions]');if(actions){const b=make('button','',actions,state.orderMade?'下一关':'选关');b.type='button';b.dataset.pgAction='order-picker';b.onclick=()=>returnMenu()}}
  if(retryable){const actions=app.querySelector('[data-pg-overlay] [data-pg-actions]');if(actions){const b=make('button','',actions,'重试本局上传');b.type='button';b.dataset.pgAction='retry-score';b.onclick=async()=>{if(!retryable)return;retryable=false;b.disabled=true;const g=generation
-   try{const r=await run.retry();if(g!==generation||phase!=='result')return;retryable=Boolean(r?.retryable&&!r?.uploaded);receipt=r?.uploaded?'正式成绩已确认':r?.message||'仍未确认上榜'}catch{if(g!==generation||phase!=='result')return;receipt='网络不可用，未确认上榜';retryable=true}result()}}}
+   try{const r=await run.retry();if(g!==generation||phase!=='result')return;retryable=Boolean(r?.retryable&&!r?.uploaded);receipt=r?.uploaded?'✓ 已结算':'待确认'}catch{if(g!==generation||phase!=='result')return;receipt='待确认';retryable=true}result()}}}
 }
 async function submitTerminalScore(endedReason){
- const g=generation;if(!sdkGame.capabilities.canSubmit){receipt='本机练习，不计入正式榜';result();return}
+ const g=generation;if(!sdkGame.capabilities.canSubmit){receipt='';result();return}
  try{const out=await run.finish({score: state.score,
  maxLevel: 1, moveCount: state.moveLimit - state.movesLeft,
  durationMs: Math.max(0, Date.now() - run.startedAt), endedReason,
  extra:{movesLeft: state.movesLeft, chainPeak: state.chainPeak, moveLimit: state.moveLimit,levelIndex:state.level,ordersCleared:state.ordersCleared,endless:state.endless}})
- if(g!==generation||phase!=='result')return;retryable=Boolean(out?.retryable&&!out?.uploaded);receipt=out?.uploaded?'正式成绩已确认':out?.message||'尚未收到正式回执';result()
- }catch{if(g===generation&&phase==='result'){receipt='网络不可用，未确认上榜';retryable=true;result()}}}
-function end(){phase='result';loop.pause();receipt='正式成绩以服务端为准';lineup();result();sig('settled',{reason:'out_of_moves',orderMade:state.orderMade,score:state.score})
+ if(g!==generation||phase!=='result')return;retryable=Boolean(out?.retryable&&!out?.uploaded);receipt=out?.uploaded?'✓ 已结算':'待确认';result()
+ }catch{if(g===generation&&phase==='result'){receipt='待确认';retryable=true;result()}}}
+function end(){phase='result';loop.pause();receipt='';lineup();result();sig('settled',{reason:'out_of_moves',orderMade:state.orderMade,score:state.score})
  if (state.status === 'lost' && state.status !== lastTerminalStatus) {lastTerminalStatus=state.status;void submitTerminalScore('lost')}}
 function returnMenu(){generation++;hud.clearOverlay();if(state.orderMade&&!endless)selectedLevel=Math.min(23,selectedLevel+1);phase='intro';state=start(seed,selectedLevel,endless,t);frame=null;frames=[];warning=[];hinted=[];selected=-1;lineup()}
 const loop=createFixedLoop({update:dt=>{if(phase!=='playing')return;elapsed+=dt*1000;idle+=dt*1000
  if(busy>0){busy-=dt*1000;if(busy<=0){warning=[];nextWave()}}else if(idle>=t.hintMs&&!hinted.length)getHint()
 },render:()=>{}})
-function pause(source){if(phase!=='playing')return;phase='paused';loop.pause();lineup();hud.showPause('茶盘已保留，回来继续接单。');sig('pause',{source})}
+function pause(source){if(phase!=='playing')return;phase='paused';loop.pause();lineup();hud.showPause('');sig('pause',{source})}
 function resume(){if(phase!=='paused')return;phase='playing';hud.clearOverlay();lineup();loop.resume();sig('phase',{phase})}
 function hitboxes(){const list=[],add=(b,id,kind)=>{if(!b.getClientRects().length||b.checkVisibility?.()===false)return;const r=b.getBoundingClientRect();list.push({id,kind,x:r.x,y:r.y,w:r.width,h:r.height,visible:true})}
  slots.forEach(({b},i)=>add(b,'cell-'+i,'cell'));for(const b of [...ctrl.children,...board.querySelectorAll('button')])add(b,b.id||b.textContent,'action');return list}
