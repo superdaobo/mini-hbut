@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 const CAMPUS_META = {
+  waterside_pavilion: { name: '南湖茶亭', accent: 0xe9b972, sign: 0x416b64 },
   library: { name: '湖工图书馆', accent: 0x2563eb, sign: 0x1e3a8a },
   engineering: { name: '湖工工程楼', accent: 0xf97316, sign: 0x7c2d12 },
   gymnasium: { name: '湖工体育馆', accent: 0x22c55e, sign: 0x166534 },

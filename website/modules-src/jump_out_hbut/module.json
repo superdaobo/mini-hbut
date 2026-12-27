@@ -1,11 +1,11 @@
 {
   "id": "jump_out_hbut",
-  "name": "跳出湖工大",
-  "icon": "🦘",
+  "name": "跃动湖工 3D",
+  "icon": "🦊",
   "order": 2,
   "key_required": false,
   "entry_path": "index.html",
   "min_compatible_version": "",
   "source_dir": "project",
-  "release_notes": "跳出湖工大模块自动构建包"
+  "release_notes": "南湖屋顶环线：十四处立体地标、暖灯落点、弹床与滑翔纸翼。"
 }
