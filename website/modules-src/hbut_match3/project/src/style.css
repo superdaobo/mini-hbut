@@ -21,3 +21,6 @@
 .steamfx{position:absolute;left:1.5%;top:13%;width:97%;aspect-ratio:1;overflow:hidden;border-radius:11px;pointer-events:none}.steamfx i{position:absolute;width:5px;height:5px;border-radius:1px;background:#ffe5a9;box-shadow:0 0 7px #ffeeae;animation:teaspark .31s ease-out both}.steamfx i:nth-child(2n){background:#b8eccb;border-radius:50%}@keyframes teaspark{0%{opacity:0;transform:scale(.2)}30%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.5)}}@media(prefers-reduced-motion:reduce){.steamfx{display:none}}
 
 .tile.neighbor:not(.sel){border-color:#abdfcf;box-shadow:inset 0 0 0 1px #a2cbb399}.tile.sel::after{content:"";position:absolute;right:5%;bottom:5%;height:5px;width:5px;border-radius:50%;background:#fff2b7}
+
+[hidden]{display:none!important}
+

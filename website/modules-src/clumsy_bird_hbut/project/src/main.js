@@ -50,7 +50,7 @@ function updateHud(force=false){
   art.hidden=s.phase!=='intro';stamp.hidden=s.phase==='intro';stamp.textContent='NANHU  /  '+String(s.gatesPassed).padStart(3,'0')+' 寄达'
   controls.hidden=['paused','result'].includes(s.phase)
   action.textContent=s.phase==='intro'?'起飞':'飞行中'
-  route.textContent=s.phase==='intro'?(mode==='daily'?'每日':'自由'):'';route.disabled=s.phase!=='intro'
+  route.textContent=mode==='daily'?'每日':'自由';route.disabled=s.phase!=='intro';route.hidden=s.phase!=='intro'
 }
 function restart(opts={}){
   gen++;boardSeq++;run=null;started=false
@@ -131,6 +131,6 @@ dbg=installDebug({gameId:id,version:'arcade.1',getState:()=>({...S(),renders:fra
   restart,command(a){if(a==='pause')pause('debug');if(a==='resume')resume();if(a==='start')fly();if(a==='lift') {sim.down();sim.up()}}
 },{loop,enabled:test})
 stage.onResize(m=>{const b=root.getBoundingClientRect(),end=m.content.y+m.content.h,available=(controls.hidden?m.safe.y+m.safe.h:controls.getBoundingClientRect().top)-end
-  strip.hidden=s().phase!=='intro'||available<20;strip.style.top=(end-b.y+Math.max(3,(available-36)/2))+'px';strip.style.left=(m.content.x-b.x+2)+'px';strip.style.width=(m.content.w-4)+'px'
+  strip.hidden=true;strip.style.top=(end-b.y+Math.max(3,(available-36)/2))+'px';strip.style.left='50%';strip.style.transform='translateX(-50%)';strip.style.width='auto'
   canvas.width=Math.max(1,Math.round(m.content.w*Math.min(2,m.dpr)));canvas.height=Math.max(1,Math.round(m.content.h*Math.min(2,m.dpr)));drawFrame()})
 window.addEventListener('pagehide',()=>{sdk?.dispose();loop.destroy();dbg.destroy();audio.destroy();hud.destroy();stage.destroy()},{once:true})

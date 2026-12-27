@@ -25,3 +25,6 @@ body{background:#182432}#app{font-family:system-ui,"Microsoft YaHei",sans-serif;
 
 .shot-clock{position:absolute;bottom:2%;left:9%;width:82%;height:4px;background:#152a37a6;border-radius:4px;overflow:hidden;pointer-events:none}.shot-clock i{display:block;height:100%;width:100%;transform-origin:left;background:#99cebb}.shot-clock.urgent i{background:#ffd184}.rank-scopes{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:9px}.rank-scopes [aria-pressed=true]{border:2px solid var(--pg-focus)}
 #rank-dialog{max-height:calc(100dvh - 92px);overflow:auto}#rank-dialog ol{padding-left:21px}
+
+[hidden]{display:none!important}
+

@@ -14,3 +14,6 @@
 .board-body{min-height:46px;max-height:min(24dvh,180px);overflow:auto;margin:8px 0;font-size:14px}
 @media(max-height:400px){.jump-panel{top:0;left:2%;right:2%;padding:4px 7px}.jump-panel p,.route-eyebrow{font-size:9px}.route-actions{gap:3px}}
 .jump-panel.route-intro{left:18%;right:18%;top:auto;bottom:14px;max-height:none;padding:10px 12px;background:transparent;border:0;box-shadow:none}.route-actions{gap:8px}.route-actions>*{border-radius:999px;min-height:44px}
+
+[hidden]{display:none!important}
+
