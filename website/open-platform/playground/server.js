@@ -47,7 +47,7 @@ export async function createPlayground(options, dependencies = {}) {
     res.set('Referrer-Policy', 'no-referrer')
     res.set('X-Content-Type-Options', 'nosniff')
     res.set('X-Frame-Options', 'SAMEORIGIN')
-    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'sha256-zmZnALWWkNNmN+YD/mQ7mjE+2yoTnY9Nvc4XSSMTMBk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' https://hbut.6661111.xyz; frame-ancestors 'self'; form-action 'self'; base-uri 'none'; object-src 'none'")
+    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' https://hbut.6661111.xyz; frame-ancestors 'self'; form-action 'self'; base-uri 'none'; object-src 'none'")
     next()
   })
   // FDL local liveness: once started, this route never calls identity or game services.
