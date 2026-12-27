@@ -8,7 +8,6 @@
   "source_dir": "project",
   "min_compatible_version": "",
   "release_notes": "湖工跑酷 · 校园街机",
-  "disabled": true,
   "arcade_contract": {
     "game_id": "hbut_campus_dash",
     "order": 12,
