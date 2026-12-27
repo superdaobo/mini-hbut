@@ -1,0 +1,2 @@
+export const DEFAULTS=Object.freeze({startSpeed:81,maxSpeed:158,accel:.86,jump:365,doubleJump:298,gravity:860,slideMs:870,magnetMs:1420,magnetRange:105,boostMs:870,obstacleGap:1.77,grace:.17,jumpBufferMs:115})
+export const RANGES={startSpeed:[70,105],maxSpeed:[145,180],accel:[.6,1.2],jump:[305,385],doubleJump:[260,330],gravity:[760,920],slideMs:[540,950],magnetMs:[850,1800],magnetRange:[50,130],boostMs:[650,1250],obstacleGap:[1.54,2.4],grace:[0,.22],jumpBufferMs:[0,160]} as const
