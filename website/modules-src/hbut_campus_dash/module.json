@@ -1,0 +1,54 @@
+{
+  "id": "hbut_campus_dash",
+  "name": "湖工跑酷",
+  "icon": "🏃",
+  "order": 12,
+  "key_required": false,
+  "entry_path": "index.html",
+  "source_dir": "project",
+  "min_compatible_version": "",
+  "release_notes": "湖工跑酷 · 校园街机",
+  "disabled": true,
+  "arcade_contract": {
+    "game_id": "hbut_campus_dash",
+    "order": 12,
+    "display_name": "湖工跑酷",
+    "status": "active",
+    "ranked": true,
+    "classic_mirror": false,
+    "legacy_compatible": false,
+    "season_eligible": true,
+    "result_schema_version": 1,
+    "metric": {
+      "name": "distance_m",
+      "max": 1000000,
+      "semantics": "value"
+    },
+    "score_max": 1000000000,
+    "legacy_max_level_rule": "identity",
+    "ended_reason_map": {
+      "collision": "collision",
+      "cleared": "cleared",
+      "abandoned": "abandoned"
+    },
+    "extra_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "comboPeak": {
+          "type": "integer",
+          "maximum": 100000
+        },
+        "shieldsUsed": {
+          "type": "integer",
+          "maximum": 1000
+        },
+        "dodges": {
+          "type": "integer",
+          "maximum": 100000
+        }
+      }
+    },
+    "economy_enabled": true
+  }
+}

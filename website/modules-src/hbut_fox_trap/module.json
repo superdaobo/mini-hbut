@@ -1,0 +1,53 @@
+{
+  "id": "hbut_fox_trap",
+  "name": "围住小狐",
+  "icon": "🦊",
+  "order": 13,
+  "key_required": false,
+  "entry_path": "index.html",
+  "source_dir": "project",
+  "min_compatible_version": "",
+  "release_notes": "围住小狐 · 校园街机",
+  "disabled": true,
+  "arcade_contract": {
+    "game_id": "hbut_fox_trap",
+    "order": 13,
+    "display_name": "围住小狐",
+    "status": "active",
+    "ranked": true,
+    "classic_mirror": false,
+    "legacy_compatible": false,
+    "season_eligible": true,
+    "result_schema_version": 1,
+    "metric": {
+      "name": "cleared_stages",
+      "max": 256,
+      "semantics": "count"
+    },
+    "score_max": 1000000000,
+    "legacy_max_level_rule": "identity",
+    "ended_reason_map": {
+      "won": "won",
+      "lost": "lost",
+      "abandoned": "abandoned"
+    },
+    "extra_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string"
+        },
+        "trapsPlaced": {
+          "type": "integer",
+          "maximum": 100000
+        },
+        "stageIndex": {
+          "type": "integer",
+          "maximum": 255
+        }
+      }
+    },
+    "economy_enabled": true
+  }
+}
