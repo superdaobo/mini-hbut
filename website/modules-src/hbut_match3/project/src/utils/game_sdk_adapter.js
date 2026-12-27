@@ -37,3 +37,8 @@ export const HBUT_MATCH3_ADAPTER = createGameAdapter({
 })
 
 export default HBUT_MATCH3_ADAPTER
+
+// Fresh arcade bundles use the B1 frozen contract; keep the old export for versioned classic SDK callers.
+import {createRegistryGameAdapter} from '../../../../_sdk/src/index.js'
+import manifest from '../../../module.json' with {type:'json'}
+export const HBUT_MATCH3_ARCADE_ADAPTER = createRegistryGameAdapter(manifest.arcade_contract)

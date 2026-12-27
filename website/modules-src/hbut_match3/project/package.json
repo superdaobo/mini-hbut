@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node ../../../../node_modules/vitest/vitest.mjs run --passWithNoTests",
+    "test": "node --test --test-timeout=55000 tests/*.test.js",
     "build": "vite build",
     "preview": "vite preview"
   },
