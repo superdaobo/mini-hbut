@@ -12,15 +12,15 @@ const app=document.getElementById('app'),q=new URLSearchParams(location.search),
 const hud=createHUD(app,{gameName:'暮色叠塔'}),stage=createSafeStage(app,{width:W,height:H})
 const make=(tag,cls,parent,text)=>{const n=document.createElement(tag);n.className=cls||'';if(text!==undefined)n.textContent=text;parent.append(n);return n}
 const c=make('canvas','scene',stage.element),ctx=c.getContext('2d')
-const print=make('div','print',stage.element);make('small','',print,'南湖营造局  /  NO. 01');make('strong','',print,'暮色叠塔');make('i','',print)
+const print=make('div','print',stage.element);print.hidden=true
 const weather=make('div','weather',stage.element);weather.setAttribute('aria-hidden','true')
 const progress=make('div','shot-clock',stage.element);const progressFill=make('i','',progress);progress.setAttribute('aria-hidden','true')
-const note=make('p','mode-note',stage.element,'看准金菱与青点重合，点一下，落一层。')
+const note=make('p','mode-note',stage.element);note.hidden=true
 const aMark=make('span','marker active',stage.element),bMark=make('span','marker goal',stage.element)
 aMark.setAttribute('aria-label','移动金菱');bMark.setAttribute('aria-label','落点青标')
 const controls=make('div','',app);controls.dataset.pgControls=''
 const keyButton=(id,name,cls)=>{const n=make('button',cls,controls,name);n.type='button';n.id=id;return n}
-const play=keyButton('drop','开始营造','major'),coupon=keyButton('repair','回正 ×1'),mute=keyButton('mute','音效')
+const play=keyButton('drop','开始','major'),coupon=keyButton('repair','回正 ×1'),mute=keyButton('mute','音效')
 const board=make('dialog','',app);board.id='rank-dialog';make('h2','',board,'暮色叠塔 · 校榜')
 const rankScopes=make('div','rank-scopes',board);let rankScope='school',rankRequest=0
 for(const [scope,label] of [['school','全校'],['class','本班'],['class_total','班级总分']]){const b=make('button','',rankScopes,label);b.type='button';b.dataset.scope=scope;b.onclick=()=>{rankScope=scope;void ranks()}}
@@ -34,13 +34,12 @@ const light=document.documentElement.dataset.pgTheme==='light'
 function signal(type,data={}){dbg?.emit(type,data)}
 function update(){
  const p=state.phase,s=state
- hud.update({phase:p,score:s.score,level:p==='intro'?'街机房 · 01':s.layers+' 层 · '+faces[s.layers%faces.length],
-   hint:p==='intro'?'跟着标记落下第一层':s.layers>=5?'看风向，听落点':'金菱碰青标时落下'})
- play.textContent=p==='intro'?'开始营造':p==='result'?'本局落成':'落下一层  ↓'
+ hud.update({phase:p,score:s.score,level:s.layers+' 层',hint:''})
+ play.textContent=p==='intro'?'开始':p==='result'?'结束':'落块'
  controls.hidden=!['intro','playing'].includes(p);coupon.textContent='回正 ×'+s.repairs
  coupon.classList.toggle('needed',s.repairs>0&&s.blocks.at(-1).width<t.initialWidth*.60)
  coupon.disabled=p!=='playing'||!s.repairs||!s.layers||s.blocks.at(-1).width>=t.initialWidth-1
- note.hidden=p!=='intro'&&!(p==='playing'&&s.layers<1);note.textContent=p==='intro'?'看准金菱与青点重合，点一下，落一层。':'金菱移动到青标上方，就点「落下一层」。'
+ note.hidden=true
 }
 const motionPref=matchMedia('(prefers-reduced-motion: reduce)')
 function draw(){const m=stage.getMetrics();if(!m?.scale)return
@@ -62,16 +61,16 @@ function restart(value){if(value!==undefined)seed=value>>>0;else seed=(Math.imul
 async function finish(){
  if(finished||state.phase!=='result')return
  const g=generation;finished='pending';loop.pause();state.moving=null;update();draw()
- const endedReason=state.reason==='timeout'?'timeout':'lost', why=endedReason==='timeout'?'吊索等候超时，风把这一层带走了。':'楼层未落在上一层上。下回可用回正券加宽承托面。'
- const display=reward=>hud.showResult({title:'南湖钟楼 · 今夜落成',reason:state.layers+' 层 · '+why,score:state.score,reward,leaderboard:Boolean(sdkGame.capabilities.leaderboard)})
- display('正式成绩以服务端回执为准');signal('settled',{reason:state.reason,score:state.score,layers:state.layers,local:true});audio.play('fail')
- if(!run||!sdkGame.capabilities.canSubmit){finished='local';if(g===generation)display('本机练习，不计入正式榜单');return}
+ const endedReason=state.reason==='timeout'?'timeout':'lost'
+ const display=reward=>hud.showResult({title:state.layers>=20?'新高度':state.layers+' 层',reason:'',score:state.score,reward:reward||'',leaderboard:Boolean(sdkGame.capabilities.leaderboard)})
+ display('');signal('settled',{reason:state.reason,score:state.score,layers:state.layers,local:true});audio.play('fail')
+ if(!run||!sdkGame.capabilities.canSubmit){finished='local';if(g===generation)display('');return}
  try{const outcome=await run.finish({score: state.score,maxLevel: state.layers || 0,
    moveCount: state.layers || 0,durationMs: Math.max(0, Date.now() - run.startedAt),endedReason,
    extra:{perfectCount: state.perfectCount || 0,perfectCombo: state.perfectCombo || 0,repairsUsed:state.repairsUsed}})
    if(g!==generation||state.phase!=='result')return
-   finished=outcome?.uploaded?'confirmed':'unconfirmed';display(outcome?.uploaded?'服务器已确认本局成绩':outcome?.message||'未收到上传确认')
- }catch{if(g===generation&&state.phase==='result'){finished='unconfirmed';display('网络中断，未收到上传确认')}}
+   finished=outcome?.uploaded?'confirmed':'unconfirmed';display(outcome?.uploaded?'✓ 已结算':'待确认')
+ }catch{if(g===generation&&state.phase==='result'){finished='unconfirmed';display('待确认')}}
 }
 function action(kind){if(state.phase!=='playing')return
  if(kind==='repair'){if(repair(state,t)){audio.play('good');hud.combo('回正券 · 承托面加宽');signal('repair',{left:state.repairs,width:state.blocks.at(-1).width});update();draw()};return}

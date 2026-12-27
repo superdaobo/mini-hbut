@@ -14,13 +14,13 @@ const host=q.get('host_origin'),embedded=window.parent!==window
 const hud=createHUD(root,{gameName:'夜航南湖'}),audio=createAudio()
 const controls=document.createElement('div')
 controls.dataset.pgControls='';controls.className='flight-controls'
-controls.innerHTML='<button data-pg-action="takeoff" id="action"><b>寄出纸飞机</b><span>开始夜航 ↗</span></button><button data-pg-action="route" id="route">每日邮路</button>'
+controls.innerHTML='<button data-pg-action="takeoff" id="action">起飞</button><button data-pg-action="route" id="route">每日</button>'
 root.append(controls)
 const stage=createSafeStage(root,{gameId:'clumsy_bird_hbut',width:W,height:H}),canvas=document.createElement('canvas'),art=document.createElement('div')
 canvas.tabIndex=0;canvas.setAttribute('aria-label','飞行区：轻点抬头，按住后松开冲刺');stage.element.append(canvas)
-art.className='flight-ticket';art.innerHTML='<div class="issue"><i></i> NANHU AIR POST <em>航空邮简 / 04</em></div><h1>纸飞机<span>夜航南湖</span></h1><div class="ticket-note"><span>湖工夜邮局　折翼航线</span><b>点一下抬头　·　长按松手冲刺</b><small>穿金环递信，绿环补充一层护盾。</small></div>'
+art.className='flight-ticket minimal-start';art.innerHTML='<b>夜航南湖</b><small>点按飞行</small>'
 stage.element.append(art)
-const strip=document.createElement('aside');strip.className='route-strip';strip.innerHTML='<img alt=""><div><small>NANHU AIRMAIL　/　航线手册</small><b></b></div><i>04</i>';strip.querySelector('img').src=mark;root.append(strip)
+const strip=document.createElement('aside');strip.className='route-strip';strip.innerHTML='<div><b></b></div>';root.append(strip)
 const place={shelf:'一号书廊',willow:'二号柳岸',clock:'三号钟楼'}
 const stamp=document.createElement('div');stamp.className='flight-stamp';stage.element.append(stamp)
 const action=controls.querySelector('#action'),route=controls.querySelector('#route'),tune={...defaults}
@@ -45,12 +45,12 @@ const loop=createFixedLoop({update:dt=>{sim.tick(dt);updateHud()},render:drawFra
 function updateHud(force=false){
   const s=S(),title=mode==='daily'?'每日邮路':'自由航线',caption=s.phase==='intro'?'轻点抬升，按住蓄力':s.shield?'气泡护盾已装载':s.dashLeft>0?'正在冲刺':s.holding&&s.charge>=tune.charge?'蓄力已满 · 松开冲刺':s.coolLeft>0?'回气 '+s.coolLeft.toFixed(1)+' 秒':'长按蓄力 · 松开冲刺'
   const key=[s.phase,s.score,s.level,s.gatesPassed,caption,title].join('|');if(!force&&lastHud===key)return;lastHud=key
-  strip.querySelector('b').textContent=s.phase==='intro'?'书廊 → 柳岸 → 钟楼':('前方：'+(place[s.gates.find(g=>!g.passed)?.type]||'下一个邮门'))
+  strip.querySelector('b').textContent=s.phase==='intro'?'书廊 → 柳岸 → 钟楼':''
   hud.update({phase:s.phase,score:s.score,level:title+' / 航段 '+String(s.level).padStart(2,'0'),hint:caption})
   art.hidden=s.phase!=='intro';stamp.hidden=s.phase==='intro';stamp.textContent='NANHU  /  '+String(s.gatesPassed).padStart(3,'0')+' 寄达'
   controls.hidden=['paused','result'].includes(s.phase)
-  action.firstElementChild.textContent=s.phase==='intro'?'寄出纸飞机':'轻点抬头';action.lastElementChild.textContent=s.phase==='intro'?'开始夜航 ↗':'按住蓄力 ↗'
-  route.textContent=s.phase==='intro'?title:(s.shield?'护盾已就绪':'飞行中');route.disabled=s.phase!=='intro'
+  action.textContent=s.phase==='intro'?'起飞':'飞行中'
+  route.textContent=s.phase==='intro'?(mode==='daily'?'每日':'自由'):'';route.disabled=s.phase!=='intro'
 }
 function restart(opts={}){
   gen++;boardSeq++;run=null;started=false
@@ -77,15 +77,15 @@ function event(type,data){
 function receipt(text){statusText=text;const p=root.querySelector('[data-pg-summary] .receipt');if(p)p.textContent=text}
 function finish(){
   const s=S(),own=gen;loop.pause();updateHud(true);audio.play('fail',.5)
-  hud.showResult({title:s.gatesPassed?'本程投递完成':'再折一封，重新起航',score:s.score,reason:(reasons[s.reason]||'本次航行结束')+'。穿过 '+s.gatesPassed+' 座门，投中 '+s.rings+' 枚环。'})
+  hud.showResult({title:'穿越 '+s.gatesPassed+' 座门',score:s.score,reason:''})
   const label=document.createElement('p');label.className='receipt';root.querySelector('[data-pg-summary]').append(label)
   const prior=best;best=Math.max(best,s.score)
-  if(!sdk){if(!test)rememberLocal(best);receipt('练习航次 · 不上传成绩与奖励');return}
+  if(!sdk){if(!test)rememberLocal(best);receipt('');return}
   if(!run){receipt('没有获得本局回执。');return}
   const current=run;receipt('等待本局服务端回执…')
   Promise.resolve(firstBest).then(()=>current.finish(resultOf(s,Math.max(prior,best)))).then(r=>{
     if(own!==gen||current!==run)return
-    receipt(r?.uploaded?(r.settled?'成绩已结算':'成绩回执已收到'):r?.retryable?'本局待确认，请勿重复开局补分':'未上传，本局仅作练习')
+    receipt(r?.uploaded?'✓ 已结算':'待确认')
     dbg.emit('settled',{confirmed:Boolean(r?.uploaded),score:s.score})
   }).catch(()=>{if(own===gen)receipt('结果待确认，请返回大厅查看流水。')})
 }
