@@ -28,7 +28,7 @@ export interface GameAdapterConfig {
     endedReasonMap?: Record<string, string>
     storageKeys?: string[]
   }
-  result?: { scoreMax?: number; extraKeys?: string[] }
+  result?: { scoreMax?: number; extraKeys?: string[]; extraSchema?: Record<string, { type: 'integer' | 'boolean' | 'string'; maximum?: number }> }
   [key: string]: unknown
 }
 
@@ -265,6 +265,8 @@ export class GamePlatformError extends Error {
 
 export function isGamePlatformError(value: unknown): boolean
 export function normalizeError(error: unknown, options?: Record<string, unknown>): GamePlatformError
+/** One official per-game declaration; not a catalog or source of authority. */
+export function createRegistryGameAdapter(entry: Record<string, unknown>): GameAdapter
 export function createGameAdapter(config: GameAdapterConfig): GameAdapter
 export function createGame(config?: Record<string, any>): GameHandle
 export function createEngine(config?: Record<string, any>): Record<string, any>
