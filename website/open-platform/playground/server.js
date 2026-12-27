@@ -4,6 +4,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { resolve, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createCampusAuth } from '../src/server.js'
+import { createCdnSessions, CDN_ORIGIN, burst } from './cdn-session.js'
 import { createGameProxy, GAMES } from './game-proxy.js'
 
 const root = fileURLToPath(new URL('./public/', import.meta.url))
@@ -11,9 +12,12 @@ const defaultDist = fileURLToPath(new URL('../games-dist/', import.meta.url))
 const browserSdk = fileURLToPath(new URL('../src/browser.js', import.meta.url))
 
 export async function createPlayground(options, dependencies = {}) {
-  const ids = options.enabledGames ?? ['hbut_stack']
-  const assetsRoot = realpathSync(options.gamesDist ?? defaultDist)
-  const paths = new Map(ids.map(id => {
+  const cdn = createCdnSessions(options)
+  const ids = options.enabledGames ?? (options.apiOnly ? Object.keys(GAMES) : ['hbut_stack'])
+  const localGames = options.apiOnly ? [] : (options.localGames ?? ids)
+  if (localGames.some(id => !ids.includes(id))) throw new Error('Local game is not enabled')
+  const assetsRoot = localGames.length ? realpathSync(options.gamesDist ?? defaultDist) : undefined
+  const paths = new Map(localGames.map(id => {
     if (!Object.hasOwn(GAMES, id)) throw new Error('Unknown official game: ' + id)
     const path = realpathSync(resolve(assetsRoot, id))
     if (!path.startsWith(assetsRoot + sep) || !existsSync(join(path, 'index.html'))) {
@@ -21,7 +25,19 @@ export async function createPlayground(options, dependencies = {}) {
     }
     return [id, path]
   }))
-  const auth = await createCampusAuth({ ...options, playground: true, shellHtmlPath: join(root, 'index.html') }, dependencies.provider)
+  // Optional reviewed, version-pinned entries. No client input can override the
+  // hosting origin, game id, channel or entrypoint; never accept an arbitrary URL.
+  const cdnEntries = Object.create(null)
+  for (const [id, raw] of Object.entries(options.cdnEntries || {})) {
+    if (!ids.includes(id) || typeof raw !== 'string') throw new Error('Invalid CDN game entry')
+    const u = new URL(raw)
+    const p = u.pathname.split('/')
+    if (u.origin !== CDN_ORIGIN || raw !== u.origin + u.pathname || p.length < 7 || p[1] !== 'modules' ||
+        p[3] !== id || p[5] !== 'site' || !p.at(-1).endsWith('.html') ||
+        p.slice(2).some(segment => !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(segment))) throw new Error('Invalid pinned CDN game entry')
+    cdnEntries[id] = raw
+  }
+  const auth = await createCampusAuth({ ...options, cdnBridge: cdn, playground: true, shellHtmlPath: join(root, 'index.html') }, dependencies.provider)
   const app = express()
   app.disable('x-powered-by')
   app.use((_req, res, next) => {
@@ -29,13 +45,15 @@ export async function createPlayground(options, dependencies = {}) {
     res.set('Referrer-Policy', 'no-referrer')
     res.set('X-Content-Type-Options', 'nosniff')
     res.set('X-Frame-Options', 'SAMEORIGIN')
-    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; form-action 'self'; base-uri 'none'; object-src 'none'")
+    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' https://hbut.6661111.xyz; frame-ancestors 'self'; form-action 'self'; base-uri 'none'; object-src 'none'")
     next()
   })
   // FDL local liveness: once started, this route never calls identity or game services.
   app.get('/health', (_req, res) => res.json({ status: 'ok' }))
+  app.get('/auth/start', burst('cdn-auth-start', 360))
   app.use('/auth', auth.router)
-  app.use('/api/game-platform/v1', createGameProxy({ auth, upstreamOrigin: options.upstreamOrigin,
+  app.use('/api/web-session', cdn.router(auth))
+  app.use('/api/game-platform/v1', createGameProxy({ auth, cdn, cdnEntries, localGames, upstreamOrigin: options.upstreamOrigin,
     enabledGames: ids, fetcher: dependencies.fetcher, allowInsecureLocalhost: options.allowInsecureLocalhost }))
   // 只托管审核过的第一方游戏构建产物；登录/资源 API 和静态游戏均有同一会话闸门。
   for (const [id, path] of paths) {
@@ -47,7 +65,7 @@ export async function createPlayground(options, dependencies = {}) {
   app.get('/assets/campus-sdk.js', rateLimit({ windowMs: 60000, limit: 1800,
     keyGenerator: () => 'sdk-asset', standardHeaders: 'draft-7', legacyHeaders: false }),
     (_req, res) => res.sendFile(browserSdk))
-  app.use(express.static(root, { dotfiles: 'deny' }))
+  if (!options.apiOnly) app.use(express.static(root, { dotfiles: 'deny' }))
   app.use((_req, res) => res.status(404).json({ error: 'NOT_FOUND' }))
   app.use((error, _req, res, _next) => {
     const status = error.status >= 400 && error.status < 500 ? error.status : 500

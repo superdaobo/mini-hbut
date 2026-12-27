@@ -2,9 +2,13 @@ import express from 'express'
 import { randomBytes } from 'node:crypto'
 
 export const GAMES = Object.freeze({
-  hbut_stack: '湖工叠塔',
-  hecheng_hugongda: '合成湖工大'
+  hecheng_hugongda: '合成湖工大', hbut_2048: '湖工 2048', hbut_stack: '湖工叠塔',
+  jump_out_hbut: '跳出湖工大', clumsy_bird_hbut: '校园纸飞机', hbut_match3: '湖工消消乐',
+  hbut_miner: '湖工矿工', hbut_parking: '校园挪车', hbut_memory_match: '校园记忆牌',
+  hbut_gomoku: '湖工五子棋', hbut_campus_dash: '湖工跑酷', hbut_fox_trap: '围住小狐'
 })
+const noClassic = new Set(['hbut_campus_dash', 'hbut_fox_trap'])
+const duel = 'hbut_gomoku'
 const API = '/api/game-platform/v1'
 const alias = prefix => prefix + randomBytes(32).toString('base64url')
 const err = (res, status, code) => {
@@ -38,19 +42,19 @@ function clean(value, grant) {
   if (value && typeof value === 'object') {
     const out = Object.create(null)
     for (const [key, val] of Object.entries(value)) {
-      if (/^(?:hbut_student_id|student_id|studentId|player_id|user_id|sub|identity_sub|access_token|refresh_token|id_token|game_access_token|session_token|ticket|authorization)$/i.test(key)) continue
+      if (/^(?:hbutstudentid|studentid|studentnumber|studentno|playerid|userid|sub|identitysub|openid|accesstoken|refreshtoken|idtoken|gameaccesstoken|sessiontoken|ticket|loginticket|authticket|authorization|cookie|setcookie|renewhandle|gamerenewhandle|clientsecret|email|phone|mobile|realname|password)$/.test(key.replace(/[_-]/g, '').toLowerCase())) continue
       out[key] = clean(val, grant)
     }
     return out
   }
-  if (typeof value === 'string' && [grant.subject, grant.studentId, grant.token].filter(Boolean).some(secret => value.includes(secret))) {
+  if (typeof value === 'string' && (/(?:^|\W)(?:wbs_|plt_|gpt_|gs_)[\w-]{12,}|(?:^|\D)\d{10}(?!\d)|eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/.test(value) || [grant.subject, grant.studentId, grant.token, grant.renewHandle].filter(Boolean).some(secret => value.includes(secret)))) {
     return '[已隐藏]'
   }
   return value
 }
 
 /** 第一方 BFF 代理；不把真实游戏 token/ticket/session bearer 发给游戏网页。 */
-export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = fetch, allowInsecureLocalhost = false }) {
+export function createGameProxy({ auth, cdn, cdnEntries = {}, localGames = [], upstreamOrigin, enabledGames, fetcher = fetch, allowInsecureLocalhost = false }) {
   const base = new URL(upstreamOrigin)
   if (base.pathname !== '/' || base.search || base.hash || base.username || base.password ||
       (base.protocol !== 'https:' && !(allowInsecureLocalhost && base.protocol === 'http:' &&
@@ -58,13 +62,24 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
   const games = new Set(enabledGames)
   if (!games.size || [...games].some(id => !Object.hasOwn(GAMES, id))) throw new Error('Unknown/empty official game registry')
   const router = express.Router()
-  router.use(auth.requireSession)
+  if (cdn) {
+    const webAuth = cdn.requireWeb(auth, 'force')
+    router.use(cdn.cors(auth.origin))
+    router.use((req, res, next) => req.cdnOrigin ? webAuth(req, res, next) : auth.requireSession(req, res, next))
+  } else {
+    // Standalone legacy proxy has no CDN transport and never accepts a web handle.
+    router.use((req, res, next) => {
+      if ((req.get('origin') && req.get('origin') !== auth.origin) || /^Bearer\s+wbs_/i.test(req.get('authorization') || '') ||
+          req.get('x-game-session-alias')) return err(res, 403, 'ORIGIN_NOT_ALLOWED')
+      return auth.requireSession(req, res, next)
+    })
+  }
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (!req.campus.gameGrant || req.campus.gameGrant.expires <= Date.now()) {
       return err(res, 401, 'APP_APPROVAL_REQUIRED')
     }
-    if (req.method === 'POST') return auth.requireOrigin(req, res, next)
+    if (!req.cdnOrigin && req.method === 'POST') return auth.requireOrigin(req, res, next)
     return next()
   })
   router.use(express.json({ limit: '64kb' }))
@@ -87,13 +102,17 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
       if (bytes > 2_000_000) throw new Error('Game response too large')
       chunks.push(chunk)
     }
+    if (req.webActive && !req.webActive()) throw new Error('WEB_SESSION_EXPIRED')
     const raw = Buffer.concat(chunks).toString('utf8')
     const data = raw ? JSON.parse(raw) : {}
     return { status: response.status, data, ok: response.ok, retryAfter: response.headers.get('retry-after') }
   }
   const wrap = handler => async (req, res) => {
     try { await handler(req, res) }
-    catch { if (!res.headersSent) err(res, 502, 'GAME_SERVICE_UNAVAILABLE') }
+    catch { if (!res.headersSent) {
+      if (req.webActive && !req.webActive()) err(res, 401, 'WEB_SESSION_EXPIRED')
+      else err(res, 502, 'GAME_SERVICE_UNAVAILABLE')
+    } }
   }
   const forward = (req, res, result) => {
     res.set('X-Game-Platform-Protocol', '1')
@@ -107,12 +126,19 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
     return typeof value === 'string' && opaqueKey.test(value) ? value : undefined
   }
   const getBearer = req => {
-    const value = req.get('authorization')
-    if (!value || !value.startsWith('Bearer ')) return null
-    const entry = gameStore(req).grants.get(value.slice(7))
+    const value = req.cdnOrigin ? req.get('x-game-session-alias') : /^Bearer (gs_[A-Za-z0-9_-]+)$/.exec(req.get('authorization') || '')?.[1]
+    if (!value || !/^gs_[A-Za-z0-9_-]{43}$/.test(value)) return null
+    const entry = gameStore(req).grants.get(value)
     return entry && entry.expires > Date.now() ? entry : null
   }
-  const queryText = req => new URL(req.originalUrl, 'https://local.invalid').search
+  const queryText = (req, allowed) => {
+    const params = new URLSearchParams()
+    for (const name of allowed) {
+      const value = req.query[name]
+      if (typeof value === 'string' && value.length <= 160) params.set(name, value)
+    }
+    return params.toString()
+  }
   const bounded = (map, count) => {
     for (const [k, v] of map) if (v.expires <= Date.now()) map.delete(k)
     return map.size < count
@@ -138,11 +164,14 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
     store.tickets.set(publicAlias, { token: ticket, gameId: id, expires: Math.min(exp, req.campus.expires) })
     return res.json({ ticket: publicAlias, expires_at: new Date(Math.min(exp, req.campus.expires)).toISOString() })
   }))
-  router.get('/catalog', (_req, res) => res.json({ games: [...games].map(id => ({ id, name: GAMES[id] })) }))
+  router.get('/catalog', (req, res) => res.json({ games: [...games].filter(id => req.cdnOrigin || !localGames.length || localGames.includes(id))
+    .map(id => ({ id, name: GAMES[id], section: id === duel ? 'duel' : 'arcade',
+      score_board: id === duel ? 'none' : noClassic.has(id) ? 'unavailable' : 'classic',
+      ...(req.cdnOrigin && cdnEntries[id] ? { cdn_entry: cdnEntries[id] } : {}) })) }))
   router.get('/meta', wrap(async (req, res) => forward(req, res, await send(req, '/meta'))))
   for (const resource of ['/me/wallet', '/me/wallet/ledger', '/me/daily-tasks']) {
     router.get(resource, wrap(async (req, res) =>
-      forward(req, res, await send(req, resource, { bearer: granted(req), query: queryText(req) }))))
+      forward(req, res, await send(req, resource, { bearer: granted(req), query: queryText(req, ['cursor', 'limit', 'offset', 'page', 'page_size']) }))))
   }
   // 游戏上下文只返回展示所需字段，绝不透传学号、内部用户 ID 或任何令牌。
   router.get('/me/play-context', wrap(async (req, res) => {
@@ -181,7 +210,7 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
     if (!publicAlias) {
       if (!bounded(store.grants, 20)) return err(res, 429, 'TOO_MANY_SESSIONS')
       publicAlias = alias('gs_')
-      store.grants.set(publicAlias, { token: session_token, sessionId: session_id, gameId: game_id, expires })
+      store.grants.set(publicAlias, { token: session_token, sessionId: session_id, gameId: game_id, expires, runs: new Set(), pending: new Map() })
     }
     return res.status(result.status).json({ ...clean(result.data, req.campus.gameGrant),
       session_token: publicAlias, expires_at: new Date(expires).toISOString() })
@@ -191,12 +220,36 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
   const runHandler = (pathBuilder, method) => wrap(async (req, res) => {
     const g = getBearer(req)
     if (!g) return err(res, 401, 'GAME_SESSION_EXPIRED')
+    if (g.gameId === duel) return err(res, 409, 'GAME_NOT_RANKED')
     const path = pathBuilder(req)
     if (!path) return err(res, 404, 'INVALID_RUN')
     if (method === 'POST' && !path.endsWith('/start') && (!req.body || req.body.game_id !== g.gameId ||
        (req.body.session_id && req.body.session_id !== g.sessionId))) return err(res, 403, 'GAME_SCOPE_REJECTED')
-    return forward(req, res, await send(req, path, { method, bearer: g.token,
-      body: method === 'POST' ? req.body : undefined, key: getKey(req) }))
+    const key = getKey(req)
+    const runId = path === '/runs' ? req.body?.run_id : req.params.runId
+    if (req.cdnOrigin) {
+      if (!routeId.test(runId || '') || (req.body?.run_id !== undefined && req.body.run_id !== runId) ||
+          (req.body?.session_id !== undefined && req.body.session_id !== g.sessionId) ||
+          (req.body?.game_id !== undefined && req.body.game_id !== g.gameId)) return err(res, 403, 'GAME_SCOPE_REJECTED')
+      if (method === 'POST' && !key) return err(res, 400, 'IDEMPOTENCY_KEY_REQUIRED')
+      if (path === '/runs') {
+        if (g.runs.size + g.pending.size >= 256 && !g.runs.has(runId)) return err(res, 429, 'TOO_MANY_RUNS')
+        for (const other of gameStore(req).grants.values()) if (other !== g && (other.runs.has(runId) || other.pending.has(runId))) return err(res, 403, 'GAME_SCOPE_REJECTED')
+      } else if (!g.runs.has(runId)) return err(res, 404, 'UNKNOWN_RUN')
+    }
+    const creating = req.cdnOrigin && path === '/runs'
+    if (creating) g.pending.set(runId, (g.pending.get(runId) || 0) + 1)
+    try {
+      const sent = await send(req, path, { method, bearer: g.token, body: method === 'POST' ? req.body : undefined, key })
+      if (creating && sent.ok && sent.data?.success !== false) g.runs.add(runId)
+      return forward(req, res, sent)
+    } finally {
+      if (creating) {
+        const n = g.pending.get(runId) - 1
+        if (n) g.pending.set(runId, n)
+        else g.pending.delete(runId)
+      }
+    }
   })
   const runPath = req => routeId.test(req.params.runId || '') ? '/runs/' + encodeURIComponent(req.params.runId) : null
   router.post('/runs', runHandler(() => '/runs', 'POST'))
@@ -207,6 +260,8 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
   // Never present global XP as a game's score, or send a student number to a legacy GET URL.
   const legacyBoard = async (req, res, gameId, scope) => {
     if (!games.has(gameId)) return err(res, 404, 'GAME_DISABLED')
+    if (gameId === duel) return err(res, 409, 'GAME_NOT_RANKED')
+    if (noClassic.has(gameId)) return err(res, 501, 'SCORE_BOARD_UNAVAILABLE')
     if (!['school','class','class_total'].includes(scope)) return err(res, 400, 'SCOPE_INVALID')
     const qs = new URLSearchParams({ game_id: gameId, scope, school_name: '湖北工业大学', limit: '20' })
     if (scope === 'class') {
@@ -283,10 +338,12 @@ export function createGameProxy({ auth, upstreamOrigin, enabledGames, fetcher = 
     const id=req.query.game_id
     if (id !== undefined && (typeof id !== 'string' || !games.has(id))) return err(res, 404, 'GAME_DISABLED')
     const g = getBearer(req)
-    if (req.get('authorization') && (!g || (id && g.gameId !== id))) return err(res, 401, 'GAME_SESSION_EXPIRED')
+    if (id === duel) return err(res, 409, 'GAME_NOT_RANKED')
+    if (noClassic.has(id) && ['verified', 'classic'].includes(req.query.board)) return err(res, 501, 'SCORE_BOARD_UNAVAILABLE')
+    if ((req.cdnOrigin ? req.get('x-game-session-alias') : req.get('authorization')) && (!g || (id && g.gameId !== id))) return err(res, 401, 'GAME_SESSION_EXPIRED')
     if (id && req.query.board === 'classic') return legacyBoard(req,res,id,req.query.scope || 'school')
     if (req.query.board !== 'global_xp') return err(res, 400, 'BOARD_REQUIRED')
-    return forward(req, res, await send(req, '/leaderboards', { query: queryText(req), bearer: g?.token ?? granted(req) }))
+    return forward(req, res, await send(req, '/leaderboards', { query: queryText(req, ['board', 'scope', 'game_id', 'limit', 'cursor']), bearer: g?.token ?? granted(req) }))
   }))
   router.get('/legacy-leaderboard', wrap((req,res) => legacyBoard(req,res,req.query.game_id,'school')))
   router.use((_req, res) => err(res, 404, 'NO_SUCH_RESOURCE'))

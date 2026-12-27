@@ -284,6 +284,9 @@ function applySessionState(state) {
 }
 
 function resetPanelData() {
+  playContext = { class_name: '', school_name: '湖北工业大学' }
+  playContextLoaded = false
+  boardScope = 'school'; boardScopeInitialized = false; userChoseScope = false
   text('xp', '—'); text('level', '—'); text('coin', '—'); text('task-progress', '—')
   text('verified', ''); text('updated', ''); text('session-countdown', '')
   text('profile-name', '湖工学子'); text('profile-class', '班级同步中')
@@ -483,11 +486,13 @@ async function loadCatalog() {
 }
 
 async function loadPlayContext() {
-  try {
-    playContext = { school_name: '湖北工业大学', ...(await api('/me/play-context')) }
-  } catch {
-    playContext = { class_name: '', school_name: '湖北工业大学' }
-  }
+  const current = session, token = generation
+  if (!current) return
+  let context
+  try { context = { school_name: '湖北工业大学', ...(await api('/me/play-context')) } }
+  catch { context = { class_name: '', school_name: '湖北工业大学' } }
+  if (current !== session || token !== generation) return
+  playContext = context
   playContextLoaded = true
   if (!boardScopeInitialized) {
     boardScope = String(playContext.class_name || '').trim() ? 'class' : 'school'

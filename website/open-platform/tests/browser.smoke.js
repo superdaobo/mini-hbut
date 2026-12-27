@@ -37,7 +37,7 @@ test('real game bundles in Chromium: protected entry, existing history, gameplay
     finishedBodies.push(req.body);res.json({success:true,run:{run_id:id,status:'SETTLED'},settlement:{reward_status:'granted',xp_delta:20}})})
   const gameOrigin=await listen(game,t)
   const origin=await bindApp(t,f,{},c=>createPlayground({...c,upstreamOrigin:gameOrigin,gamesDist:process.env.PLAYGROUND_GAMES_DIST,enabledGames:['hbut_stack','hecheng_hugongda']}))
-  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--mute-audio']})
+  const browser=await chromium.launch({ channel: 'chrome',headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--mute-audio']})
   t.after(()=>browser.close())
   const page=await browser.newPage({viewport:{width:1000,height:800}})
   let syntheticCallback
