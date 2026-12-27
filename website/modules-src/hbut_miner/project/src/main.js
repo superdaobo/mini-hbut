@@ -28,7 +28,7 @@ function update(force=false){
  const idle=v.hook.mode==='swing',stone=v.hook.cargo?.type==='stone'
  const clue=v.phase==='intro'?'24 层调查 · 点按下钩':stone?'废石拖慢收绳，可用清障':idle?'看摆线 · 点击下钩':v.hook.mode==='out'?'正在下探':'正在收绳'
  hud.element.style.setProperty('--cargo-progress',String(Math.min(1,v.stageScore/v.target)))
- hud.update({phase:v.phase,score:v.score,level:v.levelName+'　·　'+Math.ceil(v.timeLeft)+'秒',hint:v.phase==='playing'?v.stageScore+'/'+v.target+' · '+clue:clue})
+ hud.update({phase:v.phase,score:v.score,level:'第 '+v.level+' 层 · '+Math.ceil(v.timeLeft)+'s · 目标 '+v.target,hint:''})
  controls.hidden=['result','paused'].includes(v.phase);intro.hidden=v.phase!=='intro'
  action.firstElementChild.textContent=v.phase==='intro'?'开始':idle?'下钩':'收绳'
  action.setAttribute('aria-disabled',String(v.phase==='playing'&&!idle));blast.disabled=v.phase!=='playing'||!stone||v.bombs<=0
@@ -94,6 +94,6 @@ debug=installDebug({gameId:MODULE_ID,version:'survey.1',getState:()=>({...s(),re
  restart:reset,command(a){if(a==='start')go();if(a==='drop')game.drop();if(a==='bomb')game.bomb();if(a==='pause')pause('debug');if(a==='resume')resume()}
 },{loop,enabled:test})
 stage.onResize(m=>{const b=root.getBoundingClientRect(),end=m.content.y+m.content.h,available=(controls.hidden?m.safe.y+m.safe.h:controls.getBoundingClientRect().top)-end
- readout.hidden=available<39;readout.style.top=(end-b.y+Math.max(2,(available-34)/2))+'px';readout.style.left=(m.content.x-b.x+3)+'px'
+ readout.hidden=true;readout.style.top=(end-b.y+Math.max(2,(available-34)/2))+'px';readout.style.left=(m.content.x-b.x+3)+'px'
  canvas.width=Math.max(1,Math.round(m.content.w*Math.min(2,m.dpr)));canvas.height=Math.max(1,Math.round(m.content.h*Math.min(2,m.dpr)));render()})
 window.addEventListener('pagehide',()=>{sdkGame?.dispose();debug.destroy();stage.destroy();hud.destroy();audio.destroy();loop.destroy()},{once:true})

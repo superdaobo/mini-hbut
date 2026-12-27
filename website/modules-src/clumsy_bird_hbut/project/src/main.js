@@ -46,7 +46,7 @@ function updateHud(force=false){
   const s=S(),title=mode==='daily'?'每日邮路':'自由航线',caption=s.phase==='intro'?'轻点抬升，按住蓄力':s.shield?'气泡护盾已装载':s.dashLeft>0?'正在冲刺':s.holding&&s.charge>=tune.charge?'蓄力已满 · 松开冲刺':s.coolLeft>0?'回气 '+s.coolLeft.toFixed(1)+' 秒':'长按蓄力 · 松开冲刺'
   const key=[s.phase,s.score,s.level,s.gatesPassed,caption,title].join('|');if(!force&&lastHud===key)return;lastHud=key
   strip.querySelector('b').textContent=s.phase==='intro'?'书廊 → 柳岸 → 钟楼':''
-  hud.update({phase:s.phase,score:s.score,level:title+' / 航段 '+String(s.level).padStart(2,'0'),hint:caption})
+  hud.update({phase:s.phase,score:s.score,level:(mode==='daily'?'每日':'自由')+' · 第 '+s.level+' 段',hint:caption})
   art.hidden=s.phase!=='intro';stamp.hidden=s.phase==='intro';stamp.textContent='NANHU  /  '+String(s.gatesPassed).padStart(3,'0')+' 寄达'
   controls.hidden=['paused','result'].includes(s.phase)
   action.textContent=s.phase==='intro'?'起飞':'飞行中'
@@ -131,6 +131,6 @@ dbg=installDebug({gameId:id,version:'arcade.1',getState:()=>({...S(),renders:fra
   restart,command(a){if(a==='pause')pause('debug');if(a==='resume')resume();if(a==='start')fly();if(a==='lift') {sim.down();sim.up()}}
 },{loop,enabled:test})
 stage.onResize(m=>{const b=root.getBoundingClientRect(),end=m.content.y+m.content.h,available=(controls.hidden?m.safe.y+m.safe.h:controls.getBoundingClientRect().top)-end
-  strip.hidden=available<43;strip.style.top=(end-b.y+Math.max(3,(available-36)/2))+'px';strip.style.left=(m.content.x-b.x+2)+'px';strip.style.width=(m.content.w-4)+'px'
+  strip.hidden=s().phase!=='intro'||available<20;strip.style.top=(end-b.y+Math.max(3,(available-36)/2))+'px';strip.style.left=(m.content.x-b.x+2)+'px';strip.style.width=(m.content.w-4)+'px'
   canvas.width=Math.max(1,Math.round(m.content.w*Math.min(2,m.dpr)));canvas.height=Math.max(1,Math.round(m.content.h*Math.min(2,m.dpr)));drawFrame()})
 window.addEventListener('pagehide',()=>{sdk?.dispose();loop.destroy();dbg.destroy();audio.destroy();hud.destroy();stage.destroy()},{once:true})

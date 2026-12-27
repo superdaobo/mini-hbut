@@ -11,7 +11,7 @@ const button=(key,name)=>{const b=el('button','',name);b.type='button';b.dataset
 const stage=createSafeStage(root,{gameId:'jump_out_hbut',width:350,height:412}),hud=createHUD(root,{gameName:'跃动湖工 · 南湖环线'}),audio=createAudio()
 const control=el('div','jump-controls');control.dataset.pgControls=''
 const line=el('div','pilot-line'),prompt=el('span','', '蓄力'),meter=el('div','pilot-meter'),zone=el('i','pilot-zone'),needle=el('b','pilot-needle'),hold=button('hold','按住蓄力')
-meter.setAttribute('aria-label','目标金框与当前蓄力');meter.append(zone,needle);line.append(prompt,meter);control.append(line,hold);root.append(control)
+meter.setAttribute('aria-label','目标金框与当前蓄力');meter.append(zone,needle);control.append(hold);root.append(control)
 let debug,scene,run,layer,feedback,round=0,closed=false,completed=false,oldPhase='',oldScore=-1,oldLevel=-1,oldHint='',oldGate='',panelSeq=0
 const localDebug=(new URLSearchParams(location.search).get('debug')==='1'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname))
 const course=createCourse((type,data)=>{if(type==='land'){scene?.burst(data.perfect);audio.play(data.perfect?'combo':'good');hud.combo(data.saved?'抓住屋檐 · 本局护栏已用':data.perfect?'准心命中 ×'+data.combo:'稳稳落地')}
@@ -29,7 +29,7 @@ function paint(force=false){
  const gate=s.phase==='playing'&&(s.motion==='ready'||s.motion==='charge')&&course.tuning.gateMs-s.turnTime<3000
  const inBand=s.motion==='charge'&&Math.abs(s.charge-s.target)<=s.window;meter.dataset.ready=String(inBand)
  const txt=inBand?'松手':gate?Math.max(1,Math.ceil((course.tuning.gateMs-s.turnTime)/1000))+'s':s.motion==='charge'?'蓄力中':s.motion==='air'?'飞行':'蓄力'
- if(txt!==oldGate){prompt.textContent=txt;oldGate=txt}
+ if(txt!==oldGate){hold.textContent=phase==='playing'?txt:'按住蓄力';oldGate=txt}
  const enabled=phase==='playing';hold.disabled=!enabled;hold.dataset.pressed=String(s.motion==='charge')
  if(phase==='result'&&!completed){completed=true;end()}
 }

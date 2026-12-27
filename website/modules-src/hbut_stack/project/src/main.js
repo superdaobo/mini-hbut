@@ -36,7 +36,7 @@ function update(){
  const p=state.phase,s=state
  hud.update({phase:p,score:s.score,level:s.layers+' 层',hint:''})
  play.textContent=p==='intro'?'开始':p==='result'?'结束':'落块'
- controls.hidden=!['intro','playing'].includes(p);coupon.textContent='回正 ×'+s.repairs
+ controls.hidden=!['intro','playing'].includes(p);coupon.hidden=p!=='playing';mute.hidden=p!=='playing';coupon.textContent='回正 ×'+s.repairs
  coupon.classList.toggle('needed',s.repairs>0&&s.blocks.at(-1).width<t.initialWidth*.60)
  coupon.disabled=p!=='playing'||!s.repairs||!s.layers||s.blocks.at(-1).width>=t.initialWidth-1
  note.hidden=true
@@ -46,7 +46,7 @@ function draw(){const m=stage.getMetrics();if(!m?.scale)return
  const ratio=Math.min(3,m.dpr),px=Math.max(1,Math.round(m.content.w*ratio)),py=Math.max(1,Math.round(m.content.h*ratio))
  if(c.width!==px||c.height!==py){c.width=px;c.height=py}
  const remaining=Math.max(0,1-state.shotMs/t.shotMs);progress.hidden=state.phase!=='playing';progressFill.style.transform='scaleX('+remaining+')';progress.classList.toggle('urgent',remaining<.24)
- const weatherText=state.layers<5?'◇  微风未起':(state.wind>=0?'东风  →':'←  西风');if(weather.textContent!==weatherText)weather.textContent=weatherText
+ const weatherText=state.layers<5?'◇  微风未起':(state.wind>=0?'东风  →':'←  西风');weather.hidden=state.phase!=='playing'||state.layers<5;if(weather.textContent!==weatherText)weather.textContent=weatherText
  render(ctx,state,t,{...m,reducedMotion:motionPref.matches},fx,light)
  const bs=shapes(state)
  const mark=(el,b,y)=>{el.hidden=state.phase==='result'||!b;if(!b)return

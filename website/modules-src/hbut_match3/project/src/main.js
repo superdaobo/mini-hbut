@@ -41,7 +41,7 @@ function lineup(){
  edition.textContent=''
  title.textContent=''
  meter.textContent=phase==='intro'?'第 '+(selectedLevel+1)+' 关':state.orderMade?'✓ 达成':Object.entries(recipe.targets).map(([k,n])=>KINDS[k]+' '+Math.min(n,state.collected[k])+'/'+n).join('  ')
- const intro=phase==='intro';prev.hidden=next.hidden=!intro||endless;primary.hidden=modeButton.hidden=!intro;hint.hidden=intro;mute.hidden=intro
+ const intro=phase==='intro';prev.hidden=next.hidden=true;primary.hidden=modeButton.hidden=!intro;hint.hidden=true;mute.hidden=true
  modeButton.textContent=endless?'关卡':'无尽';primary.textContent='开始';ctrl.hidden=phase==='paused'||phase==='result'
  hud.update({phase,score:state.score,level:'余 '+state.movesLeft+' 步',hint:''})
  foot.textContent=(!intro&&frame&&frame.wave>1)?('×'+frame.wave):''
