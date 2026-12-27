@@ -1,0 +1,13 @@
+{
+  "name": "@mini-hbut/playground-kit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./tokens.css": "./tokens.css"
+  },
+  "sideEffects": [
+    "./tokens.css"
+  ]
+}
