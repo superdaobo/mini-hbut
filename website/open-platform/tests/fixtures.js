@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import express from 'express'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { SignJWT, exportJWK, generateKeyPair } from 'jose'
 import { createCampusAuth } from '../src/server.js'
 
@@ -17,7 +17,18 @@ const stamp = () => new Date(Math.floor(Date.now()/1000)*1000).toISOString().rep
 
 export async function listen(handler, t) {
   const server = http.createServer(handler)
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  // Some Windows ephemeral port ranges include browser-reserved ports (e.g.
+  // 5060–5063). Choose an available ordinary high loopback port instead.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await new Promise((resolve, reject) => {
+        const onError = e => { server.off('listening', onReady); reject(e) }
+        const onReady = () => { server.off('error', onError); resolve() }
+        server.once('error', onError).once('listening', onReady).listen(randomInt(32000, 48000), '127.0.0.1')
+      })
+      break
+    } catch (e) { if (e.code !== 'EADDRINUSE' || attempt >= 10) throw e }
+  }
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
   return 'http://127.0.0.1:' + server.address().port
 }

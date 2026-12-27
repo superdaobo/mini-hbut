@@ -107,7 +107,7 @@ test('湖工游乐场总面板 Chromium 冒烟：401 门禁、榜单、班级 if
     ...c, upstreamOrigin, gamesDist, enabledGames: ['hbut_stack', 'hecheng_hugongda']
   }))
 
-  const browser = await chromium.launch({ headless: true, executablePath, args: ['--mute-audio'] })
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, executablePath, args: ['--mute-audio'] })
   t.after(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   const page = await context.newPage()

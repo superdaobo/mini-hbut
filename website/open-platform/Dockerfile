@@ -16,6 +16,22 @@ ENV PLAYGROUND_GAMES_DIST=/built-games
 RUN npm ci --prefix website/open-platform --omit=dev --no-audit --no-fund \
  && npm --prefix website/open-platform run build:games -- hbut_stack hecheng_hugongda
 
+# API-only target: docker build --target api-only -f website/open-platform/Dockerfile .
+# Docker BuildKit skips the independent legacy bundles stage for this target.
+FROM ${BASE_IMAGE} AS api-only
+ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
+WORKDIR /app
+ENV NODE_ENV=production NODE_USE_ENV_PROXY=1 PORT=8080 BIND_HOST=0.0.0.0 PLAYGROUND_API_ONLY=1
+COPY website/open-platform/package*.json ./
+RUN npm ci --omit=dev --no-audit --no-fund --registry ${NPM_CONFIG_REGISTRY} && npm cache clean --force
+COPY website/open-platform/src/ ./src/
+COPY website/open-platform/playground/ ./playground/
+USER node
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s --start-period=30s CMD ["node","-e","require('node:http').get({hostname:'127.0.0.1',port:Number(process.env.PORT||8080),path:'/health',agent:false},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+CMD ["node","playground/start.js"]
+
+# Default, backward-compatible image still hosts the two existing games.
 FROM ${BASE_IMAGE} AS runtime
 ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
 WORKDIR /app

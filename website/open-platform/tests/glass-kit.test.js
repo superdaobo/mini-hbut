@@ -136,7 +136,7 @@ test('glass-kit：playground express.static 200 托管与真实浏览器 WebGL2 
     assert.ok(Number(res.headers.get('content-length') || (await res.text()).length) > 1000)
   }
 
-  const browser = await chromium.launch({
+  const browser = await chromium.launch({ channel: 'chrome',
     headless: true,
     executablePath,
     args: ['--mute-audio', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
