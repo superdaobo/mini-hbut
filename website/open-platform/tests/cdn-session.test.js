@@ -30,6 +30,11 @@ async function setup(t, options = {}) {
     r.json({ items: [{ amount: 32, student_id: fakeStudent, nested: { game_renew_handle: 'private-handle',
       sub: canonical, note: 'actor=' + canonical, tokenCopy: token } }] })
   })
+  upstream.get(api + '/leaderboards', (q, r) => r.json({
+    success: true, board: q.query.board || 'global_xp', scope_applied: q.query.scope || 'school',
+    entries: [{ rank: 1, player_ref: 'ref-v2-1', player_name: '跑酷玩家', score: 320, student_id: fakeStudent, is_self: true }],
+    next_cursor: null
+  }))
   upstream.post(api + '/tickets', (_q, r) => r.json({ ticket: 'gpt_real_ticket_' + ++sequence, expires_at: new Date(Date.now() + 60_000).toISOString() }))
   upstream.post(api + '/sessions', (_q, r) => r.status(201).json({ session_id: 'synthetic-sid-' + ++sequence,
     session_token: 'gs_real_play_bearer_' + sequence, expires_at: new Date(Date.now() + 120_000).toISOString() }))
@@ -184,21 +189,29 @@ test('rotation, explicit logout, replacement approval and late old handles do no
   assert.deepEqual(await (await web(f.origin, jar, '/auth/session')).json(), { authenticated: false })
 })
 
-test('a web bearer and the separate per-game alias bind run ownership; 12-game catalog and honest board availability', async t => {
+test('a web bearer and the separate per-game alias bind run ownership; 12-game catalog and board routing', async t => {
   const f = await setup(t), { access_token: token } = await f.authorized()
   const games = (await (await f.call(api + '/catalog', { token })).json()).games
   assert.equal(games.length, 12)
   assert.ok(games.some(g => g.id === 'hbut_2048')); assert.ok(!games.some(g => ['hbut_monopoly', 'hugongda_escape'].includes(g.id)))
   assert.equal(games.find(g => g.id === 'hbut_gomoku').score_board, 'none')
+  assert.equal(games.find(g => g.id === 'hbut_campus_dash').score_board, 'verified')
+  assert.equal(games.find(g => g.id === 'hbut_fox_trap').score_board, 'verified')
   for (const id of ['hbut_campus_dash', 'hbut_fox_trap']) {
     for (const board of ['verified', 'classic']) {
       const r = await f.call(api + '/leaderboards?game_id=' + id + '&board=' + board, { token })
-      assert.equal(r.status, 501); assert.equal((await r.json()).error.code, 'SCORE_BOARD_UNAVAILABLE')
+      assert.equal(r.status, 200)
+      const body = await r.json()
+      assert.equal(body.board, 'verified'); assert.equal(body.entries[0].score, 320)
+      assert.equal(JSON.stringify(body).includes(fakeStudent), false)
+      assert.equal(f.seen.at(-1).path, api + '/leaderboards')
+      assert.ok(f.seen.at(-1).url.includes('board=verified'))
     }
     assert.equal((await f.call(api + '/legacy-leaderboard?game_id=' + id, { token })).status, 501)
   }
+  const seenBeforeDuel = f.seen.length
   assert.equal((await f.call(api + '/leaderboards?game_id=hbut_gomoku&board=classic', { token })).status, 409)
-  assert.equal(f.seen.length, 0)
+  assert.equal(f.seen.length, seenBeforeDuel)
   const gameId = 'hbut_campus_dash'
   const launch = await (await f.call(api + '/launch/' + gameId, { method: 'POST', token })).json()
   const game = await (await f.call(api + '/sessions', { method: 'POST', token, more: { 'Idempotency-Key': key },

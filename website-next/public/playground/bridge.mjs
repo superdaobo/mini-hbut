@@ -30,7 +30,7 @@ export function createMountBridge({id,frame,origin,session,active,navigate,statu
  else if(op==='leaderboard'&&only(x,['board','scope','limit'])){
   const board=x.board??(isNew(id)?'verified':'classic'),scope=x.scope??'school',limit=x.limit??20
   if(!['school','class','class_total'].includes(scope)||!Number.isSafeInteger(limit)||limit<1||limit>100||board!==(isNew(id)?'verified':'classic'))fail(400,'INVALID_BOARD')
-  if(isNew(id)&&authority?.score_board==='unavailable')fail(501,'SCORE_BOARD_UNAVAILABLE');path='/leaderboards?'+new URLSearchParams({board,scope,limit:String(limit),game_id:id})
+  path='/leaderboards?'+new URLSearchParams({board,scope,limit:String(limit),game_id:id})
  }else if(op==='session'&&only(x,['body','idempotency_key'])){
   key=x.idempotency_key;body=x.body;if(!KEY.test(key||'')||!obj(body)||body.game_id!==id||body.protocol_version!==1||!sku(body.ticket,'gpt_'))fail(400,'INVALID_SESSION')
   const r=await rpc('/sessions',{method:'POST',body:{game_id:id,protocol_version:1,ticket:body.ticket},headers:{'Idempotency-Key':key}})

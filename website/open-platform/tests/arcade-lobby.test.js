@@ -55,6 +55,9 @@ test('actual static lobby on local CDN, actual B4 API, real approval browser, si
  up.get(api+'/me/wallet',(_q,r)=>r.json({wallet:{xp_total:108,coin_balance:31,level:3}}));up.get(api+'/me/daily-tasks',(_q,r)=>r.json({tasks:[{title:'完成一局',completed:false}]}))
  up.get(api+'/me/profile',(_q,r)=>r.json({profile:{class_name:'测试一班',school_name:'测试校'}}))
  up.get('/api/game-rank/leaderboard',(q,r)=>r.json({leaderboard:[{rank:1,score:47,total_score:94,player_name:'棋友甲',class_name:'测试一班',student_id:fakeStudent}],player:{rank:1,score:47}}))
+ up.get(api+'/leaderboards',(q,r)=>r.json(q.query.board==='verified'
+  ?{success:true,board:'verified',scope_applied:q.query.scope||'school',game_id:q.query.game_id,entries:[{rank:1,player_ref:'ref_dash_1',player_name:'跑酷冠军',score:256,is_self:true}],next_cursor:null}
+  :{success:true,board:'global_xp',items:[],me:null}))
  up.post(api+'/tickets',(_q,r)=>r.json({ticket:'gpt_local_upstream_fixture',expires_at:new Date(Date.now()+120000).toISOString()}))
  up.post(api+'/sessions',(_q,r)=>r.status(201).json({success:true,session_id:'session_local_fixture01',session_token:'gs_local_upstream_fixture',expires_at:new Date(Date.now()+120000).toISOString()}))
  up.post(api+'/runs',(q,r)=>r.status(201).json({success:true,run:{run_id:q.body.run_id,status:'CREATED'}}));up.post(api+'/runs/:id/start',(q,r)=>r.json({success:true,run:{run_id:q.params.id,status:'STARTED'}}))
@@ -77,7 +80,7 @@ test('actual static lobby on local CDN, actual B4 API, real approval browser, si
  await page.getByRole('button',{name:'好友对战',exact:true}).click();assert.equal(await page.locator('.card').count(),1);await page.locator('[data-game=hbut_gomoku]').click();await page.frameLocator('#slot iframe').getByRole('heading',{name:'本地好友棋桌'}).waitFor()
  await page.locator('#game-back').click();await page.locator('#leave').click();await page.getByRole('button',{name:'全部',exact:true}).click()
  await page.locator('#rank-game').selectOption('hbut_stack');await page.locator('#scopes [data-scope=class]').click();await page.locator('#ranking .me').waitFor();await page.locator('#scopes [data-scope=class_total]').click();await page.waitForFunction(()=>document.querySelector('#ranking')?.textContent.includes('94'))
- await page.locator('#rank-game').selectOption('hbut_campus_dash');await page.waitForFunction(()=>document.querySelector('#rank-status')?.textContent.includes('暂未开放'))
+ await page.locator('#rank-game').selectOption('hbut_campus_dash');await page.locator('#scopes [data-scope=school]').click();await page.waitForFunction(()=>document.querySelector('#ranking')?.textContent.includes('256')&&document.querySelector('#ranking')?.textContent.includes('跑酷冠军'))
  const ev=process.env.FOX_LOBBY_EVIDENCE;if(ev){await mkdir(ev,{recursive:true});await page.screenshot({path:path.join(ev,'lobby-390.png'),fullPage:true})}
  await page.locator('[data-game=hbut_stack]').click();const f=page.frameLocator('#slot iframe');await f.locator('#state').getByText('ready').waitFor();await f.locator('#move').click();await f.locator('#state').getByText('settled').waitFor();await f.locator('#again').click();await f.locator('#state').getByText('receipt').waitFor()
  assert.equal(receipts.size,1);assert.equal(hits.filter(h=>h.path.endsWith('/finish')).length,2);assert.ok(!JSON.stringify(childMsgs).includes('wbs_')&&!JSON.stringify(childMsgs).includes('local_upstream_fixture'))
