@@ -13,7 +13,7 @@
 1. 大厅跳 NAS `/auth/start?return_to=…`。用户在 Mini-HBUT 确认后，跳回大厅的 `#auth_ticket=…`；第一个内联脚本先抹掉 hash，再动态加载代码并向 NAS exchange。
 2. `wbs_` 只存在父页面内存；父页面跨域请求 NAS 始终 `credentials: omit`。服务端换票、轮换和空闲/绝对期限是权威。退出、过期、切换账号会撤下游戏并中止旧请求。刷新后重新授权，不从浏览器存储恢复。
 3. 孩子页仅加载经审核且通过签名的第一方同源模块；**同源 iframe 不是第三方代码隔离边界**，不得解除签名审核或把第三方页塞进来。协议明确检查 origin、source、游戏 ID、协议版本及当前 run，支持的操作按白名单转发；子游戏不通过消息、URL、存储或 API 正文获得父页面的 Bearer。
-4. D1 构建接线：所有经官网发布的计分游戏须把 `child-rpc.mjs` 的 `createParentRpcFetch({gameId, hostOrigin, negotiated, windowRef})` 作为共享 SDK 的 `fetchImpl`，并在宿主卸载时 `.dispose()`。仅在此处签出的 `host_transport=parent_rpc_v1`、父子同源且正式协商 `welcome.capabilities.parent_rpc_v1` 后发送，失败关闭，不退回直连。旧原生/原域宿主逻辑不改；必须检查并打包包括原样保留的合成、2048 在内的产物，而不是只改 API base。构建完成后再按官方流程签名。游戏已确认退出可发 `mini-hbut:game-sdk:exit`（来源、协议和游戏身份同上）。若产品需运行不受信任的第三方代码，应另行设计隔离域，不复用此第一方宿主。
+4. D1 已完成构建接线：共享 SDK 在自己的源码指纹中内联同一适配器（两个副本由回归测试逐字节校验）。所有经官网发布的计分游戏都把 `child-rpc.mjs` 的 `createParentRpcFetch({gameId, hostOrigin, negotiated, windowRef})` 作为共享 SDK 的 `fetchImpl`，并在 SDK 销毁时 `.dispose()`。仅在此处签出的 `host_transport=parent_rpc_v1`、父子同源且正式协商 `welcome.capabilities.parent_rpc_v1` 后发送，失败关闭，不退回直连。旧原生/原域宿主逻辑不改；必须检查并打包包括原样保留的合成、2048 在内的产物，而不是只改 API base。构建完成后再按官方流程签名。游戏已确认退出可发 `mini-hbut:game-sdk:exit`（来源、协议和游戏身份同上）。若产品需运行不受信任的第三方代码，应另行设计隔离域，不复用此第一方宿主。
 
 ## 可重复的本地验收
 

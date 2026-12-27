@@ -7,7 +7,7 @@ import {mountScene} from './scene.js'
 import './theme.css'
 const ID=meta.id,adapter=createRegistryGameAdapter(meta.arcade_contract),sdk=MiniHBUTGame.create({gameId:ID,adapter})
 const q=new URLSearchParams(location.search),local=q.get('debug')==='1'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname)
-const root=document.querySelector('#app'),stage=createSafeStage(root,{width:W,height:H}),hud=createHUD(root,{gameName:'湖工跑酷 · 暮色茶歇'}),audio=createAudio()
+const root=document.querySelector('#app'),stage=createSafeStage(root,{gameId:'hbut_campus_dash',width:W,height:H}),hud=createHUD(root,{gameName:'湖工跑酷 · 暮色茶歇'}),audio=createAudio()
 const node=(tag,cl,tx)=>{const n=document.createElement(tag);if(cl)n.className=cl;if(tx!==undefined)n.textContent=tx;return n}
 const btn=(k,tx,fn)=>{const n=node('button',null,tx);n.type='button';n.dataset.pgAction=k;n.onclick=fn;return n}
 const field=node('div','run-field'),pic=node('div','run-pic'),stamp=node('div','run-stamp','南湖环线 / EVENING EXPRESS'),signal=node('div','run-signal','01出发');field.append(pic,stamp,signal);stage.element.append(field);const scene=mountScene(pic)

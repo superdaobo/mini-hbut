@@ -21,23 +21,25 @@ describe('website 游戏异常文本安全（xss-through-exception）', () => {
 
     // 旧模式：innerHTML 模板中直接插值异常文本 —— 必须不存在
     expect(source).not.toContain('<div class="leaderboard-error">加载失败: ${')
-    // 新模式：先写空容器，再经 textContent 写入异常文本
-    expect(source).toContain("content.innerHTML = '<div class=\"leaderboard-error\"></div>'")
-    expect(source).toContain('errorBox.textContent')
+    if(path.includes('hbut_miner')||path.includes('hbut_parking')){
+      expect(source).toMatch(/(?:box|body)\.textContent=(?:rows|o)\.success/)
+      expect(source).not.toMatch(/innerHTML\s*=[^\n]*(?:display_name|nickname|error\.message)/)
+    }else{
+      expect(source).toContain("content.innerHTML = '<div class=\"leaderboard-error\"></div>'")
+      expect(source).toContain('errorBox.textContent')
+    }
   })
 
-  it('gomoku 状态标题/详情模板插值一律经 escapeHtml 转义', () => {
-    const source = readSource('../../website/modules-src/hbut_gomoku/project/src/main.js')
-
-    expect(source).toContain('function escapeHtml(value)')
-    expect(source).toContain('${escapeHtml(statusTitle())}')
-    expect(source).toContain('${escapeHtml(statusDetail())}')
+  it('本地棋桌将落子提示作为纯文本；动态状态不插进 HTML', () => {
+    const source=readSource('../../website/modules-src/hbut_gomoku/project/src/main.js')
+    expect(source).toContain('live.textContent=sides[s.game.lastMove.player]')
+    expect(source).not.toMatch(/innerHTML\s*=[^\n]*(?:uiMessage|lastMove|outcome|reason|statusTitle|statusDetail)/)
   })
 })
 
 describe('安全随机（insecure-randomness）', () => {
   it('gomoku 房间码默认随机源为 crypto.getRandomValues（行为测试见 online.test.js）', () => {
-    const source = readSource('../../website/modules-src/hbut_gomoku/project/src/game/online.js')
+    const source = readSource('../../website/modules-src/hbut_gomoku/project/src/game/online-core.js')
 
     expect(source).toContain('secureRandom')
     expect(source).toContain('crypto.getRandomValues')

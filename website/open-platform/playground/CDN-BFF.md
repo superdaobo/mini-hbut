@@ -15,4 +15,6 @@
 3. 官网父页自身的 Authorization 只承载 `wbs_`；局调用另带 `X-Game-Session-Alias`。BFF 校验工作账户、游戏及局，再换固定上游令牌。不授予跨域 Cookie，不支持来自其它 origin 的请求。原同源路径仍为 Cookie + `Bearer gs_<alias>`。
 4. 新两款不查旧成绩榜（`501 SCORE_BOARD_UNAVAILABLE`），五子棋不计分、不挂个人榜。全站总经验不是个人游戏成绩。部署前再按 D1 双源端到端、真实 V2 结算和旧入口回归验收。
 
+新游戏还受服务端双写隔离保护：签发开局票据和转发结算前，BFF 均从固定 OCR 上游重新读取 `/meta`。只接受 `success=true` 且 `features.legacy_dual_write=false`，或将来由实际已实现按游戏过滤的 OCR 明确上报 `capabilities.classic_projection_filtered_by_game=true`。其他状态均返回 `503 CLASSIC_PROJECTION_UNCONFIRMED`，不向上游写入。当前 OCR 分支尚未提供后一个能力，不能把关闭全部旧榜双写当作通用上线步骤；应先修 OCR 前置入队过滤，并在双写开启及 PostgreSQL 条件下回归旧游戏投影与新游戏无投影。此 Web 防线不能替代其他接入方或 OCR 内部的权威校验。
+
 本地自测：在 `website/open-platform` 下运行 `npm ci --no-audit --no-fund`、`npm run check`、`node --test --test-timeout=55000 --test-concurrency=4 tests/*.test.js`。新契约夹具 `tests/cdn-session.test.js` 使用本机两个 HTTP origin、模拟身份/账本和真实无头 Chrome；完全不连接生产数据库或 NAS。

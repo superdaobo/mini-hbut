@@ -3,10 +3,14 @@ const copy=o=>JSON.parse(JSON.stringify(o))
 const overlap=(a,b)=>rect(Math.max(a.x,b.x),Math.max(a.y,b.y),
   Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x),Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y))
 /** Logical game stage. CSS-pixel metrics are deliberately independent of backing-store DPR. */
-export function createSafeStage(root,{width=360,height=520,container}={}) {
+export function createSafeStage(root,{width=360,height=520,container,gameId=''}={}) {
   if (!root?.ownerDocument || !(Number.isFinite(width)&&width>0&&Number.isFinite(height)&&height>0)) throw new TypeError('Invalid stage')
   const doc=root.ownerDocument, win=doc.defaultView, query=new URLSearchParams(win.location.search)
   const embedded=container ?? query.get('container')==='miniapp'
+  // Only public geometry is reported. Games with legacy reporters keep their own message.
+  const rid=/^[a-z0-9_]{1,64}$/.test(gameId)?gameId:''
+  let target='';try{const v=query.get('host_origin')||doc.referrer;if(v){const u=new URL(v);if(['http:','https:','tauri:'].includes(u.protocol)&&u.origin!=='null')target=u.origin}}catch{}
+  let sentHeight=-1
   const oldTheme=doc.documentElement.dataset.pgTheme
   doc.documentElement.dataset.pgTheme=query.get('theme')==='light'?'light':query.get('theme')==='dark'?'dark':oldTheme||'dark'
   const el=doc.createElement('div'),probe=doc.createElement('i')
@@ -36,6 +40,8 @@ export function createSafeStage(root,{width=360,height=520,container}={}) {
     const bottom=Math.min(safe.y+safe.h,controls?.height?controls.top:safe.y+safe.h)-4
     const scale=Math.max(0,Math.min(Math.max(0,safe.w-8)/width,Math.max(0,bottom-y0)/height))
     const content=rect(safe.x+(safe.w-width*scale)/2,y0+(Math.max(0,bottom-y0)-height*scale)/2,width*scale,height*scale)
+    if(rid&&win.parent!==win){const h=Math.round(viewport.h)
+      if(h>0&&h!==sentHeight){sentHeight=h;win.parent.postMessage({type:'mini-hbut:module-size',moduleId:rid,module_id:rid,height:h},target||'*')}}
     const next={viewport,safe,content,scale,dpr:win.devicePixelRatio||1,reserved}
     const serialized=JSON.stringify(next)
     if(el.dataset.pgMetrics===serialized) return
@@ -47,12 +53,12 @@ export function createSafeStage(root,{width=360,height=520,container}={}) {
   const ro=new win.ResizeObserver(queue);ro.observe(root)
   const watch=()=>{for(const e of root.querySelectorAll('[data-pg-hud],[data-pg-controls]'))ro.observe(e);queue()}
   const mo=new win.MutationObserver(watch);mo.observe(root,{childList:true,subtree:true});watch()
-  vv?.addEventListener('resize',queue);vv?.addEventListener('scroll',queue);win.addEventListener('resize',queue)
+  vv?.addEventListener('resize',queue);vv?.addEventListener('scroll',queue);win.addEventListener('resize',queue);win.addEventListener('orientationchange',queue)
   measure()
   return {element:el,getMetrics:()=>copy(metrics),toClient:(x,y)=>({x:metrics.content.x+x*metrics.scale,y:metrics.content.y+y*metrics.scale}),
     onResize(cb){listeners.add(cb);cb(copy(metrics));return ()=>listeners.delete(cb)},
     destroy(){if(dead)return;dead=true;if(refresh!==null)win.cancelAnimationFrame(refresh)
       listeners.clear();ro.disconnect();mo.disconnect();vv?.removeEventListener('resize',queue);vv?.removeEventListener('scroll',queue)
-      win.removeEventListener('resize',queue);el.remove();probe.remove()
+      win.removeEventListener('resize',queue);win.removeEventListener('orientationchange',queue);el.remove();probe.remove()
     }}
 }

@@ -11,7 +11,7 @@ import './arcade/shell.css'
 const MODULE_ID='hbut_parking'
 const sdkGame = MiniHBUTGame.create({ gameId: MODULE_ID, adapter: HBUT_PARKING_ADAPTER })
 const q=new URLSearchParams(location.search),local=q.get('debug')==='1'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname)
-const root=document.querySelector('#app'),stage=createSafeStage(root,{width:342,height:342}),hud=createHUD(root,{gameName:'茶歇车位 · 南湖车场'}),sound=createAudio()
+const root=document.querySelector('#app'),stage=createSafeStage(root,{gameId:'hbut_parking',width:342,height:342}),hud=createHUD(root,{gameName:'茶歇车位 · 南湖车场'}),sound=createAudio()
 const make=(tag,cls,tx)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(tx!==undefined)n.textContent=tx;return n}
 const button=(key,name)=>{const n=make('button',null,name);n.type='button';n.dataset.pgAction=key;return n}
 const board=make('div','lot'),tileLayer=make('div','lot-tiles'),cars=make('div','lot-cars'),exit=make('span','lot-exit','›')

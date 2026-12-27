@@ -14,7 +14,7 @@ const sdkGame=trusted?MiniHBUTGame.create({ gameId: MODULE_ID, adapter: HBUT_MIN
 const hud=createHUD(root,{gameName:'深潜寻宝'}),audio=createAudio(),controls=document.createElement('div')
 controls.className='deck-controls';controls.dataset.pgControls='';controls.innerHTML='<button type="button" data-pg-action="dive" id="launch"><b>启动绞盘</b><small>开始深潜 ↓</small></button><button type="button" data-pg-action="charge" id="blast">清障 ×1</button>'
 root.append(controls)
-const stage=createSafeStage(root,{width:W,height:H}),canvas=document.createElement('canvas');canvas.setAttribute('aria-label','摇摆钩爪：轻点下钩，钩住废石时可以清障');stage.element.append(canvas)
+const stage=createSafeStage(root,{gameId:'hbut_miner',width:W,height:H}),canvas=document.createElement('canvas');canvas.setAttribute('aria-label','摇摆钩爪：轻点下钩，钩住废石时可以清障');stage.element.append(canvas)
 const intro=document.createElement('div');intro.className='dive-cover';intro.innerHTML='<p>01 / 24 <span>DEEP LAKE SURVEY</span></p><h1>深潜寻宝<small>茶晶调查所</small></h1><div><b>看准方向，点一下下钩。</b><small>青瓷宝石可共振；拖到石块时按清障。<br>每座舱室收齐目标后自动下潜。</small></div>';stage.element.append(intro)
 const readout=document.createElement('aside');readout.className='cargo-gauge';readout.innerHTML='<img alt=""><div><small>湖底调查局　/　SONAR 05</small><b></b></div>';readout.querySelector('img').src=icon;root.append(readout)
 const action=controls.querySelector('#launch'),blast=controls.querySelector('#blast'),tune={...defaults}

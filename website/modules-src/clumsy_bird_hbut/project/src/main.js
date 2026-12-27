@@ -16,7 +16,7 @@ const controls=document.createElement('div')
 controls.dataset.pgControls='';controls.className='flight-controls'
 controls.innerHTML='<button data-pg-action="takeoff" id="action"><b>寄出纸飞机</b><span>开始夜航 ↗</span></button><button data-pg-action="route" id="route">每日邮路</button>'
 root.append(controls)
-const stage=createSafeStage(root,{width:W,height:H}),canvas=document.createElement('canvas'),art=document.createElement('div')
+const stage=createSafeStage(root,{gameId:'clumsy_bird_hbut',width:W,height:H}),canvas=document.createElement('canvas'),art=document.createElement('div')
 canvas.tabIndex=0;canvas.setAttribute('aria-label','飞行区：轻点抬头，按住后松开冲刺');stage.element.append(canvas)
 art.className='flight-ticket';art.innerHTML='<div class="issue"><i></i> NANHU AIR POST <em>航空邮简 / 04</em></div><h1>纸飞机<span>夜航南湖</span></h1><div class="ticket-note"><span>湖工夜邮局　折翼航线</span><b>点一下抬头　·　长按松手冲刺</b><small>穿金环递信，绿环补充一层护盾。</small></div>'
 stage.element.append(art)

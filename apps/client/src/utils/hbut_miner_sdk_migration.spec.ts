@@ -119,10 +119,10 @@ afterEach(() => {
 })
 
 describe('hbut_miner 迁移：adapter 语义', () => {
-  it('取值与 game-registry §3/§4.6 一致：level_index / progress_index / max 6，extra 白名单逐字一致', () => {
+  it('取值与 game-registry §3/§4.6 一致：level_index / progress_index / max 31，extra 白名单逐字一致', () => {
     expect(HBUT_MINER_ADAPTER.gameId).toBe('hbut_miner')
     expect(HBUT_MINER_ADAPTER.displayName).toBe('湖工矿工')
-    expect(HBUT_MINER_ADAPTER.metric).toMatchObject({ name: 'level_index', semantics: 'progress_index', max: 6 })
+    expect(HBUT_MINER_ADAPTER.metric).toMatchObject({ name: 'level_index', semantics: 'progress_index', max: 31 })
     expect(HBUT_MINER_ADAPTER.capabilities).toMatchObject({
       ranked: true,
       multiplayer: false,
@@ -132,7 +132,7 @@ describe('hbut_miner 迁移：adapter 语义', () => {
     })
     expect(HBUT_MINER_ADAPTER.leaderboard).toMatchObject({ board: 'classic' })
     expect(HBUT_MINER_ADAPTER.endedReasonMap).toMatchObject({ won: 'won', lost: 'lost' })
-    expect(HBUT_MINER_ADAPTER.extraKeys).toEqual(['levelName', 'targetScore'])
+    expect(HBUT_MINER_ADAPTER.extraKeys).toEqual(['levelName', 'targetScore','bombsUsed'])
   })
 
   it('换算：metric.value = max_level - 1（两个方向都写），两向互逆', () => {
@@ -253,15 +253,13 @@ describe('hbut_miner 迁移：提交数值等价（老 URL / compatibility）', 
 
 describe('hbut_miner 迁移：接入形态与玩法零改动', () => {
   it('main.js 已改走 SDK（import / startRun / finish / leaderboard），不再 import 旧 game_rank', () => {
-    const source = read(MAIN)
-    expect(source).toContain("from '../../../_sdk/src/index.js'")
-    expect(source).toContain('MiniHBUTGame.create({ gameId: MODULE_ID, adapter: HBUT_MINER_ADAPTER })')
-    expect(source).toContain("from './utils/game_sdk_adapter.js'")
-    expect(source).not.toMatch(/from '\.\/utils\/game_rank\.js'/)
-    expect(source).not.toContain('submitGameRank(')
-    expect(source).not.toContain('fetchGameLeaderboard(')
-    expect(source).not.toContain('createRunId(')
-    expect(source).toContain('await sdkGame.leaderboard({ scope, limit: 20 })')
+    const s=read(MAIN)
+    expect(s).toContain("from '../../../_sdk/src/index.js'")
+    expect(s).toContain('MiniHBUTGame.create({ gameId: MODULE_ID, adapter: HBUT_MINER_ADAPTER })')
+    expect(s).toContain('sdkGame.startRun({replaceActive:true})')
+    expect(s).toContain('active.finish(resultOf(v))')
+    expect(s).toContain('sdkGame.leaderboard(')
+    expect(s).not.toMatch(/from ['"].*game_rank|submitGameRank\(/)
   })
 
   it('旧 game_rank.js 保留（回滚路径 + 只读契约测试依赖）', () => {
@@ -271,34 +269,27 @@ describe('hbut_miner 迁移：接入形态与玩法零改动', () => {
     expect(read(ADAPTER)).toContain("gameId: 'hbut_miner'")
   })
 
-  it('提交数值语义逐字保留：maxLevel=levelNumber、moveCount=shotCount、extra{levelName,targetScore}', () => {
-    const source = read(MAIN)
-    expect(source).toContain('score: state.score')
-    expect(source).toContain('maxLevel: state.levelNumber || 1')
-    expect(source).toContain('moveCount: state.shotCount')
-    expect(source).toContain('durationMs: Math.max(0, Date.now() - run.startedAt)')
-    expect(source).toContain('levelName: state.levelName || \'\'')
-    expect(source).toContain('targetScore: state.targetScore || 0')
+  it('提交数值语义逐字保留：maxLevel=levelNumber、moveCount=shotCount、extra{levelName,targetScore}', async () => {
+    const {resultOf} = await import('../../../../website/modules-src/hbut_miner/project/src/game/dive.js')
+    const payload=resultOf({score:640,level:3,t:41.3,moves:8,reason:'lost',levelName:'沉船',target:110,bombsUsed:1})
+    expect(payload).toEqual({score:640,maxLevel:3,durationMs:41300,moveCount:8,endedReason:'lost',extra:{levelName:'沉船',targetScore:110,bombsUsed:1}})
+    expect(HBUT_MINER_ADAPTER.buildResult(payload).result.metric).toEqual({name:'level_index',value:2})
   })
 
   it('终局判定仍在 tick 内轮询（不 await）且只在状态跃迁时提交一次', () => {
-    const source = read(MAIN)
-    expect(source).toContain('void submitTerminalScore(state.status === \'won\' ? \'won\' : \'lost\')')
-    expect(source).toMatch(/if \(\(state\.status === 'won' \|\| state\.status === 'lost'\) && state\.status !== lastTerminalStatus\)/)
-    // 重开 = 新 run（旧 run 未结算成绩随旧 run 丢弃）
-    expect(source).toContain('run = sdkGame.startRun({ replaceActive: true })')
-    expect(source).toContain('let run = sdkGame.startRun()')
+    const s=read(MAIN)
+    expect(s).toContain("if(type==='phase'&&d.phase==='result')finish()")
+    expect(s.match(/\.finish\(/g)).toHaveLength(1)
+    expect(s).toContain('sdkGame.startRun({replaceActive:true})')
+    expect(s).toContain('if(own!==generation||active!==run)return')
   })
 
   it('冻结契约不变：宿主高度上报 / 动态视口 / 安全区变量 / 错误文本经 textContent 写入', () => {
-    const source = read(MAIN)
-    expect(source).toContain('mini-hbut:module-size')
-    expect(source).toContain('module_id: MODULE_ID')
-    expect(source).toContain('--module-vh')
-    expect(source).toContain('orientationchange')
-    expect(source).toContain("content.innerHTML = '<div class=\"leaderboard-error\"></div>'")
-    expect(source).toContain('errorBox.textContent')
-    expect(source).not.toMatch(/student_id\s*:|studentId\s*:/)
-    expect(source).not.toMatch(/xp_amount|coin_amount|reward_amount/)
+    const s=read(MAIN),kit=read('website/playground-kit/stage.js')
+    expect(s).toContain("gameId:'hbut_miner'")
+    expect(kit).toMatch(/mini-hbut:module-size.*module_id:rid/)
+    expect(kit).toContain('orientationchange')
+    expect(s).toContain('box.textContent=rows.success')
+    expect(s).not.toMatch(/student_id\s*:|studentId\s*:|xp_amount|coin_amount|reward_amount/)
   })
 })

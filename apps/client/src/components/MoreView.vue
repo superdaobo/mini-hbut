@@ -99,6 +99,8 @@ const CONTEXT_AWARE_GAME_MODULE_IDS = new Set([
   'hbut_stack',
   'hbut_parking',
   'hbut_match3',
+  'hbut_campus_dash',
+  'hbut_fox_trap',
   // #1002：总面板虽是「面板」而非游戏，但同样需要宿主上下文 ——
   // 缺 host_origin 就只能用 '*' 作 targetOrigin；缺 theme 会与 App 主题割裂；
   // 缺 catalog_url 时面板经 bridge 预览无法推导游戏清单地址。

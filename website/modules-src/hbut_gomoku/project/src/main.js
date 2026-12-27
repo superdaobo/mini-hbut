@@ -11,7 +11,7 @@ const hud=createHUD(root,{gameName:'暮色棋局'}),audio=createAudio(),labels={
 const controls=document.createElement('div');controls.className='table-controls';controls.dataset.pgControls=''
 const button=(a,t)=>{const e=document.createElement('button');e.type='button';e.dataset.pgAction=a;e.textContent=t;return e}
 const train=button('ai','人机试炼'),friend=button('friend','好友同屏'),advice=button('hint','提示一手'),back=button('undo','悔棋');controls.append(train,friend,advice,back);root.append(controls)
-const stage=createSafeStage(root,{width:W,height:H}),canvas=document.createElement('canvas')
+const stage=createSafeStage(root,{gameId:'hbut_gomoku',width:W,height:H}),canvas=document.createElement('canvas')
 canvas.tabIndex=0;canvas.setAttribute('role','application');canvas.setAttribute('aria-label','十五路棋盘；箭头移动，回车落子。点击或轻触交叉点也可落子。');stage.element.append(canvas)
 const intro=document.createElement('section');intro.className='intro';intro.innerHTML='<img alt=""><small>H U B U T　/　D U S K　T A B L E</small><h1>暮色棋局</h1><p>执一枚棋，等一阵风。先连成五子即胜。<br>选棋力挑战本地 AI，或把手机递给朋友。</p><div class="choices" aria-label="人机棋力"></div>';intro.querySelector('img').src=seal
 const levels=Object.keys(labels).map(l=>{const e=button('level-'+l,labels[l]);intro.querySelector('.choices').append(e);return e});stage.element.append(intro)

@@ -145,9 +145,20 @@ export function createGameProxy({ auth, cdn, cdnEntries = {}, localGames = [], u
   }
 
   // 游戏启动前先签发票据。Host 握手只发送 BFF 本会话生成的 alias。
+  // Never forward new-game writes to installations that can mirror them into classic scores.
+  // Re-read on finish as rollout/config may have changed after the ticket was issued.
+  async function projectionSafe(req, id) {
+    if (!noClassic.has(id)) return true
+    try {
+      const m = await send(req, '/meta')
+      return m.ok && m.data?.success === true && (m.data.features?.legacy_dual_write === false ||
+        m.data.capabilities?.classic_projection_filtered_by_game === true)
+    } catch { return false }
+  }
   router.post('/launch/:id', wrap(async (req, res) => {
     const id = req.params.id
     if (!games.has(id)) return err(res, 404, 'GAME_DISABLED')
+    if (!await projectionSafe(req, id)) return err(res, 503, 'CLASSIC_PROJECTION_UNCONFIRMED')
     const store = gameStore(req)
     if (!bounded(store.tickets, 20)) return err(res, 429, 'TOO_MANY_TICKETS')
     const result = await send(req, '/tickets', {
@@ -237,6 +248,7 @@ export function createGameProxy({ auth, cdn, cdnEntries = {}, localGames = [], u
         for (const other of gameStore(req).grants.values()) if (other !== g && (other.runs.has(runId) || other.pending.has(runId))) return err(res, 403, 'GAME_SCOPE_REJECTED')
       } else if (!g.runs.has(runId)) return err(res, 404, 'UNKNOWN_RUN')
     }
+    if (method === 'POST' && path.endsWith('/finish') && !await projectionSafe(req, g.gameId)) return err(res, 503, 'CLASSIC_PROJECTION_UNCONFIRMED')
     const creating = req.cdnOrigin && path === '/runs'
     if (creating) g.pending.set(runId, (g.pending.get(runId) || 0) + 1)
     try {

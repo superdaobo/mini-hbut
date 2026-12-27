@@ -73,9 +73,9 @@ export async function boot(ticket,hadCallback){
  const frame=document.createElement('iframe'),duel=id==='hbut_gomoku';a.frame=frame;frame.title=byId.get(id).name;frame.referrerPolicy='no-referrer';frame.setAttribute('sandbox','allow-scripts allow-same-origin')
  const params=new URLSearchParams({game_id:id,identity_mode:'host',host_transport:'parent_rpc_v1',host_origin:location.origin,gp_api:location.origin+apiBase,from:'app-center',runtime:'web',app_version:'1.5.0',theme:document.documentElement.dataset.theme})
  function state(which){if(!good())return;if(which==='verified'){clearTimeout(a.timer);frame.classList.remove('loading-frame');apply('game-state','正式游玩 · 结算以服务器回执为准')}
- else{clearTimeout(a.timer);a.bridge?.close();ctrl.abort();frame.remove();apply('game-state','未能建立正式会话，未开放计分。请返回大厅重试。')}}
+ else{clearTimeout(a.timer);a.bridge?.close();ctrl.abort();frame.remove();apply('game-state',which==='CLASSIC_PROJECTION_UNCONFIRMED'?'这款新游戏暂未开放正式局：服务器尚未确认新旧成绩榜已隔离。':'未能建立正式会话，未开放计分。请返回大厅重试。')}}
  a.bridge=createMountBridge({id,frame,origin:location.origin,session,generation:g,active:good,authority:catalog.get(id),navigate:leave,status:state})
- frame.addEventListener('load',()=>{if(!good())return;try{for(const name of ['pointerdown','keydown'])frame.contentDocument?.addEventListener(name,activity,{capture:true,signal:ctrl.signal})}catch{}})
+ frame.addEventListener('load',()=>{if(!good())return;try{const doc=frame.contentDocument;if(doc&&(id==='hbut_2048'||id==='hecheng_hugongda')){const css=doc.createElement('link');css.rel='stylesheet';css.href=location.origin+'/playground/legacy-controls.css';doc.head.append(css)}for(const name of ['pointerdown','keydown'])frame.contentDocument?.addEventListener(name,activity,{capture:true,signal:ctrl.signal})}catch{}})
  frame.src=info.entry+'?'+params;frame.classList.toggle('loading-frame',!duel);$('slot').append(frame)
  if(duel)apply('game-state','本地人机 / 好友同屏 · 不计分，不发币')
  else{apply('game-state','已验签 · 正在建立游戏会话…');a.timer=setTimeout(()=>state('unavailable'),18000)}

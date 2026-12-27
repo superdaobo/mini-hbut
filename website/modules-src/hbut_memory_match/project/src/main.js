@@ -75,8 +75,9 @@ async function submitReceipt(p,g){try{const r=await p;if(g!==generation||phase!=
 function maybeSubmitTerminal(){
  if ((state.status === 'won' || state.status === 'lost') && state.status !== lastTerminalStatus) {
  lastTerminalStatus=state.status;phase='result';loop.pause();if(!daily&&!practice&&state.status==='won')unlocked=Math.max(unlocked,Math.min(11,state.levelIndex+1))
- receipt=practice?'选页练习，不计正式榜单':!sdkGame.capabilities.canSubmit?'本机练习，不计正式榜单':'等待正式成绩回执';paint();result();sig('settled',{status:state.status,score:state.score,daily})
- if(!practice&&run&&sdkGame.capabilities.canSubmit)void submitReceipt(run.finish({score: state.score,maxLevel: state.levelNumber || 1,moveCount: state.totalMoves,durationMs: Math.max(0, Date.now() - run.startedAt),endedReason:state.status,
+ const hasPlay=state.totalMoves>0&&state.score>0
+ receipt=!hasPlay?'未完成记分操作，不上传成绩或奖励':practice?'选页练习，不计正式榜单':!sdkGame.capabilities.canSubmit?'本机练习，不计正式榜单':'等待正式成绩回执';paint();result();sig('settled',{status:state.status,score:state.score,daily})
+ if(hasPlay&&!practice&&run&&sdkGame.capabilities.canSubmit)void submitReceipt(run.finish({score: state.score,maxLevel: state.levelNumber || 1,moveCount: state.totalMoves,durationMs: Math.max(0, Date.now() - run.startedAt),endedReason:state.status,
  extra:{mistakes: state.totalMistakes,levelIndex: state.levelIndex || 0,combo: state.combo || 0,swapCount:state.swapCount}}),generation)
  }}
 const loop=createFixedLoop({update:dt=>{if(phase!=='playing')return;const before=state.lock+':'+state.levelIndex+':'+state.status,delta=dt*1000

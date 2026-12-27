@@ -16,6 +16,9 @@ async function setup(t, options = {}) {
   const cdn = await listen(cdnApp, t)
   const upstream = express()
   upstream.use(express.json())
+  const projection = { dual: false, filtered: false }
+  upstream.get(api + '/meta', (_q,r) => r.json({ success: true, features: { legacy_dual_write: projection.dual },
+    capabilities: { classic_projection_filtered_by_game: projection.filtered } }))
   let sequence = 0
   upstream.use((q, _r, next) => {
     seen.push({ path: q.path, url: q.originalUrl, token: q.get('authorization'), alias: q.get('x-game-session-alias'), cookie: q.get('cookie') })
@@ -31,6 +34,7 @@ async function setup(t, options = {}) {
   upstream.post(api + '/sessions', (_q, r) => r.status(201).json({ session_id: 'synthetic-sid-' + ++sequence,
     session_token: 'gs_real_play_bearer_' + sequence, expires_at: new Date(Date.now() + 120_000).toISOString() }))
   upstream.post(api + '/runs', (q, r) => r.json({ run: { run_id: q.body.run_id, status: 'CREATED' } }))
+  upstream.post(api + '/runs/:id/finish', (q,r) => r.json({ success: true, run: { run_id: q.params.id, status: 'SETTLED' } }))
   upstream.get(api + '/runs/:id', (q, r) => r.json({ run: { run_id: q.params.id, status: 'CREATED' } }))
   const upstreamOrigin = await listen(upstream, t)
   const origin = await bindApp(t, issuer, {}, c => createPlayground({ ...c, upstreamOrigin, apiOnly: true, cdnDevOrigin: cdn, ...options }))
@@ -55,8 +59,30 @@ async function setup(t, options = {}) {
     assert.equal(response.status, 200)
     return response.json()
   }
-  return { issuer, origin, cdn, target, start, approve, call, exchange, authorized, seen }
+  return { issuer, origin, cdn, target, start, approve, call, exchange, authorized, seen, projection }
 }
+
+test('new-game launch and settlement fail closed without classic projection isolation; old games and guarded upstreams remain usable', async t => {
+  const f = await setup(t), { access_token: token } = await f.authorized(), id = 'hbut_fox_trap'
+  const launch = which => f.call(api+'/launch/'+which,{method:'POST',token})
+  f.projection.dual = true
+  const denied = await launch(id)
+  assert.equal(denied.status,503); assert.equal((await denied.json()).error.code,'CLASSIC_PROJECTION_UNCONFIRMED')
+  assert.equal(f.seen.filter(q=>q.path.endsWith('/tickets')).length,0)
+  assert.equal((await launch('hbut_stack')).status,200)
+  f.projection.dual = false
+  const {ticket} = await (await launch(id)).json()
+  const g = await (await f.call(api+'/sessions',{method:'POST',token,more:{'Idempotency-Key':key},body:{game_id:id,ticket}})).json()
+  const more = {'X-Game-Session-Alias':g.session_token,'Idempotency-Key':key}, run='fixture-projection-0001'
+  const body={game_id:id,session_id:g.session_id,run_id:run},post = path => f.call(api+path,{method:'POST',token,more,body})
+  assert.equal((await post('/runs')).status,200)
+  f.projection.dual = true
+  assert.equal((await post('/runs/'+run+'/finish')).status,503)
+  assert.equal(f.seen.filter(q=>q.path.endsWith('/finish')).length,0)
+  f.projection.filtered = true
+  assert.equal((await post('/runs/'+run+'/finish')).status,200)
+  assert.equal(f.seen.filter(q=>q.path.endsWith('/finish')).length,1)
+})
 
 test('only the exact canonical CDN or configured loopback /playground/ can start; denial issues no ticket', async t => {
   const f = await setup(t)

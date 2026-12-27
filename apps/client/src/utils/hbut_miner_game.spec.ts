@@ -114,11 +114,9 @@ describe('hbut_miner core gameplay', () => {
   })
 
   it('竖屏嵌入页面固定动态视口高度，避免 iframe 内部滚动条挤压宽度', () => {
-    const styleSource = fs.readFileSync(path.join(moduleRoot, 'src', 'style.css'), 'utf8')
-
-    expect(styleSource).toMatch(/html,\s*\nbody\s*\{[\s\S]*height:\s*calc\(var\(--module-vh,\s*1vh\)\s*\*\s*100\)/)
-    expect(styleSource).toContain('overflow-x: hidden')
-    expect(styleSource).toContain('overflow-y: hidden')
-    expect(styleSource).toMatch(/#app\s*\{[\s\S]*height:\s*100%;[\s\S]*padding:/)
+    const css=fs.readFileSync(path.join(moduleRoot,'../../../playground-kit/tokens.css'),'utf8')
+    expect(css).toMatch(/\[data-pg-root\][^{]*\{[^}]*height:100dvh;overflow:hidden/)
+    expect(css).toContain('overscroll-behavior:none')
+    expect(css).toContain('safe-area-inset-bottom')
   })
 })

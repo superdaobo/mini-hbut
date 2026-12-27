@@ -70,7 +70,7 @@ export function createMountBridge({id,frame,origin,session,active,navigate,statu
   else{const r=await dispatch(m.op,m.input);reply(rid,{type:ns+'rpc-result',ok:true,...r})}
  }catch(er){const code=typeof er.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(er.code)?er.code:'SERVICE_UNAVAILABLE',s=Number.isInteger(er.status)?er.status:503
  if(m.type===ns+'rpc')reply(rid,{type:ns+'rpc-result',ok:false,status:s,error:{code,retryable:s===429||s>=500&&s!==501}})
- else if(m.type===ns+'request-ticket')reply(rid,{type:ns+'ticket',ticket:''});else if(valid())status('unavailable')
+ else if(m.type===ns+'request-ticket')reply(rid,{type:ns+'ticket',ticket:''});else if(valid())status(code==='CLASSIC_PROJECTION_UNCONFIRMED'?code:'unavailable')
  }finally{pending--}return true
  }
  return {handle,verified:()=>verified,back(){if(valid())frame.contentWindow?.postMessage({type:ns+'back',protocol_version:1,game_id:id},origin)},close(){closed=true;own.abort();seen.clear();runs.clear();sessions.clear();operations.clear()}}
