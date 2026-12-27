@@ -18,7 +18,10 @@ import { create as createNanhuBridge } from './NanhuBridge.js'
  * 建筑创建函数映射表
  * key: 建筑类型标识（与 BUILDING_DATA 一致）
  */
+import {create as createWatersidePavilion} from './WatersidePavilion.js'
+
 const CREATORS = {
+  waterside_pavilion: createWatersidePavilion,
   library: createLibrary,
   engineering: createEngineering,
   gymnasium: createGymnasium,
