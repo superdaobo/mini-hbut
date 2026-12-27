@@ -8,7 +8,7 @@ import {chromium} from 'playwright-core'
 import {listen} from './fixtures.js'
 import {integratedFixture,openOfficial} from './full-arcade-fixture.js'
 test('the SDK embeds exactly the same origin-checked transport as the signed CDN adapter fixture',async()=>{
- const local=await readFile(new URL('../../modules-src/_sdk/src/cdn-parent-rpc.js',import.meta.url)),publicCopy=await readFile(new URL('../../../website-next/public/playground/child-rpc.mjs',import.meta.url))
+ const local=await readFile(new URL('../../modules-src/_sdk/src/cdn-parent-rpc.js',import.meta.url)),publicCopy=await readFile(new URL('../../../website-next/public/playground/child-rpc.js',import.meta.url))
  assert.equal(local.toString().replaceAll('\r\n','\n'),publicCopy.toString().replaceAll('\r\n','\n'))
 })
 test('full build: no-input memory timeout never writes a finish or reward',{skip:!process.env.FOX_BUILT_MODULES,timeout:42000},async t=>{

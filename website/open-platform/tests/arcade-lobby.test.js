@@ -9,9 +9,9 @@ import {chromium} from 'playwright-core'
 import {fixtureIssuer,listen,bindApp,fakeStudent} from './fixtures.js'
 import {createPlayground} from '../playground/server.js'
 import {signPublishedManifest} from '../../../scripts/module_manifest_signer.mjs'
-import {games,byId} from '../../../website-next/public/playground/catalog.mjs'
-import {reviewedEntry,manifestSource} from '../../../website-next/public/playground/manifest.mjs'
-import {createSession} from '../../../website-next/public/playground/session.mjs'
+import {games,byId} from '../../../website-next/public/playground/catalog.js'
+import {reviewedEntry,manifestSource} from '../../../website-next/public/playground/manifest.js'
+import {createSession} from '../../../website-next/public/playground/session.js'
 const webRoot=fileURLToPath(new URL('../../../website-next/public/playground/',import.meta.url)),api='/api/game-platform/v1',gid='hbut_stack'
 const keys=()=>{const {privateKey,publicKey}=generateKeyPairSync('ed25519');return {privateKey,publicKey,keyId:'local-publication-fixture',raw:publicKey.export({format:'der',type:'spki'}).subarray(-32).toString('base64url')}}
 function publication(id,origin,k){const base=origin+'/modules/main/'+id+'/2026122701'
@@ -33,7 +33,7 @@ test('idle heartbeat does not refresh; active heartbeat rotates, stale generatio
  const s=createSession({origin:'http://localhost:1',fetcher,now:()=>now});await s.exchange('plt_'+'p'.repeat(24));await s.interact();assert.equal(calls.length,1);now+=61000;await Promise.all([s.interact(),s.interact()]);assert.equal(calls.length,2);const old=s.api('/me/wallet');await s.logout();lobby();await assert.rejects(old);assert.equal(s.live(),false);assert.ok(calls.every(c=>c.opt.credentials==='omit'))
 })
 const fixtureGame=`<!doctype html><html lang="zh-CN"><body><button id="move">完成一局</button><button id="again">重试原局</button><p id="state"></p><script type="module">
-import {createParentRpcFetch} from '/playground/child-rpc.mjs'
+import {createParentRpcFetch} from '/playground/child-rpc.js'
 import {createTransport} from '/official-sdk/transport.js'
 import {createGamePlatformClient} from '/official-sdk/platform/game-platform-client.js'
 const q=new URLSearchParams(location.search),id=q.get('game_id'),host=q.get('host_origin'),ns='mini-hbut:game-sdk:'
@@ -64,7 +64,7 @@ test('actual static lobby on local CDN, actual B4 API, real approval browser, si
  up.post(api+'/runs/:id/finish',(q,r)=>{receipts.add(q.params.id+':'+q.get('idempotency-key'));r.json({success:true,run:{run_id:q.params.id,status:'SETTLED',score:12}})});up.get(api+'/runs/:id',(q,r)=>r.json({success:true,run:{run_id:q.params.id,status:'SETTLED'}}))
  const upstreamOrigin=await listen(up,t),nas=await bindApp(t,issuer,{},c=>createPlayground({...c,upstreamOrigin,apiOnly:true,cdnDevOrigin:cdn}))
  const html=(await readFile(path.join(webRoot,'index.html'),'utf8')).replace("connect-src 'self' https://playground.xn--vhq74jc2fzpchter27a.com","connect-src 'self' "+nas)
- cdnApp.get('/playground/',(_q,r)=>r.type('html').send(html));cdnApp.get('/playground/config.mjs',(_q,r)=>r.type('application/javascript').send('export const BFF_ORIGIN='+JSON.stringify(nas)+';export const PUBLISHERS='+JSON.stringify({[k.keyId]:k.raw})))
+ cdnApp.get('/playground/',(_q,r)=>r.type('html').send(html));cdnApp.get('/playground/config.js',(_q,r)=>r.type('application/javascript').send('export const BFF_ORIGIN='+JSON.stringify(nas)+';export const PUBLISHERS='+JSON.stringify({[k.keyId]:k.raw})))
  cdnApp.use('/official-sdk',express.static(fileURLToPath(new URL('../../modules-src/_sdk/src/',import.meta.url))));cdnApp.use('/playground',express.static(webRoot));cdnApp.get('/modules/main/catalog.json',(_q,r)=>r.json({modules:games.map(g=>({id:g.id,manifest_url:cdn+'/modules/main/'+g.id+'/manifest.json'}))}))
  cdnApp.get('/modules/main/:id/manifest.json',(q,r)=>r.json(publication(q.params.id,cdn,k)))
  cdnApp.get('/modules/main/:id/2026122701/site/index.html',(q,r)=>r.type('html').send(q.params.id==='hbut_gomoku'?'<h1>本地好友棋桌</h1>':fixtureGame))

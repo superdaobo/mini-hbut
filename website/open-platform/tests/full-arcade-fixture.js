@@ -7,7 +7,7 @@ import express from 'express'
 import {fixtureIssuer,listen,bindApp,fakeStudent} from './fixtures.js'
 import {createPlayground} from '../playground/server.js'
 import {signPublishedManifest} from '../../../scripts/module_manifest_signer.mjs'
-import {games} from '../../../website-next/public/playground/catalog.mjs'
+import {games} from '../../../website-next/public/playground/catalog.js'
 // All network participants bind loopback. Every game runs its real published site, not a test reconstruction.
 export async function integratedFixture(t,dist){
  const issuer=await fixtureIssuer(t),site=express(),cdn=await listen(site,t),api='/api/game-platform/v1',up=express(),events=[],receipts=new Map(),sessions=new Map(),runs=new Map(),scores=new Map()
@@ -27,7 +27,7 @@ export async function integratedFixture(t,dist){
  up.get(api+'/runs/:id',(q,r)=>{const run=runs.get(q.params.id);r.json({success:!!run,run:{run_id:q.params.id,status:run?.status}})})
  const upstreamOrigin=await listen(up,t),nas=await bindApp(t,issuer,{},c=>createPlayground({...c,upstreamOrigin,apiOnly:true,cdnDevOrigin:cdn}))
  const html=(await readFile(path.join(root,'index.html'),'utf8')).replace("connect-src 'self' https://playground.xn--vhq74jc2fzpchter27a.com","connect-src 'self' "+nas)
- site.get('/playground/',(_q,r)=>r.type('html').send(html));site.get('/playground/config.mjs',(_q,r)=>r.type('application/javascript').send('export const BFF_ORIGIN='+JSON.stringify(nas)+';export const PUBLISHERS='+JSON.stringify({[k.keyId]:raw})));site.use('/playground',express.static(root))
+ site.get('/playground/',(_q,r)=>r.type('html').send(html));site.get('/playground/config.js',(_q,r)=>r.type('application/javascript').send('export const BFF_ORIGIN='+JSON.stringify(nas)+';export const PUBLISHERS='+JSON.stringify({[k.keyId]:raw})));site.use('/playground',express.static(root))
  const c=await json(path.join(modules,'catalog.json'));for(const id of own)assert(c.modules.find(m=>m.id===id));assert(!c.modules.find(m=>m.id==='hugongda_escape'));assert.equal(own.has('hbut_monopoly'),false)
  site.get('/modules/main/catalog.json',(_q,r)=>r.json({...c,modules:c.modules.map(m=>({...m,manifest_url:cdn+'/modules/main/'+m.id+'/manifest.json'}))}))
  const reviewed=new Map();for(const id of own){const m=await json(path.join(modules,id,'manifest.json')),base=cdn+'/modules/main/'+id+'/'+m.version,archive=await readFile(path.join(modules,id,m.version,'bundle.zip'));assert.equal(createHash('sha256').update(archive).digest('hex'),m.package_sha256);assert.equal(archive.length,m.package_size);reviewed.set(id,signPublishedManifest({manifest:{...m,open_url:base+'/site/'+m.entry_path,package_url:base+'/bundle.zip'},signer:k,nowMs:1700000000000}).manifest)}

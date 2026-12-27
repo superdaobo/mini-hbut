@@ -6,14 +6,14 @@
 
 * 官网以现有 `sync-website.yml` 静态构建携带 `website-next/public/playground/`；原有 `website-modules.yml` 构建已审核模块，产生 `/modules/main/<id>/manifest.json`、版本 manifest、site 与 bundle。不要把现场截图、应用密钥或 token 放到这两个静态目录。
 * NAS 只部署 API/BFF 时保留 `/auth`、`/api` 和健康接口。B4 的独立 API-only 容器可以运行；浏览器顶层页面默认 302 到官网，已审核的游戏路由和非敏感展示参数可保留。临时关闭兼容跳转用 `PLAYGROUND_CDN_REDIRECT=0`，恢复用 `1`。这份说明不执行任何生产发布。
-* 审核时核对 `config.mjs` 的 NAS HTTPS origin 和公钥列表。大厅验证正式发布脚本的 15 个签名字段、发布序号、游戏 ID、栏位和固定官网路径。没有可信签名、未上架或路径不符时不启动游戏。不要把测试签名或查询参数用于生产配置信任。
+* 审核时核对 `config.js` 的 NAS HTTPS origin 和公钥列表。大厅验证正式发布脚本的 15 个签名字段、发布序号、游戏 ID、栏位和固定官网路径。没有可信签名、未上架或路径不符时不启动游戏。不要把测试签名或查询参数用于生产配置信任。
 
 ## 一次授权如何带进游戏
 
 1. 大厅跳 NAS `/auth/start?return_to=…`。用户在 Mini-HBUT 确认后，跳回大厅的 `#auth_ticket=…`；第一个内联脚本先抹掉 hash，再动态加载代码并向 NAS exchange。
 2. `wbs_` 只存在父页面内存；父页面跨域请求 NAS 始终 `credentials: omit`。服务端换票、轮换和空闲/绝对期限是权威。退出、过期、切换账号会撤下游戏并中止旧请求。刷新后重新授权，不从浏览器存储恢复。
 3. 孩子页仅加载经审核且通过签名的第一方同源模块；**同源 iframe 不是第三方代码隔离边界**，不得解除签名审核或把第三方页塞进来。协议明确检查 origin、source、游戏 ID、协议版本及当前 run，支持的操作按白名单转发；子游戏不通过消息、URL、存储或 API 正文获得父页面的 Bearer。
-4. D1 已完成构建接线：共享 SDK 在自己的源码指纹中内联同一适配器（两个副本由回归测试逐字节校验）。所有经官网发布的计分游戏都把 `child-rpc.mjs` 的 `createParentRpcFetch({gameId, hostOrigin, negotiated, windowRef})` 作为共享 SDK 的 `fetchImpl`，并在 SDK 销毁时 `.dispose()`。仅在此处签出的 `host_transport=parent_rpc_v1`、父子同源且正式协商 `welcome.capabilities.parent_rpc_v1` 后发送，失败关闭，不退回直连。旧原生/原域宿主逻辑不改；必须检查并打包包括原样保留的合成、2048 在内的产物，而不是只改 API base。构建完成后再按官方流程签名。游戏已确认退出可发 `mini-hbut:game-sdk:exit`（来源、协议和游戏身份同上）。若产品需运行不受信任的第三方代码，应另行设计隔离域，不复用此第一方宿主。
+4. D1 已完成构建接线：共享 SDK 在自己的源码指纹中内联同一适配器（两个副本由回归测试逐字节校验）。所有经官网发布的计分游戏都把 `child-rpc.js` 的 `createParentRpcFetch({gameId, hostOrigin, negotiated, windowRef})` 作为共享 SDK 的 `fetchImpl`，并在 SDK 销毁时 `.dispose()`。仅在此处签出的 `host_transport=parent_rpc_v1`、父子同源且正式协商 `welcome.capabilities.parent_rpc_v1` 后发送，失败关闭，不退回直连。旧原生/原域宿主逻辑不改；必须检查并打包包括原样保留的合成、2048 在内的产物，而不是只改 API base。构建完成后再按官方流程签名。游戏已确认退出可发 `mini-hbut:game-sdk:exit`（来源、协议和游戏身份同上）。若产品需运行不受信任的第三方代码，应另行设计隔离域，不复用此第一方宿主。
 
 ## 可重复的本地验收
 
