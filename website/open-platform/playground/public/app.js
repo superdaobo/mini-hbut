@@ -20,9 +20,21 @@ const SCHOOLS = [
   { short: '湖工大', image: 'hugongda.png' }
 ]
 const GAME_META = {
-  hbut_stack: { icon: '🗼', tagline: '精准落块叠高楼，挑战高度与手感极限' },
-  hecheng_hugongda: { icon: '🏫', tagline: '合成名校徽章，点亮湖北工业大学' }
+  hecheng_hugongda: { icon: '🏫', tagline: '合成校园徽章' },
+  hbut_2048: { icon: '🔢', tagline: '经典数字合成' },
+  jump_out_hbut: { icon: '🏫', tagline: '屋顶蓄力跳跃' },
+  hbut_campus_dash: { icon: '🦊', tagline: '校园跑酷' },
+  hbut_fox_trap: { icon: '🦊', tagline: '围堵小狐' },
+  hbut_stack: { icon: '🗼', tagline: '叠高楼' },
+  clumsy_bird_hbut: { icon: '🐦', tagline: '纸飞机穿环' },
+  hbut_match3: { icon: '🍵', tagline: '三消闯关' },
+  hbut_miner: { icon: '⛏️', tagline: '井下寻宝' },
+  hbut_parking: { icon: '🚌', tagline: '挪车出库' },
+  hbut_memory_match: { icon: '🃏', tagline: '翻牌记忆' },
+  hbut_gomoku: { icon: '⚫', tagline: '人机 / 好友同屏' }
 }
+const DUEL_GAME_ID = 'hbut_gomoku'
+const NEW_SCORE_GAMES = new Set(['hbut_campus_dash', 'hbut_fox_trap'])
 
 // 原生受控容器标记：为右上角液态玻璃胶囊（更多/关闭）预留安全空间，避免遮挡「退出登录」。
 const isNativeMiniAppContainer = () => {
@@ -411,10 +423,14 @@ async function refreshClassicBoard() {
   const token = generation
   const gameId = $('rank-game').value
   syncScopeTabs()
+  const isVerified = NEW_SCORE_GAMES.has(gameId)
+  const noteEl = $('classic-note')
+  if (isVerified) noteEl.textContent = '正式成绩榜'
+  else syncScopeTabs()
   $('classic-rows').innerHTML = '<tr class="skeleton-row"><td colspan="5">榜单加载中…</td></tr>'
   try {
     const result = await api('/leaderboards?game_id=' + encodeURIComponent(gameId) +
-      '&board=classic&scope=' + encodeURIComponent(boardScope))
+      '&board=' + (isVerified ? 'verified' : 'classic') + '&scope=' + encodeURIComponent(boardScope))
     if (current !== session || token !== generation) return
     const rows = result.leaderboard || result.entries || []
     const tbody = $('classic-rows')
@@ -436,12 +452,13 @@ async function refreshClassicBoard() {
       nameWrap.append(createNode('span', '', isTotal ? (item.class_name || '未公开班级') : (item.player_name || '湖工学子')))
       const sub = isTotal
         ? (item.player_count != null ? item.player_count + ' 人参与' : '班级总分') + (item.avg_score != null ? ' · 均分 ' + item.avg_score : '')
-        : (item.class_name || '') + (item.is_self ? ' · 我' : '')
+        : (item.class_name || (isVerified ? '正式榜' : '')) + (item.is_self ? ' · 我' : '')
       nameWrap.append(createNode('small', '', sub))
       nameTd.append(nameWrap)
       const scoreTd = createNode('td', '', String(isTotal ? (item.total_score ?? item.score) : item.score))
       const levelTd = createNode('td')
-      levelTd.append(renderSchoolBadge(item.max_level))
+      if (isVerified) levelTd.textContent = item.metric_value != null && item.metric_value > 0 ? String(item.metric_value) : '—'
+      else levelTd.append(renderSchoolBadge(item.max_level))
       const timeTd = createNode('td', '', formatDuration(item.duration_ms))
       tr.append(rankTd, nameTd, scoreTd, levelTd, timeTd)
       tbody.append(tr)
@@ -475,10 +492,12 @@ async function loadCatalog() {
     button.append(icon, copy)
     button.addEventListener('click', () => openGame(game.id))
     $('games').append(button)
-    const option = document.createElement('option')
-    option.value = game.id
-    option.textContent = game.name
-    $('rank-game').append(option)
+    if (game.id !== DUEL_GAME_ID) {
+      const option = document.createElement('option')
+      option.value = game.id
+      option.textContent = game.name
+      $('rank-game').append(option)
+    }
   }
   $('games').setAttribute('aria-busy', 'false')
   if (glassSelectHandles.game) glassSelectHandles.game.update()
@@ -629,6 +648,22 @@ function currentGameFromHash() {
   return match ? match[1] : ''
 }
 
+// Same-origin embedded frame: reserve top space for the outer «返回» pill so it never overlaps HUD labels.
+function attachEmbeddedHudInset(frame) {
+  const apply = () => {
+    try {
+      const doc = frame.contentDocument
+      if (!doc || !doc.head || doc.getElementById('mhbut-embed-hud-inset')) return
+      const style = doc.createElement('style')
+      style.id = 'mhbut-embed-hud-inset'
+      style.textContent = '[data-pg-hud]{top:calc(var(--pg-safe-top,0px) + 54px)!important}'
+      doc.head.append(style)
+    } catch { /* cross-origin navigation in progress: ignore */ }
+  }
+  frame.addEventListener('load', apply)
+  apply()
+}
+
 async function routeGame(id, { replace = false } = {}) {
   if (!session || !GAME_META[id]) {
     closeGame()
@@ -678,6 +713,23 @@ async function launchGameView(id) {
   const label = game.name || GAME_META[id].tagline
   showRouteChrome(true)
   text('game-title', label)
+  // Duel mode (Gomoku) has no score run or launch ticket: load directly in the same origin iframe.
+  if (id === DUEL_GAME_ID) {
+    const frame = document.createElement('iframe')
+    frame.name = 'mh-playground-duel:' + session.open_id
+    frame.title = label
+    frame.style.visibility = 'visible'
+    frame.referrerPolicy = 'no-referrer'
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin')
+    const params = new URLSearchParams({ game_id: id, from: 'app-center', runtime: 'web', host_origin: location.origin })
+    frame.src = '/games/' + id + '/index.html?' + params
+    const mount = { id, frame, ticket: null, timer: 0, duel: true }
+    active = mount
+    attachEmbeddedHudInset(frame)
+    $('frame').replaceChildren(frame)
+    launchStatus('')
+    return
+  }
   launchStatus('正在取得可信游戏会话…')
   let ticket
   try { ticket = await api('/launch/' + encodeURIComponent(id), 'POST') }
@@ -722,6 +774,7 @@ async function launchGameView(id) {
     }
   }, 22000) }
   active = mount
+  attachEmbeddedHudInset(frame)
   frame.src = '/games/' + id + '/index.html?' + params
   $('frame').replaceChildren(frame)
 }
@@ -764,6 +817,8 @@ window.addEventListener('message', async event => {
       const next = await api('/launch/' + encodeURIComponent(mount.id), 'POST')
       reply({ type: msg('ticket'), ticket: next.ticket, expires_at: next.expires_at })
     } catch { reply({ type: msg('ticket'), ticket: '' }) }
+  } else if (m.type === msg('exit')) {
+    leaveGameRoute()
   } else if (m.type === msg('mode')) {
     if (m.mode === 'verified') {
       clearTimeout(mount.timer)
