@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { createRegistryGameAdapter } from '../../../../website/modules-src/_sdk/src/index.js'
 import { DEFAULT_MODULE_CENTER, buildModuleCenterCards } from './module_center'
 import { resolveModuleHostPreviewSource } from './more_modules'
 import { readAppContractSources } from './contract_source_test'
@@ -336,5 +337,58 @@ describe('website 游戏模块集成契约', () => {
     )
     expect(hostSource).toMatch(/\.module-frame-shell\s*{[\s\S]*?border:\s*0/)
     expect(hostSource).toMatch(/\.module-frame\s*{[\s\S]*?height:\s*100%/)
+  })
+})
+
+type ArcadeContract = {
+  game_id: string; order: number; status: string; ranked: boolean; classic_mirror: boolean;
+  legacy_compatible: boolean; season_eligible: boolean; metric: null | { name: string; max: number; semantics: string };
+  extra_schema: { additionalProperties: boolean; properties: Record<string, { type: string; maximum?: number }> };
+  [key: string]: unknown
+}
+const arcadeSpec = readText(path.join(repoRoot, '../../docs/game-platform/game-registry.md'))
+const frozenBlock = /<!-- arcade-contracts:v1 -->\s*```json\s*([\s\S]*?)\s*```\s*<!-- \/arcade-contracts:v1 -->/.exec(arcadeSpec)
+const arcadeContracts = JSON.parse(frozenBlock?.[1] ?? 'null') as ArcadeContract[]
+
+describe('B1 街机：文档 / 模块 / SDK 三方冻结', () => {
+  it('展位非总注册数：固定 12 款、11 积分游戏，原 1..11 顺序不变', () => {
+    expect(arcadeContracts.map(x => x.game_id)).toEqual([
+      ...gameModuleIds.filter(id => id !== 'hbut_monopoly'), 'hbut_campus_dash', 'hbut_fox_trap'
+    ])
+    expect(arcadeContracts.map(x => x.order)).toEqual([1,2,3,4,6,7,8,9,10,11,12,13])
+    expect(arcadeContracts.filter(x => x.ranked)).toHaveLength(11)
+    expect(arcadeContracts.find(x => !x.ranked)?.game_id).toBe('hbut_gomoku')
+  })
+
+  it.each(arcadeContracts)('$game_id 只使用该游戏的封闭指标/额外字段', (contract) => {
+    expect(contract.extra_schema.additionalProperties).toBe(false)
+    expect(readJson(modulePath(contract.game_id, 'module.json')).order).toBe(contract.order)
+    if (!contract.ranked) {
+      expect(() => createRegistryGameAdapter(contract)).toThrow()
+      return
+    }
+    const metric = contract.metric!
+    const adapter = createRegistryGameAdapter(contract)
+    const args = { score: 27, metricValue: metric.max, moveCount: 9, endedReason: 'lost' }
+    expect(adapter.buildResult(args).result.metric).toEqual({ name: metric.name, value: metric.max })
+    expect(() => adapter.buildResult({ ...args, metricValue: metric.max + 1 })).toThrow()
+    expect(adapter.buildResult({ ...args, extra: { notAnAllowedField: 4 } }).result.extra).toEqual({})
+    expect(adapter.capabilities.legacyCompatible).toBe(contract.legacy_compatible)
+  })
+
+  it.each(arcadeContracts.slice(-2))('$game_id 是仅 V2 的新模块，不降级写经典榜', (contract) => {
+    const meta = readJson(modulePath(contract.game_id, 'module.json'))
+    expect(meta.arcade_contract).toEqual(contract)
+    // Never advertise a game before its real assets exist; C09/C10 activate it together with the project.
+    if (!fs.existsSync(modulePath(contract.game_id, 'project', 'index.html'))) expect(meta.disabled).toBe(true)
+    const adapter = createRegistryGameAdapter(contract)
+    expect(adapter.capabilities.classicMirror).toBe(false)
+    expect(adapter.capabilities.legacyCompatible).toBe(false)
+    expect(adapter.leaderboard.board).toBe('verified')
+    const n = contract.game_id === 'hbut_campus_dash' ? 'shieldsUsed' : 'stageIndex'
+    const args = { score: 12, metricValue: 1, endedReason: 'won' }
+    expect(() => adapter.buildResult({ ...args, extra: { [n]: 'bad type' }})).toThrow()
+    expect(() => adapter.buildResult({ ...args, extra: { [n]: contract.extra_schema.properties[n].maximum!+1 }})).toThrow()
+    expect(adapter.buildResult({ ...args, extra: { [n]: 1 } }).result.extra).toEqual({ [n]: 1 })
   })
 })
