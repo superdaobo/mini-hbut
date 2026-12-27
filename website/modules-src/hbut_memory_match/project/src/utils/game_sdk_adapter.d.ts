@@ -4,3 +4,5 @@ import type { GameAdapter } from '../../../../_sdk/src/index.js'
 
 export const HBUT_MEMORY_MATCH_ADAPTER: GameAdapter
 export default HBUT_MEMORY_MATCH_ADAPTER
+
+export declare const HBUT_MEMORY_ARCADE_ADAPTER: typeof HBUT_MEMORY_MATCH_ADAPTER

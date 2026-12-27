@@ -37,3 +37,8 @@ export const HBUT_MEMORY_MATCH_ADAPTER = createGameAdapter({
 })
 
 export default HBUT_MEMORY_MATCH_ADAPTER
+
+// Versioned classic caller stays compatible; new album levels use the frozen B1 registry.
+import {createRegistryGameAdapter} from '../../../../_sdk/src/index.js'
+import manifest from '../../../module.json' with {type:'json'}
+export const HBUT_MEMORY_ARCADE_ADAPTER=createRegistryGameAdapter(manifest.arcade_contract)
