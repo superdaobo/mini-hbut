@@ -170,6 +170,7 @@ const noCache = (_req, res, next) => {
 export async function createCampusAuth(options, provider) {
   const c = configuration(options)
   const p = provider ?? await createProvider(options)
+  const cdn = c.playground === true ? options.cdnBridge : null
   const sessions = new Map(), transactions = new Map()
   // 已完成回调幂等缓存（按 state 关联 60s 内创建的 sessionId，防止 WKWebView 对一次性 code 回调重放导致跳失败页）。
   // value = { sessionId, maxExpiresAt, txId, completedAt }
@@ -195,26 +196,27 @@ export async function createCampusAuth(options, provider) {
     const now = Date.now()
     for (const [id, value] of map) {
       const exp = value.idleExpiresAt !== undefined ? deadline(value) : value.expires
-      if (exp <= now) map.delete(id)
+      if (exp <= now) {
+        if (map === sessions) destroySession(id)
+        else map.delete(id)
+      }
     }
     for (const [stateKey, item] of completedCallbacks) {
       if (now - item.completedAt > 60_000) completedCallbacks.delete(stateKey)
     }
   }
-  const sessionFor = (req) => {
-    prune(sessions)
-    const s = sessions.get(cookies(req).get(sessionName))
-    if (s && (s.maxExpiresAt <= Date.now() || s.idleExpiresAt <= Date.now())) {
-      destroySession(cookies(req).get(sessionName))
-      return undefined
-    }
+  const sessionById = (id) => {
+    const s = sessions.get(id)
+    if (s && deadline(s) <= Date.now()) { destroySession(id); return undefined }
     return s
   }
+  const sessionFor = req => sessionById(cookies(req).get(sessionName))
   // 删除会话时同步清空票据/授权别名映射，并在后台撤销上游续签句柄。
   const destroySession = (id) => {
     const s = sessions.get(id)
     if (!s) return
     sessions.delete(id)
+    cdn?.revoke(id)
     s.game?.tickets?.clear()
     s.game?.grants?.clear()
     const revoke = options.revokeGameGrant ?? p.revokeGameGrant?.bind(p)
@@ -233,7 +235,8 @@ export async function createCampusAuth(options, provider) {
       try {
         if (typeof adapter !== 'function') return null
         const grant = await adapter(session)
-        if (!grant || typeof grant.token !== 'string' || !(grant.expires > Date.now())) return null
+        if (!grant || typeof grant.token !== 'string' || !(grant.expires > Date.now()) ||
+            grant.studentId !== session.gameGrant.studentId || grant.subject !== session.gameGrant.subject) return null
         session.gameGrant = grant
         return grant
       } catch {
@@ -245,27 +248,53 @@ export async function createCampusAuth(options, provider) {
     return session.renewing
   }
 
-  // 游戏凭证续签职责放在这里：game-proxy 在其后仍检查 gameGrant.expires，无需改动 game-proxy。
+  // All transports resolve the same explicitly approved NAS account. Only the
+  // legacy middleware below reads or writes cookies.
+  const resolveSession = async (id, activity) => {
+    const session = sessionById(id)
+    if (!session) return {}
+    if (c.playground && session.gameGrant && session.gameGrant.expires <= Date.now()) {
+      const renewed = await renewGameGrantFor(session)
+      if (sessionById(id) !== session) return {}
+      if (!renewed || session.gameGrant.expires <= Date.now()) {
+        return { unavailable: Boolean(session.gameGrant.renewHandle || options.renewGameGrant) }
+      }
+    }
+    if (activity) touch(session, Date.now(), activity === 'force')
+    return { session }
+  }
   const requireSession = async (req, res, next) => {
-    const session = sessionFor(req)
+    const { session, unavailable } = await resolveSession(cookies(req).get(sessionName), true)
     if (!session) {
+      if (unavailable) return error(res, 503, 'GAME_GRANT_RENEWAL_UNAVAILABLE')
       res.clearCookie(sessionName, cookieOptions)
       return error(res, 401, 'APP_APPROVAL_REQUIRED')
     }
-    if (c.playground === true && session.gameGrant && session.gameGrant.expires <= Date.now()) {
-      const renewed = await renewGameGrantFor(session)
-      // 续签期间会话可能已被 logout 或达到闲置/总时长上限回收。
-      if (!sessionFor(req)) return error(res, 401, 'APP_APPROVAL_REQUIRED')
-      if (!renewed || session.gameGrant.expires <= Date.now()) {
-        return session.gameGrant.renewHandle || options.renewGameGrant
-          ? error(res, 503, 'GAME_GRANT_RENEWAL_UNAVAILABLE')
-          : error(res, 401, 'APP_APPROVAL_REQUIRED')
-      }
-    }
-    touch(session, Date.now())
     req.campus = session
     next()
   }
+
+  if (cdn) router.get('/start', async (req, res) => {
+    const query = new URL(req.originalUrl, c.origin).searchParams
+    const values = query.getAll('return_to')
+    if (query.size !== 1 || values.length !== 1 || !cdn.validTarget(values[0])) return error(res, 400, 'INVALID_RETURN_TO')
+    prune(transactions)
+    if (transactions.size >= maxTransactions) return error(res, 503, 'TRY_LATER')
+    transactions.delete(cookies(req).get(txName))
+    const tx = { state: oidc.randomState(), nonce: oidc.randomNonce(), verifier: oidc.randomPKCECodeVerifier(),
+      expires: Date.now() + MAX_AGE, returnTo: values[0] }
+    const id = opaque()
+    transactions.set(id, tx)
+    try {
+      const url = await p.start(tx)
+      if (transactions.get(id) !== tx) throw new Error('STALE_START')
+      res.cookie(txName, id, { ...cookieOptions, maxAge: MAX_AGE })
+      return res.redirect(302, url)
+    } catch {
+      transactions.delete(id)
+      return error(res, 503, 'SERVICE_UNAVAILABLE')
+    }
+  })
 
   // 只有本应用同源页面可以启动事务；state/nonce/verifier 仅保存在服务端。
   // 单飞合并：自动登录重试复用未过期事务，避免并发触发互相顶掉 tx cookie 导致回调 state 不匹配。
@@ -278,16 +307,17 @@ export async function createCampusAuth(options, provider) {
     const isAutoRetry = req.query?.reuse === '1' || req.body?.reuse === true
     const prior = cookies(req).get(txName)
     const priorTx = prior ? transactions.get(prior) : null
-    if (isAutoRetry && priorTx && !priorTx.consuming && priorTx.expires > Date.now() && priorTx.authorizationUrl &&
+    if (isAutoRetry && priorTx && !priorTx.returnTo && !priorTx.consuming && priorTx.expires > Date.now() && priorTx.authorizationUrl &&
         Boolean(priorTx.container) === Boolean(isContainer)) {
       return res.json({ authorization_url: priorTx.authorizationUrl })
     }
     // 显式登录（非自动重试）保持既有安全语义：撤销当前已登录会话，防止静默换号。
     if (!isAutoRetry) {
+      transactions.delete(prior)
       destroySession(cookies(req).get(sessionName))
       res.clearCookie(sessionName, cookieOptions)
     }
-    const flightKey = (isAutoRetry ? (prior || 'fresh') : opaque()) + ':' + (isContainer ? 'c' : 'w')
+    const flightKey = (isAutoRetry && priorTx && !priorTx.returnTo ? prior : opaque()) + ':' + (isContainer ? 'c' : 'w')
     let pending = loginInFlight.get(flightKey)
     if (!pending) {
       pending = (async () => {
@@ -335,7 +365,7 @@ export async function createCampusAuth(options, provider) {
         // 并发并发请求若是浏览器重发（持有有效会话）则返回当前会话页面；否则遵循一次性防重放跳失败。
         const callerSessionId = cookies(req).get(sessionName)
         const callerSession = callerSessionId ? sessions.get(callerSessionId) : null
-        if (done?.sessionId && callerSessionId === done.sessionId && callerSession) {
+        if (!tx.returnTo && done?.sessionId && callerSessionId === done.sessionId && callerSession) {
           return sendShellWithSession(res, done.sessionId, done.maxExpiresAt, Boolean(tx.container))
         }
       } catch { /* fall through */ }
@@ -343,7 +373,7 @@ export async function createCampusAuth(options, provider) {
     }
     const reject = (path) => {
       if (txId && transactions.get(txId) === tx) transactions.delete(txId)
-      return res.redirect(303, path)
+      return res.redirect(303, tx?.returnTo ? tx.returnTo + (path.endsWith('denied') ? '#auth=denied' : '#auth=failed') : path)
     }
     const callback = new URL(c.redirectUri)
     callback.search = new URL(req.originalUrl, c.origin).search
@@ -378,6 +408,13 @@ export async function createCampusAuth(options, provider) {
     tx.donePromise = work
     try {
       const done = await work
+      if (tx.returnTo) {
+        let location
+        try { location = cdn.issue(done.sessionId, tx.returnTo) }
+        catch { destroySession(done.sessionId); throw new Error('CDN_TICKET_UNAVAILABLE') }
+        res.cookie(sessionName, done.sessionId, { ...cookieOptions, maxAge: Math.max(1000, done.maxExpiresAt - Date.now()) })
+        return res.redirect(302, location)
+      }
       return sendShellWithSession(res, done.sessionId, done.maxExpiresAt, Boolean(tx.container))
     } catch {
       return reject('/?auth=failed')
@@ -405,5 +442,5 @@ export async function createCampusAuth(options, provider) {
     return res.json({ authenticated: false })
   })
   // 认证中间件：只给服务端业务；绝不将 req.campus 整体 JSON 化。
-  return { router, requireSession, requireOrigin, sessionFor, origin: c.origin }
+  return { router, requireSession, requireOrigin, sessionFor, sessionById, resolveSession, destroySession, origin: c.origin }
 }
