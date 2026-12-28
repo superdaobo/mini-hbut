@@ -1,6 +1,5 @@
 /**
- * updater 下载源辅助模块：CDN / GitHub 代理 / 官方直链的常量与 URL 构造。
- * 纯函数，无平台依赖，供 updater.ts 与发布守卫（verify_release_config.mjs）复用。
+ * 更新下载源：发布清单地址、GitCode 就绪保护、GitHub 后备线路以及轻量 HEAD 测速。
  */
 
 const GITHUB_REPO = 'superdaobo/mini-hbut'
@@ -25,6 +24,19 @@ const DEV_MANIFEST_URLS = CDN_BASES.map((base) => `${base}/releases/dev-latest.j
 const STABLE_MANIFEST_URL = STABLE_MANIFEST_URLS[0] || ''
 const DEV_MANIFEST_URL = DEV_MANIFEST_URLS[0] || ''
 const DEV_RELEASE_TAG = 'dev-latest'
+
+// 仅列入已完成镜像的正式版本。发布清单可在同步完成后追加标签，不能靠版本号推断。
+export const KNOWN_GITCODE_MIRROR_TAGS: readonly string[] = Object.freeze(['v1.5.0'])
+export interface GitCodeMirrorOptions { mirroredTags?: readonly string[]; prerelease?: boolean }
+const GITCODE_RELEASE_BASE = 'https://gitcode.com/mini-hbut/releases/releases/download'
+const INSTALLER_NAME = /^[\p{L}\p{N}_-][\p{L}\p{N} ._+-]*\.(?:apk|exe|msi|dmg|ipa|AppImage)$/iu
+
+export function isGitCodeMirrorReady(tag: unknown, filename: unknown, options: GitCodeMirrorOptions = {}): boolean {
+  if (options.prerelease || typeof tag !== 'string' || tag !== tag.trim() || !/^v\d+\.\d+\.\d+$/.test(tag)) return false
+  if (typeof filename !== 'string' || filename !== filename.trim() || filename.includes('..') || !INSTALLER_NAME.test(filename)) return false
+  return KNOWN_GITCODE_MIRROR_TAGS.includes(tag) ||
+    (Array.isArray(options.mirroredTags) && options.mirroredTags.includes(tag))
+}
 
 const API_PROXIES = [
   `${GH_API_PROXY_PREFIX}https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
@@ -74,17 +86,20 @@ export const describeUpdateDownloadSource = (
   // 用 URL 对象精确匹配 hostname，避免 includes 子串匹配被
   // evil-gh-proxy.org / github.com.evil.com 这类域名绕过（CodeQL js/incomplete-url-substring-sanitization）
   const host = hostnameOf(value)
+  if (host === 'gitcode.com') {
+    return { label: 'GitCode 镜像', tag: 'gitcode' }
+  }
   if (host === 'ghfast.top') {
-    return { label: '代理下载 1', tag: 'proxy1' }
+    return { label: 'GitHub 加速 1', tag: 'proxy1' }
   }
   if (host === 'v4.gh-proxy.org') {
-    return { label: '代理下载 2', tag: 'proxy2' }
+    return { label: 'GitHub 加速 2', tag: 'proxy2' }
   }
   if (host === 'gh-proxy.org') {
-    return { label: '代理下载 3', tag: 'proxy3' }
+    return { label: 'GitHub 加速 3', tag: 'proxy3' }
   }
   if (host === 'cdn.gh-proxy.org') {
-    return { label: '代理下载 4', tag: 'proxy4' }
+    return { label: 'GitHub 加速 4', tag: 'proxy4' }
   }
   if (host === 'ghproxy.net' || host === 'mirror.ghproxy.com') {
     return { label: `代理下载 ${index + 1}`, tag: `proxy${index + 1}` }
@@ -106,20 +121,43 @@ export const buildCdnReleaseAssetUrls = (downloadDir: unknown, filename: unknown
 export const buildUpdateDownloadUrls = (
   tag: unknown,
   filename: unknown,
-  primaryUrl = ''
+  _primaryUrl = '',
+  options: GitCodeMirrorOptions = {}
 ): string[] => {
-  // 下载列表：GitHub 代理链 + 源站；CDN 官方直链由 isOfficialDownloadUrl 过滤（UI 不重复展示）
-  // 清单阶段已用 EdgeOne → GitHub Pages 双 CDN 探测版本
-  const candidates = [
-    ...DOWNLOAD_PROXIES.map((fn) => fn(tag, filename)),
-    primaryUrl,
-    ...buildCdnReleaseAssetUrls(tag, filename)
-  ]
-  return uniqueUrls(candidates).filter((url) => !isOfficialDownloadUrl(url))
+  // 仅生成固定线路；清单中的任意 primaryUrl 不能绕过就绪保护或额外塞入第七条。
+  // 不用不可信的路径片段拼接安装包 URL；正常 dev 标签、ZIP、DEB 等仍走旧线路。
+  const safeSegment = (part: unknown): part is string => typeof part === 'string' &&
+    part.length > 0 && part === part.trim() && part !== '.' && !part.includes('..') &&
+    !/[/\\%?#\u0000-\u001f\u007f\ud800-\udfff]/u.test(part)
+  if (!safeSegment(tag) || !safeSegment(filename)) return []
+  const encodedName = encodeURIComponent(filename)
+  const urls = DOWNLOAD_PROXIES.map((fn) => fn(encodeURIComponent(tag), encodedName))
+  if (isGitCodeMirrorReady(tag, filename, options)) {
+    urls.unshift(`${GITCODE_RELEASE_BASE}/${tag}/${encodedName}`)
+  }
+  return urls
 }
 
 export const buildDownloadOpenUrls = (downloadUrls: readonly string[]): string[] =>
   uniqueUrls(downloadUrls).filter((url) => !isOfficialDownloadUrl(url))
+
+/** HEAD 探测只表示浏览器收到了响应；opaque 无法证明安装包存在或内容正确。 */
+export async function probeUpdateDownloadSource(url: string): Promise<{ ms: number; status: 'ok' | 'slow' | 'fail' }> {
+  const start = performance.now()
+  const elapsed = () => Math.round(performance.now() - start)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 8000)
+  try {
+    const response = await fetch(url, { method: 'HEAD', mode: 'no-cors', signal: controller.signal })
+    const ms = elapsed()
+    if (controller.signal.aborted || (response.type !== 'opaque' && !response.ok)) return { ms, status: 'fail' }
+    return { ms, status: ms < 2000 ? 'ok' : 'slow' }
+  } catch {
+    return { ms: elapsed(), status: 'fail' }
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 export function toGhProxyUrl(url: unknown): string {
   const value = String(url || '').trim()

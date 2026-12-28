@@ -43,6 +43,7 @@ export interface ReleaseInfo extends Record<string, unknown> {
   html_url?: string
   published_at?: string
   assets?: ReleaseAsset[]
+  gitcode_mirror_tags?: readonly string[]
 }
 
 export interface NormalizedReleaseInfo extends ReleaseInfo {
@@ -390,6 +391,7 @@ const normalizeReleaseNotesForVersion = (notes: unknown, version: unknown): stri
 }
 
 interface CdnManifest {
+  gitcode_mirror_tags?: unknown
   tag?: unknown
   assets?: unknown
   downloadDir?: unknown
@@ -435,6 +437,9 @@ const normalizeCdnManifestAsRelease = (
     channel: String(raw.channel || '').trim(),
     downloadDir,
     __fromCdnManifest: true,
+    gitcode_mirror_tags: Array.isArray(raw.gitcode_mirror_tags)
+      ? raw.gitcode_mirror_tags.filter((entry): entry is string => typeof entry === 'string')
+      : undefined,
     __cdnBase: assetBase,
     __staleReleaseNotes: Boolean(rawBody && !body)
   }
@@ -719,7 +724,7 @@ export const buildUpdateResultFromRelease = (
       preferDevZip: preferred === 'dev'
     })
     if (preferred === 'dev' && expectedName) {
-      const downloadUrls = buildUpdateDownloadUrls(downloadTag, expectedName)
+      const downloadUrls = buildUpdateDownloadUrls(downloadTag, expectedName, '', { prerelease: true })
       return {
         hasUpdate: true,
         currentVersion: currentText,
@@ -751,7 +756,10 @@ export const buildUpdateResultFromRelease = (
     }
   }
 
-  const downloadUrls = buildUpdateDownloadUrls(downloadTag, asset.name, asset.browser_download_url)
+  const downloadUrls = buildUpdateDownloadUrls(downloadTag, asset.name, asset.browser_download_url, {
+    mirroredTags: release.__fromCdnManifest ? release.gitcode_mirror_tags : undefined,
+    prerelease: isPrerelease
+  })
   return {
     hasUpdate: true,
     currentVersion: currentText,
@@ -902,6 +910,8 @@ export {
   normalizeCdnManifestAsRelease,
   mergeCdnReleaseWithApiNotes
 }
+
+export { isGitCodeMirrorReady, KNOWN_GITCODE_MIRROR_TAGS } from './updater_sources.js'
 
 export default {
   checkForUpdates,

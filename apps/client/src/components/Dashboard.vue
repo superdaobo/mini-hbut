@@ -23,6 +23,7 @@ import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../featu
 import { readStoredSemesterMeta as readCachedScheduleMeta } from '../utils/semester.js'
 import { readScheduleLockDetail, updateStoredScheduleMeta } from '../utils/schedule_prefetch.js'
 import { useUiSettings } from '../utils/ui_settings'
+import { useDashboardBackground } from '../utils/home_backgrounds'
 import { buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
 import { getTemperatureColor, getTemperatureRangeStyle } from '../utils/weather_visuals'
 import { isTestAccountSession } from '../utils/test_account.js'
@@ -206,6 +207,8 @@ const {
 
 const uiSettings = useUiSettings()
 const homeLayout = computed(() => props.isLoggedIn ? uiSettings.homeLayout : 'compact')
+const backgroundRoot = ref(null)
+useDashboardBackground(backgroundRoot, homeLayout)
 const inlineEditor = computed(() => homeLayout.value === 'glance')
 const draftLayout = ref(uiSettings.homeLayout)
 

@@ -18,13 +18,20 @@ import {
   setUpdateChannel,
   isOfficialDownloadUrl
 } from '../utils/updater.js'
+import { probeUpdateDownloadSource } from '../utils/updater_sources'
 import { useI18n, tf } from '../utils/app_i18n'
 import { checkShellHotfix, shellMessage } from '../utils/shell_hotfix'
 
 const emit = defineEmits(['close'])
 
 // i18n（#794 批次 I）
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const openedNotices = {
+  'zh-CN': '已打开下载链接，请在浏览器确认下载',
+  en: 'Download link opened. Confirm the download in your browser.',
+  ja: 'リンクを開きました。ブラウザーでダウンロードをご確認ください。'
+}
+const downloadOpened = ref(false)
 
 const checking = ref(true)
 const updateInfo = ref(null)
@@ -57,6 +64,7 @@ const currentVersionLabel = computed(
 
 const checkUpdate = async () => {
   checking.value = true
+  downloadOpened.value = false
   error.value = ''
   showSourceTable.value = false
   sourceSpeedResults.value = {}
@@ -155,31 +163,7 @@ const downloadSources = computed(() => {
 // 测试单个下载源的响应速度
 const testSourceSpeed = async (url) => {
   sourceSpeedResults.value[url] = { ms: 0, status: 'testing' }
-  const start = performance.now()
-  try {
-    // 使用 HEAD 请求测试连通性（超时 8 秒）
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 8000)
-    const response = await fetch(url, {
-      method: 'HEAD',
-      mode: 'no-cors',
-      signal: controller.signal
-    })
-    clearTimeout(timer)
-    const ms = Math.round(performance.now() - start)
-    sourceSpeedResults.value[url] = {
-      ms,
-      status: ms < 2000 ? 'ok' : ms < 5000 ? 'slow' : 'fail'
-    }
-  } catch {
-    const ms = Math.round(performance.now() - start)
-    // no-cors 模式下 opaque response 也算成功（说明服务器可达）
-    if (ms < 5000) {
-      sourceSpeedResults.value[url] = { ms, status: ms < 2000 ? 'ok' : 'slow' }
-    } else {
-      sourceSpeedResults.value[url] = { ms, status: 'fail' }
-    }
-  }
+  sourceSpeedResults.value[url] = await probeUpdateDownloadSource(url)
 }
 
 // 测试所有下载源
@@ -204,7 +188,7 @@ const getSpeedColor = (status) => {
 const getSpeedText = (result) => {
   if (!result) return '—'
   if (result.status === 'testing') return '...'
-  if (result.status === 'fail') return t('update.source.timeout')
+  if (result.status === 'fail') return t('settings.probe.error.request')
   return `${result.ms}ms`
 }
 
@@ -215,6 +199,7 @@ const handleDownload = () => {
 
 const handleDownloadFromSource = async (url) => {
   downloading.value = true
+  downloadOpened.value = false
   downloadProgress.value = 0
   error.value = ''
   
@@ -229,6 +214,7 @@ const handleDownloadFromSource = async (url) => {
     
     if (result.success) {
       downloadProgress.value = 100
+      downloadOpened.value = true
     }
   } catch (e) {
     error.value = t('update.error.downloadFailed')
@@ -409,6 +395,8 @@ onMounted(() => {
               </div>
             </div>
 
+            <p v-if="error" role="alert">{{ error }}</p>
+            <p v-else-if="downloadOpened" role="status">{{ openedNotices[locale] || openedNotices['zh-CN'] }}</p>
             <div class="platform-info">
               <span class="platform-line"><span class="material-symbols-outlined platform-icon">smartphone</span> {{ tf('update.platform.detected', { platform: updateInfo.platform }) }}</span>
               <span v-if="updateInfo.assetName" class="platform-line"><span class="material-symbols-outlined platform-icon">inventory_2</span> {{ updateInfo.assetName }}</span>

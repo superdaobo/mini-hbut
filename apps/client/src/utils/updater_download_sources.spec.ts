@@ -58,6 +58,39 @@ describe('update download sources', () => {
   const tag = 'v1.3.7'
   const filename = 'Mini-HBUT_1.3.7_x64-setup.exe'
 
+  it('v1.5.0 先显示 GitCode，再四条加速和 GitHub 源站；未就绪版本无 GitCode', () => {
+    const name = 'Mini-HBUT_1.5.0_x64-setup.exe'
+    const primary = `https://hbut.6661111.xyz/releases/v1.5.0/${name}`
+    const expected = `https://gitcode.com/mini-hbut/releases/releases/download/v1.5.0/${name}`
+    const urls = buildUpdateDownloadUrls('v1.5.0', name, primary)
+    expect(urls[0]).toBe(expected)
+    expect(urls.map(url => new URL(url).hostname)).toEqual([
+      'gitcode.com', 'ghfast.top', 'v4.gh-proxy.org', 'gh-proxy.org', 'cdn.gh-proxy.org', 'github.com'
+    ])
+    expect(urls.map(url => describeUpdateDownloadSource(url).tag)).toEqual([
+      'gitcode', 'proxy1', 'proxy2', 'proxy3', 'proxy4', 'github'
+    ])
+    expect(isOfficialDownloadUrl(expected)).toBe(false)
+    expect(buildDownloadOpenUrls([primary, ...urls])).toEqual(urls)
+    expect(buildUpdateDownloadUrls('v9.9.9', name, expected).map(url => new URL(url).hostname))
+      .toEqual(['ghfast.top', 'v4.gh-proxy.org', 'gh-proxy.org', 'cdn.gh-proxy.org', 'github.com'])
+  })
+
+  it('清单声明已完成镜像后，首选地址等于手动选线第一条', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Android' })
+    const manifest = { version: '2.0.0', tag: 'v2.0.0', channel: 'main', assets: { android: 'Mini-HBUT_2.0.0.apk' } }
+    const getHosts = (metadata: object) => {
+      const release = normalizeCdnManifestAsRelease({ ...manifest, ...metadata })
+      if (!release) throw new Error('有效清单应能归一化')
+      const result = buildUpdateResultFromRelease(release, '1.4.15', 'stable')
+      expect(result.preferredDownloadUrl).toBe(result.downloadUrls?.[0])
+      return result.downloadUrls?.map(url => new URL(url).hostname)
+    }
+    expect(getHosts({ gitcode_mirror_tags: ['v2.0.0', null] })?.[0]).toBe('gitcode.com')
+    expect(getHosts({ gitcode_mirror_tags: 'v2.0.0' })).toHaveLength(5)
+    expect(getHosts({})?.[0]).toBe('ghfast.top')
+  })
+
   it('orders download lines as ghfast, v4 gh-proxy, gh-proxy, cdn gh-proxy, then GitHub source', () => {
     const urls = buildUpdateDownloadUrls(
       tag,
@@ -113,10 +146,10 @@ describe('update download sources', () => {
       4
     )
 
-    expect(ghfast).toEqual({ label: '代理下载 1', tag: 'proxy1' })
-    expect(v4).toEqual({ label: '代理下载 2', tag: 'proxy2' })
-    expect(ghProxy).toEqual({ label: '代理下载 3', tag: 'proxy3' })
-    expect(cdnGhProxy).toEqual({ label: '代理下载 4', tag: 'proxy4' })
+    expect(ghfast).toEqual({ label: 'GitHub 加速 1', tag: 'proxy1' })
+    expect(v4).toEqual({ label: 'GitHub 加速 2', tag: 'proxy2' })
+    expect(ghProxy).toEqual({ label: 'GitHub 加速 3', tag: 'proxy3' })
+    expect(cdnGhProxy).toEqual({ label: 'GitHub 加速 4', tag: 'proxy4' })
     expect(github).toEqual({ label: 'GitHub 源站', tag: 'github' })
   })
 
