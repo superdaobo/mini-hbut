@@ -167,6 +167,9 @@ describe('update channel (stable / dev)', () => {
   it('builds download proxies for dev-latest tag', () => {
     const name = 'Mini-HBUT_1.4.3-beta.1_arm64.apk'
     const urls = buildUpdateDownloadUrls('dev-latest', name)
+    expect(urls).toHaveLength(5)
+    expect(urls.map((url) => new URL(url).hostname)).not.toContain('gitcode.com')
+    expect(new URL(urls[0]).hostname).toBe('ghfast.top')
     expect(urls[0]).toContain('/releases/download/dev-latest/')
     expect(urls.some((u) => u.includes('github.com/superdaobo/mini-hbut/releases/download/dev-latest/'))).toBe(
       true
