@@ -296,7 +296,29 @@ export function useDashboardBackground(root: Ref<HTMLElement | null>, layout: Re
     if (detach) return
     const painter = createHomeBackgroundPainter(el)
     const controller = createHomeBackgroundController({ onDisplayChange: painter.display, onInitialImageReady: painter.clearUnderlay })
-    detach = () => { controller.stop(); painter.stop() }
+    // 单手布局下：实时测量下方白色圆角卡片（.pocket-switch）的顶部位置作为全幅背景层的高度边界，
+    // 保证背景图不被整张页面高度拉满放大，而是按自然 16:9 构图完整呈现在顶部风景带内。
+    let ro: ResizeObserver | undefined
+    let raf = 0
+    const measure = () => {
+      if (layout.value !== 'pocket') return
+      const sw = el.querySelector('.pocket-switch') as HTMLElement | null
+      if (!sw) return
+      const h = Math.round(sw.getBoundingClientRect().top - el.getBoundingClientRect().top)
+      if (h > 80) el.style.setProperty('--pocket-hero-h', h + 'px')
+    }
+    const scheduleMeasure = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(measure)
+    }
+    scheduleMeasure()
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(scheduleMeasure)
+      ro.observe(el)
+    }
+    window.addEventListener('resize', scheduleMeasure)
+    const stopMeasure = () => { cancelAnimationFrame(raf); ro?.disconnect(); window.removeEventListener('resize', scheduleMeasure) }
+    detach = () => { stopMeasure(); controller.stop(); painter.stop() }
     controller.start()
   }
   const enter = () => { active = true; sync() }, leave = () => { active = false; sync() }
