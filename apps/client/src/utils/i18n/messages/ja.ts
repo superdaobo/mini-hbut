@@ -4037,6 +4037,7 @@ export const messages: Record<string, string> = {
   'update.error.appStoreOpen': 'App Storeを開けません。ストアでMini-HBUTを手動で検索してください。',
   'update.error.testFlightOpen': 'TestFlight を開けません。ホーム画面から TestFlight アプリを開いてください。',
   'update.error.downloadFailed': 'ダウンロードに失敗しました。他の行をお試しください',
+  'update.downloadOpenedNotice': 'リンクを開きました。ブラウザーでダウンロードをご確認ください。',
   'update.error.networkHint': 'アップデート情報を取得できません。ネットワーク接続を確認してください。',
   'update.channel.betaTitle': '開発バージョンのアップデートを受け取る（ベータ版）',
   'update.channel.betaDesc': '有効にした後、CDN/GitHub dev-latest からプレリリース ビルドを確認すると、不安定になる可能性があります。',

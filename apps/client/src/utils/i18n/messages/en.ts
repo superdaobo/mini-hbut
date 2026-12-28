@@ -4039,6 +4039,7 @@ export const messages: Record<string, string> = {
   'update.error.appStoreOpen': 'Cannot open the App Store. Search for Mini-HBUT manually in the store',
   'update.error.testFlightOpen': 'Cannot open TestFlight. Open the TestFlight app from your home screen',
   'update.error.downloadFailed': 'Download failed. Try another line',
+  'update.downloadOpenedNotice': 'Download link opened. Confirm the download in your browser.',
   'update.error.networkHint': 'Cannot fetch update info. Please check your network connection',
   'update.channel.betaTitle': 'Receive dev updates (Beta)',
   'update.channel.betaDesc': 'When enabled, pre-release builds are checked from the CDN / GitHub dev-latest channel and may be unstable.',

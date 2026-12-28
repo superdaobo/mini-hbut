@@ -4039,6 +4039,7 @@ export const messages: Record<string, string> = {
   'update.error.appStoreOpen': '无法打开 App Store，请手动在商店中搜索 Mini-HBUT',
   'update.error.testFlightOpen': '无法打开 TestFlight，请从主屏幕打开 TestFlight App',
   'update.error.downloadFailed': '下载失败，请尝试其他线路',
+  'update.downloadOpenedNotice': '已打开下载链接，请在浏览器确认下载',
   'update.error.networkHint': '无法获取更新信息，请检查网络连接',
   'update.channel.betaTitle': '接收开发版更新（Beta）',
   'update.channel.betaDesc': '开启后从 CDN / GitHub dev-latest 检查预发布构建，可能不稳定。',

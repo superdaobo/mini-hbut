@@ -25,12 +25,7 @@ import { checkShellHotfix, shellMessage } from '../utils/shell_hotfix'
 const emit = defineEmits(['close'])
 
 // i18n（#794 批次 I）
-const { t, locale } = useI18n()
-const openedNotices = {
-  'zh-CN': '已打开下载链接，请在浏览器确认下载',
-  en: 'Download link opened. Confirm the download in your browser.',
-  ja: 'リンクを開きました。ブラウザーでダウンロードをご確認ください。'
-}
+const { t } = useI18n()
 const downloadOpened = ref(false)
 
 const checking = ref(true)
@@ -396,7 +391,7 @@ onMounted(() => {
             </div>
 
             <p v-if="error" role="alert">{{ error }}</p>
-            <p v-else-if="downloadOpened" role="status">{{ openedNotices[locale] || openedNotices['zh-CN'] }}</p>
+            <p v-else-if="downloadOpened" role="status">{{ t('update.downloadOpenedNotice') }}</p>
             <div class="platform-info">
               <span class="platform-line"><span class="material-symbols-outlined platform-icon">smartphone</span> {{ tf('update.platform.detected', { platform: updateInfo.platform }) }}</span>
               <span v-if="updateInfo.assetName" class="platform-line"><span class="material-symbols-outlined platform-icon">inventory_2</span> {{ updateInfo.assetName }}</span>
