@@ -1,6 +1,7 @@
-  <div class="dashboard-root antialiased mx-auto relative min-h-screen bg-[#f0f4f8]" :lang="locale"
+  <div ref="backgroundRoot" class="dashboard-root antialiased mx-auto relative min-h-screen bg-[#f0f4f8]" :lang="locale"
        :data-home-layout="homeLayout" :class="{ 'has-pocket': pocketMode }" :data-pocket-tab="pocketMode ? pocketTab : undefined">
     <header class="home-topbar" aria-label="Mini-HBUT">
+      <div v-if="homeLayout === 'glance'" class="home-sky-scene" aria-hidden="true"><span class="home-sky-fade"></span></div>
       <div class="home-date min-w-0">
         <h1 class="text-gray-900">{{ homeDate }} <span>{{ homeWeekday }}</span></h1>
         <div class="home-area-user text-gray-500">

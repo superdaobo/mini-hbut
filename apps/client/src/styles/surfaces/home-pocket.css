@@ -130,16 +130,32 @@ html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"].ha
   -webkit-mask-image: linear-gradient(transparent, #000 32%);
 }
 /* 短屏仍保留致远亭的两层屋檐，左侧融入单手布局原有底色。 */
-.dashboard-root[data-home-layout="pocket"] .pocket-landscape::before {
+.dashboard-root[data-home-layout="pocket"] .pocket-landscape::before,
+.dashboard-root[data-home-layout="pocket"] .pocket-landscape::after {
   content: '';
   position: absolute;
   inset: 0 0 0 auto;
   height: 100%;
   aspect-ratio: 2.4;
   max-width: 100%;
-  background: url('../../features/home/campus-zhiyuan.webp') 68% 16% / cover no-repeat;
+  pointer-events: none;
   mask-image: linear-gradient(to right, transparent, #000 41%);
   -webkit-mask-image: linear-gradient(to right, transparent, #000 41%);
+}
+.dashboard-root[data-home-layout="pocket"] .pocket-landscape::before {
+  background: var(--home-pocket-image, url('../../features/home/campus-zhiyuan.webp')) 68% 16% / cover no-repeat,
+    var(--home-sky-underlay, none) 68% 16% / cover no-repeat;
+}
+.dashboard-root[data-home-layout="pocket"] .pocket-landscape::after {
+  background: var(--home-sky-next, none) 68% 16% / cover no-repeat;
+  opacity: 0;
+}
+.dashboard-root[data-home-layout="pocket"].home-sky-fading .pocket-landscape::after {
+  opacity: 1;
+  transition: opacity 400ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-root[data-home-layout="pocket"].home-sky-fading .pocket-landscape::after { transition: none; }
 }
 .dashboard-root[data-home-layout="pocket"] .agenda-placeholder { color: var(--pocket-meta); }
 .dashboard-root[data-home-layout="pocket"] .agenda-placeholder button { color: white; }
