@@ -6,6 +6,10 @@
   --cdx-bg: #ffffff;
   --cdx-sidebar-bg: #f9f9f9;
   --cdx-surface: #f4f4f5;
+  --cdx-surface-subtle: #f4f4f5;
+  --cdx-surface-hover: rgba(13, 13, 13, 0.055);
+  --cdx-surface-active: rgba(13, 13, 13, 0.085);
+  --cdx-surface-raised: #ececef;
   --cdx-user-bubble: #f3f3f4;
   --cdx-composer-bg: #ffffff;
   --cdx-popover-bg: #ffffff;
@@ -20,6 +24,7 @@
   --cdx-border-focus: rgba(13, 13, 13, 0.34);
   --cdx-focus-ring: rgba(13, 13, 13, 0.07);
   --cdx-text: #0d0d0d;
+  --cdx-text-secondary: #5d5d65;
   --cdx-text-muted: #5d5d65;
   --cdx-text-subtle: #8e8e98;
   --cdx-send-bg: #0d0d0d;
@@ -309,7 +314,7 @@
   width: 100%;
   max-width: 760px;
   margin: 0 auto;
-  padding: 18px 20px 28px;
+  padding: 18px 20px 44px;
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -485,7 +490,7 @@
     padding: 0 10px;
   }
   .cdx-stage-inner {
-    padding: 14px 12px 22px;
+    padding: 14px 14px 40px;
   }
   .cdx-status-text {
     display: none;

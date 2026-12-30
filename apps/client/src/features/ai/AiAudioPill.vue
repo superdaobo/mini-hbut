@@ -1,149 +1,218 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Pause, Play, Volume2 } from 'lucide-vue-next'
+import { Loader2, Square, Volume2 } from 'lucide-vue-next'
+import {
+  claimActiveAudioPlayback,
+  releaseActiveAudioPlayback,
+  stripMarkdownForSpeech
+} from './aiAudio'
 
 const props = defineProps<{
   audioUrl: string
   durationSec: number
   collecting?: boolean
+  fallbackText?: string
 }>()
 
 const playing = ref(false)
+const playingMode = ref<'none' | 'wav' | 'speech'>('none')
 const currentSec = ref(0)
 const progress = ref(0)
 let audioEl: HTMLAudioElement | null = null
+let activeUtterance: SpeechSynthesisUtterance | null = null
 
-const formattedLabel = computed(() => {
-  const total = Math.max(1, Math.round(props.durationSec || 0))
+const canUseSpeechFallback = computed(
+  () =>
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    Boolean(stripMarkdownForSpeech(props.fallbackText || ''))
+)
+
+const isPlayable = computed(() => Boolean(props.audioUrl || canUseSpeechFallback.value))
+
+const buttonLabel = computed(() => {
   if (playing.value) {
-    return `${Math.min(total, Math.round(currentSec.value))}s / ${total}s`
+    if (playingMode.value === 'wav') {
+      const total = Math.max(1, Math.round(props.durationSec || 0))
+      return `停止 ${Math.min(total, Math.round(currentSec.value))}s/${total}s`
+    }
+    return '停止朗读'
   }
-  return `朗读 ${total}s`
+  if (props.audioUrl) {
+    const total = Math.max(1, Math.round(props.durationSec || 0))
+    return `朗读 ${total}s`
+  }
+  if (props.collecting) {
+    return '准备语音'
+  }
+  return '朗读'
 })
 
-const stopAndCleanup = () => {
+const stopPlayback = () => {
   if (audioEl) {
     audioEl.pause()
+    audioEl.currentTime = 0
     audioEl.onended = null
     audioEl.ontimeupdate = null
     audioEl.onerror = null
     audioEl = null
   }
+  if (activeUtterance) {
+    activeUtterance.onend = null
+    activeUtterance.onerror = null
+    activeUtterance = null
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel()
+      }
+    } catch {
+      // ignore
+    }
+  }
   playing.value = false
+  playingMode.value = 'none'
   currentSec.value = 0
   progress.value = 0
+  releaseActiveAudioPlayback(stopPlayback)
+}
+
+const startSpeechSynthesis = () => {
+  const spoken = stripMarkdownForSpeech(props.fallbackText || '')
+  if (!spoken || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    stopPlayback()
+    return
+  }
+  try {
+    window.speechSynthesis.cancel()
+    const utter = new SpeechSynthesisUtterance(spoken.slice(0, 4000))
+    utter.lang = 'zh-CN'
+    utter.rate = 1.02
+    activeUtterance = utter
+    utter.onend = () => {
+      if (activeUtterance === utter) stopPlayback()
+    }
+    utter.onerror = () => {
+      if (activeUtterance === utter) stopPlayback()
+    }
+    claimActiveAudioPlayback(stopPlayback)
+    playing.value = true
+    playingMode.value = 'speech'
+    window.speechSynthesis.speak(utter)
+  } catch {
+    stopPlayback()
+  }
 }
 
 const togglePlay = () => {
-  if (!props.audioUrl) return
-  if (playing.value && audioEl) {
-    audioEl.pause()
-    playing.value = false
+  if (playing.value) {
+    stopPlayback()
     return
   }
-  if (!audioEl || audioEl.src !== props.audioUrl) {
-    stopAndCleanup()
-    audioEl = new Audio(props.audioUrl)
-    audioEl.ontimeupdate = () => {
-      if (!audioEl) return
-      currentSec.value = audioEl.currentTime || 0
-      const dur = audioEl.duration && Number.isFinite(audioEl.duration) ? audioEl.duration : props.durationSec || 1
+  if (props.audioUrl) {
+    stopPlayback()
+    claimActiveAudioPlayback(stopPlayback)
+    const el = new Audio(props.audioUrl)
+    audioEl = el
+    el.ontimeupdate = () => {
+      if (audioEl !== el) return
+      currentSec.value = el.currentTime || 0
+      const dur =
+        el.duration && Number.isFinite(el.duration) ? el.duration : props.durationSec || 1
       progress.value = Math.min(100, Math.max(0, (currentSec.value / dur) * 100))
     }
-    audioEl.onended = () => {
-      playing.value = false
-      currentSec.value = 0
-      progress.value = 0
+    el.onended = () => {
+      if (audioEl === el) stopPlayback()
     }
-    audioEl.onerror = () => {
-      playing.value = false
+    el.onerror = () => {
+      if (audioEl !== el) return
+      // WAV 播放异常时平滑回退到系统原生朗读，确保用户点击永远能听见声音
+      stopPlayback()
+      if (canUseSpeechFallback.value) startSpeechSynthesis()
     }
+    el.play()
+      .then(() => {
+        if (audioEl !== el) return
+        playing.value = true
+        playingMode.value = 'wav'
+      })
+      .catch(() => {
+        if (audioEl !== el) return
+        stopPlayback()
+        if (canUseSpeechFallback.value) startSpeechSynthesis()
+      })
+    return
   }
-  audioEl
-    .play()
-    .then(() => {
-      playing.value = true
-    })
-    .catch(() => {
-      playing.value = false
-    })
+  if (canUseSpeechFallback.value) {
+    startSpeechSynthesis()
+  }
 }
 
 watch(
   () => props.audioUrl,
   () => {
-    stopAndCleanup()
+    if (playingMode.value === 'wav') stopPlayback()
   }
 )
 
-onBeforeUnmount(stopAndCleanup)
+onBeforeUnmount(stopPlayback)
 </script>
 
 <template>
   <button
-    v-if="audioUrl"
+    v-if="isPlayable || collecting"
     type="button"
-    class="cdx-audio-pill"
-    :class="{ playing }"
-    :title="playing ? '暂停朗读' : '播放回答语音'"
+    class="cdx-tts-btn"
+    :class="{ playing, collecting: collecting && !audioUrl && !playing }"
+    :title="playing ? '停止朗读' : '朗读这条回答'"
     @click="togglePlay"
   >
-    <span class="cdx-audio-progress" :style="{ width: `${progress}%` }"></span>
-    <span class="cdx-audio-inner">
-      <Pause v-if="playing" :size="12" class="cdx-audio-icon" />
-      <Play v-else :size="12" class="cdx-audio-icon" />
-      <span class="cdx-audio-waves" aria-hidden="true">
-        <i v-for="bar in 4" :key="bar" class="cdx-wave-bar"></i>
+    <span v-if="playingMode === 'wav'" class="cdx-tts-progress" :style="{ width: `${progress}%` }"></span>
+    <span class="cdx-tts-inner">
+      <Loader2 v-if="collecting && !audioUrl && !playing" :size="13" class="cdx-tts-spin" />
+      <Square v-else-if="playing" :size="11" fill="currentColor" class="cdx-tts-icon" />
+      <Volume2 v-else :size="13" class="cdx-tts-icon" />
+      <span v-if="playing" class="cdx-tts-waves" aria-hidden="true">
+        <i v-for="bar in 3" :key="bar" class="cdx-wave-bar"></i>
       </span>
-      <span class="cdx-audio-text">{{ formattedLabel }}</span>
+      <span>{{ buttonLabel }}</span>
     </span>
   </button>
-  <span v-else-if="collecting" class="cdx-audio-pill collecting" aria-live="polite">
-    <Volume2 :size="12" class="cdx-audio-icon" />
-    <span class="cdx-audio-text">语音准备中…</span>
-  </span>
 </template>
 
 <style scoped>
-.cdx-audio-pill {
+.cdx-tts-btn {
   position: relative;
   overflow: hidden;
   display: inline-flex;
   align-items: center;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--cdx-border);
-  background: var(--cdx-surface-subtle);
-  color: var(--cdx-text-secondary);
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cdx-text-muted);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 120ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
-.cdx-audio-pill:hover {
-  border-color: var(--cdx-border-strong);
+.cdx-tts-btn:hover {
+  background: var(--cdx-hover);
   color: var(--cdx-text);
-  background: var(--cdx-surface-hover);
 }
 
-.cdx-audio-pill:active {
-  transform: scale(0.97);
-}
-
-.cdx-audio-pill.playing {
+.cdx-tts-btn.playing {
   border-color: var(--cdx-accent-border);
-  color: var(--cdx-text);
+  background: var(--cdx-accent-soft);
+  color: var(--cdx-accent-text);
 }
 
-.cdx-audio-pill.collecting {
-  cursor: default;
-  opacity: 0.72;
-  gap: 5px;
+.cdx-tts-btn.collecting {
+  color: var(--cdx-text-subtle);
 }
 
-.cdx-audio-progress {
+.cdx-tts-progress {
   position: absolute;
   inset: 0 auto 0 0;
   background: var(--cdx-accent-soft);
@@ -151,23 +220,28 @@ onBeforeUnmount(stopAndCleanup)
   transition: width 120ms linear;
 }
 
-.cdx-audio-inner {
+.cdx-tts-inner {
   position: relative;
   z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
-.cdx-audio-icon {
+.cdx-tts-icon {
   flex-shrink: 0;
 }
 
-.cdx-audio-waves {
+.cdx-tts-spin {
+  flex-shrink: 0;
+  animation: cdxTtsSpin 1s linear infinite;
+}
+
+.cdx-tts-waves {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 11px;
+  height: 10px;
 }
 
 .cdx-wave-bar {
@@ -176,38 +250,35 @@ onBeforeUnmount(stopAndCleanup)
   height: 4px;
   border-radius: 999px;
   background: currentColor;
-  opacity: 0.65;
-  transition: height 160ms ease;
+  animation: cdxTtsWave 0.85s ease-in-out infinite;
 }
 
-.cdx-audio-pill.playing .cdx-wave-bar {
-  opacity: 0.95;
-  animation: cdxWaveBounce 0.9s ease-in-out infinite;
+.cdx-wave-bar:nth-child(2) {
+  animation-delay: 0.16s;
 }
 
-.cdx-audio-pill.playing .cdx-wave-bar:nth-child(2) {
-  animation-delay: 0.14s;
+.cdx-wave-bar:nth-child(3) {
+  animation-delay: 0.32s;
 }
 
-.cdx-audio-pill.playing .cdx-wave-bar:nth-child(3) {
-  animation-delay: 0.28s;
-}
-
-.cdx-audio-pill.playing .cdx-wave-bar:nth-child(4) {
-  animation-delay: 0.42s;
-}
-
-@keyframes cdxWaveBounce {
-  0%, 100% {
+@keyframes cdxTtsWave {
+  0%,
+  100% {
     height: 3px;
   }
   50% {
-    height: 11px;
+    height: 10px;
+  }
+}
+
+@keyframes cdxTtsSpin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cdx-audio-pill.playing .cdx-wave-bar {
+  .cdx-wave-bar {
     animation: none;
     height: 7px;
   }

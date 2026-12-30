@@ -38,7 +38,7 @@ import {
   parseAiResponseText
 } from '../features/ai/chat-model.js'
 import { buildLongTextUploadPayload, prepareAiUploadFiles } from '../features/ai/aiFileAdapter'
-import { revokeAudioUrl } from '../features/ai/aiAudio'
+import { revokeAudioUrl, stopAllAiAudio } from '../features/ai/aiAudio'
 import { useAiSessions } from '../features/ai/useAiSessions'
 import { useAiStreaming } from '../features/ai/useAiStreaming'
 import AiStudyDraft from '../features/ai/AiStudyDraft.vue'
@@ -617,10 +617,16 @@ const currentModelLabel = computed(() => modelDisplayName(selectedModel.value))
 /** 空会话判定：没有用户消息时呈现 Codex 欢迎工作台 */
 const isEmptyThread = computed(() => !messages.value.some((m) => m.role === 'user'))
 
-/** 消息列表中可展示的条目（空态时不重复渲染旧式欢迎气泡） */
+/** 消息列表中可展示的条目（开始真实对话后自动隐藏顶部默认欢迎语，避免冗余气泡与复制按钮） */
 const visibleMessages = computed(() => {
   if (isEmptyThread.value) return []
-  return messages.value
+  const list = messages.value
+  if (!list.length) return []
+  const firstUserIdx = list.findIndex((m) => m.role === 'user')
+  if (firstUserIdx > 0) {
+    return list.slice(firstUserIdx)
+  }
+  return list
 })
 
 const lastAssistantMsgId = computed(() => {
@@ -1070,6 +1076,7 @@ const cancelHeaderRename = () => {
 }
 
 const revokeAllAudioUrls = () => {
+  stopAllAiAudio()
   for (const s of sessions.value || []) {
     for (const m of s.messages || []) {
       if (m.audioUrl) {

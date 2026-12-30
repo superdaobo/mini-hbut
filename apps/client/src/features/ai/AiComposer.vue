@@ -12,8 +12,6 @@ import {
   Sparkles,
   Square,
   UploadCloud,
-  Volume2,
-  VolumeX,
   X
 } from 'lucide-vue-next'
 import {
@@ -129,10 +127,6 @@ const pickModel = (value: string) => {
 
 const toggleNetwork = () => {
   emit('update:networkMode', props.networkMode === 'web' ? 'direct' : 'web')
-}
-
-const toggleAudio = () => {
-  emit('update:enableAudio', !props.enableAudio)
 }
 
 const triggerFilePicker = () => {
@@ -340,20 +334,6 @@ defineExpose({
             @click="triggerFilePicker"
           >
             <Paperclip :size="15" />
-          </button>
-
-          <!-- 语音播报开关 -->
-          <button
-            type="button"
-            class="cdx-icon-pill"
-            :class="{ 'is-muted': !enableAudio }"
-            :disabled="disabled"
-            :title="enableAudio ? '已开启回答语音（点击关闭）' : '已关闭回答语音（点击开启）'"
-            aria-label="切换语音朗读"
-            @click="toggleAudio"
-          >
-            <Volume2 v-if="enableAudio" :size="15" />
-            <VolumeX v-else :size="15" />
           </button>
 
           <!-- 上下文 5 轮滑窗提示 & 整理记忆 -->

@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
-import { buildWavFromPcmChunks, hexToBytes } from './aiAudio'
+import { parseMarkdownRaw } from '../../utils/markdown.js'
+import { buildWavFromPcmChunks, hexToBytes, stripMarkdownForSpeech } from './aiAudio'
 import { buildLongTextUploadPayload, prepareAiUploadFiles } from './aiFileAdapter'
 import {
   countConversationTurns,
@@ -53,9 +54,14 @@ describe('aiAudio PCM -> WAV 解码', () => {
     }
   })
 
-  it('空数据或非法 hex 返回 null', () => {
+  it('空数据或非法 hex 返回 null，并能清洗 Markdown 为朗读纯文本', () => {
     expect(buildWavFromPcmChunks([])).toBeNull()
     expect(buildWavFromPcmChunks(['zzzz'])).toBeNull()
+    const clean = stripMarkdownForSpeech('### 结论\n\n理想运放满足 **虚短** 与 `虚断`。\n```python\nprint(1)\n```')
+    expect(clean).toContain('结论')
+    expect(clean).toContain('虚短')
+    expect(clean).not.toContain('###')
+    expect(clean).not.toContain('print(1)')
   })
 })
 
@@ -162,5 +168,21 @@ describe('chat-model 新工具函数', () => {
       { event: 'text_done' },
       { event: 'audio', hex: 'abcd' }
     ])
+  })
+
+  it('中文紧贴行内公式、括号公式、块公式与 \\(...\\) 均能由 KaTeX 渲染且不误伤代码块', () => {
+    const md = [
+      '开环增益无穷大（$A_{od} \\to \\infty$），虚短满足$u_+ \\approx u_-$。',
+      '复杂度为 $O(\\log n)$（树更矮），行内括号 \\(x^2 + y^2 = r^2\\)。',
+      '\\[ \\int_0^1 x\\,dx = \\frac{1}{2} \\]',
+      '```bash\necho "$HOME"\n```'
+    ].join('\n\n')
+    const html = parseMarkdownRaw(md)
+    expect(html).toContain('class="katex"')
+    expect(html).not.toContain('$A_{od}')
+    expect(html).not.toContain('$u_+')
+    expect(html).not.toContain('$O(\\log n)$')
+    expect(html).not.toContain('\\(x^2')
+    expect(html).toContain('$HOME')
   })
 })

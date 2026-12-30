@@ -89,3 +89,61 @@ export function revokeAudioUrl(url?: string | null) {
     }
   }
 }
+
+/** 全局单实例语音播放协调：新一条开始朗读时自动停止上一条，避免多条回答串音 */
+let activeAudioStopper: (() => void) | null = null
+
+export function claimActiveAudioPlayback(stopFn: () => void): void {
+  if (activeAudioStopper && activeAudioStopper !== stopFn) {
+    try {
+      activeAudioStopper()
+    } catch {
+      // ignore previous stopper error
+    }
+  }
+  activeAudioStopper = stopFn
+}
+
+export function releaseActiveAudioPlayback(stopFn: () => void): void {
+  if (activeAudioStopper === stopFn) {
+    activeAudioStopper = null
+  }
+}
+
+export function stopAllAiAudio(): void {
+  if (activeAudioStopper) {
+    const fn = activeAudioStopper
+    activeAudioStopper = null
+    try {
+      fn()
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel()
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/** 清理 Markdown 语法与大段代码噪音，提取适合 TTS 朗读的流畅纯文本 */
+export function stripMarkdownForSpeech(markdown: string): string {
+  const raw = String(markdown || '')
+  if (!raw.trim()) return ''
+  return raw
+    .replace(/```[\s\S]*?```/g, '，代码示例已省略，')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\$\$[\s\S]*?\$\$/g, '，公式，')
+    .replace(/\$([^$]+)\$/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+>]\s+/gm, '')
+    .replace(/\|/g, ' ')
+    .replace(/[*_~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}

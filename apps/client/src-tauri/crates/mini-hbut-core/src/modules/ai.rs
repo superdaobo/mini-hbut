@@ -375,7 +375,7 @@ pub async fn fetch_ai_session_history(
                 .trim()
                 .to_string();
             let preview = content_clean.or(ask_clean).unwrap_or_default();
-            let updated_at = rec.get("createTime").and_then(|v| v.as_i64()).unwrap_or(0);
+            let updated_at = parse_remote_timestamp_ms(rec);
             sessions.push(AiSessionInfo {
                 session_id: sid.to_string(),
                 title: if title.is_empty() {
@@ -396,6 +396,49 @@ pub async fn fetch_ai_session_history(
         pages: pages_val,
         sessions,
     })
+}
+
+fn parse_remote_timestamp_ms(rec: &Value) -> i64 {
+    for key in [
+        "updateTime",
+        "createTime",
+        "timestamp",
+        "gmtModified",
+        "gmtCreate",
+    ] {
+        let Some(v) = rec.get(key) else {
+            continue;
+        };
+        if let Some(n) = v.as_i64() {
+            if n > 0 {
+                return if n < 10_000_000_000 { n * 1000 } else { n };
+            }
+        }
+        if let Some(s) = v.as_str() {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(n) = trimmed.parse::<i64>() {
+                if n > 0 {
+                    return if n < 10_000_000_000 { n * 1000 } else { n };
+                }
+            }
+            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+                return dt.timestamp_millis();
+            }
+            for fmt in [
+                "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%d %H:%M:%S%.f",
+                "%Y/%m/%d %H:%M:%S",
+            ] {
+                if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(trimmed, fmt) {
+                    return naive.and_utc().timestamp_millis() - 8 * 3600 * 1000;
+                }
+            }
+        }
+    }
+    0
 }
 
 pub async fn fetch_ai_session_messages(
@@ -1127,29 +1170,32 @@ pub fn extract_text_from_value(value: &Value) -> Option<String> {
             }
         }
         Value::Object(map) => {
-            if let Some((t, content, thinking)) = extract_stream_fields(value) {
+            // 非流式兜底提取正文时绝不把 reasoning_content 思考链拼进最终答案
+            let is_reasoning = map
+                .get("chatType")
+                .or_else(|| map.get("data").and_then(|d| d.get("chatType")))
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().eq_ignore_ascii_case("reasoning_content"))
+                .unwrap_or(false);
+            if is_reasoning {
+                return None;
+            }
+            if let Some((t, content, _thinking)) = extract_stream_fields(value) {
                 match t {
-                    Some(1) => {
-                        if let Some(text) = content.or(thinking) {
+                    Some(1) | Some(4) | Some(12) => {
+                        if let Some(text) = content.filter(|s| !s.trim().is_empty()) {
                             return Some(text);
                         }
-                    }
-                    Some(4) | Some(12) => {
-                        if let Some(text) = content.or(thinking) {
-                            return Some(text);
-                        }
-                    }
-                    Some(11) => {
                         return None;
                     }
-                    Some(13) | Some(14) | Some(23) => {
+                    Some(11) | Some(13) | Some(14) | Some(23) | Some(24) | Some(999) => {
                         return None;
                     }
                     Some(_) => {
                         return None;
                     }
                     None => {
-                        if let Some(text) = content {
+                        if let Some(text) = content.filter(|s| !s.trim().is_empty()) {
                             return Some(text);
                         }
                     }
@@ -1624,5 +1670,24 @@ mod tests {
             clean_history_text("1 &lt; 2 &amp; &quot;ok&quot;", false),
             "1 < 2 & \"ok\""
         );
+    }
+
+    #[test]
+    fn non_stream_extract_excludes_reasoning_and_parses_string_timestamps() {
+        let thinking_frame = serde_json::json!({
+            "data": { "type": 1, "chatType": "reasoning_content", "thinking": "内部思考过程", "content": "" }
+        });
+        assert!(extract_text_from_value(&thinking_frame).is_none());
+
+        let answer_frame = serde_json::json!({
+            "data": { "type": 1, "chatType": "chat", "thinking": "", "content": "这是最终回答" }
+        });
+        assert_eq!(
+            extract_text_from_value(&answer_frame).as_deref(),
+            Some("这是最终回答")
+        );
+
+        let rec = serde_json::json!({ "createTime": "2026-12-28 14:22:01" });
+        assert!(parse_remote_timestamp_ms(&rec) > 1_700_000_000_000);
     }
 }
