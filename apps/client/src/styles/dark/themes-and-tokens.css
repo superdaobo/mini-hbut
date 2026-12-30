@@ -94,6 +94,11 @@ html[data-theme='graphite_night'] body .ai-view.cdx-shell {
   --cdx-bg: #141414;
   --cdx-sidebar-bg: #0d0d0d;
   --cdx-surface: #1e1e1f;
+  --cdx-surface-subtle: #1e1e1f;
+  --cdx-surface-hover: rgba(255, 255, 255, 0.065);
+  --cdx-surface-active: rgba(255, 255, 255, 0.11);
+  --cdx-surface-raised: #27272a;
+  --cdx-text-secondary: #9e9ea7;
   --cdx-user-bubble: #232325;
   --cdx-composer-bg: #1d1d1f;
   --cdx-popover-bg: #1e1e20;

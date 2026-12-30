@@ -271,8 +271,10 @@ const cancelRename = () => {
   inset: 0 auto 0 0;
   z-index: 160;
   width: min(296px, 84vw);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   transform: translateX(-104%);
-  box-shadow: var(--cdx-shadow-lg);
+  box-shadow: var(--cdx-drawer-shadow);
 }
 
 .cdx-sidebar.is-mobile.is-open {
@@ -473,6 +475,10 @@ const cancelRename = () => {
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
+}
+
+.cdx-sidebar.is-mobile .cdx-thread-body {
+  padding-right: 54px;
 }
 
 .cdx-thread-title {

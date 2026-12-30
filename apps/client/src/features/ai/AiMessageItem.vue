@@ -187,27 +187,26 @@ onBeforeUnmount(() => {
         <!-- 正文 Markdown 渲染 -->
         <div
           v-if="msg.content"
-          ref="richEl"
           class="cdx-prose"
           :class="{ streaming: msg.isStreaming }"
           v-html="renderedHtml"
           @click="handleRichClick"
         ></div>
 
-        <!-- 回答底部轻量工具栏：朗读语音条 + 复制 + 重新生成 + 耗时 -->
+        <!-- 回答底部轻量工具栏：复制 + 朗读 TTS + 重新生成 + 耗时 -->
         <div v-if="!msg.isStreaming && msg.content" class="cdx-msg-footer">
-          <AiAudioPill
-            v-if="msg.audioUrl || msg.audioCollecting"
-            :audio-url="msg.audioUrl || ''"
-            :duration-sec="msg.audioDurationSec || 0"
-            :collecting="msg.audioCollecting"
-          />
-
           <button type="button" class="cdx-act-btn" :title="copied ? '已复制' : '复制全文'" @click="copyFullMessage">
             <Check v-if="copied" :size="13" class="cdx-ok-icon" />
             <Copy v-else :size="13" />
             <span>{{ copied ? '已复制' : '复制' }}</span>
           </button>
+
+          <AiAudioPill
+            :audio-url="msg.audioUrl || ''"
+            :duration-sec="msg.audioDurationSec || 0"
+            :collecting="msg.audioCollecting"
+            :fallback-text="msg.content"
+          />
 
           <button
             v-if="isLastAssistant && canRegenerate"
