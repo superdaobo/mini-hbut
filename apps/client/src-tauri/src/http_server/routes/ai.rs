@@ -37,6 +37,19 @@ struct AiChatRequest {
     user_attachment: Option<String>,
     model: Option<String>,
     session_id: Option<String>,
+    /// 对话模式："direct"（默认空文件直答）或 "web"（不传空文件 + networkFlag=1 真联网）
+    network_mode: Option<String>,
+    /// 是否转发上游 type=11 16kHz PCM 语音流（默认 true，不阻塞文字结束）
+    enable_audio: Option<bool>,
+}
+
+// ────────────────────────────────────────────────────────────
+#[derive(Debug, Deserialize)]
+struct AiSessionRenameRequest {
+    token: String,
+    blade_auth: String,
+    session_id: String,
+    title: String,
 }
 
 // ────────────────────────────────────────────────────────────
@@ -188,6 +201,27 @@ async fn ai_chat_session_delete(
 }
 
 // ────────────────────────────────────────────────────────────
+async fn ai_chat_session_rename(
+    State(_state): State<HttpState>,
+    Json(req): Json<AiSessionRenameRequest>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, (StatusCode, Json<ApiResponse<serde_json::Value>>)>
+{
+    let title = crate::modules::ai::rename_ai_session(
+        &req.token,
+        &req.blade_auth,
+        &req.session_id,
+        &req.title,
+    )
+    .await
+    .map_err(|e| err(StatusCode::BAD_REQUEST, "业务错误", e))?;
+    Ok(ok(serde_json::json!({
+        "success": true,
+        "session_id": req.session_id,
+        "title": title
+    })))
+}
+
+// ────────────────────────────────────────────────────────────
 async fn ai_chat(
     State(_state): State<HttpState>,
     Json(req): Json<AiChatRequest>,
@@ -219,11 +253,34 @@ async fn ai_chat_stream(
     let question = req.question;
     let model = req.model.unwrap_or_else(|| "qwen-max".to_string());
     let user_attachment = req.user_attachment.or(req.upload_url).unwrap_or_default();
-    let final_upload_url =
-        crate::modules::ai::ensure_stream_upload_url(&token, &blade_auth, user_attachment.trim())
-            .await;
+    let user_attachment_trimmed = user_attachment.trim();
+    let web_mode = req
+        .network_mode
+        .as_deref()
+        .map(|s| s.trim().eq_ignore_ascii_case("web"))
+        .unwrap_or(false)
+        && user_attachment_trimmed.is_empty();
+    let enable_audio = req.enable_audio.unwrap_or(true);
+
+    // 实测规则：
+    // - 联网模式（无用户附件）：不传 uploadUrl + networkFlag=1 → 走真实联网检索；
+    // - 直答模式 / 带附件模式：复用缓存空文件或用户附件 + networkFlag=0 → 直通大模型且提速约一倍。
+    let (final_upload_url, network_flag) = if web_mode {
+        (String::new(), "1")
+    } else {
+        let link = crate::modules::ai::ensure_stream_upload_url(
+            &token,
+            &blade_auth,
+            user_attachment_trimmed,
+        )
+        .await;
+        if link.trim().is_empty() {
+            (String::new(), "1")
+        } else {
+            (link, "0")
+        }
+    };
     let effective_question = crate::modules::ai::build_effective_ask(&question);
-    let network_flag = "1";
 
     let remote_session_id = req.session_id.unwrap_or_default().trim().to_string();
     let session_id = if remote_session_id.is_empty() {
@@ -294,6 +351,7 @@ async fn ai_chat_stream(
         let mut buffer = String::new();
         let mut utf8_pending: Vec<u8> = Vec::new();
         let mut emitted_content: bool = false;
+        let mut text_finished_at: Option<Instant> = None;
         let session_payload = serde_json::json!({
             "event": "session",
             "session_id": session_id
@@ -301,27 +359,40 @@ async fn ai_chat_stream(
         yield Ok(Event::default().data(session_payload));
         use tokio::time::{timeout, Duration};
         let start = Instant::now();
-        let max_duration = Duration::from_secs(180);
-        let idle_timeout = Duration::from_secs(60);
-        let output_idle_timeout = Duration::from_secs(8);
-        let mut last_output_at = Instant::now();
+        // 实测 3.5 万字首字耗时 ~20s、单帧停顿可达 11s，DeepSeek 复杂推理可达 ~40s；
+        // 取消 8s 自杀超时，放宽空闲超时至 120s、总时长至 300s。
+        let max_duration = Duration::from_secs(300);
+        let idle_timeout = Duration::from_secs(120);
+        let audio_tail_idle_timeout = Duration::from_secs(4);
+        let audio_tail_max_duration = Duration::from_secs(20);
         loop {
             if start.elapsed() > max_duration {
                 let payload = serde_json::json!({"event":"done","reason":"timeout"}).to_string();
                 yield Ok(Event::default().data(payload));
                 return;
             }
-            if emitted_content && last_output_at.elapsed() > output_idle_timeout {
-                let payload = serde_json::json!({"event":"done","reason":"output_idle_timeout"}).to_string();
-                yield Ok(Event::default().data(payload));
-                return;
+            if let Some(finished_at) = text_finished_at {
+                if finished_at.elapsed() > audio_tail_max_duration {
+                    let payload = serde_json::json!({"event":"done"}).to_string();
+                    yield Ok(Event::default().data(payload));
+                    return;
+                }
             }
-            let next = timeout(idle_timeout, stream.next()).await;
+            let wait_timeout = if text_finished_at.is_some() {
+                audio_tail_idle_timeout
+            } else {
+                idle_timeout
+            };
+            let next = timeout(wait_timeout, stream.next()).await;
             let item = match next {
                 Ok(Some(item)) => item,
                 Ok(None) => break,
                 Err(_) => {
-                    let payload = serde_json::json!({"event":"done","reason":"idle_timeout"}).to_string();
+                    let payload = if text_finished_at.is_some() {
+                        serde_json::json!({"event":"done"}).to_string()
+                    } else {
+                        serde_json::json!({"event":"done","reason":"idle_timeout"}).to_string()
+                    };
                     yield Ok(Event::default().data(payload));
                     return;
                 }
@@ -343,14 +414,23 @@ async fn ai_chat_stream(
                 if line.is_empty() {
                     continue;
                 }
-                for event_payload in normalize_ai_stream_events(&line) {
+                for event_payload in normalize_ai_stream_events(&line, enable_audio) {
                     if is_done_event(&event_payload) {
                         yield Ok(Event::default().data(event_payload.to_string()));
                         return;
                     }
                     if let Some(event_name) = event_payload.get("event").and_then(|v| v.as_str()) {
-                        if event_name == "delta" || event_name == "thinking" || event_name == "progress" {
-                            last_output_at = Instant::now();
+                        if event_name == "text_done" {
+                            if text_finished_at.is_none() {
+                                text_finished_at = Some(Instant::now());
+                                yield Ok(Event::default().data(event_payload.to_string()));
+                            }
+                            if !enable_audio {
+                                let done = serde_json::json!({"event":"done"}).to_string();
+                                yield Ok(Event::default().data(done));
+                                return;
+                            }
+                            continue;
                         }
                         if event_name == "delta" || event_name == "thinking" {
                             emitted_content = true;
@@ -363,14 +443,23 @@ async fn ai_chat_stream(
                 if raw.trim().is_empty() {
                     continue;
                 }
-                for event_payload in normalize_ai_stream_events(&raw) {
+                for event_payload in normalize_ai_stream_events(&raw, enable_audio) {
                     if is_done_event(&event_payload) {
                         yield Ok(Event::default().data(event_payload.to_string()));
                         return;
                     }
                     if let Some(event_name) = event_payload.get("event").and_then(|v| v.as_str()) {
-                        if event_name == "delta" || event_name == "thinking" || event_name == "progress" {
-                            last_output_at = Instant::now();
+                        if event_name == "text_done" {
+                            if text_finished_at.is_none() {
+                                text_finished_at = Some(Instant::now());
+                                yield Ok(Event::default().data(event_payload.to_string()));
+                            }
+                            if !enable_audio {
+                                let done = serde_json::json!({"event":"done"}).to_string();
+                                yield Ok(Event::default().data(done));
+                                return;
+                            }
+                            continue;
                         }
                         if event_name == "delta" || event_name == "thinking" {
                             emitted_content = true;
@@ -387,13 +476,11 @@ async fn ai_chat_stream(
             }
             utf8_pending.clear();
         }
-        if !buffer.trim().is_empty() {
+        if !buffer.trim().is_empty() && text_finished_at.is_none() {
             let final_text = crate::modules::ai::parse_ai_stream_text(&buffer);
-            if !final_text.trim().is_empty() {
-                if !emitted_content {
-                    let payload = serde_json::json!({"event":"delta","delta":final_text}).to_string();
-                    yield Ok(Event::default().data(payload));
-                }
+            if !final_text.trim().is_empty() && !emitted_content {
+                let payload = serde_json::json!({"event":"delta","delta":final_text}).to_string();
+                yield Ok(Event::default().data(payload));
             }
         }
         let done = serde_json::json!({"event":"done"}).to_string();
@@ -408,7 +495,7 @@ async fn ai_chat_stream(
 }
 
 // ────────────────────────────────────────────────────────────
-fn normalize_ai_stream_events(raw_line: &str) -> Vec<serde_json::Value> {
+fn normalize_ai_stream_events(raw_line: &str, enable_audio: bool) -> Vec<serde_json::Value> {
     let mut out: Vec<serde_json::Value> = Vec::new();
     let mut raw = raw_line.trim();
     if let Some(stripped) = raw.strip_prefix("data:") {
@@ -432,7 +519,7 @@ fn normalize_ai_stream_events(raw_line: &str) -> Vec<serde_json::Value> {
         let objects = drain_json_objects(&mut packed);
         if objects.len() > 1 && packed.trim().is_empty() {
             for item in objects {
-                for ev in normalize_ai_stream_events(&item) {
+                for ev in normalize_ai_stream_events(&item, enable_audio) {
                     out.push(ev);
                 }
             }
@@ -442,7 +529,7 @@ fn normalize_ai_stream_events(raw_line: &str) -> Vec<serde_json::Value> {
     let mut extracted: Option<String> = None;
     if raw.starts_with('{') || raw.starts_with('[') {
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(raw) {
-            let should_emit_done = is_finish_event_payload(&json);
+            let should_emit_text_done = is_finish_event_payload(&json);
             // 上游 200 软错误（{code,msg} 形态，如“模型名非法”）转成显式 error 事件，
             // 前端据 model_keyword 决定是否轮换下一个候选模型，不再混进正文 delta。
             if let Some(err_msg) = crate::modules::ai::extract_upstream_error_msg(&json) {
@@ -455,14 +542,29 @@ fn normalize_ai_stream_events(raw_line: &str) -> Vec<serde_json::Value> {
                 return out;
             }
             if is_reference_payload(&json) {
-                if should_emit_done {
-                    out.push(serde_json::json!({"event":"done"}));
+                if should_emit_text_done {
+                    out.push(serde_json::json!({"event":"text_done"}));
                 }
                 return out;
             }
             if let Some((t, content, thinking)) = crate::modules::ai::extract_stream_fields(&json) {
                 if let Some(stream_type) = t {
                     match stream_type {
+                        -1 => {
+                            if let Some(content_text) = content {
+                                if let Some(cleaned) =
+                                    crate::modules::ai::clean_stream_chunk(&content_text)
+                                {
+                                    out.push(
+                                        serde_json::json!({"event":"replace","content":cleaned}),
+                                    );
+                                }
+                            }
+                            if should_emit_text_done {
+                                out.push(serde_json::json!({"event":"text_done"}));
+                            }
+                            return out;
+                        }
                         1 => {
                             let content_cleaned = content
                                 .as_deref()
@@ -471,52 +573,60 @@ fn normalize_ai_stream_events(raw_line: &str) -> Vec<serde_json::Value> {
                                 .as_deref()
                                 .and_then(crate::modules::ai::clean_stream_chunk);
 
-                            if let Some(cleaned) = content_cleaned.clone() {
-                                out.push(serde_json::json!({"event":"delta","delta":cleaned}));
-                            } else if let Some(cleaned) = thinking_cleaned.clone() {
+                            if let Some(cleaned) = thinking_cleaned.clone() {
                                 out.push(serde_json::json!({"event":"thinking","delta":cleaned}));
                             }
-
-                            if let (Some(content_v), Some(thinking_v)) =
-                                (content_cleaned, thinking_cleaned)
-                            {
-                                if content_v != thinking_v {
-                                    out.push(
-                                        serde_json::json!({"event":"thinking","delta":thinking_v}),
-                                    );
+                            if let Some(cleaned) = content_cleaned.clone() {
+                                if Some(&cleaned) != thinking_cleaned.as_ref() {
+                                    out.push(serde_json::json!({"event":"delta","delta":cleaned}));
                                 }
                             }
-                            if should_emit_done {
-                                out.push(serde_json::json!({"event":"done"}));
+                            if should_emit_text_done {
+                                out.push(serde_json::json!({"event":"text_done"}));
                             }
                             return out;
                         }
+                        // type=11 实测为 16kHz 16-bit 单声道 PCM 十六进制语音流，绝不是 thinking。
                         11 => {
-                            if let Some(thinking_text) = thinking {
-                                if let Some(cleaned) =
-                                    crate::modules::ai::clean_stream_chunk(&thinking_text)
-                                {
-                                    out.push(
-                                        serde_json::json!({"event":"thinking","delta":cleaned}),
-                                    );
+                            if enable_audio {
+                                if let Some(hex_audio) = content {
+                                    let trimmed_hex = hex_audio.trim();
+                                    if !trimmed_hex.is_empty()
+                                        && trimmed_hex.len() % 2 == 0
+                                        && trimmed_hex.bytes().all(|b| b.is_ascii_hexdigit())
+                                    {
+                                        out.push(serde_json::json!({
+                                            "event": "audio",
+                                            "hex": trimmed_hex,
+                                        }));
+                                    }
                                 }
                             }
-                            if should_emit_done {
+                            if should_emit_text_done {
                                 out.push(serde_json::json!({"event":"done"}));
                             }
                             return out;
                         }
                         // 源站正文分片事件（不同模型/通道会返回不同 type）
                         4 | 12 => {
-                            if let Some(content_text) = content.or(thinking) {
+                            if let Some(thinking_text) = thinking.as_deref() {
                                 if let Some(cleaned) =
-                                    crate::modules::ai::clean_stream_chunk(&content_text)
+                                    crate::modules::ai::clean_stream_chunk(thinking_text)
+                                {
+                                    out.push(
+                                        serde_json::json!({"event":"thinking","delta":cleaned}),
+                                    );
+                                }
+                            }
+                            if let Some(content_text) = content.as_deref() {
+                                if let Some(cleaned) =
+                                    crate::modules::ai::clean_stream_chunk(content_text)
                                 {
                                     out.push(serde_json::json!({"event":"delta","delta":cleaned}));
                                 }
                             }
-                            if should_emit_done {
-                                out.push(serde_json::json!({"event":"done"}));
+                            if should_emit_text_done {
+                                out.push(serde_json::json!({"event":"text_done"}));
                             }
                             return out;
                         }
@@ -528,22 +638,22 @@ fn normalize_ai_stream_events(raw_line: &str) -> Vec<serde_json::Value> {
                                     );
                                 }
                             }
-                            if should_emit_done {
-                                out.push(serde_json::json!({"event":"done"}));
+                            if should_emit_text_done {
+                                out.push(serde_json::json!({"event":"text_done"}));
                             }
                             return out;
                         }
                         // 引用/检索/推荐问题元数据对象，直接忽略，防止 JSON 污染正文。
                         13 | 14 | 23 => {
-                            if should_emit_done {
-                                out.push(serde_json::json!({"event":"done"}));
+                            if should_emit_text_done {
+                                out.push(serde_json::json!({"event":"text_done"}));
                             }
                             return out;
                         }
                         // 其他未知 type 不走兜底提取，避免整包 JSON 被当成正文输出。
                         _ => {
-                            if should_emit_done {
-                                out.push(serde_json::json!({"event":"done"}));
+                            if should_emit_text_done {
+                                out.push(serde_json::json!({"event":"text_done"}));
                             }
                             return out;
                         }
@@ -555,15 +665,15 @@ fn normalize_ai_stream_events(raw_line: &str) -> Vec<serde_json::Value> {
                             out.push(serde_json::json!({"event":"delta","delta":cleaned}));
                         }
                     }
-                    if should_emit_done {
-                        out.push(serde_json::json!({"event":"done"}));
+                    if should_emit_text_done {
+                        out.push(serde_json::json!({"event":"text_done"}));
                     }
                     return out;
                 }
             }
             extracted = crate::modules::ai::extract_text_from_value(&json);
-            if should_emit_done && extracted.as_deref().unwrap_or("").trim().is_empty() {
-                out.push(serde_json::json!({"event":"done"}));
+            if should_emit_text_done && extracted.as_deref().unwrap_or("").trim().is_empty() {
+                out.push(serde_json::json!({"event":"text_done"}));
                 return out;
             }
         }
@@ -780,5 +890,6 @@ pub(crate) fn router() -> Router<HttpState> {
         .route("/ai_chat_session/new", post(ai_chat_session_new))
         .route("/ai_chat_session/history", post(ai_chat_session_history))
         .route("/ai_chat_session/messages", post(ai_chat_session_messages))
+        .route("/ai_chat_session/rename", post(ai_chat_session_rename))
         .route("/ai_chat_session/delete", post(ai_chat_session_delete))
 }

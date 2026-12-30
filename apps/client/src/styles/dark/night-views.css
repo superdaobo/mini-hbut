@@ -231,60 +231,44 @@ html.dark body .more-module-host-view .module-frame-error {
   color: #fecaca;
 }
 
-/* AI 页面：连接态、历史抽屉与消息容器夜晚化 */
-html.dark body .ai-view :is(.ai-header, .stream-debug, .attachment-bar, .input-area, .history-panel, .confirm-dialog, .thinking-window) {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
-  border-color: rgba(148, 163, 184, 0.24);
-  color: #dbeafe;
-}
-
-html.dark body .ai-view :is(.back-btn, .history-btn, .new-chat-btn, .history-close, .retry-btn, .confirm-cancel) {
-  background: rgba(30, 41, 59, 0.92);
-  border-color: rgba(148, 163, 184, 0.24);
-  color: var(--ui-text);
-}
-
-html.dark body .ai-view .message-row.assistant .bubble {
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.88));
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  color: var(--ui-text);
-}
-
-html.dark body .ai-view .message-row.user .bubble {
-  color: #08111f !important;
-}
-
-html.dark body .ai-view :is(.status-msg, .thinking-content, .thinking-placeholder, .progress-hint, .stream-loading, .attachment-preview, .history-meta, .history-preview, .confirm-dialog p) {
-  color: var(--ui-text-muted) !important;
-}
-
-html.dark body .ai-view :is(.history-title, .confirm-dialog h4, .thinking-window-title) {
-  color: #f8fafc;
-}
-
-html.dark body .ai-view .history-item {
-  background: rgba(15, 23, 42, 0.78);
-  border-color: rgba(148, 163, 184, 0.14);
-}
-
-html.dark body .ai-view .history-item.active {
-  background: rgba(30, 64, 175, 0.24);
-  border-color: rgba(96, 165, 250, 0.36);
-}
-
-html.dark body .ai-view .input-area input[type='text'] {
-  background: var(--ui-bg-page);
-  border-color: rgba(148, 163, 184, 0.28);
-  color: var(--ui-text);
-}
-
-html.dark body .ai-view .input-area input[type='text']::placeholder {
-  color: #64748b;
-}
-
-html.dark body .ai-view .rich-text :is(pre, code) {
-  background: rgba(2, 6, 23, 0.72) !important;
-  color: var(--ui-text) !important;
+/* AI 页面：纯中性 Codex 碳黑工作台主题变量 */
+html.dark body .ai-view.cdx-shell {
+  --cdx-bg: #141414;
+  --cdx-sidebar-bg: #0d0d0d;
+  --cdx-surface: #1e1e1f;
+  --cdx-user-bubble: #232325;
+  --cdx-composer-bg: #1d1d1f;
+  --cdx-popover-bg: #1e1e20;
+  --cdx-code-bg: #101012;
+  --cdx-code-head-bg: #1a1a1d;
+  --cdx-code-fg: #e5e5ea;
+  --cdx-inline-code-bg: rgba(255, 255, 255, 0.09);
+  --cdx-hover: rgba(255, 255, 255, 0.065);
+  --cdx-active: rgba(255, 255, 255, 0.11);
+  --cdx-border: rgba(255, 255, 255, 0.09);
+  --cdx-border-strong: rgba(255, 255, 255, 0.15);
+  --cdx-border-focus: rgba(255, 255, 255, 0.34);
+  --cdx-focus-ring: rgba(255, 255, 255, 0.08);
+  --cdx-text: #f3f3f4;
+  --cdx-text-muted: #9e9ea7;
+  --cdx-text-subtle: #6e6e77;
+  --cdx-send-bg: #ffffff;
+  --cdx-send-fg: #0d0d0d;
+  --cdx-accent: #10a37f;
+  --cdx-accent-soft: rgba(16, 163, 127, 0.16);
+  --cdx-accent-border: rgba(16, 163, 127, 0.36);
+  --cdx-accent-text: #34d399;
+  --cdx-link: #60a5fa;
+  --cdx-danger: #f87171;
+  --cdx-danger-soft: rgba(248, 113, 113, 0.14);
+  --cdx-warn-text: #fbbf24;
+  --cdx-warn-border: rgba(251, 191, 36, 0.36);
+  --cdx-drop-bg: rgba(20, 20, 20, 0.88);
+  --cdx-composer-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  --cdx-popover-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --cdx-drawer-shadow: 12px 0 36px rgba(0, 0, 0, 0.5);
+  background: var(--cdx-bg);
+  color: var(--cdx-text);
 }
 
 /* ═══════════════════════════════════════════════════════════════

@@ -6,10 +6,11 @@ use crate::AppState;
 
 pub use mini_hbut_core::modules::ai::{
     ai_network_error_message, build_effective_ask, clean_stream_chunk, create_ai_remote_session,
-    delete_ai_session, ensure_stream_upload_url, extract_stream_fields, extract_text_from_value,
-    extract_upstream_error_msg, fetch_ai_session_history, fetch_ai_session_messages,
-    is_hex_gibberish_run, is_upstream_model_error, parse_ai_stream_text, AiInitResponse,
-    AiModelOption, AiUploadResponse,
+    decode_basic_html_entities, delete_ai_session, ensure_stream_upload_url,
+    extract_stream_fields, extract_text_from_value, extract_upstream_error_msg,
+    fetch_ai_session_history, fetch_ai_session_messages, is_hex_gibberish_run,
+    is_upstream_model_error, parse_ai_stream_text, rename_ai_session, strip_legacy_ai_prefix,
+    AiInitResponse, AiModelOption, AiUploadResponse,
 };
 
 #[tauri::command]

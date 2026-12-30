@@ -180,6 +180,22 @@ declare module '*/chat-model.js' {
   export const AI_POST_TIMEOUT_MS: number
   export const AI_PROBE_TIMEOUT_MS: number
   export const AI_RETRY_DELAYS_MS: number[]
+  export const AI_ALLOWED_FILE_EXTENSIONS: string[]
+  export const AI_CONVERTIBLE_TEXT_EXTENSIONS: string[]
+  export const AI_OFFICE_EXTRACT_EXTENSIONS: string[]
+  export const AI_IMAGE_EXTENSIONS: string[]
+  export const AI_UPLOAD_ACCEPT: string
+  export const AI_MAX_UPLOAD_BYTES: number
+  export const AI_AUTO_FILE_THRESHOLD: number
+  export const AI_SAFE_MAX_CHARS: number
+  export const AI_CONTEXT_WINDOW_TURNS: number
+  export const AI_MIME_BY_EXT: Record<string, string>
+  export const MODEL_DISPLAY_MAP: Record<string, string>
+  export const MODEL_DESC_MAP: Record<string, string>
+  export const MODEL_ALIAS_MAP: Record<string, string[]>
+  export const MODEL_ID_DEEPSEEK: string
+  export const MODEL_ID_DOUBAO: string
+  export const defaultModelOptions: Array<{ label: string; value: string }>
   export const DEFAULT_WELCOME: string
   export const hasTauriRuntime: boolean
   export function makeMessage(role: string, content: string, extra?: Record<string, unknown>): any
@@ -193,6 +209,18 @@ declare module '*/chat-model.js' {
   export function parseAiResponseText(raw: unknown): string
   export function parseStreamEvents(raw: unknown): any[]
   export function sanitizeStreamText(text: string): string
+  export function decodeHtmlEntities(value?: string): string
+  export function stripLegacyAiPrefix(value?: string): string
+  export function formatSessionTime(ts?: number): string
+  export function groupSessionsByTime(
+    sessions?: any[],
+    labels?: Record<string, string>
+  ): Array<{ key: string; label: string; items: any[] }>
+  export function countConversationTurns(messages?: any[]): number
+  export function extractFileExtension(fileName?: string): string
+  export function readFileAsBase64(file: File): Promise<string>
+  export function modelDisplayName(value: unknown): string
+  export function renderMessage(msg: any): string
 }
 
 declare module '*/layout_drag.js' {
