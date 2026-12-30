@@ -263,11 +263,11 @@ html.dark .shadow-sm {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
-/* ─── 输入框 / Select ─── */
-html.dark:not([data-ui-liquid='on']) input,
-html.dark[data-ui-liquid='on'] input:not(.home-search-pill):not(.lg-pill),
+/* ─── 输入框 / Select（排除 Codex 校园助手透明输入控件） ─── */
+html.dark:not([data-ui-liquid='on']) input:not(.cdx-search-input):not(.cdx-edit-input):not(.cdx-title-input),
+html.dark[data-ui-liquid='on'] input:not(.home-search-pill):not(.lg-pill):not(.cdx-search-input):not(.cdx-edit-input):not(.cdx-title-input),
 html.dark select,
-html.dark textarea {
+html.dark textarea:not(.cdx-textarea) {
   background-color: var(--ui-surface-card) !important;
   color: var(--ui-text) !important;
   border-color: rgba(148, 163, 184, 0.2) !important;
@@ -871,8 +871,7 @@ html.dark .more-view,
 html.dark .online-view,
 html.dark .campus-code-view,
 html.dark .library-view,
-html.dark .resource-share-view,
-html.dark .ai-view {
+html.dark .resource-share-view {
   background-color: var(--ui-bg-page);
 }
 

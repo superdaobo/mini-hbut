@@ -34,6 +34,7 @@ POST /ai_chat_session/delete
 POST /ai_chat_session/history
 POST /ai_chat_session/messages
 POST /ai_chat_session/new
+POST /ai_chat_session/rename
 POST /ai_chat_stream
 POST /ai_init
 POST /ai_upload

@@ -1,8 +1,11 @@
 /**
- * AI 助手流式消费与兜底回复组合式函数（SSE 增量缓冲、非流式回退与打字机输出）。
- * 从 AiChatView.vue 抽离以降低单文件复杂度。
+ * AI 助手多会话并发流式消费组合式函数：
+ * - 按 sessionKey 独立管理 AbortController 与增量缓冲，支持 Codex 式多会话后台真并行；
+ * - 收到 text_done 立即通知界面解锁输入，后台继续无缝收齐 16kHz PCM 语音并挂出 WAV 播放条；
+ * - 兼容非流式兜底与打字机输出。
  */
 import { ref, type Ref } from 'vue'
+import { buildWavFromPcmChunks, revokeAudioUrl } from './aiAudio'
 import { UnconfirmedAiDelivery } from './aiBridge'
 import {
   AI_BRIDGE_PATHS,
@@ -30,6 +33,21 @@ export interface AiStreamingOptions {
   isDebug?: boolean
 }
 
+export interface StreamRunCallbacks {
+  sessionKey?: string
+  onSession?: (sid: string) => void
+  onTextDone?: () => void
+  onAudioReady?: () => void
+}
+
+interface ActiveRunHandle {
+  epoch: number
+  controller: AbortController | null
+  typingRafId: number
+  typingResolve: (() => void) | null
+  textFinished: boolean
+}
+
 export function useAiStreaming(options: AiStreamingOptions) {
   const {
     selectedModel,
@@ -53,9 +71,55 @@ export function useAiStreaming(options: AiStreamingOptions) {
     lastEvent: '-'
   })
 
+  /** 当前正在后台生成文字的会话 ID 列表（供侧边栏脉冲呼吸点与输入区停止态使用） */
+  const runningSessionIds = ref<string[]>([])
+  const activeRuns = new Map<string, ActiveRunHandle>()
+  let runSeq = 0
+  let globalAbortEpoch = 0
+
+  const syncRunningList = () => {
+    const activeKeys: string[] = []
+    for (const [key, handle] of activeRuns.entries()) {
+      if (!handle.textFinished) activeKeys.push(key)
+    }
+    runningSessionIds.value = activeKeys
+    streamStats.value.active = activeKeys.length > 0
+  }
+
+  const isSessionRunning = (sessionKey: string) => {
+    const handle = activeRuns.get(sessionKey)
+    return Boolean(handle && !handle.textFinished)
+  }
+
+  /** 在异步准备/长文本上传前即刻占位，阻止双击重发与抢占竞态 */
+  const reserveSessionRun = (sessionKey: string) => {
+    abortSessionStream(sessionKey)
+    const epoch = ++runSeq
+    activeRuns.set(sessionKey, {
+      epoch,
+      controller: null,
+      typingRafId: 0,
+      typingResolve: null,
+      textFinished: false
+    })
+    syncRunningList()
+    return epoch
+  }
+
+  const isRunCurrent = (sessionKey: string, epoch: number) =>
+    activeRuns.get(sessionKey)?.epoch === epoch
+
+  const releaseSessionRun = (sessionKey: string, epoch?: number) => {
+    const current = activeRuns.get(sessionKey)
+    if (!current) return
+    if (typeof epoch === 'number' && current.epoch !== epoch) return
+    activeRuns.delete(sessionKey)
+    syncRunningList()
+  }
+
   const resetStreamStats = () => {
     streamStats.value = {
-      active: false,
+      active: runningSessionIds.value.length > 0,
       raw: 0,
       delta: 0,
       progress: 0,
@@ -64,47 +128,76 @@ export function useAiStreaming(options: AiStreamingOptions) {
     }
   }
 
-  let activeController: AbortController | null = null
-  let activeTypingRafId = 0
-  let activeTypingResolve: (() => void) | null = null
-  let streamSessionEpoch = 0
-
-  const abortActiveStream = () => {
-    streamSessionEpoch += 1
-    if (activeController) {
+  const abortSessionStream = (sessionKey: string) => {
+    const handle = activeRuns.get(sessionKey)
+    if (!handle) return
+    activeRuns.delete(sessionKey)
+    if (handle.controller) {
       try {
-        activeController.abort()
+        handle.controller.abort()
       } catch {
         // ignore abort errors
       }
-      activeController = null
+      handle.controller = null
     }
-    if (activeTypingRafId) {
-      window.cancelAnimationFrame(activeTypingRafId)
-      activeTypingRafId = 0
+    if (handle.typingRafId) {
+      window.cancelAnimationFrame(handle.typingRafId)
+      handle.typingRafId = 0
     }
-    if (activeTypingResolve) {
-      const resolve = activeTypingResolve
-      activeTypingResolve = null
+    if (handle.typingResolve) {
+      const resolve = handle.typingResolve
+      handle.typingResolve = null
       resolve()
     }
-    streamStats.value.active = false
+    syncRunningList()
+  }
+
+  const abortActiveStream = () => {
+    globalAbortEpoch += 1
+    runSeq += 1
+    for (const key of Array.from(activeRuns.keys())) {
+      abortSessionStream(key)
+    }
+    syncRunningList()
   }
 
   const streamChatResponse = async (
     payload: Record<string, any>,
     assistantMsg: any,
-    onSession: (sid: string) => void = () => {}
+    callbacksOrOnSession: StreamRunCallbacks | ((sid: string) => void) = {}
   ) => {
-    const epoch = ++streamSessionEpoch
+    const callbacks: StreamRunCallbacks =
+      typeof callbacksOrOnSession === 'function'
+        ? { onSession: callbacksOrOnSession }
+        : callbacksOrOnSession
+    const sessionKey = callbacks.sessionKey || '__default__'
+    // 同一会话重发时先终止该会话旧流，不影响其他并行会话
+    abortSessionStream(sessionKey)
+
+    const epoch = ++runSeq
+    const controller = new AbortController()
+    const handle: ActiveRunHandle = {
+      epoch,
+      controller,
+      typingRafId: 0,
+      typingResolve: null,
+      textFinished: false
+    }
+    activeRuns.set(sessionKey, handle)
+    syncRunningList()
+
     const deepSeekMode = isDeepSeekModel(payload.model)
+    const audioChunks: string[] = []
+    const startedAt = Date.now()
+    let thinkingStartedAt = 0
     let doneReceived = false
+    let textDoneFired = false
     let receivedAnyPayload = false
     let deltaBuffer = ''
     let flushTimer = 0
-    const flushIntervalMs = 22
+    const flushIntervalMs = 20
 
-    const isStaleEpoch = () => epoch !== streamSessionEpoch
+    const isStale = () => activeRuns.get(sessionKey)?.epoch !== epoch
 
     const clearFlushTimer = () => {
       if (flushTimer) {
@@ -114,7 +207,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
     }
 
     const flushDeltaNow = () => {
-      if (!deltaBuffer || isStaleEpoch()) return
+      if (!deltaBuffer || isStale()) return
       assistantMsg.content += deltaBuffer
       assistantMsg.progress = ''
       deltaBuffer = ''
@@ -122,24 +215,24 @@ export function useAiStreaming(options: AiStreamingOptions) {
     }
 
     const scheduleDeltaFlush = () => {
-      if (flushTimer || isStaleEpoch()) return
+      if (flushTimer || isStale()) return
       flushTimer = window.setTimeout(() => {
         flushTimer = 0
-        if (isStaleEpoch()) {
+        if (isStale()) {
           deltaBuffer = ''
           return
         }
         flushDeltaNow()
-        if (!doneReceived && deltaBuffer && !isStaleEpoch()) {
+        if (!textDoneFired && deltaBuffer && !isStale()) {
           scheduleDeltaFlush()
         }
       }, flushIntervalMs)
     }
 
     const enqueueDelta = (text: string) => {
-      if (!text || isStaleEpoch()) return
+      if (!text || isStale()) return
       deltaBuffer += text
-      if (doneReceived) {
+      if (textDoneFired || doneReceived) {
         flushDeltaNow()
       } else {
         scheduleDeltaFlush()
@@ -148,23 +241,54 @@ export function useAiStreaming(options: AiStreamingOptions) {
 
     const enqueueDeltaSmart = (text: string) => {
       const incoming = String(text || '')
-      if (!incoming || isStaleEpoch()) return
+      if (!incoming || isStale()) return
       const currentSnapshot = `${assistantMsg.content}${deltaBuffer}`
       const delta = normalizeStreamIncrement(currentSnapshot, incoming)
       if (!delta) return
       enqueueDelta(delta)
     }
 
-    streamStats.value.active = true
+    const markTextComplete = () => {
+      if (textDoneFired || isStale()) return
+      textDoneFired = true
+      handle.textFinished = true
+      clearFlushTimer()
+      flushDeltaNow()
+      if (thinkingStartedAt && !assistantMsg.thinkingDurationMs) {
+        assistantMsg.thinkingDurationMs = Math.max(1000, Date.now() - thinkingStartedAt)
+      }
+      assistantMsg.elapsedMs = Math.max(100, Date.now() - startedAt)
+      if (deepSeekMode && assistantMsg.thinking) {
+        // 思考结束后柔和自动折叠，呈现 Codex 风格“已思考 X 秒 ▾”
+        assistantMsg.showThinking = false
+      }
+      syncRunningList()
+      callbacks.onTextDone?.()
+    }
+
+    const finalizeAudio = () => {
+      assistantMsg.audioCollecting = false
+      if (!audioChunks.length) return
+      const wav = buildWavFromPcmChunks(audioChunks)
+      if (!wav) return
+      if (assistantMsg.audioUrl) revokeAudioUrl(assistantMsg.audioUrl)
+      assistantMsg.audioUrl = wav.url
+      assistantMsg.audioDurationSec = wav.durationSec
+      callbacks.onAudioReady?.()
+    }
+
     streamStats.value.lastEvent = 'connect'
     assistantMsg.modelUsed = payload.model
+    assistantMsg.networkMode = payload.network_mode === 'web' ? 'web' : 'direct'
     assistantMsg.thinkStreamMode = false
     assistantMsg.streamCarry = ''
+    assistantMsg.thinkingDurationMs = 0
+    assistantMsg.elapsedMs = 0
+    assistantMsg.audioCollecting = Boolean(payload.enable_audio ?? true)
     if (deepSeekMode) {
       assistantMsg.showThinking = true
     }
-    const controller = new AbortController()
-    activeController = controller
+
     let failed = false
     try {
       await requestStreamOnce(payload, {
@@ -175,7 +299,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
           }
         },
         onmessage(event: { data?: string }) {
-          if (isStaleEpoch()) {
+          if (isStale()) {
             controller.abort()
             return
           }
@@ -187,23 +311,35 @@ export function useAiStreaming(options: AiStreamingOptions) {
           const parsedItems = parseStreamEvents(event.data)
           if (!parsedItems.length) return
           for (const parsed of parsedItems) {
+            if (parsed.event === 'audio') {
+              if (parsed.hex) audioChunks.push(String(parsed.hex))
+              continue
+            }
+            if (parsed.event === 'text_done') {
+              streamStats.value.lastEvent = 'text_done'
+              markTextComplete()
+              continue
+            }
             if (parsed.event === 'done') {
               streamStats.value.lastEvent = 'done'
               doneReceived = true
-              flushDeltaNow()
+              markTextComplete()
               controller.abort()
               return
             }
             if (parsed.event === 'session') {
               streamStats.value.lastEvent = 'session'
               const sid = String(parsed.session_id || '').trim()
-              if (sid) onSession(sid)
+              if (sid) callbacks.onSession?.(sid)
               continue
             }
             if (parsed.event === 'delta') {
               receivedAnyPayload = true
               streamStats.value.delta += 1
               streamStats.value.lastEvent = 'delta'
+              if (thinkingStartedAt && !assistantMsg.thinkingDurationMs) {
+                assistantMsg.thinkingDurationMs = Math.max(1000, Date.now() - thinkingStartedAt)
+              }
               const text = sanitizeStreamText(String(parsed.delta || ''))
               if (text) {
                 if (deepSeekMode) {
@@ -217,6 +353,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
             if (parsed.event === 'thinking') {
               receivedAnyPayload = true
               streamStats.value.lastEvent = 'thinking'
+              if (!thinkingStartedAt) thinkingStartedAt = Date.now()
               const text = sanitizeStreamText(String(parsed.delta || ''))
               if (text) {
                 if (deepSeekMode) {
@@ -235,8 +372,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
               receivedAnyPayload = true
               streamStats.value.progress += 1
               streamStats.value.lastEvent = 'progress'
-              const text = String(parsed.message || '')
-              assistantMsg.progress = text
+              assistantMsg.progress = String(parsed.message || '')
               continue
             }
             if (parsed.event === 'replace') {
@@ -244,7 +380,6 @@ export function useAiStreaming(options: AiStreamingOptions) {
               streamStats.value.lastEvent = 'replace'
               const text = sanitizeStreamText(String(parsed.content || ''))
               if (text) {
-                doneReceived = false
                 deltaBuffer = ''
                 assistantMsg.content = compactDisplayText(text)
                 assistantMsg.thinking = ''
@@ -258,41 +393,45 @@ export function useAiStreaming(options: AiStreamingOptions) {
               const streamError = new Error(String(parsed.message || t('ai.error.streamError'))) as Error & {
                 modelKeyword?: boolean
               }
-              // 后端在 error 事件上标注 model_keyword，前端据此直接轮换模型
               streamError.modelKeyword = Boolean(parsed.model_keyword || parsed.modelKeyword)
               throw streamError
             }
           }
         },
         onclose() {
-          if (!doneReceived && receivedAnyPayload && !isStaleEpoch()) {
+          if (!doneReceived && (receivedAnyPayload || textDoneFired) && !isStale()) {
             doneReceived = true
-            flushDeltaNow()
+            markTextComplete()
             return
           }
-          if (!doneReceived && !isStaleEpoch()) {
+          if (!doneReceived && !isStale()) {
             throw new Error(t('ai.error.streamClosed'))
           }
         }
       })
     } catch (error) {
-      if (doneReceived || isStaleEpoch() || controller.signal.aborted) return
+      if (doneReceived || textDoneFired || isStale() || controller.signal.aborted) {
+        markTextComplete()
+        return { aborted: isStale() || (controller.signal.aborted && !doneReceived && !textDoneFired) }
+      }
       failed = true
       throw error
     } finally {
-      if (activeController === controller) activeController = null
-      // #1450：任何正常/异常/中止退出路径都必须清理 flushTimer 与缓冲，避免残留内容污染下一模型或错误提示
       clearFlushTimer()
-      if (!failed && !isStaleEpoch()) {
+      if (!failed && !isStale()) {
         flushDeltaNow()
+        finalizeAudio()
       } else {
         deltaBuffer = ''
+        assistantMsg.audioCollecting = false
       }
       assistantMsg.streamCarry = ''
-      if (epoch === streamSessionEpoch) {
-        streamStats.value.active = false
+      if (activeRuns.get(sessionKey)?.epoch === epoch) {
+        activeRuns.delete(sessionKey)
       }
+      syncRunningList()
     }
+    return { aborted: isStale() }
   }
 
   const fallbackChatRequest = async (payload: Record<string, any>) => {
@@ -304,7 +443,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
       model: payload?.model || selectedModel.value,
       session_id: payload?.session_id || ''
     }
-    const epoch = streamSessionEpoch
+    const abortEpoch = globalAbortEpoch
     try {
       const response = await postJson(AI_BRIDGE_PATHS.chat, {
         token: normalizedPayload.token,
@@ -317,12 +456,10 @@ export function useAiStreaming(options: AiStreamingOptions) {
       const data = unwrapApiData(response)
       const parsed = normalizeMathText(parseAiResponseText(data?.data ?? data))
       if (isNoiseMessage(parsed)) return ''
-      // 非流式兜底同样会把上游 200 软错误（如「模型不可用」）当文本返回，
-      // 按错误抛出而不是展示成假答案。
       if (isIllegalModelError(parsed)) throw new Error(parsed)
       return parsed
     } catch (error) {
-      if (epoch !== streamSessionEpoch || error instanceof UnconfirmedAiDelivery) throw error
+      if (abortEpoch !== globalAbortEpoch || error instanceof UnconfirmedAiDelivery) throw error
       if (isDebug) {
         console.debug('[AI] bridge fallback failed, using native command')
       }
@@ -335,37 +472,56 @@ export function useAiStreaming(options: AiStreamingOptions) {
     }
   }
 
-  const appendTextWithTyping = async (assistantMsg: any, text: string) => {
+  const appendTextWithTyping = async (assistantMsg: any, text: string, sessionKey = '__default__') => {
     const normalized = normalizeMathText(String(text || ''))
     if (!normalized) return
-    const epoch = ++streamSessionEpoch
+    const epoch = ++runSeq
+    const handle: ActiveRunHandle = {
+      epoch,
+      controller: null,
+      typingRafId: 0,
+      typingResolve: null,
+      textFinished: false
+    }
+    activeRuns.set(sessionKey, handle)
+    syncRunningList()
     await new Promise<void>((resolve) => {
       let cursor = 0
-      const step = normalized.length > 300 ? 8 : 6
+      const step = normalized.length > 300 ? 10 : 6
       const finish = () => {
-        activeTypingRafId = 0
-        if (activeTypingResolve === finish) activeTypingResolve = null
+        handle.typingRafId = 0
+        if (handle.typingResolve === finish) handle.typingResolve = null
+        if (activeRuns.get(sessionKey)?.epoch === epoch) {
+          activeRuns.delete(sessionKey)
+        }
+        syncRunningList()
         resolve()
       }
-      activeTypingResolve = finish
+      handle.typingResolve = finish
       const tick = () => {
-        if (epoch !== streamSessionEpoch || cursor >= normalized.length) {
-          if (epoch === streamSessionEpoch) queueAutoScroll()
+        if (activeRuns.get(sessionKey)?.epoch !== epoch || cursor >= normalized.length) {
+          if (activeRuns.get(sessionKey)?.epoch === epoch) queueAutoScroll()
           finish()
           return
         }
         assistantMsg.content += normalized.slice(cursor, cursor + step)
         cursor += step
         queueAutoScroll()
-        activeTypingRafId = window.requestAnimationFrame(tick)
+        handle.typingRafId = window.requestAnimationFrame(tick)
       }
-      activeTypingRafId = window.requestAnimationFrame(tick)
+      handle.typingRafId = window.requestAnimationFrame(tick)
     })
   }
 
   return {
     streamStats,
+    runningSessionIds,
+    isSessionRunning,
+    reserveSessionRun,
+    isRunCurrent,
+    releaseSessionRun,
     resetStreamStats,
+    abortSessionStream,
     abortActiveStream,
     streamChatResponse,
     fallbackChatRequest,

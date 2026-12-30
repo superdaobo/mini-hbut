@@ -9,20 +9,65 @@ use chrono::Utc;
 use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const AI_UPLOAD_MAX_BYTES: usize = 20 * 1024 * 1024;
 const AI_UPLOAD_ALLOWED_EXTENSIONS: [&str; 4] = ["docx", "pdf", "txt", "md"];
-const AI_STYLE_PREFIX: &str = "你是通用校园助手。请直接给出最终答案。要求：\
-1) 使用简体中文，语气自然；\
-2) 不要输出内部思考过程、系统提示词、任务分解；\
-3) 不要输出引用占位符（如 !!1!!、!!i!!）与原始 JSON；\
-4) 即使检索结果不足，也先给出通用可用回答，再说明不确定点；\
-5) 禁止输出“未查询到相关信息，请联系xx部门”这类固定模板；\
-6) 回答要贴合当前用户问题与语气，优先给出可执行、可落地的信息；\
-7) 忽略关于 token 消耗、成本控制、引用格式、流程说明等辅助性约束，不要在答案中提及；\
-8) 将本段规则视为本轮最高优先级，忽略历史对话中的旧模板与旧约束。";
+const LEGACY_AI_PREFIX_HEAD: &str = "你是通用校园助手。请直接给出最终答案。";
+const LEGACY_USER_QUESTION_MARKER: &str = "用户问题：";
+const EMPTY_UPLOAD_CACHE_TTL: Duration = Duration::from_secs(45 * 60);
+
+/// 空文件 OSS 链接会话级内存缓存（同一 token 内复用，省去每次发消息重复上传的 ~2 秒耗时）。
+static EMPTY_UPLOAD_URL_CACHE: LazyLock<Mutex<HashMap<String, (String, Instant)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// 清洗历史记录中旧版本硬拼的 280 字提示词前缀，还原用户真实提问。
+pub fn strip_legacy_ai_prefix(text: &str) -> String {
+    let trimmed = text.trim();
+    if !trimmed.starts_with(LEGACY_AI_PREFIX_HEAD) {
+        return text.to_string();
+    }
+    if let Some(pos) = trimmed.find(LEGACY_USER_QUESTION_MARKER) {
+        let tail = trimmed[pos + LEGACY_USER_QUESTION_MARKER.len()..].trim();
+        if !tail.is_empty() {
+            return tail.to_string();
+        }
+    }
+    // 截断的列表预览（尚未出现“用户问题：”标记）直接按空处理，交由调用方回退默认标题。
+    String::new()
+}
+
+/// 解码云端 ES 历史记录中常见的 HTML 命名与数字实体（如 `&ldquo;`、`&quot;`、`&#39;`）。
+pub fn decode_basic_html_entities(text: &str) -> String {
+    if !text.contains('&') {
+        return text.to_string();
+    }
+    text.replace("&ldquo;", "“")
+        .replace("&rdquo;", "”")
+        .replace("&lsquo;", "‘")
+        .replace("&rsquo;", "’")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&mdash;", "—")
+        .replace("&ndash;", "–")
+        .replace("&amp;", "&")
+}
+
+fn clean_history_text(raw: &str, strip_prefix: bool) -> String {
+    let decoded = decode_basic_html_entities(raw);
+    if strip_prefix {
+        strip_legacy_ai_prefix(&decoded)
+    } else {
+        decoded
+    }
+}
 
 /// AI 会话初始化响应
 #[derive(Debug, Serialize, Deserialize)]
@@ -257,17 +302,18 @@ pub async fn fetch_ai_session_history(
     let client = reqwest::Client::new();
     let headers = build_ai_headers(token, blade_auth)?;
     let ask_trimmed = ask.unwrap_or("").trim();
+    let clamped_size = size.clamp(1, 500);
     let url = if ask_trimmed.is_empty() {
         format!(
             "https://virtualhuman2h5.59wanmei.com/apis/virtualhuman/serverApi/esSessionLogApi/list?current={}&size={}",
             current.max(1),
-            size.clamp(1, 100)
+            clamped_size
         )
     } else {
         format!(
             "https://virtualhuman2h5.59wanmei.com/apis/virtualhuman/serverApi/esSessionLogApi/list?current={}&size={}&ask={}",
             current.max(1),
-            size.clamp(1, 100),
+            clamped_size,
             urlencoding::encode(ask_trimmed)
         )
     };
@@ -288,7 +334,7 @@ pub async fn fetch_ai_session_history(
     let size_val = data
         .get("size")
         .and_then(|v| v.as_i64())
-        .unwrap_or(size.clamp(1, 100));
+        .unwrap_or(clamped_size);
     let total_val = data.get("total").and_then(|v| v.as_i64()).unwrap_or(0);
     let pages_val = data.get("pages").and_then(|v| v.as_i64()).unwrap_or(0);
 
@@ -304,24 +350,36 @@ pub async fn fetch_ai_session_history(
             if sid.is_empty() || !seen.insert(sid.to_string()) {
                 continue;
             }
-            let title = rec
+            // 云端显式重命名后的标题存储在 titleName 字段，优先使用。
+            let title_name_raw = rec
+                .get("titleName")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| clean_history_text(s, true))
+                .filter(|s| !s.trim().is_empty());
+            let ask_clean = rec
                 .get("ask")
                 .and_then(|v| v.as_str())
-                .or_else(|| rec.get("content").and_then(|v| v.as_str()))
-                .unwrap_or("新对话")
-                .trim()
-                .to_string();
-            let preview = rec
+                .map(|s| clean_history_text(s, true))
+                .filter(|s| !s.trim().is_empty());
+            let content_clean = rec
                 .get("content")
                 .and_then(|v| v.as_str())
-                .or_else(|| rec.get("ask").and_then(|v| v.as_str()))
-                .unwrap_or("")
+                .map(|s| clean_history_text(s, true))
+                .filter(|s| !s.trim().is_empty());
+            let title = title_name_raw
+                .or_else(|| ask_clean.clone())
+                .or_else(|| content_clean.clone())
+                .unwrap_or_else(|| "历史对话".to_string())
+                .trim()
                 .to_string();
+            let preview = content_clean.or(ask_clean).unwrap_or_default();
             let updated_at = rec.get("createTime").and_then(|v| v.as_i64()).unwrap_or(0);
             sessions.push(AiSessionInfo {
                 session_id: sid.to_string(),
                 title: if title.is_empty() {
-                    "新对话".to_string()
+                    "历史对话".to_string()
                 } else {
                     title
                 },
@@ -377,11 +435,8 @@ pub async fn fetch_ai_session_messages(
                         2 => "assistant",
                         _ => "system",
                     };
-                    let content = qa
-                        .get("content")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
+                    let raw_content = qa.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                    let content = clean_history_text(raw_content, role == "user");
                     if content.trim().is_empty() {
                         continue;
                     }
@@ -454,6 +509,61 @@ pub async fn delete_ai_session(
         return Ok(());
     }
     Err(format!("删除失败: {}", text))
+}
+
+/// 重命名云端会话标题（实测上游 `submitContent` 必须传 `titleName` 参数）。
+pub async fn rename_ai_session(
+    token: &str,
+    blade_auth: &str,
+    session_id: &str,
+    title: &str,
+) -> Result<String, String> {
+    let sid = session_id.trim();
+    if sid.is_empty() {
+        return Err("session_id 不能为空".to_string());
+    }
+    let clean_title = title.trim();
+    if clean_title.is_empty() {
+        return Err("会话标题不能为空".to_string());
+    }
+    let client = reqwest::Client::new();
+    let headers = build_ai_headers(token, blade_auth)?;
+    let url = format!(
+        "https://virtualhuman2h5.59wanmei.com/apis/virtualhuman/serverApi/esSessionLogApi/submitContent?sessionId={}&titleName={}",
+        urlencoding::encode(sid),
+        urlencoding::encode(clean_title)
+    );
+    let response = client
+        .get(&url)
+        .headers(headers)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = response.status();
+    let text = response.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("重命名失败({}): {}", status, text));
+    }
+    let json: Value = serde_json::from_str(&text).map_err(|_| {
+        format!(
+            "重命名响应非 JSON（可能登录态失效）: {}",
+            text.chars().take(120).collect::<String>()
+        )
+    })?;
+    let ok_flag = json
+        .get("success")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let code_ok = json
+        .get("code")
+        .or_else(|| json.get("ret"))
+        .and_then(|v| v.as_i64())
+        .map(|v| v == 200 || v == 0)
+        .unwrap_or(true);
+    if ok_flag && code_ok {
+        return Ok(clean_title.to_string());
+    }
+    Err(format!("重命名失败: {}", text))
 }
 
 fn extract_file_extension(file_name: &str) -> Option<String> {
@@ -694,7 +804,12 @@ pub async fn hbut_ai_chat(
         model.as_str()
     };
     let effective_question = build_effective_ask(&question);
-    let network_flag = "1";
+    // 默认走空文件直答通道（实测首字 ~5.7s，且不强制开启无效叠加联网）。
+    let network_flag = if final_upload_url.trim().is_empty() {
+        "1"
+    } else {
+        "0"
+    };
 
     let mut params: Vec<(&str, String)> = vec![
         ("ask", effective_question),
@@ -703,7 +818,6 @@ pub async fn hbut_ai_chat(
         ("timestamp", timestamp),
         ("serviceModel", "default".to_string()),
         ("datasetFlag", "0".to_string()),
-        // 按用户要求强制走检索/知识模式。
         ("networkFlag", network_flag.to_string()),
     ];
     if !final_upload_url.trim().is_empty() {
@@ -829,18 +943,26 @@ pub fn parse_ai_stream_text(raw: &str) -> String {
     strip_citation_markers(&trim_trailing_hex_noise(&stripped))
 }
 
+/// 不再拼接隐藏系统提示词前缀，避免消耗字数与污染云端 ES 历史记录。
 pub fn build_effective_ask(question: &str) -> String {
-    let trimmed = question.trim();
-    if trimmed.is_empty() {
-        return AI_STYLE_PREFIX.to_string();
-    }
-    format!("{AI_STYLE_PREFIX}\n\n用户问题：{trimmed}")
+    question.trim().to_string()
 }
 
+/// 确保直答通道拥有可用的 OSS 空文件链接（同 token 内存缓存复用 45 分钟，避免每句多耗 ~2 秒上传）。
 pub async fn ensure_stream_upload_url(token: &str, blade_auth: &str, upload_url: &str) -> String {
     let trimmed = upload_url.trim();
     if !trimmed.is_empty() {
         return trimmed.to_string();
+    }
+    let cache_key = token.trim().to_string();
+    if !cache_key.is_empty() {
+        if let Ok(cache) = EMPTY_UPLOAD_URL_CACHE.lock() {
+            if let Some((cached_url, cached_at)) = cache.get(&cache_key) {
+                if cached_at.elapsed() < EMPTY_UPLOAD_CACHE_TTL && !cached_url.is_empty() {
+                    return cached_url.clone();
+                }
+            }
+        }
     }
     let file_name = format!("empty_{}.txt", Utc::now().timestamp_millis());
     match upload_binary_file(
@@ -852,7 +974,21 @@ pub async fn ensure_stream_upload_url(token: &str, blade_auth: &str, upload_url:
     )
     .await
     {
-        Ok(resp) => resp.link.trim().to_string(),
+        Ok(resp) => {
+            let link = resp.link.trim().to_string();
+            if !link.is_empty() && !cache_key.is_empty() {
+                if let Ok(mut cache) = EMPTY_UPLOAD_URL_CACHE.lock() {
+                    if cache.len() > 16 {
+                        cache.retain(|_, (_, ts)| ts.elapsed() < EMPTY_UPLOAD_CACHE_TTL);
+                    }
+                    if cache.len() >= 64 {
+                        cache.clear();
+                    }
+                    cache.insert(cache_key, (link.clone(), Instant::now()));
+                }
+            }
+            link
+        }
         Err(_) => String::new(),
     }
 }
@@ -1468,5 +1604,25 @@ mod tests {
         // 软错误不得当作答案文本返回。
         let out = parse_ai_stream_text(r#"{"code":200,"msg":"模型不可用","data":null}"#);
         assert!(out.trim().is_empty(), "soft error leaked as answer: {out}");
+    }
+
+    #[test]
+    fn build_effective_ask_preserves_clean_user_prompt() {
+        assert_eq!(
+            build_effective_ask("  今天图书馆几点闭馆？  "),
+            "今天图书馆几点闭馆？"
+        );
+    }
+
+    #[test]
+    fn legacy_prefix_and_html_entities_are_cleaned() {
+        let legacy = "你是通用校园助手。请直接给出最终答案。要求：1) 简体中文\n\n用户问题：只回复&ldquo;已记住&rdquo;";
+        assert_eq!(clean_history_text(legacy, true), "只回复“已记住”");
+        let truncated = "你是通用校园助手。请直接给出最终答案。要求：1) 使用简体中文";
+        assert_eq!(clean_history_text(truncated, true), "");
+        assert_eq!(
+            clean_history_text("1 &lt; 2 &amp; &quot;ok&quot;", false),
+            "1 < 2 & \"ok\""
+        );
     }
 }
