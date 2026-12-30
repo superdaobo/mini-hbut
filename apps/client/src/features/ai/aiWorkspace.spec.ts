@@ -135,12 +135,13 @@ describe('chat-model 新工具函数', () => {
   })
 
   it('按时间分组并正确统计对话轮次', () => {
-    const now = Date.now()
+    const now = new Date()
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
     const groups = groupSessionsByTime(
       [
-        { id: '1', updatedAt: now },
-        { id: '2', updatedAt: now - 36 * 3600 * 1000 },
-        { id: '3', updatedAt: now - 15 * 86400 * 1000 }
+        { id: '1', updatedAt: todayStart + 60 * 1000 },
+        { id: '2', updatedAt: todayStart - 3600 * 1000 },
+        { id: '3', updatedAt: todayStart - 15 * 86400 * 1000 }
       ],
       { today: '今天', yesterday: '昨天', week: '近 7 天', earlier: '更早' }
     )

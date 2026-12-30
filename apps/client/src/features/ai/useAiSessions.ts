@@ -25,6 +25,7 @@ export interface AiSessionsOptions {
   postJson: (path: string, body: Record<string, any>) => Promise<any>
   unwrapApiData: (payload: any) => any
   snapToLatest: () => void
+  onBeforeDeleteSession?: (session: any) => void
   isDebug?: boolean
 }
 
@@ -64,6 +65,7 @@ export function useAiSessions(options: AiSessionsOptions) {
     postJson,
     unwrapApiData,
     snapToLatest,
+    onBeforeDeleteSession,
     isDebug = false
   } = options
 
@@ -118,13 +120,16 @@ export function useAiSessions(options: AiSessionsOptions) {
 
   const findSession = (id: string) => sessions.value.find((item) => item.id === id)
 
-  const saveLocalHistory = () => {
+  const saveLocalHistory = (touchUpdatedAt = false) => {
     if (owner !== historyKey.value) return
     try {
       const active = findSession(activeSessionId.value)
       if (active) {
-        active.messages = messages.value.slice(-200)
-        active.updatedAt = Date.now()
+        // 保持数组引用不断开，仅在 serializeSessionForLocal 落盘时截取最近 200 条
+        active.messages = messages.value
+        if (touchUpdatedAt) {
+          active.updatedAt = Date.now()
+        }
         const firstUser = active.messages.find((m: any) => m.role === 'user' && m.content?.trim())
         if (firstUser && (!active.title || active.title === t('ai.default.title') || active.title === '新对话')) {
           active.title = firstUser.content.trim().slice(0, 28)
@@ -187,11 +192,13 @@ export function useAiSessions(options: AiSessionsOptions) {
     messages.value = session.messages
   }
 
-  const syncMessagesToActiveSession = () => {
+  const syncMessagesToActiveSession = (touchUpdatedAt = false) => {
     const active = findSession(activeSessionId.value)
     if (!active) return
     active.messages = messages.value
-    active.updatedAt = Date.now()
+    if (touchUpdatedAt) {
+      active.updatedAt = Date.now()
+    }
   }
 
   const createRemoteSession = async () => {
@@ -513,6 +520,7 @@ export function useAiSessions(options: AiSessionsOptions) {
         })
       }
       if (!isCurrent(version)) return
+      onBeforeDeleteSession?.(target)
       historyRequest++
       // await 期间 sessions 列表可能因远端同步重排，必须按 sessionId 重新定位下标
       const currentIdx = sessions.value.findIndex((item) => item.id === sessionId)

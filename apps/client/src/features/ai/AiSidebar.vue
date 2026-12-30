@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ArrowLeft,
   Check,
@@ -83,13 +83,34 @@ const groupedSessions = computed(() =>
 
 const runningSet = computed(() => new Set(props.runningSessionIds || []))
 
+const bindEditInputRef = (el: unknown) => {
+  editInputRef.value = el instanceof HTMLInputElement ? el : null
+}
+
 const beginRename = async (session: any) => {
   editingId.value = session.id
   editingTitle.value = session.title || ''
   await nextTick()
-  editInputRef.value?.focus()
-  editInputRef.value?.select()
+  const raw = editInputRef.value as HTMLInputElement | HTMLInputElement[] | null
+  const inputEl = Array.isArray(raw) ? raw[0] : raw
+  inputEl?.focus()
+  inputEl?.select()
 }
+
+const onRenameKeydown = (e: KeyboardEvent) => {
+  if (e.isComposing) return
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    commitRename()
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    cancelRename()
+  }
+}
+
+onBeforeUnmount(() => {
+  window.clearTimeout(searchDebounce)
+})
 
 const commitRename = () => {
   const id = editingId.value
@@ -170,13 +191,12 @@ const cancelRename = () => {
 
           <div v-if="editingId === session.id" class="cdx-edit-row" @click.stop>
             <input
-              ref="editInputRef"
+              :ref="bindEditInputRef"
               v-model="editingTitle"
               type="text"
               class="cdx-edit-input"
               maxlength="60"
-              @keyup.enter="commitRename"
-              @keyup.esc="cancelRename"
+              @keydown="onRenameKeydown"
               @blur="commitRename"
             >
             <button type="button" class="cdx-mini-btn" aria-label="保存" @mousedown.prevent="commitRename">

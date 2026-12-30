@@ -56,10 +56,38 @@ const decodeXmlEntities = (xml: string): string =>
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, '&')
 
-/** 从 .xlsx 压缩包中提取各工作表文本与单元格内容 */
+const MAX_OFFICE_UNZIP_BYTES = 32 * 1024 * 1024 // 解压白名单 XML 总上限 32MB，防止 Zip Bomb / 媒体资源卡死主线程
+
+const textByteLength = (text: string): number => new TextEncoder().encode(text).length
+
+const unzipFilteredXml = (buf: Uint8Array, allowPath: (name: string) => boolean, label: string) => {
+  let unpackedBytes = 0
+  try {
+    return unzipSync(buf, {
+      filter(entry) {
+        if (!allowPath(entry.name)) return false
+        const size = Number(entry.originalSize || 0)
+        unpackedBytes += size
+        if (unpackedBytes > MAX_OFFICE_UNZIP_BYTES) {
+          throw new Error(`「${label}」内嵌文本过大（超过 32MB 解压限制），请精简后重试`)
+        }
+        return true
+      }
+    })
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('解压限制')) throw err
+    throw new Error(`无法解析「${label}」，文件可能已加密或损坏`)
+  }
+}
+
+/** 从 .xlsx 压缩包中仅提取共享字符串与工作表 XML，跳过样式/图片等无关负载 */
 const extractXlsxText = async (file: File): Promise<string> => {
   const buf = new Uint8Array(await file.arrayBuffer())
-  const archive = unzipSync(buf)
+  const archive = unzipFilteredXml(
+    buf,
+    (name) => name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/i.test(name),
+    file.name
+  )
   const sharedStrings: string[] = []
   if (archive['xl/sharedStrings.xml']) {
     const xml = strFromU8(archive['xl/sharedStrings.xml'])
@@ -107,10 +135,14 @@ const extractXlsxText = async (file: File): Promise<string> => {
   return sections.join('\n\n').trim()
 }
 
-/** 从 .pptx 压缩包中按页码提取幻灯片纯文本 */
+/** 从 .pptx 压缩包中仅按页码提取幻灯片 XML 文本，跳过 ppt/media 音视频图片 */
 const extractPptxText = async (file: File): Promise<string> => {
   const buf = new Uint8Array(await file.arrayBuffer())
-  const archive = unzipSync(buf)
+  const archive = unzipFilteredXml(
+    buf,
+    (name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name),
+    file.name
+  )
   const slideKeys = Object.keys(archive)
     .filter((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
@@ -210,6 +242,9 @@ export async function prepareAiUploadFiles(files: File[]): Promise<PreparedAiUpl
   if (!merged.trim()) {
     throw new Error('文件内容为空或读取失败')
   }
+  if (textByteLength(merged) > AI_MAX_UPLOAD_BYTES) {
+    throw new Error('合并后的总文本体积超过 20MB 上限，请减少文件数量或拆分上传')
+  }
   const charCount = merged.length
   const warning =
     charCount > AI_SAFE_MAX_CHARS
@@ -233,6 +268,9 @@ export async function prepareAiUploadFiles(files: File[]): Promise<PreparedAiUpl
 /** 将超长纯文本（8,000~35,000 字）打包为 .txt 附件，提速近一倍且不撑爆云端历史 */
 export function buildLongTextUploadPayload(longText: string): PreparedAiUpload {
   const clean = String(longText || '').trim()
+  if (textByteLength(clean) > AI_MAX_UPLOAD_BYTES) {
+    throw new Error('输入文本体积超过 20MB 上传上限，请分段发送')
+  }
   const uploadName = `long_input_${Date.now()}.txt`
   const warning =
     clean.length > AI_SAFE_MAX_CHARS

@@ -374,9 +374,7 @@ pub async fn fetch_ai_session_history(
                 .unwrap_or_else(|| "历史对话".to_string())
                 .trim()
                 .to_string();
-            let preview = content_clean
-                .or(ask_clean)
-                .unwrap_or_default();
+            let preview = content_clean.or(ask_clean).unwrap_or_default();
             let updated_at = rec.get("createTime").and_then(|v| v.as_i64()).unwrap_or(0);
             sessions.push(AiSessionInfo {
                 session_id: sid.to_string(),
@@ -437,10 +435,7 @@ pub async fn fetch_ai_session_messages(
                         2 => "assistant",
                         _ => "system",
                     };
-                    let raw_content = qa
-                        .get("content")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
+                    let raw_content = qa.get("content").and_then(|v| v.as_str()).unwrap_or("");
                     let content = clean_history_text(raw_content, role == "user");
                     if content.trim().is_empty() {
                         continue;
@@ -546,10 +541,15 @@ pub async fn rename_ai_session(
         .map_err(|e| e.to_string())?;
     let status = response.status();
     let text = response.text().await.map_err(|e| e.to_string())?;
-    let json: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if !status.is_success() {
         return Err(format!("重命名失败({}): {}", status, text));
     }
+    let json: Value = serde_json::from_str(&text).map_err(|_| {
+        format!(
+            "重命名响应非 JSON（可能登录态失效）: {}",
+            text.chars().take(120).collect::<String>()
+        )
+    })?;
     let ok_flag = json
         .get("success")
         .and_then(|v| v.as_bool())
@@ -980,6 +980,9 @@ pub async fn ensure_stream_upload_url(token: &str, blade_auth: &str, upload_url:
                 if let Ok(mut cache) = EMPTY_UPLOAD_URL_CACHE.lock() {
                     if cache.len() > 16 {
                         cache.retain(|_, (_, ts)| ts.elapsed() < EMPTY_UPLOAD_CACHE_TTL);
+                    }
+                    if cache.len() >= 64 {
+                        cache.clear();
                     }
                     cache.insert(cache_key, (link.clone(), Instant::now()));
                 }
@@ -1605,7 +1608,10 @@ mod tests {
 
     #[test]
     fn build_effective_ask_preserves_clean_user_prompt() {
-        assert_eq!(build_effective_ask("  今天图书馆几点闭馆？  "), "今天图书馆几点闭馆？");
+        assert_eq!(
+            build_effective_ask("  今天图书馆几点闭馆？  "),
+            "今天图书馆几点闭馆？"
+        );
     }
 
     #[test]
@@ -1614,6 +1620,9 @@ mod tests {
         assert_eq!(clean_history_text(legacy, true), "只回复“已记住”");
         let truncated = "你是通用校园助手。请直接给出最终答案。要求：1) 使用简体中文";
         assert_eq!(clean_history_text(truncated, true), "");
-        assert_eq!(clean_history_text("1 &lt; 2 &amp; &quot;ok&quot;", false), "1 < 2 & \"ok\"");
+        assert_eq!(
+            clean_history_text("1 &lt; 2 &amp; &quot;ok&quot;", false),
+            "1 < 2 & \"ok\""
+        );
     }
 }

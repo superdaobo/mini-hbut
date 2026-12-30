@@ -74,7 +74,8 @@ export function useAiStreaming(options: AiStreamingOptions) {
   /** 当前正在后台生成文字的会话 ID 列表（供侧边栏脉冲呼吸点与输入区停止态使用） */
   const runningSessionIds = ref<string[]>([])
   const activeRuns = new Map<string, ActiveRunHandle>()
-  let globalEpoch = 0
+  let runSeq = 0
+  let globalAbortEpoch = 0
 
   const syncRunningList = () => {
     const activeKeys: string[] = []
@@ -88,6 +89,32 @@ export function useAiStreaming(options: AiStreamingOptions) {
   const isSessionRunning = (sessionKey: string) => {
     const handle = activeRuns.get(sessionKey)
     return Boolean(handle && !handle.textFinished)
+  }
+
+  /** 在异步准备/长文本上传前即刻占位，阻止双击重发与抢占竞态 */
+  const reserveSessionRun = (sessionKey: string) => {
+    abortSessionStream(sessionKey)
+    const epoch = ++runSeq
+    activeRuns.set(sessionKey, {
+      epoch,
+      controller: null,
+      typingRafId: 0,
+      typingResolve: null,
+      textFinished: false
+    })
+    syncRunningList()
+    return epoch
+  }
+
+  const isRunCurrent = (sessionKey: string, epoch: number) =>
+    activeRuns.get(sessionKey)?.epoch === epoch
+
+  const releaseSessionRun = (sessionKey: string, epoch?: number) => {
+    const current = activeRuns.get(sessionKey)
+    if (!current) return
+    if (typeof epoch === 'number' && current.epoch !== epoch) return
+    activeRuns.delete(sessionKey)
+    syncRunningList()
   }
 
   const resetStreamStats = () => {
@@ -126,7 +153,8 @@ export function useAiStreaming(options: AiStreamingOptions) {
   }
 
   const abortActiveStream = () => {
-    globalEpoch += 1
+    globalAbortEpoch += 1
+    runSeq += 1
     for (const key of Array.from(activeRuns.keys())) {
       abortSessionStream(key)
     }
@@ -146,7 +174,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
     // 同一会话重发时先终止该会话旧流，不影响其他并行会话
     abortSessionStream(sessionKey)
 
-    const epoch = ++globalEpoch
+    const epoch = ++runSeq
     const controller = new AbortController()
     const handle: ActiveRunHandle = {
       epoch,
@@ -384,7 +412,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
     } catch (error) {
       if (doneReceived || textDoneFired || isStale() || controller.signal.aborted) {
         markTextComplete()
-        return
+        return { aborted: isStale() || (controller.signal.aborted && !doneReceived && !textDoneFired) }
       }
       failed = true
       throw error
@@ -403,6 +431,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
       }
       syncRunningList()
     }
+    return { aborted: isStale() }
   }
 
   const fallbackChatRequest = async (payload: Record<string, any>) => {
@@ -414,7 +443,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
       model: payload?.model || selectedModel.value,
       session_id: payload?.session_id || ''
     }
-    const epoch = globalEpoch
+    const abortEpoch = globalAbortEpoch
     try {
       const response = await postJson(AI_BRIDGE_PATHS.chat, {
         token: normalizedPayload.token,
@@ -430,7 +459,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
       if (isIllegalModelError(parsed)) throw new Error(parsed)
       return parsed
     } catch (error) {
-      if (epoch !== globalEpoch || error instanceof UnconfirmedAiDelivery) throw error
+      if (abortEpoch !== globalAbortEpoch || error instanceof UnconfirmedAiDelivery) throw error
       if (isDebug) {
         console.debug('[AI] bridge fallback failed, using native command')
       }
@@ -446,7 +475,7 @@ export function useAiStreaming(options: AiStreamingOptions) {
   const appendTextWithTyping = async (assistantMsg: any, text: string, sessionKey = '__default__') => {
     const normalized = normalizeMathText(String(text || ''))
     if (!normalized) return
-    const epoch = ++globalEpoch
+    const epoch = ++runSeq
     const handle: ActiveRunHandle = {
       epoch,
       controller: null,
@@ -488,6 +517,9 @@ export function useAiStreaming(options: AiStreamingOptions) {
     streamStats,
     runningSessionIds,
     isSessionRunning,
+    reserveSessionRun,
+    isRunCurrent,
+    releaseSessionRun,
     resetStreamStats,
     abortSessionStream,
     abortActiveStream,

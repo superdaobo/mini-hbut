@@ -569,6 +569,16 @@ const {
   postJson,
   unwrapApiData,
   snapToLatest,
+  onBeforeDeleteSession: (targetSession) => {
+    if (!targetSession) return
+    abortSessionStream(targetSession.id)
+    for (const msg of targetSession.messages || []) {
+      if (msg?.audioUrl) {
+        revokeAudioUrl(msg.audioUrl)
+        msg.audioUrl = ''
+      }
+    }
+  },
   isDebug: AI_DEBUG
 })
 
@@ -576,6 +586,9 @@ const {
   streamStats,
   runningSessionIds,
   isSessionRunning,
+  reserveSessionRun,
+  isRunCurrent,
+  releaseSessionRun,
   resetStreamStats,
   abortSessionStream,
   abortActiveStream,
@@ -697,20 +710,20 @@ const finalizeSessionMessage = (targetSession, assistantMsg) => {
   if (targetSession) {
     targetSession.updatedAt = Date.now()
     if (targetSession.id === activeSessionId.value) {
-      syncMessagesToActiveSession()
+      syncMessagesToActiveSession(true)
     } else {
       const last = targetSession.messages?.[targetSession.messages.length - 1]
       if (last) targetSession.preview = String(last.content || '').slice(0, 80)
     }
   }
-  saveLocalHistory()
+  saveLocalHistory(false)
 }
 
-const sendMessage = async (overrideText = '') => {
+const sendMessage = async (overrideText = '', overrideAttachment = null) => {
   const rawText = typeof overrideText === 'string' && overrideText.trim()
     ? overrideText.trim()
     : input.value.trim()
-  const pendingAttachment = attachment.value
+  const pendingAttachment = overrideAttachment || attachment.value
   if (initStatus.value !== 'success' || (!rawText && !pendingAttachment)) return
   if (isCurrentSessionRunning.value) return
 
@@ -726,14 +739,17 @@ const sendMessage = async (overrideText = '') => {
     targetSession = findSession(activeSessionId.value)
   }
   const sessionKey = targetSession.id
+  // 立即占位锁定该会话，阻止在 ensureInitReady / 长文本上传窗口内双击重发
+  const prepEpoch = reserveSessionRun(sessionKey)
 
   if (!overrideText) input.value = ''
-  attachment.value = null
+  if (!overrideAttachment) attachment.value = null
 
   const userMessage = makeMessage('user', rawText || t('ai.default.analyzeContent'), {
     file: pendingAttachment ? { name: pendingAttachment.name, url: pendingAttachment.url } : null
   })
   targetSession.messages.push(userMessage)
+  targetSession.updatedAt = Date.now()
   if (targetSession.id === activeSessionId.value) {
     messages.value = targetSession.messages
   }
@@ -755,7 +771,7 @@ const sendMessage = async (overrideText = '') => {
     })
   )
   targetSession.messages.push(assistantMsg)
-  syncMessagesToActiveSession()
+  syncMessagesToActiveSession(true)
   forceScrollToBottom()
 
   const requestModel = selectedModel.value
@@ -770,9 +786,11 @@ const sendMessage = async (overrideText = '') => {
     }
 
     await ensureInitReady()
+    if (!isRunCurrent(sessionKey, prepEpoch)) return
     ensureModelSelection()
     targetSession = await ensureActiveSession(targetSession)
     owner.assertActive()
+    if (!isRunCurrent(sessionKey, prepEpoch)) return
 
     // 超长文本（>= 8,000 字）自动升级为 .txt 附件，显著提速且避免云端历史记录膨胀
     let effectiveAttachmentUrl = pendingAttachment?.url || ''
@@ -783,6 +801,7 @@ const sendMessage = async (overrideText = '') => {
       const packed = buildLongTextUploadPayload(rawText)
       effectiveAttachmentUrl = await uploadPreparedPayload(packed)
       owner.assertActive()
+      if (!isRunCurrent(sessionKey, prepEpoch)) return
       effectiveQuestion = t('ai.longText.prompt')
       assistantMsg.progress = ''
     }
@@ -801,13 +820,14 @@ const sendMessage = async (overrideText = '') => {
 
     const modelCandidates = buildModelCandidates(requestModel)
     let streamOk = false
+    let streamAborted = false
     let streamError = null
     for (const modelCandidate of modelCandidates) {
       owner.assertActive()
       payload.model = modelCandidate
       effectiveModel = modelCandidate
       try {
-        await streamChatResponse(payload, assistantMsg, {
+        const res = await streamChatResponse(payload, assistantMsg, {
           sessionKey,
           onSession: (sid) => {
             if (targetSession && !targetSession.remoteSessionId) {
@@ -822,11 +842,16 @@ const sendMessage = async (overrideText = '') => {
               assistantMsg.content = compactDisplayText(normalizeMathText(assistantMsg.content))
               assistantMsg.thinking = compactDisplayText(assistantMsg.thinking)
               assistantMsg.renderMode = detectRenderMode(assistantMsg.role, assistantMsg.content)
-              saveLocalHistory()
+              targetSession.updatedAt = Date.now()
+              saveLocalHistory(false)
             }
           }
         })
         if (owner.disposed) return
+        if (res?.aborted) {
+          streamAborted = true
+          break
+        }
         streamOk = true
         break
       } catch (error) {
@@ -838,6 +863,7 @@ const sendMessage = async (overrideText = '') => {
       }
     }
 
+    if (streamAborted) return
     if (!streamOk) {
       if (isIllegalModelError(streamError)) {
         throw new Error(t('ai.error.modelUnsupported'))
@@ -845,7 +871,11 @@ const sendMessage = async (overrideText = '') => {
       throw streamError || new Error(t('ai.error.streamRequestFailed'))
     }
 
-    if (selectedModel.value !== effectiveModel && targetSession.id === activeSessionId.value) {
+    if (
+      selectedModel.value === requestModel &&
+      selectedModel.value !== effectiveModel &&
+      targetSession.id === activeSessionId.value
+    ) {
       selectedModel.value = effectiveModel
     }
     assistantMsg.modelUsed = effectiveModel
@@ -860,7 +890,7 @@ const sendMessage = async (overrideText = '') => {
       assistantMsg.progress = ''
       assistantMsg.isStreaming = true
       assistantMsg.runtimeStreaming = true
-      await streamChatResponse(payload, assistantMsg, {
+      const retryRes = await streamChatResponse(payload, assistantMsg, {
         sessionKey,
         onSession: (sid) => {
           if (targetSession && !targetSession.remoteSessionId) {
@@ -868,6 +898,7 @@ const sendMessage = async (overrideText = '') => {
           }
         }
       })
+      if (retryRes?.aborted) return
       if (isAiUnauthorizedText(assistantMsg.content) || isAiUnauthorizedText(assistantMsg.progress)) {
         throw new Error(t('ai.error.authFailed'))
       }
@@ -876,21 +907,26 @@ const sendMessage = async (overrideText = '') => {
     owner.assertActive()
     if (!assistantMsg.content.trim()) {
       fallbackStarted = true
-      const fallback = await fallbackChatRequest({
-        token: token.value,
-        bladeAuth: bladeAuth.value,
-        question: payload.question,
-        model: effectiveModel,
-        session_id: payload.session_id,
-        user_attachment: payload.user_attachment
-      })
-      if (owner.disposed) return
-      streamStats.value.fallback = true
-      streamStats.value.lastEvent = 'fallback'
-      if (fallback) {
-        await appendTextWithTyping(assistantMsg, fallback, sessionKey)
-      } else {
-        assistantMsg.content = t('ai.error.noValidAnswer')
+      const fallbackEpoch = reserveSessionRun(sessionKey)
+      try {
+        const fallback = await fallbackChatRequest({
+          token: token.value,
+          bladeAuth: bladeAuth.value,
+          question: payload.question,
+          model: effectiveModel,
+          session_id: payload.session_id,
+          user_attachment: payload.user_attachment
+        })
+        if (owner.disposed || !isRunCurrent(sessionKey, fallbackEpoch)) return
+        streamStats.value.fallback = true
+        streamStats.value.lastEvent = 'fallback'
+        if (fallback) {
+          await appendTextWithTyping(assistantMsg, fallback, sessionKey)
+        } else {
+          assistantMsg.content = t('ai.error.noValidAnswer')
+        }
+      } finally {
+        releaseSessionRun(sessionKey, fallbackEpoch)
       }
     }
   } catch (error) {
@@ -901,6 +937,7 @@ const sendMessage = async (overrideText = '') => {
       assistantMsg.content = tf('ai.error.sendFailed', { msg: String(error?.message || error) })
       return
     }
+    const errFallbackEpoch = reserveSessionRun(sessionKey)
     try {
       const fallbackCandidates = buildModelCandidates(requestModel)
       const fallbackModel =
@@ -915,7 +952,7 @@ const sendMessage = async (overrideText = '') => {
         session_id: targetSession?.remoteSessionId || '',
         user_attachment: pendingAttachment?.url || ''
       })
-      if (owner.disposed) return
+      if (owner.disposed || !isRunCurrent(sessionKey, errFallbackEpoch)) return
       streamStats.value.fallback = true
       streamStats.value.lastEvent = 'fallback-error'
       if (fallback) {
@@ -927,8 +964,11 @@ const sendMessage = async (overrideText = '') => {
       assistantMsg.content = tf('ai.error.sendFailed', {
         msg: String(fallbackError?.message || fallbackError)
       })
+    } finally {
+      releaseSessionRun(sessionKey, errFallbackEpoch)
     }
   } finally {
+    releaseSessionRun(sessionKey, prepEpoch)
     if (!owner.disposed) {
       assistantMsg.audioCollecting = false
       finalizeSessionMessage(targetSession, assistantMsg)
@@ -955,14 +995,16 @@ const handleRegenerate = (assistantMsg) => {
   const idx = list.findIndex((m) => m.id === assistantMsg.id)
   if (idx <= 0) return
   let prevUserText = ''
+  let prevUserFile = null
   for (let i = idx - 1; i >= 0; i -= 1) {
     if (list[i].role === 'user') {
       prevUserText = String(list[i].content || '').trim()
+      prevUserFile = list[i].file || null
       break
     }
   }
-  if (!prevUserText) return
-  void sendMessage(prevUserText)
+  if (!prevUserText && !prevUserFile) return
+  void sendMessage(prevUserText, prevUserFile)
 }
 
 const handleCompactMemory = () => {
@@ -1042,8 +1084,8 @@ watch(normalizedModelOptions, ensureModelSelection, { immediate: true })
 watch(
   () => messages.value.length,
   () => {
-    syncMessagesToActiveSession()
-    saveLocalHistory()
+    syncMessagesToActiveSession(false)
+    saveLocalHistory(false)
     syncAutoScroll()
   }
 )

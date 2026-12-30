@@ -53,13 +53,16 @@ const elapsedLabel = computed(() => {
   return `${(ms / 1000).toFixed(1)}s`
 })
 
-/** 为渲染出的 Markdown 代码块注入 Codex 风格语言头与一键复制按钮 */
+/** 为渲染出的 Markdown 代码块注入 Codex 风格语言头与一键复制按钮（单次成对匹配防 DOM 错位） */
 function enhanceCodeBlocks(html: string): string {
   if (!html || !html.includes('<pre>')) return html
-  return html.replace(/<pre><code(?:\s+class="language-([^"]*)")?>/g, (_match, lang) => {
-    const label = String(lang || 'text').replace(/[<>"'&]/g, '')
-    return `<div class="cdx-code-wrap"><div class="cdx-code-head"><span class="cdx-code-lang">${label}</span><button type="button" class="cdx-code-copy" data-copy-code="1">复制</button></div><pre><code class="language-${label}">`
-  }).replace(/<\/code><\/pre>/g, '</code></pre></div>')
+  return html.replace(
+    /<pre><code(?:\s+class="language-([^"]*)")?>([\s\S]*?)<\/code><\/pre>/g,
+    (_match, lang, codeBody) => {
+      const label = String(lang || 'text').replace(/[<>"'&]/g, '')
+      return `<div class="cdx-code-wrap"><div class="cdx-code-head"><span class="cdx-code-lang">${label}</span><button type="button" class="cdx-code-copy" data-copy-code="1">复制</button></div><pre><code class="language-${label}">${codeBody}</code></pre></div>`
+    }
+  )
 }
 
 const copyFullMessage = async () => {

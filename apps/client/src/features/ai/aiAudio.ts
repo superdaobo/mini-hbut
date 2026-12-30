@@ -35,6 +35,8 @@ export function buildWavFromPcmChunks(
     decodedParts.push(bytes)
     pcmLength += bytes.length
   }
+  // 16-bit 单声道 PCM blockAlign=2，向下对齐偶数防止 iOS/Safari WKWebView 严格校验拒播
+  pcmLength -= pcmLength % 2
   if (pcmLength < 320) return null
 
   const buffer = new ArrayBuffer(44 + pcmLength)
@@ -65,8 +67,11 @@ export function buildWavFromPcmChunks(
   const target = new Uint8Array(buffer, 44)
   let offset = 0
   for (const part of decodedParts) {
-    target.set(part, offset)
-    offset += part.length
+    const remaining = pcmLength - offset
+    if (remaining <= 0) break
+    const slice = part.length > remaining ? part.subarray(0, remaining) : part
+    target.set(slice, offset)
+    offset += slice.length
   }
 
   const blob = new Blob([buffer], { type: 'audio/wav' })
