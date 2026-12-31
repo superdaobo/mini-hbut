@@ -4,8 +4,7 @@
    独立通用材质原语与 Token 已抽离至 `./liquid-glass-primitives.css`：
    后续新页面/组件可直接挂载 `.lg-pill` / `.lg-sheet` / `.lg-lens-bar`
    或使用 `<LiquidGlassSurface>`，无需修改本文件。
-   本文件仅负责将 Mini-HBUT 现有视图结构（底栏果冻交互、首页胶囊、弹窗、画布）
-   绑定到同一套 `--lg-*` 材质原语。
+   首页胶囊、浮层和画布共用 `--lg-*` 材质。底栏交互位于 liquid-dock.css。
    ============================================================================ */
 
 @import './liquid-glass-primitives.css';
@@ -21,7 +20,7 @@ html.dark[data-ui-liquid='on'] .dashboard-root {
   background: #000000;
 }
 
-/* ─── 3. 首页顶部胶囊：直接消费 --lg-pill-* 通用原语 Token ─── */
+/* ─── 2. 首页顶部胶囊 ─── */
 html[data-ui-liquid='on'] .dashboard-root header .fa-search {
   z-index: 2;
   pointer-events: none;
@@ -38,7 +37,7 @@ html[data-ui-liquid='on'] .home-weather-pill {
   border-radius: 999px;
   border: var(--lg-pill-border);
   background: var(--lg-pill-bg);
-  -webkit-backdrop-filter: var(--lg-pill-backdrop);
+  -webkit-backdrop-filter: blur(3px) saturate(1.12);
   backdrop-filter: var(--lg-pill-backdrop);
   box-shadow: var(--lg-pill-shadow);
   transition: transform 0.2s var(--lg-ease-spring);
@@ -48,15 +47,20 @@ html[data-ui-liquid='on'] .home-weather-pill {
   padding: 5px 12px;
 }
 
-html[data-ui-liquid='on'] .home-search-pill:active {
-  transform: scale(1.02, 0.96);
+/* 低性能档和不支持独立缩放的浏览器保留原有按压反馈。 */
+html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] .home-search-pill:active {
+  transform: scale(1.02, .96);
+}
+html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] .home-weather-pill:active {
+  transform: scale(1.06, .94);
+}
+@supports not (scale: 1) {
+  html[data-ui-liquid='on'] :is(.home-search-pill, .home-weather-pill):active {
+    transform: scale(1.02, .96);
+  }
 }
 
-html[data-ui-liquid='on'] .home-weather-pill:active {
-  transform: scale(1.06, 0.94);
-}
-
-/* ─── 4. 单层折射弹窗 / 搜索大浮层：直接消费 --lg-sheet-* 通用原语 Token ─── */
+/* ─── 3. 单层折射弹窗和搜索浮层 ─── */
 html[data-ui-liquid='on'] .modal-pop-card,
 html[data-ui-liquid='on'] .home-search-sheet,
 html[data-ui-liquid='on'] .home-notice-panel,
@@ -73,7 +77,7 @@ html[data-ui-liquid='on'] .home-search-sheet .text-gray-400 {
   color: #52525b;
 }
 
-/* ─── 5. 底层内容区：直接消费 --lg-solid-card-* 通用原语 Token ─── */
+/* ─── 4. 底层内容区 ─── */
 html[data-ui-liquid='on'] .dashboard-root .card-shadow {
   border-radius: 22px;
   background: var(--lg-solid-card-bg);

@@ -41,18 +41,18 @@ describe('liquid lens textures', () => {
   it('reuses the normal map in balanced mode, skips equal sizes and retains sheet geometry through resizes', () => {
     const { svg, canvas, style } = page()
     expect(syncLiquidGlassLensFilters(300, 64)).toBe(true)
-    expect(canvas).toHaveBeenCalledTimes(5)
-    expect(svg.innerHTML.match(/<filter /g)).toHaveLength(6)
-    expect(svg.innerHTML).toContain('lg-sheet-refract')
+    expect(canvas).toHaveBeenCalledTimes(7)
+    expect(svg.innerHTML.match(/<filter /g)).toHaveLength(8)
+    for (const shape of ['sheet', 'round', 'short']) expect(svg.innerHTML).toContain(`lg-${shape}-refract`)
     expect(svg.innerHTML).not.toMatch(/NaN|undefined/)
-    expect(svg.innerHTML.match(/<feImage[^>]+width="100%" height="100%"/g)).toHaveLength(4)
+    expect(svg.innerHTML.match(/<feImage[^>]+width="100%" height="100%"/g)).toHaveLength(6)
     expect(svg.innerHTML).toMatch(/id="lg-droplet-lens"[^>]*>\s*<feImage[^>]+width="68" height="56"/)
     expect(mountLiquidGlassLensFilters()).toBe(true)
     expect(syncLiquidGlassLensFilters(300, 64)).toBe(true)
-    expect(canvas).toHaveBeenCalledTimes(5)
+    expect(canvas).toHaveBeenCalledTimes(7)
     expect(syncLiquidGlassLensFilters(322, 68)).toBe(true)
     expect(svg.innerHTML).toMatch(/id="lg-droplet-lens"[^>]*>\s*<feImage[^>]+width="74" height="60"/)
-    expect(canvas).toHaveBeenCalledTimes(9)
+    expect(canvas).toHaveBeenCalledTimes(11)
     unmountLiquidGlassLensFilters()
     expect(style.removeProperty).toHaveBeenCalledWith('--lg-dock-frost-mask')
     expect(document.getElementById('mini-hbut-liquid-glass-filters')).toBeNull()
@@ -61,7 +61,7 @@ describe('liquid lens textures', () => {
   it('keeps the flat center neutral and bends opposite edges symmetrically', () => {
     const { images } = page()
     expect(syncLiquidGlassLensFilters(300, 64)).toBe(true)
-    for (const width of [600, 136]) {
+    for (const width of [600, 136, 96, 176]) {
       const image = images.find(i => i.width === width && i.data[0] === 128)!
       const { data, height } = image
       const sample = (x: number, y: number, channel: number) => data[(y * width + x) * 4 + channel]
@@ -88,9 +88,14 @@ describe('liquid lens textures', () => {
       const values = channels[0].split(' ').map(Number)
       expect(values.length).toBeGreaterThan(2)
       expect(values.every((v, i) => v >= 0 && v <= 1 && (!i || v >= values[i - 1]))).toBe(true)
-      expect(values[values.length - 1] - values[0]).toBeGreaterThan(.2)
-      if (theme === 'light') expect(values[values.length - 1]).toBe(1)
-      else expect(values[0]).toBe(0)
+      expect(values[values.length - 1] - values[0]).toBeGreaterThan(.28)
+      if (theme === 'light') {
+        expect(values[values.length - 1]).toBe(1)
+        expect(values[0]).toBeGreaterThanOrEqual(.67)
+      } else {
+        expect(values[0]).toBe(0)
+        expect(values[values.length - 1]).toBeLessThanOrEqual(.29)
+      }
     }
   })
 

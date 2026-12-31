@@ -1,11 +1,12 @@
 /**
  * WebView 的玻璃材质使用彩色位移图描出透镜边缘。
- * 常规与平衡模式共用底栏纹理。弹层只需一张低分辨率圆角矩形图，文字始终在材质层上方。
+ * 搜索框和底栏共用长胶囊的法线，短胶囊、圆按钮和浮层在启用主题时各生成一次。
+ * 纹理只描述形状，不截取页面、图片或文字。实际背景由 WebView 合成器采样。
  */
 
 const SVG_CONTAINER_ID = 'mini-hbut-liquid-glass-filters'
 
-type SurfaceKind = 'dock' | 'lens' | 'panel'
+type SurfaceKind = 'dock' | 'lens' | 'panel' | 'control'
 
 interface LensFilterSpec {
   id: string
@@ -105,7 +106,7 @@ const generateDisplacementMap = (spec: LensFilterSpec): string => {
   return canvas.toDataURL('image/png')
 }
 
-/** 生成 60° 方向性玻璃曲面内反射遮罩图（2x 高清） */
+/** 窄的镜面反光和内侧较柔的回光共用同一张遮罩，不增加合成层。 */
 const generateSpecularMap = (
   cssW: number,
   cssH: number,
@@ -131,7 +132,7 @@ const generateSpecularMap = (
 
   const rSq = r * r
   const r1Sq = (r + 2) * (r + 2)
-  const rBSq = Math.max(r - bw, 0) * Math.max(r - bw, 0)
+  const rBSq = Math.max(0, r - Math.min(bw, 5 * scaleY)) ** 2
   const wB = Math.max(0, cw - r * 2)
   const hB = Math.max(0, ch - r * 2)
   const svX = Math.cos(angle)
@@ -152,14 +153,11 @@ const generateSpecularMap = (
       const cos = x / dist
       const sin = -y / dist
       const dot = Math.abs(cos * svX + sin * svY)
-      const edge = Math.sqrt(Math.max(0, 1 - Math.pow(Math.min(1, fromSideCss / 2.6), 2)))
-      const coeff = dot * edge
-      const col = Math.min(255, Math.round(255 * coeff))
-      const alpha = Math.min(255, Math.round(col * coeff * op))
+      const highlight = Math.max(0, 1 - fromSideCss / 1.7) * dot ** 3
+      const reflection = Math.max(0, 1 - Math.abs(fromSideCss - 2.4) / 2.2) ** 2 * (.18 + .32 * (1 - dot))
+      const alpha = Math.round(255 * (highlight + reflection) * op)
       const idx = (y1 * cw + x1) * 4
-      d[idx] = col
-      d[idx + 1] = col
-      d[idx + 2] = col
+      d[idx] = d[idx + 1] = d[idx + 2] = 255
       d[idx + 3] = alpha
     }
   }
@@ -172,8 +170,8 @@ const generateSpecularMap = (
 const generateInteriorFrostMaskUrl = (
   cssW: number,
   cssH: number,
-  rimClearPx = 2.5,
-  rimFeatherPx = 10
+  rimClearPx = 3.25,
+  rimFeatherPx = 8.5
 ): string => {
   if (typeof document === 'undefined') return ''
   const cw = Math.min(960, cssW * 2)
@@ -269,13 +267,31 @@ function buildToneCurve(id: string, map: (fraction: number) => number) {
   </filter>`
 }
 
-const lightTone = buildToneCurve('lg-dock-light', v => .76 + .24 * v ** 2.65)
-const darkTone = buildToneCurve('lg-dock-dark', v => .255 * (1 - (1 - v) ** 2.55))
+const lightTone = buildToneCurve('lg-dock-light', v => .67 + .33 * v ** 2.15)
+const darkTone = buildToneCurve('lg-dock-dark', v => .29 * (1 - (1 - v) ** 3.1))
 
 let lastDockW = 0
 let lastDockH = 0
 
-let sheetFilter = ''
+let fixedFilters = ''
+
+function buildFixedFilters() {
+  const base = { specularSaturation: 0, specularOpacity: 0, radialBoost: .05 }
+  return [
+    buildFilterMarkup({
+      ...base, id: 'lg-sheet-refract', cssWidth: 176, cssHeight: 224, surface: 'panel',
+      bezelWidth: 10, refractionScale: 14
+    }),
+    buildFilterMarkup({
+      ...base, id: 'lg-round-refract', cssWidth: 48, cssHeight: 48, surface: 'control',
+      bezelWidth: 10, refractionScale: 16
+    }),
+    buildFilterMarkup({
+      ...base, id: 'lg-short-refract', cssWidth: 88, cssHeight: 40, surface: 'control',
+      bezelWidth: 9, refractionScale: 14
+    })
+  ].join('\n')
+}
 
 const renderLensFilters = (dockWidth: number, dockHeight: number): boolean => {
   if (typeof document === 'undefined' || !document.body) return false
@@ -314,29 +330,23 @@ const renderLensFilters = (dockWidth: number, dockHeight: number): boolean => {
 
   const dock: LensFilterSpec = {
     id: 'lg-pill-refract', cssWidth: w, cssHeight: h, surface: 'dock',
-    bezelWidth: 14, refractionScale: 21, radialBoost: 0.08,
-    specularSaturation: 1.45, specularOpacity: 0.2
+    bezelWidth: 17, refractionScale: 34, radialBoost: .1,
+    specularSaturation: 1.36, specularOpacity: .58
   }
   const map = generateDisplacementMap(dock)
-  if (!sheetFilter) {
-    sheetFilter = buildFilterMarkup({
-      id: 'lg-sheet-refract', cssWidth: 176, cssHeight: 224, surface: 'panel',
-      bezelWidth: 9, refractionScale: 10, radialBoost: 0.05,
-      specularSaturation: 0, specularOpacity: 0
-    })
-  }
+  if (!fixedFilters) fixedFilters = buildFixedFilters()
   const filters = [
     buildFilterMarkup(dock, map),
     buildFilterMarkup({
-      ...dock, id: 'lg-pill-refract-fast', refractionScale: 17,
+      ...dock, id: 'lg-pill-refract-fast', refractionScale: 24,
       specularSaturation: 0, specularOpacity: 0
     }, map),
     buildFilterMarkup({
       id: 'lg-droplet-lens', cssWidth: dropletW, cssHeight: dropletH, surface: 'lens',
-      bezelWidth: 10, refractionScale: 17, radialBoost: 0.06,
-      specularSaturation: 0, specularOpacity: 0, centerMagnify: 0.24
+      bezelWidth: 12, refractionScale: 25, radialBoost: .06,
+      specularSaturation: 0, specularOpacity: 0, centerMagnify: .3
     }),
-    lightTone, darkTone, sheetFilter
+    lightTone, darkTone, fixedFilters
   ].join('\n')
 
   svg.innerHTML = `<defs>${filters}</defs>`
@@ -363,7 +373,7 @@ export const mountLiquidGlassLensFilters = (): boolean =>
 export const unmountLiquidGlassLensFilters = (): void => {
   lastDockW = 0
   lastDockH = 0
-  sheetFilter = ''
+  fixedFilters = ''
   if (typeof document === 'undefined') return
   document.documentElement.removeAttribute('data-ui-lens-fallback')
   document.documentElement.style.removeProperty('--lg-dock-frost-mask')

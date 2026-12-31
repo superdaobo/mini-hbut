@@ -134,6 +134,8 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
     lit: node.hasAttribute('data-lg-lit'),
     x: node.style.getPropertyValue('--lg-touch-x'),
     y: node.style.getPropertyValue('--lg-touch-y'),
+    shift: node.style.getPropertyValue('--lg-touch-shift'),
+    size: node.style.getPropertyValue('--lg-touch-size'),
     light: getComputedStyle(node).backgroundImage
   }))
   const press = async (el, x = .5, y = .5) => {
@@ -143,8 +145,8 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
     return b
   }
   const released = async el => {
-    const { lit, x, y } = await read(el)
-    assert.deepEqual({ lit, x, y }, { lit: false, x: '', y: '' })
+    const { lit, x, y, shift, size } = await read(el)
+    assert.deepEqual({ lit, x, y, shift, size }, { lit: false, x: '', y: '', shift: '', size: '' })
     assert.equal(await $('[data-lg-lit]').count(), 0)
   }
   const closeSheet = async () => {
@@ -159,8 +161,13 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
     await released(search)
   }
   await waitForTheme('liquid-glass', true)
+  await shot('material-light')
   const weather = $('.home-weather-pill')
   const bell = $('.home-bell')
+  for (const [control, shape] of [[search, 'pill-refract-fast'], [weather, 'short-refract'], [bell, 'round-refract']]) {
+    const filter = await control.evaluate(el => getComputedStyle(el).backdropFilter)
+    assert.ok(filter.includes('lg-' + shape), shape + ' missing in ' + filter)
+  }
   for (const [pressed, neighbor] of [[weather, bell], [bell, weather]]) {
     await press(pressed)
     assert.ok((await read(pressed)).lit)
@@ -184,11 +191,15 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
   const box = await press(search, .16)
   const first = await read(search)
   assert.ok(first.lit && parseInt(first.x) <= 18)
+  assert.equal(parseFloat(first.shift), 0)
+  assert.ok(parseFloat(first.size) > 1)
   assert.match(first.light, /radial-gradient/)
   assert.notEqual(initial.light, first.light)
   await page.mouse.move(box.x + .8 * box.width, box.y + .4 * box.height, { steps: 5 })
   await settle()
   const other = await read(search)
+  assert.ok(parseFloat(other.shift) > 0 && parseFloat(other.shift) <= 6)
+  assert.notEqual(first.size, other.size)
   assert.ok(parseInt(other.x) >= 78)
   assert.notEqual(other.light, first.light)
   assert.equal(await page.evaluate(() => String(window.getSelection())), '', 'Dragging a control selected text')
@@ -273,6 +284,7 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
   await $('html.dark').waitFor()
   await settle()
   await verifyClearDock(bar, 'dark')
+  await shot('material-dark')
   await press(search)
   assert.ok((await read(search)).lit)
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })

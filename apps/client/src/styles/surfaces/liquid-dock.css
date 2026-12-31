@@ -25,8 +25,8 @@ html[data-ui-liquid='on'] .bottom-tab-bar.glass-card {
   --lg-rise-y: calc(var(--lg-pill-sy) + .225 * var(--lg-pill-lift));
   --lg-lens-width: calc((var(--lg-slot-width) - 4px) * var(--lg-rise-x));
   --lg-lens-height: calc((var(--lg-track-height, 65px) - 8px) * var(--lg-rise-y));
-  --lg-dock-active: #003f9e;
-  --lg-selection-light: brightness(.925);
+  --lg-dock-active: #00327b;
+  --lg-selection-light: brightness(.93);
   --lg-lens-fresnel:
     radial-gradient(ellipse 28% 140% at var(--lg-glint-x) -14%, var(--lg-light), transparent 92%),
     linear-gradient(144deg, #fff, #ffffff16 31%, transparent 61%, #fffc);
@@ -46,7 +46,7 @@ html[data-ui-liquid='on'] .bottom-tab-bar.glass-card {
 }
 
 html:is(.dark,[data-theme='graphite_night'])[data-ui-liquid='on'] .bottom-tab-bar.glass-card {
-  --lg-dock-active: #9cddff;
+  --lg-dock-active: #a9e2ff;
   --lg-selection-light: contrast(.93) brightness(1.2);
   --lg-lens-fresnel:
     radial-gradient(ellipse 32% 145% at var(--lg-glint-x) -14%, #fff8, transparent 90%),
