@@ -188,6 +188,139 @@ function finishTextResponse(
 }
 
 const MAX_BRIDGE_BODY_BYTES: number = 4 * 1024 * 1024;
+/** 离线静态资源只读内存缓存上限（消除自定义 Scheme 不进 HTTP 磁盘缓存导致的 .hap 反复解压开销） */
+const RAWFILE_CACHE_MAX_BYTES: number = 16 * 1024 * 1024;
+const RAWFILE_CACHE_MAX_ENTRY_BYTES: number = 2 * 1024 * 1024;
+/** 首屏渲染完成后后台预热高频路由资源的内存预算上限 */
+const PREWARM_BUDGET_BYTES: number = 8 * 1024 * 1024;
+const PREWARM_HOT_PREFIXES: string[] = [
+  'Dashboard-',
+  'ScheduleView-',
+  'ScheduleGrid-',
+  'NotificationView-',
+  'MeView-',
+  'GradeView-',
+  'ElectricityView-',
+  'SettingsView-',
+  'ExamView-',
+  'TPageHeader',
+  'TEmptyState',
+  'layout-',
+  'time-',
+  'i18n_text-',
+  'eventTypes-',
+  'examTypes-',
+  'calendarEvents-',
+  'academicRequests-'
+];
+
+interface CachedRawfileEntry {
+  buffer: ArrayBuffer;
+  bytes: number;
+}
+
+/** 进程级静态资源只读 LRU 缓存（供 WebSchemeHandler 命中与空闲预热共享） */
+const rawfileCache: Map<string, CachedRawfileEntry> = new Map<string, CachedRawfileEntry>();
+let rawfileCacheTotalBytes: number = 0;
+let prewarmStarted: boolean = false;
+
+function getCachedRawfile(relPath: string): ArrayBuffer | null {
+  const hit = rawfileCache.get(relPath);
+  if (!hit) {
+    return null;
+  }
+  rawfileCache.delete(relPath);
+  rawfileCache.set(relPath, hit);
+  return hit.buffer;
+}
+
+function putCachedRawfile(relPath: string, buffer: ArrayBuffer): void {
+  const size = buffer.byteLength;
+  if (relPath === 'index.html' || size === 0 || size > RAWFILE_CACHE_MAX_ENTRY_BYTES) {
+    return;
+  }
+  const existing = rawfileCache.get(relPath);
+  if (existing) {
+    rawfileCacheTotalBytes -= existing.bytes;
+    rawfileCache.delete(relPath);
+  }
+  while (rawfileCacheTotalBytes + size > RAWFILE_CACHE_MAX_BYTES && rawfileCache.size > 0) {
+    const oldestKey = rawfileCache.keys().next().value as string | undefined;
+    if (!oldestKey) {
+      break;
+    }
+    const oldest = rawfileCache.get(oldestKey);
+    rawfileCache.delete(oldestKey);
+    if (oldest) {
+      rawfileCacheTotalBytes -= oldest.bytes;
+    }
+  }
+  rawfileCache.set(relPath, { buffer, bytes: size });
+  rawfileCacheTotalBytes += size;
+}
+
+function isHotPrewarmAsset(filename: string): boolean {
+  if (!filename.endsWith('.js') && !filename.endsWith('.css')) {
+    return false;
+  }
+  for (let i = 0; i < PREWARM_HOT_PREFIXES.length; i++) {
+    if (filename.startsWith(PREWARM_HOT_PREFIXES[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 首屏绘制完毕后在空闲期异步预热高频 Tab / 详情页静态 chunk 至内存缓存，
+ * 消除首次切换页面时 10+ 个小 ES Module 从 .hap 压缩包串行解压造成的 25~60ms 排队卡顿。
+ */
+export function prewarmHarmonyStaticAssets(context: common.UIAbilityContext): void {
+  if (prewarmStarted) {
+    return;
+  }
+  prewarmStarted = true;
+  const rm = context.resourceManager;
+  const loadOne = async (relPath: string): Promise<number> => {
+    if (getCachedRawfile(relPath) !== null) {
+      return 0;
+    }
+    try {
+      const bytes = await rm.getRawFileContent(`${RAWFILE_WEB_ROOT}/${relPath}`);
+      const exact = toExactArrayBuffer(bytes);
+      putCachedRawfile(relPath, exact);
+      return exact.byteLength;
+    } catch {
+      return 0;
+    }
+  };
+
+  setTimeout(() => {
+    (async () => {
+      let warmedBytes = 0;
+      warmedBytes += await loadOne('favicon.svg');
+      warmedBytes += await loadOne('splash/app_icon_sm.webp');
+      let assetFiles: string[] = [];
+      try {
+        assetFiles = await rm.getRawFileList(`${RAWFILE_WEB_ROOT}/assets`);
+      } catch {
+        assetFiles = [];
+      }
+      for (let i = 0; i < assetFiles.length; i++) {
+        if (warmedBytes >= PREWARM_BUDGET_BYTES) {
+          break;
+        }
+        const name = assetFiles[i];
+        if (!isHotPrewarmAsset(name)) {
+          continue;
+        }
+        warmedBytes += await loadOne(`assets/${name}`);
+      }
+    })().catch(() => {
+      // 预热失败静默降级为按需读取，绝不影响主流程
+    });
+  }, 400);
+}
 
 function normalizeBridgeForwardPath(pathAndQuery: string): string {
   if (pathAndQuery.startsWith('/api-bridge/')) {
@@ -325,7 +458,7 @@ export function createHarmonySchemeHandler(
         return context.resourceManager.getRawFileContent(`${RAWFILE_WEB_ROOT}/${rel}`);
       };
 
-      const serveRawBytes = (servedPath: string, bytes: Uint8Array): void => {
+      const serveRawBuffer = (servedPath: string, buffer: ArrayBuffer): void => {
         const mime = inferMimeType(servedPath);
         const mimeBase = mime.split(';')[0].trim();
         const resp = new webview.WebSchemeHandlerResponse();
@@ -344,15 +477,23 @@ export function createHarmonySchemeHandler(
           servedPath === 'index.html' ? 'no-cache' : 'public, max-age=31536000, immutable'
         );
         resourceHandler.didReceiveResponse(resp);
-        if (bytes.byteLength > 0) {
-          resourceHandler.didReceiveResponseBody(toExactArrayBuffer(bytes));
+        if (buffer.byteLength > 0) {
+          resourceHandler.didReceiveResponseBody(buffer);
         }
         resourceHandler.didFinish();
       };
 
+      const cached = getCachedRawfile(relativePath);
+      if (cached !== null) {
+        serveRawBuffer(relativePath, cached);
+        return true;
+      }
+
       tryReadRawfile(relativePath)
         .then((bytes) => {
-          serveRawBytes(relativePath, bytes);
+          const exactBuffer = toExactArrayBuffer(bytes);
+          putCachedRawfile(relativePath, exactBuffer);
+          serveRawBuffer(relativePath, exactBuffer);
         })
         .catch(() => {
           // SPA History Fallback：无扩展名路由回退到离线 index.html，带扩展名缺失则返回 404
@@ -369,7 +510,7 @@ export function createHarmonySchemeHandler(
           }
           tryReadRawfile('index.html')
             .then((indexBytes) => {
-              serveRawBytes('index.html', indexBytes);
+              serveRawBuffer('index.html', toExactArrayBuffer(indexBytes));
             })
             .catch(() => {
               finishTextResponse(

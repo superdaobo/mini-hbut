@@ -7,6 +7,7 @@ import {
   HarmonyJsBridgeObject,
   JS_BRIDGE_ASYNC_METHODS,
   JS_BRIDGE_NATIVE_NAME,
+  JS_BRIDGE_PORT_MESSAGE_NAME,
   JS_BRIDGE_PUBLIC_NAME,
   JS_BRIDGE_SYNC_METHODS
 } from '../bridge/JsBridgeProxy';
@@ -15,6 +16,7 @@ import {
   HARMONY_ENTRY_URL,
   HARMONY_ORIGIN,
   HARMONY_SCHEME,
+  prewarmHarmonyStaticAssets,
   registerCustomSchemes
 } from '../bridge/SchemeRouter';
 import { isAllowedExternalUrl, SystemCapabilities } from '../bridge/SystemCapabilities';
@@ -72,6 +74,19 @@ struct Index {
   aboutToDisappear(): void {
     this.jsBridge.attachController(null);
     EntryAbility.bindWebController(null);
+  }
+
+  private setupBridgeMessagePort(): void {
+    try {
+      const ports = this.webController.createWebMessagePorts();
+      if (ports.length < 2) {
+        return;
+      }
+      this.jsBridge.attachMessagePort(ports[0]);
+      this.webController.postMessage(JS_BRIDGE_PORT_MESSAGE_NAME, [ports[1]], HARMONY_ORIGIN);
+    } catch {
+      // 页面尚未完全就绪时保留 javaScriptProxy 兜底，待 onPageEnd 再次握手
+    }
   }
 
   private onSafeAreaChanged(): void {
@@ -142,10 +157,13 @@ struct Index {
     Column() {
       Web({
         src: HARMONY_ENTRY_URL,
-        controller: this.webController
+        controller: this.webController,
+        renderMode: RenderMode.ASYNC_RENDER
       })
         .width('100%')
         .height('100%')
+        .overScrollMode(OverScrollMode.ALWAYS)
+        .cacheMode(CacheMode.Default)
         .javaScriptAccess(true)
         .domStorageAccess(true)
         .databaseAccess(true)
@@ -153,7 +171,10 @@ struct Index {
         .imageAccess(true)
         .onlineImageAccess(true)
         .mixedMode(MixedMode.Compatible)
+        // 对齐 iOS WKWebView：让 prefers-color-scheme 自动跟随系统深浅色，但禁用系统强制反色破坏页面配色
+        .darkMode(WebDarkMode.Auto)
         .forceDarkAccess(false)
+        .backgroundColor(this.colorMode === 'dark' ? '#0F172A' : $r('app.color.start_window_background'))
         .javaScriptOnDocumentStart([
           {
             script: buildOhosBridgeBootstrapScript(),
@@ -174,6 +195,7 @@ struct Index {
           }
         })
         .onPageBegin(() => {
+          this.jsBridge.detachMessagePort();
           try {
             this.webController.runJavaScript(buildOhosBridgeBootstrapScript());
           } catch {
@@ -182,7 +204,12 @@ struct Index {
           this.syncSafeAreaCssVariables();
         })
         .onPageEnd(() => {
+          this.setupBridgeMessagePort();
           this.syncSafeAreaCssVariables();
+          const ctx = SystemCapabilities.getContext();
+          if (ctx) {
+            prewarmHarmonyStaticAssets(ctx);
+          }
         })
         .onLoadIntercept((event) => {
           const targetUrl = event.data.getRequestUrl();
@@ -204,6 +231,6 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.start_window_background'))
+    .backgroundColor(this.colorMode === 'dark' ? '#0F172A' : $r('app.color.start_window_background'))
   }
 }
