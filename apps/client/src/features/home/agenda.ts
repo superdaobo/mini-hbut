@@ -1,7 +1,7 @@
 import { formatLocalDateKey, parseLocalIsoDate } from '../../domain/civilDate'
 import { MAX_PERIOD, periodMinutes, periodTimeMap } from '../../domain/academicPeriods'
 import { resolveWeekOfToday } from '../schedule/utils/weeks'
-import type { HomeExam } from './homeSnapshot'
+import type { ExamTime } from '../../domain/examTime'
 import { courseLocation } from '../../domain/courseLocation'
 
 type Fields = Record<string, unknown>
@@ -12,6 +12,9 @@ const positive = (value: unknown) => {
   const n = Number(value)
   return Number.isSafeInteger(n) && n > 0 ? n : 0
 }
+
+// 日程计算也用于独立 MCP，保持数据类型与客户端缓存和原生接口解耦。
+export type AgendaExam = ExamTime & { name: string; location: string }
 
 export interface AgendaItem {
   key: string
@@ -172,7 +175,7 @@ function addDailyEvents(day: AgendaDay, events: readonly unknown[]) {
 }
 
 /** 考试独立于课程与个人事项刷新，合并时保留同名不同场次，不改原日程。 */
-export function mergeAgendaExams(days: readonly AgendaDay[], exams: readonly HomeExam[], complete: boolean) {
+export function mergeAgendaExams(days: readonly AgendaDay[], exams: readonly AgendaExam[], complete: boolean) {
   const byDate = new Map<string, Map<string, AgendaItem>>()
   for (const exam of exams) {
     const [start, end = ''] = exam.time.split('–')
