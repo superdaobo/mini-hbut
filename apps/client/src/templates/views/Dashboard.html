@@ -1,4 +1,4 @@
-  <div ref="backgroundRoot" class="dashboard-root antialiased mx-auto relative min-h-screen bg-[#f0f4f8]" :lang="locale"
+  <div ref="backgroundRoot" :style="backgroundInitialStyle" class="dashboard-root antialiased mx-auto relative min-h-screen bg-[#f0f4f8]" :lang="locale"
        :data-home-layout="homeLayout" :class="{ 'has-pocket': pocketMode }" :data-pocket-tab="pocketMode ? pocketTab : undefined">
     <!-- 单手（pocket）布局的全幅顶部背景层：铺在根节点底层，下方由实色卡片自然遮挡边界 -->
     <div v-if="pocketMode" class="pocket-sky-scene" aria-hidden="true"><span class="pocket-sky-main"></span><span class="pocket-sky-fade"></span><span class="pocket-sky-veil"></span></div>
