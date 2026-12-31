@@ -10,7 +10,7 @@ use mini_hbut_core::identity::models::current_platform;
 use mini_hbut_core::ports::{
     clear_custom_secret_store, set_custom_secret_store, CorePorts, HostBridge, SecretStore,
 };
-use mini_hbut_core::scheme_bridge::{InMemorySchemeBridge, SchemeRequest};
+use mini_hbut_core::scheme_bridge::{InMemorySchemeBridge, SchemeRequest, SchemeResponse};
 use serde::{Deserialize, Serialize};
 use tokio::runtime::{Builder as RuntimeBuilder, Runtime};
 
@@ -18,6 +18,7 @@ use crate::host::{
     DynamicOhosHostBridge, DynamicOhosSecretStore, OhosHostBridgePlaceholder,
     OhosMemorySecretStore, OhosModuleHost, OhosRuntimePaths,
 };
+use crate::telemetry_queue;
 
 /// OHOS 宿主初始化配置（支持 `snake_case` 与 `camelCase`，显式传入沙箱路径，零环境变量耦合）。
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -53,8 +54,11 @@ static GLOBAL_HOST_BRIDGE: OnceLock<Arc<DynamicOhosHostBridge>> = OnceLock::new(
 
 pub(crate) fn runtime() -> Result<&'static Runtime, String> {
     match SHARED_RUNTIME.get_or_init(|| {
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(4, 6))
+            .unwrap_or(4);
         RuntimeBuilder::new_multi_thread()
-            .worker_threads(4)
+            .worker_threads(workers)
             .enable_all()
             .thread_name("mini-hbut-ohos")
             .build()
@@ -190,6 +194,8 @@ pub fn init_core(config: OhosInitConfig) -> Result<OhosInitStatus, String> {
 
 /// 重置全局核心分发器实例（主要用于测试隔离或宿主注销清理）。
 pub fn reset_core() {
+    // 必须先排空并释放后台统计单连接，避免清理临时数据库目录或切换沙箱时占用文件句柄
+    telemetry_queue::release_connection();
     if let Ok(mut slot) = core_slot().write() {
         *slot = None;
     }
@@ -230,12 +236,80 @@ fn active_core() -> Result<Arc<ActiveOhosCore>, String> {
     })
 }
 
+/// 尝试在调用线程以零跨线程排队快路径完成高频后台写入与纯内存只读查询（#1523）。
+///
+/// 覆盖命令：
+/// - `push_runtime_log` / `usage_stats_record_event` / `usage_stats_end_session`：
+///   就地完成严格参数校验并投递至独立的 `mini-hbut-ohos-bg` 单连接队列，调用侧立即确认；
+/// - `bridge_session_token` / `ensure_http_bridge`：纯内存状态读取，无需占用 Tokio 业务池。
+///
+/// 返回 `Some(result_json)` 表示已完整结算（含 `NOT_INITIALIZED` / `INVALID_JSON_ARGS` / `INVALID_PARAMS`）；
+/// 返回 `None` 表示需交由 Tokio 异步业务池正常执行。
+pub fn try_invoke_command_fast(command: &str, args_json: &str) -> Option<String> {
+    let is_fast_candidate = matches!(
+        command,
+        "push_runtime_log"
+            | "usage_stats_record_event"
+            | "usage_stats_end_session"
+            | "bridge_session_token"
+            | "ensure_http_bridge"
+    );
+    if !is_fast_candidate {
+        return None;
+    }
+    let core = match active_core() {
+        Ok(core) => core,
+        Err(envelope) => return Some(envelope),
+    };
+    if let Some(handled) = telemetry_queue::try_handle_fast_write(
+        command,
+        args_json,
+        core.dispatcher.context().db_path(),
+    ) {
+        return Some(handled);
+    }
+    match command {
+        "bridge_session_token" => Some(
+            serde_json::json!({
+                "ok": true,
+                "data": core.scheme_bridge.bridge_token()
+            })
+            .to_string(),
+        ),
+        "ensure_http_bridge" => Some(
+            serde_json::json!({
+                "ok": true,
+                "data": {
+                    "enabled": true,
+                    "healthy": true,
+                    "respawned": false,
+                    "addr": "minihbut-app://localhost/bridge",
+                    "status": "in-memory-scheme-bridge"
+                }
+            })
+            .to_string(),
+        ),
+        _ => None,
+    }
+}
+
 /// 异步分发核心命令（自带 `catch_unwind` panic 边界防护，永不向宿主传播未捕获异常）。
 pub async fn invoke_command_async(command: String, args_json: String) -> String {
+    if let Some(fast_json) = try_invoke_command_fast(&command, &args_json) {
+        return fast_json;
+    }
+
     let core = match active_core() {
         Ok(core) => core,
         Err(envelope) => return envelope,
     };
+
+    // 读/改日志与使用统计或数据库热备前通过栅栏保证强因果一致与无锁冲突
+    if telemetry_queue::needs_release_before(&command) {
+        let _ = tokio::task::spawn_blocking(telemetry_queue::release_connection).await;
+    } else if telemetry_queue::needs_flush_before(&command) {
+        let _ = tokio::task::spawn_blocking(telemetry_queue::flush).await;
+    }
 
     match AssertUnwindSafe(core.dispatcher.invoke_json(&command, &args_json))
         .catch_unwind()
@@ -256,6 +330,10 @@ pub fn spawn_invoke_command<F>(command: String, args_json: String, on_complete: 
 where
     F: FnOnce(String) + Send + 'static,
 {
+    if let Some(fast_json) = try_invoke_command_fast(&command, &args_json) {
+        on_complete(fast_json);
+        return;
+    }
     let rt = match runtime() {
         Ok(rt) => rt,
         Err(err) => {
@@ -278,6 +356,9 @@ where
 
 /// 同步兼容封装：经全局共享 Tokio 运行时执行核心命令（面向 C ABI 与同步调用方）。
 pub fn invoke_command(command: &str, args_json: &str) -> String {
+    if let Some(fast_json) = try_invoke_command_fast(command, args_json) {
+        return fast_json;
+    }
     let rt = match runtime() {
         Ok(rt) => rt,
         Err(err) => {
@@ -293,6 +374,20 @@ pub fn invoke_command(command: &str, args_json: &str) -> String {
         command.to_string(),
         args_json.to_string(),
     ))
+}
+
+/// 进程内内存态 Scheme/Bridge 原始字节级直通（供 `libohweb.so` 原生 IO 线程直接消费，省去 JSON 封装）。
+pub async fn dispatch_scheme_request_raw_async(
+    req: SchemeRequest,
+) -> Result<SchemeResponse, String> {
+    let core = active_core().map_err(|_| "OHOS 核心尚未初始化，请先调用 init_core".to_string())?;
+    match AssertUnwindSafe(core.scheme_bridge.dispatch(req))
+        .catch_unwind()
+        .await
+    {
+        Ok(res) => res,
+        Err(_) => Err("dispatch_scheme_request 执行期间发生未捕获异常".to_string()),
+    }
 }
 
 /// 异步执行一次进程内内存态 Scheme/Bridge 请求转发（`tower::ServiceExt::oneshot`，零 TCP 端口）。

@@ -9,18 +9,18 @@
 //! - `registerSecretStoreBridge` / `registerHostBridge` 经 `napi_threadsafe_function` 将 Rust 后台线程对
 //!   HarmonyOS `Asset Store Kit` / `HUKS` / 通知 / 外链 / 桌面卡片的回调安全派发回 ArkTS 主线程。
 
-#![cfg(target_env = "ohos")]
-
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::os::raw::{c_char, c_int, c_uint};
 use std::ptr::{null, null_mut};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use crate::arkweb_native;
 use crate::bridge_protocol::{CallbackHostBridge, CallbackSecretStore};
 use crate::runtime::{
     get_bridge_session_token, init_core, register_host_bridge, register_secret_store, reset_core,
-    spawn_dispatch_scheme_request, spawn_invoke_command, OhosInitConfig,
+    spawn_dispatch_scheme_request, spawn_invoke_command, try_invoke_command_fast, OhosInitConfig,
 };
 
 type NapiEnv = *mut c_void;
@@ -37,6 +37,7 @@ type NapiAddonRegisterFunc = Option<unsafe extern "C" fn(NapiEnv, NapiValue) -> 
 type NapiFinalize = Option<unsafe extern "C" fn(NapiEnv, *mut c_void, *mut c_void)>;
 type NapiThreadsafeFunctionCallJs =
     Option<unsafe extern "C" fn(NapiEnv, NapiValue, *mut c_void, *mut c_void)>;
+type NapiEnvCleanupHook = Option<unsafe extern "C" fn(*mut c_void)>;
 
 const NAPI_OK: NapiStatus = 0;
 const NAPI_DEFAULT: NapiPropertyAttributes = 0;
@@ -91,6 +92,7 @@ extern "C" {
     ) -> NapiStatus;
     fn napi_typeof(env: NapiEnv, value: NapiValue, result: *mut NapiValueType) -> NapiStatus;
     fn napi_get_undefined(env: NapiEnv, result: *mut NapiValue) -> NapiStatus;
+    fn napi_get_boolean(env: NapiEnv, value: bool, result: *mut NapiValue) -> NapiStatus;
     fn napi_get_value_bool(env: NapiEnv, value: NapiValue, result: *mut bool) -> NapiStatus;
     fn napi_create_string_utf8(
         env: NapiEnv,
@@ -134,6 +136,12 @@ extern "C" {
         is_blocking: c_int,
     ) -> NapiStatus;
     fn napi_release_threadsafe_function(func: NapiThreadsafeFunction, mode: c_int) -> NapiStatus;
+    fn napi_unref_threadsafe_function(env: NapiEnv, func: NapiThreadsafeFunction) -> NapiStatus;
+    fn napi_add_env_cleanup_hook(
+        env: NapiEnv,
+        fun: NapiEnvCleanupHook,
+        arg: *mut c_void,
+    ) -> NapiStatus;
     fn napi_call_function(
         env: NapiEnv,
         recv: NapiValue,
@@ -168,8 +176,17 @@ impl Drop for SendTsfn {
     }
 }
 
-struct DeferredContext {
+/// 经共享常驻 TSFN 派发回 ArkTS 主线程结算单次 Promise 的最小载荷（零逐次 TSFN 建毁）。
+struct PromiseResolution {
     deferred: NapiDeferred,
+    payload: String,
+}
+
+/// 每个 ArkTS `NapiEnv` 复用唯一一条常驻 `napi_threadsafe_function`，随 env cleanup hook 自动回收。
+static SHARED_PROMISE_TSFNS: OnceLock<Mutex<HashMap<usize, Arc<SendTsfn>>>> = OnceLock::new();
+
+fn shared_promise_tsfns() -> &'static Mutex<HashMap<usize, Arc<SendTsfn>>> {
+    SHARED_PROMISE_TSFNS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 struct HostCallbackJob {
@@ -212,32 +229,83 @@ unsafe fn read_js_string(env: NapiEnv, value: NapiValue) -> Result<String, Strin
     String::from_utf8(buf).map_err(|e| format!("JS 字符串不是有效 UTF-8: {e}"))
 }
 
-unsafe extern "C" fn resolve_promise_call_js(
+unsafe extern "C" fn resolve_shared_promise_call_js(
     env: NapiEnv,
     _js_cb: NapiValue,
-    context: *mut c_void,
+    _context: *mut c_void,
     data: *mut c_void,
 ) {
-    let ctx_box = if context.is_null() {
-        None
-    } else {
-        Some(Box::from_raw(context as *mut DeferredContext))
-    };
-    let payload_box = if data.is_null() {
-        None
-    } else {
-        Some(Box::from_raw(data as *mut String))
-    };
-
-    if env.is_null() {
+    if data.is_null() {
         return;
     }
-    if let (Some(ctx), Some(payload)) = (ctx_box, payload_box) {
-        if !ctx.deferred.is_null() {
-            let js_str = create_js_string(env, &payload);
-            let _ = napi_resolve_deferred(env, ctx.deferred, js_str);
+    let resolution = Box::from_raw(data as *mut PromiseResolution);
+    if env.is_null() || resolution.deferred.is_null() {
+        return;
+    }
+    let js_str = create_js_string(env, &resolution.payload);
+    let _ = napi_resolve_deferred(env, resolution.deferred, js_str);
+}
+
+unsafe extern "C" fn cleanup_env_shared_promise_tsfn(arg: *mut c_void) {
+    let env_key = arg as usize;
+    let mut map = shared_promise_tsfns()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    // 移除后，若无在途任务持有 Arc，SendTsfn::drop 自动释放底层 TSFN 句柄
+    let _ = map.remove(&env_key);
+}
+
+unsafe fn get_or_create_shared_promise_tsfn(env: NapiEnv) -> Option<Arc<SendTsfn>> {
+    let env_key = env as usize;
+    {
+        let map = shared_promise_tsfns()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(existing) = map.get(&env_key) {
+            return Some(Arc::clone(existing));
         }
     }
+
+    let resource_name = create_js_string(env, "mini_hbut_shared_promise_resolver");
+    let mut tsfn: NapiThreadsafeFunction = null_mut();
+    let status = napi_create_threadsafe_function(
+        env,
+        null_mut(),
+        null_mut(),
+        resource_name,
+        0,
+        1,
+        null_mut(),
+        None,
+        null_mut(),
+        Some(resolve_shared_promise_call_js),
+        &mut tsfn,
+    );
+    if status != NAPI_OK || tsfn.is_null() {
+        return None;
+    }
+    // 解除强引用，避免 WorkSchedulerExtensionAbility 等短生命周期容器被持久 TSFN 阻塞退出
+    let _ = napi_unref_threadsafe_function(env, tsfn);
+    let shared = Arc::new(SendTsfn(tsfn));
+    let _ = napi_add_env_cleanup_hook(env, Some(cleanup_env_shared_promise_tsfn), env);
+
+    let mut map = shared_promise_tsfns()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let entry = map.entry(env_key).or_insert_with(|| Arc::clone(&shared));
+    Some(Arc::clone(entry))
+}
+
+/// 同步就地返回已完成的 JS Promise（零 Tokio 排队、零 TSFN 跨线程切换，用于极速快路径与参数错误）。
+unsafe fn create_resolved_promise(env: NapiEnv, payload_json: &str) -> NapiValue {
+    let mut deferred: NapiDeferred = null_mut();
+    let mut promise: NapiValue = null_mut();
+    if napi_create_promise(env, &mut deferred, &mut promise) != NAPI_OK {
+        return create_js_string(env, payload_json);
+    }
+    let js_str = create_js_string(env, payload_json);
+    let _ = napi_resolve_deferred(env, deferred, js_str);
+    promise
 }
 
 unsafe extern "C" fn invoke_host_callback_call_js(
@@ -294,11 +362,7 @@ unsafe extern "C" fn invoke_host_callback_call_js(
     }
 }
 
-unsafe fn create_async_promise_dispatch<F>(
-    env: NapiEnv,
-    resource_label: &str,
-    spawn_fn: F,
-) -> NapiValue
+unsafe fn create_async_promise_dispatch<F>(env: NapiEnv, spawn_fn: F) -> NapiValue
 where
     F: FnOnce(Box<dyn FnOnce(String) + Send + 'static>),
 {
@@ -311,43 +375,38 @@ where
         );
     }
 
-    let ctx_ptr = Box::into_raw(Box::new(DeferredContext { deferred })) as *mut c_void;
-    let resource_name = create_js_string(env, resource_label);
-    let mut tsfn: NapiThreadsafeFunction = null_mut();
-    let status = napi_create_threadsafe_function(
-        env,
-        null_mut(),
-        null_mut(),
-        resource_name,
-        0,
-        1,
-        null_mut(),
-        None,
-        ctx_ptr,
-        Some(resolve_promise_call_js),
-        &mut tsfn,
-    );
-    if status != NAPI_OK || tsfn.is_null() {
-        let _ = Box::from_raw(ctx_ptr as *mut DeferredContext);
+    let Some(shared_tsfn) = get_or_create_shared_promise_tsfn(env) else {
         let fallback = create_js_string(
             env,
-            r#"{"ok":false,"code":"NAPI_ERROR","error":"创建异步 ThreadsafeFunction 失败"}"#,
+            r#"{"ok":false,"code":"NAPI_ERROR","error":"创建共享异步 ThreadsafeFunction 失败"}"#,
         );
         let _ = napi_resolve_deferred(env, deferred, fallback);
         return promise;
-    }
+    };
 
-    let handle = SendTsfn(tsfn);
+    let deferred_addr = deferred as usize;
+    let env_key = env as usize;
     spawn_fn(Box::new(move |result_json: String| {
-        let handle = handle;
-        let payload_ptr = Box::into_raw(Box::new(result_json)) as *mut c_void;
-        let call_rc =
-            unsafe { napi_call_threadsafe_function(handle.raw(), payload_ptr, NAPI_TSFN_BLOCKING) };
+        let payload_ptr = Box::into_raw(Box::new(PromiseResolution {
+            deferred: deferred_addr as NapiDeferred,
+            payload: result_json,
+        })) as *mut c_void;
+        let call_rc = unsafe {
+            napi_call_threadsafe_function(shared_tsfn.raw(), payload_ptr, NAPI_TSFN_NONBLOCKING)
+        };
         if call_rc != NAPI_OK {
-            // 若主线程引擎已销毁，自行回收载荷内存防止泄漏
-            let _ = unsafe { Box::from_raw(payload_ptr as *mut String) };
+            // 若主线程引擎已销毁或关闭，立即回收载荷内存并从全局表剔除失效 TSFN 防止后续误用
+            let _ = unsafe { Box::from_raw(payload_ptr as *mut PromiseResolution) };
+            let mut map = shared_promise_tsfns()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if map
+                .get(&env_key)
+                .is_some_and(|cur| Arc::ptr_eq(cur, &shared_tsfn))
+            {
+                map.remove(&env_key);
+            }
         }
-        // `handle` 在此处 Drop 时自动执行 `napi_release_threadsafe_function`
     }));
 
     promise
@@ -456,12 +515,10 @@ unsafe extern "C" fn napi_invoke_command(env: NapiEnv, info: NapiCallbackInfo) -
     ) != NAPI_OK
         || argc < 1
     {
-        return create_async_promise_dispatch(env, "mini_hbut_invoke_err", |done| {
-            done(
-                r#"{"ok":false,"code":"INVALID_PARAMS","error":"invokeCommand 缺少 command 参数"}"#
-                    .to_string(),
-            );
-        });
+        return create_resolved_promise(
+            env,
+            r#"{"ok":false,"code":"INVALID_PARAMS","error":"invokeCommand 缺少 command 参数"}"#,
+        );
     }
 
     let command = match read_js_string(env, argv[0]) {
@@ -473,9 +530,7 @@ unsafe extern "C" fn napi_invoke_command(env: NapiEnv, info: NapiCallbackInfo) -
                 "error": err
             })
             .to_string();
-            return create_async_promise_dispatch(env, "mini_hbut_invoke_err", move |done| {
-                done(msg);
-            });
+            return create_resolved_promise(env, &msg);
         }
     };
 
@@ -490,7 +545,12 @@ unsafe extern "C" fn napi_invoke_command(env: NapiEnv, info: NapiCallbackInfo) -
         "{}".to_string()
     };
 
-    create_async_promise_dispatch(env, "mini_hbut_invoke_command", move |done| {
+    // 高频后台日志/统计写入与纯内存查询走零跨线程同步就地结算快路径（#1523）
+    if let Some(fast_json) = try_invoke_command_fast(&command, &args_json) {
+        return create_resolved_promise(env, &fast_json);
+    }
+
+    create_async_promise_dispatch(env, move |done| {
         spawn_invoke_command(command, args_json, done);
     })
 }
@@ -511,12 +571,10 @@ unsafe extern "C" fn napi_dispatch_scheme_request(
     ) != NAPI_OK
         || argc < 1
     {
-        return create_async_promise_dispatch(env, "mini_hbut_scheme_err", |done| {
-            done(
-                r#"{"ok":false,"code":"INVALID_PARAMS","error":"dispatchSchemeRequest 缺少 requestJson 参数"}"#
-                    .to_string(),
-            );
-        });
+        return create_resolved_promise(
+            env,
+            r#"{"ok":false,"code":"INVALID_PARAMS","error":"dispatchSchemeRequest 缺少 requestJson 参数"}"#,
+        );
     }
 
     let req_json = match read_js_string(env, argv[0]) {
@@ -528,13 +586,11 @@ unsafe extern "C" fn napi_dispatch_scheme_request(
                 "error": err
             })
             .to_string();
-            return create_async_promise_dispatch(env, "mini_hbut_scheme_err", move |done| {
-                done(msg);
-            });
+            return create_resolved_promise(env, &msg);
         }
     };
 
-    create_async_promise_dispatch(env, "mini_hbut_dispatch_scheme", move |done| {
+    create_async_promise_dispatch(env, move |done| {
         spawn_dispatch_scheme_request(req_json, done);
     })
 }
@@ -707,6 +763,41 @@ unsafe extern "C" fn napi_reset_core(env: NapiEnv, _info: NapiCallbackInfo) -> N
     create_js_string(env, r#"{"ok":true}"#)
 }
 
+unsafe extern "C" fn napi_attach_native_scheme_handler(
+    env: NapiEnv,
+    info: NapiCallbackInfo,
+) -> NapiValue {
+    let attached = std::panic::catch_unwind(|| {
+        let mut argc: usize = 2;
+        let mut argv: [NapiValue; 2] = [null_mut(), null_mut()];
+        if napi_get_cb_info(
+            env,
+            info,
+            &mut argc,
+            argv.as_mut_ptr(),
+            null_mut(),
+            null_mut(),
+        ) != NAPI_OK
+            || argc < 2
+            || argv[1].is_null()
+        {
+            return false;
+        }
+        let Ok(web_tag) = read_js_string(env, argv[0]) else {
+            return false;
+        };
+        arkweb_native::attach_native_scheme_handler(env, &web_tag, argv[1]).unwrap_or(false)
+    })
+    .unwrap_or(false);
+
+    let mut out: NapiValue = null_mut();
+    if napi_get_boolean(env, attached, &mut out) == NAPI_OK {
+        out
+    } else {
+        null_mut()
+    }
+}
+
 fn make_method(name: &'static [u8], method: NapiCallback) -> NapiPropertyDescriptor {
     NapiPropertyDescriptor {
         utf8name: name.as_ptr() as *const c_char,
@@ -743,6 +834,10 @@ pub unsafe extern "C" fn napi_register_module_v1(env: NapiEnv, exports: NapiValu
         ),
         make_method(b"registerHostBridge\0", Some(napi_register_host_bridge)),
         make_method(b"resetCore\0", Some(napi_reset_core)),
+        make_method(
+            b"attachNativeSchemeHandler\0",
+            Some(napi_attach_native_scheme_handler),
+        ),
     ];
     let _ = napi_define_properties(env, exports, props.len(), props.as_ptr());
     exports

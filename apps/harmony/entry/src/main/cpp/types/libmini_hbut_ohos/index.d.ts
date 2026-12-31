@@ -22,3 +22,5 @@ export const registerSecretStoreBridge: (
 export const registerHostBridge: (callback: (opJson: string) => string) => string;
 
 export const resetCore: () => string;
+
+export const attachNativeSchemeHandler: (webTag: string, resourceManager: Object) => boolean;
