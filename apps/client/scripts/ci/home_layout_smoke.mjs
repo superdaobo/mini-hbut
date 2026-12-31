@@ -293,6 +293,15 @@ export async function verifyHomeLayouts(scenario) {
           Math.abs(document.querySelector('.app-viewport').offsetHeight - innerHeight) <= 1)
         await tools.settle()
         await verifyVisibility(tools, layout, true)
+        if (layout === 'pocket') {
+          await tools.page.evaluate(() => {
+            document.documentElement.style.setProperty('--app-safe-top', '40px')
+            document.documentElement.style.setProperty('--app-safe-bottom', '30px')
+          })
+          await tools.settle()
+          await verifyVisibility(tools, layout, true)
+          await tools.shot('layouts-pocket-insets')
+        }
       })
     await scenario({ locale: 'en', width: 320, height: 600, at, colorScheme: 'dark',
       settings: { ...settings, homeLayout: layout, visualEffects: 'reduced' } },
