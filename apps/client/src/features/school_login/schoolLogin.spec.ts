@@ -435,4 +435,31 @@ describe('应用中心「首次确认 + 记住此应用」与外部防钓鱼红�
       expect.anything()
     )
   })
+
+  it('湖工游乐场确认成功后只通知容器轮询反馈，不再调用应用中心完成命令', async () => {
+    mockInvoke.mockResolvedValueOnce({ ...detailOk, client_name: '湖工游乐场' })
+    await openSchoolLogin(
+      { requestId: REQUEST_ID, code: CODE },
+      { source: 'app-center', appId: 'mini-hbut-playground', studentId: '2025000001' }
+    )
+    expect(schoolLoginState.phase).toBe('confirm')
+
+    mockInvoke.mockResolvedValueOnce({ ok: true, status: 'approved' })
+    await confirmSchoolLogin()
+
+    expect(schoolLoginState.phase).toBe('idle')
+    expect(mockInvoke).toHaveBeenCalledWith('mini_app_school_login_feedback', {
+      outcome: 'approved'
+    })
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      'app_center_complete_school_login',
+      expect.anything()
+    )
+    expect(mockInvoke.mock.calls.map((call) => call[0])).toEqual([
+      'identity_school_login_detail',
+      'app_center_focus_main_window',
+      'identity_school_login_approve',
+      'mini_app_school_login_feedback'
+    ])
+  })
 })

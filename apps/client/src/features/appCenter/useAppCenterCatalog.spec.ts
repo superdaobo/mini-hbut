@@ -13,7 +13,6 @@ import {
   APP_CENTER_REFRESH_INTERVAL_MS,
   BUILTIN_PLAYGROUND_APP_ID,
   REMOTE_PLAYGROUND_APP_ID,
-  buildBuiltinPlaygroundEntry,
   launchRecommendedApp,
   readCachedAppCenterCatalog,
   resetAppCenterCatalogForTest,
@@ -168,13 +167,10 @@ describe('useAppCenterCatalog SWR 缓存与安全清洗', () => {
       })
     )!
 
-    // 网络请求尚未完成前，首帧已立即可见内置游乐场 + 本地缓存应用（零空白闪烁）
+    // 网络请求尚未完成前，首帧仅展示上次云端缓存（绝无本地内置游乐场）
     expect(loadCatalog).toHaveBeenCalledTimes(1)
     expect(catalog.remoteApps.value.map((a) => a.appId)).toEqual(['forum'])
-    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
-      BUILTIN_PLAYGROUND_APP_ID,
-      'forum'
-    ])
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual(['forum'])
 
     // 后台返回新上架应用列表 → 自动更新响应式列表与持久化缓存
     resolveRemote({
@@ -189,11 +185,11 @@ describe('useAppCenterCatalog SWR 缓存与安全清洗', () => {
     expect(persisted.updatedAtMs).toBe(5000)
     expect(persisted.apps.map((a: AppCenterEntry) => a.appId)).toEqual(['forum', 'campus-wiki'])
 
-    // 后台将全部应用下架（status === 'empty'）→ 远端列表与缓存同步清空，仅保留内置游乐场
+    // 后台将全部应用下架（status === 'empty'）→ 列表与缓存同步清空，显示空状态（绝不回退内置）
     loadCatalog.mockResolvedValueOnce({ status: 'empty', apps: [] })
     await catalog.refresh()
     expect(catalog.remoteApps.value).toEqual([])
-    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([BUILTIN_PLAYGROUND_APP_ID])
+    expect(catalog.visibleApps.value).toEqual([])
     expect(JSON.parse(storage.getItem(APP_CENTER_CATALOG_CACHE_KEY) || '{}').apps).toEqual([])
 
     scope.stop()
@@ -226,11 +222,54 @@ describe('useAppCenterCatalog SWR 缓存与安全清洗', () => {
 
     expect(catalog.status.value).toBe('error')
     expect(catalog.remoteApps.value.map((a) => a.appId)).toEqual(['forum'])
-    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
-      BUILTIN_PLAYGROUND_APP_ID,
-      'forum'
-    ])
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual(['forum'])
 
+    scope.stop()
+  })
+
+  it('端到端契约：上架→落盘缓存→下架返回空→列表/缓存/首页搜索全部清空，网络失败时才保留上次云端缓存', async () => {
+    const remotePlayground: AppCenterEntry = {
+      appId: REMOTE_PLAYGROUND_APP_ID,
+      name: '湖工游乐场',
+      description: '校园休闲小游戏与漂流瓶',
+      iconUrl: '',
+      launchUrl: 'https://playground.xn--vhq74jc2fzpchter27a.com/',
+      allowedOrigins: ['https://playground.xn--vhq74jc2fzpchter27a.com'],
+      loginMode: 'none',
+      source: 'manual',
+      casdoorClientId: '',
+      updatedAt: 1760000300
+    }
+    const storage = createMemoryStorage()
+    const loadCatalog = vi
+      .fn<() => Promise<AppCenterCatalogResult>>()
+      .mockResolvedValueOnce({ status: 'remote', apps: [remotePlayground] })
+
+    const scope = effectScope()
+    const catalog = scope.run(() =>
+      useAppCenterCatalog({ role: 'student', storage, loadCatalog })
+    )!
+    await flushMicrotasks()
+
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([REMOTE_PLAYGROUND_APP_ID])
+    expect(JSON.parse(storage.getItem(APP_CENTER_CATALOG_CACHE_KEY) || '{}').apps).toHaveLength(1)
+
+    // 管理员下架游乐场，云端返回 apps: []（status = empty）
+    loadCatalog.mockResolvedValueOnce({ status: 'empty', apps: [] })
+    await catalog.refresh({ force: true })
+    expect(catalog.visibleApps.value).toEqual([])
+    expect(JSON.parse(storage.getItem(APP_CENTER_CATALOG_CACHE_KEY) || '{}').apps).toEqual([])
+
+    // 下架后重启 App：即使本地只剩空快照，也绝不再冒出游乐场
+    resetAppCenterCatalogForTest()
+    const loadAfterRestart = vi.fn().mockResolvedValue({ status: 'error', apps: [], reason: 'timeout' })
+    const scope2 = effectScope()
+    const catalogAfterRestart = scope2.run(() =>
+      useAppCenterCatalog({ role: 'student', storage, loadCatalog: loadAfterRestart })
+    )!
+    await flushMicrotasks()
+    expect(catalogAfterRestart.visibleApps.value).toEqual([])
+    scope2.stop()
     scope.stop()
   })
 
@@ -244,8 +283,8 @@ describe('useAppCenterCatalog SWR 缓存与安全清洗', () => {
             ...casdoorForumApp,
             client_secret: secretMarker,
             token: secretMarker,
-            isBuiltin: true,
-            builtinTargetView: 'grades'
+            isBuiltin: false,
+            builtinTargetView: undefined
           },
           {
             ...casdoorForumApp,
@@ -268,6 +307,11 @@ describe('useAppCenterCatalog SWR 缓存与安全清洗', () => {
           {
             ...casdoorForumApp,
             appId: BUILTIN_PLAYGROUND_APP_ID
+          },
+          {
+            ...casdoorForumApp,
+            appId: 'fake-builtin-flag',
+            isBuiltin: true
           }
         ]
       })
@@ -353,18 +397,36 @@ describe('useAppCenterCatalog 5 分钟定时刷新、切前台节流与卸载清
   })
 })
 
-describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份过滤', () => {
-  it('内置「湖工游乐场」具备完整名称与 11 款小游戏/积分/漂流瓶简介', () => {
-    const entry = buildBuiltinPlaygroundEntry()
-    expect(entry.appId).toBe(BUILTIN_PLAYGROUND_APP_ID)
-    expect(entry.name).toBe('湖工游乐场')
-    expect(entry.isBuiltin).toBe(true)
-    expect(entry.builtinTargetView).toBe('more')
-    expect(entry.source).toBe('builtin')
-    expect(entry.loginMode).toBe('builtin')
-    expect(entry.description).toContain('11')
-    expect(entry.description).toContain('积分')
-    expect(entry.description).toContain('漂流瓶')
+describe('useAppCenterCatalog 纯云端目录（零本地兜底）、App Store 合规与教师身份过滤', () => {
+  it('旧缓存或接口伪造内置游乐场条目一律被过滤，无远端数据时 visibleApps 为空', async () => {
+    const storage = createMemoryStorage({
+      [APP_CENTER_CATALOG_CACHE_KEY]: JSON.stringify({
+        updatedAtMs: 1000,
+        apps: [
+          {
+            app_id: BUILTIN_PLAYGROUND_APP_ID,
+            name: '湖工游乐场',
+            launch_url: 'https://playground.example.com/',
+            allowed_origins: ['https://playground.example.com'],
+            source: 'builtin'
+          },
+          {
+            ...casdoorForumApp,
+            app_id: casdoorForumApp.appId,
+            appId: undefined,
+            isBuiltin: true,
+            builtinTargetView: 'more'
+          }
+        ]
+      })
+    })
+    const loadCatalog = vi.fn().mockResolvedValue({ status: 'empty', apps: [] })
+    const scope = effectScope()
+    const catalog = scope.run(() => useAppCenterCatalog({ role: 'student', storage, loadCatalog }))!
+    expect(catalog.visibleApps.value).toEqual([])
+    await flushMicrotasks()
+    expect(catalog.visibleApps.value).toEqual([])
+    scope.stop()
   })
 
   it('App Store 合规审核模式（未登录/演示会话）隐藏游乐场与远端应用；真实已登录会话正常展示', async () => {
@@ -393,7 +455,6 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     )!
     await flushMicrotasks()
 
-    expect(catalog.builtinPlayground.value).toBeNull()
     expect(catalog.visibleApps.value).toEqual([])
 
     // 演示账号同样保持全空隐藏
@@ -404,15 +465,12 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     // 真实已验证学生会话放开展示
     session.value = { isLoggedIn: true, isDemoSession: false }
     await nextTick()
-    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
-      BUILTIN_PLAYGROUND_APP_ID,
-      'forum'
-    ])
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual(['forum'])
 
     scope.stop()
   })
 
-  it('教师模式过滤依赖学生学籍的 Casdoor OIDC 应用，保留内置游乐场与免登录公共应用', async () => {
+  it('教师模式过滤依赖学生学籍的 Casdoor OIDC 应用，仅保留免登录公共应用（不补内置游乐场）', async () => {
     const role = ref('student')
     const storage = createMemoryStorage()
     const loadCatalog = vi.fn().mockResolvedValue({
@@ -431,23 +489,16 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     await Promise.resolve()
     await nextTick()
 
-    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
-      BUILTIN_PLAYGROUND_APP_ID,
-      'forum',
-      'campus-wiki'
-    ])
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual(['forum', 'campus-wiki'])
 
     role.value = 'teacher'
     await nextTick()
-    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
-      BUILTIN_PLAYGROUND_APP_ID,
-      'campus-wiki'
-    ])
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual(['campus-wiki'])
 
     scope.stop()
   })
 
-  it('远端网页游乐场上架时顶替内置老入口避免同名误点，下架或失效后自动回退内置入口', async () => {
+  it('远端网页游乐场上架时正常展示；下架或返回空列表后彻底消失，绝不回退本地内置入口', async () => {
     const remotePlayground: AppCenterEntry = {
       ...publicWikiApp,
       appId: REMOTE_PLAYGROUND_APP_ID,
@@ -461,7 +512,6 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     const loadCatalog = vi.fn()
       .mockResolvedValueOnce({ status: 'remote', apps: [remotePlayground, publicWikiApp] })
       .mockResolvedValueOnce({ status: 'remote', apps: [publicWikiApp] })
-      .mockResolvedValueOnce({ status: 'remote', apps: [publicWikiApp, { ...remotePlayground, launchUrl: 'http://insecure.invalid/' }] })
     const scope = effectScope()
     const catalog = scope.run(() => useAppCenterCatalog({ role: 'student', storage, loadCatalog }))!
     await Promise.resolve()
@@ -483,20 +533,14 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     expect(outcome).toBe('external')
     expect(openExternalUrl).toHaveBeenCalledWith('https://playground.xn--vhq74jc2fzpchter27a.com/')
 
-    // 下架清空：自动回退内置老入口
+    // 下架清空：游乐场卡片彻底消失，只剩云端仍上架的 campus-wiki
     await catalog.refresh({ force: true })
-    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
-      BUILTIN_PLAYGROUND_APP_ID,
-      'campus-wiki'
-    ])
-    expect(catalog.visibleApps.value.map((a) => a.appId).filter((id) => id === BUILTIN_PLAYGROUND_APP_ID)).toHaveLength(1)
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual(['campus-wiki'])
 
-    // 远端下发非 HTTPS 非法地址被拒绝，同样回退内置老入口
+    // 云端连 campus-wiki 也下架（返回空数组）：显示纯空列表
+    loadCatalog.mockResolvedValueOnce({ status: 'empty', apps: [] })
     await catalog.refresh({ force: true })
-    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
-      BUILTIN_PLAYGROUND_APP_ID,
-      'campus-wiki'
-    ])
+    expect(catalog.visibleApps.value).toEqual([])
     scope.stop()
   })
 
@@ -541,21 +585,20 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     expect(openExternalUrl).not.toHaveBeenCalled()
   })
 
-  it('launchRecommendedApp 区分内置游乐场直达导航与远端桌面窗口/系统浏览器降级', async () => {
+  it('launchRecommendedApp 拒绝本地内置游乐场导航，仅启动远端桌面窗口/系统浏览器', async () => {
     const navigate = vi.fn()
     const openWindow = vi.fn().mockResolvedValueOnce({ ok: true })
     const openExternalUrl = vi.fn().mockResolvedValue(true)
     const notify = vi.fn()
 
-    // 1) 内置游乐场 → navigate('more')
-    const builtinOutcome = await launchRecommendedApp(buildBuiltinPlaygroundEntry(), {
-      navigate,
-      openWindow,
-      openExternalUrl,
-      notify
-    })
-    expect(builtinOutcome).toBe('builtin')
-    expect(navigate).toHaveBeenCalledWith('more')
+    const builtinOutcome = await launchRecommendedApp({
+      ...casdoorForumApp,
+      appId: BUILTIN_PLAYGROUND_APP_ID,
+      isBuiltin: true,
+      builtinTargetView: 'more'
+    }, { navigate, openWindow, openExternalUrl, notify })
+    expect(builtinOutcome).toBe('invalid')
+    expect(navigate).not.toHaveBeenCalled()
     expect(openWindow).not.toHaveBeenCalled()
 
     // 2) 桌面 Tauri → app_center_open_window
@@ -586,15 +629,21 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     expect(openExternalUrl).toHaveBeenCalledWith('https://forum.hbut.site/')
   })
 
-  it('首页内置游乐场卡在桌面/移动 Tauri 原生环境打开新游乐场容器，纯 Web 保留老面板导航', async () => {
+  it('已上架远端游乐场在桌面/移动 Tauri 原生环境打开受控容器，使用云端下发的 URL 与域名白名单', async () => {
     const navigate = vi.fn()
     const openMiniAppContainer = vi.fn().mockResolvedValue({ ok: true })
     const openWindow = vi.fn()
     const openExternalUrl = vi.fn().mockResolvedValue(true)
     const notify = vi.fn()
-    const builtin = buildBuiltinPlaygroundEntry()
+    const remotePlayground = {
+      ...casdoorForumApp,
+      appId: REMOTE_PLAYGROUND_APP_ID,
+      name: '湖工游乐场',
+      launchUrl: 'https://playground.xn--vhq74jc2fzpchter27a.com/',
+      allowedOrigins: ['https://playground.xn--vhq74jc2fzpchter27a.com']
+    }
 
-    const desktopOutcome = await launchRecommendedApp(builtin, {
+    const desktopOutcome = await launchRecommendedApp(remotePlayground, {
       navigate,
       isDesktopTauri: () => true,
       isMobileTauri: () => false,
@@ -606,14 +655,14 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     expect(desktopOutcome).toBe('window')
     expect(openMiniAppContainer).toHaveBeenCalledWith({
       appId: 'mini-hbut-playground',
-      title: builtin.name,
+      title: '湖工游乐场',
       launchUrl: 'https://playground.xn--vhq74jc2fzpchter27a.com/',
       allowedOrigins: ['https://playground.xn--vhq74jc2fzpchter27a.com']
     })
     expect(navigate).not.toHaveBeenCalled()
 
     openMiniAppContainer.mockClear()
-    const mobileOutcome = await launchRecommendedApp(builtin, {
+    const mobileOutcome = await launchRecommendedApp(remotePlayground, {
       navigate,
       isDesktopTauri: () => false,
       isMobileTauri: () => true,
@@ -627,7 +676,7 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     expect(navigate).not.toHaveBeenCalled()
 
     openMiniAppContainer.mockClear()
-    const webOutcome = await launchRecommendedApp(builtin, {
+    const webOutcome = await launchRecommendedApp(remotePlayground, {
       navigate,
       isDesktopTauri: () => false,
       isMobileTauri: () => false,
@@ -636,8 +685,9 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
       openExternalUrl,
       notify
     })
-    expect(webOutcome).toBe('builtin')
-    expect(navigate).toHaveBeenCalledWith('more')
+    expect(webOutcome).toBe('external')
+    expect(openExternalUrl).toHaveBeenCalledWith('https://playground.xn--vhq74jc2fzpchter27a.com/')
+    expect(navigate).not.toHaveBeenCalled()
     expect(openMiniAppContainer).not.toHaveBeenCalled()
   })
 })

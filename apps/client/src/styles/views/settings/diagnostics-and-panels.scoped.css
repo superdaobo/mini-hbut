@@ -616,3 +616,22 @@
     justify-content: center;
   }
 }
+
+/* Structured diagnostics only: preserve the boot panel and other Settings surfaces. */
+.diagnostic-filters, .diagnostic-summary { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem }
+.diagnostic-filters label { display:inline-flex; align-items:center; gap:.3rem }
+.diagnostic-filters select,.diagnostic-filters input[type=search] { font:inherit; color:var(--ui-text); background:var(--ui-surface); border:1px solid var(--ui-muted); border-radius:.4rem; padding:.35rem; max-width:100% }
+.diagnostic-summary { width:100%; cursor:pointer; text-align:start; background:none; border:0; font:inherit; color:inherit; padding:.2rem }
+.diagnostic-summary .debug-message { flex-basis:100% }
+.diagnostic-detail { padding:.45rem; overflow-wrap:anywhere }
+.diagnostic-detail pre { white-space:pre-wrap; word-break:break-word; font-size:.8rem; margin:.35rem 0 }
+
+.debug-shell h3 { white-space: nowrap; flex-shrink: 0; margin: 0; font-size: 1.15rem; color: var(--ui-text); }
+.debug-intro { color: var(--ui-muted); margin: 0; font-size: .9rem; line-height: 1.5; }
+.debug-primary-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; max-width: 30rem; }
+.debug-primary-actions button { min-width: 0; min-height: 44px; white-space: nowrap; }
+.diagnostic-disclosure { border-top: 1px solid color-mix(in srgb,var(--ui-muted) 25%,transparent); padding-top: .75rem; }
+.diagnostic-disclosure summary { cursor: pointer; color: var(--ui-muted); font-size: .85rem; padding: .4rem 0; }
+.diagnostic-disclosure .diagnostic-filters { margin-block: .6rem; }
+.debug-advanced { margin-block: .4rem; }
+.diagnostic-summary .debug-message { flex: 1 1 8rem; }

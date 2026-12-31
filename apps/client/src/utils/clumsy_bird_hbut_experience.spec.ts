@@ -97,33 +97,26 @@ describe('clumsy_bird_hbut experience contract', () => {
   })
 
   it('uses campus themed text without emoji badges in the shell and canvas prompts', () => {
-    const mainSource = readClumsyBirdSource('main.js')
-    const gameSource = readClumsyBirdSource('game/FlappyGame.js')
-
-    expect(mainSource).toContain('笨鸟先飞 · 湖工飞行训练')
-    expect(mainSource).toContain('排行榜')
-    expect(gameSource).toContain('穿过南湖与图书馆')
-    expect(gameSource).toContain('点按屏幕起飞')
-    expect(`${mainSource}\n${gameSource}`).not.toMatch(/[🐦🏆👆]/u)
+    const source = readClumsyBirdSource('main.js')
+    expect(source).toContain('夜航南湖')
+    expect(source).toContain('书廊 → 柳岸 → 钟楼')
+    expect(source).toContain("board:'classic'")
+    expect(source).not.toMatch(/[🐦🏆👆]/u)
   })
 
   it('starts a fresh SDK run when a new flight starts', () => {
-    const mainSource = readClumsyBirdSource('main.js')
-
-    // 迁移后：run 由 SDK 管理，首次 flap（state → playing）开新一局（run_id 由 SDK 生成）
-    expect(mainSource).toContain('let run = sdkGame.startRun()')
-    expect(mainSource).toMatch(/state === 'playing'[\s\S]*run = sdkGame\.startRun\(\{ replaceActive: true \}\)/)
-
-    const gameOverBlock = mainSource.match(/game\.onGameOver = \(data\) => \{([\s\S]*?)\n  \}/)?.[1] || ''
-    expect(gameOverBlock).not.toContain('startRun(')
+    const s = readClumsyBirdSource('main.js')
+    expect(s).toMatch(/function fly\(\).*?intro[\s\S]*?sdk\.startRun\(\{replaceActive:true\}\)/)
+    expect(s.match(/\.finish\(/g)).toHaveLength(1)
+    expect(s).toContain('current.finish(resultOf(s,Math.max(prior,best)))')
   })
 
   it('keeps compact mobile controls readable in the header', () => {
-    const styleSource = readClumsyBirdSource('style.css')
-
-    expect(styleSource).toContain('minmax(0, 1fr)')
-    expect(styleSource).toContain('white-space: nowrap')
-    expect(styleSource).toContain('touch-action: none')
+    const css = readClumsyBirdSource('style.css')
+    const kit = fs.readFileSync(path.join(rootDir,'website/playground-kit/tokens.css'),'utf8')
+    expect(css).toMatch(/canvas\s*\{[^}]*touch-action:\s*none/)
+    expect(kit).toMatch(/--pg-hit-min:\s*44px/)
+    expect(kit).toMatch(/min-height:\s*var\(--pg-hit-min\)/)
   })
 
   it('calculates one portrait canvas layout with high-DPI backing pixels', () => {
@@ -170,11 +163,12 @@ describe('clumsy_bird_hbut experience contract', () => {
   })
 
   it('uses an embedded portrait shell without fixed-body double scaling', () => {
-    const styleSource = readClumsyBirdSource('style.css')
-
-    expect(styleSource).not.toMatch(/body\s*\{[^}]*position:\s*fixed/s)
-    expect(styleSource).not.toContain('clamp(')
-    expect(styleSource).toContain('aspect-ratio: 2 / 3')
+    const css = readClumsyBirdSource('style.css')
+    const kit = fs.readFileSync(path.join(rootDir,'website/playground-kit/stage.js'),'utf8')
+    expect(css).not.toMatch(/body\s*\{[^}]*position:\s*fixed/s)
+    expect(kit).toContain('visualViewport')
+    expect(kit).toContain('safe.w-8)/width')
+    expect(kit).toMatch(/Math\.max\(0,bottom-y0\)\/height/)
   })
 
   it('uses bounded progressive difficulty helpers', () => {

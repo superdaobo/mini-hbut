@@ -1,540 +1,99 @@
+import '../../../../playground-kit/tokens.css'
 import './style.css'
-import {
-  LEVELS,
-  createInitialMinerState,
-  fireHook,
-  restartMinerGame,
-  stepMinerGame
-} from './game/miner.js'
-import { MiniHBUTGame, readLegacyModuleContext } from '../../../_sdk/src/index.js'
-import { HBUT_MINER_ADAPTER } from './utils/game_sdk_adapter.js'
-
-const MODULE_ID = 'hbut_miner'
-const app = document.getElementById('app')
-
-// SDK 句柄：同步创建（Host 握手 / ticket 兑换在后台进行），不阻塞渲染与玩法
-const sdkGame = MiniHBUTGame.create({ gameId: MODULE_ID, adapter: HBUT_MINER_ADAPTER })
-// 同步预判能力：有 ticket 或旧版上下文（student_id + rank_api）时为 true，与旧 canUseGameRank 一致
-let rankEnabled = sdkGame.capabilities.canSubmit
-let leaderboardAvailable = sdkGame.capabilities.leaderboard
-
-// 班级上下文只用于选择默认榜单 scope（展示用途，不参与身份判定）
-const launchContext = readLegacyModuleContext({ gameId: MODULE_ID })
-
-let state = createInitialMinerState()
-let lastFrame = performance.now()
-let canvas
-let ctx
-// run 生命周期由 SDK 管理（run_id 生成、幂等、降级、pending 重试）
-let run = sdkGame.startRun()
-let lastTerminalStatus = ''
-let retryAvailable = false // 仅 SDK 判定 retryable 的失败才给「点此重试」入口
-let currentLeaderboardScope = launchContext.className ? 'class' : 'school'
-let leaderboardRequestId = 0
-
-function syncViewport() {
-  const viewportHeight = window.visualViewport?.height || window.innerHeight || document.documentElement.clientHeight
-  document.documentElement.style.setProperty('--module-vh', `${viewportHeight * 0.01}px`)
-  resizeCanvas()
-  notifyHostHeight()
+import icon from './assets/sonar.svg'
+import {createSafeStage,createHUD,createFixedLoop,createAudio,installDebug} from '../../../../playground-kit/index.js'
+import {MiniHBUTGame} from '../../../_sdk/src/index.js'
+import {HBUT_MINER_ADAPTER} from './utils/game_sdk_adapter.js'
+import {W,H,AX,AY,HOME,LAST,defaults,limits,makeDive,resultOf} from './game/dive.js'
+import {renderer} from './game/art.js'
+const MODULE_ID='hbut_miner',q=new URLSearchParams(location.search),root=document.querySelector('#app')
+const test=['127.0.0.1','localhost','[::1]'].includes(location.hostname)&&q.get('debug')==='1',manual=test&&q.get('manual_clock')==='1'
+const host=q.get('host_origin'),embedded=parent!==window
+const trusted=!test&&((embedded&&host&&host!=='null'&&host!=='*')||(location.protocol==='https:'&&q.has('rank_api')&&q.has('student_id')))
+const sdkGame=trusted?MiniHBUTGame.create({ gameId: MODULE_ID, adapter: HBUT_MINER_ADAPTER }):null
+const hud=createHUD(root,{gameName:'深潜寻宝'}),audio=createAudio(),controls=document.createElement('div')
+controls.className='deck-controls';controls.dataset.pgControls='';controls.innerHTML='<button type="button" data-pg-action="dive" id="launch"><b>开始</b></button><button type="button" data-pg-action="charge" id="blast">清障</button>'
+root.append(controls)
+const stage=createSafeStage(root,{gameId:'hbut_miner',width:W,height:H}),canvas=document.createElement('canvas');canvas.setAttribute('aria-label','摇摆钩爪：轻点下钩，钩住废石时可以清障');stage.element.append(canvas)
+const intro=document.createElement('div');intro.className='dive-cover';intro.innerHTML='<b>点按画面，放下钩爪</b>';stage.element.append(intro)
+const readout=document.createElement('aside');readout.className='cargo-gauge';readout.innerHTML='<div><b></b></div>';root.append(readout)
+const action=controls.querySelector('#launch'),blast=controls.querySelector('#blast'),tune={...defaults}
+const draw=renderer(canvas,document.documentElement.dataset.pgTheme==='light',matchMedia('(prefers-reduced-motion:reduce)').matches)
+let game,debug,run,generation=0,hudKey='',draws=0,boardSeq=0,pending
+const s=()=>game.state
+const loop=createFixedLoop({update:dt=>{game.tick(dt);update()},render:()=>render()})
+function render(){draws++;draw(s())}
+function update(force=false){
+ const v=s(),key=[v.phase,v.level,v.score,Math.ceil(v.timeLeft),v.hook.mode,v.hook.cargo?.type,v.bombs,v.combo].join('|');if(!force&&key===hudKey)return;hudKey=key
+ const idle=v.hook.mode==='swing',stone=v.hook.cargo?.type==='stone'
+ const clue=v.phase==='intro'?'24 层调查 · 点按下钩':stone?'废石拖慢收绳，可用清障':idle?'看摆线 · 点击下钩':v.hook.mode==='out'?'正在下探':'正在收绳'
+ hud.element.style.setProperty('--cargo-progress',String(Math.min(1,v.stageScore/v.target)))
+ hud.update({phase:v.phase,score:v.score,level:'第 '+v.level+' 层 · '+Math.ceil(v.timeLeft)+'s · 目标 '+v.target,hint:''})
+ controls.hidden=['result','paused'].includes(v.phase);intro.hidden=v.phase!=='intro'
+ action.firstElementChild.textContent=v.phase==='intro'?'开始':idle?'下钩':'收绳'
+ action.setAttribute('aria-disabled',String(v.phase==='playing'&&!idle));blast.disabled=v.phase!=='playing'||!stone||v.bombs<=0
+ blast.textContent='清障 ×'+v.bombs
+ readout.querySelector('b').textContent=v.phase==='intro'?'目标 '+v.target:'收获 '+v.stageScore+' / '+v.target
 }
-
-function notifyHostHeight() {
-  if (typeof window === 'undefined' || window.parent === window) return
-  requestAnimationFrame(() => {
-    const height = Math.max(
-      document.documentElement.scrollHeight,
-      document.documentElement.offsetHeight,
-      document.body.scrollHeight,
-      document.body.offsetHeight,
-      window.visualViewport?.height || 0
-    )
-    window.parent.postMessage(
-      {
-        type: 'mini-hbut:module-size',
-        moduleId: MODULE_ID,
-        module_id: MODULE_ID,
-        height
-      },
-      '*'
-    )
-  })
+function reset(opts={}){
+ generation++;boardSeq++;run=null;pending=null;const seed=Number.isSafeInteger(opts.seed)?opts.seed:crypto.getRandomValues(new Uint32Array(1))[0]
+ game=makeDive(seed,tune,event);hud.clearOverlay();loop.pause();update(true);render();debug?.emit('restart',{seed})
 }
-
-function formatTime(ms) {
-  return Math.max(0, Math.ceil(ms / 1000))
+function go(){if(s().phase!=='intro')return;void audio.unlock();audio.play('tap');game.start();if(sdkGame)run=sdkGame.startRun({replaceActive:true});update(true);if(!manual)loop.start()}
+function event(type,d){if(type==='level'&&!game)return
+ if(type==='caught')audio.play('good',.45)
+ if(type==='input'&&d.kind==='drop')audio.play('tap',.4)
+ if(type==='resonance'){hud.combo('青瓷共振 +'+d.bonus);audio.play('combo',.6)}
+ if(type==='blast'){hud.combo('废石清除');audio.play('fail',.35)}
+ if(type==='reveal'){hud.combo('发现封存宝匣');audio.play('good',.7)}
+ if(type==='level'&&d.level>1){hud.combo('下潜至第 '+d.level+' 舱');audio.play('win',.6)}
+ if(type==='phase'&&d.phase==='result')finish()
+ debug?.emit(type,d)
 }
-
-function statusText() {
-  if (state.status === 'won') return '全部通关'
-  if (state.status === 'lost') return '时间耗尽'
-  if (state.hook.mode === 'extending') return '吊钩下探'
-  if (state.hook.mode === 'returning') return state.hook.carrying ? '正在回收' : '空钩返回'
-  return `${state.levelName} 瞄准中`
+function pause(why){if(s().phase!=='playing')return;s().phase='paused';loop.pause();update(true);hud.showPause(why==='host'?'返回前先暂停；可继续或返回大厅。':'钩爪和倒计时已停，继续后从原处下潜。');debug.emit('pause',{reason:why})}
+function resume(){if(s().phase!=='paused')return;hud.clearOverlay();s().phase='playing';update(true);debug.emit('phase',{phase:'playing'});if(!manual)loop.resume()}
+function finish(){const v=s(),own=generation;loop.pause();update(true)
+ hud.showResult({title:'第 '+v.level+' 层',score:v.score,reason:''})
+ const summary=root.querySelector('[data-pg-summary]'),msg=document.createElement('p');msg.className='receipt';summary.append(msg)
+ if(!sdkGame||!run){msg.textContent='';return}
+ const active=run;msg.textContent='…'
+ const apply=r=>{if(own!==generation||active!==run)return;msg.textContent=r?.uploaded?'✓ 已结算':r?.retryable?'待确认':'未上传'
+   pending=r?.retryable?()=>active.retry().then(apply):null;debug.emit('settled',{confirmed:!!r?.uploaded})}
+ active.finish(resultOf(v)).then(apply).catch(()=>{if(own===generation)msg.textContent='待确认'})
 }
-
-function renderShell() {
-  app.innerHTML = `
-    <main class="miner-shell">
-      <section class="top-strip" aria-label="矿工状态">
-        <div>
-          <span>关卡</span>
-          <strong data-level>1/${LEVELS.length}</strong>
-        </div>
-        <div>
-          <span>得分</span>
-          <strong data-score>0</strong>
-        </div>
-        <div>
-          <span>目标</span>
-          <strong data-target>0</strong>
-        </div>
-        <div>
-          <span>时间</span>
-          <strong data-time>0s</strong>
-        </div>
-      </section>
-
-      <section class="scene-panel" aria-label="湖工矿区">
-        <canvas id="miner-canvas" aria-label="湖工矿工游戏画面"></canvas>
-      </section>
-
-      <section class="status-panel" aria-live="polite">
-        <div>
-          <p class="kicker">湖工矿工</p>
-          <h1 data-status>${statusText()}</h1>
-          <p class="level-name" data-level-name></p>
-        </div>
-        <div class="progress-card">
-          <span>进度</span>
-          <strong data-progress>0%</strong>
-        </div>
-      </section>
-
-      <section class="control-panel">
-        <button id="launch-button" class="primary-action" type="button">发射吊钩</button>
-        <button id="restart-button" class="secondary-action" type="button">重新开始</button>
-        ${leaderboardAvailable ? '<button id="leaderboard-button" class="secondary-action" type="button">排行榜</button>' : ''}
-      </section>
-
-      <div id="submit-status" class="submit-status" aria-live="polite"></div>
-
-      <section class="log-panel" aria-label="矿区记录">
-        <div class="log-heading">
-          <strong>矿区记录</strong>
-          <span data-count></span>
-        </div>
-        <ol data-log></ol>
-      </section>
-    </main>
-
-    ${leaderboardAvailable ? `
-    <div class="leaderboard-overlay" id="leaderboard-overlay" style="display:none">
-      <div class="leaderboard-modal">
-        <div class="leaderboard-header">
-          <h2>🏆 排行榜</h2>
-          <button class="leaderboard-close" id="leaderboard-close" type="button">&times;</button>
-        </div>
-        <div class="leaderboard-tabs">
-          <button class="tab-btn ${currentLeaderboardScope === 'class' ? 'active' : ''}" data-scope="class" type="button">班级榜</button>
-          <button class="tab-btn ${currentLeaderboardScope === 'school' ? 'active' : ''}" data-scope="school" type="button">全校榜</button>
-          <button class="tab-btn ${currentLeaderboardScope === 'class_total' ? 'active' : ''}" data-scope="class_total" type="button">班级总分榜</button>
-        </div>
-        <div class="leaderboard-content" id="leaderboard-content">
-          <div class="leaderboard-loading">加载中...</div>
-        </div>
-      </div>
-    </div>` : ''}
-  `
-
-  canvas = document.getElementById('miner-canvas')
-  ctx = canvas.getContext('2d')
-
-  document.getElementById('launch-button')?.addEventListener('click', launchHook)
-  document.getElementById('restart-button')?.addEventListener('click', () => {
-    state = restartMinerGame(state)
-    // 新一局 = 新 run_id（旧 run 未结算的成绩随旧 run 丢弃，与既有行为一致）
-    run = sdkGame.startRun({ replaceActive: true })
-    lastTerminalStatus = ''
-    retryAvailable = false
-    showSubmitStatus('')
-    lastFrame = performance.now()
-    updateUi()
-  })
-  canvas.addEventListener('pointerdown', (event) => {
-    event.preventDefault()
-    launchHook()
-  })
-  setupLeaderboard()
-  applyRankAvailability()
-
-  resizeCanvas()
+async function board(){const panel=root.querySelector('[data-pg-summary]');if(!panel)return
+ const seq=++boardSeq,old=panel.querySelector('.miner-board');if(old){old.remove();return}
+ const box=document.createElement('div');box.className='miner-board';panel.append(box)
+ if(!sdkGame){box.textContent='练习舱不读取玩家排行；请经已授权的大厅进入。';return}
+ box.textContent='正在查询官方榜…';try{if(pending){const fn=pending;pending=null;await fn()}
+  const rows=await sdkGame.leaderboard({board:'classic',scope:'school',limit:5});if(seq!==boardSeq||!box.isConnected)return
+  box.textContent=rows.success?(rows.entries||[]).slice(0,5).map((e,i)=>(i+1)+'. '+e.display_name+'　'+e.score).join('\n')||'官方暂未记录成绩':'官方榜暂不可用'
+ }catch{if(box.isConnected)box.textContent='官方榜暂不可用'}
 }
-
-/** 排行榜入口跟随最终模式（standalone 时隐藏；DOM 结构不变，仅切 hidden） */
-function applyRankAvailability() {
-  const button = document.getElementById('leaderboard-button')
-  if (button) button.hidden = !leaderboardAvailable
+function exit(){if(embedded&&host){try{const o=new URL(host).origin;if(o===host&&o!=='null'){
+ parent.postMessage({type:'mini-hbut:game-sdk:exit',protocol_version:1,game_id:MODULE_ID},o);return}}catch{}}reset()}
+const primary=()=>s().phase==='intro'?go():game.drop()
+action.addEventListener('click',primary);canvas.addEventListener('pointerdown',e=>{if(e.button===0){e.preventDefault();primary()}});blast.addEventListener('click',()=>game.bomb())
+document.addEventListener('keydown',e=>{if(e.repeat||!['playing','intro'].includes(s().phase))return
+ if(['Space','ArrowDown'].includes(e.code)){e.preventDefault();primary()}else if(e.code==='KeyX'){e.preventDefault();game.bomb()}
+ else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();game.nudge(e.code==='ArrowLeft'?-1:1)}})
+root.addEventListener('pg:action',({detail:d})=>{if(d.action==='pause')pause(d.source);if(d.action==='resume')resume();if(d.action==='restart'){reset();go()}if(d.action==='leaderboard')void board();if(d.action==='exit')exit()})
+function boxes(){
+ const v=s(),m=stage.getMetrics(),r=(id,label,x,y,w,h,kind)=>({id,label,x,y,w,h,kind,inViewport:true})
+ const ent=(id,label,x,y,w,h)=>{const p=stage.toClient(x,y);return r(id,label,p.x,p.y,w*m.scale,h*m.scale,'entity')}
+ const out=[...root.querySelectorAll('[data-pg-action],[data-pg-hud]')].filter(el=>el.getClientRects().length&&el.checkVisibility()).map((el,i)=>{const b=el.getBoundingClientRect();return r('ui'+i,el.textContent,b.x,b.y,b.width,b.height,el.hasAttribute('data-pg-hud')?'hud':'action')})
+ for(const o of v.items)if(!o.taken){const pos=o===v.hook.cargo?v.player:o
+  out.push(ent(o.id,o.type,pos.x-o.r,pos.y-o.r,o.r*2,o.r*2))}
+ if(v.phase!=='intro'){const p=v.player;out.push(ent('tip','钩爪',p.x-12,p.y-11,24,22),
+  ent('rope','整条绳索',Math.min(AX,p.x)-1,Math.min(AY,p.y)-1,Math.abs(AX-p.x)+2,Math.abs(AY-p.y)+2))}
+ return out
 }
-
-/**
- * 提交状态提示：DOM 与文案保持迁移前一致；
- * 仅新增「不可重试」分支（确定性失败不再显示会永远失败的「点此重试」入口）。
- */
-function showSubmitStatus(status, text = '', retryable = true) {
-  const el = document.getElementById('submit-status')
-  if (!el) return
-  switch (status) {
-    case 'uploading':
-      el.textContent = '正在上传成绩...'
-      el.className = 'submit-status uploading'
-      el.onclick = null
-      break
-    case 'success':
-      el.textContent = text || '✓ 成绩已上传'
-      el.className = 'submit-status success'
-      el.onclick = null
-      setTimeout(() => {
-        if (el.classList.contains('success')) {
-          el.textContent = ''
-          el.className = 'submit-status'
-        }
-      }, 3000)
-      break
-    case 'failed':
-      el.textContent = retryable ? '上传失败，点此重试' : text || '本局成绩仅保留在本地'
-      el.className = 'submit-status failed'
-      el.onclick = retryable
-        ? () => {
-            void retrySubmit()
-          }
-        : null
-      break
-    default:
-      el.textContent = ''
-      el.className = 'submit-status'
-      el.onclick = null
-  }
-}
-
-/** 结算后统一更新提交状态（SDK 已把三种模式归一为同一 outcome） */
-function applySubmitOutcome(outcome) {
-  rankEnabled = sdkGame.capabilities.canSubmit
-  leaderboardAvailable = sdkGame.capabilities.leaderboard
-  applyRankAvailability()
-  if (outcome?.success) {
-    retryAvailable = false
-    // standalone（本地记录）时给出 SDK 的中文说明，其余仍是既有的「✓ 成绩已上传」
-    showSubmitStatus('success', outcome.uploaded === false ? outcome.message : '')
-    return
-  }
-  if (outcome?.retryable === true) {
-    retryAvailable = true
-    showSubmitStatus('failed')
-    return
-  }
-  retryAvailable = false
-  showSubmitStatus('failed', outcome?.message || '', false)
-}
-
-async function submitTerminalScore(endedReason) {
-  if (!rankEnabled) return
-  showSubmitStatus('uploading')
-  try {
-    // 数值语义与迁移前逐字一致（main.js 旧 :207-218）：仅 run_id/durationMs 交给 SDK；
-    // maxLevel 是 levelNumber，adapter 的 fromLegacyMaxLevel 负责 -1 得到 metric.value
-    const outcome = await run.finish({
-      score: state.score,
-      maxLevel: state.levelNumber || 1,
-      durationMs: Math.max(0, Date.now() - run.startedAt),
-      moveCount: state.shotCount,
-      endedReason,
-      extra: {
-        levelName: state.levelName || '',
-        targetScore: state.targetScore || 0
-      }
-    })
-    applySubmitOutcome(outcome)
-  } catch (error) {
-    console.warn('[hbut_miner] rank submit failed', error)
-    showSubmitStatus('failed')
-  }
-}
-
-async function retrySubmit() {
-  if (!rankEnabled || !retryAvailable) return
-  showSubmitStatus('uploading')
-  try {
-    // SDK 复用同一 pending payload，保证服务端 content_hash 稳定
-    applySubmitOutcome(await run.retry())
-  } catch (error) {
-    console.warn('[hbut_miner] rank retry failed', error)
-    showSubmitStatus('failed')
-  }
-}
-
-function setupLeaderboard() {
-  const overlay = document.getElementById('leaderboard-overlay')
-  const openBtn = document.getElementById('leaderboard-button')
-  const closeBtn = document.getElementById('leaderboard-close')
-  if (!overlay || !openBtn) return
-  openBtn.addEventListener('click', () => {
-    if (!leaderboardAvailable) return
-    if (overlay) overlay.style.display = 'flex'
-    void loadLeaderboard(currentLeaderboardScope)
-  })
-  closeBtn?.addEventListener('click', () => {
-    if (overlay) overlay.style.display = 'none'
-  })
-  overlay?.addEventListener('click', (event) => {
-    if (event.target === overlay) overlay.style.display = 'none'
-  })
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach((item) => item.classList.remove('active'))
-      btn.classList.add('active')
-      currentLeaderboardScope = btn.dataset.scope || 'class'
-      void loadLeaderboard(currentLeaderboardScope)
-    })
-  })
-}
-
-async function loadLeaderboard(scope) {
-  const requestId = ++leaderboardRequestId
-  const content = document.getElementById('leaderboard-content')
-  if (!content) return
-  content.innerHTML = '<div class="leaderboard-loading">加载中...</div>'
-  try {
-    // SDK 统一榜单读取：verified 走 V2 榜，compatibility 走经典榜，失败自动降级
-    const data = await sdkGame.leaderboard({ scope, limit: 20 })
-    if (requestId !== leaderboardRequestId) return
-    const list = data.entries || []
-    if (!data.success) {
-      content.innerHTML = '<div class="leaderboard-empty"></div>'
-      const box = content.firstElementChild
-      // 服务端文案只允许经 textContent 写入（禁止 innerHTML 插值）
-      if (box) box.textContent = data.message || '排行榜加载失败'
-      return
-    }
-    if (!list.length) {
-      content.innerHTML = '<div class="leaderboard-empty">暂无数据</div>'
-      return
-    }
-    const isClassTotal = scope === 'class_total'
-    content.innerHTML = `<div class="leaderboard-list">${list
-      .map((item, index) => {
-        const rank = item.rank || index + 1
-        // 条目已由 SDK 去 PII 并解析展示名（学号绝不出现在榜单里）
-        const name = item.display_name || (isClassTotal ? '未知班级' : '匿名')
-        const score = isClassTotal ? item.total_score ?? item.score ?? 0 : item.score ?? 0
-        return `<div class="leaderboard-item"><span class="rank-badge">${rank}</span><span class="rank-name">${name}</span><span class="rank-score">${score}</span></div>`
-      })
-      .join('')}</div>`
-  } catch (error) {
-    if (requestId !== leaderboardRequestId) return
-    // 异常文本只允许经 textContent 写入，避免 error.message 被当作 HTML 解释（CodeQL js/xss-through-exception）
-    content.innerHTML = '<div class="leaderboard-error"></div>'
-    const errorBox = content.firstElementChild
-    if (errorBox) errorBox.textContent = `加载失败: ${error?.message || '未知错误'}`
-  }
-}
-
-function launchHook() {
-  state = fireHook(state)
-  updateUi()
-}
-
-function resizeCanvas() {
-  if (!canvas) return
-  const rect = canvas.getBoundingClientRect()
-  const ratio = Math.max(1, Math.min(window.devicePixelRatio || 1, 2))
-  const width = Math.max(1, Math.floor(rect.width * ratio))
-  const height = Math.max(1, Math.floor(rect.height * ratio))
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width
-    canvas.height = height
-  }
-  drawScene()
-}
-
-function worldMetrics() {
-  const width = canvas.width
-  const height = canvas.height
-  const scale = Math.min(width / 430, height / 620)
-  return {
-    width,
-    height,
-    scale,
-    originX: width / 2,
-    originY: 38 * scale
-  }
-}
-
-function toCanvas(point, metrics) {
-  return {
-    x: metrics.originX + point.x * metrics.scale,
-    y: metrics.originY + point.y * metrics.scale
-  }
-}
-
-function drawRoundedRect(x, y, width, height, radius) {
-  const r = Math.min(radius, width / 2, height / 2)
-  ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.arcTo(x + width, y, x + width, y + height, r)
-  ctx.arcTo(x + width, y + height, x, y + height, r)
-  ctx.arcTo(x, y + height, x, y, r)
-  ctx.arcTo(x, y, x + width, y, r)
-  ctx.closePath()
-  ctx.fill()
-}
-
-function drawBackground(metrics) {
-  const gradient = ctx.createLinearGradient(0, 0, 0, metrics.height)
-  gradient.addColorStop(0, '#d9ecff')
-  gradient.addColorStop(0.42, '#eaf4ed')
-  gradient.addColorStop(1, '#c18a50')
-  ctx.fillStyle = gradient
-  ctx.fillRect(0, 0, metrics.width, metrics.height)
-
-  ctx.fillStyle = 'rgba(25, 79, 144, 0.18)'
-  drawRoundedRect(metrics.width * 0.07, metrics.height * 0.14, metrics.width * 0.28, 16 * metrics.scale, 8 * metrics.scale)
-  drawRoundedRect(metrics.width * 0.58, metrics.height * 0.2, metrics.width * 0.32, 18 * metrics.scale, 8 * metrics.scale)
-
-  ctx.fillStyle = '#8cc2e6'
-  ctx.beginPath()
-  ctx.ellipse(metrics.width * 0.26, metrics.height * 0.82, metrics.width * 0.28, 24 * metrics.scale, 0, 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.fillStyle = '#f4d160'
-  drawRoundedRect(metrics.originX - 76 * metrics.scale, 0, 152 * metrics.scale, 24 * metrics.scale, 6 * metrics.scale)
-  ctx.fillStyle = '#164b86'
-  ctx.font = `${12 * metrics.scale}px "Microsoft YaHei", sans-serif`
-  ctx.textAlign = 'center'
-  ctx.fillText('HBUT 矿区吊机', metrics.originX, 17 * metrics.scale)
-}
-
-function itemColor(item) {
-  if (item.type === 'powerup') return '#7c5cff'
-  if (item.type === 'hazard') return '#d85b53'
-  if (item.type === 'bonus') return '#f2b84b'
-  if (item.type === 'heavy') return '#5d6f85'
-  return '#4fb18a'
-}
-
-function drawItems(metrics) {
-  for (const item of state.items) {
-    const center = toCanvas(item, metrics)
-    const radius = item.radius * metrics.scale
-    ctx.fillStyle = itemColor(item)
-    ctx.beginPath()
-    ctx.arc(center.x, center.y, radius, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)'
-    ctx.lineWidth = Math.max(2, 2 * metrics.scale)
-    ctx.stroke()
-
-    ctx.fillStyle = '#102235'
-    ctx.font = `${10 * metrics.scale}px "Microsoft YaHei", sans-serif`
-    ctx.textAlign = 'center'
-    ctx.fillText(String(item.value), center.x, center.y + 3 * metrics.scale)
-  }
-}
-
-function drawHook(metrics) {
-  const radians = (state.hook.angle * Math.PI) / 180
-  const tip = toCanvas(
-    {
-      x: Math.sin(radians) * state.hook.length,
-      y: Math.cos(radians) * state.hook.length
-    },
-    metrics
-  )
-  const base = toCanvas({ x: 0, y: 0 }, metrics)
-
-  ctx.strokeStyle = '#2f4256'
-  ctx.lineWidth = Math.max(3, 3 * metrics.scale)
-  ctx.beginPath()
-  ctx.moveTo(base.x, base.y)
-  ctx.lineTo(tip.x, tip.y)
-  ctx.stroke()
-
-  ctx.fillStyle = '#102235'
-  ctx.beginPath()
-  ctx.arc(base.x, base.y, 7 * metrics.scale, 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.strokeStyle = '#102235'
-  ctx.lineWidth = Math.max(4, 4 * metrics.scale)
-  ctx.beginPath()
-  ctx.arc(tip.x, tip.y + 7 * metrics.scale, 10 * metrics.scale, 0.15 * Math.PI, 0.88 * Math.PI)
-  ctx.stroke()
-
-  if (state.hook.carrying) {
-    ctx.fillStyle = itemColor(state.hook.carrying)
-    ctx.beginPath()
-    ctx.arc(tip.x, tip.y + 20 * metrics.scale, state.hook.carrying.radius * 0.85 * metrics.scale, 0, Math.PI * 2)
-    ctx.fill()
-  }
-}
-
-function drawScene() {
-  if (!ctx || !canvas) return
-  const metrics = worldMetrics()
-  ctx.clearRect(0, 0, metrics.width, metrics.height)
-  drawBackground(metrics)
-  drawItems(metrics)
-  drawHook(metrics)
-}
-
-function updateUi() {
-  app.querySelector('[data-level]').textContent = `${state.levelNumber}/${LEVELS.length}`
-  app.querySelector('[data-score]').textContent = String(state.score)
-  app.querySelector('[data-target]').textContent = String(state.targetScore)
-  app.querySelector('[data-time]').textContent = `${formatTime(state.timeLeftMs)}s`
-  app.querySelector('[data-status]').textContent = statusText()
-  app.querySelector('[data-level-name]').textContent = `第 ${state.levelNumber} 关 · ${state.levelName}`
-  app.querySelector('[data-progress]').textContent = `${Math.min(100, Math.round((state.score / state.targetScore) * 100))}%`
-  app.querySelector('[data-count]').textContent = `第 ${state.levelNumber} 关剩余 ${state.items.length} 件`
-  app.querySelector('[data-log]').innerHTML = state.log.map((item) => `<li>${item}</li>`).join('')
-
-  const launchButton = document.getElementById('launch-button')
-  launchButton.disabled = state.status !== 'aiming' || state.hook.mode !== 'swinging'
-  if (state.status === 'won') launchButton.textContent = '目标达成'
-  else if (state.status === 'lost') launchButton.textContent = '重新开始后挑战'
-  else launchButton.textContent = state.hook.mode === 'swinging' ? '发射吊钩' : '回收中'
-
-  drawScene()
-}
-
-function tick(now) {
-  const delta = now - lastFrame
-  lastFrame = now
-  state = stepMinerGame(state, delta)
-  if ((state.status === 'won' || state.status === 'lost') && state.status !== lastTerminalStatus) {
-    lastTerminalStatus = state.status
-    void submitTerminalScore(state.status === 'won' ? 'won' : 'lost')
-  }
-  updateUi()
-  requestAnimationFrame(tick)
-}
-
-window.addEventListener('resize', syncViewport)
-window.addEventListener('orientationchange', syncViewport)
-window.visualViewport?.addEventListener('resize', syncViewport)
-
-if ('ResizeObserver' in window) {
-  new ResizeObserver(syncViewport).observe(document.documentElement)
-}
-
-renderShell()
-syncViewport()
-updateUi()
-requestAnimationFrame(tick)
-
-// 模式判定（Host 握手 / ticket 兑换）完成后刷新排行可用性：只影响入口显隐，不阻塞玩法
-void sdkGame.ready.then(() => {
-  rankEnabled = sdkGame.capabilities.canSubmit
-  leaderboardAvailable = sdkGame.capabilities.leaderboard
-  applyRankAvailability()
-})
+reset()
+debug=installDebug({gameId:MODULE_ID,version:'survey.1',getState:()=>({...s(),renders:draws}),getHitboxes:boxes,getTuning:()=>({...tune}),
+ setTuning(k,v){if(!limits[k]||v<limits[k][0]||v>limits[k][1])throw RangeError('参数越界');tune[k]=v},
+ restart:reset,command(a){if(a==='start')go();if(a==='drop')game.drop();if(a==='bomb')game.bomb();if(a==='pause')pause('debug');if(a==='resume')resume()}
+},{loop,enabled:test})
+stage.onResize(m=>{const b=root.getBoundingClientRect(),end=m.content.y+m.content.h,available=(controls.hidden?m.safe.y+m.safe.h:controls.getBoundingClientRect().top)-end
+ readout.hidden=true;readout.style.top=(end-b.y+Math.max(2,(available-34)/2))+'px';readout.style.left=(m.content.x-b.x+3)+'px'
+ canvas.width=Math.max(1,Math.round(m.content.w*Math.min(2,m.dpr)));canvas.height=Math.max(1,Math.round(m.content.h*Math.min(2,m.dpr)));render()})
+window.addEventListener('pagehide',()=>{sdkGame?.dispose();debug.destroy();stage.destroy();hud.destroy();audio.destroy();loop.destroy()},{once:true})

@@ -444,23 +444,25 @@ pub(crate) async fn clear_runtime_logs() -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 pub(crate) async fn push_runtime_log(
+    request: tauri::ipc::Request<'_>,
     scope: Option<String>,
     message: String,
     level: Option<String>,
     details: Option<serde_json::Value>,
+    event_id: Option<String>,
 ) -> Result<bool, String> {
-    let scope = scope.unwrap_or_else(|| "Frontend".into());
-    let level = level.unwrap_or_else(|| "info".into());
-    if let Some(d) = details {
-        runtime_log::log_with_details(&level, scope, message, d);
-    } else {
-        match level.as_str() {
-            "error" => runtime_log::log_error(scope, message),
-            "warn" => runtime_log::log_warn(scope, message),
-            "debug" => runtime_log::log_debug(scope, message),
-            _ => runtime_log::log_info(scope, message),
-        }
-    }
+    // 默认 camelCase eventId；兼容已使用 snake_case 的早期桥。两者都没传也标为 web。
+    let snake_id = match request.body() {
+        tauri::ipc::InvokeBody::Json(v) => v.get("event_id").and_then(|v| v.as_str()),
+        _ => None,
+    };
+    runtime_log::log_from_web(
+        level.as_deref().unwrap_or("info"),
+        scope.as_deref().unwrap_or("Frontend"),
+        &message,
+        details,
+        event_id.as_deref().or(snake_id),
+    );
     Ok(true)
 }
 

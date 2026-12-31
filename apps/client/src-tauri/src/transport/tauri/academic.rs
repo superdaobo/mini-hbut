@@ -26,11 +26,15 @@ fn map_error(error: application::ApplicationError) -> String {
 pub(crate) async fn fetch_exams(
     state: State<'_, AppState>,
     semester: Option<String>,
+    trace_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    service(&state)
-        .fetch_exams(semester)
-        .await
-        .map_err(map_error)
+    crate::runtime_log::with_academic_trace(trace_id, async {
+        service(&state)
+            .fetch_exams(semester)
+            .await
+            .map_err(map_error)
+    })
+    .await
 }
 
 #[tauri::command]

@@ -39,6 +39,7 @@ import {
 } from '../utils/identity_token_provider'
 import { installSilentIdentityBootstrapListener } from '../utils/identity_silent_session'
 import { showToast } from '../utils/toast'
+import { autoCheckShellHotfix } from '../utils/shell_hotfix'
 import { setAppStoreSessionVerifier } from '../config/app_store_policy'
 import {
   PRIVACY_CONSENT_ACCEPTED_EVENT,
@@ -118,7 +119,12 @@ export const useAppRuntime = () => {
   state.currentModule.value = startup.initialModule
   if (startup.bootStudentIdHint && !state.studentId.value) state.studentId.value = startup.bootStudentIdHint
   if (startup.skipSplashForFastScheduleBoot) state.showSplash.value = false
-  state.moduleHostSession.value = runtime.navigation.readModuleHostSession()
+  // 仅冷启动直达模块宿主视图时恢复模块会话，普通首页启动不额外拉取 more_modules 模块。
+  if (state.currentView.value === 'more_module_host') {
+    void runtime.navigation.readModuleHostSession()
+      .then((session) => { state.moduleHostSession.value = session })
+      .catch(() => {})
+  }
 
   const handleSplashDismissed = () => {
     state.showSplash.value = false
@@ -327,6 +333,10 @@ export const useAppRuntime = () => {
 
     void runtime.remoteConfig.applyRemoteConfig().finally(runtime.remoteConfig.startRemoteConfigRefresh)
     window.setTimeout(() => void runtime.update.autoCheckUpdate(), 1500)
+    if (import.meta.env.VITE_DIRECT_HOTFIX === '1') {
+      window.setTimeout(() => { if (!runtimeUnmounted) autoCheckShellHotfix() }, 1600)
+      document.addEventListener('visibilitychange', autoCheckShellHotfix)
+    }
     initUsageTracker({ studentId: state.studentId.value })
     startUsageUploadScheduler(() => state.studentId.value)
     void runCampusNetworkAutoLogin({ studentId: state.studentId.value, reason: 'app-boot' })
@@ -432,6 +442,9 @@ export const useAppRuntime = () => {
     window.removeEventListener(REMOTE_CONFIG_MODE_EVENT, handleRemoteModeEvent)
     window.removeEventListener(REMOTE_CONFIG_UPDATED_EVENT, handleRemoteUpdatedEvent)
     window.removeEventListener(PRIVACY_CONSENT_ACCEPTED_EVENT, handlePrivacyConsentAccepted)
+    if (import.meta.env.VITE_DIRECT_HOTFIX === '1') {
+      document.removeEventListener('visibilitychange', autoCheckShellHotfix)
+    }
     // #1146 E1：卸载 online/offline 监听（幂等）
     runtime.session.removeNetworkStateListeners()
     runtime.lifecycle.dispose()

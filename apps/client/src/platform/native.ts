@@ -1,9 +1,9 @@
 import { detectRuntime, getHarmonyBridge, isHarmonyRuntime } from './runtime'
 import { invokeNativeRaw } from './raw_invoke'
 import type { NativeEvent, NativeUnlistenFn, NativeWindowLogicalSize } from './types'
-import { pushDebugLog } from '../utils/debug_logger'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { resolveTestAccountNativeResponse } from '../utils/test_account_fixtures.js'
+import { validTrace } from '../utils/diagnostics/schema'
 
 type InvokeArgs = Record<string, unknown> | undefined
 
@@ -13,6 +13,9 @@ export { isHarmonyRuntime }
  * 判断当前是否运行在 Tauri 容器中。
  */
 export const isTauriRuntime = () => detectRuntime() === 'tauri'
+
+// 仅通知本机启动看门狗。即使在离线演示会话也需要确认界面已显示，此调用不触发联网。
+export const signalShellRendered = () => invokeNativeRaw('shell_hotfix', { action: 'confirm' })
 
 /**
  * 判断当前是否运行在 Capacitor 原生容器中。
@@ -59,6 +62,8 @@ const SILENT_NATIVE_COMMANDS = new Set([
   'module_instance_register',
   'module_instance_unregister',
   'module_instances_clear',
+  'diag_get_runtime_snapshot',
+  'diag_upload_diagnostic_report',
   'push_runtime_log',
   'get_runtime_logs',
   'clear_runtime_logs',
@@ -73,6 +78,42 @@ const SILENT_NATIVE_COMMANDS = new Set([
   'request_widget_refresh'
 ])
 
+const TRACE_ID_NATIVE_COMMANDS = new Set([
+  'sync_grades',
+  'sync_schedule',
+  'fetch_exams',
+  'fetch_ranking',
+  'fetch_student_info',
+  'fetch_personal_login_access_info',
+  'fetch_classrooms',
+  'fetch_training_plan_options',
+  'fetch_training_plan_jys',
+  'fetch_training_plan_courses',
+  'fetch_calendar_data',
+  'fetch_academic_progress'
+])
+
+// 与 COMMAND_DEBUG_MAP 中已接入的非敏感学术/校园查询保持一致（同步命令在上方集合中）。
+const TRACE_ID_DIAGNOSTIC_COMMANDS = new Set([
+  'electricity_query_account',
+  'school_inbox_fetch',
+  'fetch_weather',
+  'search_library_books',
+  'library_reserve_my_reservations',
+  'chaoxing_fetch_courses',
+  'list_schedule_events_range'
+])
+
+/**
+ * 透传 traceId 的原生命令范围：以诊断映射表中的非敏感业务命令为主，
+ * 额外包含已支持 trace_id 的同步命令；排除敏感凭据、会话与日志轮询命令。
+ */
+const shouldAttachTraceId = (command: string, traceId?: string): traceId is string =>
+  typeof traceId === 'string' &&
+  validTrace(traceId) &&
+  !SILENT_NATIVE_COMMANDS.has(command) &&
+  (TRACE_ID_NATIVE_COMMANDS.has(command) || TRACE_ID_DIAGNOSTIC_COMMANDS.has(command))
+
 /**
  * 统一的原生命令调用入口（支持 Tauri 与 HarmonyOS 宿主，演示账号 100% 离线拦截）。
  */
@@ -82,11 +123,13 @@ export const invokeNative = async <T = unknown>(
 ): Promise<T> => {
   const silent = SILENT_NATIVE_COMMANDS.has(command)
   if (isTestAccountSession()) {
+    if (!silent) {
+      void import('../utils/diagnostics/commands')
+        .then(m => m.recordSkippedCommand(command, args, true))
+        .catch(() => {})
+    }
     const testAccountResponse = resolveTestAccountNativeResponse(command, args)
     if (testAccountResponse !== null && testAccountResponse !== undefined) {
-      if (!silent) {
-        pushDebugLog('Native', `测试账号 invoke 命中演示数据：${command}`, 'debug')
-      }
       return testAccountResponse as T
     }
     return {
@@ -98,27 +141,18 @@ export const invokeNative = async <T = unknown>(
   const runtime = detectRuntime()
   if (runtime !== 'tauri' && runtime !== 'harmony') {
     if (!silent) {
-      pushDebugLog('Native', `invoke 调用被拒绝：${command}`, 'warn')
+      void import('../utils/diagnostics/commands')
+        .then(m => m.recordSkippedCommand(command, args, false))
+        .catch(() => {})
     }
     throw new Error(`当前运行时不支持 invoke: ${command}`)
   }
-  const startedAt = Date.now()
-  if (!silent) {
-    pushDebugLog('Native', `invoke 开始：${command}`, 'debug')
-  }
-  try {
-    const result = await invokeNativeRaw<T>(command, args)
-    if (!silent) {
-      pushDebugLog('Native', `invoke 成功：${command} (${Date.now() - startedAt}ms)`, 'info')
-    }
-    return result
-  } catch (error) {
-    if (!silent) {
-      // 错误对象可能回显密码、票据或 URL 查询串；日志仅保留命令与耗时。
-      pushDebugLog('Native', `invoke 失败：${command} (${Date.now() - startedAt}ms)`, 'error')
-    }
-    throw error
-  }
+  const transport = (traceId?: string) => invokeNativeRaw<T>(command,
+    shouldAttachTraceId(command, traceId) ? { ...args, traceId } : args)
+  if (silent) return transport()
+  // 动态加载诊断映射表，避免让命令摘要字典进入首屏 runtime-bridge 包。
+  const { observeNativeCall } = await import('../utils/diagnostics/commands')
+  return observeNativeCall(command, args, transport)
 }
 
 /**

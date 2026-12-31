@@ -47,8 +47,8 @@ describe('constants.js', () => {
     expect(getComboMultiplier(10)).toBe(2.5)
   })
 
-  it('建筑数据表包含 13 种建筑', () => {
-    expect(BUILDING_TYPES).toHaveLength(13)
+  it('建筑数据表保留原有十三处地标并增加南湖茶亭', () => {
+    expect(BUILDING_TYPES).toHaveLength(14);expect(BUILDING_TYPES).toContain('waterside_pavilion')
   })
 
   it('建筑数据与 design.md 一致', () => {

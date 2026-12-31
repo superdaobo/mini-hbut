@@ -16,15 +16,30 @@ export const AI_BRIDGE_PATHS = {
   sessionNew: '/ai_chat_session/new',
   sessionHistory: '/ai_chat_session/history',
   sessionMessages: '/ai_chat_session/messages',
+  sessionRename: '/ai_chat_session/rename',
   sessionDelete: '/ai_chat_session/delete'
 }
-export const AI_POST_TIMEOUT_MS = 25000
+export const AI_POST_TIMEOUT_MS = 120000
 export const AI_PROBE_TIMEOUT_MS = 3200
 export const AI_RETRY_DELAYS_MS = [0, 220, 520]
 export const hasTauriRuntime = isTauriRuntime()
 export const AI_ALLOWED_FILE_EXTENSIONS = ['docx', 'pdf', 'txt', 'md']
-export const AI_UPLOAD_ACCEPT = AI_ALLOWED_FILE_EXTENSIONS.map((ext) => `.${ext}`).join(',')
+export const AI_CONVERTIBLE_TEXT_EXTENSIONS = [
+  'csv', 'json', 'py', 'js', 'ts', 'jsx', 'tsx', 'vue', 'java', 'c', 'cpp', 'cc', 'h', 'hpp',
+  'rs', 'go', 'rb', 'php', 'sh', 'bash', 'ps1', 'css', 'scss', 'less', 'html', 'htm', 'xml',
+  'yaml', 'yml', 'toml', 'ini', 'conf', 'sql', 'log', 'tex'
+]
+export const AI_OFFICE_EXTRACT_EXTENSIONS = ['xlsx', 'pptx']
+export const AI_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic', 'heif']
+export const AI_UPLOAD_ACCEPT = [
+  ...AI_ALLOWED_FILE_EXTENSIONS,
+  ...AI_OFFICE_EXTRACT_EXTENSIONS,
+  ...AI_CONVERTIBLE_TEXT_EXTENSIONS
+].map((ext) => `.${ext}`).join(',')
 export const AI_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+export const AI_AUTO_FILE_THRESHOLD = 8000
+export const AI_SAFE_MAX_CHARS = 35000
+export const AI_CONTEXT_WINDOW_TURNS = 5
 export const AI_MIME_BY_EXT = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -36,27 +51,21 @@ export const AI_MIME_BY_EXT = {
 export const buildTestAccountAiReply = (t) => t('ai.demo.localReply')
 
 export const defaultModelOptions = [
-  { label: 'Qwen-Plus', value: 'qwen-plus' },
-  { label: 'Qwen-Max', value: 'qwen-max' },
-  { label: 'DeepSeek-R1', value: 'ep-20250207092149-pvc95' },
-  { label: 'Doubao1.5-Pro', value: 'ep-20250219175323-5mvmg' }
+  { label: 'Qwen-Max', value: 'qwen-max', description: '综合能力最强，适合复杂问答与长文总结', badge: '推荐' },
+  { label: 'Qwen-Plus', value: 'qwen-plus', description: '响应轻快，日常问答与写作均衡', badge: '均衡' },
+  { label: 'DeepSeek-R1', value: 'ep-20250207092149-pvc95', description: '原生深度思考链，擅长数学、代码与逻辑推理', badge: '思考' },
+  { label: 'Doubao1.5-Pro', value: 'ep-20250219175323-5mvmg', description: '表达自然流畅，适合润色与头脑风暴', badge: '流畅' }
 ]
 export const MODEL_ID_DEEPSEEK = 'ep-20250207092149-pvc95'
 export const MODEL_ID_DOUBAO = 'ep-20250219175323-5mvmg'
+// 实测上游严格校验 4 个白名单模型 ID；传入非白名单别名会触发 safety_reject 拒答，因此仅保留有效 ID。
 export const MODEL_ALIAS_MAP = {
-  'qwen-max': ['qwen-max', 'Qwen-Max', 'qwen_max'],
-  'qwen-plus': ['qwen-plus', 'Qwen-Plus', 'qwen_plus'],
-  'deepseek-r1': [
-    'deepseek-r1',
-    'DeepSeek-R1',
-    'deepseek_r1',
-    'deepseek-r1-250120',
-    'deepseek-r1-thinking',
-    MODEL_ID_DEEPSEEK
-  ],
-  'doubao-1.5-pro': ['doubao-1.5-pro', 'doubao1.5-pro', 'Doubao1.5-Pro', MODEL_ID_DOUBAO],
-  [MODEL_ID_DEEPSEEK]: [MODEL_ID_DEEPSEEK, 'deepseek-r1', 'DeepSeek-R1'],
-  [MODEL_ID_DOUBAO]: [MODEL_ID_DOUBAO, 'doubao-1.5-pro', 'doubao1.5-pro', 'Doubao1.5-Pro']
+  'qwen-max': ['qwen-max'],
+  'qwen-plus': ['qwen-plus'],
+  'deepseek-r1': [MODEL_ID_DEEPSEEK],
+  'doubao-1.5-pro': [MODEL_ID_DOUBAO],
+  [MODEL_ID_DEEPSEEK]: [MODEL_ID_DEEPSEEK],
+  [MODEL_ID_DOUBAO]: [MODEL_ID_DOUBAO]
 }
 export const MODEL_DISPLAY_MAP = {
   'qwen-plus': 'Qwen-Plus',
@@ -65,6 +74,14 @@ export const MODEL_DISPLAY_MAP = {
   'deepseek-r1': 'DeepSeek-R1',
   [MODEL_ID_DOUBAO]: 'Doubao1.5-Pro',
   'doubao-1.5-pro': 'Doubao1.5-Pro'
+}
+export const MODEL_DESC_MAP = {
+  'qwen-max': '综合能力最强，适合复杂问答与长文总结',
+  'qwen-plus': '响应轻快，日常问答与写作均衡',
+  [MODEL_ID_DEEPSEEK]: '原生深度思考链，擅长数学、代码与逻辑推理',
+  'deepseek-r1': '原生深度思考链，擅长数学、代码与逻辑推理',
+  [MODEL_ID_DOUBAO]: '表达自然流畅，适合润色与头脑风暴',
+  'doubao-1.5-pro': '表达自然流畅，适合润色与头脑风暴'
 }
 
 export const normalizeModelValue = (value) => String(value || '').trim().toLowerCase()
@@ -119,9 +136,48 @@ const makeLocalChatId = (prefix) => {
   return `${prefix}_${Date.now()}_${localChatIdFallbackSeq.toString(16).padStart(4, '0')}${hiRes}`
 }
 
+const LEGACY_PREFIX_HEADS = [
+  '你是通用校园助手。请直接给出最终答案。',
+  '请先直接给出完整结论和清晰排版'
+]
+const LEGACY_QUESTION_MARKER = '用户问题：'
+
+export const decodeHtmlEntities = (value = '') => {
+  const text = String(value || '')
+  if (!text.includes('&')) return text
+  return text
+    .replace(/&ldquo;/g, '“')
+    .replace(/&rdquo;/g, '”')
+    .replace(/&lsquo;/g, '‘')
+    .replace(/&rsquo;/g, '’')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;|&#x27;/gi, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&mdash;/g, '—')
+    .replace(/&ndash;/g, '–')
+    .replace(/&amp;/g, '&')
+}
+
+export const stripLegacyAiPrefix = (value = '') => {
+  const text = decodeHtmlEntities(String(value || ''))
+  const trimmed = text.trim()
+  if (!LEGACY_PREFIX_HEADS.some((head) => trimmed.startsWith(head))) return text
+  const idx = trimmed.indexOf(LEGACY_QUESTION_MARKER)
+  if (idx >= 0) {
+    const tail = trimmed.slice(idx + LEGACY_QUESTION_MARKER.length).trim()
+    if (tail) return tail
+  }
+  return ''
+}
+
 export const normalizeMessage = (msg = {}) => {
   const role = msg?.role === 'user' ? 'user' : 'assistant'
-  const content = sanitizeStreamText(String(msg?.content || ''))
+  const rawContent = role === 'user'
+    ? stripLegacyAiPrefix(String(msg?.content || ''))
+    : decodeHtmlEntities(String(msg?.content || ''))
+  const content = sanitizeStreamText(rawContent)
   const modelUsed = String(msg?.modelUsed || '')
   const runtimeStreaming = Boolean(msg?.runtimeStreaming)
   return {
@@ -131,10 +187,16 @@ export const normalizeMessage = (msg = {}) => {
     content,
     thinking: sanitizeStreamText(String(msg?.thinking || '')),
     showThinking: Boolean(msg?.showThinking),
+    thinkingDurationMs: Number(msg?.thinkingDurationMs || 0),
+    elapsedMs: Number(msg?.elapsedMs || 0),
     runtimeStreaming,
     isStreaming: runtimeStreaming && Boolean(msg?.isStreaming),
     progress: runtimeStreaming ? String(msg?.progress || '') : '',
     modelUsed,
+    networkMode: msg?.networkMode === 'web' ? 'web' : 'direct',
+    audioUrl: typeof msg?.audioUrl === 'string' && msg.audioUrl.startsWith('blob:') ? msg.audioUrl : '',
+    audioDurationSec: Number(msg?.audioDurationSec || 0),
+    audioCollecting: Boolean(msg?.audioCollecting),
     thinkStreamMode: Boolean(msg?.thinkStreamMode),
     streamCarry: String(msg?.streamCarry || ''),
     createdAt: Number(msg?.createdAt || Date.now()),
@@ -174,7 +236,46 @@ export const makeSession = ({
     : [makeMessage('assistant', DEFAULT_WELCOME)]
 })
 
-export const formatSessionTime = (ts) => new Date(ts || Date.now()).toLocaleString()
+export const formatSessionTime = (ts) => {
+  const date = new Date(ts || Date.now())
+  if (Number.isNaN(date.getTime())) return ''
+  const now = new Date()
+  const sameDay = date.toDateString() === now.toDateString()
+  if (sameDay) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  }
+  const sameYear = date.getFullYear() === now.getFullYear()
+  if (sameYear) {
+    return `${date.getMonth() + 1}/${date.getDate()}`
+  }
+  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`
+}
+
+export const groupSessionsByTime = (sessions = [], labels = {}) => {
+  const now = new Date()
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const yesterdayStart = todayStart - 86400000
+  const weekStart = todayStart - 7 * 86400000
+  const buckets = [
+    { key: 'today', label: labels.today || '今天', items: [] },
+    { key: 'yesterday', label: labels.yesterday || '昨天', items: [] },
+    { key: 'week', label: labels.week || '近 7 天', items: [] },
+    { key: 'earlier', label: labels.earlier || '更早', items: [] }
+  ]
+  for (const session of sessions) {
+    const ts = Number(session?.updatedAt || 0)
+    if (ts >= todayStart) buckets[0].items.push(session)
+    else if (ts >= yesterdayStart) buckets[1].items.push(session)
+    else if (ts >= weekStart) buckets[2].items.push(session)
+    else buckets[3].items.push(session)
+  }
+  return buckets.filter((bucket) => bucket.items.length > 0)
+}
+
+export const countConversationTurns = (messages = []) => {
+  if (!Array.isArray(messages)) return 0
+  return messages.filter((item) => item?.role === 'user' && String(item?.content || '').trim()).length
+}
 
 export const parseAiResponseText = (value) => {
   if (value == null) return ''
@@ -316,7 +417,11 @@ export const parseStreamEventObject = (obj) => {
     if (eventName === 'session') {
       return { event: 'session', session_id: obj.session_id ?? obj.sessionId ?? '' }
     }
-    if (eventName === 'done' || eventName === 'error') {
+    if (eventName === 'audio') {
+      const hex = String(obj.hex || '').trim()
+      return hex ? { event: 'audio', hex } : null
+    }
+    if (eventName === 'text_done' || eventName === 'done' || eventName === 'error' || eventName === 'replace') {
       return obj
     }
     const fallback = sanitizeStreamText(parseAiResponseText(obj))

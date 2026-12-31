@@ -368,10 +368,10 @@ export const confirmSchoolLogin = async (options?: { remember?: boolean }): Prom
     showToast(`已确认登录「${clientName}」`, 'success')
     resetState()
     if (ctx.appId === 'mini-hbut-playground') {
-      // 湖工游乐场原生容器：批准后通知容器授权页立即轮询并回跳 /auth/callback。
+      // 湖工游乐场原生容器：只通知容器立即轮询并回跳 /auth/callback，
+      // 不调用 app_center_complete_school_login，避免聚焦不存在的桌面应用窗口或干扰主窗。
       invokeBestEffort('mini_app_school_login_feedback', { outcome: 'approved' })
-    }
-    if (ctx.appId !== '') {
+    } else if (ctx.appId !== '') {
       invokeBestEffort('app_center_complete_school_login', {
         appId: ctx.appId,
         focusAppWindow: true

@@ -5,6 +5,15 @@
   "nodeVersion": "22.17.1",
   "headers": [
     {
+      "source": "/hotfix/*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/_next/static/*",
       "headers": [
         {
@@ -417,6 +426,24 @@
         {
           "key": "Access-Control-Allow-Headers",
           "value": "*"
+        }
+      ]
+    },
+    {
+      "source": "/playground/*.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/playground/*.mjs",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
         }
       ]
     }

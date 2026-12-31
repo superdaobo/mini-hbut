@@ -28,7 +28,6 @@ import {
   type AppCenterEntry,
   type RecommendedAppEntry
 } from './appCatalog'
-import { BUILTIN_PLAYGROUND_APP_ID } from './useAppCenterCatalog'
 import {
   REMEMBERED_APPS_CHANGED_EVENT,
   forgetAppLogin,
@@ -94,7 +93,6 @@ export const extractDisplayHost = (launchUrl: string): string => {
 export const isCasdoorApp = (entry: Pick<AppCenterEntry, 'source' | 'loginMode'>): boolean =>
   entry.source === 'casdoor' || entry.loginMode === 'casdoor_oidc'
 
-const PLAYGROUND_SEARCH_ALIASES = '湖工游乐场 游乐场 小游戏 积分 漂流瓶 arcade playground'
 
 /**
  * 应用中心列表搜索过滤（纯函数，支持多关键词与内置游乐场别名匹配）。
@@ -111,13 +109,12 @@ export const filterAppsBySearchQuery = <T extends RecommendedAppEntry>(
   if (tokens.length === 0) return [...apps]
 
   return apps.filter((entry) => {
-    const isBuiltin = Boolean(entry.isBuiltin) || entry.appId === BUILTIN_PLAYGROUND_APP_ID
+    if (entry.isBuiltin || entry.source === 'builtin' || entry.loginMode === 'builtin') return false
     const haystack = [
       entry.name,
       entry.description,
       entry.appId,
-      extractDisplayHost(entry.launchUrl),
-      isBuiltin ? PLAYGROUND_SEARCH_ALIASES : ''
+      extractDisplayHost(entry.launchUrl)
     ]
       .join(' ')
       .toLowerCase()

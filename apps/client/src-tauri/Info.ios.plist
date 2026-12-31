@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSCameraUsageDescription</key>
+    <string>用于实时扫描二维码或拍摄二维码图片，识别仅在本机完成，不上传画面。</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>用于从相册选择二维码图片，在本机识别校园登录码、网址或文本。</string>
+</dict>
+</plist>

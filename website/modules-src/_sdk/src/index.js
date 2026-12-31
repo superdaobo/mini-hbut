@@ -54,7 +54,7 @@ import {
 } from './legacy/legacy-jump-out.js'
 import { createRun, finishPayloadSignature, RUN_STATUS } from './run.js'
 import { assertNoForbiddenFields, createGamePlatformClient } from './platform/game-platform-client.js'
-import { applyRegistryEntry, compareVersions, resolveRegistryEntry } from './platform/registry.js'
+import { applyRegistryEntry, compareVersions, createRegistryGameAdapter, resolveRegistryEntry } from './platform/registry.js'
 import { sanitizeTelemetryFields } from './telemetry.js'
 import { canonicalJson, createRunId, safeText, stableStringify, utf8ByteLength } from './utils.js'
 import { stripPiiFields } from './game.js'
@@ -87,6 +87,7 @@ export const MiniHBUTGame = {
 }
 
 export {
+  createRegistryGameAdapter,
   createGame,
   createEngine,
   createGameAdapter,

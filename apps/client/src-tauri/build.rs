@@ -1,5 +1,14 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rerun-if-changed=mobile/ios/QrScanner.m");
+        // Clang 模块会把系统框架自动链接信息写进静态库的目标文件。
+        cc::Build::new()
+            .file("mobile/ios/QrScanner.m")
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .flag("-fmodules")
+            .compile("hbut_qr_scanner");
+        println!("cargo:rustc-link-lib=framework=AVFoundation");
         println!("cargo:rerun-if-changed=mobile/ios/ApprovedBrowser.m");
         cc::Build::new()
             .file("mobile/ios/ApprovedBrowser.m")
@@ -94,6 +103,8 @@ fn main() {
         "delete_remembered_credential",
         "delete_saved_account",
         "delete_schedule_event",
+        "diag_get_runtime_snapshot",
+        "diag_upload_diagnostic_report",
         "download_deyihei_font",
         "download_deyihei_font_payload",
         "download_remote_font_payload",
@@ -236,6 +247,7 @@ fn main() {
         "open_external_url",
         "open_file_with_system",
         "open_module_bundle_window",
+        "pick_qr_from_album",
         "portal_qr_check_status",
         "portal_qr_confirm_login",
         "portal_qr_init_login",
@@ -257,6 +269,7 @@ fn main() {
         "save_debug_capture_file",
         "save_export_file",
         "save_remembered_credential",
+        "scan_qr_code",
         "schedule_local_notification_native",
         "school_inbox_detail_fetch",
         "school_inbox_fetch",
@@ -275,6 +288,7 @@ fn main() {
         "set_ocr_telemetry_context",
         "set_offline_user_context",
         "set_temp_upload_endpoint",
+        "shell_hotfix",
         "smart_orientation_list_messages",
         "smart_orientation_list_panels",
         "smart_orientation_profile_blocks",
@@ -349,4 +363,14 @@ fn main() {
             .app_manifest(tauri_build::AppManifest::new().commands(app_commands)),
     )
     .expect("tauri build 失败");
+
+    // Tauri 只为应用二进制链接 resource.lib。让 MSVC 的 lib 测试也能找到同一份资源。
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+    {
+        println!(
+            "cargo:rustc-link-search=native={}",
+            std::env::var("OUT_DIR").unwrap()
+        );
+    }
 }

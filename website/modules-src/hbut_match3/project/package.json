@@ -5,12 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node ../../../../node_modules/vitest/vitest.mjs run --passWithNoTests",
+    "test": "node --test --test-timeout=55000 tests/*.test.js",
     "build": "vite build",
     "preview": "vite preview"
   },
   "devDependencies": {
-    "vite": "^6.4.3"
+    "vite": "^6.4.6"
   },
   "overrides": {
     "postcss": "8.5.25"

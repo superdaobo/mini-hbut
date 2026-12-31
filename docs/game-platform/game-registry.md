@@ -3,8 +3,9 @@
 > - 文档编号：#901 交付物 D
 > - 配套：`docs/game-platform/protocol-v1.md`（§2 字段表、§4 result envelope、§3.2 T5 风控上限）、`docs/game-platform/trust-model.md`（三档信任）、`docs/game-platform/compatibility.md`（§4 Rollout 阶段判定）
 > - **本文件是 game_id 与 per-game 语义的唯一权威清单**；客户端 / SDK / 后端三方不得各自解释
-> - 顺序即 `module_center.js` 的 `order` 顺序（1..11），与 `module.json`、契约测试 `gameModuleIds` 三方逐字一致
-> - 所有引用格式 `相对路径:行号`，基于 `origin/main` = `1b8b755d`
+> - 经典 1..11 顺序不变，街机新作只追加 12、13。游乐场展示白名单见 §3.1。
+> - 街机化冻结据主仓 4dfa0014d / OCR-services 3050231；以下旧实现的行号属于历史证据。
+> - 原有引用格式 `相对路径:行号`，基于 `origin/main` = `1b8b755d`
 
 ---
 
@@ -50,7 +51,7 @@
 
 ---
 
-## 3. 全量 game_id registry（11 active + 1 disabled）
+## 3. 全量 game_id registry（13 active + 1 disabled）
 
 > `legacy_compatible` 是本轮新增字段（决定降级目标）；`season_eligible` 用于 §4 赛季准入。
 
@@ -61,15 +62,48 @@
 | 3 | `hbut_2048` | 2048 湖工大版 | 3 | active | 是 | 是 | **是** | 是 | 1 | `max_tile` | 131072 | 本局最大方块数值（2^17 理论上限） | **仅当无步可走**才提交（`game/GameManager.js:177-185`）；`ended_reason ∈ {win, game_over}` |
 | 4 | `clumsy_bird_hbut` | 笨鸟先飞 | 4 | active | 是 | 是 | **是** | 是 | 1 | `best_score_legacy` | 100000 | **历史最高分**（非本局），`semantics=historical_best` | 全仓唯一异类（`main.js:142` + `game/FlappyGame.js:355-365`）；V2 主排序用本局 `score`，Legacy 镜像仍写 bestScore（U-R4） |
 | 5 | `hbut_monopoly` | 湖工大富翁 | 5 | active | 是 | 是 | **是** | 是 | 1 | `stage_index` | 2 | 阶段索引（0 基；3 阶段：`monopoly.js:10-38`） | Legacy `max_level = value + 1`；`score = credits*100 + influence*100 + max(0,coins)`（`monopoly.js:642-648`） |
-| 6 | `hbut_miner` | 湖工矿工 | 6 | active | 是 | 是 | **是** | 是 | 1 | `level_index` | 6 | 关卡索引（0 基；7 关 `game/miner.js`） | Legacy `max_level = value + 1`；rAF tick 轮询终局（`main.js:467-474`） |
-| 7 | `hbut_memory_match` | 湖工记忆牌 | 7 | active | 是 | 是 | **是** | 是 | 1 | `level_index` | 3 | 关卡索引（0 基；4 关 `game/memory.js`） | 同上；rAF tick 轮询终局（`main.js:383-396`） |
+| 6 | `hbut_miner` | 湖工矿工 | 6 | active | 是 | 是 | **是** | 是 | 1 | `level_index` | 31 | 关卡索引 0..31（旧版 7 关） | Legacy `max_level = value + 1`；rAF tick 轮询终局（`main.js:467-474`） |
+| 7 | `hbut_memory_match` | 湖工记忆牌 | 7 | active | 是 | 是 | **是** | 是 | 1 | `level_index` | 15 | 关卡索引 0..15（旧版 4 关） | 同上；rAF tick 轮询终局（`main.js:383-396`） |
 | 8 | `hbut_gomoku` | 湖工五子棋 | 8 | active | **否** | **否** | **否** | **否**（待 #908） | —（待定） | —（待定） | — | 无 game_rank.js；只有 relay（`ocr-service/runtime/entrypoint.py:3636-3750`），胜负当前由客户端判定（`game/online.js:683,738`） | 目标 `server_verified_match`（#908）；在此之前不 rank、不发奖、不进经典榜、V2 不可用时只能 standalone |
 | 9 | `hbut_stack` | 湖工叠塔 | 9 | active | 是 | 是 | **是** | 是 | 1 | `layers` | 100000 | 已叠层数（0 基） | SDK 首个参考接入游戏（逻辑最简） |
-| 10 | `hbut_parking` | 湖工挪车 | 10 | active | 是 | 是 | **是** | 是 | 1 | `cleared_levels` | 6 | 累计通关数（6 关 `project/src/game/levels.json`） | **只有通关（`won`）才提交**（`main.js:225-230`）；`score = cleared*10000 - steps*10 - seconds`（`game/parking.js:7-15`） |
+| 10 | `hbut_parking` | 湖工挪车 | 10 | active | 是 | 是 | **是** | 是 | 1 | `cleared_levels` | 48 | 已通关数（旧版 6 关） | **只有通关（`won`）才提交**（`main.js:225-230`）；`score = cleared*10000 - steps*10 - seconds`（`game/parking.js:7-15`） |
 | 11 | `hbut_match3` | 湖工消消乐 | 11 | active | 是 | 是 | **是** | 是 | 1 | `score_only` | 0 | 无等级语义（`metric.value` 恒 0），排序只看 `score` | **Legacy `max_level` 硬编码 1**（`main.js:104`）；dual-write 反算必须写回 1（U-R1/U5） |
+| 12 | `hbut_campus_dash` | 湖工跑酷 | 12 | active | 是 | 否 | 否 | 是 | 1 | `distance_m` | 1000000 | value：本局米数 | 纯 V2，无经典榜 |
+| 13 | `hbut_fox_trap` | 围住小狐 | 13 | active | 是 | 否 | 否 | 是 | 1 | `cleared_stages` | 256 | count：本局真实围捕成功关数 | 纯 V2，无经典榜 |
 | — | `hugongda_escape` | 湖工大逃生 | 5（冲突，见 R7） | **disabled** | 否 | 否 | **否** | 否 | — | — | — | 无 `game_rank.js` | `module.json:10` 的 `disabled: true`；不进构建/catalog/模块中心；调用 V2 → `404 GAME_DISABLED` |
 
 ---
+
+
+### 3.1 街机化冻结：12 个展位，11 个分数游戏 + 1 个对战专区
+
+这是 **登记录入**，不是上线通知。大富翁仍为 active，保护旧客户端与历史，不进游乐场；逃生继续 disabled、不构建。既有 App 宿主名单不因 CDN 上架自动扩展。两个新 module.json 在 C09/C10 提供真实 project 与测试前**暂时 disabled**，避免发布空入口；游戏所有者交单时删掉 disabled，D1 验证两者已通过正式构建并出现在静态 catalog。DB 不删除/回填任何历史行。
+
+- 纸飞机：`score` 总是**本局**技巧得分；`best_score_legacy` 仅保留一贯的历史最佳语义，不能表示本局距离或决定新局排名；当局米数可用可选 `extra.distanceM`。无尽消消乐与订单模式统一用实际 `score`，metric.score_only 恒 0；`extra.levelIndex` 是 0 基的关卡，不把 20 关当 metric。
+- 矿工（0..31）、记忆（0..15）都是 0 基关号，挪车是**已通关数**（0..48），均包含上界；不会把旧局数据重解释为新分值。跑酷 `distance_m` 为本局完整米数，`score` 可以含技巧奖励；围狐 `cleared_stages` 为本局真正围成的关数（0..256，失败开局为 0），不是关卡下标、历史累计或钱包积分。五子棋禁止传普通 finish，不参与个人分数榜。
+- 新两款只接受正式 V2；缺少已批准会话，不自动降级写历史榜。`board=verified` 是协议 §9 的纯 V2 分数榜；现有总 XP 和经典榜不能顶替。若后端未实现该读接口，明确显示暂不可用并由 D1 补齐。纯 V2 registry 标志本身不会拦住既有 `_maybe_project_to_legacy` 入队；集成需在正向入口接 `supports_classic_projection(game_id)`，确认旧游戏仍可投影、新游戏无 outbox 或旧行。不得用关闭全局双写来解决新游戏问题。
+- 所有额外字段均可省、禁止未声明字段；类型与上限如下为**三方可机读冻结件**，不包含任何凭证。封闭 JSON 为构建/测试使用；SDK 不内置第二份完整名单。新模块的 `arcade_contract` 直接传给 `createRegistryGameAdapter`；旧模块仍可使用自己适配器与宿主覆盖，C 阶段照下表更新本游戏的 max/字段。类型错误不可静默进榜。阈值以游戏协议和后端为最终准据，超出单游戏 metric.max 的上报会被风控隔离、不会结算。
+- 两端同步复核：OCR 根运行 `python -m pytest -q tests/test_game_platform_registry.py`，在专用本机 PG 另跑 `tests/test_game_platform_arcade_pg.py`，真实 HTTP 验证两款各一局、再次 finish 仍各一份结算/账本。主仓 `apps/client` 跑 `npx vitest run src/utils/website_game_modules_contract.spec.ts`；检验本文片段、模块和适配器。下方字段可同 OCR `get_game(id).public_snapshot()` 及 `extra_schema` 对照；updated_at 不作为契约。两仓一次对照：`node website/modules-src/_sdk/tests/arcade-contract-crosscheck.mjs <OCR工作树路径>`；纯离线、无数据库写入。
+
+<!-- arcade-contracts:v1 -->
+```json
+[
+  {"game_id":"hecheng_hugongda","order":1,"display_name":"合成湖工大","status":"active","ranked":true,"classic_mirror":true,"legacy_compatible":true,"season_eligible":true,"result_schema_version":1,"metric":{"name":"school_level","max":9,"semantics":"progress_index"},"score_max":1000000000,"legacy_max_level_rule":"identity","ended_reason_map":{"cleared":"cleared","failed":"failed"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"source":{"type":"string"},"is_mobile":{"type":"boolean"},"from":{"type":"string"},"runtime":{"type":"string"}}},"economy_enabled":false},
+  {"game_id":"jump_out_hbut","order":2,"display_name":"跳出湖工大","status":"active","ranked":true,"classic_mirror":true,"legacy_compatible":true,"season_eligible":true,"result_schema_version":1,"metric":{"name":"jump_count","max":100000,"semantics":"count"},"score_max":1000000000,"legacy_max_level_rule":"identity","ended_reason_map":{"fall":"lost"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"comboPeak":{"type":"integer","maximum":100000},"perfectLandings":{"type":"integer","maximum":100000}}},"economy_enabled":false},
+  {"game_id":"hbut_2048","order":3,"display_name":"2048 湖工大版","status":"active","ranked":true,"classic_mirror":true,"legacy_compatible":true,"season_eligible":true,"result_schema_version":1,"metric":{"name":"max_tile","max":131072,"semantics":"value"},"score_max":1000000000,"legacy_max_level_rule":"identity","ended_reason_map":{"win":"won","game_over":"game_over"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"maxTile":{"type":"integer","maximum":131072}}},"economy_enabled":false},
+  {"game_id":"clumsy_bird_hbut","order":4,"display_name":"笨鸟先飞","status":"active","ranked":true,"classic_mirror":true,"legacy_compatible":true,"season_eligible":true,"result_schema_version":1,"metric":{"name":"best_score_legacy","max":100000,"semantics":"historical_best"},"score_max":1000000000,"legacy_max_level_rule":"identity","ended_reason_map":{"collision":"collision"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"distanceM":{"type":"integer","maximum":1000000},"ringsPassed":{"type":"integer","maximum":100000},"dashCount":{"type":"integer","maximum":100000}}},"economy_enabled":false},
+  {"game_id":"hbut_miner","order":6,"display_name":"湖工矿工","status":"active","ranked":true,"classic_mirror":true,"legacy_compatible":true,"season_eligible":true,"result_schema_version":1,"metric":{"name":"level_index","max":31,"semantics":"progress_index"},"score_max":1000000000,"legacy_max_level_rule":"plus_one","ended_reason_map":{"won":"won","lost":"lost"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"levelName":{"type":"string"},"targetScore":{"type":"integer"},"bombsUsed":{"type":"integer","maximum":1000}}},"economy_enabled":false},
+  {"game_id":"hbut_memory_match","order":7,"display_name":"湖工记忆牌","status":"active","ranked":true,"classic_mirror":true,"legacy_compatible":true,"season_eligible":true,"result_schema_version":1,"metric":{"name":"level_index","max":15,"semantics":"progress_index"},"score_max":1000000000,"legacy_max_level_rule":"plus_one","ended_reason_map":{"won":"won","lost":"lost"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"mistakes":{"type":"integer"},"levelIndex":{"type":"integer"},"combo":{"type":"integer"},"swapCount":{"type":"integer","maximum":1000}}},"economy_enabled":false},
+  {"game_id":"hbut_gomoku","order":8,"display_name":"湖工五子棋","status":"active","ranked":false,"classic_mirror":false,"legacy_compatible":false,"season_eligible":false,"result_schema_version":1,"metric":null,"score_max":1000000000,"legacy_max_level_rule":"identity","ended_reason_map":{},"extra_schema":{"type":"object","additionalProperties":false,"properties":{}},"economy_enabled":false},
+  {"game_id":"hbut_stack","order":9,"display_name":"湖工叠塔","status":"active","ranked":true,"classic_mirror":true,"legacy_compatible":true,"season_eligible":true,"result_schema_version":1,"metric":{"name":"layers","max":100000,"semantics":"count"},"score_max":1000000000,"legacy_max_level_rule":"identity","ended_reason_map":{"lost":"lost"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"perfectCount":{"type":"integer"},"perfectCombo":{"type":"integer"},"repairsUsed":{"type":"integer","maximum":2}}},"economy_enabled":false},
+  {"game_id":"hbut_parking","order":10,"display_name":"湖工挪车","status":"active","ranked":true,"classic_mirror":true,"legacy_compatible":true,"season_eligible":true,"result_schema_version":1,"metric":{"name":"cleared_levels","max":48,"semantics":"count"},"score_max":1000000000,"legacy_max_level_rule":"identity","ended_reason_map":{"won":"cleared"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"clearedLevels":{"type":"integer"},"totalSteps":{"type":"integer"},"levelIndex":{"type":"integer"},"hintsUsed":{"type":"integer","maximum":1000},"undosUsed":{"type":"integer","maximum":10000},"stars":{"type":"integer","maximum":3}}},"economy_enabled":false},
+  {"game_id":"hbut_match3","order":11,"display_name":"湖工消消乐","status":"active","ranked":true,"classic_mirror":true,"legacy_compatible":true,"season_eligible":true,"result_schema_version":1,"metric":{"name":"score_only","max":0,"semantics":"none"},"score_max":1000000000,"legacy_max_level_rule":"constant_1","ended_reason_map":{"lost":"lost"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"movesLeft":{"type":"integer"},"chainPeak":{"type":"integer"},"moveLimit":{"type":"integer"},"levelIndex":{"type":"integer","maximum":31},"ordersCleared":{"type":"integer","maximum":10000},"endless":{"type":"boolean"}}},"economy_enabled":false},
+  {"game_id":"hbut_campus_dash","order":12,"display_name":"湖工跑酷","status":"active","ranked":true,"classic_mirror":false,"legacy_compatible":false,"season_eligible":true,"result_schema_version":1,"metric":{"name":"distance_m","max":1000000,"semantics":"value"},"score_max":1000000000,"legacy_max_level_rule":"identity","ended_reason_map":{"collision":"collision","cleared":"cleared","abandoned":"abandoned"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"comboPeak":{"type":"integer","maximum":100000},"shieldsUsed":{"type":"integer","maximum":1000},"dodges":{"type":"integer","maximum":100000}}},"economy_enabled":true},
+  {"game_id":"hbut_fox_trap","order":13,"display_name":"围住小狐","status":"active","ranked":true,"classic_mirror":false,"legacy_compatible":false,"season_eligible":true,"result_schema_version":1,"metric":{"name":"cleared_stages","max":256,"semantics":"count"},"score_max":1000000000,"legacy_max_level_rule":"identity","ended_reason_map":{"won":"won","lost":"lost","abandoned":"abandoned"},"extra_schema":{"type":"object","additionalProperties":false,"properties":{"mode":{"type":"string"},"trapsPlaced":{"type":"integer","maximum":100000},"stageIndex":{"type":"integer","maximum":255}}},"economy_enabled":true}
+]
+```
+<!-- /arcade-contracts:v1 -->
+
 
 ## 4. metric 语义逐游戏证据（Legacy `max_level` 的 10 种语义）
 
@@ -108,13 +142,13 @@
 ### 4.6 `hbut_miner` → `level_index`
 
 - 证据：`main.js:207-218`（`maxLevel: state.levelNumber || 1`）、`game/miner.js:420-428`（`levelNumber = levelIndex + 1`）。
-- 换算：`max_level = metric.value + 1`；`metric.max = 6`（7 关）。
+- 换算：`max_level = metric.value + 1`；`metric.max = 31`（旧 7 关兼容）。
 - `extra`：`levelName/targetScore`（`main.js:214-217`）。
 
 ### 4.7 `hbut_memory_match` → `level_index`
 
 - 证据：`main.js:163-175`（`maxLevel: state.levelNumber || 1`）、`game/memory.js:139-140`（`levelNumber = levelIndex + 1`）。
-- 换算：`max_level = metric.value + 1`；`metric.max = 3`（4 关）。
+- 换算：`max_level = metric.value + 1`；`metric.max = 15`（旧 4 关兼容）。
 - `extra`：`mistakes/levelIndex/combo`（`main.js:170-174`）。
 
 ### 4.8 `hbut_stack` → `layers`
@@ -126,7 +160,7 @@
 ### 4.9 `hbut_parking` → `cleared_levels`
 
 - 证据：`main.js:126-144`（`maxLevel: state.clearedLevels || state.levelNumber || 1`）、`game/parking.js:7-15`（分数公式）、`main.js:225-230`（**仅 `won` 提交**）。
-- 换算：1:1；`metric.max = 6`（`project/src/game/levels.json` 6 关）。因"只有通关才提交"，正常取值 1..6；`metric.value = 0` 只可能来自异常路径 → `QUARANTINED`。
+- 换算：1:1；旧版 6 关，本轮 `metric.max = 48`，输入是已通关数，合法范围 0..48。
 - `extra`：`clearedLevels/totalSteps/levelIndex`。
 
 ### 4.10 `hbut_match3` → `score_only`（**Legacy 硬编码 1**）
@@ -168,7 +202,7 @@ V2 合法枚举（`protocol-v1.md` §4.1）：`won|lost|cleared|failed|timeout|a
 
 ---
 
-## 6. 三方 registry 同步点（当前分散在 6 处，必须同 PR 改）
+## 6. 三方 registry 同步点（原协议迁移清单；本轮最新冻结项见 §3.1）
 
 | 方 | 文件 | 定义内容 | 现状 |
 |---|---|---|---|
@@ -177,7 +211,7 @@ V2 合法枚举（`protocol-v1.md` §4.1）：`won|lost|cleared|failed|timeout|a
 | 网站（源 manifest） | `website/modules-src/<id>/module.json` | `id/name/icon/order/key_required/entry_path/source_dir/disabled` | 12 个目录（含 disabled 的 `hugongda_escape`） |
 | 构建产物（catalog） | `scripts/build_website_modules.mjs:226-305` → `website/public/modules/<channel>/catalog.json` | 由 manifest 生成的 `catalogItem` | 每次构建三 channel（main/dev/latest）同写 |
 | 契约门禁（源码断言） | `apps/client/src/utils/website_game_modules_contract.spec.ts:39-51,90-108` | `gameModuleIds` 顺序 = order 1..11 = `DEFAULT_MODULE_CENTER`；`dirName === id` | **三方的执行者**；改 UI 必撞 |
-| 后端（V2） | **当前不存在**；Legacy 只做正则校验（`ocr-service/runtime/entrypoint.py:4616-4617` 的 `_GAME_RANK_GAME_ID_RE`） | §2 全字段 | #903 新建 `modules/game_platform/registry.py`；#911 加"服务端 registry ↔ 本文件 ↔ `module_center.js`"三方 diff 测试 |
+| 后端（V2） | 现为 OCR `modules/game_platform/registry.py`；原 Legacy 只做正则校验（`ocr-service/runtime/entrypoint.py:4616-4617` 的 `_GAME_RANK_GAME_ID_RE`） | §2 全字段 | #903 新建 `modules/game_platform/registry.py`；#911 加"服务端 registry ↔ 本文件 ↔ `module_center.js`"三方 diff 测试 |
 | SDK（#904） | `website/modules-src/_sdk/`（新增） | 不得自带第二份 id 表：只消费 URL 注入的 `game_id`/ticket 与 `/meta` 的 registry 快照 | 设计约束，写入 #904 验收 |
 
 **冻结结论**：本文件 §2/§3 是冻结后的权威源；服务端 `registry.py` 与前端 `module_center.js` 都是派生物，#911 必须提供自动 diff 测试（缺一即红），禁止"以代码为准、文档过期"。

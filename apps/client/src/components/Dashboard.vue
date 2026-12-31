@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
+import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onBeforeUnmount, onActivated, onDeactivated, watch, nextTick } from 'vue'
 defineOptions({ name: 'Dashboard' })
 import axios from 'axios'
 import { fetchWithCache, getCachedData, setCachedData, DEFAULT_SWR_OPTIONS } from '../utils/api'
@@ -23,6 +23,7 @@ import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../featu
 import { readStoredSemesterMeta as readCachedScheduleMeta } from '../utils/semester.js'
 import { readScheduleLockDetail, updateStoredScheduleMeta } from '../utils/schedule_prefetch.js'
 import { useUiSettings } from '../utils/ui_settings'
+import { useDashboardBackground } from '../utils/home_backgrounds'
 import { buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
 import { getTemperatureColor, getTemperatureRangeStyle } from '../utils/weather_visuals'
 import { isTestAccountSession } from '../utils/test_account.js'
@@ -32,8 +33,10 @@ import { filterModulesForRole, isTeacherRole, isViewAllowedForRole } from '../co
 // 首页模块/分类/快捷入口元数据（#1021 从本文件抽出，抽取为零行为变化）
 import { BASE_MODULES, buildModuleCategories } from '../config/dashboard_modules'
 import { useTeacherHome } from '../features/teacher/composables/useTeacherHome'
+import HomeScanButton from '../features/school_login/HomeScanButton.vue'
 import HomeAgenda from '../features/home/HomeAgenda.vue'
-import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
+// 布局选择器只在「编辑首页」弹窗内展示，拆为按需组件以减少首屏解析与传输。
+const HomeLayoutPicker = defineAsyncComponent(() => import('../features/appearance/HomeLayoutPicker.vue'))
 import HomeRecommendedApps from '../features/appCenter/components/HomeRecommendedApps.vue'
 import AppDetailModal from '../features/appCenter/components/AppDetailModal.vue'
 import { useAppCenterCatalog } from '../features/appCenter/useAppCenterCatalog'
@@ -204,6 +207,8 @@ const {
 
 const uiSettings = useUiSettings()
 const homeLayout = computed(() => props.isLoggedIn ? uiSettings.homeLayout : 'compact')
+const backgroundRoot = ref(null)
+const { initialStyle: backgroundInitialStyle } = useDashboardBackground(backgroundRoot, homeLayout)
 const inlineEditor = computed(() => homeLayout.value === 'glance')
 const draftLayout = ref(uiSettings.homeLayout)
 
@@ -718,7 +723,7 @@ const { visibleApps: catalogApps } = useAppCenterCatalog({
   t
 })
 const visibleRecommendedApps = computed(() => isTestAccountSession()
-  ? catalogApps.value.filter(entry => entry.isBuiltin)
+  ? []
   : catalogApps.value)
 const canOpenAppCenter = computed(
   () => isViewAllowed('app_center', homeModuleDisplaySessionOpts()) && isViewAllowedForRole('app_center', currentRole.value)
@@ -736,6 +741,12 @@ const recommendedAppNeedOnlineVerify = computed(() => props.isLoggedIn && !authS
 const handleRecommendedAppSelect = (entry) => { if (entry) activeRecommendedApp.value = entry }
 const closeRecommendedAppDetail = () => { activeRecommendedApp.value = null }
 const handleRecommendedAppNavigate = (view) => { persistHomeFeatureTab(); emit('navigate', view) }
+watch(visibleRecommendedApps, (list) => {
+  const current = activeRecommendedApp.value
+  if (current && !list.some((item) => item.appId === current.appId)) {
+    activeRecommendedApp.value = null
+  }
+})
 
 /** 宽屏感知（≥768px，查询串收口于 composables/useViewportBreakpoint）：驱动宫格扩列与通知交互模式 */
 const isWideViewport = useViewportBreakpoint()
@@ -820,7 +831,7 @@ const {
 
 const {
   answer: homeAnswer, chips: answerChips, resultSections, focusItems, mutedKinds,
-  titles: homeTitles, silenceFocus, restoreFocus, agendaExams
+  titles: homeTitles, silenceFocus, restoreFocus, agendaExams, displayDays
 } = useHomeInsights({
   account: () => props.isLoggedIn ? String(props.studentId || '') : '',
   teacher: isTeacherHome, modules: searchModules, search: showHomeSearch,

@@ -83,9 +83,9 @@ export interface NavigationCoordinator {
   // ── bootstrap / boot 辅助（由 createAppRuntime 编排时调用） ──────────
   readWindowRouteSnapshot(): Record<string, unknown> | null
   prefetchViewComponent(view: string): void
-  persistModuleHostSession(payload: Record<string, unknown>): Record<string, unknown>
+  persistModuleHostSession(payload: Record<string, unknown>): Promise<Record<string, unknown>>
   repairModuleHostSession(payload: Record<string, unknown>): Promise<Record<string, unknown>>
-  readModuleHostSession(): Record<string, unknown>
+  readModuleHostSession(): Promise<Record<string, unknown>>
   collectCurrentViewSnapshot(): Record<string, unknown>
   handleViewChanged(view: string, prev: string): void
   restoreHomeScrollPosition(): void

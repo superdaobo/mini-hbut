@@ -23,6 +23,10 @@ export { normalizeGamePlatformConfig }
  * 成功且内容变化才写本地快照；不得因预览域 403 丢失 NAS 主域新配置。
  */
 export const REMOTE_CONFIG_URLS = [
+  // 后端权威配置在首位；组织仓优先 API（浏览器可跨域），再试 raw，最后保留旧个人仓。
+  `${PRIMARY_BACKEND_ORIGIN}/school/remote-config.json`,
+  'https://api.gitcode.com/api/v5/repos/mini-hbut/config/raw/remote_config.json?ref=main',
+  'https://raw.gitcode.com/mini-hbut/config/raw/main/remote_config.json',
   'https://api.gitcode.com/api/v5/repos/superdaobo/mini-hbut-config/raw/remote_config.json?ref=main',
   'https://raw.gitcode.com/superdaobo/mini-hbut-config/raw/main/remote_config.json',
   'https://gh-proxy.com/https://raw.gitcode.com/superdaobo/mini-hbut-config/raw/main/remote_config.json'
@@ -92,11 +96,11 @@ export const DEFAULT_CONFIG: Record<string, unknown> = {
   },
   module_center: {
     channel: DEFAULT_GAME_MODULE_CENTER.channel,
-    modules: [...DEFAULT_GAME_MODULE_CENTER.modules]
+    modules: []
   },
   // #905 湖工游乐场：五个能力开关 / API base / iframe origin 白名单的唯一远程入口
   game_platform: {
-    enabled: true,
+    enabled: false,
     api_base: '',
     allowed_game_origins: [],
     flags: {}
@@ -406,15 +410,9 @@ export const resolveModuleCenter = (cfg: unknown): ResolvedModuleCenter => {
       (Array.isArray(root.more_modules) ? root.more_modules : [])
   )
 
-  let modules = rawModules
+  const modules = rawModules
     .map((item, index) => normalizeModuleCenterEntry(item, index, channel))
     .filter((item): item is NormalizedModuleEntry => item !== null)
-
-  if (modules.length === 0) {
-    modules = DEFAULT_GAME_MODULE_CENTER.modules
-      .map((item, index) => normalizeModuleCenterEntry(item, index, channel))
-      .filter((item): item is NormalizedModuleEntry => item !== null)
-  }
 
   const deduped: NormalizedModuleEntry[] = []
   const seen = new Set<string>()

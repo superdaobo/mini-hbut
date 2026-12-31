@@ -18,12 +18,13 @@
 
 import { createGameAdapter } from './adapters/adapter.js'
 import { createTransport } from './transport.js'
+import { createParentRpcFetch } from './cdn-parent-rpc.js'
 import { createTelemetry } from './telemetry.js'
 import { clearLaunchTicketFromUrl, createHostBridge, readLaunchTicket } from './host-bridge.js'
 import { createGamePlatformClient } from './platform/game-platform-client.js'
 import { applyRegistryEntry, resolveRegistryEntry } from './platform/registry.js'
 import { resolveClientVersion, resolvePlatformContext } from './runtime.js'
-import { isEmbedded, readSearchParams } from './env.js'
+import { getWindow, isEmbedded, readSearchParams } from './env.js'
 import {
   createJumpOutLegacyAdapter,
   fetchJumpOutLegacyLeaderboard,
@@ -201,8 +202,18 @@ export const createEngine = (config = {}) => {
   const platformContext = config.platformContext || resolvePlatformContext({ params })
   const clientVersion = resolveClientVersion({ params, clientVersion: config.clientVersion })
 
+  // Selected only by the approved first-party CDN launch URL. In this mode even an
+  // absent/mismatched welcome must never downgrade to a direct backend fetch.
+  const wantsParent = params.get('identity_mode') === 'host' && params.get('host_transport') === 'parent_rpc_v1'
+  const wr = config.windowRef || getWindow()
+  const host = params.get('host_origin')
+  const allowedCdn = host === 'https://hbut.6661111.xyz' || /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host || '')
+  const parentRpc = wantsParent && wr && wr.parent !== wr && host === wr.location?.origin && allowedCdn
+    ? createParentRpcFetch({ gameId, hostOrigin: host, windowRef: wr, negotiated: () => state.welcome?.capabilities?.parent_rpc_v1 === true })
+    : null
+  const denyDirect = () => Promise.resolve(new Response('{}', {status: 403}))
   const transport = createTransport({
-    fetchImpl: config.fetchImpl,
+    fetchImpl: wantsParent ? parentRpc || denyDirect : config.fetchImpl,
     timeoutMs: config.requestTimeoutMs,
     retryDelaysMs: config.retryDelaysMs
   })
@@ -527,6 +538,7 @@ export const createEngine = (config = {}) => {
 
     dispose() {
       bridge.dispose()
+      parentRpc?.dispose()
       modeListeners.clear()
       client.clearSession()
       state.ticket = ''

@@ -155,18 +155,10 @@ html.dark .gd-mode-btn.active {
   color: var(--ui-text) !important;
 }
 
-/* ─── 校园助手 ─── */
+/* ─── 校园助手（Codex 碳黑变量在 night-views.css 定义；保留兼容暗色对比度选择器） ─── */
 html.dark .ai-view .debug-pill {
   background: var(--ui-surface-muted);
   color: var(--ui-text-secondary);
-}
-
-html.dark .ai-view .avatar {
-  background: var(--ui-surface-muted) !important;
-}
-
-html.dark .ai-view .history-delete {
-  color: #fca5a5;
 }
 
 /* ─── 通知 ─── */

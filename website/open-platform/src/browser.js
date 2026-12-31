@@ -23,6 +23,7 @@ export function createMiniHbutClient(options = {}) {
     documentObject = globalThis.document,
     expectedOrigin,
     bridgeTimeoutMs = 10000,
+    httpTimeoutMs = 8000,
     heartbeatPath = '/auth/heartbeat',
     heartbeatIntervalMs = 60000,
     heartbeatMaxFailures = 3,
@@ -123,19 +124,27 @@ export function createMiniHbutClient(options = {}) {
   }
 
   async function callHttp(path, method = 'GET') {
-    const response = await fetcher(path, {
-      method,
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' }
-    })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok) {
-      const error = createError('Mini-HBUT service rejected the request', data.error || 'SERVICE_UNAVAILABLE', response.status)
-      if (response.status === 401 || response.status === 403) notifyInvalid(error)
-      throw error
+    const timeoutMs = Number(httpTimeoutMs) > 0 ? Number(httpTimeoutMs) : 8000
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
+    try {
+      const response = await fetcher(path, {
+        method,
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+        ...(controller ? { signal: controller.signal } : {})
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        const error = createError('Mini-HBUT service rejected the request', data.error || 'SERVICE_UNAVAILABLE', response.status)
+        if (response.status === 401 || response.status === 403) notifyInvalid(error)
+        throw error
+      }
+      return data
+    } finally {
+      if (timer) clearTimeout(timer)
     }
-    return data
   }
 
   // 相同查询合并为一个在途 Promise，请求完成后立即释放。
@@ -220,7 +229,14 @@ export function createMiniHbutClient(options = {}) {
       startHeartbeatIfEnabled()
       return result
     }
-    const { authorization_url } = await callHttp('/auth/login', 'POST')
+    const inContainer = (() => {
+      try {
+        return new URLSearchParams(windowObject?.location?.search || '').get('container') === 'miniapp' ||
+          /MiniHBUT-AppCenter\/1\.0/.test(globalThis.navigator?.userAgent || '')
+      } catch { return false }
+    })()
+    const reuseQuery = options.autoRetry === true ? '&reuse=1' : ''
+    const { authorization_url } = await callHttp(inContainer ? '/auth/login?container=miniapp' + reuseQuery : '/auth/login' + (reuseQuery ? '?reuse=1' : ''), 'POST')
     if (typeof authorization_url !== 'string') throw new Error('Missing authorization endpoint')
     const url = new URL(authorization_url, windowObject?.location?.href)
     if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Invalid authorization endpoint')

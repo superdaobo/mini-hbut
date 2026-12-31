@@ -1,10 +1,11 @@
 // src/features/appCenter/useAppCenterCatalog.ts
 //
-// Issue #1407：推荐应用共享动态目录层（SWR 零闪烁缓存 + 定时/切前台自动刷新 + 合规与角色门禁）。
-// - 统一内置首屏应用「湖工游乐场」（builtin-hbut-playground）与远端 NAS 已审核上架应用模型；
+// Issue #1407：推荐应用共享动态目录层（云端权威目录 + 断网缓存保留 + 定时/切前台自动刷新 + 合规与角色门禁）。
+// - 列表 100% 来自云端 `/school/apps/catalog`，本地不提供任何内置应用兜底；
 // - 本地快照持久化于 `hbu_app_center_catalog_cache_v1`，读取时逐项过 normalizeAppCenterEntry + canLaunchApp，
-//   杜绝被篡改的存储注入危险协议或越界域名；
-// - 冷启动同步水合缓存实现首帧零空白闪烁，随后后台静默同步最新目录（error 态保留现有缓存）；
+//   杜绝被篡改的存储注入危险协议或越界域名（历史缓存中的内置游乐场条目一律丢弃）；
+// - B 折中模式：冷启动同步水合最近一次云端成功快照，后台拉取成功（含空数组）立即覆盖并落盘，
+//   仅在网络/服务错误（status === 'error'）时保留上次云端缓存；
 // - 存在活跃订阅者时每 5 分钟定时静默刷新，并在 visibilitychange(visible) / window focus 时按 15 秒冷却节流刷新，
 //   订阅数归零自动卸载全部定时器与事件监听。
 
@@ -17,12 +18,11 @@ import {
   type Ref
 } from 'vue'
 
-import { isModuleAllowed, isViewAllowed } from '../../config/app_store_policy'
+import { isViewAllowed } from '../../config/app_store_policy'
 import {
   isAppCenterEntryAllowedForRole,
   isViewAllowedForRole
 } from '../../config/role_capabilities'
-import { isTauriDesktopRuntime, isTauriMobileRuntime } from '../../platform/native'
 import {
   launchApprovedApp,
   type AppCenterLaunchOutcome,
@@ -43,11 +43,10 @@ import {
 
 export type { RecommendedAppEntry } from './appCatalog'
 
-/** 首屏内置测试应用：湖工游乐场 */
+/** 已废弃的历史内置游乐场 ID：仅用于过滤旧缓存/旧参数，绝不再作为展示项生成。 */
 export const BUILTIN_PLAYGROUND_APP_ID = 'builtin-hbut-playground'
 
-/** 远端已审核上架的第一方网页游乐场 app_id：上架期间顶替内置老入口卡片，下架后自动回退内置。 */
-export const REMOTE_PLAYGROUND_APP_ID = 'mini-hbut-playground'
+export { REMOTE_PLAYGROUND_APP_ID } from './appLaunch'
 
 /** 远端已审核目录 SWR 快照持久化键 */
 export const APP_CENTER_CATALOG_CACHE_KEY = 'hbu_app_center_catalog_cache_v1'
@@ -93,7 +92,6 @@ export interface UseAppCenterCatalogOptions {
 export interface UseAppCenterCatalogReturn {
   remoteApps: Ref<AppCenterEntry[]>
   visibleApps: ComputedRef<RecommendedAppEntry[]>
-  builtinPlayground: ComputedRef<RecommendedAppEntry | null>
   status: Ref<'idle' | AppCenterCatalogStatus>
   loading: Ref<boolean>
   updatedAtMs: Ref<number>
@@ -101,7 +99,7 @@ export interface UseAppCenterCatalogReturn {
   stop: () => void
 }
 
-export type RecommendedAppLaunchOutcome = 'builtin' | AppCenterLaunchOutcome
+export type RecommendedAppLaunchOutcome = AppCenterLaunchOutcome
 
 export interface LaunchRecommendedAppDeps extends AppLaunchServices {
   navigate?: (view: string) => void
@@ -124,6 +122,15 @@ const readMaybeGetter = <T>(source: MaybeGetter<T> | undefined): T | undefined =
   return source
 }
 
+const isBuiltinEntryLike = (entry: AppCenterEntry | RecommendedAppEntry): boolean => {
+  const candidate = entry as RecommendedAppEntry
+  return (
+    candidate.isBuiltin === true ||
+    (entry as unknown as Record<string, unknown>).source === 'builtin' ||
+    candidate.loginMode === 'builtin'
+  )
+}
+
 const resolveDefaultStorage = (): AppCenterCatalogStorageLike | null => {
   try {
     if (typeof localStorage !== 'undefined' && localStorage !== null) {
@@ -140,28 +147,10 @@ export const isCasdoorCatalogApp = (
   entry: Pick<AppCenterEntry, 'source' | 'loginMode'>
 ): boolean => entry.source === 'casdoor' || entry.loginMode === 'casdoor_oidc'
 
-/** 构造首屏内置「湖工游乐场」推荐应用条目 */
-export const buildBuiltinPlaygroundEntry = (
-  tFn: (key: string) => string = translate
-): RecommendedAppEntry => ({
-  appId: BUILTIN_PLAYGROUND_APP_ID,
-  name: tFn('more.panel.title'),
-  description: tFn('home.recommendedApps.playgroundDesc'),
-  iconUrl: '',
-  launchUrl: '',
-  allowedOrigins: [],
-  loginMode: 'builtin',
-  source: 'builtin',
-  casdoorClientId: '',
-  updatedAt: 0,
-  isBuiltin: true,
-  builtinTargetView: 'more',
-  iconKey: 'more'
-})
-
 /**
  * 将缓存中的条目（兼容 camelCase AppCenterEntry 与后端 snake_case）还原为原始字段，
  * 交由 normalizeAppCenterEntry + canLaunchApp 双重把关，确保篡改缓存绝不放行危险 URL 或注入字段。
+ * 同时拒绝 isBuiltin 或 builtinTargetView 等试图走本地内置路由的字段。
  */
 const sanitizeCachedEntry = (
   item: unknown,
@@ -183,7 +172,10 @@ const sanitizeCachedEntry = (
     },
     urlOptions
   )
-  if (!normalized || normalized.appId === BUILTIN_PLAYGROUND_APP_ID) return null
+  if (!normalized || item.isBuiltin === true || item.is_builtin === true || item.builtinTargetView || item.builtin_target_view) {
+    return null
+  }
+  if (normalized.appId === BUILTIN_PLAYGROUND_APP_ID) return null
   if (!canLaunchApp(normalized, urlOptions)) return null
   return normalized
 }
@@ -235,9 +227,7 @@ const writeCachedAppCenterCatalog = (
   }
 }
 
-/**
- * 纯函数过滤：按 App Store 合规策略与身份角色计算当前可见的推荐应用列表。
- */
+/** 纯函数过滤：按 App Store 合规策略与身份角色过滤云端目录条目，绝不追加任何本地内置应用。 */
 export const filterVisibleRecommendedApps = (params: {
   remoteApps: readonly AppCenterEntry[]
   role?: string
@@ -246,38 +236,17 @@ export const filterVisibleRecommendedApps = (params: {
 }): RecommendedAppEntry[] => {
   const role = String(params.role ?? '').trim()
   const session = params.session
-  const tFn = params.t ?? translate
   const result: RecommendedAppEntry[] = []
 
-  const hasRemotePlayground = Array.isArray(params.remoteApps) &&
-    params.remoteApps.some(
-      (app) =>
-        app &&
-        app.appId === REMOTE_PLAYGROUND_APP_ID &&
-        isAppCenterEntryAllowedForRole(app, role)
-    )
-
-  // 1) 内置「湖工游乐场」门禁：仅在远端新游乐场未上架/未放行时展示老入口；新入口上架后顶替为唯一入口
-  const playground = buildBuiltinPlaygroundEntry(tFn)
-  const moreAllowedByPolicy =
-    session !== undefined
-      ? isViewAllowed('more', session) && isModuleAllowed('more', session)
-      : isViewAllowed('more') && isModuleAllowed('more')
-  if (!hasRemotePlayground && moreAllowedByPolicy && isAppCenterEntryAllowedForRole(playground, role)) {
-    result.push(playground)
-  }
-
-  // 2) 远端已审核目录门禁：app_center 视图合规策略放行 + 单条目角色门禁（教师过滤 Casdoor OIDC 应用）
+  // 云端已审核目录门禁：app_center 视图合规策略放行 + 单条目角色门禁（教师过滤 Casdoor OIDC 应用）
   const appCenterAllowedByPolicy =
     session !== undefined ? isViewAllowed('app_center', session) : isViewAllowed('app_center')
   const appCenterAllowedByRole = isViewAllowedForRole('app_center', role)
-  if (!appCenterAllowedByPolicy || !appCenterAllowedByRole) {
-    return result
-  }
+  if (!appCenterAllowedByPolicy || !appCenterAllowedByRole) return result
 
-  const seenIds = new Set<string>(result.map((item) => item.appId))
+  const seenIds = new Set<string>()
   for (const app of params.remoteApps) {
-    if (!app || seenIds.has(app.appId)) continue
+    if (!app || isBuiltinEntryLike(app) || app.appId === BUILTIN_PLAYGROUND_APP_ID || seenIds.has(app.appId)) continue
     if (!isAppCenterEntryAllowedForRole(app, role)) continue
     seenIds.add(app.appId)
     result.push(app)
@@ -359,7 +328,7 @@ const performRefresh = async (options?: {
       sharedUpdatedAtMs.value = stamp
       writeCachedAppCenterCatalog(activeStorageGetter(), sanitized, stamp)
     } else {
-      // 网络失败或响应畸形：保留现有缓存与已渲染列表，绝不清空导致闪烁
+      // B 折中模式：仅网络失败或响应畸形时保留最近一次云端成功快照，绝不清空、也绝不补本地内置项
       sharedStatus.value = 'error'
     }
 
@@ -478,30 +447,12 @@ export const useAppCenterCatalog = (
   // 1) 首帧同步水合缓存，彻底消除冷启动空白闪烁
   ensureHydratedFromCache()
 
-  const tFn = options.t ?? translate
-
-  const builtinPlayground = computed<RecommendedAppEntry | null>(() => {
-    void sharedLocaleTick.value
-    const role = String(readMaybeGetter(options.role) ?? '').trim()
-    const session = readMaybeGetter(options.session)
-    const entry = buildBuiltinPlaygroundEntry(tFn)
-    const allowedByPolicy =
-      session !== undefined
-        ? isViewAllowed('more', session) && isModuleAllowed('more', session)
-        : isViewAllowed('more') && isModuleAllowed('more')
-    if (!allowedByPolicy || !isAppCenterEntryAllowedForRole(entry, role)) {
-      return null
-    }
-    return entry
-  })
-
   const visibleApps = computed<RecommendedAppEntry[]>(() => {
     void sharedLocaleTick.value
     return filterVisibleRecommendedApps({
       remoteApps: sharedRemoteApps.value,
       role: readMaybeGetter(options.role),
-      session: readMaybeGetter(options.session),
-      t: tFn
+      session: readMaybeGetter(options.session)
     })
   })
 
@@ -532,7 +483,6 @@ export const useAppCenterCatalog = (
   return {
     remoteApps: sharedRemoteApps,
     visibleApps,
-    builtinPlayground,
     status: sharedStatus,
     loading: sharedLoading,
     updatedAtMs: sharedUpdatedAtMs,
@@ -541,7 +491,7 @@ export const useAppCenterCatalog = (
   }
 }
 
-/** 角色校验先于内置导航和外部应用启动。 */
+/** 角色校验后仅启动云端目录中经过审核的应用；拒绝一切本地内置导航。 */
 export const launchRecommendedApp = async (
   entry: RecommendedAppEntry | null | undefined,
   deps: LaunchRecommendedAppDeps = {}
@@ -551,30 +501,14 @@ export const launchRecommendedApp = async (
   const tFn = deps.t ?? translate
   const notify = deps.notify ?? ((msg: string, type = 'info') => showToast(msg, type))
 
-  if (!isAppCenterEntryAllowedForRole(entry, deps.role)) {
-    notify(tFn('appCenter.toast.roleRestricted'), 'warning')
+  if (entry.isBuiltin || entry.appId === BUILTIN_PLAYGROUND_APP_ID) {
+    notify(tFn('appCenter.toast.invalidUrl'), 'error')
     return 'invalid'
   }
 
-  // #1549：首页推荐内置游乐场卡在 Tauri 原生环境（桌面/移动）直接打开新游乐场容器，
-  // 避免远端目录尚未拉取/缓存过期时跳回老 `more` 面板；纯 Web 仍走原内置导航回退。
-  if (entry.isBuiltin && entry.appId === BUILTIN_PLAYGROUND_APP_ID) {
-    const isNativeTauri =
-      (deps.isDesktopTauri ?? isTauriDesktopRuntime)() ||
-      (deps.isMobileTauri ?? isTauriMobileRuntime)()
-    if (isNativeTauri) {
-      return launchApprovedApp(entry, {
-        ...deps,
-        notify,
-        t: tFn,
-        desktopStudentId: () => deps.studentId
-      })
-    }
-  }
-
-  if (entry.isBuiltin && entry.builtinTargetView) {
-    deps.navigate?.(entry.builtinTargetView)
-    return 'builtin'
+  if (!isAppCenterEntryAllowedForRole(entry, deps.role)) {
+    notify(tFn('appCenter.toast.roleRestricted'), 'warning')
+    return 'invalid'
   }
 
   return launchApprovedApp(entry, {

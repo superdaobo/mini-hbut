@@ -15,8 +15,9 @@ import { consumeGameOpen, peekGameOpen, requestGameOpen } from './game_center/pe
 import { DEFAULT_MODULE_CENTER } from './module_center.js'
 
 describe('game center launch（#905）', () => {
-  it('游戏清单与内置模块中心严格一致（零破坏）', () => {
-    expect([...GAME_CENTER_GAME_IDS]).toEqual(DEFAULT_MODULE_CENTER.modules.map((item) => item.id))
+  it('本地默认模块中心为空，绝不内置默认游戏清单', () => {
+    expect([...DEFAULT_MODULE_CENTER.modules]).toEqual([])
+    expect(GAME_CENTER_GAME_IDS.length).toBeGreaterThan(0)
   })
 
   it('HTTPS-first：优先远端 HTTPS 站点，本地桥/本地包作为兼容降级', () => {

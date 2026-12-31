@@ -1,53 +1,51 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import {
+  ArrowDown,
+  ArrowLeft,
+  Check,
+  PanelLeft,
+  Pencil,
+  RefreshCw,
+  SquarePen,
+  X
+} from 'lucide-vue-next'
 import { createAiBridge, UnconfirmedAiDelivery } from '../features/ai/aiBridge'
 import { initMarkdownRuntime } from '../utils/markdown.js'
 import { invokeNative } from '../platform/native'
 import { isTestAccountSession } from '../utils/test_account.js'
 import { useI18n, tf } from '../utils/app_i18n'
 import {
-  DEFAULT_WELCOME,
+  AI_AUTO_FILE_THRESHOLD,
   AI_BRIDGE_PATHS,
-  AI_ALLOWED_FILE_EXTENSIONS,
-  AI_UPLOAD_ACCEPT,
-  AI_MAX_UPLOAD_BYTES,
-  AI_MIME_BY_EXT,
   buildTestAccountAiReply,
+  compactDisplayText,
+  countConversationTurns,
   defaultModelOptions,
-  MODEL_ID_DEEPSEEK,
-  MODEL_ID_DOUBAO,
+  detectModelFamily,
+  detectRenderMode,
+  hasTauriRuntime,
+  isAiUnauthorizedText,
+  isDeepSeekModel,
+  makeMessage,
   MODEL_ALIAS_MAP,
   MODEL_DISPLAY_MAP,
-  normalizeModelValue,
-  normalizeModelToken,
-  detectModelFamily,
-  isDeepSeekModel,
+  MODEL_ID_DEEPSEEK,
+  MODEL_ID_DOUBAO,
   modelDisplayName,
-  detectRenderMode,
-  normalizeMessage,
-  makeMessage,
-  makeSession,
-  formatSessionTime,
-  parseAiResponseText,
-  extractFileExtension,
-  readFileAsBase64,
-  isLikelyHexNoise,
-  isNoiseMessage,
-  sanitizeStreamText,
-  compactDisplayText,
-  normalizeStreamIncrement,
-  renderMessage,
-  parseStreamEvents,
-  appendDeepSeekChunk,
-  shouldUseThinkingWindow,
-  hasTauriRuntime,
   normalizeMathText,
-  isAiUnauthorizedText
+  normalizeModelValue,
+  parseAiResponseText
 } from '../features/ai/chat-model.js'
-// #1163 T02：桥会话令牌统一注入（AI 走本地 bridge 时必须带凭据）
+import { buildLongTextUploadPayload, prepareAiUploadFiles } from '../features/ai/aiFileAdapter'
+import { revokeAudioUrl, stopAllAiAudio } from '../features/ai/aiAudio'
 import { useAiSessions } from '../features/ai/useAiSessions'
-import AiStudyDraft from '../features/ai/AiStudyDraft.vue'
 import { useAiStreaming } from '../features/ai/useAiStreaming'
+import AiStudyDraft from '../features/ai/AiStudyDraft.vue'
+import AiSidebar from '../features/ai/AiSidebar.vue'
+import AiEmptyState from '../features/ai/AiEmptyState.vue'
+import AiMessageItem from '../features/ai/AiMessageItem.vue'
+import AiComposer from '../features/ai/AiComposer.vue'
 
 const props = defineProps({
   studentId: String,
@@ -58,7 +56,6 @@ const props = defineProps({
   }
 })
 
-// i18n（#794 批次 I）：响应式取词用于模板与 JS 逻辑（tf 整句插值）
 const { t } = useI18n()
 
 const emit = defineEmits(['back', 'clear-study-plan', 'open-study-source'])
@@ -70,32 +67,54 @@ const initStatus = ref('loading')
 const initError = ref('')
 
 const selectedModel = ref('qwen-max')
+const networkMode = ref('direct')
+const enableAudio = ref(true)
 const messages = ref([])
 
 const input = ref('')
-const isLoading = ref(false)
 const attachment = ref(null)
-const fileInput = ref(null)
+const uploadingFile = ref(false)
+const toastMessage = ref('')
+const toastKind = ref('info')
+let toastTimer = 0
+
 const chatContainer = ref(null)
 const rootEl = ref(null)
-const inputBarEl = ref(null)
-const attachmentBarEl = ref(null)
+const composerRef = ref(null)
 const autoScrollEnabled = ref(true)
 const skipInitialScroll = ref(true)
 
-let resizeObserver = null
+const isMobileViewport = ref(typeof window !== 'undefined' ? window.innerWidth < 860 : false)
+const sidebarOpen = ref(typeof window !== 'undefined' ? window.innerWidth >= 860 : true)
+const editingHeaderTitle = ref(false)
+const headerTitleDraft = ref('')
+const headerTitleInput = ref(null)
+
 let viewportResizeHandler = null
 let windowResizeHandler = null
+
+const showToast = (msg, kind = 'info') => {
+  toastMessage.value = String(msg || '')
+  toastKind.value = kind
+  window.clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => {
+    toastMessage.value = ''
+  }, 4200)
+}
+
 const setRootCssVar = (name, value) => {
   if (!rootEl.value) return
   rootEl.value.style.setProperty(name, value)
 }
 
-const updateLayoutMetrics = () => {
-  const inputHeight = Math.max(64, Math.ceil(inputBarEl.value?.offsetHeight || 72))
-  const attachmentHeight = Math.ceil(attachmentBarEl.value?.offsetHeight || 0)
-  setRootCssVar('--ai-input-height', `${inputHeight}px`)
-  setRootCssVar('--ai-attachment-height', `${attachmentHeight}px`)
+const updateViewportMode = () => {
+  if (typeof window === 'undefined') return
+  const wasMobile = isMobileViewport.value
+  const nowMobile = window.innerWidth < 860
+  isMobileViewport.value = nowMobile
+  if (wasMobile !== nowMobile) {
+    sidebarOpen.value = !nowMobile
+  }
 }
 
 const updateKeyboardOffset = () => {
@@ -112,7 +131,6 @@ const updateKeyboardOffset = () => {
 const handleInputFocus = () => {
   nextTick(() => {
     updateKeyboardOffset()
-    updateLayoutMetrics()
     queueAutoScroll()
   })
 }
@@ -120,7 +138,6 @@ const handleInputFocus = () => {
 const handleInputBlur = () => {
   window.setTimeout(() => {
     updateKeyboardOffset()
-    updateLayoutMetrics()
   }, 80)
 }
 
@@ -174,7 +191,7 @@ const normalizedModelOptions = computed(() => {
   return defaults
 })
 
-/** 当前可用模型的归一化集合（原在 chat-model.js，依赖本视图的 normalizedModelOptions #1301） */
+/** 当前可用模型的归一化集合（归属本视图 #1301） */
 const availableModelSet = computed(() => {
   const set = new Set()
   for (const option of normalizedModelOptions.value || []) {
@@ -205,11 +222,12 @@ const buildModelCandidates = (selected) => {
   }
 
   const normalized = normalizeModelValue(selected)
-  const selectedOption = (normalizedModelOptions.value || []).find((item) => normalizeModelValue(item?.value) === normalized)
+  const selectedOption = (normalizedModelOptions.value || []).find(
+    (item) => normalizeModelValue(item?.value) === normalized
+  )
   const selectedLabel = String(selectedOption?.label || '')
   const family = detectModelFamily(selected, selectedLabel)
   push(selected)
-  if (selectedLabel) push(selectedLabel)
   for (const alias of MODEL_ALIAS_MAP[normalized] || []) {
     push(alias)
   }
@@ -230,26 +248,19 @@ const buildModelCandidates = (selected) => {
     const optionFamily = detectModelFamily(value, label)
     if (!family || optionFamily === family) {
       push(value)
-      if (label) push(label)
     }
   }
-  // 其余家族的候选按下拉列表顺序追加在末尾，保证换模型失败时
-  // 能真正轮遍全部选项（不再强制回收到 qwen-max/qwen-plus）。
   for (const option of normalizedModelOptions.value || []) {
     const value = String(option?.value || '').trim()
     const label = String(option?.label || '').trim()
     const optionFamily = detectModelFamily(value, label)
     if (family && optionFamily !== family) {
       push(value)
-      if (label) push(label)
     }
   }
   return out
 }
 
-// 上游把「模型不可用/非法/下线」类错误塞在 HTTP 200 响应体里（后端归一化为 error 事件），
-// 这里统一按关键词组合识别，命中即可换下一个候选模型重试。
-// 中文词用 unicode 转义书写，避免源码里出现硬编码中文字面量。
 const MODEL_UNAVAILABLE_MARKERS = [
   'illegal model',
   'invalid model',
@@ -257,14 +268,14 @@ const MODEL_UNAVAILABLE_MARKERS = [
   'model not supported',
   'unsupported model',
   'model offline',
-  '\u6a21\u578b\u540d\u975e\u6cd5', // 模型名非法
-  '\u6a21\u578b\u4e0d\u53ef\u7528', // 模型不可用
-  '\u6a21\u578b\u65e0\u6cd5\u4f7f\u7528', // 模型无法使用
-  '\u6a21\u578b\u6682\u4e0d\u53ef\u7528', // 模型暂不可用
-  '\u6a21\u578b\u975e\u6cd5', // 模型非法
-  '\u6a21\u578b\u4e0b\u7ebf', // 模型下线
-  '\u6a21\u578b\u4e0d\u652f\u6301', // 模型不支持
-  '\u6a21\u578b\u4e0d\u5b58\u5728' // 模型不存在
+  '\u6a21\u578b\u540d\u975e\u6cd5',
+  '\u6a21\u578b\u4e0d\u53ef\u7528',
+  '\u6a21\u578b\u65e0\u6cd5\u4f7f\u7528',
+  '\u6a21\u578b\u6682\u4e0d\u53ef\u7528',
+  '\u6a21\u578b\u975e\u6cd5',
+  '\u6a21\u578b\u4e0b\u7ebf',
+  '\u6a21\u578b\u4e0d\u652f\u6301',
+  '\u6a21\u578b\u4e0d\u5b58\u5728'
 ]
 
 const isIllegalModelError = (err) => {
@@ -281,12 +292,12 @@ const isIllegalModelError = (err) => {
     'unsupported',
     'not supported',
     'offline',
-    '\u4e0d\u53ef\u7528', // 不可用
-    '\u65e0\u6cd5\u4f7f\u7528', // 无法使用
-    '\u975e\u6cd5', // 非法
-    '\u4e0b\u7ebf', // 下线
-    '\u4e0d\u652f\u6301', // 不支持
-    '\u4e0d\u5b58\u5728' // 不存在
+    '\u4e0d\u53ef\u7528',
+    '\u65e0\u6cd5\u4f7f\u7528',
+    '\u975e\u6cd5',
+    '\u4e0b\u7ebf',
+    '\u4e0d\u652f\u6301',
+    '\u4e0d\u5b58\u5728'
   ]
   return failMarkers.some((marker) => text.includes(marker))
 }
@@ -317,8 +328,7 @@ const invokeAiCommand = async (command, camelArgs = undefined, snakeArgs = undef
 
 const tryInvokeAiInit = async () => {
   if (!hasTauriRuntime) return null
-  const payload = await invokeAiCommand('hbut_ai_init')
-  return payload
+  return invokeAiCommand('hbut_ai_init')
 }
 
 const tryInvokeAiChat = async (payload) => {
@@ -381,7 +391,7 @@ const handleChatScroll = () => {
   const el = chatContainer.value
   if (!el) return
   const distance = el.scrollHeight - el.scrollTop - el.clientHeight
-  autoScrollEnabled.value = distance < 48
+  autoScrollEnabled.value = distance < 64
 }
 
 const scrollToBottom = () => {
@@ -432,16 +442,12 @@ const queueAutoScroll = () => {
   })
 }
 
-const handleInputTyping = () => {
-  forceScrollToBottom()
-}
-
 const initViewportHooks = () => {
-  updateLayoutMetrics()
+  updateViewportMode()
   updateKeyboardOffset()
   windowResizeHandler = () => {
+    updateViewportMode()
     updateKeyboardOffset()
-    updateLayoutMetrics()
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', windowResizeHandler)
@@ -449,27 +455,13 @@ const initViewportHooks = () => {
   if (typeof window !== 'undefined' && window.visualViewport) {
     viewportResizeHandler = () => {
       updateKeyboardOffset()
-      updateLayoutMetrics()
     }
     window.visualViewport.addEventListener('resize', viewportResizeHandler)
     window.visualViewport.addEventListener('scroll', viewportResizeHandler)
   }
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => {
-      updateLayoutMetrics()
-      updateKeyboardOffset()
-    })
-    if (rootEl.value) resizeObserver.observe(rootEl.value)
-    if (inputBarEl.value) resizeObserver.observe(inputBarEl.value)
-    if (attachmentBarEl.value) resizeObserver.observe(attachmentBarEl.value)
-  }
 }
 
 const disposeViewportHooks = () => {
-  if (resizeObserver) {
-    resizeObserver.disconnect()
-    resizeObserver = null
-  }
   if (typeof window !== 'undefined' && window.visualViewport && viewportResizeHandler) {
     window.visualViewport.removeEventListener('resize', viewportResizeHandler)
     window.visualViewport.removeEventListener('scroll', viewportResizeHandler)
@@ -510,15 +502,10 @@ const initialize = async (owner) => {
     initStatus.value = 'success'
   } catch (error) {
     if (owner.disposed) return
-    if (AI_DEBUG) {
-      console.debug('[AI] bridge initialization failed, using native command')
-    }
     try {
       const payload = await tryInvokeAiInit()
       if (owner.disposed) return
-      if (!payload) {
-        throw error
-      }
+      if (!payload) throw error
       applyInitPayload(payload)
       initStatus.value = 'success'
       initError.value = ''
@@ -542,11 +529,16 @@ const ensureInitReady = async () => {
   }
 }
 
-// #1445：会话历史与流式响应消费分别收敛到 useAiSessions / useAiStreaming
 const {
   historyOpen,
   sessions,
   activeSessionId,
+  totalConversationCount,
+  hasMoreRemote,
+  loadingMoreHistory,
+  searchQuery,
+  searchingRemote,
+  searchResults,
   deleteConfirmVisible,
   deleteConfirmLoading,
   deleteConfirmError,
@@ -557,6 +549,9 @@ const {
   invalidateSessions,
   syncMessagesToActiveSession,
   syncRemoteHistory,
+  loadMoreRemoteHistory,
+  searchRemoteHistory,
+  renameSession,
   selectSession,
   startNewSession,
   requestDeleteSession,
@@ -574,12 +569,28 @@ const {
   postJson,
   unwrapApiData,
   snapToLatest,
+  onBeforeDeleteSession: (targetSession) => {
+    if (!targetSession) return
+    abortSessionStream(targetSession.id)
+    for (const msg of targetSession.messages || []) {
+      if (msg?.audioUrl) {
+        revokeAudioUrl(msg.audioUrl)
+        msg.audioUrl = ''
+      }
+    }
+  },
   isDebug: AI_DEBUG
 })
 
 const {
   streamStats,
+  runningSessionIds,
+  isSessionRunning,
+  reserveSessionRun,
+  isRunCurrent,
+  releaseSessionRun,
   resetStreamStats,
+  abortSessionStream,
   abortActiveStream,
   streamChatResponse,
   fallbackChatRequest,
@@ -597,69 +608,256 @@ const {
   isDebug: AI_DEBUG
 })
 
-const sendMessage = async () => {
-  if (initStatus.value !== 'success' || (!input.value.trim() && !attachment.value) || isLoading.value) return
+const activeSession = computed(() => findSession(activeSessionId.value))
+const activeSessionTitle = computed(() => activeSession.value?.title || t('ai.default.title'))
+const isCurrentSessionRunning = computed(() => isSessionRunning(activeSessionId.value))
+const activeTurnCount = computed(() => countConversationTurns(messages.value))
+const currentModelLabel = computed(() => modelDisplayName(selectedModel.value))
+
+/** 空会话判定：没有用户消息时呈现 Codex 欢迎工作台 */
+const isEmptyThread = computed(() => !messages.value.some((m) => m.role === 'user'))
+
+/** 消息列表中可展示的条目（开始真实对话后自动隐藏顶部默认欢迎语，避免冗余气泡与复制按钮） */
+const visibleMessages = computed(() => {
+  if (isEmptyThread.value) return []
+  const list = messages.value
+  if (!list.length) return []
+  const firstUserIdx = list.findIndex((m) => m.role === 'user')
+  if (firstUserIdx > 0) {
+    return list.slice(firstUserIdx)
+  }
+  return list
+})
+
+const lastAssistantMsgId = computed(() => {
+  for (let i = visibleMessages.value.length - 1; i >= 0; i -= 1) {
+    if (visibleMessages.value[i].role === 'assistant') return visibleMessages.value[i].id
+  }
+  return ''
+})
+
+const showScrollToBottom = computed(() => !autoScrollEnabled.value && !isEmptyThread.value)
+
+/** 上传单个准备好的文件负载到上游 OSS，返回公网 link */
+const uploadPreparedPayload = async (prepared) => {
+  const owner = bridge
+  if (isTestAccountSession()) {
+    return 'demo://ai-upload-local'
+  }
+  await ensureInitReady()
+  owner.assertActive()
+  let link = ''
+  try {
+    const res = await postJson(AI_BRIDGE_PATHS.upload, {
+      token: token.value,
+      blade_auth: bladeAuth.value,
+      file_name: prepared.uploadName,
+      file_content: '',
+      file_base64: prepared.fileBase64,
+      file_mime: prepared.fileMime
+    })
+    const data = unwrapApiData(res)
+    link = data?.link || data?.data?.link || ''
+  } catch (error) {
+    if (owner.disposed || error instanceof UnconfirmedAiDelivery) throw error
+    const invokeRes = await tryInvokeAiUpload({
+      token: token.value,
+      bladeAuth: bladeAuth.value,
+      fileName: prepared.uploadName,
+      fileBase64: prepared.fileBase64,
+      fileMime: prepared.fileMime
+    })
+    const data = unwrapApiData(invokeRes)
+    link = data?.link || data?.data?.link || ''
+  }
+  if (!link) throw new Error(t('ai.error.uploadFailed'))
+  return link
+}
+
+const handleUploadFiles = async (files) => {
+  if (!files?.length || uploadingFile.value) return
+  const owner = bridge
+  uploadingFile.value = true
+  try {
+    const prepared = await prepareAiUploadFiles(files)
+    owner.assertActive()
+    const link = await uploadPreparedPayload(prepared)
+    if (owner.disposed) return
+    attachment.value = {
+      name: prepared.displayName,
+      url: link,
+      converted: prepared.converted,
+      charCount: prepared.charCount,
+      warning: prepared.warning
+    }
+    if (prepared.warning) {
+      showToast(prepared.warning, 'warn')
+    } else if (prepared.converted) {
+      showToast(tf('ai.toast.convertedFile', { name: prepared.displayName }), 'info')
+    }
+  } catch (error) {
+    if (!owner.disposed) {
+      showToast(String(error?.message || error), 'error')
+    }
+  } finally {
+    if (!owner.disposed) uploadingFile.value = false
+  }
+}
+
+const finalizeSessionMessage = (targetSession, assistantMsg) => {
+  assistantMsg.runtimeStreaming = false
+  assistantMsg.content = compactDisplayText(normalizeMathText(assistantMsg.content))
+  assistantMsg.thinking = compactDisplayText(assistantMsg.thinking)
+  assistantMsg.streamCarry = ''
+  assistantMsg.thinkStreamMode = false
+  assistantMsg.renderMode = detectRenderMode(assistantMsg.role, assistantMsg.content)
+  assistantMsg.isStreaming = false
+  assistantMsg.progress = ''
+  if (targetSession) {
+    targetSession.updatedAt = Date.now()
+    if (targetSession.id === activeSessionId.value) {
+      syncMessagesToActiveSession(true)
+    } else {
+      const last = targetSession.messages?.[targetSession.messages.length - 1]
+      if (last) targetSession.preview = String(last.content || '').slice(0, 80)
+    }
+  }
+  saveLocalHistory(false)
+}
+
+const sendMessage = async (overrideText = '', overrideAttachment = null) => {
+  const rawText = typeof overrideText === 'string' && overrideText.trim()
+    ? overrideText.trim()
+    : input.value.trim()
+  const pendingAttachment = overrideAttachment || attachment.value
+  if (initStatus.value !== 'success' || (!rawText && !pendingAttachment)) return
+  if (isCurrentSessionRunning.value) return
+
   const owner = bridge
   resetStreamStats()
   let fallbackStarted = false
-  const userText = input.value.trim()
-  const userAttachment = attachment.value
-  let active = findSession(activeSessionId.value)
-  input.value = ''
-  attachment.value = null
-  isLoading.value = true
 
-  const userMessage = makeMessage('user', userText || t('ai.default.analyzeContent'), {
-    file: userAttachment || null
+  // 锁定目标会话，确保切去别的会话时本流在后台精准写回原会话
+  let targetSession = findSession(activeSessionId.value)
+  if (!targetSession) {
+    await startNewSession()
+    if (owner.disposed) return
+    targetSession = findSession(activeSessionId.value)
+  }
+  const sessionKey = targetSession.id
+  // 立即占位锁定该会话，阻止在 ensureInitReady / 长文本上传窗口内双击重发
+  const prepEpoch = reserveSessionRun(sessionKey)
+
+  if (!overrideText) input.value = ''
+  if (!overrideAttachment) attachment.value = null
+
+  const userMessage = makeMessage('user', rawText || t('ai.default.analyzeContent'), {
+    file: pendingAttachment ? { name: pendingAttachment.name, url: pendingAttachment.url } : null
   })
-  messages.value.push(userMessage)
+  targetSession.messages.push(userMessage)
+  targetSession.updatedAt = Date.now()
+  if (targetSession.id === activeSessionId.value) {
+    messages.value = targetSession.messages
+  }
 
-  const assistantMsg = reactive(makeMessage('assistant', '', {
-    isStreaming: true,
-    runtimeStreaming: true,
-    thinking: '',
-    progress: '',
-    modelUsed: selectedModel.value,
-    showThinking: isDeepSeekModel(selectedModel.value),
-    thinkStreamMode: false,
-    streamCarry: ''
-  }))
-  messages.value.push(assistantMsg)
+  const assistantMsg = reactive(
+    makeMessage('assistant', '', {
+      isStreaming: true,
+      runtimeStreaming: true,
+      thinking: '',
+      progress: '',
+      modelUsed: selectedModel.value,
+      networkMode: networkMode.value,
+      showThinking: isDeepSeekModel(selectedModel.value),
+      thinkStreamMode: false,
+      streamCarry: '',
+      audioUrl: '',
+      audioDurationSec: 0,
+      audioCollecting: enableAudio.value
+    })
+  )
+  targetSession.messages.push(assistantMsg)
+  syncMessagesToActiveSession(true)
   forceScrollToBottom()
-  syncMessagesToActiveSession()
+
+  const requestModel = selectedModel.value
+  const requestNetworkMode = networkMode.value
+  const requestAudio = enableAudio.value
 
   try {
     if (isTestAccountSession()) {
-      await appendTextWithTyping(assistantMsg, buildTestAccountAiReply(t))
+      const demoReply = buildTestAccountAiReply(t)
+      await appendTextWithTyping(assistantMsg, demoReply, sessionKey)
       return
     }
+
     await ensureInitReady()
+    if (!isRunCurrent(sessionKey, prepEpoch)) return
     ensureModelSelection()
-    active = await ensureActiveSession(active)
+    targetSession = await ensureActiveSession(targetSession)
     owner.assertActive()
-    let effectiveModel = selectedModel.value
+    if (!isRunCurrent(sessionKey, prepEpoch)) return
+
+    // 超长文本（>= 8,000 字）自动升级为 .txt 附件，显著提速且避免云端历史记录膨胀
+    let effectiveAttachmentUrl = pendingAttachment?.url || ''
+    let effectiveQuestion =
+      rawText || (pendingAttachment ? t('ai.default.analyzeFile') : t('ai.default.question'))
+    if (!effectiveAttachmentUrl && rawText.length >= AI_AUTO_FILE_THRESHOLD) {
+      assistantMsg.progress = t('ai.longText.packing')
+      const packed = buildLongTextUploadPayload(rawText)
+      effectiveAttachmentUrl = await uploadPreparedPayload(packed)
+      owner.assertActive()
+      if (!isRunCurrent(sessionKey, prepEpoch)) return
+      effectiveQuestion = t('ai.longText.prompt')
+      assistantMsg.progress = ''
+    }
+
+    let effectiveModel = requestModel
     const payload = {
       token: token.value,
       blade_auth: bladeAuth.value,
-      question: userText || (userAttachment ? t('ai.default.analyzeFile') : t('ai.default.question')),
+      question: effectiveQuestion,
       model: effectiveModel,
-      session_id: active.remoteSessionId || '',
-      user_attachment: userAttachment?.url || ''
+      session_id: targetSession.remoteSessionId || '',
+      user_attachment: effectiveAttachmentUrl,
+      network_mode: effectiveAttachmentUrl ? 'direct' : requestNetworkMode,
+      enable_audio: requestAudio
     }
-    const modelCandidates = buildModelCandidates(selectedModel.value)
+
+    const modelCandidates = buildModelCandidates(requestModel)
     let streamOk = false
+    let streamAborted = false
     let streamError = null
     for (const modelCandidate of modelCandidates) {
       owner.assertActive()
       payload.model = modelCandidate
       effectiveModel = modelCandidate
       try {
-        await streamChatResponse(payload, assistantMsg, (sid) => {
-          if (active && !active.remoteSessionId) {
-            active.remoteSessionId = sid
+        const res = await streamChatResponse(payload, assistantMsg, {
+          sessionKey,
+          onSession: (sid) => {
+            if (targetSession && !targetSession.remoteSessionId) {
+              targetSession.remoteSessionId = sid
+            }
+          },
+          onTextDone: () => {
+            // 文字刚完成立即结束流式态，解锁输入与展示操作栏；语音在后台异步收齐后无缝挂出
+            if (!owner.disposed) {
+              assistantMsg.runtimeStreaming = false
+              assistantMsg.isStreaming = false
+              assistantMsg.content = compactDisplayText(normalizeMathText(assistantMsg.content))
+              assistantMsg.thinking = compactDisplayText(assistantMsg.thinking)
+              assistantMsg.renderMode = detectRenderMode(assistantMsg.role, assistantMsg.content)
+              targetSession.updatedAt = Date.now()
+              saveLocalHistory(false)
+            }
           }
         })
         if (owner.disposed) return
+        if (res?.aborted) {
+          streamAborted = true
+          break
+        }
         streamOk = true
         break
       } catch (error) {
@@ -670,16 +868,24 @@ const sendMessage = async () => {
         throw error
       }
     }
+
+    if (streamAborted) return
     if (!streamOk) {
       if (isIllegalModelError(streamError)) {
         throw new Error(t('ai.error.modelUnsupported'))
       }
       throw streamError || new Error(t('ai.error.streamRequestFailed'))
     }
-    if (selectedModel.value !== effectiveModel) {
+
+    if (
+      selectedModel.value === requestModel &&
+      selectedModel.value !== effectiveModel &&
+      targetSession.id === activeSessionId.value
+    ) {
       selectedModel.value = effectiveModel
     }
     assistantMsg.modelUsed = effectiveModel
+
     if (isAiUnauthorizedText(assistantMsg.content) || isAiUnauthorizedText(assistantMsg.progress)) {
       await initAiSession()
       owner.assertActive()
@@ -690,174 +896,210 @@ const sendMessage = async () => {
       assistantMsg.progress = ''
       assistantMsg.isStreaming = true
       assistantMsg.runtimeStreaming = true
-      await streamChatResponse(payload, assistantMsg, (sid) => {
-        if (active && !active.remoteSessionId) {
-          active.remoteSessionId = sid
+      const retryRes = await streamChatResponse(payload, assistantMsg, {
+        sessionKey,
+        onSession: (sid) => {
+          if (targetSession && !targetSession.remoteSessionId) {
+            targetSession.remoteSessionId = sid
+          }
         }
       })
+      if (retryRes?.aborted) return
       if (isAiUnauthorizedText(assistantMsg.content) || isAiUnauthorizedText(assistantMsg.progress)) {
         throw new Error(t('ai.error.authFailed'))
       }
     }
+
     owner.assertActive()
     if (!assistantMsg.content.trim()) {
       fallbackStarted = true
-      const fallback = await fallbackChatRequest({
-        token: token.value,
-        bladeAuth: bladeAuth.value,
-        question: payload.question,
-        model: effectiveModel,
-        session_id: payload.session_id,
-        user_attachment: payload.user_attachment
-      })
-      if (owner.disposed) return
-      streamStats.value.fallback = true
-      streamStats.value.lastEvent = 'fallback'
-      if (fallback) {
-        await appendTextWithTyping(assistantMsg, fallback)
-      } else {
-        assistantMsg.content = t('ai.error.noValidAnswer')
+      const fallbackEpoch = reserveSessionRun(sessionKey)
+      try {
+        const fallback = await fallbackChatRequest({
+          token: token.value,
+          bladeAuth: bladeAuth.value,
+          question: payload.question,
+          model: effectiveModel,
+          session_id: payload.session_id,
+          user_attachment: payload.user_attachment
+        })
+        if (owner.disposed || !isRunCurrent(sessionKey, fallbackEpoch)) return
+        streamStats.value.fallback = true
+        streamStats.value.lastEvent = 'fallback'
+        if (fallback) {
+          await appendTextWithTyping(assistantMsg, fallback, sessionKey)
+        } else {
+          assistantMsg.content = t('ai.error.noValidAnswer')
+        }
+      } finally {
+        releaseSessionRun(sessionKey, fallbackEpoch)
       }
     }
   } catch (error) {
     if (owner.disposed) return
+    if (error?.name === 'AbortError') return
     if (assistantMsg.content.trim()) return
-    if (!active || fallbackStarted || error instanceof UnconfirmedAiDelivery) {
-      assistantMsg.content = tf('ai.error.sendFailed', { msg: String(error) })
+    if (!targetSession || fallbackStarted || error instanceof UnconfirmedAiDelivery) {
+      assistantMsg.content = tf('ai.error.sendFailed', { msg: String(error?.message || error) })
       return
     }
+    const errFallbackEpoch = reserveSessionRun(sessionKey)
     try {
-      const fallbackCandidates = buildModelCandidates(selectedModel.value)
-      const fallbackModel = fallbackCandidates.find((item) => availableModelSet.value.has(normalizeModelValue(item)))
-        || fallbackCandidates[0]
-        || 'qwen-max'
-      if (selectedModel.value !== fallbackModel) {
-        selectedModel.value = fallbackModel
-      }
+      const fallbackCandidates = buildModelCandidates(requestModel)
+      const fallbackModel =
+        fallbackCandidates.find((item) => availableModelSet.value.has(normalizeModelValue(item))) ||
+        fallbackCandidates[0] ||
+        'qwen-max'
       const fallback = await fallbackChatRequest({
         token: token.value,
         bladeAuth: bladeAuth.value,
-        question: userText || t('ai.default.question'),
+        question: rawText || t('ai.default.question'),
         model: fallbackModel,
-        session_id: active?.remoteSessionId || '',
-        user_attachment: userAttachment?.url || ''
+        session_id: targetSession?.remoteSessionId || '',
+        user_attachment: pendingAttachment?.url || ''
       })
-      if (owner.disposed) return
+      if (owner.disposed || !isRunCurrent(sessionKey, errFallbackEpoch)) return
       streamStats.value.fallback = true
       streamStats.value.lastEvent = 'fallback-error'
       if (fallback) {
-        await appendTextWithTyping(assistantMsg, fallback)
+        await appendTextWithTyping(assistantMsg, fallback, sessionKey)
       } else {
-        assistantMsg.content = tf('ai.error.sendFailed', { msg: String(error) })
+        assistantMsg.content = tf('ai.error.sendFailed', { msg: String(error?.message || error) })
       }
     } catch (fallbackError) {
-      assistantMsg.content = tf('ai.error.sendFailed', { msg: String(fallbackError) })
+      assistantMsg.content = tf('ai.error.sendFailed', {
+        msg: String(fallbackError?.message || fallbackError)
+      })
+    } finally {
+      releaseSessionRun(sessionKey, errFallbackEpoch)
     }
   } finally {
-    if (!owner.disposed) finalizeMessage(active, assistantMsg)
+    releaseSessionRun(sessionKey, prepEpoch)
+    if (!owner.disposed) {
+      assistantMsg.audioCollecting = false
+      finalizeSessionMessage(targetSession, assistantMsg)
+    }
   }
 }
 
-const finalizeMessage = (active, assistantMsg) => {
-  streamStats.value.active = false
-  assistantMsg.runtimeStreaming = false
-  assistantMsg.content = compactDisplayText(assistantMsg.content)
-  assistantMsg.thinking = compactDisplayText(assistantMsg.thinking)
-  assistantMsg.streamCarry = ''
-  assistantMsg.thinkStreamMode = false
-  assistantMsg.renderMode = detectRenderMode(assistantMsg.role, assistantMsg.content)
-  assistantMsg.isStreaming = false
-  assistantMsg.progress = ''
-  isLoading.value = false
-  if (active?.id === activeSessionId.value) syncMessagesToActiveSession()
-  else if (active) active.updatedAt = Date.now()
-  saveLocalHistory()
+const stopCurrentGeneration = () => {
+  const sid = activeSessionId.value
+  if (!sid) return
+  abortSessionStream(sid)
+  const target = findSession(sid)
+  const last = target?.messages?.[target.messages.length - 1]
+  if (last && last.role === 'assistant' && last.isStreaming) {
+    last.audioCollecting = false
+    if (!last.content.trim()) last.content = t('ai.stopped')
+    finalizeSessionMessage(target, last)
+  }
+}
+
+const handleRegenerate = (assistantMsg) => {
+  if (isCurrentSessionRunning.value || initStatus.value !== 'success') return
+  const list = messages.value
+  const idx = list.findIndex((m) => m.id === assistantMsg.id)
+  if (idx <= 0) return
+  let prevUserText = ''
+  let prevUserFile = null
+  for (let i = idx - 1; i >= 0; i -= 1) {
+    if (list[i].role === 'user') {
+      prevUserText = String(list[i].content || '').trim()
+      prevUserFile = list[i].file || null
+      break
+    }
+  }
+  if (!prevUserText && !prevUserFile) return
+  void sendMessage(prevUserText, prevUserFile)
+}
+
+const handleCompactMemory = () => {
+  if (isCurrentSessionRunning.value || initStatus.value !== 'success') return
+  const compactPrompt = t('ai.compactMemory.prompt')
+  void sendMessage(compactPrompt)
+}
+
+const handlePickQuickPrompt = (promptText) => {
+  if (initStatus.value !== 'success' || isCurrentSessionRunning.value) return
+  void sendMessage(promptText)
 }
 
 const sendStudyPrompt = (question) => {
-  if (!props.studyPlan || !question || initStatus.value !== 'success' || isLoading.value) return
-  input.value = question
+  if (!props.studyPlan || !question || initStatus.value !== 'success' || isCurrentSessionRunning.value) return
   attachment.value = null
   emit('clear-study-plan')
-  void sendMessage()
+  void sendMessage(question)
 }
 
-const triggerUpload = () => fileInput.value?.click()
-
-const handleFileChange = async (event) => {
-  const file = event?.target?.files?.[0]
-  if (!file) return
-  if (isTestAccountSession()) {
-    attachment.value = { name: file.name, url: 'demo://ai-upload-disabled' }
-    event.target.value = ''
-    return
+const handleSelectSession = async (id) => {
+  await selectSession(id)
+  if (isMobileViewport.value) {
+    sidebarOpen.value = false
   }
-  const owner = bridge
+}
+
+const handleNewSession = async () => {
+  await startNewSession()
+  if (isMobileViewport.value) {
+    sidebarOpen.value = false
+  }
+  nextTick(() => composerRef.value?.focus())
+}
+
+const handleRenameSession = async (id, title) => {
   try {
-    await ensureInitReady()
-    const ext = extractFileExtension(file.name)
-    if (!AI_ALLOWED_FILE_EXTENSIONS.includes(ext)) {
-      throw new Error(tf('ai.error.uploadAccept', { accept: AI_UPLOAD_ACCEPT }))
-    }
-    if (file.size > AI_MAX_UPLOAD_BYTES) {
-      throw new Error(t('ai.error.fileTooLarge'))
-    }
-    const fileBase64 = await readFileAsBase64(file)
-    owner.assertActive()
-    if (!fileBase64) {
-      throw new Error(t('ai.error.fileEmpty'))
-    }
-    const mime = file.type || AI_MIME_BY_EXT[ext] || 'application/octet-stream'
-    let link = ''
-    try {
-      const res = await postJson(AI_BRIDGE_PATHS.upload, {
-        token: token.value,
-        blade_auth: bladeAuth.value,
-        file_name: file.name,
-        file_content: '',
-        file_base64: fileBase64,
-        file_mime: mime
-      })
-      const data = unwrapApiData(res)
-      link = data?.link || data?.data?.link || ''
-    } catch (error) {
-      if (owner.disposed || error instanceof UnconfirmedAiDelivery) throw error
-      if (AI_DEBUG) {
-        console.debug('[AI] bridge upload unavailable, using native command')
-      }
-      const invokeRes = await tryInvokeAiUpload({
-        token: token.value,
-        bladeAuth: bladeAuth.value,
-        fileName: file.name,
-        fileBase64,
-        fileMime: mime
-      })
-      const data = unwrapApiData(invokeRes)
-      link = data?.link || data?.data?.link || ''
-    }
-    if (!link) {
-      throw new Error(t('ai.error.uploadFailed'))
-    }
-    if (!owner.disposed) attachment.value = { name: file.name, url: link }
+    await renameSession(id, title)
+    showToast(t('ai.toast.renamed'), 'info')
   } catch (error) {
-    if (!owner.disposed) window.alert(tf('ai.error.fileUploadFailed', { msg: String(error) }))
-  } finally {
-    event.target.value = ''
+    showToast(tf('ai.toast.renameFailed', { msg: String(error?.message || error) }), 'error')
   }
 }
 
-const showLoadingBubble = computed(() => isLoading.value && !messages.value.some((m) => m.role === 'assistant' && m.isStreaming))
+const beginHeaderRename = async () => {
+  if (!activeSession.value) return
+  editingHeaderTitle.value = true
+  headerTitleDraft.value = activeSessionTitle.value
+  await nextTick()
+  headerTitleInput.value?.focus()
+  headerTitleInput.value?.select()
+}
+
+const commitHeaderRename = () => {
+  const next = headerTitleDraft.value.trim()
+  editingHeaderTitle.value = false
+  if (!activeSession.value || !next || next === activeSessionTitle.value) return
+  void handleRenameSession(activeSession.value.id, next)
+}
+
+const cancelHeaderRename = () => {
+  editingHeaderTitle.value = false
+}
+
+const revokeAllAudioUrls = () => {
+  stopAllAiAudio()
+  for (const s of sessions.value || []) {
+    for (const m of s.messages || []) {
+      if (m.audioUrl) {
+        revokeAudioUrl(m.audioUrl)
+        m.audioUrl = ''
+      }
+    }
+  }
+}
 
 watch(normalizedModelOptions, ensureModelSelection, { immediate: true })
-watch(() => messages.value.length, () => {
-  syncMessagesToActiveSession()
-  saveLocalHistory()
-  syncAutoScroll()
-})
-watch(() => !!attachment.value, () => {
-  nextTick(() => {
-    updateLayoutMetrics()
-  })
+watch(
+  () => messages.value.length,
+  () => {
+    syncMessagesToActiveSession(false)
+    saveLocalHistory(false)
+    syncAutoScroll()
+  }
+)
+
+watch(sidebarOpen, (open) => {
+  historyOpen.value = open
+  if (open && props.studyPlan && isMobileViewport.value) emit('clear-study-plan')
 })
 
 const restoreSessions = async () => {
@@ -872,23 +1114,23 @@ const restoreSessions = async () => {
   }
 }
 
-watch(historyOpen, (open) => {
-  if (open && props.studyPlan) emit('clear-study-plan')
-})
-
-watch(historyKey, () => {
-  bridge.dispose()
-  abortActiveStream()
-  bridge = createAiBridge()
-  pendingInit = null
-  token.value = ''
-  bladeAuth.value = ''
-  input.value = ''
-  attachment.value = null
-  isLoading.value = false
-  resetStreamStats()
-  void restoreSessions()
-}, { flush: 'sync' })
+watch(
+  historyKey,
+  () => {
+    revokeAllAudioUrls()
+    bridge.dispose()
+    abortActiveStream()
+    bridge = createAiBridge()
+    pendingInit = null
+    token.value = ''
+    bladeAuth.value = ''
+    input.value = ''
+    attachment.value = null
+    resetStreamStats()
+    void restoreSessions()
+  },
+  { flush: 'sync' }
+)
 
 onMounted(() => {
   void initMarkdownRuntime().catch(() => {})
@@ -901,6 +1143,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.clearTimeout(toastTimer)
+  revokeAllAudioUrls()
   bridge.dispose()
   invalidateSessions()
   abortActiveStream()

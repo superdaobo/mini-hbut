@@ -10,7 +10,7 @@ import type { AgendaItem } from './agenda'
 
 const props = defineProps<{ item: AgendaItem; date: string; teacher: boolean; campusMap: boolean }>()
 const emit = defineEmits<{ close: []; schedule: []; building: [id: string] }>()
-const building = computed(() => props.campusMap && !props.item.isEvent ? courseBuildingId(props.item.room) : null)
+const building = computed(() => props.campusMap && props.item.kind === 'course' ? courseBuildingId(props.item.room) : null)
 const { t } = useI18n()
 async function copyRoom() {
   const copied = await copyTextWithFallback(props.item.room)
@@ -19,10 +19,10 @@ async function copyRoom() {
 </script>
 
 <template>
-  <TModal visible :title="date + ' · ' + item.start + '\u2060–\u2060' + item.end" @close="emit('close')">
+  <TModal visible :title="date + ' · ' + (item.start || t('schedule.exam.timeTbd')) + (item.end ? '\u2060–\u2060' + item.end : '')" @close="emit('close')">
     <div class="agenda-detail">
-      <h3>{{ item.name }}</h3>
-      <TeacherTodayCard v-if="teacher && !item.isEvent" :course="item" variant="muted" />
+      <h3>{{ item.kind === 'exam' ? t('schedule.exam.badge') + ' · ' : '' }}{{ item.name }}</h3>
+      <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
       <template v-else>
         <p v-if="item.room && item.room !== '-'">
           <i class="fas fa-map-marker-alt" aria-hidden="true"></i> {{ item.room }}

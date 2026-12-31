@@ -5,7 +5,7 @@ describe('SettingsView emits declaration', () => {
   it('declares the workspace layout event passed by App.vue', () => {
     const source = readFileSync(new URL('./SettingsView.vue', import.meta.url), 'utf8')
 
-    expect(source).toContain("defineEmits(['back', 'openWorkspaceLayout'])")
+    expect(source).toContain("defineEmits(['back', 'openWorkspaceLayout', 'logout', 'switch-mode'])")
   })
 })
 
@@ -103,7 +103,9 @@ describe('SettingsView 全量文案接入 t()（#787）', () => {
     // 云同步 / probe / 调试 / 字体弹窗（抽样）
     expect(template).toContain("t('settings.backend.cloudSync.title')")
     expect(template).toContain("t(item.labelKey)")
-    expect(template).toContain("t(option.labelKey)")
+    // 调试级别下拉已精简为外层「全部日志 / 只看警告和错误」开关，检查外层开关经 dt() 取词且无冲突的级别下拉。
+    expect(template).toContain("{{ dt('warnings') }}")
+    expect(template).not.toContain('v-model="debugFilter"')
     expect(template).toContain("t('settings.font.modal.retryDownload')")
     // 全屏主题过渡文案
     expect(template).toContain("t('settings.theme.overlay.dark')")
@@ -135,4 +137,14 @@ describe('App.vue 底部导航语言接入（#773）', () => {
     expect(source).toContain("tLocale('tab.notifications')")
     expect(source).toContain("tLocale('tab.me')")
   })
+})
+
+it('默认反馈页只留上传与复制，专业操作都在原生折叠中', () => {
+  const html=readFileSync(new URL('../templates/views/SettingsView.html', import.meta.url),'utf8').split('glass-card debug-shell')[1]
+  const [first, rest]=html.split('<details class="diagnostic-disclosure">')
+  expect(first.match(/<button\b/g)).toHaveLength(2)
+  expect(first).toContain("dt('direct')")
+  expect(first).toContain("dt('copyLogs')")
+  for (const handler of ['exportDiagnostics','handleClearDebugPanel','filterTrace']) expect(rest).toContain(handler)
+  expect(rest).not.toContain('@click="refreshDebugPanel"')
 })

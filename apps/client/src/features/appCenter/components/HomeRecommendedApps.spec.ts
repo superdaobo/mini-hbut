@@ -7,11 +7,7 @@ import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ensureLocaleMessages, messages } from '../../../utils/app_i18n'
-import {
-  BUILTIN_PLAYGROUND_APP_ID,
-  buildBuiltinPlaygroundEntry,
-  type RecommendedAppEntry
-} from '../useAppCenterCatalog'
+import type { RecommendedAppEntry } from '../useAppCenterCatalog'
 import HomeRecommendedApps from './HomeRecommendedApps.vue'
 
 interface ExposedHomeRecommendedApps {
@@ -105,7 +101,6 @@ describe('HomeRecommendedApps 视觉克制、响应式截断与空态隐藏', ()
 
   it('宫格仅渲染纯图标 + 名称，严禁出现「打开」「校园统一登录」「Casdoor」「外部应用」字样', async () => {
     const apps: RecommendedAppEntry[] = [
-      buildBuiltinPlaygroundEntry(),
       makeRemoteApp(1, { name: '校园论坛' }),
       makeRemoteApp(2, { name: '失物招领', iconUrl: '' })
     ]
@@ -113,7 +108,6 @@ describe('HomeRecommendedApps 视觉克制、响应式截断与空态隐藏', ()
     const { html, text } = await renderComponent({ apps, wide: false })
 
     expect(text).toContain('推荐应用')
-    expect(text).toContain('湖工游乐场')
     expect(text).toContain('校园论坛')
     expect(text).toContain('失物招领')
     // 无图标远端应用自动回退首字头像
@@ -132,19 +126,19 @@ describe('HomeRecommendedApps 视觉克制、响应式截断与空态隐藏', ()
 
   it('窄屏上限 4 格、宽屏上限 6 格：未超限时全部展示，超限时截断并由末格显示「更多」', async () => {
     const fiveApps: RecommendedAppEntry[] = [
-      buildBuiltinPlaygroundEntry(),
       makeRemoteApp(1),
       makeRemoteApp(2),
       makeRemoteApp(3),
-      makeRemoteApp(4)
+      makeRemoteApp(4),
+      makeRemoteApp(5)
     ]
 
     // 窄屏（4 格上限）：5 个应用 → 展示前 3 个 + 第 4 格「更多」
     const narrow = await renderComponent({ apps: fiveApps, wide: false })
-    expect(narrow.html).toContain(`data-app-id="${BUILTIN_PLAYGROUND_APP_ID}"`)
     expect(narrow.html).toContain('data-app-id="app-1"')
     expect(narrow.html).toContain('data-app-id="app-2"')
-    expect(narrow.html).not.toContain('data-app-id="app-3"')
+    expect(narrow.html).toContain('data-app-id="app-3"')
+    expect(narrow.html).not.toContain('data-app-id="app-4"')
     expect(narrow.html).toContain('data-action="slot-more"')
 
     // 宽屏（6 格上限）：5 个应用未超限 → 全部展示，不出现末格「更多」
@@ -153,16 +147,16 @@ describe('HomeRecommendedApps 视觉克制、响应式截断与空态隐藏', ()
     expect(wideUnderCap.html).not.toContain('data-action="slot-more"')
 
     // 宽屏（6 格上限）：7 个应用超限 → 展示前 5 个 + 第 6 格「更多」
-    const sevenApps = [...fiveApps, makeRemoteApp(5), makeRemoteApp(6)]
+    const sevenApps = [...fiveApps, makeRemoteApp(6), makeRemoteApp(7)]
     const wideOverCap = await renderComponent({ apps: sevenApps, wide: true })
-    expect(wideOverCap.html).toContain('data-app-id="app-4"')
-    expect(wideOverCap.html).not.toContain('data-app-id="app-5"')
+    expect(wideOverCap.html).toContain('data-app-id="app-5"')
+    expect(wideOverCap.html).not.toContain('data-app-id="app-6"')
     expect(wideOverCap.html).toContain('data-action="slot-more"')
   })
 
-  it('点击应用与「更多」既支持父组件拦截事件（对接 #1408 详情弹窗），也具备独立默认导航兜底', async () => {
-    const playground = buildBuiltinPlaygroundEntry()
-    const apps = [playground, makeRemoteApp(1), makeRemoteApp(2), makeRemoteApp(3), makeRemoteApp(4)]
+  it('点击应用与「更多」支持父组件拦截事件；远端应用无拦截时按审核 URL 启动而非本地路由', async () => {
+    const firstApp = makeRemoteApp(1, { name: '校园论坛' })
+    const apps = [firstApp, makeRemoteApp(2), makeRemoteApp(3), makeRemoteApp(4), makeRemoteApp(5)]
 
     // 1) 父级监听 @select-app / @open-more 时精准派发事件，不触发默认内置跳转
     const onSelectApp = vi.fn()
@@ -176,8 +170,8 @@ describe('HomeRecommendedApps 视觉克制、响应式截断与空态隐藏', ()
       onNavigate
     })
 
-    intercepted.exposed.handleSelectApp(playground)
-    expect(onSelectApp).toHaveBeenCalledWith(playground)
+    intercepted.exposed.handleSelectApp(firstApp)
+    expect(onSelectApp).toHaveBeenCalledWith(firstApp)
     expect(onNavigate).not.toHaveBeenCalled()
 
     intercepted.exposed.handleOpenMore()
@@ -185,15 +179,21 @@ describe('HomeRecommendedApps 视觉克制、响应式截断与空态隐藏', ()
     expect(onNavigate).not.toHaveBeenCalled()
     intercepted.unmount()
 
-    // 2) 未绑定拦截器时走内置默认行为：游乐场跳转 'more'，「更多」跳转 'app_center'
+    // 2) 内置卡点击被拒绝，绝不触发本地 'more' 跳转；「更多」按钮跳 'app_center'
     const fallbackNav = vi.fn()
     const standalone = mountExposed({
       apps,
       wide: false,
       onNavigate: fallbackNav
     })
-    standalone.exposed.handleSelectApp(playground)
-    expect(fallbackNav).toHaveBeenCalledWith('more')
+    standalone.exposed.handleSelectApp({
+      ...firstApp,
+      appId: 'builtin-hbut-playground',
+      isBuiltin: true,
+      builtinTargetView: 'more'
+    })
+    await Promise.resolve()
+    expect(fallbackNav).not.toHaveBeenCalled()
 
     standalone.exposed.handleOpenMore()
     expect(fallbackNav).toHaveBeenCalledWith('app_center')

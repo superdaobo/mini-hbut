@@ -183,13 +183,11 @@ describe('P1-A 五子棋：版本串真实上线（请求头 + 结果体）', ()
     expect(resolveModuleClientVersion(undefined)).toBe('')
   })
 
-  it('接线护栏：main.js 把宿主注入的版本传给 createGomokuMatchTrustFromHost', () => {
-    const src = readFileSync(
-      resolve(process.cwd(), '../../website/modules-src/hbut_gomoku/project/src/main.js'),
-      'utf8'
-    )
-    expect(src).toContain('resolveModuleClientVersion')
-    expect(src).toContain('clientVersion: resolveHostClientVersion()')
-    expect(src).toContain('resolveModuleClientVersion(new URLSearchParams(window.location.search')
+  it('本地专桌不发席位或结果网络请求，旧 relay 版本契约仍独立有效', () => {
+    const src=readFileSync(resolve(process.cwd(),'../../website/modules-src/hbut_gomoku/project/src/main.js'),'utf8')
+    expect(src).toContain("friend=button('friend','好友同屏')")
+    expect(src).toContain('leaderboard:false')
+    expect(src).not.toMatch(/createGomokuMatchTrustFromHost|\bfetch\s*\(|\.finish\(/)
+    // Legacy relay versioning is tested above through its real seat and result transport.
   })
 })

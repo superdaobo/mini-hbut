@@ -120,12 +120,15 @@ input:checked + .layout-tile {
 [data-layout-option="glance"] .layout-screen {
   background: #f6faff url('../home/campus-day.webp') 69% 0 / auto 41% no-repeat;
 }
+html:is(.dark,[data-theme="graphite_night"]) [data-layout-option="glance"] .layout-screen {
+  background-image: url('../home/campus-dusk.webp');
+}
 [data-layout-option="glance"] i {
   top: 45%; height: 9%; right: 47%; background: #2660cd;
   box-shadow: 0 9px 0 -1px #213f69;
 }
 [data-layout-option="pocket"] .layout-screen {
-  background: #ecf3ff url('../home/campus-dusk.webp') 75% 0 / auto 48% no-repeat;
+  background: #ecf3ff url('../home/campus-zhiyuan.webp') 75% 0 / auto 48% no-repeat;
 }
 [data-layout-option="pocket"] .layout-screen::before { background: white; }
 [data-layout-option="pocket"] i {

@@ -70,6 +70,16 @@ static BOOL HBUTIsPlaygroundWebOrigin(NSURL *url) {
            [host isEqualToString:@"playground.湖北工业大学.com"];
 }
 
+/// 判断是否为游乐场游戏子路由（例如 `#/play/hbut_stack` 或 `/play/hbut_stack`）。
+static BOOL HBUTIsPlaygroundGameSubroute(NSURL *url) {
+    if (!url) return NO;
+    NSString *fragment = url.fragment.lowercaseString ?: @"";
+    NSString *path = url.path.lowercaseString ?: @"";
+    return [fragment hasPrefix:@"play/"] ||
+           [fragment hasPrefix:@"/play/"] ||
+           [path hasPrefix:@"/play/"];
+}
+
 /// 找到当前前台 Scene 的窗口（优先 keyWindow，兼容多 Scene 与普通 AppDelegate.window）。
 static UIWindow *HBUTKeyWindow(void) {
     UIWindow *fallback = nil;
@@ -305,7 +315,16 @@ static NSString *g_playground_last_url = nil;
 - (void)handleEdgePan:(UIScreenEdgePanGestureRecognizer *)recognizer {
     if (recognizer.state != UIGestureRecognizerStateRecognized) return;
     NSURL *current = self.webView.URL;
-    if (self.webView.canGoBack && current && !HBUTIsPlaygroundWebOrigin(current)) {
+    if (current && HBUTIsPlaygroundWebOrigin(current)) {
+        // 游乐场游戏子路由优先回退浏览器 history，让前端 hashchange 关闭游戏 iframe。
+        if (self.webView.canGoBack && HBUTIsPlaygroundGameSubroute(current)) {
+            [self.webView goBack];
+            return;
+        }
+        hbut_playground_ios_on_event("back", "");
+        return;
+    }
+    if (self.webView.canGoBack && current) {
         [self.webView goBack];
     } else {
         hbut_playground_ios_on_event("back", "");

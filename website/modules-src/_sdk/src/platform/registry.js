@@ -5,6 +5,7 @@
  * registry 快照；服务端值权威，游戏自报 adapter 与之冲突时以服务端为准并记诊断。
  */
 
+import { createGameAdapter } from '../adapters/adapter.js'
 import { ERROR_CODES } from '../errors.js'
 import { isPlainObject, safeText, toIntegerOrNull } from '../utils.js'
 
@@ -170,4 +171,35 @@ export const applyRegistryEntry = (adapter, rawEntry, options = {}) => {
     }
   }
   return { adapter: next, conflicts, blocked: null }
+}
+
+/**
+ * Build a scored-game adapter from ONE first-party contract (module.json or an
+ * explicit server snapshot), never from an SDK-owned catalog. A social match
+ * has no score metric and must use its match endpoint instead.
+ */
+export function createRegistryGameAdapter(entry) {
+  if (!isPlainObject(entry) || entry.status !== 'active' || entry.ranked !== true ||
+      !isPlainObject(entry.metric) || !isPlainObject(entry.extra_schema?.properties) ||
+      entry.extra_schema.additionalProperties !== false) {
+    throw new TypeError('A scored active game with a closed extra_schema is required')
+  }
+  for (const key of ['classic_mirror', 'legacy_compatible', 'season_eligible']) {
+    if (typeof entry[key] !== 'boolean') throw new TypeError('Missing registry flag: ' + key)
+  }
+  const rule = entry.legacy_max_level_rule
+  if (!['1:1', 'identity', 'plus_one', 'constant_1'].includes(rule)) throw new TypeError('Unknown legacy level rule')
+  return createGameAdapter({
+    gameId: entry.game_id, displayName: entry.display_name, resultSchemaVersion: entry.result_schema_version,
+    metric: entry.metric,
+    capabilities: { ranked: true, classicMirror: entry.classic_mirror, legacyCompatible: entry.legacy_compatible,
+      seasonEligible: entry.season_eligible, economyEligible: entry.economy_enabled === true },
+    // 'verified' is protocol-v1 §9, not global XP. Hosts must signal unavailable until supported.
+    leaderboard: { board: entry.classic_mirror ? 'classic' : 'verified', order: 'score_desc' },
+    legacy: { maxLevelRule: rule, endedReasonMap: entry.ended_reason_map,
+      toLegacyMaxLevel: value => rule === 'plus_one' ? value + 1 : rule === 'constant_1' ? 1 : value,
+      fromLegacyMaxLevel: value => rule === 'plus_one' ? Math.max(0, Number(value || 0) - 1) : rule === 'constant_1' ? 0 : value },
+    result: { scoreMax: entry.score_max, extraKeys: Object.keys(entry.extra_schema.properties),
+      extraSchema: entry.extra_schema.properties }
+  })
 }

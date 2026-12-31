@@ -2,8 +2,8 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import type { HomeSearchSection } from '../../utils/home_search.js'
 import { isTestAccountSession, isTestAccountStudentId } from '../../utils/test_account.js'
 import { showToast } from '../../utils/toast'
-import { homeAnswer, type HomeCourse } from './homeAnswers'
-import type { AgendaDay } from './agenda'
+import type { homeAnswer as runHomeAnswer, HomeCourse } from './homeAnswers'
+import { mergeAgendaExams, type AgendaDay } from './agenda'
 import { type HomeEntry, localizeSearchCatalog } from './homeCatalog'
 import { currentHomeSnapshot, readHomeSnapshot, type HomeScope, type HomeSnapshot } from './homeSnapshot'
 import { useClassroomDeadline } from '../academic/useClassroomDeadline'
@@ -41,6 +41,17 @@ export function useHomeInsights(options: Options) {
   })
 
   const snapshot = shallowRef<HomeSnapshot>()
+  // 搜索问答引擎（含日程语义解析与多主题文案匹配）只在打开搜索后按需加载，避免拖慢首屏。
+  let answerEngine: typeof runHomeAnswer | undefined
+  let answerEnginePromise: Promise<unknown> | undefined
+  const engineReady = ref(false)
+  const ensureAnswerEngine = () => {
+    if (answerEngine) { engineReady.value = true; return }
+    answerEnginePromise ||= import('./homeAnswers').then(mod => {
+      answerEngine = mod.homeAnswer
+      engineReady.value = true
+    }).catch(() => { answerEnginePromise = undefined })
+  }
   const preferences = shallowRef<FocusPreferences>({})
   const now = ref(Date.now())
   let active = false
@@ -49,6 +60,10 @@ export function useHomeInsights(options: Options) {
     now.value = Date.now()
     preferences.value = readFocusPreferences(storageKey.value, now.value)
     snapshot.value = scope.value.sid ? readHomeSnapshot(scope.value, search.value, now.value) : undefined
+  }
+  const onExamCache = (event: Event) => {
+    const key = (event as CustomEvent<{ key?: string }>).detail?.key
+    if (!scope.value.demo && scope.value.sid && key?.startsWith('exams:' + scope.value.sid + ':')) refresh()
   }
   const onData = (event: Event) => {
     const sid = (event as CustomEvent).detail?.studentId
@@ -66,6 +81,7 @@ export function useHomeInsights(options: Options) {
     active = true
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('hbu-notify-snapshot-updated', onData)
+    window.addEventListener('hbu-exam-cache-updated', onExamCache)
     window.addEventListener('focus', refresh)
     refresh()
   }
@@ -73,6 +89,7 @@ export function useHomeInsights(options: Options) {
     active = false
     document.removeEventListener('visibilitychange', refresh)
     window.removeEventListener('hbu-notify-snapshot-updated', onData)
+    window.removeEventListener('hbu-exam-cache-updated', onExamCache)
     window.removeEventListener('focus', refresh)
     snapshot.value = undefined
   }
@@ -86,7 +103,7 @@ export function useHomeInsights(options: Options) {
     refresh()
   })
   watch(search, (open) => {
-    if (open) refresh()
+    if (open) { ensureAnswerEngine(); refresh() }
     // 关闭搜索就丢弃私密数据，首页仅持有当前可能触发提示的字段。
     else if (snapshot.value) snapshot.value = { ...snapshot.value, grades: [], rooms: null }
   }, { flush: 'sync' })
@@ -113,8 +130,9 @@ export function useHomeInsights(options: Options) {
   }
 
   const answer = computed(() => {
-    if (!search.value || !current.value) return null
-    return homeAnswer({ query: query.value, first: sections.value[0]?.items[0], titles: titles.value,
+    void engineReady.value
+    if (!search.value || !current.value || !answerEngine) return null
+    return answerEngine({ query: query.value, first: sections.value[0]?.items[0], titles: titles.value,
       days: options.days.value, today: today.value, week: week.value, snapshot: current.value, now: now.value, t })
   })
   const chips = computed(() => {
@@ -124,7 +142,7 @@ export function useHomeInsights(options: Options) {
     const at = new Date(now.value)
     const minute = at.getHours() * 60 + at.getMinutes()
     const during = options.days.value[0].items.some(item =>
-      !item.isEvent && item.startMinutes <= minute && item.endMinutes > minute)
+      item.kind === 'course' && item.startMinutes <= minute && item.endMinutes > minute)
     choices.unshift({ id: 'agenda-question', label: t(during ? 'home.ask.nextClass' : 'home.ask.tomorrow') })
     return choices
   })
@@ -136,5 +154,13 @@ export function useHomeInsights(options: Options) {
   })
 
   const agendaExams = computed(() => current.value?.examsComplete ? current.value.exams : undefined)
-  return { answer, chips, resultSections, focusItems, mutedKinds, titles, silenceFocus, restoreFocus, agendaExams }
+  const displayDays = computed(() => {
+    const days = options.days.value
+    if (teacher.value || !scope.value.allowed.has('exams')) return days
+    // 本机尚无考试缓存时不改动课表自身的完整性，避免空白日被误标为“仅显示已同步的安排”。
+    const entries = current.value?.agendaEntries
+    if (!entries) return days
+    return mergeAgendaExams(days, entries, !!current.value?.examsComplete)
+  })
+  return { displayDays, answer, chips, resultSections, focusItems, mutedKinds, titles, silenceFocus, restoreFocus, agendaExams }
 }

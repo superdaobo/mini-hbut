@@ -181,20 +181,16 @@ export const isAppCenterEntryAllowedForRole = (entry, role) => {
   if (!entry || typeof entry !== 'object') return false
   const source = String(entry.source ?? '').trim().toLowerCase()
   const loginMode = String(entry.loginMode ?? '').trim().toLowerCase()
+  // 本地内置应用兜底已废弃：任何标记为内置的条目一律拒绝展示和启动
   const isBuiltin = Boolean(entry.isBuiltin) || source === 'builtin' || loginMode === 'builtin'
+  if (isBuiltin) return false
 
   if (!isTeacherRole(role)) {
-    if (isBuiltin) {
-      return isViewAllowedForRole(entry.builtinTargetView || 'more', role)
-    }
     return true
   }
 
   if (source === 'casdoor' || loginMode === 'casdoor_oidc') {
     return false
-  }
-  if (isBuiltin) {
-    return isViewAllowedForRole(entry.builtinTargetView || 'more', role)
   }
   return isViewAllowedForRole('app_center', role)
 }

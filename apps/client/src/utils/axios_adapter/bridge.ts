@@ -95,12 +95,12 @@ export const fetchBridgeJson = async (url: string, options: RequestInit = {}, fa
     }
 };
 
-export const bridgePost = async (path: string, payload: unknown = {}): Promise<JsonObject> => {
+export const bridgePost = async (path: string, payload: unknown = {}, traceId?: string): Promise<JsonObject> => {
     const url = `${getBridgeBase()}${path}`;
     const fallbackUrl = isTauriRuntime() || isHarmonyRuntime() ? null : `${LOCAL_BRIDGE}${path}`;
     return asRecord(await fetchBridgeJson(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: traceId ? { 'Content-Type': 'application/json', 'X-Trace-Id': traceId } : { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload || {})
     }, fallbackUrl));
 };

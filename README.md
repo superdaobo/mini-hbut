@@ -122,6 +122,8 @@ npm run tauri android build
 npm run tauri ios build
 ```
 
+Windows x64 和 Android ARM64 直发版可选用[主界面紧急修复](./docs/emergency-hotfix.md)。文档包含独立公钥配置、差量签发、验证和撤回流程。
+
 ### 3. 开发正式官网与文档中心（`website-next/`）
 
 ```bash

@@ -325,6 +325,12 @@ jobs:
           node scripts/patch_ios_location_usage.mjs
           node scripts/patch_ios_location_usage.mjs --check
 
+          # 修复 TestFlight 1.5.1(133) 扫码闪退：拍摄二维码（<input type="file" capture>）拉起
+          # UIImagePickerController 时，Info.plist 缺少 NSCameraUsageDescription 会被 iOS TCC 直接 SIGABRT 强杀。
+          # 与定位权限同理做确定性幂等注入，并立即校验，失败即中断构建。
+          node scripts/patch_ios_camera_usage.mjs
+          node scripts/patch_ios_camera_usage.mjs --check
+
           # 确定性写入 ATS 本地回环例外（NSAllowsLocalNetworking=true，不开 NSAllowsArbitraryLoads），
           # 保障 iOS WKWebView 内嵌访问本地 Bridge（4399）与模块内容服务（4398）不被 ATS 拦截。
           node scripts/patch_ios_local_networking.mjs
@@ -433,6 +439,12 @@ jobs:
               print(f"::error::归档 Info.plist 缺失 NSAppTransportSecurity.NSAllowsLocalNetworking=true: {ats}", file=sys.stderr)
               sys.exit(1)
           print("[ios-ats] ✓ 归档 Info.plist 已确认 NSAppTransportSecurity.NSAllowsLocalNetworking=true")
+          for required_key in ("NSCameraUsageDescription", "NSPhotoLibraryUsageDescription"):
+              value = data.get(required_key)
+              if not isinstance(value, str) or not value.strip():
+                  print(f"::error::归档 Info.plist 缺失 {required_key} —— 扫码拍摄二维码会被 iOS TCC 直接杀死", file=sys.stderr)
+                  sys.exit(1)
+          print("[ios-camera] ✓ 归档 Info.plist 已确认 NSCameraUsageDescription / NSPhotoLibraryUsageDescription")
           PY
 
       - name: Export signed IPA

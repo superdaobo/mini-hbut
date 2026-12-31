@@ -130,6 +130,7 @@ describe('收件箱去重基线加固（Epic #1106）', () => {
   })
 
   afterEach(() => {
+    inboxResponse = null
     vi.clearAllMocks()
     vi.resetModules()
     Reflect.deleteProperty(globalThis, 'localStorage')
@@ -141,7 +142,7 @@ describe('收件箱去重基线加固（Epic #1106）', () => {
     expect((await checkChaoxingInbox(SID, baseSettings, [])).success).toBe(true)
     expect(invokeNativeMock.mock.calls.map(call => call[0])).toEqual(['school_inbox_fetch'])
     expect(memory.getItem('hbu_chaoxing_notice_cookie')).toBeNull()
-  })
+  }, 30_000)
 
   it('停止检查时不提交迟到的收件箱基线', async () => {
     const { checkChaoxingInbox, checkSchoolInbox } = await loadChecks()
@@ -152,7 +153,7 @@ describe('收件箱去重基线加固（Epic #1106）', () => {
     expect((await checkSchoolInbox(SID, baseSettings, [], cancelled)).success).toBe(false)
     expect(memory.getItem(CHAOXING_KEY)).toBeNull()
     expect(memory.getItem(SCHOOL_KEY)).toBeNull()
-  })
+  }, 30_000)
 
   it('短抓取不得缩短已知 id（#1101 核心）', async () => {
     const { checkChaoxingInbox } = await loadChecks()

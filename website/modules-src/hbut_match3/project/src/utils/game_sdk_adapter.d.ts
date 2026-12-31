@@ -4,3 +4,5 @@ import type { GameAdapter } from '../../../../_sdk/src/index.js'
 
 export const HBUT_MATCH3_ADAPTER: GameAdapter
 export default HBUT_MATCH3_ADAPTER
+
+export declare const HBUT_MATCH3_ARCADE_ADAPTER: typeof HBUT_MATCH3_ADAPTER

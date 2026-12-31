@@ -1,0 +1,44 @@
+name: Mirror stable installers to GitCode
+
+on:
+  workflow_run:
+    workflows: ["Release Build"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要补传/同步的正式版 tag，如 v1.5.1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  mirror:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    concurrency:
+      group: gitcode-mirror-${{ inputs.tag || github.event.workflow_run.head_branch || 'stable' }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # 始终从默认分支加载脚本，不检出上游构建提交，也不执行下载的安装包。
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: 同步并匿名复核安装包
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_OWNER: ${{ vars.GITCODE_OWNER || 'mini-hbut' }}
+          GITCODE_RELEASE_REPO: releases
+          MIRROR_TAG: ${{ inputs.tag }}
+          MIRROR_WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python scripts/gitcode_mirror/sync.py --apply

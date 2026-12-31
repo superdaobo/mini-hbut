@@ -6,6 +6,7 @@ declare module '*?demo-views' {
 
 interface ImportMetaEnv {
   readonly VITE_APP_VERSION?: string
+  readonly VITE_DIRECT_HOTFIX?: string
   readonly VITE_BUILD_PROFILE?: string
   /** `'1'` only for iOS TestFlight App Store compliance builds */
   readonly VITE_APP_STORE_BUILD?: string

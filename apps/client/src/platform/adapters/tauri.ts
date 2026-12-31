@@ -11,6 +11,8 @@ import type {
   PlatformBridge
 } from '../types'
 import { isAndroidLike, isIOSLike } from '../runtime'
+import { isTestAccountSession } from '../../utils/test_account.js'
+import { invokeNative as invokeDemoAware } from '../native'
 
 let desktopKeepAliveActive = false
 
@@ -103,10 +105,14 @@ const normalizePermission = (value: string | undefined): NotificationPermissionS
   return 'prompt'
 }
 
-const invokeNative = async <T = unknown>(command: string, args?: Record<string, unknown>) => {
-  const core = await import('@tauri-apps/api/core')
-  if (typeof args === 'undefined') return core.invoke<T>(command)
-  return core.invoke<T>(command, args)
+// 此适配器由平台分发器选定；保留原传输选择（含无 window 的测试宿主），共用白名单观察器。
+const invokeNative = async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> => {
+  if (isTestAccountSession()) return invokeDemoAware<T>(command, args)
+  const { observeNativeCall } = await import('../../utils/diagnostics/commands')
+  return observeNativeCall(command, args, async () => {
+    const core = await import('@tauri-apps/api/core')
+    return args === undefined ? core.invoke<T>(command) : core.invoke<T>(command, args)
+  })
 }
 
 const isWindowsRuntime = () => {

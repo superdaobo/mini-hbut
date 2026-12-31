@@ -1,456 +1,100 @@
 import './style.css'
-import {
-  CAMPUS_MEMORY_PAIRS,
-  MEMORY_LEVELS,
-  createInitialMemoryState,
-  flipMemoryCard,
-  restartMemoryGame,
-  tickMemoryGame
-} from './game/memory.js'
-import { MiniHBUTGame, readLegacyModuleContext } from '../../../_sdk/src/index.js'
-import { HBUT_MEMORY_MATCH_ADAPTER } from './utils/game_sdk_adapter.js'
-
+import {MiniHBUTGame} from '../../../_sdk/src/index.js'
+import {HBUT_MEMORY_ARCADE_ADAPTER as HBUT_MEMORY_MATCH_ADAPTER} from './utils/game_sdk_adapter.js'
+import {createSafeStage,createHUD,createAudio,createFixedLoop,installDebug} from '../../../../playground-kit/index.js'
+import {newPage,flip,tickMemoryGame,visible,STAMPS,TUNING,tune,dailyKey,seedFromDate} from './game/notebook.js'
+import atlas from './assets/campus-stamps.svg?url&no-inline'
 const MODULE_ID = 'hbut_memory_match'
-const app = document.getElementById('app')
-
-// SDK 句柄：同步创建（Host 握手 / ticket 兑换在后台进行），不阻塞渲染与玩法
 const sdkGame = MiniHBUTGame.create({ gameId: MODULE_ID, adapter: HBUT_MEMORY_MATCH_ADAPTER })
-// 同步预判能力：有 ticket 或旧版上下文（student_id + rank_api）时为 true，与旧 canUseGameRank 一致
-let rankEnabled = sdkGame.capabilities.canSubmit
-let leaderboardAvailable = sdkGame.capabilities.leaderboard
-
-// 班级上下文只用于选择默认榜单 scope（展示用途，不参与身份判定）
-const launchContext = readLegacyModuleContext({ gameId: MODULE_ID })
-
-let state = createInitialMemoryState({ levelIndex: 0, seed: 9 })
-let lastFrame = performance.now()
-// run 生命周期由 SDK 管理（run_id 生成、幂等、降级、pending 重试）；
-// 本游戏没有显式「开始」事件（preview 倒计时结束才转 playing），故加载即开局
-let run = sdkGame.startRun()
-let lastTerminalStatus = ''
-let retryAvailable = false // 仅 SDK 判定 retryable 的失败才给「点此重试」入口
-let currentLeaderboardScope = launchContext.className ? 'class' : 'school'
-
-function syncViewport() {
-  const viewportHeight = window.visualViewport?.height || window.innerHeight || document.documentElement.clientHeight
-  document.documentElement.style.setProperty('--module-vh', `${viewportHeight * 0.01}px`)
-  notifyHostHeight()
+const app=document.querySelector('#app'),q=new URLSearchParams(location.search),t={...TUNING},audio=createAudio()
+const hud=createHUD(app,{gameName:'茶话手账'}),stage=createSafeStage(app,{width:320,height:440}),zone=stage.element
+const make=(k,cl,p,label)=>{const n=document.createElement(k);if(cl)n.className=cl;if(label!==undefined)n.textContent=label;p.append(n);return n}
+const header=make('header','stationery',zone),timer=make('b','timer',header)
+const tray=make('div','binder',zone);tray.setAttribute('role','group');tray.setAttribute('aria-label','手账印章卡片')
+const controls=make('div','',app);controls.dataset.pgControls=''
+const button=(id,n)=>{const b=make('button','',controls,n);b.type='button';b.id=id;return b}
+const prev=button('prev','‹'),play=button('start','开始'),next=button('next','›'),mode=button('mode','每日'),mute=button('mute','音效')
+prev.setAttribute('aria-label','上一页');next.setAttribute('aria-label','下一页')
+const marks=['clock','pen','pot','camera','tram','lantern','book','lotus','kite','gate','bike','radio'],NS='http://www.w3.org/2000/svg'
+let phase='intro',level=0,activeSeed=(q.has('seed')?Number(q.get('seed')):Math.floor(Math.random()*2147483647))>>>0,daily=false,joinedDay='',unlocked=0,practice=false,slots=[],state=newPage(activeSeed,0,false,t),dbg,run=null,generation=0,lastTerminalStatus='',receipt='',canRetry=false,rank=Boolean(sdkGame.capabilities.leaderboard),muted=false,clockRead=-1,focusIndex=0
+const sig=(type,data={})=>dbg?.emit(type,data)
+const guide=document.createElementNS(NS,'svg'),thread=document.createElementNS(NS,'line');guide.setAttribute('class','exchange-guide');guide.setAttribute('viewBox','0 0 100 100');guide.setAttribute('preserveAspectRatio','none');guide.setAttribute('aria-hidden','true');guide.append(thread);zone.append(guide)
+function deckLayout(){const n=state.cards.length,cols=n<=6?3:n<=12?4:n<=16?4:5
+ tray.style.setProperty('--cols',cols);tray.style.setProperty('--rows',Math.ceil(n/cols));tray.dataset.size=n
+ if(slots.length===n)return
+ tray.replaceChildren();slots=[]
+ for(let i=0;i<n;i++){const b=make('button','stamp',tray);b.dataset.idx=i;b.type='button'
+  const sheet=make('span','sheet',b),back=make('span','cover',sheet);make('i','crest',back,'狐');make('small','',back,String(i+1).padStart(2,'0'))
+  const face=make('span','front',sheet),svg=document.createElementNS(NS,'svg'),use=document.createElementNS(NS,'use');svg.setAttribute('viewBox','0 0 64 64');svg.setAttribute('aria-hidden','true');svg.append(use);face.append(svg)
+  const name=make('b','caption',face),annotation=make('i','annotation',b)
+  b.onclick=()=>pick(i);slots.push({b,use,name,annotation})
+ }}
+function paint(){deckLayout()
+ const intro=phase==='intro'
+ const cols=Number(tray.style.getPropertyValue('--cols'));for(let i=0;i<slots.length;i++){const v=slots[i],back=visible(state,i),face=intro?(i*3+Math.floor(i/2))%STAMPS.length:back
+  const visibleFace=face!==null
+  if(visibleFace){v.use.setAttribute('href',atlas+'#stamp-'+marks[face]);v.name.textContent=STAMPS[face]}else{v.use.removeAttribute('href');v.name.textContent=''}
+  v.b.setAttribute('aria-label',String(i+1)+'号 '+(visibleFace?STAMPS[face]:'未翻面')+(state.matched[i]?' 已归档':''));v.b.dataset.shown=visibleFace?STAMPS[face]:''
+  v.b.classList.toggle('up',visibleFace);v.b.classList.toggle('done',!intro&&state.matched[i]);v.b.classList.toggle('miss',state.lock==='miss'&&state.open.includes(i));v.b.classList.toggle('matched',state.lock==='found'&&state.open.includes(i))
+  const at=state.swap?.indexOf(i)??-1;v.b.classList.toggle('exchange',at>=0&&!intro);v.annotation.textContent=at>=0?(at===0?'A → B':'B → A'):''
+  if(at>=0){const other=state.swap[1-at];v.b.style.setProperty('--sx',((other%cols)-(i%cols))*15+'%');v.b.style.setProperty('--sy',(Math.floor(other/cols)-Math.floor(i/cols))*15+'%')}
+  v.b.disabled=phase!=='playing'||state.matched[i];v.b.tabIndex=i===focusIndex?0:-1
+ }
+ guide.style.display=state.swap&&!intro?'block':'none';if(state.swap&&!intro){const [a,b]=state.swap,rows=Math.ceil(slots.length/cols)
+    for(const [k,i] of [[1,a],[2,b]]){thread.setAttribute('x'+k,((i%cols)+.5)*100/cols);thread.setAttribute('y'+k,(Math.floor(i/cols)+.5)*100/rows)}}
+ controls.hidden=phase==='paused'||phase==='result'
+ prev.hidden=next.hidden=true;play.hidden=mode.hidden=!intro;mute.hidden=intro
+ mode.textContent=daily?'闯关':'每日';play.textContent='开始'
+ hud.update({phase,score:state.score,level:state.daily?(intro?'每日':'第 '+(state.pagesCleared+1)+' 页'):'第 '+(intro?level+1:state.levelNumber)+' 页',hint:''})
+ showTime(true)
 }
-
-function notifyHostHeight() {
-  if (typeof window === 'undefined' || window.parent === window) return
-  requestAnimationFrame(() => {
-    const height = Math.max(
-      document.documentElement.scrollHeight,
-      document.documentElement.offsetHeight,
-      document.body.scrollHeight,
-      document.body.offsetHeight,
-      window.visualViewport?.height || 0
-    )
-    window.parent.postMessage(
-      {
-        type: 'mini-hbut:module-size',
-        moduleId: MODULE_ID,
-        module_id: MODULE_ID,
-        height
-      },
-      '*'
-    )
-  })
+function showTime(force=false){const n=Math.ceil(state.leftMs/1000);if(!force&&n===clockRead)return;clockRead=n;timer.textContent=n+'s';timer.classList.toggle('urgent',phase==='playing'&&n<=5)}
+function initRun(){let run = sdkGame.startRun();return run}
+function begin(optional,keepDay=false){void audio.unlock();generation++;hud.clearOverlay();phase='playing';receipt='';canRetry=false;lastTerminalStatus='';focusIndex=0;clockRead=-1
+ if(daily){if(!keepDay||!joinedDay)joinedDay=dailyKey();activeSeed=seedFromDate(joinedDay)}else activeSeed=optional===undefined?(Math.imul(activeSeed,1664525)+1013904223)>>>0:optional>>>0
+ practice=!daily&&level>unlocked;state=newPage(activeSeed,daily?0:level,daily,t)
+ if(!practice){if(!run)run=initRun();else run = sdkGame.startRun({ replaceActive: true })}else run=null
+ paint();loop.resume();sig('restart',{seed:activeSeed,day:daily?joinedDay:null});sig('phase',{phase})}
+function pick(i){if(phase!=='playing')return;focusIndex=i;if(flip(state,i)){audio.play('tap',.42);consume();paint()}}
+function consume(){for(const e of state.events.splice(0)){sig(e.type,e.data)
+ if(e.type==='pair'){audio.play(e.data.combo>=2?'combo':'good');if(e.data.combo>=2)hud.combo('连印 ×'+e.data.combo)}
+ if(e.type==='swap-preview')hud.combo('A ↔ B');if(e.type==='page')audio.play('win')}}
+function pause(source){if(phase!=='playing')return;phase='paused';loop.pause();paint();hud.showPause('');sig('pause',{source})}
+function resume(){if(phase!=='paused')return;phase='playing';hud.clearOverlay();paint();loop.resume();sig('phase',{phase})}
+function setupMenu(){generation++;phase='intro';hud.clearOverlay();state=newPage(activeSeed,level,daily,t);focusIndex=0;paint()}
+function result(){
+ const won=state.status==='won';hud.showResult({title:daily?'今日结束':won?'已集齐':'时间到',reason:'',score:state.score,reward:receipt,leaderboard:rank&&!practice})
+ const host=app.querySelector('[data-pg-overlay] [data-pg-actions]')
+ if(host&&!daily&&won&&level<11){const b=make('button','',host,'下一关');b.type='button';b.dataset.pgAction='next-page';b.onclick=()=>{level++;setupMenu()}}
+ if(host&&canRetry&&run){const b=make('button','',host,'重试');b.type='button';b.dataset.pgAction='retry';b.onclick=()=>{canRetry=false;b.disabled=true;submitReceipt(run.retry(),generation)}}
 }
-
-function formatTime(ms) {
-  const seconds = Math.max(0, Math.ceil(ms / 1000))
-  const minutes = Math.floor(seconds / 60)
-  return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
-}
-
-function statusTitle() {
-  if (state.status === 'preview') return '记住牌面位置'
-  if (state.status === 'won') return '四关全部通关'
-  if (state.status === 'lost') return '时间耗尽'
-  if (state.pendingMismatch) return '记住位置，继续翻牌'
-  if (state.selectedCardIds.length === 1) return '再翻一张试试'
-  return '翻开校园记忆'
-}
-
-function statusDetail() {
-  if (state.status === 'preview') return `预览剩余 ${formatTime(state.previewLeftMs)}`
-  if (state.status === 'won') return `最终得分 ${state.score}`
-  if (state.status === 'lost') return `停在第 ${state.levelNumber} 关，得分 ${state.score}`
-  return `剩余 ${formatTime(state.timeLeftMs)}，错配 ${state.mistakes} 次`
-}
-
-function categoryText(category) {
-  if (category === 'study') return '学习'
-  if (category === 'life') return '生活'
-  return '校园'
-}
-
-function cardClass(card) {
-  const classes = ['memory-card', card.category]
-  if (card.revealed || card.matched) classes.push('revealed')
-  if (card.matched) classes.push('matched')
-  if (state.pendingMismatch?.includes(card.id)) classes.push('mismatch')
-  return classes.join(' ')
-}
-
-function visibleHint(card) {
-  if (state.status === 'preview') return card.hint
-  if (state.hintMode === 'minimal' && !card.matched) return '线索隐藏'
-  if (state.hintMode === 'category' && !card.matched) return categoryText(card.category)
-  return card.hint
-}
-
-function renderCards() {
-  return state.cards
-    .map(
-      (card) => `
-        <button class="${cardClass(card)}" type="button" data-card-id="${card.id}" aria-label="${card.label}" ${state.status !== 'playing' ? 'disabled' : ''}>
-          <span class="card-back">
-            <strong>HBUT</strong>
-            <small>${state.levelNumber}-${categoryText(card.category)}</small>
-          </span>
-          <span class="card-front">
-            <strong>${card.label}</strong>
-            <small>${visibleHint(card)}</small>
-            <em>${categoryText(card.category)}</em>
-          </span>
-        </button>
-      `
-    )
-    .join('')
-}
-
-function renderLog() {
-  return state.log.map((item) => `<li>${item}</li>`).join('')
-}
-
-/**
- * 提交状态提示：DOM 与文案保持迁移前一致；
- * 仅新增「不可重试」分支（确定性失败不再显示会永远失败的「点此重试」入口）。
- */
-function showSubmitStatus(status, text = '', retryable = true) {
-  const el = document.getElementById('submit-status')
-  if (!el) return
-  switch (status) {
-    case 'uploading':
-      el.textContent = '正在上传成绩...'
-      el.className = 'submit-status uploading'
-      el.onclick = null
-      break
-    case 'success':
-      el.textContent = text || '✓ 成绩已上传'
-      el.className = 'submit-status success'
-      el.onclick = null
-      setTimeout(() => {
-        if (el.classList.contains('success')) {
-          el.textContent = ''
-          el.className = 'submit-status'
-        }
-      }, 3000)
-      break
-    case 'failed':
-      el.textContent = retryable ? '上传失败，点此重试' : text || '本局成绩仅保留在本地'
-      el.className = 'submit-status failed'
-      el.onclick = retryable
-        ? () => {
-            void retrySubmit()
-          }
-        : null
-      break
-    default:
-      el.textContent = ''
-      el.className = 'submit-status'
-      el.onclick = null
-  }
-}
-
-/** 排行榜入口跟随最终模式（standalone 时隐藏；DOM 结构不变，仅切 hidden） */
-function applyRankAvailability() {
-  const button = document.getElementById('leaderboard-button')
-  if (button) button.hidden = !leaderboardAvailable
-}
-
-/** 结算后统一更新提交状态（SDK 已把三种模式归一为同一 outcome） */
-function applySubmitOutcome(outcome) {
-  rankEnabled = sdkGame.capabilities.canSubmit
-  leaderboardAvailable = sdkGame.capabilities.leaderboard
-  applyRankAvailability()
-  if (outcome?.success) {
-    retryAvailable = false
-    // standalone（本地记录）时给出 SDK 的中文说明，其余仍是既有的「✓ 成绩已上传」
-    showSubmitStatus('success', outcome.uploaded === false ? outcome.message : '')
-    return
-  }
-  if (outcome?.retryable === true) {
-    retryAvailable = true
-    showSubmitStatus('failed')
-    return
-  }
-  retryAvailable = false
-  showSubmitStatus('failed', outcome?.message || '', false)
-}
-
-async function submitTerminalScore(endedReason) {
-  if (!rankEnabled) return
-  showSubmitStatus('uploading')
-  try {
-    // 数值语义与迁移前逐字一致（main.js 旧 :161-175）：仅 run_id/durationMs 交给 SDK；
-    // maxLevel 是 levelNumber，adapter 的 fromLegacyMaxLevel 负责 -1 得到 metric.value
-    const outcome = await run.finish({
-      score: state.score,
-      maxLevel: state.levelNumber || 1,
-      durationMs: Math.max(0, Date.now() - run.startedAt),
-      moveCount: state.totalMoves,
-      endedReason,
-      extra: {
-        mistakes: state.totalMistakes,
-        levelIndex: state.levelIndex || 0,
-        combo: state.combo || 0
-      }
-    })
-    applySubmitOutcome(outcome)
-  } catch (error) {
-    console.warn('[hbut_memory_match] rank submit failed', error)
-    showSubmitStatus('failed')
-  }
-}
-
-async function retrySubmit() {
-  if (!rankEnabled || !retryAvailable) return
-  showSubmitStatus('uploading')
-  try {
-    // SDK 复用同一 pending payload，保证服务端 content_hash 稳定
-    applySubmitOutcome(await run.retry())
-  } catch (error) {
-    console.warn('[hbut_memory_match] rank retry failed', error)
-    showSubmitStatus('failed')
-  }
-}
-
-function setupLeaderboard() {
-  const overlay = document.getElementById('leaderboard-overlay')
-  const openBtn = document.getElementById('leaderboard-button')
-  const closeBtn = document.getElementById('leaderboard-close')
-  if (!overlay || !openBtn) return
-  openBtn.addEventListener('click', () => {
-    if (!leaderboardAvailable) return
-    overlay.style.display = 'flex'
-    void loadLeaderboard(currentLeaderboardScope)
-  })
-  closeBtn?.addEventListener('click', () => {
-    if (overlay) overlay.style.display = 'none'
-  })
-  overlay?.addEventListener('click', (event) => {
-    if (event.target === overlay) overlay.style.display = 'none'
-  })
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach((item) => item.classList.remove('active'))
-      btn.classList.add('active')
-      currentLeaderboardScope = btn.dataset.scope || 'class'
-      void loadLeaderboard(currentLeaderboardScope)
-    })
-  })
-}
-
-async function loadLeaderboard(scope) {
-  const content = document.getElementById('leaderboard-content')
-  if (!content) return
-  content.innerHTML = '<div class="leaderboard-loading">加载中...</div>'
-  try {
-    // SDK 统一榜单读取：verified 走 V2 榜，compatibility 走经典榜，失败自动降级
-    const data = await sdkGame.leaderboard({ scope, limit: 20 })
-    const list = data.entries || []
-    if (!data.success) {
-      content.innerHTML = '<div class="leaderboard-empty"></div>'
-      const box = content.firstElementChild
-      // 服务端文案只允许经 textContent 写入（禁止 innerHTML 插值）
-      if (box) box.textContent = data.message || '排行榜加载失败'
-      return
-    }
-    if (!list.length) {
-      content.innerHTML = '<div class="leaderboard-empty">暂无数据</div>'
-      return
-    }
-    const isClassTotal = scope === 'class_total'
-    content.innerHTML = `<div class="leaderboard-list">${list
-      .map((item, index) => {
-        const rank = item.rank || index + 1
-        // 条目已由 SDK 去 PII 并解析展示名（学号绝不出现在榜单里）
-        const name = item.display_name || (isClassTotal ? '未知班级' : '匿名')
-        const score = isClassTotal ? item.total_score ?? item.score ?? 0 : item.score ?? 0
-        return `<div class="leaderboard-item"><span class="rank-badge">${rank}</span><span class="rank-name">${name}</span><span class="rank-score">${score}</span></div>`
-      })
-      .join('')}</div>`
-  } catch (error) {
-    // 异常文本只允许经 textContent 写入，避免 error.message 被当作 HTML 解释（CodeQL js/xss-through-exception）
-    content.innerHTML = '<div class="leaderboard-error"></div>'
-    const errorBox = content.firstElementChild
-    if (errorBox) errorBox.textContent = `加载失败: ${error?.message || '未知错误'}`
-  }
-}
-
-function updateUi() {
-  app.querySelector('[data-level]').textContent = `${state.levelNumber}/${state.totalLevels}`
-  app.querySelector('[data-pairs]').textContent = `${state.matchedPairs}/${state.pairs.length}`
-  app.querySelector('[data-time]').textContent =
-    state.status === 'preview' ? formatTime(state.previewLeftMs) : formatTime(state.timeLeftMs)
-  app.querySelector('[data-score]').textContent = String(state.score)
-  app.querySelector('[data-combo]').textContent = `x${state.combo}`
-  app.querySelector('[data-mistakes]').textContent = String(state.mistakes)
-  app.querySelector('[data-level-name]').textContent = state.levelName
-  app.querySelector('[data-detail]').textContent = statusDetail()
-  app.querySelector('[data-progress]').textContent =
-    state.hintMode === 'minimal' ? '隐藏线索' : `${state.pairs.length} 组校园记忆`
-  app.querySelector('[data-log-scope]').textContent = `${state.pairs.length} 组校园记忆`
-  app.querySelector('[data-status]').textContent = statusTitle()
-  app.querySelector('[data-board]').innerHTML = renderCards()
-  app.querySelector('[data-log]').innerHTML = renderLog()
-  app.querySelector('[data-remaining]').textContent = `${state.cards.length - state.matchedPairs * 2} 张未配对`
-  app.querySelector('[data-restart-label]').textContent = state.status === 'lost' ? '再挑战' : '重新开始'
-
-  for (const button of app.querySelectorAll('[data-card-id]')) {
-    button.addEventListener('click', () => {
-      state = flipMemoryCard(state, button.dataset.cardId)
-      maybeSubmitTerminal()
-      updateUi()
-    })
-  }
-  notifyHostHeight()
-}
-
-function maybeSubmitTerminal() {
-  if ((state.status === 'won' || state.status === 'lost') && state.status !== lastTerminalStatus) {
-    lastTerminalStatus = state.status
-    void submitTerminalScore(state.status === 'won' ? 'won' : 'lost')
-  }
-}
-
-function renderShell() {
-  app.innerHTML = `
-    <main class="memory-shell">
-      <section class="metric-strip" aria-label="记忆牌状态">
-        <div>
-          <span>关卡</span>
-          <strong data-level>1/${MEMORY_LEVELS.length}</strong>
-        </div>
-        <div>
-          <span>配对</span>
-          <strong data-pairs>0/${CAMPUS_MEMORY_PAIRS.length}</strong>
-        </div>
-        <div>
-          <span>倒计时</span>
-          <strong data-time>00:00</strong>
-        </div>
-        <div>
-          <span>得分</span>
-          <strong data-score>0</strong>
-        </div>
-      </section>
-
-      <section class="hero-panel">
-        <div>
-          <p class="kicker">湖工记忆牌 · <span data-level-name>${state.levelName}</span></p>
-          <h1 data-status>${statusTitle()}</h1>
-          <p class="status-detail" data-detail>${statusDetail()}</p>
-        </div>
-        <div class="count-card">
-          <span data-progress>${state.pairs.length} 组校园记忆</span>
-          <strong data-remaining>${state.cards.length} 张</strong>
-        </div>
-      </section>
-
-      <section class="board-panel" aria-label="湖工记忆牌牌桌">
-        <div class="memory-grid" data-board></div>
-      </section>
-
-      <section class="control-panel">
-        <div class="quick-stats" aria-label="当前表现">
-          <span>连击 <strong data-combo>x0</strong></span>
-          <span>错配 <strong data-mistakes>0</strong></span>
-        </div>
-        <button id="restart-button" class="primary-action" type="button"><span data-restart-label>重新开始</span></button>
-        ${leaderboardAvailable ? '<button id="leaderboard-button" class="secondary-action" type="button">排行榜</button>' : ''}
-      </section>
-
-      <div id="submit-status" class="submit-status" aria-live="polite"></div>
-
-      <section class="log-panel" aria-label="配对记录">
-        <div class="log-heading">
-          <strong>配对记录</strong>
-          <span data-log-scope>${state.pairs.length} 组校园记忆</span>
-        </div>
-        <ol data-log></ol>
-      </section>
-    </main>
-
-    ${leaderboardAvailable ? `
-    <div class="leaderboard-overlay" id="leaderboard-overlay" style="display:none">
-      <div class="leaderboard-modal">
-        <div class="leaderboard-header">
-          <h2>🏆 排行榜</h2>
-          <button class="leaderboard-close" id="leaderboard-close" type="button">&times;</button>
-        </div>
-        <div class="leaderboard-tabs">
-          <button class="tab-btn ${currentLeaderboardScope === 'class' ? 'active' : ''}" data-scope="class" type="button">班级榜</button>
-          <button class="tab-btn ${currentLeaderboardScope === 'school' ? 'active' : ''}" data-scope="school" type="button">全校榜</button>
-          <button class="tab-btn ${currentLeaderboardScope === 'class_total' ? 'active' : ''}" data-scope="class_total" type="button">班级总分榜</button>
-        </div>
-        <div class="leaderboard-content" id="leaderboard-content">
-          <div class="leaderboard-loading">加载中...</div>
-        </div>
-      </div>
-    </div>` : ''}
-  `
-
-  document.getElementById('restart-button')?.addEventListener('click', () => {
-    state = restartMemoryGame(state, { levelIndex: 0, seed: Date.now() % 100000 })
-    // 新一局 = 新 run_id（旧 run 未结算的成绩随旧 run 丢弃，与既有行为一致）
-    run = sdkGame.startRun({ replaceActive: true })
-    lastTerminalStatus = ''
-    retryAvailable = false
-    showSubmitStatus('')
-    lastFrame = performance.now()
-    updateUi()
-  })
-  setupLeaderboard()
-  applyRankAvailability()
-  updateUi()
-}
-
-function tick(now) {
-  const delta = now - lastFrame
-  lastFrame = now
-  const previousStatus = state.status
-  const previousSecond =
-    state.status === 'preview' ? Math.ceil(state.previewLeftMs / 1000) : Math.ceil(state.timeLeftMs / 1000)
-  state = tickMemoryGame(state, delta)
-  maybeSubmitTerminal()
-  const currentSecond =
-    state.status === 'preview' ? Math.ceil(state.previewLeftMs / 1000) : Math.ceil(state.timeLeftMs / 1000)
-  if (state.status !== previousStatus || currentSecond !== previousSecond) {
-    updateUi()
-  }
-  requestAnimationFrame(tick)
-}
-
-window.addEventListener('resize', syncViewport)
-window.addEventListener('orientationchange', syncViewport)
-window.visualViewport?.addEventListener('resize', syncViewport)
-
-if ('ResizeObserver' in window) {
-  new ResizeObserver(syncViewport).observe(document.documentElement)
-}
-
-renderShell()
-syncViewport()
-requestAnimationFrame(tick)
-
-// 模式判定（Host 握手 / ticket 兑换）完成后刷新排行可用性：只影响入口显隐，不阻塞玩法
-void sdkGame.ready.then(() => {
-  rankEnabled = sdkGame.capabilities.canSubmit
-  leaderboardAvailable = sdkGame.capabilities.leaderboard
-  applyRankAvailability()
-})
+async function submitReceipt(p,g){try{const r=await p;if(g!==generation||phase!=='result')return;receipt=r?.uploaded?'✓':'待确认';canRetry=Boolean(r?.retryable&&!r?.uploaded)}
+ catch{if(g!==generation||phase!=='result')return;receipt='待确认';canRetry=true}result()}
+function maybeSubmitTerminal(){
+ if ((state.status === 'won' || state.status === 'lost') && state.status !== lastTerminalStatus) {
+ lastTerminalStatus=state.status;phase='result';loop.pause();if(!daily&&!practice&&state.status==='won')unlocked=Math.max(unlocked,Math.min(11,state.levelIndex+1))
+ const hasPlay=state.totalMoves>0&&state.score>0
+ receipt='';paint();result();sig('settled',{status:state.status,score:state.score,daily})
+ if(hasPlay&&!practice&&run&&sdkGame.capabilities.canSubmit)void submitReceipt(run.finish({score: state.score,maxLevel: state.levelNumber || 1,moveCount: state.totalMoves,durationMs: Math.max(0, Date.now() - run.startedAt),endedReason:state.status,
+ extra:{mistakes: state.totalMistakes,levelIndex: state.levelIndex || 0,combo: state.combo || 0,swapCount:state.swapCount}}),generation)
+ }}
+const loop=createFixedLoop({update:dt=>{if(phase!=='playing')return;const before=state.lock+':'+state.levelIndex+':'+state.status,delta=dt*1000
+ state = tickMemoryGame(state, delta);const dirty=before!==state.lock+':'+state.levelIndex+':'+state.status||state.events.length;consume();if(dirty)paint();else showTime();maybeSubmitTerminal()},render:()=>{}})
+prev.onclick=()=>{level=(level+11)%12;setupMenu()};next.onclick=()=>{level=(level+1)%12;setupMenu()};mode.onclick=()=>{daily=!daily;setupMenu()};play.onclick=()=>begin(activeSeed);mute.onclick=()=>{muted=!muted;audio.setMuted(muted);mute.textContent=muted?'静音':'音效';mute.setAttribute('aria-pressed',String(muted))}
+tray.addEventListener('keydown',e=>{const c=Number(tray.style.getPropertyValue('--cols')),d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-c,ArrowDown:c}[e.key];if(d===undefined||phase!=='playing')return;e.preventDefault();focusIndex=Math.min(slots.length-1,Math.max(0,focusIndex+d));slots[focusIndex]?.b.focus()})
+const board=make('dialog','rank',app);make('h2','',board,'排行');const content=make('div','',board),close=make('button','',board,'关闭');close.onclick=()=>board.close()
+async function leaderboard(scope='school'){if(!board.open)board.showModal();const g=generation;content.textContent='…';try{const r=await sdkGame.leaderboard({ scope, limit: 20 });if(!board.open||g!==generation)return;if(!r.success)throw Error('暂不可用')
+ content.replaceChildren();if(!r.entries.length)content.textContent='暂无成绩';else r.entries.forEach(row=>make('p','',content,(row.display_name||'玩家')+' · '+(Number(row.score)||0)))
+ }catch{if(!board.open||g!==generation)return;content.innerHTML = '<div class="leaderboard-error"></div>';const errorBox=content.firstChild;errorBox.textContent='暂不可用'}}
+void sdkGame.ready.then(()=>{rank=Boolean(sdkGame.capabilities.leaderboard)}).catch(()=>{})
+function host(type,extra={}){const o=q.get('host_origin');if(parent===window||!o)return;try{const u=new URL(o);if(u.origin!==o||!/^https?:$/.test(u.protocol))return}catch{return}
+ parent.postMessage({type,protocol_version:1,game_id:MODULE_ID,module_id: MODULE_ID,...extra},o)}
+function viewport(){const height=Math.round(window.visualViewport?.height||innerHeight);document.documentElement.style.setProperty('--module-vh',height*.01+'px');host('mini-hbut:module-size',{moduleId:MODULE_ID,height})}
+window.addEventListener('orientationchange',viewport);window.addEventListener('resize',viewport);window.visualViewport?.addEventListener('resize',viewport);viewport()
+app.addEventListener('pg:action',e=>{const a=e.detail.action;if(a==='pause')pause(e.detail.source);if(a==='resume')resume();if(a==='restart')begin(undefined,daily);if(a==='leaderboard')void leaderboard()
+ if(a==='exit'){if(parent!==window&&q.has('host_origin'))host('mini-hbut:game-sdk:exit',{request_id:crypto.randomUUID?.()||('leave-'+Date.now())});else setupMenu()}})
+function hitboxes(){const arr=[];for(const [el,id,k] of [...slots.map(({b},i)=>[b,'card-'+i,'cell']),...[...controls.children,close].map(b=>[b,b.id||'close','action'])]){
+ if(el.getClientRects().length&&el.checkVisibility?.()!==false){const r=el.getBoundingClientRect();arr.push({id,kind:k,x:r.x,y:r.y,w:r.width,h:r.height,visible:true})}}return arr}
+dbg=installDebug({gameId:MODULE_ID,version:'arcade.1',getState:()=>({phase,seed:state.seed,level:state.levelIndex,score:state.score,combo:state.combo,moves:state.totalMoves,turn:state.pairs,timeLeft:state.leftMs/1000,elapsedMs:Math.round(state.elapsed),mistakes:state.totalMistakes,pairs:state.pairs,pages:state.pagesCleared,swaps:state.swapCount,lock:state.lock,preview:state.swap?.slice()||[],status:state.status,daily:state.daily,day:state.daily?joinedDay:null,practice,peak:state.peak}),
+ getHitboxes:hitboxes,getTuning:()=>({...t}),setTuning:(k,v)=>tune(t,k,v),restart:o=>begin(o.seed),command:(op,p)=>{if(op==='flip')pick(p.index);else if(op==='pause')pause('debug');else if(op==='resume')resume();else throw Error('未知动作')}},{loop})
+paint();addEventListener('pagehide',()=>{generation++;loop.destroy();audio.destroy();hud.destroy();stage.destroy();dbg.destroy();sdkGame.dispose?.()},{once:true})

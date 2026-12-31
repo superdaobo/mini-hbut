@@ -510,6 +510,7 @@ const openExamDetail = (raw) => {
                 :key="`exam-${slot.item.id}`"
                 :item="slot.item"
                 :slot="slot"
+                :class="{ 'widget-highlight': isWidgetHighlighted(slot.item.raw, day) }"
                 @open-detail="openExamDetail($event)"
               />
 

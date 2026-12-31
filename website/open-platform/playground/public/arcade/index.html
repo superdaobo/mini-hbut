@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>狐工游乐场</title>
+<link rel="stylesheet" href="/arcade/style.css">
+<link rel="stylesheet" href="/glass/glass-kit.css">
+<script type="module" src="/arcade/app.js"></script>
+</head>
+<body>
+<div id="pg-auth-gate" class="pg-auth-gate" role="status" aria-live="polite">
+  <div class="pg-auth-gate-card">
+    <span class="pg-auth-spinner" aria-hidden="true"></span>
+    <strong id="pg-gate-title">正在连接校园身份</strong>
+    <span id="pg-gate-sub">自动登录中，请稍候…</span>
+  </div>
+</div>
+<main id="lobby">
+  <header class="mast">
+    <a class="brand" href="./" aria-label="游乐场首页">
+      <svg aria-hidden="true" viewBox="0 0 56 52"><path fill="#e6b37d" stroke="#f6dca5" stroke-width="1.8" d="M7 7l15 9 9-1 15-11 3 23-11 15-12 6-14-8L4 26z"/><path fill="#f5dfb9" d="m8 28 12 4 8 7 11-8 9-5-10 15-12 6-13-8z"/><path fill="#24464d" d="m13 25 7 1-2 3zm24-1 6-3-3 6zM25 37l6-2-3 5z"/></svg>
+      <span><small>HBUT ARCADE CLUB</small><b>狐工游乐场</b></span>
+    </a>
+    <div class="mast-actions">
+      <button id="theme" type="button" aria-label="切换明暗主题" class="pill-btn">切换明暗</button>
+      <button id="login" class="accent glass-btn" type="button" hidden>登录</button>
+      <button id="logout" type="button" hidden class="pill-btn">退出</button>
+    </div>
+  </header>
+  <section class="hero" aria-label="本期主打">
+    <div class="hero-art"></div>
+    <div class="hero-copy">
+      <span class="eyebrow">HBUT ARCADE</span>
+      <h1>狐工<br><em>游乐场</em></h1>
+      <p>下课，开一局。</p>
+      <button type="button" id="featured" class="accent glass-btn">跑酷 ↗</button>
+    </div>
+  </section>
+  <div id="notice" role="status"></div>
+  <section class="ribbon" aria-label="我的游戏资料">
+    <div><small>茶票钱包</small><strong id="coin">—</strong><span>湖工币</span></div>
+    <div><small>等级</small><strong id="level">—</strong><span id="xp">—</span></div>
+    <div><small>今日任务</small><strong id="tasks">—</strong><span id="tasknote">—</span></div>
+  </section>
+  <section class="shelf" id="catalog">
+    <div class="section-head"><div><span class="eyebrow">THE CARTRIDGE LIBRARY</span><h2>游戏卡匣</h2></div><button id="refresh" type="button" class="pill-btn">刷新</button></div>
+    <nav id="filters" aria-label="游戏分类"></nav>
+    <div id="cards" class="cards" aria-live="polite"></div>
+  </section>
+  <section class="boards" aria-labelledby="board-title">
+    <div class="section-head"><div><span class="eyebrow">LEADERBOARD</span><h2 id="board-title">排行榜</h2></div><label><span class="sr">选择游戏</span><select id="rank-game"></select></label></div>
+    <div id="scopes" role="group" aria-label="排行榜范围"></div>
+    <p id="rank-status" role="status"></p>
+    <ol id="ranking"></ol>
+  </section>
+</main>
+<section id="player" hidden aria-label="当前游戏">
+  <header>
+    <button id="game-back" type="button" aria-label="返回大厅" class="glass-btn">‹ 大厅</button>
+    <div><strong id="game-name"></strong></div>
+    <small id="game-state" role="status"></small>
+  </header>
+  <div id="slot"></div>
+</section>
+<dialog id="back-dialog"><h2>离开本局？</h2><div><button id="stay" type="button">继续</button><button id="leave" type="button">离开</button></div></dialog>
+<noscript>请开启 JavaScript 后使用 Mini-HBUT 游乐场。</noscript>
+</body>
+</html>

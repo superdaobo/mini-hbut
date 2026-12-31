@@ -7,5 +7,53 @@
   "entry_path": "index.html",
   "min_compatible_version": "",
   "source_dir": "project",
-  "release_notes": "湖工消消乐：7x7 交换三消、重力连锁与排行榜"
+  "release_notes": "茶话会消消乐：24 张校园订单、无尽续步、三类焙炉特效",
+  "arcade_contract": {
+    "game_id": "hbut_match3",
+    "order": 11,
+    "display_name": "湖工消消乐",
+    "status": "active",
+    "ranked": true,
+    "classic_mirror": true,
+    "legacy_compatible": true,
+    "season_eligible": true,
+    "result_schema_version": 1,
+    "metric": {
+      "name": "score_only",
+      "max": 0,
+      "semantics": "none"
+    },
+    "score_max": 1000000000,
+    "legacy_max_level_rule": "constant_1",
+    "ended_reason_map": {
+      "lost": "lost"
+    },
+    "extra_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "movesLeft": {
+          "type": "integer"
+        },
+        "chainPeak": {
+          "type": "integer"
+        },
+        "moveLimit": {
+          "type": "integer"
+        },
+        "levelIndex": {
+          "type": "integer",
+          "maximum": 31
+        },
+        "ordersCleared": {
+          "type": "integer",
+          "maximum": 10000
+        },
+        "endless": {
+          "type": "boolean"
+        }
+      }
+    },
+    "economy_enabled": false
+  }
 }

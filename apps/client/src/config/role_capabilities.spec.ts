@@ -259,23 +259,23 @@ describe('role_capabilities · 应用中心单条目与合规门禁（#1408）',
     builtinTargetView: 'grades'
   }
 
-  it('学生/默认身份放行 Casdoor、外部免登录应用与内置游乐场，拒绝空对象', () => {
+  it('学生/默认身份放行 Casdoor 与外部免登录应用，拒绝内置条目与空对象', () => {
     for (const role of ['student', '', undefined]) {
       expect(isAppCenterEntryAllowedForRole(casdoorApp, role)).toBe(true)
       expect(isAppCenterEntryAllowedForRole(oidcOnlyApp, role)).toBe(true)
       expect(isAppCenterEntryAllowedForRole(publicApp, role)).toBe(true)
-      expect(isAppCenterEntryAllowedForRole(builtinPlayground, role)).toBe(true)
-      expect(isAppCenterEntryAllowedForRole(builtinStudentOnly, role)).toBe(true)
+      expect(isAppCenterEntryAllowedForRole(builtinPlayground, role)).toBe(false)
+      expect(isAppCenterEntryAllowedForRole(builtinStudentOnly, role)).toBe(false)
     }
     expect(isAppCenterEntryAllowedForRole(null, 'student')).toBe(false)
     expect(isAppCenterEntryAllowedForRole(undefined, 'student')).toBe(false)
   })
 
-  it('教师身份严格拦截需要 B1 学生学籍核验的 Casdoor 应用，放行内置游乐场与公开外部应用', () => {
+  it('教师身份严格拦截需要 B1 学生学籍核验的 Casdoor 应用与内置条目，放行公开外部应用', () => {
     expect(isAppCenterEntryAllowedForRole(casdoorApp, 'teacher')).toBe(false)
     expect(isAppCenterEntryAllowedForRole(oidcOnlyApp, 'teacher')).toBe(false)
     expect(isAppCenterEntryAllowedForRole(publicApp, 'teacher')).toBe(true)
-    expect(isAppCenterEntryAllowedForRole(builtinPlayground, 'teacher')).toBe(true)
+    expect(isAppCenterEntryAllowedForRole(builtinPlayground, 'teacher')).toBe(false)
     expect(isAppCenterEntryAllowedForRole(builtinStudentOnly, 'teacher')).toBe(false)
     expect(isAppCenterEntryAllowedForRole(null, 'teacher')).toBe(false)
   })

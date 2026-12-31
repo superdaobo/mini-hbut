@@ -4,10 +4,6 @@ import { canLaunchApp, type AppCenterEntry } from './appCatalog'
 
 export const REMOTE_PLAYGROUND_APP_ID = 'mini-hbut-playground'
 export const BUILTIN_PLAYGROUND_APP_ID = 'builtin-hbut-playground'
-export const PLAYGROUND_LAUNCH_URL = 'https://playground.xn--vhq74jc2fzpchter27a.com/'
-export const PLAYGROUND_ALLOWED_ORIGINS: readonly string[] = [
-  'https://playground.xn--vhq74jc2fzpchter27a.com'
-]
 
 export type AppCenterLaunchOutcome = 'window' | 'browser-tab' | 'external' | 'invalid' | 'failed'
 
@@ -39,17 +35,17 @@ export async function launchApprovedApp(
   context: LaunchContext
 ): Promise<AppCenterLaunchOutcome> {
   const { t, notify } = context
-  // #1549：内置首屏游乐场卡与远端上架卡统一收敛到同一个受控游乐场入口，
-  // 原生容器只接受精确白名单 appId / launchUrl / allowedOrigins（防缓存参数漂移）。
-  const effectiveEntry: AppCenterEntry =
+  // 仅允许启动云端目录条目：拒绝本地内置卡及任何伪造内置路由的条目
+  if (
+    (entry as { isBuiltin?: boolean }).isBuiltin ||
+    entry.source === 'builtin' ||
+    entry.loginMode === 'builtin' ||
     entry.appId === BUILTIN_PLAYGROUND_APP_ID
-      ? {
-          ...entry,
-          appId: REMOTE_PLAYGROUND_APP_ID,
-          launchUrl: PLAYGROUND_LAUNCH_URL,
-          allowedOrigins: [...PLAYGROUND_ALLOWED_ORIGINS]
-        }
-      : entry
+  ) {
+    notify(t('appCenter.toast.invalidUrl'), 'error')
+    return 'invalid'
+  }
+  const effectiveEntry: AppCenterEntry = entry
   if (!canLaunchApp(effectiveEntry)) {
     notify(t('appCenter.toast.invalidUrl'), 'error')
     return 'invalid'
@@ -68,8 +64,8 @@ export async function launchApprovedApp(
         const result = await openContainer({
           appId: REMOTE_PLAYGROUND_APP_ID,
           title: entry.name || '湖工游乐场',
-          launchUrl: PLAYGROUND_LAUNCH_URL,
-          allowedOrigins: [...PLAYGROUND_ALLOWED_ORIGINS],
+          launchUrl: effectiveEntry.launchUrl,
+          allowedOrigins: [...effectiveEntry.allowedOrigins],
           ...(context.desktopStudentId?.() ? { studentId: context.desktopStudentId() } : {})
         })
         if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {

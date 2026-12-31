@@ -1,3 +1,5 @@
+import { isRecord, errorMessage, asApiPayload, classroomRejectsFallback, type ApiPayload } from './api_payload'
+export type { ApiPayload } from './api_payload'
 import { pushDebugLog } from './debug_logger'
 import { isTestAccountSession } from './test_account.js'
 import { resolveTestAccountCachePayload } from './test_account_fixtures.js'
@@ -32,15 +34,6 @@ export interface FetchWithCacheOptions {
   signal?: AbortSignal
 }
 
-export interface ApiPayload extends Record<string, unknown> {
-  success?: boolean
-  offline?: boolean
-  error?: unknown
-  msg?: unknown
-  message?: unknown
-  sync_time?: unknown
-}
-
 interface InvalidationPayload {
   id?: string
   prefixes?: string[]
@@ -59,25 +52,6 @@ interface MaintenanceEventExtra {
   detail?: string
   phase?: string
   error?: string
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-
-const errorMessage = (error: unknown): string => {
-  if (error instanceof Error) return error.message
-  if (isRecord(error) && typeof error.message === 'string') return error.message
-  return String(error ?? '')
-}
-
-const asApiPayload = (value: unknown): ApiPayload => (isRecord(value) ? value : {})
-
-const classroomRejectsFallback = (key: string, data: ApiPayload): boolean => {
-  if (!key.startsWith('classroom:') || data.success !== false) return false
-  const code = String(data.error_code ?? '')
-  return data.need_login === true || data.availability === 'unauthorized' ||
-    (isRecord(data.meta) && data.meta.availability === 'unauthorized') ||
-    code.startsWith('invalid_') || code === 'classroom_rejected' || code === 'classroom_response'
 }
 
 const DEFAULT_TTL = 5 * 60 * 1000
@@ -489,6 +463,10 @@ export function setCachedData<T>(key: string, data: T): void {
   const payload = { data, timestamp: Date.now() }
   memoryCache.set(key, payload)
   persistCacheEntry(key, payload)
+  // 预热、云恢复和考试页都可能晚于首屏写入。只广播键，不把考试内容带入事件。
+  if (key.startsWith('exams:') && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('hbu-exam-cache-updated', { detail: { key } }))
+  }
 }
 
 const isJwxtCacheKey = (key: unknown): boolean => {

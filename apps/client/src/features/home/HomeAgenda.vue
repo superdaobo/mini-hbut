@@ -2,6 +2,7 @@
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useModalOverlay } from '../../composables/useModalOverlay'
 import { parseLocalIsoDate } from '../../domain/civilDate'
+import { periodMinutes } from '../../domain/academicPeriods'
 import type { ExamTime } from '../../domain/examTime'
 import type { ClassroomSlot } from '../../domain/classroomSlot'
 import type { ScheduleTarget } from '../../domain/scheduleTarget'
@@ -102,7 +103,15 @@ function openSchedule() {
   const day = detail.value?.date || plan.value?.day.date
   const item = detailItem.value || (plan.value?.day === plan.value?.target ? primary.value : undefined)
   detail.value = undefined
-  if (day) emit('schedule', { date: day, period: item?.startPeriod || 0 })
+  // 考试没有节次号，有明确时间时映射到所在教学节次，便于课表滚动定位并高亮考试卡。
+  let period = item?.startPeriod || 0
+  if (!period && item?.kind === 'exam' && item.end && item.startMinutes >= 0) {
+    const hit = periodMinutes.find(slot => item.startMinutes >= slot.start && item.startMinutes < slot.end)
+      || periodMinutes.filter(slot => slot.end <= item.startMinutes).slice(-1)[0]
+      || periodMinutes[0]
+    period = hit?.period || 0
+  }
+  if (day) emit('schedule', { date: day, period })
 }
 function openBuilding(id: string) {
   detail.value = undefined
@@ -146,6 +155,8 @@ const phase = computed(() => {
   const current = plan.value
   if (!current) return ''
   const { mode, target, minutes } = current
+  if (current.primary?.kind === 'exam' && (mode === 'preview' || mode === 'future')) return dayName(target)
+  if (current.primary?.kind === 'exam' && (!current.primary.end || mode === 'later')) return t('home.agenda.nextEvent')
   if (mode === 'during') return t('home.course.remaining').replace('{n}', String(minutes))
   if (mode === 'soon') return t('home.course.startsInMinutes').replace('{n}', String(minutes))
   if (mode === 'preview' || mode === 'future') {
@@ -192,7 +203,7 @@ const isFinished = (item: AgendaItem) => {
         <button v-if="previous && layout === 'glance' && !expanded" class="agenda-previous" type="button" aria-haspopup="dialog"
                 @click="inspect(plan.day, previous)">
           <i class="fas fa-check-circle" aria-hidden="true"></i>
-          <span class="prev-name">{{ previous.name }}</span>
+          <span class="prev-name"><b v-if="previous.kind === 'exam'">{{ t('schedule.exam.badge') }} · </b>{{ previous.name }}</span>
           <span>{{ previous.start }} – {{ previous.end }}</span>
           <span v-if="previous.room && previous.room !== '-'" class="prev-place">{{ previous.room }}</span>
         </button>
@@ -206,19 +217,20 @@ const isFinished = (item: AgendaItem) => {
                 aria-haspopup="dialog" @click="inspect(plan.target, primary)">
           <img v-if="layout === 'compact'" :src="campusArt" class="moment-art" alt="" draggable="false" width="720" height="280" />
           <span class="moment-time">
-            <strong>{{ primary.start }}</strong>
-            <span class="moment-end">– {{ primary.end }}</span>
+            <strong>{{ primary.start || t('schedule.exam.timeTbd') }}</strong>
+            <span v-if="primary.end" class="moment-end">– {{ primary.end }}</span>
             <span class="moment-phase">{{ phase }}</span>
           </span>
-          <span class="moment-title">{{ primary.name }}</span>
-          <TeacherTodayCard v-if="teacher && !primary.isEvent" :course="primary" variant="muted" />
+          <span v-if="primary.kind === 'exam'" class="moment-title"><small class="exam-label">{{ t('schedule.exam.badge') }}</small>{{ primary.name }}</span>
+          <span v-else class="moment-title">{{ primary.name }}</span>
+          <TeacherTodayCard v-if="teacher && primary.kind === 'course'" :course="primary" variant="muted" />
           <span v-else-if="primary.room || primary.teacher" class="moment-place">
             <span v-if="primary.room && primary.room !== '-'">
               <i class="fas fa-map-marker-alt" aria-hidden="true"></i>{{ primary.room }}
             </span>
             <span v-if="primary.teacher && primary.teacher !== '-'">{{ primary.teacher }}</span>
           </span>
-          <span v-if="plan.mode === 'during'" class="moment-track" aria-hidden="true">
+          <span v-if="primary.end && plan.mode === 'during'" class="moment-track" aria-hidden="true">
             <span :style="{ width: progress + '%' }"></span>
           </span>
         </button>
@@ -280,10 +292,11 @@ const isFinished = (item: AgendaItem) => {
       <div v-if="layout !== 'pocket' && shown.length" class="agenda-rows">
         <button v-for="item in shown" :key="item.key" class="agenda-row" :class="{ done: isFinished(item) }"
                 type="button" aria-haspopup="dialog" @click="inspect(plan.day, item)">
-          <span class="row-time">{{ item.start }}<small v-if="expanded">{{ item.end }}</small></span>
+          <span class="row-time">{{ item.start || t('schedule.exam.timeTbd') }}<small v-if="item.end && (expanded || item.kind === 'exam')">{{ item.end }}</small></span>
           <span class="row-info">
-            <strong>{{ item.name }}</strong>
-            <TeacherTodayCard v-if="teacher && !item.isEvent" :course="item" variant="muted" />
+            <strong v-if="item.kind === 'exam'"><small class="exam-label">{{ t('schedule.exam.badge') }}</small>{{ item.name }}</strong>
+            <strong v-else>{{ item.name }}</strong>
+            <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
             <small v-else-if="item.room && item.room !== '-'">{{ item.room }}</small>
           </span>
           <span v-if="isFinished(item)" class="row-state">{{ t('home.status.finished') }}</span>
@@ -323,4 +336,18 @@ const isFinished = (item: AgendaItem) => {
   </section>
 </template>
 
+<style scoped>
+.home-agenda .exam-label {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-end: .5em;
+  padding: .15em .52em;
+  border-radius: .45em;
+  background: #b8431b;
+  color: #fff;
+  font-size: .76rem;
+  font-weight: 650;
+  line-height: 1.45;
+}
+</style>
 <style src="./HomeAgenda.css" scoped></style>

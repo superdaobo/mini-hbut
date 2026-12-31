@@ -20,7 +20,8 @@ const homeNamespaces = [
   'schedule.weekPicker', 'schedule.weekday'
 ]
 const neededOnHome = (key: string) =>
-  key.endsWith('.title') || homeNamespaces.some(namespace => key.startsWith(namespace + '.'))
+  key.endsWith('.title') || key === 'schedule.exam.badge' || key === 'schedule.exam.timeTbd' ||
+  homeNamespaces.some(namespace => key.startsWith(namespace + '.'))
 
 export default mergeConfig(
   baseConfig,
@@ -49,6 +50,11 @@ export default mergeConfig(
           // 官网演示模式不执行原生热更新、截图与远程调试桥接，编译期替换为轻量空桩
           find: /^(?:\.\.?\/)+utils\/(?:hot_update(?:\.js)?|capture_service(?:\.ts)?|debug_bridge(?:\.ts)?)$/,
           replacement: path.resolve(rootDir, 'src/utils/website_demo_noop_stubs.ts'),
+        },
+        {
+          // 官网演示模式用轻量内存日志替代原生轮询 + 全量脱敏正则日志器，避免预加载包膨胀
+          find: /^(?:@\/utils\/|(?:\.\.?\/)+utils\/|(?:\.\.?\/)+)debug_logger(?:\.ts)?$/,
+          replacement: path.resolve(rootDir, 'src/utils/website_demo_debug_logger_stub.ts'),
         },
       ],
     },

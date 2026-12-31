@@ -7,7 +7,6 @@ import { computed, getCurrentInstance, ref, type PropType } from 'vue'
 import { useViewportBreakpoint } from '../../../composables/useViewportBreakpoint'
 import { useLocale } from '../../../utils/app_i18n'
 import {
-  BUILTIN_PLAYGROUND_APP_ID,
   launchRecommendedApp,
   useAppCenterCatalog,
   type RecommendedAppEntry
@@ -85,9 +84,6 @@ const markIconFailed = (appId: string): void => {
   failedIconIds.value = next
 }
 
-const isBuiltinPlayground = (entry: RecommendedAppEntry): boolean =>
-  Boolean(entry.isBuiltin) || entry.appId === BUILTIN_PLAYGROUND_APP_ID
-
 const appInitial = (name: string): string => {
   const trimmed = String(name || '').trim()
   return trimmed ? trimmed.slice(0, 1).toUpperCase() : 'A'
@@ -106,6 +102,7 @@ const handleSelectApp = (entry: RecommendedAppEntry): void => {
     void launchRecommendedApp(entry, {
       navigate: (view) => emit('navigate', view),
       studentId: props.studentId,
+      role: props.role,
       t
     })
   }
@@ -158,13 +155,6 @@ defineExpose({
         @click="handleSelectApp(entry)"
       >
         <span
-          v-if="isBuiltinPlayground(entry)"
-          class="home-recommended-apps__icon home-recommended-apps__icon--playground w-12 h-12 rounded-[14px] flex items-center justify-center mb-1.5 shadow-sm transition-transform group-hover:scale-105"
-        >
-          <i class="fas fa-gamepad text-xl text-white" aria-hidden="true"></i>
-        </span>
-        <span
-          v-else
           class="home-recommended-apps__icon home-recommended-apps__icon--remote w-12 h-12 rounded-[14px] flex items-center justify-center mb-1.5 overflow-hidden shadow-sm transition-transform group-hover:scale-105"
         >
           <img

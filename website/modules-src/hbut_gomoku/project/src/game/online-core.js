@@ -1,0 +1,820 @@
+import { PLAYERS, createInitialState, placeStone, restartGame } from './gomoku.js'
+
+export const ONLINE_APP_ID = 'mini-hbut-gomoku'
+export const MATCHMAKING_ROOM_CODE = 'HBUTGOMOKUMATCH'
+export const HF_RELAY_STRATEGY = 'hf-relay'
+export const DEFAULT_HF_RELAY_BASE_URL =
+  'https://mini.hbut.site/api/gomoku-relay'
+export const TRYSTERO_NOSTR_URL = 'https://esm.sh/trystero/nostr?bundle'
+export const TRYSTERO_TORRENT_URL = 'https://esm.sh/@trystero-p2p/torrent?bundle'
+export const DEFAULT_NOSTR_RELAY_URLS = Object.freeze([
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://relay.snort.social'
+])
+export const DEFAULT_TORRENT_TRACKER_URLS = Object.freeze([
+  'wss://tracker.openwebtorrent.com',
+  'wss://tracker.webtorrent.dev',
+  'wss://tracker.btorrent.xyz',
+  'wss://tracker.files.fm:7073/announce'
+])
+
+export const ONLINE_STRATEGIES = Object.freeze({
+  hfRelay: HF_RELAY_STRATEGY,
+  nostr: 'nostr',
+  torrent: 'torrent'
+})
+
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const MATCH_ROOM_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+const MATCHMAKING_PEER_ACTIVE_MS = 30_000
+const ONLINE_MAX_TIMEOUT_RETRIES = 5
+export const RELAY_REQUEST_RETRY_ATTEMPTS = 3
+export const RELAY_REQUEST_RETRY_DELAY_MS = 80
+//: W1：relay 拒绝"未携带绑定凭证的代表他人 peer_id"请求时的机器可读错误码。
+export const RELAY_BINDING_REQUIRED_CODE = 'RELAY_BINDING_REQUIRED'
+//: W1：席位身份凭证所有权不足（服务端新增错误码）——与 RELAY_BINDING_REQUIRED 同类处理。
+export const SEAT_PEER_OWNERSHIP_REQUIRED_CODE = 'SEAT_PEER_OWNERSHIP_REQUIRED'
+//: F5：重绑达到上限后停机时的机器可读错误码（UI 据此给出可判别文案）。
+export const RELAY_BINDING_SUSPENDED_CODE = 'RELAY_BINDING_SUSPENDED'
+//: F2：仅当宿主回调不返回 Promise（旧宿主）时使用的兜底等待；返回 Promise 时以回调完成为准。
+export const RELAY_BINDING_RETRY_DELAY_MS = 800
+//: F5：宿主持有绑定的有界策略——连续失败上限与指数退避（避免无限重新声明把自己锁死）。
+export const RELAY_BINDING_MAX_REFRESH_ATTEMPTS = 5
+export const RELAY_BINDING_REFRESH_BASE_DELAY_MS = 1000
+export const RELAY_BINDING_REFRESH_MAX_DELAY_MS = 30_000
+//: F3：poll 连续失败达到该次数后向宿主上报"联机中断"（避免静默停摆）。
+export const RELAY_POLL_FAILURE_REPORT_THRESHOLD = 3
+
+/**
+ * F3：把 relay 失败映射为可展示的简体中文（服务端只回 `error_code` 时不再暴露裸 HTTP 文案）。
+ */
+export const describeRelayError = (error) => {
+  const code = typeof error === 'string' ? error : String(error?.code || error?.body?.error_code || '')
+  if (code === RELAY_BINDING_REQUIRED_CODE || code === SEAT_PEER_OWNERSHIP_REQUIRED_CODE) {
+    return '身份校验失效，正在重新绑定…'
+  }
+  if (code === RELAY_BINDING_SUSPENDED_CODE) return '身份校验失败，已停止自动重绑'
+  const status = Number(error?.status || 0)
+  if (!status) return '网络连接异常'
+  if (status === 403) return '请求被中转服务拒绝'
+  if (status >= 500) return '中转服务暂时不可用'
+  return `中转请求失败（HTTP ${status}）`
+}
+
+export const normalizeRoomCode = (value) =>
+  String(value || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 16)
+
+export const formatRoomCode = (value) => {
+  const normalized = normalizeRoomCode(value)
+  if (normalized.length <= 4) return normalized
+  return normalized.replace(/(.{4})/g, '$1-').replace(/-$/, '')
+}
+
+// 房间码使用密码学安全随机源，避免被猜出后抢占他人房间（CodeQL js/insecure-randomness）
+const secureRandom = () => {
+  if (typeof globalThis.crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buffer = new Uint32Array(1)
+    crypto.getRandomValues(buffer)
+    return buffer[0] / 2 ** 32
+  }
+  return Math.random()
+}
+
+export const createRoomCode = (random = secureRandom) => {
+  let code = ''
+  for (let index = 0; index < 8; index += 1) {
+    code += ROOM_ALPHABET[Math.floor(random() * ROOM_ALPHABET.length) % ROOM_ALPHABET.length]
+  }
+  return `HBUT-${code.slice(0, 4)}-${code.slice(4)}`
+}
+
+const createMessageId = (senderId, type, index = 0) =>
+  `${senderId || 'peer'}:${type}:${index}:${Date.now().toString(36)}:${Math.random()
+    .toString(36)
+    .slice(2, 8)}`
+
+const addAppliedMessageId = (state, messageId) => {
+  if (!messageId) return state
+  const current = Array.isArray(state.appliedMessageIds) ? state.appliedMessageIds : []
+  if (current.includes(messageId)) return state
+  return {
+    ...state,
+    appliedMessageIds: [...current, messageId].slice(-120)
+  }
+}
+
+const addAppliedLobbyMessageId = (state, messageId) => {
+  if (!messageId) return state
+  const current = Array.isArray(state.appliedLobbyMessageIds) ? state.appliedLobbyMessageIds : []
+  if (current.includes(messageId)) return state
+  return {
+    ...state,
+    appliedLobbyMessageIds: [...current, messageId].slice(-160)
+  }
+}
+
+const hashToToken = (value) => {
+  let hash = 2166136261
+  const text = String(value || '')
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 16777619) >>> 0
+  }
+  let token = ''
+  let current = hash || 1
+  for (let index = 0; index < 10; index += 1) {
+    current = Math.imul(current ^ (index + 97), 16777619) >>> 0
+    token += MATCH_ROOM_ALPHABET[current % MATCH_ROOM_ALPHABET.length]
+  }
+  return token
+}
+
+export const normalizePeerId = (peerId) => String(peerId || '').trim()
+const normalizeSentAt = (value, fallback = Date.now()) => {
+  const time = Number(value)
+  return Number.isFinite(time) && time > 0 ? time : fallback
+}
+
+const isLobbyPeerActive = (peer, now = Date.now()) =>
+  Boolean(peer?.peerId) &&
+  now - normalizeSentAt(peer.lastSeenAt, now) <= MATCHMAKING_PEER_ACTIVE_MS
+
+export const createMatchmakingState = ({ selfPeerId = '' } = {}) => {
+  const normalizedSelf = normalizePeerId(selfPeerId)
+  const now = Date.now()
+  return {
+    selfPeerId: normalizedSelf,
+    peers: normalizedSelf
+      ? {
+          [normalizedSelf]: {
+            peerId: normalizedSelf,
+            queued: false,
+            lastSeenAt: now
+          }
+        }
+      : {},
+    selfQueued: false,
+    match: null,
+    lastError: '',
+    appliedLobbyMessageIds: []
+  }
+}
+
+export const getMatchmakingOnlineCount = (state) =>
+  Object.values(state?.peers || {}).filter((peer) => isLobbyPeerActive(peer)).length
+
+export const getMatchmakingQueueCount = (state) =>
+  Object.values(state?.peers || {}).filter((peer) => peer?.queued && isLobbyPeerActive(peer))
+    .length
+
+export const resolveMatchPair = (selfPeerId, opponentPeerId) => {
+  const self = normalizePeerId(selfPeerId)
+  const opponent = normalizePeerId(opponentPeerId)
+  const [hostPeerId, guestPeerId] = [self, opponent].sort((left, right) =>
+    left.localeCompare(right)
+  )
+  const roomCode = `PK${hashToToken(`${hostPeerId}:${guestPeerId}`)}`
+  const localPlayer = self === hostPeerId ? PLAYERS.black : PLAYERS.white
+  return {
+    roomCode,
+    role: self === hostPeerId ? 'host' : 'guest',
+    localPlayer,
+    hostPeerId,
+    guestPeerId,
+    opponentPeerId: self === hostPeerId ? guestPeerId : hostPeerId
+  }
+}
+
+export const buildLobbyPresenceMessage = ({ selfPeerId = '', queued = false, sentAt = Date.now() } = {}) => ({
+  type: 'lobby_presence',
+  messageId: createMessageId(selfPeerId, 'lobby_presence', queued ? 1 : 0),
+  senderId: normalizePeerId(selfPeerId),
+  queued: Boolean(queued),
+  sentAt: normalizeSentAt(sentAt)
+})
+
+export const buildQueueMessage = ({ selfPeerId = '', sentAt = Date.now() } = {}) => ({
+  type: 'lobby_queue',
+  messageId: createMessageId(selfPeerId, 'lobby_queue', 1),
+  senderId: normalizePeerId(selfPeerId),
+  queued: true,
+  sentAt: normalizeSentAt(sentAt)
+})
+
+export const buildCancelMessage = ({ selfPeerId = '', sentAt = Date.now() } = {}) => ({
+  type: 'lobby_cancel',
+  messageId: createMessageId(selfPeerId, 'lobby_cancel', 0),
+  senderId: normalizePeerId(selfPeerId),
+  queued: false,
+  sentAt: normalizeSentAt(sentAt)
+})
+
+export const buildMatchStartMessage = (pair, senderId = '', sentAt = Date.now()) => ({
+  type: 'lobby_match_start',
+  messageId: createMessageId(senderId, 'lobby_match_start', 1),
+  senderId: normalizePeerId(senderId),
+  roomCode: pair?.roomCode || '',
+  hostPeerId: pair?.hostPeerId || '',
+  guestPeerId: pair?.guestPeerId || '',
+  sentAt: normalizeSentAt(sentAt)
+})
+
+const pruneInactiveQueuedPeers = (state, now = Date.now()) => {
+  const peers = Object.fromEntries(
+    Object.entries(state.peers || {}).map(([peerId, peer]) => [
+      peerId,
+      peer?.queued && !isLobbyPeerActive(peer, now)
+        ? {
+            ...peer,
+            queued: false
+          }
+        : peer
+    ])
+  )
+  return {
+    ...state,
+    peers,
+    selfQueued:
+      Boolean(state.selfQueued) && isLobbyPeerActive(peers[state.selfPeerId], now)
+        ? Boolean(peers[state.selfPeerId]?.queued)
+        : false
+  }
+}
+
+const upsertLobbyPeer = (state, peerId, queued, lastSeenAt = Date.now()) => {
+  const normalizedPeer = normalizePeerId(peerId)
+  if (!normalizedPeer) return state
+  const seenAt = normalizeSentAt(lastSeenAt)
+  const peers = {
+    ...state.peers,
+    [normalizedPeer]: {
+      ...(state.peers?.[normalizedPeer] || {}),
+      peerId: normalizedPeer,
+      queued: Boolean(queued),
+      lastSeenAt: seenAt
+    }
+  }
+  return {
+    ...state,
+    peers,
+    selfQueued: normalizedPeer === state.selfPeerId ? Boolean(queued) : state.selfQueued
+  }
+}
+
+const resolveQueuedOpponent = (state, now = Date.now()) =>
+  Object.values(state.peers || {})
+    .filter(
+      (peer) =>
+        peer?.peerId &&
+        peer.peerId !== state.selfPeerId &&
+        peer.queued &&
+        isLobbyPeerActive(peer, now)
+    )
+    .map((peer) => peer.peerId)
+    .sort((left, right) => left.localeCompare(right))[0] || ''
+
+const withResolvedMatch = (state, peerId) => {
+  if (!state.selfPeerId || !peerId || peerId === state.selfPeerId) return state
+  const pair = resolveMatchPair(state.selfPeerId, peerId)
+  return {
+    ...state,
+    selfQueued: false,
+    match: pair,
+    lastError: '',
+    peers: {
+      ...state.peers,
+      [state.selfPeerId]: {
+        ...(state.peers?.[state.selfPeerId] || {}),
+        peerId: state.selfPeerId,
+        queued: false
+      },
+      [peerId]: {
+        ...(state.peers?.[peerId] || {}),
+        peerId,
+        queued: false
+      }
+    }
+  }
+}
+
+const clearMatchIfPeerInvolved = (state, peerId) => {
+  const normalizedPeer = normalizePeerId(peerId)
+  const match = state.match
+  if (
+    !normalizedPeer ||
+    !match ||
+    ![state.selfPeerId, match.opponentPeerId, match.hostPeerId, match.guestPeerId].includes(
+      normalizedPeer
+    )
+  ) {
+    return state
+  }
+  return {
+    ...state,
+    match: null
+  }
+}
+
+const applyMatchStartMessage = (state, message = {}, senderId = '') => {
+  const hostPeerId = normalizePeerId(message.hostPeerId)
+  const guestPeerId = normalizePeerId(message.guestPeerId)
+  const sender = normalizePeerId(message.senderId || senderId)
+  if (!hostPeerId || !guestPeerId || !sender || (sender !== hostPeerId && sender !== guestPeerId)) {
+    return {
+      ...state,
+      lastError: '匹配发起者不在对局双方中'
+    }
+  }
+  const expectedRoom = resolveMatchPair(hostPeerId, guestPeerId).roomCode
+  if (expectedRoom !== normalizeRoomCode(message.roomCode)) {
+    return {
+      ...state,
+      lastError: '匹配发起者不在对局双方中'
+    }
+  }
+  if (state.selfPeerId !== hostPeerId && state.selfPeerId !== guestPeerId) return state
+  return withResolvedMatch(state, state.selfPeerId === hostPeerId ? guestPeerId : hostPeerId)
+}
+
+export const applyLobbyMessage = (state, message = {}, peerId = '') => {
+  if (!state) return state
+  const senderId = normalizePeerId(message.senderId || peerId)
+  const sentAt = normalizeSentAt(message.sentAt)
+  if (message.messageId && state.appliedLobbyMessageIds?.includes(message.messageId)) return state
+  if (peerId && senderId && senderId !== peerId) {
+    return {
+      ...state,
+      lastError: '大厅身份不匹配'
+    }
+  }
+
+  let next = pruneInactiveQueuedPeers(state, sentAt)
+  if (message.type === 'lobby_presence') {
+    next = upsertLobbyPeer(next, senderId, Boolean(message.queued), sentAt)
+  } else if (message.type === 'lobby_queue') {
+    next = upsertLobbyPeer(next, senderId, true, sentAt)
+    if (senderId === state.selfPeerId) {
+      const opponentPeerId = resolveQueuedOpponent(next, sentAt)
+      if (opponentPeerId) next = withResolvedMatch(next, opponentPeerId)
+    } else if (next.selfQueued && isLobbyPeerActive(next.peers?.[state.selfPeerId], sentAt)) {
+      next = withResolvedMatch(next, senderId)
+    }
+  } else if (message.type === 'lobby_cancel') {
+    next = clearMatchIfPeerInvolved(upsertLobbyPeer(next, senderId, false, sentAt), senderId)
+  } else if (message.type === 'lobby_leave') {
+    const peers = { ...(next.peers || {}) }
+    delete peers[senderId]
+    next = clearMatchIfPeerInvolved(
+      {
+        ...state,
+        peers,
+        selfQueued: senderId === state.selfPeerId ? false : state.selfQueued
+      },
+      senderId
+    )
+  } else if (message.type === 'lobby_match_start') {
+    next = applyMatchStartMessage(state, message, peerId)
+  } else {
+    return state
+  }
+  return addAppliedLobbyMessageId(next, message.messageId)
+}
+
+export const normalizeOnlineStrategy = (strategy) =>
+  strategy === ONLINE_STRATEGIES.hfRelay
+    ? ONLINE_STRATEGIES.hfRelay
+    : strategy === ONLINE_STRATEGIES.torrent
+      ? ONLINE_STRATEGIES.torrent
+      : ONLINE_STRATEGIES.nostr
+
+export const nextOnlineStrategy = (strategy) =>
+  normalizeOnlineStrategy(strategy) === ONLINE_STRATEGIES.hfRelay
+    ? ONLINE_STRATEGIES.nostr
+    : normalizeOnlineStrategy(strategy) === ONLINE_STRATEGIES.nostr
+      ? ONLINE_STRATEGIES.torrent
+      : ONLINE_STRATEGIES.hfRelay
+
+export const getStrategyRelayUrls = (strategy) =>
+  normalizeOnlineStrategy(strategy) === ONLINE_STRATEGIES.torrent
+    ? DEFAULT_TORRENT_TRACKER_URLS
+    : DEFAULT_NOSTR_RELAY_URLS
+
+const getStrategyLabel = (strategy) =>
+  normalizeOnlineStrategy(strategy) === ONLINE_STRATEGIES.hfRelay
+    ? 'HF 中转'
+    : normalizeOnlineStrategy(strategy) === ONLINE_STRATEGIES.torrent
+      ? 'tracker 后备'
+      : 'Nostr relay'
+
+const sameRoom = (state, message = {}) => {
+  const stateRoom = normalizeRoomCode(state?.sessionId)
+  const messageRoom = normalizeRoomCode(message.roomCode || message.snapshot?.sessionId)
+  return Boolean(stateRoom && messageRoom && stateRoom === messageRoom)
+}
+
+const rejectRoomMismatch = (state) => ({
+  ...state,
+  lastError: '房间号不匹配'
+})
+
+const resolveSeatByPeer = (state, peerId) => {
+  if (!peerId) return ''
+  if (state.players?.[PLAYERS.black] === peerId) return PLAYERS.black
+  if (state.players?.[PLAYERS.white] === peerId) return PLAYERS.white
+  return ''
+}
+
+const createPlayers = (role, selfPeerId, match = null) => {
+  if (match?.hostPeerId && match?.guestPeerId) {
+    return {
+      [PLAYERS.black]: match.hostPeerId,
+      [PLAYERS.white]: match.guestPeerId
+    }
+  }
+  return {
+    [PLAYERS.black]: role === 'host' ? selfPeerId : '',
+    [PLAYERS.white]: role === 'guest' ? selfPeerId : ''
+  }
+}
+
+export const createOnlineState = ({
+  roomCode = '',
+  role = 'host',
+  selfPeerId = '',
+  strategy = ONLINE_STRATEGIES.nostr,
+  transportPeerId = '',
+  match = null,
+  onlineRetryAttempts = 0
+} = {}) => {
+  const normalizedRoom = normalizeRoomCode(roomCode)
+  const normalizedSelfPeerId = normalizePeerId(selfPeerId)
+  const normalizedTransportPeerId = normalizePeerId(transportPeerId) || normalizedSelfPeerId
+  const matchedLocalPlayer =
+    match?.localPlayer === PLAYERS.white || match?.localPlayer === PLAYERS.black
+      ? match.localPlayer
+      : ''
+  const localPlayer = matchedLocalPlayer || (role === 'guest' ? PLAYERS.white : PLAYERS.black)
+  const onlineStrategy = normalizeOnlineStrategy(strategy)
+  const strategyLabel = getStrategyLabel(onlineStrategy)
+  const matchedOpponentPeerId = normalizePeerId(match?.opponentPeerId)
+  const matchedHostPeerId = normalizePeerId(match?.hostPeerId)
+  return {
+    ...createInitialState({
+      mode: 'online_room',
+      sessionId: normalizedRoom,
+      players: createPlayers(role, normalizedSelfPeerId, match),
+      localPlayer
+    }),
+    role,
+    localPeerId: normalizedSelfPeerId,
+    transportPeerId: normalizedTransportPeerId,
+    hostPeerId: matchedHostPeerId || (role === 'host' ? normalizedSelfPeerId : ''),
+    remotePeerId: matchedOpponentPeerId,
+    matchPair: match?.hostPeerId && match?.guestPeerId ? { ...match } : null,
+    onlineStrategy,
+    onlineRetryAttempts: Math.max(0, Number(onlineRetryAttempts || 0)),
+    onlineStatus: role === 'host' ? 'waiting_peer' : 'connecting',
+    appliedMessageIds: [],
+    connectionMessage:
+      role === 'host'
+        ? `${strategyLabel} 房间已创建，等待对手加入。`
+        : `正在通过 ${strategyLabel} 加入房间，等待房主同步棋盘。`
+  }
+}
+
+export const applyPeerJoined = (state, peerId) => {
+  if (!peerId || peerId === state.localPeerId) return state
+  const matchedOpponentPeerId = normalizePeerId(state.matchPair?.opponentPeerId)
+  if (matchedOpponentPeerId && state.players?.[PLAYERS.black] && state.players?.[PLAYERS.white]) {
+    const currentRemotePeerId = normalizePeerId(state.remotePeerId)
+    const remotePeerId =
+      currentRemotePeerId && currentRemotePeerId !== matchedOpponentPeerId
+        ? currentRemotePeerId
+        : peerId
+    return {
+      ...state,
+      remotePeerId,
+      onlineStatus: 'connected',
+      connectionMessage:
+        state.role === 'guest' ? '已连接房主，等待同步棋盘。' : '对手已加入，可以开始对局。'
+    }
+  }
+  if (state.role === 'guest') {
+    return {
+      ...state,
+      players: {
+        ...state.players,
+        [PLAYERS.black]: state.players?.[PLAYERS.black] || peerId
+      },
+      hostPeerId: state.hostPeerId || peerId,
+      remotePeerId: peerId,
+      onlineStatus: 'connected',
+      connectionMessage: '已连接房主，等待同步棋盘。'
+    }
+  }
+
+  if (state.players?.[PLAYERS.white] && state.players[PLAYERS.white] !== peerId) {
+    return {
+      ...state,
+      connectionMessage: '已有白子对手，新的连接将作为旁观者等待。'
+    }
+  }
+
+  return {
+    ...state,
+    players: {
+      ...state.players,
+      [PLAYERS.white]: state.players?.[PLAYERS.white] || peerId
+    },
+    remotePeerId: peerId,
+    onlineStatus: 'connected',
+    connectionMessage: '对手已加入，可以开始对局。'
+  }
+}
+
+export const applyPeerLeft = (state, peerId) => {
+  const matchedOpponentPeerId = normalizePeerId(state.matchPair?.opponentPeerId)
+  if (
+    !peerId ||
+    (peerId !== state.remotePeerId && peerId !== state.hostPeerId && peerId !== matchedOpponentPeerId)
+  ) {
+    return state
+  }
+  return {
+    ...state,
+    onlineStatus: 'peer_left',
+    connectionMessage: '对手已离开，可保留棋局或回到本地双人。'
+  }
+}
+
+export const markOnlineTimeout = (state) => {
+  const retryAttempts = Number(state.onlineRetryAttempts || 0)
+  const nextRetryAttempts = retryAttempts + 1
+  if (!state.onlineStrategy || nextRetryAttempts > ONLINE_MAX_TIMEOUT_RETRIES) {
+    return {
+      ...state,
+      onlineStatus: 'failed',
+      connectionMessage: '公共信令连接超时，可重试联机或切回本地双人。',
+      lastError: ''
+    }
+  }
+  const currentStrategy = normalizeOnlineStrategy(state.onlineStrategy)
+  const nextStrategy = nextOnlineStrategy(currentStrategy)
+  return {
+    ...state,
+    onlineStatus: 'retrying',
+    onlineStrategy: nextStrategy,
+    onlineRetryAttempts: nextRetryAttempts,
+    connectionMessage:
+      currentStrategy === ONLINE_STRATEGIES.hfRelay
+        ? 'HF 中转连接超时，正在切换公共 relay 后备。'
+        : currentStrategy === ONLINE_STRATEGIES.nostr
+          ? 'Nostr relay 连接超时，正在切换 tracker 后备。'
+          : 'tracker 后备连接超时，正在重新尝试 HF 中转。',
+    lastError: ''
+  }
+}
+
+const buildMoveMessage = (state, move, senderId, messageId = '') => ({
+  type: 'move',
+  messageId: messageId || createMessageId(senderId, 'move', state.moves.length),
+  roomCode: state.sessionId,
+  row: move.row,
+  col: move.col,
+  player: move.player,
+  moveIndex: state.moves.length,
+  senderId
+})
+
+export const applyLocalMove = (state, row, col, senderId = state.localPeerId) => {
+  if (state.mode === 'online_room') {
+    if (state.onlineStatus !== 'connected') {
+      return {
+        accepted: false,
+        state: {
+          ...state,
+          lastError: '等待对手连接'
+        },
+        message: null
+      }
+    }
+    if (state.players?.[state.localPlayer] !== senderId) {
+      return {
+        accepted: false,
+        state: {
+          ...state,
+          lastError: '当前房间席位已满'
+        },
+        message: null
+      }
+    }
+    if (state.currentPlayer !== state.localPlayer) {
+      return {
+        accepted: false,
+        state: {
+          ...state,
+          lastError: '等待对手落子'
+        },
+        message: null
+      }
+    }
+  }
+
+  const next = placeStone(state, row, col, {
+    player: state.localPlayer || state.currentPlayer,
+    moveIndex: state.moves.length
+  })
+  const accepted = next.moves.length === state.moves.length + 1 && !next.lastError
+  if (!accepted) {
+    return {
+      accepted: false,
+      state: next,
+      message: null
+    }
+  }
+
+  const message = buildMoveMessage(state, next.lastMove, senderId)
+  return {
+    accepted: true,
+    state: addAppliedMessageId(next, message.messageId),
+    message
+  }
+}
+
+export const applyRemoteMove = (state, message = {}, peerId = '') => {
+  if (!sameRoom(state, message)) return rejectRoomMismatch(state)
+  if (message.messageId && state.appliedMessageIds?.includes(message.messageId)) {
+    return {
+      ...state,
+      lastError: ''
+    }
+  }
+
+  const senderId = message.senderId || peerId
+  const expectedPlayer = resolveSeatByPeer(state, senderId)
+  if (!expectedPlayer || expectedPlayer !== message.player) {
+    return {
+      ...state,
+      lastError: '玩家身份不匹配'
+    }
+  }
+
+  const moveIndex = Number(message.moveIndex)
+  if (Number.isInteger(moveIndex) && moveIndex < state.moves.length) {
+    const existingMove = state.moves[moveIndex]
+    if (
+      existingMove?.row === Number(message.row) &&
+      existingMove?.col === Number(message.col) &&
+      existingMove?.player === message.player
+    ) {
+      return addAppliedMessageId(
+        {
+          ...state,
+          lastError: ''
+        },
+        message.messageId
+      )
+    }
+    if (existingMove?.player !== message.player) {
+      return {
+        ...state,
+        lastError: '落子顺序已过期'
+      }
+    }
+    return {
+      ...state,
+      lastError: '落子冲突，请等待房主同步'
+    }
+  }
+
+  const next = placeStone(state, Number(message.row), Number(message.col), {
+    player: message.player,
+    moveIndex
+  })
+  if (next.lastError) return next
+  return addAppliedMessageId(
+    {
+      ...next,
+      onlineStatus: 'connected',
+      connectionMessage: '对手已落子，轮到你了。'
+    },
+    message.messageId
+  )
+}
+
+const snapshotFromState = (state) => ({
+  board: state.board,
+  currentPlayer: state.currentPlayer,
+  status: state.status,
+  winner: state.winner,
+  winLine: state.winLine,
+  moves: state.moves,
+  lastMove: state.lastMove,
+  players: state.players,
+  sessionId: state.sessionId,
+  hostPeerId: state.hostPeerId,
+  remotePeerId: state.remotePeerId
+})
+
+export const buildSnapshotMessage = (state, senderId = state.localPeerId, targetPeerId = '') => ({
+  type: 'snapshot',
+  messageId: createMessageId(senderId, 'snapshot', state.moves.length),
+  roomCode: state.sessionId,
+  senderId,
+  targetPeerId,
+  snapshot: snapshotFromState((() => {
+    const whitePeer = state.players?.[PLAYERS.white] || ''
+    const canAssignTargetAsWhite = targetPeerId && (!whitePeer || whitePeer === targetPeerId)
+    return {
+      ...state,
+      players: canAssignTargetAsWhite
+        ? {
+            ...state.players,
+            [PLAYERS.white]: targetPeerId
+          }
+        : state.players,
+      remotePeerId: canAssignTargetAsWhite ? targetPeerId : state.remotePeerId
+    }
+  })())
+})
+
+export const applySnapshotMessage = (state, message = {}, peerId = '') => {
+  if (
+    message.targetPeerId &&
+    message.targetPeerId !== state.localPeerId &&
+    message.targetPeerId !== state.transportPeerId
+  ) {
+    return state
+  }
+  if (!sameRoom(state, message)) return rejectRoomMismatch(state)
+  const senderId = message.senderId || peerId
+  if (state.hostPeerId && senderId && state.hostPeerId !== senderId) {
+    return {
+      ...state,
+      lastError: '只接受房主同步'
+    }
+  }
+  if (message.messageId && state.appliedMessageIds?.includes(message.messageId)) return state
+  const snapshot = message.snapshot || {}
+  const next = {
+    ...state,
+    board: Array.isArray(snapshot.board) ? snapshot.board.map((row) => row.slice()) : state.board,
+    currentPlayer: snapshot.currentPlayer || state.currentPlayer,
+    status: snapshot.status || state.status,
+    winner: snapshot.winner || null,
+    winLine: Array.isArray(snapshot.winLine) ? snapshot.winLine : [],
+    moves: Array.isArray(snapshot.moves) ? snapshot.moves : [],
+    lastMove: snapshot.lastMove || null,
+    players: snapshot.players || state.players,
+    sessionId: normalizeRoomCode(snapshot.sessionId || message.roomCode || state.sessionId),
+    hostPeerId: snapshot.hostPeerId || senderId || state.hostPeerId,
+    remotePeerId: peerId || senderId || state.remotePeerId,
+    onlineStatus: 'connected',
+    connectionMessage: '棋盘已同步，可以继续对局。',
+    lastError: ''
+  }
+  return addAppliedMessageId(next, message.messageId)
+}
+
+export const buildRestartMessage = (state, senderId = state.localPeerId) => ({
+  type: 'restart',
+  messageId: createMessageId(senderId, 'restart', state.moves.length),
+  roomCode: state.sessionId,
+  senderId
+})
+
+const restartOnlineState = (state) => ({
+  ...restartGame(state),
+  role: state.role,
+  localPeerId: state.localPeerId,
+  hostPeerId: state.hostPeerId,
+  remotePeerId: state.remotePeerId,
+  onlineStatus: state.remotePeerId ? 'connected' : state.onlineStatus,
+  connectionMessage: '棋局已重开。',
+  appliedMessageIds: Array.isArray(state.appliedMessageIds) ? state.appliedMessageIds : []
+})
+
+export const applyRemoteRestart = (state, message = {}, peerId = '') => {
+  if (!sameRoom(state, message)) return rejectRoomMismatch(state)
+  if (message.messageId && state.appliedMessageIds?.includes(message.messageId)) return state
+  const senderId = message.senderId || peerId
+  if (!resolveSeatByPeer(state, senderId)) {
+    return {
+      ...state,
+      lastError: '玩家身份不匹配'
+    }
+  }
+  return addAppliedMessageId(restartOnlineState(state), message.messageId)
+}
+
+export const applyLocalRestart = (state, senderId = state.localPeerId) => {
+  const message = buildRestartMessage(state, senderId)
+  return {
+    state: addAppliedMessageId(restartOnlineState(state), message.messageId),
+    message
+  }
+}

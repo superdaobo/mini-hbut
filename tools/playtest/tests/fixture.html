@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>共享街机底座夹具</title><link rel="stylesheet" href="/kit/tokens.css"><style>*{box-sizing:border-box}body{margin:0}#grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(5,1fr);gap:3px}#grid button{padding:0;background:var(--pg-panel);border:1px solid var(--pg-accent);color:var(--pg-ink);border-radius:10px}#grid button:focus{background:var(--pg-accent);color:var(--pg-on-accent)}</style></head><body><main id="app"></main><script type="module">
+import {createSafeStage,createHUD,createFixedLoop,installDebug,createAudio} from '/kit/index.js';
+const root=document.querySelector('#app'),st=createSafeStage(root,{width:305,height:305}),hud=createHUD(root,{gameName:'茶桌·测试夹具'}),ao=createAudio();
+const model={phase:'playing',seed:3,level:1,score:0,elapsed:0};
+const loop=createFixedLoop({update:dt=>model.elapsed+=dt,render(){}});
+const grid=document.createElement('div');grid.id='grid';st.element.append(grid);
+const boxes=()=>[...grid.children].map((el,i)=>{const r=el.getBoundingClientRect();return {id:'cell-'+i,label:'茶格',kind:'cell',x:r.x,y:r.y,w:r.width,h:r.height,inViewport:r.x>=0&&r.y>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}});
+const tuning={strength:1},mutate=(k,v)=>{if(v<.1||v>4)throw new Error('range');tuning[k]=v};
+const debug=installDebug({gameId:'kit_fixture',version:'1',getState:()=>model,getHitboxes:boxes,getTuning:()=>tuning,setTuning:mutate,command(){},restart(o){model.seed=o.seed??model.seed;model.score=0;model.phase='playing';hud.clearOverlay();hud.update(model);loop.resume();debug.emit('phase',{phase:model.phase})}},{loop});
+for(let i=0;i<25;i++){const b=document.createElement('button');b.textContent=String(i+1);grid.append(b);b.onclick=()=>{if(model.phase!=='playing')return;void ao.unlock();ao.play('tap');model.score++;hud.update(model);hud.combo('清脆一碰');debug.emit('score',{value:model.score})
+ if(model.score===3){model.phase='result';loop.pause();hud.showResult({title:'三击完成',score:model.score,reason:'三个真实按钮事件。'});debug.emit('phase',{phase:'result'})}}}
+root.addEventListener('pg:action',e=>{const a=e.detail.action;if(a==='pause'&&model.phase==='playing'){model.phase='paused';loop.pause();hud.showPause();debug.emit('pause',{source:e.detail.source})}
+ if(a==='resume'){model.phase='playing';hud.clearOverlay();hud.update(model);loop.resume();debug.emit('phase',{phase:'playing'})}
+ if(a==='restart')window.__PLAYGROUND_DEBUG__.restart()});
+hud.update(model);loop.start();window.fixture={stage:st,loop,hud,debug};</script></body></html>
