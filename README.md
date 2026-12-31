@@ -145,7 +145,8 @@ npm run build
 ## 🔐 开放生态：应用中心、Casdoor OIDC 与本机 Agent
 
 1. **第三方校园应用接入（Identity V2）**：现网统一基于 **Casdoor 4.20（`https://sso.hbut.site`）** 标准 Authorization Code + PKCE 协议与公开已审核应用目录 **`GET https://mini.hbut.site/school/apps/catalog`**（注：早期自建 V1 应用写接口已 `410 Gone` 退役）。详见官方文档 [应用中心与开放接口](https://hbut.6661111.xyz/docs/api) 与 [Casdoor OIDC 接入指南](https://hbut.6661111.xyz/docs/identity-oidc)。
-2. **本机只读 Agent 接口（`127.0.0.1:4399/local/*`）**：同一台电脑上的 AI Agent、MCP 工具或 NoneBot2 机器人可凭 `%APPDATA%/mini-hbut/local-agent-token` 中的 64 位 `LocalToken` 零网络请求只读获取当前登录账号的档案、成绩单与周课表。详见 [本地 Agent 接入指南](https://hbut.6661111.xyz/docs/local-agent)。
+2. **本机只读 Agent 接口（`127.0.0.1:4399/local/*`）**：同一台电脑上的 AI Agent、MCP 工具或 NoneBot2 机器人可凭 `%APPDATA%/mini-hbut/local-agent-token` 中的 64 位 `LocalToken` 零网络请求只读获取当前登录账号的档案、成绩单、周课表与学生排考。详见 [本地 Agent 接入指南](https://hbut.6661111.xyz/docs/local-agent)。
+3. **[可选日程 MCP](tools/mini-hbut-mcp/README.md)** 只在需要连接 Codex、Claude Desktop 或 Cursor 时单独下载 Release 附件 `Mini-HBUT-MCP.tar.gz`。App 安装和升级不包含这个工具。
 
 > 免责声明：Mini-HBUT 是第三方开源师生工具，非湖北工业大学官方行政软件。安全策略与贡献规范详见 [SECURITY.md](./SECURITY.md) 与 [CONTRIBUTING.md](./CONTRIBUTING.md)。
 

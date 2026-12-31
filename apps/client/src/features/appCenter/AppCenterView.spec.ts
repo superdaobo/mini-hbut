@@ -21,6 +21,7 @@ import { listen as listenTauriEvent } from '@tauri-apps/api/event'
 import { invokeNative } from '../../platform/native'
 import { ensureLocaleMessages, messages } from '../../utils/app_i18n'
 import AppCenterView from './AppCenterView.vue'
+import { launchApprovedApp } from './appLaunch'
 import {
   APP_CENTER_SCHOOL_LOGIN_EVENT,
   createAppCenterController,
@@ -559,4 +560,64 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
       expect(messages.ja[key], `ja 缺少 ${key}`).toBeTruthy()
     }
   })
+})
+
+it('approved standalone Playground opens the native controlled container (not external browser) on desktop and mobile', async () => {
+  const openWindow = vi.fn()
+  const openMiniAppContainer = vi.fn().mockResolvedValue({ ok: true, windowLabel: 'mini-app-playground' })
+  const openExternalUrl = vi.fn().mockResolvedValue(true)
+  const entry = {...sampleEntry, appId:'mini-hbut-playground', launchUrl:'https://playground.xn--vhq74jc2fzpchter27a.com/', allowedOrigins:['https://playground.xn--vhq74jc2fzpchter27a.com']}
+  for (const isDesktop of [true,false]) {
+    expect(await launchApprovedApp(entry,{t:key=>key,notify:vi.fn(),openWindow,openMiniAppContainer,openExternalUrl,
+      isDesktopTauri:()=>isDesktop,isMobileTauri:()=>!isDesktop})).toBe('window')
+  }
+  expect(openWindow).not.toHaveBeenCalled()
+  expect(openMiniAppContainer).toHaveBeenCalledTimes(2)
+  expect(openExternalUrl).not.toHaveBeenCalled()
+})
+
+it('Playground falls back to system browser only outside Tauri (plain web)', async () => {
+  const openWindow = vi.fn()
+  const openMiniAppContainer = vi.fn()
+  const openExternalUrl = vi.fn().mockResolvedValue(true)
+  const entry = {...sampleEntry, appId:'mini-hbut-playground', launchUrl:'https://playground.xn--vhq74jc2fzpchter27a.com/', allowedOrigins:['https://playground.xn--vhq74jc2fzpchter27a.com']}
+  expect(await launchApprovedApp(entry,{t:key=>key,notify:vi.fn(),openWindow,openMiniAppContainer,openExternalUrl,
+    isDesktopTauri:()=>false,isMobileTauri:()=>false})).toBe('external')
+  expect(openMiniAppContainer).not.toHaveBeenCalled()
+  expect(openExternalUrl).toHaveBeenCalledWith(entry.launchUrl)
+})
+
+it('内置游乐场卡在原生 Tauri（桌面/移动）统一走 mini_app_open 精确白名单参数', async () => {
+  const openWindow = vi.fn()
+  const openMiniAppContainer = vi.fn().mockResolvedValue({ ok: true })
+  const openExternalUrl = vi.fn().mockResolvedValue(true)
+  const builtin = {
+    ...sampleEntry,
+    appId: 'builtin-hbut-playground',
+    name: '湖工游乐场',
+    launchUrl: '',
+    allowedOrigins: []
+  }
+  for (const isDesktop of [true, false]) {
+    expect(
+      await launchApprovedApp(builtin, {
+        t: (key: string) => key,
+        notify: vi.fn(),
+        openWindow,
+        openMiniAppContainer,
+        openExternalUrl,
+        isDesktopTauri: () => isDesktop,
+        isMobileTauri: () => !isDesktop
+      })
+    ).toBe('window')
+  }
+  expect(openMiniAppContainer).toHaveBeenCalledTimes(2)
+  expect(openMiniAppContainer).toHaveBeenLastCalledWith({
+    appId: 'mini-hbut-playground',
+    title: '湖工游乐场',
+    launchUrl: 'https://playground.xn--vhq74jc2fzpchter27a.com/',
+    allowedOrigins: ['https://playground.xn--vhq74jc2fzpchter27a.com']
+  })
+  expect(openWindow).not.toHaveBeenCalled()
+  expect(openExternalUrl).not.toHaveBeenCalled()
 })

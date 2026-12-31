@@ -610,6 +610,10 @@ mod ensure_http_bridge_tests {
             BridgeRoutePolicy::LocalData
         );
         assert_eq!(
+            bridge_route_policy("/local/exams"),
+            BridgeRoutePolicy::LocalData
+        );
+        assert_eq!(
             bridge_route_policy("/debug/state"),
             BridgeRoutePolicy::DebugOnly
         );

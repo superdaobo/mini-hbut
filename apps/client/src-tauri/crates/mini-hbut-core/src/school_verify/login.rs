@@ -41,7 +41,14 @@ pub const REASON_INVALID_LINK: &str = "invalid_link";
 pub const REASON_SCHOOL_VERIFY_FAILED: &str = "school_verify_failed";
 
 /// 契约 §10 的共享字段（detail 返回值只接受这个集合里的名字）。
-const KNOWN_SHARED_FIELDS: [&str; 4] = ["student_id", "verified_at", "approved_at", "device_id"];
+const KNOWN_SHARED_FIELDS: [&str; 6] = [
+    "student_id",
+    "verified_at",
+    "approved_at",
+    "device_id",
+    "app_open_id",
+    "first_party_game_account",
+];
 const MAX_CLIENT_NAME_CHARS: usize = 64;
 
 fn is_base64url(value: &str, len: usize) -> bool {

@@ -546,16 +546,15 @@ pub(crate) fn check_local_agent_token(
 }
 
 // ────────────────────────────────────────────────────────────
-/// `/local/*` 只读数据端点族的本机令牌门禁（三个端点共用的守卫函数）。
+/// `/local/*` 只读数据端点族共用的本机令牌门禁。
 ///
 /// 通过 → Ok；缺头 / 格式错 / 与启动时加载的本机令牌不匹配 →
 /// 401 `{"error":"LOCAL_TOKEN_INVALID"}`。
 pub(crate) fn ensure_local_data_auth(
     headers: &HeaderMap,
-    state: &HttpState,
+    expected: Option<&str>,
 ) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
     let provided = extract_local_agent_token(headers);
-    let expected = state.local_agent_token.as_deref();
     if check_local_agent_token(provided.as_deref(), expected) == LocalTokenDecision::Valid {
         Ok(())
     } else {

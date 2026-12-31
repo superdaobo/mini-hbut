@@ -8,6 +8,15 @@ use chrono::Local;
 use chrono::NaiveDate;
 pub use hbut_domain::semester::{semester_by_date, semester_index};
 
+/// 在线课表与离线日程共用开学前切换窗口。
+pub(crate) const PRESTART_SWITCH_DAYS: i64 = 7;
+
+pub(crate) fn semester_from_index(index: i32) -> String {
+    let start_year = index.div_euclid(2);
+    let term = index.rem_euclid(2) + 1;
+    format!("{}-{}-{}", start_year, start_year + 1, term)
+}
+
 /// 按当前日期推算当前学期。
 pub fn current_semester_by_date() -> String {
     semester_by_date(Local::now().date_naive())

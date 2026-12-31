@@ -318,8 +318,8 @@ function getAssetPatterns(platform: string): RegExp[] {
     case 'windows':
       return [/x64-setup\.exe$/i, /\.msi$/i, /\.exe$/i]
     case 'macos':
-      // dev-latest 常为 .app.zip，稳定版多为 .dmg
-      return [/\.dmg$/i, /\.app\.zip$/i, /universal\.app\.zip$/i, /\.zip$/i]
+      // 独立工具可能比安装包先上传。仅接受磁盘镜像和明确的应用归档。
+      return [/\.dmg$/i, /\.app\.zip$/i]
     case 'linux':
       return [/\.AppImage$/i, /\.deb$/i]
     default:

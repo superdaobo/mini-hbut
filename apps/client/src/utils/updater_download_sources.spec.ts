@@ -28,6 +28,23 @@ describe('正式版安装包可用性', () => {
     }
   })
 
+  it('macOS 等待自己的安装包，独立工具和普通 ZIP 不参与升级', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Macintosh', maxTouchPoints: 0 })
+    const assets = [
+      { name: 'Mini-HBUT-MCP.zip' },
+      { name: 'Mini-HBUT-MCP.tar.gz' },
+      { name: 'Mini-HBUT_1.4.15_symbols.zip' }
+    ]
+    const check = () => buildUpdateResultFromRelease({ ...release, assets }, '1.4.14', 'stable')
+    const pending = check()
+    expect(pending).toMatchObject({ hasUpdate: false, pending: true, platform: 'macos' })
+    expect(pending.downloadUrls).toBeUndefined()
+    assets.push({ name: 'Mini-HBUT_1.4.15_universal.app.zip' })
+    expect(check().assetName).toBe('Mini-HBUT_1.4.15_universal.app.zip')
+    assets.push({ name: 'Mini-HBUT_1.4.15_universal.dmg' })
+    expect(check().assetName).toBe('Mini-HBUT_1.4.15_universal.dmg')
+  })
+
   it('iPad 的桌面 UA 使用 iOS 安装包', () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)', maxTouchPoints: 5 })
     const result = buildUpdateResultFromRelease({ ...release, assets: [

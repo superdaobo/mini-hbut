@@ -1,0 +1,914 @@
+//! 湖工游乐场受控容器（#1536 基础，#1545 移动端全屏与登录闭环重构）。
+//!
+//! 安全模型与架构：
+//! 1. 容器绝不注入 Tauri API（`__TAURI__` / `invoke`），也不在 `capabilities` 白名单中。
+//! 2. 容器网页作为标准同源 HTTPS 页面直接访问 BFF（`/auth/*`、`/api/game-platform/*`），
+//!    会话 Cookie 由平台原生 Cookie 存储管理（iOS WKWebsiteDataStore / Android CookieManager /
+//!    桌面 WebView2 profile），彻底避免跨上下文 Cookie 拷贝失败与自定义 JS 桥超时。
+//! 3. 顶层导航仅放行两个精确 HTTPS origin：游乐场域名与身份服务 `mini.hbut.site`；
+//!    `minihbut://` 深链被拦截后转发主窗口弹出原生确认卡。
+//! 4. 移动端（iOS / Android）容器由原生代码挂在主窗口顶层 View 上（全屏铺满、右上角液态玻璃胶囊、
+//!    左缘侧滑 / 返回键）；桌面保持 `1180×780` 独立窗口。
+//! 5. 授权闭环：容器跳授权页（带 `MiniHBUT-AppCenter/1.0` UA，服务端自动拉起深链）→ 拦截
+//!    `minihbut://school-login` → 移动端隐藏容器避免遮挡主 App 确认卡 → 主 App 确认/拒绝/关闭时
+//!    通过 `mini_app_school_login_feedback` 通知容器立即轮询 → 容器授权页自己携带 Cookie 跳
+//!    `/auth/callback` 写入 HttpOnly Cookie 并进入总面板。
+
+#[path = "mini_app_container_android.rs"]
+pub mod android;
+#[path = "mini_app_container_ios.rs"]
+pub mod ios;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Listener, Manager, WebviewWindow};
+#[cfg(not(mobile))]
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+use url::Url;
+
+use super::app_center_window::extract_school_login_deeplink;
+#[cfg(not(mobile))]
+use super::app_center_window::APP_CENTER_CONTAINER_UA_TOKEN;
+
+pub const MINI_APP_CONTAINER_WINDOW_LABEL: &str = "mini-app-playground";
+pub const PLAYGROUND_APP_ID: &str = "mini-hbut-playground";
+pub const PLAYGROUND_DISPLAY_NAME: &str = "湖工游乐场";
+pub const PLAYGROUND_ORIGIN: &str = "https://playground.xn--vhq74jc2fzpchter27a.com";
+pub const AUTH_ISSUER_ORIGIN: &str = "https://mini.hbut.site";
+pub const APP_CENTER_SCHOOL_LOGIN_EVENT: &str = "app-center://school-login-request";
+pub const MINI_APP_DEEP_LINK_EVENT: &str = "mini-app://deep-link";
+pub const MINI_APP_AUTH_FEEDBACK_EVENT: &str = "mini-app://school-login-feedback";
+
+const ALLOWED_ORIGINS: [&str; 2] = [PLAYGROUND_ORIGIN, AUTH_ISSUER_ORIGIN];
+
+/// 容器内只设置顶栏避让标记，绝不暴露任何 JS 原生接口或 Tauri IPC。
+pub fn build_container_marker_script() -> String {
+    format!(
+        "(() => {{ try {{ if (location.origin === {origin}) document.documentElement.dataset.miniappContainer = '1'; }} catch (_) {{}} }})();",
+        origin = serde_json::to_string(PLAYGROUND_ORIGIN).unwrap_or_default()
+    )
+}
+
+/// 唤醒容器授权页立即轮询（授权页脚本监听了 `minihbut:poll-now` / `visibilitychange` / `focus`）。
+const POLL_WAKEUP_SCRIPT: &str = "window.dispatchEvent(new Event('minihbut:poll-now'));document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));";
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MiniAppOpenRequest {
+    pub app_id: String,
+    pub title: Option<String>,
+    pub launch_url: String,
+    pub allowed_origins: Vec<String>,
+    pub student_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MiniAppOpenResult {
+    pub ok: bool,
+    pub window_label: String,
+    pub reused: bool,
+}
+
+/// 进程内容器状态。
+#[derive(Default)]
+pub struct MiniAppContainerState {
+    pub student_scope: Mutex<Option<String>>,
+    pub inner: Mutex<ContainerRuntimeState>,
+}
+
+#[derive(Default)]
+pub struct ContainerRuntimeState {
+    pub auth_session: Option<AuthSession>,
+    pub feedback_listener_installed: bool,
+}
+
+pub struct AuthSession {
+    pub started_at: Instant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContainerNavigationDecision {
+    Allow,
+    ForwardSchoolLogin { canonical_url: String },
+    ForwardDeepLink { url: String },
+    OpenExternal { url: String },
+    Block,
+}
+
+/// 校验单个 origin 是否为精确白名单内的裸 HTTPS origin。
+pub fn is_exact_allowed_https_origin(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let Ok(parsed) = Url::parse(trimmed) else {
+        return false;
+    };
+    if parsed.scheme() != "https"
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return false;
+    }
+    if parsed.path() != "/" && !parsed.path().is_empty() {
+        return false;
+    }
+    ALLOWED_ORIGINS.contains(&parsed.origin().ascii_serialization().as_str())
+}
+
+/// 校验容器启动参数：固定游乐场 app_id、HTTPS 且 origin 精确等于游乐场域名。
+pub fn validate_container_open_request(req: &MiniAppOpenRequest) -> Result<Url, String> {
+    if req.app_id != PLAYGROUND_APP_ID {
+        return Err("仅支持湖工游乐场使用原生受控容器".to_string());
+    }
+    let target =
+        Url::parse(req.launch_url.trim()).map_err(|_| "启动地址不是合法 URL".to_string())?;
+    if target.scheme() != "https"
+        || target.port().is_some()
+        || !target.username().is_empty()
+        || target.password().is_some()
+    {
+        return Err("游乐场容器只允许精确 HTTPS 安全连接".to_string());
+    }
+    if target.origin().ascii_serialization() != PLAYGROUND_ORIGIN {
+        return Err("游乐场启动地址 origin 不在白名单内".to_string());
+    }
+    for allowed in &req.allowed_origins {
+        if !is_exact_allowed_https_origin(allowed) {
+            return Err(format!(
+                "allowedOrigins 包含非白名单或非 HTTPS 来源: {allowed}"
+            ));
+        }
+    }
+    Ok(target)
+}
+
+/// 容器首页 URL：追加 `?container=miniapp` 供网页顶栏为右上角胶囊留出空间。
+pub fn build_container_start_url() -> Url {
+    let mut url = Url::parse(PLAYGROUND_ORIGIN).expect("游乐场 origin 常量必须合法");
+    url.query_pairs_mut().append_pair("container", "miniapp");
+    url
+}
+
+/// 顶层导航分类：白名单 HTTPS 放行，`minihbut://` 拦截转发，其它 https 外部浏览器打开。
+pub fn classify_container_navigation(url: &Url) -> ContainerNavigationDecision {
+    if url.scheme() == "minihbut" {
+        if let Some(link) = extract_school_login_deeplink(url.as_str()) {
+            return ContainerNavigationDecision::ForwardSchoolLogin {
+                canonical_url: link.canonical_url,
+            };
+        }
+        return ContainerNavigationDecision::ForwardDeepLink {
+            url: url.as_str().to_string(),
+        };
+    }
+    if url.scheme() == "about" {
+        return ContainerNavigationDecision::Allow;
+    }
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return ContainerNavigationDecision::Block;
+    }
+    let origin = url.origin().ascii_serialization();
+    if ALLOWED_ORIGINS.contains(&origin.as_str()) {
+        ContainerNavigationDecision::Allow
+    } else {
+        ContainerNavigationDecision::OpenExternal {
+            url: url.as_str().to_string(),
+        }
+    }
+}
+
+fn is_playground_url(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.origin().ascii_serialization() == PLAYGROUND_ORIGIN
+}
+
+fn ensure_main_caller(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("仅主窗口可以管理游乐场容器".to_string());
+    }
+    Ok(())
+}
+
+pub fn build_container_initialization_script() -> String {
+    build_container_marker_script()
+}
+
+fn focus_main_window(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        #[cfg(not(mobile))]
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+}
+
+fn set_mobile_container_visible(app: &AppHandle, visible: bool) {
+    let _ = (app, visible);
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::set_visible(visible);
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::set_visible(&main, visible);
+        }
+    }
+}
+
+fn close_native_container_view(app: &AppHandle) {
+    let _ = app;
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::close();
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::close(&main);
+        }
+    }
+}
+
+fn clear_mobile_playground_cookies(app: &AppHandle) {
+    let _ = app;
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::clear_cookies();
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::clear_cookies(&main);
+        }
+    }
+}
+
+fn eval_container_js(app: &AppHandle, script: &str) {
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::eval_js(script);
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::eval_js(&main, script);
+        }
+    }
+    #[cfg(not(mobile))]
+    {
+        if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let _ = webview.eval(script.to_string());
+        }
+    }
+}
+
+/// 授权会话结束（回跳游乐场首页或收到明确反馈）：恢复容器显示并唤醒轮询。
+fn finish_auth_session(app: &AppHandle, show_container: bool) {
+    {
+        let state = app.state::<Arc<MiniAppContainerState>>();
+        if let Ok(mut inner) = state.inner.lock() {
+            inner.auth_session = None;
+        }
+        let _ = state;
+    }
+    if show_container {
+        set_mobile_container_visible(app, true);
+        eval_container_js(app, POLL_WAKEUP_SCRIPT);
+        if let Some(w) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let _ = w.show();
+        }
+    }
+}
+
+fn begin_auth_session(app: &AppHandle) {
+    {
+        let state = app.state::<Arc<MiniAppContainerState>>();
+        if let Ok(mut inner) = state.inner.lock() {
+            inner.auth_session = Some(AuthSession {
+                started_at: Instant::now(),
+            });
+        }
+        let _ = state;
+    }
+    // 拦截深链时立即隐藏移动端容器，避免盖住主 App 的「确认登录 / 拒绝」弹窗。
+    set_mobile_container_visible(app, false);
+    focus_main_window(app);
+
+    // 授权期间保持容器隐藏，绝不中途抢屏盖住确认弹窗；仅在前 3 秒补发唤醒让授权页轮询就绪，
+    // 120 秒无任何反馈才兜底恢复显示（用户也可随时重新点击应用图标立即恢复显示）。
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for _ in 0..3u32 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let still_pending = app_clone
+                .state::<Arc<MiniAppContainerState>>()
+                .inner
+                .lock()
+                .map(|inner| inner.auth_session.is_some())
+                .unwrap_or(false);
+            if !still_pending {
+                return;
+            }
+            eval_container_js(&app_clone, POLL_WAKEUP_SCRIPT);
+        }
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        finish_auth_session(&app_clone, true);
+    });
+}
+
+fn handle_container_navigation(app: &AppHandle, url: &Url) -> bool {
+    match classify_container_navigation(url) {
+        ContainerNavigationDecision::Allow => {
+            if is_playground_url(url) {
+                let query = url.query().unwrap_or("");
+                let is_home = url.path() == "/" || url.path().is_empty();
+                let has_active_session = app
+                    .state::<Arc<MiniAppContainerState>>()
+                    .inner
+                    .lock()
+                    .map(|i| i.auth_session.is_some())
+                    .unwrap_or(false);
+                if query.contains("auth=") || (is_home && has_active_session) {
+                    finish_auth_session(app, true);
+                }
+            }
+            true
+        }
+        ContainerNavigationDecision::ForwardSchoolLogin { canonical_url } => {
+            begin_auth_session(app);
+            emit_school_login_to_main(app, &canonical_url);
+            false
+        }
+        ContainerNavigationDecision::ForwardDeepLink { url } => {
+            begin_auth_session(app);
+            let _ = app.emit_to("main", MINI_APP_DEEP_LINK_EVENT, json!({ "url": url }));
+            false
+        }
+        ContainerNavigationDecision::OpenExternal { url } => {
+            let _ = crate::transport::tauri::system::open_external_url_impl(app, &url);
+            false
+        }
+        ContainerNavigationDecision::Block => false,
+    }
+}
+
+pub fn resolve_auth_feedback_effect(outcome: &str) -> bool {
+    // 批准成功：立即唤醒轮询并恢复容器可见（容器会立刻轮询到 redirect_url 跳回回调页）。
+    // 拒绝/取消/出错：同样恢复容器可见并唤醒轮询，让容器授权页展示拒绝结果与「返回应用」链接。
+    !outcome.is_empty()
+}
+
+fn emit_school_login_to_main(app: &AppHandle, canonical_url: &str) {
+    let _ = app.emit_to(
+        "main",
+        APP_CENTER_SCHOOL_LOGIN_EVENT,
+        json!({
+            "appId": PLAYGROUND_APP_ID,
+            "appName": PLAYGROUND_DISPLAY_NAME,
+            "url": canonical_url,
+        }),
+    );
+}
+
+static GLOBAL_APP: OnceLock<RwLock<Option<AppHandle>>> = OnceLock::new();
+
+fn set_global_app_handle(app: AppHandle) {
+    if let Ok(mut guard) = GLOBAL_APP.get_or_init(|| RwLock::new(None)).write() {
+        *guard = Some(app);
+    }
+}
+
+/// 原生容器按钮/手势/深链回调（iOS / Android 共用，非阻塞）。
+#[cfg(mobile)]
+pub(crate) fn on_mobile_container_event(action: &str, detail: &str) {
+    let Some(app) = (|| {
+        GLOBAL_APP
+            .get_or_init(|| RwLock::new(None))
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone())
+    })() else {
+        return;
+    };
+    let detail_owned = detail.to_string();
+    let action_owned = action.to_string();
+    tauri::async_runtime::spawn(async move {
+        match action_owned.as_str() {
+            "close" | "back" => {
+                let _ = finish_auth_session(&app, false);
+                close_native_container_view(&app);
+            }
+            "logout" => {
+                perform_container_logout(&app);
+            }
+            "school_login_deeplink" => {
+                if let Some(link) = extract_school_login_deeplink(&detail_owned) {
+                    begin_auth_session(&app);
+                    emit_school_login_to_main(&app, &link.canonical_url);
+                }
+            }
+            "page_changed" => {
+                if let Ok(url) = Url::parse(&detail_owned) {
+                    if is_playground_url(&url) {
+                        let active = app
+                            .state::<Arc<MiniAppContainerState>>()
+                            .inner
+                            .lock()
+                            .map(|i| i.auth_session.is_some())
+                            .unwrap_or(false);
+                        if active
+                            && (url.path() == "/" || url.path().is_empty() || url.query().is_some())
+                        {
+                            finish_auth_session(&app, true);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+/// 通过容器内同源 JS 请求 BFF 登出并回到游乐场首页（Cookie 由容器自带，服务端会话一并销毁）。
+#[cfg(mobile)]
+fn perform_container_logout(app: &AppHandle) {
+    if let Ok(mut inner) = app.state::<Arc<MiniAppContainerState>>().inner.lock() {
+        inner.auth_session = None;
+    }
+    // 本地先清除游乐场域名 Cookie 再跳回游乐场首页，避免当前停留在 mini.hbut.site 授权页时
+    // 相对路径 '/auth/logout' 误请求到身份服务器域名；服务端无 Cookie 后无法继续访问，闲置自动回收。
+    clear_mobile_playground_cookies(app);
+    let home_url = format!("{PLAYGROUND_ORIGIN}/?container=miniapp");
+    #[cfg(target_os = "ios")]
+    {
+        let _ = ios::set_visible(true);
+        let _ = ios::navigate(&home_url);
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = android::set_visible(&main, true);
+            let _ = android::navigate(&main, &home_url);
+        }
+    }
+}
+
+fn install_feedback_listener(app: &AppHandle) {
+    let state = app.state::<Arc<MiniAppContainerState>>();
+    {
+        let Ok(mut inner) = state.inner.lock() else {
+            return;
+        };
+        if inner.feedback_listener_installed {
+            return;
+        }
+        inner.feedback_listener_installed = true;
+    }
+    let handle = app.clone();
+    app.listen(MINI_APP_AUTH_FEEDBACK_EVENT, move |_event| {
+        finish_auth_session(&handle, true);
+    });
+}
+
+/// 仅主窗口可调用的命令：主 App 登录确认框完成/拒绝/关闭时通知游乐场容器恢复显示并立即轮询。
+#[tauri::command]
+pub async fn mini_app_school_login_feedback(
+    window: WebviewWindow,
+    outcome: String,
+) -> Result<bool, String> {
+    ensure_main_caller(&window)?;
+    if !resolve_auth_feedback_effect(&outcome) {
+        return Ok(false);
+    }
+    let app = window.app_handle().clone();
+    set_global_app_handle(app.clone());
+    if matches!(outcome.as_str(), "denied" | "closed" | "error") {
+        navigate_container_to_denied(&app);
+    }
+    finish_auth_session(&app, true);
+    Ok(true)
+}
+
+/// 用户拒绝/取消后把容器导航到游乐场取消状态页（若容器仍停留在授权页）。
+fn navigate_container_to_denied(app: &AppHandle) {
+    let denied_url = format!("{PLAYGROUND_ORIGIN}/?auth=denied");
+    #[cfg(target_os = "ios")]
+    {
+        let current_is_playground = ios::current_url()
+            .and_then(|u| Url::parse(&u).ok())
+            .is_some_and(|u| is_playground_url(&u));
+        if !current_is_playground {
+            let _ = ios::navigate(&denied_url);
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let current_is_playground = android::current_url(&main)
+                .and_then(|u| Url::parse(&u).ok())
+                .is_some_and(|u| is_playground_url(&u));
+            if !current_is_playground {
+                let _ = android::navigate(&main, &denied_url);
+            }
+        }
+    }
+    #[cfg(not(mobile))]
+    {
+        if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let current_is_playground = webview.url().ok().is_some_and(|u| is_playground_url(&u));
+            if !current_is_playground {
+                if let Ok(target) = Url::parse(&denied_url) {
+                    let _ = webview.navigate(target);
+                }
+            }
+        }
+    }
+}
+
+/// iOS Objective-C 回调符号（由 `PlaygroundContainer.m` 链接）。
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn hbut_playground_ios_on_event(
+    action: *const std::ffi::c_char,
+    detail: *const std::ffi::c_char,
+) {
+    if action.is_null() {
+        return;
+    }
+    let action_str = unsafe { std::ffi::CStr::from_ptr(action) }
+        .to_string_lossy()
+        .to_string();
+    let detail_str = if detail.is_null() {
+        String::new()
+    } else {
+        unsafe { std::ffi::CStr::from_ptr(detail) }
+            .to_string_lossy()
+            .to_string()
+    };
+    on_mobile_container_event(&action_str, &detail_str);
+}
+
+/// iOS 保留符号（当前为纯 HTTPS 会话，不调用原生桥；保留符号以兼容 .m 声明）。
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn hbut_playground_ios_on_bridge_message(_json_body: *const std::ffi::c_char) {}
+
+/// 清理容器会话 Cookie 并销毁容器（切号、主 App 登出时调用，不阻塞调用方）。
+pub fn clear_and_destroy_container(app: &AppHandle) {
+    if let Ok(mut inner) = app.state::<Arc<MiniAppContainerState>>().inner.lock() {
+        inner.auth_session = None;
+    }
+    close_native_container_view(app);
+    clear_mobile_playground_cookies(app);
+
+    if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+        if let Ok(url) = Url::parse(PLAYGROUND_ORIGIN) {
+            if let Ok(cookies) = webview.cookies_for_url(url) {
+                for cookie in cookies {
+                    let _ = webview.delete_cookie(cookie);
+                }
+            }
+        }
+        let _ = webview.clear_all_browsing_data();
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if let Some(w) = app_clone.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+                let _ = w.destroy();
+            }
+        });
+    }
+}
+
+#[tauri::command]
+pub async fn mini_app_open(
+    window: WebviewWindow,
+    app_id: String,
+    title: Option<String>,
+    launch_url: String,
+    allowed_origins: Vec<String>,
+    student_id: Option<String>,
+) -> Result<MiniAppOpenResult, String> {
+    ensure_main_caller(&window)?;
+    let req = MiniAppOpenRequest {
+        app_id,
+        title,
+        launch_url,
+        allowed_origins,
+        student_id,
+    };
+    validate_container_open_request(&req)?;
+    let app = window.app_handle().clone();
+    set_global_app_handle(app.clone());
+    install_feedback_listener(&app);
+
+    let state: Arc<MiniAppContainerState> =
+        app.state::<Arc<MiniAppContainerState>>().inner().clone();
+    let next_scope = req
+        .student_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mut scope_changed = false;
+    if let Ok(mut scope) = state.student_scope.lock() {
+        if scope.is_some() && scope.as_deref() != next_scope {
+            scope_changed = true;
+        }
+        *scope = next_scope.map(str::to_string);
+    }
+    if scope_changed {
+        clear_and_destroy_container(&app);
+    }
+
+    let start_url = build_container_start_url();
+
+    // ── 移动端：主窗口顶层原生视图容器 ─────────────────────────────────────
+    #[cfg(target_os = "ios")]
+    {
+        if let Ok(mut inner) = state.inner.lock() {
+            inner.auth_session = None;
+        }
+        if ios::is_open() {
+            let _ = ios::set_visible(true);
+            return Ok(MiniAppOpenResult {
+                ok: true,
+                window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+                reused: true,
+            });
+        }
+        ios::open(start_url.as_str(), &build_container_marker_script())?;
+        return Ok(MiniAppOpenResult {
+            ok: true,
+            window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+            reused: false,
+        });
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Ok(mut inner) = state.inner.lock() {
+            inner.auth_session = None;
+        }
+        if android::is_open(&window) {
+            let _ = android::set_visible(&window, true);
+            return Ok(MiniAppOpenResult {
+                ok: true,
+                window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+                reused: true,
+            });
+        }
+        android::open(
+            &window,
+            start_url.as_str(),
+            &build_container_marker_script(),
+        )?;
+        return Ok(MiniAppOpenResult {
+            ok: true,
+            window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+            reused: false,
+        });
+    }
+
+    // ── 桌面端：独立窗口（系统原生标题栏、关闭按钮、缩放） ─────────────────
+    #[cfg(not(mobile))]
+    {
+        if let Some(existing) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let _ = existing.unminimize();
+            let _ = existing.show();
+            let _ = existing.set_focus();
+            return Ok(MiniAppOpenResult {
+                ok: true,
+                window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+                reused: true,
+            });
+        }
+
+        let nav_app = app.clone();
+        let title_text = req
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(PLAYGROUND_DISPLAY_NAME)
+            .chars()
+            .take(60)
+            .collect::<String>();
+
+        let builder = WebviewWindowBuilder::new(
+            &app,
+            MINI_APP_CONTAINER_WINDOW_LABEL,
+            WebviewUrl::External(start_url),
+        )
+        .title(format!("{title_text} - Mini-HBUT"))
+        .inner_size(1180.0, 780.0)
+        .min_inner_size(360.0, 480.0)
+        .resizable(true)
+        .user_agent(&format!(
+            "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 {APP_CENTER_CONTAINER_UA_TOKEN}"
+        ))
+        .initialization_script(build_container_marker_script())
+        .on_navigation(move |nav_url| handle_container_navigation(&nav_app, nav_url));
+
+        #[cfg(any(
+            target_os = "windows",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
+        let builder = match app.path().app_data_dir() {
+            Ok(data_dir) => builder.data_directory(data_dir.join("mini-app-playground-profile")),
+            Err(_) => builder,
+        };
+
+        let created = builder
+            .build()
+            .map_err(|e| format!("创建游乐场受控容器失败: {e}"))?;
+        let _ = created.set_focus();
+        Ok(MiniAppOpenResult {
+            ok: true,
+            window_label: MINI_APP_CONTAINER_WINDOW_LABEL.to_string(),
+            reused: false,
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn mini_app_close(
+    window: WebviewWindow,
+    clear_session: Option<bool>,
+) -> Result<bool, String> {
+    ensure_main_caller(&window)?;
+    let app = window.app_handle().clone();
+    if clear_session.unwrap_or(true) {
+        clear_and_destroy_container(&app);
+    } else {
+        close_native_container_view(&app);
+        if let Some(w) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+            let _ = w.destroy();
+        }
+    }
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn mini_app_open_external(window: WebviewWindow) -> Result<bool, String> {
+    ensure_main_caller(&window)?;
+    crate::transport::tauri::system::open_external_url_impl(
+        window.app_handle(),
+        PLAYGROUND_ORIGIN,
+    )?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn rejects_http_non_playground_and_bad_origins() {
+        for bad in [
+            "http://playground.xn--vhq74jc2fzpchter27a.com/",
+            "https://evil.example.com/",
+            "https://playground.xn--vhq74jc2fzpchter27a.com.evil/",
+            "https://mini.hbut.site/",
+            "javascript:alert(1)",
+            "https://user:pw@playground.xn--vhq74jc2fzpchter27a.com/",
+            "https://playground.xn--vhq74jc2fzpchter27a.com:8443/",
+        ] {
+            let req = MiniAppOpenRequest {
+                app_id: PLAYGROUND_APP_ID.to_string(),
+                title: None,
+                launch_url: bad.to_string(),
+                allowed_origins: vec![PLAYGROUND_ORIGIN.to_string()],
+                student_id: None,
+            };
+            assert!(
+                validate_container_open_request(&req).is_err(),
+                "应拒绝 {bad}"
+            );
+        }
+        let good = MiniAppOpenRequest {
+            app_id: PLAYGROUND_APP_ID.to_string(),
+            title: None,
+            launch_url: PLAYGROUND_ORIGIN.to_string(),
+            allowed_origins: vec![PLAYGROUND_ORIGIN.to_string()],
+            student_id: None,
+        };
+        assert!(validate_container_open_request(&good).is_ok());
+    }
+
+    #[test]
+    fn container_label_is_absent_from_capability_windows() {
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let cap = fs::read_to_string(format!("{manifest_dir}/capabilities/main.json"))
+            .expect("读取 capabilities/main.json");
+        let value: Value = serde_json::from_str(&cap).expect("解析 capability JSON");
+        let windows = value.get("windows").and_then(Value::as_array).unwrap();
+        let labels: Vec<&str> = windows.iter().filter_map(Value::as_str).collect();
+        assert!(labels.contains(&"main"));
+        assert!(!labels.contains(&MINI_APP_CONTAINER_WINDOW_LABEL));
+        assert!(!labels.iter().any(|l| l.starts_with("mini-app")));
+    }
+
+    #[test]
+    fn start_url_has_container_marker_and_no_js_bridge() {
+        let url = build_container_start_url();
+        assert_eq!(url.origin().ascii_serialization(), PLAYGROUND_ORIGIN);
+        assert_eq!(url.query(), Some("container=miniapp"));
+        let script = build_container_initialization_script();
+        assert!(script.contains("miniappContainer"));
+        assert!(!script.contains("miniHbutNative"));
+        assert!(!script.contains("__TAURI__"));
+        assert!(!script.contains("miniappbridge"));
+    }
+
+    #[test]
+    fn navigation_guard_allowlist_and_deeplink() {
+        let playground_home: Url = format!("{PLAYGROUND_ORIGIN}/?container=miniapp")
+            .parse()
+            .unwrap();
+        assert_eq!(
+            classify_container_navigation(&playground_home),
+            ContainerNavigationDecision::Allow
+        );
+        let callback: Url = format!("{PLAYGROUND_ORIGIN}/auth/callback?code=abc&state=def")
+            .parse()
+            .unwrap();
+        assert_eq!(
+            classify_container_navigation(&callback),
+            ContainerNavigationDecision::Allow
+        );
+        let issuer: Url = "https://mini.hbut.site/authorize?client_id=playground-fdl"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            classify_container_navigation(&issuer),
+            ContainerNavigationDecision::Allow
+        );
+        let foreign: Url = "https://evil.example.com/".parse().unwrap();
+        assert!(matches!(
+            classify_container_navigation(&foreign),
+            ContainerNavigationDecision::OpenExternal { .. }
+        ));
+        let insecure: Url = "http://mini.hbut.site/authorize".parse().unwrap();
+        assert_eq!(
+            classify_container_navigation(&insecure),
+            ContainerNavigationDecision::Block
+        );
+
+        let link = "minihbut://school-login?request_id=slr_AbCdEfGhIjKlMnOpQrStUv&code=AbCdEfGhIjKlMnOpQrStUv";
+        let nav = classify_container_navigation(&Url::parse(link).unwrap());
+        assert!(matches!(
+            nav,
+            ContainerNavigationDecision::ForwardSchoolLogin { .. }
+        ));
+    }
+
+    #[test]
+    fn auth_feedback_semantics() {
+        assert!(resolve_auth_feedback_effect("approved"));
+        assert!(resolve_auth_feedback_effect("denied"));
+        assert!(resolve_auth_feedback_effect("closed"));
+        assert!(!resolve_auth_feedback_effect(""));
+    }
+
+    #[test]
+    fn ios_capsule_added_to_hierarchy_before_activating_constraints() {
+        // 防止 #1550 闪退回归：对 container 的子视图激活指向 container 的约束前，
+        // 必须先 [container addSubview:capsule]，否则 iOS 抛出 NSInvalidArgumentException 崩溃。
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let source = fs::read_to_string(format!("{manifest_dir}/mobile/ios/PlaygroundContainer.m"))
+            .expect("读取 PlaygroundContainer.m");
+        let start = source
+            .find("- (void)installCapsuleInView:(UIView *)container")
+            .expect("存在 installCapsuleInView:");
+        let rest = &source[start..];
+        let end = rest.find("\n- (void)onCloseTapped").unwrap_or(rest.len());
+        let body = &rest[..end];
+        let add_pos = body
+            .find("[container addSubview:capsule]")
+            .expect("capsule 加入 container");
+        let activate_pos = body
+            .find("[NSLayoutConstraint activateConstraints:")
+            .expect("激活胶囊约束");
+        assert!(
+            add_pos < activate_pos,
+            "必须先 addSubview:capsule 再 activateConstraints，否则跨视图约束会崩溃"
+        );
+        assert!(
+            source.contains(
+                "hbut_playground_ios_open(const char *start_url, const char *bridge_script)"
+            ) && source.contains("@catch (NSException"),
+            "原生容器入口应有异常兜底，避免未捕获 ObjC 异常导致 App 闪退"
+        );
+    }
+}

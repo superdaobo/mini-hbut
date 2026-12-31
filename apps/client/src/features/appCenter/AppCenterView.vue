@@ -16,6 +16,7 @@ import { showToast } from '../../utils/toast'
 import type { AppCenterCatalogStatus, RecommendedAppEntry } from './appCatalog'
 import { filterAppsBySearchQuery } from './appCenterController'
 import AppDetailModal from './components/AppDetailModal.vue'
+import SchoolLoginEntry from '../school_login/SchoolLoginEntry.vue'
 import {
   BUILTIN_PLAYGROUND_APP_ID,
   useAppCenterCatalog,
@@ -232,6 +233,7 @@ defineExpose({
     </TPageHeader>
 
     <div class="ac-container">
+      <SchoolLoginEntry />
       <!-- 顶部轻量搜索栏 -->
       <div class="ac-search-bar">
         <i class="fas fa-search ac-search-icon" aria-hidden="true"></i>

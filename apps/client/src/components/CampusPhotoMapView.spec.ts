@@ -22,12 +22,21 @@ describe('CampusPhotoMapView #1371 照片版地图契约', () => {
   })
 
   it('必须保留缩放/拖拽/捏合查看器能力', () => {
-    expect(source).toContain('clamp(scale.value + delta, 1, 6)')
-    expect(source).toContain('onPointerDown')
-    expect(source).toContain('lastPinchDistance')
-    expect(source).toContain('clampOffset')
+    expect(source).toContain('usePhotoMapViewport(')
+    expect(source).toContain('@wheel.prevent="onWheel"')
+    expect(source).toContain('@pointerdown="onPointerDown"')
+    expect(source).toContain('@pointermove="onPointerMove"')
+    expect(source).toContain('@lostpointercapture="onPointerUp"')
     expect(source).toContain('resetView')
     expect(source).toContain('openRaw')
+  })
+
+  it('查看器锁定背景滚动，照片列表只预留普通间距和安全区', () => {
+    expect(source).toContain('useModalOverlay(')
+    expect(source).toContain('role="dialog"')
+    expect(source).toContain('calc(var(--ui-space-md) + var(--app-safe-bottom, 0px))')
+    expect(read('../App.vue')).toContain("'photo-map-list': currentView === 'campus_map' && !state.initialBuildingId.value")
+    expect(read('../styles/views/App.scoped.css')).toMatch(/\.app-shell\.photo-map-list[^{]*\{\s*padding-bottom: 0;/)
   })
 
   it('不得残留微信小程序导览代码', () => {

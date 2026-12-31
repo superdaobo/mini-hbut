@@ -38,14 +38,18 @@ export const ALLOWED_RELEASE_TYPES = new Set(['AFTER_APPROVAL', 'MANUAL'])
 export const BLOCKING_VERSION_STATES = new Set([
   'WAITING_FOR_REVIEW',
   'IN_REVIEW',
+  'ACCEPTED',
   'PENDING_DEVELOPER_RELEASE',
   'PENDING_APPLE_RELEASE',
+  'PENDING_CONTRACT',
   'PROCESSING_FOR_APP_STORE',
+  'PROCESSING_FOR_DISTRIBUTION',
   'PREORDER_READY_FOR_SALE',
 ])
 
 export const EDITABLE_VERSION_STATES = new Set([
   'PREPARE_FOR_SUBMISSION',
+  'READY_FOR_REVIEW',
   'DEVELOPER_REJECTED',
   'REJECTED',
   'METADATA_REJECTED',
@@ -55,10 +59,18 @@ export const EDITABLE_VERSION_STATES = new Set([
 
 export const PUBLISHED_VERSION_STATES = new Set([
   'READY_FOR_SALE',
+  'READY_FOR_DISTRIBUTION',
   'REMOVED_FROM_SALE',
   'REPLACED_WITH_NEW_VERSION',
   'DEVELOPER_REMOVED_FROM_SALE',
 ])
+
+/** 读取版本当前状态：优先采用 Apple 新版 appVersionState，向后兼容旧版 appStoreState。 */
+export function getAppStoreVersionState(version) {
+  return String(
+    version?.attributes?.appVersionState || version?.attributes?.appStoreState || 'UNKNOWN',
+  )
+}
 
 /* ------------------------------------------------------------------ */
 /* 纯函数（可单测）                                                     */
@@ -93,7 +105,7 @@ export function createPrereleaseBuildsDetailedPath(preReleaseVersionId) {
 export function createAppStoreVersionsLookupPath({ appId, limit = 50 }) {
   const qs = new URLSearchParams({
     'filter[platform]': 'IOS',
-    'fields[appStoreVersions]': 'versionString,appStoreState,releaseType,createdDate',
+    'fields[appStoreVersions]': 'versionString,appStoreState,appVersionState,releaseType,createdDate',
     limit: String(limit),
   })
   return `/apps/${encodeURIComponent(appId)}/appStoreVersions?${qs}`
@@ -244,31 +256,31 @@ export function selectBuildForRelease(builds, { versionName, buildNumber = '' })
 export function planAppStoreVersionAction(versions, { versionName, releaseType }) {
   const list = Array.isArray(versions) ? versions : []
   const hasPriorPublishedVersion = list.some((v) =>
-    PUBLISHED_VERSION_STATES.has(v.attributes?.appStoreState),
+    PUBLISHED_VERSION_STATES.has(getAppStoreVersionState(v)),
   )
 
-  const blocking = list.find((v) => BLOCKING_VERSION_STATES.has(v.attributes?.appStoreState))
+  const blocking = list.find((v) => BLOCKING_VERSION_STATES.has(getAppStoreVersionState(v)))
   if (blocking) {
     throw new Error(
-      `App Store 当前存在正在审核或待发布的版本 ${blocking.attributes?.versionString}（状态：${blocking.attributes?.appStoreState}），已安全中止，避免误撤回活跃版本`,
+      `App Store 当前存在正在审核或待发布的版本 ${blocking.attributes?.versionString}（状态：${getAppStoreVersionState(blocking)}），已安全中止，避免误撤回活跃版本`,
     )
   }
 
   const alreadyPublished = list.find(
     (v) =>
       String(v.attributes?.versionString || '') === String(versionName) &&
-      PUBLISHED_VERSION_STATES.has(v.attributes?.appStoreState),
+      PUBLISHED_VERSION_STATES.has(getAppStoreVersionState(v)),
   )
   if (alreadyPublished) {
     throw new Error(
-      `版本 ${versionName} 已在 App Store 存在发布记录（状态：${alreadyPublished.attributes?.appStoreState}），不能重复发布同一版本号`,
+      `版本 ${versionName} 已在 App Store 存在发布记录（状态：${getAppStoreVersionState(alreadyPublished)}），不能重复发布同一版本号`,
     )
   }
 
   const editableSameVersion = list.find(
     (v) =>
       String(v.attributes?.versionString || '') === String(versionName) &&
-      EDITABLE_VERSION_STATES.has(v.attributes?.appStoreState),
+      EDITABLE_VERSION_STATES.has(getAppStoreVersionState(v)),
   )
   if (editableSameVersion) {
     const needsReleaseTypeUpdate = editableSameVersion.attributes?.releaseType !== releaseType
@@ -281,7 +293,7 @@ export function planAppStoreVersionAction(versions, { versionName, releaseType }
   }
 
   const editableOtherVersion = list.find((v) =>
-    EDITABLE_VERSION_STATES.has(v.attributes?.appStoreState),
+    EDITABLE_VERSION_STATES.has(getAppStoreVersionState(v)),
   )
   if (editableOtherVersion) {
     return {
@@ -293,6 +305,17 @@ export function planAppStoreVersionAction(versions, { versionName, releaseType }
       },
       hasPriorPublishedVersion,
     }
+  }
+
+  // Fail-closed：遇到未识别的非已发布状态时不盲目 POST /appStoreVersions，直接报错暴露状态值
+  const unknownStateVersion = list.find((v) => {
+    const s = getAppStoreVersionState(v)
+    return !PUBLISHED_VERSION_STATES.has(s) && !EDITABLE_VERSION_STATES.has(s) && !BLOCKING_VERSION_STATES.has(s)
+  })
+  if (unknownStateVersion) {
+    throw new Error(
+      `检测到未识别的 App Store 版本状态：${unknownStateVersion.attributes?.versionString}（appVersionState=${unknownStateVersion.attributes?.appVersionState ?? '-'}，appStoreState=${unknownStateVersion.attributes?.appStoreState ?? '-'}），已安全中止`,
+    )
   }
 
   return {
@@ -481,16 +504,23 @@ async function main() {
     `✅ 已选中构建：v${versionName} (build ${resolvedBuildNumber})，build id=${buildId}，state=${selectedBuild.attributes?.processingState}，uploadedDate=${selectedBuild.attributes?.uploadedDate || 'unknown'}，usesNonExemptEncryption=${String(selectedBuild.attributes?.usesNonExemptEncryption)}`,
   )
 
-  // 3) 查询现有 App Store 版本并规划幂等动作
+  // 3) 查询现有 App Store 版本并打印诊断清单，随后规划幂等动作
   const versionsData = await req(createAppStoreVersionsLookupPath({ appId: APPLE_APP_ID }))
-  const versionPlan = planAppStoreVersionAction(versionsData?.data || [], {
+  const existingVersions = versionsData?.data || []
+  console.log(`📚 当前 App Store Connect iOS 版本清单（共 ${existingVersions.length} 条）：`)
+  for (const v of existingVersions) {
+    console.log(
+      `   - ${v.attributes?.versionString || '?'} | id=${v.id} | appVersionState=${v.attributes?.appVersionState || '-'} | appStoreState=${v.attributes?.appStoreState || '-'} | releaseType=${v.attributes?.releaseType || '-'}`,
+    )
+  }
+  const versionPlan = planAppStoreVersionAction(existingVersions, {
     versionName,
     releaseType,
   })
   console.log(
     `📋 App Store 版本动作计划：action=${versionPlan.action}` +
       (versionPlan.version
-        ? `（复用 id=${versionPlan.version.id}，原版本=${versionPlan.version.attributes?.versionString}，原状态=${versionPlan.version.attributes?.appStoreState}）`
+        ? `（复用 id=${versionPlan.version.id}，原版本=${versionPlan.version.attributes?.versionString}，原状态=${getAppStoreVersionState(versionPlan.version)}）`
         : `（新建 ${versionName}）`) +
       `，releaseType=${releaseType}，hasPriorPublishedVersion=${versionPlan.hasPriorPublishedVersion}`,
   )

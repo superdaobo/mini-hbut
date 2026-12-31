@@ -171,6 +171,8 @@
   padding-bottom: var(--app-safe-bottom);
 }
 
+/* 照片地图没有底部导航，安全区由列表自身预留，外壳仍负责滚动。 */
+.app-shell.photo-map-list,
 .app-shell.ai-full {
   padding-bottom: 0;
 }

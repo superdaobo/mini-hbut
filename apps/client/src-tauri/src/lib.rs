@@ -499,7 +499,14 @@ pub fn run() {
         })
         .manage(AppState::new(client))
         .manage(chaoxing_checkin_cmd::CheckinState::new())
+        .manage(std::sync::Arc::new(
+            modules::mini_app_container::MiniAppContainerState::default(),
+        ))
         .invoke_handler(tauri::generate_handler![
+            modules::mini_app_container::mini_app_open,
+            modules::mini_app_container::mini_app_close,
+            modules::mini_app_container::mini_app_open_external,
+            modules::mini_app_container::mini_app_school_login_feedback,
             transport::tauri::auth::get_login_page,
             transport::tauri::auth::get_captcha,
             transport::tauri::auth::recognize_captcha,

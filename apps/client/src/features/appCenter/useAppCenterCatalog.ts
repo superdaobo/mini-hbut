@@ -22,7 +22,12 @@ import {
   isAppCenterEntryAllowedForRole,
   isViewAllowedForRole
 } from '../../config/role_capabilities'
-import { launchApprovedApp, type AppCenterLaunchOutcome, type AppLaunchServices } from './appLaunch'
+import { isTauriDesktopRuntime, isTauriMobileRuntime } from '../../platform/native'
+import {
+  launchApprovedApp,
+  type AppCenterLaunchOutcome,
+  type AppLaunchServices
+} from './appLaunch'
 import { APP_LOCALE_CHANGED_EVENT, t as translate } from '../../utils/app_i18n'
 import { showToast } from '../../utils/toast'
 import {
@@ -40,6 +45,9 @@ export type { RecommendedAppEntry } from './appCatalog'
 
 /** 首屏内置测试应用：湖工游乐场 */
 export const BUILTIN_PLAYGROUND_APP_ID = 'builtin-hbut-playground'
+
+/** 远端已审核上架的第一方网页游乐场 app_id：上架期间顶替内置老入口卡片，下架后自动回退内置。 */
+export const REMOTE_PLAYGROUND_APP_ID = 'mini-hbut-playground'
 
 /** 远端已审核目录 SWR 快照持久化键 */
 export const APP_CENTER_CATALOG_CACHE_KEY = 'hbu_app_center_catalog_cache_v1'
@@ -241,13 +249,21 @@ export const filterVisibleRecommendedApps = (params: {
   const tFn = params.t ?? translate
   const result: RecommendedAppEntry[] = []
 
-  // 1) 内置「湖工游乐场」门禁：App Store 合规策略（more view + module）与角色能力同时放行
+  const hasRemotePlayground = Array.isArray(params.remoteApps) &&
+    params.remoteApps.some(
+      (app) =>
+        app &&
+        app.appId === REMOTE_PLAYGROUND_APP_ID &&
+        isAppCenterEntryAllowedForRole(app, role)
+    )
+
+  // 1) 内置「湖工游乐场」门禁：仅在远端新游乐场未上架/未放行时展示老入口；新入口上架后顶替为唯一入口
   const playground = buildBuiltinPlaygroundEntry(tFn)
   const moreAllowedByPolicy =
     session !== undefined
       ? isViewAllowed('more', session) && isModuleAllowed('more', session)
       : isViewAllowed('more') && isModuleAllowed('more')
-  if (moreAllowedByPolicy && isAppCenterEntryAllowedForRole(playground, role)) {
+  if (!hasRemotePlayground && moreAllowedByPolicy && isAppCenterEntryAllowedForRole(playground, role)) {
     result.push(playground)
   }
 
@@ -538,6 +554,22 @@ export const launchRecommendedApp = async (
   if (!isAppCenterEntryAllowedForRole(entry, deps.role)) {
     notify(tFn('appCenter.toast.roleRestricted'), 'warning')
     return 'invalid'
+  }
+
+  // #1549：首页推荐内置游乐场卡在 Tauri 原生环境（桌面/移动）直接打开新游乐场容器，
+  // 避免远端目录尚未拉取/缓存过期时跳回老 `more` 面板；纯 Web 仍走原内置导航回退。
+  if (entry.isBuiltin && entry.appId === BUILTIN_PLAYGROUND_APP_ID) {
+    const isNativeTauri =
+      (deps.isDesktopTauri ?? isTauriDesktopRuntime)() ||
+      (deps.isMobileTauri ?? isTauriMobileRuntime)()
+    if (isNativeTauri) {
+      return launchApprovedApp(entry, {
+        ...deps,
+        notify,
+        t: tFn,
+        desktopStudentId: () => deps.studentId
+      })
+    }
   }
 
   if (entry.isBuiltin && entry.builtinTargetView) {

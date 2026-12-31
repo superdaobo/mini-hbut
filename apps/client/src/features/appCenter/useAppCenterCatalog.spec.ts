@@ -12,6 +12,7 @@ import {
   APP_CENTER_FOREGROUND_COOLDOWN_MS,
   APP_CENTER_REFRESH_INTERVAL_MS,
   BUILTIN_PLAYGROUND_APP_ID,
+  REMOTE_PLAYGROUND_APP_ID,
   buildBuiltinPlaygroundEntry,
   launchRecommendedApp,
   readCachedAppCenterCatalog,
@@ -446,6 +447,59 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     scope.stop()
   })
 
+  it('远端网页游乐场上架时顶替内置老入口避免同名误点，下架或失效后自动回退内置入口', async () => {
+    const remotePlayground: AppCenterEntry = {
+      ...publicWikiApp,
+      appId: REMOTE_PLAYGROUND_APP_ID,
+      name: '湖工游乐场',
+      launchUrl: 'https://playground.xn--vhq74jc2fzpchter27a.com/',
+      allowedOrigins: ['https://playground.xn--vhq74jc2fzpchter27a.com'],
+      loginMode: 'external',
+      source: 'manual'
+    }
+    const storage = createMemoryStorage()
+    const loadCatalog = vi.fn()
+      .mockResolvedValueOnce({ status: 'remote', apps: [remotePlayground, publicWikiApp] })
+      .mockResolvedValueOnce({ status: 'remote', apps: [publicWikiApp] })
+      .mockResolvedValueOnce({ status: 'remote', apps: [publicWikiApp, { ...remotePlayground, launchUrl: 'http://insecure.invalid/' }] })
+    const scope = effectScope()
+    const catalog = scope.run(() => useAppCenterCatalog({ role: 'student', storage, loadCatalog }))!
+    await Promise.resolve()
+    await nextTick()
+
+    // 上架期间：可见列表只有一张「游乐场」卡片（远端新卡），不再出现内置老入口
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
+      REMOTE_PLAYGROUND_APP_ID,
+      'campus-wiki'
+    ])
+    const openExternalUrl = vi.fn().mockResolvedValue(true)
+    const outcome = await launchRecommendedApp(catalog.visibleApps.value[0], {
+      isDesktopTauri: () => false,
+      isMobileTauri: () => false,
+      openExternalUrl,
+      notify: vi.fn(),
+      t: (k: string) => k
+    })
+    expect(outcome).toBe('external')
+    expect(openExternalUrl).toHaveBeenCalledWith('https://playground.xn--vhq74jc2fzpchter27a.com/')
+
+    // 下架清空：自动回退内置老入口
+    await catalog.refresh({ force: true })
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
+      BUILTIN_PLAYGROUND_APP_ID,
+      'campus-wiki'
+    ])
+    expect(catalog.visibleApps.value.map((a) => a.appId).filter((id) => id === BUILTIN_PLAYGROUND_APP_ID)).toHaveLength(1)
+
+    // 远端下发非 HTTPS 非法地址被拒绝，同样回退内置老入口
+    await catalog.refresh({ force: true })
+    expect(catalog.visibleApps.value.map((a) => a.appId)).toEqual([
+      BUILTIN_PLAYGROUND_APP_ID,
+      'campus-wiki'
+    ])
+    scope.stop()
+  })
+
   it('移动端只向系统标签页传递经过校验的入口，不携带桌面账户信息', async () => {
     const openWindow = vi.fn().mockResolvedValue({ ok: true })
     const openExternalUrl = vi.fn()
@@ -530,5 +584,60 @@ describe('useAppCenterCatalog 内置游乐场、App Store 合规与教师身份�
     })
     expect(externalOutcome).toBe('external')
     expect(openExternalUrl).toHaveBeenCalledWith('https://forum.hbut.site/')
+  })
+
+  it('首页内置游乐场卡在桌面/移动 Tauri 原生环境打开新游乐场容器，纯 Web 保留老面板导航', async () => {
+    const navigate = vi.fn()
+    const openMiniAppContainer = vi.fn().mockResolvedValue({ ok: true })
+    const openWindow = vi.fn()
+    const openExternalUrl = vi.fn().mockResolvedValue(true)
+    const notify = vi.fn()
+    const builtin = buildBuiltinPlaygroundEntry()
+
+    const desktopOutcome = await launchRecommendedApp(builtin, {
+      navigate,
+      isDesktopTauri: () => true,
+      isMobileTauri: () => false,
+      openMiniAppContainer,
+      openWindow,
+      openExternalUrl,
+      notify
+    })
+    expect(desktopOutcome).toBe('window')
+    expect(openMiniAppContainer).toHaveBeenCalledWith({
+      appId: 'mini-hbut-playground',
+      title: builtin.name,
+      launchUrl: 'https://playground.xn--vhq74jc2fzpchter27a.com/',
+      allowedOrigins: ['https://playground.xn--vhq74jc2fzpchter27a.com']
+    })
+    expect(navigate).not.toHaveBeenCalled()
+
+    openMiniAppContainer.mockClear()
+    const mobileOutcome = await launchRecommendedApp(builtin, {
+      navigate,
+      isDesktopTauri: () => false,
+      isMobileTauri: () => true,
+      openMiniAppContainer,
+      openWindow,
+      openExternalUrl,
+      notify
+    })
+    expect(mobileOutcome).toBe('window')
+    expect(openMiniAppContainer).toHaveBeenCalledTimes(1)
+    expect(navigate).not.toHaveBeenCalled()
+
+    openMiniAppContainer.mockClear()
+    const webOutcome = await launchRecommendedApp(builtin, {
+      navigate,
+      isDesktopTauri: () => false,
+      isMobileTauri: () => false,
+      openMiniAppContainer,
+      openWindow,
+      openExternalUrl,
+      notify
+    })
+    expect(webOutcome).toBe('builtin')
+    expect(navigate).toHaveBeenCalledWith('more')
+    expect(openMiniAppContainer).not.toHaveBeenCalled()
   })
 })
