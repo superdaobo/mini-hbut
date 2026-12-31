@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "vite": "^8.4.6",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   },
   "overrides": {
     "postcss": "8.5.25"
