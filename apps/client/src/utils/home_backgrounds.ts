@@ -21,6 +21,7 @@ export type SavedBg = { id: string; url: string; locationId: string; dailyKey: s
 type State = { lastGood: Slots<SavedBg | null>; lastRevision: number; etag: string | null; lastCheckedAt: number }
 export type DisplayChange = { url: string; theme: Theme; animate: boolean; previousUrl: string }
 type Options = {
+  bundledOnly?: boolean
   fetchImpl?: typeof fetch; loadImageImpl?: (url: string) => Promise<void>; storage?: Store | null
   onDisplayChange: (info: DisplayChange) => void
   onInitialImageReady?: () => void
@@ -117,7 +118,8 @@ async function requestConfig(tag: string | null, signal: AbortSignal, override?:
 }
 
 export function createHomeBackgroundController(options: Options) {
-  const storage = options.storage === undefined ? defaultStore() : options.storage
+  // 离线演示不加载上次真实会话缓存的远程图片，也不覆盖其配置。
+  const storage = options.bundledOnly ? null : options.storage === undefined ? defaultStore() : options.storage
   // 在 start() 时再次同步最新持久化快照，避免控制器实例创建于前、真正启动于后时读到陈旧 lastGood。
   let state = readHomeBackgroundState(storage)
   const activeToken = Symbol('home-bg-active')
@@ -191,7 +193,7 @@ export function createHomeBackgroundController(options: Options) {
     void attempt(0)
   }
   function acceptConfig(cfg: HomeBackgroundConfig, currentTheme: Theme = theme, etag: string | null = null) {
-    if (!running || currentActiveToken !== activeToken || currentTheme !== theme) return
+    if (options.bundledOnly || !running || currentActiveToken !== activeToken || currentTheme !== theme) return
     // 与持久化最新 revision 比对，防止读取旧内存快照把高版本覆盖为低版本。
     const disk = readHomeBackgroundState(storage)
     if (cfg.revision < Math.max(state.lastRevision, disk.lastRevision, config?.revision ?? 0)) return
@@ -230,7 +232,7 @@ export function createHomeBackgroundController(options: Options) {
     if (running) poll = setTimeout(() => { void refresh() }, (config?.poll_after_s ?? 300) * 1000)
   }
   function refresh(): Promise<void> {
-    if (!running || currentActiveToken !== activeToken) return Promise.resolve()
+    if (options.bundledOnly || !running || currentActiveToken !== activeToken) return Promise.resolve()
     if (flight) return flight
     lastAttemptAt = Date.now()
     const gen = generation, startTheme = theme, abort = new AbortController()
@@ -326,19 +328,19 @@ export function createHomeBackgroundPainter(root: HTMLElement) {
   }
 }
 
-export function useDashboardBackground(root: Ref<HTMLElement | null>, layout: Readonly<Ref<string>>) {
+export function useDashboardBackground(root: Ref<HTMLElement | null>, layout: Readonly<Ref<string>>, bundledOnly = false) {
   let active = false, detach: (() => void) | undefined
   // 首帧同步样式常量：引用永不改变，Vue 后续重渲染不会重设或清除 DOM 上的 CSS 变量，
   // 挂载后由 painter 通过 el.style.setProperty 直接接管背景变量更新。
-  const initialStyle: Record<string, string> = resolveInitialSkyStyle(
-    typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'night' : 'day'
-  )
+  const initialStyle = resolveInitialSkyStyle(documentTheme(), bundledOnly ? null : undefined)
   function sync() {
     const el = root.value
     if (!active || !el || !['glance', 'pocket'].includes(layout.value)) { detach?.(); detach = undefined; return }
     if (detach) return
     const painter = createHomeBackgroundPainter(el)
-    const controller = createHomeBackgroundController({ onDisplayChange: painter.display, onInitialImageReady: painter.clearUnderlay })
+    const controller = createHomeBackgroundController({
+      bundledOnly, onDisplayChange: painter.display, onInitialImageReady: painter.clearUnderlay
+    })
     // 单手布局下：实时测量下方白色圆角卡片（.pocket-switch）的顶部位置作为全幅背景层的高度边界，
     // 保证背景图不被整张页面高度拉满放大，而是按自然 16:9 构图完整呈现在顶部风景带内。
     let ro: ResizeObserver | undefined

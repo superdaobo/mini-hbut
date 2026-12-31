@@ -208,7 +208,7 @@ const {
 const uiSettings = useUiSettings()
 const homeLayout = computed(() => props.isLoggedIn ? uiSettings.homeLayout : 'compact')
 const backgroundRoot = ref(null)
-const { initialStyle: backgroundInitialStyle } = useDashboardBackground(backgroundRoot, homeLayout)
+const { initialStyle: backgroundInitialStyle } = useDashboardBackground(backgroundRoot, homeLayout, isTestAccountSession())
 const inlineEditor = computed(() => homeLayout.value === 'glance')
 const draftLayout = ref(uiSettings.homeLayout)
 
