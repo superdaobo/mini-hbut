@@ -2651,6 +2651,7 @@ export const messages: Record<string, string> = {
   'studentinfo.tab.basic': '基本情報',
   'studentinfo.tab.login': '現在ログイン中',
   'studentinfo.title': '個人情報',
+  'tab.navigation': 'メインナビゲーション',
   'tab.home': 'ホーム',
   'tab.me': 'マイページ',
   'tab.notifications': '通知',

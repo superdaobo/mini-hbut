@@ -2652,6 +2652,7 @@ export const messages: Record<string, string> = {
   'studentinfo.tab.basic': 'Basic',
   'studentinfo.tab.login': 'Sessions',
   'studentinfo.title': 'Student Records',
+  'tab.navigation': 'Main navigation',
   'tab.home': 'Home',
   'tab.me': 'Me',
   'tab.notifications': 'Alerts',

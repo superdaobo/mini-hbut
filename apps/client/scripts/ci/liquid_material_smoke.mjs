@@ -67,7 +67,63 @@ async function verifyDockRelease({ page, $, settle }) {
   await tabs.first().press('Enter')
   await $('.dashboard-root').waitFor()
   await rest(0)
+  await tabs.first().press('ArrowRight')
+  await $('.schedule-view').waitFor()
+  assert.equal(await tabs.nth(1).evaluate(el => el === document.activeElement), true)
+  assert.equal(await dock.locator('.tab-projection').count(), 0)
+  await page.keyboard.press('Home')
+  await $('.dashboard-root').waitFor()
+  await page.waitForFunction(() => document.querySelector('.bottom-tab-bar').style.getPropertyValue('--lg-pill-x') === '0.0000')
+  await rest(0)
   await settle()
+}
+
+// 停在两项之间时，两套文字的遮罩应与透镜对齐，原按钮仍是唯一可访问的控件。
+async function verifyProjection({ page, $, shot }, box) {
+  const bar = $('.bottom-tab-bar')
+  const zoomAt = index => bar.locator('.tab-item').nth(index).evaluate(el => {
+    const width = selector => el.querySelector(selector).getBoundingClientRect().width
+    return width('.tab-projection .tab-face') / width('.tab-face')
+  })
+  await page.waitForFunction(() => Number(document.querySelector('.bottom-tab-bar').style.getPropertyValue('--lg-pill-lift')) > .98)
+  assert.ok(await zoomAt(1) > 1.13)
+  assert.equal(await zoomAt(0), 1)
+  const x = box.x + 7 + (box.width - 14) / 4
+  await page.mouse.move(x, box.y + box.height / 2)
+  await page.waitForFunction(() => {
+    const style = document.querySelector('.bottom-tab-bar').style
+    return Math.abs(Number(style.getPropertyValue('--lg-pill-x')) - .5) < .002 &&
+      Number(style.getPropertyValue('--lg-pill-lift')) > .98
+  })
+  const lens = await bar.locator('.tab-liquid-lens-body').boundingBox()
+  assert.ok(lens.height > box.height && lens.width > box.width / 4)
+  assert.equal(await bar.getByRole('button').count(), 4)
+  assert.equal(await bar.getByRole('button', { name: '首页', exact: true }).count(), 1)
+  assert.equal(await bar.locator('[aria-current=page]').count(), 1)
+  const glass = await bar.evaluate(el => {
+    const lens = el.querySelector('.tab-liquid-lens-body')
+    const center = lens.getBoundingClientRect().left + lens.getBoundingClientRect().width / 2
+    return [...el.querySelectorAll('.tab-projection')].map(layer => {
+      const original = layer.previousElementSibling
+      const face = layer.querySelector('.tab-face')
+      const box = face.getBoundingClientRect()
+      const origin = parseFloat(getComputedStyle(face).transformOrigin)
+      const zoom = box.width / original.querySelector('.tab-face').getBoundingClientRect().width
+      const scale = Number(el.style.getPropertyValue('--lg-dock-sx'))
+      return {
+        originError: Math.abs(box.left + origin * zoom * scale - center),
+        zoom, hidden: layer.getAttribute('aria-hidden'),
+        inside: getComputedStyle(layer).maskImage.includes('url('),
+        outside: getComputedStyle(original).maskComposite.includes('exclude')
+      }
+    })
+  })
+  assert.equal(glass.length, 4)
+  for (const item of glass) {
+    assert.ok(item.hidden === 'true' && item.inside && item.outside)
+    assert.ok(Math.abs(item.zoom - 1) < .01 && item.originError < 1.5, JSON.stringify(item))
+  }
+  await shot('material-dock-between')
 }
 
 // 仅使用离线演示数据。覆盖真实点击、按压、取消、拖动和运行中切换显示偏好。
@@ -177,9 +233,11 @@ export async function verifyMaterial({ page, $, shot, settle, waitForTheme, chec
   assert.ok(layer.pressing && layer.glint >= 10 && layer.glint <= 90)
   assert.ok(layer.widthError <= 1 && layer.heightError <= 1, 'The lens texture must fit its own surface')
   await shot('material-dock-pressed')
+  await verifyProjection({ page, $, shot }, b)
   await page.mouse.move(b.x + b.width * .125, b.y + b.height / 2, { steps: 5 })
   await page.mouse.up()
   await $('.bottom-tab-bar.is-liquid-engaged').waitFor({ state: 'hidden' })
+  assert.equal(await bar.locator('.tab-projection').count(), 0)
   assert.equal(await $('.tab-item').first().getAttribute('aria-current'), 'page')
   await checkFit()
   await verifyDockRelease({ page, $, settle })

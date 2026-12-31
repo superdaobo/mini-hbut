@@ -2653,6 +2653,7 @@ export const messages: Record<string, string> = {
   'studentinfo.tab.basic': '基本信息',
   'studentinfo.tab.login': '当前登录',
   'studentinfo.title': '个人信息',
+  'tab.navigation': '主导航',
   'tab.home': '首页',
   'tab.me': '我的',
   'tab.notifications': '通知',

@@ -1,0 +1,247 @@
+/* 底栏的三层独立工作。背景折射、移动的玻璃与文字不会互相反复采样。 */
+.bottom-tab-bar .tab-aperture,
+.bottom-tab-bar .tab-face {
+  display: contents;
+}
+.bottom-tab-bar :is(.tab-liquid-pill, .tab-liquid-lens-cap, .tab-projection) {
+  display: none;
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar.glass-card {
+  --lg-dock-pad-x: 6px;
+  --lg-dock-pad-y: 5px;
+  --lg-pill-x: 0;
+  --lg-pill-sx: 1;
+  --lg-pill-sy: 1;
+  --lg-pill-lift: 0;
+  --lg-dock-tx: 0px;
+  --lg-dock-sx: 1;
+  --lg-dock-sy: 1;
+  --lg-glint-x: 50%;
+  --lg-glint-y: 50%;
+  --lg-lens-y: 0px;
+  --lg-slot-width: calc((var(--lg-track-width, 354px) - 2 * var(--lg-dock-pad-x)) / 4);
+  --lg-rise-x: calc(var(--lg-pill-sx) + .155 * var(--lg-pill-lift));
+  --lg-rise-y: calc(var(--lg-pill-sy) + .225 * var(--lg-pill-lift));
+  --lg-lens-width: calc((var(--lg-slot-width) - 4px) * var(--lg-rise-x));
+  --lg-lens-height: calc((var(--lg-track-height, 65px) - 8px) * var(--lg-rise-y));
+  --lg-dock-active: #003f9e;
+  --lg-selection-light: brightness(.925);
+  --lg-lens-fresnel:
+    radial-gradient(ellipse 28% 140% at var(--lg-glint-x) -14%, var(--lg-light), transparent 92%),
+    linear-gradient(144deg, #fff, #ffffff16 31%, transparent 61%, #fffc);
+  --lg-cap-edge: #ffffff9e;
+  --lg-cap-shadow: inset 0 1px 1px #fffe, inset 0 -1px 1px #20365835,
+    inset 0 -4px 6px -3px #fff9, 0 1px 2px #0a1b362b, 0 6px 16px #1020432e;
+  padding: var(--lg-dock-pad-y) var(--lg-dock-pad-x);
+  gap: 0;
+  width: min(460px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 36px));
+  /* 只让抬起的透镜与投影越过轨道。每个背景滤镜有自己的圆角。 */
+  overflow: visible;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transform: translate3d(calc(-50% + var(--lg-dock-tx)), 0, 0) scale(var(--lg-dock-sx), var(--lg-dock-sy));
+  will-change: transform;
+}
+
+html:is(.dark,[data-theme='graphite_night'])[data-ui-liquid='on'] .bottom-tab-bar.glass-card {
+  --lg-dock-active: #9cddff;
+  --lg-selection-light: contrast(.93) brightness(1.2);
+  --lg-lens-fresnel:
+    radial-gradient(ellipse 32% 145% at var(--lg-glint-x) -14%, #fff8, transparent 90%),
+    linear-gradient(146deg, #fffa, transparent 36%, transparent 58%, #fff6);
+  --lg-cap-edge: #e0f4ff40;
+  --lg-cap-shadow: inset 0 1px 1px #ffffff73, inset 0 -1px 1px #080d19a8,
+    inset 0 -4px 6px -3px #a1dcff47, 0 1px 3px #0003, 0 6px 18px #0006;
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar.glass-card::before {
+  z-index: 1;
+  padding: 1px;
+}
+html[data-ui-liquid='on'] .bottom-tab-bar.glass-card::after {
+  display: none;
+}
+html[data-ui-liquid='on'] .bottom-tab-bar.glass-card.is-liquid-engaged::after {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  opacity: calc(var(--lg-pill-lift) * .38);
+  background: radial-gradient(ellipse 23% 100% at var(--lg-glint-x) var(--lg-glint-y), var(--lg-light), transparent);
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-liquid-pill,
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-cap {
+  display: block;
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: var(--lg-dock-pad-x);
+  width: calc((100% - var(--lg-dock-pad-x) * 2) / 4);
+  padding: 0 2px;
+  pointer-events: none;
+  z-index: 1;
+  transform: translate3d(calc(var(--lg-pill-x) * 100%), 0, 0);
+}
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-cap {
+  z-index: 2;
+}
+html[data-ui-liquid='on'] .bottom-tab-bar :is(.tab-liquid-pill-body, .tab-liquid-lens-body) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: transparent;
+}
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-liquid-pill-body {
+  opacity: calc(1 - var(--lg-pill-lift));
+  transform: scale(var(--lg-pill-sx), var(--lg-pill-sy));
+  -webkit-backdrop-filter: var(--lg-selection-light);
+  backdrop-filter: var(--lg-selection-light);
+}
+
+/* 只对玻璃的背景折射，避免将小字号的文字栅格化。 */
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body {
+  position: relative;
+  opacity: var(--lg-pill-lift);
+  transform: translateY(var(--lg-lens-y)) scale(var(--lg-rise-x), var(--lg-rise-y));
+  background:
+    radial-gradient(ellipse 60% 28% at var(--lg-lens-light, 43%) 0%, var(--lg-light), transparent 92%),
+    radial-gradient(ellipse 48% 18% at calc(100% - var(--lg-lens-light, 43%)) 103%, var(--lg-rim), transparent);
+  border: 1px solid var(--lg-cap-edge);
+  box-shadow: var(--lg-cap-shadow);
+  -webkit-backdrop-filter: saturate(1.16);
+  backdrop-filter: var(--lg-refract-droplet) saturate(1.16);
+}
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-liquid-lens-body::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.4px;
+  background: radial-gradient(ellipse 50% 125% at var(--lg-lens-light, 43%) 0%, #fff, transparent 90%),
+    linear-gradient(143deg, var(--lg-light), transparent 39%, transparent 56%, var(--lg-rim) 91%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-item {
+  z-index: 3;
+  border-radius: 999px;
+  padding: 5px 4px;
+  min-height: 44px;
+  color: var(--lg-dock-ink);
+  font-weight: 550;
+  transition: color .16s ease;
+}
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-item.active {
+  background: transparent;
+  box-shadow: none;
+  color: var(--lg-dock-active);
+  font-weight: 600;
+}
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-item.active .tab-icon {
+  transform: none;
+}
+html[data-ui-liquid='on'] .bottom-tab-bar .tab-item.active .tab-icon::after {
+  display: none;
+}
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-item {
+  --lg-offset: calc(var(--lg-pill-x) - var(--lg-slot));
+  --lg-distance: max(var(--lg-offset), calc(-1 * var(--lg-offset)));
+  /* 逼近边界时将光轴增益连续降到零，防止遮罩在半个图标处切掉笔画。 */
+  --lg-focus: clamp(0, calc(1.7 - var(--lg-distance) * 3.4), 1);
+  transform: scale(calc(1 + .13 * var(--lg-pill-lift) * var(--lg-focus)));
+  transition: none;
+  color: var(--lg-dock-ink);
+}
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-item.is-lens-hover {
+  color: var(--lg-dock-active);
+}
+html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-pressing .tab-item.active:not(.is-lens-hover) {
+  color: var(--lg-dock-ink);
+}
+
+/* 两张互补的胶囊遮罩随透镜滑动。放大以透镜而非单个标签为中心，
+   因而经过两项之间时字形和颜色只在玻璃覆盖的部分发生变化。 */
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+  html[data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) .bottom-tab-bar.is-liquid-engaged .tab-item {
+    --lg-cut: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' rx='999' fill='white'/%3E%3C/svg%3E");
+    --lg-center: calc(50% + var(--lg-offset) * var(--lg-slot-width)) calc(50% + var(--lg-lens-y));
+    --lg-window: var(--lg-center) / var(--lg-lens-width) var(--lg-lens-height) no-repeat;
+    transform: none;
+  }
+  html[data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) .bottom-tab-bar.is-liquid-engaged :is(.tab-aperture, .tab-face) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: inherit;
+    pointer-events: none;
+  }
+  html[data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) .bottom-tab-bar.is-liquid-engaged .tab-aperture {
+    align-self: stretch;
+    color: var(--lg-dock-ink);
+    -webkit-mask: linear-gradient(#000 0 0), var(--lg-cut) var(--lg-window);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0), var(--lg-cut) var(--lg-window);
+    mask-composite: exclude;
+  }
+  html[data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) .bottom-tab-bar.is-liquid-engaged .tab-projection {
+    position: absolute;
+    inset: -6px;
+    color: var(--lg-dock-active);
+    -webkit-mask: var(--lg-cut) var(--lg-window);
+    mask: var(--lg-cut) var(--lg-window);
+  }
+  html[data-ui-liquid='on'] .bottom-tab-bar.is-liquid-engaged .tab-projection .tab-face {
+    transform-origin: var(--lg-center);
+    transform: scale(calc(1 + .16 * var(--lg-pill-lift) * var(--lg-focus)));
+  }
+}
+
+/* 拖动时只在透镜周围让柔焦层变薄。中心仍然柔焦，图标和文字始终位于最上层。 */
+@supports (mask-composite: intersect) {
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on']:not([data-ui-liquid-perf='balanced'],[data-ui-lens-fallback]) .bottom-tab-bar.is-liquid-engaged > .lg-frost-layer {
+    --lg-center: calc(var(--lg-dock-pad-x) + (100% - 2 * var(--lg-dock-pad-x)) / 4 * (var(--lg-pill-x) + .5));
+    --lg-opening: radial-gradient(ellipse 13.8% 67% at var(--lg-center) 50%,
+      #000 47%, rgb(0 0 0 / calc(1 - var(--lg-pill-lift) * .45)) 72%,
+      rgb(0 0 0 / calc(1 - var(--lg-pill-lift) * .88)) 81%, #000 93%);
+    mask-image: var(--lg-dock-frost-mask), var(--lg-opening);
+    mask-composite: intersect;
+  }
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] .bottom-tab-bar .tab-item.active .tab-icon::after {
+  display: none;
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] .bottom-tab-bar {
+  --lg-rim-backdrop: var(--lg-refract-dock);
+  --lg-rim-backdrop-webkit: none;
+  --lg-frost-backdrop: var(--lg-frost-fast);
+}
+html[data-ui-appearance='liquid-glass'][data-ui-lens-fallback='1'] .bottom-tab-bar {
+  --lg-frost-backdrop: var(--lg-frost-fast);
+}
+/* 不支持 SVG 背景滤镜的 WebView 仍可使用原生模糊和明度校正。 */
+@supports not (backdrop-filter: url(#lg-pill-refract)) {
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar {
+    --lg-frost-backdrop: var(--lg-frost-fast);
+    --lg-rim-backdrop: var(--lg-rim-backdrop-webkit);
+    --lg-refract-droplet: saturate(1);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar {
+    background: var(--lg-dock-still);
+  }
+  html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .bottom-tab-bar .tab-liquid-pill-body {
+    background: var(--lg-dock-pill);
+  }
+}

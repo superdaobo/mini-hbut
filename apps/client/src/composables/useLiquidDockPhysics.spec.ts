@@ -23,7 +23,9 @@ function setup(enabled = true) {
   const css = new Map<string, string>()
   const setProperty = vi.fn((key: string, value: string) => css.set(key, value))
   const bounds = vi.fn(() => ({ left: 14, width: 372, top: 752, bottom: 816, height: 64 }))
+  const buttons = Array.from({ length: 4 }, () => ({ focus: vi.fn() }))
   const tabBarRef = shallowRef({
+    querySelectorAll: () => buttons,
     style: { setProperty }, getBoundingClientRect: bounds, setPointerCapture: vi.fn(),
     releasePointerCapture: vi.fn(), hasPointerCapture: () => true
   } as unknown as HTMLElement)
@@ -44,7 +46,7 @@ function setup(enabled = true) {
     pointerId, clientX: 65 + 90 * index, clientY: y, button: 0, isPrimary: true, preventDefault: vi.fn()
   }) as unknown as PointerEvent
   dock.syncInitial()
-  return { dock, frames, step, bounds, setProperty, css, select, e, activeTab }
+  return { dock, frames, step, bounds, buttons, setProperty, css, select, e, activeTab }
 }
 
 describe('liquid dock interaction', () => {
@@ -110,6 +112,7 @@ describe('liquid dock interaction', () => {
     expect(read('lens-light')).toBeGreaterThan(50)
     expect(read('glint-x')).toBeLessThan(25)
     expect(read('lens-y')).toBeGreaterThan(0)
+    expect(read('glint-y')).toBeGreaterThan(50)
     expect(frames.size).toBe(0)
     dock.onPointerMove(e(.26, 2, 760))
     step()
@@ -120,6 +123,7 @@ describe('liquid dock interaction', () => {
     expect(read('lens-y')).toBe(0)
     expect(read('lens-light')).toBe(43)
     expect(read('glint-x')).toBe(50)
+    expect(read('glint-y')).toBe(50)
     expect(frames.size).toBe(0)
   })
   it('keeps tap travel and lift consistent at the same elapsed time across refresh rates', () => {
@@ -138,6 +142,43 @@ describe('liquid dock interaction', () => {
       const values = samples.map(sample => sample[i])
       expect(Math.max(...values) - Math.min(...values)).toBeLessThan(.045)
     }
+  })
+  it('commits a quick tap immediately and still completes the lift, even on the current tab', async () => {
+    const { dock, css, step, select, e, frames } = setup()
+    for (const index of [0, 1]) {
+      dock.onPointerDown(e(index))
+      dock.onPointerUp(e(index))
+      expect(select).toHaveBeenCalledTimes(index)
+      await nextTick()
+      step(10)
+      expect(Number(css.get('--lg-pill-lift'))).toBeGreaterThan(.9)
+      step()
+      expect(Number(css.get('--lg-pill-lift'))).toBe(0)
+      expect(frames.size).toBe(0)
+    }
+  })
+  it('moves focus and the flat indicator with the keyboard without raising a lens', async () => {
+    const { dock, buttons, step, css, select, frames } = setup()
+    const key = (key: string, altKey = false) => ({ key, altKey, preventDefault: vi.fn() }) as unknown as KeyboardEvent
+    for (const [from, name, to] of [[0, 'ArrowLeft', 3], [3, 'ArrowRight', 0], [0, 'End', 3], [3, 'Home', 0]] as const) {
+      const event = key(name)
+      dock.onTabKeyDown(event, from)
+      expect(event.preventDefault).toHaveBeenCalledOnce()
+      expect(buttons[to].focus).toHaveBeenCalledWith({ preventScroll: true })
+      await nextTick()
+      step(5)
+      expect(Number(css.get('--lg-pill-x'))).not.toBe(to)
+      expect(Number(css.get('--lg-pill-lift'))).toBe(0)
+      expect(dock.isLiquidEngaged.value).toBe(false)
+      step()
+      expect(Number(css.get('--lg-pill-x'))).toBe(to)
+      expect(frames.size).toBe(0)
+    }
+    for (const event of [key('Tab'), key('Enter'), key('ArrowRight', true)]) {
+      dock.onTabKeyDown(event, 0)
+      expect(event.preventDefault).not.toHaveBeenCalled()
+    }
+    expect(select).toHaveBeenCalledTimes(4)
   })
   it('cancels an overshoot and ignores secondary pointers', () => {
     const { dock, step, select, e, css } = setup()
@@ -215,7 +256,7 @@ describe('liquid dock interaction', () => {
     dock.syncInitial()
     const keys = [
       'pill-x', 'pill-sx', 'pill-sy', 'pill-lift', 'dock-tx',
-      'dock-sx', 'dock-sy', 'glint-x', 'lens-light', 'lens-y'
+      'dock-sx', 'dock-sy', 'glint-x', 'lens-light', 'glint-y', 'lens-y'
     ].map(key => '--lg-' + key)
     expect(setProperty.mock.calls.map(([name]) => name)).toEqual(keys)
     dock.syncInitial()
