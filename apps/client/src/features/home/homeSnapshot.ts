@@ -1,4 +1,5 @@
-import { examWindow, type ExamTime } from '../../domain/examTime'
+import { examWindow } from '../../domain/examTime'
+import type { AgendaExam } from './agenda'
 import { formatLocalDateKey } from '../../domain/civilDate'
 import { dormLayers, meterCacheKey, meterReading } from '../../domain/electricity'
 import { normalizeGradeRecords } from '../../domain/grades'
@@ -23,7 +24,7 @@ export const fresh = (at: number, now: number, ttl: number) =>
 
 interface Cached { data: Fields; timestamp: number }
 type Reader = (key: string) => Cached | null
-export type HomeExam = ExamTime & { name: string; location: string }
+export type HomeExam = AgendaExam
 export type HomeMeter = {
   kind: 'light' | 'ac'
   estimate?: UsageEstimate | null
