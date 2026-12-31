@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createHomeBackgroundController, createHomeBackgroundPainter, HOME_BACKGROUND_CONFIG_URL,
-  HOME_BACKGROUND_STATE_KEY, readHomeBackgroundState, resolveInitialBackground, validateHomeBackgroundPayload
+  HOME_BACKGROUND_STATE_KEY, readHomeBackgroundState, resolveInitialBackground, resolveInitialSkyStyle, validateHomeBackgroundPayload
 } from './home_backgrounds'
 
 const native = vi.hoisted(() => ({ isTauriRuntime: vi.fn(() => false), invokeNative: vi.fn() }))
@@ -247,5 +247,79 @@ describe('真实加载方式和绘制代次', () => {
     expect(props.get('--home-pocket-image')).toContain(url(4)); expect(props.has('--home-sky-next')).toBe(false)
     Object.assign(win, { matchMedia: () => ({ matches: true }) }); paint(4, 5, true)
     expect(classes.size).toBe(0); expect(props.get('--home-sky')).toContain(url(5)); p.stop()
+  })
+  it('#1591 跨天回归：首帧样式直接为昨天图，启动到今天的图就绪前绝不出现内置默认图，且只有一次淡入', async () => {
+    // 1. Vue setup 阶段同步计算的首帧 CSS 变量必须是昨天的图，而不是内置插画
+    const initial = resolveInitialSkyStyle('day', seeded(2))
+    expect(initial['--home-sky']).toContain(url(2))
+
+    const todayImg = deferred<void>()
+    const h = setup(seeded(2), undefined, vi.fn(src => src === url(3) ? todayImg.promise : Promise.resolve()))
+    h.c.start()
+    await h.c.refresh()
+
+    // 2. 今天的新图尚未加载完成前，从未展示过内置默认插画
+    const urlsBeforeToday = h.show.mock.calls.map(c => c[0].url as string)
+    expect(urlsBeforeToday.every(u => !u.includes('campus-day.webp') && !u.includes('campus-dusk.webp'))).toBe(true)
+    expect(h.last()).toMatchObject({ url: url(2), animate: false })
+
+    // 3. 今天的新图加载完成后只执行一次平滑淡入
+    todayImg.resolve()
+    await settle()
+    expect(h.last()).toMatchObject({ previousUrl: url(2), url: url(3), animate: true })
+    expect(h.show).toHaveBeenCalledTimes(2)
+
+    // 4. painter 绘制远程图时不会写入内置图 underlay
+    const props = new Map<string, string>()
+    const root = { style: { setProperty: (k: string, v: string) => props.set(k, v), removeProperty: (k: string) => props.delete(k) },
+      classList: { add: () => {}, remove: () => {} }, offsetWidth: 380 } as unknown as HTMLElement
+    const p = createHomeBackgroundPainter(root)
+    p.display({ theme: 'day', previousUrl: url(2), url: url(2), animate: false })
+    expect(props.has('--home-sky-underlay')).toBe(false)
+    p.stop()
+  })
+  it('#1591 竞态场景：昨天的预加载比今天的新图晚完成时，绝不能回跳昨天图', async () => {
+    const slowYesterday = deferred<void>()
+    const fastToday = deferred<void>()
+    // 让昨天图 preload 缓慢，今天图快速完成
+    const loader = vi.fn((src: string) => {
+      if (src === url(2)) return slowYesterday.promise
+      if (src === url(3)) return fastToday.promise
+      return Promise.resolve()
+    })
+    const h = setup(seeded(2), undefined, loader)
+    h.c.start()
+    await h.c.refresh()
+    expect(h.last().url).toBe(url(2))
+    // 今天图先完成
+    fastToday.resolve()
+    await settle()
+    expect(h.last()).toMatchObject({ url: url(3), animate: true })
+    // 昨天图此时才慢吞吞完成（例如浏览器重新解码）
+    slowYesterday.resolve()
+    await settle()
+    expect(h.last().url).toBe(url(3))
+    expect(h.show).toHaveBeenCalledTimes(2)
+  })
+  it('#1591 防多实例串写：组件重挂载后旧控制器在途结果不得覆盖新控制器或回写旧快照', async () => {
+    const s = seeded(2)
+    const slowNet = deferred<Response>()
+    const oldShow = vi.fn(), newShow = vi.fn()
+    const c1 = createHomeBackgroundController({ storage: s, fetchImpl: vi.fn(() => slowNet.promise), loadImageImpl: async () => {}, onDisplayChange: oldShow })
+    controllers.push(c1)
+    c1.start()
+    // 模拟组件重挂载创建第二个控制器并拉到今天的图
+    const c2 = createHomeBackgroundController({ storage: s, fetchImpl: vi.fn(async () => ok(config(3))), loadImageImpl: async () => {}, onDisplayChange: newShow })
+    controllers.push(c2)
+    c2.start()
+    await c2.refresh()
+    await settle()
+    expect(readHomeBackgroundState(s).lastRevision).toBe(3)
+    // 旧控制器的慢请求此时才返回昨天的配置或触发回调
+    slowNet.resolve(ok(config(2)))
+    await slowNet.promise
+    await settle()
+    expect(readHomeBackgroundState(s).lastRevision).toBe(3)
+    expect(newShow.mock.lastCall?.[0].url).toBe(url(3))
   })
 })

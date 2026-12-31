@@ -8,6 +8,8 @@ export const HOME_BACKGROUND_CONFIG_URL = 'https://mini.hbut.site/school/home-ba
 export const HOME_BACKGROUND_STATE_KEY = 'hbu_home_bg_state_v1'
 export type Theme = 'day' | 'night'
 const bundled = { day: campusDay, night: campusDusk }
+// 当前唯一允许驱动首页背景显示的控制器令牌（防止组件重挂载产生多个实例互相写回旧图）。
+let currentActiveToken: symbol | null = null
 type Slots<T> = Record<Theme, T>
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 type Entry = { id: string; url: string; location_id: string; sha256: string; bytes: number; width: number; height: number }
@@ -74,6 +76,14 @@ export function readHomeBackgroundState(storage = defaultStore()): State {
 }
 export const resolveInitialBackground = (theme: Theme, storage = defaultStore()) =>
   readHomeBackgroundState(storage).lastGood[theme]?.url ?? bundled[theme]
+const cssUrl = (url: string) => 'url(' + JSON.stringify(url) + ')'
+
+// 同步计算 Vue 首帧模板即可使用的 CSS 变量：在首次 DOM 绘制前就把上一份好图设为当前底图，
+// 避免浏览器先画 CSS 默认内置插画、随后脚本启动再替换为昨天图造成的闪切。
+export function resolveInitialSkyStyle(theme: Theme, storage = defaultStore()): Record<string, string> {
+  const url = resolveInitialBackground(theme, storage)
+  return { '--home-sky': cssUrl(url), '--home-pocket-image': cssUrl(url) }
+}
 const documentTheme = (): Theme => typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'night' : 'day'
 
 // 图床没有 ACAO：仅使用普通图片加载和浏览器原生缓存，不取 Blob、不设置 crossOrigin。
@@ -108,7 +118,10 @@ async function requestConfig(tag: string | null, signal: AbortSignal, override?:
 
 export function createHomeBackgroundController(options: Options) {
   const storage = options.storage === undefined ? defaultStore() : options.storage
-  const state = readHomeBackgroundState(storage)
+  // 在 start() 时再次同步最新持久化快照，避免控制器实例创建于前、真正启动于后时读到陈旧 lastGood。
+  let state = readHomeBackgroundState(storage)
+  const activeToken = Symbol('home-bg-active')
+  currentActiveToken = activeToken
   const preload = options.loadImageImpl ?? loadImage
   const ready: Partial<Slots<string>> = {}
   let theme = documentTheme(), shown = '', running = false, generation = 0, imageEpoch = 0, themeEpoch = 0, lastAttemptAt = 0
@@ -117,13 +130,28 @@ export function createHomeBackgroundController(options: Options) {
   let request: AbortController | undefined, flight: Promise<void> | undefined, deadline: ReturnType<typeof setTimeout> | undefined
   const persist = () => { try { storage?.setItem(HOME_BACKGROUND_STATE_KEY, JSON.stringify(state)) } catch { /* 无权限时仍用内存 */ } }
   function show(url: string, animate: boolean, force = false) {
+    // 防过期控制器覆盖：若模块内已有更新的控制器接管显示，本实例的所有异步回调均不得再改背景。
+    if (currentActiveToken !== activeToken) return
     const previousUrl = shown
     shown = url
     if (force || previousUrl !== url) options.onDisplayChange({ theme, url, previousUrl, animate })
   }
   function resetImage() { ++imageEpoch; pending = ''; clearTimeout(retry) }
   function commit(cfg: HomeBackgroundConfig, savedAt = Date.now()) {
+    if (currentActiveToken !== activeToken) return
     const pair = cfg.active[theme]
+    // 落盘前合并磁盘上其他实例写入的更高 revision，防止旧实例把昨天的元数据覆盖回 localStorage。
+    const disk = readHomeBackgroundState(storage)
+    if (disk.lastRevision > cfg.revision) {
+      if (disk.lastGood.day) state.lastGood.day = disk.lastGood.day
+      if (disk.lastGood.night) state.lastGood.night = disk.lastGood.night
+      if (disk.lastRevision > state.lastRevision) {
+        state.lastRevision = disk.lastRevision
+        state.etag = disk.etag
+      }
+      persist()
+      return
+    }
     state.lastGood[theme] = { id: pair.id, url: pair.url, dailyKey: cfg.daily_key, locationId: cfg.location_id,
       revision: cfg.revision, savedAt }
     state.lastRevision = cfg.revision
@@ -132,7 +160,7 @@ export function createHomeBackgroundController(options: Options) {
     persist()
   }
   function applyTarget() {
-    if (!config || !running) return
+    if (!config || !running || currentActiveToken !== activeToken) return
     const target = config.active[theme], last = state.lastGood[theme]
     const key = JSON.stringify([theme, target.id, target.url])
     if (last?.id === target.id && last.url === target.url && unreadable !== target.url) {
@@ -163,7 +191,10 @@ export function createHomeBackgroundController(options: Options) {
     void attempt(0)
   }
   function acceptConfig(cfg: HomeBackgroundConfig, currentTheme: Theme = theme, etag: string | null = null) {
-    if (!running || currentTheme !== theme || cfg.revision < Math.max(state.lastRevision, config?.revision ?? 0)) return
+    if (!running || currentActiveToken !== activeToken || currentTheme !== theme) return
+    // 与持久化最新 revision 比对，防止读取旧内存快照把高版本覆盖为低版本。
+    const disk = readHomeBackgroundState(storage)
+    if (cfg.revision < Math.max(state.lastRevision, disk.lastRevision, config?.revision ?? 0)) return
     config = cfg; configTag = safeTag(etag)
     state.lastCheckedAt = Date.now()
     persist()
@@ -175,10 +206,15 @@ export function createHomeBackgroundController(options: Options) {
     ++themeEpoch; resetImage()
     const stamp = themeEpoch, url = state.lastGood[next]?.url
     unreadable = ''
-    show(url ?? bundled[next], false, true)
+    // 如果屏幕上已经显示的是同一个 URL（例如首帧模板已同步画好 lastGood），force=false 避免触发无意义的重复通知。
+    show(url ?? bundled[next], false, shown !== (url ?? bundled[next]))
     if (url && ready[next] !== url) {
       void preload(url).then(() => {
-        if (running && stamp === themeEpoch && shown === url) { ready[next] = url; options.onInitialImageReady?.() }
+        if (running && stamp === themeEpoch && shown === url) {
+          ready[next] = url
+          // 注意：此处不得触发新的 show 回调，只标记就绪并清理可能存在的外部过渡状态。
+          options.onInitialImageReady?.()
+        }
       }, () => {
         if (!running || stamp !== themeEpoch || shown !== url) return
         // URL 元数据不等于持久的图片字节。浏览器缓存被清掉且离线时回内置图，不销毁好图记录。
@@ -194,7 +230,7 @@ export function createHomeBackgroundController(options: Options) {
     if (running) poll = setTimeout(() => { void refresh() }, (config?.poll_after_s ?? 300) * 1000)
   }
   function refresh(): Promise<void> {
-    if (!running) return Promise.resolve()
+    if (!running || currentActiveToken !== activeToken) return Promise.resolve()
     if (flight) return flight
     lastAttemptAt = Date.now()
     const gen = generation, startTheme = theme, abort = new AbortController()
@@ -204,7 +240,7 @@ export function createHomeBackgroundController(options: Options) {
     flight = (async () => {
       try {
         const result = await requestConfig(tag, abort.signal, options.fetchImpl)
-        if (!running || gen !== generation || abort.signal.aborted) return
+        if (!running || currentActiveToken !== activeToken || gen !== generation || abort.signal.aborted) return
         if (result.unchanged) {
           state.lastCheckedAt = Date.now()
           persist()
@@ -238,6 +274,9 @@ export function createHomeBackgroundController(options: Options) {
   function start() {
     if (running) return
     running = true; ++generation
+    currentActiveToken = activeToken
+    // 重新读取最新本地快照（此时可能其他实例刚提交过新图）。
+    state = readHomeBackgroundState(storage)
     selectTheme(documentTheme())
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
     if (typeof window !== 'undefined') window.addEventListener(NIGHT_MODE_CHANGED_EVENT, onTheme)
@@ -273,9 +312,8 @@ export function createHomeBackgroundPainter(root: HTMLElement) {
     display(info: DisplayChange) {
       finish()
       if (!info.animate || !info.previousUrl || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-        // 冷启动的远程 URL 还在验证；仅在这一小段时间用内置图垫底，成功后移走。
-        if (!info.animate && imageUrl(info.url)) root.style.setProperty('--home-sky-underlay', css(bundled[info.theme]))
-        else clearUnderlay()
+        // 直接显示指定图，不再垫内置默认图，避免首屏从内置插画跳回昨天缓存图。
+        clearUnderlay()
         base(info.url); return
       }
       incoming = info.url
@@ -290,6 +328,11 @@ export function createHomeBackgroundPainter(root: HTMLElement) {
 
 export function useDashboardBackground(root: Ref<HTMLElement | null>, layout: Readonly<Ref<string>>) {
   let active = false, detach: (() => void) | undefined
+  // 首帧同步样式常量：引用永不改变，Vue 后续重渲染不会重设或清除 DOM 上的 CSS 变量，
+  // 挂载后由 painter 通过 el.style.setProperty 直接接管背景变量更新。
+  const initialStyle: Record<string, string> = resolveInitialSkyStyle(
+    typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'night' : 'day'
+  )
   function sync() {
     const el = root.value
     if (!active || !el || !['glance', 'pocket'].includes(layout.value)) { detach?.(); detach = undefined; return }
@@ -324,4 +367,5 @@ export function useDashboardBackground(root: Ref<HTMLElement | null>, layout: Re
   const enter = () => { active = true; sync() }, leave = () => { active = false; sync() }
   watch([root, layout], sync, { flush: 'post' })
   onMounted(enter); onActivated(enter); onDeactivated(leave); onBeforeUnmount(leave)
+  return { initialStyle }
 }
