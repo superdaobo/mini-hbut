@@ -5,7 +5,8 @@ const { syncFontSize } = require('./page')
 const empty = {
   busy: false, info: '', refreshed: '', synced: '', rows: [],
   eligible: false, enabled: false, terms: [], term: '', week: 0, last: 0,
-  semester: '', startDate: '', expanded: -1, termIndex: 0
+  semester: '', startDate: '', expanded: -1, termIndex: 0,
+  remote: false, examTerm: '', showCurrent: false
 }
 
 // 页面路径固定读取项，不接受路由传入的身份、范围或开关。
@@ -62,7 +63,7 @@ module.exports = function academicPage(key) {
     refresh() {
       if (!this.visible || this.data.busy) return
       if (!configured) return this.clear(unavailable)
-      return this.load(grades && this.data.enabled)
+      return this.load(grades && this.data.enabled, this.data.examTerm)
     },
     chooseGrades(event) {
       if (!grades || !this.visible || !this.data.eligible) return
@@ -75,12 +76,12 @@ module.exports = function academicPage(key) {
         this.watch(this.generation)
       }
     },
-    async load(enabled) {
-      if (!this.visible || this.data.busy) return
+    async load(enabled, examTerm = '') {
+      if (!this.visible || (this.data.busy && !this.data.showCurrent)) return
       this.clear('', true)
       const generation = this.generation
       const active = () => this.visible && generation === this.generation
-      this.setData({ busy: true, eligible: enabled, enabled })
+      this.setData({ busy: true, eligible: enabled, enabled, showCurrent: !!examTerm })
       try {
         checkAccess()
         const current = this.session || await login(active)
@@ -94,11 +95,11 @@ module.exports = function academicPage(key) {
           this.setData({ busy: false, eligible: true })
         } else {
           if (grades && !this.grant) throw 'insufficient_scope'
-          const [result] = await read(this.session, this.grant, [key], active)
+          const [result] = await read(this.session, this.grant, [key], active, examTerm)
           if (!active()) return
           if (!result.item) throw 'insufficient_scope'
           this.grant = result.status
-          const { rows = [], ...view } = project(key, result.item)
+          const { rows = [], ...view } = project(key, result.item, result.availableTerms, examTerm)
           this.rows = rows
           this.setData({ ...view, busy: false, rows: this.filter(rows, view) })
         }
@@ -109,7 +110,7 @@ module.exports = function academicPage(key) {
     },
     filter(rows, view) {
       if (key === 'schedule') return rows.filter(row => row.weeks.includes(view.week))
-      if (key === 'exams') return rows.filter(row => row.term === view.term)
+      if (key === 'exams' && !view.remote) return rows.filter(row => row.term === view.term)
       return rows
     },
     changeWeek(event) {
@@ -123,8 +124,17 @@ module.exports = function academicPage(key) {
       this.setData({ expanded: this.data.expanded === index ? -1 : index })
     },
     selectTerm(event) {
-      const term = this.data.terms[Number(event.detail.value)]
-      if (term && this.rows) this.setData({ term, termIndex: Number(event.detail.value), rows: this.filter(this.rows, { term }) })
+      if (key !== 'exams' || !this.visible || this.data.busy) return
+      const termIndex = Number(event.detail.value)
+      const term = this.data.terms[termIndex]
+      if (!term || !Number.isInteger(termIndex) || term === this.data.term) return
+      if (this.data.remote) return this.load(false, termIndex === 0 ? '' : term)
+      this.setData({ term, termIndex, rows: this.filter(this.rows, { term }) })
+    },
+    currentExams() {
+      if (key !== 'exams' || !this.visible || !this.data.showCurrent) return
+      // 允许在弱网等待时返回，load 会先令上一请求失效。
+      return this.load(false)
     }
   }
 }

@@ -1,17 +1,19 @@
 <view class="screen" style="font-size: {{fontSize || 17}}px">
   <include src="../../academic.wxml" />
-  <block wx:if="{{terms.length}}">
-    <picker range="{{terms}}" value="{{termIndex}}" bindchange="selectTerm">
-      <view class="section-head">
-        <view class="heading">{{term}}</view>
-        <view class="more">切换学期<view class="arrow"></view></view>
-      </view>
+  <view class="section-head exam-filter" wx:if="{{term}}">
+    <view class="heading">{{term}}</view>
+    <picker wx:if="{{terms.length > 1}}" range="{{terms}}" value="{{termIndex}}" bindchange="selectTerm">
+      <view class="more">切换学期<view class="arrow"></view></view>
     </picker>
-    <view class="footnote">学期按考试日期推算，可能包含往期考试。补考、跨学期考试请在 App 核对。</view>
+  </view>
+  <button wx:if="{{showCurrent}}" class="action" bindtap="currentExams">返回当前学期</button>
+  <block wx:if="{{rows.length}}">
+    <view class="footnote">缺少学期时按考试日期推算。补考、跨学期考试请在 App 核对。</view>
     <view class="card">
       <view class="entry" wx:for="{{rows}}" wx:key="index">
         <view class="edition"><text>{{item.date}}</text><text>{{item.clock}}</text></view>
         <view class="name">{{item.name}}</view>
+        <view class="caption">{{item.term}}{{item.inferred ? '（推算）' : ''}}</view>
         <view>{{item.place}}</view>
       </view>
     </view>

@@ -51,7 +51,7 @@ function setup(t, enabled = true) {
     }
   }, true, enabled)
   api.open = async route => {
-    const page = open(route, { enabled: true, items: ['grades'], link_id: 'ignored' })
+    const page = open(route, { enabled: true, items: ['grades'], link_id: 'ignored', exam_term: '2001-2002-2' })
     api.pages.push(page)
     await settle()
     return page
@@ -126,6 +126,126 @@ test('考试按主端日期分界筛选，非法日期单列，无时区不估�
   page.selectTerm(change('3'))
   assert.equal(page.data.rows[0].date, '2026-02-30')
   assert.doesNotMatch(JSON.stringify(page.data), /omit/)
+})
+
+const summer = '2025-2026-3'
+const spring = '2025-2026-2'
+function examResponse(req, status, available_terms, rows = []) {
+  reply(req, {
+    status: status === 'ok' ? 'ok' : 'no_data', available_terms,
+    items: { exams: { status, rows, refreshed_at: '2026-08-01T00:00:00Z' } }
+  })
+}
+
+test('本期空仍能选历史，按需请求第三学期，刷新替换选项并区分指定学期空与未知', async t => {
+  const api = setup(t)
+  api.respond = req => examResponse(req, 'no_exams', [summer, spring, summer, null, '2025-2026-4', 'bad'])
+  const page = await api.open(exams)
+  assert.deepEqual(api.reads, [{ items: ['exams'] }])
+  assert.match(page.data.info, /本期暂无考试/)
+  assert.deepEqual(Array.from(page.data.terms), ['当前学期', summer, spring])
+  await page.selectTerm(change(99))
+  assert.equal(api.reads.length, 1)
+  api.respond = req => examResponse(req, 'ok', [spring, summer], [
+    { course_name: '跨期补考', term: summer, exam_date: '2026-09-10' },
+    { course_name: '无学期', exam_date: '2026-09-11' }
+  ])
+  await page.selectTerm(change('1'))
+  assert.equal(page.data.termIndex, 2)
+  assert.equal(page.data.rows[0].term, summer)
+  assert.equal(page.data.rows[0].inferred, false)
+  assert.equal(page.data.rows[1].term, '2026-2027-1')
+  assert.equal(page.data.rows[1].inferred, true)
+  api.respond = req => examResponse(req, 'no_exams_in_term', [summer])
+  await page.refresh()
+  assert.deepEqual(api.reads.slice(1), Array(2).fill({ items: ['exams'], exam_term: summer }))
+  assert.match(page.data.info, /所选学期暂无考试/)
+  assert.equal(page.data.rows.length, 0)
+  assert.deepEqual(Array.from(page.data.terms), ['当前学期', summer])
+  api.respond = req => examResponse(req, 'no_data')
+  await page.refresh()
+  assert.match(page.data.info, /未同步/)
+  assert.equal(page.data.terms.length, 0)
+  assert.equal(page.data.showCurrent, true)
+  await page.currentExams()
+  assert.deepEqual(api.reads.at(-1), { items: ['exams'] })
+  assert.equal(page.data.examTerm, '')
+  assert.equal(page.data.term, '')
+})
+
+test('历史查询可中途返回当前学期，迟到响应不能覆盖新学期或选项', async t => {
+  const api = setup(t)
+  api.respond = req => examResponse(req, 'ok', [summer], [{ course_name: '本期记录', term: '2026-2027-1' }])
+  const page = await api.open(exams)
+  let delayed
+  api.respond = req => { delayed = req }
+  const pending = page.selectTerm(change(1))
+  await settle()
+  assert.equal(page.data.rows.length, 0)
+  assert.equal(page.data.terms.length, 0)
+  assert.equal(page.data.refreshed, '')
+  assert.equal(page.data.showCurrent, true)
+  api.respond = req => examResponse(req, 'no_data', [spring])
+  await page.currentExams()
+  api.respond = req => examResponse(req, 'ok', [spring], [{ course_name: '新学期记录', term: spring }])
+  await page.selectTerm(change(1))
+  examResponse(delayed, 'ok', [summer], [{ course_name: '旧学期记录', term: summer }])
+  await pending
+  assert.equal(page.data.term, spring)
+  assert.equal(page.data.rows[0].name, '新学期记录')
+  assert.deepEqual(Array.from(page.data.terms), ['当前学期', spring])
+  await page.selectTerm(change('0'))
+  assert.deepEqual(api.reads.at(-1), { items: ['exams'] })
+})
+
+test('历史考试请求中撤权、换绑、缺项、断网和切账号后均无残留', async t => {
+  const api = setup(t)
+  const init = req => examResponse(req, 'no_exams', [summer])
+  api.respond = init
+  const page = await api.open(exams)
+  const cleared = () => {
+    assert.equal(page.data.terms.length, 0)
+    assert.equal(page.data.rows.length, 0)
+    assert.equal(page.data.term, '')
+    assert.equal(page.data.examTerm, '')
+    assert.equal(page.data.refreshed, '')
+    assert.equal(page.data.showCurrent, false)
+  }
+  for (const reason of ['scope', 'account', 'missing', 'offline', 'switch']) {
+    let delayed
+    api.respond = req => { delayed = req }
+    const pending = page.selectTerm(change(1))
+    await settle()
+    if (reason === 'scope') api.status = { ...linked, scopes: ['schedule'] }
+    if (reason === 'account') api.status = { ...linked, link_id: 'second' }
+    if (reason === 'offline') api.network(false)
+    if (reason === 'switch') {
+      page.onHide()
+      api.status = { ...linked, link_id: 'new', scopes: ['grades'] }
+      await page.onShow()
+    }
+    if (reason === 'missing') reply(delayed, { status: 'ok', available_terms: [summer], items: {} })
+    else examResponse(delayed, 'ok', [summer], [{ course_name: '旧记录', term: summer }])
+    await pending
+    cleared()
+    api.status = linked
+    api.respond = init
+    await page.refresh()
+    assert.deepEqual(api.reads.at(-1), { items: ['exams'] })
+  }
+})
+
+test('旧列表优先按明确学期本地分组，不发送推算学期', async t => {
+  const api = setup(t)
+  api.items.exams = { status: 'ok', rows: [
+    { course_name: '期末', term: spring, exam_date: '2026-09-10' },
+    { course_name: '暑期', term: summer, exam_date: '2026-09-11' }
+  ] }
+  const page = await api.open(exams)
+  assert.deepEqual(Array.from(page.data.terms), [summer, spring])
+  await page.selectTerm(change(1))
+  assert.equal(page.data.rows[0].name, '期末')
+  assert.deepEqual(api.reads, [{ items: ['exams'] }])
 })
 
 test('明确空考试、未同步、不可用、缺项及 401/503 整批替换', async t => {

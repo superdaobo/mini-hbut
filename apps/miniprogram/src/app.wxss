@@ -159,6 +159,9 @@ button.action[disabled] { background: var(--canvas); color: var(--muted); }
 .shortcuts .caption, .article .caption, .entry button.copy { margin-top: 8px; }
 .section-head label { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .section-head button.copy { background: var(--surface); }
+.exam-filter { gap: 8px 16px; }
+.exam-filter .heading { max-width: 100%; overflow-wrap: anywhere; }
+.exam-filter .more { padding: 0 12px; border-radius: 12px; background: var(--surface); }
 button.copy[disabled] { color: var(--muted); }
 button.action, button.copy { height: auto; white-space: normal; word-break: break-word; }
 button.copy { font-size: 0.9em; }

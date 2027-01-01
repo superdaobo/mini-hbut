@@ -21,6 +21,8 @@ function compile(name, args) {
 const bundle = build()
 const styles = compile('wcsc', ['-lc', './app.wxss'])
 assert.match(styles, /prefers-color-scheme/)
+assert.match(styles, /exam-filter/)
+assert.match(styles, /overflow-wrap/)
 const templates = [...bundle.keys()].filter(name => name.endsWith('.wxml')).map(name => './' + name)
 const code = compile('wcc', templates)
 const runtime = createContext({
@@ -39,8 +41,9 @@ function render(route, query, state) {
   const page = open(route, query)
   if (state) page.setData({ configured: true, ...state })
   runtime.path = './' + route + '.wxml'
-  runtime.data = page.data
-  const tree = runInContext('$gwx(path)(data)', runtime, { timeout: 1000 })
+  // WCC 在自身上下文判断数组类型，跨 VM 的数组会把 picker.range 渲染成 null。
+  runtime.serialized = JSON.stringify(page.data)
+  const tree = runInContext('$gwx(path)(JSON.parse(serialized))', runtime, { timeout: 1000 })
   assert.match(tree.children[0].attr.style, /26px/)
   const urls = []
   const buttons = []
@@ -105,10 +108,25 @@ assert.match(timetable.text, /第 2、5 周/)
 assert.match(timetable.text, /教务刷新/)
 assert.match(timetable.text, /云端同步/)
 const exams = render(pages[5], {}, {
-  ...sync, terms: ['2026-2027-1'], term: '2026-2027-1', rows: [{ index: 0, name: '合成考试' }]
+  ...sync, terms: ['当前学期', '2025-2026-3'], term: '当前学期',
+  rows: [{ index: 0, name: '合成考试', term: '2026-2027-1', inferred: true }]
 })
 assert.match(exams.text, /合成考试/)
 assert.match(exams.text, /按考试日期推算/)
+assert.match(exams.text, /2026-2027-1（推算）/)
+const currentEmpty = render(pages[5], {}, {
+  ...sync, terms: ['当前学期', '2025-2026-3'], term: '当前学期', info: '本期暂无考试。'
+})
+assert.match(currentEmpty.text, /本期暂无考试/)
+assert.match(currentEmpty.text, /wx-picker/)
+assert.match(currentEmpty.text, /exam-filter/)
+assert.match(currentEmpty.text, /2025-2026-3/)
+const termEmpty = render(pages[5], {}, {
+  ...sync, term: '2025-2026-3', showCurrent: true, info: '所选学期暂无考试。'
+})
+assert.match(termEmpty.text, /所选学期暂无考试/)
+assert.match(termEmpty.text, /返回当前学期/)
+assert.doesNotMatch(termEmpty.text, /wx-picker|按考试日期推算/)
 const marks = { ...sync, eligible: true, rows: [{ index: 0, name: '合成分数', score: '0' }] }
 assert.doesNotMatch(render(pages[6], {}, marks).text, /合成分数/)
 assert.match(render(pages[6], {}, { ...marks, enabled: true }).text, /成绩 · 0/)

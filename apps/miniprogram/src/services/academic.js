@@ -21,15 +21,24 @@ function checkAccess() {
   if (!academicEnabled) throw 'academic_closed'
 }
 
-async function read(session, previous, requested, active) {
+function validTerm(value) {
+  return typeof value === 'string' && /^\d{4}-\d{4}-[123]$/.test(value)
+}
+
+async function read(session, previous, requested, active, examTerm = '') {
   checkAccess()
   const current = grant(await session('status'), previous && previous.link_id)
   if (!active()) throw 'stale'
   const items = requested.filter(key => current.scopes.includes(key) && (!previous || previous.scopes.includes(key)))
   if (!items.length) throw 'insufficient_scope'
+  const payload = { items }
+  if (examTerm) {
+    if (!items.includes('exams') || !validTerm(examTerm)) throw 'invalid_request'
+    payload.exam_term = examTerm
+  }
   let response
   try {
-    response = await session('academic/read', { items })
+    response = await session('academic/read', payload)
   } catch (reason) {
     if (reason !== 'insufficient_scope') throw reason
     // 403 可能来自远端暂停或解绑，查明状态后再提示。
@@ -41,11 +50,16 @@ async function read(session, previous, requested, active) {
   if (!response) throw 'insufficient_scope'
   if (!['ok', 'no_data', 'unavailable'].includes(response.status) ||
       !response.items || typeof response.items !== 'object' || Array.isArray(response.items)) throw 'invalid_response'
-  return items.map(key => ({
-    key, status: latest,
-    label: choices.find(choice => choice.key === key).label,
-    item: latest.scopes.includes(key) ? response.items[key] : undefined
-  }))
+  return items.map(key => {
+    const item = latest.scopes.includes(key) ? response.items[key] : undefined
+    const label = choices.find(choice => choice.key === key).label
+    const result = { key, status: latest, label, item }
+    // 学期列表也属于考试授权，不能从其他分项或上次响应补齐。
+    if (key === 'exams' && item && Array.isArray(response.available_terms)) {
+      result.availableTerms = [...new Set(response.available_terms.filter(validTerm))]
+    }
+    return result
+  })
 }
 
 function dateParts(value) {
@@ -70,13 +84,16 @@ function time(value) {
   return raw + (age > 7 * day ? '（已超过 7 天，可能过旧）' : '')
 }
 
-function summary(key, item) {
+function summary(key, item, examTerm = '') {
   if (!item) return { info: denied }
   const { status, rows, refreshed_at, synced_at } = item
   const times = { refreshed: time(refreshed_at), synced: time(synced_at) }
   if (status === 'ok' && Array.isArray(rows)) return { ...times, info: rows.length ? '' : missing }
   if (status === 'no_data') return { ...times, info: missing }
-  if (status === 'no_exams' && key === 'exams') return { ...times, info: '本期暂无考试。' }
+  if (key === 'exams') {
+    if (!examTerm && status === 'no_exams') return { ...times, info: '本期暂无考试。' }
+    if (examTerm && status === 'no_exams_in_term') return { ...times, info: '所选学期暂无考试。' }
+  }
   return { ...times, info: unavailable }
 }
 
@@ -99,12 +116,13 @@ function course(row, index) {
   }
 }
 
-// A06 考试行没有学期。按主端 deriveSemesterByDate 的边界推算，并单列无法归期的考试。
+// 补考可能跨学期。仅在行内没有明确学期时按主端日期边界推算。
 function exam(row, index) {
   const date = text(row.exam_date)
   const parts = dateParts(date)
-  let term = '学期未知'
-  if (parts) {
+  const explicit = text(row.term)
+  let term = explicit || '学期未知'
+  if (!explicit && parts) {
     const { year, month, date } = parts
     const firstYear = month >= 9 ? year : year - 1
     const second = month < 9 && (month >= 3 || (month === 2 && date >= 15))
@@ -113,12 +131,30 @@ function exam(row, index) {
   return {
     name: text(row.course_name) || '课程名称未知', place: text(row.location) || '地点待确认',
     date: date || '日期未知', clock: text(row.exam_time) || '时间未知', term,
-    index, stamp: parts ? parts.stamp : 0
+    index, inferred: !explicit && !!parts, stamp: parts ? parts.stamp : 0
   }
 }
 
-function project(key, item) {
-  const state = summary(key, item)
+function examView(item, state, availableTerms, examTerm) {
+  const rows = state.info ? [] : item.rows.map(exam).sort((a, b) => a.stamp - b.stamp || a.clock.localeCompare(b.clock))
+  // 服务端指定学期时使用本次完整结果，避免按日期二次筛掉跨期补考。
+  if (availableTerms.length || examTerm) {
+    const terms = availableTerms.length ? ['当前学期', ...availableTerms] : []
+    const term = examTerm || '当前学期'
+    const termIndex = terms.indexOf(term)
+    return {
+      ...state, rows, terms, term, examTerm, remote: true,
+      termIndex: Math.max(0, termIndex), showCurrent: termIndex < 0
+    }
+  }
+  // 兼容旧版混合列表。这里只切换本次已返回的行，不把推算学期发给服务端。
+  const terms = [...new Set(rows.map(row => row.term))].reverse()
+  return { ...state, rows, terms, term: terms[0] || '' }
+}
+
+function project(key, item, availableTerms = [], examTerm = '') {
+  const state = summary(key, item, examTerm)
+  if (key === 'exams') return examView(item, state, availableTerms, examTerm)
   if (state.info) return state
   if (key === 'schedule') {
     const rows = item.rows.map(course).sort((a, b) => a.weekday - b.weekday || a.start - b.start)
@@ -129,11 +165,6 @@ function project(key, item) {
     const current = start ? Math.floor((today - start.stamp) / (7 * day)) + 1 : 0
     const week = current >= 1 && current <= last ? current : 1
     return { ...state, rows, week, last, semester: text(item.semester), startDate: start ? item.start_date : '' }
-  }
-  if (key === 'exams') {
-    const rows = item.rows.map(exam).sort((a, b) => a.stamp - b.stamp || a.clock.localeCompare(b.clock))
-    const terms = [...new Set(rows.map(row => row.term))].reverse()
-    return { ...state, rows, terms, term: terms[0] }
   }
   if (key !== 'grades') throw 'unsupported'
   const rows = item.rows.map((row, index) => ({
