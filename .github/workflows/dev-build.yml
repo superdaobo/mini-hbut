@@ -966,7 +966,8 @@ jobs:
           compression-level: 0
 
   deploy-dev-release:
-    if: ${{ success() }}
+    # 此分支供 #1598 设备验收，仅保留各平台工作流产物，不覆盖公开测试版和官网。
+    if: ${{ success() && github.ref != 'refs/heads/test/1598-device-preview' }}
     needs: [meta, build-android, build-windows, build-macos, build-ios, build-linux]
     runs-on: ubuntu-latest
     concurrency:
