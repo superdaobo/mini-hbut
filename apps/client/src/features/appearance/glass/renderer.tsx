@@ -74,6 +74,8 @@ export function mountDock(host: HTMLElement, panels: HTMLElement, failed: () => 
 function Surface({ host, selection }: { host: HTMLElement, selection?: string }) {
   const overContent = !!host.closest('[data-lg-floating]')
   const overPhoto = !!host.closest('.home-topbar')
+  // 只折射所属页面。切页时旧页仍在视口内，但不属于新控件的背景。
+  const backdrop = '.dashboard-root, .schedule-view, .notification-view, .me-view, .view-page-frame, .app-viewport'
   useLayoutEffect(() => {
     const canvas = host.querySelector(':scope > canvas[aria-hidden]')
     if (canvas) host.prepend(canvas)
@@ -82,11 +84,11 @@ function Surface({ host, selection }: { host: HTMLElement, selection?: string })
   // 不随结果数量放大。查询、快捷回答和隐私状态仍由 Vue 管理。
   if (host.classList.contains('glass-sheet-optic')) {
     return createPortal(<GlassLayer surface="liquid" restHeight={54} swell={false}
-      tint={0.48} blur={18} optics={clearOptics} backdrop=".app-viewport" />, host)
+      tint={0.42} blur={18} optics={clearOptics} backdrop=".app-viewport" />, host)
   }
   return createPortal(selection === undefined
     ? <GlassLayer surface={overPhoto ? 'clear' : 'liquid'} look={overPhoto ? { adaptive: true } : undefined}
-        tint={overContent ? 0.16 : 0.06} blur={overContent ? 7 : 0} optics={clearOptics} backdrop=".app-viewport" />
+        tint={overContent ? 0.16 : 0.04} blur={overContent ? 10 : 2} optics={clearOptics} backdrop={backdrop} />
     : <GlassLens surface="liquid" value={selection} />, host)
 }
 

@@ -48,6 +48,17 @@ html[data-ui-liquid='on'] .kit-dock [role='tablist']:not([data-glass-ready]) {
   -webkit-backdrop-filter: var(--lg-frost-fast);
   backdrop-filter: var(--lg-frost-fast);
 }
+/* 内容随原生滚动层逐帧变化，静态光学采样只补充边缘，独立的拖动透镜保留原强度。
+   组件在 ready 时会用内联样式清掉后备滤镜，故在此显式保留实时合成层。 */
+html[data-ui-liquid='on'] .kit-dock [role='tablist'][data-glass-ready] {
+  -webkit-backdrop-filter: blur(12px) saturate(1.45) !important;
+  backdrop-filter: blur(12px) saturate(1.45) !important;
+  box-shadow: var(--lg-pill-shadow) !important;
+  border-radius: 999px;
+}
+html[data-ui-liquid='on'] .kit-dock [role='tablist'] > canvas:first-of-type {
+  opacity: .16 !important;
+}
 .kit-dock, .kit-dock * {
   -webkit-user-select: none;
   user-select: none;
@@ -89,4 +100,21 @@ html[data-ui-liquid='on'] .app-shell button[data-lg-touch][data-glass-tone],
 html[data-ui-liquid='on'] .app-shell button[data-lg-touch][data-glass-tone] > span,
 html[data-ui-liquid='on'] .app-shell .dashboard-root[data-home-layout] .home-search-pill[data-glass-tone] i {
   color: var(--glass-caption);
+}
+
+/* The campus artwork is painted by CSS pseudo-elements. A sampled bitmap
+   alone sees only the flat colour behind them. Keep the real photo visible. */
+html[data-ui-liquid='on'] .schedule-topbar :is(.menu-btn, .ios26-select-trigger)[data-glass-ready],
+html[data-ui-liquid='on'] .dashboard-root :is(.home-weather-pill, .home-bell, .home-search-pill)[data-glass-ready] {
+  -webkit-backdrop-filter: blur(5px) saturate(1.28) !important;
+  backdrop-filter: blur(5px) saturate(1.28) !important;
+  box-shadow: var(--lg-control-shadow) !important;
+  background: var(--lg-reflection) !important;
+}
+html[data-ui-liquid='on'] .schedule-topbar :is(.menu-btn, .ios26-select-trigger) > canvas[aria-hidden],
+html[data-ui-liquid='on'] .dashboard-root :is(.home-weather-pill, .home-bell, .home-search-pill) > canvas[aria-hidden] {
+  opacity: .22 !important;
+}
+html[data-ui-liquid='on'] .view-transition-root :is([data-tab-enter], [data-tab-exit]) [data-glass-host] > canvas {
+  visibility: hidden;
 }

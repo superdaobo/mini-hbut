@@ -110,7 +110,9 @@ export function useGlassSurface(): ObjectDirective<HTMLElement> {
   const releases = new WeakMap<HTMLElement, () => void>()
   return {
     mounted(el, binding) {
-      if (binding.value === false) return
+      // A nested control already has the sheet's live glass below it. A second
+      // portal would sample the page through both layers and expose its text.
+      if (binding.value === false || el.closest('[data-sheet-entry]')) return
       const stop = watch(context.renderer, (runtime, _, cleanup) => {
         if (runtime) cleanup(runtime.mountSurface(el, context.fail))
       }, { immediate: true, flush: 'post' })
