@@ -821,7 +821,7 @@ const noticeSummary = (notice) => notice?.summary || stripMarkdown(notice?.conte
 const {
   showHomeSearch,
   pickedResult,
-  homeSearchQuery, searchLayer, searchLayers, pickSearchLayer, layerLabel, searchCompact,
+  homeSearchQuery, searchLayer, searchLayers, matchedLayers, pickSearchLayer, layerLabel, searchCompact,
   homeSearchInputRef,
   homeSearchOverlayRef,
   homeSearchContentRef,

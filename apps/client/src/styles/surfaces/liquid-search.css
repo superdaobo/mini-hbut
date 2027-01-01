@@ -109,7 +109,10 @@ html[data-ui-appearance='liquid-glass'] [data-search-edge='bottom'] .home-search
   flex-direction: column;
   padding-block: 8px 12px;
 }
-[data-search-edge='bottom'] .home-search-results .home-answer-chips { order: 1; }
+[data-search-edge='bottom'] .home-search-results .home-answer-chips:not(.search-layer-chips) { order: 1; }
+/* The topmost chip's entire touch target must clear the draggable grip. */
+html[data-ui-appearance='liquid-glass'] [data-search-edge='bottom'] .home-search-results .search-layer-chips { margin-block-start: 12px; }
+.home-search-results .search-layer-chips i { color: var(--lg-dock-active); }
 html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-answer-chips {
   flex-wrap: nowrap;
   align-items: center;

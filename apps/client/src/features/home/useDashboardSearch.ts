@@ -109,6 +109,14 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     })
   })
 
+  // Once typing has started, narrow the same query without losing input
+  // focus. Don't offer irrelevant filters, or repeat a single result group.
+  const matchedLayers = computed(() => {
+    if (searchLayer.value || !homeSearchQuery.value.trim() || homeSearchSections.value.length < 2) return []
+    const types = homeSearchSections.value.map(section => section.items[0]?.type)
+    return searchLayers.value.filter(layer => types.includes(layer.id))
+  })
+
   const homeSearchSuggestions = computed(() =>
     buildHomeSearchSuggestionItems(quickEntryItems.value, t)
   )
@@ -212,7 +220,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     showHomeSearch,
     pickedResult,
     homeSearchQuery,
-    searchLayer, searchLayers, pickSearchLayer, layerLabel, searchCompact,
+    searchLayer, searchLayers, matchedLayers, pickSearchLayer, layerLabel, searchCompact,
     homeSearchInputRef,
     homeSearchOverlayRef,
     homeSearchContentRef,

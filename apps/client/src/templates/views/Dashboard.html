@@ -356,6 +356,14 @@
                           @click="selectHomeSearchItem(item)">{{ item.title }}</button>
                 </template>
               </div>
+              <div v-else-if="liquid.controls && matchedLayers.length > 1" class="home-answer-chips search-layer-chips"
+                   role="group" :aria-label="t('home.search.aria')" @wheel="scrollSearchSuggestions">
+                <button v-for="layer in matchedLayers" :key="layer.id" type="button" :data-layer="layer.id"
+                        @pointerdown.prevent @click="pickSearchLayer(layer.id)">
+                  <i class="fas" :class="layer.icon" aria-hidden="true"></i>
+                  {{ layer.label }}
+                </button>
+              </div>
               <HomeSearchAnswer v-if="homeAnswer" :answer="homeAnswer" :query="homeSearchQuery"
                                 :picked="pickedResult === 'home-answer-open'"
                                 @open="selectHomeSearchItem(homeAnswer, homeAnswer.taskList)" @plan="openStudyPlan" />
