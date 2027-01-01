@@ -246,6 +246,30 @@ html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-sheet {
   width: min(100%, 316px);
   max-height: min(100%, 508px);
 }
+/* A short list opens beside the pressed control. A long list or week grid
+   keeps the wider scrolling surface and its own heading. */
+html[data-ui-liquid='on'] .ios26-select-overlay[data-picker-attached] {
+  padding-right: clamp(12px, var(--picker-right), 100% - max(204px, var(--picker-width)) - 12px);
+  --sheet-dim: #1429440c;
+}
+html[data-ui-liquid='on'] .ios26-select-overlay[data-picker-attached]:not([data-picker-up]) {
+  padding-top: clamp(12px, var(--picker-top), 50vh);
+}
+html[data-ui-liquid='on'] .ios26-select-overlay[data-picker-attached][data-picker-up] {
+  padding-bottom: clamp(12px, var(--picker-bottom), 50vh);
+}
+html[data-ui-liquid='on'] .ios26-select-overlay[data-picker-attached] .ios26-select-sheet {
+  width: min(100%, max(204px, var(--picker-width)));
+  border-radius: 24px;
+}
+html[data-ui-liquid='on'] .ios26-select-overlay[data-picker-attached] .glass-sheet-shade {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-liquid='on'] .ios26-select-overlay[data-picker-attached] .ios26-select-item-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-title {
   padding: 20px 18px 9px;
   font-size: 1rem;

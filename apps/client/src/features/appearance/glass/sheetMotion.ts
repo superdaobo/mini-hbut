@@ -1,6 +1,7 @@
 import { computed, onDeactivated, onScopeDispose, watch, type Ref, type TransitionProps } from 'vue'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
 import { openSearchFrames, observeSearchSize } from './searchSurface'
+import { openDialog, openFromControl, placePicker, sheetAction } from './sheetFrames'
 import { usePanelGlass } from './useGlassKit'
 import { attachSheetPull, takePull } from './sheetPull'
 
@@ -40,10 +41,10 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
   const liquid = useLiquidGlassState()
   const settings = useUiSettings()
   const mount = usePanelGlass()
-  const layers = new Map<Element, () => void>()
+  const layers = new Map<Element, { dispose: () => void; enhance: () => void }>()
   const lifted = new WeakMap<HTMLElement, Element>()
   const release = (el: Element) => {
-    layers.get(el)?.()
+    layers.get(el)?.dispose()
     layers.delete(el)
   }
   const runs = new Map<Element, { animations: Animation[], done: () => void, timer: number }>()
@@ -107,36 +108,42 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
     const entry = el.getAttribute('data-sheet-entry') ?? ''
     const button = resolveTrigger(entry)
     const panel = el.querySelector<HTMLElement>('[role="dialog"]')
-    const isSearch = entry === 'search'
+    const action = sheetAction(entry)
+    const isSearch = action === 'search'
     const surface = el.querySelector<HTMLElement>('.glass-sheet-optic')
     if (!close && panel && surface && el instanceof HTMLElement) {
       release(el)
       const sizing = isSearch ? observeSearchSize(el, button ?? undefined, settings.motionScale) : undefined
-      if (entry === 'choices' && button) {
-        const bounds = button.getBoundingClientRect()
-        const above = bounds.top + bounds.height / 2 > innerHeight / 2 && !panel.querySelector('.value-grid')
-        el.toggleAttribute('data-picker-up', above)
-        el.style.setProperty('--picker-bottom', innerHeight - bounds.bottom + 'px')
-        el.style.setProperty('--picker-top', bounds.top + 'px')
-        el.style.setProperty('--picker-right', innerWidth - bounds.right + 'px')
+      const reposition = entry === 'choices' && button ? () => placePicker(el, panel, button) : undefined
+      if (reposition) {
+        reposition()
+        window.addEventListener('resize', reposition)
       }
-      // 课程卡片是详情的背景，不能在展开第一帧把整块课表挖空。
-      if (button && entry !== 'detail') {
+      // Keep source content readable beneath a modal, and leave a compact
+      // picker's actual control in place so the list can separate from it.
+      if (button && action !== 'dialog' && !el.hasAttribute('data-picker-attached')) {
         button.setAttribute('data-sheet-lifted', '')
         lifted.set(button, el)
       }
-      const dispose = mount(surface)
       const detach = attachSheetPull(panel, settings.motionScale)
-      layers.set(el, () => {
+      let unmount: (() => void) | undefined
+      // Native backdrop is live immediately. A GL snapshot taken while the
+      // sheet is travelling is both expensive and sampled at the wrong spot.
+      const enhance = () => {
+        if (!unmount && surface.isConnected) unmount = mount(surface)
+      }
+      const dispose = () => {
         // 连续开关时，旧面板不得提前显示已被新面板接管的入口。
         if (button && lifted.get(button) === el) {
           button.removeAttribute('data-sheet-lifted')
           lifted.delete(button)
         }
+        if (reposition) window.removeEventListener('resize', reposition)
         sizing?.()
         detach?.()
-        dispose()
-      })
+        unmount?.()
+      }
+      layers.set(el, { dispose, enhance })
     }
     if (!panel?.animate || !settings.motionScale || document.hidden ||
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return done()
@@ -155,11 +162,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       : panel.querySelector<HTMLElement>('.home-search-field')?.getBoundingClientRect()
         ?? { left: sheet.left, top: sheet.top + 8, width: sheet.width, height: Math.min(sheet.height, 54) }
     const fromBottom = el.classList.contains('is-pocket') || el.hasAttribute('data-picker-up')
-    const { dx, dy, insets, radius } = sheetGeometry(start, sheet, fromBottom)
-    const corner = getComputedStyle(panel).borderTopLeftRadius
-    const open = 'inset(0px 0px 0px 0px round ' + corner + ')'
-    const origin = 'inset(' + insets.map(n => n + 'px').join(' ') + ' round ' + Math.min(radius, 28) + 'px)'
-    const duration = Math.round((close ? 215 : 345) * settings.motionScale)
+    const duration = Math.round((close ? 215 : action === 'dialog' ? 310 : 345) * settings.motionScale)
     const options: KeyframeAnimationOptions = {
       duration,
       direction: close ? 'reverse' : 'normal',
@@ -171,25 +174,11 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       if (isSearch) {
         openSearchFrames(el, panel, start, options, animations, released)
       } else {
-        animations.push(panel.animate([
-          { clipPath: origin, transform: 'translate3d(' + dx + 'px,' + dy + 'px,0)' },
-          ...released ? [] : [{ clipPath: open, transform: 'translate3d(0,' + (dy < 0 ? 2 : -2) + 'px,0)', offset: .84 }],
-          { clipPath: open, transform: released || 'translate3d(0,0,0)' }
-        ], options))
-        // 整个遮罩做透明度过渡会隔断内部玻璃的背景取样。只淡入景深与内容。
+        const motion = { options, animations, released, close }
+        if (action === 'dialog') openDialog(panel, motion)
+        else openFromControl(el, panel, sheetGeometry(start, sheet, fromBottom), motion)
         const shade = el.querySelector('.glass-sheet-shade')
         if (shade) animations.push(shade.animate([{ opacity: 0 }, { opacity: 1 }], options))
-        if (entry === 'detail') {
-          const face = panel.querySelector('.glass-sheet-optic')
-          if (face) animations.push(face.animate([{ opacity: 0 }, { opacity: 1, offset: .4 }, { opacity: 1 }], options))
-          panel.querySelectorAll('header, .glass-detail-body, footer').forEach(part => {
-            animations.push(part.animate([
-              { opacity: 0, transform: 'translateY(7px)' },
-              { opacity: 0, offset: .12 },
-              { opacity: 1, transform: 'translateY(0)' }
-            ], options))
-          })
-        }
       }
       follow(el, animations, duration, done)
     } catch {
@@ -202,6 +191,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
   return computed<TransitionProps>(() => liquid.active ? {
     css: false,
     onEnter: (el, done) => animate(el, false, done),
+    onAfterEnter: el => layers.get(el)?.enhance(),
     onLeave: (el, done) => animate(el, true, done),
     onAfterLeave: release,
     onEnterCancelled(el) {

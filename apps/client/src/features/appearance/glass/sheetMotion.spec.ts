@@ -1,7 +1,31 @@
 import { describe, expect, it } from 'vitest'
 import { sheetGeometry } from './sheetMotion'
+import { pickerPosition, sheetAction } from './sheetFrames'
 import { searchOrigin } from './searchSurface'
 import { shouldDismiss } from './sheetPull'
+
+describe('motion follows the kind of action', () => {
+  it('keeps an editor on a stable plane and unfolds tools at their controls', () => {
+    expect(sheetAction('arrangement')).toBe('dialog')
+    expect(sheetAction('detail')).toBe('dialog')
+    expect(sheetAction('search')).toBe('search')
+    expect(sheetAction('weather')).toBe('popover')
+    expect(sheetAction('notices')).toBe('popover')
+    expect(sheetAction('schedule-tools')).toBe('drawer')
+    expect(sheetAction('notification-settings')).toBe('drawer')
+    expect(sheetAction('choices')).toBe('select')
+  })
+
+  it('puts a short list on the free side without covering its trigger', () => {
+    const box = { left: 180, top: 44, width: 120, height: 44 }
+    expect(pickerPosition(box, 3, false, 640)).toMatchObject({ compact: true, above: false, top: 96 })
+    expect(pickerPosition({ ...box, top: 526 }, 3, false, 640))
+      .toMatchObject({ compact: true, above: true, bottom: 122 })
+    expect(pickerPosition(box, 3, false, 300).compact).toBe(false)
+    expect(pickerPosition(box, 3, true, 640).compact).toBe(false)
+    expect(pickerPosition(box, 20, false, 640).compact).toBe(false)
+  })
+})
 
 describe('sheet grip', () => {
   it('settles on a short or upward pull, dismisses on a long pull or deliberate flick', () => {
