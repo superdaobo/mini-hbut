@@ -313,6 +313,28 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
       getComputedStyle(first.parentElement).overflow === 'visible' && gap >= 9
   }), 'Keep the pressed tab lens clear of the sticky header and back button')
   await shot('glass-settings')
+  // Readable labels and a visible focus return are separate from the glass
+  // canvas. A pointer press should never dim the keyboard outline or text.
+  const navStyle = $('[data-preference="navStyle"] .ios26-select-trigger')
+  await navStyle.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await navStyle.locator('canvas[aria-hidden]').waitFor()
+  await $('[data-preference="navStyle"] [data-glass-ready][data-glass-tone="dark"]').waitFor()
+  assert.ok(await navStyle.evaluate(el => {
+    const canvas = el.querySelector('canvas[aria-hidden]')
+    return Number(getComputedStyle(canvas).opacity) < .5 &&
+      getComputedStyle(el.querySelector('.ios26-select-text')).opacity === '1'
+  }), 'Only the highlight should dim on a dark card')
+  await navStyle.press('Enter')
+  const styleMenu = $('.ios26-select-overlay[data-value-menu]')
+  const styleItem = styleMenu.locator('.ios26-select-item').first()
+  await styleItem.waitFor()
+  await ready()
+  assert.equal(await styleItem.evaluate(el => getComputedStyle(el).boxShadow), 'none',
+    'Glass rows must not cast the full-size legacy menu shadow')
+  await escape(styleMenu)
+  assert.ok(await navStyle.evaluate(el => el.matches(':focus-visible') &&
+    getComputedStyle(el).outlineStyle !== 'none'), 'Escape should return visible keyboard focus')
+  await shot('glass-settings-focus')
   const gap = await bottomDistance($('.settings-section').last())
   assert.ok(gap >= 0 && gap <= 48, 'Settings should end near the last section: ' + gap)
   await $('.settings-choices button').nth(1).click()

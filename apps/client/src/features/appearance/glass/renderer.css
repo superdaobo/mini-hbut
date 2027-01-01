@@ -118,3 +118,13 @@ html[data-ui-liquid='on'] .dashboard-root :is(.home-weather-pill, .home-bell, .h
 html[data-ui-liquid='on'] .view-transition-root :is([data-tab-enter], [data-tab-exit]) [data-glass-host] > canvas {
   visibility: hidden;
 }
+
+/* Small values sit on a second glass surface. Keep its blue-grey through
+   the moving highlight, without fading the label or keyboard outline. */
+html[data-ui-liquid='on'] .value-only .ios26-select-trigger[data-glass-tone='dark'] > canvas[aria-hidden] {
+  opacity: .38;
+}
+/* Apply the same light correction to the moving outline, never the list. */
+html[data-ui-liquid='on'] [data-value-menu] [data-glass-popup][data-glass-tone='dark'] > canvas[aria-hidden] {
+  filter: brightness(.63) contrast(.85);
+}

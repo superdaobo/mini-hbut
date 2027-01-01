@@ -404,7 +404,7 @@ onBeforeUnmount(() => {
   min-height: 44px;
   padding: 5px 16px;
   border-radius: 24px;
-  --ios-select-text: var(--lg-dock-active, var(--ui-primary));
+  --ios-select-text: var(--lg-control-ink, var(--ui-primary));
   --ios-select-trigger-bg: var(--lg-control, var(--ui-surface));
   --ios-select-border: var(--lg-control-edge, var(--ui-surface-border));
 }
