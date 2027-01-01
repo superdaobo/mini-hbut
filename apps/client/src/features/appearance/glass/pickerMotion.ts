@@ -54,12 +54,17 @@ export function stretchPicker(
     transform: 'scaleX(' + neck + ')', opacity: smooth(neck * 3)
   })), options))
 
-  panel.querySelectorAll('.ios26-select-item').forEach((row, index) => {
-    const at = (.305 + index * .06) * 1000 / stretchMs
+  // Leave even the last item time to settle, including a scrollable list.
+  const rows = panel.querySelectorAll('.ios26-select-item')
+  const delay = 305
+  const fade = 220
+  const stagger = Math.min(60, (stretchMs - delay - fade) / Math.max(1, rows.length - 1))
+  rows.forEach((row, index) => {
+    const at = (delay + index * stagger) / stretchMs
     animations.push(row.animate([
       { opacity: 0, transform: 'translateY(6px)' },
       { opacity: 0, transform: 'translateY(6px)', offset: at, easing: 'ease-out' },
-      { opacity: 1, transform: 'translateY(0)', offset: Math.min(1, at + 220 / stretchMs) },
+      { opacity: 1, transform: 'translateY(0)', offset: Math.min(1, at + fade / stretchMs) },
       { opacity: 1, transform: 'translateY(0)' }
     ], options))
   })

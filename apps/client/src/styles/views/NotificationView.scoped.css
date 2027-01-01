@@ -525,7 +525,7 @@ html[data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) .liquid-notifica
 .liquid-notifications .sync-interval-row :deep(.ios26-select-trigger) {
   min-height: 44px;
   min-width: 7rem;
-  padding-inline: 15px 10px;
+  padding-inline: 15px;
 }
 .liquid-notifications .sync-interval-row :deep(.ios26-select-text) {
   font-size: .875rem;

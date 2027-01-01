@@ -26,6 +26,13 @@ describe('motion follows the kind of action', () => {
     expect(pickerPosition(box, 20, false, 640).compact).toBe(false)
   })
 
+  it('keeps the seven reminder times by their value but gives a long form its own sheet', () => {
+    const value = { left: 198, top: 426, width: 105, height: 44 }
+    expect(pickerPosition(value, 7, false, 640, 362)).toMatchObject({ compact: true, above: true })
+    expect(pickerPosition(value, 7, false, 640).compact).toBe(false)
+    expect(pickerPosition({ ...value, top: 96 }, 7, false, 240, 362).compact).toBe(false)
+  })
+
   it('starts attached choices on the rim, clear of the current value', () => {
     const value = { top: 200, left: 130, width: 100, height: 44 }
     const above = pickerEdge(value, true)

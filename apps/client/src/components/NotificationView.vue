@@ -1049,7 +1049,7 @@ watch(
           </div>
           <div class="sync-interval-row">
             <span class="sync-interval-label">{{ tLocale('notify.sync.intervalLabel') }}</span>
-            <IOSSelect v-if="liquid.controls" glass :title="tLocale('notify.sync.intervalLabel')"
+            <IOSSelect v-if="liquid.controls" glass value-only :title="tLocale('notify.sync.intervalLabel')"
                        :disabled="settingsUnavailable" v-model.number="checkInterval" @change="handleIntervalChange">
               <option v-for="item in intervals" :key="item.value" :value="item.value">{{ item.label }}</option>
             </IOSSelect>
@@ -1060,7 +1060,7 @@ watch(
           </div>
           <div v-if="enableClassReminders" class="sync-interval-row">
             <span class="sync-interval-label">{{ tLocale('notify.card.classReminder') }}</span>
-            <IOSSelect v-if="liquid.controls" glass :title="tLocale('notify.card.classReminder')"
+            <IOSSelect v-if="liquid.controls" glass value-only :title="tLocale('notify.card.classReminder')"
                        :disabled="settingsUnavailable" v-model.number="classLeadMinutes" @change="handleClassLeadChange">
               <option v-for="n in leadMinuteOptions" :key="n" :value="n">{{ tf('notify.class.leadMinutes', { n }) }}</option>
             </IOSSelect>

@@ -26,7 +26,9 @@ export function pickerPosition(button: Bounds, count: number, grid: boolean, hei
   // A value menu drops down first. Use the room above only if the list won't fit.
   const above = !grid && before > after && (!menuHeight || after < menuHeight + 12)
   const required = menuHeight ? Math.min(menuHeight + 12, 144) : 148 + count * 48
-  const compact = !grid && count > 0 && count <= 6 && Math.max(before, after) >= required
+  // A measured value menu can scroll at its source. Keep the six-item
+  // limit for form pickers, which also have a title, grip and cancel row.
+  const compact = !grid && count > 0 && (menuHeight > 0 || count <= 6) && Math.max(before, after) >= required
   return {
     compact, above,
     top: compact ? button.top + button.height + gap : button.top,
