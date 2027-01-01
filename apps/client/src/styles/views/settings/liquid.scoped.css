@@ -1,0 +1,90 @@
+/* Settings reuses the same draggable selection and switch as the sheet controls. */
+html[data-ui-liquid='on'] .settings-view :is(.settings-page-header, .settings-choices) {
+  background: color-mix(in srgb, var(--lg-header) 65%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  backdrop-filter: blur(20px) saturate(1.35);
+}
+html[data-ui-liquid='on'] .settings-view .settings-page-header {
+  height: 58px;
+  padding-inline: 10px;
+  border-radius: 24px 24px 0 0;
+  color: var(--lg-control-ink);
+}
+html[data-ui-liquid='on'] .settings-page-header :is(.header-icon-btn, .header-spacer) {
+  width: 44px;
+  height: 44px;
+}
+html[data-ui-liquid='on'] .settings-view .settings-choices {
+  --choice-light: color-mix(in srgb, var(--lg-control) 75%, var(--lg-rim));
+  border-radius: 0 0 24px 24px;
+  border: 0;
+  box-shadow: inset 0 -1px var(--lg-panel-edge), 0 6px 10px #10264d0a;
+  position: sticky;
+  top: 58px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px 6px 7px;
+  z-index: 40;
+}
+html[data-ui-liquid='on'] .settings-choices :deep(.settings-tab-item) {
+  padding: 4px;
+  min-width: 0;
+  min-height: 44px;
+  line-height: 1.2;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border-radius: 22px;
+}
+html[data-ui-liquid='on'] .settings-choices :deep(.settings-tab-item.active) {
+  color: var(--lg-dock-active) !important;
+}
+html[data-ui-liquid='on'] .settings-view .settings-choices[data-glass-host] :deep(.settings-tab-item.active) {
+  background: transparent;
+  box-shadow: none;
+}
+html[data-ui-liquid='on'] .settings-view :is(button, .toggle-meta, .section-head) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+html[data-ui-liquid='on'] .settings-view :is(.font-btn, .font-cdn-btn, .mini-btn, .option-chip, .toggle-btn) {
+  color: var(--lg-control-ink);
+  min-height: 44px;
+  border-color: var(--lg-panel-edge);
+  border-radius: 15px;
+  background: var(--lg-reflection), var(--lg-control);
+  box-shadow: inset 0 1px 1px var(--lg-rim), 0 1px 3px #16376311;
+}
+html[data-ui-liquid='on'] .settings-view :is(.font-btn, .font-cdn-btn, .option-chip, .toggle-btn).active {
+  background: var(--lg-reflection), var(--lg-selection);
+  color: var(--lg-dock-active);
+  border-color: color-mix(in srgb, var(--lg-dock-active) 36%, transparent);
+  box-shadow: var(--lg-control-shadow);
+}
+html[data-ui-liquid='on'] .settings-view :is(.font-cdn-btn,.option-chip).active :is(strong,small) {
+  color: inherit;
+}
+html[data-ui-liquid='on'] .settings-view .startup-page-toggle {
+  border: none;
+  border-radius: 24px;
+  background: var(--lg-press);
+  padding: 3px;
+}
+html[data-ui-liquid='on'] .settings-view .startup-page-toggle .toggle-btn {
+  border: none;
+  border-radius: 22px;
+  min-height: 40px;
+}
+html[data-ui-liquid='on'] .settings-view .startup-page-toggle .toggle-btn:not(.active) {
+  box-shadow: none;
+  background: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ui-liquid='on'] .settings-view :is(.settings-section, .backend-block) {
+    animation: settings-arrival calc(.24s * var(--ui-motion-scale, 1)) cubic-bezier(.2,.8,.2,1);
+  }
+  @keyframes settings-arrival {
+    from { opacity: .46; transform: translateY(9px); }
+  }
+}

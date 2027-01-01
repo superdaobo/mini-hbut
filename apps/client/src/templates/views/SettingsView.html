@@ -1,7 +1,7 @@
   <div ref="settingsRoot" class="settings-view">
     <!-- Header -->
     <header class="settings-page-header">
-      <button class="header-icon-btn" data-lg-touch="round" :aria-label="t('common.back')" @click="emit('back')">
+      <button v-glass class="header-icon-btn" data-lg-touch="round" :aria-label="t('common.back')" @click="emit('back')">
         <span class="material-symbols-outlined">arrow_back</span>
       </button>
       <h1 class="header-title">{{ t('settings.title') }}</h1>
@@ -9,7 +9,9 @@
     </header>
 
     <!-- Tabs -->
-    <div class="settings-tab-bar">
+    <GlassChoices v-if="liquid.active" v-model="activeTab" :label="t('settings.title')" :choices="sections"
+                  class="settings-tab-bar settings-choices" button-class="settings-tab-item" />
+    <div v-else class="settings-tab-bar">
       <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'appearance' }" @click="activeTab = 'appearance'">
         {{ t('settings.tab.appearance') }}
       </button>
@@ -290,7 +292,9 @@
             >
               {{ localOnlyModeEnabled ? t('settings.backend.localOnly.badgeLocal') : t('settings.backend.localOnly.badgeRemote') }}
             </span>
-            <button
+            <GlassSwitch v-if="liquid.active" :checked="localOnlyModeEnabled"
+                         :label="t('settings.backend.localOnly.title')" @change="handleRemoteModeChanged" />
+            <button v-else
               type="button"
               class="toggle-switch"
               :class="{ checked: localOnlyModeEnabled }"

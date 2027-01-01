@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   flushUiSettings,
   restoreDefaultPalette,
+  useLiquidGlassState,
   useUiSettings
 } from '../utils/ui_settings'
 import {
@@ -58,6 +59,9 @@ import {
 // #773：轻量多语言（默认简体中文 + English），#787 起设置中心全量 sections 文案接入 t()
 import AppearanceThemePicker from '../features/appearance/AppearanceThemePicker.vue'
 import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
+import GlassChoices from '../features/appearance/glass/GlassChoices.vue'
+import GlassSwitch from '../features/appearance/glass/GlassSwitch.vue'
+import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
 import { setLocale, useLocale } from '../utils/app_i18n'
 
 // #787：轻量插值——将 {name} 等占位符替换为实际值（避免字符串拼接导致翻译错位）
@@ -99,6 +103,14 @@ const fontSettings = useFontSettings()
 
 // #773：语言偏好（响应式 locale + t），切换即时生效，无需重启
 const { locale, t } = useLocale()
+const liquid = useLiquidGlassState()
+const vGlass = useGlassSurface()
+const sections = computed(() => [
+  { value: 'appearance', label: t('settings.tab.appearance') },
+  { value: 'backend', label: t('settings.tab.backend') },
+  { value: 'security', label: t('settings.tab.security') },
+  { value: 'debug', label: t('settings.tab.debug') }
+])
 // 语言选项定义：key 即 Locale，label 始终以各自语言展示（惯例：语言名不翻译，
 // 值与既有字典 settings.language.option.* 保持一致；此处以转义形式表达，通过契约测试 CJK 扫描）
 const localeOptions = [
@@ -1078,3 +1090,4 @@ const handleDownloadFont = async (force = false) => {
 <style src="../styles/views/SettingsView.scoped.css" scoped></style>
 <style src="../styles/views/settings/theme-transition.scoped.css" scoped></style>
 <style src="../styles/views/settings/diagnostics-and-panels.scoped.css" scoped></style>
+<style src="../styles/views/settings/liquid.scoped.css" scoped></style>
