@@ -121,6 +121,57 @@ async function checkProfile(tools, glass) {
   await shot('preferences-pill-' + glass)
 }
 
+async function checkMode({ page, $, openSettings, checkFit, settle, shot }) {
+  await openSettings()
+  const picker = $('.mode-picker')
+  const buttons = picker.locator('[role=radio]')
+  await picker.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await settle()
+  const current = async (mode, dark) => {
+    await page.waitForFunction(({ mode, dark }) => {
+      const root = document.documentElement
+      return root.classList.contains('dark') === dark && !root.hasAttribute('data-mode-reveal') &&
+        localStorage.getItem('hbu_theme_mode') === mode
+    }, { mode, dark })
+    assert.equal(await picker.getAttribute('data-mode'), mode)
+    assert.equal(await picker.locator('[aria-checked=true][tabindex="0"]').count(), 1)
+  }
+  assert.equal(await picker.getAttribute('data-mode'), 'system')
+  assert.equal(await buttons.count(), 3)
+  const [system, light, dark] = [buttons.nth(0), buttons.nth(1), buttons.nth(2)]
+  await system.focus()
+  await page.keyboard.press('ArrowRight')
+  await current('light', false)
+  assert.ok(await light.evaluate(el => document.activeElement === el))
+
+  // Dragging previews the selection. The page must not recolor until release.
+  const a = await light.boundingBox()
+  const b = await dark.boundingBox()
+  const y = a.y + a.height / 2
+  await page.mouse.move(a.x + a.width / 2, y)
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width / 2, y, { steps: 8 })
+  await picker.locator('[data-glass-traveling]').waitFor()
+  await current('light', false)
+  await page.mouse.up()
+  await current('dark', true)
+  await checkFit()
+  await shot('appearance-mode-night')
+
+  // A second choice can arrive while the first capture is still pending.
+  await buttons.evaluateAll(items => { items[1].click(); items[2].click() })
+  await settle()
+  await current('dark', true)
+  await system.click()
+  await current('system', false)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await current('system', true)
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+  await light.click()
+  await current('light', false)
+  await checkFit()
+}
+
 export async function verifyProfiles(scenario) {
   for (const appearanceTheme of ['classic', 'liquid-glass']) {
     await scenario({
@@ -128,4 +179,8 @@ export async function verifyProfiles(scenario) {
       settings: { preset: 'graphite_night', homeLayout: 'pocket', motionScale: 1.1, appearanceTheme }
     }, tools => checkProfile(tools, appearanceTheme === 'liquid-glass'))
   }
+  await scenario({
+    locale: 'zh-CN', width: 360, height: 740, at, mobile: true, webgl: false,
+    settings: { appearanceTheme: 'liquid-glass', homeLayout: 'glance', visualEffects: 'standard' }
+  }, checkMode)
 }

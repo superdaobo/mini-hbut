@@ -43,6 +43,7 @@ function move(event: KeyboardEvent) {
             :aria-checked="selected === item.value" :disabled="item.disabled"
             :tabindex="focusable?.value === item.value ? 0 : -1" @click="selected = item.value">
       <span v-if="lens && selected === item.value" data-glass-highlight aria-hidden="true"></span>
+      <slot name="icon" :value="item.value" />
       <span v-if="!$slots.extra" class="choice-ink" :data-label="item.label">{{ item.label }}</span>
       <template v-else>{{ item.label }}<slot name="extra" :value="item.value" /></template>
     </button>

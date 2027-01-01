@@ -274,19 +274,11 @@ html[data-ui-appearance='liquid-glass'] .settings-view .settings-tab-item {
   padding-block: 8px;
   color: var(--lg-control-ink);
 }
-html[data-ui-appearance='liquid-glass'] .settings-view .option-chip {
-  border: 1px solid var(--lg-control-edge);
-  background: var(--lg-control);
-  color: var(--lg-control-ink);
-}
-html[data-ui-appearance='liquid-glass'] .settings-view :is(.settings-tab-item, .option-chip).active {
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-tab-item.active {
   color: var(--lg-dock-active);
   background: var(--lg-dock-pill);
   box-shadow: var(--lg-dock-shine);
   font-weight: 650;
-}
-html[data-ui-appearance='liquid-glass'] .settings-view .option-chip.active {
-  border-color: var(--lg-dock-active);
 }
 html[data-ui-appearance='liquid-glass'] .me-view .func-grid {
   background: transparent;

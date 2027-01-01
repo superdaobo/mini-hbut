@@ -30,28 +30,7 @@
       <section class="settings-section glass-card theme-section" :aria-label="t('settings.theme.title')">
         <AppearanceThemePicker />
         <HomeLayoutPicker v-model="uiSettings.homeLayout" />
-        <!-- #757 三态外观：跟随系统 / 白天 / 夜间（沿用界面个性化的 chip 视觉） -->
-        <div class="option-group">
-          <label>{{ t('settings.theme.modeLabel') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in nightModeOptions"
-              :key="item.key"
-              class="option-chip"
-              :class="{ active: nightModePreference === item.key }"
-              :aria-pressed="nightModePreference === item.key"
-              @click="setNightMode(item.key)"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
-          <div v-if="uiSettings.preset === 'graphite_night'" class="theme-hint palette-override">
-            <span>{{ t('settings.theme.paletteOverride') }}</span>
-            <button type="button" @click="restoreDefaultPalette">{{ t('settings.theme.restorePalette') }}</button>
-          </div>
-          <p v-else class="theme-hint">{{ nightModeHint }}</p>
-        </div>
+        <AppearanceModePicker />
       </section>
 
       <section class="settings-section glass-card startup-page-section">
@@ -503,48 +482,3 @@
       </div>
     </div>
   </div>
-
-  <!-- Fullscreen Theme Transition Overlay -->
-  <Teleport to="body">
-    <div v-if="themeTransitioning" class="theme-fullscreen-overlay" :class="themeTransitionType">
-      <!-- Sky scene -->
-      <div class="theme-scene">
-        <!-- Horizon line -->
-        <div class="theme-horizon"></div>
-        <!-- To Light: Sun rises from left, Moon falls to right -->
-        <template v-if="themeTransitionType === 'to-light'">
-          <div class="theme-sun-anim">
-            <div class="sun-body">
-              <i class="fas fa-sun"></i>
-            </div>
-            <div class="sun-rays"></div>
-          </div>
-          <div class="theme-moon-fall">
-            <div class="moon-body" style="width:56px;height:56px;font-size:24px;">
-              <i class="fas fa-moon"></i>
-            </div>
-          </div>
-        </template>
-        <!-- To Dark: Moon rises from left, Sun falls to right -->
-        <template v-if="themeTransitionType === 'to-dark'">
-          <div class="theme-moon-anim">
-            <div class="moon-body">
-              <i class="fas fa-moon"></i>
-            </div>
-            <div class="moon-stars">
-              <span v-for="i in 12" :key="i" class="m-star" :style="{ '--delay': `${i * 0.08}s`, '--x': `${Math.random() * 100}%`, '--y': `${Math.random() * 60}%` }"></span>
-            </div>
-          </div>
-          <div class="theme-sun-fall">
-            <div class="sun-body" style="width:56px;height:56px;font-size:24px;">
-              <i class="fas fa-sun"></i>
-            </div>
-          </div>
-        </template>
-        <!-- Text -->
-        <div class="theme-transition-text">
-          {{ themeTransitionType === 'to-dark' ? t('settings.theme.overlay.dark') : t('settings.theme.overlay.light') }}
-        </div>
-      </div>
-    </div>
-  </Teleport>

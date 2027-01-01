@@ -591,7 +591,6 @@
   }
 
   .preset-grid,
-  .chip-row,
   .backend-grid {
     grid-template-columns: 1fr;
   }

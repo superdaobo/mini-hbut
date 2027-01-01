@@ -1,6 +1,7 @@
 import { computed, inject, onActivated, onDeactivated, provide, ref, shallowRef, useTemplateRef, watch, type InjectionKey, type ObjectDirective, type Ref } from 'vue'
 import type { LiquidTabKey } from '../../../composables/useLiquidDockPhysics'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
+import { isNightModeEnabled, NIGHT_MODE_CHANGED_EVENT } from '../../../utils/night_mode'
 import { attachLiquidGlassPerfGuard } from '../../../composables/useLiquidGlassPerf'
 import { isAndroidLike, isLowCapabilityWebView } from '../../../platform/runtime'
 import { attachChoiceDrag } from './choiceDrag'
@@ -236,8 +237,13 @@ export function useGlassLens(host: Ref<HTMLElement | null>, selected: Ref<string
       return
     }
     const lens = kit.mountLens(el, fail)
-    const stop = watch(selected, lens.render, { immediate: true, flush: 'post' })
+    // GlassLens 在 value 变化时采样底色。切换明暗可能比选中项晚一帧，
+    // 此时复用原来的透镜重采样，避免在夜间文字下继续画白色滑块。
+    const draw = () => lens.render((isNightModeEnabled() ? 'dark:' : 'light:') + selected.value)
+    const stop = watch(selected, draw, { immediate: true, flush: 'post' })
+    window.addEventListener(NIGHT_MODE_CHANGED_EVENT, draw)
     cleanup(() => {
+      window.removeEventListener(NIGHT_MODE_CHANGED_EVENT, draw)
       stop()
       lens.dispose()
     })

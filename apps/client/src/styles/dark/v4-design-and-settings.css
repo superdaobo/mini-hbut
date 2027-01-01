@@ -733,15 +733,6 @@ html.dark .option-group > label {
   color: var(--ui-text-secondary);
 }
 
-/* ─── 设置页面 - 主题切换器文字修复 ─── */
-html.dark .theme-label {
-  color: #e0e0e0 !important;
-}
-
-html.dark .theme-hint {
-  color: var(--ui-text-muted);
-}
-
 /* ─── 设置页面 - mini-btn ─── */
 html.dark .mini-btn {
   background: rgba(30, 41, 59, 0.9) !important;

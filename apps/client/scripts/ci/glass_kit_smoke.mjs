@@ -20,7 +20,7 @@ async function swipe(page, track, from, to, during, cancel = false) {
 
 // Exercise the actual shipped shaders on a demo account, independently of
 // the no-WebGL and reduced-transparency cases in liquid_material_smoke.
-export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
+export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab, openSettings }) {
   const bar = $('.kit-dock [role=tablist]')
   // A cold D3D shader can take several seconds to compile in the background.
   // Only wait longer for promotion. User actions keep the normal timeout.
@@ -259,6 +259,34 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
   await page.emulateMedia({ colorScheme: 'dark' })
   await $('html.dark').waitFor()
   await shot('glass-dark')
+
+  // 明暗过渡结束后，原生页面已经换色，WebGL 透镜可能还在回弹。
+  // 在文字上方读取透镜实际画出的颜色，光看高亮元素的 CSS 会漏掉旧色残留。
+  await openSettings()
+  const mode = $('.mode-track[data-glass-host]')
+  const radios = mode.locator('[role=radio]')
+  await mode.locator('canvas').first().waitFor({ state: 'attached' })
+  for (const [index, dark] of [[1, false], [2, true]]) {
+    await radios.nth(index).click()
+    await page.waitForFunction(isDark => {
+      const root = document.documentElement
+      return root.classList.contains('dark') === isDark && !root.hasAttribute('data-mode-reveal')
+    }, dark)
+    const color = await mode.evaluate(track => {
+      if (!track.hasAttribute('data-glass-moving')) return null
+      const canvas = track.querySelector('canvas')
+      const rect = canvas.getBoundingClientRect()
+      const button = track.querySelector('[aria-checked=true]').getBoundingClientRect()
+      const x = canvas.width * (button.x + button.width / 2 - rect.x) / rect.width
+      const y = canvas.height * (button.y + button.height / 4 - rect.y) / rect.height
+      return Array.from(canvas.getContext('2d').getImageData(x, y, 1, 1).data)
+    })
+    if (color && color[3] > 200) {
+      assert.ok(dark ? color[0] < 150 : color[0] > 170, 'The moving lens must match the new mode: ' + color)
+    }
+    await mode.and($('[data-glass-moving]')).waitFor({ state: 'detached' })
+    await shot('glass-mode-' + (dark ? 'night' : 'day'))
+  }
 }
 
 export async function assertNoGlassRenderer(page) {

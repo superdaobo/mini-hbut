@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   flushUiSettings,
-  restoreDefaultPalette,
   useLiquidGlassState,
   useUiSettings
 } from '../utils/ui_settings'
@@ -51,11 +50,7 @@ import { exportBundle } from '../utils/diagnostics/bundle'
 import ProblemReportDialog from './diagnostics/ProblemReportDialog.vue'
 import { formatBootDiagnosticsReport } from '../utils/boot_diagnostics'
 import { isTestAccountSession, clearTestAccountSession } from '../utils/test_account.js'
-import {
-  getNightModePreference,
-  resolveNightModeDark,
-  setNightModePreference
-} from '../utils/night_mode'
+import AppearanceModePicker from '../features/appearance/AppearanceModePicker.vue'
 // #773：轻量多语言（默认简体中文 + English），#787 起设置中心全量 sections 文案接入 t()
 import AppearanceThemePicker from '../features/appearance/AppearanceThemePicker.vue'
 import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
@@ -126,44 +121,6 @@ const handleLocaleChange = (next) => {
 }
 // 组件卸载时不再额外清理：useLocale 内部监听挂在 window 上，随页面生命周期存在，
 // 与 night_mode 等模块的全局监听策略一致（单例页面，无重复注册问题）
-
-// #757 深浅色三态：'system' 跟随系统（默认）/ 'light' 白天 / 'dark' 夜间
-// #787：文案改为 labelKey/descKey，渲染时经 t() 取词，locale 切换即时生效
-const nightModeOptions = [
-  { key: 'system', labelKey: 'settings.theme.system.label', descKey: 'settings.theme.system.desc' },
-  { key: 'light', labelKey: 'settings.theme.light.label', descKey: 'settings.theme.light.desc' },
-  { key: 'dark', labelKey: 'settings.theme.dark.label', descKey: 'settings.theme.dark.desc' }
-]
-const nightModePreference = ref(getNightModePreference())
-const themeTransitioning = ref(false)
-const themeTransitionType = ref('') // 'to-dark' or 'to-light'
-
-const nightModeHint = computed(() => {
-  if (nightModePreference.value === 'system') return t('settings.theme.hint.system')
-  return nightModePreference.value === 'dark'
-    ? t('settings.theme.hint.dark')
-    : t('settings.theme.hint.light')
-})
-
-// 三态切换：保留原二态切换的全屏过渡动画，动画先播、主题后切
-const setNightMode = (mode) => {
-  if (nightModePreference.value === mode) return
-  const willBeDark = resolveNightModeDark(mode)
-  themeTransitionType.value = willBeDark ? 'to-dark' : 'to-light'
-  themeTransitioning.value = true
-
-  // 延迟切换实际主题，让动画先播放
-  setTimeout(() => {
-    nightModePreference.value = mode
-    setNightModePreference(mode)
-  }, 400)
-
-  // 动画结束后移除遮罩
-  setTimeout(() => {
-    themeTransitioning.value = false
-    themeTransitionType.value = ''
-  }, 1200)
-}
 
 const downloadingFont = ref(false)
 const showFontModal = ref(false)
@@ -1090,6 +1047,6 @@ const handleDownloadFont = async (force = false) => {
 <template src="../templates/views/SettingsView.html"></template>
 
 <style src="../styles/views/SettingsView.scoped.css" scoped></style>
-<style src="../styles/views/settings/theme-transition.scoped.css" scoped></style>
+<style src="../styles/views/settings/fonts-and-panels.scoped.css" scoped></style>
 <style src="../styles/views/settings/diagnostics-and-panels.scoped.css" scoped></style>
 <style src="../styles/views/settings/liquid.scoped.css" scoped></style>

@@ -61,7 +61,7 @@ html[data-ui-liquid='on'] .settings-view :is(button, .toggle-meta, .section-head
   user-select: none;
   -webkit-user-select: none;
 }
-html[data-ui-liquid='on'] .settings-view :is(.font-btn, .font-cdn-btn, .mini-btn, .option-chip, .toggle-btn) {
+html[data-ui-liquid='on'] .settings-view :is(.font-btn, .font-cdn-btn, .mini-btn, .toggle-btn) {
   color: var(--lg-control-ink);
   min-height: 44px;
   border-color: var(--lg-panel-edge);
@@ -69,13 +69,13 @@ html[data-ui-liquid='on'] .settings-view :is(.font-btn, .font-cdn-btn, .mini-btn
   background: var(--lg-reflection), var(--lg-control);
   box-shadow: inset 0 1px 1px var(--lg-rim), 0 1px 3px #16376311;
 }
-html[data-ui-liquid='on'] .settings-view :is(.font-btn, .font-cdn-btn, .option-chip, .toggle-btn).active {
+html[data-ui-liquid='on'] .settings-view :is(.font-btn, .font-cdn-btn, .toggle-btn).active {
   background: var(--lg-reflection), var(--lg-selection);
   color: var(--lg-dock-active);
   border-color: color-mix(in srgb, var(--lg-dock-active) 36%, transparent);
   box-shadow: var(--lg-control-shadow);
 }
-html[data-ui-liquid='on'] .settings-view :is(.font-cdn-btn,.option-chip).active :is(strong,small) {
+html[data-ui-liquid='on'] .settings-view .font-cdn-btn.active :is(strong,small) {
   color: inherit;
 }
 html[data-ui-liquid='on'] .settings-view .startup-page-toggle {

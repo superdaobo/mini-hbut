@@ -10,32 +10,18 @@ describe('SettingsView emits declaration', () => {
 })
 
 describe('SettingsView 深浅色三态（#757）', () => {
-  it('外置模板提供三态选择（labelKey/descKey 经 t() 取词）并绑定三态状态', () => {
-    const template = readFileSync(
-      new URL('../templates/views/SettingsView.html', import.meta.url),
-      'utf8'
-    )
+  it('用可拖动的三段选择器替换延迟落盘的全屏动画', () => {
+    const template = readFileSync(new URL('../templates/views/SettingsView.html', import.meta.url), 'utf8')
+    const picker = readFileSync(new URL('../features/appearance/AppearanceModePicker.vue', import.meta.url), 'utf8')
 
-    // 三态选项渲染自 nightModeOptions（#787 起 label/desc 经 t(item.labelKey)/t(item.descKey) 取词）
-    expect(template).toContain('v-for="item in nightModeOptions"')
-    expect(template).toContain(':class="{ active: nightModePreference === item.key }"')
-    expect(template).toContain('@click="setNightMode(item.key)"')
-    expect(template).toContain('{{ t(item.labelKey) }}')
-    expect(template).toContain('{{ t(item.descKey) }}')
-    // 旧版二态 toggle 已移除
-    expect(template).not.toContain('toggleDarkMode')
-    expect(template).not.toContain('theme-toggle-track')
-  })
-
-  it('脚本使用三态 night_mode API（含 system 迁移语义），不再仅二态切换', () => {
-    const source = readFileSync(new URL('./SettingsView.vue', import.meta.url), 'utf8')
-
-    expect(source).toContain('getNightModePreference()')
-    expect(source).toContain('setNightModePreference(mode)')
-    expect(source).toContain('resolveNightModeDark(mode)')
-    // 旧版二态切换入口已移除
-    expect(source).not.toContain('toggleDarkMode')
-    expect(source).not.toContain('applyNightModePreference(')
+    expect(template.match(/<AppearanceModePicker\b/g)).toHaveLength(1)
+    expect(template).not.toContain('theme-fullscreen-overlay')
+    expect(picker).toContain('<GlassChoices')
+    expect(picker).toContain('getNightModePreference()')
+    expect(picker).toContain('setNightModePreference(mode)')
+    expect(picker).toContain('resolveNightModeDark(mode)')
+    expect(picker).toContain("t('settings.theme.restorePalette')")
+    expect(picker).not.toContain('setTimeout')
   })
 })
 
@@ -107,17 +93,13 @@ describe('SettingsView 全量文案接入 t()（#787）', () => {
     expect(template).toContain("{{ dt('warnings') }}")
     expect(template).not.toContain('v-model="debugFilter"')
     expect(template).toContain("t('settings.font.modal.retryDownload')")
-    // 全屏主题过渡文案
-    expect(template).toContain("t('settings.theme.overlay.dark')")
   })
 
-  it('脚本：数据驱动数组改为 labelKey/descKey，toast/debugLog 经 t()/tr() 取词', () => {
+  it('脚本：数据驱动选项使用文案键，toast/debugLog 经 t()/tr() 取词', () => {
     const source = readFileSync(new URL('./SettingsView.vue', import.meta.url), 'utf8')
 
     // 数据驱动选项 key 化（渲染时 t() 取词保证 locale 切换即时重渲染）
-    expect(source).toContain("labelKey: 'settings.theme.system.label'")
     expect(source).toContain("labelKey: 'settings.probe.ocr.label'")
-    expect(source).toContain("descKey: 'settings.theme.system.desc'")
     // 插值工具与 toast 文案
     expect(source).toContain('const tr = (key, params = {}) => {')
     expect(source).toContain("t('settings.toast.probeDone')")
