@@ -181,6 +181,10 @@ const handleConfirmClick = (): void => {
           </div>
         </section>
 
+        <section v-else-if="s.phase === 'denying'" class="school-login-body" role="status">
+          <p class="school-login-muted">正在拒绝这次登录…</p>
+        </section>
+
         <section v-else-if="s.phase === 'denied'" class="school-login-body">
           <p>已拒绝这次登录。</p>
           <div class="school-login-actions">

@@ -1,5 +1,5 @@
 //! 每次点击新建宿主。原生编号仅在宿主和主窗口之间流转，网页无法获取或提供编号。
-use super::sdk_navigation::Policy;
+use super::sdk_navigation::{LoginFlow, Policy};
 use super::{extract_school_login_deeplink, APP_CENTER_SCHOOL_LOGIN_EVENT};
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,9 +15,7 @@ struct Session {
     app_id: String,
     account: String,
     policy: Policy,
-    issuer_checked: bool,
-    pending: Option<String>,
-    finished: bool,
+    login: LoginFlow,
 }
 
 static ACTIVE: Mutex<Option<Session>> = Mutex::new(None);
@@ -61,9 +59,7 @@ pub(super) async fn launch(
             app_id: app_id.to_owned(),
             account: account.to_owned(),
             policy,
-            issuer_checked: false,
-            pending: None,
-            finished: false,
+            login: LoginFlow::default(),
         });
     }
     if !ui(window, &id, "open", url.as_str()).await || !same_student(window, account).await {
@@ -73,7 +69,7 @@ pub(super) async fn launch(
     Ok(id)
 }
 
-// 两端原生导航代理的同步回调。没有 JS 接口；只向主窗转交一次合法请求。
+// 两端原生导航代理的同步回调。没有 JS 接口，每次仅允许一个待处理请求。
 fn event(id: &str, action: &str, raw: &str) -> bool {
     let Ok(mut active) = ACTIVE.lock() else {
         return false;
@@ -89,22 +85,20 @@ fn event(id: &str, action: &str, raw: &str) -> bool {
         // 授权页可能先于主窗收到决定的响应；允许原 WebView 在隐藏期间完成回调。
         "page" => s.policy.allows(raw, false),
         "resource" => s.policy.allows(raw, true),
-        "issuer" => {
-            s.issuer_checked = !s.finished && s.pending.is_none() && s.policy.issuer(raw);
-            s.issuer_checked
-        }
-        "login" if s.issuer_checked && s.pending.is_none() && !s.finished => {
-            s.issuer_checked = false;
+        "issuer" => s.login.check_issuer(&s.policy, raw),
+        "login" => {
             let Some(link) = extract_school_login_deeplink(raw) else {
                 return false;
             };
-            s.pending = Some(link.request_id);
+            let Some((ticket, from_click)) = s.login.begin(&s.id, link.request_id) else {
+                return false;
+            };
             let payload = json!({
                 "appId": s.app_id, "url": link.canonical_url,
-                "launchId": s.id, "catalogNavigation": true,
+                "launchId": ticket, "catalogNavigation": from_click,
             });
             let app = s.app.clone();
-            let ticket = s.id.clone();
+            let window_id = s.id.clone();
             drop(active);
             if app
                 .emit_to("main", APP_CENTER_SCHOOL_LOGIN_EVENT, payload)
@@ -112,16 +106,16 @@ fn event(id: &str, action: &str, raw: &str) -> bool {
             {
                 return false;
             }
-            // 主窗重载或事件丢失时清理隐藏的临时视图。旧计时器不能触及下一次启动。
+            // 同一窗口的下一次授权也有独立回执，旧计时器不能关闭它。
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(330)).await;
                 let expired = ACTIVE.lock().is_ok_and(|mut slot| {
-                    slot.take_if(|s| s.id == ticket && s.pending.is_some())
+                    slot.take_if(|s| s.id == window_id && s.login.request(&ticket).is_some())
                         .is_some()
                 });
                 if expired {
                     if let Some(main) = app.get_webview_window("main") {
-                        ui(&main, &ticket, "close", "").await;
+                        ui(&main, &window_id, "close", "").await;
                     }
                 }
             });
@@ -149,35 +143,35 @@ pub(super) async fn clear(window: &WebviewWindow) -> usize {
 pub(super) async fn feedback(
     window: &WebviewWindow,
     app_id: &str,
-    id: &str,
+    ticket: &str,
     request_id: Option<String>,
     outcome: &str,
 ) -> bool {
-    let account = ACTIVE.lock().ok().and_then(|slot| {
+    let target = ACTIVE.lock().ok().and_then(|slot| {
         slot.as_ref()
-            .filter(|s| s.app_id == app_id && s.id == id && s.pending.is_some())
-            .map(|s| s.account.clone())
+            .filter(|s| s.app_id == app_id && s.login.request(ticket).is_some())
+            .map(|s| (s.id.clone(), s.account.clone()))
     });
-    let Some(account) = account else { return false };
-    if !same_student(window, &account).await || !matches!(outcome, "check" | "approved") {
-        close(window, id).await;
+    let Some((id, account)) = target else {
         return false;
-    }
+    };
+    let valid = same_student(window, &account).await;
     {
         let Ok(mut slot) = ACTIVE.lock() else {
             return false;
         };
-        let Some(s) = slot.as_mut().filter(|s| s.id == id && s.pending.is_some()) else {
+        let Some(s) = slot.as_mut().filter(|s| s.id == id) else {
             return false;
         };
-        if outcome == "check" {
-            return s.pending == request_id;
+        if valid && outcome == "check" {
+            return request_id.is_some() && s.login.request(ticket) == request_id.as_deref();
         }
-        s.pending = None;
-        s.finished = true;
+        if !s.login.complete(ticket) {
+            return false;
+        }
     }
-    if !ui(window, id, "show", "").await {
-        close(window, id).await;
+    if !valid || outcome != "approved" || !ui(window, &id, "show", "").await {
+        close(window, &id).await;
         return false;
     }
     true

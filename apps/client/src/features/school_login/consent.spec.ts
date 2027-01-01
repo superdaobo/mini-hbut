@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { action, invoke, auth, host } = vi.hoisted(() => ({
@@ -74,6 +75,24 @@ afterEach(async () => {
 })
 
 describe('新版应用授权', () => {
+  it('Android 只在新顶层页面放开下一次转发，仍检查主框架和授权来源', () => {
+    const android = readFileSync('src-tauri/mobile/android/SdkContainer.kt', 'utf8')
+    expect(android).toContain('!request.isForMainFrame')
+    expect(android).toMatch(/!waiting && !forwardedThisPage && nativeEvent\(id, "issuer"/)
+    expect(android).toMatch(/onPageStarted\([\s\S]*?forwardedThisPage = false/)
+    expect(android.slice(android.indexOf('fun resume()'), android.indexOf('fun close()')))
+      .not.toContain('forwardedThisPage = false')
+  })
+
+  it('iOS 重新提交顶层页面后再次检查来源，不允许子框架转发', () => {
+    const ios = readFileSync('src-tauri/mobile/ios/SdkContainer.m', 'utf8')
+    expect(ios).toContain('!action.targetFrame.isMainFrame')
+    expect(ios).toContain('self.waiting || self.forwardedThisPage || !action.sourceFrame.isMainFrame')
+    expect(ios).toContain('![self event:"issuer" URL:page.URL]')
+    expect(ios).toMatch(/didCommitNavigation:[\s\S]*?self.forwardedThisPage = NO/)
+    expect(ios).not.toContain('activeSurface.forwardedThisPage = NO')
+  })
+
   const launchId = 'a'.repeat(32)
   const mobile = async (eventId = launchId) => {
     const openWindow = vi.fn().mockResolvedValue({
@@ -117,6 +136,51 @@ describe('新版应用授权', () => {
     await openSchoolLogin(await mobile('b'.repeat(32)), options)
     expect(action.mock.calls[0]).toEqual(['consent/inspect', credentials])
     expect(state.phase).toBe('confirm')
+  })
+
+  it.each(['重新登录', '到期续登', '新增权限'])('同一原生窗口%s必须重新检查且手动确认', async scenario => {
+    invoke.mockImplementation(async command => command === 'identity_school_login_detail' ? detail : true)
+    await openSchoolLogin(await mobile(), options)
+    expect(state.phase).toBe('idle')
+    action.mockClear()
+    invoke.mockClear()
+    const ticket = 'b'.repeat(32)
+    const next = { requestId: 'slr_' + 'B'.repeat(22), code: 'D'.repeat(22) }
+    const parsed = parseAppCenterLoginEventPayload({
+      appId: 'demo', launchId: ticket, catalogNavigation: false,
+      url: `minihbut://school-login?request_id=${next.requestId}&code=${next.code}`
+    })!
+    if (scenario === '新增权限') {
+      action.mockResolvedValueOnce({ ...inspection, required_scopes: ['display_profile'] })
+    }
+    await openSchoolLogin(parsed.request, options)
+    const payload = { request_id: next.requestId, code: next.code }
+    expect(action.mock.calls[0]).toEqual(['consent/inspect', payload])
+    expect(state.phase).toBe('confirm')
+    if (scenario === '新增权限') expect(state.card?.scopes).toEqual([scopes[1]])
+    expect(action).not.toHaveBeenCalledWith('consent/decide', expect.anything())
+    await confirmSchoolLogin()
+    expect(action).toHaveBeenCalledWith('consent/decide', { ...payload, revision: 5, decision: 'approve' })
+    expect(invoke.mock.calls.filter(([, p]) => p?.outcome === 'check')).toEqual(
+      Array(2).fill(['app_center_complete_school_login', {
+        launchId: ticket, appId: 'demo', requestId: next.requestId, outcome: 'check', focusAppWindow: false
+      }])
+    )
+    expect(invoke).toHaveBeenLastCalledWith('app_center_complete_school_login', {
+      launchId: ticket, appId: 'demo', outcome: 'approved', focusAppWindow: true
+    })
+    expect(state.phase).toBe('idle')
+  })
+
+  it('非目录事件不能借用未消费的同编号点击', async () => {
+    await mobile()
+    invoke.mockResolvedValueOnce(detail).mockResolvedValue(true)
+    const parsed = parseAppCenterLoginEventPayload({
+      appId: 'demo', launchId, catalogNavigation: false, url
+    })!
+    await openSchoolLogin(parsed.request, options)
+    expect(state.phase).toBe('confirm')
+    expect(action.mock.calls[0]).toEqual(['consent/inspect', credentials])
   })
 
   it('宿主已销毁时不能继续提交决定', async () => {
@@ -239,6 +303,53 @@ describe('新版应用授权', () => {
     expect(state.phase).toBe('denied')
     expect(action).toHaveBeenCalledWith('consent/decide', { ...credentials, decision: 'deny', revision: 5 })
     expect(__hasPendingCodeForTest()).toBe(false)
+  })
+
+  it('桌面拒绝送达后才唤醒窗口，等待期间不允许关闭、重复决定或切入新请求', async () => {
+    action.mockResolvedValueOnce({ ...inspection, can_resume: false })
+    await openSchoolLogin(await launch(), options)
+    await vi.waitFor(() => expect(state.card?.identity).toContain('小湖'))
+    const order: string[] = []
+    let resolveDeny!: () => void
+    action.mockImplementationOnce(() => new Promise(resolve => {
+      order.push('deny')
+      resolveDeny = () => resolve({ ok: true, status: 'denied' })
+    }))
+    invoke.mockImplementation(async command => { order.push(command); return true })
+    const pending = denySchoolLogin()
+    await vi.waitFor(() => expect(order).toEqual(['deny']))
+    expect(action).toHaveBeenLastCalledWith('consent/decide', expect.objectContaining({ decision: 'deny' }))
+    closeSchoolLogin()
+    await denySchoolLogin()
+    await confirmSchoolLogin()
+    await openSchoolLogin(request)
+    expect(state.phase).toBe('denying')
+    expect(order).toEqual(['deny'])
+    resolveDeny()
+    await pending
+    expect(order).toEqual(['deny', 'app_center_complete_school_login'])
+    expect(state.phase).toBe('idle')
+    expect(__hasPendingCodeForTest()).toBe(false)
+  })
+
+  it('拒绝超时只唤醒一次，不补发、不降级', async () => {
+    action.mockResolvedValueOnce({ ...inspection, can_resume: false })
+    await openSchoolLogin(await launch(), options)
+    await vi.waitFor(() => expect(state.card?.identity).toContain('小湖'))
+    vi.useFakeTimers()
+    action.mockReturnValueOnce(new Promise(() => {}))
+    invoke.mockClear()
+    const pending = denySchoolLogin()
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(invoke).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await pending
+    await vi.advanceTimersByTimeAsync(21000)
+    expect(action.mock.calls.filter(([path]) => path === 'consent/decide')).toHaveLength(1)
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('app_center_complete_school_login', {
+      appId: 'demo', focusAppWindow: true
+    })
+    expect(state.phase).toBe('idle')
   })
 
   it('新增只展示需确认字段，即使服务返回可恢复也不自动操作', async () => {

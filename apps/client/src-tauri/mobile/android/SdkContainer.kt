@@ -72,7 +72,7 @@ object SdkContainer {
         private val host = TextView(activity)
         private val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal)
         private var waiting = false
-        private var consumed = false
+        private var forwardedThisPage = false
         private var closed = false
 
         fun open(url: String) {
@@ -93,8 +93,9 @@ object SdkContainer {
                     if (closed || !request.isForMainFrame) return true
                     val target = request.url.toString()
                     if (request.url.scheme == "minihbut") {
-                        // 只处理本 WebView 顶层授权页的首次跳转；其他来源一律拦截。
-                        if (!waiting && !consumed && nativeEvent(id, "issuer", view.url.orEmpty())) {
+                        // 每个顶层授权页只转发一次。重新导航后仍须重新核验来源。
+                        if (!waiting && !forwardedThisPage && nativeEvent(id, "issuer", view.url.orEmpty())) {
+                            forwardedThisPage = true
                             waiting = true
                             if (nativeEvent(id, "login", target)) dialog.hide() else close()
                         }
@@ -115,6 +116,7 @@ object SdkContainer {
                         close()
                         return
                     }
+                    forwardedThisPage = false
                     host.text = android.net.Uri.parse(url).authority
                     progress.visibility = android.view.View.VISIBLE
                 }
@@ -164,7 +166,6 @@ object SdkContainer {
 
         fun resume(): Boolean {
             if (closed || !waiting || activity.isDestroyed || activity.isFinishing) return false
-            consumed = true
             waiting = false
             dialog.show()
             page.requestFocus()

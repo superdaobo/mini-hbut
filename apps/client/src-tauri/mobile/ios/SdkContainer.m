@@ -11,7 +11,7 @@ extern bool hbut_sdk_event(const char *session, const char *action, const char *
 @property(nonatomic, strong) WKWebView *page;
 @property(nonatomic, strong) UILabel *origin;
 @property(nonatomic) BOOL waiting;
-@property(nonatomic) BOOL consumed;
+@property(nonatomic) BOOL forwardedThisPage;
 @end
 
 static HBUTSdkSurface *activeSurface;
@@ -97,9 +97,10 @@ static HBUTSdkSurface *activeSurface;
     if ([target.scheme.lowercaseString isEqualToString:@"minihbut"]) {
         decide(WKNavigationActionPolicyCancel);
         WKSecurityOrigin *source = action.sourceFrame.securityOrigin;
-        if (self.waiting || self.consumed || !action.sourceFrame.isMainFrame ||
+        if (self.waiting || self.forwardedThisPage || !action.sourceFrame.isMainFrame ||
             ![source.protocol isEqualToString:@"https"] || ![source.host isEqualToString:page.URL.host] ||
             (source.port != 0 && source.port != 443) || ![self event:"issuer" URL:page.URL]) return;
+        self.forwardedThisPage = YES;
         self.waiting = YES;
         if ([self event:"login" URL:target]) {
             [self endEditing:YES];
@@ -120,6 +121,8 @@ static HBUTSdkSurface *activeSurface;
 }
 
 - (void)webView:(WKWebView *)page didCommitNavigation:(WKNavigation *)navigation {
+    // 新的顶层页面可以再次发起登录，来源和本次请求仍由宿主逐次核验。
+    self.forwardedThisPage = NO;
     self.origin.text = page.URL.host;
 }
 
@@ -155,7 +158,6 @@ bool hbut_sdk_view(void *controller, const char *session, const char *action, co
     }
     if (strcmp(action, "show") != 0 || !activeSurface.waiting || activeSurface.superview != host.view) return false;
     activeSurface.waiting = NO;
-    activeSurface.consumed = YES;
     activeSurface.hidden = NO;
     [host.view bringSubviewToFront:activeSurface];
     return true;

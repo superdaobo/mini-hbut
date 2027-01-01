@@ -20,7 +20,7 @@ import { consumeCatalogLaunch, mobileLaunchId } from '../appCenter/launchContext
 import { useAuthStore } from '../../stores/auth'
 import { ConsentError, displayNickname, inspectConsent, type ConsentCard, type SdkMarker } from './consent'
 
-export type SchoolLoginPhase = 'idle' | 'loading' | 'confirm' | 'approving' | 'done' | 'denied' | 'error'
+export type SchoolLoginPhase = 'idle' | 'loading' | 'confirm' | 'approving' | 'denying' | 'done' | 'denied' | 'error'
 
 /** 登录触发来源：只有 app-center 来源允许「记住此应用」及自动授权；external 永远必须手动确认 */
 export type SchoolLoginSource = 'external' | 'app-center'
@@ -391,20 +391,29 @@ export const denySchoolLogin = async (): Promise<void> => {
   const request = current
   const ctx = currentContext
   const decide = deciding
-  release()
-  resetState()
-  if (ctx?.source !== 'app-center') state.phase = 'denied'
-  finish(ctx, 'denied')
+  clearTimeout(expiry)
+  state.phase = 'denying'
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    if (decide) await decide('deny')
-    else await invokeNative('identity_school_login_deny', { ...request })
+    // 先以当前账号送出拒绝，收到结果后再唤醒原页面。弱网最多等待三秒。
+    const denial = decide ? decide('deny') : invokeNative('identity_school_login_deny', { ...request })
+    await Promise.race([
+      denial,
+      new Promise<void>(resolve => { timer = setTimeout(resolve, 3000) })
+    ])
   } catch {
     // 拒绝只发送一次，网络中断时由服务端过期，绝不回退到旧接口。
+  } finally {
+    clearTimeout(timer)
+    release()
+    resetState()
+    if (ctx?.source !== 'app-center') state.phase = 'denied'
+    finish(ctx, 'denied')
   }
 }
 
 export const closeSchoolLogin = (): void => {
-  if (state.phase === 'approving') return
+  if (state.phase === 'approving' || state.phase === 'denying') return
   if (state.phase === 'confirm' && deciding) {
     void denySchoolLogin()
     return

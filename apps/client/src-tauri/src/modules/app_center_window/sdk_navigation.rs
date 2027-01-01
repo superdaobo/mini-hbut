@@ -10,6 +10,49 @@ pub(super) struct Policy {
     origins: Vec<String>,
 }
 
+/// 一个窗口只消费一次目录点击。每次登录都要重新核验授权页，并单独匹配回执。
+#[derive(Default)]
+pub(super) struct LoginFlow {
+    issuer_checked: bool,
+    used_click: bool,
+    pending: Option<(String, String)>,
+}
+
+impl LoginFlow {
+    pub(super) fn check_issuer(&mut self, policy: &Policy, raw: &str) -> bool {
+        self.issuer_checked = self.pending.is_none() && policy.issuer(raw);
+        self.issuer_checked
+    }
+
+    pub(super) fn begin(&mut self, window_id: &str, request: String) -> Option<(String, bool)> {
+        if !std::mem::take(&mut self.issuer_checked) || self.pending.is_some() {
+            return None;
+        }
+        let from_click = !self.used_click;
+        self.used_click = true;
+        let ticket = if from_click {
+            window_id.to_owned()
+        } else {
+            format!("{:032x}", rand::random::<u128>())
+        };
+        self.pending = Some((ticket.clone(), request));
+        Some((ticket, from_click))
+    }
+
+    pub(super) fn request(&self, ticket: &str) -> Option<&str> {
+        self.pending
+            .as_ref()
+            .filter(|(active, _)| active == ticket)
+            .map(|(_, request)| request.as_str())
+    }
+
+    pub(super) fn complete(&mut self, ticket: &str) -> bool {
+        self.pending
+            .take_if(|(active, _)| active == ticket)
+            .is_some()
+    }
+}
+
 fn https(raw: &str) -> Option<Url> {
     if !raw.starts_with("https://")
         || raw.contains('\\')
@@ -144,6 +187,36 @@ mod tests {
             "demo",
             &Url::parse("https://demo.invalid/game").unwrap(),
         )
+    }
+
+    #[test]
+    fn repeat_login_requires_fresh_issuer_and_manual_decision() {
+        let p = policy(json!([entry()])).unwrap();
+        let issuer =
+            format!("{AUTH_ISSUER_ORIGIN}/authorize?redirect_uri=https%3A%2F%2Fdemo.invalid%2Fcb");
+        let mut flow = LoginFlow::default();
+        assert!(flow.begin("window", "fake".into()).is_none());
+        assert!(flow.check_issuer(&p, &issuer));
+        let (first, click) = flow.begin("window", "initial".into()).unwrap();
+        assert!(click);
+        assert_eq!(first, "window");
+        assert!(!flow.check_issuer(&p, &issuer));
+        assert!(flow.begin("window", "overlap".into()).is_none());
+        assert!(flow.complete(&first));
+
+        for next in ["relogin", "expired", "incremental"] {
+            assert!(!flow.check_issuer(&p, "https://demo.invalid/authorize"));
+            assert!(flow.begin("window", next.into()).is_none());
+            assert!(flow.check_issuer(&p, &issuer));
+            let (ticket, click) = flow.begin("window", next.into()).unwrap();
+            assert!(!click);
+            assert_eq!(ticket.len(), 32);
+            assert_eq!(flow.request(&first), None);
+            assert!(!flow.complete(&first));
+            assert_eq!(flow.request(&ticket), Some(next));
+            assert!(flow.complete(&ticket));
+            assert!(!flow.complete(&ticket));
+        }
     }
 
     #[test]
