@@ -541,6 +541,8 @@ function records(store, namespace) {
       if (!change(row)) return null
       const ms = ttl(row)
       const next = ms > 0 ? JSON.stringify(row) : null
+      // 已重新读取并验证最新记录。值未变时无需争抢写锁或刷新存储 TTL。
+      if (next === raw) return row
       if (await store.compareAndSet(key(handle.id), raw, next, Math.max(1, ms))) return row
     }
     throw new Error('Busy store')
@@ -597,22 +599,27 @@ export async function createNodeAuth(options) {
     const scopes = [...new Set(['openid', ...requested])]
     const target = returnPath(req.body?.return_to ?? base, base, c.origin)
     if (!target) return error(res, 400, 'INVALID_RETURN_TO')
-    const auto = req.query.reuse !== undefined
+    const auto = req.query.reuse === '1'
     if (auto && cookies(req).get(name) === 'out') return error(res, 401, 'LOGGED_OUT')
     const h = handle(req)
     const prior = (await db.read(h))?.row
     if (prior?.pendingLogout) return error(res, 409, 'LOGOUT_PENDING')
-    if (auto && prior?.tx?.expires > Date.now() && !prior.tx.busy && prior.tx.target === target &&
-        prior.tx.scopes.join(' ') === scopes.join(' ')) return res.json({ authorization_url: prior.tx.url })
+    const reusable = tx => auto && tx?.expires > Date.now() && !tx.busy &&
+      tx.target === target && tx.scopes.join(' ') === scopes.join(' ')
+    if (reusable(prior?.tx)) return res.json({ authorization_url: prior.tx.url })
     const tx = { target, scopes, state: oidc.randomState(), nonce: oidc.randomNonce(),
       verifier: oidc.randomPKCECodeVerifier(), expires: Date.now() + MAX_AGE }
     tx.url = await (await oidcClient()).start(tx)
     if (prior) {
-      if (!await db.edit(h, row => {
-        if (row.pendingLogout) return false
+      const saved = await db.edit(h, row => {
+        if (row.pendingLogout || (auto && row.tx?.busy && row.tx.expires > Date.now())) return false
+        // 发现服务请求或 CAS 重试期间，另一个实例可能已创建同一事务。
+        if (reusable(row.tx)) return true
         row.tx = tx
         return true
-      })) return error(res, 409, 'LOGIN_CHANGED')
+      })
+      if (!saved) return error(res, 409, 'LOGIN_CHANGED')
+      if (saved.tx.state !== tx.state) return res.json({ authorization_url: saved.tx.url })
       setHandle(res, h)
     } else {
       setHandle(res, await db.create(tx))
@@ -646,7 +653,10 @@ export async function createNodeAuth(options) {
       return true
     })
     if (!locked) return fail()
-    if (!valid) return fail(row.tx.target, q.has('error') ? 'denied' : 'failed')
+    if (!valid) {
+      const denied = q.getAll('error').length === 1 && q.get('error') === 'access_denied'
+      return fail(row.tx.target, denied ? 'denied' : 'failed')
+    }
     const { tx } = locked
     try {
       const { claims, token, scopes, deadline } = await (await oidcClient()).complete(callback, tx)
@@ -672,7 +682,7 @@ export async function createNodeAuth(options) {
     }
   })
 
-  async function resolve(req) {
+  async function resolve(req, activity) {
     const h = handle(req)
     const session = (await db.read(h))?.row.session
     if (!session || session.idle <= Date.now()) return null
@@ -682,27 +692,31 @@ export async function createNodeAuth(options) {
       const now = Date.now()
       if (row.session?.state !== session.state || row.session.idle <= now) return false
       if (!identity) delete row.session
-      else row.session.idle = Math.min(now + c.sessionIdleTtlMs, session.max)
+      else if (activity && row.session.idle < session.max) {
+        // 只把心跳和业务请求视为活动。同一秒内的并发活动合并续期，竞争失败后重读即可。
+        const next = Math.min(now + c.sessionIdleTtlMs, session.max)
+        if (next === session.max || next - row.session.idle >= 1000) row.session.idle = next
+      }
       return true
     })
     const active = updated?.session
     if (!active || active.idle <= Date.now()) return null
     return { ...identity, authenticated: true,
-      heartbeat_interval_ms: Math.min(60_000, c.heartbeatIntervalMs, Math.floor(c.sessionIdleTtlMs / 2)),
+      heartbeat_interval_ms: Math.min(20_000, c.heartbeatIntervalMs, Math.floor(c.sessionIdleTtlMs / 2)),
       session_expires_at: new Date(active.idle).toISOString(), idle_expires_at: new Date(active.idle).toISOString(),
       max_expires_at: new Date(active.max).toISOString() }
   }
   async function requireSession(req, res, next) {
     res.set('Cache-Control', 'no-store')
     try {
-      req.campus = await resolve(req)
+      req.campus = await resolve(req, true)
     } catch {
       return unavailable(res)
     }
     if (!req.campus) return error(res, 401, 'APP_APPROVAL_REQUIRED')
     next()
   }
-  router.get('/session', async (req, res) => res.json(await resolve(req) ?? { authenticated: false }))
+  router.get('/session', async (req, res) => res.json(await resolve(req, false) ?? { authenticated: false }))
   router.post('/heartbeat', requireOrigin, requireSession, (req, res) => res.json({ ok: true, ...req.campus }))
   router.post('/logout', requireOrigin, async (req, res) => {
     const h = handle(req)

@@ -2,7 +2,7 @@ import { createMiniHbutClient } from './sdk.js'
 
 const status = document.querySelector('[role=status]')
 const client = createMiniHbutClient({
-  appPath: '/club', autoHeartbeat: true, heartbeatIntervalMs: 30000, heartbeatMaxFailures: 1,
+  appPath: '/club', autoHeartbeat: true, heartbeatIntervalMs: 20000, heartbeatMaxFailures: 2,
   onSessionInvalid: () => { status.textContent = '请重新登录' }
 })
 

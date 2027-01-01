@@ -4,9 +4,11 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import express from 'express'
+import { createMiniHbutClient } from '../src/browser.js'
+import { createNodeAuth } from '../src/server.js'
 import { createHandler } from '../examples/node/function.js'
 import { start } from '../examples/node/server.js'
-import { fixtureIssuer, listen, openId, secondOpenId, SECRET, web } from './fixtures.js'
+import { bindApp, fixtureIssuer, listen, openId, secondOpenId, SECRET, web } from './fixtures.js'
 
 const post = (body = {}) => ({ method: 'POST', body })
 const target = '/club/join?from=home#form'
@@ -15,12 +17,16 @@ const json = async response => (await response).json()
 
 // 合成 Redis REST 契约，模拟单主 CAS 和过期，不访问任何外部服务。
 async function fixture(t, overrides = {}) {
-  const state = { issued: 0, checks: 0, ended: 0, tokens: new Map(), rows: new Map() }
+  const state = { issued: 0, checks: 0, ended: 0, writes: 0, attempts: 0, tokens: new Map(), rows: new Map() }
   const redis = express()
   redis.use(express.json())
-  redis.post('/', (req, res) => {
+  redis.post('/', async (req, res) => {
     if (state.storageDown || req.get('authorization') !== 'Bearer fixture') return res.sendStatus(503)
     const [op, arg, count, key, before, after, ttl] = req.body
+    if (op === 'EVAL') {
+      state.attempts++
+      if (state.jitter) await new Promise(resolve => setTimeout(resolve, 1 + state.attempts % 2))
+    }
     const index = op === 'GET' ? arg : key
     const row = state.rows.get(index)
     const raw = row?.expires > Date.now() ? row.value : null
@@ -30,6 +36,7 @@ async function fixture(t, overrides = {}) {
     assert.equal(count, 1)
     assert.ok(+ttl > 0)
     if ((raw ?? '') !== before) return res.json({ result: 0 })
+    state.writes++
     if (after) state.rows.set(key, { value: after, expires: Date.now() + Number(ttl) })
     else state.rows.delete(key)
     return res.json({ result: 1 })
@@ -183,6 +190,100 @@ test('同源和应用路径限制，拒绝越界跳转，拒绝/异常回调保�
   assert.equal((await json(send('/api/me'))).open_id, openId)
 })
 
+test('根路径应用拒绝认证回跳、编码空字符和超长路径，记录浏览器是否提前拦截', async t => {
+  const issuer = await fixtureIssuer(t)
+  const store = { read: assert.fail, compareAndSet: assert.fail }
+  const origin = await bindApp(t, issuer, { clientId: 'root-test', store }, async options => {
+    const auth = await createNodeAuth(options)
+    return express().use('/auth', auth.router)
+  })
+  const jar = new Map()
+  let forwarded = 0
+  const client = createMiniHbutClient({
+    navigate: assert.fail,
+    fetcher(path, opts) {
+      forwarded++
+      return web(origin, jar, path, opts)
+    }
+  })
+  t.after(() => client.destroy())
+  for (const returnTo of ['/auth/callback', '/%00', '/' + 'x'.repeat(2048)]) {
+    const result = await web(origin, jar, '/auth/login', post({ return_to: returnTo }))
+    assert.equal(result.status, 400)
+    assert.equal((await result.json()).error, 'INVALID_RETURN_TO')
+    await assert.rejects(client.login({ returnTo }), { code: 'INVALID_RETURN_TO' })
+  }
+  t.diagnostic('三种非法路径中浏览器转发给服务端的数量 ' + forwarded)
+})
+
+test('并发十次业务复核不争写，触顶后不再写入', async t => {
+  for (const idle of ['10000', '900000']) {
+    const { state, send, login } = await fixture(t, { BFF_SESSION_IDLE_TTL_MS: idle })
+    await login()
+    const { attempts, checks } = state
+    state.jitter = true
+    const responses = await Promise.all(Array.from({ length: 10 }, () => send('/api/me')))
+    t.diagnostic('idle=' + idle + ' 503=' + responses.filter(r => r.status === 503).length +
+      ' CAS=' + (state.attempts - attempts))
+    assert.deepEqual(responses.map(r => r.status), Array(10).fill(200))
+    assert.equal(state.checks - checks, 10)
+    if (idle === '900000') assert.equal(state.attempts, attempts)
+  }
+})
+
+test('被动读取不续期，业务活动能续期，同一批活动只更新一次', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const { state, send, login } = await fixture(t, { BFF_SESSION_IDLE_TTL_MS: '10000' })
+  await login()
+  const snapshot = () => json(send('/auth/session'))
+  const initial = await snapshot()
+  const { writes } = state
+  t.mock.timers.tick(6000)
+  assert.equal((await snapshot()).idle_expires_at, initial.idle_expires_at)
+  assert.equal(state.writes, writes)
+  state.jitter = true
+  const requests = await Promise.all(Array.from({ length: 10 }, () => send('/api/me')))
+  assert.ok(requests.every(r => r.status === 200))
+  assert.equal(state.writes - writes, 1)
+  const refreshed = await snapshot()
+  assert.ok(Date.parse(refreshed.idle_expires_at) > Date.parse(initial.idle_expires_at))
+  t.mock.timers.tick(9000)
+  assert.equal((await snapshot()).idle_expires_at, refreshed.idle_expires_at)
+  t.mock.timers.tick(1001)
+  assert.deepEqual(await snapshot(), { authenticated: false })
+})
+
+test('已有句柄并发自动登录只创建一个事务，reuse=0 为手动登录', async t => {
+  const { state, begin, login, send, approve } = await fixture(t)
+  await login()
+  const { writes } = state
+  state.jitter = true
+  const [first, second] = await Promise.all([begin(body, '?reuse=1'), begin(body, '?reuse=1')])
+  assert.ok(first === second, '自动登录地址应一致')
+  assert.equal(state.writes - writes, 1)
+  assert.equal((await send(approve(first))).headers.get('location'), target)
+  await send('/auth/logout', post())
+  assert.equal((await send('/auth/login?reuse=1', post(body))).status, 401)
+  assert.equal((await send('/auth/login?reuse=0', post(body))).status, 200)
+})
+
+test('仅 access_denied 表示拒绝授权，服务端异常返回 failed', async t => {
+  const { begin, send } = await fixture(t)
+  for (const [reason, result] of [['server_error', 'failed'], ['access_denied', 'denied'],
+    ['access_denied&error=server_error', 'failed']]) {
+    const state = new URL(await begin()).searchParams.get('state')
+    const response = await send('/auth/callback?state=' + state + '&error=' + reason)
+    assert.equal(response.headers.get('location'), '/club/join?from=home&auth=' + result + '#form')
+  }
+})
+
+test('普通应用下发的心跳周期预留复核和重试时间', async t => {
+  const { login, send } = await fixture(t)
+  await login()
+  const session = await json(send('/auth/session'))
+  assert.ok(session.heartbeat_interval_ms > 0 && session.heartbeat_interval_ms <= 20000)
+})
+
 test('无通知时逐请求复核，平台和存储故障拒绝访问，401 永久失效', async t => {
   const { state, send, login, cold } = await fixture(t)
   await login()
@@ -333,10 +434,21 @@ if (process.argv[2] === '--browser') test('真实浏览器登录、恢复、重�
   await page.click('#login')
   await wait('已登录 · 合成')
   assert.equal(state.issued, 2)
+  // 通过前台可见事件提前触发一次心跳，验证短暂故障后定时器仍能自行恢复。
+  state.status = 503
+  const heartbeat = () => page.waitForResponse(r => r.url() === origin + '/auth/heartbeat', { timeout: 25000 })
+  const unavailable = heartbeat()
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  assert.equal((await unavailable).status(), 503)
+  state.status = 0
+  await page.waitForLoadState()
+  assert.equal(await page.locator('[role=status]').textContent(), '已登录 · 合成')
+  assert.equal((await heartbeat()).status(), 200)
+  await wait('已登录 · 合成')
   // 模拟撤回，无推送、无手动刷新，等待真实前台心跳。
   const revoked = Date.now()
   state.status = 401
-  await page.getByText('请重新登录', { exact: true }).waitFor({ timeout: 40000 })
+  await page.getByText('请重新登录', { exact: true }).waitFor({ timeout: 25000 })
   const elapsed = Date.now() - revoked
   assert.ok(elapsed < 60000)
   t.diagnostic('无通知撤权至前台失效 ' + elapsed + ' ms')
