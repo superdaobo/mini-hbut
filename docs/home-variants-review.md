@@ -23,6 +23,18 @@
 - Android 键盘适配集中在 `scripts/patch_android_safe_area.py` 和对应的前端搜索层。[Android WebView 窗口边衬说明](https://developer.android.com/develop/ui/views/layout/webapps/understand-window-insets)解释了宿主与网页重复处理键盘高度的风险。原生返回按可见层级分发，关闭后释放监听。
 - `src-tauri/crates/hbut-domain` 提供不读取宿主状态的业务计算。教务、学习通、电表等请求复用会话及必要的进行中任务，阻止切号后的旧结果回写。Android 凭据通过 Keystore 保护。后台工作、模块授权和应用安装各有独立校验边界。通知页先显示近期动态，配置放在二级页面。
 
+## 液态玻璃的交互与回退
+
+课表、考场、成绩等正文保留在内容层。搜索、天气、通知、返回和切周等操作浮在内容上方。先看控件在不同背景上的可读性，再看动态折射。请保留经典主题和用户选择的首页布局。
+
+- 拖动底栏，松手后才切换页面。移出控件、按 Escape 或中断手势会取消选择。在「单手」下可以拖动常用、日程和全部，键盘可用方向键、Home 和 End。成绩页共用同一个分段控件。
+- 从首页点开天气、通知或搜索，面板从点击位置展开，关闭时回到入口。打开途中返回也能反向收起。切到深色模式后，从「我的」、成绩或考试返回，首页应保留夜景。
+- 滚动考试列表时，标题和返回键保持原位，经过工具栏的内容逐渐淡出。滚到底时最后一行可以完整阅读。切换到课表检查周选择器和「回到本周」，课程配色、冲突和考试标记仍各有含义。
+
+Vue 负责数据、路由和焦点。应用只在支持条件满足时异步加载 [Liquid Glass UI](https://liquidglass.onemorethink.dev/docs/layout) 的 React 渲染器。接入代码放在 [appearance/glass](../apps/client/src/features/appearance/glass/)，上游文件和升级注意事项见[组件来源](../apps/client/vendor/liquid-glass/README.md)。滚动停止后底栏恢复静态采样。缓存页面失活时释放玻璃图层。
+
+经典主题不加载渲染器。自动模式下，低配置设备优先使用 WebView 原有的 CSS 和 SVG 透镜。禁用 WebGL2 时也可使用这条路径。后台线程只接收尺寸和是否生成固定纹理的标志，完成、切换主题或尺寸变化即销毁。不支持后台画布的设备走本地画布，贴图不可用时保留基础控件。系统要求减弱动态效果或降低透明度时，以系统设置为准。
+
 ## 本地复现
 
 在已安装项目依赖的环境，从 `apps/client` 执行。下方使用 POSIX shell 写法，Windows PowerShell 可用 `$env:变量名='值'` 设置对应环境变量。
@@ -48,9 +60,23 @@ cargo test --locked -p hbut-domain
 cargo test --locked -p tauri-plugin-hbut-background
 ```
 
-`home_smoke.mjs` 默认使用 `identity-platform/e2e` 的 Playwright 和已安装的 Chromium。可用 `PLAYWRIGHT_PACKAGE` 指向另一份已装好 Playwright 的 package.json，用 `CHROME_PATH` 指定浏览器，用 `SCREENSHOT_DIR` 保存截图。不传参数运行全部场景。排查时单独传入 `--layouts`、`--agenda`、`--gestures`、`--study`、`--questions`、`--profiles`、`--routine`、`--material` 或 `--overlays` 中的一项。
+`home_smoke.mjs` 默认使用 `identity-platform/e2e` 的 Playwright 和已安装的 Chromium。可用 `PLAYWRIGHT_PACKAGE` 指向另一份已装好 Playwright 的 package.json，用 `CHROME_PATH` 指定浏览器，用 `SCREENSHOT_DIR` 保存截图。不传参数运行全部场景。排查时单独传入 `--layouts`、`--agenda`、`--gestures`、`--study`、`--questions`、`--profiles`、`--routine` 或 `--overlays` 中的一项。
+
+| 材质测试参数 | 覆盖场景 |
+| --- | --- |
+| `--glass-kit` | 真实 WebGL2 绘制、跨页切换、中断、键盘焦点、切周和搜索开合。需要支持 WebGL2 的浏览器。 |
+| `--glass-choices` | 触摸拖动、分段控件、深色背景往返、滚动工具栏。模拟四核和 4 GB 内存，确认自动模式保留拖动反馈且不加载 WebGL 渲染器。 |
+| `--material` | 模拟缺少 WebGL2 和 OffscreenCanvas 的 WebView，检查原有透镜、文字可读性及浮层。 |
+
+这些场景使用本地构建和虚构数据，阻断外部网络。设备能力模拟只能验证渲染路径，真机的冷启动耗时与帧率需要另测。
 
 按语言检查外观、登录和旧设置迁移时，分别运行 `--appearance-zh-CN`、`--appearance-en`、`--appearance-ja`。每次只传入一个分组参数。
+
+## 液态玻璃浏览器验证（19d312e）
+
+在 Windows 的 Chromium 上，标准构建通过 34 个离线场景，覆盖两种布局、经典主题、明暗切换、三种语言、拖动取消和渲染回退。Release 前端构建另跑了 `--glass-kit` 和 `--glass-choices`，三个场景均通过。两种构建均通过分发目录和内容安全策略检查。未在 Android 或 iOS 真机上测量帧率。
+
+与 `135e87f` 的同配置标准构建相比，入口脚本单独 gzip 后增加约 3.9 KiB。按需加载的玻璃渲染器脚本和样式合计约 147 KiB（分别 gzip 后相加）。首次编译着色器仍可能出现短暂停顿。复测时应区分首次进入、切页返回和持续拖动，不能用包体大小推断设备流畅度。
 
 ## 学生空教室与首页联调（49d32e0）
 
