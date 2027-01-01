@@ -356,7 +356,7 @@ defineExpose({
                 aria-haspopup="dialog"
                 @click="openAppDetail(entry)"
               >
-                <span class="material-symbols-outlined" aria-hidden="true">more_horiz</span>
+                <span class="material-symbols-outlined" aria-hidden="true">more_vert</span>
               </button>
             </div>
           </div>
