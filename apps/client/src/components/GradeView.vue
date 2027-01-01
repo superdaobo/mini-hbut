@@ -555,7 +555,7 @@ watch(
   background: #f6fafe;
   color: #1e293b;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  padding-bottom: 104px;
+  padding-bottom: 16px;
 }
 
 .grade-stitch-header {

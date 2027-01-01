@@ -475,7 +475,7 @@
 
 @media (max-width: 768px) {
   .export-view {
-    padding: 14px 12px 110px;
+    padding: 14px 12px 16px;
   }
 
   .view-header h1 {

@@ -91,6 +91,7 @@ const runtimeLabel = computed(() => {
   return 'Web'
 })
 
+const settingsRoot = ref(null)
 const activeTab = ref('appearance')
 const uiSettings = useUiSettings()
 const appSettings = useAppSettings()
@@ -813,6 +814,8 @@ watch(
 watch(
   () => activeTab.value,
   (tab) => {
+    const shell = settingsRoot.value?.closest('.app-shell')
+    if (shell) shell.scrollTop = 0
     if (tab !== 'debug') return
     refreshDebugPanel()
     refreshBootDiag()

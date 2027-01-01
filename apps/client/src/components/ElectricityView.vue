@@ -292,7 +292,7 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
     <!-- Header -->
     <TPageHeader floating icon="bolt" :title="tLocale('electricity.title')" @back="handleBack" />
 
-    <main class="flex-1 px-container-padding pb-[100px] flex flex-col gap-5 mt-4">
+    <main class="flex-1 px-container-padding pb-4 flex flex-col gap-5 mt-4">
       <!-- Offline Banner -->
       <div v-if="offline" class="bg-surface-container-high rounded-lg p-3 flex items-start gap-3">
         <span class="material-symbols-outlined text-secondary mt-0.5" style="font-variation-settings: 'FILL' 0;">cloud_off</span>

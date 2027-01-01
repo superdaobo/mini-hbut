@@ -541,7 +541,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   background: var(--ui-bg-gradient, #f0f4f8);
-  padding-bottom: 80px;
+  padding-bottom: 12px;
 }
 
 .game-center-view__body {

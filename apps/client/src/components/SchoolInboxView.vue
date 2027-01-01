@@ -292,7 +292,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="school-inbox-page min-h-screen bg-surface text-on-surface flex flex-col mx-auto max-w-[448px] relative pb-24">
+  <div class="school-inbox-page min-h-screen bg-surface text-on-surface flex flex-col mx-auto max-w-[448px] relative pb-4">
     <TPageHeader
       :title="selectedItem ? tLocale('notify.inbox.detailTitle') : tLocale('notify.card.schoolInbox')"
       icon="mail"

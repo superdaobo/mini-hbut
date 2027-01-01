@@ -100,7 +100,7 @@ const mintQr = async () => {
   min-height: 100%;
   background: #f8fafc;
   color: #0f172a;
-  padding-bottom: 104px;
+  padding-bottom: 12px;
 }
 .body {
   padding: 16px;

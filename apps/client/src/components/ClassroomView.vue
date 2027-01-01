@@ -765,7 +765,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Main Content -->
-    <main class="flex-1 flex flex-col gap-5 pb-24">
+    <main class="flex-1 flex flex-col gap-5 pb-4">
       <!-- Filter Section -->
       <div v-if="homeSlot" class="classroom-slot mx-4 flex items-center gap-2 text-sm">
         <div class="min-w-0 flex-1">

@@ -97,7 +97,7 @@
 /* ===== Legacy Styles (kept for existing template sections) ===== */
 .settings-view {
   min-height: 100vh;
-  padding: 0 0 124px;
+  padding: 0 0 16px;
   color: var(--ui-text, #171c1f);
   background: var(--md-sys-color-background, #f6fafe);
   max-width: 448px;

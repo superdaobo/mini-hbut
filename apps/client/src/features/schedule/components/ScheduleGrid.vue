@@ -642,7 +642,7 @@ const openExamDetail = (raw) => {
   align-items: stretch;
   overflow-y: auto;
   min-height: 0;
-  padding-bottom: var(--schedule-bottom-gap);
+  /* 时间轴和课程列的最小高度已经包含底栏安全区，滚动外框不再重复预留。 */
   box-sizing: border-box;
   position: relative;
   background: #ffffff;

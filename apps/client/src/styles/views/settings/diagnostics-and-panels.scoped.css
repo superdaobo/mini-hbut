@@ -579,7 +579,7 @@
 
 @media (max-width: 720px) {
   .settings-view {
-    padding: 14px 12px 110px;
+    padding: 14px 12px 8px;
   }
 
   .settings-header {

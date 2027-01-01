@@ -96,7 +96,7 @@ const goLogin = () => emit('require-login')
 <style scoped>
 .page {
   min-height: 100%;
-  padding-bottom: 96px;
+  padding-bottom: 12px;
   color: var(--ui-text);
 }
 .body {

@@ -224,6 +224,7 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
       class="app-shell"
       id="app-view-content"
       :data-home-surface="homeSurface"
+      :data-main-tab="showTabBar ? currentView : undefined"
       :class="{
         'no-scroll': currentView === 'ai',
         'ai-full': currentView === 'ai',

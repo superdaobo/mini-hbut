@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ranking-page min-h-screen bg-surface text-on-surface flex flex-col mx-auto max-w-[448px] relative pb-20">
+  <div class="ranking-page min-h-screen bg-surface text-on-surface flex flex-col mx-auto max-w-[448px] relative pb-4">
     <!-- Header -->
     <TPageHeader floating :title="t('ranking.title')" icon="leaderboard" @back="emit('back')">
       <template #actions>

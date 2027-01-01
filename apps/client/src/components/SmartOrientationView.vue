@@ -233,7 +233,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="so-page min-h-screen flex flex-col mx-auto max-w-[448px] relative pb-24">
+  <div class="so-page min-h-screen flex flex-col mx-auto max-w-[448px] relative pb-4">
     <TPageHeader
       :title="selectedMessage ? '消息详情' : '智慧迎新'"
       icon="waving_hand"
