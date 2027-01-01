@@ -92,32 +92,32 @@ export function openDialog(panel: HTMLElement, { options, animations, released, 
 
 // Popover: a slight weight on the control before it gives up its outline.
 // The long side leads. The short side catches up and bounces, then the
-// glass drops into place. MENU instead throws its leading edge at the target.
+// glass drops into place. Tall sheets extend from the trigger edge by edge.
 export function surfaceFrame(action: Action, t: number, close: boolean, end: boolean) {
   const pop = action === 'popover'
   if (close || end) {
-    const progress = end ? 1 : pop ? springAt(t - .058, 18) : springAt(t, Math.PI * 2 / .56, .9)
+    // Clear the fixed text before the moving edges can pass underneath it.
+    const progress = end ? 1 : pop ? springAt(t - .058, 18) : springAt(t - .08, 20)
     const p = close ? 1 - progress : 1
-    // Keep the settled corners while the last text and weather tint fade.
     const round = smooth((p - .10) / (pop ? .75 : .48))
-    return { lead: p, cross: p, travel: p, lift: 0, round, ink: close ? 1 - smooth(t / (pop ? .08 : .12)) : 1 }
+    return { lead: p, cross: p, lift: 0, round, ink: close ? 1 - smooth(t / .08) : 1 }
   }
   if (pop) {
     const elapsed = t - .085
     const lead = springAt(elapsed, 30)
     const calm = springAt(elapsed, 12)
     return {
-      lead, cross: springAt(elapsed, 16, .58), travel: lead,
+      lead, cross: springAt(elapsed, 16, .58),
       lift: lead * (1 - springAt(t - .2, 9)),
       round: smooth((calm - .24) / .35), ink: smooth((t - .275) / .19)
     }
   }
   const pace = springAt(t, Math.PI * 2 / .94, .82)
   return {
-    lead: springAt(t, Math.PI * 2 / .33), cross: springAt(t, Math.PI * 2 / .58, .8),
-    travel: springAt(t, Math.PI * 2 / .43, .53), lift: 0,
-    // Open up the corners before revealing the title and dismiss button.
-    round: smooth((pace - .10) / .25), ink: smooth((pace - .37) / .31)
+    // Let only the short edge flex. A second spring on the centre would
+    // take the entire sheet past its destination and pull it back again.
+    lead: springAt(t, 24), cross: springAt(t, 16, .83), lift: 0,
+    round: smooth((pace - .10) / .25), ink: smooth((t - .25) / .18)
   }
 }
 
@@ -139,13 +139,15 @@ export function openFromControl(
   const rim = panel.querySelector<HTMLElement>('.glass-moving-rim')
   const sequence = sample(seconds, (t, end) => {
     const frame = surfaceFrame(action, t, close, end)
-    // Cap the rebound on a narrow screen, and keep the title in the safe area.
-    const w = Math.min(maxWidth, width + (start.width - width) * (1 - (tall ? frame.cross : frame.lead)))
-    const h = Math.min(maxHeight, height + (start.height - height) * (1 - (tall ? frame.lead : frame.cross)))
+    const alongX = tall ? frame.cross : frame.lead
+    const alongY = tall ? frame.lead : frame.cross
+    const w = Math.min(maxWidth, width + (start.width - width) * (1 - alongX))
+    const h = Math.min(maxHeight, height + (start.height - height) * (1 - alongY))
     const r = corner + (Math.min(w, h) / 2 - corner) * (1 - frame.round)
-    const bounce = Math.max(-12, Math.min(12, dy * Math.min(0, 1 - frame.travel)))
-    const x = dx * (1 - unit(frame.travel))
-    const y = dy * (1 - unit(frame.travel)) - drop * frame.lift + bounce
+    // Each centre coordinate must follow the same progress as its dimension.
+    // Only the lightweight popover travels as a whole over its button.
+    const x = dx * (1 - unit(pop ? frame.lead : alongX))
+    const y = dy * (1 - unit(pop ? frame.lead : alongY)) - drop * frame.lift
     const box = glassBox(width, height, x, y, w, h, r)
     if (!rim && close && !t && released) box.transform = released
     return { t, box, ink: frame.ink, y }
@@ -166,9 +168,9 @@ export function openFromControl(
   animations.push((rim ?? panel).animate(sequence.map(({ t, box }) => ({
     ...box, opacity: under ? smooth((t - .05) / .065) : close ? 1 - smooth((t / seconds - .8) * 5) : 1
   })), options))
-  // Only the rim changes shape. Its corners have settled before the ink
-  // appears, so WebView can composite the entire forecast without repainting it.
-  const contents = sequence.map(({ ink, y }) => rim
+  // A forecast floats with its popover. Keep a large sheet's title, text
+  // and controls at their final coordinates, including during a reversal.
+  const contents = sequence.map(({ ink, y }) => pop && rim
     ? { opacity: ink, transform: 'translateY(' + y + 'px)' }
     : { opacity: ink })
   for (const part of panel.children) {

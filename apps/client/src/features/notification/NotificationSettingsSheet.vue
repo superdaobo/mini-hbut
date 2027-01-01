@@ -23,7 +23,7 @@ useModalOverlay(visible, () => emit('close'), '#notify-settings-sheet')
            data-sheet-entry="notification-settings" data-glass-skip @click.self="emit('close')">
         <div class="glass-sheet-shade" aria-hidden="true"></div>
         <aside id="notify-settings-sheet" role="dialog" :aria-label="t('notify.section.settings')">
-          <GlassSheetFace />
+          <GlassSheetFace moving />
           <header>
             <h2>{{ t('notify.section.settings') }}</h2>
             <button class="sheet-dismiss" type="button" :aria-label="t('common.back')" @click="emit('close')">

@@ -148,11 +148,16 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
     if (!close && panel && surface && el instanceof HTMLElement) {
       release(el)
       const sizing = isSearch ? observeSearchSize(el, button ?? undefined, animated ? motionScale : 0) : undefined
-      const reposition = entry === 'choices' && button ? () => placePicker(el, panel, button) : undefined
-      if (reposition) {
-        reposition()
-        window.addEventListener('resize', reposition)
+      const place = () => {
+        if (entry === 'choices' && button) placePicker(el, panel, button)
+        // Keep the frosted rim outside the optional renderer. The renderer
+        // clears its own background when ready, never the live backdrop.
+        const framed = surface.parentElement?.classList.contains('glass-moving-rim')
+        panel.toggleAttribute('data-lg-framed', framed && !el.hasAttribute('data-picker-attached'))
       }
+      place()
+      const reposition = entry === 'choices' && button ? place : undefined
+      if (reposition) window.addEventListener('resize', reposition)
       // Keep source content readable beneath a modal, and leave a compact
       // picker's actual control in place so the list can separate from it.
       if (button && action !== 'dialog' && !el.hasAttribute('data-picker-attached')) {

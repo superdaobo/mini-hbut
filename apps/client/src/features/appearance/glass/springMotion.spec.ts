@@ -46,11 +46,11 @@ describe('liquid response', () => {
     expect(at(.25).ink).toBe(0)
     expect(at(.36).ink).toBeGreaterThan(.25)
     expect(at(.5).ink).toBe(1)
-    expect(surfaceFrame('popover', .055, true, false).travel).toBe(1)
+    expect(surfaceFrame('popover', .055, true, false).lead).toBe(1)
     expect(at(.33).cross).toBeGreaterThan(1.08)
     expect(at(.72).lift).toBeLessThan(.07)
     expect(surfaceFrame('drawer', .06, false, false).lead).toBeGreaterThan(.25)
-    expect(surfaceFrame('popover', .43, true, true)).toMatchObject({ travel: 0, ink: 0 })
+    expect(surfaceFrame('popover', .43, true, true)).toMatchObject({ lead: 0, ink: 0 })
     expect(sheetTiming('weather', false)).toEqual(sheetTiming('notices', false))
     expect(sheetTiming('detail', false)[1]).toBeLessThan(sheetTiming('weather', false)[1])
     expect(sheetTiming('choices', true)[0]).toBe(stretchMs)
@@ -66,6 +66,20 @@ describe('liquid response', () => {
       for (const frame of frames) {
         if (frame.ink > .01) expect(frame.round).toBe(1)
       }
+    }
+  })
+
+  it.each(['drawer', 'select'] as const)('lets only the short %s edge overshoot and clears the text before shrinking', action => {
+    const entry = action === 'select' ? 'choices' : 'notification-settings'
+    const [enter, exit] = sheetTiming(entry, false)
+    const frames = sample(enter / 1000, (t, end) => surfaceFrame(action, t, false, end))
+    const length = frames.map(frame => frame.lead)
+    expect(length).toEqual([...length].sort((a, b) => a - b))
+    const rebound = Math.max(...frames.map(frame => frame.cross))
+    expect(rebound).toBeGreaterThan(1)
+    expect(rebound).toBeLessThan(1.015)
+    for (const frame of sample(exit / 1000, (t, end) => surfaceFrame(action, t, true, end))) {
+      if (frame.ink > 0) expect(frame).toMatchObject({ lead: 1, cross: 1 })
     }
   })
 

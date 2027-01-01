@@ -32,7 +32,7 @@ useModalOverlay(computed(() => props.showWeekPicker && glass.value), () => emit(
            :data-sheet-entry="glass ? 'arrangement-weeks' : undefined" data-glass-skip @click.self="emit('close')">
         <div v-if="glass" class="glass-sheet-shade" aria-hidden="true"></div>
         <div class="week-picker-sheet" role="dialog" aria-modal="true" :aria-label="t('schedule.weekPicker.title')">
-          <GlassSheetFace v-if="glass" />
+          <GlassSheetFace v-if="glass" moving />
           <div class="week-picker-header">
             <div class="week-picker-title">{{ t('schedule.weekPicker.title') }}</div>
             <div class="week-picker-ops">
