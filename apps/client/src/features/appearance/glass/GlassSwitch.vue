@@ -7,7 +7,13 @@ const emit = defineEmits<{ change: [checked: boolean] }>()
 const input = useTemplateRef<HTMLInputElement>('input')
 const { position, cancel, events } = useSwitchGesture(input, props, checked => emit('change', checked))
 const gliding = ref(false)
-watch(() => props.checked, () => { gliding.value = true })
+// A tap may begin and end between paints. Keep the same lifted lens for
+// the crossing, then let it settle independently of the control's value.
+watch(() => props.checked, (_, __, onCleanup) => {
+  gliding.value = true
+  const timer = setTimeout(() => { gliding.value = false }, 145)
+  onCleanup(() => clearTimeout(timer))
+})
 onDeactivated(() => { cancel(); gliding.value = false })
 </script>
 
@@ -20,7 +26,7 @@ onDeactivated(() => { cancel(); gliding.value = false })
       v-on="events"
     >
     <span class="rail" aria-hidden="true" :style="{ '--progress': position ?? Number(checked) }">
-      <span class="lens" :class="{ gliding }" @animationend="gliding = false" @animationcancel="gliding = false"></span>
+      <span class="lens" :class="{ gliding }"></span>
     </span>
   </span>
 </template>
@@ -111,7 +117,7 @@ input:focus-visible + .rail { outline: 2px solid var(--lg-dock-active, #0051c6);
               linear-gradient(145deg, #fff, #fff5 24%, #fff1 64%, #fffb);
   box-shadow: inset 0 1px 1px #fff, inset 0 -1px 1px #fff9, inset 0 0 4px #fff, 0 3px 8px #00204038;
   -webkit-backdrop-filter: saturate(165%) blur(1.5px);
-  backdrop-filter: saturate(165%) blur(1.5px);
+  backdrop-filter: var(--lg-refract-round, saturate(1)) saturate(165%) blur(1px);
   opacity: 0;
   transition: transform .36s cubic-bezier(.2, 1.5, .4, 1), opacity .22s ease;
 }
@@ -124,15 +130,14 @@ input:focus-visible + .rail { outline: 2px solid var(--lg-dock-active, #0051c6);
 .pressing .lens::before { opacity: .14; }
 .pressing .lens::after { opacity: 1; }
 
-/* Short taps can begin and end in one frame. The release still deforms the lens. */
 @media (prefers-reduced-motion: no-preference) {
   .glass-switch:not(.pressing) .lens { transition-duration: .22s, .42s; }
-  .glass-switch:not(.pressing) .lens.gliding::before { animation: glide .4s ease-out; }
-}
-@keyframes glide {
-  0%, 100% { scale: 1; }
-  26% { scale: 1.32 .94; }
-  62% { scale: .94 1.05; }
+  .lens.gliding::before, .lens.gliding::after {
+    transform: scale(1.45, 1.18);
+    transition-duration: .11s, .075s;
+  }
+  .lens.gliding::before { opacity: .14; }
+  .lens.gliding::after { opacity: 1; }
 }
 
 html[data-ui-liquid-perf='balanced'] .lens::after {
@@ -147,7 +152,7 @@ html[data-ui-liquid-perf='balanced'] .lens::after {
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .rail { background: #78879e; }
-  .lens::before, .pressing .lens::before { background: white; opacity: 1; }
+  .lens::before, .pressing .lens::before, .lens.gliding::before { background: white; opacity: 1; }
   .lens::after { display: none; }
 }
 

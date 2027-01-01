@@ -140,6 +140,19 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
   const panel = await settingsPanel.boundingBox()
   assert.ok(panel.y + panel.height <= (await dock.boundingBox()).y)
   const before = await toggle.isChecked()
+  // A short tap has no intermediate pointermove. It must still lift the
+  // lens, and rapid reversals must settle on the last requested value.
+  const crossing = await toggle.evaluate(async el => {
+    el.click()
+    await Promise.resolve()
+    const lens = el.closest('.glass-switch').querySelector('.lens')
+    const gliding = lens.classList.contains('gliding')
+    el.click()
+    return gliding
+  })
+  assert.ok(crossing)
+  await page.waitForFunction(() => !document.querySelector('#notify-settings-sheet .lens.gliding'))
+  assert.equal(await toggle.isChecked(), before)
   await toggle.scrollIntoViewIfNeeded()
   const box = await toggle.boundingBox()
   const x = box.x + box.width / 2
