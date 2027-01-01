@@ -34,9 +34,9 @@ export function useGlassKit(options: {
   const renderer = computed(() => enabled.value ? kit.value : null)
   provide(glassKey, { renderer, fail })
 
-  watch(() => liquid.active, (active, _, cleanup) => {
+  watch([() => liquid.active, () => settings.visualEffects], ([active, effects], _, cleanup) => {
     if (!active) return
-    performanceGuard = attachLiquidGlassPerfGuard(value => { balanced.value = value })
+    performanceGuard = attachLiquidGlassPerfGuard(value => { balanced.value = value }, effects === 'auto')
     cleanup(() => {
       performanceGuard?.detach()
       performanceGuard = undefined

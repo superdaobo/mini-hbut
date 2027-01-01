@@ -8,22 +8,24 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function setup() {
+function setup(automatic = true) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   const attributes = new Map([['data-ui-liquid', 'on']])
   const change = vi.fn()
   let interval = 40
-  vi.stubGlobal('document', { documentElement: {
+  const control = vi.fn<() => object | null>(() => null)
+  const sheet = vi.fn<() => object | null>(() => null)
+  vi.stubGlobal('document', { querySelector: sheet, documentElement: {
     getAttribute: (key: string) => attributes.get(key) ?? null,
     setAttribute: (key: string, value: string) => attributes.set(key, value),
     removeAttribute: (key: string) => attributes.delete(key)
   } })
   vi.stubGlobal('window', Object.assign(new EventTarget(), {
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, closest: control,
     requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), interval),
     cancelAnimationFrame: clearTimeout
   }))
-  const guard = attachLiquidGlassPerfGuard(change)
+  const guard = attachLiquidGlassPerfGuard(change, automatic)
   detach = guard.detach
   const send = (type: string, pointerId = 7) => {
     window.dispatchEvent(Object.assign(new Event(type), { button: 0, isPrimary: true, pointerId }))
@@ -33,7 +35,7 @@ function setup() {
     send('wheel')
     vi.advanceTimersByTime(640)
   }
-  return { send, sample, change, attributes, isIdle: guard.isIdle }
+  return { send, sample, change, control, sheet, attributes, isIdle: guard.isIdle }
 }
 
 describe('liquid glass performance guard', () => {
@@ -75,6 +77,48 @@ describe('liquid glass performance guard', () => {
     expect(change.mock.calls).toEqual([[true], [false]])
     expect(attributes.has('data-ui-liquid-perf')).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('counts page gestures, not presses inside a sheet or a switch drag', () => {
+    const { send, sample, change, control } = setup()
+    control.mockReturnValue({})
+    send('touchmove')
+    expect(vi.getTimerCount()).toBe(0)
+    sample()
+    sample()
+    expect(change).not.toHaveBeenCalled()
+    control.mockReturnValue(null)
+    sample()
+    expect(change).not.toHaveBeenCalled()
+    sample()
+    expect(change).toHaveBeenCalledWith(true)
+  })
+
+  it('does not repaint an open sheet when a previous scroll finishes', () => {
+    const { send, sample, change, sheet } = setup()
+    send('pointerdown')
+    sample()
+    sample()
+    sheet.mockReturnValue({})
+    send('pointerup')
+    vi.advanceTimersByTime(600)
+    expect(change).not.toHaveBeenCalled()
+    sheet.mockReturnValue(null)
+    sample()
+    expect(change).not.toHaveBeenCalled()
+    sample()
+    expect(change).toHaveBeenCalledWith(true)
+  })
+
+  it('keeps gesture tracking but never downgrades an explicit standard setting', () => {
+    const { send, sample, change, isIdle } = setup(false)
+    send('touchmove')
+    expect(isIdle()).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    sample()
+    sample()
+    expect(isIdle()).toBe(true)
+    expect(change).not.toHaveBeenCalled()
   })
 
   it('never changes the renderer in the middle of a wheel gesture or after teardown', () => {

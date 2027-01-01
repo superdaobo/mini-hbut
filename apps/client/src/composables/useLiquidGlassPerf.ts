@@ -1,11 +1,11 @@
 /**
  * Liquid Glass 交互期轻量 FPS 守卫：
  * - 空闲时完全不跑 rAF（零额外功耗）；
- * - 仅在用户触摸滚动或切页触发后的短窗口（600ms）采样帧间隔；
+ * - 仅在自动模式下，对页面滚动手势触发后的短窗口（600ms）采样。
  * - 两个采样窗口内各有至少 35% 的帧间隔超过 26ms 时切换到 balanced，减少底栏滤镜和高光开销。
  * - 三个窗口的慢帧占比均不超过 10% 后恢复。中间区间不改变计数。
  */
-export const attachLiquidGlassPerfGuard = (onBalanced?: (balanced: boolean) => void) => {
+export const attachLiquidGlassPerfGuard = (onBalanced?: (balanced: boolean) => void, automatic = true) => {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return { isIdle: () => true, detach: () => {} }
   }
@@ -34,6 +34,12 @@ export const attachLiquidGlassPerfGuard = (onBalanced?: (balanced: boolean) => v
     }
     const value = wanted
     wanted = null
+    // The preceding page may still have a pending downgrade when its
+    // dialog opens. Never swap renderers under a visible sheet.
+    if (document.querySelector('[data-sheet-entry]')) {
+      consecutiveSlowWindows = consecutiveSmoothWindows = 0
+      return
+    }
     const root = document.documentElement
     if (root.getAttribute('data-ui-liquid') !== 'on' ||
         (root.getAttribute('data-ui-liquid-perf') === 'balanced') === value) return
@@ -101,8 +107,12 @@ export const attachLiquidGlassPerfGuard = (onBalanced?: (balanced: boolean) => v
     rafId = window.requestAnimationFrame(tick)
   }
 
-  const onInteraction = () => {
+  const onInteraction = (event: Event) => {
     activity()
+    if (!automatic || sampling) return
+    // A dragged switch or tab does not measure scrolling performance.
+    const target = event.target as Element | null
+    if (target?.closest?.('[data-sheet-entry], [role="switch"], [role="slider"], [role="tablist"], .glass-choices')) return
     startSample()
   }
 
