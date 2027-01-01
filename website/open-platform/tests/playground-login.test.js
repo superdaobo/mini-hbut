@@ -26,8 +26,9 @@ async function fixture(t, modern) {
   let probes = 0, logouts = 0
   // 联调时可只读加载另一工作树的 SDK，默认验证本仓版本。
   const sdk = await readFile(process.env.PLAYGROUND_TEST_SDK || new URL('../src/browser.js', import.meta.url))
+  const home = await readFile(new URL(modern ? '../playground/public/arcade/index.html' : '../playground/public/index.html', import.meta.url))
   app.get('/assets/campus-sdk.js', (_req, res) => res.type('js').send(sdk))
-  app.get(['/auth/callback', '/'], (_req, res) => res.sendFile((modern ? 'arcade/' : '') + 'index.html', { root }))
+  app.get(['/auth/callback', '/'], (_req, res) => res.type('html').send(home))
   app.get('/auth/session', async (_req, res) => {
     probes++
     if (state.hold) await state.hold
