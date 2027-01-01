@@ -46,12 +46,19 @@ function configuration(options) {
 }
 
 export async function createProvider(options) {
+  return buildProvider(options, false)
+}
+
+async function buildProvider(options, business) {
   const c = configuration(options)
   const clientAuth = oidc.ClientSecretPost(c.clientSecret)
   const config = await oidc.discovery(c.issuer, c.clientId,
     { client_secret: c.clientSecret, id_token_signed_response_alg: 'RS256' },
     clientAuth, c.local ? { execute: [oidc.allowInsecureRequests] } : undefined)
   const metadata = config.serverMetadata()
+  if (business && metadata.userinfo_endpoint !== c.issuer.origin + '/userinfo') {
+    throw new Error('Unexpected UserInfo endpoint')
+  }
   for (const endpoint of ['authorization_endpoint', 'token_endpoint', 'jwks_uri']) {
     if (!metadata[endpoint] || exactHttps(metadata[endpoint], endpoint, c.local).origin !== c.issuer.origin) {
       throw new Error('Unexpected OIDC endpoint origin: ' + endpoint)
@@ -79,7 +86,7 @@ export async function createProvider(options) {
     async start(tx) {
       return oidc.buildAuthorizationUrl(config, {
         redirect_uri: c.redirectUri,
-        scope: 'openid',
+        scope: business ? tx.scopes.join(' ') : 'openid',
         response_type: 'code',
         state: tx.state,
         nonce: tx.nonce,
@@ -88,11 +95,23 @@ export async function createProvider(options) {
       }).href
     },
     async complete(callback, tx) {
+      const started = Date.now()
       const tokens = await oidc.authorizationCodeGrant(config, callback, {
         pkceCodeVerifier: tx.verifier, expectedState: tx.state, expectedNonce: tx.nonce, idTokenExpected: true
       })
       const claims = tokens.claims()
       if (!claims) throw new Error('ID token missing')
+      // 仅普通应用的内部适配器需要短令牌，旧版公开 provider 仍不返回令牌。
+      if (business) {
+        if (!Number.isSafeInteger(tokens.expires_in) || tokens.expires_in <= 0 ||
+            tokens.expires_in > 300 || typeof tokens.scope !== 'string' ||
+            tokens.token_type?.toLowerCase() !== 'bearer' || !tokens.access_token) {
+          throw new Error('Invalid access grant')
+        }
+        const scopes = tx.scopes.filter(scope => tokens.scope.split(' ').includes(scope))
+        if (!scopes.includes('openid')) throw new Error('Missing openid scope')
+        return { claims, token: tokens.access_token, scopes, deadline: started + tokens.expires_in * 1000 }
+      }
       let gameGrant
       if (c.playground === true) {
         if (typeof tokens.game_access_token !== 'string') throw new Error('Game authorization missing')
@@ -443,4 +462,273 @@ export async function createCampusAuth(options, provider) {
   })
   // 认证中间件：只给服务端业务；绝不将 req.campus 整体 JSON 化。
   return { router, requireSession, requireOrigin, sessionFor, sessionById, resolveSession, destroySession, origin: c.origin }
+}
+
+const businessScopes = ['openid', 'display_profile', 'profile_bio']
+const digest = value => createHash('sha256').update(value).digest('hex')
+
+// 目标仅由服务端配置的应用路径决定。禁止认证路由、二次解码及路径规范化绕出目录。
+function returnPath(value, base, origin) {
+  if (typeof value !== 'string' || value.length > 2048 || !value.startsWith('/') ||
+      /[\\\x00-\x1f\x7f]/.test(value)) return null
+  const path = value.split(/[?#]/, 1)[0]
+  if (/\/\/|%(?:2f|5c|25|0[ad])|(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path)) return null
+  const url = new URL(value, origin)
+  let decoded
+  try { decoded = decodeURIComponent(url.pathname) } catch { return null }
+  if (url.origin !== origin || /^\/auth(?:\/|$)/i.test(decoded) || /[\x00-\x1f\x7f]/.test(decoded) ||
+      (base !== '/' && url.pathname !== base && !url.pathname.startsWith(base + '/'))) return null
+  for (const name of ['auth', 'code', 'state', 'error', 'error_description', 'access_token', 'id_token']) {
+    if (url.searchParams.has(name)) url.searchParams.delete(name)
+  }
+  if (url.hash.startsWith('#auth=')) url.hash = ''
+  return url.pathname + url.search + url.hash
+}
+
+async function platform(origin, token, logout = false) {
+  const response = await fetch(origin + (logout ? '/oidc/open-sdk/logout' : '/userinfo'), {
+    method: logout ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(4000),
+    headers: { authorization: 'Bearer ' + token, accept: 'application/json',
+      ...(logout && { 'content-type': 'application/json' }) },
+    ...(logout && { body: '{}' })
+  })
+  if (response.status === 401 || (logout && response.ok)) {
+    await response.body?.cancel()
+    return null
+  }
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new Error('Platform unavailable')
+  }
+  return response.json()
+}
+
+// 不持久化资料，也不把平台返回的其他字段透传给应用。
+async function currentIdentity(origin, s) {
+  const info = await platform(origin, s.token)
+  if (!info || info.sub !== s.open_id || info.app_approval !== true ||
+      info.hbut_verification_method !== 'school_verify' ||
+      info.hbut_verified_at !== s.verification.verified_at ||
+      info.hbut_approved_at !== s.verification.approved_at ||
+      !Array.isArray(info.granted_scopes) || !info.granted_scopes.includes('openid')) return null
+  const granted_scopes = s.scopes.filter(scope => info.granted_scopes.includes(scope))
+  const profile = {}
+  for (const key of ['nickname', 'avatar_url', 'bio']) {
+    if (granted_scopes.includes(key === 'bio' ? 'profile_bio' : 'display_profile') &&
+        typeof info.profile?.[key] === 'string') profile[key] = info.profile[key]
+  }
+  return { open_id: s.open_id, verification: s.verification, granted_scopes,
+    ...(Object.keys(profile).length ? { profile } : {}) }
+}
+
+// 同一个浏览器的事务和会话共用一个原子记录。登录成功轮换凭据，旧请求不能覆盖新账号。
+function records(store, namespace) {
+  const key = id => 'mhbut:' + namespace + ':' + id
+  const ttl = row => Math.ceil(Math.max(row.tx?.expires ?? 0, row.session?.idle ?? 0,
+    row.pendingLogout?.max ?? 0) - Date.now())
+  async function read(handle) {
+    if (!handle) return null
+    const raw = await store.read(key(handle.id))
+    if (raw === null) return null
+    const row = JSON.parse(raw)
+    return row.proof === digest(handle.secret) && ttl(row) > 0 ? { raw, row } : null
+  }
+  async function edit(handle, change) {
+    for (let retry = 0; retry < 5; retry++) {
+      const entry = await read(handle)
+      if (!entry) return null
+      const { row, raw } = entry
+      if (!change(row)) return null
+      const ms = ttl(row)
+      const next = ms > 0 ? JSON.stringify(row) : null
+      if (await store.compareAndSet(key(handle.id), raw, next, Math.max(1, ms))) return row
+    }
+    throw new Error('Busy store')
+  }
+  async function create(tx) {
+    const id = opaque(), secret = opaque()
+    const row = { proof: digest(secret), tx }
+    if (!await store.compareAndSet(key(id), null, JSON.stringify(row), ttl(row))) {
+      throw new Error('Record unavailable')
+    }
+    return { id, secret }
+  }
+  return { read, edit, create }
+}
+
+/** 普通机密客户端。store 必须跨实例强一致，禁止用进程缓存代替。 */
+export async function createNodeAuth(options) {
+  options = { ...options }
+  const c = configuration(options)
+  const path = c.appPath ?? '/'
+  const base = path === '/' ? path : path.replace(/\/$/, '')
+  if (c.playground || path.includes('//') || !/^\/(?:[\w~-]+(?:\/[\w~-]+)*)?$/.test(base) ||
+      returnPath(base, base, c.origin) !== base || typeof c.store?.read !== 'function' ||
+      typeof c.store?.compareAndSet !== 'function') throw new Error('Invalid application path or store')
+  const namespace = digest(JSON.stringify([c.issuer.href, c.clientId, c.origin, base]))
+  const db = records(c.store, namespace)
+  const name = (c.secure ? '__Host-' : '') + 'mhbut-app-' + namespace.slice(0, 20)
+  const cookie = { path: '/', httpOnly: true, sameSite: 'lax', secure: c.secure }
+  function handle(req) {
+    const value = cookies(req).get(name)
+    if (!value || !/^[\w-]{43}\.[\w-]{43}$/.test(value)) return null
+    const [id, secret] = value.split('.')
+    return { id, secret }
+  }
+  function setHandle(res, h) {
+    res.cookie(name, h.id + '.' + h.secret, { ...cookie, maxAge: Math.max(c.sessionMaxTtlMs, MAX_AGE) })
+  }
+  // 已建立的会话只需 UserInfo；冷启动或发现服务暂时故障不能阻断本地退出。
+  let provider
+  const oidcClient = () => provider ??= buildProvider(options, true).catch(err => {
+    provider = undefined
+    throw err
+  })
+  const router = express.Router()
+  const unavailable = res => error(res, 503, 'SERVICE_UNAVAILABLE')
+  const requireOrigin = (req, res, next) => req.get('origin') === c.origin
+    ? next() : error(res, 403, 'ORIGIN_REJECTED')
+  router.use(noCache)
+  router.post('/login', requireOrigin, express.json({ limit: '4kb' }), async (req, res) => {
+    const requested = req.body?.scopes ?? []
+    if (!Array.isArray(requested) || requested.some(scope => !businessScopes.includes(scope))) {
+      return error(res, 400, 'INVALID_SCOPES')
+    }
+    const scopes = [...new Set(['openid', ...requested])]
+    const target = returnPath(req.body?.return_to ?? base, base, c.origin)
+    if (!target) return error(res, 400, 'INVALID_RETURN_TO')
+    const auto = req.query.reuse !== undefined
+    if (auto && cookies(req).get(name) === 'out') return error(res, 401, 'LOGGED_OUT')
+    const h = handle(req)
+    const prior = (await db.read(h))?.row
+    if (prior?.pendingLogout) return error(res, 409, 'LOGOUT_PENDING')
+    if (auto && prior?.tx?.expires > Date.now() && !prior.tx.busy && prior.tx.target === target &&
+        prior.tx.scopes.join(' ') === scopes.join(' ')) return res.json({ authorization_url: prior.tx.url })
+    const tx = { target, scopes, state: oidc.randomState(), nonce: oidc.randomNonce(),
+      verifier: oidc.randomPKCECodeVerifier(), expires: Date.now() + MAX_AGE }
+    tx.url = await (await oidcClient()).start(tx)
+    if (prior) {
+      if (!await db.edit(h, row => {
+        if (row.pendingLogout) return false
+        row.tx = tx
+        return true
+      })) return error(res, 409, 'LOGIN_CHANGED')
+      setHandle(res, h)
+    } else {
+      setHandle(res, await db.create(tx))
+    }
+    return res.json({ authorization_url: tx.url })
+  })
+
+  router.get('/callback', async (req, res) => {
+    const h = handle(req)
+    const callback = new URL(c.redirectUri)
+    callback.search = new URL(req.originalUrl, c.origin).search
+    const q = callback.searchParams
+    const state = q.getAll('state').length === 1 && q.get('state')
+    const fail = (target = base, reason = 'failed') => {
+      const url = new URL(target, c.origin)
+      url.searchParams.set('auth', reason)
+      return res.redirect(303, url.pathname + url.search + url.hash)
+    }
+    if (!state) return fail()
+    const row = (await db.read(h))?.row
+    const s = row?.session
+    if (s?.state === state && s.idle > Date.now()) return res.redirect(303, s.target)
+    if (row?.tx?.state !== state) return fail()
+    const valid = !q.has('error') && q.getAll('code').length === 1 && q.get('code')
+    // 先抢占再换票。其他实例重放回调不能再次消费 code 或清除 Cookie。
+    const locked = await db.edit(h, current => {
+      const tx = current.tx
+      if (tx?.state !== state || tx.busy || tx.expires <= Date.now()) return false
+      if (valid) tx.busy = true
+      else delete current.tx
+      return true
+    })
+    if (!locked) return fail()
+    if (!valid) return fail(row.tx.target, q.has('error') ? 'denied' : 'failed')
+    const { tx } = locked
+    try {
+      const { claims, token, scopes, deadline } = await (await oidcClient()).complete(callback, tx)
+      const now = Date.now()
+      const identity = readApproval(claims, now)
+      const expires = Math.min(identity.expires, deadline)
+      const max = Math.min(expires, now + c.sessionMaxTtlMs)
+      const session = { ...identity, expires, state, target: tx.target, token, scopes, max,
+        idle: Math.min(max, now + c.sessionIdleTtlMs) }
+      if (!await currentIdentity(c.issuer.origin, session)) return fail(tx.target)
+      const secret = opaque()
+      if (!await db.edit(h, current => {
+        if (current.tx?.state !== state || tx.expires <= Date.now() || session.idle <= Date.now()) return false
+        delete current.tx
+        current.proof = digest(secret)
+        current.session = session
+        return true
+      })) return fail(tx.target)
+      setHandle(res, { id: h.id, secret })
+      return res.redirect(303, tx.target)
+    } catch {
+      return fail(tx.target)
+    }
+  })
+
+  async function resolve(req) {
+    const h = handle(req)
+    const session = (await db.read(h))?.row.session
+    if (!session || session.idle <= Date.now()) return null
+    const identity = await currentIdentity(c.issuer.origin, session)
+    // 复核期间可能已退出、换号或过期。写回必须再次核对当前版本及期限。
+    const updated = await db.edit(h, row => {
+      const now = Date.now()
+      if (row.session?.state !== session.state || row.session.idle <= now) return false
+      if (!identity) delete row.session
+      else row.session.idle = Math.min(now + c.sessionIdleTtlMs, session.max)
+      return true
+    })
+    const active = updated?.session
+    if (!active || active.idle <= Date.now()) return null
+    return { ...identity, authenticated: true,
+      heartbeat_interval_ms: Math.min(60_000, c.heartbeatIntervalMs, Math.floor(c.sessionIdleTtlMs / 2)),
+      session_expires_at: new Date(active.idle).toISOString(), idle_expires_at: new Date(active.idle).toISOString(),
+      max_expires_at: new Date(active.max).toISOString() }
+  }
+  async function requireSession(req, res, next) {
+    res.set('Cache-Control', 'no-store')
+    try {
+      req.campus = await resolve(req)
+    } catch {
+      return unavailable(res)
+    }
+    if (!req.campus) return error(res, 401, 'APP_APPROVAL_REQUIRED')
+    next()
+  }
+  router.get('/session', async (req, res) => res.json(await resolve(req) ?? { authenticated: false }))
+  router.post('/heartbeat', requireOrigin, requireSession, (req, res) => res.json({ ok: true, ...req.campus }))
+  router.post('/logout', requireOrigin, async (req, res) => {
+    const h = handle(req)
+    // 先关闭本地访问。平台暂不可用时仅保留重试所需信息，不能再读取资料。
+    const row = await db.edit(h, current => {
+      if (current.session) {
+        const { token, expires } = current.session
+        current.pendingLogout = { token, max: expires }
+      }
+      delete current.session
+      delete current.tx
+      return true
+    })
+    if (row?.pendingLogout) {
+      await platform(c.issuer.origin, row.pendingLogout.token, true)
+      await db.edit(h, current => {
+        delete current.pendingLogout
+        return true
+      })
+    }
+    res.cookie(name, 'out', { ...cookie, maxAge: 365 * 86400_000 })
+    return res.json({ authenticated: false })
+  })
+  router.use((err, _req, res, _next) => {
+    if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') return error(res, 400, 'BAD_REQUEST')
+    return unavailable(res)
+  })
+  return { router, requireSession, requireOrigin, origin: c.origin }
 }
