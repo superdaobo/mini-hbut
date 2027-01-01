@@ -1,20 +1,26 @@
 {
   "name": "@mini-hbut/campus-sdk",
-  "version": "0.1.0",
+  "version": "2.0.0-rc.1",
   "type": "module",
-  "description": "Mini-HBUT campus login SDK and independently deployed first-party Playground reference",
+  "description": "Mini-HBUT campus login SDK for browsers and Node.js",
+  "types": "./src/browser.d.ts",
   "exports": {
-    "./browser": "./src/browser.js",
+    ".": {
+      "types": "./src/browser.d.ts",
+      "default": "./src/browser.js"
+    },
+    "./browser": {
+      "types": "./src/browser.d.ts",
+      "default": "./src/browser.js"
+    },
     "./server": "./src/server.js"
   },
   "files": [
     "src/browser.js",
+    "src/browser.d.ts",
     "src/server.js",
-    "README.md",
-    "DEPLOYMENT.md",
-    "VERIFICATION.md",
     "LICENSE",
-    "examples/club"
+    "examples/browser"
   ],
   "engines": {
     "node": ">=22.15"
