@@ -2,6 +2,7 @@ import { createSSRApp, effectScope, nextTick, reactive, shallowRef } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import GlassSwitch from './GlassSwitch.vue'
+import { stepSwitch } from './useSwitchMotion'
 import { useSwitchGesture } from './useSwitchGesture'
 
 function mount() {
@@ -37,7 +38,45 @@ describe('通知开关', () => {
       expect(html).toContain(attr)
     }
   })
-  it('横向越过中点才改变，释放后的点击不能反向切回', async () => {
+  it('按下和移动有各自的惯性，反向轻点时保留当前速度并最终停帧', () => {
+    const slide = { x: 0, v: 0 }, lens = { x: 0, v: 0 }
+    const step = (checked: boolean, drag: number | null = null) => stepSwitch(slide, lens, checked, drag, 1 / 60)
+    for (let i = 0; i < 6; i++) step(true)
+    expect(slide.x).toBeGreaterThan(.4)
+    expect(slide.x).toBeLessThan(.72)
+    expect(lens.x).toBeGreaterThan(.55)
+    const previous = slide.x
+    step(false)
+    expect(slide.x).toBeGreaterThan(previous)
+    for (let i = 0; i < 60; i++) step(false, .35)
+    expect(slide.x).toBeCloseTo(.35)
+    expect(lens.x).toBeCloseTo(1)
+    for (let i = 0; i < 90; i++) step(false)
+    expect(step(false)).toBe(false)
+    expect(slide.x).toBe(0)
+    expect(lens.x).toBe(0)
+  })
+
+  it('短距离快拨按方向吸附，慢拖和停住后释放按中点判定', async () => {
+    const { scope, fire, props, change } = mount()
+    fire('pointerdown', { timeStamp: 10 })
+    fire('pointerup', { clientX: 7, timeStamp: 40 })
+    expect(props.checked).toBe(true)
+    await nextTick()
+    fire('pointerdown', { timeStamp: 200 })
+    fire('pointermove', { clientX: -7, timeStamp: 225 })
+    fire('pointerup', { clientX: -7, timeStamp: 530 })
+    fire('pointerdown', { timeStamp: 650 })
+    fire('pointerup', { clientX: -7, timeStamp: 760 })
+    expect(change).toHaveBeenCalledTimes(1)
+    fire('pointerdown', { timeStamp: 900 })
+    fire('pointermove', { clientX: -7, timeStamp: 925 })
+    fire('pointerup', { clientX: -9, timeStamp: 945 })
+    expect(props.checked).toBe(false)
+    scope.stop()
+  })
+
+  it('无速度信息时横向越过中点才改变，释放后的点击不能反向切回', async () => {
     const { scope, fire, props, change, position } = mount()
     fire('pointerdown')
     fire('pointermove', { clientX: 16 })
