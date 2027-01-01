@@ -21,12 +21,19 @@ async function swipe(page, track, from, to, during, cancel = false) {
 // Exercise the actual shipped shaders on a demo account, independently of
 // the no-WebGL and reduced-transparency cases in liquid_material_smoke.
 export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
-  // GlassLayer clears its ready flag briefly while switching capture mode.
-  // The actual controls must stay mounted and accessible through the switch.
   const bar = $('.kit-dock [role=tablist]')
   await $('.kit-dock [role=tablist][data-glass-ready]').waitFor()
   const tabs = bar.getByRole('tab')
   const initialBar = await bar.elementHandle()
+  // 在滚动和切页之间也要保持第一张画布。只等最终静止帧会漏掉中途的白闪。
+  const continuity = await bar.evaluateHandle(el => {
+    const canvas = el.querySelector('canvas')
+    const state = { resets: 0, canvas, observer: new MutationObserver(entries => {
+      for (const entry of entries) if (entry.oldValue !== null) state.resets++
+    }) }
+    state.observer.observe(el, { attributes: true, attributeOldValue: true, attributeFilter: ['data-glass-ready'] })
+    return state
+  })
   assert.equal(await tabs.count(), 4)
   await $('.home-search-pill[data-glass-ready]').waitFor()
   await $('.home-weather-pill[data-glass-ready]').waitFor()
@@ -112,11 +119,20 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
   await selected(3)
   await shot('glass-me')
   await $('.app-shell[data-dock-underlap]').waitFor()
+  await page.mouse.move(box.x + box.width / 2, box.y - 140)
+  await page.mouse.wheel(0, 120)
+  await page.waitForFunction(() => document.querySelector('.app-shell').scrollTop > 0)
+  await page.waitForTimeout(200)
   await $('.app-shell').evaluate(el => { el.scrollTop = el.scrollHeight })
   await $('.app-shell[data-dock-underlap]').waitFor({ state: 'hidden' })
   await shot('glass-me-bottom')
   await tab(0, '.dashboard-root')
   await selected(0)
+  assert.deepEqual(await continuity.evaluate(({ resets, canvas, observer }) => {
+    observer.disconnect()
+    return [resets, canvas.isConnected, canvas.width > 1]
+  }), [0, true, true], 'Scrolling and changing tabs should not clear the glass layer')
+  await continuity.dispose()
   for (const [key, idx] of [['End', 3], ['ArrowLeft', 2], ['Home', 0]]) {
     if (key === 'End') await tabs.first().focus()
     await page.keyboard.press(key)

@@ -29,11 +29,9 @@ export function available() {
 // when a small control is over a mostly white page.
 const clearOptics = { bevel: 0.78, rim: 0.92, shadow: 0.6, saturation: 1.08, refraction: 1.08 }
 
-function TabBar({ state, panels, live, underlap }: {
+function TabBar({ state, panels }: {
   state: DockState
   panels: HTMLElement
-  live: boolean
-  underlap: boolean
 }) {
   const active = MAIN_TABS.find(tab => tab === state.active) ?? 'home'
   const items = MAIN_TABS.map(value => ({
@@ -43,7 +41,7 @@ function TabBar({ state, panels, live, underlap }: {
   }))
   return <GlassTabBar
     aria-label={state.label} items={items} value={active} onValueChange={state.select}
-    surface="liquid" lens="liquid" live={live} tint={0.06} blur={underlap ? 9 : 1.5}
+    surface="liquid" lens="liquid" tint={0.06} blur={5}
     optics={clearOptics} style={{ width: '100%' }}
   >
     {/* Keep the scroll host out of React. Only the current panel owns it in the accessibility tree. */}
@@ -57,20 +55,11 @@ function TabBar({ state, panels, live, underlap }: {
 export function mountDock(host: HTMLElement, panels: HTMLElement, failed: () => void) {
   const release = trackGesture(host)
   const root = createRoot(host, { onUncaughtError: failed })
-  let current: DockState
-  let moving = false
-  let covered = false
-  const render = () => root.render(<TabBar state={current} panels={panels} live={moving} underlap={covered} />)
   const shell = document.getElementById('app-view-content')
-  const disconnect = shell && observeDockScene(shell, (live, underlap) => {
-    moving = live
-    covered = underlap
-    render()
-  })
+  const disconnect = shell && observeDockScene(shell, host)
   return {
     render(state: DockState) {
-      current = state
-      flushSync(render)
+      flushSync(() => root.render(<TabBar state={state} panels={panels} />))
     },
     dispose() {
       release()

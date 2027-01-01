@@ -55,6 +55,11 @@ html[data-ui-liquid='on'] .kit-dock [role='tablist']:not([data-glass-ready]) {
 .kit-dock [role='tab'] {
   touch-action: pan-y;
 }
+/* 指针拖过标签时只显示跟手的透镜。按键后组件会移除该标志，恢复焦点环。 */
+html[data-ui-liquid='on'] .kit-dock [data-glass-pointed] [role='tab']:focus {
+  outline: none;
+  box-shadow: none;
+}
 html[data-ui-nav='pill'] .kit-dock [data-glass-highlight] {
   background: var(--pill-tint);
   box-shadow: inset 0 0 0 1.5px var(--pill-ink);
