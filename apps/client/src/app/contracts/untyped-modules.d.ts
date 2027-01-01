@@ -150,6 +150,7 @@ declare module '*/usage_tracker.js' {
 }
 
 declare module '*/usage_uploader.js' {
+  export function fetchRemotePersonalUsageSummary(studentId: string): Promise<unknown>
   export function runUsageStatsUpload(input?: {
     studentId?: string
     reason?: string

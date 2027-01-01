@@ -30,11 +30,14 @@ import { buildScheduleVisibilityCloudSnapshot } from './schedule_visibility'
 
 export const buildAutoUploadSignature = async (
   studentId: unknown,
-  latestGrades: unknown = []
+  latestGrades: unknown = [],
+  isCurrent = () => true
 ): Promise<{ version: string; signature: string; payload: Record<string, unknown> }> => {
   const sid = toSafeText(studentId)
   const clientSnapshot = await buildClientSnapshot()
+  if (!isCurrent()) throw new Error('云同步已停止')
   const personalEvents = await fetchAllPersonalEvents(sid)
+  if (!isCurrent()) throw new Error('云同步已停止')
   const signaturePayload = {
     schema: SYNC_SCHEMA_VERSION,
     sid,
@@ -77,6 +80,7 @@ export const resolveAutoUploadReason = (
 export const buildSyncPayload = async (
   studentId: unknown,
   options: {
+    isCurrent?: () => boolean
     latestGrades?: unknown
     includeCustomCourses?: boolean
     includePersonalEvents?: boolean
@@ -92,11 +96,17 @@ export const buildSyncPayload = async (
   const includePersonalEvents = options?.includePersonalEvents !== false
   const includeAcademic = options?.includeAcademic !== false
   const includeSettings = options?.includeSettings !== false
+  const checkSession = () => {
+    if (options.isCurrent && !options.isCurrent()) throw new Error('云同步已停止')
+  }
   const clientSnapshot = await buildClientSnapshot()
+  checkSession()
   const notifySnapshot = buildNotifySnapshot(sid)
   const settingsSnapshot = buildSettingsSnapshot()
   const courses = includeCustomCourses ? await fetchAllCustomCourses(sid) : undefined
+  checkSession()
   const personalEvents = includePersonalEvents ? await fetchAllPersonalEvents(sid) : []
+  checkSession()
   const academicSnapshot = includeAcademic ? buildAcademicSnapshot(sid, options?.latestGrades) : undefined
   const academic = (pruneValue(academicSnapshot) || {}) as Record<string, unknown>
   // 已成功读取的空考试列表是快照，不同于未缓存该学期。
@@ -128,7 +138,7 @@ export const buildSyncPayload = async (
 export const primeAcademicCaches = async (
   studentId: unknown,
   seedGrades: unknown[] = [],
-  options: { skipSemesterRankingWarmup?: boolean } = {}
+  options: { skipSemesterRankingWarmup?: boolean; isCurrent?: () => boolean } = {}
 ): Promise<unknown[]> => {
   const sid = toSafeText(studentId)
   let grades = Array.isArray(seedGrades) ? seedGrades : []
@@ -138,11 +148,14 @@ export const primeAcademicCaches = async (
   const teacherMode = isTeacherRoleValue(readLoginRole())
   const skipSemesterRankingWarmup = options?.skipSemesterRankingWarmup !== false
   const semesters = skipSemesterRankingWarmup ? [] : await fetchSemestersForSync(sid)
+  const isCurrent = options.isCurrent ?? (() => true)
+  if (!isCurrent()) return []
   let authoritativeGrades: unknown[] | null = null
   if (!teacherMode) {
     try {
       if (!grades.length) {
         const gradeRes = await axios.post(`${API_BASE}/v2/quick_fetch`, { student_id: sid })
+        if (!isCurrent()) return []
         const gradeData = asRecord(gradeRes?.data)
         if (gradeData.success && Array.isArray(gradeData.data)) {
           grades = gradeData.data as unknown[]
@@ -155,9 +168,11 @@ export const primeAcademicCaches = async (
       // ignore
     }
   }
+  if (!isCurrent()) return []
   if (!teacherMode) {
     try {
       const studentInfoRes = await axios.post(`${API_BASE}/v2/student_info`, { student_id: sid })
+      if (!isCurrent()) return []
       if (asRecord(studentInfoRes?.data).success) {
         setCachedData(`studentinfo:${sid}`, studentInfoRes.data)
         setCachedData(`student_info:${sid}`, studentInfoRes.data)
@@ -166,8 +181,10 @@ export const primeAcademicCaches = async (
       // ignore
     }
   }
+  if (!isCurrent()) return []
   try {
     const scheduleRes = await axios.post(`${API_BASE}/v2/schedule/query`, { student_id: sid })
+    if (!isCurrent()) return []
     const scheduleData = asRecord(scheduleRes?.data)
     if (scheduleData.success) {
       setCachedData(`schedule:${sid}`, scheduleRes.data)
@@ -179,9 +196,11 @@ export const primeAcademicCaches = async (
   } catch {
     // ignore
   }
+  if (!isCurrent()) return []
   if (!teacherMode) {
     try {
       const examRes = await axios.post(`${API_BASE}/v2/exams`, { student_id: sid, semester: '' })
+      if (!isCurrent()) return []
       if (asRecord(examRes?.data).success) {
         setCachedData(`exams:${sid}:current`, examRes.data)
       }
@@ -189,9 +208,11 @@ export const primeAcademicCaches = async (
       // ignore
     }
   }
+  if (!isCurrent()) return []
   if (!teacherMode) {
     try {
       const allRankingRes = await axios.post(`${API_BASE}/v2/ranking`, { student_id: sid, semester: '' })
+      if (!isCurrent()) return []
       if (asRecord(allRankingRes?.data).success) {
         setCachedData(`ranking:${sid}`, allRankingRes.data)
         setCachedData(`ranking:${sid}:all`, allRankingRes.data)
@@ -203,6 +224,7 @@ export const primeAcademicCaches = async (
       // ignore
     }
   }
+  if (!isCurrent()) return []
   // 有教务权威列表（含空数组）时整表替换；否则仅用本地缓存拼快照（离线）。
   // 必须用 != null 判断：[] 为 truthy 但 empty authority 也应 clear，不能走并集回退。
   const gradesSnapshot = authoritativeGrades != null

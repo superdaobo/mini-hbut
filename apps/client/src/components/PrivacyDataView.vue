@@ -1,5 +1,6 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { canEnablePrivacyOptions, getPrivacyChoice, legacyPrivacyKeys, pendingWechatPause, setPrivacyChoice } from '../utils/privacy_options'
 import { openExternal } from '../utils/external_link'
 import {
   FEEDBACK_URL,
@@ -39,7 +40,7 @@ const clearLocalCaches = () => {
     const keys = []
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i)
-      if (!k) continue
+      if (!k || k === legacyPrivacyKeys.cloudSync) continue
       if (k.startsWith('cache:') || k.includes('_cache') || k.startsWith('hbu_cloud_sync')) {
         keys.push(k)
       }
@@ -92,15 +93,19 @@ const clearAllLocal = async () => {
   }
 }
 
-const disableCloudAndStats = () => {
+const options = computed(() => [
+  { key: 'cloudSync', label: t('privacy.cloud'), hint: t('privacy.cloudHint'), icon: 'cloud_sync' },
+  { key: 'usageStats', label: t('privacy.usage'), hint: t('privacy.usageHint'), icon: 'bar_chart' }
+].map(option => ({ ...option, enabled: getPrivacyChoice(option.key) === true })))
+
+const togglePrivacy = (option) => {
   try {
-    localStorage.setItem('hbu_cloud_sync_user_disabled', '1')
-    localStorage.setItem('hbu_usage_stats_user_disabled', '1')
-    message.value = t('privacy.toast.cloudDisabled')
-    showToast(message.value)
-  } catch (e) {
-    message.value = String(e?.message || e)
+    const saved = setPrivacyChoice(option.key, !option.enabled)
+    message.value = saved ? '' : t('privacy.saveFailed')
+  } catch {
+    message.value = t('privacy.saveFailed')
   }
+  if (message.value) showToast(message.value)
 }
 
 const exportLocalMeta = () => {
@@ -192,6 +197,25 @@ const exportLocalMeta = () => {
         <p class="muted">
           {{ t('privacy.control.intro') }}
         </p>
+        <p>{{ canEnablePrivacyOptions() ? t('privacy.scope') : t('privacy.unavailable') }}</p>
+        <div class="privacy-action-list">
+          <button
+            v-for="option in options" :key="option.key"
+            type="button" class="action-btn" role="switch"
+            :aria-checked="option.enabled" :aria-label="option.label" :aria-describedby="option.key"
+            :disabled="!!busy || (!option.enabled && !canEnablePrivacyOptions())"
+            @click="togglePrivacy(option)"
+          >
+            <span class="action-btn__icon material-symbols-outlined" aria-hidden="true">{{ option.icon }}</span>
+            <span class="link-btn__label">
+              {{ option.label }}
+              <span :id="option.key" class="option-hint muted">{{ option.hint }}</span>
+            </span>
+            <span class="option-state">{{ option.enabled ? t('privacy.on') : t('privacy.off') }}</span>
+          </button>
+        </div>
+        <p class="muted">{{ t('privacy.control.cloudDeletion') }}</p>
+        <p v-if="pendingWechatPause()" class="muted" role="status">{{ t('privacy.wechatPausePending') }}</p>
         <div class="privacy-action-list">
           <button type="button" class="action-btn" :disabled="!!busy" @click="clearLocalCaches">
             <span class="action-btn__icon material-symbols-outlined">cached</span>
@@ -205,18 +229,11 @@ const exportLocalMeta = () => {
             <span class="action-btn__icon material-symbols-outlined">delete_forever</span>
             <span>{{ t('privacy.action.clearAll') }}</span>
           </button>
-          <button type="button" class="action-btn" @click="disableCloudAndStats">
-            <span class="action-btn__icon material-symbols-outlined">cloud_off</span>
-            <span>{{ t('privacy.action.disableCloud') }}</span>
-          </button>
           <button type="button" class="action-btn" @click="exportLocalMeta">
             <span class="action-btn__icon material-symbols-outlined">download</span>
             <span>{{ t('privacy.action.exportMeta') }}</span>
           </button>
         </div>
-        <p class="muted">
-          {{ t('privacy.control.cloudDeletion') }}
-        </p>
       </section>
 
       <p v-if="message" class="status privacy-card--enter" style="--enter-delay: 160ms">{{ message }}</p>
@@ -354,6 +371,37 @@ const exportLocalMeta = () => {
 .link-btn__label {
   flex: 1;
   min-width: 0;
+}
+
+.option-hint {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.option-state {
+  flex-shrink: 0;
+  color: var(--ui-muted, #64748b);
+  text-align: center;
+}
+
+.option-state::before {
+  content: '';
+  display: block;
+  width: 36px;
+  height: 20px;
+  margin: 0 auto 4px;
+  border-radius: 10px;
+  background: radial-gradient(circle at 10px center, white 7px, transparent 8px) currentColor;
+}
+
+[aria-checked="true"] .option-state {
+  color: var(--ui-primary, #2563eb);
+}
+
+[aria-checked="true"] .option-state::before {
+  background-image: radial-gradient(circle at 26px center, white 7px, transparent 8px);
 }
 
 .link-btn__chev {

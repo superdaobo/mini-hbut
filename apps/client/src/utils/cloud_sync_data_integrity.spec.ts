@@ -29,6 +29,7 @@ import {
   setCloudSyncActiveAccount
 } from './cloud_sync.js'
 import { recordSyncedPersonalEvents } from './cloud_sync_events.js'
+import { setPrivacyChoice } from './privacy_options'
 
 const sid = '2024000000'
 const event = (id: string, title = id) => ({
@@ -51,6 +52,7 @@ beforeEach(() => {
     setItem: (name: string, value: string) => store.set(name, value),
     removeItem: (name: string) => store.delete(name)
   })
+  setPrivacyChoice('cloudSync', true)
 })
 afterEach(() => vi.unstubAllGlobals())
 

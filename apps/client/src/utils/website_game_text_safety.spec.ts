@@ -51,7 +51,10 @@ describe('安全随机（insecure-randomness）', () => {
 
     expect(source).toContain('randomHex')
     expect(source).toContain('crypto.getRandomValues')
-    expect(source).toMatch(/id = `device-\$\{Date\.now\(\)\}-\$\{randomHex\(8\)\}`/)
+    expect(source).toContain('device_id: session.id')
+    const privacy = readSource('src/utils/privacy_options.ts')
+    expect(privacy).toContain('crypto.getRandomValues(new Uint8Array(16))')
+    expect(privacy).not.toContain('Math.random')
     expect(source).toMatch(/return `evt-\$\{Date\.now\(\)\}-\$\{randomHex\(8\)\}`/)
     expect(source).toMatch(/return `sess-\$\{Date\.now\(\)\}-\$\{randomHex\(8\)\}`/)
   })

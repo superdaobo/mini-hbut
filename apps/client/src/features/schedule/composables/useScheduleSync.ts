@@ -10,6 +10,7 @@ import {
   runCloudSyncUpload
 } from '../../../utils/cloud_sync.js'
 import { showToast } from '../../../utils/toast'
+import { capturePrivacySession } from '../../../utils/privacy_options'
 import { formatCooldownText } from '../utils/formatters'
 import type { ScheduleConfirmDialog } from './useConfirmDialog'
 import type { ScheduleData } from './useScheduleData'
@@ -207,6 +208,12 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     }
   }
 
+  const currentSync = (sid: string) => {
+    const session = capturePrivacySession('cloudSync', sid)
+    if (!session) showToast('云同步未开启，请先在隐私与数据中开启', 'info')
+    return session
+  }
+
   const handleCloudSyncUpload = async () => {
     if (!editor.hasValidLoginSession()) {
       await editor.promptLoginRequired()
@@ -215,6 +222,8 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     const sid = String(props.studentId || '').trim()
     if (!sid || syncUploading.value || syncDownloading.value) return
 
+    const session = currentSync(sid)
+    if (!session) return
     refreshCloudSyncCooldown()
     if (syncUploadCooldownMs.value > 0) {
       showToast(`上传冷却中，${syncUploadCooldownText.value}`, 'info')
@@ -233,7 +242,7 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
       cancelText: '取消',
       danger: true
     })
-    if (!confirmed) return
+    if (!confirmed || !session.isCurrent()) return
 
     syncUploading.value = true
     syncStatusText.value = '正在上传云端备份...'
@@ -274,6 +283,7 @@ export const useScheduleSync = (options: ScheduleSyncOptions) => {
     const sid = String(props.studentId || '').trim()
     if (!sid || syncUploading.value || syncDownloading.value) return
 
+    if (!currentSync(sid)) return
     refreshCloudSyncCooldown()
     if (syncDownloadCooldownMs.value > 0) {
       showToast(`下载冷却中，${syncDownloadCooldownText.value}`, 'info')
