@@ -184,7 +184,7 @@ async function verifyHome({ page, $, shot, settle }) {
 
 async function verifyStudyDraft({ page, $, waitForHome, shot, settle, checkFit }) {
   const draft = $('#study-draft-text')
-  const userRows = $('.message-row.user .text')
+  const userRows = $('.cdx-msg.user')
   const open = async () => {
     await $('.home-search-pill').click()
     await $('.home-search-sheet input').fill('考试')
@@ -192,6 +192,7 @@ async function verifyStudyDraft({ page, $, waitForHome, shot, settle, checkFit }
     await draft.waitFor()
     await settle()
     const copy = await draft.inputValue()
+    assert.match(await $('#study-draft-note').innerText(), /演示时间.*本机模拟/)
     assert.match(copy, /\d\d:\d\d/)
     assert.doesNotMatch(copy, /数据结构|计算机|二教|2026000001/)
     assert.equal(await userRows.count(), 0, 'draft sent without confirmation')
@@ -204,9 +205,9 @@ async function verifyStudyDraft({ page, $, waitForHome, shot, settle, checkFit }
   await draft.fill('discard-this-draft')
   await $('.draft-cancel').click()
   await draft.waitFor({ state: 'hidden' })
-  assert.equal(await $('.input-area input[type="text"]').inputValue(), '')
+  assert.equal(await $('.cdx-composer .cdx-textarea').inputValue(), '')
   assert.equal(await userRows.count(), 0)
-  await $('.ai-header .back-btn').click()
+  await $('.cdx-topbar').getByRole('button', { name: '返回', exact: true }).click()
   await waitForHome()
   await open()
   assert.ok(!await page.evaluate(() => JSON.stringify(localStorage).includes('discard-this-draft')))
