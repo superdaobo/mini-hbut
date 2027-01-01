@@ -313,6 +313,9 @@ export async function verifyLightweightControls({ page, $, tab, settle, waitForT
   assert.equal(await choices.last().getAttribute('aria-checked'), 'true')
   await choices.first().tap()
   assert.equal(await choices.first().getAttribute('aria-checked'), 'true')
+  await page.waitForFunction(el => !el.hasAttribute('data-glass-traveling'), await modes.elementHandle())
+  assert.ok(await modes.evaluate(el =>
+    ['x', 'y', 'w', 'h', 'stretch'].every(key => !el.style.getPropertyValue('--slide-' + key))))
   await back(tools)
   await tab(2, '.notification-view')
   await $('.notification-view .header-pill').tap()
