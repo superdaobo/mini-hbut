@@ -201,6 +201,8 @@ html.dark .ibar-col.active .ibar-lab {
   scrollbar-width: thin;
 }
 .ibar-week {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
   gap: clamp(2px, 1.1vw, 6px);
 }
 .ibar-week .ibar-col {
@@ -386,12 +388,79 @@ html.dark .ibar-lab {
 .pay-side .material-symbols-outlined {
   font-size: 24px;
 }
+/* Shared material for the meter and period controls. Keep the graph itself
+   in the scroll layer, with no separate backdrop per bar. */
+html[data-ui-liquid='on'] .usage-card .glass-segments {
+  --sheet-line: color-mix(in srgb, var(--lg-control-ink) 13%, transparent);
+  --sheet-fill: color-mix(in srgb, var(--lg-control-ink) 8%, transparent);
+  display: grid;
+  gap: 0;
+  padding: 3px;
+  background: var(--sheet-fill);
+  color: var(--lg-control-ink);
+}
+html[data-ui-liquid='on'] .period-switch {
+  width: clamp(96px, 30%, 148px);
+}
+html[data-ui-liquid='on'] .usage-card .glass-segments :deep(button) {
+  color: var(--lg-control-ink);
+}
+html[data-ui-liquid='on'] .usage-card .glass-segments:not([data-glass-traveling]) :deep([aria-checked=true]) {
+  color: var(--lg-dock-active);
+}
+html[data-ui-liquid='on'] .glass-segments :deep(:disabled) {
+  opacity: .48;
+}
+html[data-ui-liquid='on'] .electricity-page :is(.pay-side, .link-btn) {
+  background: var(--lg-control);
+  border: 1px solid var(--lg-control-edge);
+  border-radius: 24px;
+  box-shadow: var(--lg-control-shadow);
+  color: var(--lg-dock-active);
+  padding-inline: 14px;
+  min-height: 44px;
+  flex-shrink: 0;
+}
+html[data-ui-liquid='on'] .usage-card .kpi {
+  background: var(--lg-control);
+  box-shadow: inset 0 1px var(--lg-control-edge);
+}
+html[data-ui-liquid='on'] .usage-card .kpi.focus {
+  background: var(--lg-selection);
+  outline-color: var(--lg-panel-edge);
+}
+html[data-ui-liquid='on'] .electricity-page .pay-main {
+  color: white;
+  background: linear-gradient(160deg, #23807c, #006759 70%);
+  box-shadow: inset 0 1px 1px #fff8, inset 0 -3px 6px #002d4229, 0 4px 12px #00395821;
+  border-radius: 25px;
+}
+html[data-ui-liquid='on'] .electricity-page .glass-card :deep(.ios26-select-trigger) {
+  border-radius: 22px;
+}
+html[data-ui-liquid='on'] .usage-card :is(.util-muted, .kpi span, .ibar-lab, .bound-tag.soft) {
+  color: var(--lg-control-ink);
+}
+.pay-code {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+.pay-code.expanded {
+  grid-template-rows: 1fr;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ui-liquid='on'] .pay-code {
+    transition: grid-template-rows .32s cubic-bezier(.2,.8,.2,1);
+  }
+}
 .pay-qr {
-  margin-top: 12px;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   justify-content: center;
 }
 .pay-qr img {
+  margin-top: 12px;
   width: 180px;
   height: 180px;
   border-radius: 12px;

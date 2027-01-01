@@ -474,11 +474,17 @@ async function verifyMeterChart(view, checkFit, settle, shot, suffix) {
   await chart.evaluate(el => el.scrollIntoView({ block: 'center' }))
   await settle()
   assert.equal(await selectors.count(), 2)
-  assert.equal(await selectors.first().getAttribute('aria-pressed'), 'true')
+  const checked = await selectors.first().getAttribute('role') === 'radio' ? 'aria-checked' : 'aria-pressed'
+  assert.equal(await selectors.first().getAttribute(checked), 'true')
   const light = await estimate.innerText()
   assert.ok(light.length)
   const values = chart.locator('.ibar-week.ready .ibar-val')
   assert.equal(await values.count(), 7)
+  const bars = chart.getByRole('option')
+  await bars.last().press('Home')
+  assert.equal(await bars.first().getAttribute('aria-selected'), 'true')
+  await bars.first().press('End')
+  assert.equal(await bars.last().getAttribute('aria-selected'), 'true')
   const width = await chart.locator('.ibar-week').evaluate(el => el.scrollWidth - el.clientWidth)
   assert.ok(width <= 1, 'the full week must fit without horizontal scrolling')
   assert.match(await chart.evaluate(el => getComputedStyle(el).backgroundImage), /gradient/)
@@ -486,7 +492,7 @@ async function verifyMeterChart(view, checkFit, settle, shot, suffix) {
   await shot('lg-meters-light-' + suffix)
   await selectors.last().click()
   await settle()
-  assert.equal(await selectors.last().getAttribute('aria-pressed'), 'true')
+  assert.equal(await selectors.last().getAttribute(checked), 'true')
   assert.notEqual(await estimate.innerText(), light)
   assert.equal(await values.count(), 7)
   await checkFit()
@@ -498,6 +504,17 @@ async function verifyMeterChart(view, checkFit, settle, shot, suffix) {
   await selectors.first().click()
   await settle()
   assert.equal(await estimate.innerText(), light)
+  assert.equal(await chart.locator('.ibar-col').count(), 6)
+  const rule = await view.page().addStyleTag({ content: '.usage-card * { animation: none !important }' })
+  try {
+    await chart.locator('.util-card-head .seg button').first().click()
+    await settle()
+    assert.equal(await values.count(), 7)
+    assert.ok(await bars.evaluateAll(items => items.every(el =>
+      getComputedStyle(el).opacity === '1' && el.querySelector('.ibar-fill').offsetHeight > 0)))
+  } finally {
+    await rule.evaluate(el => el.remove())
+  }
 }
 
 async function verifyGlass(tools) {
