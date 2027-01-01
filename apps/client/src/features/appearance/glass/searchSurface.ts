@@ -31,6 +31,7 @@ export function observeSearchSize(el: HTMLElement, button: HTMLElement | undefin
   const face = sheet?.querySelector<HTMLElement>('.home-search-optic')
   const body = sheet?.querySelector<HTMLElement>('.home-search-content')
   if (!sheet || !face || !body) return
+  const grip = sheet.querySelector<HTMLElement>('.glass-sheet-grip')
   const trigger = button?.getBoundingClientRect()
   const { up, y } = searchOrigin(trigger ?? null, innerHeight, el.classList.contains('is-pocket'))
   el.dataset.searchEdge = up ? 'bottom' : 'top'
@@ -68,9 +69,18 @@ export function observeSearchSize(el: HTMLElement, button: HTMLElement | undefin
           borderRadius: '28px / ' + Math.min(height / 2, 28 / ratio) + 'px'
         }
       }), timing))
+      // When an upward-facing field grows, bring the head of the list with
+      // its moving top. Otherwise the last results appear before the first,
+      // and the grabber floats outside the glass until the animation ends.
+      if (up && grip) running.push(grip.animate(samples.map(value => ({
+        transform: 'translateY(' + (height - value) + 'px)'
+      })), timing))
       running.push(body.animate(samples.map(value => {
         const delta = Math.max(0, height - value) + 'px'
-        return { clipPath: 'inset(' + (up ? delta + ' 0 0' : '0 0 ' + delta) + ' round 24px)' }
+        return {
+          transform: up ? 'translateY(' + delta + ')' : 'none',
+          clipPath: 'inset(0 0 ' + delta + ' round 24px)'
+        }
       }), timing))
     } catch {
       stop()
@@ -82,7 +92,7 @@ export function observeSearchSize(el: HTMLElement, button: HTMLElement | undefin
     if (!next || next === height || el.dataset.lgOpening === 'out') return
     const start = current()
     height = next
-    move(start, next, searchOpenMs * motionScale)
+    move(start, next, (next > start ? searchOpenMs : searchCloseMs) * motionScale)
   })
   sizes?.observe(sheet)
   return {
