@@ -2,7 +2,7 @@
 // 描述：openUserProfile 保持原 ForumView 行为（缓存键 user-profile:${target}）。
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { ForumBadge, ForumThread, ViewedUserProfile } from '../types'
-import { toText } from '../utils/format'
+import { communityDisplay, toText } from '../utils/format'
 import type { ForumSession } from './useForumSession'
 
 /** 用户主页领域依赖 */
@@ -20,6 +20,7 @@ export interface ForumUserProfile {
   userProfileThreads: ComputedRef<ForumThread[]>
   userProfileBadges: ComputedRef<ForumBadge[]>
   openUserProfile: (studentId: unknown) => Promise<void>
+  refreshUserProfile: () => Promise<void>
 }
 
 /** 创建用户主页领域 composable */
@@ -27,7 +28,10 @@ export const useForumUserProfile = (session: ForumSession, deps: ForumUserProfil
   const viewedUserProfile = ref<ViewedUserProfile | null>(null)
   const viewedProfileLoading = ref(false)
 
-  const viewedProfileInfo = computed(() => (viewedUserProfile.value?.profile as Record<string, unknown>) || {})
+  const viewedProfileInfo = computed(() => {
+    const row = viewedUserProfile.value?.profile
+    return { student_id: row?.student_id, ...communityDisplay(row) }
+  })
   const viewedProfileStats = computed(() => (viewedUserProfile.value?.stats as Record<string, unknown>) || {})
   const userProfileThreads = computed(() => {
     const target = toText(viewedProfileInfo.value.student_id).trim()
@@ -41,19 +45,26 @@ export const useForumUserProfile = (session: ForumSession, deps: ForumUserProfil
     return Array.isArray(items) ? items : []
   })
 
+  let generation = 0
+  let lastTarget = ''
   const openUserProfile = async (studentId: unknown): Promise<void> => {
+    const request = ++generation
     const target = toText(studentId).trim()
-    if (!target) return
-    if (!session.client) await session.buildClient()
+    lastTarget = target
     viewedProfileLoading.value = true
     viewedUserProfile.value = null
     try {
-      viewedUserProfile.value = await session.cached(`user-profile:${target}`, ({ etag }) =>
+      if (!target) return
+      if (!session.client) await session.buildClient()
+      if (request !== generation) return
+      const result = await session.cached<ViewedUserProfile>(`user-profile:${target}`, ({ etag }) =>
         session.client!.getUserProfile(target, { includeMeta: true, etag }), 30_000)
+      if (request === generation && result?.profile?.student_id === target) viewedUserProfile.value = result
     } catch (error) {
+      if (request !== generation) return
       session.errorMessage.value = (error as Error)?.message || '用户主页加载失败'
     } finally {
-      viewedProfileLoading.value = false
+      if (request === generation) viewedProfileLoading.value = false
     }
   }
 
@@ -64,6 +75,7 @@ export const useForumUserProfile = (session: ForumSession, deps: ForumUserProfil
     viewedProfileStats,
     userProfileThreads,
     userProfileBadges,
-    openUserProfile
+    openUserProfile,
+    refreshUserProfile: () => openUserProfile(lastTarget)
   }
 }

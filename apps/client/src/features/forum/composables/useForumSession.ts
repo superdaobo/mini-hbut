@@ -1,6 +1,6 @@
 // 论坛会话：组合壳创建一次，各领域 composable 共享同一份 client / 缓存 / 登录态
 // 描述：承担 API 客户端构建、缓存读写、防重复提交与登录引导等横切能力。
-import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, type ComputedRef, type Ref } from 'vue'
 import { fetchRemoteConfig } from '../../../utils/remote_config'
 import {
   buildForumApiBase,
@@ -12,7 +12,7 @@ import {
 import { clearForumCache, createForumCache, createForumPendingActions, withForumCache } from '../../../utils/forum_cache'
 import { showToast, type ToastType } from '../../../utils/toast'
 import type { ForumProfile } from '../types'
-import { toText } from '../utils/format'
+import { communityDisplay, toText } from '../utils/format'
 import type { ForumApiClient } from '../api/facade'
 import type { ForumCacheEntry } from '../../../utils/forum_cache'
 
@@ -44,11 +44,10 @@ export interface ForumSession {
 /** 创建论坛会话（在组合壳内调用一次） */
 export const createForumSession = (props: { studentId: string }, emit: (event: string, ...args: unknown[]) => void): ForumSession => {
   const studentId = String(props.studentId || '')
+  let active = true
+  const isCurrent = () => active && String(props.studentId || '') === studentId
+  onScopeDispose(() => { active = false })
   const profile = ref<ForumProfile>(readForumProfile(studentId))
-  // 管理员口令加密存储在 localStorage（不明文，设备密钥与密文同存：仅降低静态泄露风险，非 XSS 安全边界），进入页面时异步恢复以便回填
-  loadForumAdminSecret(studentId).then((secret) => {
-    if (secret) profile.value.admin_secret = secret
-  })
 
   const forumEnabled = ref(true)
   const apiBase = ref('')
@@ -95,10 +94,11 @@ export const createForumSession = (props: { studentId: string }, emit: (event: s
   }
 
   const cached = <T>(scope: string, fetcher: (ctx: { etag?: string }) => Promise<T>, ttlMs = 60_000): Promise<T> => {
-    if (!forumCache) return fetcher({})
+    // 资料随授权实时变化，禁止 TTL、304 或异常时回退旧快照。
+    const live = /^(feed|hot|thread|me|user-profile|admin):/.test(scope)
     // withForumCache 以 unknown 实例化，再收窄为调用方期望的 T（本地 ForumCache 为非泛型别名，避免直接参数化）
     return withForumCache<unknown>(
-      forumCache,
+      live ? null : forumCache,
       scope,
       fetcher as (ctx: { etag: string; cached?: ForumCacheEntry<unknown> | null }) => Promise<unknown | { value: unknown; etag?: string; notModified?: boolean }>,
       { ttlMs }
@@ -109,19 +109,32 @@ export const createForumSession = (props: { studentId: string }, emit: (event: s
     if (forumCache) clearForumCache(forumCache, scopes)
   }
 
+  let clientGeneration = 0
   const buildClient = async (): Promise<void> => {
+    const generation = ++clientGeneration
     const config = await fetchRemoteConfig()
+    const current = () => isCurrent() && generation === clientGeneration
+    if (!current()) return
     forumEnabled.value = config?.forum?.enabled !== false
+    if (!forumEnabled.value) {
+      client = null
+      return
+    }
+    const adminSecret = await loadForumAdminSecret(studentId)
+    if (!current()) return
+    if (generation === 1 && adminSecret && !profile.value.admin_secret) profile.value.admin_secret = adminSecret
     const forumBases = buildForumApiBases(config?.forum, config?.backend)
     apiBase.value = forumBases[0] || buildForumApiBase(config?.forum)
     client = createForumApiClient({
       apiBase: apiBase.value,
       apiBases: forumBases,
       studentId,
-      nickname: profile.value.nickname,
-      avatarUrl: profile.value.avatar_url,
-      bio: profile.value.bio,
-      adminSecret: await loadForumAdminSecret(studentId)
+      isCurrent: current,
+      onLoginProfile: (row: Record<string, unknown> | undefined) => {
+        if (!current()) return
+        Object.assign(profile.value, communityDisplay(row?.student_id === studentId ? row : null))
+      },
+      adminSecret
     })
     forumCache = createForumCache({
       studentId: studentId || 'guest',
