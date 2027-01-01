@@ -94,7 +94,8 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
         el.style.setProperty('--picker-top', bounds.top + 'px')
         el.style.setProperty('--picker-right', innerWidth - bounds.right + 'px')
       }
-      if (button) {
+      // 课程卡片是详情的背景，不能在展开第一帧把整块课表挖空。
+      if (button && entry !== 'detail') {
         button.setAttribute('data-sheet-lifted', '')
         lifted.set(button, el)
       }
@@ -126,7 +127,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
     const { dx, dy, insets, radius } = sheetGeometry(start, sheet, el.classList.contains('is-pocket'))
     const corner = getComputedStyle(panel).borderTopLeftRadius
     const open = 'inset(0px 0px 0px 0px round ' + corner + ')'
-    const origin = 'inset(' + insets.map(n => n + 'px').join(' ') + ' round ' + radius + 'px)'
+    const origin = 'inset(' + insets.map(n => n + 'px').join(' ') + ' round ' + Math.min(radius, 28) + 'px)'
     const options: KeyframeAnimationOptions = {
       duration: Math.round((close ? 215 : 345) * settings.motionScale),
       direction: close ? 'reverse' : 'normal',
@@ -150,7 +151,20 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
           ...released ? [] : [{ clipPath: open, transform: 'translate3d(0,' + (dy < 0 ? 2 : -2) + 'px,0)', offset: .84 }],
           { clipPath: open, transform: released || 'translate3d(0,0,0)' }
         ], options))
-        animations.push(el.animate([{ opacity: 0 }, { opacity: 1, offset: .46 }, { opacity: 1 }], options))
+        // 整个遮罩做透明度过渡会隔断内部玻璃的背景取样。只淡入景深与内容。
+        const shade = el.querySelector('.glass-sheet-shade')
+        if (shade) animations.push(shade.animate([{ opacity: 0 }, { opacity: 1 }], options))
+        if (entry === 'detail') {
+          const face = panel.querySelector('.glass-sheet-optic')
+          if (face) animations.push(face.animate([{ opacity: 0 }, { opacity: 1, offset: .4 }, { opacity: 1 }], options))
+          panel.querySelectorAll('header, .glass-detail-body, footer').forEach(part => {
+            animations.push(part.animate([
+              { opacity: 0, transform: 'translateY(7px)' },
+              { opacity: 0, offset: .12 },
+              { opacity: 1, transform: 'translateY(0)' }
+            ], options))
+          })
+        }
       }
       Promise.all(animations.map(a => a.finished)).then(finish, finish)
     } catch {

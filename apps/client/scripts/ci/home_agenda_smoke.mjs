@@ -19,7 +19,7 @@ export async function verifyAgenda({ page, $, shot, settle, checkFit, waitForHom
   }
   const dates = $('.agenda-week button')
   const picked = () => $('.agenda-week [aria-pressed="true"]').getAttribute('data-day')
-  const dialog = $('.t-modal__container')
+  const dialog = $('.glass-detail-panel, .t-modal__container')
   const pressBack = () => page.evaluate(() =>
     window.dispatchEvent(new CustomEvent('hbu-overlay-back', { cancelable: true })))
   await hero.waitFor()
@@ -111,7 +111,7 @@ export async function verifyAgenda({ page, $, shot, settle, checkFit, waitForHom
   await expectCourse('2026-12-15')
   await dates.first().click()
   await hero.click()
-  await dialog.locator('.btn-primary').click()
+  await dialog.locator('.agenda-schedule').click()
   await $('.day-col.is-target[data-date="2026-12-11"]').waitFor()
   await $('.widget-highlight').filter({ hasText: '软件工程导论' }).waitFor()
   await page.waitForFunction(() => {

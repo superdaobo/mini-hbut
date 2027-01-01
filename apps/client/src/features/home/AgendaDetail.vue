@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { TModal } from '../../components/templates'
+import GlassDialog from '../appearance/glass/GlassDialog.vue'
+import { useLiquidGlassState } from '../../utils/ui_settings'
 import { useI18n } from '../../utils/app_i18n'
 import { copyTextWithFallback } from '../../utils/copy_text'
 import { showToast } from '../../utils/toast'
@@ -8,19 +10,27 @@ import TeacherTodayCard from '../teacher/components/TeacherTodayCard.vue'
 import { courseBuildingId } from '../campus-map/data/courseBuilding'
 import type { AgendaItem } from './agenda'
 
-const props = defineProps<{ item: AgendaItem; date: string; teacher: boolean; campusMap: boolean }>()
+const props = defineProps<{ item?: AgendaItem; date: string; teacher: boolean; campusMap: boolean; origin?: HTMLElement }>()
+const liquid = useLiquidGlassState()
 const emit = defineEmits<{ close: []; schedule: []; building: [id: string] }>()
-const building = computed(() => props.campusMap && props.item.kind === 'course' ? courseBuildingId(props.item.room) : null)
+const building = computed(() => props.campusMap && props.item?.kind === 'course' ? courseBuildingId(props.item.room) : null)
 const { t } = useI18n()
+const title = computed(() => {
+  const item = props.item
+  if (!item) return ''
+  return props.date + ' · ' + (item.start || t('schedule.exam.timeTbd')) + (item.end ? '\u2060–\u2060' + item.end : '')
+})
 async function copyRoom() {
+  if (!props.item?.room) return
   const copied = await copyTextWithFallback(props.item.room)
   showToast(t(copied ? 'home.agenda.copied' : 'official.toast.copyFailed'))
 }
 </script>
 
 <template>
-  <TModal visible :title="date + ' · ' + (item.start || t('schedule.exam.timeTbd')) + (item.end ? '\u2060–\u2060' + item.end : '')" @close="emit('close')">
-    <div class="agenda-detail">
+  <component :is="liquid.active ? GlassDialog : TModal" :visible="!!item" :title="title"
+             v-bind="liquid.active ? { origin } : {}" @close="emit('close')">
+    <div v-if="item" class="agenda-detail">
       <h3>{{ item.kind === 'exam' ? t('schedule.exam.badge') + ' · ' : '' }}{{ item.name }}</h3>
       <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
       <template v-else>
@@ -36,16 +46,16 @@ async function copyRoom() {
       </button>
     </div>
     <template #footer>
-      <div class="agenda-actions">
+      <div v-if="item" class="agenda-actions">
         <button v-if="item.room && item.room !== '-'" type="button" class="copy-room" data-lg-touch @click="copyRoom">
           {{ t('home.agenda.copyRoom') }}
         </button>
-        <button type="button" class="btn-primary" data-lg-touch="segment" @click="emit('schedule')">
+        <button type="button" class="agenda-schedule" data-lg-touch="segment" @click="emit('schedule')">
           {{ t('home.today.viewSchedule') }}
         </button>
       </div>
     </template>
-  </TModal>
+  </component>
 </template>
 
 <style scoped>
@@ -73,10 +83,22 @@ async function copyRoom() {
   overflow-wrap: anywhere;
 }
 .copy-room { color: var(--ui-text); background: var(--ui-primary-soft); }
-.agenda-actions .btn-primary {
+.agenda-actions .agenda-schedule {
   --lg-control: #1554ca;
   color: white;
   background: var(--lg-control);
   box-shadow: inset 0 1px 2px #ffffff65, 0 3px 8px #1747c920;
+}
+.glass-detail-panel .agenda-detail h3 { font-size: 1.48rem; line-height: 1.35; margin-bottom: .9rem; }
+.glass-detail-panel .agenda-detail p i { color: var(--lg-dock-active); }
+.glass-detail-panel .building-link { color: var(--lg-dock-active); font-weight: 600; }
+.glass-detail-panel .copy-room, .glass-detail-panel .agenda-schedule {
+  color: var(--lg-control-ink);
+  background: var(--lg-reflection), var(--sheet-fill);
+  box-shadow: var(--lg-control-shadow);
+}
+.glass-detail-panel .agenda-schedule {
+  color: var(--lg-fog);
+  background: var(--lg-reflection), var(--lg-dock-active);
 }
 </style>

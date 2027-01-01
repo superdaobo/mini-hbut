@@ -4,7 +4,7 @@ const cases = [
   ['.home-weather-pill', '.weather-detail-panel'],
   ['.home-bell', '.home-notice-panel'],
   ['.home-search-pill', '.home-search-sheet'],
-  ['.agenda-moment', '.t-modal__container'],
+  ['.agenda-moment', '.glass-detail-panel'],
   ['.home-edit-shortcuts', '.quick-entry-editor-panel']
 ]
 
@@ -52,7 +52,9 @@ export async function verifyOverlays({ page, $, shot, settle, checkFit }, opaque
   await settle()
   const dark = await $('html').evaluate(n => n.classList.contains('dark'))
   const size = page.viewportSize()
-  for (const [triggerSelector, selector] of cases) {
+  for (const [triggerSelector, expected] of cases) {
+    const selector = expected === '.glass-detail-panel' && !(await $('html[data-ui-liquid="on"]').count())
+      ? '.t-modal__container' : expected
     const trigger = $(triggerSelector)
     const panel = $(selector)
     await trigger.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))

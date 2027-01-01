@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
 import { useModalOverlay } from '../../composables/useModalOverlay'
 import { useGlassSurface } from '../appearance/glass/useGlassKit'
 import GlassChoices from '../appearance/glass/GlassChoices.vue'
@@ -52,6 +52,7 @@ const selected = ref('')
 const expanded = ref(false)
 const finding = ref(false)
 const detail = ref<{ date: string; key: string }>()
+const detailTrigger = shallowRef<HTMLElement>()
 const preview = ref<number>()
 const hero = ref<HTMLElement>()
 const pinnedHeight = ref<string>()
@@ -101,7 +102,8 @@ function chooseDay(day?: AgendaDay) {
   expanded.value = false
   detail.value = undefined
 }
-function inspect(day: AgendaDay, item: AgendaItem) {
+function inspect(day: AgendaDay, item: AgendaItem, event: MouseEvent) {
+  detailTrigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined
   detail.value = { date: day.date, key: item.key }
 }
 function findRoom() {
@@ -209,7 +211,7 @@ const isFinished = (item: AgendaItem) => {
       <div ref="hero" class="agenda-hero"
            :class="{ 'is-previewing': pinnedHeight !== undefined }" :style="{ height: pinnedHeight }">
         <button v-if="previous && layout === 'glance' && !expanded" class="agenda-previous" type="button" aria-haspopup="dialog"
-                @click="inspect(plan.day, previous)">
+                @click="inspect(plan.day, previous, $event)">
           <i class="fas fa-check-circle" aria-hidden="true"></i>
           <span class="prev-name"><b v-if="previous.kind === 'exam'">{{ t('schedule.exam.badge') }} · </b>{{ previous.name }}</span>
           <span>{{ previous.start }} – {{ previous.end }}</span>
@@ -222,7 +224,7 @@ const isFinished = (item: AgendaItem) => {
           </button>
         </div>
         <button v-else-if="primary" type="button" class="agenda-moment" :data-mode="plan.mode"
-                aria-haspopup="dialog" @click="inspect(plan.target, primary)">
+                aria-haspopup="dialog" @click="inspect(plan.target, primary, $event)">
           <img v-if="layout === 'compact'" :src="campusArt" class="moment-art" alt="" draggable="false" width="720" height="280" />
           <span class="moment-time">
             <strong>{{ primary.start || t('schedule.exam.timeTbd') }}</strong>
@@ -279,7 +281,7 @@ const isFinished = (item: AgendaItem) => {
                       :teacher="teacher" :offer-gap="offerGap && !pocketMode" :gap-label="gapLabel"
                       :day-title="dayTitle" :phase="phase" :progress="progress" :schedule-label="t(todayI18n.viewSchedule)"
                       @today="chooseDay()" @peek="chooseDay(plan.target)" @room="findRoom"
-                      @inspect="inspect(plan.day, $event)" @schedule="openSchedule">
+                      @inspect="(item, event) => inspect(plan.day, item, event)" @schedule="openSchedule">
           <template v-if="studyAllowed" #study>
             <AgendaStudyPeriods :day="plan.day" :minute="minute" :exams="exams"
                                 @lookup="emit('classroom', $event)" @exams="emit('exams')" />
@@ -288,7 +290,7 @@ const isFinished = (item: AgendaItem) => {
       </div>
       <div v-if="layout !== 'pocket' && shown.length" class="agenda-rows">
         <button v-for="item in shown" :key="item.key" class="agenda-row" :class="{ done: isFinished(item) }"
-                type="button" aria-haspopup="dialog" @click="inspect(plan.day, item)">
+                type="button" aria-haspopup="dialog" @click="inspect(plan.day, item, $event)">
           <span class="row-time">{{ item.start || t('schedule.exam.timeTbd') }}<small v-if="item.end && (expanded || item.kind === 'exam')">{{ item.end }}</small></span>
           <span class="row-info">
             <strong v-if="item.kind === 'exam'"><small class="exam-label">{{ t('schedule.exam.badge') }}</small>{{ item.name }}</strong>
@@ -327,7 +329,7 @@ const isFinished = (item: AgendaItem) => {
         </button>
       </div>
     </template>
-    <AgendaDetail v-if="detail && detailItem" :item="detailItem" :date="shortDate(detail.date)"
+    <AgendaDetail :item="detailItem" :date="detail ? shortDate(detail.date) : ''" :origin="detailTrigger"
                   :teacher="teacher" :campus-map="campusMap" @close="detail = undefined"
                   @schedule="openSchedule" @building="openBuilding" />
   </section>
