@@ -339,10 +339,10 @@ html[data-theme='graphite_night'] .ios26-select-overlay {
   background: rgba(2, 6, 23, 0.58);
 }
 
-html.dark .ios26-select-sheet,
-html[data-theme='graphite_night'] .ios26-select-sheet,
-html.dark .ios26-select-item,
-html[data-theme='graphite_night'] .ios26-select-item {
+/* Glass pickers cast one moving shadow. A second shadow here outlines
+   the full-size menu before the smaller lens has reached it. */
+html:is(.dark, [data-theme='graphite_night']) .ios26-select-overlay:not([data-sheet-entry])
+  :is(.ios26-select-sheet, .ios26-select-item) {
   box-shadow:
     var(--ios-select-shadow),
     inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
