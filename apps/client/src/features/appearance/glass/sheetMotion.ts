@@ -1,6 +1,7 @@
-import { computed, onScopeDispose, type Ref, type TransitionProps } from 'vue'
+import { computed, onDeactivated, onScopeDispose, watch, type Ref, type TransitionProps } from 'vue'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
-import { openSearchFrames, useSearchSurface } from './searchSurface'
+import { openSearchFrames, observeSearchSize } from './searchSurface'
+import { usePanelGlass } from './useGlassKit'
 
 type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
 const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max))
@@ -27,14 +28,31 @@ const anchors: Record<string, string> = {
 export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
   const liquid = useLiquidGlassState()
   const settings = useUiSettings()
-  const search = useSearchSurface()
+  const mount = usePanelGlass()
+  const layers = new Map<Element, () => void>()
+  const lifted = new WeakMap<HTMLElement, Element>()
+  const release = (el: Element) => {
+    layers.get(el)?.()
+    layers.delete(el)
+  }
   const runs = new Map<Element, { animations: Animation[], done: () => void }>()
   const cancel = (el: Element) => {
     runs.get(el)?.animations.forEach(a => a.cancel())
     runs.delete(el)
     el.removeAttribute('data-lg-opening')
   }
-  onScopeDispose(() => runs.forEach((_, el) => cancel(el)))
+  const cleanup = () => {
+    // 选中搜索结果会同时切页和关闭弹层。取消绘制后仍要交还 Vue 的
+    // 过渡回调，否则离场节点会留在 body 上，挡住下一页的点击。
+    runs.forEach((run, el) => {
+      cancel(el)
+      run.done()
+    })
+    layers.forEach((_, el) => release(el))
+  }
+  onScopeDispose(cleanup)
+  onDeactivated(cleanup)
+  watch(() => liquid.active, active => { if (!active) cleanup() })
 
   const animate = (el: Element, close: boolean, done: () => void) => {
     const opening = runs.get(el)
@@ -58,7 +76,25 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
       : null
     const panel = el.querySelector<HTMLElement>('[role="dialog"]')
     const isSearch = el.getAttribute('data-sheet-entry') === 'search'
-    if (isSearch && !close) search.show(el, button || undefined, settings.motionScale)
+    const surface = el.querySelector<HTMLElement>('.glass-sheet-optic')
+    if (!close && surface && el instanceof HTMLElement) {
+      release(el)
+      const sizing = isSearch ? observeSearchSize(el, button || undefined, settings.motionScale) : undefined
+      if (button) {
+        button.setAttribute('data-sheet-lifted', '')
+        lifted.set(button, el)
+      }
+      const dispose = mount(surface)
+      layers.set(el, () => {
+        // 连续开关时，旧面板不得提前显示已被新面板接管的入口。
+        if (button && lifted.get(button) === el) {
+          button.removeAttribute('data-sheet-lifted')
+          lifted.delete(button)
+        }
+        sizing?.()
+        dispose()
+      })
+    }
     if (!button?.isConnected || !panel?.animate || document.hidden ||
         document.documentElement.dataset.uiLiquidPerf === 'balanced' ||
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return done()
@@ -109,7 +145,7 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
     css: false,
     onEnter: (el, done) => animate(el, false, done),
     onLeave: (el, done) => animate(el, true, done),
-    onAfterLeave: search.hide,
+    onAfterLeave: release,
     onEnterCancelled(el) {
       // Vue calls onLeave synchronously for a reversal. Clean up if it
       // simply discarded the entering component (e.g. a route change).
@@ -117,7 +153,7 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
       queueMicrotask(() => {
         if (runs.get(el) === entering && el.getAttribute('data-lg-opening') === 'in') {
           cancel(el)
-          search.hide(el)
+          release(el)
         }
       })
     },

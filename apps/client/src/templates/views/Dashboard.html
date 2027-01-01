@@ -293,9 +293,9 @@
         :class="{ 'is-pocket': pocketMode }"
         @click.self="closeHomeSearch"
       >
-        <div v-if="liquid.active" class="home-search-shade" aria-hidden="true"></div>
+        <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
         <div class="home-search-sheet w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden" :class="{ 'animate-scale-in': !sheetMotion.onEnter }" role="dialog" aria-modal="true" :aria-label="t('home.search.aria')">
-          <div v-if="liquid.active" class="home-search-optic" aria-hidden="true"></div>
+          <div v-if="liquid.active" class="glass-sheet-optic home-search-optic" aria-hidden="true"></div>
           <div class="home-search-field px-4 pt-4 pb-3 border-b border-gray-100">
             <div class="flex items-center gap-2">
               <div class="relative flex-1">
@@ -326,7 +326,7 @@
                 </button>
               </div>
               <button
-                class="home-search-dismiss px-3 h-10 rounded-xl text-sm font-medium text-gray-500 hover:bg-gray-50"
+                class="home-search-dismiss sheet-dismiss px-3 h-10 rounded-xl text-sm font-medium text-gray-500 hover:bg-gray-50"
                 type="button"
                 :aria-label="t('home.common.cancel')"
                 @click="closeHomeSearch"
@@ -339,54 +339,54 @@
 
           <div id="home-search-results" ref="homeSearchContentRef" class="home-search-content max-h-[68vh] overflow-y-auto px-4 py-4">
             <div class="home-search-results">
-            <div v-if="!homeSearchHasQuery && (answerChips.length || ((pocketMode || liquid.active) && extraShortcuts.length))" class="home-answer-chips"
-                 role="group" :aria-label="t('home.answer.ask')" @wheel="scrollSearchSuggestions">
-              <button v-for="chip in answerChips" :data-lg-touch="liquid.active ? undefined : ''" :key="chip.id" type="button"
-                      :class="{ 'is-context': chip.id === 'agenda-question' }"
-                      @click="chooseAnswerChip(chip)">
-                <i v-if="liquid.active && chip.id === 'agenda-question'" class="fas fa-clock" aria-hidden="true"></i>
-                {{ chip.label }}
-              </button>
-              <template v-if="pocketMode || liquid.active">
-                <button v-for="item in extraShortcuts" :data-lg-touch="liquid.active ? undefined : ''" :key="item.id" type="button"
-                        @click="selectHomeSearchItem(item)">{{ item.title }}</button>
-              </template>
-            </div>
-            <HomeSearchAnswer v-if="homeAnswer" :answer="homeAnswer" :query="homeSearchQuery"
-                              :picked="pickedResult === 'home-answer-open'"
-                              @open="selectHomeSearchItem(homeAnswer, homeAnswer.taskList)" @plan="openStudyPlan" />
-            <div v-if="searchDisplaySections.length" class="space-y-5">
-              <section v-for="(section, group) in searchDisplaySections" :key="section.title" class="space-y-2">
-                <p class="text-xs font-semibold text-gray-400 px-1">{{ section.title }}</p>
-                <button
-                  v-for="(item, index) in section.items"
-                  :id="'search-hit-' + group + '-' + index"
-                  :data-picked="pickedResult === 'search-hit-' + group + '-' + index ? '' : undefined"
-                  :key="`${item.type}:${item.id}`"
-                  class="home-search-item w-full flex items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-gray-50 transition-colors"
-                  type="button"
-                  @click="selectHomeSearchItem(item)"
-                >
-                  <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 overflow-hidden" :class="getHomeSearchIconClass(item)">
-                    <HomeServiceIcon :service="item.type === 'service' ? item.target : ''" :legacy="homeLayout === 'compact'">
-                      <i class="fas" :class="getHomeSearchItemIcon(item)" aria-hidden="true"></i>
-                    </HomeServiceIcon>
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <strong class="block text-sm text-gray-800 truncate">{{ item.title }}</strong>
-                    <small class="block text-xs text-gray-400 truncate">{{ item.subtitle }}</small>
-                  </span>
-                  <i class="fas fa-chevron-right text-[10px] text-gray-300"></i>
+              <div v-if="!homeSearchHasQuery && (answerChips.length || ((pocketMode || liquid.active) && extraShortcuts.length))" class="home-answer-chips"
+                   role="group" :aria-label="t('home.answer.ask')" @wheel="scrollSearchSuggestions">
+                <button v-for="chip in answerChips" :data-lg-touch="liquid.active ? undefined : ''" :key="chip.id" type="button"
+                        :class="{ 'is-context': chip.id === 'agenda-question' }"
+                        @click="chooseAnswerChip(chip)">
+                  <i v-if="liquid.active && chip.id === 'agenda-question'" class="fas fa-clock" aria-hidden="true"></i>
+                  {{ chip.label }}
                 </button>
-              </section>
-            </div>
-
-            <div v-else-if="!homeAnswer && homeSearchHasQuery" class="py-10 text-center">
-              <div class="w-12 h-12 mx-auto rounded-2xl bg-gray-50 flex items-center justify-center text-gray-300">
-                <i class="fas fa-search"></i>
+                <template v-if="pocketMode || liquid.active">
+                  <button v-for="item in extraShortcuts" :data-lg-touch="liquid.active ? undefined : ''" :key="item.id" type="button"
+                          @click="selectHomeSearchItem(item)">{{ item.title }}</button>
+                </template>
               </div>
-              <p class="mt-3 text-sm text-gray-400">{{ t('home.search.noResults') }}</p>
-            </div>
+              <HomeSearchAnswer v-if="homeAnswer" :answer="homeAnswer" :query="homeSearchQuery"
+                                :picked="pickedResult === 'home-answer-open'"
+                                @open="selectHomeSearchItem(homeAnswer, homeAnswer.taskList)" @plan="openStudyPlan" />
+              <div v-if="searchDisplaySections.length" class="space-y-5">
+                <section v-for="(section, group) in searchDisplaySections" :key="section.title" class="space-y-2">
+                  <p class="text-xs font-semibold text-gray-400 px-1">{{ section.title }}</p>
+                  <button
+                    v-for="(item, index) in section.items"
+                    :id="'search-hit-' + group + '-' + index"
+                    :data-picked="pickedResult === 'search-hit-' + group + '-' + index ? '' : undefined"
+                    :key="`${item.type}:${item.id}`"
+                    class="home-search-item w-full flex items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-gray-50 transition-colors"
+                    type="button"
+                    @click="selectHomeSearchItem(item)"
+                  >
+                    <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 overflow-hidden" :class="getHomeSearchIconClass(item)">
+                      <HomeServiceIcon :service="item.type === 'service' ? item.target : ''" :legacy="homeLayout === 'compact'">
+                        <i class="fas" :class="getHomeSearchItemIcon(item)" aria-hidden="true"></i>
+                      </HomeServiceIcon>
+                    </span>
+                    <span class="min-w-0 flex-1">
+                      <strong class="block text-sm text-gray-800 truncate">{{ item.title }}</strong>
+                      <small class="block text-xs text-gray-400 truncate">{{ item.subtitle }}</small>
+                    </span>
+                    <i class="fas fa-chevron-right text-[10px] text-gray-300"></i>
+                  </button>
+                </section>
+              </div>
+
+              <div v-else-if="!homeAnswer && homeSearchHasQuery" class="py-10 text-center">
+                <div class="w-12 h-12 mx-auto rounded-2xl bg-gray-50 flex items-center justify-center text-gray-300">
+                  <i class="fas fa-search"></i>
+                </div>
+                <p class="mt-3 text-sm text-gray-400">{{ t('home.search.noResults') }}</p>
+              </div>
             </div>
           </div>
         </div>
@@ -399,60 +399,66 @@
       <Transition :css="false" v-bind="sheetMotion">
       <div v-if="showWeatherDetail && weatherData" data-sheet-entry="weather" data-glass-skip
            class="weather-detail-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/30 backdrop-blur-md" @click.self="showWeatherDetail = false">
+        <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
         <div role="dialog" aria-modal="true" :aria-label="t(weatherDemo ? 'home.answer.demo' : 'home.weather.district')" class="weather-detail-panel w-[92%] max-w-sm rounded-[28px] scrollbar-hide shadow-2xl bg-white" :class="{ 'animate-scale-in': !sheetMotion.onEnter }">
-          <!-- Top section with gradient -->
-          <div class="p-6 pb-5 relative rounded-t-[28px] overflow-hidden" :class="weatherGradientClass">
-            <div class="absolute top-0 right-0 w-40 h-40 rounded-full blur-3xl -mr-12 -mt-12 pointer-events-none" :class="weatherGlowClass"></div>
-            <div class="flex justify-between items-start relative z-10">
-              <div>
-                <p class="text-sm opacity-70" :class="weatherPillTextClass">{{ t(weatherDemo ? 'home.answer.demo' : 'home.weather.district') }}</p>
-                <h3 class="font-bold text-2xl mt-1" :class="weatherTextClass">{{ weatherLabel(weatherData.condition, t) }}</h3>
-              </div>
-              <button type="button" class="w-8 h-8 shrink-0 rounded-full bg-black/10 flex items-center justify-center" :aria-label="t('common.close')" @click="showWeatherDetail = false">
-                <i class="fas fa-times" :class="weatherTextClass"></i>
-              </button>
-            </div>
-            <div class="text-center my-6 relative z-10">
-              <span class="text-7xl font-extralight" :class="weatherTempClass">{{ weatherData.temp }}°</span>
-            </div>
-            <!-- Info pills -->
-            <div class="flex flex-wrap justify-center gap-3 relative z-10">
-              <div class="bg-black/5 backdrop-blur-sm rounded-full px-3 py-1.5 flex items-center gap-1.5">
-                <i class="fas fa-tint text-xs" :class="weatherPillTextClass"></i>
-                <span class="text-xs font-medium" :class="weatherPillTextClass">{{ weatherData.humidity }}%</span>
-              </div>
-              <div class="bg-black/5 backdrop-blur-sm rounded-full px-3 py-1.5 flex items-center gap-1.5">
-                <i class="fas fa-wind text-xs" :class="weatherPillTextClass"></i>
-                <span class="text-xs font-medium" :class="weatherPillTextClass">{{ weatherLabel(weatherData.wind, t) }}</span>
-              </div>
-            </div>
-          </div>
-          <!-- Hourly forecast (24h horizontal scroll) -->
-          <div v-if="hourlyForecast.length" class="bg-white px-5 pt-5 pb-4">
-            <h4 class="font-semibold text-sm text-gray-700 mb-3">{{ t('home.weather.hourly') }}</h4>
-            <div class="flex gap-4 overflow-x-auto pb-2 scrollbar-hide">
-              <div v-for="h in hourlyForecast" :key="h.time" class="flex flex-col items-center shrink-0 min-w-[48px]">
-                <span class="text-[11px] text-gray-500 mb-1.5">{{ h.time }}</span>
-                <i class="fas mb-1.5" :class="h.icon" :style="{ color: getWeatherIconColor(h.condition) }"></i>
-                <span class="text-sm font-semibold text-gray-800">{{ h.temp }}°</span>
-              </div>
-            </div>
-          </div>
-          <!-- Daily forecast -->
-          <div v-if="weatherData.forecast.length" class="weather-forecast bg-white px-5 pt-3 pb-5 border-t border-gray-100/80">
-            <h4 class="font-semibold text-sm text-gray-700 mb-3">{{ t('home.weather.daily') }}</h4>
-            <div class="space-y-3">
-              <div v-for="f in weatherData.forecast" :key="f.day" class="flex items-center">
-                <span class="weather-day text-sm text-gray-600 font-medium">{{ weatherLabel(f.day, t) }}</span>
-                <i class="fas w-6 text-center" :class="f.icon" :style="{ color: getWeatherIconColor(f.condition) }"></i>
-                <span class="weather-summary text-xs text-gray-500 ml-1">{{ weatherLabel(f.condition, t) }}</span>
-                <span class="weather-reading text-xs font-medium w-8 text-right"
-                      :style="{ '--weather-ink': getTemperatureColor(f.temp_low, 'text'), '--weather-light-ink': getTemperatureColor(f.temp_low, 'bar') }">{{ f.temp_low }}°</span>
-                <div class="weather-range flex-1 mx-2 h-[6px] rounded-full bg-gray-100 relative overflow-hidden">
-                  <div class="absolute inset-y-0 rounded-full" :style="getTemperatureRangeStyle(f.temp_low, f.temp_high, forecastTemperatureBounds)"></div>
+          <div v-if="liquid.active" class="glass-sheet-optic" aria-hidden="true"></div>
+          <div class="weather-scroll scrollbar-hide">
+            <!-- Top section with gradient -->
+            <div class="weather-hero p-6 pb-5 relative rounded-t-[28px] overflow-hidden" :class="liquid.active ? '' : weatherGradientClass">
+              <div v-if="liquid.active" aria-hidden="true" class="weather-sky" :class="weatherGradientClass"></div>
+              <div v-else class="absolute top-0 right-0 w-40 h-40 rounded-full blur-3xl -mr-12 -mt-12 pointer-events-none" :class="weatherGlowClass"></div>
+              <div class="flex justify-between items-start relative z-10">
+                <div>
+                  <p class="text-sm opacity-70" :class="weatherPillTextClass">{{ t(weatherDemo ? 'home.answer.demo' : 'home.weather.district') }}</p>
+                  <h3 class="font-bold text-2xl mt-1" :class="weatherTextClass">{{ weatherLabel(weatherData.condition, t) }}</h3>
                 </div>
-                <span class="weather-reading text-xs font-medium w-8"
-                      :style="{ '--weather-ink': getTemperatureColor(f.temp_high, 'text'), '--weather-light-ink': getTemperatureColor(f.temp_high, 'bar') }">{{ f.temp_high }}°</span>
+                <button type="button" class="sheet-dismiss w-8 h-8 shrink-0 rounded-full bg-black/10 flex items-center justify-center" :aria-label="t('common.close')" @click="showWeatherDetail = false">
+                  <i class="fas fa-times" :class="weatherTextClass"></i>
+                </button>
+              </div>
+              <div class="weather-current text-center my-6 relative z-10">
+                <i v-if="liquid.active" class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }" aria-hidden="true"></i>
+                <span class="text-7xl font-extralight" :class="weatherTempClass">{{ weatherData.temp }}°</span>
+              </div>
+              <!-- Info pills -->
+              <div class="weather-conditions flex flex-wrap justify-center gap-3 relative z-10">
+                <div class="bg-black/5 backdrop-blur-sm rounded-full px-3 py-1.5 flex items-center gap-1.5">
+                  <i class="fas fa-tint text-xs" :class="weatherPillTextClass"></i>
+                  <span class="text-xs font-medium" :class="weatherPillTextClass">{{ weatherData.humidity }}%</span>
+                </div>
+                <div class="bg-black/5 backdrop-blur-sm rounded-full px-3 py-1.5 flex items-center gap-1.5">
+                  <i class="fas fa-wind text-xs" :class="weatherPillTextClass"></i>
+                  <span class="text-xs font-medium" :class="weatherPillTextClass">{{ weatherLabel(weatherData.wind, t) }}</span>
+                </div>
+              </div>
+            </div>
+            <!-- Hourly forecast (24h horizontal scroll) -->
+            <div v-if="hourlyForecast.length" class="weather-hourly bg-white px-5 pt-5 pb-4">
+              <h4 class="font-semibold text-sm text-gray-700 mb-3">{{ t('home.weather.hourly') }}</h4>
+              <div class="flex gap-4 overflow-x-auto pb-2 scrollbar-hide">
+                <div v-for="h in hourlyForecast" :key="h.time" class="flex flex-col items-center shrink-0 min-w-[48px]">
+                  <span class="text-[11px] text-gray-500 mb-1.5">{{ h.time }}</span>
+                  <i class="fas mb-1.5" :class="h.icon" :style="{ color: getWeatherIconColor(h.condition) }"></i>
+                  <span class="text-sm font-semibold text-gray-800">{{ h.temp }}°</span>
+                </div>
+              </div>
+            </div>
+            <!-- Daily forecast -->
+            <div v-if="weatherData.forecast.length" class="weather-forecast bg-white px-5 pt-3 pb-5 border-t border-gray-100/80">
+              <h4 class="font-semibold text-sm text-gray-700 mb-3">{{ t('home.weather.daily') }}</h4>
+              <div class="space-y-3">
+                <div v-for="f in weatherData.forecast" :key="f.day" class="flex items-center">
+                  <span class="weather-day text-sm text-gray-600 font-medium">{{ weatherLabel(f.day, t) }}</span>
+                  <i class="fas w-6 text-center" :class="f.icon" :style="{ color: getWeatherIconColor(f.condition) }"></i>
+                  <span class="weather-summary text-xs text-gray-500 ml-1">{{ weatherLabel(f.condition, t) }}</span>
+                  <span class="weather-reading text-xs font-medium w-8 text-right"
+                        :style="{ '--weather-ink': getTemperatureColor(f.temp_low, 'text'), '--weather-light-ink': getTemperatureColor(f.temp_low, 'bar') }">{{ f.temp_low }}°</span>
+                  <div class="weather-range flex-1 mx-2 h-[6px] rounded-full bg-gray-100 relative overflow-hidden">
+                    <div class="absolute inset-y-0 rounded-full" :style="getTemperatureRangeStyle(f.temp_low, f.temp_high, forecastTemperatureBounds)"></div>
+                  </div>
+                  <span class="weather-reading text-xs font-medium w-8"
+                        :style="{ '--weather-ink': getTemperatureColor(f.temp_high, 'text'), '--weather-light-ink': getTemperatureColor(f.temp_high, 'bar') }">{{ f.temp_high }}°</span>
+                </div>
               </div>
             </div>
           </div>
@@ -470,6 +476,7 @@
           class="home-notice-overlay"
           @click.self="closeHomeNoticePanel"
         >
+          <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
           <section
             class="home-notice-panel"
             :style="homeNoticePanelStyle"
@@ -477,13 +484,14 @@
             aria-modal="true"
             :aria-label="t('home.notice.center')"
           >
+            <div v-if="liquid.active" class="glass-sheet-optic" aria-hidden="true"></div>
             <div class="home-notice-head">
               <div class="home-notice-heading">
                 <div class="home-notice-title"><i class="fas fa-bell" aria-hidden="true"></i> {{ t('home.notice.center') }}</div>
               </div>
               <button v-if="homeNoticeEntries.hasUnreadHomeNotices" type="button" class="home-notice-mark-all"
                       @click="homeNoticeEntries.markAllRead()">{{ t('home.notice.markAllRead') }}</button>
-              <button type="button" class="home-notice-close" :aria-label="t('home.notice.close')" @click="closeHomeNoticePanel">
+              <button type="button" class="home-notice-close sheet-dismiss" :aria-label="t('home.notice.close')" @click="closeHomeNoticePanel">
                 <i class="fas fa-times" aria-hidden="true"></i>
               </button>
             </div>

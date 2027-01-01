@@ -80,7 +80,7 @@ function Surface({ host, selection }: { host: HTMLElement, selection?: string })
   }, [host])
   // 像 GlassSearch 一样，面板沿搜索框的边缘长出。折射厚度取决于输入行，
   // 不随结果数量放大。查询、快捷回答和隐私状态仍由 Vue 管理。
-  if (host.classList.contains('home-search-optic')) {
+  if (host.classList.contains('glass-sheet-optic')) {
     return createPortal(<GlassLayer surface="liquid" restHeight={54} swell={false}
       tint={0.48} blur={18} optics={clearOptics} backdrop=".app-viewport" />, host)
   }
