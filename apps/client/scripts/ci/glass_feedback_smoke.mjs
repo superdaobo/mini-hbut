@@ -9,25 +9,28 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
     await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'detached' })
   }
-  // A stretching outer lens must never carry a readable title past its
-  // destination and back. Check the entire entrance, including the last frame.
-  async function stableTitle(title) {
-    const travel = await title.evaluate(async el => {
-      const panel = el.closest('[role=dialog]')
-      const layer = panel.parentElement
-      if (!panel.querySelector(':scope > .glass-moving-rim')) return null
+  // Content follows the opening glass. Once the title is legible, the top
+  // edge should approach its destination without bouncing up and down.
+  async function landsOnce(title) {
+    const reversal = await title.evaluate(async el => {
+      const layer = el.closest('[role=dialog]').parentElement
       const frames = []
       const start = performance.now()
       do {
-        const { x, y, width, height } = el.getBoundingClientRect()
-        if (Number(getComputedStyle(el).opacity) > .1) frames.push([x, y, width, height])
+        if (Number(getComputedStyle(el).opacity) > .1) frames.push(el.getBoundingClientRect().top)
         if (!layer.hasAttribute('data-lg-opening')) break
         await new Promise(requestAnimationFrame)
       } while (performance.now() - start < 1800)
       if (!frames.length || layer.hasAttribute('data-lg-opening')) return null
-      return Math.max(...frames.flatMap(f => f.map((v, i) => Math.abs(v - frames[0][i]))))
+      let nearest = Infinity
+      let bounce = 0
+      for (const top of frames) {
+        nearest = Math.min(nearest, top)
+        bounce = Math.max(bounce, top - nearest)
+      }
+      return bounce
     })
-    assert.ok(travel !== null && travel <= .5, 'Unstable sheet title in CSS pixels: ' + travel)
+    assert.ok(reversal !== null && reversal <= .5, 'Sheet title bounced back by ' + reversal + 'px')
   }
   async function bottomDistance(last) {
     await shell.evaluate(el => { el.scrollTop = el.scrollHeight })
@@ -179,7 +182,7 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
   await menu.click()
   const tools = $('[data-sheet-entry="schedule-tools"]')
   await tools.waitFor()
-  await stableTitle(tools.locator('.drawer-title'))
+  await landsOnce(tools.locator('.drawer-title'))
   await ready()
   assert.equal(await tools.locator('.drawer-control[role=radiogroup]').count(), 3)
   await shot('glass-schedule-tools')
@@ -196,7 +199,7 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
   assert.equal(await menu.evaluate(el => el === document.activeElement), true)
   const week = $('.schedule-topbar .ios26-select-trigger')
   await week.click()
-  await stableTitle(terms.locator('.ios26-select-title'))
+  await landsOnce(terms.locator('.ios26-select-title'))
   await escape(terms)
   assert.equal(await week.evaluate(el => el === document.activeElement), true)
 
@@ -208,7 +211,7 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
   const settingsPanel = $('#notify-settings-sheet')
   const toggle = settingsPanel.locator('.glass-switch input:not(:disabled)').first()
   await toggle.waitFor()
-  await stableTitle(settingsPanel.locator('header'))
+  await landsOnce(settingsPanel.locator('header'))
   await settle()
   await ready()
   await shot('glass-notification-settings')

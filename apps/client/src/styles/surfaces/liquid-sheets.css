@@ -36,7 +36,7 @@ html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] > [role='dialog'] 
 /* Place the live backdrop on the same surface as the animated outline.
    A clipping ancestor would isolate the blur until the very last frame.
    Keep search text and large forecasts out of the stretching layer. */
-html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] > [role='dialog']:not([data-lg-framed]),
+html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] > [role='dialog']:not(.home-search-sheet, .weather-detail-panel, .home-notice-panel),
 html[data-ui-appearance='liquid-glass'] .glass-moving-rim {
   /* Keep the moving rim and the live frost in one pass. The lens supplies
      reflections without another full-panel gradient or nested blur. */
@@ -45,10 +45,10 @@ html[data-ui-appearance='liquid-glass'] .glass-moving-rim {
   -webkit-backdrop-filter: blur(18px) saturate(1.35);
   backdrop-filter: blur(18px) saturate(1.35);
 }
-html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] > [data-lg-framed] {
+html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] > :is(.home-search-sheet, .weather-detail-panel, .home-notice-panel) {
   box-shadow: none;
 }
-html[data-ui-appearance='liquid-glass'] div[data-lg-opening] > [data-lg-framed]:not(.home-search-sheet) {
+html[data-ui-appearance='liquid-glass'] div[data-lg-opening] > :is(.weather-detail-panel, .home-notice-panel) {
   overflow: visible;
 }
 .glass-moving-rim {
@@ -58,8 +58,6 @@ html[data-ui-appearance='liquid-glass'] div[data-lg-opening] > [data-lg-framed]:
   pointer-events: none;
   z-index: -1;
 }
-/* Short choices stretch the entire menu, including its optional optic. */
-[data-picker-attached] .glass-moving-rim { display: contents; }
 .glass-sheet-optic {
   --glass-tint: var(--lg-fog);
   position: absolute;
@@ -225,7 +223,7 @@ html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] .glass-s
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] div[data-sheet-entry] > [role='dialog']:not([data-lg-framed]),
+html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] div[data-sheet-entry] > [role='dialog']:not(.home-search-sheet, .weather-detail-panel, .home-notice-panel),
 html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] .glass-moving-rim {
   background: var(--lg-dock-still);
   -webkit-backdrop-filter: none;
@@ -233,7 +231,7 @@ html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] .glass-m
 }
 
 /* Keep focus, placement and gestures when the renderer is unavailable. */
-html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] div[data-sheet-entry] > [role='dialog']:not([data-lg-framed]),
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] div[data-sheet-entry] > [role='dialog']:not(.home-search-sheet, .weather-detail-panel, .home-notice-panel),
 html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] .glass-moving-rim {
   background: var(--lg-modal);
   -webkit-backdrop-filter: none;

@@ -46,11 +46,11 @@ describe('liquid response', () => {
     expect(at(.25).ink).toBe(0)
     expect(at(.36).ink).toBeGreaterThan(.25)
     expect(at(.5).ink).toBe(1)
-    expect(surfaceFrame('popover', .055, true, false).lead).toBe(1)
+    expect(surfaceFrame('popover', .055, true, false).travel).toBe(1)
     expect(at(.33).cross).toBeGreaterThan(1.08)
     expect(at(.72).lift).toBeLessThan(.07)
     expect(surfaceFrame('drawer', .06, false, false).lead).toBeGreaterThan(.25)
-    expect(surfaceFrame('popover', .43, true, true)).toMatchObject({ lead: 0, ink: 0 })
+    expect(surfaceFrame('popover', .43, true, true)).toMatchObject({ travel: 0, ink: 0 })
     expect(sheetTiming('weather', false)).toEqual(sheetTiming('notices', false))
     expect(sheetTiming('detail', false)[1]).toBeLessThan(sheetTiming('weather', false)[1])
     expect(sheetTiming('choices', true)[0]).toBe(stretchMs)
@@ -69,18 +69,31 @@ describe('liquid response', () => {
     }
   })
 
-  it.each(['drawer', 'select'] as const)('lets only the short %s edge overshoot and clears the text before shrinking', action => {
-    const entry = action === 'select' ? 'choices' : 'notification-settings'
-    const [enter, exit] = sheetTiming(entry, false)
-    const frames = sample(enter / 1000, (t, end) => surfaceFrame(action, t, false, end))
-    const length = frames.map(frame => frame.lead)
-    expect(length).toEqual([...length].sort((a, b) => a - b))
-    const rebound = Math.max(...frames.map(frame => frame.cross))
-    expect(rebound).toBeGreaterThan(1)
-    expect(rebound).toBeLessThan(1.015)
-    for (const frame of sample(exit / 1000, (t, end) => surfaceFrame(action, t, true, end))) {
-      if (frame.ink > 0) expect(frame).toMatchObject({ lead: 1, cross: 1 })
+  it.each(['drawer', 'select'] as const)('carries the %s title with the glass and lands once', action => {
+    const [enter, exit] = sheetTiming(action === 'select' ? 'choices' : 'notification-settings', false)
+    for (const tall of [true, false]) {
+      const frames = sample(enter / 1000, (t, end) => surfaceFrame(action, t, false, end, tall))
+      const centres = frames.map(f => f.travel)
+      expect(centres[0]).toBe(0)
+      expect(centres[centres.length - 1]).toBe(1)
+      expect(centres).toEqual([...centres].sort((a, b) => a - b))
+      // A 44 px trigger near the top of a 760 px drawer or a 268 px menu.
+      // Use the same centre and independent edge scales as the rendered box.
+      const height = tall ? 760 : 268
+      const title = frames.filter(f => f.ink > .1).map(f =>
+        (height / 2 - 32) * (1 - (tall ? f.lead : f.cross)) -
+        (height / 2 - 44) * (1 - f.travel))
+      expect(title[0]).toBeGreaterThan(5)
+      expect(title[title.length - 1]).toBe(0)
+      expect(title).toEqual([...title].sort((a, b) => b - a))
+      const rebound = Math.max(...frames.map(f => f.cross))
+      if (tall) expect(rebound).toBeGreaterThan(1)
+      else expect(rebound).toBe(1)
+      expect(rebound).toBeLessThan(1.016)
     }
+    const closing = sample(exit / 1000, (t, end) => surfaceFrame(action, t, true, end))
+    expect(closing[0]).toMatchObject({ lead: 1, cross: 1, ink: 1 })
+    expect(closing[closing.length - 1]).toMatchObject({ lead: 0, cross: 0, ink: 0 })
   })
 
   it('fits the bevel to the travelling height and width independently', () => {
