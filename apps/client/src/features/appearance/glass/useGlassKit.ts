@@ -3,6 +3,7 @@ import type { LiquidTabKey } from '../../../composables/useLiquidDockPhysics'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
 import { attachLiquidGlassPerfGuard } from '../../../composables/useLiquidGlassPerf'
 import { isLowCapabilityWebView } from '../../../platform/runtime'
+import { attachChoiceDrag } from './choiceDrag'
 
 type Kit = typeof import('./renderer')
 type GlassContext = { renderer: Readonly<Ref<Kit | null>>, fail: () => void }
@@ -163,9 +164,14 @@ export function useGlassAction(label: () => string, title: () => string, press: 
 }
 
 export function useGlassLens(host: Ref<HTMLElement | null>, selected: Ref<string>) {
-  const { renderer, fail } = useVisibleKit()
-  watch([host, renderer], ([el, kit], _, cleanup) => {
-    if (!el || !kit) return
+  const { renderer, visible, fail } = useVisibleKit()
+  const liquid = useLiquidGlassState()
+  watch([host, renderer, () => visible.value && liquid.controls], ([el, kit, enabled], _, cleanup) => {
+    if (!el || !enabled) return
+    if (!kit) {
+      cleanup(attachChoiceDrag(el))
+      return
+    }
     const lens = kit.mountLens(el, fail)
     const stop = watch(selected, lens.render, { immediate: true, flush: 'post' })
     cleanup(() => {

@@ -54,9 +54,25 @@ function move(event: KeyboardEvent) {
   position: relative;
   isolation: isolate;
 }
-.glass-choices[data-glass-host] > button {
+html[data-ui-appearance='liquid-glass'] .glass-choices > button {
   position: relative;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.glass-choices:not([data-glass-host])[data-glass-traveling]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  top: var(--slide-y);
+  left: 0;
+  width: var(--slide-w);
+  height: var(--slide-h);
+  transform: translateX(var(--slide-x));
+  border-radius: 999px;
+  background: var(--choice-light, var(--lg-selection));
+  box-shadow: var(--lg-control-shadow);
 }
 /* Keep compact labels in their original layout, above the kit's moving
    canvas. Its DOM sampler ignores hidden ink, so it cannot draw a second,
@@ -120,7 +136,7 @@ function move(event: KeyboardEvent) {
   font-weight: 700;
 }
 
-.glass-segments:not([data-glass-host]) > [aria-checked=true] {
+.glass-segments:not([data-glass-host], [data-glass-traveling]) > [aria-checked=true] {
   background: var(--choice-light);
   box-shadow: var(--lg-control-shadow);
 }

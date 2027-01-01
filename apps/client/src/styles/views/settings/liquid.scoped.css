@@ -53,7 +53,7 @@ html[data-ui-appearance='liquid-glass'] .settings-choices :deep(.settings-tab-it
 html[data-ui-appearance='liquid-glass'] .settings-choices :deep(.settings-tab-item.active) {
   color: var(--lg-dock-active) !important;
 }
-html[data-ui-appearance='liquid-glass'] .settings-view .settings-choices[data-glass-host] :deep(.settings-tab-item.active) {
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-choices:is([data-glass-host], [data-glass-traveling]) :deep(.settings-tab-item.active) {
   background: transparent;
   box-shadow: none;
 }

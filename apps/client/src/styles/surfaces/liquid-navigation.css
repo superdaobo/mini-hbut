@@ -135,7 +135,7 @@ html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role] > button
 html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role]:not([data-glass-traveling]) > button[aria-checked='true'] {
   color: var(--lg-dock-active);
 }
-html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role]:not([data-glass-host]) > button[aria-checked='true'] {
+html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role]:not([data-glass-host], [data-glass-traveling]) > button[aria-checked='true'] {
   background: var(--choice-light, #fff);
   box-shadow: var(--lg-panel-shadow);
 }

@@ -1,17 +1,27 @@
 // The upstream tracks listen for pointercancel. A window losing focus or an
 // Escape on a desktop WebView need not dispatch that event. Cancel only the
 // pointer that actually started on this track, never a later keyboard click.
-export function trackGesture(host: HTMLElement) {
+type Gesture = { move: (event: PointerEvent) => void, finish: (end?: PointerEvent) => boolean }
+type Begin = (start: PointerEvent, bounds: DOMRect) => Gesture | void
+export function trackGesture(host: HTMLElement, begin?: Begin) {
+  let gesture: Gesture | undefined
   let pointer: PointerEvent | null = null
   let cancelled = false
   let bounds: DOMRect
-  const finish = () => {
+  const move = (event: PointerEvent) => {
+    if (event.pointerId === pointer?.pointerId) gesture?.move(event)
+  }
+  const finish = (end?: PointerEvent) => {
     pointer = null
+    window.removeEventListener('pointermove', move, true)
     window.removeEventListener('pointerup', release, true)
     window.removeEventListener('pointercancel', release, true)
     window.removeEventListener('keydown', key, true)
     window.removeEventListener('blur', cancel)
     document.removeEventListener('visibilitychange', visibility)
+    const active = gesture
+    gesture = undefined
+    if (active?.finish(end)) cancelled = true
   }
   const cancel = () => {
     if (!pointer) return
@@ -35,13 +45,15 @@ export function trackGesture(host: HTMLElement) {
       return
     }
     if (event.type === 'pointercancel') cancelled = true
-    finish()
+    finish(event.type === 'pointerup' ? event : undefined)
   }
   const down = (event: PointerEvent) => {
     if (event.button !== 0 || !event.isPrimary || pointer) return
     pointer = event
     bounds = host.getBoundingClientRect()
     cancelled = false
+    gesture = begin?.(event, bounds) || undefined
+    if (gesture) window.addEventListener('pointermove', move, { capture: true, passive: true })
     window.addEventListener('pointerup', release, true)
     window.addEventListener('pointercancel', release, true)
     window.addEventListener('keydown', key, true)
