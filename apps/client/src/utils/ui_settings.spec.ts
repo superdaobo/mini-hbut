@@ -248,6 +248,22 @@ describe('applyUiSettings night mode isolation', () => {
     expect(normalized.preset).toBe('forest_mint')
   })
 
+  it('定位到被过滤的安排时只临时显示全部，仍可主动保存全部', async () => {
+    const { useScheduleMenu } = await import('../features/schedule/composables/useScheduleMenu')
+    const menu = useScheduleMenu()
+    for (const mode of ['events', 'courses']) {
+      menu.setScheduleViewMode(mode)
+      menu.revealTargetWeek()
+      expect(menu.scheduleViewMode.value).toBe('all')
+      expect(JSON.parse(stored.hbu_ui_settings_v2).scheduleViewMode).toBe(mode)
+      menu.restoreViewMode()
+      expect(menu.scheduleViewMode.value).toBe(mode)
+    }
+    menu.revealTargetWeek()
+    menu.setScheduleViewMode('all')
+    expect(JSON.parse(stored.hbu_ui_settings_v2).scheduleViewMode).toBe('all')
+  })
+
   it('#1116 菜单 setter 切换后立即持久化（重启可恢复）', async () => {
     const { useScheduleMenu } = await import('../features/schedule/composables/useScheduleMenu')
     const menu = useScheduleMenu()

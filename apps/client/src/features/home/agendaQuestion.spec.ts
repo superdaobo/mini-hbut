@@ -30,6 +30,7 @@ function ask(query: string, now = at(8, 55), days: AgendaDay[] = create(), allow
 describe('local schedule questions', () => {
   it('separates ongoing classes, the next class, and a personal event', () => {
     expect(ask('')?.rows[0].label).toBe('画法几何')
+    expect(ask('')?.scheduleTarget).toEqual({ date: '2026-03-08', period: 1 })
     expect(ask('还有多久下课？')?.rows).toEqual([{ label: '画法几何', detail: '08:20–09:55 · 一教 101 · 还剩 60 分钟' }])
     expect(ask('现在上什么课', at(9, 55))?.rows[0].label).toBe('home.answer.noCurrent')
     expect(ask('下一节在哪')?.scheduleTarget).toEqual({ date: '2026-03-08', period: 9 })

@@ -4,6 +4,7 @@ import type { HomeSnapshot } from './homeSnapshot'
 import { deadlineDetail, deadlineLabel, formatTime } from './homeTime'
 import type { StudyDeadline } from '../../utils/study_deadlines'
 import type { ScheduleTarget } from '../../domain/scheduleTarget'
+import { formatLocalDateKey } from '../../domain/civilDate'
 import type { AgendaDay } from './agenda'
 import { agendaReply, parseAgendaQuestion } from './agendaQuestion'
 
@@ -30,6 +31,7 @@ export interface HomeCourse {
   end: string
   room?: string
   weekday?: number
+  startPeriod?: number
   endMinutes?: number
 }
 
@@ -155,6 +157,13 @@ export function homeAnswer(request: AnswerRequest): HomeAnswer | null {
       }
       const nextOnly = !input || /下一节|next\s*(course|class)|次の授業/i.test(input)
       const courses = weekQuery ? week : today.filter(item => !nextOnly || Number(item.endMinutes) > minute)
+      // “课表” and the default next-class card also have a real destination.
+      // Preserve a generic service launch when no answer was selected.
+      const upcoming = courses.find(course => Number(course.endMinutes) > minute) ?? courses[0]
+      scheduleTarget = {
+        date: request.days?.[0]?.date || formatLocalDateKey(date),
+        period: weekQuery ? 0 : upcoming?.startPeriod || 0
+      }
       title = t(weekQuery ? 'home.search.courses' : nextOnly ? 'home.answer.next' : 'home.answer.today')
       for (const course of courses.slice(0, nextOnly ? 1 : 4)) {
         const weekday = weekQuery && course.weekday ? t('schedule.weekday.' + course.weekday) : ''

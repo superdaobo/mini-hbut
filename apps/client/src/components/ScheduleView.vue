@@ -570,10 +570,14 @@ watch(
   }
 )
 
+watch([semesterApi.selectedWeek, semesterApi.semester, () => props.studentId], menu.restoreViewMode, { flush: 'sync' })
 const scheduleTarget = useScheduleTarget({
   props, semester: semesterApi, grid,
   timetable: useTemplateRef<{ body: HTMLElement | null }>('timetable'),
-  enterPersonalSchedule: () => { teacherScheduleScope.value = 'mine' },
+  enterPersonalSchedule: () => {
+    teacherScheduleScope.value = 'mine'
+    menu.revealTargetWeek()
+  },
   consume: () => emit('widget-deeplink-consumed')
 })
 
@@ -837,6 +841,7 @@ onDeactivated(() => {
   detachScheduleGlobalListeners()
   sync.clearCloudSyncCooldownTimer()
   scheduleTarget.deactivate()
+  menu.restoreViewMode()
 })
 
 onBeforeUnmount(() => {

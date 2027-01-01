@@ -104,9 +104,14 @@ export const useScheduleMenu = () => {
     showToast(t('schedule.menu.styleToast').replace('{t}', styleLabelMap[nextStyle] || t('schedule.menu.styleModern')), 'success')
   }
 
+  // A specific search result can be hidden by either filter. Broaden the
+  // current week only, without changing how the user normally opens the tab.
+  const revealTargetWeek = () => { scheduleViewMode.value = 'all' }
+  const restoreViewMode = () => { scheduleViewMode.value = normalizeScheduleViewMode(uiSettings.scheduleViewMode) }
+
   const setScheduleViewMode = (value: unknown) => {
     const nextMode = normalizeScheduleViewMode(value)
-    if (scheduleViewMode.value === nextMode) return
+    if (scheduleViewMode.value === nextMode && uiSettings.scheduleViewMode === nextMode) return
     scheduleViewMode.value = nextMode
     uiSettings.scheduleViewMode = nextMode
     flushUiSettings()
@@ -148,6 +153,8 @@ export const useScheduleMenu = () => {
     toggleMenu,
     setScheduleCourseCardStyle,
     setScheduleViewMode,
+    revealTargetWeek,
+    restoreViewMode,
     setScheduleConflictDisplayMode
   }
 }
