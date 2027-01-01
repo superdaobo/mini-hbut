@@ -4003,6 +4003,7 @@ export const messages: Record<string, string> = {
   'account.teacher': '教員アカウントでは現在ご利用いただけません。',
   'account.offline': 'オンラインでログイン状態を確認してください。',
   'account.nativeOnly': '登録済み端末のメインアプリで管理してください。',
+  'account.unsupportedIdentity': '端末認証は現在9桁の学籍番号に対応していません。従来の教務照会は引き続き利用できます。',
   'account.visibility': '学校の登録情報とは別に保存します。アプリには許可した項目だけが共有されます。',
   'account.working': '処理中…',
   'account.refresh': '更新',

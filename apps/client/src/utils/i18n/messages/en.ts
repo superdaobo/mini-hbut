@@ -4005,6 +4005,7 @@ export const messages: Record<string, string> = {
   'account.teacher': 'These features are unavailable for teacher accounts.',
   'account.offline': 'Reconnect and verify your sign-in to continue.',
   'account.nativeOnly': 'Use the main app on a linked device.',
+  'account.unsupportedIdentity': 'Device verification does not yet support nine-digit student IDs. You can still use academic services.',
   'account.visibility': 'Saved separately from school records. Apps can read only fields you approve.',
   'account.working': 'Working…',
   'account.refresh': 'Refresh',

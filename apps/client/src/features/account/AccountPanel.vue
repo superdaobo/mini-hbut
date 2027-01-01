@@ -4,6 +4,7 @@ import { isTauriRuntime } from '../../platform/native'
 import { useLocale } from '../../utils/app_i18n'
 import { useProfile } from './profile'
 import { currentAccount } from './accountApi'
+import { useAuthStore } from '../../stores/auth'
 import { isViewAllowed } from '../../config/app_store_policy'
 import { communityImport } from './communityImport'
 import { useGrants } from './grants'
@@ -15,6 +16,8 @@ const unavailable = computed(() => {
   if (props.demo) return 'demo'
   if (props.teacher) return 'teacher'
   if (!props.online) return 'offline'
+  // 现有绑定设备核验仅覆盖十位学号。其余用户仍可正常使用原有教务入口。
+  if (useAuthStore().verifiedStudentId?.length === 9) return 'unsupportedIdentity'
   if (!isTauriRuntime()) return 'nativeOnly'
   return ''
 })
@@ -179,7 +182,7 @@ const fieldName = (field: string) => fieldNames.includes(field) ? t('account.' +
   line-height: 1.55;
   --line: var(--ui-border, #d3dae4);
 }
-:global(html[data-ui-appearance='liquid-glass']) .account-panel {
+html[data-ui-appearance='liquid-glass'] .account-panel {
   background: color-mix(in srgb, var(--ui-surface-card, var(--ui-surface)) 82%, transparent);
   backdrop-filter: blur(18px);
 }

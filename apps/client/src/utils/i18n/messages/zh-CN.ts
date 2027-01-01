@@ -4005,6 +4005,7 @@ export const messages: Record<string, string> = {
   'account.teacher': '教师账号暂不支持公开资料和应用授权。',
   'account.offline': '请联网并确认登录状态后再试。',
   'account.nativeOnly': '请在已绑定设备的主应用中管理。',
+  'account.unsupportedIdentity': '当前设备核验暂不支持九位学号，原有教务查询仍可使用。',
   'account.visibility': '与校方资料分开保存。应用只能读取你已同意分享的字段。',
   'account.working': '处理中…',
   'account.refresh': '刷新',
