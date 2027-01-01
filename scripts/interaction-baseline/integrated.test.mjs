@@ -74,6 +74,17 @@ test('联合复测报告的每组 P50 与 P95 和原始记录一致', async () =
   }
 })
 
+test('面板可见口径单独统计，不混入点击计时', async () => {
+  const report = await readFile(new URL('../../docs/validation/interaction-candidate.md', import.meta.url), 'utf8')
+  for (const name of ['panel-original', 'panel-candidate']) {
+    const rows = await read(name)
+    assert.equal(rows.length, 5)
+    assert.ok(rows.every(row => row.scenario === 'entry-return' && row.ready >= row.content))
+    const [p50, p95] = summary(rows)[0].ready
+    assert.ok(report.includes('interaction-' + name + '.jsonl) | 5 | ' + p50 + ' | ' + p95 + ' |'))
+  }
+})
+
 test('正常拒绝必须有可见提示、确认等待和未登录复核，不能用成功或空页充数', () => {
   const [row] = rowsFor(candidate, 'entry-denied')
   assert.ok(row.error > 0 && row.confirm > 0)

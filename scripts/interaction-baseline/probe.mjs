@@ -24,7 +24,10 @@ export function installProbe({ scene, mode, syntheticId }) {
     }
   }
   const now = () => (entry ? performance.timeOrigin : 0) + performance.now()
-  const read = key => Number(sessionStorage.getItem('m03-' + key)) || null
+  const read = key => {
+    const raw = sessionStorage.getItem('m03-' + key)
+    return raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : null
+  }
   const write = (key, value) => sessionStorage.setItem('m03-' + key, String(value))
   const visible = selector => {
     const el = document.querySelector(selector)
@@ -35,6 +38,9 @@ export function installProbe({ scene, mode, syntheticId }) {
     if (hit && el.contains(hit)) return el
   }
   if (entry && location.pathname === '/confirm') {
+    new PerformanceObserver(list => {
+      for (const task of list.getEntries()) write('longest', Math.max(read('longest') ?? 0, task.duration))
+    }).observe({ type: 'longtask', buffered: true })
     requestAnimationFrame(() => {
       const start = now()
       window.addEventListener('pointerdown', () => write('confirm', now() - start), { once: true })
@@ -62,6 +68,7 @@ export function installProbe({ scene, mode, syntheticId }) {
     : scene === 'login' ? visible('.form-container .status-msg.error')
       : visible('.toast-container.error')
   function begin(start) {
+    window.resultVisible = () => now() - start
     const m = window.m03 = { feedback: entry ? read('feedback') : null,
       content: null, ready: null, error: null, confirm: entry ? read('confirm') : null,
       longest: entry ? read('longest') || 0 : 0 }
