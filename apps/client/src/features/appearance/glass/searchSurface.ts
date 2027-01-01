@@ -15,33 +15,49 @@ export function observeSearchSize(el: HTMLElement, button: HTMLElement | undefin
   const { up, y } = searchOrigin(button?.getBoundingClientRect() ?? null, innerHeight, el.classList.contains('is-pocket'))
   el.dataset.searchEdge = up ? 'bottom' : 'top'
   el.style.setProperty('--search-anchor', y + 'px')
+  const face = sheet.querySelector<HTMLElement>('.home-search-optic')
+  if (!face || typeof ResizeObserver === 'undefined') return
   let height = sheet.offsetHeight
+  let origin = height
   let growth: Animation | undefined
-  // 只观察结果内容的自然尺寸，避免动画写回外框高度时触发第二轮测量。
-  const sizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
-    if (el.hasAttribute('data-lg-opening')) {
-      // 输入法或快捷回答可能在展开结束前就改了结果高度。
-      height = sheet.offsetHeight
-      return
-    }
-    const from = growth?.playState === 'running' ? sheet.offsetHeight : height
+  let reveal: Animation | undefined
+  const stop = () => {
     growth?.cancel()
-    height = sheet.offsetHeight
-    if (!from || !height || Math.abs(height - from) < 2 || !sheet.animate || !motionScale ||
-        document.documentElement.dataset.uiLiquidPerf === 'balanced' ||
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    growth = sheet.animate([{ height: from + 'px' }, { height: height + 'px' }],
-      { duration: 210 * motionScale, easing: 'cubic-bezier(.2,.78,.22,1)' })
-  }) : null
-  sizes?.observe(body)
+    reveal?.cancel()
+    growth = reveal = undefined
+  }
+  const sizes = new ResizeObserver(() => {
+    const next = sheet.offsetHeight
+    if (next === height) return
+    // 连续输入时从玻璃边缘的当前位置接续。画布和排版只取本次结果的自然尺寸，
+    // 文字与输入行不缩放，也不在每一帧重建 WebGL 纹理。
+    const progress = growth?.effect?.getComputedTiming().progress ?? 1
+    origin += (height - origin) * progress
+    stop()
+    height = next
+    if (el.hasAttribute('data-lg-opening') || !origin || !height || Math.abs(height - origin) < 2 ||
+        !face.animate || !motionScale || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const timing = { duration: 210 * motionScale, easing: 'cubic-bezier(.2,.78,.22,1)' }
+    growth = face.animate([{ transform: 'scaleY(' + origin / height + ')' }, { transform: 'none' }], timing)
+    const delta = Math.max(0, height - origin)
+    const inset = up ? delta + 'px 0 0' : '0 0 ' + delta + 'px'
+    reveal = body.animate([
+      { clipPath: 'inset(' + inset + ')', opacity: .65 },
+      { clipPath: 'inset(0px)', opacity: 1 }
+    ], timing)
+  })
+  sizes.observe(body)
   return () => {
-    sizes?.disconnect()
-    growth?.cancel()
+    sizes.disconnect()
+    stop()
   }
 }
 
 // 从输入行的轮廓展开。面板始终保持自然高度，避免每帧重排并重建玻璃画布。
-export function openSearchFrames(el: Element, panel: HTMLElement, start: DOMRect, options: KeyframeAnimationOptions, animations: Animation[], released: string) {
+export function openSearchFrames(
+  el: Element, panel: HTMLElement, start: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
+  options: KeyframeAnimationOptions, animations: Animation[], released: string
+) {
   const up = el.getAttribute('data-search-edge') === 'bottom'
   const row = panel.querySelector<HTMLElement>('.home-search-field')!
   const body = panel.querySelector<HTMLElement>('.home-search-content')!

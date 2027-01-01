@@ -112,11 +112,8 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
         dispose()
       })
     }
-    if (!button?.isConnected || !panel?.animate || document.hidden ||
-        document.documentElement.dataset.uiLiquidPerf === 'balanced' ||
+    if (!panel?.animate || !settings.motionScale || document.hidden ||
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return done()
-    const start = button.getBoundingClientRect()
-    if (!start.width || !start.height || start.bottom < 0 || start.top > innerHeight) return done()
     el.setAttribute('data-lg-opening', close ? 'out' : 'in')
     const released = close ? takePull(panel) : ''
     const sheet = panel.getBoundingClientRect()
@@ -124,6 +121,13 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       cancel(el)
       return done()
     }
+    // 快捷键或路由跳转时，入口可能已经滚出屏幕。从输入行或面板近端展开，
+    // 避免从视口外飞入，也保留低功耗模式下的过渡。
+    const anchor = button?.isConnected ? button.getBoundingClientRect() : null
+    const start = anchor?.width && anchor.height && anchor.bottom > 0 && anchor.top < innerHeight
+      ? anchor
+      : panel.querySelector<HTMLElement>('.home-search-field')?.getBoundingClientRect()
+        ?? { left: sheet.left, top: sheet.top + 8, width: sheet.width, height: Math.min(sheet.height, 54) }
     const { dx, dy, insets, radius } = sheetGeometry(start, sheet, el.classList.contains('is-pocket'))
     const corner = getComputedStyle(panel).borderTopLeftRadius
     const open = 'inset(0px 0px 0px 0px round ' + corner + ')'
