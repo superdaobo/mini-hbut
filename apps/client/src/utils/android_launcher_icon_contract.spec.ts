@@ -264,7 +264,10 @@ describe('Android launcher icon resources', () => {
 
     expect(devWorkflow).not.toContain('continue-on-error: true')
     expect(devWorkflow).toContain('run: python scripts/patch_android_widget.py')
-    expect(devWorkflow).toContain('if: ${{ success() }}')
+    // 构建全部成功且不属于设备试用分支，才能发布到公共测试渠道。
+    const publish = devWorkflow.split('  deploy-dev-release:')[1]
+    expect(publish).toContain("if: ${{ success() && github.ref != 'refs/heads/test/1598-device-preview' }}")
+    expect(publish).toContain('needs: [meta, build-android, build-windows, build-macos, build-ios, build-linux]')
     expect(releaseWorkflow).toContain('run: python scripts/patch_android_widget.py')
     expect(releaseWorkflow).not.toMatch(/build-android:[\s\S]*?continue-on-error: true/)
   })
