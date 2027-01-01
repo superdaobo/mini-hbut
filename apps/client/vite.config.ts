@@ -1,4 +1,4 @@
-import { defineConfig, searchForWorkspaceRoot } from 'vite'
+import { defineConfig, normalizePath, searchForWorkspaceRoot, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import path from 'path'
 import { TAURI_DEV_VITE_PORT } from './scripts/tauri_dev_port.mjs'
@@ -155,8 +155,25 @@ const harmonyStoreExcludePlugin = () => ({
   }
 })
 
+// Liquid Glass UI 4.0.7 precompiles *every* shader combination as two extra
+// programs after first paint. On D3D this blocks even a WebView reload.
+// Keep the requested shaders and their normal warm-up. Do not touch GLSL.
+function glassOnDemand(): Plugin {
+  const engine = normalizePath(path.resolve(__dirname, 'vendor/liquid-glass/engine.ts'))
+  const prewarm = 'const LAST = [EVERY, EVERY & ~FACED]'
+  return {
+    name: 'mini-hbut:glass-on-demand',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id !== engine) return
+      if (!code.includes(prewarm)) this.error('Recheck the Liquid Glass warm-up policy after upgrading the kit')
+      return { code: code.replace(prewarm, 'const LAST: number[] = []'), map: null }
+    }
+  }
+}
+
 export default defineConfig({
-  plugins: [harmonyStoreExcludePlugin(), vue()],
+  plugins: [harmonyStoreExcludePlugin(), glassOnDemand(), vue()],
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion),
     'import.meta.env.VITE_BUILD_PROFILE': JSON.stringify(buildProfile),
@@ -172,6 +189,7 @@ export default defineConfig({
     }
   },
   esbuild: {
+    jsx: 'automatic',
     legalComments: 'none',
     drop: isReleaseProfile ? ['console', 'debugger'] : []
   },
@@ -180,6 +198,7 @@ export default defineConfig({
     noDiscovery: true,
     entries: ['index.html', 'src/main.ts'],
     include: [
+      'react', 'react-dom/client', 'react-dom', '@ui-sdk/react/tabs', '@ui-sdk/react/button',
       'vue',
       'vue-router',
       'pinia',

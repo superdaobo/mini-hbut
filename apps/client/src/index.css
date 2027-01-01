@@ -1,6 +1,7 @@
 @import "tailwindcss" layer(tailwind);
 @config "../tailwind.config.ts";
 @source "./templates/views";
+@source not "../vendor/liquid-glass";
 
 /* #1229：显式声明 max-w 命名标度（v3 语义：xs=20rem … xl=36rem）。
    Tailwind v4 对命名 max-w 的取值顺序是 --spacing 标度优先于 --container 标度，
