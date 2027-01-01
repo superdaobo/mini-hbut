@@ -332,6 +332,32 @@ describe('隐私选择 #1600', () => {
     expect(mocks.fetch).not.toHaveBeenCalled()
   })
 
+  it('同账号关闭统计时，迟到的原生设置不能覆盖清空操作', async () => {
+    const { privacy, tracker } = await boot()
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: true }))
+    mocks.native = true
+    tracker.initUsageTracker({ studentId: a })
+    privacy.setPrivacyChoice('usageStats', true)
+    let release!: () => void
+    const delay = new Promise<void>(resolve => { release = resolve })
+    const applied: string[] = []
+    mocks.invoke.mockImplementation(async (name, args) => {
+      if (name !== 'set_ocr_telemetry_context') return
+      if (args.studentId) await delay
+      applied.push(args.studentId)
+    })
+    const foreground = tracker.trackAppForeground()
+    await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith(
+      'set_ocr_telemetry_context', expect.objectContaining({ studentId: a })
+    ))
+    privacy.setPrivacyChoice('usageStats', false)
+    release()
+    await foreground
+    await vi.waitFor(() => expect(applied).toHaveLength(2))
+    expect(applied).toEqual([a, ''])
+    expect(mocks.fetch).not.toHaveBeenCalled()
+  })
+
   it('前后台与切号交错时不把上一账号的时长和设备上下文带给下一账号', async () => {
     const { privacy, tracker, cloud } = await boot()
     vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: true }))
@@ -355,6 +381,31 @@ describe('隐私选择 #1600', () => {
     await tracker.trackModuleOpen({ moduleId: 'fixture' })
     expect(mocks.invoke).not.toHaveBeenCalled()
     expect(mocks.fetch).not.toHaveBeenCalled()
+  })
+
+  it('写入和移除都失败时仍中止在途请求、禁止新请求并保留微信暂停意图', async () => {
+    const { privacy, cloud } = await boot()
+    privacy.setPrivacyChoice('cloudSync', true)
+    const late = pending()
+    mocks.fetch.mockReturnValueOnce(late.promise)
+    const download = cloud.runCloudSyncDownload({ studentId: a, force: true })
+    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledOnce())
+    const fail = () => { throw new Error('storage blocked') }
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation(fail)
+    const remove = vi.spyOn(localStorage, 'removeItem').mockImplementation(fail)
+    expect(privacy.setPrivacyChoice('cloudSync', false)).toBe(false)
+    expect(mocks.fetch.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(privacy.pendingWechatPause()?.studentId).toBe(a)
+    late.deliver(response({ challenge: 'late' }))
+    expect((await download).success).toBe(false)
+    await cloud.runCloudSyncDownload({ studentId: a, force: true })
+    expect(mocks.fetch).toHaveBeenCalledOnce()
+    write.mockRestore()
+    remove.mockRestore()
+    expect(privacy.getPrivacyChoice('cloudSync')).toBe(false)
+    expect(privacy.setPrivacyChoice('cloudSync', true)).toBe(true)
+    expect(privacy.getPrivacyChoice('cloudSync')).toBe(true)
+    expect(privacy.pendingWechatPause()?.studentId).toBe(a)
   })
 
   it('写入配额不足时仍能撤销已有同意，重新进入保持关闭', async () => {

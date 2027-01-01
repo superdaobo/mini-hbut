@@ -32,6 +32,7 @@ import { loadChaoxingStoredPassword, loadPortalStoredPassword } from '../../comp
 import { setCachedData } from '../../utils/api.js'
 import { startNotificationMonitor } from '../../utils/notify_center.js'
 import { resetCloudSyncCooldownForSession, runAutoCloudSyncAfterLogin } from '../../utils/cloud_sync.js'
+import { setUsageAccount } from '../../utils/privacy_options'
 import { invokeNative, isTauriRuntime } from '../../platform/native'
 import { clearSessionReference, createSessionCheckpoint, nativeSessionOwner } from './sessionCheckpoint'
 import {
@@ -767,6 +768,8 @@ export const createSessionCoordinator = (runtime: AppRuntime): SessionCoordinato
           })
         }
         stopJwxtRecoveryPolling()
+        // 离线切号时暂停的统计仅在目标身份恢复成功后重新绑定，仍须该账号已同意。
+        setUsageAccount(isTeacherRoleValue(state.role.value) ? '' : state.studentId.value)
         notifySessionOnline(relogged ? 'auto-relogin' : 'session-restore')
         // 后台恢复/重登录成功后自动上传成绩和设置到云端（不含自定义课程）
         if (relogged && state.studentId.value && !isTeacherRoleValue(state.role.value)) {

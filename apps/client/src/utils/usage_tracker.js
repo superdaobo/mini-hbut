@@ -31,6 +31,7 @@ let initialized = false
 let launchTracked = false
 let launchPromise = null
 let telemetryActive = false
+let telemetryWrite = null
 let dailyEventCount = 0
 let dailyEventDate = ''
 
@@ -120,8 +121,8 @@ const getClientMeta = async () => {
 // 不认领匿名记录，也不回退到上次登录的用户名。
 const currentUsage = () => initialized ? capturePrivacySession('usageStats') : null
 
-const syncNativeTelemetryContext = async (session) => {
-  if (!isTauriRuntime() || (session && !session.isCurrent())) return
+const applyNativeTelemetryContext = async (session) => {
+  if (session && !session.isCurrent()) return
   if (!session && !telemetryActive) return
   telemetryActive = !!session
   try {
@@ -131,6 +132,19 @@ const syncNativeTelemetryContext = async (session) => {
     })
   } catch {
     // 兼容未提供该命令的旧原生壳。
+  }
+}
+
+// 原生 IPC 不保证先发先完成。清空必须排在已发出的设置之后，排队的设置执行前再验同意。
+const syncNativeTelemetryContext = async (session) => {
+  if (!isTauriRuntime()) return
+  const apply = () => applyNativeTelemetryContext(session)
+  const task = telemetryWrite ? telemetryWrite.then(apply, apply) : apply()
+  telemetryWrite = task
+  try {
+    await task
+  } finally {
+    if (telemetryWrite === task) telemetryWrite = null
   }
 }
 

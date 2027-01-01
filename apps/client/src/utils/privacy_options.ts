@@ -18,6 +18,7 @@ const listeners = { cloudSync: new Set<() => void>(), usageStats: new Set<() => 
 const key = (option: Option) => `hbu_privacy_v1:${option}:${account.value}`
 const pauseKey = () => `hbu_privacy_v1:wechatPause:${account.value}`
 const volatilePauses = new Map<string, string>()
+const volatileDisabled = new Set<string>()
 const pauseRevision = ref(0)
 
 // 关闭本地传输不等于远端已暂停。分别记录不同账号的暂停意图，重开同步也不能抹掉它。
@@ -114,7 +115,9 @@ function readChoice(option: Option): string | null {
   void revision[option].value
   if (!isValidStudentId(account.value)) return null
   try {
-    const stored = localStorage.getItem(key(option))
+    const name = key(option)
+    if (volatileDisabled.has(name)) return 'off'
+    const stored = localStorage.getItem(name)
     if (stored === null) return localStorage.getItem(legacyPrivacyKeys[option]) === '1' ? 'off' : null
     return /^[a-f0-9]{32}$/.test(stored) ? stored : 'off'
   } catch {
@@ -135,16 +138,24 @@ export function setPrivacyChoice(option: Option, enabled: boolean) {
   const value = enabled
     ? Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
     : 'off'
+  const name = key(option)
+  let persisted = true
   try {
-    localStorage.setItem(key(option), value)
+    localStorage.setItem(name, value)
   } catch (error) {
     if (enabled) throw error
-    // 空间不足时仍应能撤销。缺少本机同意记录即关闭，不会清除其他账号的选择。
-    localStorage.removeItem(key(option))
+    try {
+      localStorage.removeItem(name)
+    } catch {
+      // 两次落盘都失败时仍在本进程拒绝旧同意，并通知 UI 保存失败。
+      volatileDisabled.add(name)
+      persisted = false
+    }
   }
+  if (persisted) volatileDisabled.delete(name)
   if (option === 'cloudSync' && !enabled) queueWechatPause()
   invalidate(option)
-  return (getPrivacyChoice(option) === true) === enabled
+  return persisted && (getPrivacyChoice(option) === true) === enabled
 }
 
 export function capturePrivacySession(option: Option, studentId = account.value) {
