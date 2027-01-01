@@ -117,12 +117,11 @@ function Surface({ host, selection }: { host: HTMLElement, selection?: string })
     return createPortal(<GlassLayer surface="liquid" restHeight={54} swell={false}
       tint={0.42} blur={18} optics={clearOptics} backdrop=".app-viewport" />, host)
   }
-  // The compact settings values sit on another piece of glass. Keep a
-  // shallower bevel and match the card's blue-grey light on slower GPUs.
+  // Preserve the same refraction and press response as the other controls.
+  // Trim only the inset shading on the small lens over a settings card.
   if (host.closest('.value-only')) {
-    return createPortal(<GlassLayer surface="liquid" tint={.16} blur={5} backdrop={backdrop}
-      optics={{ ...clearOptics, bevel: .44, rim: .52, shadow: .24, inner: .18, light: .76,
-        refraction: .56, fresnel: .3, dispersion: .04, dark: { tint: .42, tintColor: '#4a668b' } }} />, host)
+    return createPortal(<GlassLayer surface="liquid" tint={.04} blur={2} backdrop={backdrop}
+      optics={{ ...clearOptics, inner: .58, rim: .80, dark: { tint: .42, tintColor: '#4a668b' } }} />, host)
   }
   return createPortal(selection === undefined
     ? <GlassLayer surface="liquid" tint={overContent ? 0.16 : 0.04} blur={overContent ? 10 : overPhoto ? 5 : 2}
@@ -133,7 +132,7 @@ function Surface({ host, selection }: { host: HTMLElement, selection?: string })
 // The two canvases share one instance. Mount only the optics in portals:
 // the trigger, list, keyboard handling and model all stay with Vue.
 function Popup({ trigger, panel }: { trigger: HTMLElement, panel: HTMLElement | null }) {
-  const popup = useGlassPopup({ opening: 'stretch', surface: 'hybrid' })
+  const popup = useGlassPopup({ opening: 'stretch', surface: 'liquid' })
   useLayoutEffect(() => {
     for (const host of [trigger, panel]) {
       const canvas = host?.querySelector(':scope > canvas[aria-hidden]')
@@ -166,7 +165,7 @@ export function mountPopup(trigger: HTMLElement, failed: () => void) {
     show(panel: HTMLElement) {
       const ready = (getGlassEngine() as PreparedEngine | null)?.isPrepared
       if (current || !trigger.hasAttribute('data-glass-ready') ||
-          !ready?.(['face', 'lit']) || !ready(['frame', 'pass']) || !ready(['frame', 'blob'])) return
+          !ready?.(['frame', 'pass']) || !ready(['frame', 'blob'])) return
       panel.dataset.glassPopup = ''
       panel.dataset.open = ''
       render(panel)
