@@ -22,11 +22,9 @@ describe('forum view identity contract', () => {
   it('rebuilds forum identity when the current student id changes', () => {
     const forumSource = readForumContractSources()
 
-    expect(forumSource).toContain("import { computed, onMounted, ref, watch } from 'vue'")
-    expect(forumSource).toContain('watch(')
-    expect(forumSource).toContain('() => props.studentId')
-    expect(forumSource).toContain('readForumProfile(props.studentId)')
-    expect(forumSource).toContain('client = null')
+    expect(readAppContractSources()).toContain("!cacheable && viewId !== 'forum'")
+    expect(forumSource).toContain("onScopeDispose(() => { active = false })")
+    expect(forumSource).toContain('readForumProfile(studentId)')
     expect(forumSource).toContain('await buildClient()')
   })
 
@@ -277,7 +275,7 @@ describe('forum view identity contract', () => {
       "t('forum.me.myBookmarks')",
       "tf('forum.me.profileCompletion'",
       "t('forum.me.checkingIn')",
-      "t('forum.me.avatarUploadTitle')",
+      "t('forum.me.editPublic')",
       "t('forum.me.adminSecret')"
     ]) {
       expect(forumSource).toContain(meMarker)
@@ -318,52 +316,16 @@ describe('forum view identity contract', () => {
     }
   })
 
-  it('allows profile avatars to be uploaded through the forum image host', () => {
-    const forumSource = readForumContractSources()
-
-    expect(forumSource).toContain('const uploadAvatarImage = async')
-    expect(forumSource).toContain('const resolveAvatarAttachmentUrl = (payload) =>')
-    expect(forumSource).toContain('if (/^https?:\\/\\//i.test(directUrl)) return directUrl')
-    expect(forumSource).toContain('const attachmentId = toText(payloadOrId?.attachment_id).trim()')
-    expect(forumSource).toContain("const rawValue = typeof payloadOrId === 'object' && payloadOrId !== null ? '' : toText(payloadOrId).trim()")
-    expect(forumSource).not.toContain('toText(payloadOrId?.url || payloadOrId).trim()')
-    expect(forumSource).toContain('const avatarUrl = resolveAvatarAttachmentUrl(payload)')
-    expect(forumSource).toContain("runPending('profile:avatar-upload'")
-    expect(forumSource).toContain('client.uploadAttachment(file)')
-    expect(forumSource).toContain('profile.value.avatar_url = avatarUrl')
-    expect(forumSource).toContain('adminSecret: await loadForumAdminSecret(props.studentId)')
-    expect(forumSource).toContain('id="forum-profile-admin-secret"')
-    expect(forumSource).toContain('v-model="profile.admin_secret"')
-    expect(forumSource).toContain('type="password"')
-    expect(forumSource).toContain("t('forum.me.adminSecretPlaceholder')")
-    expect(forumSource).toContain('avatarUploadStatus.value =')
-    expect(forumSource).toContain('class="profile-avatar uploadable-avatar"')
-    expect(forumSource).toContain('class="avatar-setting-card"')
-    expect(forumSource).toContain('class="avatar-setting-preview"')
-    expect(forumSource).toContain('class="avatar-setting-actions"')
-    expect(forumSource).toContain("t('forum.me.setAvatar')")
-    expect(forumSource).toContain("t('forum.me.avatarUploadHint')")
-    expect(forumSource).toContain("t('forum.me.avatarUploadHint')")
-    expect(forumSource).toContain('@click="openAvatarFilePicker"')
-    expect(forumSource).toContain('@keydown.enter.prevent="openAvatarFilePicker"')
-    expect(forumSource).toContain("t('forum.me.changeAvatar')")
-    expect(forumSource).toContain("t('forum.me.avatarUpload')")
-    expect(forumSource).toContain('v-if="avatarUploadStatus"')
-    expect(forumSource).toContain('id="forum-profile-avatar-file"')
-    expect(forumSource).toContain('@change="uploadAvatarImage"')
-    expect(forumSource).toContain('tabindex="0"')
-    expect(forumSource).toContain('@keydown.enter.prevent=')
-    expect(forumSource).toContain('.avatar-upload-field:focus-within .avatar-upload-button')
-    expect(forumSource).toContain('.uploadable-avatar')
-    expect(forumSource).toContain('.avatar-upload-status')
-    expect(forumSource).toContain('.avatar-setting-card')
-    expect(forumSource).toContain('.avatar-setting-preview')
-    expect(forumSource).toContain('.avatar-manual-fallback')
-    expect(forumSource).toContain("t('forum.me.avatarUploading')")
-    expect(forumSource).toContain("t('forum.me.avatarUploadTitle')")
-    expect(forumSource).toContain("t('forum.me.manualUrl')")
-    expect(forumSource.indexOf("t('forum.me.avatarUploadTitle')")).toBeLessThan(forumSource.indexOf("t('forum.me.manualUrl')"))
-    expect(forumSource.indexOf("t('forum.me.avatarUpload')")).toBeLessThan(forumSource.indexOf("t('forum.me.manualUrl')"))
+  it('仅展示授权头像，编辑统一跳转到我的，仍可单独保存管理员凭据', () => {
+    const source = readForumContractSources()
+    expect(source).toContain('id="forum-profile-admin-secret"')
+    expect(source).toContain('v-model="profile.admin_secret"')
+    expect(source).toContain('type="password"')
+    expect(source).toContain("emit('edit-profile')")
+    expect(source).toContain('communityDisplay(reply, true).avatar_url')
+    expect(source).not.toContain('profile.nickname || studentId')
+    expect(source).not.toContain('forum-profile-avatar-file')
+    expect(source).not.toContain('v-model="profile.nickname"')
   })
 
   it('keeps admin, backup, and image-host experiences feature-complete for Task 11', () => {

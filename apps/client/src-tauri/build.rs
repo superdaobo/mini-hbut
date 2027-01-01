@@ -162,6 +162,7 @@ fn main() {
         "hbut_ai_init",
         "hbut_ai_upload",
         "hbut_one_code_token",
+        "identity_account_action",
         "identity_build_v2_canonical",
         "identity_core_fetch",
         "identity_device_status",

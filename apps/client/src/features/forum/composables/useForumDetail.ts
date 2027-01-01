@@ -62,23 +62,29 @@ export const useForumDetail = (session: ForumSession, deps: ForumDetailDeps): Fo
     return `${normalizedAction}:${thread?.id || 'unknown'}`
   }
 
+  let generation = 0
   const openThread = async (thread: ForumThread): Promise<void> => {
     if (!session.client || !thread?.id) return
-    selectedThread.value = thread
+    const request = ++generation
+    selectedThread.value = { ...thread, author_display_v1: undefined }
     threadDetail.value = null
     detailLoading.value = true
     try {
       const detail = await session.cached(`thread:${thread.id}`, ({ etag }) => session.client!.getThread(thread.id!, { includeMeta: true, etag }), 20_000)
+      if (request !== generation) return
       threadDetail.value = detail
-      selectedThread.value = detail?.thread || thread
+      if (detail?.thread) selectedThread.value = detail.thread
     } catch (error) {
+      if (request !== generation) return
       session.errorMessage.value = (error as Error)?.message || '帖子详情加载失败'
     } finally {
-      detailLoading.value = false
+      if (request === generation) detailLoading.value = false
     }
   }
 
   const resetDetail = (): void => {
+    ++generation
+    detailLoading.value = false
     selectedThread.value = null
     threadDetail.value = null
   }

@@ -1,8 +1,7 @@
 <script setup>
 // ForumView 组合壳：只负责组合 features/forum 领域 composable 与页面级局部交互（导航/身份切换）
 // 描述：帖子列表/详情、发布、评论、媒体、投票、通知、我的、管理、用户主页等逻辑均已迁入 src/features/forum。
-import { computed, onMounted, ref, watch } from 'vue'
-import { loadForumAdminSecret, readForumProfile } from '../utils/forum_api'
+import { computed, onMounted, ref } from 'vue'
 import { createForumSession } from '../features/forum/composables/useForumSession'
 import { useForumPolls } from '../features/forum/composables/useForumPolls'
 import { useForumAdmin } from '../features/forum/composables/useForumAdmin'
@@ -13,7 +12,7 @@ import { useForumDetail } from '../features/forum/composables/useForumDetail'
 import { useForumComposer } from '../features/forum/composables/useForumComposer'
 import { useForumNotice } from '../features/forum/composables/useForumNotice'
 import { useForumUserProfile } from '../features/forum/composables/useForumUserProfile'
-import { authorName, formatTime, initials } from '../features/forum/utils/format'
+import { authorName, communityDisplay, formatTime, initials } from '../features/forum/utils/format'
 import { tf, useI18n } from '../utils/app_i18n'
 
 const props = defineProps({
@@ -23,7 +22,7 @@ const props = defineProps({
 // i18n（#794 批次 I）：响应式取词用于模板（含外链 ForumView.html）
 const { t } = useI18n()
 
-const emit = defineEmits(['back', 'require-login'])
+const emit = defineEmits(['back', 'require-login', 'edit-profile'])
 
 // 会话：client / 缓存 / 登录态 / 防重复提交 / 登录引导
 const session = createForumSession(props, emit)
@@ -76,6 +75,7 @@ const switchTab = async (tab) => {
   if ((tab === 'notice' || tab === 'me') && !isLoggedIn.value) return session.requireLogin()
   if (tab === 'admin' && !me.isAdmin.value) return
   activeTab.value = tab
+  if (tab === 'feed') await feed.loadForumData({ force: true })
   if (tab === 'notice' || tab === 'me') await me.loadMe()
   if (tab === 'polls') await polls.loadAdminPolls()
   if (tab === 'admin') await admin.loadAdmin()
@@ -99,7 +99,7 @@ const openThread = async (thread) => {
 
 const closeThread = () => {
   detail.closeThread()
-  activeTab.value = 'feed'
+  void switchTab('feed')
 }
 
 const openUserProfile = async (studentId) => {
@@ -107,39 +107,25 @@ const openUserProfile = async (studentId) => {
   await userProfile.openUserProfile(studentId)
 }
 
+const refreshForum = async () => {
+  const tasks = [feed.loadForumData({ force: true })]
+  if (activeTab.value === 'detail' && detail.currentThread.value) {
+    tasks.push(detail.openThread(detail.currentThread.value))
+  }
+  if (activeTab.value === 'user-profile') {
+    tasks.push(userProfile.refreshUserProfile())
+  }
+  await Promise.all(tasks)
+}
+
 onMounted(async () => {
   await buildClient()
+  if (!session.client || !session.forumEnabled.value) return
   await polls.loadAdminPolls()
   await feed.loadForumData()
 })
 
-watch(
-  () => props.studentId,
-  async (nextStudentId, previousStudentId) => {
-    if (String(nextStudentId || '').trim() === String(previousStudentId || '').trim()) return
-    profile.value = readForumProfile(props.studentId)
-    loadForumAdminSecret(props.studentId).then((secret) => {
-      if (secret) profile.value.admin_secret = secret
-    })
-    media.avatarUploadStatus.value = ''
-    session.client = null
-    session.forumCache = null
-    detail.selectedThread.value = null
-    detail.threadDetail.value = null
-    detail.replyContent.value = ''
-    detail.replyFiles.value = []
-    composer.threadFiles.value = []
-    me.meSummary.value = null
-    userProfile.viewedUserProfile.value = null
-    userProfile.viewedProfileLoading.value = false
-    polls.adminPolls.value = []
-    polls.selectedPoll.value = null
-    activeTab.value = 'feed'
-    await buildClient()
-    await polls.loadAdminPolls()
-    await feed.loadForumData({ force: true })
-  }
-)
+// viewHostResolver 以账号和登录状态为 key，换号时销毁旧实例及所有请求上下文。
 
 // ---- 模板所需标识符透传（由各领域 composable 提供） ----
 // 查询领域
@@ -154,8 +140,7 @@ const {
   feedReplyCount,
   feedAttachmentCount,
   hotThreads,
-  categoryName,
-  loadForumData
+  categoryName
 } = feed
 // 详情/评论领域
 const {
@@ -192,17 +177,13 @@ const {
 // 媒体领域
 const {
   uploadQueue,
-  profileAvatarInput,
-  avatarUploadStatus,
   retryUploadFile,
   copyAttachmentUrl,
   attachmentUrl,
   uploadStatusText,
   uploadScopeLabel,
   fileLabel,
-  fileSizeLabel,
-  openAvatarFilePicker,
-  uploadAvatarImage
+  fileSizeLabel
 } = media
 // 投票领域
 const {
@@ -222,7 +203,6 @@ const {
 const { messageDraft, messagePendingKey, unreadCount, sendMessage } = notice
 // 我的领域
 const {
-  meSummary,
   meStats,
   profileCompletion,
   myThreads,
@@ -264,7 +244,6 @@ const { viewedProfileLoading, viewedProfileInfo, viewedProfileStats, userProfile
  * useForumSession.ts（会话/防重复提交/登录引导）：
  *   return pendingActions.value.has(toText(key))
  *   if (!client) await buildClient()
- *   adminSecret: await loadForumAdminSecret(props.studentId)（buildClient 内）
  * useForumFeed.ts（列表/详情/分页/刷新）：
  *   '帖子列表加载失败' / '论坛暂未开放'
  * useForumComposer.ts（发布）：
@@ -276,18 +255,11 @@ const { viewedProfileLoading, viewedProfileInfo, viewedProfileStats, userProfile
  *   const replyPendingKey = computed / const threadActionKey = (thread, action)
  *   const removeReplyFile = (index) / '回复已发送' / '已收藏' / '已关注作者' / '举报已提交'
  *   await loadMe({ force: true })
- * useForumMedia.ts（媒体/头像上传）：
+ * useForumMedia.ts（帖子和回复附件）：
  *   const fileLabel = (file) / const fileSizeLabel = (file)
  *   const threadUploadInput = ref(null) / const uploadQueue = ref([])
  *   const rememberUploadResult = ( / const retryUploadFile = async
  *   const copyAttachmentUrl = async / const attachmentProxyUrl = (
- *   const uploadAvatarImage = async / const resolveAvatarAttachmentUrl = (payload) =>
- *   if (/^https?:\/\//i.test(directUrl)) return directUrl
- *   const attachmentId = toText(payloadOrId?.attachment_id).trim()
- *   const rawValue = typeof payloadOrId === 'object' && payloadOrId !== null ? '' : toText(payloadOrId).trim()
- *   const avatarUrl = resolveAvatarAttachmentUrl(payload)
- *   runPending('profile:avatar-upload' / client.uploadAttachment(file)
- *   profile.value.avatar_url = avatarUrl / avatarUploadStatus.value =
  * useForumPolls.ts（投票）：
  *   const adminPolls = ref / const selectedPoll = ref / const pollDraft = ref
  *   const pollAdminSummary = computed / const voteInPoll = async

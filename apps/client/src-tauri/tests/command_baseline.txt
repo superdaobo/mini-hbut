@@ -1,3 +1,8 @@
+hotfix::shell_hotfix
+modules::mini_app_container::mini_app_open
+modules::mini_app_container::mini_app_close
+modules::mini_app_container::mini_app_open_external
+modules::mini_app_container::mini_app_school_login_feedback
 transport::tauri::auth::get_login_page
 transport::tauri::auth::get_captcha
 transport::tauri::auth::recognize_captcha
@@ -28,6 +33,8 @@ debug_bridge::complete_debug_reset_more_modules
 debug_bridge::complete_debug_state
 debug_bridge::debug_frontend_eval_result
 debug_bridge::save_debug_capture_file
+diagnostics::diag_get_runtime_snapshot
+diagnostics::diag_upload_diagnostic_report
 transport::tauri::system::get_runtime_logs
 transport::tauri::system::clear_runtime_logs
 transport::tauri::system::push_runtime_log
@@ -93,6 +100,7 @@ transport::tauri::auth::restore_latest_session
 transport::tauri::auth::has_restorable_credentials
 transport::tauri::auth::auto_relogin_from_stored
 transport::tauri::auth::set_offline_user_context
+transport::tauri::auth::checkpoint_session
 transport::tauri::auth::get_cookies
 transport::tauri::auth::refresh_session
 transport::tauri::grades::sync_grades
@@ -219,6 +227,8 @@ chaoxing_checkin_cmd::chaoxing_checkin_submit_qrcode
 chaoxing_checkin_cmd::chaoxing_checkin_submit_gesture
 chaoxing_checkin_cmd::chaoxing_checkin_history
 chaoxing_checkin_cmd::chaoxing_checkin_parse_qr_url
+transport::tauri::qr_scan::scan_qr_code
+transport::tauri::qr_scan::pick_qr_from_album
 chaoxing_checkin_cmd::chaoxing_checkin_decode_qr_image
 chaoxing_checkin_cmd::chaoxing_checkin_capture_screen_qr
 chaoxing_checkin_cmd::clear_chaoxing_data
@@ -237,6 +247,7 @@ identity::commands::identity_enroll_device
 identity::commands::identity_sign_auth_request
 identity::commands::identity_build_v2_canonical
 identity::commands::identity_sign_canonical
+account::identity_account_action
 school_verify::command::identity_school_verify
 school_verify::login_command::identity_school_login_detail
 school_verify::login_command::identity_school_login_approve
@@ -313,5 +324,6 @@ transport::tauri::library_reserve::library_reserve_seat_submit_prepare
 transport::tauri::library_reserve::library_reserve_seat_submit
 transport::tauri::chaoxing::chaoxing_fetch_exams_all_courses
 transport::tauri::chaoxing::chaoxing_fetch_study_record
+transport::tauri::chaoxing::tasks::chaoxing_fetch_tasks_all_courses
 transport::tauri::chaoxing::chaoxing_fetch_works_all_courses
 transport::tauri::chaoxing::chaoxing_resolve_task_url

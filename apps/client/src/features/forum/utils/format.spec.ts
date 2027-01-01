@@ -18,12 +18,17 @@ describe('forum format utils', () => {
     expect(initials(null)).toBe('HB')
   })
 
-  it('authorName 本人显示昵称，他人显示学号，空值匿名', () => {
-    expect(authorName('20230001', '20230001', '小明')).toBe('小明')
-    expect(authorName('20230002', '20230001', '小明')).toBe('20230002')
-    expect(authorName('', '20230001', '小明')).toBe('匿名同学')
-    expect(authorName(null, '20230001', '小明')).toBe('匿名同学')
-    expect(authorName('  20230001  ', '20230001', '')).toBe('20230001')
+  it('作者名仅来自授权投影，旧接口和失效许可中性展示', () => {
+    const owner = '0000000001'
+    const row = { author_student_id: owner, nickname: '旧昵称', student_name: '校方姓名' }
+    for (const value of [null, owner, row, ...['neutral', 'unavailable'].map(status =>
+      ({ ...row, author_display_v1: { status, nickname: '历史昵称' } }))]) {
+      expect(authorName(value)).toBe('同学')
+    }
+    for (const nickname of [owner, '校方姓名', ' ', '０００００００００１']) {
+      expect(authorName({ ...row, author_display_v1: { status: 'ok', nickname } })).toBe('同学')
+    }
+    expect(authorName({ ...row, author_display_v1: { status: 'ok', nickname: '星星' } })).toBe('星星')
   })
 
   it('formatTime 无效输入原样返回，有效时间格式化为 zh-CN 短格式', () => {

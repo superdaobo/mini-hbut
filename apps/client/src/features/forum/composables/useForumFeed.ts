@@ -55,7 +55,7 @@ export const useForumFeed = (session: ForumSession, deps: ForumFeedDeps): ForumF
   const selectedCategory = computed(() =>
     visibleCategories.value.find((item) => Number(item.id) === Number(selectedCategoryId.value)) || visibleCategories.value[0]
   )
-  const displayThreads = computed(() => (threads.value.length ? threads.value : hotThreads.value))
+  const displayThreads = computed(() => threads.value)
   const feedReplyCount = computed(() => displayThreads.value.reduce((total, thread) => total + Number(thread.reply_count || 0), 0))
   const feedAttachmentCount = computed(() =>
     displayThreads.value.reduce((total, thread) => total + Number(thread.attachment_ids?.length || 0), 0)
@@ -79,8 +79,12 @@ export const useForumFeed = (session: ForumSession, deps: ForumFeedDeps): ForumF
     }
   }
 
+  let listGeneration = 0
+  let feedGeneration = 0
   const loadThreads = async ({ force = false } = {}): Promise<void> => {
     if (!session.client || !session.forumEnabled.value) return
+    const request = ++listGeneration
+    threads.value = []
     if (force) session.invalidateForumCache(['feed', 'hot'])
     const categoryId = hasRemoteCategories.value ? selectedCategoryId.value || selectedCategory.value?.id : 0
     const query = searchQuery.value.trim()
@@ -90,40 +94,54 @@ export const useForumFeed = (session: ForumSession, deps: ForumFeedDeps): ForumF
         if (query) return session.client!.searchThreads({ q: query, categoryId, limit: 40 }, { includeMeta: true, etag })
         return session.client!.listThreads({ categoryId, limit: 40 }, { includeMeta: true, etag })
       }, 45_000)
-      threads.value = Array.isArray(payload?.items) ? payload.items : []
+      if (request === listGeneration) threads.value = Array.isArray(payload?.items) ? payload.items : []
     } catch (error) {
+      if (request !== listGeneration) return
       session.errorMessage.value = (error as Error)?.message || '帖子列表加载失败'
     }
   }
 
   const loadForumData = async ({ force = false } = {}): Promise<void> => {
     if (!session.forumEnabled.value && session.client) return
+    const request = ++feedGeneration
+    const initialList = ++listGeneration
+    threads.value = []
+    hotThreads.value = []
     loading.value = !force
     refreshing.value = force
     session.errorMessage.value = ''
     try {
       if (!session.client) await session.buildClient()
+      if (!session.client || !session.forumEnabled.value || request !== feedGeneration) return
       if (force) session.invalidateForumCache()
+      const meTask = deps.loadMe({ force }).catch(error => {
+        if (request === feedGeneration) session.errorMessage.value = (error as Error)?.message || '论坛加载失败'
+      })
       const [categoryPayload, hotPayload] = await Promise.all([
         session.cached('categories', ({ etag }) => session.client!.listCategories({}, { includeMeta: true, etag }), 120_000),
         session.cached('hot:threads', ({ etag }) => session.client!.listHotThreads(20, { includeMeta: true, etag }), 30_000)
       ])
+      if (request !== feedGeneration) return
       categories.value = Array.isArray(categoryPayload?.items) ? categoryPayload.items : []
       if (!categories.value.length) {
         await seedDefaultCategories()
         const seededPayload = await session.client!.listCategories()
+        if (request !== feedGeneration) return
         categories.value = Array.isArray(seededPayload?.items) ? seededPayload.items : []
       }
       hotThreads.value = Array.isArray(hotPayload?.items) ? hotPayload.items : []
       if (!selectedCategoryId.value && visibleCategories.value[0]) {
         selectedCategoryId.value = Number(visibleCategories.value[0].id)
       }
-      await Promise.all([loadThreads({ force }), deps.loadMe({ force })])
+      await Promise.all([initialList === listGeneration ? loadThreads({ force }) : undefined, meTask])
     } catch (error) {
+      if (request !== feedGeneration) return
       session.errorMessage.value = (error as Error)?.message || '论坛加载失败'
     } finally {
-      loading.value = false
-      refreshing.value = false
+      if (request === feedGeneration) {
+        loading.value = false
+        refreshing.value = false
+      }
     }
   }
 

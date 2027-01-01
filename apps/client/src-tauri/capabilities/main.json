@@ -160,6 +160,7 @@
     "allow-hbut-ai-init",
     "allow-hbut-ai-upload",
     "allow-hbut-one-code-token",
+    "allow-identity-account-action",
     "allow-identity-build-v2-canonical",
     "allow-identity-core-fetch",
     "allow-identity-device-status",

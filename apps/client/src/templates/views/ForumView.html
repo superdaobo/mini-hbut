@@ -3,10 +3,11 @@
       <div class="forum-shell-inner">
         <header class="forum-topbar">
           <button class="avatar-button" type="button" @click="switchTab('me')">
-            <span>{{ initials(profile.nickname || studentId) }}</span>
+            <img v-if="profile.avatar_url" :src="profile.avatar_url" alt="" />
+            <span v-else>{{ initials(profile.nickname || t('account.default')) }}</span>
           </button>
           <h1>HBUT Forum</h1>
-          <button class="icon-button" type="button" :disabled="refreshing" :title="t('forum.title.refresh')" @click="loadForumData({ force: true })">
+          <button class="icon-button" type="button" :disabled="refreshing" :title="t('forum.title.refresh')" @click="refreshForum">
             <span class="material-symbols-outlined">refresh</span>
           </button>
         </header>
@@ -48,7 +49,7 @@
             <div>
               <span class="eyebrow">Mini-HBUT Community</span>
               <h2>{{ t('forum.hero.title') }}</h2>
-              <p>{{ isLoggedIn ? tf('forum.hero.welcome', { name: profile.nickname || studentId }) : t('forum.hero.loginHint') }}</p>
+              <p>{{ isLoggedIn ? tf('forum.hero.welcome', { name: profile.nickname || t('account.default') }) : t('forum.hero.loginHint') }}</p>
             </div>
             <button class="primary-pill" type="button" :disabled="!isLoggedIn" @click="switchTab('compose')">
               <span class="material-symbols-outlined">edit_square</span>
@@ -128,10 +129,11 @@
           >
             <div class="post-author">
               <button class="mini-avatar" type="button" @click.stop="openUserProfile(thread.author_student_id)">
-                {{ initials(authorName(thread.author_student_id)) }}
+                <img v-if="communityDisplay(thread, true).avatar_url" :src="communityDisplay(thread, true).avatar_url" alt="" />
+                <span v-else>{{ initials(authorName(thread, t('account.default'))) }}</span>
               </button>
               <div>
-                <strong>{{ authorName(thread.author_student_id) }}</strong>
+                <strong>{{ authorName(thread, t('account.default')) }}</strong>
                 <small>{{ formatTime(thread.updated_at || thread.created_at) }}</small>
               </div>
               <span class="category-badge">{{ categoryName(thread.category_id) }}</span>
@@ -194,10 +196,11 @@
           <article v-else-if="currentThread" class="detail-card">
             <div class="post-author large">
               <button class="mini-avatar large" type="button" @click="openUserProfile(currentThread.author_student_id)">
-                {{ initials(authorName(currentThread.author_student_id)) }}
+                <img v-if="communityDisplay(currentThread, true).avatar_url" :src="communityDisplay(currentThread, true).avatar_url" alt="" />
+                <span v-else>{{ initials(authorName(currentThread, t('account.default'))) }}</span>
               </button>
               <div>
-                <strong>{{ authorName(currentThread.author_student_id) }}</strong>
+                <strong>{{ authorName(currentThread, t('account.default')) }}</strong>
                 <small>{{ formatTime(currentThread.created_at) }} · {{ categoryName(currentThread.category_id) }}</small>
               </div>
               <span class="category-badge">{{ threadAttachments.length || 0 }} {{ t('forum.meta.attachments') }}</span>
@@ -278,11 +281,12 @@
             </div>
             <article v-for="reply in threadDetail?.replies || []" :key="reply.id" class="comment-card">
               <button class="mini-avatar" type="button" @click="openUserProfile(reply.author_student_id)">
-                {{ initials(authorName(reply.author_student_id)) }}
+                <img v-if="communityDisplay(reply, true).avatar_url" :src="communityDisplay(reply, true).avatar_url" alt="" />
+                <span v-else>{{ initials(authorName(reply, t('account.default'))) }}</span>
               </button>
               <div>
                 <div class="comment-bubble">
-                  <strong>{{ authorName(reply.author_student_id) }}</strong>
+                  <strong>{{ authorName(reply, t('account.default')) }}</strong>
                   <small>{{ formatTime(reply.created_at) }}</small>
                   <p>{{ reply.content_md }}</p>
                   <div v-if="reply.attachment_ids?.length" class="inline-links">
@@ -461,7 +465,7 @@
             <article v-for="message in messages" :key="message.id" class="notification-card">
               <span class="material-symbols-outlined">mail</span>
               <div>
-                <strong>{{ message.sender_student_id }} -> {{ message.receiver_student_id }}</strong>
+                <strong>{{ t(message.sender_student_id === studentId ? 'forum.me.sent' : 'forum.me.received') }}</strong>
                 <p>{{ message.content }}</p>
                 <small>{{ formatTime(message.created_at) }}</small>
               </div>
@@ -474,27 +478,15 @@
           <div class="profile-dashboard-card">
             <div class="cover-gradient"></div>
             <div class="profile-body">
-              <button
-                class="profile-avatar uploadable-avatar"
-                type="button"
-                :disabled="isPending('profile:avatar-upload')"
-                :title="t('forum.me.changeAvatar')"
-                @click="openAvatarFilePicker"
-                @keydown.enter.prevent="openAvatarFilePicker"
-                @keydown.space.prevent="openAvatarFilePicker"
-              >
+              <div class="profile-avatar">
                 <img v-if="profile.avatar_url" :src="profile.avatar_url" :alt="t('forum.me.avatarAlt')" />
-                <span v-else>{{ initials(profile.nickname || studentId) }}</span>
-                <span class="avatar-upload-overlay">
-                  <span class="material-symbols-outlined">photo_camera</span>
-                  {{ t('forum.me.changeAvatar') }}
-                </span>
-              </button>
+                <span v-else>{{ initials(profile.nickname || t('account.default')) }}</span>
+              </div>
               <button class="primary-pill" type="button" :disabled="isPending('checkin')" @click="checkIn">
                 {{ isPending('checkin') ? t('forum.me.checkingIn') : t('forum.me.checkIn') }}
               </button>
-              <h2>{{ profile.nickname || studentId || t('forum.me.guest') }}</h2>
-              <p>{{ meSummary?.profile?.bio || profile.bio || t('forum.me.bioEmpty') }}</p>
+              <h2>{{ profile.nickname || t('account.default') }}</h2>
+              <p>{{ profile.bio || t('forum.me.bioEmpty') }}</p>
               <div class="tag-row">
                 <span>HBUT Student</span>
                 <span>Lv. {{ meStats.checkin_count || 0 }}</span>
@@ -509,44 +501,7 @@
             </div>
           </div>
           <div class="edit-card">
-            <label>
-              <span>{{ t('forum.me.nickname') }}</span>
-              <input id="forum-profile-nickname" v-model="profile.nickname" name="forum-profile-nickname" maxlength="80" />
-            </label>
-            <div class="avatar-setting-card">
-              <div class="avatar-setting-preview" :aria-label="t('forum.me.avatarPreview')">
-                <img v-if="profile.avatar_url" :src="profile.avatar_url" :alt="t('forum.me.avatarPreviewAlt')" />
-                <span v-else>{{ initials(profile.nickname || studentId) }}</span>
-              </div>
-              <div class="avatar-setting-actions">
-                <strong>{{ t('forum.me.setAvatar') }}</strong>
-                <span class="avatar-upload-title">{{ t('forum.me.avatarUploadTitle') }}</span>
-                <p class="form-hint">{{ t('forum.me.avatarUploadHint') }}</p>
-                <div class="avatar-upload-field">
-                  <input id="forum-profile-avatar-file" ref="profileAvatarInput" type="file" accept="image/*" :disabled="isPending('profile:avatar-upload')" @change="uploadAvatarImage" />
-                  <label
-                    class="ghost-pill avatar-upload-button"
-                    for="forum-profile-avatar-file"
-                    tabindex="0"
-                    @keydown.enter.prevent="openAvatarFilePicker"
-                    @keydown.space.prevent="openAvatarFilePicker"
-                  >
-                    <span class="material-symbols-outlined">upload</span>
-                    <span>{{ isPending('profile:avatar-upload') ? t('forum.me.avatarUploading') : t('forum.me.avatarUpload') }}</span>
-                  </label>
-                </div>
-                <p v-if="avatarUploadStatus" class="avatar-upload-status">{{ avatarUploadStatus }}</p>
-                <p class="form-hint">{{ t('forum.me.avatarFallbackHint') }}</p>
-              </div>
-            </div>
-            <label class="avatar-manual-fallback">
-              <span>{{ t('forum.me.manualUrl') }}</span>
-              <input id="forum-profile-avatar" v-model="profile.avatar_url" name="forum-profile-avatar" maxlength="500" :placeholder="t('forum.me.manualUrlPlaceholder')" />
-            </label>
-            <label>
-              <span>{{ t('forum.me.bio') }}</span>
-              <input v-model="profile.bio" maxlength="300" :placeholder="t('forum.me.bioPlaceholder')" />
-            </label>
+            <button class="primary-pill wide" type="button" @click="emit('edit-profile')">{{ t('forum.me.editPublic') }}</button>
             <label class="admin-secret-field">
               <span>{{ t('forum.me.adminSecret') }}</span>
               <input
@@ -610,14 +565,14 @@
             <div class="profile-body">
               <div class="profile-avatar">
                 <img v-if="viewedProfileInfo.avatar_url" :src="viewedProfileInfo.avatar_url" :alt="t('forum.user.avatarAlt')" />
-                <span v-else>{{ initials(viewedProfileInfo.nickname || viewedProfileInfo.student_id) }}</span>
+                <span v-else>{{ initials(viewedProfileInfo.nickname || t('account.default')) }}</span>
               </div>
               <div class="user-profile-actions">
                 <button class="primary-pill" type="button" :disabled="!viewedProfileInfo.student_id || isPending(`follow:${viewedProfileInfo.student_id}`)" @click="followAuthor(viewedProfileInfo.student_id)">
                   {{ isPending(`follow:${viewedProfileInfo.student_id}`) ? t('forum.user.following') : t('forum.user.follow') }}
                 </button>
               </div>
-              <h2>{{ viewedProfileInfo.nickname || viewedProfileInfo.student_id || t('forum.user.defaultName') }}</h2>
+              <h2>{{ viewedProfileInfo.nickname || t('account.default') }}</h2>
               <p>{{ viewedProfileInfo.bio || t('forum.user.bioEmpty') }}</p>
               <div class="user-profile-stat-strip">
                 <div><strong>{{ viewedProfileStats.thread_count || 0 }}</strong><span>Posts</span></div>
@@ -689,7 +644,7 @@
               <article v-for="user in adminUsers" :key="user.student_id" class="admin-row">
                 <span class="material-symbols-outlined">person</span>
                 <div>
-                  <strong>{{ user.nickname || user.student_id }}</strong>
+                  <strong>{{ communityDisplay(user).nickname || t('account.default') }}</strong>
                   <p>{{ user.student_id }} · {{ Number(user.is_banned || 0) ? t('forum.admin.banned') : t('forum.admin.normal') }}</p>
                 </div>
                 <div class="admin-user-actions">

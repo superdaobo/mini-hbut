@@ -1,8 +1,10 @@
 // 论坛“我的”领域：个人资料、我的帖子/回复/收藏、徽章、签到与资料保存
 // 描述：loadMe 保持原 7 路并发加载（含通知/私信），并同步管理员标记。
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
-import { saveForumAdminSecret, writeForumProfile } from '../../../utils/forum_api'
-import type { ForumBadge, ForumProfile, ForumThread, ForumReply, ForumNotification, ForumMessage } from '../types'
+import { saveForumAdminSecret } from '../../../utils/forum_api'
+import { t } from '../../../utils/app_i18n'
+import { communityDisplay } from '../utils/format'
+import type { ForumBadge, ForumThread, ForumReply, ForumNotification, ForumMessage } from '../types'
 import type { ForumSession } from './useForumSession'
 
 /** 我的领域依赖 */
@@ -55,8 +57,16 @@ export const useForumMe = (session: ForumSession, deps: ForumMeDeps): ForumMe =>
   const bookmarkedIds = computed(() => new Set(myBookmarks.value.map((thread) => Number(thread.id))))
   const isAdmin = computed(() => session.adminFlag.value)
 
+  let generation = 0
   const loadMe = async ({ force = false } = {}): Promise<void> => {
     if (!session.client || !session.isLoggedIn.value) return
+    const request = ++generation
+    const client = session.client
+    Object.assign(session.profile.value, communityDisplay(null))
+    meSummary.value = null
+    myThreads.value = []
+    myBookmarks.value = []
+    myReplies.value = []
     if (force) session.invalidateForumCache(['me', 'notice', 'message', 'admin'])
     const settled = await Promise.allSettled([
       session.cached('me:summary', ({ etag }) => session.client!.getMeSummary({ includeMeta: true, etag }), 30_000),
@@ -67,9 +77,20 @@ export const useForumMe = (session: ForumSession, deps: ForumMeDeps): ForumMe =>
       session.cached('message:list', ({ etag }) => session.client!.listMessages({}, { includeMeta: true, etag }), 15_000),
       session.cached('me:badges', ({ etag }) => session.client!.listBadges({ includeMeta: true, etag }), 60_000)
     ])
-    // allSettled 元组元素的 value 为 unknown：统一用 itemsOf 收窄为领域数组（行为不变）
+    if (request !== generation || session.client !== client) return
     const itemsOf = <T>(value: unknown, fallback: T[] = []): T[] => (Array.isArray(value) ? (value as T[]) : fallback)
-    if (settled[0].status === 'fulfilled') meSummary.value = settled[0].value as Record<string, unknown> | null
+    const summary = settled[0].status === 'fulfilled' ? settled[0].value as Record<string, unknown> : null
+    const owner = (summary?.profile as Record<string, unknown> | undefined)?.student_id
+    if (owner && owner !== session.studentId) {
+      session.adminFlag.value = false
+      Object.assign(session.profile.value, communityDisplay(null))
+      notifications.value = []
+      messages.value = []
+      badges.value = []
+      return
+    }
+    meSummary.value = summary
+    Object.assign(session.profile.value, communityDisplay(owner ? summary?.profile : null))
     if (settled[1].status === 'fulfilled') myThreads.value = itemsOf((settled[1].value as { items?: unknown } | undefined)?.items)
     if (settled[2].status === 'fulfilled') myReplies.value = itemsOf((settled[2].value as { items?: unknown } | undefined)?.items)
     if (settled[3].status === 'fulfilled') myBookmarks.value = itemsOf((settled[3].value as { items?: unknown } | undefined)?.items)
@@ -85,10 +106,9 @@ export const useForumMe = (session: ForumSession, deps: ForumMeDeps): ForumMe =>
     // 管理员口令单独加密存储，profile 缓存不再包含明文（CodeQL js/clear-text-storage-of-sensitive-data）；
     // 该加密仅降低静态备份/扫描泄露风险（设备密钥与密文同存于 localStorage），不是 XSS 安全边界
     await saveForumAdminSecret(session.studentId, session.profile.value.admin_secret || '')
-    session.profile.value = writeForumProfile(session.studentId, session.profile.value) as ForumProfile
     session.client = null
     session.forumCache = null
-    session.toast('社区资料已保存', 'success')
+    session.toast(t('forum.me.adminSaved'), 'success')
     await session.buildClient()
     await loadMe({ force: true })
     await deps.loadAdminPolls({ force: true })
