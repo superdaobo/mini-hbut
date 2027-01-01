@@ -2,12 +2,13 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Script } from 'node:vm'
+import { buildSync } from 'esbuild'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
 export const pages = ['home', 'notifications', 'me', 'notice'].map(name => 'pages/' + name + '/index')
 const files = [
   'app.js', 'app.json', 'app.wxss', 'theme.json', 'sitemap.json', 'links.wxml',
-  'services/public.js', 'services/page.js',
+  'services/public.js', 'services/page.js', 'services/link.js', 'services/qr.js',
   ...pages.flatMap(page => ['.json', '.js', '.wxml'].map(ext => page + ext))
 ]
 
@@ -45,7 +46,15 @@ export function validate(bundle) {
     }
     if (name.endsWith('.js')) {
       new Script(text, { filename: name })
-      check(!/\bwx\.(?!getAppBaseInfo\b|setClipboardData\b)/.test(text), '未经批准的微信能力 ' + name)
+      const allowed = ['getAppBaseInfo', 'setClipboardData']
+      if (name === 'services/link.js') {
+        allowed.push('request', 'login')
+        check(/^const origin = ''$/m.test(text) && !/https?:\/\//i.test(text), '禁止写入正式服务地址')
+      }
+      if (name === 'pages/me/index.js') allowed.push('onNetworkStatusChange', 'offNetworkStatusChange', 'showModal')
+      for (const [, api] of text.matchAll(/\bwx\.(\w*)/g)) {
+        check(allowed.includes(api), '未经批准的微信能力 ' + name)
+      }
     }
   }
 
@@ -74,6 +83,13 @@ export function build(base = root) {
   checkTree(src, files)
   const bundle = new Map([['project.config.json', read(join(base, 'project.public.json'))]])
   for (const name of files) bundle.set(name, read(join(src, name)))
+  const qr = 'services/qr.js'
+  const licenses = ['qrcode/LICENSE', 'dijkstrajs/LICENSE.md'].map(path => read(join(base, 'node_modules', path)))
+  bundle.set(qr, buildSync({
+    absWorkingDir: base, entryPoints: ['src/' + qr], bundle: true, write: false,
+    format: 'cjs', platform: 'browser', minify: true, target: 'es2018',
+    banner: { js: '/*\n' + licenses.join('\n') + '\n*/' }
+  }).outputFiles[0].text)
   validate(bundle)
 
   const output = name => name === 'project.config.json' ? name : 'miniprogram/' + name

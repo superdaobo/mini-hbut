@@ -12,8 +12,8 @@ test('打包两次字节一致，仅输出批准的公开文件', () => {
   for (const [name, text] of bundle) {
     const path = name === 'project.config.json' ? name : 'miniprogram/' + name
     assert.equal(readFileSync(join(root, 'dist', path), 'utf8'), text)
-    assert.doesNotMatch(text, /直连|模拟|敬请期待|占位|假数据|今日课表|当前天气|成绩单|考试安排|学号|GPA|access_token/i)
-    assert.doesNotMatch(text, /\b(?:courses?|schedule|weather|grades?|exams?|studentId)\b/i)
+    assert.doesNotMatch(text, /直连|模拟|敬请期待|占位|假数据|今日课表|当前天气|成绩单|考试安排|学号|GPA/i)
+    if (name !== 'services/link.js') assert.doesNotMatch(text, /\b(?:courses?|schedule|weather|grades?|exams?|studentId|access_token)\b/i)
     assert.doesNotMatch(text, /<(?:input|form|web-view|open-data|image)\b|\b(?:fetch|XMLHttpRequest)\b/)
   }
   assert.deepEqual(build(), bundle)
@@ -54,8 +54,8 @@ test('未关联时启动所有页面，首页与归档一致，详情按公开 k
     assert.equal(missing.notice, null)
     assert.equal(missing.links.length, 0)
   }
-  assert.deepEqual(Object.keys(open(me).data).sort(), ['fontSize', 'links'])
-  assert.match(bundle.get(me + '.wxml'), /未关联 Mini-HBUT App/)
+  assert.match(open(me).data.info, /尚未配置/)
+  assert.equal(open(me).data.status.canStart, undefined)
 })
 
 test('系统字体变化、缺省字号、安全区、深色和原生导航', () => {

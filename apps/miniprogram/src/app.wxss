@@ -135,3 +135,20 @@ button.copy {
 
 button.copy::after { border: none; }
 .navigator-hover, .button-hover { opacity: 0.72; }
+
+.ranges { display: flex; flex-wrap: wrap; margin: 12px 0; }
+.ranges label { padding: 10px 12px 10px 0; }
+.digits { letter-spacing: 0.1em; text-align: center; }
+.pair-qr { display: block; margin: 16px auto; width: 52vw; height: 52vw; max-width: 280px; max-height: 280px; }
+button.action {
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 12px 8px;
+  background: var(--canvas);
+  color: var(--accent);
+  font-size: 1em;
+  line-height: 1.4;
+  border-radius: 12px;
+}
+button.action.primary { background: #0066cc; color: #fff; }
+button.action[disabled] { background: var(--canvas); color: var(--muted); }

@@ -34,8 +34,9 @@ const open = launch({
 })
 
 // 遍历 WCC 真实输出的节点，逐个执行按钮，核对跳转目标与原生 tabBar 类型。
-function render(route, query) {
+function render(route, query, state) {
   const page = open(route, query)
+  if (state) page.setData({ configured: true, ...state })
   runtime.path = './' + route + '.wxml'
   runtime.data = page.data
   const tree = runInContext('$gwx(path)(data)', runtime, { timeout: 1000 })
@@ -51,6 +52,10 @@ function render(route, query) {
       urls.push(url)
     }
     if (node.tag === 'wx-button') {
+      assert.equal(typeof page[node.attr.bindtap], 'function')
+    }
+    if (node.tag === 'wx-checkbox-group') assert.equal(typeof page[node.attr.bindchange], 'function')
+    if (node.tag === 'wx-button' && node.attr.bindtap === 'copyLink') {
       const index = node.attr['data-index']
       copied = undefined
       page[node.attr.bindtap]({ currentTarget: { dataset: { index } } })
@@ -68,7 +73,23 @@ const list = render(pages[1])
 const me = render(pages[2])
 assert.match(home.text, /湖北工业大学/)
 assert.match(home.text, /校图书馆/)
-assert.match(me.text, /未关联/)
+assert.match(me.text, /尚未配置/)
+const unlinked = render(pages[2], {}, { status: { canStart: true } })
+assert.match(unlinked.text, /获取数字码/)
+assert.match(unlinked.text, /显示二维码/)
+assert.match(unlinked.text, /成绩/)
+assert.doesNotMatch(unlinked.text, /解除关联/)
+const status = { pending: true, range: '考试' }
+const pending = render(pages[2], {}, { status, digits: '001234' })
+assert.match(pending.text, /001234/)
+assert.match(pending.text, /取消本次配对/)
+assert.doesNotMatch(pending.text, /获取数字码/)
+const qr = render(pages[2], {}, { status, qr: true, suffix: 'abcd' })
+assert.match(qr.text, /wx-canvas/)
+assert.match(qr.text, /abcd/)
+const linked = render(pages[2], {}, { status: { linked: true, account: '1***2', range: '课表' } })
+assert.match(linked.text, /解除关联/)
+assert.doesNotMatch(linked.text, /获取数字码/)
 assert.deepEqual(me.urls, ['/pages/home/index'])
 assert.deepEqual(home.urls, ['/pages/notifications/index', list.urls[0]])
 assert.equal(list.urls.length, list.data.notices.length)
