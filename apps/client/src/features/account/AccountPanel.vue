@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onDeactivated, onScopeDispose, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onActivated, onDeactivated, onScopeDispose, ref, watch } from 'vue'
 import { isTauriRuntime } from '../../platform/native'
 import { useLocale } from '../../utils/app_i18n'
 import { useProfile } from './profile'
@@ -18,7 +18,10 @@ const unavailable = computed(() => {
   if (!isTauriRuntime()) return 'nativeOnly'
   return ''
 })
-const opened = ref<'profile' | 'grants'>()
+const DeveloperCenter = defineAsyncComponent(() => import('./DeveloperCenter.vue'))
+const developerOwner = computed(() => unavailable.value ? '' : currentAccount())
+type Panel = 'profile' | 'grants' | 'developer'
+const opened = ref<Panel>()
 const canImport = isViewAllowed('forum', { isLoggedIn: true, isDemoSession: false })
 let active = true
 onScopeDispose(() => { active = false })
@@ -35,6 +38,7 @@ const {
 let visible = true
 onDeactivated(() => {
   visible = false
+  if (opened.value === 'developer') opened.value = undefined
   target.value = undefined
   if (legacy.value) void history('cancel')
 })
@@ -48,7 +52,7 @@ watch(legacy, candidate => {
   if (!visible && candidate) void history('cancel')
 })
 
-async function toggle(which: 'profile' | 'grants') {
+async function toggle(which: Panel) {
   if (legacy.value) {
     await history('cancel')
     if (notice.value !== 'cancelled') return
@@ -151,6 +155,15 @@ const fieldName = (field: string) => fieldNames.includes(field) ? t('account.' +
           <button v-else :disabled="grantsBusy" @click="target = g">{{ t('account.revoke') }}</button>
         </article>
       </section>
+      <template v-if="developerOwner">
+        <button type="button" class="heading" :aria-expanded="opened === 'developer'"
+          :disabled="busy || grantsBusy" @click="toggle('developer')">
+          <span class="material-symbols-outlined" aria-hidden="true">code</span>
+          {{ t('developer.title') }}
+          <span class="material-symbols-outlined" aria-hidden="true">{{ opened === 'developer' ? 'expand_less' : 'expand_more' }}</span>
+        </button>
+        <DeveloperCenter v-if="opened === 'developer'" :key="developerOwner" />
+      </template>
     </template>
   </section>
 </template>
