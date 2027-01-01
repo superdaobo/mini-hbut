@@ -1,6 +1,7 @@
 import { invokeNative, isTauriDesktopRuntime, isTauriMobileRuntime } from '../../platform/native'
 import { openExternal } from '../../utils/external_link'
 import { canLaunchApp, type AppCenterEntry } from './appCatalog'
+import { beginCatalogLaunch } from './launchContext'
 
 export const REMOTE_PLAYGROUND_APP_ID = 'mini-hbut-playground'
 export const BUILTIN_PLAYGROUND_APP_ID = 'builtin-hbut-playground'
@@ -50,6 +51,8 @@ export async function launchApprovedApp(
     notify(t('appCenter.toast.invalidUrl'), 'error')
     return 'invalid'
   }
+  const sid = context.desktopStudentId?.()?.trim()
+  const opened = beginCatalogLaunch(entry.appId, sid)
   // 湖工游乐场进入零 Tauri IPC 原生受控容器（#1536）：桌面与移动端都在 App 内全屏
   // 加载精确 HTTPS 游乐场域名；仅非 Tauri 纯 Web 环境保留系统浏览器外部打开。
   if (effectiveEntry.appId === REMOTE_PLAYGROUND_APP_ID) {
@@ -66,11 +69,12 @@ export async function launchApprovedApp(
           title: entry.name || '湖工游乐场',
           launchUrl: effectiveEntry.launchUrl,
           allowedOrigins: [...effectiveEntry.allowedOrigins],
-          ...(context.desktopStudentId?.() ? { studentId: context.desktopStudentId() } : {})
+          ...(sid ? { studentId: sid } : {})
         })
         if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
           throw new Error('container rejected')
         }
+        opened(result, 'mini-app-playground')
         return 'window'
       } catch {
         notify(t('appCenter.toast.openFailed').split('{name}').join(effectiveEntry.name), 'error')
@@ -92,7 +96,7 @@ export async function launchApprovedApp(
       const result = await open(payload)
       if (result && typeof result === 'object' && 'ok' in result && result.ok === true) return 'browser-tab'
     } catch {
-      // A missing provider or rejection keeps the details visible. Only the
+      // A missing provider or rejection keeps the current view visible. Only the
       // separate browser action can take the user out of the app on mobile.
     }
     notify(t('appCenter.toast.tabUnavailable'), 'warning')
@@ -100,10 +104,14 @@ export async function launchApprovedApp(
   }
   const withName = (key: string) => t(key).split('{name}').join(entry.name)
   if ((context.isDesktopTauri ?? isTauriDesktopRuntime)()) {
-    const sid = context.desktopStudentId?.()?.trim()
     if (sid) payload.studentId = sid
     try {
-      await open(payload)
+      const result = await open(payload)
+      if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
+        notify(withName('appCenter.toast.openFailed'), 'error')
+        return 'failed'
+      }
+      opened(result, 'app-center-' + entry.appId)
       notify(withName('appCenter.toast.openedWindow'), 'success')
       return 'window'
     } catch {

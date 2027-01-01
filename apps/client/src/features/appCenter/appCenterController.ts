@@ -15,6 +15,7 @@ import { isTauriRuntime } from '../../platform/native'
 import { SCHOOL_LOGIN_CODE_PATTERN, SCHOOL_LOGIN_REQUEST_ID_PATTERN } from '../../platform/deep_link'
 import { showToast } from '../../utils/toast'
 import { launchApprovedApp, type AppCenterLaunchOutcome, type AppLaunchServices } from './appLaunch'
+import { markIntercepted } from './launchContext'
 import {
   openSchoolLogin,
   parseSchoolLoginText,
@@ -147,6 +148,8 @@ export const parseAppCenterLoginEventPayload = (
     obj.url ?? obj.rawUrl ?? obj.raw_url ?? obj.deepLink ?? obj.deep_link ?? obj.href
   if (typeof rawUrlCandidate === 'string' && rawUrlCandidate.trim() !== '') {
     const parsed = parseSchoolLoginText(rawUrlCandidate)
+    // 仅 Rust 向 main 定向发出的事件含此字段。外部深链和扫码不经过这个入口。
+    if (parsed && obj.catalogNavigation === true) markIntercepted(parsed)
     return parsed ? { request: parsed, appId } : null
   }
 

@@ -3,8 +3,8 @@
 // goal-20：「用 Mini-HBUT 登录」（新认证测试应用）的前端状态机。
 // 协议见 student-auth docs/school-login-contract.md；签名、学号核验、cookie 全在 Rust 命令里完成：
 //   identity_school_login_detail  → 读来源 / 要共享的字段
-//   identity_school_login_approve → 先学号核验（复用或带 cookie）再设备签名批准
-//   identity_school_login_deny    → 拒绝
+//   旧版用 identity_school_login_approve / deny，保留学号核验和设备签名。
+//   新版只在主窗口使用本人接口 consent/inspect 和 consent/decide。
 //
 // 安全约定：
 //   - requestId / code 只放在本模块内存里，关闭即清空；不写存储、不打印、不进 URL；
@@ -16,6 +16,9 @@ import { invokeNative, isTauriRuntime } from '../../platform/native'
 import { parseMiniHbutDeepLink } from '../../platform/deep_link'
 import { showToast } from '../../utils/toast'
 import { isAppLoginRemembered, rememberAppLogin } from '../appCenter/rememberedApps'
+import { consumeCatalogLaunch } from '../appCenter/launchContext'
+import { useAuthStore } from '../../stores/auth'
+import { ConsentError, displayNickname, inspectConsent, type ConsentCard, type SdkMarker } from './consent'
 
 export type SchoolLoginPhase = 'idle' | 'loading' | 'confirm' | 'approving' | 'done' | 'denied' | 'error'
 
@@ -41,6 +44,8 @@ export interface SchoolLoginDetailPayload {
   http_status?: number | null
   client_name?: string | null
   shared_fields?: string[]
+  legacy_remember_allowed?: boolean
+  sdk?: SdkMarker
   expires_in?: number | null
 }
 
@@ -63,6 +68,7 @@ export interface SchoolLoginApprovalPayload {
 }
 
 export interface SchoolLoginState {
+  card: ConsentCard | null
   phase: SchoolLoginPhase
   clientName: string
   sharedFields: string[]
@@ -93,6 +99,11 @@ const DEFAULT_CLIENT_NAME = 'Mini-HBUT 新认证测试应用'
 
 /** 原因码 → 给用户看的一句话（未知原因码给通用文案，不回显服务端原文） */
 const REASON_TEXT: Record<string, string> = {
+  account_changed: '账号已切换或尚未核验，请登录后重新发起',
+  decision_timeout: '确认结果暂时未知，请回到发起登录的页面查看状态',
+  app_unavailable: '应用已下架或暂不可用',
+  revision_mismatch: '授权内容已更新，请从原页面重新发起',
+  registration_mismatch: '应用信息不一致，已停止授权',
   invalid_link: '这不是有效的 Mini-HBUT 登录二维码',
   request_not_found: '登录请求已失效（可能已过期或服务重启过），请在网页上重新发起',
   request_expired: '二维码已过期，请在网页上重新发起',
@@ -127,7 +138,8 @@ export const schoolLoginReasonText = (reason?: string | null, verifyReason?: str
     const detail = (verifyReason && (VERIFY_REASON_TEXT[verifyReason] || REASON_TEXT[verifyReason])) || ''
     return detail ? `学号核验没有通过：${detail}` : '学号核验没有通过，请稍后再试'
   }
-  return (reason && REASON_TEXT[reason]) || '登录没有完成，请稍后再试'
+  return reason && Object.prototype.hasOwnProperty.call(REASON_TEXT, reason)
+    ? REASON_TEXT[reason] : '登录没有完成，请稍后再试'
 }
 
 /** 把扫码 / 粘贴得到的文本解析成登录请求；不是 school-login 链接时返回 null */
@@ -138,6 +150,7 @@ export const parseSchoolLoginText = (raw: string): SchoolLoginRequestRef | null 
 }
 
 const state = reactive<SchoolLoginState>({
+  card: null,
   phase: 'idle',
   clientName: '',
   sharedFields: [],
@@ -159,7 +172,8 @@ interface SchoolLoginContext {
 /** 只在模块闭包里保存，不进响应式状态（避免被 devtools / 序列化带出） */
 let current: SchoolLoginRequestRef | null = null
 let currentContext: SchoolLoginContext | null = null
-let silentInFlightRequestId: string | null = null
+let deciding: Awaited<ReturnType<typeof inspectConsent>>['decide'] | null = null
+let expiry: ReturnType<typeof setTimeout> | undefined
 
 export const schoolLoginState = readonly(state)
 
@@ -173,6 +187,7 @@ const invokeBestEffort = (command: string, args?: Record<string, unknown>): void
 }
 
 const resetState = (): void => {
+  state.card = null
   state.phase = 'idle'
   state.clientName = ''
   state.sharedFields = []
@@ -186,6 +201,7 @@ const resetState = (): void => {
 }
 
 const fail = (text: string): void => {
+  state.card = null
   state.phase = 'error'
   state.errorText = text
 }
@@ -196,225 +212,183 @@ export const setRememberAppChecked = (checked: boolean): void => {
   state.rememberAppChecked = Boolean(checked)
 }
 
-/**
- * 收到登录请求（深链 / 扫码 / 粘贴 / 应用中心独立窗口）：读取请求信息并按来源走静默或确认弹窗流程。
- * 正在批准、静默授权进行中，或同一 requestId 已在处理中时忽略重复投递。
- *
- * 安全红线：
- * - 外部来源（source !== 'app-center'）永远停留在 confirm 态等待用户手动确认，绝不自动同意（防钓鱼）；
- * - 仅当 source === 'app-center' 且该 (studentId, appId) 已被明确记住时，后台静默核验批准且不抢主窗焦点。
- */
+const release = (): void => {
+  clearTimeout(expiry)
+  current = null
+  currentContext = null
+  deciding = null
+}
+
+const playground = (ctx: SchoolLoginContext | null) =>
+  ctx?.source === 'app-center' && ctx.appId === 'mini-hbut-playground'
+
+function finish(ctx: SchoolLoginContext | null, outcome: 'approved' | 'denied' | 'closed' | 'error', focus = true) {
+  if (playground(ctx)) {
+    invokeBestEffort('mini_app_school_login_feedback', { outcome })
+  } else if (ctx?.source === 'app-center' && ctx.appId) {
+    invokeBestEffort('app_center_complete_school_login', { appId: ctx.appId, focusAppWindow: focus })
+  }
+}
+
+function failed(text: string) {
+  const ctx = currentContext
+  release()
+  fail(text)
+  // 等用户关闭错误提示再恢复发起页，仅保留窗口标识。
+  if (ctx?.source === 'app-center') {
+    currentContext = { ...ctx, studentId: '' }
+    invokeBestEffort('app_center_focus_main_window')
+  }
+}
+
+const errorText = (error: unknown) => schoolLoginReasonText(
+  error instanceof ConsentError ? error.message : 'network_error'
+)
+
+function present(ctx: SchoolLoginContext) {
+  state.phase = 'confirm'
+  if (ctx.source === 'app-center') invokeBestEffort('app_center_focus_main_window')
+}
+
+/** 所有入口先读取同一份详情，先区分新版，再考虑旧版记住授权。 */
 export const openSchoolLogin = async (
   request: SchoolLoginRequestRef,
   options?: OpenSchoolLoginOptions
 ): Promise<void> => {
-  if (
-    state.phase === 'approving' ||
-    silentInFlightRequestId !== null ||
-    current?.requestId === request.requestId
-  ) {
-    return
-  }
-
-  const source: SchoolLoginSource = options?.source === 'app-center' ? 'app-center' : 'external'
-  const appId = String(options?.appId || '').trim()
-  const studentId = String(options?.studentId || '').trim()
-
-  // 仅应用中心来源且具备明确学号与应用 ID 时启用「记住此应用」逻辑
-  const eligibleForRemember =
-    source === 'app-center' && appId !== '' && studentId !== ''
-
-  // #1410：已记住的应用中心应用后台静默完成，state.phase 保持 idle，不弹确认框、不抢主窗焦点
-  if (eligibleForRemember && isAppLoginRemembered(studentId, appId)) {
-    resetState()
-    if (!isTauriRuntime()) {
-      fail(REASON_TEXT.not_in_app)
-      return
-    }
-    silentInFlightRequestId = request.requestId
-    let detail: SchoolLoginDetailPayload | null = null
-    try {
-      detail = await invokeNative<SchoolLoginDetailPayload>('identity_school_login_detail', {
-        requestId: request.requestId,
-        code: request.code
-      })
-    } catch {
-      detail = null
-    }
-    if (!detail || !detail.ok) {
-      silentInFlightRequestId = null
-      invokeBestEffort('app_center_focus_main_window')
-      fail(schoolLoginReasonText(detail?.reason || 'network_error'))
-      return
-    }
-
-    // SDK contracts expose app_open_id, not raw legacy identity. Even a previously
-    // remembered app ID must display a fresh explicit confirmation.
-    if ((detail.shared_fields || []).includes('app_open_id')) {
-      silentInFlightRequestId = null
-      current = { requestId: request.requestId, code: request.code }
-      currentContext = { source, appId, studentId }
-      state.clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
-      state.sharedFields = (detail.shared_fields || []).filter((field) => field in SHARED_FIELD_LABELS)
-      state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
-      state.canRememberApp = false
-      state.phase = 'confirm'
-      invokeBestEffort('app_center_focus_main_window')
-      return
-    }
-    const clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
-    let approval: SchoolLoginApprovalPayload | null = null
-    try {
-      approval = await invokeNative<SchoolLoginApprovalPayload>('identity_school_login_approve', {
-        requestId: request.requestId,
-        code: request.code
-      })
-    } catch {
-      approval = null
-    }
-    silentInFlightRequestId = null
-    if (!approval || !approval.ok) {
-      invokeBestEffort('app_center_focus_main_window')
-      fail(schoolLoginReasonText(approval?.reason || 'network_error', approval?.verify?.reason))
-      return
-    }
-
-    showToast(`已自动登录「${clientName}」`, 'success')
-    invokeBestEffort('app_center_complete_school_login', {
-      appId,
-      focusAppWindow: false
-    })
-    return
-  }
-
+  if (current) return
+  if (playground(currentContext) && options?.appId !== currentContext?.appId) finish(currentContext, 'error')
+  release()
   resetState()
-  current = { requestId: request.requestId, code: request.code }
-  currentContext = { source, appId, studentId }
-  state.phase = 'loading'
   if (!isTauriRuntime()) {
-    current = null
-    currentContext = null
     fail(REASON_TEXT.not_in_app)
     return
   }
-  const opened = current
-  const openedContext = currentContext
-  let detail: SchoolLoginDetailPayload | null = null
+  const source = options?.source === 'app-center' ? 'app-center' : 'external'
+  const appId = source === 'app-center' ? options?.appId?.trim() || '' : ''
+  const studentId = source === 'app-center' ? options?.studentId?.trim() || '' : ''
+  const ctx: SchoolLoginContext = { source, appId, studentId }
+  const launched = consumeCatalogLaunch(request, appId, studentId)
+  const remembered = !!appId && !!studentId && isAppLoginRemembered(studentId, appId)
+  const opened = { requestId: request.requestId, code: request.code }
+  current = opened
+  currentContext = ctx
+  if (!remembered) state.phase = 'loading'
   try {
-    const detailTask = invokeNative<SchoolLoginDetailPayload>('identity_school_login_detail', {
-      requestId: opened.requestId,
-      code: opened.code
-    })
-    if (openedContext.source === 'app-center') {
-      invokeBestEffort('app_center_focus_main_window')
+    const detail = await invokeNative<SchoolLoginDetailPayload>('identity_school_login_detail', { ...opened })
+    if (current !== opened) return
+    if (!detail?.ok) return failed(schoolLoginReasonText(detail?.reason || 'network_error'))
+    state.clientName = detail.client_name?.trim() || DEFAULT_CLIENT_NAME
+    state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
+    if (detail.sdk) {
+      const sdk = detail.sdk
+      if (sdk.version !== 2 || !sdk.app_id || !['app', 'playground'].includes(sdk.mode) ||
+          (appId && sdk.app_id !== appId) ||
+          (sdk.mode === 'playground') !== (sdk.app_id === 'mini-hbut-playground')) {
+        return failed(REASON_TEXT.registration_mismatch)
+      }
+      if (detail.expires_in === 0) return failed(REASON_TEXT.request_expired)
+      state.phase = 'loading'
+      const sid = useAuthStore().verifiedStudentId
+      if (!sid || (studentId && sid !== studentId)) return failed(REASON_TEXT.account_changed)
+      if (state.expiresIn) {
+        expiry = setTimeout(() => {
+          if (current === opened && state.phase !== 'approving') failed(REASON_TEXT.request_expired)
+        }, state.expiresIn * 1000)
+      }
+      const consent = await inspectConsent(opened, sdk, sid, launched)
+      if (current !== opened) return
+      state.clientName = consent.name
+      deciding = consent.decide
+      if (consent.resume) return approve(true)
+      state.card = consent.card
+      present(ctx)
+      // 昵称不阻塞授权。弱网时仍显示当前账号尾号，不显示真实姓名。
+      void displayNickname(sid).then(name => {
+        if (name && current === opened && state.card) state.card.identity = name + ' · ' + state.card.identity
+      }).catch(() => {})
+      return
     }
-    detail = await detailTask
-  } catch {
-    detail = null
+    const fields = detail.shared_fields || []
+    state.sharedFields = fields.filter(field => Object.prototype.hasOwnProperty.call(SHARED_FIELD_LABELS, field))
+    state.canRememberApp = !!appId && !!studentId && detail.legacy_remember_allowed !== false &&
+      state.sharedFields.length === 4 &&
+      ['student_id', 'verified_at', 'approved_at', 'device_id'].every(field => fields.includes(field))
+    if (remembered && state.canRememberApp) return approve(true)
+    present(ctx)
+  } catch (error) {
+    if (current === opened) failed(errorText(error))
   }
-  if (current !== opened) return // 期间被关闭或换成了别的请求
-  if (!detail || !detail.ok) {
-    current = null
-    currentContext = null
-    fail(schoolLoginReasonText(detail?.reason || 'network_error'))
-    if (openedContext.appId === 'mini-hbut-playground') {
-      invokeBestEffort('mini_app_school_login_feedback', { outcome: 'error' })
-    }
-    return
-  }
-  state.clientName = (detail.client_name || '').trim() || DEFAULT_CLIENT_NAME
-  state.sharedFields = (detail.shared_fields || []).filter((field) => field in SHARED_FIELD_LABELS)
-  state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
-  state.canRememberApp = eligibleForRemember && !(detail.shared_fields || []).includes('app_open_id')
-  state.rememberAppChecked = false
-  state.autoApproved = false
-  state.phase = 'confirm'
 }
 
-/** 用户点「确认登录」：Rust 侧先学号核验再签名批准 */
-export const confirmSchoolLogin = async (options?: { remember?: boolean }): Promise<void> => {
-  if (state.phase !== 'confirm' || !current) return
-  const approving = current
+async function approve(automatic: boolean, remember = false): Promise<void> {
+  const request = current
   const ctx = currentContext
-  const clientName = state.clientName || DEFAULT_CLIENT_NAME
-  const shouldRemember = state.canRememberApp && Boolean(options?.remember ?? state.rememberAppChecked)
-  state.phase = 'approving'
-  let result: SchoolLoginApprovalPayload | null = null
+  if (!request || !ctx) return
+  clearTimeout(expiry)
+  const decide = deciding
+  if (!automatic || decide) state.phase = 'approving'
+  state.autoApproved = automatic
+  let result: SchoolLoginApprovalPayload | undefined
   try {
-    result = await invokeNative<SchoolLoginApprovalPayload>('identity_school_login_approve', {
-      requestId: approving.requestId,
-      code: approving.code
-    })
-  } catch {
-    result = null
-  }
-  if (current !== approving) return
-  current = null // 批准请求已发出：code 不再需要
-  currentContext = null
-  if (!result || !result.ok) {
-    fail(schoolLoginReasonText(result?.reason || 'network_error', result?.verify?.reason))
-    return
-  }
-  // 只有批准成功后且确属应用中心来源，才写入「记住此应用」偏好
-  if (
-    shouldRemember &&
-    ctx?.source === 'app-center' &&
-    ctx.appId !== '' &&
-    ctx.studentId !== ''
-  ) {
-    rememberAppLogin(ctx.studentId, ctx.appId, clientName)
-  }
-  if (ctx?.source === 'app-center') {
-    showToast(`已确认登录「${clientName}」`, 'success')
-    resetState()
-    if (ctx.appId === 'mini-hbut-playground') {
-      // 湖工游乐场原生容器：只通知容器立即轮询并回跳 /auth/callback，
-      // 不调用 app_center_complete_school_login，避免聚焦不存在的桌面应用窗口或干扰主窗。
-      invokeBestEffort('mini_app_school_login_feedback', { outcome: 'approved' })
-    } else if (ctx.appId !== '') {
-      invokeBestEffort('app_center_complete_school_login', {
-        appId: ctx.appId,
-        focusAppWindow: true
-      })
+    if (decide) {
+      await decide(automatic ? 'resume' : 'approve')
+    } else {
+      result = await invokeNative<SchoolLoginApprovalPayload>('identity_school_login_approve', { ...request })
+      if (!result?.ok) {
+        if (current === request) failed(schoolLoginReasonText(result?.reason || 'network_error', result?.verify?.reason))
+        return
+      }
     }
+  } catch (error) {
+    if (current === request) failed(errorText(error))
     return
   }
-  state.verifyStatus = result.verify?.status || ''
-  state.studentMasked = result.student_id_masked || ''
+  if (current !== request) return
+  release()
+  if (ctx.source === 'app-center') {
+    if (!decide && remember && state.canRememberApp) rememberAppLogin(ctx.studentId, ctx.appId, state.clientName)
+    if (!decide) showToast(`已${automatic ? '自动' : '确认'}登录「${state.clientName}」`, 'success')
+    resetState()
+    finish(ctx, 'approved', !automatic || !!decide)
+    return
+  }
+  state.card = null
+  state.verifyStatus = result?.verify?.status || ''
+  state.studentMasked = result?.student_id_masked || ''
   state.phase = 'done'
 }
 
-/** 用户点「拒绝」：尽力通知服务端（失败也照样关闭本地确认） */
+export const confirmSchoolLogin = async (options?: { remember?: boolean }): Promise<void> => {
+  if (state.phase !== 'confirm') return
+  await approve(false, options?.remember ?? state.rememberAppChecked)
+}
+
 export const denySchoolLogin = async (): Promise<void> => {
   if (state.phase !== 'confirm' || !current) return
-  const denying = current
-  const denyContext = currentContext
-  current = null
-  currentContext = null
-  state.phase = 'denied'
-  if (denyContext?.appId === 'mini-hbut-playground') {
-    invokeBestEffort('mini_app_school_login_feedback', { outcome: 'denied' })
-  }
+  const request = current
+  const ctx = currentContext
+  const decide = deciding
+  release()
+  resetState()
+  if (ctx?.source !== 'app-center') state.phase = 'denied'
+  finish(ctx, 'denied')
   try {
-    await invokeNative('identity_school_login_deny', { requestId: denying.requestId, code: denying.code })
+    if (decide) await decide('deny')
+    else await invokeNative('identity_school_login_deny', { ...request })
   } catch {
-    // 拒绝是尽力而为：服务端 5 分钟后也会自然过期
+    // 拒绝只发送一次，网络中断时由服务端过期，绝不回退到旧接口。
   }
 }
 
-/** 关闭弹窗：清空内存里的 requestId / code */
 export const closeSchoolLogin = (): void => {
   if (state.phase === 'approving') return
-  const closingAppId = currentContext?.appId || ''
-  const shouldNotifyPlayground = closingAppId === 'mini-hbut-playground'
-  current = null
-  currentContext = null
-  resetState()
-  if (shouldNotifyPlayground) {
-    invokeBestEffort('mini_app_school_login_feedback', { outcome: 'closed' })
+  if (state.phase === 'confirm' && deciding) {
+    void denySchoolLogin()
+    return
   }
+  finish(currentContext, state.phase === 'error' ? 'error' : 'closed')
+  release()
+  resetState()
 }
 
-/** 仅供单测：当前是否还持有 code（验证关闭即清空） */
-export const __hasPendingCodeForTest = (): boolean =>
-  current !== null || silentInFlightRequestId !== null
+export const __hasPendingCodeForTest = (): boolean => current !== null

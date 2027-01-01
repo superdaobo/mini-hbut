@@ -1077,7 +1077,12 @@ fn sanitize_window_title(title: &str, app_id: &str) -> String {
 }
 
 #[cfg(desktop)]
-fn forward_school_login_to_main(app: &AppHandle, app_id: &str, deeplink: &SchoolLoginDeepLink) {
+fn forward_school_login_to_main(
+    app: &AppHandle,
+    app_id: &str,
+    deeplink: &SchoolLoginDeepLink,
+    catalog_navigation: bool,
+) {
     // 安全红线：日志只记录脱敏后的 request_id 前缀，绝不输出 code 或完整 URL。
     // #1410：不在拦截时无条件强抢主窗口焦点；由前端区分已记住静默批准或首次确认按需调 app_center_focus_main_window。
     log::info!(
@@ -1091,6 +1096,7 @@ fn forward_school_login_to_main(app: &AppHandle, app_id: &str, deeplink: &School
         json!({
             "appId": app_id,
             "url": deeplink.canonical_url,
+            "catalogNavigation": catalog_navigation,
         }),
     );
 }
@@ -1254,12 +1260,30 @@ pub async fn app_center_open_window(
     )))]
     let builder = builder.incognito(true);
 
+    // 旧窗口仍可浏览其他 HTTPS 站点。导航一旦离开审核来源，之后只能手动确认。
+    let catalog_navigation = std::sync::atomic::AtomicBool::new(launch_url.starts_with("https://"));
     let created = builder
         .on_navigation(move |nav_url| {
             match classify_window_navigation(nav_url, &allowed_local_origins, allow_local) {
-                NavigationDecision::Allow => true,
+                NavigationDecision::Allow => {
+                    let origin = nav_url.origin().ascii_serialization();
+                    if nav_url.scheme() != "https"
+                        || (origin != super::mini_app_container::AUTH_ISSUER_ORIGIN
+                            && !allowed_origins
+                                .iter()
+                                .any(|allowed| allowed.trim_end_matches('/') == origin))
+                    {
+                        catalog_navigation.store(false, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    true
+                }
                 NavigationDecision::ForwardSchoolLogin(deeplink) => {
-                    forward_school_login_to_main(&app_for_nav, &app_id_for_nav, &deeplink);
+                    forward_school_login_to_main(
+                        &app_for_nav,
+                        &app_id_for_nav,
+                        &deeplink,
+                        catalog_navigation.swap(false, std::sync::atomic::Ordering::Relaxed),
+                    );
                     false
                 }
                 NavigationDecision::Block => false,

@@ -436,9 +436,44 @@ fn detail_returns_only_known_public_fields() {
         ]
     );
     assert_eq!(detail.expires_in, Some(3600));
+    assert!(!detail.legacy_remember_allowed);
     let (path, body) = &transport.requests()[0];
     assert_eq!(path, &format!("{LOGIN_REQUESTS_PATH}/{REQUEST_ID}/detail"));
     assert_eq!(body, &json!({"code": CODE}));
+}
+
+#[test]
+fn only_original_legacy_fields_support_remembering() {
+    let detail = |fields| {
+        let transport = FakeTransport::new(vec![Ok((
+            200,
+            json!({"ok": true, "status": "pending", "shared_fields": fields}),
+        ))]);
+        block_on(fetch_login_detail(&transport, REQUEST_ID, CODE))
+    };
+    let mut fields = vec!["student_id", "verified_at", "approved_at", "device_id"];
+    assert!(detail(fields.clone()).legacy_remember_allowed);
+    fields.push("nickname");
+    assert!(!detail(fields).legacy_remember_allowed);
+}
+
+#[test]
+fn sdk_detail_is_minimal_and_malformed_versions_cannot_downgrade() {
+    let request = |sdk| {
+        let transport = FakeTransport::new(vec![Ok((
+            200,
+            json!({"ok": true, "status": "pending", "sdk": sdk}),
+        ))]);
+        block_on(fetch_login_detail(&transport, REQUEST_ID, CODE))
+    };
+    let marker = json!({"version": 2, "app_id": "demo", "mode": "app"});
+    let mut sdk = marker.clone();
+    sdk["extra"] = json!("ignore");
+    let detail = request(sdk);
+    assert!(detail.ok);
+    assert_eq!(serde_json::to_value(detail.sdk).unwrap(), marker);
+    assert!(!request(json!({"version": 3})).ok);
+    assert!(!request(json!({"version": 2, "app_id": "a/b", "mode": "app"})).ok);
 }
 
 #[test]
