@@ -453,6 +453,7 @@ const openExamDetail = (raw) => {
                 `course-card--${scheduleCourseCardStyle}`,
                 { conflict: course.is_conflict },
                 { 'course-card--single-period': isSinglePeriodCourse(course) },
+                { 'course-card--custom': course.is_custom },
                 { 'widget-highlight': isWidgetHighlighted(course, day) }
               ]"
               :style="[getCourseStyle(course), courseLaneStyle(course, day)]"

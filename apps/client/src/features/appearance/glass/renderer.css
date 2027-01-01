@@ -1,0 +1,70 @@
+@import "tailwindcss/utilities.css" layer(tailwind) source(none);
+@reference "tailwindcss/theme.css";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme=graphite_night], [data-theme=graphite_night] *));
+@source "../../../../vendor/liquid-glass";
+
+/* Focus falls off only where there is more content to scroll. No coloured base. */
+.dock-scroll-edge {
+  position: fixed;
+  inset: auto 0 0;
+  height: calc(101px + var(--app-safe-bottom, 0px));
+  z-index: 49;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(transparent, #0009 40%, #000);
+  mask-image: linear-gradient(transparent, #0009 40%, #000);
+  transition: opacity .18s ease-out, visibility 0s .18s;
+}
+.app-shell[data-dock-underlap] + .dock-scroll-edge {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+html[data-ui-liquid='on'] .bottom-tab-bar.kit-dock {
+  display: block;
+  width: min(460px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 36px));
+  border: 0;
+  border-radius: 999px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  --tab-bar-accent: #004da7;
+}
+html:is(.dark, [data-theme='graphite_night']) .bottom-tab-bar.kit-dock {
+  --tab-bar-accent: #96d4ff;
+}
+.kit-dock, .kit-dock * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.kit-dock [role='tab'] {
+  touch-action: pan-y;
+}
+html[data-ui-nav='pill'] .kit-dock [data-glass-highlight] {
+  background: var(--pill-tint);
+  box-shadow: inset 0 0 0 1.5px var(--pill-ink);
+}
+
+html[data-ui-liquid='on'] [data-lg-touch][data-glass-host] {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+}
+html[data-ui-liquid='on'] [data-lg-touch][data-glass-ready]::before,
+html[data-ui-liquid='on'] [data-lg-touch][data-glass-ready]::after {
+  content: none;
+}
+html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='dark'],
+html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='dark'] > span {
+  color: #f8fbff;
+}
+html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='light'],
+html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='light'] > span {
+  color: #102442;
+}

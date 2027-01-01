@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useModalOverlay } from '../../composables/useModalOverlay'
+import { useGlassSurface } from '../appearance/glass/useGlassKit'
 import { parseLocalIsoDate } from '../../domain/civilDate'
 import { periodMinutes } from '../../domain/academicPeriods'
 import type { ExamTime } from '../../domain/examTime'
@@ -31,6 +32,7 @@ const props = defineProps<{
   loading: boolean
   error: string
 }>()
+const vGlass = useGlassSurface()
 const emit = defineEmits<{
   retry: []
   edit: []
@@ -263,7 +265,7 @@ const isFinished = (item: AgendaItem) => {
             {{ t('home.layout.all') }}
           </button>
         </div>
-        <button v-if="pocketTab === 'planner'" class="pocket-search" type="button" data-lg-touch="round"
+        <button v-if="pocketTab === 'planner'" v-glass class="pocket-search" type="button" data-lg-touch="round"
                 :aria-label="t('home.search.aria')" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" @click="emit('search')">
           <i class="fas fa-search" aria-hidden="true"></i>
         </button>

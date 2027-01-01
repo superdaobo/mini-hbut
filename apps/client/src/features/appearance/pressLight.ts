@@ -22,7 +22,7 @@ export function attachPressLight() {
     const { uiAppearance, uiLiquid, uiLiquidPerf } = document.documentElement.dataset
     if (uiAppearance !== 'liquid-glass' || uiLiquid !== 'on' || uiLiquidPerf === 'balanced') return
     const element = event.target.closest<HTMLElement>('[data-lg-touch]')
-    if (!element || element.matches(':disabled, [aria-disabled="true"]')) return
+    if (!element || element.matches(':disabled, [aria-disabled="true"], [data-glass-ready]')) return
     clear()
     const bounds = element.getBoundingClientRect()
     if (!bounds.width || !bounds.height) return

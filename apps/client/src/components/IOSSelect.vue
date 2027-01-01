@@ -2,10 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue'
 import { useModalOverlay } from '../composables/useModalOverlay'
 import { useI18n } from '../utils/app_i18n'
+import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
 
 defineOptions({ inheritAttrs: false })
+const vGlass = useGlassSurface()
 
 const props = defineProps({
+  glass: Boolean,
   modelValue: {
     type: [String, Number, Boolean],
     default: ''
@@ -202,6 +205,7 @@ onBeforeUnmount(() => {
     </select>
 
     <button
+      v-glass="glass"
       type="button"
       class="ios26-select-trigger"
       data-lg-touch
@@ -232,6 +236,7 @@ onBeforeUnmount(() => {
       <div
         v-if="open"
         class="ios26-select-overlay"
+        data-glass-skip
         @click.self="closePicker"
       >
         <div :id="dialogId" ref="sheet" class="ios26-select-sheet" role="dialog" aria-modal="true" :aria-label="dialogTitle" @keydown.tab="cycleFocus">

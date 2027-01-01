@@ -1,0 +1,112 @@
+/* 页名、学期和日期留在内容层。只有可以操纵的入口悬浮在它们上方。 */
+html[data-ui-appearance='liquid-glass'] .app-shell :is(.notification-view,.me-view) .dashboard-header {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  padding-inline: max(18px, var(--app-gutter, 0px));
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .me-view .dashboard-header {
+  padding-inline: 2px;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .me-view .dashboard-header .header-left,
+html[data-ui-appearance='liquid-glass'] .notification-view .dashboard-header .logo-img {
+  display: none;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .dashboard-header :is(.section-name, .me-section-name) {
+  margin: 0;
+  padding: 0;
+  font-size: clamp(1.375rem, 6.8vw, 1.75rem);
+  font-weight: 790;
+  letter-spacing: -.035em;
+  line-height: 1.28;
+  color: var(--lg-dock-ink);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .dashboard-root .home-topbar :is(.home-weather-pill, .home-bell),
+html[data-ui-appearance='liquid-glass'] .app-shell .notification-view button.header-pill {
+  min-height: 44px;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .dashboard-root .home-topbar .home-bell {
+  width: 44px;
+}
+html[data-ui-liquid='on'] .app-shell .dashboard-root .home-search-pill[data-glass-ready] i {
+  color: inherit;
+  border-color: currentColor;
+  border-color: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+html[data-ui-liquid='on'] .app-shell .schedule-view .schedule-topbar {
+  --lg-schedule-layer: transparent;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  padding: 8px 14px;
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view .schedule-topbar .week-selector {
+  padding: 0;
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view .schedule-topbar :is(.menu-btn, .ios26-select-trigger) {
+  min-height: 42px !important;
+  height: 42px !important;
+  line-height: 1.2;
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view .schedule-topbar .menu-btn {
+  width: 42px;
+}
+html[data-ui-liquid='on'] .schedule-view .schedule-topbar .week-selector :is(.ios26-select, .ios26-select-text, .ios26-select-arrow, .ios26-select-trigger[data-glass-ready]) {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view :is(.topbar-semester,.month-label,.day-label,.time-start,.time-end) {
+  color: var(--ui-text-secondary);
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view .date-header {
+  --lg-schedule-layer: var(--lg-panel);
+  border-bottom: 1px solid var(--lg-panel-edge);
+  border-radius: 19px 19px 0 0;
+  background: var(--lg-schedule-layer);
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view .day-col.is-today {
+  background: transparent;
+}
+html[data-ui-appearance='liquid-glass'] body .schedule-view .day-col.is-today .day-num {
+  display: grid;
+  place-items: center;
+  min-width: 1.65rem;
+  min-height: 1.65rem;
+  border-radius: 50%;
+  background: var(--lg-dock-active);
+  color: var(--lg-fog) !important;
+}
+html[data-ui-appearance='liquid-glass'] .schedule-view .day-col.is-today .day-label {
+  color: var(--lg-dock-active);
+  font-weight: 660;
+}
+
+/* 仅收敛默认卡片的阴影和线条，保留颜色与自定义课、冲突、考试的语义。 */
+@supports (background: color-mix(in srgb, red, blue)) {
+  html:is(.dark, [data-theme='graphite_night'])[data-ui-appearance='liquid-glass'] .schedule-view {
+    --lg-course-chroma: 32%;
+  }
+  html[data-ui-appearance='liquid-glass'] .schedule-view .courses-grid .day-column >
+  .course-card.course-card--modern:not(.conflict, .course-card--custom, .widget-highlight) {
+    background: color-mix(in srgb, var(--course-border) 14%, var(--lg-fog)) !important;
+    border-color: color-mix(in srgb, var(--course-border) 40%, transparent) !important;
+    color: color-mix(in srgb, var(--course-text) var(--lg-course-chroma, 60%), var(--lg-dock-ink)) !important;
+    box-shadow: inset 0 1px 0 var(--lg-panel-edge) !important;
+  }
+  html[data-ui-appearance='liquid-glass'] .schedule-view .course-card--modern:not(.conflict, .course-card--custom) :is(.course-room, .course-teacher) {
+    opacity: .94;
+  }
+}
+html[data-ui-liquid='on'] .mini-glass-action {
+  color: var(--lg-dock-active);
+  white-space: nowrap;
+}

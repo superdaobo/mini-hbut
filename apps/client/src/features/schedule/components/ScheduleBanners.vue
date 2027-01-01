@@ -7,6 +7,7 @@
  * #1322：非本学期（今天不在学期区间内）不展示回当前周。
  */
 import { useI18n } from '../../../utils/app_i18n'
+import { useGlassAction } from '../../appearance/glass/useGlassKit'
 
 defineProps({
   offline: { type: Boolean, default: false },
@@ -25,6 +26,11 @@ const emit = defineEmits(['jump-current'])
 
 // 响应式 t：语言切换后横幅按钮文案即时生效
 const { t } = useI18n()
+const glassActionEnabled = useGlassAction(
+  () => t('schedule.banners.jumpToCurrentWeek'),
+  () => t('schedule.banners.jumpToCurrentWeekTitle'),
+  () => emit('jump-current')
+)
 </script>
 
 <template>
@@ -46,14 +52,13 @@ const { t } = useI18n()
     {{ errorMsg }}
   </div>
 
-  <button
-    v-if="hasCurrentWeek && currentWeek && selectedWeek && selectedWeek !== currentWeek"
-    class="jump-current-btn"
-    @click="emit('jump-current')"
-    :title="t('schedule.banners.jumpToCurrentWeekTitle')"
-  >
-    {{ t('schedule.banners.jumpToCurrentWeek') }}
-  </button>
+  <template v-if="hasCurrentWeek && currentWeek && selectedWeek && selectedWeek !== currentWeek">
+    <div v-if="glassActionEnabled" ref="glassAction" class="jump-current-glass" data-glass-skip />
+    <button v-else type="button" class="jump-current-btn" @click="emit('jump-current')"
+            :title="t('schedule.banners.jumpToCurrentWeekTitle')">
+      {{ t('schedule.banners.jumpToCurrentWeek') }}
+    </button>
+  </template>
 </template>
 
 <style scoped>
@@ -98,6 +103,12 @@ const { t } = useI18n()
   font-weight: 600;
 }
 
+.jump-current-glass {
+  position: fixed;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  bottom: calc(84px + var(--app-safe-bottom, 0px));
+  z-index: 12;
+}
 .jump-current-btn {
   /* 恢复拆分前样式：页面右侧垂直居中、蓝色半透明背景（拆分时被误改为底部黑底） */
   position: fixed;

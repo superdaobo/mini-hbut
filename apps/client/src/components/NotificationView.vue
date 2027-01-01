@@ -33,6 +33,7 @@ import {
 } from '../utils/notify_center.js'
 import { reconcileLocalReminders } from '../utils/local_reminder_scheduler'
 import { tf, useLocale } from '../utils/app_i18n'
+import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
 
 const props = defineProps({
   studentId: String
@@ -48,6 +49,7 @@ const channels = createNotificationChannels((view) => {
 const uiSettings = useUiSettings()
 // #790：响应式 locale + 取词函数（语言切换即时生效）
 const { locale, t: tLocale } = useLocale()
+const vGlass = useGlassSurface()
 const settingsOpen = ref(false)
 const settingsToggle = ref(null)
 const demo = ref(isTestAccountSession())
@@ -901,9 +903,12 @@ watch(
     <header class="dashboard-header">
       <div class="header-left">
         <img class="logo-img" :src="appIconSmUrl" alt="" />
-        <span class="header-title">Mini-HBUT</span>
+        <h1 v-if="uiSettings.appearanceTheme === 'liquid-glass'" class="section-name">
+          {{ tLocale(settingsOpen ? 'notify.section.settings' : 'tab.notifications') }}
+        </h1>
+        <span v-else class="header-title">Mini-HBUT</span>
       </div>
-      <button ref="settingsToggle" class="header-pill" type="button" data-lg-touch
+      <button v-glass ref="settingsToggle" class="header-pill" type="button" data-lg-touch
         :aria-expanded="settingsOpen" aria-controls="notification-panel"
         @click="setSettingsOpen(!settingsOpen)">
         <span class="material-symbols-outlined" aria-hidden="true">{{ settingsOpen ? 'arrow_back' : 'settings' }}</span>

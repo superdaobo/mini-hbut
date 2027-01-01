@@ -25,20 +25,20 @@
                   @click="$emit('navigate', 'me')">{{ t('home.maint.goLogin') }}</button>
         </div>
       </div>
-      <button v-if="weatherData" type="button" class="home-weather-pill text-sm" data-lg-touch aria-haspopup="dialog"
+      <button v-if="weatherData" v-glass type="button" class="home-weather-pill text-sm" data-lg-touch aria-haspopup="dialog"
               :aria-label="t('home.weather.openDetails').replace('{temp}', String(weatherData.temp)).replace('{condition}', weatherLabel(weatherData.condition, t))"
               @click="showWeatherDetail = true">
         <i class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }" aria-hidden="true"></i>
         <span class="font-semibold text-gray-800">{{ weatherData.temp }}°C</span>
       </button>
-      <button v-else class="home-weather-pill text-sm text-gray-500" data-lg-touch type="button" :disabled="weatherLoading"
+      <button v-else v-glass class="home-weather-pill text-sm text-gray-500" data-lg-touch type="button" :disabled="weatherLoading"
               :aria-label="t(weatherLoading ? 'home.weather.loading' : 'home.weather.retry')"
               :title="t(weatherLoading ? 'home.weather.loading' : 'home.weather.retry')" @click="fetchWeather(true)">
         <i class="fas" :class="weatherLoading ? 'fa-cloud' : 'fa-sync-alt'" aria-hidden="true"></i>
         <span aria-hidden="true">--°C</span>
       </button>
       <HomeScanButton v-if="isLoggedIn && !isTestAccountSession()" />
-      <button ref="noticeTrigger" type="button" class="home-bell text-gray-700" data-lg-touch="round"
+      <button ref="noticeTrigger" v-glass type="button" class="home-bell text-gray-700" data-lg-touch="round"
               :aria-label="t(homeNoticeEntries.hasUnreadHomeNotices ? 'home.notice.centerUnread' : 'home.notice.center')" aria-haspopup="dialog"
               :aria-expanded="homeNoticePanelOpen" @click="toggleHomeNoticePanel">
         <i class="far fa-bell" aria-hidden="true"></i>
@@ -146,7 +146,7 @@
       </div>
 
       <div class="home-col-right">
-      <button v-if="!pocketMode || pocketTab !== 'planner'" type="button" class="home-search-pill bg-white text-gray-500 shadow-sm" data-lg-touch
+      <button v-if="!pocketMode || pocketTab !== 'planner'" v-glass type="button" class="home-search-pill bg-white text-gray-500 shadow-sm" data-lg-touch
               :aria-label="t('home.search.aria')" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"
               @click="openHomeSearch">
         <i class="fas fa-search" aria-hidden="true"></i>

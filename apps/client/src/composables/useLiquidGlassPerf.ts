@@ -5,7 +5,7 @@
  * - 两个采样窗口内各有至少 35% 的帧间隔超过 26ms 时切换到 balanced，减少底栏滤镜和高光开销。
  * - 三个窗口的慢帧占比均不超过 10% 后恢复。中间区间不改变计数。
  */
-export const attachLiquidGlassPerfGuard = (): (() => void) => {
+export const attachLiquidGlassPerfGuard = (onBalanced?: (balanced: boolean) => void): (() => void) => {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return () => {}
   }
@@ -30,14 +30,16 @@ export const attachLiquidGlassPerfGuard = (): (() => void) => {
     if (slowRatio >= 0.35) {
       consecutiveSlowWindows += 1
       consecutiveSmoothWindows = 0
-      if (consecutiveSlowWindows >= 2) {
+      if (consecutiveSlowWindows >= 2 && root.getAttribute('data-ui-liquid-perf') !== 'balanced') {
         root.setAttribute('data-ui-liquid-perf', 'balanced')
+        onBalanced?.(true)
       }
     } else if (slowRatio <= 0.1) {
       consecutiveSmoothWindows += 1
       consecutiveSlowWindows = 0
       if (consecutiveSmoothWindows >= 3 && root.getAttribute('data-ui-liquid-perf') === 'balanced') {
         root.removeAttribute('data-ui-liquid-perf')
+        onBalanced?.(false)
       }
     }
   }

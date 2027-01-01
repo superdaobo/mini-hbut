@@ -4,7 +4,7 @@ import { toastState } from '../utils/toast'
 
 <template>
   <Transition name="toast-fade">
-    <div v-if="toastState.show" class="toast-container" :class="toastState.type">
+    <div v-if="toastState.show" class="toast-container" :class="toastState.type" data-glass-skip>
       <div class="toast-content">
         {{ toastState.message }}
       </div>

@@ -12,6 +12,7 @@ import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntr
 import { useHomeDirectoryTabs } from '../features/home/useHomeDirectoryTabs'
 import { useHomeRoutine } from '../features/home/useHomeRoutine'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'
+import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
 import { periodTimeMap } from '../domain/academicPeriods'
 import { formatLocalDateKey } from '../domain/civilDate'
 import { agendaDate, buildHomeAgenda, coursePeriodRange } from '../features/home/agenda'
@@ -58,6 +59,7 @@ import { resolveEffectiveCurrentWeek } from '../features/schedule/utils/weeks'
 // 响应式取词：必须经 useLocale() 解构 t（locale 变化触发重渲染），不可直接 import { t }
 const { t, locale } = useLocale()
 
+const vGlass = useGlassSurface()
 const props = defineProps({
   studentId: { type: String, default: '' },
   userUuid: { type: String, default: '' },
