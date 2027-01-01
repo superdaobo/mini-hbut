@@ -12,6 +12,7 @@ const glassKey: InjectionKey<GlassContext> = Symbol('liquid-glass')
 // keep the existing renderer and its native buttons for the entire gesture.
 export function useGlassKit(options: {
   visible: Ref<boolean>
+  dockVisible: Readonly<Ref<boolean>>
   engaged: Ref<boolean>
   active: Ref<string>
   labels: Ref<Record<LiquidTabKey, string>>
@@ -43,7 +44,11 @@ export function useGlassKit(options: {
     })
   }, { immediate: true, flush: 'post' })
 
-  watch(enabled,
+  // Changing the theme can immediately reload the settings route. Compiling
+  // the dock here makes some drivers block document teardown until it links.
+  // The native material works immediately. Once prepared, reuse the renderer
+  // on detail routes too, even though those routes hide the dock.
+  watch(() => enabled.value && options.dockVisible.value,
     (canLoad, _, cleanup) => {
       if (!canLoad || kit.value || typeof WebGL2RenderingContext === 'undefined') return
       let cancelled = false
