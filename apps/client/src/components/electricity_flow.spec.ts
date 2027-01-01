@@ -9,7 +9,7 @@ const { demo, lookup, balance, dataset, widget, prepare, external, makeQr } = vi
   demo: { active: false }, lookup: vi.fn(), balance: vi.fn(), dataset: vi.fn(),
   widget: vi.fn(), prepare: vi.fn(), external: vi.fn(), makeQr: vi.fn()
 }))
-vi.mock('../platform/native', () => ({ invokeNative: lookup, isTauriRuntime: () => true }))
+vi.mock('../platform/native', () => ({ invokeNative: lookup, isTauriRuntime: () => true, isNativeHostRuntime: () => true }))
 vi.mock('../utils/api.js', () => ({ fetchWithCache: balance, isSessionInvalidError: () => false }))
 vi.mock('../utils/static_resource_cache.js', () => ({ fetchDormitoryDataset: dataset }))
 vi.mock('../utils/test_account.js', async importOriginal => ({
@@ -33,6 +33,11 @@ type View = {
   offline: boolean
   fetchBalance: (options?: { forceNetwork: boolean }) => Promise<void>
   usageStats: unknown
+  usageTab: string
+  usageError: string
+  activePoints: { value: number }[]
+  switchUsageTab: (tab: 'week' | 'month') => void
+  refreshReadings: () => void
   activeMeter: string
   forecast: { days: number } | null
   switchMeter: (kind: 'light' | 'ac') => void
@@ -129,7 +134,9 @@ describe('electricity screen lifecycle', () => {
     view.switchMeter('ac')
     await flush()
     expect(lookup).toHaveBeenLastCalledWith('electricity_usage_stats',
-      expect.objectContaining({ roomVerify: 'air', roomPath: ['a', 'b', '2', 'air'], updateBinding: false }))
+      expect.objectContaining({
+        roomVerify: 'air', roomPath: ['a', 'b', '2', 'air'], roomLabel: expect.stringContaining('1201房间'), updateBinding: false
+      }))
     first.resolve({ success: true, room_verify: 'light', quantity: 6 })
     await flush()
     expect(view.usageStats).toMatchObject({ room_verify: 'air', quantity: 12 })
@@ -147,6 +154,82 @@ describe('electricity screen lifecycle', () => {
     expect(view.usageStats).toMatchObject({ quantity: '42' })
     expect(view.forecast).toBeNull()
     expect(balance).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a month-only history immediately and keeps a measured zero on the next meter', async () => {
+    dualRoom()
+    lookup.mockResolvedValueOnce({
+      success: true, room_verify: 'light', points: [{ value: null }],
+      month_points: [{ label: '2026.11', value: '2.8' }]
+    }).mockResolvedValueOnce({
+      success: true, room_verify: 'air', points: [{ value: 0 }], month_points: [{ label: 'bad', value: 1 }]
+    })
+    const { view } = await mount('A')
+    expect(view.usageTab).toBe('month')
+    expect(view.activePoints.map(p => p.value)).toEqual([2.8])
+    view.switchUsageTab('week')
+    expect(view.usageTab).toBe('month')
+    view.switchMeter('ac')
+    await flush()
+    expect(view.usageTab).toBe('week')
+    expect(view.activePoints.map(p => p.value)).toEqual([0])
+    expect(view.usageError).toBe('')
+    view.switchMeter('light')
+    expect(view.usageTab).toBe('month')
+    expect(lookup).toHaveBeenCalledTimes(2)
+  })
+
+  it('separates a failed lookup from a balance, retries read-only and keeps the last successful graph', async () => {
+    saveDorm('A', path)
+    lookup.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ success: true, points: [{ value: 2 }] })
+      .mockResolvedValueOnce({ success: false, points: [{ value: 99 }] })
+    const { view } = await mount('A')
+    expect(view.usageError).toBeTruthy()
+    expect(view.usageStats).toMatchObject({ quantity: '42' })
+    await view.loadUsageStats()
+    expect(view.usageError).toBe('')
+    expect(view.activePoints.map(p => p.value)).toEqual([2])
+    await view.loadUsageStats()
+    expect(view.usageError).toBeTruthy()
+    expect(view.activePoints.map(p => p.value)).toEqual([2])
+    expect(balance).toHaveBeenCalledTimes(1)
+    expect(lookup.mock.calls.map(([, args]) => args.updateBinding)).toEqual([false, false, false])
+  })
+
+  it('rejects unrelated readings, accepts a resolved alias and never forecasts from it', async () => {
+    saveDorm('A', path)
+    const sample = { success: true, room_verify: 'different', points: [{ value: 3 }] }
+    lookup.mockResolvedValueOnce(sample)
+      .mockResolvedValueOnce({ ...sample, source: 'bound', room_verify: 'r' })
+      .mockResolvedValueOnce({ ...sample, source: 'selected', requested_room_verify: 'r' })
+    const { view } = await mount('A')
+    expect(view.activePoints).toEqual([])
+    expect(view.usageError).toBeTruthy()
+    await view.loadUsageStats()
+    expect(view.activePoints).toEqual([])
+    await view.loadUsageStats()
+    expect(view.activePoints.map(p => p.value)).toEqual([3])
+    expect(view.forecast).toBeNull()
+  })
+
+  it('keeps the selected period when both series are available and coalesces a pending retry', async () => {
+    saveDorm('A', path)
+    const history = { success: true, points: [{ value: 0 }], month_points: [{ label: '2026.10', value: 8 }] }
+    const wait = delayed<object>()
+    lookup.mockResolvedValueOnce(history).mockReturnValueOnce(wait.promise)
+    const { view } = await mount('A')
+    expect(view.usageTab).toBe('week')
+    view.switchUsageTab('month')
+    expect(view.usageTab).toBe('month')
+    view.refreshReadings()
+    void view.loadUsageStats()
+    expect(view.activePoints.map(p => p.value)).toEqual([8])
+    expect(lookup).toHaveBeenCalledTimes(2)
+    wait.resolve(history)
+    await flush()
+    expect(view.usageTab).toBe('month')
+    expect(balance).toHaveBeenCalledTimes(2)
   })
 
   it('combines only the corresponding meter balance and confirmed day series', async () => {

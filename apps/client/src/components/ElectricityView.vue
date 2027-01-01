@@ -1,12 +1,13 @@
 <script setup>
 import { dormLayers, meterText } from '../domain/electricity'
 import { dailyUsage } from '../domain/meterUsage'
+import { isNativeHostRuntime } from '../platform/native'
 import { useMeterBalances } from '../features/electricity/useMeterBalances'
 import ElectricityMeterCard from '../features/electricity/ElectricityMeterCard.vue'
 import { captureAcademicSession } from '../features/academic/academicSession'
 import { demoDormPath, dormNodes, dormTree } from '../features/electricity/dormTree'
 import { normalizeDormPathValue, readDorm, saveDorm } from '../utils/dorm_selection'
-import { shallowRef, ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
+import { shallowRef, ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import { useElectricityPayment } from '../features/electricity/useElectricityPayment'
 import { formatRelativeTime } from '../utils/time.js'
 import { fetchDormitoryDataset } from '../utils/static_resource_cache.js'
@@ -18,7 +19,7 @@ import {
   isUsageSnapshotOnly,
   resolveUsageEmptyText
 } from '../utils/electricity_usage_ui'
-import { TPageHeader, TEmptyState } from './templates'
+import { TPageHeader } from './templates'
 import { useI18n } from '../utils/app_i18n'
 import { isTestAccountSession, isTestAccountStudentId } from '../utils/test_account.js'
 
@@ -145,9 +146,11 @@ const handleBack = () => emit('back')
 const { payLoading, payDisabled, showPayQr, payQr, openElectricityPay, togglePayQr } =
   useElectricityPayment(() => props.studentId, () => selectedPath.value)
 const demoMode = computed(() => isTestAccountStudentId(props.studentId) || isTestAccountSession())
-const roomLabelText = () => {
+const roomLabelText = (kind = 'light') => {
   if (!currentRoom.value) return ''
-  return [currentArea.value, currentBuilding.value, currentLevel.value, currentRoom.value]
+  const room = kind === 'ac' && currentRoom.value.acLabel
+    ? { label: currentRoom.value.acLabel } : currentRoom.value
+  return [currentArea.value, currentBuilding.value, currentLevel.value, room]
     .map(node => node?.label).filter(Boolean).join(' ')
 }
 const {
@@ -162,10 +165,10 @@ const forecastRate = computed(() => forecast.value ? tf('electricity.usage.avera
   count: forecast.value.count, average: forecast.value.average.toFixed(2)
 }) : '')
 /** 趋势视图：week | month */
-const usageTab = ref('week')
+const preferredTab = ref('week')
+const canLoadTrend = computed(() => isNativeHostRuntime() || demoMode.value)
 /** 交互选中的柱 */
 const selectedBarIdx = ref(-1)
-const chartReady = ref(false)
 
 const weekPoints = computed(() =>
   dailyUsage(usageStats.value?.points, new Date(), tLocale('electricity.usage.kwh'))
@@ -178,6 +181,18 @@ const monthSeries = computed(() =>
 const monthPoints = computed(() => monthSeries.value.points.map(point => ({
   ...point, unit: tLocale('electricity.usage.kwh')
 })))
+// A room can have only one kind of history. Keep a deliberate preference
+// for the next meter, but never select an empty tab over usable readings.
+const usageTab = computed(() => {
+  if (!weekPoints.value.length && monthPoints.value.length) return 'month'
+  if (!monthPoints.value.length && weekPoints.value.length) return 'week'
+  return preferredTab.value
+})
+const availablePeriod = computed(() => {
+  if (Boolean(weekPoints.value.length) === Boolean(monthPoints.value.length)) return ''
+  return weekPoints.value.length ? tLocale('electricity.usage.onlyDay') : tLocale('electricity.usage.onlyMonth')
+})
+
 const monthMissingCurrent = computed(
   () =>
     usageTab.value === 'month' &&
@@ -191,12 +206,10 @@ const activePoints = computed(() =>
 
 // #737：月视图数据多时图表横向滚动，加载/切换后默认停在最右（最新月份）
 const ibarRef = ref(null)
-watch([activePoints, chartReady], () => {
-  nextTick(() => {
-    const el = ibarRef.value
-    if (el) el.scrollLeft = el.scrollWidth
-  })
-})
+watch(activePoints, () => {
+  const el = ibarRef.value
+  if (el) el.scrollLeft = el.scrollWidth
+}, { flush: 'post' })
 
 const chartMax = computed(() => {
   const vals = activePoints.value.map((p) => p.value)
@@ -229,7 +242,7 @@ const periodSum = computed(() =>
 )
 
 const todayUse = computed(() => meterText(usageStats.value?.today_use ?? usageStats.value?.todayUse))
-const selectedRoomLabel = computed(roomLabelText)
+const selectedRoomLabel = computed(() => roomLabelText())
 
 const displayRoomName = computed(() => {
   // 优先展示「当前选择器」房间，避免仍显示绑定 101 造成误解
@@ -270,21 +283,17 @@ const selectBar = (i) => {
 }
 
 const switchUsageTab = (tab) => {
-  usageTab.value = tab
-  selectedBarIdx.value = -1
-  chartReady.value = false
-  requestAnimationFrame(() => {
-    chartReady.value = true
-  })
+  if (tab === 'week' ? weekPoints.value.length : tab === 'month' && monthPoints.value.length) {
+    preferredTab.value = tab
+  }
 }
 
-watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
-  selectedBarIdx.value = -1
-  chartReady.value = false
-  if (usageLoading.value || !usageStats.value) return
-  const frame = requestAnimationFrame(() => { chartReady.value = true })
-  cleanup(() => cancelAnimationFrame(frame))
-}, { flush: 'sync' })
+const refreshReadings = () => {
+  void fetchBalance({ forceNetwork: true })
+  void loadUsageStats()
+}
+
+watch([activeMeter, activePoints], () => { selectedBarIdx.value = -1 }, { flush: 'sync' })
 </script>
 
 <template>
@@ -371,7 +380,7 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
           :pay-disabled="payDisabled"
           :pay-loading="payLoading"
           @pay="openElectricityPay"
-          @refresh="fetchBalance({ forceNetwork: true })"
+          @refresh="refreshReadings"
         />
         <ElectricityMeterCard
           v-if="isDualBilling && acBalanceData"
@@ -380,7 +389,7 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
           :pay-disabled="payDisabled"
           :pay-loading="payLoading"
           @pay="openElectricityPay"
-          @refresh="fetchBalance({ forceNetwork: true })"
+          @refresh="refreshReadings"
         />
         <section v-else-if="isDualBilling && currentRoom?.acRoom && !acLoading" class="glass-card rounded-2xl p-5 flex items-center gap-3">
           <span class="material-symbols-outlined text-outline" style="font-variation-settings: 'FILL' 0;">ac_unit</span>
@@ -409,8 +418,8 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
             <p v-if="usageSourceHint" class="bound-tag soft">{{ usageSourceHint }}</p>
           </div>
           <div class="seg">
-            <button type="button" :aria-pressed="usageTab === 'week'" :class="{ on: usageTab === 'week' }" @click="switchUsageTab('week')">{{ tLocale('electricity.usage.tabDay') }}</button>
-            <button type="button" :aria-pressed="usageTab === 'month'" :class="{ on: usageTab === 'month' }" @click="switchUsageTab('month')">{{ tLocale('electricity.usage.tabMonth') }}</button>
+            <button type="button" :disabled="!weekPoints.length" :aria-pressed="usageTab === 'week'" :class="{ on: usageTab === 'week' }" @click="switchUsageTab('week')">{{ tLocale('electricity.usage.tabDay') }}</button>
+            <button type="button" :disabled="!monthPoints.length" :aria-pressed="usageTab === 'month'" :class="{ on: usageTab === 'month' }" @click="switchUsageTab('month')">{{ tLocale('electricity.usage.tabMonth') }}</button>
           </div>
         </div>
         <div v-if="meterTargets.length === 2" class="seg meter-switch" role="group" :aria-label="tLocale('electricity.usage.meter')">
@@ -427,14 +436,15 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
           <strong>{{ forecastLabel }}</strong>
           <span>{{ forecastRate }}</span>
         </div>
-        <div v-if="usageLoading" class="util-muted pulse">{{ tLocale('electricity.usage.loadingSmart') }}</div>
-
-        <div v-else-if="usageError && !activePoints.length" class="util-err-row">
+        <div v-if="!canLoadTrend" class="util-muted">{{ tLocale('electricity.usage.nativeOnly') }}</div>
+        <div v-else-if="usageLoading" class="util-muted pulse" role="status">{{ tLocale('electricity.usage.loadingSmart') }}</div>
+        <div v-else-if="usageError" class="util-err-row" role="status">
           <span>{{ usageError }}</span>
           <button type="button" class="link-btn" @click="loadUsageStats()">{{ tLocale('electricity.usage.retry') }}</button>
         </div>
 
-        <template v-else-if="activePoints.length">
+        <template v-if="activePoints.length">
+          <p v-if="availablePeriod" class="util-muted">{{ availablePeriod }}</p>
           <div class="kpi-row">
             <div class="kpi pop">
               <span>{{ tLocale('electricity.usage.today') }}</span>
@@ -455,8 +465,8 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
           </div>
 
           <div
-            class="ibar"
-            :class="{ ready: chartReady, 'ibar-week': usageTab === 'week' && activePoints.length <= 7 }"
+            class="ibar ready"
+            :class="{ 'ibar-week': usageTab === 'week' && activePoints.length <= 7 }"
             role="listbox"
             aria-orientation="horizontal"
             :aria-label="tLocale('electricity.usage.chartAria')"
@@ -464,11 +474,11 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
           >
             <button
               v-for="(p, i) in activePoints"
-              :key="`${usageTab}-${p.fullLabel}-${i}`"
+              :key="`${activeMeter}-${usageTab}-${p.fullLabel}-${i}`"
               type="button"
               class="ibar-col"
               role="option"
-              :style="{ '--i': i }"
+              :style="{ '--i': Math.min(i, 6) }"
               :aria-selected="i === activePointIndex"
               :aria-label="`${p.fullLabel} · ${p.value} ${p.unit}`"
               :class="{ active: i === activePointIndex }"
@@ -478,7 +488,7 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
                 <div
                   class="ibar-fill"
                   :style="{
-                    '--h': Math.max(10, (p.value / chartMax) * 100) + '%'
+                    '--h': (p.value / chartMax) * 100 + '%'
                   }"
                 />
               </div>
@@ -489,7 +499,7 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
         </template>
 
         <!-- 已选房但无曲线：展示快照说明，禁止「请先选择宿舍」 -->
-        <div v-else-if="usageSnapshotOnly" class="usage-snapshot">
+        <div v-else-if="!usageLoading && !usageError && usageSnapshotOnly" class="usage-snapshot">
           <p class="util-muted">
             {{
               usageStats?.message ||
@@ -507,10 +517,13 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
               <strong>{{ usageSnapshotBalance }}<small>{{ tLocale('electricity.usage.snapshotYuan') }}</small></strong>
             </div>
           </div>
-          <button type="button" class="link-btn" @click="loadUsageStats()">{{ tLocale('electricity.usage.refreshTrend') }}</button>
         </div>
 
-        <div v-else class="util-muted">{{ usageEmptyText }}</div>
+        <div v-else-if="canLoadTrend && !usageLoading && !usageError" class="util-muted">{{ usageEmptyText }}</div>
+        <button v-if="canLoadTrend && !usageLoading && !usageError && (hasSelectedRoom || usageStats)"
+                type="button" class="link-btn refresh-trend" @click="loadUsageStats()">
+          {{ tLocale('electricity.usage.refreshTrend') }}
+        </button>
       </section>
 
       <!-- 充值：直给，无废话 -->

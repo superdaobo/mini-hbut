@@ -230,14 +230,14 @@ html.dark .ibar-col.active .ibar-lab {
   gap: 4px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  opacity: 0;
-  transform: translateY(10px);
 }
+/* The chart must remain readable when the host disables animations. */
 .ibar.ready .ibar-col {
-  animation: bar-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: bar-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: calc(var(--i, 0) * 45ms);
 }
 @keyframes bar-in {
+  from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
 }
 .ibar-track {
@@ -254,20 +254,20 @@ html.dark .ibar-col.active .ibar-lab {
 .ibar-fill {
   width: 72%;
   max-width: 28px;
-  height: 10px;
-  min-height: 10px;
+  height: var(--h, 0%);
+  min-height: 0;
   border-radius: 8px 8px 3px 3px;
   background: linear-gradient(180deg, #34d399 0%, #059669 100%);
   transform-origin: bottom center;
   transition: background 0.15s ease, transform 0.15s ease, filter 0.15s ease;
 }
 .ibar.ready .ibar-fill {
-  animation: grow 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: grow 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: calc(var(--i, 0) * 45ms + 40ms);
 }
 @keyframes grow {
-  from { height: 8px; }
-  to { height: var(--h, 40%); }
+  from { scale: 1 0; }
+  to { scale: 1 1; }
 }
 .ibar-col.active .ibar-fill {
   background: linear-gradient(180deg, #6ee7b7 0%, #047857 100%);
@@ -309,9 +309,13 @@ html.dark .ibar-lab {
 .usage-snapshot .snapshot-kpi {
   margin-top: 4px;
 }
-.usage-snapshot .link-btn {
-  align-self: flex-start;
-  padding-left: 0;
+.refresh-trend {
+  display: block;
+  margin: 6px auto 0;
+}
+.seg button:disabled {
+  opacity: .55;
+  cursor: default;
 }
 .util-err-row {
   display: flex;
@@ -450,6 +454,7 @@ html.dark .ibar-col.active .ibar-fill {
   background: #10b981;
 }
 @media (prefers-reduced-motion: reduce) {
+  .ibar.ready .ibar-fill, .ibar.ready .ibar-col, .kpi.pop, .pulse { animation: none; }
   .ibar-fill,
   .pay-main,
   .seg button {

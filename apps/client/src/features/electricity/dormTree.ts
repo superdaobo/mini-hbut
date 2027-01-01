@@ -2,7 +2,7 @@ import { matchAcLevelLabel, matchLightLevelLabel, stripRoomSuffix } from '../../
 import { normalizeDormPathValue } from '../../utils/dorm_selection'
 
 interface Entry { value: string; label: string; children?: unknown }
-export interface Room extends Entry { acRoom?: string }
+export interface Room extends Entry { acRoom?: string; acLabel?: string }
 export interface Floor extends Entry { number?: string; dual?: boolean; children: Room[] }
 export interface Building extends Entry { children: Floor[] }
 export interface Area extends Entry { children: Building[] }
@@ -24,16 +24,19 @@ function entries(list: unknown): Entry[] {
 function rooms(light: Entry | undefined, ac: Entry | undefined): Room[] {
   const main = entries((light ?? ac)?.children)
   if (!light || !ac) return main
-  const meters = new Map<string, string | undefined>()
+  const meters = new Map<string, Entry | undefined>()
   for (const room of entries(ac.children)) {
     const key = stripRoomSuffix(room.label)
     // Conflicting records cannot reliably identify a secondary meter.
-    meters.set(key, meters.has(key) ? undefined : room.value)
+    meters.set(key, meters.has(key) ? undefined : room)
   }
   return main.map(room => {
     const id = stripRoomSuffix(room.label)
     for (const key of ['1' + id, '6' + id, id]) {
-      if (meters.has(key)) return { ...room, acRoom: meters.get(key) }
+      if (meters.has(key)) {
+        const meter = meters.get(key)
+        return meter ? { ...room, acRoom: meter.value, acLabel: meter.label } : room
+      }
     }
     return room
   })
