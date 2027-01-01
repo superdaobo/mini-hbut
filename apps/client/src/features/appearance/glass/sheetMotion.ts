@@ -1,10 +1,10 @@
 import { computed, onDeactivated, onScopeDispose, watch, type Ref, type TransitionProps } from 'vue'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
-import { openSearchFrames, observeSearchSize, searchOpenMs, searchCloseMs } from './searchSurface'
-import { openDialog, openFromControl, placePicker, sheetAction } from './sheetFrames'
+import { openSearchFrames, observeSearchSize } from './searchSurface'
+import { openDialog, openFromControl, placePicker, sheetAction, sheetTiming } from './sheetFrames'
 import { showGlassPopup, usePanelGlass } from './useGlassKit'
 import { attachSheetPull, takePull } from './sheetPull'
-import { rewind, stretchMs, stretchPicker } from './pickerMotion'
+import { stretchPicker } from './pickerMotion'
 
 type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
 const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max))
@@ -98,6 +98,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
   watch(() => liquid.controls, active => { if (!active) cleanup() })
 
   const animate = (el: Element, close: boolean, done: () => void) => {
+    const entry = el.getAttribute('data-sheet-entry') ?? ''
     const opening = runs.get(el)
     if (close && opening && !document.hidden) {
       // An immediate Escape or back gesture should turn the animation around
@@ -112,9 +113,13 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       el.setAttribute('data-lg-opening', 'out')
       try {
         const sizing = layers.get(el)?.sizing
-        const pace = sizing ? searchOpenMs / searchCloseMs : el.hasAttribute('data-picker-attached') ? rewind : 1
+        const [enter, exit] = sheetTiming(entry, el.hasAttribute('data-picker-attached'))
+        const pace = enter / exit
         sizing?.shut(elapsed / pace)
-        opening.animations.forEach(a => { a.playbackRate = -pace; a.play() })
+        opening.animations.forEach(a => {
+          a.playbackRate = -pace
+          a.play()
+        })
         follow(el, opening.animations, elapsed / pace, done)
       } catch {
         cancel(el)
@@ -123,7 +128,6 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       return
     }
     cancel(el)
-    const entry = el.getAttribute('data-sheet-entry') ?? ''
     const button = resolveTrigger(entry)
     const panel = el.querySelector<HTMLElement>('[role="dialog"]')
     const action = sheetAction(entry)
@@ -194,14 +198,12 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
         ?? { left: sheet.left, top: sheet.top + 8, width: sheet.width, height: Math.min(sheet.height, 54) }
     const fromBottom = el.classList.contains('is-pocket') || el.hasAttribute('data-picker-up')
     const stretch = button && el.hasAttribute('data-picker-attached')
-    const ms = isSearch ? (close ? searchCloseMs : searchOpenMs)
-      : stretch ? stretchMs / (close ? rewind : 1)
-        : close ? 215 : action === 'dialog' ? 310 : 345
+    const ms = sheetTiming(entry, !!stretch)[close ? 1 : 0]
     const duration = Math.round(ms * motionScale)
     const options: KeyframeAnimationOptions = {
       duration,
       direction: close ? 'reverse' : 'normal',
-      easing: stretch || isSearch ? 'linear' : close ? 'cubic-bezier(.68,0,.76,.32)' : 'cubic-bezier(.26,.84,.3,1)',
+      easing: 'linear',
       fill: 'both'
     }
     const animations: Animation[] = []
@@ -215,9 +217,11 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
         else if (stretch) {
           const edge = pickerEdge(start, fromBottom)
           stretchPicker(el, panel, button, sheetGeometry(edge, sheet, fromBottom), options, animations)
-        } else openFromControl(el, panel, sheetGeometry(start, sheet, fromBottom), motion)
+        } else openFromControl(entry, panel, start, sheet, button, motion)
         const shade = el.querySelector('.glass-sheet-shade')
-        if (shade) animations.push(shade.animate([{ opacity: 0 }, { opacity: 1 }], options))
+        if (shade) animations.push(shade.animate([
+          { opacity: 0 }, { opacity: 1, offset: close ? .88 : .38 }, { opacity: 1 }
+        ], options))
       }
       follow(el, animations, duration, done)
     } catch {

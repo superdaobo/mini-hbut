@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { sheetTiming, surfaceFrame } from './sheetFrames'
 import { glassBox, sample, springAt } from './springMotion'
 import { searchProgress } from './searchSurface'
 import { pickerFrame, rewind, stretchMs } from './pickerMotion'
@@ -35,6 +36,24 @@ describe('liquid response', () => {
       expect(phases[50]).toBe(1)
       expect(phases).toEqual([...phases].sort((a, b) => a - b))
     }
+  })
+
+  it('presses, stretches and lands a popover independently of a dialog or drawer', () => {
+    const at = (t: number) => surfaceFrame('popover', t, false, false)
+    expect(at(.06)).toMatchObject({ lead: 0, cross: 0, ink: 0 })
+    expect(at(.16).lead).toBeGreaterThan(at(.16).cross + .22)
+    expect(at(.2).lift).toBeGreaterThan(.75)
+    expect(at(.25).ink).toBe(0)
+    expect(at(.36).ink).toBeGreaterThan(.25)
+    expect(at(.5).ink).toBe(1)
+    expect(surfaceFrame('popover', .055, true, false).travel).toBe(1)
+    expect(at(.33).cross).toBeGreaterThan(1.08)
+    expect(at(.72).lift).toBeLessThan(.07)
+    expect(surfaceFrame('drawer', .06, false, false).lead).toBeGreaterThan(.25)
+    expect(surfaceFrame('popover', .43, true, true)).toMatchObject({ travel: 0, ink: 0 })
+    expect(sheetTiming('weather', false)).toEqual(sheetTiming('notices', false))
+    expect(sheetTiming('detail', false)[1]).toBeLessThan(sheetTiming('weather', false)[1])
+    expect(sheetTiming('choices', true)[0]).toBe(stretchMs)
   })
 
   it('fits the bevel to the travelling height and width independently', () => {

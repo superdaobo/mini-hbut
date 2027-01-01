@@ -69,7 +69,7 @@ export async function verifyOverlays({ page, $, shot, settle, checkFit }, opaque
     const last = selector === '.quick-entry-editor-panel' ? await $('.quick-entry-save').boundingBox() : bounds
     assert.ok(last.y + last.height <= size.height - bottom + 1, selector + ' bottom inset ' + JSON.stringify(last))
     const state = await panel.evaluate(node => {
-      const style = getComputedStyle(node.querySelector('.home-search-optic') ?? node)
+      const style = getComputedStyle(node.querySelector('.glass-moving-rim') ?? node)
       const overlay = node.parentElement
       return {
         fill: style.backgroundImage === 'none' ? style.backgroundColor : style.backgroundImage,

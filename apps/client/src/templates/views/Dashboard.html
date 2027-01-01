@@ -405,7 +405,7 @@
            class="weather-detail-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/30 backdrop-blur-md" @click.self="showWeatherDetail = false">
         <div v-if="liquid.controls" class="glass-sheet-shade" aria-hidden="true"></div>
         <div role="dialog" aria-modal="true" :aria-label="t(weatherDemo ? 'home.answer.demo' : 'home.weather.district')" class="weather-detail-panel w-[92%] max-w-sm rounded-[28px] scrollbar-hide shadow-2xl bg-white" :class="{ 'animate-scale-in': !sheetMotion.onEnter }">
-          <GlassSheetFace v-if="liquid.controls" />
+          <GlassSheetFace v-if="liquid.controls" popover />
           <div class="weather-scroll scrollbar-hide">
             <!-- Top section with gradient -->
             <div class="weather-hero p-6 pb-5 relative rounded-t-[28px] overflow-hidden" :class="liquid.controls ? '' : weatherGradientClass">
@@ -488,7 +488,7 @@
             aria-modal="true"
             :aria-label="t('home.notice.center')"
           >
-            <GlassSheetFace v-if="liquid.controls" />
+            <GlassSheetFace v-if="liquid.controls" popover />
             <div class="home-notice-head">
               <div class="home-notice-heading">
                 <div class="home-notice-title"><i class="fas fa-bell" aria-hidden="true"></i> {{ t('home.notice.center') }}</div>

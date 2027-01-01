@@ -1,3 +1,7 @@
+import { rewind, stretchMs } from './pickerMotion'
+import { searchCloseMs, searchOpenMs } from './searchSurface'
+import { glassBox, sample, smooth, springAt, unit } from './springMotion'
+
 // Match the motion to the interaction. Only a short, anchored choice list
 // leaves room to see its trigger. Full editors need a stable reading position.
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
@@ -45,65 +49,128 @@ export function placePicker(el: HTMLElement, panel: HTMLElement, button: HTMLEle
   el.style.setProperty('--picker-width', bounds.width + 'px')
 }
 
-// Move the frame separately from the text. A short stagger is useful in a
-// picker, but a long scroller or grid should be available as a single group.
-function reveal(parts: NodeListOf<Element>, options: KeyframeAnimationOptions, animations: Animation[], y: number, step = 0) {
-  parts.forEach((part, i) => {
-    const order = y > 0 ? parts.length - 1 - i : i
-    const hold = step ? .34 + order * step : .12
-    animations.push(part.animate([
-      { opacity: 0, transform: 'translateY(' + y + 'px)' },
-      { opacity: 0, offset: hold },
-      { opacity: 1, transform: 'translateY(0)' }
-    ], options))
-  })
-}
-
-type MotionOptions = {
+type Action = ReturnType<typeof sheetAction>
+type Motion = {
   options: KeyframeAnimationOptions
   animations: Animation[]
   released: string
   close: boolean
 }
 
-export function openDialog(panel: HTMLElement, { options, animations, released }: MotionOptions) {
-  // Leave the originating row in place behind the centered modal.
-  animations.push(panel.animate([
-    { transform: 'scale(.925)', opacity: 0 },
-    ...released ? [] : [{ transform: 'scale(1.012)', opacity: 1, offset: .78 }],
-    { transform: released || 'scale(1)', opacity: 1 }
-  ], options))
-  reveal(panel.querySelectorAll(':scope > header, :scope > .glass-detail-body, :scope > footer'), options, animations, 5)
+// Distinct timing for a popup, a tool palette and a centered dialog. Keep
+// the close independent of the slower, more expressive way in.
+const timings: Record<Action, readonly [number, number]> = {
+  dialog: [600, 150],
+  drawer: [680, 420],
+  select: [560, 340],
+  popover: [820, 430],
+  search: [searchOpenMs, searchCloseMs]
+}
+export function sheetTiming(entry: string, attached: boolean) {
+  return attached ? [stretchMs, stretchMs / rewind] as const : timings[sheetAction(entry)]
 }
 
-interface Outline {
-  dx: number
-  dy: number
-  insets: number[]
-  radius: number
+export function openDialog(panel: HTMLElement, { options, animations, released, close }: Motion) {
+  // GlassDialog is already a pane. It rises in place, its source stays put.
+  const frames = close ? [
+    { transform: 'scale(.97)', opacity: 0 },
+    { transform: released || 'scale(1)', opacity: 1 }
+  ] : sample(.6, (t, end) => ({
+    transform: 'scale(' + (.92 + .08 * (end ? 1 : springAt(t, 16, .6))) + ')',
+    opacity: 1 - (1 - unit(t / .2)) ** 2
+  }))
+  animations.push(panel.animate(frames, close ? { ...options, easing: 'cubic-bezier(.68,0,.77,0)' } : options))
+  const body = panel.querySelector('.glass-detail-body')
+  if (body) animations.push(body.animate([
+    { opacity: 0, transform: 'translateY(6px)' },
+    { opacity: 1, transform: 'translateY(0)', offset: close ? .86 : .44 },
+    { opacity: 1, transform: 'translateY(0)' }
+  ], options))
+}
+
+// Popover: a slight weight on the control before it gives up its outline.
+// The long side leads. The short side catches up and bounces, then the
+// glass drops into place. MENU instead throws its leading edge at the target.
+export function surfaceFrame(action: Action, t: number, close: boolean, end: boolean) {
+  const pop = action === 'popover'
+  if (close || end) {
+    const progress = end ? 1 : pop ? springAt(t - .058, 18) : springAt(t, Math.PI * 2 / .56, .9)
+    const p = close ? 1 - progress : 1
+    return { lead: p, cross: p, travel: p, lift: 0, round: p, ink: close ? 1 - smooth(t / (pop ? .08 : .12)) : 1 }
+  }
+  if (pop) {
+    const elapsed = t - .085
+    const lead = springAt(elapsed, 30)
+    const calm = springAt(elapsed, 12)
+    return {
+      lead, cross: springAt(elapsed, 16, .58), travel: lead,
+      lift: lead * (1 - springAt(t - .2, 9)),
+      round: smooth((calm - .24) / .64), ink: smooth((t - .275) / .19)
+    }
+  }
+  const pace = springAt(t, Math.PI * 2 / .94, .82)
+  return {
+    lead: springAt(t, Math.PI * 2 / .33), cross: springAt(t, Math.PI * 2 / .58, .8),
+    travel: springAt(t, Math.PI * 2 / .43, .53), lift: 0,
+    round: smooth((pace - .35) / .45), ink: smooth((pace - .28) / .4)
+  }
 }
 
 export function openFromControl(
-  el: Element, panel: HTMLElement, shape: Outline, { options, animations, released, close }: MotionOptions
+  entry: string, panel: HTMLElement, start: Bounds, sheet: Bounds, button: HTMLElement | null,
+  { options, animations, released, close }: Motion
 ) {
-  const action = sheetAction(el.getAttribute('data-sheet-entry') || '')
-  const { dx, dy, insets, radius } = shape
-  const corner = getComputedStyle(panel).borderTopLeftRadius
-  const full = 'inset(0px 0px 0px 0px round ' + corner + ')'
-  const collapsed = 'inset(' + insets.map(n => n + 'px').join(' ') + ' round ' + Math.min(radius, 28) + 'px)'
-  const translate = (x: number, y: number) => 'translate3d(' + x + 'px,' + y + 'px,0)'
-  const frames: Keyframe[] = [{ clipPath: collapsed, transform: translate(dx, dy) }]
-  const up = el.hasAttribute('data-picker-up')
-  if (!released && !close) {
-    const recoil = action === 'drawer' ? 2 : action === 'select' ? (up ? -4 : 4) : (dy < 0 ? 4 : -4)
-    frames.push({ clipPath: full, transform: translate(0, recoil), offset: .8 })
-  }
-  frames.push({ clipPath: full, transform: released || translate(0, 0) })
-  animations.push(panel.animate(frames, options))
-
-  if (action === 'select') {
-    reveal(panel.querySelectorAll('.ios26-select-list, .week-picker-grid'), options, animations, up ? 6 : -6)
-  } else if (action === 'popover') {
-    reveal(panel.querySelectorAll(':scope > .weather-scroll, :scope > .home-notice-list, :scope > .home-notice-head'), options, animations, -6)
+  const action = sheetAction(entry)
+  const pop = action === 'popover'
+  const { width, height } = sheet
+  const dx = start.left - sheet.left + (start.width - width) / 2
+  const dy = start.top - sheet.top + (start.height - height) / 2
+  const tall = height - start.height > width - start.width
+  const corner = parseFloat(getComputedStyle(panel).borderTopLeftRadius) || 28
+  const drop = Math.max(0, Math.min(60, sheet.top * .6, height * .1))
+  const seconds = timings[action][close ? 1 : 0] / 1000
+  const maxWidth = Math.max(width, innerWidth - 12)
+  const maxHeight = Math.max(height, innerHeight - 12)
+  const rim = panel.querySelector<HTMLElement>('.glass-moving-rim')
+  const sequence = sample(seconds, (t, end) => {
+    const frame = surfaceFrame(action, t, close, end)
+    // Cap the rebound on a narrow screen, and keep the title in the safe area.
+    const w = Math.min(maxWidth, width + (start.width - width) * (1 - (tall ? frame.cross : frame.lead)))
+    const h = Math.min(maxHeight, height + (start.height - height) * (1 - (tall ? frame.lead : frame.cross)))
+    const r = corner + (Math.min(w, h) / 2 - corner) * (1 - frame.round)
+    const bounce = Math.max(-12, Math.min(12, dy * Math.min(0, 1 - frame.travel)))
+    const x = dx * (1 - unit(frame.travel))
+    const y = dy * (1 - unit(frame.travel)) - drop * frame.lift + bounce
+    const box = glassBox(width, height, x, y, w, h, r)
+    if (!rim && close && !t && released) box.transform = released
+    return { t, box, ink: frame.ink, y, radius: r }
+  })
+  if (close) sequence.reverse()
+  const under = button && pop && !close
+  // Transfer the press before showing the content. Never leave a second
+  // readable icon behind the live glass at the end of the transfer.
+  if (under) animations.push(button.animate([
+    { opacity: 1, transform: 'translateY(0)' },
+    { opacity: 1, transform: 'translateY(4px)', offset: .09 },
+    { opacity: 0, transform: 'translateY(2px)', offset: .16 },
+    { opacity: 0 }
+  ], options))
+  if (rim && released) animations.push(panel.animate([
+    { transform: 'none' }, { transform: 'none', offset: .46 }, { transform: released }
+  ], options))
+  animations.push((rim ?? panel).animate(sequence.map(({ t, box }) => ({
+    ...box, opacity: under ? smooth((t - .05) / .065) : close ? 1 - smooth((t / seconds - .8) * 5) : 1
+  })), options))
+  // Keep the forecast unscaled and inside its own rim, including when a
+  // composited opacity effect advances before the first expensive paint.
+  const contents = sequence.map(({ ink, y }) => rim
+    ? { opacity: ink, transform: 'translateY(' + y + 'px)' }
+    : { opacity: ink })
+  for (const part of panel.children) {
+    if (part === rim || part.matches('.glass-sheet-optic, canvas')) continue
+    const body = part.matches('.weather-scroll')
+      ? contents.map((frame, i) => ({ ...frame, borderRadius: sequence[i].radius + 'px' }))
+      : contents
+    animations.push(part.animate(body, options))
   }
 }
