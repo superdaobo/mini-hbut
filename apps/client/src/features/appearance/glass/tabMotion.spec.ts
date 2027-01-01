@@ -5,7 +5,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 function setup() {
   class Tab extends EventTarget {
-    opacity = 1
+    isConnected = true
     inert = false
     attributes = new Set<string>()
     style = { setProperty: vi.fn(), removeProperty: vi.fn() }
@@ -22,8 +22,7 @@ function setup() {
   vi.stubGlobal('HTMLElement', Tab)
   vi.stubGlobal('document', { hidden: false })
   vi.stubGlobal('window', {})
-  vi.stubGlobal('getComputedStyle', (el: Tab) => ({
-    opacity: String(el.opacity),
+  vi.stubGlobal('getComputedStyle', () => ({
     getPropertyValue: (name: string) => name === '--ui-duration-normal' ? '.24s' : '1'
   }))
   const tab = new Tab()
@@ -39,14 +38,19 @@ function setup() {
 
 describe('liquid tab hand-off', () => {
   it('ignores a stale finish when the same KeepAlive page leaves again', async () => {
-    const { tab, element, leave, cancelLeave } = setup()
+    const { tab, element, next, leave, enter, cancelLeave, cancelEnter } = setup()
     const stale = vi.fn()
     const current = vi.fn()
+    const incoming = next as unknown as HTMLElement
     leave(element, stale)
+    expect(tab.animate).not.toHaveBeenCalled()
+    enter(incoming, vi.fn())
     const old = tab.animate.mock.results[0].value
     cancelLeave(element)
+    cancelEnter(incoming)
     expect(tab.inert).toBe(false)
     leave(element, current)
+    enter(incoming, vi.fn())
     old.finish()
     await Promise.resolve()
     expect(stale).not.toHaveBeenCalled()
@@ -60,18 +64,30 @@ describe('liquid tab hand-off', () => {
     expect(tab.attributes.size).toBe(0)
   })
 
-  it('hands off the visible portion without exposing a page excluded from snapshots', () => {
-    const { tab, element, next, enter, cancelEnter, leave, cancelLeave } = setup()
+  it('moves both pages together without overlaying text or exposing excluded pages', () => {
+    const { tab, element, next, enter, leave, cancelLeave, cancelEnter } = setup()
     tab.attributes.add('data-glass-skip')
-    enter(element, vi.fn())
-    tab.opacity = .25
-    cancelEnter(element)
+    const incoming = next as unknown as HTMLElement
     leave(element, vi.fn())
-    enter(next as unknown as HTMLElement, vi.fn())
-    expect(tab.animate.mock.calls[1][0][0].opacity).toBe(.25)
-    expect(next.animate.mock.calls[0][0][0].opacity).toBe(.75)
-    expect(next.animate.mock.calls[0][1].duration).toBe(240)
+    enter(incoming, vi.fn())
+    const [exit, opts] = tab.animate.mock.calls[0]
+    const [arrival, timing] = next.animate.mock.calls[0]
+    expect(exit).toEqual([{ transform: 'translate3d(0px,0,0)' }, { transform: 'translate3d(-390px,0,0)' }])
+    expect(arrival).toEqual([{ transform: 'translate3d(390px,0,0)' }, { transform: 'translate3d(0px,0,0)' }])
+    expect(opts).toEqual(timing)
+    expect(timing.duration).toBe(240)
     cancelLeave(element)
+    cancelEnter(incoming)
     expect(tab.attributes.has('data-glass-skip')).toBe(true)
+  })
+
+  it('releases a pending page when the user supersedes the async route', () => {
+    const { element, tab, next, leave, cancelLeave } = setup()
+    const done = vi.fn()
+    leave(element, done)
+    leave(next as unknown as HTMLElement, vi.fn())
+    expect(done).toHaveBeenCalledOnce()
+    expect(tab.inert).toBe(false)
+    cancelLeave(next as unknown as HTMLElement)
   })
 })

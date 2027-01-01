@@ -1,91 +1,116 @@
 import type { TransitionProps } from 'vue'
 
-// Only the four cached tabs share a stage. Keep a single cancellable animation
-// per element. A delayed CSS completion from a previous visit must never finish
-// a new leave on the same KeepAlive node.
+interface Page {
+  el: HTMLElement
+  finish: () => void
+  stop: () => void
+  animation?: Animation
+}
+
+// Pair both halves on the same timeline. Only the visible strip of each page
+// is drawn, so text from two screens is never cross-faded in the same place.
 export function createTabMotion(direction: () => string): TransitionProps {
-  const running = new WeakMap<HTMLElement, Animation>()
-  const interrupted = new WeakMap<HTMLElement, { opacity: number, rect: DOMRect }>()
-  const excluded = new WeakSet<HTMLElement>()
-  let departing: HTMLElement | undefined
+  const runs = new Map<HTMLElement, Page>()
+  let departing: Page | undefined
 
-  function clear(el: HTMLElement) {
-    const animation = running.get(el)
-    running.delete(el)
-    animation?.cancel()
-    el.removeAttribute('data-tab-enter')
-    if (!el.hasAttribute('data-tab-exit')) return
-    if (el === departing) departing = undefined
-    el.removeAttribute('data-tab-exit')
-    if (excluded.delete(el)) el.removeAttribute('data-glass-skip')
-    el.inert = false
-    for (const key of ['top', 'left', 'width']) el.style.removeProperty('--tab-exit-' + key)
-  }
-
-  function play(el: Element, entering: boolean, done: () => void) {
-    if (!(el instanceof HTMLElement) || !el.animate || document.hidden ||
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return done()
-    const style = getComputedStyle(el)
-    const dir = direction()
-    const directed = dir === 'back' || dir === 'forward'
-    const sign = dir === 'back' ? -1 : 1
-    const scale = Number(style.getPropertyValue('--ui-motion-scale') || 1)
-    const time = style.getPropertyValue('--ui-duration-normal').trim()
-    const duration = directed ? parseFloat(time) * (time.endsWith('ms') ? 1 : 1000) : 160
-    const previous = interrupted.get(el)
-    interrupted.delete(el)
-    if (entering) {
-      el.setAttribute('data-tab-enter', '')
-    } else {
-      // 固定在离场时的可见位置，新页回顶不能把旧页也拖回顶部。
-      const rect = previous?.rect ?? el.getBoundingClientRect()
+  function start(el: HTMLElement, entering: boolean, done: () => void) {
+    let timeout: ReturnType<typeof setTimeout>
+    let observer: MutationObserver | undefined
+    const excluded = el.hasAttribute('data-glass-skip')
+    const inert = el.inert
+    const stop = () => {
+      if (runs.get(el) !== run) return
+      runs.delete(el)
+      clearTimeout(timeout)
+      observer?.disconnect()
+      run.animation?.cancel()
+      if (departing === run) departing = undefined
+      if (entering) {
+        el.removeAttribute('data-tab-enter')
+      } else {
+        el.removeAttribute('data-tab-exit')
+        if (!excluded) el.removeAttribute('data-glass-skip')
+        el.inert = inert
+        for (const key of ['top', 'left', 'width']) el.style.removeProperty('--tab-exit-' + key)
+      }
+    }
+    const run: Page = {
+      el, stop,
+      finish() {
+        if (runs.get(el) !== run) return
+        stop()
+        done()
+        if (entering && el.isConnected) el.dispatchEvent(new Event('scroll'))
+      }
+    }
+    runs.set(el, run)
+    if (!entering) {
+      // A late async route may be superseded before its element mounts.
+      departing?.finish()
+      departing = run
+      const rect = el.getBoundingClientRect()
       el.style.setProperty('--tab-exit-top', rect.top + 'px')
       el.style.setProperty('--tab-exit-left', rect.left + 'px')
       el.style.setProperty('--tab-exit-width', rect.width + 'px')
       el.setAttribute('data-tab-exit', '')
-      // 新页的工具栏不能把上一页的日期、周次等烘进自己的折射快照。
-      if (!el.hasAttribute('data-glass-skip')) {
-        el.setAttribute('data-glass-skip', '')
-        excluded.add(el)
-      }
+      el.setAttribute('data-glass-skip', '')
       el.inert = true
-      departing = el
+      timeout = setTimeout(run.finish, 1200)
+      return
     }
-    // 上一页仍在淡入或异步页很晚才挂载时，接住已淡出的部分。
-    const remaining = entering && departing ? Number(getComputedStyle(departing).opacity) : 0
-    const frames = entering
-      ? [{ opacity: 1 - remaining, transform: 'translateY(' + (directed ? sign * 14 : 4) + 'px)' },
-         { opacity: 1, transform: 'none' }]
-      : [{ opacity: previous?.opacity ?? 1, transform: 'none' },
-         { opacity: 0, transform: 'translateY(' + (directed ? sign * -6 : 4) + 'px)' }]
-    const finish = () => {
-      clear(el)
-      done()
-      // 随页面移动的玻璃已到达终点。通知此页的图层按最终位置重采样一次。
-      if (entering && el.isConnected) el.dispatchEvent(new Event('scroll'))
+
+    el.setAttribute('data-tab-enter', '')
+    const previous = departing
+    const play = () => {
+      if (run.animation || runs.get(el) !== run) return
+      observer?.disconnect()
+      clearTimeout(timeout)
+      const style = getComputedStyle(el)
+      const sign = direction() === 'back' ? -1 : 1
+      const scale = Number(style.getPropertyValue('--ui-motion-scale') || 1)
+      const time = style.getPropertyValue('--ui-duration-normal').trim()
+      const duration = (parseFloat(time) || (time ? 0 : 240)) * (time.endsWith('ms') || !time ? 1 : 1000) * scale
+      const width = el.parentElement?.clientWidth || el.getBoundingClientRect().width
+      const options: KeyframeAnimationOptions = {
+        duration, fill: 'both', easing: style.getPropertyValue('--ui-ease-out').trim() || 'ease-out'
+      }
+      const slide = (page: Page, from: number, to: number) => {
+        if (runs.get(page.el) !== page) return
+        const frame = (x: number) => ({ transform: 'translate3d(' + x + 'px,0,0)' })
+        page.animation = page.el.animate([frame(from), frame(to)], options)
+        page.animation.finished.then(page.finish, page.finish)
+      }
+      try {
+        if (previous) slide(previous, 0, -sign * width)
+        slide(run, sign * width, 0)
+      } catch {
+        previous?.finish()
+        run.finish()
+      }
     }
-    try {
-      const animation = el.animate(frames, {
-        duration: duration * scale, fill: 'both',
-        easing: entering ? (directed ? style.getPropertyValue('--ui-ease-out').trim() : 'ease') : 'ease-in'
-      })
-      running.set(el, animation)
-      const settle = () => { if (running.get(el) === animation) finish() }
-      animation.finished.then(settle, settle)
-    } catch {
-      finish()
-    }
+    // A non-cached view has a synchronous wrapper around an async component.
+    // Keep the old page in place while the new chunk is loading.
+    if (el.classList?.contains('view-page-frame') && !el.firstElementChild && typeof MutationObserver !== 'undefined') {
+      observer = new MutationObserver(() => { if (el.firstElementChild) play() })
+      observer.observe(el, { childList: true })
+      timeout = setTimeout(play, 750)
+    } else play()
   }
 
+  const play = (el: Element, entering: boolean, done: () => void) => {
+    if (!(el instanceof HTMLElement) || !el.animate || document.hidden ||
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      departing?.finish()
+      return done()
+    }
+    start(el, entering, done)
+  }
+  const cancel = (el: Element) => { if (el instanceof HTMLElement) runs.get(el)?.stop() }
   return {
     css: false,
     onEnter: (el, done) => play(el, true, done),
     onLeave: (el, done) => play(el, false, done),
-    onEnterCancelled(el) {
-      if (!(el instanceof HTMLElement)) return
-      interrupted.set(el, { opacity: Number(getComputedStyle(el).opacity), rect: el.getBoundingClientRect() })
-      clear(el)
-    },
-    onLeaveCancelled(el) { if (el instanceof HTMLElement) clear(el) }
+    onEnterCancelled: cancel,
+    onLeaveCancelled: cancel
   }
 }
