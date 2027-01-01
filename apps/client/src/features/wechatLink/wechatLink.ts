@@ -1,7 +1,5 @@
 import { ref, shallowRef } from 'vue'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { isTauriRuntime } from '../../platform/native'
+import { isMainWebview } from '../../platform/mainWebview'
 import { accountAction } from '../account/accountApi'
 import { useAuthStore } from '../../stores/auth'
 import { getWechatSyncPolicy, onPrivacyChange, pendingWechatPause } from '../../utils/privacy_options'
@@ -31,14 +29,7 @@ type View = {
   suffix: string
 }
 
-export function mainOnly() {
-  try {
-    return typeof window !== 'undefined' && window.self === window.top && isTauriRuntime() &&
-      getCurrentWindow().label === 'main' && getCurrentWebview().label === 'main'
-  } catch {
-    return false
-  }
-}
+export const mainOnly = isMainWebview
 
 function errorText(error: unknown) {
   const reason = error instanceof Error ? error.message

@@ -452,7 +452,7 @@ onDeactivated(() => {
 
     <WechatLinkEntry
       v-if="isLoggedIn && !isDemoSession && !authStore.isTeacher && !switchingAccount &&
-        studentId && authStore.verifiedStudentId === studentId"
+        studentId && studentId.length === 10 && authStore.verifiedStudentId === studentId"
       :key="studentId"
       :account-key="studentId"
     />
