@@ -1,9 +1,21 @@
+import { watch, type Ref } from 'vue'
+import { choiceLens } from './choiceLens'
 import { trackGesture } from './trackGesture'
 
 // The renderer handles its own lens. While it is unavailable, move a single
 // CSS highlight without rerendering the view or committing on pointermove.
-export function attachChoiceDrag(host: HTMLElement) {
-  return trackGesture(host, (start, bounds) => {
+export function attachChoiceDrag(host: HTMLElement, selected: Ref<string>, pace: () => number) {
+  const lens = choiceLens(host, pace)
+  const active = () => host.querySelector<HTMLButtonElement>(':scope > button[aria-checked="true"]')
+  let previous = active()
+  const stop = watch(selected, () => {
+    const next = active()
+    if (next && previous) lens.move(previous, next)
+    else lens.release()
+    previous = next
+  }, { flush: 'post' })
+
+  const detach = trackGesture(host, (start, bounds) => {
     const origin = start.target instanceof Element && start.target.closest<HTMLButtonElement>('button:enabled')
     if (!origin || origin.parentElement !== host) return
     const options = Array.from(host.querySelectorAll<HTMLButtonElement>(':scope > button[role=radio]'),
@@ -12,6 +24,8 @@ export function attachChoiceDrag(host: HTMLElement) {
     const first = options[0].box
     const last = options[options.length - 1].box
     if (last.left < first.right || last.top >= first.bottom) return
+    const source = active() ?? origin
+    const offset = bounds.left + host.clientLeft - host.scrollLeft
     let dragging = false
     let vertical = false
     const move = (event: PointerEvent) => {
@@ -22,13 +36,9 @@ export function attachChoiceDrag(host: HTMLElement) {
         if (Math.max(x, y) < 6) return
         if (y > x) { vertical = true; return }
         dragging = true
-        host.setAttribute('data-glass-traveling', '')
-        host.style.setProperty('--slide-w', first.width + 'px')
-        host.style.setProperty('--slide-h', first.height + 'px')
-        host.style.setProperty('--slide-y', first.top - bounds.top + 'px')
       }
-      const left = Math.max(first.left, Math.min(last.right - first.width, event.clientX - first.width / 2))
-      host.style.setProperty('--slide-x', left - bounds.left + 'px')
+      const point = Math.max(first.left + first.width / 2, Math.min(last.right - last.width / 2, event.clientX))
+      lens.move(source, source, point - offset)
     }
     return {
       move,
@@ -43,8 +53,9 @@ export function attachChoiceDrag(host: HTMLElement) {
           origin.click()
           return true
         }
-        host.removeAttribute('data-glass-traveling')
-        for (const key of ['x', 'y', 'w', 'h']) host.style.removeProperty('--slide-' + key)
+        // A rejected, cancelled or unchanged selection returns to the source.
+        // The post-render watcher redirects the same spring on a committed change.
+        lens.move(source, active() ?? source)
         if (end && end.clientX >= bounds.left && end.clientX <= bounds.right) {
           const next = options.find(({ box }) => end.clientX >= box.left && end.clientX <= box.right)?.button
           if (next?.parentElement === host && next.getAttribute('aria-checked') !== 'true') next.click()
@@ -53,4 +64,9 @@ export function attachChoiceDrag(host: HTMLElement) {
       }
     }
   })
+  return () => {
+    detach()
+    stop()
+    lens.release()
+  }
 }

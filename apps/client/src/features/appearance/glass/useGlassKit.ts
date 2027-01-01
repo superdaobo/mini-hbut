@@ -180,10 +180,11 @@ export function useGlassAction(label: () => string, title: () => string, press: 
 export function useGlassLens(host: Ref<HTMLElement | null>, selected: Ref<string>) {
   const { renderer, visible, fail } = useVisibleKit()
   const liquid = useLiquidGlassState()
+  const settings = useUiSettings()
   watch([host, renderer, () => visible.value && liquid.controls], ([el, kit, enabled], _, cleanup) => {
     if (!el || !enabled) return
     if (!kit) {
-      cleanup(attachChoiceDrag(el))
+      cleanup(attachChoiceDrag(el, selected, () => settings.visualEffects === 'reduced' ? 0 : settings.motionScale))
       return
     }
     const lens = kit.mountLens(el, fail)

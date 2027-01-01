@@ -69,7 +69,7 @@ html[data-ui-appearance='liquid-glass'] .glass-choices > button {
   left: 0;
   width: var(--slide-w);
   height: var(--slide-h);
-  transform: translateX(var(--slide-x));
+  transform: translateX(var(--slide-x)) scale(calc(1 + var(--slide-stretch, 0)), calc(1 - var(--slide-stretch, 0) * .58));
   border-radius: 999px;
   background: var(--choice-light, var(--lg-selection));
   box-shadow: var(--lg-control-shadow);
