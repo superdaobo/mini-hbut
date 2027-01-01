@@ -7,7 +7,9 @@ use tokio::time::timeout;
 
 use super::gateway::{parse_swae_body, Gateway};
 use super::room::{json_id, room_id, RoomPath};
-use crate::domain::electricity::{map_day_points, normalize_month_entries};
+use crate::domain::electricity::{
+    day_usage_value, map_day_points, month_usage_value, normalize_month_entries,
+};
 
 const EXTRA_TIME: Duration = Duration::from_secs(4);
 const DAY_METHODS: &[&str] = &[
@@ -30,22 +32,15 @@ const MONTH_METHODS: &[&str] = &[
     "getmdusemonthlist",
     "h5_getmdusemonthlist",
 ];
-const DAYS: &[&str] = &["weekuselist", "dayuselist", "uselist", "mdusedaylist"];
-const MONTHS: &[&str] = &["monthuselist", "mdusemonthlist"];
+#[derive(Clone, Copy)]
+enum List {
+    Days,
+    Months,
+    Named(&'static [&'static str]),
+}
 
 pub(super) fn body(value: Value) -> Value {
     parse_swae_body(&value).unwrap_or(value)
-}
-
-fn list<'a>(value: &'a Value, keys: &[&str]) -> &'a [Value] {
-    for key in keys {
-        for v in [&value[*key], &value["data"][*key]] {
-            if let Some(items) = v.as_array().filter(|rows| !rows.is_empty()) {
-                return items;
-            }
-        }
-    }
-    &[]
 }
 
 fn matches_room(value: &Value, room: &str) -> bool {
@@ -53,38 +48,93 @@ fn matches_room(value: &Value, room: &str) -> bool {
     reported.is_empty() || reported == room
 }
 
+impl List {
+    fn keys(self) -> &'static [&'static str] {
+        match self {
+            Self::Days => &[
+                "weekuselist",
+                "weekUseList",
+                "dayuselist",
+                "dayUseList",
+                "uselist",
+                "mdusedaylist",
+            ],
+            Self::Months => &["monthuselist", "monthUseList", "mdusemonthlist"],
+            Self::Named(keys) => keys,
+        }
+    }
+
+    fn usable(self, rows: &[Value], room: Option<&str>) -> bool {
+        if let Some(id) = room {
+            if !rows.iter().all(|row| matches_room(row, id)) {
+                return false;
+            }
+        }
+        match self {
+            Self::Days => rows.iter().any(|row| day_usage_value(row).is_some()),
+            Self::Months => rows.iter().any(|row| month_usage_value(row).is_some()),
+            Self::Named(_) => !rows.is_empty(),
+        }
+    }
+
+    fn find<'a>(self, value: &'a Value, room: Option<&str>, generic: bool) -> &'a [Value] {
+        let nested = &value["data"];
+        let allow_nested = room.is_none_or(|id| matches_room(nested, id));
+        let extra: &[&str] = if generic { &["list", "data"] } else { &[] };
+        for key in self.keys().iter().chain(extra) {
+            for parent in std::iter::once(value).chain(allow_nested.then_some(nested)) {
+                if let Some(rows) = parent[*key]
+                    .as_array()
+                    .filter(|rows| self.usable(rows, room))
+                {
+                    return rows;
+                }
+            }
+        }
+        if generic {
+            if let Some(rows) = value.as_array().filter(|rows| self.usable(rows, room)) {
+                return rows;
+            }
+        }
+        &[]
+    }
+
+    fn reply(self, reply: Value, room: Option<&str>, require_id: bool) -> Vec<Value> {
+        let outer_id = room_id(&reply);
+        let value = body(reply);
+        if let Some(id) = room {
+            if (!outer_id.is_empty() && outer_id != id) || !matches_room(&value, id) {
+                return Vec::new();
+            }
+        }
+        let rows = self.find(&value, room, true);
+        if let Some(id) = room {
+            if require_id
+                && outer_id != id
+                && room_id(&value) != id
+                && !rows.iter().all(|row| room_id(row) == id)
+            {
+                return Vec::new();
+            }
+        }
+        rows.to_vec()
+    }
+}
+
 async fn fetch_list(
     gateway: &impl Gateway,
     methods: &[&str],
     payload: Value,
-    keys: &[&str],
+    list: List,
 ) -> Vec<Value> {
     for method in methods {
         let Some(reply) = gateway.post(method, payload.clone()).await else {
             continue;
         };
-        let value = body(reply);
-        if let Some(room) = payload["roomverify"].as_str() {
-            if !matches_room(&value, room) {
-                continue;
-            }
+        let rows = list.reply(reply, payload["roomverify"].as_str(), false);
+        if !rows.is_empty() {
+            return rows;
         }
-        let mut rows = list(&value, keys);
-        if rows.is_empty() {
-            rows = value
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or_else(|| list(&value, &["list", "data"]));
-        }
-        if rows.is_empty() {
-            continue;
-        }
-        if let Some(room) = payload["roomverify"].as_str() {
-            if !rows.iter().all(|row| matches_room(row, room)) {
-                continue;
-            }
-        }
-        return rows.to_vec();
     }
     Vec::new()
 }
@@ -100,7 +150,7 @@ pub(super) async fn resolve_floor(
             gateway,
             &["getroomlist", "h5_getroomlist", "getroom"],
             json!({"areaid": path.area,"buildingid":path.building,"floorid":path.level}),
-            &["roomlist", "roomList"],
+            List::Named(&["roomlist", "roomList"]),
         ),
     )
     .await
@@ -110,7 +160,7 @@ pub(super) async fn resolve_floor(
 
 async fn fetch_days(gateway: &impl Gateway, room: &str) -> Vec<Value> {
     let payload = json!({"roomverify":room});
-    let mut days = fetch_list(gateway, &DAY_METHODS[..4], payload.clone(), DAYS).await;
+    let mut days = fetch_list(gateway, &DAY_METHODS[..4], payload.clone(), List::Days).await;
     if !days.is_empty() {
         return days;
     }
@@ -119,7 +169,7 @@ async fn fetch_days(gateway: &impl Gateway, room: &str) -> Vec<Value> {
         gateway,
         &["getmdlist"],
         payload.clone(),
-        &["mdlist", "meterlist"],
+        List::Named(&["mdlist", "meterlist"]),
     )
     .await;
     if let [meter] = meters.as_slice() {
@@ -129,7 +179,7 @@ async fn fetch_days(gateway: &impl Gateway, room: &str) -> Vec<Value> {
                 gateway,
                 &DAY_METHODS[7..],
                 json!({"roomverify":room,"mdid":mdid}),
-                DAYS,
+                List::Days,
             )
             .await;
             if !days.is_empty() {
@@ -137,7 +187,7 @@ async fn fetch_days(gateway: &impl Gateway, room: &str) -> Vec<Value> {
             }
         }
     }
-    fetch_list(gateway, &DAY_METHODS[4..], payload, DAYS).await
+    fetch_list(gateway, &DAY_METHODS[4..], payload, List::Days).await
 }
 
 fn has_reading(value: &Value) -> bool {
@@ -161,36 +211,37 @@ impl Usage {
         if !matches_room(&index, room) {
             return None;
         }
+        let named_index = room_id(&index) == room;
         let index = body(index);
         if !matches_room(&index, room) {
             return None;
         }
-        let modules = list(&index, &["modlist"]);
-        // Prefer a matching series as a whole. An index containing only the
-        // room number must not hide a child's readings, nor splice two meters.
-        let selected = modules
+        let modules = List::Named(&["modlist", "modList"]).find(&index, None, false);
+        // Choose an entire module, counting only series with real readings for
+        // this room. A placeholder must not outrank another module's valid data.
+        let (selected, week, month) = modules
             .iter()
             .chain(std::iter::once(&index))
             .filter(|entry| matches_room(entry, room))
-            .max_by_key(|entry| {
+            .map(|entry| {
                 (
-                    !list(entry, DAYS).is_empty(),
-                    !list(entry, MONTHS).is_empty(),
+                    entry,
+                    List::Days.find(entry, Some(room), false),
+                    List::Months.find(entry, Some(room), false),
+                )
+            })
+            .max_by_key(|(entry, week, month)| {
+                (
+                    !week.is_empty(),
+                    !month.is_empty(),
                     has_reading(&entry["todayuse"]) || has_reading(&entry["odd"]),
                     room_id(entry) == room,
                 )
             })?;
-        let owned = |rows: &[Value]| {
-            if rows.iter().all(|item| matches_room(item, room)) {
-                rows.to_vec()
-            } else {
-                Vec::new()
-            }
-        };
-        let exact = room_id(&index) == room || room_id(selected) == room;
+        let exact = named_index || room_id(&index) == room || room_id(selected) == room;
         Some(Self {
-            week: owned(list(selected, DAYS)),
-            month: owned(list(selected, MONTHS)),
+            week: week.to_vec(),
+            month: month.to_vec(),
             meter: selected.clone(),
             room: room.to_owned(),
             verified: exact && (modules.len() <= 1 || room_id(selected) == room),
@@ -220,7 +271,7 @@ impl Usage {
                     gateway,
                     MONTH_METHODS,
                     json!({"roomverify":self.room}),
-                    MONTHS,
+                    List::Months,
                 ),
             )
             .await
@@ -256,8 +307,32 @@ impl Usage {
     }
 }
 
+// With no index at all, try only the two primary history methods once for
+// the original selection. An unlabelled default-room reply is ambiguous here.
+async fn direct_history(gateway: &impl Gateway, room: &str) -> Option<Usage> {
+    let read = |method: &'static str, kind: List| async move {
+        let reply = gateway.post(method, json!({"roomverify":room})).await;
+        reply
+            .map(|v| kind.reply(v, Some(room), true))
+            .unwrap_or_default()
+    };
+    let (week, month) = tokio::join!(
+        read(DAY_METHODS[0], List::Days),
+        read(MONTH_METHODS[0], List::Months)
+    );
+    let usage = Usage {
+        week,
+        month,
+        room: room.to_owned(),
+        verified: true,
+        ..Usage::default()
+    };
+    usage.has_curve().then_some(usage)
+}
+
 pub(super) async fn fetch_usage_for_room(gateway: &impl Gateway, room: &str) -> Option<Usage> {
     let mut snapshot = None;
+    let mut received_index = false;
     for id in roomverify_variants(room) {
         let Some(index) = gateway
             .post("h5_getstuindexpage", json!({"roomverify":id}))
@@ -265,6 +340,7 @@ pub(super) async fn fetch_usage_for_room(gateway: &impl Gateway, room: &str) -> 
         else {
             continue;
         };
+        received_index = true;
         let Some(mut usage) = Usage::from_index(index, &id) else {
             continue;
         };
@@ -277,6 +353,12 @@ pub(super) async fn fetch_usage_for_room(gateway: &impl Gateway, room: &str) -> 
         {
             snapshot = Some(usage);
         }
+    }
+    if !received_index && !room.trim().is_empty() {
+        return timeout(EXTRA_TIME, direct_history(gateway, room.trim()))
+            .await
+            .ok()
+            .flatten();
     }
     snapshot
 }
