@@ -18,6 +18,7 @@ import AgendaDateRail from './AgendaDateRail.vue'
 import AgendaTimeline from './AgendaTimeline.vue'
 import AgendaStudyPeriods from './AgendaStudyPeriods.vue'
 import AgendaDetail from './AgendaDetail.vue'
+import { useAgendaDisclosure } from './useAgendaDisclosure'
 
 const props = defineProps<{
   layout: HomeLayout
@@ -50,6 +51,7 @@ const campusArt = import.meta.env.BASE_URL + 'splash/campus_illustration.webp'
 const finishedArt = import.meta.env.BASE_URL + 'splash/course_done_icon.webp'
 const selected = ref('')
 const expanded = ref(false)
+const toggleAgenda = useAgendaDisclosure(expanded)
 const finding = ref(false)
 const detail = ref<{ date: string; key: string }>()
 const detailTrigger = shallowRef<HTMLElement>()
@@ -197,7 +199,7 @@ const isFinished = (item: AgendaItem) => {
 </script>
 
 <template>
-  <section class="home-agenda home-today-card" :class="{ 'is-finding': finding }" :aria-label="t(todayI18n.panelTitle)">
+  <section ref="agenda" class="home-agenda home-today-card" :class="{ 'is-finding': finding }" :aria-label="t(todayI18n.panelTitle)">
     <div v-if="failed" class="agenda-placeholder">
       <span>{{ error }}</span>
       <button type="button" class="agenda-link" @click="emit('retry')">{{ t('common.retry') }}</button>
@@ -219,7 +221,7 @@ const isFinished = (item: AgendaItem) => {
         </button>
         <div v-if="expanded" class="agenda-list-title">
           <strong>{{ shortDate(plan.day.date) }} · {{ count(plan.day) }}</strong>
-          <button type="button" class="agenda-link" aria-expanded="true" @click="expanded = false">
+          <button type="button" class="agenda-link" aria-expanded="true" @click="toggleAgenda(false)">
             {{ t('home.maint.collapse') }} <i class="fas fa-chevron-right" aria-hidden="true"></i>
           </button>
         </div>
@@ -281,7 +283,7 @@ const isFinished = (item: AgendaItem) => {
                       :teacher="teacher" :offer-gap="offerGap && !pocketMode" :gap-label="gapLabel"
                       :day-title="dayTitle" :phase="phase" :progress="progress" :schedule-label="t(todayI18n.viewSchedule)"
                       @today="chooseDay()" @peek="chooseDay(plan.target)" @room="findRoom"
-                      @inspect="(item, event) => inspect(plan.day, item, event)" @schedule="openSchedule">
+                      @inspect="(item, event) => plan && inspect(plan.day, item, event)" @schedule="openSchedule">
           <template v-if="studyAllowed" #study>
             <AgendaStudyPeriods :day="plan.day" :minute="minute" :exams="exams"
                                 @lookup="emit('classroom', $event)" @exams="emit('exams')" />
@@ -308,7 +310,7 @@ const isFinished = (item: AgendaItem) => {
 
       <div v-if="layout !== 'pocket' && !expanded" class="agenda-foot">
         <button v-if="plan.day.items.length > 1 || plan.completed" type="button" class="agenda-link"
-                aria-expanded="false" @click="expanded = true">
+                aria-expanded="false" @click="toggleAgenda(true)">
           {{ dayName(plan.day) }} · {{ count(plan.day) }}
           <i class="fas fa-chevron-right" aria-hidden="true"></i>
         </button>
