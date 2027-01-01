@@ -12,6 +12,7 @@ import { bindApp, fixtureIssuer, listen, openId, secondOpenId, SECRET, web } fro
 
 const post = (body = {}) => ({ method: 'POST', body })
 const target = '/club/join?from=home#form'
+const avatar = 'data:image/jpeg;base64,/9j/2Q=='
 const body = { scopes: ['display_profile', 'profile_bio'], return_to: target }
 const json = async response => (await response).json()
 
@@ -47,7 +48,7 @@ async function fixture(t, overrides = {}) {
       const token = randomUUID()
       const claims = JSON.parse(Buffer.from(id.split('.')[1], 'base64url'))
       state.tokens.set(token, { ...claims, granted_scopes: ['openid', 'display_profile'],
-        profile: { nickname: '合成', avatar_url: 'https://example.invalid/avatar', bio: 'hidden', private: 'hidden' } })
+        profile: { nickname: '合成', avatar_url: avatar, bio: 'hidden', private: 'hidden' } })
       return { access_token: token, scope: tx.scope, expires_in: state.ttl ?? 300 }
     }
   })
@@ -119,7 +120,7 @@ test('云函数冷启动、跨实例并发回调、复用、资料最小化、�
   const session = await json(send('/auth/session'))
   assert.equal(session.open_id, openId)
   assert.deepEqual(session.granted_scopes, ['openid', 'display_profile'])
-  assert.deepEqual(Object.keys(session.profile).sort(), ['avatar_url', 'nickname'])
+  assert.deepEqual(session.profile, { nickname: '合成', avatar_url: avatar })
   assert.doesNotMatch(JSON.stringify(session), /token|secret|hidden|nonce|game|student/i)
   const old = new Map(jar)
   assert.equal((await login({ sub: secondOpenId }, { scopes: [] })).headers.get('location'), '/club')
@@ -363,6 +364,22 @@ test('换票中退出不能恢复旧会话，过期事务不能发起换票', as
   assert.match(result.headers.get('location'), /auth=failed/)
   assert.equal(result.headers.has('set-cookie'), false)
   assert.deepEqual(await json(send('/auth/session')), { authenticated: false })
+})
+
+test('会话、心跳和业务接口只保留 JPEG Data URL 头像，不影响其他已授权字段', async t => {
+  const { state, send, login } = await fixture(t)
+  await login()
+  const fields = { nickname: '合成', bio: '简介' }
+  for (const avatar_url of [avatar, 'https://example.invalid/avatar.jpg', 'data:image/png;base64,AAAA',
+    'data:image/svg+xml;base64,AAAA', 'data:image/jpeg;base64,', avatar + '#extra', null]) {
+    state.extra = { granted_scopes: body.scopes.concat('openid'), profile: { ...fields, avatar_url } }
+    const expected = avatar_url === avatar ? { ...fields, avatar_url } : fields
+    for (const path of ['/auth/session', '/auth/heartbeat', '/api/me']) {
+      const response = await send(path, path === '/auth/heartbeat' ? post() : {})
+      assert.equal(response.status, 200)
+      assert.deepEqual((await response.json()).profile, expected)
+    }
+  }
 })
 
 test('仅透传已授权字段，缺少授权或核验资料时关闭访问', async t => {

@@ -514,8 +514,10 @@ async function currentIdentity(origin, s) {
   const granted_scopes = s.scopes.filter(scope => info.granted_scopes.includes(scope))
   const profile = {}
   for (const key of ['nickname', 'avatar_url', 'bio']) {
-    if (granted_scopes.includes(key === 'bio' ? 'profile_bio' : 'display_profile') &&
-        typeof info.profile?.[key] === 'string') profile[key] = info.profile[key]
+    const value = info.profile?.[key]
+    if (!granted_scopes.includes(key === 'bio' ? 'profile_bio' : 'display_profile') || typeof value !== 'string') continue
+    if (key === 'avatar_url' && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) continue
+    profile[key] = value
   }
   return { open_id: s.open_id, verification: s.verification, granted_scopes,
     ...(Object.keys(profile).length ? { profile } : {}) }
