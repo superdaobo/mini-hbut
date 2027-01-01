@@ -10,7 +10,7 @@ type Proposal = {
   name: string, description: string, operator: string, launch_url: string, callback: string
   purposes: Partial<Record<Scope, string>>
 }
-type Stats = { total: number, errors: number }
+type Stats = { total: number, errors: number, categories?: Record<string, number> }
 type App = {
   app_id: string, version: number, state: 'pending' | 'approved' | 'rejected' | 'disabled',
   reason: string, proposal: Proposal, live: Proposal | null, listed: boolean,
@@ -62,8 +62,20 @@ function readApp(app: App): App {
   const stats: App['stats'] = {}
   for (const env of environments) {
     const row = app.stats?.[env]
-    if (row && Number.isSafeInteger(row.total) && Number.isSafeInteger(row.errors)) {
-      stats[env] = { total: row.total, errors: row.errors }
+    if (!row || !Number.isSafeInteger(row.total) || row.total < 0) continue
+    // 旧响应只给总数，新版按失败原因计数。仅消费已定义的分类，避免直接展示上游原文。
+    const errors: unknown = row.errors
+    if (typeof errors === 'number' && Number.isSafeInteger(errors) && errors >= 0) {
+      stats[env] = { total: row.total, errors }
+    } else if (errors && typeof errors === 'object' && !Array.isArray(errors)) {
+      const categories: Record<string, number> = {}
+      for (const [reason, count] of Object.entries(errors)) {
+        if (!Number.isSafeInteger(count) || count < 1) continue
+        const key = ['invalid_client', 'invalid_scope', 'invalid_callback', 'access_denied',
+          'invalid_grant', 'unavailable'].includes(reason) ? reason : 'other'
+        categories[key] = (categories[key] || 0) + count
+      }
+      stats[env] = { total: row.total, errors: Object.values(categories).reduce((a, b) => a + b, 0), categories }
     }
   }
   return {

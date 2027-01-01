@@ -53,6 +53,19 @@ afterEach(() => {
 })
 
 describe('开发者申请和管理', () => {
+  it('归并按类统计的错误，兼容旧数字且不展示未知错误原文', async () => {
+    const d = useDeveloper(view, vi.fn())
+    send.mockResolvedValueOnce({ ok: true, apps: [{ ...entry, stats: {
+      sandbox: { total: 9, errors: { invalid_client: 1, invalid_scope: 2, internal_detail: 1 } },
+      live: { total: 12, errors: 0 }
+    } }] })
+    await d.refresh()
+    expect(d.apps.value?.[0].stats.sandbox).toEqual({
+      total: 9, errors: 4, categories: { invalid_client: 1, invalid_scope: 2, other: 1 }
+    })
+    expect(d.apps.value?.[0].stats.live).toEqual({ total: 12, errors: 0 })
+  })
+
   it('未获得当前主窗身份不调用命令', async () => {
     owner.value = ''
     await useDeveloper(view, vi.fn()).refresh()

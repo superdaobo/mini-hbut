@@ -151,6 +151,7 @@ onScopeDispose(() => {
           <p>{{ label('client') }} · {{ (environment === 'sandbox' ? app.sandbox_id : app.live_id) || '—' }}</p>
           <p v-if="environment === 'sandbox'">{{ label(app.sandbox_ready ? 'ready' : 'inactive') }} · {{ app.sandbox_callback || '—' }}</p>
           <p>{{ label('total') }} {{ app.stats[environment]?.total ?? '—' }} · {{ label('errors') }} {{ app.stats[environment]?.errors ?? '—' }}</p>
+          <p v-for="(count, code) in app.stats[environment]?.categories" :key="code">{{ code }} · {{ count }}</p>
           <div class="buttons">
             <button type="button" :disabled="busy || needsRefresh || (environment === 'live' && !app.live && app.state !== 'approved')"
               @click="begin('rotate', environment)">{{ label('rotate') }}</button>
