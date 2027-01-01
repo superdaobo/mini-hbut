@@ -609,10 +609,25 @@ watch(directoryStorageKey, (key) => {
   catch { directoryExpanded.value = false }
 }, { immediate: true })
 
-const toggleDirectory = () => {
+const toggleDirectory = async () => {
   directoryExpanded.value = !directoryExpanded.value
   try { localStorage.setItem(directoryStorageKey.value, directoryExpanded.value ? '1' : '0') }
   catch { showToast(t('home.custom.saveFailed')) }
+  if (!directoryExpanded.value) return
+  await nextTick()
+  // 只处理用户点开的目录。恢复偏好或从服务页返回时不抢滚动位置。
+  const root = backgroundRoot.value
+  const shell = root?.closest('.app-shell')
+  const bar = root?.querySelector('.home-directory-bar')
+  const list = root?.querySelector('.home-all-features')
+  if (!shell || !bar || !list) return
+  const viewport = shell.getBoundingClientRect()
+  const dock = document.querySelector('.bottom-tab-bar')?.getBoundingClientRect()
+  if (list.getBoundingClientRect().bottom <= (dock?.top ?? viewport.bottom)) return
+  const distance = bar.getBoundingClientRect().top - viewport.top - 8
+  if (distance <= 0) return
+  const reduced = !uiSettings.motionScale || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  shell.scrollTo({ top: shell.scrollTop + distance, behavior: reduced ? 'instant' : 'smooth' })
 }
 
 // 合规 guest/demo 下学习通、一码通等整组会被滤空：不渲染空分组标题，避免误导审核员

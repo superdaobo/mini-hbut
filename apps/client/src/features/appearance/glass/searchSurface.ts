@@ -19,7 +19,11 @@ export function observeSearchSize(el: HTMLElement, button: HTMLElement | undefin
   let growth: Animation | undefined
   // 只观察结果内容的自然尺寸，避免动画写回外框高度时触发第二轮测量。
   const sizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
-    if (el.hasAttribute('data-lg-opening')) return
+    if (el.hasAttribute('data-lg-opening')) {
+      // 输入法或快捷回答可能在展开结束前就改了结果高度。
+      height = sheet.offsetHeight
+      return
+    }
     const from = growth?.playState === 'running' ? sheet.offsetHeight : height
     growth?.cancel()
     height = sheet.offsetHeight
@@ -36,7 +40,7 @@ export function observeSearchSize(el: HTMLElement, button: HTMLElement | undefin
   }
 }
 
-// 搜索框的高度和阴影同时展开，不缩放文字。只有结果和周围的景深需要淡入。
+// 从输入行的轮廓展开。面板始终保持自然高度，避免每帧重排并重建玻璃画布。
 export function openSearchFrames(el: Element, panel: HTMLElement, start: DOMRect, options: KeyframeAnimationOptions, animations: Animation[], released: string) {
   const up = el.getAttribute('data-search-edge') === 'bottom'
   const row = panel.querySelector<HTMLElement>('.home-search-field')!
@@ -46,17 +50,26 @@ export function openSearchFrames(el: Element, panel: HTMLElement, start: DOMRect
   const dx = start.left + (start.width - end.width) / 2 - end.left
   const dy = start.top + (start.height - end.height) / 2 - end.top
   const transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)'
-  const height = panel.offsetHeight + 'px'
-  const narrow = start.width < end.width * .7
-  const inset = narrow ? (end.width - start.width) / 2 : 0
+  const inset = Math.max(0, (end.width - start.width) / 2)
+  const edge = Math.max(0, (end.height - start.height) / 2)
+  const near = edge + 'px'
+  const far = 'calc(100% - ' + (end.height - edge) + 'px)'
+  const origin = 'inset(' + [up ? far : near, inset + 'px', up ? near : far, inset + 'px'].join(' ') + ' round 28px)'
+  const open = 'inset(0px 0px 0px 0px round 28px)'
   animations.push(panel.animate([
-    { height: end.height + 'px', transform, clipPath: 'inset(-40px ' + inset + 'px round 28px)' },
-    ...released ? [] : [{ height, transform: 'translate3d(0,' + (up ? -2 : 2) + 'px,0)', clipPath: 'inset(-40px round 28px)', offset: .85 }],
-    { height, transform: released || 'translate3d(0,0,0)', clipPath: 'inset(-40px round 28px)' }
+    { transform, clipPath: origin },
+    ...released ? [] : [{ transform: 'translate3d(0,' + (up ? -2 : 2) + 'px,0)', clipPath: open, offset: .84 }],
+    { transform: released || 'translate3d(0,0,0)', clipPath: 'inset(-40px -40px -40px -40px round 68px)' }
   ], options))
   animations.push(body.animate([
     { opacity: 0, transform: 'translateY(' + (up ? 10 : -10) + 'px)' },
+    { opacity: 0, offset: .1 },
     { opacity: 1, transform: 'translateY(0)' }
+  ], options))
+  const dismiss = row.querySelector('.home-search-dismiss')
+  if (dismiss) animations.push(dismiss.animate([
+    { opacity: 0, transform: 'scale(.7)' },
+    { opacity: 1, transform: 'scale(1)' }
   ], options))
   animations.push(shade.animate([{ opacity: 0 }, { opacity: 1 }], options))
 }

@@ -124,6 +124,7 @@
 .agenda-list-title strong { color: var(--ui-text, #15243a); }
 .agenda-link { min-height: 2.75rem; font-weight: 550; color: var(--agenda-blue); }
 .agenda-link[aria-expanded] { touch-action: manipulation; user-select: none; }
+.agenda-link[aria-expanded]:focus-visible { border-radius: 14px; outline-offset: -1px; }
 @media (prefers-reduced-motion: no-preference) {
   .agenda-link[aria-expanded] { transition: transform .2s ease; }
   .agenda-link[aria-expanded]:active { transform: scale(.95); }
