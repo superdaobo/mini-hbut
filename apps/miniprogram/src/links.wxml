@@ -1,0 +1,14 @@
+<view class="card">
+  <view class="link-row" wx:for="{{links}}" wx:key="url">
+    <view class="address">
+      <view class="name">{{item.name || item.source}}</view>
+      <text wx:if="{{item.name}}" class="caption" user-select>{{item.url}}</text>
+    </view>
+    <button class="copy" data-index="{{index}}" bindtap="copyLink"
+      aria-label="复制{{item.name || item.source}}网址">复制网址</button>
+  </view>
+  <view class="manual" wx:if="{{manualUrl}}">
+    <view>未能自动复制，请长按下方网址复制</view>
+    <text user-select>{{manualUrl}}</text>
+  </view>
+</view>

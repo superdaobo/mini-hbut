@@ -1,0 +1,14 @@
+<view class="screen" style="font-size: {{fontSize || 17}}px">
+  <view class="section-head"><view class="heading">App 更新记录</view></view>
+  <view class="card">
+    <navigator class="entry" wx:for="{{notices}}" wx:key="key" url="/pages/notice/index?key={{item.key}}">
+      <view class="edition">
+        <text>Mini-HBUT {{item.key}}</text>
+        <text>{{item.updatedAt}}</text>
+      </view>
+      <view class="name">{{item.title}}<view class="arrow"></view></view>
+      <view class="summary">{{item.summary}}</view>
+    </navigator>
+  </view>
+  <view class="footnote">内容摘自 Mini-HBUT 公开发布说明，随小程序版本更新。</view>
+</view>
