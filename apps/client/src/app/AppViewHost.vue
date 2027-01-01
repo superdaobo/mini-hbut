@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useLiquidGlassState } from '../utils/ui_settings'
 import type { AppHandlers, AppRuntime } from './contracts/runtime'
 import {
   KEEP_ALIVE_VIEW_NAMES,
@@ -43,6 +44,31 @@ const transitionEnterFrom = computed(() => props.state.viewTransitionEnterFrom.v
 const transitionLeaveTo = computed(() => props.state.viewTransitionLeaveTo.value)
 const homeScrollRestoring = computed(() => props.state.homeScrollRestoring.value)
 const currentModule = computed(() => props.state.currentModule.value)
+
+// 同一账号下四个主标签共享空间，旧页移出时新页就能进来。
+// 二级页面、切号、注销以及经典主题沿用原来的串行过渡。
+const liquid = useLiquidGlassState()
+const overlap = ref(false)
+watch([() => activeView.value?.cacheable ? activeView.value.viewId : '', keepAliveSessionKey],
+  ([next, session], [prev, oldSession]) => {
+    overlap.value = !!prev && !!next && next !== prev && session === oldSession && liquid.active
+  })
+const pinLeavingTab = (el: Element) => {
+  if (!overlap.value || !(el instanceof HTMLElement)) return
+  // 固定在离场时的可见位置。新页回顶不能把旧页也拖回顶部。
+  const rect = el.getBoundingClientRect()
+  el.style.setProperty('--tab-exit-top', rect.top + 'px')
+  el.style.setProperty('--tab-exit-left', rect.left + 'px')
+  el.style.setProperty('--tab-exit-width', rect.width + 'px')
+  el.setAttribute('data-tab-exit', '')
+  el.inert = true
+}
+const unpinTab = (el: Element) => {
+  if (!(el instanceof HTMLElement) || !el.hasAttribute('data-tab-exit')) return
+  el.removeAttribute('data-tab-exit')
+  el.inert = false
+  for (const key of ['top', 'left', 'width']) el.style.removeProperty('--tab-exit-' + key)
+}
 </script>
 
 <template>
@@ -52,7 +78,11 @@ const currentModule = computed(() => props.state.currentModule.value)
   >
     <Transition
       name="module-fade"
-      mode="out-in"
+      :mode="overlap ? 'default' : 'out-in'"
+      @before-leave="pinLeavingTab"
+      @leave-cancelled="unpinTab"
+      @after-leave="unpinTab"
+      @before-enter="unpinTab"
       :enter-active-class="transitionEnterActive"
       :leave-active-class="transitionLeaveActive"
       :enter-from-class="transitionEnterFrom"
@@ -103,6 +133,16 @@ const currentModule = computed(() => props.state.currentModule.value)
 .view-transition-root.home-scroll-restoring {
   opacity: 0;
   pointer-events: none;
+}
+
+.view-transition-root :deep(> [data-tab-exit]) {
+  position: fixed !important;
+  top: var(--tab-exit-top) !important;
+  left: var(--tab-exit-left) !important;
+  width: var(--tab-exit-width) !important;
+  margin: 0 !important;
+  pointer-events: none;
+  transition-timing-function: ease-in;
 }
 
 .view-page-frame {

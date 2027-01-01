@@ -28,10 +28,16 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
   // 在滚动和切页之间也要保持第一张画布。只等最终静止帧会漏掉中途的白闪。
   const continuity = await bar.evaluateHandle(el => {
     const canvas = el.querySelector('canvas')
-    const state = { resets: 0, canvas, observer: new MutationObserver(entries => {
+    const stage = document.querySelector('.view-transition-root')
+    const state = { resets: 0, overlaps: 0, canvas, observer: new MutationObserver(entries => {
       for (const entry of entries) if (entry.oldValue !== null) state.resets++
+    }), pages: new MutationObserver(() => {
+      if (stage.querySelector(':scope > [data-tab-exit][inert]') && stage.querySelector(':scope > :not([inert])')) {
+        state.overlaps++
+      }
     }) }
     state.observer.observe(el, { attributes: true, attributeOldValue: true, attributeFilter: ['data-glass-ready'] })
+    state.pages.observe(stage, { childList: true })
     return state
   })
   assert.equal(await tabs.count(), 4)
@@ -128,10 +134,12 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
   await shot('glass-me-bottom')
   await tab(0, '.dashboard-root')
   await selected(0)
-  assert.deepEqual(await continuity.evaluate(({ resets, canvas, observer }) => {
+  assert.deepEqual(await continuity.evaluate(({ resets, canvas, overlaps, observer, pages }) => {
     observer.disconnect()
-    return [resets, canvas.isConnected, canvas.width > 1]
-  }), [0, true, true], 'Scrolling and changing tabs should not clear the glass layer')
+    pages.disconnect()
+    return [resets, canvas.isConnected, canvas.width > 1, overlaps > 0]
+  }), [0, true, true, true], 'Keep the dock painted and the outgoing tab inert while the new one enters')
+  assert.equal(await $('.view-transition-root > [data-tab-exit], .view-transition-root > [inert]').count(), 0)
   await continuity.dispose()
   for (const [key, idx] of [['End', 3], ['ArrowLeft', 2], ['Home', 0]]) {
     if (key === 'End') await tabs.first().focus()
