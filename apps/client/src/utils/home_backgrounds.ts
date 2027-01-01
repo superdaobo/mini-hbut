@@ -330,9 +330,12 @@ export function createHomeBackgroundPainter(root: HTMLElement) {
 
 export function useDashboardBackground(root: Ref<HTMLElement | null>, layout: Readonly<Ref<string>>, bundledOnly = false) {
   let active = false, detach: (() => void) | undefined
-  // 首帧同步样式常量：引用永不改变，Vue 后续重渲染不会重设或清除 DOM 上的 CSS 变量，
-  // 挂载后由 painter 通过 el.style.setProperty 直接接管背景变量更新。
-  const initialStyle = resolveInitialSkyStyle(documentTheme(), bundledOnly ? null : undefined)
+  // Vue 在缓存页恢复或重新渲染时会重新应用 :style。只在首次插入 DOM 前
+  // 写入首帧背景，之后交给 painter，避免切页时恢复成创建页面时的旧图片。
+  function beforeMount(el: HTMLElement) {
+    const sky = resolveInitialSkyStyle(documentTheme(), bundledOnly ? null : undefined)
+    for (const [key, value] of Object.entries(sky)) el.style.setProperty(key, value)
+  }
   function sync() {
     const el = root.value
     if (!active || !el || !['glance', 'pocket'].includes(layout.value)) { detach?.(); detach = undefined; return }
@@ -369,5 +372,5 @@ export function useDashboardBackground(root: Ref<HTMLElement | null>, layout: Re
   const enter = () => { active = true; sync() }, leave = () => { active = false; sync() }
   watch([root, layout], sync, { flush: 'post' })
   onMounted(enter); onActivated(enter); onDeactivated(leave); onBeforeUnmount(leave)
-  return { initialStyle }
+  return { beforeMount }
 }
