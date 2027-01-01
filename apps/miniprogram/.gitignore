@@ -1,0 +1,8 @@
+/dist/
+/.verify*/
+/node_modules/
+project.config.json
+project.private.config.json
+.env*
+*.key
+*.pem

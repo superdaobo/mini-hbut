@@ -1,0 +1,7 @@
+{
+  "projectname": "mini-hbut",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "miniprogram/",
+  "libVersion": "3.7.1",
+  "setting": { "es6": true, "urlCheck": true }
+}

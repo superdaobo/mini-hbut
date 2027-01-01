@@ -1,0 +1,17 @@
+<view class="screen" style="font-size: {{fontSize || 17}}px">
+  <block wx:if="{{notice}}">
+    <view class="article">
+      <view class="caption">{{notice.updatedAt}} · {{notice.kindLabel}}</view>
+      <view class="headline">{{notice.title}}</view>
+      <view>{{notice.summary}}</view>
+      <view class="paragraph">{{notice.detail}}</view>
+    </view>
+    <view class="section-head"><view class="heading">原文出处</view></view>
+    <include src="../../links.wxml" />
+    <view class="footnote">复制网址后，可在浏览器中阅读完整发布说明。</view>
+  </block>
+  <view class="article" wx:else>
+    <view class="heading">未找到这条通知</view>
+    <navigator class="more" open-type="switchTab" url="/pages/notifications/index">查看全部通知</navigator>
+  </view>
+</view>
