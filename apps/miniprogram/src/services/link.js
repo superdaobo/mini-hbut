@@ -1,12 +1,24 @@
 // 正式接入需另行审核。来源只在构建时指定，页面参数和本地缓存不能改变请求目标。
 const origin = ''
+// 教务读取需独立验收。即使将来开放配对，也不能顺带开放读取。
+const academicEnabled = false
+let signedOut = false
 const labels = { schedule: '课表', exams: '考试', grades: '成绩' }
 const choices = Object.keys(labels).map(key => ({ key, label: labels[key] }))
-const unavailable = '微信关联服务尚未配置，仍可浏览校园网址和 App 更新。'
+const unavailable = '微信关联服务尚未配置，当前版本未开放正式微信登录和教务查询。仍可浏览校园网址和 App 更新。'
 
 function message(reason) {
   switch (reason) {
     case 'wechat_not_configured': return unavailable
+    case 'academic_closed': return '教务查询尚未开放，请在 Mini-HBUT App 查看。'
+    case 'academic_unavailable': return '教务同步服务暂不可用，请稍后重试。'
+    case 'network': return '网络异常或请求超时，未能确认结果，请联网后重试。'
+    case 'offline': return '当前离线，联网后请重新检查。'
+    case 'signed_out': return '已退出，请在「我的」重新检查关联。'
+    case 'unlinked': return '尚未完成关联，请到「我的」查看。'
+    case 'paused': return '关联已暂停，已停止读取。请在 App 检查同步设置。'
+    case 'insufficient_scope': return '未授权，请查看关联状态。'
+    case 'invalid_response': return '暂时无法确认数据，请稍后重试。'
     case 'wechat_unavailable': return '微信服务暂不可用，请稍后重新检查。'
     case 'invalid_code':
     case 'invalid_session': return '微信身份核验未通过，请重新检查。'
@@ -29,6 +41,8 @@ function post(path, data, token) {
       header: token ? { Authorization: 'Bearer ' + token } : {},
       success({ statusCode, data: result }) {
         if (statusCode === 401) return reject('invalid_session')
+        if (path === 'academic/read' && statusCode === 403) return reject('insufficient_scope')
+        if (path === 'academic/read' && statusCode === 503) return reject('academic_unavailable')
         if (statusCode !== 200 || !result || result.ok !== true) return reject(result && result.reason)
         resolve(result)
       },
@@ -57,7 +71,9 @@ async function login(active) {
 
   return async (path, payload = {}) => {
     if (session.expires_at * 1000 <= Date.now()) throw 'invalid_session'
-    if (!['status', 'pair/start', 'pair/cancel', 'unlink', 'logout'].includes(path)) throw 'unsupported'
+    if (path === 'academic/read') {
+      if (!academicEnabled || signedOut) throw 'academic_closed'
+    } else if (!['status', 'pair/start', 'pair/cancel', 'unlink', 'logout'].includes(path)) throw 'unsupported'
     return post(path, payload, session.access_token)
   }
 }
@@ -82,8 +98,13 @@ function describe(result) {
   if (pending && (!['single', 'qr'].includes(mode) || !Number.isSafeInteger(seconds))) throw 'invalid_response'
   return {
     title: titles[state], pending, linked, paused: state === 'paused',
+    canCheckSync: scopes.includes('schedule') || scopes.includes('exams'),
     account: linked ? mask : '', range: scopes.map(scope => labels[scope]).join('、')
   }
 }
 
-module.exports = { login, choices, message, unavailable, describe, configured: Boolean(origin) }
+module.exports = {
+  login, choices, message, unavailable, describe, configured: Boolean(origin), academicEnabled,
+  isSignedOut: () => signedOut,
+  setSignedOut(value) { signedOut = value }
+}

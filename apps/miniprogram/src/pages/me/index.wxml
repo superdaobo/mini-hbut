@@ -6,6 +6,18 @@
     <view wx:if="{{status.linked}}">
       <view class="name">校园账号 {{status.account}}</view>
       <view>已授权只读 · {{status.range}}</view>
+      <view wx:if="{{!status.paused}}" class="paragraph">
+        <view wx:if="{{!academicEnabled}}">教务查询尚未开放，暂时无法检查同步状态。</view>
+        <block wx:elif="{{status.canCheckSync}}">
+          <view wx:for="{{sync}}" wx:key="label" class="paragraph">
+            <view class="name">{{item.label}} · {{item.info || '云端有数据'}}</view>
+            <view wx:if="{{item.refreshed}}" class="caption">教务刷新 {{item.refreshed}}</view>
+            <view wx:if="{{item.synced}}" class="caption">云端同步 {{item.synced}}</view>
+          </view>
+          <button class="action" bindtap="checkSync">检查已授权课表、考试的同步状态</button>
+        </block>
+        <view wx:else>成绩同步状态需在成绩页单独开启查看。</view>
+      </view>
       <view class="paragraph">{{status.paused ? '已停止读取资料。' : ''}}换微信或校园账号前请先解除原关联。</view>
       <button class="action" bindtap="unlink">解除关联</button>
       <button class="action" bindtap="logout">退出本次会话，保留关联</button>
@@ -38,6 +50,11 @@
     </view>
     <button wx:if="{{configured}}" class="action" disabled="{{busy}}" bindtap="refresh">检查关联结果</button>
   </view>
+  <view class="section-head"><view class="heading">个人查询</view></view>
+  <navigator class="article" url="/pages/grades/index">
+    <view class="name">成绩<view class="arrow"></view></view>
+    <view class="caption">需在 App 授权，每次进入默认关闭</view>
+  </navigator>
   <view class="section-head"><view class="heading">免登录浏览</view></view>
   <view class="article">
     <view>无需下载 App，即可复制校园网址、阅读版本更新。</view>

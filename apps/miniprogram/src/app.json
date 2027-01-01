@@ -3,7 +3,10 @@
     "pages/home/index",
     "pages/notifications/index",
     "pages/me/index",
-    "pages/notice/index"
+    "pages/notice/index",
+    "pages/schedule/index",
+    "pages/exams/index",
+    "pages/grades/index"
   ],
   "window": {
     "navigationBarTitleText": "Mini-HBUT",
