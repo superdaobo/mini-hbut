@@ -6,6 +6,7 @@ import { installProbe } from './probe.mjs'
 import { project } from './metrics.mjs'
 
 const [scenario, count = '1'] = process.argv.slice(2)
+const panel = process.argv[4] === '--panel'
 if (scenario === '--list') {
   console.log(cases.join('\n'))
   process.exit(0)
@@ -26,7 +27,7 @@ const targets = {
 
 let step = 'launch'
 async function measure(context) {
-  const network = await isolate(context, scene, mode)
+  const network = await isolate(context, scene, mode, panel)
   await context.exposeFunction('beginM03', network.begin)
   await context.addInitScript(installProbe, { scene, mode, syntheticId })
   const page = await context.newPage()
@@ -90,6 +91,11 @@ async function measure(context) {
       step = 'action'
       await click(targets[scene][0])
       await show(targets[scene][1])
+      // 额外口径使用结果面板可见时刻，主对照保留原始点击事件时间。
+      if (panel) await page.evaluate(() => {
+        if (window.m03.ready === null) throw Error('missing trusted click')
+        window.m03.ready = window.resultVisible()
+      })
     }
     // 成功后观察后台请求，失败多留一轮 1.2s 会话轮询。
     await wait(failure ? 1500 : 900)

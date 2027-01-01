@@ -34,10 +34,11 @@ export function totals(requests) {
   return out
 }
 
-export async function isolate(context, scene, mode) {
+export async function isolate(context, scene, mode, useCurrentTree = false) {
   const entry = scene === 'entry'
-  const root = await realpath(fileURLToPath(new URL(entry
-    ? '../../website/open-platform/playground/public/' : '../../apps/client/dist/', import.meta.url)))
+  const subtree = entry ? 'website/open-platform/playground/public/' : 'apps/client/dist/'
+  const root = await realpath(useCurrentTree
+    ? resolve(process.cwd(), subtree) : fileURLToPath(new URL('../../' + subtree, import.meta.url)))
   let confirmed = false
   let requests = []
   let start = performance.now()

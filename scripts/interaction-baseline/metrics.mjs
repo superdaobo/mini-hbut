@@ -8,10 +8,13 @@ export function project(scenario, timing, network) {
   const [scene, mode] = scenario.split('-')
   const failed = ['fail', 'denied', 'offline'].includes(mode)
   const confirmation = ['first', 'denied'].includes(mode)
+  // 兼容原始样本。修复后的拒绝应只包含首次发起、确认前后各一次会话核验。
+  const declined = scenario === 'entry-denied' && network.failed === 0 &&
+    network.calls.map(([key, , , status]) => status === 200 ? key : '').join(',') === 'session,authorize,session'
   if (network.missing !== (mode === 'fallback' ? 1 : 0) ||
       network.calls.some(([key]) => key === 'other')) throw Error('unmapped resource')
   if (!cases.includes(scenario) || timing.feedback == null ||
-      (failed ? !timing.error || timing.content !== null || timing.ready !== null || !network.failed
+      (failed ? !timing.error || timing.content !== null || timing.ready !== null || (!network.failed && !declined)
         : !timing.content || timing.ready < timing.content || timing.error !== null || network.failed) ||
       timing.feedback > (timing.error ?? timing.content) ||
       (confirmation ? !timing.confirm : timing.confirm !== null)) throw Error('invalid milestones')

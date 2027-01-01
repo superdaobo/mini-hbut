@@ -24,7 +24,10 @@ export function installProbe({ scene, mode, syntheticId }) {
     }
   }
   const now = () => (entry ? performance.timeOrigin : 0) + performance.now()
-  const read = key => Number(sessionStorage.getItem('m03-' + key)) || null
+  const read = key => {
+    const raw = sessionStorage.getItem('m03-' + key)
+    return raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : null
+  }
   const write = (key, value) => sessionStorage.setItem('m03-' + key, String(value))
   const visible = selector => {
     const el = document.querySelector(selector)
@@ -35,6 +38,9 @@ export function installProbe({ scene, mode, syntheticId }) {
     if (hit && el.contains(hit)) return el
   }
   if (entry && location.pathname === '/confirm') {
+    new PerformanceObserver(list => {
+      for (const task of list.getEntries()) write('longest', Math.max(read('longest') ?? 0, task.duration))
+    }).observe({ type: 'longtask', buffered: true })
     requestAnimationFrame(() => {
       const start = now()
       window.addEventListener('pointerdown', () => write('confirm', now() - start), { once: true })
@@ -56,10 +62,13 @@ export function installProbe({ scene, mode, syntheticId }) {
     return visible('.agenda-moment')?.textContent.includes('M03A')
   }
   const failed = ['fail', 'denied', 'offline'].includes(mode)
-  const hasError = () => entry ? visible('#notice')?.textContent.includes('点击右上角登录')
+  // 新版拒绝不再制造一次失败的登录请求。仍须观察到该场景对应的可见提示。
+  const guestMessage = { denied: '已取消授权', fail: '暂时无法确认登录状态', offline: '网络连接失败' }
+  const hasError = () => entry ? visible('#notice')?.textContent.includes(guestMessage[mode])
     : scene === 'login' ? visible('.form-container .status-msg.error')
       : visible('.toast-container.error')
   function begin(start) {
+    window.resultVisible = () => now() - start
     const m = window.m03 = { feedback: entry ? read('feedback') : null,
       content: null, ready: null, error: null, confirm: entry ? read('confirm') : null,
       longest: entry ? read('longest') || 0 : 0 }
