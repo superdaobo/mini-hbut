@@ -14,11 +14,9 @@ try {
   node --input-type=module -e "import { createNodeAuth, createCampusAuth } from '@mini-hbut/campus-sdk/server'; if (![createNodeAuth,createCampusAuth].every(f=>typeof f==='function')) process.exit(1)"
   if ($LASTEXITCODE) { throw 'server exports missing' }
   $package = './node_modules/@mini-hbut/campus-sdk'
-  if (!(Test-Path "$package/src/server.d.ts")) {
-    Write-Warning 'server.d.ts absent from tarball. Checking source types separately.'
-    Copy-Item -LiteralPath "$source/src/server.d.ts" -Destination "$package/src/server.d.ts"
-  }
-  Copy-Item -LiteralPath "$source/examples/node" -Destination './demo' -Recurse
+  if (!(Test-Path "$package/src/server.d.ts")) { throw 'missing server declarations in package' }
+  if (!(Test-Path "$package/examples/node/profile.ts")) { throw 'missing node example in package' }
+  Copy-Item -LiteralPath "$package/examples/node" -Destination './demo' -Recurse
   node --input-type=module -e "import { handler } from './demo/function.js'; import { start } from './demo/server.js'; if (typeof handler !== 'function' || typeof start !== 'function') process.exit(1)"
   if ($LASTEXITCODE) { throw 'template imports failed' }
   node ./node_modules/typescript/bin/tsc --module NodeNext --target ES2022 --strict --noEmit ./demo/profile.ts

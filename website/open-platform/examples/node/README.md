@@ -4,7 +4,7 @@
 
 ## 从登记到运行
 
-1. 每个应用单独登记一个机密客户端、HTTPS 站点和精确回调 `https://app.example.org/auth/callback`。为示例申请 `openid` 和 `display_profile`，按需另申请 `profile_bio`。应用内账号键用客户端 ID 与 `open_id` 的组合。
+1. 每个应用单独登记一个机密客户端、HTTPS 站点和精确回调 `https://app.example.org/auth/callback`。为示例申请 `openid` 和 `display_profile`，按需另申请 `profile_bio`。应用内账号键用稳定的应用登记编号与 `open_id` 的组合，重新审核换发客户端编号时保留原业务记录。
 2. 使用 Node ≥22.15、ESM 和 Express 5。在 SDK 目录执行 `npm ci`、`npm pack`。在独立工程中执行以下命令，把示例目录内文件复制到工程根目录。候选版尚未发布，使用实际生成的本地包名。
 
 ```sh

@@ -1,4 +1,8 @@
-# Mini-HBUT 校园 SDK v1 · 0.1.0
+# Mini-HBUT 校园 SDK 2.0.0-rc.1
+
+当前为本地候选版。先看 [浏览器 JS 和 TypeScript](./examples/browser/README.md) 与 [Node 服务端](./examples/node/README.md)。普通应用用相同版本的客户端和服务端。只在用户主动同意的范围内读取资料，报名等业务须单独确认。
+
+## 旧版接入参考
 
 新接入的普通应用请看 [Node 常驻服务与云函数模板](./examples/node/README.md)，使用 `createNodeAuth`、共享存储和实时复核。下文介绍旧版 `createCampusAuth`。
 
