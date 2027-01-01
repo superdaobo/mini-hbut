@@ -15,7 +15,6 @@ html[data-ui-liquid='on'] .settings-page-header :is(.header-icon-btn, .header-sp
   height: 44px;
 }
 html[data-ui-liquid='on'] .settings-view .settings-choices {
-  --choice-light: color-mix(in srgb, var(--lg-control) 75%, var(--lg-rim));
   border-radius: 0 0 24px 24px;
   border: 0;
   box-shadow: inset 0 -1px var(--lg-panel-edge), 0 6px 10px #10264d0a;

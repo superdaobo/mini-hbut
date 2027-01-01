@@ -315,6 +315,12 @@ export async function verifyGlassChoices({ page, $, settle, checkFit, shot, tab,
   await tab(3, '.me-view')
   await tab(0, '.dashboard-root')
   assert.equal(await sky(), night)
+  // The moving lens consumes RGB without an alpha channel. A translucent
+  // sky-blue highlight would flash nearly white on the first and last frames.
+  const fill = await choices.locator('[data-glass-highlight]').evaluate(el => getComputedStyle(el).backgroundColor)
+  assert.match(fill, /^rgb\(/, 'moving and resting highlights need the same opaque fill')
+  const channels = fill.match(/\d+/g).map(Number)
+  assert.ok(Math.max(...channels) < 135, 'night highlight must stay dark: ' + fill)
   await shot('glass-night-return')
   for (const [index, view] of ['.grade-view', '.exam-page'].entries()) {
     await $('.home-quick-list > *').nth(index).click()

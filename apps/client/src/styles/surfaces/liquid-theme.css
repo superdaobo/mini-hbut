@@ -27,6 +27,8 @@ html[data-ui-appearance='liquid-glass'] {
   --lg-selection: #daebff;
   --lg-modal: linear-gradient(140deg, #fff, #f4f8ff);
   --lg-fog: #f0f6ff;
+  /* GlassLens reads RGB only. Match the settled highlight even while it moves. */
+  --choice-light: #f5f9ff;
   --lg-rim: #fff9;
   --lg-solid-card-bg: var(--lg-panel);
   --lg-solid-card-border: 1px solid var(--lg-panel-edge);
@@ -80,6 +82,7 @@ html[data-theme='graphite_night'][data-ui-appearance='liquid-glass'] {
   --lg-selection: #244165;
   --lg-modal: linear-gradient(145deg, #213149, #162337);
   --lg-fog: #1a283d;
+  --choice-light: #344966;
   --lg-rim: #d5eeff42;
   --lg-header: #111d30ec;
   --lg-dock-still: linear-gradient(146deg, #20344ffb, #151f31fa);

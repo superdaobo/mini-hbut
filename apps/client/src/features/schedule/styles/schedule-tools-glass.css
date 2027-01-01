@@ -81,7 +81,6 @@
 }
 
 .drawer-control {
-  --choice-light: color-mix(in srgb, var(--lg-fog) 65%, var(--lg-control));
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);

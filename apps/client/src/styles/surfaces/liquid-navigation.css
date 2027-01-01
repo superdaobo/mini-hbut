@@ -118,14 +118,12 @@ html[data-ui-liquid='on'] .mini-glass-action {
 /* The lens travels over the labels. Keep the track the same size when the
    renderer first becomes available, or if an old WebView loses its context. */
 html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role='radiogroup'] {
-  --choice-light: rgb(255 255 255 / 73%);
   border-radius: 999px;
   border-color: transparent;
   background: rgb(76 105 161 / 11%);
   box-shadow: inset 0 1px 2px rgb(15 38 84 / 9%);
 }
 html:is(.dark, [data-theme='graphite_night'])[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role='radiogroup'] {
-  --choice-light: rgb(184 217 253 / 14%);
   background: rgb(156 188 246 / 13%);
 }
 html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role] > button[role='radio'] {
