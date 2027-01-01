@@ -863,7 +863,8 @@ onBeforeUnmount(() => {
   >
     <!-- 头部导航 -->
     <ScheduleTopbar
-        v-if="teacherScheduleScope === 'mine'"
+      v-if="teacherScheduleScope === 'mine'"
+      :menu-open="showMenu"
       :semester="semester"
       :selected-week="selectedWeek"
       :total-weeks="totalWeeks"
@@ -936,11 +937,12 @@ onBeforeUnmount(() => {
       @set-conflict-display="setScheduleConflictDisplayMode"
       @open-add-arrangement="openAddArrangement"
       @open-manage-courses="editor.openManageCoursesDialog"
-      @open-ai-import="importApi.openImportDialog"
+      @open-ai-import="closeMenu(); importApi.openImportDialog()"
       @sync-upload="sync.handleCloudSyncUpload"
       @sync-download="sync.handleCloudSyncDownload"
       @export-json="io.exportCustomCoursesJson"
       @import-json="io.triggerImportCustomCourses"
+      @file-input="io.customCourseFileInput.value = $event"
       @import-file="io.handleCustomCourseFileChange"
       @export-calendar="io.exportCalendar"
       @copy-export-url="io.copyExportUrl"

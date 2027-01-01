@@ -1,0 +1,164 @@
+/* 正文独立滚动。标题、抓手与折射面共享外框，不随抽屉内容移动。 */
+.drawer-overlay[data-sheet-entry] {
+  display: flex;
+  align-items: flex-start;
+  z-index: 240;
+  box-sizing: border-box;
+  padding: max(10px, var(--app-safe-top, env(safe-area-inset-top, 0px)))
+           max(10px, env(safe-area-inset-right, 0px))
+           max(10px, var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)))
+           max(10px, env(safe-area-inset-left, 0px));
+}
+
+[data-sheet-entry] .schedule-tools-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 390px);
+  max-height: min(100%, 800px);
+  min-height: 0;
+  overflow: hidden;
+  color: var(--lg-control-ink);
+}
+
+[data-sheet-entry] .drawer-title {
+  flex: none;
+  margin: 0;
+  padding: 14px 12px 6px 18px;
+  gap: 8px;
+  border: 0;
+  color: inherit;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+[data-sheet-entry] .drawer-title-icon {
+  width: auto;
+  height: auto;
+  background: transparent;
+  color: var(--lg-dock-active);
+}
+
+.sheet-dismiss {
+  margin-left: auto;
+  border: 0;
+  cursor: pointer;
+}
+
+[data-sheet-entry] .drawer-panel {
+  min-height: 0;
+  padding: 6px 16px 24px;
+  -webkit-mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 12px), transparent);
+}
+
+[data-sheet-entry] .drawer-section {
+  padding: 0 0 14px;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  border: 0;
+}
+
+[data-sheet-entry] .drawer-subtitle {
+  margin-inline: 6px;
+  font-size: .875rem;
+  color: inherit;
+}
+
+[data-sheet-entry] .drawer-subtitle::before { content: none; }
+
+[data-sheet-entry] .drawer-select :deep(.ios26-select-trigger) {
+  --ios-select-text: var(--lg-control-ink);
+  --ios-select-trigger-bg: var(--lg-reflection), var(--sheet-fill);
+  --ios-select-border: var(--sheet-line);
+  --ios-select-accent: var(--lg-dock-active);
+  min-height: 44px;
+  background: var(--lg-control);
+  color: var(--lg-control-ink);
+  border-radius: 22px;
+  border: 0;
+  box-shadow: var(--lg-control-shadow);
+}
+
+.drawer-control {
+  --choice-light: color-mix(in srgb, var(--lg-fog) 65%, var(--lg-control));
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: 3px;
+  border-radius: 25px;
+  background: var(--sheet-fill);
+  box-shadow: inset 0 1px 2px var(--sheet-line), 0 1px 1px var(--lg-rim);
+}
+
+.drawer-control :deep(button) {
+  min-height: 44px;
+  padding: 5px 4px;
+  font-size: .8125rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: inherit;
+}
+
+.drawer-control :deep([aria-checked=true]) {
+  color: var(--lg-dock-active);
+  font-weight: 700;
+}
+
+.drawer-control:not([data-glass-host]) :deep([aria-checked=true]) {
+  background: var(--choice-light);
+  box-shadow: var(--lg-control-shadow);
+}
+
+[data-sheet-entry] :is(.drawer-actions, .drawer-course-actions, .drawer-sync-actions) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+[data-sheet-entry] .drawer-actions > :is(.drawer-course-group, .drawer-sync-group, .drawer-subtitle) {
+  grid-column: 1 / -1;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sheet-line);
+}
+
+[data-sheet-entry] .drawer-panel .drawer-actions .drawer-action,
+[data-sheet-entry] .export-copy {
+  min-height: 44px;
+  flex-direction: row;
+  gap: 6px;
+  padding: 9px 8px;
+  overflow-wrap: anywhere;
+  background: var(--lg-control);
+  color: var(--lg-control-ink);
+  box-shadow: var(--lg-control-shadow);
+  border-radius: 22px;
+  font-size: .8125rem;
+}
+
+[data-sheet-entry] .drawer-action .material-symbols-outlined {
+  font-size: 19px;
+  color: var(--lg-dock-active);
+}
+
+[data-sheet-entry] :is(.drawer-tip, .drawer-conflict-hint, .drawer-sync-cooldown, .export-label) {
+  color: var(--lg-control-ink);
+  font-size: .75rem;
+  line-height: 1.5;
+  opacity: .82;
+  margin: 0 5px;
+}
+
+[data-sheet-entry] :is(.drawer-tip, .export-result, .export-error) { margin-top: 10px; }
+[data-sheet-entry] :is(.drawer-sync-running, .drawer-sync-export-path, .export-copied) { color: var(--lg-dock-active); }
+[data-sheet-entry] :is(.export-result, .export-input) {
+  min-width: 0;
+  background: var(--sheet-fill);
+  color: inherit;
+  border-color: var(--sheet-line);
+}
+[data-sheet-entry] .export-row { margin-top: 6px; }

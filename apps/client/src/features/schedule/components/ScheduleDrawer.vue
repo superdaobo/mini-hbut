@@ -1,11 +1,14 @@
 <script setup>
 /**
  * 课表抽屉：学期选择 / 课程样式 / 自定义课程管理 / 云同步 / 数据导出。
- * 自 ScheduleView.vue 拆分，DOM 结构/class 完全保留。
  */
 import { computed } from 'vue'
 // #788 i18n：文案经 useI18n 响应式取词
 import { useI18n } from '../../../utils/app_i18n'
+import { useModalOverlay } from '../../../composables/useModalOverlay'
+import GlassChoices from '../../appearance/glass/GlassChoices.vue'
+import GlassSheetFace from '../../appearance/glass/GlassSheetFace.vue'
+import { useSheetMotion } from '../../appearance/glass/sheetMotion'
 
 const props = defineProps({
   showMenu: { type: Boolean, default: false },
@@ -51,6 +54,7 @@ const emit = defineEmits([
   'sync-download',
   'export-json',
   'import-json',
+  'file-input',
   'import-file',
   'export-calendar',
   'copy-export-url',
@@ -69,193 +73,219 @@ const activeConflictDesc = computed(() => {
 
 // 响应式 t：语言切换后抽屉文案即时生效
 const { t } = useI18n()
+const motion = useSheetMotion(() => document.querySelector('.schedule-topbar .menu-btn'))
+const glass = computed(() => !!motion.value.onEnter)
+useModalOverlay(computed(() => props.showMenu), () => emit('close'), '.schedule-tools-frame')
+
+const choices = options => options.map(({ key, label }) => ({ value: key, label }))
+const viewChoices = computed(() => choices(props.viewModeOptions))
+const styleChoices = computed(() => choices(props.styleOptions))
+const conflictChoices = computed(() => choices(props.conflictDisplayOptions))
+const registerFileInput = input => emit('file-input', input)
 </script>
 
 <template>
-  <Transition name="drawer-fade">
-    <div v-if="showMenu" class="drawer-overlay" @click="emit('close')"></div>
-  </Transition>
-  <Transition name="drawer-slide">
-    <aside v-if="showMenu" class="drawer-panel" @click.stop>
-      <div class="drawer-title">
-        <span class="material-symbols-outlined drawer-title-icon">calendar_month</span>
-        {{ t('schedule.drawer.title') }}
-      </div>
-      <div class="drawer-section">
-        <div class="drawer-subtitle" data-step="1">{{ t('schedule.drawer.section.semester') }}</div>
-        <div class="drawer-semester-row">
-          <IOSSelect
-            class="drawer-select"
-            v-model="semesterDraftModel"
-            :disabled="semesterLoading || loading"
-            @change="emit('semester-change')"
-          >
-            <option disabled value="">{{ t('schedule.drawer.semesterPlaceholder') }}</option>
-            <option v-for="sem in semesterOptions" :key="sem" :value="sem">{{ sem }}</option>
-          </IOSSelect>
-        </div>
-        <div v-if="semesterError" class="drawer-error">{{ semesterError }}</div>
-      </div>
-
-      <div class="drawer-section">
-        <div class="drawer-subtitle" data-step="2">{{ t('schedule.drawer.section.view') }}</div>
-        <div class="drawer-view-switch" role="tablist" :aria-label="t('schedule.viewMode.aria')">
-          <button
-            v-for="item in viewModeOptions"
-            :key="item.key"
-            type="button"
-            class="drawer-view-chip"
-            :class="{ active: scheduleViewMode === item.key }"
-            role="tab"
-            :aria-pressed="scheduleViewMode === item.key"
-            :aria-selected="scheduleViewMode === item.key"
-            @click.stop="emit('set-view-mode', item.key)"
-          >
-            <strong>{{ item.label }}</strong>
-          </button>
-        </div>
-      </div>
-
-      <div class="drawer-section">
-        <div class="drawer-subtitle" data-step="3">{{ t('schedule.drawer.section.style') }}</div>
-        <div class="drawer-style-switch" role="tablist" :aria-label="t('schedule.drawer.styleSwitchAria')">
-          <button
-            v-for="item in styleOptions"
-            :key="item.key"
-            type="button"
-            class="drawer-style-chip"
-            :class="{ active: scheduleCourseCardStyle === item.key }"
-            role="tab"
-            :aria-pressed="scheduleCourseCardStyle === item.key"
-            :aria-selected="scheduleCourseCardStyle === item.key"
-            @click.stop="emit('set-style', item.key)"
-          >
-            <strong>{{ item.label }}</strong>
-          </button>
-        </div>
-      </div>
-
-      <!-- #1116：冲突显示方式是独立偏好，采用与「视图/样式」一致的左右分段切换 -->
-      <div class="drawer-section">
-        <div class="drawer-subtitle">{{ t('schedule.conflictDisplay.title') }}</div>
-        <div
-          class="drawer-conflict-switch"
-          role="group"
-          :aria-label="t('schedule.conflictDisplay.aria')"
-        >
-          <button
-            v-for="item in conflictDisplayOptions"
-            :key="item.key"
-            type="button"
-            class="drawer-conflict-chip"
-            :class="{ active: scheduleConflictDisplayMode === item.key }"
-            :aria-pressed="scheduleConflictDisplayMode === item.key"
-            @click.stop="emit('set-conflict-display', item.key)"
-          >
-            <strong>{{ item.label }}</strong>
-          </button>
-        </div>
-        <p v-if="activeConflictDesc" class="drawer-conflict-hint">{{ activeConflictDesc }}</p>
-      </div>
-
-      <div class="drawer-actions">
-        <div class="drawer-course-group">
-          <div class="drawer-subtitle" data-step="4">{{ t('schedule.drawer.section.manage') }}</div>
-          <div class="drawer-course-actions">
-            <button class="drawer-action add-course" :disabled="addingCourse" @click="emit('open-add-arrangement')">
-              <span class="material-symbols-outlined">add_circle</span>
-              {{ t('schedule.drawer.addArrangement') }}
-            </button>
-            <button class="drawer-action manage-course" :disabled="loadingManageCourses" @click="emit('open-manage-courses')">
-              <span class="material-symbols-outlined">folder_copy</span>
-              {{ loadingManageCourses ? t('schedule.topbar.loading') : t('schedule.drawer.manageCourses') }}
-            </button>
-            <button class="drawer-action ai-import-course" @click="emit('open-ai-import')">
-              <span class="material-symbols-outlined">auto_awesome</span>
-              {{ t('schedule.import.entry') }}
+  <Teleport to="body" :disabled="!glass">
+    <Transition name="drawer-fade" v-bind="motion">
+      <div v-if="showMenu" class="drawer-overlay" :data-sheet-entry="glass ? 'schedule-tools' : undefined"
+           data-glass-skip @click.self="emit('close')">
+        <div v-if="glass" class="glass-sheet-shade" aria-hidden="true"></div>
+        <aside class="schedule-tools-frame" :class="{ 'drawer-panel': !glass }" role="dialog"
+               aria-modal="true" :aria-label="t('schedule.drawer.title')" @click.stop>
+          <GlassSheetFace v-if="glass" />
+          <div class="drawer-title">
+            <span class="material-symbols-outlined drawer-title-icon" aria-hidden="true">calendar_month</span>
+            {{ t('schedule.drawer.title') }}
+            <button v-if="glass" type="button" class="sheet-dismiss" :aria-label="t('common.close')" @click="emit('close')">
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
             </button>
           </div>
-        </div>
-        <div class="drawer-sync-group">
-          <div class="drawer-subtitle" data-step="5">{{ t('schedule.drawer.section.sync') }}</div>
-          <div class="drawer-sync-actions">
-            <button
-              class="drawer-action sync-upload"
-              :disabled="syncUploading || syncDownloading || customCourseImporting || customCourseExporting"
-              @click="emit('sync-upload')"
-            >
-              <span class="material-symbols-outlined">cloud_upload</span>
-              {{ syncUploading ? t('schedule.drawer.syncUploading') : t('schedule.drawer.syncUpload') }}
-            </button>
-            <button
-              class="drawer-action sync-download"
-              :disabled="syncUploading || syncDownloading || customCourseImporting || customCourseExporting"
-              @click="emit('sync-download')"
-            >
-              <span class="material-symbols-outlined">cloud_download</span>
-              {{ syncDownloading ? t('schedule.drawer.syncDownloading') : t('schedule.drawer.syncDownload') }}
-            </button>
-          </div>
-          <div class="drawer-sync-actions drawer-sync-actions--json">
-            <button
-              class="drawer-action sync-json-export"
-              :disabled="syncUploading || syncDownloading || customCourseImporting || customCourseExporting"
-              @click="emit('export-json')"
-            >
-              <span class="material-symbols-outlined">data_object</span>
-              {{ customCourseExporting ? t('schedule.drawer.exporting') : t('schedule.drawer.exportJson') }}
-            </button>
-            <button
-              class="drawer-action sync-json-import"
-              :disabled="syncUploading || syncDownloading || customCourseImporting || customCourseExporting"
-              @click="emit('import-json')"
-            >
-              <span class="material-symbols-outlined">file_upload</span>
-              {{ customCourseImporting ? t('schedule.drawer.importing') : t('schedule.drawer.importJson') }}
-            </button>
-          </div>
-          <input
-            ref="customCourseFileInput"
-            type="file"
-            accept=".json,application/json"
-            style="display: none"
-            @change="emit('import-file', $event)"
-          >
-          <div class="drawer-sync-status">
-            <span class="drawer-sync-cooldown">{{ t('schedule.drawer.uploadCooldown').replace('{t}', syncUploadCooldownText) }}</span>
-            <span class="drawer-sync-cooldown">{{ t('schedule.drawer.downloadCooldown').replace('{t}', syncDownloadCooldownText) }}</span>
-            <span v-if="syncStatusText" class="drawer-sync-running">{{ syncStatusText }}</span>
-            <span v-if="customCourseExportLocation" class="drawer-sync-export-path">{{ t('schedule.drawer.exportLocation').replace('{t}', customCourseExportLocation) }}</span>
-          </div>
-        </div>
-        <div class="drawer-subtitle" data-step="6">{{ t('schedule.drawer.section.export') }}</div>
-        <button
-          class="drawer-action"
-          :disabled="exporting"
-          @click="emit('export-calendar', 'week')"
-        >
-          <span class="material-symbols-outlined">calendar_today</span>
-          {{ exporting && exportingMode === 'week' ? t('schedule.drawer.generating') : t('schedule.drawer.exportWeek') }}
-        </button>
-        <button class="drawer-action ghost" :disabled="exporting" @click="emit('export-calendar', 'semester')">
-          <span class="material-symbols-outlined">school</span>
-          {{ exporting && exportingMode === 'semester' ? t('schedule.drawer.generating') : t('schedule.drawer.exportSemester') }}
-        </button>
-      </div>
-      <div class="drawer-tip">{{ t('schedule.drawer.exportTip') }}</div>
+          <div :class="glass ? 'drawer-panel' : 'drawer-contents'">
+            <div class="drawer-section">
+              <div class="drawer-subtitle" data-step="1">{{ t('schedule.drawer.section.semester') }}</div>
+              <div class="drawer-semester-row" :class="{ 'drawer-select': glass }">
+                <IOSSelect
+                  glass
+                  :title="t('schedule.drawer.section.semester')"
+                  v-model="semesterDraftModel"
+                  :disabled="semesterLoading || loading"
+                  @change="emit('semester-change')"
+                >
+                  <option disabled value="">{{ t('schedule.drawer.semesterPlaceholder') }}</option>
+                  <option v-for="sem in semesterOptions" :key="sem" :value="sem">{{ sem }}</option>
+                </IOSSelect>
+              </div>
+              <div v-if="semesterError" class="drawer-error">{{ semesterError }}</div>
+            </div>
 
-      <div v-if="exportUrl" class="export-result">
-        <div class="export-label">{{ t('schedule.drawer.exportResultLabel') }}</div>
-        <div class="export-row">
-          <input class="export-input" type="text" :value="exportUrl" readonly />
-          <button class="export-copy" @click="emit('copy-export-url')">{{ t('schedule.drawer.copy') }}</button>
-        </div>
-        <div v-if="exportCopied" class="export-copied">{{ t('schedule.drawer.copied') }}</div>
-      </div>
+            <div class="drawer-section">
+              <div class="drawer-subtitle" data-step="2">{{ t('schedule.drawer.section.view') }}</div>
+              <GlassChoices v-if="glass" class="drawer-control" :choices="viewChoices" :label="t('schedule.viewMode.aria')"
+                            :model-value="scheduleViewMode" @update:model-value="emit('set-view-mode', $event)" />
+              <div v-else class="drawer-view-switch" role="tablist" :aria-label="t('schedule.viewMode.aria')">
+                <button
+                  v-for="item in viewModeOptions"
+                  :key="item.key"
+                  type="button"
+                  class="drawer-view-chip"
+                  :class="{ active: scheduleViewMode === item.key }"
+                  role="tab"
+                  :aria-pressed="scheduleViewMode === item.key"
+                  :aria-selected="scheduleViewMode === item.key"
+                  @click.stop="emit('set-view-mode', item.key)"
+                >
+                  <strong>{{ item.label }}</strong>
+                </button>
+              </div>
+            </div>
 
-      <div v-if="exportError" class="export-error">{{ exportError }}</div>
-    </aside>
-  </Transition>
+            <div class="drawer-section">
+              <div class="drawer-subtitle" data-step="3">{{ t('schedule.drawer.section.style') }}</div>
+              <GlassChoices v-if="glass" class="drawer-control" :choices="styleChoices" :label="t('schedule.drawer.styleSwitchAria')"
+                            :model-value="scheduleCourseCardStyle" @update:model-value="emit('set-style', $event)" />
+              <div v-else class="drawer-style-switch" role="tablist" :aria-label="t('schedule.drawer.styleSwitchAria')">
+                <button
+                  v-for="item in styleOptions"
+                  :key="item.key"
+                  type="button"
+                  class="drawer-style-chip"
+                  :class="{ active: scheduleCourseCardStyle === item.key }"
+                  role="tab"
+                  :aria-pressed="scheduleCourseCardStyle === item.key"
+                  :aria-selected="scheduleCourseCardStyle === item.key"
+                  @click.stop="emit('set-style', item.key)"
+                >
+                  <strong>{{ item.label }}</strong>
+                </button>
+              </div>
+            </div>
+
+            <!-- #1116：冲突显示方式是独立偏好，采用与「视图/样式」一致的左右分段切换 -->
+            <div class="drawer-section">
+              <div class="drawer-subtitle" data-step="4">{{ t('schedule.conflictDisplay.title') }}</div>
+              <GlassChoices v-if="glass" class="drawer-control" :choices="conflictChoices" :label="t('schedule.conflictDisplay.aria')"
+                            :model-value="scheduleConflictDisplayMode" @update:model-value="emit('set-conflict-display', $event)" />
+              <div v-else
+                class="drawer-conflict-switch"
+                role="group"
+                :aria-label="t('schedule.conflictDisplay.aria')"
+              >
+                <button
+                  v-for="item in conflictDisplayOptions"
+                  :key="item.key"
+                  type="button"
+                  class="drawer-conflict-chip"
+                  :class="{ active: scheduleConflictDisplayMode === item.key }"
+                  :aria-pressed="scheduleConflictDisplayMode === item.key"
+                  @click.stop="emit('set-conflict-display', item.key)"
+                >
+                  <strong>{{ item.label }}</strong>
+                </button>
+              </div>
+              <p v-if="activeConflictDesc" class="drawer-conflict-hint">{{ activeConflictDesc }}</p>
+            </div>
+
+            <div class="drawer-actions">
+              <div class="drawer-course-group">
+                <div class="drawer-subtitle" data-step="5">{{ t('schedule.drawer.section.manage') }}</div>
+                <div class="drawer-course-actions">
+                  <button class="drawer-action add-course" :disabled="addingCourse" @click="emit('open-add-arrangement')">
+                    <span class="material-symbols-outlined">add_circle</span>
+                    {{ t('schedule.drawer.addArrangement') }}
+                  </button>
+                  <button class="drawer-action manage-course" :disabled="loadingManageCourses" @click="emit('open-manage-courses')">
+                    <span class="material-symbols-outlined">folder_copy</span>
+                    {{ loadingManageCourses ? t('schedule.topbar.loading') : t('schedule.drawer.manageCourses') }}
+                  </button>
+                  <button class="drawer-action ai-import-course" @click="emit('open-ai-import')">
+                    <span class="material-symbols-outlined">auto_awesome</span>
+                    {{ t('schedule.import.entry') }}
+                  </button>
+                </div>
+              </div>
+              <div class="drawer-sync-group">
+                <div class="drawer-subtitle" data-step="6">{{ t('schedule.drawer.section.sync') }}</div>
+                <div class="drawer-sync-actions">
+                  <button
+                    class="drawer-action sync-upload"
+                    :disabled="syncUploading || syncDownloading || customCourseImporting || customCourseExporting"
+                    @click="emit('sync-upload')"
+                  >
+                    <span class="material-symbols-outlined">cloud_upload</span>
+                    {{ syncUploading ? t('schedule.drawer.syncUploading') : t('schedule.drawer.syncUpload') }}
+                  </button>
+                  <button
+                    class="drawer-action sync-download"
+                    :disabled="syncUploading || syncDownloading || customCourseImporting || customCourseExporting"
+                    @click="emit('sync-download')"
+                  >
+                    <span class="material-symbols-outlined">cloud_download</span>
+                    {{ syncDownloading ? t('schedule.drawer.syncDownloading') : t('schedule.drawer.syncDownload') }}
+                  </button>
+                </div>
+                <div class="drawer-sync-actions drawer-sync-actions--json">
+                  <button
+                    class="drawer-action sync-json-export"
+                    :disabled="syncUploading || syncDownloading || customCourseImporting || customCourseExporting"
+                    @click="emit('export-json')"
+                  >
+                    <span class="material-symbols-outlined">data_object</span>
+                    {{ customCourseExporting ? t('schedule.drawer.exporting') : t('schedule.drawer.exportJson') }}
+                  </button>
+                  <button
+                    class="drawer-action sync-json-import"
+                    :disabled="syncUploading || syncDownloading || customCourseImporting || customCourseExporting"
+                    @click="emit('import-json')"
+                  >
+                    <span class="material-symbols-outlined">file_upload</span>
+                    {{ customCourseImporting ? t('schedule.drawer.importing') : t('schedule.drawer.importJson') }}
+                  </button>
+                </div>
+                <input
+                  :ref="registerFileInput"
+                  type="file"
+                  accept=".json,application/json"
+                  style="display: none"
+                  @change="emit('import-file', $event)"
+                >
+                <div class="drawer-sync-status">
+                  <span class="drawer-sync-cooldown">{{ t('schedule.drawer.uploadCooldown').replace('{t}', syncUploadCooldownText) }}</span>
+                  <span class="drawer-sync-cooldown">{{ t('schedule.drawer.downloadCooldown').replace('{t}', syncDownloadCooldownText) }}</span>
+                  <span v-if="syncStatusText" class="drawer-sync-running">{{ syncStatusText }}</span>
+                  <span v-if="customCourseExportLocation" class="drawer-sync-export-path">{{ t('schedule.drawer.exportLocation').replace('{t}', customCourseExportLocation) }}</span>
+                </div>
+              </div>
+              <div class="drawer-subtitle" data-step="7">{{ t('schedule.drawer.section.export') }}</div>
+              <button
+                class="drawer-action"
+                :disabled="exporting"
+                @click="emit('export-calendar', 'week')"
+              >
+                <span class="material-symbols-outlined">calendar_today</span>
+                {{ exporting && exportingMode === 'week' ? t('schedule.drawer.generating') : t('schedule.drawer.exportWeek') }}
+              </button>
+              <button class="drawer-action ghost" :disabled="exporting" @click="emit('export-calendar', 'semester')">
+                <span class="material-symbols-outlined">school</span>
+                {{ exporting && exportingMode === 'semester' ? t('schedule.drawer.generating') : t('schedule.drawer.exportSemester') }}
+              </button>
+            </div>
+            <div class="drawer-tip">{{ t('schedule.drawer.exportTip') }}</div>
+
+            <div v-if="exportUrl" class="export-result">
+              <div class="export-label">{{ t('schedule.drawer.exportResultLabel') }}</div>
+              <div class="export-row">
+                <input class="export-input" type="text" :value="exportUrl" readonly />
+                <button class="export-copy" @click="emit('copy-export-url')">{{ t('schedule.drawer.copy') }}</button>
+              </div>
+              <div v-if="exportCopied" class="export-copied">{{ t('schedule.drawer.copied') }}</div>
+            </div>
+
+            <div v-if="exportError" class="export-error">{{ exportError }}</div>
+          </div>
+        </aside>
+      </div>
+    </Transition>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -267,7 +297,19 @@ const { t } = useI18n()
   z-index: 40;
 }
 
+.drawer-contents {
+  display: contents;
+}
+
 .drawer-panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+}
+
+.schedule-tools-frame.drawer-panel {
   position: fixed;
   top: calc(env(safe-area-inset-top, 0px) + 18px);
   left: 0;
@@ -283,11 +325,6 @@ const { t } = useI18n()
   display: flex;
   flex-direction: column;
   gap: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  box-sizing: border-box;
 }
 
 .drawer-panel::-webkit-scrollbar {
@@ -296,7 +333,7 @@ const { t } = useI18n()
 
 /* 小屏：抽屉改为贴底布局，适配单手操作与底部安全区 */
 @media (max-width: 768px) {
-  .drawer-panel {
+  .schedule-tools-frame.drawer-panel {
     top: calc(env(safe-area-inset-top, 0px) + 10px);
     bottom: 0;
     height: auto;
@@ -366,23 +403,6 @@ const { t } = useI18n()
 .drawer-semester-row {
   display: grid;
   gap: 8px;
-}
-
-.drawer-select {
-  width: 100%;
-  height: 44px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--ui-primary, #2563eb) 4%, #ffffff 96%);
-  background: color-mix(in srgb, var(--ui-primary, #2563eb) 4%, #ffffff 96%);
-  color: #1f2937;
-  font-size: 14px;
-  font-weight: 500;
-  padding: 0 14px;
-}
-
-.drawer-select:focus {
-  outline: 2px solid color-mix(in srgb, var(--ui-primary, #2563eb) 30%, transparent 70%);
-  outline-offset: 1px;
 }
 
 .drawer-error {
@@ -712,7 +732,7 @@ const { t } = useI18n()
 
 .drawer-fade-enter-active,
 .drawer-fade-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity 0.25s ease;
 }
 
 .drawer-fade-enter-from,
@@ -720,13 +740,14 @@ const { t } = useI18n()
   opacity: 0;
 }
 
-.drawer-slide-enter-active,
-.drawer-slide-leave-active {
+.drawer-fade-enter-active .schedule-tools-frame,
+.drawer-fade-leave-active .schedule-tools-frame {
   transition: transform 0.25s ease;
 }
 
-.drawer-slide-enter-from,
-.drawer-slide-leave-to {
+.drawer-fade-enter-from .schedule-tools-frame,
+.drawer-fade-leave-to .schedule-tools-frame {
   transform: translateX(-100%);
 }
 </style>
+<style src="../styles/schedule-tools-glass.css" scoped></style>

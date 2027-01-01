@@ -101,7 +101,9 @@ const dialogTitle = computed(() => props.title || t('select.title'))
 const visibleOptions = computed(() => {
   const options = optionList.value
   // 标题已经是占位提示，不让它挤占网格第一格。保留其他禁用选项。
-  if (grid.value && options[0]?.disabled && options[0].label === dialogTitle.value) return options.slice(1)
+  const first = options[0]
+  if (pickerMotion?.value.onEnter && first?.disabled &&
+      (first.value === '' || first.label === dialogTitle.value)) return options.slice(1)
   return options
 })
 

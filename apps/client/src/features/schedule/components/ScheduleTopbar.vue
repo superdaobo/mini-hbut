@@ -8,6 +8,7 @@ import { useI18n } from '../../../utils/app_i18n'
 import { useGlassSurface } from '../../appearance/glass/useGlassKit'
 
 defineProps({
+  menuOpen: Boolean,
   semester: { type: String, default: '' },
   selectedWeek: { type: Number, default: 0 },
   totalWeeks: { type: Number, default: 25 },
@@ -21,7 +22,8 @@ const vGlass = useGlassSurface()
 
 <template>
   <div class="schedule-topbar">
-    <button v-glass type="button" class="menu-btn btn-ripple" data-lg-touch="round" @click="emit('toggle-menu')" :aria-label="t('schedule.topbar.openMenu')">
+    <button v-glass type="button" class="menu-btn btn-ripple" data-lg-touch="round" @click="emit('toggle-menu')"
+            aria-haspopup="dialog" :aria-expanded="menuOpen" :aria-label="t('schedule.topbar.openMenu')">
       <span class="material-symbols-outlined menu-icon">menu</span>
     </button>
     <div class="topbar-center">
@@ -30,7 +32,7 @@ const vGlass = useGlassSurface()
     </div>
     <div class="topbar-right">
       <div class="week-selector">
-        <IOSSelect glass :title="t('schedule.topbar.weekPlaceholder')" :model-value="selectedWeek"
+        <IOSSelect glass value-grid :title="t('schedule.topbar.weekPlaceholder')" :model-value="selectedWeek"
                    @update:model-value="emit('update:selectedWeek', $event)">
           <option disabled :value="0">{{ t('schedule.topbar.weekPlaceholder') }}</option>
           <option v-for="w in totalWeeks" :key="w" :value="w">{{ t('schedule.topbar.weekOption').replace('{n}', String(w)) }}</option>
