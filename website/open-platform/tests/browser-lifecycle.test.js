@@ -87,11 +87,33 @@ test('only returned grants expose matching fields, legacy sessions imply no gran
     profile: { bio: 'Hi' }, user: { open_id: 'app-01', sub: 'app-01', bio: 'Hi' }
   })
   data.granted_scopes = ['display_profile']
-  assert.deepEqual((await client.getSession()).profile, { nickname: 'Demo', avatar_url: '/avatar' })
+  assert.deepEqual((await client.getSession()).profile, { nickname: 'Demo' })
   data = { authenticated: true, granted_scopes: ['openid'], user: { sub: 'app-02' } }
   assert.equal((await client.getSession()).open_id, 'app-02')
   data = { ...guest, profile, granted_scopes: ['profile_bio'] }
   assert.deepEqual(await client.getSession(), guest)
+})
+
+test('profile and user expose only approved JPEG data URLs without losing other fields', async () => {
+  const avatar = 'data:image/jpeg;base64,/9j/2Q=='
+  const granted_scopes = ['display_profile', 'profile_bio']
+  const data = { ...signedIn, granted_scopes }
+  const client = createMiniHbutClient({ fetcher: async () => reply(data) })
+  const fields = { nickname: 'Demo', bio: '' }
+  for (const avatar_url of ['https://example.invalid/avatar.jpg', '/avatar', 'data:image/png;base64,AA==',
+    'data:image/jpeg,AA', 'xdata:image/jpeg;base64,AA==', '', null, 1, avatar]) {
+    data.profile = data.user = { ...fields, avatar_url, other: 'hidden' }
+    const expected = avatar_url === avatar ? { ...fields, avatar_url } : fields
+    assert.deepEqual(await client.getSession(), { ...signedIn, granted_scopes, profile: expected, user: expected })
+    assert.equal(data.profile.avatar_url, avatar_url)
+  }
+  data.profile = { avatar_url: '' }
+  data.user = {}
+  assert.deepEqual(await client.getSession(), { ...signedIn, granted_scopes })
+  data.profile = data.user = { avatar_url: avatar }
+  data.granted_scopes = ['profile_bio']
+  assert.deepEqual(await client.getSession(), { ...signedIn, granted_scopes: ['profile_bio'] })
+  client.destroy()
 })
 
 test('callback denial or failure stops automatic attempts, including hash callbacks', async () => {
