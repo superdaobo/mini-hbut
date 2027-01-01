@@ -1,4 +1,5 @@
 import { createMiniHbutClient } from '/assets/campus-sdk.js'
+import { createLoginFlow } from './arcade/login-flow.js'
 
 const API = '/api/game-platform/v1'
 const $ = id => document.getElementById(id)
@@ -60,8 +61,6 @@ let sessionTimer = null
 let pollTimer = null
 let checkingSession = null
 let generation = 0
-let loggingOut = false
-let loginPending = false
 let playContextLoaded = false
 let currentRouteGameId = ''
 let gateTimer = null
@@ -69,7 +68,7 @@ let glassReadyPromise = null
 
 const sdk = createMiniHbutClient({
   onSessionInvalid: () => {
-    if (session && !loggingOut) lock('会话已失效，请重新使用 Mini-HBUT 授权。')
+    if (session) flow.expire()
   }
 })
 
@@ -179,8 +178,7 @@ function ensureGateEscapeButton() {
   btn.style.cssText = 'margin-top:20px;background:transparent;border:1px solid rgba(128,128,140,.35);color:inherit;border-radius:999px;padding:8px 18px;font-size:13px;opacity:.85;min-height:36px;cursor:pointer;'
   btn.addEventListener('click', (e) => {
     e.stopPropagation()
-    clearTimeout(gateTimer)
-    lock('已取消自动登录，可手动点击登录。')
+    flow.cancel()
   })
   gate.querySelector('.auth-gate-inner')?.appendChild(btn)
 }
@@ -309,22 +307,22 @@ function resetPanelData() {
   $('classic-rows').innerHTML = '<tr class="skeleton-row"><td colspan="5">榜单加载中…</td></tr>'
 }
 
-function lock(reason = '') {
+function lock(reason = '', result) {
   generation += 1
   clearInterval(sessionTimer); sessionTimer = null
   clearInterval(pollTimer); pollTimer = null
   checkingSession = null
+  if (session) sdk.stopHeartbeat()
   session = null
+  catalog = []
   closeGame()
-  sdk.stopHeartbeat()
   resetPanelData()
   $('workspace').hidden = true
   $('panel').dataset.state = reason ? 'guest' : 'booting'
   $('logout').hidden = true
   $('login').hidden = false
-  $('signin').disabled = false
-  loginPending = false
-  setSigninLabel('使用 Mini-HBUT 登录')
+  $('signin').disabled = result === 'leaving'
+  setSigninLabel(result === 'unconfirmed' ? '重试退出' : '使用 Mini-HBUT 登录')
   hideGate()
   showRouteChrome(false)
   launchStatus('')
@@ -333,26 +331,27 @@ function lock(reason = '') {
 
 async function checkSession() {
   if (checkingSession) return checkingSession
+  const token = generation
   checkingSession = (async () => {
     try {
       const state = await sdk.getSession()
+      if (token !== generation) return false
       if (!state.authenticated || Date.parse(state.session_expires_at) <= Date.now()) {
-        lock('会话已失效，请重新使用 Mini-HBUT 授权。')
+        flow.expire()
         return false
       }
       applySessionState(state)
       return true
     } catch (error) {
+      if (token !== generation) return false
       if (error?.status === 401 || error?.status === 403) {
-        lock('会话已失效，请重新使用 Mini-HBUT 授权。')
+        flow.expire()
         return false
       }
       // 瞬时网络抖动不立刻清局；由 SDK 心跳失败阈值统一收口。
-      if (session) return true
-      lock('无法确认当前授权，请重新使用 Mini-HBUT 登录。')
-      return false
+      return Boolean(session)
     } finally {
-      checkingSession = null
+      if (token === generation) checkingSession = null
     }
   })()
   return checkingSession
@@ -475,8 +474,9 @@ async function refreshClassicBoard() {
 }
 
 async function loadCatalog() {
+  const token = generation
   const data = await api('/catalog')
-  if (!session) return
+  if (!session || token !== generation) return
   catalog = (Array.isArray(data.games) ? data.games : []).filter(game => GAME_META[game.id])
   $('games').replaceChildren()
   $('rank-game').replaceChildren()
@@ -831,87 +831,59 @@ window.addEventListener('message', async event => {
   }
 })
 
-async function startSigninFlow(auto = false) {
-  if (loginPending || session) return
-  loginPending = true
-  $('signin').disabled = true
-  setSigninLabel(auto ? '正在为你自动登录…' : '正在唤起 Mini-HBUT…')
-  status('')
-  showGate('正在登录', auto ? '正在唤起 Mini-HBUT 授权确认…' : '正在连接 Mini-HBUT 授权服务…')
-  try {
-    await sdk.login({ autoRetry: auto })
-    setSigninLabel('等待你确认授权…')
-    setTimeout(() => {
-      if (!session && loginPending) {
-        loginPending = false
-        $('signin').disabled = false
-        setSigninLabel('使用 Mini-HBUT 登录')
-        hideGate()
-        status('若确认弹窗未出现，可手动点击上方按钮登录。')
-        void pollUntilAuthenticated({ silent: true })
+const flow = createLoginFlow({
+  mini: isNativeMiniAppContainer(),
+  getSession: sdk.getSession,
+  async login({ auto, signal }) {
+    // SDK 在创建客户端时读取 autoRetry。仅本次自动登录复用事务，手动登录始终新建。
+    const client = createMiniHbutClient({
+      autoRetry: auto,
+      navigate: url => { if (!signal.aborted) location.assign(url) },
+      fetcher: (path, init) => fetch(path, {
+        ...init, signal: AbortSignal.any?.([signal, init.signal]) ?? init.signal
+      })
+    })
+    try { await client.login() } finally { client.destroy() }
+  },
+  async logout() {
+    const result = await sdk.logout()
+    if (result?.authenticated !== false) throw Error('LOGOUT_UNCONFIRMED')
+  },
+  pending(title, detail) {
+    $('signin').disabled = true
+    status('')
+    showGate(title, detail)
+    document.querySelector('.auth-gate-cancel').hidden = false
+  },
+  guest: lock,
+  async ready(state) {
+    const token = generation
+    applySessionState(state)
+    $('login').hidden = true
+    $('workspace').hidden = false
+    $('logout').hidden = false
+    status('')
+    showGate('已登录', '正在同步积分、班级与排行榜…')
+    document.querySelector('.auth-gate-cancel').hidden = true
+    const initialGame = currentGameFromHash()
+    const reveal = setTimeout(() => {
+      if (token === generation) hideGate({ sweep: true })
+    }, 4500)
+    try {
+      await loadWorkspace()
+      if (token === generation && initialGame && currentGameFromHash() === initialGame &&
+          catalog.some(game => game.id === initialGame)) {
+        await routeGame(initialGame, { replace: true })
       }
-    }, 5000)
-  } catch {
-    hideGate()
-    setSigninLabel('使用 Mini-HBUT 登录')
-    status('认证服务暂不可用，请稍后重试。')
-    $('signin').disabled = false
-    loginPending = false
-  }
-}
-
-$('signin').addEventListener('click', () => { void startSigninFlow(false) })
-
-let loginPolling = false
-async function pollUntilAuthenticated(options = {}) {
-  const silent = options.silent === true
-  if (loginPolling) return
-  loginPolling = true
-  const startedAt = Date.now()
-  try {
-    const deadline = startedAt + (silent ? 60000 : 90000)
-    while (Date.now() < deadline && !session && !loggingOut) {
-      const delay = Date.now() - startedAt < 8000 ? 600 : 2000
-      await new Promise(r => setTimeout(r, delay))
-      if (document.visibilityState !== 'visible' || session || loggingOut) continue
-      try {
-        const state = await sdk.getSession()
-        if (state?.authenticated) {
-          applySessionState(state)
-          $('login').hidden = true; $('workspace').hidden = false; $('logout').hidden = false
-          status('')
-          showGate('授权成功，正在进入', '正在同步积分、班级与排行榜…')
-          await loadWorkspace()
-          hideGate({ sweep: true })
-          return
-        }
-      } catch { /* 单次请求超时（SDK 8s AbortController）后继续重试 */ }
+    } finally {
+      clearTimeout(reveal)
+      if (token === generation) hideGate({ sweep: true })
     }
-  } finally {
-    loginPolling = false
-    if (!session) {
-      hideGate()
-      setSigninLabel('使用 Mini-HBUT 登录')
-      $('signin').disabled = false
-      loginPending = false
-      if (silent) status('')
-    }
-  }
-}
-
-$('logout').addEventListener('click', async () => {
-  loggingOut = true
-  showGate('正在退出登录', '正在清理当前账号的本地展示…', 1)
-  try {
-    await sdk.logout()
-    lock('已退出登录。再次进入游戏需要重新使用 Mini-HBUT 批准。')
-  } catch {
-    lock('退出请求未确认，已关闭当前游戏并清除本地展示；请在安全网络下重试。')
-  } finally {
-    loggingOut = false
-    hideGate()
   }
 })
+
+$('signin').addEventListener('click', flow.signIn)
+$('logout').addEventListener('click', flow.signOut)
 
 $('refresh').addEventListener('click', refreshRecords)
 $('points-refresh').addEventListener('click', refreshRecords)
@@ -936,51 +908,6 @@ for (const button of document.querySelectorAll('[data-scope]')) {
   })
 }
 
-async function initialize() {
-  initGridBackdrop()
-  const url = new URL(location.href)
-  const cameFromCallback = url.pathname === '/auth/callback' || Boolean(url.searchParams.get('code'))
-  const auth = url.searchParams.get('auth')
-  if (cameFromCallback || auth) {
-    url.searchParams.delete('code')
-    url.searchParams.delete('state')
-    if (auth) url.searchParams.delete('auth')
-    if (cameFromCallback) url.searchParams.set('container', 'miniapp')
-    const cleanPath = cameFromCallback ? '/' : url.pathname
-    history.replaceState(null, '', cleanPath + (url.searchParams.size ? '?' + url.searchParams : '') + url.hash)
-  }
-
-  showGate(cameFromCallback ? '授权成功，正在登录' : '正在登录', cameFromCallback ? '正在加载你的游戏数据…' : '正在核验校园身份')
-  setupGlassUI()
-
-  try {
-    const state = await sdk.getSession()
-    if (!state.authenticated) {
-      hideGate()
-      lock(auth === 'denied' ? '你已取消授权，点击按钮可重新登录。'
-        : auth ? '授权未完成，点击按钮重新登录。' : '')
-      if (isNativeMiniAppContainer() && !auth) {
-        await new Promise(r => setTimeout(r, 250))
-        void startSigninFlow(true)
-      }
-      return
-    }
-    applySessionState(state)
-    $('login').hidden = true; $('workspace').hidden = false; $('logout').hidden = false
-    status('')
-    const initialGame = currentGameFromHash()
-    await Promise.race([
-      loadWorkspace(),
-      new Promise(resolve => setTimeout(resolve, 4500))
-    ])
-    if (initialGame) await routeGame(initialGame, { replace: true })
-    hideGate({ sweep: true })
-  } catch (error) {
-    hideGate()
-    lock(error?.status === 401 || error?.status === 403
-      ? '会话已失效，请重新使用 Mini-HBUT 授权。'
-      : '连接服务失败，请点击下方按钮重试。')
-  }
-}
-
-initialize()
+initGridBackdrop()
+setupGlassUI()
+void flow.start()

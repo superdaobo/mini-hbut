@@ -36,12 +36,16 @@ test('poster lobby auto-login flow in native container UA: auto auth start, 200 
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone) MiniHBUT-AppCenter/1.0' })
   const page = await ctx.newPage()
   const errors = []
+  const requests = []
   page.on('pageerror', e => errors.push(e.message))
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.origin === origin) requests.push(url.pathname + url.search)
+  })
   await Promise.all([
     page.waitForURL(u => u.pathname === '/authorize', { timeout: 15000 }),
     page.goto(origin + '/?container=miniapp', { waitUntil: 'domcontentloaded' })
   ])
-    // Check reuse=1 behavior on /auth/login was used (single active transaction)
   const authUrl = page.url()
   // Step 2: user approves in App -> bridge returns /auth/callback?code=...&state=...
   const cb = f.approve(authUrl)
@@ -53,6 +57,10 @@ test('poster lobby auto-login flow in native container UA: auto auth start, 200 
   assert.equal(await page.url().includes('code='), false)
   assert.equal(new URL(page.url()).pathname, '/')
   assert.ok(new URL(page.url()).searchParams.get('container') === 'miniapp')
-    await page.screenshot({ path: 'D:/wt/fox-evidence-review/auto-login-lobby.png' })
+  assert.deepEqual(requests.filter(path => path.startsWith('/auth/login')), ['/auth/login?container=miniapp&reuse=1'])
+  for (const path of ['/catalog', '/me/wallet', '/me/daily-tasks']) {
+    assert.equal(requests.filter(request => request === api + path).length, 1, path)
+  }
+  assert.equal(await page.locator('#logout').isVisible(), true)
   assert.deepEqual(errors, [])
 })
