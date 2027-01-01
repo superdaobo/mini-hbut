@@ -25,9 +25,10 @@ const eventUpdatedAt = (event: EventRecord): number => {
   return Date.parse(utc) || 0
 }
 
-export const recordSyncedPersonalEvents = async (studentId: string, events: unknown[]) => {
+export const recordSyncedPersonalEvents = async (studentId: string, events: unknown[], isCurrent = () => true) => {
   try {
     const indexed = await indexEvents(normalizePersonalEventSnapshot(events))
+    if (!isCurrent()) return
     writeAutoUploadMeta(studentId, {
       syncedPersonalEvents: Object.fromEntries([...indexed].map(([id, entry]) => [id, entry.fingerprint]))
     })

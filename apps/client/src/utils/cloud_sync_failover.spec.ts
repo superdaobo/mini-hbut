@@ -59,6 +59,9 @@ const loadModules = async (profile: 'release' | 'standard' = 'release'): Promise
   const transport = await import('./cloud_sync_transport')
   const failover = await import('./backend_failover')
   const settings = await import('./app_settings')
+  const privacy = await import('./privacy_options')
+  privacy.setPrivacyAccount('2024000001')
+  privacy.setPrivacyChoice('cloudSync', true)
   return { config, transport, failover, settings }
 }
 

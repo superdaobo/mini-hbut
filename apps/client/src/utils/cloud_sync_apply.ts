@@ -29,7 +29,8 @@ import { applyUiSettingsSnapshot } from './ui_settings'
 
 export const replaceCustomCourses = async (
   studentId: unknown,
-  bySemester: unknown
+  bySemester: unknown,
+  isCurrent = () => true
 ): Promise<{ deleted: number; added: number; semesters: number }> => {
   const sid = toSafeText(studentId)
   if (!sid) return { deleted: 0, added: 0, semesters: 0 }
@@ -43,6 +44,7 @@ export const replaceCustomCourses = async (
   let deleted = 0
   let added = 0
   for (const semester of semesters) {
+    if (!isCurrent()) break
     let existing: unknown[] = []
     try {
       const listRes = await axios.post(`${API_BASE}/v2/schedule/custom/list`, {
@@ -57,6 +59,8 @@ export const replaceCustomCourses = async (
       existing = []
     }
 
+    // 本地同一学期先删后加，开始前核验一次，中途停止会留下残缺课表。
+    if (!isCurrent()) break
     for (const item of existing) {
       const raw = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
       const sourceId = toSafeText(raw?.source_id || raw?.id)

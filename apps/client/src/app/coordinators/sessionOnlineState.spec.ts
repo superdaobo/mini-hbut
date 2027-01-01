@@ -10,7 +10,8 @@
 //     手动登录可接管、不清成绩缓存
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { capturePrivacySession, setPrivacyAccount, setPrivacyChoice } from '../../utils/privacy_options'
 import { resetLoginGate } from './sessionGate'
 import { createSessionCoordinator } from './SessionCoordinator'
 import { invokeNative } from '../../platform/native'
@@ -31,6 +32,7 @@ vi.mock('../../composables/useSessionCredentials.js', () => ({
 
 vi.mock('../../utils/test_account.js', () => ({
   TEST_ACCOUNT: { studentId: '2510231106' },
+  isTestAccountStudentId: vi.fn(() => false),
   isTestAccountSession: vi.fn(() => false),
   isTestAccountCredentials: vi.fn(() => false)
 }))
@@ -41,12 +43,17 @@ vi.mock('../../utils/test_account_fixtures.js', () => ({
 }))
 
 vi.mock('../../utils/api.js', () => ({
+  clearGameIdentityCaches: vi.fn(),
   setCachedData: vi.fn()
 }))
 
 vi.mock('../../utils/notify_center.js', () => ({
+  stopNotificationMonitor: vi.fn(),
   startNotificationMonitor: vi.fn(() => Promise.resolve())
 }))
+
+vi.mock('../../utils/session_credentials', () => ({ clearAllSessionCredentials: vi.fn() }))
+vi.mock('../../utils/identity_silent_session', () => ({ resetSilentIdentityBootstrapState: vi.fn() }))
 
 vi.mock('../../utils/cloud_sync.js', () => ({
   resetCloudSyncCooldownForSession: vi.fn(),
@@ -368,6 +375,35 @@ describe('#659 状态流转', () => {
     expect(startNotificationMonitor).not.toHaveBeenCalled()
     expect(runAutoCloudSyncAfterLogin).not.toHaveBeenCalled()
     expect(invokeNative).not.toHaveBeenCalledWith('refresh_electricity_token')
+  })
+
+  it('切到离线账号后，恢复上线只恢复目标账号已经同意的统计', async () => {
+    const { createAuthCoordinator } = await import('./AuthCoordinator')
+    const { runtime, state, coordinator } = makeCoordinator()
+    Object.assign(runtime, { session: coordinator })
+    Object.assign(runtime.navigation, { applyViewState: vi.fn(), replaceHistorySnapshot: vi.fn() })
+    const auth = createAuthCoordinator(runtime)
+    const sid = '2023000001'
+    const stop = watch(state.studentId, setPrivacyAccount, { flush: 'sync' })
+    try {
+      state.studentId.value = sid
+      setPrivacyChoice('usageStats', true)
+      state.studentId.value = '2023000002'
+      auth.handleAccountSwitch({ studentId: sid, role: 'student', onlineReady: false })
+      expect(state.onlineSessionState.value).toBe('cached_offline')
+      expect(capturePrivacySession('usageStats', sid)).toBeNull()
+      vi.mocked(invokeNative).mockImplementation(async command => {
+        if (command === 'restore_latest_session') return { student_id: sid }
+        if (command === 'checkpoint_session') return true
+        return null
+      })
+      expect(await coordinator.attemptOnlineRecovery({ silent: true })).toBe(true)
+      expect(capturePrivacySession('usageStats', sid)).not.toBeNull()
+      expect(capturePrivacySession('usageStats', '2023000002')).toBeNull()
+    } finally {
+      stop()
+      setPrivacyAccount('')
+    }
   })
 
   it('恢复进行中 → recovering；恢复成功 → online；恢复失败 → cached_offline', async () => {

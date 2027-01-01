@@ -10,6 +10,7 @@
  * 4xx 与业务错误不切换。challenge 与端点严格绑定，切换端点后必须重新获取。
  */
 import type { CloudSyncRuntimeConfig } from './cloud_sync_config.js'
+import { capturePrivacySession, fetchPrivateText, onPrivacyChange, type PrivacySession } from './privacy_options'
 import { getIdentityAccessToken } from './identity_access_token.js'
 import {
   CHALLENGE_FALLBACK_TTL_MS,
@@ -38,6 +39,7 @@ const clearCloudSyncChallengeState = (): void => {
   challengeState.token = ''
   challengeState.expiresAt = 0
 }
+onPrivacyChange('cloudSync', clearCloudSyncChallengeState)
 
 const shouldAttachChallenge = (path: unknown): boolean => {
   const normalized = toSafeText(path).toLowerCase()
@@ -69,6 +71,7 @@ export const isFailoverWorthyError = (error: unknown): boolean => {
 }
 
 interface RequestOptions {
+  session?: PrivacySession
   method?: string
   body?: unknown
   config: CloudSyncRuntimeConfig
@@ -79,6 +82,7 @@ interface RequestOptions {
 const loadCloudSyncChallenge = async (
   endpoint: string,
   config: CloudSyncRuntimeConfig,
+  session: PrivacySession,
   force = false
 ): Promise<string> => {
   if (!force && canReuseChallenge(endpoint)) {
@@ -89,9 +93,11 @@ const loadCloudSyncChallenge = async (
   const res = await requestOnEndpoint(endpoint, `/ping?${query}`, {
     method: 'GET',
     config,
+    session,
     skipChallenge: true,
     allowRetry: false
   })
+  if (!session.isCurrent()) throw createBusinessError('云同步已停止')
   const token = toSafeText(res?.challenge)
   if (!token) {
     throw createBusinessError('云同步鉴权挑战获取失败')
@@ -113,11 +119,10 @@ const loadCloudSyncChallenge = async (
 const requestOnEndpoint = async (
   endpoint: string,
   path: unknown,
-  { method = 'GET', body, config, skipChallenge = false, allowRetry = true }: RequestOptions
+  { method = 'GET', body, config, session, skipChallenge = false, allowRetry = true }: RequestOptions & { session: PrivacySession }
 ): Promise<Record<string, unknown>> => {
   const url = `${endpoint.replace(/\/+$/, '')}${path}`
   const timeoutMs = Math.max(3000, Number(config?.timeoutMs || DEFAULT_TIMEOUT_MS))
-  const makeController = () => (typeof AbortController !== 'undefined' ? new AbortController() : null)
 
   const sendOnce = async (
     challengeToken = '',
@@ -127,42 +132,31 @@ const requestOnEndpoint = async (
     parsed: unknown
     text: string
   }> => {
-    const controller = makeController()
-    const timer = window.setTimeout(() => {
-      controller?.abort?.()
-    }, timeoutMs)
-    try {
-      const headers: Record<string, string> = {
-        Accept: 'application/json'
-      }
-      if (body !== undefined) {
-        headers['Content-Type'] = 'application/json'
-      }
-      // #629：Identity access token 优先（内存/session 层）；无 token 时走 legacy challenge
-      if (identityToken) {
-        headers.Authorization = `Bearer ${identityToken}`
-      }
-      if (challengeToken) {
-        headers['x-cloud-sync-challenge'] = challengeToken
-      }
-      const response = await fetch(url, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: controller?.signal
-      })
-      const text = await response.text()
-      const parsed = safeParseJson<unknown>(text, null)
-      return { response, parsed, text }
-    } finally {
-      window.clearTimeout(timer)
+    const headers: Record<string, string> = {
+      Accept: 'application/json'
     }
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json'
+    }
+    // #629：Identity access token 优先（内存/session 层）；无 token 时走 legacy challenge
+    if (identityToken) {
+      headers.Authorization = `Bearer ${identityToken}`
+    }
+    if (challengeToken) {
+      headers['x-cloud-sync-challenge'] = challengeToken
+    }
+    const { response, text } = await fetchPrivateText(session, url, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+    }, timeoutMs)
+    const parsed = safeParseJson<unknown>(text, null)
+    return { response, parsed, text }
   }
 
   let challengeToken = ''
   if (!skipChallenge && shouldAttachChallenge(path)) {
-    challengeToken = await loadCloudSyncChallenge(endpoint, config, false)
+    challengeToken = await loadCloudSyncChallenge(endpoint, config, session)
   }
+  if (!session.isCurrent()) throw createBusinessError('云同步已停止')
   let identityToken = await getIdentityAccessToken()
 
   let { response, parsed, text } = await sendOnce(challengeToken, identityToken)
@@ -179,8 +173,10 @@ const requestOnEndpoint = async (
   ) {
     // 401 统一单次 refresh：identity token 刷新一次 + challenge 重取一次，不无限循环
     clearCloudSyncChallengeState()
+    if (!session.isCurrent()) throw createBusinessError('云同步已停止')
     identityToken = await getIdentityAccessToken(true)
-    challengeToken = await loadCloudSyncChallenge(endpoint, config, true)
+    if (!session.isCurrent()) throw createBusinessError('云同步已停止')
+    challengeToken = await loadCloudSyncChallenge(endpoint, config, session, true)
     ;({ response, parsed, text } = await sendOnce(challengeToken, identityToken))
     if (challengeToken) {
       clearCloudSyncChallengeState()
@@ -224,6 +220,10 @@ export const requestCloudSync = async (
   options: RequestOptions
 ): Promise<Record<string, unknown>> => {
   const { config } = options
+  const session = options.session ?? capturePrivacySession('cloudSync')
+  if (!config.enabled || session?.option !== 'cloudSync' || !session.isCurrent()) {
+    throw createBusinessError('云同步未开启')
+  }
   const candidates = resolveEndpointCandidates(config)
   if (candidates.length === 0) {
     throw new Error('云同步中转地址未配置')
@@ -233,10 +233,12 @@ export const requestCloudSync = async (
   let lastError: CloudSyncError | null = null
   for (const candidate of order) {
     try {
-      const result = await requestOnEndpoint(candidate.url, path, options)
+      const result = await requestOnEndpoint(candidate.url, path, { ...options, session })
+      if (!session.isCurrent()) throw createBusinessError('云同步已停止')
       markGroupSucceeded(candidate.failoverKey)
       return result
     } catch (error) {
+      if (!session.isCurrent()) throw createBusinessError('云同步已停止')
       const typed = error as CloudSyncError
       if (!isFailoverWorthyError(typed)) {
         throw typed

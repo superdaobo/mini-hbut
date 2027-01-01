@@ -46,7 +46,9 @@ vi.mock('./cloud_sync', () => ({
 }))
 vi.mock('./usage_tracker', () => ({
   getWebUsagePendingQueues: () => ({
-    events: [{ event_id: 'evt-1' }, { event_id: 'evt-2' }],
+    events: ['evt-1', 'evt-2'].map(event_id => ({
+      event_id, student_id: '2023000111', device_id: '01'.repeat(16)
+    })),
     sessions: [],
     deviceProfile: null
   }),
@@ -80,7 +82,7 @@ describe('usage tracking contract', () => {
     const uploaderSource = readSource('src/utils/usage_uploader.js')
 
     expect(trackerSource).toContain('usage_stats_record_event')
-    expect(trackerSource).toContain('usage_stats_rebind_pending_identity')
+    expect(trackerSource).not.toContain('usage_stats_rebind_pending_identity')
     expect(trackerSource).toContain('trackAppLaunch')
     expect(trackerSource).toContain("eventType: 'app_launch'")
     expect(trackerSource).toContain('trackViewNavigation')
@@ -172,6 +174,9 @@ describe('usage 上传失败退避与降噪（#933 行为）', () => {
   }
   const loadUploader = async (): Promise<UsageUploaderTestModule> => {
     vi.resetModules()
+    const privacy = await import('./privacy_options')
+    privacy.setPrivacyAccount(STUDENT_ID)
+    privacy.setPrivacyChoice('usageStats', true)
     return (await import('./usage_uploader.js')) as unknown as UsageUploaderTestModule
   }
   const uploadFailWarnLogs = () =>
@@ -195,7 +200,7 @@ describe('usage 上传失败退避与降噪（#933 行为）', () => {
       setItem: (key: string, value: string) => void store.set(key, String(value)),
       removeItem: (key: string) => void store.delete(key)
     })
-    vi.stubGlobal('crypto', { randomUUID: () => 'test-device-uuid' })
+    vi.stubGlobal('crypto', { getRandomValues: (bytes: Uint8Array) => bytes.fill(1) })
     vi.stubGlobal('window', {
       setTimeout,
       clearTimeout,
