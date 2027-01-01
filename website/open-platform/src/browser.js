@@ -1,6 +1,9 @@
 const PROTOCOL_VERSION = 1
 const REQUEST_TYPE = 'mini-hbut:container:auth'
 const RESULT_TYPE = 'mini-hbut:container:auth-result'
+// 同一页面的旧入口会分别创建登录客户端和会话客户端。禁止写存储时按窗口和应用隔离标记。
+const pageStates = new WeakMap()
+const maxHeartbeatMs = 30000
 
 function createRequestId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
@@ -8,14 +11,15 @@ function createRequestId() {
 }
 
 function createError(message, code = 'SERVICE_UNAVAILABLE', status) {
-  const error = new Error(message)
+  const error = code === 'NETWORK_ERROR' ? new TypeError(message) : new Error(message)
+  if (code === 'HTTP_TIMEOUT') error.name = 'TimeoutError'
   error.code = code
   if (status !== undefined) error.status = status
   return error
 }
 
 const scopes = ['openid', 'display_profile', 'profile_bio']
-const cancelled = new Set(['cancelled', 'canceled', 'denied', 'access_denied', 'user_cancelled', 'login_cancelled'])
+const cancelled = new Set(['cancelled', 'canceled', 'cancel', 'closed', 'denied', 'access_denied', 'user_cancelled', 'login_cancelled'])
 const invalid = new Set(['expired', 'session_expired', 'session_invalid'])
 
 function outcome(value) {
@@ -87,16 +91,21 @@ function publicSession(data) {
 // 仅接受站内根相对地址。拒绝解析前后可能改变路径边界的编码、反斜线和点段。
 function returnPath(value, base) {
   const bad = () => createError('Invalid return path', 'INVALID_RETURN_TO')
-  if (typeof value !== 'string' || !value.startsWith('/') || /[\\\x00-\x1f\x7f]/.test(value)) throw bad()
+  if (typeof value !== 'string' || value.length > 2048 || !value.startsWith('/') || /[\\\x00-\x1f\x7f]/.test(value)) throw bad()
   const path = value.split(/[?#]/, 1)[0]
   if (/\/\/|%(?:2f|5c|25|0[ad])|(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path)) throw bad()
   const url = new URL(value, 'https://app.invalid')
-  if (url.pathname !== base && !url.pathname.startsWith(base === '/' ? '/' : base + '/')) throw bad()
-  for (const key of ['auth', 'code', 'state', 'error', 'error_description']) {
+  let decoded
+  try { decoded = decodeURIComponent(url.pathname) } catch { throw bad() }
+  if (url.origin !== 'https://app.invalid' || /^\/auth(?:\/|$)/i.test(decoded) || /[\x00-\x1f\x7f]/.test(decoded) ||
+      (base !== '/' && url.pathname !== base && !url.pathname.startsWith(base + '/'))) throw bad()
+  for (const key of ['auth', 'code', 'state', 'error', 'error_description', 'access_token', 'id_token']) {
     if (url.searchParams.has(key)) url.searchParams.delete(key)
   }
   if (url.hash.startsWith('#auth=')) url.hash = ''
-  return url.pathname + url.search + url.hash
+  const target = url.pathname + url.search + url.hash
+  if (target.length > 2048) throw bad()
+  return target
 }
 
 function loginParameters(params, location, base) {
@@ -104,10 +113,15 @@ function loginParameters(params, location, base) {
   if (!Array.isArray(requested) || requested.some(scope => !scopes.includes(scope))) {
     throw createError('Invalid scopes', 'INVALID_SCOPES')
   }
-  const current = location?.href && new URL(location.href)
-  const target = params.returnTo ?? params.return_to ?? (current
-    ? current.pathname + current.search + current.hash : base)
-  return { scopes: [...new Set(requested)], return_to: returnPath(target, base) }
+  const explicit = params.returnTo ?? params.return_to
+  let target = base
+  if (explicit != null) target = returnPath(explicit, base)
+  else if (location?.href) {
+    // 旧入口可能在 /auth/callback 上直接渲染。默认调用退回应用根，显式地址仍严格拒绝。
+    const current = new URL(location.href)
+    try { target = returnPath(current.pathname + current.search + current.hash, base) } catch { /* 保留应用根 */ }
+  }
+  return { scopes: [...new Set(requested)], return_to: target }
 }
 
 /** 仅用于浏览器的轻量客户端：不持有任何应用密钥或平台令牌。 */
@@ -121,7 +135,7 @@ export function createMiniHbutClient(options = {}) {
     bridgeTimeoutMs = 10000,
     httpTimeoutMs = 8000,
     heartbeatPath = '/auth/heartbeat',
-    heartbeatIntervalMs = 60000,
+    heartbeatIntervalMs = maxHeartbeatMs,
     heartbeatMaxFailures = 3,
     onSessionInvalid,
     autoHeartbeat = false,
@@ -131,31 +145,40 @@ export function createMiniHbutClient(options = {}) {
   const appPath = returnPath(options.appPath ?? '/', '/').replace(/\/$/, '') || '/'
   if (/[?#]/.test(appPath)) throw createError('Invalid app path', 'INVALID_RETURN_TO')
   const marker = 'mini-hbut:session:' + appPath
-  let lastState
-  let storage
-  try {
-    storage = windowObject?.sessionStorage
-    lastState = storage?.getItem(marker)
-  } catch { storage = undefined }
+  const fallback = pageStates.get(windowObject) ?? new Map()
+  if (windowObject) pageStates.set(windowObject, fallback)
+  function readState() {
+    if (fallback.has(marker)) return fallback.get(marker)
+    try { return windowObject?.sessionStorage?.getItem(marker) } catch { return undefined }
+  }
+  let lastState = readState()
 
   function remember(state) {
     lastState = state
-    try { storage?.setItem(marker, state) } catch { storage = undefined }
+    try {
+      if (windowObject?.sessionStorage) {
+        windowObject.sessionStorage.setItem(marker, state)
+        fallback.delete(marker)
+        return
+      }
+    } catch { /* 存储不可写时仅在当前页面共享 */ }
+    fallback.set(marker, state)
   }
 
   const inflight = new Map()
   let lifetime = new AbortController()
   let heartbeatTimer
+  let heartbeatPeriod = maxHeartbeatMs
   let heartbeatFailures = 0
   let destroyed = false
   let listening = false
   let pendingLogin
-  let callbackConsumed = false
+  let ignoredCallback
 
   function listen() {
-    if (listening) return
     // 从缓存恢复的旧页面也要识别同标签页内的主动退出。
-    try { lastState = storage?.getItem(marker) ?? lastState } catch { storage = undefined }
+    lastState = readState()
+    if (listening) return
     windowObject?.addEventListener?.('pagehide', leave)
     listening = true
   }
@@ -171,21 +194,35 @@ export function createMiniHbutClient(options = {}) {
     windowObject?.removeEventListener?.('pagehide', leave)
     listening = false
     pendingLogin = undefined
+    ignoredCallback = undefined
     inflight.clear()
     lifetime.abort(createError('Operation stopped', destroyed ? 'CLIENT_DESTROYED' : 'CLIENT_STOPPED'))
     lifetime = new AbortController()
   }
 
   // 退出、离页或销毁后，即使底层桥或自定义 fetch 忽略取消，也要结束等待并丢弃迟到结果。
-  function singleFlight(key, task) {
+  function singleFlight(key, task, external) {
     if (destroyed) return Promise.reject(createError('Client has been destroyed', 'CLIENT_DESTROYED'))
+    if (external?.aborted) return Promise.reject(external.reason)
     if (inflight.has(key)) return inflight.get(key)
     listen()
-    const { signal } = lifetime
+    // 兼容尚未实现 AbortSignal.any 的 WebView。
+    const internal = lifetime.signal
+    const combined = external && new AbortController()
+    const signal = combined?.signal ?? internal
+    const abort = event => combined.abort(event.target.reason)
+    if (combined) {
+      external.addEventListener('abort', abort, { once: true })
+      internal.addEventListener('abort', abort, { once: true })
+    }
     const promise = Promise.resolve().then(() => {
       signal.throwIfAborted()
       return task(signal)
     }).finally(() => {
+      if (combined) {
+        external.removeEventListener('abort', abort)
+        internal.removeEventListener('abort', abort)
+      }
       if (inflight.get(key) === promise) inflight.delete(key)
       unlistenIfIdle()
     })
@@ -290,6 +327,7 @@ export function createMiniHbutClient(options = {}) {
       }
       pendingLogin = undefined
       remember('authenticated')
+      updateHeartbeatPeriod(session.heartbeat_interval_ms)
       if (autoHeartbeat) startHeartbeat()
     } else if (lastState === 'authenticated') {
       notifyInvalid(createError('Session expired', 'SESSION_INVALID'))
@@ -297,8 +335,9 @@ export function createMiniHbutClient(options = {}) {
     return session
   }
 
-  function getSession() {
-    return singleFlight('session', async signal => {
+  function getSession(external) {
+    // 不同调用方独立取消。同一信号或默认调用仍只发一次请求。
+    return singleFlight(external ?? 'session', async signal => {
       if (lastState === 'logged_out') return { authenticated: false }
       try {
         const data = await request(signal, 'session', '/auth/session')
@@ -308,7 +347,7 @@ export function createMiniHbutClient(options = {}) {
         if (!signal.aborted && errorStatus(error) === 'expired') notifyInvalid(error)
         throw error
       }
-    })
+    }, external)
   }
 
   function heartbeat() {
@@ -317,8 +356,9 @@ export function createMiniHbutClient(options = {}) {
       try {
         const data = await request(signal, 'heartbeat', heartbeatPath)
         signal.throwIfAborted()
-        heartbeatFailures = 0
         readOutcome(data)
+        heartbeatFailures = 0
+        if (data.heartbeat_interval_ms != null) updateHeartbeatPeriod(data.heartbeat_interval_ms)
         if (data.authenticated === false) notifyInvalid(createError('Session expired', 'SESSION_INVALID'))
         if (typeof data.authenticated === 'boolean') return publicSession(data)
         return { ok: data.ok === true, ...pick(data, ['session_expires_at', 'idle_expires_at', 'max_expires_at']) }
@@ -335,10 +375,22 @@ export function createMiniHbutClient(options = {}) {
     void heartbeat().catch(() => {})
   }
 
+  // 前台最多间隔 30 秒，给请求延时留出余量。服务端可在会话或续期时缩短周期。
+  function updateHeartbeatPeriod(serverMs) {
+    const valid = ms => Number.isFinite(ms) && ms > 0 ? ms : maxHeartbeatMs
+    const next = Math.min(maxHeartbeatMs, valid(heartbeatIntervalMs), valid(serverMs))
+    if (heartbeatPeriod === next) return
+    heartbeatPeriod = next
+    if (heartbeatTimer != null) {
+      clearInterval(heartbeatTimer)
+      heartbeatTimer = setInterval(beat, heartbeatPeriod)
+    }
+  }
+
   function startHeartbeat() {
     if (destroyed || heartbeatTimer != null || lastState === 'logged_out') return
     listen()
-    heartbeatTimer = setInterval(beat, heartbeatIntervalMs)
+    heartbeatTimer = setInterval(beat, heartbeatPeriod)
     documentObject?.addEventListener?.('visibilitychange', beat)
   }
 
@@ -348,6 +400,12 @@ export function createMiniHbutClient(options = {}) {
     heartbeatFailures = 0
     documentObject?.removeEventListener?.('visibilitychange', beat)
     unlistenIfIdle()
+  }
+
+  function callbackValue() {
+    const location = windowObject?.location
+    return new URLSearchParams(location?.search).get('auth') ||
+      new URLSearchParams(location?.hash?.slice(1)).get('auth')
   }
 
   function login(params = {}) {
@@ -362,33 +420,35 @@ export function createMiniHbutClient(options = {}) {
       const query = new URLSearchParams()
       if (container) query.set('container', 'miniapp')
       if (auto) query.set('reuse', '1')
-      let data
+      pendingLogin = undefined
       try {
-        data = await request(signal, 'login', '/auth/login' + (query.size ? '?' + query : ''), body)
+        const data = await request(signal, 'login', '/auth/login' + (query.size ? '?' + query : ''), body)
         signal.throwIfAborted()
         readOutcome(data)
+        ignoredCallback = callbackValue()
+        if (native) {
+          if (data.authenticated === true) return acceptSession(data)
+          remember('pending')
+          return data.authenticated === false ? { authenticated: false } : { pending: true }
+        }
+        const target = data.authorization_url
+        let url
+        if (typeof target === 'string' && target.trim()) {
+          try { url = new URL(target, windowObject?.location?.href) } catch { /* 统一返回协议错误 */ }
+        }
+        if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+          throw createError('Invalid authorization endpoint', 'INVALID_RESPONSE')
+        }
+        remember('pending')
+        navigate(url.href)
+        if (!signal.aborted) pendingLogin = { status: 'redirecting', authorization_url: url.href }
+        return { authorization_url: url.href }
       } catch (error) {
-        if (!signal.aborted) pendingLogin = { status: errorStatus(error), error }
+        // 取消和明确失败需手动重试。暂时断网可由下一次初始化重新检查。
+        const status = errorStatus(error)
+        if (!signal.aborted && status !== 'network_error' && lastState !== 'logged_out') remember(status)
         throw error
       }
-      callbackConsumed = true
-      if (native) {
-        if (data.authenticated === true) return acceptSession(data)
-        if (lastState !== 'authenticated') remember('pending')
-        pendingLogin = { status: 'confirmation_required' }
-        return data.authenticated === false ? { authenticated: false } : { pending: true }
-      }
-      if (typeof data.authorization_url !== 'string' || !data.authorization_url.trim()) {
-        throw createError('Missing authorization endpoint', 'INVALID_RESPONSE')
-      }
-      const url = new URL(data.authorization_url, windowObject?.location?.href)
-      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
-        throw createError('Invalid authorization endpoint', 'INVALID_RESPONSE')
-      }
-      if (lastState !== 'authenticated') remember('pending')
-      navigate(url.href)
-      if (!signal.aborted) pendingLogin = { status: 'redirecting', authorization_url: url.href }
-      return { authorization_url: url.href }
     })
   }
 
@@ -396,18 +456,21 @@ export function createMiniHbutClient(options = {}) {
   function init(params = {}) {
     return singleFlight('init', async signal => {
       if (lastState === 'logged_out') return { status: 'logged_out' }
-      const location = windowObject?.location
-      const auth = new URLSearchParams(location?.search).get('auth') ||
-        new URLSearchParams(location?.hash?.slice(1)).get('auth')
-      const callback = !callbackConsumed && outcome(auth)
-      if (callback) return { status: callback }
+      const auth = callbackValue()
+      if (!auth) ignoredCallback = undefined
+      const callback = auth !== ignoredCallback && outcome(auth)
+      if (callback) {
+        pendingLogin = undefined
+        remember(callback)
+        return { status: callback }
+      }
       try {
         const session = await getSession()
         signal.throwIfAborted()
         if (session.authenticated) return { status: 'authenticated', session }
-        if (lastState === 'expired') return { status: 'expired' }
+        if (['expired', 'cancelled', 'failed'].includes(lastState)) return { status: lastState }
         if (pendingLogin) return { ...pendingLogin }
-        if (!params.autoLogin) return { status: 'confirmation_required' }
+        if (!params.autoLogin || lastState === 'pending') return { status: 'confirmation_required' }
         const result = await login({ ...params, autoRetry: true })
         signal.throwIfAborted()
         if (result.authenticated) return { status: 'authenticated', session: result }
@@ -458,7 +521,7 @@ export function createMiniHbutClient(options = {}) {
     leave()
   }
 
-  if (autoHeartbeat) startHeartbeat()
+  updateHeartbeatPeriod()
 
   return { init, login, getSession, logout, heartbeat, startHeartbeat, stopHeartbeat, pollLogin, destroy }
 }

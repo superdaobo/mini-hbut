@@ -84,9 +84,14 @@ test('heartbeat pauses while hidden, fires immediately on visible and stops on i
     heartbeatIntervalMs: 20,
     heartbeatMaxFailures: 2,
     onSessionInvalid: error => invalid.push(error),
-    fetcher: async () => { calls += 1; throw Object.assign(new Error('down'), { status: 503 }) },
+    fetcher: async path => {
+      if (path === '/auth/session') return jsonResponse({ authenticated: true })
+      calls += 1
+      throw Object.assign(new Error('down'), { status: 503 })
+    },
     autoHeartbeat: true
   })
+  assert.equal((await client.getSession()).authenticated, true)
   await new Promise(resolve => setTimeout(resolve, 70))
   assert.equal(calls, 0)
   doc.visibilityState = 'visible'

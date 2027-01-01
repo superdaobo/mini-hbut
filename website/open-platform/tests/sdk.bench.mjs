@@ -26,8 +26,12 @@ const hiddenClient = createMiniHbutClient({
   documentObject: hiddenDoc,
   heartbeatIntervalMs: 20,
   autoHeartbeat: true,
-  fetcher: async () => { hiddenBeats += 1; return jsonResponse({ authenticated: true }) }
+  fetcher: async path => {
+    if (path === '/auth/heartbeat') hiddenBeats += 1
+    return jsonResponse({ authenticated: true })
+  }
 })
+assert.equal((await hiddenClient.init()).status, 'authenticated')
 // 观测 300ms（等效 15 个心跳周期）验证后台 0 次心跳，保持 CI 快速非阻塞。
 await new Promise(resolve => setTimeout(resolve, 300))
 assert.equal(hiddenBeats, 0, 'hidden page must emit zero heartbeat requests')

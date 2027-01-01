@@ -235,3 +235,216 @@ test('an expired session can be replaced by manual login, even with storage disa
   await client.logout()
   assert.equal((await client.init()).status, 'logged_out')
 })
+
+test('pagehide, back navigation and a new client cannot restart automatic login', async () => {
+  const win = page()
+  let logins = 0
+  let session = guest
+  const create = () => createMiniHbutClient({
+    windowObject: win, navigate() {},
+    fetcher: async path => {
+      if (path === '/auth/session') return reply(session)
+      logins++
+      return reply({ authorization_url })
+    }
+  })
+  const client = create()
+  const auto = { autoLogin: true }
+  assert.equal((await client.init(auto)).status, 'redirecting')
+  win.emit('pagehide')
+  assert.equal((await client.init(auto)).status, 'confirmation_required')
+  const restored = create()
+  assert.equal((await restored.init(auto)).status, 'confirmation_required')
+  assert.equal(logins, 1)
+  session = signedIn
+  assert.equal((await restored.init(auto)).status, 'authenticated')
+})
+
+test('clearing failure or denial from the URL does not permit automatic login', async () => {
+  for (const [path, status] of [['/?auth=denied', 'cancelled'], ['/#auth=failed', 'failed']]) {
+    const windowObject = page(path)
+    let logins = 0
+    const create = () => createMiniHbutClient({
+      windowObject, navigate() {},
+      fetcher: async path => {
+        if (path === '/auth/session') return reply(guest)
+        logins++
+        return reply({ authorization_url })
+      }
+    })
+    const client = create()
+    const auto = { autoLogin: true }
+    assert.equal((await client.init(auto)).status, status)
+    windowObject.location.search = windowObject.location.hash = ''
+    assert.equal((await client.init(auto)).status, status)
+    assert.equal((await create().init(auto)).status, status)
+    assert.equal(logins, 0)
+    await client.login()
+    assert.equal(logins, 1)
+  }
+})
+
+test('a new same-page callback overrides a pending redirect', async () => {
+  const windowObject = page()
+  let logins = 0
+  const client = createMiniHbutClient({
+    windowObject, navigate() {},
+    fetcher: async path => {
+      if (path === '/auth/session') return reply(guest)
+      logins++
+      return reply({ authorization_url })
+    }
+  })
+  await client.login()
+  windowObject.location.hash = '#auth=closed'
+  assert.equal((await client.init({ autoLogin: true })).status, 'cancelled')
+  windowObject.location.hash = ''
+  assert.equal((await client.init({ autoLogin: true })).status, 'cancelled')
+  assert.equal(logins, 1)
+})
+
+test('invalid login responses stop automatic login, transport failures allow recovery', async () => {
+  for (const data of [{}, { authorization_url: 'javascript:void(0)' }, { authorization_url: 'https://[' }, null]) {
+    let logins = 0
+    const client = createMiniHbutClient({
+      windowObject: page(), navigate() {},
+      fetcher: async path => {
+        if (path === '/auth/session') return reply(guest)
+        if (++logins > 1) return reply({ authorization_url })
+        if (data === null) throw new TypeError('offline')
+        return reply(data)
+      }
+    })
+    const auto = { autoLogin: true }
+    assert.equal((await client.init(auto)).status, data ? 'failed' : 'network_error')
+    assert.equal((await client.init(auto)).status, data ? 'failed' : 'redirecting')
+    assert.equal(logins, data ? 1 : 2)
+  }
+})
+
+test('guest visibility changes never start automatic heartbeat or report expiry', async () => {
+  const win = page()
+  const calls = []
+  const invalid = []
+  const client = createMiniHbutClient({
+    autoHeartbeat: true, windowObject: win, documentObject: win,
+    onSessionInvalid: error => invalid.push(error),
+    fetcher: async path => {
+      calls.push(path)
+      return path === '/auth/session' ? reply(guest) : reply({}, 401)
+    }
+  })
+  try {
+    assert.equal((await client.init()).status, 'confirmation_required')
+    win.emit('visibilitychange')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, ['/auth/session'])
+    assert.deepEqual(invalid, [])
+    assert.equal((await client.init()).status, 'confirmation_required')
+  } finally { client.destroy() }
+})
+
+test('session checks accept cancellation, confine it to the caller and drop stale results', async () => {
+  const abort = new AbortController()
+  let transport
+  let resolveLate
+  let calls = 0
+  const client = createMiniHbutClient({
+    fetcher: async (_, init) => {
+      calls++
+      if (calls > 1) return reply(guest)
+      transport = init.signal
+      return new Promise(resolve => { resolveLate = resolve })
+    }
+  })
+  const first = client.getSession(abort.signal)
+  await new Promise(resolve => setImmediate(resolve))
+  const second = client.getSession()
+  abort.abort()
+  resolveLate(reply(signedIn))
+  await assert.rejects(first, { name: 'AbortError' })
+  assert.equal(transport.aborted, true)
+  await assert.rejects(client.getSession(abort.signal), { name: 'AbortError' })
+  assert.deepEqual(await second, guest)
+  assert.equal(calls, 2)
+  assert.equal((await client.init()).status, 'confirmation_required')
+})
+
+test('legacy transport errors keep both the SDK code and browser error kind', async () => {
+  const offline = createMiniHbutClient({ fetcher: async () => { throw new TypeError() } })
+  await assert.rejects(offline.getSession(), e => e instanceof TypeError && e.code === 'NETWORK_ERROR')
+  const slow = createMiniHbutClient({ httpTimeoutMs: 10, fetcher: () => new Promise(() => {}) })
+  await assert.rejects(slow.getSession(), { name: 'TimeoutError', code: 'HTTP_TIMEOUT' })
+})
+
+test('manual login in a second client unlocks the first only for the same app without writable storage', async () => {
+  const win = page()
+  win.sessionStorage.setItem = () => { throw new Error('unavailable') }
+  const create = appPath => createMiniHbutClient({
+    appPath, windowObject: win, navigate() {},
+    fetcher: async path => reply(path === '/auth/session' ? signedIn : path === '/auth/logout' ? guest : { authorization_url })
+  })
+  const original = create('/club')
+  await original.logout()
+  assert.deepEqual(await original.getSession(), guest)
+  await create('/').login()
+  assert.deepEqual(await original.getSession(), guest)
+  const manual = create('/club')
+  await manual.login()
+  manual.destroy()
+  assert.deepEqual(await original.getSession(), signedIn)
+})
+
+test('return paths follow server limits and default callback pages fall back to the app root', async () => {
+  const targets = []
+  const client = createMiniHbutClient({
+    windowObject: page('/auth/callback?code=x'), navigate() {},
+    fetcher: async (path, init) => {
+      targets.push(JSON.parse(init.body).return_to)
+      return reply({ authorization_url })
+    }
+  })
+  for (const returnTo of ['/auth', '/auth/callback', '/%61UTH/login', '/a%00', '/bad%ff', '/bad%', '/' + 'a'.repeat(2048)]) {
+    await assert.rejects(client.login({ returnTo }), { code: 'INVALID_RETURN_TO' })
+  }
+  await client.login()
+  await client.login({ returnTo: '/join?id_token=x&access_token=y&tab=1#ok' })
+  const max = '/' + 'a'.repeat(2047)
+  await client.login({ returnTo: max })
+  assert.deepEqual(targets, ['/', '/join?tab=1#ok', max])
+})
+
+test('automatic heartbeat follows the session interval and survives one 503 before a later 401', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] })
+  const invalid = []
+  const beats = []
+  const client = createMiniHbutClient({
+    autoHeartbeat: true,
+    onSessionInvalid: error => invalid.push(error.status),
+    fetcher: async path => {
+      if (path === '/auth/session') return reply({ ...signedIn, heartbeat_interval_ms: 12000 })
+      beats.push(Date.now())
+      if (beats.length === 1) return reply({}, 503)
+      if (beats.length === 2) return reply({ ...signedIn, heartbeat_interval_ms: 60000 })
+      return reply({}, 401)
+    }
+  })
+  try {
+    assert.equal((await client.init()).status, 'authenticated')
+    const advance = async ms => {
+      t.mock.timers.tick(ms)
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    await advance(12000)
+    assert.deepEqual(beats, [12000])
+    assert.deepEqual(invalid, [])
+    await advance(12000)
+    assert.deepEqual(beats, [12000, 24000])
+    assert.deepEqual(invalid, [])
+    await advance(30000)
+    assert.deepEqual(beats, [12000, 24000, 54000])
+    assert.deepEqual(invalid, [401])
+    await advance(60000)
+    assert.equal(beats.length, 3)
+  } finally { client.destroy() }
+})

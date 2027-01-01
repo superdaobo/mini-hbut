@@ -71,8 +71,10 @@ export interface NativeBridge {
 export interface ClientOptions {
   appPath?: string
   autoRetry?: boolean
+  /** 确认登录后自动启动，后台暂停请求。 */
   autoHeartbeat?: boolean
   heartbeatPath?: string
+  /** 实际周期不超过 30 秒和服务端指定周期。 */
   heartbeatIntervalMs?: number
   heartbeatMaxFailures?: number
   pollIntervalMs?: readonly number[]
@@ -94,7 +96,8 @@ export interface ClientOptions {
 export interface MiniHbutClient {
   init(options?: InitOptions): Promise<InitResult>
   login(options?: LoginOptions): Promise<LoginResult>
-  getSession(): Promise<Session>
+  /** 可用独立信号取消查询，不影响其他调用方。 */
+  getSession(signal?: AbortSignal): Promise<Session>
   logout(): Promise<{ authenticated: false }>
   heartbeat(): Promise<HeartbeatResult>
   startHeartbeat(): void
