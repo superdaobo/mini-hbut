@@ -1,0 +1,78 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attachLiquidGlassPerfGuard } from './useLiquidGlassPerf'
+
+let detach: (() => void) | undefined
+afterEach(() => {
+  detach?.()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+function setup() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  const attributes = new Map([['data-ui-liquid', 'on']])
+  const change = vi.fn()
+  let interval = 40
+  vi.stubGlobal('document', { documentElement: {
+    getAttribute: (key: string) => attributes.get(key) ?? null,
+    setAttribute: (key: string, value: string) => attributes.set(key, value),
+    removeAttribute: (key: string) => attributes.delete(key)
+  } })
+  vi.stubGlobal('window', Object.assign(new EventTarget(), {
+    setTimeout, clearTimeout,
+    requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), interval),
+    cancelAnimationFrame: clearTimeout
+  }))
+  detach = attachLiquidGlassPerfGuard(change)
+  const send = (type: string, pointerId = 7) => {
+    window.dispatchEvent(Object.assign(new Event(type), { button: 0, isPrimary: true, pointerId }))
+  }
+  const sample = (ms = 40) => {
+    interval = ms
+    send('wheel')
+    vi.advanceTimersByTime(640)
+  }
+  return { send, sample, change, attributes }
+}
+
+describe('liquid glass performance guard', () => {
+  it.each(['pointerup', 'pointercancel', 'blur'])('waits for %s and the last inertial scroll before changing renderer', event => {
+    const { send, sample, change, attributes } = setup()
+    send('pointerdown')
+    sample()
+    sample()
+    send('pointerup', 8)
+    vi.advanceTimersByTime(1000)
+    expect(change).not.toHaveBeenCalled()
+    send(event)
+    vi.advanceTimersByTime(300)
+    send('scroll')
+    vi.advanceTimersByTime(379)
+    expect(change).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(change.mock.calls).toEqual([[true]])
+    expect(attributes.get('data-ui-liquid-perf')).toBe('balanced')
+    sample(16)
+    sample(16)
+    expect(change).toHaveBeenCalledTimes(1)
+    sample(16)
+    expect(change.mock.calls).toEqual([[true], [false]])
+    expect(attributes.has('data-ui-liquid-perf')).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('never changes the renderer in the middle of a wheel gesture or after teardown', () => {
+    const { send, sample, change } = setup()
+    sample()
+    for (let i = 0; i < 10; i++) {
+      send('wheel')
+      vi.advanceTimersByTime(90)
+    }
+    expect(change).not.toHaveBeenCalled()
+    detach?.()
+    send('wheel')
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(2000)
+    expect(change).not.toHaveBeenCalled()
+  })
+})
