@@ -39,6 +39,15 @@ html[data-ui-liquid='on'] .bottom-tab-bar.kit-dock {
 html:is(.dark, [data-theme='graphite_night']) .bottom-tab-bar.kit-dock {
   --tab-bar-accent: #96d4ff;
 }
+/* Keep the native material until the first GPU frame, including after a
+   context restore. Otherwise the bar flashes an opaque white rectangle. */
+html[data-ui-liquid='on'] .kit-dock [role='tablist']:not([data-glass-ready]) {
+  background: transparent;
+  color: var(--lg-dock-ink);
+  box-shadow: var(--lg-pill-shadow);
+  -webkit-backdrop-filter: var(--lg-frost-fast);
+  backdrop-filter: var(--lg-frost-fast);
+}
 .kit-dock, .kit-dock * {
   -webkit-user-select: none;
   user-select: none;

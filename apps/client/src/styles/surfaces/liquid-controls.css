@@ -46,7 +46,7 @@ html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] :is(.app-shell, .t-
 }
 /* 首页的相邻按钮共享很窄的边缘反光。只有落指的控件显示触点，旁边的按钮不跟着缩放。 */
 html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .dashboard-root .home-topbar :is(.home-weather-pill, .home-bell),
-html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .dashboard-root:not([data-home-layout='pocket']) .home-search-pill {
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] .dashboard-root .home-search-pill {
   --lg-control: transparent;
   --lg-reflection: linear-gradient(147deg, #ffffff30, transparent 28%, transparent 76%, #ffffff19);
   --lg-press: #ffffff0d;

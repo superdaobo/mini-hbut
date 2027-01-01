@@ -317,17 +317,9 @@ html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"].ha
   padding-top: 0;
 }
 .dashboard-root[data-home-layout="pocket"] .home-col-right .home-search-pill {
-  --lg-control: #1556d6;
-  --lg-control-ink: #fff;
-  --lg-control-edge: #6697fc;
-  --lg-light: #a0cfff77;
-  --lg-press: #6698fc44;
-  --lg-reflection: linear-gradient(177deg, #ffffff38 0, #1854d800 42%, #0639bd44 94%);
-  --lg-control-shadow: inset 0 1px 2px #ffffff6b, 0 5px 12px #0636cf22;
   min-height: 3.18rem;
   font-weight: 600;
   font-size: .925rem;
-  color: #fff;
 }
 html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"] .home-col-right .home-search-pill {
   color: white;

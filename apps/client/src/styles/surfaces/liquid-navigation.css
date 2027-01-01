@@ -35,7 +35,7 @@ html[data-ui-appearance='liquid-glass'] .app-shell .notification-view button.hea
 html[data-ui-appearance='liquid-glass'] .app-shell .dashboard-root .home-topbar .home-bell {
   width: 44px;
 }
-html[data-ui-liquid='on'] .app-shell .dashboard-root .home-col-right .home-search-pill[data-glass-ready] i {
+html[data-ui-appearance='liquid-glass'] .app-shell .dashboard-root .home-col-right .home-search-pill i {
   color: inherit;
   border-color: currentColor;
   border-color: color-mix(in srgb, currentColor 22%, transparent);
