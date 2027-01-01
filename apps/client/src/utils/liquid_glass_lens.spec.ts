@@ -3,7 +3,31 @@ import {
   mountLiquidGlassLensFilters, syncLiquidGlassLensFilters, unmountLiquidGlassLensFilters
 } from './liquid_glass_lens'
 
+const workers: Worker[] = []
+vi.mock('./liquid_glass_maps.worker.ts?worker&inline', () => ({
+  default: class {
+    postMessage = vi.fn()
+    terminate = vi.fn()
+    constructor() { workers.push(this as unknown as Worker) }
+  }
+}))
+
+function enableWorker() {
+  vi.stubGlobal('Worker', class {})
+  vi.stubGlobal('OffscreenCanvas', class {})
+  return (worker: Worker, count: number) => {
+    const data = Array(count).fill('data:image/png;base64,AA==')
+    worker.onmessage?.(new MessageEvent('message', { data }))
+  }
+}
+
 function page() {
+  vi.stubGlobal('ImageData', class {
+    data: Uint8ClampedArray
+    constructor(public width: number, public height: number) {
+      this.data = new Uint8ClampedArray(width * height * 4)
+    }
+  })
   const images: Array<{ width: number; height: number; data: Uint8ClampedArray }> = []
   let attached = false
   const svg = {
@@ -13,7 +37,6 @@ function page() {
   const canvas = vi.fn(() => ({
     width: 0, height: 0,
     getContext: () => ({
-      createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
       putImageData: (image: ImageData) => images.push(image)
     }),
     toDataURL: () => 'data:image/png;base64,AA=='
@@ -34,10 +57,54 @@ function page() {
 
 afterEach(() => {
   unmountLiquidGlassLensFilters()
+  workers.length = 0
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 describe('liquid lens textures', () => {
+  it('publishes only the latest size and never revives filters after leaving the theme', () => {
+    const { canvas, svg, attributes } = page()
+    const finish = enableWorker()
+    syncLiquidGlassLensFilters(300, 64)
+    mountLiquidGlassLensFilters()
+    syncLiquidGlassLensFilters(300, 64)
+    expect(workers).toHaveLength(1)
+    expect(workers[0].postMessage).toHaveBeenCalledWith({ width: 300, height: 64, includeFixed: true })
+    syncLiquidGlassLensFilters(322, 68)
+    expect(workers[0].terminate).toHaveBeenCalledOnce()
+    finish(workers[0], 7)
+    expect(svg.innerHTML).toBe('')
+    finish(workers[1], 7)
+    expect(workers[1].terminate).toHaveBeenCalledOnce()
+    expect(svg.innerHTML).toContain('width="74" height="60"')
+    expect(attributes.has('data-ui-lens-fallback')).toBe(false)
+    syncLiquidGlassLensFilters(360, 68)
+    expect(workers[2].postMessage).toHaveBeenCalledWith({ width: 360, height: 68, includeFixed: false })
+    finish(workers[2], 4)
+    expect(svg.innerHTML).toContain('lg-round-refract')
+    expect(svg.innerHTML).toContain('width="83" height="60"')
+    syncLiquidGlassLensFilters(390, 68)
+    unmountLiquidGlassLensFilters()
+    finish(workers[3], 4)
+    expect(document.getElementById('mini-hbut-liquid-glass-filters')).toBeNull()
+    expect(canvas).not.toHaveBeenCalled()
+  })
+
+  it('recovers from an incomplete worker result and a timeout on the local canvas', () => {
+    vi.useFakeTimers()
+    const { canvas, attributes } = page()
+    const finish = enableWorker()
+    syncLiquidGlassLensFilters(300, 64)
+    finish(workers[0], 2)
+    expect(canvas).toHaveBeenCalledTimes(7)
+    syncLiquidGlassLensFilters(330, 64)
+    vi.advanceTimersByTime(5001)
+    expect(workers[1].terminate).toHaveBeenCalledOnce()
+    expect(canvas).toHaveBeenCalledTimes(11)
+    expect(attributes.has('data-ui-lens-fallback')).toBe(false)
+  })
+
   it('reuses the normal map in balanced mode, skips equal sizes and retains sheet geometry through resizes', () => {
     const { svg, canvas, style } = page()
     expect(syncLiquidGlassLensFilters(300, 64)).toBe(true)
@@ -97,6 +164,22 @@ describe('liquid lens textures', () => {
         expect(values[values.length - 1]).toBeLessThanOrEqual(.29)
       }
     }
+  })
+
+  it('handles a blocked worker and ignores a late error after successful painting', () => {
+    const { attributes, canvas } = page()
+    const finish = enableWorker()
+    syncLiquidGlassLensFilters(300, 64)
+    const error = new Event('error', { cancelable: true }) as ErrorEvent
+    workers[0].onerror?.(error)
+    expect(error.defaultPrevented).toBe(true)
+    expect(workers[0].terminate).toHaveBeenCalledOnce()
+    expect(canvas).toHaveBeenCalledTimes(7)
+    syncLiquidGlassLensFilters(360, 64)
+    finish(workers[1], 4)
+    workers[1].onerror?.(error)
+    expect(canvas).toHaveBeenCalledTimes(7)
+    expect(attributes.has('data-ui-lens-fallback')).toBe(false)
   })
 
   it('drops an incomplete filter after canvas failure, then allows a clean retry', () => {
