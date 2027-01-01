@@ -9,6 +9,7 @@ import { verifyRoutine } from './home_routine_smoke.mjs'
 import { verifyMaterial } from './liquid_material_smoke.mjs'
 import { assertNoGlassRenderer, verifyGlassKit, verifyGlassChoices, verifyLowMemory } from './glass_kit_smoke.mjs'
 import { verifyGlassFeedback } from './glass_feedback_smoke.mjs'
+import { verifyGlassRoutes } from './glass_routes_smoke.mjs'
 import { verifyAgendaGestures } from './agenda_gesture_smoke.mjs'
 import { verifyOverlays } from './home_overlay_smoke.mjs'
 import { verifyHomeLayouts } from './home_layout_smoke.mjs'
@@ -709,7 +710,7 @@ async function verifyOtherHomeScenarios(only) {
 try {
   const only = process.argv.find(arg => [
     '--agenda', '--routine', '--material', '--gestures', '--overlays', '--layouts', '--profiles', '--questions', '--study',
-    '--appearance-zh-CN', '--appearance-en', '--appearance-ja', '--glass-kit', '--glass-choices', '--glass-feedback'
+    '--appearance-zh-CN', '--appearance-en', '--appearance-ja', '--glass-kit', '--glass-choices', '--glass-feedback', '--glass-routes'
   ].includes(arg))
   const morning = { ...agendaScenario, at: '2026-12-11T10:07:00+08:00' }
   if (!only || only === '--agenda') await scenario(agendaScenario, verifyAgenda)
@@ -724,6 +725,9 @@ try {
   if (!only || only === '--glass-feedback') {
     await scenario({ ...morning, height: 600, colorScheme: 'dark',
       settings: { ...glassSettings, homeLayout: 'glance' } }, verifyGlassFeedback)
+  }
+  if (!only || only === '--glass-routes') {
+    await scenario({ ...morning, mobile: true, settings: { ...glassSettings, homeLayout: 'glance' } }, verifyGlassRoutes)
   }
   if (!only || only === '--glass-choices') {
     await scenario({ ...morning, mobile: true, settings: { ...glassSettings, homeLayout: 'pocket' } }, verifyGlassChoices)
