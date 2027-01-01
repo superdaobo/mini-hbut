@@ -39,10 +39,12 @@ function move(event: KeyboardEvent) {
        :data-glass-host="lens ? '' : undefined" @keydown="move">
     <button v-for="item in choices" :key="item.value" type="button" role="radio" data-lg-touch="segment"
             :class="[buttonClass, { active: selected === item.value }]"
+            :aria-label="$slots.extra ? undefined : item.label"
             :aria-checked="selected === item.value" :disabled="item.disabled"
             :tabindex="focusable?.value === item.value ? 0 : -1" @click="selected = item.value">
       <span v-if="lens && selected === item.value" data-glass-highlight aria-hidden="true"></span>
-      {{ item.label }}<slot name="extra" :value="item.value" />
+      <span v-if="!$slots.extra" class="choice-ink" :data-label="item.label">{{ item.label }}</span>
+      <template v-else>{{ item.label }}<slot name="extra" :value="item.value" /></template>
     </button>
   </div>
 </template>
@@ -54,8 +56,23 @@ function move(event: KeyboardEvent) {
 }
 .glass-choices[data-glass-host] > button {
   position: relative;
-  isolation: isolate;
   touch-action: pan-y;
+}
+/* Keep compact labels in their original layout, above the kit's moving
+   canvas. Its DOM sampler ignores hidden ink, so it cannot draw a second,
+   magnified copy of the same characters at the edge of the lens. */
+.glass-choices[data-glass-host] .choice-ink {
+  position: relative;
+  display: inline-block;
+  visibility: hidden;
+}
+.glass-choices[data-glass-host] .choice-ink::after {
+  content: attr(data-label);
+  position: absolute;
+  inset: 0;
+  z-index: 31;
+  visibility: visible;
+  pointer-events: none;
 }
 /* A touch drag can start while the last keyboard choice still owns focus.
    Show one moving indicator, then restore the keyboard ring on release. */
@@ -73,5 +90,38 @@ function move(event: KeyboardEvent) {
 }
 .glass-choices[data-glass-moving] [data-glass-highlight] {
   opacity: 0;
+}
+
+.glass-segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: 3px;
+  border-radius: 25px;
+  background: var(--sheet-fill);
+  box-shadow: inset 0 1px 2px var(--sheet-line), 0 1px 1px var(--lg-rim);
+}
+
+.glass-segments > button {
+  min-height: 44px;
+  padding: 5px 4px;
+  font-size: .8125rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: inherit;
+}
+
+.glass-segments:not([data-glass-traveling]) > [aria-checked=true] {
+  color: var(--lg-dock-active);
+  font-weight: 700;
+}
+
+.glass-segments:not([data-glass-host]) > [aria-checked=true] {
+  background: var(--choice-light);
+  box-shadow: var(--lg-control-shadow);
 }
 </style>

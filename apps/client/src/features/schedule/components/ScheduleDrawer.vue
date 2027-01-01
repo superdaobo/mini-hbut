@@ -120,7 +120,7 @@ const registerFileInput = input => emit('file-input', input)
 
             <div class="drawer-section">
               <div class="drawer-subtitle" data-step="2">{{ t('schedule.drawer.section.view') }}</div>
-              <GlassChoices v-if="glass" class="drawer-control" :choices="viewChoices" :label="t('schedule.viewMode.aria')"
+              <GlassChoices v-if="glass" class="drawer-control glass-segments" :choices="viewChoices" :label="t('schedule.viewMode.aria')"
                             :model-value="scheduleViewMode" @update:model-value="emit('set-view-mode', $event)" />
               <div v-else class="drawer-view-switch" role="tablist" :aria-label="t('schedule.viewMode.aria')">
                 <button
@@ -141,7 +141,7 @@ const registerFileInput = input => emit('file-input', input)
 
             <div class="drawer-section">
               <div class="drawer-subtitle" data-step="3">{{ t('schedule.drawer.section.style') }}</div>
-              <GlassChoices v-if="glass" class="drawer-control" :choices="styleChoices" :label="t('schedule.drawer.styleSwitchAria')"
+              <GlassChoices v-if="glass" class="drawer-control glass-segments" :choices="styleChoices" :label="t('schedule.drawer.styleSwitchAria')"
                             :model-value="scheduleCourseCardStyle" @update:model-value="emit('set-style', $event)" />
               <div v-else class="drawer-style-switch" role="tablist" :aria-label="t('schedule.drawer.styleSwitchAria')">
                 <button
@@ -163,7 +163,7 @@ const registerFileInput = input => emit('file-input', input)
             <!-- #1116：冲突显示方式是独立偏好，采用与「视图/样式」一致的左右分段切换 -->
             <div class="drawer-section">
               <div class="drawer-subtitle" data-step="4">{{ t('schedule.conflictDisplay.title') }}</div>
-              <GlassChoices v-if="glass" class="drawer-control" :choices="conflictChoices" :label="t('schedule.conflictDisplay.aria')"
+              <GlassChoices v-if="glass" class="drawer-control glass-segments" :choices="conflictChoices" :label="t('schedule.conflictDisplay.aria')"
                             :model-value="scheduleConflictDisplayMode" @update:model-value="emit('set-conflict-display', $event)" />
               <div v-else
                 class="drawer-conflict-switch"

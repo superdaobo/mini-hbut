@@ -80,39 +80,6 @@
   box-shadow: var(--lg-control-shadow);
 }
 
-.drawer-control {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  padding: 3px;
-  border-radius: 25px;
-  background: var(--sheet-fill);
-  box-shadow: inset 0 1px 2px var(--sheet-line), 0 1px 1px var(--lg-rim);
-}
-
-.drawer-control :deep(button) {
-  min-height: 44px;
-  padding: 5px 4px;
-  font-size: .8125rem;
-  font-weight: 550;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  border: 0;
-  border-radius: 22px;
-  background: none;
-  color: inherit;
-}
-
-.drawer-control :deep([aria-checked=true]) {
-  color: var(--lg-dock-active);
-  font-weight: 700;
-}
-
-.drawer-control:not([data-glass-host]) :deep([aria-checked=true]) {
-  background: var(--choice-light);
-  box-shadow: var(--lg-control-shadow);
-}
-
 [data-sheet-entry] :is(.drawer-actions, .drawer-course-actions, .drawer-sync-actions) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
