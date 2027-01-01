@@ -56,7 +56,9 @@ export function installProbe({ scene, mode, syntheticId }) {
     return visible('.agenda-moment')?.textContent.includes('M03A')
   }
   const failed = ['fail', 'denied', 'offline'].includes(mode)
-  const hasError = () => entry ? visible('#notice')?.textContent.includes('点击右上角登录')
+  // 新版拒绝不再制造一次失败的登录请求。仍须观察到该场景对应的可见提示。
+  const guestMessage = { denied: '已取消授权', fail: '暂时无法确认登录状态', offline: '网络连接失败' }
+  const hasError = () => entry ? visible('#notice')?.textContent.includes(guestMessage[mode])
     : scene === 'login' ? visible('.form-container .status-msg.error')
       : visible('.toast-container.error')
   function begin(start) {
