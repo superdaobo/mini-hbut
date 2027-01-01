@@ -91,9 +91,9 @@ input:focus-visible + .rail { outline: 2px solid var(--lg-dock-active, #0051c6);
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: radial-gradient(ellipse at 55% 95%, #fff, transparent 55%),
-              linear-gradient(140deg, #fff, #ffffffcf 58%, #fff);
-  box-shadow: 0 2px 4px #0020403d, inset 0 0 0 1px #fff, inset 0 -1px 3px #5968837a;
+  background: radial-gradient(ellipse at 55% 100%, #fffffff2, transparent 51%),
+              linear-gradient(142deg, #fff 8%, #ffffffc9 28%, #ffffff91 63%, #fff6 74%, #fff);
+  box-shadow: 0 2px 4px #00204042, inset 0 0 0 1px #fffe, inset 0 1px 3px #fff, inset 0 -1px 3px #41637a73;
   transition: transform .3s cubic-bezier(.2, 1.45, .4, 1);
 }
 
@@ -118,7 +118,7 @@ html[data-ui-liquid-perf='balanced'] .pressing .lens::before {
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .rail { background: #78879e; }
-  .pressing .lens::before { background: white; }
+  .lens::before, .pressing .lens::before { background: white; }
 }
 
 @media (forced-colors: active) {
