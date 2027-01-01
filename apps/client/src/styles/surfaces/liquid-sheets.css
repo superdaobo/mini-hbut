@@ -37,18 +37,19 @@ html[data-ui-liquid='on'] div[data-sheet-entry] > [role='dialog'] {
    A clipping ancestor would isolate the blur until the very last frame.
    Search alone resizes its edge independently of the fixed input line. */
 html[data-ui-liquid='on'] div[data-sheet-entry]:not([data-sheet-entry='search']) > [role='dialog'],
-html[data-ui-liquid='on'] .home-search-optic::before {
+html[data-ui-liquid='on'] .home-search-optic {
   background: var(--lg-reflection), var(--sheet-glass);
   box-shadow: var(--lg-control-shadow), 0 12px 32px #10284c21;
   -webkit-backdrop-filter: blur(18px) saturate(1.35);
   backdrop-filter: blur(18px) saturate(1.35);
 }
-.home-search-optic::before {
-  content: '';
+html[data-ui-liquid='on'] div[data-sheet-entry='search'] > [role='dialog'] { box-shadow: none; }
+.home-search-optic {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  z-index: -2;
+  pointer-events: none;
+  z-index: -1;
 }
 .glass-sheet-optic {
   --glass-tint: var(--lg-fog);
@@ -206,15 +207,15 @@ html[data-ui-liquid='on'] .weather-scroll :is(.weather-hourly,.weather-forecast)
 html[data-ui-liquid='on'] .weather-hourly > div { overscroll-behavior-x: contain; }
 @media (prefers-reduced-motion: no-preference) {
   .glass-sheet-grip { transition: opacity .14s ease-out; }
-  .glass-sheet-optic ~ * .sheet-dismiss { transition: scale .28s var(--lg-ease-spring); }
-  .glass-sheet-optic ~ * .sheet-dismiss:active { scale: .88; }
+  :is(.glass-sheet-optic, .home-search-optic) ~ * .sheet-dismiss { transition: scale .28s var(--lg-ease-spring); }
+  :is(.glass-sheet-optic, .home-search-optic) ~ * .sheet-dismiss:active { scale: .88; }
 }
 html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] .glass-sheet-shade {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] div[data-sheet-entry]:not([data-sheet-entry='search']) > [role='dialog'],
-html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] .home-search-optic::before {
+html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] .home-search-optic {
   background: var(--lg-dock-still);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;

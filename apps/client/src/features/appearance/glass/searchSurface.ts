@@ -71,16 +71,31 @@ export function openSearchFrames(
   const near = edge + 'px'
   const far = 'calc(100% - ' + (end.height - edge) + 'px)'
   const origin = 'inset(' + [up ? far : near, inset + 'px', up ? near : far, inset + 'px'].join(' ') + ' round 28px)'
-  const open = 'inset(0px 0px 0px 0px round 28px)'
+  // Blur and clip the glass itself, never a descendant of an already
+  // clipped panel. The keyboard and caret stay on an unscaled input row.
+  const face = panel.querySelector<HTMLElement>('.home-search-optic')!
+  const grip = panel.querySelector<HTMLElement>('.glass-sheet-grip')
+  const final = released || 'translate3d(0,0,0)'
+  const radius = up ? '28px 28px 0 0' : '0 0 28px 28px'
+  const closed = up ? '100% 0 0' : '0 0 100%'
   animations.push(panel.animate([
-    { transform, clipPath: origin },
-    ...released ? [] : [{ transform: 'translate3d(0,' + (up ? -2 : 2) + 'px,0)', clipPath: open, offset: .84 }],
-    { transform: released || 'translate3d(0,0,0)', clipPath: 'inset(-40px -40px -40px -40px round 68px)' }
+    { transform },
+    ...released ? [] : [{ transform: 'translate3d(0,' + (up ? -2 : 2) + 'px,0)', offset: .84 }],
+    { transform: final }
+  ], options))
+  animations.push(face.animate([
+    { clipPath: origin },
+    { clipPath: 'inset(0px round 28px)', offset: .84 },
+    { clipPath: 'inset(-40px round 68px)' }
   ], options))
   animations.push(body.animate([
-    { opacity: 0, transform: 'translateY(' + (up ? 10 : -10) + 'px)' },
-    { opacity: 0, offset: .1 },
-    { opacity: 1, transform: 'translateY(0)' }
+    { opacity: 0, clipPath: 'inset(' + closed + ' round ' + radius + ')' },
+    { opacity: 0, offset: .25 },
+    { opacity: 1, clipPath: 'inset(0px round ' + radius + ')', offset: .84 },
+    { opacity: 1, clipPath: 'inset(0px round ' + radius + ')' }
+  ], options))
+  if (grip) animations.push(grip.animate([
+    { opacity: 0 }, { opacity: 0, offset: up ? .84 : .35 }, { opacity: 1 }
   ], options))
   const dismiss = row.querySelector('.home-search-dismiss')
   if (dismiss) animations.push(dismiss.animate([

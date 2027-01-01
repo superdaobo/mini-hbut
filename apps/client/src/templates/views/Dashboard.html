@@ -320,6 +320,7 @@
                   :aria-label="t('appCenter.searchClearAria')"
                   class="home-search-clear absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600"
                   type="button"
+                  @pointerdown.prevent
                   @click="clearHomeSearchQuery"
                 >
                   <i class="fas fa-times text-xs"></i>

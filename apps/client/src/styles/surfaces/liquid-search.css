@@ -167,7 +167,21 @@ html[data-ui-liquid='on'] .home-search-overlay .home-answer-chips .is-context::b
   outline: 2px solid var(--lg-dock-active);
   outline-offset: -3px;
 }
+@keyframes search-suggest {
+  from { opacity: 0; translate: 0 var(--chip-origin, -5px); scale: .88; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
 @media (prefers-reduced-motion: no-preference) {
+  [data-search-edge='bottom'] .home-answer-chips { --chip-origin: 5px; }
+  .home-search-optic ~ * .home-search-clear i {
+    animation: search-suggest .2s var(--lg-ease-spring);
+  }
+  .home-search-optic ~ * .home-answer-chips button {
+    animation: search-suggest .25s var(--lg-ease-spring) backwards;
+  }
+  .home-search-optic ~ * .home-answer-chips button:nth-child(2) { animation-delay: .03s; }
+  .home-search-optic ~ * .home-answer-chips button:nth-child(3) { animation-delay: .06s; }
+  .home-search-optic ~ * .home-answer-chips button:nth-child(n+4) { animation-delay: .09s; }
   .home-search-optic ~ * :is(.home-answer-chips button,.home-search-item) {
     transition: scale .28s var(--lg-ease-spring);
   }
