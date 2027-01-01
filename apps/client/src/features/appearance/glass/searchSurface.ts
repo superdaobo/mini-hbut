@@ -37,7 +37,7 @@ export function observeSearchSize(el: HTMLElement, button: HTMLElement | undefin
 }
 
 // 搜索框的高度和阴影同时展开，不缩放文字。只有结果和周围的景深需要淡入。
-export function openSearchFrames(el: Element, panel: HTMLElement, start: DOMRect, options: KeyframeAnimationOptions, animations: Animation[]) {
+export function openSearchFrames(el: Element, panel: HTMLElement, start: DOMRect, options: KeyframeAnimationOptions, animations: Animation[], released: string) {
   const up = el.getAttribute('data-search-edge') === 'bottom'
   const row = panel.querySelector<HTMLElement>('.home-search-field')!
   const body = panel.querySelector<HTMLElement>('.home-search-content')!
@@ -51,8 +51,8 @@ export function openSearchFrames(el: Element, panel: HTMLElement, start: DOMRect
   const inset = narrow ? (end.width - start.width) / 2 : 0
   animations.push(panel.animate([
     { height: end.height + 'px', transform, clipPath: 'inset(-40px ' + inset + 'px round 28px)' },
-    { height, transform: 'translate3d(0,' + (up ? -2 : 2) + 'px,0)', clipPath: 'inset(-40px round 28px)', offset: .85 },
-    { height, transform: 'translate3d(0,0,0)', clipPath: 'inset(-40px round 28px)' }
+    ...released ? [] : [{ height, transform: 'translate3d(0,' + (up ? -2 : 2) + 'px,0)', clipPath: 'inset(-40px round 28px)', offset: .85 }],
+    { height, transform: released || 'translate3d(0,0,0)', clipPath: 'inset(-40px round 28px)' }
   ], options))
   animations.push(body.animate([
     { opacity: 0, transform: 'translateY(' + (up ? 10 : -10) + 'px)' },

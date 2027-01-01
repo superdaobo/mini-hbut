@@ -40,14 +40,14 @@ html[data-ui-liquid='on'] .home-search-overlay .home-search-sheet .home-search-f
   height: 54px;
   border: 0;
 }
-.home-search-optic + .home-search-field::after {
+.home-search-optic ~ .home-search-field::after {
   content: '';
   position: absolute;
   inset: auto 20px 0;
   height: 1px;
   background: var(--search-line);
 }
-[data-search-edge='bottom'] .home-search-optic + .home-search-field::after { inset-block: 0 auto; }
+[data-search-edge='bottom'] .home-search-optic ~ .home-search-field::after { inset-block: 0 auto; }
 html[data-ui-liquid='on'] .home-search-field .home-search-editor {
   padding-block: 0;
   height: 44px;

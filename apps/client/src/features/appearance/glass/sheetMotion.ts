@@ -2,6 +2,7 @@ import { computed, onDeactivated, onScopeDispose, watch, type Ref, type Transiti
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
 import { openSearchFrames, observeSearchSize } from './searchSurface'
 import { usePanelGlass } from './useGlassKit'
+import { attachSheetPull, takePull } from './sheetPull'
 
 type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
 const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max))
@@ -77,7 +78,7 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
     const panel = el.querySelector<HTMLElement>('[role="dialog"]')
     const isSearch = el.getAttribute('data-sheet-entry') === 'search'
     const surface = el.querySelector<HTMLElement>('.glass-sheet-optic')
-    if (!close && surface && el instanceof HTMLElement) {
+    if (!close && panel && surface && el instanceof HTMLElement) {
       release(el)
       const sizing = isSearch ? observeSearchSize(el, button || undefined, settings.motionScale) : undefined
       if (button) {
@@ -85,6 +86,7 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
         lifted.set(button, el)
       }
       const dispose = mount(surface)
+      const detach = attachSheetPull(panel, settings.motionScale)
       layers.set(el, () => {
         // 连续开关时，旧面板不得提前显示已被新面板接管的入口。
         if (button && lifted.get(button) === el) {
@@ -92,6 +94,7 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
           lifted.delete(button)
         }
         sizing?.()
+        detach?.()
         dispose()
       })
     }
@@ -101,6 +104,7 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
     const start = button.getBoundingClientRect()
     if (!start.width || !start.height || start.bottom < 0 || start.top > innerHeight) return done()
     el.setAttribute('data-lg-opening', close ? 'out' : 'in')
+    const released = close ? takePull(panel) : ''
     const sheet = panel.getBoundingClientRect()
     if (!sheet.width || !sheet.height) {
       cancel(el)
@@ -126,12 +130,12 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
     }
     try {
       if (isSearch) {
-        openSearchFrames(el, panel, start, options, animations)
+        openSearchFrames(el, panel, start, options, animations, released)
       } else {
         animations.push(panel.animate([
           { clipPath: origin, transform: 'translate3d(' + dx + 'px,' + dy + 'px,0)' },
-          { clipPath: open, transform: 'translate3d(0,' + (dy < 0 ? 2 : -2) + 'px,0)', offset: .84 },
-          { clipPath: open, transform: 'translate3d(0,0,0)' }
+          ...released ? [] : [{ clipPath: open, transform: 'translate3d(0,' + (dy < 0 ? 2 : -2) + 'px,0)', offset: .84 }],
+          { clipPath: open, transform: released || 'translate3d(0,0,0)' }
         ], options))
         animations.push(el.animate([{ opacity: 0 }, { opacity: 1, offset: .46 }, { opacity: 1 }], options))
       }

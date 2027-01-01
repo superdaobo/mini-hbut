@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { sheetGeometry } from './sheetMotion'
 import { searchOrigin } from './searchSurface'
+import { shouldDismiss } from './sheetPull'
+
+describe('sheet grip', () => {
+  it('settles on a short or upward pull, dismisses on a long pull or deliberate flick', () => {
+    expect(shouldDismiss(20, 16, 210)).toBe(false)
+    expect(shouldDismiss(-110, 80, 220)).toBe(false)
+    expect(shouldDismiss(48, 480, 210)).toBe(false)
+    expect(shouldDismiss(48, 55, 500)).toBe(true)
+    expect(shouldDismiss(110, 420, 720)).toBe(true)
+  })
+})
 
 describe('glass sheet origins', () => {
   const sheet = { left: 16, top: 68, width: 358, height: 510 }
