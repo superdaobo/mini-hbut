@@ -78,6 +78,12 @@ function Surface({ host, selection }: { host: HTMLElement, selection?: string })
     const canvas = host.querySelector(':scope > canvas[aria-hidden]')
     if (canvas) host.prepend(canvas)
   }, [host])
+  // 像 GlassSearch 一样，面板沿搜索框的边缘长出。折射厚度取决于输入行，
+  // 不随结果数量放大。查询、快捷回答和隐私状态仍由 Vue 管理。
+  if (host.classList.contains('home-search-optic')) {
+    return createPortal(<GlassLayer surface="liquid" restHeight={54} swell={false}
+      tint={0.48} blur={18} optics={clearOptics} backdrop=".app-viewport" />, host)
+  }
   return createPortal(selection === undefined
     ? <GlassLayer surface={overPhoto ? 'clear' : 'liquid'} look={overPhoto ? { adaptive: true } : undefined}
         tint={overContent ? 0.16 : 0.06} blur={overContent ? 7 : 0} optics={clearOptics} backdrop=".app-viewport" />

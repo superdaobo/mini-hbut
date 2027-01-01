@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { sheetGeometry } from './sheetMotion'
+import { searchOrigin } from './searchSurface'
 
 describe('glass sheet origins', () => {
   const sheet = { left: 16, top: 68, width: 358, height: 510 }
+  it('grows away from the input without moving it to another edge', () => {
+    const top = { top: 110, bottom: 158, height: 48 }
+    const bottom = { top: 490, bottom: 538, height: 48 }
+    expect(searchOrigin(top, 844, false)).toEqual({ up: false, y: 134 })
+    expect(searchOrigin(bottom, 844, false)).toEqual({ up: true, y: 514 })
+    expect(searchOrigin(top, 844, true)).toEqual({ up: true, y: 844 })
+  })
+
+  it('keeps shortcut search on screen when the trigger is scrolled away', () => {
+    expect(searchOrigin(null, 600, false)).toEqual({ up: false, y: 0 })
+    expect(searchOrigin({ top: -110, bottom: -62, height: 48 }, 600, false)).toEqual({ up: false, y: 0 })
+  })
   it('lines up the leading edge of a search field without stretching the content', () => {
     const search = { left: 16, top: 408, width: 358, height: 46 }
     expect(sheetGeometry(search, sheet, false)).toEqual({

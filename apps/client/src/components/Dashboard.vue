@@ -24,7 +24,7 @@ import HomeServiceIcon from '../features/home/HomeServiceIcon.vue'
 import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../features/home/homeCatalog'
 import { readStoredSemesterMeta as readCachedScheduleMeta } from '../utils/semester.js'
 import { readScheduleLockDetail, updateStoredScheduleMeta } from '../utils/schedule_prefetch.js'
-import { useUiSettings } from '../utils/ui_settings'
+import { useLiquidGlassState, useUiSettings } from '../utils/ui_settings'
 import { useDashboardBackground } from '../utils/home_backgrounds'
 import { buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
 import { getTemperatureColor, getTemperatureRangeStyle } from '../utils/weather_visuals'
@@ -209,6 +209,7 @@ const {
 } = useHomeNoticeCenter(props, emit, sessionStatusVisual, sessionDetailOpen)
 
 const uiSettings = useUiSettings()
+const liquid = useLiquidGlassState()
 const homeLayout = computed(() => props.isLoggedIn ? uiSettings.homeLayout : 'compact')
 const backgroundRoot = ref(null)
 const sheetMotion = useSheetMotion(backgroundRoot)
@@ -853,7 +854,7 @@ const extraShortcuts = computed(() => {
 })
 const searchDisplaySections = computed(() => {
   if (homeSearchHasQuery.value) return resultSections.value
-  if (pocketMode.value || !extraShortcuts.value.length) return []
+  if (pocketMode.value || liquid.active || !extraShortcuts.value.length) return []
   return [{ title: t('home.search.frequent'), items: extraShortcuts.value }]
 })
 const chooseAnswerChip = (chip) => {

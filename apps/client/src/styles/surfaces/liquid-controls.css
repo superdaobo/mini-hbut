@@ -115,7 +115,7 @@ html[data-ui-appearance='liquid-glass'] .t-modal__overlay .t-modal__close {
   height: 2.5rem;
   border-radius: 50%;
 }
-html[data-ui-appearance='liquid-glass'] .home-search-sheet .home-answer-chips button {
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] .home-search-sheet .home-answer-chips button {
   min-height: 2.625rem;
   padding-inline: .95rem;
 }

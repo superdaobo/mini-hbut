@@ -293,18 +293,20 @@
         :class="{ 'is-pocket': pocketMode }"
         @click.self="closeHomeSearch"
       >
+        <div v-if="liquid.active" class="home-search-shade" aria-hidden="true"></div>
         <div class="home-search-sheet w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden" :class="{ 'animate-scale-in': !sheetMotion.onEnter }" role="dialog" aria-modal="true" :aria-label="t('home.search.aria')">
+          <div v-if="liquid.active" class="home-search-optic" aria-hidden="true"></div>
           <div class="home-search-field px-4 pt-4 pb-3 border-b border-gray-100">
             <div class="flex items-center gap-2">
               <div class="relative flex-1">
-                <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true"></i>
                 <input
                   ref="homeSearchInputRef"
                   v-model="homeSearchQuery"
                   :aria-label="t('home.search.aria')"
-                  class="w-full bg-gray-50 rounded-2xl py-3 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100 text-gray-800"
+                  class="home-search-editor w-full bg-gray-50 rounded-2xl py-3 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100 text-gray-800"
                   :class="homeSearchQuery ? 'pr-9' : 'pr-2'"
-                  :placeholder="t('home.search.modalPlaceholder')"
+                  :placeholder="t(liquid.active && isLoggedIn && homeTitles.has('electricity') ? 'home.agenda.search' : 'home.search.modalPlaceholder')"
                   type="search"
                   enterkeyhint="search"
                   autocomplete="off"
@@ -313,7 +315,7 @@
                 <button
                   v-if="homeSearchQuery"
                   :aria-label="t('appCenter.searchClearAria')"
-                  class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                  class="home-search-clear absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600"
                   type="button"
                   @click="clearHomeSearchQuery"
                 >
@@ -321,23 +323,29 @@
                 </button>
               </div>
               <button
-                class="px-3 h-10 rounded-xl text-sm font-medium text-gray-500 hover:bg-gray-50"
+                class="home-search-dismiss px-3 h-10 rounded-xl text-sm font-medium text-gray-500 hover:bg-gray-50"
                 type="button"
+                :aria-label="t('home.common.cancel')"
                 @click="closeHomeSearch"
               >
-                {{ t('home.common.cancel') }}
+                <i v-if="liquid.active" aria-hidden="true" class="fas fa-times"></i>
+                <template v-else>{{ t('home.common.cancel') }}</template>
               </button>
             </div>
           </div>
 
           <div ref="homeSearchContentRef" class="home-search-content max-h-[68vh] overflow-y-auto px-4 py-4">
-            <div v-if="!homeSearchHasQuery && (answerChips.length || (pocketMode && extraShortcuts.length))" class="home-answer-chips"
+            <div class="home-search-results">
+            <div v-if="!homeSearchHasQuery && (answerChips.length || ((pocketMode || liquid.active) && extraShortcuts.length))" class="home-answer-chips"
                  role="group" :aria-label="t('home.answer.ask')">
-              <button v-for="chip in answerChips" data-lg-touch :key="chip.id" type="button"
+              <button v-for="chip in answerChips" :data-lg-touch="liquid.active ? undefined : ''" :key="chip.id" type="button"
                       :class="{ 'is-context': chip.id === 'agenda-question' }"
-                      @click="chooseAnswerChip(chip)">{{ chip.label }}</button>
-              <template v-if="pocketMode">
-                <button v-for="item in extraShortcuts" data-lg-touch :key="item.id" type="button"
+                      @click="chooseAnswerChip(chip)">
+                <i v-if="liquid.active && chip.id === 'agenda-question'" class="fas fa-clock" aria-hidden="true"></i>
+                {{ chip.label }}
+              </button>
+              <template v-if="pocketMode || liquid.active">
+                <button v-for="item in extraShortcuts" :data-lg-touch="liquid.active ? undefined : ''" :key="item.id" type="button"
                         @click="selectHomeSearchItem(item)">{{ item.title }}</button>
               </template>
             </div>
@@ -349,7 +357,7 @@
                 <button
                   v-for="item in section.items"
                   :key="`${item.type}:${item.id}`"
-                  class="w-full flex items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-gray-50 transition-colors"
+                  class="home-search-item w-full flex items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-gray-50 transition-colors"
                   type="button"
                   @click="selectHomeSearchItem(item)"
                 >
@@ -372,6 +380,7 @@
                 <i class="fas fa-search"></i>
               </div>
               <p class="mt-3 text-sm text-gray-400">{{ t('home.search.noResults') }}</p>
+            </div>
             </div>
           </div>
         </div>

@@ -96,6 +96,14 @@ function useVisibleKit() {
   }
 }
 
+// Teleport 的离场比指令的 beforeUnmount 晚。让材质和过渡共用同一个生命周期。
+export function usePanelGlass() {
+  const { renderer, fail } = useVisibleKit()
+  return (host: HTMLElement) => watch(renderer, (kit, _, cleanup) => {
+    if (kit) cleanup(kit.mountSurface(host, fail))
+  }, { immediate: true, flush: 'post' })
+}
+
 // Restrict DOM sampling to opted-in controls. Their contents are still Vue nodes.
 export function useGlassSurface(): ObjectDirective<HTMLElement> {
   const context = useVisibleKit()

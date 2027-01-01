@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, type Ref, type TransitionProps } from 'vue'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
+import { openSearchFrames, useSearchSurface } from './searchSurface'
 
 type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
 const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max))
@@ -26,6 +27,7 @@ const anchors: Record<string, string> = {
 export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
   const liquid = useLiquidGlassState()
   const settings = useUiSettings()
+  const search = useSearchSurface()
   const runs = new Map<Element, { animations: Animation[], done: () => void }>()
   const cancel = (el: Element) => {
     runs.get(el)?.animations.forEach(a => a.cancel())
@@ -55,6 +57,8 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
       ? Array.from(dashboard.value.querySelectorAll<HTMLElement>(trigger)).find(el => el.getClientRects().length)
       : null
     const panel = el.querySelector<HTMLElement>('[role="dialog"]')
+    const isSearch = el.getAttribute('data-sheet-entry') === 'search'
+    if (isSearch && !close) search.show(el, button || undefined, settings.motionScale)
     if (!button?.isConnected || !panel?.animate || document.hidden ||
         document.documentElement.dataset.uiLiquidPerf === 'balanced' ||
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return done()
@@ -73,7 +77,7 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
     const options: KeyframeAnimationOptions = {
       duration: Math.round((close ? 215 : 345) * settings.motionScale),
       direction: close ? 'reverse' : 'normal',
-      easing: close ? 'cubic-bezier(.24,.68,.32,1)' : 'cubic-bezier(.26,.84,.3,1)',
+      easing: close ? 'cubic-bezier(.68,0,.76,.32)' : 'cubic-bezier(.26,.84,.3,1)',
       fill: 'both'
     }
     const animations: Animation[] = []
@@ -85,12 +89,16 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
       run.done()
     }
     try {
-      animations.push(panel.animate([
-        { clipPath: origin, transform: 'translate3d(' + dx + 'px,' + dy + 'px,0)' },
-        { clipPath: open, transform: 'translate3d(0,' + (dy < 0 ? 2 : -2) + 'px,0)', offset: .84 },
-        { clipPath: open, transform: 'translate3d(0,0,0)' }
-      ], options))
-      animations.push(el.animate([{ opacity: 0 }, { opacity: 1, offset: .46 }, { opacity: 1 }], options))
+      if (isSearch) {
+        openSearchFrames(el, panel, start, options, animations)
+      } else {
+        animations.push(panel.animate([
+          { clipPath: origin, transform: 'translate3d(' + dx + 'px,' + dy + 'px,0)' },
+          { clipPath: open, transform: 'translate3d(0,' + (dy < 0 ? 2 : -2) + 'px,0)', offset: .84 },
+          { clipPath: open, transform: 'translate3d(0,0,0)' }
+        ], options))
+        animations.push(el.animate([{ opacity: 0 }, { opacity: 1, offset: .46 }, { opacity: 1 }], options))
+      }
       Promise.all(animations.map(a => a.finished)).then(finish, finish)
     } catch {
       // Some older WebViews expose animate() but reject the inset keyframes.
@@ -101,12 +109,16 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
     css: false,
     onEnter: (el, done) => animate(el, false, done),
     onLeave: (el, done) => animate(el, true, done),
+    onAfterLeave: search.hide,
     onEnterCancelled(el) {
       // Vue calls onLeave synchronously for a reversal. Clean up if it
       // simply discarded the entering component (e.g. a route change).
       const entering = runs.get(el)
       queueMicrotask(() => {
-        if (runs.get(el) === entering && el.getAttribute('data-lg-opening') === 'in') cancel(el)
+        if (runs.get(el) === entering && el.getAttribute('data-lg-opening') === 'in') {
+          cancel(el)
+          search.hide(el)
+        }
       })
     },
     onLeaveCancelled: cancel

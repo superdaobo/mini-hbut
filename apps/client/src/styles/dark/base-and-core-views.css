@@ -265,7 +265,7 @@ html.dark .shadow-sm {
 
 /* ─── 输入框 / Select（排除 Codex 校园助手透明输入控件） ─── */
 html.dark:not([data-ui-liquid='on']) input:not(.cdx-search-input):not(.cdx-edit-input):not(.cdx-title-input),
-html.dark[data-ui-liquid='on'] input:not(.home-search-pill):not(.lg-pill):not(.cdx-search-input):not(.cdx-edit-input):not(.cdx-title-input),
+html.dark[data-ui-liquid='on'] input:not(.home-search-pill):not(.lg-pill):not(.home-search-editor):not(.cdx-search-input):not(.cdx-edit-input):not(.cdx-title-input),
 html.dark select,
 html.dark textarea:not(.cdx-textarea) {
   background-color: var(--ui-surface-card) !important;
