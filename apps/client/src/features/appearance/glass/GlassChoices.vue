@@ -57,7 +57,9 @@ function move(event: KeyboardEvent) {
   isolation: isolate;
   touch-action: pan-y;
 }
-.glass-choices[data-glass-moving] > button:active {
+/* A touch drag can start while the last keyboard choice still owns focus.
+   Show one moving indicator, then restore the keyboard ring on release. */
+.glass-choices[data-glass-traveling] > button:is(:active, :focus-visible) {
   outline: none;
 }
 .glass-choices [data-glass-highlight] {
