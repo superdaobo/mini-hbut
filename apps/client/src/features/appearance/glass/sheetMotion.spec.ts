@@ -39,11 +39,11 @@ describe('motion follows the kind of action', () => {
   it('drops a value menu below the selected value unless it needs the upper space', () => {
     const button = { left: 220, top: 340, width: 96, height: 44 }
     expect(pickerPosition(button, 3, false, 640, 206))
-      .toMatchObject({ compact: true, above: false, top: 392 })
+      .toMatchObject({ compact: true, above: false, top: 396 })
     expect(pickerPosition(button, 3, false, 640, 290))
-      .toMatchObject({ compact: true, above: true, bottom: 308 })
+      .toMatchObject({ compact: true, above: true, bottom: 312 })
     expect(pickerPosition({ ...button, top: 130 }, 3, false, 340, 206))
-      .toMatchObject({ compact: true, above: false, top: 182 })
+      .toMatchObject({ compact: true, above: false, top: 186 })
   })
 })
 

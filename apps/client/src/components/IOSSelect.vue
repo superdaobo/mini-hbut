@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
     </select>
 
     <button
-      v-glass="glass && !valueOnly"
+      v-glass="glass && (valueOnly ? 'stretch' : true)"
       type="button"
       class="ios26-select-trigger"
       data-lg-touch
@@ -291,12 +291,15 @@ onBeforeUnmount(() => {
           <GlassSheetFace v-if="pickerMotion?.onEnter" :no-grip="valueOnly" />
           <div v-else-if="!valueOnly" class="ios26-select-handle" />
           <div v-if="!valueOnly" class="ios26-select-title">{{ dialogTitle }}</div>
-          <div class="ios26-select-list" :class="{ 'value-grid': grid }" @keydown="moveInChoices">
+          <div class="ios26-select-list" data-glass-list :class="{ 'value-grid': grid }" @keydown="moveInChoices">
             <button
-              v-for="option in visibleOptions"
+              v-for="(option, index) in visibleOptions"
               :key="option.key"
               type="button"
               class="ios26-select-item"
+              data-glass-item
+              :data-disabled="option.disabled ? '' : undefined"
+              :style="valueOnly ? { '--glass-i': index } : undefined"
               :value="option.value"
               :aria-label="grid ? option.label : undefined"
               :class="{

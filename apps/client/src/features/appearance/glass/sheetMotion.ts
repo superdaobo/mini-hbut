@@ -2,8 +2,9 @@ import { computed, onDeactivated, onScopeDispose, watch, type Ref, type Transiti
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
 import { openSearchFrames, observeSearchSize } from './searchSurface'
 import { openDialog, openFromControl, placePicker, sheetAction } from './sheetFrames'
-import { usePanelGlass } from './useGlassKit'
+import { showGlassPopup, usePanelGlass } from './useGlassKit'
 import { attachSheetPull, takePull } from './sheetPull'
+import { rewind, stretchMs, stretchPicker } from './pickerMotion'
 
 type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
 const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max))
@@ -106,8 +107,9 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       window.clearTimeout(opening.timer)
       el.setAttribute('data-lg-opening', 'out')
       try {
-        opening.animations.forEach(a => a.reverse())
-        follow(el, opening.animations, elapsed, done)
+        const pace = el.hasAttribute('data-picker-attached') ? rewind : 1
+        opening.animations.forEach(a => { a.playbackRate = -pace; a.play() })
+        follow(el, opening.animations, elapsed / pace, done)
       } catch {
         cancel(el)
         done()
@@ -122,6 +124,17 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
     const isSearch = action === 'search'
     const motionScale = settings.visualEffects === 'reduced' ? 0 : settings.motionScale
     const surface = el.querySelector<HTMLElement>('.glass-sheet-optic')
+    const animated = !!motionScale && !document.hidden &&
+      !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (close && panel?.hasAttribute('data-glass-popup')) {
+      delete panel.dataset.open
+      panel.dataset.endingStyle = ''
+      el.setAttribute('data-lg-opening', 'out')
+      // The kit finishes the hold when both halves have joined again.
+      const hold = panel.querySelector('[data-glass-hold]')?.getAnimations() ?? []
+      if (animated && hold.length) return follow(el, hold, 650, done)
+      return done()
+    }
     if (!close && panel && surface && el instanceof HTMLElement) {
       release(el)
       const sizing = isSearch ? observeSearchSize(el, button ?? undefined, motionScale) : undefined
@@ -137,7 +150,8 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
         lifted.set(button, el)
       }
       const detach = attachSheetPull(panel, motionScale)
-      let unmount: (() => void) | undefined
+      let unmount = animated && button && el.hasAttribute('data-picker-attached')
+        ? showGlassPopup(button, panel) : undefined
       // Native backdrop is live immediately. A GL snapshot taken while the
       // sheet is travelling is both expensive and sampled at the wrong spot.
       const enhance = () => {
@@ -155,9 +169,9 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
         unmount?.()
       }
       layers.set(el, { dispose, enhance })
+      if (unmount) return done()
     }
-    if (!panel?.animate || !motionScale || document.hidden ||
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return done()
+    if (!panel?.animate || !animated) return done()
     el.setAttribute('data-lg-opening', close ? 'out' : 'in')
     const released = close ? takePull(panel) : ''
     const sheet = panel.getBoundingClientRect()
@@ -173,11 +187,13 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       : panel.querySelector<HTMLElement>('.home-search-field')?.getBoundingClientRect()
         ?? { left: sheet.left, top: sheet.top + 8, width: sheet.width, height: Math.min(sheet.height, 54) }
     const fromBottom = el.classList.contains('is-pocket') || el.hasAttribute('data-picker-up')
-    const duration = Math.round((close ? 215 : action === 'dialog' ? 310 : 345) * motionScale)
+    const stretch = button && el.hasAttribute('data-picker-attached')
+    const ms = stretch ? stretchMs / (close ? rewind : 1) : close ? 215 : action === 'dialog' ? 310 : 345
+    const duration = Math.round(ms * motionScale)
     const options: KeyframeAnimationOptions = {
       duration,
       direction: close ? 'reverse' : 'normal',
-      easing: close ? 'cubic-bezier(.68,0,.76,.32)' : 'cubic-bezier(.26,.84,.3,1)',
+      easing: stretch ? 'linear' : close ? 'cubic-bezier(.68,0,.76,.32)' : 'cubic-bezier(.26,.84,.3,1)',
       fill: 'both'
     }
     const animations: Animation[] = []
@@ -187,10 +203,10 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       } else {
         const motion = { options, animations, released, close }
         if (action === 'dialog') openDialog(panel, motion)
-        else {
-          const origin = el.hasAttribute('data-picker-attached') ? pickerEdge(start, fromBottom) : start
-          openFromControl(el, panel, sheetGeometry(origin, sheet, fromBottom), motion)
-        }
+        else if (stretch) {
+          const edge = pickerEdge(start, fromBottom)
+          stretchPicker(el, panel, button, sheetGeometry(edge, sheet, fromBottom), options, animations)
+        } else openFromControl(el, panel, sheetGeometry(start, sheet, fromBottom), motion)
         const shade = el.querySelector('.glass-sheet-shade')
         if (shade) animations.push(shade.animate([{ opacity: 0 }, { opacity: 1 }], options))
       }

@@ -16,7 +16,7 @@ export function sheetAction(entry: string) {
 }
 
 export function pickerPosition(button: Bounds, count: number, grid: boolean, height: number, menuHeight = 0) {
-  const gap = 8
+  const gap = menuHeight ? 12 : 8
   const before = button.top - gap
   const after = height - button.top - button.height - gap
   // A value menu drops down first. Use the room above only if the list won't fit.
@@ -94,21 +94,6 @@ export function openFromControl(
   const translate = (x: number, y: number) => 'translate3d(' + x + 'px,' + y + 'px,0)'
   const frames: Keyframe[] = [{ clipPath: collapsed, transform: translate(dx, dy) }]
   const up = el.hasAttribute('data-picker-up')
-  const attached = el.hasAttribute('data-picker-attached')
-  if (attached) {
-    // The near edge stays connected to the control while the far edge
-    // stretches away. Release the near edge and settle on the chosen side.
-    const opening = insets.map((n, i) => n * (i % 2 ? .15 : .52) + 'px')
-    frames.push({ clipPath: 'inset(' + opening.join(' ') + ' round 24px)', transform: translate(dx * .25, dy * .58), offset: .34 })
-    const neck = el.querySelector('.ios26-select-neck')
-    if (neck) animations.push(neck.animate([
-      { opacity: 0, transform: 'scaleX(.55)' },
-      { opacity: 1, transform: 'scaleX(1)', offset: .21 },
-      { opacity: 1, transform: 'scaleX(.72)', offset: .47 },
-      { opacity: 0, transform: 'scaleX(.08)', offset: .72 },
-      { opacity: 0, transform: 'scaleX(0)' }
-    ], options))
-  }
   if (!released && !close) {
     const recoil = action === 'drawer' ? 2 : action === 'select' ? (up ? -4 : 4) : (dy < 0 ? 4 : -4)
     frames.push({ clipPath: full, transform: translate(0, recoil), offset: .8 })
@@ -117,12 +102,7 @@ export function openFromControl(
   animations.push(panel.animate(frames, options))
 
   if (action === 'select') {
-    if (attached) {
-      const items = panel.querySelectorAll('.ios26-select-item')
-      reveal(items, options, animations, up ? 6 : -6, .48 / items.length)
-    } else {
-      reveal(panel.querySelectorAll('.ios26-select-list, .week-picker-grid'), options, animations, up ? 6 : -6)
-    }
+    reveal(panel.querySelectorAll('.ios26-select-list, .week-picker-grid'), options, animations, up ? 6 : -6)
   } else if (action === 'popover') {
     reveal(panel.querySelectorAll(':scope > .weather-scroll, :scope > .home-notice-list, :scope > .home-notice-head'), options, animations, -6)
   }

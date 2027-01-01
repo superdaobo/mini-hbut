@@ -5,6 +5,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { GlassTabBar, GlassTabBarPanel } from '../../../../vendor/liquid-glass/glass-tab-bar'
 import { GlassLayer } from '../../../../vendor/liquid-glass/glass-layer'
 import { GlassLens } from '../../../../vendor/liquid-glass/glass-lens'
+import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from '../../../../vendor/liquid-glass/glass-popup'
 import { GlassButton } from '../../../../vendor/liquid-glass/glass-button'
 import { getGlassEngine, type GlassPart } from '../../../../vendor/liquid-glass/engine'
 import { MAIN_TABS } from '../../../navigation/app_navigation'
@@ -21,16 +22,19 @@ type DockState = {
   select: (tab: LiquidTabKey) => void
 }
 
-// The dock's resting material and its moving lens use different shaders.
+// Keep the more expensive popup programs out of the dock's startup path.
 const programs = [['tab', 'lit', 'pass'], ['pass']] as const
+// The Vite adapter reads the kit's warm-up flags. Never ask the driver for
+// link status on a tap: that can wait seconds for an outstanding compiler.
+type PreparedEngine = NonNullable<ReturnType<typeof getGlassEngine>> & {
+  isPrepared?: (parts: readonly GlassPart[]) => boolean
+}
 export function prepareGlass() {
-  const engine = getGlassEngine()
-  if (!engine) return null
-  // glassOnDemand exposes only the status of the kit's own asynchronous warm-up.
-  const { isPrepared } = engine as typeof engine & { isPrepared?: (parts: readonly GlassPart[]) => boolean }
-  if (!isPrepared) return null
+  const engine = getGlassEngine() as PreparedEngine | null
+  const ready = engine?.isPrepared
+  if (!engine || !ready) return null
   programs.forEach(parts => engine.prepare(parts))
-  return () => programs.every(isPrepared)
+  return () => programs.every(ready)
 }
 
 // The colour belongs to the action, not to the lens. Soften the inner edge
@@ -100,6 +104,60 @@ function Surface({ host, selection }: { host: HTMLElement, selection?: string })
     ? <GlassLayer surface="liquid" tint={overContent ? 0.16 : 0.04} blur={overContent ? 10 : overPhoto ? 5 : 2}
         optics={clearOptics} backdrop={backdrop} />
     : <GlassLens surface="liquid" value={selection} />, host)
+}
+
+// The two canvases share one instance. Mount only the optics in portals:
+// the trigger, list, keyboard handling and model all stay with Vue.
+function Popup({ trigger, panel }: { trigger: HTMLElement, panel: HTMLElement | null }) {
+  const popup = useGlassPopup({ opening: 'stretch', surface: 'liquid' })
+  useLayoutEffect(() => {
+    for (const host of [trigger, panel]) {
+      const canvas = host?.querySelector(':scope > canvas[aria-hidden]')
+      if (canvas && host?.firstChild !== canvas) host?.prepend(canvas)
+    }
+  }, [trigger, panel])
+  return <>
+    {createPortal(<GlassPopupAnchor popup={popup} />, trigger)}
+    {panel && createPortal(<GlassPopupSurface popup={popup} />, panel)}
+  </>
+}
+
+export function mountPopup(trigger: HTMLElement, failed: () => void) {
+  const root = createRoot(document.createDocumentFragment(), { onUncaughtError: failed })
+  let current: HTMLElement | null = null
+  const render = (panel: HTMLElement | null) => {
+    current = panel
+    flushSync(() => root.render(<Popup trigger={trigger} panel={panel} />))
+  }
+  const reset = () => {
+    if (!current) return
+    delete current.dataset.glassPopup
+    delete current.dataset.open
+    delete current.dataset.endingStyle
+    current = null
+  }
+  trigger.dataset.glassHost = ''
+  render(null)
+  return {
+    show(panel: HTMLElement) {
+      const ready = (getGlassEngine() as PreparedEngine | null)?.isPrepared
+      if (current || !trigger.hasAttribute('data-glass-ready') ||
+          !ready?.(['frame', 'pass']) || !ready(['frame', 'blob'])) return
+      panel.dataset.glassPopup = ''
+      panel.dataset.open = ''
+      render(panel)
+      return () => {
+        if (current !== panel) return
+        reset()
+        render(null)
+      }
+    },
+    dispose() {
+      reset()
+      root.unmount()
+      delete trigger.dataset.glassHost
+    }
+  }
 }
 
 export function mountLens(host: HTMLElement, failed: () => void) {

@@ -127,6 +127,12 @@ export function usePanelGlass() {
   }, { immediate: true, flush: 'post' })
 }
 
+const popups = new WeakMap<HTMLElement, ReturnType<Kit['mountPopup']>>()
+
+export function showGlassPopup(trigger: HTMLElement, panel: HTMLElement) {
+  return popups.get(trigger)?.show(panel)
+}
+
 // Restrict DOM sampling to opted-in controls. Their contents are still Vue nodes.
 export function useGlassSurface(): ObjectDirective<HTMLElement> {
   const context = useVisibleKit()
@@ -137,7 +143,15 @@ export function useGlassSurface(): ObjectDirective<HTMLElement> {
       // portal would sample the page through both layers and expose its text.
       if (binding.value === false || el.closest('[data-sheet-entry]')) return
       const stop = watch(context.renderer, (runtime, _, cleanup) => {
-        if (runtime) cleanup(runtime.mountSurface(el, context.fail))
+        if (!runtime) return
+        if (binding.value === 'stretch') {
+          const popup = runtime.mountPopup(el, context.fail)
+          popups.set(el, popup)
+          cleanup(() => {
+            popups.delete(el)
+            popup.dispose()
+          })
+        } else cleanup(runtime.mountSurface(el, context.fail))
       }, { immediate: true, flush: 'post' })
       releases.set(el, stop)
     },
