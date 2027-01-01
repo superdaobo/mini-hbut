@@ -266,10 +266,10 @@ html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attach
   --sheet-dim: #1429440c;
 }
 html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attached]:not([data-picker-up]) {
-  padding-top: clamp(12px, var(--picker-top), 50vh);
+  padding-top: max(12px, var(--picker-top));
 }
 html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attached][data-picker-up] {
-  padding-bottom: clamp(12px, var(--picker-bottom), 50vh);
+  padding-bottom: max(12px, var(--picker-bottom));
 }
 html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attached] .ios26-select-sheet {
   width: min(100%, max(204px, var(--picker-width)));
@@ -340,6 +340,27 @@ html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-sele
   min-height: 48px;
   color: var(--lg-dock-active);
   border-color: var(--sheet-line);
+}
+/* The short bridge between the control and list pinches off as they separate. */
+.ios26-select-neck {
+  position: absolute;
+  right: calc(var(--picker-right) + var(--picker-width) * .5);
+  top: calc(var(--picker-top) - 12px);
+  width: min(112px, var(--picker-width) * .68);
+  height: 18px;
+  translate: 50% 0;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--lg-header);
+  box-shadow: inset 0 1px var(--lg-rim);
+  --neck-shape: radial-gradient(56% 54% at left, transparent 92%, #000 100%) left / 51% 100% no-repeat,
+                radial-gradient(56% 54% at right, transparent 92%, #000 100%) right / 51% 100% no-repeat;
+  -webkit-mask: var(--neck-shape);
+  mask: var(--neck-shape);
+}
+[data-picker-up] .ios26-select-neck {
+  top: auto;
+  bottom: calc(var(--picker-bottom) - 12px);
 }
 /* A short settings menu keeps the current value visible above the options.
    Leave a scrollable area on short landscape screens, even after a resize. */

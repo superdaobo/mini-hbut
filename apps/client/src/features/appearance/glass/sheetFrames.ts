@@ -49,7 +49,8 @@ export function placePicker(el: HTMLElement, panel: HTMLElement, button: HTMLEle
 // picker, but a long scroller or grid should be available as a single group.
 function reveal(parts: NodeListOf<Element>, options: KeyframeAnimationOptions, animations: Animation[], y: number, step = 0) {
   parts.forEach((part, i) => {
-    const hold = .12 + Math.min(i, 5) * step
+    const order = y > 0 ? parts.length - 1 - i : i
+    const hold = step ? .34 + order * step : .12
     animations.push(part.animate([
       { opacity: 0, transform: 'translateY(' + y + 'px)' },
       { opacity: 0, offset: hold },
@@ -99,6 +100,14 @@ export function openFromControl(
     // stretches away. Release the near edge and settle on the chosen side.
     const opening = insets.map((n, i) => n * (i % 2 ? .15 : .52) + 'px')
     frames.push({ clipPath: 'inset(' + opening.join(' ') + ' round 24px)', transform: translate(dx * .25, dy * .58), offset: .34 })
+    const neck = el.querySelector('.ios26-select-neck')
+    if (neck) animations.push(neck.animate([
+      { opacity: 0, transform: 'scaleX(.55)' },
+      { opacity: 1, transform: 'scaleX(1)', offset: .21 },
+      { opacity: 1, transform: 'scaleX(.72)', offset: .47 },
+      { opacity: 0, transform: 'scaleX(.08)', offset: .72 },
+      { opacity: 0, transform: 'scaleX(0)' }
+    ], options))
   }
   if (!released && !close) {
     const recoil = action === 'drawer' ? 2 : action === 'select' ? (up ? -4 : 4) : (dy < 0 ? 4 : -4)
@@ -109,7 +118,8 @@ export function openFromControl(
 
   if (action === 'select') {
     if (attached) {
-      reveal(panel.querySelectorAll('.ios26-select-item'), options, animations, up ? 6 : -6, .052)
+      const items = panel.querySelectorAll('.ios26-select-item')
+      reveal(items, options, animations, up ? 6 : -6, .48 / items.length)
     } else {
       reveal(panel.querySelectorAll('.ios26-select-list, .week-picker-grid'), options, animations, up ? 6 : -6)
     }

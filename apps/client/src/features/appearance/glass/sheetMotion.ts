@@ -21,6 +21,16 @@ export function sheetGeometry(start: Box, sheet: Box, fromBottom: boolean) {
   return { dx, dy, insets, radius: Math.min(width, height) / 2 }
 }
 
+// An attached list grows out of the near rim. Never frost over the button's label.
+export function pickerEdge(button: Box, above: boolean): Box {
+  const width = Math.min(button.width * .68, 112)
+  return {
+    left: button.left + (button.width - width) / 2,
+    top: above ? button.top - 3 : button.top + button.height - 5,
+    width, height: 8
+  }
+}
+
 const anchors: Record<string, string> = {
   search: '.home-search-pill, .pocket-search',
   weather: '.home-weather-pill',
@@ -177,7 +187,10 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       } else {
         const motion = { options, animations, released, close }
         if (action === 'dialog') openDialog(panel, motion)
-        else openFromControl(el, panel, sheetGeometry(start, sheet, fromBottom), motion)
+        else {
+          const origin = el.hasAttribute('data-picker-attached') ? pickerEdge(start, fromBottom) : start
+          openFromControl(el, panel, sheetGeometry(origin, sheet, fromBottom), motion)
+        }
         const shade = el.querySelector('.glass-sheet-shade')
         if (shade) animations.push(shade.animate([{ opacity: 0 }, { opacity: 1 }], options))
       }

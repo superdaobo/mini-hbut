@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sheetGeometry } from './sheetMotion'
+import { pickerEdge, sheetGeometry } from './sheetMotion'
 import { pickerPosition, sheetAction } from './sheetFrames'
 import { searchOrigin } from './searchSurface'
 import { shouldDismiss } from './sheetPull'
@@ -24,6 +24,16 @@ describe('motion follows the kind of action', () => {
     expect(pickerPosition(box, 3, false, 300).compact).toBe(false)
     expect(pickerPosition(box, 3, true, 640).compact).toBe(false)
     expect(pickerPosition(box, 20, false, 640).compact).toBe(false)
+  })
+
+  it('starts attached choices on the rim, clear of the current value', () => {
+    const value = { top: 200, left: 130, width: 100, height: 44 }
+    const above = pickerEdge(value, true)
+    const below = pickerEdge(value, false)
+    expect(above.left + above.width / 2).toBe(180)
+    expect(above.top + above.height).toBeLessThan(210)
+    expect(below.top).toBeGreaterThan(234)
+    expect(pickerEdge({ ...value, width: 360 }, false).width).toBe(112)
   })
 
   it('drops a value menu below the selected value unless it needs the upper space', () => {

@@ -286,6 +286,7 @@ onBeforeUnmount(() => {
         @click.self="closePicker"
       >
         <div v-if="pickerMotion?.onEnter" class="glass-sheet-shade" aria-hidden="true"></div>
+        <div v-if="pickerMotion?.onEnter" class="ios26-select-neck" aria-hidden="true"></div>
         <div :id="dialogId" ref="sheet" class="ios26-select-sheet" role="dialog" aria-modal="true" :aria-label="dialogTitle" @keydown.tab="cycleFocus">
           <GlassSheetFace v-if="pickerMotion?.onEnter" :no-grip="valueOnly" />
           <div v-else-if="!valueOnly" class="ios26-select-handle" />
