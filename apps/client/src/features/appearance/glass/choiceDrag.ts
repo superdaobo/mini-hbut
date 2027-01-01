@@ -28,13 +28,25 @@ export function attachChoiceDrag(host: HTMLElement, selected: Ref<string>, pace:
     const offset = bounds.left + host.clientLeft - host.scrollLeft
     let dragging = false
     let vertical = false
+    // 选中项原地浮起，按住其他项 100ms 才拾取。快点和纵向滚动保持原有语义。
+    const pickUp = () => {
+      if (!dragging && !vertical && origin.parentElement === host) {
+        lens.move(origin, origin, origin.offsetLeft + origin.offsetWidth / 2)
+      }
+    }
+    const timer = source === origin ? 0 : window.setTimeout(pickUp, 100)
+    if (source === origin) pickUp()
     const move = (event: PointerEvent) => {
       if (vertical) return
       if (!dragging) {
         const x = Math.abs(event.clientX - start.clientX)
         const y = Math.abs(event.clientY - start.clientY)
         if (Math.max(x, y) < 6) return
-        if (y > x) { vertical = true; return }
+        if (y > x) {
+          vertical = true
+          lens.move(source, active() ?? source)
+          return
+        }
         dragging = true
       }
       const point = Math.max(first.left + first.width / 2, Math.min(last.right - last.width / 2, event.clientX))
@@ -43,8 +55,10 @@ export function attachChoiceDrag(host: HTMLElement, selected: Ref<string>, pace:
     return {
       move,
       finish(end) {
+        window.clearTimeout(timer)
         if (end) move(end)
         if (!dragging) {
+          lens.move(source, active() ?? source)
           if (vertical) return true
           // After a flick, Android can send a quick follow-up tap with no
           // compatibility click. Handle this tap once, leave mouse and keys native.

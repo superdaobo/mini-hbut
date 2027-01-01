@@ -51,9 +51,10 @@ export function useGlassKit(options: {
 
   // Changing the theme can immediately reload the settings route. Compiling
   // the dock here makes some drivers block document teardown until it links.
-  // The native material works immediately. Once prepared, reuse the renderer
-  // on detail routes too, even though those routes hide the dock.
-  watch(() => enabled.value && options.dockVisible.value,
+  // Start on the dock, but don't cancel preparation when a quick visit to
+  // settings hides it. A disabled theme or a low-power route still cancels.
+  const prepare = computed<boolean>(started => enabled.value && (options.dockVisible.value || !!started))
+  watch(prepare,
     (canLoad, _, cleanup) => {
       if (!canLoad || kit.value || typeof WebGL2RenderingContext === 'undefined') return
       let cancelled = false
@@ -69,7 +70,7 @@ export function useGlassKit(options: {
             if (cancelled) return
             // Keep the native spring, keyboard focus and any opening sheet intact.
             if (ready() && performanceGuard?.isIdle() && !options.engaged.value &&
-                !document.querySelector('[data-tab-enter], [data-lg-opening], .bottom-tab-bar :focus-visible')) {
+                !document.querySelector('[data-tab-enter], [data-lg-opening], [data-glass-traveling], [data-mode-reveal], .bottom-tab-bar :focus-visible')) {
               kit.value = runtime
               return
             }

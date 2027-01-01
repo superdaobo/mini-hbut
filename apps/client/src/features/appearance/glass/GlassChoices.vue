@@ -61,19 +61,41 @@ html[data-ui-appearance='liquid-glass'] .glass-choices > button {
   user-select: none;
   -webkit-user-select: none;
 }
-.glass-choices:not([data-glass-host])[data-glass-traveling]::before {
+.glass-choices:not([data-glass-host])[data-glass-traveling]::before,
+.glass-choices:not([data-glass-host])[data-glass-traveling]::after {
   content: '';
   position: absolute;
-  z-index: -1;
   pointer-events: none;
   top: var(--slide-y);
   left: 0;
   width: var(--slide-w);
   height: var(--slide-h);
-  transform: translateX(var(--slide-x)) scale(calc(1 + var(--slide-stretch, 0)), calc(1 - var(--slide-stretch, 0) * .58));
+  transform: translateX(var(--slide-x)) scale(
+    calc(1 + .12 * var(--slide-lift) + var(--slide-stretch)),
+    calc(1 + .35 * var(--slide-lift) - .58 * var(--slide-stretch)));
   border-radius: 999px;
+}
+/* The resting face fades as the lens lifts. Keep refraction below the ink,
+   as in the WebGL path, so a moving edge cannot split a label in two. */
+.glass-choices:not([data-glass-host])[data-glass-traveling]::before {
+  z-index: -1;
+  opacity: calc(1 - var(--slide-lift));
   background: var(--choice-light, var(--lg-selection));
   box-shadow: var(--lg-control-shadow);
+}
+.glass-choices:not([data-glass-host])[data-glass-traveling]::after {
+  z-index: -1;
+  opacity: var(--slide-lift);
+  -webkit-backdrop-filter: saturate(1.15);
+  backdrop-filter: var(--lg-refract-short, saturate(1)) saturate(1.15);
+  background: linear-gradient(161deg, #13346714, transparent 60%, #ffffff1c);
+  box-shadow:
+    inset 0 0 0 1px #ffffff85,
+    inset 1px 1px 2px #ffffffcf,
+    inset -1px -1.5px 1.5px #ffffffb0,
+    inset 2px 4px 9px #162a4e26,
+    0 0 0 1px #2b395718,
+    0 11px 14px -5px #1024463d;
 }
 /* Keep compact labels in their original layout, above the kit's moving
    canvas. Its DOM sampler ignores hidden ink, so it cannot draw a second,
