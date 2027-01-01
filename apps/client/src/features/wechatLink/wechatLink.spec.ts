@@ -9,6 +9,10 @@ const { action, current, native } = vi.hoisted(() => ({
   action: vi.fn(), current: { window: 'main', webview: 'main' }, native: vi.fn()
 }))
 vi.mock('../account/accountApi', () => ({ accountAction: action }))
+vi.mock('../../utils/privacy_options', () => ({
+  getWechatSyncPolicy: () => ({ cloudSyncEnabled: true }), pendingWechatPause: () => null
+}))
+vi.mock('./syncControl', () => ({ flushWechatPause: async () => true }))
 vi.mock('../../platform/native', () => ({ isTauriRuntime: native, invokeNative: vi.fn() }))
 vi.mock('../../platform/runtime', () => ({ isIOSLike: () => false }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: current.window }) }))
@@ -29,6 +33,18 @@ async function open() {
 }
 
 describe('微信本人关联', () => {
+  it('暂停权限只能在明确选择恢复后重新申请', async () => {
+    const link = createWechatLink()
+    action.mockResolvedValueOnce({ ...linked, state: 'paused' })
+    await link.refresh()
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(link.view.value?.kind).toBe('paused')
+    action.mockResolvedValueOnce(linked)
+    await link.resume()
+    expect(action).toHaveBeenLastCalledWith('wechat/resume', { link_id: linked.link_id })
+    expect(link.view.value?.kind).toBe('linked')
+  })
+
   beforeEach(() => {
     vi.useFakeTimers()
     action.mockReset()

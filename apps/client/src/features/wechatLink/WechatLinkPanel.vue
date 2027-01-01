@@ -4,23 +4,32 @@ import { invokeNative } from '../../platform/native'
 import { isIOSLike } from '../../platform/runtime'
 import { decodeIdentityQrImage } from '../identity/qr/decodeIdentityQrImage'
 import type { CameraResult } from '../school_login/scanResult'
-import { createWechatLink } from './wechatLink'
+import { canShare, createWechatLink } from './wechatLink'
+import { flushWechatPause } from './syncControl'
+import { pendingWechatPause } from '../../utils/privacy_options'
 
 // 父页面传入登录会话的稳定标识，仅用于切号失效，不显示也不提交。
 const props = defineProps<{ accountKey: string }>()
-const { busy, ready, view, hint, code, removing, reset, refresh, preview, scan, decide, unlink } = createWechatLink()
+const { busy, ready, view, hint, code, removing, reset, refresh, preview, scan, decide, unlink, resume } = createWechatLink()
 const camera = ref<HTMLInputElement>()
 const album = ref<HTMLInputElement>()
 const ios = isIOSLike()
 let pickerAccount = ''
+let reloadId = 0
 
 function reload() {
+  const id = ++reloadId
   reset()
   if (!props.accountKey) {
     hint.value = '请先登录 Mini-HBUT。'
     return
   }
-  if (!document.hidden) void refresh()
+  if (!document.hidden) {
+    const key = props.accountKey
+    void flushWechatPause().then(() => {
+      if (id === reloadId && key === props.accountKey && !document.hidden) void refresh()
+    })
+  }
 }
 function visibility() {
   if (document.hidden) {
@@ -37,6 +46,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
 })
 onBeforeUnmount(() => {
+  reloadId++
   reset()
   document.removeEventListener('visibilitychange', visibility)
 })
@@ -77,6 +87,8 @@ function imageSelected(event: Event) {
 <template>
   <section class="wechat-link" aria-label="微信关联">
     <h2>微信关联</h2>
+    <p v-if="pendingWechatPause()" role="status">暂停微信读取尚未确认，请联网后刷新状态。</p>
+    <p v-else-if="!canShare()">云同步未开启。请在隐私设置中开启同步，再单独同意微信读取。</p>
     <p role="status" aria-live="polite">{{ busy ? '正在核验…' : hint }}</p>
     <template v-if="ready">
       <p>当前校园账号未关联微信。请在微信小程序「我的」选择资料范围，获取配对码。</p>
@@ -105,7 +117,7 @@ function imageSelected(event: Event) {
         <p>有效至 {{ new Date(view.expires).toLocaleTimeString() }}</p>
         <div class="actions">
           <button @click="decide(false)">拒绝</button>
-          <button class="primary" @click="decide(true)">确认关联</button>
+          <button class="primary" :disabled="!canShare()" @click="decide(true)">确认关联</button>
         </div>
       </template>
       <template v-else-if="removing">
@@ -116,6 +128,9 @@ function imageSelected(event: Event) {
         </div>
       </template>
       <template v-else>
+        <button v-if="view.kind === 'paused'" class="primary" :disabled="!canShare()" @click="resume">
+          同意恢复上述只读权限
+        </button>
         <p>如需更换微信或校园账号，请先解除原关联。</p>
         <button @click="removing = true">解除关联</button>
       </template>

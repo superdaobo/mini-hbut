@@ -3,8 +3,10 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { isTauriRuntime } from '../../platform/native'
 import { accountAction } from '../account/accountApi'
+import { getWechatSyncPolicy, pendingWechatPause } from '../../utils/privacy_options'
 
-type Action = 'status' | 'preview' | 'confirm' | 'unlink'
+type Action = 'status' | 'preview' | 'confirm' | 'unlink' | 'resume'
+export const canShare = () => getWechatSyncPolicy().cloudSyncEnabled && !pendingWechatPause()
 const labels = { schedule: '课表', exams: '考试', grades: '成绩' }
 type Scope = keyof typeof labels
 type Reply = {
@@ -126,10 +128,11 @@ export function createWechatLink() {
       } else if (reply.state === 'unlinked' && (action === 'status' || action === 'unlink')) {
         ready.value = true
         if (action === 'unlink') hint.value = '已解除关联。'
-      } else if ((action === 'status' || (action === 'confirm' && payload.agree === true)) &&
+      } else if ((action === 'status' || action === 'resume' || (action === 'confirm' && payload.agree === true)) &&
           (reply.state === 'linked' || reply.state === 'paused')) {
         view.value = parse(reply, '')
         if (action === 'confirm') hint.value = '已关联，请回微信检查结果。'
+        if (action === 'resume') hint.value = '请回微信重新验证并查看授权状态。'
       } else {
         throw new Error('invalid_response')
       }
@@ -179,7 +182,17 @@ export function createWechatLink() {
     const current = view.value
     if (current?.kind !== 'previewed' || typeof agree !== 'boolean') return
     if (current.expires <= Date.now()) return expire()
+    if (agree && !canShare()) {
+      hint.value = '请先开启云同步，并核对待处理的暂停操作。'
+      return
+    }
     return send('confirm', { pairing_id: current.id, scopes: current.scopes, agree })
+  }
+
+  function resume() {
+    const current = view.value
+    if (current?.kind !== 'paused' || !canShare()) return
+    return send('resume', { link_id: current.id })
   }
 
   function unlink() {
@@ -188,5 +201,5 @@ export function createWechatLink() {
     return send('unlink', { link_id: current.id })
   }
 
-  return { busy, ready, view, hint, code, removing, reset, refresh: () => send('status', {}), preview, scan, decide, unlink }
+  return { busy, ready, view, hint, code, removing, reset, refresh: () => send('status', {}), preview, scan, decide, unlink, resume }
 }

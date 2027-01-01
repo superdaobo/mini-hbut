@@ -2,6 +2,7 @@
 import { ref, nextTick, watch, computed, onMounted, onDeactivated } from 'vue'
 defineOptions({ name: 'MeView' })
 import { openExternal } from '../utils/external_link'
+import WechatLinkEntry from '../features/wechatLink/WechatLinkEntry.vue'
 import LoginV3 from './LoginV3.vue'
 import {
   ICP_BEIAN_TEXT,
@@ -448,6 +449,13 @@ onDeactivated(() => {
         :aria-label="connectionAriaLabel"
       ></span>
     </section>
+
+    <WechatLinkEntry
+      v-if="isLoggedIn && !isDemoSession && !authStore.isTeacher && !switchingAccount &&
+        studentId && authStore.verifiedStudentId === studentId"
+      :key="studentId"
+      :account-key="studentId"
+    />
 
     <!-- Functional Grid -->
     <section class="func-grid">

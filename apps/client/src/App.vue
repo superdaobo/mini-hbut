@@ -15,6 +15,7 @@ import IdentityApprovalOverlay from './features/identity/components/IdentityAppr
 import PrivacyConsentModal from './components/PrivacyConsentModal.vue'
 import { acceptPrivacyConsent, hasPrivacyConsent, requiresStartupPrivacyConsent } from './utils/privacy_consent'
 import { useAppRuntime } from './app/useAppRuntime'
+import { useWechatPause } from './features/wechatLink/syncControl'
 // #773：底部公共导航文案接入轻量多语言（默认简体中文 + English）
 import { useLocale } from './utils/app_i18n'
 import { provideSearchShortcut } from './features/home/useSearchShortcut'
@@ -28,6 +29,7 @@ const { t: tLocale } = useLocale()
 
 // #623 / #1445：App.vue 仅保留顶层壳、导航栏与全局弹层；主视图调度与 KeepAlive 收敛至 src/app/AppViewHost.vue。
 const { state, handlers, runtime, isIOSLike, isTestAccountSession } = useAppRuntime()
+useWechatPause()
 
 // #681：装配全应用唯一滚动容器的 DOM 引用（切页回顶 / 首页滚动恢复均依赖）。
 // 必须经函数式 ref 写入 state.appShellRef，直接 :ref="ref 对象" 会被模板自动解包导致类型与语义双输。
