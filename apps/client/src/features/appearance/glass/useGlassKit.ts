@@ -2,7 +2,7 @@ import { computed, inject, onActivated, onDeactivated, provide, ref, shallowRef,
 import type { LiquidTabKey } from '../../../composables/useLiquidDockPhysics'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
 import { attachLiquidGlassPerfGuard } from '../../../composables/useLiquidGlassPerf'
-import { isLowCapabilityWebView } from '../../../platform/runtime'
+import { isAndroidLike, isLowCapabilityWebView } from '../../../platform/runtime'
 import { attachChoiceDrag } from './choiceDrag'
 
 type Kit = typeof import('./renderer')
@@ -27,10 +27,13 @@ export function useGlassKit(options: {
   const balanced = ref(false)
   let performanceGuard: ReturnType<typeof attachLiquidGlassPerfGuard> | undefined
   const fail = () => { failed.value = true }
-  // Keep the native lens and its spring on entry-level devices in Auto mode.
-  // Standard still honours an explicit choice, subject to the app's safety checks.
+  // Linking even the first WebGL program can block Android's render thread
+  // for more than the input timeout on a four-core WebView. Standard keeps
+  // the full native blur, SVG refraction and springs on that path.
+  const cores = isAndroidLike() ? navigator.hardwareConcurrency : 0
+  const nativeOnly = cores > 0 && cores <= 4
   const enabled = computed(() => liquid.active && options.visible.value && !failed.value && !balanced.value &&
-    (settings.visualEffects !== 'auto' || !isLowCapabilityWebView()))
+    !nativeOnly && (settings.visualEffects !== 'auto' || !isLowCapabilityWebView()))
   const renderer = computed(() => enabled.value ? kit.value : null)
   provide(glassKey, { renderer, fail })
 

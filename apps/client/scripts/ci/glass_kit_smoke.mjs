@@ -356,6 +356,41 @@ export async function verifyLowMemory({ page, $, settle, waitForTheme, checkFit,
   await assertNoGlassRenderer(page)
 }
 
+// A four-core Android WebView can block its render thread when the first
+// glass program links on the way back from Settings. Keep native optics live.
+export async function verifyAndroidEffects({ page, $, openSettings, tab, settle, waitForTheme }) {
+  // Intercepted modules can be missing from the WebView resource timing buffer.
+  const rendererRequests = []
+  const record = request => {
+    const path = new URL(request.url()).pathname
+    if (/\/renderer-[\w-]+\.(?:js|css)$/.test(path)) rendererRequests.push(path)
+  }
+  page.on('request', record)
+  await openSettings()
+  const effects = $('[data-preference="visualEffects"] .ios26-select-trigger')
+  await effects.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await effects.tap()
+  const menu = $('.ios26-select-overlay[data-value-menu]')
+  await menu.locator('button[value="standard"]').tap()
+  await menu.waitFor({ state: 'detached' })
+  await $('html[data-ui-effects-mode="standard"]').waitFor()
+  await $('.settings-view header button').first().tap()
+  await $('.me-view').waitFor()
+  await settle()
+  await tab(0, '.dashboard-root')
+  await waitForTheme('liquid-glass', true)
+  const frost = $('.bottom-tab-bar .lg-frost-layer')
+  assert.ok(await frost.evaluate(el => getComputedStyle(el).backdropFilter.includes('blur(')))
+  await assertNoGlassRenderer(page)
+  await tab(1, '.schedule-view')
+  await $('.schedule-topbar .menu-btn').tap()
+  await $('[data-sheet-entry="schedule-tools"] .drawer-title').waitFor()
+  await settle()
+  await assertNoGlassRenderer(page)
+  page.off('request', record)
+  assert.deepEqual(rendererRequests, [], 'Standard effects should retain native glass on four-core Android')
+}
+
 export async function verifyGlassChoices({ page, $, settle, checkFit, shot, tab, waitForHome }) {
   const choices = $('.pocket-switch [role=radiogroup]')
   await choices.locator('canvas').waitFor({ state: 'attached', timeout: 23000 })
