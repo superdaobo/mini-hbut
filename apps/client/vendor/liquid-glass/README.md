@@ -1,6 +1,6 @@
 # Liquid Glass UI
 
-此目录保存 [GlassTabBar](https://liquidglass.onemorethink.dev/r/tab-bar.json) 和 [GlassButton](https://liquidglass.onemorethink.dev/r/button.json) 的原版源文件，来自 [bilalgursen/liquid-glass 的 64e81488](https://github.com/bilalgursen/liquid-glass/tree/64e81488d06060c6e5d3a4625a25d8fcf31afc0b/src/components/liquid-glass)。发布包附带[许可文本](../../public/licenses/liquid-glass.txt)。
+此目录保存 [GlassTabBar](https://liquidglass.onemorethink.dev/r/tab-bar.json) 和 [GlassButton](https://liquidglass.onemorethink.dev/r/button.json) 的原版源文件，来自 [bilalgursen/liquid-glass 的 64e81488](https://github.com/bilalgursen/liquid-glass/tree/64e81488d06060c6e5d3a4625a25d8fcf31afc0b/src/components/liquid-glass)。发布包附带[许可文本](../../public/assets/licenses/liquid-glass.txt)。
 
 升级时应同时更新两个注册表条目及其指定的 UI SDK 版本。对照同一提交中各文件的 Git blob ID 校验原文，避免换行符变化。应用适配放在 `src/features/appearance`，组件配置和交互通过上游公开参数传入。
 
