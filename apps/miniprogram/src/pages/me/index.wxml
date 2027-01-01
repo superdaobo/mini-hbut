@@ -1,9 +1,46 @@
 <view class="screen" style="font-size: {{fontSize || 17}}px">
   <view class="article">
-    <view class="caption">账号状态</view>
-    <view class="headline">未关联 Mini-HBUT App</view>
-    <view>当前可以复制校园网址、阅读 App 更新。个人信息请在 Mini-HBUT App 中查看。</view>
-    <view class="paragraph">小程序不需要你的学校账号或密码。</view>
+    <view class="caption">微信关联 · Mini-HBUT</view>
+    <view class="headline">{{busy ? '正在核验…' : status.title || '公共浏览'}}</view>
+    <view wx:if="{{info}}" class="paragraph">{{info}}</view>
+    <view wx:if="{{status.linked}}">
+      <view class="name">校园账号 {{status.account}}</view>
+      <view>已授权只读 · {{status.range}}</view>
+      <view class="paragraph">{{status.paused ? '已停止读取资料。' : ''}}换微信或校园账号前请先解除原关联。</view>
+      <button class="action" bindtap="unlink">解除关联</button>
+      <button class="action" bindtap="logout">退出本次会话，保留关联</button>
+    </view>
+    <view wx:elif="{{status.pending}}">
+      <view>申请只读 · {{status.range}}</view>
+      <view wx:if="{{digits}}">
+        <view class="headline digits">{{digits}}</view>
+        <button class="action primary" bindtap="copyCode">复制数字码</button>
+        <view class="paragraph">切到已登录的 Mini-HBUT App，在「我的 → 微信关联」粘贴或输入数字码。</view>
+      </view>
+      <view wx:elif="{{qr}}">
+        <canvas type="2d" id="pair" class="pair-qr" />
+        <view>请用另一台设备的 Mini-HBUT App 在「我的 → 微信关联」扫码，核对末四位 {{suffix}}。</view>
+      </view>
+      <view wx:else class="paragraph">配对码不再显示。若还没输入或扫码，请先取消本次配对。</view>
+      <view class="footnote">请在 {{deadline}} 前核对账号和范围，确认后回到微信检查结果。请勿转发或分享配对码。</view>
+      <button class="action" bindtap="cancel">取消本次配对</button>
+    </view>
+    <view wx:elif="{{!busy}}">
+      <view class="paragraph">关联后，当前微信可按你在 App 确认的范围读取校园资料。无需在这里输入学校账号或密码。</view>
+      <view wx:if="{{status.canStart}}">
+        <view class="paragraph name">选择允许读取的资料</view>
+        <checkbox-group class="ranges" bindchange="select">
+          <label wx:for="{{choices}}" wx:key="key"><checkbox value="{{item.key}}" />{{item.label}}</label>
+        </checkbox-group>
+        <button class="action primary" disabled="{{!selected.length}}" data-mode="single" bindtap="start">同一手机 · 获取数字码</button>
+        <button class="action" disabled="{{!selected.length}}" data-mode="qr" bindtap="start">两台设备 · 显示二维码</button>
+      </view>
+    </view>
+    <button wx:if="{{configured}}" class="action" disabled="{{busy}}" bindtap="refresh">检查关联结果</button>
+  </view>
+  <view class="section-head"><view class="heading">免登录浏览</view></view>
+  <view class="article">
+    <view>无需下载 App，即可复制校园网址、阅读版本更新。</view>
     <navigator class="more" open-type="switchTab" url="/pages/home/index">浏览首页</navigator>
   </view>
   <view class="section-head"><view class="heading">获取 App</view></view>
