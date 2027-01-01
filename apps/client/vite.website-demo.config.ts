@@ -11,6 +11,8 @@ import { messages } from './src/utils/i18n/messages/zh-CN'
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
 const outDir = path.resolve(rootDir, '../../website/public/app-demo')
 const dictionary = normalizePath(path.resolve(rootDir, 'src/utils/i18n/messages/zh-CN.ts'))
+const runtimeProbe = normalizePath(path.resolve(rootDir, 'src/platform/runtime.ts'))
+const webProbe = '\0website-demo-capacitor-probe'
 
 // 只拆官网演示包。首页、全局弹层和服务标题同步可用，其他页面首次打开时补齐。
 const homeNamespaces = [
@@ -28,8 +30,14 @@ export default mergeConfig(
   defineConfig({
     base: './',
     plugins: [{
-      name: 'website-demo-messages',
+      name: 'website-demo-bootstrap',
+      enforce: 'pre',
+      resolveId(source, importer) {
+        // 只替换运行环境探测用的同步兜底，实际插件的动态导入不变。
+        if (source === '@capacitor/core' && importer === runtimeProbe) return webProbe
+      },
       load(id) {
+        if (id === webProbe) return 'export const Capacitor = undefined'
         if (id !== dictionary && id !== dictionary + '?demo-views') return
         const initial = id === dictionary
         const entries = Object.entries(messages).filter(([key]) => neededOnHome(key) === initial)
@@ -41,6 +49,11 @@ export default mergeConfig(
     },
     resolve: {
       alias: [
+        {
+          // 官网只分发内置响应，避免真实教务路由进入首屏或在会话存储不可用时发出请求。
+          find: /^\.\/axios_adapter\/(?:get|post)$/,
+          replacement: path.resolve(rootDir, 'src/utils/website_demo_http.ts'),
+        },
         {
           // 官网演示模式无原生桌面小组件，替换为空桩避免 33 KB widget_bridge 进入首屏预加载
           find: /^(?:\.\/|(?:\.\.?\/)+utils\/)widget_bridge(?:\.ts)?$/,

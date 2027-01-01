@@ -639,7 +639,7 @@ export const reconcileLocalReminders = async (input: ReconcileInput): Promise<Re
     })
 
     // 仅 Tauri 运行时支持系统预调度；Web/Capacitor 明确跳过
-    if (!(await isSupportedRuntime())) {
+    if (import.meta.env.VITE_WEBSITE_DEMO === '1' || !(await isSupportedRuntime())) {
       return fail('unsupported-runtime')
     }
 
