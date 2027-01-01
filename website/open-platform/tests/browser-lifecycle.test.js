@@ -101,7 +101,8 @@ test('profile and user expose only approved JPEG data URLs without losing other 
   const client = createMiniHbutClient({ fetcher: async () => reply(data) })
   const fields = { nickname: 'Demo', bio: '' }
   for (const avatar_url of ['https://example.invalid/avatar.jpg', '/avatar', 'data:image/png;base64,AA==',
-    'data:image/jpeg,AA', 'xdata:image/jpeg;base64,AA==', '', null, 1, avatar]) {
+    'data:image/jpeg,AA', 'xdata:image/jpeg;base64,AA==', 'data:image/jpeg;base64,',
+    avatar + '#fragment', '', null, 1, avatar]) {
     data.profile = data.user = { ...fields, avatar_url, other: 'hidden' }
     const expected = avatar_url === avatar ? { ...fields, avatar_url } : fields
     assert.deepEqual(await client.getSession(), { ...signedIn, granted_scopes, profile: expected, user: expected })

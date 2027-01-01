@@ -76,7 +76,7 @@ function publicSession(data) {
     if (!data[key]) continue
     const profile = pick(data[key], fields)
     // 与 OpenAPI 和 Python 示例一致，只保留平台提供的 JPEG Data URL。
-    if (profile.avatar_url !== undefined && !/^data:image\/jpeg;base64,/.test(profile.avatar_url)) {
+    if (profile.avatar_url !== undefined && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.avatar_url)) {
       delete profile.avatar_url
     }
     if (key === 'user' && granted.includes('openid')) {
