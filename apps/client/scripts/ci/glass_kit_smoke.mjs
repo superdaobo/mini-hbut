@@ -32,7 +32,7 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
     const state = { resets: 0, overlaps: 0, canvas, observer: new MutationObserver(entries => {
       for (const entry of entries) if (entry.oldValue !== null) state.resets++
     }), pages: new MutationObserver(() => {
-      if (stage.querySelector(':scope > [data-tab-exit][inert]') && stage.querySelector(':scope > :not([inert])')) {
+      if (stage.querySelector(':scope > [data-tab-exit][inert][data-glass-skip]') && stage.querySelector(':scope > :not([inert])')) {
         state.overlaps++
       }
     }) }
@@ -134,11 +134,22 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
   await shot('glass-me-bottom')
   await tab(0, '.dashboard-root')
   await selected(0)
+  // Reuse the same cached view before its previous exit could have finished.
+  // Only the last selection can remain, even after old callbacks have run.
+  for (const i of [1, 2, 3, 1, 3, 0]) await page.mouse.click(x(i), y, { delay: 17 })
+  await selected(0)
+  await settle()
+  await page.waitForFunction(() => {
+    const stage = document.querySelector('.view-transition-root')
+    return stage.childElementCount === 1 && stage.firstElementChild.matches(
+      '.dashboard-root:not([data-tab-enter],[data-tab-exit],[inert],[data-glass-skip])'
+    )
+  })
   assert.deepEqual(await continuity.evaluate(({ resets, canvas, overlaps, observer, pages }) => {
     observer.disconnect()
     pages.disconnect()
     return [resets, canvas.isConnected, canvas.width > 1, overlaps > 0]
-  }), [0, true, true, true], 'Keep the dock painted and the outgoing tab inert while the new one enters')
+  }), [0, true, true, true], 'Keep the dock painted and exclude the outgoing tab from gestures and refraction')
   assert.equal(await $('.view-transition-root > [data-tab-exit], .view-transition-root > [inert]').count(), 0)
   await continuity.dispose()
   for (const [key, idx] of [['End', 3], ['ArrowLeft', 2], ['Home', 0]]) {
