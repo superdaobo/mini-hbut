@@ -224,6 +224,9 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
       return parseFloat(css.borderRadius) >= el.offsetHeight / 2 && css.boxShadow !== 'none'
     }), 'Teleported settings lost the button material on ' + button)
   }
+  const lens = settingsPanel.locator('.glass-switch .lens').first()
+  const resting = await lens.evaluate(el => getComputedStyle(el, '::after').backdropFilter)
+  assert.equal(resting, 'none', 'A resting switch must not sample a backdrop')
   const panel = await settingsPanel.boundingBox()
   assert.ok(panel.y + panel.height <= (await dock.boundingBox()).y)
   const before = await toggle.isChecked()
@@ -250,6 +253,14 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
     await page.mouse.move(x + (before ? -17 : 17), y, { steps: 6 })
   }
   await dragSwitch()
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#notify-settings-sheet .glass-switch .lens.gliding')
+    return el && getComputedStyle(el, '::after').opacity > .6
+  })
+  assert.ok(await lens.evaluate(el => {
+    const rail = getComputedStyle(el.parentElement, '::before')
+    return rail.maskImage.includes('linear-gradient') && el.getBoundingClientRect().width < 48
+  }), 'The color boundary should follow a compact lens while dragging')
   await page.keyboard.press('Escape')
   await page.mouse.up()
   assert.equal(await toggle.isChecked(), before)
@@ -262,6 +273,8 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
   await toggle.press('Space')
   await settle()
   assert.equal(await toggle.isChecked(), before)
+  await page.waitForFunction(() => !document.querySelector('#notify-settings-sheet .lens.gliding'))
+  assert.equal(await lens.evaluate(el => getComputedStyle(el, '::after').backdropFilter), 'none')
   const times = settingsPanel.locator('.sync-interval-row .ios26-select-trigger')
   assert.equal(await times.count(), 2)
   assert.equal(await times.locator('.ios26-select-arrow').count(), 0)

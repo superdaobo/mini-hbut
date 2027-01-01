@@ -20,7 +20,7 @@ onDeactivated(cancel)
       :data-handles-escape="position === null ? undefined : ''"
       v-on="events"
     >
-    <span ref="rail" class="rail" aria-hidden="true" :style="{ '--value': position ?? Number(checked) }">
+    <span ref="rail" class="rail" :class="{ moving: gliding }" aria-hidden="true" :style="{ '--value': position ?? Number(checked) }">
       <span class="lens" :class="{ gliding }"></span>
     </span>
   </span>
@@ -60,69 +60,82 @@ input:disabled + .rail { opacity: .45; }
 input:focus-visible + .rail { outline: 2px solid var(--lg-dock-active, #0051c6); outline-offset: 3px; }
 
 .rail {
+  --at: clamp(0, var(--progress, var(--value)), 1);
+  --lift: clamp(0, var(--press, 0), 1);
+  --on: linear-gradient(110deg, #16be80, #00ae72);
+  --off: #8798b16b;
+  --edge: #132e511c;
   position: relative;
   width: 100%;
   height: 26px;
   border-radius: 99px;
   pointer-events: none;
-  background: linear-gradient(#37618c14, #f0fbff12), #78879e66;
-  box-shadow: inset 0 1px 3px #15274736, inset 0 -1px 1px #e2f4ff44, 0 1px 1px var(--lg-light, #fff8);
+  background: var(--off);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 
-.rail::before, .lens {
+html:is(.dark, [data-theme='graphite_night']) .rail {
+  --on: linear-gradient(110deg, #32d294, #0bbd7c);
+  --off: #8599b755;
+  --edge: #e0eeff24;
+}
+
+.rail::before, .lens, .lens::before, .lens::after {
   position: absolute;
   border-radius: inherit;
 }
 
+/* 颜色交界跟着透镜走，静止时整条轨道同色，避免滑块内出现固定的亮斑。 */
 .rail::before {
   content: '';
   inset: 0;
-  background: linear-gradient(150deg, #48dca3b8, #00a971ed 75%, #74ecbdcf);
-  box-shadow: inset 0 1px 3px #084a5144, inset 0 -1px 1px #ffffff64;
-  opacity: var(--progress, var(--value));
+  background: var(--on);
+  opacity: var(--at);
+}
+
+.rail.moving::before {
+  --front: calc(70px - (51px - 22px * var(--at)) * var(--lift));
+  --fluid: linear-gradient(90deg, #000 calc(var(--front) - 10px), transparent calc(var(--front) + 10px));
+  opacity: calc(var(--at) * (1 + .72 * var(--lift)));
+  -webkit-mask-image: var(--fluid);
+  mask-image: var(--fluid);
 }
 
 .lens {
   inset: 2px auto auto 2px;
   width: 34px;
   height: 22px;
-  transform: translateX(calc(var(--progress, var(--value)) * 22px)) scale(calc(1 + var(--press, 0) * .55));
+  transform: translateX(calc(var(--progress, var(--value)) * 22px))
+    scale(calc(1 + var(--lift) * .28), calc(1 + var(--lift) * .4));
+  box-shadow: 0 1px calc(2px + 4px * var(--lift)) #10264030;
 }
 
+.lens::before, .lens::after {
+  content: '';
+  inset: 0;
+}
+
+/* 静置时保留透色的白玻璃面。只在触摸或滑行期间采样，避免整页开关常驻滤镜。 */
 .lens::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(ellipse at 55% 100%, #fffffff2, transparent 51%),
-              linear-gradient(142deg, #fff 8%, #ffffffc9 28%, #ffffff91 63%, #fff6 74%, #fff);
-  box-shadow: 0 2px 4px #00204042, inset 0 0 0 1px #fffe, inset 0 1px 3px #fff, inset 0 -1px 3px #41637a73;
-  opacity: calc(1 - var(--press, 0) * .9);
+  background: linear-gradient(110deg, #ffffffa8, #fffffff0 62%, #ffffffd9);
+  box-shadow: inset 0 1px 0 #ffffffb3, inset 0 -1px 0 #ffffff56;
+  opacity: calc(1 - var(--lift));
 }
 
-/* A press lifts the lens out of the track. Crossfade the milky rest state
-   and the moving transparent rim without switching filters mid-gesture. */
 .lens::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(ellipse at 55% 110%, #fffe, transparent 48%),
-              linear-gradient(145deg, #fff, #fff5 24%, #fff1 64%, #fffb);
-  box-shadow: inset 0 1px 1px #fff, inset 0 -1px 1px #fff9, inset 0 0 4px #fff, 0 3px 8px #00204038;
-  -webkit-backdrop-filter: saturate(165%) blur(1.5px);
-  backdrop-filter: var(--lg-refract-round, saturate(1)) saturate(165%) blur(1px);
-  opacity: var(--press, 0);
+  opacity: var(--lift);
+  background: linear-gradient(calc(107deg + 42deg * var(--at)), #ffffff75, #ffffff0d 42%, #ffffff1f 68%, #ffffff80);
+  box-shadow: inset 0 1px 0 #fffe, inset 0 -1px 0 #fffb, inset 0 0 0 1px #fff4;
 }
 
-html[data-ui-liquid='off'] .lens::after,
-html[data-ui-liquid-perf='balanced'] .lens::after {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+html[data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) .lens.gliding::after {
+  -webkit-backdrop-filter: saturate(1.18) blur(.6px);
+  backdrop-filter: var(--lg-refract-short, saturate(1)) saturate(1.18) blur(.6px);
 }
 
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .rail { background: #78879e; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .rail { background: #65738b; }
+  .rail::before { background: #087949; }
   .lens::before { background: white; opacity: 1; }
   .lens::after { display: none; }
 }
@@ -130,5 +143,6 @@ html[data-ui-liquid-perf='balanced'] .lens::after {
 @media (forced-colors: active) {
   .rail, .lens { outline: 1px solid CanvasText; }
   .rail::before { background: Highlight; }
+  .lens::before { background: Canvas; }
 }
 </style>
