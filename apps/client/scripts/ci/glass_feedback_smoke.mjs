@@ -211,6 +211,14 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
   await openSettings()
   await settingsPanel.waitFor({ state: 'detached' })
   await $('.settings-choices [role=radio]').first().waitFor()
+  assert.ok(await $('.settings-toolbar').evaluate(toolbar => {
+    const back = toolbar.querySelector('header button')
+    const first = toolbar.querySelector('[role=radio]')
+    const gap = first.getBoundingClientRect().top - back.getBoundingClientRect().bottom
+    return getComputedStyle(toolbar).position === 'sticky' &&
+      getComputedStyle(back.parentElement).zIndex === 'auto' &&
+      getComputedStyle(first.parentElement).overflow === 'visible' && gap >= 9
+  }), 'Keep the pressed tab lens clear of the sticky header and back button')
   await shot('glass-settings')
   const gap = await bottomDistance($('.settings-section').last())
   assert.ok(gap >= 0 && gap <= 48, 'Settings should end near the last section: ' + gap)

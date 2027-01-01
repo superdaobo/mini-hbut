@@ -1,32 +1,46 @@
-/* Settings reuses the same draggable selection and switch as the sheet controls. */
-html[data-ui-liquid='on'] .settings-view :is(.settings-page-header, .settings-choices) {
-  background: color-mix(in srgb, var(--lg-header) 65%, transparent);
+/* One sticky backdrop leaves room for the selected lens to rise on press. */
+.settings-toolbar { display: contents; }
+html[data-ui-appearance='liquid-glass'] .settings-toolbar {
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  margin-bottom: 14px;
+  border-radius: 24px;
+  background: var(--lg-modal);
+  box-shadow: inset 0 1px var(--lg-panel-edge), inset 0 -1px var(--lg-panel-edge), 0 6px 10px #10264d0a;
+}
+html[data-ui-liquid='on'] .settings-toolbar {
+  background: color-mix(in srgb, var(--lg-header) 75%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(1.35);
   backdrop-filter: blur(20px) saturate(1.35);
 }
-html[data-ui-liquid='on'] .settings-view .settings-page-header {
-  height: 58px;
-  padding-inline: 10px;
-  border-radius: 24px 24px 0 0;
+html[data-ui-appearance='liquid-glass'] .settings-toolbar :is(.settings-page-header, .settings-choices) {
+  position: relative;
+  top: auto;
+  z-index: auto;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance='liquid-glass'] .settings-page-header {
+  height: 54px;
+  padding: 6px 10px 2px;
   color: var(--lg-control-ink);
 }
-html[data-ui-liquid='on'] .settings-page-header :is(.header-icon-btn, .header-spacer) {
+html[data-ui-appearance='liquid-glass'] .settings-page-header :is(.header-icon-btn, .header-spacer) {
   width: 44px;
   height: 44px;
 }
-html[data-ui-liquid='on'] .settings-view .settings-choices {
-  border-radius: 0 0 24px 24px;
-  border: 0;
-  box-shadow: inset 0 -1px var(--lg-panel-edge), 0 6px 10px #10264d0a;
-  position: sticky;
-  top: 58px;
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-choices {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
-  padding: 3px 6px 7px;
-  z-index: 40;
+  margin: 0;
+  padding: 9px 10px 11px;
+  border: 0;
 }
-html[data-ui-liquid='on'] .settings-choices :deep(.settings-tab-item) {
+html[data-ui-appearance='liquid-glass'] .settings-choices :deep(.settings-tab-item) {
   padding: 4px;
   min-width: 0;
   min-height: 44px;
@@ -36,10 +50,10 @@ html[data-ui-liquid='on'] .settings-choices :deep(.settings-tab-item) {
   background: transparent;
   border-radius: 22px;
 }
-html[data-ui-liquid='on'] .settings-choices :deep(.settings-tab-item.active) {
+html[data-ui-appearance='liquid-glass'] .settings-choices :deep(.settings-tab-item.active) {
   color: var(--lg-dock-active) !important;
 }
-html[data-ui-liquid='on'] .settings-view .settings-choices[data-glass-host] :deep(.settings-tab-item.active) {
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-choices[data-glass-host] :deep(.settings-tab-item.active) {
   background: transparent;
   box-shadow: none;
 }
