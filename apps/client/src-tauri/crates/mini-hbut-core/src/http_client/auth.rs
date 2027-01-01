@@ -316,6 +316,29 @@ fn is_first_party_ocr_endpoint(url: &str) -> bool {
     .any(|prefix| url.starts_with(prefix))
 }
 
+fn build_ocr_request(
+    client: &reqwest::Client,
+    url: &str,
+    image: &str,
+    app_version: &str,
+    device_id: &str,
+    student_id: &str,
+) -> reqwest::RequestBuilder {
+    let request = client
+        .post(url)
+        .json(&serde_json::json!({ "image": image }));
+    // 验证码识别不依赖统计。仅在当前账号有完整统计上下文时附加遥测。
+    if device_id.is_empty() || student_id.is_empty() || !is_first_party_ocr_endpoint(url) {
+        return request;
+    }
+    request
+        .header("x-mini-hbut-version", app_version)
+        .header("x-mini-hbut-runtime", "tauri")
+        .header("x-mini-hbut-platform", std::env::consts::OS)
+        .header("x-mini-hbut-device", device_id)
+        .header("x-mini-hbut-student", student_id)
+}
+
 async fn try_ocr_endpoint(
     ocr_client: reqwest::Client,
     source: String,
@@ -325,21 +348,14 @@ async fn try_ocr_endpoint(
     device_id: String,
     student_id: String,
 ) -> Result<(String, String, String), (String, String, String)> {
-    let mut request = ocr_client
-        .post(&ocr_url)
-        .json(&serde_json::json!({ "image": normalized }));
-    if is_first_party_ocr_endpoint(&ocr_url) {
-        request = request
-            .header("x-mini-hbut-version", app_version)
-            .header("x-mini-hbut-runtime", "tauri")
-            .header("x-mini-hbut-platform", std::env::consts::OS);
-        if !device_id.is_empty() {
-            request = request.header("x-mini-hbut-device", device_id);
-        }
-        if !student_id.is_empty() {
-            request = request.header("x-mini-hbut-student", student_id);
-        }
-    }
+    let request = build_ocr_request(
+        &ocr_client,
+        &ocr_url,
+        &normalized,
+        &app_version,
+        &device_id,
+        &student_id,
+    );
     let ocr_response = request.send().await.map_err(|e| {
         (
             source.clone(),
@@ -1233,18 +1249,13 @@ impl HbutClient {
         let image = normalized.to_string();
         let app_version = env!("CARGO_PKG_VERSION").to_string();
         let telemetry_device_id = self.ocr_telemetry_device_id.clone().unwrap_or_default();
+        // 上次登录名只用于排除错号，绝不能补全已撤销的统计上下文。
         let telemetry_student_id = self
             .ocr_telemetry_student_id
-            .clone()
-            .or_else(|| {
-                self.last_username
-                    .as_ref()
-                    .map(|value| value.trim().to_string())
-                    .filter(|value| {
-                        (9..=10).contains(&value.len()) && value.chars().all(|c| c.is_ascii_digit())
-                    })
-            })
-            .unwrap_or_default();
+            .as_deref()
+            .filter(|sid| Some(*sid) == self.last_username.as_deref().map(str::trim))
+            .unwrap_or_default()
+            .to_string();
         let mut tasks = FuturesUnordered::new();
         for (source, ocr_url) in endpoints {
             let client = self.ocr_client.clone();

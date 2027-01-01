@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchPersonalUsageSummary } from '../utils/usage_tracker.js'
 import { fetchRemotePersonalUsageSummary } from '../utils/usage_uploader.js'
+import { capturePrivacySession } from '../utils/privacy_options'
 import { useI18n, tf } from '../utils/app_i18n'
 import {
   STATISTICS_ENVIRONMENT,
@@ -259,24 +260,28 @@ const personalUsage = ref(null)
 const personalLoading = ref(false)
 let refreshTimer = null
 let healthRequestSeq = 0
+let personalRequestSeq = 0
 
 const loadPersonalUsage = async () => {
   const sid = String(props.studentId || '').trim()
-  if (!sid) {
-    personalUsage.value = null
-    return
-  }
+  const seq = ++personalRequestSeq
+  const session = capturePrivacySession('usageStats', sid)
+  personalUsage.value = null
+  personalLoading.value = false
+  if (!session) return
   personalLoading.value = true
   try {
     const [localSummary, remoteSummary] = await Promise.all([
       fetchPersonalUsageSummary(sid),
       fetchRemotePersonalUsageSummary(sid)
     ])
-    personalUsage.value = mergePersonalUsage(localSummary, remoteSummary)
+    if (seq === personalRequestSeq && session.isCurrent() && sid === props.studentId) {
+      personalUsage.value = mergePersonalUsage(localSummary, remoteSummary)
+    }
   } catch {
-    personalUsage.value = null
+    if (seq === personalRequestSeq) personalUsage.value = null
   } finally {
-    personalLoading.value = false
+    if (seq === personalRequestSeq) personalLoading.value = false
   }
 }
 
@@ -630,7 +635,7 @@ onMounted(() => {
 })
 
 watch(
-  () => props.studentId,
+  () => capturePrivacySession('usageStats', props.studentId)?.version,
   () => {
     void loadPersonalUsage()
   }

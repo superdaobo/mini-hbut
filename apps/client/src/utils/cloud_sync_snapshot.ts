@@ -201,6 +201,7 @@ const normalizePersonalInfoPayload = (
   })
   if (!normalized || typeof normalized !== 'object') return null
   const record = normalized as Record<string, unknown>
+  if (record.student_id && fallbackStudentId && record.student_id !== fallbackStudentId) return null
   if (!record.student_id && !record.name) return null
   return record
 }

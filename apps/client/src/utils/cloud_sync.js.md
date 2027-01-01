@@ -2,8 +2,45 @@
 
 ## 1. 模块定位与职责
 
-`cloud_sync.js` (云同步引擎) 是确保跨端、跨设备用户数据不会因为本地存储 (localStorage/SQLite) 清除或重新登录而丢失的关键基石模块。
-由于纯粹的前端应用可能只是一个无状态的 WebView，而用户又期望保留离线课表、手动修改的课表标注 (Custom Courses) 以及历史成绩缓存等数据，因此系统设计了该 Cloud Sync 机制，定期且增量地向私有云网盘或 HF Space (HuggingFace 免费部署的代理侧) 推送快照。
+`cloud_sync.ts` 处理登录后的自动同步、课表手动备份与恢复。使用前需要当前账号在本机明确同意。选择、统计队列和微信授权不会随云端设置一起恢复。
+
+### 隐私选择与验收记录（#1600，关联 #1598、#1268）
+
+基线 `4fd3c025b` 的服务配置可触发同步，隐私页只写关闭标记。现在两个开关分别记录本机当前账号的选择。旧版关闭标记继续作为尚未选择时的拒绝记录。未设置、存储不可读、登出、演示或首启协议未通过时，都不执行可选操作。重新开启仍受服务配置和平台限制。切号不沿用上个账号的同意。
+
+- 云同步关闭后，登录、恢复、通知或日程变更、强制上传下载均不得发起传输。关闭或切号会尝试中止在途请求，丢弃迟到结果，阻断重试。已送达的数据无法追回，已有副本保留，可通过反馈申请删除。已开始的本地单学期课表替换会完成，避免先删后加中途留下残缺数据。
+- 统计关闭后停止事件、时长、设备信息、导览搜索词上报、心跳、个人统计请求和定时上传。重新同意生成新统计设备标识。网页和原生队列只上传账号与标识都匹配的记录，不重新认领匿名记录或补传撤销前的旧批次。校方查询、本地操作和验证码识别独立可用。
+
+### 微信小程序读取契约
+
+`privacy_options.ts` 导出 `getWechatSyncPolicy(grant?)`。账号变化或云同步选择变化后，接入方可通过 `onPrivacyChange('cloudSync', listener)` 重新读取，返回的函数用于取消订阅。退出登录只结束本机会话，不能据此删除云端历史。
+
+1. 关闭时 `cloudSyncEnabled` 和 `wechatReadAllowed` 都为假，`consentId` 为空。再次开启会生成新编号，旧授权失效。
+2. 只有服务端已核验的独立授权满足 `granted === true`、`studentId` 匹配当前账号且 `consentId` 匹配本次开启，客户端才允许显示可读。编号不能作为登录凭据。禁止把开启、登录或账号绑定当作微信授权。
+3. 本单未接入远端授权服务。服务端需提供按已认证账号保存同步选择、幂等撤权和查询授权的接口，并在每次小程序读取时校验。接入方需确认撤权送达，离线时保留撤权意图并先补撤权。服务端接入前，客户端无法撤销已有远端权限，也不显示已撤销。
+
+### 隔离复核
+
+在 `apps/client` 使用锁文件离线安装，测试替换网络、原生桥和存储。所有账号和队列为合成数据，单项运行限时 60 秒。
+
+```powershell
+npm ci --offline --ignore-scripts --no-fund --no-audit
+npm run test:ci -- --maxWorkers=3 privacy_options PrivacyDataView privacy_about_ui_contract cloud_sync usage_tracking_contract harmony_store_compliance accountSwitch sessionOnlineState sessionGate sessionNetworkFastFail GradeCoordinator useScheduleSync statistics_environment logout_game_identity_resilience website_game_text_safety i18n_coverage app_i18n backend_defaults_contract remote_config_app_store
+npm run typecheck
+cargo build --tests --offline --locked --manifest-path src-tauri/Cargo.toml -p mini-hbut-core -j 3
+cargo test --offline --locked --manifest-path src-tauri/Cargo.toml -p mini-hbut-core --lib usage_privacy_tests -j 3
+```
+
+| 操作 | 隔离观测 |
+| --- | --- |
+| 未设置或旧版关闭，触发前后台、登录、强制刷新 | 云下载、上传、统计请求均为 0 |
+| 只开云同步并模拟登录，再关闭并重试 | 开启时下载 1 次、上传 1 次，另有 2 次挑战请求。关闭后新增 0 次 |
+| 只开统计，混入其他账号的 201 条记录 | 只上传本账号本次同意的记录，其他账号同名事件保留 |
+| 统计挑战未返回时关闭，推进 31 分钟，重启和重新开启 | 旧批次上传 0 次，新心跳可发送 |
+| 跨窗口关闭、确认中关闭再开启、切号再切回 | 旧请求与旧确认失效，未把迟到结果应用到新会话 |
+| Vue 隔离渲染并点击两个开关、清缓存、重新进入与切号 | 状态随当前账号恢复，登出后无法开启 |
+
+未联调真实登录、真机、生产服务或小程序。回退时应继续保留拒绝逻辑，直接退回旧客户端会恢复忽略选择的行为。
 
 ## 2. 同步状态机与冷却管理
 

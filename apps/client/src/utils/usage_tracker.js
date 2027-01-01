@@ -2,9 +2,8 @@ import { invokeNative, isTauriRuntime } from '../platform/native'
 import { detectRuntime } from '../platform/runtime'
 import { getCurrentVersion } from './updater'
 import { scheduleUsageUpload, sendUsageHeartbeat } from './usage_uploader'
-import { isValidStudentId } from './student_id.js'
+import { capturePrivacySession, onPrivacyChange, setUsageAccount } from './privacy_options'
 
-const CLOUD_SYNC_DEVICE_ID_KEY = 'hbu_cloud_sync_device_id'
 const WEB_QUEUE_KEY = 'hbu_usage_events_queue_v1'
 const WEB_SESSIONS_KEY = 'hbu_usage_sessions_queue_v1'
 const DAILY_EVENT_LIMIT = 5000
@@ -31,24 +30,9 @@ let activeSession = { sessionId: '', startedAt: 0 }
 let initialized = false
 let launchTracked = false
 let launchPromise = null
-let currentStudentId = 'anonymous'
+let telemetryActive = false
 let dailyEventCount = 0
 let dailyEventDate = ''
-
-const ensureDeviceId = () => {
-  let id = toSafeText(localStorage.getItem(CLOUD_SYNC_DEVICE_ID_KEY))
-  if (id) return id
-  try {
-    id = (crypto?.randomUUID?.() || '').trim()
-  } catch {
-    id = ''
-  }
-  if (!id) {
-    id = `device-${Date.now()}-${randomHex(8)}`
-  }
-  localStorage.setItem(CLOUD_SYNC_DEVICE_ID_KEY, id)
-  return id
-}
 
 const createEventId = () => {
   try {
@@ -133,72 +117,33 @@ const getClientMeta = async () => {
   return clientMetaCache
 }
 
-const resolveStudentId = () => {
-  const sid = toSafeText(currentStudentId)
-  if (isValidStudentId(sid)) return sid
-  const stored = toSafeText(localStorage.getItem('hbu_username'))
-  if (isValidStudentId(stored)) return stored
-  return 'anonymous'
-}
+// 不认领匿名记录，也不回退到上次登录的用户名。
+const currentUsage = () => initialized ? capturePrivacySession('usageStats') : null
 
-const rebindWebPendingIdentity = (studentId) => {
-  const sid = toSafeText(studentId)
-  if (!isValidStudentId(sid)) return
-  const bind = (item) => {
-    if (!item || typeof item !== 'object') return item
-    const current = toSafeText(item.student_id)
-    if (isValidStudentId(current)) return item
-    return { ...item, student_id: sid }
-  }
-  writeWebQueue(WEB_QUEUE_KEY, readWebQueue(WEB_QUEUE_KEY).map(bind))
-  writeWebQueue(WEB_SESSIONS_KEY, readWebQueue(WEB_SESSIONS_KEY).map(bind))
-  try {
-    const raw = localStorage.getItem('hbu_usage_device_profile_v1')
-    const profile = raw ? JSON.parse(raw) : null
-    if (profile && typeof profile === 'object') {
-      localStorage.setItem('hbu_usage_device_profile_v1', JSON.stringify({
-        ...profile,
-        student_id: sid
-      }))
-    }
-  } catch {
-    // ignore damaged web cache
-  }
-}
-
-const syncNativeTelemetryContext = async (studentId) => {
-  if (!isTauriRuntime()) return
-  const sid = toSafeText(studentId)
+const syncNativeTelemetryContext = async (session) => {
+  if (!isTauriRuntime() || (session && !session.isCurrent())) return
+  if (!session && !telemetryActive) return
+  telemetryActive = !!session
   try {
     await invokeNative('set_ocr_telemetry_context', {
-      deviceId: ensureDeviceId(),
-      studentId: isValidStudentId(sid) ? sid : ''
+      deviceId: session?.id || '',
+      studentId: session?.studentId || ''
     })
   } catch {
-    // 兼容尚未实现该命令的旧原生壳；usage 主链不依赖该调用。
+    // 兼容未提供该命令的旧原生壳。
   }
 }
 
-const bindPendingIdentity = async (studentId) => {
-  const sid = toSafeText(studentId)
-  if (!isValidStudentId(sid)) return
-  const deviceId = ensureDeviceId()
-  if (isTauriRuntime()) {
-    try {
-      await invokeNative('usage_stats_rebind_pending_identity', {
-        studentId: sid,
-        deviceId
-      })
-    } catch {
-      // 后续 pending 上传仍会继续；旧壳不存在该命令时保持兼容。
-    }
-  } else {
-    rebindWebPendingIdentity(sid)
-  }
-  await upsertDeviceProfile().catch(() => null)
-  await syncNativeTelemetryContext(sid)
-  scheduleUsageUpload({ studentId: sid, reason: 'identity-bound', force: true })
-}
+onPrivacyChange('usageStats', () => {
+  activeView = { id: '', startedAt: 0 }
+  activeModule = { id: '', loadMode: '', launchMode: '', startedAt: 0 }
+  activeSession = { sessionId: '', startedAt: 0 }
+  launchTracked = false
+  launchPromise = null
+  clientMetaCache = null
+  dailyEventCount = 0
+  void syncNativeTelemetryContext(null)
+})
 
 const persistEvent = async (event) => {
   if (!bumpDailyCounter()) return false
@@ -223,11 +168,12 @@ const persistSession = async (session) => {
   return true
 }
 
-const upsertDeviceProfile = async () => {
+const upsertDeviceProfile = async (session) => {
   const meta = await getClientMeta()
+  if (!session.isCurrent()) return null
   const profile = {
-    device_id: ensureDeviceId(),
-    student_id: resolveStudentId(),
+    device_id: session.id,
+    student_id: session.studentId,
     app_version: meta.app_version,
     runtime: meta.runtime,
     platform: meta.platform,
@@ -248,7 +194,7 @@ const upsertDeviceProfile = async () => {
   return profile
 }
 
-const buildEvent = async ({
+const recordEvent = async (session, {
   eventType,
   targetKind,
   targetId,
@@ -258,10 +204,11 @@ const buildEvent = async ({
   extra = {}
 }) => {
   const meta = await getClientMeta()
-  return {
+  if (!session.isCurrent()) return null
+  const event = {
     event_id: createEventId(),
-    student_id: resolveStudentId(),
-    device_id: ensureDeviceId(),
+    student_id: session.studentId,
+    device_id: session.id,
     event_type: eventType,
     target_kind: targetKind,
     target_id: toSafeText(targetId) || 'unknown',
@@ -274,62 +221,55 @@ const buildEvent = async ({
     extra_json: JSON.stringify(extra || {}),
     occurred_at: Date.now()
   }
-}
-
-const maybeScheduleUpload = (reason = 'event') => {
-  const sid = resolveStudentId()
-  if (!isValidStudentId(sid)) return
-  scheduleUsageUpload({ studentId: sid, reason })
+  await persistEvent(event)
+  return session.isCurrent() ? event : null
 }
 
 export const setUsageTrackingStudentId = (studentId) => {
-  currentStudentId = toSafeText(studentId) || 'anonymous'
-  if (isValidStudentId(currentStudentId)) {
-    void bindPendingIdentity(currentStudentId)
-  }
+  setUsageAccount(toSafeText(studentId))
+}
+
+const sendHeartbeat = async (session, event) => {
+  if (!event || !session.isCurrent()) return
+  const deviceProfile = await upsertDeviceProfile(session)
+  await syncNativeTelemetryContext(session)
+  if (!session.isCurrent()) return
+  void sendUsageHeartbeat({ studentId: session.studentId, event, deviceProfile })
 }
 
 export const trackAppLaunch = async () => {
-  if (!initialized || launchTracked) return null
+  const session = currentUsage()
+  if (!session || launchTracked) return null
   if (launchPromise) return launchPromise
-  launchPromise = (async () => {
-    const event = await buildEvent({
-      eventType: 'app_launch',
-      targetKind: 'app',
-      targetId: 'mini-hbut',
-      loadMode: 'native'
+  const task = (async () => {
+    const event = await recordEvent(session, {
+      eventType: 'app_launch', targetKind: 'app', targetId: 'mini-hbut'
     })
-    await persistEvent(event)
+    if (!event || !session.isCurrent()) return null
     launchTracked = true
-    const profile = await upsertDeviceProfile()
-    const sid = resolveStudentId()
-    await syncNativeTelemetryContext(sid)
-    if (isValidStudentId(sid)) {
-      void sendUsageHeartbeat({
-        studentId: sid,
-        event,
-        deviceProfile: profile
-      })
-      scheduleUsageUpload({ studentId: sid, reason: 'app-launch', force: true })
-    }
+    await sendHeartbeat(session, event)
+    if (!session.isCurrent()) return null
+    scheduleUsageUpload({ studentId: session.studentId, reason: 'app-launch', force: true })
     return event
   })()
+  launchPromise = task
   try {
-    return await launchPromise
+    return await task
   } finally {
-    launchPromise = null
+    if (launchPromise === task) launchPromise = null
   }
 }
 
 export const trackViewNavigation = async (fromView, toView) => {
-  if (!initialized) return
+  const session = currentUsage()
+  if (!session) return
   const from = toSafeText(fromView)
   const to = toSafeText(toView)
   const now = Date.now()
 
   if (from && from !== to && activeView.id === from && activeView.startedAt > 0) {
     const durationMs = now - activeView.startedAt
-    const closeEvent = await buildEvent({
+    await recordEvent(session, {
       eventType: 'view_close',
       targetKind: 'view',
       targetId: from,
@@ -337,12 +277,12 @@ export const trackViewNavigation = async (fromView, toView) => {
       durationMs,
       extra: { next_view: to }
     })
-    await persistEvent(closeEvent)
+    if (!session.isCurrent()) return
   }
 
   if (from === 'more_module_host' && to !== 'more_module_host' && activeModule.startedAt > 0) {
     const durationMs = now - activeModule.startedAt
-    const moduleClose = await buildEvent({
+    await recordEvent(session, {
       eventType: 'module_close',
       targetKind: 'module',
       targetId: activeModule.id,
@@ -351,21 +291,21 @@ export const trackViewNavigation = async (fromView, toView) => {
       durationMs,
       extra: { next_view: to }
     })
-    await persistEvent(moduleClose)
+    if (!session.isCurrent()) return
     activeModule = { id: '', loadMode: '', launchMode: '', startedAt: 0 }
   }
 
   if (to && to !== from) {
-    const openEvent = await buildEvent({
+    await recordEvent(session, {
       eventType: 'view_open',
       targetKind: 'view',
       targetId: to,
       loadMode: 'native',
       extra: { previous_view: from }
     })
-    await persistEvent(openEvent)
+    if (!session.isCurrent()) return
     activeView = { id: to, startedAt: now }
-    maybeScheduleUpload('view-nav')
+    scheduleUsageUpload({ studentId: session.studentId, reason: 'view-nav' })
   }
 }
 
@@ -376,11 +316,12 @@ export const trackModuleOpen = async ({
   moduleVersion = '',
   channel = ''
 } = {}) => {
-  if (!initialized) return
+  const session = currentUsage()
+  if (!session) return
   const id = toSafeText(moduleId)
   if (!id) return
   const now = Date.now()
-  const event = await buildEvent({
+  await recordEvent(session, {
     eventType: 'module_open',
     targetKind: 'module',
     targetId: id,
@@ -388,88 +329,73 @@ export const trackModuleOpen = async ({
     launchMode,
     extra: { module_version: moduleVersion, channel }
   })
-  await persistEvent(event)
+  if (!session.isCurrent()) return
   activeModule = {
     id,
     loadMode: loadMode || 'remote-site',
     launchMode: toSafeText(launchMode),
     startedAt: now
   }
-  maybeScheduleUpload('module-open')
+  scheduleUsageUpload({ studentId: session.studentId, reason: 'module-open' })
 }
 
 export const trackAppForeground = async () => {
-  if (!initialized) return
-  const now = Date.now()
-  activeSession = { sessionId: createSessionId(), startedAt: now }
-  const event = await buildEvent({
-    eventType: 'app_foreground',
-    targetKind: 'app',
-    targetId: 'mini-hbut',
-    loadMode: 'native'
+  const session = currentUsage()
+  if (!session) return
+  activeSession = { sessionId: createSessionId(), startedAt: Date.now() }
+  const event = await recordEvent(session, {
+    eventType: 'app_foreground', targetKind: 'app', targetId: 'mini-hbut'
   })
-  await persistEvent(event)
-  const profile = await upsertDeviceProfile()
-  const sid = resolveStudentId()
-  await syncNativeTelemetryContext(sid)
-  if (isValidStudentId(sid)) {
-    void sendUsageHeartbeat({
-      studentId: sid,
-      event,
-      deviceProfile: profile
-    })
-  }
-  maybeScheduleUpload('app-foreground')
+  await sendHeartbeat(session, event)
+  if (session.isCurrent()) scheduleUsageUpload({ studentId: session.studentId, reason: 'app-foreground' })
 }
 
 export const trackAppBackground = async () => {
-  if (!initialized) return
+  const session = currentUsage()
+  if (!session || !activeSession.sessionId) return
+  const { sessionId, startedAt } = activeSession
+  activeSession = { sessionId: '', startedAt: 0 }
   const now = Date.now()
-  if (activeSession.startedAt > 0 && activeSession.sessionId) {
-    const meta = await getClientMeta()
-    const durationMs = now - activeSession.startedAt
-    await persistSession({
-      session_id: activeSession.sessionId,
-      student_id: resolveStudentId(),
-      device_id: ensureDeviceId(),
-      started_at: activeSession.startedAt,
-      ended_at: now,
-      duration_ms: durationMs,
-      app_version: meta.app_version,
-      runtime: meta.runtime,
-      platform: meta.platform
-    })
-    const event = await buildEvent({
-      eventType: 'app_background',
-      targetKind: 'app',
-      targetId: 'mini-hbut',
-      loadMode: 'native',
-      durationMs
-    })
-    await persistEvent(event)
-    activeSession = { sessionId: '', startedAt: 0 }
-    maybeScheduleUpload('app-background')
+  const meta = await getClientMeta()
+  if (!session.isCurrent()) return
+  const durationMs = now - startedAt
+  await persistSession({
+    session_id: sessionId,
+    student_id: session.studentId,
+    device_id: session.id,
+    started_at: startedAt,
+    ended_at: now,
+    duration_ms: durationMs,
+    app_version: meta.app_version,
+    runtime: meta.runtime,
+    platform: meta.platform
+  })
+  if (!session.isCurrent()) return
+  await recordEvent(session, {
+    eventType: 'app_background', targetKind: 'app', targetId: 'mini-hbut', durationMs
+  })
+  if (session.isCurrent()) scheduleUsageUpload({ studentId: session.studentId, reason: 'app-background' })
+}
+
+const onVisibility = () => {
+  const session = currentUsage()
+  if (!session) return
+  if (document.hidden) {
+    void trackAppBackground()
+    return
   }
+  void trackAppLaunch().then(() => {
+    if (session.isCurrent() && !document.hidden) return trackAppForeground()
+  }).catch(() => null)
 }
 
 export const initUsageTracker = ({ studentId = '' } = {}) => {
   if (studentId) setUsageTrackingStudentId(studentId)
-  if (initialized) return
-  initialized = true
-
-  const onVisibility = () => {
-    if (document.hidden) {
-      void trackAppBackground()
-      return
-    }
-    void trackAppLaunch().then(() => trackAppForeground()).catch(() => null)
+  if (!initialized) {
+    initialized = true
+    document.addEventListener('visibilitychange', onVisibility)
   }
-
-  document.addEventListener('visibilitychange', onVisibility)
-  const launch = trackAppLaunch()
-  if (!document.hidden) {
-    void launch.then(() => trackAppForeground()).catch(() => null)
-  }
+  if (!launchTracked && !launchPromise && !document.hidden) onVisibility()
 }
 
 export const getWebUsagePendingQueues = () => ({
@@ -485,22 +411,25 @@ export const getWebUsagePendingQueues = () => ({
   })()
 })
 
-export const clearWebUsagePendingQueues = ({ eventIds = [], sessionIds = [] } = {}) => {
+export const clearWebUsagePendingQueues = ({ studentId, deviceId, eventIds = [], sessionIds = [] } = {}) => {
+  const belongs = item => item?.student_id === studentId && item?.device_id === deviceId
   if (eventIds.length) {
     const idSet = new Set(eventIds)
-    writeWebQueue(WEB_QUEUE_KEY, readWebQueue(WEB_QUEUE_KEY).filter((item) => !idSet.has(item?.event_id)))
+    writeWebQueue(WEB_QUEUE_KEY, readWebQueue(WEB_QUEUE_KEY).filter(item => !belongs(item) || !idSet.has(item.event_id)))
   }
   if (sessionIds.length) {
     const idSet = new Set(sessionIds)
-    writeWebQueue(WEB_SESSIONS_KEY, readWebQueue(WEB_SESSIONS_KEY).filter((item) => !idSet.has(item?.session_id)))
+    writeWebQueue(WEB_SESSIONS_KEY, readWebQueue(WEB_SESSIONS_KEY).filter(item => !belongs(item) || !idSet.has(item.session_id)))
   }
 }
 
 export const fetchPersonalUsageSummary = async (studentId) => {
   const sid = toSafeText(studentId)
-  if (!sid || !isTauriRuntime()) return null
+  const session = capturePrivacySession('usageStats', sid)
+  if (!session || !isTauriRuntime()) return null
   try {
-    return await invokeNative('usage_stats_get_personal_summary', { studentId: sid })
+    const summary = await invokeNative('usage_stats_get_personal_summary', { studentId: sid })
+    return session.isCurrent() ? summary : null
   } catch {
     return null
   }

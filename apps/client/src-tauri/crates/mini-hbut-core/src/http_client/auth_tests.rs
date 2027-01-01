@@ -1,4 +1,34 @@
 #[cfg(test)]
+mod usage_privacy_tests {
+    use super::*;
+
+    #[test]
+    fn ocr_without_usage_consent_keeps_body_and_omits_telemetry() {
+        // 只构造请求并检查内存内容，绝不调用 send。
+        let client = reqwest::Client::new();
+        let url = "https://mini.hbut.site/fixture";
+        for (target, device, sid, enabled) in [
+            (url, "", "", false),
+            (url, "device", "", false),
+            (url, "", "2024000001", false),
+            ("https://offline.invalid/", "device", "2024000001", false),
+            (url, "device", "2024000001", true),
+        ] {
+            let request = build_ocr_request(&client, target, "fixture", "1", device, sid)
+                .build()
+                .unwrap();
+            assert!(request.body().is_some());
+            let count = request
+                .headers()
+                .keys()
+                .filter(|key| key.as_str().starts_with("x-mini-hbut-"))
+                .count();
+            assert_eq!(count, if enabled { 5 } else { 0 });
+        }
+    }
+}
+
+#[cfg(test)]
 mod login_error_tests {
     use super::*;
 

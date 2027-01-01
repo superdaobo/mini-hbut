@@ -17,6 +17,7 @@
  * 再自行读 `VITE_BUILD_PROFILE`（历史上正是这两处各写一遍，导致统一切换时漏改）。
  */
 import { useAppSettings } from './app_settings'
+import { capturePrivacySession } from './privacy_options'
 import {
   DEFAULT_COOLDOWN_SEC,
   DEFAULT_DOWNLOAD_COOLDOWN_SEC,
@@ -43,6 +44,8 @@ import {
 
 export interface CloudSyncRuntimeConfig {
   enabled: boolean
+  /** 统计复用服务地址，但两种用户授权相互独立。 */
+  serviceEnabled?: boolean
   mode: 'proxy'
   /** 主端点（= endpoints[0].url；无候选时为空串） */
   endpoint: string
@@ -254,10 +257,11 @@ export const getCloudSyncRuntimeConfig = (): CloudSyncRuntimeConfig => {
     45000,
     DEFAULT_TIMEOUT_MS
   )
-  const enabled = Boolean(proxyEndpoint) && (useRemoteConfig ? remote.enabled || !!localEndpoint : true)
+  const serviceEnabled = Boolean(proxyEndpoint) && (useRemoteConfig ? remote.enabled || !!localEndpoint : true)
 
   return {
-    enabled,
+    serviceEnabled,
+    enabled: serviceEnabled && !!capturePrivacySession('cloudSync'),
     mode: 'proxy',
     endpoint: proxyEndpoint,
     proxyEndpoint,

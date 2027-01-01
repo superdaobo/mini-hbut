@@ -36,6 +36,7 @@ import {
   setUsageTrackingStudentId
 } from '../../utils/usage_tracker.js'
 import { scheduleUsageUpload } from '../../utils/usage_uploader.js'
+import { capturePrivacySession } from '../../utils/privacy_options'
 import { reconcileLocalReminders, clearRemindersForLogout } from '../../utils/local_reminder_scheduler'
 import { subscribePortalLoginSucceeded } from './loginOutcome'
 import { saveRememberedUsername, getRememberedUsername } from '../../utils/remembered_username'
@@ -149,6 +150,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
       // 教师账号不进入学生成绩与学生云同步链路。
       return
     }
+    const syncSession = capturePrivacySession('cloudSync', sid)
     let grades: unknown[] = []
     try {
       const res = await waitPromiseWithTimeout(
@@ -163,7 +165,7 @@ export const createAuthCoordinator = (runtime: AppRuntime): AuthCoordinator => {
     } catch (e) {
       console.warn('[Session] 登录后成绩同步未完成，仍继续云同步:', e)
     }
-    if (state.studentId.value !== sid) return
+    if (state.studentId.value !== sid || !syncSession?.isCurrent()) return
     syncAfterLogin(sid, grades)
   }
 
