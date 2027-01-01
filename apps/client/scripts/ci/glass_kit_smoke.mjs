@@ -260,7 +260,7 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab, ope
   await $('html.dark').waitFor()
   await shot('glass-dark')
 
-  // 明暗过渡结束后，原生页面已经换色，WebGL 透镜可能还在回弹。
+  // 页面换色后趁透镜仍在回弹取色。等整屏光点都消散才检查会错过这一帧。
   // 在文字上方读取透镜实际画出的颜色，光看高亮元素的 CSS 会漏掉旧色残留。
   await openSettings()
   const mode = $('.mode-track[data-glass-host]')
@@ -270,7 +270,9 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab, ope
     await radios.nth(index).click()
     await page.waitForFunction(isDark => {
       const root = document.documentElement
-      return root.classList.contains('dark') === isDark && !root.hasAttribute('data-mode-reveal')
+      const wave = document.getAnimations().find(a => a.animationName === 'mode-spread')
+      return root.classList.contains('dark') === isDark &&
+        (!root.hasAttribute('data-mode-reveal') || wave?.currentTime >= 420)
     }, dark)
     const color = await mode.evaluate(track => {
       if (!track.hasAttribute('data-glass-moving')) return null
@@ -285,6 +287,7 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab, ope
       assert.ok(dark ? color[0] < 150 : color[0] > 170, 'The moving lens must match the new mode: ' + color)
     }
     await mode.and($('[data-glass-moving]')).waitFor({ state: 'detached' })
+    await $('html:not([data-mode-reveal])').waitFor()
     await shot('glass-mode-' + (dark ? 'night' : 'day'))
   }
 }
