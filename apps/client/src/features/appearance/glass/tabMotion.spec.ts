@@ -23,7 +23,7 @@ function setup() {
   vi.stubGlobal('document', { hidden: false })
   vi.stubGlobal('window', {})
   vi.stubGlobal('getComputedStyle', () => ({
-    getPropertyValue: (name: string) => name === '--ui-duration-normal' ? '.24s' : '1'
+    getPropertyValue: (name: string) => name === '--ui-duration-normal' ? '.24s' : name === '--ui-motion-scale' ? '1' : 'ease-out'
   }))
   const tab = new Tab()
   const hooks = createTabMotion(() => 'forward')
@@ -76,6 +76,7 @@ describe('liquid tab hand-off', () => {
     expect(arrival).toEqual([{ transform: 'translate3d(390px,0,0)' }, { transform: 'translate3d(0px,0,0)' }])
     expect(opts).toEqual(timing)
     expect(timing.duration).toBe(240)
+    expect(timing.easing).toBe('ease-out')
     cancelLeave(element)
     cancelEnter(incoming)
     expect(tab.attributes.has('data-glass-skip')).toBe(true)

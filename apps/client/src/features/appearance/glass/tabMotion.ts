@@ -68,8 +68,8 @@ export function createTabMotion(direction: () => string): TransitionProps {
       const style = getComputedStyle(el)
       const sign = direction() === 'back' ? -1 : 1
       const scale = Number(style.getPropertyValue('--ui-motion-scale') || 1)
-      const time = style.getPropertyValue('--ui-duration-normal').trim()
-      const duration = (parseFloat(time) || (time ? 0 : 240)) * (time.endsWith('ms') || !time ? 1 : 1000) * scale
+      const time = style.getPropertyValue('--ui-duration-normal').trim() || '240ms'
+      const duration = parseFloat(time) * (time.endsWith('ms') ? 1 : 1000) * scale
       const width = el.parentElement?.clientWidth || el.getBoundingClientRect().width
       const options: KeyframeAnimationOptions = {
         duration, fill: 'both', easing: style.getPropertyValue('--ui-ease-out').trim() || 'ease-out'

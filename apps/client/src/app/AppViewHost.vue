@@ -129,12 +129,13 @@ html[data-ui-liquid='on'] .view-transition-root {
   pointer-events: none;
 }
 
-.view-transition-root :deep(> [data-tab-exit]) {
-  position: fixed !important;
-  top: var(--tab-exit-top) !important;
-  left: var(--tab-exit-left) !important;
-  width: var(--tab-exit-width) !important;
-  margin: 0 !important;
+html[data-ui-liquid='on'] .view-transition-root :deep(> [data-tab-exit]) {
+  position: fixed;
+  top: var(--tab-exit-top);
+  left: var(--tab-exit-left);
+  width: var(--tab-exit-width);
+  max-width: none;
+  margin: 0;
   pointer-events: none;
 }
 
