@@ -53,20 +53,20 @@ const weekDayLabels = computed(() => getWeekDayLabels())
     </label>
     <div class="add-field">
       <span>{{ t('schedule.addCourse.timeLabel') }}</span>
-      <IOSSelect v-model.number="form.weekday">
+      <IOSSelect glass :title="t('schedule.addCourse.timeLabel')" v-model.number="form.weekday">
         <option v-for="(label, idx) in weekDayLabels" :key="label" :value="idx + 1">{{ label }}</option>
       </IOSSelect>
     </div>
     <div class="add-row">
       <label class="add-field">
         <span>{{ t('schedule.addCourse.startPeriodLabel') }}</span>
-        <IOSSelect v-model.number="form.period">
+        <IOSSelect glass :title="t('schedule.addCourse.startPeriodLabel')" v-model.number="form.period">
           <option v-for="p in periodOptions" :key="p" :value="p">{{ t('schedule.addCourse.periodOption').replace('{n}', String(p)) }}</option>
         </IOSSelect>
       </label>
       <label class="add-field">
         <span>{{ t('schedule.addCourse.spanLabel') }}</span>
-        <IOSSelect v-model.number="form.djs">
+        <IOSSelect glass :title="t('schedule.addCourse.spanLabel')" v-model.number="form.djs">
           <option v-for="s in spanOptions" :key="s" :value="s">{{ t('schedule.addCourse.spanOption').replace('{n}', String(s)) }}</option>
         </IOSSelect>
       </label>

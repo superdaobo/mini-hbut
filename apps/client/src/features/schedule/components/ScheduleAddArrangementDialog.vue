@@ -17,6 +17,10 @@ import CourseColorPicker from '../../../components/CourseColorPicker.vue'
 import ScheduleCourseForm from './ScheduleCourseForm.vue'
 import ScheduleEventForm from './ScheduleEventForm.vue'
 import { useI18n } from '../../../utils/app_i18n'
+import { useModalOverlay } from '../../../composables/useModalOverlay'
+import GlassChoices from '../../appearance/glass/GlassChoices.vue'
+import GlassSheetFace from '../../appearance/glass/GlassSheetFace.vue'
+import { useSheetMotion } from '../../appearance/glass/sheetMotion'
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -51,7 +55,21 @@ const courseForm = computed(() => props.courseDraft)
 
 const { t } = useI18n()
 
+const motion = useSheetMotion(() => document.querySelector('.drawer-action.add-course')
+  ?? document.querySelector('.schedule-topbar .menu-btn'))
+const glass = computed(() => !!motion.value.onEnter)
+useModalOverlay(computed(() => props.show && glass.value), () => emit('close'), '.arrangement-modal',
+  () => document.querySelector('.schedule-topbar .menu-btn'))
+const choices = computed(() => [
+  { value: 'course', label: t('schedule.arrangement.tabCourse') },
+  { value: 'event', label: t('schedule.arrangement.tabEvent') }
+])
 const activeTab = ref('course')
+const modal = ref(null)
+watch(activeTab, () => {
+  const body = modal.value?.querySelector('.arrangement-body')
+  if (body) body.scrollTop = 0
+}, { flush: 'post' })
 const isCreateMode = computed(() => props.mode === 'add')
 const isEditEventMode = computed(() => props.mode === 'editEvent')
 const busy = computed(() => props.savingCourse || props.savingEvent || props.deletingEvent)
@@ -110,89 +128,102 @@ const onSubmit = () => {
 </script>
 
 <template>
-  <Transition name="fade">
-    <div v-if="show" class="modal-overlay" @click="emit('close')">
-      <div class="modal-content glass arrangement-modal" @click.stop>
-        <div class="modal-header">
-          <h3>{{ title }}</h3>
-          <button class="close-btn" @click="emit('close')">×</button>
-        </div>
+  <Teleport to="body" :disabled="!glass">
+    <Transition name="fade" v-bind="motion">
+      <div v-if="show" class="modal-overlay" :data-sheet-entry="glass ? 'arrangement' : undefined"
+           data-glass-skip @click.self="emit('close')">
+        <div v-if="glass" class="glass-sheet-shade" aria-hidden="true"></div>
+        <div ref="modal" class="arrangement-modal" :class="{ creating: isCreateMode, 'modal-content glass': !glass }"
+             role="dialog" aria-modal="true" :aria-label="title" @click.stop>
+          <GlassSheetFace v-if="glass" />
+          <div class="modal-header">
+            <h3>{{ title }}</h3>
+            <button type="button" :class="glass ? 'sheet-dismiss' : 'close-btn'" :aria-label="t('common.close')" @click="emit('close')">
+              <span v-if="glass" class="material-symbols-outlined" aria-hidden="true">close</span>
+              <template v-else>×</template>
+            </button>
+          </div>
 
-        <!-- 仅创建态可切换类型；编辑态类型锁定，不支持课程↔日程互转 -->
-        <div
-          v-if="isCreateMode"
-          class="arrangement-tabs"
-          role="tablist"
-          :aria-label="t('schedule.arrangement.tabAria')"
-        >
-          <button
-            type="button"
-            class="arrangement-tab"
-            :class="{ active: activeTab === 'course' }"
-            role="tab"
-            :aria-selected="activeTab === 'course'"
-            @click="activeTab = 'course'"
-          >
-            <span class="material-symbols-outlined">menu_book</span>
-            {{ t('schedule.arrangement.tabCourse') }}
-          </button>
-          <button
-            type="button"
-            class="arrangement-tab"
-            :class="{ active: activeTab === 'event' }"
-            role="tab"
-            :aria-selected="activeTab === 'event'"
-            @click="activeTab = 'event'"
-          >
-            <span class="material-symbols-outlined">event</span>
-            {{ t('schedule.arrangement.tabEvent') }}
-          </button>
-        </div>
-
-        <!-- 滚动区：内容过长（或移动端软键盘顶起）时只滚动这里，动作按钮始终可见 -->
-        <div class="arrangement-body">
-          <template v-if="activeTab === 'course'">
-            <ScheduleCourseForm
-              :form="courseForm"
-              :semester="courseSemester"
-              :span-options="courseSpanOptions"
-              :weeks-count-text="addWeeksCountText"
-              @open-week-picker="emit('open-week-picker')"
-            />
-            <div class="add-field">
-              <CourseColorPicker v-model="courseForm.color" />
+          <!-- 仅创建态可切换类型；编辑态类型锁定，不支持课程↔日程互转 -->
+          <template v-if="isCreateMode">
+            <GlassChoices v-if="glass" v-model="activeTab" class="glass-segments arrangement-choices"
+                          :label="t('schedule.arrangement.tabAria')" :choices="choices" />
+            <div
+              v-else
+              class="arrangement-tabs"
+              role="tablist"
+              :aria-label="t('schedule.arrangement.tabAria')"
+            >
+              <button
+                type="button"
+                class="arrangement-tab"
+                :class="{ active: activeTab === 'course' }"
+                role="tab"
+                :aria-selected="activeTab === 'course'"
+                @click="activeTab = 'course'"
+              >
+                <span class="material-symbols-outlined">menu_book</span>
+                {{ t('schedule.arrangement.tabCourse') }}
+              </button>
+              <button
+                type="button"
+                class="arrangement-tab"
+                :class="{ active: activeTab === 'event' }"
+                role="tab"
+                :aria-selected="activeTab === 'event'"
+                @click="activeTab = 'event'"
+              >
+                <span class="material-symbols-outlined">event</span>
+                {{ t('schedule.arrangement.tabEvent') }}
+              </button>
             </div>
-            <div v-if="courseError" class="drawer-error">{{ courseError }}</div>
           </template>
 
-          <template v-else>
-            <ScheduleEventForm :draft="eventDraft" :conflicts="eventConflicts" />
-            <div v-if="eventError" class="drawer-error">{{ eventError }}</div>
-          </template>
-        </div>
+          <!-- 滚动区：内容过长（或移动端软键盘顶起）时只滚动这里，动作按钮始终可见 -->
+          <div class="arrangement-body">
+            <template v-if="activeTab === 'course'">
+              <ScheduleCourseForm
+                :form="courseForm"
+                :semester="courseSemester"
+                :span-options="courseSpanOptions"
+                :weeks-count-text="addWeeksCountText"
+                @open-week-picker="emit('open-week-picker')"
+              />
+              <div class="add-field">
+                <CourseColorPicker v-model="courseForm.color" />
+              </div>
+              <div v-if="courseError" class="drawer-error">{{ courseError }}</div>
+            </template>
 
-        <div class="arrangement-actions">
-          <button
-            v-if="isEditEventMode"
-            class="drawer-action danger"
-            :disabled="busy"
-            @click="emit('delete-event')"
-          >
-            <span class="material-symbols-outlined">delete</span>
-            {{ deletingEvent ? t('schedule.event.deleting') : t('schedule.event.deleteEvent') }}
-          </button>
-          <div class="arrangement-actions-row">
-            <button class="drawer-action ghost" :disabled="busy" @click="emit('close')">
-              {{ t('schedule.addCourse.cancel') }}
+            <template v-else>
+              <ScheduleEventForm :draft="eventDraft" :conflicts="eventConflicts" />
+              <div v-if="eventError" class="drawer-error">{{ eventError }}</div>
+            </template>
+          </div>
+
+          <div class="arrangement-actions">
+            <button
+              v-if="isEditEventMode"
+              class="drawer-action danger"
+              :disabled="busy"
+              @click="emit('delete-event')"
+            >
+              <span class="material-symbols-outlined">delete</span>
+              {{ deletingEvent ? t('schedule.event.deleting') : t('schedule.event.deleteEvent') }}
             </button>
-            <button class="drawer-action" :disabled="busy" @click="onSubmit">
-              {{ submitText }}
-            </button>
+            <div class="arrangement-actions-row">
+              <button class="drawer-action ghost" :disabled="busy" @click="emit('close')">
+                {{ t('schedule.addCourse.cancel') }}
+              </button>
+              <button class="drawer-action" :disabled="busy" @click="onSubmit">
+                {{ submitText }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  </Transition>
+    </Transition>
+  </Teleport>
 </template>
 
 <style src="../styles/modal.css" scoped></style>
@@ -327,3 +358,4 @@ const onSubmit = () => {
   }
 }
 </style>
+<style src="../styles/arrangement-glass.css" scoped></style>

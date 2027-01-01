@@ -7,13 +7,13 @@
  *   相同的 computed 解引用规则（#760）：父组件常驻挂载、草稿对象每次打开都会被整体
  *   替换，固化 setup 引用会让输入写进被丢弃的旧对象；
  * - 日期 / 时间用原生 <input type="date|time">，移动端唤起系统选择器；
- * - 提醒用原生 <select>：IOSSelect 的 modelValue 不接受 null，且 .number 修饰会把
- *   「不提醒」错转成 0；
+ * - 提醒选择器共用字符串值，空串表示不提醒，与 0 分钟（开始时提醒）区分；
  * - 冲突提示只是 warning，不阻断提交。
  */
 import { computed, ref, watch } from 'vue'
 import CourseColorPicker from '../../../components/CourseColorPicker.vue'
 import { useI18n } from '../../../utils/app_i18n'
+import { useLiquidGlassState } from '../../../utils/ui_settings'
 import { REMINDER_OPTIONS } from '../utils/eventTypes'
 import { tf } from '../utils/i18n_text'
 import { formatMinuteToClock } from '../composables/useScheduleEvents'
@@ -29,6 +29,7 @@ const props = defineProps({
 const form = computed(() => props.draft)
 
 const { t } = useI18n()
+const liquid = useLiquidGlassState()
 
 /** 折叠区默认收起；草稿对象被整体替换（打开/回填）时重新收起 */
 const showMore = ref(false)
@@ -47,7 +48,7 @@ const reminderValue = computed(() => {
   return value === null || value === undefined ? '' : String(value)
 })
 
-/** 原生 select 回写：空串 → null，其余 → 数字（避免 .number 修饰把 null 转成 0） */
+/** 空串 → null，其余 → 数字（避免 .number 修饰把 null 转成 0） */
 const onReminderChange = (event) => {
   const target = event?.target
   const raw = target && target.value !== undefined ? String(target.value) : ''
@@ -88,7 +89,12 @@ const conflictCount = computed(() => (Array.isArray(props.conflicts) ? props.con
     </label>
     <div class="add-field">
       <span>{{ t('schedule.event.reminderLabel') }}</span>
-      <select class="event-reminder-select" :value="reminderValue" @change="onReminderChange">
+      <IOSSelect v-if="liquid.active" glass :title="t('schedule.event.reminderLabel')"
+                 :model-value="reminderValue" @change="onReminderChange">
+        <option v-for="option in reminderOptions" :key="String(option.value)"
+                :value="option.value === null ? '' : String(option.value)">{{ t(option.labelKey) }}</option>
+      </IOSSelect>
+      <select class="event-reminder-select" v-else :value="reminderValue" @change="onReminderChange">
         <option
           v-for="option in reminderOptions"
           :key="String(option.value)"

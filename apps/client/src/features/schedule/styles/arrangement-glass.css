@@ -1,0 +1,113 @@
+/* The header and actions remain reachable while the keyboard changes the viewport. */
+.modal-overlay[data-sheet-entry] {
+  height: calc(var(--app-vh, 1vh) * 100);
+  padding: max(10px, var(--app-safe-top, 0px)) max(10px, env(safe-area-inset-right))
+           max(10px, var(--app-safe-bottom, 0px)) max(10px, env(safe-area-inset-left));
+}
+[data-sheet-entry] .arrangement-modal {
+  position: relative;
+  width: min(100%, 412px);
+  max-height: min(100%, 760px);
+  color: var(--lg-control-ink);
+  padding: 12px;
+}
+/* Switching tabs keeps the close button, segmented control and footer in place. */
+[data-sheet-entry] .arrangement-modal.creating { height: min(100%, 760px); }
+[data-sheet-entry] .modal-header {
+  align-items: center;
+  flex: none;
+  margin: 0 0 8px 8px;
+}
+[data-sheet-entry] .modal-header h3 {
+  color: inherit;
+  font-weight: 740;
+}
+.arrangement-choices { flex: none; margin: 0 2px 6px; }
+[data-sheet-entry] .arrangement-body {
+  padding: 6px 6px 12px;
+  grid-template-columns: minmax(0, 1fr);
+  scroll-padding-block: 12px;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  mask-image: linear-gradient(transparent, black 6px, black calc(100% - 10px), transparent);
+}
+[data-sheet-entry] .arrangement-body::-webkit-scrollbar { display: none; }
+[data-sheet-entry] .creating .arrangement-body :deep(.event-form-fields) {
+  align-content: space-between;
+}
+[data-sheet-entry] .arrangement-body :deep(.add-field) {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-sheet-entry] .arrangement-body :deep(.add-field > span),
+[data-sheet-entry] .arrangement-body :deep(.add-course-semester) {
+  color: var(--lg-control-ink);
+  font-size: .8125rem;
+  padding-inline: 4px;
+  background: transparent;
+}
+[data-sheet-entry] .arrangement-body :deep(.add-course-semester) { padding-block: 2px; }
+[data-sheet-entry] .arrangement-body :deep(.add-field :is(input, textarea)) {
+  border: 1px solid var(--sheet-line);
+  background: var(--lg-control);
+  color: inherit;
+  padding: 8px 13px;
+  border-radius: 18px;
+  min-height: 44px;
+  font-size: 1rem;
+  box-shadow: inset 0 1px 2px var(--sheet-line);
+}
+[data-sheet-entry] .arrangement-body :deep(.add-field :is(input, textarea):focus) {
+  outline: 2px solid var(--lg-dock-active);
+  outline-offset: 0;
+}
+[data-sheet-entry] .arrangement-body :deep(.add-field :is(input, textarea)::placeholder) {
+  color: var(--ui-text-muted);
+}
+[data-sheet-entry] .arrangement-body :deep(:is(.ios26-select-trigger, .week-picker-trigger, .ccp-entry, .event-more-toggle)),
+[data-sheet-entry] .arrangement-actions .drawer-action {
+  --ios-select-trigger-bg: var(--lg-reflection), var(--lg-control);
+  --ios-select-text: var(--lg-control-ink);
+  --ios-select-accent: var(--lg-dock-active);
+  min-height: 44px;
+  background: var(--lg-control);
+  color: var(--lg-control-ink);
+  border: 0;
+  border-radius: 22px;
+  padding: 9px 13px;
+  font-weight: 600;
+  box-shadow: var(--lg-control-shadow);
+}
+[data-sheet-entry] .arrangement-body :deep(.ccp-entry-label) { color: inherit; }
+[data-sheet-entry] .arrangement-actions {
+  margin: 4px 2px 2px;
+  flex: none;
+}
+[data-sheet-entry] .arrangement-actions .drawer-action:not(.ghost, .danger) {
+  background: var(--lg-reflection), var(--lg-dock-active);
+  color: var(--lg-fog);
+}
+[data-sheet-entry] .arrangement-actions .danger { color: var(--ui-danger, #bf3940); }
+@media (min-width: 300px) {
+  [data-sheet-entry] .arrangement-actions-row,
+  [data-sheet-entry] .arrangement-body :deep(.add-row) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-sheet-entry] .arrangement-body :deep(:is(.course-form-fields, .event-form-fields, .event-more)) {
+    animation: arrangement-open .22s cubic-bezier(.22, .72, .25, 1);
+  }
+}
+@keyframes arrangement-open {
+  from { opacity: .3; transform: translateY(6px); }
+}
+@media (max-height: 440px) {
+  [data-sheet-entry] .arrangement-modal { padding: 6px 10px; }
+  [data-sheet-entry] .modal-header { margin-bottom: 0; }
+  .arrangement-choices { margin-bottom: 0; }
+  [data-sheet-entry] .arrangement-actions:has(.danger) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+  [data-sheet-entry] .arrangement-actions .drawer-action { padding: 6px; }
+}

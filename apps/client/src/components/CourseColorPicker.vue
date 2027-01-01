@@ -4,6 +4,9 @@
  * 入口行 → 预设色板 → 拖拽自定义取色；输出稳定 hex 到 v-model。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useModalOverlay } from '../composables/useModalOverlay'
+import GlassSheetFace from '../features/appearance/glass/GlassSheetFace.vue'
+import { useSheetMotion } from '../features/appearance/glass/sheetMotion'
 import {
   COURSE_COLOR_PRESETS,
   DEFAULT_COURSE_COLOR,
@@ -170,6 +173,12 @@ onBeforeUnmount(() => {
   window.removeEventListener('touchend', onPointerUp)
 })
 
+const anchor = ref(null)
+const motion = useSheetMotion(() => anchor.value)
+const glass = computed(() => !!motion.value.onEnter)
+useModalOverlay(computed(() => panel.value !== 'closed' && glass.value),
+  () => panel.value === 'custom' ? backToPreset() : closePanel(), '.ccp-frame')
+
 const svKnobStyle = computed(() => ({
   left: `${sat.value * 100}%`,
   top: `${(1 - val.value) * 100}%`,
@@ -199,7 +208,8 @@ const presetMatchLabel = computed(() => {
 
 <template>
   <div class="course-color-picker">
-    <button type="button" class="ccp-entry" @click="openPreset">
+    <button ref="anchor" type="button" class="ccp-entry" aria-haspopup="dialog"
+            :aria-expanded="panel !== 'closed'" @click="openPreset">
       <span class="ccp-entry-label">设定颜色</span>
       <span class="ccp-entry-right">
         <span class="ccp-swatch" :style="{ background: displaySwatch }" />
@@ -209,84 +219,89 @@ const presetMatchLabel = computed(() => {
     </button>
 
     <Teleport to="body">
-      <Transition name="ccp-fade">
+      <Transition name="ccp-fade" v-bind="motion">
         <div
           v-if="panel !== 'closed'"
-          class="ccp-mask"
+          class="ccp-mask" :data-sheet-entry="glass ? 'course-colors' : undefined" data-glass-skip
           @click.self="closePanel"
         >
-          <Transition name="ccp-sheet" mode="out-in">
-            <div
-              v-if="panel === 'preset'"
-              key="preset"
-              class="ccp-sheet"
-              @click.stop
-            >
-              <div class="ccp-sheet-header">
-                <div class="ccp-sheet-title">预设</div>
-                <button type="button" class="ccp-text-btn" @click="closePanel">关闭</button>
+          <div v-if="glass" class="glass-sheet-shade" aria-hidden="true"></div>
+          <div class="ccp-frame" role="dialog" aria-modal="true" aria-labelledby="course-color-title">
+            <GlassSheetFace v-if="glass" />
+            <Transition name="ccp-sheet" mode="out-in">
+              <div
+                v-if="panel === 'preset'"
+                key="preset"
+                class="ccp-sheet"
+                @click.stop
+              >
+                <div class="ccp-sheet-header">
+                  <div id="course-color-title" class="ccp-sheet-title">预设</div>
+                  <button type="button" class="ccp-text-btn" data-sheet-dismiss @click="closePanel">关闭</button>
+                </div>
+                <div class="ccp-preset-grid">
+                  <button
+                    v-for="item in COURSE_COLOR_PRESETS"
+                    :key="item.id"
+                    type="button"
+                    class="ccp-preset-cell"
+                    :class="{ active: isPresetSelected(item.hex) }"
+                    :aria-pressed="isPresetSelected(item.hex)"
+                    :title="item.label"
+                    :aria-label="item.label"
+                    :style="{ background: item.hex }"
+                    @click="selectPreset(item.hex)"
+                  />
+                </div>
+                <div class="ccp-sheet-actions ccp-actions-3">
+                  <button type="button" class="ccp-secondary" @click="clearColor">清除</button>
+                  <button type="button" class="ccp-secondary" @click="goCustom">自定义</button>
+                  <button type="button" class="ccp-primary" @click="confirmColor">完成</button>
+                </div>
               </div>
-              <div class="ccp-preset-grid">
-                <button
-                  v-for="item in COURSE_COLOR_PRESETS"
-                  :key="item.id"
-                  type="button"
-                  class="ccp-preset-cell"
-                  :class="{ active: isPresetSelected(item.hex) }"
-                  :title="item.label"
-                  :aria-label="item.label"
-                  :style="{ background: item.hex }"
-                  @click="selectPreset(item.hex)"
-                />
-              </div>
-              <div class="ccp-sheet-actions ccp-actions-3">
-                <button type="button" class="ccp-secondary" @click="clearColor">清除</button>
-                <button type="button" class="ccp-secondary" @click="goCustom">自定义</button>
-                <button type="button" class="ccp-primary" @click="confirmColor">完成</button>
-              </div>
-            </div>
 
-            <div
-              v-else-if="panel === 'custom'"
-              key="custom"
-              class="ccp-sheet"
-              @click.stop
-            >
-              <div class="ccp-sheet-header ccp-header-3">
-                <button type="button" class="ccp-text-btn" @click="backToPreset">返回</button>
-                <div class="ccp-sheet-title">自定义</div>
-                <button type="button" class="ccp-text-btn" @click="closePanel">关闭</button>
-              </div>
-              <div class="ccp-custom-body">
-                <div
-                  ref="svPanelRef"
-                  class="ccp-sv"
-                  :style="svBackground"
-                  @pointerdown="onSvPointerDown"
-                  @touchstart.prevent="onSvPointerDown"
-                >
-                  <span class="ccp-sv-knob" :style="svKnobStyle" />
+              <div
+                v-else-if="panel === 'custom'"
+                key="custom"
+                class="ccp-sheet"
+                @click.stop
+              >
+                <div class="ccp-sheet-header ccp-header-3">
+                  <button type="button" class="ccp-text-btn" @click="backToPreset">返回</button>
+                  <div id="course-color-title" class="ccp-sheet-title">自定义</div>
+                  <button type="button" class="ccp-text-btn" data-sheet-dismiss @click="closePanel">关闭</button>
                 </div>
-                <div
-                  ref="hueBarRef"
-                  class="ccp-hue"
-                  :style="{ background: hueGradient }"
-                  @pointerdown="onHuePointerDown"
-                  @touchstart.prevent="onHuePointerDown"
-                >
-                  <span class="ccp-hue-knob" :style="hueKnobStyle" />
+                <div class="ccp-custom-body">
+                  <div
+                    ref="svPanelRef"
+                    class="ccp-sv"
+                    :style="svBackground"
+                    @pointerdown="onSvPointerDown"
+                    @touchstart.prevent="onSvPointerDown"
+                  >
+                    <span class="ccp-sv-knob" :style="svKnobStyle" />
+                  </div>
+                  <div
+                    ref="hueBarRef"
+                    class="ccp-hue"
+                    :style="{ background: hueGradient }"
+                    @pointerdown="onHuePointerDown"
+                    @touchstart.prevent="onHuePointerDown"
+                  >
+                    <span class="ccp-hue-knob" :style="hueKnobStyle" />
+                  </div>
+                  <div class="ccp-preview-row">
+                    <span class="ccp-swatch large" :style="{ background: customPreview }" />
+                    <span class="ccp-hex">{{ customPreview.toUpperCase() }}</span>
+                  </div>
                 </div>
-                <div class="ccp-preview-row">
-                  <span class="ccp-swatch large" :style="{ background: customPreview }" />
-                  <span class="ccp-hex">{{ customPreview.toUpperCase() }}</span>
+                <div class="ccp-sheet-actions ccp-actions-2">
+                  <button type="button" class="ccp-secondary" @click="backToPreset">预设</button>
+                  <button type="button" class="ccp-primary" @click="confirmColor">完成</button>
                 </div>
               </div>
-              <div class="ccp-sheet-actions ccp-actions-2">
-                <button type="button" class="ccp-secondary" @click="backToPreset">预设</button>
-                <button type="button" class="ccp-primary" @click="confirmColor">完成</button>
-              </div>
-            </div>
-          </Transition>
+            </Transition>
+          </div>
         </div>
       </Transition>
     </Teleport>
@@ -579,4 +594,52 @@ const presetMatchLabel = computed(() => {
   }
 }
 
+
+.ccp-frame { display: contents; }
+.ccp-mask[data-sheet-entry] {
+  align-items: center;
+  padding: max(10px, var(--app-safe-top, 0px)) 12px max(10px, var(--app-safe-bottom, 0px));
+}
+[data-sheet-entry] .ccp-frame {
+  display: block;
+  position: relative;
+  width: min(100%, 386px);
+  max-height: 100%;
+  overflow: hidden;
+  color: var(--lg-control-ink);
+}
+[data-sheet-entry] .ccp-sheet {
+  background: none;
+  border: 0;
+  width: 100%;
+  max-height: calc(100 * var(--app-vh, 1vh) - max(10px, var(--app-safe-top, 0px)) - max(10px, var(--app-safe-bottom, 0px)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  box-shadow: none;
+  gap: 8px;
+}
+[data-sheet-entry] .ccp-sheet-title, [data-sheet-entry] .ccp-hex { color: inherit; }
+[data-sheet-entry] .ccp-text-btn { min-height: 44px; padding: 8px; color: var(--lg-dock-active); }
+[data-sheet-entry] .ccp-sheet-actions button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 22px;
+  color: inherit;
+  background: var(--lg-control);
+  box-shadow: var(--lg-control-shadow);
+}
+[data-sheet-entry] .ccp-sheet-actions .ccp-primary {
+  background: var(--lg-reflection), var(--lg-dock-active);
+  color: var(--lg-fog);
+}
+[data-sheet-entry] .ccp-preset-cell { border-radius: 50%; }
+[data-sheet-entry] .ccp-preset-cell.active { box-shadow: 0 0 0 3px var(--lg-press); }
+[data-sheet-entry] .ccp-frame button:focus-visible {
+  outline: 2px solid var(--lg-dock-active);
+  outline-offset: 1px;
+}
+@media (max-width: 345px) {
+  [data-sheet-entry] .ccp-preset-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 </style>

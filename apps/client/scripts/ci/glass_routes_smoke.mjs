@@ -1,5 +1,46 @@
 import assert from 'node:assert/strict'
 
+async function verifyArrangement({ page, $, settle, shot, checkFit }, menu) {
+  await $('.drawer-action.add-course').click()
+  const form = $('[data-sheet-entry=arrangement]')
+  const course = form.locator('.course-form-fields input').first()
+  const event = form.locator('.event-form-fields input').first()
+  const tabs = form.locator('.arrangement-choices [role=radio]')
+  const dismiss = async layer => {
+    await page.keyboard.press('Escape')
+    await layer.waitFor({ state: 'detached' })
+  }
+  await course.fill('测试课程')
+  await settle()
+  await shot('glass-arrangement-course')
+  await tabs.last().click()
+  await event.fill('测试日程')
+  await form.locator('.event-form-fields .ios26-select-trigger').click()
+  const picker = $('[data-sheet-entry=choices]')
+  await picker.waitFor()
+  await dismiss(picker)
+  await tabs.first().click()
+  assert.equal(await course.inputValue(), '测试课程')
+  const weeks = form.locator('.week-picker-trigger')
+  await weeks.click()
+  const week = $('.week-picker-sheet')
+  await week.waitFor()
+  await dismiss(week)
+  assert.ok(await weeks.evaluate(el => el === document.activeElement))
+  await form.locator('.ccp-entry').click()
+  const colors = $('[data-sheet-entry=course-colors]')
+  await colors.getByRole('button', { name: '自定义' }).click()
+  await colors.locator('.ccp-preview-row').waitFor()
+  await page.keyboard.press('Escape')
+  await colors.locator('.ccp-preset-grid').waitFor()
+  await dismiss(colors)
+  await tabs.last().click()
+  assert.equal(await event.inputValue(), '测试日程')
+  await dismiss(form)
+  await checkFit()
+  assert.ok(await menu.evaluate(el => el === document.activeElement))
+}
+
 // Follow the entry point the user actually tapped, including with a persisted filter.
 export async function verifyGlassRoutes({ page, $, tab, settle, shot, checkFit }) {
   const menu = $('.schedule-topbar .menu-btn')
@@ -32,7 +73,7 @@ export async function verifyGlassRoutes({ page, $, tab, settle, shot, checkFit }
   await tab(1, '.schedule-view')
   await menu.click()
   await choices.getByRole('radio', { name: '日程', checked: true }).waitFor()
-  await dismiss()
+  await verifyArrangement({ page, $, settle, shot, checkFit }, menu)
 
   await tab(2, '.notification-view')
   const grades = $('[data-channel=grades] .notify-open-btn')
