@@ -87,6 +87,14 @@ cargo test --locked -p tauri-plugin-hbut-background
 
 按语言检查外观、登录和旧设置迁移时，分别运行 `--appearance-zh-CN`、`--appearance-en`、`--appearance-ja`。每次只传入一个分组参数。
 
+## 液态玻璃交互截图（916a61a）
+
+以下两张截图均使用离线演示数据。左图在底栏拖动途中截取，右图在夜间模式从选中项向外扩散时截取。
+
+| 底栏拖动（`--glass-kit`） | 明暗切换（`--profiles`） |
+| --- | --- |
+| ![透镜跟随拖动从首页移向课表](liquid-glass-review/dock-drag.png) | ![夜间主题从选中项展开，光点沿明暗交界散开](liquid-glass-review/mode-wave.png) |
+
 ## 抽屉动效与四核 Android 复测（0167a8c）
 
 标准和 Release 两种前端构建在 Windows 的 Chromium 上各通过 38 个离线场景。
