@@ -1,3 +1,5 @@
+import { sample, smooth, springAt, unit } from './springMotion'
+
 type Bounds = Pick<DOMRect, 'top' | 'bottom' | 'height'>
 
 // 以触点为锚，向留白较多的一侧展开。单手模式始终让输入框靠近键盘。
@@ -8,52 +10,95 @@ export function searchOrigin(trigger: Bounds | null, height: number, pocket: boo
   return { up, y: pocket ? height : center }
 }
 
+export const searchOpenMs = 760
+export const searchCloseMs = 335
+
+// GlassSearch's SEARCH springs. Contracting the result list is more heavily
+// damped than growing it. Compress its long tail for a mobile keyboard.
+export function searchProgress(progress: number, opening: boolean) {
+  const [mass, stiffness, damping] = opening ? [7, 586, 132] : [4, 307, 132]
+  const speed = Math.sqrt(stiffness / mass)
+  const ratio = damping / (2 * Math.sqrt(stiffness * mass))
+  const time = opening ? searchOpenMs / 1000 : 1.73
+  return springAt(unit(progress) * time, speed, ratio) / springAt(time, speed, ratio)
+}
+
+// The face can reverse or retarget independently of the row. A new keystroke
+// starts at the visible edge, even during the very first opening. Measuring
+// only on content/viewport changes keeps the caret and optical texture still.
 export function observeSearchSize(el: HTMLElement, button: HTMLElement | undefined, motionScale: number) {
   const sheet = el.querySelector<HTMLElement>('.home-search-sheet')
-  const body = el.querySelector<HTMLElement>('.home-search-results')
-  if (!sheet || !body) return
-  const { up, y } = searchOrigin(button?.getBoundingClientRect() ?? null, innerHeight, el.classList.contains('is-pocket'))
+  const face = sheet?.querySelector<HTMLElement>('.home-search-optic')
+  const body = sheet?.querySelector<HTMLElement>('.home-search-content')
+  if (!sheet || !face || !body) return
+  const trigger = button?.getBoundingClientRect()
+  const { up, y } = searchOrigin(trigger ?? null, innerHeight, el.classList.contains('is-pocket'))
   el.dataset.searchEdge = up ? 'bottom' : 'top'
   el.style.setProperty('--search-anchor', y + 'px')
-  const face = sheet.querySelector<HTMLElement>('.home-search-optic')
-  if (!face || typeof ResizeObserver === 'undefined') return
+  if (!motionScale || !face.animate) return
+
+  const pillHeight = trigger?.height || 48
   let height = sheet.offsetHeight
-  let origin = height
-  let growth: Animation | undefined
-  let reveal: Animation | undefined
-  const stop = () => {
-    growth?.cancel()
-    reveal?.cancel()
-    growth = reveal = undefined
+  let origin = pillHeight
+  let target = height
+  let running: Animation[] = []
+  const current = () => {
+    const phase = running[0]?.effect?.getComputedTiming().progress ?? 1
+    return origin + (target - origin) * searchProgress(phase, target >= origin)
   }
-  const sizes = new ResizeObserver(() => {
+  const stop = () => {
+    running.forEach(a => a.cancel())
+    running = []
+  }
+  const move = (from: number, to: number, duration: number) => {
+    stop()
+    origin = from
+    target = to
+    if (!height || !duration || Math.abs(to - from) < 1) return
+    const samples = sample(duration / 1000, t => {
+      const progress = searchProgress(t * 1000 / duration, to >= from)
+      return from + (to - from) * progress
+    })
+    const timing: KeyframeAnimationOptions = { duration, fill: to === height ? 'none' : 'both', easing: 'linear' }
+    try {
+      running.push(face.animate(samples.map(value => {
+        const ratio = value / height
+        return {
+          transform: 'scaleY(' + ratio + ')',
+          borderRadius: '28px / ' + Math.min(height / 2, 28 / ratio) + 'px'
+        }
+      }), timing))
+      running.push(body.animate(samples.map(value => {
+        const delta = Math.max(0, height - value) + 'px'
+        return { clipPath: 'inset(' + (up ? delta + ' 0 0' : '0 0 ' + delta) + ' round 24px)' }
+      }), timing))
+    } catch {
+      stop()
+    }
+  }
+  move(pillHeight, height, searchOpenMs * motionScale)
+  const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
     const next = sheet.offsetHeight
-    if (next === height) return
-    // 连续输入时从玻璃边缘的当前位置接续。画布和排版只取本次结果的自然尺寸，
-    // 文字与输入行不缩放，也不在每一帧重建 WebGL 纹理。
-    const progress = growth?.effect?.getComputedTiming().progress ?? 1
-    origin += (height - origin) * progress
-    stop()
+    if (!next || next === height || el.dataset.lgOpening === 'out') return
+    const start = current()
     height = next
-    if (el.hasAttribute('data-lg-opening') || !origin || !height || Math.abs(height - origin) < 2 ||
-        !face.animate || !motionScale || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    const timing = { duration: 210 * motionScale, easing: 'cubic-bezier(.2,.78,.22,1)' }
-    growth = face.animate([{ transform: 'scaleY(' + origin / height + ')' }, { transform: 'none' }], timing)
-    const delta = Math.max(0, height - origin)
-    const inset = up ? delta + 'px 0 0' : '0 0 ' + delta + 'px'
-    reveal = body.animate([
-      { clipPath: 'inset(' + inset + ')', opacity: .65 },
-      { clipPath: 'inset(0px)', opacity: 1 }
-    ], timing)
+    move(start, next, searchOpenMs * motionScale)
   })
-  sizes.observe(body)
-  return () => {
-    sizes.disconnect()
-    stop()
+  sizes?.observe(sheet)
+  return {
+    shut(duration: number) {
+      sizes?.disconnect()
+      move(current(), pillHeight, duration)
+    },
+    dispose() {
+      sizes?.disconnect()
+      stop()
+    }
   }
 }
 
-// 从输入行的轮廓展开。面板始终保持自然高度，避免每帧重排并重建玻璃画布。
+// The field and the glass share an origin, never a scale. Keep text and
+// composition at their natural size while the results unfold from the field.
 export function openSearchFrames(
   el: Element, panel: HTMLElement, start: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
   options: KeyframeAnimationOptions, animations: Animation[], released: string
@@ -65,42 +110,22 @@ export function openSearchFrames(
   const end = row.getBoundingClientRect()
   const dx = start.left + (start.width - end.width) / 2 - end.left
   const dy = start.top + (start.height - end.height) / 2 - end.top
-  const transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)'
-  const inset = Math.max(0, (end.width - start.width) / 2)
-  const edge = Math.max(0, (end.height - start.height) / 2)
-  const near = edge + 'px'
-  const far = 'calc(100% - ' + (end.height - edge) + 'px)'
-  const origin = 'inset(' + [up ? far : near, inset + 'px', up ? near : far, inset + 'px'].join(' ') + ' round 28px)'
-  // Blur and clip the glass itself, never a descendant of an already
-  // clipped panel. The keyboard and caret stay on an unscaled input row.
-  const face = panel.querySelector<HTMLElement>('.home-search-optic')!
+  const returning = options.direction === 'reverse'
+  const frames = sample(searchOpenMs / 1000, (t, last) => ({
+    p: last ? 1 : springAt(t, 15, .83),
+    body: smooth((t - .06) / .28), grip: smooth((t - (up ? .28 : .08)) / .2),
+    cancel: last ? 1 : springAt(t, 17, .69)
+  }))
+  const translate = (f: number) => 'translate3d(' + dx * f + 'px,' + dy * f + 'px,0)'
+  const shift = returning ? [{ transform: translate(1) }, { transform: released || translate(0) }]
+    : frames.map(({ p }) => ({ transform: translate(1 - p) }))
+  animations.push(panel.animate(shift, returning ? { ...options, easing: 'cubic-bezier(.66,0,.9,.56)' } : options))
+  animations.push(body.animate(frames.map(f => ({ opacity: f.body })), options))
   const grip = panel.querySelector<HTMLElement>('.glass-sheet-grip')
-  const final = released || 'translate3d(0,0,0)'
-  const radius = up ? '28px 28px 0 0' : '0 0 28px 28px'
-  const closed = up ? '100% 0 0' : '0 0 100%'
-  animations.push(panel.animate([
-    { transform },
-    ...released ? [] : [{ transform: 'translate3d(0,' + (up ? -2 : 2) + 'px,0)', offset: .84 }],
-    { transform: final }
-  ], options))
-  animations.push(face.animate([
-    { clipPath: origin },
-    { clipPath: 'inset(0px round 28px)', offset: .84 },
-    { clipPath: 'inset(-40px round 68px)' }
-  ], options))
-  animations.push(body.animate([
-    { opacity: 0, clipPath: 'inset(' + closed + ' round ' + radius + ')' },
-    { opacity: 0, offset: .25 },
-    { opacity: 1, clipPath: 'inset(0px round ' + radius + ')', offset: .84 },
-    { opacity: 1, clipPath: 'inset(0px round ' + radius + ')' }
-  ], options))
-  if (grip) animations.push(grip.animate([
-    { opacity: 0 }, { opacity: 0, offset: up ? .84 : .35 }, { opacity: 1 }
-  ], options))
+  if (grip) animations.push(grip.animate(frames.map(f => ({ opacity: f.grip })), options))
   const dismiss = row.querySelector('.home-search-dismiss')
-  if (dismiss) animations.push(dismiss.animate([
-    { opacity: 0, transform: 'scale(.7)' },
-    { opacity: 1, transform: 'scale(1)' }
-  ], options))
-  animations.push(shade.animate([{ opacity: 0 }, { opacity: 1 }], options))
+  if (dismiss) animations.push(dismiss.animate(frames.map(f => ({
+    opacity: unit(f.cancel), transform: 'scale(' + (.48 + f.cancel * .52) + ')'
+  })), options))
+  animations.push(shade.animate([{ opacity: 0 }, { opacity: 1, offset: .55 }, { opacity: 1 }], options))
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { glassBox, sample, springAt } from './springMotion'
+import { searchProgress } from './searchSurface'
 import { pickerFrame, rewind, stretchMs } from './pickerMotion'
 
 describe('liquid response', () => {
@@ -22,8 +23,18 @@ describe('liquid response', () => {
     expect(pickerFrame(.36).sag).toBeLessThan(0)
     expect(pickerFrame(.36).neck).toBe(0)
     const frames = sample(stretchMs / 1000, pickerFrame)
-    expect(frames.at(-1)).toMatchObject({ open: 1, neck: 0, sag: 0, squeeze: 0 })
+    expect(frames[frames.length - 1]).toMatchObject({ open: 1, neck: 0, sag: 0, squeeze: 0 })
     expect(stretchMs / rewind).toBeCloseTo(305, -1)
+  })
+
+  it('leaves most of the search travel for after the first 100 ms', () => {
+    expect(searchProgress(.1 / .76, true)).toBeLessThan(.3)
+    for (const opening of [true, false]) {
+      const phases = Array.from({ length: 51 }, (_, i) => searchProgress(i / 50, opening))
+      expect(phases[0]).toBe(0)
+      expect(phases[50]).toBe(1)
+      expect(phases).toEqual([...phases].sort((a, b) => a - b))
+    }
   })
 
   it('fits the bevel to the travelling height and width independently', () => {

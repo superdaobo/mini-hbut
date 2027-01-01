@@ -1,6 +1,6 @@
 import { computed, onDeactivated, onScopeDispose, watch, type Ref, type TransitionProps } from 'vue'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
-import { openSearchFrames, observeSearchSize } from './searchSurface'
+import { openSearchFrames, observeSearchSize, searchOpenMs, searchCloseMs } from './searchSurface'
 import { openDialog, openFromControl, placePicker, sheetAction } from './sheetFrames'
 import { showGlassPopup, usePanelGlass } from './useGlassKit'
 import { attachSheetPull, takePull } from './sheetPull'
@@ -52,7 +52,11 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
   const liquid = useLiquidGlassState()
   const settings = useUiSettings()
   const mount = usePanelGlass()
-  const layers = new Map<Element, { dispose: () => void; enhance: () => void }>()
+  const layers = new Map<Element, {
+    dispose: () => void
+    enhance: () => void
+    sizing?: ReturnType<typeof observeSearchSize>
+  }>()
   const lifted = new WeakMap<HTMLElement, Element>()
   const release = (el: Element) => {
     layers.get(el)?.dispose()
@@ -107,7 +111,9 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       window.clearTimeout(opening.timer)
       el.setAttribute('data-lg-opening', 'out')
       try {
-        const pace = el.hasAttribute('data-picker-attached') ? rewind : 1
+        const sizing = layers.get(el)?.sizing
+        const pace = sizing ? searchOpenMs / searchCloseMs : el.hasAttribute('data-picker-attached') ? rewind : 1
+        sizing?.shut(elapsed / pace)
         opening.animations.forEach(a => { a.playbackRate = -pace; a.play() })
         follow(el, opening.animations, elapsed / pace, done)
       } catch {
@@ -137,7 +143,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
     }
     if (!close && panel && surface && el instanceof HTMLElement) {
       release(el)
-      const sizing = isSearch ? observeSearchSize(el, button ?? undefined, motionScale) : undefined
+      const sizing = isSearch ? observeSearchSize(el, button ?? undefined, animated ? motionScale : 0) : undefined
       const reposition = entry === 'choices' && button ? () => placePicker(el, panel, button) : undefined
       if (reposition) {
         reposition()
@@ -164,11 +170,11 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
           lifted.delete(button)
         }
         if (reposition) window.removeEventListener('resize', reposition)
-        sizing?.()
+        sizing?.dispose()
         detach?.()
         unmount?.()
       }
-      layers.set(el, { dispose, enhance })
+      layers.set(el, { dispose, enhance, sizing })
       if (unmount) return done()
     }
     if (!panel?.animate || !animated) return done()
@@ -188,17 +194,20 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
         ?? { left: sheet.left, top: sheet.top + 8, width: sheet.width, height: Math.min(sheet.height, 54) }
     const fromBottom = el.classList.contains('is-pocket') || el.hasAttribute('data-picker-up')
     const stretch = button && el.hasAttribute('data-picker-attached')
-    const ms = stretch ? stretchMs / (close ? rewind : 1) : close ? 215 : action === 'dialog' ? 310 : 345
+    const ms = isSearch ? (close ? searchCloseMs : searchOpenMs)
+      : stretch ? stretchMs / (close ? rewind : 1)
+        : close ? 215 : action === 'dialog' ? 310 : 345
     const duration = Math.round(ms * motionScale)
     const options: KeyframeAnimationOptions = {
       duration,
       direction: close ? 'reverse' : 'normal',
-      easing: stretch ? 'linear' : close ? 'cubic-bezier(.68,0,.76,.32)' : 'cubic-bezier(.26,.84,.3,1)',
+      easing: stretch || isSearch ? 'linear' : close ? 'cubic-bezier(.68,0,.76,.32)' : 'cubic-bezier(.26,.84,.3,1)',
       fill: 'both'
     }
     const animations: Animation[] = []
     try {
       if (isSearch) {
+        if (close) layers.get(el)?.sizing?.shut(duration)
         openSearchFrames(el, panel, start, options, animations, released)
       } else {
         const motion = { options, animations, released, close }
