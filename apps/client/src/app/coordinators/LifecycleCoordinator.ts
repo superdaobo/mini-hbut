@@ -97,7 +97,10 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
 
   const recoverViewportAfterTransition = ({ scrollToTop = true, blurActive = true } = {}) => {
     const activeEl = document.activeElement as HTMLElement | null
-    if (blurActive && activeEl && typeof activeEl.blur === 'function') {
+    // The dock survives a route change. Its roving tab stop must retain focus
+    // for the next arrow key. Inputs in the outgoing view still need to blur.
+    if (blurActive && activeEl && typeof activeEl.blur === 'function' &&
+        !activeEl.matches?.('.bottom-tab-bar [role="tab"]')) {
       activeEl.blur()
     }
     updateViewportUnit()

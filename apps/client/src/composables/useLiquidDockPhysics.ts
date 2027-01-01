@@ -450,7 +450,9 @@ export const useLiquidDockPhysics = (options: {
     if (pointerActive) cancelPress()
     const isNewTarget = nextIdx !== targetPos
     targetPos = nextIdx
-    if (!prev || next === prev || !isLiquidEnabled()) {
+    // This watcher outlives the fallback dock. Never start its spring while
+    // the live glass bar owns the gesture, or Vue swaps the focused bar out.
+    if (!tabBarRef.value || !prev || next === prev || !isLiquidEnabled()) {
       pos = nextIdx
       applyVarsToDom()
       return

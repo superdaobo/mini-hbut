@@ -24,7 +24,7 @@ function setup(enabled = true) {
   const setProperty = vi.fn((key: string, value: string) => css.set(key, value))
   const bounds = vi.fn(() => ({ left: 14, width: 372, top: 752, bottom: 816, height: 64 }))
   const buttons = Array.from({ length: 4 }, () => ({ focus: vi.fn() }))
-  const tabBarRef = shallowRef({
+  const tabBarRef = shallowRef<HTMLElement | null>({
     querySelectorAll: () => buttons,
     style: { setProperty }, getBoundingClientRect: bounds, setPointerCapture: vi.fn(),
     releasePointerCapture: vi.fn(), hasPointerCapture: () => true
@@ -46,10 +46,19 @@ function setup(enabled = true) {
     pointerId, clientX: 65 + 90 * index, clientY: y, button: 0, isPrimary: true, preventDefault: vi.fn()
   }) as unknown as PointerEvent
   dock.syncInitial()
-  return { dock, frames, step, bounds, buttons, setProperty, css, select, e, activeTab }
+  return { dock, frames, step, bounds, buttons, setProperty, css, select, e, activeTab, tabBarRef }
 }
 
 describe('liquid dock interaction', () => {
+  it('does not take over tab changes when another renderer owns the dock', async () => {
+    const { dock, frames, tabBarRef, activeTab } = setup()
+    tabBarRef.value = null
+    activeTab.value = 'me'
+    await nextTick()
+    expect(dock.isLiquidEngaged.value).toBe(false)
+    expect(frames.size).toBe(0)
+  })
+
   it.each([8, 16, 32])('sleeps during a settled press, then resumes and lands once at %d ms frames', async dt => {
     const { dock, frames, step, bounds, setProperty, css, select, e } = setup()
     dock.onPointerDown(e(0))
