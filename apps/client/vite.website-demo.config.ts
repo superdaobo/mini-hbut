@@ -42,6 +42,11 @@ export default mergeConfig(
     resolve: {
       alias: [
         {
+          // 仅官网离线演示包。这里不载入真实账号的同步、统计和微信授权状态。
+          find: /^(?:@\/utils\/|(?:\.\.?\/)+utils\/|\.\/)privacy_options(?:\.ts)?$/,
+          replacement: path.resolve(rootDir, 'src/utils/website_demo_privacy.ts'),
+        },
+        {
           // 官网演示模式无原生桌面小组件，替换为空桩避免 33 KB widget_bridge 进入首屏预加载
           find: /^(?:\.\/|(?:\.\.?\/)+utils\/)widget_bridge(?:\.ts)?$/,
           replacement: path.resolve(rootDir, 'src/utils/website_demo_widget_stub.ts'),

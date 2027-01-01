@@ -72,6 +72,16 @@ afterEach(() => {
 })
 
 describe('隐私选择 #1600', () => {
+  it('官网离线包不触碰真实选择和可选网络', async () => {
+    const demo = await import('./website_demo_privacy')
+    expect(demo.setPrivacyChoice()).toBe(false)
+    expect(demo.capturePrivacySession()).toBeNull()
+    expect(demo.getWechatSyncPolicy().wechatReadAllowed).toBe(false)
+    expect(demo.pendingWechatPause()).toBeNull()
+    await expect(demo.fetchPrivateText()).rejects.toThrow('offline demo')
+    expect(mocks.fetch).not.toHaveBeenCalled()
+  })
+
   it('重启重开均保留暂停意图，迟到回应不覆盖另一账号或下一次关闭', async () => {
     const { privacy } = await boot()
     privacy.setPrivacyChoice('cloudSync', true)
