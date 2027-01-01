@@ -50,8 +50,12 @@ async function read(session, previous, requested, active, examTerm = '') {
   if (!response) throw 'insufficient_scope'
   if (!['ok', 'no_data', 'unavailable'].includes(response.status) ||
       !response.items || typeof response.items !== 'object' || Array.isArray(response.items)) throw 'invalid_response'
+  // 仅整包无分项时采用顶层异常。部分缺项或复核已撤权时仍按未授权处理。
+  const fallback = response.status !== 'ok' && Object.keys(response.items).length === 0
+    ? { status: response.status }
+    : undefined
   return items.map(key => {
-    const item = latest.scopes.includes(key) ? response.items[key] : undefined
+    const item = latest.scopes.includes(key) ? (response.items[key] || fallback) : undefined
     const label = choices.find(choice => choice.key === key).label
     const result = { key, status: latest, label, item }
     // 学期列表也属于考试授权，不能从其他分项或上次响应补齐。
@@ -170,7 +174,7 @@ function project(key, item, availableTerms = [], examTerm = '') {
   const rows = item.rows.map((row, index) => ({
     index,
     name: text(row.course_name) || '课程名称未知', term: text(row.term) || '学期未知',
-    score: text(row.score) || '分数未知'
+    score: Number.isFinite(row.score) ? String(row.score) : text(row.score) || '分数未知'
   }))
   return { ...state, rows }
 }

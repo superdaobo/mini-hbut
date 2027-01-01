@@ -269,6 +269,57 @@ test('明确空考试、未同步、不可用、缺项及 401/503 整批替换',
   }
 })
 
+test('成绩保留文本原值，兼容数值零分与小数，空值不转为零', async t => {
+  const api = setup(t)
+  api.items.grades = {
+    status: 'ok', rows: [0, 92.5, '0', '92.50', '通过', null, false, NaN].map(score => ({ score }))
+  }
+  const page = await api.open(grades)
+  await page.chooseGrades(change(true))
+  assert.deepEqual(Array.from(page.data.rows, row => row.score),
+    ['0', '92.5', '0', '92.50', '通过', '分数未知', '分数未知', '分数未知'])
+})
+
+test('整包无分项时教务页和我的按顶层状态提示，部分缺项仍按未授权处理', async t => {
+  const api = setup(t)
+  const page = await api.open(schedule)
+  const profile = await api.open(me)
+  for (const [status, expected] of [['no_data', /未同步/], ['unavailable', /暂不可用/]]) {
+    api.respond = req => reply(req, { status, items: {} })
+    await page.refresh()
+    assert.match(page.data.info, expected)
+    assert.equal(page.data.rows.length, 0)
+    await profile.checkSync()
+    assert.equal(profile.data.sync.length, 2)
+    for (const item of profile.data.sync) assert.match(item.info, expected)
+  }
+  api.respond = req => reply(req, { status: 'no_data', items: { exams: api.items.exams } })
+  await profile.checkSync()
+  assert.match(profile.data.sync[0].info, /未授权/)
+  assert.match(profile.data.sync[1].info, /本期暂无考试/)
+})
+
+test('复核发现撤权时优先清空考试和学期，顶层无数据不能覆盖授权结果', async t => {
+  const api = setup(t)
+  api.respond = req => examResponse(req, 'no_exams', [summer])
+  const page = await api.open(exams)
+  const profile = await api.open(me)
+  api.respond = req => {
+    api.status = { ...linked, scopes: ['schedule'] }
+    reply(req, { status: 'no_data', items: {}, available_terms: [summer] })
+  }
+  await page.selectTerm(change(1))
+  assert.match(page.data.info, /未授权/)
+  assert.equal(page.data.terms.length, 0)
+  assert.equal(page.data.examTerm, '')
+  assert.equal(page.data.refreshed, '')
+  api.status = linked
+  await profile.checkSync()
+  assert.match(profile.data.sync[0].info, /未同步/)
+  assert.match(profile.data.sync[1].info, /未授权/)
+  assert.equal(profile.data.sync[1].refreshed, undefined)
+})
+
 test('配对未授权不可读，获准后开关仍默认关，零分保留，关闭和切后台清空', async t => {
   const api = setup(t)
   api.status = { ...linked, scopes: ['exams'] }
