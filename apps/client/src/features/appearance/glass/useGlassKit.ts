@@ -2,6 +2,7 @@ import { computed, inject, onActivated, onDeactivated, provide, ref, shallowRef,
 import type { LiquidTabKey } from '../../../composables/useLiquidDockPhysics'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
 import { attachLiquidGlassPerfGuard } from '../../../composables/useLiquidGlassPerf'
+import { isLowCapabilityWebView } from '../../../platform/runtime'
 
 type Kit = typeof import('./renderer')
 type GlassContext = { renderer: Readonly<Ref<Kit | null>>, fail: () => void }
@@ -23,7 +24,10 @@ export function useGlassKit(options: {
   const failed = ref(false)
   const balanced = ref(false)
   const fail = () => { failed.value = true }
-  const enabled = computed(() => liquid.active && options.visible.value && !failed.value && !balanced.value)
+  // Keep the native lens and its spring on entry-level devices in Auto mode.
+  // Standard still honours an explicit choice, subject to the app's safety checks.
+  const enabled = computed(() => liquid.active && options.visible.value && !failed.value && !balanced.value &&
+    (settings.visualEffects !== 'auto' || !isLowCapabilityWebView()))
   const renderer = computed(() => enabled.value ? kit.value : null)
   provide(glassKey, { renderer, fail })
 
