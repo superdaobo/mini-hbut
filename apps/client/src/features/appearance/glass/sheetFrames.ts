@@ -96,9 +96,8 @@ export function surfaceFrame(action: Action, t: number, close: boolean, end: boo
   if (close || end) {
     const progress = end ? 1 : pop ? springAt(t - .058, 18) : springAt(t, Math.PI * 2 / .56, .9)
     const p = close ? 1 - progress : 1
-    // The drawer header can be close to a corner. Round back to a capsule
-    // only after the last text has faded, including on an interrupted close.
-    const round = pop ? p : smooth((p - .10) / .48)
+    // Keep the settled corners while the last text and weather tint fade.
+    const round = smooth((p - .10) / (pop ? .75 : .48))
     return { lead: p, cross: p, travel: p, lift: 0, round, ink: close ? 1 - smooth(t / (pop ? .08 : .12)) : 1 }
   }
   if (pop) {
@@ -108,7 +107,7 @@ export function surfaceFrame(action: Action, t: number, close: boolean, end: boo
     return {
       lead, cross: springAt(elapsed, 16, .58), travel: lead,
       lift: lead * (1 - springAt(t - .2, 9)),
-      round: smooth((calm - .24) / .64), ink: smooth((t - .275) / .19)
+      round: smooth((calm - .24) / .35), ink: smooth((t - .275) / .19)
     }
   }
   const pace = springAt(t, Math.PI * 2 / .94, .82)
@@ -147,7 +146,7 @@ export function openFromControl(
     const y = dy * (1 - unit(frame.travel)) - drop * frame.lift + bounce
     const box = glassBox(width, height, x, y, w, h, r)
     if (!rim && close && !t && released) box.transform = released
-    return { t, box, ink: frame.ink, y, radius: r }
+    return { t, box, ink: frame.ink, y }
   })
   if (close) sequence.reverse()
   const under = button && pop && !close
@@ -165,16 +164,13 @@ export function openFromControl(
   animations.push((rim ?? panel).animate(sequence.map(({ t, box }) => ({
     ...box, opacity: under ? smooth((t - .05) / .065) : close ? 1 - smooth((t / seconds - .8) * 5) : 1
   })), options))
-  // Keep the forecast unscaled and inside its own rim, including when a
-  // composited opacity effect advances before the first expensive paint.
+  // Only the rim changes shape. Its corners have settled before the ink
+  // appears, so WebView can composite the entire forecast without repainting it.
   const contents = sequence.map(({ ink, y }) => rim
     ? { opacity: ink, transform: 'translateY(' + y + 'px)' }
     : { opacity: ink })
   for (const part of panel.children) {
     if (part === rim || part.matches('.glass-sheet-optic, canvas')) continue
-    const body = part.matches('.weather-scroll')
-      ? contents.map((frame, i) => ({ ...frame, borderRadius: sequence[i].radius + 'px' }))
-      : contents
-    animations.push(part.animate(body, options))
+    animations.push(part.animate(contents, options))
   }
 }

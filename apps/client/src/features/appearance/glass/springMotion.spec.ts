@@ -56,9 +56,11 @@ describe('liquid response', () => {
     expect(sheetTiming('choices', true)[0]).toBe(stretchMs)
   })
 
-  it.each(['drawer', 'select'] as const)('keeps the %s title clear of the changing corners', action => {
+  it.each(['drawer', 'select', 'popover'] as const)('keeps the %s content clear of the changing corners', action => {
+    const entry = { drawer: 'schedule-tools', select: 'choices', popover: 'weather' }[action]
     for (const close of [false, true]) {
-      const frames = sample(close ? .42 : .68, (t, end) => surfaceFrame(action, t, close, end))
+      const duration = sheetTiming(entry, false)[close ? 1 : 0]
+      const frames = sample(duration / 1000, (t, end) => surfaceFrame(action, t, close, end))
       expect(frames.some(f => f.ink > .5)).toBe(true)
       expect(frames.some(f => f.round < .5)).toBe(true)
       for (const frame of frames) {
