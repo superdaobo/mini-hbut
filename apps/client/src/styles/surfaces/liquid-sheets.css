@@ -254,6 +254,21 @@ html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-cancel {
   color: var(--lg-dock-active);
   border-color: var(--sheet-line);
 }
+/* 横屏尽量让 20 个周次在同一屏内，保留 44px 触控高度。 */
+@media (max-height: 360px) {
+  html[data-ui-liquid='on'] .ios26-select-overlay[data-sheet-entry] {
+    padding-block: max(8px, var(--app-safe-top, 0px)) max(8px, var(--ios-select-safe-bottom));
+  }
+  html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-title {
+    line-height: 1.25;
+    padding-block: 15px 3px;
+  }
+  html[data-ui-liquid='on'] [data-sheet-entry='choices'] .value-grid {
+    row-gap: 2px;
+    padding-block: 2px 6px;
+  }
+  html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-cancel { min-height: 44px; }
+}
 @media (max-width: 297px) {
   html[data-ui-liquid='on'] [data-sheet-entry='choices'] .value-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
