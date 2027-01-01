@@ -1,7 +1,7 @@
 import { invokeNative, isTauriDesktopRuntime, isTauriMobileRuntime } from '../../platform/native'
 import { openExternal } from '../../utils/external_link'
 import { canLaunchApp, type AppCenterEntry } from './appCatalog'
-import { beginCatalogLaunch } from './launchContext'
+import { beginCatalogLaunch, verifiedForLaunch } from './launchContext'
 
 export const REMOTE_PLAYGROUND_APP_ID = 'mini-hbut-playground'
 export const BUILTIN_PLAYGROUND_APP_ID = 'builtin-hbut-playground'
@@ -14,6 +14,8 @@ export interface AppCenterOpenWindowPayload {
   launchUrl: string
   allowedOrigins: string[]
   studentId?: string
+  sdkVersion?: 2
+  expectedAccount?: string
 }
 
 export interface AppLaunchServices {
@@ -92,9 +94,23 @@ export async function launchApprovedApp(
   }
   const open = context.openWindow ?? (args => invokeNative('app_center_open_window', { ...args }))
   if ((context.isMobileTauri ?? isTauriMobileRuntime)()) {
+    // 目录标记只用于选择入口。宿主另行查验当前账号和最新目录，绝不把账号交给网页。
+    const controlled = entry.sdkVersion === 2 && verifiedForLaunch(sid)
+    if (controlled) {
+      payload.sdkVersion = 2
+      payload.expectedAccount = sid
+    }
     try {
       const result = await open(payload)
-      if (result && typeof result === 'object' && 'ok' in result && result.ok === true) return 'browser-tab'
+      if (result && typeof result === 'object' && 'ok' in result && result.ok === true) {
+        if (controlled && 'launchId' in result && typeof result.launchId === 'string' &&
+            /^[a-f0-9]{32}$/.test(result.launchId)) {
+          opened(result, 'app-center-' + entry.appId)
+          return 'window'
+        }
+        // 旧宿主或不支持独立存储的系统浏览器页没有受控回跳资格。
+        return 'browser-tab'
+      }
     } catch {
       // A missing provider or rejection keeps the current view visible. Only the
       // separate browser action can take the user out of the app on mobile.

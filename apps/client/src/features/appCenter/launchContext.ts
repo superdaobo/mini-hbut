@@ -1,12 +1,27 @@
 import { useAuthStore } from '../../stores/auth'
 
 // 只在主应用内存中关联目录点击、原生开窗结果和宿主拦截的请求。网址和 UA 不参与判断。
-const intercepted = new WeakSet<object>()
+const intercepted = new WeakMap<object, string>()
 let generation = 0
-let recent: { appId: string; studentId: string; started: number } | undefined
+let recent: { appId: string; studentId: string; started: number; launchId: string } | undefined
 
-export function markIntercepted(request: object) {
-  intercepted.add(request)
+export function markIntercepted(request: object, launchId: unknown = '') {
+  if (launchId === '' || (typeof launchId === 'string' && /^[a-f0-9]{32}$/.test(launchId))) {
+    intercepted.set(request, launchId)
+  }
+}
+
+export function mobileLaunchId(request: object) {
+  return intercepted.get(request) || ''
+}
+
+export function verifiedForLaunch(studentId?: string): boolean {
+  try {
+    const auth = useAuthStore()
+    return !!studentId && !auth.isTeacher && auth.verifiedStudentId === studentId
+  } catch {
+    return false
+  }
 }
 
 export function beginCatalogLaunch(appId: string, studentId?: string) {
@@ -18,7 +33,7 @@ export function beginCatalogLaunch(appId: string, studentId?: string) {
     if (generation !== id || !sid || !result || typeof result !== 'object') return
     const opened = result as Record<string, unknown>
     if (opened.ok === true && opened.windowLabel === label && opened.reused === false) {
-      recent = { appId, studentId: sid, started }
+      recent = { appId, studentId: sid, started, launchId: String(opened.launchId ?? '') }
     }
   }
 }
@@ -27,12 +42,9 @@ export function consumeCatalogLaunch(request: object, appId: string, studentId: 
   const launch = recent
   recent = undefined
   generation++
-  if (!intercepted.delete(request) || !launch || launch.appId !== appId ||
+  const launchId = intercepted.get(request)
+  intercepted.delete(request)
+  if (!launch || launchId !== launch.launchId || launch.appId !== appId ||
       launch.studentId !== studentId || performance.now() - launch.started > 30_000) return false
-  try {
-    const auth = useAuthStore()
-    return !auth.isTeacher && auth.verifiedStudentId === studentId
-  } catch {
-    return false
-  }
+  return verifiedForLaunch(studentId)
 }

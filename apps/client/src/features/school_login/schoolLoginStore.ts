@@ -16,7 +16,7 @@ import { invokeNative, isTauriRuntime } from '../../platform/native'
 import { parseMiniHbutDeepLink } from '../../platform/deep_link'
 import { showToast } from '../../utils/toast'
 import { isAppLoginRemembered, rememberAppLogin } from '../appCenter/rememberedApps'
-import { consumeCatalogLaunch } from '../appCenter/launchContext'
+import { consumeCatalogLaunch, mobileLaunchId } from '../appCenter/launchContext'
 import { useAuthStore } from '../../stores/auth'
 import { ConsentError, displayNickname, inspectConsent, type ConsentCard, type SdkMarker } from './consent'
 
@@ -164,6 +164,7 @@ const state = reactive<SchoolLoginState>({
 })
 
 interface SchoolLoginContext {
+  launchId?: string
   source: SchoolLoginSource
   appId: string
   studentId: string
@@ -226,7 +227,10 @@ function finish(ctx: SchoolLoginContext | null, outcome: 'approved' | 'denied' |
   if (playground(ctx)) {
     invokeBestEffort('mini_app_school_login_feedback', { outcome })
   } else if (ctx?.source === 'app-center' && ctx.appId) {
-    invokeBestEffort('app_center_complete_school_login', { appId: ctx.appId, focusAppWindow: focus })
+    invokeBestEffort('app_center_complete_school_login', {
+      appId: ctx.appId, focusAppWindow: focus,
+      ...(ctx.launchId ? { launchId: ctx.launchId, outcome } : {})
+    })
   }
 }
 
@@ -255,8 +259,17 @@ export const openSchoolLogin = async (
   request: SchoolLoginRequestRef,
   options?: OpenSchoolLoginOptions
 ): Promise<void> => {
-  if (current) return
+  const launchId = options?.source === 'app-center' ? mobileLaunchId(request) : ''
+  if (current) {
+    if (launchId && launchId !== currentContext?.launchId) {
+      invokeBestEffort('app_center_complete_school_login', {
+        appId: options?.appId, launchId, outcome: 'closed', focusAppWindow: false
+      })
+    }
+    return
+  }
   if (playground(currentContext) && options?.appId !== currentContext?.appId) finish(currentContext, 'error')
+  if (currentContext?.launchId && launchId !== currentContext.launchId) finish(currentContext, 'error')
   release()
   resetState()
   if (!isTauriRuntime()) {
@@ -266,9 +279,9 @@ export const openSchoolLogin = async (
   const source = options?.source === 'app-center' ? 'app-center' : 'external'
   const appId = source === 'app-center' ? options?.appId?.trim() || '' : ''
   const studentId = source === 'app-center' ? options?.studentId?.trim() || '' : ''
-  const ctx: SchoolLoginContext = { source, appId, studentId }
+  const ctx: SchoolLoginContext = { source, appId, studentId, launchId }
   const launched = consumeCatalogLaunch(request, appId, studentId)
-  const remembered = !!appId && !!studentId && isAppLoginRemembered(studentId, appId)
+  const remembered = !launchId && !!appId && !!studentId && isAppLoginRemembered(studentId, appId)
   const opened = { requestId: request.requestId, code: request.code }
   current = opened
   currentContext = ctx
@@ -279,6 +292,9 @@ export const openSchoolLogin = async (
     if (!detail?.ok) return failed(schoolLoginReasonText(detail?.reason || 'network_error'))
     state.clientName = detail.client_name?.trim() || DEFAULT_CLIENT_NAME
     state.expiresIn = Math.max(0, Number(detail.expires_in) || 0)
+    if (launchId && (!detail.sdk || detail.sdk.mode !== 'app' || !appId || !studentId)) {
+      return failed(REASON_TEXT.registration_mismatch)
+    }
     if (detail.sdk) {
       const sdk = detail.sdk
       if (sdk.version !== 2 || !sdk.app_id || !['app', 'playground'].includes(sdk.mode) ||
@@ -295,7 +311,14 @@ export const openSchoolLogin = async (
           if (current === opened && state.phase !== 'approving') failed(REASON_TEXT.request_expired)
         }, state.expiresIn * 1000)
       }
-      const consent = await inspectConsent(opened, sdk, sid, launched)
+      const checkHost = async () => {
+        if (!launchId) return
+        const active = await invokeNative<boolean>('app_center_complete_school_login', {
+          appId, launchId, requestId: opened.requestId, outcome: 'check', focusAppWindow: false
+        })
+        if (active !== true || current !== opened) throw new ConsentError('request_not_pending')
+      }
+      const consent = await inspectConsent(opened, sdk, sid, launched, checkHost)
       if (current !== opened) return
       state.clientName = consent.name
       deciding = consent.decide

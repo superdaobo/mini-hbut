@@ -149,7 +149,7 @@ export const parseAppCenterLoginEventPayload = (
   if (typeof rawUrlCandidate === 'string' && rawUrlCandidate.trim() !== '') {
     const parsed = parseSchoolLoginText(rawUrlCandidate)
     // 仅 Rust 向 main 定向发出的事件含此字段。外部深链和扫码不经过这个入口。
-    if (parsed && obj.catalogNavigation === true) markIntercepted(parsed)
+    if (parsed && obj.catalogNavigation === true) markIntercepted(parsed, obj.launchId)
     return parsed ? { request: parsed, appId } : null
   }
 

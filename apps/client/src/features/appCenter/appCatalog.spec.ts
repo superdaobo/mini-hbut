@@ -39,6 +39,13 @@ beforeEach(() => {
 })
 
 describe('appCatalog 归一化与安全白名单', () => {
+  it('只透传数值 2 的公开 SDK 标记，不接受别名、文本或网址提示', () => {
+    const app = { ...validRawApp, sdkVersion: 2, launch_url: validRawApp.launch_url + '?sdk_version=2' }
+    for (const sdk_version of ['2', 3, true, undefined]) {
+      expect(normalizeAppCenterEntry({ ...app, sdk_version })?.sdkVersion).toBeUndefined()
+    }
+    expect(normalizeAppCenterEntry({ ...app, sdk_version: 2 })?.sdkVersion).toBe(2)
+  })
   it('按冻结契约归一化合法条目，并绝对丢弃 client_secret / token 等未知字段', () => {
     const rawWithSecrets = {
       ...validRawApp,

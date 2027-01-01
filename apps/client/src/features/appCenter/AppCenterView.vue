@@ -328,6 +328,7 @@ defineExpose({
                 :data-app-id="entry.appId"
                 :aria-label="entry.name"
                 :aria-busy="launching === entry.appId"
+                :aria-disabled="!!launching"
                 @click="enterApp(entry.appId)"
               >
                 <span class="ac-tile__icon ac-tile__icon--remote">
@@ -345,11 +346,12 @@ defineExpose({
                   </span>
                 </span>
 
-                <span class="ac-tile__label">{{ launching === entry.appId ? t('appCenter.action.opening') : entry.name }}</span>
+                <span class="ac-tile__label" aria-live="polite">{{ launching === entry.appId ? t('appCenter.action.opening') : entry.name }}</span>
               </button>
               <button
                 type="button"
                 class="ac-more"
+                :disabled="!!launching"
                 :aria-label="entry.name + ' · ' + t('home.module.more')"
                 aria-haspopup="dialog"
                 @click="openAppDetail(entry)"
@@ -663,6 +665,11 @@ defineExpose({
 
 .ac-tile:hover {
   background: rgba(148, 163, 184, 0.08);
+}
+
+.ac-tile[aria-busy="true"] .ac-tile__icon {
+  opacity: .65;
+  transform: scale(.92);
 }
 
 .ac-tile:active {

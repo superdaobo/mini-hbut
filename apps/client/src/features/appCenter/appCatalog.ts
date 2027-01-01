@@ -11,6 +11,7 @@ import { invokeNative, isTauriRuntime } from '../../platform/native'
 /** 归一化后的应用中心上架条目（严格白名单，绝不含任何 secret/token） */
 export interface AppCenterEntry {
   appId: string
+  sdkVersion?: 2
   name: string
   description: string
   iconUrl: string
@@ -161,6 +162,7 @@ export const normalizeAppCenterEntry = (
   // 严格白名单构造新对象：绝不展开 raw，杜绝 client_secret / token 等字段进入内存
   return {
     appId,
+    ...(raw.sdk_version === 2 ? { sdkVersion: 2 as const } : {}),
     name,
     description: cleanText(raw.description, MAX_DESC_LEN),
     iconUrl: iconParsed ? iconParsed.href : '',

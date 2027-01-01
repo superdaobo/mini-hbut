@@ -544,7 +544,7 @@ describe('useAppCenterCatalog 纯云端目录（零本地兜底）、App Store �
     scope.stop()
   })
 
-  it('移动端只向系统标签页传递经过校验的入口，不携带桌面账户信息', async () => {
+  it('未升级的移动端应用只向系统标签页传递经过校验的入口，不携带桌面账户信息', async () => {
     const openWindow = vi.fn().mockResolvedValue({ ok: true })
     const openExternalUrl = vi.fn()
     const outcome = await launchRecommendedApp(casdoorForumApp, {

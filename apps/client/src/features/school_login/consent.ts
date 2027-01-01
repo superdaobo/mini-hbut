@@ -109,12 +109,14 @@ async function signed<T>(studentId: string, action: string, payload: Record<stri
 }
 
 export async function inspectConsent(
-  request: SchoolLoginRequestRef, sdk: SdkMarker, studentId: string, launched: boolean
+  request: SchoolLoginRequestRef, sdk: SdkMarker, studentId: string, launched: boolean,
+  checkHost: () => Promise<void>
 ) {
   const payload = {
     request_id: request.requestId, code: request.code,
     ...(launched ? { launch_app_id: sdk.app_id } : {})
   }
+  await checkHost()
   const result = await signed<Inspection>(studentId, 'consent/inspect', payload)
   validate(result, sdk)
   const required = result.required_scopes
@@ -132,6 +134,7 @@ export async function inspectConsent(
   }
   const decide = async (decision: Decision) => {
     if (decision === 'resume' && !resume) throw new ConsentError('bad_response')
+    if (decision !== 'deny') await checkHost()
     const response = await signed<{ status: string }>(studentId, 'consent/decide', {
       ...payload, revision: result.revision, decision
     })

@@ -74,6 +74,113 @@ afterEach(async () => {
 })
 
 describe('新版应用授权', () => {
+  const launchId = 'a'.repeat(32)
+  const mobile = async (eventId = launchId) => {
+    const openWindow = vi.fn().mockResolvedValue({
+      ok: true, reused: false, windowLabel: 'app-center-demo', launchId
+    })
+    const outcome = await launchApprovedApp({
+      appId: 'demo', sdkVersion: 2, name: '示例', source: 'manual', launchUrl: 'https://demo.invalid/',
+      allowedOrigins: ['https://demo.invalid'], loginMode: 'external',
+      iconUrl: '', description: '', updatedAt: 100, casdoorClientId: ''
+    }, {
+      t: key => key, notify: vi.fn(), desktopStudentId: () => options.studentId,
+      isDesktopTauri: () => false, isMobileTauri: () => true, openWindow
+    })
+    expect(outcome).toBe('window')
+    expect(openWindow).toHaveBeenCalledWith(expect.objectContaining({
+      sdkVersion: 2, expectedAccount: options.studentId
+    }))
+    return parseAppCenterLoginEventPayload({ appId: 'demo', url, catalogNavigation: true, launchId: eventId })!.request
+  }
+
+  it('新版手机普通应用只在同一次原生回跳和两次宿主复核后恢复，返回原窗口', async () => {
+    invoke.mockResolvedValueOnce(detail).mockResolvedValue(true)
+    await openSchoolLogin(await mobile(), options)
+    expect(invoke.mock.calls.filter(([, p]) => p?.outcome === 'check')).toEqual(
+      Array(2).fill(['app_center_complete_school_login', {
+        launchId, requestId: request.requestId, appId: 'demo', outcome: 'check', focusAppWindow: false
+      }])
+    )
+    expect(action.mock.calls).toEqual([
+      ['consent/inspect', { ...credentials, launch_app_id: 'demo' }],
+      ['consent/decide', { ...credentials, launch_app_id: 'demo', decision: 'resume', revision: 5 }]
+    ])
+    expect(invoke).toHaveBeenLastCalledWith('app_center_complete_school_login', {
+      appId: 'demo', launchId, outcome: 'approved', focusAppWindow: true
+    })
+    expect(state.phase).toBe('idle')
+  })
+
+  it('同一应用旧窗口事件即使通过检查，也不能自动恢复', async () => {
+    invoke.mockResolvedValueOnce(detail).mockResolvedValue(true)
+    await openSchoolLogin(await mobile('b'.repeat(32)), options)
+    expect(action.mock.calls[0]).toEqual(['consent/inspect', credentials])
+    expect(state.phase).toBe('confirm')
+  })
+
+  it('宿主已销毁时不能继续提交决定', async () => {
+    invoke.mockResolvedValueOnce(detail).mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    await openSchoolLogin(await mobile(), options)
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(state.phase).toBe('error')
+  })
+
+  it('手机首次授权拒绝后关闭本次容器，不触发恢复', async () => {
+    action.mockResolvedValueOnce({ ...inspection, can_resume: false, required_scopes: ['openid'] })
+    invoke.mockResolvedValueOnce(detail).mockResolvedValue(true)
+    await openSchoolLogin(await mobile(), options)
+    expect(state.phase).toBe('confirm')
+    expect(state.card?.scopes).toEqual([scopes[0]])
+    await denySchoolLogin()
+    expect(invoke).toHaveBeenLastCalledWith('app_center_complete_school_login', {
+      launchId, appId: 'demo', outcome: 'denied', focusAppWindow: true
+    })
+    expect(state.phase).toBe('idle')
+  })
+
+  it('手机首次同意只提交一次，原窗口收到 approved 后直接收卡', async () => {
+    action.mockResolvedValueOnce({ ...inspection, can_resume: false, required_scopes: ['openid', 'display_profile'] })
+    invoke.mockResolvedValueOnce(detail).mockResolvedValue(true)
+    await openSchoolLogin(await mobile(), options)
+    expect(state.phase).toBe('confirm')
+    expect(action).not.toHaveBeenCalledWith('consent/decide', expect.anything())
+    await Promise.all([confirmSchoolLogin(), confirmSchoolLogin()])
+    expect(action.mock.calls.filter(([path]) => path === 'consent/decide')).toEqual([
+      ['consent/decide', { ...credentials, launch_app_id: 'demo', decision: 'approve', revision: 5 }]
+    ])
+    expect(invoke).toHaveBeenLastCalledWith('app_center_complete_school_login', {
+      appId: 'demo', launchId, outcome: 'approved', focusAppWindow: true
+    })
+    expect(state.phase).toBe('idle')
+  })
+
+  it('普通扫码即使复制了当前容器的链接，也不能带上启动编号', async () => {
+    await mobile()
+    await openSchoolLogin({ ...request })
+    expect(action.mock.calls[0]).toEqual(['consent/inspect', credentials])
+    expect(state.phase).toBe('confirm')
+  })
+
+  it('手机检查和恢复之间换号，禁止发出决定', async () => {
+    const ref = await mobile()
+    invoke.mockResolvedValueOnce(detail).mockResolvedValueOnce(true).mockImplementationOnce(() => {
+      auth.verifiedStudentId = 'test-0002'
+      return true
+    })
+    await openSchoolLogin(ref, options)
+    expect(action).not.toHaveBeenCalledWith('consent/decide', expect.anything())
+    expect(state.phase).toBe('error')
+  })
+
+  it('手机普通应用不能降级为游戏或旧版记住授权', async () => {
+    rememberAppLogin(options.studentId, 'demo', '旧应用')
+    invoke.mockResolvedValueOnce({ ok: true, shared_fields: ['student_id', 'device_id', 'verified_at', 'approved_at'] })
+    await openSchoolLogin(await mobile(), options)
+    expect(state.phase).toBe('error')
+    expect(action).not.toHaveBeenCalled()
+    expect(invoke).not.toHaveBeenCalledWith('identity_school_login_approve', expect.anything())
+  })
   it('旧版披露变化不能复用记忆', async () => {
     rememberAppLogin(options.studentId, 'demo', '旧应用')
     invoke.mockResolvedValueOnce({
