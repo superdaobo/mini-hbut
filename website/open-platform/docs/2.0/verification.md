@@ -23,7 +23,7 @@ uv pip check --python .venv/Scripts/python.exe
 - 本机回环服务启动成功。在第二个终端用 `.venv/Scripts/python.exe smoke.py` 实测普通登录回调、退出后 401、手动重登、昵称和心跳，合成撤权后首次心跳 401，随后会话未登录。
 - `node browser-smoke.mjs /path/to/candidate/src/browser.js` 分别连接浏览器候选源码和离线安装的包。两次均返回 `OK browser SDK / FastAPI`。这里的导航和 Cookie 由 Node 模拟，测试主动触发心跳，没有测真实设备的定时调度。
 
-浏览器候选 `e77971f6b` 与 Node 候选 `cdf65c53f` 分别提供测试入口。以下路径按合并后的 SDK 源码布局写，分开验证时分别指向对应候选。安装使用本地生成的 tgz 和空消费目录。
+初轮使用浏览器 `e77971f6b` 与 Node `cdf65c53f`。后续心跳、回跳和头像契约已修正。打包必须使用同时包含 #1612 和 #1615 最新修改的联合源码，不能仅取旧服务端分支的浏览器文件。最终版本与测试证据见 #1622。安装使用本地生成的 tgz 和空消费目录。
 
 ```sh
 node --test --test-timeout=30000 tests/browser-sdk.test.js tests/node-sdk.test.js

@@ -162,7 +162,7 @@ class Provider:
             scope = "profile_bio" if key == "bio" else "display_profile"
             value = source.get(key)
             if scope in scopes and isinstance(value, str) and value:
-                if key != "avatar_url" or value.startswith("data:image/jpeg;base64,"):
+                if key != "avatar_url" or re.fullmatch(r"data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}", value):
                     profile[key] = value
         result = {"authenticated": True, "open_id": info["sub"], "granted_scopes": scopes,
                   "verification": {"status": "verified", "verified_at": info["hbut_verified_at"],

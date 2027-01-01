@@ -69,8 +69,12 @@ class Flow(unittest.TestCase):
         self.assertEqual(me["profile"], {"nickname": "合成用户", "bio": "测试简介"})
         self.provider.override = {"granted_scopes": ["openid", "profile_bio"]}
         self.assertEqual(self.client.get("/api/me").json()["profile"], {"bio": "测试简介"})
-        self.provider.override = {"profile": {"extra": "hidden", "avatar_url": "https://example.invalid"}}
-        self.assertNotIn("profile", self.client.get("/api/me").json())
+        for bad in ("https://example.invalid", "data:image/jpeg;base64,", "data:image/jpeg;base64,??"):
+            self.provider.override = {"profile": {"extra": "hidden", "avatar_url": bad}}
+            self.assertNotIn("profile", self.client.get("/api/me").json())
+        valid = "data:image/jpeg;base64,/9j/2Q=="
+        self.provider.override = {"profile": {"avatar_url": valid}}
+        self.assertEqual(self.client.get("/api/me").json()["profile"], {"avatar_url": valid})
         self.provider.override = {"granted_scopes": ["openid", "profile_bio"], "profile": {"bio": "hidden"}}
         self.assertEqual(self.finish(), "/")
         self.assertNotIn("profile", self.client.get("/api/me").json())

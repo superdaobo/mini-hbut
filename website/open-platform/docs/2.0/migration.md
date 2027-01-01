@@ -41,7 +41,7 @@
 
 | 现象 | 检查和恢复 |
 |---|---|
-| `confirmation_required`、`cancelled` 或 `auth=denied` | 给出手动登录按钮。取消或部分同意时不循环跳转 |
+| `confirmation_required`、`cancelled` 或 `auth=denied` | 给出手动登录按钮。一次拒绝不重启登录，保留已同意的原范围，下一项需用户主动申请 |
 | 400、`INVALID_SCOPES`、`INVALID_RETURN_TO` | 核对登记用途、数组和应用路径。平台 `scope` 用空格分隔 |
 | `auth=failed` 或换票异常 | 检查回调逐字匹配、同浏览器 Cookie、共享存储、单次 state、时钟和签发方。丢弃事务重新登录，超时也不重放 code |
 | `/token` 报客户端认证错误 | 核对部署版本与环境的客户端组合、表单认证和轮换状态，停止自动重试 |

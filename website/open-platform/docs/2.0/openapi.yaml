@@ -7,7 +7,7 @@ info:
     仅列第三方流程。应用自建 /auth/*、本人管理和审核均不属于此 API。
     兼容新增字段，未知权限一律忽略。错误体为示意，按 HTTP 状态处理，不能依赖文案。
     openid 为应用内编号和核验信息，display_profile 为昵称和头像，profile_bio 为简介。
-    用户可部分同意或撤回。每次读取资料和关键操作实时复核，前台最长 60 秒复核一次。
+    每次申请由本人整次确认或拒绝。先申请基础登录，按需分次增量申请。每次读取资料和关键操作实时复核，前台最长 60 秒复核一次。
 servers:
   - url: https://issuer.example.invalid
 paths:
@@ -193,7 +193,7 @@ components:
               type: object
               properties:
                 nickname: {type: string, description: display_profile}
-                avatar_url: {type: string, pattern: '^data:image/jpeg;base64,', description: display_profile，已去元数据的 JPEG data URL}
+                avatar_url: {type: string, pattern: '^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$', description: display_profile，已去元数据的 JPEG data URL}
                 bio: {type: string, description: profile_bio}
     Error:
       type: object
