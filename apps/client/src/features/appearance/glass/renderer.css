@@ -51,6 +51,11 @@ html[data-ui-nav='pill'] .kit-dock [data-glass-highlight] {
   box-shadow: inset 0 0 0 1.5px var(--pill-ink);
 }
 
+/* The optical canvas paints a shadow beyond the bell. Clip only at the
+   viewport edge, never at the control or on the vertical scroll axis. */
+html[data-ui-liquid='on'] .dashboard-root {
+  overflow-x: clip;
+}
 html[data-ui-liquid='on'] [data-lg-touch][data-glass-host] {
   position: relative;
   isolation: isolate;

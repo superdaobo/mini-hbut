@@ -84,13 +84,14 @@ export function mountDock(host: HTMLElement, panels: HTMLElement, failed: () => 
 // handlers, focus refs, badges and live weather data on the original button.
 function Surface({ host, selection }: { host: HTMLElement, selection?: string }) {
   const overContent = !!host.closest('[data-lg-floating]')
+  const overPhoto = !!host.closest('.home-topbar')
   useLayoutEffect(() => {
     const canvas = host.querySelector(':scope > canvas[aria-hidden]')
     if (canvas) host.prepend(canvas)
   }, [host])
   return createPortal(selection === undefined
-    ? <GlassLayer surface="liquid" tint={overContent ? 0.16 : 0.06} blur={overContent ? 7 : 0}
-        optics={clearOptics} backdrop=".app-viewport" />
+    ? <GlassLayer surface={overPhoto ? 'clear' : 'liquid'} look={overPhoto ? { adaptive: true } : undefined}
+        tint={overContent ? 0.16 : 0.06} blur={overContent ? 7 : 0} optics={clearOptics} backdrop=".app-viewport" />
     : <GlassLens surface="liquid" value={selection} />, host)
 }
 

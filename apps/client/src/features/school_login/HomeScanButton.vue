@@ -2,8 +2,10 @@
 import { defineAsyncComponent, ref } from 'vue'
 import { useLocale } from '../../utils/app_i18n'
 import { useCampusScan } from './useCampusScan'
+import { useGlassSurface } from '../appearance/glass/useGlassKit'
 
 const { t } = useLocale()
+const vGlass = useGlassSurface()
 const CampusScanModal = defineAsyncComponent(() => import('./CampusScanModal.vue'))
 const { supported, mobile, busy, hint, preview, modalOpen, startLiveOrCallback, startAlbum, scanImageFile, handlePaste, usePreview, reset } = useCampusScan()
 const camera = ref<HTMLInputElement>()
@@ -22,7 +24,7 @@ const onFile = (event: Event) => {
 </script>
 
 <template>
-  <button v-if="supported && mobile" type="button" class="home-bell home-scan text-gray-700" data-lg-touch="round"
+  <button v-if="supported && mobile" v-glass type="button" class="home-bell home-scan text-gray-700" data-lg-touch="round"
           :aria-label="t('identity.qr.entry.action')" :disabled="busy" @click="clickScan">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
       <path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M3 12h18M8 8h8m-8 8h8"/>

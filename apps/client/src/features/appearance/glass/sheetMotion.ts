@@ -20,7 +20,7 @@ export function sheetGeometry(start: Box, sheet: Box, fromBottom: boolean) {
 const anchors: Record<string, string> = {
   search: '.home-search-pill, .pocket-search',
   weather: '.home-weather-pill',
-  notices: '.home-bell'
+  notices: '.home-bell:not(.home-scan)'
 }
 
 export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
