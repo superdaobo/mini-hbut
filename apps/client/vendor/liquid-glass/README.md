@@ -6,4 +6,6 @@
 
 无箭头的偏好设置使用 `GlassPopupAnchor` 和 `GlassPopupSurface`。Vue 持有按钮、选项、焦点和键盘操作，两个画布由同一个 `useGlassPopup` 驱动。
 
+开关的按压和滑动使用同一版本 [Switch](https://liquidglass.onemorethink.dev/docs/switch.md) 的 `controls/glass/physics.ts`。保持 Vue 原生表单语义，按帧只驱动本控件的滑轨和透镜。
+
 客户端的 Vite 插件 `glassOnDemand` 在构建时清空 4.0.7 的 `LAST` 预热列表，避免在 Windows 上空闲时额外编译两份全功能着色器。实际用到的程序仍走原版编译、预热和绘制路径。升级时请重新测试停留 6 秒后刷新、切换布局、跨页面拖动底栏以及无 WebGL2 的回退路径。
