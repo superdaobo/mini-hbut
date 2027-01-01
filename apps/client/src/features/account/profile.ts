@@ -1,4 +1,5 @@
-import { computed, ref, type InjectionKey } from 'vue'
+import { computed, ref } from 'vue'
+import type { Candidate, ImportCall } from './communityImport'
 import { requireSuccess } from './accountApi'
 
 export type Fields = { nickname: string | null, avatar_url: string | null, bio: string | null }
@@ -6,8 +7,6 @@ type Profile = Fields & { version: number }
 const keys = ['nickname', 'avatar_url', 'bio'] as const
 const empty = (): Fields => ({ nickname: null, avatar_url: null, bio: null })
 
-// B02 仅提供本人的历史展示字段，未提供的字段保持不变。未接入时不读社区、不显示导入。
-export const legacyPreviewKey: InjectionKey<() => Promise<Partial<Fields>>> = Symbol('legacyPreview')
 
 function text(value: unknown, max: number): string | null {
   if (value === null || value === '') return null
@@ -59,11 +58,11 @@ export async function compressAvatar(file: File) {
   }
 }
 
-export function useProfile() {
+export function useProfile(importCall?: ImportCall) {
   const saved = ref<Profile>()
   const draft = ref<Fields>(empty())
   const incoming = ref<Profile>()
-  const legacy = ref<Fields>()
+  const legacy = ref<Candidate>()
   const busy = ref(false)
   const notice = ref('')
   const needsRefresh = ref(false)
@@ -79,13 +78,14 @@ export function useProfile() {
     }
     saved.value = profile
     draft.value = next
-    incoming.value = legacy.value = undefined
+    incoming.value = undefined
+    legacy.value = undefined
     needsRefresh.value = false
     notice.value = ''
   }
 
   async function refresh() {
-    if (busy.value) return
+    if (busy.value || legacy.value) return
     busy.value = true
     notice.value = ''
     legacy.value = undefined
@@ -128,21 +128,39 @@ export function useProfile() {
     }
   }
 
-  async function preview(load: () => Promise<Partial<Fields>>) {
-    if (busy.value) return
+  // 导入由 B02 一次性提交，不把历史昵称塞进普通资料更新请求。
+  async function history(action: 'preview' | 'confirm' | 'cancel') {
+    if (!importCall || !saved.value || dirty.value || incoming.value || needsRefresh.value || busy.value) return
+    const candidate = legacy.value
+    if (action === 'preview' ? candidate || saved.value.nickname : !candidate) return
     busy.value = true
     notice.value = ''
+    legacy.value = undefined
+    let status = ''
     try {
-      const source = await load()
-      const next = { ...draft.value }
-      if (!keys.some(k => source[k] != null)) throw new Error('empty')
-      for (const k of keys) if (source[k] != null) next[k] = source[k]
-      legacy.value = normalize(next)
-    } catch {
-      notice.value = 'legacyError'
+      if (candidate && Date.now() >= candidate.expires) throw new Error('expired')
+      const result = await importCall(action, candidate?.id)
+      if (result.candidate) {
+        legacy.value = result.candidate
+        return
+      }
+      status = result.status
+    } catch (error) {
+      const code = error instanceof Error ? error.message : ''
+      status = ['expired', 'conflict', 'denied', 'unavailable', 'invalidRequest'].includes(code) ? code : 'uncertain'
     } finally {
       busy.value = false
     }
+    if (['expired', 'conflict', 'alreadySet', 'imported', 'uncertain'].includes(status)) {
+      needsRefresh.value = true
+      await refresh()
+      if (needsRefresh.value) {
+        notice.value = 'syncError'
+        return
+      }
+      if (status === 'imported' && saved.value.nickname !== candidate?.nickname) status = 'conflict'
+    }
+    notice.value = status === 'conflict' ? 'historyConflict' : status
   }
 
   async function pick(event: Event) {
@@ -157,5 +175,5 @@ export function useProfile() {
     finally { busy.value = false }
   }
 
-  return { saved, draft, incoming, legacy, busy, invalid, needsRefresh, dirty, notice, adopt, refresh, save, preview, pick }
+  return { saved, draft, incoming, legacy, busy, invalid, needsRefresh, dirty, notice, adopt, refresh, save, history, pick }
 }

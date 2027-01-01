@@ -89,7 +89,8 @@ export const buildViewCacheKey = (
   viewRenderNonce: number,
   cacheable: boolean
 ): string => {
-  if (!cacheable) {
+  // 论坛持有当前账号专属请求和编辑状态，切号时必须连同旧实例一起卸载。
+  if (!cacheable && viewId !== 'forum') {
     return `${viewId}:${viewRenderNonce}`
   }
   return `${viewId}:${buildKeepAliveSessionKey(studentId, isLoggedIn, viewRenderNonce)}`
@@ -224,6 +225,7 @@ export const resolveActiveViewDescriptor = (ctx: ViewHostContext): ActiveViewDes
         VIEW_COMPONENTS.forum,
         { studentId },
         {
+          'edit-profile': handlers.handleBackToMe,
           back: handlers.handleBackToDashboard,
           'require-login': handlers.handleRequireLogin
         }

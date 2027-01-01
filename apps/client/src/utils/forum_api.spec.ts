@@ -305,9 +305,9 @@ describe('forum api config', () => {
       expect(calls[0].url).toBe('https://example.com/api/forum/auth/token')
       expect(calls[0].body).toMatchObject({
         student_id: '2510231106',
-        nickname: '管理员',
-        avatar_url: 'https://avatar.example/a.png',
-        bio: '论坛管理员',
+        nickname: '同学',
+        avatar_url: '',
+        bio: '',
         admin_secret: 'local-admin-pass'
       })
       expect(calls[1].url).toBe('https://example.com/api/forum/admin/reports?limit=1')
@@ -317,7 +317,7 @@ describe('forum api config', () => {
     }
   })
 
-  it('strips legacy plaintext admin_secret from cached profile on read and rewrites storage', () => {
+  it('discards cached legacy profile including plaintext admin_secret on read', () => {
     const storage = new Map<string, string>()
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => storage.get(key) || null,
@@ -338,26 +338,9 @@ describe('forum api config', () => {
       )
 
       const profile = readForumProfile('2510231106')
-      // 普通字段保留
-      expect(profile.nickname).toBe('旧昵称')
-      expect(profile.avatar_url).toBe('https://avatar.example/legacy.png')
-      expect(profile.bio).toBe('旧简介')
-      // 口令不再回读
-      expect(profile.admin_secret).toBe('')
-
-      // 读取即清理：localStorage 中被重写为无 admin_secret 的结构
-      const rewrittenRaw = storage.get('hbu_forum_profile:2510231106') || ''
-      expect(rewrittenRaw).not.toContain('legacy-plain-secret')
-      expect(JSON.parse(rewrittenRaw)).toEqual({
-        nickname: '旧昵称',
-        avatar_url: 'https://avatar.example/legacy.png',
-        bio: '旧简介'
-      })
-
-      // 幂等：再次读取不改变已清理的结构
-      const again = readForumProfile('2510231106')
-      expect(again.admin_secret).toBe('')
-      expect(storage.get('hbu_forum_profile:2510231106')).toBe(rewrittenRaw)
+      expect(profile).toEqual({ nickname: '', avatar_url: '', bio: '', admin_secret: '' })
+      expect(storage.has('hbu_forum_profile:2510231106')).toBe(false)
+      expect(readForumProfile('2510231106')).toEqual(profile)
     } finally {
       vi.unstubAllGlobals()
     }
@@ -378,9 +361,9 @@ describe('forum api config', () => {
 
     try {
       expect(readForumProfile('2510231106')).toEqual({
-        nickname: '只读昵称',
-        avatar_url: 'https://avatar.example/readonly.png',
-        bio: '只读简介',
+        nickname: '',
+        avatar_url: '',
+        bio: '',
         admin_secret: ''
       })
     } finally {

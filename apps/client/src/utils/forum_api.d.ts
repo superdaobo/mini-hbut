@@ -20,7 +20,7 @@ export interface ForumThreadResponse {
  * 所有 request() 返回响应体 Record；items/thread 等字段由调用方用 Array.isArray/类型守卫收窄。
  */
 export interface ForumApiClient {
-  getToken(): string
+  getToken(forceRefresh?: boolean): Promise<string>
   listCategories(params?: Record<string, unknown>, options?: Record<string, unknown>): Promise<Record<string, unknown>>
   createCategory(payload: Record<string, unknown>): Promise<Record<string, unknown>>
   listThreads(params?: Record<string, unknown>, options?: Record<string, unknown>): Promise<Record<string, unknown>>

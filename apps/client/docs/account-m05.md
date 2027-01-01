@@ -6,8 +6,9 @@
 - 受信主窗调用 `src/features/account/accountApi.ts` 的 `accountAction<T>(action, payload)`。成功检查 `ok === true`，业务错误读取 `reason`，通信或身份错误捕获异常。不要记录参数、返回值或原始错误。无网页桥接、跨窗转发、自动创建密钥或自动重试。
 - A01 验证学校已绑定设备。A03 提供 `profile/get` 和 `profile/update`。A02 提供 `grants/list`、`grants/revoke`、`consent/inspect` 和 `consent/decide`。M04 负责在确认刚点击同一目录应用时传入可信的 `launch_app_id`，扫码、外部来源及无法证明来源时省略且不得请求 resume。M05 不发起登录或授权。
 - M10 可调用 `wechat/status`、`wechat/preview`、`wechat/confirm`、`wechat/pause`、`wechat/resume`、`wechat/unlink`、`wechat/logout`。上述操作走本人签名路径。开发者中心仅开放 `developer/action`，固定映射至 `/school/developer/action`。
-- B02 在上层通过 Vue 的 `provide(legacyPreviewKey, loader)` 注入本人历史资料读取函数，键由 `src/features/account/profile.ts` 导出。函数不接收账号参数，只返回当前用户可导入的昵称、简介和符合 A03 的图片数据。缺失或空值保留草稿原值。未注入时入口隐藏。预览和确认填入均不写入，另点保存才提交变化的公开字段。社区记录、权限和所有权不随之迁移。
-- 应用中心和获准社区需在重新读取时消费上游当前资料，权限交集由服务端计算。本单不修改应用中心、本机记住偏好或历史社区存储。
+- B02 由 `src/features/account/communityImport.ts` 接入。沿用已启用的论坛主端点，导入只用本人 Identity 会话。每一步先通过 `/me/summary` 核对归属，三个 POST 均在 `/api/forum/me/profile/v1/import/` 下。preview 传空对象，cancel、confirm 只传本次 preview_id。确认即提交历史昵称，随后重读本人摘要和公开资料。客户端不提交候选文本，不迁移头像、简介、历史内容、权限或归属。冲突、过期或丢包后清除候选，核对公开资料，禁止重放。
+- 论坛从 `profile.display_v1` 和 `author_display_v1` 读取本次授权字段，头像只接受 JPEG 数据，简介独立授权。旧版不返回授权投影时中性展示，旧登录保留归属和管理员字段，公开资料统一由“我的”编辑。打开论坛时清理旧论坛展示、响应及明文令牌缓存，管理员凭据仍单独存取。展示资料请求不读写持久缓存，换号按账号重建论坛。
+- 应用中心消费授权结果的逻辑由 M04 集成，本单不改本机记住偏好。
 
 ## 合成数据复核
 
@@ -15,7 +16,7 @@
 
 ```powershell
 npm ci --offline --ignore-scripts --no-audit --no-fund
-npm run test:ci -- src/features/account src/components/MeView.spec.ts src/platform/tauri_invoke_args_contract.spec.ts src/platform/native_sensitive_log.spec.ts src/utils/app_i18n.spec.ts src/utils/test_account.spec.ts src/utils/testflight_test_account_contract.spec.ts
+npm run test:ci -- src/features/account src/features/forum src/utils/forum src/utils/app_i18n.spec.ts src/components/MeView.spec.ts src/app/viewHostResolver.spec.ts src/utils/i18n_coverage.spec.ts src/platform/tauri_invoke_args_contract.spec.ts src/platform/native_sensitive_log.spec.ts src/utils/test_account.spec.ts src/utils/testflight_test_account_contract.spec.ts
 npm run typecheck
 npm --ignore-scripts run build -- --emptyOutDir=false
 node scripts/check_tauri_command_grants.mjs
@@ -30,7 +31,7 @@ Push-Location src-tauri
 try { ./target/registry1604.exe --test-threads=1 } finally { Pop-Location }
 ```
 
-- 前端 53 项通过。覆盖不可用身份、迟到响应、Unicode、头像缩放和清空、保存失败、版本冲突、导入选择、授权空态、重复点击和失败重读。
+- 前端 18 个测试文件共 150 项通过，类型检查、JS 组件检查和构建通过。覆盖不可用身份、迟到响应、头像处理、保存冲突、撤权、授权字段独立读取、旧版中性展示、无 Identity 时拒绝导入、预览时换号、取消、过期、确认丢包和防重。
 - Rust 冷编译触及测试时限，改为先构建再执行测试程序。固定路径、签名正文、换号拦截与冲突响应 2 项通过。命令注册 2 项通过。原基线漏记 11 条既有命令，按原注册顺序补入。权限清单对齐 329 条。原生静态检查有 22 条未使用代码等警告。
-- 隔离浏览器用模拟宿主和合成回包，320px 容器、24px 根字号、深色玻璃主题。展开公开资料，预览旧昵称后取消，原值保持。再次确认只填入草稿，保存后显示成功。模拟换号，面板收起，新账号展开显示“同学”。授权页展示用途、字段和使用记录，确认撤回后显示空态。两页未见横向溢出。
-- 待父会话在隔离环境复验真实宿主的顶层注入与子窗拒绝、设备绑定、双设备更新、跨端撤权和续期失效、应用中心及社区重新读取、B02 数据源、微信与开发者中心调用。回退时撤销本单客户端提交，无数据迁移。
+- 隔离浏览器使用模拟宿主和合成回包。第一轮检查 320px 容器、24px 根字号及深色玻璃主题，换号后显示“同学”，撤权后显示空态。接通 B02 后用 390px 容器复核。展开公开资料，预览、取消、再次预览、确认，观察到四次对应请求。确认后昵称已保存，简介保持。打开论坛，列表、详情及回复使用新昵称。模拟撤权后刷新，详情、回复、本人和他人主页回到“同学”，旧昵称和简介未回填。
+- 待隔离联调真实宿主、设备绑定、本人 Identity 作用域、B02 服务端适配和同进程路由、双设备更新、跨端撤权及应用中心读取。姓名判定依赖可信服务端，客户端不获取学籍资料。回退时逆序撤销本单客户端提交，无数据库迁移。已确认的公开昵称由本人另行修改。

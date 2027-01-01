@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, inject, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onScopeDispose, ref, watch } from 'vue'
 import { isTauriRuntime } from '../../platform/native'
 import { useLocale } from '../../utils/app_i18n'
-import { legacyPreviewKey, useProfile } from './profile'
+import { useProfile } from './profile'
+import { currentAccount } from './accountApi'
+import { isViewAllowed } from '../../config/app_store_policy'
+import { communityImport } from './communityImport'
 import { useGrants } from './grants'
 import ProfilePreview from './ProfilePreview.vue'
 
@@ -16,20 +19,42 @@ const unavailable = computed(() => {
   return ''
 })
 const opened = ref<'profile' | 'grants'>()
-const loadLegacy = inject(legacyPreviewKey, null)
+const canImport = isViewAllowed('forum', { isLoggedIn: true, isDemoSession: false })
+let active = true
+onScopeDispose(() => { active = false })
+const loadLegacy = canImport ? communityImport(currentAccount(), () => active) : undefined
 const {
   draft, saved, incoming, busy, notice, legacy, dirty, invalid, needsRefresh,
-  refresh, save, pick, preview, adopt
-} = useProfile()
+  refresh, save, pick, history, adopt
+} = useProfile(loadLegacy)
 const {
   grants, target, notice: grantsNotice, busy: grantsBusy,
   refresh: refreshGrants, revoke
 } = useGrants()
 
-function toggle(which: 'profile' | 'grants') {
+let visible = true
+onDeactivated(() => {
+  visible = false
+  target.value = undefined
+  if (legacy.value) void history('cancel')
+})
+onActivated(() => {
+  visible = true
+  if (opened.value === 'profile' && !incoming.value) void refresh()
+  if (opened.value === 'grants') void refreshGrants()
+})
+watch(legacy, candidate => {
+  // 预览返回时页面可能已经离开，不能把待确认操作留到下一次进入。
+  if (!visible && candidate) void history('cancel')
+})
+
+async function toggle(which: 'profile' | 'grants') {
+  if (legacy.value) {
+    await history('cancel')
+    if (notice.value !== 'cancelled') return
+  }
   opened.value = opened.value === which ? undefined : which
   target.value = undefined
-  legacy.value = undefined
   if (opened.value === 'profile' && !incoming.value) void refresh()
   if (opened.value === 'grants') void refreshGrants()
 }
@@ -54,7 +79,7 @@ const fieldName = (field: string) => fieldNames.includes(field) ? t('account.' +
       <section v-if="opened === 'profile'" :aria-busy="busy">
         <p>{{ t('account.visibility') }}</p>
         <p v-if="busy || notice" role="status">{{ t('account.' + (busy ? 'working' : notice)) }}</p>
-        <button v-if="!incoming" :disabled="busy" @click="refresh">{{ t('account.refresh') }}</button>
+        <button v-if="!incoming && !legacy" :disabled="busy" @click="refresh">{{ t('account.refresh') }}</button>
         <template v-if="saved">
           <h3>{{ t('account.preview') }}</h3>
           <ProfilePreview :fields="draft" />
@@ -68,11 +93,11 @@ const fieldName = (field: string) => fieldNames.includes(field) ? t('account.' +
           </template>
           <template v-else-if="legacy">
             <h3>{{ t('account.legacyTitle') }}</h3>
-            <ProfilePreview :fields="legacy" />
+            <ProfilePreview :fields="{ ...draft, nickname: legacy.nickname }" />
             <p>{{ t('account.legacyHint') }}</p>
             <div class="actions">
-              <button @click="legacy = undefined">{{ t('account.cancel') }}</button>
-              <button @click="draft = legacy; legacy = undefined">{{ t('account.import') }}</button>
+              <button @click="history('cancel')">{{ t('account.cancel') }}</button>
+              <button class="primary" @click="history('confirm')">{{ t('account.import') }}</button>
             </div>
           </template>
           <fieldset v-else :disabled="busy">
@@ -88,7 +113,7 @@ const fieldName = (field: string) => fieldNames.includes(field) ? t('account.' +
             <p :role="invalid ? 'alert' : undefined">{{ t(invalid ? 'account.invalid' : 'account.limits') }}</p>
             <div class="actions">
               <button v-if="draft.avatar_url" @click="draft.avatar_url = null">{{ t('account.remove') }}</button>
-              <button v-if="loadLegacy" @click="preview(loadLegacy)">{{ t('account.legacy') }}</button>
+              <button v-if="loadLegacy && !saved.nickname && !dirty && !needsRefresh" @click="history('preview')">{{ t('account.legacy') }}</button>
               <button v-if="dirty && !needsRefresh" @click="adopt(saved)">{{ t('account.reset') }}</button>
               <button class="primary" :disabled="!dirty || invalid || needsRefresh" @click="save">{{ t('account.save') }}</button>
             </div>

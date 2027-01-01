@@ -10,13 +10,34 @@ export const initials = (value: unknown): string => {
   return text ? text.slice(0, 2).toUpperCase() : 'HB'
 }
 
-/** 作者显示名：本人显示昵称，其余显示学号，空值匿名 */
-export const authorName = (studentId: unknown, currentStudentId = '', nickname = ''): string => {
-  const text = toText(studentId).trim()
-  if (!text) return '匿名同学'
-  if (text === String(currentStudentId || '').trim()) return toText(nickname).trim() || text
-  return text
+export function publicNickname(value: unknown, owner: unknown, schoolName?: unknown) {
+  if (typeof value !== 'string' || Array.from(value).length > 32 ||
+      /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value)) return ''
+  const name = value.trim()
+  const normalized = name.normalize('NFKC').replace(/\s/g, '')
+  if (!normalized || normalized === toText(owner).trim() || /^\d{8,12}$/.test(normalized) ||
+      normalized === toText(schoolName).normalize('NFKC').replace(/\s/g, '')) return ''
+  return name
 }
+
+// 仅认本次响应中的授权投影。旧字段可能含有校方姓名、学号或管理备注。
+export function communityDisplay(row: unknown, author = false) {
+  const source = row as Record<string, unknown> | null
+  const display = source?.[author ? 'author_display_v1' : 'display_v1'] as Record<string, unknown> | undefined
+  const empty = { nickname: '', avatar_url: '', bio: '' }
+  if (display?.status !== 'ok') return empty
+  const owner = source?.[author ? 'author_student_id' : 'student_id']
+  const nickname = publicNickname(display.nickname, owner, source?.student_name)
+  const bio = !author && typeof display.bio === 'string' && Array.from(display.bio).length <= 160
+    ? display.bio.trim() : ''
+  const avatar = display.avatar_url
+  // B02 仅返回清洗后的 JPEG。拒绝外链、SVG 和超长数据。
+  const avatar_url = typeof avatar === 'string' && avatar.length <= 43715 &&
+    /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(avatar) ? avatar : ''
+  return { nickname, avatar_url, bio }
+}
+
+export const authorName = (row: unknown, fallback = '同学') => communityDisplay(row, true).nickname || fallback
 
 /** 时间展示：无效输入原样返回，有效时间按中国时区格式化为 zh-CN 短格式 */
 export const formatTime = (value: unknown): string => {

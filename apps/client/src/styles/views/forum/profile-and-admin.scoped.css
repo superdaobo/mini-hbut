@@ -42,20 +42,11 @@
   overflow: hidden;
 }
 
-.uploadable-avatar {
-  padding: 0;
-  cursor: pointer;
-  transition: opacity 180ms ease, transform 180ms ease;
-}
-
-.uploadable-avatar:hover,
-.uploadable-avatar:focus-visible {
-  transform: translateY(-1px);
-}
-
-.uploadable-avatar:disabled {
-  cursor: wait;
-  opacity: 0.72;
+.mini-avatar img, .avatar-button img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
 }
 
 .profile-avatar img {
@@ -64,32 +55,6 @@
   object-fit: cover;
 }
 
-.avatar-upload-overlay {
-  position: absolute;
-  inset: auto 0 0;
-  display: inline-flex;
-  min-height: 34px;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  background: rgba(0, 88, 190, 0.86);
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 14px;
-  opacity: 0;
-  transition: opacity 180ms ease;
-}
-
-.avatar-upload-overlay .material-symbols-outlined {
-  font-size: 14px;
-}
-
-.uploadable-avatar:hover .avatar-upload-overlay,
-.uploadable-avatar:focus-visible .avatar-upload-overlay,
-.uploadable-avatar:disabled .avatar-upload-overlay {
-  opacity: 1;
-}
 
 .profile-body > .primary-pill {
   position: absolute;
@@ -240,105 +205,6 @@
   font-weight: 700;
 }
 
-.avatar-setting-card {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  border: 1px solid rgba(0, 88, 190, 0.12);
-  border-radius: 22px;
-  background: linear-gradient(135deg, rgba(216, 226, 255, 0.76), rgba(255, 255, 255, 0.92));
-  padding: 12px;
-}
-
-.avatar-setting-preview {
-  display: grid;
-  width: 76px;
-  height: 76px;
-  place-items: center;
-  overflow: hidden;
-  border: 3px solid #ffffff;
-  border-radius: 999px;
-  background: var(--stitch-primary-fixed);
-  color: var(--stitch-on-primary-fixed);
-  font-size: 20px;
-  font-weight: 800;
-  box-shadow: var(--stitch-card-shadow);
-}
-
-.avatar-setting-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.avatar-setting-actions {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.avatar-setting-actions strong {
-  color: var(--stitch-text);
-  font-size: 15px;
-  font-weight: 800;
-  line-height: 20px;
-}
-
-.avatar-manual-fallback {
-  opacity: 0.86;
-}
-
-.avatar-upload-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.avatar-upload-title {
-  color: var(--stitch-muted);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 16px;
-}
-
-.avatar-upload-field input[type="file"] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.avatar-upload-button {
-  width: fit-content;
-  max-width: 100%;
-}
-
-.avatar-upload-field:focus-within .avatar-upload-button {
-  outline: 2px solid var(--stitch-primary);
-  outline-offset: 3px;
-}
-
-.avatar-upload-button .material-symbols-outlined {
-  font-size: 18px;
-}
-
-.avatar-upload-status {
-  width: fit-content;
-  max-width: 100%;
-  margin: 0;
-  border-radius: 999px;
-  background: var(--stitch-primary-fixed);
-  color: var(--stitch-primary);
-  padding: 6px 10px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 16px;
-}
 
 .mini-list-card button,
 .profile-list-card button {

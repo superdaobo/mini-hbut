@@ -85,60 +85,26 @@ const purgeLegacyTokenCache = (studentId, apiBase = '') => {
   }
 }
 
+// 旧展示字段不具备实时许可，绝不从本地恢复。仅清理论坛缓存，保留独立管理员凭据。
 export const readForumProfile = (studentId) => {
   const sid = toText(studentId).trim()
-  if (!sid || typeof localStorage === 'undefined') {
-    return { nickname: sid, avatar_url: '', bio: '', admin_secret: '' }
-  }
   try {
-    const storageKey = `${PROFILE_CACHE_KEY_PREFIX}${sid}`
-    const parsed = JSON.parse(localStorage.getItem(storageKey) || '{}')
-    const normalized = {
-      nickname: toText(parsed.nickname || sid).trim() || sid,
-      avatar_url: toText(parsed.avatar_url || parsed.avatarUrl || '').trim(),
-      bio: toText(parsed.bio || '').trim()
-    }
-    // 旧版本曾把 admin_secret 明文写入 profile。读取时立即重写为无口令结构，
-    // 不尝试迁移旧明文，避免它在 localStorage 中继续残留。
-    if (Object.prototype.hasOwnProperty.call(parsed, 'admin_secret')) {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(normalized))
-      } catch {
-        // 存储不可写时仍返回已净化的内存对象；绝不把旧明文回传给调用方。
-      }
-    }
-    return {
-      ...normalized,
-      // 管理员口令改由 loadForumAdminSecret 读取；该存储仅降低静态泄露风险，并非 XSS 安全边界。
-      admin_secret: ''
+    if (sid) localStorage.removeItem(`${PROFILE_CACHE_KEY_PREFIX}${sid}`)
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i)
+      if (key?.startsWith(PROFILE_CACHE_KEY_PREFIX) || key?.startsWith(TOKEN_CACHE_KEY_PREFIX) ||
+          key?.startsWith('hbu_forum_cache:')) localStorage.removeItem(key)
     }
   } catch {
-    return { nickname: sid, avatar_url: '', bio: '', admin_secret: '' }
+    // 隐私模式或存储不可写时仍保持中性展示。
   }
+  return { nickname: '', avatar_url: '', bio: '', admin_secret: '' }
 }
-export const writeForumProfile = (studentId, profile = {}) => {
-  const sid = toText(studentId).trim()
-  const normalized = {
-    nickname: toText(profile.nickname || sid).trim() || sid,
-    avatar_url: toText(profile.avatar_url || profile.avatarUrl || '').trim(),
-    bio: toText(profile.bio || '').trim()
-    // 不落明文 admin_secret：请使用 saveForumAdminSecret 加密保存
-  }
-  if (!sid || typeof localStorage === 'undefined') return normalized
-  try {
-    localStorage.setItem(`${PROFILE_CACHE_KEY_PREFIX}${sid}`, JSON.stringify(normalized))
-    // 清理历史明文 token 缓存（#629：token 只驻留内存，不再持久化）
-    const tokenPrefix = `${TOKEN_CACHE_KEY_PREFIX}${encodeCachePart(sid)}:`
-    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-      const key = localStorage.key(index)
-      if (key?.startsWith(tokenPrefix) || key === `${TOKEN_CACHE_KEY_PREFIX}${sid}`) {
-        localStorage.removeItem(key)
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return normalized
+
+// 兼容旧调用方，不接受自报资料或明文管理员口令。
+export const writeForumProfile = (studentId) => {
+  readForumProfile(studentId)
+  return { nickname: '', avatar_url: '', bio: '' }
 }
 
 /**
@@ -225,9 +191,8 @@ export const createForumApiClient = ({
   apiBase,
   apiBases,
   studentId = '',
-  nickname = '',
-  avatarUrl = '',
-  bio = '',
+  isCurrent = () => true,
+  onLoginProfile,
   adminSecret = '',
   fetcher = fetch
 } = {}) => {
@@ -276,11 +241,14 @@ export const createForumApiClient = ({
       let lastError = null
       for (const targetBase of bases) {
         try {
-          return await fetcher(`${targetBase}${path}`, {
-            method,
-            headers: await createHeaders(forceTokenRefresh),
-            body: createBody()
+          if (!isCurrent()) throw new Error('account_changed')
+          const headers = await createHeaders(forceTokenRefresh)
+          if (!isCurrent()) throw new Error('account_changed')
+          const response = await fetcher(`${targetBase}${path}`, {
+            method, headers, cache: 'no-store', body: createBody()
           })
+          if (!isCurrent()) throw new Error('account_changed')
+          return response
         } catch (error) {
           lastError = error
         }
@@ -314,15 +282,17 @@ export const createForumApiClient = ({
       method: 'POST',
       body: {
         student_id: sid,
-        nickname: nickname || sid,
-        avatar_url: avatarUrl,
-        bio,
+        nickname: '同学',
+        avatar_url: '',
+        bio: '',
         admin_secret: adminSecret
       },
       auth: false
       })
       .then((payload) => {
         // token 只驻留内存：不再写入 localStorage（#629 安全要求）
+        if (!isCurrent()) throw new Error('account_changed')
+        onLoginProfile?.(payload.profile)
         memoryToken = payload.token
         return payload.token
       })

@@ -12,6 +12,7 @@ export interface ForumCategory {
 
 /** 论坛帖子（列表项与详情共用） */
 export interface ForumThread {
+  author_display_v1?: unknown
   id?: number | string
   category_id?: number | string
   title?: string
@@ -25,6 +26,7 @@ export interface ForumThread {
 
 /** 帖子回复 */
 export interface ForumReply {
+  author_display_v1?: unknown
   id?: number | string
   thread_id?: number | string
   thread_title?: string
@@ -42,7 +44,7 @@ export interface ForumThreadDetail {
   replies?: ForumReply[]
 }
 
-/** 社区个人资料（本地缓存与表单共用） */
+/** 仅内存展示，管理员设置独立存取。 */
 export interface ForumProfile {
   nickname?: string
   avatar_url?: string

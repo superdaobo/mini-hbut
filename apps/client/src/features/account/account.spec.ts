@@ -109,23 +109,20 @@ describe('资料草稿', () => {
     expect(p.draft.value.nickname).toBe('local')
   })
 
-  it('旧社区预览放弃和确认均不直接写入，不引入额外字段', async () => {
-    const p = useProfile()
-    invoke.mockResolvedValueOnce(initial)
+  it('确认导入后只重读资料，不通过普通更新重写昵称', async () => {
+    const candidate = { nickname: 'previous', id: 'opaque', expires: Date.now() + 60000 }
+    const history = vi.fn().mockResolvedValueOnce({ candidate }).mockResolvedValueOnce({ status: 'imported' })
+    const p = useProfile(history)
+    invoke.mockResolvedValueOnce(initial).mockResolvedValueOnce({ ...initial, nickname: 'previous', version: 1 })
     await p.refresh()
-    const load = async () => ({ nickname: 'previous', role: 'admin' })
-    await p.preview(load)
+    await p.history('preview')
     expect(p.legacy.value?.nickname).toBe('previous')
-    p.legacy.value = undefined
     expect(p.dirty.value).toBe(false)
-    await p.preview(load)
-    p.draft.value = p.legacy.value!
-    p.legacy.value = undefined
-    expect(invoke).toHaveBeenCalledTimes(1)
-    invoke.mockResolvedValueOnce({ ok: true })
-    await p.save()
-    expect(invoke.mock.lastCall?.[1]?.payload).toEqual({ version: 0, nickname: 'previous' })
-    expect(p.notice.value).toBe('saveError')
+    await Promise.all([p.history('confirm'), p.history('confirm')])
+    expect(history.mock.calls).toEqual([['preview', undefined], ['confirm', 'opaque']])
+    expect(invoke.mock.calls.map(c => c[1]?.action)).toEqual(['profile/get', 'profile/get'])
+    expect(p.notice.value).toBe('imported')
+    expect(p.saved.value?.nickname).toBe('previous')
   })
 
   it('拒绝外链头像和不支持的文件', async () => {
