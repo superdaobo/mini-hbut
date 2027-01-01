@@ -295,8 +295,7 @@
       >
         <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
         <div class="home-search-sheet w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden" :class="{ 'animate-scale-in': !sheetMotion.onEnter }" role="dialog" aria-modal="true" :aria-label="t('home.search.aria')">
-          <div v-if="liquid.active" class="glass-sheet-optic home-search-optic" aria-hidden="true"></div>
-          <div v-if="liquid.active" class="glass-sheet-grip" aria-hidden="true"></div>
+          <GlassSheetFace v-if="liquid.active" search />
           <div class="home-search-field px-4 pt-4 pb-3 border-b border-gray-100">
             <div class="flex items-center gap-2">
               <div class="relative flex-1">
@@ -402,8 +401,7 @@
            class="weather-detail-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/30 backdrop-blur-md" @click.self="showWeatherDetail = false">
         <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
         <div role="dialog" aria-modal="true" :aria-label="t(weatherDemo ? 'home.answer.demo' : 'home.weather.district')" class="weather-detail-panel w-[92%] max-w-sm rounded-[28px] scrollbar-hide shadow-2xl bg-white" :class="{ 'animate-scale-in': !sheetMotion.onEnter }">
-          <div v-if="liquid.active" class="glass-sheet-optic" aria-hidden="true"></div>
-          <div v-if="liquid.active" class="glass-sheet-grip" aria-hidden="true"></div>
+          <GlassSheetFace v-if="liquid.active" />
           <div class="weather-scroll scrollbar-hide">
             <!-- Top section with gradient -->
             <div class="weather-hero p-6 pb-5 relative rounded-t-[28px] overflow-hidden" :class="liquid.active ? '' : weatherGradientClass">
@@ -486,8 +484,7 @@
             aria-modal="true"
             :aria-label="t('home.notice.center')"
           >
-            <div v-if="liquid.active" class="glass-sheet-optic" aria-hidden="true"></div>
-            <div v-if="liquid.active" class="glass-sheet-grip" aria-hidden="true"></div>
+            <GlassSheetFace v-if="liquid.active" />
             <div class="home-notice-head">
               <div class="home-notice-heading">
                 <div class="home-notice-title"><i class="fas fa-bell" aria-hidden="true"></i> {{ t('home.notice.center') }}</div>
@@ -525,12 +522,15 @@
 
     <!-- Quick Entry Editor Modal -->
     <Teleport to="body">
-      <Transition name="modal-pop">
-        <div v-if="showQuickEntryEditor" class="quick-entry-editor-overlay fixed inset-0 z-[200] flex items-end justify-center bg-black/40" @click.self="showQuickEntryEditor = false">
+      <Transition name="modal-pop" v-bind="sheetMotion">
+        <div v-if="showQuickEntryEditor" data-sheet-entry="editor" data-glass-skip
+             class="quick-entry-editor-overlay fixed inset-0 z-[200] flex items-end justify-center bg-black/40" @click.self="showQuickEntryEditor = false">
+          <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
           <div role="dialog" aria-modal="true" :aria-label="t('home.quick.editorTitle')" class="quick-entry-editor-panel modal-pop-card w-full max-w-md bg-white rounded-t-3xl p-6 max-h-[80vh]">
+          <GlassSheetFace v-if="liquid.active" />
           <div class="quick-entry-header flex items-center justify-between">
             <h3 class="font-bold text-lg text-gray-800">{{ t('home.quick.editorTitle') }}</h3>
-            <button type="button" :aria-label="t('common.close')" class="quick-entry-close rounded-full bg-gray-100 flex items-center justify-center" data-lg-touch="round" @click="showQuickEntryEditor = false">
+            <button type="button" :aria-label="t('common.close')" class="quick-entry-close sheet-dismiss rounded-full bg-gray-100 flex items-center justify-center" data-lg-touch="round" @click="showQuickEntryEditor = false">
               <i class="fas fa-times text-gray-500"></i>
             </button>
           </div>

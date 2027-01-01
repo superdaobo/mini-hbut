@@ -6,7 +6,7 @@ export function shouldDismiss(distance: number, elapsed: number, height: number)
 
 export function attachSheetPull(panel: HTMLElement, motionScale: number) {
   const grip = panel.querySelector<HTMLElement>('.glass-sheet-grip')
-  const close = panel.querySelector<HTMLButtonElement>('.sheet-dismiss')
+  const close = panel.querySelector<HTMLButtonElement>('.sheet-dismiss, [data-sheet-dismiss]')
   if (!grip || !close) return
   let hold: PointerEvent | undefined
   let spring: Animation | undefined

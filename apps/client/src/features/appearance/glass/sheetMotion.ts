@@ -23,10 +23,20 @@ export function sheetGeometry(start: Box, sheet: Box, fromBottom: boolean) {
 const anchors: Record<string, string> = {
   search: '.home-search-pill, .pocket-search',
   weather: '.home-weather-pill',
-  notices: '.home-bell:not(.home-scan)'
+  notices: '.home-bell:not(.home-scan)',
+  editor: '.home-edit-shortcuts, .pocket-add'
 }
 
-export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
+export function useHomeSheetMotion(dashboard: Ref<HTMLElement | null>) {
+  return useSheetMotion(entry => {
+    const selector = anchors[entry]
+    if (!selector || !dashboard.value) return null
+    const buttons = Array.from(dashboard.value.querySelectorAll<HTMLElement>(selector))
+    return buttons.find(el => el === document.activeElement) ?? buttons.find(el => el.getClientRects().length) ?? null
+  })
+}
+
+export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | null) {
   const liquid = useLiquidGlassState()
   const settings = useUiSettings()
   const mount = usePanelGlass()
@@ -71,16 +81,19 @@ export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
       return
     }
     cancel(el)
-    const trigger = anchors[el.getAttribute('data-sheet-entry') ?? '']
-    const button = trigger && dashboard.value
-      ? Array.from(dashboard.value.querySelectorAll<HTMLElement>(trigger)).find(el => el.getClientRects().length)
-      : null
+    const entry = el.getAttribute('data-sheet-entry') ?? ''
+    const button = resolveTrigger(entry)
     const panel = el.querySelector<HTMLElement>('[role="dialog"]')
-    const isSearch = el.getAttribute('data-sheet-entry') === 'search'
+    const isSearch = entry === 'search'
     const surface = el.querySelector<HTMLElement>('.glass-sheet-optic')
     if (!close && panel && surface && el instanceof HTMLElement) {
       release(el)
-      const sizing = isSearch ? observeSearchSize(el, button || undefined, settings.motionScale) : undefined
+      const sizing = isSearch ? observeSearchSize(el, button ?? undefined, settings.motionScale) : undefined
+      if (entry === 'choices' && button) {
+        const bounds = button.getBoundingClientRect()
+        el.style.setProperty('--picker-top', bounds.top + 'px')
+        el.style.setProperty('--picker-right', innerWidth - bounds.right + 'px')
+      }
       if (button) {
         button.setAttribute('data-sheet-lifted', '')
         lifted.set(button, el)

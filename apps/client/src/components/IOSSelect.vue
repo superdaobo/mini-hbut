@@ -3,12 +3,15 @@ import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, useId, watch }
 import { useModalOverlay } from '../composables/useModalOverlay'
 import { useI18n } from '../utils/app_i18n'
 import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
+import { useSheetMotion } from '../features/appearance/glass/sheetMotion'
+import GlassSheetFace from '../features/appearance/glass/GlassSheetFace.vue'
 
 defineOptions({ inheritAttrs: false })
 const vGlass = useGlassSurface()
 
 const props = defineProps({
   glass: Boolean,
+  valueGrid: Boolean,
   modelValue: {
     type: [String, Number, Boolean],
     default: ''
@@ -35,6 +38,8 @@ const emit = defineEmits(['update:modelValue', 'change'])
 
 const nativeSelectRef = ref(null)
 const trigger = ref(null)
+const pickerMotion = props.glass ? useSheetMotion(() => trigger.value) : null
+const grid = computed(() => props.valueGrid && !!pickerMotion?.value.onEnter)
 const sheet = ref(null)
 const dialogId = useId()
 const { t } = useI18n()
@@ -93,6 +98,27 @@ const selectedOption = computed(() => {
 
 const selectedLabel = computed(() => selectedOption.value?.label || props.placeholder || t('select.placeholder'))
 const dialogTitle = computed(() => props.title || t('select.title'))
+const visibleOptions = computed(() => {
+  const options = optionList.value
+  // 标题已经是占位提示，不让它挤占网格第一格。保留其他禁用选项。
+  if (grid.value && options[0]?.disabled && options[0].label === dialogTitle.value) return options.slice(1)
+  return options
+})
+
+const moveInGrid = (event) => {
+  if (!grid.value || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  const list = event.currentTarget
+  const buttons = Array.from(list.querySelectorAll('button'))
+  const index = buttons.indexOf(event.target)
+  if (index < 0) return
+  const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key]
+  if (!step) return
+  event.preventDefault()
+  let next = index + step
+  while (buttons[next]?.disabled) next += step
+  buttons[next]?.focus()
+}
 
 const syncNativeSelectValue = () => {
   const el = nativeSelectRef.value
@@ -232,22 +258,26 @@ onBeforeUnmount(() => {
   </div>
 
   <teleport to="body">
-    <transition name="ios26-select-fade">
+    <transition name="ios26-select-fade" v-bind="pickerMotion || {}">
       <div
         v-if="open"
         class="ios26-select-overlay"
+        :data-sheet-entry="pickerMotion?.onEnter ? 'choices' : undefined"
         data-glass-skip
         @click.self="closePicker"
       >
+        <div v-if="pickerMotion?.onEnter" class="glass-sheet-shade" aria-hidden="true"></div>
         <div :id="dialogId" ref="sheet" class="ios26-select-sheet" role="dialog" aria-modal="true" :aria-label="dialogTitle" @keydown.tab="cycleFocus">
-          <div class="ios26-select-handle" />
+          <GlassSheetFace v-if="pickerMotion?.onEnter" />
+          <div v-else class="ios26-select-handle" />
           <div class="ios26-select-title">{{ dialogTitle }}</div>
-          <div class="ios26-select-list">
+          <div class="ios26-select-list" :class="{ 'value-grid': grid }" @keydown="moveInGrid">
             <button
-              v-for="option in optionList"
+              v-for="option in visibleOptions"
               :key="option.key"
               type="button"
               class="ios26-select-item"
+              :aria-label="grid ? option.label : undefined"
               :class="{
                 'is-active': asComparableValue(option.value) === asComparableValue(modelValue),
                 'is-disabled': option.disabled
@@ -256,11 +286,11 @@ onBeforeUnmount(() => {
               :aria-pressed="asComparableValue(option.value) === asComparableValue(modelValue)"
               @click="selectOption(option)"
             >
-              <span class="ios26-select-item-label">{{ option.label || t('select.unnamed') }}</span>
-              <span class="ios26-select-item-check" aria-hidden="true">✓</span>
+              <span class="ios26-select-item-label">{{ grid ? option.value : option.label || t('select.unnamed') }}</span>
+              <span v-if="!grid" class="ios26-select-item-check" aria-hidden="true">✓</span>
             </button>
           </div>
-          <button type="button" class="ios26-select-cancel" @click="closePicker">{{ t('common.cancel') }}</button>
+          <button type="button" data-sheet-dismiss class="ios26-select-cancel" @click="closePicker">{{ t('common.cancel') }}</button>
         </div>
       </div>
     </transition>
