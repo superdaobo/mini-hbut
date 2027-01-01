@@ -4,6 +4,7 @@ import { useModalOverlay } from '../composables/useModalOverlay'
 import { useI18n } from '../utils/app_i18n'
 import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
 import { useSheetMotion } from '../features/appearance/glass/sheetMotion'
+import { placePicker } from '../features/appearance/glass/sheetFrames'
 import GlassSheetFace from '../features/appearance/glass/GlassSheetFace.vue'
 
 defineOptions({ inheritAttrs: false })
@@ -12,6 +13,7 @@ const vGlass = useGlassSurface()
 const props = defineProps({
   glass: Boolean,
   valueGrid: Boolean,
+  valueOnly: Boolean,
   modelValue: {
     type: [String, Number, Boolean],
     default: ''
@@ -68,7 +70,7 @@ const isSameOptionList = (a, b) => {
     const y = b[i]
     if (!x || !y) return false
     if (x.value !== y.value) return false
-    if (x.label !== y.label) return false
+    if (x.label !== y.label || x.description !== y.description) return false
     if (x.disabled !== y.disabled) return false
   }
   return true
@@ -84,6 +86,7 @@ const refreshOptionsFromNative = () => {
     key: `${idx}:${option.value}:${option.textContent || ''}`,
     value: option.value,
     label: String(option.textContent || '').trim(),
+    description: option.dataset.description || '',
     disabled: !!option.disabled
   }))
   if (!isSameOptionList(optionList.value, nextList)) {
@@ -108,7 +111,8 @@ const visibleOptions = computed(() => {
 })
 
 const moveInChoices = (event) => {
-  if (!pickerMotion?.value.onEnter || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (!props.valueOnly && !pickerMotion?.value.onEnter) return
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
   const list = event.currentTarget
   const buttons = Array.from(list.querySelectorAll('button'))
@@ -196,10 +200,22 @@ watch(() => props.modelValue, syncNativeSelectValue, { flush: 'post' })
 
 useModalOverlay(open)
 watch(() => props.disabled, disabled => { if (disabled) closePicker() })
-watch(open, visible => {
+watch(open, (visible, _, onCleanup) => {
   if (!visible) {
     if (trigger.value?.isConnected) trigger.value.focus({ preventScroll: true })
     return
+  }
+  // Glass places its panel before the first motion frame. Keep the same anchor in classic mode.
+  if (props.valueOnly && !pickerMotion?.value.onEnter) {
+    const panel = sheet.value
+    const button = trigger.value
+    const overlay = panel?.parentElement
+    if (button && overlay) {
+      const position = () => placePicker(overlay, panel, button)
+      position()
+      window.addEventListener('resize', position)
+      onCleanup(() => window.removeEventListener('resize', position))
+    }
   }
   const active = sheet.value?.querySelector('.is-active:not(:disabled)') || sheet.value?.querySelector('button:not(:disabled)')
   active?.focus()
@@ -219,7 +235,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ios26-select" :class="{ 'is-disabled': disabled }">
+  <div class="ios26-select" :class="{ 'is-disabled': disabled, 'value-only': valueOnly }">
     <!-- 保留隐藏原生 select 仅用于承载 option 列表和动态内容，不参与交互。 -->
     <select
       ref="nativeSelectRef"
@@ -233,7 +249,7 @@ onBeforeUnmount(() => {
     </select>
 
     <button
-      v-glass="glass"
+      v-glass="glass && !valueOnly"
       type="button"
       class="ios26-select-trigger"
       data-lg-touch
@@ -251,7 +267,7 @@ onBeforeUnmount(() => {
       >
         {{ selectedLabel }}
       </span>
-      <span class="ios26-select-arrow" aria-hidden="true">
+      <span v-if="!valueOnly" class="ios26-select-arrow" aria-hidden="true">
         <svg viewBox="0 0 20 20" fill="none">
           <path d="M5 7.5L10 12.5L15 7.5" />
         </svg>
@@ -264,21 +280,23 @@ onBeforeUnmount(() => {
       <div
         v-if="open"
         class="ios26-select-overlay"
+        :data-value-menu="valueOnly ? '' : undefined"
         :data-sheet-entry="pickerMotion?.onEnter ? 'choices' : undefined"
         data-glass-skip
         @click.self="closePicker"
       >
         <div v-if="pickerMotion?.onEnter" class="glass-sheet-shade" aria-hidden="true"></div>
         <div :id="dialogId" ref="sheet" class="ios26-select-sheet" role="dialog" aria-modal="true" :aria-label="dialogTitle" @keydown.tab="cycleFocus">
-          <GlassSheetFace v-if="pickerMotion?.onEnter" />
-          <div v-else class="ios26-select-handle" />
-          <div class="ios26-select-title">{{ dialogTitle }}</div>
+          <GlassSheetFace v-if="pickerMotion?.onEnter" :no-grip="valueOnly" />
+          <div v-else-if="!valueOnly" class="ios26-select-handle" />
+          <div v-if="!valueOnly" class="ios26-select-title">{{ dialogTitle }}</div>
           <div class="ios26-select-list" :class="{ 'value-grid': grid }" @keydown="moveInChoices">
             <button
               v-for="option in visibleOptions"
               :key="option.key"
               type="button"
               class="ios26-select-item"
+              :value="option.value"
               :aria-label="grid ? option.label : undefined"
               :class="{
                 'is-active': asComparableValue(option.value) === asComparableValue(modelValue),
@@ -288,11 +306,14 @@ onBeforeUnmount(() => {
               :aria-pressed="asComparableValue(option.value) === asComparableValue(modelValue)"
               @click="selectOption(option)"
             >
-              <span class="ios26-select-item-label">{{ grid ? option.value : option.label || t('select.unnamed') }}</span>
+              <span class="ios26-select-item-label">
+                {{ grid ? option.value : option.label || t('select.unnamed') }}
+                <small v-if="option.description && !grid">{{ option.description }}</small>
+              </span>
               <span v-if="!grid" class="ios26-select-item-check" aria-hidden="true">✓</span>
             </button>
           </div>
-          <button type="button" data-sheet-dismiss class="ios26-select-cancel" @click="closePicker">{{ t('common.cancel') }}</button>
+          <button v-if="!valueOnly" type="button" data-sheet-dismiss class="ios26-select-cancel" @click="closePicker">{{ t('common.cancel') }}</button>
         </div>
       </div>
     </transition>
@@ -374,6 +395,28 @@ onBeforeUnmount(() => {
   letter-spacing: 0;
 }
 
+.value-only .ios26-select-trigger {
+  min-width: 88px;
+  min-height: 44px;
+  padding: 5px 16px;
+  border-radius: 24px;
+  --ios-select-text: var(--lg-dock-active, var(--ui-primary));
+  --ios-select-trigger-bg: var(--lg-control, var(--ui-surface));
+  --ios-select-border: var(--lg-control-edge, var(--ui-surface-border));
+}
+.value-only .ios26-select-text {
+  text-align: center;
+  font-size: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ios26-select-item-label small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.45;
+}
 .ios26-select-text.placeholder {
   color: color-mix(in oklab, var(--ios-select-muted) 82%, #ffffff 18%);
 }

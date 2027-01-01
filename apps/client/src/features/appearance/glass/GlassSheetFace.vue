@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ search?: boolean }>()
+defineProps<{ search?: boolean, noGrip?: boolean }>()
 </script>
 
 <template>
@@ -7,5 +7,5 @@ defineProps<{ search?: boolean }>()
     <div class="glass-sheet-optic"></div>
   </div>
   <div v-else class="glass-sheet-optic" aria-hidden="true"></div>
-  <div class="glass-sheet-grip" aria-hidden="true"></div>
+  <div v-if="!noGrip" class="glass-sheet-grip" aria-hidden="true"></div>
 </template>

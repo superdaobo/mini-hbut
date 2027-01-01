@@ -25,6 +25,16 @@ describe('motion follows the kind of action', () => {
     expect(pickerPosition(box, 3, true, 640).compact).toBe(false)
     expect(pickerPosition(box, 20, false, 640).compact).toBe(false)
   })
+
+  it('drops a value menu below the selected value unless it needs the upper space', () => {
+    const button = { left: 220, top: 340, width: 96, height: 44 }
+    expect(pickerPosition(button, 3, false, 640, 206))
+      .toMatchObject({ compact: true, above: false, top: 392 })
+    expect(pickerPosition(button, 3, false, 640, 290))
+      .toMatchObject({ compact: true, above: true, bottom: 308 })
+    expect(pickerPosition({ ...button, top: 130 }, 3, false, 340, 206))
+      .toMatchObject({ compact: true, above: false, top: 182 })
+  })
 })
 
 describe('sheet grip', () => {

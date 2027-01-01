@@ -209,6 +209,21 @@
   padding: 16px;
 }
 
+.preference-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  align-items: center;
+  gap: 12px;
+  padding-block: 7px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.preference-row + .preference-row { border-top: 1px solid var(--ui-surface-border); }
+.preference-row:last-child { padding-bottom: 0; }
+.preference-row :deep(.ios26-select) { max-width: min(42vw, 196px); }
+
 .startup-page-section {
   padding: 12px 16px;
 }

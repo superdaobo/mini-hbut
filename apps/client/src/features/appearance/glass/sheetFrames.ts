@@ -15,13 +15,14 @@ export function sheetAction(entry: string) {
   }
 }
 
-export function pickerPosition(button: Bounds, count: number, grid: boolean, height: number) {
+export function pickerPosition(button: Bounds, count: number, grid: boolean, height: number, menuHeight = 0) {
   const gap = 8
   const before = button.top - gap
   const after = height - button.top - button.height - gap
-  const above = !grid && before > after
-  // Allow room for the heading, action, safe margin, and a wrapped option.
-  const compact = !grid && count > 0 && count <= 6 && Math.max(before, after) >= 148 + count * 48
+  // A value menu drops down first. Use the room above only if the list won't fit.
+  const above = !grid && before > after && (!menuHeight || after < menuHeight + 12)
+  const required = menuHeight ? Math.min(menuHeight + 12, 144) : 148 + count * 48
+  const compact = !grid && count > 0 && count <= 6 && Math.max(before, after) >= required
   return {
     compact, above,
     top: compact ? button.top + button.height + gap : button.top,
@@ -33,7 +34,9 @@ export function placePicker(el: HTMLElement, panel: HTMLElement, button: HTMLEle
   const bounds = button.getBoundingClientRect()
   const grid = !!panel.querySelector('.value-grid')
   const count = panel.querySelectorAll('.ios26-select-item').length
-  const { compact, above, top, bottom } = pickerPosition(bounds, count, grid, innerHeight)
+  const list = panel.querySelector<HTMLElement>('.ios26-select-list')
+  const menuHeight = el.hasAttribute('data-value-menu') ? list?.scrollHeight : 0
+  const { compact, above, top, bottom } = pickerPosition(bounds, count, grid, innerHeight, menuHeight)
   el.toggleAttribute('data-picker-up', above)
   el.toggleAttribute('data-picker-attached', compact)
   el.style.setProperty('--picker-bottom', bottom + 'px')

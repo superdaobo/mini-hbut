@@ -28,12 +28,36 @@ async function checkProfile(tools, glass) {
   }
   const pill = glass ? ':is(.tab-liquid-pill-body, [data-glass-highlight])' : '.tab-item.active'
   const capsule = () => $(dock + ' ' + pill).evaluate(el => getComputedStyle(el).boxShadow)
-  const select = async (group, value) => {
-    const option = $('[data-' + group + '-option="' + value + '"]')
-    await option.click()
+  const menuPanel = $('.ios26-select-overlay[data-value-menu]')
+  const openMenu = async key => {
+    const row = $('[data-preference="' + key + '"]')
+    const value = row.locator('button')
+    await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
     await settle()
-    assert.equal(await option.getAttribute('aria-pressed'), 'true')
-    assert.equal(await $('[data-' + group + '-option][aria-pressed=true]').count(), 1)
+    assert.equal(await row.locator('.ios26-select-arrow, svg').count(), 0)
+    assert.equal(await row.locator('button').count(), 1)
+    await value.click()
+    await menuPanel.waitFor()
+    await settle()
+    assert.equal(await value.getAttribute('aria-expanded'), 'true')
+    assert.equal(await menuPanel.locator('.ios26-select-item small').count(), 3)
+    assert.equal(await menuPanel.locator('[aria-pressed=true]').count(), 1)
+    const box = await value.boundingBox()
+    const list = await menuPanel.locator('[role=dialog]').boundingBox()
+    assert.ok(list.y >= box.y + box.height && list.y + list.height <= page.viewportSize().height,
+      'When there is room, unfold the three choices below the current value')
+    assert.ok(Math.abs(list.x + list.width - box.x - box.width) < 2)
+    return value
+  }
+  const select = async (key, value) => {
+    const trigger = await openMenu(key)
+    const option = menuPanel.locator('button[value="' + value + '"]')
+    const label = await option.locator('.ios26-select-item-label').evaluate(el => el.firstChild.textContent.trim())
+    await option.click()
+    await menuPanel.waitFor({ state: 'detached' })
+    await settle()
+    assert.equal((await trigger.innerText()).trim(), label)
+    assert.ok(await trigger.evaluate(el => el === document.activeElement))
   }
 
   const original = await state()
@@ -55,7 +79,11 @@ async function checkProfile(tools, glass) {
   await settle()
   assert.equal((await state()).ui.preset, 'campus_blue')
   assert.equal(await $('html').getAttribute('data-theme'), 'campus_blue')
-  await select('nav', 'compact')
+  const effects = await openMenu('visualEffects')
+  await page.keyboard.press('Escape')
+  await menuPanel.waitFor({ state: 'detached' })
+  assert.equal(await effects.getAttribute('aria-expanded'), 'false')
+  await select('navStyle', 'compact')
   await select('density', 'comfortable')
   await returnToMe()
   const spacious = await $(menu).first().evaluate(el => el.offsetHeight)
@@ -69,7 +97,7 @@ async function checkProfile(tools, glass) {
 
   await openSettings()
   await select('density', 'compact')
-  await select('nav', 'pill')
+  await select('navStyle', 'pill')
   await returnToMe()
   assert.ok(await $(menu).first().evaluate(el => el.offsetHeight) < spacious)
   await tab(0, layout)

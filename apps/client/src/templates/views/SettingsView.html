@@ -107,57 +107,18 @@
 
       <section class="settings-section glass-card">
         <h3>{{ t('settings.personalize.title') }}</h3>
-        <div class="option-group">
-          <label>{{ t('settings.personalize.nav.label') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in navStyleOptions"
-              :key="item.key"
-              class="option-chip"
-              :data-nav-option="item.key"
-              :aria-pressed="uiSettings.profile.navStyle === item.key"
-              :class="{ active: uiSettings.profile.navStyle === item.key }"
-              @click="setProfileOption('navStyle', item.key, t(item.labelKey))"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
-        </div>
-
-        <div class="option-group">
-          <label>{{ t('settings.personalize.density.label') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in densityOptions"
-              :key="item.key"
-              class="option-chip"
-              :data-density-option="item.key"
-              :aria-pressed="uiSettings.profile.density === item.key"
-              :class="{ active: uiSettings.profile.density === item.key }"
-              @click="setProfileOption('density', item.key, t(item.labelKey))"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
-        </div>
-
-        <div class="option-group">
-          <label>{{ t('settings.personalize.effects.label') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in visualEffectsOptions"
-              :key="item.key"
-              class="option-chip"
-              :aria-pressed="uiSettings.visualEffects === item.key"
-              :class="{ active: uiSettings.visualEffects === item.key }"
-              @click="setVisualEffectsMode(item.key, t(item.labelKey))"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
+        <div v-for="row in preferences" :key="row.key" class="preference-row" :data-preference="row.key">
+          <span>{{ t(row.labelKey) }}</span>
+          <IOSSelect
+            glass value-only
+            :title="t(row.labelKey)"
+            :model-value="preferenceTarget(row)[row.key]"
+            @update:model-value="setPreference(row, $event)"
+          >
+            <option v-for="item in row.options" :key="item.key" :value="item.key" :data-description="t(item.descKey)">
+              {{ t(item.labelKey) }}
+            </option>
+          </IOSSelect>
         </div>
       </section>
 

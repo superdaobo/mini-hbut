@@ -658,21 +658,23 @@ const handleCopyDebugLogs = async () => {
 const bootDiagReport = ref('')
 const refreshBootDiag = () => { bootDiagReport.value = formatBootDiagnosticsReport() }
 
-const setProfileOption = (field, value, label) => {
-  if (uiSettings.profile[field] === value) {
-    showToast(tr('settings.toast.optionActive', { label }), 'info')
-    return
-  }
-  uiSettings.profile[field] = value
-  showToast(tr('settings.toast.optionSwitched', { label }), 'success')
-}
+const preferences = [
+  { key: 'navStyle', labelKey: 'settings.personalize.nav.label', options: navStyleOptions },
+  { key: 'density', labelKey: 'settings.personalize.density.label', options: densityOptions },
+  { key: 'visualEffects', labelKey: 'settings.personalize.effects.label', options: visualEffectsOptions }
+]
 
-const setVisualEffectsMode = (mode, label) => {
-  if (uiSettings.visualEffects === mode) {
+const preferenceTarget = row => row.key === 'visualEffects' ? uiSettings : uiSettings.profile
+const setPreference = (row, value) => {
+  const item = row.options.find(option => option.key === value)
+  if (!item) return
+  const target = preferenceTarget(row)
+  const label = t(item.labelKey)
+  if (target[row.key] === value) {
     showToast(tr('settings.toast.optionActive', { label }), 'info')
     return
   }
-  uiSettings.visualEffects = mode
+  target[row.key] = value
   showToast(tr('settings.toast.optionSwitched', { label }), 'success')
 }
 

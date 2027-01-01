@@ -341,6 +341,51 @@ html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-sele
   color: var(--lg-dock-active);
   border-color: var(--sheet-line);
 }
+/* A short settings menu keeps the current value visible above the options.
+   Leave a scrollable area on short landscape screens, even after a resize. */
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] {
+  --menu-width: min(100%, 264px);
+  align-items: center;
+  justify-content: flex-end;
+  padding: max(12px, var(--app-safe-top, 0px)) 12px max(12px, var(--ios-select-safe-bottom));
+  padding-right: clamp(12px, var(--picker-right, 12px), 100% - 276px);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu][data-picker-attached]:not([data-picker-up]) {
+  align-items: flex-start;
+  padding-top: max(12px, var(--picker-top));
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu][data-picker-attached][data-picker-up] {
+  align-items: flex-end;
+  padding-bottom: max(12px, var(--picker-bottom));
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] .ios26-select-sheet {
+  width: var(--menu-width);
+  max-height: 100%;
+  margin: 0;
+  border-radius: 24px;
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] .ios26-select-list {
+  flex: 0 1 auto;
+  padding: 7px;
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] .ios26-select-list .ios26-select-item {
+  padding: 9px 12px;
+  min-height: 48px;
+  margin: 0;
+  border-radius: 18px;
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] .ios26-select-item + .ios26-select-item { margin-top: 2px; }
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-value-menu] {
+  --ios-select-active: var(--lg-selection);
+  --ios-select-active-text: var(--lg-dock-active);
+  --ios-select-item: transparent;
+  --sheet-dim: #152b4814;
+}
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-value-menu] .ios26-select-item-label small {
+  color: var(--lg-control-ink);
+}
 /* 横屏尽量让 20 个周次在同一屏内，保留 44px 触控高度。 */
 @media (max-height: 360px) {
   html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-sheet-entry] {
