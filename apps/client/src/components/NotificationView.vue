@@ -3,6 +3,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 defineOptions({ name: 'NotificationView' })
 import { useBackgroundSync } from '../features/notification/useBackgroundSync'
 import NotificationActivity from '../features/notification/NotificationActivity.vue'
+import GlassSwitch from '../features/appearance/glass/GlassSwitch.vue'
 import { createNotificationChannels, isNotificationChannelAllowed } from '../features/notification/channels'
 import { selectNotificationSnapshot } from '../features/notification/notificationActivity'
 import { isViewAllowed } from '../config/app_store_policy'
@@ -33,7 +34,7 @@ import {
 } from '../utils/notify_center.js'
 import { reconcileLocalReminders } from '../utils/local_reminder_scheduler'
 import { tf, useLocale } from '../utils/app_i18n'
-import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
+import { useGlassSurface, useGlassToolbar } from '../features/appearance/glass/useGlassKit'
 
 const props = defineProps({
   studentId: String
@@ -47,6 +48,8 @@ const channels = createNotificationChannels((view) => {
   if (isViewAllowed(view)) emit('navigate', view)
 })
 const uiSettings = useUiSettings()
+const isLiquid = computed(() => uiSettings.appearanceTheme === 'liquid-glass')
+useGlassToolbar(() => isLiquid.value)
 // #790：响应式 locale + 取词函数（语言切换即时生效）
 const { locale, t: tLocale } = useLocale()
 const vGlass = useGlassSurface()
@@ -607,7 +610,8 @@ const refreshRuntimeStates = async () => {
   }
 }
 
-const handleBackgroundToggle = async () => {
+const handleBackgroundToggle = async (checked) => {
+  enableBackground.value = checked
   if (!saveSettings(STORAGE_KEYS.bg, enableBackground.value) || demo.value) return
   // #616：Capacitor 壳不再启动前台服务保活（已退役）。移动端真实后台调度由
   // 会话与设置共用的同步流程负责；
@@ -899,16 +903,17 @@ watch(
 </script>
 
 <template>
-  <div class="notification-view fade-in" :lang="locale">
-    <header class="dashboard-header">
+  <div class="notification-view fade-in" :class="{ 'liquid-notifications': isLiquid }" :lang="locale">
+    <header ref="glassToolbar" class="dashboard-header">
       <div class="header-left">
         <img class="logo-img" :src="appIconSmUrl" alt="" />
-        <h1 v-if="uiSettings.appearanceTheme === 'liquid-glass'" class="section-name">
+        <h1 v-if="isLiquid" :key="settingsOpen ? 'settings' : 'activity'" class="section-name">
           {{ tLocale(settingsOpen ? 'notify.section.settings' : 'tab.notifications') }}
         </h1>
         <span v-else class="header-title">Mini-HBUT</span>
       </div>
       <button v-glass ref="settingsToggle" class="header-pill" type="button" data-lg-touch
+        :data-lg-floating="isLiquid ? '' : undefined"
         :aria-expanded="settingsOpen" aria-controls="notification-panel"
         @click="setSettingsOpen(!settingsOpen)">
         <span class="material-symbols-outlined" aria-hidden="true">{{ settingsOpen ? 'arrow_back' : 'settings' }}</span>
@@ -916,10 +921,11 @@ watch(
       </button>
     </header>
 
-    <main id="notification-panel" class="notify-content">
+    <main id="notification-panel" class="notify-content" :class="{ 'settings-open': settingsOpen }">
       <template v-if="!settingsOpen">
         <p v-if="checkStatus" :class="checkFailed ? 'status-err' : 'status-msg'" role="status">{{ checkStatus }}</p>
         <NotificationActivity
+          :embedded="isLiquid"
           :student-id="studentId"
           :snapshot="snapshot"
           :dorm-path="selectedPath"
@@ -933,7 +939,7 @@ watch(
       </template>
 
       <template v-else>
-        <h1 class="section-heading">{{ tLocale('notify.section.settings') }}</h1>
+        <h1 v-if="!isLiquid" class="section-heading">{{ tLocale('notify.section.settings') }}</h1>
         <p v-if="statusMessage" role="status" class="status-msg">{{ statusMessage }}</p>
         <p v-if="lastError" class="status-err">{{ tf('notify.status.errorDetail', { error: lastError }) }}</p>
         <section class="permission-card">
@@ -985,7 +991,10 @@ watch(
                 <div class="notify-type-icon" :class="card.color">
                   <span class="material-symbols-outlined fill" aria-hidden="true">{{ card.icon }}</span>
                 </div>
-                <label v-if="!isNotificationLayoutEditing" class="toggle-switch" @click.stop>
+                <GlassSwitch v-if="isLiquid && !isNotificationLayoutEditing"
+                  :disabled="settingsUnavailable" :label="tLocale(card.title)" :checked="card.enabled.value"
+                  @change="handleOtherSettingChange(card, $event)" />
+                <label v-else-if="!isNotificationLayoutEditing" class="toggle-switch" @click.stop>
                   <input type="checkbox" :disabled="settingsUnavailable" :aria-label="tLocale(card.title)" :checked="card.enabled.value"
                     @change="handleOtherSettingChange(card, $event.target.checked)">
                   <span class="toggle-track"></span>
@@ -1015,8 +1024,10 @@ watch(
               <span class="material-symbols-outlined" aria-hidden="true">sync</span>
               <h2 class="sync-title">{{ tLocale('notify.sync.title') }}</h2>
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" :disabled="settingsUnavailable" v-model="enableBackground" :aria-label="tLocale('notify.sync.title')" @change="handleBackgroundToggle">
+            <GlassSwitch v-if="isLiquid" :label="tLocale('notify.sync.title')" :disabled="settingsUnavailable"
+              :checked="enableBackground" @change="handleBackgroundToggle" />
+            <label v-else class="toggle-switch">
+              <input type="checkbox" :disabled="settingsUnavailable" :checked="enableBackground" :aria-label="tLocale('notify.sync.title')" @change="handleBackgroundToggle($event.target.checked)">
               <span class="toggle-track"></span>
             </label>
           </div>
