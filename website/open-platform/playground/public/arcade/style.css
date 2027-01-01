@@ -20,5 +20,11 @@
 #notice{font-size:12px;margin:8px 3px 4px;min-height:0}
 #notice:empty{display:none}
 .pill-btn{border-radius:999px!important}
+/* 初始绘制及软件渲染使用轻量高光，保留按钮原有配色、尺寸与按压反馈。 */
+.glass-btn:not([data-glass-host]){box-shadow:inset 0 1px 1px #fff8,inset 0 -1px 2px #2a31402b,0 3px 9px #101c2c20;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+@media(prefers-reduced-motion:no-preference){
+ .glass-sheen::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(115deg,transparent 30%,#bff5d834 48%,#74c2ff29 54%,transparent 70%);animation:pgsheen .7s ease-out both}
+ @keyframes pgsheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+}
 @media(prefers-reduced-motion:reduce){.pg-auth-spinner,.card{animation:none!important}}
 
