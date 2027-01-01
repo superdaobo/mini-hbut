@@ -8,7 +8,7 @@ import { useModalOverlay } from '../../composables/useModalOverlay'
 import { useVisualViewportInsets } from '../../composables/useVisualViewportInsets'
 import { useSearchShortcut } from './useSearchShortcut'
 import type { HomeAnswer } from './homeAnswers'
-import { buildHomeSearchSections } from '../../utils/home_search.js'
+import { buildHomeSearchSections, type SearchLayer } from '../../utils/home_search.js'
 import {
   buildHomeSearchSuggestionItems,
   resolveHomeSearchIconClass,
@@ -53,11 +53,30 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const homeSearchInputRef = ref<HTMLInputElement | null>(null)
   const homeSearchOverlayRef = ref<HTMLElement | null>(null)
   const homeSearchContentRef = ref<HTMLElement | null>(null)
-  const homeSearchHasQuery = computed(() => homeSearchQuery.value.trim().length > 0)
+  const searchLayer = ref<SearchLayer | null>(null)
+  const searchCompact = ref(false)
+  const homeSearchHasQuery = computed(() => !!searchLayer.value || !!homeSearchQuery.value.trim())
+  const searchLayers = computed(() => [
+    { id: 'course', icon: 'fa-book-open', label: t('home.search.courses'), show: !!homeSearchCourses.value.length },
+    { id: 'service', icon: 'fa-th-large', label: t('home.search.services'), show: modules.value.some(m => m.enabled !== false && m.available !== false) },
+    { id: 'notice', icon: 'fa-bell', label: t('home.search.notices'), show: !!allNotices.value.length },
+    { id: 'recommended_app', icon: 'fa-cube', label: t('home.search.apps'),
+      show: visibleRecommendedApps.value.some(a => !a?.isBuiltin && a?.appId && a.appId !== 'builtin-hbut-playground') }
+  ].filter(layer => layer.show))
+  const layerLabel = computed(() => searchLayer.value
+    ? searchLayers.value.find(item => item.id === searchLayer.value)?.label
+    : searchCompact.value ? t('home.search.short') : '')
+  watch(layerLabel, label => {
+    if (!label) searchLayer.value = null
+  })
+  const pickSearchLayer = (layer: SearchLayer | null) => {
+    searchLayer.value = layer
+    homeSearchInputRef.value?.focus({ preventScroll: true })
+  }
   const pickedResult = ref('')
 
   useVisualViewportInsets(homeSearchOverlayRef)
-  watch(homeSearchQuery, () => {
+  watch([homeSearchQuery, searchLayer], () => {
     pickedResult.value = ''
     // A previous long result list should never hide the next direct answer.
     if (homeSearchContentRef.value) homeSearchContentRef.value.scrollTop = 0
@@ -70,13 +89,17 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const indexedNotices = computed(() => allNotices.value.map(notice => ({
     ...notice, summary: noticeSummary(notice)
   })))
-  const homeSearchSections = computed(() =>
-    buildHomeSearchSections({
+  const homeSearchSections = computed(() => {
+    // No indexing or filtering while the field is empty and unscoped.
+    if (!homeSearchHasQuery.value) return []
+    const layer = searchLayer.value
+    return buildHomeSearchSections({
+      layer,
       query: homeSearchQuery.value,
       modules: catalog.value,
       recommendedApps: visibleRecommendedApps.value,
-      courses: indexedCourses.value,
-      notices: indexedNotices.value,
+      courses: !layer || layer === 'course' ? indexedCourses.value : [],
+      notices: !layer || layer === 'notice' ? indexedNotices.value : [],
       sectionNames: {
         services: t('home.search.services'),
         apps: t('home.search.apps'),
@@ -84,7 +107,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
         notices: t('home.search.notices')
       }
     })
-  )
+  })
 
   const homeSearchSuggestions = computed(() =>
     buildHomeSearchSuggestionItems(quickEntryItems.value, t)
@@ -99,6 +122,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const closeHomeSearch = () => {
     pickedResult.value = ''
     showHomeSearch.value = false
+    searchLayer.value = null
     homeSearchQuery.value = ''
   }
 
@@ -144,6 +168,11 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const handleHomeSearchKeydown = (event: KeyboardEvent, answer?: HomeAnswer | null, browseResults = false) => {
     // 中文输入法确认候选词时会发送 Enter，不能同时跳转。
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+    if (event.key === 'Backspace' && !homeSearchQuery.value && searchLayer.value) {
+      event.preventDefault()
+      pickSearchLayer(null)
+      return
+    }
     if (event.key === 'Escape') {
       event.preventDefault()
       closeHomeSearch()
@@ -183,6 +212,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     showHomeSearch,
     pickedResult,
     homeSearchQuery,
+    searchLayer, searchLayers, pickSearchLayer, layerLabel, searchCompact,
     homeSearchInputRef,
     homeSearchOverlayRef,
     homeSearchContentRef,

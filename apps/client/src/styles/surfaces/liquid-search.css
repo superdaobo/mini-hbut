@@ -63,6 +63,10 @@ html[data-ui-appearance='liquid-glass'] .home-search-field .home-search-editor {
   border: none;
   box-shadow: none;
 }
+html[data-ui-appearance='liquid-glass'] .home-search-field .has-scope > .fa-search { visibility: hidden; }
+html[data-ui-appearance='liquid-glass'] .home-search-field .has-scope .home-search-editor {
+  padding-inline-start: 50px;
+}
 html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-editor::placeholder {
   color: var(--search-muted);
   font-size: clamp(.8125rem, 4vw, .94rem);

@@ -21,6 +21,7 @@ import { agendaDate, buildHomeAgenda, coursePeriodRange } from '../features/home
 import { useHomeInsights } from '../features/home/useHomeInsights'
 import HomeFocusList from '../features/home/HomeFocusList.vue'
 import HomeSearchAnswer from '../features/home/HomeSearchAnswer.vue'
+import HomeSearchLayers from '../features/home/HomeSearchLayers.vue'
 import HomeServiceIcon from '../features/home/HomeServiceIcon.vue'
 import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../features/home/homeCatalog'
 import { readStoredSemesterMeta as readCachedScheduleMeta } from '../utils/semester.js'
@@ -820,7 +821,7 @@ const noticeSummary = (notice) => notice?.summary || stripMarkdown(notice?.conte
 const {
   showHomeSearch,
   pickedResult,
-  homeSearchQuery,
+  homeSearchQuery, searchLayer, searchLayers, pickSearchLayer, layerLabel, searchCompact,
   homeSearchInputRef,
   homeSearchOverlayRef,
   homeSearchContentRef,
@@ -852,7 +853,7 @@ const {
 })
 
 const {
-  answer: homeAnswer, chips: answerChips, resultSections, focusItems, mutedKinds,
+  answer: defaultAnswer, chips: answerChips, resultSections, focusItems, mutedKinds,
   titles: homeTitles, silenceFocus, restoreFocus, agendaExams, displayDays
 } = useHomeInsights({
   account: () => props.isLoggedIn ? String(props.studentId || '') : '',
@@ -869,7 +870,9 @@ const extraShortcuts = computed(() => {
   const listed = new Set(answerChips.value.map(chip => chip.id))
   return homeSearchSuggestions.value.filter(item => !listed.has(item.id))
 })
+const homeAnswer = computed(() => searchLayer.value ? null : defaultAnswer.value)
 const searchDisplaySections = computed(() => {
+  if (searchLayer.value) return homeSearchSections.value
   if (homeSearchHasQuery.value) return resultSections.value
   if (pocketMode.value || liquid.controls || !extraShortcuts.value.length) return []
   return [{ title: t('home.search.frequent'), items: extraShortcuts.value }]

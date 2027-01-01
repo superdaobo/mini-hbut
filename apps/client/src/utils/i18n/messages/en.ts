@@ -1836,6 +1836,7 @@ export const messages: Record<string, string> = {
   'home.quick_links.portal.title': '新融合门户',
   'home.quick_links.title': 'Quick Links',
   'home.search.aria': 'Search services',
+  'home.search.short': 'Search',
   'home.answer.ac': 'Air conditioning',
   'home.answer.power': 'Room power',
   'home.answer.point': 'GPA',

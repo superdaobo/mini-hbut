@@ -1835,6 +1835,7 @@ export const messages: Record<string, string> = {
   'home.quick_links.portal.title': '新しいフュージョンポータル',
   'home.quick_links.title': 'クイックリンク',
   'home.search.aria': '検索サービス',
+  'home.search.short': '検索',
   'home.answer.ac': 'エアコン',
   'home.answer.power': '寮の電気',
   'home.answer.point': '評価点',

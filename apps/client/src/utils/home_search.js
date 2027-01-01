@@ -157,13 +157,17 @@ export const buildHomeSearchSections = ({
   courses = [],
   notices = [],
   sectionNames = {},
+  layer = null,
   limitPerSection = 6
 } = {}) => {
   const normalizedQuery = normalizeText(query)
-  if (!normalizedQuery) return []
+  if (!normalizedQuery && !layer) return []
+  const source = (kind, rows) => (!layer || layer === kind) && Array.isArray(rows) ? rows : []
+  const matches = item => item.id && item.title && (!normalizedQuery || item.score > 0)
+  const sort = normalizedQuery ? byScoreThenTitle : () => 0
 
   // 搜索结果统一转成可点击条目，页面层只负责导航与展示。
-  const serviceItems = (Array.isArray(modules) ? modules : [])
+  const serviceItems = source('service', modules)
     .filter(module => module?.available !== false && module?.enabled !== false)
     .map((module) => ({
       type: 'service',
@@ -176,11 +180,11 @@ export const buildHomeSearchSections = ({
       requiresLogin: module?.requiresLogin === true,
       score: scoreService(module, normalizedQuery)
     }))
-    .filter((item) => item.id && item.title && item.score > 0)
-    .sort(byScoreThenTitle)
+    .filter(matches)
+    .sort(sort)
     .slice(0, limitPerSection)
 
-  const recommendedItems = (Array.isArray(recommendedApps) ? recommendedApps : [])
+  const recommendedItems = source('recommended_app', recommendedApps)
     .filter((app) => app && app.isBuiltin !== true && safeText(app?.appId) !== 'builtin-hbut-playground')
     .map((app) => ({
       type: 'recommended_app',
@@ -192,11 +196,11 @@ export const buildHomeSearchSections = ({
       raw: app,
       score: scoreRecommendedApp(app, normalizedQuery)
     }))
-    .filter((item) => item.id && item.title && item.score > 0)
-    .sort(byScoreThenTitle)
+    .filter(matches)
+    .sort(sort)
     .slice(0, limitPerSection)
 
-  const courseItems = (Array.isArray(courses) ? courses : [])
+  const courseItems = source('course', courses)
     .map((course, index) => {
       const title = safeText(course?.name)
       const room = safeText(course?.room)
@@ -219,12 +223,12 @@ export const buildHomeSearchSections = ({
         score
       }
     })
-    .filter((item) => item.title && item.score > 0)
+    .filter(matches)
   const dedupedCourseItems = dedupeSearchItems(courseItems)
-    .sort(byScoreThenTitle)
+    .sort(sort)
     .slice(0, limitPerSection)
 
-  const noticeItems = (Array.isArray(notices) ? notices : [])
+  const noticeItems = source('notice', notices)
     .map((notice, index) => {
       const title = safeText(notice?.title)
       const summary = normalizeNoticeSummary(notice)
@@ -242,8 +246,8 @@ export const buildHomeSearchSections = ({
         score
       }
     })
-    .filter((item) => item.title && item.score > 0)
-    .sort(byScoreThenTitle)
+    .filter(matches)
+    .sort(sort)
     .slice(0, limitPerSection)
 
   return [

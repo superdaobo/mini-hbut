@@ -29,7 +29,10 @@ export function buildWeeklyCourseSearchEntries(options?: {
   periodTimeMap?: Record<string, unknown>
 }): HomeSearchEntry[]
 
+export type SearchLayer = 'service' | 'recommended_app' | 'course' | 'notice'
+
 export function buildHomeSearchSections(options?: {
+  layer?: SearchLayer | null
   query?: string
   modules?: unknown[]
   recommendedApps?: unknown[]
