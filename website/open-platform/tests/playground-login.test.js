@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
@@ -23,7 +24,9 @@ async function fixture(t, modern) {
   const state = { authenticated: false }
   const logins = [], reads = [], errors = []
   let probes = 0, logouts = 0
-  app.get('/assets/campus-sdk.js', (_req, res) => res.sendFile(fileURLToPath(new URL('../src/browser.js', import.meta.url))))
+  // 联调时可只读加载另一工作树的 SDK，默认验证本仓版本。
+  const sdk = await readFile(process.env.PLAYGROUND_TEST_SDK || new URL('../src/browser.js', import.meta.url))
+  app.get('/assets/campus-sdk.js', (_req, res) => res.type('js').send(sdk))
   app.get(['/auth/callback', '/'], (_req, res) => res.sendFile((modern ? 'arcade/' : '') + 'index.html', { root }))
   app.get('/auth/session', async (_req, res) => {
     probes++
@@ -51,7 +54,8 @@ async function fixture(t, modern) {
     res.json({ games: [{ id: 'hbut_stack', name: '测试' }], wallet: { level: 2, coin_balance: 9 }, tasks: [], entries: [] })
   })
   app.use(express.static(root))
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] })
+  // 快进登录计时器时不驱动真实 GPU 动画。真实渲染由 glass-kit 和 native-embed 覆盖。
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--disable-gpu'] })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
   page.setDefaultTimeout(10000)
@@ -98,6 +102,97 @@ async function fixture(t, modern) {
   return { page, origin, cancel, state, logins, reads, errors, open, wake, clickMany, guest, ready,
     get probes() { return probes }, get logouts() { return logouts } }
 }
+
+test('新版大厅可操作后按渲染能力挂载玻璃层，两种路径都能点击登录', { timeout: 30000 }, async t => {
+  const { page, open, guest, logins, errors } = await fixture(t, true)
+  // 仅模拟驱动能力和记录挂载调用，使用真实页面、登录按钮和同源请求。
+  await page.addInitScript(() => {
+    const renderer = new URLSearchParams(location.search).get('renderer')
+    const report = window.glassReport = { released: false, buttons: [] }
+    const original = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (type, options) {
+      if (type !== 'webgl2' || !options?.failIfMajorPerformanceCaveat) return original.call(this, type, options)
+      return {
+        getParameter: () => renderer,
+        getExtension: name => name === 'WEBGL_lose_context'
+          ? { loseContext() { report.released = true } } : { UNMASKED_RENDERER_WEBGL: 1 }
+      }
+    }
+    window.MiniHbutGlass = {
+      attachButton(button) {
+        const gate = document.querySelector('#pg-auth-gate')
+        report.buttons.push([button.id, getComputedStyle(gate).pointerEvents === 'none' || gate.hidden])
+      }
+    }
+  })
+  for (const renderer of ['SwiftShader', 'Accelerated']) {
+    await open('?renderer=' + renderer, renderer === 'Accelerated')
+    await guest(/^$/)
+    await page.waitForFunction(() => window.glassReport.released)
+    assert.deepEqual(await page.evaluate(() => window.glassReport.buttons),
+      renderer === 'SwiftShader' ? [] : [['login', true], ['featured', true], ['game-back', true]])
+    await page.locator('#login').click()
+    await page.waitForURL('**#approval')
+    assert.deepEqual(logins.splice(0), ['/auth/login'])
+  }
+  assert.deepEqual(errors, [])
+})
+
+test('旧版 SDK 生命周期', { timeout: 50000 }, async t => {
+  const { page, cancel, state, open, logins, reads, guest, clickMany, ready, wake } = await fixture(t, false)
+  await t.test('断网保留网络提示', async () => {
+    state.offline = true
+    try {
+      await open()
+      await page.locator('#status:not(:empty)').waitFor()
+      assert.match(await page.locator('#status').textContent(), /网络/)
+      assert.deepEqual(logins, [])
+    } finally {
+      state.offline = false
+    }
+  })
+  for (const action of ['取消', '离页', '超时']) {
+    await t.test(action + '会中止在途会话查询', async () => {
+      const hold = Promise.withResolvers()
+      state.hold = hold.promise
+      try {
+        await Promise.all([page.waitForRequest('**/auth/session'), open()])
+        const aborted = page.waitForEvent('requestfailed', {
+          predicate: request => request.url().endsWith('/auth/session'), timeout: 3000
+        })
+        await Promise.all([aborted, action === '取消' ? page.locator(cancel).click()
+          : action === '离页' ? page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')))
+          : page.clock.fastForward(8500)])
+        if (action !== '离页') {
+          await page.locator('#status:not(:empty)').waitFor()
+          assert.match(await page.locator('#status').textContent(), new RegExp(action))
+        }
+        assert.deepEqual(logins, [])
+      } finally {
+        hold.resolve()
+        state.hold = null
+      }
+    })
+  }
+  await t.test('禁写存储时退出后手动重登能恢复会话和心跳', async () => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => { throw new DOMException('Unavailable', 'QuotaExceededError') }
+    })
+    state.authenticated = true
+    await open('?container=miniapp', true)
+    await ready()
+    await page.locator('#logout').click()
+    await guest(/已退出/)
+    reads.length = 0
+    await clickMany()
+    await page.waitForURL('**#approval')
+    assert.deepEqual(logins, [manualLogin])
+    state.authenticated = true
+    await wake()
+    await ready()
+    await Promise.all([page.waitForResponse('**/auth/heartbeat'), wake()])
+  })
+})
 
 for (const modern of [true, false]) {
   test((modern ? '新版' : '旧版') + '游乐场登录和首屏请求', { timeout: 55000 }, async t => {

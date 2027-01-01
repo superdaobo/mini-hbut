@@ -66,11 +66,36 @@ let currentRouteGameId = ''
 let gateTimer = null
 let glassReadyPromise = null
 
+// 登录、会话和心跳共用一个客户端，存储禁写时也能延续内存中的登录状态。
+let authRequest
 const sdk = createMiniHbutClient({
+  // 旧版 SDK 只在实例选项上读取 autoRetry，新版支持按次传入。
+  get autoRetry() { return authRequest?.auto === true },
+  navigate(url) {
+    if (authRequest && !authRequest.signal.aborted) location.assign(url)
+  },
+  fetcher(path, init) {
+    const signal = authRequest?.signal
+    if (!signal || !/^\/auth\/(session|login)(?:\?|$)/.test(path)) return fetch(path, init)
+    // 旧版 getSession 忽略参数，在请求层同时保留 SDK 超时和页面取消。
+    if (AbortSignal.any) return fetch(path, { ...init, signal: AbortSignal.any([signal, init.signal]) })
+    const controller = new AbortController()
+    for (const source of [signal, init.signal]) {
+      if (source.aborted) controller.abort()
+      else source.addEventListener('abort', () => controller.abort(), { once: true, signal: controller.signal })
+    }
+    return fetch(path, { ...init, signal: controller.signal })
+  },
   onSessionInvalid: () => {
     if (session) flow.expire()
   }
 })
+
+async function withAuthRequest(request, operation) {
+  authRequest = request
+  try { return await operation() }
+  finally { if (authRequest === request) authRequest = undefined }
+}
 
 // 支持宿主容器通过 URL ?theme=light|dark 注入主题。
 const initialParams = new URLSearchParams(location.search)
@@ -833,18 +858,8 @@ window.addEventListener('message', async event => {
 
 const flow = createLoginFlow({
   mini: isNativeMiniAppContainer(),
-  getSession: sdk.getSession,
-  async login({ auto, signal }) {
-    // SDK 在创建客户端时读取 autoRetry。仅本次自动登录复用事务，手动登录始终新建。
-    const client = createMiniHbutClient({
-      autoRetry: auto,
-      navigate: url => { if (!signal.aborted) location.assign(url) },
-      fetcher: (path, init) => fetch(path, {
-        ...init, signal: AbortSignal.any?.([signal, init.signal]) ?? init.signal
-      })
-    })
-    try { await client.login() } finally { client.destroy() }
-  },
+  getSession: signal => withAuthRequest({ signal }, () => sdk.getSession(signal)),
+  login: request => withAuthRequest(request, () => sdk.login({ autoRetry: request.auto })),
   async logout() {
     const result = await sdk.logout()
     if (result?.authenticated !== false) throw Error('LOGOUT_UNCONFIRMED')

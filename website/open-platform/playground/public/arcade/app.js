@@ -1,6 +1,7 @@
 import {byId,games,sections,apiBase} from './catalog.js'
 import {createCookieSession,fetchRealBoard,mountSameOriginGame} from './cookie-session.js'
 import {createLoginFlow} from './login-flow.js'
+import {afterLobbyPaint,shouldMountWebGLGlass} from './glass-support.js'
 const $=i=>document.getElementById(i),node=(tag,cl,t)=>{const e=document.createElement(tag);if(cl)e.className=cl;if(t!==undefined)e.textContent=t;return e}
 const num=v=>Number.isSafeInteger(v)&&v>=0?String(v):'—',apply=(id,v)=>{$(id).textContent=v}
 const scopeLabels={school:'全校',class:'班级',class_total:'班级总分'},signedOut='扫码登录'
@@ -20,19 +21,32 @@ function loadGlass(){
  })
  return glassPromise
 }
-function attachGlassButtons(){
- void loadGlass().then(kit=>{
-  if(!kit)return
-  for(const id of ['login','featured','game-back']){const el=$(id);if(!el)continue;try{kit.attachButton?.(el,{material:'clear',surface:'liquid',pull:false})}catch{}}
-  document.documentElement.dataset.glassAttached='1'
- })
-}
-function sweepWave(){
- const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
- if(reduce)return
- void loadGlass().then(kit=>{
-  try{kit?.sweep?.({from:'center',colors:['#bff5d8','#67d5a0','#74c2ff','#f6de8a','#e8b88a']})}catch{}
- })
+let layersReady
+function enhanceGlass(withSweep){
+ // 先绘制可点击的大厅。玻璃层只增强原按钮，加载失败时不影响事件和布局。
+ const mount=async()=>{
+  const kit=await loadGlass()
+  // 快速进入游戏时只缓存已加载的脚本，回到大厅再编译图层，避免卡住游戏首帧。
+  if(!kit||!$('pg-auth-gate').hidden||$('lobby').hidden)return
+  if(document.visibilityState!=='visible'){
+   document.addEventListener('visibilitychange',()=>enhanceGlass(false),{once:true})
+   return
+  }
+  if(layersReady===undefined){
+   layersReady=shouldMountWebGLGlass()
+   if(layersReady){
+    for(const id of ['login','featured','game-back']){
+     try{kit.attachButton($(id),{material:'clear',surface:'liquid',pull:false})}catch{}
+    }
+    document.documentElement.dataset.glassAttached='1'
+   }
+   else document.documentElement.dataset.glassAttached='css'
+  }
+  if(!withSweep||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return
+  if(!layersReady){$('lobby').classList.add('glass-sheen');return}
+  try{kit.sweep?.({from:'center',colors:['#bff5d8','#67d5a0','#74c2ff','#f6de8a','#e8b88a']})}catch{}
+ }
+ afterLobbyPaint(mount)
 }
 
 export async function boot(){
@@ -50,8 +64,7 @@ export async function boot(){
   if(!gate||gate.hidden)return
   gate.classList.add('leaving')
   clearTimeout(gateTimer)
-  gateTimer=setTimeout(()=>{gate.hidden=true},450)
-  if(withSweep)setTimeout(sweepWave,90)
+  gateTimer=setTimeout(()=>{gate.hidden=true;enhanceGlass(withSweep)},450)
  }
  let filter='全部',scope='school',selection='hbut_stack',catalog=null,best=new Map(),active=null,rankSeq=0,loadSeq=0,routeSeq=0,requester=null,fallbackTimer=null
  const seenBoards=new Map()
@@ -104,7 +117,7 @@ export async function boot(){
  apply('notice',all.every(x=>x.status==='fulfilled')?'':'部分加载失败');paintCards();void rank();void warmBests(g,seq)
  const wanted=getRoute();if(wanted&&!active&&catalog.has(wanted))void mount(wanted)
  }
- function leave(){clearPlayer();history.replaceState(null,'',location.pathname+location.search);requester?.focus({preventScroll:true});requester=null;if(ctx())void refresh()}
+ function leave(){clearPlayer();history.replaceState(null,'',location.pathname+location.search);requester?.focus({preventScroll:true});requester=null;if(ctx())void refresh();if(layersReady===undefined)enhanceGlass(false)}
  function askBack(){if(!active){leave();return}active.bridge?.back();clearTimeout(fallbackTimer);const a=active;fallbackTimer=setTimeout(()=>{
  if(active!==a)return;let acknowledged=false;try{acknowledged=!!a.frame?.contentDocument?.querySelector('[data-pg-overlay="pause"]')}catch{}
  if(!acknowledged&&!$('back-dialog').open)$('back-dialog').showModal()},150)}
@@ -144,7 +157,7 @@ export async function boot(){
  $('theme').onclick=()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=next;try{localStorage.setItem('mhbut_theme',next)}catch{}}
  $('featured').onclick=()=>choose('hbut_campus_dash',$('featured'));$('game-back').onclick=askBack;$('stay').onclick=()=>$('back-dialog').close();$('leave').onclick=leave
  for(const game of games.filter(v=>v.id!=='hbut_gomoku')){const opt=node('option','',game.name);opt.value=game.id;$('rank-game').append(opt)}$('rank-game').value=selection;$('rank-game').onchange=()=>{selection=$('rank-game').value;void rank()}
- paintFilters();paintScopes();paintCards();attachGlassButtons()
+ paintFilters();paintScopes();paintCards()
 
  await flow.start()
 }

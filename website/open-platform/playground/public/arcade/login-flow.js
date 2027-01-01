@@ -57,9 +57,12 @@ function readReturn(mini) {
 }
 
 function failure(error) {
-  if (['TimeoutError', 'AbortError'].includes(error?.name) || error?.code === 'BRIDGE_TIMEOUT') return 'timeout'
-  if (error instanceof TypeError || !navigator.onLine) return 'network'
-  if (/^(denied|closed|cancelled|canceled|access_denied)$/i.test(error?.code)) return 'cancelled'
+  if (['TimeoutError', 'AbortError'].includes(error?.name) ||
+      ['HTTP_TIMEOUT', 'BRIDGE_TIMEOUT', 'LOGIN_POLL_TIMEOUT'].includes(error?.code)) return 'timeout'
+  if (error?.code === 'NETWORK_ERROR' || error instanceof TypeError || !navigator.onLine) return 'network'
+  if (/^(denied|closed|cancelled|canceled|access_denied|login_cancelled|user_cancelled)$/i.test(error?.code)) return 'cancelled'
+  if (error?.code === 'SESSION_INVALID') return 'expired'
+  if (error?.code === 'LOGGED_OUT') return 'logout'
   return 'service'
 }
 
