@@ -6,7 +6,7 @@ export type LiquidTabKey = (typeof LIQUID_TAB_KEYS)[number]
 
 const lastTab = LIQUID_TAB_KEYS.length - 1
 const tabIndex = (key: string) => Math.max(0, LIQUID_TAB_KEYS.indexOf(key as LiquidTabKey))
-const minLiftMs = 210
+const minLiftMs = 220
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -39,9 +39,11 @@ function spring(omega: number, dampingRatio: number) {
   }
 }
 
+// Use GlassTabBar's landing and lift periods for taps. Keep a short,
+// critically damped response under the finger on the native CSS path.
 const followTouch = spring(88, 1)
-const approachTab = spring(21, .8)
-const settleTab = spring(18, .78)
+const settleTab = spring(2 * Math.PI / .4, .85)
+const liftLens = spring(2 * Math.PI / .25, 1)
 const lensShape = spring(22, .74)
 const dockShape = spring(17, .76)
 
@@ -170,7 +172,7 @@ export const useLiquidDockPhysics = (options: {
       // 透镜中心始终位于首尾标签之间，靠两端减小惯性拉伸。
       ;[pos, vel] = dragMoved
         ? followTouch(pos, vel, targetPos, dt)
-        : approachTab(pos, vel, targetPos, dt)
+        : settleTab(pos, vel, targetPos, dt)
       pos = clamp(pos, 0, lastTab)
 
       const speed = Math.min(16, Math.abs(vel) + Math.abs(pointerVel) * 0.4)
@@ -183,7 +185,7 @@ export const useLiquidDockPhysics = (options: {
       const targetSY = 1.04 - stretch * .68 + wallPress * .35
       ;[scaleX, velSX] = lensShape(scaleX, velSX, targetSX, dt)
       ;[scaleY, velSY] = lensShape(scaleY, velSY, targetSY, dt)
-      ;[pressLift, velLift] = lensShape(pressLift, velLift, 1, dt)
+      ;[pressLift, velLift] = liftLens(pressLift, velLift, 1, dt)
 
       // 越界拖曳时的橡皮筋拉扯统一由整个外层玻璃 Dock 承载，且按真实屏幕剩余边距硬限幅，绝不碰边/出屏
       const dockW = Math.max(200, bounds?.width || 340)
@@ -240,7 +242,7 @@ export const useLiquidDockPhysics = (options: {
 
     ;[scaleX, velSX] = lensShape(scaleX, velSX, targetSX, dt)
     ;[scaleY, velSY] = lensShape(scaleY, velSY, targetSY, dt)
-    ;[pressLift, velLift] = lensShape(pressLift, velLift, targetLift, dt)
+    ;[pressLift, velLift] = liftLens(pressLift, velLift, targetLift, dt)
     ;[dockShiftX, velDockX] = dockShape(dockShiftX, velDockX, 0, dt)
     ;[dockScaleX, velDockSX] = dockShape(dockScaleX, velDockSX, 1, dt)
     ;[dockScaleY, velDockSY] = dockShape(dockScaleY, velDockSY, 1, dt)
