@@ -292,8 +292,12 @@ const isFinished = (item: AgendaItem) => {
       </div>
       <div v-if="layout !== 'pocket' && shown.length" class="agenda-rows">
         <button v-for="item in shown" :key="item.key" class="agenda-row" :class="{ done: isFinished(item) }"
+                :data-agenda-current="expanded && plan.day === plan.target && item.key === primary?.key ? '' : undefined"
                 type="button" aria-haspopup="dialog" @click="inspect(plan.day, item, $event)">
-          <span class="row-time">{{ item.start || t('schedule.exam.timeTbd') }}<small v-if="item.end && (expanded || item.kind === 'exam')">{{ item.end }}</small></span>
+          <span class="row-time">
+            <span>{{ item.start || t('schedule.exam.timeTbd') }}</span>
+            <small v-if="item.end && (expanded || item.kind === 'exam')">{{ item.end }}</small>
+          </span>
           <span class="row-info">
             <strong v-if="item.kind === 'exam'"><small class="exam-label">{{ t('schedule.exam.badge') }}</small>{{ item.name }}</strong>
             <strong v-else>{{ item.name }}</strong>
