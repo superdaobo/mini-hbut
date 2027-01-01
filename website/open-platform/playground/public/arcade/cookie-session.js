@@ -124,8 +124,8 @@ export function mountSameOriginGame({ id, frame, getSession, onLeave, onReady, s
   }
 }
 
-export function createCookieSession({ onChange = () => {} } = {}) {
-  let sessionData = null, generation = 0, closed = false
+export function createCookieSession() {
+  let sessionData = null, generation = 0
   const live = () => !!sessionData?.authenticated
   const api = async (path, opts = {}) => {
     const g = generation
@@ -133,23 +133,22 @@ export function createCookieSession({ onChange = () => {} } = {}) {
     if (g !== generation) { const e = new Error('STALE_SESSION'); e.code = 'STALE_SESSION'; throw e }
     return r
   }
-  const fetchSession = async () => {
-    const { data } = await http('/auth/session')
-    sessionData = data?.authenticated ? data : null
-    return sessionData
-  }
-  const login = async ({ auto = false } = {}) => {
+  const requestSignal = signal => AbortSignal.any?.([signal, AbortSignal.timeout(12000)])
+  const fetchSession = async signal => (await http('/auth/session', { signal: requestSignal(signal) })).data
+  const login = async ({ auto, signal }) => {
     const mini = isMiniContainer()
     const qs = mini ? ('?container=miniapp' + (auto ? '&reuse=1' : '')) : ''
-    const { data } = await http('/auth/login' + qs, { method: 'POST', body: {} })
+    const { data } = await http('/auth/login' + qs, { method: 'POST', body: {},
+      signal: requestSignal(signal) })
+    if (signal.aborted) return
+    if (!data?.authorization_url || typeof data.authorization_url !== 'string') throw Error('INVALID_LOGIN_URL')
     const url = new URL(data.authorization_url, location.href)
+    if (!['https:', 'http:'].includes(url.protocol)) throw Error('INVALID_LOGIN_URL')
     location.replace(url.href)
   }
   const logout = async () => {
-    generation++
-    sessionData = null
-    try { await http('/auth/logout', { method: 'POST', body: {} }) } catch {}
-    onChange('logout')
+    const { data } = await http('/auth/logout', { method: 'POST', body: {} })
+    if (data?.authenticated !== false) throw Error('LOGOUT_UNCONFIRMED')
   }
   return Object.freeze({
     // Shape-compatible surface with createSession used by app.js when in native cookie mode.
@@ -157,10 +156,12 @@ export function createCookieSession({ onChange = () => {} } = {}) {
     api,
     fetchSession,
     login,
+    logout,
+    activate: state => { sessionData = state },
     live,
     epoch: () => generation,
     interact: async () => {},
-    dispose: () => { closed = true; generation++ },
+    dispose: () => { sessionData = null; generation++ },
     isMiniContainer
   })
 }

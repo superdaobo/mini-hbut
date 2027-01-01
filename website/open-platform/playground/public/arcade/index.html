@@ -14,7 +14,8 @@
   <div class="pg-auth-gate-card">
     <span class="pg-auth-spinner" aria-hidden="true"></span>
     <strong id="pg-gate-title">正在连接校园身份</strong>
-    <span id="pg-gate-sub">自动登录中，请稍候…</span>
+    <span id="pg-gate-sub">正在核验登录状态…</span>
+    <button id="pg-cancel" class="pill-btn" type="button">返回手动登录</button>
   </div>
 </div>
 <main id="lobby">
@@ -25,7 +26,7 @@
     </a>
     <div class="mast-actions">
       <button id="theme" type="button" aria-label="切换明暗主题" class="pill-btn">切换明暗</button>
-      <button id="login" class="accent glass-btn" type="button" hidden>登录</button>
+      <button id="login" class="accent glass-btn" type="button" hidden><span id="login-label">登录</span></button>
       <button id="logout" type="button" hidden class="pill-btn">退出</button>
     </div>
   </header>
