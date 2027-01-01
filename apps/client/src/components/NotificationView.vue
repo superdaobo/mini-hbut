@@ -1078,10 +1078,10 @@ watch(
         </section>
 
         <section class="action-buttons">
-          <button type="button" class="action-btn secondary" :disabled="sending" @click="handleTestNotification">
+          <button type="button" class="action-btn" :class="{ secondary: !isLiquid }" :disabled="sending" @click="handleTestNotification">
             {{ sending ? tLocale('notify.action.sending') : tLocale('notify.action.sendTest') }}
           </button>
-          <button type="button" class="action-btn secondary" @click="setSettingsOpen(false)">{{ tLocale('common.back') }}</button>
+          <button type="button" class="action-btn" :class="{ secondary: !isLiquid }" @click="setSettingsOpen(false)">{{ tLocale('common.back') }}</button>
         </section>
       </NotificationSettingsSheet>
     </main>

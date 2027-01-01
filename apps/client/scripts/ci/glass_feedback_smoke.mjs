@@ -137,6 +137,13 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
   await shot('glass-notification-settings')
   assert.deepEqual(await geometry(), notificationSize)
   assert.ok(await settingsPanel.evaluate(panel => !panel.closest('.app-shell')))
+  for (const button of ['.types-heading .layout-edit-btn', '.action-btn']) {
+    const pill = settingsPanel.locator(button).first()
+    assert.ok(await pill.evaluate(el => {
+      const css = getComputedStyle(el)
+      return parseFloat(css.borderRadius) >= el.offsetHeight / 2 && css.boxShadow !== 'none'
+    }), 'Teleported settings lost the button material on ' + button)
+  }
   const panel = await settingsPanel.boundingBox()
   assert.ok(panel.y + panel.height <= (await dock.boundingBox()).y)
   const before = await toggle.isChecked()
