@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict'
+
+// The compact demo uses a date rail. These regressions were reported in the
+// dark "glance" layout, including on small Android-sized windows.
+export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit, openSettings }) {
+  const shell = $('.app-shell')
+  const ready = () => page.waitForFunction(() => !document.querySelector('[data-lg-opening],[data-tab-enter],[data-tab-exit]'))
+  async function escape(panel) {
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'detached' })
+  }
+  async function bottomDistance(last) {
+    await shell.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await settle()
+    return last.evaluate(el => innerHeight - el.getBoundingClientRect().bottom)
+  }
+  // The first click must work even when the moving lens has not compiled yet.
+  await tab(3, '.me-view')
+  await $('.kit-dock [role=tablist][data-glass-ready]').waitFor({ timeout: 23000 })
+  assert.equal(await $('.kit-dock [role=tab]').nth(3).getAttribute('aria-selected'), 'true')
+  const settings = $('.me-view .grid-item').filter({ hasText: 'settings' }).first()
+  const settingsBottom = await settings.evaluate(el => el.getBoundingClientRect().bottom)
+  assert.ok(settingsBottom < (await $('.kit-dock').boundingBox()).y, 'First row should clear the dock')
+  await shell.evaluate(el => { el.scrollTop = 300 })
+  // Sample actual frames rather than only checking the destination.
+  const check = await shell.evaluateHandle(shell => {
+    const stage = shell.querySelector('.view-transition-root')
+    const state = { blank: 0, double: 0, oldCanvas: 0, raf: 0 }
+    const sample = () => {
+      const pages = Array.from(stage.children).filter(p => p.offsetWidth > 0)
+      const width = stage.clientWidth
+      const strips = pages.map(p => {
+        const r = p.getBoundingClientRect()
+        return [Math.max(0, r.left), Math.min(width, r.right)]
+      })
+      const covered = strips.reduce((sum, [left, right]) => sum + Math.max(0, right - left), 0)
+      if (covered < width - 2 || Number(getComputedStyle(stage).opacity) === 0) state.blank++
+      if (covered > width + 2) state.double++
+      const canvas = stage.querySelector('[data-tab-enter] .home-search-pill canvas')
+      if (canvas && getComputedStyle(canvas).visibility !== 'hidden') state.oldCanvas++
+      state.raf = requestAnimationFrame(sample)
+    }
+    sample()
+    return state
+  })
+  await tab(0, '.dashboard-root')
+  await ready()
+  assert.deepEqual(await check.evaluate(state => {
+    cancelAnimationFrame(state.raf)
+    return [state.blank, state.double, state.oldCanvas]
+  }), [0, 0, 0])
+  await check.dispose()
+  await shot('glass-return-home')
+
+  const show = $('.agenda-foot [aria-expanded=false]')
+  const collapse = $('.agenda-list-title [aria-expanded=true]')
+  await show.focus()
+  await page.keyboard.press('Enter')
+  await collapse.waitFor()
+  assert.equal(await $('.agenda-row').count(), 2)
+  assert.ok(await collapse.evaluate(el => el === document.activeElement))
+  await settle()
+  const item = $('.agenda-row').first()
+  await item.click()
+  const detail = $('.glass-detail-panel')
+  await detail.waitFor()
+  await ready()
+  await detail.locator('.glass-sheet-optic').waitFor()
+  await shot('glass-detail')
+  // An interrupted child effect must not leave an invisible dialog above the page.
+  const suspended = await detail.evaluate(panel => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    return Promise.resolve().then(() => {
+      const child = panel.querySelector('.glass-detail-body').getAnimations()[0]
+      child?.pause()
+      return !!child
+    })
+  })
+  assert.equal(suspended, true)
+  await detail.waitFor({ state: 'detached' })
+  assert.ok(await item.evaluate(el => el === document.activeElement))
+  // Dismiss before the browser can advance the first frame. No rewind flash.
+  assert.equal(await item.evaluate(async el => {
+    el.click()
+    await Promise.resolve()
+    const button = document.querySelector('.glass-detail-panel .sheet-dismiss')
+    if (!button) return false
+    button.click()
+    await Promise.resolve()
+    return !document.querySelector('.glass-detail-overlay')
+  }), true)
+  assert.ok(await item.evaluate(el => el === document.activeElement))
+  await collapse.click()
+  await show.waitFor()
+  await settle()
+  assert.equal(await $('.agenda-row').count(), 0)
+
+  await tab(1, '.schedule-view')
+  const dock = $('.kit-dock [role=tablist]')
+  const grid = $('.schedule-view .grid-body')
+  await grid.evaluate(el => { el.scrollTop = 40 })
+  assert.ok(await grid.evaluate(el => el.scrollTop > 0))
+  assert.match(await dock.evaluate(el => getComputedStyle(el).backdropFilter), /blur/)
+  const lastSlot = grid.locator('.time-axis .time-slot').last()
+  await grid.evaluate(el => { el.scrollTop = el.scrollHeight })
+  const endGap = (await dock.boundingBox()).y - await lastSlot.evaluate(el => el.getBoundingClientRect().bottom)
+  assert.ok(endGap >= 0 && endGap < 64, 'Grid should reserve a single dock gap: ' + endGap)
+  const menu = $('.schedule-topbar .menu-btn')
+  await menu.click()
+  const tools = $('[data-sheet-entry="schedule-tools"]')
+  await tools.waitFor()
+  await ready()
+  assert.equal(await tools.locator('.drawer-control[role=radiogroup]').count(), 3)
+  await shot('glass-schedule-tools')
+  const term = tools.locator('.drawer-select .ios26-select-trigger')
+  assert.equal(await term.locator('canvas').count(), 0, 'Do not refract the underlying courses twice')
+  await term.click()
+  const terms = $('[data-sheet-entry="choices"]')
+  await terms.waitFor()
+  await ready()
+  await escape(terms)
+  assert.equal(await term.evaluate(el => el === document.activeElement), true)
+  await tools.locator('.drawer-panel').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await escape(tools)
+  assert.equal(await menu.evaluate(el => el === document.activeElement), true)
+
+  await tab(2, '.notification-view')
+  await $('.notification-view .header-pill').click()
+  const toggle = $('.glass-switch input:not(:disabled)').first()
+  await toggle.waitFor()
+  await settle()
+  await shot('glass-notification-settings')
+  const before = await toggle.isChecked()
+  await toggle.scrollIntoViewIfNeeded()
+  const box = await toggle.boundingBox()
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + (before ? -17 : 17), y, { steps: 6 })
+  assert.equal(await toggle.isChecked(), before)
+  await page.mouse.up()
+  await settle()
+  assert.equal(await toggle.isChecked(), !before)
+  await toggle.press('Space')
+  await settle()
+  assert.equal(await toggle.isChecked(), before)
+  await checkFit()
+
+  await openSettings()
+  await $('.settings-choices [role=radio]').first().waitFor()
+  await shot('glass-settings')
+  const gap = await bottomDistance($('.settings-section').last())
+  assert.ok(gap >= 0 && gap <= 48, 'Settings should end near the last section: ' + gap)
+  await $('.settings-choices button').nth(1).click()
+  await settle()
+  assert.equal(await shell.evaluate(el => el.scrollTop), 0)
+  await $('.settings-view header button').first().click()
+  await $('.me-view').waitFor()
+  await settle()
+  await tab(0, '.dashboard-root')
+  await $('.home-quick-card').getByText('考试安排', { exact: true }).first().click()
+  await $('.exam-page').waitFor()
+  await ready()
+  const distance = await bottomDistance($('.exam-updated-at'))
+  assert.ok(distance >= 0 && distance <= 48, 'Exam page should end near the timestamp: ' + distance)
+  await shot('glass-exam-bottom')
+  await checkFit()
+}

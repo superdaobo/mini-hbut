@@ -22,7 +22,9 @@ async function swipe(page, track, from, to, during, cancel = false) {
 // the no-WebGL and reduced-transparency cases in liquid_material_smoke.
 export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
   const bar = $('.kit-dock [role=tablist]')
-  await $('.kit-dock [role=tablist][data-glass-ready]').waitFor()
+  // A cold D3D shader can take several seconds to compile in the background.
+  // Only wait longer for promotion. User actions keep the normal timeout.
+  await $('.kit-dock [role=tablist][data-glass-ready]').waitFor({ timeout: 23000 })
   const tabs = bar.getByRole('tab')
   const initialBar = await bar.elementHandle()
   // 在滚动和切页之间也要保持第一张画布。只等最终静止帧会漏掉中途的白闪。
@@ -206,6 +208,13 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
   await rail.hover()
   await page.mouse.wheel(0, 130)
   await page.waitForFunction(() => document.querySelector('.home-answer-chips').scrollLeft > 0)
+  const resizing = await $('.home-search-optic').evaluateHandle(el => {
+    const state = { writes: 0, observer: new MutationObserver(changes => {
+      state.writes += changes.filter(r => r.target instanceof HTMLCanvasElement).length
+    }) }
+    state.observer.observe(el, { subtree: true, attributes: true, attributeFilter: ['width', 'height'] })
+    return state
+  })
   await input.fill('考试')
   await input.press('ArrowDown')
   assert.equal(await input.getAttribute('aria-activedescendant'), 'home-answer-open')
@@ -219,6 +228,12 @@ export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
   await $('.home-search-clear').click()
   assert.equal(await input.getAttribute('aria-activedescendant'), null)
   await settle()
+  const writes = await resizing.evaluate(state => {
+    state.observer.disconnect()
+    return state.writes
+  })
+  await resizing.dispose()
+  assert.ok(writes <= 4, 'One canvas width and height per result size, got ' + writes)
   await page.keyboard.press('Escape')
   await $('.home-search-sheet').waitFor({ state: 'hidden' })
   assert.deepEqual(await panelMotion.evaluate(({ phases, watcher }) => {
@@ -275,7 +290,7 @@ export async function verifyLowMemory({ page, $, settle, waitForTheme, checkFit,
 
 export async function verifyGlassChoices({ page, $, settle, checkFit, shot, tab, waitForHome }) {
   const choices = $('.pocket-switch [role=radiogroup]')
-  await choices.locator('canvas').waitFor({ state: 'attached' })
+  await choices.locator('canvas').waitFor({ state: 'attached', timeout: 23000 })
   const first = choices.getByRole('radio').first()
   await first.focus()
   await page.keyboard.press('ArrowRight')
