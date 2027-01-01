@@ -58,7 +58,7 @@ const { locale, t: tLocale } = useLocale()
 const vGlass = useGlassSurface()
 const settingsOpen = ref(false)
 const settingsToggle = ref(null)
-const inlineSettings = computed(() => settingsOpen.value && !liquid.active)
+const inlineSettings = computed(() => settingsOpen.value && !liquid.controls)
 const demo = ref(isTestAccountSession())
 const checkStatus = ref('')
 const checkFailed = ref(false)
@@ -763,7 +763,7 @@ const setSettingsOpen = async (open) => {
   settingsOpen.value = open
   await nextTick()
   // A sheet has a separate scroller. Never move the activity page under the dock.
-  if (liquid.active || !toggle?.isConnected || settingsOpen.value !== open) return
+  if (liquid.controls || !toggle?.isConnected || settingsOpen.value !== open) return
   if (shell) shell.scrollTop = open ? 0 : activityScrollTop
   toggle.focus({ preventScroll: true })
 }
@@ -928,8 +928,8 @@ watch(
       </div>
       <button v-glass ref="settingsToggle" class="header-pill" type="button" data-lg-touch
         :data-lg-floating="isLiquid ? '' : undefined"
-        :aria-expanded="settingsOpen" :aria-haspopup="liquid.active ? 'dialog' : undefined"
-        :aria-controls="liquid.active ? (settingsOpen ? 'notify-settings-sheet' : undefined) : 'notification-panel'"
+        :aria-expanded="settingsOpen" :aria-haspopup="liquid.controls ? 'dialog' : undefined"
+        :aria-controls="liquid.controls ? (settingsOpen ? 'notify-settings-sheet' : undefined) : 'notification-panel'"
         @click="setSettingsOpen(!settingsOpen)">
         <span class="material-symbols-outlined" aria-hidden="true">{{ inlineSettings ? 'arrow_back' : 'settings' }}</span>
         {{ inlineSettings ? tLocale('common.back') : tLocale('notify.section.settings') }}
@@ -1049,7 +1049,7 @@ watch(
           </div>
           <div class="sync-interval-row">
             <span class="sync-interval-label">{{ tLocale('notify.sync.intervalLabel') }}</span>
-            <IOSSelect v-if="liquid.active" glass :title="tLocale('notify.sync.intervalLabel')"
+            <IOSSelect v-if="liquid.controls" glass :title="tLocale('notify.sync.intervalLabel')"
                        :disabled="settingsUnavailable" v-model.number="checkInterval" @change="handleIntervalChange">
               <option v-for="item in intervals" :key="item.value" :value="item.value">{{ item.label }}</option>
             </IOSSelect>
@@ -1060,7 +1060,7 @@ watch(
           </div>
           <div v-if="enableClassReminders" class="sync-interval-row">
             <span class="sync-interval-label">{{ tLocale('notify.card.classReminder') }}</span>
-            <IOSSelect v-if="liquid.active" glass :title="tLocale('notify.card.classReminder')"
+            <IOSSelect v-if="liquid.controls" glass :title="tLocale('notify.card.classReminder')"
                        :disabled="settingsUnavailable" v-model.number="classLeadMinutes" @change="handleClassLeadChange">
               <option v-for="n in leadMinuteOptions" :key="n" :value="n">{{ tf('notify.class.leadMinutes', { n }) }}</option>
             </IOSSelect>
@@ -1086,7 +1086,7 @@ watch(
       </NotificationSettingsSheet>
     </main>
 
-    <Teleport to="body" :disabled="!liquid.active">
+    <Teleport to="body" :disabled="!liquid.controls">
     <div v-if="showBatteryPrompt" class="modal-mask notification-battery-prompt" role="dialog" aria-modal="true" :aria-label="tLocale('notify.battery.title')">
       <div class="modal-card">
         <h3>{{ tLocale('notify.battery.title') }}</h3>

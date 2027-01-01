@@ -80,7 +80,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
   }
   onScopeDispose(cleanup)
   onDeactivated(cleanup)
-  watch(() => liquid.active, active => { if (!active) cleanup() })
+  watch(() => liquid.controls, active => { if (!active) cleanup() })
 
   const animate = (el: Element, close: boolean, done: () => void) => {
     const opening = runs.get(el)
@@ -110,10 +110,11 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
     const panel = el.querySelector<HTMLElement>('[role="dialog"]')
     const action = sheetAction(entry)
     const isSearch = action === 'search'
+    const motionScale = settings.visualEffects === 'reduced' ? 0 : settings.motionScale
     const surface = el.querySelector<HTMLElement>('.glass-sheet-optic')
     if (!close && panel && surface && el instanceof HTMLElement) {
       release(el)
-      const sizing = isSearch ? observeSearchSize(el, button ?? undefined, settings.motionScale) : undefined
+      const sizing = isSearch ? observeSearchSize(el, button ?? undefined, motionScale) : undefined
       const reposition = entry === 'choices' && button ? () => placePicker(el, panel, button) : undefined
       if (reposition) {
         reposition()
@@ -125,7 +126,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
         button.setAttribute('data-sheet-lifted', '')
         lifted.set(button, el)
       }
-      const detach = attachSheetPull(panel, settings.motionScale)
+      const detach = attachSheetPull(panel, motionScale)
       let unmount: (() => void) | undefined
       // Native backdrop is live immediately. A GL snapshot taken while the
       // sheet is travelling is both expensive and sampled at the wrong spot.
@@ -145,7 +146,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       }
       layers.set(el, { dispose, enhance })
     }
-    if (!panel?.animate || !settings.motionScale || document.hidden ||
+    if (!panel?.animate || !motionScale || document.hidden ||
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return done()
     el.setAttribute('data-lg-opening', close ? 'out' : 'in')
     const released = close ? takePull(panel) : ''
@@ -162,7 +163,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       : panel.querySelector<HTMLElement>('.home-search-field')?.getBoundingClientRect()
         ?? { left: sheet.left, top: sheet.top + 8, width: sheet.width, height: Math.min(sheet.height, 54) }
     const fromBottom = el.classList.contains('is-pocket') || el.hasAttribute('data-picker-up')
-    const duration = Math.round((close ? 215 : action === 'dialog' ? 310 : 345) * settings.motionScale)
+    const duration = Math.round((close ? 215 : action === 'dialog' ? 310 : 345) * motionScale)
     const options: KeyframeAnimationOptions = {
       duration,
       direction: close ? 'reverse' : 'normal',
@@ -188,7 +189,7 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       done()
     }
   }
-  return computed<TransitionProps>(() => liquid.active ? {
+  return computed<TransitionProps>(() => liquid.controls ? {
     css: false,
     onEnter: (el, done) => animate(el, false, done),
     onAfterEnter: el => layers.get(el)?.enhance(),

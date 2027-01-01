@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { verifyAgenda, agendaScenario } from './home_agenda_smoke.mjs'
 import { verifyRoutine } from './home_routine_smoke.mjs'
 import { verifyMaterial } from './liquid_material_smoke.mjs'
-import { assertNoGlassRenderer, verifyGlassKit, verifyGlassChoices, verifyLowMemory } from './glass_kit_smoke.mjs'
+import { assertNoGlassRenderer, verifyGlassKit, verifyGlassChoices, verifyLowMemory, verifyLightweightControls } from './glass_kit_smoke.mjs'
 import { verifyGlassFeedback } from './glass_feedback_smoke.mjs'
 import { verifyGlassRoutes } from './glass_routes_smoke.mjs'
 import { verifyAgendaGestures } from './agenda_gesture_smoke.mjs'
@@ -32,17 +32,17 @@ const settingsKey = 'hbu_ui_settings_v2'
 const labels = { 'zh-CN': '搜索服务', en: 'Search services', ja: '検索サービス' }
 
 // A fresh context per scenario. Never use a developer's browser profile or a live backend.
-async function scenario({ locale, width, height, settings, demo = true, colorScheme = 'light', at, webgl = true, mobile = false }, check) {
+async function scenario({ locale, width, height, settings, demo = true, colorScheme = 'light', at, webgl = true, mobile = false, deviceMemory = 4 }, check) {
   const context = await chrome.newContext({
     viewport: { width, height }, locale, colorScheme,
     isMobile: mobile, hasTouch: mobile,
     timezoneId: 'Asia/Shanghai', serviceWorkers: 'block'
   })
   const errors = []
-  if (mobile) await context.addInitScript(() => {
+  if (mobile) await context.addInitScript(memory => {
     Object.defineProperty(navigator, 'hardwareConcurrency', { value: 4 })
-    Object.defineProperty(navigator, 'deviceMemory', { value: 4 })
-  })
+    Object.defineProperty(navigator, 'deviceMemory', { value: memory })
+  }, deviceMemory)
   if (!webgl) await context.addInitScript(() => {
     // Older WebViews also need the synchronous SVG texture path.
     Object.defineProperty(window, 'OffscreenCanvas', { value: undefined })
@@ -750,6 +750,8 @@ try {
     await scenario({ ...morning, mobile: true, settings: { ...glassSettings, homeLayout: 'pocket' } }, verifyGlassChoices)
     await scenario({ ...morning, width: 360, height: 740, mobile: true,
       settings: { ...morning.settings, visualEffects: 'auto', homeLayout: 'pocket' } }, verifyLowMemory)
+    await scenario({ ...morning, width: 400, height: 710, mobile: true, deviceMemory: 2,
+      settings: { ...morning.settings, visualEffects: 'auto', homeLayout: 'glance' } }, verifyLightweightControls)
   }
   if (!only || only === '--overlays') {
     await scenario({ ...morning, width: 320, height: 600 }, verifyOverlays)

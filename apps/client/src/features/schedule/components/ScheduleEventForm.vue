@@ -89,7 +89,7 @@ const conflictCount = computed(() => (Array.isArray(props.conflicts) ? props.con
     </label>
     <div class="add-field">
       <span>{{ t('schedule.event.reminderLabel') }}</span>
-      <IOSSelect v-if="liquid.active" glass :title="t('schedule.event.reminderLabel')"
+      <IOSSelect v-if="liquid.controls" glass :title="t('schedule.event.reminderLabel')"
                  :model-value="reminderValue" @change="onReminderChange">
         <option v-for="option in reminderOptions" :key="String(option.value)"
                 :value="option.value === null ? '' : String(option.value)">{{ t(option.labelKey) }}</option>

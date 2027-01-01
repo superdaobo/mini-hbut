@@ -269,6 +269,53 @@ export async function assertNoGlassRenderer(page) {
     .map(entry => entry.name).filter(name => /\/renderer-[\w-]+\.(js|css)$/.test(name))), [])
 }
 
+// The low-memory Android WebView has no hardware glass. It must keep
+// the same controls, keyboard ownership and overlay history as the desktop.
+export async function verifyLightweightControls({ page, $, tab, settle, waitForTheme, checkFit, shot }) {
+  await waitForTheme('liquid-glass', false)
+  const back = async layer => {
+    const consumed = await page.evaluate(() => !window.dispatchEvent(new Event('hbu-overlay-back', { cancelable: true })))
+    assert.ok(consumed)
+    await layer.waitFor({ state: 'detached' })
+  }
+  for (const [trigger, entry] of [
+    ['.home-weather-pill', 'weather'], ['.home-bell:not(.home-scan)', 'notices'], ['.home-search-pill', 'search']
+  ]) {
+    await $(trigger).first().tap()
+    const layer = $('[data-sheet-entry="' + entry + '"]')
+    await layer.locator('.glass-sheet-grip').waitFor()
+    await settle()
+    assert.ok(await layer.evaluate(el => [...el.querySelectorAll('*')].every(node =>
+      !['blur', 'url('].some(key => getComputedStyle(node).backdropFilter?.includes(key)))))
+    if (entry === 'notices') assert.ok((await layer.locator('[role=dialog]').boundingBox()).height < 270)
+    if (entry === 'search') {
+      const field = layer.locator('input')
+      await field.fill('dianfei')
+      await layer.locator('.home-search-clear').tap()
+      assert.ok(await field.evaluate(el => el.value === '' && document.activeElement === el))
+    }
+    await back(layer)
+  }
+  await tab(1, '.schedule-view')
+  await $('.schedule-topbar .menu-btn').tap()
+  const tools = $('[data-sheet-entry="schedule-tools"]')
+  await tools.locator('.drawer-control').first().waitFor()
+  await back(tools)
+  await tab(2, '.notification-view')
+  await $('.notification-view .header-pill').tap()
+  const settings = $('#notify-settings-sheet')
+  await settings.locator('.glass-switch').first().waitFor()
+  await settings.locator('.sync-interval-row .ios26-select-trigger').first().tap()
+  const list = $('[data-sheet-entry="choices"]')
+  await list.locator('.ios26-select-item').first().waitFor()
+  await shot('glass-mobile-settings-without-blur')
+  await back(list)
+  assert.ok(await settings.isVisible())
+  await back(settings)
+  await checkFit()
+  await assertNoGlassRenderer(page)
+}
+
 export async function verifyLowMemory({ page, $, settle, waitForTheme, checkFit, shot }) {
   await waitForTheme('liquid-glass', true)
   const dock = $('.bottom-tab-bar')

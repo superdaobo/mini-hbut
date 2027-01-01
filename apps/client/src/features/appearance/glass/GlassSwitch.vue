@@ -140,6 +140,7 @@ input:focus-visible + .rail { outline: 2px solid var(--lg-dock-active, #0051c6);
   .lens.gliding::after { opacity: 1; }
 }
 
+html[data-ui-liquid='off'] .lens::after,
 html[data-ui-liquid-perf='balanced'] .lens::after {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;

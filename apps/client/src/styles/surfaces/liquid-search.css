@@ -1,5 +1,5 @@
 /* 搜索框本身展开。遮罩只改变景深，不给整屏叠一层有色玻璃。 */
-html[data-ui-liquid='on'] .home-search-overlay[data-sheet-entry] {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay[data-sheet-entry] {
   --space-top: calc(var(--sheet-top) + 14px);
   --space-bottom: calc(var(--sheet-bottom) + 14px);
   --screen-height: calc(var(--app-vh, 1vh) * 100);
@@ -12,29 +12,29 @@ html[data-ui-liquid='on'] .home-search-overlay[data-sheet-entry] {
   overflow: hidden;
   padding: var(--space-top) 14px var(--space-bottom);
 }
-html:is(.dark,[data-theme='graphite_night'])[data-ui-liquid='on'] .home-search-overlay[data-sheet-entry] {
+html:is(.dark,[data-theme='graphite_night'])[data-ui-appearance='liquid-glass'] .home-search-overlay[data-sheet-entry] {
   --search-muted: #c1d1e6;
   --search-line: #d3edff2b;
   --search-fill: #d8ecff18;
   --search-ink: #f3f7ff;
 }
-html[data-ui-liquid='on'] .home-search-overlay[data-search-edge='top'] {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay[data-search-edge='top'] {
   align-items: flex-start;
   padding-top: clamp(var(--space-top), calc(var(--search-anchor) - 27px), calc(var(--screen-height) - var(--space-bottom) - 286px));
 }
-html[data-ui-liquid='on'] .home-search-overlay[data-search-edge='bottom'] {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay[data-search-edge='bottom'] {
   align-items: flex-end;
   padding-bottom: clamp(var(--space-bottom), calc(var(--screen-height) - var(--search-anchor) - 27px), calc(var(--screen-height) - var(--space-top) - 286px));
 }
-html[data-ui-liquid='on'] .home-search-overlay .home-search-sheet {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-sheet {
   position: relative;
   overflow: visible;
   color: var(--search-ink);
 }
-html[data-ui-liquid='on'] [data-search-edge='bottom'] .home-search-sheet {
+html[data-ui-appearance='liquid-glass'] [data-search-edge='bottom'] .home-search-sheet {
   flex-direction: column-reverse;
 }
-html[data-ui-liquid='on'] .home-search-overlay .home-search-sheet .home-search-field {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-sheet .home-search-field {
   position: relative;
   padding: 5px 6px 5px 8px;
   height: 54px;
@@ -50,7 +50,7 @@ html[data-ui-liquid='on'] .home-search-overlay .home-search-sheet .home-search-f
   background: var(--search-line);
 }
 [data-search-edge='bottom'] .home-search-optic ~ .home-search-field::after { inset-block: 0 auto; }
-html[data-ui-liquid='on'] .home-search-field .home-search-editor {
+html[data-ui-appearance='liquid-glass'] .home-search-field .home-search-editor {
   padding-block: 0;
   height: 44px;
   font-size: 1rem;
@@ -63,12 +63,12 @@ html[data-ui-liquid='on'] .home-search-field .home-search-editor {
   border: none;
   box-shadow: none;
 }
-html[data-ui-liquid='on'] .home-search-overlay .home-search-editor::placeholder {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-editor::placeholder {
   color: var(--search-muted);
   font-size: clamp(.8125rem, 4vw, .94rem);
   text-overflow: ellipsis;
 }
-html[data-ui-liquid='on'] .home-search-overlay .home-search-sheet .home-search-field .fa-search {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-sheet .home-search-field .fa-search {
   pointer-events: none;
   color: var(--lg-dock-active);
   font-size: 1rem;
@@ -83,13 +83,13 @@ html[data-ui-liquid='on'] .home-search-overlay .home-search-sheet .home-search-f
   color: var(--lg-fog);
   background: var(--search-muted);
 }
-html[data-ui-liquid='on'] .home-search-overlay .home-search-content {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-content {
   padding: 0;
   border-radius: 0 0 28px 28px;
   max-height: min(56vh, 510px);
   scrollbar-width: none;
 }
-html[data-ui-liquid='on'] [data-search-edge='bottom'] .home-search-content {
+html[data-ui-appearance='liquid-glass'] [data-search-edge='bottom'] .home-search-content {
   border-radius: 28px 28px 0 0;
 }
 .home-search-optic ~ .home-search-content .home-search-results {
@@ -98,7 +98,7 @@ html[data-ui-liquid='on'] [data-search-edge='bottom'] .home-search-content {
   padding-block: 8px 12px;
 }
 [data-search-edge='bottom'] .home-search-results .home-answer-chips { order: 1; }
-html[data-ui-liquid='on'] .home-search-overlay .home-answer-chips {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-answer-chips {
   flex-wrap: nowrap;
   align-items: center;
   margin: 0;
@@ -111,7 +111,7 @@ html[data-ui-liquid='on'] .home-search-overlay .home-answer-chips {
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 20px), transparent);
   mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 20px), transparent);
 }
-html[data-ui-liquid='on'] .home-search-overlay .home-search-sheet .home-answer-chips button {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-sheet .home-answer-chips button {
   position: relative;
   flex: none;
   display: inline-flex;
@@ -124,7 +124,7 @@ html[data-ui-liquid='on'] .home-search-overlay .home-search-sheet .home-answer-c
   color: var(--search-ink);
   background: transparent;
 }
-html[data-ui-liquid='on'] .home-search-overlay .home-answer-chips button::before {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-answer-chips button::before {
   content: '';
   position: absolute;
   inset: 5px 0;
@@ -132,11 +132,11 @@ html[data-ui-liquid='on'] .home-search-overlay .home-answer-chips button::before
   background: var(--search-fill);
   border-radius: 24px;
 }
-html[data-ui-liquid='on'] .home-search-overlay .home-search-sheet .home-answer-chips button.is-context {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-sheet .home-answer-chips button.is-context {
   color: var(--lg-dock-active);
   background: transparent;
 }
-html[data-ui-liquid='on'] .home-search-overlay .home-answer-chips .is-context::before {
+html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-answer-chips .is-context::before {
   background: #3589fa24;
 }
 .home-search-optic ~ .home-search-content .home-answer {

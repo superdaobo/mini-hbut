@@ -93,7 +93,7 @@ export const useScheduleMenu = () => {
       pushDebugLog('Schedule', 'Failed to read schedule style cache', 'warn', error)
     }
     // 抽屉内的单选控件已经反馈了选择，不再用浮层盖住其他操作。
-    if (liquid.active && showMenu.value) return
+    if (liquid.controls && showMenu.value) return
     // 组件卸载期 flush 会丢失样式；热刷新交给 courseCardRefreshNonce
     // #788：toast 文案经 t() 取词（事件回调内取词时机天然正确）
     const styleLabelMap: Record<string, string> = {
@@ -129,7 +129,7 @@ export const useScheduleMenu = () => {
     uiSettings.scheduleConflictDisplayMode = nextMode
     flushUiSettings()
     pushDebugLog('Schedule', `Schedule conflict display switched: ${nextMode}`, 'info')
-    if (liquid.active && showMenu.value) return
+    if (liquid.controls && showMenu.value) return
     const label =
       nextMode === 'merged'
         ? t('schedule.conflictDisplay.merged')

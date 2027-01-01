@@ -9,7 +9,7 @@
     </header>
 
     <!-- Tabs -->
-    <GlassChoices v-if="liquid.active" v-model="activeTab" :label="t('settings.title')" :choices="sections"
+    <GlassChoices v-if="liquid.controls" v-model="activeTab" :label="t('settings.title')" :choices="sections"
                   class="settings-tab-bar settings-choices" button-class="settings-tab-item" />
     <div v-else class="settings-tab-bar">
       <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'appearance' }" @click="activeTab = 'appearance'">
@@ -292,7 +292,7 @@
             >
               {{ localOnlyModeEnabled ? t('settings.backend.localOnly.badgeLocal') : t('settings.backend.localOnly.badgeRemote') }}
             </span>
-            <GlassSwitch v-if="liquid.active" :checked="localOnlyModeEnabled"
+            <GlassSwitch v-if="liquid.controls" :checked="localOnlyModeEnabled"
                          :label="t('settings.backend.localOnly.title')" @change="handleRemoteModeChanged" />
             <button v-else
               type="button"

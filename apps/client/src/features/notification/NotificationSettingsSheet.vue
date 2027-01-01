@@ -11,12 +11,12 @@ const emit = defineEmits<{ close: [] }>()
 const { locale, t } = useLocale()
 const liquid = useLiquidGlassState()
 const motion = useSheetMotion(() => props.anchor ?? null)
-const visible = computed(() => props.open && liquid.active && !props.inactive)
+const visible = computed(() => props.open && liquid.controls && !props.inactive)
 useModalOverlay(visible, () => emit('close'), '#notify-settings-sheet')
 </script>
 
 <template>
-  <slot v-if="open && !liquid.active" />
+  <slot v-if="open && !liquid.controls" />
   <Teleport v-else-if="!inactive" to="body">
     <Transition v-bind="motion">
       <div v-if="visible" class="notify-settings-layer liquid-notifications" :lang="locale"

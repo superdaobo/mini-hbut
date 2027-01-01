@@ -293,9 +293,9 @@
         :class="{ 'is-pocket': pocketMode }"
         @click.self="closeHomeSearch"
       >
-        <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
+        <div v-if="liquid.controls" class="glass-sheet-shade" aria-hidden="true"></div>
         <div class="home-search-sheet w-full max-w-md bg-white rounded-[24px] shadow-2xl overflow-hidden" :class="{ 'animate-scale-in': !sheetMotion.onEnter }" role="dialog" aria-modal="true" :aria-label="t('home.search.aria')">
-          <GlassSheetFace v-if="liquid.active" search />
+          <GlassSheetFace v-if="liquid.controls" search />
           <div class="home-search-field px-4 pt-4 pb-3 border-b border-gray-100">
             <div class="flex items-center gap-2">
               <div class="relative flex-1">
@@ -309,11 +309,11 @@
                   :aria-label="t('home.search.aria')"
                   class="home-search-editor w-full bg-gray-50 rounded-2xl py-3 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100 text-gray-800"
                   :class="homeSearchQuery ? 'pr-9' : 'pr-2'"
-                  :placeholder="t(liquid.active && isLoggedIn && homeTitles.has('electricity') ? 'home.agenda.search' : 'home.search.modalPlaceholder')"
+                  :placeholder="t(liquid.controls && isLoggedIn && homeTitles.has('electricity') ? 'home.agenda.search' : 'home.search.modalPlaceholder')"
                   type="search"
                   enterkeyhint="search"
                   autocomplete="off"
-                  @keydown="handleHomeSearchKeydown($event, homeAnswer, liquid.active)"
+                  @keydown="handleHomeSearchKeydown($event, homeAnswer, liquid.controls)"
                 />
                 <button
                   v-if="homeSearchQuery"
@@ -332,7 +332,7 @@
                 :aria-label="t('home.common.cancel')"
                 @click="closeHomeSearch"
               >
-                <i v-if="liquid.active" aria-hidden="true" class="fas fa-times"></i>
+                <i v-if="liquid.controls" aria-hidden="true" class="fas fa-times"></i>
                 <template v-else>{{ t('home.common.cancel') }}</template>
               </button>
             </div>
@@ -340,16 +340,16 @@
 
           <div id="home-search-results" ref="homeSearchContentRef" class="home-search-content max-h-[68vh] overflow-y-auto px-4 py-4">
             <div class="home-search-results">
-              <div v-if="!homeSearchHasQuery && (answerChips.length || ((pocketMode || liquid.active) && extraShortcuts.length))" class="home-answer-chips"
+              <div v-if="!homeSearchHasQuery && (answerChips.length || ((pocketMode || liquid.controls) && extraShortcuts.length))" class="home-answer-chips"
                    role="group" :aria-label="t('home.answer.ask')" @wheel="scrollSearchSuggestions">
-                <button v-for="chip in answerChips" :data-lg-touch="liquid.active ? undefined : ''" :key="chip.id" type="button"
+                <button v-for="chip in answerChips" :data-lg-touch="liquid.controls ? undefined : ''" :key="chip.id" type="button"
                         :class="{ 'is-context': chip.id === 'agenda-question' }"
                         @click="chooseAnswerChip(chip)">
-                  <i v-if="liquid.active && chip.id === 'agenda-question'" class="fas fa-clock" aria-hidden="true"></i>
+                  <i v-if="liquid.controls && chip.id === 'agenda-question'" class="fas fa-clock" aria-hidden="true"></i>
                   {{ chip.label }}
                 </button>
-                <template v-if="pocketMode || liquid.active">
-                  <button v-for="item in extraShortcuts" :data-lg-touch="liquid.active ? undefined : ''" :key="item.id" type="button"
+                <template v-if="pocketMode || liquid.controls">
+                  <button v-for="item in extraShortcuts" :data-lg-touch="liquid.controls ? undefined : ''" :key="item.id" type="button"
                           @click="selectHomeSearchItem(item)">{{ item.title }}</button>
                 </template>
               </div>
@@ -400,13 +400,13 @@
       <Transition :css="false" v-bind="sheetMotion">
       <div v-if="showWeatherDetail && weatherData" data-sheet-entry="weather" data-glass-skip
            class="weather-detail-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/30 backdrop-blur-md" @click.self="showWeatherDetail = false">
-        <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
+        <div v-if="liquid.controls" class="glass-sheet-shade" aria-hidden="true"></div>
         <div role="dialog" aria-modal="true" :aria-label="t(weatherDemo ? 'home.answer.demo' : 'home.weather.district')" class="weather-detail-panel w-[92%] max-w-sm rounded-[28px] scrollbar-hide shadow-2xl bg-white" :class="{ 'animate-scale-in': !sheetMotion.onEnter }">
-          <GlassSheetFace v-if="liquid.active" />
+          <GlassSheetFace v-if="liquid.controls" />
           <div class="weather-scroll scrollbar-hide">
             <!-- Top section with gradient -->
-            <div class="weather-hero p-6 pb-5 relative rounded-t-[28px] overflow-hidden" :class="liquid.active ? '' : weatherGradientClass">
-              <div v-if="liquid.active" aria-hidden="true" class="weather-sky" :class="weatherGradientClass"></div>
+            <div class="weather-hero p-6 pb-5 relative rounded-t-[28px] overflow-hidden" :class="liquid.controls ? '' : weatherGradientClass">
+              <div v-if="liquid.controls" aria-hidden="true" class="weather-sky" :style="{ color: weatherIconColor }"></div>
               <div v-else class="absolute top-0 right-0 w-40 h-40 rounded-full blur-3xl -mr-12 -mt-12 pointer-events-none" :class="weatherGlowClass"></div>
               <div class="flex justify-between items-start relative z-10">
                 <div>
@@ -418,7 +418,7 @@
                 </button>
               </div>
               <div class="weather-current text-center my-6 relative z-10">
-                <i v-if="liquid.active" class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }" aria-hidden="true"></i>
+                <i v-if="liquid.controls" class="fas" :class="weatherData.icon" :style="{ color: weatherIconColor }" aria-hidden="true"></i>
                 <span class="text-7xl font-extralight" :class="weatherTempClass">{{ weatherData.temp }}°</span>
               </div>
               <!-- Info pills -->
@@ -477,7 +477,7 @@
           class="home-notice-overlay"
           @click.self="closeHomeNoticePanel"
         >
-          <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
+          <div v-if="liquid.controls" class="glass-sheet-shade" aria-hidden="true"></div>
           <section
             class="home-notice-panel"
             :style="homeNoticePanelStyle"
@@ -485,7 +485,7 @@
             aria-modal="true"
             :aria-label="t('home.notice.center')"
           >
-            <GlassSheetFace v-if="liquid.active" />
+            <GlassSheetFace v-if="liquid.controls" />
             <div class="home-notice-head">
               <div class="home-notice-heading">
                 <div class="home-notice-title"><i class="fas fa-bell" aria-hidden="true"></i> {{ t('home.notice.center') }}</div>
@@ -526,9 +526,9 @@
       <Transition name="modal-pop" v-bind="sheetMotion">
         <div v-if="showQuickEntryEditor" data-sheet-entry="editor" data-glass-skip
              class="quick-entry-editor-overlay fixed inset-0 z-[200] flex items-end justify-center bg-black/40" @click.self="showQuickEntryEditor = false">
-          <div v-if="liquid.active" class="glass-sheet-shade" aria-hidden="true"></div>
+          <div v-if="liquid.controls" class="glass-sheet-shade" aria-hidden="true"></div>
           <div role="dialog" aria-modal="true" :aria-label="t('home.quick.editorTitle')" class="quick-entry-editor-panel modal-pop-card w-full max-w-md bg-white rounded-t-3xl p-6 max-h-[80vh]">
-          <GlassSheetFace v-if="liquid.active" />
+          <GlassSheetFace v-if="liquid.controls" />
           <div class="quick-entry-header flex items-center justify-between">
             <h3 class="font-bold text-lg text-gray-800">{{ t('home.quick.editorTitle') }}</h3>
             <button type="button" :aria-label="t('common.close')" class="quick-entry-close sheet-dismiss rounded-full bg-gray-100 flex items-center justify-center" data-lg-touch="round" @click="showQuickEntryEditor = false">

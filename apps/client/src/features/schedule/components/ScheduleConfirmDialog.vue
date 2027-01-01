@@ -26,10 +26,10 @@ useModalOverlay(computed(() => props.showConfirmDialog), () => emit('confirm', f
 
 <template>
   <!-- 同步、导入等确认层必须位于已移至 body 的工具面板之上。 -->
-  <Teleport to="body" :disabled="!liquid.active">
+  <Teleport to="body" :disabled="!liquid.controls">
     <Transition name="fade">
       <div v-if="showConfirmDialog" class="modal-overlay confirm-overlay" data-glass-skip @click.self="emit('confirm', false)">
-        <div class="modal-content confirm-modal schedule-confirm" :class="{ 'confirm-glass': liquid.active }"
+        <div class="modal-content confirm-modal schedule-confirm" :class="{ 'confirm-glass': liquid.controls }"
              role="dialog" aria-modal="true" :aria-label="confirmDialogTitle" @click.stop>
           <div class="confirm-title">{{ confirmDialogTitle }}</div>
           <div class="confirm-lines">

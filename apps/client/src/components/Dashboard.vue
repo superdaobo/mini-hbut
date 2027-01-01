@@ -871,7 +871,7 @@ const extraShortcuts = computed(() => {
 })
 const searchDisplaySections = computed(() => {
   if (homeSearchHasQuery.value) return resultSections.value
-  if (pocketMode.value || liquid.active || !extraShortcuts.value.length) return []
+  if (pocketMode.value || liquid.controls || !extraShortcuts.value.length) return []
   return [{ title: t('home.search.frequent'), items: extraShortcuts.value }]
 })
 const chooseAnswerChip = (chip) => {
@@ -884,7 +884,7 @@ const chooseAnswerChip = (chip) => {
 }
 
 const scrollSearchSuggestions = (event) => {
-  if (!liquid.active || event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return
+  if (!liquid.controls || event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return
   const rail = event.currentTarget
   if (rail.scrollWidth <= rail.clientWidth) return
   const before = rail.scrollLeft

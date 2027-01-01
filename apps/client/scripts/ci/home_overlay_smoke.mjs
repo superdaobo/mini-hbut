@@ -53,7 +53,7 @@ export async function verifyOverlays({ page, $, shot, settle, checkFit }, opaque
   const dark = await $('html').evaluate(n => n.classList.contains('dark'))
   const size = page.viewportSize()
   for (const [triggerSelector, expected] of cases) {
-    const selector = expected === '.glass-detail-panel' && !(await $('html[data-ui-liquid="on"]').count())
+    const selector = expected === '.glass-detail-panel' && !(await $('html[data-ui-appearance="liquid-glass"]').count())
       ? '.t-modal__container' : expected
     const trigger = $(triggerSelector)
     const panel = $(selector)
@@ -69,7 +69,7 @@ export async function verifyOverlays({ page, $, shot, settle, checkFit }, opaque
     const last = selector === '.quick-entry-editor-panel' ? await $('.quick-entry-save').boundingBox() : bounds
     assert.ok(last.y + last.height <= size.height - bottom + 1, selector + ' bottom inset ' + JSON.stringify(last))
     const state = await panel.evaluate(node => {
-      const style = getComputedStyle(node)
+      const style = getComputedStyle(node.querySelector('.home-search-optic') ?? node)
       const overlay = node.parentElement
       return {
         fill: style.backgroundImage === 'none' ? style.backgroundColor : style.backgroundImage,

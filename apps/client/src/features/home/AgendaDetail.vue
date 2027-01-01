@@ -28,8 +28,8 @@ async function copyRoom() {
 </script>
 
 <template>
-  <component :is="liquid.active ? GlassDialog : TModal" :visible="!!item" :title="title"
-             v-bind="liquid.active ? { origin } : {}" @close="emit('close')">
+  <component :is="liquid.controls ? GlassDialog : TModal" :visible="!!item" :title="title"
+             v-bind="liquid.controls ? { origin } : {}" @close="emit('close')">
     <div v-if="item" class="agenda-detail">
       <h3>{{ item.kind === 'exam' ? t('schedule.exam.badge') + ' · ' : '' }}{{ item.name }}</h3>
       <TeacherTodayCard v-if="teacher && item.kind === 'course'" :course="item" variant="muted" />
@@ -94,11 +94,11 @@ async function copyRoom() {
 .glass-detail-panel .building-link { color: var(--lg-dock-active); font-weight: 600; }
 .glass-detail-panel .copy-room, .glass-detail-panel .agenda-schedule {
   color: var(--lg-control-ink);
-  background: var(--lg-reflection), var(--sheet-fill);
+  background: var(--sheet-fill);
   box-shadow: var(--lg-control-shadow);
 }
 .glass-detail-panel .agenda-schedule {
   color: var(--lg-fog);
-  background: var(--lg-reflection), var(--lg-dock-active);
+  background: var(--lg-dock-active);
 }
 </style>

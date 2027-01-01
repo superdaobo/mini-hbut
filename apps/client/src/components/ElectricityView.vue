@@ -416,7 +416,7 @@ const refreshReadings = () => {
             <p v-if="displayRoomName" class="bound-tag">{{ displayRoomName }}</p>
             <p v-if="usageSourceHint" class="bound-tag soft">{{ usageSourceHint }}</p>
           </div>
-          <GlassChoices v-if="liquid.active" class="glass-segments seg period-switch"
+          <GlassChoices v-if="liquid.controls" class="glass-segments seg period-switch"
                         :label="tLocale('electricity.usage.title')" :choices="periods"
                         :model-value="usageTab" @update:model-value="switchUsageTab" />
           <div v-else class="seg">
@@ -424,7 +424,7 @@ const refreshReadings = () => {
             <button type="button" :disabled="!monthPoints.length" :aria-pressed="usageTab === 'month'" :class="{ on: usageTab === 'month' }" @click="switchUsageTab('month')">{{ tLocale('electricity.usage.tabMonth') }}</button>
           </div>
         </div>
-        <GlassChoices v-if="liquid.active && meterTargets.length === 2" class="glass-segments seg meter-switch"
+        <GlassChoices v-if="liquid.controls && meterTargets.length === 2" class="glass-segments seg meter-switch"
                       :label="tLocale('electricity.usage.meter')" :choices="meters"
                       :model-value="activeMeter" @update:model-value="switchMeter" />
         <div v-else-if="meterTargets.length === 2" class="seg meter-switch" role="group" :aria-label="tLocale('electricity.usage.meter')">
