@@ -107,6 +107,16 @@ export async function verifyGlassFeedback({ page, $, tab, shot, settle, checkFit
   await field.dispatchEvent('compositionstart')
   await page.waitForTimeout(2050)
   assert.equal(await $('.search-buds.apart').count(), 0)
+  // Gboard keeps even a Latin word composing until Space. Matches and
+  // clear must reflect the text in the field before the composition ends.
+  await field.evaluate(el => {
+    el.value = 'dianfei'
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'dianfei', isComposing: true }))
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))
+  })
+  await $('.home-answer, .home-search-item').first().waitFor()
+  await $('.home-search-clear').click()
+  assert.ok(await field.evaluate(el => el.value === '' && document.activeElement === el))
   await field.dispatchEvent('compositionend')
   const buds = $('.search-buds.apart')
   await buds.locator('[data-layer=course]').click()

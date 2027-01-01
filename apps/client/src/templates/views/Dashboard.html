@@ -302,7 +302,10 @@
                 <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true"></i>
                 <input
                   ref="homeSearchInputRef"
-                  v-model="homeSearchQuery"
+                  :value="homeSearchQuery"
+                  @input="updateHomeSearchQuery"
+                  @compositionend="updateHomeSearchQuery"
+                  autocapitalize="none"
                   aria-controls="home-search-results"
                   :aria-activedescendant="pickedResult || undefined"
                   @blur="pickedResult = ''"

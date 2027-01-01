@@ -822,7 +822,7 @@ const {
   showHomeSearch,
   pickedResult,
   homeSearchQuery, searchLayer, searchLayers, matchedLayers, pickSearchLayer, layerLabel, searchCompact,
-  homeSearchInputRef,
+  homeSearchInputRef, updateHomeSearchQuery,
   homeSearchOverlayRef,
   homeSearchContentRef,
   homeSearchHasQuery,

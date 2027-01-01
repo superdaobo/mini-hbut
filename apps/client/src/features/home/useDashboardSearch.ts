@@ -137,6 +137,14 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   useModalOverlay(showHomeSearch, closeHomeSearch, '.home-search-sheet')
   useSearchShortcut(openHomeSearch)
 
+  // Android keyboards can leave a whole word in composition until space
+  // or Enter. Show local matches for what is visible, without committing
+  // that word or navigating away while the IME still owns the keystroke.
+  const updateHomeSearchQuery = (event: Event) => {
+    const input = homeSearchInputRef.value
+    if (showHomeSearch.value && input === event.currentTarget && input) homeSearchQuery.value = input.value
+  }
+
   const clearHomeSearchQuery = async () => {
     homeSearchQuery.value = ''
     await nextTick()
@@ -222,6 +230,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     homeSearchQuery,
     searchLayer, searchLayers, matchedLayers, pickSearchLayer, layerLabel, searchCompact,
     homeSearchInputRef,
+    updateHomeSearchQuery,
     homeSearchOverlayRef,
     homeSearchContentRef,
     homeSearchHasQuery,
