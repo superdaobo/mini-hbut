@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
-import { sample, smooth, springAt } from '../appearance/glass/springMotion'
+import { budPitch, searchBuds } from '../appearance/glass/searchBuds'
 import { useUiSettings } from '../../utils/ui_settings'
 import type { SearchLayer } from '../../utils/home_search'
 
@@ -20,7 +20,7 @@ const composing = ref(false)
 const apart = ref(false)
 const selected = computed(() => props.layers.find(layer => layer.id === props.selected))
 const slots = computed(() => {
-  const room = Math.floor((width.value - 112) / 46)
+  const room = Math.floor((width.value - 112) / budPitch)
   return room >= 2 && props.layers.length > 1 ? props.layers.slice(0, room) : []
 })
 
@@ -61,25 +61,27 @@ watch(() => waiting.value && !composing.value && props.empty && !props.selected 
   })
 
 watch(apart, active => emit('compact', active))
-onBeforeUnmount(() => emit('compact', false))
-
-watch([apart, () => slots.value.length], ([out, count], [wasOut], cleanup) => {
+const motion = searchBuds()
+onBeforeUnmount(() => {
+  motion.stop()
+  emit('compact', false)
+})
+watch([apart, () => slots.value.length], ([out], [wasOut], cleanup) => {
   const node = host.value
-  if ((!out && !wasOut) || props.selected || !node?.animate || !settings.motionScale || settings.visualEffects === 'reduced' ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-  const duration = out ? .68 : .22
-  const running = Array.from(node.querySelectorAll<HTMLElement>('.search-bud'), (button, index) => {
-    const frames = sample(duration, (t, end) => {
-      const x = end ? 1 : out ? springAt(t - (count - 1 - index) * .044, 10.8, .75) : springAt(t, 31.46)
-      const p = out ? x : 1 - x
-      return {
-        transform: 'translateX(' + (-46 * (index + .65) * (1 - p)) + 'px) scale(' + (.72 + .28 * p) + ')',
-        opacity: smooth(p / .48)
-      }
-    })
-    return button.animate(frames, { duration: duration * 1000 * settings.motionScale })
-  })
-  cleanup(() => running.forEach(animation => animation.cancel()))
+  if (!node || (!out && !wasOut)) return
+  const pace = settings.visualEffects === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ? 0 : settings.motionScale
+  const picked = slots.value.findIndex(item => item.id === props.selected)
+  motion.move(node, width.value, out, pace, picked)
+  // Only the placeholder yields to the travelling icon. A real keystroke or
+  // an IME candidate remains visible, even during a change of scope.
+  const row = node.parentElement
+  if (row && picked >= 0 && pace && typeof node.animate === 'function') {
+    row.setAttribute('data-scope-moving', '')
+    const show = () => row.removeAttribute('data-scope-moving')
+    const timer = window.setTimeout(show, 290 * pace)
+    cleanup(() => { window.clearTimeout(timer); show() })
+  }
 }, { flush: 'post' })
 </script>
 
@@ -89,12 +91,17 @@ watch([apart, () => slots.value.length], ([out, count], [wasOut], cleanup) => {
             :aria-label="selected.label" :title="selected.label" aria-pressed="true" @click="emit('pick', null)">
       <i class="fas" :class="selected.icon" aria-hidden="true"></i>
     </button>
-    <div v-else class="search-buds" :class="{ apart }" :aria-hidden="!apart" :inert="!apart">
-      <button v-for="item in slots" :key="item.id" type="button" class="search-bud"
-              :aria-label="item.label" :title="item.label" :data-layer="item.id"
-              :tabindex="apart ? 0 : -1" @click="emit('pick', item.id)">
-        <i class="fas" :class="item.icon" aria-hidden="true"></i>
-      </button>
+    <div class="search-buds" :class="{ apart }" :aria-hidden="!apart" :inert="!apart">
+      <span class="search-stem" :style="{ right: 3 + slots.length * budPitch + 'px' }" aria-hidden="true"></span>
+      <template v-for="item in slots" :key="item.id">
+        <svg class="search-neck" width="28" height="38" viewBox="0 0 28 38" aria-hidden="true" focusable="false">
+          <path d="M0 3 Q14 21 28 3 Q18 19 28 35 Q14 17 0 35 Q10 19 0 3Z" />
+        </svg>
+        <button type="button" class="search-bud" :aria-label="item.label" :title="item.label" :data-layer="item.id"
+                :tabindex="apart ? 0 : -1" @click="emit('pick', item.id)">
+          <i class="fas" :class="item.icon" aria-hidden="true"></i>
+        </button>
+      </template>
     </div>
   </div>
 </template>
@@ -110,6 +117,22 @@ watch([apart, () => slots.value.length], ([out, count], [wasOut], cleanup) => {
   justify-content: flex-end;
   gap: 2px;
 }
+.search-stem, .search-neck {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  height: 38px;
+  opacity: 0;
+  transform-origin: left center;
+  pointer-events: none;
+}
+.search-stem {
+  background: var(--search-fill);
+  border-radius: 22px;
+  box-shadow: inset 0 1px 2px var(--search-line), inset 0 -1px 1px var(--lg-light);
+}
+.apart .search-stem { opacity: 1; }
+.search-neck { left: 100%; fill: var(--search-line); }
 .search-bud, .search-scope {
   color: var(--lg-dock-active);
   position: relative;
@@ -134,11 +157,10 @@ watch([apart, () => slots.value.length], ([out, count], [wasOut], cleanup) => {
 i { position: relative; }
 .search-bud { opacity: 0; }
 .apart .search-bud, .search-scope { opacity: 1; pointer-events: auto; }
-.search-scope { width: 44px; }
+.search-scope { position: absolute; left: 0; z-index: 1; }
 .search-scope::before { background: var(--lg-selection); }
 @media (prefers-reduced-motion: no-preference) {
-  .search-bud i { opacity: 0; transform: scale(.4); transition: opacity .12s, transform .2s; }
-  .apart .search-bud i { opacity: 1; transform: scale(1); transition-delay: .22s; }
+  .search-bud::before, .search-scope::before { transition: transform .24s var(--lg-ease-spring); }
   .search-bud:active::before, .search-scope:active::before { transform: scale(1.1, .98); }
 }
 </style>

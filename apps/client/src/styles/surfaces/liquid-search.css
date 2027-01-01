@@ -72,6 +72,14 @@ html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-editor
   font-size: clamp(.8125rem, 4vw, .94rem);
   text-overflow: ellipsis;
 }
+html[data-ui-appearance='liquid-glass'] .home-search-overlay [data-scope-moving] .home-search-editor::placeholder {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ui-appearance='liquid-glass'] .home-search-overlay .has-scope:not([data-scope-moving]) .home-search-editor::placeholder {
+    transition: opacity .13s ease-out;
+  }
+}
 html[data-ui-appearance='liquid-glass'] .home-search-overlay .home-search-sheet .home-search-field .fa-search {
   pointer-events: none;
   color: var(--lg-dock-active);
