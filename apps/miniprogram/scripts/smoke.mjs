@@ -5,15 +5,18 @@ import { fileURLToPath } from 'node:url'
 import { createContext, runInContext } from 'node:vm'
 import { build, pages, root } from './build.mjs'
 
-// 本地执行打包后的 App / Page 生命周期，只提供字号与模拟剪贴板。
-export function launch(wx = {}) {
+// 隔离测试只允许在 VM 内替换关闭态地址，构建产物保持原样。
+export function launch(wx = {}, enableLink = false) {
   const context = createContext({
-    wx,
+    wx, setTimeout, clearTimeout,
     App(options) { context.app = options },
     Page(options) { context.page = options }
   })
   function run(name) {
-    const code = readFileSync(join(root, 'dist/miniprogram', name + '.js'), 'utf8')
+    let code = readFileSync(join(root, 'dist/miniprogram', name + '.js'), 'utf8')
+    if (enableLink && name === 'services/link') {
+      code = code.replace("const origin = ''", "const origin = 'https://test.invalid'")
+    }
     return runInContext('(function(){' + code + '\n})()', context, { filename: name, timeout: 1000 })
   }
   const services = new Map()
@@ -21,7 +24,7 @@ export function launch(wx = {}) {
     assert.ok(services.has(key), '未声明的依赖 ' + key)
     return services.get(key)
   }
-  for (const name of ['public', 'page']) {
+  for (const name of ['public', 'page', 'link', 'qr']) {
     context.module = { exports: {} }
     run('services/' + name)
     services.set('../../services/' + name, context.module.exports)
@@ -36,7 +39,7 @@ export function launch(wx = {}) {
     context.page = null
     run(route)
     const page = context.page
-    page.setData = patch => Object.assign(page.data, patch)
+    page.setData = (patch, done) => { Object.assign(page.data, patch); done?.() }
     page.onLoad?.(query)
     page.onShow?.()
     return page
