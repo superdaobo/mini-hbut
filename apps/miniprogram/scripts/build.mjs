@@ -5,10 +5,12 @@ import { Script } from 'node:vm'
 import { buildSync } from 'esbuild'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
-export const pages = ['home', 'notifications', 'me', 'notice'].map(name => 'pages/' + name + '/index')
+export const pages = ['home', 'notifications', 'me', 'notice', 'schedule', 'exams', 'grades']
+  .map(name => 'pages/' + name + '/index')
 const files = [
   'app.js', 'app.json', 'app.wxss', 'theme.json', 'sitemap.json', 'links.wxml',
   'services/public.js', 'services/page.js', 'services/link.js', 'services/qr.js',
+  'academic.wxml', 'services/academic.js', 'services/academic-page.js', 'services/reading.js',
   ...pages.flatMap(page => ['.json', '.js', '.wxml'].map(ext => page + ext))
 ]
 
@@ -50,7 +52,10 @@ export function validate(bundle) {
       if (name === 'services/link.js') {
         allowed.push('request', 'login')
         check(/^const origin = ''$/m.test(text) && !/https?:\/\//i.test(text), '禁止写入正式服务地址')
+        check(/^const academicEnabled = false$/m.test(text), '教务读取必须关闭')
       }
+      if (name === 'services/reading.js') allowed.push('getStorageSync', 'setStorageSync')
+      if (name === 'services/academic-page.js') allowed.push('onNetworkStatusChange', 'offNetworkStatusChange')
       if (name === 'pages/me/index.js') allowed.push('onNetworkStatusChange', 'offNetworkStatusChange', 'showModal')
       for (const [, api] of text.matchAll(/\bwx\.(\w*)/g)) {
         check(allowed.includes(api), '未经批准的微信能力 ' + name)

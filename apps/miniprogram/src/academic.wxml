@@ -1,0 +1,12 @@
+<view class="article">
+  <view class="edition">
+    <text>App 同步记录</text>
+    <navigator class="more" open-type="switchTab" url="/pages/me/index">关联与同步</navigator>
+  </view>
+  <view wx:if="{{busy}}">正在核验关联与授权…</view>
+  <view wx:elif="{{info}}">{{info}}</view>
+  <view wx:if="{{refreshed}}" class="summary">教务刷新 · {{refreshed}}</view>
+  <view wx:if="{{synced}}" class="summary">云端同步 · {{synced}}</view>
+  <view class="caption">这里只读取云端记录。请在 App 刷新教务并同步，重要安排以学校通知为准。</view>
+  <button wx:if="{{configured}}" class="action" disabled="{{busy}}" bindtap="refresh">{{eligible && !enabled ? '重新检查授权' : '重新检查云端记录'}}</button>
+</view>

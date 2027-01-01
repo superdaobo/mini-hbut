@@ -1,0 +1,21 @@
+<view class="screen" style="font-size: {{fontSize || 17}}px">
+  <include src="../../academic.wxml" />
+  <block wx:if="{{last}}">
+    <view class="footnote">{{semester || '学期未知'}} · {{startDate ? '开学 ' + startDate : '开学日期未知'}}</view>
+    <view class="section-head">
+      <button class="copy" disabled="{{week === 1}}" bindtap="changeWeek" data-step="-1">上周</button>
+      <view class="heading">第 {{week}} 周</view>
+      <button class="copy" disabled="{{week === last}}" bindtap="changeWeek" data-step="1">下周</button>
+    </view>
+    <view wx:if="{{!rows.length}}" class="article">本周没有排课记录。</view>
+    <view class="card">
+      <view class="entry" wx:for="{{rows}}" wx:key="index">
+        <view class="edition"><text>{{item.when}}</text></view>
+        <view class="name">{{item.name}}</view>
+        <view>{{item.place}}</view>
+        <view wx:if="{{expanded === index}}" class="summary">上课周次 · {{item.detail}}</view>
+        <button class="copy" data-index="{{index}}" bindtap="detail">{{expanded === index ? '收起' : '课程详情'}}</button>
+      </view>
+    </view>
+  </block>
+</view>

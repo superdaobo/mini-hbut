@@ -1,0 +1,16 @@
+<view class="screen" style="font-size: {{fontSize || 17}}px">
+  <include src="../../academic.wxml" />
+  <view class="section-head">
+    <label class="name">允许本次读取成绩
+      <switch checked="{{enabled}}" disabled="{{!eligible}}" bindchange="chooseGrades" />
+    </label>
+  </view>
+  <view class="footnote">仅本人可查。需先在配对时勾选成绩并在 App 确认。关闭或离开本页即清空，长期撤权请解除关联。</view>
+  <view class="card" wx:if="{{enabled}}">
+    <view class="entry" wx:for="{{rows}}" wx:key="index">
+      <view class="edition"><text>{{item.term}}</text></view>
+      <view class="name">{{item.name}}</view>
+      <view>成绩 · {{item.score}}</view>
+    </view>
+  </view>
+</view>

@@ -13,7 +13,9 @@ test('打包两次字节一致，仅输出批准的公开文件', () => {
     const path = name === 'project.config.json' ? name : 'miniprogram/' + name
     assert.equal(readFileSync(join(root, 'dist', path), 'utf8'), text)
     assert.doesNotMatch(text, /直连|模拟|敬请期待|占位|假数据|今日课表|当前天气|成绩单|考试安排|学号|GPA/i)
-    if (name !== 'services/link.js') assert.doesNotMatch(text, /\b(?:courses?|schedule|weather|grades?|exams?|studentId|access_token)\b/i)
+    if (name !== 'services/link.js') assert.doesNotMatch(text, /\b(?:weather|studentId|access_token)\b/i)
+    if (name.startsWith('pages/home/')) assert.doesNotMatch(text, /成绩|绩点|score|grades?/i)
+    if (name !== 'services/reading.js') assert.doesNotMatch(text, /wx\.\w*Storage/)
     assert.doesNotMatch(text, /<(?:input|form|web-view|open-data|image)\b|\b(?:fetch|XMLHttpRequest)\b/)
   }
   assert.deepEqual(build(), bundle)
@@ -94,6 +96,27 @@ test('只在点击后复制指定网址，失败时可以手动复制，越界�
   tap(1)
   assert.equal(calls, 2)
   assert.equal(page.data.manualUrl, '')
+})
+
+test('深浅主题正文、辅助文字和操作色在页面与卡片底色上对比度达 4.5', () => {
+  const style = bundle.get('app.wxss')
+  const palettes = [...style.matchAll(/page\s*\{([^}]+)\}/g)]
+  assert.equal(palettes.length, 2)
+  function luminance(hex) {
+    const [r, g, b] = hex.match(/../g).map(pair => parseInt(pair, 16) / 255)
+      .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  for (const [, css] of palettes) {
+    const colors = Object.fromEntries([...css.matchAll(/--(\w+): #([\da-f]{6});/gi)]
+      .map(([, key, hex]) => [key, luminance(hex)]))
+    for (const fg of ['ink', 'muted', 'accent']) {
+      for (const bg of ['surface', 'canvas']) {
+        const a = colors[fg], b = colors[bg]
+        assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, fg + '/' + bg)
+      }
+    }
+  }
 })
 
 const repo = join(root, '../..')
