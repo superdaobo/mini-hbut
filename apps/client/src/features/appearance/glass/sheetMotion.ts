@@ -46,11 +46,27 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
     layers.get(el)?.()
     layers.delete(el)
   }
-  const runs = new Map<Element, { animations: Animation[], done: () => void }>()
+  const runs = new Map<Element, { animations: Animation[], done: () => void, timer: number }>()
   const cancel = (el: Element) => {
-    runs.get(el)?.animations.forEach(a => a.cancel())
+    const run = runs.get(el)
+    if (run) {
+      window.clearTimeout(run.timer)
+      run.animations.forEach(a => a.cancel())
+    }
     runs.delete(el)
     el.removeAttribute('data-lg-opening')
+  }
+  const follow = (el: Element, animations: Animation[], duration: number, done: () => void) => {
+    const finish = () => {
+      if (runs.get(el) !== run) return
+      cancel(el)
+      done()
+    }
+    // A WebView can suspend an individual effect during a route change.
+    // Never let an invisible Teleport block the screen waiting for that effect.
+    const run = { animations, done, timer: window.setTimeout(finish, duration + 150) }
+    runs.set(el, run)
+    Promise.all(animations.map(a => a.finished)).then(finish, finish)
   }
   const cleanup = () => {
     // 选中搜索结果会同时切页和关闭弹层。取消绘制后仍要交还 Vue 的
@@ -70,10 +86,17 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
     if (close && opening && !document.hidden) {
       // An immediate Escape or back gesture should turn the animation around
       // from the current frame, without first showing the fully open panel.
-      opening.done = done
+      const elapsed = Number(opening.animations[0]?.currentTime)
+      // reverse() at time zero can rewind to the fully expanded keyframe.
+      if (!(elapsed > 0)) {
+        cancel(el)
+        return done()
+      }
+      window.clearTimeout(opening.timer)
       el.setAttribute('data-lg-opening', 'out')
       try {
         opening.animations.forEach(a => a.reverse())
+        follow(el, opening.animations, elapsed, done)
       } catch {
         cancel(el)
         done()
@@ -132,20 +155,14 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
     const corner = getComputedStyle(panel).borderTopLeftRadius
     const open = 'inset(0px 0px 0px 0px round ' + corner + ')'
     const origin = 'inset(' + insets.map(n => n + 'px').join(' ') + ' round ' + Math.min(radius, 28) + 'px)'
+    const duration = Math.round((close ? 215 : 345) * settings.motionScale)
     const options: KeyframeAnimationOptions = {
-      duration: Math.round((close ? 215 : 345) * settings.motionScale),
+      duration,
       direction: close ? 'reverse' : 'normal',
       easing: close ? 'cubic-bezier(.68,0,.76,.32)' : 'cubic-bezier(.26,.84,.3,1)',
       fill: 'both'
     }
     const animations: Animation[] = []
-    const run = { animations, done }
-    runs.set(el, run)
-    const finish = () => {
-      if (runs.get(el) !== run) return
-      cancel(el)
-      run.done()
-    }
     try {
       if (isSearch) {
         openSearchFrames(el, panel, start, options, animations, released)
@@ -170,10 +187,12 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
           })
         }
       }
-      Promise.all(animations.map(a => a.finished)).then(finish, finish)
+      follow(el, animations, duration, done)
     } catch {
       // Some older WebViews expose animate() but reject the inset keyframes.
-      finish()
+      animations.forEach(a => a.cancel())
+      el.removeAttribute('data-lg-opening')
+      done()
     }
   }
   return computed<TransitionProps>(() => liquid.active ? {
