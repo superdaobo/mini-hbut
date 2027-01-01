@@ -444,6 +444,13 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
+/* The campus background can be much lighter than the page at its lower edge. */
+html[data-ui-liquid='on'] .exam-page .exam-updated-at {
+  color: var(--lg-control-ink);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px var(--lg-header);
+}
+
 @keyframes examRefreshSpin {
   to {
     transform: rotate(360deg);
