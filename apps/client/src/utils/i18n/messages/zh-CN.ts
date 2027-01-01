@@ -4302,6 +4302,7 @@ export const messages: Record<string, string> = {
   'privacy.action.clearSession': '清除登录会话',
   'privacy.action.clearAll': '清除全部本地数据',
   'privacy.cloud': '云同步',
+  'privacy.wechatPausePending': '微信读取暂停尚未确认。请联网后在「我的」核对关联状态，重新开启同步不会自动恢复微信权限。',
   'privacy.cloudHint': '自动上传和下载课表、日程、成绩、排名、学籍与设置。',
   'privacy.usage': '使用统计',
   'privacy.usageHint': '记录并上传页面访问、使用时长、校园导览搜索词、账号和设备信息。',

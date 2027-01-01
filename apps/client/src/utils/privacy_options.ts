@@ -16,6 +16,48 @@ const revision = { cloudSync: ref(0), usageStats: ref(0) }
 const requests = { cloudSync: new Set<AbortController>(), usageStats: new Set<AbortController>() }
 const listeners = { cloudSync: new Set<() => void>(), usageStats: new Set<() => void>() }
 const key = (option: Option) => `hbu_privacy_v1:${option}:${account.value}`
+const pauseKey = () => `hbu_privacy_v1:wechatPause:${account.value}`
+const volatilePauses = new Map<string, string>()
+const pauseRevision = ref(0)
+
+// 关闭本地传输不等于远端已暂停。分别记录不同账号的暂停意图，重开同步也不能抹掉它。
+function queueWechatPause() {
+  const name = pauseKey()
+  const marker = String(Date.now()) + '-' + revision.cloudSync.value
+  try {
+    localStorage.setItem(name, marker)
+    volatilePauses.delete(name)
+  } catch {
+    volatilePauses.set(name, marker)
+  }
+  pauseRevision.value++
+}
+
+export function pendingWechatPause() {
+  void pauseRevision.value
+  if (!isValidStudentId(account.value)) return null
+  const name = pauseKey()
+  try {
+    const marker = volatilePauses.get(name) ?? localStorage.getItem(name)
+    return marker ? { studentId: account.value, marker } : null
+  } catch {
+    // 无法读取本机状态时保守处理，不能声称远端已暂停。
+    return { studentId: account.value, marker: volatilePauses.get(name) || 'unreadable' }
+  }
+}
+
+export function acknowledgeWechatPause(sent: { studentId: string; marker: string }) {
+  const current = pendingWechatPause()
+  if (!current || current.studentId !== sent.studentId || current.marker !== sent.marker) return false
+  try {
+    localStorage.removeItem(pauseKey())
+    volatilePauses.delete(pauseKey())
+    pauseRevision.value++
+    return true
+  } catch {
+    return false
+  }
+}
 
 // 账号由运行时的同步 watch 提供，注销后绝不回退到记住的用户名。
 export function setPrivacyAccount(studentId: unknown) {
@@ -47,6 +89,7 @@ function invalidate(option: Option) {
 
 if (typeof window !== 'undefined') {
   window.addEventListener?.('storage', event => {
+    if (!event.key || event.key === pauseKey()) pauseRevision.value++
     for (const option of options) {
       if (!event.key || event.key === key(option) || event.key === legacyPrivacyKeys[option]) {
         invalidate(option)
@@ -99,6 +142,7 @@ export function setPrivacyChoice(option: Option, enabled: boolean) {
     // 空间不足时仍应能撤销。缺少本机同意记录即关闭，不会清除其他账号的选择。
     localStorage.removeItem(key(option))
   }
+  if (option === 'cloudSync' && !enabled) queueWechatPause()
   invalidate(option)
   return (getPrivacyChoice(option) === true) === enabled
 }
@@ -141,7 +185,7 @@ export function getWechatSyncPolicy(grant?: { studentId: string; consentId: stri
   return {
     cloudSyncEnabled: !!session,
     consentId: session?.id ?? null,
-    wechatReadAllowed: !!session && grant?.granted === true &&
+    wechatReadAllowed: !!session && !pendingWechatPause() && grant?.granted === true &&
       grant.studentId === session.studentId && grant.consentId === session.id
   }
 }

@@ -4302,6 +4302,7 @@ export const messages: Record<string, string> = {
   'privacy.action.clearSession': 'Clear login session',
   'privacy.action.clearAll': 'Clear all local data',
   'privacy.cloud': 'Cloud sync',
+  'privacy.wechatPausePending': 'WeChat pause is unconfirmed. Check the link in Me when online. Turning sync back on does not restore access.',
   'privacy.cloudHint': 'Automatically upload and download courses, events, grades, rankings, student records and settings.',
   'privacy.usage': 'Usage statistics',
   'privacy.usageHint': 'Record and send page visits, time spent, campus guide searches, account and device information.',

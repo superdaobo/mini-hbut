@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { canEnablePrivacyOptions, getPrivacyChoice, legacyPrivacyKeys, setPrivacyChoice } from '../utils/privacy_options'
+import { canEnablePrivacyOptions, getPrivacyChoice, legacyPrivacyKeys, pendingWechatPause, setPrivacyChoice } from '../utils/privacy_options'
 import { openExternal } from '../utils/external_link'
 import {
   FEEDBACK_URL,
@@ -215,6 +215,7 @@ const exportLocalMeta = () => {
           </button>
         </div>
         <p class="muted">{{ t('privacy.control.cloudDeletion') }}</p>
+        <p v-if="pendingWechatPause()" class="muted" role="status">{{ t('privacy.wechatPausePending') }}</p>
         <div class="privacy-action-list">
           <button type="button" class="action-btn" :disabled="!!busy" @click="clearLocalCaches">
             <span class="action-btn__icon material-symbols-outlined">cached</span>

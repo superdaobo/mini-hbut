@@ -4300,6 +4300,7 @@ export const messages: Record<string, string> = {
   'privacy.action.clearSession': 'ログインセッションをクリアする',
   'privacy.action.clearAll': 'ローカルデータをすべてクリアする',
   'privacy.cloud': 'クラウド同期',
+  'privacy.wechatPausePending': 'WeChat の閲覧停止は確認待ちです。接続後に連携状態をご確認ください。同期の再開だけでは閲覧は再開されません。',
   'privacy.cloudHint': '時間割、予定、成績、順位、学籍情報、設定を自動で送受信します。',
   'privacy.usage': '利用統計',
   'privacy.usageHint': '閲覧ページ、利用時間、キャンパスガイドの検索語、アカウント情報と端末情報を記録して送信します。',

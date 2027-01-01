@@ -72,6 +72,27 @@ afterEach(() => {
 })
 
 describe('隐私选择 #1600', () => {
+  it('重启重开均保留暂停意图，迟到回应不覆盖另一账号或下一次关闭', async () => {
+    const { privacy } = await boot()
+    privacy.setPrivacyChoice('cloudSync', true)
+    privacy.setPrivacyChoice('cloudSync', false)
+    const first = privacy.pendingWechatPause()!
+    expect(first.studentId).toBe(a)
+    const { privacy: next } = await boot()
+    expect(next.pendingWechatPause()).toEqual(first)
+    next.setPrivacyAccount(b)
+    expect(next.pendingWechatPause()).toBeNull()
+    expect(next.acknowledgeWechatPause(first)).toBe(false)
+    next.setPrivacyAccount(a)
+    next.setPrivacyChoice('cloudSync', true)
+    expect(next.pendingWechatPause()).toEqual(first)
+    next.setPrivacyChoice('cloudSync', false)
+    const second = next.pendingWechatPause()!
+    expect(next.acknowledgeWechatPause(first)).toBe(false)
+    expect(next.acknowledgeWechatPause(second)).toBe(true)
+    expect(next.pendingWechatPause()).toBeNull()
+    expect(mocks.fetch).not.toHaveBeenCalled()
+  })
   it.each([false, true])('未同意时不产生采集或传输，旧关闭标记=%s', async legacy => {
     if (legacy) {
       localStorage.setItem('hbu_cloud_sync_user_disabled', '1')
