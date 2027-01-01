@@ -51,7 +51,7 @@ export async function web(origin, jar, path, opts = {}) {
   return response
 }
 
-export async function fixtureIssuer(t) {
+export async function fixtureIssuer(t, { issueAccess } = {}) {
   const { privateKey, publicKey } = await generateKeyPair('RS256', { extractable: true })
   const wrong = (await generateKeyPair('RS256')).privateKey
   const jwk = { ...(await exportJWK(publicKey)), use: 'sig', alg: 'RS256', kid: 'fixture-rsa' }
@@ -60,6 +60,7 @@ export async function fixtureIssuer(t) {
   const issuer = await listen(issuerApp, t)
   issuerApp.get('/.well-known/openid-configuration', (_req,res) => res.json({
     issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
+    userinfo_endpoint: issuer + '/userinfo',
     jwks_uri: issuer+'/jwks.json', response_types_supported: ['code'], grant_types_supported: ['authorization_code'],
     subject_types_supported: ['pairwise'], id_token_signing_alg_values_supported: ['RS256'],
     token_endpoint_auth_methods_supported: ['client_secret_post'], code_challenge_methods_supported: ['S256'],
@@ -89,13 +90,14 @@ export async function fixtureIssuer(t) {
       result.game_access_token = token
       grants.push(token)
     }
+    if (issueAccess) Object.assign(result, issueAccess(tx, idToken))
     res.json(result)
   })
   return { issuer, issuerApp, grants, approve(authUrl, overrides = {}) {
     const u = new URL(authUrl), code = randomBytes(24).toString('base64url')
     assert.equal(u.searchParams.get('code_challenge_method'), 'S256')
     assert.ok(u.searchParams.get('nonce'))
-    const tx = { clientId:u.searchParams.get('client_id'), redirect:u.searchParams.get('redirect_uri'),
+    const tx = { clientId:u.searchParams.get('client_id'), redirect:u.searchParams.get('redirect_uri'), scope:u.searchParams.get('scope'),
       state:u.searchParams.get('state'), nonce:u.searchParams.get('nonce'), challenge:u.searchParams.get('code_challenge'), ...overrides }
     codes.set(code,tx)
     return '/auth/callback?code='+code+'&state='+tx.state

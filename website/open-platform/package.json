@@ -13,12 +13,17 @@
       "types": "./src/browser.d.ts",
       "default": "./src/browser.js"
     },
-    "./server": "./src/server.js"
+    "./server": {
+      "types": "./src/server.d.ts",
+      "default": "./src/server.js"
+    }
   },
   "files": [
     "src/browser.js",
     "src/browser.d.ts",
     "src/server.js",
+    "src/server.d.ts",
+    "examples/node",
     "LICENSE",
     "examples/browser"
   ],
