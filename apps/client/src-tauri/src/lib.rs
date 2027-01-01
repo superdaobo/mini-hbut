@@ -8,6 +8,7 @@
 // 2. Tauri builder / setup / 状态注册与 generate_handler 组合
 // 3. Tauri Command 按领域拆分至 transport/tauri/，此处仅组合注册，不做业务实现
 
+mod account;
 #[cfg(target_os = "android")]
 pub mod android_keyring;
 pub mod commands;
@@ -188,6 +189,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_keep_screen_on::init());
 
     let builder = builder
+        .plugin(account::frame_guard())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_fs::init())
@@ -792,6 +794,7 @@ pub fn run() {
             // P1-1（#1212）：设备密钥对 v2 canonical 的正式签名路径
             identity::commands::identity_build_v2_canonical,
             identity::commands::identity_sign_canonical,
+            account::identity_account_action,
             // goal-18：学号核验（桌面 / iOS；Android 返回 unsupported）
             school_verify::command::identity_school_verify,
             school_verify::login_command::identity_school_login_detail,

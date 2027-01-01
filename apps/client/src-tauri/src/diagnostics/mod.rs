@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use tauri::{Manager, State, Webview};
 use upload::Failure;
 
-fn local_shell(label: &str, url: &url::Url, debug: bool) -> bool {
+pub(crate) fn local_shell(label: &str, url: &url::Url, debug: bool) -> bool {
     label == "main"
         && url.username().is_empty()
         && url.password().is_none()
@@ -35,7 +35,7 @@ fn allowed(view: &Webview) -> bool {
     view.url()
         .is_ok_and(|u| local_shell(view.label(), &u, cfg!(debug_assertions)))
 }
-fn same_account(active: bool, ram: Option<&str>, db: &str) -> bool {
+pub(crate) fn same_account(active: bool, ram: Option<&str>, db: &str) -> bool {
     // 只从 Rust 登录态和持久化学号双向确认；前端演示账号不会获得签名能力。
     active
         && db.len() == 10

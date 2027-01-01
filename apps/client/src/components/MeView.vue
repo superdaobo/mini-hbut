@@ -3,6 +3,7 @@ import { ref, nextTick, watch, computed, onMounted, onDeactivated } from 'vue'
 defineOptions({ name: 'MeView' })
 import { openExternal } from '../utils/external_link'
 import LoginV3 from './LoginV3.vue'
+import AccountPanel from '../features/account/AccountPanel.vue'
 import {
   ICP_BEIAN_TEXT,
   ICP_BEIAN_URL,
@@ -14,7 +15,7 @@ import {
   isSponsorEntryAllowed,
   isViewAllowed
 } from '../config/app_store_policy'
-import { isTestAccountSession, clearTestAccountSession } from '../utils/test_account.js'
+import { isTestAccountSession, isTestAccountStudentId, clearTestAccountSession } from '../utils/test_account.js'
 import { isViewAllowedForRole } from '../config/role_capabilities'
 import { showToast } from '../utils/toast'
 import { invokeNative } from '../platform/native'
@@ -108,7 +109,7 @@ const sponsorImageLoading = ref(false)
 const SPONSOR_IMAGE_CACHE_KEY = 'hbu_sponsor_qr_cache'
 const SPONSOR_IMAGE_SRC = 'https://raw.gitcode.com/superdaobo/mini-hbut-config/raw/main/%E8%B5%9E%E8%B5%8F%E7%A0%81.JPG'
 
-const isDemoSession = computed(() => isTestAccountSession())
+const isDemoSession = computed(() => isTestAccountStudentId(props.studentId) || isTestAccountSession())
 
 /** 合规包下 guest/演示会话不展示赞助；非合规包始终展示 */
 const showSponsorEntry = computed(() =>
@@ -415,6 +416,15 @@ onDeactivated(() => {
         @showLegal="handleShowLegal"
       />
     </section>
+
+    <!-- 换号开始即卸载草稿、头像和授权列表，旧账号的迟到响应无法写入新组件。 -->
+    <AccountPanel
+      v-if="isLoggedIn && studentId && !switchingAccount && authStore.studentId === studentId"
+      :key="[studentId, authStore.role, authStore.sessionVerified, isDemoSession].join('-')"
+      :online="authStore.sessionVerified"
+      :teacher="authStore.isTeacher"
+      :demo="isDemoSession"
+    />
 
     <!-- Login Status Card -->
     <section v-if="!isDemoSession" class="status-card">

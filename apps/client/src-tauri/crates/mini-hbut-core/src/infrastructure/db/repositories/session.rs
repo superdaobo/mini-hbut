@@ -354,6 +354,26 @@ pub fn get_user_session<P: AsRef<Path>>(
     }
 }
 
+/// 本人操作只核对当前学生身份，避免加载教务令牌、密码或 cookies。
+pub fn latest_student_identity(path: impl AsRef<Path>) -> Result<Option<String>> {
+    use rusqlite::{Connection, OpenFlags, OptionalExtension};
+    let conn = Connection::open_with_flags(
+        super::super::connection::resolve_db_path(path),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    conn.query_row(
+        "SELECT student_id, role FROM user_sessions ORDER BY last_login DESC LIMIT 1",
+        [],
+        |row| {
+            let role = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+            let sid: String = row.get(0)?;
+            Ok(matches!(role.as_str(), "" | "student").then_some(sid))
+        },
+    )
+    .optional()
+    .map(Option::flatten)
+}
+
 // 获取最近一次用户会话
 pub fn get_latest_user_session<P: AsRef<Path>>(path: P) -> Result<Option<LatestUserSessionData>> {
     let conn = open_connection(path)?;
