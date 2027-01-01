@@ -170,7 +170,7 @@ it('retains focus for consecutive dock keys but dismisses the outgoing input', a
   vi.stubGlobal('requestAnimationFrame', window.requestAnimationFrame)
   const { coordinator } = makeRuntime(SID)
   const blur = vi.fn()
-  const active = { blur, matches: (selector: string) => selector === '.bottom-tab-bar [role="tab"]' }
+  const active = { blur, matches: (selector: string): boolean => selector === '.bottom-tab-bar [role="tab"]' }
   Object.defineProperty(document, 'activeElement', { value: active, configurable: true })
   coordinator.recoverViewportAfterTransition()
   expect(blur).not.toHaveBeenCalled()
