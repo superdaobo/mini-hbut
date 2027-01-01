@@ -6,8 +6,8 @@ export function shouldDismiss(distance: number, elapsed: number, height: number)
 
 export function attachSheetPull(panel: HTMLElement, motionScale: number) {
   const grip = panel.querySelector<HTMLElement>('.glass-sheet-grip')
-  const close = panel.querySelector<HTMLButtonElement>('.sheet-dismiss, [data-sheet-dismiss]')
-  if (!grip || !close) return
+  const dismiss = () => panel.querySelector<HTMLButtonElement>('.sheet-dismiss, [data-sheet-dismiss]')
+  if (!grip || !dismiss()) return
   let hold: PointerEvent | undefined
   let spring: Animation | undefined
   let height = 0
@@ -17,18 +17,21 @@ export function attachSheetPull(panel: HTMLElement, motionScale: number) {
     if (id != null && grip.hasPointerCapture?.(id)) grip.releasePointerCapture(id)
     window.removeEventListener('blur', cancel)
   }
-  const cancel = () => {
-    if (!hold) return
-    release()
+  const rebound = () => {
     const transform = takePull(panel)
     if (!transform || !panel.animate || !motionScale || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
     spring = panel.animate([{ transform }, { transform: 'none' }],
       { duration: 310 * motionScale, easing: 'cubic-bezier(.2,1.28,.32,1)' })
   }
+  const cancel = () => {
+    if (!hold) return
+    release()
+    rebound()
+  }
   const start = (e: PointerEvent) => {
     if (!e.isPrimary || e.button !== 0 || hold || panel.parentElement?.hasAttribute('data-lg-opening')) return
     if (!grip.setPointerCapture) return
-    grip.setPointerCapture(e.pointerId)
+    try { grip.setPointerCapture(e.pointerId) } catch { return }
     spring?.cancel()
     hold = e
     height = panel.offsetHeight
@@ -46,8 +49,15 @@ export function attachSheetPull(panel: HTMLElement, motionScale: number) {
   const finish = (e: PointerEvent) => {
     if (!hold || hold.pointerId !== e.pointerId) return
     if (e.type === 'pointerup' && shouldDismiss(e.clientY - hold.clientY, e.timeStamp - hold.timeStamp, height)) {
+      // A drill-down can replace its close button, or consume a dismissal
+      // to exit edit mode. Spring back if the panel itself stayed open.
+      const button = dismiss()
+      if (!button || button.disabled) return cancel()
       release()
-      close.click()
+      button.click()
+      queueMicrotask(() => {
+        if (!hold && panel.isConnected && panel.hasAttribute('data-pulling')) rebound()
+      })
     } else cancel()
   }
   grip.addEventListener('pointerdown', start)

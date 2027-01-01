@@ -2,7 +2,7 @@
 html[data-ui-liquid='on'] [data-sheet-lifted] { opacity: 0; }
 html[data-ui-liquid='on'] div[data-sheet-entry] {
   --sheet-dim: #233e671c;
-  --sheet-glass: #f1f7ff80;
+  --sheet-glass: #f1f7ff70;
   --sheet-line: #193e681c;
   --sheet-fill: #183b670f;
   background: none;
@@ -12,7 +12,7 @@ html[data-ui-liquid='on'] div[data-sheet-entry] {
 }
 html:is(.dark, [data-theme='graphite_night'])[data-ui-liquid='on'] [data-sheet-entry] {
   --sheet-dim: #01081455;
-  --sheet-glass: #13294796;
+  --sheet-glass: #13294790;
   --sheet-line: #d3edff2b;
   --sheet-fill: #d8ecff18;
 }
@@ -33,6 +33,23 @@ html[data-ui-liquid='on'] div[data-sheet-entry] > [role='dialog'] {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+/* Place the live backdrop on the same surface as the animated outline.
+   A clipping ancestor would isolate the blur until the very last frame.
+   Search alone resizes its edge independently of the fixed input line. */
+html[data-ui-liquid='on'] div[data-sheet-entry]:not([data-sheet-entry='search']) > [role='dialog'],
+html[data-ui-liquid='on'] .home-search-optic::before {
+  background: var(--lg-reflection), var(--sheet-glass);
+  box-shadow: var(--lg-control-shadow), 0 12px 32px #10284c21;
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(18px) saturate(1.35);
+}
+.home-search-optic::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -2;
+}
 .glass-sheet-optic {
   --glass-tint: var(--lg-fog);
   position: absolute;
@@ -43,10 +60,13 @@ html[data-ui-liquid='on'] div[data-sheet-entry] > [role='dialog'] {
   isolation: isolate;
   border-radius: inherit;
   pointer-events: none;
-  background: var(--lg-reflection), var(--sheet-glass);
-  box-shadow: var(--lg-control-shadow);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  backdrop-filter: blur(22px) saturate(1.4);
+}
+/* The kit can finish on any frame. Blend its refraction into the live
+   material instead of replacing the entire background when it does. */
+.glass-sheet-optic > canvas { opacity: 0; }
+.glass-sheet-optic[data-glass-ready] > canvas { opacity: .32; }
+@media (prefers-reduced-motion: no-preference) {
+  .glass-sheet-optic > canvas { transition: opacity .14s ease-out; }
 }
 html[data-ui-liquid='on'] [data-sheet-entry][data-lg-opening='out'] {
   touch-action: none;
@@ -77,7 +97,7 @@ html[data-ui-liquid='on'] [data-sheet-entry][data-lg-opening='out'] > [role='dia
 }
 [data-pulling] .glass-sheet-grip { cursor: grabbing; }
 [data-pulling] .glass-sheet-grip::before { opacity: .56; }
-[data-lg-opening] .glass-sheet-grip { opacity: 0; pointer-events: none; }
+[data-lg-opening] .glass-sheet-grip { pointer-events: none; }
 [data-search-edge='top'] .glass-sheet-grip { height: 13px; }
 [data-search-edge='top'] .glass-sheet-grip::before { margin-top: 4px; }
 html[data-ui-liquid='on'] .home-notice-panel {
@@ -99,6 +119,14 @@ html[data-ui-liquid='on'] [data-sheet-entry] [role='dialog'] .sheet-dismiss {
   color: var(--lg-control-ink);
   background: var(--sheet-fill);
   box-shadow: inset 0 1px 1px var(--lg-rim), 0 1px 2px #14396414;
+}
+html[data-ui-liquid='on'] [data-sheet-entry] [role='dialog'][tabindex='-1']:focus,
+html[data-ui-liquid='on'] [data-sheet-entry] [role='dialog'] .sheet-dismiss:focus {
+  outline: none;
+}
+html[data-ui-liquid='on'] [data-sheet-entry] [role='dialog'] .sheet-dismiss:focus-visible {
+  outline: 2px solid var(--lg-dock-active);
+  outline-offset: -3px;
 }
 html[data-ui-liquid='on'] .home-notice-panel .home-notice-head {
   padding: 10px 12px 10px 20px;
@@ -181,12 +209,15 @@ html[data-ui-liquid='on'] .weather-hourly > div { overscroll-behavior-x: contain
   .glass-sheet-optic ~ * .sheet-dismiss { transition: scale .28s var(--lg-ease-spring); }
   .glass-sheet-optic ~ * .sheet-dismiss:active { scale: .88; }
 }
-html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] :is(.glass-sheet-shade,.glass-sheet-optic) {
+html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] .glass-sheet-shade {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] .glass-sheet-optic {
+html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] div[data-sheet-entry]:not([data-sheet-entry='search']) > [role='dialog'],
+html[data-ui-liquid='on'][data-ui-liquid-perf='balanced'] .home-search-optic::before {
   background: var(--lg-dock-still);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* 周选择器贴近触点。数字位置固定，保留本地化的完整按钮名称。 */
@@ -203,6 +234,11 @@ html[data-ui-liquid='on'] .ios26-select-overlay[data-sheet-entry] {
   --ios-select-panel: transparent;
   --ios-select-active: var(--lg-dock-active);
   --ios-select-text: var(--lg-control-ink);
+}
+html[data-ui-liquid='on'] .ios26-select-overlay[data-picker-up] {
+  align-items: flex-end;
+  padding-top: max(12px, var(--app-safe-top, 0px));
+  padding-bottom: clamp(max(12px, var(--ios-select-safe-bottom)), var(--picker-bottom, 0px), 35vh);
 }
 html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-sheet {
   position: relative;
@@ -242,8 +278,22 @@ html[data-ui-liquid='on'] [data-sheet-entry='choices'] .value-grid .ios26-select
   background: var(--ios-select-active);
   box-shadow: inset 0 1px 2px var(--lg-rim), 0 3px 8px var(--lg-press);
 }
-html[data-ui-liquid='on'] [data-sheet-entry='choices'] .value-grid .is-active .ios26-select-item-label {
+html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-item.is-active .ios26-select-item-label {
   color: var(--ios-select-active-text);
+}
+html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-list {
+  scrollbar-width: none;
+  scroll-padding-block: 6px;
+}
+html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-list::-webkit-scrollbar { display: none; }
+html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-list:not(.value-grid) .ios26-select-item {
+  min-height: 44px;
+  border: none;
+  border-radius: 22px;
+  box-shadow: none;
+}
+html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-list:not(.value-grid) .ios26-select-item:not(.is-active):is(:hover, :active) {
+  --ios-select-item: var(--sheet-fill);
 }
 html[data-ui-liquid='on'] [data-sheet-entry='choices'] .ios26-select-sheet button:focus-visible {
   outline: 2px solid var(--lg-dock-active);

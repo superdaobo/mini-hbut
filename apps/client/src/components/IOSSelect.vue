@@ -107,17 +107,17 @@ const visibleOptions = computed(() => {
   return options
 })
 
-const moveInGrid = (event) => {
-  if (!grid.value || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+const moveInChoices = (event) => {
+  if (!pickerMotion?.value.onEnter || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
   const list = event.currentTarget
   const buttons = Array.from(list.querySelectorAll('button'))
   const index = buttons.indexOf(event.target)
   if (index < 0) return
-  const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length
-  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key]
-  if (!step) return
+  const columns = grid.value ? getComputedStyle(list).gridTemplateColumns.split(' ').length : 1
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns, Home: 1, End: -1 }[event.key]
   event.preventDefault()
-  let next = index + step
+  let next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : index + step
   while (buttons[next]?.disabled) next += step
   buttons[next]?.focus()
 }
@@ -273,7 +273,7 @@ onBeforeUnmount(() => {
           <GlassSheetFace v-if="pickerMotion?.onEnter" />
           <div v-else class="ios26-select-handle" />
           <div class="ios26-select-title">{{ dialogTitle }}</div>
-          <div class="ios26-select-list" :class="{ 'value-grid': grid }" @keydown="moveInGrid">
+          <div class="ios26-select-list" :class="{ 'value-grid': grid }" @keydown="moveInChoices">
             <button
               v-for="option in visibleOptions"
               :key="option.key"

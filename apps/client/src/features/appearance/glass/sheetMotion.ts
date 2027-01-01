@@ -114,6 +114,9 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       const sizing = isSearch ? observeSearchSize(el, button ?? undefined, settings.motionScale) : undefined
       if (entry === 'choices' && button) {
         const bounds = button.getBoundingClientRect()
+        const above = bounds.top + bounds.height / 2 > innerHeight / 2 && !panel.querySelector('.value-grid')
+        el.toggleAttribute('data-picker-up', above)
+        el.style.setProperty('--picker-bottom', innerHeight - bounds.bottom + 'px')
         el.style.setProperty('--picker-top', bounds.top + 'px')
         el.style.setProperty('--picker-right', innerWidth - bounds.right + 'px')
       }
@@ -151,7 +154,8 @@ export function useSheetMotion(resolveTrigger: (entry: string) => HTMLElement | 
       ? anchor
       : panel.querySelector<HTMLElement>('.home-search-field')?.getBoundingClientRect()
         ?? { left: sheet.left, top: sheet.top + 8, width: sheet.width, height: Math.min(sheet.height, 54) }
-    const { dx, dy, insets, radius } = sheetGeometry(start, sheet, el.classList.contains('is-pocket'))
+    const fromBottom = el.classList.contains('is-pocket') || el.hasAttribute('data-picker-up')
+    const { dx, dy, insets, radius } = sheetGeometry(start, sheet, fromBottom)
     const corner = getComputedStyle(panel).borderTopLeftRadius
     const open = 'inset(0px 0px 0px 0px round ' + corner + ')'
     const origin = 'inset(' + insets.map(n => n + 'px').join(' ') + ' round ' + Math.min(radius, 28) + 'px)'

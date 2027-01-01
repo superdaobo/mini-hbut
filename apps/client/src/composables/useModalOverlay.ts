@@ -32,7 +32,10 @@ function focusInside(panel: HTMLElement, event?: KeyboardEvent) {
   const candidates = Array.from(panel.querySelectorAll<HTMLElement>(focusable))
   const canTab = (el: HTMLElement) => el.tabIndex >= 0 && available(el)
   const first = candidates.find(canTab)
-  let target = first
+  // Focus a new glass dialog's title and context before offering its close
+  // action. The first Tab still reaches that action with a keyboard ring.
+  let target = !event && first?.matches('.sheet-dismiss') && panel.closest('[data-sheet-entry]')
+    ? undefined : first
   if (event) {
     const last = candidates.reverse().find(canTab)
     // 普通 Tab 保持浏览器的原生行为，只在边界或原焦点被移除时接管。
@@ -48,7 +51,12 @@ function focusInside(panel: HTMLElement, event?: KeyboardEvent) {
 }
 
 // 传入弹层或其内容的选择器才托管焦点，IOSSelect 等仍使用各自的键盘逻辑。
-export function useModalOverlay(open: Ref<boolean>, close = () => { open.value = false }, panelSelector?: string) {
+export function useModalOverlay(
+  open: Ref<boolean>,
+  close = () => { open.value = false },
+  panelSelector?: string,
+  fallbackFocus?: () => HTMLElement | null
+) {
   let unlock: (() => void) | undefined
   const release = () => {
     unlock?.()
@@ -78,6 +86,9 @@ export function useModalOverlay(open: Ref<boolean>, close = () => { open.value =
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      // A dragging control gets the first Escape. A second one closes its sheet.
+      if (event.key === 'Escape' && typeof HTMLElement !== 'undefined' &&
+          event.target instanceof HTMLElement && event.target.closest('[data-handles-escape]')) return
       if (event.key === 'Escape') return onBack(event)
       if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return
       if (panel?.isConnected && topLayer() === layer && !systemModalOpen()) focusInside(panel, event)
@@ -93,13 +104,15 @@ export function useModalOverlay(open: Ref<boolean>, close = () => { open.value =
       releaseBack()
       window.removeEventListener('hbu-overlay-back', onBack, true)
       window.removeEventListener('keydown', onKey, true)
-      if (!wasTop || open.value || !trigger || trigger === document.body) return
+      if (!wasTop || open.value || ((!trigger || trigger === document.body) && !fallbackFocus)) return
       queuePostFlushCb(() => {
         // 路由已切换、上层已替换或焦点已主动转移时，不抢回旧页面的焦点。
-        if (topLayer() !== parent || systemModalOpen() || !available(trigger)) return
+        if (topLayer() !== parent || systemModalOpen()) return
+        const destination = trigger && trigger !== document.body && available(trigger) ? trigger : fallbackFocus?.()
+        if (!destination || !available(destination)) return
         const active = document.activeElement
         if (active && active !== document.body && !panel?.contains(active)) return
-        trigger.focus({ preventScroll: true })
+        destination.focus({ preventScroll: true })
       })
     })
   }, { flush: 'sync', immediate: true })
