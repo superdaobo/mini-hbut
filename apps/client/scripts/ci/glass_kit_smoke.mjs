@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict'
+
+// The browser owns vertical panning and may cancel a horizontal gesture.
+// Send touch events through Chromium so it also generates compatibility clicks.
+async function swipe(page, track, from, to, during, cancel = false) {
+  const box = await track.boundingBox()
+  const session = await page.context().newCDPSession(page)
+  const touch = (type, x) => session.send('Input.dispatchTouchEvent', {
+    type, touchPoints: x === undefined ? [] : [{ x: box.x + x * box.width, y: box.y + box.height / 2 }]
+  })
+  try {
+    await touch('touchStart', from)
+    for (let i = 1; i <= 8; i++) await touch('touchMove', from + (to - from) * i / 8)
+    await during()
+    await touch(cancel ? 'touchCancel' : 'touchEnd')
+  } finally {
+    await session.detach()
+  }
+}
+
+// Exercise the actual shipped shaders on a demo account, independently of
+// the no-WebGL and reduced-transparency cases in liquid_material_smoke.
+export async function verifyGlassKit({ page, $, shot, settle, checkFit, tab }) {
+  // GlassLayer clears its ready flag briefly while switching capture mode.
+  // The actual controls must stay mounted and accessible through the switch.
+  const bar = $('.kit-dock [role=tablist]')
+  await $('.kit-dock [role=tablist][data-glass-ready]').waitFor()
+  const tabs = bar.getByRole('tab')
+  const initialBar = await bar.elementHandle()
+  assert.equal(await tabs.count(), 4)
+  await $('.home-search-pill[data-glass-ready]').waitFor()
+  await $('.home-weather-pill[data-glass-ready]').waitFor()
+  await $('.home-bell[data-glass-ready]').waitFor()
+  const settledBar = () => page.waitForFunction(() => {
+    const bar = document.querySelector('.kit-dock [data-glass-ready]')
+    return bar && !bar.hasAttribute('data-glass-moving')
+  })
+  await settledBar()
+  await shot('glass-home')
+  assert.equal(await $('.bottom-tab-bar').count(), 1)
+  assert.equal(await $('.bottom-tab-bar button').count(), 4)
+  const selected = async index => {
+    await page.waitForFunction(i => document.querySelectorAll('.kit-dock [role=tab]')[i]?.ariaSelected === 'true', index)
+    assert.ok(await initialBar.evaluate(el => el.isConnected), 'Switching tabs must preserve the same glass bar')
+    assert.equal(await tabs.nth(index).evaluate(el =>
+      document.getElementById(el.getAttribute('aria-controls'))?.getAttribute('aria-owns')), 'app-view-content')
+    assert.equal(await $('.kit-dock [tabindex="0"]').count(), 1)
+    await checkFit()
+  }
+  await selected(0)
+  const box = await bar.boundingBox()
+  assert.equal(box.height, 62)
+  const x = index => box.x + 8 + (box.width - 16) * (index + .5) / 4
+  const y = box.y + box.height / 2
+  for (const reason of ['Escape', 'blur', 'leave']) {
+    await page.mouse.move(x(1), y)
+    await page.mouse.down()
+    if (reason === 'leave') await page.mouse.move(x(1), box.y - 60, { steps: 4 })
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    if (reason === 'Escape') await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await settledBar()
+    await selected(0)
+  }
+  await page.mouse.move(x(0), y)
+  await page.mouse.down()
+  await page.mouse.move(x(1.4), y, { steps: 7 })
+  await page.waitForFunction(() => {
+    const lens = document.querySelector('.kit-dock [data-glass-moving] > canvas:last-child')
+    return lens?.width > 300 && Number(lens.style.opacity) > .8
+  })
+  await shot('glass-drag', true)
+  await page.mouse.move(x(1), y, { steps: 4 })
+  await page.mouse.up()
+  await $('.schedule-view').waitFor()
+  await selected(1)
+  const picker = $('.schedule-topbar .ios26-select-trigger')
+  await $('.schedule-topbar .menu-btn[data-glass-ready]').waitFor()
+  await $('.schedule-topbar .ios26-select-trigger[data-glass-ready]').waitFor()
+  await settle()
+  await settledBar()
+  await shot('glass-schedule')
+  const original = await picker.innerText()
+  await picker.click()
+  const week = $('.ios26-select-sheet').getByRole('button', { name: '第7周', exact: true })
+  await week.click()
+  await $('.ios26-select-sheet').waitFor({ state: 'hidden' })
+  assert.notEqual(await picker.innerText(), original)
+  const reset = $('.jump-current-glass button[data-glass-ready]')
+  await reset.waitFor()
+  const weekSettled = () => page.waitForFunction(() => {
+    const grid = document.querySelector('.timetable-container')
+    return grid && getComputedStyle(grid).opacity === '1' && !grid.getAnimations().length &&
+      !document.querySelector('.timetable-container[class*="-leave-"]')
+  })
+  await weekSettled()
+  await shot('glass-previous-week')
+  await reset.click()
+  await reset.waitFor({ state: 'hidden' })
+  assert.equal(await picker.innerText(), original)
+  await weekSettled()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await $('html.dark').waitFor()
+  await shot('glass-schedule-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await $('html.dark').waitFor({ state: 'hidden' })
+  await tab(2, '.notification-view')
+  await selected(2)
+  await $('.notification-view .header-pill[data-glass-ready]').waitFor()
+  await shot('glass-notifications')
+  await tab(3, '.me-view')
+  await selected(3)
+  await shot('glass-me')
+  await $('.app-shell[data-dock-underlap]').waitFor()
+  await $('.app-shell').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await $('.app-shell[data-dock-underlap]').waitFor({ state: 'hidden' })
+  await shot('glass-me-bottom')
+  await tab(0, '.dashboard-root')
+  await selected(0)
+  for (const [key, idx] of [['End', 3], ['ArrowLeft', 2], ['Home', 0]]) {
+    if (key === 'End') await tabs.first().focus()
+    await page.keyboard.press(key)
+    await page.waitForFunction(i => document.activeElement === document.querySelectorAll('.kit-dock [role=tab]')[i], idx)
+    await page.keyboard.press('Enter')
+    await selected(idx)
+    await settle()
+  }
+  await $('.dashboard-root').waitFor()
+  const panelMotion = await page.evaluateHandle(() => {
+    const phases = []
+    const watcher = new MutationObserver(records => {
+      for (const { target } of records) {
+        if (target.dataset.sheetEntry === 'search' && target.dataset.lgOpening) phases.push(target.dataset.lgOpening)
+      }
+    })
+    watcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-lg-opening'] })
+    return { phases, watcher }
+  })
+  await $('.home-search-pill').click()
+  await $('.home-search-sheet input').waitFor()
+  await settle()
+  await shot('glass-search')
+  await page.keyboard.press('Escape')
+  await $('.home-search-sheet').waitFor({ state: 'hidden' })
+  assert.deepEqual(await panelMotion.evaluate(({ phases, watcher }) => {
+    watcher.disconnect()
+    return phases
+  }), ['in', 'out'])
+  await panelMotion.dispose()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await $('html.dark').waitFor()
+  await shot('glass-dark')
+}
+
+export async function assertNoGlassRenderer(page) {
+  // Give the idle loader a chance to run, then check the network as well as the DOM.
+  await page.evaluate(() => new Promise(resolve => requestIdleCallback(() => resolve(true), { timeout: 900 })))
+  assert.equal(await page.locator('.kit-dock, [data-glass-host]').count(), 0)
+  assert.deepEqual(await page.evaluate(() => performance.getEntriesByType('resource')
+    .map(entry => entry.name).filter(name => /\/renderer-[\w-]+\.(js|css)$/.test(name))), [])
+}
+
+export async function verifyLowMemory({ page, $, settle, waitForTheme, checkFit, shot }) {
+  await waitForTheme('liquid-glass', true)
+  const dock = $('.bottom-tab-bar')
+  const items = dock.locator('.tab-item')
+  assert.equal(await items.count(), 4)
+  await assertNoGlassRenderer(page)
+  const search = $('.home-search-pill')
+  assert.equal(await search.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+  assert.equal(await search.evaluate(el => getComputedStyle(el).color), 'rgb(19, 47, 86)')
+  await shot('glass-mobile-lightweight')
+  const dragging = () => $('.is-liquid-dragging .tab-liquid-lens-body').waitFor()
+  await swipe(page, dock, 1 / 8, 3 / 8, dragging, true)
+  await settle()
+  assert.equal(await items.first().getAttribute('aria-current'), 'page')
+  await swipe(page, dock, 1 / 8, 3 / 8, dragging)
+  await $('.schedule-view').waitFor()
+  await settle()
+  await items.first().tap()
+  await $('.dashboard-root').waitFor()
+  await settle()
+  await checkFit()
+  await assertNoGlassRenderer(page)
+}
+
+export async function verifyGlassChoices({ page, $, settle, checkFit, shot, tab, waitForHome }) {
+  const choices = $('.pocket-switch [role=radiogroup]')
+  await choices.locator('canvas').waitFor({ state: 'attached' })
+  const first = choices.getByRole('radio').first()
+  await first.focus()
+  await page.keyboard.press('ArrowRight')
+  await $('.dayline').waitFor()
+  await settle()
+  await page.keyboard.press('Home')
+  await $('.home-quick-list').waitFor()
+  await settle()
+  await swipe(page, choices, 1 / 6, 5 / 6, () => shot('glass-choices-drag', true))
+  await $('.home-all-features').waitFor()
+  await first.click()
+  await $('.home-quick-list').waitFor()
+  const sky = () => $('.dashboard-root').evaluate(el => el.style.getPropertyValue('--home-sky'))
+  const day = await sky()
+  assert.ok(day)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await $('html.dark').waitFor()
+  await page.waitForFunction(value => document.querySelector('.dashboard-root').style.getPropertyValue('--home-sky') !== value, day)
+  await settle()
+  const night = await sky()
+  assert.ok(night)
+  await tab(3, '.me-view')
+  await tab(0, '.dashboard-root')
+  assert.equal(await sky(), night)
+  await shot('glass-night-return')
+  for (const [index, view] of ['.grade-view', '.exam-page'].entries()) {
+    await $('.home-quick-list > *').nth(index).click()
+    const back = $(view + ' header button').first()
+    await $(view + ' header button[data-glass-ready]').first().waitFor()
+    if (index === 0) await $('.grade-tab-bar canvas').waitFor({ state: 'attached' })
+    await settle()
+    const top = (await back.boundingBox()).y
+    await $('.app-shell').evaluate(el => { el.scrollTop = 290 })
+    await $(view + ' header[data-scroll-edge]').waitFor()
+    await settle()
+    assert.ok(Math.abs((await back.boundingBox()).y - top) <= 1)
+    await checkFit()
+    await back.click()
+    await waitForHome()
+    await settle()
+    assert.equal(await sky(), night)
+  }
+}

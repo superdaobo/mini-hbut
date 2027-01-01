@@ -7,7 +7,7 @@ const at = '2026-12-11T10:07:00+08:00'
 
 async function dockBox({ $, page }) {
   const box = await $(dock).boundingBox()
-  const tabs = await $(dock + ' .tab-item').evaluateAll(items => items.map(el => el.getBoundingClientRect().height))
+  const tabs = await $(dock + ' :is(.tab-item, [role=tab])').evaluateAll(items => items.map(el => el.getBoundingClientRect().height))
   assert.equal(tabs.length, 4)
   assert.ok(tabs.every(n => n >= 44), 'keep all four touch targets')
   return { height: box.height, inset: page.viewportSize().height - box.y - box.height }
@@ -26,7 +26,7 @@ async function checkProfile(tools, glass) {
     await $(menu).first().waitFor()
     await settle()
   }
-  const pill = glass ? '.tab-liquid-pill-body' : '.tab-item.active'
+  const pill = glass ? ':is(.tab-liquid-pill-body, [data-glass-highlight])' : '.tab-item.active'
   const capsule = () => $(dock + ' ' + pill).evaluate(el => getComputedStyle(el).boxShadow)
   const select = async (group, value) => {
     const option = $('[data-' + group + '-option="' + value + '"]')
