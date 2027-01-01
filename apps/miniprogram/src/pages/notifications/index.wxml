@@ -3,12 +3,12 @@
   <view class="card">
     <navigator class="entry" wx:for="{{notices}}" wx:key="key" url="/pages/notice/index?key={{item.key}}">
       <view class="edition">
-        <text>Mini-HBUT {{item.key}}</text>
+        <text>{{read[index] ? '已读' : '未读'}} · Mini-HBUT {{item.key}}</text>
         <text>{{item.updatedAt}}</text>
       </view>
       <view class="name">{{item.title}}<view class="arrow"></view></view>
       <view class="summary">{{item.summary}}</view>
     </navigator>
   </view>
-  <view class="footnote">内容摘自 Mini-HBUT 公开发布说明，随小程序版本更新。</view>
+  <view class="footnote">阅读标记仅保存在本机。内容摘自 Mini-HBUT 公开发布说明，随小程序版本更新。</view>
 </view>

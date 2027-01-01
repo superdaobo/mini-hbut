@@ -6,7 +6,7 @@ import { createContext, runInContext } from 'node:vm'
 import { build, pages, root } from './build.mjs'
 
 // 隔离测试只允许在 VM 内替换关闭态地址，构建产物保持原样。
-export function launch(wx = {}, enableLink = false) {
+export function launch(wx = {}, enableLink = false, enableAcademic = false) {
   const context = createContext({
     wx, setTimeout, clearTimeout,
     App(options) { context.app = options },
@@ -16,6 +16,7 @@ export function launch(wx = {}, enableLink = false) {
     let code = readFileSync(join(root, 'dist/miniprogram', name + '.js'), 'utf8')
     if (enableLink && name === 'services/link') {
       code = code.replace("const origin = ''", "const origin = 'https://test.invalid'")
+      if (enableAcademic) code = code.replace('const academicEnabled = false', 'const academicEnabled = true')
     }
     return runInContext('(function(){' + code + '\n})()', context, { filename: name, timeout: 1000 })
   }
@@ -24,10 +25,11 @@ export function launch(wx = {}, enableLink = false) {
     assert.ok(services.has(key), '未声明的依赖 ' + key)
     return services.get(key)
   }
-  for (const name of ['public', 'page', 'link', 'qr']) {
+  for (const name of ['public', 'page', 'link', 'qr', 'reading', 'academic', 'academic-page']) {
     context.module = { exports: {} }
     run('services/' + name)
     services.set('../../services/' + name, context.module.exports)
+    services.set('./' + name, context.module.exports)
   }
   run('app')
   assert.ok(context.app)
@@ -55,6 +57,7 @@ export function smoke() {
   assert.ok(home.data.links.length && me.data.links.length)
   assert.ok(list.data.notices.length)
   assert.equal(home.data.featured.key, list.data.notices[0].key)
+  for (const route of pages.slice(4)) assert.match(open(route).data.info, /未开放/)
   for (const { key, title } of list.data.notices) {
     assert.equal(open(pages[3], { key }).data.notice.title, title)
   }

@@ -1,16 +1,23 @@
 const { download } = require('../../services/public')
 const { syncFontSize, copyLink } = require('../../services/page')
-const { login, choices, describe, configured, message, unavailable } = require('../../services/link')
+const {
+  login, choices, describe, configured, message, unavailable, academicEnabled, isSignedOut, setSignedOut
+} = require('../../services/link')
 const paint = require('../../services/qr')
+const { read, summary } = require('../../services/academic')
 
-const empty = { status: {}, digits: '', qr: false, suffix: '', deadline: '', info: '', busy: false }
+const empty = { status: {}, digits: '', qr: false, suffix: '', deadline: '', info: '', busy: false, sync: [] }
 
 Page({
-  data: { ...empty, links: [download], choices, configured, selected: [] },
+  data: { ...empty, links: [download], choices, configured, academicEnabled, selected: [] },
   onLoad() {
     this.generation = 0
     this.network = event => {
-      if (!event.isConnected || !this.visible || this.loggedOut) return
+      if (!this.visible || isSignedOut()) return
+      if (!event.isConnected) {
+        this.reset()
+        return this.setData({ ...empty, selected: [], info: message('offline') })
+      }
       if (this.data.busy) this.reconnected = true
       else this.refresh()
     }
@@ -22,7 +29,8 @@ Page({
     syncFontSize.call(this)
     this.visible = true
     if (!configured) return this.setData({ info: unavailable })
-    if (!this.loggedOut) return this.refresh()
+    if (!isSignedOut()) return this.refresh()
+    this.setData({ info: message('signed_out') })
   },
   onHide() {
     this.visible = false
@@ -41,8 +49,28 @@ Page({
   },
   refresh() {
     if (!configured || !this.visible || this.data.busy) return
-    this.loggedOut = false
+    setSignedOut(false)
     return this.run('status')
+  },
+  async checkSync() {
+    if (!academicEnabled || !this.visible || this.data.busy || !this.current || this.current.state !== 'linked') return
+    const generation = ++this.generation
+    const active = () => generation === this.generation
+    const previous = this.current
+    clearTimeout(this.timer)
+    this.setData({ ...empty, busy: true })
+    try {
+      const result = await read(this.session, previous, ['schedule', 'exams'], active)
+      if (!active()) return
+      const sync = result.map(({ key, label, item }) => ({ label, ...summary(key, item) }))
+      this.current = result[0].status
+      this.setData({ ...empty, status: describe(this.current), sync })
+      this.timer = setTimeout(() => this.refresh(), 60000)
+    } catch (reason) {
+      if (!active()) return
+      this.reset()
+      this.setData({ ...empty, info: message(reason) })
+    }
   },
   select(event) {
     this.setData({ selected: choices.filter(item => event.detail.value.includes(item.key)).map(item => item.key) })
@@ -72,7 +100,7 @@ Page({
   logout() {
     if (!this.session || this.data.busy || !this.visible) return
     // 先停止自动登录，切后台或服务端回包丢失也要尊重本次退出。
-    this.loggedOut = true
+    setSignedOut(true)
     return this.run('logout')
   },
   async run(path, payload, retry = true) {
@@ -89,7 +117,7 @@ Page({
       if (generation !== this.generation) return
       if (path === 'unlink' || path === 'logout') {
         this.reset()
-        this.loggedOut = path === 'logout'
+        setSignedOut(path === 'logout')
         this.setData({ ...empty, selected: [], status: describe(result) })
         return
       }
@@ -105,7 +133,7 @@ Page({
       }
       this.setData({ ...empty, info: message(reason), selected: [] })
       // 会话失效后只恢复查询，绝不自动重放配对、撤销或解绑。
-      if (retry && (reason === 'invalid_session' || recovered)) return this.run('status', {}, false)
+      if (!isSignedOut() && retry && (reason === 'invalid_session' || recovered)) return this.run('status', {}, false)
     }
   },
   showResult(result, started) {

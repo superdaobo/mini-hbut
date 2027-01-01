@@ -19,7 +19,8 @@ function compile(name, args) {
 }
 
 const bundle = build()
-compile('wcsc', ['-lc', './app.wxss'])
+const styles = compile('wcsc', ['-lc', './app.wxss'])
+assert.match(styles, /prefers-color-scheme/)
 const templates = [...bundle.keys()].filter(name => name.endsWith('.wxml')).map(name => './' + name)
 const code = compile('wcc', templates)
 const runtime = createContext({
@@ -54,7 +55,9 @@ function render(route, query, state) {
     if (node.tag === 'wx-button') {
       assert.equal(typeof page[node.attr.bindtap], 'function')
     }
-    if (node.tag === 'wx-checkbox-group') assert.equal(typeof page[node.attr.bindchange], 'function')
+    if (['wx-checkbox-group', 'wx-picker', 'wx-switch'].includes(node.tag)) {
+      assert.equal(typeof page[node.attr.bindchange], 'function')
+    }
     if (node.tag === 'wx-button' && node.attr.bindtap === 'copyLink') {
       const index = node.attr['data-index']
       copied = undefined
@@ -90,8 +93,30 @@ assert.match(qr.text, /abcd/)
 const linked = render(pages[2], {}, { status: { linked: true, account: '1***2', range: '课表' } })
 assert.match(linked.text, /解除关联/)
 assert.doesNotMatch(linked.text, /获取数字码/)
-assert.deepEqual(me.urls, ['/pages/home/index'])
-assert.deepEqual(home.urls, ['/pages/notifications/index', list.urls[0]])
+assert.deepEqual(me.urls, ['/pages/grades/index', '/pages/home/index'])
+assert.deepEqual(home.urls, ['/pages/me/index', '/pages/schedule/index', '/pages/exams/index', '/pages/notifications/index', list.urls[0]])
+assert.doesNotMatch(home.text, /成绩|绩点|GPA|score|grades/i)
+for (const path of pages.slice(4)) assert.match(render(path).text, /尚未配置/)
+const sync = { info: '', refreshed: '时间未知', synced: '时间未知', fontSize: 26 }
+const timetable = render(pages[4], {}, {
+  ...sync, week: 2, last: 5, expanded: 0, rows: [{ index: 0, name: '合成课', detail: '第 2、5 周' }]
+})
+assert.match(timetable.text, /第 2、5 周/)
+assert.match(timetable.text, /教务刷新/)
+assert.match(timetable.text, /云端同步/)
+const exams = render(pages[5], {}, {
+  ...sync, terms: ['2026-2027-1'], term: '2026-2027-1', rows: [{ index: 0, name: '合成考试' }]
+})
+assert.match(exams.text, /合成考试/)
+assert.match(exams.text, /按考试日期推算/)
+const marks = { ...sync, eligible: true, rows: [{ index: 0, name: '合成分数', score: '0' }] }
+assert.doesNotMatch(render(pages[6], {}, marks).text, /合成分数/)
+assert.match(render(pages[6], {}, { ...marks, enabled: true }).text, /成绩 · 0/)
+assert.match(render(pages[1], {}, { read: [true] }).text, /已读/)
+assert.match(render(pages[2], {}, {
+  status: { linked: true, canCheckSync: true }, academicEnabled: true,
+  sync: [{ label: '考试', info: '本期暂无考试。' }]
+}).text, /本期暂无考试/)
 assert.equal(list.urls.length, list.data.notices.length)
 for (const [i, notice] of list.data.notices.entries()) {
   assert.equal(list.urls[i], '/pages/notice/index?key=' + notice.key)
