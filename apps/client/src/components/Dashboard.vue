@@ -803,6 +803,7 @@ const noticeSummary = (notice) => notice?.summary || stripMarkdown(notice?.conte
 // #1445：首页搜索浮层聚合与快捷键收敛至 useDashboardSearch
 const {
   showHomeSearch,
+  pickedResult,
   homeSearchQuery,
   homeSearchInputRef,
   homeSearchOverlayRef,
@@ -864,6 +865,15 @@ const chooseAnswerChip = (chip) => {
   }
   homeSearchQuery.value = chip.label
   homeSearchInputRef.value?.blur()
+}
+
+const scrollSearchSuggestions = (event) => {
+  if (!liquid.active || event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return
+  const rail = event.currentTarget
+  if (rail.scrollWidth <= rail.clientWidth) return
+  const before = rail.scrollLeft
+  rail.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1)
+  if (rail.scrollLeft !== before) event.preventDefault()
 }
 
 const openFocusItem = (item) => {

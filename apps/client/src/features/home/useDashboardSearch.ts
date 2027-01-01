@@ -54,9 +54,11 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const homeSearchOverlayRef = ref<HTMLElement | null>(null)
   const homeSearchContentRef = ref<HTMLElement | null>(null)
   const homeSearchHasQuery = computed(() => homeSearchQuery.value.trim().length > 0)
+  const pickedResult = ref('')
 
   useVisualViewportInsets(homeSearchOverlayRef)
   watch(homeSearchQuery, () => {
+    pickedResult.value = ''
     // A previous long result list should never hide the next direct answer.
     if (homeSearchContentRef.value) homeSearchContentRef.value.scrollTop = 0
   }, { flush: 'post' })
@@ -91,10 +93,11 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const openHomeSearch = async () => {
     showHomeSearch.value = true
     await nextTick()
-    homeSearchInputRef.value?.focus?.()
+    homeSearchInputRef.value?.focus?.({ preventScroll: true })
   }
 
   const closeHomeSearch = () => {
+    pickedResult.value = ''
     showHomeSearch.value = false
     homeSearchQuery.value = ''
   }
@@ -105,7 +108,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const clearHomeSearchQuery = async () => {
     homeSearchQuery.value = ''
     await nextTick()
-    homeSearchInputRef.value?.focus?.()
+    homeSearchInputRef.value?.focus?.({ preventScroll: true })
   }
 
   const getHomeSearchItemIcon = (item: any) =>
@@ -138,7 +141,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
     if (homeSearchHasQuery.value) selectHomeSearchItem(firstResult)
   }
 
-  const handleHomeSearchKeydown = (event: KeyboardEvent, answer?: HomeAnswer | null) => {
+  const handleHomeSearchKeydown = (event: KeyboardEvent, answer?: HomeAnswer | null, browseResults = false) => {
     // 中文输入法确认候选词时会发送 Enter，不能同时跳转。
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
@@ -146,8 +149,28 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
       closeHomeSearch()
       return
     }
+    const results = homeSearchContentRef.value
+    if (browseResults && results && (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+        !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      // 保留输入法和光标，只移动候选项。成绩可见性和计划按钮仍用 Tab 访问。
+      const items = Array.from(results.querySelectorAll<HTMLElement>('.answer-open, .home-search-item'))
+      if (!items.length) return
+      event.preventDefault()
+      const index = items.findIndex(row => row.id === pickedResult.value)
+      const next = event.key === 'ArrowDown'
+        ? (index + 1) % items.length
+        : (index < 1 ? items.length - 1 : index - 1)
+      pickedResult.value = items[next].id
+      items[next].scrollIntoView({ block: 'nearest' })
+      return
+    }
     if (event.key === 'Enter') {
       event.preventDefault()
+      const selected = results?.querySelector<HTMLButtonElement>('.answer-open[data-picked], .home-search-item[data-picked]')
+      if (selected && selected.id === pickedResult.value) {
+        selected.click()
+        return
+      }
       if (answer?.target && homeSearchHasQuery.value) {
         selectHomeSearchItem(answer, answer.taskList)
         return
@@ -158,6 +181,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
 
   return {
     showHomeSearch,
+    pickedResult,
     homeSearchQuery,
     homeSearchInputRef,
     homeSearchOverlayRef,

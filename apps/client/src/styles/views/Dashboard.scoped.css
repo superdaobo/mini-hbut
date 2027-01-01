@@ -65,6 +65,11 @@
 }
 .home-search-overlay.is-pocket .home-search-content { max-height: none; }
 .home-search-content .home-answer:last-child { margin-bottom: 0; }
+.home-search-content :deep([data-picked]) {
+  outline: 2px solid var(--ui-primary, #1256c5);
+  outline-offset: -2px;
+  border-radius: 14px;
+}
 
 .dashboard-root {
   padding-bottom: 80px;

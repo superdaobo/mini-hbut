@@ -303,6 +303,9 @@
                 <input
                   ref="homeSearchInputRef"
                   v-model="homeSearchQuery"
+                  aria-controls="home-search-results"
+                  :aria-activedescendant="pickedResult || undefined"
+                  @blur="pickedResult = ''"
                   :aria-label="t('home.search.aria')"
                   class="home-search-editor w-full bg-gray-50 rounded-2xl py-3 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100 text-gray-800"
                   :class="homeSearchQuery ? 'pr-9' : 'pr-2'"
@@ -310,7 +313,7 @@
                   type="search"
                   enterkeyhint="search"
                   autocomplete="off"
-                  @keydown="handleHomeSearchKeydown($event, homeAnswer)"
+                  @keydown="handleHomeSearchKeydown($event, homeAnswer, liquid.active)"
                 />
                 <button
                   v-if="homeSearchQuery"
@@ -334,10 +337,10 @@
             </div>
           </div>
 
-          <div ref="homeSearchContentRef" class="home-search-content max-h-[68vh] overflow-y-auto px-4 py-4">
+          <div id="home-search-results" ref="homeSearchContentRef" class="home-search-content max-h-[68vh] overflow-y-auto px-4 py-4">
             <div class="home-search-results">
             <div v-if="!homeSearchHasQuery && (answerChips.length || ((pocketMode || liquid.active) && extraShortcuts.length))" class="home-answer-chips"
-                 role="group" :aria-label="t('home.answer.ask')">
+                 role="group" :aria-label="t('home.answer.ask')" @wheel="scrollSearchSuggestions">
               <button v-for="chip in answerChips" :data-lg-touch="liquid.active ? undefined : ''" :key="chip.id" type="button"
                       :class="{ 'is-context': chip.id === 'agenda-question' }"
                       @click="chooseAnswerChip(chip)">
@@ -350,12 +353,15 @@
               </template>
             </div>
             <HomeSearchAnswer v-if="homeAnswer" :answer="homeAnswer" :query="homeSearchQuery"
+                              :picked="pickedResult === 'home-answer-open'"
                               @open="selectHomeSearchItem(homeAnswer, homeAnswer.taskList)" @plan="openStudyPlan" />
             <div v-if="searchDisplaySections.length" class="space-y-5">
-              <section v-for="section in searchDisplaySections" :key="section.title" class="space-y-2">
+              <section v-for="(section, group) in searchDisplaySections" :key="section.title" class="space-y-2">
                 <p class="text-xs font-semibold text-gray-400 px-1">{{ section.title }}</p>
                 <button
-                  v-for="item in section.items"
+                  v-for="(item, index) in section.items"
+                  :id="'search-hit-' + group + '-' + index"
+                  :data-picked="pickedResult === 'search-hit-' + group + '-' + index ? '' : undefined"
                   :key="`${item.type}:${item.id}`"
                   class="home-search-item w-full flex items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-gray-50 transition-colors"
                   type="button"

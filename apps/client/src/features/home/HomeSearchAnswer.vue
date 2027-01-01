@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type { HomeAnswer } from './homeAnswers'
 import { useLocale } from '../../utils/app_i18n'
 
-const props = defineProps<{ answer: HomeAnswer; query: string }>()
+const props = defineProps<{ answer: HomeAnswer; query: string; picked?: boolean }>()
 defineEmits<{ open: []; plan: [value: NonNullable<HomeAnswer['plan']>] }>()
 const { t } = useLocale()
 const reveal = ref(false)
@@ -33,7 +33,7 @@ onUnmounted(() => {
         {{ t(reveal ? 'notify.recent.hideScores' : 'notify.recent.showScores') }}
       </button>
     </div>
-    <button type="button" class="answer-open" @click="$emit('open')">
+    <button type="button" class="answer-open" id="home-answer-open" :data-picked="picked ? '' : undefined" @click="$emit('open')">
       <span v-for="(row, index) in answer.rows" :key="index" class="answer-line">
         <span class="answer-course">
           <strong>{{ row.label }}</strong>
