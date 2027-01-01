@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useLiquidGlassState, useUiSettings } from './utils/ui_settings'
-import UpdateDialog from './components/UpdateDialog.vue'
 import AnnouncementDetailModal from './components/AnnouncementDetailModal.vue'
 import { useAnnouncementModalNavigation } from './app/composables/useAnnouncementModalNavigation'
 import Toast from './components/Toast.vue'
@@ -23,6 +22,9 @@ import { dockIcons } from './features/appearance/glass/dockIcons'
 import { LIQUID_TAB_KEYS, useLiquidDockPhysics } from './composables/useLiquidDockPhysics'
 import { attachPressLight } from './features/appearance/pressLight'
 import { mountLiquidGlassLensFilters, syncLiquidGlassLensFilters, unmountLiquidGlassLensFilters } from './utils/liquid_glass_lens'
+
+// 更新弹窗只在已有更新或用户主动检查时挂载，不随首屏下载。
+const UpdateDialog = defineAsyncComponent(() => import('./components/UpdateDialog.vue'))
 
 // #773：响应式 locale + t，供底部 TabBar 标签使用（语言切换即时生效）
 const { t: tLocale } = useLocale()

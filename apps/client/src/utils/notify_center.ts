@@ -20,20 +20,7 @@ import {
   toSafeText,
   writeJSON
 } from './notify_center_util.js'
-import {
-  emitSnapshotUpdate,
-  isSchoolInboxItemRead,
-  readSchoolInboxState,
-  refreshScheduleSilently,
-  checkGrades,
-  checkExams,
-  checkElectricity,
-  checkClassReminder,
-  checkSchoolInbox,
-  checkChaoxingInbox,
-  sendQueuedNotifications,
-  syncWidgetData
-} from './notify_center_checks.js'
+import { isSchoolInboxItemRead, readSchoolInboxState } from './notify_center_inbox'
 import { reconcileLocalReminders } from './local_reminder_scheduler'
 
 export interface NotificationSettings extends Record<string, unknown> {
@@ -173,6 +160,13 @@ export const runNotificationCheck = async (
       notifications: { queued: 0, sent: 0, items: [] }
     }
   }
+
+  // 只读通知快照时无需加载所有检查器。等待分包期间可能已切号或停止轮询。
+  const {
+    emitSnapshotUpdate, refreshScheduleSilently, checkGrades, checkExams, checkElectricity,
+    checkClassReminder, checkSchoolInbox, checkChaoxingInbox, sendQueuedNotifications, syncWidgetData
+  } = await import('./notify_center_checks.js')
+  if (!isCurrent()) return null
 
   const queue: Array<{ title?: unknown; body?: unknown; targetView?: unknown }> = []
   pushDebugLog('Notify', `开始通知检查 reason=${reason} priority=${priority} launch=${launchCheck ? '1' : '0'}`, 'info')
