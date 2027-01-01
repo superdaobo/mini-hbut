@@ -150,7 +150,9 @@ watch([apart, () => slots.value.length], ([out], [wasOut], cleanup) => {
   content: '';
   position: absolute;
   inset: 3px;
-  background: var(--lg-reflection), var(--search-fill);
+  /* The small moving drops need just one highlight. Four colour stops
+     can stall a cold compositor the first time a drop starts to scale. */
+  background: linear-gradient(140deg, #ffffff3a, #ffffff0c), var(--search-fill);
   border-radius: inherit;
   box-shadow: inset 0 1px 1px var(--lg-light), inset 0 -1px 1px var(--lg-rim), 0 2px 5px #12284b14;
 }
