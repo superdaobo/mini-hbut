@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { onDeactivated, useTemplateRef } from 'vue'
+import { onDeactivated, ref, useTemplateRef, watch } from 'vue'
 import { useSwitchGesture } from './useSwitchGesture'
 
 const props = defineProps<{ label: string; checked: boolean; disabled?: boolean }>()
 const emit = defineEmits<{ change: [checked: boolean] }>()
 const input = useTemplateRef<HTMLInputElement>('input')
 const { position, cancel, events } = useSwitchGesture(input, props, checked => emit('change', checked))
-onDeactivated(cancel)
+const gliding = ref(false)
+watch(() => props.checked, () => { gliding.value = true })
+onDeactivated(() => { cancel(); gliding.value = false })
 </script>
 
 <template>
@@ -14,10 +16,11 @@ onDeactivated(cancel)
     <input
       ref="input" type="checkbox" role="switch"
       :aria-label="label" :checked="checked" :disabled="disabled"
+      :data-handles-escape="position === null ? undefined : ''"
       v-on="events"
     >
     <span class="rail" aria-hidden="true" :style="{ '--progress': position ?? Number(checked) }">
-      <span class="lens"></span>
+      <span class="lens" :class="{ gliding }" @animationend="gliding = false" @animationcancel="gliding = false"></span>
     </span>
   </span>
 </template>
@@ -61,8 +64,8 @@ input:focus-visible + .rail { outline: 2px solid var(--lg-dock-active, #0051c6);
   height: 30px;
   border-radius: 99px;
   pointer-events: none;
-  background: #78879e66;
-  box-shadow: inset 0 1px 3px #15274736, 0 1px 1px var(--lg-light, #fff8);
+  background: linear-gradient(#37618c14, #f0fbff12), #78879e66;
+  box-shadow: inset 0 1px 3px #15274736, inset 0 -1px 1px #e2f4ff44, 0 1px 1px var(--lg-light, #fff8);
 }
 
 .rail::before, .lens {
@@ -74,7 +77,7 @@ input:focus-visible + .rail { outline: 2px solid var(--lg-dock-active, #0051c6);
 .rail::before {
   content: '';
   inset: 0;
-  background: linear-gradient(150deg, #44ce96, #08ac71 75%);
+  background: linear-gradient(150deg, #48dca3b8, #00a971ed 75%, #74ecbdcf);
   box-shadow: inset 0 1px 3px #084a5144, inset 0 -1px 1px #ffffff64;
   opacity: var(--progress);
 }
@@ -94,31 +97,58 @@ input:focus-visible + .rail { outline: 2px solid var(--lg-dock-active, #0051c6);
   background: radial-gradient(ellipse at 55% 100%, #fffffff2, transparent 51%),
               linear-gradient(142deg, #fff 8%, #ffffffc9 28%, #ffffff91 63%, #fff6 74%, #fff);
   box-shadow: 0 2px 4px #00204042, inset 0 0 0 1px #fffe, inset 0 1px 3px #fff, inset 0 -1px 3px #41637a73;
-  transition: transform .3s cubic-bezier(.2, 1.45, .4, 1);
+  transition: transform .36s cubic-bezier(.2, 1.5, .4, 1), opacity .2s ease;
+}
+
+/* A press lifts the lens out of the track. Crossfade the milky rest state
+   and the moving transparent rim without switching filters mid-gesture. */
+.lens::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(ellipse at 55% 110%, #fffe, transparent 48%),
+              linear-gradient(145deg, #fff, #fff5 24%, #fff1 64%, #fffb);
+  box-shadow: inset 0 1px 1px #fff, inset 0 -1px 1px #fff9, inset 0 0 4px #fff, 0 3px 8px #00204038;
+  -webkit-backdrop-filter: saturate(165%) blur(1.5px);
+  backdrop-filter: saturate(165%) blur(1.5px);
+  opacity: 0;
+  transition: transform .36s cubic-bezier(.2, 1.5, .4, 1), opacity .22s ease;
 }
 
 .pressing .rail::before, .pressing .lens { transition: none; }
-.pressing .lens::before {
-  transform: scale(1.35, 1.18);
-  transition-duration: .15s;
-  background: radial-gradient(ellipse at 50% 100%, #fffb, transparent 53%),
-              linear-gradient(145deg, #fff, #fff6 29%, #fff2 65%, #fffc);
-  box-shadow: inset 0 1px 1px #fff, inset 0 -1px 1px #fff9, inset 0 0 4px #fff, 0 3px 8px #00204038;
+.pressing .lens::before, .pressing .lens::after {
+  transform: scale(1.48, 1.22);
+  transition-duration: .15s, .1s;
+}
+.pressing .lens::before { opacity: .14; }
+.pressing .lens::after { opacity: 1; }
+
+/* Short taps can begin and end in one frame. The release still deforms the lens. */
+@media (prefers-reduced-motion: no-preference) {
+  .glass-switch:not(.pressing) .lens { transition-duration: .22s, .42s; }
+  .glass-switch:not(.pressing) .lens.gliding::before { animation: glide .4s ease-out; }
+}
+@keyframes glide {
+  0%, 100% { scale: 1; }
+  26% { scale: 1.32 .94; }
+  62% { scale: .94 1.05; }
 }
 
-html[data-ui-liquid-perf='balanced'] .pressing .lens::before {
-  background: #fffe;
-  box-shadow: 0 1px 3px #00204045;
+html[data-ui-liquid-perf='balanced'] .lens::after {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lens, .lens::before, .rail::before { transition: none; }
-  .pressing .lens::before { transform: none; }
+  .lens, .lens::before, .lens::after, .rail::before { transition: none; }
+  .pressing .lens::before, .pressing .lens::after { transform: none; }
 }
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .rail { background: #78879e; }
-  .lens::before, .pressing .lens::before { background: white; }
+  .lens::before, .pressing .lens::before { background: white; opacity: 1; }
+  .lens::after { display: none; }
 }
 
 @media (forced-colors: active) {

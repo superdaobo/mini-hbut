@@ -506,6 +506,23 @@ html[data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) .liquid-notifica
 .liquid-notifications .notify-end-hint { padding: 0; margin: 0; }
 .liquid-notifications .layout-edit-bar { background: var(--lg-fog); }
 
+.liquid-notifications .sync-interval-row :deep(.ios26-select) {
+  width: auto;
+  max-width: 100%;
+  --ios-select-text: var(--lg-control-ink);
+  --ios-select-accent: var(--lg-dock-active);
+}
+.liquid-notifications .sync-interval-row :deep(.ios26-select-trigger) {
+  min-height: 44px;
+  min-width: 7rem;
+  padding-inline: 15px 10px;
+}
+.liquid-notifications .sync-interval-row :deep(.ios26-select-text) {
+  font-size: .875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.liquid-notifications .sync-interval-row :deep(.ios26-select-trigger),
 .liquid-notifications :is(.layout-edit-btn:not(.primary), .sync-interval-select, .action-btn.secondary) {
   border: var(--lg-pill-border);
   background: var(--lg-pill-bg);
