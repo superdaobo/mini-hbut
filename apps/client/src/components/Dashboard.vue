@@ -13,6 +13,7 @@ import { useHomeDirectoryTabs } from '../features/home/useHomeDirectoryTabs'
 import { useHomeRoutine } from '../features/home/useHomeRoutine'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'
 import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
+import { useSheetMotion } from '../features/appearance/glass/sheetMotion'
 import { periodTimeMap } from '../domain/academicPeriods'
 import { formatLocalDateKey } from '../domain/civilDate'
 import { agendaDate, buildHomeAgenda, coursePeriodRange } from '../features/home/agenda'
@@ -210,6 +211,7 @@ const {
 const uiSettings = useUiSettings()
 const homeLayout = computed(() => props.isLoggedIn ? uiSettings.homeLayout : 'compact')
 const backgroundRoot = ref(null)
+const sheetMotion = useSheetMotion(backgroundRoot)
 const { initialStyle: backgroundInitialStyle } = useDashboardBackground(backgroundRoot, homeLayout, isTestAccountSession())
 const inlineEditor = computed(() => homeLayout.value === 'glance')
 const draftLayout = ref(uiSettings.homeLayout)

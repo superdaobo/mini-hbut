@@ -60,11 +60,14 @@ html[data-ui-liquid='on'] [data-lg-touch][data-glass-ready]::before,
 html[data-ui-liquid='on'] [data-lg-touch][data-glass-ready]::after {
   content: none;
 }
-html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='dark'],
-html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='dark'] > span {
-  color: #f8fbff;
+html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='dark'] {
+  --glass-caption: #f8fbff;
 }
-html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='light'],
-html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='light'] > span {
-  color: #102442;
+html[data-ui-liquid='on'] [data-lg-touch][data-glass-tone='light'] {
+  --glass-caption: #102442;
+}
+html[data-ui-liquid='on'] .app-shell button[data-lg-touch][data-glass-tone],
+html[data-ui-liquid='on'] .app-shell button[data-lg-touch][data-glass-tone] > span,
+html[data-ui-liquid='on'] .app-shell .dashboard-root[data-home-layout] .home-search-pill[data-glass-tone] i {
+  color: var(--glass-caption);
 }

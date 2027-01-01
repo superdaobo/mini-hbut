@@ -1,0 +1,114 @@
+import { computed, onScopeDispose, type Ref, type TransitionProps } from 'vue'
+import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
+
+type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
+const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max))
+
+// Reveal a full-size sheet through the control's changing outline. In particular,
+// do not squash a keyboard, table, forecast or long search result into a tiny button.
+export function sheetGeometry(start: Box, sheet: Box, fromBottom: boolean) {
+  const width = Math.min(start.width, sheet.width)
+  const height = Math.min(start.height, sheet.height)
+  const x = clamp(start.left - sheet.left, sheet.width - width)
+  const y = fromBottom ? sheet.height - height : 0
+  const dx = start.left - sheet.left - x + (start.width - width) / 2
+  const dy = start.top - sheet.top - y + (start.height - height) / 2
+  const insets = [y, sheet.width - width - x, sheet.height - height - y, x]
+  return { dx, dy, insets, radius: Math.min(width, height) / 2 }
+}
+
+const anchors: Record<string, string> = {
+  search: '.home-search-pill, .pocket-search',
+  weather: '.home-weather-pill',
+  notices: '.home-bell'
+}
+
+export function useSheetMotion(dashboard: Ref<HTMLElement | null>) {
+  const liquid = useLiquidGlassState()
+  const settings = useUiSettings()
+  const runs = new Map<Element, { animations: Animation[], done: () => void }>()
+  const cancel = (el: Element) => {
+    runs.get(el)?.animations.forEach(a => a.cancel())
+    runs.delete(el)
+    el.removeAttribute('data-lg-opening')
+  }
+  onScopeDispose(() => runs.forEach((_, el) => cancel(el)))
+
+  const animate = (el: Element, close: boolean, done: () => void) => {
+    const opening = runs.get(el)
+    if (close && opening && !document.hidden) {
+      // An immediate Escape or back gesture should turn the animation around
+      // from the current frame, without first showing the fully open panel.
+      opening.done = done
+      el.setAttribute('data-lg-opening', 'out')
+      try {
+        opening.animations.forEach(a => a.reverse())
+      } catch {
+        cancel(el)
+        done()
+      }
+      return
+    }
+    cancel(el)
+    const trigger = anchors[el.getAttribute('data-sheet-entry') ?? '']
+    const button = trigger && dashboard.value
+      ? Array.from(dashboard.value.querySelectorAll<HTMLElement>(trigger)).find(el => el.getClientRects().length)
+      : null
+    const panel = el.querySelector<HTMLElement>('[role="dialog"]')
+    if (!button?.isConnected || !panel?.animate || document.hidden ||
+        document.documentElement.dataset.uiLiquidPerf === 'balanced' ||
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return done()
+    const start = button.getBoundingClientRect()
+    if (!start.width || !start.height || start.bottom < 0 || start.top > innerHeight) return done()
+    el.setAttribute('data-lg-opening', close ? 'out' : 'in')
+    const sheet = panel.getBoundingClientRect()
+    if (!sheet.width || !sheet.height) {
+      cancel(el)
+      return done()
+    }
+    const { dx, dy, insets, radius } = sheetGeometry(start, sheet, el.classList.contains('is-pocket'))
+    const corner = getComputedStyle(panel).borderTopLeftRadius
+    const open = 'inset(0px 0px 0px 0px round ' + corner + ')'
+    const origin = 'inset(' + insets.map(n => n + 'px').join(' ') + ' round ' + radius + 'px)'
+    const options: KeyframeAnimationOptions = {
+      duration: Math.round((close ? 215 : 345) * settings.motionScale),
+      direction: close ? 'reverse' : 'normal',
+      easing: close ? 'cubic-bezier(.24,.68,.32,1)' : 'cubic-bezier(.26,.84,.3,1)',
+      fill: 'both'
+    }
+    const animations: Animation[] = []
+    const run = { animations, done }
+    runs.set(el, run)
+    const finish = () => {
+      if (runs.get(el) !== run) return
+      cancel(el)
+      run.done()
+    }
+    try {
+      animations.push(panel.animate([
+        { clipPath: origin, transform: 'translate3d(' + dx + 'px,' + dy + 'px,0)' },
+        { clipPath: open, transform: 'translate3d(0,' + (dy < 0 ? 2 : -2) + 'px,0)', offset: .84 },
+        { clipPath: open, transform: 'translate3d(0,0,0)' }
+      ], options))
+      animations.push(el.animate([{ opacity: 0 }, { opacity: 1, offset: .46 }, { opacity: 1 }], options))
+      Promise.all(animations.map(a => a.finished)).then(finish, finish)
+    } catch {
+      // Some older WebViews expose animate() but reject the inset keyframes.
+      finish()
+    }
+  }
+  return computed<TransitionProps>(() => liquid.active ? {
+    css: false,
+    onEnter: (el, done) => animate(el, false, done),
+    onLeave: (el, done) => animate(el, true, done),
+    onEnterCancelled(el) {
+      // Vue calls onLeave synchronously for a reversal. Clean up if it
+      // simply discarded the entering component (e.g. a route change).
+      const entering = runs.get(el)
+      queueMicrotask(() => {
+        if (runs.get(el) === entering && el.getAttribute('data-lg-opening') === 'in') cancel(el)
+      })
+    },
+    onLeaveCancelled: cancel
+  } : {})
+}
