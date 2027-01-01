@@ -22,6 +22,8 @@ import { invokeNative } from '../../platform/native'
 import { ensureLocaleMessages, messages } from '../../utils/app_i18n'
 import AppCenterView from './AppCenterView.vue'
 import { launchApprovedApp } from './appLaunch'
+import * as catalog from './useAppCenterCatalog'
+import * as policy from '../../config/app_store_policy'
 import {
   APP_CENTER_SCHOOL_LOGIN_EVENT,
   createAppCenterController,
@@ -115,6 +117,7 @@ const extractVisibleText = (html: string): string => {
 }
 
 interface ExposedAppCenterView {
+  enterApp: (id: string) => Promise<void>
   searchQuery: { value: string } | string
   selectedApp: { value: RecommendedAppEntry | null } | RecommendedAppEntry | null
   openAppDetail: (entry: RecommendedAppEntry) => void
@@ -424,6 +427,7 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
     expect(html).toContain('grid-cols-4 sm:grid-cols-5 md:grid-cols-6')
     expect(html).toContain(`data-app-id="${remotePlaygroundEntry.appId}"`)
     expect(html).toContain('data-app-id="forum"')
+    expect(html).toContain('aria-label="校园论坛 · 更多"')
     expect(html).toContain('data-app-id="campus-wiki"')
     expect(html).toContain('referrerpolicy="no-referrer"')
     expect(html).toContain('placeholder="搜索应用名称或简介…"')
@@ -499,7 +503,27 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
     expect(emptyView.text).toContain('暂无已审核应用')
   })
 
-  it('点击网格内任意图标打开统一二级详情弹窗 AppDetailModal，且手动刷新联动共享目录', async () => {
+  it('直接启动仍校验当前上架、角色和渠道限制，重复点击只启动一次', async () => {
+    const launch = vi.spyOn(catalog, 'launchRecommendedApp').mockResolvedValue('window')
+    const gate = vi.spyOn(policy, 'isViewAllowed').mockReturnValue(true)
+    const view = mountViewExposed({ apps: [sampleEntry, publicDocsEntry], role: 'teacher' })
+    try {
+      await view.exposed.enterApp('removed')
+      await view.exposed.enterApp(sampleEntry.appId)
+      gate.mockReturnValue(false)
+      await view.exposed.enterApp(publicDocsEntry.appId)
+      expect(launch).not.toHaveBeenCalled()
+      gate.mockReturnValue(true)
+      await Promise.all([view.exposed.enterApp(publicDocsEntry.appId), view.exposed.enterApp(publicDocsEntry.appId)])
+      expect(launch).toHaveBeenCalledExactlyOnceWith(publicDocsEntry, expect.objectContaining({ role: 'teacher' }))
+    } finally {
+      gate.mockRestore()
+      launch.mockRestore()
+      view.unmount()
+    }
+  })
+
+  it('更多按钮打开统一二级详情弹窗 AppDetailModal，且手动刷新联动共享目录', async () => {
     const loadCatalog = vi.fn().mockResolvedValue({
       status: 'remote' as const,
       apps: [sampleEntry]
@@ -524,7 +548,7 @@ describe('AppCenterView.vue 宽屏纯净网格、搜索、二级弹窗与角色�
     const callsAfterMount = loadCatalog.mock.calls.length
     expect(callsAfterMount).toBeGreaterThanOrEqual(1)
 
-    // 点击应用图标设置 selectedApp（弹出 AppDetailModal，绝不直接调用 invokeNative 开窗）
+    // 更多按钮只打开详情。
     view.exposed.openAppDetail(sampleEntry)
     await nextTick()
     const currentSelected =

@@ -202,7 +202,7 @@ object PlaygroundNativeContainer {
                         request: WebResourceRequest,
                     ): Boolean {
                         if (!request.isForMainFrame) return false
-                        return handleNavigation(activity, request.url.toString())
+                        return handleNavigation(activity, request.url.toString(), isAllowedContainerNavigation(view.url.orEmpty()))
                     }
 
                     @Deprecated("Deprecated in Java")
@@ -210,7 +210,7 @@ object PlaygroundNativeContainer {
                         return handleNavigation(activity, url)
                     }
 
-                    private fun handleNavigation(act: Activity, rawUrl: String): Boolean {
+                    private fun handleNavigation(act: Activity, rawUrl: String, controlled: Boolean = false): Boolean {
                         val uri = try {
                             Uri.parse(rawUrl)
                         } catch (_: Exception) {
@@ -218,7 +218,8 @@ object PlaygroundNativeContainer {
                         }
                         val scheme = uri.scheme?.lowercase().orEmpty()
                         if (scheme == "minihbut") {
-                            safeNativeEvent("school_login_deeplink", rawUrl)
+                            // 旧回调无法确认主框架，仅允许显式确认。
+                            safeNativeEvent(if (controlled) "school_login_deeplink" else "school_login_manual", rawUrl)
                             return true
                         }
                         if (scheme == "https" && isAllowedContainerNavigation(rawUrl)) {
