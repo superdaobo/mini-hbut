@@ -1,4 +1,10 @@
-# Mini-HBUT 校园 SDK v1 · 0.1.0
+# Mini-HBUT 校园 SDK 2.0.0-rc.1
+
+当前为本地候选版。先看 [浏览器 JS 和 TypeScript](./examples/browser/README.md) 与 [Node 服务端](./examples/node/README.md)。普通应用用相同版本的客户端和服务端。只在用户主动同意的范围内读取资料，报名等业务须单独确认。
+
+## 旧版接入参考
+
+新接入的普通应用请看 [Node 常驻服务与云函数模板](./examples/node/README.md)，使用 `createNodeAuth`、共享存储和实时复核。下文介绍旧版 `createCampusAuth`。
 
 **谁来适配什么？** Mini-HBUT 平台只做一次校园核验、设备批准、应用专属编号和身份隔离。接入方只需自己的 HTTPS 域名、一个独立机密客户端和一个小后端，负责本地会话及报名等业务。无需建立含手机号的统一个人中心，无需对接教务。这个包不授予网页 Rust/Tauri 权限，也不是旧的小游戏 SDK。代码提交于 [Epic #1527](https://github.com/superdaobo/mini-hbut/issues/1527)。
 
@@ -56,7 +62,7 @@ document.querySelector('#logout').onclick=()=>sdk.logout()
 |POST /auth/logout|同源销毁本应用会话与在办事务。不会删除原游戏账本，也不等于全站所有 App 即刻退出。|
 |auth.requireSession / auth.requireOrigin|需身份读取用前者；自有业务写入两个都用，仍需接入方自行校验资源权限、输入、业务幂等。|
 
-**短期会话**：v1 为单进程、有界内存；最长 5 分钟、不刷新、不承诺跨重启保留。敏感资料与全部原始令牌不写浏览器。生产多副本必须先实现共享、具期限、能原子消费/失效的存储；勿直接扩多个进程。HTTPS 为默认，显式 dev 例外仅限 localhost 回环。
+**旧版会话**使用单进程有界内存，默认空闲 15 分钟、最长 8 小时，重启后失效。登录事务的期限为 5 分钟。原始令牌不写浏览器。此入口不可直接扩为多副本。HTTPS 为默认，显式开发例外仅限 localhost 回环。
 
 ## 湖工游乐场
 
