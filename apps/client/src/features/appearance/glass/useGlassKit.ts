@@ -133,6 +133,56 @@ export function showGlassPopup(trigger: HTMLElement, panel: HTMLElement) {
   return popups.get(trigger)?.show(panel)
 }
 
+// Settings can be opened and left without ever showing its value menus.
+// Mount the two-part optical renderer only for a control that stays in view.
+// Until then the native stretch is immediately available, even on first tap.
+function observePopup(el: HTMLElement, runtime: Kit, fail: () => void) {
+  if (typeof IntersectionObserver === 'undefined') return runtime.mountSurface(el, fail)
+  let pending = 0
+  let watching = true
+  let visible = false
+  let release: (() => void) | undefined
+  const schedule = () => {
+    window.clearTimeout(pending)
+    if (!watching || !visible || document.hidden || el.getAttribute('aria-expanded') === 'true') return
+    pending = window.setTimeout(() => {
+      if (!watching || !el.isConnected) return
+      stop()
+      if (!runtime.allowExtraOptics()) {
+        release = runtime.mountSurface(el, fail)
+        return
+      }
+      const popup = runtime.mountPopup(el, fail)
+      popups.set(el, popup)
+      release = () => {
+        popups.delete(el)
+        popup.dispose()
+      }
+    }, 500)
+  }
+  const observer = new IntersectionObserver(entries => {
+    const entry = entries[entries.length - 1]
+    visible = !!entry?.isIntersecting && entry.intersectionRatio >= .5
+    schedule()
+  }, { threshold: .5 })
+  // A first tap during the delay keeps the native face until the menu is closed.
+  const changes = new MutationObserver(schedule)
+  const stop = () => {
+    watching = false
+    window.clearTimeout(pending)
+    observer.disconnect()
+    changes.disconnect()
+    document.removeEventListener('visibilitychange', schedule)
+  }
+  document.addEventListener('visibilitychange', schedule)
+  changes.observe(el, { attributes: true, attributeFilter: ['aria-expanded'] })
+  observer.observe(el)
+  return () => {
+    stop()
+    release?.()
+  }
+}
+
 // Restrict DOM sampling to opted-in controls. Their contents are still Vue nodes.
 export function useGlassSurface(): ObjectDirective<HTMLElement> {
   const context = useVisibleKit()
@@ -144,14 +194,9 @@ export function useGlassSurface(): ObjectDirective<HTMLElement> {
       if (binding.value === false || el.closest('[data-sheet-entry]')) return
       const stop = watch(context.renderer, (runtime, _, cleanup) => {
         if (!runtime) return
-        if (binding.value === 'stretch') {
-          const popup = runtime.mountPopup(el, context.fail)
-          popups.set(el, popup)
-          cleanup(() => {
-            popups.delete(el)
-            popup.dispose()
-          })
-        } else cleanup(runtime.mountSurface(el, context.fail))
+        cleanup(binding.value === 'stretch'
+          ? observePopup(el, runtime, context.fail)
+          : runtime.mountSurface(el, context.fail))
       }, { immediate: true, flush: 'post' })
       releases.set(el, stop)
     },

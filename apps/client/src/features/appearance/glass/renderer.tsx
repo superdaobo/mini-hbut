@@ -29,12 +29,29 @@ const programs = [['tab', 'lit', 'pass'], ['pass']] as const
 type PreparedEngine = NonNullable<ReturnType<typeof getGlassEngine>> & {
   isPrepared?: (parts: readonly GlassPart[]) => boolean
 }
+// A slow link can hold the next WebView document behind the GPU queue,
+// even when we never synchronously query its status. Don't enqueue optional
+// popup programs on a context that took seconds to draw the base material.
+const slowContexts = new WeakSet<PreparedEngine>()
+export function allowExtraOptics() {
+  const engine = getGlassEngine()
+  return !!engine && !slowContexts.has(engine)
+}
+
 export function prepareGlass() {
   const engine = getGlassEngine() as PreparedEngine | null
   const ready = engine?.isPrepared
   if (!engine || !ready) return null
+  const start = performance.now()
+  let warmed = false
   programs.forEach(parts => engine.prepare(parts))
-  return () => programs.every(ready)
+  return () => {
+    if (warmed) return true
+    if (!programs.every(ready)) return false
+    if (performance.now() - start > 2000) slowContexts.add(engine)
+    warmed = true
+    return true
+  }
 }
 
 // The colour belongs to the action, not to the lens. Soften the inner edge
