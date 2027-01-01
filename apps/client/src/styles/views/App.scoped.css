@@ -152,6 +152,7 @@
   /* 二级页面没有导航栏。安全区算在页面的最小高度内，短页也不会空滚。 */
   --page-end: var(--app-safe-bottom, 0px);
   padding-bottom: var(--page-end);
+  scroll-padding-bottom: var(--page-end);
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;

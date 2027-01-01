@@ -1142,13 +1142,13 @@ onBeforeUnmount(() => {
   --time-axis-width: 40px;
   --topbar-height: 44px;
   --date-header-height: 50px;
-  --schedule-bottom-gap: calc(108px + env(safe-area-inset-bottom));
-  --schedule-safe-top: 0px;
+  --schedule-bottom-gap: calc(108px + var(--app-safe-bottom, 0px));
   --slot-height: clamp(
     46px,
     calc(
       (
           var(--app-vh, 1vh) * 100
+          - var(--schedule-safe-top, 0px)
           - var(--topbar-height)
           - var(--date-header-height)
           - var(--schedule-bottom-gap)

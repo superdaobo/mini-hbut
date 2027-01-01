@@ -41,6 +41,10 @@ html[data-ui-appearance='liquid-glass'] .app-shell .dashboard-root .home-col-rig
   border-color: color-mix(in srgb, currentColor 22%, transparent);
 }
 
+/* Keep the grid's height budget in sync with the 42px controls and 8px gutters. */
+html[data-ui-liquid='on'] .app-shell .schedule-view {
+  --topbar-height: 58px;
+}
 html[data-ui-liquid='on'] .app-shell .schedule-view .schedule-topbar {
   --lg-schedule-layer: transparent;
   background: transparent;

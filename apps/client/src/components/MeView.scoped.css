@@ -194,6 +194,23 @@
   opacity: 0.85;
 }
 
+/* 小屏仍保留完整操作行，让首排入口在浮动导航上方可见。 */
+@media (max-height: 680px) {
+  .profile-card:not(.profile-card--login) {
+    padding-block: 16px;
+  }
+
+  .profile-avatar {
+    width: 52px;
+    height: 52px;
+    margin-bottom: 6px;
+  }
+
+  .avatar-icon { font-size: 30px; }
+  .profile-school { margin-bottom: 12px; }
+  .demo-actions { margin-top: 10px; gap: 8px; }
+}
+
 /* Login Status Card */
 .status-card {
   background: #ffffff;
