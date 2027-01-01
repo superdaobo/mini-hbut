@@ -56,6 +56,17 @@ describe('liquid response', () => {
     expect(sheetTiming('choices', true)[0]).toBe(stretchMs)
   })
 
+  it.each(['drawer', 'select'] as const)('keeps the %s title clear of the changing corners', action => {
+    for (const close of [false, true]) {
+      const frames = sample(close ? .42 : .68, (t, end) => surfaceFrame(action, t, close, end))
+      expect(frames.some(f => f.ink > .5)).toBe(true)
+      expect(frames.some(f => f.round < .5)).toBe(true)
+      for (const frame of frames) {
+        if (frame.ink > .01) expect(frame.round).toBe(1)
+      }
+    }
+  })
+
   it('fits the bevel to the travelling height and width independently', () => {
     const box = glassBox(200, 400, 10, 5, 100, 40, 28)
     expect(box.borderRadius).toBe('40px / 200px')

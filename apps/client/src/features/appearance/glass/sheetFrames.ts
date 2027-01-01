@@ -96,7 +96,10 @@ export function surfaceFrame(action: Action, t: number, close: boolean, end: boo
   if (close || end) {
     const progress = end ? 1 : pop ? springAt(t - .058, 18) : springAt(t, Math.PI * 2 / .56, .9)
     const p = close ? 1 - progress : 1
-    return { lead: p, cross: p, travel: p, lift: 0, round: p, ink: close ? 1 - smooth(t / (pop ? .08 : .12)) : 1 }
+    // The drawer header can be close to a corner. Round back to a capsule
+    // only after the last text has faded, including on an interrupted close.
+    const round = pop ? p : smooth((p - .10) / .48)
+    return { lead: p, cross: p, travel: p, lift: 0, round, ink: close ? 1 - smooth(t / (pop ? .08 : .12)) : 1 }
   }
   if (pop) {
     const elapsed = t - .085
@@ -112,7 +115,8 @@ export function surfaceFrame(action: Action, t: number, close: boolean, end: boo
   return {
     lead: springAt(t, Math.PI * 2 / .33), cross: springAt(t, Math.PI * 2 / .58, .8),
     travel: springAt(t, Math.PI * 2 / .43, .53), lift: 0,
-    round: smooth((pace - .35) / .45), ink: smooth((pace - .28) / .4)
+    // Open up the corners before revealing the title and dismiss button.
+    round: smooth((pace - .10) / .25), ink: smooth((pace - .37) / .31)
   }
 }
 
