@@ -285,9 +285,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="exam-page min-h-screen bg-surface text-on-surface flex flex-col mx-auto max-w-[448px] relative pb-24">
     <!-- Header -->
-    <TPageHeader :title="t('exam.title')" icon="edit_document" @back="emit('back')">
+    <TPageHeader floating :title="t('exam.title')" icon="edit_document" @back="emit('back')">
       <template #actions>
-        <button class="exam-refresh-btn" type="button" :aria-busy="refreshing || loading" :aria-label="t('exam.refreshAria')" @click="fetchExams">
+        <button class="exam-refresh-btn" data-lg-touch="round" type="button" :aria-busy="refreshing || loading" :aria-label="t('exam.refreshAria')" @click="fetchExams">
           <span class="material-symbols-outlined" :class="{ spinning: refreshing || loading || offline }">refresh</span>
         </button>
       </template>

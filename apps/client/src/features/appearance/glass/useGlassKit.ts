@@ -1,4 +1,4 @@
-import { computed, inject, provide, ref, shallowRef, useTemplateRef, watch, type InjectionKey, type ObjectDirective, type Ref } from 'vue'
+import { computed, inject, onActivated, onDeactivated, provide, ref, shallowRef, useTemplateRef, watch, type InjectionKey, type ObjectDirective, type Ref } from 'vue'
 import type { LiquidTabKey } from '../../../composables/useLiquidDockPhysics'
 import { useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
 import { attachLiquidGlassPerfGuard } from '../../../composables/useLiquidGlassPerf'
@@ -78,13 +78,27 @@ export function useGlassKit(options: {
   return useKitDock
 }
 
+// Cached views keep their Vue state, but their glass must not keep sampling
+// the active page. Restore only the renderer when a view comes back.
+function useVisibleKit() {
+  const context = inject(glassKey, null)
+  const visible = ref(true)
+  onActivated(() => { visible.value = true })
+  onDeactivated(() => { visible.value = false })
+  return {
+    visible,
+    renderer: computed(() => visible.value ? context?.renderer.value ?? null : null),
+    fail: () => context?.fail()
+  }
+}
+
 // Restrict DOM sampling to opted-in controls. Their contents are still Vue nodes.
 export function useGlassSurface(): ObjectDirective<HTMLElement> {
-  const context = inject(glassKey, null)
+  const context = useVisibleKit()
   const releases = new WeakMap<HTMLElement, () => void>()
   return {
     mounted(el, binding) {
-      if (!context || binding.value === false) return
+      if (binding.value === false) return
       const stop = watch(context.renderer, (runtime, _, cleanup) => {
         if (runtime) cleanup(runtime.mountSurface(el, context.fail))
       }, { immediate: true, flush: 'post' })
@@ -98,12 +112,11 @@ export function useGlassSurface(): ObjectDirective<HTMLElement> {
 }
 
 export function useGlassAction(label: () => string, title: () => string, press: () => void) {
-  const context = inject(glassKey, null)
+  const { renderer, fail } = useVisibleKit()
   const host = useTemplateRef<HTMLElement>('glassAction')
-  const renderer = computed(() => context?.renderer.value ?? null)
   watch([host, renderer], ([el, kit], _, cleanup) => {
-    if (!el || !kit || !context) return
-    const action = kit.mountAction(el, context.fail)
+    if (!el || !kit) return
+    const action = kit.mountAction(el, fail)
     const stop = watch([label, title], ([text, hint]) => action.render(text, hint, press), { immediate: true })
     cleanup(() => {
       stop()
@@ -111,4 +124,40 @@ export function useGlassAction(label: () => string, title: () => string, press: 
     })
   }, { flush: 'post' })
   return computed(() => !!renderer.value)
+}
+
+export function useGlassLens(host: Ref<HTMLElement | null>, selected: Ref<string>) {
+  const { renderer, fail } = useVisibleKit()
+  watch([host, renderer], ([el, kit], _, cleanup) => {
+    if (!el || !kit) return
+    const lens = kit.mountLens(el, fail)
+    const stop = watch(selected, lens.render, { immediate: true, flush: 'post' })
+    cleanup(() => {
+      stop()
+      lens.dispose()
+    })
+  }, { flush: 'post' })
+  return computed(() => !!renderer.value)
+}
+
+// The bar sits above the scroll host. Only change the edge on crossing the
+// top boundary, without measuring layout or updating Vue on every frame.
+export function useGlassToolbar(enabled: () => boolean = () => true) {
+  const header = useTemplateRef<HTMLElement>('glassToolbar')
+  const { renderer, visible, fail } = useVisibleKit()
+  const liquid = useLiquidGlassState()
+  watch([header, renderer, () => enabled() && visible.value && liquid.active], ([bar, kit, active], _, cleanup) => {
+    const scroller = bar?.closest<HTMLElement>('.app-shell')
+    if (!bar || !active || !scroller) return
+    const sync = () => bar.toggleAttribute('data-scroll-edge', scroller.scrollTop > 1)
+    sync()
+    scroller.addEventListener('scroll', sync, { passive: true })
+    const buttons = bar.querySelectorAll<HTMLElement>('button[data-lg-touch="round"]')
+    const releases = kit ? Array.from(buttons, el => kit.mountSurface(el, fail)) : []
+    cleanup(() => {
+      releases.forEach(release => release())
+      scroller.removeEventListener('scroll', sync)
+      bar.removeAttribute('data-scroll-edge')
+    })
+  }, { flush: 'post' })
 }

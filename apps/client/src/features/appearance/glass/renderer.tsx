@@ -4,12 +4,14 @@ import { createRoot } from 'react-dom/client'
 import { createPortal, flushSync } from 'react-dom'
 import { GlassTabBar, GlassTabBarPanel } from '../../../../vendor/liquid-glass/glass-tab-bar'
 import { GlassLayer } from '../../../../vendor/liquid-glass/glass-layer'
+import { GlassLens } from '../../../../vendor/liquid-glass/glass-lens'
 import { GlassButton } from '../../../../vendor/liquid-glass/glass-button'
 import { getGlassEngine } from '../../../../vendor/liquid-glass/engine'
 import { MAIN_TABS } from '../../../navigation/app_navigation'
 import type { LiquidTabKey } from '../../../composables/useLiquidDockPhysics'
 import { dockIcons } from './dockIcons'
 import { observeDockScene } from './dockScene'
+import { trackGesture } from './trackGesture'
 import './renderer.css'
 
 type DockState = {
@@ -53,6 +55,7 @@ function TabBar({ state, panels, live, underlap }: {
 }
 
 export function mountDock(host: HTMLElement, panels: HTMLElement, failed: () => void) {
+  const release = trackGesture(host)
   const root = createRoot(host, { onUncaughtError: failed })
   let current: DockState
   let moving = false
@@ -70,6 +73,7 @@ export function mountDock(host: HTMLElement, panels: HTMLElement, failed: () => 
       flushSync(render)
     },
     dispose() {
+      release()
       disconnect?.()
       root.unmount()
     }
@@ -78,12 +82,28 @@ export function mountDock(host: HTMLElement, panels: HTMLElement, failed: () => 
 
 // GlassLayer is the kit's public API for existing markup. Leave Vue's event
 // handlers, focus refs, badges and live weather data on the original button.
-function Surface({ host }: { host: HTMLElement }) {
+function Surface({ host, selection }: { host: HTMLElement, selection?: string }) {
+  const overContent = !!host.closest('[data-lg-floating]')
   useLayoutEffect(() => {
     const canvas = host.querySelector(':scope > canvas[aria-hidden]')
     if (canvas) host.prepend(canvas)
   }, [host])
-  return createPortal(<GlassLayer surface="liquid" tint={0.06} optics={clearOptics} backdrop=".app-viewport" />, host)
+  return createPortal(selection === undefined
+    ? <GlassLayer surface="liquid" tint={overContent ? 0.16 : 0.06} blur={overContent ? 7 : 0}
+        optics={clearOptics} backdrop=".app-viewport" />
+    : <GlassLens surface="liquid" value={selection} />, host)
+}
+
+export function mountLens(host: HTMLElement, failed: () => void) {
+  const release = trackGesture(host)
+  const root = createRoot(document.createDocumentFragment(), { onUncaughtError: failed })
+  return {
+    render: (selection: string) => root.render(<Surface host={host} selection={selection} />),
+    dispose() {
+      release()
+      root.unmount()
+    }
+  }
 }
 
 export function mountSurface(host: HTMLElement, failed: () => void) {

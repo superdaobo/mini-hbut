@@ -290,7 +290,7 @@ watch([activeMeter, usageStats, usageLoading], (_, __, cleanup) => {
 <template>
   <div class="electricity-page text-on-surface min-h-screen flex flex-col font-body-md max-w-[448px] mx-auto relative overflow-x-hidden">
     <!-- Header -->
-    <TPageHeader icon="bolt" :title="tLocale('electricity.title')" @back="handleBack" />
+    <TPageHeader floating icon="bolt" :title="tLocale('electricity.title')" @back="handleBack" />
 
     <main class="flex-1 px-container-padding pb-[100px] flex flex-col gap-5 mt-4">
       <!-- Offline Banner -->

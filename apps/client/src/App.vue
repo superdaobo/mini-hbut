@@ -135,7 +135,8 @@ const {
 })
 
 const useKitDock = useGlassKit({
-  visible: computed(() => showTabBar.value && isLoggedIn.value),
+  visible: computed(() => isLoggedIn.value && (showTabBar.value ||
+    ['grades', 'exams', 'classroom', 'ranking', 'electricity'].includes(currentView.value))),
   engaged: tabLiquidEngaged,
   active: activeTab,
   labels: tabLabels,

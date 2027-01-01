@@ -23,7 +23,7 @@ async function verifyVisibility({ $, checkFit }, layout, firstScreen) {
   if (styles.includes(layout)) {
     const moment = await $('.agenda-moment').boundingBox()
     assert.ok(moment.y + moment.height <= search.y, layout + ' must show the class before search')
-    assert.equal(await $('.pocket-switch [role="group"] button').count(), layout === 'pocket' ? 3 : 0)
+    assert.equal(await $('.pocket-switch [role="radiogroup"] button').count(), layout === 'pocket' ? 3 : 0)
   }
   const controls = await $('.home-quick-list button, .home-directory-bar button, .pocket-switch button').evaluateAll(nodes =>
     nodes.map(n => [n.innerText, n.offsetWidth, n.offsetHeight, n.getBoundingClientRect().bottom]))
@@ -144,7 +144,7 @@ async function verifySwitching(tools) {
   await verifyVisibility(tools, 'pocket', true)
   await shot('layouts-pocket')
   assert.deepEqual(await pins(), initial)
-  const tabs = $('.pocket-switch [role="group"] button')
+  const tabs = $('.pocket-switch [role="radiogroup"] button')
   assert.equal(await tabs.count(), 3)
   await tabs.nth(1).click()
   await $('.dayline').waitFor()

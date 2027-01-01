@@ -110,7 +110,7 @@ html .app-shell .dashboard-root[data-home-layout="pocket"].has-pocket {
   --lg-reflection: linear-gradient(155deg, #ffffff1f, transparent 58%);
   --lg-light: #ffffff38;
 }
-html .app-shell .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar :is(.home-bell,.home-weather-pill,.home-weather-pill span) { color: white; }
+html .app-shell .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar :is(.home-bell,.home-weather-pill,.home-weather-pill span) { color: var(--glass-caption, white); }
 html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar button:is(.home-bell,.home-weather-pill) {
   border: 1px solid var(--pocket-control-edge);
   background: var(--pocket-control);
@@ -215,7 +215,7 @@ html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"].ha
   background: linear-gradient(180deg, var(--tray-start), var(--tray));
   box-shadow: inset 0 1px 2px var(--tray-edge), 0 -4px 18px #16397612;
 }
-.pocket-switch [role="group"] {
+.pocket-switch [role="radiogroup"] {
   display: flex;
   border-radius: 2rem;
   padding: .17rem;
@@ -224,19 +224,19 @@ html[data-ui-appearance="classic"] .dashboard-root[data-home-layout="pocket"].ha
   min-width: 0;
 }
 .pocket-switch button { min-height: max(44px, 2.75rem); min-width: 44px; border-radius: 2rem; }
-.pocket-switch [role="group"] button {
+.pocket-switch [role="radiogroup"] button {
   padding-inline: clamp(.6rem, 4.1vw, 1.25rem);
   font-size: .95rem;
   color: var(--home-ink);
   font-weight: 630;
 }
-.pocket-switch [role="group"] button[aria-pressed="true"] {
+.pocket-switch [role="radiogroup"] button[aria-checked="true"] {
   --lg-control: var(--pocket-choice);
   background: var(--pocket-choice);
   color: white;
   box-shadow: inset 0 1px 1px #fff6, 0 2px 6px #13398928;
 }
-.pocket-switch [role="group"] button:disabled { opacity: .6; }
+.pocket-switch [role="radiogroup"] button:disabled { opacity: .6; }
 .pocket-switch .home-edit-shortcuts { flex: none; }
 .pocket-switch .pocket-search { flex: none; color: var(--home-accent); background: var(--chip); }
 .dashboard-root[data-home-layout="pocket"] .pocket-add {
@@ -355,7 +355,7 @@ html .app-shell .dashboard-root[data-home-layout="pocket"]:not(.has-pocket) .hom
   .dashboard-root[data-home-layout="pocket"] .home-quick-label { font-size: .83rem; }
   .dashboard-root[data-home-layout="pocket"] .quick-arrow { display: none; }
   .dashboard-root[data-home-layout="pocket"] .pocket-landscape { height: clamp(6.5rem, 28vw, 8rem); }
-  .pocket-switch [role="group"] button { padding-inline: .61rem; font-size: .88rem; }
+  .pocket-switch [role="radiogroup"] button { padding-inline: .61rem; font-size: .88rem; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .dashboard-root[data-home-layout="pocket"].has-pocket .home-topbar,

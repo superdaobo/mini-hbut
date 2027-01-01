@@ -2,6 +2,7 @@
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useModalOverlay } from '../../composables/useModalOverlay'
 import { useGlassSurface } from '../appearance/glass/useGlassKit'
+import GlassChoices from '../appearance/glass/GlassChoices.vue'
 import { parseLocalIsoDate } from '../../domain/civilDate'
 import { periodMinutes } from '../../domain/academicPeriods'
 import type { ExamTime } from '../../domain/examTime'
@@ -69,6 +70,11 @@ const plan = computed(() => {
 })
 const primary = computed(() => plan.value?.primary)
 const failed = computed(() => !!props.error && !plan.value?.day.items.length)
+const pocketChoices = computed(() => [
+  { value: 'pins', label: t('home.layout.pins') },
+  { value: 'planner', label: t('home.layout.planner'), disabled: !plan.value || failed.value },
+  { value: 'all', label: t('home.layout.all') }
+] as const)
 const showPlanner = computed(() => props.layout === 'pocket' && (!props.pocketMode || pocketTab.value === 'planner'))
 const previous = computed(() => {
   const day = plan.value?.day
@@ -253,18 +259,7 @@ const isFinished = (item: AgendaItem) => {
     <template v-if="layout === 'pocket'">
       <div class="pocket-landscape" aria-hidden="true"></div>
       <div v-if="pocketMode" class="pocket-switch">
-        <div role="group" :aria-label="t('home.layout.menu')">
-          <button type="button" data-lg-touch="segment" :aria-pressed="pocketTab === 'pins'" @click="pocketTab = 'pins'">
-            {{ t('home.layout.pins') }}
-          </button>
-          <button type="button" data-lg-touch="segment" :aria-pressed="pocketTab === 'planner'" :disabled="!plan || failed"
-                  @click="pocketTab = 'planner'">
-            {{ t('home.layout.planner') }}
-          </button>
-          <button type="button" data-lg-touch="segment" :aria-pressed="pocketTab === 'all'" @click="pocketTab = 'all'">
-            {{ t('home.layout.all') }}
-          </button>
-        </div>
+        <GlassChoices v-model="pocketTab" :label="t('home.layout.menu')" :choices="pocketChoices" />
         <button v-if="pocketTab === 'planner'" v-glass class="pocket-search" type="button" data-lg-touch="round"
                 :aria-label="t('home.search.aria')" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" @click="emit('search')">
           <i class="fas fa-search" aria-hidden="true"></i>

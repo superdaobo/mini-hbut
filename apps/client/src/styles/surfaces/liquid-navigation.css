@@ -110,3 +110,90 @@ html[data-ui-liquid='on'] .mini-glass-action {
   color: var(--lg-dock-active);
   white-space: nowrap;
 }
+
+/* The lens travels over the labels. Keep the track the same size when the
+   renderer first becomes available, or if an old WebView loses its context. */
+html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role='radiogroup'] {
+  border-radius: 999px;
+  border-color: transparent;
+  background: rgb(76 105 161 / 11%);
+  box-shadow: inset 0 1px 2px rgb(15 38 84 / 9%);
+}
+html:is(.dark, [data-theme='graphite_night'])[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role='radiogroup'] {
+  --choice-light: #354860;
+  background: rgb(156 188 246 / 13%);
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role] > button[role='radio'] {
+  border-radius: 999px;
+  background: transparent;
+  color: var(--lg-dock-ink);
+  box-shadow: none;
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role]:not([data-glass-traveling]) > button[aria-checked='true'] {
+  color: var(--lg-dock-active);
+}
+html[data-ui-appearance='liquid-glass'] .app-shell .glass-choices[role]:not([data-glass-host]) > button[aria-checked='true'] {
+  background: var(--choice-light, #fff);
+  box-shadow: var(--lg-panel-shadow);
+}
+
+/* Keep the same return target across the five academic shortcuts. Clipping
+   the meter page must not create a second scroll host for the sticky bar. */
+html[data-ui-appearance='liquid-glass'] .app-shell .electricity-page {
+  overflow-x: clip;
+}
+html[data-ui-appearance='liquid-glass'] body .app-shell header[data-lg-floating] {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  gap: 8px;
+  align-items: center;
+  height: auto;
+  min-height: 60px;
+  padding: 8px 16px;
+  border: 0;
+  box-shadow: none;
+  isolation: isolate;
+}
+html[data-ui-appearance='liquid-glass'] body .app-shell header[data-lg-floating] h1 {
+  justify-content: center;
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  color: var(--lg-dock-ink);
+}
+html[data-ui-appearance='liquid-glass'] header[data-lg-floating] h1 > .material-symbols-outlined {
+  display: none;
+}
+html[data-ui-appearance='liquid-glass'] body .app-shell header[data-lg-floating] button[data-lg-touch] {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--glass-caption, var(--lg-control-ink));
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='on'] body .app-shell header[data-lg-floating] {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-liquid='on'] header[data-lg-floating]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -11px;
+  z-index: -1;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(var(--lg-header), var(--lg-header) 52%, transparent);
+  -webkit-mask-image: linear-gradient(black 63%, transparent);
+  mask-image: linear-gradient(black 63%, transparent);
+  transition: opacity .16s ease-out;
+}
+html[data-ui-liquid='on'] header[data-lg-floating][data-scroll-edge]::before {
+  opacity: 1;
+}
+html[data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) header[data-lg-floating][data-scroll-edge]::before {
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}

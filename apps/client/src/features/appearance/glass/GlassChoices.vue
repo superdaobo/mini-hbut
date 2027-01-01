@@ -1,0 +1,75 @@
+<script setup lang="ts" generic="T extends string">
+import { computed, useTemplateRef } from 'vue'
+import { useGlassLens } from './useGlassKit'
+
+const props = defineProps<{
+  label: string
+  choices: readonly { value: T, label: string, disabled?: boolean }[]
+  buttonClass?: string
+}>()
+const selected = defineModel<T>({ required: true })
+const track = useTemplateRef<HTMLElement>('track')
+const lens = useGlassLens(track, selected)
+const enabled = computed(() => props.choices.filter(choice => !choice.disabled))
+const focusable = computed(() => enabled.value.find(choice => choice.value === selected.value) ?? enabled.value[0])
+
+function move(event: KeyboardEvent) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
+  const items = enabled.value
+  const index = items.indexOf(focusable.value)
+  if (index < 0) return
+  let next: number
+  switch (event.key) {
+    case 'Home': next = 0; break
+    case 'End': next = items.length - 1; break
+    case 'ArrowRight':
+    case 'ArrowDown': next = (index + 1) % items.length; break
+    case 'ArrowLeft':
+    case 'ArrowUp': next = (index + items.length - 1) % items.length; break
+    default: return
+  }
+  event.preventDefault()
+  selected.value = items[next].value
+  track.value?.querySelectorAll<HTMLButtonElement>('button:enabled')[next]?.focus()
+}
+</script>
+
+<template>
+  <div ref="track" role="radiogroup" :aria-label="label" class="glass-choices"
+       :data-glass-host="lens ? '' : undefined" @keydown="move">
+    <button v-for="item in choices" :key="item.value" type="button" role="radio" data-lg-touch="segment"
+            :class="[buttonClass, { active: selected === item.value }]"
+            :aria-checked="selected === item.value" :disabled="item.disabled"
+            :tabindex="focusable?.value === item.value ? 0 : -1" @click="selected = item.value">
+      <span v-if="lens && selected === item.value" data-glass-highlight aria-hidden="true"></span>
+      {{ item.label }}<slot name="extra" :value="item.value" />
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.glass-choices {
+  position: relative;
+  isolation: isolate;
+}
+.glass-choices[data-glass-host] > button {
+  position: relative;
+  isolation: isolate;
+  touch-action: pan-y;
+}
+.glass-choices[data-glass-moving] > button:active {
+  outline: none;
+}
+.glass-choices [data-glass-highlight] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--choice-light, #fff);
+  box-shadow: inset 0 1px 0 var(--lg-rim), 0 1px 4px rgb(21 42 76 / 15%);
+  pointer-events: none;
+}
+.glass-choices[data-glass-moving] [data-glass-highlight] {
+  opacity: 0;
+}
+</style>
