@@ -121,7 +121,7 @@ document.addEventListener('visibilitychange', () => document.hidden ? pause() : 
 | `POST /auth/login` | JSON `{"scopes":["openid"],"return_to":"/club"}` → `authorization_url`。只接受应用内路径。Python 模板限 `/` |
 | `GET /auth/callback` | 服务端核对单次 state、PKCE、nonce、签名和身份，303 回原页。拒绝为 `auth=denied`，失败为 `auth=failed` |
 | `GET /auth/session` | 登录态和授权字段或 `{"authenticated":false}` |
-| `POST /auth/heartbeat` | 复核成功返回 `ok:true`，失效返回 401 |
+| `POST /auth/heartbeat` | Node HTTP 复核成功返回 `ok:true` 和会话，失效返回 401。通过 JS 调用 `client.heartbeat()` 时，当前 Node 模板返回的会话被规范为 `authenticated:true`，不要只判断 `.ok`。后台跳过时为 `skipped:true` |
 | `GET /api/me` | 每次实时核对本人的示例业务，未登录 401 |
 | `POST /auth/logout` | 清本地会话并调用平台退出，成功返回 `{"authenticated":false}` |
 
