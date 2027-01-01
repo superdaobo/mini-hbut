@@ -57,7 +57,7 @@ export function useDashboardSearch(options: DashboardSearchOptions) {
   const searchCompact = ref(false)
   const homeSearchHasQuery = computed(() => !!searchLayer.value || !!homeSearchQuery.value.trim())
   const searchLayers = computed(() => [
-    { id: 'course', icon: 'fa-book-open', label: t('home.search.courses'), show: !!homeSearchCourses.value.length },
+    { id: 'course', icon: 'fa-book', label: t('home.search.courses'), show: !!homeSearchCourses.value.length },
     { id: 'service', icon: 'fa-th-large', label: t('home.search.services'), show: modules.value.some(m => m.enabled !== false && m.available !== false) },
     { id: 'notice', icon: 'fa-bell', label: t('home.search.notices'), show: !!allNotices.value.length },
     { id: 'recommended_app', icon: 'fa-cube', label: t('home.search.apps'),
