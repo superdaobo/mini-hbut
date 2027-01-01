@@ -137,34 +137,3 @@ html:is(.dark, [data-theme='graphite_night']) .mode-symbol[data-symbol='dark'] {
   text-underline-offset: .2em;
 }
 </style>
-
-<style>
-/* 只在这一次明暗切换时接管根画面，页面仍可接收返回和下一次点按。 */
-@property --hbut-mode-radius {
-  syntax: '<length-percentage>';
-  inherits: false;
-  initial-value: -14px;
-}
-html[data-mode-reveal]::view-transition { pointer-events: none; }
-html[data-mode-reveal]::view-transition-group(root),
-html[data-mode-reveal]::view-transition-old(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-html[data-mode-reveal]::view-transition-new(root) {
-  mix-blend-mode: normal;
-  animation: mode-spread calc(580ms * var(--ui-motion-scale, 1)) cubic-bezier(.3,.22,.24,1) both;
-  /* 渐变图保持整屏，只改变半径。缩放图本身会在窄屏把圆弧裁成矩形。 */
-  --r: var(--hbut-mode-radius);
-  --wave: radial-gradient(circle farthest-corner at var(--mode-origin),
-    #000 calc(var(--r) - 20px), #000e calc(var(--r) - 8px),
-    #0009 calc(var(--r) - 4px), #0003 calc(var(--r) - 1.5px),
-    #0006 var(--r), #0001 calc(var(--r) + 7px), transparent calc(var(--r) + 14px));
-  -webkit-mask-image: var(--wave);
-  mask-image: var(--wave);
-}
-@keyframes mode-spread {
-  from { --hbut-mode-radius: -14px; }
-  to { --hbut-mode-radius: calc(100% + 20px); }
-}
-</style>
