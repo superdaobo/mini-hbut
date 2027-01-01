@@ -1,15 +1,15 @@
 <!--
   应用中心完整列表页（Issue #1253 / #1408 改版）：
   - 接入共享动态目录 useAppCenterCatalog（100% 云端已审核应用 + 断网保留上次云端缓存）；
-  - 宽屏多列纯净网格（max-width: 960px，grid-cols-4 sm:grid-cols-5 md:grid-cols-6），
-    格内仅保留纯净「图标 + 名称」，去除按钮长条与认证徽章文字噪音；
+  - 宽屏多列网格（max-width: 960px，grid-cols-4 sm:grid-cols-5 md:grid-cols-6）；
   - 顶部支持按应用名称/简介/域名实时搜索与手动刷新；
-  - 点击任意应用图标统一呼出二级详情弹窗 AppDetailModal。
+  - 点击应用直接进入，更多按钮打开 AppDetailModal。
 -->
 <script setup lang="ts">
 import { computed, ref, watch, type PropType } from 'vue'
 import { TEmptyState, TPageHeader } from '../../components/templates'
 import { isAppCenterEntryAllowedForRole } from '../../config/role_capabilities'
+import { isViewAllowed } from '../../config/app_store_policy'
 import { useAuthStore } from '../../stores'
 import { useLocale } from '../../utils/app_i18n'
 import { showToast } from '../../utils/toast'
@@ -17,7 +17,7 @@ import type { AppCenterCatalogStatus, RecommendedAppEntry } from './appCatalog'
 import { filterAppsBySearchQuery } from './appCenterController'
 import AppDetailModal from './components/AppDetailModal.vue'
 import SchoolLoginEntry from '../school_login/SchoolLoginEntry.vue'
-import { useAppCenterCatalog, type AppCenterSessionHint } from './useAppCenterCatalog'
+import { launchRecommendedApp, useAppCenterCatalog, type AppCenterSessionHint } from './useAppCenterCatalog'
 
 const props = defineProps({
   studentId: { type: String, default: '' },
@@ -78,6 +78,22 @@ const searchQuery = ref('')
 const selectedApp = ref<RecommendedAppEntry | null>(null)
 const failedIconIds = ref<Set<string>>(new Set())
 const manualRefreshing = ref(false)
+const launching = ref('')
+
+const enterApp = async (appId: string): Promise<void> => {
+  if (launching.value) return
+  const entry = visibleCatalogApps.value.find(item => item.appId === appId)
+  if (!entry || !isViewAllowed('app_center', props.session)) {
+    showToast(t('home.common.featureUnavailable'), 'warning')
+    return
+  }
+  launching.value = appId
+  try {
+    await launchRecommendedApp(entry, { studentId: props.studentId, role: activeRole.value, t })
+  } finally {
+    launching.value = ''
+  }
+}
 
 const visibleCatalogApps = computed<RecommendedAppEntry[]>(() => {
   const rawList = Array.isArray(props.apps)
@@ -200,6 +216,7 @@ const handleRetry = (): void => {
 }
 
 defineExpose({
+  enterApp,
   searchQuery,
   selectedApp,
   openAppDetail,
@@ -304,31 +321,44 @@ defineExpose({
 
         <section v-else class="ac-grid-surface" :aria-label="t('appCenter.title')">
           <div class="ac-grid grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6">
-            <button
-              v-for="entry in filteredApps"
-              :key="entry.appId"
-              type="button"
-              class="ac-tile group"
-              :data-app-id="entry.appId"
-              @click="openAppDetail(entry)"
-            >
-              <span class="ac-tile__icon ac-tile__icon--remote">
-                <img
-                  v-if="entry.iconUrl && !hasFailedIcon(entry.appId)"
-                  :src="entry.iconUrl"
-                  :alt="entry.name"
-                  loading="lazy"
-                  referrerpolicy="no-referrer"
-                  class="ac-tile__img"
-                  @error="markIconFailed(entry.appId)"
-                />
-                <span v-else class="ac-tile__initial" aria-hidden="true">
-                  {{ appInitial(entry.name) }}
+            <div v-for="entry in filteredApps" :key="entry.appId" class="ac-cell">
+              <button
+                type="button"
+                class="ac-tile group"
+                :data-app-id="entry.appId"
+                :aria-label="entry.name"
+                :aria-busy="launching === entry.appId"
+                :aria-disabled="!!launching"
+                @click="enterApp(entry.appId)"
+              >
+                <span class="ac-tile__icon ac-tile__icon--remote">
+                  <img
+                    v-if="entry.iconUrl && !hasFailedIcon(entry.appId)"
+                    :src="entry.iconUrl"
+                    :alt="entry.name"
+                    loading="lazy"
+                    referrerpolicy="no-referrer"
+                    class="ac-tile__img"
+                    @error="markIconFailed(entry.appId)"
+                  />
+                  <span v-else class="ac-tile__initial" aria-hidden="true">
+                    {{ appInitial(entry.name) }}
+                  </span>
                 </span>
-              </span>
 
-              <span class="ac-tile__label">{{ entry.name }}</span>
-            </button>
+                <span class="ac-tile__label" aria-live="polite">{{ launching === entry.appId ? t('appCenter.action.opening') : entry.name }}</span>
+              </button>
+              <button
+                type="button"
+                class="ac-more"
+                :disabled="!!launching"
+                :aria-label="entry.name + ' · ' + t('home.module.more')"
+                aria-haspopup="dialog"
+                @click="openAppDetail(entry)"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">more_vert</span>
+              </button>
+            </div>
           </div>
         </section>
       </template>
@@ -596,6 +626,29 @@ defineExpose({
   }
 }
 
+.ac-cell {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+}
+
+.ac-more {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ui-muted, #64748b);
+  cursor: pointer;
+}
+
+.ac-more:hover {
+  background: rgba(148, 163, 184, 0.12);
+}
+
 .ac-tile {
   display: flex;
   flex-direction: column;
@@ -612,6 +665,11 @@ defineExpose({
 
 .ac-tile:hover {
   background: rgba(148, 163, 184, 0.08);
+}
+
+.ac-tile[aria-busy="true"] .ac-tile__icon {
+  opacity: .65;
+  transform: scale(.92);
 }
 
 .ac-tile:active {

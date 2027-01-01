@@ -20,7 +20,9 @@ pub mod android;
 pub mod ios;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
+#[cfg(test)]
+use serde_json::Value;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewWindow};
@@ -305,6 +307,8 @@ pub struct MiniAppContainerState {
 #[derive(Default)]
 pub struct ContainerRuntimeState {
     pub auth_session: Option<AuthSession>,
+    // 仅保存目录启动的游戏位置，绝不接收授权页指定的回跳地址。
+    cancel_target: Option<Url>,
     pub feedback_listener_installed: bool,
 }
 
@@ -370,8 +374,15 @@ pub fn validate_container_open_request(req: &MiniAppOpenRequest) -> Result<Url, 
 }
 
 /// 容器首页 URL：追加 `?container=miniapp` 供网页顶栏为右上角胶囊留出空间。
-pub fn build_container_start_url() -> Url {
-    let mut url = Url::parse(PLAYGROUND_ORIGIN).expect("游乐场 origin 常量必须合法");
+fn container_start_url(mut url: Url) -> Url {
+    // 保留目录已校验的目标子页，容器展示参数由宿主统一设置，不能作为授权依据。
+    let params: Vec<_> = url
+        .query_pairs()
+        .filter(|(key, _)| key != "container")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    url.set_query(None);
+    url.query_pairs_mut().extend_pairs(params);
     url.query_pairs_mut().append_pair("container", "miniapp");
     url
 }
@@ -529,12 +540,11 @@ fn finish_auth_session_with_options(
 }
 
 fn begin_auth_session(app: &AppHandle) {
+    let started_at = Instant::now();
     {
         let state = app.state::<Arc<MiniAppContainerState>>();
         if let Ok(mut inner) = state.inner.lock() {
-            inner.auth_session = Some(AuthSession {
-                started_at: Instant::now(),
-            });
+            inner.auth_session = Some(AuthSession { started_at });
         }
         let _ = state;
     }
@@ -552,7 +562,12 @@ fn begin_auth_session(app: &AppHandle) {
                 .state::<Arc<MiniAppContainerState>>()
                 .inner
                 .lock()
-                .map(|inner| inner.auth_session.is_some())
+                .map(|inner| {
+                    inner
+                        .auth_session
+                        .as_ref()
+                        .is_some_and(|s| s.started_at == started_at)
+                })
                 .unwrap_or(false);
             if !still_pending {
                 return;
@@ -560,7 +575,18 @@ fn begin_auth_session(app: &AppHandle) {
             eval_container_js(&app_clone, POLL_WAKEUP_SCRIPT);
         }
         tokio::time::sleep(Duration::from_secs(120)).await;
-        finish_auth_session_with_options(&app_clone, true, false);
+        // 过期的定时器不得重新打开已关闭的容器或盖住下一次确认。
+        let state = app_clone.state::<Arc<MiniAppContainerState>>();
+        let expired = state.inner.lock().is_ok_and(|mut inner| {
+            inner
+                .auth_session
+                .take_if(|s| s.started_at == started_at)
+                .is_some()
+        });
+        if expired {
+            set_mobile_container_visible(&app_clone, true);
+            eval_container_js(&app_clone, POLL_WAKEUP_SCRIPT);
+        }
     });
 }
 
@@ -584,7 +610,7 @@ fn handle_container_navigation(app: &AppHandle, url: &Url) -> bool {
         }
         ContainerNavigationDecision::ForwardSchoolLogin { canonical_url } => {
             begin_auth_session(app);
-            emit_school_login_to_main(app, &canonical_url);
+            emit_school_login_to_main(app, &canonical_url, true);
             false
         }
         ContainerNavigationDecision::ForwardDeepLink { url } => {
@@ -606,13 +632,14 @@ pub fn resolve_auth_feedback_effect(outcome: &str) -> bool {
     !outcome.is_empty()
 }
 
-fn emit_school_login_to_main(app: &AppHandle, canonical_url: &str) {
+fn emit_school_login_to_main(app: &AppHandle, canonical_url: &str, controlled: bool) {
     let _ = app.emit_to(
         "main",
         APP_CENTER_SCHOOL_LOGIN_EVENT,
         json!({
             "appId": PLAYGROUND_APP_ID,
             "appName": PLAYGROUND_DISPLAY_NAME,
+            "catalogNavigation": controlled,
             "url": canonical_url,
         }),
     );
@@ -649,10 +676,14 @@ pub(crate) fn on_mobile_container_event(action: &str, detail: &str) {
             "logout" => {
                 perform_container_logout(&app);
             }
-            "school_login_deeplink" => {
+            "school_login_deeplink" | "school_login_manual" => {
                 if let Some(link) = extract_school_login_deeplink(&detail_owned) {
                     begin_auth_session(&app);
-                    emit_school_login_to_main(&app, &link.canonical_url);
+                    emit_school_login_to_main(
+                        &app,
+                        &link.canonical_url,
+                        action_owned == "school_login_deeplink",
+                    );
                 }
             }
             "page_changed" => {
@@ -735,12 +766,37 @@ pub async fn mini_app_school_login_feedback(
         navigate_container_to_denied(&app);
     }
     finish_auth_session_with_options(&app, true, !is_rejected);
+    #[cfg(not(mobile))]
+    if let Some(container) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+        let _ = container.set_focus();
+    }
     Ok(true)
 }
 
-/// 用户拒绝/取消后把容器导航到游乐场取消状态页（若容器仍停留在授权页）。
+fn cancel_target(launch: &Url) -> Option<Url> {
+    let mut target = Url::parse(PLAYGROUND_ORIGIN).ok()?;
+    if is_playground_url(launch) && !launch.path().starts_with("/auth") {
+        // 只带回游戏定位参数，避免重复提交授权或沿用回调信息。
+        target.set_path(launch.path());
+        for (key, value) in launch.query_pairs() {
+            if matches!(key.as_ref(), "game" | "id") {
+                target.query_pairs_mut().append_pair(&key, &value);
+            }
+        }
+    }
+    target.query_pairs_mut().append_pair("auth", "denied");
+    Some(target)
+}
+
+/// 用户拒绝/取消后仅在仍停留于授权页时回到原目录目标的取消态。
 fn navigate_container_to_denied(app: &AppHandle) {
-    let denied_url = format!("{PLAYGROUND_ORIGIN}/?auth=denied");
+    let denied_url = app
+        .state::<Arc<MiniAppContainerState>>()
+        .inner
+        .lock()
+        .ok()
+        .and_then(|inner| inner.cancel_target.as_ref().map(Url::to_string))
+        .unwrap_or_else(|| format!("{PLAYGROUND_ORIGIN}/?auth=denied"));
     #[cfg(target_os = "ios")]
     {
         let current_is_playground = ios::current_url()
@@ -806,6 +862,7 @@ pub extern "C" fn hbut_playground_ios_on_bridge_message(_json_body: *const std::
 pub fn clear_and_destroy_container(app: &AppHandle) {
     if let Ok(mut inner) = app.state::<Arc<MiniAppContainerState>>().inner.lock() {
         inner.auth_session = None;
+        inner.cancel_target = None;
     }
     close_native_container_view(app);
     clear_mobile_playground_cookies(app);
@@ -846,7 +903,7 @@ pub async fn mini_app_open(
         allowed_origins,
         student_id,
     };
-    validate_container_open_request(&req)?;
+    let target = validate_container_open_request(&req)?;
     let app = window.app_handle().clone();
     set_global_app_handle(app.clone());
     install_feedback_listener(&app);
@@ -869,7 +926,10 @@ pub async fn mini_app_open(
         clear_and_destroy_container(&app);
     }
 
-    let start_url = build_container_start_url();
+    if let Ok(mut inner) = state.inner.lock() {
+        inner.cancel_target = cancel_target(&target);
+    }
+    let start_url = container_start_url(target);
 
     // ── 移动端：主窗口顶层原生视图容器 ─────────────────────────────────────
     #[cfg(target_os = "ios")]
@@ -1059,7 +1119,24 @@ mod tests {
 
     #[test]
     fn start_url_has_container_marker_and_no_js_bridge() {
-        let url = build_container_start_url();
+        let url = container_start_url(Url::parse(PLAYGROUND_ORIGIN).unwrap());
+        let game = container_start_url(
+            Url::parse(&format!(
+                "{PLAYGROUND_ORIGIN}/game?id=7&container=other#play"
+            ))
+            .unwrap(),
+        );
+        assert_eq!(game.path(), "/game");
+        assert_eq!(game.query(), Some("id=7&container=miniapp"));
+        assert_eq!(game.fragment(), Some("play"));
+        let cancel = cancel_target(&game).unwrap();
+        assert_eq!(cancel.path(), "/game");
+        assert_eq!(cancel.query(), Some("id=7&auth=denied"));
+        assert_eq!(cancel.fragment(), None);
+        let callback = Url::parse(&format!("{PLAYGROUND_ORIGIN}/auth/callback?code=x")).unwrap();
+        let fallback = cancel_target(&callback).unwrap();
+        assert_eq!(fallback.path(), "/");
+        assert_eq!(fallback.query(), Some("auth=denied"));
         assert_eq!(url.origin().ascii_serialization(), PLAYGROUND_ORIGIN);
         assert_eq!(url.query(), Some("container=miniapp"));
         let script = build_container_initialization_script();

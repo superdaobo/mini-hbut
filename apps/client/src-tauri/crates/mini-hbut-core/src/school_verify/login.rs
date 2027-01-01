@@ -155,6 +155,34 @@ fn masked(value: Option<&Value>) -> Option<String> {
 
 // ── detail ───────────────────────────────────────────────────────────────────────────
 
+/// 这里只传递协议路由所需的公开字段。展示资料和权限以本人 inspect 结果为准。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SchoolLoginSdk {
+    pub version: u8,
+    pub app_id: String,
+    pub mode: String,
+}
+
+fn sdk_marker(value: &Value) -> Option<SchoolLoginSdk> {
+    let app_id = value.get("app_id")?.as_str()?;
+    let mode = value.get("mode")?.as_str()?;
+    if value.get("version")?.as_u64()? != 2
+        || !matches!(mode, "app" | "playground")
+        || app_id.is_empty()
+        || app_id.len() > 128
+        || !app_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return None;
+    }
+    Some(SchoolLoginSdk {
+        version: 2,
+        app_id: app_id.to_owned(),
+        mode: mode.to_owned(),
+    })
+}
+
 /// 确认弹窗需要的请求信息（只含公开信息）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SchoolLoginDetail {
@@ -165,6 +193,9 @@ pub struct SchoolLoginDetail {
     pub http_status: Option<u16>,
     pub client_name: Option<String>,
     pub shared_fields: Vec<String>,
+    pub legacy_remember_allowed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sdk: Option<SchoolLoginSdk>,
     pub expires_in: Option<u64>,
 }
 
@@ -177,6 +208,8 @@ impl SchoolLoginDetail {
             http_status,
             client_name: None,
             shared_fields: Vec::new(),
+            legacy_remember_allowed: false,
+            sdk: None,
             expires_in: None,
         }
     }
@@ -221,6 +254,14 @@ pub async fn fetch_login_detail<T: V2Transport + ?Sized>(
     if body.get("status").and_then(Value::as_str) != Some(LOGIN_STATUS_PENDING) {
         return SchoolLoginDetail::failed(REASON_BAD_RESPONSE, Some(status));
     }
+    // 新协议标记损坏时禁止降级为旧版记住授权。
+    let sdk = match body.get("sdk") {
+        None | Some(Value::Null) => None,
+        Some(value) => match sdk_marker(value) {
+            Some(marker) => Some(marker),
+            None => return SchoolLoginDetail::failed(REASON_BAD_RESPONSE, Some(status)),
+        },
+    };
     let client_name = body
         .pointer("/client/name")
         .and_then(Value::as_str)
@@ -231,6 +272,14 @@ pub async fn fetch_login_detail<T: V2Transport + ?Sized>(
                 .collect::<String>()
         })
         .filter(|s| !s.trim().is_empty());
+    // 不能把未识别的新增字段过滤掉之后，仍按原来的四项披露静默批准。
+    let legacy_remember_allowed = sdk.is_none()
+        && body["shared_fields"].as_array().is_some_and(|fields| {
+            fields.len() == 4
+                && ["student_id", "verified_at", "approved_at", "device_id"]
+                    .iter()
+                    .all(|key| fields.iter().any(|field| field.as_str() == Some(*key)))
+        });
     let shared_fields = body
         .get("shared_fields")
         .and_then(Value::as_array)
@@ -250,6 +299,8 @@ pub async fn fetch_login_detail<T: V2Transport + ?Sized>(
         http_status: Some(status),
         client_name,
         shared_fields,
+        legacy_remember_allowed,
+        sdk,
         expires_in: body
             .get("expires_in")
             .and_then(Value::as_u64)

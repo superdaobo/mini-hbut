@@ -36,6 +36,8 @@ const MAX_ORIGINS_PER_APP: usize = 32;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct SanitizedCatalogApp {
     app_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sdk_version: Option<u8>,
     name: String,
     description: String,
     icon_url: String,
@@ -175,6 +177,7 @@ fn sanitize_app_entry(raw: &Value, allow_local: bool) -> Option<SanitizedCatalog
 
     Some(SanitizedCatalogApp {
         app_id,
+        sdk_version: (obj.get("sdk_version").and_then(Value::as_u64) == Some(2)).then_some(2),
         name,
         description,
         icon_url,
@@ -284,6 +287,20 @@ mod tests {
     use super::*;
 
     const SECRET_MARKER: &str = "SUPER_SECRET_SHOULD_NEVER_LEAK_9999";
+
+    #[test]
+    fn sdk_marker_only_accepts_registered_numeric_v2() {
+        for version in [json!(2), json!("2"), json!(true), json!(3), Value::Null] {
+            let body = json!({"ok":true,"apps":[{
+                "name":"Demo","app_id":"demo","source":"manual","sdk_version":version,
+                "launch_url":"https://demo.invalid/start","allowed_origins":["https://demo.invalid"]
+            }]});
+            let result = sanitize_catalog_response(200, &body.to_string(), false);
+            let entry = &result["apps"][0];
+            assert_eq!(entry["app_id"], "demo");
+            assert_eq!(entry.get("sdk_version").is_some(), version == 2);
+        }
+    }
 
     #[test]
     fn whitelists_fields_and_strips_secrets() {

@@ -6,15 +6,27 @@
 
 import { createApp } from 'vue'
 
-import SchoolLoginOverlay from './SchoolLoginOverlay.vue'
+import { showToast } from '../../utils/toast'
+import { closeSchoolLogin } from './schoolLoginStore'
 
 let mounted = false
+let loading = false
 
 export const ensureSchoolLoginOverlayMounted = (): void => {
-  if (mounted || typeof document === 'undefined' || !document.body) return
+  if (mounted || loading || typeof document === 'undefined' || !document.body) return
+  // 首次需要确认时与详情请求并行加载，首页和官网离线演示无需预载原生授权视图。
+  loading = true
   const host = document.createElement('div')
   host.id = 'school-login-overlay-root'
-  document.body.appendChild(host)
-  createApp(SchoolLoginOverlay).mount(host)
-  mounted = true
+  void import('./SchoolLoginOverlay.vue').then(({ default: component }) => {
+    document.body.appendChild(host)
+    createApp(component).mount(host)
+    mounted = true
+  }).catch(() => {
+    host.remove()
+    closeSchoolLogin()
+    showToast('无法打开授权卡，请手动重试', 'error')
+  }).finally(() => {
+    loading = false
+  })
 }

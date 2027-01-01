@@ -10,8 +10,10 @@ fn main() {
             .compile("hbut_qr_scanner");
         println!("cargo:rustc-link-lib=framework=AVFoundation");
         println!("cargo:rerun-if-changed=mobile/ios/ApprovedBrowser.m");
+        println!("cargo:rerun-if-changed=mobile/ios/SdkContainer.m");
         cc::Build::new()
             .file("mobile/ios/ApprovedBrowser.m")
+            .file("mobile/ios/SdkContainer.m")
             .flag("-fobjc-arc")
             .compile("hbut_approved_browser");
         // SafariServices 由 ApprovedBrowser.m 在运行时加载，静态库不产生该框架的符号引用。

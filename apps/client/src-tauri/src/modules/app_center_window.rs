@@ -20,6 +20,10 @@ use url::Url;
 
 #[cfg(mobile)]
 mod mobile_browser;
+#[cfg(mobile)]
+mod sdk_host;
+#[cfg(any(mobile, test))]
+mod sdk_navigation;
 
 #[cfg(any(desktop, test))]
 use std::{
@@ -69,6 +73,9 @@ const MAX_TITLE_CHARS: usize = 80;
 #[serde(rename_all = "camelCase")]
 pub struct AppCenterOpenWindowResult {
     pub ok: bool,
+    #[cfg(mobile)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1077,7 +1084,12 @@ fn sanitize_window_title(title: &str, app_id: &str) -> String {
 }
 
 #[cfg(desktop)]
-fn forward_school_login_to_main(app: &AppHandle, app_id: &str, deeplink: &SchoolLoginDeepLink) {
+fn forward_school_login_to_main(
+    app: &AppHandle,
+    app_id: &str,
+    deeplink: &SchoolLoginDeepLink,
+    catalog_navigation: bool,
+) {
     // 安全红线：日志只记录脱敏后的 request_id 前缀，绝不输出 code 或完整 URL。
     // #1410：不在拦截时无条件强抢主窗口焦点；由前端区分已记住静默批准或首次确认按需调 app_center_focus_main_window。
     log::info!(
@@ -1091,6 +1103,7 @@ fn forward_school_login_to_main(app: &AppHandle, app_id: &str, deeplink: &School
         json!({
             "appId": app_id,
             "url": deeplink.canonical_url,
+            "catalogNavigation": catalog_navigation,
         }),
     );
 }
@@ -1254,12 +1267,30 @@ pub async fn app_center_open_window(
     )))]
     let builder = builder.incognito(true);
 
+    // 旧窗口仍可浏览其他 HTTPS 站点。导航一旦离开审核来源，之后只能手动确认。
+    let catalog_navigation = std::sync::atomic::AtomicBool::new(launch_url.starts_with("https://"));
     let created = builder
         .on_navigation(move |nav_url| {
             match classify_window_navigation(nav_url, &allowed_local_origins, allow_local) {
-                NavigationDecision::Allow => true,
+                NavigationDecision::Allow => {
+                    let origin = nav_url.origin().ascii_serialization();
+                    if nav_url.scheme() != "https"
+                        || (origin != super::mini_app_container::AUTH_ISSUER_ORIGIN
+                            && !allowed_origins
+                                .iter()
+                                .any(|allowed| allowed.trim_end_matches('/') == origin))
+                    {
+                        catalog_navigation.store(false, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    true
+                }
                 NavigationDecision::ForwardSchoolLogin(deeplink) => {
-                    forward_school_login_to_main(&app_for_nav, &app_id_for_nav, &deeplink);
+                    forward_school_login_to_main(
+                        &app_for_nav,
+                        &app_id_for_nav,
+                        &deeplink,
+                        catalog_navigation.swap(false, std::sync::atomic::Ordering::Relaxed),
+                    );
                     false
                 }
                 NavigationDecision::Block => false,
@@ -1278,7 +1309,7 @@ pub async fn app_center_open_window(
     })
 }
 
-/// 移动端由系统浏览器提供带关闭入口的浏览界面。仅传经验证的网址，绝不传递学号。
+/// 未升级应用保持系统浏览器入口。新版普通应用由独立宿主重新确认目录和账号。
 #[cfg(mobile)]
 #[tauri::command]
 pub async fn app_center_open_window(
@@ -1287,15 +1318,30 @@ pub async fn app_center_open_window(
     title: String,
     launch_url: String,
     allowed_origins: Vec<String>,
+    sdk_version: Option<u8>,
+    expected_account: Option<String>,
 ) -> Result<AppCenterOpenWindowResult, String> {
     ensure_main_window_caller(&window)?;
     validate_app_window_id(&app_id)?;
     let _ = title; // The browser shows the authenticated site origin.
     let url = validate_app_launch_url_with_local(&launch_url, &allowed_origins, false)?;
+    if sdk_version == Some(2) {
+        let account = expected_account.ok_or("account_required")?;
+        let launch_id = sdk_host::launch(&window, &app_id, &account, &url).await?;
+        return Ok(AppCenterOpenWindowResult {
+            ok: true,
+            launch_id: Some(launch_id),
+            window_label: Some(build_app_window_label(&app_id)?),
+            reused: Some(false),
+            fallback: None,
+            reason: None,
+        });
+    }
     let ok = mobile_browser::launch(&window, url.to_string()).await;
 
     Ok(AppCenterOpenWindowResult {
         ok,
+        launch_id: None,
         window_label: None,
         reused: None,
         fallback: (!ok).then(|| "external_browser".to_string()),
@@ -1318,6 +1364,9 @@ pub async fn app_center_close_all_windows(window: WebviewWindow) -> Result<usize
 #[tauri::command]
 pub async fn app_center_close_all_windows(window: WebviewWindow) -> Result<usize, String> {
     ensure_main_window_caller(&window)?;
+    #[cfg(mobile)]
+    return Ok(sdk_host::clear(&window).await);
+    #[cfg(not(mobile))]
     Ok(0)
 }
 
@@ -1377,9 +1426,13 @@ pub async fn app_center_clear_profile_data(
 ) -> Result<AppCenterClearProfileResult, String> {
     ensure_main_window_caller(&window)?;
     let _normalized_sid = normalize_optional_student_id(student_id.as_deref())?;
+    #[cfg(mobile)]
+    let closed_windows = sdk_host::clear(&window).await;
+    #[cfg(not(mobile))]
+    let closed_windows = 0;
     Ok(AppCenterClearProfileResult {
         ok: true,
-        closed_windows: 0,
+        closed_windows,
         cleared: false,
         deferred_cleanup: false,
     })
@@ -1464,10 +1517,18 @@ pub async fn app_center_complete_school_login(
 pub async fn app_center_complete_school_login(
     window: WebviewWindow,
     app_id: String,
-    _focus_app_window: bool,
+    focus_app_window: bool,
+    launch_id: Option<String>,
+    request_id: Option<String>,
+    outcome: Option<String>,
 ) -> Result<bool, String> {
     ensure_main_window_caller(&window)?;
     let _valid_id = validate_app_window_id(&app_id)?;
+    let _ = focus_app_window;
+    #[cfg(mobile)]
+    if let (Some(id), Some(action)) = (launch_id, outcome) {
+        return Ok(sdk_host::feedback(&window, &app_id, &id, request_id, &action).await);
+    }
     Ok(false)
 }
 

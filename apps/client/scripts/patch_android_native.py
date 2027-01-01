@@ -15,6 +15,9 @@ CONTAINER_KEEP_BEGIN = "# BEGIN mini-hbut playground container (#1547)"
 CONTAINER_KEEP_END = "# END mini-hbut playground container"
 CONTAINER_KEEP_RULES = """-keep class com.hbut.mini.appcenter.PlaygroundNativeContainer {
     *;
+}
+-keep class com.hbut.mini.appcenter.SdkContainer {
+    *;
 }"""
 
 
@@ -91,12 +94,11 @@ def main() -> None:
             path.write_text(updated, encoding="utf-8")
             print(f"Configured native Android services to {path.name}")
     proguard = APP / "proguard-rules.pro"
-    if proguard.is_file():
-        original = proguard.read_text(encoding="utf-8")
-        updated = patch_proguard_rules(original)
-        if updated != original:
-            proguard.write_text(updated, encoding="utf-8")
-            print("Configured playground container R8 keep rules")
+    original = proguard.read_text(encoding="utf-8") if proguard.is_file() else ""
+    updated = patch_proguard_rules(original)
+    if updated != original:
+        proguard.write_text(updated, encoding="utf-8")
+        print("Configured native container R8 keep rules")
 
 
 if __name__ == "__main__":

@@ -160,6 +160,7 @@ const sanitizeCachedEntry = (
   const normalized = normalizeAppCenterEntry(
     {
       app_id: item.appId ?? item.app_id,
+      sdk_version: item.sdkVersion ?? item.sdk_version,
       name: item.name,
       description: item.description,
       icon_url: item.iconUrl ?? item.icon_url,

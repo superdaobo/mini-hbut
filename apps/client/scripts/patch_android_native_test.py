@@ -3,7 +3,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 from patch_android_native import (
-    APP, BROWSER, CONTAINER_KEEP_BEGIN, KOTLIN, JAVA, MARKER, OLD_MARKER, SERVICE,
+    APP, BROWSER, CONTAINER_KEEP_BEGIN, CONTAINER_KEEP_END, KOTLIN, JAVA, MARKER, OLD_MARKER, SERVICE,
     patch_gradle, patch_manifest, patch_proguard_rules,
 )
 
@@ -51,6 +51,25 @@ class AppCenterBrowserTests(unittest.TestCase):
         self.assertIn("-keep class com.hbut.mini.appcenter.PlaygroundNativeContainer {\n    *;\n}", rules)
         self.assertEqual(patch_proguard_rules(rules), rules)
         self.assertEqual(rules.count(CONTAINER_KEEP_BEGIN), 1)
+
+    def test_sdk_jni_entry_points_survive_rule_generation_and_upgrade(self):
+        sdk = (APP.parents[2] / "mobile/android/SdkContainer.kt").read_text(encoding="utf-8")
+        self.assertRegex(sdk, r"@Keep\s+object SdkContainer")
+        self.assertRegex(sdk, r"@JvmStatic\s+fun dispatch\(")
+        self.assertRegex(sdk, r"@JvmStatic\s+private external fun nativeEvent\(")
+        self.assertNotIn("addJavascriptInterface(", sdk)
+        old = "-keep class com.hbut.mini.appcenter.PlaygroundNativeContainer {\n    *;\n}"
+        keep = "-keep class com.hbut.mini.appcenter.SdkContainer {\n    *;\n}"
+        prior = f"# before\n{CONTAINER_KEEP_BEGIN}\n{old}\n{CONTAINER_KEEP_END}\n# after\n"
+        for original in ("", prior):
+            with self.subTest(original=original):
+                rules = patch_proguard_rules(original)
+                self.assertEqual(rules.count(old), 1)
+                self.assertEqual(rules.count(keep), 1)
+                self.assertEqual(patch_proguard_rules(rules), rules)
+                if original:
+                    self.assertTrue(rules.startswith("# before\n"))
+                    self.assertTrue(rules.endswith("# after\n"))
 
     def test_incomplete_projects_do_not_claim_success(self):
         with self.assertRaises(ValueError):

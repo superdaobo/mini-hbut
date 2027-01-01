@@ -384,14 +384,18 @@ static NSString *g_playground_last_url = nil;
         }
         if (navigationAction.targetFrame == nil && ([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"])) {
             [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-        } else if ([scheme isEqualToString:@"minihbut"]) {
-            hbut_playground_ios_on_event("school_login_deeplink", url.absoluteString.UTF8String);
+        } else if ([scheme isEqualToString:@"minihbut"] && navigationAction.sourceFrame.isMainFrame) {
+            // 新窗口没有可验证的目标主框架，沿用显式确认。子框架不转发登录请求。
+            hbut_playground_ios_on_event("school_login_manual", url.absoluteString.UTF8String);
         }
         return NO;
     }
 
     if ([scheme isEqualToString:@"minihbut"]) {
-        hbut_playground_ios_on_event("school_login_deeplink", url.absoluteString.UTF8String);
+        if (!navigationAction.sourceFrame.isMainFrame) return NO;
+        BOOL controlled = HBUTIsAllowedHTTPSOrigin(navigationAction.sourceFrame.request.URL);
+        hbut_playground_ios_on_event(controlled ? "school_login_deeplink" : "school_login_manual",
+                                     url.absoluteString.UTF8String);
         return NO;
     }
 
