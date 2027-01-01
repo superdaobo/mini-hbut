@@ -1,0 +1,221 @@
+openapi: 3.1.0
+info:
+  title: Mini-HBUT 普通应用授权
+  version: 2.0.0-rc.1
+  description: |
+    仅适用于已登记的机密客户端。示例域名不可用，替换为本环境签发方源。
+    仅列第三方流程。应用自建 /auth/*、本人管理和审核均不属于此 API。
+    兼容新增字段，未知权限一律忽略。错误体为示意，按 HTTP 状态处理，不能依赖文案。
+    openid 为应用内编号和核验信息，display_profile 为昵称和头像，profile_bio 为简介。
+    每次申请由本人整次确认或拒绝。先申请基础登录，按需分次增量申请。每次读取资料和关键操作实时复核，前台最长 60 秒复核一次。
+servers:
+  - url: https://issuer.example.invalid
+paths:
+  /.well-known/openid-configuration:
+    get:
+      operationId: discover
+      summary: 从登记签发方读取 OIDC 元数据
+      security: []
+      responses:
+        '200':
+          description: 校验 issuer 和端点。按 jwks_uri 匿名 GET 同源签名公钥集，失败停止登录。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [issuer, authorization_endpoint, token_endpoint, userinfo_endpoint, jwks_uri]
+                properties:
+                  issuer: {type: string, format: uri}
+                  authorization_endpoint: {type: string, format: uri}
+                  token_endpoint: {type: string, format: uri}
+                  userinfo_endpoint: {type: string, format: uri}
+                  jwks_uri: {type: string, format: uri, description: 返回含 keys 数组的 JWK Set，以 kid 选取 RS256 签名公钥}
+        default: {$ref: '#/components/responses/Unavailable'}
+  /authorize:
+    get:
+      operationId: authorize
+      summary: 浏览器导航到 App 授权页
+      description: |
+        由本人确认或复用仍有效的同意。回调中只接受匹配本次事务的单一 state 和一次性 code。
+        拒绝时可能带 error=access_denied 和 state，停止自动重试。回调地址不合法时不应跳转。
+      security: []
+      parameters:
+        - {name: client_id, in: query, required: true, schema: {type: string}}
+        - {name: response_type, in: query, required: true, schema: {type: string, const: code}}
+        - name: redirect_uri
+          in: query
+          required: true
+          description: 与入口严格同源且与登记值完全一致的 HTTPS 回调
+          schema: {type: string, format: uri}
+        - name: scope
+          in: query
+          required: true
+          description: 空格分隔。必须含 openid，按需附加 display_profile 或 profile_bio。
+          schema: {type: string}
+          example: openid display_profile
+        - {name: state, in: query, required: true, description: 绑定当前浏览器的随机单次值, schema: {type: string}}
+        - {name: nonce, in: query, required: true, description: 随机单次值以核对 ID Token, schema: {type: string}}
+        - {name: code_challenge, in: query, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}}
+        - {name: code_challenge_method, in: query, required: true, schema: {type: string, const: S256}}
+      responses:
+        '200': {description: 需要用户交互，按页面提示操作}
+        '3XX':
+          description: 导航或回跳。最终回调示意为 /auth/callback?code=synthetic&state=synthetic
+          headers:
+            Location: {schema: {type: string, format: uri-reference}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Unavailable'}
+  /token:
+    post:
+      operationId: redeemCode
+      summary: 服务端使用 client_secret_post 和 PKCE 换票
+      description: |
+        身份凭据是必填表单字段，严禁浏览器调用。超时或授权码无效均丢弃事务，重新授权，不重放。
+        校验 ID Token 的 RS256 签名、签发方、受众、nonce、时间、sub 和核验信息。
+        不承诺 refresh_token，过期从 App 重新授权。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [client_id, client_secret, grant_type, code, code_verifier, redirect_uri]
+              properties:
+                client_id: {type: string}
+                client_secret: {type: string, format: password, writeOnly: true}
+                grant_type: {type: string, const: authorization_code}
+                code: {type: string}
+                code_verifier: {type: string, minLength: 43, maxLength: 128}
+                redirect_uri: {type: string, format: uri, description: 与授权请求逐字一致}
+      responses:
+        '200':
+          description: 仅保存在服务端，实际寿命取令牌期限中较短者
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Tokens'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401':
+          description: 客户端认证失败，核对环境和密钥，禁止自动重试
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: invalid_client}
+        default: {$ref: '#/components/responses/Unavailable'}
+  /userinfo:
+    get:
+      operationId: verifyCurrentGrant
+      summary: 实时核对本人和当前授权
+      description: 校验 sub 和核验字段与本次登录一致。仅使用请求、令牌和当前同意的交集。禁止缓存降级。
+      security: [{accessToken: []}]
+      responses:
+        '200':
+          description: 未选、清除或撤回的资料字段省略，客户端同步清除旧值
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserInfo'}
+              example:
+                sub: oid_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+                app_approval: true
+                hbut_verification_method: school_verify
+                hbut_verified_at: '2026-01-01T00:00:00Z'
+                hbut_approved_at: '2026-01-01T00:00:10Z'
+                granted_scopes: [openid, display_profile]
+                profile: {nickname: 合成用户}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Unavailable'}
+  /oidc/open-sdk/logout:
+    post:
+      operationId: logoutSession
+      summary: 关闭当前访问令牌对应的会话，保留同意
+      description: 本地先停用。失败可在令牌有效期内重试退出。后续仅允许用户手动登录。
+      security: [{accessToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, maxProperties: 0}
+            example: {}
+      responses:
+        '2XX': {description: 会话已关闭，无需解析响应体}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      description: 服务端持有的短期 access_token，不接受 id_token
+  schemas:
+    Tokens:
+      type: object
+      required: [access_token, id_token, token_type, expires_in, scope]
+      properties:
+        access_token: {type: string, minLength: 1}
+        id_token: {type: string, description: RS256 JWT，载荷见 IdentityClaims}
+        token_type: {type: string, pattern: '^[Bb][Ee][Aa][Rr][Ee][Rr]$'}
+        expires_in: {type: integer, minimum: 1, maximum: 300, description: 秒}
+        scope: {type: string, description: 实际授予范围，空格分隔}
+    Approval:
+      type: object
+      required: [sub, app_approval, hbut_verification_method, hbut_verified_at, hbut_approved_at]
+      properties:
+        sub: {type: string, pattern: '^oid_[a-f0-9]{64}$', description: 应用内标识，禁止跨应用关联}
+        app_approval: {type: boolean, const: true}
+        hbut_verification_method: {type: string, const: school_verify}
+        hbut_verified_at: {type: string, format: date-time, description: 核验时间 UTC}
+        hbut_approved_at: {type: string, format: date-time, description: 应用授权时间 UTC}
+    IdentityClaims:
+      allOf:
+        - {$ref: '#/components/schemas/Approval'}
+        - type: object
+          required: [iss, aud, nonce, iat, nbf, exp]
+          properties:
+            iss: {type: string, format: uri}
+            aud: {type: string, description: 本客户端 ID}
+            nonce: {type: string}
+            iat: {type: integer}
+            nbf: {type: integer}
+            exp: {type: integer, description: Unix 秒，签发后最多 300 秒}
+    UserInfo:
+      allOf:
+        - {$ref: '#/components/schemas/Approval'}
+        - type: object
+          required: [granted_scopes]
+          properties:
+            granted_scopes:
+              type: array
+              items: {type: string}
+              contains: {const: openid}
+            profile:
+              type: object
+              properties:
+                nickname: {type: string, description: display_profile}
+                avatar_url: {type: string, pattern: '^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$', description: display_profile，已去元数据的 JPEG data URL}
+                bio: {type: string, description: profile_bio}
+    Error:
+      type: object
+      properties:
+        error: {type: string}
+        error_description: {type: string}
+  responses:
+    Invalid:
+      description: 请求或授权码无效，检查字段后重新发起
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: invalid_request}
+    Expired:
+      description: 凭据失效或已撤回，立即清会话。退出时可视作已关闭
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: invalid_token}
+    Unavailable:
+      description: 拒绝本次业务。503 或超时可有限退避后重新复核，禁止重放授权码或业务写入
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: temporarily_unavailable}
