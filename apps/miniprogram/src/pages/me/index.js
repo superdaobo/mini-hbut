@@ -70,7 +70,10 @@ Page({
     })
   },
   logout() {
-    if (this.session) return this.run('logout')
+    if (!this.session || this.data.busy || !this.visible) return
+    // 先停止自动登录，切后台或服务端回包丢失也要尊重本次退出。
+    this.loggedOut = true
+    return this.run('logout')
   },
   async run(path, payload, retry = true) {
     if (this.data.busy || !this.visible) return
@@ -96,6 +99,10 @@ Page({
       if (generation !== this.generation) return
       const recovered = this.reconnected && reason === 'network'
       this.reset()
+      if (path === 'logout') {
+        this.setData({ ...empty, selected: [], info: '本次会话已在本机退出，服务端结果未确认。点击检查可重新登录。' })
+        return
+      }
       this.setData({ ...empty, info: message(reason), selected: [] })
       // 会话失效后只恢复查询，绝不自动重放配对、撤销或解绑。
       if (retry && (reason === 'invalid_session' || recovered)) return this.run('status', {}, false)

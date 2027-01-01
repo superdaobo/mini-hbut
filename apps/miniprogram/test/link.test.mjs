@@ -196,6 +196,31 @@ test('切后台后旧登录回调不兑换微信凭据', async t => {
   assert.equal(page.session, null)
 })
 
+for (const failure of ['401', '断网', '切后台']) {
+  test('退出遇到' + failure + '时清除会话，只有主动检查才能重新登录', async t => {
+    let finish
+    const { page, calls, reconnect, logins } = await open(t, [
+      paired, request => { finish = request }, fresh
+    ])
+    const leaving = page.logout()
+    if (failure === '切后台') page.onHide()
+    reconnect()
+    if (failure === '401') finish.success({ statusCode: 401 })
+    else finish.fail()
+    await leaving
+    assert.equal(page.session, null)
+    assert.equal(page.data.status.linked, undefined)
+    page.onHide()
+    await page.onShow()
+    reconnect()
+    await settle()
+    assert.equal(logins(), 1)
+    assert.deepEqual(calls.map(([path]) => path), ['status', 'logout'])
+    await page.refresh()
+    assert.equal(logins(), 2)
+  })
+}
+
 test('旧请求迟到不覆盖新微信，退出只结束本次会话', async t => {
   let finish
   const { page, calls, reconnect } = await open(t, [

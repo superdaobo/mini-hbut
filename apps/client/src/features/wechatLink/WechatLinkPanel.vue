@@ -5,7 +5,6 @@ import { isIOSLike } from '../../platform/runtime'
 import { decodeIdentityQrImage } from '../identity/qr/decodeIdentityQrImage'
 import type { CameraResult } from '../school_login/scanResult'
 import { canShare, createWechatLink } from './wechatLink'
-import { flushWechatPause } from './syncControl'
 import { pendingWechatPause } from '../../utils/privacy_options'
 
 // 父页面传入登录会话的稳定标识，仅用于切号失效，不显示也不提交。
@@ -14,31 +13,29 @@ const { busy, ready, view, hint, code, removing, reset, refresh, preview, scan, 
 const camera = ref<HTMLInputElement>()
 const album = ref<HTMLInputElement>()
 const ios = isIOSLike()
-let pickerAccount = ''
-let reloadId = 0
+let picking: { account: string; check?: Promise<void> } | undefined
 
 function reload() {
-  const id = ++reloadId
-  reset()
+  if (busy.value) return
   if (!props.accountKey) {
     hint.value = '请先登录 Mini-HBUT。'
     return
   }
   if (!document.hidden) {
-    const key = props.accountKey
-    void flushWechatPause().then(() => {
-      if (id === reloadId && key === props.accountKey && !document.hidden) void refresh()
-    })
+    // 部分 WebView 没有 cancel，且 change 可能晚于回前台。先核验，再消费同次选图。
+    const check = refresh()
+    if (picking) picking.check = check
   }
 }
 function visibility() {
   if (document.hidden) {
     if (!ready.value) reset()
     code.value = ''
-  } else if (!busy.value && !pickerAccount) reload()
+  } else if (!busy.value) reload()
 }
 watch(() => props.accountKey, () => {
-  pickerAccount = ''
+  picking = undefined
+  reset()
   reload()
 }, { flush: 'sync' })
 onMounted(() => {
@@ -46,14 +43,14 @@ onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
 })
 onBeforeUnmount(() => {
-  reloadId++
+  picking = undefined
   reset()
   document.removeEventListener('visibilitychange', visibility)
 })
 
 function choose(fromAlbum: boolean) {
   if (!ios) {
-    pickerAccount = props.accountKey
+    picking = { account: props.accountKey }
     const picker = fromAlbum ? album : camera
     picker.value?.click()
     return
@@ -66,13 +63,15 @@ function choose(fromAlbum: boolean) {
   })
 }
 
-function imageSelected(event: Event) {
+async function imageSelected(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  const sameAccount = pickerAccount && pickerAccount === props.accountKey
-  pickerAccount = ''
-  if (!file || !sameAccount) return
+  const request = picking
+  if (!file || !request) return
+  if (request.check) await request.check
+  if (request !== picking || request.account !== props.accountKey) return
+  picking = undefined
   if (file.size > 10 * 1024 * 1024) {
     hint.value = '请选择小于 10 MB 的图片。'
     return
@@ -102,9 +101,9 @@ function imageSelected(event: Event) {
         <button :disabled="busy" @click="choose(false)">{{ ios ? '扫描二维码' : '拍照扫码' }}</button>
         <button :disabled="busy" @click="choose(true)">从图片识别</button>
       </div>
-      <input ref="camera" hidden type="file" accept="image/*" capture="environment" @change="imageSelected" @cancel="pickerAccount = ''">
-      <input ref="album" hidden type="file" accept="image/*" @change="imageSelected" @cancel="pickerAccount = ''">
     </template>
+    <input ref="camera" hidden type="file" accept="image/*" capture="environment" @change="imageSelected" @cancel="picking = undefined">
+    <input ref="album" hidden type="file" accept="image/*" @change="imageSelected" @cancel="picking = undefined">
     <template v-if="view">
       <h3>{{ view.kind === 'previewed' ? '请确认是你本人的微信' : view.kind === 'linked' ? '已关联微信' : '关联已暂停' }}</h3>
       <dl>

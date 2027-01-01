@@ -3,7 +3,9 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { isTauriRuntime } from '../../platform/native'
 import { accountAction } from '../account/accountApi'
-import { getWechatSyncPolicy, pendingWechatPause } from '../../utils/privacy_options'
+import { useAuthStore } from '../../stores/auth'
+import { getWechatSyncPolicy, onPrivacyChange, pendingWechatPause } from '../../utils/privacy_options'
+import { flushWechatPause, submitWechatDecision } from './syncControl'
 
 type Action = 'status' | 'preview' | 'confirm' | 'unlink' | 'resume'
 export const canShare = () => getWechatSyncPolicy().cloudSyncEnabled && !pendingWechatPause()
@@ -83,9 +85,12 @@ export function createWechatLink() {
   let generation = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
+  let unsubscribe: (() => void) | undefined
 
   function reset() {
     generation++
+    unsubscribe?.()
+    unsubscribe = undefined
     clearTimeout(timer)
     clearTimeout(timeout)
     busy.value = ready.value = removing.value = false
@@ -105,8 +110,20 @@ export function createWechatLink() {
       hint.value = '请在已登录的 Mini-HBUT 主窗口操作。'
       return
     }
+    const auth = useAuthStore()
+    const owner = auth.verifiedStudentId
+    if (!owner) {
+      hint.value = errorText('account_required')
+      return
+    }
     busy.value = true
     const ticket = generation
+    const granting = action === 'resume' || (action === 'confirm' && payload.agree === true)
+    const valid = () => ticket === generation && owner === auth.verifiedStudentId && (!granting || canShare())
+    unsubscribe = onPrivacyChange('cloudSync', () => {
+      reset()
+      hint.value = '账号或云同步设置已变化，请刷新状态。'
+    })
     timeout = setTimeout(() => {
       if (generation === ticket) {
         reset()
@@ -114,8 +131,15 @@ export function createWechatLink() {
       }
     }, 15000)
     try {
-      const reply = await accountAction<Reply>('wechat/' + action, payload)
-      if (ticket !== generation) return
+      // 暂停核验和状态读取共用忙碌锁、超时及账号快照。
+      if (action === 'status' && pendingWechatPause()) {
+        const paused = await flushWechatPause()
+        if (!valid() || !paused || pendingWechatPause()) return
+      }
+      const reply = action === 'confirm' || action === 'resume'
+        ? await submitWechatDecision<Reply>(owner, action, payload, valid)
+        : await accountAction<Reply>('wechat/' + action, payload)
+      if (!valid() || (action === 'status' && pendingWechatPause())) return
       if (reply.ok !== true) throw reply
       if (action === 'preview') {
         const next = parse(reply, suffix)
@@ -137,7 +161,7 @@ export function createWechatLink() {
         throw new Error('invalid_response')
       }
     } catch (error) {
-      if (ticket === generation) hint.value = errorText(error)
+      if (valid()) hint.value = errorText(error)
     } finally {
       if (ticket === generation) {
         clearTimeout(timeout)
