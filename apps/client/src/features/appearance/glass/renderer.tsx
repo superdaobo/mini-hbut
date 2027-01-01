@@ -6,7 +6,7 @@ import { GlassTabBar, GlassTabBarPanel } from '../../../../vendor/liquid-glass/g
 import { GlassLayer } from '../../../../vendor/liquid-glass/glass-layer'
 import { GlassLens } from '../../../../vendor/liquid-glass/glass-lens'
 import { GlassButton } from '../../../../vendor/liquid-glass/glass-button'
-import { getGlassEngine } from '../../../../vendor/liquid-glass/engine'
+import { getGlassEngine, type GlassPart } from '../../../../vendor/liquid-glass/engine'
 import { MAIN_TABS } from '../../../navigation/app_navigation'
 import type { LiquidTabKey } from '../../../composables/useLiquidDockPhysics'
 import { dockIcons } from './dockIcons'
@@ -21,13 +21,23 @@ type DockState = {
   select: (tab: LiquidTabKey) => void
 }
 
-export function available() {
-  return getGlassEngine() !== null
+// The dock's resting material and its moving lens use different shaders.
+const programs = [['tab', 'lit', 'pass'], ['pass']] as const
+export function prepareGlass() {
+  const engine = getGlassEngine()
+  if (!engine) return null
+  // glassOnDemand exposes only the status of the kit's own asynchronous warm-up.
+  const { isPrepared } = engine as typeof engine & { isPrepared?: (parts: readonly GlassPart[]) => boolean }
+  if (!isPrepared) return null
+  programs.forEach(parts => engine.prepare(parts))
+  return () => programs.every(isPrepared)
 }
 
 // The colour belongs to the action, not to the lens. Soften the inner edge
 // when a small control is over a mostly white page.
-const clearOptics = { bevel: 0.78, rim: 0.92, shadow: 0.6, saturation: 1.08, refraction: 1.08 }
+// The surface already refracts what is behind it. Mirroring a second picture
+// of the surrounding page forces a GPU readback as controls come into view.
+const clearOptics = { bevel: 0.78, rim: 0.92, shadow: 0.6, saturation: 1.08, refraction: 1.08, mirror: 0 }
 
 function TabBar({ state, panels }: {
   state: DockState
@@ -87,8 +97,8 @@ function Surface({ host, selection }: { host: HTMLElement, selection?: string })
       tint={0.42} blur={18} optics={clearOptics} backdrop=".app-viewport" />, host)
   }
   return createPortal(selection === undefined
-    ? <GlassLayer surface={overPhoto ? 'clear' : 'liquid'} look={overPhoto ? { adaptive: true } : undefined}
-        tint={overContent ? 0.16 : 0.04} blur={overContent ? 10 : 2} optics={clearOptics} backdrop={backdrop} />
+    ? <GlassLayer surface="liquid" tint={overContent ? 0.16 : 0.04} blur={overContent ? 10 : overPhoto ? 5 : 2}
+        optics={clearOptics} backdrop={backdrop} />
     : <GlassLens surface="liquid" value={selection} />, host)
 }
 

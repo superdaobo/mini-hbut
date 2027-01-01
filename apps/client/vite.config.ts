@@ -161,13 +161,21 @@ const harmonyStoreExcludePlugin = () => ({
 function glassOnDemand(): Plugin {
   const engine = normalizePath(path.resolve(__dirname, 'vendor/liquid-glass/engine.ts'))
   const prewarm = 'const LAST = [EVERY, EVERY & ~FACED]'
+  // Inspect the engine's completed warm-up state without forcing LINK_STATUS
+  // or making a synchronous GL call on the first pointer event.
+  const hook = '    prepare,'
+  const status = `    prepare,
+    isPrepared: (parts: readonly GlassPart[]) =>
+      !!lightest(needOfParts(parts), p => !!p.ready?.warm && !p.sync),`
   return {
     name: 'mini-hbut:glass-on-demand',
     enforce: 'pre',
     transform(code, id) {
       if (id !== engine) return
-      if (!code.includes(prewarm)) this.error('Recheck the Liquid Glass warm-up policy after upgrading the kit')
-      return { code: code.replace(prewarm, 'const LAST: number[] = []'), map: null }
+      if (!code.includes(prewarm) || code.split(hook).length !== 2) {
+        this.error('Recheck the Liquid Glass warm-up policy after upgrading the kit')
+      }
+      return { code: code.replace(prewarm, 'const LAST: number[] = []').replace(hook, status), map: null }
     }
   }
 }

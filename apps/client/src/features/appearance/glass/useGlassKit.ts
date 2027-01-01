@@ -23,6 +23,7 @@ export function useGlassKit(options: {
   const kit = shallowRef<Kit | null>(null)
   const failed = ref(false)
   const balanced = ref(false)
+  let performanceGuard: ReturnType<typeof attachLiquidGlassPerfGuard> | undefined
   const fail = () => { failed.value = true }
   // Keep the native lens and its spring on entry-level devices in Auto mode.
   // Standard still honours an explicit choice, subject to the app's safety checks.
@@ -33,9 +34,10 @@ export function useGlassKit(options: {
 
   watch(() => liquid.active, (active, _, cleanup) => {
     if (!active) return
-    const release = attachLiquidGlassPerfGuard(value => { balanced.value = value })
+    performanceGuard = attachLiquidGlassPerfGuard(value => { balanced.value = value })
     cleanup(() => {
-      release()
+      performanceGuard?.detach()
+      performanceGuard = undefined
       balanced.value = false
       delete document.documentElement.dataset.uiLiquidPerf
     })
@@ -45,12 +47,26 @@ export function useGlassKit(options: {
     (canLoad, _, cleanup) => {
       if (!canLoad || kit.value || typeof WebGL2RenderingContext === 'undefined') return
       let cancelled = false
+      let pending = 0
       const load = async () => {
         try {
           const runtime = await import('./renderer')
           if (cancelled) return
-          if (runtime.available()) kit.value = runtime
-          else fail()
+          const ready = runtime.prepareGlass()
+          if (!ready) return fail()
+          const started = performance.now()
+          const check = () => {
+            if (cancelled) return
+            // Keep the native spring, keyboard focus and any opening sheet intact.
+            if (ready() && performanceGuard?.isIdle() && !options.engaged.value &&
+                !document.querySelector('[data-tab-enter], [data-lg-opening], .bottom-tab-bar :focus-visible')) {
+              kit.value = runtime
+              return
+            }
+            // A broken driver must not leave a permanent polling loop.
+            if (performance.now() - started < 20_000) pending = window.setTimeout(check, 120)
+          }
+          check()
         } catch {
           if (!cancelled) fail()
         }
@@ -59,6 +75,7 @@ export function useGlassKit(options: {
       const id = idle ? window.requestIdleCallback(load, { timeout: 800 }) : window.setTimeout(load, 64)
       cleanup(() => {
         cancelled = true
+        window.clearTimeout(pending)
         if (idle) window.cancelIdleCallback(id)
         else window.clearTimeout(id)
       })

@@ -23,7 +23,8 @@ function setup() {
     requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), interval),
     cancelAnimationFrame: clearTimeout
   }))
-  detach = attachLiquidGlassPerfGuard(change)
+  const guard = attachLiquidGlassPerfGuard(change)
+  detach = guard.detach
   const send = (type: string, pointerId = 7) => {
     window.dispatchEvent(Object.assign(new Event(type), { button: 0, isPrimary: true, pointerId }))
   }
@@ -32,10 +33,25 @@ function setup() {
     send('wheel')
     vi.advanceTimersByTime(640)
   }
-  return { send, sample, change, attributes }
+  return { send, sample, change, attributes, isIdle: guard.isIdle }
 }
 
 describe('liquid glass performance guard', () => {
+  it('keeps the first shader hand-off out of a press, drag and inertial scroll', () => {
+    const { send, isIdle } = setup()
+    expect(isIdle()).toBe(true)
+    send('pointerdown')
+    vi.advanceTimersByTime(1800)
+    expect(isIdle()).toBe(false)
+    send('pointerup')
+    vi.advanceTimersByTime(260)
+    send('scroll')
+    vi.advanceTimersByTime(379)
+    expect(isIdle()).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(isIdle()).toBe(true)
+  })
+
   it.each(['pointerup', 'pointercancel', 'blur'])('waits for %s and the last inertial scroll before changing renderer', event => {
     const { send, sample, change, attributes } = setup()
     send('pointerdown')
