@@ -73,8 +73,11 @@ def mirror(args, report):
         report.note("预演结束；未创建 Release、未申请上传地址、未传文件、未发出就绪标记。")
         return
     need_create = snapshot is None
-    for asset in plan:
+    failed = set()
+    # 先发小包。大包跨网传输失败时，已完成的包仍可用，重跑只补缺失项。
+    for asset in sorted(plan, key=lambda item: item["size"]):
         name = asset["name"]
+        report.note(f"正在同步 {name}（{asset['size']} 字节）")
         try:
             # 单个安装包用完即释放临时文件；禁止执行或解压。
             with tempfile.TemporaryDirectory(prefix="mini-hbut-mirror-") as directory:
@@ -85,19 +88,22 @@ def mirror(args, report):
                     need_create = False
                 report.file(name, target.send(asset, path))
         except (MirrorError, OSError) as err:
-            report.file(name, f"失败：{err}" if isinstance(err, MirrorError) else "失败：本地文件操作异常")
-            raise
-    failed = False
+            message = f"失败：{err}" if isinstance(err, MirrorError) else "失败：本地文件操作异常"
+            report.file(name, message)
+            report.note(f"{name} {message}")
+            failed.add(name)
     for asset in assets:
         name = asset["name"]
+        if name in failed:
+            continue
         try:
             target.verify_public(name)
             report.file(name, f"{report.rows[name]}；匿名下载通过")
         except MirrorError as err:
-            failed = True
+            failed.add(name)
             report.file(name, f"{report.rows[name]}；匿名下载失败：{err}")
     if failed:
-        raise MirrorError("匿名验收未全部通过；不标记镜像就绪。")
+        raise MirrorError(f"{len(failed)} 个文件同步或匿名验收失败；不标记镜像就绪。")
     report.note(f"GITCODE_MIRROR_READY={tag}")
 
 
