@@ -1,3 +1,6 @@
+import { isAndroidLike } from '../../../platform/runtime'
+import { snapshotDelay } from './glassScroll'
+
 // 滚动容器和固定在它外面的底栏是兄弟节点。将内容变化合并到绘制帧，
 // 不切换 GlassLayer 的 live 模式。切换模式会销毁并清空正在显示的画布。
 export function observeDockScene(shell: HTMLElement, dock: HTMLElement) {
@@ -7,6 +10,21 @@ export function observeDockScene(shell: HTMLElement, dock: HTMLElement) {
   let queued = 0
   let rest = 0
   let underlap = false
+  const reuseSnapshot = isAndroidLike()
+  let pending = 0
+
+  const sample = () => {
+    clearTimeout(pending)
+    pending = 0
+    if (document.hidden || !dock.isConnected) return
+    // The entering page notifies us after both page strips have settled.
+    // Sampling mid-slide would put part of the outgoing view in the cache.
+    if (reuseSnapshot && page?.hasAttribute('data-tab-enter')) return
+    dock.dispatchEvent(new Event('scroll'))
+  }
+  const flush = () => {
+    if (pending) sample()
+  }
 
   const draw = () => {
     queued = 0
@@ -15,9 +33,12 @@ export function observeDockScene(shell: HTMLElement, dock: HTMLElement) {
     // 只渐隐底部的内容，滑到末尾时透镜本身不突然切换模糊半径。
     underlap = remaining > (underlap ? 2 : 8)
     shell.toggleAttribute('data-dock-underlap', underlap)
-    // GlassLayer 仅在包含它的节点滚动时丢弃旧快照。向底栏转发一次
-    // 非冒泡通知，让背景与拖动中的透镜一起重采样，保持上帧直到绘制完成。
-    dock.dispatchEvent(new Event('scroll'))
+    // 原生 backdrop-filter 逐帧更新。向底栏转发 scroll 会强制丢弃
+    // GlassLayer 的边缘快照，Android 滚动时复用它，停下或按住透镜再刷新。
+    if (reuseSnapshot) {
+      clearTimeout(pending)
+      pending = window.setTimeout(sample, snapshotDelay)
+    } else sample()
   }
   const move = () => {
     if (queued || document.hidden) return
@@ -35,7 +56,7 @@ export function observeDockScene(shell: HTMLElement, dock: HTMLElement) {
     move()
   }
   const scroll = (e: Event) => {
-    if (e.target === shell || e.target === scrolling) move()
+    if (e.target === shell || e.target === scrolling || (reuseSnapshot && e.target === page)) move()
     else if (e.target instanceof HTMLElement && e.target.matches('.schedule-view .grid-body')) connect()
   }
   const entered = (e: Event) => {
@@ -51,6 +72,7 @@ export function observeDockScene(shell: HTMLElement, dock: HTMLElement) {
   pages.observe(stage, { childList: true })
   resize.observe(shell)
   shell.addEventListener('scroll', scroll, { capture: true, passive: true })
+  dock.addEventListener('pointerdown', flush, { capture: true, passive: true })
   stage.addEventListener('transitionend', entered)
   stage.addEventListener('animationend', entered)
   document.addEventListener('visibilitychange', move)
@@ -58,9 +80,11 @@ export function observeDockScene(shell: HTMLElement, dock: HTMLElement) {
   return () => {
     cancelAnimationFrame(queued)
     clearTimeout(rest)
+    clearTimeout(pending)
     resize.disconnect()
     pages.disconnect()
     shell.removeEventListener('scroll', scroll, true)
+    dock.removeEventListener('pointerdown', flush, true)
     stage.removeEventListener('transitionend', entered)
     stage.removeEventListener('animationend', entered)
     document.removeEventListener('visibilitychange', move)

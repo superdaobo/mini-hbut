@@ -253,7 +253,7 @@ watch([tabBarRef, () => liquidGlass.active], ([el, active], _, cleanup) => {
       />
     </ViewErrorBoundary>
     </main>
-    <div v-if="showTabBar && useKitDock" class="dock-scroll-edge" aria-hidden="true" />
+    <div v-if="showTabBar && useKitDock" class="dock-scroll-edge" aria-hidden="true" data-glass-skip />
   </div>
 
   <nav

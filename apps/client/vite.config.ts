@@ -160,6 +160,8 @@ const harmonyStoreExcludePlugin = () => ({
 // Keep the requested shaders and their normal warm-up. Do not touch GLSL.
 function glassOnDemand(): Plugin {
   const engine = normalizePath(path.resolve(__dirname, 'vendor/liquid-glass/engine.ts'))
+  const layer = normalizePath(path.resolve(__dirname, 'vendor/liquid-glass/glass-layer.tsx'))
+  const popup = normalizePath(path.resolve(__dirname, 'vendor/liquid-glass/glass-popup.tsx'))
   const prewarm = 'const LAST = [EVERY, EVERY & ~FACED]'
   // Inspect the engine's completed warm-up state without forcing LINK_STATUS
   // or making a synchronous GL call on the first pointer event.
@@ -171,6 +173,22 @@ function glassOnDemand(): Plugin {
     name: 'mini-hbut:glass-on-demand',
     enforce: 'pre',
     transform(code, id) {
+      // The kit has no option for scroll invalidation. Adapt just the two
+      // DOM snapshot listeners, leaving its gestures and shaders untouched.
+      if (id === layer || id === popup) {
+        const add = (id === layer ? 'if (clear) ' : '') +
+          "addEventListener('scroll', onScroll, { passive: true, capture: true })"
+        const remove = "removeEventListener('scroll', onScroll, { capture: true })"
+        if (code.split(add).length !== 2 || code.split(remove).length !== 2) {
+          this.error('Recheck the Liquid Glass scroll adapter after upgrading the kit')
+        }
+        const observe = id === layer ? 'clear && observeGlassScroll(host, onScroll)' : 'observeGlassScroll(el, onScroll)'
+        return {
+          code: "import { observeGlassScroll } from '../../src/features/appearance/glass/glassScroll'\n" +
+            code.replace(add, 'const stopScroll = ' + observe).replace(remove, 'if (stopScroll) stopScroll()'),
+          map: null
+        }
+      }
       if (id !== engine) return
       if (!code.includes(prewarm) || code.split(hook).length !== 2) {
         this.error('Recheck the Liquid Glass warm-up policy after upgrading the kit')
