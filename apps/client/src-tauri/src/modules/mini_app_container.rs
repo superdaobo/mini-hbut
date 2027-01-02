@@ -35,6 +35,12 @@ use super::app_center_window::extract_school_login_deeplink;
 use super::app_center_window::APP_CENTER_CONTAINER_UA_TOKEN;
 
 pub const MINI_APP_CONTAINER_WINDOW_LABEL: &str = "mini-app-playground";
+#[cfg(windows)]
+const WARM_RUNTIME: &str = "playground-blank-runtime";
+#[cfg(windows)]
+static WARM_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(not(mobile))]
+static LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub const PLAYGROUND_APP_ID: &str = "mini-hbut-playground";
 pub const PLAYGROUND_DISPLAY_NAME: &str = "湖工游乐场";
 pub const PLAYGROUND_ORIGIN: &str = "https://playground.xn--vhq74jc2fzpchter27a.com";
@@ -44,6 +50,73 @@ pub const MINI_APP_DEEP_LINK_EVENT: &str = "mini-app://deep-link";
 pub const MINI_APP_AUTH_FEEDBACK_EVENT: &str = "mini-app://school-login-feedback";
 
 const ALLOWED_ORIGINS: [&str; 2] = [PLAYGROUND_ORIGIN, AUTH_ISSUER_ORIGIN];
+
+#[cfg(any(windows, target_os = "linux"))]
+fn container_profile(root: std::path::PathBuf, student: &str) -> std::path::PathBuf {
+    root.join("mini-app-playground-profile").join(
+        super::app_center_window::compute_student_profile_hash(student),
+    )
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+#[test]
+fn different_accounts_never_reuse_the_same_profile() {
+    let path = |sid| container_profile("fixture".into(), sid);
+    assert_ne!(path("0000000001"), path("0000000002"));
+    assert_eq!(path("0000000001"), path("0000000001"));
+    assert!(!path("0000000001").to_string_lossy().contains("0000000001"));
+}
+
+/// Windows 最后一个 WebView 关闭后再创建环境有明显延迟。只保留无权限的空白页，
+/// 不预取任何远端页面、身份或数据。实际容器仍需从已审核目录发起并重新检查会话。
+#[cfg(windows)]
+pub(crate) fn warm_windows_runtime(app: AppHandle) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUILDING: AtomicBool = AtomicBool::new(false);
+    let generation = WARM_EPOCH.load(Ordering::Acquire);
+    if app.get_webview_window(WARM_RUNTIME).is_some() || BUILDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let owner = tokio::task::spawn_blocking(|| {
+            crate::db::repositories::latest_student_identity(crate::DB_FILENAME)
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+        let guard = LIFECYCLE.lock().await;
+        let result = (|| {
+            if generation != WARM_EPOCH.load(Ordering::Acquire) {
+                return None;
+            }
+            let main = app.get_webview_window("main")?;
+            let profile = container_profile(app.path().app_data_dir().ok()?, owner.as_deref()?);
+            let blank = Url::parse("about:blank").ok()?;
+            WebviewWindowBuilder::new(&app, WARM_RUNTIME, WebviewUrl::External(blank))
+                .title("Mini-HBUT")
+                .visible(false)
+                .focused(false)
+                .skip_taskbar(true)
+                .parent(&main)
+                .ok()?
+                .data_directory(profile)
+                .on_navigation(|url| url.as_str() == "about:blank")
+                .build()
+                .ok()
+        })();
+        BUILDING.store(false, Ordering::Release);
+        drop(guard);
+        if let Some(blank) = result {
+            // 限制空闲资源占用。销毁旧对象，绝不根据标签误关后续创建的实例。
+            tokio::time::sleep(Duration::from_secs(300)).await;
+            let _guard = LIFECYCLE.lock().await;
+            if generation == WARM_EPOCH.load(Ordering::Acquire) {
+                let _ = blank.destroy();
+            }
+        }
+    });
+}
 
 /// 容器内只设置顶栏避让标记，绝不暴露任何 JS 原生接口或 Tauri IPC。
 pub fn build_container_marker_script() -> String {
@@ -860,6 +933,8 @@ pub extern "C" fn hbut_playground_ios_on_bridge_message(_json_body: *const std::
 
 /// 清理容器会话 Cookie 并销毁容器（切号、主 App 登出时调用，不阻塞调用方）。
 pub fn clear_and_destroy_container(app: &AppHandle) {
+    #[cfg(windows)]
+    WARM_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     if let Ok(mut inner) = app.state::<Arc<MiniAppContainerState>>().inner.lock() {
         inner.auth_session = None;
         inner.cancel_target = None;
@@ -867,7 +942,20 @@ pub fn clear_and_destroy_container(app: &AppHandle) {
     close_native_container_view(app);
     clear_mobile_playground_cookies(app);
 
+    #[cfg(windows)]
+    if let Some(blank) = app.get_webview_window(WARM_RUNTIME) {
+        // 用户可能刚刚关闭了实际窗口，此时仍需清理同一独立资料目录。
+        if app
+            .get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL)
+            .is_none()
+        {
+            let _ = blank.clear_all_browsing_data();
+        }
+        let _ = blank.destroy();
+    }
+
     if let Some(webview) = app.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
+        let _ = webview.hide();
         if let Ok(url) = Url::parse(PLAYGROUND_ORIGIN) {
             if let Ok(cookies) = webview.cookies_for_url(url) {
                 for cookie in cookies {
@@ -876,13 +964,8 @@ pub fn clear_and_destroy_container(app: &AppHandle) {
             }
         }
         let _ = webview.clear_all_browsing_data();
-        let app_clone = app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            if let Some(w) = app_clone.get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL) {
-                let _ = w.destroy();
-            }
-        });
+        // 直接销毁刚才核对的窗口，不按标签延迟查找，以免误关下一账号。
+        let _ = webview.destroy();
     }
 }
 
@@ -904,6 +987,8 @@ pub async fn mini_app_open(
         student_id,
     };
     let target = validate_container_open_request(&req)?;
+    #[cfg(not(mobile))]
+    let _guard = LIFECYCLE.lock().await;
     let app = window.app_handle().clone();
     set_global_app_handle(app.clone());
     install_feedback_listener(&app);
@@ -915,16 +1000,24 @@ pub async fn mini_app_open(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let mut scope_changed = false;
-    if let Ok(mut scope) = state.student_scope.lock() {
-        if scope.is_some() && scope.as_deref() != next_scope {
-            scope_changed = true;
-        }
-        *scope = next_scope.map(str::to_string);
-    }
+    let has_window = app
+        .get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL)
+        .is_some();
+    let scope_changed = {
+        let scope = state.student_scope.lock().map_err(|_| "容器状态不可用")?;
+        scope.as_deref() != next_scope && (scope.is_some() || has_window)
+    };
     if scope_changed {
         clear_and_destroy_container(&app);
+        #[cfg(not(mobile))]
+        if app
+            .get_webview_window(MINI_APP_CONTAINER_WINDOW_LABEL)
+            .is_some()
+        {
+            return Err("旧账号窗口正在关闭，请重新打开应用".into());
+        }
     }
+    *state.student_scope.lock().map_err(|_| "容器状态不可用")? = next_scope.map(str::to_string);
 
     if let Ok(mut inner) = state.inner.lock() {
         inner.cancel_target = cancel_target(&target);
@@ -1021,14 +1114,16 @@ pub async fn mini_app_open(
             target_os = "windows",
             all(target_os = "linux", not(target_env = "ohos"))
         ))]
-        let builder = match app.path().app_data_dir() {
-            Ok(data_dir) => builder.data_directory(data_dir.join("mini-app-playground-profile")),
-            Err(_) => builder,
+        let builder = match (app.path().app_data_dir(), next_scope) {
+            (Ok(root), Some(sid)) => builder.data_directory(container_profile(root, sid)),
+            _ => builder.incognito(true),
         };
 
         let created = builder
             .build()
             .map_err(|e| format!("创建游乐场受控容器失败: {e}"))?;
+        #[cfg(windows)]
+        warm_windows_runtime(app.clone());
         let _ = created.set_focus();
         Ok(MiniAppOpenResult {
             ok: true,
@@ -1044,6 +1139,8 @@ pub async fn mini_app_close(
     clear_session: Option<bool>,
 ) -> Result<bool, String> {
     ensure_main_caller(&window)?;
+    #[cfg(not(mobile))]
+    let _guard = LIFECYCLE.lock().await;
     let app = window.app_handle().clone();
     if clear_session.unwrap_or(true) {
         clear_and_destroy_container(&app);

@@ -42,7 +42,7 @@ pub(super) async fn launch(
         return Err("account_required".into());
     }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let catalog = crate::school_verify::app_catalog::app_center_fetch_catalog().await?;
+    let catalog = mini_hbut_core::school_verify::app_catalog::app_center_fetch_catalog().await?;
     let policy = Policy::reviewed(&catalog, app_id, url).ok_or("app_unavailable")?;
     if !same_student(window, account).await {
         return Err("account_changed".into());

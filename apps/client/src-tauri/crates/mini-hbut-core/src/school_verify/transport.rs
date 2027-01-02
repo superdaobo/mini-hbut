@@ -17,16 +17,23 @@ pub struct SchoolVerifyTransport {
 
 impl SchoolVerifyTransport {
     pub fn new(base: &str) -> Result<Self, String> {
+        // 同一可信服务的详情、挑战和本人请求共用连接。客户端不持有 Cookie 或认证头。
+        static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+        let base = base.trim_end_matches('/').to_string();
+        if let Some(http) = CLIENT.get() {
+            return Ok(Self {
+                base,
+                http: http.clone(),
+            });
+        }
         let http = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .connect_timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Self {
-            base: base.trim_end_matches('/').to_string(),
-            http,
-        })
+        let http = CLIENT.get_or_init(|| http).clone();
+        Ok(Self { base, http })
     }
 }
 
