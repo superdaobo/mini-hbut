@@ -59,6 +59,13 @@ html[data-ui-liquid='on'] .kit-dock [role='tablist'][data-glass-ready] {
 html[data-ui-liquid='on'] .kit-dock [role='tablist'] > canvas:first-of-type {
   opacity: .16 !important;
 }
+/* The bar stretches under the finger. Keep its small backing layer at a
+   stable raster scale instead of re-rasterizing the whole bar on each pull. */
+@media (pointer: coarse) {
+  html[data-ui-liquid='on'] .kit-dock [role='tablist'] {
+    will-change: transform;
+  }
+}
 .kit-dock, .kit-dock * {
   -webkit-user-select: none;
   user-select: none;
