@@ -126,7 +126,7 @@ class MirrorTests(unittest.TestCase):
                 self.assertTrue(headers["user-agent"].startswith("Mini-HBUT-Mirror-Bot/"))
             elif req.get_method() == "PUT":
                 self.assertEqual(headers, {k.lower(): v for k, v in self.world.signature.items()})
-                self.assertEqual(timeout, 600)
+                self.assertEqual(timeout, 180)
                 self.assertEqual(req.data, BODY)
             else:
                 self.assertEqual(req.get_method(), "HEAD")
@@ -217,6 +217,57 @@ class MirrorTests(unittest.TestCase):
         self.assertEqual(self.methods().count("PUT"), 1)
         self.assertIn("GITCODE_MIRROR_READY", self.output)
 
+    def test_exhausted_upload_continues_and_rerun_only_repairs_missing(self):
+        self.world.source["assets"].append(asset("phone.apk"))
+        self.world.put_failures = 4
+        self.assertEqual(self.invoke("--apply", "--tag", TAG), 1)
+        self.assertEqual(self.methods().count("PUT"), 5)
+        self.assertEqual([a["name"] for a in self.world.remote["assets"]], ["phone.apk"])
+        self.assertEqual(self.methods().count("HEAD"), 1)
+        self.assertIn("phone.apk: 已上传；匿名下载通过", self.output)
+        self.assertNotIn("GITCODE_MIRROR_READY=", self.output)
+
+        self.world.req.clear()
+        self.world.downloaded.clear()
+        self.assertEqual(self.invoke("--apply", "--tag", TAG), 0)
+        self.assertEqual(self.world.downloaded, [NAME])
+        self.assertEqual(self.methods().count("HEAD"), 2)
+        self.assertEqual(len(self.world.post_payloads), 1)
+        self.assertIn("GITCODE_MIRROR_READY=" + TAG, self.output)
+
+    def test_small_first_and_bad_download_does_not_block_later_files(self):
+        self.world.source["assets"] = [
+            asset("linux.AppImage", size=len(BODY) + 1),
+            asset("broken.apk", digest="sha256:" + "0" * 64),
+            asset("good.exe"),
+        ]
+        self.assertEqual(self.invoke("--apply", "--tag", TAG), 1)
+        self.assertEqual(self.world.downloaded, ["broken.apk", "good.exe", "linux.AppImage"])
+        self.assertEqual([a["name"] for a in self.world.remote["assets"]], ["good.exe"])
+        self.assertEqual(self.methods().count("HEAD"), 1)
+        self.assertIn("2 个文件同步或匿名验收失败", self.output)
+        self.assertNotIn("GITCODE_MIRROR_READY=", self.output)
+
+    def test_invalid_first_signed_url_is_isolated_and_redacted(self):
+        self.world.source["assets"].append(asset("second.apk"))
+        good = self.world.storage_url
+        with mock.patch.object(World, "storage_url", create=True, new_callable=mock.PropertyMock,
+                               side_effect=["https://[bad/hidden-signature", good]):
+            self.assertEqual(self.invoke("--apply", "--tag", TAG), 1)
+        self.assertNotIn("hidden-signature", self.output)
+        self.assertIn("second.apk: 已上传；匿名下载通过", self.output)
+        self.assertNotIn("GITCODE_MIRROR_READY=", self.output)
+
+    def test_slow_put_stops_retrying_and_rechecks_before_next_file(self):
+        self.world.source["assets"].append(asset("next.apk"))
+        self.world.put_failures = 2
+        with mock.patch("mirror_common.time.monotonic", side_effect=[0, 180, 365, 366]):
+            self.assertEqual(self.invoke("--apply", "--tag", TAG), 1)
+        self.assertEqual(self.sleep.call_count, 1)
+        self.assertEqual(self.methods().count("PUT"), 3)
+        self.assertIn("next.apk: 已上传；匿名下载通过", self.output)
+        self.assertNotIn("GITCODE_MIRROR_READY=", self.output)
+
     def test_anonymous_html_is_failure_and_range_fallback(self):
         self.remote(attach())
         self.world.mime = "text/html; charset=utf-8"
@@ -262,8 +313,12 @@ class MirrorTests(unittest.TestCase):
     def test_workflow_contract(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/sync-gitcode-release.yml").read_text(encoding="utf-8")
-        self.assertEqual((root / ".github/workflows/release.yml").read_text(encoding="utf-8").splitlines()[0],
-                         "name: Release Build")
+        release = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertEqual(release.splitlines()[0], "name: Release Build")
+        mcp = release.split("\n  build-mcp:\n", 1)[1].split("\n  build-android:\n", 1)[0]
+        self.assertIn("\n    continue-on-error: true\n", mcp)
+        self.assertIn("if: failure()", mcp)
+        self.assertNotIn("\n    continue-on-error: true\n", release.replace(mcp, ""))
         for contract in ('workflows: ["Release Build"]', "contents: read", "actions: read",
                          "github.event.workflow_run.head_repository.full_name == github.repository",
                          "github.event.workflow_run.conclusion == 'success'",

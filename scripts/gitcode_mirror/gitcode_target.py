@@ -12,12 +12,21 @@ from mirror_common import DIGEST, HTTPFailure, MirrorError, redact, retry, secre
 
 UA = "Mini-HBUT-Mirror-Bot/1.0"
 TIMEOUT = 30
+# 单个对象仍允许四次尝试，避免一次上传卡住就耗尽 45 分钟的作业预算。
+PUT_TIMEOUT = 180
+# 短暂断线仍可重试三次，长时间无响应则给后续文件留出时间。
+PUT_RETRY_WINDOW = 240
 
 
 def https_url(value):
     if not isinstance(value, str):
         raise MirrorError("服务端没有返回安全的 HTTPS 地址。")
-    parts = urlsplit(value)
+    try:
+        parts = urlsplit(value)
+        # urllib 在真正发请求时才会解析端口，提前把坏地址归为单包错误。
+        _ = parts.port
+    except ValueError:
+        raise MirrorError("服务端返回的 HTTPS 地址格式无效。") from None
     if parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.password is not None:
         raise MirrorError("只允许没有内嵌凭证的 HTTPS 地址。")
     return value
@@ -167,11 +176,11 @@ class Target:
             if "content-type" not in lowered:
                 raise MirrorError("签名上传缺少 Content-Type，拒绝猜测。")
             req = urllib.request.Request(url, method="PUT", data=path.read_bytes(), headers=headers)
-            fetch(req, "对象存储 PUT", mode="empty", timeout=600)
+            fetch(req, "对象存储 PUT", mode="empty", timeout=PUT_TIMEOUT)
             return "已上传"
 
         try:
-            return retry(attempt)
+            return retry(attempt, retry_window=PUT_RETRY_WINDOW)
         except HTTPFailure as err:
             # 最后一次 PUT 也可能实际成功；只读核实，绝不发第五次 PUT。
             if err.retryable and existing(retry(self.lookup), asset):
