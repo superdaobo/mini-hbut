@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "jump_out_hbut",
+  "module_name": "跃动湖工 3D",
+  "version": "1.5.1",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/jump_out_hbut/1.5.1/bundle.zip",
+  "package_sha256": "e6203799a86f8c5ad3844d189e68b00972dc562d2a14bcf4f61be9da698f292e",
+  "package_size": 160022,
+  "entry_path": "index.html",
+  "published_at": "2026-12-31T17:25:02.320Z",
+  "release_notes": "南湖屋顶环线：十四处立体地标、暖灯落点、弹床与滑翔纸翼。",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/jump_out_hbut/1.5.1/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798737902,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "7wL-44W6SO30FnT9Y0qTlIkdyiLgubCysOWELud3qSihh7C_RtfIqBQkK7nDXUNUBdzURvB1VDvgmSqGzRaEBQ"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_monopoly",
+  "module_name": "湖工大富翁",
+  "version": "20261231165039-7a4fa49",
+  "package_url": "https://hbut.6661111.xyz/modules/dev/hbut_monopoly/20261231165039-7a4fa49/bundle.zip",
+  "package_sha256": "92fcbf0d2717f9ad681418ea2a3858fdaa685bde301d5905a4693b4934349e1f",
+  "package_size": 34129,
+  "entry_path": "index.html",
+  "published_at": "2026-12-31T16:50:47.737Z",
+  "release_notes": "湖工大富翁模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/dev/hbut_monopoly/20261231165039-7a4fa49/site/index.html",
+  "channel": "dev",
+  "published_channel": "dev",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798735847,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "Z8s6QLBAcEqTKvjyZXggG_aIR9Ke5RzMmyDUpBztCCFfZL7QdA69I6uBbfvATV167ON4sCOOm5YPxiYDEpxmCQ"
+  }
+}

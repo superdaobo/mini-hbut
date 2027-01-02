@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_memory_match",
+  "module_name": "湖工记忆牌",
+  "version": "1.5.2-beta.805",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/hbut_memory_match/1.5.2-beta.805/bundle.zip",
+  "package_sha256": "f63fa922c2683285a8325cdd2f7ae034e9dac4e093a611c4a4fba6c47511a945",
+  "package_size": 42100,
+  "entry_path": "index.html",
+  "published_at": "2027-01-02T09:51:26.856Z",
+  "release_notes": "茶话手账：12 页校园印章、错位换牌、每日 60 秒同种子",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/hbut_memory_match/1.5.2-beta.805/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "dev",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798883486,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "KSSNrpnUoRN7LwCN8-ZLmzW7TpWqwoWnnKNIeRdiV1inrepvke2GZ4APKFl8wm5sgAjn4y6lnbIUPc-wikZBDw"
+  }
+}

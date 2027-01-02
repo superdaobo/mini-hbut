@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_campus_dash",
+  "module_name": "湖工跑酷",
+  "version": "1.5.2-beta.805",
+  "package_url": "https://hbut.6661111.xyz/modules/main/hbut_campus_dash/1.5.2-beta.805/bundle.zip",
+  "package_sha256": "640d3b75c12debd62c1dd292d95d6cb7eb1b08b6172db6b6e5a37598bad3e51e",
+  "package_size": 42355,
+  "entry_path": "index.html",
+  "published_at": "2027-01-02T09:51:21.281Z",
+  "release_notes": "湖工跑酷 · 校园街机",
+  "open_url": "https://hbut.6661111.xyz/modules/main/hbut_campus_dash/1.5.2-beta.805/site/index.html",
+  "channel": "main",
+  "published_channel": "main",
+  "source_channel": "dev",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798883481,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "RGZF8iHUYnTVZd56bQVp0u2rzXNc5Zz_3L3B4cBy4Rmutk0T2OWCdLvoFZ9OgYFE2--srfv6qQIaf9klgNQCDw"
+  }
+}

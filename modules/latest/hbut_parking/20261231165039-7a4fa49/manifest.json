@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_parking",
+  "module_name": "茶歇车位大作战",
+  "version": "20261231165039-7a4fa49",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/hbut_parking/20261231165039-7a4fa49/bundle.zip",
+  "package_sha256": "eeb0695678ab2886da9d62cd3641586c6fdbd919b6847ede821a53b0ec221873",
+  "package_size": 42119,
+  "entry_path": "index.html",
+  "published_at": "2026-12-31T16:50:48.600Z",
+  "release_notes": "南湖茶歇车场：24关可解布局、最短路径茶星、拖拽、撤销与冷却提示。",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/hbut_parking/20261231165039-7a4fa49/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798735848,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "3eAeMX20k76xovUQLjePi2-TwaC6sjG4pntpPzKyZ2-V_bTRHRkkxKlEccR694t9y2rlgjyw62TLYGPHugQuAQ"
+  }
+}

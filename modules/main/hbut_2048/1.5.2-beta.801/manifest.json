@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_2048",
+  "module_name": "2048 湖工大版",
+  "version": "1.5.2-beta.801",
+  "package_url": "https://hbut.6661111.xyz/modules/main/hbut_2048/1.5.2-beta.801/bundle.zip",
+  "package_sha256": "ca0885b3af90c045df89027541fd6f219343a5d48427be66475fed01efc2de22",
+  "package_size": 30234,
+  "entry_path": "index.html",
+  "published_at": "2026-12-31T17:30:41.989Z",
+  "release_notes": "2048 湖工大版模块自动构建包",
+  "open_url": "https://hbut.6661111.xyz/modules/main/hbut_2048/1.5.2-beta.801/site/index.html",
+  "channel": "main",
+  "published_channel": "main",
+  "source_channel": "dev",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798738241,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "SxCyhBXAq-Cgod4hLX8ly1li3hOPYKWsBKBY74G2iJqUCiBlKL6IfAbudN-TnnGpKfNmCHcmTqA6EAC1K73yAg"
+  }
+}

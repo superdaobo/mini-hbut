@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_match3",
+  "module_name": "湖工消消乐",
+  "version": "1.5.2-beta.801",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/hbut_match3/1.5.2-beta.801/bundle.zip",
+  "package_sha256": "9e56f24b3c0bd0013d22be8280f5c8ba8e46e19fc763b1a29a1dadd551669d08",
+  "package_size": 43124,
+  "entry_path": "index.html",
+  "published_at": "2026-12-31T17:30:46.220Z",
+  "release_notes": "茶话会消消乐：24 张校园订单、无尽续步、三类焙炉特效",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/hbut_match3/1.5.2-beta.801/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "dev",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798738246,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "Pxf7ccJggit38VYC6HYx95v60Q6BSClezTT6_jxwHbVp5oag1Na5eDsyMOpIbXwzxxcPJUQsIVbLkpE_3rtVBA"
+  }
+}

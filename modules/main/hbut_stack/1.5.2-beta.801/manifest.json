@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_stack",
+  "module_name": "湖工叠塔",
+  "version": "1.5.2-beta.801",
+  "package_url": "https://hbut.6661111.xyz/modules/main/hbut_stack/1.5.2-beta.801/bundle.zip",
+  "package_sha256": "69083ef0dad185778fbd1b36c08578792dadd92562906581e773367f13b76344",
+  "package_size": 41237,
+  "entry_path": "index.html",
+  "published_at": "2026-12-31T17:30:50.832Z",
+  "release_notes": "湖工叠塔模块：点击落下、切除悬挑、完美奖励与排行榜",
+  "open_url": "https://hbut.6661111.xyz/modules/main/hbut_stack/1.5.2-beta.801/site/index.html",
+  "channel": "main",
+  "published_channel": "main",
+  "source_channel": "dev",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798738250,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "F1QI_eOtdKkFOLZOBvZ4QUuMJ1IpyPL8AvDmuvseKkMFwkKPRZsG_H-QwxXlEz9iTI_kAoxsD-pd5YQlU3J5Dw"
+  }
+}

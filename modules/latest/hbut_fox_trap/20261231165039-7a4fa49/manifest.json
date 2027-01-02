@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "hbut_fox_trap",
+  "module_name": "围住小狐",
+  "version": "20261231165039-7a4fa49",
+  "package_url": "https://hbut.6661111.xyz/modules/latest/hbut_fox_trap/20261231165039-7a4fa49/bundle.zip",
+  "package_sha256": "680636304509d2d20ea7a000838b1ec51809c5a15252a3cfc0a85f35e003ae5a",
+  "package_size": 44479,
+  "entry_path": "index.html",
+  "published_at": "2026-12-31T16:50:43.342Z",
+  "release_notes": "南湖茶阵：20 关围狐、无尽竞技场与每日固定谜题；所有围堵只走合法六边格",
+  "open_url": "https://hbut.6661111.xyz/modules/latest/hbut_fox_trap/20261231165039-7a4fa49/site/index.html",
+  "channel": "latest",
+  "published_channel": "latest",
+  "source_channel": "main",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798735843,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "ju0JkXorJZqmMypKuHRk8mvNZMkH7btpa3kuWxJT3PLHGrn1Gh_k1mvUSfFWP3ncHPpjjkiJzTVEpdFxmLCxAQ"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "module_id": "clumsy_bird_hbut",
+  "module_name": "笨鸟先飞",
+  "version": "1.5.2-beta.801",
+  "package_url": "https://hbut.6661111.xyz/modules/dev/clumsy_bird_hbut/1.5.2-beta.801/bundle.zip",
+  "package_sha256": "46a9c4bc10c79da483922869f4fa4a7a204cc08666db0498ee4da6f9c23f584f",
+  "package_size": 39157,
+  "entry_path": "index.html",
+  "published_at": "2026-12-31T17:30:41.154Z",
+  "release_notes": "纸飞机·夜航南湖：每日邮路、金环与折翼冲刺",
+  "open_url": "https://hbut.6661111.xyz/modules/dev/clumsy_bird_hbut/1.5.2-beta.801/site/index.html",
+  "channel": "dev",
+  "published_channel": "dev",
+  "source_channel": "dev",
+  "sdk_version": "1.0.0",
+  "sdk_sha256": "6d11e7db783e7c51c56d753ca8cb2b0fa19b7704c4814fdace553f550240527f",
+  "sdk_protocol_version": 1,
+  "release_seq": 1798738241,
+  "min_compatible_version": "",
+  "compat": {
+    "host_min": "",
+    "bridge_protocol": 1
+  },
+  "permissions": [],
+  "publisher_key_id": "prod-2026-01",
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "prod-2026-01",
+    "value": "TXRnr7u9Pq2xIy-UJqq8DIagq8j2wZ7zIc8H7XOjZNJS-7t006mBkoqicA_lSPUe6tjOreED1VbwAhim0CfBCg"
+  }
+}
