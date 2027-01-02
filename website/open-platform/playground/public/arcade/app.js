@@ -68,7 +68,19 @@ export async function boot(){
  }
  let filter='全部',scope='school',selection='hbut_stack',catalog=null,best=new Map(),active=null,rankSeq=0,loadSeq=0,routeSeq=0,requester=null,fallbackTimer=null
  const seenBoards=new Map()
- const session=createCookieSession()
+ const session=createCookieSession(()=>flow.expire())
+ // 仅使用本次顶层响应给出的已核验目录。历史恢复、手动登录、过期与重新刷新始终向服务端查询。
+ const bootIds=document.body.dataset.lobbyGames?.split(',')
+ delete document.body.dataset.lobbyGames
+ let initial=bootIds?.length && bootIds.every(id=>byId.has(id)) &&
+   location.pathname==='/' && !cameFromCallback && (!location.hash || getRoute()) &&
+   document.visibilityState==='visible' && performance.now()<5000
+   ? {authenticated:true,games:bootIds.map(id=>({id}))} : null
+ const checkSession=signal=>{
+  const verified=initial
+  initial=null
+  return verified && !signal.aborted ? Promise.resolve(verified) : session.fetchSession(signal)
+ }
  const ctx=()=>session.live(),fresh=g=>ctx()&&session.epoch()===g
  function clearPlayer(){routeSeq++;clearTimeout(fallbackTimer);if(active){clearTimeout(active.timer);active.ctrl.abort();active.embed?.close();active.bridge?.close();active.frame?.remove();active=null}if($('back-dialog').open)$('back-dialog').close();$('slot').replaceChildren();$('player').hidden=true;$('lobby').hidden=false}
  function guest(message,reason){
@@ -107,10 +119,10 @@ export async function boot(){
  list.replaceChildren(...rows.slice(0,20).map((r,i)=>{const n=Number.isSafeInteger(r.rank)?r.rank:i+1,me=r.is_self===true&&applied!=='class_total',li=node('li',me?'me':'')
  li.append(node('b','medal'+(n<=3?' m'+n:''),String(n)),node('span','',String(applied==='class_total'?(r.class_name||r.player_name||r.display_name||'未公开班级'):(r.player_name||r.display_name||'湖工同学'))+(me?' · 我':'')),node('b','',num(applied==='class_total'?(r.total_score??r.score):r.score)));return li}))
  }catch(e){if(fresh(g)&&turn===rankSeq)apply('rank-status',reason(e))}}
- async function refresh(){if(!ctx()){apply('notice',signedOut);return}const g=session.epoch(),seq=++loadSeq;rankSeq++;seenBoards.clear()
+ async function refresh(verifiedCatalog){if(!ctx()){apply('notice',signedOut);return}const g=session.epoch(),seq=++loadSeq;rankSeq++;seenBoards.clear()
   const current=()=>fresh(g)&&seq===loadSeq
   // 目录决定哪些游戏可玩，个人资料和排行各自到达后再更新。
-  const cat=await session.api('/catalog').then(r=>r.data,()=>null)
+  const cat=verifiedCatalog ?? await session.api('/catalog').then(r=>r.data,()=>null)
   if(!current())return
   catalog=new Map()
   if(Array.isArray(cat?.games))for(const a of cat.games)if(byId.has(a?.id))catalog.set(a.id,a)
@@ -155,15 +167,22 @@ export async function boot(){
  window.addEventListener('hashchange',()=>{const id=getRoute();if(active&&id!==active.id){history.pushState({arcade:active.id},'',location.pathname+location.search+'#/play/'+active.id);askBack()}else if(!active&&id&&ctx())void mount(id)})
  for(const n of ['pointerdown','keydown'])window.addEventListener(n,activity,{capture:true})
  const flow=createLoginFlow({
-  mini:session.isMiniContainer(),getSession:session.fetchSession,login:session.login,logout:session.logout,
+  mini:session.isMiniContainer(),getSession:checkSession,login:session.login,logout:session.logout,
   pending(title,detail){$('pg-cancel').hidden=false;setGate(title,detail)},guest,
   ready(state){
    session.activate(state)
    $('login').hidden=true;$('logout').hidden=false;$('pg-cancel').hidden=true
    apply('notice','正在加载游戏目录…')
-   setGate('已登录','')
-   hideGate(cameFromCallback||sweepWaveOnColdStart())
-   void refresh()
+   if(state.games){
+    clearTimeout(gateTimer);gate.hidden=true
+    // 反复进入时先使用现成的 CSS 按钮。首轮点击期间不创建 GPU 图层。
+    const epoch=session.epoch()
+    gateTimer=setTimeout(()=>{if(fresh(epoch)&&!active)enhanceGlass(false)},3500)
+   }else{
+    setGate('已登录','')
+    hideGate(cameFromCallback||sweepWaveOnColdStart())
+   }
+   void refresh(state.games ? {games:state.games} : undefined)
   }
  })
  document.querySelector('.brand').addEventListener('click',e=>{if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();window.scrollTo({top:0,behavior:'auto'})})
@@ -175,6 +194,7 @@ export async function boot(){
  $('featured').onclick=()=>choose('hbut_campus_dash',$('featured'));$('game-back').onclick=askBack;$('stay').onclick=()=>$('back-dialog').close();$('leave').onclick=leave
  for(const game of games.filter(v=>v.id!=='hbut_gomoku')){const opt=node('option','',game.name);opt.value=game.id;$('rank-game').append(opt)}$('rank-game').value=selection;$('rank-game').onchange=()=>{selection=$('rank-game').value;void rank()}
  const started=flow.start()
+ initial=null
  paintFilters();paintScopes();paintCards()
  await started
 }

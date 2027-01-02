@@ -14,7 +14,7 @@ const defaultDist = fileURLToPath(new URL('../games-dist/', import.meta.url))
 const browserSdk = fileURLToPath(new URL('../src/browser.js', import.meta.url))
 
 // 仅在服务启动时读取公开资源。整个目录共用内容版本，保留 ESM 和 CSS 的相对引用。
-function mountLobby(app, posterIndex) {
+function mountLobby(app, posterIndex, auth, enabled, local) {
   const files = [
     'arcade/app.js', 'arcade/catalog.js', 'arcade/cookie-session.js', 'arcade/login-flow.js',
     'arcade/glass-support.js', 'arcade/style.css', 'glass/glass-kit.css', 'glass/glass-kit.js',
@@ -31,11 +31,21 @@ function mountLobby(app, posterIndex) {
   const prefix = '/assets/lobby/' + hash.digest('hex').slice(0, 20)
   const html = fs.readFileSync(posterIndex, 'utf8').replace(/(href|src)="(\/[^"]+)"/g,
     (tag, attr, path) => assets.has(path) ? attr + '="' + prefix + path + '"' : tag)
+  // 与 /catalog 一致，仅使用受控的本机游戏编号，不包含身份、积分或任何凭据。
+  const ids = [...new Set(enabled)].filter(id => (!local.length || local.includes(id)) &&
+    Object.hasOwn(GAMES, id) && /^[a-z0-9_]+$/.test(id))
+  const ready = html.replace('<body>', '<body data-lobby-games="' + ids.join(',') + '">')
 
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
     // 回调页引用的无版本地址也命中内存，但只有精确匹配当前版本的地址允许持久缓存。
     const versioned = req.originalUrl.startsWith(prefix + '/')
+    // 滚动切换过程中，旧 HTML 仍可能引用上一版文件。只重定向已知的公开资源，
+    // 禁止把新内容长期缓存到旧版本键下，也不接收查询参数、回调或任意路径。
+    if (!versioned) {
+      const stale = /^\/assets\/lobby\/[0-9a-f]{20}(\/[a-z0-9_./-]+)$/.exec(req.originalUrl)
+      if (stale && assets.has(stale[1])) return res.redirect(302, prefix + stale[1])
+    }
     const asset = assets.get(versioned ? req.originalUrl.slice(prefix.length) : req.originalUrl)
     if (!asset) return next()
     if (versioned) res.set('Cache-Control', 'public, max-age=31536000, immutable')
@@ -47,8 +57,15 @@ function mountLobby(app, posterIndex) {
   })
   app.get(['/', '/arcade', '/arcade/', '/arcade/index.html'], (req, res, next) => {
     if (req.path === '/' && req.query.container !== 'miniapp' && !/MiniHBUT-AppCenter\//.test(String(req.get('user-agent') || ''))) return next()
-    res.type('html').send(html)
+    const now = Date.now()
+    // 使用与 /auth/session 相同的服务端会话校验。临近续期时仍走标准检查和续期。
+    const session = req.query.container === 'miniapp' && req.path === '/' &&
+      Object.keys(req.query).length === 1 ? auth.sessionFor(req) : null
+    const valid = session && Math.min(session.idleExpiresAt, session.maxExpiresAt,
+      session.gameGrant?.expires ?? 0) > now + 10000
+    res.vary('Cookie').set('Cache-Control', 'private, no-store').type('html').send(valid ? ready : html)
   })
+  return html
 }
 
 export async function createPlayground(options, dependencies = {}) {
@@ -79,7 +96,10 @@ export async function createPlayground(options, dependencies = {}) {
   }
   const hasPosterLobby = existsSync(join(root, 'arcade', 'index.html'))
   const posterIndex = join(root, 'arcade', 'index.html')
-  const auth = await createCampusAuth({ ...options, cdnBridge: cdn, playground: true, shellHtmlPath: hasPosterLobby && !options.apiOnly ? posterIndex : join(root, 'index.html') }, dependencies.provider)
+  let lobbyShell
+  const auth = await createCampusAuth({ ...options, cdnBridge: cdn, playground: true,
+    containerShell: () => lobbyShell,
+    shellHtmlPath: hasPosterLobby && !options.apiOnly ? posterIndex : join(root, 'index.html') }, dependencies.provider)
   const app = express()
   app.disable('x-powered-by')
   app.use((_req, res, next) => {
@@ -128,7 +148,8 @@ export async function createPlayground(options, dependencies = {}) {
     keyGenerator: () => 'sdk-asset', standardHeaders: 'draft-7', legacyHeaders: false }),
     (_req, res) => res.sendFile(browserSdk))
   if (hasPosterLobby) {
-    mountLobby(app, posterIndex)
+    const html = mountLobby(app, posterIndex, auth, ids, localGames)
+    if (!options.apiOnly) lobbyShell = html
     app.use('/arcade', express.static(join(root, 'arcade'), { dotfiles: 'deny', index: false }))
   }
   if (!options.apiOnly) app.use(express.static(root, { dotfiles: 'deny' }))

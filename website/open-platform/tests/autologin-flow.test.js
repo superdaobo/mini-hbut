@@ -80,7 +80,9 @@ test('poster lobby auto-login flow in native container UA: auto auth start, 200 
     slow = Promise.withResolvers()
     try {
       const home = await lobby.goto(origin + '/?container=miniapp', { waitUntil: 'domcontentloaded' })
-      assert.equal(home.headers()['cache-control'], 'no-store')
+      assert.equal(home.headers()['cache-control'], 'private, no-store')
+      assert.match(home.headers().vary, /Cookie/i)
+      assert.equal(await lobby.locator('body').getAttribute('data-lobby-games'), null)
       assert.match(home.headers()['content-security-policy'], /script-src 'self';/)
       await lobby.waitForFunction(() => {
         const gate = document.querySelector('#pg-auth-gate')
@@ -93,7 +95,9 @@ test('poster lobby auto-login flow in native container UA: auto auth start, 200 
       assert.ok(elapsed < 3000)
       assert.equal(await lobby.locator('#coin').textContent(), '—')
       assert.equal(calls.includes('/auth/login'), false)
-      for (const path of ['/auth/session', api + '/catalog', api + '/me/wallet', api + '/me/daily-tasks']) {
+      assert.equal(calls.includes('/auth/session'), false)
+      assert.equal(calls.includes(api + '/catalog'), false)
+      for (const path of [api + '/me/wallet', api + '/me/daily-tasks']) {
         assert.equal(calls.filter(p => p === path).length, 1, path)
       }
       const assets = await lobby.evaluate(() => performance.getEntriesByType('resource')
@@ -115,12 +119,20 @@ test('仅当前版本的同源公开资源可长缓存，鉴权和个人数据�
   const f = await fixtureIssuer(t)
   const origin = await bindApp(t, f, {}, c => createPlayground({ ...c, apiOnly: true, upstreamOrigin: c.publicUrl }))
   const html = await (await fetch(origin + '/?container=miniapp')).text()
+  assert.doesNotMatch(html, /data-lobby-games/)
+  assert.doesNotMatch(await (await fetch(origin + '/?container=miniapp&authenticated=true')).text(), /data-lobby-games/)
   const entry = html.match(/src="(\/assets\/lobby\/[a-f0-9]+\/arcade\/app.js)"/)[1]
   const asset = await fetch(origin + entry, { headers: { 'Accept-Encoding': 'gzip' } })
   assert.equal(asset.headers.get('content-encoding'), 'gzip')
   assert.match(asset.headers.get('vary'), /Accept-Encoding/i)
   assert.equal(asset.headers.get('cache-control'), 'public, max-age=31536000, immutable')
   assert.equal(asset.headers.has('set-cookie'), false)
+  const old = entry.replace(/lobby\/[a-f0-9]{20}/, 'lobby/' + 'a'.repeat(20))
+  const moved = await fetch(origin + old, { redirect: 'manual' })
+  assert.equal(moved.status, 302)
+  assert.equal(moved.headers.get('location'), entry)
+  assert.equal(moved.headers.get('cache-control'), 'no-store')
+  assert.equal((await fetch(origin + old.replace('app.js', 'other.js'))).status, 404)
   const plain = await fetch(origin + entry, { headers: { 'Accept-Encoding': 'identity' } })
   assert.equal(plain.headers.has('content-encoding'), false)
   assert.equal(await asset.text(), await plain.text())

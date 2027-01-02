@@ -124,12 +124,18 @@ export function mountSameOriginGame({ id, frame, getSession, onLeave, onReady, s
   }
 }
 
-export function createCookieSession() {
+export function createCookieSession(onExpired) {
   let sessionData = null, generation = 0
   const live = () => !!sessionData?.authenticated
   const api = async (path, opts = {}) => {
     const g = generation
-    const r = await http(apiBase + path, opts)
+    const r = await http(apiBase + path, opts).catch(error => {
+      // 只清空当前会话。单局过期和旧窗口迟到的错误不能结束新的大厅登录。
+      if (g === generation && live() && (error.status === 401 || error.status === 403) &&
+          (['/catalog', '/me/wallet', '/me/daily-tasks'].includes(path) ||
+            ['APP_APPROVAL_REQUIRED', 'WEB_SESSION_EXPIRED'].includes(error.code))) onExpired?.()
+      throw error
+    })
     if (g !== generation) { const e = new Error('STALE_SESSION'); e.code = 'STALE_SESSION'; throw e }
     return r
   }

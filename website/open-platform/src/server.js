@@ -365,6 +365,9 @@ export async function createCampusAuth(options, provider) {
     res.cookie(sessionName, sessionId, { ...cookieOptions, maxAge: Math.max(1000, maxExpiresAt - now) })
     if (isContainer && c.shellHtmlPath) {
       res.set('Cache-Control', 'no-store')
+      // 使用相同版本的公开静态资源。首次回调必须等浏览器实际接受 Cookie 后核验会话。
+      const shell = c.playground === true && options.containerShell?.()
+      if (typeof shell === 'string') return res.status(200).type('html').send(shell)
       return res.status(200).sendFile(c.shellHtmlPath)
     }
     return res.redirect(303, isContainer ? '/?container=miniapp' : '/')

@@ -213,6 +213,19 @@ for (const modern of [true, false]) {
       assert.equal(f.probes, 2)
       assert.deepEqual(logins, [autoLogin])
     })
+    if (modern) await t.test('会话被拒绝立即清空大厅，不重放登录', async () => {
+      reads.length = logins.length = 0
+      state.authenticated = true
+      const wallet = '**/api/game-platform/v1/me/wallet'
+      await page.route(wallet, route => route.fulfill({
+        status: 401, contentType: 'application/json', body: '{"error":"APP_APPROVAL_REQUIRED"}'
+      }))
+      await open()
+      await guest(/会话已失效/)
+      assert.equal(await page.locator('#coin').textContent(), '—')
+      assert.equal(logins.length, 0)
+      await page.unroute(wallet)
+    })
     await t.test('已有会话只取一次数据，退出后重载仍等待手动登录', async () => {
       state.authenticated = true
       logins.length = reads.length = 0
