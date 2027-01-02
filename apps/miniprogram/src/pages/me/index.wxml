@@ -1,0 +1,12 @@
+<view class="screen" style="font-size: {{fontSize || 17}}px">
+  <view class="article">
+    <view class="caption">账号状态</view>
+    <view class="headline">未关联 Mini-HBUT App</view>
+    <view>当前可以复制校园网址、阅读 App 更新。个人信息请在 Mini-HBUT App 中查看。</view>
+    <view class="paragraph">小程序不需要你的学校账号或密码。</view>
+    <navigator class="more" open-type="switchTab" url="/pages/home/index">浏览首页</navigator>
+  </view>
+  <view class="section-head"><view class="heading">获取 App</view></view>
+  <include src="../../links.wxml" />
+  <view class="footnote">Mini-HBUT 是面向湖北工业大学师生的第三方开源工具，由社区维护。</view>
+</view>

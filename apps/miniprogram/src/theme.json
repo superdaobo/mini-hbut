@@ -1,0 +1,16 @@
+{
+  "light": {
+    "canvas": "#f5f5f7",
+    "surface": "#ffffff",
+    "barText": "black",
+    "accent": "#0066cc",
+    "muted": "#5c5c63"
+  },
+  "dark": {
+    "canvas": "#000000",
+    "surface": "#272729",
+    "barText": "white",
+    "accent": "#2997ff",
+    "muted": "#cccccc"
+  }
+}

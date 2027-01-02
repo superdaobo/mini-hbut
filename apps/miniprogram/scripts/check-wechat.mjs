@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { createContext, runInContext } from 'node:vm'
+import { build, pages, root } from './build.mjs'
+import { launch } from './smoke.mjs'
+
+const dir = process.argv[2]
+assert.ok(dir, '请传入微信开发者工具中同时包含 wcc 和 wcsc 的目录')
+function compile(name, args) {
+  const bin = resolve(dir, name + (process.platform === 'win32' ? '.exe' : ''))
+  assert.ok(existsSync(bin), '缺少微信编译器 ' + name)
+  const result = execFileSync(bin, args, {
+    cwd: join(root, 'dist/miniprogram'), timeout: 10000, windowsHide: true, encoding: 'utf8'
+  })
+  assert.ok(result.trim(), name + ' 没有返回编译结果')
+  return result
+}
+
+const bundle = build()
+compile('wcsc', ['-lc', './app.wxss'])
+const templates = [...bundle.keys()].filter(name => name.endsWith('.wxml')).map(name => './' + name)
+const code = compile('wcc', templates)
+const runtime = createContext({
+  window: {},
+  console: { log(message) { throw new Error(String(message)) }, warn: console.warn }
+})
+runInContext(code, runtime, { timeout: 3000 })
+let copied
+const open = launch({
+  getAppBaseInfo: () => ({ fontSizeScaleFactor: 1.5 }),
+  setClipboardData({ data }) { copied = data }
+})
+
+// 遍历 WCC 真实输出的节点，逐个执行按钮，核对跳转目标与原生 tabBar 类型。
+function render(route, query) {
+  const page = open(route, query)
+  runtime.path = './' + route + '.wxml'
+  runtime.data = page.data
+  const tree = runInContext('$gwx(path)(data)', runtime, { timeout: 1000 })
+  assert.match(tree.children[0].attr.style, /26px/)
+  const urls = []
+  const buttons = []
+  function visit(node) {
+    if (node.tag === 'wx-navigator') {
+      const { url, openType } = node.attr
+      const path = url.slice(1).split('?')[0]
+      assert.ok(pages.includes(path))
+      assert.equal(openType === 'switchTab', pages.slice(0, 3).includes(path))
+      urls.push(url)
+    }
+    if (node.tag === 'wx-button') {
+      const index = node.attr['data-index']
+      copied = undefined
+      page[node.attr.bindtap]({ currentTarget: { dataset: { index } } })
+      assert.equal(copied, page.data.links[buttons.length].url)
+      buttons.push(copied)
+    }
+    node.children?.forEach(visit)
+  }
+  visit(tree)
+  assert.equal(buttons.length, page.data.links?.length || 0)
+  return { text: JSON.stringify(tree), urls, data: page.data }
+}
+const home = render(pages[0])
+const list = render(pages[1])
+const me = render(pages[2])
+assert.match(home.text, /湖北工业大学/)
+assert.match(home.text, /校图书馆/)
+assert.match(me.text, /未关联/)
+assert.deepEqual(me.urls, ['/pages/home/index'])
+assert.deepEqual(home.urls, ['/pages/notifications/index', list.urls[0]])
+assert.equal(list.urls.length, list.data.notices.length)
+for (const [i, notice] of list.data.notices.entries()) {
+  assert.equal(list.urls[i], '/pages/notice/index?key=' + notice.key)
+  const detail = render(pages[3], { key: notice.key })
+  assert.ok(list.text.includes(notice.title))
+  assert.ok(detail.text.includes(notice.detail) && detail.text.includes(notice.source))
+  assert.doesNotMatch(detail.text, /未找到/)
+}
+const missing = render(pages[3], { key: 'unknown' })
+assert.match(missing.text, /未找到/)
+assert.deepEqual(missing.urls, ['/pages/notifications/index'])
+console.log('[wechat] WCC + WCSC / ' + pages.length + ' pages')

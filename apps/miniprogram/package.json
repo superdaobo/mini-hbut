@@ -1,0 +1,13 @@
+{
+  "name": "mini-hbut-miniprogram",
+  "version": "1.0.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/smoke.mjs",
+    "test": "node --test --test-timeout=15000 test/base.test.mjs",
+    "check:wechat": "node scripts/check-wechat.mjs"
+  }
+}

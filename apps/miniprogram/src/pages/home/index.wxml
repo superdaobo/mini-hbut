@@ -1,0 +1,19 @@
+<view class="screen" style="font-size: {{fontSize || 17}}px">
+  <view class="section-head">
+    <view class="heading">App 更新</view>
+    <navigator class="more" open-type="switchTab" url="/pages/notifications/index">全部通知</navigator>
+  </view>
+  <navigator class="feature" url="/pages/notice/index?key={{featured.key}}">
+    <view class="edition">
+      <text>Mini-HBUT {{featured.key}}</text>
+      <text>{{featured.updatedAt}}</text>
+    </view>
+    <view class="headline">{{featured.title}}</view>
+    <view>{{featured.summary}}</view>
+    <view class="read">阅读更新说明<view class="arrow"></view></view>
+  </navigator>
+
+  <view class="section-head"><view class="heading">校园网站</view></view>
+  <include src="../../links.wxml" />
+  <view class="footnote">网址来自 Mini-HBUT App，复制后可在浏览器中打开。</view>
+</view>

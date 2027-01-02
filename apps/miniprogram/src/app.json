@@ -1,0 +1,28 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/notifications/index",
+    "pages/me/index",
+    "pages/notice/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "Mini-HBUT",
+    "navigationBarBackgroundColor": "@canvas",
+    "navigationBarTextStyle": "@barText",
+    "backgroundColor": "@canvas"
+  },
+  "darkmode": true,
+  "sitemapLocation": "sitemap.json",
+  "themeLocation": "theme.json",
+  "tabBar": {
+    "color": "@muted",
+    "selectedColor": "@accent",
+    "backgroundColor": "@surface",
+    "borderStyle": "@barText",
+    "list": [
+      { "pagePath": "pages/home/index", "text": "首页" },
+      { "pagePath": "pages/notifications/index", "text": "通知" },
+      { "pagePath": "pages/me/index", "text": "我的" }
+    ]
+  }
+}
