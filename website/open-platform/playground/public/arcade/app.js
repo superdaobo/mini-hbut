@@ -6,7 +6,7 @@ const $=i=>document.getElementById(i),node=(tag,cl,t)=>{const e=document.createE
 const num=v=>Number.isSafeInteger(v)&&v>=0?String(v):'—',apply=(id,v)=>{$(id).textContent=v}
 const scopeLabels={school:'全校',class:'班级',class_total:'班级总分'},signedOut='扫码登录'
 const messages={INVALID_LOGIN_TICKET:'票据失效',WEB_SESSION_EXPIRED:'登录已过期',MANIFEST_UNAVAILABLE:'版本未发布',GAME_UNAVAILABLE:'暂未开放',SCORE_BOARD_UNAVAILABLE:'暂未开放',SERVICE_UNAVAILABLE:'服务繁忙'}
-const reason=e=>messages[e?.code||e?.message]||'加载失败'
+const reason=e=>e?.status===429?'查看次数较多，请稍后刷新':messages[e?.code||e?.message]||'加载失败'
 function getRoute(){const m=/^#\/play\/([a-z0-9_]+)$/.exec(location.hash);return m&&byId.has(m[1])?m[1]:''}
 // Liquid glass kit (same origin /glass/glass-kit.js shipped with BFF; graceful CSS fallback).
 let glassPromise=null
@@ -97,7 +97,7 @@ export async function boot(){
   const b=node('button','card');b.type='button';b.dataset.game=g.id;b.setAttribute('aria-label',g.name+'，'+g.section)
   const art=node('span','artbox'),im=node('img');im.src=new URL('./art/'+g.art+'.svg',import.meta.url);im.alt='';im.width=320;im.height=152;im.loading='lazy';art.append(im,node('small','serial','CASE / '+g.serial))
   const copy=node('span','card-body');let info
-  if(g.id==='hbut_gomoku')info='好友同屏';else if(!ctx())info='登录看最佳';else if(catalog&&!catalog.has(g.id))info='未开放';else if(best.has(g.id))info=best.get(g.id);else info='读取中'
+  if(g.id==='hbut_gomoku')info='好友同屏';else if(!ctx())info='登录看最佳';else if(catalog&&!catalog.has(g.id))info='未开放';else if(best.has(g.id))info=best.get(g.id);else info=g.id===selection?'读取中':'开始游戏'
   copy.append(node('small','card-tag',g.label),node('strong','card-title',g.name),node('span','card-copy',g.copy),node('small','best',info));b.append(art,copy);b.onclick=()=>choose(g.id,b);return b}))}
  function paintScopes(){const bar=$('scopes');bar.replaceChildren(...Object.entries(scopeLabels).map(([k,n])=>{const b=node('button','',n);b.type='button';b.dataset.scope=k;b.setAttribute('aria-pressed',String(k===scope));b.onclick=()=>{scope=k;paintScopes();void rank()};return b}))}
  function choose(id,source){if(!byId.has(id))return;if(!ctx()){apply('notice',signedOut);$('login').focus({preventScroll:false});return}if(!catalog){apply('notice','正在加载游戏目录…');return}if(!catalog.has(id)){apply('notice','官方目录暂未开放这款游戏。');return}
@@ -106,19 +106,36 @@ export async function boot(){
  const work=fetchRealBoard(id,applied).then(data=>{if(!fresh(g))throw Error('STALE_SESSION');return data})
  seenBoards.set(key,work);try{return await work}catch(e){if(seenBoards.get(key)===work)seenBoards.delete(key);throw e}}
  function bestText(data){const mine=data?.player||data?.entries?.find(e=>e.is_self===true);return mine&&Number.isSafeInteger(mine.score)?'最佳 '+mine.score:'暂无最佳'}
- async function warmBests(g,seq){const queue=[...catalog.values()].filter(a=>a.id!=='hbut_gomoku');async function worker(){
- while(queue.length&&fresh(g)&&seq===loadSeq){const a=queue.shift();let v;try{v=a.score_board==='unavailable'?'未开放':bestText(await fetchBoard(a.id,'school',g))}catch{v='暂不可用'}
- if(!fresh(g)||seq!==loadSeq)return;best.set(a.id,v);const e=$('cards').querySelector('[data-game="'+a.id+'"] .best');if(e)e.textContent=v}}
- await Promise.all([worker(),worker()])}
+ function showBest(id,value){
+  best.set(id,value)
+  const label=$('cards').querySelector('[data-game="'+id+'"] .best')
+  if(label)label.textContent=value
+ }
+ // 首屏只请求选中的榜单。停留后再逐项补齐，避免每次开窗同时冲击所有游戏。
+ async function warmBests(g,seq){
+  const valid=()=>fresh(g)&&seq===loadSeq&&!active&&document.visibilityState==='visible'
+  const queue=[...catalog.values()].filter(a=>a.id!=='hbut_gomoku'&&a.id!==selection)
+  for(const [i,a] of queue.entries()){
+   await new Promise(resolve=>setTimeout(resolve,i===0?5000:1500))
+   if(!valid())return
+   if(best.has(a.id))continue
+   let value
+   try{value=a.score_board==='unavailable'?'未开放':bestText(await fetchBoard(a.id,'school',g))}
+   catch(e){if(e?.status===429)return;value='暂不可用'}
+   if(!valid())return
+   showBest(a.id,value)
+  }
+ }
  async function rank(){const turn=++rankSeq,g=session.epoch(),id=selection,applied=scope;const list=$('ranking');list.replaceChildren()
  if(!ctx()){apply('rank-status','扫码登录');return}
  if(!catalog?.has(id)){apply('rank-status','未开放');return}
  apply('rank-status','读取中');try{const d=await fetchBoard(id,applied,g);if(!fresh(g)||turn!==rankSeq)return
  const rows=d.entries||d.leaderboard||(d.board==='verified'?null:d.items);if(!Array.isArray(rows))throw Error('BAD_BOARD')
+ if(applied==='school')showBest(id,bestText(d))
  apply('rank-status',scopeLabels[applied]+(rows.length?'':' · 暂无记录'))
  list.replaceChildren(...rows.slice(0,20).map((r,i)=>{const n=Number.isSafeInteger(r.rank)?r.rank:i+1,me=r.is_self===true&&applied!=='class_total',li=node('li',me?'me':'')
  li.append(node('b','medal'+(n<=3?' m'+n:''),String(n)),node('span','',String(applied==='class_total'?(r.class_name||r.player_name||r.display_name||'未公开班级'):(r.player_name||r.display_name||'湖工同学'))+(me?' · 我':'')),node('b','',num(applied==='class_total'?(r.total_score??r.score):r.score)));return li}))
- }catch(e){if(fresh(g)&&turn===rankSeq)apply('rank-status',reason(e))}}
+ }catch(e){if(fresh(g)&&turn===rankSeq){apply('rank-status',reason(e));if(applied==='school')showBest(id,'暂不可用')}}}
  async function refresh(verifiedCatalog){if(!ctx()){apply('notice',signedOut);return}const g=session.epoch(),seq=++loadSeq;rankSeq++;seenBoards.clear()
   const current=()=>fresh(g)&&seq===loadSeq
   // 目录决定哪些游戏可玩，个人资料和排行各自到达后再更新。

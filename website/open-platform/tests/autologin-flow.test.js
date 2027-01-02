@@ -97,6 +97,7 @@ test('poster lobby auto-login flow in native container UA: auto auth start, 200 
       assert.equal(calls.includes('/auth/login'), false)
       assert.equal(calls.includes('/auth/session'), false)
       assert.equal(calls.includes(api + '/catalog'), false)
+      assert.equal(calls.filter(p => p === api + '/leaderboards').length, 1)
       for (const path of [api + '/me/wallet', api + '/me/daily-tasks']) {
         assert.equal(calls.filter(p => p === path).length, 1, path)
       }

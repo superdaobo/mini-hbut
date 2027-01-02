@@ -63,6 +63,9 @@ function mountLobby(app, posterIndex, auth, enabled, local) {
       Object.keys(req.query).length === 1 ? auth.sessionFor(req) : null
     const valid = session && Math.min(session.idleExpiresAt, session.maxExpiresAt,
       session.gameGrant?.expires ?? 0) > now + 10000
+    if (session && !valid && req.method === 'GET' &&
+        ['none', 'same-origin'].includes(req.get('sec-fetch-site')) &&
+        req.get('sec-fetch-dest') === 'document') auth.prepareGameSession(req)
     res.vary('Cookie').set('Cache-Control', 'private, no-store').type('html').send(valid ? ready : html)
   })
   return html

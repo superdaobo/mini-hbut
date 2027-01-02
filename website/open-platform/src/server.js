@@ -464,7 +464,15 @@ export async function createCampusAuth(options, provider) {
     return res.json({ authenticated: false })
   })
   // 认证中间件：只给服务端业务；绝不将 req.campus 整体 JSON 化。
-  return { router, requireSession, requireOrigin, sessionFor, sessionById, resolveSession, destroySession, origin: c.origin }
+  // 仅预备已有会话的过期游戏凭据，与后续业务读取共用同一次续期。不延长会话。
+  function prepareGameSession(req) {
+    const session = sessionFor(req)
+    if (c.playground && session?.gameGrant?.expires <= Date.now()) {
+      void renewGameGrantFor(session)
+    }
+  }
+  return { router, requireSession, requireOrigin, sessionFor, sessionById, resolveSession, prepareGameSession,
+    destroySession, origin: c.origin }
 }
 
 const businessScopes = ['openid', 'display_profile', 'profile_bio']

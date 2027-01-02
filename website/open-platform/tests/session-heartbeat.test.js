@@ -186,7 +186,13 @@ test('expired gameGrant renews lazily in requireSession with single-flight, and 
   await login(t, fakeFixture(), publicUrl, jar)
 
   now += 310_000
-  // 5 个并发请求只触发一次续签（single-flight）。
+  const entry = await fetch(publicUrl + '/?container=miniapp', {
+    headers: { cookie: [...jar].map(([k, v]) => k + '=' + v).join('; '),
+      'sec-fetch-site': 'none', 'sec-fetch-dest': 'document' }
+  })
+  assert.doesNotMatch(await entry.text(), /data-lobby-games/)
+  assert.equal(renewCalls, 1)
+  // 导航预备与 5 个并发业务请求只触发一次续签。
   const responses = await Promise.all(Array.from({ length: 5 }, () => web(publicUrl, jar, '/api/game-platform/v1/me/wallet')))
   assert.ok(responses.every(r => r.status === 200))
   assert.equal(renewCalls, 1)
