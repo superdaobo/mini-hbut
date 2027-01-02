@@ -164,7 +164,12 @@ export function openFromControl(
     const y = dy * (1 - unit(frame.travel)) - drop * frame.lift
     const box = glassBox(width, height, x, y, w, h, r)
     if (!rim && close && !t && released) box.transform = released
-    return { t, box, ink: frame.ink, y }
+    // A tall drawer starts above its own centre. Follow its top edge instead
+    // of pulling the readable title down to the centre's final position.
+    const textY = action === 'drawer'
+      ? (Math.max(0, start.top - sheet.top) + 12) * (1 - unit(frame.lead))
+      : y
+    return { t, box, ink: frame.ink, y: textY }
   })
   if (close) sequence.reverse()
   const under = button && pop && !close

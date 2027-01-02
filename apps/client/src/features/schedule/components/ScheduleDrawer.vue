@@ -90,9 +90,9 @@ const registerFileInput = input => emit('file-input', input)
       <div v-if="showMenu" class="drawer-overlay" :data-sheet-entry="glass ? 'schedule-tools' : undefined"
            data-glass-skip @click.self="emit('close')">
         <div v-if="glass" class="glass-sheet-shade" aria-hidden="true"></div>
-        <aside class="schedule-tools-frame" :class="{ 'drawer-panel': !glass }" role="dialog"
+        <aside class="schedule-tools-frame" :class="{ 'drawer-panel': !glass, 'glass-rim-panel': glass }" role="dialog"
                aria-modal="true" :aria-label="t('schedule.drawer.title')" @click.stop>
-          <GlassSheetFace v-if="glass" />
+          <GlassSheetFace v-if="glass" moving />
           <div class="drawer-title">
             <span class="material-symbols-outlined drawer-title-icon" aria-hidden="true">calendar_month</span>
             {{ t('schedule.drawer.title') }}
