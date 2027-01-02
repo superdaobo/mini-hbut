@@ -6,7 +6,7 @@
   max-width: 448px;
   margin: 0 auto;
   width: 100%;
-  padding-bottom: 6rem;
+  padding-bottom: 0;
   font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
 }
 
@@ -425,4 +425,147 @@
 
 .material-symbols-outlined.fill {
   font-variation-settings: 'FILL' 1;
+}
+
+.liquid-notifications .notify-content {
+  padding-block: 4px 16px;
+}
+
+.liquid-notifications .dashboard-header {
+  isolation: isolate;
+  gap: .5rem;
+}
+
+/* 只让下边缘渐隐，标题和返回按钮所在的区域始终可读。 */
+.liquid-notifications .dashboard-header::before {
+  content: '';
+  position: absolute;
+  inset: -1px 0 -10px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(var(--lg-fog) calc(100% - 12px), transparent);
+}
+
+html[data-ui-liquid='on'] .liquid-notifications .dashboard-header:not([data-scroll-edge])::before {
+  content: none;
+}
+
+html[data-ui-liquid='on']:not([data-ui-liquid-perf='balanced']) .liquid-notifications .dashboard-header[data-scroll-edge]::before {
+  background: var(--lg-header);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  -webkit-mask-image: linear-gradient(black calc(100% - 12px), transparent);
+  mask-image: linear-gradient(black calc(100% - 12px), transparent);
+}
+
+/* Keep Vue's scope attribute on the slotted element. The teleported layer
+   belongs to NotificationSettingsSheet and has a different scope. */
+.liquid-notifications .dashboard-header,
+.liquid-notifications .types-heading,
+.liquid-notifications .notify-types-grid,
+.liquid-notifications .sync-header {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.liquid-notifications .header-pill { flex-shrink: 0; }
+.liquid-notifications .layout-edit-btn { border-radius: 999px; }
+
+.liquid-notifications .types-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.liquid-notifications .section-heading {
+  margin: 0;
+  font-size: 1.125rem;
+  color: var(--lg-dock-ink);
+}
+
+.liquid-notifications .notify-type-card:not(.editing),
+.liquid-notifications .sync-settings-card,
+.liquid-notifications .permission-card {
+  border: 1px solid var(--lg-panel-edge);
+  background: var(--lg-control);
+  box-shadow: var(--lg-panel-shadow);
+  border-radius: calc(21px * var(--ui-radius-scale, 1));
+}
+
+.liquid-notifications .permission-manage-btn,
+.liquid-notifications .layout-edit-btn.primary {
+  color: var(--lg-fog);
+  background: var(--lg-dock-active);
+  box-shadow: var(--lg-control-shadow);
+}
+
+.liquid-notifications .notify-type-card {
+  gap: 8px;
+  padding: clamp(12px, 3.6vw, 16px);
+}
+
+.liquid-notifications .notify-type-top {
+  align-items: center;
+  min-height: 32px;
+}
+
+.liquid-notifications .glass-switch { margin-block: -6px; }
+.liquid-notifications .notify-type-name { color: var(--lg-dock-ink); }
+.liquid-notifications .notify-type-desc { color: var(--ui-text-muted); }
+.liquid-notifications .notify-end-hint { padding: 0; margin: 0; }
+.liquid-notifications .layout-edit-bar { background: var(--lg-fog); }
+
+.liquid-notifications .sync-interval-row :deep(.ios26-select) {
+  width: auto;
+  max-width: 100%;
+  --ios-select-text: var(--lg-control-ink);
+  --ios-select-accent: var(--lg-dock-active);
+}
+.liquid-notifications .sync-interval-row :deep(.ios26-select-trigger) {
+  min-height: 44px;
+  min-width: 7rem;
+  padding-inline: 15px;
+}
+.liquid-notifications .sync-interval-row :deep(.ios26-select-text) {
+  font-size: .875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.liquid-notifications .sync-interval-row :deep(.ios26-select-trigger),
+.liquid-notifications .layout-edit-btn:not(.primary),
+.liquid-notifications .sync-interval-select,
+.liquid-notifications .action-btn {
+  border: var(--lg-pill-border);
+  background: var(--lg-pill-bg);
+  color: var(--lg-pill-color);
+  box-shadow: var(--lg-pill-shadow);
+  border-radius: 999px;
+}
+
+@media (max-width: 300px) {
+  .liquid-notifications .notify-types-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .liquid-notifications button:is(.layout-edit-btn, .permission-manage-btn, .action-btn) {
+    transition: scale .28s var(--lg-ease-spring);
+  }
+  .liquid-notifications button:is(.layout-edit-btn, .permission-manage-btn, .action-btn):enabled:active {
+    scale: .95;
+    transition-duration: .08s;
+  }
+  .liquid-notifications .notify-content { animation: notify-return .23s cubic-bezier(.2,.8,.2,1); }
+  .liquid-notifications .notify-content.settings-open { animation-name: notify-open; }
+  .liquid-notifications .section-name { animation: notify-title .2s ease-out; }
+}
+
+@keyframes notify-open {
+  from { opacity: .5; transform: translateX(12px); }
+}
+@keyframes notify-return {
+  from { opacity: .5; transform: translateX(-12px); }
+}
+@keyframes notify-title {
+  from { opacity: .5; transform: translateY(3px); }
 }

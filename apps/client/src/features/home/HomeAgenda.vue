@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
 import { useModalOverlay } from '../../composables/useModalOverlay'
+import { useGlassSurface } from '../appearance/glass/useGlassKit'
+import GlassChoices from '../appearance/glass/GlassChoices.vue'
 import { parseLocalIsoDate } from '../../domain/civilDate'
 import { periodMinutes } from '../../domain/academicPeriods'
 import type { ExamTime } from '../../domain/examTime'
@@ -16,6 +18,7 @@ import AgendaDateRail from './AgendaDateRail.vue'
 import AgendaTimeline from './AgendaTimeline.vue'
 import AgendaStudyPeriods from './AgendaStudyPeriods.vue'
 import AgendaDetail from './AgendaDetail.vue'
+import { useAgendaDisclosure } from './useAgendaDisclosure'
 
 const props = defineProps<{
   layout: HomeLayout
@@ -31,6 +34,7 @@ const props = defineProps<{
   loading: boolean
   error: string
 }>()
+const vGlass = useGlassSurface()
 const emit = defineEmits<{
   retry: []
   edit: []
@@ -47,8 +51,10 @@ const campusArt = import.meta.env.BASE_URL + 'splash/campus_illustration.webp'
 const finishedArt = import.meta.env.BASE_URL + 'splash/course_done_icon.webp'
 const selected = ref('')
 const expanded = ref(false)
+const toggleAgenda = useAgendaDisclosure(expanded)
 const finding = ref(false)
 const detail = ref<{ date: string; key: string }>()
+const detailTrigger = shallowRef<HTMLElement>()
 const preview = ref<number>()
 const hero = ref<HTMLElement>()
 const pinnedHeight = ref<string>()
@@ -67,6 +73,11 @@ const plan = computed(() => {
 })
 const primary = computed(() => plan.value?.primary)
 const failed = computed(() => !!props.error && !plan.value?.day.items.length)
+const pocketChoices = computed(() => [
+  { value: 'pins', label: t('home.layout.pins') },
+  { value: 'planner', label: t('home.layout.planner'), disabled: !plan.value || failed.value },
+  { value: 'all', label: t('home.layout.all') }
+] as const)
 const showPlanner = computed(() => props.layout === 'pocket' && (!props.pocketMode || pocketTab.value === 'planner'))
 const previous = computed(() => {
   const day = plan.value?.day
@@ -93,7 +104,8 @@ function chooseDay(day?: AgendaDay) {
   expanded.value = false
   detail.value = undefined
 }
-function inspect(day: AgendaDay, item: AgendaItem) {
+function inspect(day: AgendaDay, item: AgendaItem, event: MouseEvent) {
+  detailTrigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined
   detail.value = { date: day.date, key: item.key }
 }
 function findRoom() {
@@ -187,7 +199,7 @@ const isFinished = (item: AgendaItem) => {
 </script>
 
 <template>
-  <section class="home-agenda home-today-card" :class="{ 'is-finding': finding }" :aria-label="t(todayI18n.panelTitle)">
+  <section ref="agenda" class="home-agenda home-today-card" :class="{ 'is-finding': finding }" :aria-label="t(todayI18n.panelTitle)">
     <div v-if="failed" class="agenda-placeholder">
       <span>{{ error }}</span>
       <button type="button" class="agenda-link" @click="emit('retry')">{{ t('common.retry') }}</button>
@@ -201,7 +213,7 @@ const isFinished = (item: AgendaItem) => {
       <div ref="hero" class="agenda-hero"
            :class="{ 'is-previewing': pinnedHeight !== undefined }" :style="{ height: pinnedHeight }">
         <button v-if="previous && layout === 'glance' && !expanded" class="agenda-previous" type="button" aria-haspopup="dialog"
-                @click="inspect(plan.day, previous)">
+                @click="inspect(plan.day, previous, $event)">
           <i class="fas fa-check-circle" aria-hidden="true"></i>
           <span class="prev-name"><b v-if="previous.kind === 'exam'">{{ t('schedule.exam.badge') }} · </b>{{ previous.name }}</span>
           <span>{{ previous.start }} – {{ previous.end }}</span>
@@ -209,12 +221,12 @@ const isFinished = (item: AgendaItem) => {
         </button>
         <div v-if="expanded" class="agenda-list-title">
           <strong>{{ shortDate(plan.day.date) }} · {{ count(plan.day) }}</strong>
-          <button type="button" class="agenda-link" aria-expanded="true" @click="expanded = false">
+          <button type="button" class="agenda-link" aria-expanded="true" @click="toggleAgenda(false)">
             {{ t('home.maint.collapse') }} <i class="fas fa-chevron-right" aria-hidden="true"></i>
           </button>
         </div>
         <button v-else-if="primary" type="button" class="agenda-moment" :data-mode="plan.mode"
-                aria-haspopup="dialog" @click="inspect(plan.target, primary)">
+                aria-haspopup="dialog" @click="inspect(plan.target, primary, $event)">
           <img v-if="layout === 'compact'" :src="campusArt" class="moment-art" alt="" draggable="false" width="720" height="280" />
           <span class="moment-time">
             <strong>{{ primary.start || t('schedule.exam.timeTbd') }}</strong>
@@ -251,19 +263,8 @@ const isFinished = (item: AgendaItem) => {
     <template v-if="layout === 'pocket'">
       <div class="pocket-landscape" aria-hidden="true"></div>
       <div v-if="pocketMode" class="pocket-switch">
-        <div role="group" :aria-label="t('home.layout.menu')">
-          <button type="button" data-lg-touch="segment" :aria-pressed="pocketTab === 'pins'" @click="pocketTab = 'pins'">
-            {{ t('home.layout.pins') }}
-          </button>
-          <button type="button" data-lg-touch="segment" :aria-pressed="pocketTab === 'planner'" :disabled="!plan || failed"
-                  @click="pocketTab = 'planner'">
-            {{ t('home.layout.planner') }}
-          </button>
-          <button type="button" data-lg-touch="segment" :aria-pressed="pocketTab === 'all'" @click="pocketTab = 'all'">
-            {{ t('home.layout.all') }}
-          </button>
-        </div>
-        <button v-if="pocketTab === 'planner'" class="pocket-search" type="button" data-lg-touch="round"
+        <GlassChoices v-model="pocketTab" :label="t('home.layout.menu')" :choices="pocketChoices" />
+        <button v-if="pocketTab === 'planner'" v-glass class="pocket-search" type="button" data-lg-touch="round"
                 :aria-label="t('home.search.aria')" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" @click="emit('search')">
           <i class="fas fa-search" aria-hidden="true"></i>
         </button>
@@ -282,7 +283,7 @@ const isFinished = (item: AgendaItem) => {
                       :teacher="teacher" :offer-gap="offerGap && !pocketMode" :gap-label="gapLabel"
                       :day-title="dayTitle" :phase="phase" :progress="progress" :schedule-label="t(todayI18n.viewSchedule)"
                       @today="chooseDay()" @peek="chooseDay(plan.target)" @room="findRoom"
-                      @inspect="inspect(plan.day, $event)" @schedule="openSchedule">
+                      @inspect="(item, event) => plan && inspect(plan.day, item, event)" @schedule="openSchedule">
           <template v-if="studyAllowed" #study>
             <AgendaStudyPeriods :day="plan.day" :minute="minute" :exams="exams"
                                 @lookup="emit('classroom', $event)" @exams="emit('exams')" />
@@ -291,8 +292,12 @@ const isFinished = (item: AgendaItem) => {
       </div>
       <div v-if="layout !== 'pocket' && shown.length" class="agenda-rows">
         <button v-for="item in shown" :key="item.key" class="agenda-row" :class="{ done: isFinished(item) }"
-                type="button" aria-haspopup="dialog" @click="inspect(plan.day, item)">
-          <span class="row-time">{{ item.start || t('schedule.exam.timeTbd') }}<small v-if="item.end && (expanded || item.kind === 'exam')">{{ item.end }}</small></span>
+                :data-agenda-current="expanded && plan.day === plan.target && item.key === primary?.key ? '' : undefined"
+                type="button" aria-haspopup="dialog" @click="inspect(plan.day, item, $event)">
+          <span class="row-time">
+            <span>{{ item.start || t('schedule.exam.timeTbd') }}</span>
+            <small v-if="item.end && (expanded || item.kind === 'exam')">{{ item.end }}</small>
+          </span>
           <span class="row-info">
             <strong v-if="item.kind === 'exam'"><small class="exam-label">{{ t('schedule.exam.badge') }}</small>{{ item.name }}</strong>
             <strong v-else>{{ item.name }}</strong>
@@ -309,7 +314,7 @@ const isFinished = (item: AgendaItem) => {
 
       <div v-if="layout !== 'pocket' && !expanded" class="agenda-foot">
         <button v-if="plan.day.items.length > 1 || plan.completed" type="button" class="agenda-link"
-                aria-expanded="false" @click="expanded = true">
+                aria-expanded="false" @click="toggleAgenda(true)">
           {{ dayName(plan.day) }} · {{ count(plan.day) }}
           <i class="fas fa-chevron-right" aria-hidden="true"></i>
         </button>
@@ -330,7 +335,7 @@ const isFinished = (item: AgendaItem) => {
         </button>
       </div>
     </template>
-    <AgendaDetail v-if="detail && detailItem" :item="detailItem" :date="shortDate(detail.date)"
+    <AgendaDetail :item="detailItem" :date="detail ? shortDate(detail.date) : ''" :origin="detailTrigger"
                   :teacher="teacher" :campus-map="campusMap" @close="detail = undefined"
                   @schedule="openSchedule" @building="openBuilding" />
   </section>

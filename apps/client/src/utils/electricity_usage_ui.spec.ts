@@ -9,6 +9,8 @@ describe('electricity_usage_ui (#488 empty / snapshot)', () => {
   it('hasUsageCurve detects week or month points', () => {
     expect(hasUsageCurve(null)).toBe(false)
     expect(hasUsageCurve({ points: [] })).toBe(false)
+    expect(hasUsageCurve({ points: [null, { value: ' ' }, { value: -1 }], month_points: [{ value: null }] })).toBe(false)
+    expect(hasUsageCurve({ points: [{ value: 0 }] })).toBe(true)
     expect(hasUsageCurve({ points: [{ value: 1 }] })).toBe(true)
     expect(hasUsageCurve({ month_points: [{ value: 2 }] })).toBe(true)
     expect(hasUsageCurve({ monthPoints: [{ value: 2 }] })).toBe(true)

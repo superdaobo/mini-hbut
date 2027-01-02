@@ -256,7 +256,7 @@ onMounted(fetchList)
   min-height: 100%;
   background: #f6fafe;
   color: #1e293b;
-  padding-bottom: 104px;
+  padding-bottom: 12px;
 }
 .cx-inbox-body {
   padding: 12px 16px 0;

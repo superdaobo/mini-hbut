@@ -21,8 +21,8 @@ describe('首页课程长标题 (#1011)', () => {
   it('其余课名允许收缩，完整课名可在详情查看', () => {
     expect(rules('.row-info')).toContain('min-width: 0')
     expect(rules('.row-info strong')).toContain('text-overflow: ellipsis')
-    expect(component).toContain('inspect(plan.target, primary)')
-    expect(component).toContain('inspect(plan.day, item)')
+    expect(component).toContain('inspect(plan.target, primary, $event)')
+    expect(component).toContain('inspect(plan.day, item, $event)')
     expect(detail).toContain('{{ item.name }}')
     expect(detail).toContain('overflow-wrap: anywhere')
   })

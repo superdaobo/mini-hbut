@@ -6,9 +6,10 @@
 html[data-ui-appearance='liquid-glass'] {
   --lg-shell-layer: transparent;
   --lg-scene:
-    radial-gradient(ellipse 115% 46% at 96% 125%, #2976df 32%, #75bcffb8 62%, #c5f5ff94 63%, transparent 72%),
-    radial-gradient(ellipse 108% 48% at -17% 122%, #6864cccc 27%, #a1b5ffd6 60%, #dfeeffb0 61%, transparent 71%),
-    radial-gradient(ellipse 70% 57% at 112% 35%, #ffdbbd87, transparent 76%),
+    radial-gradient(ellipse 108% 53% at 99% 122%, #2976df 32%, #62b6ffd6 53%, #c5f5ffda 55%, #7ec2ff6a 56%, transparent 67%),
+    radial-gradient(ellipse 98% 52% at -16% 120%, #575bbad9 24%, #9aafffea 58%, #eaf3ffcc 59%, transparent 68%),
+    radial-gradient(ellipse 88% 39% at 108% -12%, #62a0ff66 37%, #84d7ff8a 54%, #f8feffae 55%, transparent 61%),
+    radial-gradient(ellipse 88% 54% at 116% 43%, #ffdab896, transparent 76%),
     radial-gradient(ellipse 80% 43% at 2% 8%, #b7e6ffac, transparent 85%),
     linear-gradient(157deg, #d1e2ff, #eff5ff 40%, #e4e4f9 70%, #b3d3f9);
   --lg-panel: linear-gradient(140deg, #ffffffef, #ffffffc7 52%, #fafcffd6);
@@ -26,6 +27,8 @@ html[data-ui-appearance='liquid-glass'] {
   --lg-selection: #daebff;
   --lg-modal: linear-gradient(140deg, #fff, #f4f8ff);
   --lg-fog: #f0f6ff;
+  /* GlassLens reads RGB only. Match the settled highlight even while it moves. */
+  --choice-light: #f5f9ff;
   --lg-rim: #fff9;
   --lg-solid-card-bg: var(--lg-panel);
   --lg-solid-card-border: 1px solid var(--lg-panel-edge);
@@ -38,25 +41,29 @@ html[data-ui-appearance='liquid-glass'] {
   --lg-dock-shine: inset 0 1px 1px #647b9b12, inset 0 -1px 1px #fff7;
   /* 让内容本身决定玻璃颜色。外缘保留折射细节，中心柔焦，让标签与文字分离。 */
   --lg-frost-bg: transparent;
-  --lg-frost-backdrop: blur(8px) url(#lg-dock-light) saturate(1.2);
-  --lg-frost-fast: blur(5px) contrast(.136) brightness(1.76);
+  --lg-frost-backdrop: blur(5px) url(#lg-dock-light) saturate(1.28);
+  --lg-frost-fast: blur(4px) contrast(.195) brightness(1.67);
   --lg-rim-bg: transparent;
   --lg-rim-backdrop-webkit: blur(1px) saturate(1.12);
-  --lg-rim-backdrop: var(--lg-refract-dock) blur(1px) saturate(1.12);
-  --lg-lens-shadow: inset 0 1px 1px #ffffff98, inset 0 -1px 1px #fff8, 0 5px 19px #1624351f, 0 1px 3px #121b2b17;
-  --lg-lens-border: 1px solid #ffffff3d;
+  --lg-rim-backdrop: var(--lg-refract-dock) blur(.45px) saturate(1.14);
+  --lg-lens-shadow: inset 0 1px 1px #ffffffbc, inset 0 -1px 1px #fff9, 0 7px 25px #10254e26, 0 1px 3px #162e501f;
+  --lg-lens-border: 1px solid #ffffff61;
   --lg-pill-bg: var(--lg-control);
   --lg-pill-color: var(--lg-control-ink);
   --lg-pill-border: 1px solid var(--lg-control-edge);
   --lg-pill-shadow: var(--lg-control-shadow);
-  --lg-sheet-bg: linear-gradient(145deg, #fcfdfffc, #f4f8fff7);
+  --lg-sheet-bg: linear-gradient(145deg, #fcfdffef, #f4f8ffde);
+  --lg-page-light:
+    radial-gradient(ellipse 85% 11rem at 98% calc(100% + 4rem), #79b8fcad 50%, #bcf3ffa3 53%, transparent 70%),
+    radial-gradient(ellipse 80% 12rem at 2% calc(100% + 5rem), #9aaeff80 55%, #cfe4ff75 57%, transparent 72%);
 }
 
 html.dark[data-ui-appearance='liquid-glass'],
 html[data-theme='graphite_night'][data-ui-appearance='liquid-glass'] {
   --lg-scene:
-    radial-gradient(ellipse 115% 46% at 96% 125%, #384edb 21%, #256bc7a8 61%, #65b4ec7a 63%, transparent 72%),
-    radial-gradient(ellipse 108% 48% at -17% 122%, #2f177fbb 26%, #4157aece 59%, #7ea2ff7a 61%, transparent 72%),
+    radial-gradient(ellipse 108% 53% at 99% 122%, #233eb9 28%, #247cd3ce 53%, #65d9ffb8 55%, #3768c763 56%, transparent 67%),
+    radial-gradient(ellipse 98% 52% at -16% 120%, #2f177fbb 26%, #4157aece 58%, #7ea2ff7a 59%, transparent 69%),
+    radial-gradient(ellipse 88% 39% at 108% -12%, #3f5fe077 37%, #3990ca6e 54%, #87deff4f 55%, transparent 61%),
     radial-gradient(ellipse 76% 55% at 107% 18%, #472e644f, transparent 75%),
     radial-gradient(ellipse 85% 56% at 0 0, #1e456da3, transparent 80%),
     linear-gradient(155deg, #101f35, #0b1120 55%, #131e37);
@@ -75,6 +82,7 @@ html[data-theme='graphite_night'][data-ui-appearance='liquid-glass'] {
   --lg-selection: #244165;
   --lg-modal: linear-gradient(145deg, #213149, #162337);
   --lg-fog: #1a283d;
+  --choice-light: #344966;
   --lg-rim: #d5eeff42;
   --lg-header: #111d30ec;
   --lg-dock-still: linear-gradient(146deg, #20344ffb, #151f31fa);
@@ -83,19 +91,38 @@ html[data-theme='graphite_night'][data-ui-appearance='liquid-glass'] {
   --lg-dock-active: #89d2ff;
   --lg-dock-shine: inset 0 1px 1px #d3efff2e, inset 0 -1px 1px #c3e6ff1a;
   --lg-frost-bg: transparent;
-  --lg-frost-backdrop: blur(8px) url(#lg-dock-dark) saturate(1.22);
-  --lg-frost-fast: blur(5px) brightness(.255);
+  --lg-frost-backdrop: blur(5px) url(#lg-dock-dark) saturate(1.23);
+  --lg-frost-fast: blur(4px) brightness(.29);
   --lg-rim-bg: transparent;
   --lg-rim-backdrop-webkit: blur(1px) saturate(1.1);
-  --lg-rim-backdrop: var(--lg-refract-dock) blur(1px) saturate(1.12);
+  --lg-rim-backdrop: var(--lg-refract-dock) blur(.45px) saturate(1.12);
   --lg-lens-border: 1px solid #ffffff21;
   --lg-lens-shadow: inset 0 1px 1px #b9e4ff31, inset 0 -1px 1px #aacbff24, 0 6px 20px #0000003d;
-  --lg-sheet-bg: linear-gradient(147deg, #1c2a41fa, #121d30fb);
+  --lg-sheet-bg: linear-gradient(147deg, #1c2a41e8, #121d30f0);
+  --lg-page-light:
+    radial-gradient(ellipse 85% 11rem at 98% calc(100% + 4rem), #225bafbf 50%, #54c1fe87 53%, transparent 70%),
+    radial-gradient(ellipse 80% 12rem at 2% calc(100% + 5rem), #343cab94 55%, #6974ed85 57%, transparent 72%);
 }
 
 html[data-ui-appearance='liquid-glass'] body,
 html[data-ui-appearance='liquid-glass'] .app-viewport {
   background: var(--lg-scene);
+}
+/* 单手布局的白字会直接落在天空和建筑上，仅在文字背后压低亮度。 */
+html[data-ui-appearance='liquid-glass'] .dashboard-root[data-home-layout='pocket'].has-pocket .pocket-sky-veil {
+  background:
+    radial-gradient(ellipse 108% 83% at 6% 38%, #061a43aa 7%, #0b27568f 44%, transparent 89%),
+    linear-gradient(180deg, #071f46a6, #0b265835 58%, #0b22590d 95%);
+}
+html[data-ui-appearance='liquid-glass'] .dashboard-root[data-home-layout='pocket'] :is(.agenda-moment, .agenda-gap) {
+  text-shadow: 0 1px 4px #041a405c;
+}
+/* 光带属于页面，随内容一起滚动。底栏不铺底色，也不复制校园照片。 */
+html[data-ui-liquid='on'] .app-shell .dashboard-root[data-home-layout='glance'] {
+  background: var(--lg-page-light), var(--home-sheen), var(--home-paper);
+}
+html[data-ui-liquid='on'] .dashboard-root[data-home-layout='pocket'].has-pocket .home-col-right {
+  background: var(--lg-page-light), var(--tray);
 }
 html[data-ui-appearance='liquid-glass'] .app-viewport .app-shell,
 html[data-ui-appearance='liquid-glass'] .app-shell :is(
@@ -152,9 +179,7 @@ html[data-ui-appearance='liquid-glass'] .app-shell .me-view .dashboard-header {
 html[data-ui-appearance='liquid-glass'] .me-view .grid-icon-box {
   box-shadow: inset 0 1px 1px #ffffff66, 0 2px 6px #13508b0f;
 }
-html[data-ui-appearance='liquid-glass'] .app-shell :is(
-  .settings-page-header, .settings-tab-bar, .schedule-header
-) {
+html[data-ui-appearance='liquid-glass'] .app-shell .schedule-header {
   background: var(--lg-header);
 }
 
@@ -230,7 +255,7 @@ html[data-ui-appearance='liquid-glass'] :is(
 html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] :is(
   .home-search-overlay, .home-notice-overlay, .t-modal__overlay, .weather-detail-overlay, .weather-detail-overlay [class*="backdrop-blur"],
   .bottom-tab-bar.glass-card, .modal-pop-card, .home-search-sheet, .home-notice-panel,
-  .weather-detail-panel, .ios26-select-overlay, .ios26-select-sheet, .settings-page-header, .settings-tab-bar,
+  .weather-detail-panel, .ios26-select-overlay, .ios26-select-sheet,
   .home-search-pill, .home-weather-pill, .schedule-header
 ) {
   -webkit-backdrop-filter: none;
@@ -242,36 +267,18 @@ html[data-ui-appearance='liquid-glass'] .electricity-page .glass-card {
   --lg-glass-card-bg: var(--lg-panel);
   --lg-glass-card-edge: var(--lg-panel-edge);
 }
-/* Join the two sticky rows without changing their scroll offsets or touch targets. */
-html[data-ui-appearance='liquid-glass'] .settings-view .settings-page-header {
-  border-radius: 22px 22px 0 0;
-  box-shadow: inset 0 1px var(--lg-panel-edge);
-}
-html[data-ui-appearance='liquid-glass'] .settings-view .settings-tab-bar {
-  margin: 0 0 14px;
-  border-radius: 0 0 22px 22px;
-  border-bottom-color: var(--lg-panel-edge);
-  padding: 3px 6px 6px;
-}
+
 html[data-ui-appearance='liquid-glass'] .settings-view .settings-tab-item {
   border: 0;
   border-radius: 18px;
   padding-block: 8px;
   color: var(--lg-control-ink);
 }
-html[data-ui-appearance='liquid-glass'] .settings-view .option-chip {
-  border: 1px solid var(--lg-control-edge);
-  background: var(--lg-control);
-  color: var(--lg-control-ink);
-}
-html[data-ui-appearance='liquid-glass'] .settings-view :is(.settings-tab-item, .option-chip).active {
+html[data-ui-appearance='liquid-glass'] .settings-view .settings-tab-item.active {
   color: var(--lg-dock-active);
   background: var(--lg-dock-pill);
   box-shadow: var(--lg-dock-shine);
   font-weight: 650;
-}
-html[data-ui-appearance='liquid-glass'] .settings-view .option-chip.active {
-  border-color: var(--lg-dock-active);
 }
 html[data-ui-appearance='liquid-glass'] .me-view .func-grid {
   background: transparent;

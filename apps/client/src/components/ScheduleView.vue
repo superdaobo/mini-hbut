@@ -570,10 +570,14 @@ watch(
   }
 )
 
+watch([semesterApi.selectedWeek, semesterApi.semester, () => props.studentId], menu.restoreViewMode, { flush: 'sync' })
 const scheduleTarget = useScheduleTarget({
   props, semester: semesterApi, grid,
   timetable: useTemplateRef<{ body: HTMLElement | null }>('timetable'),
-  enterPersonalSchedule: () => { teacherScheduleScope.value = 'mine' },
+  enterPersonalSchedule: () => {
+    teacherScheduleScope.value = 'mine'
+    menu.revealTargetWeek()
+  },
   consume: () => emit('widget-deeplink-consumed')
 })
 
@@ -837,6 +841,7 @@ onDeactivated(() => {
   detachScheduleGlobalListeners()
   sync.clearCloudSyncCooldownTimer()
   scheduleTarget.deactivate()
+  menu.restoreViewMode()
 })
 
 onBeforeUnmount(() => {
@@ -863,7 +868,8 @@ onBeforeUnmount(() => {
   >
     <!-- 头部导航 -->
     <ScheduleTopbar
-        v-if="teacherScheduleScope === 'mine'"
+      v-if="teacherScheduleScope === 'mine'"
+      :menu-open="showMenu"
       :semester="semester"
       :selected-week="selectedWeek"
       :total-weeks="totalWeeks"
@@ -936,11 +942,12 @@ onBeforeUnmount(() => {
       @set-conflict-display="setScheduleConflictDisplayMode"
       @open-add-arrangement="openAddArrangement"
       @open-manage-courses="editor.openManageCoursesDialog"
-      @open-ai-import="importApi.openImportDialog"
+      @open-ai-import="closeMenu(); importApi.openImportDialog()"
       @sync-upload="sync.handleCloudSyncUpload"
       @sync-download="sync.handleCloudSyncDownload"
       @export-json="io.exportCustomCoursesJson"
       @import-json="io.triggerImportCustomCourses"
+      @file-input="io.customCourseFileInput.value = $event"
       @import-file="io.handleCustomCourseFileChange"
       @export-calendar="io.exportCalendar"
       @copy-export-url="io.copyExportUrl"
@@ -1140,13 +1147,13 @@ onBeforeUnmount(() => {
   --time-axis-width: 40px;
   --topbar-height: 44px;
   --date-header-height: 50px;
-  --schedule-bottom-gap: calc(108px + env(safe-area-inset-bottom));
-  --schedule-safe-top: 0px;
+  --schedule-bottom-gap: calc(108px + var(--app-safe-bottom, 0px));
   --slot-height: clamp(
     46px,
     calc(
       (
           var(--app-vh, 1vh) * 100
+          - var(--schedule-safe-top, 0px)
           - var(--topbar-height)
           - var(--date-header-height)
           - var(--schedule-bottom-gap)

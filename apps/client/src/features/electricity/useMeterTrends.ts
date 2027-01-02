@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import { meterCacheKey, meterText } from '../../domain/electricity'
-import { invokeNative, isTauriRuntime } from '../../platform/native'
+import { invokeNative, isNativeHostRuntime } from '../../platform/native'
 import { t } from '../../utils/app_i18n'
 import { hasUsageCurve, type UsageStatsLike } from '../../utils/electricity_usage_ui'
 import { isTestAccountSession } from '../../utils/test_account.js'
@@ -13,6 +13,8 @@ type Meter = 'light' | 'ac'
 type Trend = UsageStatsLike & {
   source?: string
   room_verify?: string
+  requested_room_verify?: string
+  alternate_meter?: boolean
   meter_verified?: boolean
   room_name?: string
   bound_updated?: boolean
@@ -32,7 +34,7 @@ const meterKey = (sid: string, target: MeterTarget) =>
   meterCacheKey(sid, target.area, target.building, target.layer, target.room)
 
 export function useMeterTrends(
-  account: () => string, targets: ComputedRef<MeterTarget[]>, roomLabel: () => string,
+  account: () => string, targets: ComputedRef<MeterTarget[]>, roomLabel: (kind: Meter) => string,
   primary: Ref<MeterResult | null>, secondary: Ref<MeterResult | null>
 ) {
   const requests = createAcademicRequests<Meter>(account)
@@ -46,7 +48,7 @@ export function useMeterTrends(
     const { data, failed } = slot.value
     // Both the balance and the trend use the selected meter. An unavailable
     // curve should not cause another account query or hide a valid balance.
-    if (failed && reading.value) {
+    if (failed && !data && reading.value) {
       const { balance, quantity } = reading.value.data
       return {
         success: true, source: 'selected', balance: meterText(balance), quantity: meterText(quantity),
@@ -56,8 +58,9 @@ export function useMeterTrends(
     return data
   })
   const usageError = computed(() => {
-    if (!slot.value.failed || reading.value) return ''
-    return targets.value.length ? t('electricity.usage.errorNoTrend') : t('electricity.usage.errorNoData')
+    if (!slot.value.failed) return ''
+    if (slot.value.data) return t('electricity.usage.keptHistory')
+    return targets.value.length ? t('electricity.usage.loadFailed') : t('electricity.usage.errorNoData')
   })
 
   const expiry = ref(0)
@@ -75,25 +78,27 @@ export function useMeterTrends(
 
   async function loadUsageStats({ updateBinding = false, useRecent = false } = {}) {
     const demo = isTestAccountSession()
-    if (!isTauriRuntime() && !demo) return
+    if (!isNativeHostRuntime() && !demo) return
     const sid = account()
     const kind = activeMeter.value
     const target = targets.value[kind === 'ac' ? 1 : 0]
     const state = slots[kind]
     const age = Date.now() - state.value.at
-    if (useRecent && (state.value.loading || (state.value.data && age >= 0 && age < 300_000))) return
+    if (!updateBinding && state.value.loading) return
+    if (useRecent && !state.value.failed && state.value.data && age >= 0 && age < 300_000) return
+    const previous = state.value.data
     const request = requests.begin(kind)
     const current = () => request.current() && demo === isTestAccountSession()
     if (!current()) return
     const bind = updateBinding === true && kind === 'light' && !!target && !demo
-    state.value = { ...empty(), loading: true }
+    state.value = { ...empty(), data: previous, loading: true }
     let result: Trend | null = null
     try {
       result = await invokeNative<Trend>('electricity_usage_stats', {
         studentId: sid,
         roomPath: target ? [target.area, target.building, target.layer, target.room] : null,
         roomVerify: target?.room || null,
-        roomLabel: roomLabel() || null,
+        roomLabel: roomLabel(kind) || null,
         updateBinding: bind,
         localSnapshot: !!target
       })
@@ -102,9 +107,15 @@ export function useMeterTrends(
     }
     if (!current()) return
     const at = Date.now()
-    if (target) rememberUsage(sid, meterKey(sid, target), target.room, result, at)
-    const failed = !result || (result.success === false && !hasUsageCurve(result))
-    state.value = { data: failed ? null : result, loading: false, at, failed }
+    // A reply from the old bound room must never inherit the active meter's label.
+    if (target && result && (result.source === 'bound' || result.alternate_meter ||
+        (result.requested_room_verify || result.room_verify || target.room) !== target.room)) {
+      result = null
+    }
+    const failed = !result || result.success === false
+    if (target) rememberUsage(sid, meterKey(sid, target), target.room, failed ? null : result, at)
+    const data = failed ? (hasUsageCurve(previous) ? previous : null) : result
+    state.value = { data, loading: false, at, failed }
     if (bind) {
       bindingUnconfirmed.value = !result || !!result.binding_unconfirmed
       if (result?.bound_updated) showToast(t('electricity.binding.updated'), 'success')

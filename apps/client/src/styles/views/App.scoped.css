@@ -149,7 +149,10 @@
   height: calc(var(--app-vh, 1vh) * 100 - var(--app-safe-top, 0px));
   flex: 1 1 auto;
   position: relative;
-  padding-bottom: calc(128px + var(--app-safe-bottom));
+  /* 二级页面没有导航栏。安全区算在页面的最小高度内，短页也不会空滚。 */
+  --page-end: var(--app-safe-bottom, 0px);
+  padding-bottom: var(--page-end);
+  scroll-padding-bottom: var(--page-end);
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -158,6 +161,11 @@
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
+
+.app-shell:is([data-main-tab="me"], [data-main-tab="notifications"]) {
+  --page-end: calc(84px + var(--app-safe-bottom, 0px));
+}
+.app-shell[data-main-tab="home"] { --page-end: 0px; }
 
 .app-shell::-webkit-scrollbar {
   display: none;
@@ -210,7 +218,8 @@
    --schedule-safe-top 统一走全局 --app-safe-top 三层取值链 */
 .app-shell.schedule-full {
   --schedule-safe-top: var(--app-safe-top, 0px);
-  padding-bottom: calc(128px + var(--app-safe-bottom));
+  /* 课表的 grid-body 是独立滚动容器，自行预留底栏。 */
+  padding-bottom: 0;
   overflow: hidden;
 }
 
@@ -240,9 +249,11 @@
 .app-shell > [class$='-view']:not(.schedule-view):not(.ai-view),
 .app-shell > .view-transition-root :deep(> .dashboard),
 .app-shell > .view-transition-root :deep(> [class$='-view']:not(.schedule-view):not(.ai-view)),
-.app-shell > .view-transition-root :deep(> .view-page-frame > [class$='-view']:not(.schedule-view):not(.ai-view)) {
+.app-shell > .view-transition-root :deep(> .view-page-frame > [class$='-view']:not(.schedule-view):not(.ai-view)),
+.app-shell > .view-transition-root :deep(> .view-page-frame > .min-h-screen),
+.app-shell > .view-transition-root :deep(> .notification-view) {
   min-height: calc(
-    var(--app-vh, 1vh) * 100 - var(--app-safe-top, 0px)
+    var(--app-vh, 1vh) * 100 - var(--app-safe-top, 0px) - var(--page-end)
   ) !important;
   height: auto !important;
 }

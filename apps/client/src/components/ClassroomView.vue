@@ -757,7 +757,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="classroom-page min-h-screen bg-surface text-on-surface flex flex-col mx-auto max-w-[448px] relative">
     <!-- Header -->
-    <TPageHeader icon="school" :title="t('classroom.title')" @back="$emit('back')" />
+    <TPageHeader floating icon="school" :title="t('classroom.title')" @back="$emit('back')" />
 
     <!-- Offline Banner -->
     <div v-if="offline" class="mx-4 mt-2 px-3 py-2 rounded-xl bg-error-container/60 text-on-error-container text-xs font-medium">
@@ -765,7 +765,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Main Content -->
-    <main class="flex-1 flex flex-col gap-5 pb-24">
+    <main class="flex-1 flex flex-col gap-5 pb-4">
       <!-- Filter Section -->
       <div v-if="homeSlot" class="classroom-slot mx-4 flex items-center gap-2 text-sm">
         <div class="min-w-0 flex-1">

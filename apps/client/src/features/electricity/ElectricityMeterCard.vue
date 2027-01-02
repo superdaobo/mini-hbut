@@ -73,6 +73,7 @@ const status = computed(() => {
     <div class="mt-5 flex gap-3 relative z-10">
       <button
         type="button"
+        data-lg-touch
         class="flex-1 font-body-lg text-body-lg py-3 rounded-full flex items-center justify-center gap-2 active:scale-95 transition-transform disabled:opacity-60"
         :class="low ? 'bg-primary text-on-primary shadow-md shadow-primary/20' : 'bg-primary-container/10 text-primary'"
         :disabled="payDisabled"
@@ -84,6 +85,7 @@ const status = computed(() => {
       <button
         type="button"
         :aria-label="t('common.refresh')"
+        data-lg-touch="round"
         class="bg-surface-container-lowest text-primary border border-primary/20 rounded-full w-12 h-12 flex items-center justify-center active:scale-95 transition-transform shadow-sm"
         @click="$emit('refresh')"
       >
@@ -92,3 +94,16 @@ const status = computed(() => {
     </div>
   </section>
 </template>
+
+<style scoped>
+html[data-ui-liquid='on'] [data-meter] button[data-lg-touch] {
+  border: 1px solid var(--lg-control-edge);
+  background: var(--lg-control);
+  box-shadow: var(--lg-control-shadow);
+  color: var(--lg-dock-active);
+}
+html[data-ui-liquid='on'] [data-meter].glass-card-warning button:first-child {
+  background: var(--lg-dock-active);
+  color: var(--lg-fog);
+}
+</style>

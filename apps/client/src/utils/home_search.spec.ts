@@ -17,6 +17,23 @@ const modules = [
 ]
 
 describe('home search service', () => {
+  it('does not list anything without a query or an explicit scope', () => {
+    expect(buildHomeSearchSections({ modules })).toEqual([])
+  })
+
+  it('lists the selected layer in its original order, excluding unavailable services', () => {
+    const rows = [...modules, { id: 'hidden', name: '隐藏', enabled: false }]
+    const result = buildHomeSearchSections({ modules: rows, layer: 'service', notices: [{ title: '公告' }] })
+    expect(result).toHaveLength(1)
+    expect(result[0].items.map(item => item.id)).toEqual(['grades', 'electricity'])
+  })
+
+  it('never selects a service when the user asks to search courses', () => {
+    const options = { modules, courses: [{ name: '电费与计量' }], query: '电费' }
+    expect(buildHomeSearchSections({ ...options, layer: 'course' })[0].items[0].type).toBe('course')
+    expect(buildHomeSearchSections({ ...options, layer: 'notice' })).toEqual([])
+  })
+
   it('ranks exact service name matches before fuzzy aliases', () => {
     const sections = buildHomeSearchSections({
       query: '电费',

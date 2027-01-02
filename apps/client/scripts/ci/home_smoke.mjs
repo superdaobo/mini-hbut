@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url'
 import { verifyAgenda, agendaScenario } from './home_agenda_smoke.mjs'
 import { verifyRoutine } from './home_routine_smoke.mjs'
 import { verifyMaterial } from './liquid_material_smoke.mjs'
+import { assertNoGlassRenderer, verifyGlassKit, verifyGlassChoices, verifyLowMemory, verifyLightweightControls, verifyAndroidEffects } from './glass_kit_smoke.mjs'
+import { verifyGlassFeedback } from './glass_feedback_smoke.mjs'
+import { verifyGlassRoutes } from './glass_routes_smoke.mjs'
 import { verifyAgendaGestures } from './agenda_gesture_smoke.mjs'
 import { verifyOverlays } from './home_overlay_smoke.mjs'
 import { verifyHomeLayouts } from './home_layout_smoke.mjs'
@@ -29,12 +32,25 @@ const settingsKey = 'hbu_ui_settings_v2'
 const labels = { 'zh-CN': '搜索服务', en: 'Search services', ja: '検索サービス' }
 
 // A fresh context per scenario. Never use a developer's browser profile or a live backend.
-async function scenario({ locale, width, height, settings, demo = true, colorScheme = 'light', at }, check) {
+async function scenario({ locale, width, height, settings, demo = true, colorScheme = 'light', at, webgl = true, mobile = false, deviceMemory = 4, userAgent }, check) {
   const context = await chrome.newContext({
     viewport: { width, height }, locale, colorScheme,
+    isMobile: mobile, hasTouch: mobile, userAgent,
     timezoneId: 'Asia/Shanghai', serviceWorkers: 'block'
   })
   const errors = []
+  if (mobile) await context.addInitScript(memory => {
+    Object.defineProperty(navigator, 'hardwareConcurrency', { value: 4 })
+    Object.defineProperty(navigator, 'deviceMemory', { value: memory })
+  }, deviceMemory)
+  if (!webgl) await context.addInitScript(() => {
+    // Older WebViews also need the synchronous SVG texture path.
+    Object.defineProperty(window, 'OffscreenCanvas', { value: undefined })
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (name, ...params) {
+      return name === 'webgl2' ? null : getContext.call(this, name, ...params)
+    }
+  })
   const blocked = new Set()
   await context.route('**/*', async route => {
     const url = new URL(route.request().url())
@@ -101,10 +117,11 @@ async function scenario({ locale, width, height, settings, demo = true, colorSch
     assert.ok(dimensions.every(n => n <= 1), 'viewport or horizontal overflow: ' + dimensions)
   }
   const tab = async (index, selector) => {
-    await $('.bottom-tab-bar .tab-item').nth(index).click()
+    const item = $('.bottom-tab-bar :is(.tab-item,[role=tab])').nth(index)
+    await item.click()
     await $(selector).first().waitFor()
     await settle()
-    assert.equal(await $('.bottom-tab-bar .tab-item').nth(index).getAttribute('aria-current'), 'page')
+    assert.ok(await item.evaluate(el => el.matches('[aria-current=page], [aria-selected=true]')))
     await checkFit()
   }
   const openSettings = async () => {
@@ -132,7 +149,8 @@ async function scenario({ locale, width, height, settings, demo = true, colorSch
     if (demo) assert.deepEqual([...blocked], [], 'The offline demo must not contact external resources or a backend')
     console.log('PASS', locale, width, height, colorScheme, demo ? 'demo' : 'guest')
   } catch (error) {
-    await shot('failure-' + locale, true)
+    // A blocked frame can also time out the diagnostic screenshot. Keep the original failure.
+    await shot('failure-' + locale, true).catch(() => {})
     if (errors.length) console.error(errors)
     throw error
   } finally {
@@ -184,7 +202,7 @@ async function verifyHome({ page, $, shot, settle }) {
 
 async function verifyStudyDraft({ page, $, waitForHome, shot, settle, checkFit }) {
   const draft = $('#study-draft-text')
-  const userRows = $('.message-row.user .text')
+  const userRows = $('.cdx-msg.user')
   const open = async () => {
     await $('.home-search-pill').click()
     await $('.home-search-sheet input').fill('考试')
@@ -192,6 +210,7 @@ async function verifyStudyDraft({ page, $, waitForHome, shot, settle, checkFit }
     await draft.waitFor()
     await settle()
     const copy = await draft.inputValue()
+    assert.match(await $('#study-draft-note').innerText(), /演示时间.*本机模拟/)
     assert.match(copy, /\d\d:\d\d/)
     assert.doesNotMatch(copy, /数据结构|计算机|二教|2026000001/)
     assert.equal(await userRows.count(), 0, 'draft sent without confirmation')
@@ -204,9 +223,9 @@ async function verifyStudyDraft({ page, $, waitForHome, shot, settle, checkFit }
   await draft.fill('discard-this-draft')
   await $('.draft-cancel').click()
   await draft.waitFor({ state: 'hidden' })
-  assert.equal(await $('.input-area input[type="text"]').inputValue(), '')
+  assert.equal(await $('.cdx-composer .cdx-textarea').inputValue(), '')
   assert.equal(await userRows.count(), 0)
-  await $('.ai-header .back-btn').click()
+  await $('.cdx-topbar').getByRole('button', { name: '返回', exact: true }).click()
   await waitForHome()
   await open()
   assert.ok(!await page.evaluate(() => JSON.stringify(localStorage).includes('discard-this-draft')))
@@ -256,13 +275,16 @@ async function verifyStudySend({ $, waitForHome, settle, checkFit, shot }, local
   await $('#study-draft-text').fill('edited ![plain text](https://example.invalid/fixture)')
   await shot('compact-study-' + locale)
   await $('.draft-send').click()
-  await $('.input-area input[type="text"]:enabled').waitFor()
+  await $('.cdx-composer textarea:enabled').waitFor()
+  const replies = $('.cdx-msg.assistant .cdx-prose:not(.streaming)')
+  await replies.last().waitFor()
   await settle()
-  assert.match(await $('.message-row.user .text').innerText(), /^edited !/)
-  const replies = $('.message-row.assistant .text')
+  const prompt = $('.cdx-msg.user .cdx-user-text')
+  assert.match(await prompt.last().innerText(), /^edited !/)
+  assert.equal(await prompt.locator('img').count(), 0)
   assert.match(await replies.last().innerText(), locale === 'en' ? /Demo accounts/ : /デモアカウント/)
   assert.equal(await replies.locator('img').count(), 0)
-  assert.ok(await $('.send-btn').evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.clientHeight < 56))
+  assert.ok(await $('.cdx-send-btn').evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.clientHeight < 56))
   await checkFit()
 }
 
@@ -452,11 +474,17 @@ async function verifyMeterChart(view, checkFit, settle, shot, suffix) {
   await chart.evaluate(el => el.scrollIntoView({ block: 'center' }))
   await settle()
   assert.equal(await selectors.count(), 2)
-  assert.equal(await selectors.first().getAttribute('aria-pressed'), 'true')
+  const checked = await selectors.first().getAttribute('role') === 'radio' ? 'aria-checked' : 'aria-pressed'
+  assert.equal(await selectors.first().getAttribute(checked), 'true')
   const light = await estimate.innerText()
   assert.ok(light.length)
   const values = chart.locator('.ibar-week.ready .ibar-val')
   assert.equal(await values.count(), 7)
+  const bars = chart.getByRole('option')
+  await bars.last().press('Home')
+  assert.equal(await bars.first().getAttribute('aria-selected'), 'true')
+  await bars.first().press('End')
+  assert.equal(await bars.last().getAttribute('aria-selected'), 'true')
   const width = await chart.locator('.ibar-week').evaluate(el => el.scrollWidth - el.clientWidth)
   assert.ok(width <= 1, 'the full week must fit without horizontal scrolling')
   assert.match(await chart.evaluate(el => getComputedStyle(el).backgroundImage), /gradient/)
@@ -464,7 +492,7 @@ async function verifyMeterChart(view, checkFit, settle, shot, suffix) {
   await shot('lg-meters-light-' + suffix)
   await selectors.last().click()
   await settle()
-  assert.equal(await selectors.last().getAttribute('aria-pressed'), 'true')
+  assert.equal(await selectors.last().getAttribute(checked), 'true')
   assert.notEqual(await estimate.innerText(), light)
   assert.equal(await values.count(), 7)
   await checkFit()
@@ -476,6 +504,17 @@ async function verifyMeterChart(view, checkFit, settle, shot, suffix) {
   await selectors.first().click()
   await settle()
   assert.equal(await estimate.innerText(), light)
+  assert.equal(await chart.locator('.ibar-col').count(), 6)
+  const rule = await view.page().addStyleTag({ content: '.usage-card * { animation: none !important }' })
+  try {
+    await chart.locator('.util-card-head .seg button').first().click()
+    await settle()
+    assert.equal(await values.count(), 7)
+    assert.ok(await bars.evaluateAll(items => items.every(el =>
+      getComputedStyle(el).opacity === '1' && el.querySelector('.ibar-fill').offsetHeight > 0)))
+  } finally {
+    await rule.evaluate(el => el.remove())
+  }
 }
 
 async function verifyGlass(tools) {
@@ -493,6 +532,7 @@ async function verifyGlass(tools) {
     await waitForHome()
   }
   await waitForTheme('classic', false)
+  await assertNoGlassRenderer(page)
   await verifyHome(tools)
   await verifyLayout(tools)
   await openSettings()
@@ -511,12 +551,14 @@ async function verifyGlass(tools) {
   await page.mouse.move(x(0), y)
   await page.mouse.down()
   await page.mouse.move(x(2), y, { steps: 12 })
-  await $('.bottom-tab-bar.is-liquid-dragging .tab-liquid-lens-body').waitFor()
+  await $('.bottom-tab-bar.is-liquid-dragging .tab-liquid-lens-body, .kit-dock [data-glass-moving]').waitFor()
   await shot('lg-drag', true)
   await page.mouse.up()
   await $('.notification-view').waitFor()
   await $('.bottom-tab-bar.is-liquid-engaged').waitFor({ state: 'hidden' })
-  assert.equal(await dock.evaluate(el => parseFloat(el.style.getPropertyValue('--lg-pill-x'))), 2)
+  assert.equal(await dock.evaluate(el => el.classList.contains('kit-dock')
+    ? [...el.querySelectorAll('[role=tab]')].findIndex(tab => tab.ariaSelected === 'true')
+    : parseFloat(el.style.getPropertyValue('--lg-pill-x'))), 2)
   await shot('lg-notifications')
   await page.keyboard.press('Control+k')
   await $('.home-search-sheet input').waitFor()
@@ -685,7 +727,7 @@ async function verifyOtherHomeScenarios(only) {
 try {
   const only = process.argv.find(arg => [
     '--agenda', '--routine', '--material', '--gestures', '--overlays', '--layouts', '--profiles', '--questions', '--study',
-    '--appearance-zh-CN', '--appearance-en', '--appearance-ja'
+    '--appearance-zh-CN', '--appearance-en', '--appearance-ja', '--glass-kit', '--glass-choices', '--glass-feedback', '--glass-routes'
   ].includes(arg))
   const morning = { ...agendaScenario, at: '2026-12-11T10:07:00+08:00' }
   if (!only || only === '--agenda') await scenario(agendaScenario, verifyAgenda)
@@ -694,7 +736,26 @@ try {
   if (!only || only === '--profiles') await verifyProfiles(scenario)
   if (!only || only === '--questions') await verifyAgendaQuestions(scenario)
   if (!only || only === '--study') await verifyStudyPeriods(scenario)
-  if (!only || only === '--material') await scenario(morning, verifyMaterial)
+  if (!only || only === '--material') await scenario({ ...morning, webgl: false }, verifyMaterial)
+  const glassSettings = { ...morning.settings, visualEffects: 'standard' }
+  if (!only || only === '--glass-kit') await scenario({ ...morning, settings: glassSettings }, verifyGlassKit)
+  if (!only || only === '--glass-feedback') {
+    await scenario({ ...morning, height: 600, colorScheme: 'dark',
+      settings: { ...glassSettings, homeLayout: 'glance' } }, verifyGlassFeedback)
+  }
+  if (!only || only === '--glass-routes') {
+    await scenario({ ...morning, mobile: true, settings: { ...glassSettings, homeLayout: 'glance' } }, verifyGlassRoutes)
+  }
+  if (!only || only === '--glass-choices') {
+    await scenario({ ...morning, width: 450, height: 772, mobile: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Version/4.0 Chrome/113.0.0.0 Mobile Safari/537.36',
+      settings: { ...morning.settings, visualEffects: 'auto', homeLayout: 'glance' } }, verifyAndroidEffects)
+    await scenario({ ...morning, mobile: true, settings: { ...glassSettings, homeLayout: 'pocket' } }, verifyGlassChoices)
+    await scenario({ ...morning, width: 360, height: 740, mobile: true,
+      settings: { ...morning.settings, visualEffects: 'auto', homeLayout: 'pocket' } }, verifyLowMemory)
+    await scenario({ ...morning, width: 400, height: 710, mobile: true, deviceMemory: 2,
+      settings: { ...morning.settings, visualEffects: 'auto', homeLayout: 'glance' } }, verifyLightweightControls)
+  }
   if (!only || only === '--overlays') {
     await scenario({ ...morning, width: 320, height: 600 }, verifyOverlays)
     await scenario({ ...morning, colorScheme: 'dark' }, verifyOverlays)

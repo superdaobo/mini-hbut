@@ -97,7 +97,10 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
 
   const recoverViewportAfterTransition = ({ scrollToTop = true, blurActive = true } = {}) => {
     const activeEl = document.activeElement as HTMLElement | null
-    if (blurActive && activeEl && typeof activeEl.blur === 'function') {
+    // The dock survives a route change. Its roving tab stop must retain focus
+    // for the next arrow key. Inputs in the outgoing view still need to blur.
+    if (blurActive && activeEl && typeof activeEl.blur === 'function' &&
+        !activeEl.matches?.('.bottom-tab-bar [role="tab"]')) {
       activeEl.blur()
     }
     updateViewportUnit()
@@ -128,7 +131,7 @@ export const createLifecycleCoordinator = (runtime: AppRuntime): LifecycleCoordi
       // 但长后台恢复的 strict 检查不能把冻结遗留的 transition class 永久当成“健康”。
       // 兼容三套过渡类：name 兜底（module-fade-*）、方向类（module-fade-fwd/back-*）、Vue 基础 v-*
       const transitionActiveSelector =
-        '.v-leave-active, .v-enter-active, .module-fade-leave-active, .module-fade-enter-active, .module-fade-fwd-leave-active, .module-fade-fwd-enter-active, .module-fade-back-leave-active, .module-fade-back-enter-active'
+        '[data-tab-exit], [data-tab-enter], .v-leave-active, .v-enter-active, .module-fade-leave-active, .module-fade-enter-active, .module-fade-fwd-leave-active, .module-fade-fwd-enter-active, .module-fade-back-leave-active, .module-fade-back-enter-active'
       // Vue Transition 的 active class 通常挂在 transitionRoot 自身；同时保留后代检查，
       // 兼容未来容器层级变化，避免只 querySelector() 后代而漏掉根节点本身。
       const leaving =

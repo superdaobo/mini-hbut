@@ -19,7 +19,7 @@ const props = defineProps<{
   progress: number
   scheduleLabel: string
 }>()
-const emit = defineEmits<{ inspect: [item: AgendaItem]; schedule: []; room: []; today: []; peek: [] }>()
+const emit = defineEmits<{ inspect: [item: AgendaItem, event: MouseEvent]; schedule: []; room: []; today: []; peek: [] }>()
 const { t } = useLocale()
 const showPast = ref(false)
 const finding = defineModel<boolean>('finding', { default: false })
@@ -75,7 +75,7 @@ const gapTime = computed(() => {
           </button>
         </template>
         <button type="button" class="dayline-item" aria-haspopup="dialog"
-                :class="{ done: finished(item), ongoing: active(item) }" @click="emit('inspect', item)">
+                :class="{ done: finished(item), ongoing: active(item) }" @click="emit('inspect', item, $event)">
           <span class="dayline-time">
             <span>{{ item.start || t('schedule.exam.timeTbd') }}{{ item.end ? ' – ' + item.end : '' }}</span>
             <small v-if="finished(item)"><i class="fas fa-check" aria-hidden="true"></i> {{ t('home.status.finished') }}</small>

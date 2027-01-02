@@ -12,17 +12,21 @@ import { useDashboardQuickEntries } from '../features/home/useDashboardQuickEntr
 import { useHomeDirectoryTabs } from '../features/home/useHomeDirectoryTabs'
 import { useHomeRoutine } from '../features/home/useHomeRoutine'
 import { useDashboardSearch } from '../features/home/useDashboardSearch'
+import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
+import { useHomeSheetMotion } from '../features/appearance/glass/sheetMotion'
+import GlassSheetFace from '../features/appearance/glass/GlassSheetFace.vue'
 import { periodTimeMap } from '../domain/academicPeriods'
 import { formatLocalDateKey } from '../domain/civilDate'
 import { agendaDate, buildHomeAgenda, coursePeriodRange } from '../features/home/agenda'
 import { useHomeInsights } from '../features/home/useHomeInsights'
 import HomeFocusList from '../features/home/HomeFocusList.vue'
 import HomeSearchAnswer from '../features/home/HomeSearchAnswer.vue'
+import HomeSearchLayers from '../features/home/HomeSearchLayers.vue'
 import HomeServiceIcon from '../features/home/HomeServiceIcon.vue'
 import { getSearchShortcuts, orderHomeModules, scopeHomeModules } from '../features/home/homeCatalog'
 import { readStoredSemesterMeta as readCachedScheduleMeta } from '../utils/semester.js'
 import { readScheduleLockDetail, updateStoredScheduleMeta } from '../utils/schedule_prefetch.js'
-import { useUiSettings } from '../utils/ui_settings'
+import { useLiquidGlassState, useUiSettings } from '../utils/ui_settings'
 import { useDashboardBackground } from '../utils/home_backgrounds'
 import { buildWeeklyCourseSearchEntries } from '../utils/home_search.js'
 import { getTemperatureColor, getTemperatureRangeStyle } from '../utils/weather_visuals'
@@ -58,6 +62,7 @@ import { resolveEffectiveCurrentWeek } from '../features/schedule/utils/weeks'
 // 响应式取词：必须经 useLocale() 解构 t（locale 变化触发重渲染），不可直接 import { t }
 const { t, locale } = useLocale()
 
+const vGlass = useGlassSurface()
 const props = defineProps({
   studentId: { type: String, default: '' },
   userUuid: { type: String, default: '' },
@@ -206,9 +211,11 @@ const {
 } = useHomeNoticeCenter(props, emit, sessionStatusVisual, sessionDetailOpen)
 
 const uiSettings = useUiSettings()
+const liquid = useLiquidGlassState()
 const homeLayout = computed(() => props.isLoggedIn ? uiSettings.homeLayout : 'compact')
 const backgroundRoot = ref(null)
-const { initialStyle: backgroundInitialStyle } = useDashboardBackground(backgroundRoot, homeLayout)
+const sheetMotion = useHomeSheetMotion(backgroundRoot)
+const vHomeBackground = useDashboardBackground(backgroundRoot, homeLayout, isTestAccountSession())
 const inlineEditor = computed(() => homeLayout.value === 'glance')
 const draftLayout = ref(uiSettings.homeLayout)
 
@@ -603,10 +610,25 @@ watch(directoryStorageKey, (key) => {
   catch { directoryExpanded.value = false }
 }, { immediate: true })
 
-const toggleDirectory = () => {
+const toggleDirectory = async () => {
   directoryExpanded.value = !directoryExpanded.value
   try { localStorage.setItem(directoryStorageKey.value, directoryExpanded.value ? '1' : '0') }
   catch { showToast(t('home.custom.saveFailed')) }
+  if (!directoryExpanded.value) return
+  await nextTick()
+  // 只处理用户点开的目录。恢复偏好或从服务页返回时不抢滚动位置。
+  const root = backgroundRoot.value
+  const shell = root?.closest('.app-shell')
+  const bar = root?.querySelector('.home-directory-bar')
+  const list = root?.querySelector('.home-all-features')
+  if (!shell || !bar || !list) return
+  const viewport = shell.getBoundingClientRect()
+  const dock = document.querySelector('.bottom-tab-bar')?.getBoundingClientRect()
+  if (list.getBoundingClientRect().bottom <= (dock?.top ?? viewport.bottom)) return
+  const distance = bar.getBoundingClientRect().top - viewport.top - 8
+  if (distance <= 0) return
+  const reduced = !uiSettings.motionScale || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  shell.scrollTo({ top: shell.scrollTop + distance, behavior: reduced ? 'instant' : 'smooth' })
 }
 
 // 合规 guest/demo 下学习通、一码通等整组会被滤空：不渲染空分组标题，避免误导审核员
@@ -798,8 +820,9 @@ const noticeSummary = (notice) => notice?.summary || stripMarkdown(notice?.conte
 // #1445：首页搜索浮层聚合与快捷键收敛至 useDashboardSearch
 const {
   showHomeSearch,
-  homeSearchQuery,
-  homeSearchInputRef,
+  pickedResult,
+  homeSearchQuery, searchLayer, searchLayers, matchedLayers, pickSearchLayer, layerLabel, searchCompact,
+  homeSearchInputRef, updateHomeSearchQuery,
   homeSearchOverlayRef,
   homeSearchContentRef,
   homeSearchHasQuery,
@@ -830,7 +853,7 @@ const {
 })
 
 const {
-  answer: homeAnswer, chips: answerChips, resultSections, focusItems, mutedKinds,
+  answer: defaultAnswer, chips: answerChips, resultSections, focusItems, mutedKinds,
   titles: homeTitles, silenceFocus, restoreFocus, agendaExams, displayDays
 } = useHomeInsights({
   account: () => props.isLoggedIn ? String(props.studentId || '') : '',
@@ -847,9 +870,11 @@ const extraShortcuts = computed(() => {
   const listed = new Set(answerChips.value.map(chip => chip.id))
   return homeSearchSuggestions.value.filter(item => !listed.has(item.id))
 })
+const homeAnswer = computed(() => searchLayer.value ? null : defaultAnswer.value)
 const searchDisplaySections = computed(() => {
+  if (searchLayer.value) return homeSearchSections.value
   if (homeSearchHasQuery.value) return resultSections.value
-  if (pocketMode.value || !extraShortcuts.value.length) return []
+  if (pocketMode.value || liquid.controls || !extraShortcuts.value.length) return []
   return [{ title: t('home.search.frequent'), items: extraShortcuts.value }]
 })
 const chooseAnswerChip = (chip) => {
@@ -859,6 +884,15 @@ const chooseAnswerChip = (chip) => {
   }
   homeSearchQuery.value = chip.label
   homeSearchInputRef.value?.blur()
+}
+
+const scrollSearchSuggestions = (event) => {
+  if (!liquid.controls || event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return
+  const rail = event.currentTarget
+  if (rail.scrollWidth <= rail.clientWidth) return
+  const before = rail.scrollLeft
+  rail.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1)
+  if (rail.scrollLeft !== before) event.preventDefault()
 }
 
 const openFocusItem = (item) => {

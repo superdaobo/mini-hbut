@@ -1,4 +1,4 @@
-import { defineConfig, searchForWorkspaceRoot } from 'vite'
+import { defineConfig, normalizePath, searchForWorkspaceRoot, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import path from 'path'
 import { TAURI_DEV_VITE_PORT } from './scripts/tauri_dev_port.mjs'
@@ -155,8 +155,51 @@ const harmonyStoreExcludePlugin = () => ({
   }
 })
 
+// Liquid Glass UI 4.0.7 precompiles *every* shader combination as two extra
+// programs after first paint. On D3D this blocks even a WebView reload.
+// Keep the requested shaders and their normal warm-up. Do not touch GLSL.
+function glassOnDemand(): Plugin {
+  const engine = normalizePath(path.resolve(__dirname, 'vendor/liquid-glass/engine.ts'))
+  const layer = normalizePath(path.resolve(__dirname, 'vendor/liquid-glass/glass-layer.tsx'))
+  const popup = normalizePath(path.resolve(__dirname, 'vendor/liquid-glass/glass-popup.tsx'))
+  const prewarm = 'const LAST = [EVERY, EVERY & ~FACED]'
+  // Inspect the engine's completed warm-up state without forcing LINK_STATUS
+  // or making a synchronous GL call on the first pointer event.
+  const hook = '    prepare,'
+  const status = `    prepare,
+    isPrepared: (parts: readonly GlassPart[]) =>
+      !!lightest(needOfParts(parts), p => !!p.ready?.warm && !p.sync),`
+  return {
+    name: 'mini-hbut:glass-on-demand',
+    enforce: 'pre',
+    transform(code, id) {
+      // The kit has no option for scroll invalidation. Adapt just the two
+      // DOM snapshot listeners, leaving its gestures and shaders untouched.
+      if (id === layer || id === popup) {
+        const add = (id === layer ? 'if (clear) ' : '') +
+          "addEventListener('scroll', onScroll, { passive: true, capture: true })"
+        const remove = "removeEventListener('scroll', onScroll, { capture: true })"
+        if (code.split(add).length !== 2 || code.split(remove).length !== 2) {
+          this.error('Recheck the Liquid Glass scroll adapter after upgrading the kit')
+        }
+        const observe = id === layer ? 'clear && observeGlassScroll(host, onScroll)' : 'observeGlassScroll(el, onScroll)'
+        return {
+          code: "import { observeGlassScroll } from '../../src/features/appearance/glass/glassScroll'\n" +
+            code.replace(add, 'const stopScroll = ' + observe).replace(remove, 'if (stopScroll) stopScroll()'),
+          map: null
+        }
+      }
+      if (id !== engine) return
+      if (!code.includes(prewarm) || code.split(hook).length !== 2) {
+        this.error('Recheck the Liquid Glass warm-up policy after upgrading the kit')
+      }
+      return { code: code.replace(prewarm, 'const LAST: number[] = []').replace(hook, status), map: null }
+    }
+  }
+}
+
 export default defineConfig({
-  plugins: [harmonyStoreExcludePlugin(), vue()],
+  plugins: [harmonyStoreExcludePlugin(), glassOnDemand(), vue()],
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion),
     'import.meta.env.VITE_BUILD_PROFILE': JSON.stringify(buildProfile),
@@ -172,6 +215,7 @@ export default defineConfig({
     }
   },
   esbuild: {
+    jsx: 'automatic',
     legalComments: 'none',
     drop: isReleaseProfile ? ['console', 'debugger'] : []
   },
@@ -180,6 +224,7 @@ export default defineConfig({
     noDiscovery: true,
     entries: ['index.html', 'src/main.ts'],
     include: [
+      'react', 'react-dom/client', 'react-dom', '@ui-sdk/react/tabs', '@ui-sdk/react/button',
       'vue',
       'vue-router',
       'pinia',

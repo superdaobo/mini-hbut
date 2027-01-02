@@ -20,10 +20,13 @@ const checkGrades = vi.fn(async () => ({ success: true }))
 /** 课表静默刷新可被用例挂起，用来制造「检查在途」窗口。 */
 let refreshScheduleSilently: () => Promise<{ success: boolean }> = async () => ({ success: true })
 
+vi.mock('./notify_center_inbox', () => ({
+  isSchoolInboxItemRead: () => false,
+  readSchoolInboxState: () => ({ initialized: false, ids: [] })
+}))
+
 vi.mock('./notify_center_checks.js', () => ({
   emitSnapshotUpdate: vi.fn(),
-  isSchoolInboxItemRead: () => false,
-  readSchoolInboxState: () => ({ initialized: false, ids: [] }),
   refreshScheduleSilently: () => refreshScheduleSilently(),
   checkGrades: () => checkGrades(),
   checkExams: async () => ({ success: true }),
@@ -95,6 +98,15 @@ describe('通知轮询互斥（#1104）', () => {
     vi.resetModules()
     Reflect.deleteProperty(globalThis, 'localStorage')
     Reflect.deleteProperty(globalThis, 'window')
+  })
+
+  it('加载检查器期间取消检查，不发起请求', async () => {
+    const { runNotificationCheck } = await import('./notify_center.js')
+    let active = true
+    const pending = runNotificationCheck({ studentId: '20260001' }, () => active)
+    active = false
+    await expect(pending).resolves.toBeNull()
+    expect(checkGrades).not.toHaveBeenCalled()
   })
 
   it('并发 start 三次只应存在一组定时器，7s 启动检查只跑一次', async () => {

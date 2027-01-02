@@ -61,6 +61,30 @@ afterEach(() => {
 })
 
 describe('每日成对背景契约', () => {
+  it('离线演示在首屏、切换昼夜与恢复前台时只使用内置图，不加载或覆盖真实会话的远程缓存', async () => {
+    const storage = seeded(2, 2)
+    const original = storage.getItem(HOME_BACKGROUND_STATE_KEY)
+    const onDisplayChange = vi.fn()
+    const fetchImpl = vi.fn(async () => ok(config()))
+    const loadImageImpl = vi.fn(async () => {})
+    const controller = createHomeBackgroundController({
+      bundledOnly: true, storage, fetchImpl, loadImageImpl, onDisplayChange
+    })
+    controllers.push(controller)
+    controller.start()
+    expect(onDisplayChange.mock.lastCall?.[0].url).toContain('campus-day.webp')
+    event(true)
+    expect(onDisplayChange.mock.lastCall?.[0].url).toContain('campus-dusk.webp')
+    controller.acceptConfig(validateHomeBackgroundPayload(config())!)
+    doc.dispatchEvent(new Event('visibilitychange'))
+    await controller.refresh()
+    await vi.advanceTimersByTimeAsync(310_000)
+    expect(onDisplayChange).toHaveBeenCalledTimes(2)
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(loadImageImpl).not.toHaveBeenCalled()
+    expect(storage.getItem(HOME_BACKGROUND_STATE_KEY)).toBe(original)
+  })
+
   it('顶层同一地点适用于没有 location_id 的两个素材；闰日接受', () => {
     const cfg = validateHomeBackgroundPayload({ ...config(), daily_key: '2028-02-29' })
     expect(cfg?.active.night.location_id).toBe('zhiyuan')

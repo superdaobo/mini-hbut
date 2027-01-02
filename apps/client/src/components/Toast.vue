@@ -4,7 +4,7 @@ import { toastState } from '../utils/toast'
 
 <template>
   <Transition name="toast-fade">
-    <div v-if="toastState.show" class="toast-container" :class="toastState.type">
+    <div v-if="toastState.show" class="toast-container" :class="toastState.type" role="status" data-glass-skip>
       <div class="toast-content">
         {{ toastState.message }}
       </div>
@@ -49,6 +49,34 @@ import { toastState } from '../utils/toast'
 .toast-container.error {
   background: rgba(239, 68, 68, 0.9);
   color: white;
+}
+
+html[data-ui-liquid='on'] .toast-container {
+  top: calc(var(--app-safe-top, 0px) + 12px);
+  max-width: calc(100% - 32px);
+  width: max-content;
+  overflow-wrap: anywhere;
+  color: var(--lg-control-ink);
+  border: 1px solid var(--lg-panel-edge);
+  background: var(--lg-reflection), var(--lg-header);
+  box-shadow: var(--lg-control-shadow);
+  pointer-events: none;
+}
+html[data-ui-liquid='on'] .toast-container::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--lg-dock-active);
+}
+html[data-ui-liquid='on'] .toast-container.success::before { background: #15b47b; }
+html[data-ui-liquid='on'] .toast-container.warning::before { background: #f7a41e; }
+html[data-ui-liquid='on'] .toast-container.error::before { background: #ec4759; }
+html[data-ui-liquid='on'] body:has([data-sheet-entry='schedule-tools']) .toast-container {
+  top: auto;
+  bottom: calc(var(--app-safe-bottom, 0px) + 24px);
 }
 
 .toast-fade-enter-active,

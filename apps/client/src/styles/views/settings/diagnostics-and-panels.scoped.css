@@ -579,7 +579,7 @@
 
 @media (max-width: 720px) {
   .settings-view {
-    padding: 14px 12px 110px;
+    padding: 14px 12px 8px;
   }
 
   .settings-header {
@@ -591,7 +591,6 @@
   }
 
   .preset-grid,
-  .chip-row,
   .backend-grid {
     grid-template-columns: 1fr;
   }

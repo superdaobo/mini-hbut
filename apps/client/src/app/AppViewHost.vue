@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useLiquidGlassState } from '../utils/ui_settings'
+import { createTabMotion } from '../features/appearance/glass/tabMotion'
+import { MAIN_TABS } from '../navigation/app_navigation'
 import type { AppHandlers, AppRuntime } from './contracts/runtime'
 import {
   KEEP_ALIVE_VIEW_NAMES,
@@ -43,16 +46,32 @@ const transitionEnterFrom = computed(() => props.state.viewTransitionEnterFrom.v
 const transitionLeaveTo = computed(() => props.state.viewTransitionLeaveTo.value)
 const homeScrollRestoring = computed(() => props.state.homeScrollRestoring.value)
 const currentModule = computed(() => props.state.currentModule.value)
+
+// 仅共享同一账号的主标签与常用二级页。切号、注销、强制重建保持串行。
+const liquid = useLiquidGlassState()
+const overlap = ref(false)
+const tabs: readonly string[] = MAIN_TABS
+const pages = new Set([...tabs, 'grades', 'exams', 'ranking', 'classroom', 'electricity', 'settings', 'app_center'])
+let direction = 'forward'
+const tabMotion = createTabMotion(() => direction)
+watch([() => activeView.value?.viewId ?? '', keepAliveSessionKey],
+  ([next, session], [prev, oldSession]) => {
+    overlap.value = pages.has(prev) && pages.has(next) && next !== prev && session === oldSession && liquid.active
+    const from = tabs.indexOf(prev)
+    const to = tabs.indexOf(next)
+    direction = from >= 0 && to >= 0 ? (to < from ? 'back' : 'forward') : props.state.navDirection.value
+  })
 </script>
 
 <template>
   <div
     class="view-transition-root"
-    :class="{ 'home-scroll-restoring': homeScrollRestoring }"
+    :class="{ 'home-scroll-restoring': homeScrollRestoring && !overlap }"
   >
     <Transition
       name="module-fade"
-      mode="out-in"
+      :mode="overlap ? 'default' : 'out-in'"
+      v-bind="overlap ? tabMotion : {}"
       :enter-active-class="transitionEnterActive"
       :leave-active-class="transitionLeaveActive"
       :enter-from-class="transitionEnterFrom"
@@ -100,8 +119,23 @@ const currentModule = computed(() => props.state.currentModule.value)
   min-height: 100%;
 }
 
+/* 裁切移入中的横向溢出，不建立新滚动容器，吸顶栏仍跟随 app-shell。 */
+html[data-ui-liquid='on'] .view-transition-root {
+  overflow-x: clip;
+}
+
 .view-transition-root.home-scroll-restoring {
   opacity: 0;
+  pointer-events: none;
+}
+
+html[data-ui-liquid='on'] .view-transition-root :deep(> [data-tab-exit]) {
+  position: fixed;
+  top: var(--tab-exit-top);
+  left: var(--tab-exit-left);
+  width: var(--tab-exit-width);
+  max-width: none;
+  margin: 0;
   pointer-events: none;
 }
 

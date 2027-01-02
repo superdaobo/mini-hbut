@@ -35,6 +35,7 @@ import { exitNativeApp, getCurrentNativeWindow, isTauriRuntime } from '../../pla
 import { isDesktopLike as detectDesktopLike, isIOSLike as detectIOSLike } from '../../platform/runtime'
 import { HOME_SCROLL_STORAGE_KEY } from '../state/constants'
 import { useUiSettings } from '../../utils/ui_settings'
+import { NOTIFICATION_CARD_ORDER_DEFAULT } from '../../config/ui_settings'
 import { resetBootMetrics, hasBootMetric, markBootMetric } from '../../utils/boot_metrics'
 import { writePendingGradeTeacher } from '../../utils/grade_distribution_pending'
 import { peekGameOpen } from '../../utils/game_center/pending_open'
@@ -424,9 +425,15 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
     return true
   }
 
+  // Detail pages keep their owning main tab. A notification's course link
+  // opens the schedule tab itself, so only the other channels need a return.
+  const fromNotification = (view: string) => state.activeTab.value === 'notifications' &&
+    NOTIFICATION_CARD_ORDER_DEFAULT.some(key => key !== 'class_reminder' && key === view)
+
   const resolveParentView = (view: string) => {
     const normalized = normalizeViewName(view)
     if (!normalized || normalized === 'home') return ''
+    if (fromNotification(normalized)) return 'notifications'
     if (normalized === 'app_center') return appCenterReturnView
     if (normalized === 'more') return playgroundReturnView
     if (normalized === 'more_module_host' && isExitingPlaygroundRootPanel()) {
@@ -534,6 +541,10 @@ export const createNavigationCoordinator = (runtime: AppRuntime): NavigationCoor
   }
 
   const handleBackToDashboard = () => {
+    if (fromNotification(state.currentView.value)) {
+      goToView('notifications', { push: false, direction: 'back' })
+      return
+    }
     goToView('home', { restoreScroll: true, direction: 'back' })
   }
 

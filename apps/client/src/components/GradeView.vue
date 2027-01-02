@@ -3,12 +3,15 @@ import { ref, computed, watch } from 'vue'
 import { formatRelativeTime } from '../utils/time.js'
 import { compareSemesterDesc, normalizeSemesterList, resolveCurrentSemester } from '../utils/semester.js'
 import { t, useLocale } from '../utils/app_i18n'
-import { TPageHeader, TEmptyState } from './templates'
+import { TEmptyState } from './templates'
+import GlassChoices from '../features/appearance/glass/GlassChoices.vue'
+import { useGlassToolbar } from '../features/appearance/glass/useGlassKit'
 import GradeDistributionView from './GradeDistributionView.vue'
 import { normalizeGradeRecords } from '../domain/grades.ts'
 
 // i18n：响应式 locale（语言切换即时生效），t() 按当前语言取词
 const { locale } = useLocale()
+useGlassToolbar()
 
 /** 按语言取定性成绩等级文案：未知等级回落原始文本（数据驱动枚举渲染） */
 const resolveLevelText = (raw) => {
@@ -230,13 +233,13 @@ watch(
 
 <template>
   <div class="grade-view">
-    <header class="grade-stitch-header">
-      <button class="grade-stitch-back" type="button" :aria-label="t('grade.back')" @click="handleBack">
+    <header class="grade-stitch-header" ref="glassToolbar" data-lg-floating>
+      <button class="grade-stitch-back" data-lg-touch="round" type="button" :aria-label="t('grade.back')" @click="handleBack">
         <span class="material-symbols-outlined">chevron_left</span>
       </button>
       <h1>{{ t('grade.title') }}</h1>
       <button
-        class="grade-stitch-refresh grade-refresh-btn"
+        class="grade-stitch-refresh grade-refresh-btn" data-lg-touch="round"
         type="button"
         :disabled="refreshing"
         :aria-label="t('grade.refresh')"
@@ -248,22 +251,15 @@ watch(
     </header>
 
     <main class="grade-stitch-main">
-      <div class="grade-tab-bar rounded-2xl">
-        <button
-          class="grade-tab-btn"
-          :class="{ active: activeGradeTab === 'grades' }"
-          @click="activeGradeTab = 'grades'"
-        >
-          {{ t('grade.tab.grades') }}
-        </button>
-        <button
-          class="grade-tab-btn"
-          :class="{ active: activeGradeTab === 'distribution' }"
-          @click="activeGradeTab = 'distribution'"
-        >
-          {{ t('grade.tab.distribution') }}<span class="beta-tag">Beta</span>
-        </button>
-      </div>
+      <GlassChoices v-model="activeGradeTab" class="grade-tab-bar rounded-2xl" button-class="grade-tab-btn"
+                    :label="t('grade.title')" :choices="[
+                      { value: 'grades', label: t('grade.tab.grades') },
+                      { value: 'distribution', label: t('grade.tab.distribution') }
+                    ]">
+        <template #extra="{ value }">
+          <span v-if="value === 'distribution'" class="beta-tag">Beta</span>
+        </template>
+      </GlassChoices>
 
       <GradeDistributionView v-if="activeGradeTab === 'distribution'" />
 
@@ -559,7 +555,7 @@ watch(
   background: #f6fafe;
   color: #1e293b;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  padding-bottom: 104px;
+  padding-bottom: 16px;
 }
 
 .grade-stitch-header {
@@ -631,7 +627,7 @@ watch(
   box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.05);
 }
 
-.grade-tab-btn {
+.grade-tab-bar :deep(.grade-tab-btn) {
   flex: 1;
   min-height: 44px;
   border: 0;
@@ -646,7 +642,7 @@ watch(
   gap: 6px;
 }
 
-.grade-tab-btn.active {
+.grade-tab-bar :deep(.grade-tab-btn.active) {
   color: #3b82f6;
   background: #eff6ff;
   box-shadow: 0 2px 8px rgba(59, 130, 246, 0.08);

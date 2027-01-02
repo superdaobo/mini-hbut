@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   flushUiSettings,
-  restoreDefaultPalette,
+  useLiquidGlassState,
   useUiSettings
 } from '../utils/ui_settings'
 import {
@@ -50,14 +50,13 @@ import { exportBundle } from '../utils/diagnostics/bundle'
 import ProblemReportDialog from './diagnostics/ProblemReportDialog.vue'
 import { formatBootDiagnosticsReport } from '../utils/boot_diagnostics'
 import { isTestAccountSession, clearTestAccountSession } from '../utils/test_account.js'
-import {
-  getNightModePreference,
-  resolveNightModeDark,
-  setNightModePreference
-} from '../utils/night_mode'
+import AppearanceModePicker from '../features/appearance/AppearanceModePicker.vue'
 // #773：轻量多语言（默认简体中文 + English），#787 起设置中心全量 sections 文案接入 t()
 import AppearanceThemePicker from '../features/appearance/AppearanceThemePicker.vue'
 import HomeLayoutPicker from '../features/appearance/HomeLayoutPicker.vue'
+import GlassChoices from '../features/appearance/glass/GlassChoices.vue'
+import GlassSwitch from '../features/appearance/glass/GlassSwitch.vue'
+import { useGlassSurface } from '../features/appearance/glass/useGlassKit'
 import { setLocale, useLocale } from '../utils/app_i18n'
 
 // #787：轻量插值——将 {name} 等占位符替换为实际值（避免字符串拼接导致翻译错位）
@@ -91,6 +90,7 @@ const runtimeLabel = computed(() => {
   return 'Web'
 })
 
+const settingsRoot = ref(null)
 const activeTab = ref('appearance')
 const uiSettings = useUiSettings()
 const appSettings = useAppSettings()
@@ -98,6 +98,14 @@ const fontSettings = useFontSettings()
 
 // #773：语言偏好（响应式 locale + t），切换即时生效，无需重启
 const { locale, t } = useLocale()
+const liquid = useLiquidGlassState()
+const vGlass = useGlassSurface()
+const sections = computed(() => [
+  { value: 'appearance', label: t('settings.tab.appearance') },
+  { value: 'backend', label: t('settings.tab.backend') },
+  { value: 'security', label: t('settings.tab.security') },
+  { value: 'debug', label: t('settings.tab.debug') }
+])
 // 语言选项定义：key 即 Locale，label 始终以各自语言展示（惯例：语言名不翻译，
 // 值与既有字典 settings.language.option.* 保持一致；此处以转义形式表达，通过契约测试 CJK 扫描）
 const localeOptions = [
@@ -113,44 +121,6 @@ const handleLocaleChange = (next) => {
 }
 // 组件卸载时不再额外清理：useLocale 内部监听挂在 window 上，随页面生命周期存在，
 // 与 night_mode 等模块的全局监听策略一致（单例页面，无重复注册问题）
-
-// #757 深浅色三态：'system' 跟随系统（默认）/ 'light' 白天 / 'dark' 夜间
-// #787：文案改为 labelKey/descKey，渲染时经 t() 取词，locale 切换即时生效
-const nightModeOptions = [
-  { key: 'system', labelKey: 'settings.theme.system.label', descKey: 'settings.theme.system.desc' },
-  { key: 'light', labelKey: 'settings.theme.light.label', descKey: 'settings.theme.light.desc' },
-  { key: 'dark', labelKey: 'settings.theme.dark.label', descKey: 'settings.theme.dark.desc' }
-]
-const nightModePreference = ref(getNightModePreference())
-const themeTransitioning = ref(false)
-const themeTransitionType = ref('') // 'to-dark' or 'to-light'
-
-const nightModeHint = computed(() => {
-  if (nightModePreference.value === 'system') return t('settings.theme.hint.system')
-  return nightModePreference.value === 'dark'
-    ? t('settings.theme.hint.dark')
-    : t('settings.theme.hint.light')
-})
-
-// 三态切换：保留原二态切换的全屏过渡动画，动画先播、主题后切
-const setNightMode = (mode) => {
-  if (nightModePreference.value === mode) return
-  const willBeDark = resolveNightModeDark(mode)
-  themeTransitionType.value = willBeDark ? 'to-dark' : 'to-light'
-  themeTransitioning.value = true
-
-  // 延迟切换实际主题，让动画先播放
-  setTimeout(() => {
-    nightModePreference.value = mode
-    setNightModePreference(mode)
-  }, 400)
-
-  // 动画结束后移除遮罩
-  setTimeout(() => {
-    themeTransitioning.value = false
-    themeTransitionType.value = ''
-  }, 1200)
-}
 
 const downloadingFont = ref(false)
 const showFontModal = ref(false)
@@ -645,21 +615,23 @@ const handleCopyDebugLogs = async () => {
 const bootDiagReport = ref('')
 const refreshBootDiag = () => { bootDiagReport.value = formatBootDiagnosticsReport() }
 
-const setProfileOption = (field, value, label) => {
-  if (uiSettings.profile[field] === value) {
-    showToast(tr('settings.toast.optionActive', { label }), 'info')
-    return
-  }
-  uiSettings.profile[field] = value
-  showToast(tr('settings.toast.optionSwitched', { label }), 'success')
-}
+const preferences = [
+  { key: 'navStyle', labelKey: 'settings.personalize.nav.label', options: navStyleOptions },
+  { key: 'density', labelKey: 'settings.personalize.density.label', options: densityOptions },
+  { key: 'visualEffects', labelKey: 'settings.personalize.effects.label', options: visualEffectsOptions }
+]
 
-const setVisualEffectsMode = (mode, label) => {
-  if (uiSettings.visualEffects === mode) {
+const preferenceTarget = row => row.key === 'visualEffects' ? uiSettings : uiSettings.profile
+const setPreference = (row, value) => {
+  const item = row.options.find(option => option.key === value)
+  if (!item) return
+  const target = preferenceTarget(row)
+  const label = t(item.labelKey)
+  if (target[row.key] === value) {
     showToast(tr('settings.toast.optionActive', { label }), 'info')
     return
   }
-  uiSettings.visualEffects = mode
+  target[row.key] = value
   showToast(tr('settings.toast.optionSwitched', { label }), 'success')
 }
 
@@ -813,6 +785,8 @@ watch(
 watch(
   () => activeTab.value,
   (tab) => {
+    const shell = settingsRoot.value?.closest('.app-shell')
+    if (shell) shell.scrollTop = 0
     if (tab !== 'debug') return
     refreshDebugPanel()
     refreshBootDiag()
@@ -1073,5 +1047,6 @@ const handleDownloadFont = async (force = false) => {
 <template src="../templates/views/SettingsView.html"></template>
 
 <style src="../styles/views/SettingsView.scoped.css" scoped></style>
-<style src="../styles/views/settings/theme-transition.scoped.css" scoped></style>
+<style src="../styles/views/settings/fonts-and-panels.scoped.css" scoped></style>
 <style src="../styles/views/settings/diagnostics-and-panels.scoped.css" scoped></style>
+<style src="../styles/views/settings/liquid.scoped.css" scoped></style>

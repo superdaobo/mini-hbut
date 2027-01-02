@@ -517,7 +517,7 @@ onMounted(bootstrap)
   min-height: 100%;
   background: #f8fafc;
   color: #0f172a;
-  padding-bottom: 120px;
+  padding-bottom: 12px;
 }
 .body {
   padding: 12px 16px 24px;

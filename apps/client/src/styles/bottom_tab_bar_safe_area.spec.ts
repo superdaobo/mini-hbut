@@ -163,7 +163,13 @@ func onWebviewCreated(webview: WKWebView, viewController: UIViewController) {
   })
 
   it('keeps page scroll clearance aware of the iOS home indicator without resizing the tab bar', () => {
-    expect(appVue()).toMatch(/padding-bottom:\s*calc\(128px\s*\+\s*var\(--app-safe-bottom\)\)/)
+    const shell = getRuleBody(appVue(), '.app-shell')
+    expect(shell).toContain('--page-end: var(--app-safe-bottom, 0px)')
+    expect(shell).toContain('padding-bottom: var(--page-end)')
+    expect(appVue()).toMatch(/:data-main-tab="showTabBar \? currentView : undefined"/)
+    expect(appVue()).toMatch(/\.app-shell:is\(\[data-main-tab="me"\], \[data-main-tab="notifications"\]\)\s*\{[^}]*--page-end:\s*calc\(84px \+ var\(--app-safe-bottom, 0px\)\)/)
+    expect(appVue()).toContain('var(--app-safe-top, 0px) - var(--page-end)')
+    expect(appVue()).not.toMatch(/padding-bottom:\s*calc\(128px\s*\+\s*var\(--app-safe-bottom\)\)/)
     expect(indexCss()).not.toMatch(/--ux-bottom-safe:\s*calc\(128px\s*\+\s*var\(--app-safe-bottom\)\)/)
   })
 

@@ -1,0 +1,439 @@
+/* 入口、景深、折射面与正文各司其职。滚动只发生在正文里。 */
+html[data-ui-appearance='liquid-glass'] [data-sheet-lifted] { opacity: 0; }
+html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] {
+  --sheet-dim: #233e671c;
+  --sheet-glass: #f1f7ff89;
+  --sheet-line: #193e681c;
+  --sheet-fill: #183b670f;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overscroll-behavior: contain;
+}
+html:is(.dark, [data-theme='graphite_night'])[data-ui-appearance='liquid-glass'] [data-sheet-entry] {
+  --sheet-dim: #01081455;
+  --sheet-glass: #13294799;
+  --sheet-line: #d3edff2b;
+  --sheet-fill: #d8ecff18;
+}
+.glass-sheet-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--sheet-dim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] > [role='dialog'] {
+  isolation: isolate;
+  background: transparent;
+  border: 0;
+  border-radius: 28px;
+  box-shadow: 0 18px 54px #101e3f24, 0 3px 10px #0e1c3212;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Place the live backdrop on the same surface as the animated outline.
+   A clipping ancestor would isolate the blur until the very last frame.
+   Keep search text and large forecasts out of the stretching layer. */
+html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] > [role='dialog']:not(.glass-rim-panel),
+html[data-ui-appearance='liquid-glass'] .glass-moving-rim {
+  /* Keep the moving rim and the live frost in one pass. The lens supplies
+     reflections without another full-panel gradient or nested blur. */
+  background: var(--sheet-glass);
+  box-shadow: inset 0 1px 1px var(--lg-light), inset 0 -1px 1px var(--lg-rim), 0 12px 32px #10284c21;
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(18px) saturate(1.35);
+}
+html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] > .glass-rim-panel {
+  box-shadow: none;
+}
+html[data-ui-appearance='liquid-glass'] div[data-lg-opening] > .glass-rim-panel:not(.home-search-sheet) {
+  overflow: visible;
+}
+.glass-moving-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+}
+.glass-sheet-optic {
+  --glass-tint: var(--lg-fog);
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  /* 画布预留的阴影区域不能把滚动视口撑宽。 */
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: inherit;
+  pointer-events: none;
+}
+/* The kit can finish on any frame. Blend its refraction into the live
+   material instead of replacing the entire background when it does. */
+.glass-sheet-optic > canvas { opacity: 0; }
+.glass-sheet-optic[data-glass-ready] > canvas { opacity: .32; }
+@media (prefers-reduced-motion: no-preference) {
+  .glass-sheet-optic > canvas { transition: opacity .14s ease-out; }
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry][data-lg-opening='out'] {
+  touch-action: none;
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry][data-lg-opening='out'] > [role='dialog'] {
+  pointer-events: none;
+}
+.glass-sheet-grip {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: auto;
+  width: 88px;
+  height: 20px;
+  z-index: 12;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.glass-sheet-grip::before {
+  content: '';
+  display: block;
+  width: 34px;
+  height: 4px;
+  margin: 7px auto;
+  border-radius: 2px;
+  background: var(--lg-control-ink);
+  opacity: .24;
+}
+[data-pulling] .glass-sheet-grip { cursor: grabbing; }
+[data-pulling] .glass-sheet-grip::before { opacity: .56; }
+[data-lg-opening] .glass-sheet-grip { pointer-events: none; }
+[data-search-edge='top'] .glass-sheet-grip { height: 13px; }
+[data-search-edge='top'] .glass-sheet-grip::before { margin-top: 4px; }
+html[data-ui-appearance='liquid-glass'] .home-notice-panel {
+  height: auto;
+  max-height: min(380px, calc(100% - var(--notice-top) - max(16px, var(--app-safe-bottom, 0px))));
+}
+html[data-ui-appearance='liquid-glass'] .home-notice-panel .home-notice-empty {
+  min-height: 112px;
+  color: var(--lg-control-ink);
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry] [role='dialog'] .sheet-dismiss {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 1.125rem;
+  border-radius: 50%;
+  color: var(--lg-control-ink);
+  background: var(--sheet-fill);
+  box-shadow: inset 0 1px 1px var(--lg-rim), 0 1px 2px #14396414;
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry] [role='dialog'][tabindex='-1']:focus,
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry] [role='dialog'] .sheet-dismiss:focus {
+  outline: none;
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry] [role='dialog'] .sheet-dismiss:focus-visible {
+  outline: 2px solid var(--lg-dock-active);
+  outline-offset: -3px;
+}
+html[data-ui-appearance='liquid-glass'] .home-notice-panel .home-notice-head {
+  padding: 10px 12px 10px 20px;
+  border-color: var(--sheet-line);
+}
+html[data-ui-appearance='liquid-glass'] .quick-entry-editor-overlay[data-sheet-entry] {
+  padding: max(12px, var(--app-safe-top, 0px)) 12px max(12px, var(--app-safe-bottom, 0px));
+}
+html[data-ui-appearance='liquid-glass'] .quick-entry-editor-overlay .quick-entry-editor-panel {
+  position: relative;
+  padding: 14px 18px 16px;
+  max-height: min(86vh, 680px, 100%);
+}
+html[data-ui-appearance='liquid-glass'] .quick-entry-editor-panel .quick-entry-save {
+  border-radius: 999px;
+  background: var(--lg-dock-active);
+  color: var(--lg-fog);
+}
+html[data-ui-appearance='liquid-glass'] .quick-entry-editor-panel .quick-entry-editor-item {
+  padding-inline: 2px;
+  overflow-wrap: anywhere;
+}
+html[data-ui-appearance='liquid-glass'] .quick-entry-editor-panel .quick-entry-body {
+  padding-block: 8px;
+  -webkit-mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 10px), transparent);
+  mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 10px), transparent);
+}
+html[data-ui-appearance='liquid-glass'] .weather-detail-panel {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+html[data-ui-appearance='liquid-glass'] .weather-scroll {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  border-radius: inherit;
+}
+html[data-ui-appearance='liquid-glass'] .weather-hero {
+  padding: 16px 16px 12px 22px;
+  color: var(--lg-control-ink);
+}
+.weather-sky {
+  position: absolute;
+  inset: -64px -56px auto;
+  height: 64px;
+  /* Cast colour from the sky edge, leaving text and rows untinted. */
+  opacity: .24;
+  box-shadow: 0 22px 80px 20px currentColor;
+}
+html:is(.dark,[data-theme='graphite_night']) .weather-sky { opacity: .14; }
+html[data-ui-appearance='liquid-glass'] .weather-hero :is(p, h3, span, button i, .weather-conditions i) {
+  color: inherit;
+}
+html[data-ui-appearance='liquid-glass'] .weather-current {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-block: 6px 12px;
+}
+html[data-ui-appearance='liquid-glass'] .weather-current i {
+  font-size: 2.25rem;
+  text-shadow: 0 2px 4px #20355817;
+}
+html[data-ui-appearance='liquid-glass'] .weather-conditions { gap: 6px; }
+html[data-ui-appearance='liquid-glass'] .weather-conditions > div {
+  padding-inline: 10px;
+  background: var(--sheet-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance='liquid-glass'] .weather-scroll :is(.weather-hourly,.weather-forecast) {
+  background: none;
+  border-top: 1px solid var(--sheet-line);
+  padding-top: 12px;
+}
+html[data-ui-appearance='liquid-glass'] .weather-hourly > div { overscroll-behavior-x: contain; }
+@media (prefers-reduced-motion: no-preference) {
+  .glass-sheet-grip { transition: opacity .14s ease-out; }
+  :is(.glass-sheet-optic, .glass-moving-rim) ~ * .sheet-dismiss { transition: scale .28s var(--lg-ease-spring); }
+  :is(.glass-sheet-optic, .glass-moving-rim) ~ * .sheet-dismiss:active { scale: .88; }
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] .glass-sheet-shade,
+html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] .glass-sheet-shade {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] div[data-sheet-entry] > [role='dialog']:not(.glass-rim-panel),
+html[data-ui-appearance='liquid-glass'][data-ui-liquid-perf='balanced'] .glass-moving-rim {
+  background: var(--lg-dock-still);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Keep focus, placement and gestures when the renderer is unavailable. */
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] div[data-sheet-entry] > [role='dialog']:not(.glass-rim-panel),
+html[data-ui-appearance='liquid-glass'][data-ui-liquid='off'] .glass-moving-rim {
+  background: var(--lg-modal);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 周选择器贴近触点。数字位置固定，保留本地化的完整按钮名称。 */
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-sheet-entry] {
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: max(12px, var(--app-safe-top, 0px)) 12px max(12px, var(--ios-select-safe-bottom));
+  padding-top: clamp(max(12px, var(--app-safe-top, 0px)), var(--picker-top, 0px), 35vh);
+  padding-right: clamp(12px, var(--picker-right, 0px), 100% - 320px);
+  --ios-select-accent: var(--lg-dock-active);
+  --ios-select-border: var(--sheet-line);
+  --ios-select-item: transparent;
+  --ios-select-active-text: var(--lg-fog);
+  --ios-select-panel: transparent;
+  --ios-select-active: var(--lg-dock-active);
+  --ios-select-text: var(--lg-control-ink);
+}
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-up] {
+  align-items: flex-end;
+  padding-top: max(12px, var(--app-safe-top, 0px));
+  padding-bottom: clamp(max(12px, var(--ios-select-safe-bottom)), var(--picker-bottom, 0px), 35vh);
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-sheet {
+  position: relative;
+  margin: 0;
+  width: min(100%, 316px);
+  max-height: min(100%, 508px);
+}
+/* A short list opens beside the pressed control. A long list or week grid
+   keeps the wider scrolling surface and its own heading. */
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attached] {
+  padding-right: clamp(12px, var(--picker-right), 100% - max(204px, var(--picker-width)) - 12px);
+  --sheet-dim: #1429440c;
+}
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attached]:not([data-picker-up]) {
+  padding-top: max(12px, var(--picker-top));
+}
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attached][data-picker-up] {
+  padding-bottom: max(12px, var(--picker-bottom));
+}
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attached] .ios26-select-sheet {
+  width: min(100%, max(204px, var(--picker-width)));
+  border-radius: 24px;
+}
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attached] .glass-sheet-shade {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-picker-attached] .ios26-select-item-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-title {
+  padding: 20px 18px 9px;
+  font-size: 1rem;
+  color: var(--lg-control-ink);
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .value-grid {
+  flex: 0 1 auto;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px 14px 12px;
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .value-grid .ios26-select-item {
+  --ios-select-shadow: 0 0 transparent;
+  justify-content: center;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  min-height: 44px;
+  border-radius: 24px;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .value-grid .ios26-select-item:is(:hover,:active) {
+  --ios-select-item: var(--sheet-fill);
+  background: var(--sheet-fill);
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .value-grid .ios26-select-item.is-active {
+  background: var(--ios-select-active);
+  box-shadow: inset 0 1px 2px var(--lg-rim), 0 3px 8px var(--lg-press);
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-item.is-active .ios26-select-item-label {
+  color: var(--ios-select-active-text);
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-list {
+  scrollbar-width: none;
+  scroll-padding-block: 6px;
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-list::-webkit-scrollbar { display: none; }
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-list:not(.value-grid) .ios26-select-item {
+  min-height: 44px;
+  border: none;
+  border-radius: 22px;
+  box-shadow: none;
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-list:not(.value-grid) .ios26-select-item:not(.is-active):is(:hover, :active) {
+  --ios-select-item: var(--sheet-fill);
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-sheet button:focus-visible {
+  outline: 2px solid var(--lg-dock-active);
+  outline-offset: 0;
+}
+html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-cancel {
+  min-height: 48px;
+  color: var(--lg-dock-active);
+  border-color: var(--sheet-line);
+}
+/* The short bridge between the control and list pinches off as they separate. */
+.ios26-select-neck {
+  position: absolute;
+  right: calc(var(--picker-right) + var(--picker-width) * .5);
+  top: calc(var(--picker-top) - 16px);
+  width: min(112px, var(--picker-width) * .68);
+  height: 23px;
+  translate: 50% 0;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--lg-header);
+  box-shadow: inset 0 1px var(--lg-rim);
+  --neck-shape: radial-gradient(82% 54% at left, transparent 92%, #000 100%) left / 51% 100% no-repeat,
+                radial-gradient(82% 54% at right, transparent 92%, #000 100%) right / 51% 100% no-repeat;
+  -webkit-mask: var(--neck-shape);
+  mask: var(--neck-shape);
+}
+[data-picker-up] .ios26-select-neck {
+  top: auto;
+  bottom: calc(var(--picker-bottom) - 16px);
+}
+/* A short settings menu keeps the current value visible above the options.
+   Leave a scrollable area on short landscape screens, even after a resize. */
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] {
+  --menu-width: min(100%, 264px);
+  align-items: center;
+  justify-content: flex-end;
+  padding: max(12px, var(--app-safe-top, 0px)) 12px max(12px, var(--ios-select-safe-bottom));
+  padding-right: clamp(12px, var(--picker-right, 12px), 100% - 276px);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu][data-picker-attached]:not([data-picker-up]) {
+  align-items: flex-start;
+  padding-top: max(12px, var(--picker-top));
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu][data-picker-attached][data-picker-up] {
+  align-items: flex-end;
+  padding-bottom: max(12px, var(--picker-bottom));
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] .ios26-select-sheet {
+  width: var(--menu-width);
+  max-height: 100%;
+  margin: 0;
+  border-radius: 24px;
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] .ios26-select-list {
+  flex: 0 1 auto;
+  padding: 7px;
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] .ios26-select-list .ios26-select-item {
+  padding: 9px 12px;
+  min-height: 48px;
+  margin: 0;
+  border-radius: 18px;
+}
+html[data-ui-appearance] .ios26-select-overlay[data-value-menu] .ios26-select-item + .ios26-select-item { margin-top: 2px; }
+/* The connected surface draws its own rim, shadow and refraction. */
+html[data-ui-appearance='liquid-glass'] div[data-sheet-entry] > [role='dialog'][data-glass-popup]:not([data-glass-off]) {
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-value-menu] {
+  --ios-select-active: var(--lg-selection);
+  --ios-select-active-text: var(--lg-dock-active);
+  --ios-select-item: transparent;
+  --sheet-dim: #152b4814;
+}
+html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-value-menu] .ios26-select-item-label small {
+  color: var(--lg-control-ink);
+}
+/* 横屏尽量让 20 个周次在同一屏内，保留 44px 触控高度。 */
+@media (max-height: 360px) {
+  html[data-ui-appearance='liquid-glass'] .ios26-select-overlay[data-sheet-entry] {
+    padding-block: max(8px, var(--app-safe-top, 0px)) max(8px, var(--ios-select-safe-bottom));
+  }
+  html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-title {
+    line-height: 1.25;
+    padding-block: 15px 3px;
+  }
+  html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .value-grid {
+    row-gap: 2px;
+    padding-block: 2px 6px;
+  }
+  html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .ios26-select-cancel { min-height: 44px; }
+}
+@media (max-width: 297px) {
+  html[data-ui-appearance='liquid-glass'] [data-sheet-entry='choices'] .value-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

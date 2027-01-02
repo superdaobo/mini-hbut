@@ -6,6 +6,8 @@
  * - 成功但无分日/分月曲线时识别为「快照」而非「请先选择宿舍」
  */
 
+import { meterReading } from '../domain/electricity'
+
 export type UsageStatsLike = {
   success?: boolean
   points?: unknown
@@ -23,12 +25,11 @@ export type UsageStatsLike = {
 /** 是否已有可画柱图的日/月曲线 */
 export function hasUsageCurve(stats: UsageStatsLike | null | undefined): boolean {
   if (!stats) return false
-  const pts = stats.points
-  const month = stats.month_points ?? stats.monthPoints
-  return (
-    (Array.isArray(pts) && pts.length > 0) ||
-    (Array.isArray(month) && month.length > 0)
-  )
+  const usable = (rows: unknown) => Array.isArray(rows) && rows.some(row => {
+    const value = meterReading(row?.value ?? row?.dayuse)
+    return value !== null && value >= 0
+  })
+  return usable(stats.points) || usable(stats.month_points ?? stats.monthPoints)
 }
 
 /**

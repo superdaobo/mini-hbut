@@ -352,7 +352,7 @@ defineExpose({
   width: 100%;
   background: var(--md-sys-color-background, var(--ui-bg, #f6fafe));
   color: var(--ui-text, #1e293b);
-  padding-bottom: 96px;
+  padding-bottom: 12px;
 }
 
 .ac-container {

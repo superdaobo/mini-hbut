@@ -129,7 +129,7 @@ export const runCloudSyncUpload = async (
     return output
   }
   const cfg = getCloudSyncRuntimeConfig()
-  if (!cfg.enabled) {
+  if (import.meta.env.VITE_WEBSITE_DEMO === '1' || !cfg.enabled) {
     const output: CloudSyncResult = { success: false, error: '云同步未启用或未配置服务地址' }
     commitCloudSyncResult(sid, 'upload', { ...output, reason: safeReason })
     return output
@@ -266,7 +266,7 @@ export const runCloudSyncDownload = async (
   }
   if (!isCurrent()) return inactiveSyncResult()
   const cfg = getCloudSyncRuntimeConfig()
-  if (!cfg.enabled) {
+  if (import.meta.env.VITE_WEBSITE_DEMO === '1' || !cfg.enabled) {
     const output: CloudSyncResult = { success: false, error: '云同步未启用或未配置服务地址' }
     commitCloudSyncResult(sid, 'download', {
       ...output,
@@ -476,6 +476,8 @@ const reconciledEventStudents = new Set<string>()
 export const runAutoCloudSyncAfterLogin = async (
   input: AutoCloudSyncInput = {}
 ): Promise<CloudSyncResult & { download?: CloudSyncResult | null; upload?: CloudSyncResult | null }> => {
+  // 官网只使用本地演示数据，浏览器禁用存储时也不能回落到真实云同步。
+  if (import.meta.env.VITE_WEBSITE_DEMO === '1') return { success: false, reason: 'app-store-or-demo' }
   const { studentId, latestGrades = [], reason = 'auto-login', skipDownload = false } = input || {}
   const sid = toSafeText(studentId)
   const session = syncSession

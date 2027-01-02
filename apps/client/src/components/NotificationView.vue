@@ -3,6 +3,9 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 defineOptions({ name: 'NotificationView' })
 import { useBackgroundSync } from '../features/notification/useBackgroundSync'
 import NotificationActivity from '../features/notification/NotificationActivity.vue'
+import GlassSwitch from '../features/appearance/glass/GlassSwitch.vue'
+import NotificationSettingsSheet from '../features/notification/NotificationSettingsSheet.vue'
+import { useModalOverlay } from '../composables/useModalOverlay'
 import { createNotificationChannels, isNotificationChannelAllowed } from '../features/notification/channels'
 import { selectNotificationSnapshot } from '../features/notification/notificationActivity'
 import { isViewAllowed } from '../config/app_store_policy'
@@ -15,7 +18,7 @@ import { getRuntime, platformBridge } from '../platform'
 import { isAndroidLike, isIOSLike } from '../platform/runtime'
 import { retainOverlayBack } from '../platform/overlayBack'
 import { buildDefaultWorkspaceLayout } from '../config/ui_settings'
-import { cloneWorkspaceLayout, flushUiSettings, useUiSettings } from '../utils/ui_settings'
+import { cloneWorkspaceLayout, flushUiSettings, useLiquidGlassState, useUiSettings } from '../utils/ui_settings'
 import { captureLayoutSlotAnchors, moveLayoutItemToIndex, resolveLayoutSlotTarget } from '../utils/layout_drag.js'
 import {
   advanceLayoutCollisionFx,
@@ -33,6 +36,7 @@ import {
 } from '../utils/notify_center.js'
 import { reconcileLocalReminders } from '../utils/local_reminder_scheduler'
 import { tf, useLocale } from '../utils/app_i18n'
+import { useGlassSurface, useGlassToolbar } from '../features/appearance/glass/useGlassKit'
 
 const props = defineProps({
   studentId: String
@@ -46,15 +50,25 @@ const channels = createNotificationChannels((view) => {
   if (isViewAllowed(view)) emit('navigate', view)
 })
 const uiSettings = useUiSettings()
+const liquid = useLiquidGlassState()
+const isLiquid = computed(() => uiSettings.appearanceTheme === 'liquid-glass')
+useGlassToolbar(() => isLiquid.value)
 // #790：响应式 locale + 取词函数（语言切换即时生效）
 const { locale, t: tLocale } = useLocale()
+const vGlass = useGlassSurface()
 const settingsOpen = ref(false)
 const settingsToggle = ref(null)
+const inlineSettings = computed(() => settingsOpen.value && !liquid.controls)
 const demo = ref(isTestAccountSession())
 const checkStatus = ref('')
 const checkFailed = ref(false)
 const settingsUnavailable = ref(false)
 const leadMinuteOptions = [5, 10, 15, 20, 30, 45, 60]
+const intervals = computed(() => [
+  { value: 15, label: tf('notify.sync.intervalMinutes', { n: 15 }) },
+  { value: 30, label: tf('notify.sync.intervalMinutes', { n: 30 }) },
+  { value: 60, label: tLocale('notify.sync.intervalHourly') }
+])
 const appIconSmUrl = `${import.meta.env.BASE_URL}splash/app_icon_sm.webp`
 const NOTIFICATION_LAYOUT_LONG_PRESS_MS = 380
 const NOTIFICATION_LAYOUT_LONG_PRESS_DISTANCE = 14
@@ -605,7 +619,8 @@ const refreshRuntimeStates = async () => {
   }
 }
 
-const handleBackgroundToggle = async () => {
+const handleBackgroundToggle = async (checked) => {
+  enableBackground.value = checked
   if (!saveSettings(STORAGE_KEYS.bg, enableBackground.value) || demo.value) return
   // #616：Capacitor 壳不再启动前台服务保活（已退役）。移动端真实后台调度由
   // 会话与设置共用的同步流程负责；
@@ -747,22 +762,27 @@ const setSettingsOpen = async (open) => {
   stopNotificationCollisionFxLoop()
   settingsOpen.value = open
   await nextTick()
-  if (!toggle?.isConnected || settingsOpen.value !== open) return
+  // A sheet has a separate scroller. Never move the activity page under the dock.
+  if (liquid.controls || !toggle?.isConnected || settingsOpen.value !== open) return
   if (shell) shell.scrollTop = open ? 0 : activityScrollTop
   toggle.focus({ preventScroll: true })
 }
 
+const dismissSettings = () => {
+  if (showBatteryPrompt.value) cancelBatterySettings()
+  else if (isNotificationLayoutEditing.value) cancelNotificationLayoutEdit()
+  else void setSettingsOpen(false)
+}
+useModalOverlay(showBatteryPrompt, cancelBatterySettings, '.notification-battery-prompt')
 const handleSettingsBack = (event) => {
   if (event.defaultPrevented || !settingsOpen.value) return
   if (event.type === 'keydown' && event.key !== 'Escape') return
   if (document.querySelector('.announcement-fullscreen-overlay, .notice-confirm-overlay')) return
   event.preventDefault()
-  if (showBatteryPrompt.value) cancelBatterySettings()
-  else if (isNotificationLayoutEditing.value) cancelNotificationLayoutEdit()
-  else void setSettingsOpen(false)
+  dismissSettings()
 }
 
-watch([settingsOpen, notificationHasDeactivated], ([open, inactive], _previous, onCleanup) => {
+watch([inlineSettings, notificationHasDeactivated], ([open, inactive], _previous, onCleanup) => {
   if (!open || inactive) return
   window.addEventListener('keydown', handleSettingsBack)
   window.addEventListener('hbu-overlay-back', handleSettingsBack)
@@ -897,24 +917,30 @@ watch(
 </script>
 
 <template>
-  <div class="notification-view fade-in" :lang="locale">
-    <header class="dashboard-header">
+  <div class="notification-view fade-in" :class="{ 'liquid-notifications': isLiquid }" :lang="locale">
+    <header ref="glassToolbar" class="dashboard-header">
       <div class="header-left">
         <img class="logo-img" :src="appIconSmUrl" alt="" />
-        <span class="header-title">Mini-HBUT</span>
+        <h1 v-if="isLiquid" :key="inlineSettings ? 'settings' : 'activity'" class="section-name">
+          {{ tLocale(inlineSettings ? 'notify.section.settings' : 'tab.notifications') }}
+        </h1>
+        <span v-else class="header-title">Mini-HBUT</span>
       </div>
-      <button ref="settingsToggle" class="header-pill" type="button" data-lg-touch
-        :aria-expanded="settingsOpen" aria-controls="notification-panel"
+      <button v-glass ref="settingsToggle" class="header-pill" type="button" data-lg-touch
+        :data-lg-floating="isLiquid ? '' : undefined"
+        :aria-expanded="settingsOpen" :aria-haspopup="liquid.controls ? 'dialog' : undefined"
+        :aria-controls="liquid.controls ? (settingsOpen ? 'notify-settings-sheet' : undefined) : 'notification-panel'"
         @click="setSettingsOpen(!settingsOpen)">
-        <span class="material-symbols-outlined" aria-hidden="true">{{ settingsOpen ? 'arrow_back' : 'settings' }}</span>
-        {{ settingsOpen ? tLocale('common.back') : tLocale('notify.section.settings') }}
+        <span class="material-symbols-outlined" aria-hidden="true">{{ inlineSettings ? 'arrow_back' : 'settings' }}</span>
+        {{ inlineSettings ? tLocale('common.back') : tLocale('notify.section.settings') }}
       </button>
     </header>
 
-    <main id="notification-panel" class="notify-content">
-      <template v-if="!settingsOpen">
+    <main id="notification-panel" class="notify-content" :class="{ 'settings-open': inlineSettings }">
+      <template v-if="!inlineSettings">
         <p v-if="checkStatus" :class="checkFailed ? 'status-err' : 'status-msg'" role="status">{{ checkStatus }}</p>
         <NotificationActivity
+          :embedded="isLiquid"
           :student-id="studentId"
           :snapshot="snapshot"
           :dorm-path="selectedPath"
@@ -927,8 +953,9 @@ watch(
         />
       </template>
 
-      <template v-else>
-        <h1 class="section-heading">{{ tLocale('notify.section.settings') }}</h1>
+      <NotificationSettingsSheet :open="settingsOpen" :inactive="notificationHasDeactivated"
+                                 :anchor="settingsToggle" @close="dismissSettings">
+        <h1 v-if="!isLiquid" class="section-heading">{{ tLocale('notify.section.settings') }}</h1>
         <p v-if="statusMessage" role="status" class="status-msg">{{ statusMessage }}</p>
         <p v-if="lastError" class="status-err">{{ tf('notify.status.errorDetail', { error: lastError }) }}</p>
         <section class="permission-card">
@@ -980,7 +1007,10 @@ watch(
                 <div class="notify-type-icon" :class="card.color">
                   <span class="material-symbols-outlined fill" aria-hidden="true">{{ card.icon }}</span>
                 </div>
-                <label v-if="!isNotificationLayoutEditing" class="toggle-switch" @click.stop>
+                <GlassSwitch v-if="isLiquid && !isNotificationLayoutEditing"
+                  :disabled="settingsUnavailable" :label="tLocale(card.title)" :checked="card.enabled.value"
+                  @change="handleOtherSettingChange(card, $event)" />
+                <label v-else-if="!isNotificationLayoutEditing" class="toggle-switch" @click.stop>
                   <input type="checkbox" :disabled="settingsUnavailable" :aria-label="tLocale(card.title)" :checked="card.enabled.value"
                     @change="handleOtherSettingChange(card, $event.target.checked)">
                   <span class="toggle-track"></span>
@@ -1010,25 +1040,35 @@ watch(
               <span class="material-symbols-outlined" aria-hidden="true">sync</span>
               <h2 class="sync-title">{{ tLocale('notify.sync.title') }}</h2>
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" :disabled="settingsUnavailable" v-model="enableBackground" :aria-label="tLocale('notify.sync.title')" @change="handleBackgroundToggle">
+            <GlassSwitch v-if="isLiquid" :label="tLocale('notify.sync.title')" :disabled="settingsUnavailable"
+              :checked="enableBackground" @change="handleBackgroundToggle" />
+            <label v-else class="toggle-switch">
+              <input type="checkbox" :disabled="settingsUnavailable" :checked="enableBackground" :aria-label="tLocale('notify.sync.title')" @change="handleBackgroundToggle($event.target.checked)">
               <span class="toggle-track"></span>
             </label>
           </div>
-          <label class="sync-interval-row">
+          <div class="sync-interval-row">
             <span class="sync-interval-label">{{ tLocale('notify.sync.intervalLabel') }}</span>
-            <select class="sync-interval-select" :disabled="settingsUnavailable" v-model="checkInterval" @change="handleIntervalChange">
-              <option :value="15">{{ tf('notify.sync.intervalMinutes', { n: 15 }) }}</option>
-              <option :value="30">{{ tf('notify.sync.intervalMinutes', { n: 30 }) }}</option>
-              <option :value="60">{{ tLocale('notify.sync.intervalHourly') }}</option>
+            <IOSSelect v-if="liquid.controls" glass value-only :title="tLocale('notify.sync.intervalLabel')"
+                       :disabled="settingsUnavailable" v-model.number="checkInterval" @change="handleIntervalChange">
+              <option v-for="item in intervals" :key="item.value" :value="item.value">{{ item.label }}</option>
+            </IOSSelect>
+            <select v-else class="sync-interval-select" :aria-label="tLocale('notify.sync.intervalLabel')"
+                    :disabled="settingsUnavailable" v-model="checkInterval" @change="handleIntervalChange">
+              <option v-for="item in intervals" :key="item.value" :value="item.value">{{ item.label }}</option>
             </select>
-          </label>
-          <label v-if="enableClassReminders" class="sync-interval-row">
+          </div>
+          <div v-if="enableClassReminders" class="sync-interval-row">
             <span class="sync-interval-label">{{ tLocale('notify.card.classReminder') }}</span>
-            <select class="sync-interval-select" :disabled="settingsUnavailable" v-model="classLeadMinutes" @change="handleClassLeadChange">
+            <IOSSelect v-if="liquid.controls" glass value-only :title="tLocale('notify.card.classReminder')"
+                       :disabled="settingsUnavailable" v-model.number="classLeadMinutes" @change="handleClassLeadChange">
+              <option v-for="n in leadMinuteOptions" :key="n" :value="n">{{ tf('notify.class.leadMinutes', { n }) }}</option>
+            </IOSSelect>
+            <select v-else class="sync-interval-select" :aria-label="tLocale('notify.card.classReminder')"
+                    :disabled="settingsUnavailable" v-model="classLeadMinutes" @change="handleClassLeadChange">
               <option v-for="n in leadMinuteOptions" :key="n" :value="n">{{ tf('notify.class.leadMinutes', { n }) }}</option>
             </select>
-          </label>
+          </div>
           <div class="sync-features-block">
             <p class="sync-feature-hint">{{ tf('notify.sync.statusPrefix', { status: bgFeatureStatusText }) }}</p>
             <p v-if="enableBackground && currentRuntime === 'tauri' && !isAndroidLike() && !isIOSLike()" class="sync-feature-hint">
@@ -1038,15 +1078,16 @@ watch(
         </section>
 
         <section class="action-buttons">
-          <button type="button" class="action-btn secondary" :disabled="sending" @click="handleTestNotification">
+          <button type="button" class="action-btn" :class="{ secondary: !isLiquid }" :disabled="sending" @click="handleTestNotification">
             {{ sending ? tLocale('notify.action.sending') : tLocale('notify.action.sendTest') }}
           </button>
-          <button type="button" class="action-btn secondary" @click="setSettingsOpen(false)">{{ tLocale('common.back') }}</button>
+          <button type="button" class="action-btn" :class="{ secondary: !isLiquid }" @click="setSettingsOpen(false)">{{ tLocale('common.back') }}</button>
         </section>
-      </template>
+      </NotificationSettingsSheet>
     </main>
 
-    <div v-if="showBatteryPrompt" class="modal-mask" role="dialog" aria-modal="true" :aria-label="tLocale('notify.battery.title')">
+    <Teleport to="body" :disabled="!liquid.controls">
+    <div v-if="showBatteryPrompt" class="modal-mask notification-battery-prompt" role="dialog" aria-modal="true" :aria-label="tLocale('notify.battery.title')">
       <div class="modal-card">
         <h3>{{ tLocale('notify.battery.title') }}</h3>
         <p>{{ tLocale('notify.battery.desc') }}</p>
@@ -1056,6 +1097,7 @@ watch(
         </div>
       </div>
     </div>
+    </Teleport>
   </div>
 </template>
 <style src="../styles/views/NotificationView.scoped.css" scoped></style>

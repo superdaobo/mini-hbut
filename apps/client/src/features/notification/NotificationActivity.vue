@@ -7,6 +7,7 @@ import { formatLocalDateKey } from '../schedule/utils/weeks'
 import { buildNotificationActivity, selectNotificationSnapshot, type NotificationActivity } from './notificationActivity'
 
 const props = defineProps<{
+  embedded?: boolean
   studentId?: string
   snapshot: NotificationSnapshot | null
   channels: NotificationChannels
@@ -103,10 +104,10 @@ onBeforeUnmount(stop)
 </script>
 
 <template>
-  <section class="recent-section" :aria-busy="checking" :lang="locale">
+  <section class="recent-section" :aria-label="t('notify.recent.title')" :aria-busy="checking" :lang="locale">
     <div class="recent-header">
       <div>
-        <h1 class="section-heading">{{ t('notify.recent.title') }}</h1>
+        <h1 v-if="!embedded" class="section-heading">{{ t('notify.recent.title') }}</h1>
         <p class="recent-time">{{ lastCheckText }}</p>
       </div>
       <button v-if="studentId" type="button" class="notify-refresh-btn"

@@ -153,10 +153,11 @@
         <AiStudyDraft
           v-if="studyPlan"
           :plan="studyPlan"
+          :demo="isTestAccountSession()"
           :disabled="initStatus !== 'success' || isCurrentSessionRunning"
           @send="sendStudyPrompt"
-          @dismiss="emit('clear-study-plan')"
-          @open-source="emit('open-study-source', $event)"
+          @cancel="emit('clear-study-plan')"
+          @source="emit('open-study-source')"
         />
 
         <AiEmptyState

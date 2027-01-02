@@ -5,7 +5,7 @@
  * 会造成 anyOverlayOpen 永久为真从而禁用滑动手势，此处一并清理。）
  */
 import { computed, ref, watch } from 'vue'
-import { flushUiSettings, useUiSettings } from '../../../utils/ui_settings'
+import { flushUiSettings, useLiquidGlassState, useUiSettings } from '../../../utils/ui_settings'
 import { pushDebugLog } from '../../../utils/debug_logger'
 import { showToast } from '../../../utils/toast'
 import { t } from '../../../utils/app_i18n'
@@ -22,6 +22,7 @@ const normalizeConflictDisplayMode = (value: unknown): ScheduleConflictDisplayMo
 
 export const useScheduleMenu = () => {
   const uiSettings = useUiSettings()
+  const liquid = useLiquidGlassState()
 
   const showMenu = ref(false)
   const scheduleCourseCardStyle = ref(normalizeCourseCardStyle(uiSettings.scheduleCourseCardStyle))
@@ -91,6 +92,8 @@ export const useScheduleMenu = () => {
     } catch (error) {
       pushDebugLog('Schedule', 'Failed to read schedule style cache', 'warn', error)
     }
+    // 抽屉内的单选控件已经反馈了选择，不再用浮层盖住其他操作。
+    if (liquid.controls && showMenu.value) return
     // 组件卸载期 flush 会丢失样式；热刷新交给 courseCardRefreshNonce
     // #788：toast 文案经 t() 取词（事件回调内取词时机天然正确）
     const styleLabelMap: Record<string, string> = {
@@ -101,9 +104,14 @@ export const useScheduleMenu = () => {
     showToast(t('schedule.menu.styleToast').replace('{t}', styleLabelMap[nextStyle] || t('schedule.menu.styleModern')), 'success')
   }
 
+  // A specific search result can be hidden by either filter. Broaden the
+  // current week only, without changing how the user normally opens the tab.
+  const revealTargetWeek = () => { scheduleViewMode.value = 'all' }
+  const restoreViewMode = () => { scheduleViewMode.value = normalizeScheduleViewMode(uiSettings.scheduleViewMode) }
+
   const setScheduleViewMode = (value: unknown) => {
     const nextMode = normalizeScheduleViewMode(value)
-    if (scheduleViewMode.value === nextMode) return
+    if (scheduleViewMode.value === nextMode && uiSettings.scheduleViewMode === nextMode) return
     scheduleViewMode.value = nextMode
     uiSettings.scheduleViewMode = nextMode
     flushUiSettings()
@@ -121,6 +129,7 @@ export const useScheduleMenu = () => {
     uiSettings.scheduleConflictDisplayMode = nextMode
     flushUiSettings()
     pushDebugLog('Schedule', `Schedule conflict display switched: ${nextMode}`, 'info')
+    if (liquid.controls && showMenu.value) return
     const label =
       nextMode === 'merged'
         ? t('schedule.conflictDisplay.merged')
@@ -144,6 +153,8 @@ export const useScheduleMenu = () => {
     toggleMenu,
     setScheduleCourseCardStyle,
     setScheduleViewMode,
+    revealTargetWeek,
+    restoreViewMode,
     setScheduleConflictDisplayMode
   }
 }

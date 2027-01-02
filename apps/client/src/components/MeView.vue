@@ -383,11 +383,11 @@ onDeactivated(() => {
         <img class="logo-img" :src="appIconSmUrl" alt="HBUT" />
         <span class="header-title">Mini-HBUT</span>
       </div>
-      <span class="header-pill">{{ t('me.title') }}</span>
+      <span class="header-pill me-section-name">{{ t('me.title') }}</span>
     </header>
 
     <!-- Profile Card -->
-    <section v-if="isLoggedIn" class="profile-card">
+    <section v-if="isLoggedIn" class="profile-card" data-glass-skip>
       <div class="profile-avatar">
         <span class="material-symbols-outlined avatar-icon">person</span>
       </div>

@@ -1,55 +1,36 @@
-  <div class="settings-view">
-    <!-- Header -->
-    <header class="settings-page-header">
-      <button class="header-icon-btn" data-lg-touch="round" :aria-label="t('common.back')" @click="emit('back')">
-        <span class="material-symbols-outlined">arrow_back</span>
-      </button>
-      <h1 class="header-title">{{ t('settings.title') }}</h1>
-      <div class="header-spacer"></div>
-    </header>
+  <div ref="settingsRoot" class="settings-view">
+    <div class="settings-toolbar">
+      <header class="settings-page-header">
+        <button v-glass class="header-icon-btn" data-lg-touch="round" :aria-label="t('common.back')" @click="emit('back')">
+          <span class="material-symbols-outlined">arrow_back</span>
+        </button>
+        <h1 class="header-title">{{ t('settings.title') }}</h1>
+        <div class="header-spacer"></div>
+      </header>
 
-    <!-- Tabs -->
-    <div class="settings-tab-bar">
-      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'appearance' }" @click="activeTab = 'appearance'">
-        {{ t('settings.tab.appearance') }}
-      </button>
-      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'backend' }" @click="activeTab = 'backend'">
-        {{ t('settings.tab.backend') }}
-      </button>
-      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'security' }" @click="activeTab = 'security'">
-        {{ t('settings.tab.security') }}
-      </button>
-      <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'debug' }" @click="activeTab = 'debug'">
-        {{ t('settings.tab.debug') }}
-      </button>
+      <GlassChoices v-if="liquid.controls" v-model="activeTab" :label="t('settings.title')" :choices="sections"
+                    class="settings-tab-bar settings-choices" button-class="settings-tab-item" />
+      <div v-else class="settings-tab-bar">
+        <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'appearance' }" @click="activeTab = 'appearance'">
+          {{ t('settings.tab.appearance') }}
+        </button>
+        <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'backend' }" @click="activeTab = 'backend'">
+          {{ t('settings.tab.backend') }}
+        </button>
+        <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'security' }" @click="activeTab = 'security'">
+          {{ t('settings.tab.security') }}
+        </button>
+        <button class="settings-tab-item" data-lg-touch="segment" :class="{ active: activeTab === 'debug' }" @click="activeTab = 'debug'">
+          {{ t('settings.tab.debug') }}
+        </button>
+      </div>
     </div>
 
     <template v-if="activeTab === 'appearance'">
       <section class="settings-section glass-card theme-section" :aria-label="t('settings.theme.title')">
         <AppearanceThemePicker />
         <HomeLayoutPicker v-model="uiSettings.homeLayout" />
-        <!-- #757 三态外观：跟随系统 / 白天 / 夜间（沿用界面个性化的 chip 视觉） -->
-        <div class="option-group">
-          <label>{{ t('settings.theme.modeLabel') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in nightModeOptions"
-              :key="item.key"
-              class="option-chip"
-              :class="{ active: nightModePreference === item.key }"
-              :aria-pressed="nightModePreference === item.key"
-              @click="setNightMode(item.key)"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
-          <div v-if="uiSettings.preset === 'graphite_night'" class="theme-hint palette-override">
-            <span>{{ t('settings.theme.paletteOverride') }}</span>
-            <button type="button" @click="restoreDefaultPalette">{{ t('settings.theme.restorePalette') }}</button>
-          </div>
-          <p v-else class="theme-hint">{{ nightModeHint }}</p>
-        </div>
+        <AppearanceModePicker />
       </section>
 
       <section class="settings-section glass-card startup-page-section">
@@ -105,57 +86,18 @@
 
       <section class="settings-section glass-card">
         <h3>{{ t('settings.personalize.title') }}</h3>
-        <div class="option-group">
-          <label>{{ t('settings.personalize.nav.label') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in navStyleOptions"
-              :key="item.key"
-              class="option-chip"
-              :data-nav-option="item.key"
-              :aria-pressed="uiSettings.profile.navStyle === item.key"
-              :class="{ active: uiSettings.profile.navStyle === item.key }"
-              @click="setProfileOption('navStyle', item.key, t(item.labelKey))"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
-        </div>
-
-        <div class="option-group">
-          <label>{{ t('settings.personalize.density.label') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in densityOptions"
-              :key="item.key"
-              class="option-chip"
-              :data-density-option="item.key"
-              :aria-pressed="uiSettings.profile.density === item.key"
-              :class="{ active: uiSettings.profile.density === item.key }"
-              @click="setProfileOption('density', item.key, t(item.labelKey))"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
-        </div>
-
-        <div class="option-group">
-          <label>{{ t('settings.personalize.effects.label') }}</label>
-          <div class="chip-row">
-            <button
-              v-for="item in visualEffectsOptions"
-              :key="item.key"
-              class="option-chip"
-              :aria-pressed="uiSettings.visualEffects === item.key"
-              :class="{ active: uiSettings.visualEffects === item.key }"
-              @click="setVisualEffectsMode(item.key, t(item.labelKey))"
-            >
-              <strong>{{ t(item.labelKey) }}</strong>
-              <small>{{ t(item.descKey) }}</small>
-            </button>
-          </div>
+        <div v-for="row in preferences" :key="row.key" class="preference-row" :data-preference="row.key">
+          <span>{{ t(row.labelKey) }}</span>
+          <IOSSelect
+            glass value-only
+            :title="t(row.labelKey)"
+            :model-value="preferenceTarget(row)[row.key]"
+            @update:model-value="setPreference(row, $event)"
+          >
+            <option v-for="item in row.options" :key="item.key" :value="item.key" :data-description="t(item.descKey)">
+              {{ t(item.labelKey) }}
+            </option>
+          </IOSSelect>
         </div>
       </section>
 
@@ -290,7 +232,9 @@
             >
               {{ localOnlyModeEnabled ? t('settings.backend.localOnly.badgeLocal') : t('settings.backend.localOnly.badgeRemote') }}
             </span>
-            <button
+            <GlassSwitch v-if="liquid.controls" :checked="localOnlyModeEnabled"
+                         :label="t('settings.backend.localOnly.title')" @change="handleRemoteModeChanged" />
+            <button v-else
               type="button"
               class="toggle-switch"
               :class="{ checked: localOnlyModeEnabled }"
@@ -538,48 +482,3 @@
       </div>
     </div>
   </div>
-
-  <!-- Fullscreen Theme Transition Overlay -->
-  <Teleport to="body">
-    <div v-if="themeTransitioning" class="theme-fullscreen-overlay" :class="themeTransitionType">
-      <!-- Sky scene -->
-      <div class="theme-scene">
-        <!-- Horizon line -->
-        <div class="theme-horizon"></div>
-        <!-- To Light: Sun rises from left, Moon falls to right -->
-        <template v-if="themeTransitionType === 'to-light'">
-          <div class="theme-sun-anim">
-            <div class="sun-body">
-              <i class="fas fa-sun"></i>
-            </div>
-            <div class="sun-rays"></div>
-          </div>
-          <div class="theme-moon-fall">
-            <div class="moon-body" style="width:56px;height:56px;font-size:24px;">
-              <i class="fas fa-moon"></i>
-            </div>
-          </div>
-        </template>
-        <!-- To Dark: Moon rises from left, Sun falls to right -->
-        <template v-if="themeTransitionType === 'to-dark'">
-          <div class="theme-moon-anim">
-            <div class="moon-body">
-              <i class="fas fa-moon"></i>
-            </div>
-            <div class="moon-stars">
-              <span v-for="i in 12" :key="i" class="m-star" :style="{ '--delay': `${i * 0.08}s`, '--x': `${Math.random() * 100}%`, '--y': `${Math.random() * 60}%` }"></span>
-            </div>
-          </div>
-          <div class="theme-sun-fall">
-            <div class="sun-body" style="width:56px;height:56px;font-size:24px;">
-              <i class="fas fa-sun"></i>
-            </div>
-          </div>
-        </template>
-        <!-- Text -->
-        <div class="theme-transition-text">
-          {{ themeTransitionType === 'to-dark' ? t('settings.theme.overlay.dark') : t('settings.theme.overlay.light') }}
-        </div>
-      </div>
-    </div>
-  </Teleport>

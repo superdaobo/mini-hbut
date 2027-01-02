@@ -47,7 +47,9 @@ const resolveEffectiveVisualEffects = (
 
 type UiSettingsState = typeof SYSTEM_UI_SETTINGS
 
-const liquidState = reactive({ active: false, supported: false })
+// The chosen controls and the optical renderer have different lifetimes.
+// A power or accessibility change must not replace a focused dialog.
+const liquidState = reactive({ controls: false, active: false, supported: false })
 export const useLiquidGlassState = () => readonly(liquidState)
 
 export const resolveAppearance = (settings: UiSettingsState, probe?: DeviceCapabilityProbe) => {
@@ -344,6 +346,7 @@ const applyUiSettings = (settings: UiSettingsState) => {
   root.setAttribute('data-ui-effects', effectiveVisualEffects)
   root.setAttribute('data-ui-liquid', effectiveLiquidGlass)
   root.setAttribute('data-ui-liquid-supported', supported ? '1' : '0')
+  liquidState.controls = fullTheme
   liquidState.supported = supported
   liquidState.active = active
 

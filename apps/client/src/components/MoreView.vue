@@ -791,7 +791,7 @@ onMounted(async () => {
 
 <style scoped>
 .more-view {
-  padding-bottom: 80px;
+  padding-bottom: 12px;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 

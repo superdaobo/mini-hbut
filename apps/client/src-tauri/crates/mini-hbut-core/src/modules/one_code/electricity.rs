@@ -193,7 +193,17 @@ async fn fetch_smart_electricity_stats(
         .map(|usage| {
             let selected = !query.preferred.is_empty();
             let label = if selected { &query.label } else { &bound.name };
-            usage.into_response(label, selected)
+            let mut response = usage.into_response(label, selected);
+            // An exact floor lookup may resolve the requested meter to a
+            // different identifier. Keep both IDs so clients can distinguish a
+            // resolved alias from another meter or a stale bound-room reply.
+            if selected
+                && response["room_verify"] != query.preferred
+                && response["room_verify"] != query.alt
+            {
+                response["requested_room_verify"] = json!(query.preferred);
+            }
+            response
         });
     (bound, data)
 }

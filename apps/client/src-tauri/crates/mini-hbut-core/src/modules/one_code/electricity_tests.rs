@@ -234,3 +234,85 @@ async fn an_identified_index_can_contain_an_unnamed_meter() {
     assert_eq!(data["meter_verified"], false);
     assert_eq!(source.methods().len(), 1);
 }
+
+#[tokio::test]
+async fn empty_index_placeholders_allow_only_matching_readable_history() {
+    let source = Mock::new(|method, fields| {
+        assert_eq!(fields["roomverify"], SELECTED);
+        match method {
+            "h5_getstuindexpage" => Some(json!({"roomverify":SELECTED, "body": {
+                "weekuselist":[{"dayuse":null}], "monthuselist":[{"monthuse":"--"}]
+            }})),
+            "h5_getweekuselist" => Some(json!({"roomverify":PRIOR, "body":[{"dayuse":23}]})),
+            "getweekuselist" => {
+                Some(json!({"body":{"data":{"roomverify":PRIOR, "list":[{"value":98}]}}}))
+            }
+            "h5_getdayuselist" => Some(json!({"body":{"list":[{"room_verify":PRIOR,"dayuse":1}]}})),
+            "getdayuselist" => {
+                Some(json!({"data":{"dayUseList":[{"dayDate":"10-25","dayUse":0}]}}))
+            }
+            "h5_getmonthuselist" => Some(json!({"monthuselist":[{"value":-1}]})),
+            "getmonthuselist" => {
+                Some(json!({"body":{"monthUseList":[{"yearMonth":202610,"monthUse":22}]}}))
+            }
+            _ => panic!("unexpected call {method}"),
+        }
+    });
+    let Some(usage) = fetch_usage_for_room(&source, SELECTED).await else {
+        panic!("missing requested history");
+    };
+    let data = usage.into_response("", true);
+    assert_eq!(data["points"][0]["value"], 0);
+    assert_eq!(data["month_points"][0]["value"], 22);
+    assert_eq!(data["month_points"][0]["label"], "2026.10");
+    assert_eq!(data["meter_verified"], true);
+    assert_eq!(source.methods().len(), 7);
+}
+
+#[tokio::test]
+async fn a_malformed_list_does_not_shadow_valid_rows_or_a_better_module() {
+    let source = Mock::new(|method, _| {
+        assert_eq!(method, "h5_getstuindexpage");
+        Some(json!({"roomverify":SELECTED,"modList":[
+            {"roomverify":SELECTED,"weekuselist":[{"dayuse":"--"}], "dayUseList":[{"dayUse":1}], "monthUseList":[{"monthUse":2}]},
+            {"roomverify":SELECTED,"weekuselist":[{"roomVerify":PRIOR,"dayuse":33}], "monthuselist":[{"value":null}]}
+        ]}))
+    });
+    let Some(usage) = fetch_usage_for_room(&source, SELECTED).await else {
+        panic!("missing requested history");
+    };
+    let data = usage.into_response("", true);
+    assert_eq!(data["points"][0]["value"], 1);
+    assert_eq!(data["month_points"][0]["value"], 2);
+    assert_eq!(source.methods().len(), 1);
+}
+
+#[tokio::test]
+async fn without_index_only_explicitly_identified_direct_readings_are_accepted() {
+    let source = Mock::new(|method, fields| {
+        assert_eq!(fields["roomverify"], "room");
+        match method {
+            "h5_getstuindexpage" => None,
+            "h5_getweekuselist" => Some(json!([{"dayuse":12}])),
+            "h5_getmonthuselist" => Some(json!({"roomVerify":"room", "body":[{"monthuse":0}]})),
+            _ => panic!("unexpected call {method}"),
+        }
+    });
+    let Some(usage) = fetch_usage_for_room(&source, "room").await else {
+        panic!("missing requested history");
+    };
+    let data = usage.into_response("", true);
+    assert_eq!(data["points"], json!([]));
+    assert_eq!(data["month_points"][0]["value"], 0);
+    assert_eq!(source.methods().len(), 3);
+}
+
+#[tokio::test]
+async fn explicit_mismatch_does_not_trigger_direct_reads() {
+    let source = Mock::new(|method, _| {
+        assert_eq!(method, "h5_getstuindexpage");
+        Some(index(PRIOR))
+    });
+    assert!(fetch_usage_for_room(&source, "room").await.is_none());
+    assert_eq!(source.methods().len(), 1);
+}

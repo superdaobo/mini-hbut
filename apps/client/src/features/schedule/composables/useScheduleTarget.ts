@@ -58,8 +58,8 @@ export function useScheduleTarget(options: ScheduleTargetOptions) {
     const week = date ? resolveWeekOfToday(start, semester.totalWeeks.value, date) : 0
     clear()
     if (week && target) {
-      options.enterPersonalSchedule()
       semester.selectedWeek.value = week
+      options.enterPersonalSchedule()
       pending.value = { ...target, week }
     }
     options.consume()

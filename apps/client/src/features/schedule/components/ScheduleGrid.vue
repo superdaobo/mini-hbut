@@ -453,6 +453,7 @@ const openExamDetail = (raw) => {
                 `course-card--${scheduleCourseCardStyle}`,
                 { conflict: course.is_conflict },
                 { 'course-card--single-period': isSinglePeriodCourse(course) },
+                { 'course-card--custom': course.is_custom },
                 { 'widget-highlight': isWidgetHighlighted(course, day) }
               ]"
               :style="[getCourseStyle(course), courseLaneStyle(course, day)]"
@@ -641,7 +642,7 @@ const openExamDetail = (raw) => {
   align-items: stretch;
   overflow-y: auto;
   min-height: 0;
-  padding-bottom: var(--schedule-bottom-gap);
+  /* 时间轴和课程列的最小高度已经包含底栏安全区，滚动外框不再重复预留。 */
   box-sizing: border-box;
   position: relative;
   background: #ffffff;

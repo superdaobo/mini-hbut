@@ -2,28 +2,44 @@
 
 use serde_json::{json, Value};
 
+fn reading<'a>(row: &'a Value, keys: &[&str]) -> Option<&'a Value> {
+    keys.iter().filter_map(|key| row.get(key)).find(|v| {
+        let value = v.as_f64().or_else(|| {
+            let raw = v.as_str()?.trim();
+            if raw.contains(['e', 'E']) {
+                return None;
+            }
+            raw.parse::<f64>().ok()
+        });
+        value.is_some_and(|n| n.is_finite() && n >= 0.0)
+    })
+}
+
+// The gateway must use the same definition of a usable reading as the chart.
+// A placeholder in the first field must not hide a later reading (including 0).
+pub fn day_usage_value(row: &Value) -> Option<&Value> {
+    reading(
+        row,
+        &["dayuse", "dayUse", "use", "yl", "value", "used", "power"],
+    )
+}
+
+pub fn month_usage_value(row: &Value) -> Option<&Value> {
+    reading(row, &["monthuse", "monthUse", "use", "yl", "value"])
+}
+
 /// 学校日用电明细的字段名存在多个版本，统一为前端图表数据。
 pub fn map_day_points(week: &[Value]) -> Vec<Value> {
     week.iter()
         .enumerate()
         .map(|(i, p)| {
-            let label = p
-                .get("date")
-                .or_else(|| p.get("daydate"))
-                .or_else(|| p.get("rq"))
-                .or_else(|| p.get("time"))
-                .or_else(|| p.get("day"))
+            let label = ["date", "daydate", "dayDate", "rq", "time", "day"]
+                .iter()
+                .filter_map(|key| p.get(key))
+                .find(|v| v.is_number() || v.as_str().is_some_and(|s| !s.trim().is_empty()))
                 .cloned()
                 .unwrap_or_else(|| json!(format!("D{}", i + 1)));
-            let value = p
-                .get("dayuse")
-                .or_else(|| p.get("use"))
-                .or_else(|| p.get("yl"))
-                .or_else(|| p.get("value"))
-                .or_else(|| p.get("used"))
-                .or_else(|| p.get("power"))
-                .cloned()
-                .unwrap_or(Value::Null);
+            let value = day_usage_value(p);
             json!({
                 "label": label,
                 "date": label,
@@ -66,15 +82,6 @@ fn months_before(year: i32, month: u32, back: i32) -> (i32, u32) {
     (y, m as u32)
 }
 
-fn month_entry_value(p: &Value) -> Value {
-    p.get("monthuse")
-        .or_else(|| p.get("use"))
-        .or_else(|| p.get("yl"))
-        .or_else(|| p.get("value"))
-        .cloned()
-        .unwrap_or(Value::Null)
-}
-
 fn month_points_with_labels(month: &[Value], labels: &[(i32, u32)]) -> Vec<Value> {
     month
         .iter()
@@ -82,7 +89,7 @@ fn month_points_with_labels(month: &[Value], labels: &[(i32, u32)]) -> Vec<Value
         .map(|(p, (year, mon))| {
             json!({
                 "label": format!("{}.{:02}", year, mon),
-                "value": month_entry_value(p),
+                "value": month_usage_value(p),
                 "unit": "度"
             })
         })
@@ -104,12 +111,14 @@ pub fn normalize_month_entries(
     let parsed: Option<Vec<_>> = month
         .iter()
         .map(|point| {
-            let label = point
-                .get("yearmonth")
-                .or_else(|| point.get("month"))
-                .or_else(|| point.get("rq"))?
-                .as_str()?;
-            parse_month_label(label)
+            ["yearmonth", "yearMonth", "month", "rq"]
+                .iter()
+                .filter_map(|key| point.get(key))
+                .find_map(|v| match v {
+                    Value::String(s) => parse_month_label(s),
+                    Value::Number(n) => parse_month_label(&n.to_string()),
+                    _ => None,
+                })
         })
         .collect();
     // 严格递增已排除重复，无需额外构造哈希集合。
@@ -242,6 +251,31 @@ mod tests {
         assert_eq!(points[0]["value"], 0);
         assert_eq!(points[1]["date"], "10-21");
         assert_eq!(points[1]["value"], 4.5);
+    }
+
+    #[test]
+    fn invalid_placeholders_do_not_mask_alternate_fields_or_real_zeroes() {
+        let days = map_day_points(&[
+            json!({"date":"", "dayDate":"12-01", "dayuse":null, "dayUse":"0.5"}),
+            json!({"dayuse":-1, "use":"", "yl":0, "value":5}),
+            json!({"dayuse":"NaN", "value":"1e2", "yl":"--"}),
+        ]);
+        assert_eq!(days[0]["label"], "12-01");
+        assert_eq!(days[0]["value"], "0.5");
+        assert_eq!(days[1]["value"], 0);
+        assert!(days[2]["value"].is_null());
+        let (months, source) = normalize_month_entries(
+            &[
+                json!({"yearmonth":202609, "monthuse":"", "monthUse":0}),
+                json!({"yearmonth":null, "yearMonth":"2026-10", "monthuse":null, "value":"3.25"}),
+            ],
+            2026,
+            12,
+        );
+        assert_eq!(source, "server");
+        assert_eq!(months[0]["label"], "2026.09");
+        assert_eq!(months[0]["value"], 0);
+        assert_eq!(months[1]["value"], "3.25");
     }
 
     #[test]

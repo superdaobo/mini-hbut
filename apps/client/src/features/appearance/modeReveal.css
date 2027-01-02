@@ -1,0 +1,106 @@
+/* 粒子在最上方，雾只柔化新旧页面交界处。所有图层都不拦截输入。 */
+.mode-wave, .mode-mist {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.mode-wave { view-transition-name: hbut-mode-wave; }
+.mode-mist { view-transition-name: hbut-mode-mist; }
+
+@property --hbut-mode-radius {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --hbut-mode-progress {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+/* 旧画面逐渐镂空，新页面保持可交互。把新页面也捕获会导致整屏无法点按。 */
+html[data-mode-reveal] { view-transition-name: none; }
+html[data-mode-reveal]::view-transition { pointer-events: none; }
+html[data-mode-reveal]::view-transition-group(root),
+html[data-mode-reveal]::view-transition-group(hbut-mode-wave),
+html[data-mode-reveal]::view-transition-image-pair(hbut-mode-wave),
+html[data-mode-reveal]::view-transition-new(hbut-mode-wave),
+html[data-mode-reveal]::view-transition-new(hbut-mode-mist) {
+  animation: none;
+  mix-blend-mode: normal;
+  pointer-events: none;
+}
+html[data-mode-reveal]::view-transition-group(hbut-mode-wave) { z-index: 2; }
+
+html[data-mode-reveal]::view-transition-old(root),
+html[data-mode-reveal]::view-transition-group(hbut-mode-mist) {
+  mix-blend-mode: normal;
+  animation: mode-spread calc(1170ms * var(--ui-motion-scale, 1)) var(--mode-curve) both;
+  --r: var(--hbut-mode-radius);
+  --w: var(--mode-band);
+  --a: var(--hbut-mode-progress);
+  --wave: radial-gradient(circle at var(--mode-origin),
+    rgb(0 0 0 / calc(1 - var(--a))) calc(var(--r) - var(--w)),
+    rgb(0 0 0 / calc(1 - var(--a) * .86)) calc(var(--r) - var(--w) * .44),
+    rgb(0 0 0 / calc(1 - var(--a) * .2)) calc(var(--r) + var(--w) * .44),
+    #000 calc(var(--r) + var(--w)));
+  -webkit-mask-image: var(--wave);
+  mask-image: var(--wave);
+}
+
+html[data-mode-reveal]::view-transition-group(hbut-mode-mist) {
+  z-index: 1;
+  opacity: var(--a);
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+  --wave: radial-gradient(circle at var(--mode-origin),
+    transparent calc(var(--r) - var(--w) * .96), #000 calc(var(--r) - var(--w) * .19),
+    #000 calc(var(--r) + var(--w) * .12), transparent calc(var(--r) + var(--w) * .68));
+}
+
+/* 四核和省电路径仍有光点与雾，省去随波扫过屏幕边缘的两层阴影。 */
+html[data-mode-reveal]:not([data-mode-reveal='compact'])::view-transition-group(hbut-mode-mist) {
+  box-shadow: inset 0 0 6px #9bd9ff92, inset 0 0 32px #1872ec87;
+}
+
+/* Android WebView repaints both full-screen masks on every change of radius.
+   Keep the old snapshot on the compositor. The existing particle canvas
+   carries the moving colour front, with the live controls still clickable. */
+html[data-mode-reveal='composite']::view-transition-old(root),
+html[data-mode-reveal='composite']::view-transition-group(hbut-mode-mist) {
+  -webkit-mask-image: none;
+  mask-image: none;
+  animation-name: mode-blend;
+}
+html[data-mode-reveal='composite']::view-transition-group(hbut-mode-mist) {
+  animation-name: mode-haze;
+}
+@keyframes mode-blend {
+  from { opacity: 1; }
+  88%, 100% { opacity: 0; }
+}
+@keyframes mode-haze {
+  0%, 88%, 100% { opacity: 0; }
+  43% { opacity: .25; }
+}
+
+@keyframes mode-spread {
+  from { --hbut-mode-radius: var(--mode-seed); --hbut-mode-progress: 0; }
+  16% { --hbut-mode-progress: 1; }
+  to { --hbut-mode-radius: var(--mode-end); --hbut-mode-progress: 1; }
+}
+
+/* 两幅画面围绕同一个选项同步轻弹。只做合成缩放，选项中心和滚动位置保持不变。 */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ui-liquid='on'][data-mode-reveal]::view-transition-group(root),
+  html[data-ui-liquid='on'][data-mode-reveal] .app-viewport {
+    transform-origin: var(--mode-origin);
+    animation: mode-recoil calc(760ms * var(--ui-motion-scale, 1)) cubic-bezier(.3,.1,.23,1);
+  }
+}
+@keyframes mode-recoil {
+  0%, 66%, 100% { scale: 1; }
+  21% { scale: 1.034; }
+  80% { scale: 1.005; }
+}

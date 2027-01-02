@@ -273,7 +273,7 @@ export const runUsageStatsUpload = async ({
     return { success: false, error: '隐私协议未同意，已阻断 usage 上传' }
   }
   // 合规 guest/demo 禁用；真实登录允许
-  if (shouldApplyAppStoreRestrictions() || isTestAccountSession()) {
+  if (import.meta.env.VITE_WEBSITE_DEMO === '1' || shouldApplyAppStoreRestrictions() || isTestAccountSession()) {
     return { success: false, error: 'usage 上传已在当前合规收紧会话/演示会话禁用' }
   }
   const sid = toSafeText(studentId)
@@ -346,7 +346,7 @@ export const sendUsageHeartbeat = async ({
   if (!isBackgroundNetworkAllowed()) {
     return { success: false, error: '隐私协议未同意，已阻断 usage heartbeat' }
   }
-  if (shouldApplyAppStoreRestrictions() || isTestAccountSession()) {
+  if (import.meta.env.VITE_WEBSITE_DEMO === '1' || shouldApplyAppStoreRestrictions() || isTestAccountSession()) {
     return { success: false, error: 'usage heartbeat 已在当前合规收紧会话/演示会话禁用' }
   }
   const sid = toSafeText(studentId)

@@ -4,9 +4,39 @@ const cases = [
   ['.home-weather-pill', '.weather-detail-panel'],
   ['.home-bell', '.home-notice-panel'],
   ['.home-search-pill', '.home-search-sheet'],
-  ['.agenda-moment', '.t-modal__container'],
+  ['.agenda-moment', '.glass-detail-panel'],
   ['.home-edit-shortcuts', '.quick-entry-editor-panel']
 ]
+
+async function pullSheet(page, panel, distance, cancel) {
+  const grip = panel.locator('.glass-sheet-grip')
+  const box = await grip.boundingBox()
+  assert.ok(box?.height > 0)
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  const top = (await panel.boundingBox()).y
+  if (cancel) {
+    const session = await page.context().newCDPSession(page)
+    try {
+      const touch = (type, dy) => session.send('Input.dispatchTouchEvent', {
+        type, touchPoints: dy == null ? [] : [{ x, y: y + dy }]
+      })
+      await touch('touchStart', 0)
+      await touch('touchMove', distance / 2)
+      await touch('touchMove', distance)
+      assert.ok((await panel.boundingBox()).y > top + 12)
+      await touch('touchCancel')
+    } finally {
+      await session.detach()
+    }
+  } else {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y + distance, { steps: 5 })
+    assert.ok((await panel.boundingBox()).y > top + 10)
+    await page.mouse.up()
+  }
+}
 
 // A transparent overlay is allowed to dim the scene, but its content sheet
 // must be legible and a disallowed blur must not survive on nested controls.
@@ -22,7 +52,9 @@ export async function verifyOverlays({ page, $, shot, settle, checkFit }, opaque
   await settle()
   const dark = await $('html').evaluate(n => n.classList.contains('dark'))
   const size = page.viewportSize()
-  for (const [triggerSelector, selector] of cases) {
+  for (const [triggerSelector, expected] of cases) {
+    const selector = expected === '.glass-detail-panel' && !(await $('html[data-ui-appearance="liquid-glass"]').count())
+      ? '.t-modal__container' : expected
     const trigger = $(triggerSelector)
     const panel = $(selector)
     await trigger.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
@@ -37,7 +69,7 @@ export async function verifyOverlays({ page, $, shot, settle, checkFit }, opaque
     const last = selector === '.quick-entry-editor-panel' ? await $('.quick-entry-save').boundingBox() : bounds
     assert.ok(last.y + last.height <= size.height - bottom + 1, selector + ' bottom inset ' + JSON.stringify(last))
     const state = await panel.evaluate(node => {
-      const style = getComputedStyle(node)
+      const style = getComputedStyle(node.querySelector('.glass-moving-rim') ?? node)
       const overlay = node.parentElement
       return {
         fill: style.backgroundImage === 'none' ? style.backgroundColor : style.backgroundImage,
@@ -64,6 +96,13 @@ export async function verifyOverlays({ page, $, shot, settle, checkFit }, opaque
       await body.evaluate(el => { el.scrollTop = 0 })
     }
     if (!opaque) await shot('overlay-' + (dark ? 'dark-' : 'light-') + selector.slice(1))
+    const glass = panel.locator('.glass-sheet-grip')
+    if (await glass.count()) {
+      assert.equal(await panel.locator('.glass-sheet-optic').count(), 1)
+      await pullSheet(page, panel, dark ? 125 : 22, dark)
+      await settle()
+      assert.ok(Math.abs((await panel.boundingBox()).y - bounds.y) < 1, 'Cancelled pull did not settle')
+    }
     for (const key of ['Shift+Tab', 'Tab', 'Tab']) {
       await page.keyboard.press(key)
       assert.ok(await focusInside(panel), selector + ' leaked ' + key)
@@ -73,7 +112,8 @@ export async function verifyOverlays({ page, $, shot, settle, checkFit }, opaque
     await page.mouse.wheel(0, y > 0 ? -550 : 550)
     await settle()
     assert.equal(await shell.evaluate(el => el.scrollTop), y, 'Scroll passed through ' + selector)
-    await page.keyboard.press('Escape')
+    if (dark && await glass.count()) await pullSheet(page, panel, 132, false)
+    else await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'hidden' })
     await settle()
     assert.ok(await trigger.evaluate(el => el === document.activeElement), selector + ' did not restore focus')

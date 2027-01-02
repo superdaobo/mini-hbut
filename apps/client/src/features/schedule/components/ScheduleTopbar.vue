@@ -5,8 +5,10 @@
  * #788 i18n：文案经 useI18n 响应式取词。
  */
 import { useI18n } from '../../../utils/app_i18n'
+import { useGlassSurface } from '../../appearance/glass/useGlassKit'
 
 defineProps({
+  menuOpen: Boolean,
   semester: { type: String, default: '' },
   selectedWeek: { type: Number, default: 0 },
   totalWeeks: { type: Number, default: 25 },
@@ -15,11 +17,13 @@ const emit = defineEmits(['update:selectedWeek', 'toggle-menu'])
 
 // 响应式 t：语言切换后顶栏文案即时生效
 const { t } = useI18n()
+const vGlass = useGlassSurface()
 </script>
 
 <template>
   <div class="schedule-topbar">
-    <button class="menu-btn btn-ripple" data-lg-touch="round" @click="emit('toggle-menu')" :aria-label="t('schedule.topbar.openMenu')">
+    <button v-glass type="button" class="menu-btn btn-ripple" data-lg-touch="round" @click="emit('toggle-menu')"
+            aria-haspopup="dialog" :aria-expanded="menuOpen" :aria-label="t('schedule.topbar.openMenu')">
       <span class="material-symbols-outlined menu-icon">menu</span>
     </button>
     <div class="topbar-center">
@@ -28,7 +32,8 @@ const { t } = useI18n()
     </div>
     <div class="topbar-right">
       <div class="week-selector">
-        <IOSSelect :model-value="selectedWeek" @update:model-value="emit('update:selectedWeek', $event)">
+        <IOSSelect glass value-grid :title="t('schedule.topbar.weekPlaceholder')" :model-value="selectedWeek"
+                   @update:model-value="emit('update:selectedWeek', $event)">
           <option disabled :value="0">{{ t('schedule.topbar.weekPlaceholder') }}</option>
           <option v-for="w in totalWeeks" :key="w" :value="w">{{ t('schedule.topbar.weekOption').replace('{n}', String(w)) }}</option>
         </IOSSelect>

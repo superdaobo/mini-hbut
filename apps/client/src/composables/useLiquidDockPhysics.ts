@@ -1,14 +1,12 @@
 import { ref, watch, type Ref } from 'vue'
+import { MAIN_TABS } from '../navigation/app_navigation'
 
-export const LIQUID_TAB_KEYS = ['home', 'schedule', 'notifications', 'me'] as const
+export const LIQUID_TAB_KEYS = MAIN_TABS
 export type LiquidTabKey = (typeof LIQUID_TAB_KEYS)[number]
 
-const TAB_INDEX_MAP: Record<string, number> = {
-  home: 0,
-  schedule: 1,
-  notifications: 2,
-  me: 3
-}
+const lastTab = LIQUID_TAB_KEYS.length - 1
+const tabIndex = (key: string) => Math.max(0, LIQUID_TAB_KEYS.indexOf(key as LiquidTabKey))
+const minLiftMs = 220
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -41,17 +39,19 @@ function spring(omega: number, dampingRatio: number) {
   }
 }
 
+// Use GlassTabBar's landing and lift periods for taps. Keep a short,
+// critically damped response under the finger on the native CSS path.
 const followTouch = spring(88, 1)
-const approachTab = spring(21, .8)
-const settleTab = spring(18, .78)
+const settleTab = spring(2 * Math.PI / .4, .85)
+const liftLens = spring(2 * Math.PI / .25, 1)
 const lensShape = spring(22, .74)
 const dockShape = spring(17, .76)
 
 /**
  * 底栏阻尼弹簧与拖动反馈。
  * - 按下即刻抬起水滴透镜并让外层玻璃 Dock 轻柔鼓起；
- * - 拖动期间根据真实水平速度 vx 驱动水滴「拉长/压扁 + 微倾」以及外层 Dock 的弹性跟随/边缘橡皮筋拉扯；
- * - 滑过不同 Tab 时，实时暴露 `hoveredTabIndex` 让下方图标随透镜轻柔放大；
+ * - 速度决定透镜的伸缩，位置与抬升量连续控制图标和文字的放大区域；
+ * - hoveredTabIndex 只做命中反馈，经过标签时不触发切页；
  * - 松手或点击切换时以阻尼弹簧平滑过冲回弹，静止后立刻停掉 rAF（空闲零功耗）。
  */
 export const useLiquidDockPhysics = (options: {
@@ -65,7 +65,7 @@ export const useLiquidDockPhysics = (options: {
   const isDragging = ref(false)
   const hoveredTabIndex = ref<number | null>(null)
 
-  const getActiveIndex = () => TAB_INDEX_MAP[String(activeTab.value || 'home')] ?? 0
+  const getActiveIndex = () => tabIndex(activeTab.value)
 
   // 连续弹簧状态（直接写 DOM CSS 变量，零 Vue 响应式每帧重渲染开销）
   let pos = getActiveIndex()
@@ -89,6 +89,8 @@ export const useLiquidDockPhysics = (options: {
   let contactY = 0
   let pressLift = 0
   let velLift = 0
+  let liftUntil = 0
+  let keyTarget: LiquidTabKey | null = null
 
   let pointerActive = false
   let handledPress = false
@@ -103,7 +105,7 @@ export const useLiquidDockPhysics = (options: {
 
   let rafId = 0
   let lastTick = 0
-  let bounds: { left: number; width: number; viewport: number; minY: number; maxY: number } | null = null
+  let bounds: { left: number; width: number; pad: number; viewport: number; minY: number; maxY: number } | null = null
   let styledElement: HTMLElement | null = null
   const previous = new Map<string, string>()
 
@@ -126,7 +128,7 @@ export const useLiquidDockPhysics = (options: {
     write(el, '--lg-pill-x', pos.toFixed(4))
     write(el, '--lg-pill-sx', scaleX.toFixed(4))
     write(el, '--lg-pill-sy', scaleY.toFixed(4))
-    write(el, '--lg-pill-lift', pressLift.toFixed(4))
+    write(el, '--lg-pill-lift', clamp(pressLift, 0, 1).toFixed(4))
     write(el, '--lg-dock-tx', `${dockShiftX.toFixed(2)}px`)
     write(el, '--lg-dock-sx', dockScaleX.toFixed(4))
     write(el, '--lg-dock-sy', dockScaleY.toFixed(4))
@@ -134,16 +136,19 @@ export const useLiquidDockPhysics = (options: {
     // 外层亮边追踪整条底栏的触点，内层高光相对透镜本身计算，转向时有少量滞后。
     const light = clamp(43 + contactX * 55 - vel * 1.85, 10, 90)
     write(el, '--lg-lens-light', `${light.toFixed(1)}%`)
+    write(el, '--lg-glint-y', `${(50 + contactY * 46).toFixed(1)}%`)
     write(el, '--lg-lens-y', `${(contactY * pressLift * 1.6).toFixed(2)}px`)
   }
 
   // 测量手势开始时的槽位。形变后的包围框不应成为下一帧的输入。
   const measure = (el: HTMLElement) => {
     const rect = el.getBoundingClientRect()
+    // 连续点按时前一次弹簧尚未停下。以静止坐标命中，避免从外沿开始拖动时跳格。
+    const width = rect.width / dockScaleX
     const margin = clamp(rect.height * 0.25, 12, 22)
     bounds = {
-      left: rect.left, width: rect.width, viewport: window.innerWidth,
-      minY: rect.top - margin, maxY: rect.bottom + margin
+      left: rect.left + (rect.width - width) / 2 - dockShiftX, width, viewport: window.innerWidth,
+      pad: 6 + (el.clientLeft || 0), minY: rect.top - margin, maxY: rect.bottom + margin
     }
     return bounds
   }
@@ -152,11 +157,11 @@ export const useLiquidDockPhysics = (options: {
     const el = tabBarRef.value
     if (!el) return { raw: pos, clamped: pos, ratio: 0.5, tabWidth: 84 }
     const rect = bounds?.viewport === window.innerWidth ? bounds : measure(el)
-    const pad = 6
+    const { pad } = rect
     const usable = Math.max(1, rect.width - pad * 2)
     const ratio = (clientX - rect.left - pad) / usable
     const raw = ratio * LIQUID_TAB_KEYS.length - 0.5
-    return { raw, clamped: clamp(raw, 0, 3), ratio: clamp(ratio, 0, 1), tabWidth: Math.max(40, usable / LIQUID_TAB_KEYS.length) }
+    return { raw, clamped: clamp(raw, 0, lastTab), ratio: clamp(ratio, 0, 1), tabWidth: Math.max(40, usable / LIQUID_TAB_KEYS.length) }
   }
 
   const tick = (now: number) => {
@@ -164,35 +169,34 @@ export const useLiquidDockPhysics = (options: {
     lastTick = now
 
     if (pointerActive) {
-      // 手指按住/拖动期间：水滴严格在 [0, 3] 槽内跟手，速度驱动果冻拉伸，靠端壁自动收敛不穿框
+      // 透镜中心始终位于首尾标签之间，靠两端减小惯性拉伸。
       ;[pos, vel] = dragMoved
         ? followTouch(pos, vel, targetPos, dt)
-        : approachTab(pos, vel, targetPos, dt)
-      pos = clamp(pos, 0, 3)
+        : settleTab(pos, vel, targetPos, dt)
+      pos = clamp(pos, 0, lastTab)
 
       const speed = Math.min(16, Math.abs(vel) + Math.abs(pointerVel) * 0.4)
-      // 越靠近左右端壁（0 或 3），横向扩张越克制，确保水滴 100% 贴合在内框里
-      const edgeClearance = Math.min(pos, 3 - pos)
+      const edgeClearance = Math.min(pos, lastTab - pos)
       const edgeFactor = clamp(edgeClearance / 0.35, 0, 1)
       const stretch = Math.min(0.16, speed * 0.016) * (0.35 + 0.65 * edgeFactor)
       const wallPress = Math.min(0.08, Math.abs(rawOverEdge) * 0.16)
 
       const targetSX = 1.02 + stretch - wallPress
-      const targetSY = 1.04 - stretch * 0.38 + wallPress * 0.3
+      const targetSY = 1.04 - stretch * .68 + wallPress * .35
       ;[scaleX, velSX] = lensShape(scaleX, velSX, targetSX, dt)
       ;[scaleY, velSY] = lensShape(scaleY, velSY, targetSY, dt)
-      ;[pressLift, velLift] = lensShape(pressLift, velLift, 1, dt)
+      ;[pressLift, velLift] = liftLens(pressLift, velLift, 1, dt)
 
       // 越界拖曳时的橡皮筋拉扯统一由整个外层玻璃 Dock 承载，且按真实屏幕剩余边距硬限幅，绝不碰边/出屏
       const dockW = Math.max(200, bounds?.width || 340)
-      const sideMargin = bounds ? Math.max(0, (bounds.viewport - dockW) / 2) : 16
-      const safeGutter = 4
+      const sideMargin = bounds ? Math.max(0, Math.min(bounds.left, bounds.viewport - bounds.left - dockW)) : 16
+      const safeGutter = 7
       const maxScaleDelta = Math.min(0.026, Math.max(0, ((sideMargin - safeGutter) * 0.45 * 2) / dockW))
       const dockOver = rubberBand(rawOverEdge, 0, 0, 0.75)
       const targetDockSX = 1 + Math.min(maxScaleDelta, 0.010 + Math.abs(dockOver) * 0.024 + stretch * 0.02)
       const scaleHalfGrow = ((targetDockSX - 1) * dockW) / 2
       const maxShift = Math.max(0, sideMargin - scaleHalfGrow - safeGutter)
-      const dockPull = clamp(dockOver * 8 + clamp(vel, -8, 8) * 0.25, -maxShift, maxShift)
+      const dockPull = clamp(dockOver * 16 + clamp(vel, -8, 8) * 0.25, -maxShift, maxShift)
       const targetDockSY = 1.016 - Math.min(0.018, Math.abs(dockOver) * 0.03)
       ;[dockShiftX, velDockX] = dockShape(dockShiftX, velDockX, dockPull, dt)
       ;[dockScaleX, velDockSX] = dockShape(dockScaleX, velDockSX, targetDockSX, dt)
@@ -222,31 +226,30 @@ export const useLiquidDockPhysics = (options: {
     contactY *= fade
     glintX = 50 + (glintX - 50) * fade
 
-    // 松手 / 点击切换后的阻尼弹簧飞行与果冻回弹（同样严格不出左右端壁）
+    // 松手时选择立即生效。快速轻点也要让透镜完成抬升，然后才落回轨道。
     ;[pos, vel] = settleTab(pos, vel, targetPos, dt)
-    pos = clamp(pos, 0, 3)
+    pos = clamp(pos, 0, lastTab)
 
     const flySpeed = Math.min(16, Math.abs(vel))
-    const edgeClearance = Math.min(pos, 3 - pos)
+    const edgeClearance = Math.min(pos, lastTab - pos)
     const edgeFactor = clamp(edgeClearance / 0.35, 0, 1)
     const flyStretch = Math.min(0.16, flySpeed * 0.018) * (0.3 + 0.7 * edgeFactor)
     const dist = Math.abs(targetPos - pos)
-    const inFlight = dist > 0.04 || flySpeed > 0.35
-
-    const targetSX = inFlight ? 1.02 + flyStretch : 1
-    const targetSY = inFlight ? 1.02 - flyStretch * 0.38 : 1
-    const targetLift = inFlight ? Math.min(1, 0.55 + dist * 0.9) : 0
+    const raised = isLiquidEngaged.value && (now < liftUntil || dist > .085 || flySpeed > 1.35)
+    const targetSX = raised ? 1.02 + flyStretch : 1
+    const targetSY = raised ? 1.04 - flyStretch * .68 : 1
+    const targetLift = raised ? 1 : 0
 
     ;[scaleX, velSX] = lensShape(scaleX, velSX, targetSX, dt)
     ;[scaleY, velSY] = lensShape(scaleY, velSY, targetSY, dt)
-    ;[pressLift, velLift] = lensShape(pressLift, velLift, targetLift, dt)
+    ;[pressLift, velLift] = liftLens(pressLift, velLift, targetLift, dt)
     ;[dockShiftX, velDockX] = dockShape(dockShiftX, velDockX, 0, dt)
     ;[dockScaleX, velDockSX] = dockShape(dockScaleX, velDockSX, 1, dt)
     ;[dockScaleY, velDockSY] = dockShape(dockScaleY, velDockSY, 1, dt)
 
     applyVarsToDom()
 
-    const settled =
+    const settled = !raised &&
       Math.abs(targetPos - pos) < 0.0015 &&
       Math.abs(vel) < 0.004 &&
       Math.abs(scaleX - 1) < 0.002 &&
@@ -314,6 +317,7 @@ export const useLiquidDockPhysics = (options: {
 
   function cancelPress() {
     if (!pointerActive) return
+    liftUntil = 0
     releasePress()
     targetPos = getActiveIndex()
     vel *= 0.25
@@ -321,7 +325,7 @@ export const useLiquidDockPhysics = (options: {
   }
 
   function updateContact(raw: number, ratio: number, clientY: number) {
-    glintX = 6 + ratio * 88
+    glintX = 2 + ratio * 96
     contactX = clamp(raw - targetPos, -.5, .5)
     if (bounds) {
       const center = (bounds.minY + bounds.maxY) / 2
@@ -340,9 +344,11 @@ export const useLiquidDockPhysics = (options: {
     handledPress = true
     dragStartX = lastPointerX = event.clientX
     lastPointerTime = performance.now()
+    liftUntil = lastPointerTime + minLiftMs
+    keyTarget = null
     measure(el)
     const { raw, ratio } = resolveRawTabFloat(event.clientX)
-    targetPos = clamp(Math.round(raw), 0, 3)
+    targetPos = clamp(Math.round(raw), 0, lastTab)
     updateContact(raw, ratio, event.clientY)
     hoveredTabIndex.value = targetPos
     isLiquidEngaged.value = true
@@ -383,7 +389,7 @@ export const useLiquidDockPhysics = (options: {
     if (dragMoved) {
       const speed = clamp((dx / tabWidth) / (dtMs / 1000), -20, 20)
       pointerVel += (speed - pointerVel) * (1 - Math.exp(-dtMs / 16))
-      rawOverEdge = raw < 0 ? raw : raw > 3 ? raw - 3 : 0
+      rawOverEdge = raw - clamp(raw, -.5, lastTab + .5)
       targetPos = clamped
       hoveredTabIndex.value = Math.round(clamped)
     }
@@ -418,15 +424,44 @@ export const useLiquidDockPhysics = (options: {
     event.stopPropagation()
   }
 
-  // 外部触发 Tab 变化（点击按钮或程序导航）时，同样以弹簧水滴滑过去
+  // 保留原生 Tab、Enter 和读屏点击。方向键只滑动选中标记，无需模拟手指抬起。
+  const onTabKeyDown = (event: KeyboardEvent, index: number) => {
+    if (pointerActive || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !isLiquidEnabled()) return
+    let next: number
+    switch (event.key) {
+      case 'ArrowLeft': next = index === 0 ? lastTab : index - 1; break
+      case 'ArrowRight': next = index === lastTab ? 0 : index + 1; break
+      case 'Home': next = 0; break
+      case 'End': next = lastTab; break
+      default: return
+    }
+    event.preventDefault()
+    const key = LIQUID_TAB_KEYS[next]
+    if (key !== activeTab.value) {
+      keyTarget = key
+      onSelectTab(key)
+    }
+    // 页面导航会清掉原页面的焦点。切换后再定位，方向键才能连续使用。
+    tabBarRef.value?.querySelectorAll<HTMLButtonElement>('.tab-item')[next]?.focus({ preventScroll: true })
+  }
+
   watch(activeTab, (next, prev) => {
-    const nextIdx = TAB_INDEX_MAP[String(next || 'home')] ?? 0
+    const nextIdx = tabIndex(next)
+    const fromKey = next === keyTarget
+    keyTarget = null
     if (pointerActive) cancelPress()
     const isNewTarget = nextIdx !== targetPos
     targetPos = nextIdx
-    if (!prev || next === prev || !isLiquidEnabled()) {
+    // This watcher outlives the fallback dock. Never start its spring while
+    // the live glass bar owns the gesture, or Vue swaps the focused bar out.
+    if (!tabBarRef.value || !prev || next === prev || !isLiquidEnabled()) {
       pos = nextIdx
       applyVarsToDom()
+      return
+    }
+    if (fromKey) {
+      liftUntil = 0
+      ensureLoop()
       return
     }
     // 松手已经启动回弹，路由更新不能再叠加一次冲量。
@@ -437,7 +472,7 @@ export const useLiquidDockPhysics = (options: {
       velDockX += dir * 32
     }
     isLiquidEngaged.value = true
-    glintX = 20 + (nextIdx / 3) * 60
+    glintX = 20 + (nextIdx / lastTab) * 60
     ensureLoop()
   })
 
@@ -454,6 +489,8 @@ export const useLiquidDockPhysics = (options: {
     }
     if (pointerActive) releasePress()
     handledPress = false
+    liftUntil = 0
+    keyTarget = null
     styledElement = null
     previous.clear()
     lastTick = 0
@@ -476,6 +513,7 @@ export const useLiquidDockPhysics = (options: {
     onPointerUp,
     onPointerCancel,
     onClickCapture,
+    onTabKeyDown,
     syncInitial,
     dispose
   }

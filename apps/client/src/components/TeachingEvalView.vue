@@ -136,7 +136,7 @@ const entries = computed(() => targets.value.map(row => ({
 .te-page {
   min-height: 100%;
   color: var(--ui-text);
-  padding-bottom: calc(96px + var(--app-safe-bottom, 0px));
+  padding-bottom: 12px;
 }
 .te-body {
   max-width: 680px;
