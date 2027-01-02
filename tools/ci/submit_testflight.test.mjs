@@ -27,7 +27,29 @@ import {
   parseTestAccount,
   selectBetaGroups,
   submitBetaAppReviewWithRetry,
+  verifyInternalDistribution,
 } from './submit_testflight.mjs'
+
+test('内部组自动访问不能代替合规、分发状态和实际关联', async () => {
+  const snapshot = (state, ids = [], expired = false) => ({
+    data: { id: 'b146', attributes: { processingState: 'VALID', expired }, relationships: {
+      buildBetaDetail: { data: { id: 'detail' } },
+      betaGroups: { data: ids.map(id => ({ type: 'betaGroups', id })) },
+    } },
+    included: [{ type: 'buildBetaDetails', id: 'detail', attributes: { internalBuildState: state } }],
+  })
+  const check = reply => verifyInternalDistribution(async () => reply, 'b146', ['team'], async () => {})
+  await assert.rejects(check(snapshot('MISSING_EXPORT_COMPLIANCE', ['team'])), /出口合规/)
+  await assert.rejects(check(snapshot('IN_BETA_TESTING', ['other'])), /尚未确认/)
+  await assert.rejects(check(snapshot('IN_BETA_TESTING', ['team'], true)), /过期/)
+  await assert.rejects(check(snapshot('READY_FOR_BETA_TESTING', ['team'])), /尚未确认/)
+  let calls = 0
+  await verifyInternalDistribution(async path => {
+    assert.equal(path, '/builds/b146?include=buildBetaDetail,betaGroups')
+    return snapshot('IN_BETA_TESTING', ++calls > 1 ? ['team'] : [])
+  }, 'b146', ['team'], async () => {})
+  assert.equal(calls, 2)
+})
 
 /** 构造 betaGroups 资源对象（与 ASC 响应结构对齐的最小形态）。 */
 const group = (id, name, { internal = false, allBuilds = false } = {}) => ({

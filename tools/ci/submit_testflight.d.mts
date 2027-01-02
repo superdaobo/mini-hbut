@@ -98,3 +98,9 @@ export function submitBetaAppReviewWithRetry(
     log?: (msg: string) => void
   },
 ): Promise<{ submitted: boolean; alreadySubmitted?: boolean; attempts: number }>
+export declare function verifyInternalDistribution(
+  get: (path: string) => Promise<unknown>,
+  buildId: string,
+  groupIds: string[],
+  delay?: (ms: number) => Promise<void>,
+): Promise<void>

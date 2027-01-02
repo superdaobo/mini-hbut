@@ -472,7 +472,7 @@ export async function assignExportCompliance(token, { appId, buildId, mode }) {
     }
   }
   if (!declarationId) {
-    console.warn('⚠️ 出口合规声明创建/查找失败，跳过关联（不影响测试组投递）')
+    console.warn('⚠️ 未关联出口合规声明，需核对 Apple 的实际测试状态')
     return
   }
 
@@ -744,7 +744,7 @@ async function main() {
   })
   console.log('✅ 测试说明已填写')
 
-  // 2.5) 出口合规（"允许出口"）关联；失败不中断测试组投递
+  // 先尝试关联，再从 Apple 回读实际分发状态。处理成功不能证明已可测试。
   try {
     await assignExportCompliance(token, {
       appId: APPLE_APP_ID,
@@ -752,10 +752,10 @@ async function main() {
       mode: TESTFLIGHT_EXPORT_COMPLIANCE,
     })
   } catch (err) {
-    console.warn(`⚠️ 出口合规关联失败（不影响测试组投递）：${err.message}`)
+    console.warn(`⚠️ 出口合规关联失败，需核对实际测试状态：${err.message}`)
   }
 
-  // 3) 加入测试组（内部组 = 自动生效；外部组额外提交 Beta App Review）
+  // 3) 加入测试组，外部组额外提交 Beta App Review。
   const groupsData = await apiRequest(token, createBetaGroupsLookupPath({ appId: APPLE_APP_ID }))
   const pickedGroups = selectBetaGroups(groupsData.data || [], TESTFLIGHT_BETA_GROUP)
   let needsBetaReview = false
@@ -784,9 +784,35 @@ async function main() {
       // 常见原因：Beta 测试信息（联系邮箱/隐私政策）未配置完整，或已有待审核提交
       console.warn(`⚠️ 提交 Beta App Review 失败（不影响内部测试）：${err.message}`)
     }
-  } else {
-    console.log('🚀 内部测试已自动提交：测试员现在即可在 TestFlight 中安装此构建')
   }
+  const internal = pickedGroups.filter(g => g.attributes?.isInternalGroup === true)
+  if (internal.length) {
+    await verifyInternalDistribution(path => apiRequest(token, path), buildId, internal.map(g => g.id))
+    console.log('✅ Apple 已确认内部测试状态和目标组关联。具体设备安装情况需在 TestFlight 核对。')
+  }
+}
+
+/** 只回读当前构建，不因延迟重复上传、提交问卷或关联测试组。 */
+export async function verifyInternalDistribution(get, buildId, groupIds, delay = sleep) {
+  if (!buildId || !groupIds.length) throw new Error('缺少内部测试构建或目标组')
+  const path = `/builds/${encodeURIComponent(buildId)}?include=buildBetaDetail,betaGroups`
+  let state
+  for (const ms of [0, 3000, 7000, 12000]) {
+    if (ms) await delay(ms)
+    const { data, included = [] } = await get(path)
+    if (data?.id !== buildId || data?.attributes?.expired === true) {
+      throw new Error('Apple 返回的构建不匹配或已过期')
+    }
+    const detailId = data.relationships?.buildBetaDetail?.data?.id
+    state = included.find(d => d.type === 'buildBetaDetails' && d.id === detailId)?.attributes?.internalBuildState
+    if (state === 'MISSING_EXPORT_COMPLIANCE') {
+      throw new Error('构建已上传，但 Apple 尚缺出口合规信息。请在 App Store Connect 核实后完成该构建的合规申报。')
+    }
+    const linked = data.relationships?.betaGroups?.data ?? []
+    if (state === 'IN_BETA_TESTING' && data.attributes?.expired === false &&
+        groupIds.every(id => linked.some(g => g.type === 'betaGroups' && g.id === id))) return
+  }
+  throw new Error(`构建已上传，尚未确认所有目标组可用，内部测试状态为 ${state || '未知'}`)
 }
 
 /* 直接运行（node tools/ci/submit_testflight.mjs）时才执行主流程；
