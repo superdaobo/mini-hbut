@@ -418,7 +418,7 @@ onDeactivated(() => {
       />
     </section>
 
-    <!-- 换号开始即卸载草稿、头像和授权列表，旧账号的迟到响应无法写入新组件。 -->
+    <!-- 换号开始即卸载草稿和头像，旧账号的迟到响应无法写入新组件。 -->
     <AccountPanel
       v-if="isLoggedIn && studentId && !switchingAccount && authStore.studentId === studentId"
       :key="[studentId, authStore.role, authStore.sessionVerified, isDemoSession].join('-')"

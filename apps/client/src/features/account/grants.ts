@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { requireSuccess } from './accountApi'
+import { readFailureNotice, requireSuccess, verifyForRead } from './accountApi'
 
 type Scope = { scope: string, purpose: string, fields: string[] }
 export type Grant = {
@@ -25,18 +25,19 @@ export function useGrants() {
   const notice = ref('')
   const busy = ref(false)
 
-  async function refresh() {
+  async function refresh(verify = false) {
     if (busy.value) return
     busy.value = true
     notice.value = ''
     grants.value = target.value = undefined
     try {
+      if (verify === true) await verifyForRead()
       const { grants: items } = await requireSuccess('grants/list', {})
       if (!Array.isArray(items) || !items.every(valid) ||
           new Set(items.map(g => g.app_id)).size !== items.length) throw new Error('bad_response')
       grants.value = items
-    } catch {
-      notice.value = 'readError'
+    } catch (error) {
+      notice.value = readFailureNotice(error)
     } finally {
       busy.value = false
     }

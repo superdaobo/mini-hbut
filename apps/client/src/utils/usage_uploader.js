@@ -65,7 +65,7 @@ const nextUploadBackoffMs = (consecutiveFailures) =>
     USAGE_UPLOAD_BACKOFF_MAX_MS
   )
 
-const recordUploadFailure = (error, studentId) => {
+const recordUploadFailure = (error) => {
   const state = uploadFailureState
   const kind = classifyUsageUploadErrorKind(error)
   const backoffMs = nextUploadBackoffMs(state.consecutiveFailures + 1)
@@ -86,7 +86,7 @@ const recordUploadFailure = (error, studentId) => {
   }
   pushDebugLog(
     'UsageStats',
-    `上传失败 student=${studentId} 连续第 ${state.consecutiveFailures} 次 kind=${kind} 退避 ${Math.round(backoffMs / 1000)}s`,
+    `上传失败 连续第 ${state.consecutiveFailures} 次 kind=${kind} 退避 ${Math.round(backoffMs / 1000)}s`,
     'warn',
     { error: state.lastError, diagnostics: getUsageUploadDiagnostics() }
   )
@@ -254,7 +254,7 @@ export const runUsageStatsUpload = async ({
     return { success: true, skipped: true, accepted: 0 }
   }
 
-  pushDebugLog('UsageStats', `开始上传 student=${sid} reason=${reason} events=${events.length}`, 'info')
+  pushDebugLog('UsageStats', `开始上传 reason=${reason} events=${events.length}`, 'info')
   try {
     const response = await requestUsageStats('/upload', {
       session,
@@ -277,11 +277,11 @@ export const runUsageStatsUpload = async ({
     if (!session.isCurrent()) return { success: false }
     setLastUploadTs(sid)
     resetUploadFailureState()
-    pushDebugLog('UsageStats', `上传成功 student=${sid} accepted=${response?.accepted ?? acceptedEventIds.length}`, 'info')
+    pushDebugLog('UsageStats', `上传成功 accepted=${response?.accepted ?? acceptedEventIds.length}`, 'info')
     return { success: true, response }
   } catch (error) {
     if (!session.isCurrent()) return { success: false }
-    recordUploadFailure(error, sid)
+    recordUploadFailure(error)
     return { success: false, error: String(error?.message || error || 'usage 上传失败') }
   }
 }
@@ -321,7 +321,7 @@ export const sendUsageHeartbeat = async ({
     return { success: true, response }
   } catch (error) {
     if (!session.isCurrent()) return { success: false }
-    pushDebugLog('UsageStats', `heartbeat 失败 student=${sid}`, 'warn', error)
+    pushDebugLog('UsageStats', 'heartbeat 失败', 'warn', error)
     return { success: false, error: String(error?.message || error || 'usage heartbeat 失败') }
   }
 }

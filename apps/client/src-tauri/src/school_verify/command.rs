@@ -2,7 +2,7 @@
 //!
 //! 只做「取本机事实 → 调纯流程 → 记一行脱敏日志」：
 //! - 仅允许已接入系统密钥存储的平台。实际密钥不可用时单独返回设备错误。
-//! - 学号：本地登录会话（不接受前端传入）；姓名：内存里的 `user_info` 快照（只用于算哈希）；
+//! - 学号取自本地登录会话，前端的预期账号只用于拒绝换号竞态；姓名仅用于算哈希；
 //! - 教务 cookie：只在 Rust 侧从 cookie jar 读取，**不经过 WebView**，只发往钉死的 origin；
 //! - 设备密钥：没有就按 `DeviceKeyStore::create_if_missing` 规程创建（只进 OS 保险箱，不可用即放弃）。
 
@@ -22,10 +22,26 @@ use super::flow::{
     REASON_CLIENT_TIMEOUT, REASON_DEVICE_KEY_UNAVAILABLE, REASON_NETWORK_ERROR,
 };
 
-/// 学号核验（静默、可重复调用；前端 fire-and-forget）。永远返回 `Ok(payload)`，失败也只是 `ok=false`。
+fn matches_owner(expected: &str, stored: &str, active: bool, ram: Option<&str>) -> bool {
+    expected == stored && crate::diagnostics::same_account(active, ram, stored)
+}
+
+#[test]
+fn manual_verification_rejects_mixed_sessions() {
+    let a = "0000000001";
+    let b = "0000000002";
+    assert!(matches_owner(a, a, true, Some(a)));
+    assert!(!matches_owner(a, b, true, Some(b)));
+    assert!(!matches_owner(a, a, true, Some(b)));
+    assert!(!matches_owner(a, a, false, Some(a)));
+    assert!(!matches_owner(a, a, true, None));
+}
+
+/// 手动核验需比对发起账号。旧的后台调用没有该参数，仍沿用本地会话。
 #[tauri::command]
 pub(crate) async fn identity_school_verify(
     state: State<'_, AppState>,
+    expected_account: Option<String>,
 ) -> Result<SchoolVerifyPayload, String> {
     if !platform_supports_device_signing(std::env::consts::OS) {
         return Ok(SchoolVerifyPayload::unsupported());
@@ -43,6 +59,17 @@ pub(crate) async fn identity_school_verify(
     // 读锁内只拷出需要的两样东西，尽快释放（不在持锁时联网）
     let (student_name, campus_cookie) = {
         let client = state.client.read().await;
+        // 同一读锁内检查会话并取凭据，避免将旧账号学号与新账号的登录状态组合。
+        if let Some(expected) = expected_account.as_deref() {
+            let ram = client
+                .user_info
+                .as_ref()
+                .filter(|user| !user.role.is_teacher())
+                .map(|user| user.student_id.as_str());
+            if !matches_owner(expected, &student_id, client.is_logged_in, ram) {
+                return Ok(SchoolVerifyPayload::failed("account_changed", None, false));
+            }
+        }
         let name = client
             .user_info
             .as_ref()

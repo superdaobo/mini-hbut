@@ -75,6 +75,21 @@ afterEach(async () => {
 })
 
 describe('新版应用授权', () => {
+  it.each([
+    [new Error('account_required'), '当前登录身份'],
+    ['device_key_unavailable', '核验本机学号'],
+    ['challenge_failed', '设备核验请求'],
+    [new Error('private failure data'), '本机登录请求']
+  ])('本人操作被拒绝时不误报断网或重放授权 %s', async (failure, text) => {
+    action.mockRejectedValueOnce(failure)
+    await openSchoolLogin(request, options)
+    expect(state.phase).toBe('error')
+    expect(state.errorText).toContain(text)
+    expect(state.errorText).not.toMatch(/网络错误|private failure data/)
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(__hasPendingCodeForTest()).toBe(false)
+  })
+
   it('Android 只在新顶层页面放开下一次转发，仍检查主框架和授权来源', () => {
     const android = readFileSync('src-tauri/mobile/android/SdkContainer.kt', 'utf8')
     expect(android).toContain('!request.isForMainFrame')

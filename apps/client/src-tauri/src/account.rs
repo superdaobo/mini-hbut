@@ -22,12 +22,15 @@ pub(crate) struct FrameGuard(String);
 /// 另由命令核对实际 webview、宿主窗口和 URL，不信任前端声明的来源。
 pub(crate) fn frame_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     let token = generate_nonce();
+    // iOS/macOS 正式包以 tauri://localhost 加载首页，自定义协议的路径可为空。
+    // 只兼容首页的等价写法，仍同时核验主窗口、主 WebView 和精确来源。
     let script = format!(
         r#"
         if (window === window.top &&
             window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label === 'main' &&
             window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label === 'main' &&
-            ['/', '/index.html'].includes(location.pathname) &&
+            !location.username && !location.password &&
+            ['', '/', '/index.html'].includes(location.pathname) &&
             (['tauri://localhost','http://tauri.localhost','https://tauri.localhost'].includes(location.protocol+'//'+location.host)
              || ({} && ['http://localhost:5173','http://127.0.0.1:5173'].includes(location.origin)))) {{
             Object.defineProperty(window, '__HBUT_ACCOUNT_FRAME__', {{ value: '{}' }})
@@ -46,10 +49,39 @@ pub(crate) fn frame_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 fn allowed(view: &Webview) -> bool {
     view.window().label() == "main"
-        && view.url().is_ok_and(|url| {
-            local_shell(view.label(), &url, cfg!(debug_assertions))
-                && matches!(url.path(), "/" | "/index.html")
-        })
+        && view
+            .url()
+            .is_ok_and(|url| allowed_home(view.label(), &url, cfg!(debug_assertions)))
+}
+
+fn allowed_home(label: &str, url: &url::Url, debug: bool) -> bool {
+    local_shell(label, url, debug) && matches!(url.path(), "" | "/" | "/index.html")
+}
+
+#[test]
+fn account_home_requires_a_local_main_document() {
+    for address in [
+        "tauri://localhost",
+        "tauri://localhost#me",
+        "tauri://localhost/",
+        "tauri://localhost/index.html",
+        "https://tauri.localhost/",
+    ] {
+        let url = url::Url::parse(address).unwrap();
+        assert!(allowed_home("main", &url, false));
+        assert!(!allowed_home("child", &url, true));
+    }
+    for address in [
+        "tauri://localhost/other.html",
+        "tauri://localhost.invalid",
+        "tauri://user@localhost",
+        "tauri://localhost:8000",
+        "http://localhost:5173/",
+        "https://example.invalid/",
+    ] {
+        let url = url::Url::parse(address).unwrap();
+        assert!(!allowed_home("main", &url, false));
+    }
 }
 
 async fn current(state: &AppState, expected: &str) -> Option<String> {

@@ -28,3 +28,34 @@ export async function requireSuccess(action: string, payload: Record<string, unk
   }
   return result
 }
+
+// 主动核验只由本人点击触发。使用原生教务会话，不从页面获取密码或凭据。
+export async function verifyForRead() {
+  const owner = currentAccount()
+  if (!/^\d{10}$/.test(owner)) throw new Error('account_required')
+  const result = await invokeNative<{ ok: boolean; reason?: string }>('identity_school_verify', { expectedAccount: owner })
+  if (currentAccount() !== owner) throw new Error('account_changed')
+  if (result?.ok !== true) throw new Error(result?.reason || 'verify_failed')
+}
+
+// 原生层拒绝可能是字符串，业务失败为 Error。界面只接受固定文案键。
+export function readFailureNotice(error: unknown) {
+  switch (error instanceof Error ? error.message : error) {
+    case 'device_not_verified':
+    case 'device_key_unavailable': return 'verifyNeeded'
+    case 'campus_cookie_required':
+    case 'landed_on_login_page':
+    case 'no_local_login': return 'loginNeeded'
+    case 'account_changed':
+    case 'student_id_mismatch':
+    case 'account_required': return 'sessionUnavailable'
+    case 'daily_budget_exhausted': return 'verifyTomorrow'
+    case 'rate_limited': return 'verifyLater'
+    case 'network_error':
+    case 'client_timeout': return 'connectionFailed'
+    case 'invalid_device_proof':
+    case 'challenge_failed':
+    case 'account_unavailable': return 'verificationUnavailable'
+    default: return 'readError'
+  }
+}

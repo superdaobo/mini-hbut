@@ -1,6 +1,6 @@
 // src/features/identity/authHistoryViewRegression.spec.ts
 //
-// #775：授权记录视图（IdentityAuthHistoryView.vue）回归测试。
+// #775：授权记录页折叠区（DeviceAuthHistory.vue）回归测试。
 //
 // 仓库未引入 @vue/test-utils、vitest 主配置为 node 环境（无 DOM），本文件沿用
 // ScheduleAddCourseDialog.spec.ts（#760）确立的「无 DOM 组件测试」先例：
@@ -40,7 +40,7 @@ const zh = (key: string): string => i18nMessages['zh-CN'][key]
 
 // ─── SFC 编译基建：把 <script setup> 编译为可执行的 setup 函数体 ─────────────
 
-const SFC_PATH = new URL('./views/IdentityAuthHistoryView.vue', import.meta.url)
+const SFC_PATH = new URL('./views/DeviceAuthHistory.vue', import.meta.url)
 const viewSource = () => readFileSync(SFC_PATH, 'utf8')
 
 interface ViewCtx {
@@ -64,11 +64,10 @@ interface ViewCtx {
  * 2) 清除 import 行后统一注入依赖（固定注入头，不用捕获组回引）；
  * 3) 用 indexOf 切片剥掉 defineComponent 包裹壳：头部截到 `__expose();` 之后，
  *    尾部截到 `return __returned__` 之后的 setup 闭合 `}` 之前；
- * 4) `const emit = __emit` 指向注入的空函数（视图仅声明 emits，测试不触发回传）。
  */
 const setupView = (): ViewCtx => {
   const source = viewSource()
-  const { descriptor, errors } = parse(source, { filename: 'IdentityAuthHistoryView.vue' })
+  const { descriptor, errors } = parse(source, { filename: 'DeviceAuthHistory.vue' })
   if (errors.length > 0 || !descriptor.scriptSetup) {
     throw new Error(`视图 SFC 解析失败：${errors.map(String).join('; ')}`)
   }
@@ -99,7 +98,6 @@ const setupView = (): ViewCtx => {
     throw new Error('视图编译产物结构变化：未找到 __returned__ 返回段')
   }
   body = body.slice(0, setupClose)
-  body = body.replace(/const emit = __emit/, 'const emit = __emit__')
   const factory = new Function(
     '__vue__',
     '__onMountedHooks__',
@@ -107,10 +105,9 @@ const setupView = (): ViewCtx => {
     '__types__',
     '__toast__',
     '__i18n__',
-    '__emit__',
     'const { computed, ref } = __vue__;\n' +
       'const onMounted = (hook) => { __onMountedHooks__.push(hook) };\n' +
-      'const TPageHeader = null; const TEmptyState = null;\n' +
+      'const onScopeDispose = () => {}; const TEmptyState = null;\n' +
       'const { fetchAuthHistory } = __identityService__;\n' +
       'const { IdentityServiceError } = __types__;\n' +
       'const { showToast } = __toast__;\n' +
@@ -124,8 +121,7 @@ const setupView = (): ViewCtx => {
     { fetchAuthHistory },
     { IdentityServiceError },
     { showToast },
-    { useI18n },
-    () => {}
+    { useI18n }
   )
   // reactive 包裹让测试读取 .value 解包后的最新状态（模拟模板读取行为）
   const ctx = reactive(result as unknown as ViewCtx) as ViewCtx

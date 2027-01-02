@@ -4,7 +4,9 @@ import { currentAccount, requireSuccess } from './accountApi'
 import { getIdentityAccessToken } from '../../utils/identity_access_token'
 import { useProfile } from './profile'
 
-vi.mock('./accountApi', () => ({ currentAccount: vi.fn(), requireSuccess: vi.fn() }))
+vi.mock('./accountApi', async importOriginal => ({
+  ...await importOriginal<typeof import('./accountApi')>(), currentAccount: vi.fn(), requireSuccess: vi.fn()
+}))
 vi.mock('../../utils/identity_access_token', () => ({ getIdentityAccessToken: vi.fn() }))
 vi.mock('../../utils/remote_config', () => ({
   fetchRemoteConfig: async () => ({ forum: { api_base: 'https://example.invalid/api/forum' } })

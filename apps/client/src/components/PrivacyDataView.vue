@@ -101,7 +101,9 @@ const options = computed(() => [
 const togglePrivacy = (option) => {
   try {
     const saved = setPrivacyChoice(option.key, !option.enabled)
-    message.value = saved ? '' : t('privacy.saveFailed')
+    message.value = saved
+      ? tf(option.enabled ? 'privacy.choiceOff' : 'privacy.choiceOn', { name: option.label })
+      : t('privacy.saveFailed')
   } catch {
     message.value = t('privacy.saveFailed')
   }

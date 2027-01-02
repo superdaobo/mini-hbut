@@ -28,6 +28,47 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('本人操作', () => {
+  it('未核验时不静默重试，点击核验后只重读资料', async () => {
+    const p = useProfile()
+    invoke.mockResolvedValueOnce({ ok: false, reason: 'device_not_verified' })
+    await p.refresh()
+    expect(p.notice.value).toBe('verifyNeeded')
+    expect(invoke).toHaveBeenCalledTimes(1)
+    invoke.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(initial)
+    await p.refresh(true)
+    expect(p.saved.value?.version).toBe(0)
+    expect(invoke).toHaveBeenCalledWith('identity_school_verify', { expectedAccount: '0000000000' })
+    expect(invoke.mock.calls.map(([name]) => name)).toEqual([
+      'identity_account_action', 'identity_school_verify', 'identity_account_action'
+    ])
+  })
+
+  it('设备核验期间换号，不再读取授权记录', async () => {
+    const g = useGrants()
+    invoke.mockRejectedValueOnce('device_key_unavailable')
+    await g.refresh()
+    expect(g.notice.value).toBe('verifyNeeded')
+    invoke.mockResolvedValueOnce({ ok: true })
+    const pending = g.refresh(true)
+    useAuthStore().clearSession()
+    await pending
+    expect(g.notice.value).toBe('sessionUnavailable')
+    expect(g.grants.value).toBeUndefined()
+    expect(invoke).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['rate_limited', 'verifyLater'], ['daily_budget_exhausted', 'verifyTomorrow'],
+    ['student_id_mismatch', 'sessionUnavailable'],
+    ['account_required', 'sessionUnavailable'], ['invalid_device_proof', 'verificationUnavailable'],
+    ['network_error', 'connectionFailed'], ['untrusted server text', 'readError']
+  ])('按稳定原因区分资料读取失败 %s', async (code, notice) => {
+    const p = useProfile()
+    invoke.mockRejectedValueOnce(code)
+    await p.refresh()
+    expect(p.notice.value).toBe(notice)
+  })
+
   it('拒绝浏览器、iframe、无标记子窗、离线、教师、演示账号和未登录', async () => {
     const blocked = async () => expect(accountAction('profile/get', {})).rejects.toThrow('account_required')
     vi.mocked(isTauriRuntime).mockReturnValueOnce(false)

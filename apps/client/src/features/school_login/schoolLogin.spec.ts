@@ -147,6 +147,9 @@ describe('确认弹窗状态机', () => {
     expect(schoolLoginState.errorText).toContain('二维码已过期')
     mockInvoke.mockRejectedValueOnce(new Error('ipc down'))
     await openSchoolLogin({ requestId: REQUEST_ID, code: CODE })
+    expect(schoolLoginState.errorText).toContain('本机登录请求')
+    mockInvoke.mockResolvedValueOnce({ ok: false, reason: 'network_error' })
+    await openSchoolLogin({ requestId: REQUEST_ID, code: CODE })
     expect(schoolLoginState.errorText).toContain('网络错误')
   })
 

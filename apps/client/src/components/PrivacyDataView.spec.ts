@@ -3,6 +3,7 @@ import { compile, createRenderer, nextTick, ssrContextKey } from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import { afterEach, expect, it, vi } from 'vitest'
 import PrivacyDataView from './PrivacyDataView.vue'
+import { showToast } from '../utils/toast'
 import { getPrivacyChoice, legacyPrivacyKeys, setPrivacyAccount } from '../utils/privacy_options'
 
 vi.mock('./templates', () => ({ TPageHeader: { render: () => null } }))
@@ -67,10 +68,12 @@ it('实际点击两个开关、清缓存、重新进入、切号和登出时显�
   first.controls[0].onClick()
   await nextTick()
   expect(first.state()).toEqual([true, false])
+  expect(showToast).toHaveBeenLastCalledWith('privacy.choiceOn')
   first.controls[1].onClick()
   await nextTick()
   expect(first.state()).toEqual([true, true])
   first.controls[0].onClick()
+  expect(showToast).toHaveBeenLastCalledWith('privacy.choiceOff')
   first.clearCache()
   expect(store.has('cache:fixture')).toBe(false)
   expect(store.get(legacyPrivacyKeys.cloudSync)).toBe('1')

@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import type { Candidate, ImportCall } from './communityImport'
-import { requireSuccess } from './accountApi'
+import { readFailureNotice, requireSuccess, verifyForRead } from './accountApi'
 
 export type Fields = { nickname: string | null, avatar_url: string | null, bio: string | null }
 type Profile = Fields & { version: number }
@@ -84,12 +84,13 @@ export function useProfile(importCall?: ImportCall) {
     notice.value = ''
   }
 
-  async function refresh() {
+  async function refresh(verify = false) {
     if (busy.value || legacy.value) return
     busy.value = true
     notice.value = ''
     legacy.value = undefined
     try {
+      if (verify === true) await verifyForRead()
       const latest = snapshot(await requireSuccess('profile/get', {}))
       if (saved.value && dirty.value && latest.version !== saved.value.version) {
         incoming.value = latest
@@ -97,8 +98,8 @@ export function useProfile(importCall?: ImportCall) {
         adopt(latest)
       }
       needsRefresh.value = false
-    } catch {
-      notice.value = 'readError'
+    } catch (error) {
+      notice.value = readFailureNotice(error)
     } finally {
       busy.value = false
     }
