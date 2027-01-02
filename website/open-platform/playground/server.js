@@ -1,6 +1,8 @@
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import fs, { existsSync, realpathSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { resolve, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createCampusAuth } from '../src/server.js'
@@ -10,6 +12,44 @@ import { createGameProxy, GAMES } from './game-proxy.js'
 const root = fileURLToPath(new URL('./public/', import.meta.url))
 const defaultDist = fileURLToPath(new URL('../games-dist/', import.meta.url))
 const browserSdk = fileURLToPath(new URL('../src/browser.js', import.meta.url))
+
+// 仅在服务启动时读取公开资源。整个目录共用内容版本，保留 ESM 和 CSS 的相对引用。
+function mountLobby(app, posterIndex) {
+  const files = [
+    'arcade/app.js', 'arcade/catalog.js', 'arcade/cookie-session.js', 'arcade/login-flow.js',
+    'arcade/glass-support.js', 'arcade/style.css', 'glass/glass-kit.css', 'glass/glass-kit.js',
+    ...fs.readdirSync(join(root, 'arcade/art')).filter(name => /^[a-z0-9_-]+\.svg$/.test(name))
+      .sort().map(name => 'arcade/art/' + name)
+  ]
+  const assets = new Map()
+  const hash = createHash('sha256')
+  for (const file of files) {
+    const body = fs.readFileSync(join(root, file))
+    hash.update(file).update(body)
+    assets.set('/' + file, { body, gzip: gzipSync(body), type: file.split('.').pop() })
+  }
+  const prefix = '/assets/lobby/' + hash.digest('hex').slice(0, 20)
+  const html = fs.readFileSync(posterIndex, 'utf8').replace(/(href|src)="(\/[^"]+)"/g,
+    (tag, attr, path) => assets.has(path) ? attr + '="' + prefix + path + '"' : tag)
+
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+    // 回调页引用的无版本地址也命中内存，但只有精确匹配当前版本的地址允许持久缓存。
+    const versioned = req.originalUrl.startsWith(prefix + '/')
+    const asset = assets.get(versioned ? req.originalUrl.slice(prefix.length) : req.originalUrl)
+    if (!asset) return next()
+    if (versioned) res.set('Cache-Control', 'public, max-age=31536000, immutable')
+    res.type(asset.type).vary('Accept-Encoding')
+    if (req.acceptsEncodings('gzip', 'identity') === 'gzip') {
+      return res.set('Content-Encoding', 'gzip').send(asset.gzip)
+    }
+    res.send(asset.body)
+  })
+  app.get(['/', '/arcade', '/arcade/', '/arcade/index.html'], (req, res, next) => {
+    if (req.path === '/' && req.query.container !== 'miniapp' && !/MiniHBUT-AppCenter\//.test(String(req.get('user-agent') || ''))) return next()
+    res.type('html').send(html)
+  })
+}
 
 export async function createPlayground(options, dependencies = {}) {
   const cdn = createCdnSessions(options)
@@ -87,16 +127,9 @@ export async function createPlayground(options, dependencies = {}) {
   app.get('/assets/campus-sdk.js', rateLimit({ windowMs: 60000, limit: 1800,
     keyGenerator: () => 'sdk-asset', standardHeaders: 'draft-7', legacyHeaders: false }),
     (_req, res) => res.sendFile(browserSdk))
-  // When not API-only, serve the bundled poster lobby on the BFF origin itself.
-  const posterRoot = join(root, 'arcade')
-  const hasPoster = existsSync(join(posterRoot, 'index.html'))
-  const posterShellPath = join(posterRoot, 'index.html')
-  if (hasPoster) {
-    app.use('/arcade', express.static(posterRoot, { dotfiles: 'deny', index: false }))
-    app.get(['/', '/arcade', '/arcade/'], (req, res, next) => {
-      if (req.path === '/' && req.query.container !== 'miniapp' && !/MiniHBUT-AppCenter\//.test(String(req.get('user-agent') || ''))) return next()
-      res.set('Cache-Control', 'no-store').type('html').sendFile(posterShellPath)
-    })
+  if (hasPosterLobby) {
+    mountLobby(app, posterIndex)
+    app.use('/arcade', express.static(join(root, 'arcade'), { dotfiles: 'deny', index: false }))
   }
   if (!options.apiOnly) app.use(express.static(root, { dotfiles: 'deny' }))
   app.use((_req, res) => res.status(404).json({ error: 'NOT_FOUND' }))

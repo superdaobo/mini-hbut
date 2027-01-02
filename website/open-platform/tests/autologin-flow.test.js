@@ -18,6 +18,11 @@ test('poster lobby auto-login flow in native container UA: auto auth start, 200 
     await writeFile(join(gamesDist, id, 'index.html'), '<!doctype html><div>game</div>')
   }
   const upstream = express()
+  let slow
+  upstream.use(async (_req, _res, next) => {
+    if (slow) await slow.promise
+    next()
+  })
   upstream.use(express.json())
   const api = '/api/game-platform/v1'
   upstream.get(api + '/me/profile', (_q, r) => r.json({ success: true, class_name: '计算机2301班', school_name: '湖北工业大学', player_name: '测试同学' }))
@@ -51,6 +56,7 @@ test('poster lobby auto-login flow in native container UA: auto auth start, 200 
   const cb = f.approve(authUrl)
   const resp = await page.goto(origin + cb, { waitUntil: 'domcontentloaded' })
   assert.equal(resp.status(), 200)
+  assert.equal(resp.headers()['cache-control'], 'no-store')
   // Step 3: without clicking anything, poster lobby loads session, wallet, boards and lifts the gate
   await page.waitForSelector('#cards .card', { timeout: 15000 })
   await page.waitForFunction(() => document.querySelector('#coin')?.textContent === '66' && document.getElementById('pg-auth-gate')?.hidden === true, { timeout: 15000 })
@@ -63,4 +69,66 @@ test('poster lobby auto-login flow in native container UA: auto auth start, 200 
   }
   assert.equal(await page.locator('#logout').isVisible(), true)
   assert.deepEqual(errors, [])
+  await page.close()
+
+  // 每次都销毁页面，只保留浏览器上下文。故意让钱包、任务和排行在点击后才返回。
+  for (let i = 0; i < 3; i++) {
+    const lobby = await ctx.newPage()
+    lobby.setDefaultTimeout(3000)
+    const calls = []
+    lobby.on('request', req => calls.push(new URL(req.url()).pathname))
+    slow = Promise.withResolvers()
+    try {
+      const home = await lobby.goto(origin + '/?container=miniapp', { waitUntil: 'domcontentloaded' })
+      assert.equal(home.headers()['cache-control'], 'no-store')
+      assert.match(home.headers()['content-security-policy'], /script-src 'self';/)
+      await lobby.waitForFunction(() => {
+        const gate = document.querySelector('#pg-auth-gate')
+        return (gate.hidden || getComputedStyle(gate).pointerEvents === 'none') &&
+          document.querySelector('[data-game=hbut_stack] .best')?.textContent === '读取中'
+      })
+      const elapsed = await lobby.evaluate(() => Math.round(performance.now()))
+      await lobby.locator('[data-game=hbut_gomoku]').click()
+      await lobby.frameLocator('#slot iframe').getByText('game').waitFor()
+      assert.ok(elapsed < 3000)
+      assert.equal(await lobby.locator('#coin').textContent(), '—')
+      assert.equal(calls.includes('/auth/login'), false)
+      for (const path of ['/auth/session', api + '/catalog', api + '/me/wallet', api + '/me/daily-tasks']) {
+        assert.equal(calls.filter(p => p === path).length, 1, path)
+      }
+      const assets = await lobby.evaluate(() => performance.getEntriesByType('resource')
+        .filter(e => /\/assets\/lobby\/.*\.(css|js)$/.test(e.name) && !e.name.endsWith('/glass-kit.js'))
+        .map(e => ({ name: e.name.split('/').pop(), transferSize: e.transferSize })))
+      assert.deepEqual(assets.map(e => e.name).sort(), [
+        'app.js', 'catalog.js', 'cookie-session.js', 'glass-kit.css', 'glass-support.js', 'login-flow.js', 'style.css'
+      ])
+      if (i) assert.ok(assets.every(e => e.transferSize === 0))
+      t.diagnostic(`第 ${i + 1} 次重开，目录可用 ${elapsed} ms`)
+    } finally {
+      slow.resolve()
+      await lobby.close()
+    }
+  }
+})
+
+test('仅当前版本的同源公开资源可长缓存，鉴权和个人数据保持 no-store', async t => {
+  const f = await fixtureIssuer(t)
+  const origin = await bindApp(t, f, {}, c => createPlayground({ ...c, apiOnly: true, upstreamOrigin: c.publicUrl }))
+  const html = await (await fetch(origin + '/?container=miniapp')).text()
+  const entry = html.match(/src="(\/assets\/lobby\/[a-f0-9]+\/arcade\/app.js)"/)[1]
+  const asset = await fetch(origin + entry, { headers: { 'Accept-Encoding': 'gzip' } })
+  assert.equal(asset.headers.get('content-encoding'), 'gzip')
+  assert.match(asset.headers.get('vary'), /Accept-Encoding/i)
+  assert.equal(asset.headers.get('cache-control'), 'public, max-age=31536000, immutable')
+  assert.equal(asset.headers.has('set-cookie'), false)
+  const plain = await fetch(origin + entry, { headers: { 'Accept-Encoding': 'identity' } })
+  assert.equal(plain.headers.has('content-encoding'), false)
+  assert.equal(await asset.text(), await plain.text())
+  for (const path of ['/arcade/app.js', '/auth/session', '/api/game-platform/v1/catalog',
+    '/api/game-platform/v1/me/wallet', entry + '?extra=1', entry.replace('/app.js', '/index.html')]) {
+    const res = await fetch(origin + path)
+    assert.equal(res.headers.get('cache-control'), 'no-store', path)
+    if (path.startsWith('/api/')) assert.equal(res.status, 401)
+    if (path.startsWith('/assets/')) assert.equal(res.status, 404)
+  }
 })
