@@ -1,0 +1,1 @@
+const d=(r,a=new Date)=>{const o=a.getMonth()>=8?a.getFullYear():a.getFullYear()-1,t=new Set;for(let e=o;e>=o-4;e-=1)t.add(`${e}-${e+1}-1`),t.add(`${e}-${e+1}-2`);return/^\d{4}-\d{4}-[12]$/.test(r)&&t.add(r),[...t].sort((e,s)=>s.localeCompare(e))};export{d as t};
