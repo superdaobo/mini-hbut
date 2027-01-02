@@ -190,6 +190,8 @@ jobs:
   build-mcp:
     name: Optional local agenda MCP
     needs: create-release
+    # GitCode 只在 Release Build 成功后同步。可选工具失败应告警，但不阻断正式安装包。
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 8
     defaults:
@@ -212,6 +214,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" dist/Mini-HBUT-MCP.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Report optional MCP failure
+        if: failure()
+        run: echo "::warning::可选 MCP 工具构建或上传失败，请检查本任务日志。正式安装包仍按原流程发布。"
 
   build-android:
     name: Android formal APK

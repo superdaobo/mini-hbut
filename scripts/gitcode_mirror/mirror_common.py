@@ -102,8 +102,9 @@ def seconds_after(value):
     return 0
 
 
-def retry(operation):
+def retry(operation, *, retry_window=None):
     # 首次加三次重试；写操作的 operation 必须先重新读取远端状态。
+    deadline = time.monotonic() + retry_window if retry_window is not None else None
     for attempt in range(4):
         try:
             return operation()
@@ -111,4 +112,8 @@ def retry(operation):
             if not err.retryable or attempt == 3:
                 raise
             delay = (5, 15, 30)[attempt] + random.uniform(0, 1)
-            time.sleep(max(delay, seconds_after(err.retry_after)))
+            delay = max(delay, seconds_after(err.retry_after))
+            # 超出窗口时直接交给调用方回查结果，不提前重试或忽略 Retry-After。
+            if deadline is not None and time.monotonic() + delay >= deadline:
+                raise
+            time.sleep(delay)
