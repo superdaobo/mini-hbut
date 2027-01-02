@@ -1,4 +1,5 @@
 import { nextTick } from 'vue'
+import { isAndroidLike } from '../../platform/runtime'
 import { modeWave, mountModeWave } from './modeWave'
 import './modeReveal.css'
 
@@ -20,6 +21,7 @@ export function createModeReveal() {
     }
 
     const compact = root.dataset.uiLiquidPerf === 'balanced' || window.navigator.hardwareConcurrency <= 4
+    const composite = !compact && root.dataset.uiLiquid === 'on' && isAndroidLike()
     const wave = modeWave(origin.getBoundingClientRect(), width, height, compact, window.devicePixelRatio)
     const vars = {
       '--mode-origin': `${100 * wave.x / width}% ${100 * wave.y / height}%`,
@@ -37,10 +39,10 @@ export function createModeReveal() {
       if (stop === cancel) {
         // 等旧画面捕获完才取消根元素的过渡名。新页面保留原生点击和滚动。
         for (const [key, value] of Object.entries(vars)) root.style.setProperty(key, value)
-        root.setAttribute('data-mode-reveal', compact ? 'compact' : 'full')
         try {
-          particles = mountModeWave(wave, root.classList.contains('dark'))
+          particles = mountModeWave(wave, root.classList.contains('dark'), composite)
         } catch { /* 没有可用画布时保留柔和的明暗交接。 */ }
+        root.setAttribute('data-mode-reveal', compact ? 'compact' : composite && particles ? 'composite' : 'full')
       }
       return nextTick()
     }

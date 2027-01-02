@@ -43,11 +43,14 @@ const day = {
   dots: ['#476aa6', '#df9c35', '#7888b2'], lead: '#fff2c6'
 }
 
-export function mountModeWave(wave: Wave, dark: boolean) {
+export function mountModeWave(wave: Wave, dark: boolean, composite = false) {
   const { width, height, source, style, density, band, x, y, mainCount } = wave
   const canvas = document.createElement('canvas')
   canvas.className = 'mode-wave'
   canvas.setAttribute('aria-hidden', 'true')
+  // The wave is above the controls. A lens must never copy the full-screen
+  // particle canvas into its own cached backdrop during a theme change.
+  canvas.setAttribute('data-glass-skip', '')
   canvas.width = Math.max(1, Math.floor(width * density))
   canvas.height = Math.max(1, Math.floor(height * density))
   const ctx = canvas.getContext('2d')
@@ -70,6 +73,7 @@ export function mountModeWave(wave: Wave, dark: boolean) {
   const mist = document.createElement('div')
   mist.className = 'mode-mist'
   mist.setAttribute('aria-hidden', 'true')
+  mist.setAttribute('data-glass-skip', '')
   document.body.append(mist, canvas)
   let frame = 0
 
@@ -81,12 +85,14 @@ export function mountModeWave(wave: Wave, dark: boolean) {
     if (r < reach + band) {
       const [deep, vivid, light, pale] = colors.hues
       const wash = c.createRadialGradient(x, y, Math.max(0, r - band * 1.35), x, y, r + band)
-      wash.addColorStop(0, deep + '00')
+      // Carry the light/dark boundary on the existing particle canvas. The
+      // colour behind the front leads the fade, the far side follows it.
+      wash.addColorStop(0, composite ? (dark ? '#09162e42' : '#f2f7ff42') : deep + '00')
       wash.addColorStop(.29, deep + '29')
       wash.addColorStop(.49, vivid + '55')
       wash.addColorStop(.6, light + '54')
       wash.addColorStop(.72, pale + '33')
-      wash.addColorStop(1, pale + '00')
+      wash.addColorStop(1, composite ? (dark ? '#f2f7ff33' : '#09162e33') : pale + '00')
       c.fillStyle = wash
       c.globalAlpha = smooth(0, .14, progress) * (1 - smooth(reach, reach + band, r))
       c.fillRect(0, 0, width, height)
@@ -116,7 +122,7 @@ export function mountModeWave(wave: Wave, dark: boolean) {
   return {
     play() {
       const clock = document.getAnimations?.().find(anim =>
-        'animationName' in anim && anim.animationName === 'mode-spread')
+        'animationName' in anim && anim.animationName === (composite ? 'mode-blend' : 'mode-spread'))
       const duration = Number(clock?.effect?.getTiming().duration)
       if (!clock || !duration || !Number.isFinite(duration)) return
       const draw = () => {

@@ -34,6 +34,23 @@ function setup() {
 }
 
 describe('appearance mode reveal', () => {
+  it('keeps a live Android page under the cached picture and excludes the wave from lens sampling', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Android' })
+    const { reveal, source, root, start, append, finish } = setup()
+    Object.assign(root.dataset, { uiLiquid: 'on' })
+    Object.assign(window.navigator, { hardwareConcurrency: 8 })
+    reveal.change(source, vi.fn())
+    await start.mock.calls[0][0]()
+    expect(root.setAttribute).toHaveBeenCalledWith('data-mode-reveal', 'composite')
+    const [mist, wave] = append.mock.calls[0]
+    for (const layer of [mist, wave]) {
+      expect(layer.setAttribute).toHaveBeenCalledWith('data-glass-skip', '')
+    }
+    finish()
+    await Promise.resolve()
+    expect(root.removeAttribute).toHaveBeenCalledWith('data-mode-reveal')
+  })
+
   it('anchors the wave on the chosen segment and clears the root once finished', async () => {
     const { reveal, source, start, root, finish, append, remove } = setup()
     const commit = vi.fn()
