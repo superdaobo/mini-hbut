@@ -4,7 +4,6 @@ defineOptions({ name: 'MeView' })
 import { openExternal } from '../utils/external_link'
 import WechatLinkEntry from '../features/wechatLink/WechatLinkEntry.vue'
 import LoginV3 from './LoginV3.vue'
-import AccountPanel from '../features/account/AccountPanel.vue'
 import {
   ICP_BEIAN_TEXT,
   ICP_BEIAN_URL,
@@ -396,7 +395,7 @@ onDeactivated(() => {
       <h2 class="profile-student-id">{{ studentId }}</h2>
       <p class="profile-school">{{ isDemoSession ? t('me.profile.demoSession') : authStore.isTeacher ? t('me.profile.teacherTool') : t('me.profile.studentTool') }}</p>
       <div class="profile-actions">
-        <button class="btn-info" @click="goStudentInfo">{{ t('me.profile.studentInfo') }}</button>
+        <button type="button" class="btn-info" :disabled="!!switchingAccount" @click="goStudentInfo">{{ t('me.profile.studentInfo') }}</button>
         <!-- #755：一键切换账号（多账号并存；演示会话无真实本地会话，不展示） -->
         <button v-if="!isDemoSession" class="btn-switch" @click="openAccountSwitch">{{ t('me.profile.switchAccount') }}</button>
         <button class="btn-logout" @click="handleLogout">{{ t('me.profile.logout') }}</button>
@@ -417,15 +416,6 @@ onDeactivated(() => {
         @showLegal="handleShowLegal"
       />
     </section>
-
-    <!-- 换号开始即卸载草稿和头像，旧账号的迟到响应无法写入新组件。 -->
-    <AccountPanel
-      v-if="isLoggedIn && studentId && !switchingAccount && authStore.studentId === studentId"
-      :key="[studentId, authStore.role, authStore.sessionVerified, isDemoSession].join('-')"
-      :online="authStore.sessionVerified"
-      :teacher="authStore.isTeacher"
-      :demo="isDemoSession"
-    />
 
     <!-- Login Status Card -->
     <section v-if="!isDemoSession" class="status-card">
@@ -785,3 +775,15 @@ onDeactivated(() => {
 </template>
 
 <style scoped src="./MeView.scoped.css"></style>
+<style scoped>
+.profile-actions > button {
+  min-height: 44px;
+  padding-inline: .5rem;
+  overflow-wrap: anywhere;
+}
+.profile-actions > .btn-info:disabled { opacity: .55; cursor: wait; }
+html:is(.dark, [data-theme='graphite_night']) .profile-actions > .btn-info {
+  color: #0b1930;
+  background: #60a5fa;
+}
+</style>

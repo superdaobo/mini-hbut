@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onDeactivated, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { computed, onDeactivated, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { getCurrentNativeWindow } from '../../platform/native'
 import { useLocale } from '../../utils/app_i18n'
 import { currentAccount } from './accountApi'
@@ -27,6 +27,10 @@ const {
   owner, apps, app, editing, draft, operation, env, callback, requested, sample,
   busy, needsRefresh, notice, refresh, choose, edit, submit, begin, confirm, cancel, suspend, dispose
 } = useDeveloper(reveal, clearSensitive)
+const feedback = computed(() => {
+  if (busy.value) return 'working'
+  return ['stopped', 'rotated', 'submitted'].includes(notice.value) ? 'success' : 'failure'
+})
 
 function execute() {
   // 不支持弹窗的旧宿主必须在更换前停止，否则旧密钥已失效而新密钥无法交付。
@@ -73,7 +77,10 @@ onScopeDispose(() => {
       <button v-if="app && !operation && !editing" type="button" :disabled="busy" @click="choose()">{{ label('back') }}</button>
       <button v-if="!operation && !editing" type="button" :disabled="busy" @click="refresh">{{ t('account.refresh') }}</button>
     </header>
-    <p v-if="busy || notice" role="status">{{ busy ? t('account.working') : label(notice) }}</p>
+    <p v-if="busy || notice" class="feedback" :class="feedback" :role="feedback === 'failure' ? 'alert' : 'status'">
+      <span class="material-symbols-outlined" aria-hidden="true">{{ busy ? 'refresh' : feedback === 'success' ? 'check_circle' : 'error' }}</span>
+      {{ busy ? t('account.working') : label(notice) }}
+    </p>
 
     <form v-if="editing" autocomplete="off" @submit.prevent="submit">
       <fieldset :disabled="busy">
@@ -175,8 +182,11 @@ onScopeDispose(() => {
     </template>
 
     <template v-else-if="apps">
-      <p v-if="!apps.length">{{ label('empty') }}</p>
-      <button type="button" class="primary" :disabled="busy || needsRefresh" @click="edit">{{ label('new') }}</button>
+      <div v-if="!apps.length" class="empty">
+        <span class="material-symbols-outlined" aria-hidden="true">code</span>
+        <p>{{ label('empty') }}</p>
+      </div>
+      <button type="button" class="primary create" :disabled="busy || needsRefresh" @click="edit">{{ label('new') }}</button>
       <button v-for="item in apps" :key="item.app_id" type="button" class="entry"
         :disabled="busy || needsRefresh" @click="choose(item.app_id)">
         <strong>{{ item.proposal.name }}</strong>
@@ -194,27 +204,47 @@ onScopeDispose(() => {
 </template>
 
 <style scoped>
-.developer { padding-block: .8rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.developer { --line: var(--ui-surface-border, #cbd5e1); overflow-wrap: anywhere; line-height: 1.5; }
+.feedback { display: flex; align-items: flex-start; gap: .625rem; padding: .75rem; border-radius: .75rem; background: var(--ui-surface-subtle); }
+.feedback span { font-size: 1.25rem; margin-top: .06rem; }
+.feedback.failure { color: var(--profile-error, #b42336); }
+.feedback.success { color: var(--profile-success, #08724d); }
+.feedback.working span { color: var(--ui-primary); }
+@media (prefers-reduced-motion: no-preference) {
+  .working span { animation: developer-refresh 1s linear infinite; }
+}
+@keyframes developer-refresh { to { transform: rotate(360deg); } }
+.empty { padding: 2rem .5rem 1.25rem; text-align: center; }
+.empty .material-symbols-outlined { font-size: 2.5rem; color: var(--ui-primary); }
+.create { width: 100%; margin-block: .75rem; }
 header, .buttons, .option { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-header strong { margin-inline-end: auto; }
+header strong { margin-inline-end: auto; font-size: 1.2rem; }
+header button { color: var(--ui-primary); border: none; }
 button, input, textarea {
   max-width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: transparent;
-  padding: .55rem .75rem; border: 1px solid var(--line); border-radius: .8rem; min-height: 2.75rem;
+  padding: .625rem .75rem; border: 1px solid var(--line); border-radius: .8rem; min-height: 44px;
 }
 button, summary { cursor: pointer; }
-button:disabled, fieldset:disabled { opacity: .55; }
-button.primary { background: var(--ui-primary, #245bc4); color: var(--ui-on-primary, white); }
+button:disabled, fieldset:disabled button { cursor: default; color: var(--ui-text-secondary); background: var(--ui-surface-muted); }
+button.primary { background: var(--ui-primary, #245bc4); color: var(--profile-on-accent, white); font-weight: 600; }
+button:enabled:is(:active, :hover) { box-shadow: inset 0 0 0 100px #64748b1a; }
+:is(button, input, textarea, summary):focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+input:not([type=checkbox]), textarea { background: var(--ui-surface-subtle); }
+.buttons button { flex: 1 1 7rem; }
 .danger { background: #ad2234; color: white; }
 fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
 label, .entry, .entry span { display: block; margin-top: .6rem; }
 .entry, textarea, input:not([type=checkbox]) { width: 100%; display: block; margin-block: .35rem; text-align: start; }
-.option { display: flex; min-height: 2.75rem; }
-input[type=checkbox] { min-height: auto; inline-size: 1.2rem; block-size: 1.2rem; }
+.option { display: flex; min-height: 44px; cursor: pointer; }
+.entry { padding: .875rem 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.entry span { margin-top: .25rem; color: var(--ui-text-secondary); }
+input[type=checkbox] { min-height: auto; inline-size: 1.2rem; block-size: 1.2rem; padding: 0; accent-color: var(--ui-primary); }
 article, details { margin-block: .65rem; border-top: 1px solid var(--line); padding-top: .65rem; }
-summary { min-height: 2.25rem; }
+summary { min-height: 44px; line-height: 1.5; padding-block: .625rem; box-sizing: border-box; }
 h4, p { margin-block: .5rem; }
 p, .entry span { font-size: .94rem; }
-dialog { color: var(--ui-text, #182337); background: var(--ui-surface, white); width: min(24rem, 84vw);
+dialog { color: var(--ui-text, #182337); background: var(--ui-surface-card, white); width: min(24rem, 88vw);
+  max-height: calc(100% - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px) - 2rem); overflow: auto;
   border: 1px solid var(--line); border-radius: 1.25rem; padding: 1.1rem; box-sizing: border-box; }
 dialog::backdrop { background: #10182888; }
 pre, code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .75rem;

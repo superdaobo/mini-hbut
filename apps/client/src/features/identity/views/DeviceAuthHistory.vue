@@ -5,7 +5,6 @@
 -->
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref } from 'vue'
-import { TEmptyState } from '../../../components/templates'
 import { fetchAuthHistory } from '../identityService'
 import { IdentityServiceError, type IdentityAuthHistoryItem } from '../types'
 import { showToast } from '../../../utils/toast'
@@ -118,340 +117,136 @@ onMounted(() => {
     <div class="history-description">
       <p class="history-footnote">{{ t('identity.history.footnote') }}</p>
       <button type="button" class="history-refresh-btn" :aria-label="t('identity.history.refresh.aria')" :disabled="loading" @click="handleRefresh">
-        <span class="material-symbols-outlined" :class="{ spinning: loading }">refresh</span>
+        <span class="material-symbols-outlined" aria-hidden="true" :class="{ spinning: loading }">refresh</span>
       </button>
     </div>
 
+    <p v-if="loading" class="device-tip" role="status">{{ t('account.working') }}</p>
+
     <!-- 统计概览 -->
-    <section v-if="loadState === 'ready' && items.length > 0" class="history-stats-card">
-      <div class="stat-item">
-        <span class="stat-value">{{ totalCount }}</span>
-        <span class="stat-label">{{ t('identity.history.stat.total') }}</span>
+    <dl v-if="loadState === 'ready' && items.length > 0" class="device-stats">
+      <div>
+        <dt>{{ t('identity.history.stat.total') }}</dt>
+        <dd>{{ totalCount }}</dd>
       </div>
-      <div class="stat-item">
-        <span class="stat-value">{{ appCount }}</span>
-        <span class="stat-label">{{ t('identity.history.stat.apps') }}</span>
+      <div>
+        <dt>{{ t('identity.history.stat.apps') }}</dt>
+        <dd>{{ appCount }}</dd>
       </div>
-      <div class="stat-item">
-        <span class="stat-value stat-value--time">{{ lastTime }}</span>
-        <span class="stat-label">{{ t('identity.history.stat.last') }}</span>
+      <div>
+        <dt>{{ t('identity.history.stat.last') }}</dt>
+        <dd>{{ lastTime }}</dd>
       </div>
+    </dl>
+
+    <section v-if="loadState === 'no_device'" class="device-tip" role="status">
+      <span class="material-symbols-outlined" aria-hidden="true">devices</span>
+      <h3>{{ t('identity.history.no_device.title') }}</h3>
+      <p>{{ errorMessage }}</p>
+      <p>{{ t('identity.history.no_device.desc') }}</p>
     </section>
 
-    <!-- 设备未注册引导 -->
-    <section v-if="loadState === 'no_device'" class="history-tip-card">
-      <span class="material-symbols-outlined tip-icon">devices</span>
-      <p class="tip-title">{{ t('identity.history.no_device.title') }}</p>
-      <p class="tip-desc">{{ errorMessage }}</p>
-      <p class="tip-desc">{{ t('identity.history.no_device.desc') }}</p>
+    <section v-if="loadState === 'error'" class="device-tip" role="alert">
+      <span class="material-symbols-outlined error" aria-hidden="true">error</span>
+      <h3>{{ t('identity.history.error.title') }}</h3>
+      <p>{{ errorMessage }}</p>
+      <p v-if="errorHint">{{ errorHint }}</p>
+      <button type="button" class="history-retry-btn" @click="load">{{ t('identity.history.error.retry') }}</button>
     </section>
 
-    <!-- 错误态 -->
-    <section v-if="loadState === 'error'" class="history-tip-card">
-      <span class="material-symbols-outlined tip-icon tip-icon--error">error</span>
-      <p class="tip-title">{{ t('identity.history.error.title') }}</p>
-      <p class="tip-desc">{{ errorMessage }}</p>
-      <p v-if="errorHint" class="tip-desc tip-hint">{{ errorHint }}</p>
-      <button class="history-retry-btn" @click="load">{{ t('identity.history.error.retry') }}</button>
+    <section v-if="loadState === 'ready' && items.length === 0" class="device-tip" role="status">
+      <span class="material-symbols-outlined" aria-hidden="true">history</span>
+      <p>{{ t('identity.history.empty') }}</p>
     </section>
 
-    <!-- 空状态 -->
-    <section v-if="loadState === 'ready' && items.length === 0" class="history-empty-wrap">
-      <TEmptyState
-        icon="🗂️"
-        :message="t('identity.history.empty')"
-      />
-    </section>
-
-    <!-- 授权记录列表 -->
-    <section v-if="loadState === 'ready' && items.length > 0" class="history-list">
-      <article v-for="item in items" :key="item.request_id" class="history-item-card">
-        <div class="history-item-main">
-          <div class="history-app-icon">
-            <span class="material-symbols-outlined">apps</span>
-          </div>
-          <div class="history-item-body">
-            <div class="history-app-line">
-              <span class="history-app-name">{{ item.client.name || t('identity.history.app.unnamed') }}</span>
-              <span v-if="item.client.is_test" class="history-test-badge">{{ t('identity.history.badge.test') }}</span>
-            </div>
-            <span v-if="item.client.homepage_host" class="history-app-host">{{ item.client.homepage_host }}</span>
-            <div class="history-scope-line">
-              <span
-                v-for="scope in item.scopes"
-                :key="scope.id"
-                class="history-scope-tag"
-                :class="{ 'history-scope-tag--sensitive': scope.risk === 'sensitive' }"
-              >
-                {{ scope.label }}
-              </span>
-            </div>
-          </div>
-        </div>
-        <div class="history-item-time">
-          <span class="history-time-relative">{{ formatRelativeTime(item.approved_at) }}</span>
-          <span class="history-time-full">{{ formatFullTime(item.approved_at) }}</span>
-        </div>
+    <section v-if="loadState === 'ready' && items.length > 0">
+      <article v-for="item in items" :key="item.request_id">
+        <header>
+          <h3>{{ item.client.name || t('identity.history.app.unnamed') }}</h3>
+          <span v-if="item.client.is_test" class="history-test-badge">{{ t('identity.history.badge.test') }}</span>
+          <span class="relative-time">{{ formatRelativeTime(item.approved_at) }}</span>
+        </header>
+        <p v-if="item.client.homepage_host">{{ item.client.homepage_host }}</p>
+        <ul v-if="item.scopes.length">
+          <li v-for="scope in item.scopes" :key="scope.id" class="history-scope-tag"
+            :class="{ 'history-scope-tag--sensitive': scope.risk === 'sensitive' }">
+            <span v-if="scope.risk === 'sensitive'" class="material-symbols-outlined"
+              role="img" :aria-label="t('identity.scope.group.sensitive')">warning</span>
+            {{ scope.label }}
+          </li>
+        </ul>
+        <time :datetime="item.approved_at">{{ formatFullTime(item.approved_at) }}</time>
       </article>
     </section>
   </div>
 </template>
 
 <style scoped>
+.device-history { color: var(--ui-muted); font-size: var(--record-note, .875rem); }
+html:is(.dark, [data-theme='graphite_night']) .device-history {
+  --ui-primary: #60a5fa;
+  --danger-text: #fda4af;
+}
 .history-description {
-  display: flex;
-  align-items: center;
-  margin: 0 16px;
-  gap: 8px;
-}
-
-/* 刷新按钮 */
-.history-refresh-btn {
-  flex: 0 0 44px;
-  height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 9999px;
-  background: transparent;
-  color: var(--ui-muted, #475569);
-  cursor: pointer;
-  transition: background 0.2s ease;
-}
-
-.history-refresh-btn:active {
-  background: var(--ui-primary-soft, #eff6ff);
-}
-
-.history-refresh-btn .material-symbols-outlined {
-  font-size: 22px;
-}
-
-.history-refresh-btn .spinning {
-  animation: history-spin 0.8s linear infinite;
-}
-
-@keyframes history-spin {
-  to { transform: rotate(360deg); }
-}
-
-/* 统计卡 */
-.history-stats-card {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin: 14px 16px 16px;
-  padding: 16px 12px;
-  background: var(--ui-surface, #ffffff);
-  border: 1px solid var(--ui-surface-border, rgba(148, 163, 184, 0.22));
-  border-radius: 20px;
-  box-shadow: var(--ui-shadow-soft, 0 2px 12px rgba(0, 0, 0, 0.06));
-}
-
-.stat-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.stat-value {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--ui-primary, #2563eb);
-}
-
-.stat-value--time {
-  font-size: 13px;
-  line-height: 1.3;
-  color: var(--ui-text, #1f2937);
-}
-
-.stat-label {
-  font-size: 12px;
-  color: var(--ui-muted, #64748b);
-}
-
-/* 提示卡（未注册 / 错误） */
-.history-tip-card {
-  margin: 14px 16px;
-  padding: 24px 20px;
-  background: var(--ui-surface, #ffffff);
-  border: 1px solid var(--ui-surface-border, rgba(148, 163, 184, 0.22));
-  border-radius: 20px;
-  box-shadow: var(--ui-shadow-soft, 0 2px 12px rgba(0, 0, 0, 0.06));
-  text-align: center;
-}
-
-.tip-icon {
-  font-size: 36px;
-  color: var(--ui-primary, #2563eb);
-}
-
-.tip-icon--error {
-  color: var(--ui-danger, #ef4444);
-}
-
-.tip-title {
-  margin: 10px 0 6px;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--ui-text, #1f2937);
-}
-
-.tip-desc {
-  margin: 0 auto;
-  max-width: 320px;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--ui-muted, #64748b);
-}
-
-/* #777：错误附加指引（与主文案区分的弱化样式） */
-.tip-hint {
-  margin-top: 8px;
-  font-size: 12px;
-  color: color-mix(in oklab, var(--ui-muted, #64748b) 80%, var(--ui-text, #1f2937));
-}
-
-.history-retry-btn {
-  margin-top: 14px;
-  padding: 9px 26px;
-  border: none;
-  border-radius: 9999px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  background: var(--ui-primary, #2563eb);
-  color: #ffffff;
-}
-
-/* 空状态 */
-.history-empty-wrap {
-  margin-top: 24px;
-}
-
-/* 授权记录列表 */
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0 16px;
-}
-
-.history-item-card {
-  padding: 14px 16px;
-  background: var(--ui-surface, #ffffff);
-  border: 1px solid var(--ui-surface-border, rgba(148, 163, 184, 0.22));
-  border-radius: 20px;
-  box-shadow: var(--ui-shadow-soft, 0 2px 12px rgba(0, 0, 0, 0.06));
-}
-
-.history-item-main {
   display: flex;
   align-items: flex-start;
   gap: 12px;
+  padding: 4px 0 14px;
+  font-size: var(--record-caption, .8125rem);
 }
-
-.history-app-icon {
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
+.device-history .history-footnote { color: inherit; }
+button {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 10px;
+  border: none;
+  background: var(--ui-surface-muted);
+  color: var(--ui-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:disabled { cursor: default; opacity: .55; }
+button:enabled:is(:hover, :active) { background: var(--ui-primary-soft); }
+.history-refresh-btn { display: grid; place-items: center; flex: none; margin-inline-start: auto; }
+.history-retry-btn { margin-top: 10px; padding-inline: 24px; }
+@media (prefers-reduced-motion: no-preference) {
+  .spinning { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+}
+.device-stats {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  background: var(--ui-surface-subtle);
   border-radius: 12px;
-  background: color-mix(in oklab, var(--ui-primary, #2563eb) 12%, var(--ui-surface, #fff) 88%);
-  color: var(--ui-primary, #2563eb);
 }
-
-.history-app-icon .material-symbols-outlined {
-  font-size: 22px;
+.device-stats div { flex: 1 1 4.5rem; }
+.device-stats div:last-child { flex-grow: 1.8; }
+.device-stats dt { font-size: var(--record-caption, .8125rem); }
+.device-stats dd, h3 { color: var(--ui-text); font-size: calc(1rem * var(--ui-font-scale, 1)); font-weight: 600; }
+.device-tip { padding: 1.5rem .75rem; text-align: center; }
+.device-tip > span { font-size: 2rem; margin-bottom: 6px; }
+.device-tip p { margin: 6px auto 0; max-width: 26rem; }
+.error { color: var(--danger-text, #b42336); }
+article { padding-block: 16px; }
+article + article { border-top: var(--line, 1px solid var(--ui-surface-border, #d7e0eb)); }
+header, ul, li { display: flex; align-items: center; gap: 6px; }
+header, ul { flex-wrap: wrap; }
+ul { margin-top: 10px; list-style: none; }
+.relative-time { margin-inline-start: auto; }
+time { display: block; margin-top: 8px; font-size: var(--record-caption, .8125rem); font-variant-numeric: tabular-nums; }
+.history-scope-tag, .history-test-badge {
+  font-size: var(--record-caption, .8125rem);
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-secondary);
 }
-
-.history-item-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.history-app-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.history-app-name {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--ui-text, #1f2937);
-}
-
-.history-test-badge {
-  padding: 2px 8px;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 600;
-  background: color-mix(in oklab, var(--ui-warning, #f59e0b) 16%, var(--ui-surface, #fff) 84%);
-  color: var(--ui-warning, #d97706);
-}
-
-.history-app-host {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--ui-muted, #64748b);
-  word-break: break-all;
-}
-
-.history-scope-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.history-scope-tag {
-  padding: 3px 10px;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--ui-primary-soft, #eff6ff);
-  color: var(--ui-primary, #2563eb);
-}
-
-.history-scope-tag--sensitive {
-  background: color-mix(in oklab, var(--ui-danger, #ef4444) 12%, var(--ui-surface, #fff) 88%);
-  color: var(--ui-danger, #dc2626);
-}
-
-.history-item-time {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--ui-surface-border, rgba(148, 163, 184, 0.28));
-}
-
-.history-time-relative {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-muted, #64748b);
-}
-
-.history-time-full {
-  font-size: 11px;
-  color: var(--ui-muted, #94a3b8);
-}
-
-/* 设备记录与当前账号授权分开说明 */
-.history-footnote {
-  margin: 8px 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--ui-muted, #94a3b8);
-}
+.history-test-badge { background: #fff2ce; color: #865700; }
+.history-scope-tag--sensitive { color: var(--danger-text, #b42336); background: #ffe9ed; }
+html:is(.dark, [data-theme='graphite_night']) .history-scope-tag--sensitive { color: #fda4af; background: #402633; }
+html:is(.dark, [data-theme='graphite_night']) .history-test-badge { color: #fcd68a; background: #453621; }
+.history-scope-tag .material-symbols-outlined { font-size: 1rem; }
 </style>

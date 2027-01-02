@@ -8,7 +8,7 @@ import { requireSuccess } from '../account/accountApi'
 import * as locale from '../../utils/app_i18n'
 import { IdentityServiceError } from './types'
 
-vi.mock('../account/accountApi', () => ({ requireSuccess: vi.fn() }))
+vi.mock('../account/accountApi', () => ({ requireSuccess: vi.fn(), readFailureNotice: () => 'readError' }))
 
 // 和开发者中心测试一样，编译客户端模板并在内存中点击，所有请求均使用模拟数据。
 function compile(name: string, modules: Record<string, unknown>) {
@@ -94,7 +94,8 @@ async function mountPage() {
     await (button!.props.onClick as () => unknown)()
     await tick()
   }
-  return { api, auth, history, text, click, findButton, app }
+  const hasAlert = () => root.all().some(node => node.props.role === 'alert')
+  return { api, auth, history, text, click, findButton, hasAlert, app }
 }
 
 describe('我的 → 授权记录', () => {
@@ -123,10 +124,31 @@ describe('我的 → 授权记录', () => {
     await click('确认跨设备撤回')
     expect(api).toHaveBeenLastCalledWith('grants/revoke', { app_id: 'sample', revision: 7 })
     expect(text()).toContain('暂无已授权应用')
+    expect(text()).toContain('撤回授权会在所有设备生效')
     expect(text()).toContain('OldApp')
     expect(findButton('撤回授权')).toBeUndefined()
     await click('当前设备 · 授权记录')
     expect(text()).not.toContain('OldApp')
+    app.unmount()
+  })
+
+  it('读取失败提供内联重试，撤回结果未知时刷新只查询列表', async () => {
+    const { api, text, click, hasAlert, app } = await mountPage()
+    api.mockRejectedValueOnce(new Error('read_failed'))
+    await click('刷新')
+    expect(hasAlert()).toBe(true)
+    expect(text()).toContain('加载失败')
+    await click('重试')
+    expect(hasAlert()).toBe(false)
+    expect(text()).toContain('Sample')
+    await click('撤回授权')
+    api.mockRejectedValueOnce(new Error('unknown'))
+    await click('确认跨设备撤回')
+    expect(hasAlert()).toBe(true)
+    expect(text()).toContain('撤回结果未确认')
+    await click('刷新')
+    expect(api).toHaveBeenLastCalledWith('grants/list', {})
+    expect(api.mock.calls.filter(([action]) => action === 'grants/revoke')).toHaveLength(1)
     app.unmount()
   })
 

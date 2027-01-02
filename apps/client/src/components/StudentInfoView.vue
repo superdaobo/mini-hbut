@@ -1,11 +1,14 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import axios from 'axios'
 import { fetchWithCache, EXTRA_LONG_TTL } from '../utils/api.js'
 import { formatRelativeTime } from '../utils/time.js'
 import { invokeNative, isTauriRuntime } from '../platform/native'
 import { t, useLocale } from '../utils/app_i18n'
-import { TPageHeader, TEmptyState } from './templates'
+import { TEmptyState } from './templates'
+import AccountPanel from '../features/account/AccountPanel.vue'
+import { useAuthStore } from '../stores/auth'
+import { isTestAccountSession, isTestAccountStudentId } from '../utils/test_account.js'
 
 // i18n：响应式 locale（语言切换即时生效），t() 按当前语言取词
 const { locale } = useLocale()
@@ -27,7 +30,19 @@ const props = defineProps({
 
 const emit = defineEmits(['back', 'logout'])
 
+const auth = useAuthStore()
+const demo = computed(() => isTestAccountStudentId(props.studentId) || isTestAccountSession())
+const owner = computed(() => props.studentId && auth.studentId === props.studentId ? props.studentId : '')
+const section = ref('profile')
+const sections = [
+  { id: 'profile', label: 'account.profile' },
+  { id: 'school', label: 'account.schoolProfile' },
+  { id: 'developer', label: 'developer.title' }
+]
+const schoolTabs = ['basic', 'login', 'access']
 const loading = ref(true)
+let schoolGeneration = 0
+let schoolStarted = false
 const refreshing = ref(false)
 const accessLoading = ref(false)
 const error = ref('')
@@ -54,7 +69,7 @@ const pageSizeOptions = [10, 20, 50]
 const accessPage = ref(1)
 const accessPageSize = ref(10)
 
-const loginAccess = ref({
+const emptyLoginAccess = () => ({
   current_login: {},
   current_logins: [],
   app_access_records: [],
@@ -73,20 +88,22 @@ const loginAccess = ref({
   }
 })
 
+const loginAccess = ref(emptyLoginAccess())
+
 /** 学籍字段标签：数据驱动枚举，label 为 i18n key，渲染时取词 */
 const fieldLabels = [
-  { key: 'student_id', labelKey: 'studentinfo.field.studentId' },
-  { key: 'name', labelKey: 'studentinfo.field.name' },
-  { key: 'gender', labelKey: 'studentinfo.field.gender' },
-  { key: 'grade', labelKey: 'studentinfo.field.grade' },
-  { key: 'college', labelKey: 'studentinfo.field.college' },
-  { key: 'major', labelKey: 'studentinfo.field.major' },
-  { key: 'class_name', labelKey: 'studentinfo.field.class' },
-  { key: 'id_number', labelKey: 'studentinfo.field.idNumber' },
-  { key: 'ethnicity', labelKey: 'studentinfo.field.ethnicity' },
-  { key: 'birth_date', labelKey: 'studentinfo.field.birthDate' },
-  { key: 'phone', labelKey: 'studentinfo.field.phone' },
-  { key: 'email', labelKey: 'studentinfo.field.email' }
+  { key: 'student_id', labelKey: 'studentinfo.field.studentId', icon: 'badge' },
+  { key: 'name', labelKey: 'studentinfo.field.name', icon: 'person' },
+  { key: 'gender', labelKey: 'studentinfo.field.gender', icon: 'person' },
+  { key: 'grade', labelKey: 'studentinfo.field.grade', icon: 'calendar_month' },
+  { key: 'college', labelKey: 'studentinfo.field.college', icon: 'school' },
+  { key: 'major', labelKey: 'studentinfo.field.major', icon: 'book' },
+  { key: 'class_name', labelKey: 'studentinfo.field.class', icon: 'groups' },
+  { key: 'id_number', labelKey: 'studentinfo.field.idNumber', icon: 'credit_card' },
+  { key: 'ethnicity', labelKey: 'studentinfo.field.ethnicity', icon: 'diversity_3' },
+  { key: 'birth_date', labelKey: 'studentinfo.field.birthDate', icon: 'cake' },
+  { key: 'phone', labelKey: 'studentinfo.field.phone', icon: 'smartphone' },
+  { key: 'email', labelKey: 'studentinfo.field.email', icon: 'mail' }
 ]
 
 const normalizeString = (value, fallback = '-') => {
@@ -188,19 +205,22 @@ const normalizeLoginAccess = (payload, fallbackPage = 1, fallbackPageSize = 10) 
 const isDeviceOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
 
 const fetchStudentInfo = async (force = false) => {
+  const generation = schoolGeneration
+  const studentId = owner.value
   infoNoCache.value = false
   try {
     const result = await fetchWithCache(
-      `studentinfo:${props.studentId}`,
+      `studentinfo:${studentId}`,
       async () => {
         const res = await axios.post(`${API_BASE}/v2/student_info`, {
-          student_id: props.studentId
+          student_id: studentId
         })
         return res.data
       },
       EXTRA_LONG_TTL,
       { cacheOfflinePayload: true, forceRemote: force }
     )
+    if (generation !== schoolGeneration) return null
     const data = result?.data
     // P0-1 标准离线空态（离线且无缓存）：渲染可读态，不显示原始错误。
     if (data?.noCache) {
@@ -218,12 +238,14 @@ const fetchStudentInfo = async (force = false) => {
     infoError.value = data?.error || t('studentinfo.error.basic')
     return null
   } catch (e) {
+    if (generation !== schoolGeneration) return null
     infoError.value = e.response?.data?.error || t('studentinfo.error.basic')
     return null
   }
 }
 
 const fetchLoginAccess = async (page = accessPage.value, pageSize = accessPageSize.value, options = {}) => {
+  const generation = schoolGeneration
   const normalizedPage = Math.max(1, Number(page) || 1)
   const normalizedPageSize = pageSizeOptions.includes(Number(pageSize)) ? Number(pageSize) : 10
   const showLoading = options.showLoading !== false
@@ -239,6 +261,7 @@ const fetchLoginAccess = async (page = accessPage.value, pageSize = accessPageSi
       page: normalizedPage,
       page_size: normalizedPageSize
     })
+    if (generation !== schoolGeneration) return null
     const data = res.data
 
     if (data?.success) {
@@ -255,6 +278,7 @@ const fetchLoginAccess = async (page = accessPage.value, pageSize = accessPageSi
     accessError.value = data?.error || t('studentinfo.error.access')
     return null
   } catch (e) {
+    if (generation !== schoolGeneration) return null
     // P0-2（#1158）：离线时 fetchLoginAccess 失败 → 可读离线态（该模块无 JS 缓存，走裸 axios）。
     if (isDeviceOffline()) {
       accessNoCache.value = true
@@ -267,7 +291,7 @@ const fetchLoginAccess = async (page = accessPage.value, pageSize = accessPageSi
       t('studentinfo.error.access')
     return null
   } finally {
-    if (showLoading) {
+    if (generation === schoolGeneration && showLoading) {
       accessLoading.value = false
     }
   }
@@ -275,6 +299,7 @@ const fetchLoginAccess = async (page = accessPage.value, pageSize = accessPageSi
 
 /** 班导师 / 辅导员 / 宿舍：智慧迎新只读块（#485，非阻断） */
 const fetchOrientationBlocks = async () => {
+  const generation = schoolGeneration
   orientationLoading.value = true
   orientationError.value = ''
   orientationNotice.value = ''
@@ -285,6 +310,7 @@ const fetchOrientationBlocks = async () => {
       return null
     }
     const res = await invokeNative('smart_orientation_profile_blocks', {})
+    if (generation !== schoolGeneration) return null
     mentor.value = res?.mentor || null
     counselor.value = res?.counselor || null
     dorm.value = res?.dorm || null
@@ -295,13 +321,14 @@ const fetchOrientationBlocks = async () => {
     }
     return res
   } catch (e) {
+    if (generation !== schoolGeneration) return null
     mentor.value = null
     counselor.value = null
     dorm.value = null
     orientationError.value = String(e?.message || e || t('studentinfo.error.orientation'))
     return null
   } finally {
-    orientationLoading.value = false
+    if (generation === schoolGeneration) orientationLoading.value = false
   }
 }
 
@@ -309,25 +336,25 @@ const fetchOrientationBlocks = async () => {
 const personKvRows = (person) => {
   if (!person) return []
   return [
-    { labelKey: 'studentinfo.person.name', value: person.name },
-    { labelKey: 'studentinfo.person.staffId', value: person.staffId || person.staff_id },
-    { labelKey: 'studentinfo.person.college', value: person.college },
-    { labelKey: 'studentinfo.person.phone', value: person.phone },
-    { labelKey: 'studentinfo.person.email', value: person.email },
-    { labelKey: 'studentinfo.person.office', value: person.office },
-    { labelKey: 'studentinfo.person.remark', value: person.remark }
+    { labelKey: 'studentinfo.person.name', icon: 'person', value: person.name },
+    { labelKey: 'studentinfo.person.staffId', icon: 'badge', value: person.staffId || person.staff_id },
+    { labelKey: 'studentinfo.person.college', icon: 'school', value: person.college },
+    { labelKey: 'studentinfo.person.phone', icon: 'call', value: person.phone },
+    { labelKey: 'studentinfo.person.email', icon: 'mail', value: person.email },
+    { labelKey: 'studentinfo.person.office', icon: 'meeting_room', value: person.office },
+    { labelKey: 'studentinfo.person.remark', icon: 'notes', value: person.remark }
   ].filter((x) => x.value && String(x.value).trim() && String(x.value).trim() !== '-')
 }
 
 const dormKvRows = computed(() => {
   const d = dorm.value || {}
   return [
-    { labelKey: 'studentinfo.dorm.campus', value: d.campus },
-    { labelKey: 'studentinfo.dorm.building', value: d.building },
-    { labelKey: 'studentinfo.dorm.room', value: d.room },
-    { labelKey: 'studentinfo.dorm.bed', value: d.bed },
-    { labelKey: 'studentinfo.dorm.status', value: d.status },
-    { labelKey: 'studentinfo.dorm.remark', value: d.remark }
+    { labelKey: 'studentinfo.dorm.campus', icon: 'map', value: d.campus },
+    { labelKey: 'studentinfo.dorm.building', icon: 'apartment', value: d.building },
+    { labelKey: 'studentinfo.dorm.room', icon: 'door_front', value: d.room },
+    { labelKey: 'studentinfo.dorm.bed', icon: 'bed', value: d.bed },
+    { labelKey: 'studentinfo.dorm.status', icon: 'verified_user', value: d.status },
+    { labelKey: 'studentinfo.dorm.remark', icon: 'notes', value: d.remark }
   ].filter((x) => x.value && String(x.value).trim() && String(x.value).trim() !== '-')
 })
 
@@ -340,6 +367,8 @@ const hasOrientationBlocks = computed(
 )
 
 const refreshData = async (options = {}) => {
+  if (!owner.value) return
+  const generation = schoolGeneration
   const force = !!options.force
   if (force) {
     refreshing.value = true
@@ -348,11 +377,12 @@ const refreshData = async (options = {}) => {
   }
   error.value = ''
 
+  void fetchOrientationBlocks()
   const [basicRes, accessRes] = await Promise.all([
     fetchStudentInfo(force),
-    fetchLoginAccess(1, accessPageSize.value, { showLoading: false }),
-    fetchOrientationBlocks()
+    fetchLoginAccess(1, accessPageSize.value, { showLoading: false })
   ])
+  if (generation !== schoolGeneration) return
 
   // 离线判定：仅当数据非缓存回源（本次请求确实失败且无可用缓存）时展示离线横幅，
   // 避免"每次进入都显示离线数据"的误报。
@@ -378,7 +408,7 @@ const refreshData = async (options = {}) => {
     syncTime.value = timeList.length ? timeList.sort().at(-1) : ''
   }
 
-  if (!basicRes && !accessRes) {
+  if (!basicRes && !accessRes && !accessNoCache.value) {
     error.value = t('studentinfo.error.all')
   }
 
@@ -399,6 +429,7 @@ const handleManualRefresh = async () => {
 const basicRows = computed(() => {
   return fieldLabels.map((item) => ({
     labelKey: item.labelKey,
+    icon: item.icon,
     value: normalizeString(info.value?.[item.key])
   }))
 })
@@ -452,7 +483,7 @@ const visiblePageNumbers = computed(() => {
 })
 
 const canShowContent = computed(() => {
-  return !!info.value || currentLogins.value.length > 0 || appAccessRecords.value.length > 0
+  return hasOrientationBlocks.value || !!info.value || currentLogins.value.length > 0 || appAccessRecords.value.length > 0
 })
 
 const authResultClass = (text) => {
@@ -462,829 +493,257 @@ const authResultClass = (text) => {
   return 'neutral'
 }
 
-const authStatusClass = (status) => (status ? 'ok' : 'warn')
-
-/** 字段图标映射：与 fieldLabels 的 key 对应（icon 与语言无关） */
-const fieldIconMap = {
-  student_id: 'badge',
-  name: 'person',
-  gender: 'person',
-  grade: 'calendar_month',
-  college: 'school',
-  major: 'book',
-  class_name: 'groups',
-  id_number: 'credit_card',
-  ethnicity: 'diversity_3',
-  birth_date: 'cake',
-  phone: 'smartphone',
-  email: 'mail'
-}
-const getFieldIcon = (key) => fieldIconMap[key] || 'info'
-
-// 学工附属信息（班导师/辅导员）字段图标：与 personKvRows 的 labelKey 对应
-const personFieldIcons = {
-  studentinfo_person_name: 'person',
-  studentinfo_person_staffId: 'badge',
-  studentinfo_person_college: 'school',
-  studentinfo_person_phone: 'call',
-  studentinfo_person_email: 'mail',
-  studentinfo_person_office: 'meeting_room',
-  studentinfo_person_remark: 'notes'
-}
-
-// 学工附属信息（宿舍）字段图标：与 dormKvRows 的 labelKey 对应
-const dormFieldIcons = {
-  studentinfo_dorm_campus: 'map',
-  studentinfo_dorm_building: 'apartment',
-  studentinfo_dorm_room: 'door_front',
-  studentinfo_dorm_bed: 'bed',
-  studentinfo_dorm_status: 'verified_user',
-  studentinfo_dorm_remark: 'notes'
-}
-
-const getPersonFieldIcon = (labelKey) => personFieldIcons[labelKey] || 'info'
-const getDormFieldIcon = (labelKey) => dormFieldIcons[labelKey] || 'info'
-
 const setAccessPage = async (page) => {
   const total = accessTotalPages.value
   const nextPage = Math.min(Math.max(1, page), total)
-  if (nextPage === accessPage.value || accessLoading.value) {
+  if (nextPage === accessPage.value || accessLoading.value || refreshing.value) {
     return
   }
   await fetchLoginAccess(nextPage, accessPageSize.value, { showLoading: true })
 }
 
-const handlePageSizeChange = async (event) => {
-  const value = Number(event.target.value) || 10
-  const nextPageSize = pageSizeOptions.includes(value) ? value : 10
-  if (nextPageSize === accessPageSize.value || accessLoading.value) {
-    return
-  }
-  accessPageSize.value = nextPageSize
-  await fetchLoginAccess(1, nextPageSize, { showLoading: true })
-}
+// 换号时同步清空只读资料。即使切回同一学号，之前的异步结果也不能写回。
+watch(owner, () => {
+  schoolGeneration++
+  schoolStarted = false
+  section.value = 'profile'
+  activeTab.value = 'basic'
+  info.value = mentor.value = counselor.value = dorm.value = null
+  loginAccess.value = emptyLoginAccess()
+  accessPage.value = 1
+  loading.value = true
+  refreshing.value = accessLoading.value = orientationLoading.value = false
+  offline.value = accessOffline.value = infoNoCache.value = accessNoCache.value = false
+  error.value = infoError.value = accessError.value = orientationError.value = ''
+  orientationSource.value = orientationNotice.value = syncTime.value = accessSyncTime.value = ''
+}, { flush: 'sync' })
 
-onMounted(() => {
-  refreshData()
+watch(section, next => {
+  if (next !== 'school' || schoolStarted || !owner.value) return
+  schoolStarted = true
+  void refreshData()
 })
 </script>
 
 <template>
   <div class="student-info-view">
-    <!-- Header -->
-    <header class="page-header">
-      <button class="header-icon-btn" @click="emit('back')">
-        <span class="material-symbols-outlined">arrow_back</span>
-      </button>
-      <h1 class="header-title">{{ t('studentinfo.title') }}</h1>
-      <button class="header-icon-btn" type="button" :aria-label="t('studentinfo.refresh')" :disabled="refreshing" @click="handleManualRefresh">
-        <span class="material-symbols-outlined" :class="{ spinning: refreshing }">refresh</span>
-      </button>
+    <header class="profile-header">
+      <div class="title-row">
+        <button type="button" class="header-action" :aria-label="t('common.back')" @click="emit('back')">
+          <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+        </button>
+        <h1>{{ t('me.profile.studentInfo') }}</h1>
+        <button v-if="section === 'school' && owner" type="button" class="header-action"
+          :aria-label="t('studentinfo.refresh')" :disabled="loading || refreshing || accessLoading || orientationLoading"
+          @click="handleManualRefresh">
+          <span class="material-symbols-outlined" aria-hidden="true" :class="{ spinning: refreshing }">refresh</span>
+        </button>
+      </div>
+      <nav v-if="owner" class="section-nav" :aria-label="t('me.profile.studentInfo')">
+        <button v-for="item in sections" :key="item.id" type="button"
+          :aria-pressed="section === item.id" @click="section = item.id">{{ t(item.label) }}</button>
+      </nav>
     </header>
 
-    <div v-if="offline" class="offline-banner">
-      {{ t('common.offline.prefix') }} {{ formatRelativeTime(syncTime) }}
-    </div>
+    <main class="profile-body">
+      <p v-if="!owner" role="status">{{ t('account.sessionUnavailable') }}</p>
+      <AccountPanel v-else :key="[owner, auth.role, auth.sessionVerified, demo].join('-')"
+        :section="section" :online="auth.sessionVerified" :teacher="auth.isTeacher" :demo="demo" />
 
-    <main class="view-content">
-      <TEmptyState v-if="loading" type="loading" :message="t('studentinfo.loading')" />
-
-      <TEmptyState v-else-if="error && !canShowContent" type="error" :message="error">
-        <button class="btn-primary" style="margin-top: 12px" @click="refreshData">{{ t('studentinfo.retry') }}</button>
-      </TEmptyState>
-
-      <div v-else class="panel-stack">
-        <!-- Profile Card -->
-        <section class="profile-card">
-          <div class="profile-gradient-bg"></div>
-          <div class="profile-content">
-            <div class="avatar-ring">
-              <div class="avatar-circle">{{ info?.name?.charAt(0) || '?' }}</div>
-            </div>
-            <h2 class="profile-name">{{ normalizeString(info?.name) }}</h2>
-            <p class="profile-id">{{ normalizeString(info?.student_id) }}</p>
-            <span class="profile-badge">{{ t('studentinfo.badge.undergrad') }}</span>
-          </div>
-        </section>
-
-        <!-- Tabs -->
-        <div class="tab-bar">
-          <button class="tab-item" :class="{ active: activeTab === 'basic' }" @click="activeTab = 'basic'">{{ t('studentinfo.tab.basic') }}</button>
-          <button class="tab-item" :class="{ active: activeTab === 'login' }" @click="activeTab = 'login'">{{ t('studentinfo.tab.login') }}</button>
-          <button class="tab-item" :class="{ active: activeTab === 'access' }" @click="activeTab = 'access'">{{ t('studentinfo.tab.access') }}</button>
+      <template v-if="owner && section === 'school'">
+        <div v-if="offline" class="offline-banner">
+          {{ t('common.offline.prefix') }} {{ formatRelativeTime(syncTime) }}
         </div>
+        <TEmptyState v-if="loading" type="loading" :message="t('studentinfo.loading')" />
 
-        <!-- Basic Info Tab -->
-        <section v-show="activeTab === 'basic'" class="info-card">
-          <h3 class="card-section-title">{{ t('studentinfo.section.details') }}</h3>
-          <div v-if="infoNoCache" class="offline-banner">{{ t('common.offline.noCache') }}</div>
-          <div v-else-if="infoError" class="inline-error">{{ infoError }}</div>
-          <div class="info-grid">
-            <article v-for="row in basicRows" :key="row.labelKey" class="info-field" :class="{ 'full-width': row.labelKey === 'studentinfo.field.college' }">
-              <span class="field-label">
-                <span class="material-symbols-outlined field-icon">{{ getFieldIcon(row.labelKey) }}</span>
-                {{ t(row.labelKey) }}
-              </span>
-              <span class="field-value">{{ row.value }}</span>
-            </article>
-          </div>
+        <TEmptyState v-else-if="error && !canShowContent" type="error" :message="error">
+          <button class="retry-btn" type="button" @click="refreshData()">{{ t('studentinfo.retry') }}</button>
+        </TEmptyState>
 
-          <!-- #485 班导师 / 辅导员 / 宿舍（智慧迎新只读，非阻断） -->
-          <div class="orientation-blocks">
-            <div class="orientation-head">
-              <h3 class="card-section-title orientation-title">{{ t('studentinfo.orientation.title') }}</h3>
-              <span v-if="orientationSource" class="orientation-pill">{{ orientationSource }}</span>
-              <span v-if="orientationLoading" class="orientation-pill muted">{{ t('studentinfo.orientation.syncing') }}</span>
+        <div v-else class="panel-stack">
+          <section v-if="info" class="school-heading">
+            <span class="school-avatar" aria-hidden="true">{{ info.name?.charAt(0) || '—' }}</span>
+            <div>
+              <h2>{{ normalizeString(info.name) }}</h2>
+              <p>{{ normalizeString(info.student_id) }} · {{ t('studentinfo.badge.undergrad') }}</p>
             </div>
-            <p v-if="orientationNotice" class="orientation-hint">{{ orientationNotice }}</p>
-            <p v-if="orientationError && !hasOrientationBlocks" class="inline-error">{{ orientationError }}</p>
+          </section>
+          <nav class="school-tabs" :aria-label="t('account.schoolProfile')">
+            <button v-for="tab in schoolTabs" :key="tab" type="button" :aria-pressed="activeTab === tab"
+              @click="activeTab = tab">{{ t('studentinfo.tab.' + tab) }}</button>
+          </nav>
 
-            <template v-if="mentor && personKvRows(mentor).length">
-              <h4 class="orientation-sub">{{ t('studentinfo.orientation.mentor') }}</h4>
-              <div class="info-grid">
-                <article v-for="(row, i) in personKvRows(mentor)" :key="'mt-' + i" class="info-field">
-                  <span class="field-label">
-                    <span class="material-symbols-outlined field-icon">{{ getPersonFieldIcon(row.labelKey) }}</span>
-                    {{ t(row.labelKey) }}
-                  </span>
-                  <span class="field-value">{{ row.value }}</span>
-                </article>
-              </div>
-            </template>
-
-            <template v-if="counselor && personKvRows(counselor).length">
-              <h4 class="orientation-sub">{{ t('studentinfo.orientation.counselor') }}</h4>
-              <div class="info-grid">
-                <article v-for="(row, i) in personKvRows(counselor)" :key="'cs-' + i" class="info-field">
-                  <span class="field-label">
-                    <span class="material-symbols-outlined field-icon">{{ getPersonFieldIcon(row.labelKey) }}</span>
-                    {{ t(row.labelKey) }}
-                  </span>
-                  <span class="field-value">{{ row.value }}</span>
-                </article>
-              </div>
-            </template>
-
-            <template v-if="dormKvRows.length">
-              <h4 class="orientation-sub">{{ t('studentinfo.orientation.dorm') }}</h4>
-              <div class="info-grid">
-                <article v-for="(row, i) in dormKvRows" :key="'dm-' + i" class="info-field">
-                  <span class="field-label">
-                    <span class="material-symbols-outlined field-icon">{{ getDormFieldIcon(row.labelKey) }}</span>
-                    {{ t(row.labelKey) }}
-                  </span>
-                  <span class="field-value">{{ row.value }}</span>
-                </article>
-              </div>
-            </template>
-
-            <p
-              v-if="!orientationLoading && !hasOrientationBlocks && !orientationError"
-              class="orientation-hint"
-            >
-              {{ t('studentinfo.orientation.empty') }}
-            </p>
-          </div>
-        </section>
-
-        <!-- Login Tab -->
-        <section v-show="activeTab === 'login'" class="info-card">
-          <h3 class="card-section-title">{{ t('studentinfo.tab.login') }} & {{ t('studentinfo.tab.access') }}</h3>
-          <div v-if="accessNoCache" class="offline-banner">{{ t('common.offline.noCache') }}</div>
-          <div v-else-if="accessError" class="inline-error">{{ accessError }}</div>
-          <div v-if="accessOffline && !accessError" class="cache-hint">
-            {{ t('studentinfo.error.cacheHintPrefix') }} {{ formatRelativeTime(accessSyncTime) }}{{ t('studentinfo.error.cacheHintSuffix') }}
-          </div>
-
-          <div class="contact-list">
-            <div class="contact-row">
-              <div class="contact-info">
+          <!-- Basic Info Tab -->
+          <section v-show="activeTab === 'basic'" class="info-card">
+            <h3 class="card-section-title">{{ t('studentinfo.section.details') }}</h3>
+            <div v-if="infoNoCache" class="offline-banner">{{ t('common.offline.noCache') }}</div>
+            <div v-else-if="infoError" class="inline-error" role="alert">{{ infoError }}</div>
+            <div v-if="info" class="info-grid">
+              <article v-for="row in basicRows" :key="row.labelKey" class="info-field" :class="{ 'full-width': row.labelKey === 'studentinfo.field.college' }">
                 <span class="field-label">
-                  <span class="material-symbols-outlined field-icon">smartphone</span> {{ t('studentinfo.contact.phone') }}
+                  <span class="material-symbols-outlined field-icon" aria-hidden="true">{{ row.icon }}</span>
+                  {{ t(row.labelKey) }}
                 </span>
-                <span class="field-value">{{ authInfo.phone }}</span>
-              </div>
-              <span class="auth-pill" :class="authInfo.phone_verified ? 'verified' : 'unverified'">
-                {{ authInfo.phone_verified ? t('studentinfo.contact.verified') : t('studentinfo.contact.unverified') }}
-              </span>
-            </div>
-            <div class="contact-row">
-              <div class="contact-info">
-                <span class="field-label">
-                  <span class="material-symbols-outlined field-icon">mail</span> {{ t('studentinfo.contact.email') }}
-                </span>
-                <span class="field-value">{{ authInfo.email }}</span>
-              </div>
-              <span class="auth-pill" :class="authInfo.email_verified ? 'verified' : 'unverified'">
-                {{ authInfo.email_verified ? t('studentinfo.contact.verified') : t('studentinfo.contact.unverified') }}
-              </span>
-            </div>
-          </div>
-
-          <TEmptyState v-if="currentLogins.length === 0" type="empty" :message="t('studentinfo.login.empty')" />
-
-          <template v-else>
-            <h3 class="card-section-title" style="margin-top: 1rem;">{{ t('studentinfo.login.devices') }}</h3>
-            <div class="login-list">
-              <article v-for="(item, index) in currentLogins" :key="`login-${index}`" class="login-card">
-                <div class="login-row"><span class="login-label">{{ t('studentinfo.login.clientIp') }}</span><span class="login-value">{{ item.client_ip }}</span></div>
-                <div class="login-row"><span class="login-label">{{ t('studentinfo.login.ipLocation') }}</span><span class="login-value">{{ item.ip_location }}</span></div>
-                <div class="login-row"><span class="login-label">{{ t('studentinfo.login.time') }}</span><span class="login-value">{{ item.login_time }}</span></div>
-                <div class="login-row"><span class="login-label">{{ t('studentinfo.login.browser') }}</span><span class="login-value">{{ item.browser }}</span></div>
-              </article>
-            </div>
-          </template>
-        </section>
-
-        <!-- Access Tab -->
-        <section v-show="activeTab === 'access'" class="info-card">
-          <div v-if="accessOffline && !accessLoading" class="cache-hint">
-            {{ t('studentinfo.error.cacheHintPrefix') }} {{ formatRelativeTime(accessSyncTime) }}{{ t('studentinfo.error.cacheHintSuffix') }}
-          </div>
-          <div v-if="accessLoading" class="inline-loading">
-            <div class="mini-spinner"></div>
-            <span>{{ t('studentinfo.access.loading') }}</span>
-          </div>
-
-          <TEmptyState v-if="!accessLoading && appAccessRecords.length === 0" type="empty" :message="t('studentinfo.access.empty')" />
-
-          <template v-else-if="appAccessRecords.length > 0">
-            <div class="access-list">
-              <article v-for="record in pagedAppAccessRecords" :key="record.id" class="access-card">
-                <div class="access-head">
-                  <h4 class="access-app-name">{{ record.app_name }}</h4>
-                  <span class="auth-badge" :class="authResultClass(record.auth_result)">{{ record.auth_result }}</span>
-                </div>
-                <div class="access-meta">
-                  <span class="access-time">{{ record.access_time }}</span>
-                </div>
+                <span class="field-value">{{ row.value }}</span>
               </article>
             </div>
 
-            <div class="pagination-bar">
-              <span class="total-text">{{ tParams('studentinfo.access.total', { n: accessTotal }) }}</span>
-              <div class="pager-controls">
-                <button class="pager-btn" :disabled="accessPage <= 1 || accessLoading" @click="setAccessPage(accessPage - 1)">{{ t('studentinfo.access.prev') }}</button>
-                <button
-                  v-for="page in visiblePageNumbers"
-                  :key="page"
-                  class="pager-btn"
-                  :disabled="accessLoading"
-                  :class="{ active: page === accessPage }"
-                  @click="setAccessPage(page)"
-                >{{ page }}</button>
-                <button class="pager-btn" :disabled="accessPage >= accessTotalPages || accessLoading" @click="setAccessPage(accessPage + 1)">{{ t('studentinfo.access.next') }}</button>
+            <!-- #485 班导师 / 辅导员 / 宿舍（智慧迎新只读，非阻断） -->
+            <div class="orientation-blocks">
+              <div class="orientation-head">
+                <h3 class="card-section-title orientation-title">{{ t('studentinfo.orientation.title') }}</h3>
+                <span v-if="orientationSource" class="orientation-pill">{{ orientationSource }}</span>
+                <span v-if="orientationLoading" class="orientation-pill muted">{{ t('studentinfo.orientation.syncing') }}</span>
+              </div>
+              <p v-if="orientationNotice" class="orientation-hint">{{ orientationNotice }}</p>
+              <p v-if="orientationError && !hasOrientationBlocks" class="inline-error" role="alert">{{ orientationError }}</p>
+
+              <template v-if="mentor && personKvRows(mentor).length">
+                <h4 class="orientation-sub">{{ t('studentinfo.orientation.mentor') }}</h4>
+                <div class="info-grid">
+                  <article v-for="(row, i) in personKvRows(mentor)" :key="'mt-' + i" class="info-field">
+                    <span class="field-label">
+                      <span class="material-symbols-outlined field-icon" aria-hidden="true">{{ row.icon }}</span>
+                      {{ t(row.labelKey) }}
+                    </span>
+                    <span class="field-value">{{ row.value }}</span>
+                  </article>
+                </div>
+              </template>
+
+              <template v-if="counselor && personKvRows(counselor).length">
+                <h4 class="orientation-sub">{{ t('studentinfo.orientation.counselor') }}</h4>
+                <div class="info-grid">
+                  <article v-for="(row, i) in personKvRows(counselor)" :key="'cs-' + i" class="info-field">
+                    <span class="field-label">
+                      <span class="material-symbols-outlined field-icon" aria-hidden="true">{{ row.icon }}</span>
+                      {{ t(row.labelKey) }}
+                    </span>
+                    <span class="field-value">{{ row.value }}</span>
+                  </article>
+                </div>
+              </template>
+
+              <template v-if="dormKvRows.length">
+                <h4 class="orientation-sub">{{ t('studentinfo.orientation.dorm') }}</h4>
+                <div class="info-grid">
+                  <article v-for="(row, i) in dormKvRows" :key="'dm-' + i" class="info-field">
+                    <span class="field-label">
+                      <span class="material-symbols-outlined field-icon" aria-hidden="true">{{ row.icon }}</span>
+                      {{ t(row.labelKey) }}
+                    </span>
+                    <span class="field-value">{{ row.value }}</span>
+                  </article>
+                </div>
+              </template>
+
+              <p
+                v-if="!orientationLoading && !hasOrientationBlocks && !orientationError"
+                class="orientation-hint"
+              >
+                {{ t('studentinfo.orientation.empty') }}
+              </p>
+            </div>
+          </section>
+
+          <!-- Login Tab -->
+          <section v-show="activeTab === 'login'" class="info-card">
+            <h3 class="card-section-title">{{ t('studentinfo.tab.login') }} & {{ t('studentinfo.tab.access') }}</h3>
+            <div v-if="accessNoCache" class="offline-banner">{{ t('common.offline.noCache') }}</div>
+            <div v-else-if="accessError" class="inline-error" role="alert">{{ accessError }}</div>
+            <div v-if="accessOffline && !accessError" class="cache-hint">
+              {{ t('studentinfo.error.cacheHintPrefix') }} {{ formatRelativeTime(accessSyncTime) }}{{ t('studentinfo.error.cacheHintSuffix') }}
+            </div>
+
+            <div v-if="!accessNoCache && !accessError" class="contact-list">
+              <div class="contact-row">
+                <div class="contact-info">
+                  <span class="field-label">
+                    <span class="material-symbols-outlined field-icon" aria-hidden="true">smartphone</span> {{ t('studentinfo.contact.phone') }}
+                  </span>
+                  <span class="field-value">{{ authInfo.phone }}</span>
+                </div>
+                <span class="auth-pill" :class="authInfo.phone_verified ? 'verified' : 'unverified'">
+                  {{ authInfo.phone_verified ? t('studentinfo.contact.verified') : t('studentinfo.contact.unverified') }}
+                </span>
+              </div>
+              <div class="contact-row">
+                <div class="contact-info">
+                  <span class="field-label">
+                    <span class="material-symbols-outlined field-icon" aria-hidden="true">mail</span> {{ t('studentinfo.contact.email') }}
+                  </span>
+                  <span class="field-value">{{ authInfo.email }}</span>
+                </div>
+                <span class="auth-pill" :class="authInfo.email_verified ? 'verified' : 'unverified'">
+                  {{ authInfo.email_verified ? t('studentinfo.contact.verified') : t('studentinfo.contact.unverified') }}
+                </span>
               </div>
             </div>
-          </template>
-        </section>
-      </div>
+
+            <TEmptyState v-if="!accessError && !accessNoCache && currentLogins.length === 0" type="empty" :message="t('studentinfo.login.empty')" />
+
+            <template v-else-if="currentLogins.length">
+              <h3 class="card-section-title">{{ t('studentinfo.login.devices') }}</h3>
+              <div class="login-list">
+                <article v-for="(item, index) in currentLogins" :key="`login-${index}`" class="login-card">
+                  <div class="login-row"><span class="login-label">{{ t('studentinfo.login.clientIp') }}</span><span class="login-value">{{ item.client_ip }}</span></div>
+                  <div class="login-row"><span class="login-label">{{ t('studentinfo.login.ipLocation') }}</span><span class="login-value">{{ item.ip_location }}</span></div>
+                  <div class="login-row"><span class="login-label">{{ t('studentinfo.login.time') }}</span><span class="login-value">{{ item.login_time }}</span></div>
+                  <div class="login-row"><span class="login-label">{{ t('studentinfo.login.browser') }}</span><span class="login-value">{{ item.browser }}</span></div>
+                </article>
+              </div>
+            </template>
+          </section>
+
+          <!-- Access Tab -->
+          <section v-show="activeTab === 'access'" class="info-card">
+            <div v-if="accessNoCache" class="offline-banner">{{ t('common.offline.noCache') }}</div>
+            <div v-else-if="accessError" class="inline-error" role="alert">{{ accessError }}</div>
+            <div v-else-if="accessOffline && !accessLoading" class="cache-hint">
+              {{ t('studentinfo.error.cacheHintPrefix') }} {{ formatRelativeTime(accessSyncTime) }}{{ t('studentinfo.error.cacheHintSuffix') }}
+            </div>
+            <div v-if="accessLoading" class="inline-loading" role="status">
+              <span class="material-symbols-outlined spinning" aria-hidden="true">refresh</span>
+              <span>{{ t('studentinfo.access.loading') }}</span>
+            </div>
+
+            <TEmptyState v-if="!accessLoading && !accessError && !accessNoCache && appAccessRecords.length === 0" type="empty" :message="t('studentinfo.access.empty')" />
+
+            <template v-else-if="appAccessRecords.length > 0">
+              <div class="access-list">
+                <article v-for="record in pagedAppAccessRecords" :key="record.id" class="access-card">
+                  <div class="access-head">
+                    <h4 class="access-app-name">{{ record.app_name }}</h4>
+                    <span class="auth-badge" :class="authResultClass(record.auth_result)">{{ record.auth_result }}</span>
+                  </div>
+                  <div class="access-meta">
+                    <span class="access-time">{{ record.access_time }}</span>
+                  </div>
+                </article>
+              </div>
+
+              <div class="pagination-bar">
+                <span class="total-text">{{ tParams('studentinfo.access.total', { n: accessTotal }) }}</span>
+                <div class="pager-controls">
+                  <button class="pager-btn" :disabled="accessPage <= 1 || accessLoading" @click="setAccessPage(accessPage - 1)">{{ t('studentinfo.access.prev') }}</button>
+                  <button
+                    v-for="page in visiblePageNumbers"
+                    :key="page"
+                    class="pager-btn"
+                    :disabled="accessLoading"
+                    :class="{ active: page === accessPage }"
+                    :aria-current="page === accessPage ? 'page' : undefined"
+                    @click="setAccessPage(page)"
+                  >{{ page }}</button>
+                  <button class="pager-btn" :disabled="accessPage >= accessTotalPages || accessLoading" @click="setAccessPage(accessPage + 1)">{{ t('studentinfo.access.next') }}</button>
+                </div>
+              </div>
+            </template>
+          </section>
+        </div>
+      </template>
     </main>
   </div>
 </template>
 
-<style scoped>
-.student-info-view {
-  min-height: 100vh;
-  background: var(--md-sys-color-background, #f6fafe);
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-  max-width: 448px;
-  margin: 0 auto;
-  padding-bottom: 6rem;
-}
-
-/* Header */
-.page-header {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 1rem;
-  height: 4rem;
-  background: rgba(246, 250, 254, 0.8);
-  backdrop-filter: blur(12px);
-}
-
-.header-icon-btn {
-  width: 2.5rem;
-  height: 2.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9999px;
-  border: none;
-  background: transparent;
-  color: var(--md-sys-color-on-surface-variant, #424754);
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.header-icon-btn:hover {
-  background: var(--md-sys-color-surface-container-low, #f0f4f8);
-}
-
-.header-icon-btn:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.header-icon-btn .material-symbols-outlined.spinning {
-  animation: refreshSpin 0.8s linear infinite;
-}
-
-@keyframes refreshSpin {
-  to { transform: rotate(360deg); }
-}
-
-.header-title {
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 700;
-  color: var(--md-sys-color-on-surface, #171c1f);
-  margin: 0;
-}
-
-/* Offline Banner */
-.offline-banner {
-  padding: 10px 14px;
-  background: rgba(239, 68, 68, 0.15);
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  color: #b91c1c;
-  border-radius: 12px;
-  font-weight: 600;
-  margin: 0 1rem;
-  font-size: 13px;
-}
-
-/* Content */
-.view-content {
-  padding: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-}
-
-.panel-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-}
-
-/* Profile Card */
-.profile-card {
-  background: var(--md-sys-color-surface-container-lowest, #ffffff);
-  border-radius: 24px;
-  padding: 1.25rem;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  position: relative;
-  overflow: hidden;
-}
-
-.profile-gradient-bg {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 6rem;
-  background: linear-gradient(to right, rgba(91, 134, 229, 0.2), rgba(54, 209, 220, 0.2));
-}
-
-.profile-content {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: 1.5rem;
-}
-
-.avatar-ring {
-  width: 6rem;
-  height: 6rem;
-  border-radius: 9999px;
-  border: 4px solid var(--md-sys-color-surface-container-lowest, #ffffff);
-  overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-  margin-bottom: 0.75rem;
-}
-
-.avatar-circle {
-  width: 100%;
-  height: 100%;
-  border-radius: 9999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 2rem;
-  font-weight: 700;
-  color: #ffffff;
-  background: linear-gradient(135deg, #5b86e5, #36d1dc);
-}
-
-.profile-name {
-  font-size: 20px;
-  line-height: 28px;
-  font-weight: 700;
-  color: var(--md-sys-color-on-surface, #171c1f);
-  margin: 0;
-}
-
-.profile-id {
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--md-sys-color-on-surface-variant, #424754);
-  margin: 0;
-}
-
-.profile-badge {
-  margin-top: 0.75rem;
-  background: var(--md-sys-color-secondary-container, #dce2f3);
-  color: var(--md-sys-color-on-secondary-container, #5e6572);
-  padding: 0.25rem 0.75rem;
-  border-radius: 9999px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-}
-
-/* Tab Bar */
-.tab-bar {
-  display: flex;
-  width: 100%;
-  background: var(--md-sys-color-surface-container-low, #f0f4f8);
-  border-radius: 0.75rem;
-  padding: 0.25rem;
-}
-
-.tab-item {
-  flex: 1;
-  padding: 0.5rem;
-  text-align: center;
-  border-radius: 0.5rem;
-  border: none;
-  background: transparent;
-  font-size: 14px;
-  font-weight: 400;
-  color: var(--md-sys-color-on-surface-variant, #424754);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.tab-item.active {
-  background: var(--md-sys-color-surface-container-lowest, #ffffff);
-  color: var(--md-sys-color-primary, #0058be);
-  font-weight: 700;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-}
-
-.tab-item:hover:not(.active) {
-  color: var(--md-sys-color-on-surface, #171c1f);
-}
-
-/* Info Card */
-.info-card {
-  background: var(--md-sys-color-surface-container-lowest, #ffffff);
-  border-radius: 24px;
-  padding: 1.25rem;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
-}
-
-.card-section-title {
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 700;
-  color: var(--md-sys-color-on-surface, #171c1f);
-  margin: 0 0 1rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--md-sys-color-surface-variant, #dfe3e7);
-}
-
-.orientation-blocks {
-  margin-top: 1.25rem;
-  padding-top: 0.25rem;
-  border-top: 1px dashed var(--md-sys-color-outline-variant, #c2c7ce);
-}
-
-.orientation-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin-top: 0.75rem;
-}
-
-.orientation-title {
-  margin-bottom: 0.5rem;
-  border-bottom: none;
-  padding-bottom: 0;
-  flex: 1;
-}
-
-.orientation-pill {
-  font-size: 11px;
-  line-height: 1;
-  padding: 0.3rem 0.55rem;
-  border-radius: 999px;
-  background: var(--md-sys-color-secondary-container, #dce2f3);
-  color: var(--md-sys-color-on-secondary-container, #5e6572);
-  font-weight: 600;
-}
-
-.orientation-pill.muted {
-  opacity: 0.75;
-}
-
-.orientation-sub {
-  margin: 1rem 0 0.65rem;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--md-sys-color-on-surface, #171c1f);
-}
-
-.orientation-hint {
-  margin: 0.35rem 0 0.5rem;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--md-sys-color-on-surface-variant, #424754);
-}
-
-/* Info Grid */
-.info-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}
-
-.info-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.info-field.full-width {
-  grid-column: 1 / -1;
-}
-
-.field-label {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  color: var(--md-sys-color-on-surface-variant, #424754);
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.field-icon {
-  font-size: 16px;
-}
-
-.field-value {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--md-sys-color-on-surface, #171c1f);
-}
-
-/* Contact List */
-.contact-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.contact-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.contact-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.auth-pill {
-  padding: 0.25rem 0.75rem;
-  border-radius: 9999px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.auth-pill.verified {
-  background: rgba(20, 184, 166, 0.1);
-  color: #14b8a6;
-}
-
-.auth-pill.unverified {
-  background: rgba(249, 115, 22, 0.1);
-  color: #f97316;
-}
-
-/* Login List */
-.login-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.login-card {
-  border-radius: 12px;
-  border: 1px solid var(--md-sys-color-surface-variant, #dfe3e7);
-  background: var(--md-sys-color-surface, #f6fafe);
-  padding: 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.login-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.login-label {
-  font-size: 12px;
-  color: var(--md-sys-color-on-surface-variant, #424754);
-}
-
-.login-value {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--md-sys-color-on-surface, #171c1f);
-}
-
-/* Access List */
-.access-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.access-card {
-  border-radius: 12px;
-  border: 1px solid var(--md-sys-color-surface-variant, #dfe3e7);
-  background: var(--md-sys-color-surface, #f6fafe);
-  padding: 0.75rem;
-}
-
-.access-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 0.5rem;
-}
-
-.access-app-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface, #171c1f);
-  margin: 0;
-}
-
-.auth-badge {
-  display: inline-flex;
-  padding: 0.25rem 0.625rem;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.auth-badge.success {
-  background: rgba(16, 185, 129, 0.16);
-  color: #047857;
-}
-
-.auth-badge.fail {
-  background: rgba(239, 68, 68, 0.16);
-  color: #b91c1c;
-}
-
-.auth-badge.neutral {
-  background: rgba(59, 130, 246, 0.16);
-  color: var(--md-sys-color-primary, #0058be);
-}
-
-.access-meta {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.access-time {
-  font-size: 12px;
-  color: var(--md-sys-color-on-surface-variant, #424754);
-}
-
-/* Inline States */
-.inline-error {
-  margin: 0 0 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(239, 68, 68, 0.12);
-  color: #b91c1c;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.cache-hint {
-  margin: 0 0 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(245, 158, 11, 0.14);
-  color: #92610a;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.inline-loading {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  color: var(--md-sys-color-on-surface-variant, #424754);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.mini-spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(148, 163, 184, 0.3);
-  border-top-color: var(--md-sys-color-primary, #0058be);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Pagination */
-.pagination-bar {
-  margin-top: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.total-text {
-  color: var(--md-sys-color-on-surface-variant, #424754);
-  font-size: 13px;
-}
-
-.pager-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.pager-btn {
-  min-width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  border: 1px solid var(--md-sys-color-surface-variant, #dfe3e7);
-  background: #ffffff;
-  color: var(--md-sys-color-on-surface, #171c1f);
-  cursor: pointer;
-  padding: 0 10px;
-  font-size: 13px;
-}
-
-.pager-btn.active {
-  border-color: var(--md-sys-color-primary, #0058be);
-  background: var(--md-sys-color-primary, #0058be);
-  color: #ffffff;
-}
-
-.pager-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* Button */
-.btn-primary {
-  padding: 10px 22px;
-  border: none;
-  border-radius: 9999px;
-  cursor: pointer;
-  background: var(--md-sys-color-primary, #0058be);
-  color: #ffffff;
-  font-weight: 600;
-  font-size: 14px;
-}
-
-/* Material Symbols */
-.material-symbols-outlined {
-  font-family: 'Material Symbols Outlined';
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-}
-</style>
+<style scoped src="./StudentInfoView.scoped.css"></style>

@@ -100,7 +100,7 @@ const DEFAULT_CLIENT_NAME = 'Mini-HBUT 新认证测试应用'
 /** 原因码 → 给用户看的一句话（未知原因码给通用文案，不回显服务端原文） */
 const REASON_TEXT: Record<string, string> = {
   account_changed: '账号已切换或尚未核验，请登录后重新发起',
-  account_required: '无法确认当前登录身份，请从主窗口打开「我的 → 公开资料」核对登录状态',
+  account_required: '无法确认当前登录身份，请从主窗口打开「我的 → 个人信息」核对登录状态',
   account_unavailable: '账号服务暂时不可用，请稍后再试',
   challenge_failed: '未能取得设备核验请求，请稍后重试',
   invalid_device_proof: '设备核验未通过，请检查系统时间并重新登录',
@@ -114,7 +114,7 @@ const REASON_TEXT: Record<string, string> = {
   request_expired: '二维码已过期，请在网页上重新发起',
   request_not_pending: '这次登录已经处理过了',
   code_invalid: '二维码无效，请在网页上重新发起',
-  device_not_verified: '请先到「我的 → 公开资料」核验本机学号，再打开应用',
+  device_not_verified: '请先到「我的 → 个人信息」核验本机学号，再打开应用',
   rate_limited: '操作太频繁，请稍后再试',
   too_many_pending: '服务繁忙，请稍后再试',
   store_unavailable: '服务暂时不可用，请稍后再试',
@@ -123,7 +123,7 @@ const REASON_TEXT: Record<string, string> = {
   client_timeout: '请求超时，请稍后再试',
   unsupported_platform: '当前平台暂不支持（安卓版后续支持）',
   no_local_login: '请先登录 Mini-HBUT 再确认',
-  device_key_unavailable: '无法读取设备凭据，请先到「我的 → 公开资料」核验本机学号',
+  device_key_unavailable: '无法读取设备凭据，请先到「我的 → 个人信息」核验本机学号',
   signing_failed: '设备签名失败，请重试',
   not_in_app: '只能在 Mini-HBUT App 里确认登录'
 }
